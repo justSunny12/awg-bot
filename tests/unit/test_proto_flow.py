@@ -544,7 +544,9 @@ async def test_cancelled_connect_leaves_no_socket_or_threads():
         srv = RawServer(path, lambda conn: time.sleep(0.5))
         try:
             await asyncio.sleep(0.05)
-            base_fds, base_threads = open_fds(), threading.active_count()
+            base_fds = open_fds()
+            own = lambda: sorted(t.name for t in threading.enumerate() if t.name.startswith("awgbot-"))  # noqa: E731
+            base_own = own()
             for _ in range(5):
                 t = asyncio.ensure_future(connect_unix(path, part="bot", via="agent"))
                 await asyncio.sleep(0)
@@ -552,7 +554,9 @@ async def test_cancelled_connect_leaves_no_socket_or_threads():
                 await asyncio.gather(t, return_exceptions=True)
             # отпечаток поставки считается в потоке и после отмены дочитывает файлы пакета — ждём его
             assert await settle_fds(base_fds, 5) <= base_fds, "отменённое соединение оставило сокет"
-            assert threading.active_count() <= base_threads + 1
+            # потоки общего исполнителя asyncio (в нём считается отпечаток) живут в пуле и переиспользуются —
+            # это не утечка; своих потоков исполнителя операций отменённое соединение оставить не вправе
+            assert own() == base_own
         finally:
             srv.close()
 
