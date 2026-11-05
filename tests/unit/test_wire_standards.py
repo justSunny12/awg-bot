@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -27,7 +28,8 @@ ROOT = Path(__file__).resolve().parents[2]
 WIRE = ROOT / "tests" / "wire"
 BUILD = WIRE / "build.py"
 TAG = "v4.2.0"
-FILES = sorted(p.name for p in WIRE.glob("*.json"))
+DEVIATIONS_FILE = WIRE / "deviations.json"
+FILES = sorted(p.name for p in WIRE.glob("*.json") if p != DEVIATIONS_FILE)
 
 RULE = ("эталон прежней формы не меняется до снятия совместимости с 4.2.x: "
         "чини код, а не файл (tests/wire/README.md)")
@@ -79,9 +81,8 @@ def _have_tag() -> bool:
 
 
 @pytest.fixture(scope="module")
-def tagged(tmp_path_factory) -> dict[str, str]:
-    """Набор кодом тега: распаковка тега (код, шаблоны conf, белый список
-    конфигов) и сборка его интерпретатором — один раз на модуль."""
+def tag_tree(tmp_path_factory) -> Path:
+    """Распакованный тег: код, шаблоны conf, белый список конфигов — один раз на модуль."""
     if not _have_tag():
         pytest.skip(f"нет тега {TAG} в репозитории")
     base = tmp_path_factory.mktemp("wire-tag")
@@ -90,7 +91,17 @@ def tagged(tmp_path_factory) -> dict[str, str]:
     tar = subprocess.run(["git", "-C", str(ROOT), "archive", TAG, "awgbot", "conf", "install"],
                          capture_output=True, check=True).stdout
     subprocess.run(["tar", "-x", "-C", str(tree)], input=tar, check=True)
-    return _build(tree, base)
+    return tree
+
+
+@pytest.fixture(scope="module")
+def tagged(tag_tree) -> dict[str, str]:
+    """Набор кодом тега его интерпретатором."""
+    return _build(tag_tree, tag_tree.parent)
+
+
+def _deviations() -> list[dict]:
+    return json.loads(DEVIATIONS_FILE.read_text(encoding="utf-8"))
 
 
 def test_the_standards_are_in_place():
@@ -112,20 +123,101 @@ def test_the_current_tree_speaks_the_standard_byte_for_byte(current, name):
     assert got == want, _mismatch(name, want, got, "код текущего дерева")
 
 
-def test_the_v420_tag_builds_the_same_standards(tagged):
-    """Эталоны сняты с выпуска 4.2.0: код тега собирает те же байты. Разошлось
-    здесь и сошлось выше — эталон переписан под новый код, а шлюзы 4.2.x
-    говорят по-старому."""
+def test_every_deviation_entry_is_complete_and_points_at_a_real_message():
+    """Запись перечня — сообщение эталона с причиной и выпуском; ссылка в никуда
+    молча разрешила бы расхождение где-то ещё."""
+    seen = set()
+    for d in _deviations():
+        assert {"file", "kind", "index", "what", "readable", "since"} <= set(d) and all(
+            str(d[k]).strip() for k in ("what", "readable", "since")), f"запись перечня неполная: {d}"
+        key = (d["file"], d["kind"], int(d["index"]))
+        assert key not in seen, f"запись перечня повторяется: {key}"
+        seen.add(key)
+        assert d["file"] in FILES, f"перечень ссылается на неизвестный эталон: {d['file']}"
+        rows = json.loads((WIRE / d["file"]).read_text(encoding="utf-8")).get(d["kind"]) or []
+        assert 0 <= int(d["index"]) < len(rows), f"в {d['file']} нет сообщения {d['kind']}[{d['index']}]"
+
+
+def test_the_v420_tag_builds_the_same_standards_except_the_listed_deviations(tagged):
+    """Эталоны сняты с выпуска 4.2.0: код тега собирает те же байты везде, кроме
+    сознательных отступлений из tests/wire/deviations.json. У отступления тело
+    (raw) обязано совпасть — различаться вправе только строка провода. Запись,
+    за которой нет различия, — провал: перечень не копит устаревшее."""
     bad = []
+    by_file: dict[str, list[dict]] = {}
+    for d in _deviations():
+        by_file.setdefault(d["file"], []).append(d)
     for name in FILES:
         want = (WIRE / name).read_text(encoding="utf-8")
         got = tagged.get(name)
+        if got is not None and name in by_file:
+            ours, theirs = json.loads(want), json.loads(got)
+            for d in by_file[name]:
+                kind, i = d["kind"], int(d["index"])
+                try:
+                    old = theirs[kind][i]
+                except (KeyError, IndexError):
+                    bad.append(f"{name}: код тега {TAG} не собирает {kind}[{i}] из перечня отступлений")
+                    continue
+                new = ours[kind][i]
+                if old["raw"] != new["raw"]:
+                    bad.append(f"{name}: {kind}[{i}] — тело (raw) разошлось с {TAG}; перечень разрешает только "
+                               f"строку провода, форма тела не отступление.\n  {TAG}: {old['raw']}\n"
+                               f"  эталон: {new['raw']}")
+                elif old["line"] == new["line"]:
+                    bad.append(f"{name}: {kind}[{i}] в перечне отступлений, но строка провода совпадает с "
+                               f"{TAG} — убери запись из tests/wire/deviations.json")
+                theirs[kind][i] = new                     # остальное в файле — байт в байт, как без перечня
+            got = json.dumps(theirs, sort_keys=True, ensure_ascii=False, indent=1) + "\n"
         if got != want:
             bad.append(_mismatch(name, want, got, f"код тега {TAG}"))
     extra = sorted(set(tagged) - set(FILES))
     if extra:
         bad.append(f"код тега {TAG} собирает файлы без эталона: {extra}")
     assert not bad, "\n\n".join(bad)
+
+
+_TAG_UNPACK = """
+import base64, json, sys
+sys.path.insert(0, sys.argv[1])
+import awgbot.util.gwlink as gwlink
+assert gwlink.__file__.startswith(sys.argv[1]), gwlink.__file__
+req = json.loads(sys.stdin.read())
+key = gwlink.channel_key(req["priv"])
+out = [gwlink.unpack(key, line, nonce=base64.b64decode(nonce)) for line, nonce in req["lines"]]
+print(json.dumps(out, ensure_ascii=False))
+"""
+
+
+def test_the_previous_release_reads_every_deviation_into_the_same_body(tag_tree):
+    """«4.2.x это читает» — проверкой, а не словом: строку отступления из эталона
+    разбирает gwlink кода тега тем же ключом и нонсом, что приёмник 4.2.x, и
+    получает ровно то тело, что записано в raw."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_wire_build", BUILD)
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)                         # только константы: awgbot он импортирует в build()
+    lines, raws = [], []
+    for d in _deviations():
+        assert d["file"].startswith("link-"), f"нет правила разбора для {d['file']} — добавь его в этот тест"
+        msg = json.loads((WIRE / d["file"]).read_text(encoding="utf-8"))[d["kind"]][int(d["index"])]
+        # подпись — нонсом получателя: шлюз → сервер — нонсом сервера, сервер → шлюз — нонсом шлюза; hello — без
+        if d["kind"] == "hello":
+            nonce = b""
+        elif d["file"] == "link-gateway.json":
+            nonce = build.SERVER_NONCE
+        else:
+            nonce = build.CLIENT_NONCE
+        lines.append([msg["line"], base64.b64encode(nonce).decode()])
+        raws.append(msg["raw"])
+    proc = subprocess.run([sys.executable, "-c", _TAG_UNPACK, str(tag_tree)], capture_output=True, text=True,
+                          input=json.dumps({"priv": build.DUMMY_LINK_PRIV, "lines": lines}), env=_env(),
+                          cwd=str(tag_tree.parent), timeout=60)
+    assert proc.returncode == 0, f"gwlink {TAG} не разобрал строку отступления:\n{proc.stderr[-2000:]}"
+    got = json.loads(proc.stdout)
+    for d, want, have in zip(_deviations(), raws, got):
+        assert have == want, (f"{d['file']} {d['kind']}[{d['index']}]: {TAG} разбирает в другое тело — "
+                              f"отступление прежней стороной не читается.\n  {TAG}: {have}\n  эталон: {want}")
 
 
 # ── набор покрывает прежнюю форму целиком ────────────────────────────────────
