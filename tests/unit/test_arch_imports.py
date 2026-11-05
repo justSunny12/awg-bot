@@ -640,10 +640,44 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.bot.screens.devices", "awgbot.agent.zzdev.jobs.api", True),
     ("awgbot.bot.screens.devices", "awgbot.agent.zzdev.events.api", True),
     ("awgbot.bot.screens.devices", "awgbot.agent.models.api", True),
+    # сборка части (ASSEMBLY): плоский файл прямо в пакете части берёт исполнение своих модулей
+    ("awgbot.core.server", "awgbot.core.zziface.ops", False),
+    ("awgbot.core.main", "awgbot.core.zziface.ops", False),
+    ("awgbot.agent.main", "awgbot.agent.zzdev.ops", False),
+    ("awgbot.core.server", "awgbot.core.zzfw.host.apply", False),
+    ("awgbot.core.server", "awgbot.core.zziface._impl", True),            # закрытое — и сборке нельзя
+    ("awgbot.core.main", "awgbot.core.zziface._impl", True),
+    ("awgbot.agent.main", "awgbot.agent.zzdev._apply", True),
+    ("awgbot.core.server", "awgbot.core.zzfw.host._apply", True),
+    ("awgbot.core.server", "awgbot.core._x", True),
+    ("awgbot.core.server", "awgbot.agent.zzdev.ops", True),               # чужая часть — прежний отказ направления
+    ("awgbot.core.zzfw.server", "awgbot.core.zziface.ops", True),         # то же имя глубже — не сборка
+    ("awgbot.core.zzfw.main", "awgbot.core.zziface.ops", True),
+    ("awgbot.core.tick", "awgbot.core.zziface.ops", True),                # другое имя — не сборка
 ])
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор агента."""
     assert (breaks(source, target) is not None) is bad, (source, target, breaks(source, target))
+
+
+def test_assembly_does_not_lift_the_direction_between_parts():
+    """Сборка core не тянет исполнение агента: отказ — по направлению частей,
+    исключение сборки его не снимает."""
+    why = breaks("awgbot.core.server", "awgbot.agent.zzdev.ops")
+    assert why is not None and why.startswith("core → agent"), why
+
+
+@pytest.mark.parametrize("target", [
+    "awgbot.bot.zzscr.store", "awgbot.bot.zzscr.store.rows", "awgbot.bot.zzscr._x",
+    "awgbot.bot.zzscr.ops", "awgbot.bot.store", "awgbot.bot.keyboards",
+])
+def test_assembly_names_change_nothing_in_the_bot(target):
+    """В боте пакеты — не модули с договором, и исключения сборки нет: файл
+    `bot/main.py` подчиняется тем же правилам, что любой плоский файл бота —
+    чужое `store` и закрытое ему так же нельзя."""
+    assembly, plain = breaks("awgbot.bot.main", target), breaks("awgbot.bot.zzflat", target)
+    assert (assembly is None) == (plain is None), \
+        f"{target}: bot.main — {assembly!r}, другой плоский файл бота — {plain!r}"
 
 
 FOREIGN_SOURCE = PKG / "agent" / "zzusr" / "probe.py"

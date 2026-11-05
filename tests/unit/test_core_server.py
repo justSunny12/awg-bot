@@ -1,0 +1,139 @@
+"""Сборка исполнителя core (core/server.py): классы клиентов, привет, акторы,
+доли потоков, класс по пользователю сокета.
+
+Цена ошибки: core — единственная часть с правами root. Класс `guest`,
+назвавшийся частью `agent`, — гостевой агент с полным словарём команд;
+актор, принятый core, — команда «от имени» человека, которого core не умеет
+проверить; операция, открытая гостю, процессу открытия резерва или
+терминалу без записи в реестре, — чтение пиров чужих интерфейсов мимо
+агента. Любой uid, принятый как `agent`, — команды root от кого угодно на
+хосте; доли потоков не по классам — сервер сокета не поднимается вовсе.
+"""
+import asyncio
+import os
+
+import pytest
+
+from awgbot.core import server
+from awgbot.core.os.host import Done
+from awgbot.proto.errors import RemoteError
+from awgbot.proto.transport.fds import Cred
+from awgbot.proto.transport.inproc import InProc
+from awgbot.proto.transport.local import UnixServer
+from awgbot.proto.transport.sync import SyncClient
+from tests.corekit import FakeHost
+from tests.protokit import sock_dir
+
+pytestmark = pytest.mark.unit
+
+KEY = "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+PEER = "\t".join([KEY, "(none)", "(none)", "10.8.1.2/32", "off"])
+DUMP = "IFACE\tPUB\t51820\toff\n" + PEER + "\n"
+
+
+def _host():
+    host = FakeHost()
+    host.on(("awg", "show"), Done(0, DUMP, ""))
+    return host
+
+
+def _client(host, client, part=None):
+    return InProc(server.dispatcher(host), client=client, part=part or client, via="core")
+
+
+def test_classes_and_primary():
+    assert server.CLASSES == frozenset({"agent", "guest", "open", "cli"})
+    assert server.PRIMARY == frozenset({"agent"}), "без записи в реестре операция открыта не только агенту"
+
+
+def test_every_class_has_a_named_thread_share():
+    """Доля потоков — ровно по классам: класс без доли сервер сокета не примет."""
+    assert set(server.SHARES) == server.CLASSES
+    assert all(type(n) is int and n > 0 for n in server.SHARES.values()), server.SHARES
+
+
+async def test_unix_server_starts_with_core_shares_and_answers_iface_show():
+    """Сборка годится для сокета: сервер поднимается с долями `SHARES`, агент
+    (по uid процесса) делает вызов синхронным клиентом и получает пиров."""
+    host = _host()
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+        s = UnixServer(path, server.dispatcher(host), part="core",
+                       classify=server.classify(agent_uid=os.getuid()), shares=server.SHARES)
+        await s.start()
+        c = SyncClient(path, part="agent", via="core")
+        try:
+            wire, fds = await asyncio.to_thread(c.call, "iface.show", {"iface": "awg0"})
+        finally:
+            c.close()
+            await asyncio.wait_for(s.close(), 10)
+    assert fds == [] and [p["pub"] for p in wire] == [KEY], wire
+    assert host.commands() == [("awg", "show", "awg0", "dump")]
+
+
+# ── привет ───────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("client", sorted(server.CLASSES))
+def test_each_class_may_call_itself_only_its_own_part(client):
+    InProc(server.dispatcher(_host()), client=client, part=client, via="core").hello()
+    for part in sorted(server.CLASSES - {client}):
+        with pytest.raises(RemoteError) as ei:
+            _client(_host(), client, part).hello()
+        assert (ei.value.name, ei.value.data) == ("denied", {"why": "part"}), \
+            f"класс {client} назвался частью {part}: {ei.value!r}"
+
+
+@pytest.mark.parametrize("part", ["bot", "core", "root"])
+def test_parts_outside_the_table_are_denied_to_the_agent(part):
+    with pytest.raises(RemoteError) as ei:
+        _client(_host(), "agent", part).hello()
+    assert ei.value.name == "denied", ei.value
+
+
+# ── акторы и классы операций ─────────────────────────────────────────────────
+@pytest.mark.parametrize("actor", ["telegram:123", "cli:root", "guest:b", "system:core"])
+def test_actor_in_a_core_call_is_denied(actor):
+    """Акторов core не принимает: кто стоит за командой, знает агент."""
+    host = _host()
+    ip = _client(host, "agent")
+    ip.hello()
+    with pytest.raises(RemoteError) as ei:
+        ip.call("iface.show", {"iface": "awg0"}, actor=actor)
+    assert (ei.value.name, ei.value.data) == ("denied", {"why": "actor"}), ei.value
+    assert host.events == [], "команда с актором дошла до хоста"
+
+
+def test_agent_reaches_iface_show():
+    host = _host()
+    ip = _client(host, "agent")
+    ip.hello()
+    wire, _ = ip.call("iface.show", {"iface": "awg0"})
+    assert [p["pub"] for p in wire] == [KEY]
+
+
+@pytest.mark.parametrize("client", ["guest", "open", "cli"])
+def test_iface_show_does_not_exist_for_other_classes(client):
+    """Для гостя, открытия резерва и терминала `iface.show` нет — отказ тот же,
+    что у несуществующей операции, и хост не тронут."""
+    host = _host()
+    ip = _client(host, client)
+    ip.hello()
+    with pytest.raises(RemoteError) as real:
+        ip.call("iface.show", {"iface": "awg0"})
+    with pytest.raises(RemoteError) as missing:
+        ip.call("iface.nope", {"iface": "awg0"})
+    assert real.value.name == missing.value.name == "unknown_op", real.value
+    assert set(real.value.data) == set(missing.value.data) and real.value.data["op"] == "iface.show"
+    assert host.events == [], f"класс {client} исполнил iface.show"
+
+
+# ── класс по пользователю сокета ─────────────────────────────────────────────
+@pytest.mark.parametrize("uid, want", [(0, "agent"), (1, None), (991, None), (65534, None)])
+def test_classify_by_default_root_is_the_agent(uid, want):
+    """Пока агент работает от root, root — это агент; прочим класса нет."""
+    assert server.classify()(Cred(uid, 0)) == want
+
+
+@pytest.mark.parametrize("uid, want", [(991, "agent"), (0, "cli"), (1000, None), (992, None), (65534, None)])
+def test_classify_with_agent_user_makes_root_the_terminal(uid, want):
+    """С отдельным пользователем агента root — терминал (`cli`), а не агент."""
+    assert server.classify(agent_uid=991)(Cred(uid, 0)) == want, uid

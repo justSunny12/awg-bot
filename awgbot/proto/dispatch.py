@@ -162,6 +162,8 @@ class Dispatcher:
         if isinstance(api, type):
             if impl is None:
                 raise TypeError(f"{module}: договору нужен исполнитель")
+            if isinstance(impl, type):
+                raise TypeError(f"{module}: исполнитель — объект, а не класс {impl.__name__}")
             contract, target = api, impl
         else:
             if impl is not None:

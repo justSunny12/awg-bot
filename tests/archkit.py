@@ -417,7 +417,7 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
         return None
     if s[1] == "agent" and len(s) > 2 and s[2] in AGENT_FLAT:
         return None
-    if len(s) == 3 and s[2] in ASSEMBLY and not any(_private(seg) for seg in t[2:]):
+    if s[1] in MODULE_PARTS and len(s) == 3 and s[2] in ASSEMBLY and not any(_private(seg) for seg in t[2:]):
         return None                                   # сборка части: единственное место, где встречаются исполнители
     own, other = (s[2] if len(s) > 2 else ""), t[2]
     if own == other:

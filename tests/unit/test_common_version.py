@@ -47,15 +47,18 @@ def test_current_is_parseable():
     assert version.parse(version.current()) is not None
 
 
-@pytest.mark.parametrize("part", ["core", "agent", "bot"])
-def test_part_launch_refuses_with_code_2_without_traceback(part, tmp_path):
-    """Часть отдельным процессом пока не запускается: код 2 и одна строка, даже
-    при негодном окружении прежнего процесса — его конфигурация не читается."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("AWG_BOT_")}
+@pytest.mark.parametrize("part,code", [("core", 1), ("agent", 2), ("bot", 2)])
+def test_part_launch_ends_with_one_line_without_traceback(part, code, tmp_path):
+    """Части `agent` и `bot` отдельным процессом пока не запускаются: код 2 и
+    одна строка. core — настоящий процесс: здесь каталога его сокета нет, и он
+    не поднимается (код 1) — тоже одной строкой. Негодное окружение прежнего
+    процесса ни на что не влияет — его конфигурация не читается."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AWG_BOT_", "AWG_CORE_"))}
+    env.update(AWG_CORE_STATE=str(tmp_path / "state"), AWG_CORE_SOCK=str(tmp_path / "нет-такого" / "core.sock"))
     env.update(ADMIN_ID="x", AWG_BOT_CONF_DIR=str(tmp_path / "нет"), AWG_BOT_DATA_DIR=str(tmp_path / "нет-данных"),
                AWG_BOT_ENV=str(tmp_path / "нет.env"), PYTHONPATH=str(ROOT))
     out = subprocess.run([sys.executable, "-m", "awgbot", part], cwd=tmp_path, env=env,
                          capture_output=True, text=True, timeout=60)
-    assert out.returncode == 2, out.stderr
+    assert out.returncode == code, out.stderr
     assert "Traceback" not in out.stderr, out.stderr
     assert part in out.stderr
