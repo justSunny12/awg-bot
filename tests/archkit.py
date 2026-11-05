@@ -100,6 +100,9 @@ THIRD_PARTY: dict[str, frozenset[str] | None] = {
     "proto": frozenset(), "core": frozenset(), "common": frozenset({"yaml", "ruamel"}),
 }
 STDLIB = frozenset(sys.stdlib_module_names)
+# бот из агента вправе импортировать только договор модуля: `agent.<модуль>.api` (сигнатуры
+# операций для заглушки) и `agent.<модуль>.model` (типы) — чтобы не описывать их второй раз
+BOT_FROM_AGENT = frozenset({"api", "model"})
 
 
 def part_of(module: str) -> str:
@@ -120,6 +123,8 @@ def breaks(source: str, target: str) -> str | None:
         if target == "awgbot.__version__" and part == "common":
             return None                                   # номер версии — в корне пакета, вход к нему — common
         bits = target.split(".")
+        if part == "bot" and len(bits) > 3 and bits[1] == "agent" and bits[-1] in BOT_FROM_AGENT:
+            return None                                   # типы и сигнатуры операций агента — боту можно
         dest = bits[1] if len(bits) > 1 else ""
         if dest not in RULES[part]:
             return f"{part} → {dest or 'awgbot'}: можно только {', '.join(sorted(RULES[part]))}"
