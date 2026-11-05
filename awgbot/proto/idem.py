@@ -24,7 +24,7 @@ class Outcome:
 
     def unwrap(self) -> Any:
         if self.error is not None:
-            raise ApiError(self.error[0], self.error[1])
+            raise ApiError(*self.error)
         return self.result
 
 

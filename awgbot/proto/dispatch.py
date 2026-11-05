@@ -41,7 +41,7 @@ from awgbot.common import log as reqlog
 from awgbot.common import timeouts
 from awgbot.proto import frame
 from awgbot.proto.codec import MethodCodec
-from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.errors import ApiError, RemoteError, clip
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
 from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome
@@ -102,6 +102,9 @@ def ops_of(api: type, module: str) -> dict[str, Callable[..., Any]]:
             continue
         if getattr(fn, _KIND_ATTR, None) not in ("read", "act"):
             raise TypeError(f"{module}.{name}: у операции нет вида — @read или @act")
+        if (inspect.iscoroutinefunction(fn) or inspect.isgeneratorfunction(fn)
+                or inspect.isasyncgenfunction(fn)):
+            raise TypeError(f"{module}.{name}: операция — обычная функция: исполнитель зовёт её в потоке")
         if not frame.valid_method(f"{module}.{name}"):
             raise TypeError(f"{module}.{name}: такое имя кадр не пропустит")
         found[name] = fn
@@ -125,8 +128,9 @@ class Session:
         self._noted: dict[str, int] = {}
 
     def note(self, kind: str) -> bool:
-        """Событие, которое вызывает сам клиент (отказ, превышение): в журнал оно
-        идёт один раз на соединение, остальное — счётчиком при закрытии."""
+        """Событие, которое вызывает сам клиент (отказ, превышение): счётчик на
+        соединение — итогом при закрытии; в журнал такие события идут редкой
+        строкой на вид. Возвращает, первое ли оно на соединении."""
         with self.lock:
             self._noted[kind] = self._noted.get(kind, 0) + 1
             return self._noted[kind] == 1
@@ -197,6 +201,7 @@ class Dispatcher:
         self._on_act: Final = on_act
         self._read_scope: Final = read_scope
         self._ops: dict[str, Op] = {}
+        self._sparse: Final = reqlog.Sparse(log)
 
     @property
     def greeter(self) -> Greeter | None:
@@ -228,6 +233,19 @@ class Dispatcher:
     def ops(self) -> Mapping[str, Op]:
         return self._ops
 
+    def _seen(self, session: Session, method: str) -> Op | None:
+        """Операция, какой её видит класс сессии: чужому классу её нет — так же,
+        как несуществующей, и ни один отказ не выдаёт разницы."""
+        op = self._ops.get(method)
+        return op if op is not None and session.client in op.clients else None
+
+    def fd_arity(self, session: Session, method: str) -> int:
+        """Сколько дескрипторов операция берёт у этого класса; у той, которой для
+        него нет, — ноль. Соединение по этому числу закрывает лишние сразу, не
+        дожидаясь потока."""
+        op = self._seen(session, method)
+        return len(op.codec.fd_params) if op is not None else 0
+
     # ── вызов ────────────────────────────────────────────────────────────────
     def handle(self, session: Session, req: Request, fds: Sequence[int] = ()) -> tuple[Response | None, list[int]]:
         """Запрос → ответ и дескрипторы к нему. Извещению (без номера) ответа
@@ -240,6 +258,10 @@ class Dispatcher:
         with reqlog.request(rid):
             try:
                 result, out_fds = self._call(session, req, fds, rid, handed)
+            except RemoteError as e:
+                # отказ соседа вне метода (права, хранилище ключей): его код и данные клиенту не уходят
+                err = ApiError("unavailable", {"via": clip(e.via), "code": e.name})
+                return (None if req.id is None else Response(req.id, error=err)), []
             except ApiError as e:
                 if e.name == "internal":
                     log.error("%s: внутренний отказ %r", req.method, e.data)
@@ -262,13 +284,13 @@ class Dispatcher:
         наибольший из названных её запросами: что не успело, получает `timeout`
         и не исполняется."""
         def refuse(error: ApiError) -> list[Response]:
-            return [Response(q.id, error=ApiError(error.name, error.data)) for q in reqs if q.id is not None]
+            return [Response(q.id, error=error.copy()) for q in reqs if q.id is not None]
 
         if any(r.meta.fds for r in reqs):
             return refuse(ApiError("frame", {"why": "fd_in_batch"}))
         if any(r.method == "hello" for r in reqs):
             return refuse(ApiError("frame", {"why": "hello_in_batch"}))
-        ops = [self._ops.get(r.method) for r in reqs]
+        ops = [self._seen(session, r.method) for r in reqs]
         all_reads = all(op is not None and op.kind == "read" for op in ops)
         deadline = time.monotonic() + max(timeouts.call_ms(r.meta.dl) for r in reqs) / 1000
         out: list[Response] = []
@@ -283,7 +305,7 @@ class Dispatcher:
                 if op is not None and (op.codec.fd_result or op.codec.fd_params):
                     resp: Response | None = Response(r.id, error=ApiError("invalid", {"path": "$", "why": "fd_in_batch"}))
                 elif time.monotonic() > deadline:
-                    resp = Response(r.id, error=ApiError("timeout", {"op": r.method}))
+                    resp = Response(r.id, error=ApiError("timeout", {"op": clip(r.method)}))
                 else:
                     resp, out_fds = self.handle(session, r)
                     close_all(out_fds)                           # дескриптору в пачке ехать не с чем
@@ -311,20 +333,21 @@ class Dispatcher:
             return self._hello(session, req), []
         if self._greeter is not None and not session.greeted:
             raise ApiError("denied", {"why": "hello"})
-        op = self._ops.get(req.method)
-        if op is None or session.client not in op.clients:
-            # чужому классу операции нет — так же, как несуществующей; в журнал — раз на соединение
-            if op is not None and session.note("class"):
-                log.warning("%s: класс %s к операции не допущен", op.name, session.client)
-            raise ApiError("unknown_op", {"op": req.method[:64]})
+        op = self._seen(session, req.method)
+        if op is None:
+            if req.method in self._ops:                          # чужой класс: в журнал — редкой строкой на класс
+                session.note("class")
+                self._sparse.say(f"class:{session.client}", logging.WARNING,
+                                 "%s: класс %s к операции не допущен", req.method, session.client)
+            raise ApiError("unknown_op", {"op": clip(req.method)})
         actor = self._actor(session, req)
         if self._authorize is not None:
             self._authorize(session, actor, op)
+        if req.meta.fds != len(op.codec.fd_params):
+            raise ApiError("invalid", {"path": "$", "why": "fd_signature"})
         if len(fds) != req.meta.fds:
             raise ApiError("frame", {"why": "fds"})
         kwargs = op.codec.decode_params(req.params)
-        if len(fds) != len(op.codec.fd_params):
-            raise ApiError("invalid", {"path": "$", "why": "fd_signature"})
         used: set[int] = set()
         for name in op.codec.fd_params:
             index = kwargs[name]
@@ -346,9 +369,9 @@ class Dispatcher:
             handed[0] = True                                     # дальше дескрипторами владеет метод
             value = op.fn(**kwargs)
         except RemoteError as e:                                 # отказ соседа, который метод не разобрал сам
-            outcome = Outcome(error=("unavailable", {"via": e.via, "code": e.name}))
+            outcome = Outcome(error=("unavailable", {"via": clip(e.via), "code": e.name}))
         except ApiError as e:
-            outcome = Outcome(error=(e.name, dict(e.data)))
+            outcome = Outcome(error=e.pair())
             keep = e.name == "failed"
         except BaseException:
             if key is not None:
@@ -377,8 +400,10 @@ class Dispatcher:
             else:
                 self._idem.drop(session.client, key)
         took = int((time.monotonic() - started) * 1000)
-        if took > op.limit_ms and session.note("overrun"):
-            log.warning("%s: исполнялась %d мс при потолке своего класса %d мс", op.name, took, op.limit_ms)
+        if took > op.limit_ms:
+            session.note("overrun")
+            self._sparse.say(f"overrun:{op.name}", logging.WARNING,
+                             "%s: исполнялась %d мс при потолке своего класса %d мс", op.name, took, op.limit_ms)
         if op.kind == "act":
             log.info("%s %s: %s, %d мс", op.name, actor or session.client,
                      outcome.error[0] if outcome.error is not None else "ok", took)
@@ -397,6 +422,8 @@ class Dispatcher:
             raise ApiError("unknown_op", {"op": "hello"})
         if req.id is None:
             raise ApiError("frame", {"why": "hello_not_request"})
+        if req.meta.fds:                                         # привет дескрипторов не берёт — как любая такая операция
+            raise ApiError("invalid", {"path": "$", "why": "fd_signature"})
         return self._greeter.encode(self._greeter.greet(session, req.params))
 
     def _actor(self, session: Session, req: Request) -> str | None:

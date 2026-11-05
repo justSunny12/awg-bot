@@ -264,7 +264,9 @@ def test_stub_sends_deadline_by_op_class_unless_caller_names_one():
     assert rec.seen == [("t.r", 5000), ("t.a", 60000), ("t.s", 120000), ("t.ra", 60000), ("t.s", 777)]
 
 
-async def test_overrun_of_time_class_is_logged_once_per_connection(monkeypatch, caplog):
+async def test_overrun_of_time_class_is_a_rare_line_per_operation(monkeypatch, caplog):
+    """Превышение класса времени — редкая строка на операцию у исполнителя: два
+    соединения по три превышения — одна строка, а не строка на соединение."""
     monkeypatch.setitem(timeouts.CLASS_MS, "read", 5)
     d, _ = make_dispatcher()
     with sock_dir() as dd:
@@ -279,7 +281,7 @@ async def test_overrun_of_time_class_is_logged_once_per_connection(monkeypatch, 
                         await peer.call("items.slow_echo", {"n": 1, "ms": 30}, actor=BOT_ACTOR)
                     await bye(peer, task)
             lines = [r for r in caplog.records if "items.slow_echo" in r.getMessage() and "потолке" in r.getMessage()]
-            assert len(lines) == 2, [r.getMessage() for r in lines]       # раз на каждое из двух соединений
+            assert len(lines) == 1, [r.getMessage() for r in lines]
         finally:
             await asyncio.wait_for(s.close(), 10)
 

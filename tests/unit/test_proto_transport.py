@@ -65,16 +65,32 @@ async def test_refusal_arrives_as_api_error_with_data(kind):
 
 @pytest.mark.parametrize("kind", KINDS)
 async def test_hello_is_required_and_answers_with_caps(kind):
-    """До привета — `denied`; привет — возможности набора роли исполнителя."""
+    """До привета — `denied`, метод не исполняется. На сокете соединение после
+    этого закрыто (до привета — только привет); в процессе соединения нет —
+    привет проходит следом. Привет — возможности набора роли исполнителя."""
     d, api = make_dispatcher()
     async with open_side(kind, d) as side:
         with pytest.raises(ApiError) as ei:
             await side.call("items.add", {"name": "a"}, actor=BOT_ACTOR)
-        assert ei.value.name == "denied"
+        assert ei.value.name == "denied" and ei.value.data.get("why") == "hello"
+        assert api.runs.get("add") is None
+        if kind == "socket":
+            with pytest.raises(ApiError) as ei:
+                await side.hello()
+            assert ei.value.name == "unavailable", "после запроса до привета соединение живо"
+            return
         w = await side.hello()
         assert w.caps == CAPS and w.v == hello.version()
         assert side.server_session.greeted and side.server_session.part == "bot"
-        assert api.runs.get("add") is None
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_hello_first_answers_with_caps(kind):
+    d, _ = make_dispatcher()
+    async with open_side(kind, d) as side:
+        w = await side.hello()
+        assert w.caps == CAPS and w.v == hello.version()
+        assert side.server_session.greeted and side.server_session.part == "bot"
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -497,15 +513,18 @@ async def test_garbage_line_gets_parse_and_connection_lives():
         s = await _server(path)
         try:
             reader, writer = await _raw(path)
+            req = {"jsonrpc": "2.0", "id": 3, "method": "hello", "params": hello.request_params("bot")}
+            writer.write((json.dumps(req) + "\n").encode())
+            assert "result" in await _line(reader)
             writer.write(b"not json\n")
             got = await _line(reader)
             assert got["id"] is None and got["error"]["code"] == -32700
             writer.write(b'{"jsonrpc":"2.0","id":"x","method":"a.b"}\n')
             assert (await _line(reader))["error"]["code"] == -32600
-            req = {"jsonrpc": "2.0", "id": 3, "method": "hello", "params": hello.request_params("bot")}
-            writer.write((json.dumps(req) + "\n").encode())
+            ping = {"jsonrpc": "2.0", "id": 4, "method": "items.echo", "params": {"n": 4, "@": {"actor": BOT_ACTOR}}}
+            writer.write((json.dumps(ping) + "\n").encode())
             got = await _line(reader)
-            assert got["id"] == 3 and "result" in got, "после мусора соединение не живо"
+            assert got.get("result") == 4, "после привета мусор закрыл соединение"
             writer.close()
         finally:
             await asyncio.wait_for(s.close(), 10)
@@ -735,15 +754,15 @@ async def test_descriptors_of_a_refused_batch_do_not_reach_the_next_call():
             await asyncio.wait_for(s.close(), 10)
 
 
-async def test_descriptors_of_a_request_claiming_more_do_not_reach_the_next_call():
-    """Запрос заявил два дескриптора, пришёл один — отказ, пришедший закрыт; следующий
-    запрос получает свой дескриптор, а не оставшийся от прежнего."""
-    d, _ = make_dispatcher()
+async def test_request_claiming_more_descriptors_than_sent_closes_the_connection():
+    """Запрос заявил два дескриптора, пришёл один — отказ `frame{fds_short}` и
+    закрытие: поток дескрипторов разошёлся со строками, чьи пришедшие — не узнать.
+    Пришедший у исполнителя закрыт."""
+    d, api = make_dispatcher()
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         s = await _server(path, d)
         ra, wa = os.pipe()
-        rb, wb = os.pipe()
 
         def scenario():
             c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -752,28 +771,27 @@ async def test_descriptors_of_a_request_claiming_more_do_not_reach_the_next_call
             buf = bytearray()
             _raw_send(c, {"jsonrpc": "2.0", "id": 1, "method": "hello", "params": hello.request_params("bot")})
             assert "result" in _raw_recv(c, buf)
-            _raw_send(c, {"jsonrpc": "2.0", "id": 2, "method": "items.pair_fd",
-                          "params": {"a": 0, "b": 1, "@": {"actor": BOT_ACTOR, "fds": 2}}}, [wa])
-            first = _raw_recv(c, buf)
-            _raw_send(c, {"jsonrpc": "2.0", "id": 3, "method": "items.write_fd",
-                          "params": {"fd": 0, "text": "mine", "@": {"actor": BOT_ACTOR, "fds": 1}}}, [wb])
-            second = _raw_recv(c, buf)
+            out = []
+            try:
+                _raw_send(c, {"jsonrpc": "2.0", "id": 2, "method": "items.pair_fd",
+                              "params": {"a": 0, "b": 1, "@": {"actor": BOT_ACTOR, "fds": 2}}}, [wa])
+                while True:
+                    out.append(_raw_recv(c, buf))
+            except TimeoutError:
+                out.append("alive")                        # сервер молчит, но соединение не закрыл
+            except (EOFError, OSError):
+                out.append("closed")
             c.close()
-            return first, second
+            return out
 
         try:
-            first, second = await asyncio.to_thread(scenario)
-            assert first["id"] == 2 and first["error"]["message"] == "frame", first
-            assert second.get("result") == 4, second
+            out = await asyncio.to_thread(scenario)
+            assert out[-1] == "closed", out
+            assert out[0]["id"] == 2 and out[0]["error"]["data"]["why"] == "fds_short", out
             os.close(wa)
-            os.close(wb)
-            data_a = await asyncio.to_thread(_drain, ra)     # EOF: копия у исполнителя закрыта
-            data_b = await asyncio.to_thread(_drain, rb)
-            assert data_b == b"mine", f"запрос получил чужой дескриптор: в свой — {data_b!r}, в прежний — {data_a!r}"
-            assert data_a == b""
+            assert await asyncio.to_thread(_drain, ra) == b"", "пришедший дескриптор остался открыт"
         finally:
-            for fd in (ra, rb):
-                os.close(fd)
+            os.close(ra)
             await asyncio.wait_for(s.close(), 10)
 
 

@@ -4,10 +4,11 @@
 - разбор импортов файла: на любом уровне вложенности, относительные — от
   пакета файла, `importlib.import_module("…")` / `__import__("…")` со
   строковым литералом (позиционно и по имени, относительное имя — от
-  названного пакета);
-- динамические приёмы, запрещённые в новых модулях (нелитеральный импорт,
-  `eval`/`exec`, `runpy`, загрузка по пути, запись в `sys.modules`);
-- правила направления импортов между частями и договора модулей агента;
+  названного пакета), цепочки атрибутов от импортированных имён до запретного у чужого
+  модуля;
+- обращения к механике загрузки и исполнения кода — запрет по упоминанию в
+  новых частях (`importlib`, `__import__`, `exec`, `sys.modules`, …);
+- правила направления импортов между частями, чужого модуля и договора модулей агента;
 - перечень модулей на начало переезда (кому положено наследие);
 - образец значения любого допустимого типа провода — для кругового прохода
   через кодек.
@@ -17,6 +18,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import enum
+import functools
 import sys
 import types as _types
 import typing
@@ -103,12 +105,16 @@ def _dynamic(node: ast.Call, file_pkg: str) -> str | None:
 
 def imports(path: Path, src: str | None = None, *, root: Path = ROOT) -> list[Imp]:
     """Каждый импорт файла: строка и импортируемый модуль. `from X import a`
-    даёт `X.a`, если `a` — модуль в дереве `root`, иначе `X`."""
+    даёт `X.a`, если `a` — модуль в дереве `root`, иначе `X`. Сверх того —
+    цепочки атрибутов от импортированных имён, упирающиеся в чужое хранилище
+    или закрытое (см. `_chain_imports`)."""
     src = path.read_text(encoding="utf-8") if src is None else src
     pkg = package_of(path, root)
+    tree = ast.parse(src)
     out: list[Imp] = []
-    for node in ast.walk(ast.parse(src)):
+    for node in ast.walk(tree):
         out.extend(_node_imports(node, pkg, root))
+    out.extend(_chain_imports(tree, module_name(path, root), pkg, root))
     return out
 
 
@@ -117,10 +123,13 @@ def _node_imports(node: ast.AST, pkg: str, root: Path) -> list[Imp]:
         return [Imp(node.lineno, a.name) for a in node.names]
     if isinstance(node, ast.ImportFrom):
         head = _relative(pkg, node.level, node.module) if node.level else (node.module or "")
+        # пакета нет на диске (модуль ещё не написан или подставной) — имя считается
+        # подмодулем: «имя из __init__» здесь ничем не подтвердить
+        unknown = not _is_module(head, root) and (root / head.split(".")[0]).is_dir()
         out = []
         for a in node.names:
             sub = f"{head}.{a.name}"
-            out.append(Imp(node.lineno, sub if a.name != "*" and _is_module(sub, root) else head))
+            out.append(Imp(node.lineno, sub if a.name != "*" and (unknown or _is_module(sub, root)) else head))
         return out
     if isinstance(node, ast.Call):
         name = _dynamic(node, pkg)
@@ -129,75 +138,171 @@ def _node_imports(node: ast.AST, pkg: str, root: Path) -> list[Imp]:
     return []
 
 
-def _is_sys_modules(node: ast.expr) -> bool:
-    return (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute)
-            and node.value.attr == "modules" and isinstance(node.value.value, ast.Name)
-            and node.value.value.id == "sys")
+def _forbidden_path(source: str, full: str) -> bool:
+    """Путь цепочки или импортированного имени упирается в запретное: у чужого
+    модуля своей части — не договор; из бота в агент — не договор."""
+    if foreign_private(source, full, tail=True) is not None:
+        return True
+    return (part_of(source) == "bot" and full.startswith("awgbot.agent.")
+            and not is_agent_contract(full, tail=True))
 
 
-_EXEC_NAMES = frozenset({"eval", "exec", "__import__", "import_module"})
-_SYS_MODULES_WRITERS = frozenset({"update", "setdefault", "__setitem__"})
-_RESOLVERS = {"pkgutil": "resolve_name", "pydoc": "locate"}
-
-
-def _is_name(node: ast.expr, *names: str) -> bool:
-    return isinstance(node, ast.Name) and node.id in names
-
-
-def _is_sys_modules_attr(node: ast.expr) -> bool:
-    return isinstance(node, ast.Attribute) and node.attr == "modules" and _is_name(node.value, "sys")
-
-
-def dynamic_tricks(path: Path, src: str | None = None) -> list[str]:
-    """«строка: приём» каждого динамического импорта или исполнения кода в файле:
-    `import_module`/`__import__` не литералом или под другим именем, их
-    присваивание, `eval`/`exec` (и через `builtins`), `getattr(importlib|builtins, …)`,
-    `runpy.run_module`/`run_path`, `importlib.util.spec_from_file_location`,
-    `pkgutil.resolve_name`, `pydoc.locate`, запись в `sys.modules`."""
-    src = path.read_text(encoding="utf-8") if src is None else src
-    out: list[str] = []
-    for node in ast.walk(ast.parse(src)):
-        line = getattr(node, "lineno", 0)
-        if isinstance(node, ast.ImportFrom) and node.module in ("importlib", "builtins"):
+def _chain_imports(tree: ast.AST, source: str, pkg: str, root: Path = ROOT) -> list[Imp]:
+    """Цепочки атрибутов от имён, связанных импортом, развёрнутые в полный путь
+    (`from awgbot.agent import devices` + `devices.store.x` → `awgbot.agent.devices.store.x`;
+    `import awgbot.agent.devices.api` + `awgbot.agent.devices.store` — так же), и
+    имена, взятые из модуля (`from awgbot.agent.devices.api import store` →
+    `awgbot.agent.devices.api.store`). В счёт идут только те, что упираются в
+    запретное у чужого модуля (`_forbidden_path`): остальное правило направления
+    уже видит по самому импорту. Модули с начала переезда этим не проверяются
+    (их наследие закреплено списком импортов) — новый модуль начинает чистым."""
+    if source in start_modules():
+        return []
+    bound: dict[str, str] = {}
+    out: list[Imp] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
             for a in node.names:
-                if a.name in _EXEC_NAMES and node.module == "builtins":
-                    out.append(f"{line}: {a.name} из builtins")
-                elif a.name == "import_module" and a.asname not in (None, "import_module"):
-                    out.append(f"{line}: import_module под именем {a.asname}")
-        elif isinstance(node, ast.ImportFrom) and node.module in _RESOLVERS:
-            if any(a.name == _RESOLVERS[node.module] for a in node.names):
-                out.append(f"{line}: {node.module}.{_RESOLVERS[node.module]}")
-        elif isinstance(node, ast.Attribute):
-            if _is_name(node.value, "builtins") and node.attr in _EXEC_NAMES:
-                out.append(f"{line}: builtins.{node.attr}")
-            elif isinstance(node.value, ast.Name) and _RESOLVERS.get(node.value.id) == node.attr:
-                out.append(f"{line}: {node.value.id}.{node.attr}")
-            elif _is_sys_modules_attr(node.value) and node.attr in _SYS_MODULES_WRITERS:
-                out.append(f"{line}: запись в sys.modules ({node.attr})")
-        elif isinstance(node, ast.Call):
-            name = _call_name(node)
-            if name in _IMPORTERS:
-                pkg = _arg(node, 1, "package") if name == "import_module" else None
-                if _literal(_arg(node, 0, "name")) is None or (pkg is not None and _literal(pkg) is None):
-                    out.append(f"{line}: {name} не строковым литералом")
-            elif name in ("eval", "exec") and isinstance(node.func, ast.Name):
-                out.append(f"{line}: {name}")
-            elif name in ("run_module", "run_path", "spec_from_file_location"):
-                out.append(f"{line}: {name}")
-            elif name == "getattr" and isinstance(node.func, ast.Name) and node.args \
-                    and _is_name(node.args[0], "importlib", "builtins"):
-                out.append(f"{line}: getattr({node.args[0].id}, …)")
-        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(_is_sys_modules(t) for t in targets):
-                out.append(f"{line}: запись в sys.modules")
-            value = node.value
-            if value is not None and ((isinstance(value, ast.Name) and value.id in _EXEC_NAMES)
-                                      or (isinstance(value, ast.Attribute) and value.attr in _EXEC_NAMES)):
-                out.append(f"{line}: присваивание {getattr(value, 'id', None) or getattr(value, 'attr')}")
+                bound[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom):
+            head = _relative(pkg, node.level, node.module) if node.level else (node.module or "")
+            for a in node.names:
+                if a.name == "*":
+                    continue
+                full = f"{head}.{a.name}"
+                bound[a.asname or a.name] = full
+                # имя из модуля (не подмодуль): сам импорт его не назвал
+                if _is_module(head, root) and not _is_module(full, root) and _forbidden_path(source, full):
+                    out.append(Imp(node.lineno, full))
+    inner = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute) or id(node) in inner:
+            continue                                      # только самая длинная цепочка
+        attrs: list[str] = []
+        cur: ast.expr = node
+        while isinstance(cur, ast.Attribute):
+            attrs.append(cur.attr)
+            cur = cur.value
+        if isinstance(cur, ast.Name) and cur.id in bound:
+            full = ".".join([bound[cur.id], *reversed(attrs)])
+            if _forbidden_path(source, full):
+                out.append(Imp(node.lineno, full))
     return out
 
 
+# ── механика загрузки кода ──────────────────────────────────────────────────
+#
+# В частях proto, core, agent, bot, render, common запрещено само обращение к
+# механике загрузки и исполнения кода — в любой форме: перечислять приёмы обхода
+# бесполезно, их бесконечно много. Исключения — перечнем «файл: что и зачем»
+# в tests/fixtures/arch_loader_exceptions.txt (test_arch_imports.py).
+# Это растяжка против невнимательности, а не барьер против намеренного обхода:
+# статический разбор не остановит того, кто обходит его нарочно, — от этого
+# защищает ревью. Сторож ловит то, что пишется по привычке или по подсказке
+# поиска, и делает исключение видимым в диффе.
+
+# модули, импорт которых (и подмодулей) — уже обращение к загрузке кода
+LOADER_MODULES = frozenset({"importlib", "imp", "zipimport", "pkgutil", "runpy", "builtins", "pydoc",
+                            "code", "codeop", "marshal"})
+# те из них, чьё голое имя в коде однозначно (у `code`, `imp` — обычные имена переменных)
+_LOADER_MODULE_NAMES = LOADER_MODULES - {"code", "codeop", "imp"}
+# имена, обращение к которым — исполнение кода или доступ к загрузчику
+LOADER_NAMES = frozenset({"__import__", "__builtins__", "__loader__", "__spec__", "exec", "eval", "compile"})
+# атрибуты механики загрузки, на чём бы они ни висели
+LOADER_ATTRS = frozenset({"__import__", "__builtins__", "__loader__", "__spec__", "__code__", "CodeType",
+                          "import_module", "exec_module", "load_module", "module_from_spec", "find_spec",
+                          "find_module", "find_loader", "spec_from_file_location", "spec_from_loader",
+                          "zipimporter", "run_module", "run_path", "resolve_name"})
+LOADER_STRINGS = LOADER_NAMES | LOADER_ATTRS
+# вызовы, чей строковый аргумент — имя атрибута или ключ
+_STRING_ACCESS = frozenset({"getattr", "setattr", "hasattr", "delattr", "attrgetter", "methodcaller",
+                            "itemgetter", "__getattribute__", "__getattr__", "__getitem__", "get", "pop",
+                            "setdefault"})
+
+
+def _mentions(node: ast.AST, names: set[str]) -> bool:
+    return any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
+
+
+def _loader_module(name: str | None) -> str | None:
+    top = (name or "").split(".")[0]
+    return top if top in LOADER_MODULES else None
+
+
+def dynamic_tricks(path: Path, src: str | None = None) -> list[str]:
+    """«строка: что (как)» каждого обращения к механике загрузки кода в файле:
+    импорт `importlib` (и подмодулей), `imp`, `zipimport`, `pkgutil`, `runpy`,
+    `builtins`, `pydoc`, `code`, `codeop`, `marshal`; имена `__import__`,
+    `__builtins__`, `__loader__`, `__spec__`, `exec`, `eval`, `compile`; атрибуты
+    загрузчика (`import_module`, `exec_module`, `find_spec`, …) на чём угодно;
+    `sys.modules` — атрибутом, импортом имени, `getattr`/`vars`/`__dict__`;
+    те же имена строкой в `getattr`/`attrgetter`/подписке. Токен до скобки —
+    то, что сверяется с перечнем исключений."""
+    src = path.read_text(encoding="utf-8") if src is None else src
+    tree = ast.parse(src)
+    sys_names = {"sys"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
+                           for a in n.names if a.name == "sys" and a.asname}
+    out: list[str] = []
+
+    def hit(node: ast.AST, token: str, how: str) -> None:
+        out.append(f"{getattr(node, 'lineno', 0)}: {token} ({how})")
+
+    def strings(node: ast.Call) -> list[str]:
+        return [a.value for a in [*node.args, *(k.value for k in node.keywords)]
+                if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if _loader_module(a.name):
+                    hit(node, _loader_module(a.name) or "", "импорт")
+                if a.asname in LOADER_NAMES:
+                    hit(node, a.asname or "", "имя импорта")
+        elif isinstance(node, ast.ImportFrom):
+            if not node.level and _loader_module(node.module):
+                hit(node, _loader_module(node.module) or "", "импорт")
+            for a in node.names:
+                if node.module == "sys" and not node.level and a.name in ("modules", "*"):
+                    hit(node, "sys.modules", "импорт имени")
+                if a.name in LOADER_STRINGS or a.asname in LOADER_NAMES:
+                    hit(node, a.asname if a.asname in LOADER_NAMES else a.name, "импорт имени")
+        elif isinstance(node, ast.Name):
+            if node.id in LOADER_NAMES:
+                hit(node, node.id, "имя")
+            elif node.id in _LOADER_MODULE_NAMES:
+                hit(node, node.id, "имя модуля")
+        elif isinstance(node, ast.Attribute):
+            if node.attr in LOADER_ATTRS:
+                hit(node, node.attr, "атрибут")
+            elif node.attr in ("modules", "__dict__") and _mentions(node.value, sys_names):
+                hit(node, "sys.modules", f"sys.{node.attr}")
+        elif isinstance(node, ast.Call):
+            name = _call_name(node)
+            if name in _STRING_ACCESS:
+                for s in strings(node):
+                    if s in LOADER_STRINGS:
+                        hit(node, s, f"строкой в {name}")
+                    elif s == "modules" and (name in ("attrgetter", "methodcaller")
+                                             or any(_mentions(a, sys_names) for a in node.args)):
+                        hit(node, "sys.modules", f"строкой в {name}")
+            if name in ("getattr", "vars") and node.args and _mentions(node.args[0], sys_names) \
+                    and (name == "vars" or _literal(_arg(node, 1, "name")) is None):
+                hit(node, "sys.modules", f"{name}(sys, …)")
+        elif isinstance(node, ast.Subscript):
+            s = _literal(node.slice)
+            if s in LOADER_STRINGS:
+                hit(node, s or "", "строкой в подписке")
+            elif s == "modules" and _mentions(node.value, sys_names):
+                hit(node, "sys.modules", "строкой в подписке")
+    return out
+
+
+def loader_tokens(hits: list[str]) -> frozenset[str]:
+    """Токены попаданий `dynamic_tricks` — то, что перечисляет исключение."""
+    return frozenset(h.split(": ", 1)[1].split(" (", 1)[0] for h in hits)
+
+
+@functools.lru_cache(maxsize=1)
 def start_modules() -> frozenset[str]:
     """Модули на начало переезда: только им положено наследие."""
     return frozenset(ln.strip() for ln in START.read_text(encoding="utf-8").splitlines()
@@ -229,41 +334,99 @@ NO_HEAVY_COMMON = frozenset({"proto", "core", "render"})
 def is_heavy_common(target: str, prefix: str = "awgbot") -> bool:
     return any(target == h or target.startswith(h + ".")
                for h in (f"{prefix}{x[len('awgbot'):]}" for x in HEAVY_COMMON))
-# бот из агента вправе импортировать только договор модуля: `agent.<модуль>….api` (сигнатуры
-# операций для заглушки) и `….model` (типы) — чтобы не описывать их второй раз
+# договор модуля — `api` (сигнатуры операций) и `model` (типы); путь к нему внутри чужого
+# модуля не идёт через его хранилище, такты, события и закрытое
 BOT_FROM_AGENT = frozenset({"api", "model"})
+CONTRACT = BOT_FROM_AGENT
+CLOSED = frozenset({"store", "jobs", "events"})
 
 
-def is_agent_contract(target: str, prefix: str = "awgbot") -> bool:
-    """`<prefix>.agent.<сегмент>(.<сегмент>)*.{api,model}`: ни один сегмент не
-    закрытый (`_…`), первый — не `kernel`."""
+def _private(seg: str) -> bool:
+    return seg.startswith("_") and not seg.startswith("__")
+
+
+def contract_problem(rest: list[str], tail: bool = False) -> str | None:
+    """Почему путь `rest` внутри чужого модуля (сегменты после `<часть>.<модуль>`) —
+    не договор; `None` — договор. Импорт (`tail=False`): последний сегмент — `api`
+    или `model`. Цепочка атрибутов или импортированное имя (`tail=True`): после
+    первого `api`/`model` идут имена внутри договора. В середине и в хвосте нет
+    `store`, `jobs`, `events` и закрытого `_…`; вложенные модули законны."""
+    if tail:
+        ends = [i for i, b in enumerate(rest) if b in CONTRACT]
+        if not ends:
+            return "не договор"
+        middle, after = rest[:ends[0]], rest[ends[0] + 1:]
+    else:
+        if not rest or rest[-1] not in CONTRACT:
+            return "не договор"
+        middle, after = rest[:-1], []
+    bad = [b for b in (*middle, *after) if b in CLOSED or _private(b)]
+    return f"через {', '.join(bad)}" if bad else None
+
+
+def is_agent_contract(target: str, prefix: str = "awgbot", tail: bool = False) -> bool:
+    """`<prefix>.agent.<модуль>(.<вложенный>)*.{api,model}`: модуль — не `kernel`,
+    не плоский файл и не закрытый, путь — по `contract_problem`."""
     bits = target.split(".")
-    if len(bits) < 4 or bits[0] != prefix or bits[1] != "agent" or bits[-1] not in BOT_FROM_AGENT:
+    if len(bits) < 4 or bits[0] != prefix or bits[1] != "agent":
         return False
-    middle = bits[2:-1]
-    return middle[0] != "kernel" and not any(b.startswith("_") for b in middle)
+    if bits[2] == "kernel" or bits[2] in AGENT_FLAT or _private(bits[2]):
+        return False
+    return contract_problem(bits[3:], tail) is None
 
 
-# переходные плоские файлы агента: не пакеты модулей, правило чужого хранилища к ним не относится
+# переходные плоские файлы агента: не пакеты модулей, правило чужого модуля к ним не относится
 AGENT_FLAT = frozenset({"models", "enums", "blocks", "access_cache"})
 OWN_PACKAGES = frozenset({"agent", "core", "bot"})
 
 
-def foreign_private(source: str, target: str) -> str | None:
-    """Чужое хранилище и закрытое: `<часть>.<Y>…` не импортирует `<часть>.<X>….store`
-    и `<часть>.<X>…._имя` при X ≠ Y."""
+# части, где каждый пакет — модуль с договором (`api.py`, `model.py`): от чужого модуля
+# другому модулю — только api и model (в том числе вложенного модуля); ни пакет
+# целиком (его `__init__`), ни store, jobs, events, закрытое и прочее.
+# Общие слои части — не модули: ядро агента (`agent.kernel`); у core — `os`
+# (единственное место запуска процессов), `templates`, `keys`. В боте пакеты — не
+# модули с договором (экраны, тексты, клавиатуры), `bot/store` — хранилище всей части.
+MODULE_PARTS = frozenset({"agent", "core"})
+NOT_MODULES: dict[str, frozenset[str]] = {
+    "agent": frozenset({"kernel"}),
+    "core": frozenset({"os", "templates", "keys"}),
+}
+
+
+def _whole_module(part: str, other: str) -> bool:
+    if part not in MODULE_PARTS or other in NOT_MODULES.get(part, frozenset()) or other in AGENT_FLAT:
+        return False
+    return not (PKG / part / f"{other}.py").is_file()      # плоский файл части — не модуль
+
+
+def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
+    """Чужой модуль и чужое закрытое. В частях с модулями (agent, core) модуль
+    `<часть>.<Y>` от чужого модуля `<часть>.<X>` берёт только договор —
+    `….api` / `….model`, в том числе вложенного модуля (`contract_problem`):
+    ни сам пакет, ни `store`, `jobs`, `events`, закрытое или что-либо ещё.
+    Свой модуль — тот же верхний пакет части. В боте — ни `….store`, ни
+    `…._имя` чужого пакета. Исключения: общие слои части и плоские файлы (не
+    модули), `bot/store` (хранилище всей части). `tail` — путь цепочки
+    атрибутов или импортированного имени: после договора идут его имена."""
     s, t = source.split("."), target.split(".")
-    if len(s) < 2 or s[0] != "awgbot" or s[1] not in OWN_PACKAGES or len(t) < 4 or t[:2] != s[:2]:
+    if len(s) < 2 or s[0] != "awgbot" or s[1] not in OWN_PACKAGES or len(t) < 3 or t[:2] != s[:2]:
         return None
     if s[1] == "agent" and len(s) > 2 and s[2] in AGENT_FLAT:
         return None
     own, other = (s[2] if len(s) > 2 else ""), t[2]
     if own == other:
         return None
+    who = f"{s[1]}.{own or '(корень)'} → {target}"
+    if _private(other):
+        return f"{who}: закрытое не импортируется"
+    if _whole_module(s[1], other):
+        why = contract_problem(t[3:], tail)
+        if why is not None:
+            return f"{who}: чужой модуль — только api и model ({why})"
+        return None
     for seg in t[3:]:
-        if seg == "store" or (seg.startswith("_") and not seg.startswith("__")):
-            return (f"{s[1]}.{own or '(корень)'} → {target}: чужое хранилище и закрытое не импортируются — "
-                    f"ходи через {s[1]}.{other}.api")
+        if seg == "store" or _private(seg):
+            return f"{who}: чужое хранилище и закрытое не импортируются — ходи через {s[1]}.{other}.api"
     return None
 
 
@@ -458,3 +621,99 @@ def pin_problem(path: Path, sha256: str, lines: int) -> str | None:
     name = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
     return (f"{name} изменён ({n} строк, sha256 {got[:12]}…; закреплено {lines}, "
             f"{sha256[:12]}…): снимок снят один раз с начала ветки переезда и не меняется — верни файл")
+
+
+# ── опасные средства хоста в новых модулях ──────────────────────────────────
+#
+# Только для модулей, которых не было на начало переезда (наследие закреплено
+# своими списками). Растяжка против невнимательности, как и запрет загрузки кода.
+
+# модули, которые новым модулям частей не импортируются вовсе
+BANNED_MODULES = frozenset({"ctypes", "pickle", "marshal", "shelve", "site", "_pickle", "_ctypes"})
+# запуск процессов — только core/os/
+PROCESS_MODULES = frozenset({"subprocess", "multiprocessing", "_posixsubprocess", "pty"})
+_POOL = "ProcessPoolExecutor"
+PROCESS_HOME = "awgbot.core.os"
+_OS_PROCESS = ("system", "popen", "exec", "spawn", "posix_spawn", "fork")
+_ASYNC_PROCESS = frozenset({"create_subprocess_exec", "create_subprocess_shell"})
+_SYS_PATH_WRITERS = frozenset({"append", "insert", "extend", "remove", "pop", "clear", "__setitem__", "__iadd__"})
+
+
+def _under(module: str, base: str) -> bool:
+    return module == base or module.startswith(base + ".")
+
+
+def sqlite_allowed(module: str) -> bool:
+    """`sqlite3` — только ядро агента, хранилище модуля агента (файл или пакет
+    `store`) и хранилище бота."""
+    bits = module.split(".")
+    return (_under(module, "awgbot.agent.kernel") or _under(module, "awgbot.bot.store")
+            or (bits[:2] == ["awgbot", "agent"] and "store" in bits[3:]))
+
+
+def _os_process(attr: str) -> bool:
+    return any(attr == p or attr.startswith(p) for p in _OS_PROCESS)
+
+
+def host_problems(module: str, src: str) -> list[str]:
+    """«строка: что» каждого опасного средства хоста в новом модуле `module`:
+    `from … import *`; запуск процессов вне `core/os/` (`subprocess`,
+    `multiprocessing`, `pty`, `concurrent.futures.ProcessPoolExecutor`,
+    `os.system|popen|exec*|spawn*|posix_spawn*|fork*`, `asyncio.create_subprocess_exec|shell`); `sqlite3` вне ядра агента и
+    хранилищ; `ctypes`, `pickle`, `marshal`, `shelve`, `site`; запись в `sys.path`."""
+    tree = ast.parse(src)
+    os_names = {"os"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
+                         for a in n.names if a.name == "os" and a.asname}
+    sys_names = {"sys"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
+                           for a in n.names if a.name == "sys" and a.asname}
+    procs_ok = _under(module, PROCESS_HOME)
+    out: list[str] = []
+
+    def hit(node: ast.AST, what: str) -> None:
+        out.append(f"{getattr(node, 'lineno', 0)}: {what}")
+
+    def judge(node: ast.AST, name: str) -> None:
+        top = name.split(".")[0]
+        if top in BANNED_MODULES:
+            hit(node, f"{top} — новым модулям частей не импортируется")
+        elif top in PROCESS_MODULES and not procs_ok:
+            hit(node, f"{top} — процессы запускает только core/os/")
+        elif top in ("sqlite3", "_sqlite3") and not sqlite_allowed(module):
+            hit(node, f"{top} — только agent/kernel, хранилище модуля агента и bot/store")
+
+    def is_sys_path(v: ast.expr) -> bool:
+        return isinstance(v, ast.Attribute) and v.attr == "path" and isinstance(v.value, ast.Name) \
+            and v.value.id in sys_names
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                judge(node, a.name)
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if any(a.name == "*" for a in node.names):
+                hit(node, f"from {'.' * node.level}{mod} import * — имена только явно")
+            if not node.level:
+                judge(node, mod)
+                for a in node.names:
+                    if mod == "os" and _os_process(a.name) and not procs_ok:
+                        hit(node, f"os.{a.name} — процессы запускает только core/os/")
+                    if mod == "asyncio" and a.name in _ASYNC_PROCESS and not procs_ok:
+                        hit(node, f"asyncio.{a.name} — процессы запускает только core/os/")
+                    if a.name == _POOL and not procs_ok:
+                        hit(node, f"{_POOL} — процессы запускает только core/os/")
+                    if mod == "sys" and a.name == "path":
+                        hit(node, "sys.path — путь импорта не правится")
+        elif isinstance(node, ast.Attribute) and not procs_ok:
+            if isinstance(node.value, ast.Name) and node.value.id in os_names and _os_process(node.attr):
+                hit(node, f"os.{node.attr} — процессы запускает только core/os/")
+            elif node.attr in _ASYNC_PROCESS or node.attr == _POOL:
+                hit(node, f"{node.attr} — процессы запускает только core/os/")
+        if isinstance(node, ast.Attribute) and is_sys_path(node.value) and node.attr in _SYS_PATH_WRITERS:
+            hit(node, f"sys.path.{node.attr} — путь импорта не правится")
+        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for t in targets:
+                if is_sys_path(t) or (isinstance(t, ast.Subscript) and is_sys_path(t.value)):
+                    hit(node, "запись в sys.path — путь импорта не правится")
+    return out

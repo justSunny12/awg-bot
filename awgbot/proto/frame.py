@@ -18,15 +18,17 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, clip
 
 MAX_LINE: Final[int] = 1 << 20          # потолок строки, байт
 MAX_BATCH: Final[int] = 64              # запросов в пачке
 MAX_FDS: Final[int] = 16                # дескрипторов при одном сообщении
+MAX_CONTAINERS: Final[int] = 1 << 16    # объектов и списков в строке: пустой занимает в памяти в десятки раз больше своих двух байт
 MAX_ID: Final[int] = 10 ** 12 - 1       # номер запроса: двенадцать цифр — столько держит звено идентификатора журнала
 META: Final[str] = "@"
 
 _METHOD = re.compile(r"[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}")
+_IDEM = re.compile(r"[\x21-\x7e]{1,128}")                # ключ идемпотентности: печатные знаки ASCII без пробела
 _RID = re.compile(r"[a-z?][0-9]{1,12}(>[a-z?][0-9]{1,12}){0,7}")
 
 
@@ -64,12 +66,12 @@ class Meta:
             raise ApiError("frame", {"why": "meta"})
         extra = set(wire) - {"actor", "idem", "dl", "rid", "fds"}
         if extra:
-            raise ApiError("frame", {"why": "meta_extra", "key": str(sorted(extra, key=str)[0])[:64]})
+            raise ApiError("frame", {"why": "meta_extra", "key": clip(sorted(extra, key=str)[0])})
         actor, idem, dl, rid, fds = (wire.get(k) for k in ("actor", "idem", "dl", "rid", "fds"))
         if actor is not None and (type(actor) is not str or not 0 < len(actor) <= 96):
             raise ApiError("frame", {"why": "actor"})
-        if idem is not None and (type(idem) is not str or not 0 < len(idem) <= 128):
-            raise ApiError("frame", {"why": "idem"})
+        if idem is not None and (type(idem) is not str or _IDEM.fullmatch(idem) is None):
+            raise ApiError("frame", {"why": "idem"})          # ключ ляжет в базу и в журнал: только печатное
         if dl is not None and (not _is_int(dl) or dl < 1):
             raise ApiError("frame", {"why": "dl"})
         if rid is not None and (type(rid) is not str or _RID.fullmatch(rid) is None):
@@ -134,14 +136,39 @@ class Broken:
     error: ApiError
 
 
+def containers(line: bytes) -> int:
+    """Сколько в строке объектов и списков — оценка сверху: скобки внутри
+    строковых значений тоже в счёт (большой текст едет дескриптором, а не строкой)."""
+    return line.count(b"{") + line.count(b"[")
+
+
+def weight(line: bytes) -> int:
+    """Оценка сверху памяти, которую строка займёт после разбора: её байты и
+    цена каждого значения — 96 на объект или список, 40 на элемент, 72 на
+    пару «ключ — значение», 28 на кавычку (две на строку). По ней, а не по
+    длине, соединение считает необработанное: короткие значения весят в
+    памяти в десятки раз больше, чем на проводе. Коэффициенты подобраны
+    измерением так, чтобы оценка не была ниже факта ни для одной формы
+    (пустые объекты, вложенные списки, короткие строки, числа, ключи)."""
+    return (len(line) + 96 * containers(line) + 40 * line.count(b",")
+            + 72 * line.count(b":") + 28 * line.count(b'"'))
+
+
+def _fits(line: bytes) -> None:
+    if len(line) + 1 > MAX_LINE:
+        raise ApiError("limit", {"why": "line", "max": MAX_LINE})
+    if containers(line) > MAX_CONTAINERS:
+        raise ApiError("limit", {"why": "containers", "max": MAX_CONTAINERS})
+
+
 def dump(wire: Any) -> bytes:
-    """Одна строка провода; длиннее потолка — отказ `limit` у отправителя."""
+    """Одна строка провода; длиннее потолка или с числом объектов и списков
+    сверх потолка — отказ `limit` у отправителя."""
     try:
         line = json.dumps(wire, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
     except (TypeError, ValueError):
         raise ApiError("internal", {"why": "not_json"}) from None
-    if len(line) + 1 > MAX_LINE:
-        raise ApiError("limit", {"why": "line", "max": MAX_LINE})
+    _fits(line)
     return line + b"\n"
 
 
@@ -171,7 +198,7 @@ def _message(wire: object) -> Message:
     if "method" in wire:
         extra = set(wire) - {"jsonrpc", "id", "method", "params"}
         if extra:
-            raise ApiError("frame", {"why": "request_extra", "key": str(sorted(extra, key=str)[0])[:64]})
+            raise ApiError("frame", {"why": "request_extra", "key": clip(sorted(extra, key=str)[0])})
         method = wire["method"]
         if type(method) is not str or _METHOD.fullmatch(method) is None:
             raise ApiError("frame", {"why": "method"})
@@ -185,7 +212,7 @@ def _message(wire: object) -> Message:
         raise ApiError("frame", {"why": "result_xor_error"})
     extra = set(wire) - {"jsonrpc", "id", "result", "error", META}
     if extra:
-        raise ApiError("frame", {"why": "response_extra", "key": str(sorted(extra, key=str)[0])[:64]})
+        raise ApiError("frame", {"why": "response_extra", "key": clip(sorted(extra, key=str)[0])})
     if has_error:
         err = wire["error"]
         if type(err) is not dict or META in wire:
@@ -197,9 +224,9 @@ def _message(wire: object) -> Message:
 
 
 def parse(line: bytes) -> "Message | list[Message | Broken]":
-    """Строка провода → сообщение или пачка. Не JSON — `parse`, не кадр — `frame`."""
-    if len(line) > MAX_LINE:
-        raise ApiError("limit", {"why": "line", "max": MAX_LINE})
+    """Строка провода → сообщение или пачка. Не JSON — `parse`, не кадр — `frame`.
+    Потолки строки проверяются до разбора: память под негодное не выделяется."""
+    _fits(line)
     try:
         wire = json.loads(line)
     except (ValueError, UnicodeDecodeError, RecursionError):

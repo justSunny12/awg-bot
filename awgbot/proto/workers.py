@@ -63,9 +63,9 @@ class Workers:
     async def _admit(self, cls: str, wait: float) -> None:
         if cls not in self._shares:
             raise ApiError("denied", {"why": "class"})
-        if self._take(cls):
-            return
         waiting = self._waiting[cls]
+        if not waiting and self._take(cls):                      # есть ждущие — в очередь за ними, а не мимо
+            return
         if wait <= 0 or len(waiting) >= self._queue * self._shares[cls]:
             raise ApiError("busy", {"retry": True, "why": "executor"})
         slot: asyncio.Future[None] = asyncio.get_running_loop().create_future()

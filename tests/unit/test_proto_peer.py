@@ -225,9 +225,10 @@ async def test_server_drops_notice_without_op_and_lives():
             await asyncio.wait_for(s.close(), 10)
 
 
-async def test_notice_flood_is_backpressure_not_close():
-    """Извещений больше очереди: чтение приостанавливается, а не рвёт соединение;
-    когда исполнитель освободился, исполнены все по порядку."""
+async def test_notice_flood_drops_the_overflow_and_keeps_reading():
+    """Извещений больше очереди: чтение не останавливается, лишние отброшены со
+    счётом (`notice_overflow`), исполненные — по порядку, соединение живо и
+    вызовы по нему проходят, пока извещения стоят."""
     seen = []
 
     class Slow:
@@ -249,17 +250,18 @@ async def test_notice_flood_is_backpressure_not_close():
         try:
             peer, task = await connect_unix(path, part="bot", via="agent")
             await peer.hello()
-
-            async def flood():
-                for i in range(n):
-                    await peer.notify("slow.push", {"seq": i, "@": {"actor": BOT_ACTOR}})
-            sending = asyncio.ensure_future(flood())
-            await asyncio.sleep(0.5)
-            assert s.peers and not s.peers[0].closed, "соединение закрыто вместо противодавления"
+            for i in range(n):
+                await peer.notify("slow.push", {"seq": i, "@": {"actor": BOT_ACTOR}})
+            got, _ = await asyncio.wait_for(peer.call("items.echo", {"n": 5}, actor=BOT_ACTOR), 5)
+            assert got == 5, "вызов не прошёл, пока очередь извещений полна"
+            server_side = s.peers[0]
+            assert not server_side.closed
             slow.release.set()
-            await asyncio.wait_for(sending, 20)
-            assert await _until(lambda: len(seen) == n, 20), len(seen)
-            assert seen == list(range(n)), "порядок извещений нарушен"
+            dropped = lambda: server_side.session.noted().get("notice_overflow", 0)  # noqa: E731
+            assert await _until(lambda: len(seen) + dropped() == n, 20), (len(seen), dropped())
+            assert dropped() >= 1, "переполнение не посчитано"
+            assert seen == sorted(seen) and len(set(seen)) == len(seen), "порядок исполненных нарушен"
+            assert seen[:peermod.MAX_NOTICES] == list(range(peermod.MAX_NOTICES)), "отброшены не лишние, а первые"
             await bye(peer, task)
         finally:
             slow.release.set()
@@ -829,35 +831,50 @@ def _raw_session(path, before, after=None):
     try:
         while True:
             out.append(raw_recv(c, buf))
-    except (EOFError, OSError):
-        pass
+    except (EOFError, ConnectionResetError):
+        out.append("closed")
+    except OSError:
+        pass                                                   # пауза без закрытия
     c.close()
     return out
 
 
-async def test_before_hello_only_hello_is_accepted(monkeypatch):
-    """До привета: запрос — `denied{why: hello}` без похода в поток, извещение
-    молча отброшено, пачка — `denied` каждому номеру."""
+BEFORE_HELLO = {
+    "request": (_req(1, "items.add", {"name": "a"}), [(1, "denied")]),
+    "notice": (_note("items.poke", {"note": "x"}), []),
+    "notice_hello": ({"jsonrpc": "2.0", "method": "hello", "params": hello.request_params("bot")}, []),
+    "batch": ([_req(2, "items.echo", {"n": 1}), _req(3, "items.echo", {"n": 2})], [(2, "denied"), (3, "denied")]),
+    "answer": ({"jsonrpc": "2.0", "id": 5, "result": 1}, []),
+    "answers": ([{"jsonrpc": "2.0", "id": 5, "result": 1}, {"jsonrpc": "2.0", "id": 6, "result": 2}], []),
+    "garbage": (b"not json\n", [(None, "parse")]),
+    "bad_frame": (b'{"jsonrpc":"2.0","id":7,"method":"Bad"}\n', [(7, "frame")]),
+}
+
+
+@pytest.mark.parametrize("case", list(BEFORE_HELLO))
+async def test_before_hello_only_hello_is_accepted(monkeypatch, case):
+    """До привета принимается только запрос привета. Запрос — `denied{hello}`,
+    пачка — `denied` каждому номеру, извещение (и с методом `hello`), ответ, пачка
+    ответов — молча, неразборчивое и негодный кадр — свой отказ; во всех случаях
+    соединение закрыто, в потоки ничего не ушло."""
     d, api = make_dispatcher()
     runs = []
     real = peermod.Workers.run
 
     async def counting(self, cls, fn, *args, **kw):
-        runs.append(getattr(args[1], "method", "batch") if len(args) > 1 else "?")
+        runs.append(fn)
         return await real(self, cls, fn, *args, **kw)
 
     monkeypatch.setattr(peermod.Workers, "run", counting)
+    first, want = BEFORE_HELLO[case]
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         s = await _server(path, d)
         try:
-            out = await asyncio.to_thread(_raw_session, path, [
-                (_req(1, "items.add", {"name": "a"}), ()),
-                (_note("items.poke", {"note": "x"}), ()),
-                ([_req(2, "items.echo", {"n": 1}), _req(3, "items.echo", {"n": 2})], ()),
-            ])
-            flat = [m for msg in out for m in (msg if isinstance(msg, list) else [msg])]
-            assert {m["id"]: m["error"]["data"].get("why") for m in flat} == {1: "hello", 2: "hello", 3: "hello"}, flat
+            out = await asyncio.to_thread(_raw_session, path, [(first, ())])
+            assert out and out[-1] == "closed", f"после «{case}» до привета соединение живо: {out}"
+            flat = [m for msg in out[:-1] for m in (msg if isinstance(msg, list) else [msg])]
+            assert [(m["id"], m["error"]["message"]) for m in flat] == want, flat
             assert api.notes == [] and api.runs.get("add") is None
             assert runs == [], f"до привета запросы ушли в потоки: {runs}"
         finally:
@@ -933,7 +950,8 @@ async def test_unclaimed_descriptors_on_a_stray_answer_close_the_connection():
 
 async def test_slow_on_notify_with_300_notices_keeps_order_and_calls_flow():
     """Медленный обработчик извещений у клиента: 300 извещений подряд — соединение
-    живо, все обработаны по порядку, встречный вызов получает ответ."""
+    живо, обработанные — по порядку, отброшенные посчитаны, встречный вызов
+    получает ответ."""
     seen = []
 
     async def on_notify(req):
@@ -956,8 +974,9 @@ async def test_slow_on_notify_with_300_notices_keeps_order_and_calls_flow():
             n, _ = await asyncio.wait_for(peer.call("items.echo", {"n": 9}, actor=BOT_ACTOR), 5)
             assert n == 9
             await asyncio.wait_for(pushing, 20)
-            assert await _until(lambda: len(seen) == 300, 20), len(seen)
-            assert seen == list(range(300)) and not peer.closed
+            dropped = lambda: peer.session.noted().get("notice_overflow", 0)  # noqa: E731
+            assert await _until(lambda: len(seen) + dropped() == 300, 20), (len(seen), dropped())
+            assert seen == sorted(seen) and not peer.closed
             await bye(peer, task)
         finally:
             await asyncio.wait_for(s.close(), 10)

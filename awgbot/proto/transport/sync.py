@@ -15,13 +15,21 @@ from typing import Any, Callable, Final, Mapping, Sequence, TypeVar
 from awgbot.common import log as reqlog
 from awgbot.common import timeouts
 from awgbot.proto import frame, hello
-from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.errors import ApiError, RemoteError, clip
 from awgbot.proto.frame import MAX_FDS, MAX_LINE, Broken, Meta, Request, Response
 from awgbot.proto.transport.base import BatchCall, Result, as_remote, check_outgoing
 from awgbot.proto.transport.fds import close_all
 
 T = TypeVar("T")
 _CHUNK: Final = 65536
+
+
+class _Own(Exception):
+    """Свой отказ до отправки: вызывающему он уходит как есть, соединение им не испорчено."""
+
+    def __init__(self, error: ApiError) -> None:
+        super().__init__(error.name)
+        self.error: Final = error
 
 
 class SyncClient:
@@ -51,14 +59,14 @@ class SyncClient:
              idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
         check_outgoing(method, fds, self._via)
         with self._lock:
-            return self._guarded(method, lambda: self._exchange(method, params, actor, idem, dl, fds))
+            return self._guarded(method, lambda: self._call(method, params, actor, idem, dl, fds))
 
     def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None, dl: int | None = None) -> list[Any]:
         """Пачка вызовов одной строкой; на месте отказанного — его `RemoteError`."""
         for method, _params in calls:
             check_outgoing(method, (), self._via)
         with self._lock:
-            return self._guarded("batch", lambda: self._exchange_batch(calls, actor, dl))
+            return self._guarded("batch", lambda: self._batch(calls, actor, dl))
 
     def _guarded(self, label: str, run: Callable[[], T]) -> T:
         """Любой отказ — `RemoteError`. После отказа кадра соединение сбрасывается:
@@ -70,7 +78,9 @@ class SyncClient:
         except (OSError, EOFError) as e:
             self._drop()
             name = "timeout" if isinstance(e, TimeoutError) else "unavailable"
-            raise RemoteError(name, {"op": label[:64], "why": "io", "os": str(e)[:120]}, via=self._via) from None
+            raise RemoteError(name, {"op": clip(label), "why": "io", "os": str(e)[:120]}, via=self._via) from None
+        except _Own as e:                                        # отвергнуто до отправки: соединение цело
+            raise as_remote(e.error, self._via) from None
         except ApiError as e:
             if e.name in ("frame", "parse", "limit"):
                 self._drop()
@@ -85,9 +95,11 @@ class SyncClient:
             sock.close()
             raise ApiError("unavailable", {"why": "connect", "os": str(e)[:120]}) from None
         self._sock, self._buf, self._fds = sock, bytearray(), []
+        ident, limit = next(self._ids), int(timeouts.LOCAL_HELLO * 1000)
+        params = hello.request_params(self._part, role=self._role, adapter=self._adapter)
+        meta = Meta(None, None, limit, reqlog.origin(self._part, ident), 0)
         try:
-            wire, _ = self._exchange("hello", hello.request_params(self._part, role=self._role, adapter=self._adapter),
-                                     None, None, int(timeouts.LOCAL_HELLO * 1000), ())
+            wire, _ = self._exchange(ident, frame.dump(Request("hello", params, meta, ident).to_wire()), limit, ())
         except (OSError, EOFError) as e:
             self._drop()
             raise ApiError("unavailable", {"why": "connect", "os": str(e)[:120]}) from None
@@ -105,13 +117,36 @@ class SyncClient:
             line = line[sent:]
         sock.sendall(line)
 
-    def _exchange(self, method: str, params: Mapping[str, Any] | None, actor: str | None, idem: str | None,
-                  dl: int | None, fds: Sequence[int]) -> Result:
-        ident = next(self._ids)
+    def _call(self, method: str, params: Mapping[str, Any] | None, actor: str | None, idem: str | None,
+              dl: int | None, fds: Sequence[int]) -> Result:
+        ident, limit = next(self._ids), timeouts.call_ms(dl)
+        try:
+            meta = Meta(actor, idem, limit, reqlog.origin(self._part, ident), len(fds)).checked()
+            line = frame.dump(Request(method, dict(params or {}), meta, ident).to_wire())
+        except ApiError as e:
+            raise _Own(e) from None
+        return self._exchange(ident, line, limit, fds)
+
+    def _batch(self, calls: Sequence[BatchCall], actor: str | None, dl: int | None) -> list[Any]:
         limit = timeouts.call_ms(dl)
+        idents: list[int] = []
+        wire: list[dict[str, Any]] = []
+        try:
+            if not 0 < len(calls) <= frame.MAX_BATCH:
+                raise ApiError("limit", {"why": "batch_size", "max": frame.MAX_BATCH})
+            for method, params in calls:
+                ident = next(self._ids)
+                meta = Meta(actor, None, limit, reqlog.origin(self._part, ident), 0).checked()
+                wire.append(Request(method, dict(params), meta, ident).to_wire())
+                idents.append(ident)
+            line = frame.dump(wire)
+        except ApiError as e:
+            raise _Own(e) from None
+        return self._exchange_batch(idents, line, limit)
+
+    def _exchange(self, ident: int, line: bytes, limit: int, fds: Sequence[int]) -> Result:
         deadline = time.monotonic() + limit / 1000 + 1.0         # срок — на вызов целиком, а не на каждое чтение
-        meta = Meta(actor, idem, limit, reqlog.origin(self._part, ident), len(fds)).checked()
-        self._send(frame.dump(Request(method, dict(params or {}), meta, ident).to_wire()), fds, deadline)
+        self._send(line, fds, deadline)
         while True:
             msg = frame.parse(self._line(deadline))
             if isinstance(msg, Response) and msg.id == ident:
@@ -122,29 +157,19 @@ class SyncClient:
                 return msg.result, got
             self._skip(msg)
 
-    def _exchange_batch(self, calls: Sequence[BatchCall], actor: str | None, dl: int | None) -> list[Any]:
-        if not 0 < len(calls) <= frame.MAX_BATCH:
-            raise ApiError("limit", {"why": "batch_size", "max": frame.MAX_BATCH})
-        limit = timeouts.call_ms(dl)
+    def _exchange_batch(self, idents: Sequence[int], line: bytes, limit: int) -> list[Any]:
         deadline = time.monotonic() + limit / 1000 + 1.0
-        idents: list[int] = []
-        wire: list[dict[str, Any]] = []
-        for method, params in calls:
-            ident = next(self._ids)
-            meta = Meta(actor, None, limit, reqlog.origin(self._part, ident), 0).checked()
-            wire.append(Request(method, dict(params), meta, ident).to_wire())
-            idents.append(ident)
-        self._send(frame.dump(wire), (), deadline)
+        self._send(line, (), deadline)
         found: dict[int, Any] = {}
         while len(found) < len(idents):
             msg = frame.parse(self._line(deadline))
             for item in msg if isinstance(msg, list) else [msg]:
-                if isinstance(item, Response) and item.id in idents:
+                if isinstance(item, Response) and item.id is not None and item.id in idents:
                     close_all(self._take(item.fds))
                     found[item.id] = (as_remote(item.error, self._via) if item.error is not None
                                       else item.result)
                 elif isinstance(item, Broken):
-                    if item.id in idents:
+                    if item.id is not None and item.id in idents:
                         found[item.id] = as_remote(item.error, self._via)
                 else:
                     self._skip(item)
@@ -212,4 +237,4 @@ def _left(deadline: float) -> float:
 
 def _remote(error: ApiError) -> ApiError:
     """Отказ, пришедший от соседа (в отличие от найденного у себя)."""
-    return ApiError(error.name, {**error.data, "remote": True}) if error.name in ("frame", "parse", "limit") else error
+    return error.from_neighbour() if error.name in ("frame", "parse", "limit") else error

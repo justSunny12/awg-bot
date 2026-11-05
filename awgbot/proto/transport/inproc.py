@@ -55,7 +55,11 @@ class InProc:
         check_outgoing(method, fds, self._via)
         sent = frame.parse(frame.dump(self._request(method, params, actor, idem, dl, len(fds))))
         assert isinstance(sent, Request)
-        resp, out_fds = self._dispatcher.handle(self.session, sent, dup_all(fds))
+        try:
+            given = dup_all(fds)
+        except OSError as e:                                     # предел файлов процесса
+            raise ApiError("unavailable", {"why": "fds", "os": str(e)[:120]}) from None
+        resp, out_fds = self._dispatcher.handle(self.session, sent, given)
         assert resp is not None
         try:
             back = frame.parse(frame.dump(resp.to_wire()))
@@ -68,6 +72,8 @@ class InProc:
             raise back.error
         try:
             got = dup_all(out_fds)
+        except OSError as e:
+            raise ApiError("unavailable", {"why": "fds", "os": str(e)[:120]}) from None
         finally:
             close_all(out_fds)
         return back.result, got
@@ -92,7 +98,7 @@ class InProc:
         try:
             back = frame.parse(frame.dump([r.to_wire() for r in out]))
         except ApiError as e:                                    # ответы вместе не поместились в строку
-            return [RemoteError(e.name, e.data, via=self._via) for _ in reqs]
+            return [RemoteError.of(e, self._via) for _ in reqs]
         by_id = {r.id: r for r in (back if isinstance(back, list) else [back]) if isinstance(r, Response)}
         found: list[Any] = []
         for r in reqs:

@@ -506,3 +506,71 @@ async def bye(peer, task, timeout=5.0):
     зависшее закрытие должно ронять тест, а не вешать весь набор."""
     await asyncio.wait_for(peer.aclose(), timeout)
     await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), timeout)
+
+
+class FakeLink:
+    """Подставной канал строк для `Peer`: строки и дескрипторы заданы заранее и
+    могут лежать в очереди раньше «своей» строки — так ядро Linux отдаёт их
+    одним recvmsg. Записанное копится в `out`."""
+
+    def __init__(self, lines=(), fds=(), *, then_close=True):
+        self.lines = [l if isinstance(l, bytes) else json.dumps(l, ensure_ascii=False).encode() for l in lines]
+        self.fds = list(fds)
+        self.out = []
+        self.sent_fds = []
+        self.closed = False
+        self.then_close = then_close
+        self.more = asyncio.Event()
+
+    def feed(self, *lines):
+        self.lines.extend(l if isinstance(l, bytes) else json.dumps(l, ensure_ascii=False).encode() for l in lines)
+        self.more.set()
+
+    async def read(self):
+        while not self.closed:
+            if self.lines:
+                return self.lines.pop(0)
+            if self.then_close:
+                await asyncio.sleep(0.2)
+                return None
+            self.more.clear()
+            await self.more.wait()
+        return None
+
+    def take_fds(self, n):
+        from awgbot.proto.errors import ApiError
+        if n > len(self.fds):
+            raise ApiError("frame", {"why": "fds_short"})
+        taken, self.fds = self.fds[:n], self.fds[n:]
+        return taken
+
+    def pending_fds(self):
+        return len(self.fds)
+
+    def drop_fds(self):
+        for fd in self.fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.fds = []
+
+    def idle(self):
+        return not self.lines
+
+    async def write(self, line, fds=()):
+        if self.closed:
+            raise OSError("closed")
+        self.out.append(json.loads(line))
+        self.sent_fds.extend(fds)
+
+    def close(self):
+        self.closed = True
+        self.more.set()
+
+
+def greeted_session(client="bot"):
+    from awgbot.proto.dispatch import Session
+    s = Session(client)
+    s.greeted, s.part = True, client
+    return s

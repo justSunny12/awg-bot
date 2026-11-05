@@ -13,9 +13,9 @@ import logging
 import os
 import socket
 import stat
-import time
 from typing import Awaitable, Callable, Final, Mapping, Sequence
 
+from awgbot.common import log as reqlog
 from awgbot.common import timeouts
 from awgbot.proto import hello
 from awgbot.proto.dispatch import Dispatcher, Session
@@ -44,6 +44,7 @@ class SockLink:
         self._fds: list[int] = []
         self._wlock: Final = asyncio.Lock()
         self._waiters: set[asyncio.Future[None]] = set()
+        self._stalled: float | None = None                       # с какого момента лежит неполная строка или дескрипторы без неё
         self._closed = False
 
     async def _ready(self, write: bool) -> None:
@@ -73,13 +74,28 @@ class SockLink:
             if cut >= 0:
                 line = bytes(self._buf[:cut])
                 del self._buf[:cut + 1]
+                self._stalled = None
                 return line
             if len(self._buf) > MAX_LINE:
                 raise ApiError("limit", {"why": "line", "max": MAX_LINE})
             try:
                 data, fds, _flags, _addr = socket.recv_fds(self._sock, _CHUNK, MAX_FDS)
             except (BlockingIOError, InterruptedError):
-                await self._ready(write=False)
+                if not self._buf and not self._fds:
+                    self._stalled = None
+                    await self._ready(write=False)
+                    continue
+                # строка начата (или пришли дескрипторы), а конца нет: ждём не дольше срока записи —
+                # иначе сосед держит у исполнителя байты и дескрипторы сколько захочет
+                now = self._loop.time()
+                if self._stalled is None:
+                    self._stalled = now
+                left = self._stalled + timeouts.LOCAL_WRITE - now
+                try:
+                    async with asyncio.timeout(max(left, 0.0)):
+                        await self._ready(write=False)
+                except TimeoutError:
+                    raise ApiError("timeout", {"why": "line"}) from None
                 continue
             self._fds.extend(fds)
             if len(self._fds) > 2 * MAX_FDS:                     # дескрипторы шлют, а сообщения их не заявляют
@@ -173,6 +189,9 @@ class UnixServer:
             raise TypeError("серверу сокета нужен привет: без него версии частей не сверяются")
         if set(shares) != set(dispatcher.classes):
             raise TypeError(f"доли потоков {sorted(shares)} — не по классам исполнителя {sorted(dispatcher.classes)}")
+        if not set(max_peers or {}) <= set(dispatcher.classes):
+            raise TypeError(f"потолки соединений {sorted(set(max_peers or {}) - set(dispatcher.classes))} — "
+                            f"не классы исполнителя")
         self._path: Final = path
         self._dispatcher: Final = dispatcher
         self._part: Final = part
@@ -186,7 +205,7 @@ class UnixServer:
         self._inode: tuple[int, int] | None = None
         self._accept: asyncio.Task[None] | None = None
         self._peers: dict[Peer, asyncio.Task[None]] = {}
-        self._said: dict[str, tuple[int, float]] = {}
+        self._sparse: Final = reqlog.Sparse(log)                 # один на сервер: и приём, и все соединения
         self._closing = False
 
     async def start(self) -> None:
@@ -282,20 +301,13 @@ class UnixServer:
             conn.close()
             return
         peer = Peer(SockLink(conn), part=self._part, dispatcher=self._dispatcher, workers=self._workers,
-                    session=Session(client), on_greeted=self._on_peer)
+                    session=Session(client), on_greeted=self._on_peer, sparse=self._sparse)
         self._peers[peer] = asyncio.ensure_future(self._run(peer))
         asyncio.get_running_loop().call_later(timeouts.LOCAL_HELLO + 1.0, self._greeted_or_out, peer)
 
     def _say(self, kind: str, text: str, *args: object) -> None:
-        """Отказ в приёме — в журнал не чаще раза в минуту на вид: поток таких соединений журнал не затопит."""
-        now = time.monotonic()
-        count, since = self._said.get(kind, (0, 0.0))
-        if now - since >= 60.0:
-            suffix = f" (за минуту ещё {count})" if count else ""
-            log.warning("локальный сокет %s: " + text + suffix, self._path, *args)
-            self._said[kind] = (0, now)
-        else:
-            self._said[kind] = (count + 1, since)
+        """Отказ в приёме — редкой строкой журнала на вид: поток таких соединений журнал не затопит."""
+        self._sparse.say(kind, logging.WARNING, "локальный сокет %s: " + text, self._path, *args)
 
     def _greeted_or_out(self, peer: Peer) -> None:
         if not peer.closed and not peer.session.greeted:
@@ -366,13 +378,15 @@ async def connect_unix(path: str, *, part: str, via: str, dispatcher: Dispatcher
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.setblocking(False)
     try:
+        await asyncio.to_thread(hello.fingerprint)               # отпечаток поставки — до соединения, не в цикле событий
         await asyncio.wait_for(asyncio.get_running_loop().sock_connect(sock, path), timeouts.LOCAL_CONNECT)
-    except (OSError, asyncio.TimeoutError) as e:
+    except BaseException as e:                                   # и при отмене ожидающего — ничего не оставить
         sock.close()
         if workers is not None:
             workers.close()
-        raise RemoteError("unavailable", {"why": "connect", "os": str(e)[:120]}, via=via) from None
-    await asyncio.to_thread(hello.fingerprint)                   # отпечаток поставки — до первого привета, не в цикле
+        if isinstance(e, (OSError, asyncio.TimeoutError)):
+            raise RemoteError("unavailable", {"why": "connect", "os": str(e)[:120]}, via=via) from None
+        raise
     peer = Peer(SockLink(sock), part=part, via=via, dispatcher=dispatcher, workers=workers, session=session,
                 on_notify=on_notify)
     return peer, asyncio.ensure_future(_serve(peer, workers))

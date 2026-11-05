@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterator, TypeVar, cast
 
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.dispatch import ops_of, time_ms
-from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.errors import PATH_MAX, ApiError, RemoteError, clip
 from awgbot.proto.transport.base import Caller
 from awgbot.proto.transport.fds import close_all
 
@@ -74,7 +74,8 @@ def _stub(name: str, fn: Callable[..., Any], module: str, caller: Caller,
             index = codec.decode_result(wire)
         except ApiError as e:                                    # сосед ответил не по своей же сигнатуре
             close_all(got)
-            raise RemoteError("internal", {**e.data, "why": "result_signature", "cause": e.data.get("why", "")},
+            raise RemoteError("internal", {"why": "result_signature", "cause": clip(e.data.get("why", "")),
+                                           "path": clip(e.data.get("path", ""), PATH_MAX)},
                               via=caller.via) from None
         finally:
             if not codec.fd_result:

@@ -50,7 +50,7 @@ class Link(Protocol):
 
 
 def as_remote(error: ApiError, via: str) -> RemoteError:
-    return error if isinstance(error, RemoteError) else RemoteError(error.name, error.data, via=via)
+    return error if isinstance(error, RemoteError) else RemoteError.of(error, via)
 
 
 def check_outgoing(method: str, fds: Sequence[int], via: str) -> None:

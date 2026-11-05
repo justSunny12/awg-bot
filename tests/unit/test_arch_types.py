@@ -6,8 +6,10 @@
   новой структуры (переходный `awgbot/agent/models.py` — не модель модуля, а
   `model.py` прежних пакетов domain, infra, runtime, util — наследие; оба не
   требуются);
-- каждый публичный метод класса `Api` в `awgbot/**/api.py` помечен `@read` или
-  `@act`, кодек метода строится по аннотациям, а образец аргументов и ответа
+- `api` и `model` модуля — файлы `api.py` и `model.py`, а не пакеты: каталог
+  `api/` или `model/` выпал бы из всех проверок договора, ищущих файлы;
+- каждый публичный метод класса `Api` в `awgbot/**/api.py` — обычная функция
+  (не `async def`, не генератор), помечен `@read` или `@act`, кодек метода строится по аннотациям, а образец аргументов и ответа
   проходит кодирование → JSON → разбор и возвращается равным себе;
 - каждый dataclass, объявленный в `model.py` частей, — тот же круг, даже если
   на него не ссылается ни одна операция;
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import configparser
 import importlib
+import inspect
 import importlib.util
 import json
 import subprocess
@@ -102,6 +105,33 @@ def test_coverage_check_sees_files_and_directories():
     assert "awgbot/agent/models.py" not in _contract_files(), "переходный models.py — не модель модуля"
 
 
+# ── договор — файлы, не пакеты ─────────────────────────────────────────────
+
+def contract_packages(base: Path) -> list[str]:
+    """Каталоги `api/` и `model/` в частях: договор пакетом ускользает от сторожей,
+    которые ищут `api.py` и `model.py` (импорты договора, mypy, сериализуемость,
+    побочные действия при импорте)."""
+    return sorted(str(d.relative_to(base)) for part in PARTS for d in (base / part).rglob("*")
+                  if d.is_dir() and d.name in ("api", "model") and "__pycache__" not in d.parts)
+
+
+def test_contracts_are_files_not_packages():
+    found = contract_packages(PKG)
+    assert not found, ("договор модуля — файл api.py / model.py, а не каталог: сторожа договора "
+                       "ищут файлы и пакет не увидят:\n" + "\n".join(found))
+
+
+def test_the_package_guard_sees_api_and_model_directories(tmp_path):
+    """Сторож сторожа: `api/` с `__init__.py`, `model/` без него (пакет-пространство
+    имён) — ловятся; `api.py` и каталог с похожим именем — нет."""
+    for rel in ("agent/zzdev/api/__init__.py", "core/zzfw/model/types.py", "agent/zzusr/api.py",
+                "bot/zzscr/apis/__init__.py", "agent/zzusr/model.py"):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("", encoding="utf-8")
+    assert contract_packages(tmp_path) == ["agent/zzdev/api", "core/zzfw/model"]
+
+
 # ── сериализуемость сигнатур ────────────────────────────────────────────────
 
 def api_problems(module: ModuleType) -> list[str]:
@@ -118,6 +148,13 @@ def api_problems(module: ModuleType) -> list[str]:
         if not callable(fn):
             continue
         label = f"{module.__name__}.Api.{name}"
+        body = inspect.unwrap(fn)
+        if any(f(x) for x in (fn, body) for f in (inspect.iscoroutinefunction, inspect.isasyncgenfunction)):
+            out.append(f"{label}: операция — async def; диспетчер зовёт операции синхронно")
+            continue
+        if inspect.isgeneratorfunction(fn) or inspect.isgeneratorfunction(body):
+            out.append(f"{label}: операция — генератор; ответ операции — значение, не поток")
+            continue
         if getattr(fn, "__op_kind__", None) not in ("read", "act"):
             out.append(f"{label}: нет вида — пометь @read или @act (awgbot.proto.dispatch)")
             continue
@@ -243,10 +280,15 @@ def test_a_well_typed_api_passes_the_guard(fake_api):
     ("    @read\n    def load(self) -> Loose: ...\n", "замороженным"),
     ("    @read\n    def load(self, x: int | str) -> int: ...\n", "T | None"),
     ("    @read\n    def load(self) -> bytes: ...\n", "bytes"),
+    ("    @read\n    async def load(self) -> int: ...\n", "async def"),
+    ("    @act\n    async def load(self) -> int:\n        yield 1\n", "async def"),
+    ("    @read\n    def load(self) -> int:\n        yield 1\n", "генератор"),
+    ("    async def load(self) -> int: ...\n", "async def"),
 ])
 def test_the_guard_catches_a_method_the_wire_cannot_carry(fake_api, bad, why):
     """Сторож сторожа: float, нет аннотации, нет вида, *args, незамороженный
-    dataclass, объединение, bytes — каждый ловится с понятной причиной."""
+    dataclass, объединение, bytes, `async def` и генератор — каждый ловится с
+    понятной причиной."""
     src = (_GOOD + "\n\n@dataclass\nclass Loose:\n    n: int\n\n\n"
            "class Api(Api):\n" + bad)
     problems = api_problems(fake_api(src))

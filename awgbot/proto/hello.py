@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Mapping
 
 from awgbot.common import version as _version
 from awgbot.proto.codec import MethodCodec
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, clip
 from awgbot.proto.types import Max
 
 if TYPE_CHECKING:
@@ -37,7 +37,11 @@ class Welcome:
 @functools.lru_cache(maxsize=4)
 def fingerprint(package: Path = PACKAGE) -> str:
     """Отпечаток поставки: sha256 по путям и содержимому кода пакета. У частей
-    одной установки он один; разный — часть осталась от прежней поставки."""
+    одной установки он один; разный — часть осталась от прежней поставки.
+    Считается раз на процесс, по файлам на диске в момент первого вызова:
+    точка входа части зовёт его при старте, до остальной работы, — иначе
+    процесс со старым кодом в памяти, посчитав отпечаток после замены файлов,
+    назовётся новой поставкой."""
     digest = hashlib.sha256()
     for path in sorted(package.rglob("*")):
         if path.suffix not in (".py", ".toml") or "__pycache__" in path.parts or not path.is_file():
@@ -94,7 +98,7 @@ class Greeter:
     def greet(self, session: "Session", params: Any) -> Welcome:
         said = _CODEC.decode_params(params)
         if said["v"] != self._v or said["build"] != self._build:
-            raise ApiError("version", {"v": self._v, "build": self._build[:12]})
+            raise ApiError("version", {"v": self._v, "build": clip(self._build, 12)})
         role, adapter = said.get("role", ""), said.get("adapter", "")
         if any(word and _WORD.fullmatch(word) is None for word in (role, adapter)):
             raise ApiError("invalid", {"path": "$", "why": "word"})

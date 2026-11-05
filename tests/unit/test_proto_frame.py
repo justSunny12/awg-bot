@@ -8,6 +8,7 @@
 клиент, который падает на ответе соседа новее себя.
 """
 import json
+import sys
 
 import pytest
 
@@ -116,8 +117,8 @@ def test_meta_in_request_params_is_checked():
 
 
 # ── не JSON и не кадр ────────────────────────────────────────────────────────
-@pytest.mark.parametrize("line", [b"", b"{", b"not json", b"\xff\xfe", b"[" * 100000 + b"]" * 100000, b"{\"a\":1}{\"b\":2}"],
-                         ids=["empty", "brace", "text", "bytes", "deep", "two"])
+@pytest.mark.parametrize("line", [b"", b"{", b"not json", b"\xff\xfe", b"{\"a\":1}{\"b\":2}"],
+                         ids=["empty", "brace", "text", "bytes", "two"])
 def test_not_json_is_parse(line):
     """Не JSON (в том числе вложенность, на которой падает разборщик) — `parse`,
     а не исключение, роняющее соединение."""
@@ -287,3 +288,77 @@ def test_frame_refusal_of_request_keeps_its_id():
     with pytest.raises(ApiError) as ei:
         frame.parse(b'{"jsonrpc":"2.0","id":3,"result":1,"error":{}}')
     assert ei.value.ident is None, "номер ответа — не номер запроса"
+
+
+# ── вес строки и потолок контейнеров ─────────────────────────────────────────
+def test_containers_and_weight():
+    """Вес — длина и цена значений: 96 на объект или список, 40 на запятую, 72 на
+    двоеточие, 28 на кавычку."""
+    line = b'[{"a":1},[1,2],"x"]'
+    assert frame.containers(line) == 3
+    assert frame.weight(line) == len(line) + 96 * 3 + 40 * 3 + 72 * 1 + 28 * 4
+    assert frame.containers(b'{"a":"[[["}') == 4, "скобки в строках — тоже в счёт (оценка сверху)"
+
+
+def _deep_size(o, seen):
+    if id(o) in seen:
+        return 0
+    seen.add(id(o))
+    n = sys.getsizeof(o)
+    if isinstance(o, dict):
+        n += sum(_deep_size(k, seen) + _deep_size(v, seen) for k, v in o.items())
+    elif isinstance(o, list):
+        n += sum(_deep_size(x, seen) for x in o)
+    return n
+
+
+SHAPES_OF_VALUES = {
+    "empty_objs": [{} for _ in range(3000)],
+    "empty_lists": [[] for _ in range(3000)],
+    "nested": [[[i]] for i in range(2000)],
+    "short_strs": ["ab%d" % i for i in range(3000)],
+    "two_char_strs": [chr(97 + i % 26) + chr(97 + i // 26 % 26) for i in range(3000)],
+    "ints": [1000 + i for i in range(3000)],
+    "floats": [i + 0.5 for i in range(3000)],
+    "dict_keys": {"k%d" % i: i for i in range(3000)},
+    "objs_1_key": [{"a": i} for i in range(3000)],
+    "objs_3_keys": [{"id": i, "name": "n%d" % i, "on": True} for i in range(2000)],
+    "pairs": [[i, i] for i in range(2000)],
+    "nulls": [None] * 3000,
+    "bools": [True, False] * 1500,
+    "obj_of_objs": {"k%d" % i: {} for i in range(2000)},
+}
+
+
+@pytest.mark.parametrize("name", list(SHAPES_OF_VALUES))
+def test_weight_is_not_below_the_real_memory(name):
+    """Оценка веса — не ниже памяти разобранного для каждой формы значений: бюджет
+    соединения по ней держит память исполнителя, а не её половину."""
+    line = json.dumps(SHAPES_OF_VALUES[name], separators=(",", ":")).encode()
+    real = _deep_size(json.loads(line), set())
+    assert real <= frame.weight(line), f"{name}: факт {real} больше оценки {frame.weight(line)}"
+
+
+@pytest.mark.parametrize("line", [b"[" * (frame.MAX_CONTAINERS + 1) + b"]" * (frame.MAX_CONTAINERS + 1),
+                                  b"[" + b",".join([b"{}"] * frame.MAX_CONTAINERS) + b"]"],
+                         ids=["deep", "wide"])
+def test_parse_refuses_too_many_containers_before_parsing(line):
+    """Больше `MAX_CONTAINERS` объектов и списков — `limit{containers}` до разбора:
+    память под негодное не выделяется, глубокая вложенность — не `parse`."""
+    assert frame.MAX_CONTAINERS == 65536
+    with pytest.raises(ApiError) as ei:
+        frame.parse(line)
+    assert (ei.value.name, ei.value.data) == ("limit", {"why": "containers", "max": frame.MAX_CONTAINERS})
+
+
+def test_containers_at_the_ceiling_pass():
+    wire = {"jsonrpc": "2.0", "id": 1, "method": "a.b", "params": {"x": [[] for _ in range(frame.MAX_CONTAINERS - 3)]}}
+    line = frame.dump(wire).rstrip(b"\n")
+    assert frame.containers(line) == frame.MAX_CONTAINERS
+    assert isinstance(frame.parse(line), Request), "ровно на потолке — разбирается"
+
+
+def test_dump_refuses_too_many_containers():
+    with pytest.raises(ApiError) as ei:
+        frame.dump([[] for _ in range(frame.MAX_CONTAINERS)])
+    assert (ei.value.name, ei.value.data["why"]) == ("limit", "containers")

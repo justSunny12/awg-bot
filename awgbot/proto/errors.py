@@ -43,6 +43,18 @@ class ApiError(Exception):
     def __repr__(self) -> str:
         return f"ApiError({self.name!r}, {self.data!r})"
 
+    def copy(self) -> "ApiError":
+        """Тот же отказ ещё одному запросу (пачке — каждому номеру свой объект)."""
+        return ApiError(self.name, self.data)
+
+    def pair(self) -> tuple[str, dict[str, object]]:
+        """Код и данные без исключения и его стека — для хранения исхода."""
+        return self.name, dict(self.data)
+
+    def from_neighbour(self) -> "ApiError":
+        """Отказ кадра, пришедший от соседа, — в отличие от найденного у себя: помечен `remote`."""
+        return ApiError(self.name, {**self.data, "remote": True})
+
     @classmethod
     def from_wire(cls, code: object, message: object, data: object) -> "ApiError":
         """Отказ с провода: незнакомый код — `internal` с исходными значениями."""
@@ -66,6 +78,17 @@ class RemoteError(ApiError):
         super().__init__(name, data)
         self.via: Final[str] = via
 
+    @classmethod
+    def of(cls, error: ApiError, via: str) -> "RemoteError":
+        """Отказ вызова соседа `via` с кодом и данными `error`."""
+        return cls(error.name, error.data, via=via)
+
+
+def clip(text: object, limit: int = 64) -> str:
+    """Имя или значение с провода для данных отказа: обрезано и записывается
+    в строку провода (непарный суррогат заменён) — отказ обязан уйти."""
+    return str(text)[:limit].encode("utf-8", "replace").decode("utf-8")
+
 
 PATH_MAX: Final = 160       # путь до места в отказе: имена полей клиента в нём не длиннее этого
 
@@ -73,7 +96,8 @@ PATH_MAX: Final = 160       # путь до места в отказе: имен
 def invalid(path: str, why: str, want: str | None = None) -> ApiError:
     """Отказ разбора значения: где (`path`), почему (`why` — кодовое слово) и,
     если есть, чего ждали (`want`). Текст для человека рисует клиент."""
-    data: dict[str, object] = {"path": path if len(path) <= PATH_MAX else "…" + path[1 - PATH_MAX:], "why": why}
+    place = clip(path if len(path) <= PATH_MAX else "…" + path[1 - PATH_MAX:], PATH_MAX)
+    data: dict[str, object] = {"path": place, "why": why}
     if want is not None:
         data["want"] = want
     return ApiError("invalid", data)

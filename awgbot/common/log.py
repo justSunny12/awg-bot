@@ -11,6 +11,8 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import logging
+import threading
+import time
 from typing import Final, Iterator
 
 # буква части-источника в идентификаторе запроса
@@ -47,4 +49,31 @@ class RequestFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         rid = _req.get()
         record.req = f" req={rid}" if rid else ""
+        return True
+
+
+class Sparse:
+    """Строки журнала не чаще раза в `every` секунд на вид события.
+
+    Сосед, который плодит соединения или отказы, журнал не затопит: одинаковое
+    пишется раз за срок, пропущенное считается и называется в следующей строке
+    того же вида. `kind` — вид события из своего кода, не с провода: видов
+    конечное число."""
+
+    def __init__(self, logger: logging.Logger, every: float = 60.0) -> None:
+        self._logger: Final = logger
+        self._every: Final = every
+        self._said: dict[str, tuple[int, float]] = {}
+        self._lock: Final = threading.Lock()
+
+    def say(self, kind: str, level: int, text: str, *args: object) -> bool:
+        """Записать строку, если вид за срок ещё не звучал; иначе — посчитать."""
+        now = time.monotonic()
+        with self._lock:
+            count, since = self._said.get(kind, (0, float("-inf")))
+            if now - since < self._every:
+                self._said[kind] = (count + 1, since)
+                return False
+            self._said[kind] = (0, now)
+        self._logger.log(level, text + (f" (с прошлой такой строки ещё {count})" if count else ""), *args)
         return True

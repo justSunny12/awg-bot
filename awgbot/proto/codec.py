@@ -18,7 +18,7 @@ import types as _types
 import typing
 from typing import Annotated, Any, Callable, Final, Literal, Union, get_args, get_origin
 
-from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.errors import ApiError, clip, invalid
 from awgbot.proto.types import INT_MAX, INT_MIN, SHAPES, Fd, Max, Min
 
 Enc = Callable[[Any, str], Any]
@@ -133,7 +133,7 @@ def _mapping(item: Codec) -> Codec:
             for key, x in v.items():
                 if not _text(key):
                     raise invalid(path, "key")
-                out[key] = getattr(item, side)(x, f"{path}.{key[:64]}")
+                out[key] = getattr(item, side)(x, f"{path}.{clip(key)}")
             return out
         return run
     return Codec(conv("enc"), conv("dec"))
@@ -212,7 +212,7 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
             raise invalid(path, "type", "object")
         extra = [key for key in v if key not in names]
         if extra:
-            raise invalid(f"{path}.{extra[0][:64]}", "extra_field")
+            raise invalid(f"{path}.{clip(extra[0])}", "extra_field")
         kwargs: dict[str, Any] = {}
         for name, item, has_default, _ in fields:
             if name in v:
@@ -398,7 +398,7 @@ class MethodCodec:
             raise invalid("$", "type", "object")
         for key in source:
             if key not in self._names:
-                raise invalid(f"$.{str(key)[:64]}", "extra_arg")
+                raise invalid(f"$.{clip(key)}", "extra_arg")
         out: dict[str, Any] = {}
         for p in self.params:
             if p.name in source:
