@@ -1,0 +1,184 @@
+"""frame.py — кадр: одна строка JSON на сообщение, форма JSON-RPC 2.0.
+
+    запрос     {"jsonrpc":"2.0","id":17,"method":"devices.add","params":{"@":{…},"profile":12}}
+    ответ      {"jsonrpc":"2.0","id":17,"result":{…}}
+    отказ      {"jsonrpc":"2.0","id":17,"error":{"code":-32010,"message":"busy","data":{…}}}
+    пачка      [ запрос, запрос, … ]
+    извещение  запрос без "id" — ответа не ждут
+
+Служебный раздел `"@"` в `params` — актор, ключ идемпотентности, потолок
+времени, идентификатор для журнала, число приложенных дескрипторов. Имя `@`
+не может быть именем аргумента Python, так что с сигнатурой не столкнётся. У
+ответа с дескрипторами раздел `"@"` стоит рядом с `result`.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+from awgbot.proto.errors import ApiError
+
+MAX_LINE: Final[int] = 1 << 20          # потолок строки, байт
+MAX_BATCH: Final[int] = 64              # запросов в пачке
+MAX_FDS: Final[int] = 16                # дескрипторов при одном сообщении
+META: Final[str] = "@"
+
+_METHOD = re.compile(r"[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}")
+_RID = re.compile(r"[a-z?][0-9]{1,12}(>[a-z?][0-9]{1,12}){0,7}")
+
+
+def _is_int(v: object) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+@dataclass(frozen=True)
+class Meta:
+    actor: str | None = None      # кто действует (proto.types.Actor)
+    idem: str | None = None       # ключ идемпотентности действия
+    dl: int | None = None         # потолок времени вызова, мс
+    rid: str | None = None        # идентификатор для журнала: «b17», «b17>a52»
+    fds: int = 0                  # сколько дескрипторов приложено к сообщению
+
+    def to_wire(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.actor is not None:
+            out["actor"] = self.actor
+        if self.idem is not None:
+            out["idem"] = self.idem
+        if self.dl is not None:
+            out["dl"] = self.dl
+        if self.rid is not None:
+            out["rid"] = self.rid
+        if self.fds:
+            out["fds"] = self.fds
+        return out
+
+    @classmethod
+    def from_wire(cls, wire: object) -> "Meta":
+        if wire is None:
+            return cls()
+        if type(wire) is not dict:
+            raise ApiError("frame", {"why": "раздел @ — объект"})
+        extra = set(wire) - {"actor", "idem", "dl", "rid", "fds"}
+        if extra:
+            raise ApiError("frame", {"why": "лишнее в разделе @", "key": sorted(extra)[0]})
+        actor, idem, dl, rid, fds = (wire.get(k) for k in ("actor", "idem", "dl", "rid", "fds"))
+        if actor is not None and (type(actor) is not str or not 0 < len(actor) <= 96):
+            raise ApiError("frame", {"why": "actor"})
+        if idem is not None and (type(idem) is not str or not 0 < len(idem) <= 128):
+            raise ApiError("frame", {"why": "idem"})
+        if dl is not None and (not _is_int(dl) or dl < 1):
+            raise ApiError("frame", {"why": "dl"})
+        if rid is not None and (type(rid) is not str or _RID.fullmatch(rid) is None):
+            raise ApiError("frame", {"why": "rid"})
+        if fds is None:
+            fds = 0
+        if not _is_int(fds) or not 0 <= fds <= MAX_FDS:
+            raise ApiError("frame", {"why": "fds"})
+        return cls(actor, idem, dl, rid, fds)
+
+
+@dataclass(frozen=True)
+class Request:
+    method: str
+    params: dict[str, Any] = field(default_factory=dict)   # без раздела @
+    meta: Meta = field(default_factory=Meta)
+    id: int | None = None                                   # None — извещение
+
+    def to_wire(self) -> dict[str, Any]:
+        params = dict(self.params)
+        meta = self.meta.to_wire()
+        if meta:
+            params[META] = meta
+        out: dict[str, Any] = {"jsonrpc": "2.0", "method": self.method, "params": params}
+        if self.id is not None:
+            out["id"] = self.id
+        return out
+
+
+@dataclass(frozen=True)
+class Response:
+    id: int | None                      # None — отказ на сообщение, у которого номер не разобрать
+    result: Any = None
+    error: ApiError | None = None
+    fds: int = 0
+
+    def to_wire(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"jsonrpc": "2.0", "id": self.id}
+        if self.error is not None:
+            err: dict[str, Any] = {"code": self.error.code, "message": self.error.name}
+            if self.error.data:
+                err["data"] = self.error.data
+            out["error"] = err
+        else:
+            out["result"] = self.result
+            if self.fds:
+                out[META] = {"fds": self.fds}
+        return out
+
+
+Message = Request | Response
+
+
+def dump(wire: Any) -> bytes:
+    """Одна строка провода; длиннее потолка — отказ `limit` у отправителя."""
+    try:
+        line = json.dumps(wire, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError) as e:
+        raise ApiError("internal", {"why": "не JSON", "detail": str(e)[:200]}) from None
+    if len(line) + 1 > MAX_LINE:
+        raise ApiError("limit", {"why": "строка длиннее потолка", "max": MAX_LINE})
+    return line + b"\n"
+
+
+def _one(wire: object) -> Message:
+    if type(wire) is not dict:
+        raise ApiError("frame", {"why": "сообщение — объект"})
+    if wire.get("jsonrpc") != "2.0":
+        raise ApiError("frame", {"why": "jsonrpc"})
+    ident = wire.get("id")
+    if ident is not None and (not _is_int(ident) or ident < 0):
+        raise ApiError("frame", {"why": "id"})
+    if "method" in wire:
+        extra = set(wire) - {"jsonrpc", "id", "method", "params"}
+        if extra:
+            raise ApiError("frame", {"why": "лишнее в запросе", "key": sorted(extra)[0]})
+        method = wire["method"]
+        if type(method) is not str or _METHOD.fullmatch(method) is None:
+            raise ApiError("frame", {"why": "method"})
+        params = wire.get("params", {})
+        if type(params) is not dict:
+            raise ApiError("frame", {"why": "params — объект"})
+        body = {k: v for k, v in params.items() if k != META}
+        return Request(method, body, Meta.from_wire(params.get(META)), ident)
+    has_result, has_error = "result" in wire, "error" in wire
+    if has_result == has_error:
+        raise ApiError("frame", {"why": "ответ — либо result, либо error"})
+    extra = set(wire) - {"jsonrpc", "id", "result", "error", META}
+    if extra:
+        raise ApiError("frame", {"why": "лишнее в ответе", "key": sorted(extra)[0]})
+    if has_error:
+        err = wire["error"]
+        if type(err) is not dict or META in wire:
+            raise ApiError("frame", {"why": "error"})
+        return Response(ident, error=ApiError.from_wire(err.get("code"), err.get("message"), err.get("data")))
+    if ident is None:
+        raise ApiError("frame", {"why": "ответ без id"})
+    return Response(ident, result=wire["result"], fds=Meta.from_wire(wire.get(META)).fds)
+
+
+def parse(line: bytes) -> Message | list[Message]:
+    """Строка провода → сообщение или пачка. Не JSON — `parse`, не кадр — `frame`."""
+    if len(line) > MAX_LINE:
+        raise ApiError("limit", {"why": "строка длиннее потолка", "max": MAX_LINE})
+    try:
+        wire = json.loads(line)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        raise ApiError("parse") from None
+    if type(wire) is list:
+        if not 0 < len(wire) <= MAX_BATCH:
+            raise ApiError("frame", {"why": "размер пачки", "max": MAX_BATCH})
+        return [_one(item) for item in wire]
+    return _one(wire)
