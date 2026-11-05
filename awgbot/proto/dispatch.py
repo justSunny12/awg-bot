@@ -188,7 +188,7 @@ class Dispatcher:
                 raise TypeError(f"{op_name}: операция уже есть")
             allowed = grants.pop(op_name, None)
             if allowed is not None and not allowed <= self._classes:
-                raise TypeError(f"{op_name}: неизвестный класс клиента {sorted(allowed - self._classes)}")
+                raise TypeError(f"{op_name}: у исполнителя нет класса {sorted(allowed - self._classes)}")
             self._ops[op_name] = Op(op_name, fn, MethodCodec(fn, owner=module), kind, allowed)
             found += 1
         if grants:
