@@ -25,11 +25,12 @@ Net4 = NewType("Net4", str)          # IPv4-сеть в записи CIDR, бе�
 Port = NewType("Port", int)          # 1…65535
 WgKey = NewType("WgKey", str)        # ключ WireGuard: base64 от 32 байт
 IfName = NewType("IfName", str)      # имя сетевого интерфейса
-Actor = NewType("Actor", str)        # кто действует: telegram:<id>, cli:root, apikey:<id>, system:<модуль>
+Actor = NewType("Actor", str)        # кто действует: telegram:<id>, cli:root, apikey:<id>, guest:<сторона>, system:<модуль>
 Fd = NewType("Fd", int)              # открытый файловый дескриптор: только аргументом метода или ответом целиком
 
 _IFNAME = re.compile(r"[A-Za-z0-9_.\-]{1,15}")
-_ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|apikey:[a-z0-9]{1,32}|system:[a-z][a-z0-9_.]{0,63}")
+_ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|apikey:[a-z0-9]{1,32}|guest:[a-z0-9][a-z0-9_-]{0,31}"
+                    r"|system:[a-z][a-z0-9_.]{0,63}")
 
 
 def _moment(v: object) -> bool:
@@ -72,6 +73,8 @@ def _wgkey(v: object) -> bool:
 
 INT_MIN: Final = -(2 ** 63)             # целое провода — в пределах 64 бит: дальше оно ляжет в SQLite
 INT_MAX: Final = 2 ** 63 - 1
+STR_MAX: Final = 1 << 16                # байт UTF-8 в строке без своего предела: что больше — дескриптором
+                                        # или с пределом, названным в договоре (`Annotated[str, Max(n)]`)
 
 
 def _actor(v: str) -> bool:

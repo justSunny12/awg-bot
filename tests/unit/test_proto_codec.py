@@ -25,7 +25,7 @@ from awgbot.proto import codec
 from awgbot.proto.codec import MethodCodec, SchemaError, decode, encode
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import (Actor, Addr4, Bytes, Fd, IfName, Max, Min, Moment, Net4, Page, Port, SHAPES,
-                                WgKey)
+                                STR_MAX, WgKey)
 from tests.protokit import Color, Item, assert_same, sample
 
 pytestmark = pytest.mark.unit
@@ -283,6 +283,24 @@ def test_alias_shape_is_checked_on_both_sides(tp, good, bad):
             encode(tp, v)
 
 
+@pytest.mark.parametrize("v,ok", [
+    ("guest:alpha", True), ("guest:a", True), ("guest:srv-2_b", True), ("guest:" + "a" * 32, True),
+    ("guest:", False), ("guest:Alpha", False), ("guest:-a", False), ("guest:_a", False), ("guest:a b", False),
+    ("guest:" + "a" * 33, False), ("guest:а", False), ("guest:a:b", False), ("guests:a", False),
+])
+def test_guest_agent_actor_shape(v, ok):
+    """Гостевой агент действует как `guest:<сторона>`, сторона — строчные латинские
+    буквы, цифры, `-` и `_`, с буквы или цифры, до 32 знаков. Шире — и в журнал
+    действий и в области ключей попадают имена, которые не сверить ни с одной
+    стороной; уже — гостевой агент не назовёт себя вовсе."""
+    if ok:
+        assert decode(Actor, v) == v and encode(Actor, v) == v, f"{v!r} — верная форма отвергнута"
+    else:
+        _invalid(Actor, v)
+        with pytest.raises(ApiError):
+            encode(Actor, v)
+
+
 def test_every_alias_of_the_vocabulary_has_a_shape_and_round_trips():
     """Каждый псевдоним словаря `proto.types` проверяется по форме: новый псевдоним
     без формы — дыра в разборе."""
@@ -494,3 +512,213 @@ def test_codec_is_built_once_per_type():
     """Кодек строится один раз: разбор в бою не обходит аннотации заново."""
     assert codec.codec_of(Outer) is codec.codec_of(Outer)
     assert dataclasses.is_dataclass(Outer)
+
+
+# ── предел строки по умолчанию ───────────────────────────────────────────────
+# Строка без своего предела в договоре — не длиннее STR_MAX байт UTF-8. Цена
+# ошибки: без предела одна строка съедает потолок строки провода и бюджет
+# соединения, и большое поле молча перестаёт ехать у всех; предел в знаках
+# вместо байт пропускает вчетверо больше на эмодзи и вдвое — на кириллице.
+ASCII_OK = "a" * STR_MAX
+ASCII_OVER = "a" * (STR_MAX + 1)
+CYR_OK = "я" * (STR_MAX // 2)                  # два байта на знак: ровно STR_MAX байт
+CYR_OVER = "я" * (STR_MAX // 2 + 1)
+WIDE_OK = "😀" * (STR_MAX // 4)                # четыре байта на знак
+WIDE_OVER = "😀" * (STR_MAX // 4 + 1)
+
+Text = Annotated[str, Max(200_000)]             # псевдоним с пределом автора
+
+
+@dataclass(frozen=True)
+class Note:
+    body: str
+
+
+@dataclass(frozen=True)
+class Box:
+    note: Note
+    tags: list[str]
+    seq: tuple[str, ...]
+    attrs: dict[str, str]
+    maybe: str | None = None
+
+
+@dataclass(frozen=True)
+class Report:
+    text: Annotated[Text, Min(1)]
+    title: Annotated[str, Min(1)]
+
+
+def _box(**kw):
+    return Box(**{"note": Note("n"), "tags": [], "seq": (), "attrs": {}, **kw})
+
+
+def _box_wire(**kw):
+    return {"note": {"body": "n"}, "tags": [], "seq": [], "attrs": {}, "maybe": None, **kw}
+
+
+# (тип, значение Python, значение провода, путь до строки)
+PLACES = [
+    pytest.param(str, lambda s: s, lambda s: s, "$", id="str"),
+    pytest.param(str | None, lambda s: s, lambda s: s, "$", id="optional"),
+    pytest.param(list[str], lambda s: ["ok", s], lambda s: ["ok", s], "$[1]", id="list"),
+    pytest.param(tuple[str, ...], lambda s: ("ok", s), lambda s: ["ok", s], "$[1]", id="tuple"),
+    pytest.param(dict[str, str], lambda s: {"k": s}, lambda s: {"k": s}, "$.k", id="dict-value"),
+    pytest.param(Note, lambda s: Note(s), lambda s: {"body": s}, "$.body", id="model-field"),
+    pytest.param(Box, lambda s: _box(note=Note(s)), lambda s: _box_wire(note={"body": s}),
+                 "$.note.body", id="nested-model"),
+    pytest.param(Box, lambda s: _box(tags=["a", s]), lambda s: _box_wire(tags=["a", s]),
+                 "$.tags[1]", id="model-list"),
+    pytest.param(Box, lambda s: _box(seq=(s,)), lambda s: _box_wire(seq=[s]),
+                 "$.seq[0]", id="model-tuple"),
+    pytest.param(Box, lambda s: _box(attrs={"k": s}), lambda s: _box_wire(attrs={"k": s}),
+                 "$.attrs.k", id="model-dict"),
+    pytest.param(Box, lambda s: _box(maybe=s), lambda s: _box_wire(maybe=s), "$.maybe", id="model-optional"),
+]
+
+
+def _refused_above_max(fn, *a):
+    with pytest.raises(ApiError) as ei:
+        fn(*a)
+    assert ei.value.name == "invalid", f"отказ {ei.value.name} вместо invalid"
+    return ei.value.data
+
+
+@pytest.mark.parametrize("tp,py,wire,path", PLACES)
+@pytest.mark.parametrize("ok", [ASCII_OK, CYR_OK, WIDE_OK], ids=["ascii", "cyrillic", "wide"])
+def test_string_exactly_at_default_limit_passes_both_ways(tp, py, wire, path, ok):
+    """Строка ровно в STR_MAX байт проходит в любом месте и в обе стороны:
+    предел — включительно, иначе поле ровно на пределе ломается у одной стороны."""
+    assert encode(tp, py(ok)) == wire(ok), f"{path}: кодирование строки на пределе"
+    assert decode(tp, wire(ok)) == py(ok), f"{path}: разбор строки на пределе"
+
+
+@pytest.mark.parametrize("tp,py,wire,path", PLACES)
+@pytest.mark.parametrize("over", [ASCII_OVER, CYR_OVER, WIDE_OVER], ids=["ascii", "cyrillic", "wide"])
+def test_string_one_char_over_default_limit_is_refused_both_ways_with_path(tp, py, wire, path, over):
+    """На знак больше — отказ `invalid{path, above_max, max}` и у кодирующего, и у
+    разбирающего, с путём до самой строки: клиент видит, какое поле велико."""
+    want = {"path": path, "why": "above_max", "max": STR_MAX}
+    assert _refused_above_max(encode, tp, py(over)) == want, "кодирование пропустило или не то место"
+    assert _refused_above_max(decode, tp, wire(over)) == want, "разбор пропустил или не то место"
+
+
+def test_limit_is_counted_in_bytes_not_chars():
+    """Кириллица короче STR_MAX знаков, но длиннее STR_MAX байт, — отказ: предел
+    меряет провод, а не знаки."""
+    s = "я" * (STR_MAX - 1)
+    assert len(s) < STR_MAX
+    assert _refused_above_max(decode, str, s)["max"] == STR_MAX
+    assert _refused_above_max(encode, str, s)["max"] == STR_MAX
+
+
+def test_method_argument_and_result_obey_default_limit_both_ways():
+    """Аргумент и ответ метода — та же строка провода: предел и у клиента до
+    отправки, и у исполнителя на разборе и на ответе."""
+    class Api:
+        def put(self, text: str) -> str: ...
+
+    mc = MethodCodec(Api.put)
+    assert mc.decode_params({"text": CYR_OK}) == {"text": CYR_OK}
+    assert mc.encode_result(ASCII_OK) == ASCII_OK
+    want = {"path": "$.text", "why": "above_max", "max": STR_MAX}
+    assert _refused_above_max(mc.encode_params, {"text": CYR_OVER}) == want
+    assert _refused_above_max(mc.decode_params, {"text": ASCII_OVER}) == want
+    want = {"path": "$", "why": "above_max", "max": STR_MAX}
+    assert _refused_above_max(mc.encode_result, CYR_OVER) == want
+    assert _refused_above_max(mc.decode_result, ASCII_OVER) == want
+
+
+def test_explicit_max_above_default_lets_big_string_through():
+    """Предел автора больше STR_MAX — решение договора: большая строка проходит в
+    обе стороны, и предел автора считается в знаках, как всегда."""
+    tp = Annotated[str, Max(STR_MAX)]
+    big = "я" * STR_MAX                               # вдвое больше STR_MAX байт
+    assert encode(tp, big) == big and decode(tp, big) == big, "предел по умолчанию наложился на явный"
+    tp = Annotated[str, Max(200_000)]
+    s = "x" * 150_000
+    assert encode(tp, s) == s and decode(tp, s) == s
+    assert decode(list[tp], [s]) == [s] and decode(dict[str, tp], {"k": s}) == {"k": s}
+    data = _refused_above_max(decode, tp, "x" * 200_001)
+    assert data["max"] == 200_000, data
+
+
+def test_explicit_max_below_default_is_the_one_that_acts():
+    tp = Annotated[str, Max(10)]
+    assert decode(tp, "x" * 10) == "x" * 10
+    assert _refused_above_max(decode, tp, "x" * 11)["max"] == 10
+    assert _refused_above_max(encode, tp, "x" * 11)["max"] == 10
+
+
+def test_min_without_max_keeps_default_limit():
+    """Нижний предел без верхнего — не разрешение на любую длину."""
+    tp = Annotated[str, Min(1)]
+    assert decode(tp, ASCII_OK) == ASCII_OK
+    assert _refused_above_max(decode, tp, ASCII_OVER)["max"] == STR_MAX
+    assert _refused_above_max(encode, tp, CYR_OVER)["max"] == STR_MAX
+    assert "min" in _refused_above_max(decode, tp, ""), "нижний предел перестал действовать"
+
+
+def test_alias_with_max_inside_min_acts_as_one_author_limit():
+    """Псевдоним `Text` с пределом автора, обёрнутый ещё в `Min`, — один предел
+    автора: большое проходит, его предел и `Min` действуют, а соседнее поле без
+    `Max` по-прежнему под пределом по умолчанию."""
+    big = "x" * 150_000
+    r = Report(big, "t")
+    assert decode(Report, _wire(Report, r)) == r, "псевдоним с Max потерял предел автора под Min"
+    assert _invalid(Report, {"text": "x" * 200_001, "title": "t"}) == {
+        "path": "$.text", "why": "above_max", "max": 200_000}
+    assert "min" in _invalid(Report, {"text": "", "title": "t"})
+    assert _invalid(Report, {"text": "a", "title": ASCII_OVER}) == {
+        "path": "$.title", "why": "above_max", "max": STR_MAX}
+
+
+@pytest.mark.parametrize("tp,key", [
+    (dict[str, int], "k" * (STR_MAX + 1)),
+    (dict[str, int], "я" * (STR_MAX // 2 + 1)),
+    (dict[str, Text], "k" * (STR_MAX + 1)),           # предел значения ключ не снимает
+])
+def test_key_over_default_limit_is_refused_both_ways(tp, key):
+    """Ключ словаря — тоже строка провода: длинный ключ — отказ `key`, а не
+    обход предела через имя вместо значения."""
+    assert _refused_above_max(decode, tp, {key: 1 if tp is dict[str, int] else "v"}) == {"path": "$", "why": "key"}
+    assert _refused_above_max(encode, tp, {key: 1 if tp is dict[str, int] else "v"}) == {"path": "$", "why": "key"}
+    ok = "я" * (STR_MAX // 2)
+    assert decode(dict[str, int], {ok: 1}) == {ok: 1}, "ключ ровно на пределе отвергнут"
+
+
+def test_dispatcher_refuses_big_result_and_big_argument_without_declared_limit():
+    """Сквозь диспетчер: операция без объявленного предела, вернувшая большую
+    строку, — клиенту `internal{result_signature}`, а не строка, валящая провод;
+    большая строка аргументом — `invalid{above_max}`, и метод не исполнен."""
+    from awgbot.proto.dispatch import Dispatcher, Session, act, read
+    from awgbot.proto.frame import Meta, Request
+
+    class Texts:
+        def __init__(self):
+            self.taken = []
+
+        @read
+        def give(self, n: int) -> str:
+            return "я" * n
+
+        @act
+        def take(self, text: str) -> int:
+            self.taken.append(len(text))
+            return len(text)
+
+    api = Texts()
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
+    d.add("t", api)
+    s = Session("bot")
+    resp, _ = d.handle(s, Request("t.give", {"n": STR_MAX // 2}, Meta(), 1))
+    assert resp.error is None and resp.result == CYR_OK, resp.error
+    resp, _ = d.handle(s, Request("t.give", {"n": STR_MAX // 2 + 1}, Meta(), 2))
+    assert resp.error is not None and resp.error.name == "internal", resp
+    assert resp.error.data.get("why") == "result_signature", resp.error.data
+    resp, _ = d.handle(s, Request("t.take", {"text": CYR_OVER}, Meta(), 3))
+    assert resp.error is not None and resp.error.name == "invalid", resp
+    assert resp.error.data == {"path": "$.text", "why": "above_max", "max": STR_MAX}, resp.error.data
+    assert api.taken == [], "метод исполнен с аргументом сверх предела"
+    resp, _ = d.handle(s, Request("t.take", {"text": CYR_OK}, Meta(), 4))
+    assert resp.error is None and api.taken == [STR_MAX // 2], resp.error

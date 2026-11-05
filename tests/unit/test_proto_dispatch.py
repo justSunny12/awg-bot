@@ -223,6 +223,73 @@ def test_actor_rules_per_class(client, actor, ok):
         assert api.runs.get("add") is None
 
 
+GUEST_RULES = {"bot": ("telegram:",), "cli": ("cli:root",), "guest": ("guest:",)}
+
+
+@pytest.mark.parametrize("client,actor,ok", [
+    ("guest", "guest:alpha", True),
+    ("guest", "guest:srv-2_b", True),
+    ("guest", "telegram:1", False),
+    ("guest", "cli:root", False),
+    ("guest", "system:x", False),
+    ("guest", "guest:Alpha", False),                # не по форме
+    ("bot", "guest:alpha", False),
+    ("cli", "guest:alpha", False),
+    ("bot", "telegram:1", True),
+    ("cli", "cli:root", True),
+])
+def test_guest_class_names_only_guest_actors_and_nobody_else_does(client, actor, ok):
+    """Класс `guest` называет только `guest:<сторона>`; бот и терминал гостевым
+    агентом не назовутся, гость — администратором Telegram, терминалом или
+    системой. Иначе гость пишет в журнал действий от чужого имени."""
+    d, api = make_dispatcher(greeter=None, actor_rules=GUEST_RULES)
+    resp, _ = d.handle(Session(client), _req("items.add", {"name": "a"}, actor=actor))
+    if ok:
+        assert resp.error is None, f"{client}/{actor}: {resp.error!r}"
+        assert api.runs.get("add") == 1
+    else:
+        assert resp.error is not None and resp.error.name == "denied", f"{client}/{actor}: {resp}"
+        assert resp.error.data == {"why": "actor"}, resp.error.data
+        assert api.runs.get("add") is None, "метод исполнен от чужого актора"
+
+
+def test_guest_rule_is_accepted_at_build_unlike_apikey():
+    """Правило `guest:` собирается (в отличие от `apikey`, у которого ещё нет
+    проверки ключа): исполнитель с гостевым агентом стартует."""
+    make_dispatcher(greeter=None, actor_rules=GUEST_RULES)
+    with pytest.raises(TypeError):
+        make_dispatcher(greeter=None, actor_rules={**GUEST_RULES, "guest": ("apikey:",)})
+
+
+def test_op_without_registry_entry_is_hidden_from_guest_with_actor_rules():
+    """Запрет по умолчанию действует и при правилах гостя: операция без записи
+    `clients` классу `guest` вне основных неотличима от несуществующей."""
+    d = Dispatcher(classes=frozenset({"bot", "guest"}), primary=frozenset({"bot"}), actor_rules=GUEST_RULES)
+    d.add("other", Other())
+    e = _err(d, Session("guest"), "other.get", {"id": 1}, actor="guest:alpha")
+    assert e.name == "unknown_op", e
+    assert _ok(d, Session("bot"), "other.get", {"id": 1}, actor="telegram:1") == 1
+
+
+def test_guest_idempotency_outcome_lives_in_its_own_scope():
+    """Исход под ключом гостя — в области класса `guest`: повтор гостя не
+    исполняет второй раз, а тот же ключ того же актора от другого класса —
+    отдельное действие, не чужой ответ."""
+    d, api = make_dispatcher(greeter=None, actor_rules=GUEST_RULES)
+    g = Session("guest")
+    a = _ok(d, g, "items.add", {"name": "a"}, actor="guest:alpha", idem="k")
+    b = _ok(d, g, "items.add", {"name": "a"}, actor="guest:alpha", idem="k", id=2)
+    assert a == b and api.runs["add"] == 1, "повтор гостя исполнен второй раз"
+    _ok(d, g, "items.add", {"name": "a"}, actor="guest:beta", idem="k", id=3)
+    assert api.runs["add"] == 2, "ключ одной стороны задел другую"
+    # тот же актор от другого класса — правило нарочно разрешает его и боту,
+    # чтобы различались только классы
+    d, api = make_dispatcher(greeter=None, actor_rules={**GUEST_RULES, "bot": ("guest:",)})
+    _ok(d, Session("guest"), "items.add", {"name": "a"}, actor="guest:alpha", idem="k")
+    _ok(d, Session("bot"), "items.add", {"name": "a"}, actor="guest:alpha", idem="k", id=2)
+    assert api.runs["add"] == 2, "исход гостя отдан другому классу"
+
+
 @pytest.mark.parametrize("rules", [{"bot": ("system:",)}, {"bot": ("system:reserve",)}, {"bot": ("telegram:", "system:")}])
 def test_system_actor_from_the_wire_is_refused_whatever_the_rules(rules):
     """`system:*` — такт внутри процесса; с провода его не назвать, даже если правило

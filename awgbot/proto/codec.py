@@ -19,7 +19,7 @@ import typing
 from typing import Annotated, Any, Callable, Final, Literal, Union, get_args, get_origin
 
 from awgbot.proto.errors import ApiError, clip, invalid
-from awgbot.proto.types import INT_MAX, INT_MIN, SHAPES, Fd, Max, Min
+from awgbot.proto.types import INT_MAX, INT_MIN, SHAPES, STR_MAX, Fd, Max, Min
 
 Enc = Callable[[Any, str], Any]
 Dec = Callable[[Any, str], Any]
@@ -56,12 +56,28 @@ def _text(v: object) -> bool:
     return True
 
 
+def _short(v: str) -> bool:
+    """Строка не длиннее предела по умолчанию — в байтах провода, не в знаках."""
+    return len(v) <= STR_MAX // 4 or len(v.encode("utf-8")) <= STR_MAX
+
+
+def _string(capped: bool) -> Codec:
+    """Строка. Без своего предела в договоре (`capped`) она не длиннее `STR_MAX`
+    байт: большое едет дескриптором, а исключение автор называет пределом в
+    сигнатуре — оно видно в договоре, а не случается само."""
+    def conv(v: Any, path: str) -> Any:
+        if not _text(v):
+            raise invalid(path, "type", "str")
+        if capped and not _short(v):
+            raise ApiError("invalid", {**invalid(path, "above_max").data, "max": STR_MAX})
+        return v
+    return Codec(conv, conv)
+
+
 def _scalar(kind: type, name: str) -> Codec:
     if kind is int:
         def ok(v: object) -> bool:
             return _is_int(v) and INT_MIN <= v <= INT_MAX        # type: ignore[operator]
-    elif kind is str:
-        ok = _text
     else:
         def ok(v: object) -> bool:
             return type(v) is kind
@@ -131,7 +147,7 @@ def _mapping(item: Codec) -> Codec:
                 raise invalid(path, "type", "object")
             out: dict[str, Any] = {}
             for key, x in v.items():
-                if not _text(key):
+                if not _text(key) or not _short(key):
                     raise invalid(path, "key")
                 out[key] = getattr(item, side)(x, f"{path}.{clip(key)}")
             return out
@@ -234,7 +250,7 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
     if tp is int:
         return _scalar(int, "int")
     if tp is str:
-        return _scalar(str, "str")
+        return _string(capped=True)
     if tp is bool:
         return _scalar(bool, "bool")
     if tp is None or tp is _NONE:
@@ -251,7 +267,8 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
                 lo = m.n if lo is None else max(lo, m.n)
             else:
                 raise SchemaError(f"Annotated: неизвестная пометка {m!r}")
-        base = _build(base_tp, binding, seen)
+        # строка со своим пределом сверху — решение автора договора: предел по умолчанию к ней не относится
+        base = _string(capped=False) if base_tp is str and hi is not None else _build(base_tp, binding, seen)
         base_origin = get_origin(base_tp)
         sized = base_tp in (int, str) or base_origin in (tuple, list, dict) or base_tp in SHAPES
         if not sized:

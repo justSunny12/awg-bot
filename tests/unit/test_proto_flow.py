@@ -18,6 +18,7 @@ import os
 import socket
 import sys
 import time
+from typing import Annotated
 
 import pytest
 
@@ -33,6 +34,7 @@ from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import SockLink, UnixServer, connect_unix
 from awgbot.proto.transport.peer import Peer
 from awgbot.proto.transport.sync import SyncClient
+from awgbot.proto.types import Max
 from awgbot.proto.workers import Workers
 from tests.protokit import (BOT_ACTOR, CAPS, PARTS, SHARES, FakeLink, RawServer, bye, drain, greeted_session,
                             make_dispatcher, open_fds, settle_fds, raw_recv, raw_send, sock_dir, welcome_wire)
@@ -293,7 +295,7 @@ async def test_responses_waiting_for_write_stop_new_work(monkeypatch):
 
     class Big:
         @read
-        def blob(self, n: int) -> str:
+        def blob(self, n: int) -> Annotated[str, Max(200_000)]:     # большой ответ — предел объявлен
             started.append(n)
             return "x" * 200_000
 
@@ -556,7 +558,7 @@ async def test_cancelled_connect_leaves_no_socket_or_threads():
             assert await settle_fds(base_fds, 5) <= base_fds, "отменённое соединение оставило сокет"
             # потоки общего исполнителя asyncio (в нём считается отпечаток) живут в пуле и переиспользуются —
             # это не утечка; своих потоков исполнителя операций отменённое соединение оставить не вправе
-            assert own() == base_own
+            assert not set(own()) - set(base_own), "отменённое соединение оставило свой поток"   # прежние вправе завершиться
         finally:
             srv.close()
 

@@ -30,6 +30,7 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from awgbot.proto import hello
 from awgbot.proto.dispatch import Dispatcher, act, current_call, read
 from awgbot.proto.errors import ApiError
+from awgbot.proto.frame import MAX_LINE
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import UnixServer, connect_unix
 from awgbot.proto.types import (Actor, Addr4, Bytes, Fd, IfName, Max, Min, Moment, Net4, Page, Port, SHAPES,
@@ -266,7 +267,8 @@ class ItemsApi:
         return n
 
     @read
-    def big(self, n: int) -> str:
+    def big(self, n: int) -> Annotated[str, Max(2 * MAX_LINE)]:
+        # предел объявлен: тесты гоняют строку на потолок строки провода и выше
         return "x" * n
 
     @read
