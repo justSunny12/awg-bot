@@ -26,6 +26,7 @@ from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter, Welcome
+from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import SHAPES, Actor
 
 log = logging.getLogger("awgbot.proto")
@@ -199,11 +200,14 @@ class Dispatcher:
 
     # ── вызов ────────────────────────────────────────────────────────────────
     def handle(self, session: Session, req: Request, fds: Sequence[int] = ()) -> tuple[Response | None, list[int]]:
-        """Запрос → ответ и дескрипторы к нему. Извещению (без номера) ответа нет."""
+        """Запрос → ответ и дескрипторы к нему. Извещению (без номера) ответа нет.
+        Приложенные к запросу дескрипторы переходят методу; не дошло до метода —
+        диспетчер закрывает их сам."""
         rid = req.meta.rid or reqlog.origin(session.part or session.client, req.id or 0)
+        handed = [False]
         with reqlog.request(rid):
             try:
-                result, out_fds = self._call(session, req, fds, rid)
+                result, out_fds = self._call(session, req, fds, rid, handed)
             except ApiError as e:
                 if e.name == "internal":
                     log.error("%s: внутренний отказ %r", req.method, e.data)
@@ -212,6 +216,9 @@ class Dispatcher:
                 log.exception("%s: сбой исполнителя", req.method)
                 err = ApiError("internal", {"rid": rid})
                 return (None if req.id is None else Response(req.id, error=err)), []
+            finally:
+                if not handed[0]:
+                    close_all(fds)
             if req.id is None:
                 return None, []
             return Response(req.id, result=result, fds=len(out_fds)), out_fds
@@ -234,7 +241,8 @@ class Dispatcher:
                     out.append(resp)
         return out
 
-    def _call(self, session: Session, req: Request, fds: Sequence[int], rid: str) -> tuple[Any, list[int]]:
+    def _call(self, session: Session, req: Request, fds: Sequence[int], rid: str,
+              handed: list[bool]) -> tuple[Any, list[int]]:
         if req.method == "hello":
             return self._hello(session, req), []
         if self._greeter is not None and not session.greeted:
@@ -251,10 +259,14 @@ class Dispatcher:
         if len(fds) != req.meta.fds:
             raise ApiError("frame", {"why": "число дескрипторов"})
         kwargs = op.codec.decode_params(req.params)
+        if len(fds) != len(op.codec.fd_params):
+            raise ApiError("invalid", {"path": "$", "why": "число дескрипторов не по сигнатуре"})
+        used: set[int] = set()
         for name in op.codec.fd_params:
             index = kwargs[name]
-            if index >= len(fds):
+            if index >= len(fds) or index in used:
                 raise ApiError("invalid", {"path": f"$.{name}", "why": "нет такого дескриптора"})
+            used.add(index)
             kwargs[name] = fds[index]
         call = Call(session, op.name, actor, rid, req.meta.idem)
         key = self._idem_key(session, actor, req) if op.kind == "act" and req.meta.idem else None
@@ -267,6 +279,7 @@ class Dispatcher:
         started = time.monotonic()
         token = _call.set(call)
         try:
+            handed[0] = True                                     # дальше дескрипторами владеет метод
             value = op.fn(**kwargs)
             out_fds = [value] if op.codec.fd_result else []
             wire = op.codec.encode_result(0 if op.codec.fd_result else value)

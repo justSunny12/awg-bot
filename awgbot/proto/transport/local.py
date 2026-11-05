@@ -40,10 +40,12 @@ class SockLink:
         self._buf = bytearray()
         self._fds: list[int] = []
         self._wlock: Final = asyncio.Lock()
+        self._waiters: set[asyncio.Future[None]] = set()
         self._closed = False
 
     async def _ready(self, write: bool) -> None:
         waiter: asyncio.Future[None] = self._loop.create_future()
+        self._waiters.add(waiter)
         fd = self._sock.fileno()
         add, remove = ((self._loop.add_writer, self._loop.remove_writer) if write
                        else (self._loop.add_reader, self._loop.remove_reader))
@@ -56,7 +58,9 @@ class SockLink:
         try:
             await waiter
         finally:
-            remove(fd)
+            self._waiters.discard(waiter)
+            if not self._closed:
+                remove(fd)
 
     async def read(self) -> bytes | None:
         while True:
@@ -75,6 +79,8 @@ class SockLink:
                 await self._ready(write=False)
                 continue
             self._fds.extend(fds)
+            if len(self._fds) > 2 * MAX_FDS:                     # дескрипторы шлют, а сообщения их не заявляют
+                raise ApiError("limit", {"why": "дескрипторов больше потолка", "max": MAX_FDS})
             if not data:
                 return None
             self._buf += data
@@ -92,6 +98,8 @@ class SockLink:
             view = memoryview(line)
             if fds:
                 while True:                                      # дескрипторы едут с первым байтом строки
+                    if self._closed:
+                        raise OSError("сокет закрыт")
                     try:
                         sent = socket.send_fds(self._sock, [view], list(fds))
                         break
@@ -115,6 +123,9 @@ class SockLink:
         except (OSError, RuntimeError):
             pass
         self._sock.close()
+        for waiter in list(self._waiters):                       # чтение и запись, ждавшие сокет, видят закрытие
+            if not waiter.done():
+                waiter.set_result(None)
 
 
 Classify = Callable[[Cred], str | None]
@@ -138,7 +149,16 @@ class UnixServer:
     async def start(self) -> None:
         try:
             if stat.S_ISSOCK(os.lstat(self._path).st_mode):
-                os.unlink(self._path)                            # сокет прежнего процесса
+                probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                probe.settimeout(timeouts.LOCAL_CONNECT)
+                try:
+                    probe.connect(self._path)
+                except OSError:
+                    os.unlink(self._path)                        # сокет прежнего процесса: никто не слушает
+                else:
+                    raise OSError(f"сокет {self._path} занят живым процессом")
+                finally:
+                    probe.close()
         except FileNotFoundError:
             pass
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

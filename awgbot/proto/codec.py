@@ -171,7 +171,10 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
     params = getattr(cls, "__dataclass_params__", None)
     if params is None or not params.frozen:
         raise SchemaError(f"{cls.__name__}: dataclass должен быть замороженным")
-    hints = typing.get_type_hints(cls, include_extras=True)
+    try:
+        hints = typing.get_type_hints(cls, include_extras=True)
+    except NameError as e:
+        raise SchemaError(f"{cls.__name__}: аннотация не разрешается ({e})") from None
     fields: list[tuple[str, Codec, bool, dataclasses.Field[Any]]] = []
     for f in dataclasses.fields(cls):
         if not f.init:
@@ -327,7 +330,10 @@ class MethodCodec:
 
     def __init__(self, fn: Callable[..., Any], *, owner: str = "") -> None:
         label = f"{owner}.{fn.__name__}" if owner else fn.__name__
-        hints = typing.get_type_hints(fn, include_extras=True)
+        try:
+            hints = typing.get_type_hints(fn, include_extras=True)
+        except NameError as e:
+            raise SchemaError(f"{label}: аннотация не разрешается ({e})") from None
         params: list[_Param] = []
         fd_params: list[str] = []
         for name, p in inspect.signature(fn).parameters.items():
