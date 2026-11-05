@@ -202,19 +202,23 @@ def test_the_module_level_scan_sees_top_level_and_spares_functions_and_main():
     assert module_level_imports(src) == ["sys", "awgbot.runtime.main", "awgbot.runtime.x"]
 
 
-@pytest.mark.parametrize("part", ["core", "agent", "bot"])
-def test_running_a_part_loads_no_runtime(part):
-    """Поведенчески: после отказа части в процессе нет ни одного модуля рантайма,
-    конфигурации прежнего процесса и aiogram."""
-    code = ("import runpy, sys\n"
+@pytest.mark.parametrize("part,code", [("core", 1), ("agent", 2), ("bot", 2)])
+def test_running_a_part_loads_no_runtime(tmp_path, part, code):
+    """Поведенчески: после запуска части в процессе нет ни одного модуля рантайма,
+    конфигурации прежнего процесса и aiogram. Части `agent` и `bot` отказывают
+    (код 2); core стартует по-настоящему и здесь не поднимается — каталога его
+    сокета нет (код 1), — но к этому моменту он уже загрузил всё своё."""
+    script = ("import runpy, sys\n"
             f"sys.argv = ['awgbot', {part!r}]\n"
             "try:\n    runpy.run_module('awgbot', run_name='__main__')\n"
             "except SystemExit as e:\n    code = e.code\n"
             "print(code, sorted(m for m in sys.modules if m.startswith(('awgbot.runtime', 'awgbot.common.config', "
-            "'awgbot.infra', 'awgbot.domain', 'aiogram'))))\n")
-    r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-    assert r.stdout.strip() == "2 []", f"python -m awgbot {part}: {r.stdout.strip()!r}\n{r.stderr[-2000:]}"
+            "'awgbot.common.settings', 'awgbot.infra', 'awgbot.domain', 'awgbot.bot', 'aiogram'))))\n")
+    r = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+                            "AWG_CORE_STATE": str(tmp_path / "state"),
+                            "AWG_CORE_SOCK": str(tmp_path / "нет-такого" / "core.sock")})
+    assert r.stdout.strip() == f"{code} []", f"python -m awgbot {part}: {r.stdout.strip()!r}\n{r.stderr[-2000:]}"
 
 
 @pytest.mark.parametrize("part", ["core", "agent", "bot"])
@@ -222,7 +226,8 @@ def test_a_part_refuses_cleanly_even_with_a_broken_environment(tmp_path, part):
     """Негодный ADMIN_ID и несуществующий каталог конфигурации прежнему старту
     фатальны; запуск части их не читает — код 2 и одна строка, без трассы."""
     env = {**os.environ, "PYTHONPATH": str(ROOT), "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1",
-           "ADMIN_ID": "x", "AWG_BOT_CONF_DIR": str(tmp_path / "нет-такого")}
+           "ADMIN_ID": "x", "AWG_BOT_CONF_DIR": str(tmp_path / "нет-такого"),
+           "AWG_CORE_AGENT_UID": "x"}                        # core читает только своё окружение: негодное — тоже код 2
     r = subprocess.run([sys.executable, "-m", "awgbot", part], cwd=tmp_path, env=env,
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 2, f"код {r.returncode}, ждали 2\n{r.stderr[-2000:]}"
