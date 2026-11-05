@@ -47,15 +47,6 @@ def test_each_part_package_exists_and_says_what_it_is(name):
         f"awgbot/{name}/__init__.py без описания: что часть делает и что ей можно импортировать")
 
 
-def test_core_holds_only_the_skeleton_and_the_beacon():
-    """В core на этапе каркаса — только описание части и маяк совместимости."""
-    found = sorted(str(p.relative_to(PKG / "core")) for p in (PKG / "core").rglob("*")
-                   if "__pycache__" not in p.parts and p.is_file())
-    assert found == ["__init__.py", "compat.py"], (
-        f"в awgbot/core лишнее {sorted(set(found) - {'__init__.py', 'compat.py'})}: "
-        "модули core появляются своим этапом")
-
-
 # ── реестр владения ─────────────────────────────────────────────────────────
 
 def missing_owners(registry, pkg: Path = PKG) -> list[str]:
@@ -120,12 +111,16 @@ def test_the_old_config_module_is_gone():
     assert importlib.util.find_spec("awgbot.core.settings") is None, "настройки — в awgbot.common.settings"
 
 
+# имена модулей прежнего `awgbot/core` (до деления на части): они переехали в common и agent,
+# а под этим путём теперь живёт часть core со своими модулями
+OLD_CORE = frozenset({"config", "settings", "zone", "clock", "models", "enums", "blocks", "access_cache"})
+
+
 def old_core_imports(path: Path, src: str | None = None) -> list[str]:
-    """Импорты `awgbot.core.<что-то, кроме compat>` в файле — в любом виде."""
+    """Импорты прежних модулей `awgbot.core.<имя из OLD_CORE>` в файле — в любом виде."""
     src = path.read_text(encoding="utf-8") if src is None else src
     hits = [f"{i.line}: {i.target}" for i in imports(path, src)
-            if i.target.startswith("awgbot.core.") and i.target != "awgbot.core.compat"
-            and not i.target.startswith("awgbot.core.compat.")]
+            if i.target.startswith("awgbot.core.") and i.target.split(".")[2] in OLD_CORE]
     mod = module_name(path)
     pkg = mod if path.name == "__init__.py" else mod.rpartition(".")[0]
     for node in ast.walk(ast.parse(src)):
@@ -137,7 +132,7 @@ def old_core_imports(path: Path, src: str | None = None) -> list[str]:
                 base = base[:len(base) - (node.level - 1)] if node.level > 1 else base
                 head = ".".join(base + ([node.module] if node.module else []))
             if head == "awgbot.core":
-                hits += [f"{node.lineno}: awgbot.core.{a.name}" for a in node.names if a.name != "compat"]
+                hits += [f"{node.lineno}: awgbot.core.{a.name}" for a in node.names if a.name in OLD_CORE]
     return sorted(set(hits))
 
 

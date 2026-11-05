@@ -387,6 +387,9 @@ OWN_PACKAGES = frozenset({"agent", "core", "bot"})
 # (единственное место запуска процессов), `templates`, `keys`. В боте пакеты — не
 # модули с договором (экраны, тексты, клавиатуры), `bot/store` — хранилище всей части.
 MODULE_PARTS = frozenset({"agent", "core"})
+# сборка части — плоские файлы прямо в её пакете, где договоры модулей получают исполнителей
+# (`core/server.py`, точка входа `main.py`): им исполнение модулей своей части импортировать можно
+ASSEMBLY = frozenset({"server", "main"})
 NOT_MODULES: dict[str, frozenset[str]] = {
     "agent": frozenset({"kernel"}),
     "core": frozenset({"os", "templates", "keys"}),
@@ -406,13 +409,16 @@ def foreign_private(source: str, target: str, tail: bool = False) -> str | None:
     ни сам пакет, ни `store`, `jobs`, `events`, закрытое или что-либо ещё.
     Свой модуль — тот же верхний пакет части. В боте — ни `….store`, ни
     `…._имя` чужого пакета. Исключения: общие слои части и плоские файлы (не
-    модули), `bot/store` (хранилище всей части). `tail` — путь цепочки
+    модули), `bot/store` (хранилище всей части), сборка части (`ASSEMBLY`:
+    ей — исполнение модулей своей части, но не закрытое). `tail` — путь цепочки
     атрибутов или импортированного имени: после договора идут его имена."""
     s, t = source.split("."), target.split(".")
     if len(s) < 2 or s[0] != "awgbot" or s[1] not in OWN_PACKAGES or len(t) < 3 or t[:2] != s[:2]:
         return None
     if s[1] == "agent" and len(s) > 2 and s[2] in AGENT_FLAT:
         return None
+    if len(s) == 3 and s[2] in ASSEMBLY and not any(_private(seg) for seg in t[2:]):
+        return None                                   # сборка части: единственное место, где встречаются исполнители
     own, other = (s[2] if len(s) > 2 else ""), t[2]
     if own == other:
         return None

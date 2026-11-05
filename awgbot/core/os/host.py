@@ -1,0 +1,196 @@
+"""host.py — хост глазами core: запуск программ и файлы.
+
+Правила запуска:
+- только перечисленные программы и скрипты поставки (`programs.py`), всегда
+  списком аргументов — оболочки нет, строка от соседа командой стать не может;
+- окружение — своё: системный `PATH` и локаль `C` (вывод разбирается одинаково
+  на любом хосте); что нужно программе сверх этого, называет вызывающий;
+- срок называется при каждом запуске, умолчания нет; не уложилась — программа
+  и её потомки сняты, отказ `failed`;
+- ввод — только названный: без него программа читает пустоту, терминал и
+  дескрипторы core к ней не попадают;
+- отказ программы — `failed` с её именем, кодом и хвостом вывода; программы на
+  хосте нет — `unavailable`.
+
+Файлы пишутся подменой: временный рядом, запись на диск, переименование —
+наполовину записанного файла не бывает.
+"""
+from __future__ import annotations
+
+import os
+import re
+import signal
+import subprocess
+from dataclasses import dataclass
+from typing import Collection, Final, Mapping, Protocol, Sequence
+
+from awgbot.core.os.programs import PATH_ENV, PROGRAMS
+from awgbot.proto.errors import ApiError, clip
+
+TAIL: Final = 2000                      # знаков хвоста вывода в отказе
+READ_MAX: Final = 1 << 20               # байт файла хоста, читаемого целиком
+
+
+@dataclass(frozen=True)
+class Done:
+    """Итог программы: код и вывод."""
+    code: int
+    out: str
+    err: str
+
+
+class Host(Protocol):
+    """Хост: то, что модуль core вправе с ним делать."""
+
+    def run(self, argv: Sequence[str], *, timeout: float, stdin: bytes | None = None,
+            env: Mapping[str, str] | None = None, ok: Collection[int] = (0,)) -> Done:
+        """Запустить программу. Код не из `ok` — отказ `failed`."""
+    def read(self, path: str, *, limit: int = READ_MAX) -> bytes:
+        """Файл целиком; нет файла — `FileNotFoundError`; длиннее `limit` — отказ `limit`."""
+    def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
+        """Записать файл подменой, с правами `mode`."""
+    def remove(self, path: str) -> bool:
+        """Удалить файл; `False` — его и не было."""
+    def exists(self, path: str) -> bool: ...
+
+
+def tail(text: str) -> str:
+    """Хвост вывода программы для отказа: последние строки, не длиннее `TAIL`."""
+    return clip(text.strip()[-TAIL:], TAIL)
+
+
+class LinuxHost:
+    """Настоящий хост."""
+
+    def __init__(self, *, scripts: Sequence[str] = (), programs: Collection[str] = PROGRAMS) -> None:
+        """`scripts` — каталоги скриптов поставки (полные пути с косой чертой на
+        конце): скрипт запускается только из них."""
+        for folder in scripts:
+            if not (folder.startswith("/") and folder.endswith("/")):
+                raise ValueError(f"каталог скриптов {folder!r}: нужен полный путь с косой чертой на конце")
+        self._scripts: Final = tuple(scripts)
+        self._programs: Final = frozenset(programs)
+
+    def run(self, argv: Sequence[str], *, timeout: float, stdin: bytes | None = None,
+            env: Mapping[str, str] | None = None, ok: Collection[int] = (0,)) -> Done:
+        name = clip(program_of(argv, self._programs, self._scripts))
+        if not timeout > 0:
+            raise ValueError("срок запуска — положительное число секунд")
+        full_env = {**checked_env(env), "PATH": PATH_ENV, "LANG": "C", "LC_ALL": "C"}
+        try:
+            proc = subprocess.Popen(list(argv), stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=full_env, cwd="/",
+                                    close_fds=True, start_new_session=True)
+        except FileNotFoundError:
+            raise ApiError("unavailable", {"cmd": name}) from None
+        except OSError as e:
+            raise ApiError("failed", {"cmd": name, "why": "spawn", "os": clip(str(e), 120)}) from None
+        try:
+            out, err = proc.communicate(stdin, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            out, err = proc.communicate()
+            raise ApiError("failed", {"cmd": name, "why": "timeout", "tail": tail(_text(err) or _text(out))}) from None
+        except BaseException:
+            _kill_group(proc)
+            proc.communicate()
+            raise
+        done = Done(proc.returncode, _text(out), _text(err))
+        if done.code not in ok:
+            raise ApiError("failed", {"cmd": name, "code": done.code, "tail": tail(done.err or done.out)})
+        return done
+
+    def read(self, path: str, *, limit: int = READ_MAX) -> bytes:
+        absolute(path)
+        with open(path, "rb") as src:
+            data = src.read(limit + 1)
+        if len(data) > limit:
+            raise ApiError("limit", {"why": "file", "max": limit})
+        return data
+
+    def write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
+        absolute(path)
+        folder, base = os.path.split(path)
+        staged = os.path.join(folder, f".{base}.{os.getpid()}.tmp")
+        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                os.fchmod(out.fileno(), mode)                    # права — названные, umask не вмешивается
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(staged, path)
+        except BaseException:
+            try:
+                os.unlink(staged)
+            except OSError:
+                pass
+            raise
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def remove(self, path: str) -> bool:
+        absolute(path)
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def exists(self, path: str) -> bool:
+        absolute(path)
+        return os.path.lexists(path)
+
+
+def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence[str]) -> str:
+    """Имя запускаемого — для журнала и отказа. Программа не из перечня или
+    скрипт не из каталогов поставки — ошибка вызывающего кода (`ValueError`),
+    до обращения к системе. Подставной хост в тестах проверяет тем же."""
+    if not argv or any(type(arg) is not str or "\0" in arg for arg in argv):
+        raise ValueError("команда — непустой список строк")
+    head = argv[0]
+    if "/" not in head:
+        if head not in programs:
+            raise ValueError(f"программы {head!r} нет в перечне core/os/programs.py")
+        return head
+    if os.path.normpath(head) != head or not any(head.startswith(folder) for folder in scripts):
+        raise ValueError(f"скрипт {head!r} не из каталогов поставки")
+    return os.path.basename(head)
+
+
+def absolute(path: str) -> None:
+    """Путь файла хоста: полный, без «..» и повторов — иначе ошибка вызывающего кода."""
+    if (not path.startswith("/") or path.startswith("//")        # «//» в начале normpath оставляет как есть
+            or os.path.normpath(path) != path or "\0" in path):
+        raise ValueError(f"путь {path!r}: нужен полный путь без «..» и повторов")
+
+
+_ENV_NAME: Final = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
+_ENV_OWN: Final = frozenset({"PATH", "LANG", "LC_ALL"})
+
+
+def checked_env(env: Mapping[str, str] | None) -> dict[str, str]:
+    """Окружение, названное вызывающим, — сверх своего: где искать программы и
+    как ей говорить, решает хост, а не вызывающий."""
+    out = dict(env or {})
+    for key, value in out.items():
+        if type(key) is not str or _ENV_NAME.fullmatch(key) is None or key in _ENV_OWN:
+            raise ValueError(f"переменная окружения {key!r}: имя не по форме или задаётся хостом")
+        if type(value) is not str or "\0" in value:
+            raise ValueError(f"переменная окружения {key}: значение — строка без NUL")
+    return out
+
+
+def _text(raw: bytes | None) -> str:
+    return (raw or b"").decode("utf-8", "replace")
+
+
+def _kill_group(proc: "subprocess.Popen[bytes]") -> None:
+    """Снять программу вместе с потомками: она запущена в своей сессии."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
