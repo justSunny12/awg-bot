@@ -171,7 +171,7 @@ async def test_a_screen_resent_after_a_refused_edit_of_the_live_menu_becomes_the
     Указатель живого меню должен перейти на присланный экран: следующее нажатие
     правит его, а не пустоту, и следующее меню погасит его."""
     from awgbot.bot.callbacks import Menu
-    from awgbot.core import config
+    from awgbot.common import config
     seen = {}
 
     async def by_hand(services, bot):

@@ -20,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import net4
 
 log = logging.getLogger("awgbot.tgsend")

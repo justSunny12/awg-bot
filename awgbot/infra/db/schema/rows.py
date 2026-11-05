@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from awgbot.core import models
+from awgbot.agent import models
 
 
 def _client_from_row(row) -> Optional["models.Client"]:
@@ -103,7 +103,7 @@ def _link_conf_params(link_if: str) -> tuple[int, str]:
     нет (тесты, свежая машина) — умолчания первого слота из config."""
     import re
     from pathlib import Path
-    from awgbot.core import config
+    from awgbot.common import config
     port, cidr = config.ROUTING_LINK_PORTS[0], config.ROUTING_LINK_CIDRS[0]
     try:
         text = Path(config.AWG_DIR, f"{link_if}.conf").read_text(encoding="utf-8")

@@ -90,7 +90,7 @@ async def relay_restore(bot, services, state, blob: bytes, name: str, slot_id: i
     вопрос в чате бота сервера — как у файла, присланного сюда, с источником
     над планом. «» — вопрос задан; иначе причина для чата бота шлюза (сюда при
     отказе не идёт ничего)."""
-    from awgbot.core import config
+    from awgbot.common import config
     if getattr(services, "_restore_running", False):
         return texts.RELAY_RESTORING                    # восстановление уже идёт — осматривать незачем
     info = await call(services.inspect_backup, blob, name)   # расшифровка — в потоке, не в цикле событий
@@ -200,7 +200,7 @@ async def drop_restore(cb: CallbackQuery, services, state, hooks) -> None:
 async def report_restore_result(bot, services) -> None:
     """На старте: маркер от awg-bot restore → отчёт админу по каждому шлюзу и
     ожидание их выхода на связь (факт — hello слота)."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.bot.notifier import notify_one
     info = await call(services.pop_restore_failed_info) if hasattr(services, "pop_restore_failed_info") else {}
     failed = str(info.get("failed") or "")

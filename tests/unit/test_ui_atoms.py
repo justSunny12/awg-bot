@@ -145,7 +145,7 @@ def test_role_phrases_are_whole_sentences_not_fragments():
 
 
 def test_current_follows_the_installation_role(monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROLE", "gateway")
     assert roles.current() is roles.GATEWAY
     monkeypatch.setattr(config, "ROLE", "client")

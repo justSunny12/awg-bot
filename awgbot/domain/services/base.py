@@ -39,7 +39,7 @@ class ServicesBase:
     def cl_link(self, client) -> str:
         """Имя профиля — ссылка на его карточку у админа (cl-<id>); у профиля
         самого админа карточки нет — простым текстом."""
-        from awgbot.core import config
+        from awgbot.common import config
         if client is None:
             return "?"
         if getattr(client, "tg_id", 0) == config.ADMIN_ID:

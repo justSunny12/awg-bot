@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import gwlink, pairproto
 
 log = logging.getLogger(__name__)

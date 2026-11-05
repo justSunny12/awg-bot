@@ -31,7 +31,7 @@ import logging
 import threading
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import gwguard
 from awgbot.domain.services import Notification, ServiceError
 from awgbot.domain import gwchecks as gc

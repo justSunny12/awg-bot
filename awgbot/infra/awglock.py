@@ -35,7 +35,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import fsatomic, kvfile
 
 log = logging.getLogger("awgbot.awglock")

@@ -5,7 +5,7 @@ job_backup (реальная отправка), job_purge_history.
 import pytest
 
 from awgbot.runtime.scheduler import setup_scheduler
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.e2e

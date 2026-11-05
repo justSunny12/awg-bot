@@ -7,7 +7,7 @@ import pytest
 
 from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import gwlink
 from tests.conftest import FakeCallback, FakeMessage
 

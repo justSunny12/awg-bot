@@ -37,7 +37,7 @@ import time
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import Services
 from awgbot.domain.services.types import ServiceError
 from awgbot.infra import awg, rsvzone

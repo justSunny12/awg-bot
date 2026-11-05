@@ -29,7 +29,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import pairproto, rsvkeys
 from awgbot.util.rsvpkg import seal
 

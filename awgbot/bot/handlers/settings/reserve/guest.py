@@ -10,7 +10,7 @@ from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.texts.reserve import guest as gt
-from awgbot.core import config
+from awgbot.common import config
 
 from .._router import router
 from ..render import _render

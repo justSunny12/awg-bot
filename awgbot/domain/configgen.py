@@ -18,7 +18,7 @@ import json
 import re
 import zlib
 
-from awgbot.core import config
+from awgbot.common import config
 
 # Порядок обфускейт-параметров, как в [Interface] конфига устройства (эталон приложения).
 # Тот же набор из 16 ключей извлекается из сервера в awg._OBFUSCATION_KEYS — при
@@ -170,7 +170,7 @@ def _live(key: str, default):
     ссылка несла другое. Константа остаётся значением по умолчанию: settings
     её же и прочитал при старте.
     """
-    from awgbot.core import settings
+    from awgbot.common import settings
     val = settings.get(key, None)
     return default if val in (None, "") else val
 

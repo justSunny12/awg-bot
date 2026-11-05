@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.bot import ui
-from awgbot.core.enums import ActivationStatus, SubStatus
+from awgbot.agent.enums import ActivationStatus, SubStatus
 from ..fmt import (
     _e, volume, gb, _limit_devices_str, rf_line, updown_brief, profile_link,
     access_status_line, holder_link, _n_devices, plural_ru)
@@ -45,7 +45,7 @@ _KIND_SHORT = {"day": "день", "week": "неделя", "month": "месяц",
 def _sub_line(client) -> str:
     """«💳 🟢 до 12.10 18:00 · 18 дн. · месяц, с 12.09» и варианты: бессрочная,
     истекла, истекает, своя пауза, пауза на время блокировки."""
-    from awgbot.core import blocks
+    from awgbot.agent import blocks
     mask = int(client.block_reason)
     paused = bool(mask & int(blocks.ClientBlock.PAUSED))
     mode = client.pause_mode or ""
@@ -83,7 +83,7 @@ def _rf_short(rt_visible: bool, enabled: int, total: int) -> str:
 
 def admin_client_card(d: dict, bot_username: str = "") -> str:
     """Карточка профиля у админа (данные — services.client_card_data)."""
-    from awgbot.core import blocks
+    from awgbot.agent import blocks
     client, devices = d["client"], d["devices"]
     from ..fmt import tg_link
     name = tg_link(client.name, client.tg_id, getattr(client, "tg_username", ""))

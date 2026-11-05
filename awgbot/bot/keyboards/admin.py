@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardMarkup
-from awgbot.core import blocks as _blocks
-from awgbot.core import config
-from awgbot.core.enums import ActivationStatus, PauseMode
+from awgbot.agent import blocks as _blocks
+from awgbot.common import config
+from awgbot.agent.enums import ActivationStatus, PauseMode
 from awgbot.bot import ui
 from awgbot.bot.callbacks import (
     AdminSelfCB, BlockCB, CancelCB, ClientCB, DeviceCB, GwSlotCB, Menu, PeriodCB, PresetCB,

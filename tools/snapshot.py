@@ -19,7 +19,7 @@ import argparse
 import os
 import sys
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.backup.archive import BackupArchiveMixin
 from awgbot.domain.backup.crypto import BackupCryptoMixin
 

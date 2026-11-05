@@ -13,7 +13,7 @@ from __future__ import annotations
 import ipaddress
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import backoff, dnsapi, livestep, timeutil
 
 from ..types import Notification, ServiceError

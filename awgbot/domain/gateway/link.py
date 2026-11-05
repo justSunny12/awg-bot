@@ -6,7 +6,7 @@ import glob
 import os
 import re
 import time
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 from awgbot.domain.gateway import base
 from awgbot.domain.gateway.base import GwCheck, log

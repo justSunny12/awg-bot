@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW
 
@@ -195,7 +195,7 @@ class _FwHost:
         return old
 
     def install(self, services) -> None:
-        from awgbot.core import settings
+        from awgbot.common import settings
         settings.set_value("app.firewall.ssh_allow", list(self.st["raw_allow"]))
         services.firewall_screen = self.screen
         services.ssh_port_busy = lambda port: "nginx" if port == 8080 else ""
@@ -217,7 +217,7 @@ def _fw(**over):
 def _email_on(services):
     """Ящик подключён (креды в БД, серверы в настройках); вход и отправка
     письма — без сети."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     who = _people(services)
     services.db.set_state("email_login", "admin@example.org")
     services.db.set_state("email_password", "DUMMY")

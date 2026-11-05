@@ -19,7 +19,7 @@ import datetime
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain import gwservices
 from awgbot.domain.services import ServiceError
 from awgbot.infra import admindns, resolver

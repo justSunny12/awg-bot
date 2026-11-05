@@ -1,14 +1,33 @@
 """Точка входа пакета: `python -m awgbot`.
 
-Тонкая обёртка над awgbot.runtime.main.main() — вся сборка и запуск там.
-Ровно то же поведение, что было у прежнего `python main.py`.
+Без аргумента — прежний старт: тонкая обёртка над awgbot.runtime.main.main(),
+вся сборка и запуск там. С именем части (`core`, `agent`, `bot`) — запуск
+этой части отдельным процессом; пока части не собраны, такой запуск
+отказывает с кодом 2 и ничего не трогает.
 """
 import asyncio
 import sys
 
-from awgbot.runtime.main import main
+PARTS = ("core", "agent", "bot")
+
+
+async def main() -> None:
+    """Прежний старт. Рантайм грузится здесь, а не при импорте: запуск с
+    именем части не должен читать env и конфигурацию прежнего процесса."""
+    from awgbot.runtime.main import main as run
+    await run()
+
+
+def _part(argv: list[str]) -> str | None:
+    """Имя части из аргументов; не часть — `None` (прежний старт)."""
+    return argv[1] if len(argv) > 1 and argv[1] in PARTS else None
+
 
 if __name__ == "__main__":
+    part = _part(sys.argv)
+    if part is not None:
+        print(f"[awg-bot] часть {part} отдельным процессом в этой версии не запускается", file=sys.stderr)
+        sys.exit(2)
     try:
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):

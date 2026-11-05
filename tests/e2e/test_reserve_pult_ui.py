@@ -27,7 +27,8 @@ import pytest
 from awgbot.bot.callbacks import Menu, RsvCB, SetCB
 from awgbot.bot.routers import make_dispatcher
 from awgbot.bot.texts.reserve import pult as pt
-from awgbot.core import access_cache, config
+from awgbot.agent import access_cache
+from awgbot.common import config
 from awgbot.domain.services.reserve import guest as guest_svc
 from awgbot.runtime import pairlink
 from awgbot.util import timeutil

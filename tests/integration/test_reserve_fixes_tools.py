@@ -27,7 +27,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.backup import archive
 from awgbot.domain.services.reserve import tgpool
 from awgbot.infra import rsvzone

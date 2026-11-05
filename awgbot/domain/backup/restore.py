@@ -6,7 +6,7 @@ restore.py — часть пакета backup (см. __init__): копия из 
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 
 
 class BackupRestoreMixin:

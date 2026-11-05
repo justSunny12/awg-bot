@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from awgbot.util import timeutil
 from awgbot.bot import ui
-from awgbot.core.enums import FriendStatus
+from awgbot.agent.enums import FriendStatus
 from ..fmt import (
     device_state, _e, used_of_limit, gb, volume, holder_link, owner_link, owner_name)
 from .common import TELEGRAM_RISK
@@ -40,7 +40,7 @@ def _blocked_line(dev, *, user_as: str = "") -> str:
     user_as — кем подписать блок своей кнопкой (бит USER) глазами зрителя:
     на своём и на переданном у держателя — «тобой», у владельца переданного —
     «профилем [Артём]»; пусто — подпись причины как есть («владельцем»)."""
-    from awgbot.core import blocks
+    from awgbot.agent import blocks
     mask = int(dev.block_reason)
     reasons = blocks.device_reasons_ru(mask, for_admin=False)
     if user_as and blocks.has(mask, blocks.DeviceBlock.USER):

@@ -6,7 +6,7 @@ import html
 import json
 import os
 import time
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import fsatomic, timeutil
 from awgbot.domain.services import Notification
 from awgbot.domain import gwownlists

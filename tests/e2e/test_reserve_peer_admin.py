@@ -20,7 +20,8 @@ import pytest
 from aiogram.types import Chat, Message, User
 
 from awgbot.bot.middleware import AccessMiddleware
-from awgbot.core import access_cache, config
+from awgbot.agent import access_cache
+from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_common import PEER_ADMIN

@@ -12,7 +12,7 @@ tie.py — часть пакета quorum (см. __init__): ничья — гр�
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 
 from ...gateway_link.common import log

@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import logging
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.bot import texts
 from awgbot.bot.roles import MAIN
 from awgbot.bot import keyboards as kb

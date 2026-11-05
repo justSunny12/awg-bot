@@ -23,7 +23,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain import gwcfg
 from awgbot.domain.gwcfg import check as gwcheck
 from awgbot.util import probenet, wgkeys

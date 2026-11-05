@@ -13,7 +13,7 @@ import datetime
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.infra import nftguard
 from awgbot.util import timeutil
 

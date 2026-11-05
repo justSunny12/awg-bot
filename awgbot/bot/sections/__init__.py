@@ -36,7 +36,7 @@ from awgbot.bot import texts
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.common import call, edit_nav
 from awgbot.bot.screens import with_note
-from awgbot.core import settings
+from awgbot.common import settings
 
 from .base import Confirm, Ctx
 from . import backup, email, mon, ncl, notify, root, svc, updates

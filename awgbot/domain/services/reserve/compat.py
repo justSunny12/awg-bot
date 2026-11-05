@@ -13,8 +13,8 @@ compat.py — часть пакета reserve (см. __init__): возможно
 """
 from __future__ import annotations
 
-from awgbot.core import config
-from awgbot.core.compat import COMPAT_FLOOR, version_key
+from awgbot.common import config
+from awgbot.common.compat import COMPAT_FLOOR, version_key
 
 # возможности основного бота в паре (контракт канала, не версия)
 # seal1 — ключ пакета при переезде кнопкой принимается только конвертом к разовому ключу

@@ -187,7 +187,7 @@ async def test_a_link_word_of_an_unknown_kind_is_not_sent(monkeypatch):
     class _Lc:
         _writer = object()
 
-        async def _send(self, kind, body):
+        async def _send(self, kind, body, pad=0):
             sent.append(kind)
     monkeypatch.setattr(linkclient, "ensure", lambda services: _Lc())
     await guestlink.run_actions(types.SimpleNamespace(), [("link", "qshare", {"l": "a"}), ("link", "qview", {"l": "a"})])

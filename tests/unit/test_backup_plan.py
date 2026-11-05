@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from tests.integration._restore_merge_common import World, _sql
 
 pytestmark = pytest.mark.unit

@@ -10,8 +10,8 @@ from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.runtime import main as pkg          # подменяемое тестами — через пакет
 
 from . import alive

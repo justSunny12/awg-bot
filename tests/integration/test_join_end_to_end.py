@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.services.gwjoin import state as statemod
 from awgbot.infra.db import Database

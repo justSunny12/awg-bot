@@ -17,7 +17,7 @@ import re
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import lanspace
 
 pytestmark = pytest.mark.unit

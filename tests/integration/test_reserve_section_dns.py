@@ -19,7 +19,7 @@ import re
 import pytest
 
 from awgbot.bot.texts.reserve import section as st
-from awgbot.core import settings
+from awgbot.common import settings
 
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm

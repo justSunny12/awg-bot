@@ -1,0 +1,358 @@
+{
+ "hello": [
+  {
+   "kind": "hello",
+   "line": "GL1:eyJwcm90byI6MiwiYWdlbnQiOiI0LjIuMCIsImxpc3RzX2hhc2giOiI4N2QxZmY4NmNlMGY4OTY5ODAzZTg0N2JlZmQ3ODQ0ZDhmNDI2ZDFlODQ2ODUyYjQ5ZDEyOTZjYmMwODEwYzZhIiwic3ZjX2hhc2giOiJiYzlmMWQ1M2M5NzQzNzgyOTM2YTQ2NzZjZjhjNTE3ZDRmNmMzZjk4ZWQ0MTdiZWQyNjMwNjljMzY3MDcyZGFiIiwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3duX2hhc2giOiJlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmIiwiY2FwcyI6WyJjZmcxIiwiY29uZmlybTEiLCJ0b2tlbjEiLCJrZWVwMSIsInVwZDEiLCJyZWtleTIiLCJqb2luMSIsInJzdjEiLCJxdW8xIiwicnN2dGcxIl0sImtlZXBfaGFzaCI6IjZhZjYwZGFlOTVmMDIwNGIiLCJrZWVwX25ldyI6ZmFsc2UsImtlZXBfZnJlc2giOmZhbHNlLCJ0IjoiaGVsbG8iLCJzZXEiOjEsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.wDmZAsT4Y5O3ca9Fa3kc92CzvJE\n",
+   "raw": {
+    "agent": "4.2.0",
+    "caps": [
+     "cfg1",
+     "confirm1",
+     "token1",
+     "keep1",
+     "upd1",
+     "rekey2",
+     "join1",
+     "rsv1",
+     "quo1",
+     "rsvtg1"
+    ],
+    "keep_fresh": false,
+    "keep_hash": "6af60dae95f0204b",
+    "keep_new": false,
+    "lists_hash": "87d1ff86ce0f8969803e847befd7844d8f426d1e846852b49d1296cbc0810c6a",
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "own_hash": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "proto": 2,
+    "seq": 1,
+    "svc_hash": "bc9f1d53c9743782936a4676cf8c517d4f6c3f98ed417bed263069c367072dab",
+    "t": "hello",
+    "ts": 1700000000
+   }
+  },
+  {
+   "kind": "hello",
+   "line": "GL1:eyJwcm90byI6MiwiYWdlbnQiOiI0LjIuMCIsImxpc3RzX2hhc2giOiI4N2QxZmY4NmNlMGY4OTY5ODAzZTg0N2JlZmQ3ODQ0ZDhmNDI2ZDFlODQ2ODUyYjQ5ZDEyOTZjYmMwODEwYzZhIiwic3ZjX2hhc2giOiJiYzlmMWQ1M2M5NzQzNzgyOTM2YTQ2NzZjZjhjNTE3ZDRmNmMzZjk4ZWQ0MTdiZWQyNjMwNjljMzY3MDcyZGFiIiwibm9uY2UiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R3Iiwib3duX2hhc2giOiJlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmZWZlZmVmIiwiY2FwcyI6WyJjZmcxIiwiY29uZmlybTEiLCJ0b2tlbjEiLCJrZWVwMSIsInVwZDEiLCJyZWtleTIiLCJqb2luMSIsInJzdjEiLCJxdW8xIiwicnN2dGcxIl0sImtlZXBfaGFzaCI6IjZhZjYwZGFlOTVmMDIwNGIiLCJrZWVwX25ldyI6dHJ1ZSwia2VlcF9mcmVzaCI6dHJ1ZSwidCI6ImhlbGxvIiwic2VxIjoxLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.edlSjPBTFG_Tkr4qsOq8D4rQxhk\n",
+   "raw": {
+    "agent": "4.2.0",
+    "caps": [
+     "cfg1",
+     "confirm1",
+     "token1",
+     "keep1",
+     "upd1",
+     "rekey2",
+     "join1",
+     "rsv1",
+     "quo1",
+     "rsvtg1"
+    ],
+    "keep_fresh": true,
+    "keep_hash": "6af60dae95f0204b",
+    "keep_new": true,
+    "lists_hash": "87d1ff86ce0f8969803e847befd7844d8f426d1e846852b49d1296cbc0810c6a",
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "own_hash": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "proto": 2,
+    "seq": 1,
+    "svc_hash": "bc9f1d53c9743782936a4676cf8c517d4f6c3f98ed417bed263069c367072dab",
+    "t": "hello",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "keep": [
+  {
+   "kind": "keep",
+   "line": "GL1:eyJ2IjoxLCJoYXNoIjoiNmFmNjBkYWU5NWYwMjA0YiIsImF0IjoiMjAyMy0xMS0xNVQwMToxMzoyMCswMzowMCIsIml0ZW1zIjp7ImNvbmYiOnsicXVpZXRfaG91cnMucXVpZXRfaG91cnNfZW5hYmxlZCI6dHJ1ZX0sImZ3Ijp7IlNTSF9GSUxURVIiOiIxIiwiU1NIX0FMTE9XIjoiMTAuOC4xLjIifSwibWFpbCI6bnVsbH0sInRyYWZmaWMiOnsibW9udGgiOiIyMDIzLTExIiwicngiOjEwNDg1NzYsInR4IjoyMDk3MTUyfSwidCI6ImtlZXAiLCJzZXEiOjEsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.VkLVtsOquDexXNIcfNV7_DdLwLs\n",
+   "raw": {
+    "at": "2023-11-15T01:13:20+03:00",
+    "hash": "6af60dae95f0204b",
+    "items": {
+     "conf": {
+      "quiet_hours.quiet_hours_enabled": true
+     },
+     "fw": {
+      "SSH_ALLOW": "10.8.1.2",
+      "SSH_FILTER": "1"
+     },
+     "mail": null
+    },
+    "seq": 1,
+    "t": "keep",
+    "traffic": {
+     "month": "2023-11",
+     "rx": 1048576,
+     "tx": 2097152
+    },
+    "ts": 1700000000,
+    "v": 1
+   }
+  }
+ ],
+ "link_ack": [
+  {
+   "kind": "link_ack",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0ZTVmNiIsInN0YXRlIjoiYXNrZWQiLCJlcnJvciI6IiIsInQiOiJsaW5rX2FjayIsInNlcSI6MSwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.iXuSAiJUWT5LETFDS4edd4hPZuY\n",
+   "raw": {
+    "error": "",
+    "id": "a1b2c3d4e5f6",
+    "seq": 1,
+    "state": "asked",
+    "t": "link_ack",
+    "ts": 1700000000
+   }
+  },
+  {
+   "kind": "link_ack",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0ZTVmNiIsInN0YXRlIjoicmVhZHkiLCJlcnJvciI6IiIsInQiOiJsaW5rX2FjayIsInNlcSI6MiwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.IpDola11C-lCkA2HT57JRM5UQn4\n",
+   "raw": {
+    "error": "",
+    "id": "a1b2c3d4e5f6",
+    "seq": 2,
+    "state": "ready",
+    "t": "link_ack",
+    "ts": 1700000000
+   }
+  },
+  {
+   "kind": "link_ack",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0ZTVmNiIsInN0YXRlIjoiZGVjbGluZWQiLCJlcnJvciI6ItC40LTRkdGCINC00YDRg9Cz0LDRjyDRgdC80LXQvdCwINC60LvRjtGH0LXQuSIsInQiOiJsaW5rX2FjayIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgIn0.GMXT-lTGNCvnG9WRoXhvJE1iDo4\n",
+   "raw": {
+    "error": "идёт другая смена ключей",
+    "id": "a1b2c3d4e5f6",
+    "seq": 3,
+    "state": "declined",
+    "t": "link_ack",
+    "ts": 1700000000
+   }
+  },
+  {
+   "kind": "link_ack",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0ZTVmNiIsInN0YXRlIjoiZGVjbGluZWQiLCJlcnJvciI6ItC70LjQvdC6INC90LAg0L3QvtCy0YvRhSDQutC70Y7Rh9Cw0YUg0L3QtSDQv9C-0LTQvdGP0LvRgdGPIiwidCI6ImxpbmtfYWNrIiwic2VxIjo0LCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgIn0.XV0bb2uVyq_i4z4IZae3gwQTTv8\n",
+   "raw": {
+    "error": "линк на новых ключах не поднялся",
+    "id": "a1b2c3d4e5f6",
+    "seq": 4,
+    "state": "declined",
+    "t": "link_ack",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "link_done": [
+  {
+   "kind": "link_done",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0ZTVmNiIsIm9rIjp0cnVlLCJrZXlzIjoibmV3IiwidCI6ImxpbmtfZG9uZSIsInNlcSI6NSwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.0xr_MuiCbfqtZvg6zm0_vCncISI\n",
+   "raw": {
+    "id": "a1b2c3d4e5f6",
+    "keys": "new",
+    "ok": true,
+    "seq": 5,
+    "t": "link_done",
+    "ts": 1700000000
+   }
+  },
+  {
+   "kind": "link_done",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0ZTVmNiIsIm9rIjpmYWxzZSwia2V5cyI6Im9sZCIsInQiOiJsaW5rX2RvbmUiLCJzZXEiOjYsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.DTUWhHlciGwG3G8Q3RmlT1GUDtU\n",
+   "raw": {
+    "id": "a1b2c3d4e5f6",
+    "keys": "old",
+    "ok": false,
+    "seq": 6,
+    "t": "link_done",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "lists_ack": [
+  {
+   "kind": "lists_ack",
+   "line": "GL1:eyJvayI6dHJ1ZSwiaGFzaCI6Ijg3ZDFmZjg2Y2UwZjg5Njk4MDNlODQ3YmVmZDc4NDRkOGY0MjZkMWU4NDY4NTJiNDlkMTI5NmNiYzA4MTBjNmEiLCJlcnJvciI6IiIsInQiOiJsaXN0c19hY2siLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgIn0.g7EQ6GDvGbb9FtDLDIaY6UpA0PI\n",
+   "raw": {
+    "error": "",
+    "hash": "87d1ff86ce0f8969803e847befd7844d8f426d1e846852b49d1296cbc0810c6a",
+    "ok": true,
+    "seq": 3,
+    "t": "lists_ack",
+    "ts": 1700000000
+   }
+  },
+  {
+   "kind": "lists_ack",
+   "line": "GL1:eyJvayI6ZmFsc2UsImhhc2giOiI4N2QxZmY4NmNlMGY4OTY5ODAzZTg0N2JlZmQ3ODQ0ZDhmNDI2ZDFlODQ2ODUyYjQ5ZDEyOTZjYmMwODEwYzZhIiwiZXJyb3IiOiLRgNC10LbQuNC8INCx0LXQtyBWUE4g0LLRi9C60LvRjtGH0LXQvSIsInQiOiJsaXN0c19hY2siLCJzZXEiOjQsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.7KjIt3QrN522leYNzrwG3x9fLOk\n",
+   "raw": {
+    "error": "режим без VPN выключен",
+    "hash": "87d1ff86ce0f8969803e847befd7844d8f426d1e846852b49d1296cbc0810c6a",
+    "ok": false,
+    "seq": 4,
+    "t": "lists_ack",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "own_ack": [
+  {
+   "kind": "own_ack",
+   "line": "GL1:eyJvayI6dHJ1ZSwiaGFzaCI6IjI0OTRmZDVmZjUzZDIwNzFhZDU0MjEwOTk2NGEwOTJiMzlhZmUwNjNiNjA3ZjJmZjU5MzhmODk5MDA1MWYwOTciLCJuIjoyLCJlcnJvciI6IiIsInQiOiJvd25fYWNrIiwic2VxIjoyLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgIn0.5v_kR2xrRSETYw6UAHXJ5f1WQCg\n",
+   "raw": {
+    "error": "",
+    "hash": "2494fd5ff53d2071ad542109964a092b39afe063b607f2ff5938f8990051f097",
+    "n": 2,
+    "ok": true,
+    "seq": 2,
+    "t": "own_ack",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "own_ev": [
+  {
+   "kind": "own_ev",
+   "line": "GL1:eyJydW4iOiJkMGQwZDBkMGQwZDAiLCJldiI6W1sxLCJleGFtcGxlLm9yZyIsInZwbiIsdHJ1ZV0sWzIsImV4YW1wbGUucnUiLCJydSIsdHJ1ZV0sWzMsIm9sZC5leGFtcGxlLm5ldCIsImRlbCIsZmFsc2VdXSwidCI6Im93bl9ldiIsInNlcSI6MSwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.idzgYjq65zWgi-xyTDRIBOFS3eM\n",
+   "raw": {
+    "ev": [
+     [
+      1,
+      "example.org",
+      "vpn",
+      true
+     ],
+     [
+      2,
+      "example.ru",
+      "ru",
+      true
+     ],
+     [
+      3,
+      "old.example.net",
+      "del",
+      false
+     ]
+    ],
+    "run": "d0d0d0d0d0d0",
+    "seq": 1,
+    "t": "own_ev",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "peer_svc_ack": [
+  {
+   "kind": "peer_svc_ack",
+   "line": "GL1:eyJvayI6dHJ1ZSwiaGFzaCI6ImJjOWYxZDUzYzk3NDM3ODI5MzZhNDY3NmNmOGM1MTdkNGY2YzNmOThlZDQxN2JlZDI2MzA2OWMzNjcwNzJkYWIiLCJuIjoyLCJlcnJvciI6IiIsInQiOiJwZWVyX3N2Y19hY2siLCJzZXEiOjIsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgIn0.eOtJPSRalVTNaMr3Mg-gtNtSpuE\n",
+   "raw": {
+    "error": "",
+    "hash": "bc9f1d53c9743782936a4676cf8c517d4f6c3f98ed417bed263069c367072dab",
+    "n": 2,
+    "ok": true,
+    "seq": 2,
+    "t": "peer_svc_ack",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "qview": [
+  {
+   "kind": "qview",
+   "line": "GL1:eyJsIjoiYSIsImciOjQsInciOiJzZWUiLCJzaW5jZSI6IjIwMjMtMTEtMTVUMDE6MTM6MjArMDM6MDAiLCJlIjoxMiwidGd0IjoiaCIsImkiOnsiaHMiOjM3LCJmbG93Ijp0cnVlLCJhdCI6IjIwMjMtMTEtMTRUMjI6MTM6MDArMDM6MDAifSwidCI6InF2aWV3Iiwic2VxIjoxLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.kK8IKC3FrAMZPKW9MsR7jcr-xSk\n",
+   "raw": {
+    "e": 12,
+    "g": 4,
+    "i": {
+     "at": "2023-11-14T22:13:00+03:00",
+     "flow": true,
+     "hs": 37
+    },
+    "l": "a",
+    "seq": 1,
+    "since": "2023-11-15T01:13:20+03:00",
+    "t": "qview",
+    "tgt": "h",
+    "ts": 1700000000,
+    "w": "see"
+   }
+  },
+  {
+   "kind": "qview",
+   "line": "GL1:eyJsIjoiYSIsImciOjQsInciOiJ1bnMiLCJzaW5jZSI6IjIwMjMtMTEtMTVUMDE6MTM6MjArMDM6MDAiLCJlIjoxMiwidGd0IjoiaCIsInQiOiJxdmlldyIsInNlcSI6MSwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.-hKSjoAmO2ALqMw3M7rKiiUTeJY\n",
+   "raw": {
+    "e": 12,
+    "g": 4,
+    "l": "a",
+    "seq": 1,
+    "since": "2023-11-15T01:13:20+03:00",
+    "t": "qview",
+    "tgt": "h",
+    "ts": 1700000000,
+    "w": "uns"
+   }
+  }
+ ],
+ "svc": [
+  {
+   "kind": "svc",
+   "line": "GL1:eyJpdGVtcyI6W3sidCI6Il9zbWIuX3RjcCIsIm4iOiJOQVMiLCJoIjoibmFzIiwicCI6NDQ1LCJhIjoiMTkyLjE2OC4xMC4xMCJ9XSwidCI6InN2YyIsInNlcSI6MSwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.rlxza_atCPdOPiNWx6HDAG7_4Ns\n",
+   "raw": {
+    "items": [
+     {
+      "a": "192.168.10.10",
+      "h": "nas",
+      "n": "NAS",
+      "p": 445,
+      "t": "_smb._tcp"
+     }
+    ],
+    "seq": 1,
+    "t": "svc",
+    "ts": 1700000000
+   }
+  }
+ ],
+ "upd_ack": [
+  {
+   "kind": "upd_ack",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0Iiwic3RhdGUiOiJkb25lIiwic3RlcCI6InY0LjIuMSIsInZlcnNpb24iOiI0LjIuMCIsImVycm9yIjoiIiwidCI6InVwZF9hY2siLCJzZXEiOjEsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.G83hNfn8K7t9OilV-rQBgCGUzys\n",
+   "raw": {
+    "error": "",
+    "id": "a1b2c3d4",
+    "seq": 1,
+    "state": "done",
+    "step": "v4.2.1",
+    "t": "upd_ack",
+    "ts": 1700000000,
+    "version": "4.2.0"
+   }
+  },
+  {
+   "kind": "upd_ack",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q1Iiwic3RhdGUiOiJyZWZ1c2VkIiwic3RlcCI6IiIsInZlcnNpb24iOiI0LjIuMCIsImVycm9yIjoi0LfQsNC90Y_Rgjog0LjQtNGR0YIg0L7QsdC90L7QstC70LXQvdC40LUg0LTQviB2NC4yLjEiLCJ0IjoidXBkX2FjayIsInNlcSI6MiwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.PdWtbMFtcOQVNvzpTAl0hPZIU38\n",
+   "raw": {
+    "error": "занят: идёт обновление до v4.2.1",
+    "id": "a1b2c3d5",
+    "seq": 2,
+    "state": "refused",
+    "step": "",
+    "t": "upd_ack",
+    "ts": 1700000000,
+    "version": "4.2.0"
+   }
+  },
+  {
+   "kind": "upd_ack",
+   "line": "GL1:eyJpZCI6ImExYjJjM2Q0Iiwic3RhdGUiOiJmYWlsZWQiLCJzdGVwIjoidjQuMi4xIiwidmVyc2lvbiI6IjQuMi4wIiwiZXJyb3IiOiLQv9GA0L7QstC10YDQutCwINC_0L7QtNC_0LjRgdC4INC90LUg0L_RgNC-0YjQu9CwIiwidCI6InVwZF9hY2siLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.Qu5Zu29P-Ui8YUdZxiXO7GlkbMI\n",
+   "raw": {
+    "error": "проверка подписи не прошла",
+    "id": "a1b2c3d4",
+    "seq": 3,
+    "state": "failed",
+    "step": "v4.2.1",
+    "t": "upd_ack",
+    "ts": 1700000000,
+    "version": "4.2.0"
+   }
+  }
+ ]
+}

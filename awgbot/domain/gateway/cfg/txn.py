@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.util import wgconf
 

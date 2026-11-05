@@ -11,7 +11,7 @@ import pytest
 
 from awgbot.bot import notifier
 from awgbot.bot import keyboards as kb
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.services import Notification
 from awgbot.util import timeutil
 
@@ -123,7 +123,7 @@ async def test_email_fallback_counts_as_delivery():
     """Критичный алерт уехал письмом — состояние менять можно: админ его
     получил, и повторять каждый тик нечего."""
     from aiogram.exceptions import TelegramNetworkError
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     class DeadBot:
         async def send_message(self, *a, **k):
@@ -158,7 +158,7 @@ import types                                                     # noqa: E402
 from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter  # noqa: E402
 from aiogram.methods import SendMessage                          # noqa: E402
 
-import awgbot.core.config as _cfg                                # noqa: E402
+import awgbot.common.config as _cfg                                # noqa: E402
 
 
 def _ra(sec: int) -> TelegramRetryAfter:

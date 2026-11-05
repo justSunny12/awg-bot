@@ -246,7 +246,7 @@ async def test_a_link_opens_the_first_page_without_growing_the_page_memory(kind,
 async def test_a_kind_of_the_other_installation_is_not_served(monkeypatch):
     """Виды агента у основного бота и виды основного у агента не открываются:
     данных под ними у этой установки нет."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROLE", "client")
     monkeypatch.setattr(config, "GUEST", False)
     assert lists.kind_for("gwnets", "admin") is not None
@@ -394,7 +394,7 @@ async def test_a_user_opening_snapshot_links_with_numbers_does_not_grow_the_page
 
 @pytest.fixture()
 def agent(monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROLE", "gateway")
     lists._load()
 

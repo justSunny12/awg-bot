@@ -5,8 +5,8 @@ from aiogram import Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.bot import keyboards as kb
 from awgbot.bot import links, texts
 from awgbot.bot.filters import RoleFilter

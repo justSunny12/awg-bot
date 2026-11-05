@@ -296,7 +296,7 @@ class _RealScript:
     def __init__(self, services, tmp_path, monkeypatch, server_host: str = ""):
         import os
         import sys
-        from awgbot.core import config, settings
+        from awgbot.common import config, settings
         from awgbot.domain.services.gwchannel import cfg as cfgmod
         from tests.conftest import fake_cmd
         from tests.unit.test_gwlink_rekey import vps_conf

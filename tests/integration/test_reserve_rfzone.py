@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve import rfzone
 from awgbot.infra import routing
 

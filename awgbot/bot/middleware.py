@@ -18,8 +18,9 @@ from typing import Any, Awaitable, Callable
 from aiogram import BaseMiddleware
 from aiogram.types import Message, TelegramObject, User
 
-from awgbot.core import access_cache, config
-from awgbot.core.enums import ActivationStatus
+from awgbot.agent import access_cache
+from awgbot.common import config
+from awgbot.agent.enums import ActivationStatus
 
 
 _PEER_ADMIN_SLOT = -1        # ключ кэша для ADMIN_ID второго сервера: не tg_id, отрицательный не встречается

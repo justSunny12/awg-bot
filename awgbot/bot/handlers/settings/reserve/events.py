@@ -10,7 +10,7 @@ import logging
 from awgbot.bot import keyboards as kb
 from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.texts.reserve import notices, pairing as pt, section as st_t
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 
 log = logging.getLogger("awgbot.handlers.settings")

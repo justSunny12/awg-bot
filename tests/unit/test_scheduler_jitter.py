@@ -24,7 +24,7 @@ def _jitter(trigger) -> int:
 
 
 async def test_every_network_job_of_the_agent_has_jitter_and_there_is_no_backup(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.gateway import GatewayServices
     from awgbot.infra.db import Database
     from awgbot.runtime import scheduler as sch
@@ -45,7 +45,7 @@ async def test_every_network_job_of_the_agent_has_jitter_and_there_is_no_backup(
 
 
 async def test_every_network_job_of_the_main_bot_has_jitter(services, db, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime import scheduler as sch
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     scheduler = sch.setup_scheduler(services, object(), db, watcher=None)

@@ -8,10 +8,10 @@ from typing import Optional
 
 import logging
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
-from awgbot.core.blocks import DeviceBlock, ClientBlock
-from awgbot.core.enums import PauseMode, FriendStatus
+from awgbot.agent.blocks import DeviceBlock, ClientBlock
+from awgbot.agent.enums import PauseMode, FriendStatus
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.domain.services.base import _e
 

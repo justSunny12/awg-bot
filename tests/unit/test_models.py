@@ -1,7 +1,7 @@
-"""Unit: awgbot.core.models — плоские property и None-логика ленивых процессов."""
+"""Unit: awgbot.agent.models — плоские property и None-логика ленивых процессов."""
 import pytest
 
-from awgbot.core import models
+from awgbot.agent import models
 
 pytestmark = pytest.mark.unit
 

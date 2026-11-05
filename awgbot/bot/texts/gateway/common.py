@@ -17,7 +17,7 @@ def _gw_link_short(st) -> str:
         return "📡 Линк 🔴 интерфейс лежит"
     if st.handshake_age is None:
         return "📡 Линк 🟡 хендшейка не было"
-    from awgbot.core import settings as s
+    from awgbot.common import settings as s
     if st.handshake_age <= s.get_int("app.gateway.handshake_max_age", 300):
         return f"📡 Линк 🟢 {timeutil.age_short(st.handshake_age)}"
     return f"📡 Линк 🟡 хендшейк {timeutil.age_ago(st.handshake_age)}"

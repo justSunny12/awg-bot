@@ -11,7 +11,7 @@ tail_notes.py — часть пакета journal (см. __init__): уведом
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 
 from ...types import Notification
 

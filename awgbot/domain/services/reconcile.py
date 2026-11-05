@@ -8,11 +8,11 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.infra import routing
 from awgbot.util import probenet
-from awgbot.core.enums import FriendStatus
+from awgbot.agent.enums import FriendStatus
 from awgbot.domain.services.base import _e
 from awgbot.domain.services.types import Notification
 

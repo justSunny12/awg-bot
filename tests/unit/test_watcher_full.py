@@ -152,7 +152,7 @@ def test_watched_paths_empty_without_path():
 
 def test_ensure_watching_uses_the_awg_dir(monkeypatch):
     """Наблюдаем AWG_DIR напрямую — путь, а не процесс."""
-    from awgbot.core import config
+    from awgbot.common import config
 
     monkeypatch.setattr(wmod, "Observer", FakeObserver)
     monkeypatch.setattr(os.path, "isdir", lambda p: True)

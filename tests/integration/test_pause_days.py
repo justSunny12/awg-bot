@@ -1,4 +1,4 @@
-from awgbot.core import settings
+from awgbot.common import settings
 def test_pause_day_choice_and_days(services, fake_awg):
     from awgbot.bot import keyboards as kb
     from awgbot.util import timeutil

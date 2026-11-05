@@ -18,7 +18,7 @@ import os
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve import outbound
 from awgbot.domain.services.types import ServiceError
 from awgbot.infra import awg

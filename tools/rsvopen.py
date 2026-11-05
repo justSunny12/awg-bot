@@ -240,7 +240,7 @@ def _db_from_snapshot(k: bytes, pkg_gen: int):
 
 def _journal(k: bytes, jrn: dict, *, button: bool) -> dict:
     """База гостя по журналу: снимок уже в хранилище — события, счётчики, эпоха."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import rsvzone
     from awgbot.util.rsvjrn import event, opener
     try:
@@ -330,7 +330,7 @@ def wait_fact(name: str, target_ip: str, budget_s: float = TARGET_WAIT_S) -> boo
 
 
 def run(data: dict) -> int:
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import rsvzone
     from awgbot.util.rsvpkg import seal, vpn as pkgvpn
     _RECORD.clear()

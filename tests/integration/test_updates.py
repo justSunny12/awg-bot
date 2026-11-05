@@ -10,7 +10,7 @@ import pytest
 
 from awgbot.infra import updates
 from awgbot.bot import texts
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 
 
 def _release_json(tag, body="", asset=True, digest_hex=None, name=None, draft=False,
@@ -427,7 +427,7 @@ def test_apply_update_clears_pending_when_the_updater_refuses(services, monkeypa
 def test_update_to_notify_respects_never_schedule(services, monkeypatch, tmp_path):
     """poll_schedule=never глушит уведомления и при ручной правке YAML —
     инвариант в самом update_to_notify, не только в UI."""
-    from awgbot.core import settings as st
+    from awgbot.common import settings as st
     (tmp_path / "updates.yaml").write_text('poll_schedule: "never"\n', encoding="utf-8")
     st.init(tmp_path)
     try:

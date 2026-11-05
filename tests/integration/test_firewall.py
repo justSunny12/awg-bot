@@ -2,7 +2,7 @@
 разовое снятие старых ворот только при включённой таблице."""
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.infra import awg, nftguard
 
@@ -59,7 +59,7 @@ def test_legacy_gate_retired_once_and_only_when_enabled(services, fake_awg, monk
 @pytest.fixture()
 def fw(services, monkeypatch, tmp_path):
     """nftguard подменён на запись действий; настройки — в памяти."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     store = {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
     acts: list = []
     monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))
@@ -189,7 +189,7 @@ def sshd_fake(monkeypatch):
 
 
 def test_port_change_writes_conf_first_and_then_moves_sshd(services, fw, sshd_fake, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     store, _ = fw
     store["app.network.ssh_port"] = 22
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
@@ -198,7 +198,7 @@ def test_port_change_writes_conf_first_and_then_moves_sshd(services, fw, sshd_fa
 
 
 def test_port_change_restores_conf_when_sshd_refuses(services, fw, sshd_fake, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     store, _ = fw
     store["app.network.ssh_port"] = 22
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
@@ -209,7 +209,7 @@ def test_port_change_restores_conf_when_sshd_refuses(services, fw, sshd_fake, mo
 
 
 def test_busy_and_same_port_are_refused_before_anything_changes(services, fw, sshd_fake, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     store, _ = fw
     store["app.network.ssh_port"] = 22
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
@@ -237,7 +237,7 @@ def sshd_owner_fake(monkeypatch):
 
 
 def test_port_change_refused_when_a_generator_owns_the_config(services, fw, sshd_fake, sshd_owner_fake, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.domain.gwssh import SshOwnerRefusal
     from awgbot.infra import sshd
     store, _ = fw
@@ -254,7 +254,7 @@ def test_port_change_refused_when_a_generator_owns_the_config(services, fw, sshd
 def test_port_drift_warns_once_when_the_bot_owns_the_config(services, fw, sshd_owner_fake, monkeypatch):
     """sshd_config правили руками при включённом фильтре — сервер заперт молча.
     Владелец — бот: предупреждаем, не следуем; один раз на значение."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     store, _ = fw
     store["app.network.ssh_port"] = 22
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
@@ -274,7 +274,7 @@ def test_port_drift_warns_once_when_the_bot_owns_the_config(services, fw, sshd_o
 
 
 def test_port_drift_is_followed_when_a_foreign_owner_sets_it(services, fw, sshd_owner_fake, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import sshd
     store, _ = fw
     store["app.network.ssh_port"] = 22
@@ -293,7 +293,7 @@ def test_own_firewall_changes_do_not_reapply_the_table_from_the_settings_hook(se
     таблицу; хук планировщика на ту же правку применял её второй раз — два
     nft -f на клик. Свою правку сервис помечает, хук её пропускает."""
     seen = []
-    from awgbot.core import settings
+    from awgbot.common import settings
     settings.on_change("app.firewall", lambda k, v: seen.append(services.firewall_settings_changed_externally()))
     assert services.firewall_settings_changed_externally() is True
     with services._own_settings_change():

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import nftguard
 
 pytestmark = pytest.mark.unit

@@ -17,7 +17,7 @@ from awgbot.bot.handlers.common import (
 from awgbot.domain.services import ServiceError
 from awgbot.infra.awg import AwgError
 from awgbot.bot.states import EditDeviceName, EditTrafficLimit
-from awgbot.core.enums import PauseMode, SubStatus
+from awgbot.agent.enums import PauseMode, SubStatus
 from awgbot.bot.handlers import devcore
 from .main import router, _bot_username, _show_main
 
@@ -34,7 +34,7 @@ async def menu_main(cb: CallbackQuery, client, services, state: FSMContext):
 def _pause_flags(client) -> tuple[bool, bool]:
     """(paused_user, can_pause). «Снять» — только своя пауза (mode=user):
     административную снимает админ. «Пауза» — есть срок и дни на счету."""
-    from awgbot.core import blocks
+    from awgbot.agent import blocks
     paused_any = (client.is_paused
                   or bool(int(client.block_reason) & int(blocks.ClientBlock.PAUSED)))
     paused_user = client.is_paused and client.pause_mode == PauseMode.USER

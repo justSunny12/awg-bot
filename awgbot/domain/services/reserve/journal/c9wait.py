@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 
 from ...gateway_link.common import log

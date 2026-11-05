@@ -81,7 +81,7 @@ def _space_from(raw: str) -> Net:
 def space() -> Net:
     """Действующее пространство из routing.lan_space (conf/app.yaml); неверное
     значение — умолчание с записью в журнал (один раз на значение)."""
-    from awgbot.core import config
+    from awgbot.common import config
     return _space_from(getattr(config, "ROUTING_LAN_SPACE", "") or "")
 
 

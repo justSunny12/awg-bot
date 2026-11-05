@@ -43,7 +43,7 @@ DEVS = [_dev(1, "iPhone"), _dev(2, "MacBook", routing_on=0),
         _dev(3, "Планшет", is_lent=True, holder_client_id=9)]
 MANY = [_dev(i, f"Устройство {i}") for i in range(1, 15)]
 HELD = [_dev(4, "Планшет", is_lent=True)]
-BLOCKED = _dev(5, "Ноут", block_reason=int(__import__("awgbot.core.blocks", fromlist=["x"]).DeviceBlock.USER))
+BLOCKED = _dev(5, "Ноут", block_reason=int(__import__("awgbot.agent.blocks", fromlist=["x"]).DeviceBlock.USER))
 PENDING = _dev(6, "Другу", friend_status="pending", friend=SimpleNamespace(status="pending"))
 UNMANAGED = _dev(7, "Пир", is_managed=False, private_key=None)
 
@@ -166,7 +166,7 @@ def test_card_rows_follow_the_device_kind():
 # ── главная, карточка профиля и списки администратора ───────────────────────
 
 def _cli(i=1, name="Ксюша", **kw):
-    from awgbot.core.enums import ActivationStatus
+    from awgbot.agent.enums import ActivationStatus
     base = dict(id=i, name=name, tg_id=100 + i, block_reason=0,
                 activation_status=ActivationStatus.ACTIVE, period_end=None, status="active",
                 effective_period_end=None)
@@ -175,8 +175,8 @@ def _cli(i=1, name="Ксюша", **kw):
 
 
 def _card(n_devices, **kw):
-    from awgbot.core.blocks import ClientBlock
-    from awgbot.core.enums import ActivationStatus
+    from awgbot.agent.blocks import ClientBlock
+    from awgbot.agent.enums import ActivationStatus
     extra = {}
     if kw.pop("paused", False):
         extra["block_reason"] = int(ClientBlock.PAUSED)

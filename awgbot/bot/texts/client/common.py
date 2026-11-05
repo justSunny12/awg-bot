@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 
 from awgbot.util import timeutil
-from awgbot.core.enums import SubStatus
+from awgbot.agent.enums import SubStatus
 from ..fmt import deep_link, unit_for, amount, volume, owner_link
 from ..routing import ROUTING_NAME
 
@@ -145,7 +145,7 @@ def limit_exhausted_line(used: int, limit: int) -> str:
 
 
 def _pause_visibility(client, *, for_admin: bool = False) -> tuple:
-    from awgbot.core import blocks
+    from awgbot.agent import blocks
     mask = int(client.block_reason)
     paused = bool(mask & int(blocks.ClientBlock.PAUSED))
     mode = client.pause_mode or ""

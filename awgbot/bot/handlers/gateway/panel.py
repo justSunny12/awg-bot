@@ -32,7 +32,7 @@ _BUNDLE_MAX_BYTES = 20 * 1024 * 1024
 def _snapshot_max_age() -> float:
     """Снимок тика годится для панели, пока не старше двух тиков: пропущенный
     тик — уже повод сходить живьём, а не показывать позавчерашнее."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     return 2 * 60 * settings.get_int("app.gateway.monitor_minutes", 3)
 
 
@@ -124,7 +124,7 @@ async def send_first_panel(bot, services) -> None:
     напишет сам». Из файла первого применения диалога нет: Telegram не даёт
     боту начать первым, отправка не проходит — молчим, панель придёт на
     /start, как и сказано в инструкции."""
-    from awgbot.core import config
+    from awgbot.common import config
     if await call(services.db.get_state, pkg._FIRST_PANEL_KEY):
         return
     try:

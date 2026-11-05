@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import subprocess   # noqa: F401 — тесты подменяют subprocess.run через пакет
 
-from awgbot.core import config   # noqa: F401
+from awgbot.common import config   # noqa: F401
 
 from .common import log, _writing, mutation_lock, writing, is_writing, last_self_write, AwgError, _RE_PUBKEY, _RE_IP, _validate_key, _validate_ip
 from .seam import _run, _exec, _exec_i, _exec_sh, read_file, write_file

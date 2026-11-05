@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.domain.services import Services
 from awgbot.util import timeutil
 

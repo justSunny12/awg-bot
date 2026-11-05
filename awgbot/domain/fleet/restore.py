@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import os
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.notices import fleet as notes_
 from awgbot.infra import updates
 

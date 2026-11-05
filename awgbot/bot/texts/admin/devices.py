@@ -46,7 +46,7 @@ def admin_device_card(dev, client, *, rf=None, profile_limit_bytes: int = 0,
     """Карточка устройства у админа: «🟢 iPhone · 10.8.1.5 · [Ксюша]» / «В
     сети · 3.2 ГБ (↑0.4 ↓2.8) из 50» / РФ-ветка / блокировка / передача /
     «добавлено не ботом»."""
-    from awgbot.core import blocks
+    from awgbot.agent import blocks
     who = profile_link(client, bot_username) if client is not None and not getattr(client, "is_service", 0) else "без профиля"
     if timeutil.handshake_is_online(dev.last_handshake):
         seen = "В сети"                                # кружок в шапке уже зелёный

@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 
 ADMIN = config.ADMIN_ID
 # routing.lan_space — роздано в адреса в туннеле локальных сетей шлюзов: на той

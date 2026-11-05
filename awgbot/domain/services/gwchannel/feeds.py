@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import backoff, jsonfile, timeutil
 
 from .common import log
@@ -62,7 +62,7 @@ class FeedsMixin:
         """
         import re
         import time as _time
-        from awgbot.core import settings
+        from awgbot.common import settings
         from awgbot.infra import routing
         if not any(g.lan_mode for g in self.db.gateways()):
             return False

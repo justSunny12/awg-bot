@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.util import timeutil
 

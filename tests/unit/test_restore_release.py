@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.domain.fleet import restore as fr
 from awgbot.infra import updates
 

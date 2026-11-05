@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import secrets
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import gwlink, timeutil
 from awgbot.domain import gwownlists
 

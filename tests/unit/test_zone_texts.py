@@ -7,7 +7,7 @@ import pytest
 
 from awgbot.bot import roles
 from awgbot.bot.texts import zone as zt
-from awgbot.core import config
+from awgbot.common import config
 
 pytestmark = pytest.mark.unit
 

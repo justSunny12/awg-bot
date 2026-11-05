@@ -142,7 +142,7 @@ def test_set_names_are_constants_not_yaml():
     при переходе ru_base → vpn_base.
     """
     import pathlib
-    from awgbot.core import config
+    from awgbot.common import config
 
     src = pathlib.Path(config.__file__).read_text(encoding="utf-8")
     for key in ("set_base", "set_user_prefix", "set_src_prefix",
@@ -160,7 +160,7 @@ def test_probe_reports_no_path_when_tunnel_is_up_but_internet_is_not(monkeypatch
     возрасту хендшейка считала бы такой шлюз живым и продолжала слать в него
     трафик — пользователь оставался без интернета насовсем."""
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     monkeypatch.setattr(routing.policy, "ensure_policy", lambda: None)
     monkeypatch.setattr(routing.probes, "_tcp_probe", lambda h, p, t, mark=None: False)
@@ -170,7 +170,7 @@ def test_probe_reports_no_path_when_tunnel_is_up_but_internet_is_not(monkeypatch
 
 def test_probe_reports_down_when_gateway_is_silent(monkeypatch):
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     monkeypatch.setattr(routing.policy, "ensure_policy", lambda: None)
     monkeypatch.setattr(routing.probes, "_tcp_probe", lambda h, p, t, mark=None: False)
@@ -182,7 +182,7 @@ def test_probe_retries_absorb_a_lost_packet(monkeypatch):
     """Потери гасим повторами ВНУТРИ замера: одиночный потерянный пакет — шум,
     а не отвал, и растягивать из-за него решение на минуты незачем."""
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     monkeypatch.setattr(routing.policy, "ensure_policy", lambda: None)
     calls = []
@@ -200,7 +200,7 @@ def test_probe_targets_are_tried_in_parallel(monkeypatch):
     2 × N × 4 с. Одна попытка ходит ко всем разом, первый успех — ответ."""
     import threading
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
     seen = []
     gate = threading.Event()                       # «медленная» цель висит, пока тест не отпустит
@@ -227,7 +227,7 @@ def test_doctor_names_the_machine_to_fix(monkeypatch):
     ним нет»: во втором случае идти на линк бесполезно."""
     from awgbot.runtime import routing_doctor as doc
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     monkeypatch.setattr(routing.selfcheck, "self_check", lambda force=False: (True, "ок"))
     monkeypatch.setattr(routing.probes, "link_handshake_age", lambda: 12)
@@ -257,7 +257,7 @@ def test_doctor_flags_an_empty_set_as_a_failure(monkeypatch):
     наборе НЕТ, значит из пустого следует «на шлюз уходит вообще всё»."""
     from awgbot.runtime import routing_doctor as doc
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     monkeypatch.setattr(routing.selfcheck, "self_check", lambda force=False: (True, "ок"))
     monkeypatch.setattr(routing.probes, "link_handshake_age", lambda: 12)
@@ -279,7 +279,7 @@ def test_doctor_flags_missing_mss_clamp(monkeypatch):
     страницы не грузятся. Такое надо называть прямо, иначе ищут не там."""
     from awgbot.runtime import routing_doctor as doc
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     monkeypatch.setattr(routing.selfcheck, "self_check", lambda force=False: (True, "ок"))
     monkeypatch.setattr(routing.probes, "link_handshake_age", lambda: 12)
@@ -301,7 +301,7 @@ def test_probe_does_not_repair_what_it_measures(monkeypatch):
     рапортовала «ip rule есть» ровно потому, что зонд его только что создал, —
     отсутствие правила не обнаруживалось никогда."""
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     touched = []
     monkeypatch.setattr(routing.policy, "ensure_policy", lambda: touched.append(1))
@@ -315,7 +315,7 @@ def test_doctor_does_not_blame_the_gateway_for_a_missing_rule(monkeypatch):
     шлюз. Назвать это отказом шлюза значило бы отправить чинить не туда."""
     from awgbot.runtime import routing_doctor as doc
     from awgbot.infra import routing
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awggw")
     monkeypatch.setattr(routing.selfcheck, "self_check", lambda force=False: (True, "ок"))
     monkeypatch.setattr(routing.probes, "link_handshake_age", lambda: 12)
@@ -407,7 +407,7 @@ def test_real_lan_routes_are_gone_and_so_is_their_cleanup():
     """Маршрутов настоящих локальных подсетей в линк больше нет — сеть шлюза
     видна по адресам в туннеле (таблица awg_lan_map); разовая уборка
     маршрутов 3.2.x снята со сдвигом минимума на 3.3.0."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import routing
     assert not hasattr(config, "ROUTING_LAN_SUBNETS"), "чтение routing.lan_subnets из conf снято"
     assert not hasattr(routing.marking, "ensure_lan_routes"), "маршруты настоящих подсетей сняты"

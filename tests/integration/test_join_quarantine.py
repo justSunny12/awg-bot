@@ -176,7 +176,7 @@ def test_the_quarantine_stands_without_the_filter_too():
 
 
 def test_the_pairs_come_from_the_vps_side_address(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra.nftguard import collect
     monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
     (tmp_path / "awglink2.conf").write_text("# awg-bot: сопряжение 0123456789abcdef\n[Interface]\n"

@@ -19,7 +19,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.methods import SendMessage
 
 from awgbot.bot import texts
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.backup import inspect as ins
 from awgbot.domain.notices import backup as nb
 from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState

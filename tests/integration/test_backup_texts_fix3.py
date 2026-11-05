@@ -14,7 +14,7 @@ import pytest
 
 from awgbot.bot import texts
 from awgbot.bot.roles import MAIN
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.notices import backup as nb
 from tests.conftest import FakeBot, FakeMessage, FakeState
 

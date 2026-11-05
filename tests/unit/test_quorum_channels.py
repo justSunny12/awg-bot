@@ -172,11 +172,15 @@ async def test_the_link_action_of_the_agent_goes_over_the_config_channel(monkeyp
     class _Lc:
         _writer = object()
 
-        async def _send(self, kind, body):
+        async def _send(self, kind, body, pad=0):
             sent.append((kind, body))
+            pads.append(pad)
+    pads = []
     monkeypatch.setattr(linkclient, "ensure", lambda services: _Lc())
     await guestlink.run_actions(types.SimpleNamespace(), [("link", "qview", {"l": "a", "w": "see"})])
     assert sent == [("qview", {"l": "a", "w": "see"})]
+    from awgbot.util import gwlink
+    assert pads == [gwlink.PAD_DELTA], "qview уходит с добивкой длины, как остальные слова канала"
 
 
 async def test_the_link_action_without_a_session_sends_nothing(monkeypatch):
@@ -185,7 +189,7 @@ async def test_the_link_action_without_a_session_sends_nothing(monkeypatch):
     class _Lc:
         _writer = None
 
-        async def _send(self, kind, body):
+        async def _send(self, kind, body, pad=0):
             pytest.fail("qview без сессии канала конфигурации")
     monkeypatch.setattr(linkclient, "ensure", lambda services: _Lc())
     await guestlink.run_actions(types.SimpleNamespace(), [("link", "qview", {"l": "a"})])

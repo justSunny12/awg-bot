@@ -69,7 +69,7 @@ def test_neighbour_prefixes_land_in_the_allowed_ips(services, make_active_client
     """Подсети соседей у слота с VPN-транзитом — префикс слота соседа в
     туннеле (10.241.0.0/16), а не его настоящие подсети: так их получает
     скрипт линка (PEER_LAN_NETS) и так они встают в AllowedIPs пира ВПС."""
-    from awgbot.core import config
+    from awgbot.common import config
     admin = make_active_client(name="Админ", tg_id=config.ADMIN_ID, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     pi2 = services.add_device(admin.id, "Pi2")

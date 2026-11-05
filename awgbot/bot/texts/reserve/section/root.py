@@ -44,7 +44,7 @@ MORE = ("Резерв хранит у себя зашифрованные дан
 
 def more_text() -> str:
     """«▸ подробнее» с интервалом возврата из настройки (app.routing.failover.min_interval_minutes)."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     mins = settings.get_int("app.routing.failover.min_interval_minutes", 10)
     return MORE.format(interval=f"{mins} {plural_ru(mins, 'минуту', 'минуты', 'минут')}")
 

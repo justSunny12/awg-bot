@@ -16,7 +16,7 @@ CHANGELOG_URL = "https://github.com/justSunny12/awg-bot/blob/main/docs/CHANGELOG
 def release_url(tag: str) -> str:
     """Страница релиза на GitHub — список изменений версии. Админ читает
     релиз, а не коммиты и диффы."""
-    from awgbot.core import config
+    from awgbot.common import config
     repo = getattr(config, "UPDATES_REPO", "") or "justSunny12/awg-bot"
     return f"https://github.com/{repo}/releases/tag/{tag}"
 

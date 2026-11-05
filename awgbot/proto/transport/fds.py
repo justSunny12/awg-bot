@@ -1,0 +1,62 @@
+"""fds.py — права подключившегося и файловые дескрипторы при сообщении.
+
+Двоичное больше 64 КиБ и открытые сокеты ходят между частями дескриптором
+(`SCM_RIGHTS`), а не телом сообщения. Получатель владеет полученным
+экземпляром и закрывает его сам. У отправителя: дескриптор-аргумент остаётся
+за вызывающим (он закрывает свой экземпляр, когда сочтёт нужным);
+дескриптор-ответ метод отдаёт насовсем — транспорт исполнителя закрывает его
+экземпляр после отправки.
+"""
+from __future__ import annotations
+
+import os
+import socket
+import struct
+import sys
+from dataclasses import dataclass
+from typing import Iterable
+
+
+@dataclass(frozen=True)
+class Cred:
+    """Кто на том конце локального сокета — со слов ядра, не клиента."""
+    uid: int
+    gid: int
+
+
+def peer_cred(sock: socket.socket) -> Cred | None:
+    """Пользователь и группа подключившегося процесса; не узнать — `None`
+    (такому соединению класс клиента не выдаётся)."""
+    try:
+        if sys.platform.startswith("linux"):
+            raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+            _pid, uid, gid = struct.unpack("3i", raw)
+            return Cred(uid, gid)
+        if sys.platform == "darwin":                       # тестовая зона: LOCAL_PEERCRED, struct xucred
+            raw = sock.getsockopt(0, 0x001, 76)
+            _version, uid, ngroups = struct.unpack_from("IIh", raw, 0)
+            gid = struct.unpack_from("I", raw, 12)[0] if ngroups > 0 else os.getgid()
+            return Cred(uid, gid)
+    except OSError:
+        return None
+    return None
+
+
+def close_all(fds: Iterable[int]) -> None:
+    for fd in fds:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def dup_all(fds: Iterable[int]) -> list[int]:
+    """Копии дескрипторов — для вызова в процессе: у получателя свои, как после сокета."""
+    out: list[int] = []
+    try:
+        for fd in fds:
+            out.append(os.dup(fd))
+    except OSError:
+        close_all(out)
+        raise
+    return out

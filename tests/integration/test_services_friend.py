@@ -6,8 +6,8 @@
 """
 import pytest
 
-from awgbot.core import config
-from awgbot.core.enums import FriendStatus
+from awgbot.common import config
+from awgbot.agent.enums import FriendStatus
 from awgbot.domain.services import ServiceError
 
 pytestmark = pytest.mark.integration

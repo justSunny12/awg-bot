@@ -8,7 +8,7 @@ import pytest
 
 from awgbot.bot.handlers import admin as admin_h
 from awgbot.bot.callbacks import ClientCB, PeriodCB
-from awgbot.core import config
+from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -148,7 +148,7 @@ async def test_only_the_last_update_finisher_keeps_its_menu_button(
     from awgbot.runtime.main import report_update_result
     from awgbot.domain.services import Notification
     from awgbot.bot import keyboards as kb
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     step = {"n": 0}
 
@@ -186,7 +186,7 @@ async def test_a_finisher_delivered_by_a_deferred_retry_still_loses_its_button(
     from awgbot.runtime.main import report_update_result
     from awgbot.domain.services import Notification
     from awgbot.bot import keyboards as kb
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     fake_asyncio = types.ModuleType("asyncio")
     fake_asyncio.__dict__.update(vars(asyncio))
@@ -242,7 +242,7 @@ async def test_a_finisher_delivered_after_the_next_stage_was_announced_drops_its
     from awgbot.runtime.scheduler import notify_update_available
     from awgbot.domain.services import Notification
     from awgbot.bot import keyboards as kb
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     fake_asyncio = types.ModuleType("asyncio")
     fake_asyncio.__dict__.update(vars(asyncio))
@@ -288,7 +288,7 @@ async def test_admin_start_purges_menu_history(services, fake_bot):
     """/start админа удаляет все прошлые меню чата (история ведётся send_menu/edit_nav)."""
     from awgbot.bot.handlers import admin as admin_h
     from tests.conftest import FakeMessage, FakeState
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     chat = cfg.ADMIN_ID
     for mid in (101, 102, 103):
         services.db.nav_touch(chat, mid)
@@ -303,7 +303,7 @@ async def test_menu_button_dismisses_every_other_update_window(services, fake_bo
     в цепочке ступеней живой должна остаться одна."""
     from awgbot.bot.handlers import admin as admin_h
     from tests.conftest import FakeCallback, FakeMessage, FakeState
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     chat = cfg.ADMIN_ID
     for mid in (501, 502, 503):
         services.remember_update_report(chat, mid)

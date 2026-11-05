@@ -35,7 +35,7 @@ import types
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain import gwsnapshot
 from awgbot.domain.notices import reserve as rn
 from awgbot.domain.services.reserve.rfpeer.offer import why_words

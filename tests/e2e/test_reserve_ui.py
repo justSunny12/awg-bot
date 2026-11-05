@@ -28,7 +28,7 @@ from awgbot.bot.handlers.settings.reserve import card as card_h
 from awgbot.bot.handlers.settings.reserve import events as ev
 from awgbot.bot.handlers.settings.reserve import invite as inv_h
 from awgbot.bot.texts.reserve import pairing as pt
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.runtime import pairlink
 from tests.conftest import FakeCallback, FakeMessage, FakeState, last_screen
 from tests.integration import _reserve_common as rc

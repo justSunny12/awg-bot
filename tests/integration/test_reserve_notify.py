@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import notify
 from awgbot.infra import awg, rsvzone
 from awgbot.util import timeutil

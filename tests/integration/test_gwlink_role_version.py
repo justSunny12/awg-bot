@@ -13,7 +13,7 @@ import asyncio
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import gwlink
 from tests.integration import test_gwlink_lists_role_diag as _role
 from tests.integration.test_gwlink_channel import _Gw, _until

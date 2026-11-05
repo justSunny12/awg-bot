@@ -2,15 +2,17 @@
 условия релиза — из метаданных (meta.py), запасным путём из хэштегов тела."""
 from __future__ import annotations
 
+from awgbot.common import version as _version
 import re
 from dataclasses import dataclass
 from typing import Optional
 
 from . import meta as _meta
 
+_SEMVER_RE = _version._SEMVER_RE          # прежнее имя: его реэкспортирует пакет updates
+
 # vMAJOR.MINOR.PATCH (ведущее «v» необязательно). Пре-релизные суффиксы не
 # поддерживаем сознательно — релизы строго числовые.
-_SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 
 
 class UpdateError(Exception):
@@ -131,15 +133,5 @@ def version_at_least(ver: str, floor: tuple[int, ...]) -> bool:
 
 
 def parse_version(tag: str) -> Optional[tuple]:
-    """'v1.2.0'|'1.2.0' → (1,2,0); 'v1.2.0.3' → (1,2,0,3); иначе None.
-
-    Четвёртая цифра — хотфикс поверх выпущенной версии. Кортежи разной длины
-    Python сравнивает как надо: (1,2,0) < (1,2,0,3) < (1,2,1), — дополнять
-    нулём нельзя, иначе 1.2.0 и 1.2.0.0 стали бы одним и тем же, и бот на
-    хотфиксе считал бы себя базовой версией.
-    """
-    m = _SEMVER_RE.match(tag.strip())
-    if not m:
-        return None
-    head = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    return head + (int(m.group(4)),) if m.group(4) else head
+    """Разбор номера версии — `awgbot.common.version.parse` (он нужен и частям без infra)."""
+    return _version.parse(tag)

@@ -76,7 +76,7 @@ import random          # noqa: F401 — пауза обновления по к�
 import subprocess
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import gwlink
 
 from .common import DEFAULT_PORT, SEND_TIMEOUT, _BACKOFF

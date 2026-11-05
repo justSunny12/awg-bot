@@ -27,7 +27,7 @@ import types
 import pytest
 from nacl.public import PrivateKey
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.domain.services.gateway_link import rekey as rekeymod
 from awgbot.domain.services.types import ServiceError

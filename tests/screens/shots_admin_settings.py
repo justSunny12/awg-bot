@@ -16,7 +16,7 @@ def _srv(host: str = "vpn.example.org", dns: str = "10.8.1.1", **over):
     """«🖥 Сервер AWG» из настроек снимка; ядро AWG и поколение — константы
     (на хосте их читает modinfo), over — поверх (расхождение порта, переезд)."""
     def build(services):
-        from awgbot.core import settings
+        from awgbot.common import settings
         who = _people(services)
         d1, _, d2 = dns.partition(",")
         settings.set_value("app.network.server_host", host)
@@ -98,7 +98,7 @@ def _rekey_busy(services, mp):
 
 def _email_alias(services):
     """Почта подключена, письма с кодом — на алиас, а не на сам ящик."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     who = _email_on(services)
     settings.set_value("email.resume_address", "codes@example.org")
     return who

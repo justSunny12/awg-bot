@@ -31,7 +31,7 @@ def _low_mem(services, mp):
 
 def _self_admin(services, mp):
     """Один человек — админ обоих серверов."""
-    from awgbot.core import config
+    from awgbot.common import config
     services.db.reserve_peer_update(peer_admin_id=config.ADMIN_ID)
     mp.setattr(services, "server_ok", lambda: True)
 

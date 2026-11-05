@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from awgbot.bot.callbacks import GwSlotCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import Shot
 from tests.screens.shots_admin_common_gw import LAN1, LAN2, PI4, _card, _gw

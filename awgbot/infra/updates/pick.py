@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from awgbot.core import config
+from awgbot.common import config
 
 from .model import Release, parse_version
 from .github import _up

@@ -9,7 +9,7 @@ import hashlib
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.bot.texts import fleet as ft
 from awgbot.infra import updates
 from tests.unit import _fleet_common as _fc

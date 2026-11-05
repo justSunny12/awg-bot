@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 
 _HOST_RE = re.compile(r"[A-Za-z0-9.-]{1,253}\Z")
 

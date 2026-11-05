@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import sys
 
-from awgbot.core import config
+from awgbot.common import config
 
 
 def _svc():

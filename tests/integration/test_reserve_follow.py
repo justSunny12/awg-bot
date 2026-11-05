@@ -30,7 +30,7 @@ import types
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.types import ServiceError
 from awgbot.infra import awg
 from awgbot.runtime.scheduler import setup_scheduler

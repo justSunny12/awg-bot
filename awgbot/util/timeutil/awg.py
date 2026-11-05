@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
 
 

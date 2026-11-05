@@ -6,8 +6,8 @@
 """
 import pytest
 
-from awgbot.core.blocks import ClientBlock, DeviceBlock
-from awgbot.core.enums import PauseMode
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
+from awgbot.agent.enums import PauseMode
 
 pytestmark = pytest.mark.integration
 

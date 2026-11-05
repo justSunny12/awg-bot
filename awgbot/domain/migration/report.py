@@ -2,7 +2,7 @@
 замороженной когорте."""
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 
 from .common import MigrationProgress
@@ -67,7 +67,7 @@ class MigrationReportMixin:
     def migration_overview(self) -> dict:
         """Экран обзора переезда: что меняется (порт, подсеть, поколение ядра —
         только известное) и профили когорты — [(client, переехало, живых)]."""
-        from awgbot.core import settings
+        from awgbot.common import settings
         from awgbot.infra import awglock
         d = {"port": ("", ""), "subnet": ("", ""), "generation": ("", ""), "rows": []}
         new_if = config.MIGRATION_INTERFACE

@@ -15,7 +15,7 @@ import pytest
 from awgbot.bot import notifier
 from awgbot.bot.callbacks import HideCB, NoteCB
 from awgbot.bot.handlers import reply_commands as rc
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.runtime import linkserver as ls_pkg
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.unit import _fleet_common as _fc

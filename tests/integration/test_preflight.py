@@ -9,14 +9,14 @@ from awgbot.runtime import preflight
 
 def test_fatal_passes_when_no_db_yet(tmp_path, monkeypatch):
     """Первый запуск: файла БД нет — не проблема (init_schema создаст)."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "bot.db")
     preflight.check_fatal()                     # не бросает
 
 
 def test_fatal_passes_on_healthy_db(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     db = tmp_path / "bot.db"
     con = sqlite3.connect(str(db)); con.execute("CREATE TABLE t (x)"); con.commit(); con.close()
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
@@ -25,7 +25,7 @@ def test_fatal_passes_on_healthy_db(tmp_path, monkeypatch):
 
 
 def test_fatal_on_corrupt_db(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     db = tmp_path / "bot.db"
     db.write_bytes(b"SQLite format 3\x00" + b"\xff" * 500)   # битый файл
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
@@ -39,7 +39,7 @@ def test_fatal_on_unwritable_datadir(tmp_path, monkeypatch):
     """data-dir нельзя создать/записать: родитель — файл, а не каталог. mkdir
     падает NotADirectoryError даже под root (chmod root игнорит, поэтому режим-
     биты не годятся для симуляции)."""
-    from awgbot.core import config
+    from awgbot.common import config
     afile = tmp_path / "afile"
     afile.write_text("x", encoding="utf-8")
     bad = afile / "sub"                         # путь ПОД файлом → mkdir не сможет
@@ -51,7 +51,7 @@ def test_fatal_on_unwritable_datadir(tmp_path, monkeypatch):
 
 
 def test_warnings_low_disk_and_dead_awg(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
 
     class Svc:
@@ -140,7 +140,7 @@ def _routing_svc(probed: list, verdict: str):
 def test_gateway_is_not_probed_while_the_feature_is_off(monkeypatch):
     """Выключенная в настройках функция спит: «шлюз не отвечает на старте»
     приходило при выключенной фиче — замер и замечание только при включённой."""
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     from awgbot.infra import routing as rt
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     real = settings.get_bool

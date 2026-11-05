@@ -29,7 +29,7 @@ import socket
 import struct
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import backoff, timeutil
 
 from ..base import log

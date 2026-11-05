@@ -40,7 +40,7 @@ from __future__ import annotations
 import json
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import pairproto, timeutil, livestep
 from awgbot.util.rsvjrn import schema_too_old
 
@@ -386,8 +386,8 @@ class ReserveTailMixin:
         """После перебазирования — пересчёт по итогу (концепт §3.7): продление из хвоста легло
         поверх истечения у держателя (колонки разные — спора нет) — подписка снова активна, бит
         EXPIRY снят с профиля и устройств. Истечение в обратную сторону делает задание держателя."""
-        from awgbot.core.blocks import ClientBlock, DeviceBlock
-        from awgbot.core.enums import SubStatus
+        from awgbot.agent.blocks import ClientBlock, DeviceBlock
+        from awgbot.agent.enums import SubStatus
         ids: set[int] = set()
         for ev in evs:
             if ev.t in ("clients", "client_subscription", "client_quota"):

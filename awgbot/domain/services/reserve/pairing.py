@@ -30,7 +30,7 @@ import hashlib
 import re
 import secrets
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import joinsas, pairtoken, timeutil, wgkeys
 
@@ -133,7 +133,7 @@ class ReservePairingMixin:
         mine = self.reserve_invite()
         if mine.get("id") == tok.pair_id:
             raise ServiceError("Это приглашение от этого же сервера")
-        from awgbot.core.compat import version_key
+        from awgbot.common.compat import version_key
         if version_key(tok.version) and compat.below_pair_floor(tok.version):
             raise ServiceError(f"Удалённый сервер работает на v{tok.version}. Для резервирования оба сервера должны "
                                f"использовать версию не ниже v{compat.PAIR_FLOOR}")

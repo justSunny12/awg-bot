@@ -1,7 +1,7 @@
 """offer.py — часть пакета rfpeer: сторона транзитного сервера."""
 from __future__ import annotations
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra.routing import rfpeer as rfp
 from awgbot.util import timeutil
 

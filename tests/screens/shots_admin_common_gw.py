@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as _dt
 
 from awgbot.bot.callbacks import GwSlotCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import ADM, IPHONE, _iso, _online, _people
@@ -25,7 +25,7 @@ TOKEN = "1234567890:DUMMYDUMMYDUMMYDUMMYDUMMY"
 def _routing(services, mp, *, enabled: bool = True, awake: bool = True) -> None:
     """Обвязка РФ-доступа развёрнута (awake — интерфейс линка прочитан при
     старте) и функция включена или выключена; сеть линка — заглушки."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import routing as rt
     mp.setattr(config, "ROUTING_ENABLED", awake)
     services.routing_provisioned = lambda: True
@@ -70,7 +70,7 @@ def _slots(n: int = 1, *, standby: str = "alive", lan: bool = False, subnets: bo
     token — бот шлюза известен (ссылка в карточке); failover —
     автопереключение на резерв."""
     def build(services, mp):
-        from awgbot.core import settings
+        from awgbot.common import settings
         who = _people(services)
         settings.set_value("app.routing.failover.enabled", failover)
         services.add_device(ADM, "NASPi")

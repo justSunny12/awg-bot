@@ -2,8 +2,8 @@
 первых хендшейков, доклад о готовности."""
 from __future__ import annotations
 
-from awgbot.core import config
-from awgbot.core.enums import FriendStatus
+from awgbot.common import config
+from awgbot.agent.enums import FriendStatus
 from awgbot.infra import awg
 
 from .common import log

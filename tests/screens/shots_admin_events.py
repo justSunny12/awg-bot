@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as _dt
 
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import KS, LAPTOP, _br_expired, _iso, _mig_ready, _people
@@ -140,7 +140,7 @@ async def _ev_expiry(services, bot):
     с кнопкой отсрочки (kb.grace_offer)."""
     from awgbot.bot import keyboards as kb
     from awgbot.bot.notifier import send_notifications
-    from awgbot.core import settings
+    from awgbot.common import settings
     notes = services.check_expiry()
     for n in notes:
         if getattr(n, "grace_offer_client_id", 0):
@@ -216,7 +216,7 @@ async def _ev_migration_needed(services, bot):
 
 def _dns_public(services, mp):
     """Ядро на хосте, DNS пользователей публичный, решения о своём резолвере нет."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     who = _people(services)
     settings.set_value("app.client_config.dns1", "1.1.1.1")
     settings.set_value("app.client_config.dns2", "8.8.8.8")

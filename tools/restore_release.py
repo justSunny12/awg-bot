@@ -24,7 +24,7 @@ import sys
 def _installed_release() -> bool:
     """У установки есть digest выпуска (база бота): «та же версия» — строго."""
     from pathlib import Path
-    from awgbot.core import config
+    from awgbot.common import config
     if not Path(config.DB_PATH).exists():
         return False
     try:
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     digest = str(label.get("digest") or "")
     ours = _installed_release()
     if args.archive:
-        from awgbot.core import config
+        from awgbot.common import config
         if fr.same_version(ver, config.INSTALLED_VERSION, releases=ours and bool(digest)):
             print("same")
             return 0

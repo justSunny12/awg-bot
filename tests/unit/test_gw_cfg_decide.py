@@ -21,7 +21,7 @@ import pytest
 
 from awgbot.bot.texts.gateway.ask import (QUESTION_STALE, cfg_answer_text, cfg_pending_line,
                                           cfg_question_text)
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain import gwcfg
 from awgbot.infra import mail as mailmod
 from tests.unit import test_gw_cfg_apply as _apply

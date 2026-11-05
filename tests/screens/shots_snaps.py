@@ -22,7 +22,7 @@ import json
 import sqlite3
 
 from awgbot.bot.callbacks import BroadcastCB, FriendCB, GwCB, GwSlotCB, ListCB, PageCB, RoutingCB, SetCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import KS, _bc_ready, _fw, _people

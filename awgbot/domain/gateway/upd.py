@@ -24,7 +24,7 @@ import logging
 import re
 import secrets
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.selfupdate import marks
 from awgbot.infra import updates
 from awgbot.util import timeutil
@@ -135,7 +135,7 @@ class GatewayUpdMixin:
         """(ступень, исход, причина): исход «step» — ставить ступень; «done» —
         уже на цели; «refused» / «failed» — с причиной. Ходит на GitHub.
         target/digest — не из команды (понижение при откате набора)."""
-        from awgbot.core.compat import COMPAT_FLOOR, below_floor
+        from awgbot.common.compat import COMPAT_FLOOR, below_floor
         from awgbot.infra import awglock
         cmd = self.upd_cmd()
         target = target or str(cmd.get("target") or "")

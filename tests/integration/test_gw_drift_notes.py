@@ -18,7 +18,7 @@ import datetime
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import gwlink, timeutil
 from tests.conftest import SH
 

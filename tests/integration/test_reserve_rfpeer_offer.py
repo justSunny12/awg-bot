@@ -23,7 +23,7 @@ import itertools
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.notices import reserve as rn
 from awgbot.domain.services import Services
 from awgbot.infra.routing import rfpeer as rfp

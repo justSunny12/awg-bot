@@ -9,7 +9,7 @@ tools/rsvbusy.py), строка главного экрана админа (Т-�
 """
 from __future__ import annotations
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 
 from ..types import ServiceError

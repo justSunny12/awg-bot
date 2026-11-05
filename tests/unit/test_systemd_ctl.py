@@ -143,7 +143,7 @@ def test_a_unit_file_is_listed_only_with_its_name_in_the_output(monkeypatch, rc,
 
 
 def test_the_lists_dnsmasq_restart_keeps_its_ceiling_and_its_reason(monkeypatch, tmp_path):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra.routing import RoutingError, feeds
     seen = _host(monkeypatch, {("systemctl", "restart"): (1, b"", b"Job for dnsmasq.service failed")})
     with pytest.raises(RoutingError, match="^Не перезапустить dnsmasq: Job for dnsmasq.service failed$"):
@@ -170,7 +170,7 @@ def test_enabling_nftables_keeps_the_short_ceiling(monkeypatch, tmp_path):
                                           (subprocess.TimeoutExpired(["systemctl"], 90), (False, "timeout"))],
                          ids=["ok", "refused", "no-systemctl", "hang"])
 def test_the_gateway_reassert_restarts_the_plumbing_unit_with_its_ceiling(monkeypatch, answer, want):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import gwguard
     seen = _host(monkeypatch, {("systemctl", "restart"): answer})
     ok, err = gwguard.reassert(timeout=90)

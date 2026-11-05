@@ -392,7 +392,7 @@ def test_the_keep_view_reads_the_store_files_only_when_they_change(duo, monkeypa
 def test_a_big_store_marks_a_snapshot_at_most_once_per_pkg_minutes(duo, monkeypatch):
     """`keep.size` больше мегабайта в каждом st — не рычаг: отметка снимка не чаще раза в
     pkg_minutes."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     duo.journal_on()
     duo.clock.advance(86400)                              # сервер работает не первые минуты
     marks = []

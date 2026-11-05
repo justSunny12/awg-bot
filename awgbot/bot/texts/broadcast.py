@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 
 from .fmt import plural_ru, _days, profile_link

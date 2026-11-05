@@ -19,7 +19,7 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.bot.handlers import settingscore as core
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

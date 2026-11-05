@@ -20,7 +20,7 @@ from typing import Optional
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from awgbot.core import settings
+from awgbot.common import settings
 
 log = logging.getLogger("awgbot.conf_watcher")
 

@@ -14,7 +14,7 @@ class ReserveQuorumScreenMixin:
     def _quorum_node_name(self, node: str, line: str) -> str:
         """Имя узла в текстах: свой сервер, второй сервер, свой шлюз по имени, чужой
         шлюз — «шлюз N «Имя»» (имён второй стороне нет)."""
-        from awgbot.core import config
+        from awgbot.common import config
         side = self.reserve_quorum_side()
         if node == side:
             return str(config.SERVER_NAME or "этот сервер")

@@ -15,7 +15,7 @@ from __future__ import annotations
 import sys
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import routing
 
 _OK, _BAD, _WARN = "  ок  ", " СБОЙ ", " ??? "

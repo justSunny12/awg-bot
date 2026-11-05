@@ -275,7 +275,7 @@ def test_linked_drops_the_pair_and_a_full_agent_finishes_at_once(agent, monkeypa
     сопряжение сразу — раздела token с тем же ботом нет (отпечатки равны), и
     ждать его значило бы join_stale через сутки; агент в режиме сопряжения
     (токена нет) ждёт раздела token."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import gwguard
     monkeypatch.setattr(gwguard, "join_finish", lambda port: (True, ""))
     monkeypatch.setattr(config, "BOT_TOKEN", token)

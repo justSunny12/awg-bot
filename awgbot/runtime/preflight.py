@@ -24,7 +24,7 @@ import logging
 import shutil
 import sqlite3
 
-from awgbot.core import config
+from awgbot.common import config
 
 log = logging.getLogger("awgbot.preflight")
 
@@ -85,7 +85,7 @@ def _settings_move_warnings() -> list[str]:
     """Перенос раздела настроек в свой файл на старте не удался (core/settings): бот
     читает новый файл как есть, без значений прежнего раздела, — а журнал никто не
     читает, пока резерв не откажет «готовность выключена»."""
-    from awgbot.core import settings as _settings
+    from awgbot.common import settings as _settings
     return [f"секция {sec} из conf/{src} не перенесена в conf/{dst} ({why}) — бот использует "
             f"параметры из conf/{dst} без учёта изменений в {src}. Исправь файл и "
             "перезапусти бота"
@@ -96,7 +96,7 @@ def collect_warnings_gateway(services=None) -> list[str]:
     """Warnings роли gateway: свои у каждой роли, потому что чинится разное.
     Проверки сервера awg шлюзу не о чем сказать — у него его нет."""
     import os
-    from awgbot.core import config as _c
+    from awgbot.common import config as _c
     warns: list[str] = []
     warns += _service_autostart_warning()
     warns += _settings_move_warnings()
@@ -277,7 +277,7 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
     # замер при включении делает сам выключатель. Провал не блокирует старт:
     # фича сама себя выключает (UI её прячет, планировщик пропускает), VPN при
     # этом работает как обычно.
-    from awgbot.core import settings as _settings
+    from awgbot.common import settings as _settings
     if (config.ROUTING_ENABLED and _settings.get_bool("app.routing.enabled", False)
             and _gateway_assigned(services)):
         try:

@@ -29,7 +29,7 @@ import time
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway.reserve import uplink
 from awgbot.infra import gwguard
 

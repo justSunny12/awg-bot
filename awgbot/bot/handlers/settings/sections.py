@@ -6,7 +6,7 @@ import logging
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot import keyboards as kb

@@ -7,7 +7,7 @@
 import pytest
 
 from awgbot.bot.handlers import client as client_h
-from awgbot.core import config
+from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

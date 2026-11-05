@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import nftguard
 from awgbot.infra.nftguard import collect
 from awgbot.infra.routing import rfpeer as rfp

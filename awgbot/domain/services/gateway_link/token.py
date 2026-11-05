@@ -45,7 +45,7 @@ class TokenMixin:
         bot = str(bot_id)
         if str(token).split(":", 1)[0] != bot:
             raise ServiceError("Telegram назвал другого бота, чем в токене")
-        from awgbot.core import config
+        from awgbot.common import config
         if config.BOT_TOKEN and config.BOT_TOKEN.split(":", 1)[0] == bot:
             raise ServiceError("это токен бота сервера AWG — шлюзу нужен свой бот")
         name = str(username or "").lower()

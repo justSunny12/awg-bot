@@ -3,7 +3,7 @@ import pytest
 from aiogram.types import Chat, Message, User
 
 from awgbot.bot.middleware import AccessMiddleware
-from awgbot.core import config
+from awgbot.common import config
 
 pytestmark = pytest.mark.e2e
 
@@ -108,7 +108,7 @@ async def test_group_and_channel_events_are_dropped(db):
 # tg_id получают экраны пользователя; посторонний колбэк получает ответ (бот
 # подтверждает своё существование) или стоит запросов в БД на каждый апдейт.
 
-from awgbot.core import access_cache                              # noqa: E402
+from awgbot.agent import access_cache                              # noqa: E402
 from tests.conftest import FakeCallback                           # noqa: E402
 
 

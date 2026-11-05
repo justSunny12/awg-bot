@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import datetime as _dt
 
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens import base
 from tests.screens import shots_snaps as ss

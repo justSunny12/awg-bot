@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import box, gw_sent, notes, sent

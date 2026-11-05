@@ -20,7 +20,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import roles, sections, texts
 from awgbot.bot.sections.base import Confirm
-from awgbot.core import settings
+from awgbot.common import settings
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SECTIONS_DIR = ROOT / "awgbot" / "bot" / "sections"
@@ -77,7 +77,7 @@ def test_section_modules_never_ask_which_role_they_serve():
 @pytest.mark.parametrize("src", [
     'def f(br):\n    if br.name == "gateway":\n        return 1\n',
     'def f(br):\n    return 1 if "main" != br.name else 2\n',
-    'from awgbot.core import config\nX = config.ROLE == "gateway"\n',
+    'from awgbot.common import config\nX = config.ROLE == "gateway"\n',
     'from awgbot.bot import roles\ndef f():\n    return roles.current()\n',
     'from awgbot.bot.roles import GATEWAY\n',
     'def f(br):\n    match br.name:\n        case "main":\n            return 1\n',

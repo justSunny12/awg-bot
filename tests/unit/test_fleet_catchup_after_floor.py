@@ -12,7 +12,7 @@ import datetime
 
 import pytest
 
-from awgbot.core import compat
+from awgbot.common import compat
 from awgbot.domain.fleet import order as fleet_order
 from awgbot.util import timeutil
 from tests.unit import _fleet_common as _fc

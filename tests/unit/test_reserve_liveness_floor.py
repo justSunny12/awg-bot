@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import liveness as lv
 
 pytestmark = pytest.mark.unit

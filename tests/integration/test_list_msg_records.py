@@ -28,7 +28,7 @@ import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import keyboards as kb
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db import listsnap
 from awgbot.infra.db.listsnap import expiry
 from awgbot.util import timeutil

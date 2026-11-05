@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import resolver
 
 log = logging.getLogger(__name__)

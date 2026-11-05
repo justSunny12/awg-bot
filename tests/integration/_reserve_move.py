@@ -18,7 +18,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import compat, dns as dnsmod, inbound, inbound_back, inbound_go, inbound_keep, \
     inbound_recwait, inbound_tgwait, outbound, outbound_forced, outbound_health, outbound_keep, outbound_return, package
 from awgbot.domain.services.reserve.pult import primary as pult_primary

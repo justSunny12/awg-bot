@@ -25,7 +25,7 @@ import types
 import pytest
 import yaml
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import rsvzone
 from awgbot.util import netns
 from awgbot.util.rsvpkg import seal, vpn as pkgvpn

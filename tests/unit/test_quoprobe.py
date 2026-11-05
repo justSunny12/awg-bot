@@ -18,7 +18,7 @@ import types
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import quoprobe
 
 pytestmark = pytest.mark.unit

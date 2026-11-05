@@ -43,7 +43,7 @@ mkdir -p "$DATA/reserve"
 PRIV="$(awg genkey)"; PEERPUB="$(awg genkey | awg pubkey)"
 OUT="$(AWG_BOT_DATA_DIR="$DATA" LAB_PRIV="$PRIV" LAB_PEER="$PEERPUB" LAB_TOKEN="$TOKEN" "$PY" - <<'PYEOF'
 import json, os, tempfile
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.util import rsvkeys
 from awgbot.util.rsvpkg import bot as pkgbot, seal, vpn as pkgvpn
@@ -130,7 +130,7 @@ printf 'SENTINEL-link-side\n' > "$DATA/reserve/links/side1.conf"
 printf 'SENTINEL-other\n' > "$DATA/reserve/other.bin"
 OUT="$(AWG_BOT_DATA_DIR="$DATA" LAB_PRIV="$PRIV" LAB_PEER="$PEERPUB" LAB_TOKEN="$TOKEN" "$PY" - <<'PYEOF'
 import json, os, tempfile
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.util import rsvkeys
 from awgbot.util.rsvjrn import event

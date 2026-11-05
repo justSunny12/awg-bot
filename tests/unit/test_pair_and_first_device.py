@@ -120,14 +120,14 @@ def test_token_comes_only_from_the_environment(monkeypatch):
 def test_first_device_reports_missing_pieces(monkeypatch, tmp_path, capsys):
     """Три тупика, и каждый должен называться своими словами: базы нет,
     профиля нет, устройств нет."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "нет.db")
     assert fd.main([]) == 1
     assert "не запускался" in capsys.readouterr().err
 
 
 def test_first_device_prints_the_link_and_saves_the_conf(monkeypatch, tmp_path, capsys):
-    from awgbot.core import config
+    from awgbot.common import config
     db_file = tmp_path / "bot.db"
     db_file.write_text("", encoding="utf-8")
     monkeypatch.setattr(config, "DB_PATH", db_file)

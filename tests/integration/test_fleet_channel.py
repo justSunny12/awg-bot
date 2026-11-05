@@ -19,7 +19,7 @@ import json
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway import upd as gw_upd
 from awgbot.domain.selfupdate import marks

@@ -21,7 +21,8 @@ from aiogram.filters import Command
 
 from awgbot.bot import errors, ui
 from awgbot.bot.routers import make_dispatcher
-from awgbot.core import access_cache, config
+from awgbot.agent import access_cache
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.domain.services.types import ServiceErrorHtml
 from awgbot.infra.awg import AwgError

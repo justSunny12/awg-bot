@@ -49,7 +49,7 @@ sha256 с полем `assets[].digest` (GitHub считает его сам пр
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 
 from .model import (
     UpdateError, Release, parse_version, version_at_least,

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.bot import keyboards as kb
 from awgbot.bot.keyboards import common as kbc
 from awgbot.bot.callbacks import GwCB

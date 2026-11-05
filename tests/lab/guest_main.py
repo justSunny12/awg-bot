@@ -24,7 +24,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 
 import awgbot.runtime.main as main_pkg
-from awgbot.core import config
+from awgbot.common import config
 
 
 class LabBot(main_pkg.Bot):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers import gateway as gh
 from awgbot.domain.gateway import GatewayServices, GwStatus
@@ -80,7 +80,7 @@ async def test_health_screen_is_live(svc, fake_bot):
 
 
 async def test_edit_flow_writes_value_and_returns_to_section(svc, fake_bot, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     written = {}
     monkeypatch.setattr(settings, "set_value", lambda key, val: written.__setitem__(key, val))
     monkeypatch.setattr(settings, "get_int", lambda key, default=0: written.get(key, default))
@@ -102,7 +102,7 @@ async def test_edit_flow_writes_value_and_returns_to_section(svc, fake_bot, monk
 async def test_gateway_email_section_and_channel_offer(svc, fake_bot, monkeypatch):
     """Без ящика «Аварии на e-mail» не включаются (иначе аварии уходят в
     никуда); с ящиком — включаются. Канала бэкапов у шлюза нет."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     store = {}
     monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v))
     monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))

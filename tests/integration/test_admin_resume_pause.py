@@ -1,5 +1,5 @@
 def test_admin_resume_pause_button_and_exit(services, fake_awg):
-    from awgbot.core.blocks import ClientBlock, DeviceBlock
+    from awgbot.agent.blocks import ClientBlock, DeviceBlock
     from awgbot.bot import keyboards as kb
     from awgbot.util import timeutil
     from datetime import datetime, timedelta

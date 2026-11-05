@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from tests.integration._migration_common import _twin
 
 pytestmark = pytest.mark.integration

@@ -18,7 +18,7 @@ def _ks_paused(services):
 
 
 def _ks_blocked(services):
-    from awgbot.core.blocks import ClientBlock
+    from awgbot.agent.blocks import ClientBlock
     who = _people(services)
     services.block_client_manual(KS, ClientBlock.ADMIN_SILENT, False)
     return who
@@ -26,7 +26,7 @@ def _ks_blocked(services):
 
 def _ks_blocked_twice(services):
     """Две ручные причины админа: невидимая и с уведомлением."""
-    from awgbot.core.blocks import ClientBlock
+    from awgbot.agent.blocks import ClientBlock
     who = _people(services)
     services.block_client_manual(KS, ClientBlock.ADMIN_SILENT, False)
     services.block_client_manual(KS, ClientBlock.ADMIN_NOTIFIED, False)
@@ -228,7 +228,7 @@ DELETE_PARTIAL = [
 def _clients_icons(services):
     """Значки списка профилей по приоритету: Боря истёк, но на связи (🟢);
     Ксюша на паузе и на связи (⏸️); Аня на паузе и под блоком (⛔)."""
-    from awgbot.core.blocks import ClientBlock
+    from awgbot.agent.blocks import ClientBlock
     who = _br_expired(services)
     _online(services, TABLET)
     ok, *_ = services.enter_pause(KS, 7)
@@ -251,7 +251,7 @@ ICONS = [
 def _ks(**fields):
     """_people, поля профиля Ксюши поверх (лимит трафика, статус, блок)."""
     def build(services):
-        from awgbot.core.blocks import ClientBlock
+        from awgbot.agent.blocks import ClientBlock
         who = _people(services)
         block = fields.pop("_block", 0)
         if fields:

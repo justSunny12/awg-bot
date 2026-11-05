@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import os
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.runtime import main as pkg          # подменяемое тестами — через пакет
 
 from .common import log

@@ -18,7 +18,7 @@ import subprocess
 import pytest
 
 from awgbot.bot.texts.reserve.section import card_text
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 
 from tests.integration import _reserve_common as rc

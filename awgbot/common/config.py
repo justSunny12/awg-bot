@@ -5,7 +5,7 @@ config.py — фасад конфигурации AWG-бота.
 pause, quiet_hours, monitoring). Этот модуль грузит «холодную» часть — то, что
 меняется только с рестартом (топология, пути, режим запуска) — в имена
 модульного уровня. «Горячие» ключи (сроки, лимиты, тихие часы, расписания) код
-читает через awgbot.core.settings и подхватывает без рестарта; список — в конце
+читает через awgbot.common.settings и подхватывает без рестарта; список — в конце
 файла.
 
 Секреты (BOT_TOKEN, ADMIN_ID) — только из окружения/env, НЕ из yaml (yaml в git).
@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 import yaml
 
-from awgbot.core import zone as _zone_mod
+from awgbot.common import clock as _zone_mod
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Пути (FHS: код в /opt, состояние в /var/lib, конфиг/секреты в /etc)
@@ -27,7 +27,7 @@ from awgbot.core import zone as _zone_mod
 # трогает, а установщик/детект работают по фиксированным путям. Для разработки
 # и нестандартных инсталляций всё переопределяется переменными окружения; при их
 # отсутствии берём FHS-путь, а если его нет (запуск из исходников) — локальную
-# папку в КОРНЕ репозитория (config.py лежит в awgbot/core/ → корень = parents[2]).
+# папку в КОРНЕ репозитория (config.py лежит в awgbot/common/ → корень = parents[2]).
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 
@@ -347,7 +347,7 @@ def routing_denylist() -> list[str]:
     заполняет визард уже после первого импорта config.
     """
     out = {d.strip().lower().lstrip(".") for d in (_rt.get("denylist") or []) if d}
-    from awgbot.core import settings as _settings
+    from awgbot.common import settings as _settings
     for host in (SERVER_HOST, _settings.get("email.imap_host", ""), _settings.get("email.smtp_host", "")):
         host = (host or "").strip().lower()
         # только домены: IP в списке бессмысленен (принимаем лишь доменные имена)
@@ -368,7 +368,7 @@ SERVER_NAME = _cc.get("server_name", "Сервер 1")
 # ПРИМЕЧАНИЕ: hot-параметры (лимиты, пауза, grace, тихие часы, пороги алертов,
 # частота монитора, расписания планировщика/обновлений) БОЛЬШЕ НЕ ЖИВУТ здесь —
 # они читаются в точке использования через settings.get из горячего кэша
-# conf/*.yaml (см. awgbot/core/settings.py), чтобы применяться без рестарта.
+# conf/*.yaml (см. awgbot/common/settings.py), чтобы применяться без рестарта.
 # В config остаётся только то, что вплавлено в инициализацию (класс 3): деплой,
 # таймзона, секреты, а также немногое, что читается на старте и меняется редко.
 

@@ -102,7 +102,7 @@ def test_tgsend_sends_html_with_one_button_per_row(monkeypatch):
     import json
     import urllib.parse
     import urllib.request
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import tgsend
     seen: dict = {}
 
@@ -136,7 +136,7 @@ def test_tgsend_swallows_network_errors(monkeypatch):
     """Отправка из установщика не должна ронять установку."""
     import urllib.error
     import urllib.request
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import tgsend
 
     def boom(req, timeout=None, data=None):
@@ -150,7 +150,7 @@ def test_tgsend_swallows_network_errors(monkeypatch):
 
 def test_tgsend_never_raises_without_a_token(monkeypatch):
     """Отправка из установщика не должна ронять установку."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import tgsend
     monkeypatch.setattr(config, "BOT_TOKEN", "")
     assert tgsend.send("что-то") is False

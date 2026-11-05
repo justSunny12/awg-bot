@@ -13,7 +13,7 @@ PAGED — экраны, которые сами список («📶 Онлай�
 from __future__ import annotations
 
 from awgbot.bot.callbacks import ClientCB, GwSlotCB, ListCB, Menu, PageCB, SetCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import ADM, IPHONE, KS, _fw, _iso, _mig_running, _people
@@ -321,7 +321,7 @@ def _trdev(n: int):
 
 def _mig_conf(mp) -> None:
     """Переезд настроен (awg1, 10.9.1) — как в построителях переезда."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import awglock
     mp.setattr(config, "AWG_INTERFACE", "awg0")
     mp.setattr(config, "MIGRATION_INTERFACE", "awg1")

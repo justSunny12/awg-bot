@@ -10,7 +10,7 @@ import pytest
 
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.callbacks import ClientCB, DelDeviceCB, DeviceCB, ReassignCB
-from awgbot.core import config
+from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

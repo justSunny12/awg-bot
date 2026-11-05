@@ -553,7 +553,7 @@ build_venv() {
 validate_config() {
     log "проверяю конфигурацию (config.validate)…"
     if ( cd "$INSTALL_DIR" && AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
-         ./venv/bin/python -c "import awgbot.core.config as c; c.validate()" ); then
+         ./venv/bin/python -c "import awgbot.common.config as c; c.validate()" ); then
         ok "конфигурация валидна."
     else
         die "config.validate() не прошёл — исправьте значения в $CONF_DIR / $ENV_FILE и повторите."

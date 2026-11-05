@@ -25,7 +25,7 @@ import pytest
 from awgbot.bot import texts
 from awgbot.bot.callbacks import GwMarkCB, SetCB
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config
+from awgbot.common import config
 from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
 from tests.e2e import test_gateway_slots_ui as _slots_ui
 from tests.e2e.test_gateway_slots_ui import _slot1, _slot2

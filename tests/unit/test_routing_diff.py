@@ -9,7 +9,7 @@ from __future__ import annotations
 import subprocess
 
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import routing
 
 

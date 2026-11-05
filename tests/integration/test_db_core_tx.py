@@ -19,7 +19,7 @@ import time
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db.core import MIGRATION_RUNNING, MIGRATION_STATE_KEY
 
 pytestmark = pytest.mark.integration

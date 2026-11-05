@@ -23,7 +23,7 @@ import pytest
 
 from awgbot.bot import roles, sections, texts
 from awgbot.bot.handlers import settingscore as core
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient
 from tests.conftest import FakeCallback, FakeMessage, FakeState

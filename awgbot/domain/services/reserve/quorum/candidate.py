@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import probenet, rsvkeys, timeutil
 from awgbot.util.quorum import members as qm
 from awgbot.util.quorum.candidate import Candidate

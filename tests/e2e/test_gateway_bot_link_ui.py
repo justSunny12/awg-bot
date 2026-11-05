@@ -20,7 +20,7 @@ from awgbot.bot import texts
 from awgbot.bot.callbacks import GwMarkCB, GwSlotCB, Menu
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.runtime import gwbotme
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.e2e import test_gateway_slots_ui as _slots_ui

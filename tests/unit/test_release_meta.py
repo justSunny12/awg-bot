@@ -161,7 +161,7 @@ def test_the_tool_builds_with_the_minimum_equal_to_update_from():
 
 
 def test_update_from_is_read_exactly_as_the_package_sees_it():
-    from awgbot.core import compat
+    from awgbot.common import compat
     assert tool.update_from() == compat.UPDATE_FROM
 
 

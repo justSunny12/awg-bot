@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import gwguard
 from tools import firewall_gw
 

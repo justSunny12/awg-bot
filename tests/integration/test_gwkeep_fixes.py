@@ -18,7 +18,7 @@ import shutil
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import timeutil
 from tests.integration.test_gwkeep_channel import Agent, Wire, _gw_traffic, _keep, _offer, _replace_device
 

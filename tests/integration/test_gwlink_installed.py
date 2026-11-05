@@ -24,7 +24,7 @@ import datetime
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database

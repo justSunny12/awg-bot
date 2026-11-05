@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from awgbot.core import access_cache
+from awgbot.agent import access_cache
 from tests.conftest import FakeMessage
 
 

@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwsnapshot
 from awgbot.domain.gateway import GatewayServices
 from awgbot.infra import gwguard

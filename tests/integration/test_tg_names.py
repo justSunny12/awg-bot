@@ -70,7 +70,7 @@ async def test_middleware_stamps_account_name_on_every_role(services, make_activ
     fresh = services.db.get_client(c.id)
     assert fresh.tg_name == "U" and fresh.tg_name_at and fresh.tg_username == ""
     assert texts.client_link(fresh) == '<a href="tg://user?id=3120">U</a>'
-    from awgbot.core import access_cache
+    from awgbot.agent import access_cache
     access_cache.invalidate_all()                       # иначе — кэш ролей, БД не читается
     await _run(mw, uid=3120, text="ещё", username="serg")
     fresh = services.db.get_client(c.id)
@@ -100,5 +100,5 @@ def test_scheduler_registers_daily_and_startup_refresh(services, db):
         assert sched.get_job("tg_names") is not None and sched.get_job("tg_names").trigger.jitter == 1800
         assert sched.get_job("tg_names_startup") is not None, "разовый проход на старте"
     finally:
-        from awgbot.core import settings
+        from awgbot.common import settings
         settings._on_change.clear()

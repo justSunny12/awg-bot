@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import time
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import livestep, timeutil
 
 from ..gateway_link.common import log

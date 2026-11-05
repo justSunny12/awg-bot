@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import gwguard
 from tests.conftest import fake_cmd
 

@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from awgbot.bot.callbacks import GwSlotCB, Menu, SetCB, UpdateCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import ADM, _iso, _people

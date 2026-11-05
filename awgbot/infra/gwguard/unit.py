@@ -5,7 +5,7 @@ import ipaddress
 import re
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import systemd
 from awgbot.util import fsatomic, kvfile
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде

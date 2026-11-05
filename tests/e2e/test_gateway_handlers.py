@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.bot import texts
 from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers import gateway as gh
@@ -163,7 +163,7 @@ async def test_start_removes_all_previous_menus(svc, fake_bot):
 
 
 def test_gateway_update_check_hook_reschedules_and_reads_never_as_month(monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.runtime import scheduler as sch
     calls = []
 

@@ -8,8 +8,8 @@ import datetime
 import logging
 from typing import Optional
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.infra import awg
 from awgbot.domain.services.types import Notification

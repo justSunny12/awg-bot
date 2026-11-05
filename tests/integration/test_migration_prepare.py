@@ -3,7 +3,7 @@
 """
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.integration._migration_common import _seen, _twin
 
@@ -49,7 +49,7 @@ def test_prepare_raises_the_interface_and_writes_the_keys(services, monkeypatch,
     что и установщик, и записывает ключи переезда. Без второго рычаг не
     появится, без первого рождать двойников будет негде."""
     import subprocess
-    from awgbot.core import settings
+    from awgbot.common import settings
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
     monkeypatch.setattr(config, "MIGRATION_SUBNET_PREFIX", "")
     monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
@@ -87,7 +87,7 @@ def test_failed_interface_leaves_the_config_untouched(services, monkeypatch, tmp
     """Скрипт не отработал — ключи не пишем: рычаг, указывающий на
     несуществующий интерфейс, роняет старт переезда, а выглядит как готовность."""
     import subprocess
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.domain.migration import ServiceErrorMigration
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
     monkeypatch.setattr(config, "MIGRATION_SUBNET_PREFIX", "")
@@ -106,7 +106,7 @@ def test_failed_settings_write_takes_the_raised_interface_down(services, monkeyp
     конфиг убирается. Иначе следующая попытка сочла бы awg1 занятым и подняла
     awg2, а первый висел бы поднятым без хозяина."""
     import subprocess
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.domain.migration import ServiceErrorMigration
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
     monkeypatch.setattr(config, "MIGRATION_SUBNET_PREFIX", "")
@@ -144,7 +144,7 @@ def test_finish_prunes_old_kernel_builds_only_after_a_generation_change(services
     """Прежняя сборка ядра держится до финала переезда по поколению — и
     убирается ровно на нём. Ручной переезд (то же поколение) сборки не трогает:
     там и убирать нечего."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import awglock
     pruned: list = []
     monkeypatch.setattr(settings, "set_value", lambda k, v: [k])

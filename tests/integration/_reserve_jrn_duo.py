@@ -21,7 +21,7 @@ from __future__ import annotations
 import contextlib
 import types
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import Services
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.reserve.journal import guestj, ship, tail

@@ -34,7 +34,7 @@ class ReserveVoteMixin:
 
     def reserve_guest_target(self) -> tuple[str, int]:
         """(адрес стороны зоны, порт гостевого канала)."""
-        from awgbot.core import settings
+        from awgbot.common import settings
         cur = self.reserve_section()
         port = int(cur.get("chan") or 0) or int(settings.get_int("app.gateway.guest_channel_port", 8787) or 8787)
         return str(cur.get("peer_addr") or ""), port

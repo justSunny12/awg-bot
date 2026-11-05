@@ -130,7 +130,7 @@ async def test_the_button_says_why_the_fleet_waits(fleet, fake_bot, monkeypatch)
     """«⬆️ Обновить» при идущей смене ключей — всплывашка с причиной, хода нет."""
     from awgbot.bot.handlers import fleet as fleet_flow
     from awgbot.bot.texts import fleet as ft
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import updates
     from tests.conftest import FakeCallback, FakeMessage
     releases = [rel("v3.4.0", both=True), rel("v3.5.0", both=True)]

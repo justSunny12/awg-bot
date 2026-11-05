@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import updates
 
 log = logging.getLogger("awgbot.selfupdate")
@@ -61,7 +61,7 @@ class SelfUpdateCoreMixin:
         правка руками) → «месяц» и выключенные уведомления. Одно место на старт
         обеих ролей и на открытие раздела; планировщик never не знает вовсе.
         Возвращает, была ли перезапись."""
-        from awgbot.core import settings
+        from awgbot.common import settings
         if str(settings.get("updates.poll_schedule", "day")).lower() != "never":
             return False
         try:
@@ -193,7 +193,7 @@ class SelfUpdateCoreMixin:
         такт не ходить к списку релизов дважды. Проверка и отметка — под
         замком выбора: два пересчёта подряд уведомят один раз, а итог
         проверки, который пересчёт уже сменил, не объявляется вовсе."""
-        from awgbot.core import settings
+        from awgbot.common import settings
         if str(settings.get("updates.poll_schedule", "day")).lower() == "never":
             return None
         if self.updates_muted():

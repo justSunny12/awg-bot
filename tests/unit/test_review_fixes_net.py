@@ -259,7 +259,7 @@ def test_uninstall_takes_the_transit_rule_151_away():
 
 @pytest.fixture()
 def probe(monkeypatch, tmp_path):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.gateway.reserve import tgvia as tgmod
     from awgbot.infra import gwguard
     asked: list[tuple[str, str]] = []

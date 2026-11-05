@@ -17,7 +17,7 @@ from awgbot.bot.handlers import client as ch
 from awgbot.bot.handlers.admin import broadcast as bc
 from awgbot.bot.inputs import TRAFFIC_GB_MAX
 from awgbot.bot.states import AddDevice, Broadcast, EditLimit, EditTrafficLimit, PauseDays
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 

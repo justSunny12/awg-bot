@@ -17,7 +17,7 @@ import json
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import nftguard, rsvzone
 
 pytestmark = pytest.mark.unit

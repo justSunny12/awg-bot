@@ -6,7 +6,7 @@ import os
 import subprocess
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import systemd
 from awgbot.util import fsatomic, net4
 

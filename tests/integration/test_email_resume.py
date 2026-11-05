@@ -2,7 +2,7 @@ def test_email_resume_flow(services, fake_awg):
     """Код выдаётся на входе в паузу, ищется по нему профиль, снимает паузу,
     одноразовый; неизвестный код — молчок."""
     from awgbot.util import timeutil
-    from awgbot.core.blocks import ClientBlock
+    from awgbot.agent.blocks import ClientBlock
     from datetime import datetime, timedelta
     end = timeutil.to_iso(datetime.now(timeutil.TZ) + timedelta(days=200))
     cid = services.db.create_client("Vac", 1, timeutil.now_iso(), end, "c", period_kind="year")

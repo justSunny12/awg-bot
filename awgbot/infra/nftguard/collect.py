@@ -8,7 +8,7 @@ import socket
 import subprocess
 import time
 from pathlib import Path
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import nftguard as pkg       # имена пакета — через него: их подменяют тесты
 
 

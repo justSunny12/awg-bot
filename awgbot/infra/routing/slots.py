@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-from awgbot.core import config
+from awgbot.common import config
 
 from . import base
 

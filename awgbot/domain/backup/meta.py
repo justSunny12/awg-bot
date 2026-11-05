@@ -17,7 +17,7 @@ import json
 import os
 import socket
 
-from awgbot.core import compat, config
+from awgbot.common import compat, config
 from awgbot.util import timeutil
 
 SCHEMA = 2

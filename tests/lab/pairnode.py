@@ -111,7 +111,7 @@ def setup(a: argparse.Namespace) -> None:
 
 def seed(a: argparse.Namespace) -> None:
     """База узла: схема, строка пары (как после сопряжения), первое поколение ключей."""
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     settings.init(config.CONF_DIR)
     from awgbot.domain.services import Services
     from awgbot.infra.db import Database
@@ -130,7 +130,7 @@ def bloat(a: argparse.Namespace) -> None:
     """База узла больше N МБ (s13): домены списка профиля админа — таблица решений, едет в
     снимке пакета; до старта узла захват журнала выключен — событий нет. Сжимаются хорошо:
     пакет мал, база велика (потолки памяти — от базы, а не пакета)."""
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     settings.init(config.CONF_DIR)
     from awgbot.infra.db import Database
     db = Database(config.DB_PATH)
@@ -153,7 +153,7 @@ def rtseed(a: argparse.Namespace) -> None:
     """РФ-доступ узла (s08_rf_transit): слот 1 с линком `awglink` до шлюза стенда (устройство
     шлюза — запись без ключа в awg0, как у подключённого шлюза) и, если задан ключ, пользователь
     с устройством на awg0 узла — РФ-доступ разрешён и включён."""
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     settings.init(config.CONF_DIR)
     from awgbot.infra.db import Database
     db = Database(config.DB_PATH)
@@ -354,7 +354,7 @@ def lab_world(svc, shared: Path) -> None:
     # совпадающее с awg.conf_dir бота): у узла стенда он свой, иначе --rollback снял бы чужой файл
     real_pair_env = svc._pair_env
     svc._pair_env = lambda: {**real_pair_env(), "CONF_DIR": str(config.AWG_DIR)}
-    from awgbot.core import config
+    from awgbot.common import config
     config.BASE_DIR = Path(os.environ["AWG_BOT_CONF_DIR"]).parent / "base"   # venv и код — ссылками (setup)
     if open_record:
         config.BASE_DIR = _rec_base(config.BASE_DIR)
@@ -395,7 +395,7 @@ def lab_rt_world(svc, w: Path) -> None:
 def lab_rt_reconcile(svc) -> None:
     """Реконсиляция РФ-доступа (наборы, цепочка маркировки) и адрес «РФ-сайта» в наборах."""
     import subprocess
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import routing
     svc.reconcile_routing()
     for cid in svc.db.routing_allowed_client_ids(config.ADMIN_ID):
@@ -510,7 +510,7 @@ async def lab_gw_step(svc, st: dict) -> None:
     if st["me"] != "A" or time.monotonic() - st["doc_at"] < 5:
         return
     st["doc_at"] = time.monotonic()
-    from awgbot.core import config
+    from awgbot.common import config
     for slot in st["slots"]:
         try:
             sec = await asyncio.to_thread(svc.gwcfg_quorum, st["SimpleNamespace"](id=slot))
@@ -615,7 +615,7 @@ def client_id(db, name: str) -> int:
 
 
 async def _command(svc, w: Path, name: str, args: dict, bot=None) -> dict:
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime import rsvactions
     if name == "card":
         from awgbot.bot.texts.reserve import section as st_t
@@ -686,7 +686,7 @@ async def _command(svc, w: Path, name: str, args: dict, bot=None) -> dict:
         return {"acts": [a[0] + ":" + str(a[1]) for a in acts]}
     if name == "fw":
         # форма файервола хоста (firewall.enabled) и перерисовка — как кнопка раздела файервола
-        from awgbot.core import settings
+        from awgbot.common import settings
         await asyncio.to_thread(settings.set_value, "app.firewall.enabled", bool(args.get("enabled")))
         await asyncio.to_thread(svc._gw_firewall_refresh, True)
         return {"enabled": bool(args.get("enabled"))}
@@ -711,7 +711,7 @@ async def run(a: argparse.Namespace) -> None:
     from aiogram.enums import ParseMode
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     settings.init(config.CONF_DIR)
     from awgbot.bot.notifier import send_notifications
     from awgbot.bot.routers import make_dispatcher

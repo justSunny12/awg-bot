@@ -14,7 +14,7 @@ import html
 import json
 import os
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util.rsvpkg import seal
 
 from ..types import ServiceError

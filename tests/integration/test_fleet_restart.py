@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awglock
 from awgbot.runtime.linkserver import upd as ls_upd
 from awgbot.util import gwlink

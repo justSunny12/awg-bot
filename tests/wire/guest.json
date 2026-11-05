@@ -1,0 +1,384 @@
+{
+ "packed": {
+  "hello": {
+   "line": "GL1:eyJzbG90IjoxLCJjYXBzIjpbInJzdjEiLCJxdW8xIl0sIm5vbmNlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInQiOiJoZWxsbyIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.6vLyFYXRy-rDjCoB9gypzVW5F4g\n",
+   "raw": {
+    "caps": [
+     "rsv1",
+     "quo1"
+    ],
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "seq": 3,
+    "slot": 1,
+    "t": "hello",
+    "ts": 1700000000
+   }
+  },
+  "ping": {
+   "line": "GL1:eyJuIjoiMDEyMzQ1Njc4OWFiY2RlZiIsInQiOiJwaW5nIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.uEYyyyPRVJ0k8Tfv5PAhwnx2EOs\n",
+   "raw": {
+    "n": "0123456789abcdef",
+    "seq": 3,
+    "t": "ping",
+    "ts": 1700000000
+   }
+  },
+  "pong": {
+   "line": "GL1:eyJuIjoiMDEyMzQ1Njc4OWFiY2RlZiIsInQiOiJwb25nIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.zkYOm4ssgEgptPMTIy1z63g9vX0\n",
+   "raw": {
+    "n": "0123456789abcdef",
+    "seq": 3,
+    "t": "pong",
+    "ts": 1700000000
+   }
+  },
+  "qask": {
+   "line": "GL1:eyJsIjoiYSIsImciOjMsInQiOiJxYXNrIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.beUdEKa72NxoGhokDJftu4nVBh4\n",
+   "raw": {
+    "g": 3,
+    "l": "a",
+    "seq": 3,
+    "t": "qask",
+    "ts": 1700000000
+   }
+  },
+  "qneed": {
+   "line": "GL1:eyJsIjoiYSIsInFfZ2VuIjozLCJzaW5jZSI6ImEiLCJxZiI6ImEiLCJ0IjoicW5lZWQiLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.0fZqF4F3jFaIuBOlTcKpOm6ba-Q\n",
+   "raw": {
+    "l": "a",
+    "q_gen": 3,
+    "qf": "a",
+    "seq": 3,
+    "since": "a",
+    "t": "qneed",
+    "ts": 1700000000
+   }
+  },
+  "qpause": {
+   "line": "GL1:eyJsIjoiYSIsInVudGlsIjoiYSIsImR1ciI6MywidCI6InFwYXVzZSIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.9ScIYgqt6yHuGWCJPayHfyMSTp8\n",
+   "raw": {
+    "dur": 3,
+    "l": "a",
+    "seq": 3,
+    "t": "qpause",
+    "ts": 1700000000,
+    "until": "a"
+   }
+  },
+  "qrel": {
+   "line": "GL1:eyJsIjoiYSIsImUiOjMsInQiOiJxcmVsIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.JaiIKgsaq9jzDzLubwCoASja3uA\n",
+   "raw": {
+    "e": 3,
+    "l": "a",
+    "seq": 3,
+    "t": "qrel",
+    "ts": 1700000000
+   }
+  },
+  "qshare": {
+   "line": "GL1:eyJsIjoiYSIsInFfZ2VuIjozLCJ4IjozLCJ5IjoiYSIsInFmIjoiYSIsInQiOiJxc2hhcmUiLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.OsUdEAzNjsgpOfXsxauvW438kgY\n",
+   "raw": {
+    "l": "a",
+    "q_gen": 3,
+    "qf": "a",
+    "seq": 3,
+    "t": "qshare",
+    "ts": 1700000000,
+    "x": 3,
+    "y": "a"
+   }
+  },
+  "qstate": {
+   "line": "GL1:eyJsIjoiYSIsImUiOjMsImhvbGRlciI6ImEiLCJyIjoiYSIsInQiOiJxc3RhdGUiLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.5oLDfAK3_mK-vzMi0utqq9_ireg\n",
+   "raw": {
+    "e": 3,
+    "holder": "a",
+    "l": "a",
+    "r": "a",
+    "seq": 3,
+    "t": "qstate",
+    "ts": 1700000000
+   }
+  },
+  "qtake": {
+   "line": "GL1:eyJsIjoiYSIsImUiOjMsInQiOiJxdGFrZSIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.ZVb-eD2C4_QE7iUQIdjogcjUe80\n",
+   "raw": {
+    "e": 3,
+    "l": "a",
+    "seq": 3,
+    "t": "qtake",
+    "ts": 1700000000
+   }
+  },
+  "qview": {
+   "line": "GL1:eyJsIjoiYSIsImciOjQsInciOiJzZWUiLCJzaW5jZSI6IjIwMjMtMTEtMTRUMjI6MTM6MjArMDM6MDAiLCJlIjoxMiwiaSI6e30sInQiOiJxdmlldyIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.F4-VQzu18YQf5knIXC3MFOWA7Fg\n",
+   "raw": {
+    "e": 12,
+    "g": 4,
+    "i": {},
+    "l": "a",
+    "seq": 3,
+    "since": "2023-11-14T22:13:20+03:00",
+    "t": "qview",
+    "ts": 1700000000,
+    "w": "see"
+   }
+  },
+  "state": {
+   "line": "GL1:eyJzdGF0ZSI6ImEiLCJtb3ZlIjozLCJyZWFzb24iOiJhIiwiZSI6MywidCI6InN0YXRlIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.NE43BJxl1Ut843OhYOOKWhncb2o\n",
+   "raw": {
+    "e": 3,
+    "move": 3,
+    "reason": "a",
+    "seq": 3,
+    "state": "a",
+    "t": "state",
+    "ts": 1700000000
+   }
+  }
+ },
+ "spec": {
+  "hello": {
+   "fields": {
+    "caps": [
+     "list",
+     16
+    ],
+    "nonce": [
+     "str",
+     32
+    ],
+    "slot": [
+     "int",
+     null
+    ]
+   },
+   "from": "gateway",
+   "optional": [
+    "bot",
+    "caps",
+    "eph",
+    "gen",
+    "gw",
+    "name",
+    "pair",
+    "ports",
+    "seen",
+    "version"
+   ]
+  },
+  "ping": {
+   "fields": {
+    "n": [
+     "str",
+     32
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "pong": {
+   "fields": {
+    "n": [
+     "str",
+     32
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "qask": {
+   "fields": {
+    "g": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ]
+   },
+   "from": "reserve",
+   "optional": []
+  },
+  "qneed": {
+   "fields": {
+    "l": [
+     "str",
+     1
+    ],
+    "q_gen": [
+     "int",
+     null
+    ],
+    "qf": [
+     "str",
+     16
+    ],
+    "since": [
+     "str",
+     32
+    ]
+   },
+   "from": "reserve",
+   "optional": [
+    "qf"
+   ]
+  },
+  "qpause": {
+   "fields": {
+    "dur": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "until": [
+     "str",
+     32
+    ]
+   },
+   "from": "reserve",
+   "optional": [
+    "dur"
+   ]
+  },
+  "qrel": {
+   "fields": {
+    "e": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ]
+   },
+   "from": "reserve",
+   "optional": []
+  },
+  "qshare": {
+   "fields": {
+    "l": [
+     "str",
+     1
+    ],
+    "q_gen": [
+     "int",
+     null
+    ],
+    "qf": [
+     "str",
+     16
+    ],
+    "x": [
+     "int",
+     null
+    ],
+    "y": [
+     "str",
+     64
+    ]
+   },
+   "from": "gateway",
+   "optional": [
+    "qf"
+   ]
+  },
+  "qstate": {
+   "fields": {
+    "e": [
+     "int",
+     null
+    ],
+    "holder": [
+     "str",
+     8
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "r": [
+     "str",
+     8
+    ]
+   },
+   "from": "reserve",
+   "optional": []
+  },
+  "qtake": {
+   "fields": {
+    "e": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ]
+   },
+   "from": "reserve",
+   "optional": []
+  },
+  "qview": {
+   "fields": {
+    "e": [
+     "int",
+     null
+    ],
+    "g": [
+     "int",
+     null
+    ],
+    "i": [
+     "dict",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "since": [
+     "str",
+     32
+    ],
+    "w": [
+     "str",
+     8
+    ]
+   },
+   "from": "gateway",
+   "optional": [
+    "i"
+   ]
+  },
+  "state": {
+   "fields": {
+    "e": [
+     "int",
+     null
+    ],
+    "move": [
+     "int",
+     null
+    ],
+    "reason": [
+     "str",
+     200
+    ],
+    "state": [
+     "str",
+     16
+    ]
+   },
+   "from": "reserve",
+   "optional": [
+    "e",
+    "reason"
+   ]
+  }
+ }
+}

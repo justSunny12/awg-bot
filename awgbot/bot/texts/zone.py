@@ -20,7 +20,7 @@ def zone_name_label(name: str, tz=None) -> str:
 def svc_zone_warning(br) -> str:
     """Ключ timezone не распознан — открытой строкой «🔧 Сервис»; пусто, когда
     ключ распознан или его нет."""
-    from awgbot.core import config
+    from awgbot.common import config
     if config.TZ_SOURCE != "conf_bad":
         return ""
     return (f"⚠️ Часовой пояс <code>{_e(config.TZ_BAD_VALUE)}</code> из app.yaml не распознан — взят пояс "
@@ -31,7 +31,7 @@ def svc_zone_warning(br) -> str:
 def svc_zone_line(br) -> str:
     """Пояс под «подробнее» «🔧 Сервис»: имя и смещение, откуда взят, как
     сменить; при нераспознанном ключе — пусто (там открытая строка ⚠️)."""
-    from awgbot.core import config, zone
+    from awgbot.common import config, clock as zone
     if config.TZ_SOURCE == "conf_bad":
         return ""
     shown = zone_name_label(config.TZ_NAME)

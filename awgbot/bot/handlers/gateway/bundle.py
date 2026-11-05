@@ -71,7 +71,7 @@ async def _relay(message: Message, services, blob: bytes, name: str) -> None:
     """Бэкап сервера AWG в чате бота шлюза — вторая точка входа восстановления:
     файл из чата прочь (в нём ключи), серверу по каналу, итог — правкой
     «⏳ Передаю…». Сервер дальше — штатные рельсы (вопрос в чате бота сервера)."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime import linkclient
     if getattr(getattr(message, "from_user", None), "id", None) != config.ADMIN_ID:
         return                                         # только от админа: отправитель не известен — нет

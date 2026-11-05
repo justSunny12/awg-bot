@@ -32,7 +32,7 @@ from nacl.public import PrivateKey
 from awgbot.bot.callbacks import GwSlotCB, SetCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.bot.texts import GATEWAY_KEYS_QUEUED, GATEWAY_KEYS_SENT
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.runtime import linkserver
 from awgbot.runtime.linkserver.common import _Session

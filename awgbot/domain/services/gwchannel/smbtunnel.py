@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain import gwservices
 from awgbot.domain.services.types import Notification, ServiceError
 

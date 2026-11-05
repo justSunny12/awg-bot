@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import nftguard
 
 ROOT = Path(__file__).resolve().parents[1]

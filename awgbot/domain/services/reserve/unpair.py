@@ -79,7 +79,7 @@ class ReserveUnpairMixin:
                     log.warning("резерв: кворум не снят при удалении пары: %s", e)
             try:
                 import shutil
-                from awgbot.core import config as _cfg
+                from awgbot.common import config as _cfg
                 shutil.rmtree(str(_cfg.DATA_DIR / "reserve" / "out"), ignore_errors=True)   # снимки base-*
             except Exception as e:                            # noqa: BLE001
                 log.warning("резерв: снимки слияния не сняты: %s", e)
@@ -87,7 +87,7 @@ class ReserveUnpairMixin:
             self.rsv_clear_all()
             self.reserve_epoch_sync()                         # пары нет — держатель здесь
             try:
-                from awgbot.core import access_cache
+                from awgbot.agent import access_cache
                 access_cache.invalidate_all()
             except Exception:                             # noqa: BLE001 — слой бота не загружен (CLI)
                 pass

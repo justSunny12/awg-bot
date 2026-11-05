@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from datetime import timedelta, timezone
 
-from awgbot.core import config
+from awgbot.common import config
 
 TZ = config.TZ                                   # пояс показа
 STORE_TZ = timezone(timedelta(hours=3))          # пояс хранения — UTC+3, постоянный

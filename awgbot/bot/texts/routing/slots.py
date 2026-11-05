@@ -143,7 +143,7 @@ def _slot_down_for(state) -> str:
     """Сколько слот не отвечает: от момента падения из state («13 дн 4 ч»);
     момента нет (старый state) — по тактам окна, минутами."""
     import time as _time
-    from awgbot.core import settings as _settings
+    from awgbot.common import settings as _settings
     since = int(state.get("down_since") or 0)
     if since:
         return timeutil.age_short(max(90, int(_time.time()) - since))      # не меньше «1 мин»

@@ -20,7 +20,8 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot.callbacks import PeerCB, RsvCB
-from awgbot.core import access_cache, config
+from awgbot.agent import access_cache
+from awgbot.common import config
 from awgbot.domain.services.reserve import tgpool
 from awgbot.util import timeutil
 from tests.conftest import FakeCallback, FakeMessage

@@ -14,7 +14,7 @@ pytestmark = pytest.mark.integration
 def test_lists_update_fills_the_cache(services, fake_routing, monkeypatch, tmp_path):
     """Списки складываются в КЭШ, а не сразу в наборы: наборы пер-юзерные, их
     состав пересобирается при каждой реконсиляции — исходник нужен отдельно."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import routing as infra_routing
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
@@ -36,7 +36,7 @@ def test_lists_update_survives_dead_source(services, fake_routing, monkeypatch):
     Устаревшие списки лучше пустых: пустой означал бы, что домой не уходит
     ничего, то есть российские сервисы разом увидят зарубежный адрес.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import routing as infra_routing
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", ["http://dead/list"])
     monkeypatch.setattr(infra_routing.feeds, "fetch",
@@ -66,7 +66,7 @@ def test_stale_source_is_reported_once(services, monkeypatch):
     заброшен репозиторий), а списки застынут. routing_lists_ready смотрит на
     непустоту, а не на свежесть, поэтому иначе об этом узнать неоткуда.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     # докладываем только про НАСТРОЕННЫЕ источники: убрали источник из конфига —
     # молчание про него перестаёт быть новостью
@@ -98,7 +98,7 @@ def test_failure_does_not_burn_the_refresh_window(services, fake_routing, monkey
     обход «пустой кэш качаем немедленно» тут не срабатывает.
     """
     import time as _t
-    from awgbot.core import config, settings as st
+    from awgbot.common import config, settings as st
     from awgbot.infra import routing as infra_rt
     url = "http://x/list"
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
@@ -140,7 +140,7 @@ def test_alarm_waits_for_the_retries(services, monkeypatch):
     """Одна неудача — не новость: сеть моргает, 429 живёт минуты. Тревога уходит
     после первой попытки и трёх доборов, и до тех пор молчим, а не «докладываем
     и тут же отзываем»."""
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
@@ -159,7 +159,7 @@ def test_alarm_waits_for_the_retries(services, monkeypatch):
 def test_recovery_within_the_retries_stays_silent(services, monkeypatch):
     """Источник моргнул и вернулся до конца доборов — не было ни тревоги, ни
     выздоровления. Иначе о каждом моргании приходила бы пара сообщений."""
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
@@ -178,7 +178,7 @@ def test_recovery_within_the_retries_stays_silent(services, monkeypatch):
 def test_empty_answer_is_not_retried(services, monkeypatch):
     """Ответ 200 с пустым разбором добором не проверяем: он не про связь, и
     следующая попытка вернёт ровно то же самое."""
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
@@ -191,7 +191,7 @@ def test_empty_answer_is_not_retried(services, monkeypatch):
 def test_404_says_the_file_moved_not_that_we_failed_to_reach_it(services, monkeypatch):
     """404 приходит тем же исключением, что 429 и таймаут, — а совет по ним
     противоположный: там ждать, здесь менять адрес в конфиге."""
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 39)
@@ -212,7 +212,7 @@ def test_unreachable_source_is_not_blamed_for_moving(services, monkeypatch):
     советовавший проверить, не переехал ли файл. На 429 от GitHub это отправляло
     искать целый и никуда не девавшийся файл, пока чинить надо было связь.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
@@ -237,7 +237,7 @@ def test_recovery_is_reported_for_both_kinds(services, monkeypatch):
     глазами, что списки снова обновляются, неоткуда. Лимит запросов расходится
     сам собой, и без этого доклада админ ходил бы чинить уже починившееся.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     for err in ("HTTP Error 429: Too Many Requests", ""):
@@ -260,7 +260,7 @@ def test_flap_between_ticks_is_not_a_second_alarm(services, monkeypatch):
     """Источник мигнул и снова упал в промежутке между тиками — админу об этом
     сказать нечего: он знает «плохо», и оно по-прежнему плохо. Прежняя схема
     сняла бы флаг и прислала второй такой же доклад."""
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
@@ -279,7 +279,7 @@ def test_source_that_never_worked_is_not_reported(services, monkeypatch):
     Иначе первый же старт с недоступной сетью завалил бы админа докладами про
     все восемь источников разом.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/never.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 0)
@@ -292,7 +292,7 @@ def test_dropped_source_stops_being_reported(services, monkeypatch):
     Иначе метка в state пережила бы саму настройку и админ получал бы жалобы на
     список, который сам же и отключил.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     url = "https://example.invalid/dropped.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 10)
@@ -309,7 +309,7 @@ def test_empty_home_cache_forces_a_refresh(services, monkeypatch):
     шести часов, и режим приезжал мёртвым.
     """
     import time as _t
-    from awgbot.core import config, settings as st
+    from awgbot.common import config, settings as st
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     monkeypatch.setattr(st, "get_bool", lambda k, d=False: True)
 
@@ -349,7 +349,7 @@ def test_empty_lists_are_safe_not_fatal(services, fake_routing, monkeypatch, tmp
     routing_lists_ready в константу, и тест на константу переживал бы любое
     возвращение сторожа другим путём.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)      # кэши пусты
     assert services.routing_engaged() is True
     services.reconcile_routing()
@@ -363,7 +363,7 @@ def test_the_old_cache_name_is_carried_over_once(services):
     """Кэш РФ-списков переименован (home_domains → tun_domains): файл прежнего
     имени переносится при первом обращении, иначе до обновления списков
     туннель остался бы без доменов."""
-    from awgbot.core import config
+    from awgbot.common import config
     new = config.DATA_DIR / "routing-tun_domains.lst"
     new.unlink(missing_ok=True)
     old = config.DATA_DIR / "routing-home_domains.lst"

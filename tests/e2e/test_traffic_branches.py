@@ -3,8 +3,8 @@
 """
 import pytest
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.domain.services import BYTES_PER_GB
 
 pytestmark = pytest.mark.e2e

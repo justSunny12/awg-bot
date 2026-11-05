@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import routing
 from awgbot.util import lanspace
 

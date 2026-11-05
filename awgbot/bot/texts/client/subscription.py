@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.bot import ui
-from awgbot.core.enums import SubStatus
+from awgbot.agent.enums import SubStatus
 from ..fmt import details, access_status_line, volume, _n_devices
 from ..routing import ROUTING_NAME
 from .common import _pause_visibility, _pause_until, ADMIN_PAUSE_STATUS

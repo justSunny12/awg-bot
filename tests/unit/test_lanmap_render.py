@@ -118,7 +118,7 @@ def test_several_subnets_of_a_slot_share_its_set_and_its_maps():
 
 @pytest.fixture()
 def two(services, make_active_client):
-    from awgbot.core import config
+    from awgbot.common import config
     admin = make_active_client(name="Админ", tg_id=config.ADMIN_ID, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")
     pi2 = services.add_device(admin.id, "Pi2")

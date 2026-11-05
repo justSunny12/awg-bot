@@ -20,7 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 
 
 def _terminal_width() -> int:
@@ -57,7 +57,7 @@ def print_qr(link: str) -> bool:
 
 
 def main(argv: list[str]) -> int:
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.domain.services import Services, ServiceError
     from awgbot.infra.db import Database
 

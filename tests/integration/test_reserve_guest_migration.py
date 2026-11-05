@@ -24,7 +24,7 @@ import sqlite3
 import pytest
 import yaml
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import Services
 from awgbot.infra import awg
 from awgbot.infra.db import Database

@@ -246,7 +246,7 @@ async def on_join_event(bot, services, event: str, st: dict, extra: dict) -> Non
         await _edit_msg(bot, st, text, kb.gwjoin_final())
         if event in ("expired", "stuck", "stale"):
             from awgbot.bot.notifier import notify_one
-            from awgbot.core import config
+            from awgbot.common import config
             await notify_one(bot, config.ADMIN_ID, text, silent=True)
         return
     if event == "revert_failed":
@@ -254,7 +254,7 @@ async def on_join_event(bot, services, event: str, st: dict, extra: dict) -> Non
         text = jt.join_revert_failed(st, str(extra.get("err") or ""))
         await _edit_msg(bot, st, text, kb.gwjoin_final())
         from awgbot.bot.notifier import notify_one
-        from awgbot.core import config
+        from awgbot.common import config
         await notify_one(bot, config.ADMIN_ID, text, silent=True)
         return
     if event == "done":

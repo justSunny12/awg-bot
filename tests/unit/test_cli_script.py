@@ -49,7 +49,7 @@ def test_conf_dir_env_var_is_spelled_the_way_config_reads_it(script):
     падает, а тихо уводит команду на дефолтный конфиг — то есть диагностика
     посмотрит не ту установку и соврёт, ничего не сообщив.
     """
-    from awgbot.core import config          # noqa: F401  (нужен как источник имён)
+    from awgbot.common import config          # noqa: F401  (нужен как источник имён)
     src = (Path(config.__file__)).read_text(encoding="utf-8")
     known = set(re.findall(r'_resolve_dir\("([A-Z_]+)"', src))
     assert known, "не нашли имён переменных в config.py — тест устарел"

@@ -1,0 +1,328 @@
+{
+ "cfg": [
+  {
+   "kind": "cfg",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwic2VydmVyIjp7Im5hbWUiOiJhd2ctc3J2In0sImVudiI6eyJDTElFTlRfU1VCTkVUIjoiMTAuOC4xLjAvMjQiLCJBRE1JTl9JUFMiOiIxMC44LjEuMiIsIkxBTl9NT0RFIjoiMSIsIkxBTl9TVUJORVRTIjoiMTkyLjE2OC4xMC4wLzI0IiwiUkVTT0xWRVIiOiIiLCJQRUVSX0xBTl9ORVRTIjoiMTkyLjE2OC4yMC4wLzI0IiwiTElOS19DSEFOTkVMX1BPUlQiOiI4Nzg3In0sImxpbmsiOnsiY29uZiI6IiMgYXdnLWJvdDog0LrQvtC90YLRgNCw0LrRgiDQu9C40L3QutCwIDFcbltJbnRlcmZhY2VdXG5BZGRyZXNzID0gMTAuOTkuMS4yLzMwXG5Qcml2YXRlS2V5ID0gUkZWTlRWa3RWMGxTUlMxTVNVNUxMVkJTU1ZaQlZFVXRTMFZaTFRNeVFpRT1cbkpjID0gNFxuSm1pbiA9IDQwXG5KbWF4ID0gNzBcblMxID0gMTFcblMyID0gMjJcbkgxID0gMTAxXG5IMiA9IDIwMlxuSDMgPSAzMDNcbkg0ID0gNDA0XG5cbltQZWVyXVxuUHVibGljS2V5ID0gUkZWTlRWa3RWMGxTUlMxVFJWSldSVkl0VUZWQ1RFbERMVXRGV1Mwek1rST1cblByZXNoYXJlZEtleSA9IFJGVk5UVmt0VjBsU1JTMU1TVTVMTFZCU1JWTklRVkpGUkMwek1rSWhJU0U9XG5FbmRwb2ludCA9IHZwbi5leGFtcGxlLm5ldDo1MTgyMVxuQWxsb3dlZElQcyA9IDEwLjguMS4wLzI0LCAxMC45OS4xLjAvMzAsIDE5Mi4xNjguMjAuMC8yNFxuUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDI1LTM1XG4ifSwibWFpbCI6eyJsb2dpbiI6Imd3QGV4YW1wbGUubmV0IiwicGFzc3dvcmQiOiJEVU1NWS1tYWlsLXBhc3N3b3JkIiwiaW1hcF9ob3N0IjoiaW1hcC5leGFtcGxlLm5ldCIsImltYXBfcG9ydCI6OTkzLCJzbXRwX2hvc3QiOiJzbXRwLmV4YW1wbGUubmV0Iiwic210cF9wb3J0Ijo0NjV9LCJ0b2tlbiI6eyJ2YWx1ZSI6IjEyMzQ1Njc4OTpEVU1NWWR1bW15RFVNTVlkdW1teURVTU1ZZHVtbXlEVU1NIn0sInVwbGluayI6eyJjb25mIjoiW0ludGVyZmFjZV1cblByaXZhdGVLZXkgPSBSRlZOVFZrdFYwbFNSUzFFUlZaSlEwVXRVRkpKVmtGVVJTMHpNa0loSVNFPVxuQWRkcmVzcyA9IDEwLjguMS41MC8zMlxuSmMgPSA0XG5KbWluID0gNDBcbkptYXggPSA3MFxuUzEgPSAxMVxuUzIgPSAyMlxuSDEgPSAxMDFcbkgyID0gMjAyXG5IMyA9IDMwM1xuSDQgPSA0MDRcblRhYmxlID0gb2ZmXG5cbltQZWVyXVxuUHVibGljS2V5ID0gUkZWTlRWa3RWMGxTUlMxVFJWSldSVkl0VUZWQ1RFbERMVXRGV1Mwek1rST1cblByZXNoYXJlZEtleSA9IFJGVk5UVmt0VjBsU1JTMU1TVTVMTFZCU1JWTklRVkpGUkMwek1rSWhJU0U9XG5FbmRwb2ludCA9IHZwbi5leGFtcGxlLm5ldDo0MzEyNVxuQWxsb3dlZElQcyA9IDAuMC4wLjAvMFxuUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDI1XG4iLCJwdWJrZXkiOiIyNExpdDBWRzFZTWtlSyt2L3BYZ2IyMmdGaU5iYjFWQW9rb0R1S0R4aWhjPSIsInByZXZfcHVia2V5IjoiIn0sInJlc2VydmUiOnsic2VsZiI6InZwbi5leGFtcGxlLm5ldCIsIm5hbWUiOiJhd2ctc3J2IiwicGVlcl9uYW1lIjoiYXdnLWJldGEiLCJzbG90IjoxLCJzdGF0ZSI6ImlkbGUiLCJtb3ZlIjoyLCJyZWNvcmQiOiJ2cG4uZXhhbXBsZS5uZXQiLCJwZWVyX2hvc3QiOiIxOTguNTEuMTAwLjIwIiwiY2hhbiI6ODc4OSwidGciOnRydWUsImxpbmsiOnsiY29uZiI6IltJbnRlcmZhY2VdXG5BZGRyZXNzID0gMTAuOTguMS4yLzMwXG5Qcml2YXRlS2V5ID0gUkZWTlRWa3RWMGxTUlMxU1UxWXRVRkpKVmtGVVJTMUxSVmt0TXpKQ0lTRT1cblRhYmxlID0gb2ZmXG5KYyA9IDRcbkptaW4gPSA0MFxuSm1heCA9IDcwXG5cbltQZWVyXVxuUHVibGljS2V5ID0gUkZWTlRWa3RWMGxTUlMxYVQwNUZMVkJWUWt4SlF5MUxSVmt0TXpKQ0lTRT1cblByZXNoYXJlZEtleSA9IFJGVk5UVmt0VjBsU1JTMVNVMVl0VUZKRlUwaEJVa1ZFTFRNeVFpRWhJU0U9XG5BbGxvd2VkSVBzID0gMTAuOTguMS4xLzMyLCA5NS4xNjcuMC4wLzE2LCA5MS4xMDguNC4wLzIyLCA5MS4xMDguOC4wLzIyLCA5MS4xMDguMTIuMC8yMiwgOTEuMTA4LjE2LjAvMjIsIDkxLjEwOC4yMC4wLzIyLCA5MS4xMDguNTYuMC8yMiwgMTQ5LjE1NC4xNjAuMC8yMCwgMTg1Ljc2LjE1MS4wLzI0XG5FbmRwb2ludCA9IDE5OC41MS4xMDAuMjA6NTE5MDBcblBlcnNpc3RlbnRLZWVwYWxpdmUgPSAyNS0zNVxuIn19LCJxdW9ydW0iOnsibCI6ImEiLCJnIjo0LCJtZW1iZXJzIjpbImEiLCJiIiwiYTEiLCJhMiJdLCJ0IjoyLCJwb3J0Ijo1MTk5MCwicHJvYmVzIjp7ImgiOiJbSW50ZXJmYWNlXVxuQWRkcmVzcyA9IDE2OS4yNTQuODguMTEvMzJcblByaXZhdGVLZXkgPSBSRlZOVFZrdFYwbFNSUzFTVTFZdFVGSkpWa0ZVUlMxTFJWa3RNekpDSVNFPVxuXG5bUGVlcl1cblB1YmxpY0tleSA9IFJGVk5UVmt0VjBsU1JTMWFUMDVGTFZCVlFreEpReTFMUlZrdE16SkNJU0U9XG5FbmRwb2ludCA9IDE5OC41MS4xMDAuMjA6NTE5OTBcbkFsbG93ZWRJUHMgPSAxNjkuMjU0Ljg4LjEvMzJcblBlcnNpc3RlbnRLZWVwYWxpdmUgPSAyNVxuIn0sInBvaW50Ijp7IngiOjIsInkiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsInFfZ2VuIjozLCJxZiI6IjAxMjM0NTY3ODlhYmNkZWYifSwiZSI6MTIsInRpbWluZyI6eyJwcm9iZV9zZWNvbmRzIjoxNSwibm9fc2Vjb25kcyI6NDUsInllc193aW5kb3dfc2Vjb25kcyI6NDAsImRvd25fc2Vjb25kcyI6MjAsInVwX3NlY29uZHMiOjEwMCwidW5mZW5jZV9zZWNvbmRzIjozMCwiYXNrX3JlcGVhdF9zZWNvbmRzIjozMCwiZ3JhY2Vfc2Vjb25kcyI6MTIwLCJwYXVzZV9zZWNvbmRzIjozMDAsInRpZV9jbGVhcl9zZWNvbmRzIjo2MCwicGxlZGdlX21pbnV0ZXMiOjEwLCJ0aWVfbWludXRlcyI6MywicmZfYmxvY2tfbWludXRlcyI6MTV9fSwidCI6ImNmZyIsInNlcSI6MSwidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.2oAMbRWLavCHvzXwBc5zm3kq3Cw\n",
+   "raw": {
+    "env": {
+     "ADMIN_IPS": "10.8.1.2",
+     "CLIENT_SUBNET": "10.8.1.0/24",
+     "LAN_MODE": "1",
+     "LAN_SUBNETS": "192.168.10.0/24",
+     "LINK_CHANNEL_PORT": "8787",
+     "PEER_LAN_NETS": "192.168.20.0/24",
+     "RESOLVER": ""
+    },
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "link": {
+     "conf": "# awg-bot: контракт линка 1\n[Interface]\nAddress = 10.99.1.2/30\nPrivateKey = RFVNTVktV0lSRS1MSU5LLVBSSVZBVEUtS0VZLTMyQiE=\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 11\nS2 = 22\nH1 = 101\nH2 = 202\nH3 = 303\nH4 = 404\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1TRVJWRVItUFVCTElDLUtFWS0zMkI=\nPresharedKey = RFVNTVktV0lSRS1MSU5LLVBSRVNIQVJFRC0zMkIhISE=\nEndpoint = vpn.example.net:51821\nAllowedIPs = 10.8.1.0/24, 10.99.1.0/30, 192.168.20.0/24\nPersistentKeepalive = 25-35\n"
+    },
+    "mail": {
+     "imap_host": "imap.example.net",
+     "imap_port": 993,
+     "login": "gw@example.net",
+     "password": "DUMMY-mail-password",
+     "smtp_host": "smtp.example.net",
+     "smtp_port": 465
+    },
+    "quorum": {
+     "e": 12,
+     "g": 4,
+     "l": "a",
+     "members": [
+      "a",
+      "b",
+      "a1",
+      "a2"
+     ],
+     "point": {
+      "q_gen": 3,
+      "qf": "0123456789abcdef",
+      "x": 2,
+      "y": "abababababababababababababababab"
+     },
+     "port": 51990,
+     "probes": {
+      "h": "[Interface]\nAddress = 169.254.88.11/32\nPrivateKey = RFVNTVktV0lSRS1SU1YtUFJJVkFURS1LRVktMzJCISE=\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1aT05FLVBVQkxJQy1LRVktMzJCISE=\nEndpoint = 198.51.100.20:51990\nAllowedIPs = 169.254.88.1/32\nPersistentKeepalive = 25\n"
+     },
+     "t": 2,
+     "timing": {
+      "ask_repeat_seconds": 30,
+      "down_seconds": 20,
+      "grace_seconds": 120,
+      "no_seconds": 45,
+      "pause_seconds": 300,
+      "pledge_minutes": 10,
+      "probe_seconds": 15,
+      "rf_block_minutes": 15,
+      "tie_clear_seconds": 60,
+      "tie_minutes": 3,
+      "unfence_seconds": 30,
+      "up_seconds": 100,
+      "yes_window_seconds": 40
+     }
+    },
+    "reserve": {
+     "chan": 8789,
+     "link": {
+      "conf": "[Interface]\nAddress = 10.98.1.2/30\nPrivateKey = RFVNTVktV0lSRS1SU1YtUFJJVkFURS1LRVktMzJCISE=\nTable = off\nJc = 4\nJmin = 40\nJmax = 70\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1aT05FLVBVQkxJQy1LRVktMzJCISE=\nPresharedKey = RFVNTVktV0lSRS1SU1YtUFJFU0hBUkVELTMyQiEhISE=\nAllowedIPs = 10.98.1.1/32, 95.167.0.0/16, 91.108.4.0/22, 91.108.8.0/22, 91.108.12.0/22, 91.108.16.0/22, 91.108.20.0/22, 91.108.56.0/22, 149.154.160.0/20, 185.76.151.0/24\nEndpoint = 198.51.100.20:51900\nPersistentKeepalive = 25-35\n"
+     },
+     "move": 2,
+     "name": "awg-srv",
+     "peer_host": "198.51.100.20",
+     "peer_name": "awg-beta",
+     "record": "vpn.example.net",
+     "self": "vpn.example.net",
+     "slot": 1,
+     "state": "idle",
+     "tg": true
+    },
+    "seq": 1,
+    "server": {
+     "name": "awg-srv"
+    },
+    "t": "cfg",
+    "token": {
+     "value": "123456789:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"
+    },
+    "ts": 1700000000,
+    "uplink": {
+     "conf": "[Interface]\nPrivateKey = RFVNTVktV0lSRS1ERVZJQ0UtUFJJVkFURS0zMkIhISE=\nAddress = 10.8.1.50/32\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 11\nS2 = 22\nH1 = 101\nH2 = 202\nH3 = 303\nH4 = 404\nTable = off\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1TRVJWRVItUFVCTElDLUtFWS0zMkI=\nPresharedKey = RFVNTVktV0lSRS1MSU5LLVBSRVNIQVJFRC0zMkIhISE=\nEndpoint = vpn.example.net:43125\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
+     "prev_pubkey": "",
+     "pubkey": "24Lit0VG1YMkeK+v/pXgb22gFiNbb1VAokoDuKDxihc="
+    }
+   }
+  }
+ ],
+ "cfg_ack": [
+  {
+   "kind": "cfg_ack",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwiYXBwbGllZCI6W10sIndhaXQiOnt9LCJkZWNsaW5lZCI6e30sImZhaWxlZCI6eyIqIjoiQ0xJRU5UX1NVQk5FVDog0L3Rg9C20L3QsCDRh9Cw0YHRgtC90LDRjyBJUHY0LdC_0L7QtNGB0LXRgtGMINGBINC_0YDQtdGE0LjQutGB0L7QvCAvMTbigJMvMjgifSwidCI6ImNmZ19hY2siLCJzZXEiOjEsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.ZZJfjnahWdGZg-OspDrwbW2UALk\n",
+   "raw": {
+    "applied": [],
+    "declined": {},
+    "failed": {
+     "*": "CLIENT_SUBNET: нужна частная IPv4-подсеть с префиксом /16–/28"
+    },
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "seq": 1,
+    "t": "cfg_ack",
+    "ts": 1700000000,
+    "wait": {}
+   }
+  },
+  {
+   "kind": "cfg_ack",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwiYXBwbGllZCI6W10sIndhaXQiOnt9LCJkZWNsaW5lZCI6e30sImZhaWxlZCI6eyJlbnYiOiLRjtC90LjRgiDQvtCx0LLRj9C30LrQuCDQtdGJ0ZEg0YDQsNCx0L7RgtCw0LXRgiJ9LCJyZXRyeSI6dHJ1ZSwidCI6ImNmZ19hY2siLCJzZXEiOjIsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.mW3Z1cOAv3hu5DXrSgO21F7hnkA\n",
+   "raw": {
+    "applied": [],
+    "declined": {},
+    "failed": {
+     "env": "юнит обвязки ещё работает"
+    },
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "retry": true,
+    "seq": 2,
+    "t": "cfg_ack",
+    "ts": 1700000000,
+    "wait": {}
+   }
+  },
+  {
+   "kind": "cfg_ack",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwiYXBwbGllZCI6WyJzZXJ2ZXIiLCJlbnYiLCJsaW5rIiwidG9rZW4iLCJyZXNlcnZlIiwicXVvcnVtIl0sIndhaXQiOnsibWFpbCI6IjBkMDEyMmEyNjc3YTAwYzYiLCJ1cGxpbmsiOiJlZjM1Njc0ZTAwMmNlMjY5In0sImRlY2xpbmVkIjp7fSwiZmFpbGVkIjp7fSwidCI6ImNmZ19hY2siLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.7HFXHvvWcmXKXx9f9b--pFlSy6Y\n",
+   "raw": {
+    "applied": [
+     "server",
+     "env",
+     "link",
+     "token",
+     "reserve",
+     "quorum"
+    ],
+    "declined": {},
+    "failed": {},
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "seq": 3,
+    "t": "cfg_ack",
+    "ts": 1700000000,
+    "wait": {
+     "mail": "0d0122a2677a00c6",
+     "uplink": "ef35674e002ce269"
+    }
+   }
+  },
+  {
+   "kind": "cfg_ack",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwiYXBwbGllZCI6WyJzZXJ2ZXIiLCJlbnYiLCJsaW5rIl0sIndhaXQiOnt9LCJkZWNsaW5lZCI6e30sImZhaWxlZCI6eyJ0b2tlbiI6IlRlbGVncmFtINC90LUg0L_RgNC40L3Rj9C7INGC0L7QutC10L0ifSwidCI6ImNmZ19hY2siLCJzZXEiOjQsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.3FjR7aYhfnU_Py020lQ7ChifpC8\n",
+   "raw": {
+    "applied": [
+     "server",
+     "env",
+     "link"
+    ],
+    "declined": {},
+    "failed": {
+     "token": "Telegram не принял токен"
+    },
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "seq": 4,
+    "t": "cfg_ack",
+    "ts": 1700000000,
+    "wait": {}
+   }
+  },
+  {
+   "kind": "cfg_ack",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwiYXBwbGllZCI6WyJtYWlsIl0sIndhaXQiOnt9LCJkZWNsaW5lZCI6e30sImZhaWxlZCI6e30sInQiOiJjZmdfYWNrIiwic2VxIjo1LCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.PqZsHnOTXzsTX9vI1SpsmgQ2g0M\n",
+   "raw": {
+    "applied": [
+     "mail"
+    ],
+    "declined": {},
+    "failed": {},
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "seq": 5,
+    "t": "cfg_ack",
+    "ts": 1700000000,
+    "wait": {}
+   }
+  },
+  {
+   "kind": "cfg_ack",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwiYXBwbGllZCI6W10sIndhaXQiOnt9LCJkZWNsaW5lZCI6eyJ1cGxpbmsiOiJlZjM1Njc0ZTAwMmNlMjY5In0sImZhaWxlZCI6e30sInQiOiJjZmdfYWNrIiwic2VxIjo2LCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgIn0.U6pBFNBwg_wkEF4MmGBdPPEgaq8\n",
+   "raw": {
+    "applied": [],
+    "declined": {
+     "uplink": "ef35674e002ce269"
+    },
+    "failed": {},
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "seq": 6,
+    "t": "cfg_ack",
+    "ts": 1700000000,
+    "wait": {}
+   }
+  },
+  {
+   "kind": "cfg_ack",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiJlN2RkNDA0NjgyOGQ4NWMyIiwiYXBwbGllZCI6W10sIndhaXQiOnt9LCJkZWNsaW5lZCI6e30sImZhaWxlZCI6eyJ1cGxpbmsiOiLQsNC_0LvQuNC90Log0L3QtSDQv9C-0LTQvdGP0LvRgdGPIn0sInQiOiJjZmdfYWNrIiwic2VxIjo3LCJ0cyI6MTcwMDAwMDAwMH0.iaOhawean0PD8mMgSElK2AeCxoA\n",
+   "raw": {
+    "applied": [],
+    "declined": {},
+    "failed": {
+     "uplink": "аплинк не поднялся"
+    },
+    "gen": 1,
+    "hash": "e7dd4046828d85c2",
+    "seq": 7,
+    "t": "cfg_ack",
+    "ts": 1700000000,
+    "wait": {}
+   }
+  }
+ ],
+ "cfg_without_rsvtg1": [
+  {
+   "kind": "cfg",
+   "line": "GL1:eyJnZW4iOjEsImhhc2giOiI0ZDI5ZjA2YTFhYWNmMjRiIiwic2VydmVyIjp7Im5hbWUiOiJhd2ctc3J2In0sImVudiI6eyJDTElFTlRfU1VCTkVUIjoiMTAuOC4xLjAvMjQiLCJBRE1JTl9JUFMiOiIxMC44LjEuMiIsIkxBTl9NT0RFIjoiMSIsIkxBTl9TVUJORVRTIjoiMTkyLjE2OC4xMC4wLzI0IiwiUkVTT0xWRVIiOiIiLCJQRUVSX0xBTl9ORVRTIjoiMTkyLjE2OC4yMC4wLzI0IiwiTElOS19DSEFOTkVMX1BPUlQiOiI4Nzg3In0sImxpbmsiOnsiY29uZiI6IiMgYXdnLWJvdDog0LrQvtC90YLRgNCw0LrRgiDQu9C40L3QutCwIDFcbltJbnRlcmZhY2VdXG5BZGRyZXNzID0gMTAuOTkuMS4yLzMwXG5Qcml2YXRlS2V5ID0gUkZWTlRWa3RWMGxTUlMxTVNVNUxMVkJTU1ZaQlZFVXRTMFZaTFRNeVFpRT1cbkpjID0gNFxuSm1pbiA9IDQwXG5KbWF4ID0gNzBcblMxID0gMTFcblMyID0gMjJcbkgxID0gMTAxXG5IMiA9IDIwMlxuSDMgPSAzMDNcbkg0ID0gNDA0XG5cbltQZWVyXVxuUHVibGljS2V5ID0gUkZWTlRWa3RWMGxTUlMxVFJWSldSVkl0VUZWQ1RFbERMVXRGV1Mwek1rST1cblByZXNoYXJlZEtleSA9IFJGVk5UVmt0VjBsU1JTMU1TVTVMTFZCU1JWTklRVkpGUkMwek1rSWhJU0U9XG5FbmRwb2ludCA9IHZwbi5leGFtcGxlLm5ldDo1MTgyMVxuQWxsb3dlZElQcyA9IDEwLjguMS4wLzI0LCAxMC45OS4xLjAvMzAsIDE5Mi4xNjguMjAuMC8yNFxuUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDI1LTM1XG4ifSwibWFpbCI6eyJsb2dpbiI6Imd3QGV4YW1wbGUubmV0IiwicGFzc3dvcmQiOiJEVU1NWS1tYWlsLXBhc3N3b3JkIiwiaW1hcF9ob3N0IjoiaW1hcC5leGFtcGxlLm5ldCIsImltYXBfcG9ydCI6OTkzLCJzbXRwX2hvc3QiOiJzbXRwLmV4YW1wbGUubmV0Iiwic210cF9wb3J0Ijo0NjV9LCJ0b2tlbiI6eyJ2YWx1ZSI6IjEyMzQ1Njc4OTpEVU1NWWR1bW15RFVNTVlkdW1teURVTU1ZZHVtbXlEVU1NIn0sInVwbGluayI6eyJjb25mIjoiW0ludGVyZmFjZV1cblByaXZhdGVLZXkgPSBSRlZOVFZrdFYwbFNSUzFFUlZaSlEwVXRVRkpKVmtGVVJTMHpNa0loSVNFPVxuQWRkcmVzcyA9IDEwLjguMS41MC8zMlxuSmMgPSA0XG5KbWluID0gNDBcbkptYXggPSA3MFxuUzEgPSAxMVxuUzIgPSAyMlxuSDEgPSAxMDFcbkgyID0gMjAyXG5IMyA9IDMwM1xuSDQgPSA0MDRcblRhYmxlID0gb2ZmXG5cbltQZWVyXVxuUHVibGljS2V5ID0gUkZWTlRWa3RWMGxTUlMxVFJWSldSVkl0VUZWQ1RFbERMVXRGV1Mwek1rST1cblByZXNoYXJlZEtleSA9IFJGVk5UVmt0VjBsU1JTMU1TVTVMTFZCU1JWTklRVkpGUkMwek1rSWhJU0U9XG5FbmRwb2ludCA9IHZwbi5leGFtcGxlLm5ldDo0MzEyNVxuQWxsb3dlZElQcyA9IDAuMC4wLjAvMFxuUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDI1XG4iLCJwdWJrZXkiOiIyNExpdDBWRzFZTWtlSyt2L3BYZ2IyMmdGaU5iYjFWQW9rb0R1S0R4aWhjPSIsInByZXZfcHVia2V5IjoiIn0sInJlc2VydmUiOnsic2VsZiI6InZwbi5leGFtcGxlLm5ldCIsIm5hbWUiOiJhd2ctc3J2IiwicGVlcl9uYW1lIjoiYXdnLWJldGEiLCJzbG90IjoxLCJzdGF0ZSI6ImlkbGUiLCJtb3ZlIjoyLCJyZWNvcmQiOiJ2cG4uZXhhbXBsZS5uZXQiLCJwZWVyX2hvc3QiOiIxOTguNTEuMTAwLjIwIiwiY2hhbiI6ODc4OSwidGciOmZhbHNlLCJsaW5rIjp7ImNvbmYiOiJbSW50ZXJmYWNlXVxuQWRkcmVzcyA9IDEwLjk4LjEuMi8zMFxuUHJpdmF0ZUtleSA9IFJGVk5UVmt0VjBsU1JTMVNVMVl0VUZKSlZrRlVSUzFMUlZrdE16SkNJU0U9XG5UYWJsZSA9IG9mZlxuSmMgPSA0XG5KbWluID0gNDBcbkptYXggPSA3MFxuXG5bUGVlcl1cblB1YmxpY0tleSA9IFJGVk5UVmt0VjBsU1JTMWFUMDVGTFZCVlFreEpReTFMUlZrdE16SkNJU0U9XG5QcmVzaGFyZWRLZXkgPSBSRlZOVFZrdFYwbFNSUzFTVTFZdFVGSkZVMGhCVWtWRUxUTXlRaUVoSVNFPVxuQWxsb3dlZElQcyA9IDEwLjk4LjEuMS8zMiwgOTUuMTY3LjAuMC8xNlxuRW5kcG9pbnQgPSAxOTguNTEuMTAwLjIwOjUxOTAwXG5QZXJzaXN0ZW50S2VlcGFsaXZlID0gMjUtMzVcbiJ9fSwicXVvcnVtIjp7ImwiOiJhIiwiZyI6NCwibWVtYmVycyI6WyJhIiwiYiIsImExIiwiYTIiXSwidCI6MiwicG9ydCI6NTE5OTAsInByb2JlcyI6eyJoIjoiW0ludGVyZmFjZV1cbkFkZHJlc3MgPSAxNjkuMjU0Ljg4LjExLzMyXG5Qcml2YXRlS2V5ID0gUkZWTlRWa3RWMGxTUlMxU1UxWXRVRkpKVmtGVVJTMUxSVmt0TXpKQ0lTRT1cblxuW1BlZXJdXG5QdWJsaWNLZXkgPSBSRlZOVFZrdFYwbFNSUzFhVDA1RkxWQlZRa3hKUXkxTFJWa3RNekpDSVNFPVxuRW5kcG9pbnQgPSAxOTguNTEuMTAwLjIwOjUxOTkwXG5BbGxvd2VkSVBzID0gMTY5LjI1NC44OC4xLzMyXG5QZXJzaXN0ZW50S2VlcGFsaXZlID0gMjVcbiJ9LCJwb2ludCI6eyJ4IjoyLCJ5IjoiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJxX2dlbiI6MywicWYiOiIwMTIzNDU2Nzg5YWJjZGVmIn0sImUiOjEyLCJ0aW1pbmciOnsicHJvYmVfc2Vjb25kcyI6MTUsIm5vX3NlY29uZHMiOjQ1LCJ5ZXNfd2luZG93X3NlY29uZHMiOjQwLCJkb3duX3NlY29uZHMiOjIwLCJ1cF9zZWNvbmRzIjoxMDAsInVuZmVuY2Vfc2Vjb25kcyI6MzAsImFza19yZXBlYXRfc2Vjb25kcyI6MzAsImdyYWNlX3NlY29uZHMiOjEyMCwicGF1c2Vfc2Vjb25kcyI6MzAwLCJ0aWVfY2xlYXJfc2Vjb25kcyI6NjAsInBsZWRnZV9taW51dGVzIjoxMCwidGllX21pbnV0ZXMiOjMsInJmX2Jsb2NrX21pbnV0ZXMiOjE1fX0sInQiOiJjZmciLCJzZXEiOjEsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.LIPVOgDC_fx8n7nk64a3gNxe9WM\n",
+   "raw": {
+    "env": {
+     "ADMIN_IPS": "10.8.1.2",
+     "CLIENT_SUBNET": "10.8.1.0/24",
+     "LAN_MODE": "1",
+     "LAN_SUBNETS": "192.168.10.0/24",
+     "LINK_CHANNEL_PORT": "8787",
+     "PEER_LAN_NETS": "192.168.20.0/24",
+     "RESOLVER": ""
+    },
+    "gen": 1,
+    "hash": "4d29f06a1aacf24b",
+    "link": {
+     "conf": "# awg-bot: контракт линка 1\n[Interface]\nAddress = 10.99.1.2/30\nPrivateKey = RFVNTVktV0lSRS1MSU5LLVBSSVZBVEUtS0VZLTMyQiE=\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 11\nS2 = 22\nH1 = 101\nH2 = 202\nH3 = 303\nH4 = 404\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1TRVJWRVItUFVCTElDLUtFWS0zMkI=\nPresharedKey = RFVNTVktV0lSRS1MSU5LLVBSRVNIQVJFRC0zMkIhISE=\nEndpoint = vpn.example.net:51821\nAllowedIPs = 10.8.1.0/24, 10.99.1.0/30, 192.168.20.0/24\nPersistentKeepalive = 25-35\n"
+    },
+    "mail": {
+     "imap_host": "imap.example.net",
+     "imap_port": 993,
+     "login": "gw@example.net",
+     "password": "DUMMY-mail-password",
+     "smtp_host": "smtp.example.net",
+     "smtp_port": 465
+    },
+    "quorum": {
+     "e": 12,
+     "g": 4,
+     "l": "a",
+     "members": [
+      "a",
+      "b",
+      "a1",
+      "a2"
+     ],
+     "point": {
+      "q_gen": 3,
+      "qf": "0123456789abcdef",
+      "x": 2,
+      "y": "abababababababababababababababab"
+     },
+     "port": 51990,
+     "probes": {
+      "h": "[Interface]\nAddress = 169.254.88.11/32\nPrivateKey = RFVNTVktV0lSRS1SU1YtUFJJVkFURS1LRVktMzJCISE=\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1aT05FLVBVQkxJQy1LRVktMzJCISE=\nEndpoint = 198.51.100.20:51990\nAllowedIPs = 169.254.88.1/32\nPersistentKeepalive = 25\n"
+     },
+     "t": 2,
+     "timing": {
+      "ask_repeat_seconds": 30,
+      "down_seconds": 20,
+      "grace_seconds": 120,
+      "no_seconds": 45,
+      "pause_seconds": 300,
+      "pledge_minutes": 10,
+      "probe_seconds": 15,
+      "rf_block_minutes": 15,
+      "tie_clear_seconds": 60,
+      "tie_minutes": 3,
+      "unfence_seconds": 30,
+      "up_seconds": 100,
+      "yes_window_seconds": 40
+     }
+    },
+    "reserve": {
+     "chan": 8789,
+     "link": {
+      "conf": "[Interface]\nAddress = 10.98.1.2/30\nPrivateKey = RFVNTVktV0lSRS1SU1YtUFJJVkFURS1LRVktMzJCISE=\nTable = off\nJc = 4\nJmin = 40\nJmax = 70\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1aT05FLVBVQkxJQy1LRVktMzJCISE=\nPresharedKey = RFVNTVktV0lSRS1SU1YtUFJFU0hBUkVELTMyQiEhISE=\nAllowedIPs = 10.98.1.1/32, 95.167.0.0/16\nEndpoint = 198.51.100.20:51900\nPersistentKeepalive = 25-35\n"
+     },
+     "move": 2,
+     "name": "awg-srv",
+     "peer_host": "198.51.100.20",
+     "peer_name": "awg-beta",
+     "record": "vpn.example.net",
+     "self": "vpn.example.net",
+     "slot": 1,
+     "state": "idle",
+     "tg": false
+    },
+    "seq": 1,
+    "server": {
+     "name": "awg-srv"
+    },
+    "t": "cfg",
+    "token": {
+     "value": "123456789:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"
+    },
+    "ts": 1700000000,
+    "uplink": {
+     "conf": "[Interface]\nPrivateKey = RFVNTVktV0lSRS1ERVZJQ0UtUFJJVkFURS0zMkIhISE=\nAddress = 10.8.1.50/32\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 11\nS2 = 22\nH1 = 101\nH2 = 202\nH3 = 303\nH4 = 404\nTable = off\n\n[Peer]\nPublicKey = RFVNTVktV0lSRS1TRVJWRVItUFVCTElDLUtFWS0zMkI=\nPresharedKey = RFVNTVktV0lSRS1MSU5LLVBSRVNIQVJFRC0zMkIhISE=\nEndpoint = vpn.example.net:43125\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
+     "prev_pubkey": "",
+     "pubkey": "24Lit0VG1YMkeK+v/pXgb22gFiNbb1VAokoDuKDxihc="
+    }
+   }
+  }
+ ]
+}

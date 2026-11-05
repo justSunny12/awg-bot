@@ -13,7 +13,7 @@ import pytest
 from awgbot.bot.callbacks import DeviceCB, GwMarkCB, SetCB
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import gwsign
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.e2e.test_gateway_slots_ui import _code_ok, _join_msgs

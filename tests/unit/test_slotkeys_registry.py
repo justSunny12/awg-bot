@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.gateway_link import slotkeys
 
 pytestmark = pytest.mark.unit

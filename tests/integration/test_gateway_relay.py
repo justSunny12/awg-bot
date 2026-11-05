@@ -20,7 +20,7 @@ import os
 import pytest
 
 from awgbot.bot import texts
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.backup import relay
 from awgbot.runtime import linkclient, linkserver
 from awgbot.runtime.linkserver.common import _Session

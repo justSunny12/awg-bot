@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from awgbot.bot.callbacks import DeviceCB, GwMarkCB, GwSlotCB, SetCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import BR, MAC, _base, _fw, _people, _raise
@@ -247,7 +247,7 @@ def _ceiling(services, mp):
 
 def _lists_aged(services, mp):
     """Списки: две записи из трёх источников, обновлены 2 ч назад, период 12 ч."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     services._routing_read_cache = lambda name: ["a.ru", "b.ru"]
     services.db.set_state(services._RT_LISTS_KEY, str(int(NOW.timestamp()) - 7200))
     settings.set_value("app.routing.lists_refresh_hours", 12)

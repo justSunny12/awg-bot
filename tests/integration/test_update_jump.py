@@ -80,9 +80,9 @@ def current_on_floor_host(floor_host, monkeypatch):
     monkeypatch.setenv("AWG_BOT_DATA_DIR", str(data))
     monkeypatch.setenv("BOT_TOKEN", "1:x")
     monkeypatch.setenv("ADMIN_ID", "1")
-    import awgbot.core.config as c
+    import awgbot.common.config as c
     cfg = importlib.reload(c)
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import awglock
     settings.init(conf)
     monkeypatch.setattr(awglock, "STATE_PATH", conf.parent / "awg.state")
@@ -113,7 +113,7 @@ def test_current_code_validates_the_floor_conf_and_serves_screens(current_on_flo
     """Ключи, появившиеся после минимума, отсутствуют в conf — код обязан жить
     на дефолтах, а экраны рисоваться."""
     cfg, conf, data = current_on_floor_host
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra.db import Database
     from awgbot.domain.services import Services
     cfg.validate()

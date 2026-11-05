@@ -9,8 +9,8 @@ import logging
 
 from apscheduler.triggers.cron import CronTrigger
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 

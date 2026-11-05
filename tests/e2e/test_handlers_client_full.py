@@ -11,7 +11,7 @@ import pytest
 
 from awgbot.bot.handlers import client as ch
 from awgbot.bot.callbacks import BlockCB, DelDeviceCB, DeviceCB, GraceCB, PauseCB, PresetCB
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

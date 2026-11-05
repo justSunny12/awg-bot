@@ -117,7 +117,7 @@ def test_update_from_is_read_from_the_real_compat_module_the_same_way_as_the_flo
     """Регулярное выражение скрипта обязано читать настоящий compat.py: иначе
     константа есть, а сторож молчит."""
     from pathlib import Path
-    from awgbot.core import compat
+    from awgbot.common import compat
     root = Path(__file__).resolve().parents[2]
     prog = "\n".join([_extract_func(flat(), "update_from"), _extract_func(flat(), "compat_floor"),
                       f'update_from "{root}"; compat_floor "{root}"'])

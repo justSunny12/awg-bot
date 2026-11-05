@@ -74,7 +74,7 @@ def log_formatter(env: Optional[Mapping[str, str]] = None, fd: int = 2) -> loggi
 
 def log_zone() -> None:
     """Одна строка о поясе на старте; нераспознанный ключ — предупреждением."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.util import timeutil
     shown = config.TZ_NAME or "без имени"
     if not getattr(config, "TZ_HOST_KNOWN", True):

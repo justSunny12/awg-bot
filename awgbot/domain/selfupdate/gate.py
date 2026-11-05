@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import updates
 
 SERVER_OLD = "old"          # сервер прислал `role` без версии — старше 3.3.0

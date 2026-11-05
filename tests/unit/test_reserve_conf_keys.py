@@ -126,7 +126,7 @@ def test_the_zone_wrapper_defaults_match_the_template(monkeypatch, stored):
     значением — умолчание кода. Разойдись оно с шаблоном — зона отобразит
     подсети клонов на один пул, а файервол хоста по документации и ожиданиям
     админа будет считать своим другой."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import rsvzone
     monkeypatch.setattr(settings, "get", lambda key, default=None: default if stored == "absent" else "")
     env = rsvzone._zone_env()
@@ -140,7 +140,7 @@ def test_a_broken_zone_pool_is_not_passed_to_the_script_and_is_logged_once(monke
     строка на значение (обёртку зовут на каждом режиме зоны) — иначе план NETMAP
     молча пуст, а причина в журнале резерва ложная."""
     import logging
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import rsvzone
     monkeypatch.setattr(settings, "get", lambda key, default=None: bad if key.endswith("zone_pool") else default)
     monkeypatch.setattr(rsvzone, "_pool_told", set())
@@ -154,7 +154,7 @@ def test_a_broken_zone_pool_is_not_passed_to_the_script_and_is_logged_once(monke
 
 def test_a_good_zone_pool_goes_through_normalized_and_without_a_line(monkeypatch, caplog):
     import logging
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import rsvzone
     monkeypatch.setattr(settings, "get", lambda key, default=None: " 100.127.0.5/20 " if key.endswith("zone_pool") else default)
     caplog.set_level(logging.WARNING)
@@ -167,7 +167,7 @@ def test_each_broken_zone_pool_value_gets_its_own_line_once(monkeypatch, caplog)
     строка (иначе журнал молчит о свежей ошибке, потому что «уже говорил»);
     возврат к прежнему битому и повторы — без новых строк."""
     import logging
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import rsvzone
     current = {"v": "169.254.96.0/33"}
     monkeypatch.setattr(settings, "get", lambda key, default=None: current["v"] if key.endswith("zone_pool") else default)

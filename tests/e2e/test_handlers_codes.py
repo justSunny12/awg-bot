@@ -6,7 +6,7 @@
 кому ушли уведомления."""
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.bot.handlers import client as ch
 from tests.conftest import FakeMessage
 

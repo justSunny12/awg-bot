@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve import outbound
 from awgbot.runtime import rsvactions
 from awgbot.util import backoff, timeutil

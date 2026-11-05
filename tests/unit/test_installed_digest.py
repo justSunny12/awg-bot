@@ -213,7 +213,7 @@ def test_update_checks_before_touching_the_service():
 # ── старт бота: перенос в базу ──────────────────────────────────────────────
 
 def test_start_moves_the_file_into_the_state_and_the_backup_label_carries_it(services, monkeypatch, tmp_path):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.backup import meta
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "bot.db")
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.4.0")
@@ -231,7 +231,7 @@ def test_start_moves_the_file_into_the_state_and_the_backup_label_carries_it(ser
 def test_a_file_of_another_install_is_dropped_and_the_state_kept(services, monkeypatch, tmp_path, raw):
     """Обновление прервалось до старта или откатилось — файл чужой версии; битый
     — тоже не наш: база не трогается, файл прочь."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "bot.db")
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.4.0")
     services.db.set_state("update_installed_digest", "3.4.0 " + "a" * 64)
@@ -254,7 +254,7 @@ def test_both_roles_move_the_file_before_the_update_report():
 def test_the_previous_version_keeps_its_digest_across_a_rollback(services, monkeypatch, tmp_path):
     """Новая версия переписывает digest своим; сторож откатил — прежняя
     версия получает свой digest назад, бэкапы снова со ссылкой на выпуск."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.backup import meta
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "bot.db")
     old, new = "3.4.0 " + "a" * 64, f"3.4.1 {_HEX}"

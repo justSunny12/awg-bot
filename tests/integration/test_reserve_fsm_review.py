@@ -308,7 +308,7 @@ def test_the_zone_is_free_only_when_idle_or_relaying(host, state, free):
 # ── пересылка хвоста: тишина по счётчику правила DNAT ───────────────────────
 
 def _relay(host, monkeypatch, *, since_h: float, pkts):
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import nftguard
     settings.set_value("reserve.relay_idle_hours", 2)
     box = {"pkts": pkts}

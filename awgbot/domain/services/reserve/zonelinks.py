@@ -13,7 +13,7 @@ import ipaddress
 import os
 import secrets
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import timeutil, wgkeys
 
 from ..gateway_link.common import log

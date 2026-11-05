@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 
 pytestmark = pytest.mark.unit
 

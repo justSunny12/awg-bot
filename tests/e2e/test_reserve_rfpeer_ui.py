@@ -21,7 +21,7 @@ import pytest
 from awgbot.bot.handlers.peeradmin import _screen as peer_screen
 from awgbot.bot.handlers.settings.reserve import card as card_h
 from awgbot.bot.texts.reserve import section as st_t
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import timeutil
 from awgbot.util.textfmt.base import volume
 from tests.conftest import FakeCallback, FakeMessage, last_screen

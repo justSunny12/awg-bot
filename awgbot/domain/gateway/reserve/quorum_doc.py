@@ -142,7 +142,7 @@ class GatewayQuorumDocMixin:
     def quorum_timing(self) -> Timing:
         """Цифры лидера из раздела `quorum` документа (те же ключи, что `reserve.quorum`);
         раздел без цифр — умолчания агента (`app.gateway.quorum`)."""
-        from awgbot.core import settings
+        from awgbot.common import settings
         q = self.quorum_section().get("timing")
         if not isinstance(q, dict) or not q:
             q = settings.get("app.gateway.quorum", {}) or {}

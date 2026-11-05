@@ -31,7 +31,7 @@ def refreshed_link(bot_username: str, payload: str, at=None) -> str:
 def profile_link(client, bot_username: str) -> str:
     """Имя профиля — ссылка на его карточку у админа (/start cl-<id>); у
     профиля самого админа карточки нет — простым текстом."""
-    from awgbot.core import config
+    from awgbot.common import config
     if client is None:
         return "?"
     if getattr(client, "tg_id", 0) == config.ADMIN_ID:
@@ -67,8 +67,8 @@ def access_status_line(client) -> str:
     нет, со значком по причине (система значков): исчерпанный лимит трафика
     (после доп. квоты) — ⛔, пауза — ⏸️, истёкшая подписка — 🔴; каждая
     строка говорит, почему не работает. Ручная блокировка — не здесь."""
-    from awgbot.core import blocks
-    from awgbot.core.enums import SubStatus
+    from awgbot.agent import blocks
+    from awgbot.agent.enums import SubStatus
     mask = int(getattr(client, "block_reason", 0) or 0)
     if mask & int(blocks.ClientBlock.TRAFFIC_CLIENT):
         return "⛔ Лимит трафика за месяц исчерпан — доступ приостановлен"
@@ -204,7 +204,7 @@ def device_state(dev, *, for_admin: bool = False) -> str:
     не блокировка) → ⏳ приглашение другу не принято → 🟢 онлайн
     → 🔴 офлайн (решение 15.10.2026: кружок онлайна — зелёный/красный, как
     везде; ⚪ не используется). Для строк списков и кнопок."""
-    from awgbot.core import blocks
+    from awgbot.agent import blocks
     if getattr(dev, "is_gateway", 0):
         return "🛰"
     mask = int(getattr(dev, "block_reason", 0))

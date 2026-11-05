@@ -17,7 +17,7 @@ import re
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 
 pytestmark = pytest.mark.integration
 

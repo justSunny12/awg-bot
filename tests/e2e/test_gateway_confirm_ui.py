@@ -29,7 +29,7 @@ import base64
 import pytest
 from nacl.public import PrivateKey
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers import gateway as gh
 from awgbot.bot.texts.gateway.ask import (LINK_KEYS_ACCEPTED, QUESTION_ANSWERED, QUESTION_STALE, UPLINK_APPLYING,

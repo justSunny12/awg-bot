@@ -3,8 +3,8 @@
 """
 import pytest
 
-from awgbot.core import settings
-from awgbot.core.blocks import DeviceBlock
+from awgbot.common import settings
+from awgbot.agent.blocks import DeviceBlock
 
 pytestmark = pytest.mark.integration
 

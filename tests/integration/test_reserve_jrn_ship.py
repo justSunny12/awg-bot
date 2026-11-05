@@ -26,7 +26,7 @@ import os
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.reserve.journal import ship
 from awgbot.infra.db import Database

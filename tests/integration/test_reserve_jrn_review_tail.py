@@ -294,7 +294,7 @@ def test_an_extension_in_the_tail_over_an_expiry_at_the_holder_reactivates_the_s
     """Продление из хвоста (срок) легло поверх истечения у держателя (статус и биты) —
     колонки разные, спора нет; после переноса подписка снова активна и EXPIRY снят с
     профиля и устройств — у гостя и у основы, когда события вернутся."""
-    from awgbot.core.blocks import ClientBlock, DeviceBlock
+    from awgbot.agent.blocks import ClientBlock, DeviceBlock
     ids = _expired_world(duo, lambda db, i: db.update_client_fields(i["ivan"], period_end=_FUTURE))
     duo.b_to_a(duo.guest_to_b(_to_guest(duo, "jtail", _jtail_parts(duo))))
     with duo.as_guest():
@@ -310,7 +310,7 @@ def test_an_extension_in_the_tail_over_an_expiry_at_the_holder_reactivates_the_s
 
 def test_a_tail_without_an_extension_keeps_an_expired_subscription_expired(duo):
     """Пересчёт — только по итогу: срок в прошлом — истечение держателя остаётся."""
-    from awgbot.core.blocks import ClientBlock
+    from awgbot.agent.blocks import ClientBlock
     ids = _expired_world(duo, lambda db, i: db.update_client_fields(i["ivan"], name="Иван здесь"))
     duo.b_to_a(duo.guest_to_b(_to_guest(duo, "jtail", _jtail_parts(duo))))
     with duo.as_guest():

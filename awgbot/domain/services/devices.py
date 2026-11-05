@@ -8,11 +8,11 @@ import logging
 import sqlite3
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.domain import configgen
-from awgbot.core.blocks import DeviceBlock
-from awgbot.core.enums import SubStatus, FriendStatus
+from awgbot.agent.blocks import DeviceBlock
+from awgbot.agent.enums import SubStatus, FriendStatus
 from awgbot.domain.services.types import (
     DeviceCreated, FriendActivation, LimitReached, ServiceError,
 )

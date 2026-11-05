@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.infra import mail
 from awgbot.util import timeutil
 

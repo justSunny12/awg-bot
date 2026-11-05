@@ -221,7 +221,7 @@ async def test_a_link_edit_strips_the_note_too_and_the_trace_brings_no_dead_link
     import datetime as _dt
     from awgbot.bot import screens
     from awgbot.bot.lists.msgs import retire
-    from awgbot.core import config
+    from awgbot.common import config
     key = rig.snap()
     note = "⚠️ Не добавлено: r0.example " + rig.link(key, "и ещё 7")
     mid = (await rig.bot.send_message(CHAT, screens.with_note("📋 <b>Свои сайты</b>", note),

@@ -21,7 +21,7 @@ from awgbot.bot import notifier
 from awgbot.bot.callbacks import GraceCB, HideCB, NoteCB
 from awgbot.bot.handlers import hide as hide_h
 from awgbot.bot.handlers import reply_commands as rc
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services import BYTES_PER_GB, Notification
 from awgbot.util import timeutil
 from tests.conftest import FakeCallback, FakeMessage, FakeState
@@ -343,7 +343,7 @@ async def test_an_old_gwcfg_link_opens_the_main_menu(services, fake_bot, monkeyp
 def test_admin_device_over_limit_is_a_notice_only_once(services, make_active_client):
     """Устройство админа сверх своего лимита не блокируется — админ отрезал
     бы себе VPN, а с ним и бота; уведомление справочное и одно на месяц."""
-    from awgbot.core.blocks import DeviceBlock
+    from awgbot.agent.blocks import DeviceBlock
     services.bot_username = BOT
     admin = make_active_client("Админ", tg_id=ADMIN, device_limit=0)
     d = services.add_device(admin.id, "iPhone")
@@ -372,7 +372,7 @@ async def test_update_check_job_records_the_tag_with_notifications_muted_and_ask
         asked.append(1)
         return SimpleNamespace(tag="v3.2.0", body="")
     monkeypatch.setattr(services, "update_next", update_next)
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.1.0")    # цель новее установленной
     services.mute_updates()
     bot = RecordingBot()

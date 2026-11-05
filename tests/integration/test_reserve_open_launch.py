@@ -26,7 +26,7 @@ import stat
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import rsvzone
 
 from tests.integration import _reserve_common as rc

@@ -1,0 +1,440 @@
+{
+ "packed": {
+  "hello": {
+   "line": "GL1:eyJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJzZWVuIjoiMTk4LjUxLjEwMC4yMCIsInQiOiJoZWxsbyIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.-NLBAtNTqsM6zYKOG6L3qDY6B7U\n",
+   "raw": {
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "seen": "198.51.100.20",
+    "seq": 3,
+    "t": "hello",
+    "ts": 1700000000
+   }
+  },
+  "ping": {
+   "line": "GL1:eyJuIjoiMDEyMzQ1Njc4OWFiY2RlZiIsInQiOiJwaW5nIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.wSDTHOy8XolW04_pelPaPkzPC7Q\n",
+   "raw": {
+    "n": "0123456789abcdef",
+    "seq": 3,
+    "t": "ping",
+    "ts": 1700000000
+   }
+  },
+  "pong": {
+   "line": "GL1:eyJuIjoiMDEyMzQ1Njc4OWFiY2RlZiIsInQiOiJwb25nIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.ki4Sp36yK4-EFZ2FVDfFJpAKjjQ\n",
+   "raw": {
+    "n": "0123456789abcdef",
+    "seq": 3,
+    "t": "pong",
+    "ts": 1700000000
+   }
+  },
+  "qkeys": {
+   "line": "GL1:eyJsIjoiYSIsIm1fZ2VuIjozLCJxX2dlbiI6MywidGhyIjozLCJ4IjozLCJ5IjoiYSIsInFib3giOiJhIiwiY19nZW4iOjMsImN5IjoiYSIsImNib3giOiJhIiwibWYiOiJhIiwicWYiOiJhIiwidCI6InFrZXlzIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgIn0.8kk8sUIGZsDvsZnqkZax-zfTO7U\n",
+   "raw": {
+    "c_gen": 3,
+    "cbox": "a",
+    "cy": "a",
+    "l": "a",
+    "m_gen": 3,
+    "mf": "a",
+    "q_gen": 3,
+    "qbox": "a",
+    "qf": "a",
+    "seq": 3,
+    "t": "qkeys",
+    "thr": 3,
+    "ts": 1700000000,
+    "x": 3,
+    "y": "a"
+   }
+  },
+  "qkeys_ok": {
+   "line": "GL1:eyJsIjoiYSIsIm1fZ2VuIjozLCJxX2dlbiI6MywiY19nZW4iOjMsIm1mIjoiYSIsInFmIjoiYSIsInQiOiJxa2V5c19vayIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.f0Jpe1KZGqhrGFEDrjIxu2fV3mg\n",
+   "raw": {
+    "c_gen": 3,
+    "l": "a",
+    "m_gen": 3,
+    "mf": "a",
+    "q_gen": 3,
+    "qf": "a",
+    "seq": 3,
+    "t": "qkeys_ok",
+    "ts": 1700000000
+   }
+  },
+  "qmem": {
+   "line": "GL1:eyJsIjoiYSIsImciOjQsIm1lbWJlcnMiOlsiYSIsImIiLCJhMSIsImEyIl0sInQiOiJxbWVtIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.CTcltlMRtZ6GvFqpJhc-hd9cYO4\n",
+   "raw": {
+    "g": 4,
+    "l": "a",
+    "members": [
+     "a",
+     "b",
+     "a1",
+     "a2"
+    ],
+    "seq": 3,
+    "t": "qmem",
+    "ts": 1700000000
+   }
+  },
+  "qmem_ok": {
+   "line": "GL1:eyJsIjoiYSIsImciOjQsInQiOiJxbWVtX29rIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.4HhDp-h8Ja8BICHMa7MmwOBES50\n",
+   "raw": {
+    "g": 4,
+    "l": "a",
+    "seq": 3,
+    "t": "qmem_ok",
+    "ts": 1700000000
+   }
+  },
+  "qpause": {
+   "line": "GL1:eyJsIjoiYSIsInVudGlsIjoiYSIsImR1ciI6MywidCI6InFwYXVzZSIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.3fljRUNwWmnq_mjhgQwgHB9MEs8\n",
+   "raw": {
+    "dur": 3,
+    "l": "a",
+    "seq": 3,
+    "t": "qpause",
+    "ts": 1700000000,
+    "until": "a"
+   }
+  },
+  "qprobe": {
+   "line": "GL1:eyJsIjoiYSIsImciOjMsImNvbmYiOiJhIiwidCI6InFwcm9iZSIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.F-nQGFGTtAbDUObc74-BO6h9va4\n",
+   "raw": {
+    "conf": "a",
+    "g": 3,
+    "l": "a",
+    "seq": 3,
+    "t": "qprobe",
+    "ts": 1700000000
+   }
+  },
+  "qstate": {
+   "line": "GL1:eyJsIjoiYSIsImUiOjMsImhvbGRlciI6ImEiLCJyIjoiYSIsInQiOiJxc3RhdGUiLCJzZXEiOjMsInRzIjoxNzAwMDAwMDAwLCJfIjoiICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.R9pCG1R7IcqVHOCVGdGtPN6zZpE\n",
+   "raw": {
+    "e": 3,
+    "holder": "a",
+    "l": "a",
+    "r": "a",
+    "seq": 3,
+    "t": "qstate",
+    "ts": 1700000000
+   }
+  },
+  "qview": {
+   "line": "GL1:eyJsIjoiYSIsImciOjQsInciOiJzZWUiLCJzaW5jZSI6IjIwMjMtMTEtMTRUMjI6MTM6MjArMDM6MDAiLCJlIjoxMiwiaSI6e30sInQiOiJxdmlldyIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.Xx9OJ1gfEuNAYauVl7OPj1ecdkw\n",
+   "raw": {
+    "e": 12,
+    "g": 4,
+    "i": {},
+    "l": "a",
+    "seq": 3,
+    "since": "2023-11-14T22:13:20+03:00",
+    "t": "qview",
+    "ts": 1700000000,
+    "w": "see"
+   }
+  },
+  "slots": {
+   "line": "GL1:eyJzbG90cyI6W3sic2xvdCI6MSwicHViIjoiUkZWTlRWa3RWMGxTUlMxYVQwNUZMVkJWUWt4SlF5MUxSVmt0TXpKQ0lTRT0iLCJwc2siOiJSRlZOVFZrdFYwbFNSUzFTVTFZdFVGSkZVMGhCVWtWRUxUTXlRaUVoSVNFPSJ9XSwidCI6InNsb3RzIiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.-GCxEVyGucshD-6ctsahTCS75Es\n",
+   "raw": {
+    "seq": 3,
+    "slots": [
+     {
+      "psk": "RFVNTVktV0lSRS1SU1YtUFJFU0hBUkVELTMyQiEhISE=",
+      "pub": "RFVNTVktV0lSRS1aT05FLVBVQkxJQy1LRVktMzJCISE=",
+      "slot": 1
+     }
+    ],
+    "t": "slots",
+    "ts": 1700000000
+   }
+  },
+  "slots_ok": {
+   "line": "GL1:eyJzbG90cyI6W10sInQiOiJzbG90c19vayIsInNlcSI6MywidHMiOjE3MDAwMDAwMDAsIl8iOiIgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.OeMnG3_DdW-TnHtI_r75gtWkOws\n",
+   "raw": {
+    "seq": 3,
+    "slots": [],
+    "t": "slots_ok",
+    "ts": 1700000000
+   }
+  }
+ },
+ "spec": {
+  "hello": {
+   "fields": {
+    "nonce": [
+     "str",
+     32
+    ],
+    "seen": [
+     "str",
+     253
+    ]
+   },
+   "from": "acceptor",
+   "optional": [
+    "seen"
+   ]
+  },
+  "ping": {
+   "fields": {
+    "n": [
+     "str",
+     32
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "pong": {
+   "fields": {
+    "n": [
+     "str",
+     32
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "qkeys": {
+   "fields": {
+    "c_gen": [
+     "int",
+     null
+    ],
+    "cbox": [
+     "str",
+     256
+    ],
+    "cy": [
+     "str",
+     64
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "m_gen": [
+     "int",
+     null
+    ],
+    "mf": [
+     "str",
+     16
+    ],
+    "q_gen": [
+     "int",
+     null
+    ],
+    "qbox": [
+     "str",
+     256
+    ],
+    "qf": [
+     "str",
+     16
+    ],
+    "thr": [
+     "int",
+     null
+    ],
+    "x": [
+     "int",
+     null
+    ],
+    "y": [
+     "str",
+     64
+    ]
+   },
+   "from": "both",
+   "optional": [
+    "mf",
+    "q_gen",
+    "qbox",
+    "qf",
+    "thr",
+    "y"
+   ]
+  },
+  "qkeys_ok": {
+   "fields": {
+    "c_gen": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "m_gen": [
+     "int",
+     null
+    ],
+    "mf": [
+     "str",
+     16
+    ],
+    "q_gen": [
+     "int",
+     null
+    ],
+    "qf": [
+     "str",
+     16
+    ]
+   },
+   "from": "both",
+   "optional": [
+    "mf",
+    "qf"
+   ]
+  },
+  "qmem": {
+   "fields": {
+    "g": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "members": [
+     "list",
+     64
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "qmem_ok": {
+   "fields": {
+    "g": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "qpause": {
+   "fields": {
+    "dur": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "until": [
+     "str",
+     32
+    ]
+   },
+   "from": "both",
+   "optional": [
+    "dur"
+   ]
+  },
+  "qprobe": {
+   "fields": {
+    "conf": [
+     "str",
+     4096
+    ],
+    "g": [
+     "int",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "qstate": {
+   "fields": {
+    "e": [
+     "int",
+     null
+    ],
+    "holder": [
+     "str",
+     8
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "r": [
+     "str",
+     8
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "qview": {
+   "fields": {
+    "e": [
+     "int",
+     null
+    ],
+    "g": [
+     "int",
+     null
+    ],
+    "i": [
+     "dict",
+     null
+    ],
+    "l": [
+     "str",
+     1
+    ],
+    "since": [
+     "str",
+     32
+    ],
+    "w": [
+     "str",
+     8
+    ]
+   },
+   "from": "both",
+   "optional": [
+    "i"
+   ]
+  },
+  "slots": {
+   "fields": {
+    "slots": [
+     "list",
+     64
+    ]
+   },
+   "from": "both",
+   "optional": []
+  },
+  "slots_ok": {
+   "fields": {
+    "slots": [
+     "list",
+     64
+    ]
+   },
+   "from": "both",
+   "optional": []
+  }
+ }
+}

@@ -33,7 +33,7 @@ import types
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import pairproto, timeutil
 
 from tests.integration import _reserve_common as rc

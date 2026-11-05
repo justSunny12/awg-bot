@@ -33,7 +33,7 @@ import types
 import pytest
 
 from awgbot.bot.texts.reserve.section import card_text
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import openproc
 from awgbot.infra import rsvzone
 from awgbot.util import pairproto

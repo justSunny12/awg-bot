@@ -7,7 +7,7 @@ import socket
 import time
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 
 from . import base

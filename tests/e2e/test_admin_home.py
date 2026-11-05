@@ -23,7 +23,7 @@ from aiogram.filters import CommandObject
 
 from awgbot.bot import texts
 from awgbot.bot.handlers import admin as ah
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 from tests.conftest import FakeMessage, FakeState
 
@@ -53,7 +53,7 @@ async def test_periodic_check_records_the_found_version_even_when_muted(services
     который пишет периодическая проверка (update_scan), а не из тега
     уведомления: он пишется и при выключенных уведомлениях. Нечего ставить —
     ключ пуст, и строка уходит."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.1.0")    # цель новее установленной
     monkeypatch.setattr(services, "update_next", lambda: SimpleNamespace(tag="v3.2.0"))
     monkeypatch.setattr(services, "updates_muted", lambda: True)

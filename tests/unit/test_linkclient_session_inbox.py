@@ -187,7 +187,7 @@ async def test_cancelling_the_session_task_does_not_wait_for_a_slow_document(vps
 async def test_stop_during_the_end_of_session_drain_does_not_wait_either(vps, monkeypatch):
     """ВПС закрыл сессию, пока документ применяется: конец сессии дорабатывает
     очередь (ответ — по ней); остановка клиента в этот момент очередь бросает."""
-    monkeypatch.setattr("awgbot.core.config.ROLE", "gateway")
+    monkeypatch.setattr("awgbot.common.config.ROLE", "gateway")
     agent = _SlowAgent()
     conn = _Conn([_reply(KEY, "role", {"active": True}), _reply(KEY, "cfg", {"gen": 7}, seq=2, first=False)])
     vps.sessions.append(conn)
@@ -237,7 +237,7 @@ async def test_a_handler_removed_alone_does_not_cancel_the_session(gateway_role,
     assert not session.cancelled()
 
 async def test_stop_does_not_wait_for_a_slow_document(vps, monkeypatch):
-    monkeypatch.setattr("awgbot.core.config.ROLE", "gateway")
+    monkeypatch.setattr("awgbot.common.config.ROLE", "gateway")
     agent = _SlowAgent()
     conn = _session(vps, ("cfg", {"gen": 7}))
     client = linkclient.LinkClient(agent)

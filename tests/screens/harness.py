@@ -54,7 +54,8 @@ from aiogram.types import (CallbackQuery, Chat, InlineKeyboardMarkup, Message, R
 from awgbot.bot import paging
 from awgbot.bot.handlers import common
 from awgbot.bot.routers import make_dispatcher
-from awgbot.core import access_cache, config, settings
+from awgbot.agent import access_cache
+from awgbot.common import config, settings
 from tests.conftest import _REPO_CONF
 from tests.screens import base
 

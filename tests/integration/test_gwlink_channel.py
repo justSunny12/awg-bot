@@ -20,7 +20,7 @@ import socket
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwsnapshot
 from awgbot.domain.channelstate import ChannelState
 from awgbot.runtime import linkserver

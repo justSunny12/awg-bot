@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import gwlink
 
 from .common import SERVER_CAPS, log

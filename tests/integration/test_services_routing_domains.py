@@ -6,7 +6,7 @@
 """
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.integration._services_routing_common import _device, _routing_all, _srcset
 
@@ -51,7 +51,7 @@ def test_denylist_blocks_own_infrastructure(services, make_active_client, monkey
 
 
 def test_limit_is_enforced(services, make_active_client, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     monkeypatch.setattr(settings, "get",
                         lambda key, default=None: 2 if "user_domains_max" in key else default)
     c = make_active_client()
@@ -148,7 +148,7 @@ def test_hot_switch_off_wins_over_a_healthy_gateway(services, fake_routing, monk
     """Реконсиляция и тик живости уже однажды разошлись во мнениях и спорили за
     рубильник: один снимал политику, другой немедленно возвращал. Условие «фича
     выключена» обязано перевешивать любой вердикт зонда."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     fake_routing.probe = "ok"
     for _ in range(services._RT_UP_STREAK):
         services.routing_liveness_tick()

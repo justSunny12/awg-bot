@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     what = (args[0] if args else "").strip() or "обновление"
     verb = ACTS.get(what, "продолжить")
     try:
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.infra.db import Database
         db = Database(str(config.DATA_DIR / "bot.db"))
     except Exception as e:                                # noqa: BLE001 — базы нет: не занят

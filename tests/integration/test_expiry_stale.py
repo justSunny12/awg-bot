@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import config
-from awgbot.core.blocks import ClientBlock
+from awgbot.common import config
+from awgbot.agent.blocks import ClientBlock
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.integration

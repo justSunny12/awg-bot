@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 
 pytestmark = pytest.mark.unit
 
@@ -212,7 +212,7 @@ def test_no_section_no_writes(tmp_path):
 def test_the_move_shim_is_still_needed():
     """Сторож снятия: перенос держат, пока UPDATE_FROM ниже 4.2.0 (хосты 4.0/4.1 прыгают сюда
     напрямую), копию и повторный перенос — пока COMPAT_FLOOR ниже 4.2.0 (откат, бэкапы)."""
-    from awgbot.core import compat
+    from awgbot.common import compat
     if not settings._MOVED_SECTIONS:
         return
     v = lambda raw: tuple(int(x) for x in raw.split(".")[:3])      # noqa: E731

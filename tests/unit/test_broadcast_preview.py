@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from awgbot.bot.texts import broadcast as tb
-from awgbot.core import config
+from awgbot.common import config
 
 pytestmark = pytest.mark.unit
 

@@ -23,7 +23,7 @@ import logging
 import threading
 from dataclasses import dataclass, field
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import updates
 from awgbot.util import timeutil
 

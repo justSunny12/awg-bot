@@ -213,7 +213,7 @@ def test_the_quarantine_is_lifted_only_by_the_end_of_pairing(tmp_path):
 def test_the_agent_finishes_with_the_mark(tmp_path, monkeypatch):
     """join_finish (агент после кода) передаёт JOIN_FINISH=1 — иначе карантин
     не снялся бы никогда."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra.gwguard import join as gj
     link = tmp_path / "awglink.conf"; link.write_text(_link_conf(), encoding="utf-8")
     monkeypatch.setattr(config, "GW_LINK_CONF", str(link))
@@ -227,7 +227,7 @@ def test_no_text_sends_the_human_to_a_configuration_file(monkeypatch, tmp_path):
     """flow-8: файла первого применения больше нет — ни подсказка старта, ни
     диалоги, ни терминал не отправляют к нему; новое устройство — командой."""
     from awgbot.bot.texts.routing.dialogs import GATEWAY_KEYS_PICK
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime import preflight
     from tools.snapshot import ON_GATEWAY
     monkeypatch.setattr(config, "GW_LINK_CONF", str(tmp_path / "нет.conf"))

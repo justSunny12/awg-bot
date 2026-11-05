@@ -6,8 +6,8 @@ import html
 import json
 import socket
 import time
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.domain.services import Notification
 from awgbot.domain.gwchecks import CHECK_GROUPS_SOFT

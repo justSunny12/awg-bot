@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.types import Notification
 from awgbot.util import pairproto, rsvjrn, timeutil
 
@@ -277,7 +277,7 @@ class ReserveSessionMixin:
                 fields["peer_admin_id"] = new_admin
                 self.rsv_update("rsv_peer_admin", admin_id=new_admin, opened=False, bound_at=timeutil.now_iso())
                 try:
-                    from awgbot.core import access_cache
+                    from awgbot.agent import access_cache
                     access_cache.invalidate_all()
                 except Exception:                         # noqa: BLE001
                     pass

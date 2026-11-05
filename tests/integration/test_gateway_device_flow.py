@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from awgbot.core import config, settings
-from awgbot.core.blocks import DeviceBlock
+from awgbot.common import config, settings
+from awgbot.agent.blocks import DeviceBlock
 from awgbot.domain.services import ServiceError
 from awgbot.util import gwsign
 

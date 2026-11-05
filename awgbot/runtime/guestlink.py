@@ -223,7 +223,8 @@ async def _one(services, act: tuple) -> None:
         body = dict(act[2] if len(act) > 2 else {})
         if lc is not None and getattr(lc, "_writer", None) is not None:
             if str(act[1]) == "qview":
-                await lc._send("qview", body)                 # noqa: SLF001
+                # с добивкой, как все слова канала: длина строки не выдаёт наблюдателю вид сообщения
+                await lc._send("qview", body, pad=gwlink.PAD_DELTA)   # noqa: SLF001
             else:
                 log.warning("канал конфигурации: слово «%s» серверу неизвестно — не ушло", act[1])
     elif kind == "open":
@@ -260,7 +261,7 @@ async def _one(services, act: tuple) -> None:
 
 
 async def _renew_session(*, check: bool) -> None:
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.runtime import tgsession
     if _bot is None:
         return

@@ -239,7 +239,7 @@ GUEST = dataclasses_replace(MAIN, name="guest",
 
 def current() -> BotRole:
     """Словарь роли этой установки — по config.ROLE и признаку гостя."""
-    from awgbot.core import config
+    from awgbot.common import config
     if config.ROLE == "gateway":
         return GATEWAY
     return GUEST if config.GUEST else MAIN

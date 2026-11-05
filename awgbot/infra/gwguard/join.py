@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import gwguard as pkg
 
 JOIN_TIMEOUT = 300

@@ -11,7 +11,7 @@ from awgbot.bot import texts
 from awgbot.bot.callbacks import UpdateCB
 from awgbot.bot.handlers import fleet as fleet_flow
 from awgbot.bot.texts import fleet as ft
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import updates
 from awgbot.runtime.linkserver import upd as ls_upd
 from tests.conftest import FakeCallback, FakeMessage

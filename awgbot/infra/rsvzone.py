@@ -31,7 +31,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import scriptrun, systemd
 from awgbot.util import fsatomic, jsonfile, kvfile
 
@@ -209,7 +209,7 @@ def _zone_pool() -> str:
     IPv6) скрипту не передаётся — строка в журнал один раз на значение и умолчание:
     иначе план молча остался бы пустым, а причина «NETMAP не встал» — ложной."""
     import ipaddress
-    from awgbot.core import settings
+    from awgbot.common import settings
     raw = str(settings.get("reserve.zone_pool", DEFAULT_POOL) or DEFAULT_POOL).strip()
     try:
         net = ipaddress.ip_network(raw, strict=False)
@@ -231,7 +231,7 @@ def _zone_env() -> dict:
     paths = {"RSV_ZONE": ZONE, "RSV_RUN": str(RUN_DIR), "RSV_VAR": str(VAR_DIR), "RSV_STATE_DIR": str(STATE_DIR),
              "RSV_LINKS_DIR": str(links_dir())}
     try:
-        from awgbot.core import settings
+        from awgbot.common import settings
         return {**paths, "ZONE_CIDR": str(settings.get("reserve.zone_cidr", "169.254.77.0/30") or "169.254.77.0/30"),
                 "ZONE_RF_CIDR": str(settings.get("reserve.zone_rf_cidr", "169.254.77.4/30") or "169.254.77.4/30"),
                 "ZONE_TG_CIDR": str(settings.get("reserve.zone_tg_cidr", "169.254.77.8/30") or "169.254.77.8/30"),
@@ -295,7 +295,7 @@ def zone_addr(cidr: str = "") -> str:
 def shell() -> str:
     """Зона-оболочка: пространство, таблица, стороны линков шлюзов основы из
     reserve/links/; порт гостевого канала (routing.link_channel_port) — во вход таблицы зоны."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     port = int(settings.get_int("app.routing.link_channel_port", 8787) or 8787)
     return run("shell", env={"GUEST_CHANNEL_PORT": str(port)})
 

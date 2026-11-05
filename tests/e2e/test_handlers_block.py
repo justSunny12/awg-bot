@@ -12,8 +12,8 @@ import pytest
 
 from awgbot.bot.handlers import admin as admin_h
 from awgbot.bot.callbacks import BlockCB
-from awgbot.core import config
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.common import config
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from tests.conftest import FakeCallback, FakeMessage
 
 pytestmark = pytest.mark.e2e
@@ -125,7 +125,7 @@ async def test_block_profile_with_pause_pauses_until_unblocked(services, fake_bo
     админская пауза) — ни шага ввода дней, ни выбора срока. Снятие блокировки
     закрывает паузу, срок подписки возвращается. Пауза «на 7 дней» вместо
     «до снятия» оживила бы подписку посреди блокировки."""
-    from awgbot.core.enums import PauseMode
+    from awgbot.agent.enums import PauseMode
     client = make_active_client(tg_id=7110, period_kind="year")
     dc = services.add_device(client.id, "d")
     buttons = await _pick(services, fake_bot, client.id, pause=True, notify=True)

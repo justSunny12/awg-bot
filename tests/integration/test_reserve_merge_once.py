@@ -104,7 +104,7 @@ def test_a_failed_merge_leaves_no_mark(spy, monkeypatch):
 
 def _out_dir(svc) -> str:
     import os
-    from awgbot.core import config
+    from awgbot.common import config
     return os.path.join(str(config.DATA_DIR), "reserve", "out")
 
 

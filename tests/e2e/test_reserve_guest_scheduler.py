@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.runtime.scheduler import setup_guest_scheduler, setup_scheduler
 from awgbot.runtime.scheduler.guest import GUEST_JOBS
 from tests.conftest import restore_settings
@@ -147,7 +147,7 @@ async def test_a_failing_monitor_step_does_not_stop_the_other_one(guest_sched, s
 
 async def test_the_routing_job_reconciles_and_sends_the_infra_alerts(guest_sched, services, fake_bot, monkeypatch):
     from awgbot.domain.services.types import Notification
-    from awgbot.core import config
+    from awgbot.common import config
     done = []
     monkeypatch.setattr(services, "reconcile_routing", lambda *a, **k: done.append("reconcile"))
     monkeypatch.setattr(services, "routing_infra_alerts",
@@ -171,7 +171,7 @@ async def test_a_failing_routing_job_does_not_raise_into_the_scheduler(guest_sch
 
 async def test_the_liveness_job_ticks_the_slots_and_sends_its_notes(guest_sched, services, fake_bot, monkeypatch):
     from awgbot.domain.services.types import Notification
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(services, "routing_liveness_tick",
                         lambda: [Notification(tg_id=config.ADMIN_ID, text="⚠️ РФ-доступ переключён на шлюзы «Gamma»")])
     await guest_sched.get_job("routing_liveness").func()

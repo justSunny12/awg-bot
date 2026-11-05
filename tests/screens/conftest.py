@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 from tests.conftest import restore_settings
 from tests.screens import base

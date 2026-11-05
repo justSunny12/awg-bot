@@ -1,8 +1,8 @@
 """E2E: лимиты трафика — лимит устройства, доп.квота, каскадный блок пользователя."""
 import pytest
 
-from awgbot.core.blocks import ClientBlock, DeviceBlock
-from awgbot.core import settings
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
+from awgbot.common import settings
 
 pytestmark = pytest.mark.e2e
 

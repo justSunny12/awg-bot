@@ -10,7 +10,7 @@ pytestmark = pytest.mark.integration
 
 def _iface_env(monkeypatch, services, second="awg1"):
     """Второй интерфейс задан конфигом; conf'ы обоих подменены в памяти."""
-    from awgbot.core import config as cfg
+    from awgbot.common import config as cfg
     from awgbot.infra import awg as infra_awg
     monkeypatch.setattr(cfg, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(cfg, "AWG_DIR", "/opt/awg")
@@ -28,7 +28,7 @@ def test_second_interface_does_not_orphan_its_peers(services, make_active_client
     через MISSING_SWEEPS_THRESHOLD сверок бот удаляет его сам: молча,
     необратимо и у всех сразу. Это главный риск переезда.
     """
-    from awgbot.core import config as cfg
+    from awgbot.common import config as cfg
     infra_awg = _iface_env(monkeypatch, services)
     c = make_active_client(name="c", tg_id=8100)
     dc = services.add_device(c.id, "Телефон")
@@ -59,7 +59,7 @@ def test_unreadable_interface_does_not_accumulate_misses(services, make_active_c
     Отсутствие конфига — это «не знаю», а не «пиров нет». Накапливать по нему
     пропажи значит готовить то же самое удаление, только медленнее.
     """
-    from awgbot.core import config as cfg
+    from awgbot.common import config as cfg
     infra_awg = _iface_env(monkeypatch, services)
     c = make_active_client(name="c", tg_id=8101)
     dc = services.add_device(c.id, "Телефон")
