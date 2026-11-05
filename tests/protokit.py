@@ -28,7 +28,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from awgbot.proto import hello
-from awgbot.proto.dispatch import Dispatcher, act, current_call, read
+from awgbot.proto.dispatch import Dispatcher, current_call
+from awgbot.proto.ops import act, read
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_LINE
 from awgbot.proto.transport.inproc import InProc
@@ -66,7 +67,8 @@ def _alias(tp, rng, lo, hi):
     if tp is WgKey:
         return base64.b64encode(bytes(rng.getrandbits(8) for _ in range(32))).decode()
     if tp is IfName:
-        return "".join(rng.choice(_IFCHARS) for _ in range(rng.randint(1, 15)))
+        return rng.choice(string.ascii_letters + string.digits) + "".join(     # с буквы или цифры
+            rng.choice(_IFCHARS) for _ in range(rng.randint(0, 14)))
     if tp is Actor:
         return rng.choice([
             f"telegram:{rng.randint(1, 10**12)}", "cli:root",

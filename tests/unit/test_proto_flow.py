@@ -25,7 +25,8 @@ import pytest
 from awgbot.common import log as reqlog
 from awgbot.common import timeouts
 from awgbot.proto import frame, hello
-from awgbot.proto.dispatch import Session, read
+from awgbot.proto.dispatch import Session
+from awgbot.proto.ops import read
 from awgbot.proto.errors import ApiError, RemoteError, clip
 from awgbot.proto.frame import Response
 from awgbot.proto.transport import inproc as inprocmod

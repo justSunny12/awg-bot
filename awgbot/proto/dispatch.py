@@ -27,7 +27,6 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import hashlib
-import inspect
 import json
 import itertools
 import logging
@@ -35,82 +34,22 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, ContextManager, Final, Literal, Mapping, Sequence, TypeVar, overload
+from typing import Any, Callable, ContextManager, Final, Mapping, Sequence
 
 from awgbot.common import log as reqlog
 from awgbot.common import timeouts
-from awgbot.proto import frame
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError, RemoteError, clip
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
+from awgbot.proto.ops import OpKind, kind_of, ops_of, same_signature, time_ms
 from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import SHAPES, Actor
 
 log = logging.getLogger("awgbot.proto")
 
-OpKind = Literal["read", "act"]
-F = TypeVar("F", bound=Callable[..., Any])
-_KIND_ATTR: Final = "__op_kind__"
-_TIME_ATTR: Final = "__op_time__"
 _RID_LINKS: Final = 6          # сколько звеньев цепочки запроса остаётся в журнале
-
-
-def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None) -> Any:
-    chosen = default_time if time_class is None else time_class
-    if chosen not in timeouts.CLASS_MS:
-        raise TypeError(f"класс времени {chosen!r} — один из {', '.join(timeouts.CLASS_MS)}")
-
-    def mark(target: F) -> F:
-        setattr(target, _KIND_ATTR, kind)
-        setattr(target, _TIME_ATTR, chosen)
-        return target
-    return mark(fn) if fn is not None else mark
-
-
-@overload
-def read(fn: F) -> F: ...
-@overload
-def read(*, time: str = ...) -> Callable[[F], F]: ...
-def read(fn: F | None = None, *, time: str | None = None) -> Any:      # noqa: E302
-    """Операция-чтение: состояния не меняет. `@read` или `@read(time="apply")`."""
-    return _mark("read", "read", fn, time)
-
-
-@overload
-def act(fn: F) -> F: ...
-@overload
-def act(*, time: str = ...) -> Callable[[F], F]: ...
-def act(fn: F | None = None, *, time: str | None = None) -> Any:       # noqa: E302
-    """Операция-действие: меняет состояние. `@act` (класс времени — применение)
-    или `@act(time="script")`."""
-    return _mark("act", "apply", fn, time)
-
-
-def time_ms(fn: Callable[..., Any]) -> int:
-    """Потолок времени операции по её классу, мс."""
-    return timeouts.CLASS_MS[getattr(fn, _TIME_ATTR, "read")]
-
-
-def ops_of(api: type, module: str) -> dict[str, Callable[..., Any]]:
-    """Операции класса `Api`: публичные функции с видом. Один перечень для
-    диспетчера и для заглушки клиента."""
-    found: dict[str, Callable[..., Any]] = {}
-    for name, fn in inspect.getmembers(api, inspect.isfunction):
-        if name.startswith("_"):
-            continue
-        if getattr(fn, _KIND_ATTR, None) not in ("read", "act"):
-            raise TypeError(f"{module}.{name}: у операции нет вида — @read или @act")
-        if (inspect.iscoroutinefunction(fn) or inspect.isgeneratorfunction(fn)
-                or inspect.isasyncgenfunction(fn)):
-            raise TypeError(f"{module}.{name}: операция — обычная функция: исполнитель зовёт её в потоке")
-        if not frame.valid_method(f"{module}.{name}"):
-            raise TypeError(f"{module}.{name}: такое имя кадр не пропустит")
-        found[name] = fn
-    if not found:
-        raise TypeError(f"{module}: у Api нет операций")
-    return found
 
 
 class Session:
@@ -212,20 +151,37 @@ class Dispatcher:
         return self._classes
 
     # ── регистрация ──────────────────────────────────────────────────────────
-    def add(self, module: str, api: object, *, clients: Mapping[str, frozenset[str]] | None = None) -> None:
-        """Все операции объекта `Api` модуля под именами `модуль.метод`.
-        `clients` — классы клиентов по операциям (из реестра владения);
-        операция без записи открыта только основным классам."""
+    def add(self, module: str, api: object, impl: object | None = None, *,
+            clients: Mapping[str, frozenset[str]] | None = None) -> None:
+        """Все операции модуля под именами `модуль.метод`. `api` — договор:
+        класс `Api` модуля (только сигнатуры), `impl` — объект, который их
+        исполняет: те же методы с теми же параметрами и типами, иначе сборка
+        отказывает. Одним объектом (`add("items", Items())`) — когда договор и
+        исполнение в одном классе. `clients` — классы клиентов по операциям (из
+        реестра владения); операция без записи открыта только основным классам."""
+        if isinstance(api, type):
+            if impl is None:
+                raise TypeError(f"{module}: договору нужен исполнитель")
+            contract, target = api, impl
+        else:
+            if impl is not None:
+                raise TypeError(f"{module}: договор — класс Api, исполнитель — объект")
+            contract, target = type(api), api
         grants = dict(clients or {})
-        for name, fn in ops_of(type(api), module).items():
+        for name, fn in ops_of(contract, module).items():
             op_name = f"{module}.{name}"
             if op_name in self._ops:
                 raise TypeError(f"{op_name}: операция уже есть")
+            bound = getattr(target, name, None)
+            if not callable(bound):
+                raise TypeError(f"{op_name}: у исполнителя нет такого метода")
+            if contract is not type(target):
+                same_signature(op_name, fn, getattr(type(target), name, bound))
             allowed = grants.pop(op_name, self._primary)
             if not allowed <= self._classes:
                 raise TypeError(f"{op_name}: у исполнителя нет класса {sorted(allowed - self._classes)}")
-            self._ops[op_name] = Op(op_name, getattr(api, name), MethodCodec(fn, owner=module),
-                                    getattr(fn, _KIND_ATTR), allowed, time_ms(fn))
+            self._ops[op_name] = Op(op_name, bound, MethodCodec(fn, owner=module),
+                                    kind_of(fn), allowed, time_ms(fn))
         if grants:
             raise TypeError(f"{module}: классы заданы несуществующим операциям {sorted(grants)}")
 

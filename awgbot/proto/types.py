@@ -28,7 +28,7 @@ IfName = NewType("IfName", str)      # имя сетевого интерфей�
 Actor = NewType("Actor", str)        # кто действует: telegram:<id>, cli:root, apikey:<id>, guest:<сторона>, system:<модуль>
 Fd = NewType("Fd", int)              # открытый файловый дескриптор: только аргументом метода или ответом целиком
 
-_IFNAME = re.compile(r"[A-Za-z0-9_.\-]{1,15}")
+_IFNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}")       # с буквы или цифры: имя уходит аргументом команды
 _ACTOR = re.compile(r"telegram:[1-9][0-9]{0,18}|cli:root|apikey:[a-z0-9]{1,32}|guest:[a-z0-9][a-z0-9_-]{0,31}"
                     r"|system:[a-z][a-z0-9_.]{0,63}")
 
@@ -110,6 +110,14 @@ class Max:
 class Min:
     """Предел снизу: длина строки и набора, значение числа."""
     n: int
+
+
+@dataclass(frozen=True)
+class Applied:
+    """Ответ команды, несущей полный образ ресурса: изменился ли хост и какое
+    поколение образа теперь принято."""
+    changed: bool
+    gen: int
 
 
 T = TypeVar("T")

@@ -266,7 +266,8 @@ def test_refusal_path_points_to_the_exact_place(wire, path):
     (Port, [1, 22, 65535], [0, 65536, -1, True, "22"]),
     (WgKey, ["A" * 43 + "=", "qwertyuiopasdfghjklzxcvbnm1234567890ABCDEFE="],
      ["A" * 43, "A" * 44, "!" * 43 + "=", "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB"]),
-    (IfName, ["awg0", "eth0.100", "wg-gw_1", "a" * 15], ["", "a" * 16, "eth 0", "awg/0", "awg:0"]),
+    (IfName, ["awg0", "eth0.100", "wg-gw_1", "a" * 15, "0a"],
+     ["", "a" * 16, "eth 0", "awg/0", "awg:0", "-awg0", "--help", ".awg", "_awg"]),   # имя уходит аргументом команды
     (Actor, ["telegram:1", f"telegram:{2 ** 63 - 1}", "cli:root", "apikey:abc123", "system:reserve.quorum"],
      ["telegram:0", "telegram:01", f"telegram:{2 ** 63}", "telegram:" + "9" * 19, "telegram:" + "9" * 20,
       "cli:user", "apikey:ABC", "system:", "bot:1", "", "telegram:1 "]),
@@ -691,7 +692,8 @@ def test_dispatcher_refuses_big_result_and_big_argument_without_declared_limit()
     """Сквозь диспетчер: операция без объявленного предела, вернувшая большую
     строку, — клиенту `internal{result_signature}`, а не строка, валящая провод;
     большая строка аргументом — `invalid{above_max}`, и метод не исполнен."""
-    from awgbot.proto.dispatch import Dispatcher, Session, act, read
+    from awgbot.proto.dispatch import Dispatcher, Session
+    from awgbot.proto.ops import act, read
     from awgbot.proto.frame import Meta, Request
 
     class Texts:

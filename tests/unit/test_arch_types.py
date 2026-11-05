@@ -156,7 +156,7 @@ def api_problems(module: ModuleType) -> list[str]:
             out.append(f"{label}: операция — генератор; ответ операции — значение, не поток")
             continue
         if getattr(fn, "__op_kind__", None) not in ("read", "act"):
-            out.append(f"{label}: нет вида — пометь @read или @act (awgbot.proto.dispatch)")
+            out.append(f"{label}: нет вида — пометь @read или @act (awgbot.proto.ops)")
             continue
         try:
             codec = MethodCodec(fn, owner=module.__name__)
@@ -196,7 +196,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 from typing import Annotated, Literal
-from awgbot.proto.dispatch import act, read
+from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes, Fd, Max, Min, Moment, Net4, Page, Port, WgKey
 
 

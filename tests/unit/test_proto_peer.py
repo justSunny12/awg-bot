@@ -23,7 +23,8 @@ import pytest
 from awgbot.common import timeouts
 from awgbot.proto import hello
 from awgbot.proto.client import remote
-from awgbot.proto.dispatch import Dispatcher, read
+from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.ops import read
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import MAX_LINE
 from awgbot.proto.transport import peer as peermod

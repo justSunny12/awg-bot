@@ -16,7 +16,7 @@ import pytest
 from awgbot.common import timeouts
 
 from awgbot.proto.client import options, remote
-from awgbot.proto.dispatch import read
+from awgbot.proto.ops import read
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.types import Page

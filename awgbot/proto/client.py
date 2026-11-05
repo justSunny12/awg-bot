@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterator, TypeVar, cast
 
 from awgbot.proto.codec import MethodCodec
-from awgbot.proto.dispatch import ops_of, time_ms
+from awgbot.proto.ops import ops_of, time_ms
 from awgbot.proto.errors import PATH_MAX, ApiError, RemoteError, clip
 from awgbot.proto.transport.base import Caller
 from awgbot.proto.transport.fds import close_all

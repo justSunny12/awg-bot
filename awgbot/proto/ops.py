@@ -1,0 +1,95 @@
+"""ops.py — операция договора: вид, класс времени, перечень операций класса `Api`.
+
+Договор модуля (`api.py`) помечает каждый метод `@read` или `@act` — отсюда
+диспетчер берёт вид операции и её потолок времени, а заглушка клиента —
+потолок вызова по умолчанию. Модуль лёгкий: договору нужен только он и типы,
+ни транспорта, ни диспетчера за ним не тянется.
+"""
+from __future__ import annotations
+
+import inspect
+import typing
+from typing import Any, Callable, Final, Literal, TypeVar, overload
+
+from awgbot.common import timeouts
+from awgbot.proto import frame
+
+OpKind = Literal["read", "act"]
+F = TypeVar("F", bound=Callable[..., Any])
+_KIND_ATTR: Final = "__op_kind__"
+_TIME_ATTR: Final = "__op_time__"
+
+
+def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None) -> Any:
+    chosen = default_time if time_class is None else time_class
+    if chosen not in timeouts.CLASS_MS:
+        raise TypeError(f"класс времени {chosen!r} — один из {', '.join(timeouts.CLASS_MS)}")
+
+    def mark(target: F) -> F:
+        setattr(target, _KIND_ATTR, kind)
+        setattr(target, _TIME_ATTR, chosen)
+        return target
+    return mark(fn) if fn is not None else mark
+
+
+@overload
+def read(fn: F) -> F: ...
+@overload
+def read(*, time: str = ...) -> Callable[[F], F]: ...
+def read(fn: F | None = None, *, time: str | None = None) -> Any:      # noqa: E302
+    """Операция-чтение: состояния не меняет. `@read` или `@read(time="apply")`."""
+    return _mark("read", "read", fn, time)
+
+
+@overload
+def act(fn: F) -> F: ...
+@overload
+def act(*, time: str = ...) -> Callable[[F], F]: ...
+def act(fn: F | None = None, *, time: str | None = None) -> Any:       # noqa: E302
+    """Операция-действие: меняет состояние. `@act` (класс времени — применение)
+    или `@act(time="script")`."""
+    return _mark("act", "apply", fn, time)
+
+
+def time_ms(fn: Callable[..., Any]) -> int:
+    """Потолок времени операции по её классу, мс."""
+    return timeouts.CLASS_MS[getattr(fn, _TIME_ATTR, "read")]
+
+
+def ops_of(api: type, module: str) -> dict[str, Callable[..., Any]]:
+    """Операции класса `Api`: публичные функции с видом. Один перечень для
+    диспетчера и для заглушки клиента."""
+    found: dict[str, Callable[..., Any]] = {}
+    for name, fn in inspect.getmembers(api, inspect.isfunction):
+        if name.startswith("_"):
+            continue
+        if getattr(fn, _KIND_ATTR, None) not in ("read", "act"):
+            raise TypeError(f"{module}.{name}: у операции нет вида — @read или @act")
+        if (inspect.iscoroutinefunction(fn) or inspect.isgeneratorfunction(fn)
+                or inspect.isasyncgenfunction(fn)):
+            raise TypeError(f"{module}.{name}: операция — обычная функция: исполнитель зовёт её в потоке")
+        if not frame.valid_method(f"{module}.{name}"):
+            raise TypeError(f"{module}.{name}: такое имя кадр не пропустит")
+        found[name] = fn
+    if not found:
+        raise TypeError(f"{module}: у Api нет операций")
+    return found
+
+
+def kind_of(fn: Callable[..., Any]) -> OpKind:
+    """Вид операции, помеченной `@read` или `@act`."""
+    kind: OpKind = getattr(fn, _KIND_ATTR)
+    return kind
+
+
+def same_signature(op: str, contract: Callable[..., Any], impl: Callable[..., Any]) -> None:
+    """Исполнитель обязан принимать и возвращать ровно то, что обещает договор:
+    кодек строится по договору, а зовётся исполнитель."""
+    try:
+        want, got = inspect.signature(contract), inspect.signature(impl)
+        want_types, got_types = typing.get_type_hints(contract), typing.get_type_hints(impl)
+    except (TypeError, ValueError, NameError) as e:
+        raise TypeError(f"{op}: сигнатура исполнителя не читается: {e}") from None
+    if [(p.name, p.kind, p.default) for p in want.parameters.values()] != \
+            [(p.name, p.kind, p.default) for p in got.parameters.values()] or want_types != got_types:
+        raise TypeError(f"{op}: исполнитель не по договору — {got} вместо {want}")

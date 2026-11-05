@@ -18,7 +18,8 @@ import pytest
 
 from awgbot.proto import hello
 from awgbot.proto.codec import SchemaError
-from awgbot.proto.dispatch import Dispatcher, Session, act, current_call, ops_of, read
+from awgbot.proto.dispatch import Dispatcher, Session, current_call
+from awgbot.proto.ops import act, ops_of, read
 from awgbot.proto.idem import MemoryIdem, Outcome
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Meta, Request

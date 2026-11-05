@@ -19,7 +19,8 @@ import time
 import pytest
 
 from awgbot.common import timeouts
-from awgbot.proto.dispatch import Dispatcher, read
+from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.ops import read
 from awgbot.proto.errors import ApiError
 from awgbot.proto.transport.local import UnixServer, connect_unix
 from tests.protokit import bye, BOT_ACTOR, SHARES, make_dispatcher, sock_dir

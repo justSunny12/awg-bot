@@ -11,7 +11,7 @@ import threading
 import pytest
 
 from awgbot.common import log as reqlog
-from awgbot.proto.dispatch import read
+from awgbot.proto.ops import read
 from awgbot.proto.transport.inproc import InProc
 from tests.protokit import make_dispatcher
 

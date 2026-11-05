@@ -22,7 +22,8 @@ from awgbot.common import log as reqlog
 from awgbot.common import timeouts
 from awgbot.proto import frame
 from awgbot.proto.client import options, remote
-from awgbot.proto.dispatch import Dispatcher, Session, act, read, time_ms
+from awgbot.proto.dispatch import Dispatcher, Session
+from awgbot.proto.ops import act, read, time_ms
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.frame import Meta, Request
 from awgbot.proto.transport.inproc import InProc
