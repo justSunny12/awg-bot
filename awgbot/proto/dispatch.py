@@ -143,8 +143,10 @@ class MemoryIdem:
 
 Authorize = Callable[[Session, str | None, Op], None]
 OnAct = Callable[[Call, Mapping[str, Any], Outcome], None]
-# отказы, после которых повтор с тем же ключом должен исполниться заново
-_NOT_KEPT: Final = frozenset({"busy", "unavailable", "timeout", "internal"})
+# Под ключом хранится только исход исполненного действия: успех и предметный
+# отказ `failed`. Любой другой отказ метода (занято, устарело, нет соседа,
+# потолок, сбой) значит «не исполнено» — повтор с тем же ключом идёт заново.
+_KEPT_ERRORS: Final = frozenset({"failed"})
 
 
 class Dispatcher:
@@ -294,7 +296,7 @@ class Dispatcher:
         finally:
             _call.reset(token)
         if key is not None:
-            if outcome.error is not None and outcome.error.name in _NOT_KEPT or out_fds:
+            if outcome.error is not None and outcome.error.name not in _KEPT_ERRORS or out_fds:
                 self._idem.drop(key)                             # дескриптор второй раз не отдать — исход не храним
             else:
                 self._idem.finish(key, outcome)

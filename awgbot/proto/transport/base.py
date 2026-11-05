@@ -84,6 +84,7 @@ class Peer:
                         return
                     continue
                 if isinstance(msg, list):
+                    self._drop_fds(sum(m.meta.fds if isinstance(m, Request) else m.fds for m in msg))
                     if not all(isinstance(m, Request) for m in msg):
                         await self._send(Response(None, error=ApiError("frame", {"why": "ответ в пачке"})))
                         continue
@@ -94,13 +95,27 @@ class Peer:
                     try:
                         fds = self._link.take_fds(msg.meta.fds)
                     except ApiError as e:
+                        self._drop_fds(msg.meta.fds)             # заявлено больше, чем пришло: пришедшие — долой
                         await self._send(Response(msg.id, error=e))
                         continue
                     self._spawn(self._serve_one(msg, fds))
-        except (OSError, ApiError) as e:
+        except ApiError as e:                                    # потолок строки или очереди дескрипторов
+            log.warning("соединение %s закрыто: %s %r", self._session.client, e.name, e.data)
+            await self._send(Response(None, error=e))
+        except OSError as e:
             log.info("соединение %s закрыто: %s", self._session.client, e)
         finally:
             self._shutdown()
+
+    def _drop_fds(self, declared: int) -> None:
+        """Дескрипторы, которые сообщение заявило, а взять их некому (пачка,
+        нехватка): снять с очереди и закрыть, чтобы они не достались следующему."""
+        while declared > 0:
+            try:
+                close_all(self._link.take_fds(1))
+            except ApiError:
+                return
+            declared -= 1
 
     def _answer(self, resp: Response) -> None:
         try:
@@ -131,6 +146,8 @@ class Peer:
         if resp is not None:
             await self._send(resp, out_fds)
         close_all(out_fds)                                       # владение ушло с сообщением
+        if req.method == "hello" and resp is not None and resp.error is not None and resp.error.name == "version":
+            self._shutdown()                                     # части разных поставок: сессии нет
 
     async def _serve_batch(self, reqs: list[Request]) -> None:
         if self._dispatcher is None:
