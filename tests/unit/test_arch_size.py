@@ -1,0 +1,107 @@
+"""Сторож размера: файл пакета awgbot не длиннее 500 строк.
+
+Порог — сигнал, что у файла больше одной ответственности и его пора делить на
+модули пакета. Что длиннее сегодня, записано в tests/fixtures/arch_size_legacy.txt
+(«путь число_строк»); список только убывает: записанный файл не растёт больше
+своего числа, а поделённый (≤ 500) или исчезнувший — уходит из списка. Новые
+части (proto, render, core, каркас agent, common/log.py, common/timeouts.py) в
+список не попадают никогда.
+
+Цена ошибки: без порога переезд по модулям снова копит файлы на тысячи строк,
+где ресурс одного модуля пишут три соседа и никакой сторож владения этого уже
+не различит; запись в списке без проверки роста превращается в разрешение.
+"""
+from __future__ import annotations
+
+import pytest
+
+from tests.archkit import PKG, ROOT
+
+pytestmark = pytest.mark.unit
+
+LIMIT = 500
+LEGACY = ROOT / "tests" / "fixtures" / "arch_size_legacy.txt"
+# пути от корня репозитория: каталог — всё внутри, файл — он сам
+NEW = ("awgbot/proto/", "awgbot/render/", "awgbot/core/", "awgbot/agent/__init__.py",
+       "awgbot/common/log.py", "awgbot/common/timeouts.py")
+
+
+def _lines(text: str) -> int:
+    return len(text.splitlines())
+
+
+def _sizes() -> dict[str, int]:
+    return {str(p.relative_to(ROOT)): _lines(p.read_text(encoding="utf-8"))
+            for p in sorted(PKG.rglob("*.py")) if "__pycache__" not in p.parts}
+
+
+def _legacy() -> dict[str, int]:
+    out: dict[str, int] = {}
+    for ln in LEGACY.read_text(encoding="utf-8").splitlines():
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        path, _, n = ln.rpartition(" ")
+        assert path and n.isdigit(), f"строка списка размера не по форме «путь число»: {ln!r}"
+        assert path not in out, f"повтор в списке размера: {path}"
+        out[path] = int(n)
+    return out
+
+
+def _is_new(path: str) -> bool:
+    return any(path.startswith(n) if n.endswith("/") else path == n for n in NEW)
+
+
+def overgrown(sizes: dict[str, int], legacy: dict[str, int]) -> list[str]:
+    """Нарушения: длинный файл вне списка и файл, выросший сверх записанного."""
+    out = []
+    for path, n in sorted(sizes.items()):
+        if n <= LIMIT:
+            continue
+        if path not in legacy:
+            out.append(f"{path}: {n} строк > {LIMIT} — подели на модули пакета")
+        elif n > legacy[path]:
+            out.append(f"{path}: {n} строк, записано {legacy[path]} — файл из списка не растёт, "
+                       "новое — в отдельный модуль")
+    return out
+
+
+def stale(sizes: dict[str, int], legacy: dict[str, int]) -> list[str]:
+    """Строки списка, которым больше нечего прикрывать."""
+    return [f"{path}: {'нет файла' if path not in sizes else f'{sizes[path]} строк'} — убери строку"
+            for path in sorted(legacy) if sizes.get(path, 0) <= LIMIT]
+
+
+def test_no_file_is_longer_than_the_limit_outside_the_list():
+    bad = overgrown(_sizes(), _legacy())
+    assert not bad, "файлы длиннее порога:\n" + "\n".join(bad)
+
+
+def test_every_size_legacy_line_still_covers_a_long_file():
+    """Поделённый или исчезнувший файл уходит из списка — иначе запись позволит
+    ему же снова вырасти до прежнего числа незаметно."""
+    bad = stale(_sizes(), _legacy())
+    assert not bad, "в tests/fixtures/arch_size_legacy.txt лишние строки:\n" + "\n".join(bad)
+
+
+def test_the_size_list_is_sorted():
+    paths = list(_legacy())
+    assert paths == sorted(paths), "список размера не отсортирован по пути — отсортируй (sort)"
+
+
+def test_new_parts_are_never_in_the_size_list():
+    """Новые части начинаются с порога: исключение для них — не наследие, а долг."""
+    hidden = [p for p in _legacy() if _is_new(p)]
+    assert not hidden, "новые части не попадают в список размера — подели файл:\n" + "\n".join(hidden)
+    present = {p for p in _sizes() if _is_new(p)}
+    assert any(p.startswith("awgbot/proto/") for p in present), "проверке нечего сторожить: нет awgbot/proto"
+
+
+def test_the_guard_sees_growth_new_long_files_and_stale_lines():
+    """Сторож сторожа на подставных размерах."""
+    legacy = {"a.py": 600, "gone.py": 700, "split.py": 550}
+    sizes = {"a.py": 601, "b.py": 501, "c.py": 500, "split.py": 120}
+    assert [s.split(":")[0] for s in overgrown(sizes, legacy)] == ["a.py", "b.py"]
+    assert overgrown({"a.py": 600}, legacy) == [], "ровно записанное число — не рост"
+    assert overgrown({"a.py": 580}, legacy) == [], "файл из списка вправе укорачиваться"
+    assert [s.split(":")[0] for s in stale(sizes, legacy)] == ["gone.py", "split.py"]
+    assert _lines("a\nb\n") == 2 and _lines("a\nb") == 2, "последняя строка без перевода — тоже строка"

@@ -1,0 +1,165 @@
+"""Сторож каркаса трёх частей: пакеты на месте, реестр владения читается,
+точка входа не запускает то, чего ещё нет, прежний путь `awgbot.core.*` пуст.
+
+Что проверяется:
+- пакеты core, agent, render, proto, common существуют и описаны в `__init__.py`;
+- в awgbot/core пока только `__init__.py` и маяк `compat.py` — часть,
+  работающая от root, наполняется своим этапом, а не случайным переносом;
+- `owners.toml` загружается, владелец каждой записи — существующий модуль своей
+  части (`agent.reserve` → awgbot/agent/reserve);
+- `python -m awgbot <часть>` пока отказывает кодом 2 и ничего не создаёт, без
+  части — прежний старт;
+- `awgbot.core.config` и прочие прежние модули ушли, и их никто не импортирует
+  (кроме маяка `awgbot.core.compat`).
+
+Цена ошибки: юнит части, запущенный раньше срока, поднял бы полупустой процесс
+от root рядом с живым ботом; импорт прежнего `awgbot.core.config` в забытом
+месте падает только при вызове — у людей на хосте, а не в прогоне; запись
+реестра на несуществующий модуль даёт сторожу владения пустое место, которому
+«разрешено» всё.
+"""
+from __future__ import annotations
+
+import ast
+import importlib.util
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.archkit import PKG, ROOT, imports, module_name
+
+pytestmark = pytest.mark.unit
+
+PARTS_PKGS = ("core", "agent", "render", "proto", "common")
+
+
+# ── пакеты ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name", PARTS_PKGS)
+def test_each_part_package_exists_and_says_what_it_is(name):
+    init = PKG / name / "__init__.py"
+    assert init.is_file(), f"нет пакета awgbot/{name}"
+    doc = ast.get_docstring(ast.parse(init.read_text(encoding="utf-8")))
+    assert doc and len(doc) >= 40, (
+        f"awgbot/{name}/__init__.py без описания: что часть делает и что ей можно импортировать")
+
+
+def test_core_holds_only_the_skeleton_and_the_beacon():
+    """В core на этапе каркаса — только описание части и маяк совместимости."""
+    found = sorted(str(p.relative_to(PKG / "core")) for p in (PKG / "core").rglob("*")
+                   if "__pycache__" not in p.parts and p.is_file())
+    assert found == ["__init__.py", "compat.py"], (
+        f"в awgbot/core лишнее {sorted(set(found) - {'__init__.py', 'compat.py'})}: "
+        "модули core появляются своим этапом")
+
+
+# ── реестр владения ─────────────────────────────────────────────────────────
+
+def missing_owners(registry, pkg: Path = PKG) -> list[str]:
+    """Записи реестра, чей владелец не существующий пакет или модуль своей части."""
+    out = []
+    for rec in registry.records:
+        path = pkg.joinpath(*rec.owner.split("."))
+        if not (path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()):
+            out.append(f'[{rec.kind}."{rec.name}"]: владелец {rec.owner} — нет awgbot/{rec.owner.replace(".", "/")}')
+    return out
+
+
+def test_the_owners_registry_loads_and_every_owner_exists():
+    from awgbot.proto import owners
+    owners.load.cache_clear()
+    registry = owners.load()
+    bad = missing_owners(registry)
+    assert not bad, "в owners.toml владелец указывает в пустоту — поправь запись или перенеси модуль:\n" + "\n".join(bad)
+
+
+def test_the_owner_check_sees_a_dead_owner():
+    """Сторож сторожа: запись на несуществующий модуль ловится, на существующий —
+    нет (сегодня в реестре записей нет — проверка обязана работать, когда появятся)."""
+    from awgbot.proto import owners
+    reg = owners.parse('[db."clients"]\nowner = "agent"\n'
+                       '[db."users"]\nowner = "agent.nosuchmodule"\n'
+                       '[tool."join"]\npart = "agent"\n'
+                       '[sock."x"]\nowner = "core.compat"\n')
+    bad = missing_owners(reg)
+    assert len(bad) == 1 and "agent.nosuchmodule" in bad[0], bad
+
+
+# ── точка входа ─────────────────────────────────────────────────────────────
+
+def test_part_name_is_read_from_the_first_argument():
+    from awgbot.__main__ import _part
+    assert _part(["x"]) is None, "без аргумента — прежний старт"
+    assert _part(["x", "core"]) == "core"
+    assert _part(["x", "agent"]) == "agent" and _part(["x", "bot"]) == "bot"
+    assert _part(["x", "что-то"]) is None, "не часть — прежний старт, а не отказ"
+
+
+@pytest.mark.parametrize("part", ["core", "agent", "bot"])
+def test_running_a_part_refuses_with_code_2_and_touches_nothing(tmp_path, part):
+    cwd, home = tmp_path / "cwd", tmp_path / "home"
+    cwd.mkdir()
+    home.mkdir()
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"}
+    r = subprocess.run([sys.executable, "-m", "awgbot", part], cwd=cwd, env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 2, f"python -m awgbot {part}: код {r.returncode}, ждали 2\n{r.stderr[-2000:]}"
+    assert part in r.stderr, "отказ называет часть — человек в журнале должен понять, что не запустилось"
+    left = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file())
+    assert left == [], f"отказ части оставил файлы: {left}"
+
+
+# ── прежний путь awgbot.core ────────────────────────────────────────────────
+
+def test_the_old_config_module_is_gone():
+    assert importlib.util.find_spec("awgbot.core.config") is None, (
+        "awgbot/core/config.py вернулся — конфигурация живёт в awgbot.common.config")
+    assert importlib.util.find_spec("awgbot.core.settings") is None, "настройки — в awgbot.common.settings"
+
+
+def old_core_imports(path: Path, src: str | None = None) -> list[str]:
+    """Импорты `awgbot.core.<что-то, кроме compat>` в файле — в любом виде."""
+    src = path.read_text(encoding="utf-8") if src is None else src
+    hits = [f"{i.line}: {i.target}" for i in imports(path, src)
+            if i.target.startswith("awgbot.core.") and i.target != "awgbot.core.compat"
+            and not i.target.startswith("awgbot.core.compat.")]
+    mod = module_name(path)
+    pkg = mod if path.name == "__init__.py" else mod.rpartition(".")[0]
+    for node in ast.walk(ast.parse(src)):
+        # `from awgbot.core import config` — модуля нет, разбор импортов отдаёт «awgbot.core»
+        if isinstance(node, ast.ImportFrom):
+            head = node.module or ""
+            if node.level:
+                base = pkg.split(".")
+                base = base[:len(base) - (node.level - 1)] if node.level > 1 else base
+                head = ".".join(base + ([node.module] if node.module else []))
+            if head == "awgbot.core":
+                hits += [f"{node.lineno}: awgbot.core.{a.name}" for a in node.names if a.name != "compat"]
+    return sorted(set(hits))
+
+
+def _product_files() -> list[Path]:
+    return [p for d in (PKG, ROOT / "tools") for p in sorted(d.rglob("*.py")) if "__pycache__" not in p.parts]
+
+
+def test_nothing_imports_the_old_core_modules():
+    bad = [f"{p.relative_to(ROOT)}:{h}" for p in _product_files() for h in old_core_imports(p)]
+    assert not bad, ("импорт прежнего awgbot.core — config, settings, clock и compat живут в awgbot.common, "
+                     "модели — в awgbot.agent:\n" + "\n".join(bad))
+
+
+def test_the_old_core_scan_sees_every_form():
+    """Сторож сторожа: `from awgbot.core import config`, `import awgbot.core.settings`,
+    относительный, ленивый и строкой — находятся; маяк compat — нет."""
+    probe = PKG / "agent" / "probe.py"
+    src = ("from awgbot.core import compat\n"
+           "import awgbot.core.compat\n"
+           "def f():\n    from awgbot.core import config, compat\n"
+           "    import awgbot.core.settings\n"
+           "    from ..core import clock\n"
+           "    import importlib\n    return importlib.import_module('awgbot.core.models')\n")
+    hits = sorted(h.split(": ")[1] for h in old_core_imports(probe, src))
+    assert hits == ["awgbot.core.clock", "awgbot.core.config", "awgbot.core.models", "awgbot.core.settings"], hits

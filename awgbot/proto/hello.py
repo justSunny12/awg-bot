@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Mapping
 
+from awgbot.common import version as _version
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
 
@@ -45,8 +46,7 @@ def fingerprint(package: Path = PACKAGE) -> str:
 
 
 def version() -> str:
-    from awgbot import __version__ as mod
-    return str(mod.__version__)
+    return _version.current()
 
 
 def _signature(v: str, build: str, part: str, role: str = "", adapter: str = "") -> Welcome:

@@ -1,0 +1,267 @@
+"""Сторож типов API: провод выводится из сигнатур — значит, сигнатуры и есть договор.
+
+Три проверки:
+- строгий mypy по mypy.ini репозитория проходит без единой ошибки;
+- в mypy.ini перечислены `awgbot/proto` и каждый `api.py` и `model.py` частей
+  новой структуры (переходный `awgbot/agent/models.py` — не модель модуля, а
+  `model.py` прежних пакетов domain, infra, runtime, util — наследие; оба не
+  требуются);
+- каждый публичный метод класса `Api` в `awgbot/**/api.py` помечен `@read` или
+  `@act`, кодек метода строится по аннотациям, а образец аргументов и ответа
+  проходит кодирование → JSON → разбор и возвращается равным себе.
+
+Цена ошибки: метод без вида диспетчер откажется регистрировать на старте —
+часть не поднимется у людей, а не в тестах; тип, который кодек не передаёт или
+передаёт с потерей (кортеж вернулся списком, перечисление — строкой), ломает
+вызов между частями только в бою, на первом реальном запросе; `api.py` вне
+mypy тихо обходит строгую проверку, ради которой провод и выводится из типов.
+"""
+from __future__ import annotations
+
+import configparser
+import importlib
+import importlib.util
+import json
+import subprocess
+import sys
+import textwrap
+import typing
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from tests.archkit import PKG, ROOT, module_name, sample
+
+pytestmark = pytest.mark.unit
+
+MYPY_INI = ROOT / "mypy.ini"
+
+
+# ── mypy ────────────────────────────────────────────────────────────────────
+
+def test_strict_mypy_passes_on_the_configured_files(tmp_path):
+    """Кэш — во временный каталог теста: дерево не мусорится, параллельные
+    прогоны не делят кэш."""
+    r = subprocess.run(
+        [sys.executable, "-m", "mypy", "--config-file", str(MYPY_INI), "--cache-dir", str(tmp_path / "mypy")],
+        cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert "No module named mypy" not in r.stderr, (
+        "mypy не установлен — он в requirements-dev.txt; поставь зависимости разработки")
+    assert r.returncode == 0, "строгий mypy нашёл ошибки — исправь типы:\n" + r.stdout[-4000:] + r.stderr[-2000:]
+
+
+def _mypy_files() -> list[str]:
+    cfg = configparser.ConfigParser()
+    cfg.read(MYPY_INI, encoding="utf-8")
+    return [f.strip().rstrip("/") for f in cfg.get("mypy", "files", fallback="").split(",") if f.strip()]
+
+
+def covered(path: str, files: list[str]) -> bool:
+    """Файл попадает в проверку: назван сам или лежит в названном каталоге."""
+    return any(path == f or path.startswith(f + "/") for f in files)
+
+
+# части новой структуры: в прежних пакетах (domain, infra, runtime, util) `model.py` —
+# не модель модуля, а наследие, уходящее переездом
+PARTS = ("proto", "common", "render", "core", "agent", "bot")
+
+
+def _in_parts(name: str) -> list[Path]:
+    return [p for part in PARTS for p in (PKG / part).rglob(name) if "__pycache__" not in p.parts]
+
+
+def _contract_files() -> list[str]:
+    return sorted(str(p.relative_to(ROOT)) for name in ("api.py", "model.py") for p in _in_parts(name))
+
+
+def test_mypy_config_is_strict_and_covers_proto():
+    cfg = configparser.ConfigParser()
+    cfg.read(MYPY_INI, encoding="utf-8")
+    assert cfg.getboolean("mypy", "strict", fallback=False), "в mypy.ini снят strict — провод без строгих типов"
+    assert covered("awgbot/proto/codec.py", _mypy_files()), "awgbot/proto выпал из files в mypy.ini"
+
+
+def test_mypy_config_lists_every_api_and_model_file():
+    """Новый `api.py` или `model.py` вне files — строгая проверка его не видит."""
+    files = _mypy_files()
+    missing = [p for p in _contract_files() if not covered(p, files)]
+    assert not missing, "добавь в files в mypy.ini:\n" + "\n".join(missing)
+
+
+def test_coverage_check_sees_files_and_directories():
+    files = ["awgbot/proto", "awgbot/common/log.py"]
+    assert covered("awgbot/proto/transport/local.py", files)
+    assert covered("awgbot/common/log.py", files)
+    assert not covered("awgbot/protocol/api.py", files), "соседний каталог с тем же началом — не покрыт"
+    assert not covered("awgbot/agent/users/api.py", files)
+    assert "awgbot/agent/models.py" not in _contract_files(), "переходный models.py — не модель модуля"
+
+
+# ── сериализуемость сигнатур ────────────────────────────────────────────────
+
+def api_problems(module: ModuleType) -> list[str]:
+    """Что в классе `Api` модуля не пройдёт по проводу; пусто — всё проходит."""
+    from awgbot.proto.codec import MethodCodec
+    cls = getattr(module, "Api", None)
+    if not isinstance(cls, type):
+        return [f"{module.__name__}: в api.py нет класса Api"]
+    out: list[str] = []
+    for name in sorted(dir(cls)):
+        if name.startswith("_"):
+            continue
+        fn = getattr(cls, name)
+        if not callable(fn):
+            continue
+        label = f"{module.__name__}.Api.{name}"
+        if getattr(fn, "__op_kind__", None) not in ("read", "act"):
+            out.append(f"{label}: нет вида — пометь @read или @act (awgbot.proto.dispatch)")
+            continue
+        try:
+            codec = MethodCodec(fn, owner=module.__name__)
+            hints = typing.get_type_hints(fn, include_extras=True)
+        except Exception as e:                            # noqa: BLE001 — сторож называет любой отказ
+            out.append(f"{label}: сигнатура не передаётся по проводу — {e}")
+            continue
+        try:
+            kwargs = {p.name: (0 if p.name in codec.fd_params else sample(hints[p.name])) for p in codec.params}
+            back = codec.decode_params(json.loads(json.dumps(codec.encode_params(kwargs))))
+            if back != kwargs:
+                out.append(f"{label}: аргументы вернулись другими: {kwargs!r} → {back!r}")
+            if not codec.fd_result:
+                value = sample(hints["return"])
+                again = codec.decode_result(json.loads(json.dumps(codec.encode_result(value))))
+                if again != value or type(again) is not type(value):
+                    out.append(f"{label}: ответ вернулся другим: {value!r} → {again!r}")
+        except Exception as e:                            # noqa: BLE001
+            out.append(f"{label}: образец не прошёл круг кодирования — {e!r}")
+    return out
+
+
+def _api_modules() -> list[str]:
+    return sorted(module_name(p) for p in _in_parts("api.py"))
+
+
+@pytest.mark.parametrize("mod", _api_modules() or ["(api.py пока нет)"])
+def test_every_api_class_is_wire_serialisable(mod):
+    if mod.startswith("("):
+        pytest.skip("в пакете ещё нет ни одного api.py — работает самопроверка ниже")
+    problems = api_problems(importlib.import_module(mod))
+    assert not problems, "Api не передаётся по проводу:\n" + "\n".join(problems)
+
+
+_GOOD = '''
+from __future__ import annotations
+import enum
+from dataclasses import dataclass
+from typing import Annotated, Literal
+from awgbot.proto.dispatch import act, read
+from awgbot.proto.types import Bytes, Fd, Max, Min, Moment, Net4, Page, Port, WgKey
+
+
+class Mode(enum.StrEnum):
+    ON = "on"
+    OFF = "off"
+
+
+@dataclass(frozen=True)
+class Peer:
+    key: WgKey
+    nets: tuple[Net4, ...]
+    port: Port | None
+    seen: Moment
+    rx: Bytes
+    mode: Mode
+    tags: dict[str, Annotated[str, Max(32)]]
+
+
+class Api:
+    def __init__(self, db: object) -> None:
+        self._db = db
+
+    @read
+    def peers(self, limit: Annotated[int, Min(1), Max(100)] = 20,
+              after: int | None = None) -> Page[Peer]: ...
+
+    @act
+    def rename(self, peer: Annotated[str, Min(1), Max(64)], how: Literal["soft", "hard"],
+               modes: list[Mode]) -> bool: ...
+
+    @act
+    def restore(self, archive: Fd, note: str = "") -> None: ...
+
+    @read
+    def dump(self) -> Fd: ...
+
+    def _helper(self, x):
+        return x
+'''
+
+
+def _load(tmp_path: Path, name: str, src: str) -> ModuleType:
+    """Подставной модуль api из временного каталога: в sys.modules — на время
+    теста, чтобы аннотации dataclass разрешались по своему модулю."""
+    path = tmp_path / f"{name}.py"
+    path.write_text(textwrap.dedent(src), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def fake_api(tmp_path):
+    made: list[str] = []
+
+    def make(src: str) -> ModuleType:
+        name = f"_arch_probe_api_{len(made)}_{abs(hash(str(tmp_path)))}"
+        made.append(name)
+        return _load(tmp_path, name, src)
+    yield make
+    for name in made:
+        sys.modules.pop(name, None)
+
+
+def test_a_well_typed_api_passes_the_guard(fake_api):
+    """Хороший Api — страница dataclass, псевдонимы, пределы, перечисление,
+    Literal, необязательные, дескриптор аргументом и ответом — проходит."""
+    assert api_problems(fake_api(_GOOD)) == []
+
+
+@pytest.mark.parametrize("bad, why", [
+    ("    @read\n    def load(self, share: float) -> int: ...\n", "float"),
+    ("    @read\n    def load(self, share) -> int: ...\n", "нет аннотации"),
+    ("    @read\n    def load(self, share: int): ...\n", "нет аннотации ответа"),
+    ("    def load(self, share: int) -> int: ...\n", "@read или @act"),
+    ("    @act\n    def load(self, *shares: int) -> int: ...\n", "только именуемые"),
+    ("    @read\n    def load(self) -> Loose: ...\n", "замороженным"),
+    ("    @read\n    def load(self, x: int | str) -> int: ...\n", "T | None"),
+    ("    @read\n    def load(self) -> bytes: ...\n", "bytes"),
+])
+def test_the_guard_catches_a_method_the_wire_cannot_carry(fake_api, bad, why):
+    """Сторож сторожа: float, нет аннотации, нет вида, *args, незамороженный
+    dataclass, объединение, bytes — каждый ловится с понятной причиной."""
+    src = (_GOOD + "\n\n@dataclass\nclass Loose:\n    n: int\n\n\n"
+           "class Api(Api):\n" + bad)
+    problems = api_problems(fake_api(src))
+    assert len(problems) == 1 and "load" in problems[0] and why in problems[0], problems
+
+
+def test_a_module_without_api_class_is_reported(fake_api):
+    assert api_problems(fake_api("X = 1\n")) != [], "api.py без класса Api — тоже провал"
+
+
+def test_the_round_trip_catches_a_lossy_codec(fake_api, monkeypatch):
+    """Круг кодирования — не формальность: кодек, теряющий тип (кортеж вернулся
+    списком), ловится, хотя кодек строится без ошибок."""
+    from awgbot.proto import codec
+    real = codec.MethodCodec.decode_result
+
+    def lossy(self, wire):
+        out = real(self, wire)
+        return list(out.items) if hasattr(out, "items") and not isinstance(out, dict) else out
+    monkeypatch.setattr(codec.MethodCodec, "decode_result", lossy)
+    problems = api_problems(fake_api(_GOOD))
+    assert any("peers" in p and "ответ" in p for p in problems), problems
