@@ -87,7 +87,7 @@ def test_id_is_visible_in_log_written_inside_a_method():
     идентификатор запроса клиента — и с цепочкой, если клиент сам внутри запроса."""
     d, _ = make_dispatcher()
     d.add("logs", Logs())
-    ip = InProc(d, client="bot", part="bot")
+    ip = InProc(d, client="bot", part="bot", via="agent")
     ip.hello()
     catch = _Catch()
     logger = logging.getLogger("awgbot.test.reqlog")

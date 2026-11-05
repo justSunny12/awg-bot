@@ -23,6 +23,7 @@ from awgbot.proto.errors import ApiError
 MAX_LINE: Final[int] = 1 << 20          # потолок строки, байт
 MAX_BATCH: Final[int] = 64              # запросов в пачке
 MAX_FDS: Final[int] = 16                # дескрипторов при одном сообщении
+MAX_ID: Final[int] = 10 ** 12 - 1       # номер запроса: двенадцать цифр — столько держит звено идентификатора журнала
 META: Final[str] = "@"
 
 _METHOD = re.compile(r"[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}")
@@ -60,10 +61,10 @@ class Meta:
         if wire is None:
             return cls()
         if type(wire) is not dict:
-            raise ApiError("frame", {"why": "раздел @ — объект"})
+            raise ApiError("frame", {"why": "meta"})
         extra = set(wire) - {"actor", "idem", "dl", "rid", "fds"}
         if extra:
-            raise ApiError("frame", {"why": "лишнее в разделе @", "key": sorted(extra)[0]})
+            raise ApiError("frame", {"why": "meta_extra", "key": str(sorted(extra, key=str)[0])[:64]})
         actor, idem, dl, rid, fds = (wire.get(k) for k in ("actor", "idem", "dl", "rid", "fds"))
         if actor is not None and (type(actor) is not str or not 0 < len(actor) <= 96):
             raise ApiError("frame", {"why": "actor"})
@@ -126,14 +127,21 @@ class Response:
 Message = Request | Response
 
 
+@dataclass(frozen=True)
+class Broken:
+    """Элемент пачки, не прошедший кадр."""
+    id: int | None
+    error: ApiError
+
+
 def dump(wire: Any) -> bytes:
     """Одна строка провода; длиннее потолка — отказ `limit` у отправителя."""
     try:
         line = json.dumps(wire, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
-    except (TypeError, ValueError) as e:
-        raise ApiError("internal", {"why": "не JSON", "detail": str(e)[:200]}) from None
+    except (TypeError, ValueError):
+        raise ApiError("internal", {"why": "not_json"}) from None
     if len(line) + 1 > MAX_LINE:
-        raise ApiError("limit", {"why": "строка длиннее потолка", "max": MAX_LINE})
+        raise ApiError("limit", {"why": "line", "max": MAX_LINE})
     return line + b"\n"
 
 
@@ -147,57 +155,66 @@ def _one(wire: object) -> Message:
         return _message(wire)
     except ApiError as e:
         # запрос с читаемым номером получает отказ под своим номером, а не «неизвестно кому»
-        if type(wire) is dict and "method" in wire and _is_int(wire.get("id")) and wire["id"] >= 0:
+        if type(wire) is dict and "method" in wire and _is_int(wire.get("id")) and 0 <= wire["id"] <= MAX_ID:
             e.ident = wire["id"]
         raise
 
 
 def _message(wire: object) -> Message:
     if type(wire) is not dict:
-        raise ApiError("frame", {"why": "сообщение — объект"})
+        raise ApiError("frame", {"why": "message"})
     if wire.get("jsonrpc") != "2.0":
         raise ApiError("frame", {"why": "jsonrpc"})
     ident = wire.get("id")
-    if ident is not None and (not _is_int(ident) or ident < 0):
+    if ident is not None and (not _is_int(ident) or not 0 <= ident <= MAX_ID):
         raise ApiError("frame", {"why": "id"})
     if "method" in wire:
         extra = set(wire) - {"jsonrpc", "id", "method", "params"}
         if extra:
-            raise ApiError("frame", {"why": "лишнее в запросе", "key": sorted(extra)[0]})
+            raise ApiError("frame", {"why": "request_extra", "key": str(sorted(extra, key=str)[0])[:64]})
         method = wire["method"]
         if type(method) is not str or _METHOD.fullmatch(method) is None:
             raise ApiError("frame", {"why": "method"})
         params = wire.get("params", {})
         if type(params) is not dict:
-            raise ApiError("frame", {"why": "params — объект"})
+            raise ApiError("frame", {"why": "params"})
         body = {k: v for k, v in params.items() if k != META}
         return Request(method, body, Meta.from_wire(params.get(META)), ident)
     has_result, has_error = "result" in wire, "error" in wire
     if has_result == has_error:
-        raise ApiError("frame", {"why": "ответ — либо result, либо error"})
+        raise ApiError("frame", {"why": "result_xor_error"})
     extra = set(wire) - {"jsonrpc", "id", "result", "error", META}
     if extra:
-        raise ApiError("frame", {"why": "лишнее в ответе", "key": sorted(extra)[0]})
+        raise ApiError("frame", {"why": "response_extra", "key": str(sorted(extra, key=str)[0])[:64]})
     if has_error:
         err = wire["error"]
         if type(err) is not dict or META in wire:
             raise ApiError("frame", {"why": "error"})
         return Response(ident, error=ApiError.from_wire(err.get("code"), err.get("message"), err.get("data")))
     if ident is None:
-        raise ApiError("frame", {"why": "ответ без id"})
+        raise ApiError("frame", {"why": "response_id"})
     return Response(ident, result=wire["result"], fds=Meta.from_wire(wire.get(META)).fds)
 
 
-def parse(line: bytes) -> Message | list[Message]:
+def parse(line: bytes) -> "Message | list[Message | Broken]":
     """Строка провода → сообщение или пачка. Не JSON — `parse`, не кадр — `frame`."""
     if len(line) > MAX_LINE:
-        raise ApiError("limit", {"why": "строка длиннее потолка", "max": MAX_LINE})
+        raise ApiError("limit", {"why": "line", "max": MAX_LINE})
     try:
         wire = json.loads(line)
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise ApiError("parse") from None
     if type(wire) is list:
         if not 0 < len(wire) <= MAX_BATCH:
-            raise ApiError("frame", {"why": "размер пачки", "max": MAX_BATCH})
-        return [_one(item) for item in wire]
+            raise ApiError("frame", {"why": "batch_size", "max": MAX_BATCH})
+        return [_item(item) for item in wire]
     return _one(wire)
+
+
+def _item(wire: object) -> "Message | Broken":
+    """Элемент пачки: негодный не роняет разбор остальных — он остаётся
+    отказом под своим номером (если номер читается)."""
+    try:
+        return _one(wire)
+    except ApiError as e:
+        return Broken(e.ident, e)

@@ -15,9 +15,9 @@ from typing import Any, Callable, Final, Mapping, Sequence, TypeVar
 from awgbot.common import log as reqlog
 from awgbot.common import timeouts
 from awgbot.proto import frame, hello
-from awgbot.proto.errors import ApiError
-from awgbot.proto.frame import MAX_FDS, MAX_LINE, Meta, Request, Response
-from awgbot.proto.transport.base import BatchCall, Result
+from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.frame import MAX_FDS, MAX_LINE, Broken, Meta, Request, Response
+from awgbot.proto.transport.base import BatchCall, Result, as_remote, check_outgoing
 from awgbot.proto.transport.fds import close_all
 
 T = TypeVar("T")
@@ -28,9 +28,11 @@ class SyncClient:
     """Синхронный клиент локального сокета: один вызов за раз, соединение и
     привет — при первом вызове и заново после обрыва."""
 
-    def __init__(self, path: str, *, part: str, role: str = "", adapter: str = "") -> None:
+    def __init__(self, path: str, *, part: str, via: str, role: str = "", adapter: str = "") -> None:
+        """`via` — имя части исполнителя на том конце (`core`, `agent`): оно стоит в отказах."""
         self._path: Final = path
         self._part: Final = part
+        self._via: Final = via
         self._role: Final = role
         self._adapter: Final = adapter
         self._lock: Final = threading.Lock()
@@ -41,29 +43,38 @@ class SyncClient:
         self.welcome: hello.Welcome | None = None
         hello.fingerprint()                                      # отпечаток поставки — при сборке клиента
 
+    @property
+    def via(self) -> str:
+        return self._via
+
     def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
              idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+        check_outgoing(method, fds, self._via)
         with self._lock:
             return self._guarded(method, lambda: self._exchange(method, params, actor, idem, dl, fds))
 
     def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None, dl: int | None = None) -> list[Any]:
-        """Пачка вызовов одной строкой; на месте отказанного — его `ApiError`."""
+        """Пачка вызовов одной строкой; на месте отказанного — его `RemoteError`."""
+        for method, _params in calls:
+            check_outgoing(method, (), self._via)
         with self._lock:
             return self._guarded("batch", lambda: self._exchange_batch(calls, actor, dl))
 
     def _guarded(self, label: str, run: Callable[[], T]) -> T:
-        if self._sock is None:
-            self._connect()
+        """Любой отказ — `RemoteError`. После отказа кадра соединение сбрасывается:
+        либо поток строк испорчен у нас, либо сосед закрыл его у себя."""
         try:
+            if self._sock is None:
+                self._connect()
             return run()
         except (OSError, EOFError) as e:
             self._drop()
             name = "timeout" if isinstance(e, TimeoutError) else "unavailable"
-            raise ApiError(name, {"op": label, "why": str(e)[:200]}) from None
+            raise RemoteError(name, {"op": label[:64], "why": "io", "os": str(e)[:120]}, via=self._via) from None
         except ApiError as e:
-            if e.name in ("frame", "parse", "limit") and not e.data.get("remote"):
-                self._drop()                                     # поток строк испорчен у нас
-            raise
+            if e.name in ("frame", "parse", "limit"):
+                self._drop()
+            raise as_remote(e, self._via) from None
 
     def _connect(self) -> None:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -72,14 +83,14 @@ class SyncClient:
             sock.connect(self._path)
         except OSError as e:
             sock.close()
-            raise ApiError("unavailable", {"why": str(e)[:200]}) from None
+            raise ApiError("unavailable", {"why": "connect", "os": str(e)[:120]}) from None
         self._sock, self._buf, self._fds = sock, bytearray(), []
         try:
             wire, _ = self._exchange("hello", hello.request_params(self._part, role=self._role, adapter=self._adapter),
                                      None, None, int(timeouts.LOCAL_HELLO * 1000), ())
         except (OSError, EOFError) as e:
             self._drop()
-            raise ApiError("unavailable", {"why": str(e)[:200]}) from None
+            raise ApiError("unavailable", {"why": "connect", "os": str(e)[:120]}) from None
         except ApiError:
             self._drop()
             raise
@@ -113,7 +124,7 @@ class SyncClient:
 
     def _exchange_batch(self, calls: Sequence[BatchCall], actor: str | None, dl: int | None) -> list[Any]:
         if not 0 < len(calls) <= frame.MAX_BATCH:
-            raise ApiError("limit", {"why": "размер пачки", "max": frame.MAX_BATCH})
+            raise ApiError("limit", {"why": "batch_size", "max": frame.MAX_BATCH})
         limit = timeouts.call_ms(dl)
         deadline = time.monotonic() + limit / 1000 + 1.0
         idents: list[int] = []
@@ -130,7 +141,11 @@ class SyncClient:
             for item in msg if isinstance(msg, list) else [msg]:
                 if isinstance(item, Response) and item.id in idents:
                     close_all(self._take(item.fds))
-                    found[item.id] = item.error if item.error is not None else item.result
+                    found[item.id] = (as_remote(item.error, self._via) if item.error is not None
+                                      else item.result)
+                elif isinstance(item, Broken):
+                    if item.id in idents:
+                        found[item.id] = as_remote(item.error, self._via)
                 else:
                     self._skip(item)
         return [found[i] for i in idents]
@@ -139,14 +154,16 @@ class SyncClient:
         if n > len(self._fds):
             close_all(self._fds)
             self._fds = []
-            raise ApiError("frame", {"why": "дескрипторов меньше заявленного"})
+            raise ApiError("frame", {"why": "fds_short"})
         got, self._fds = self._fds[:n], self._fds[n:]
         return got
 
-    def _skip(self, msg: frame.Message | list[frame.Message]) -> None:
+    def _skip(self, msg: "frame.Message | list[frame.Message | Broken]") -> None:
         """Чужое сообщение (извещение, ответ на брошенный вызов): его дескрипторы
         закрываются здесь, а не достаются следующему ответу."""
         for item in msg if isinstance(msg, list) else [msg]:
+            if isinstance(item, Broken):
+                continue
             if isinstance(item, Response):
                 if item.id is None and item.error is not None:
                     raise _remote(item.error)                    # сосед отказал всему соединению
@@ -164,12 +181,12 @@ class SyncClient:
                 del self._buf[:cut + 1]
                 return line
             if len(self._buf) > MAX_LINE:
-                raise ApiError("limit", {"why": "строка длиннее потолка", "max": MAX_LINE})
+                raise ApiError("limit", {"why": "line", "max": MAX_LINE})
             sock.settimeout(_left(deadline))
             data, fds, _flags, _addr = socket.recv_fds(sock, _CHUNK, MAX_FDS)
             self._fds.extend(fds)
             if len(self._fds) > 2 * MAX_FDS:
-                raise ApiError("limit", {"why": "дескрипторов больше потолка", "max": MAX_FDS})
+                raise ApiError("limit", {"why": "fds", "max": MAX_FDS})
             if not data:
                 raise EOFError("сосед закрыл соединение")
             self._buf += data
@@ -194,7 +211,5 @@ def _left(deadline: float) -> float:
 
 
 def _remote(error: ApiError) -> ApiError:
-    """Отказ, пришедший от соседа: отказы кадра помечаются, чтобы клиент не счёл испорченным свой поток."""
-    if error.name in ("frame", "parse", "limit"):
-        return ApiError(error.name, {**error.data, "remote": True})
-    return error
+    """Отказ, пришедший от соседа (в отличие от найденного у себя)."""
+    return ApiError(error.name, {**error.data, "remote": True}) if error.name in ("frame", "parse", "limit") else error

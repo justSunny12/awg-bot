@@ -43,28 +43,32 @@ def _is_int(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+def _text(v: object) -> bool:
+    """Строка, которая ляжет в провод: одиночный суррогат в UTF-8 не кодируется."""
+    if type(v) is not str:
+        return False
+    if v.isascii():
+        return True
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _scalar(kind: type, name: str) -> Codec:
     if kind is int:
         def ok(v: object) -> bool:
             return _is_int(v) and INT_MIN <= v <= INT_MAX        # type: ignore[operator]
     elif kind is str:
-        def ok(v: object) -> bool:
-            if type(v) is not str:
-                return False
-            if v.isascii():
-                return True
-            try:
-                v.encode("utf-8")                                # одиночный суррогат в строку провода не ляжет
-            except UnicodeEncodeError:
-                return False
-            return True
+        ok = _text
     else:
         def ok(v: object) -> bool:
             return type(v) is kind
 
     def conv(v: Any, path: str) -> Any:
         if not ok(v):
-            raise invalid(path, f"нужен {name}")
+            raise invalid(path, "type", name)
         return v
     return Codec(conv, conv)
 
@@ -72,7 +76,7 @@ def _scalar(kind: type, name: str) -> Codec:
 def _none() -> Codec:
     def conv(v: Any, path: str) -> Any:
         if v is not None:
-            raise invalid(path, "нужен null")
+            raise invalid(path, "type", "null")
         return None
     return Codec(conv, conv)
 
@@ -86,36 +90,36 @@ def _literal(values: tuple[Any, ...]) -> Codec:
         for item in values:
             if type(v) is type(item) and v == item:
                 return v
-        raise invalid(path, "значение не из списка")
+        raise invalid(path, "not_listed")
     return Codec(conv, conv)
 
 
 def _strenum(cls: type[enum.StrEnum]) -> Codec:
     def enc(v: Any, path: str) -> Any:
         if not isinstance(v, cls):
-            raise invalid(path, f"нужен {cls.__name__}")
+            raise invalid(path, "type", cls.__name__)
         return v.value
 
     def dec(v: Any, path: str) -> Any:
         if type(v) is not str:
-            raise invalid(path, "нужна строка")
+            raise invalid(path, "type", "str")
         try:
             return cls(v)
         except ValueError:
-            raise invalid(path, "значение не из списка") from None
+            raise invalid(path, "not_listed") from None
     return Codec(enc, dec)
 
 
 def _sequence(item: Codec, python: type) -> Codec:
     def enc(v: Any, path: str) -> Any:
         if type(v) is not python:
-            raise invalid(path, f"нужен {python.__name__}")
+            raise invalid(path, "type", python.__name__)
         items = typing.cast("typing.Iterable[Any]", v)
         return [item.enc(x, f"{path}[{i}]") for i, x in enumerate(items)]
 
     def dec(v: Any, path: str) -> Any:
         if type(v) is not list:
-            raise invalid(path, "нужен массив")
+            raise invalid(path, "type", "array")
         return python(item.dec(x, f"{path}[{i}]") for i, x in enumerate(v))
     return Codec(enc, dec)
 
@@ -124,12 +128,12 @@ def _mapping(item: Codec) -> Codec:
     def conv(side: str) -> Enc:
         def run(v: Any, path: str) -> Any:
             if type(v) is not dict:
-                raise invalid(path, "нужен объект")
+                raise invalid(path, "type", "object")
             out: dict[str, Any] = {}
             for key, x in v.items():
-                if type(key) is not str:
-                    raise invalid(path, "ключ — строка")
-                out[key] = getattr(item, side)(x, f"{path}.{key}")
+                if not _text(key):
+                    raise invalid(path, "key")
+                out[key] = getattr(item, side)(x, f"{path}.{key[:64]}")
             return out
         return run
     return Codec(conv("enc"), conv("dec"))
@@ -147,13 +151,13 @@ def _optional(item: Codec) -> Codec:
 def _shaped(base: Codec, shape: Callable[[object], bool], name: str) -> Codec:
     def enc(v: Any, path: str) -> Any:
         if not shape(v):
-            raise invalid(path, f"не {name}")
+            raise invalid(path, "shape", name)
         return base.enc(v, path)
 
     def dec(v: Any, path: str) -> Any:
         out = base.dec(v, path)
         if not shape(out):
-            raise invalid(path, f"не {name}")
+            raise invalid(path, "shape", name)
         return out
     return Codec(enc, dec)
 
@@ -162,9 +166,9 @@ def _limited(base: Codec, lo: int | None, hi: int | None) -> Codec:
     def check(v: Any, path: str) -> None:
         size = v if _is_int(v) else len(v)
         if lo is not None and size < lo:
-            raise ApiError("invalid", {"path": path, "why": "меньше предела", "min": lo})
+            raise ApiError("invalid", {**invalid(path, "below_min").data, "min": lo})
         if hi is not None and size > hi:
-            raise ApiError("invalid", {"path": path, "why": "больше предела", "max": hi})
+            raise ApiError("invalid", {**invalid(path, "above_max").data, "max": hi})
 
     def enc(v: Any, path: str) -> Any:
         out = base.enc(v, path)
@@ -200,25 +204,25 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
 
     def enc(v: Any, path: str) -> Any:
         if type(v) is not cls:
-            raise invalid(path, f"нужен {cls.__name__}")
+            raise invalid(path, "type", cls.__name__)
         return {name: item.enc(getattr(v, name), f"{path}.{name}") for name, item, _, _ in fields}
 
     def dec(v: Any, path: str) -> Any:
         if type(v) is not dict:
-            raise invalid(path, "нужен объект")
+            raise invalid(path, "type", "object")
         extra = [key for key in v if key not in names]
         if extra:
-            raise invalid(f"{path}.{extra[0]}", "лишнее поле")
+            raise invalid(f"{path}.{extra[0][:64]}", "extra_field")
         kwargs: dict[str, Any] = {}
         for name, item, has_default, _ in fields:
             if name in v:
                 kwargs[name] = item.dec(v[name], f"{path}.{name}")
             elif not has_default:
-                raise invalid(f"{path}.{name}", "нет поля")
+                raise invalid(f"{path}.{name}", "missing_field")
         try:
             return cls(**kwargs)
-        except (ValueError, TypeError) as e:                     # проверка в __post_init__ модели
-            raise invalid(path, f"{cls.__name__}: {str(e)[:200]}") from None
+        except (ValueError, TypeError):                          # проверка в __post_init__ модели
+            raise invalid(path, "model", cls.__name__) from None
     return Codec(enc, dec)
 
 
@@ -228,11 +232,11 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
             raise SchemaError(f"параметр типа {tp} не задан")
         return _build(binding[tp], binding, seen)
     if tp is int:
-        return _scalar(int, "целое")
+        return _scalar(int, "int")
     if tp is str:
-        return _scalar(str, "строка")
+        return _scalar(str, "str")
     if tp is bool:
-        return _scalar(bool, "логическое")
+        return _scalar(bool, "bool")
     if tp is None or tp is _NONE:
         return _none()
     origin = get_origin(tp)
@@ -332,7 +336,7 @@ class _Param:
 
 def _fd_index(v: Any, path: str) -> Any:
     if not _is_int(v) or v < 0:
-        raise invalid(path, "нужен дескриптор")
+        raise invalid(path, "fd")
     return v
 
 
@@ -391,16 +395,16 @@ class MethodCodec:
 
     def _params(self, source: Any, side: str) -> dict[str, Any]:
         if type(source) is not dict:
-            raise invalid("$", "аргументы — объект")
+            raise invalid("$", "type", "object")
         for key in source:
             if key not in self._names:
-                raise invalid(f"$.{key}", "лишний аргумент")
+                raise invalid(f"$.{str(key)[:64]}", "extra_arg")
         out: dict[str, Any] = {}
         for p in self.params:
             if p.name in source:
                 out[p.name] = getattr(p.codec, side)(source[p.name], f"$.{p.name}")
             elif p.required:
-                raise invalid(f"$.{p.name}", "нет аргумента")
+                raise invalid(f"$.{p.name}", "missing_arg")
         return out
 
     def encode_result(self, value: Any) -> Any:

@@ -24,8 +24,15 @@ LOCAL_WRITE: Final[float] = 10.0       # с — запись одного соо
 LOCAL_READ: Final[float] = 5.0         # с — чтение
 LOCAL_APPLY: Final[float] = 60.0       # с — применение состояния
 LOCAL_SCRIPT: Final[float] = 120.0     # с — работа скрипта
+LOCAL_QUEUE: Final[float] = 1.0        # с — ожидание места в доле потоков исполнителя; дольше — отказ «занято»
+LOCAL_NOTICE: Final[float] = 10.0      # с — то же для извещения: оно ждёт своей очереди, а не отбрасывается
 LOCAL_CALL: Final[float] = LOCAL_READ          # вызов, если клиент не назвал свой потолок
 LOCAL_CALL_MAX: Final[float] = LOCAL_SCRIPT    # самый длинный вызов; дольше — заданием
+
+
+# класс времени операции → потолок, мс; класс объявляет операция (`@read`, `@act(time="script")`)
+CLASS_MS: Final[dict[str, int]] = {"read": int(LOCAL_READ * 1000), "apply": int(LOCAL_APPLY * 1000),
+                                   "script": int(LOCAL_SCRIPT * 1000)}
 
 
 def call_ms(dl_ms: int | None) -> int:

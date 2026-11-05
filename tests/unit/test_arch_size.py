@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.archkit import PKG, ROOT, module_name, start_modules
+from tests.archkit import PKG, ROOT, module_name, pin_problem, start_modules
 
 pytestmark = pytest.mark.unit
 
@@ -25,6 +25,9 @@ LEGACY = ROOT / "tests" / "fixtures" / "arch_size_legacy.txt"
 # Строк в списке размера ровно столько. Число только уменьшается: поделил файл —
 # убери строку и уменьши потолок.
 CEILING = 1
+# Снимок списка на начало ветки: путь — только из него, число — не больше записанного там.
+START = ROOT / "tests" / "fixtures" / "arch_size_legacy_start.txt"
+START_PIN = ("78f0469aa56b7abbb281f613dc56ab7666dcc2dfb3feae81919ec0587b86d3e3", 1)
 # пути от корня репозитория: каталог — всё внутри, файл — он сам
 NEW = ("awgbot/proto/", "awgbot/render/", "awgbot/core/", "awgbot/agent/__init__.py",
        "awgbot/common/log.py", "awgbot/common/timeouts.py")
@@ -39,9 +42,9 @@ def _sizes() -> dict[str, int]:
             for p in sorted(PKG.rglob("*.py")) if "__pycache__" not in p.parts}
 
 
-def _legacy() -> dict[str, int]:
+def _legacy(path=LEGACY) -> dict[str, int]:
     out: dict[str, int] = {}
-    for ln in LEGACY.read_text(encoding="utf-8").splitlines():
+    for ln in path.read_text(encoding="utf-8").splitlines():
         if not ln.strip() or ln.startswith("#"):
             continue
         path, _, n = ln.rpartition(" ")
@@ -124,6 +127,34 @@ def test_the_size_list_guards_catch_padding_and_newcomers():
     paths = ["awgbot/domain/services/reserve/quorum/candidate.py", "awgbot/agent/devices/_store.py",
              "awgbot/bot/screens/newscreen.py", "awgbot/proto/workers.py"]
     assert newcomers(paths, start_modules()) == paths[1:]
+
+
+def above_snapshot(legacy: dict[str, int], snapshot: dict[str, int]) -> list[str]:
+    """Строки, которых не было в снимке, и числа больше снимка."""
+    out = []
+    for path, n in sorted(legacy.items()):
+        if path not in snapshot:
+            out.append(f"{path}: нет в снимке на начало ветки")
+        elif n > snapshot[path]:
+            out.append(f"{path}: {n} > {snapshot[path]} из снимка — число только уменьшается")
+    return out
+
+
+def test_the_size_snapshot_is_pinned():
+    problem = pin_problem(START, *START_PIN)
+    assert problem is None, problem
+
+
+def test_the_size_list_stays_within_its_start_snapshot():
+    bad = above_snapshot(_legacy(), _legacy(START))
+    assert not bad, "список размера вышел за снимок на начало ветки:\n" + "\n".join(bad)
+
+
+def test_the_size_snapshot_guard_catches_a_raised_number_and_a_swapped_path():
+    snap = {"awgbot/domain/x.py": 537}
+    assert above_snapshot({"awgbot/domain/x.py": 538}, snap) != []
+    assert above_snapshot({"awgbot/domain/y.py": 510}, snap) != [], "подмена пути при той же длине списка"
+    assert above_snapshot({"awgbot/domain/x.py": 520}, snap) == []
 
 
 def test_new_parts_are_never_in_the_size_list():

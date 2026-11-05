@@ -22,7 +22,7 @@ from awgbot.common import timeouts
 from awgbot.proto.dispatch import Dispatcher, read
 from awgbot.proto.errors import ApiError
 from awgbot.proto.transport.local import UnixServer, connect_unix
-from tests.protokit import BOT_ACTOR, SHARES, make_dispatcher, sock_dir
+from tests.protokit import bye, BOT_ACTOR, SHARES, make_dispatcher, sock_dir
 
 pytestmark = pytest.mark.unit
 
@@ -44,13 +44,12 @@ async def _until(cond, timeout=3.0):
 
 
 async def _client(path):
-    peer, task = await connect_unix(path, part="bot")
+    peer, task = await connect_unix(path, part="bot", via="agent")
     return peer, task
 
 
 async def _bye(peer, task):
-    await peer.aclose()
-    await asyncio.gather(task, return_exceptions=True)
+    await bye(peer, task)
 
 
 def test_server_without_greeter_is_refused():
@@ -83,7 +82,7 @@ async def test_socket_dir_mode_755_is_fine():
         os.chmod(dd, 0o755)
         s = _make(os.path.join(dd, "s"))
         await s.start()
-        await s.close()
+        await asyncio.wait_for(s.close(), 10)
 
 
 async def test_socket_group_is_set():
@@ -97,7 +96,7 @@ async def test_socket_group_is_set():
                 st = os.stat(path)
                 assert st.st_gid == gid and stat.S_IMODE(st.st_mode) == 0o660
             finally:
-                await s.close()
+                await asyncio.wait_for(s.close(), 10)
 
 
 async def test_close_removes_only_its_own_inode():
@@ -109,7 +108,7 @@ async def test_close_removes_only_its_own_inode():
         os.unlink(path)
         with open(path, "w") as f:
             f.write("чужое")
-        await s.close()
+        await asyncio.wait_for(s.close(), 10)
         with open(path) as f:
             assert f.read() == "чужое"
 
@@ -119,7 +118,7 @@ async def test_close_removes_own_socket():
         path = os.path.join(dd, "s")
         s = _make(path)
         await s.start()
-        await s.close()
+        await asyncio.wait_for(s.close(), 10)
         assert not os.path.lexists(path)
 
 
@@ -148,7 +147,7 @@ async def test_accept_loop_survives_emfile(monkeypatch):
             assert n == 4
             await _bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_accept_loop_survives_classify_failure():
@@ -176,7 +175,7 @@ async def test_accept_loop_survives_classify_failure():
             await _bye(first, t1)
             await _bye(second, t2)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_peers_per_class_are_capped():
@@ -195,7 +194,7 @@ async def test_peers_per_class_are_capped():
             for p, task in ok + [(extra, t)]:
                 await _bye(p, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_default_cap_is_eight():
@@ -211,7 +210,7 @@ async def test_default_cap_is_eight():
             for p, task in conns:
                 await _bye(p, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_silent_connection_is_closed_after_hello_deadline(monkeypatch):
@@ -228,7 +227,7 @@ async def test_silent_connection_is_closed_after_hello_deadline(monkeypatch):
             await asyncio.wait_for(task, 3)
             assert peer.closed
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 class Ui:
@@ -257,12 +256,12 @@ async def test_on_peer_runs_alongside_reading_and_can_call_the_client():
         s = _make(path, on_peer=on_peer)
         await s.start()
         try:
-            peer, task = await connect_unix(path, part="bot", dispatcher=cd, peer_class="agent", shares={"agent": 1})
+            peer, task = await connect_unix(path, part="bot", via="agent", dispatcher=cd, peer_class="agent", shares={"agent": 1})
             await peer.hello()
             assert await _until(lambda: got == [42]), got
             await _bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_on_peer_failure_is_logged_and_connection_lives(caplog):
@@ -282,7 +281,7 @@ async def test_on_peer_failure_is_logged_and_connection_lives(caplog):
             assert any(r.exc_info for r in caplog.records), "сбой обработчика не в журнале"
             await _bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_connect_unix_own_ops_need_peer_class_and_shares():
@@ -292,7 +291,7 @@ async def test_connect_unix_own_ops_need_peer_class_and_shares():
         path = os.path.join(dd, "s")
         for kw in ({}, {"peer_class": "agent"}, {"shares": {"agent": 1}}):
             with pytest.raises(TypeError):
-                await connect_unix(path, part="bot", dispatcher=cd, **kw)
+                await connect_unix(path, part="bot", via="agent", dispatcher=cd, **kw)
 
 
 async def test_connect_unix_on_notify_gets_server_notifications():
@@ -306,11 +305,150 @@ async def test_connect_unix_on_notify_gets_server_notifications():
         s = _make(path)
         await s.start()
         try:
-            peer, task = await connect_unix(path, part="bot", on_notify=on_notify)
+            peer, task = await connect_unix(path, part="bot", via="agent", on_notify=on_notify)
             await peer.hello()
             assert await _until(lambda: bool(s.peers))
             await s.peers[0].notify("events.push", {"seq": 7})
             assert await _until(lambda: got == [("events.push", {"seq": 7})]), got
             await _bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
+
+
+# ── сборка ───────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("shares", [{"bot": 1}, {"bot": 1, "cli": 1, "guest": 1, "extra": 1}])
+def test_shares_must_match_dispatcher_classes(shares):
+    with pytest.raises(TypeError):
+        _make("/tmp/never", shares=shares)
+
+
+async def test_connect_unix_peer_class_must_be_in_shares():
+    cd = Dispatcher(classes=frozenset({"agent"}), primary=frozenset({"agent"}))
+    cd.add("ui", Ui())
+    with pytest.raises(TypeError):
+        await connect_unix("/tmp/never", part="bot", via="agent", dispatcher=cd, peer_class="agent",
+                           shares={"core": 1})
+
+
+# ── старт и приём ────────────────────────────────────────────────────────────
+async def test_probe_without_answer_means_busy_and_socket_is_kept(monkeypatch):
+    """Пробное подключение не ответило в срок — сокет занят живым процессом: отказ
+    старта, путь не подменён. Мёртвым считается только отказ в соединении."""
+    import socket as real_socket
+
+    class SlowProbe(real_socket.socket):
+        def connect(self, addr):
+            raise TimeoutError("timed out")
+
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        old = real_socket.socket(real_socket.AF_UNIX, real_socket.SOCK_STREAM)
+        old.bind(path)
+        before = os.lstat(path).st_ino
+        s = _make(path)
+        monkeypatch.setattr(real_socket, "socket", SlowProbe)
+        try:
+            with pytest.raises(OSError):
+                await s.start()
+        finally:
+            monkeypatch.undo()
+            old.close()
+        assert os.lstat(path).st_ino == before, "сокет живого процесса подменён"
+
+
+async def test_unexpected_accept_error_is_logged_once_and_backs_off(monkeypatch, caplog):
+    """Ошибка приёма не из списка повторов — одна строка журнала на вид, пауза
+    растёт (до 5 с), а не долбит цикл каждые 0,2 с."""
+    loop = asyncio.get_running_loop()
+    calls = []
+
+    async def broken(sock):
+        calls.append(time.monotonic())
+        raise OSError(errno.EPROTO, "protocol error")
+
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = _make(path)
+        with caplog.at_level(logging.WARNING, logger="awgbot.proto"):
+            monkeypatch.setattr(loop, "sock_accept", broken)
+            await s.start()
+            await asyncio.sleep(2.2)
+            await asyncio.wait_for(s.close(), 10)
+        lines = [r for r in caplog.records if "не принято" in r.getMessage()]
+        assert len(lines) == 1, [r.getMessage() for r in lines]
+        assert 2 <= len(calls) <= 5, f"попыток за 2,2 с: {len(calls)} — пауза не растёт"
+        gaps = [b - a for a, b in zip(calls, calls[1:])]
+        assert gaps == sorted(gaps), gaps
+
+
+async def test_rejections_are_logged_at_most_once_a_minute(caplog):
+    """Соединения без класса — в журнал не чаще раза в минуту на вид."""
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = _make(path, classify=lambda cred: None)
+        await s.start()
+        try:
+            with caplog.at_level(logging.WARNING, logger="awgbot.proto"):
+                for _ in range(6):
+                    peer, task = await _client(path)
+                    with pytest.raises(ApiError):
+                        await peer.hello()
+                    peer.shut()
+            lines = [r for r in caplog.records if "без класса" in r.getMessage()]
+            assert len(lines) == 1, [r.getMessage() for r in lines]
+        finally:
+            await asyncio.wait_for(s.close(), 10)
+
+
+async def test_on_peer_is_called_only_after_hello():
+    """Обработчик соединения зовётся только после принятого привета: до привета
+    операции клиента не зовутся."""
+    states = []
+
+    async def on_peer(peer):
+        states.append(peer.session.greeted)
+        value, _ = await peer.call("ui.ping", {"n": 1}, dl=2000)
+        states.append(value)
+
+    cd = Dispatcher(classes=frozenset({"agent"}), primary=frozenset({"agent"}))
+    cd.add("ui", Ui())
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = _make(path, on_peer=on_peer)
+        await s.start()
+        try:
+            peer, task = await connect_unix(path, part="bot", via="agent", dispatcher=cd, peer_class="agent",
+                                            shares={"agent": 1})
+            await asyncio.sleep(0.3)
+            assert states == [], "обработчик позван до привета"
+            await peer.hello()
+            assert await _until(lambda: states == [True, 2]), states
+            await _bye(peer, task)
+        finally:
+            await asyncio.wait_for(s.close(), 10)
+
+
+async def test_close_with_six_long_calls_takes_about_two_seconds():
+    """Закрытие сервера при шести соединениях с долгим вызовом — одним сроком
+    (~2 с), а не по сроку на каждое."""
+    d, api = make_dispatcher()
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = _make(path, d)
+        await s.start()
+        conns = []
+        try:
+            for _ in range(6):
+                peer, task = await _client(path)
+                await peer.hello()
+                conns.append((peer, task, asyncio.ensure_future(peer.call("items.wait", actor=BOT_ACTOR, dl=20000))))
+            await asyncio.sleep(0.2)
+            started = time.monotonic()
+            await asyncio.wait_for(s.close(), 15)
+            took = time.monotonic() - started
+            assert took < 3.5, f"закрытие заняло {took:.1f} с"
+        finally:
+            api.release.set()
+            for peer, task, call in conns:
+                await asyncio.gather(call, return_exceptions=True)
+                await _bye(peer, task)

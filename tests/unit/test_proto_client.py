@@ -13,6 +13,8 @@ from dataclasses import dataclass
 
 import pytest
 
+from awgbot.common import timeouts
+
 from awgbot.proto.client import options, remote
 from awgbot.proto.dispatch import read
 from awgbot.proto.errors import ApiError, RemoteError
@@ -28,6 +30,7 @@ class Recorder:
 
     def __init__(self, inner):
         self.inner = inner
+        self.via = getattr(inner, "via", "")
         self.seen = []
 
     def call(self, method, params=None, **kw):
@@ -37,10 +40,10 @@ class Recorder:
 
 def _items(actor=BOT_ACTOR):
     d, api = make_dispatcher()
-    ip = InProc(d, client="bot", part="bot")
+    ip = InProc(d, client="bot", part="bot", via="agent")
     ip.hello()
     rec = Recorder(ip)
-    return remote(ItemsApi, "items", rec, via="agent", actor=(lambda: actor)), api, rec
+    return remote(ItemsApi, "items", rec, actor=(lambda: actor)), api, rec
 
 
 def test_positional_and_keyword_arguments_and_typed_result():
@@ -70,7 +73,7 @@ def test_actor_is_taken_per_call():
 
 def test_options_set_idem_and_deadline_for_the_block_only():
     """Ключ и потолок — для вызовов внутри блока; повтор под тем же ключом не
-    исполняется второй раз; вне блока ключа нет."""
+    исполняется второй раз; вне блока ключа нет, а потолок — по классу операции."""
     items, api, rec = _items()
     with options(idem="c:1:2:3", dl=1500):
         x = items.add("a")
@@ -78,7 +81,7 @@ def test_options_set_idem_and_deadline_for_the_block_only():
     assert x == y and api.runs["add"] == 1
     assert rec.seen[-1][2]["idem"] == "c:1:2:3" and rec.seen[-1][2]["dl"] == 1500
     items.add("a")
-    assert rec.seen[-1][2]["idem"] is None and rec.seen[-1][2]["dl"] is None
+    assert rec.seen[-1][2]["idem"] is None and rec.seen[-1][2]["dl"] == timeouts.CLASS_MS["apply"]
     assert api.runs["add"] == 2
 
 
@@ -112,6 +115,8 @@ def test_refusal_arrives_as_remote_error_with_same_code_data_and_via():
 class Fake:
     """Транспорт, отвечающий заданным ответом провода."""
 
+    via = "agent"
+
     def __init__(self, wire, fds=()):
         self.wire, self.fds = wire, list(fds)
 
@@ -120,16 +125,17 @@ class Fake:
 
 
 def test_missing_descriptor_in_answer_is_remote_frame_not_index_error():
-    stub = remote(ItemsApi, "items", Fake(0, []), via="agent")
+    stub = remote(ItemsApi, "items", Fake(0, []))
     with pytest.raises(RemoteError) as ei:
         stub.open_fd("x")
-    assert ei.value.name == "frame" and ei.value.via == "agent"
+    assert ei.value.name == "frame" and ei.value.data.get("why") == "result_fd"
+    assert ei.value.via == "agent"                       # звено названо и в отказе, поднятом самой заглушкой
 
 
 def test_stray_descriptors_with_an_answer_are_closed():
     """Дескрипторы при ответе, которому они не положены, заглушка закрывает."""
     r, w = os.pipe()
-    stub = remote(ItemsApi, "items", Fake(5, [w]), via="agent")
+    stub = remote(ItemsApi, "items", Fake(5, [w]))
     assert stub.echo(5) == 5
     with pytest.raises(OSError):
         os.fstat(w)
@@ -150,22 +156,24 @@ class CheckedApi:
     def get(self, id: int) -> Checked: ...
 
 
-def test_model_check_on_the_client_is_api_error():
-    """Ответ, который не проходит проверку модели клиента, — `ApiError invalid`, а не
-    голый ValueError из глубины кодека."""
-    stub = remote(CheckedApi, "items", Fake({"id": -1}), via="agent")
-    with pytest.raises(ApiError) as ei:
-        stub.get(1)
-    assert ei.value.name == "invalid"
-    assert remote(CheckedApi, "items", Fake({"id": 3}), via="agent").get(1) == Checked(3)
+def test_answer_not_matching_neighbours_signature_is_remote_internal():
+    """Ответ соседа не по его же сигнатуре (здесь — не проходит проверку модели) —
+    `RemoteError internal{why: result_signature}`, а не голое исключение кодека."""
+    for wire in ({"id": -1}, {"id": "x"}, {"nope": 1}):
+        stub = remote(CheckedApi, "items", Fake(wire))
+        with pytest.raises(RemoteError) as ei:
+            stub.get(1)
+        assert ei.value.name == "internal" and ei.value.data.get("why") == "result_signature", (wire, ei.value)
+        assert ei.value.via == "agent" and ei.value.data.get("cause") in ("model", "type", "missing_field", "extra_field")
+    assert remote(CheckedApi, "items", Fake({"id": 3})).get(1) == Checked(3)
 
 
 def test_wrong_argument_is_refused_before_sending():
     items, _, rec = _items()
     n = len(rec.seen)
-    with pytest.raises(ApiError) as ei:
-        items.add(5)
-    assert ei.value.name == "invalid" and ei.value.data["path"] == "$.name"
+    with pytest.raises(ValueError) as ei:
+        items.add(5)                                     # ошибка вызывающего кода, а не отказ провода
+    assert not isinstance(ei.value, ApiError)
     with pytest.raises(TypeError):
         items.add("a", nope=1)                           # нет такого аргумента у сигнатуры
     assert len(rec.seen) == n, "неверный вызов ушёл по проводу"
@@ -183,6 +191,6 @@ class Nothing:
 
 def test_api_without_kinds_is_a_type_error():
     with pytest.raises(TypeError):
-        remote(Undecorated, "u", Recorder(None), via="agent")
+        remote(Undecorated, "u", Recorder(None))
     with pytest.raises(TypeError):
-        remote(Nothing, "n", Recorder(None), via="agent")
+        remote(Nothing, "n", Recorder(None))

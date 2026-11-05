@@ -1,13 +1,15 @@
 """client.py — типизированная заглушка `Api` соседа поверх транспорта.
 
-`remote(Api, "devices", caller, via="agent")` возвращает объект с теми же
-методами, что у `Api` модуля: аргументы кодируются по сигнатуре, вызов уходит
-транспортом, ответ разбирается обратно в типы модуля. Проверка типов видит
-обычный `Api`, ручных описаний провода нет.
+`remote(Api, "devices", caller)` возвращает объект с теми же методами, что у
+`Api` модуля: аргументы кодируются по сигнатуре, вызов уходит транспортом,
+ответ разбирается обратно в типы модуля. Проверка типов видит обычный `Api`,
+ручных описаний провода нет.
 
-Отказ соседа приходит как `RemoteError` с именем звена: метод, который зовёт
-соседа изнутри своей операции и не разобрал отказ сам, отдаст своему клиенту
-`unavailable`, а не чужой код и чужие данные.
+Потолок времени вызова — по классу времени операции (`@read` — 5 с, `@act` —
+60 с, `@act(time="script")` — 120 с), если вызывающий не назвал свой через
+`options(dl=…)`. Отказ соседа приходит от транспорта как `RemoteError`.
+Аргумент, который не проходит сигнатуру соседа, — ошибка вызывающего кода:
+`ValueError`, а не отказ провода.
 """
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterator, TypeVar, cast
 
 from awgbot.proto.codec import MethodCodec
-from awgbot.proto.dispatch import ops_of
+from awgbot.proto.dispatch import ops_of, time_ms
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.transport.base import Caller
 from awgbot.proto.transport.fds import close_all
@@ -46,11 +48,12 @@ def options(*, idem: str | None = None, dl: int | None = None) -> Iterator[None]
         _options.reset(token)
 
 
-def _stub(name: str, fn: Callable[..., Any], module: str, caller: Caller, via: str,
+def _stub(name: str, fn: Callable[..., Any], module: str, caller: Caller,
           actor: Callable[[], str | None] | None) -> Callable[..., Any]:
     codec = MethodCodec(fn, owner=module)
     signature = inspect.signature(fn)
     op = f"{module}.{name}"
+    limit = time_ms(fn)
 
     def call(*args: Any, **kwargs: Any) -> Any:
         bound = signature.bind(None, *args, **kwargs)            # None — на месте self
@@ -59,21 +62,26 @@ def _stub(name: str, fn: Callable[..., Any], module: str, caller: Caller, via: s
         for index, p in enumerate(codec.fd_params):
             values[p] = index
         opts = _options.get()
-        wire_params = codec.encode_params(values)
         try:
-            wire, got = caller.call(op, wire_params, actor=actor() if actor is not None else None,
-                                    idem=opts.idem, dl=opts.dl, fds=fds)
-        except RemoteError:
-            raise
-        except ApiError as e:
-            raise RemoteError(e.name, e.data, via=via) from None
-        if not codec.fd_result:
-            close_all(got)                                       # дескрипторов при таком ответе быть не должно
-            return codec.decode_result(wire)
-        index = codec.decode_result(wire)
+            wire_params = codec.encode_params(values)
+        except ApiError as e:                                    # свой код передал соседу негодный аргумент
+            raise ValueError(f"{op}: аргумент не по сигнатуре соседа: {e.data}") from None
+        wire, got = caller.call(op, wire_params, actor=actor() if actor is not None else None,
+                                idem=opts.idem, dl=opts.dl if opts.dl is not None else limit, fds=fds)
+        try:
+            if not codec.fd_result:
+                return codec.decode_result(wire)
+            index = codec.decode_result(wire)
+        except ApiError as e:                                    # сосед ответил не по своей же сигнатуре
+            close_all(got)
+            raise RemoteError("internal", {**e.data, "why": "result_signature", "cause": e.data.get("why", "")},
+                              via=caller.via) from None
+        finally:
+            if not codec.fd_result:
+                close_all(got)                                   # дескрипторов при таком ответе быть не должно
         if index >= len(got):
             close_all(got)
-            raise RemoteError("frame", {"why": "дескриптора при ответе нет"}, via=via)
+            raise RemoteError("frame", {"why": "result_fd"}, via=caller.via)
         close_all(fd for i, fd in enumerate(got) if i != index)
         return got[index]
 
@@ -81,11 +89,10 @@ def _stub(name: str, fn: Callable[..., Any], module: str, caller: Caller, via: s
     return call
 
 
-def remote(api: type[T], module: str, caller: Caller, *, via: str,
+def remote(api: type[T], module: str, caller: Caller, *,
            actor: Callable[[], str | None] | None = None) -> T:
-    """Заглушка `Api` модуля `module` у соседа. `via` — имя его части (`core`,
-    `agent`, `bot`): оно стоит в отказах. `actor` — кто действует (у клиентов
-    агента); у клиентов core актора нет."""
-    members = {name: staticmethod(_stub(name, fn, module, caller, via, actor))
+    """Заглушка `Api` модуля `module` у соседа. `actor` — кто действует (у
+    клиентов агента); у клиентов core актора нет."""
+    members = {name: staticmethod(_stub(name, fn, module, caller, actor))
                for name, fn in ops_of(api, module).items()}
     return cast(T, type(f"Remote{api.__name__}", (), members)())

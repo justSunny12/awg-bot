@@ -193,9 +193,15 @@ def test_batch_size_bounds():
     _frame_refused([])
 
 
-def test_bad_member_spoils_the_batch():
+def test_bad_member_of_a_batch_is_parsed_as_broken_with_its_id():
+    """Негодный элемент пачки не роняет разбор остальных: он остаётся отказом под
+    своим номером, если номер читается."""
     one = Request("items.get", {"id": 1}, Meta(), 1).to_wire()
-    _frame_refused([one, {"jsonrpc": "2.0", "id": "2", "method": "items.get"}])
+    got = _parse_wire([one, {"jsonrpc": "2.0", "id": "2", "method": "items.get"},
+                       {"jsonrpc": "2.0", "id": 3, "method": "Bad"}])
+    assert got[0] == Request("items.get", {"id": 1}, Meta(), 1)
+    assert isinstance(got[1], frame.Broken) and got[1].id is None and got[1].error.data["why"] == "id"
+    assert isinstance(got[2], frame.Broken) and got[2].id == 3 and got[2].error.data["why"] == "method"
 
 
 # ── dump ─────────────────────────────────────────────────────────────────────

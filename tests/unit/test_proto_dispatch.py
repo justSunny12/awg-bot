@@ -18,7 +18,8 @@ import pytest
 
 from awgbot.proto import hello
 from awgbot.proto.codec import SchemaError
-from awgbot.proto.dispatch import Dispatcher, MemoryIdem, Outcome, Session, act, current_call, ops_of, read
+from awgbot.proto.dispatch import Dispatcher, Session, act, current_call, ops_of, read
+from awgbot.proto.idem import MemoryIdem, Outcome
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Meta, Request
 from awgbot.proto.transport.inproc import InProc
@@ -504,7 +505,7 @@ def test_result_not_matching_signature_is_internal_and_kept():
     s = Session("bot")
     for i in (1, 2):
         resp, _ = d.handle(s, Request("b.make", {}, Meta(idem="k"), i))
-        assert resp.error.name == "internal" and resp.error.data.get("why") == "ответ не по сигнатуре"
+        assert resp.error.name == "internal" and resp.error.data.get("why") == "result_signature"
     assert api.n == 1, "повтор исполнил действие второй раз"
 
 
@@ -543,7 +544,7 @@ def test_remote_error_not_handled_by_method_becomes_unavailable_and_is_not_kept(
 def test_current_call_inside_and_outside():
     d, _ = make_dispatcher()
     s = _greeted(d)
-    who = _ok(d, s, "items.whoami", idem="i1", rid="b9")
+    who = _ok(d, s, "items.whoami", idem="i1", rid="b9", id=9)
     assert who == {"client": "bot", "part": "bot", "op": "items.whoami", "actor": BOT_ACTOR, "rid": "b9",
                    "idem": "i1"}
     with pytest.raises(RuntimeError):
@@ -561,7 +562,7 @@ def test_crash_is_internal_without_leaking_the_text(caplog):
     (пути, секреты) уходит только в журнал исполнителя."""
     d, _ = make_dispatcher(greeter=None)
     with caplog.at_level(logging.ERROR, logger="awgbot.proto"):
-        e = _err(d, Session("bot"), "items.crash", rid="b5")
+        e = _err(d, Session("bot"), "items.crash", rid="b5", id=5)
     assert e.name == "internal" and e.data == {"rid": "b5"}
     assert "hunter2" not in repr(e.data)
     assert any("items.crash" in r.getMessage() and r.exc_info for r in caplog.records), \
@@ -794,7 +795,7 @@ def test_fd_count_must_match_signature():
     base = open_fds()
     r, w = os.pipe()
     resp, _ = d.handle(Session("bot"), _req("items.echo", {"n": 1}, fds=1), [w])
-    assert resp.error.name == "invalid" and "сигнатур" in resp.error.data["why"], resp.error
+    assert resp.error.name == "invalid" and resp.error.data["why"] == "fd_signature", resp.error
     os.close(r)
     assert open_fds() == base
 
@@ -866,15 +867,15 @@ def test_last_link_letter_is_set_by_the_executor():
     `c17`, в журнале виден как `b17` — под core его не выдать."""
     d, _ = make_dispatcher()
     s = _greeted(d)
-    assert _ok(d, s, "items.whoami", rid="c17")["rid"] == "b17"
-    assert _ok(d, s, "items.whoami", rid="x1>c17")["rid"] == "x1>b17"
+    assert _ok(d, s, "items.whoami", rid="c17", id=17)["rid"] == "b17"
+    assert _ok(d, s, "items.whoami", rid="x1>c99", id=17)["rid"] == "x1>b17", "номер своего звена взят у клиента"
 
 
 def test_client_chain_is_cut_to_six_links_and_nested_call_still_works():
     """От цепочки клиента остаётся не больше шести звеньев: цепочка из восьми не
     ломает вложенный вызов соседа (кадр пропускает не больше восьми)."""
     inner, _ = make_dispatcher()
-    nested = InProc(inner, client="bot", part="bot")
+    nested = InProc(inner, client="bot", part="bot", via="agent")
     nested.hello()
 
     class Outer:
@@ -889,4 +890,4 @@ def test_client_chain_is_cut_to_six_links_and_nested_call_still_works():
     long_rid = ">".join(f"a{i}" for i in range(1, 9))
     assert _ok(d, s, "items.whoami", rid=long_rid)["rid"].count(">") == 5
     got = _ok(d, s, "o.chain", rid=long_rid)
-    assert got.count(">") == 5 and got.endswith(">b8>b2"), f"вложенный вызов: {got}"
+    assert got.count(">") == 5 and got.endswith(">b1>b2"), f"вложенный вызов: {got}"

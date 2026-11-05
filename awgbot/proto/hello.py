@@ -92,18 +92,19 @@ class Greeter:
         self._build: Final = build if build is not None else fingerprint()
 
     def greet(self, session: "Session", params: Any) -> Welcome:
-        if session.greeted:
-            raise ApiError("denied", {"why": "hello"})           # привет — один на соединение
         said = _CODEC.decode_params(params)
         if said["v"] != self._v or said["build"] != self._build:
             raise ApiError("version", {"v": self._v, "build": self._build[:12]})
         role, adapter = said.get("role", ""), said.get("adapter", "")
         if any(word and _WORD.fullmatch(word) is None for word in (role, adapter)):
-            raise ApiError("invalid", {"path": "$", "why": "роль и адаптер — короткое слово"})
+            raise ApiError("invalid", {"path": "$", "why": "word"})
         if said["part"] not in self._parts.get(session.client, frozenset()):
             raise ApiError("denied", {"why": "part"})
-        session.part, session.role, session.adapter = said["part"], role, adapter
-        session.greeted = True
+        with session.lock:                                       # привет — один на соединение, и два разом тоже
+            if session.greeted:
+                raise ApiError("denied", {"why": "hello"})
+            session.part, session.role, session.adapter = said["part"], role, adapter
+            session.greeted = True
         return Welcome(self._v, self._build, self._part, self._caps)
 
     def encode(self, welcome: Welcome) -> Any:

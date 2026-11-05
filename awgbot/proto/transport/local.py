@@ -13,14 +13,15 @@ import logging
 import os
 import socket
 import stat
+import time
 from typing import Awaitable, Callable, Final, Mapping, Sequence
 
 from awgbot.common import timeouts
 from awgbot.proto import hello
 from awgbot.proto.dispatch import Dispatcher, Session
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import MAX_FDS, MAX_LINE, Request
-from awgbot.proto.transport.base import Peer
+from awgbot.proto.transport.peer import Peer
 from awgbot.proto.transport.fds import Cred, close_all, peer_cred
 from awgbot.proto.workers import Workers
 
@@ -74,7 +75,7 @@ class SockLink:
                 del self._buf[:cut + 1]
                 return line
             if len(self._buf) > MAX_LINE:
-                raise ApiError("limit", {"why": "строка длиннее потолка", "max": MAX_LINE})
+                raise ApiError("limit", {"why": "line", "max": MAX_LINE})
             try:
                 data, fds, _flags, _addr = socket.recv_fds(self._sock, _CHUNK, MAX_FDS)
             except (BlockingIOError, InterruptedError):
@@ -82,14 +83,14 @@ class SockLink:
                 continue
             self._fds.extend(fds)
             if len(self._fds) > 2 * MAX_FDS:                     # дескрипторы шлют, а сообщения их не заявляют
-                raise ApiError("limit", {"why": "дескрипторов больше потолка", "max": MAX_FDS})
+                raise ApiError("limit", {"why": "fds", "max": MAX_FDS})
             if not data:
                 return None
             self._buf += data
 
     def take_fds(self, n: int) -> list[int]:
         if n > len(self._fds):
-            raise ApiError("frame", {"why": "дескрипторов меньше заявленного"})
+            raise ApiError("frame", {"why": "fds_short"})
         taken, self._fds = self._fds[:n], self._fds[n:]
         return taken
 
@@ -99,6 +100,9 @@ class SockLink:
     def drop_fds(self) -> None:
         close_all(self._fds)
         self._fds = []
+
+    def idle(self) -> bool:
+        return not self._buf
 
     async def write(self, line: bytes, fds: Sequence[int] = ()) -> None:
         """Строка целиком или ничего. Срок — `LOCAL_WRITE`: сосед не читает —
@@ -158,13 +162,17 @@ class UnixServer:
     def __init__(self, path: str, dispatcher: Dispatcher, *, part: str, classify: Classify,
                  shares: Mapping[str, int], mode: int = 0o660, group: int | None = None,
                  max_peers: Mapping[str, int] | None = None,
-                 on_peer: Callable[[Peer], Awaitable[None]] | None = None,
-                 on_notify: Callable[[Request], Awaitable[None]] | None = None) -> None:
-        """`shares` — доля потоков исполнителя на класс клиента (`{"bot": 8, "cli": 2}`).
-        `group` — группа файла сокета (сокет core — `root:<группа агента> 0660`).
-        `max_peers` — сколько соединений одновременно держит класс (нет записи — 8)."""
+                 on_peer: Callable[[Peer], Awaitable[None]] | None = None) -> None:
+        """`shares` — доля потоков исполнителя на класс клиента (`{"bot": 8, "cli": 2}`),
+        по записи на каждый класс диспетчера. `group` — группа файла сокета (сокет
+        core — `root:<группа агента> 0660`). `max_peers` — сколько соединений
+        одновременно держит класс (нет записи — 8). `on_peer` — клиент представился
+        (привет принят): с этого момента можно звать его операции. Извещения сервер
+        принимает только как вызовы своих операций."""
         if dispatcher.greeter is None:
             raise TypeError("серверу сокета нужен привет: без него версии частей не сверяются")
+        if set(shares) != set(dispatcher.classes):
+            raise TypeError(f"доли потоков {sorted(shares)} — не по классам исполнителя {sorted(dispatcher.classes)}")
         self._path: Final = path
         self._dispatcher: Final = dispatcher
         self._part: Final = part
@@ -174,11 +182,11 @@ class UnixServer:
         self._group: Final = group
         self._max_peers: Final = dict(max_peers or {})
         self._on_peer: Final = on_peer
-        self._on_notify: Final = on_notify
         self._sock: socket.socket | None = None
         self._inode: tuple[int, int] | None = None
         self._accept: asyncio.Task[None] | None = None
         self._peers: dict[Peer, asyncio.Task[None]] = {}
+        self._said: dict[str, tuple[int, float]] = {}
         self._closing = False
 
     async def start(self) -> None:
@@ -193,8 +201,10 @@ class UnixServer:
                 probe.settimeout(timeouts.LOCAL_CONNECT)
                 try:
                     probe.connect(self._path)
-                except OSError:
+                except (ConnectionRefusedError, FileNotFoundError):
                     pass                                         # сокет прежнего процесса: никто не слушает
+                except OSError as e:                             # не ответил в срок — жив, но занят
+                    raise OSError(f"сокет {self._path} занят: {e}") from None
                 else:
                     raise OSError(f"сокет {self._path} занят живым процессом")
                 finally:
@@ -237,16 +247,22 @@ class UnixServer:
 
     async def _accept_loop(self, sock: socket.socket) -> None:
         loop = asyncio.get_running_loop()
+        pause, said = 0.2, set()
         while not self._closing:
             try:
                 conn, _ = await loop.sock_accept(sock)
             except OSError as e:
                 if self._closing:
                     return
-                level = logging.WARNING if e.errno in _ACCEPT_RETRY else logging.ERROR
-                log.log(level, "локальный сокет %s: соединение не принято: %s", self._path, e)
-                await asyncio.sleep(0.2)                         # дескрипторы кончились — дать им освободиться
+                if e.errno not in said:                          # одна строка на вид ошибки, а не на каждую попытку
+                    said.add(e.errno)
+                    level = logging.WARNING if e.errno in _ACCEPT_RETRY else logging.ERROR
+                    log.log(level, "локальный сокет %s: соединение не принято: %s", self._path, e)
+                await asyncio.sleep(pause)                       # дескрипторы кончились — дать им освободиться
+                pause = min(pause * 2, 5.0)
                 continue
+            pause = 0.2
+            said.clear()
             try:
                 self._admit(conn)
             except Exception:                                    # noqa: BLE001 — один клиент не роняет приём
@@ -256,45 +272,42 @@ class UnixServer:
     def _admit(self, conn: socket.socket) -> None:
         cred = peer_cred(conn)
         client = self._classify(cred) if cred is not None else None
-        if client is None:
-            log.warning("локальный сокет %s: соединение без класса (%s) — закрыто", self._path, cred)
+        if client is None or client not in self._dispatcher.classes:
+            self._say("class", "соединение без класса (%s) — закрыто", cred)
             conn.close()
             return
         same = sum(1 for p in self._peers if p.session.client == client)
         if same >= self._max_peers.get(client, 8):
-            log.warning("локальный сокет %s: соединений класса %s больше потолка — закрыто", self._path, client)
+            self._say(f"peers:{client}", "соединений класса %s больше потолка — закрыто", client)
             conn.close()
             return
         peer = Peer(SockLink(conn), part=self._part, dispatcher=self._dispatcher, workers=self._workers,
-                    session=Session(client), on_notify=self._on_notify)
+                    session=Session(client), on_greeted=self._on_peer)
         self._peers[peer] = asyncio.ensure_future(self._run(peer))
         asyncio.get_running_loop().call_later(timeouts.LOCAL_HELLO + 1.0, self._greeted_or_out, peer)
 
+    def _say(self, kind: str, text: str, *args: object) -> None:
+        """Отказ в приёме — в журнал не чаще раза в минуту на вид: поток таких соединений журнал не затопит."""
+        now = time.monotonic()
+        count, since = self._said.get(kind, (0, 0.0))
+        if now - since >= 60.0:
+            suffix = f" (за минуту ещё {count})" if count else ""
+            log.warning("локальный сокет %s: " + text + suffix, self._path, *args)
+            self._said[kind] = (0, now)
+        else:
+            self._said[kind] = (count + 1, since)
+
     def _greeted_or_out(self, peer: Peer) -> None:
         if not peer.closed and not peer.session.greeted:
-            log.warning("локальный сокет %s: соединение %s не представилось — закрыто", self._path, peer.session.client)
-            asyncio.ensure_future(peer.aclose(wait=0))
+            self._say("silent", "соединение %s не представилось — закрыто", peer.session.client)
+            peer.shut()
 
     async def _run(self, peer: Peer) -> None:
-        greet: asyncio.Task[None] | None = None
-        if self._on_peer is not None:                            # читать начинаем сразу: обработчик вправе звать соседа
-            greet = asyncio.ensure_future(self._greet(peer))
         try:
             await peer.serve()
         finally:
             self._peers.pop(peer, None)
-            if greet is not None:
-                greet.cancel()
             await peer.aclose()
-
-    async def _greet(self, peer: Peer) -> None:
-        assert self._on_peer is not None
-        try:
-            await self._on_peer(peer)
-        except asyncio.CancelledError:
-            raise
-        except Exception:                                        # noqa: BLE001
-            log.exception("локальный сокет %s: сбой обработчика соединения", self._path)
 
     @property
     def peers(self) -> tuple[Peer, ...]:
@@ -307,11 +320,14 @@ class UnixServer:
             await asyncio.gather(self._accept, return_exceptions=True)
         if self._sock is not None:
             self._sock.close()
-        tasks = list(self._peers.values())
-        for peer in list(self._peers):
-            await peer.aclose()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        peers, runs = list(self._peers), list(self._peers.values())
+        for peer in peers:
+            peer.shut()                                          # сначала закрыть всех, потом ждать — одним сроком
+        working = [task for peer in peers for task in peer.tasks()]
+        if working:
+            await asyncio.wait(working, timeout=2.0)
+        if runs:
+            await asyncio.gather(*runs, return_exceptions=True)
         self._workers.close()
         if self._inode is not None:
             with _quiet():
@@ -330,20 +346,21 @@ class _quiet:
         return isinstance(value, OSError)
 
 
-async def connect_unix(path: str, *, part: str, dispatcher: Dispatcher | None = None,
+async def connect_unix(path: str, *, part: str, via: str, dispatcher: Dispatcher | None = None,
                        shares: Mapping[str, int] | None = None, peer_class: str | None = None,
                        on_notify: Callable[[Request], Awaitable[None]] | None = None,
                        ) -> tuple[Peer, asyncio.Task[None]]:
     """Асинхронный клиент: соединение и задача его чтения. Привет — за вызывающим
-    (`await peer.hello()`). `dispatcher` — свои операции, которые вправе звать
-    исполнитель на том конце; тогда нужны `peer_class` — каким классом он для
-    них будет (имя его части: `agent`, `core`) — и `shares`. `on_notify` —
-    извещения исполнителя (события, факты)."""
+    (`await peer.hello()`). `via` — имя части исполнителя на том конце (`agent`,
+    `core`): оно стоит в отказах. `dispatcher` — свои операции, которые вправе
+    звать исполнитель; тогда нужны `peer_class` — каким классом он для них
+    будет — и `shares` с его долей. `on_notify` — извещения исполнителя
+    (события, факты)."""
     workers: Workers | None = None
     session: Session | None = None
     if dispatcher is not None:
-        if peer_class is None or shares is None:
-            raise TypeError("своим операциям нужны класс соседа и доля потоков")
+        if peer_class is None or shares is None or peer_class not in shares:
+            raise TypeError("своим операциям нужны класс соседа и его доля потоков")
         workers, session = Workers(shares, name=f"awgbot-{part}"), Session(peer_class)
         session.greeted = True                                   # привет говорит клиент; исполнитель на том конце известен
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -354,9 +371,9 @@ async def connect_unix(path: str, *, part: str, dispatcher: Dispatcher | None = 
         sock.close()
         if workers is not None:
             workers.close()
-        raise ApiError("unavailable", {"why": str(e)[:200] or "нет соединения"}) from None
-    hello.fingerprint()                                          # отпечаток поставки — до первого привета
-    peer = Peer(SockLink(sock), part=part, dispatcher=dispatcher, workers=workers, session=session,
+        raise RemoteError("unavailable", {"why": "connect", "os": str(e)[:120]}, via=via) from None
+    await asyncio.to_thread(hello.fingerprint)                   # отпечаток поставки — до первого привета, не в цикле
+    peer = Peer(SockLink(sock), part=part, via=via, dispatcher=dispatcher, workers=workers, session=session,
                 on_notify=on_notify)
     return peer, asyncio.ensure_future(_serve(peer, workers))
 

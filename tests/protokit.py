@@ -261,6 +261,11 @@ class ItemsApi:
         return n
 
     @read
+    def slow_echo(self, n: int, ms: int) -> int:
+        time.sleep(ms / 1000)
+        return n
+
+    @read
     def big(self, n: int) -> str:
         return "x" * n
 
@@ -391,7 +396,7 @@ async def open_side(kind, dispatcher, *, client="bot", part="bot"):
     """Клиент к исполнителю `dispatcher`: `inproc` — вызов в процессе, `socket` —
     локальный сокет (`UnixServer` + `connect_unix`)."""
     if kind == "inproc":
-        ip = InProc(dispatcher, client=client, part=part)
+        ip = InProc(dispatcher, client=client, part=part, via="agent")
 
         async def h():
             return await asyncio.to_thread(ip.hello)
@@ -401,7 +406,7 @@ async def open_side(kind, dispatcher, *, client="bot", part="bot"):
         path = os.path.join(d, "a.sock")
         server = UnixServer(path, dispatcher, part="agent", classify=lambda cred: client, shares=SHARES)
         await server.start()
-        peer, task = await connect_unix(path, part=part)
+        peer, task = await connect_unix(path, part=part, via="agent")
         try:
             for _ in range(200):
                 if server.peers:
@@ -410,10 +415,10 @@ async def open_side(kind, dispatcher, *, client="bot", part="bot"):
             yield Side(kind, peer.call, peer.hello, server.peers[0].session,
                        {"server": server, "peer": peer, "task": task, "path": path})
         finally:
-            await peer.aclose()
+            await asyncio.wait_for(peer.aclose(), 5)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-            await server.close()
+            await asyncio.wait_for(server.close(), 10)
 
 
 # ── сырой сосед: сокет без нашего транспорта ─────────────────────────────────
@@ -422,7 +427,8 @@ def raw_send(sock, wire, fds=()):
     line = wire if isinstance(wire, bytes) else (json.dumps(wire, ensure_ascii=False) + "\n").encode()
     if fds:
         sent = socket.send_fds(sock, [line], list(fds))
-        sock.sendall(line[sent:])
+        if sent < len(line):                             # пустая дозапись в уже закрытый сокет — EPIPE раньше чтения ответа
+            sock.sendall(line[sent:])
     else:
         sock.sendall(line)
 
@@ -493,3 +499,10 @@ class RawServer:
     def close(self):
         self.sock.close()
         self.thread.join(5)
+
+
+async def bye(peer, task, timeout=5.0):
+    """Закрыть клиентское соединение и дождаться его задачи чтения — со сроком:
+    зависшее закрытие должно ронять тест, а не вешать весь набор."""
+    await asyncio.wait_for(peer.aclose(), timeout)
+    await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), timeout)

@@ -43,3 +43,12 @@ def test_classes_of_work():
 ])
 def test_call_ms(dl, want):
     assert timeouts.call_ms(dl) == want
+
+
+def test_queue_notice_and_class_table():
+    """Ожидание места в доле — секунда, извещению — дольше (оно ждёт очереди, а не
+    отбрасывается); таблица классов — в миллисекундах тех же потолков."""
+    assert 0 < timeouts.LOCAL_QUEUE <= timeouts.LOCAL_READ
+    assert timeouts.LOCAL_QUEUE < timeouts.LOCAL_NOTICE <= timeouts.LOCAL_APPLY
+    assert timeouts.CLASS_MS == {"read": 5000, "apply": 60000, "script": 120000}
+    assert max(timeouts.CLASS_MS.values()) == timeouts.call_ms(10 ** 9)

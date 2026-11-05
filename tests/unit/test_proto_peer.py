@@ -12,6 +12,7 @@
 import asyncio
 import gc
 import json
+import logging
 import os
 import socket
 import threading
@@ -25,12 +26,12 @@ from awgbot.proto.client import remote
 from awgbot.proto.dispatch import Dispatcher, read
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import MAX_LINE
-from awgbot.proto.transport import base
+from awgbot.proto.transport import peer as peermod
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import SockLink, UnixServer, connect_unix
 from awgbot.proto.transport.sync import SyncClient
 from awgbot.proto.types import Fd
-from tests.protokit import (BOT_ACTOR, SHARES, ItemsApi, RawServer, drain, make_dispatcher, open_fds, raw_recv,
+from tests.protokit import (bye, BOT_ACTOR, SHARES, ItemsApi, RawServer, drain, make_dispatcher, open_fds, raw_recv,
                             raw_send, settle_fds, sock_dir, welcome_wire)
 
 pytestmark = pytest.mark.unit
@@ -76,44 +77,56 @@ def _connect(path):
 
 
 # ── неотвеченные запросы ─────────────────────────────────────────────────────
-async def test_client_that_sends_and_does_not_read_is_cut_off():
-    """Клиент шлёт и не читает: задач у исполнителя не больше `MAX_PENDING`, затем
-    соединение закрыто — память не растёт от чужой небрежности."""
+@pytest.mark.parametrize("cap", ["pending", "bytes"])
+async def test_backpressure_pauses_reading_and_answers_everything(monkeypatch, cap):
+    """Клиент шлёт быстрее, чем исполнитель отвечает: при потолке запросов в работе
+    (или байт необработанных строк) чтение приостанавливается, соединение живо,
+    задач у соединения не больше потолка, и в итоге отвечены все запросы."""
+    if cap == "pending":
+        monkeypatch.setattr(peermod, "MAX_PENDING", 3)
+    else:
+        monkeypatch.setattr(peermod, "MAX_BYTES", 400)
+    d, api = make_dispatcher()
+    total = 60
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
-        s = await _server(path)
+        s = await _server(path, d, shares={"bot": 2, "cli": 1, "guest": 1})
         peak = [0]
         stop = asyncio.Event()
 
         async def watch():
             while not stop.is_set():
                 for p in s.peers:
-                    peak[0] = max(peak[0], len(p._tasks))
-                await asyncio.sleep(0.002)
+                    peak[0] = max(peak[0], len(p.tasks()))
+                await asyncio.sleep(0.001)
 
-        def flood():
+        def scenario():
             c = _connect(path)
             buf = bytearray()
             raw_send(c, _hello_line())
             raw_recv(c, buf)
-            lines = b"".join((json.dumps(_req(i, "items.big", {"n": 8000})) + "\n").encode()
-                             for i in range(2, 4000))
-            try:
-                c.sendall(lines)
-            except OSError:
-                pass                                       # сервер уже закрыл — это и ждём
-            return c
+            lines = b"".join((json.dumps(_req(i, "items.slow_echo", {"n": i, "ms": 20})) + "\n").encode()
+                             for i in range(2, 2 + total))
+            c.sendall(lines)
+            got = {}
+            while len(got) < total:
+                m = raw_recv(c, buf)
+                got[m["id"]] = m
+            c.close()
+            return got
 
         watcher = asyncio.ensure_future(watch())
         try:
-            c = await asyncio.to_thread(flood)
-            assert await _until(lambda: not s.peers, 20), "соединение клиента, который не читает, не закрыто"
-            assert peak[0] <= base.MAX_PENDING, f"задач у соединения {peak[0]} > {base.MAX_PENDING}"
-            c.close()
+            got = await asyncio.wait_for(asyncio.to_thread(scenario), 60)
+            busy = [m for m in got.values() if "error" in m]
+            assert not busy, f"противодавление отдало отказы вместо ожидания: {busy[:3]}"
+            assert sorted(got) == list(range(2, 2 + total))
+            if cap == "pending":
+                assert peak[0] <= 3, f"задач у соединения {peak[0]} при потолке 3"
         finally:
             stop.set()
             await watcher
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 # ── извещения ────────────────────────────────────────────────────────────────
@@ -124,16 +137,15 @@ async def test_notifications_run_one_by_one_in_order():
         path = os.path.join(dd, "s")
         s = await _server(path, d)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             await peer.hello()
             for i in range(30):
                 await peer.notify("items.poke", {"note": str(i), "@": {"actor": BOT_ACTOR}})
             assert await _until(lambda: len(api.notes) == 30), api.notes
             assert api.notes == [str(i) for i in range(30)]
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_notifications_to_a_client_with_dispatcher_keep_order():
@@ -152,7 +164,7 @@ async def test_notifications_to_a_client_with_dispatcher_keep_order():
         path = os.path.join(dd, "s")
         s = await _server(path)
         try:
-            peer, task = await connect_unix(path, part="bot", dispatcher=cd, peer_class="agent",
+            peer, task = await connect_unix(path, part="bot", via="agent", dispatcher=cd, peer_class="agent",
                                             shares={"agent": 4})
             await peer.hello()
             assert await _until(lambda: bool(s.peers))
@@ -160,13 +172,13 @@ async def test_notifications_to_a_client_with_dispatcher_keep_order():
                 await s.peers[0].notify("ev.push", {"seq": i})
             assert await _until(lambda: len(seen) == 30), seen
             assert seen == list(range(30))
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
-async def test_notification_without_op_goes_to_on_notify_and_its_failure_is_logged(caplog):
+async def test_client_on_notify_gets_server_notices_and_its_failure_is_logged(caplog):
+    """Извещения сервера клиенту — в `on_notify`; его сбой — в журнал, соединение живо."""
     got = []
 
     async def on_notify(req):
@@ -176,53 +188,82 @@ async def test_notification_without_op_goes_to_on_notify_and_its_failure_is_logg
 
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
-        s = await _server(path, on_notify=on_notify)
+        s = await _server(path)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent", on_notify=on_notify)
             await peer.hello()
-            await peer.notify("events.push", {"boom": True})
-            await peer.notify("events.push", {"seq": 2})
+            assert await _until(lambda: bool(s.peers))
+            await s.peers[0].notify("events.push", {"boom": True})
+            await s.peers[0].notify("events.push", {"seq": 2})
             assert await _until(lambda: len(got) == 2), got
             assert got[1] == ("events.push", {"seq": 2})
             n, _ = await peer.call("items.echo", {"n": 3}, actor=BOT_ACTOR)
             assert n == 3, "после сбоя обработчика соединение не живо"
             assert any("events.push" in r.getMessage() for r in caplog.records), "сбой обработчика не в журнале"
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
-async def test_notice_queue_over_ceiling_is_limit_and_close():
-    """Очередь извещений больше `MAX_NOTICES` — отказ `limit` и закрытие."""
+async def test_server_drops_notice_without_op_and_lives():
+    """Сервер принимает извещения только как вызовы своих операций: чужое имя
+    отбрасывается молча, соединение живо."""
     d, api = make_dispatcher()
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         s = await _server(path, d)
-
-        def flood():
-            c = _connect(path)
-            buf = bytearray()
-            raw_send(c, _hello_line())
-            raw_recv(c, buf)
-            lines = b"".join((json.dumps(_note("items.wait")) + "\n").encode() for _ in range(base.MAX_NOTICES + 50))
-            c.sendall(lines)
-            out = []
-            try:
-                while True:
-                    out.append(raw_recv(c, buf))
-            except (EOFError, OSError):
-                out.append("closed")
-            c.close()
-            return out
-
         try:
-            out = await asyncio.to_thread(flood)
-            assert out[-1] == "closed", out
-            assert any(isinstance(m, dict) and m.get("id") is None and m["error"]["code"] == -32018 for m in out), out
+            peer, task = await connect_unix(path, part="bot", via="agent")
+            await peer.hello()
+            await peer.notify("events.push", {"seq": 1})
+            await peer.notify("items.poke", {"note": "after", "@": {"actor": BOT_ACTOR}})
+            assert await _until(lambda: api.notes == ["after"]), api.notes
+            n, _ = await peer.call("items.echo", {"n": 4}, actor=BOT_ACTOR)
+            assert n == 4
+            await bye(peer, task)
         finally:
-            api.release.set()
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
+
+
+async def test_notice_flood_is_backpressure_not_close():
+    """Извещений больше очереди: чтение приостанавливается, а не рвёт соединение;
+    когда исполнитель освободился, исполнены все по порядку."""
+    seen = []
+
+    class Slow:
+        def __init__(self):
+            self.release = threading.Event()
+
+        @read
+        def push(self, seq: int) -> None:
+            self.release.wait(10)
+            seen.append(seq)
+
+    d, _ = make_dispatcher()
+    slow = Slow()
+    d.add("slow", slow)
+    n = peermod.MAX_NOTICES + 40
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = await _server(path, d)
+        try:
+            peer, task = await connect_unix(path, part="bot", via="agent")
+            await peer.hello()
+
+            async def flood():
+                for i in range(n):
+                    await peer.notify("slow.push", {"seq": i, "@": {"actor": BOT_ACTOR}})
+            sending = asyncio.ensure_future(flood())
+            await asyncio.sleep(0.5)
+            assert s.peers and not s.peers[0].closed, "соединение закрыто вместо противодавления"
+            slow.release.set()
+            await asyncio.wait_for(sending, 20)
+            assert await _until(lambda: len(seen) == n, 20), len(seen)
+            assert seen == list(range(n)), "порядок извещений нарушен"
+            await bye(peer, task)
+        finally:
+            slow.release.set()
+            await asyncio.wait_for(s.close(), 10)
 
 
 # ── отказ кадра ──────────────────────────────────────────────────────────────
@@ -233,16 +274,15 @@ async def test_frame_refusal_with_readable_id_answers_at_once():
         path = os.path.join(dd, "s")
         s = await _server(path)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             await peer.hello()
             started = time.monotonic()
             with pytest.raises(ApiError) as ei:
                 await peer.call("Bad.Name", {}, actor=BOT_ACTOR, dl=5000)
             assert ei.value.name == "frame" and time.monotonic() - started < 1.0
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_frame_refusal_with_pending_descriptors_closes_the_connection():
@@ -277,7 +317,7 @@ async def test_frame_refusal_with_pending_descriptors_closes_the_connection():
             assert await asyncio.to_thread(drain, r) == b"", "дескриптор у исполнителя не закрыт"
         finally:
             os.close(r)
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 # ── пачка клиента ────────────────────────────────────────────────────────────
@@ -293,23 +333,22 @@ async def test_call_batch_peer_sync_inproc():
     """Ответы пачки — в порядке запросов; на месте отказанного — его отказ, у всех
     трёх клиентов одинаково."""
     d, _ = make_dispatcher()
-    ip = InProc(d, client="bot", part="bot")
+    ip = InProc(d, client="bot", part="bot", via="agent")
     ip.hello()
     _check_batch(ip.call_batch(CALLS, actor=BOT_ACTOR))
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         s = await _server(path, d)
-        c = SyncClient(path, part="bot")
+        c = SyncClient(path, part="bot", via="agent")
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             await peer.hello()
             _check_batch(await peer.call_batch(CALLS, actor=BOT_ACTOR))
             _check_batch(await asyncio.to_thread(c.call_batch, CALLS, actor=BOT_ACTOR))
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
             c.close()
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 def _scope_fails():
@@ -318,7 +357,7 @@ def _scope_fails():
 
 async def test_batch_scope_failure_is_busy_for_each():
     d, _ = make_dispatcher(read_scope=_scope_fails)
-    ip = InProc(d, client="bot", part="bot")
+    ip = InProc(d, client="bot", part="bot", via="agent")
     ip.hello()
     out = ip.call_batch([("items.echo", {"n": 1}), ("items.echo", {"n": 2})], actor=BOT_ACTOR)
     assert [e.name for e in out] == ["busy", "busy"], out
@@ -326,14 +365,13 @@ async def test_batch_scope_failure_is_busy_for_each():
         path = os.path.join(dd, "s")
         s = await _server(path, d)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             await peer.hello()
             out = await peer.call_batch([("items.echo", {"n": 1}), ("items.echo", {"n": 2})], actor=BOT_ACTOR)
             assert [getattr(e, "name", e) for e in out] == ["busy", "busy"], out
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_batch_answers_too_long_together_are_limit_for_each():
@@ -341,15 +379,15 @@ async def test_batch_answers_too_long_together_are_limit_for_each():
     n = int(MAX_LINE * 0.6)
     calls = [("items.big", {"n": n}), ("items.big", {"n": n})]
     d, _ = make_dispatcher()
-    ip = InProc(d, client="bot", part="bot")
+    ip = InProc(d, client="bot", part="bot", via="agent")
     ip.hello()
     assert [e.name for e in ip.call_batch(calls, actor=BOT_ACTOR)] == ["limit", "limit"]
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         s = await _server(path, d)
-        c = SyncClient(path, part="bot")
+        c = SyncClient(path, part="bot", via="agent")
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             await peer.hello()
             started = time.monotonic()
             out = await peer.call_batch(calls, actor=BOT_ACTOR, dl=5000)
@@ -357,11 +395,10 @@ async def test_batch_answers_too_long_together_are_limit_for_each():
             assert time.monotonic() - started < 3, "отказ пришёл таймаутом"
             out = await asyncio.to_thread(c.call_batch, calls, actor=BOT_ACTOR, dl=5000)
             assert [getattr(e, "name", e) for e in out] == ["limit", "limit"]
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
             c.close()
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 # ── запись ───────────────────────────────────────────────────────────────────
@@ -376,14 +413,13 @@ async def test_call_deadline_includes_the_write():
         path = os.path.join(dd, "s")
         srv = RawServer(path, _deaf)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             started = time.monotonic()
             with pytest.raises(ApiError) as ei:
                 await peer.call("items.echo", {"n": 1, "pad": "x" * (MAX_LINE - 200)}, dl=200)
             took = time.monotonic() - started
             assert ei.value.name == "timeout" and took < 3.0, (ei.value, took)
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
             srv.close()
 
@@ -408,7 +444,7 @@ async def test_write_deadline_closes_connection_to_a_deaf_client(monkeypatch):
             assert await _until(lambda: not s.peers, 5), "соединение с клиентом, который не читает, живо"
             c.close()
         finally:
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_cancel_mid_write_closes_the_channel():
@@ -434,7 +470,7 @@ async def test_cancel_mid_write_closes_the_channel():
         path = os.path.join(dd, "s")
         srv = RawServer(path, slow_reader)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             call = asyncio.ensure_future(peer.call("items.echo", {"n": 1, "pad": "x" * (MAX_LINE - 200)}, dl=10000))
             await asyncio.sleep(0.2)
             call.cancel()
@@ -442,8 +478,7 @@ async def test_cancel_mid_write_closes_the_channel():
             with pytest.raises(ApiError) as ei:
                 await peer.call("items.echo", {"n": 2}, dl=1000)
             assert ei.value.name == "unavailable"
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
             srv.close()
         assert received and b'"n":2' not in received[0], "после оборванной строки ушёл следующий запрос"
@@ -493,7 +528,7 @@ async def test_close_after_first_line_executes_no_more(monkeypatch):
         finally:
             os.close(r)
             os.close(w)
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 # ── закрытие во время вызова ─────────────────────────────────────────────────
@@ -527,21 +562,21 @@ async def test_drop_during_call_finishes_the_call_and_closes_its_descriptor():
             for i in range(5):
                 api.started.clear()
                 api.release.clear()
-                peer, task = await connect_unix(path, part="bot")
+                peer, task = await connect_unix(path, part="bot", via="agent")
                 await peer.hello()
                 if base_count is None:
                     await asyncio.sleep(0.05)
                     base_count = open_fds()
                 call = asyncio.ensure_future(peer.call("slow.make", actor=BOT_ACTOR))
                 assert await asyncio.to_thread(api.started.wait, 3)
-                await peer.aclose()
+                await asyncio.wait_for(peer.aclose(), 5)
                 await asyncio.gather(task, call, return_exceptions=True)
                 api.release.set()
                 assert await _until(lambda: api.done == i + 1)
             assert await settle_fds(base_count - 1, 3) <= base_count, "дескрипторы копятся от обрывов"
         finally:
             api.release.set()
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_cancelled_call_leaves_no_unretrieved_future():
@@ -554,15 +589,14 @@ async def test_cancelled_call_leaves_no_unretrieved_future():
         path = os.path.join(dd, "s")
         s = await _server(path, d)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             await peer.hello()
             call = asyncio.ensure_future(peer.call("items.wait", actor=BOT_ACTOR))
             assert await asyncio.to_thread(api.started.wait, 3)
             call.cancel()
             await asyncio.gather(call, return_exceptions=True)
             api.release.set()
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
             del call
             gc.collect()
             await asyncio.sleep(0.05)
@@ -570,7 +604,7 @@ async def test_cancelled_call_leaves_no_unretrieved_future():
         finally:
             api.release.set()
             loop.set_exception_handler(old)
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 # ── ответ без обещанных дескрипторов ─────────────────────────────────────────
@@ -589,12 +623,11 @@ async def test_answer_short_of_descriptors_is_frame_for_peer():
         path = os.path.join(dd, "s")
         srv = RawServer(path, _short_answerer)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             with pytest.raises(ApiError) as ei:
                 await peer.call("items.open_fd", {"text": "x"}, dl=2000)
             assert ei.value.name == "frame"
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
         finally:
             srv.close()
 
@@ -603,9 +636,9 @@ async def test_answer_short_of_descriptors_is_remote_error_for_stub():
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         srv = RawServer(path, _short_answerer)
-        c = SyncClient(path, part="bot")
+        c = SyncClient(path, part="bot", via="agent")
         try:
-            stub = remote(ItemsApi, "items", c, via="agent")
+            stub = remote(ItemsApi, "items", c)
             with pytest.raises(RemoteError) as ei:
                 await asyncio.to_thread(stub.open_fd, "x")
             assert ei.value.name == "frame" and ei.value.via == "agent"
@@ -632,7 +665,7 @@ async def test_bad_meta_is_refused_before_anything_is_sent():
             pass
 
     d, _ = make_dispatcher()
-    ip = InProc(d, client="bot", part="bot")
+    ip = InProc(d, client="bot", part="bot", via="agent")
     ip.hello()
     with pytest.raises(ApiError) as ei:
         ip.call("items.add", {"name": "a"}, actor=BOT_ACTOR, idem="k" * 129)
@@ -640,7 +673,7 @@ async def test_bad_meta_is_refused_before_anything_is_sent():
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         srv = RawServer(path, recorder)
-        peer, task = await connect_unix(path, part="bot")
+        peer, task = await connect_unix(path, part="bot", via="agent")
         try:
             with pytest.raises(ApiError) as ei:
                 await peer.call("items.add", {"name": "a"}, idem="k" * 129)
@@ -648,14 +681,13 @@ async def test_bad_meta_is_refused_before_anything_is_sent():
             await asyncio.sleep(0.1)
             assert got == [], got
         finally:
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
             srv.close()
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         got.clear()
         srv = RawServer(path, recorder)
-        c = SyncClient(path, part="bot")
+        c = SyncClient(path, part="bot", via="agent")
         try:
             with pytest.raises(ApiError) as ei:
                 await asyncio.to_thread(c.call, "items.add", {"name": "a"}, idem="k" * 129)
@@ -680,7 +712,7 @@ async def test_sync_deadline_is_for_the_whole_call():
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         s = await _server(path, d, on_peer=chatter)
-        c = SyncClient(path, part="bot")
+        c = SyncClient(path, part="bot", via="agent")
         try:
             started = time.monotonic()
             with pytest.raises(ApiError) as ei:
@@ -690,7 +722,7 @@ async def test_sync_deadline_is_for_the_whole_call():
         finally:
             api.release.set()
             c.close()
-            await s.close()
+            await asyncio.wait_for(s.close(), 10)
 
 
 async def test_sync_skipped_message_descriptors_are_closed_and_not_handed_on():
@@ -710,7 +742,7 @@ async def test_sync_skipped_message_descriptors_are_closed_and_not_handed_on():
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         srv = RawServer(path, server)
-        c = SyncClient(path, part="bot")
+        c = SyncClient(path, part="bot", via="agent")
         try:
             wire, got = await asyncio.to_thread(c.call, "items.open_fd", {"text": "x"}, dl=3000)
             assert wire == 0 and len(got) == 1
@@ -742,7 +774,7 @@ async def test_sync_descriptor_queue_is_bounded():
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         srv = RawServer(path, server)
-        c = SyncClient(path, part="bot")
+        c = SyncClient(path, part="bot", via="agent")
         try:
             with pytest.raises(ApiError) as ei:
                 await asyncio.to_thread(c.call, "items.echo", {"n": 1}, dl=2000)
@@ -770,16 +802,280 @@ async def test_drop_during_write_leaves_no_unretrieved_future():
         path = os.path.join(dd, "s")
         srv = RawServer(path, hang_up)
         try:
-            peer, task = await connect_unix(path, part="bot")
+            peer, task = await connect_unix(path, part="bot", via="agent")
             with pytest.raises(ApiError) as ei:
                 await peer.call("items.echo", {"n": 1, "pad": "x" * (MAX_LINE - 200)}, dl=5000)
             assert ei.value.name == "unavailable"
-            await peer.aclose()
-            await asyncio.gather(task, return_exceptions=True)
+            await bye(peer, task)
             del peer, task
             gc.collect()
             await asyncio.sleep(0.05)
             assert not [e for e in errors if e and "never retrieved" in e], errors
         finally:
             loop.set_exception_handler(old)
+            srv.close()
+
+
+# ── до привета ───────────────────────────────────────────────────────────────
+def _raw_session(path, before, after=None):
+    """Сырой клиент: шлёт `before` до привета, затем привет и `after`; отдаёт всё
+    прочитанное до закрытия или паузы."""
+    c = _connect(path)
+    c.settimeout(1.5)
+    buf = bytearray()
+    out = []
+    for item, fds in before:
+        raw_send(c, item, fds)
+    try:
+        while True:
+            out.append(raw_recv(c, buf))
+    except (EOFError, OSError):
+        pass
+    c.close()
+    return out
+
+
+async def test_before_hello_only_hello_is_accepted(monkeypatch):
+    """До привета: запрос — `denied{why: hello}` без похода в поток, извещение
+    молча отброшено, пачка — `denied` каждому номеру."""
+    d, api = make_dispatcher()
+    runs = []
+    real = peermod.Workers.run
+
+    async def counting(self, cls, fn, *args, **kw):
+        runs.append(getattr(args[1], "method", "batch") if len(args) > 1 else "?")
+        return await real(self, cls, fn, *args, **kw)
+
+    monkeypatch.setattr(peermod.Workers, "run", counting)
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = await _server(path, d)
+        try:
+            out = await asyncio.to_thread(_raw_session, path, [
+                (_req(1, "items.add", {"name": "a"}), ()),
+                (_note("items.poke", {"note": "x"}), ()),
+                ([_req(2, "items.echo", {"n": 1}), _req(3, "items.echo", {"n": 2})], ()),
+            ])
+            flat = [m for msg in out for m in (msg if isinstance(msg, list) else [msg])]
+            assert {m["id"]: m["error"]["data"].get("why") for m in flat} == {1: "hello", 2: "hello", 3: "hello"}, flat
+            assert api.notes == [] and api.runs.get("add") is None
+            assert runs == [], f"до привета запросы ушли в потоки: {runs}"
+        finally:
+            await asyncio.wait_for(s.close(), 10)
+
+
+async def test_notice_with_descriptors_is_refused_and_descriptors_closed():
+    d, api = make_dispatcher()
+    r, w = os.pipe()
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = await _server(path, d)
+
+        def scenario():
+            c = _connect(path)
+            buf = bytearray()
+            raw_send(c, _hello_line())
+            raw_recv(c, buf)
+            raw_send(c, _note("items.poke", {"note": "x"}, fds=1), [w])
+            got = raw_recv(c, buf)
+            raw_send(c, _req(5, "items.echo", {"n": 5}))
+            got2 = raw_recv(c, buf)
+            c.close()
+            return got, got2
+
+        try:
+            got, got2 = await asyncio.to_thread(scenario)
+            assert got["id"] is None and got["error"]["data"]["why"] == "fd_in_notice", got
+            assert got2.get("result") == 5, "соединение не живо после отказа извещению"
+            assert api.notes == []
+            os.close(w)
+            assert await asyncio.to_thread(drain, r) == b"", "дескриптор извещения остался открыт"
+        finally:
+            os.close(r)
+            await asyncio.wait_for(s.close(), 10)
+
+
+async def test_unclaimed_descriptors_on_a_stray_answer_close_the_connection():
+    """Ответ на несуществующий вызов с 16 незаявленными дескрипторами — соединение
+    закрыто с `frame{why: fds_unclaimed}`, дескрипторы не висят."""
+    d, _ = make_dispatcher()
+    r, w = os.pipe()
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = await _server(path, d)
+
+        def scenario():
+            c = _connect(path)
+            buf = bytearray()
+            raw_send(c, _hello_line())
+            raw_recv(c, buf)
+            out = []
+            try:
+                raw_send(c, {"jsonrpc": "2.0", "id": 777, "result": 1}, [w] * 16)
+                while True:
+                    out.append(raw_recv(c, buf))
+            except (EOFError, OSError):
+                out.append("closed")
+            c.close()
+            return out
+
+        try:
+            out = await asyncio.to_thread(scenario)
+            assert out[-1] == "closed", out
+            if len(out) > 1:                               # отказ мог не дойти, если запись оборвалась раньше
+                assert any(isinstance(m, dict) and m["error"]["data"].get("why") == "fds_unclaimed" for m in out), out
+            os.close(w)
+            assert await asyncio.to_thread(drain, r) == b""
+        finally:
+            os.close(r)
+            await asyncio.wait_for(s.close(), 10)
+
+
+async def test_slow_on_notify_with_300_notices_keeps_order_and_calls_flow():
+    """Медленный обработчик извещений у клиента: 300 извещений подряд — соединение
+    живо, все обработаны по порядку, встречный вызов получает ответ."""
+    seen = []
+
+    async def on_notify(req):
+        await asyncio.sleep(0.002)
+        seen.append(req.params["seq"])
+
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = await _server(path)
+        try:
+            peer, task = await connect_unix(path, part="bot", via="agent", on_notify=on_notify)
+            await peer.hello()
+            assert await _until(lambda: bool(s.peers))
+            server_side = s.peers[0]
+
+            async def push():
+                for i in range(300):
+                    await server_side.notify("events.push", {"seq": i})
+            pushing = asyncio.ensure_future(push())
+            n, _ = await asyncio.wait_for(peer.call("items.echo", {"n": 9}, actor=BOT_ACTOR), 5)
+            assert n == 9
+            await asyncio.wait_for(pushing, 20)
+            assert await _until(lambda: len(seen) == 300, 20), len(seen)
+            assert seen == list(range(300)) and not peer.closed
+            await bye(peer, task)
+        finally:
+            await asyncio.wait_for(s.close(), 10)
+
+
+async def test_closed_before_reading_starts_still_closes(caplog):
+    """Соединение закрылось до того, как задача чтения начала работу (сервер сразу
+    отказал), — `aclose()` возвращается, задача чтения завершается."""
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = await _server(path, classify=lambda cred: None)
+        try:
+            peer, task = await connect_unix(path, part="bot", via="agent")
+            with pytest.raises(RemoteError):
+                await peer.hello()
+            await bye(peer, task, timeout=3)
+            assert task.done()
+        finally:
+            await asyncio.wait_for(s.close(), 10)
+
+
+# ── журнал: раз на соединение ────────────────────────────────────────────────
+async def test_client_caused_events_are_logged_once_per_connection(caplog):
+    """Операция чужому классу трижды — одна строка; при закрытии — одна строка со
+    счётчиком повторов."""
+    d, _ = make_dispatcher(clients={"items.echo": frozenset({"cli"})})
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        s = await _server(path, d)
+        try:
+            with caplog.at_level(logging.WARNING, logger="awgbot.proto"):
+                peer, task = await connect_unix(path, part="bot", via="agent")
+                await peer.hello()
+                for _ in range(3):
+                    with pytest.raises(RemoteError):
+                        await peer.call("items.echo", {"n": 1}, actor=BOT_ACTOR)
+                await bye(peer, task)
+                await _until(lambda: not s.peers)
+            msgs = [r.getMessage() for r in caplog.records]
+            assert len([m for m in msgs if "items.echo" in m and "не допущен" in m]) == 1, msgs
+            assert len([m for m in msgs if "повторялось" in m and "class ×3" in m]) == 1, msgs
+        finally:
+            await asyncio.wait_for(s.close(), 10)
+
+
+# ── синхронный клиент: сброс после отказа кадра ──────────────────────────────
+class TwoConnServer:
+    """Сырой сервер на два соединения подряд: первое ведёт `first`, второе —
+    честно отвечает на привет и `items.echo`."""
+
+    def __init__(self, path, first):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(path)
+        self.sock.listen(4)
+        self.first = first
+        self.conns = 0
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        for handler in (self.first, self._honest):
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            self.conns += 1
+            conn.settimeout(5)
+            try:
+                handler(conn)
+            except (EOFError, OSError):
+                pass
+            finally:
+                conn.close()
+
+    @staticmethod
+    def _honest(conn):
+        buf = bytearray()
+        while True:
+            m = raw_recv(conn, buf)
+            if m["method"] == "hello":
+                raw_send(conn, {"jsonrpc": "2.0", "id": m["id"], "result": welcome_wire()})
+            else:
+                raw_send(conn, {"jsonrpc": "2.0", "id": m["id"], "result": m["params"]["n"]})
+
+    def close(self):
+        self.sock.close()
+        self.thread.join(5)
+
+
+def _garbage_after_hello(reply):
+    def run(conn):
+        buf = bytearray()
+        m = raw_recv(conn, buf)
+        raw_send(conn, {"jsonrpc": "2.0", "id": m["id"], "result": welcome_wire()})
+        raw_recv(conn, buf)
+        raw_send(conn, reply)
+        time.sleep(0.5)
+    return run
+
+
+@pytest.mark.parametrize("reply,name", [
+    (b"not json\n", "parse"),
+    (b'{"jsonrpc":"2.0","id":2,"result":1,"error":{}}\n', "frame"),
+    ({"jsonrpc": "2.0", "id": 2, "error": {"code": -32600, "message": "frame", "data": {"why": "id"}}}, "frame"),
+], ids=["own-parse", "own-frame", "neighbour-frame"])
+async def test_sync_client_resets_socket_after_frame_refusal(reply, name):
+    """После отказа кадра — своего или пришедшего от соседа — сокет сброшен:
+    следующий вызов переподключается и проходит."""
+    with sock_dir() as dd:
+        path = os.path.join(dd, "s")
+        srv = TwoConnServer(path, _garbage_after_hello(reply))
+        c = SyncClient(path, part="bot", via="agent")
+        try:
+            with pytest.raises(RemoteError) as ei:
+                await asyncio.to_thread(c.call, "items.echo", {"n": 1}, dl=2000)
+            assert ei.value.name == name, ei.value
+            n, _ = await asyncio.to_thread(c.call, "items.echo", {"n": 6}, dl=2000)
+            assert n == 6 and srv.conns == 2
+        finally:
+            c.close()
             srv.close()

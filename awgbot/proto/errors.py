@@ -67,6 +67,13 @@ class RemoteError(ApiError):
         self.via: Final[str] = via
 
 
-def invalid(path: str, why: str) -> ApiError:
-    """Отказ разбора значения: где и почему."""
-    return ApiError("invalid", {"path": path, "why": why})
+PATH_MAX: Final = 160       # путь до места в отказе: имена полей клиента в нём не длиннее этого
+
+
+def invalid(path: str, why: str, want: str | None = None) -> ApiError:
+    """Отказ разбора значения: где (`path`), почему (`why` — кодовое слово) и,
+    если есть, чего ждали (`want`). Текст для человека рисует клиент."""
+    data: dict[str, object] = {"path": path if len(path) <= PATH_MAX else "…" + path[1 - PATH_MAX:], "why": why}
+    if want is not None:
+        data["want"] = want
+    return ApiError("invalid", data)

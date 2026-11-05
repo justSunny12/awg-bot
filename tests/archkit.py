@@ -135,27 +135,66 @@ def _is_sys_modules(node: ast.expr) -> bool:
             and node.value.value.id == "sys")
 
 
+_EXEC_NAMES = frozenset({"eval", "exec", "__import__", "import_module"})
+_SYS_MODULES_WRITERS = frozenset({"update", "setdefault", "__setitem__"})
+_RESOLVERS = {"pkgutil": "resolve_name", "pydoc": "locate"}
+
+
+def _is_name(node: ast.expr, *names: str) -> bool:
+    return isinstance(node, ast.Name) and node.id in names
+
+
+def _is_sys_modules_attr(node: ast.expr) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr == "modules" and _is_name(node.value, "sys")
+
+
 def dynamic_tricks(path: Path, src: str | None = None) -> list[str]:
     """«строка: приём» каждого динамического импорта или исполнения кода в файле:
-    `import_module`/`__import__` не литералом, `eval`/`exec`, `runpy.run_module`/
-    `run_path`, `importlib.util.spec_from_file_location`, запись в `sys.modules[…]`."""
+    `import_module`/`__import__` не литералом или под другим именем, их
+    присваивание, `eval`/`exec` (и через `builtins`), `getattr(importlib|builtins, …)`,
+    `runpy.run_module`/`run_path`, `importlib.util.spec_from_file_location`,
+    `pkgutil.resolve_name`, `pydoc.locate`, запись в `sys.modules`."""
     src = path.read_text(encoding="utf-8") if src is None else src
     out: list[str] = []
     for node in ast.walk(ast.parse(src)):
-        if isinstance(node, ast.Call):
+        line = getattr(node, "lineno", 0)
+        if isinstance(node, ast.ImportFrom) and node.module in ("importlib", "builtins"):
+            for a in node.names:
+                if a.name in _EXEC_NAMES and node.module == "builtins":
+                    out.append(f"{line}: {a.name} из builtins")
+                elif a.name == "import_module" and a.asname not in (None, "import_module"):
+                    out.append(f"{line}: import_module под именем {a.asname}")
+        elif isinstance(node, ast.ImportFrom) and node.module in _RESOLVERS:
+            if any(a.name == _RESOLVERS[node.module] for a in node.names):
+                out.append(f"{line}: {node.module}.{_RESOLVERS[node.module]}")
+        elif isinstance(node, ast.Attribute):
+            if _is_name(node.value, "builtins") and node.attr in _EXEC_NAMES:
+                out.append(f"{line}: builtins.{node.attr}")
+            elif isinstance(node.value, ast.Name) and _RESOLVERS.get(node.value.id) == node.attr:
+                out.append(f"{line}: {node.value.id}.{node.attr}")
+            elif _is_sys_modules_attr(node.value) and node.attr in _SYS_MODULES_WRITERS:
+                out.append(f"{line}: запись в sys.modules ({node.attr})")
+        elif isinstance(node, ast.Call):
             name = _call_name(node)
             if name in _IMPORTERS:
                 pkg = _arg(node, 1, "package") if name == "import_module" else None
                 if _literal(_arg(node, 0, "name")) is None or (pkg is not None and _literal(pkg) is None):
-                    out.append(f"{node.lineno}: {name} не строковым литералом")
+                    out.append(f"{line}: {name} не строковым литералом")
             elif name in ("eval", "exec") and isinstance(node.func, ast.Name):
-                out.append(f"{node.lineno}: {name}")
+                out.append(f"{line}: {name}")
             elif name in ("run_module", "run_path", "spec_from_file_location"):
-                out.append(f"{node.lineno}: {name}")
+                out.append(f"{line}: {name}")
+            elif name == "getattr" and isinstance(node.func, ast.Name) and node.args \
+                    and _is_name(node.args[0], "importlib", "builtins"):
+                out.append(f"{line}: getattr({node.args[0].id}, …)")
         elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(_is_sys_modules(t) for t in targets):
-                out.append(f"{node.lineno}: запись в sys.modules")
+                out.append(f"{line}: запись в sys.modules")
+            value = node.value
+            if value is not None and ((isinstance(value, ast.Name) and value.id in _EXEC_NAMES)
+                                      or (isinstance(value, ast.Attribute) and value.attr in _EXEC_NAMES)):
+                out.append(f"{line}: присваивание {getattr(value, 'id', None) or getattr(value, 'attr')}")
     return out
 
 
@@ -181,6 +220,15 @@ THIRD_PARTY: dict[str, frozenset[str] | None] = {
     "proto": frozenset(), "core": frozenset(), "common": frozenset({"yaml", "ruamel"}),
 }
 STDLIB = frozenset(sys.stdlib_module_names)
+# переходные модули common, которые при импорте читают окружение и YAML установки:
+# частям без состояния (proto, core, render) и договорам агента — нельзя
+HEAVY_COMMON = ("awgbot.common.config", "awgbot.common.settings")
+NO_HEAVY_COMMON = frozenset({"proto", "core", "render"})
+
+
+def is_heavy_common(target: str, prefix: str = "awgbot") -> bool:
+    return any(target == h or target.startswith(h + ".")
+               for h in (f"{prefix}{x[len('awgbot'):]}" for x in HEAVY_COMMON))
 # бот из агента вправе импортировать только договор модуля: `agent.<модуль>….api` (сигнатуры
 # операций для заглушки) и `….model` (типы) — чтобы не описывать их второй раз
 BOT_FROM_AGENT = frozenset({"api", "model"})
@@ -194,6 +242,29 @@ def is_agent_contract(target: str, prefix: str = "awgbot") -> bool:
         return False
     middle = bits[2:-1]
     return middle[0] != "kernel" and not any(b.startswith("_") for b in middle)
+
+
+# переходные плоские файлы агента: не пакеты модулей, правило чужого хранилища к ним не относится
+AGENT_FLAT = frozenset({"models", "enums", "blocks", "access_cache"})
+OWN_PACKAGES = frozenset({"agent", "core", "bot"})
+
+
+def foreign_private(source: str, target: str) -> str | None:
+    """Чужое хранилище и закрытое: `<часть>.<Y>…` не импортирует `<часть>.<X>….store`
+    и `<часть>.<X>…._имя` при X ≠ Y."""
+    s, t = source.split("."), target.split(".")
+    if len(s) < 2 or s[0] != "awgbot" or s[1] not in OWN_PACKAGES or len(t) < 4 or t[:2] != s[:2]:
+        return None
+    if s[1] == "agent" and len(s) > 2 and s[2] in AGENT_FLAT:
+        return None
+    own, other = (s[2] if len(s) > 2 else ""), t[2]
+    if own == other:
+        return None
+    for seg in t[3:]:
+        if seg == "store" or (seg.startswith("_") and not seg.startswith("__")):
+            return (f"{s[1]}.{own or '(корень)'} → {target}: чужое хранилище и закрытое не импортируются — "
+                    f"ходи через {s[1]}.{other}.api")
+    return None
 
 
 def part_of(module: str) -> str:
@@ -219,6 +290,11 @@ def breaks(source: str, target: str) -> str | None:
         dest = bits[1] if len(bits) > 1 else ""
         if dest not in RULES[part]:
             return f"{part} → {dest or 'awgbot'}: можно только {', '.join(sorted(RULES[part]))}"
+        if part in NO_HEAVY_COMMON and is_heavy_common(target):
+            return f"{part} → {target}: читает окружение установки при импорте — бери log/timeouts/version/compat/clock"
+        foreign = foreign_private(source, target)
+        if foreign is not None:
+            return foreign
         return None
     if top in STDLIB:
         return None
@@ -259,7 +335,8 @@ def _import_time(body: list[ast.stmt]) -> typing.Iterator[ast.stmt]:
 def contract_imports(path: Path, src: str | None = None, *, root: Path = ROOT,
                      prefix: str = "awgbot") -> list[str]:
     """Импорты уровня модуля в `api.py`/`model.py` агента, которых договору нельзя:
-    можно стандартную библиотеку, `proto`, `common` и чужие `api`/`model` агента."""
+    можно стандартную библиотеку, `proto`, `common` (кроме config и settings, читающих
+    окружение установки) и чужие `api`/`model` агента."""
     src = path.read_text(encoding="utf-8") if src is None else src
     pkg = package_of(path, root)
     out = []
@@ -270,7 +347,7 @@ def contract_imports(path: Path, src: str | None = None, *, root: Path = ROOT,
             top, *rest = imp.target.split(".")
             if top in STDLIB and top != prefix:
                 continue
-            if top == prefix and rest and rest[0] in ("proto", "common"):
+            if top == prefix and rest and rest[0] in ("proto", "common") and not is_heavy_common(imp.target, prefix):
                 continue
             if is_agent_contract(imp.target, prefix):
                 continue
@@ -363,3 +440,21 @@ def _sized(tp: Any, lo: int | None, hi: int | None, binding: dict[Any, Any]) -> 
     if (lo is not None and size < lo) or (hi is not None and size > hi):
         raise NoSample(f"образец {value!r} вне предела [{lo}, {hi}]")
     return value
+
+
+# ── закреплённые снимки ─────────────────────────────────────────────────────
+
+def data_lines(path: Path) -> list[str]:
+    return [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+
+
+def pin_problem(path: Path, sha256: str, lines: int) -> str | None:
+    """Снимок на начало ветки не правится: число строк и sha256 файла — как записаны."""
+    import hashlib
+    got = hashlib.sha256(path.read_bytes()).hexdigest()
+    n = len(data_lines(path))
+    if got == sha256 and n == lines:
+        return None
+    name = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+    return (f"{name} изменён ({n} строк, sha256 {got[:12]}…; закреплено {lines}, "
+            f"{sha256[:12]}…): снимок снят один раз с начала ветки переезда и не меняется — верни файл")

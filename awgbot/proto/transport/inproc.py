@@ -16,19 +16,25 @@ from awgbot.common import log as reqlog
 from awgbot.common import timeouts
 from awgbot.proto import frame, hello
 from awgbot.proto.dispatch import Dispatcher, Session
-from awgbot.proto.errors import ApiError
+from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Meta, Request, Response
-from awgbot.proto.transport.base import BatchCall, Result
+from awgbot.proto.transport.base import BatchCall, Result, as_remote, check_outgoing
 from awgbot.proto.transport.fds import close_all, dup_all
 
 
 class InProc:
-    def __init__(self, dispatcher: Dispatcher, *, client: str, part: str) -> None:
+    def __init__(self, dispatcher: Dispatcher, *, client: str, part: str, via: str) -> None:
+        """`via` — имя части исполнителя (`core`, `agent`): оно стоит в отказах."""
         self._dispatcher: Final = dispatcher
         self._part: Final = part
+        self._via: Final = via
         self._ids: Final = itertools.count(1)
         self.session: Final = Session(client)
         hello.fingerprint()                                      # отпечаток поставки — при сборке клиента
+
+    @property
+    def via(self) -> str:
+        return self._via
 
     def _request(self, method: str, params: Mapping[str, Any] | None, actor: str | None, idem: str | None,
                  dl: int | None, fds: int) -> dict[str, Any]:
@@ -38,6 +44,15 @@ class InProc:
 
     def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
              idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+        """Любой отказ — `RemoteError`, как у сокета."""
+        try:
+            return self._call(method, params, actor, idem, dl, fds)
+        except ApiError as e:
+            raise as_remote(e, self._via) from None
+
+    def _call(self, method: str, params: Mapping[str, Any] | None, actor: str | None,
+              idem: str | None, dl: int | None, fds: Sequence[int]) -> Result:
+        check_outgoing(method, fds, self._via)
         sent = frame.parse(frame.dump(self._request(method, params, actor, idem, dl, len(fds))))
         assert isinstance(sent, Request)
         resp, out_fds = self._dispatcher.handle(self.session, sent, dup_all(fds))
@@ -58,9 +73,17 @@ class InProc:
         return back.result, got
 
     def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None, dl: int | None = None) -> list[Any]:
-        """Пачка вызовов одной строкой; на месте отказанного — его `ApiError`."""
+        """Пачка вызовов одной строкой; на месте отказанного — его `RemoteError`."""
+        try:
+            return self._call_batch(calls, actor, dl)
+        except ApiError as e:
+            raise as_remote(e, self._via) from None
+
+    def _call_batch(self, calls: Sequence[BatchCall], actor: str | None, dl: int | None) -> list[Any]:
         if not 0 < len(calls) <= frame.MAX_BATCH:
-            raise ApiError("limit", {"why": "размер пачки", "max": frame.MAX_BATCH})
+            raise ApiError("limit", {"why": "batch_size", "max": frame.MAX_BATCH})
+        for method, _params in calls:
+            check_outgoing(method, (), self._via)
         wire = [self._request(method, params, actor, None, dl, 0) for method, params in calls]
         sent = frame.parse(frame.dump(wire))
         assert isinstance(sent, list)
@@ -69,9 +92,13 @@ class InProc:
         try:
             back = frame.parse(frame.dump([r.to_wire() for r in out]))
         except ApiError as e:                                    # ответы вместе не поместились в строку
-            return [ApiError(e.name, e.data) for _ in reqs]
+            return [RemoteError(e.name, e.data, via=self._via) for _ in reqs]
         by_id = {r.id: r for r in (back if isinstance(back, list) else [back]) if isinstance(r, Response)}
-        return [by_id[r.id].error if by_id[r.id].error is not None else by_id[r.id].result for r in reqs]
+        found: list[Any] = []
+        for r in reqs:
+            got = by_id[r.id]
+            found.append(as_remote(got.error, self._via) if got.error is not None else got.result)
+        return found
 
     async def acall(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
                     idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:

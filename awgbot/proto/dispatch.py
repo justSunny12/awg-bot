@@ -13,7 +13,14 @@
 исполненного действия — успех и предметный отказ `failed`. Любой другой отказ
 значит «не исполнено», и повтор с тем же ключом исполнит метод заново. Метод,
 который уже изменил состояние, отвечает успехом или `failed`, а не `busy`,
-`unavailable` или `stale`.
+`unavailable` или `stale`. Исключение — действие с ответом-дескриптором:
+дескриптор второй раз не отдать, поэтому его исход не хранится и повтор
+исполнит действие заново; такое действие обязано быть повторяемым само.
+
+Декоратор называет и класс времени операции (`read` — 5 с, `apply` — 60 с,
+`script` — 120 с): столько ждёт ответа заглушка клиента, если вызывающий не
+назвал свой потолок. Исполнитель начатое не прерывает, но о превышении
+своего класса пишет в журнал.
 """
 from __future__ import annotations
 
@@ -22,18 +29,22 @@ import contextvars
 import hashlib
 import inspect
 import json
+import itertools
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, ContextManager, Final, Literal, Mapping, Protocol, Sequence, TypeVar
+from typing import Any, Callable, ContextManager, Final, Literal, Mapping, Sequence, TypeVar, overload
 
 from awgbot.common import log as reqlog
+from awgbot.common import timeouts
 from awgbot.proto import frame
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
+from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import SHAPES, Actor
 
@@ -42,19 +53,44 @@ log = logging.getLogger("awgbot.proto")
 OpKind = Literal["read", "act"]
 F = TypeVar("F", bound=Callable[..., Any])
 _KIND_ATTR: Final = "__op_kind__"
-_RID_LINKS: Final = 6          # сколько звеньев чужой цепочки запроса остаётся в журнале
+_TIME_ATTR: Final = "__op_time__"
+_RID_LINKS: Final = 6          # сколько звеньев цепочки запроса остаётся в журнале
 
 
-def read(fn: F) -> F:
-    """Операция-чтение: состояния не меняет."""
-    setattr(fn, _KIND_ATTR, "read")
-    return fn
+def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None) -> Any:
+    chosen = default_time if time_class is None else time_class
+    if chosen not in timeouts.CLASS_MS:
+        raise TypeError(f"класс времени {chosen!r} — один из {', '.join(timeouts.CLASS_MS)}")
+
+    def mark(target: F) -> F:
+        setattr(target, _KIND_ATTR, kind)
+        setattr(target, _TIME_ATTR, chosen)
+        return target
+    return mark(fn) if fn is not None else mark
 
 
-def act(fn: F) -> F:
-    """Операция-действие: меняет состояние."""
-    setattr(fn, _KIND_ATTR, "act")
-    return fn
+@overload
+def read(fn: F) -> F: ...
+@overload
+def read(*, time: str = ...) -> Callable[[F], F]: ...
+def read(fn: F | None = None, *, time: str | None = None) -> Any:      # noqa: E302
+    """Операция-чтение: состояния не меняет. `@read` или `@read(time="apply")`."""
+    return _mark("read", "read", fn, time)
+
+
+@overload
+def act(fn: F) -> F: ...
+@overload
+def act(*, time: str = ...) -> Callable[[F], F]: ...
+def act(fn: F | None = None, *, time: str | None = None) -> Any:       # noqa: E302
+    """Операция-действие: меняет состояние. `@act` (класс времени — применение)
+    или `@act(time="script")`."""
+    return _mark("act", "apply", fn, time)
+
+
+def time_ms(fn: Callable[..., Any]) -> int:
+    """Потолок времени операции по её классу, мс."""
+    return timeouts.CLASS_MS[getattr(fn, _TIME_ATTR, "read")]
 
 
 def ops_of(api: type, module: str) -> dict[str, Callable[..., Any]]:
@@ -84,6 +120,20 @@ class Session:
         self.role: str = ""
         self.adapter: str = ""
         self.greeted: bool = False
+        self.lock: Final = threading.Lock()         # привет — один, даже если пришли два разом
+        self.counter: Final = itertools.count(1)    # номера извещений в журнале
+        self._noted: dict[str, int] = {}
+
+    def note(self, kind: str) -> bool:
+        """Событие, которое вызывает сам клиент (отказ, превышение): в журнал оно
+        идёт один раз на соединение, остальное — счётчиком при закрытии."""
+        with self.lock:
+            self._noted[kind] = self._noted.get(kind, 0) + 1
+            return self._noted[kind] == 1
+
+    def noted(self) -> dict[str, int]:
+        with self.lock:
+            return dict(self._noted)
 
 
 @dataclass(frozen=True)
@@ -114,76 +164,7 @@ class Op:
     codec: MethodCodec
     kind: OpKind
     clients: frozenset[str]
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """Исход действия под ключом идемпотентности: ответ провода или отказ
-    (код и данные — без исключения и его стека)."""
-    result: Any = None
-    error: tuple[str, dict[str, object]] | None = None
-
-    def unwrap(self) -> Any:
-        if self.error is not None:
-            raise ApiError(self.error[0], self.error[1])
-        return self.result
-
-
-class IdemStore(Protocol):
-    def begin(self, scope: str, key: str, print_: str) -> Outcome | None:
-        """Занять ключ в области класса клиента. Исход прежнего такого же
-        запроса — вернуть; тот же ключ у другого запроса — `conflict`; запрос
-        ещё исполняется или области некуда расти — `busy`."""
-    def finish(self, scope: str, key: str, outcome: Outcome) -> None: ...
-    def drop(self, scope: str, key: str) -> None: ...
-
-
-class MemoryIdem:
-    """Исходы последних ключей в памяти процесса, отдельно на класс клиента:
-    один класс не вытесняет исходы другого. Агент на этапе модулей заменяет
-    его таблицей: исход должен пережить перезапуск."""
-
-    def __init__(self, *, ttl: float = 24 * 3600.0, limit: int = 1024) -> None:
-        self._ttl, self._limit = ttl, limit
-        self._lock = threading.Lock()
-        self._scopes: dict[str, dict[str, tuple[str, Outcome | None, float]]] = {}
-
-    def begin(self, scope: str, key: str, print_: str) -> Outcome | None:
-        now = time.monotonic()
-        with self._lock:
-            items = self._scopes.setdefault(scope, {})
-            found = items.get(key)
-            if found is not None and (found[1] is None or now - found[2] <= self._ttl):
-                if found[0] != print_:
-                    raise ApiError("conflict", {"why": "ключ идемпотентности занят другим запросом"})
-                if found[1] is None:
-                    raise ApiError("busy", {"retry": True})
-                return found[1]
-            if len(items) >= self._limit:
-                self._evict(items, now)
-            items[key] = (print_, None, now)
-            return None
-
-    def _evict(self, items: dict[str, tuple[str, Outcome | None, float]], now: float) -> None:
-        """Освободить место: просроченные, затем старейшая четверть завершённых.
-        Исполняющиеся не вытесняются никогда."""
-        done = sorted((k for k, v in items.items() if v[1] is not None), key=lambda k: items[k][2])
-        stale = [k for k in done if now - items[k][2] > self._ttl]
-        for k in stale or done[: max(1, self._limit // 4)]:
-            del items[k]
-        if len(items) >= self._limit:
-            raise ApiError("busy", {"retry": True, "why": "слишком много действий в работе"})
-
-    def finish(self, scope: str, key: str, outcome: Outcome) -> None:
-        with self._lock:
-            items = self._scopes.get(scope, {})
-            found = items.get(key)
-            if found is not None:
-                items[key] = (found[0], outcome, found[2])
-
-    def drop(self, scope: str, key: str) -> None:
-        with self._lock:
-            self._scopes.get(scope, {}).pop(key, None)
+    limit_ms: int                         # потолок по классу времени операции
 
 
 Authorize = Callable[[Session, str | None, Op], None]
@@ -205,6 +186,8 @@ class Dispatcher:
         исполнителя без соединений (вызов в процессе в тестах)."""
         if not primary <= classes:
             raise TypeError(f"основные классы {sorted(primary - classes)} не из классов исполнителя")
+        if any(p.startswith("apikey") for rule in (actor_rules or {}).values() for p in rule):
+            raise TypeError("актор apikey появится вместе с проверкой ключа в привете — до тех пор его нет")
         self._classes: Final = classes
         self._primary: Final = primary
         self._greeter: Final = greeter
@@ -218,6 +201,10 @@ class Dispatcher:
     @property
     def greeter(self) -> Greeter | None:
         return self._greeter
+
+    @property
+    def classes(self) -> frozenset[str]:
+        return self._classes
 
     # ── регистрация ──────────────────────────────────────────────────────────
     def add(self, module: str, api: object, *, clients: Mapping[str, frozenset[str]] | None = None) -> None:
@@ -233,7 +220,7 @@ class Dispatcher:
             if not allowed <= self._classes:
                 raise TypeError(f"{op_name}: у исполнителя нет класса {sorted(allowed - self._classes)}")
             self._ops[op_name] = Op(op_name, getattr(api, name), MethodCodec(fn, owner=module),
-                                    getattr(fn, _KIND_ATTR), allowed)
+                                    getattr(fn, _KIND_ATTR), allowed, time_ms(fn))
         if grants:
             raise TypeError(f"{module}: классы заданы несуществующим операциям {sorted(grants)}")
 
@@ -271,15 +258,19 @@ class Dispatcher:
 
     def handle_batch(self, session: Session, reqs: Sequence[Request]) -> list[Response]:
         """Пачка: одни чтения — в одной читающей транзакции; с действием — по
-        запросу. Дескрипторов и привета в пачке нет."""
+        запросу. Дескрипторов и привета в пачке нет. Срок у пачки общий —
+        наибольший из названных её запросами: что не успело, получает `timeout`
+        и не исполняется."""
         def refuse(error: ApiError) -> list[Response]:
             return [Response(q.id, error=ApiError(error.name, error.data)) for q in reqs if q.id is not None]
 
         if any(r.meta.fds for r in reqs):
-            return refuse(ApiError("frame", {"why": "дескрипторы в пачке"}))
+            return refuse(ApiError("frame", {"why": "fd_in_batch"}))
         if any(r.method == "hello" for r in reqs):
-            return refuse(ApiError("frame", {"why": "привет в пачке"}))
-        all_reads = all((op := self._ops.get(r.method)) is not None and op.kind == "read" for r in reqs)
+            return refuse(ApiError("frame", {"why": "hello_in_batch"}))
+        ops = [self._ops.get(r.method) for r in reqs]
+        all_reads = all(op is not None and op.kind == "read" for op in ops)
+        deadline = time.monotonic() + max(timeouts.call_ms(r.meta.dl) for r in reqs) / 1000
         out: list[Response] = []
         with contextlib.ExitStack() as stack:
             if all_reads and self._read_scope is not None:
@@ -288,9 +279,15 @@ class Dispatcher:
                 except Exception:                                # noqa: BLE001 — база занята, сбой транзакции
                     log.exception("пачка чтений: читающая транзакция не открылась")
                     return refuse(ApiError("busy", {"retry": True}))
-            for r in reqs:
-                resp, _ = self.handle(session, r)
-                if resp is not None:
+            for r, op in zip(reqs, ops):
+                if op is not None and (op.codec.fd_result or op.codec.fd_params):
+                    resp: Response | None = Response(r.id, error=ApiError("invalid", {"path": "$", "why": "fd_in_batch"}))
+                elif time.monotonic() > deadline:
+                    resp = Response(r.id, error=ApiError("timeout", {"op": r.method}))
+                else:
+                    resp, out_fds = self.handle(session, r)
+                    close_all(out_fds)                           # дескриптору в пачке ехать не с чем
+                if resp is not None and r.id is not None:
                     out.append(resp)
             try:
                 stack.close()
@@ -299,14 +296,14 @@ class Dispatcher:
         return out
 
     def _rid(self, session: Session, req: Request) -> str:
-        """Идентификатор запроса для журнала. Букву звена ставит исполнитель по
-        сессии, а не клиент; от цепочки клиента остаётся короткий хвост."""
+        """Идентификатор запроса для журнала. Своё звено исполнитель собирает
+        сам — буква по сессии и номер запроса; от цепочки клиента остаются
+        только прежние звенья, коротким хвостом."""
         letter = reqlog.LETTERS.get(session.part or session.client, "?")
-        if not req.meta.rid:
-            return f"{letter}{req.id or 0}"
-        links = req.meta.rid.split(">")[-_RID_LINKS:]
-        links[-1] = letter + links[-1][1:]
-        return ">".join(links)
+        number = req.id if req.id is not None else next(session.counter)
+        own = f"{letter}{number % 10 ** 12}"
+        before = req.meta.rid.split(">")[:-1][-(_RID_LINKS - 1):] if req.meta.rid else []
+        return ">".join([*before, own])
 
     def _call(self, session: Session, req: Request, fds: Sequence[int], rid: str,
               handed: list[bool]) -> tuple[Any, list[int]]:
@@ -316,22 +313,23 @@ class Dispatcher:
             raise ApiError("denied", {"why": "hello"})
         op = self._ops.get(req.method)
         if op is None or session.client not in op.clients:
-            if op is not None:                                   # чужому классу операции нет — так же, как несуществующей
+            # чужому классу операции нет — так же, как несуществующей; в журнал — раз на соединение
+            if op is not None and session.note("class"):
                 log.warning("%s: класс %s к операции не допущен", op.name, session.client)
-            raise ApiError("unknown_op", {"op": req.method})
+            raise ApiError("unknown_op", {"op": req.method[:64]})
         actor = self._actor(session, req)
         if self._authorize is not None:
             self._authorize(session, actor, op)
         if len(fds) != req.meta.fds:
-            raise ApiError("frame", {"why": "число дескрипторов"})
+            raise ApiError("frame", {"why": "fds"})
         kwargs = op.codec.decode_params(req.params)
         if len(fds) != len(op.codec.fd_params):
-            raise ApiError("invalid", {"path": "$", "why": "число дескрипторов не по сигнатуре"})
+            raise ApiError("invalid", {"path": "$", "why": "fd_signature"})
         used: set[int] = set()
         for name in op.codec.fd_params:
             index = kwargs[name]
             if index >= len(fds) or index in used:
-                raise ApiError("invalid", {"path": f"$.{name}", "why": "нет такого дескриптора"})
+                raise ApiError("invalid", {"path": f"$.{name}", "why": "no_such_fd"})
             used.add(index)
             kwargs[name] = fds[index]
         call = Call(session, op.name, actor, rid, req.meta.idem)
@@ -358,16 +356,18 @@ class Dispatcher:
             raise
         else:
             try:
-                outcome = Outcome(result=op.codec.encode_result(0 if op.codec.fd_result else value))
-                out_fds = [value] if op.codec.fd_result else []
+                if op.codec.fd_result:
+                    if not _open_fd(value):
+                        raise ApiError("invalid", {"path": "$", "why": "fd"})
+                    outcome, out_fds = Outcome(result=0), [value]
+                else:
+                    outcome = Outcome(result=op.codec.encode_result(value))
                 keep = not out_fds                               # дескриптор второй раз не отдать — исход не храним
             except ApiError as e:
                 # действие исполнено, а ответ не описывается его же сигнатурой: это ошибка исполнителя,
                 # и повтор не должен исполнить действие второй раз
                 log.error("%s: ответ не по сигнатуре: %r", op.name, e.data)
-                if op.codec.fd_result and isinstance(value, int) and not isinstance(value, bool):
-                    close_all([value])
-                outcome = Outcome(error=("internal", {"why": "ответ не по сигнатуре", "rid": rid}))
+                outcome = Outcome(error=("internal", {"why": "result_signature", "rid": rid}))
                 keep = True
         finally:
             _call.reset(token)
@@ -376,8 +376,10 @@ class Dispatcher:
                 self._idem.finish(session.client, key, outcome)
             else:
                 self._idem.drop(session.client, key)
+        took = int((time.monotonic() - started) * 1000)
+        if took > op.limit_ms and session.note("overrun"):
+            log.warning("%s: исполнялась %d мс при потолке своего класса %d мс", op.name, took, op.limit_ms)
         if op.kind == "act":
-            took = int((time.monotonic() - started) * 1000)
             log.info("%s %s: %s, %d мс", op.name, actor or session.client,
                      outcome.error[0] if outcome.error is not None else "ok", took)
             if self._on_act is not None:
@@ -394,7 +396,7 @@ class Dispatcher:
         if self._greeter is None:
             raise ApiError("unknown_op", {"op": "hello"})
         if req.id is None:
-            raise ApiError("frame", {"why": "привет — запросом"})
+            raise ApiError("frame", {"why": "hello_not_request"})
         return self._greeter.encode(self._greeter.greet(session, req.params))
 
     def _actor(self, session: Session, req: Request) -> str | None:
@@ -409,6 +411,17 @@ class Dispatcher:
         if not any(actor == p or (p.endswith(":") and actor.startswith(p)) for p in prefixes):
             raise ApiError("denied", {"why": "actor"})
         return actor
+
+
+def _open_fd(value: object) -> bool:
+    """Открытый файловый дескриптор: целое и ядро его знает."""
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return False
+    try:
+        os.fstat(value)
+    except OSError:
+        return False
+    return True
 
 
 def _print(req: Request) -> str:

@@ -367,7 +367,7 @@ def test_post_init_refusal_is_invalid():
     исключение, роняющее обработку."""
     assert decode(Checked, {"id": 1}) == Checked(1)
     data = _invalid(Checked, {"id": -1})
-    assert data["path"] == "$" and "отрицательным" in data["why"]
+    assert data == {"path": "$", "why": "model", "want": "Checked"}, "текст исключения модели ушёл в отказ"
     data = _invalid(tuple[Checked, ...], [{"id": 1}, {"id": -5}])
     assert data["path"] == "$[1]"
 
@@ -422,8 +422,8 @@ def test_method_params_by_name_with_defaults():
 
 
 @pytest.mark.parametrize("wire,path,why", [
-    ({"profile": 1, "name": "ab", "zzz": 1}, "$.zzz", "лишний"),
-    ({"name": "ab"}, "$.profile", "нет"),
+    ({"profile": 1, "name": "ab", "zzz": 1}, "$.zzz", "extra_arg"),
+    ({"name": "ab"}, "$.profile", "missing_arg"),
     ({"profile": "1", "name": "ab"}, "$.profile", None),
     ({"profile": 1, "name": "abcdefghi"}, "$.name", None),
 ])
@@ -433,7 +433,7 @@ def test_method_params_refusals(wire, path, why):
         mc.decode_params(wire)
     assert ei.value.name == "invalid" and ei.value.data["path"] == path, ei.value.data
     if why:
-        assert why in ei.value.data["why"]
+        assert ei.value.data["why"] == why
 
 
 def test_method_params_must_be_an_object():

@@ -227,6 +227,6 @@ def test_inproc_client_takes_the_fingerprint_at_build(frozen_fp):
     первого привета, не превращает его в «другую поставку»."""
     root, before = frozen_fp
     d, _ = make_dispatcher(greeter=Greeter("agent", parts=PARTS, build=before))
-    ip = InProc(d, client="bot", part="bot")
+    ip = InProc(d, client="bot", part="bot", via="agent")
     (root / "sub" / "m.py").write_text("y = 42\n")
     assert ip.hello().build == before

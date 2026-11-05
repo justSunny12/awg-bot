@@ -45,8 +45,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.archkit import (PKG, ROOT, START, breaks, contract_imports, dynamic_tricks, imports,
-                           module_name, part_of, RULES, start_modules)
+from tests.archkit import (PKG, ROOT, START, breaks, contract_imports, data_lines, dynamic_tricks, imports,
+                           module_name, part_of, pin_problem, RULES, start_modules)
 
 pytestmark = pytest.mark.unit
 
@@ -54,6 +54,10 @@ LEGACY = ROOT / "tests" / "fixtures" / "arch_imports_legacy.txt"
 # Строк в списке наследия ровно столько. Число только уменьшается: переехал импорт —
 # убери строку и уменьши потолок на столько же.
 CEILING = 262
+# Снимок списка на начало ветки: список — всегда его подмножество; сам снимок закреплён.
+LEGACY_START = ROOT / "tests" / "fixtures" / "arch_imports_legacy_start.txt"
+LEGACY_START_PIN = ("dbcb7e77fb2cd2a6586eeb59515f11f15d8550f52c7f3d9048c783625cce9eb9", 264)
+START_PIN = ("49ab1409b5daecd138b18a17e6ae43f24508e0842ee4b99dd5bf0b0de3508fd5", 657)
 
 
 def _sources() -> list[Path]:
@@ -137,6 +141,43 @@ def test_only_modules_that_existed_before_the_move_have_legacy_lines():
         "в коде, а не записывается в список:\n" + "\n".join(hidden))
 
 
+def outside_snapshot(lines: list[str], snapshot: list[str]) -> list[str]:
+    return [ln for ln in lines if ln not in set(snapshot)]
+
+
+@pytest.mark.parametrize("path, pin", [(START, START_PIN), (LEGACY_START, LEGACY_START_PIN)],
+                         ids=["modules_at_start", "imports_legacy_start"])
+def test_the_start_snapshots_are_pinned(path, pin):
+    """Снимки на начало ветки не дописываются: иначе «новый» модуль или новая
+    строка наследия проходят правкой снимка, а не кода."""
+    problem = pin_problem(path, *pin)
+    assert problem is None, problem
+
+
+def test_the_legacy_list_is_a_subset_of_its_start_snapshot():
+    """Строка, которой не было на начало ветки, — новое нарушение, даже если
+    взамен убрана другая и длина в пределах потолка."""
+    extra = outside_snapshot(_legacy_lines(), data_lines(LEGACY_START))
+    assert not extra, ("в списке наследия строки, которых нет в снимке на начало ветки, — "
+                       "нарушение исправляется в коде:\n" + "\n".join(extra))
+
+
+def test_the_snapshot_guards_catch_a_swapped_line_and_an_edited_snapshot(tmp_path):
+    """Сторож сторожа: подмена строки при той же длине и правка снимка ловятся."""
+    snap = data_lines(LEGACY_START)
+    swapped = snap[1:] + ["awgbot.bot.handlers.admin -> awgbot.infra.zzz"]
+    assert outside_snapshot(swapped, snap) == ["awgbot.bot.handlers.admin -> awgbot.infra.zzz"]
+    assert outside_snapshot(snap[:-5], snap) == []
+    copy = tmp_path / "copy.txt"
+    text = LEGACY_START.read_text(encoding="utf-8")
+    copy.write_text(text, encoding="utf-8")
+    assert pin_problem(copy, *LEGACY_START_PIN) is None
+    copy.write_text(text + "awgbot.bot.zz -> awgbot.infra.db\n", encoding="utf-8")
+    assert "не меняется" in (pin_problem(copy, *LEGACY_START_PIN) or "")
+    copy.write_text(text.replace("awgbot.bot", "awgbot.bat", 1), encoding="utf-8")
+    assert pin_problem(copy, *LEGACY_START_PIN) is not None, "та же длина, другое содержимое"
+
+
 def test_the_list_guards_catch_padding_and_newcomers():
     """Сторож сторожа: строка сверх потолка, строка нового модуля и запас под
     потолком — каждое ловится."""
@@ -207,6 +248,46 @@ def test_the_dynamic_scan_sees_every_trick():
     """)
     hits = dynamic_tricks(probe, src)
     assert sorted(int(h.split(":")[0]) for h in hits) == list(range(4, 15)), hits
+
+
+@pytest.mark.parametrize("line", [
+    "from importlib import import_module as load",
+    "from builtins import __import__",
+    "from builtins import exec as run",
+    "load = importlib.import_module",
+    "self.load = __import__",
+    "run = eval",
+    "getattr(importlib, 'import_' + 'module')('awgbot.infra.db')",
+    "getattr(builtins, 'ex' + 'ec')('1')",
+    "pkgutil.resolve_name('awgbot.infra.db:Database')",
+    "from pkgutil import resolve_name",
+    "pydoc.locate('awgbot.infra.db')",
+    "from pydoc import locate",
+    "builtins.exec('1')",
+    "builtins.eval('1')",
+    "builtins.__import__('awgbot.infra.db')",
+    "run = builtins.exec",
+    "sys.modules.update({'x': object()})",
+    "sys.modules.setdefault('x', object())",
+    "sys.modules.__setitem__('x', object())",
+])
+def test_the_dynamic_scan_sees_each_disguised_trick(line):
+    """Сторож сторожа: импорт и исполнение под чужим именем, через getattr,
+    builtins, pkgutil, pydoc и запись в sys.modules методом — каждое ловится."""
+    hits = dynamic_tricks(PKG / "agent" / "probe.py", line + "\n")
+    assert hits, f"не пойман приём: {line}"
+
+
+@pytest.mark.parametrize("line", [
+    "from importlib import import_module",
+    "import importlib as il\nil.import_module('awgbot.proto.types')",
+    "getattr(obj, 'name')",
+    "x = sys.modules.get('awgbot.proto')",
+    "from pkgutil import iter_modules",
+    "value = ast.literal_eval('1')",
+])
+def test_the_dynamic_scan_spares_plain_code(line):
+    assert dynamic_tricks(PKG / "agent" / "probe.py", line + "\n") == [], line
 
 
 def test_the_scan_sees_lazy_relative_type_checking_and_string_imports():
@@ -290,6 +371,30 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.bot.handlers", "awgbot.domain.services", True),
     ("awgbot.domain.services", "awgbot.infra.db", False),
     ("awgbot.runtime.main", "aiogram", True),
+    # переходные config и settings читают окружение установки при импорте
+    ("awgbot.proto.hello", "awgbot.common.config", True),
+    ("awgbot.proto.hello", "awgbot.common.settings", True),
+    ("awgbot.core.fw", "awgbot.common.config", True),
+    ("awgbot.render.fmt", "awgbot.common.settings", True),
+    ("awgbot.proto.hello", "awgbot.common.version", False),
+    ("awgbot.core.fw", "awgbot.common.clock", False),
+    ("awgbot.render.fmt", "awgbot.common.compat", False),
+    ("awgbot.agent.users.jobs", "awgbot.common.config", False),
+    # чужое хранилище и закрытое
+    ("awgbot.agent.users.jobs", "awgbot.agent.devices.store", True),
+    ("awgbot.agent.users.jobs", "awgbot.agent.devices.store.rows", True),
+    ("awgbot.agent.users.jobs", "awgbot.agent.devices._apply", True),
+    ("awgbot.agent.users.jobs", "awgbot.agent.slots.link._wire", True),
+    ("awgbot.agent.devices.jobs", "awgbot.agent.devices.store", False),
+    ("awgbot.agent.devices.jobs", "awgbot.agent.devices._apply", False),
+    ("awgbot.agent.devices.api", "awgbot.agent.users.api", False),
+    ("awgbot.agent.devices.api", "awgbot.agent.users.model", False),
+    ("awgbot.agent.models", "awgbot.agent.devices.store", False),
+    ("awgbot.core.fw.api", "awgbot.core.iface._apply", True),
+    ("awgbot.core.fw.api", "awgbot.core.fw._rules", False),
+    ("awgbot.bot.screens.devices", "awgbot.bot.store.nav", False),        # bot/store — хранилище всей части
+    ("awgbot.bot.screens.devices", "awgbot.bot.screens._parts", False),
+    ("awgbot.bot.screens.devices", "awgbot.bot.tg.__init__", False),
 ])
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор агента."""
@@ -348,9 +453,16 @@ _FAKE = {
         class Api:
             import aiogram
         X = __import__('awgfake.agent.users.store')
+        from awgfake.common import config
+        from awgfake.common.settings import get_bool
+        from awgfake.common import log
         def f():
             import sqlite3
         """),
+    "common/__init__.py": "",
+    "common/config.py": "import os\nADMIN_ID = int(os.environ['ADMIN_ID'])\n",
+    "common/settings.py": "",
+    "common/log.py": "",
 }
 
 
@@ -375,7 +487,8 @@ def test_the_contract_scan_allows_the_contract_and_catches_the_rest(fake_tree):
     bad = root / "awgfake" / "agent" / "devices" / "bad.py"
     hits = [h.split(": ")[1] for h in contract_imports(bad, root=root, prefix="awgfake")]
     assert hits == ["yaml", "awgfake.agent.users.store", "awgfake.agent.kernel.db",
-                    "awgfake.agent.kernel.db", "aiogram", "awgfake.agent.users.store"], hits
+                    "awgfake.agent.kernel.db", "aiogram", "awgfake.agent.users.store",
+                    "awgfake.common.config", "awgfake.common.settings"], hits
 
 
 HEAVY = ("sqlite3", "_sqlite3", "aiogram")
@@ -387,7 +500,8 @@ def heavy_after_import(module: str, path: Path, prefix: str = "awgbot") -> list[
         import importlib, json, sys
         importlib.import_module({module!r})
         heavy = {HEAVY!r}
-        own = ({prefix + '.agent.kernel'!r}, {prefix + '.infra'!r}, {prefix + '.domain'!r})
+        own = ({prefix + '.agent.kernel'!r}, {prefix + '.infra'!r}, {prefix + '.domain'!r},
+               {prefix + '.common.config'!r}, {prefix + '.common.settings'!r})
         print(json.dumps(sorted(m for m in sys.modules
               if m in heavy or m.split('.')[0] in heavy or any(m == o or m.startswith(o + '.') for o in own))))
     """)
@@ -420,3 +534,6 @@ def test_the_heavy_import_check_sees_a_contract_that_drags_the_kernel(fake_tree)
         "from awgfake.agent.users import store\n", encoding="utf-8")
     heavy = heavy_after_import("awgfake.agent.devices.model", fake_tree, "awgfake")
     assert "sqlite3" in heavy and "awgfake.agent.kernel.db" in heavy, heavy
+    (fake_tree / "awgfake" / "agent" / "users" / "model.py").write_text(
+        "from awgfake.common import settings\n", encoding="utf-8")
+    assert heavy_after_import("awgfake.agent.users.model", fake_tree, "awgfake") == ["awgfake.common.settings"]
