@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from aiogram import F
 from aiogram.types import CallbackQuery
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.callbacks import SetCB

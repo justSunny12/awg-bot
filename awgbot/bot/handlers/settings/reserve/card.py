@@ -15,7 +15,7 @@ from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.keyboards import common as kc, reserve as rkb
 from awgbot.bot.texts.reserve import notices, section as st_t
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.services import ServiceError
 from awgbot.domain.services.reserve.away import RETURN_KEY, return_mode
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.infra.db import Database
 from awgbot.util import secrets_util
 

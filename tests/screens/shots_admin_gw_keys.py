@@ -5,7 +5,7 @@ import base64
 import datetime as _dt
 
 from awgbot.bot.callbacks import CancelCB, SetCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import NOW, Shot, in_zone
 from tests.screens.shots_admin_common import _iso

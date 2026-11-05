@@ -140,7 +140,7 @@ def test_the_capture_switch_lets_a_locked_base_out_and_skips_a_base_without_tabl
 
 
 def test_the_guest_journal_switch_lets_a_locked_base_out(mv, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     svc = mv.svc
     monkeypatch.setattr(config, "GUEST", True)
     monkeypatch.setattr(svc.db, "jrn_meta", _old)

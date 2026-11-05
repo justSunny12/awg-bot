@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import contextlib
 
-from awgbot.core import config
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.common import config
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.util import timeutil
 
 

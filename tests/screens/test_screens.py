@@ -44,7 +44,7 @@ def _expected_labels(shot) -> set[str]:
     """Метка, которую ждёт сторож: пояс снимка «другой пояс» (base.in_zone) или
     пояс тестов — в момент часов снимка."""
     from zoneinfo import ZoneInfo
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.util import timeutil
     zone = getattr(shot.data, "zone", None)
     return {timeutil.tz_label(catalog.NOW, tz=ZoneInfo(zone) if zone else config.TZ)}

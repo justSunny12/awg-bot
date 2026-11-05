@@ -140,7 +140,7 @@ async def test_the_pair_client_waits_for_the_first_line_first_line_s(monkeypatch
 
 
 async def test_the_link_client_uses_the_shared_limits(monkeypatch, tmp_path):
-    from awgbot.core import config
+    from awgbot.common import config
     from tests.unit._linkclient_session_common import PRIV, _Agent
     f = tmp_path / "awglink.conf"
     f.write_text(f"[Interface]\nPrivateKey = {PRIV}\n", encoding="utf-8")

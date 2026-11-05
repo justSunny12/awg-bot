@@ -155,7 +155,7 @@ def join_version() -> str:
     """Выпуск, который назовёт токен команды подключения: версия агента в
     выпуске набора, без набора — версия сервера; база не читается — пусто
     (сверка остаётся установщику на шлюзе)."""
-    from awgbot.core import config
+    from awgbot.common import config
     if not Path(config.DB_PATH).exists():
         return ""
     try:
@@ -184,7 +184,7 @@ def main(argv: list[str]) -> int:
         print("[awg-bot:ОШИБКА] поставка — двоичный поток: направь её в ssh или в файл", file=sys.stderr)
         return 2
     try:
-        from awgbot.core import config
+        from awgbot.common import config
         check_version(str(config.INSTALLED_VERSION).lstrip("v"), join_version())
         blob = build()
     except KitError as e:

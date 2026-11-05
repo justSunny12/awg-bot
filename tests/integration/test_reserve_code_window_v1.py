@@ -28,7 +28,7 @@ import itertools
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import (ADMIN, LINE, PEER_ADMIN, T_UP, Cand, box, gw_sent, notes, sent)

@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import routing
 from awgbot.util import timeutil
 
@@ -891,8 +891,8 @@ def test_slot_env_carries_the_endpoint_host_from_settings(services, monkeypatch)
     """network.server_host задан — скрипт линка получает ENDPOINT_HOST и не
     берёт первый глобальный адрес интерфейса (за 1:1 NAT он приватный)."""
     from types import SimpleNamespace
-    from awgbot.core import config as _c
-    from awgbot.core import settings as _st
+    from awgbot.common import config as _c
+    from awgbot.common import settings as _st
     live = {}
     monkeypatch.setattr(_st, "get", lambda k, d=None: live.get(k, d))
     gw = SimpleNamespace(link_if="awglink", link_port=443, link_cidr="10.99.99.0/30")

@@ -214,7 +214,7 @@ class GatewayJoinMixin:
         st["state"] = "linked"
         self._join_save(st)
         self.join_status(state="linked")
-        from awgbot.core import config
+        from awgbot.common import config
         if config.BOT_TOKEN:
             # агент полный (стоял раньше, подключён заново): токен бота у него уже есть —
             # конец сопряжения здесь, не ждём раздела token (тот же бот — раздела

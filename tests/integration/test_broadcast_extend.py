@@ -6,7 +6,7 @@ import datetime
 import pytest
 
 from awgbot.bot import texts
-from awgbot.core import models
+from awgbot.agent import models
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.integration
@@ -55,7 +55,7 @@ def test_extend_days_shifts_only_the_right_border(services, make_active_client):
 def test_extend_days_reactivates_expired_and_tells_the_holder(services, fake_awg, make_active_client):
     """Истёкшая: статус активна, EXPIRY снят с устройств; держателю переданного
     устройства — «доступ вернулся», владельцу — ничего (шапка скажет)."""
-    from awgbot.core.blocks import DeviceBlock
+    from awgbot.agent.blocks import DeviceBlock
     owner = make_active_client("Вера", tg_id=8020)
     dc = services.add_device(owner.id, "Тел")
     assert services.activate_friend(services.make_device_friendly(dc.device_id), tg_id=8021).ok
@@ -94,7 +94,7 @@ def test_extend_days_skips_unlimited(services, make_active_client):
 def test_owners_only_recipients(services, make_active_client):
     """С продлением объявление уходит только владельцам — держатели их
     устройств не получают."""
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     c = make_active_client("Один", tg_id=8050)
     dc = services.add_device(c.id, "Тел")
     services.activate_friend(services.make_device_friendly(dc.device_id), tg_id=8051)

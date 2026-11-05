@@ -32,7 +32,7 @@ from __future__ import annotations
 import subprocess   # noqa: F401 — тесты подменяют subprocess.run через пакет
 from pathlib import Path   # noqa: F401 — тесты подменяют Path через пакет
 
-from awgbot.core import config   # noqa: F401
+from awgbot.common import config   # noqa: F401
 
 from .common import TABLE_FAMILY, TABLE_NAME, TABLE, FW_ENV, CHAINS, GwGuardError, _nft, ENV_KEYS, _ENV_HEAD, _ENV_LINE_RE, _HOST_RE, _ADDR_CHARS_RE, TIMEOUT_MARK, STATUS_FILE, UPLINK_TABLE, TG_MARK, LAN_TABLE_NAME, DNSMASQ_D, LAN_STATUS_FILE, LAN_LISTS_SCRIPT, LAN_DOMAIN_SCRIPT, OWN_LIST_FILES, OWN_LISTS_NEW, OWN_FILL_NEW, OWN_FILL_TIMEOUT, LAN_SCRIPT_TIMEOUT, LAN_FEED_DIR, LAN_SERVICES_SCRIPT, PEER_SERVICES_CONF_NAME, PEER_SERVICES_CONF, PEER_SERVICES_NEW, _OS_ERRORS, os_error_text, SETUP_SCRIPT, LINK_APPLY_TIMEOUT, GW_ETC
 from .nft import table_info, iptables_forward_policy, set_sync, collapse, overlaps, lan_table_info, forward_accepts

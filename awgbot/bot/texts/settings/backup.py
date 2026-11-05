@@ -14,7 +14,7 @@ def settings_backup_text(encryption: bool = False, channel: str = "telegram", br
     """Бэкапы сервера AWG. Без фразы — только предупреждение (раздел держит
     одну кнопку «🔐 Шифрование»): открытых копий нет; с фразой — расписание,
     блок шлюзов и строки по слотам (slot_lines — готовые строки)."""
-    from awgbot.core import settings as s
+    from awgbot.common import settings as s
     from awgbot.domain.notices import backup as nb
     on = s.get_bool("app.scheduler.backup_enabled", True)
     if not encryption:

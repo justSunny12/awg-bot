@@ -5,7 +5,7 @@ import asyncio
 import time
 import contextlib
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import gwlink
 from awgbot.runtime import linkserver as pkg          # порт, адреса и крючки — на пакете: их подменяют тесты
 

@@ -19,7 +19,7 @@ import pytest
 
 from awgbot.bot.callbacks import ClientCB, PeriodCB
 from awgbot.bot.handlers import admin as admin_h
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
@@ -74,7 +74,7 @@ async def test_never_is_not_an_extension(services, fake_bot, make_active_client)
 
 async def test_extend_from_expired_reactivates(services, fake_bot, make_active_client):
     client = make_active_client(tg_id=7205, period_kind="year")
-    from awgbot.core.blocks import ClientBlock
+    from awgbot.agent.blocks import ClientBlock
     services.db.update_client_fields(client.id, status="expired")
     services._client_set_block(client.id, ClientBlock.EXPIRY)
     cb, nav = _admin_cb(fake_bot)

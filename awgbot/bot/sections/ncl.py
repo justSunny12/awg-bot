@@ -6,7 +6,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import texts
 from awgbot.bot import ui
-from awgbot.core import settings
+from awgbot.common import settings
 
 from ._kb import _tick, back_button
 

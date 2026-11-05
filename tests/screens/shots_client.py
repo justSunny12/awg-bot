@@ -18,8 +18,8 @@ from awgbot.bot.callbacks import (BlockCB, CancelCB, DelDeviceCB, DeviceCB, Frie
                                   HelpCB, HideCB, ListCB, Menu, NoteCB, PageCB, PauseCB, PresetCB, RoutingCB)
 from awgbot.bot.keyboards.common import entry_tag
 from awgbot.bot.notifier import notify_one, send_notifications
-from awgbot.core.blocks import ClientBlock, DeviceBlock
-from awgbot.core import settings
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
+from awgbot.common import settings
 from awgbot.infra import email_resume
 from tests.screens.base import CLIENT_TG, Shot, owner
 

@@ -27,7 +27,7 @@ import zlib
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gateway as gwmod
 from awgbot.domain import gwsnapshot
 from awgbot.domain.gateway import GatewayServices

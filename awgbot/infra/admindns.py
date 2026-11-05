@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import scriptrun
 
 log = logging.getLogger(__name__)

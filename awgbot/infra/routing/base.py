@@ -7,7 +7,7 @@ import subprocess
 import threading
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 
 log = logging.getLogger("awgbot.routing")
 

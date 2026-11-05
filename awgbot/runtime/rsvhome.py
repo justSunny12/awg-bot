@@ -25,7 +25,7 @@ import logging
 import time
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import jsonfile
 
 log = logging.getLogger(__name__)

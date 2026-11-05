@@ -5,7 +5,7 @@ from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 from awgbot.bot import keyboards as kb
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.bot import texts
 from awgbot.bot.roles import GATEWAY
 from awgbot.bot.callbacks import CancelCB, GwCB

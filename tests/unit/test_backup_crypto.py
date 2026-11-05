@@ -6,7 +6,7 @@ import base64
 import pytest
 from nacl import utils as nacl_utils
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.domain.backup.crypto import MIN_PASSPHRASE_LEN
 
 
@@ -130,7 +130,7 @@ def test_inspect_refuses_with_words(services, monkeypatch, tmp_path, v400):
 
 
 def test_the_floor_reads_versions_with_and_without_a_patch(v400):
-    from awgbot.core import compat
+    from awgbot.common import compat
     assert compat.below_floor("3.4.0") and not compat.below_floor("4.0.0") and compat.below_floor("")
 
 

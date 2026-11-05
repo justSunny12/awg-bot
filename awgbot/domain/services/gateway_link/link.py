@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain.services.types import Notification, ServiceError
 from .common import log

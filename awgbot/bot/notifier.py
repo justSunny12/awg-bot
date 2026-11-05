@@ -28,7 +28,7 @@ import logging
 from aiogram.exceptions import TelegramRetryAfter
 from aiogram.types import InputMediaPhoto
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.bot import keyboards as kb
 
@@ -58,7 +58,7 @@ async def _fallback(critical: bool, tg_id, text: str, why: str = "Telegram не�
     письмо (False — почта выключена или выхода нет). Раньше «не бросил исключения»
     считалось доставкой, и при выключенной почте критичный алерт терялся с отметкой
     «доставлен»."""
-    from awgbot.core import config
+    from awgbot.common import config
     if not critical or _email_fallback is None or tg_id != config.ADMIN_ID:
         return False
     try:

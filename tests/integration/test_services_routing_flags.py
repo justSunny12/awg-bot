@@ -6,8 +6,8 @@
 """
 import pytest
 
-from awgbot.core import config
-from awgbot.core.blocks import DeviceBlock
+from awgbot.common import config
+from awgbot.agent.blocks import DeviceBlock
 
 from tests.integration._services_routing_common import _device, _routing_all, _srcset
 

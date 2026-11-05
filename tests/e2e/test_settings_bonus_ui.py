@@ -17,7 +17,7 @@ import pytest
 from awgbot.bot import keyboards as kb, texts
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.traffic import bonus
 from tests import conftest
 from tests.conftest import FakeCallback, FakeMessage, FakeState, restore_settings

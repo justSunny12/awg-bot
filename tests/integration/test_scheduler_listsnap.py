@@ -27,7 +27,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import keyboards as kb
 from awgbot.bot.lists.msgs import heal
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.runtime.scheduler import listsnap as sl
 from tests.conftest import restore_settings
 from tests.integration._listmsg import CHAT, OTHER, HOUR, Rig, rows

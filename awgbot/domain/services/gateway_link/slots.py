@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from typing import Optional
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import lanspace, timeutil
 from awgbot.infra import routing
 from awgbot.domain import configgen
@@ -60,7 +60,7 @@ class SlotsMixin:
         if gw is None:
             if slot_id:
                 raise ServiceError("Такого шлюза нет")
-            from awgbot.core.models import Gateway
+            from awgbot.agent.models import Gateway
             return Gateway(id=1, device_id=0, link_if=config.ROUTING_GW_INTERFACE or "awglink",
                            link_port=config.ROUTING_LINK_PORTS[0], link_cidr=config.ROUTING_LINK_CIDRS[0],
                            preferred=1)

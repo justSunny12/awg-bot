@@ -6,7 +6,7 @@ import collections
 import contextlib
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import backoff, gwlink
 from awgbot.runtime import linkclient as pkg          # адрес, порт, крючок и задержки — на пакете: их подменяют тесты
 

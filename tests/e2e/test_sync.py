@@ -12,8 +12,9 @@ import datetime
 
 import pytest
 
-from awgbot.core import config, models
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.common import config
+from awgbot.agent import models
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.infra import awg
 from awgbot.util import timeutil
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 
 from . import base
 from .base import log

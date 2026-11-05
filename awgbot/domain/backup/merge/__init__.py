@@ -14,7 +14,7 @@ import json
 import os
 import sqlite3
 
-from awgbot.core import config
+from awgbot.common import config
 
 from .. import meta as _meta
 from .. import plan as _plan

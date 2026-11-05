@@ -20,7 +20,7 @@ import json
 import random
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.util import backoff, timeutil
 

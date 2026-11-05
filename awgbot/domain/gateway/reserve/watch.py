@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.infra.gwguard import rsv as rsvlink
 from awgbot.util import livestep, timeutil
 

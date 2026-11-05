@@ -17,7 +17,7 @@ import json
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import nftguard
 from awgbot.bot.texts.settings.firewall import settings_firewall_text
 from tests.unit.test_nftguard import _conf, host_mode

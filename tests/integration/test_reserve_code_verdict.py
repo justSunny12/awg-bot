@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot.texts.reserve import peeradmin as pa_t
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import rsvzone
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import PEER_ADMIN, box, notes

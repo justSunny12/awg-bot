@@ -150,7 +150,7 @@ def test_lan_router_params_without_the_unit(svc, monkeypatch):
 @pytest.mark.parametrize("tab", ["mt", "ow"])
 async def test_the_agent_recipe_has_no_neighbour_lines(svc, fake_bot, tmp_path, monkeypatch, tab):
     from awgbot.bot.handlers import gateway as gh
-    from awgbot.core import config
+    from awgbot.common import config
     _unit(monkeypatch, tmp_path, 'Environment="LAN_SUBNETS=192.168.1.0/24"\n'
                                  f'Environment="PEER_LAN_NETS={" ".join(PEERS)}"\n')
     monkeypatch.setattr(gwguard, "script_status", lambda: {"LAN_ADDR": GW})

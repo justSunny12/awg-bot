@@ -20,7 +20,7 @@ import tarfile
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.domain.notices import backup as nb
 
 pytestmark = pytest.mark.integration

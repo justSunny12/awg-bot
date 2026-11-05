@@ -19,7 +19,7 @@ import logging
 import pytest
 
 from awgbot.bot import notifier
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.runtime import main
 

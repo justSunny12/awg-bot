@@ -66,7 +66,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import livestep, timeutil
 
 from ..types import Notification

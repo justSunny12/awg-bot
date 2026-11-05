@@ -14,7 +14,7 @@ import logging
 import pytest
 
 from awgbot.bot.texts import fleet as ft
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.fleet import order as fleet_order
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel

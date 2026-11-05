@@ -2,7 +2,7 @@
 
 ВАЖНО: конфтест грузится pytest'ом ДО тестовых модулей — здесь ставится шим
 enum.StrEnum для Python < 3.11 (проект боево работает на 3.12, но CI/песочница
-может быть на 3.10). Без шима `from enum import StrEnum` в awgbot.core.enums упадёт
+может быть на 3.10). Без шима `from enum import StrEnum` в awgbot.agent.enums упадёт
 на импорте. Это тест-окруженческий костыль, не правка кода.
 """
 import enum
@@ -75,8 +75,8 @@ import pytest  # noqa: E402
 # grace, тихие часы, пороги алертов) идут через settings.get, поэтому кэш нужен
 # инициализировать теми же conf-файлами, что читает config.py — иначе get вернёт
 # дефолты вместо репозиторных значений и часть тестов разъедется.
-from awgbot.core import config as _config          # noqa: E402
-from awgbot.core import settings as _settings       # noqa: E402
+from awgbot.common import config as _config          # noqa: E402
+from awgbot.common import settings as _settings       # noqa: E402
 
 # КОПИЯ conf, а не сам каталог репозитория: settings.set_value пишет в файл, и
 # тест, дошедший до записи (финал переезда переставляет основной интерфейс),
@@ -317,7 +317,7 @@ def fake_routing(monkeypatch, tmp_path):
     import types
 
     from awgbot.infra import routing
-    from awgbot.core import config as _config
+    from awgbot.common import config as _config
 
     # Кэш базового списка — имя ровно то, которое читает код (_routing_cache).
     # Раньше здесь лежали routing-subnets.lst и routing-domains.lst от двух
@@ -385,7 +385,7 @@ def fake_routing(monkeypatch, tmp_path):
     # Горячий выключатель функции (settings) и работоспособность инфраструктуры
     # (self_check) — разные слои, но в тестах ими удобно управлять одним флагом:
     # state.enabled=False означает «функции нет», откуда бы это ни следовало.
-    from awgbot.core import settings as _settings
+    from awgbot.common import settings as _settings
     _orig_get_bool = _settings.get_bool
 
     def _get_bool(key, default=None):

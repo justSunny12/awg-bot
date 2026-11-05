@@ -18,7 +18,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.fleet import order as fleet_order
 from awgbot.domain.fleet import server as fleet_server
 from awgbot.domain.selfupdate import marks

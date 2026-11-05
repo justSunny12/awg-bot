@@ -1,8 +1,8 @@
 """E2E: приостановка подписки («в отпуск») и отсрочка «продли на пару недель»."""
 import pytest
 
-from awgbot.core import settings
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.common import settings
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 
 pytestmark = pytest.mark.e2e
 

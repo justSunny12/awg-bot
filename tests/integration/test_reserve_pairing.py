@@ -18,7 +18,7 @@ import base64
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import joinsas, pairproto, pairtoken, timeutil

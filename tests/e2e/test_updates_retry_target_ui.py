@@ -15,7 +15,7 @@ import pytest
 from awgbot.bot import texts
 from awgbot.bot.handlers import fleet as fleet_flow
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import updates
 from tests.conftest import FakeCallback, FakeMessage
 from tests.unit import _fleet_common as _fc

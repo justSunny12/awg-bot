@@ -13,7 +13,7 @@ import threading
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awglock, updates
 from awgbot.util import timeutil
 

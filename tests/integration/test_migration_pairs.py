@@ -7,8 +7,8 @@
 """
 import pytest
 
-from awgbot.core import config
-from awgbot.core.blocks import DeviceBlock
+from awgbot.common import config
+from awgbot.agent.blocks import DeviceBlock
 from awgbot.infra import awg as infra_awg
 
 from tests.integration._migration_common import _seen, _twin
@@ -221,7 +221,7 @@ def test_device_limit_counts_the_pair_as_one(services, mig, make_active_client):
     у которой ни одна половина не дотягивает до порога: 30+30 при лимите 50
     не блокировали никого.
     """
-    from awgbot.core.blocks import DeviceBlock as DB_
+    from awgbot.agent.blocks import DeviceBlock as DB_
     GB = 1024 ** 3
     c = make_active_client(name="c", tg_id=7042)
     dc = services.add_device(c.id, "Тел", traffic_limit=50 * GB)

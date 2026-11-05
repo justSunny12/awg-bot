@@ -31,7 +31,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import outbound, outbound_return
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import timeutil

@@ -30,7 +30,7 @@ from awgbot.bot.handlers import settings as sh
 from awgbot.bot.handlers.reply_commands import on_cancel_inline
 from awgbot.bot import texts
 from awgbot.bot.texts import GATEWAY_TOKEN_QUEUED, GATEWAY_TOKEN_SENT
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.runtime import gwbotme
 from tests.conftest import FakeCallback, FakeMessage, FakeState

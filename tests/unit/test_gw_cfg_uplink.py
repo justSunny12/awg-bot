@@ -33,7 +33,7 @@ import time
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway import base as gwbase

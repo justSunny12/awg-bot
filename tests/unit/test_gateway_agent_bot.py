@@ -15,7 +15,7 @@ from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.methods import GetMe
 
 from awgbot.bot import notifier
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gateway as gateway_mod
 from awgbot.domain import gwsnapshot
 from awgbot.infra import awglock, gwguard

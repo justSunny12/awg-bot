@@ -26,7 +26,7 @@ import shutil
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.integration

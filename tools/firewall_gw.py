@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import subprocess
 
-from awgbot.core import config
+from awgbot.common import config
 from tools.firewall import _parse_entries
 
 SYSTEMCTL_TIMEOUT = 10          # с: systemctl, повисший на D-Bus, не держит `awg-bot firewall status`

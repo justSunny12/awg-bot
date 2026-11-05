@@ -17,7 +17,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 
 pytestmark = pytest.mark.unit

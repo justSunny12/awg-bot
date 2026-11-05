@@ -278,7 +278,7 @@ async def test_explicit_refresh_ignores_the_pause(two_slots, tg):
 async def test_liveness_job_fills_the_missing_identity(two_slots, tg, fake_bot, monkeypatch):
     """На старте сети могло не быть: такт живости дозаполняет имя бота шлюза,
     и карточка получает ссылку без перезапуска основного бота."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime import linkserver
     from awgbot.runtime.scheduler import setup_scheduler
     s = two_slots
@@ -300,7 +300,7 @@ async def test_liveness_job_fills_the_missing_identity(two_slots, tg, fake_bot, 
 async def test_liveness_job_survives_a_broken_getme(two_slots, fake_bot, monkeypatch):
     """Сбой в дозаполнении не валит такт живости: иначе автомат переключения
     шлюзов замолчал бы из-за строчки в карточке."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime import linkserver
     from awgbot.runtime.scheduler import setup_scheduler
     s = two_slots

@@ -67,7 +67,7 @@ def test_the_fleet_release_is_the_server_version_and_a_gw_only_run_moves_it(flee
 
 
 def test_a_server_not_on_a_release_build_has_no_fleet(fleet, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", both=True))
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.9.9")
     assert fleet.s.fleet_release() == "" and fleet.s.fleet_target() is None

@@ -22,7 +22,7 @@ import json
 import time
 from pathlib import Path
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import backoff, jsonfile, timeutil
 
 from ..types import Notification

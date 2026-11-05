@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.backup import meta
 from awgbot.domain.selfupdate import marks
 from awgbot.util import secrets_util as su

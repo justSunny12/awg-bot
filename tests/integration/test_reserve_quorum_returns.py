@@ -29,7 +29,7 @@ import types
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import outbound
 from awgbot.domain.services.reserve.quorum import leader as leader_mod
 from awgbot.domain.services.reserve.quorum import returns as returns_mod

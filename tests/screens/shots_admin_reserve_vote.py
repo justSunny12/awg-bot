@@ -68,7 +68,7 @@ def _tie_leader(services, bot):
     """Т-К5: ничья о моём сервере — клавиатура quorum_tie (переезд кнопкой и раздел);
     настоящий отправитель — quorum/tie.py (reserve_quorum_leader_tie_tick)."""
     async def run():
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.bot.notifier import send_notifications
         from awgbot.domain.notices import reserve as rn
         from awgbot.domain.services import Notification
@@ -82,7 +82,7 @@ def _tie_leader(services, bot):
 def _tie_candidate(services, bot):
     """Т-К5б: ничья о втором сервере глазами кандидата — клавиатура quorum_tie_cand (раздел)."""
     async def run():
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.bot.notifier import send_notifications
         from awgbot.domain.notices import reserve as rn
         from awgbot.domain.services import Notification

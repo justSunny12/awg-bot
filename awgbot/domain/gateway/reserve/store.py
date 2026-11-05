@@ -81,7 +81,7 @@ class ReserveStoreMixin:
         недоставленные, пока условие (`cond`) верно и не вышли сутки."""
         import secrets as _s
         import time as _t
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.domain.services import Notification
         nid = _s.token_hex(4)
         notes = [n for n in (cur.get("pending_notes") or []) if isinstance(n, dict)]
@@ -104,7 +104,7 @@ class ReserveStoreMixin:
     def reserve_notes_retry(self, now: float | None = None) -> list[tuple]:
         """Недоставленные уведомления — снова, раз в минуту, пока верны."""
         import time as _t
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.domain.services import Notification
         with STORE_LOCK:
             return self._notes_retry(_t.monotonic() if now is None else now, config, Notification)
@@ -464,7 +464,7 @@ class ReserveStoreMixin:
     def _uplink_conf_ip() -> str:
         """Endpoint аплинка в конфиге — адрес, а не имя: за переездом не пойдёт (Т-К27);
         конфиг читается с диска, сети не трогает. Пусто — имя или аплинка нет."""
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.infra import gwguard
         from . import uplink
         try:

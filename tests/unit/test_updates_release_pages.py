@@ -16,7 +16,7 @@ from email.message import Message
 
 import pytest
 
-from awgbot.core import config as cfg
+from awgbot.common import config as cfg
 from awgbot.infra import updates
 from awgbot.infra.updates import github as gh
 

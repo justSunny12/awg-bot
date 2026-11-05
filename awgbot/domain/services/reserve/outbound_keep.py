@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 
 from ..types import Notification, ServiceError
 from ..gateway_link.common import log

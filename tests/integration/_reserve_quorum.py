@@ -18,7 +18,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.reserve.quorum import keys as qkeys_mod, members as qmem_mod
 from awgbot.util import probenet, wgkeys

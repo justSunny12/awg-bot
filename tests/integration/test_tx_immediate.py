@@ -20,7 +20,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.core.blocks import ClientBlock
+from awgbot.agent.blocks import ClientBlock
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.integration

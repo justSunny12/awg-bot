@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 
 from . import base, probes
 from .base import log, RoutingError, RoutingUnavailable

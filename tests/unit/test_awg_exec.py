@@ -314,7 +314,7 @@ def test_iface_of_resolves_empty_to_default():
     строку и продолжают работать. Разрешать её обязана одна функция, иначе
     трактовка расползётся по вызовам и однажды разойдётся.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     assert awg.iface_of(None) == config.AWG_INTERFACE
     assert awg.iface_of("") == config.AWG_INTERFACE
     assert awg.iface_of("awg1") == "awg1"
@@ -324,7 +324,7 @@ def test_conf_path_keeps_default_override(monkeypatch):
     """У дефолтного интерфейса путь берётся из config.CONF_PATH, а не собирается
     по шаблону: боевой конфиг может лежать не там, где подсказывает имя, и
     сборка «по шаблону» увела бы бота от живого файла."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "AWG_DIR", "/opt/awg")
     monkeypatch.setattr(config, "CONF_PATH", "/etc/elsewhere/awg0.conf")
@@ -341,7 +341,7 @@ def test_server_params_are_cached_per_interface(monkeypatch):
     выглядит нормально, а не подключается никто. Это опаснее всех прочих мест,
     где интерфейс имеет значение.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "AWG_DIR", "/opt/awg")
     monkeypatch.setattr(config, "CONF_PATH", "/opt/awg/awg0.conf")
@@ -382,7 +382,7 @@ def test_remove_peer_touches_the_named_interface(monkeypatch):
     дефолтному пути оставило бы его работать: человек видит устройство удалённым,
     а доступ у него остался.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "AWG_DIR", "/opt/awg")
     monkeypatch.setattr(config, "CONF_PATH", "/opt/awg/awg0.conf")

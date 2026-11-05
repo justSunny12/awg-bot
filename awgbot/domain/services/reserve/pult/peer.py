@@ -11,7 +11,7 @@ peer.py — часть пакета pult (см. __init__): сторона рез
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 
 from ...gateway_link.common import log
 from ...types import Notification

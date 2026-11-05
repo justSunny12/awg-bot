@@ -135,7 +135,7 @@ def test_the_guest_storage_and_its_stream(tmp_path):
 
 
 def test_the_base_snapshot_on_the_reserve(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.services.reserve.package import ReservePackageMixin
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     out = tmp_path / "reserve" / "out"

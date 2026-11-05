@@ -15,7 +15,7 @@ outbound_stuck.py — часть пакета reserve (см. __init__): «мои
 from __future__ import annotations
 
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import backoff, livestep, timeutil
 
 from ..types import Notification

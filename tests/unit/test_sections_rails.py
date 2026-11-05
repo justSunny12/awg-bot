@@ -27,7 +27,7 @@ from awgbot.bot import roles, sections, ui
 from awgbot.bot.callbacks import CancelCB, GwCB, SetCB
 from awgbot.bot.handlers.stale import STALE_BUTTON
 from awgbot.bot.sections._kb import back_button
-from awgbot.core import settings
+from awgbot.common import settings
 from tests.conftest import restore_settings
 from tests.screens import harness
 from tests.screens.base import Shot

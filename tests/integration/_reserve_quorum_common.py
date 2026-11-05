@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg, quoprobe
 from awgbot.util import wgkeys
 from tests.integration import _reserve_common as rc

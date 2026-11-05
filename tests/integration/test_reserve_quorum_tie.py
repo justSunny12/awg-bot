@@ -32,7 +32,7 @@ import types
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve.quorum import candidate as cand_mod
 from awgbot.domain.services.reserve.quorum import fence as fence_mod
 from awgbot.domain.services.reserve.quorum import leader as leader_mod

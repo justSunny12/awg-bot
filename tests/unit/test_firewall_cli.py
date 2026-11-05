@@ -17,7 +17,7 @@ from tools import firewall as fw
 @pytest.fixture()
 def cli(monkeypatch):
     """nftguard и настройки — в памяти; возвращает (store, acts)."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     store = {"app.firewall.enabled": False, "app.firewall.ssh_allow": [],
              "app.firewall.open_tcp": [], "app.firewall.open_udp": []}
     acts: list = []
@@ -125,7 +125,7 @@ def test_off_disarms_before_removing(cli):
 # ── awg-bot ssh … на шлюзе ───────────────────────────────────────────────────
 
 def test_gw_ssh_cli_refuses_on_the_server_and_reports_the_owner(monkeypatch, capsys):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.gwssh import SshOwnerRefusal
     from awgbot.infra import sshd
     from tools import gwssh

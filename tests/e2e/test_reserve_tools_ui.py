@@ -14,7 +14,7 @@ import threading
 import pytest
 
 from awgbot.bot.handlers.settings.reserve import card as card_h
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.infra import rsvzone
 from tests.conftest import FakeState

@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import awg, nftguard
 
 

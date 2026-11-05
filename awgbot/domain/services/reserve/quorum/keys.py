@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import rsvkeys, shamir, timeutil
 from awgbot.util.quorum import members as qm
 

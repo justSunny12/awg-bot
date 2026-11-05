@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import net4
 
 from . import meta as _meta
@@ -155,7 +155,7 @@ def list_releases(meta_cache: Optional[dict] = None, fetch_meta: bool = True,
     release_build = installed is not None and _up()._is_release_build(installed, [f[1] for f in found])
     # и ниже установленного — в линии совместимости: набор обновлений ведёт
     # шлюзы и вниз, вслед за сервером AWG (версия роли в выпуске — по адресатам)
-    from awgbot.core.compat import COMPAT_FLOOR, version_key
+    from awgbot.common.compat import COMPAT_FLOOR, version_key
     floor = version_key(COMPAT_FLOOR)
     out: list[Release] = []
     for r, ver, asset_url, sha256, meta_asset in found:

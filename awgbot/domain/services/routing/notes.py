@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.infra import routing
 from awgbot.util import timeutil
 

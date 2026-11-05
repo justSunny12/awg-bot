@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import rsvzone
 from awgbot.infra.rsvproc import record as rsvrecord
 from awgbot.util import dnsapi, rsvkeys

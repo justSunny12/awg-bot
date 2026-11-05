@@ -20,7 +20,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.types import Notification
 from awgbot.util import timeutil
 

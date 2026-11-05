@@ -15,7 +15,7 @@ import random
 
 from apscheduler.triggers.cron import CronTrigger
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 
 log = logging.getLogger(__name__)

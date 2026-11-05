@@ -32,7 +32,8 @@ from awgbot.bot.handlers import fenced
 from awgbot.bot.middleware import AccessMiddleware
 from awgbot.bot.routers import make_dispatcher
 from awgbot.bot.texts.reserve import quorum as qt
-from awgbot.core import access_cache, config
+from awgbot.agent import access_cache
+from awgbot.common import config
 from tests.integration import _reserve_common as rc
 from tests.screens import base, harness
 

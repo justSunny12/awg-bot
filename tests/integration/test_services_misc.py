@@ -3,7 +3,7 @@
 """
 import pytest
 
-from awgbot.core.blocks import DeviceBlock
+from awgbot.agent.blocks import DeviceBlock
 from awgbot.domain.services import LimitReached, ServiceError
 from awgbot.infra import awg
 
@@ -147,8 +147,8 @@ def test_restart_service_reapplies_blocks(services, fake_awg, make_active_client
 
 def test_admin_client_cannot_be_blocked(services, fake_awg, make_active_client):
     """Запись админа как пользователя не блокируется (defense-in-depth в сервисе)."""
-    from awgbot.core import config
-    from awgbot.core.blocks import ClientBlock
+    from awgbot.common import config
+    from awgbot.agent.blocks import ClientBlock
     admin = make_active_client(tg_id=config.ADMIN_ID, name="Админ")
     notes = services.block_client_manual(admin.id, ClientBlock.ADMIN_SILENT, notify=False)
     assert notes == []
@@ -195,7 +195,7 @@ def test_is_only_device_false_for_service_pool(services, fake_awg):
 def test_set_subscription_dates_heals_never_deadlock(services, fake_awg):
     """Дедлок: бессрочную (period_end=None) можно сделать срочной через прямую
     правку дат; status пересчитывается, period_kind сохраняется."""
-    from awgbot.core.enums import SubStatus
+    from awgbot.agent.enums import SubStatus
     from awgbot.util import timeutil
     from datetime import timedelta
     cid = services.db.create_client("p", 1, timeutil.now_iso(), None, "c", period_kind="never")
@@ -211,7 +211,7 @@ def test_set_subscription_dates_heals_never_deadlock(services, fake_awg):
 
 
 def test_set_subscription_dates_past_end_expired(services, fake_awg):
-    from awgbot.core.enums import SubStatus
+    from awgbot.agent.enums import SubStatus
     from awgbot.util import timeutil
     from datetime import datetime
     cid = services.db.create_client("p2", 1, timeutil.now_iso(),
@@ -225,8 +225,8 @@ def test_set_subscription_dates_past_end_expired(services, fake_awg):
 
 def test_set_subscription_dates_reactivation_unblocks_devices(services, fake_awg):
     """Ревью-фикс: expired→active через правку дат снимает EXPIRY-блок с устройств."""
-    from awgbot.core.enums import SubStatus
-    from awgbot.core.blocks import DeviceBlock
+    from awgbot.agent.enums import SubStatus
+    from awgbot.agent.blocks import DeviceBlock
     from awgbot.util import timeutil
     from datetime import datetime
     cid = services.db.create_client("rb", 1, timeutil.now_iso(),
@@ -248,7 +248,7 @@ def test_set_subscription_dates_reactivation_unblocks_devices(services, fake_awg
 
 def test_set_subscription_dates_forever(services, fake_awg):
     """Новая семантика: new_end=None → бессрочная (period_end=NULL, active)."""
-    from awgbot.core.enums import SubStatus
+    from awgbot.agent.enums import SubStatus
     from awgbot.util import timeutil
     from datetime import datetime
     cid = services.db.create_client("pf", 1,
@@ -287,7 +287,7 @@ def test_server_screen_reads_live_settings_not_startup_constants(services, monke
     """Экран «Сервер AWG» обязан показывать то, что уедет в СЛЕДУЮЩУЮ ссылку.
     Читай он константы старта — показывал бы одно, а выданная через минуту
     ссылка несла другое, и заметил бы это только тот, у кого не подключается."""
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     live = {
         "app.network.server_host": "vpn.example.org",
         "app.client_config.server_name": "Новое имя",

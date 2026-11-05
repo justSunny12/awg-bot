@@ -27,7 +27,8 @@ class PeerAdminFilter(BaseFilter):
         if role == "admin" and services is not None:
             # тот же короткий кэш, что у middleware: SELECT на каждое сообщение админа ни к чему
             try:
-                from awgbot.core import access_cache, config
+                from awgbot.agent import access_cache
+                from awgbot.common import config
                 from awgbot.bot.middleware import _PEER_ADMIN_SLOT
                 hit = access_cache.get(_PEER_ADMIN_SLOT)
                 if hit is not None:

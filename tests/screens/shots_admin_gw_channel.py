@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from awgbot.bot.callbacks import CancelCB, DeviceCB, GwSlotCB, SetCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.base import Shot
 from tests.screens.shots_admin_common_gw import (NASPI, TOKEN2, _active1, _card, _ch, _chan,

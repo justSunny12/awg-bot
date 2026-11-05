@@ -5,7 +5,7 @@ from awgbot.bot import notifier
 
 
 def test_recipients_dedup_and_exclude_admin(services, make_active_client):
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     # админ (tg == ADMIN_ID) + два пользователя; служебный пользователь tg=None не в счёт
     make_active_client(name="admin", tg_id=cfg.ADMIN_ID)
     make_active_client(name="c2", tg_id=2002)
@@ -58,7 +58,7 @@ def test_client_recipients_include_owner_and_active_friends(services, make_activ
     Объявление вида «профиль ставится на паузу» касается их напрямую, а узнать
     иначе им неоткуда: владелец пересказывать не обязан.
     """
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     c = make_active_client(name="c1", tg_id=3001)
     dc = services.add_device(c.id, "Телефон")
     code = services.make_device_friendly(dc.device_id)
@@ -70,7 +70,7 @@ def test_client_recipients_include_owner_and_active_friends(services, make_activ
 
 def test_client_recipients_exclude_other_profiles(services, make_active_client):
     """Изоляция — суть фичи: соседний профиль объявления видеть не должен."""
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     c1 = make_active_client(name="c1", tg_id=3001)
     make_active_client(name="c2", tg_id=3002)
 
@@ -83,7 +83,7 @@ def test_pending_friend_is_neither_a_recipient_nor_a_reason_for_the_clause(
     """Приглашённый, но не подключившийся друг — не адресат: tg_id у него ещё
     нет, а если бы и был, слать некуда. И оговорку «и те, с кем поделился» на
     экране выбора он не включает."""
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     c = make_active_client(name="c1", tg_id=3001)
     dc = services.add_device(c.id, "Телефон")
     services.make_device_friendly(dc.device_id)          # код выдан, не активирован
@@ -100,7 +100,7 @@ def test_same_person_twice_gets_one_delivery(services, make_active_client):
     Человек — владелец профиля c1 и держатель устройства из профиля c2:
     в выборку по обоим профилям он попадает с двух сторон.
     """
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     c = make_active_client(name="c1", tg_id=3001)
     c2 = make_active_client(name="c2", tg_id=3002)
     dc = services.add_device(c2.id, "Телефон")
@@ -116,7 +116,7 @@ def test_recipients_union_over_several_profiles(services, make_active_client):
     Мультивыбор ради этого и сделан: один текст уходит нескольким профилям
     разом, а не N раз прогоняется весь путь ввод-превью-отправка.
     """
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     c1 = make_active_client(name="c1", tg_id=5001)
     c2 = make_active_client(name="c2", tg_id=5002)
     dc = services.add_device(c1.id, "Телефон")
@@ -131,7 +131,7 @@ def test_recipients_union_over_several_profiles(services, make_active_client):
 def test_empty_selection_yields_nobody(services, make_active_client):
     """Пустой выбор — пустой список, а не «все». Ошибка в другую сторону тут
     необратима: разосланное объявление уже прочитано."""
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     make_active_client(name="c1", tg_id=5003)
     assert services.db.broadcast_recipients_for_clients([], exclude_tg_id=cfg.ADMIN_ID) == []
 
@@ -142,7 +142,7 @@ def test_friends_clause_only_when_friends_exist(services, make_active_client):
     Предупреждение на каждом объявлении перестаёт читаться ровно к тому разу,
     когда оно важно.
     """
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     from awgbot.bot import texts
 
     solo = make_active_client(name="Один", tg_id=6001)

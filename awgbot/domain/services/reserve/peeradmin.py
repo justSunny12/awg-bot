@@ -10,7 +10,7 @@ peeradmin.py — часть пакета reserve (см. __init__): роль ад
 """
 from __future__ import annotations
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import timeutil
 
 

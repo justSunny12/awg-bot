@@ -13,7 +13,7 @@ def _restore_config():
     yield
     import os
     os.environ.pop("AWG_BOT_CONF_DIR", None)
-    import awgbot.core.config as c
+    import awgbot.common.config as c
     importlib.reload(c)
 
 
@@ -27,7 +27,7 @@ def _reload_config(monkeypatch, conf_dir):
     monkeypatch.setenv("AWG_BOT_CONF_DIR", str(conf_dir))
     monkeypatch.setenv("BOT_TOKEN", "12345:tok")
     monkeypatch.setenv("ADMIN_ID", "1")
-    import awgbot.core.config as c
+    import awgbot.common.config as c
     return importlib.reload(c)
 
 

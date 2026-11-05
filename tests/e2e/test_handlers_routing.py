@@ -11,7 +11,7 @@ import pytest
 from awgbot.bot import keyboards as kb
 from awgbot.bot.handlers import routing as routing_h
 from awgbot.bot.callbacks import RoutingCB
-from awgbot.core import config
+from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.integration._services_routing_common import _routing_all
 
@@ -54,7 +54,7 @@ async def _dev_apply(bot, uid, dev_id, ref, client, services):
 async def _allow_apply(bot, sh, client_id, services):
     """«Кому доступен»: отметить профиль и применить."""
     from awgbot.bot.callbacks import SetCB
-    from awgbot.core import config
+    from awgbot.common import config
     st = FakeState()
     cb, _ = _cb(bot, config.ADMIN_ID)
     await sh.routing_action(cb, SetCB(sec="rt", act="do", key="allow", val=str(client_id)), services, st)
@@ -160,7 +160,7 @@ async def test_grant_from_settings_screen(services, make_active_client, fake_bot
     """Выдача разрешения из настроек — тот же верхний слой флага."""
     from awgbot.bot.handlers import settings as settings_h
     from awgbot.bot.callbacks import SetCB
-    from awgbot.core import config
+    from awgbot.common import config
 
     c = make_active_client(tg_id=91)
     st = FakeState()
@@ -184,7 +184,7 @@ async def test_grant_from_settings_screen(services, make_active_client, fake_bot
 def test_admin_has_access_without_grant(services, make_active_client):
     """Админу разрешение не требуется — он его сам и выдаёт. Иначе пришлось бы
     отмечать галочку себе, а в списке профилей появилась бы бессмысленная строка."""
-    from awgbot.core import config
+    from awgbot.common import config
     admin = make_active_client(tg_id=config.ADMIN_ID)
     assert admin.routing_allowed == 0
     assert services.routing_allowed_for(admin) is True
@@ -200,7 +200,7 @@ async def test_admin_can_enable_feature_for_himself(services, make_active_client
     """Middleware отдаёт админу role=admin и client=None, поэтому роутер
     пользователя должен уметь достать его собственный профиль сам — иначе админ мог бы
     раздавать доступ другим, но не включить функцию себе."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     c = make_active_client(tg_id=config.ADMIN_ID)
     dc = services.add_device(c.id, "Телефон")
@@ -397,7 +397,7 @@ async def test_an_old_bundle_button_is_stale_and_issues_nothing(
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeCallback, FakeMessage
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     sent_docs = []
 
@@ -418,7 +418,7 @@ async def test_bundle_menu_button_deletes_the_file_message(services, fake_bot, m
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeCallback, FakeMessage
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
     await sh.routing_action(cb, SetCB(sec="rt", act="do", key="bundle_menu"), services)
@@ -430,7 +430,7 @@ def test_routing_lists_info_reports_count_age_and_period(services, monkeypatch):
     не было вовсе, пока списки обновлялись молча (строка в «⚙️ Параметрах» —
     эталон adm.rt.params.lists_age)."""
     import time
-    from awgbot.core import settings
+    from awgbot.common import settings
     monkeypatch.setattr(services, "_routing_read_cache", lambda name: ["a.ru", "b.ru"])
     monkeypatch.setattr(settings, "get", lambda k, d=None: 12 if k.endswith("lists_refresh_hours") else d)
     services.db.set_state(services._RT_LISTS_KEY, str(int(time.time()) - 7200))
@@ -443,9 +443,9 @@ async def test_routing_lists_info_and_controls(services, fake_bot, monkeypatch):
     """Пикер периода пишет горячий ключ; «обновить сейчас» зовёт обновление с force."""
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
-    from awgbot.core import settings
+    from awgbot.common import settings
     from tests.conftest import FakeCallback, FakeMessage
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     written = {}
     monkeypatch.setattr(settings, "set_value", lambda k, v: written.__setitem__(k, v) or [])
     forced = []
@@ -476,14 +476,14 @@ def test_the_intro_screen_before_the_bundle_has_no_keyboard_anymore():
 # ── админ в ЧУЖОМ разделе: правки уходят тому профилю, чья панель открыта ────
 
 def _admin_cb(bot):
-    from awgbot.core import config
+    from awgbot.common import config
     return _cb(bot, config.ADMIN_ID)
 
 
 async def _foreign_setup(services, make_active_client, monkeypatch, tg=140):
     """Админ со своим профилем и чужой профиль с разрешением, режимом и парой
     адресов. Возвращает (admin, other)."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     admin = make_active_client(tg_id=config.ADMIN_ID)
     services.add_device(admin.id, "Мой")
@@ -620,7 +620,7 @@ async def test_grant_enables_all_devices_and_notifies_owner(services, make_activ
     устройств не трогаются; повторное нажатие того же — без уведомления."""
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot import texts
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     c = make_active_client(tg_id=150)
     services.add_device(c.id, "Тел"); services.add_device(c.id, "Ноут")
@@ -650,7 +650,7 @@ async def test_global_switch_off_needs_confirmation_and_on_is_immediate(
         services, fake_bot, monkeypatch):
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     state = {"app.routing.enabled": True}
     real_bool = settings.get_bool

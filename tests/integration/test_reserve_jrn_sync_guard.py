@@ -109,7 +109,7 @@ def test_the_busy_guard_refuses_while_waiting_for_the_reserves_edits(mv, capsys)
 
 def test_the_busy_guard_ignores_await_merge_without_a_pair(services, rsv, tmp_path, monkeypatch, capsys):
     """Без пары следы автомата не держат обновление (пара снята — ждать некого)."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     services.rsv_update("rsv_out", await_merge=True)
     assert _busy(capsys)[0] == 0, "след «вернуть без резерва» без пары держит обновление"

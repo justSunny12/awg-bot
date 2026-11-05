@@ -9,7 +9,7 @@ import hashlib
 
 from aiogram import Bot
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.infra.db import Database
 from awgbot.domain.services import Services

@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import access_cache, config
+from awgbot.agent import access_cache
+from awgbot.common import config
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import pairproto

@@ -20,7 +20,7 @@ import os
 import sqlite3
 from dataclasses import asdict, dataclass, field
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 
 from . import meta as _meta

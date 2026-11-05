@@ -100,7 +100,7 @@ def test_a_copy_waits_for_a_device_replacement_and_names_the_slot(services, vps)
 
 async def test_the_backup_button_says_the_gateway_is_being_joined(services, vps, fake_bot):
     from awgbot.bot.handlers.settingscore import actions
-    from awgbot.core import config
+    from awgbot.common import config
     from tests.conftest import FakeCallback, FakeMessage
     slot_with_device(services, vps, 1)
     services.gwjoin_issue(slot_id=1)

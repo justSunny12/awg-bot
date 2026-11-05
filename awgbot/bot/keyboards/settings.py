@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.bot import ui
 from awgbot.bot.callbacks import Menu, UpdateCB, SetCB, HideCB
 

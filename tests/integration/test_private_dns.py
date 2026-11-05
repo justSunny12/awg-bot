@@ -11,7 +11,7 @@ import threading
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import resolver
 
 pytestmark = pytest.mark.integration

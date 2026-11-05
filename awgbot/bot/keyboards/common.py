@@ -6,7 +6,7 @@ page_nav — ряд листания; сборка списка — ui.paged), �
 from __future__ import annotations
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
-from awgbot.core import blocks as _blocks
+from awgbot.agent import blocks as _blocks
 from awgbot.bot import ui
 from awgbot.bot.callbacks import (BlockCB, CancelCB, Menu, PresetCB, HideCB, PageCB)
 

@@ -26,7 +26,7 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 from awgbot.bot.callbacks import NoteCB, RsvCB, SetCB
 from awgbot.bot.handlers.settings.reserve import move as move_h
 from awgbot.bot.routers import make_dispatcher
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import guest as guest_svc
 from awgbot.runtime import pairlink
 from tests.conftest import FakeBot
@@ -322,7 +322,7 @@ async def test_the_evict_is_refused_with_a_toast_when_nothing_is_hosted(ui, monk
 # ── запись DNS ──────────────────────────────────────────────────────────────
 
 async def test_the_dns_screen_without_a_name_says_the_record_does_not_exist(ui):
-    from awgbot.core import settings
+    from awgbot.common import settings
     settings.set_value("app.network.server_host", "203.0.113.5")
     e = _edits(await ui.run.press(RsvCB(action="dns")))
     assert "Не задано доменное имя сервера" in e[0].text and "без него переезд невозможен" in e[0].text

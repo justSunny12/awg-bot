@@ -26,7 +26,7 @@ import os
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.channelstate import ChannelState
 from awgbot.infra import gwguard
 from tests.linkstubs import AgentStub

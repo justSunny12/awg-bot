@@ -24,7 +24,7 @@ import json
 import pytest
 import yaml
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.gwchannel import cfg as cfgmod
 from tests.integration._restore_merge_common import _one, make_fresh, make_world
 from tests.unit.test_wgconf_allowed import LINK

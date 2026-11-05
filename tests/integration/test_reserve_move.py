@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import compat, outbound
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import pairproto, timeutil

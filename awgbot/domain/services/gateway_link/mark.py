@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import re
 from typing import Optional
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.infra import routing
 from awgbot.domain.services.types import ServiceError
 from . import slotkeys

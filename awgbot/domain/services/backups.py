@@ -16,7 +16,7 @@ import json
 import logging
 from dataclasses import dataclass
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 
 log = logging.getLogger("awgbot.services")
@@ -220,7 +220,7 @@ class BackupsMixin:
         вышел до отчёта — его не ждём, а сразу отвечаем тем же «на связи»
         (возвращаются уведомления); иначе такт канала, поднявший слушатель
         раньше отчёта, через срок сказал бы «не вышел» о подключённом шлюзе."""
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.domain.notices import backup as nb
         from awgbot.domain.services.types import Notification
         if hasattr(self, "reserve_refuse_if_away"):
@@ -267,7 +267,7 @@ class BackupsMixin:
 
     def restore_wait_hello(self, slot_id: int) -> list:
         """Шлюз вышел на связь после восстановления — без звука, один раз."""
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.domain.notices import backup as nb
         from awgbot.domain.services.types import Notification
         # ожидание почти всегда пусто: сначала чтение без замка — замок записи на каждый
@@ -288,7 +288,7 @@ class BackupsMixin:
     def restore_wait_tick(self) -> list:
         """Такт канала: кто не вышел за RESTORE_WAIT_MIN — одно уведомление на
         слот (без звука), дальше ожидание снимается."""
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.domain.notices import backup as nb
         from awgbot.domain.services.types import Notification
         if not self._wait():                                 # пусто — без замка (такт канала раз в 5 с)

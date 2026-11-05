@@ -13,7 +13,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.infra import routing
 

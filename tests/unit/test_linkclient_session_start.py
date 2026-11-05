@@ -8,7 +8,7 @@ import asyncio
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.runtime import linkclient
 from awgbot.util import gwlink
 from tests.unit import _linkclient_session_common as _c

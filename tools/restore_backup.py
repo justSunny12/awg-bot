@@ -49,7 +49,7 @@ def _db_secret() -> dict:
     """Секрет из базы установки (фраза важнее ключа) — как его держит бот:
     копию из чата бот уже расшифровал этой же фразой. Только root: база
     закрыта правами."""
-    from awgbot.core import config
+    from awgbot.common import config
     import sqlite3
     con = sqlite3.connect(f"file:{config.DB_PATH}?mode=ro", uri=True)
     try:

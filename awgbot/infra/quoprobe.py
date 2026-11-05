@@ -13,7 +13,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import scriptrun
 from awgbot.util import kvfile
 
@@ -42,7 +42,7 @@ def port() -> int:
     """Порт ответчика — `reserve.quorum.port`; настройки недоступны — умолчание."""
     from awgbot.util.quorum.timing import DEFAULT_PORT
     try:
-        from awgbot.core import settings
+        from awgbot.common import settings
         return int((settings.get("reserve.quorum", {}) or {}).get("port") or DEFAULT_PORT)
     except Exception:                                     # noqa: BLE001 — настройки недоступны
         return DEFAULT_PORT

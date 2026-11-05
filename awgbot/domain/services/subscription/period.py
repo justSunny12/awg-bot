@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import datetime
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
-from awgbot.core.blocks import DeviceBlock, ClientBlock, DEVICE_TRAFFIC_ANY
-from awgbot.core.enums import SubStatus, PauseMode, PeriodKind, FriendStatus
+from awgbot.agent.blocks import DeviceBlock, ClientBlock, DEVICE_TRAFFIC_ANY
+from awgbot.agent.enums import SubStatus, PauseMode, PeriodKind, FriendStatus
 from awgbot.domain.services.types import (
     DaysExtension, ExtendResult, Notification, SECONDS_PER_DAY, ServiceError,
 )

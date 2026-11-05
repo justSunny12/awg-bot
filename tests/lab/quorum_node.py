@@ -180,7 +180,7 @@ def voter(a: argparse.Namespace) -> None:
 def awg0(a: argparse.Namespace) -> None:
     """Тем же кодом, что основа (`infra/awg` add_peer и ensure_second_address): пиры-зонды
     в конфиг и на живой интерфейс, второй адрес ответчика отдельной строкой Address."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import awg
     conf = Path(a.conf)
     config.AWG_INTERFACE = conf.stem
@@ -211,7 +211,7 @@ def guard(a: argparse.Namespace) -> None:
 def uplink(a: argparse.Namespace) -> None:
     """Аплинк, который нашёл бы агент шлюза без файла статуса обвязки и без
     `uplink_interface` в conf: среди интерфейсов `awg show interfaces` своего пространства."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import gwguard
     config.GW_UPLINK_IF = ""
     config.GW_LINK_IF = a.link_if

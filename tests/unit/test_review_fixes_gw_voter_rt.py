@@ -147,7 +147,7 @@ async def test_without_a_way_to_learn_the_index_the_responder_is_kept(monkeypatc
 async def test_the_quorum_tick_of_the_agent_is_a_job_of_its_own(tmp_path, monkeypatch):
     from apscheduler.triggers.interval import IntervalTrigger
 
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.gateway import GatewayServices
     from awgbot.infra.db import Database
     from awgbot.runtime import scheduler as sch

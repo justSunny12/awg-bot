@@ -24,7 +24,7 @@ import logging
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import awg
 from awgbot.util.quorum.probe import Info, Probe, Reply
 from tests.integration import _reserve_common as rc

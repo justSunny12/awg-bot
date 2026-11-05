@@ -3,7 +3,7 @@
 """
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg as infra_awg
 
 from tests.integration._migration_common import _seen, _twin
@@ -18,7 +18,7 @@ def test_finish_promotes_the_migration_interface(services, mig, make_active_clie
     интерфейсе, а бот по-прежнему считает основным старый — и каждое НОВОЕ
     устройство рождается там, то есть на параметрах, ради ухода от которых всё
     и затевалось."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import awglock
     c = make_active_client(name="c", tg_id=7101)
     dc = services.add_device(c.id, "Тел")
@@ -53,7 +53,7 @@ def test_finish_without_generation_change_keeps_the_protocol_id(services, mig,
     """Ручной переезд (ротация обфускации, тот же класс совместимости) протокол
     в ссылках не трогает: значение вморожено в каждую выданную ссылку, менять
     его без нужды значит обнулить уже импортированные профили."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import awglock
     c = make_active_client(name="c", tg_id=7102)
     dc = services.add_device(c.id, "Тел")
@@ -73,7 +73,7 @@ def test_promotion_is_skipped_when_the_new_port_cannot_be_read(services, mig,
     """Не прочитали параметры нового интерфейса — конфиг НЕ переписываем:
     полуприменённая перестановка оставила бы бота с именем интерфейса от одного
     сервера и портом от другого."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import awg as infra_awg
     c = make_active_client(name="c", tg_id=7103)
     dc = services.add_device(c.id, "Тел")
@@ -93,7 +93,7 @@ def test_promotion_is_skipped_when_the_new_port_cannot_be_read(services, mig,
 async def _finish_through_the_handler(services, fake_bot, make_active_client, monkeypatch, tg_id):
     from awgbot.bot.callbacks import SetCB
     from awgbot.bot.handlers import settings as sh
-    from awgbot.core import settings
+    from awgbot.common import settings
     from tests.conftest import FakeCallback, FakeMessage
     c = make_active_client(name="c", tg_id=tg_id)
     dc = services.add_device(c.id, "Тел")
@@ -184,7 +184,7 @@ def test_partial_config_write_during_promotion_is_reported(services, mig,
                                                            make_active_client, monkeypatch, caplog):
     """Часть ключей записалась, часть нет — конфиг с новым интерфейсом и старым
     портом. Промоушен обязан сказать об этом, а не вернуть «всё хорошо»."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     c = make_active_client(name="c", tg_id=7111)
     dc = services.add_device(c.id, "Тел")
     services.migration_start()

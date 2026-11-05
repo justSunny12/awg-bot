@@ -10,7 +10,7 @@ alerts.py — гистерезис алертов по стрикам, общи�
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.types import Notification
 
 

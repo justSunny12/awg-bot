@@ -14,7 +14,7 @@ import pytest
 
 from awgbot.bot.callbacks import GwMarkCB, GwSlotCB, SetCB
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

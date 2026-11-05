@@ -22,7 +22,7 @@ import json
 import logging
 import threading
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import updates
 
 log = logging.getLogger("awgbot.selfupdate")
@@ -65,7 +65,7 @@ class SelfUpdateCacheMixin:
         """Скачанный список (только новее установленного) и кэш метаданных — в
         state: по ним пересчёт без сети и следующая проверка без лишних
         запросов."""
-        from awgbot.core.compat import COMPAT_FLOOR, version_key
+        from awgbot.common.compat import COMPAT_FLOOR, version_key
         installed = updates.parse_version(config.INSTALLED_VERSION)
         floor = version_key(COMPAT_FLOOR)
         # новее установленного — цель; сам установленный (и его база X.Y.Z) —

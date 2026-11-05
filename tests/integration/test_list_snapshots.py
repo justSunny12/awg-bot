@@ -30,7 +30,7 @@ import pytest
 
 from awgbot.bot import lists
 from awgbot.bot.callbacks import FriendCB, GwCB, Menu, RoutingCB
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db import listsnap
 from awgbot.util import timeutil
 from tests.integration._services_routing_common import _routing_all

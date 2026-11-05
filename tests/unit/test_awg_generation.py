@@ -12,7 +12,7 @@ import pytest
 
 from tests.botscript import flat
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awglock, updates
 
 
@@ -259,7 +259,7 @@ def test_blocked_release_is_not_marked_as_notified(tmp_path, monkeypatch):
     monkeypatch.setattr(awglock, "LOCK_PATH", tmp_path / "awg.lock")
     monkeypatch.setattr(awglock, "STATE_PATH", tmp_path / "awg.state")
     awglock.write_state(applied=1, target=2)
-    monkeypatch.setattr("awgbot.core.settings.get", lambda k, d=None: d)
+    monkeypatch.setattr("awgbot.common.settings.get", lambda k, d=None: d)
     svc = Svc()
     assert svc.update_to_notify() is None
     assert state.get(svc._NOTIFIED_KEY, "") == "", "версия помечена уведомлённой зря"

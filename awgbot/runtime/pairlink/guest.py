@@ -191,7 +191,7 @@ def server() -> GuestChannelServer | None:
 
 
 def _port() -> int:
-    from awgbot.core import settings
+    from awgbot.common import settings
     return int(settings.get_int("app.routing.link_channel_port", 8787) or 8787)
 
 

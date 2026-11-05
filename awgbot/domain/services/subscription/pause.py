@@ -7,9 +7,9 @@ import datetime
 
 from awgbot.util import timeutil
 from awgbot.infra import email_resume
-from awgbot.core.blocks import DeviceBlock, ClientBlock
-from awgbot.core import models
-from awgbot.core.enums import PauseMode, FriendStatus
+from awgbot.agent.blocks import DeviceBlock, ClientBlock
+from awgbot.agent import models
+from awgbot.agent.enums import PauseMode, FriendStatus
 from awgbot.domain.services.types import Notification, SECONDS_PER_DAY
 from awgbot.domain.services.base import _e
 

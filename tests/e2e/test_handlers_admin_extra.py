@@ -19,7 +19,7 @@ from awgbot.bot import texts
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers.admin import devices as admin_devices
 from awgbot.bot.callbacks import ClientCB
-from awgbot.core import config
+from awgbot.common import config
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

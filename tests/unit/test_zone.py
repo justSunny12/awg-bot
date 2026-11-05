@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, TZPATH
 
 import pytest
 
-from awgbot.core import zone
+from awgbot.common import clock as zone
 
 pytestmark = pytest.mark.unit
 
@@ -122,7 +122,7 @@ def test_empty_key_is_no_key(tmp_path):
 
 def test_tests_run_in_the_pinned_zone():
     """Закрепление в conftest: шаблон без ключа — пояс «хоста» тестов."""
-    from awgbot.core import config
+    from awgbot.common import config
     assert (config.TZ_NAME, config.TZ_SOURCE) == ("Asia/Yekaterinburg", "host")
 
 

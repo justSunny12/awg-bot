@@ -13,7 +13,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.routing import base, marking, slots
 
 pytestmark = pytest.mark.unit

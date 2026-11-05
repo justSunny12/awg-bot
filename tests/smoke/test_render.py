@@ -10,7 +10,7 @@ import pytest
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import texts, keyboards as kb
-from awgbot.core.blocks import DeviceBlock
+from awgbot.agent.blocks import DeviceBlock
 
 pytestmark = pytest.mark.smoke
 

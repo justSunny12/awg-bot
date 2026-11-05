@@ -7,7 +7,7 @@ import threading
 import types
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import gwguard, systemd
 from awgbot.util import gwlink
 

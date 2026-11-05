@@ -151,7 +151,7 @@ SERVER = "111111111:AA-server-dummy-token"
 
 @pytest.fixture()
 def server_bot(monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "BOT_TOKEN", SERVER)
 
 

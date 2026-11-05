@@ -38,7 +38,7 @@ def client_notes(client, notify: bool, text: str = "", notes=()) -> list:
     в списке остаются: держатели его устройств); при включённом — notes и,
     если среди них нет адресованного пользователю, text с кнопкой «💳 Подписка»."""
     tg = int(getattr(client, "tg_id", 0) or 0)
-    from awgbot.core import config
+    from awgbot.common import config
     if not tg or tg == config.ADMIN_ID:
         return [n for n in notes if n.tg_id != tg]
     if not notify:

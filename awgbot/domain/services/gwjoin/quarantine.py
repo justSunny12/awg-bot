@@ -67,7 +67,7 @@ class GwJoinQuarantineMixin:
 
     @staticmethod
     def _gwjoin_stamped(link_if: str) -> bool:
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.infra.nftguard.collect import JOIN_STAMP
         try:
             with open(f"{config.AWG_DIR}/{link_if}.conf", encoding="utf-8") as f:

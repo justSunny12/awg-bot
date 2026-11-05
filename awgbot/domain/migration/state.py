@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 
 from .common import log, _STATE_KEY, STATE_RUNNING, STATE_OFF, ServiceErrorMigration
 
@@ -60,7 +60,7 @@ class MigrationStateMixin:
         if hasattr(self, "reserve_refuse_if_away"):
             self.reserve_refuse_if_away()
         import subprocess
-        from awgbot.core import settings
+        from awgbot.common import settings
         reason = self.migration_blocked_reason()
         if reason:
             raise ServiceErrorMigration(reason.capitalize())

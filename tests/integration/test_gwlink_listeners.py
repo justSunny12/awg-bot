@@ -21,7 +21,7 @@ import os
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.runtime import linkserver
 from awgbot.util import gwlink
 from tests.integration.test_gwlink_channel import SNAP, _free_port, _Gw, _until
@@ -337,7 +337,7 @@ async def test_a_dead_link_takes_its_session_down_on_the_liveness_tick(services,
     карточка «на связи», напоминания глушатся. Хендшейк линка старше двойного
     порога — сессию снимаем и запись закрываем."""
     from awgbot.infra import routing
-    from awgbot.core import config as _c
+    from awgbot.common import config as _c
     srv, binds, port = two
     await srv.ensure()
     gw = await _hello(srv)

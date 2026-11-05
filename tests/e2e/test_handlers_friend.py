@@ -9,7 +9,7 @@ import pytest
 
 from awgbot.bot.handlers import friend as fh
 from awgbot.bot.callbacks import BlockCB, DelDeviceCB, FriendCB
-from awgbot.core.blocks import DeviceBlock
+from awgbot.agent.blocks import DeviceBlock
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -82,7 +82,7 @@ async def test_holder_toggles_held_device_owner_cannot(services, fake_bot, make_
     """Переключатель — у держателя; владелец своё переданное не трогает даже
     со старой кнопки, админ из чужой панели — тоже. Отказ владельцу
     всплывашкой — снимок cl.rf.dev.lent."""
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.bot.handlers import routing as rh
     from awgbot.bot.callbacks import RoutingCB
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)

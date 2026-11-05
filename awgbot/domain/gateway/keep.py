@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain import gwkeep
 from awgbot.util import backoff, timeutil
 

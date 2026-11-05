@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from typing import Optional
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.gwchannel.common import _cut
 from awgbot.domain.services.types import Notification
 from awgbot.util import listlink, nets

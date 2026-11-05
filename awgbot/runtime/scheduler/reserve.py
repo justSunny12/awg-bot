@@ -9,7 +9,7 @@ import logging
 
 from apscheduler.triggers.interval import IntervalTrigger
 
-from awgbot.core import config
+from awgbot.common import config
 
 log = logging.getLogger(__name__)
 

@@ -25,7 +25,7 @@ import types
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve import codewin as codewin_mod
 from awgbot.domain.services.reserve import gwguest as gwguest_mod
 from awgbot.domain.services.reserve import opening as opening_mod

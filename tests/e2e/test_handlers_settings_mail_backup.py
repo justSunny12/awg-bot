@@ -18,7 +18,7 @@ pytestmark = pytest.mark.e2e
 # ── ✉️ E-mail: мастер подключения из чата ────────────────────────────────────
 
 def _email_store(monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     store = {}
     monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v))
     monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))
@@ -31,7 +31,7 @@ async def test_email_wizard_known_provider_saves_after_live_check(services, fake
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeCallback, FakeMessage
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     store = _email_store(monkeypatch)
     checked = []
     monkeypatch.setattr(services, "email_check", lambda acc=None: (checked.append(acc), (True, "ок"))[1])
@@ -60,7 +60,7 @@ async def test_email_wizard_unknown_domain_asks_servers_and_failed_check_saves_n
         services, fake_bot, monkeypatch):
     from awgbot.bot.handlers import settings as sh
     from tests.conftest import FakeMessage, FakeState
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     _email_store(monkeypatch)
     monkeypatch.setattr(services, "email_check", lambda acc=None: (False, "IMAP отверг логин/пароль"))
     state = FakeState(); await state.set_state("x")
@@ -79,7 +79,7 @@ async def test_email_forget_needs_confirmation_and_toggle_resume(services, fake_
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeCallback, FakeMessage
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     store = _email_store(monkeypatch)
     services.email_save("box@icloud.com", "pw", "imap.mail.me.com", 993, "smtp.mail.me.com", 587)
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
@@ -99,7 +99,7 @@ async def test_backup_channel_email_requires_mailbox_and_encryption(services, fa
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeCallback, FakeMessage
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     store = _email_store(monkeypatch)
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
@@ -127,7 +127,7 @@ async def test_email_fallback_toggle_offers_setup_without_mailbox(services, fake
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeCallback, FakeMessage
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     store = _email_store(monkeypatch)
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
@@ -142,7 +142,7 @@ async def test_critical_alert_goes_to_email_when_telegram_is_down(monkeypatch):
     from aiogram.exceptions import TelegramNetworkError
     from awgbot.bot import notifier
     from awgbot.domain.services import Notification
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     class DeadBot:
         async def send_message(self, *a, **k):
@@ -170,7 +170,7 @@ async def test_backup_passphrase_flow_deletes_messages_and_requires_match(servic
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeCallback, FakeMessage, FakeState
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     _email_store(monkeypatch)
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
@@ -195,7 +195,7 @@ async def test_backup_passphrase_flow_deletes_messages_and_requires_match(servic
 
 def _backup_blob(services, monkeypatch, tmp_path) -> bytes:
     """Настоящая копия этого же сервера (версия совместимости, фраза задана)."""
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "4.0.0")
     monkeypatch.setattr(cfg, "BACKUP_DIR", tmp_path)
     monkeypatch.setattr(cfg, "DB_PATH", services.db.path)
@@ -215,7 +215,7 @@ async def test_backup_file_in_chat_offers_restore_and_confirm_launches(services,
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     monkeypatch.setattr(cfg, "ROLE", "client")
     blob = _backup_blob(services, monkeypatch, tmp_path)
 
@@ -248,7 +248,7 @@ async def test_restore_offer_is_the_live_menu_and_cancel_brings_the_main_back(se
     from awgbot.bot.handlers import settings as sh
     from awgbot.bot.callbacks import SetCB
     from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
     blob = _backup_blob(services, monkeypatch, tmp_path)
 
     class DlBot(FakeBot):

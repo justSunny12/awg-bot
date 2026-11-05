@@ -5,8 +5,8 @@ import datetime
 from aiogram import F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.bot import keyboards as kb
 from awgbot.bot import screens
@@ -19,7 +19,7 @@ from awgbot.bot.notifier import notify_one, send_notifications
 from awgbot.bot.handlers.common import (
     call, cleanup_content, edit, ask_here, ask_tracked, back_to_context, mine_or_held)
 from awgbot.bot.states import PauseDays
-from awgbot.core.enums import PauseMode, PeriodKind
+from awgbot.agent.enums import PauseMode, PeriodKind
 from awgbot.bot.handlers import devcore
 from .main import router, _bot_username, _show_main
 from .menu import sub_parts, device_card_parts

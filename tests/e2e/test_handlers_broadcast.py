@@ -27,7 +27,7 @@ async def test_broadcast_keeps_telegram_formatting(services, make_active_client,
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     c = make_active_client(name="Ксюша", tg_id=7001)
     state = FakeState()
@@ -66,7 +66,7 @@ async def test_photos_without_text_get_a_real_preview_not_a_demand(
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     monkeypatch.setattr(admin_h, "_BC_SETTLE_SECONDS", 0)
     c = make_active_client(name="Ксюша", tg_id=7010)
@@ -103,7 +103,7 @@ async def test_one_batch_renders_the_preview_exactly_once(
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     monkeypatch.setattr(admin_h, "_BC_SETTLE_SECONDS", 0.2)
     renders = []
@@ -140,7 +140,7 @@ async def test_late_caption_joins_the_preview(services, make_active_client,
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     monkeypatch.setattr(admin_h, "_BC_SETTLE_SECONDS", 0)
     c = make_active_client(name="Ксюша", tg_id=7017)
@@ -175,7 +175,7 @@ async def test_broadcast_sends_photos_without_text(services, make_active_client,
     пустой текст, и «Отправить» — легитимный ответ на этот вопрос."""
     from tests.conftest import FakeCallback, FakeMessage, FakeState
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     c = make_active_client(name="Ксюша", tg_id=7018)
     state = FakeState()
@@ -202,7 +202,7 @@ async def test_every_draft_prompt_offers_a_way_out(services, make_active_client,
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     c = make_active_client(name="Ксюша", tg_id=7019)
     state = FakeState()
@@ -223,7 +223,7 @@ async def test_broadcast_album_with_caption_is_one_action(
     черновик обязан подхватить её с любого."""
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     monkeypatch.setattr(admin_h, "_BC_SETTLE_SECONDS", 0)
     c = make_active_client(name="Ксюша", tg_id=7013)
@@ -259,7 +259,7 @@ async def test_broadcast_photos_after_text_rebuild_the_preview(
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     monkeypatch.setattr(admin_h, "_BC_SETTLE_SECONDS", 0)
     c = make_active_client(name="Ксюша", tg_id=7014)
@@ -294,7 +294,7 @@ async def test_broadcast_refuses_caption_over_limit_and_keeps_the_draft(
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     monkeypatch.setattr(admin_h, "_BC_SETTLE_SECONDS", 0)
     c = make_active_client(name="Ксюша", tg_id=7011)
@@ -331,7 +331,7 @@ async def test_broadcast_send_revalidates_the_limit(services, make_active_client
     """
     from tests.conftest import FakeCallback, FakeMessage, FakeState
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     c = make_active_client(name="Ксюша", tg_id=7015)
     state = FakeState()
@@ -362,7 +362,7 @@ async def test_broadcast_concurrent_album_updates_lose_nothing(
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     class NetworkishState(FakeState):
         async def get_data(self):
@@ -398,7 +398,7 @@ async def test_broadcast_stops_at_the_album_limit(services, make_active_client,
     целиком, после набранного текста."""
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     monkeypatch.setattr(admin_h, "_BC_SETTLE_SECONDS", 0)
     c = make_active_client(name="Ксюша", tg_id=7012)
@@ -448,7 +448,7 @@ async def test_broadcast_draft_chain_is_cleaned_on_cancel(services, make_active_
     """
     from tests.conftest import FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     c = make_active_client(name="Ксюша", tg_id=7010)
     chat = cfg.ADMIN_ID
@@ -475,7 +475,7 @@ async def test_the_delivery_report_is_a_trace_with_one_hide_in_both_paths(servic
     (без картинок — само превью) остаётся без кнопок."""
     from tests.conftest import FakeCallback, FakeMessage
     from awgbot.bot.handlers.admin import broadcast as admin_h
-    import awgbot.core.config as cfg
+    import awgbot.common.config as cfg
 
     admin_h._last_broadcast_at.clear()           # защита от второго нажатия — память процесса
     c = make_active_client(name="Ксюша", tg_id=7031)

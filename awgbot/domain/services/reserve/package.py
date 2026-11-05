@@ -29,7 +29,7 @@ import hashlib
 import os
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import backoff, fsatomic, pairproto, rsvjrn, rsvkeys, textfmt, timeutil
 from awgbot.util.rsvpkg import bot as pkgbot, seal, vpn as pkgvpn
 

@@ -12,7 +12,7 @@ import subprocess
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import routing
 
 pytestmark = pytest.mark.unit

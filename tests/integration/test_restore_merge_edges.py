@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
-from awgbot.core.blocks import DeviceBlock
+from awgbot.common import config
+from awgbot.agent.blocks import DeviceBlock
 from awgbot.util import timeutil
 
 from tests.integration._restore_merge_common import ADMIN, _one, _sql, make_fresh, make_world

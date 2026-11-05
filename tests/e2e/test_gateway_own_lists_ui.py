@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers import gateway as gh
 from awgbot.domain.gateway import GatewayServices, GwStatus

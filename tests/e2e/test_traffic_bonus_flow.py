@@ -12,8 +12,8 @@ import re
 
 import pytest
 
-from awgbot.core import config, settings
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.common import config, settings
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.domain.services import BYTES_PER_GB as GB
 
 pytestmark = pytest.mark.e2e

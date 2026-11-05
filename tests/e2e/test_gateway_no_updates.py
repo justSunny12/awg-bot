@@ -10,7 +10,7 @@ import pytest
 from awgbot.bot import keyboards as kb
 from awgbot.bot import roles, sections, texts
 from awgbot.bot.callbacks import GwCB, UpdateCB
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient

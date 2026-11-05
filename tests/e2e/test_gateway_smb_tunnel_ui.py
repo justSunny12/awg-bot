@@ -14,7 +14,7 @@ from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.bot.handlers.settings import slots as sh_slots
 from awgbot.bot.handlers.settings.render import gateways_screen
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.infra import admindns, nftguard, resolver
 from tests.conftest import FakeState
 from tests.e2e import test_gateway_slots_ui as _slots_ui

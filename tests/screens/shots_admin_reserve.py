@@ -62,7 +62,7 @@ def _rsv(*, host: str = "vpn.example.org", ready: bool = False, gw: str = "none"
     готовности, шлюз слота 1 — none (нет), rsv (агент с rsv1), old (агент
     3.4.0 без rsv1); then — шаги (services, mp) поверх."""
     def build(services, mp):
-        from awgbot.core import settings
+        from awgbot.common import settings
         who = _quiet(services)
         _host(services, mp)
         settings.set_value("app.network.server_host", host)
@@ -87,7 +87,7 @@ def _rsv(*, host: str = "vpn.example.org", ready: bool = False, gw: str = "none"
 def _guest(*, alive: bool = False):
     """Гость: config.GUEST на снимок и состояние от бота резерва."""
     def build(services, mp):
-        from awgbot.core import config
+        from awgbot.common import config
         who = _quiet(services)
         mp.setattr(config, "GUEST", True)
         services.guest_state_in({"name": "Beta", "since": _iso(NOW.replace(hour=3, minute=12)), "reason": "dead",
@@ -166,13 +166,13 @@ def _serving(services, mp):
 
 
 def _not_ready(services, mp):
-    from awgbot.core import settings
+    from awgbot.common import settings
     settings.set_value("reserve.ready", False)
 
 
 def _v420(services, mp):
     """Этот сервер — 4.2.0: сопряжение только между 4.2.0 и новее (общая сборка снимков — v1.2.3)."""
-    from awgbot.core import config
+    from awgbot.common import config
     mp.setattr(config, "INSTALLED_VERSION", "4.2.0")
 
 
@@ -191,7 +191,7 @@ def _accept_code(services, bot):
     """Код у принявшего — событие хода в его живое сообщение."""
     async def run():
         from awgbot.bot.handlers.settings.reserve import events
-        from awgbot.core import config
+        from awgbot.common import config
         await events.on_event(bot, services, "code", {"role": "acceptor", "peer_name": "Beta",
                                                       "msg": [config.ADMIN_ID, 1]}, {"code": "K7F2QX"})
     return run()

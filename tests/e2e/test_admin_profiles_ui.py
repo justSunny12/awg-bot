@@ -22,7 +22,7 @@ from awgbot.bot import texts
 from awgbot.bot.callbacks import CancelCB, ClientCB, PeriodCB, PresetCB
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import reply_commands as rc
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 

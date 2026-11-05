@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from awgbot.core import config
-from awgbot.core.enums import FriendStatus
+from awgbot.common import config
+from awgbot.agent.enums import FriendStatus
 from awgbot.infra import awg
 from awgbot.util import timeutil
 

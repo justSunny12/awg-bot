@@ -86,7 +86,7 @@ def collect(*, mark_status: str, egress_ok: bool | None,
     это то, с чем скрипт обвязки реально стартует при каждой загрузке. Агент
     может не помнить, как он применял бандл полгода назад; юнит помнит всегда.
     """
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import awglock, gwguard
     bundle = {_gwlink.snap_field(k): " ".join(gwguard.unit_env(k).split()) for k in _gwlink.BUNDLE_KEYS}
     snap = {

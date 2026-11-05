@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import gwguard
 from awgbot.util import jsonfile, nets
 

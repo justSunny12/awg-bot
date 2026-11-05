@@ -20,7 +20,7 @@ from awgbot.bot.handlers import fleet as fleet_flow
 from awgbot.bot.handlers import updates_flow
 from awgbot.bot.handlers.common import call, cleanup_content, send_menu
 from awgbot.bot.texts import fleet as ft
-from awgbot.core import settings
+from awgbot.common import settings
 
 from ._kb import _chk, back_button
 

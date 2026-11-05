@@ -1,7 +1,7 @@
 """history.py — чистка истории (таблицы *_histories) по ретеншну — задание планировщика."""
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
 
 

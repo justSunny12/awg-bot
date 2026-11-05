@@ -20,7 +20,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import package
 from awgbot.infra import awg
 from awgbot.util import pairproto, rsvkeys

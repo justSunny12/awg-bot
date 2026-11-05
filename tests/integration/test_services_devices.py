@@ -4,7 +4,7 @@
 """
 import pytest
 
-from awgbot.core.blocks import DeviceBlock
+from awgbot.agent.blocks import DeviceBlock
 from awgbot.domain.services import LimitReached, ServiceError
 
 pytestmark = pytest.mark.integration

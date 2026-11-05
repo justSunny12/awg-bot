@@ -12,7 +12,7 @@ import pytest
 
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settings as sh
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from tests.conftest import FakeCallback, FakeMessage
 

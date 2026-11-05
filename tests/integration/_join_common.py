@@ -14,7 +14,7 @@ import base64
 import pytest
 from nacl.public import PrivateKey
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.gateway_link import rekey as rekeymod
 from awgbot.domain.services.gwjoin import issue as issuemod
 from awgbot.domain.services.gwjoin import state as statemod

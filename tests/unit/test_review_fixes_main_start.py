@@ -29,7 +29,7 @@ import types
 import pytest
 from aiogram import Dispatcher
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import Services
 from awgbot.infra.db import Database
 from awgbot.runtime import main
@@ -131,7 +131,7 @@ class _Client:
         monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "bot.db"))
         monkeypatch.setattr(config, "BOT_TOKEN", "42:DUMMY")
         monkeypatch.setattr(config, "validate", lambda: None)
-        from awgbot.core import settings
+        from awgbot.common import settings
         monkeypatch.setattr(settings, "init", lambda conf_dir: None)   # кэш настроек — копия conf прогона
         monkeypatch.setattr(preflight, "check_fatal", lambda: None)
         monkeypatch.setattr(preflight, "collect_warnings", lambda s, ok: [])

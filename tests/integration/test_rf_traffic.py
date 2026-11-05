@@ -12,7 +12,7 @@ import logging
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwsnapshot
 from awgbot.infra import awg, rfacct
 from awgbot.infra.rfacct import AcctState

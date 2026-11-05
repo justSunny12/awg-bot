@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import config, models, settings
+from awgbot.common import config, settings
+from awgbot.agent import models
 from awgbot.infra import routing
 from awgbot.infra.routing import rfpeer as rfp
 from awgbot.infra.routing import slots as slotpolicy

@@ -7,7 +7,7 @@ import pytest
 
 from awgbot.bot.handlers import client as client_h
 from awgbot.bot.callbacks import DeviceCB
-from awgbot.core.enums import FriendStatus
+from awgbot.agent.enums import FriendStatus
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

@@ -16,7 +16,7 @@ import json
 import os
 import sqlite3
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.gateway_link import slotkeys
 
 from .. import plan as _plan

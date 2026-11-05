@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import socket
 import time
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.evidence import EvidenceProbe  # noqa: E402
 
 

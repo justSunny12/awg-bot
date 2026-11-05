@@ -16,7 +16,7 @@ import threading
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.infra import rsvzone

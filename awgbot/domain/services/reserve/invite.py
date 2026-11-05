@@ -24,7 +24,7 @@ import secrets
 import subprocess
 import threading
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain.services.types import ServiceError, ServiceErrorHtml
 from awgbot.util import kvfile, pairtoken, timeutil

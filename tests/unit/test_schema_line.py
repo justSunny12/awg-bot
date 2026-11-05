@@ -42,7 +42,7 @@ _HEAD = re.compile(r"^-- COMPAT_FLOOR (\S+)$", re.M)
 
 
 def _floor() -> str:
-    from awgbot.core.compat import COMPAT_FLOOR
+    from awgbot.common.compat import COMPAT_FLOOR
     return COMPAT_FLOOR
 
 
@@ -169,7 +169,7 @@ def test_conf_keys_only_grow_within_the_line():
 def test_the_moved_section_mapping_matches_settings():
     """Сторож и перенос знают одни и те же разделы: раздел, перенесённый без строки здесь,
     сторож счёл бы пропавшим; строка без переноса — пропустила бы настоящую пропажу."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     assert {(f"{a}.yaml", f"{b}.", f"{c}.yaml") for a, b, c in settings._MOVED_SECTIONS} == set(_MOVED)
 
 
@@ -209,7 +209,7 @@ def _latest_release_tag() -> str:
     import json
     versions = []
     for f in (ROOT / "docs" / "releases").glob("v*.json"):
-        from awgbot.core.compat import version_key
+        from awgbot.common.compat import version_key
         v = str(json.loads(f.read_text(encoding="utf-8"))["version"])
         versions.append((version_key(v), v))
     return "v" + max(versions)[1]

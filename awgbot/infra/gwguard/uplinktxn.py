@@ -6,7 +6,7 @@ import fcntl
 import os
 import time
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты
 from .common import GwGuardError
 

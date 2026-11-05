@@ -83,7 +83,7 @@ def test_one_default_port_on_both_ends_and_in_both_scripts(monkeypatch):
     """Порт по умолчанию — одно число на четырёх местах: слушатель ВПС, клиент
     шлюза, скрипт линка (бандл) и скрипт обвязки (юнит). Разойдись одно — канал
     молча не поднимается, и увидят это только на живой шлюзе."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.infra import gwguard, nftguard
     real = settings.get_int
     monkeypatch.setattr(settings, "get_int", lambda k, d=None:

@@ -7,8 +7,8 @@ from __future__ import annotations
 import logging
 import threading
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.util import probenet, timeutil
 from awgbot.infra import awg, rfacct
 from awgbot.domain.services.types import Notification

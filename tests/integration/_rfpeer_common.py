@@ -18,7 +18,7 @@ import types
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve.rfpeer import RF_PEER_ID
 from awgbot.infra import rfacct, routing
 from awgbot.infra.nftguard import collect

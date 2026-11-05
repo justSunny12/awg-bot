@@ -4,8 +4,8 @@
 
 import pytest
 
-from awgbot.core import settings
-from awgbot.core.enums import PauseMode
+from awgbot.common import settings
+from awgbot.agent.enums import PauseMode
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.integration

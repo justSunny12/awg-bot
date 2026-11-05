@@ -27,7 +27,7 @@ from aiogram.types import CallbackQuery, Chat, Document, Message, Update, User
 from awgbot.bot import roles
 from awgbot.bot.callbacks import GwJoinCB, GwMarkCB, GwSlotCB, NoteCB, RsvCB, SetCB, UpdateCB
 from awgbot.bot.routers import make_dispatcher, routers_for
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve import guest as guest_svc
 from awgbot.domain.services.types import ServiceError
 from tests.e2e.test_client_entry_points import _Session

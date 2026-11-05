@@ -233,7 +233,7 @@ KEY_HUMAN = {"ADMIN_IPS": "устройства администратора", "
 def channel_port() -> int:
     """Порт канала конфигурации линка из настроек ВПС (одно место для сторожа,
     сервера канала и бандла)."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     return settings.get_int("app.routing.link_channel_port", DEFAULT_PORT)
 
 

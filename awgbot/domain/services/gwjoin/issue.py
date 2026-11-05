@@ -13,7 +13,7 @@ from __future__ import annotations
 import secrets
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain.services.types import ServiceError, ServiceErrorHtml
 from awgbot.infra import routing

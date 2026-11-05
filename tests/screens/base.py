@@ -17,7 +17,7 @@ import datetime as _dt
 from dataclasses import dataclass, field
 from typing import Callable
 
-from awgbot.core import config
+from awgbot.common import config
 
 VERSION = "1.2.3"
 NOW = _dt.datetime(2026, 9, 15, 12, 0, 0, tzinfo=config.TZ)

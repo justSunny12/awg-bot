@@ -29,7 +29,7 @@ import types
 
 import pytest
 
-from awgbot.core.blocks import DeviceBlock
+from awgbot.agent.blocks import DeviceBlock
 from awgbot.domain.services import Services
 from awgbot.infra import awg
 from awgbot.infra.db import Database

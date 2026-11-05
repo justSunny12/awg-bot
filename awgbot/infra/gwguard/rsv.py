@@ -14,7 +14,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import scriptrun
 from awgbot.util import kvfile
 

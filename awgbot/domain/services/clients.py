@@ -8,10 +8,10 @@ import secrets
 import string
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
-from awgbot.core.blocks import DeviceBlock
-from awgbot.core.enums import SubStatus, ActivationStatus, PeriodKind
+from awgbot.agent.blocks import DeviceBlock
+from awgbot.agent.enums import SubStatus, ActivationStatus, PeriodKind
 from awgbot.domain.services.types import (
     ActivationResult, ClientCreated, DeviceCreated, GuestUpgrade, ServiceError,
 )

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import timeutil
 
 from .away import return_mode

@@ -13,7 +13,7 @@ from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.notifier import notify_one, send_notifications
-from awgbot.core.blocks import DeviceBlock
+from awgbot.agent.blocks import DeviceBlock
 from awgbot.domain.services import BYTES_PER_GB, ServiceError
 
 

@@ -30,7 +30,7 @@ class CfgUplinkMixin:
     def cfg_uplink_if(self, cached: bool = False) -> str:
         """Интерфейс аплинка. cached — без единого вызова команд (для снимка):
         то, что тик уже определил, или решение скрипта из файла статуса."""
-        from awgbot.core import config
+        from awgbot.common import config
         from awgbot.infra import gwguard
         if not cached:
             return gwguard.uplink_interface()

@@ -13,7 +13,7 @@ import pytest
 
 from tests.botscript import flat
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import configgen
 from awgbot.infra import gwguard
 from awgbot.util import gwsign

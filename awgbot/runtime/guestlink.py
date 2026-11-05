@@ -260,7 +260,7 @@ async def _one(services, act: tuple) -> None:
 
 
 async def _renew_session(*, check: bool) -> None:
-    from awgbot.core import settings
+    from awgbot.common import settings
     from awgbot.runtime import tgsession
     if _bot is None:
         return

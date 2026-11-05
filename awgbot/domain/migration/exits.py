@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 
-from awgbot.core import config
-from awgbot.core.enums import FriendStatus
+from awgbot.common import config
+from awgbot.agent.enums import FriendStatus
 from awgbot.infra import awg
 
 from .common import log, _STATE_KEY, STATE_OFF, LEVER
@@ -239,7 +239,7 @@ class MigrationExitsMixin:
         читаются при старте, поэтому вызывающий обязан перезапустить бота —
         имя интерфейса возвращается именно для этого.
         """
-        from awgbot.core import settings
+        from awgbot.common import settings
         from awgbot.infra import awglock
         old_if, new_if = config.AWG_INTERFACE, config.MIGRATION_INTERFACE
         new_prefix = config.MIGRATION_SUBNET_PREFIX

@@ -3,8 +3,8 @@
 счёта читают и продление (period), и создание профиля (clients)."""
 from __future__ import annotations
 
-from awgbot.core import settings
-from awgbot.core.enums import SubStatus, PeriodKind
+from awgbot.common import settings
+from awgbot.agent.enums import SubStatus, PeriodKind
 from awgbot.domain.services.types import PauseCredit
 
 

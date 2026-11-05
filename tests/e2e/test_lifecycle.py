@@ -3,8 +3,8 @@ import datetime
 
 import pytest
 
-from awgbot.core.blocks import ClientBlock, DeviceBlock
-from awgbot.core.enums import SubStatus
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
+from awgbot.agent.enums import SubStatus
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.e2e

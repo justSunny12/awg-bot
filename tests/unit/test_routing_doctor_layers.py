@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import routing
 from awgbot.runtime import routing_doctor as doc
 

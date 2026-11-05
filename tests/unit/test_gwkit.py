@@ -235,7 +235,7 @@ def test_dist_and_release_carry_no_unit_file():
 
 
 def test_the_cli_refuses_before_building(monkeypatch, capsys):
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.4.1")
     monkeypatch.setattr(gwkit, "join_version", lambda: "3.4.0")
     monkeypatch.setattr(gwkit, "build", lambda *a, **kw: pytest.fail("кит собран вопреки отказу"))

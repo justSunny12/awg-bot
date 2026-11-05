@@ -29,7 +29,7 @@ import socket
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain import gwcfg
 from awgbot.domain.services.gwchannel import cfg as cfgmod
 from awgbot.runtime import linkserver

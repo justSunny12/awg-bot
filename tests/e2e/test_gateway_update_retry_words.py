@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot import texts
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.domain.notices.fleet import agent_update_failed
 from awgbot.infra.db import Database

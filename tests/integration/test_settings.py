@@ -4,7 +4,7 @@ import textwrap
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from tests.conftest import restore_settings
 
 

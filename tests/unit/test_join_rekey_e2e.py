@@ -116,7 +116,7 @@ def joined(svc, tmp_path, monkeypatch):
     линка по токену, юнита обвязки нет; --link-apply — настоящая проверка
     скрипта с переданным окружением, при успехе файл встаёт на место."""
     import base64
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import gwguard, systemd
     from tools import join as tjoin
     gpriv, _ = keypair()

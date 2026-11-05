@@ -7,7 +7,7 @@
 """
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.bot.handlers import admin as ah
 from awgbot.bot.handlers import client as ch
 from awgbot.bot.handlers import settings as sh
@@ -37,7 +37,7 @@ async def test_settings_input_moves_nav_and_cleans_prompt(services, fake_bot, mo
     """Раздел после ввода — живое меню; приглашение и ввод человека убраны.
     Раньше раздел уходил голым answer: нав-указатель стоял на приглашении с
     живой «Отмена», а «5» и вопрос оставались в чате навсегда."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     monkeypatch.setattr(settings, "set_value", lambda k, v: [k])
     st = FakeState()
     cb, prompt = _cb(fake_bot, ADMIN)
@@ -56,7 +56,7 @@ async def test_settings_input_moves_nav_and_cleans_prompt(services, fake_bot, mo
 
 
 async def test_settings_text_value_finisher_shows_old_and_new(services, fake_bot, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     real = settings.get
     monkeypatch.setattr(settings, "get", lambda k, d=None: {"app.client_config.dns1": "1.1.1.1",
                                                             "app.client_config.dns2": "1.0.0.1"}.get(k, real(k, d)))
@@ -305,7 +305,7 @@ async def test_settings_input_does_not_touch_the_deleted_prompt(services, fake_b
     """Приглашение к вводу — живое меню; уборка после ввода его удаляет, и
     следующий показ не должен снимать кнопки с того, чего в чате нет: раньше
     на каждый ввод уходил лишний запрос к Bot API с ошибкой."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     monkeypatch.setattr(settings, "set_value", lambda k, v: [k])
     st = FakeState()
     cb, prompt = _cb(fake_bot, ADMIN)
@@ -339,7 +339,7 @@ async def test_own_block_does_not_notify_the_one_who_pressed(services, fake_bot,
     """Пользователь блокирует своё устройство: итог он видит на экране, уведомление
     самому себе — шум. Держатель узнаёт честную причину — «владельцем», а не
     «закончилась подписка»."""
-    from awgbot.core.blocks import DeviceBlock
+    from awgbot.agent.blocks import DeviceBlock
     c = make_active_client("Вася", tg_id=4200)
     dev = services.add_device(c.id, "Телефон")
     code = services.make_device_friendly(dev.device_id)

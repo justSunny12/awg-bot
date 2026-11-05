@@ -1,8 +1,8 @@
-"""Unit: awgbot.core.blocks — битмаски причин блокировки и хелперы."""
+"""Unit: awgbot.agent.blocks — битмаски причин блокировки и хелперы."""
 import pytest
 
-from awgbot.core import blocks
-from awgbot.core.blocks import ClientBlock, DeviceBlock
+from awgbot.agent import blocks
+from awgbot.agent.blocks import ClientBlock, DeviceBlock
 
 pytestmark = pytest.mark.unit
 

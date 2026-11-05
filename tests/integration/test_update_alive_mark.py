@@ -23,7 +23,7 @@ from aiogram.exceptions import TelegramNetworkError
 from aiogram.methods import GetMe, GetUpdates
 from aiogram.types import User
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.selfupdate import marks
 from awgbot.runtime import linkclient
 from awgbot.runtime.main import alive

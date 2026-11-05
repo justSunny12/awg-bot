@@ -1,7 +1,7 @@
 """card.py — часть пакета clients (см. __init__): роутер, список, карточка, подменю «✏️ Изменить»."""
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts

@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.notices import fleet as notes_
 from awgbot.domain.selfupdate import marks
 from awgbot.infra import updates

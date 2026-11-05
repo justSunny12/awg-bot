@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services import selfhost
 from awgbot.domain.services.gwjoin.issue import GwJoinIssueMixin
 from awgbot.domain.services.types import ServiceError

@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.domain import configgen as cg
 
 pytestmark = pytest.mark.unit
@@ -226,7 +226,7 @@ def test_keepalive_passes_through_as_written():
     Прочие таймеры джиттерит сервер, а этот приходит из конфига бота — и,
     оставшись числом, обнулял бы всю ломку ритма самым заметным сигналом.
     """
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     import json as _json
 
     for value in ("25-35", 25):
@@ -260,14 +260,14 @@ def test_server_settings_are_read_at_issue_time_not_at_start(key, value, where, 
     выданной ссылке. Читай мы константы config, экран показывал бы одно, а
     ссылка, выданная через минуту, несла другое — и заметил бы это только
     человек, у которого не подключается."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     monkeypatch.setattr(settings, "get", lambda k, d=None, _k=key, _v=value: _v if k == _k else d)
     doc = cg.decode_vpn(cg.generate("PRIV", "PUB", "10.8.1.5", _params())["vpn"])
     assert doc[where] == value
 
 
 def test_mtu_is_read_at_issue_time(monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     monkeypatch.setattr(settings, "get",
                         lambda k, d=None: 1280 if k == "app.client_config.mtu" else d)
     res = cg.generate("PRIV", "PUB", "10.8.1.5", _params())

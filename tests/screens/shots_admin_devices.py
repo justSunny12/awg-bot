@@ -29,7 +29,7 @@ def _unmanaged(services):
 
 
 def _dev_blocked(services):
-    from awgbot.core.blocks import DeviceBlock
+    from awgbot.agent.blocks import DeviceBlock
     who = _people(services)
     services.block_device_manual(PHONE, DeviceBlock.ADMIN_NOTIFIED, False)
     return who
@@ -37,7 +37,7 @@ def _dev_blocked(services):
 
 def _dev_blocked_twice(services):
     """Две ручные причины: админ-блок и блок владельца — снимать по выбору."""
-    from awgbot.core.blocks import DeviceBlock
+    from awgbot.agent.blocks import DeviceBlock
     who = _people(services)
     services.block_device_manual(PHONE, DeviceBlock.ADMIN_NOTIFIED, False)
     services.block_device_manual(PHONE, DeviceBlock.USER, False)

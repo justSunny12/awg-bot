@@ -17,7 +17,7 @@ from aiogram.methods import DeleteMessage, EditMessageCaption, EditMessageReplyM
 
 from awgbot.bot.lists import msgs
 from awgbot.bot.lists.msgs import heal
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db import listsnap
 from awgbot.util import timeutil
 from tests.screens import harness

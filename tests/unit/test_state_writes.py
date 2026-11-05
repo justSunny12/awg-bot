@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-from awgbot.core import settings
+from awgbot.common import settings
 
 
 def test_set_state_skips_unchanged_value(services):

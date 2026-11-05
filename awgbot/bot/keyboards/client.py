@@ -10,7 +10,7 @@ from awgbot.bot.callbacks import (
     BlockCB, CancelCB, DelDeviceCB, DeviceCB, FriendCB, GraceCB, GuideCB, HelpCB, Menu, PauseCB,
     PresetCB, RoutingCB)
 from awgbot.bot import texts as _texts
-from awgbot.core import blocks as _blocks
+from awgbot.agent import blocks as _blocks
 
 from .common import BTN_CANCEL, _btn_suffix, _manual_block_button, append_hide_row, confirm, device_limit_presets, issuable
 

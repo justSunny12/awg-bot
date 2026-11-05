@@ -7,7 +7,7 @@ import os
 import threading
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain import gwcfg
 from awgbot.util import jsonfile, wgconf
 

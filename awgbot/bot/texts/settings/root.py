@@ -13,7 +13,7 @@ from ..updates import _ver
 def settings_root_text(installed: str | None = None) -> str:
     """«⚙️ Настройки · v3.1.0» — заголовок и версия, больше ничего: разделы
     говорят за себя кнопками."""
-    from awgbot.core import config
+    from awgbot.common import config
     return ui.head("⚙️ Настройки", meta=[_e(_ver(installed if installed is not None else config.INSTALLED_VERSION))])
 
 
@@ -48,7 +48,7 @@ def settings_notify_text(br) -> str:
 # ── 💳 Подписки ──────────────────────────────────────────────────────────────
 
 def settings_subs_text() -> str:
-    from awgbot.core import settings as s
+    from awgbot.common import settings as s
     from awgbot.domain.services.traffic import bonus as _bonus
     spec = _bonus.current(s)
     grace = s.get_int("grace.grace_days", 14)
@@ -77,7 +77,7 @@ def settings_subs_text() -> str:
 def settings_mon_text(br) -> str:
     """Одной строкой: опрос, порог алерта, порог простоя роли (у агента —
     молчание линка; хранится в секундах, показывается в минутах вверх)."""
-    from awgbot.core import settings as s
+    from awgbot.common import settings as s
     from awgbot.bot.sections import mon
     loud = s.get_bool(br.keys.outage_loud, True)
     streak = s.get_int("app.monitoring.alert_streak", mon.DEFAULTS["app.monitoring.alert_streak"])

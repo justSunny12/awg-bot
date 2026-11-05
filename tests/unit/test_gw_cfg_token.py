@@ -30,7 +30,7 @@ import urllib.error
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway.cfg import token as tokenmod
 from tests.unit import test_gw_cfg_apply as _apply

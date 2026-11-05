@@ -30,7 +30,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.util.rsvjrn import counts as jcounts
 from awgbot.util.rsvjrn import event

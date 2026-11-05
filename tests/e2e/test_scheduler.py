@@ -10,7 +10,7 @@ import datetime
 import pytest
 
 from awgbot.runtime.scheduler import setup_scheduler
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.infra import awg
 from awgbot.util import timeutil
 
@@ -158,7 +158,7 @@ def test_monthly_reset_and_backup_jobs_are_never_dropped(services, fake_bot):
 def test_planned_moment_of_the_month():
     import datetime as _dt
     from awgbot.runtime.scheduler import planned_moment_passed
-    from awgbot.core import config
+    from awgbot.common import config
     tz = config.TZ
     assert planned_moment_passed(15, 12, ref=_dt.datetime(2026, 10, 3, 9, tzinfo=tz)) is False
     assert planned_moment_passed(15, 12, ref=_dt.datetime(2026, 10, 15, 12, 0, tzinfo=tz)) is True
@@ -216,7 +216,7 @@ def test_cron_over_dst(monkeypatch, day, expect):
     запуска. Триггеры обеих ролей строятся в поясе бота (config.TZ)."""
     from zoneinfo import ZoneInfo
     from apscheduler.triggers.cron import CronTrigger
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime.scheduler import backup as sched_backup, common as sched_common
     london = ZoneInfo("Europe/London")
     monkeypatch.setattr(config, "TZ", london)

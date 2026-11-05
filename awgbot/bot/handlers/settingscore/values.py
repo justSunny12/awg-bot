@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.callbacks import SetCB

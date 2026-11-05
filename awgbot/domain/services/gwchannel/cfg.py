@@ -6,7 +6,7 @@ import json
 import re
 import socket
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain import gwcfg
 from awgbot.domain.services.gateway_link import slotkeys

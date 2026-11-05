@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Callable
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot import texts

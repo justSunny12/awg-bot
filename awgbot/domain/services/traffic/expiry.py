@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import timeutil
-from awgbot.core.blocks import DeviceBlock, ClientBlock
-from awgbot.core.enums import SubStatus, PeriodKind, FriendStatus
+from awgbot.agent.blocks import DeviceBlock, ClientBlock
+from awgbot.agent.enums import SubStatus, PeriodKind, FriendStatus
 from awgbot.domain.services.types import Notification
 from awgbot.domain.services.blocks import _friend_blocked_text
 
@@ -118,7 +118,7 @@ class ExpiryMixin:
                       grace_offer = (client.period_kind == PeriodKind.YEAR
                                      and not client.grace_used)
                       if grace_offer:
-                          from awgbot.core import settings
+                          from awgbot.common import settings
                           from awgbot.util.textfmt import _days
                           text = _TXT_EXPIRING_CLIENT_GRACE.format(
                               label=tightest_label, days=_days(settings.get_int("grace.grace_days", 14)))

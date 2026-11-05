@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db.schema.selects import HISTORY_TABLES
 from awgbot.util.rsvpkg import bot
 

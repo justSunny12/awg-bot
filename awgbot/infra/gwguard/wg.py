@@ -7,7 +7,7 @@ import ipaddress
 import json
 import re
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import kvfile
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 from .common import LINK_APPLY_TIMEOUT

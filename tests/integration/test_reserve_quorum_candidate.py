@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import rsvkeys
 
 from tests.integration import _reserve_common as rc

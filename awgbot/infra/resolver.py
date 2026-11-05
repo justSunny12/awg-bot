@@ -18,7 +18,7 @@ import struct
 from pathlib import Path
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import scriptrun
 
 log = logging.getLogger(__name__)

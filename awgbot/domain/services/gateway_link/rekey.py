@@ -6,7 +6,7 @@ import secrets
 import threading
 from typing import Optional
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain import gwcfg
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.util import timeutil, wgconf

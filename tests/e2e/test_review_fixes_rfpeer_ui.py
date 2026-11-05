@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot.handlers.settings.reserve import card as card_h
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.notices import reserve as rn
 from awgbot.domain.services.reserve.rfpeer.offer import why_words
 from tests.conftest import FakeCallback, FakeMessage

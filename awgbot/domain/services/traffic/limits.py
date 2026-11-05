@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.util import timeutil
-from awgbot.core.blocks import DeviceBlock, ClientBlock
-from awgbot.core.enums import ActivationStatus, FriendStatus
+from awgbot.agent.blocks import DeviceBlock, ClientBlock
+from awgbot.agent.enums import ActivationStatus, FriendStatus
 from awgbot.domain.services.types import Notification
 
 from . import bonus

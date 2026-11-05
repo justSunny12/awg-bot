@@ -33,8 +33,8 @@ from aiogram.exceptions import TelegramUnauthorizedError  # noqa: F401
 from aiogram.client.default import DefaultBotProperties  # noqa: F401
 from aiogram.enums import ParseMode  # noqa: F401
 
-from awgbot.core import config  # noqa: F401
-from awgbot.core import settings  # noqa: F401
+from awgbot.common import config  # noqa: F401
+from awgbot.common import settings  # noqa: F401
 from awgbot.infra import awg  # noqa: F401
 from awgbot.infra.db import Database
 from awgbot.domain.services import Services

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import probenet, timeutil
 from awgbot.util.quorum import members as qm
 from awgbot.util.quorum.timing import Timing

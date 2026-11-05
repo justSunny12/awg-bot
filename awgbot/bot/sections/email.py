@@ -9,7 +9,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.handlers.common import call
-from awgbot.core import settings
+from awgbot.common import settings
 
 from ._kb import _chk, back_button
 from .base import Confirm

@@ -25,7 +25,7 @@ import stat
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway.reserve import record as recordmod
 from awgbot.infra import gwguard

@@ -21,7 +21,7 @@ import json
 
 import pytest
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.domain.services.reserve import tgpool
 from awgbot.infra import nftguard
 from awgbot.util import timeutil

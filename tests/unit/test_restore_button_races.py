@@ -24,7 +24,7 @@ import pytest
 
 from awgbot.bot import texts, ui
 from awgbot.bot.handlers import restore as rs
-from awgbot.core import config as cfg
+from awgbot.common import config as cfg
 from awgbot.domain.selfupdate import marks
 from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
 

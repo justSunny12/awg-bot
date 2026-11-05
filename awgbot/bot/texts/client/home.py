@@ -68,8 +68,8 @@ def guest_access_line(donor) -> str:
     тихая пауза администратора не видна, как и пользователю), истёкшая подписка
     (EXPIRY), блокировка профиля администратором с уведомлением
     (ADMIN_NOTIFIED; тихая — не видна)."""
-    from awgbot.core import blocks
-    from awgbot.core.enums import SubStatus
+    from awgbot.agent import blocks
+    from awgbot.agent.enums import SubStatus
     mask = int(donor.block_reason or 0)
     paused, _, pause_visible = _pause_visibility(donor)
     who = client_link(donor)

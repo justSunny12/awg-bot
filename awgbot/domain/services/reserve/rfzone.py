@@ -19,7 +19,8 @@ from __future__ import annotations
 import ipaddress
 import time
 
-from awgbot.core import config, models
+from awgbot.common import config
+from awgbot.agent import models
 from awgbot.util import backoff
 
 RF_SPARE_ID = 30                 # 1 << 30 — метка зонда внутри 32 бит; таблица ROUTING_TABLE + 30
@@ -91,6 +92,6 @@ class ReserveRfZoneMixin:
         """Поля состояния гостю: `rf_via` — то же правило согласия, что у РФ-доступа через
         второй сервер (reserve/rfpeer: тумблер, свой живой слот, сам не в транзите),
         `rf_cidr` — /30 veth РФ-трафика."""
-        from awgbot.core import settings
+        from awgbot.common import settings
         ok = self.reserve_rf_offer()[0] if hasattr(self, "reserve_rf_offer") else False
         return {"rf_via": bool(ok), "rf_cidr": str(settings.get("reserve.zone_rf_cidr", "169.254.77.4/30") or "")}

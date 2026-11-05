@@ -2,7 +2,7 @@ import base64
 """Integration: создание бэкапа (make_backup) и выбор параметров шифрования."""
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import secrets_util
 
 pytestmark = pytest.mark.integration
@@ -218,7 +218,7 @@ def test_an_event_series_makes_one_backup_and_the_mark_goes_only_after_delivery(
 
 
 def test_with_autobackups_off_there_are_no_events(services, slot):
-    from awgbot.core import settings
+    from awgbot.common import settings
     services.backup_set_passphrase(PHRASE)
     settings.set_value("app.scheduler.backup_enabled", False)
     try:

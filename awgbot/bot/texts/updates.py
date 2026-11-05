@@ -21,7 +21,7 @@ def update_available(tag: str, body: str, installed: str | None = None) -> str:
     """Уведомление о доступной новой версии — цели набора обновлений. Тело — её
     changelog; пропущенные ступени не перечисляются: старшая версия включает
     правки младших. installed — от чего («сейчас»): выпуск набора."""
-    from awgbot.core import config
+    from awgbot.common import config
     cur = _ver(installed if installed is not None else config.INSTALLED_VERSION)
     header = f"⬆️ <b>Доступна {_e(_ver(tag))}</b> · сейчас {_e(cur)}\n"
     return header + _changelog_block(body, header, tag)

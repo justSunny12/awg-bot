@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.infra import updates
 from awgbot.infra.updates.github import withdrawn_reason
 

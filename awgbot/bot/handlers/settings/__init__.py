@@ -28,7 +28,7 @@
 Прежние имена модуля реэкспортируются отсюда.
 """
 
-from awgbot.core import settings  # noqa: F401 — тесты и соседи читают через пакет
+from awgbot.common import settings  # noqa: F401 — тесты и соседи читают через пакет
 from ._router import router  # noqa: F401
 from .render import (_screen, gateways_screen, _render, _render_nav, _shared, _record, _bundle_display, bundle_installed, card_kb)  # noqa: F401
 from .gwmark import (_slot_of, gateway_pick_list, gateway_pick, gateway_mark_yes, gateway_new_ask, gateway_new_yes, gateway_token_received, gateway_same_ask, gateway_same_yes, _gateway_setup_go)  # noqa: F401

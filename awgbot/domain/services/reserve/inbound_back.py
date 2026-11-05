@@ -28,7 +28,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import livestep, nets, timeutil
 
 from ..types import Notification

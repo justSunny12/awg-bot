@@ -6,7 +6,7 @@ from __future__ import annotations
 
 
 def test_the_down_alert_has_no_file_hint(services, make_active_client):
-    from awgbot.core import config
+    from awgbot.common import config
     admin = make_active_client(name="Админ", tg_id=config.ADMIN_ID)
     pi = services.add_device(admin.id, "Pi2")
     gw = services.db.gateway_add(pi.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)

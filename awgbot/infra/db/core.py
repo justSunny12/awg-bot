@@ -10,8 +10,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Optional
 
-from awgbot.core import access_cache as _access_cache
-from awgbot.core import config
+from awgbot.agent import access_cache as _access_cache
+from awgbot.common import config
 
 # Состояние переезда профилей. Константы живут ЗДЕСЬ, а domain/migration/ их
 # импортирует: фильтру видимости устройств состояние нужно прямо в запросе, а

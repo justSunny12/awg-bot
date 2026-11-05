@@ -72,7 +72,7 @@ class GwJoinStateMixin:
     def gwjoin_all(self) -> list[dict]:
         """Живые сопряжения по всем слотам, которые могут быть: строки слотов и
         номера сверх них (новый слот строки ещё не имеет)."""
-        from awgbot.core import config
+        from awgbot.common import config
         out = []
         for n in range(1, int(config.ROUTING_GATEWAYS_MAX) + 1):
             st = self.gwjoin(n)

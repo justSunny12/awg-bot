@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import rsvkeys, timeutil
 
 from ..types import Notification

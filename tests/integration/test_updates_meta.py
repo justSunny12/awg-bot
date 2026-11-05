@@ -16,7 +16,7 @@ from typing import Optional
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.infra import updates
 
 pytestmark = pytest.mark.integration

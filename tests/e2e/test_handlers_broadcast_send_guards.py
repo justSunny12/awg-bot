@@ -27,7 +27,7 @@ from awgbot.bot import bgtask
 from awgbot.bot.handlers import common as _common
 from awgbot.bot.handlers.admin import broadcast as admin_h
 from awgbot.bot.handlers.admin import panel
-from awgbot.core import config as cfg
+from awgbot.common import config as cfg
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e

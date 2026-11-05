@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import backoff, pairproto, timeutil
 from awgbot.util.rsvjrn import schema_too_old
 

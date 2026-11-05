@@ -20,7 +20,7 @@ import json
 import pytest
 
 from awgbot.bot.callbacks import HideCB
-from awgbot.core import config
+from awgbot.common import config
 from tests.screens import catalog, harness
 from tests.screens import shots_snaps as ss
 from tests.screens.base import Shot

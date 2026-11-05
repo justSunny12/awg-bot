@@ -20,7 +20,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 PKG = pathlib.Path(__file__).resolve().parents[2] / "awgbot"
-LAYERS = ("domain", "infra", "core", "util")
+LAYERS = ("domain", "infra", "core", "util", "common", "agent")
 BOT = "awgbot.bot"
 
 

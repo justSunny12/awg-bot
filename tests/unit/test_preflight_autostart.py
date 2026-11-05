@@ -1,7 +1,7 @@
 """Preflight: автозагрузка awg-интерфейса в host-режиме и мусорные юниты."""
 from __future__ import annotations
 
-import awgbot.core.config as config
+import awgbot.common.config as config
 from awgbot.runtime import preflight
 
 

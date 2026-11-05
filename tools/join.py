@@ -133,7 +133,7 @@ def _follow(expires: int, *, once: bool = False) -> int:
 
 
 def cmd_join(text: str) -> int:
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.gateway.join import JOIN_FILE, STATUS_FILE
     from awgbot.infra import gwguard, systemd
     from awgbot.util import jointoken

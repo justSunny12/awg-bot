@@ -7,7 +7,7 @@ import threading
 import time as _time
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
 from .common import AwgError

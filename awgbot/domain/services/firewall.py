@@ -9,8 +9,8 @@ import logging
 import os
 import sys
 
-from awgbot.core import config
-from awgbot.core import settings
+from awgbot.common import config
+from awgbot.common import settings
 from awgbot.infra import awg
 from awgbot.domain.services.types import ServiceError
 

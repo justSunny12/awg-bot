@@ -25,7 +25,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from awgbot.infra import awg
-from awgbot.core import config
+from awgbot.common import config
 
 log = logging.getLogger("awgbot.watcher")
 

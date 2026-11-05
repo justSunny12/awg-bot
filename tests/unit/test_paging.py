@@ -30,7 +30,7 @@ from awgbot.bot.keyboards import common as kbm
 from awgbot.bot.keyboards import gateway as kbg
 from awgbot.bot.keyboards import routing as kbr
 from awgbot.bot.keyboards import settings as kbs
-from awgbot.core.enums import ActivationStatus
+from awgbot.agent.enums import ActivationStatus
 
 MAX = kbm.MAX_ROWS
 

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import compat
+from awgbot.common import compat
 from awgbot.__version__ import __version__
 
 pytestmark = pytest.mark.unit

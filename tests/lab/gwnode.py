@@ -79,7 +79,7 @@ def make_gateway(work: Path, slot: int):
 
 async def run(a: argparse.Namespace) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    from awgbot.core import config, settings
+    from awgbot.common import config, settings
     settings.init(config.CONF_DIR)
     from awgbot.domain.gwcfg.check import check_quorum
     from awgbot.runtime import quorum as rt

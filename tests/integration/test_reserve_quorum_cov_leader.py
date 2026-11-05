@@ -25,7 +25,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.reserve.quorum import fence as fence_mod
 from awgbot.domain.services.reserve.quorum import leader as leader_mod
 from awgbot.util import probenet, timeutil

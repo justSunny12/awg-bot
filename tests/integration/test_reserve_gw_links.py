@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.infra import rsvzone
 from awgbot.infra.nftguard import collect
@@ -220,7 +220,7 @@ def test_the_guest_channel_port_of_the_reserve_rides_slots_ok_into_the_document_
     в slots_ok, оттуда в раздел reserve документа шлюзу: иначе шлюз ходит на
     порт по умолчанию, а у резерва порт другой — канал молчит, шлюз не
     голосует."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     settings.set_value("app.routing.link_channel_port", 8791)
     _body, ok = _exchange(both)
     assert {s["chan"] for s in ok["slots"]} == {8791}, ok["slots"]

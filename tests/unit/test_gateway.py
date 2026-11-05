@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-import awgbot.core.config as config
+import awgbot.common.config as config
 from awgbot.domain import gateway as gw
 from awgbot.domain.gateway import GatewayServices, GwStatus, GwCheck
 from awgbot.infra.db import Database

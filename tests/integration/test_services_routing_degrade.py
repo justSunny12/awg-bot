@@ -60,7 +60,7 @@ def test_admin_switch_off_is_immediate_unlike_a_gateway_blip(services, fake_rout
     срабатывать сразу — то есть прямое указание админа исполнялось бы через
     полторы минуты.
     """
-    from awgbot.core import settings as st
+    from awgbot.common import settings as st
     _settle(services, fake_routing)
     assert fake_routing.marking is True
 

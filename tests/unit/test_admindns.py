@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.infra import admindns
 
 pytestmark = pytest.mark.unit

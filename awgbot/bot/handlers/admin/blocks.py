@@ -26,7 +26,7 @@ from awgbot.bot.handlers.admin.panel import _bot
 
 router = Router(name="admin.blocks")
 
-from awgbot.core.blocks import DeviceBlock as DeviceBlock, ClientBlock as ClientBlock
+from awgbot.agent.blocks import DeviceBlock as DeviceBlock, ClientBlock as ClientBlock
 
 _KIND_TO_DEV = {"silent": DeviceBlock.ADMIN_SILENT, "notified": DeviceBlock.ADMIN_NOTIFIED,
                 "user": DeviceBlock.USER}

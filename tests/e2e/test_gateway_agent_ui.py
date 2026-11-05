@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import pytest
 
-import awgbot.core.config as cfg
+import awgbot.common.config as cfg
 from awgbot.bot import texts
 from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers import gateway as gh
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.gateway import GatewayServices, GwCheck, GwStatus
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient

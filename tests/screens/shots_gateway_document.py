@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from awgbot.bot.callbacks import GwCB
-from awgbot.core import config
+from awgbot.common import config
 
 from tests.screens.shots_gateway_common import _status
 from tests.screens.shots_gateway_agent import _shot

@@ -87,7 +87,7 @@ def _restore_ready(services, mp):
     """Восстановление из файла в чате: секрет задан, версия кода — 4.0.0;
     раскладка на диск и запуск awg-bot restore — заглушки (они останавливают
     сервис на хосте)."""
-    from awgbot.core import config
+    from awgbot.common import config
     who = _people(services)
     mp.setattr(config, "INSTALLED_VERSION", "4.0.0")
     services.backup_set_passphrase(_PHRASE_TEXT)
@@ -104,7 +104,7 @@ def _releases(*, sha=_DIGEST, withdrawn="", down=False, tags=("v4.0.1", "v4.1.0"
     def build(services, mp):
         from awgbot.infra import updates
         who = _restore_ready(services, mp)
-        from awgbot.core import config
+        from awgbot.common import config
         mp.setattr(config, "INSTALLED_VERSION", "4.0.2")
 
         def releases(*a, **kw):

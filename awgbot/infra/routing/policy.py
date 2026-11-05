@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 
 from . import base, marking
 from . import slots as slotpolicy       # параметр ensure_policy тоже зовётся slots

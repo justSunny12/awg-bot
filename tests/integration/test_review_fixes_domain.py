@@ -35,7 +35,7 @@ import time
 import pytest
 
 from awgbot.infra import awg
-from awgbot.core.blocks import ClientBlock
+from awgbot.agent.blocks import ClientBlock
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import timeutil
 from tests.integration._migration_common import _twin
@@ -222,7 +222,7 @@ def test_liveness_tick_takes_the_active_slot_from_the_same_slot_list(services, f
     слот 29 «шлюзы второго сервера»), записанный активным: активный берётся из
     прочитанного состава — без KeyError на стрике хороших, такт доходит до конца."""
     import sys
-    from awgbot.core import config as cfg
+    from awgbot.common import config as cfg
     from awgbot.infra import routing
     admin = make_active_client(name="Админ", tg_id=cfg.ADMIN_ID, device_limit=0)
     pi = services.add_device(admin.id, "NASPi")

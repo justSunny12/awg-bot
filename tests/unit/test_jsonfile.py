@@ -83,7 +83,7 @@ def test_zone_state_and_open_status(tmp_path, monkeypatch):
 
 
 def test_the_pair_rf_consent(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra.routing import rfpeer
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     p = rfpeer.rfpeer_path()
@@ -96,7 +96,7 @@ def test_the_pair_rf_consent(tmp_path, monkeypatch):
 
 
 def test_the_telegram_pool(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.services.reserve import tgpool
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     p = tgpool.pool_path()
@@ -185,7 +185,7 @@ def test_the_transit_feeds_on_the_server(tmp_path, monkeypatch):
 
 
 def test_the_agent_join_mode_and_the_channel_port(tmp_path, monkeypatch):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.domain.gateway import join
     from awgbot.infra import gwguard
     from awgbot.runtime import linkclient
@@ -223,7 +223,7 @@ def test_the_uplink_pins(tmp_path, monkeypatch):
 @pytest.mark.parametrize("raw", ["[1]", "{", '{"pool": 7}', '{"pool": "1.2.3.0/24"}'],
                          ids=["list", "garbage", "number", "string"])
 def test_the_telegram_pool_in_the_firewall(tmp_path, monkeypatch, raw):
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.infra import nftguard
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     (tmp_path / "reserve").mkdir()
@@ -236,7 +236,7 @@ def test_the_telegram_pool_in_the_firewall(tmp_path, monkeypatch, raw):
 
 def test_the_home_lever_request_and_its_result(tmp_path, monkeypatch):
     import time
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.runtime import rsvhome
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     rsvhome.req_path().parent.mkdir()

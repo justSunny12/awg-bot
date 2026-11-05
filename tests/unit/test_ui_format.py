@@ -15,7 +15,7 @@ import pytest
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.bot.callbacks import RoutingCB
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil as t
 
 pytestmark = pytest.mark.unit

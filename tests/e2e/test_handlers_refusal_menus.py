@@ -22,7 +22,7 @@ from awgbot.bot.handlers import guide as gh
 from awgbot.bot.handlers.admin import devices as admin_devices
 from awgbot.bot.handlers.settings import gwjoin
 from awgbot.bot.states import GatewayJoinCode
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.infra.awg import AwgError
 from tests.conftest import FakeCallback, FakeMessage, FakeState

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services.types import ServiceError
 from awgbot.infra import routing
 from awgbot.util import joinsas, timeutil

@@ -55,7 +55,7 @@ _alive_done = False
 
 
 def _data_dir(data_dir: Optional[str]) -> str:
-    from awgbot.core import config
+    from awgbot.common import config
     return data_dir or os.path.dirname(str(config.DB_PATH))
 
 
@@ -98,7 +98,7 @@ def revert_check() -> int:
 def _shift_digest(db) -> None:
     """Старт другой версией, чем у digest в базе: прежний — в отложенный, а
     если отложенный как раз этой версии (откат) — он возвращается."""
-    from awgbot.core import config
+    from awgbot.common import config
     cur = db.get_state(DIGEST_KEY) or ""
     if cur.partition(" ")[0] == config.INSTALLED_VERSION:
         return
@@ -134,7 +134,7 @@ def adopt_installed_digest(db, data_dir: Optional[str] = None) -> bool:
     """Перенести `installed-digest` в `update_installed_digest` и удалить файл;
     перед этим — отложить или вернуть digest прежней версии (_shift_digest).
     True — перенесён (версия файла — установленная, sha256 читается)."""
-    from awgbot.core import config
+    from awgbot.common import config
     _shift_digest(db)
     path = os.path.join(_data_dir(data_dir), INSTALLED_DIGEST_FILE)
     try:
@@ -169,7 +169,7 @@ def mark_alive(reason: str, data_dir: Optional[str] = None) -> bool:
         if _alive_done:
             return False
         _alive_done = True
-    from awgbot.core import config
+    from awgbot.common import config
     from awgbot.util import timeutil
     if not guard_armed(data_dir):
         return False

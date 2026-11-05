@@ -20,7 +20,7 @@ keys.py — часть пакета reserve (см. __init__): `K`, `M`, поко
 """
 from __future__ import annotations
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import rsvkeys, timeutil
 from awgbot.util.rsvpkg import seal
 

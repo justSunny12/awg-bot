@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil as t
 
 pytestmark = pytest.mark.unit

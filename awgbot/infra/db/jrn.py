@@ -359,7 +359,7 @@ class JrnMixin:
     def jrn_apply(self, events: list):
         """События держателя — одной транзакцией применителя (util/rsvjrn/apply)."""
         from awgbot.util.rsvjrn import apply as _apply
-        from awgbot.core import access_cache
+        from awgbot.agent import access_cache
         conn = self._connection()
         if conn.in_transaction:
             conn.commit()
@@ -431,7 +431,7 @@ class JrnMixin:
     def jrn_rebase(self, events: list, before_commit=None):
         """Хвост второй стороны — поверх моей базы (держатель): rsvjrn.rebase обычным
         соединением — перенесённое захватывается событиями моей эпохи."""
-        from awgbot.core import access_cache
+        from awgbot.agent import access_cache
         from awgbot.util.rsvjrn import rebase
         conn = self._connection()
         if conn.in_transaction:

@@ -92,7 +92,7 @@ def test_the_own_side_is_recognised_by_the_flag_not_by_the_name(monkeypatch):
     сторона — по признаку, а не по совпадению имени; иначе выключенная
     готовность второго сервера читалась бы как «здесь выключено», и админ
     включал бы уже включённое у себя."""
-    from awgbot.core import config
+    from awgbot.common import config
     monkeypatch.setattr(config, "SERVER_NAME", "Alpha")
     twin = _side(name="Alpha", ready=False, ports=[443])
     assert compat.direction_ready(_me(), twin) == (False, "у «Alpha» выключено «Готов быть резервом»")

@@ -35,7 +35,7 @@ _ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz"
 def generate_code(length: int = None) -> str:
     """Одноразовый resume-код из безопасного алфавита."""
     if not length:
-        from awgbot.core import settings
+        from awgbot.common import settings
         length = settings.get_int("email.resume_code_len", 8)
     return "".join(secrets.choice(_ALPHABET) for _ in range(int(length)))
 

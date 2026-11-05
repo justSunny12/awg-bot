@@ -21,7 +21,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.util import rsvjrn, timeutil
 from awgbot.util.rsvjrn import apply as japply

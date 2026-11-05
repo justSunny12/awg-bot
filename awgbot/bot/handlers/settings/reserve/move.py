@@ -15,7 +15,7 @@ from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.texts.reserve import pult as pult_t, section as st_t
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain.services import ServiceError
 
 from .._router import router

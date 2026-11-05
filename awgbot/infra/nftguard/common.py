@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from awgbot.core import settings
+from awgbot.common import settings
 
 
 log = logging.getLogger("awgbot.nftguard")

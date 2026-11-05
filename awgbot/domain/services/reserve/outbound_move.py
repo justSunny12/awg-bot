@@ -8,7 +8,7 @@ outbound_move.py — часть пакета reserve (см. __init__): «мои 
 """
 from __future__ import annotations
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 from awgbot.util import timeutil
 from awgbot.util.rsvpkg import seal
 

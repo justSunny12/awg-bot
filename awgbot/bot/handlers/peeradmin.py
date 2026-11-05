@@ -52,7 +52,7 @@ async def as_client(cb: CallbackQuery, services, **_):
     middleware ведёт его как пользователя; экран роли вернётся сам через полчаса."""
     from awgbot.bot import screens
     from awgbot.bot.handlers.common import send_menu
-    from awgbot.core import access_cache
+    from awgbot.agent import access_cache
     uid = int(cb.from_user.id)
     client = await call(services.reserve_peer_admin_client)
     if client is None or int(getattr(client, "tg_id", 0) or 0) != uid:

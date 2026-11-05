@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot import notifier
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.runtime.main import guest as guest_main
 
 pytestmark = pytest.mark.e2e

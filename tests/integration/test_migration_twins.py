@@ -8,8 +8,8 @@
 """
 import pytest
 
-from awgbot.core.blocks import DeviceBlock
-from awgbot.core.enums import FriendStatus
+from awgbot.agent.blocks import DeviceBlock
+from awgbot.agent.enums import FriendStatus
 from awgbot.infra import awg as infra_awg
 
 from tests.integration._migration_common import _seen, _twin

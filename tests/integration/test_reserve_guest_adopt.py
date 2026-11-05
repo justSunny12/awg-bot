@@ -19,7 +19,7 @@ import sqlite3
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra import rsvzone
 from awgbot.util import timeutil
 from awgbot.util.rsvpkg import seal

@@ -14,7 +14,7 @@ def test_provider_detection_and_address_check():
 
 
 def test_account_saved_in_db_and_settings(services, monkeypatch):
-    from awgbot.core import settings
+    from awgbot.common import settings
     store = {}
     monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v))
     monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))

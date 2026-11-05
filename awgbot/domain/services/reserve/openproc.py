@@ -17,7 +17,7 @@ import os
 import shutil
 import subprocess
 
-from awgbot.core import config, settings
+from awgbot.common import config, settings
 
 from ..types import ServiceError
 from ..gateway_link.common import log

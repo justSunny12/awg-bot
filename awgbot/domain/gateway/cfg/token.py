@@ -6,7 +6,7 @@ import os
 import urllib.error
 import urllib.request
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.util import net4
 from awgbot.domain import gwcfg
 

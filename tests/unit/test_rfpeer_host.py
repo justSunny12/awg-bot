@@ -24,7 +24,7 @@ import types
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.infra.routing import base
 from awgbot.infra.routing import rfpeer as rfp
 

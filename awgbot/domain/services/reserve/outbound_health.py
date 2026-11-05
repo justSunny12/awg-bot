@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 
 from ..gateway_link.common import log

@@ -26,7 +26,7 @@ import types
 
 import pytest
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import compat, inbound, inbound_back, openproc
 from awgbot.infra import nftguard, rsvzone
 from awgbot.util import netns, timeutil

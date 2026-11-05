@@ -402,7 +402,7 @@ async def test_builder_gets_the_shot_monkeypatch_and_it_is_undone_after_the_shot
     """Построитель с двумя аргументами получает monkeypatch снимка; подмена
     не доживает до следующего снимка. Старая сигнатура (services) и
     ключевые параметры после неё — по-прежнему с одним аргументом."""
-    from awgbot.core import config
+    from awgbot.common import config
     from tests.screens.base import Shot
     before = config.SERVER_PORT
     seen = []

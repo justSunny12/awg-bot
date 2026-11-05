@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway.cfg import txn
@@ -135,7 +135,7 @@ class _Host(_Unit):
 def conf_dir(tmp_path):
     """Своя копия conf: почта с сервера пишет серверы в email.yaml, канал
     бэкапов — в app.yaml; соседним тестам это видеть незачем."""
-    from awgbot.core import settings
+    from awgbot.common import settings
     from tests.conftest import _CONF_COPY, restore_settings
     d = tmp_path / "conf"
     shutil.copytree(_CONF_COPY, d)

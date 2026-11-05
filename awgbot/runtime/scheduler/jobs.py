@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 
-from awgbot.core import settings
+from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 

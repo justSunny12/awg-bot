@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.bot import texts
 from aiogram import F
 from aiogram.fsm.context import FSMContext

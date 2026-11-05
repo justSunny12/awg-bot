@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from awgbot.core import config
+from awgbot.common import config
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.bot.bgtask import spawn
