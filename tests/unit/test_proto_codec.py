@@ -254,8 +254,10 @@ def test_refusal_path_points_to_the_exact_place(wire, path):
 
 
 @pytest.mark.parametrize("tp,good,bad", [
-    (Moment, ["2026-11-05T14:05:00+03:00", "2026-11-05T11:05:00Z", "2026-11-05T14:05:00.123456-05:00"],
-     ["2026-11-05T14:05:00", "вчера", "", 1730800000, "2026-11-05T14:05:00+03:00" + " " * 20]),
+    (Moment, ["2026-11-05T14:05:00+03:00", "2026-11-05T11:05:00+00:00", "2026-11-05T14:05:00-05:30"],
+     ["2026-11-05T14:05:00", "вчера", "", 1730800000, "2026-11-05T14:05:00+03:00" + " " * 20,
+      "2026-11-05T11:05:00Z", "2026-11-05 14:05:00+03:00", "2026-11-05T14:05:00.123456+03:00",
+      "2026-11-05T14:05+03:00", "2026-11-05T14:05:00+0300", "20261105T140500+03:00"]),
     (Bytes, [0, 1, 1 << 50], [-1, True, "1"]),
     (Addr4, ["0.0.0.0", "10.0.0.1", "255.255.255.255"],
      ["256.1.1.1", "1.2.3", "01.2.3.4", "1.2.3.4/32", "::1", " 1.2.3.4", 167772161]),
@@ -265,9 +267,9 @@ def test_refusal_path_points_to_the_exact_place(wire, path):
     (WgKey, ["A" * 43 + "=", "qwertyuiopasdfghjklzxcvbnm1234567890ABCDEFE="],
      ["A" * 43, "A" * 44, "!" * 43 + "=", "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB"]),
     (IfName, ["awg0", "eth0.100", "wg-gw_1", "a" * 15], ["", "a" * 16, "eth 0", "awg/0", "awg:0"]),
-    (Actor, ["telegram:1", "telegram:" + "9" * 19, "cli:root", "apikey:abc123", "system:reserve.quorum"],
-     ["telegram:0", "telegram:01", "telegram:" + "9" * 20, "cli:user", "apikey:ABC", "system:", "bot:1", "",
-      "telegram:1 "]),
+    (Actor, ["telegram:1", f"telegram:{2 ** 63 - 1}", "cli:root", "apikey:abc123", "system:reserve.quorum"],
+     ["telegram:0", "telegram:01", f"telegram:{2 ** 63}", "telegram:" + "9" * 19, "telegram:" + "9" * 20,
+      "cli:user", "apikey:ABC", "system:", "bot:1", "", "telegram:1 "]),
 ], ids=lambda x: getattr(x, "__name__", None))
 def test_alias_shape_is_checked_on_both_sides(tp, good, bad):
     """Псевдоним словаря несёт форму: адрес с битами хоста в сети, порт 0, ключ
@@ -319,6 +321,55 @@ def test_limit_is_checked_on_encode_too():
     with pytest.raises(ApiError) as ei:
         encode(Annotated[str, Max(3)], "abcd")
     assert ei.value.name == "invalid" and ei.value.data.get("max") == 3
+
+
+def test_int_is_bounded_to_64_bits():
+    """Целое провода — в 64 бита: дальше оно не ляжет в SQLite и сломает запись."""
+    for v in (2 ** 63 - 1, -(2 ** 63), 0):
+        assert decode(int, v) == v and encode(int, v) == v
+    for v in (2 ** 63, -(2 ** 63) - 1, 10 ** 30):
+        _invalid(int, v)
+        with pytest.raises(ApiError):
+            encode(int, v)
+
+
+def test_lone_surrogate_string_is_invalid():
+    """Строка с одиночным суррогатом в UTF-8 не записывается: отказ разбора, а не
+    сбой записи строки провода позже."""
+    for v in ("\ud800", "a\udfffb"):
+        _invalid(str, v)
+        with pytest.raises(ApiError):
+            encode(str, v)
+    assert decode(str, "ё😀") == "ё😀"
+
+
+def test_nested_limits_take_the_strictest():
+    """Вложенные пределы складываются: внешний мягче — действует внутренний."""
+    tp = Annotated[Annotated[str, Max(3), Min(2)], Max(5), Min(1)]
+    assert decode(tp, "abc") == "abc"
+    assert _invalid(tp, "abcd")["max"] == 3
+    assert _invalid(tp, "a")["min"] == 2
+    num = Annotated[Annotated[int, Min(10)], Min(0)]
+    assert _invalid(num, 5)["min"] == 10
+
+
+@dataclass(frozen=True)
+class Checked:
+    id: int
+
+    def __post_init__(self):
+        if self.id < 0:
+            raise ValueError("id не может быть отрицательным")
+
+
+def test_post_init_refusal_is_invalid():
+    """Проверка модели в `__post_init__` — отказ `invalid` с путём, а не голое
+    исключение, роняющее обработку."""
+    assert decode(Checked, {"id": 1}) == Checked(1)
+    data = _invalid(Checked, {"id": -1})
+    assert data["path"] == "$" and "отрицательным" in data["why"]
+    data = _invalid(tuple[Checked, ...], [{"id": 1}, {"id": -5}])
+    assert data["path"] == "$[1]"
 
 
 # ── недопустимые типы ────────────────────────────────────────────────────────

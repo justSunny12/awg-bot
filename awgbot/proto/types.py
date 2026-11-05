@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Final, Generic, NewType, TypeVar
 
-Moment = NewType("Moment", str)      # ISO 8601 со смещением: «2026-11-05T14:05:00+03:00»
+Moment = NewType("Moment", str)      # ISO 8601 до секунд со смещением, одна форма: «2026-11-05T14:05:00+03:00»
 Bytes = NewType("Bytes", int)        # число байт, ≥ 0
 Addr4 = NewType("Addr4", str)        # IPv4-адрес
 Net4 = NewType("Net4", str)          # IPv4-сеть в записи CIDR, без битов хоста
@@ -36,9 +36,11 @@ def _moment(v: object) -> bool:
     if not isinstance(v, str) or len(v) > 40:
         return False
     try:
-        return datetime.fromisoformat(v).tzinfo is not None
+        moment = datetime.fromisoformat(v)
     except ValueError:
         return False
+    # одна форма на момент: до секунд, со смещением «+ЧЧ:ММ» — моменты можно сравнивать и строкой у одного смещения
+    return moment.tzinfo is not None and moment.isoformat(timespec="seconds") == v
 
 
 def _addr4(v: object) -> bool:
@@ -68,6 +70,16 @@ def _wgkey(v: object) -> bool:
         return False
 
 
+INT_MIN: Final = -(2 ** 63)             # целое провода — в пределах 64 бит: дальше оно ляжет в SQLite
+INT_MAX: Final = 2 ** 63 - 1
+
+
+def _actor(v: str) -> bool:
+    if _ACTOR.fullmatch(v) is None:
+        return False
+    return not v.startswith("telegram:") or int(v[9:]) <= INT_MAX
+
+
 def _int(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
@@ -81,7 +93,7 @@ SHAPES: Final[dict[object, Callable[[object], bool]]] = {
     Port: lambda v: _int(v) and 1 <= v <= 65535,                          # type: ignore[operator]
     WgKey: _wgkey,
     IfName: lambda v: isinstance(v, str) and _IFNAME.fullmatch(v) is not None,
-    Actor: lambda v: isinstance(v, str) and _ACTOR.fullmatch(v) is not None,
+    Actor: lambda v: isinstance(v, str) and _actor(v),
 }
 
 

@@ -21,6 +21,15 @@ def test_outbound_ceilings():
 def test_local_ceilings_are_ordered():
     assert 0 < timeouts.LOCAL_CONNECT <= 5
     assert 0 < timeouts.LOCAL_HELLO <= timeouts.LOCAL_CALL <= timeouts.LOCAL_CALL_MAX
+    assert 0 < timeouts.LOCAL_WRITE
+
+
+def test_classes_of_work():
+    """Потолки по классу работы: чтение, применение, скрипт; дольше скрипта вызовом
+    не делается — только заданием."""
+    assert (timeouts.LOCAL_READ, timeouts.LOCAL_APPLY, timeouts.LOCAL_SCRIPT) == (5.0, 60.0, 120.0)
+    assert timeouts.LOCAL_CALL == timeouts.LOCAL_READ
+    assert timeouts.LOCAL_CALL_MAX == timeouts.LOCAL_SCRIPT == 120.0
 
 
 @pytest.mark.parametrize("dl,want", [

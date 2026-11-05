@@ -232,7 +232,6 @@ awgbot.bot.texts.updates -> awgbot.domain.notices.updates
 awgbot.bot.texts.updates -> awgbot.util.timeutil
 awgbot.bot.texts.zone -> awgbot.util.timeutil
 awgbot.bot.ui -> awgbot.util.textfmt.atoms
-awgbot.common.compat -> awgbot.infra.updates.model
 awgbot.runtime.gwbotme -> aiogram
 awgbot.runtime.gwbotme -> aiogram.exceptions
 awgbot.runtime.main -> aiogram

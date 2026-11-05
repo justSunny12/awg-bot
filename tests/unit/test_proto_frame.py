@@ -244,3 +244,40 @@ def test_known_wire_code_keeps_name_and_drops_non_dict_data():
 def test_invalid_helper():
     e = invalid("$.a", "почему")
     assert e.name == "invalid" and e.data == {"path": "$.a", "why": "почему"}
+
+
+# ── проверка у отправителя ───────────────────────────────────────────────────
+@pytest.mark.parametrize("meta", [Meta(idem="k" * 129), Meta(actor=""), Meta(dl=0), Meta(rid="B1"),
+                                  Meta(fds=MAX_FDS + 1)], ids=repr)
+def test_meta_checked_refuses_before_sending(meta):
+    """Отправитель проверяет раздел `@` тем же правилом, что получатель: отказ виден
+    сразу у себя, а не загадочным `frame` от соседа."""
+    with pytest.raises(ApiError) as ei:
+        meta.checked()
+    assert ei.value.name == "frame"
+
+
+def test_meta_checked_returns_equal_meta():
+    m = Meta("telegram:1", "k" * 128, 5, "b1>a2", 2)
+    assert m.checked() == m
+
+
+@pytest.mark.parametrize("name,ok", [("items.get", True), ("a.b.c.d", True), ("a", True), ("a.b.c.d.e", False),
+                                     ("Items.get", False), ("items." + "x" * 32, True),
+                                     ("items." + "x" * 33, False), ("", False)])
+def test_valid_method(name, ok):
+    assert frame.valid_method(name) is ok
+
+
+def test_frame_refusal_of_request_keeps_its_id():
+    """Отказ кадра запроса с читаемым номером привязан к номеру: клиент получает
+    его сразу, а не ждёт до потолка времени."""
+    with pytest.raises(ApiError) as ei:
+        frame.parse(b'{"jsonrpc":"2.0","id":17,"method":"Bad.Name"}')
+    assert ei.value.name == "frame" and ei.value.ident == 17
+    with pytest.raises(ApiError) as ei:
+        frame.parse(b'{"jsonrpc":"2.0","id":"17","method":"a.b"}')
+    assert ei.value.ident is None
+    with pytest.raises(ApiError) as ei:
+        frame.parse(b'{"jsonrpc":"2.0","id":3,"result":1,"error":{}}')
+    assert ei.value.ident is None, "номер ответа — не номер запроса"

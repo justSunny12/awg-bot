@@ -79,6 +79,10 @@ class Meta:
             raise ApiError("frame", {"why": "fds"})
         return cls(actor, idem, dl, rid, fds)
 
+    def checked(self) -> "Meta":
+        """Та же проверка, что у получателя, — до отправки: отказ `frame` виден сразу и у себя."""
+        return Meta.from_wire(self.to_wire())
+
 
 @dataclass(frozen=True)
 class Request:
@@ -133,7 +137,22 @@ def dump(wire: Any) -> bytes:
     return line + b"\n"
 
 
+def valid_method(name: str) -> bool:
+    """Имя операции, которое пропустит кадр."""
+    return _METHOD.fullmatch(name) is not None
+
+
 def _one(wire: object) -> Message:
+    try:
+        return _message(wire)
+    except ApiError as e:
+        # запрос с читаемым номером получает отказ под своим номером, а не «неизвестно кому»
+        if type(wire) is dict and "method" in wire and _is_int(wire.get("id")) and wire["id"] >= 0:
+            e.ident = wire["id"]
+        raise
+
+
+def _message(wire: object) -> Message:
     if type(wire) is not dict:
         raise ApiError("frame", {"why": "сообщение — объект"})
     if wire.get("jsonrpc") != "2.0":

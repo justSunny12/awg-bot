@@ -16,12 +16,19 @@
 «no such column», и узнают об этом люди, а не прогон. Этим же полом проверяется
 переезд схемы на этапе модулей: всё, что переехало, обязано сойтись с ним.
 
+Пол видит только то, что делает `init_schema()`. Поэтому второй сторож — по
+литералам: `CREATE TABLE|INDEX|TRIGGER|VIEW`, `ALTER TABLE`, `DROP …` в
+строках кода `awgbot/` разрешены только в перечне `DDL_FILES` ниже, и каждому
+файлу — только его виды операторов. DDL в новом месте — схема, которую
+пол не увидит: провал.
+
 Отличие от tests/unit/test_schema_line.py: тот сторожит, что в линии
 совместимости схема только растёт относительно снимка COMPAT_FLOOR; этот —
 что любая её правка вообще не прошла молча.
 """
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from pathlib import Path
@@ -121,6 +128,84 @@ def test_one_floor_serves_both_roles_and_the_guest(tmp_path, monkeypatch, role, 
     monkeypatch.setattr(config, "GUEST", guest)
     assert current(tmp_path) == read_floor(FLOOR.read_text(encoding="utf-8")), (
         f"схема роли {role} (гость: {guest}) отличается от пола — сними пол на каждый вариант")
+
+
+# ── DDL в литералах ─────────────────────────────────────────────────────────
+
+_DDL = re.compile(r"\b(CREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:UNIQUE\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)"
+                  r"|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|TRIGGER|VIEW))\b", re.I)
+
+# Где DDL законен сегодня и какие операторы там стоят. Новое место — только вместе
+# с шагом миграции и строкой здесь.
+DDL_FILES: dict[str, tuple[frozenset[str], str]] = {
+    "awgbot/infra/db/schema/ddl.py": (
+        frozenset({"CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"}),
+        "SCHEMA — DDL свежей базы, его исполняет init_schema; он и есть пол"),
+    "awgbot/infra/db/schema/mixin.py": (
+        frozenset({"CREATE UNIQUE INDEX", "DROP INDEX"}),
+        "ensure_twin_unique: уникальный индекс двойников ставится отдельно (база с дублями) — тоже в полу"),
+    "awgbot/util/rsvjrn/triggers.py": (
+        frozenset({"CREATE TEMP TRIGGER", "DROP TRIGGER"}),
+        "временные триггеры журнала резерва на соединение: живут в sqlite_temp_master, не в схеме"),
+}
+
+
+def ddl_literals(src: str) -> list[tuple[int, str]]:
+    """(строка, оператор) каждого DDL в строковых литералах файла; докстринги — не код."""
+    tree = ast.parse(src)
+    docs = {id(n.body[0].value) for n in ast.walk(tree)
+            if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+            out.extend((node.lineno, re.sub(r"\s+", " ", m.group(1)).upper()) for m in _DDL.finditer(node.value))
+    return sorted(out)
+
+
+def ddl_outside(files: dict[str, str]) -> list[str]:
+    """DDL не там или не того вида: {путь: исходник} → нарушения."""
+    out = []
+    for path, src in sorted(files.items()):
+        allowed = DDL_FILES.get(path, (frozenset(), ""))[0]
+        out.extend(f"{path}:{line}: {stmt}" for line, stmt in ddl_literals(src) if stmt not in allowed)
+    return out
+
+
+def _product() -> dict[str, str]:
+    return {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8")
+            for p in sorted((ROOT / "awgbot").rglob("*.py")) if "__pycache__" not in p.parts}
+
+
+def test_ddl_literals_live_only_in_the_schema_modules():
+    bad = ddl_outside(_product())
+    assert not bad, ("DDL вне модулей схемы — пол схемы его не видит. Правка схемы идёт только "
+                     "шагом миграции в модуле схемы и с обновлением пола в том же коммите "
+                     "(новое законное место — строкой в DDL_FILES с объяснением):\n" + "\n".join(bad))
+
+
+def test_every_allowed_ddl_file_still_holds_its_ddl():
+    """Перечень не копит мёртвых разрешений: файл без DDL уходит из него."""
+    product = _product()
+    stale = [p for p in DDL_FILES if p not in product or not ddl_literals(product[p])]
+    assert not stale, f"в этих файлах DDL больше нет — убери их из DDL_FILES: {stale}"
+
+
+def test_the_ddl_scan_sees_every_statement_and_spares_docstrings():
+    """Сторож сторожа: CREATE/ALTER/DROP в строке, f-строке и строчными буквами
+    — ловятся вне перечня и чужого вида в перечне; докстринг — нет."""
+    src = ('"""Здесь когда-то был CREATE TABLE clients."""\n'
+           "def f(cur, name):\n"
+           '    """ALTER TABLE в описании — не код."""\n'
+           "    cur.execute('create table if not exists t (a int)')\n"
+           "    cur.execute(f'ALTER TABLE {name} ADD COLUMN b TEXT')\n"
+           "    cur.execute('DROP VIEW v')\n"
+           "    cur.execute('CREATE TEMP TRIGGER x AFTER INSERT ON t BEGIN SELECT 1; END')\n")
+    assert [s for _, s in ddl_literals(src)] == ["CREATE TABLE", "ALTER TABLE", "DROP VIEW", "CREATE TEMP TRIGGER"]
+    assert len(ddl_outside({"awgbot/agent/devices/store.py": src})) == 4
+    assert ddl_outside({"awgbot/util/rsvjrn/triggers.py": src}) == [
+        "awgbot/util/rsvjrn/triggers.py:4: CREATE TABLE", "awgbot/util/rsvjrn/triggers.py:5: ALTER TABLE",
+        "awgbot/util/rsvjrn/triggers.py:6: DROP VIEW"], "в разрешённом файле — только его виды операторов"
 
 
 if __name__ == "__main__":

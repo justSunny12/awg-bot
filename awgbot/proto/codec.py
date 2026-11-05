@@ -19,7 +19,7 @@ import typing
 from typing import Annotated, Any, Callable, Final, Literal, Union, get_args, get_origin
 
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import SHAPES, Fd, Max, Min
+from awgbot.proto.types import INT_MAX, INT_MIN, SHAPES, Fd, Max, Min
 
 Enc = Callable[[Any, str], Any]
 Dec = Callable[[Any, str], Any]
@@ -46,7 +46,18 @@ def _is_int(v: object) -> bool:
 def _scalar(kind: type, name: str) -> Codec:
     if kind is int:
         def ok(v: object) -> bool:
-            return _is_int(v)
+            return _is_int(v) and INT_MIN <= v <= INT_MAX        # type: ignore[operator]
+    elif kind is str:
+        def ok(v: object) -> bool:
+            if type(v) is not str:
+                return False
+            if v.isascii():
+                return True
+            try:
+                v.encode("utf-8")                                # одиночный суррогат в строку провода не ляжет
+            except UnicodeEncodeError:
+                return False
+            return True
     else:
         def ok(v: object) -> bool:
             return type(v) is kind
@@ -204,7 +215,10 @@ def _dataclass(cls: type, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Cod
                 kwargs[name] = item.dec(v[name], f"{path}.{name}")
             elif not has_default:
                 raise invalid(f"{path}.{name}", "нет поля")
-        return cls(**kwargs)
+        try:
+            return cls(**kwargs)
+        except (ValueError, TypeError) as e:                     # проверка в __post_init__ модели
+            raise invalid(path, f"{cls.__name__}: {str(e)[:200]}") from None
     return Codec(enc, dec)
 
 
@@ -226,11 +240,11 @@ def _build(tp: Any, binding: dict[Any, Any], seen: tuple[Any, ...]) -> Codec:
         base_tp, *meta = get_args(tp)
         lo: int | None = None
         hi: int | None = None
-        for m in meta:
+        for m in meta:                                           # вложенные пределы складываются: действует строжайший
             if isinstance(m, Max):
-                hi = m.n
+                hi = m.n if hi is None else min(hi, m.n)
             elif isinstance(m, Min):
-                lo = m.n
+                lo = m.n if lo is None else max(lo, m.n)
             else:
                 raise SchemaError(f"Annotated: неизвестная пометка {m!r}")
         base = _build(base_tp, binding, seen)

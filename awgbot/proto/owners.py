@@ -31,6 +31,8 @@ KINDS: Final[dict[str, frozenset[str]]] = {
     "op": frozenset({"owner", "clients"}),
     "tool": frozenset({"part"}),
 }
+# класса «сервер по каналу» нет: сервер для шлюза не клиент API, канал конфигурации — не транспорт
+NO_CLASSES: Final = frozenset({"server", "link"})
 _MODULE = re.compile(r"(core|agent|bot)(\.[a-z][a-z0-9_]*){0,4}")
 _CLASS = re.compile(r"[a-z][a-z0-9_]{0,15}")
 _OP = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}")
@@ -84,6 +86,8 @@ def _record(kind: str, name: str, body: object) -> Record:
     if owner in reads:
         raise OwnersError(f"{where}.reads: владелец читает и так")
     clients = frozenset(_names(body.get("clients", []), f"{where}.clients", _CLASS))
+    if clients & NO_CLASSES:
+        raise OwnersError(f"{where}.clients: класса {sorted(clients & NO_CLASSES)[0]!r} не бывает")
     if kind == "op" and (not clients or _OP.fullmatch(name) is None):
         raise OwnersError(f"{where}: операции нужны имя «модуль.метод» и clients")
     grants: dict[str, tuple[str, ...]] = {}
@@ -91,7 +95,7 @@ def _record(kind: str, name: str, body: object) -> Record:
     if not isinstance(raw_grants, dict):
         raise OwnersError(f"{where}.grant: таблица «класс = [команды]»")
     for cls, ops in raw_grants.items():
-        if _CLASS.fullmatch(cls) is None:
+        if _CLASS.fullmatch(cls) is None or cls in NO_CLASSES:
             raise OwnersError(f"{where}.grant: класс {cls!r}")
         grants[cls] = _names(ops, f"{where}.grant.{cls}", _OP)
     data = {key: body[key] for key in ("jrn", "backup", "replica") if key in body}
@@ -115,7 +119,13 @@ class Registry:
         if exact is not None:
             return exact
         masks = [r for r in self.of_kind(kind) if "*" in r.name and fnmatch.fnmatchcase(name, r.name)]
-        return max(masks, key=lambda r: len(r.name), default=None)
+        if not masks:
+            return None
+        longest = max(len(r.name) for r in masks)
+        best = [r for r in masks if len(r.name) == longest]
+        if len(best) > 1:
+            raise OwnersError(f'{kind} "{name}": подходят маски {sorted(r.name for r in best)} — у ресурса один владелец')
+        return best[0]
 
     def may_touch(self, module: str, kind: str, name: str) -> bool:
         """Вправе ли модуль называть ресурс: владелец, его подмодуль или названный в `reads`."""
@@ -126,7 +136,7 @@ class Registry:
 
     def op_clients(self, module: str) -> dict[str, frozenset[str]]:
         """Классы клиентов операций модуля — для `Dispatcher.add(module, …, clients=…)`."""
-        return {r.name: r.clients for r in self.of_kind("op") if r.name.startswith(module + ".")}
+        return {r.name: r.clients for r in self.of_kind("op") if r.name.rpartition(".")[0] == module}
 
 
 def parse(text: str) -> Registry:

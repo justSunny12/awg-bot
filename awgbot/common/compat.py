@@ -20,6 +20,8 @@ COMPAT_FLOOR, и отказывают до остановки сервиса.
 """
 from __future__ import annotations
 
+from awgbot.common import version as _version
+
 COMPAT_FLOOR = "4.0.0"
 UPDATE_FROM = "4.1.0"
 
@@ -27,8 +29,7 @@ UPDATE_FROM = "4.1.0"
 def version_key(raw: str) -> tuple | None:
     """«3.4.0» → (3, 4, 0); четвёртая цифра — хотфикс; нечисловое — None.
     Копию с кодом сравнивают по X.Y.Z."""
-    from awgbot.infra.updates.model import parse_version
-    return parse_version(str(raw or ""))
+    return _version.parse(str(raw or ""))
 
 
 def below_floor(version: str) -> bool:

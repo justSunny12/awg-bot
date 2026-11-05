@@ -24,11 +24,11 @@ from awgbot.proto import hello
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_FDS, MAX_LINE
-from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.fds import Cred
 from awgbot.proto.transport.inproc import InProc
-from awgbot.proto.transport.local import SyncClient, UnixServer, connect_unix
-from tests.protokit import (BOT_ACTOR, CAPS, UiApi, make_dispatcher, open_fds, open_side, read_all, settle_fds,
+from awgbot.proto.transport.local import UnixServer, connect_unix
+from awgbot.proto.transport.sync import SyncClient
+from tests.protokit import (BOT_ACTOR, CAPS, SHARES, make_greeter, UiApi, make_dispatcher, open_fds, open_side, read_all, settle_fds,
                             sock_dir)
 
 pytestmark = pytest.mark.unit
@@ -79,7 +79,7 @@ async def test_hello_is_required_and_answers_with_caps(kind):
 
 @pytest.mark.parametrize("kind", KINDS)
 async def test_hello_version_mismatch_is_version(kind):
-    d, _ = make_dispatcher(greeter=Greeter("agent", v="0.0.1"))
+    d, _ = make_dispatcher(greeter=make_greeter(v="0.0.1"))
     async with open_side(kind, d) as side:
         with pytest.raises(ApiError) as ei:
             await side.hello()
@@ -186,13 +186,14 @@ async def test_line_over_ceiling_is_limit(kind):
 
 @pytest.mark.parametrize("kind", KINDS)
 async def test_result_not_matching_signature_is_refused(kind):
-    """Агент не вернёт то, что не опишет: ответ не по сигнатуре — отказ, не проход."""
+    """Агент не вернёт то, что не опишет: ответ не по сигнатуре — `internal` (ошибка
+    исполнителя), не проход."""
     d, _ = make_dispatcher()
     async with open_side(kind, d) as side:
         await _greeted(side)
         with pytest.raises(ApiError) as ei:
             await side.call("items.bad_result", actor=BOT_ACTOR)
-        assert ei.value.name == "invalid"
+        assert ei.value.name == "internal" and ei.value.data.get("why") == "ответ не по сигнатуре"
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -260,9 +261,11 @@ def test_inproc_refusal_after_dispatch_closes_descriptor_copies():
 
 
 # ── только сокет ─────────────────────────────────────────────────────────────
-async def _server(path, d=None, *, classify=None, mode=None, part="agent"):
+async def _server(path, d=None, *, classify=None, mode=None, part="agent", **kw):
     d = d if d is not None else make_dispatcher()[0]
-    kw = {} if mode is None else {"mode": mode}
+    if mode is not None:
+        kw["mode"] = mode
+    kw.setdefault("shares", SHARES)
     s = UnixServer(path, d, part=part, classify=classify or (lambda cred: "bot"), **kw)
     await s.start()
     return s
@@ -316,7 +319,7 @@ async def test_live_socket_is_not_taken_over():
         path = os.path.join(d, "s")
         first = await _server(path)
         try:
-            second = UnixServer(path, make_dispatcher()[0], part="agent", classify=lambda c: "bot")
+            second = UnixServer(path, make_dispatcher()[0], part="agent", classify=lambda c: "bot", shares=SHARES)
             with pytest.raises(OSError):
                 await second.start()
             peer, task = await connect_unix(path, part="bot")
@@ -343,7 +346,7 @@ async def test_non_socket_on_the_path_is_left_alone(what):
             with open(target, "w") as f:
                 f.write("data")
             os.symlink(target, path)
-        s = UnixServer(path, make_dispatcher()[0], part="agent", classify=lambda c: "bot")
+        s = UnixServer(path, make_dispatcher()[0], part="agent", classify=lambda c: "bot", shares=SHARES)
         with pytest.raises(OSError):
             await s.start()
         assert os.path.lexists(path)
@@ -397,7 +400,7 @@ async def test_no_class_closes_the_connection():
 async def test_fifty_parallel_calls_do_not_mix_answers():
     with sock_dir() as d:
         path = os.path.join(d, "s")
-        s = await _server(path)
+        s = await _server(path, shares={"bot": 50})
         try:
             peer, task = await connect_unix(path, part="bot")
             await peer.hello()
@@ -412,13 +415,14 @@ async def test_fifty_parallel_calls_do_not_mix_answers():
 async def test_server_calls_the_client_over_the_same_connection():
     """Обратное направление: агент зовёт операцию бота тем же соединением."""
     ui = UiApi()
-    client_disp = Dispatcher(classes=frozenset({"agent"}))
+    client_disp = Dispatcher(classes=frozenset({"agent"}), primary=frozenset({"agent"}))
     client_disp.add("ui", ui)
     with sock_dir() as d:
         path = os.path.join(d, "s")
         s = await _server(path)
         try:
-            peer, task = await connect_unix(path, part="bot", dispatcher=client_disp, client="agent")
+            peer, task = await connect_unix(path, part="bot", dispatcher=client_disp, peer_class="agent",
+                                             shares={"agent": 2})
             await peer.hello()
             await _wait_peers(s)
             got, _ = await s.peers[0].call("ui.ping", {"n": 21})
@@ -479,12 +483,13 @@ async def test_notification_executes_and_gets_no_answer():
 
 
 async def test_client_notify_reaches_the_server():
-    d, api = make_dispatcher(greeter=None)
+    d, api = make_dispatcher()
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
         s = await _server(path, d)
         try:
             peer, task = await connect_unix(path, part="bot")
+            await peer.hello()
             await peer.notify("items.poke", {"note": "x", "@": {"actor": BOT_ACTOR}})
             assert await asyncio.to_thread(api.poked.wait, 3) and api.notes == ["x"]
             await peer.aclose()
@@ -897,7 +902,7 @@ async def test_sync_client_version_refusal_and_missing_socket():
         with pytest.raises(ApiError) as ei:
             await asyncio.to_thread(c.call, "items.echo", {"n": 1})
         assert ei.value.name == "unavailable"
-        s = await _server(path, make_dispatcher(greeter=Greeter("agent", v="0.0.1"))[0])
+        s = await _server(path, make_dispatcher(greeter=make_greeter(v="0.0.1"))[0])
         try:
             with pytest.raises(ApiError) as ei:
                 await asyncio.to_thread(c.call, "items.echo", {"n": 1}, actor=BOT_ACTOR)

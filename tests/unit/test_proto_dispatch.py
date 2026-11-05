@@ -18,11 +18,12 @@ import pytest
 
 from awgbot.proto import hello
 from awgbot.proto.codec import SchemaError
-from awgbot.proto.dispatch import Dispatcher, MemoryIdem, Outcome, Session, act, current_call, read
-from awgbot.proto.errors import ApiError
+from awgbot.proto.dispatch import Dispatcher, MemoryIdem, Outcome, Session, act, current_call, ops_of, read
+from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Meta, Request
+from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.types import Fd
-from tests.protokit import BOT_ACTOR, make_dispatcher, open_fds, read_all
+from tests.protokit import BOT_ACTOR, ItemsApi, make_dispatcher, open_fds, read_all
 
 pytestmark = pytest.mark.unit
 
@@ -80,18 +81,18 @@ class Other:
 def test_public_method_without_kind_is_a_registration_error():
     """Публичный метод без @read/@act — отказ регистрации: иначе действие ушло бы
     в бой мимо журнала действий и идемпотентности."""
-    d = Dispatcher(classes=frozenset({"bot"}))
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
     with pytest.raises(TypeError, match="helper"):
         d.add("m", NoKind())
 
 
 def test_api_without_ops_is_a_registration_error():
     with pytest.raises(TypeError):
-        Dispatcher(classes=frozenset({"bot"})).add("m", Empty())
+        Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"})).add("m", Empty())
 
 
 def test_duplicate_op_name_is_a_registration_error():
-    d = Dispatcher(classes=frozenset({"bot"}))
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
     d.add("items", Other())
     with pytest.raises(TypeError, match="items.get"):
         d.add("items", Other())
@@ -100,10 +101,10 @@ def test_duplicate_op_name_is_a_registration_error():
 def test_clients_for_missing_op_and_unknown_class_are_refused():
     """Классы из реестра — только существующим операциям и только известным классам:
     опечатка в реестре не должна молча открыть или закрыть операцию."""
-    d = Dispatcher(classes=frozenset({"bot"}))
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
     with pytest.raises(TypeError, match="other.nope"):
         d.add("other", Other(), clients={"other.get": frozenset({"bot"}), "other.nope": frozenset({"bot"})})
-    d = Dispatcher(classes=frozenset({"bot"}))
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
     with pytest.raises(TypeError, match="cli"):
         d.add("other", Other(), clients={"other.get": frozenset({"cli"})})
 
@@ -111,7 +112,7 @@ def test_clients_for_missing_op_and_unknown_class_are_refused():
 def test_signature_outside_the_wire_fails_at_registration():
     """Сигнатура с float — ошибка на старте, а не на первом вызове."""
     with pytest.raises(SchemaError):
-        Dispatcher(classes=frozenset({"bot"})).add("m", BadSig())
+        Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"})).add("m", BadSig())
 
 
 def test_ops_are_named_module_dot_method_with_kind():
@@ -152,19 +153,46 @@ def test_unknown_op():
     assert e.name == "unknown_op" and e.data == {"op": "items.nope"}
 
 
-def test_class_outside_the_set_is_denied():
+def test_class_outside_the_set_gets_unknown_op():
     d, _ = make_dispatcher(greeter=None)
     e = _err(d, Session("stranger"), "items.echo", {"n": 1})
-    assert e.name == "denied" and e.data["why"] == "class"
+    assert e.name == "unknown_op" and e.data == {"op": "items.echo"}
 
 
-def test_clients_narrow_the_op_to_listed_classes():
-    """Сужение `clients` из реестра: операция только для `cli` боту закрыта."""
-    d = Dispatcher(classes=frozenset({"bot", "cli"}), actor_rules={"bot": ("telegram:",), "cli": ("cli:root",)})
+def test_closed_op_looks_exactly_like_a_missing_one(caplog):
+    """Операция, закрытая классу, и несуществующая — один и тот же `unknown_op`:
+    клиент чужого класса не узнаёт перечень операций перебором. Исполнителю — запись."""
+    d = Dispatcher(classes=frozenset({"bot", "cli"}), primary=frozenset({"bot", "cli"}),
+                   actor_rules={"bot": ("telegram:",), "cli": ("cli:root",)})
     d.add("other", Other(), clients={"other.get": frozenset({"cli"})})
-    e = _err(d, Session("bot"), "other.get", {"id": 1})
-    assert e.name == "denied" and e.data["why"] == "class"
+    with caplog.at_level(logging.WARNING, logger="awgbot.proto"):
+        closed = _err(d, Session("bot"), "other.get", {"id": 1})
+    missing = _err(d, Session("bot"), "other.nope", {"id": 1})
+    assert (closed.name, closed.data) == ("unknown_op", {"op": "other.get"})
+    assert (missing.name, missing.data) == ("unknown_op", {"op": "other.nope"})
+    assert any("other.get" in r.getMessage() and "bot" in r.getMessage() for r in caplog.records), \
+        "отказ классу не попал в журнал исполнителя"
     assert _ok(d, Session("cli"), "other.get", {"id": 1}, actor="cli:root") == 1
+
+
+def test_op_without_registry_entry_is_open_only_to_primary_classes():
+    """Запрет по умолчанию: операция без записи `clients` открыта только основным
+    классам; второстепенному (гость) — только названное явно."""
+    d = Dispatcher(classes=frozenset({"bot", "guest"}), primary=frozenset({"bot"}))
+    d.add("other", Other())
+    assert _ok(d, Session("bot"), "other.get", {"id": 2}, actor=None) == 2
+    assert _err(d, Session("guest"), "other.get", {"id": 2}, actor=None).name == "unknown_op"
+    d = Dispatcher(classes=frozenset({"bot", "guest"}), primary=frozenset({"bot"}))
+    d.add("other", Other(), clients={"other.get": frozenset({"guest"})})
+    assert _ok(d, Session("guest"), "other.get", {"id": 3}, actor=None) == 3
+    assert _err(d, Session("bot"), "other.get", {"id": 3}, actor=None).name == "unknown_op"
+
+
+def test_primary_must_be_among_classes():
+    with pytest.raises(TypeError):
+        Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot", "cli"}))
+    with pytest.raises(TypeError):
+        Dispatcher(classes=frozenset({"bot"}))                    # основные классы обязательны
 
 
 # ── актор ────────────────────────────────────────────────────────────────────
@@ -180,6 +208,7 @@ def test_clients_narrow_the_op_to_listed_classes():
     ("cli", "telegram:1", False),
     ("guest", "telegram:1", False),                  # класс без правил
     ("guest", "cli:root", False),
+    ("bot", "system:reserve", False),
 ])
 def test_actor_rules_per_class(client, actor, ok):
     """Класс `bot` — только `telegram:*`, класс `cli` — ровно `cli:root`; класс без
@@ -191,6 +220,15 @@ def test_actor_rules_per_class(client, actor, ok):
     else:
         assert resp.error is not None and resp.error.name == "denied", f"{client}/{actor}: {resp}"
         assert api.runs.get("add") is None
+
+
+@pytest.mark.parametrize("rules", [{"bot": ("system:",)}, {"bot": ("system:reserve",)}, {"bot": ("telegram:", "system:")}])
+def test_system_actor_from_the_wire_is_refused_whatever_the_rules(rules):
+    """`system:*` — такт внутри процесса; с провода его не назвать, даже если правило
+    класса по ошибке его разрешает."""
+    d, api = make_dispatcher(greeter=None, actor_rules=rules)
+    e = _err(d, Session("bot"), "items.add", {"name": "a"}, actor="system:reserve")
+    assert e.name == "denied" and api.runs.get("add") is None
 
 
 def test_no_actor_rules_means_no_actors_at_all():
@@ -328,7 +366,7 @@ def test_fd_result_is_not_kept():
             return Fd(r)
 
     api = FdAct()
-    d = Dispatcher(classes=frozenset({"bot"}))
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
     d.add("f", api)
     s = Session("bot")
     for i in (1, 2):
@@ -340,36 +378,165 @@ def test_fd_result_is_not_kept():
 
 def test_memory_idem_expires_after_ttl():
     store = MemoryIdem(ttl=0.05)
-    assert store.begin("k", "p1") is None
-    store.finish("k", Outcome(result=1))
-    assert store.begin("k", "p1") == Outcome(result=1)
+    assert store.begin("bot", "k", "p1") is None
+    store.finish("bot", "k", Outcome(result=1))
+    assert store.begin("bot", "k", "p1") == Outcome(result=1)
     with pytest.raises(ApiError):
-        store.begin("k", "p2")
+        store.begin("bot", "k", "p2")
     time.sleep(0.1)
-    assert store.begin("k", "p2") is None, "просроченный ключ всё ещё занят"
+    assert store.begin("bot", "k", "p2") is None, "просроченный ключ всё ещё занят"
 
 
-def test_memory_idem_evicts_oldest_at_the_ceiling():
+def test_memory_idem_running_entry_never_expires():
+    """Исполняющееся действие не протухает: повтор после срока — `busy`, а не второй запуск."""
+    store = MemoryIdem(ttl=0.01)
+    store.begin("bot", "k", "p")
+    time.sleep(0.05)
+    with pytest.raises(ApiError) as ei:
+        store.begin("bot", "k", "p")
+    assert ei.value.name == "busy"
+
+
+def _fill(store, scope, n, prefix="k"):
+    for i in range(n):
+        assert store.begin(scope, f"{prefix}{i}", "p") is None
+        store.finish(scope, f"{prefix}{i}", Outcome(result=i))
+        time.sleep(0.002)
+
+
+def test_memory_idem_evicts_oldest_finished_at_the_ceiling():
     """Потолок числа ключей: старые вытесняются, свежие помнятся — память не растёт."""
     store = MemoryIdem(limit=4)
+    _fill(store, "bot", 4)
+    assert store.begin("bot", "k4", "p") is None
+    assert store.begin("bot", "k0", "p") is None, "самый старый не вытеснен"
+    assert store.begin("bot", "k3", "p") == Outcome(result=3), "свежий вытеснен"
+
+
+def test_memory_idem_one_class_does_not_evict_another():
+    """Клиент одного класса, нажимающий без конца, не стирает исходы другого."""
+    store = MemoryIdem(limit=4)
+    _fill(store, "cli", 2, "c")
+    _fill(store, "bot", 40)
+    assert store.begin("cli", "c0", "p") == Outcome(result=0)
+    assert store.begin("cli", "c1", "p") == Outcome(result=1)
+
+
+def test_memory_idem_running_entries_are_not_evicted_and_full_scope_is_busy():
+    """Исполняющиеся записи не вытесняются; область целиком из них — `busy`, а не
+    вытеснение чужого действия в работе."""
+    store = MemoryIdem(limit=4)
     for i in range(4):
-        assert store.begin(f"k{i}", "p") is None
-        store.finish(f"k{i}", Outcome(result=i))
-        time.sleep(0.002)
-    assert store.begin("k4", "p") is None
-    assert store.begin("k0", "p") is None, "самый старый не вытеснен"
-    assert store.begin("k3", "p") == Outcome(result=3), "свежий вытеснен"
-    assert len(store._items) <= 4
+        assert store.begin("bot", f"r{i}", "p") is None            # все в работе
+    with pytest.raises(ApiError) as ei:
+        store.begin("bot", "new", "p")
+    assert ei.value.name == "busy"
+    for i in range(4):
+        with pytest.raises(ApiError) as ei:
+            store.begin("bot", f"r{i}", "p")
+        assert ei.value.name == "busy", f"r{i} вытеснен, хотя исполняется"
+
+
+def test_memory_idem_evicts_expired_before_fresh():
+    """Есть просроченные — уходят только они; свежий исход, даже самый старый из
+    свежих, остаётся."""
+    store = MemoryIdem(limit=8, ttl=0.3)
+    _fill(store, "bot", 1, "old")
+    time.sleep(0.35)
+    _fill(store, "bot", 7, "new")
+    assert store.begin("bot", "x", "p") is None
+    for i in range(7):
+        assert store.begin("bot", f"new{i}", "p") == Outcome(result=i), f"свежий new{i} вытеснен раньше просроченного"
 
 
 def test_memory_idem_drop_frees_the_key():
     store = MemoryIdem()
-    store.begin("k", "p")
+    store.begin("bot", "k", "p")
     with pytest.raises(ApiError) as ei:
-        store.begin("k", "p")
+        store.begin("bot", "k", "p")
     assert ei.value.name == "busy"
-    store.drop("k")
-    assert store.begin("k", "p") is None
+    store.drop("bot", "k")
+    assert store.begin("bot", "k", "p") is None
+
+
+def test_same_key_in_two_classes_is_two_actions():
+    d, api = make_dispatcher(greeter=None, actor_rules=None)
+    _ok(d, Session("bot"), "items.add", {"name": "a"}, idem="k", actor=None)
+    _ok(d, Session("cli"), "items.add", {"name": "a"}, idem="k", actor=None)
+    assert api.runs["add"] == 2
+
+
+def test_kept_refusal_is_raised_fresh_each_time():
+    """Сохранённый отказ хранится кодом и данными: каждый повтор — новое исключение,
+    трасса не копится от повтора к повтору."""
+    d, api = make_dispatcher(greeter=None)
+    s = Session("bot")
+    depths = []
+    errors = []
+    for i in range(100):
+        e = _err(d, s, "items.refuse", {"name": "failed", "data": {"n": 1}}, idem="k", id=i + 1)
+        depth, tb = 0, e.__traceback__
+        while tb is not None:
+            depth, tb = depth + 1, tb.tb_next
+        depths.append(depth)
+        errors.append(e)
+    assert api.runs["refuse"] == 1
+    assert max(depths[1:]) == min(depths[1:]), f"трасса растёт от повтора к повтору: {depths[:5]}…{depths[-3:]}"
+    assert len({id(e) for e in errors}) == len(errors), "повтор поднял то же исключение"
+    assert all((e.name, e.data) == ("failed", {"n": 1}) for e in errors)
+
+
+def test_result_not_matching_signature_is_internal_and_kept():
+    """Действие исполнено, а ответ не описывается сигнатурой — `internal` клиенту,
+    и повтор с тем же ключом не исполняет действие второй раз."""
+    class Bad:
+        def __init__(self):
+            self.n = 0
+
+        @act
+        def make(self) -> int:
+            self.n += 1
+            return "not int"                                       # type: ignore[return-value]
+
+    api = Bad()
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
+    d.add("b", api)
+    s = Session("bot")
+    for i in (1, 2):
+        resp, _ = d.handle(s, Request("b.make", {}, Meta(idem="k"), i))
+        assert resp.error.name == "internal" and resp.error.data.get("why") == "ответ не по сигнатуре"
+    assert api.n == 1, "повтор исполнил действие второй раз"
+
+
+def test_remote_error_not_handled_by_method_becomes_unavailable_and_is_not_kept():
+    """Отказ соседа, не разобранный методом, уходит клиенту `unavailable` с пометкой
+    звена, а не чужим кодом и данными; под ключом не хранится."""
+    class Via:
+        def __init__(self):
+            self.n = 0
+
+        @act
+        def go(self) -> None:
+            self.n += 1
+            raise RemoteError("denied", {"secret": "core-detail"}, via="core")
+
+        @act
+        def handled(self) -> None:
+            try:
+                raise RemoteError("busy", {}, via="core")
+            except RemoteError:
+                raise ApiError("failed", {"why": "core занят"}) from None
+
+    api = Via()
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
+    d.add("v", api)
+    s = Session("bot")
+    for i in (1, 2):
+        resp, _ = d.handle(s, Request("v.go", {}, Meta(idem="k"), i))
+        assert (resp.error.name, resp.error.data) == ("unavailable", {"via": "core", "code": "denied"})
+    assert api.n == 2, "отказ соседа запомнен под ключом"
+    resp, _ = d.handle(s, Request("v.handled", {}, Meta(), 3))
+    assert (resp.error.name, resp.error.data) == ("failed", {"why": "core занят"})
 
 
 # ── текущий вызов, сбой, журнал действий ─────────────────────────────────────
@@ -418,7 +585,56 @@ def test_on_act_is_called_for_actions_only_and_once_per_execution():
     _err(d, s, "items.refuse", {"name": "failed", "data": {}})
     assert [op for op, _, _ in seen] == ["items.add", "items.refuse"]
     assert seen[0][1] == {"name": "a"} and seen[0][2].error is None
-    assert seen[1][2].error.name == "failed"
+    assert seen[1][2].error == ("failed", {})
+
+
+def test_on_act_failure_does_not_change_the_outcome(caplog):
+    """Журнал действий не записался — клиент всё равно получает настоящий исход, а
+    дескриптор-ответ не теряется."""
+    class FdAct:
+        @act
+        def make(self) -> Fd:
+            r, w = os.pipe()
+            os.write(w, b"ok")
+            os.close(w)
+            return Fd(r)
+
+    def broken(call, kw, out):
+        raise RuntimeError("база журнала недоступна")
+
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}), on_act=broken)
+    d.add("f", FdAct())
+    d.add("items", ItemsApi())
+    s = Session("bot")
+    with caplog.at_level(logging.ERROR, logger="awgbot.proto"):
+        resp, fds = d.handle(s, Request("f.make", {}, Meta(), 1))
+        resp2, _ = d.handle(s, Request("items.add", {"name": "a"}, Meta(), 2))
+    assert resp.error is None and len(fds) == 1 and read_all(fds[0]) == b"ok"
+    os.close(fds[0])
+    assert resp2.error is None and resp2.result["name"] == "a"
+    assert any("f.make" in r.getMessage() and r.exc_info for r in caplog.records), "сбой журнала не записан"
+
+
+def test_notification_to_fd_result_op_closes_the_descriptor():
+    """Извещению дескриптор-ответ отдать некому — исполнитель закрывает его сам."""
+    made = []
+
+    class FdRead:
+        @read
+        def make(self) -> Fd:
+            r, w = os.pipe()
+            os.close(w)
+            made.append(r)
+            return Fd(r)
+
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
+    d.add("f", FdRead())
+    base = open_fds()
+    resp, fds = d.handle(Session("bot"), Request("f.make", {}, Meta(), None))
+    assert resp is None and fds == []
+    with pytest.raises(OSError):
+        os.fstat(made[0])
+    assert open_fds() == base
 
 
 def test_notification_gets_no_response_but_executes():
@@ -459,7 +675,7 @@ def test_batch_of_reads_runs_inside_one_read_scope():
             inside.append(scope.active)
             return scope.active
 
-    d = Dispatcher(classes=frozenset({"bot"}), read_scope=scope)
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}), read_scope=scope)
     d.add("p", Probe())
     out = d.handle_batch(Session("bot"), [Request("p.at", {"n": i}, Meta(), i) for i in range(1, 4)])
     assert [r.result for r in out] == [True, True, True] and [r.id for r in out] == [1, 2, 3]
@@ -512,7 +728,8 @@ def test_descriptor_not_handed_to_method_is_closed_by_dispatcher(case):
     if case in ("not_greeted", "hello"):
         s = Session("bot")
     elif case == "class":
-        s = _greeted(d, client="stranger")             # класса нет в наборе исполнителя
+        d, api = make_dispatcher(clients={"items.write_fd": frozenset({"bot"})})
+        s = _greeted(d, client="guest", part="guest")  # операция классу закрыта
     else:
         s = _greeted(d)
     fds = [os.pipe()[1]]
@@ -560,7 +777,7 @@ def test_repeat_by_key_closes_the_new_descriptor():
             os.close(fd)
             return 1
 
-    d = Dispatcher(classes=frozenset({"bot"}))
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
     d.add("u", Up())
     s = Session("bot")
     for i in (1, 2):
@@ -598,3 +815,78 @@ def test_two_fd_params_get_their_own_descriptors():
     os.close(ra)
     os.close(rb)
 
+
+
+# ── перечень операций ────────────────────────────────────────────────────────
+class LongName:
+    @read
+    def a_name_that_is_longer_than_the_thirty_two(self) -> int:
+        return 1
+
+
+class WithProperty:
+    evaluated = []
+
+    @property
+    def costly(self) -> int:
+        WithProperty.evaluated.append(1)
+        raise RuntimeError("свойство вычислено при регистрации")
+
+    @read
+    def get(self) -> int:
+        return 1
+
+
+def test_ops_of_is_the_single_list_for_dispatcher_and_stub():
+    d, _ = make_dispatcher()
+    assert {f"items.{n}" for n in ops_of(ItemsApi, "items")} == set(d.ops)
+
+
+def test_op_name_the_frame_would_refuse_is_a_registration_error():
+    """Имя, которого кадр не пропустит (сегмент длиннее 32), — отказ на старте,
+    а не операция, до которой не дозвониться."""
+    with pytest.raises(TypeError):
+        ops_of(LongName, "m")
+    with pytest.raises(TypeError):
+        Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"})).add("m", LongName())
+    with pytest.raises(TypeError):
+        ops_of(Other, "Bad")
+
+
+def test_properties_are_not_evaluated_at_registration():
+    WithProperty.evaluated.clear()
+    d = Dispatcher(classes=frozenset({"bot"}), primary=frozenset({"bot"}))
+    d.add("p", WithProperty())
+    assert set(d.ops) == {"p.get"} and WithProperty.evaluated == []
+
+
+# ── идентификатор запроса ────────────────────────────────────────────────────
+def test_last_link_letter_is_set_by_the_executor():
+    """Букву звена ставит исполнитель по сессии: клиент класса `bot`, назвавшийся
+    `c17`, в журнале виден как `b17` — под core его не выдать."""
+    d, _ = make_dispatcher()
+    s = _greeted(d)
+    assert _ok(d, s, "items.whoami", rid="c17")["rid"] == "b17"
+    assert _ok(d, s, "items.whoami", rid="x1>c17")["rid"] == "x1>b17"
+
+
+def test_client_chain_is_cut_to_six_links_and_nested_call_still_works():
+    """От цепочки клиента остаётся не больше шести звеньев: цепочка из восьми не
+    ломает вложенный вызов соседа (кадр пропускает не больше восьми)."""
+    inner, _ = make_dispatcher()
+    nested = InProc(inner, client="bot", part="bot")
+    nested.hello()
+
+    class Outer:
+        @read
+        def chain(self) -> str:
+            who, _ = nested.call("items.whoami", actor=BOT_ACTOR)
+            return who["rid"]
+
+    d, _ = make_dispatcher()
+    d.add("o", Outer())
+    s = _greeted(d)
+    long_rid = ">".join(f"a{i}" for i in range(1, 9))
+    assert _ok(d, s, "items.whoami", rid=long_rid)["rid"].count(">") == 5
+    got = _ok(d, s, "o.chain", rid=long_rid)
+    assert got.count(">") == 5 and got.endswith(">b8>b2"), f"вложенный вызов: {got}"

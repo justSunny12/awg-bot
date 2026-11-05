@@ -38,6 +38,7 @@ class ApiError(Exception):
         self.name: Final[str] = name
         self.code: Final[int] = CODES[name]
         self.data: Final[dict[str, object]] = dict(data or {})
+        self.ident: int | None = None      # номер запроса, если отказ кадра удалось привязать к нему
 
     def __repr__(self) -> str:
         return f"ApiError({self.name!r}, {self.data!r})"
@@ -51,6 +52,19 @@ class ApiError(Exception):
             payload = {"code": code, "message": message, **payload}
             name = "internal"
         return cls(name, payload)
+
+
+class RemoteError(ApiError):
+    """Отказ соседа, пришедший по проводу в ответ на свой вызов.
+
+    Отдельный вид, чтобы отказ чужого звена не ушёл клиенту как собственный:
+    метод, который не разобрал `RemoteError` сам, получает у диспетчера
+    `unavailable` с пометкой звена. Хочешь передать причину дальше — поймай и
+    подними свой `ApiError`."""
+
+    def __init__(self, name: str, data: JsonData | None = None, *, via: str = "") -> None:
+        super().__init__(name, data)
+        self.via: Final[str] = via
 
 
 def invalid(path: str, why: str) -> ApiError:

@@ -1,0 +1,200 @@
+"""sync.py — синхронный клиент локального сокета.
+
+Для кода, который сам синхронный: вызовы агента к core из потоков, команды
+терминала. Один вызов за раз, соединение и привет — при первом вызове и
+заново после обрыва; срок — на вызов целиком.
+"""
+from __future__ import annotations
+
+import itertools
+import socket
+import threading
+import time
+from typing import Any, Callable, Final, Mapping, Sequence, TypeVar
+
+from awgbot.common import log as reqlog
+from awgbot.common import timeouts
+from awgbot.proto import frame, hello
+from awgbot.proto.errors import ApiError
+from awgbot.proto.frame import MAX_FDS, MAX_LINE, Meta, Request, Response
+from awgbot.proto.transport.base import BatchCall, Result
+from awgbot.proto.transport.fds import close_all
+
+T = TypeVar("T")
+_CHUNK: Final = 65536
+
+
+class SyncClient:
+    """Синхронный клиент локального сокета: один вызов за раз, соединение и
+    привет — при первом вызове и заново после обрыва."""
+
+    def __init__(self, path: str, *, part: str, role: str = "", adapter: str = "") -> None:
+        self._path: Final = path
+        self._part: Final = part
+        self._role: Final = role
+        self._adapter: Final = adapter
+        self._lock: Final = threading.Lock()
+        self._ids: Final = itertools.count(1)
+        self._sock: socket.socket | None = None
+        self._buf = bytearray()
+        self._fds: list[int] = []
+        self.welcome: hello.Welcome | None = None
+        hello.fingerprint()                                      # отпечаток поставки — при сборке клиента
+
+    def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
+             idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+        with self._lock:
+            return self._guarded(method, lambda: self._exchange(method, params, actor, idem, dl, fds))
+
+    def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None, dl: int | None = None) -> list[Any]:
+        """Пачка вызовов одной строкой; на месте отказанного — его `ApiError`."""
+        with self._lock:
+            return self._guarded("batch", lambda: self._exchange_batch(calls, actor, dl))
+
+    def _guarded(self, label: str, run: Callable[[], T]) -> T:
+        if self._sock is None:
+            self._connect()
+        try:
+            return run()
+        except (OSError, EOFError) as e:
+            self._drop()
+            name = "timeout" if isinstance(e, TimeoutError) else "unavailable"
+            raise ApiError(name, {"op": label, "why": str(e)[:200]}) from None
+        except ApiError as e:
+            if e.name in ("frame", "parse", "limit") and not e.data.get("remote"):
+                self._drop()                                     # поток строк испорчен у нас
+            raise
+
+    def _connect(self) -> None:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(timeouts.LOCAL_CONNECT)
+        try:
+            sock.connect(self._path)
+        except OSError as e:
+            sock.close()
+            raise ApiError("unavailable", {"why": str(e)[:200]}) from None
+        self._sock, self._buf, self._fds = sock, bytearray(), []
+        try:
+            wire, _ = self._exchange("hello", hello.request_params(self._part, role=self._role, adapter=self._adapter),
+                                     None, None, int(timeouts.LOCAL_HELLO * 1000), ())
+        except (OSError, EOFError) as e:
+            self._drop()
+            raise ApiError("unavailable", {"why": str(e)[:200]}) from None
+        except ApiError:
+            self._drop()
+            raise
+        self.welcome = hello.welcome_of(wire)
+
+    def _send(self, line: bytes, fds: Sequence[int], deadline: float) -> None:
+        sock = self._sock
+        assert sock is not None
+        sock.settimeout(_left(deadline))
+        if fds:
+            sent = socket.send_fds(sock, [line], list(fds))
+            line = line[sent:]
+        sock.sendall(line)
+
+    def _exchange(self, method: str, params: Mapping[str, Any] | None, actor: str | None, idem: str | None,
+                  dl: int | None, fds: Sequence[int]) -> Result:
+        ident = next(self._ids)
+        limit = timeouts.call_ms(dl)
+        deadline = time.monotonic() + limit / 1000 + 1.0         # срок — на вызов целиком, а не на каждое чтение
+        meta = Meta(actor, idem, limit, reqlog.origin(self._part, ident), len(fds)).checked()
+        self._send(frame.dump(Request(method, dict(params or {}), meta, ident).to_wire()), fds, deadline)
+        while True:
+            msg = frame.parse(self._line(deadline))
+            if isinstance(msg, Response) and msg.id == ident:
+                got = self._take(msg.fds)
+                if msg.error is not None:
+                    close_all(got)
+                    raise _remote(msg.error)
+                return msg.result, got
+            self._skip(msg)
+
+    def _exchange_batch(self, calls: Sequence[BatchCall], actor: str | None, dl: int | None) -> list[Any]:
+        if not 0 < len(calls) <= frame.MAX_BATCH:
+            raise ApiError("limit", {"why": "размер пачки", "max": frame.MAX_BATCH})
+        limit = timeouts.call_ms(dl)
+        deadline = time.monotonic() + limit / 1000 + 1.0
+        idents: list[int] = []
+        wire: list[dict[str, Any]] = []
+        for method, params in calls:
+            ident = next(self._ids)
+            meta = Meta(actor, None, limit, reqlog.origin(self._part, ident), 0).checked()
+            wire.append(Request(method, dict(params), meta, ident).to_wire())
+            idents.append(ident)
+        self._send(frame.dump(wire), (), deadline)
+        found: dict[int, Any] = {}
+        while len(found) < len(idents):
+            msg = frame.parse(self._line(deadline))
+            for item in msg if isinstance(msg, list) else [msg]:
+                if isinstance(item, Response) and item.id in idents:
+                    close_all(self._take(item.fds))
+                    found[item.id] = item.error if item.error is not None else item.result
+                else:
+                    self._skip(item)
+        return [found[i] for i in idents]
+
+    def _take(self, n: int) -> list[int]:
+        if n > len(self._fds):
+            close_all(self._fds)
+            self._fds = []
+            raise ApiError("frame", {"why": "дескрипторов меньше заявленного"})
+        got, self._fds = self._fds[:n], self._fds[n:]
+        return got
+
+    def _skip(self, msg: frame.Message | list[frame.Message]) -> None:
+        """Чужое сообщение (извещение, ответ на брошенный вызов): его дескрипторы
+        закрываются здесь, а не достаются следующему ответу."""
+        for item in msg if isinstance(msg, list) else [msg]:
+            if isinstance(item, Response):
+                if item.id is None and item.error is not None:
+                    raise _remote(item.error)                    # сосед отказал всему соединению
+                close_all(self._take(item.fds))
+            else:
+                close_all(self._take(item.meta.fds))
+
+    def _line(self, deadline: float) -> bytes:
+        sock = self._sock
+        assert sock is not None
+        while True:
+            cut = self._buf.find(b"\n")
+            if cut >= 0:
+                line = bytes(self._buf[:cut])
+                del self._buf[:cut + 1]
+                return line
+            if len(self._buf) > MAX_LINE:
+                raise ApiError("limit", {"why": "строка длиннее потолка", "max": MAX_LINE})
+            sock.settimeout(_left(deadline))
+            data, fds, _flags, _addr = socket.recv_fds(sock, _CHUNK, MAX_FDS)
+            self._fds.extend(fds)
+            if len(self._fds) > 2 * MAX_FDS:
+                raise ApiError("limit", {"why": "дескрипторов больше потолка", "max": MAX_FDS})
+            if not data:
+                raise EOFError("сосед закрыл соединение")
+            self._buf += data
+
+    def _drop(self) -> None:
+        close_all(self._fds)
+        self._fds = []
+        if self._sock is not None:
+            self._sock.close()
+        self._sock = None
+
+    def close(self) -> None:
+        with self._lock:
+            self._drop()
+
+
+def _left(deadline: float) -> float:
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("потолок времени вызова истёк")
+    return left
+
+
+def _remote(error: ApiError) -> ApiError:
+    """Отказ, пришедший от соседа: отказы кадра помечаются, чтобы клиент не счёл испорченным свой поток."""
+    if error.name in ("frame", "parse", "limit"):
+        return ApiError(error.name, {**error.data, "remote": True})
+    return error

@@ -209,3 +209,28 @@ def test_shipped_registry_loads():
     for r in reg.records:
         assert r.kind in KINDS
     assert owners.PATH.name == "owners.toml" and owners.PATH.is_file()
+
+
+def test_op_clients_takes_only_ops_of_exactly_that_module():
+    """`gw` — не `gw.cfg`: классы операций подмодуля не уходят модулю-родителю."""
+    reg = _p('[op."gw.cfg.answer"]\nowner = "agent.gw"\nclients = ["cli"]\n'
+             '[op."gw.status"]\nowner = "agent.gw"\nclients = ["bot"]\n')
+    assert reg.op_clients("gw") == {"gw.status": frozenset({"bot"})}
+    assert reg.op_clients("gw.cfg") == {"gw.cfg.answer": frozenset({"cli"})}
+
+
+@pytest.mark.parametrize("cls", ["server", "link"])
+def test_server_and_link_are_not_client_classes(cls):
+    """Сервер для шлюза не клиент API и канал — не транспорт: таких классов нет ни в
+    `clients`, ни в `grant`."""
+    _bad(f'[op."cfg.answer"]\nowner = "agent.gw"\nclients = ["bot", "{cls}"]\n', cls)
+    _bad(f'[iface."x"]\nowner = "core.zone"\ngrant.{cls} = ["iface.show"]\n', cls)
+
+
+def test_two_masks_of_equal_length_are_an_error_on_find():
+    """Две маски одной длины подходят к имени — у ресурса два владельца: отказ, а
+    не случайный выбор."""
+    reg = _p('[iface."awg-*-a"]\nowner = "core.zone"\n[iface."awg-b-*"]\nowner = "core.iface"\n')
+    with pytest.raises(OwnersError):
+        reg.find("iface", "awg-b-a")
+    assert reg.find("iface", "awg-c-a").owner == "core.zone"

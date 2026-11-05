@@ -9,11 +9,13 @@
 бот не отличит «занято» от «нет прав».
 """
 import os
+from dataclasses import dataclass
 
 import pytest
 
 from awgbot.proto.client import options, remote
-from awgbot.proto.errors import ApiError
+from awgbot.proto.dispatch import read
+from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.types import Page
 from tests.protokit import BOT_ACTOR, Color, Item, ItemsApi, Who, assert_same, make_dispatcher, open_fds, read_all
@@ -38,7 +40,7 @@ def _items(actor=BOT_ACTOR):
     ip = InProc(d, client="bot", part="bot")
     ip.hello()
     rec = Recorder(ip)
-    return remote(ItemsApi, "items", rec, actor=(lambda: actor)), api, rec
+    return remote(ItemsApi, "items", rec, via="agent", actor=(lambda: actor)), api, rec
 
 
 def test_positional_and_keyword_arguments_and_typed_result():
@@ -95,14 +97,67 @@ def test_fd_argument_and_result():
     assert open_fds() == base
 
 
-def test_refusal_arrives_with_same_code_and_data():
+def test_refusal_arrives_as_remote_error_with_same_code_data_and_via():
+    """Отказ соседа — `RemoteError` с тем же кодом и данными и именем звена: метод,
+    который его не разобрал, не отдаст чужой код своему клиенту как собственный."""
     items, _, _ = _items()
-    with pytest.raises(ApiError) as ei:
+    with pytest.raises(RemoteError) as ei:
         items.get(404)
-    assert ei.value.name == "failed" and ei.value.data == {"why": "нет", "id": 404}
-    with pytest.raises(ApiError) as ei:
+    assert ei.value.name == "failed" and ei.value.data == {"why": "нет", "id": 404} and ei.value.via == "agent"
+    with pytest.raises(RemoteError) as ei:
         items.refuse("busy", {"retry": 1})
-    assert ei.value.name == "busy" and ei.value.data == {"retry": 1}
+    assert ei.value.name == "busy" and ei.value.data == {"retry": 1} and ei.value.via == "agent"
+
+
+class Fake:
+    """Транспорт, отвечающий заданным ответом провода."""
+
+    def __init__(self, wire, fds=()):
+        self.wire, self.fds = wire, list(fds)
+
+    def call(self, method, params=None, **kw):
+        return self.wire, self.fds
+
+
+def test_missing_descriptor_in_answer_is_remote_frame_not_index_error():
+    stub = remote(ItemsApi, "items", Fake(0, []), via="agent")
+    with pytest.raises(RemoteError) as ei:
+        stub.open_fd("x")
+    assert ei.value.name == "frame" and ei.value.via == "agent"
+
+
+def test_stray_descriptors_with_an_answer_are_closed():
+    """Дескрипторы при ответе, которому они не положены, заглушка закрывает."""
+    r, w = os.pipe()
+    stub = remote(ItemsApi, "items", Fake(5, [w]), via="agent")
+    assert stub.echo(5) == 5
+    with pytest.raises(OSError):
+        os.fstat(w)
+    os.close(r)
+
+
+@dataclass(frozen=True)
+class Checked:
+    id: int
+
+    def __post_init__(self):
+        if self.id < 0:
+            raise ValueError("отрицательный")
+
+
+class CheckedApi:
+    @read
+    def get(self, id: int) -> Checked: ...
+
+
+def test_model_check_on_the_client_is_api_error():
+    """Ответ, который не проходит проверку модели клиента, — `ApiError invalid`, а не
+    голый ValueError из глубины кодека."""
+    stub = remote(CheckedApi, "items", Fake({"id": -1}), via="agent")
+    with pytest.raises(ApiError) as ei:
+        stub.get(1)
+    assert ei.value.name == "invalid"
+    assert remote(CheckedApi, "items", Fake({"id": 3}), via="agent").get(1) == Checked(3)
 
 
 def test_wrong_argument_is_refused_before_sending():
@@ -128,6 +183,6 @@ class Nothing:
 
 def test_api_without_kinds_is_a_type_error():
     with pytest.raises(TypeError):
-        remote(Undecorated, "u", Recorder(None))
+        remote(Undecorated, "u", Recorder(None), via="agent")
     with pytest.raises(TypeError):
-        remote(Nothing, "n", Recorder(None))
+        remote(Nothing, "n", Recorder(None), via="agent")

@@ -163,3 +163,74 @@ def test_the_old_core_scan_sees_every_form():
            "    import importlib\n    return importlib.import_module('awgbot.core.models')\n")
     hits = sorted(h.split(": ")[1] for h in old_core_imports(probe, src))
     assert hits == ["awgbot.core.clock", "awgbot.core.config", "awgbot.core.models", "awgbot.core.settings"], hits
+
+
+# ── точка входа без рантайма ────────────────────────────────────────────────
+
+def module_level_imports(src: str) -> list[str]:
+    """Импорты, исполняемые при загрузке модуля вне блока `if __name__ == "__main__":`
+    и вне функций."""
+    out = []
+
+    def walk(body):
+        for st in body:
+            if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if isinstance(st, ast.If) and isinstance(st.test, ast.Compare) and isinstance(st.test.left, ast.Name) \
+                    and st.test.left.id == "__name__":
+                continue
+            if isinstance(st, ast.Import):
+                out.extend(a.name for a in st.names)
+            elif isinstance(st, ast.ImportFrom):
+                out.append(st.module or "")
+            for field in ("body", "orelse", "finalbody"):
+                walk(getattr(st, field, []) or [])
+            for h in getattr(st, "handlers", []) or []:
+                walk(h.body)
+    walk(ast.parse(src).body)
+    return out
+
+
+def test_the_entry_point_does_not_import_the_runtime_at_module_level():
+    """Запуск части не должен читать env и конфигурацию прежнего процесса: рантайм
+    грузится только в прежнем старте."""
+    found = module_level_imports((PKG / "__main__.py").read_text(encoding="utf-8"))
+    bad = [m for m in found if m == "awgbot.runtime" or m.startswith("awgbot.runtime.")]
+    assert not bad, f"awgbot/__main__.py импортирует рантайм при загрузке: {bad} — перенеси в main()"
+
+
+def test_the_module_level_scan_sees_top_level_and_spares_functions_and_main():
+    src = ("import sys\nfrom awgbot.runtime.main import main\n"
+           "try:\n    import awgbot.runtime.x\nexcept ImportError:\n    pass\n"
+           "def f():\n    from awgbot.runtime import y\n"
+           "if __name__ == '__main__':\n    from awgbot.runtime import z\n")
+    assert module_level_imports(src) == ["sys", "awgbot.runtime.main", "awgbot.runtime.x"]
+
+
+@pytest.mark.parametrize("part", ["core", "agent", "bot"])
+def test_running_a_part_loads_no_runtime(part):
+    """Поведенчески: после отказа части в процессе нет ни одного модуля рантайма,
+    конфигурации прежнего процесса и aiogram."""
+    code = ("import runpy, sys\n"
+            f"sys.argv = ['awgbot', {part!r}]\n"
+            "try:\n    runpy.run_module('awgbot', run_name='__main__')\n"
+            "except SystemExit as e:\n    code = e.code\n"
+            "print(code, sorted(m for m in sys.modules if m.startswith(('awgbot.runtime', 'awgbot.common.config', "
+            "'awgbot.infra', 'awgbot.domain', 'aiogram'))))\n")
+    r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    assert r.stdout.strip() == "2 []", f"python -m awgbot {part}: {r.stdout.strip()!r}\n{r.stderr[-2000:]}"
+
+
+@pytest.mark.parametrize("part", ["core", "agent", "bot"])
+def test_a_part_refuses_cleanly_even_with_a_broken_environment(tmp_path, part):
+    """Негодный ADMIN_ID и несуществующий каталог конфигурации прежнему старту
+    фатальны; запуск части их не читает — код 2 и одна строка, без трассы."""
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1",
+           "ADMIN_ID": "x", "AWG_BOT_CONF_DIR": str(tmp_path / "нет-такого")}
+    r = subprocess.run([sys.executable, "-m", "awgbot", part], cwd=tmp_path, env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 2, f"код {r.returncode}, ждали 2\n{r.stderr[-2000:]}"
+    assert "Traceback" not in r.stderr, f"отказ части с трассой:\n{r.stderr[-2000:]}"
+    assert part in r.stderr
+    assert not (tmp_path / "нет-такого").exists(), "запуск части создал каталог конфигурации"

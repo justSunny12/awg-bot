@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Mapping
+from typing import TYPE_CHECKING, Annotated, Any, Final, Mapping
 
 from awgbot.common import version as _version
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Max
 
 if TYPE_CHECKING:
     from awgbot.proto.dispatch import Session
@@ -49,7 +51,11 @@ def version() -> str:
     return _version.current()
 
 
-def _signature(v: str, build: str, part: str, role: str = "", adapter: str = "") -> Welcome:
+_WORD: Final = re.compile(r"[a-z][a-z0-9_-]*")     # часть, роль, адаптер — короткое слово
+
+
+def _signature(v: Annotated[str, Max(32)], build: Annotated[str, Max(64)], part: Annotated[str, Max(16)],
+               role: Annotated[str, Max(32)] = "", adapter: Annotated[str, Max(32)] = "") -> Welcome:
     raise NotImplementedError                          # только сигнатура привета — для кодека
 
 
@@ -73,11 +79,12 @@ def welcome_of(wire: Any) -> Welcome:
 class Greeter:
     """Сторона исполнителя: сверка привета и ответ."""
 
-    def __init__(self, part: str, *, caps: tuple[str, ...] = (),
-                 parts: Mapping[str, frozenset[str]] | None = None,
+    def __init__(self, part: str, *, parts: Mapping[str, frozenset[str]], caps: tuple[str, ...] = (),
                  v: str | None = None, build: str | None = None) -> None:
         """`parts` — какой частью вправе назваться клиент каждого класса
-        (`{"bot": {"bot"}, "cli": {"cli"}}`); `None` — не проверяется."""
+        (`{"bot": {"bot"}, "cli": {"cli"}}`); класс без записи не вправе никакой.
+        Отпечаток поставки снимается здесь — при сборке исполнителя, до первого
+        соединения: код, подменённый под работающим процессом, его не изменит."""
         self._part: Final = part
         self._caps: Final = caps
         self._parts: Final = parts
@@ -85,12 +92,17 @@ class Greeter:
         self._build: Final = build if build is not None else fingerprint()
 
     def greet(self, session: "Session", params: Any) -> Welcome:
+        if session.greeted:
+            raise ApiError("denied", {"why": "hello"})           # привет — один на соединение
         said = _CODEC.decode_params(params)
         if said["v"] != self._v or said["build"] != self._build:
             raise ApiError("version", {"v": self._v, "build": self._build[:12]})
-        if self._parts is not None and said["part"] not in self._parts.get(session.client, frozenset()):
+        role, adapter = said.get("role", ""), said.get("adapter", "")
+        if any(word and _WORD.fullmatch(word) is None for word in (role, adapter)):
+            raise ApiError("invalid", {"path": "$", "why": "роль и адаптер — короткое слово"})
+        if said["part"] not in self._parts.get(session.client, frozenset()):
             raise ApiError("denied", {"why": "part"})
-        session.part, session.role, session.adapter = said["part"], said.get("role", ""), said.get("adapter", "")
+        session.part, session.role, session.adapter = said["part"], role, adapter
         session.greeted = True
         return Welcome(self._v, self._build, self._part, self._caps)
 

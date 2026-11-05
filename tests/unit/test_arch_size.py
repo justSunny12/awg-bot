@@ -3,9 +3,10 @@
 Порог — сигнал, что у файла больше одной ответственности и его пора делить на
 модули пакета. Что длиннее сегодня, записано в tests/fixtures/arch_size_legacy.txt
 («путь число_строк»); список только убывает: записанный файл не растёт больше
-своего числа, а поделённый (≤ 500) или исчезнувший — уходит из списка. Новые
-части (proto, render, core, каркас agent, common/log.py, common/timeouts.py) в
-список не попадают никогда.
+своего числа, а поделённый (≤ 500) или исчезнувший — уходит из списка. Длина
+списка — потолок `CEILING`, ровно; в список попадает только файл, который был
+на начало переезда (tests/fixtures/arch_modules_at_start.txt): новые части и
+любой новый модуль прежних — никогда.
 
 Цена ошибки: без порога переезд по модулям снова копит файлы на тысячи строк,
 где ресурс одного модуля пишут три соседа и никакой сторож владения этого уже
@@ -15,12 +16,15 @@ from __future__ import annotations
 
 import pytest
 
-from tests.archkit import PKG, ROOT
+from tests.archkit import PKG, ROOT, module_name, start_modules
 
 pytestmark = pytest.mark.unit
 
 LIMIT = 500
 LEGACY = ROOT / "tests" / "fixtures" / "arch_size_legacy.txt"
+# Строк в списке размера ровно столько. Число только уменьшается: поделил файл —
+# убери строку и уменьши потолок.
+CEILING = 1
 # пути от корня репозитория: каталог — всё внутри, файл — он сам
 NEW = ("awgbot/proto/", "awgbot/render/", "awgbot/core/", "awgbot/agent/__init__.py",
        "awgbot/common/log.py", "awgbot/common/timeouts.py")
@@ -86,6 +90,40 @@ def test_every_size_legacy_line_still_covers_a_long_file():
 def test_the_size_list_is_sorted():
     paths = list(_legacy())
     assert paths == sorted(paths), "список размера не отсортирован по пути — отсортируй (sort)"
+
+
+def ceiling_problem(count: int, ceiling: int) -> str | None:
+    if count > ceiling:
+        return f"в списке размера {count} строк при потолке {ceiling}: новый длинный файл делится, а не записывается"
+    if count < ceiling:
+        return f"в списке размера {count} строк — уменьши потолок до {count}"
+    return None
+
+
+def newcomers(paths: list[str], start: frozenset[str]) -> list[str]:
+    """Пути списка, которых не было на начало переезда."""
+    return [p for p in paths if module_name(ROOT / p) not in start]
+
+
+def test_the_size_list_is_exactly_at_its_ceiling():
+    problem = ceiling_problem(len(_legacy()), CEILING)
+    assert problem is None, problem
+
+
+def test_only_files_that_existed_before_the_move_are_in_the_size_list():
+    hidden = newcomers(list(_legacy()), start_modules())
+    assert not hidden, ("в списке размера файл, которого не было на начало переезда, — подели его:\n"
+                        + "\n".join(hidden))
+
+
+def test_the_size_list_guards_catch_padding_and_newcomers():
+    """Сторож сторожа: сверх потолка, запас под потолком и новый файл — ловятся."""
+    assert ceiling_problem(2, 1) is not None
+    assert "уменьши потолок до 0" in (ceiling_problem(0, 1) or "")
+    assert ceiling_problem(1, 1) is None
+    paths = ["awgbot/domain/services/reserve/quorum/candidate.py", "awgbot/agent/devices/_store.py",
+             "awgbot/bot/screens/newscreen.py", "awgbot/proto/workers.py"]
+    assert newcomers(paths, start_modules()) == paths[1:]
 
 
 def test_new_parts_are_never_in_the_size_list():

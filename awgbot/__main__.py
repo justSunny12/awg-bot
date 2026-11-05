@@ -8,9 +8,14 @@
 import asyncio
 import sys
 
-from awgbot.runtime.main import main
-
 PARTS = ("core", "agent", "bot")
+
+
+async def main() -> None:
+    """Прежний старт. Рантайм грузится здесь, а не при импорте: запуск с
+    именем части не должен читать env и конфигурацию прежнего процесса."""
+    from awgbot.runtime.main import main as run
+    await run()
 
 
 def _part(argv: list[str]) -> str | None:

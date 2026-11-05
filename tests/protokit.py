@@ -12,8 +12,11 @@ import contextlib
 import dataclasses
 import enum
 import ipaddress
+import json
 import os
+import select
 import shutil
+import socket
 import string
 import tempfile
 import threading
@@ -306,16 +309,28 @@ class UiApi:
 
 CLASSES = frozenset({"bot", "cli", "guest"})
 ACTOR_RULES = {"bot": ("telegram:",), "cli": ("cli:root",)}   # у guest правил нет
+PARTS = {"bot": frozenset({"bot"}), "cli": frozenset({"cli"}), "guest": frozenset({"guest"})}
+SHARES = {"bot": 8, "cli": 2, "guest": 2}
 BOT_ACTOR = "telegram:123"
 CAPS = ("reserve", "slots")
 
 
-def make_dispatcher(api=None, *, greeter=True, actor_rules=ACTOR_RULES, classes=CLASSES, **kw):
-    """Диспетчер исполнителя «agent» с образцовым модулем `items`."""
+def make_greeter(**kw):
+    """Привет исполнителя «agent» с таблицей частей образца."""
+    kw.setdefault("parts", PARTS)
+    kw.setdefault("caps", CAPS)
+    return hello.Greeter("agent", **kw)
+
+
+def make_dispatcher(api=None, *, greeter=True, actor_rules=ACTOR_RULES, classes=CLASSES, primary=None,
+                    clients=None, **kw):
+    """Диспетчер исполнителя «agent» с образцовым модулем `items`; основные
+    классы по умолчанию — все классы образца."""
     api = api if api is not None else ItemsApi()
-    g = hello.Greeter("agent", caps=CAPS) if greeter is True else (greeter or None)
-    d = Dispatcher(classes=classes, greeter=g, actor_rules=actor_rules, **kw)
-    d.add("items", api)
+    g = make_greeter() if greeter is True else (greeter or None)
+    d = Dispatcher(classes=classes, primary=classes if primary is None else primary, greeter=g,
+                   actor_rules=actor_rules, **kw)
+    d.add("items", api, clients=clients)
     return d, api
 
 
@@ -384,7 +399,7 @@ async def open_side(kind, dispatcher, *, client="bot", part="bot"):
         return
     with sock_dir() as d:
         path = os.path.join(d, "a.sock")
-        server = UnixServer(path, dispatcher, part="agent", classify=lambda cred: client)
+        server = UnixServer(path, dispatcher, part="agent", classify=lambda cred: client, shares=SHARES)
         await server.start()
         peer, task = await connect_unix(path, part=part)
         try:
@@ -399,3 +414,82 @@ async def open_side(kind, dispatcher, *, client="bot", part="bot"):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             await server.close()
+
+
+# ── сырой сосед: сокет без нашего транспорта ─────────────────────────────────
+def raw_send(sock, wire, fds=()):
+    """Одна строка провода (или сырые байты) с приложенными дескрипторами."""
+    line = wire if isinstance(wire, bytes) else (json.dumps(wire, ensure_ascii=False) + "\n").encode()
+    if fds:
+        sent = socket.send_fds(sock, [line], list(fds))
+        sock.sendall(line[sent:])
+    else:
+        sock.sendall(line)
+
+
+def raw_recv(sock, buf, fds_out=None):
+    """Следующая строка от соседа; пришедшие дескрипторы — в `fds_out`."""
+    while b"\n" not in buf:
+        chunk, fds, _f, _a = socket.recv_fds(sock, 65536, 64)
+        if fds_out is not None:
+            fds_out.extend(fds)
+        else:
+            for fd in fds:
+                os.close(fd)
+        if not chunk:
+            raise EOFError
+        buf += chunk
+    line, _, rest = bytes(buf).partition(b"\n")
+    buf[:] = rest
+    return json.loads(line)
+
+
+def drain(fd, timeout=2.0):
+    """Всё из читающего конца до EOF; EOF не пришёл за `timeout` — где-то остался
+    открытый пишущий конец: прочитанное с пометкой `<open>`."""
+    out = b""
+    end = time.monotonic() + timeout
+    while True:
+        left = end - time.monotonic()
+        if left <= 0 or not select.select([fd], [], [], left)[0]:
+            return out + b"<open>"
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            return out
+        out += chunk
+
+
+def welcome_wire(part="agent"):
+    return {"v": hello.version(), "build": hello.fingerprint(), "part": part, "caps": []}
+
+
+class RawServer:
+    """Слушатель в своём потоке: принимает одно соединение и отдаёт его `handler(conn)`.
+    Для сценариев, где сосед ведёт себя не как наш транспорт."""
+
+    def __init__(self, path, handler):
+        self.path = path
+        self.handler = handler
+        self.error = None
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(path)
+        self.sock.listen(4)
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        try:
+            conn, _ = self.sock.accept()
+        except OSError:
+            return
+        conn.settimeout(10)
+        try:
+            self.handler(conn)
+        except Exception as e:  # noqa: BLE001 — сценарий сам решает, что считать ошибкой
+            self.error = e
+        finally:
+            conn.close()
+
+    def close(self):
+        self.sock.close()
+        self.thread.join(5)
