@@ -1,9 +1,9 @@
 """Точка входа пакета: `python -m awgbot`.
 
 Без аргумента — прежний старт: тонкая обёртка над awgbot.runtime.main.main(),
-вся сборка и запуск там. С именем части (`core`, `agent`, `bot`) — запуск
-этой части отдельным процессом; пока части не собраны, такой запуск
-отказывает с кодом 2 и ничего не трогает.
+вся сборка и запуск там. С именем части — запуск этой части отдельным
+процессом: `core` — процесс, владеющий хостом (awgbot/core/main.py); `agent` и
+`bot` ещё не собраны — такой запуск отказывает с кодом 2 и ничего не трогает.
 """
 import asyncio
 import sys
@@ -25,6 +25,9 @@ def _part(argv: list[str]) -> str | None:
 
 if __name__ == "__main__":
     part = _part(sys.argv)
+    if part == "core":
+        from awgbot.core.main import main as core_main       # прежний рантайм, его env и конфигурация не читаются
+        sys.exit(core_main())
     if part is not None:
         print(f"[awg-bot] часть {part} отдельным процессом в этой версии не запускается", file=sys.stderr)
         sys.exit(2)

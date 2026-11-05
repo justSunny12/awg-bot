@@ -1,0 +1,114 @@
+"""main.py — процесс core: `python -m awgbot core`.
+
+Где что лежит, говорит юнит окружением — конфигурацию остальных частей core
+не читает:
+    AWG_CORE_SOCK       сокет команд                 /run/awg-core/core.sock
+    AWG_CORE_STATE      каталог состояния core       /var/lib/awg-core
+    AWG_CORE_SCRIPTS    каталог скриптов поставки    /opt/awg-bot/install/
+    AWG_CORE_AGENT_UID  пользователь агента          0 (пока прежний процесс работает от root)
+    AWG_CORE_SOCK_GID   группа файла сокета          группа процесса
+
+Порядок старта: отпечаток поставки (до всего — по нему сверяется привет),
+каталог принятого состояния, сокет. Остановка по SIGTERM и SIGINT: приём
+закрыт, начатые команды дожидаются своего срока.
+
+Коды выхода: 0 — остановлен по сигналу; 1 — не поднялся (причина строкой в
+журнале); 2 — окружение задано неверно.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import signal
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping
+
+from awgbot.common import log as reqlog
+from awgbot.core import server
+from awgbot.core.desired import Desired
+from awgbot.core.os.host import LinuxHost
+from awgbot.proto import hello
+from awgbot.proto.transport.local import UnixServer
+
+log = logging.getLogger("awgbot.core")
+
+
+@dataclass(frozen=True)
+class Settings:
+    sock: str
+    state: Path
+    scripts: str
+    agent_uid: int
+    sock_gid: int | None
+
+
+def settings(env: Mapping[str, str]) -> Settings:
+    """Окружение юнита → настройки процесса; негодное значение — `ValueError`."""
+    def path(key: str, default: str) -> str:
+        value = env.get(key, default)
+        if not value.startswith("/") or os.path.normpath(value) != value.rstrip("/") or "\0" in value:
+            raise ValueError(f"{key}: нужен полный путь, а не {value!r}")
+        return value
+
+    def number(key: str, default: int | None) -> int | None:
+        raw = env.get(key)
+        if raw is None:
+            return default
+        if not (raw.isascii() and raw.isdigit()) or len(raw) > 10:
+            raise ValueError(f"{key}: нужно число, а не {raw!r}")
+        return int(raw)
+
+    scripts = path("AWG_CORE_SCRIPTS", "/opt/awg-bot/install/")
+    uid = number("AWG_CORE_AGENT_UID", 0)
+    assert uid is not None
+    return Settings(sock=path("AWG_CORE_SOCK", "/run/awg-core/core.sock"),
+                    state=Path(path("AWG_CORE_STATE", "/var/lib/awg-core")),
+                    scripts=scripts if scripts.endswith("/") else scripts + "/",
+                    agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID", None))
+
+
+async def serve(conf: Settings, stop: asyncio.Event) -> None:
+    """Поднять core и держать до `stop`."""
+    await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
+    desired = Desired(conf.state / "desired")
+    desired.open()
+    host = LinuxHost(scripts=(conf.scripts,))
+    listener = UnixServer(conf.sock, server.dispatcher(host), part="core",
+                          classify=server.classify(conf.agent_uid), shares=server.SHARES,
+                          mode=0o660, group=conf.sock_gid)
+    await listener.start()
+    log.info("core слушает %s", conf.sock)
+    try:
+        await stop.wait()
+    finally:
+        await listener.close()
+        log.info("core остановлен")
+
+
+async def _run(conf: Settings) -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    await serve(conf, stop)
+
+
+def main() -> int:
+    handler = logging.StreamHandler(sys.stderr)
+    handler.addFilter(reqlog.RequestFilter())
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s%(req)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
+    try:
+        conf = settings(os.environ)
+    except ValueError as e:
+        print(f"[awg-core] {e}", file=sys.stderr)
+        return 2
+    try:
+        asyncio.run(_run(conf))
+    except OSError as e:
+        print(f"[awg-core] не поднялся: {e}", file=sys.stderr)
+        return 1
+    return 0

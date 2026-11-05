@@ -89,7 +89,7 @@ def test_part_name_is_read_from_the_first_argument():
     assert _part(["x", "что-то"]) is None, "не часть — прежний старт, а не отказ"
 
 
-@pytest.mark.parametrize("part", ["core", "agent", "bot"])
+@pytest.mark.parametrize("part", ["agent", "bot"])             # core — уже процесс: его старт проверяют тесты core
 def test_running_a_part_refuses_with_code_2_and_touches_nothing(tmp_path, part):
     cwd, home = tmp_path / "cwd", tmp_path / "home"
     cwd.mkdir()
