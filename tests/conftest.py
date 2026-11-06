@@ -963,6 +963,26 @@ def _names_resolve_at_once(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def core_inproc():
+    """Core для прежнего кода — в том же процессе, над подставным хостом
+    (tests/corekit.py, `LocalCore`). Без него `awgbot.infra.coreclient` пошёл бы
+    на сокет `/run/awg-core/core.sock`: на машине разработки его нет, и каждый
+    вызов блокировок ждал бы свой срок, пережидая «перезапуск» core; на хосте,
+    где core стоит, тест ставил бы блокировки в настоящее ядро. Для всех тестов,
+    а не по запросу: блокировки доходят до core из сервисов (сверка блокировок
+    после перезапуска), которые зовут сотни тестов, не зная об этом. Core
+    собирается при первом вызове — тест, который его не зовёт, ничего не
+    платит. Тест получает объект по имени фикстуры: `.kernel` — ядро,
+    `.core` — собранный core, `.calls` — вызванные операции."""
+    from awgbot.infra import coreclient
+    from tests.corekit import LocalCore
+    local = LocalCore()
+    coreclient.use(local)
+    yield local
+    coreclient.use(None)
+
+
+@pytest.fixture(autouse=True)
 def _no_telegram_network(monkeypatch):
     from aiogram.client.session.aiohttp import AiohttpSession
     from aiogram.exceptions import TelegramNetworkError

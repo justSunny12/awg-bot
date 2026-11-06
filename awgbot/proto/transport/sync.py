@@ -32,9 +32,19 @@ class _Own(Exception):
         self.error: Final = error
 
 
+class _Unsent(OSError):
+    """Строка запроса не ушла: сосед её не исполнял, повтор безопасен и для действия."""
+
+
 class SyncClient:
     """Синхронный клиент локального сокета: один вызов за раз, соединение и
-    привет — при первом вызове и заново после обрыва."""
+    привет — при первом вызове и заново после обрыва.
+
+    Отказ `unavailable` с `why: connect` (сосед не принял соединение или привет)
+    и `why: unsent` (соединение оборвалось до того, как запрос ушёл целиком —
+    сосед перезапустился, пока оно простаивало) значит одно: запрос не
+    исполнялся. Неполную строку сосед не разбирает, так что повторить можно и
+    действие. Обрыв после отправки — `why: io`: исход неизвестен."""
 
     def __init__(self, path: str, *, part: str, via: str, role: str = "", adapter: str = "") -> None:
         """`via` — имя части исполнителя на том конце (`core`, `agent`): оно стоит в отказах."""
@@ -75,6 +85,10 @@ class SyncClient:
             if self._sock is None:
                 self._connect()
             return run()
+        except _Unsent as e:
+            self._drop()
+            raise RemoteError("unavailable", {"op": clip(label), "why": "unsent", "os": str(e)[:120]},
+                              via=self._via) from None
         except (OSError, EOFError) as e:
             self._drop()
             name = "timeout" if isinstance(e, TimeoutError) else "unavailable"
@@ -112,10 +126,15 @@ class SyncClient:
         sock = self._sock
         assert sock is not None
         sock.settimeout(_left(deadline))
-        if fds:
-            sent = socket.send_fds(sock, [line], list(fds))
-            line = line[sent:]
-        sock.sendall(line)
+        try:
+            if fds:
+                sent = socket.send_fds(sock, [line], list(fds))
+                line = line[sent:]
+            sock.sendall(line)
+        except TimeoutError:
+            raise                                                # сосед есть, но не читает: это срок, а не отсутствие
+        except OSError as e:
+            raise _Unsent(str(e)) from None
 
     def _call(self, method: str, params: Mapping[str, Any] | None, actor: str | None, idem: str | None,
               dl: int | None, fds: Sequence[int]) -> Result:

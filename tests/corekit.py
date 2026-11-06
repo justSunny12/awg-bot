@@ -15,6 +15,10 @@
     host.on(("nft", "-j", "list"), Done(0, '{"nftables": []}', ""))
     host.on(("nft", "-f"), ApiError("failed", {"cmd": "nft", "code": 1, "tail": "syntax"}))
     host.on(("nft",), lambda argv, stdin: Done(0, "", ""))
+
+Здесь же `Kernel` — набор блокировок nft и цепочка FORWARD iptables в памяти
+за подставным хостом, и `LocalCore` — core в том же процессе для прежнего
+кода (`awgbot.infra.coreclient`); его ставит каждому тесту `tests/conftest.py`.
 """
 from __future__ import annotations
 
@@ -144,3 +148,112 @@ def core_over(host, root=None):
     desired = Desired(Path(root))
     desired.open()
     return server.build(host, desired)
+
+
+# ── ядро хоста для блокировок ────────────────────────────────────────────────
+NFT_LOAD = ("nft", "-f", "-")
+NFT_LIST = ("nft", "-j", "list", "set", "inet", "awg_bot_drop", "blocked4")
+IPT_LIST = ("iptables", "-w", "5", "-S", "FORWARD")
+IPT_DEL = ("iptables", "-w", "5", "-D", "FORWARD")
+
+
+def legacy_rule(addr):
+    """Прежнее правило блокировки так, как его печатает `iptables -S`."""
+    return f"-A FORWARD -s {addr}/32 -j DROP"
+
+
+class Kernel:
+    """Ядро хоста за подставным хостом: набор блокировок nft и цепочка FORWARD
+    iptables. `nft -f -` ставит набор из строки `elements = { … }` текста,
+    `nft -j list set` показывает его (таблицы нет — код 1, как у настоящего);
+    `iptables -S FORWARD` печатает цепочку, `-D` снимает ровно совпавшее
+    правило (нет такого — код 1).
+
+    `legacy` — адреса прежних правил `-s адрес/32 -j DROP`, `forward` — строки
+    цепочки как есть (чужие правила иной формы)."""
+
+    def __init__(self, host=None, *, legacy=(), forward=(), blocked=None):
+        self.forward = [*forward, *(legacy_rule(a) for a in legacy)]
+        self.set = blocked                         # None — таблицы нет
+        if host is not None:
+            self.wire(host)
+
+    def wire(self, host):
+        host.on(NFT_LOAD, self.nft_load)
+        host.on(("nft", "-j", "list", "set"), self.nft_list)
+        host.on(IPT_LIST, self.ipt_list)
+        host.on(IPT_DEL, self.ipt_del)
+        return self
+
+    def legacy(self):
+        """Адреса прежних правил, что ещё стоят (с дублями, по порядку)."""
+        import re
+        return [m.group(1) for m in (re.fullmatch(r"-A FORWARD -s (\S+)/32 -j DROP", r) for r in self.forward) if m]
+
+    def nft_load(self, argv, stdin):
+        found = [ln.strip() for ln in stdin.decode("ascii").splitlines() if ln.strip().startswith("elements = {")]
+        self.set = found[0][len("elements = {"):-1].strip().split(", ") if found else []
+        return Done(0, "", "")
+
+    def nft_list(self, argv, stdin):
+        import json
+        if self.set is None:
+            return Done(1, "", "Error: No such file or directory")
+        item = {"family": "inet", "name": "blocked4", "table": "awg_bot_drop", "type": "ipv4_addr"}
+        if self.set:
+            item["elem"] = list(self.set)
+        return Done(0, json.dumps({"nftables": [{"metainfo": {"json_schema_version": 1}}, {"set": item}]}), "")
+
+    def ipt_list(self, argv, stdin):
+        return Done(0, "\n".join(["-P FORWARD ACCEPT", *self.forward]) + "\n", "")
+
+    def ipt_del(self, argv, stdin):
+        rule = "-A FORWARD " + " ".join(argv[5:])
+        if rule in self.forward:
+            self.forward.remove(rule)
+            return Done(0, "", "")
+        return Done(1, "", "iptables: Bad rule (does a matching rule exist in that chain?).")
+
+
+class LocalCore:
+    """Core в том же процессе для прежнего кода, который зовёт его через
+    `awgbot.infra.coreclient` (`coreclient.use(LocalCore())`).
+
+    Собирается при первом вызове — тест, который core не зовёт, ничего не
+    платит. Над подставным хостом и ядром `kernel`; клиент класса `agent`,
+    как у прежнего процесса на хосте. `calls` — имена вызванных операций."""
+
+    def __init__(self, *, legacy=(), root=None):
+        import threading
+        self.host = FakeHost()
+        self.kernel = Kernel(self.host, legacy=legacy)
+        self.calls = []
+        self._root = root
+        self._built = None
+        self._link = None
+        self._lock = threading.Lock()
+
+    @property
+    def via(self):
+        return "core"
+
+    @property
+    def core(self):
+        """Собранный core (`restore`, `check`, `dispatcher`)."""
+        self._ensure()
+        return self._built
+
+    def _ensure(self):
+        from awgbot.proto.transport.inproc import InProc
+        with self._lock:
+            if self._link is None:
+                self._built = core_over(self.host, self._root)
+                link = InProc(self._built.dispatcher, client="agent", part="agent", via="core")
+                link.hello()
+                self._link = link
+            return self._link
+
+    def call(self, method, params=None, *, actor=None, idem=None, dl=None, fds=()):
+        link = self._ensure()
+        self.calls.append(method)
+        return link.call(method, params, actor=actor, idem=idem, dl=dl, fds=fds)

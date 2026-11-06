@@ -1,0 +1,64 @@
+"""coreclient.py — прежний процесс зовёт core.
+
+Что слой `infra` раньше делал на хосте сам, по мере переезда исполняет core;
+сюда сходятся вызовы к нему. Соединений несколько — вызовы идут из потоков
+домена; перезапуск core (обновление) вызов пережидает, а без core дольше
+нескольких секунд — отказывает сразу (`proto/transport/patient.py`).
+
+Где сокет, говорит то же окружение, что и самому core (`AWG_CORE_SOCK`), по
+умолчанию — путь из его юнита.
+"""
+from __future__ import annotations
+
+import os
+import threading
+from typing import Any, Final, TypeVar, cast
+
+from awgbot.core.fw import api as fw_api
+from awgbot.proto.client import remote
+from awgbot.proto.transport.base import Caller
+from awgbot.proto.transport.patient import Patient
+from awgbot.proto.transport.pool import Pool
+from awgbot.proto.transport.sync import SyncClient
+
+T = TypeVar("T")
+
+SOCK_ENV: Final = "AWG_CORE_SOCK"
+SOCK_DEFAULT: Final = "/run/awg-core/core.sock"
+CONNECTIONS: Final = 4                   # меньше доли класса `agent` у core: место остаётся терминалу и повторам
+
+_lock = threading.Lock()
+_caller: Caller | None = None
+_stubs: dict[str, Any] = {}
+
+
+def caller() -> Caller:
+    """Вызывающая сторона к core — одна на процесс, собирается при первом вызове."""
+    global _caller
+    with _lock:
+        if _caller is None:
+            path = os.environ.get(SOCK_ENV, SOCK_DEFAULT)
+            _caller = Patient(Pool(lambda: SyncClient(path, part="agent", via="core"), CONNECTIONS, via="core"))
+        return _caller
+
+
+def use(other: Caller | None) -> None:
+    """Подставить вызывающую сторону (тесты — core в том же процессе); `None` —
+    вернуть настоящую."""
+    global _caller
+    with _lock:
+        _caller = other
+        _stubs.clear()
+
+
+def _stub(module: str, api: type[T]) -> T:
+    link = caller()
+    with _lock:
+        if module not in _stubs:
+            _stubs[module] = remote(api, module, link)
+        return cast(T, _stubs[module])
+
+
+def fw() -> fw_api.Api:
+    """Файервол хоста: блокировки устройств."""
+    return _stub("fw", fw_api.Api)

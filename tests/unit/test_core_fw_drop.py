@@ -150,12 +150,14 @@ def test_empty_list_text_byte_for_byte():
 
 
 def test_first_put_is_one_nft_command_with_the_whole_table_on_stdin(core):
+    """Первая команда: чтение прежних правил (принимать нечего), одна операция
+    nft с таблицей целиком, затем уборка."""
     host, _, _, stub = core
     got = stub.drop_put(("10.8.1.7",), 1)
     assert got == Applied(True, 1), got
-    assert host.commands()[0] == NFT_LOAD, host.commands()
+    assert host.commands() == [IPT_LIST, NFT_LOAD, IPT_LIST], host.commands()
     assert [c for c in host.commands() if c[0] == "nft"] == [NFT_LOAD], "набор ставится не одной операцией"
-    ev = host.events[0]
+    ev = next(e for e in host.events if e.argv == NFT_LOAD)
     assert ev.stdin == (b"add table inet awg_bot_drop\n"
                         b"delete table inet awg_bot_drop\n"
                         b"table inet awg_bot_drop {\n"
@@ -375,6 +377,19 @@ def test_live_other_nft_error_is_failed_with_code(core):
 
 
 # ── уборка прежних правил iptables ───────────────────────────────────────────
+@pytest.fixture
+def held(tmp_path):
+    """Core, у которого принятый список уже есть с прошлой жизни процесса
+    (поколение 1, адрес 10.8.1.1): прежние правила он не принимает, а только
+    снимает уборкой после набора."""
+    _accepted(tmp_path, ["10.8.1.1"], gen=1)
+    return _again(tmp_path)
+
+
+def _dels(host):
+    return [c for c in _ipt(host) if c[3] == "-D"]
+
+
 LEGACY = ["-A FORWARD -s 10.8.1.7/32 -j DROP",
           "-A FORWARD -s 10.8.1.8/32 -j DROP",
           "-A FORWARD -s 10.8.1.7/32 -j DROP"]                  # дубль
@@ -387,12 +402,12 @@ FOREIGN = ["-A FORWARD -s 10.9.0.0/24 -j DROP",
            "-A FORWARD -d 10.8.1.7/32 -j DROP"]
 
 
-def test_sweep_removes_only_legacy_drop_rules_after_the_set(core):
+def test_sweep_removes_only_legacy_drop_rules_after_the_set(held):
     """После набора — `iptables -S FORWARD` и снятие правил ровно формы
     `-s адрес/32 -j DROP` вместе с дублями; чужие правила остаются."""
-    host, kernel, _, stub = core
+    host, kernel, _, stub = held
     kernel.forward = [*LEGACY[:1], *FOREIGN[:3], *LEGACY[1:], *FOREIGN[3:]]
-    stub.drop_put(("10.8.1.20",), 1)
+    stub.drop_put(("10.8.1.20",), 2)
     assert kernel.forward == FOREIGN, f"остались/сняты не те правила: {kernel.forward}"
     cmds = host.commands()
     assert cmds[0] == NFT_LOAD and cmds[1] == IPT_LIST, f"порядок: сначала набор, потом уборка: {cmds}"
@@ -400,78 +415,84 @@ def test_sweep_removes_only_legacy_drop_rules_after_the_set(core):
                               _ipt_del("10.8.1.8"), _ipt_del("10.8.1.8")], _ipt(host)
 
 
-def test_sweep_runs_after_nft_by_the_event_log(core):
-    host, kernel, _, stub = core
+def test_sweep_runs_after_nft_by_the_event_log(held):
+    host, kernel, _, stub = held
     kernel.forward = list(LEGACY)
-    stub.drop_put(("10.8.1.7",), 1)
+    stub.drop_put(("10.8.1.7",), 2)
     first_ipt = next(i for i, c in enumerate(host.commands()) if c[0] == "iptables")
     first_nft = host.commands().index(NFT_LOAD)
     assert first_nft < first_ipt, f"уборка раньше набора — окно без блокировок: {host.commands()}"
 
 
 def test_sweep_leaves_policy_and_foreign_rules_alone(core):
+    """Чужие правила иной формы не принимаются и не снимаются: два чтения
+    цепочки (принятие и уборка) — и ни одного удаления."""
     host, kernel, _, stub = core
     kernel.forward = list(FOREIGN)
-    stub.drop_put(("10.8.1.7",), 1)
+    assert stub.drop_put(("10.8.1.7",), 1) == Applied(True, 1), "чужие правила приняты исходным списком"
     assert kernel.forward == FOREIGN
-    assert _ipt(host) == [IPT_LIST], f"уборка трогала чужие правила: {_ipt(host)}"
+    assert _ipt(host) == [IPT_LIST, IPT_LIST], f"уборка трогала чужие правила: {_ipt(host)}"
 
 
-def test_sweep_gives_up_after_32_deletions_of_one_address(core):
+def test_sweep_gives_up_after_32_deletions_of_one_address(held):
     """Правило, которое «снимается» без конца, — не больше 32 попыток, и уборка
     идёт дальше к следующему адресу."""
-    host, kernel, _, stub = core
+    host, kernel, _, stub = held
     kernel.forward = ["-A FORWARD -s 10.8.1.7/32 -j DROP", "-A FORWARD -s 10.8.1.8/32 -j DROP"]
     host.on(("iptables", "-w", "5", "-D", "FORWARD", "-s", "10.8.1.7/32"), Done(0, "", ""))
-    stub.drop_put(("10.8.1.20",), 1)
+    stub.drop_put(("10.8.1.20",), 2)
     dels = _ipt(host)[1:]
     assert dels.count(_ipt_del("10.8.1.7")) == 32, len(dels)
     assert dels[-2:] == [_ipt_del("10.8.1.8")] * 2, dels[-3:]
 
 
-def test_sweep_happens_once_per_object(core):
-    host, kernel, _, stub = core
+def test_sweep_happens_once_per_object(held):
+    host, kernel, _, stub = held
     kernel.forward = list(LEGACY)
-    stub.drop_put(("10.8.1.7",), 1)
+    stub.drop_put(("10.8.1.7",), 2)
     kernel.forward = ["-A FORWARD -s 10.8.1.30/32 -j DROP"]
-    stub.drop_put(("10.8.1.8",), 2)
+    stub.drop_put(("10.8.1.8",), 3)
     assert _ipt(host).count(IPT_LIST) == 1, _ipt(host)
     assert kernel.forward == ["-A FORWARD -s 10.8.1.30/32 -j DROP"]
 
 
 def test_missing_iptables_is_quiet_and_not_retried(core, caplog):
+    """iptables нет: принимать нечего (чтение для принятия — одно), снимать
+    нечего (чтение для уборки — одно), команды идут, и больше его не зовут."""
     host, _, _, stub = core
     for prefix in (IPT_LIST, ("iptables", "-w", "5", "-D", "FORWARD")):     # правила ядра длиннее — перекрыть их
         host.on(prefix, ApiError("unavailable", {"cmd": "iptables"}))
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
         assert stub.drop_put(("10.8.1.7",), 1) == Applied(True, 1)
         stub.drop_put(("10.8.1.8",), 2)
-    assert _ipt(host) == [IPT_LIST], f"iptables нет — а уборка пробует снова: {_ipt(host)}"
+    assert _ipt(host) == [IPT_LIST, IPT_LIST], f"iptables нет — а уборка пробует снова: {_ipt(host)}"
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == [], caplog.text
 
 
-def test_locked_iptables_warns_succeeds_and_retries_on_next_put(core, caplog):
-    host, kernel, _, stub = core
+def test_locked_iptables_warns_succeeds_and_retries_on_next_put(held, caplog):
+    """Принятый список есть — отказ уборки команду не срывает: предупреждение,
+    и уборка повторяется после следующей команды."""
+    host, kernel, _, stub = held
     kernel.forward = list(LEGACY)
     host.on(IPT_LIST, Done(4, "", "Another app is currently holding the xtables lock"))
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
-        assert stub.drop_put(("10.8.1.7",), 1) == Applied(True, 1), "отказ уборки сорвал команду"
+        assert stub.drop_put(("10.8.1.7",), 2) == Applied(True, 2), "отказ уборки сорвал команду"
     warn = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warn) == 1 and "iptables" in warn[0].getMessage(), caplog.text
-    assert stub.drop_get() == DropImage(1, ("10.8.1.7",))
+    assert stub.drop_get() == DropImage(2, ("10.8.1.7",))
     host.on(IPT_LIST, kernel._ipt_list)
-    stub.drop_put(("10.8.1.8",), 2)
+    stub.drop_put(("10.8.1.8",), 3)
     assert _ipt(host).count(IPT_LIST) == 2, f"уборка после отказа не повторилась: {_ipt(host)}"
     assert kernel.forward == [], kernel.forward
 
 
-def test_locked_iptables_then_same_list_still_retries(core):
-    host, kernel, _, stub = core
+def test_locked_iptables_then_same_list_still_retries(held):
+    host, kernel, _, stub = held
     kernel.forward = list(LEGACY)
     host.on(IPT_LIST, Done(4, "", "Another app is currently holding the xtables lock"))
-    stub.drop_put(("10.8.1.7",), 1)
+    stub.drop_put(("10.8.1.7",), 2)
     host.on(IPT_LIST, kernel._ipt_list)
-    assert stub.drop_put(("10.8.1.7",), 1) == Applied(False, 1)
+    assert stub.drop_put(("10.8.1.7",), 2) == Applied(False, 2)
     assert kernel.forward == [], "тот же список не повторил уборку после отказа"
 
 
@@ -488,25 +509,28 @@ def test_sweep_runs_on_unchanged_list_after_restart(tmp_path):
 
 
 def test_nft_failure_means_no_sweep(core):
-    """Набор не встал — прежние правила iptables обязаны остаться."""
+    """Набор не встал — ни принятием прежних правил, ни командой: прежние
+    правила iptables обязаны остаться, а принятого списка — не появиться."""
     host, kernel, _, stub = core
     kernel.forward = list(LEGACY)
     host.on(NFT_LOAD, Done(1, "", "Error: syntax"))
-    with pytest.raises(RemoteError):
+    with pytest.raises(RemoteError) as ei:
         stub.drop_put(("10.8.1.7",), 1)
-    assert _ipt(host) == [], f"уборка при не вставшем наборе: {_ipt(host)}"
+    assert ei.value.name == "failed" and ei.value.data.get("cmd") == "nft", ei.value
+    assert _dels(host) == [], f"уборка при не вставшем наборе: {_ipt(host)}"
     assert kernel.forward == LEGACY
+    assert stub.drop_get() == DropImage(0, ()), "не вставший набор принятия записан принятым"
 
 
-def test_stale_means_no_sweep(core):
-    host, kernel, _, stub = core
-    host.on(IPT_LIST, ApiError("failed", {"cmd": "iptables", "code": 4, "tail": "lock"}))
-    stub.drop_put(("10.8.1.7",), 5)
-    host.on(IPT_LIST, kernel._ipt_list)
+def test_stale_means_no_sweep(tmp_path):
+    _accepted(tmp_path, ["10.8.1.7"], gen=5)
+    host, kernel, _, stub = _again(tmp_path)
     kernel.forward = list(LEGACY)
-    with pytest.raises(RemoteError):
+    with pytest.raises(RemoteError) as ei:
         stub.drop_put(("10.8.1.8",), 4)
+    assert ei.value.name == "stale", ei.value
     assert kernel.forward == LEGACY, "устаревшая команда сняла прежние правила"
+    assert _ipt(host) == [], f"устаревшая команда дошла до iptables: {_ipt(host)}"
 
 
 # ── restore и check ──────────────────────────────────────────────────────────
@@ -540,10 +564,17 @@ def test_restore_of_empty_accepted_list_installs_an_empty_set(tmp_path):
     assert _loads(host2) == [EMPTY_TEXT]
 
 
-def test_restore_without_accepted_list_runs_nothing(tmp_path):
+def test_restore_without_accepted_list_and_legacy_rules_only_reads_them(tmp_path):
+    """Принятого нет и прежних правил нет: одно чтение цепочки — и ни набора,
+    ни записи принятого, ни уборки."""
     host = FakeHost()
-    _drop(tmp_path, host).restore()
-    assert host.events == [], host.commands()
+    kernel = _Kernel(host)
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert host.commands() == [IPT_LIST], host.commands()
+    assert kernel.blocked is None, "пустой набор поставлен без команды"
+    assert d.get() == DropImage(0, ())
+    assert list(tmp_path.iterdir()) == [], "принятое записано без команды"
 
 
 def test_restore_failure_raises_and_leaves_legacy_rules(tmp_path):
@@ -590,11 +621,16 @@ def test_check_reinstalls_the_accepted_list_when_the_kernel_drifted(tmp_path, ca
     assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1, caplog.text
 
 
-def test_check_without_accepted_list_runs_nothing(tmp_path):
+def test_check_without_accepted_list_and_legacy_rules_only_reads_them_once(tmp_path):
+    """Такт без принятого и без прежних правил — одно чтение цепочки на жизнь
+    процесса; ядро (чей-то набор в таблице) не трогается."""
     host = FakeHost()
-    _Kernel(host, blocked=["10.8.1.7"])
-    _drop(tmp_path, host).check()
-    assert host.events == [], host.commands()
+    kernel = _Kernel(host, blocked=["10.8.1.7"])
+    d = _drop(tmp_path, host)
+    d.check()
+    d.check()
+    assert host.commands() == [IPT_LIST], host.commands()
+    assert kernel.blocked == ["10.8.1.7"]
 
 
 def test_check_racing_a_put_does_not_bring_back_the_older_list(tmp_path):
@@ -629,6 +665,219 @@ def test_check_racing_a_put_does_not_bring_back_the_older_list(tmp_path):
         f"в ядре не то, что принято: {kernel.blocked}"
 
 
+# ── принятие прежних правил исходным списком ────────────────────────────────
+# Первый запуск после обновления: принятого списка нет, а заблокированные стоят
+# прежними правилами iptables. Не примет их core — первая команда с одним
+# адресом снимет уборкой правила всех остальных, и те пойдут в сеть, пока агент
+# не досверит список.
+def test_restore_adopts_legacy_rules_as_generation_one_before_sweeping(tmp_path):
+    """Старт без принятого списка: адреса прежних правил (дубль — один раз)
+    становятся поколением 1, ставятся набором, и только потом правила
+    снимаются; чужие правила остаются. Принятое переживает перезапуск."""
+    host = FakeHost()
+    kernel = _Kernel(host, forward=[*LEGACY[:1], *FOREIGN[:3], *LEGACY[1:], *FOREIGN[3:]])
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert d.get() == DropImage(1, ("10.8.1.7", "10.8.1.8")), d.get()
+    assert kernel.blocked == ["10.8.1.7", "10.8.1.8"], kernel.blocked
+    assert _loads(host) == [_text("10.8.1.7", "10.8.1.8")], "набор принятия не тот или не один"
+    assert kernel.forward == FOREIGN, f"сняты не те правила: {kernel.forward}"
+    _, _, _, stub = _again(tmp_path)
+    assert stub.drop_get() == DropImage(1, ("10.8.1.7", "10.8.1.8")), "принятие не записано"
+
+
+def test_adoption_order_is_read_then_set_then_deletions(tmp_path):
+    """По журналу хоста: чтение цепочки → набор → удаления. Удаление раньше
+    набора — окно, когда прежде заблокированные ходят свободно."""
+    host = FakeHost()
+    _Kernel(host, forward=list(LEGACY))
+    _drop(tmp_path, host).restore()
+    cmds = host.commands()
+    first_del = next(i for i, c in enumerate(cmds) if c[:4] == ("iptables", "-w", "5", "-D"))
+    assert cmds[0] == IPT_LIST and cmds[1] == NFT_LOAD, cmds
+    assert cmds.index(NFT_LOAD) < first_del, f"удаления раньше набора: {cmds}"
+    assert [c for c in cmds if c == NFT_LOAD] == [NFT_LOAD], cmds
+
+
+def test_first_put_without_restore_adopts_and_is_stale_then_the_union_passes(core):
+    """Старт не принял (команда пришла первой): команда сама принимает прежние
+    правила, её поколение 1 при другом списке — `stale`, правила остаются на
+    месте. Клиент перечитывает список и отдаёт объединение поколением 2 — только
+    тогда прежние правила снимаются."""
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    with pytest.raises(RemoteError) as ei:
+        stub.drop_put(("10.8.1.20",), 1)
+    assert (ei.value.name, ei.value.data) == ("stale", {"gen": 1}), ei.value
+    assert stub.drop_get() == DropImage(1, ("10.8.1.7", "10.8.1.8")), stub.drop_get()
+    assert kernel.blocked == ["10.8.1.7", "10.8.1.8"], kernel.blocked
+    assert kernel.forward == LEGACY, "правила сняты при отказанной команде"
+    assert stub.drop_put(("10.8.1.7", "10.8.1.8", "10.8.1.20"), 2) == Applied(True, 2)
+    assert kernel.blocked == ["10.8.1.7", "10.8.1.8", "10.8.1.20"], kernel.blocked
+    assert kernel.forward == [], f"прежние правила не сняты после объединения: {kernel.forward}"
+
+
+def test_first_put_equal_to_legacy_rules_is_unchanged_and_sweeps(core):
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    assert stub.drop_put(("10.8.1.8", "10.8.1.7"), 1) == Applied(False, 1)
+    assert len(_loads(host)) == 1, "тот же список ушёл на хост второй раз"
+    assert kernel.forward == []
+
+
+def test_get_does_not_adopt_and_does_not_touch_the_host(core):
+    """Чтение принятого ничего не пишет и iptables не зовёт, даже когда
+    прежние правила стоят."""
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    assert stub.drop_get() == DropImage(0, ())
+    assert host.events == [], host.commands()
+
+
+def test_garbage_legacy_addresses_are_not_adopted(tmp_path):
+    host = FakeHost()
+    kernel = _Kernel(host, forward=["-A FORWARD -s 999.1.1.1/32 -j DROP", "-A FORWARD -s 10.8.1.7/32 -j DROP",
+                                    "-A FORWARD -s 10.8.1.300/32 -j DROP"])
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert d.get() == DropImage(1, ("10.8.1.7",)), d.get()
+    assert kernel.blocked == ["10.8.1.7"], kernel.blocked
+
+
+def test_only_garbage_legacy_addresses_mean_nothing_to_adopt(tmp_path):
+    host = FakeHost()
+    kernel = _Kernel(host, forward=["-A FORWARD -s 999.1.1.1/32 -j DROP"])
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert d.get() == DropImage(0, ())
+    assert kernel.blocked is None and _loads(host) == [], host.commands()
+
+
+def test_jump_to_a_chain_named_like_drop_is_not_adopted(tmp_path):
+    """Правило иной формы — переход в чужую цепочку `DROP_LOG` (та может и
+    пропускать, записав в журнал) — не прежняя блокировка бота: адрес из него
+    не должен попасть в набор, где пакеты отбрасываются всегда."""
+    host = FakeHost()
+    kernel = _Kernel(host, forward=["-A FORWARD -s 10.8.1.9/32 -j DROP_LOG", "-A FORWARD -s 10.8.1.7/32 -j DROP"])
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert d.get() == DropImage(1, ("10.8.1.7",)), f"чужое правило принято блокировкой: {d.get()}"
+    assert kernel.forward == ["-A FORWARD -s 10.8.1.9/32 -j DROP_LOG"], kernel.forward
+
+
+def test_failed_iptables_read_refuses_the_command_and_the_next_one_adopts(core):
+    """Цепочка не прочиталась (замок xtables): без исходного списка команда не
+    идёт — отказ `failed` с именем программы, хост не тронут, принятого нет.
+    Следующая команда читает снова и принимает."""
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    host.on(IPT_LIST, Done(4, "", "Another app is currently holding the xtables lock"))
+    with pytest.raises(RemoteError) as ei:
+        stub.drop_put(("10.8.1.20",), 1)
+    assert ei.value.name == "failed" and ei.value.data.get("cmd") == "iptables", ei.value
+    assert ei.value.data.get("code") == 4, ei.value.data
+    assert _loads(host) == [] and kernel.blocked is None, host.commands()
+    assert stub.drop_get() == DropImage(0, ())
+    assert kernel.forward == LEGACY
+    host.on(IPT_LIST, kernel._ipt_list)
+    with pytest.raises(RemoteError) as ei:
+        stub.drop_put(("10.8.1.20",), 1)
+    assert ei.value.name == "stale", ei.value
+    assert stub.drop_get() == DropImage(1, ("10.8.1.7", "10.8.1.8"))
+
+
+def test_restore_failing_to_read_raises_and_the_tick_adopts_later(tmp_path):
+    """Старт не прочитал цепочку — отказ наружу (процесс его переживает), а
+    такт пробует снова и принимает, как только чтение прошло."""
+    host = FakeHost()
+    kernel = _Kernel(host, forward=list(LEGACY))
+    host.on(IPT_LIST, Done(4, "", "lock"))
+    d = _drop(tmp_path, host)
+    with pytest.raises(ApiError) as ei:
+        d.restore()
+    assert ei.value.name == "failed", ei.value
+    with pytest.raises(ApiError):
+        d.check()                                               # всё ещё не читается — такт отказывает тем же
+    assert d.get() == DropImage(0, ()) and _loads(host) == []
+    host.on(IPT_LIST, kernel._ipt_list)
+    n = len(host.commands())
+    d.check()
+    assert host.commands()[n:] == [IPT_LIST, NFT_LOAD, NFT_LIST], host.commands()[n:]
+    assert d.get() == DropImage(1, ("10.8.1.7", "10.8.1.8"))
+    assert kernel.blocked == ["10.8.1.7", "10.8.1.8"]
+
+
+def test_unavailable_iptables_at_restore_means_nothing_to_adopt(tmp_path):
+    host = FakeHost()
+    _Kernel(host)
+    host.on(IPT_LIST, ApiError("unavailable", {"cmd": "iptables"}))
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert d.get() == DropImage(0, ())
+    assert _loads(host) == []
+
+
+def test_accepted_list_present_means_legacy_rules_are_only_swept(held):
+    """Принятый список уже есть: прежние правила в него не добавляются (иначе
+    разблокированный когда-то адрес снова закрылся бы), только снимаются."""
+    host, kernel, built, stub = held
+    kernel.forward = list(LEGACY)
+    built.restore()
+    assert stub.drop_get() == DropImage(1, ("10.8.1.1",)), stub.drop_get()
+    assert kernel.blocked == ["10.8.1.1"], kernel.blocked
+    assert kernel.forward == []
+    assert host.commands()[0] == NFT_LOAD, f"принятие читало цепочку при принятом списке: {host.commands()}"
+
+
+def test_accepted_list_present_put_does_not_adopt(held):
+    host, kernel, _, stub = held
+    kernel.forward = list(LEGACY)
+    assert stub.drop_put(("10.8.1.1", "10.8.1.20"), 2) == Applied(True, 2)
+    assert stub.drop_get() == DropImage(2, ("10.8.1.1", "10.8.1.20"))
+    assert host.commands()[0] == NFT_LOAD, host.commands()
+    assert kernel.forward == []
+
+
+def test_adoption_happens_once_per_object(core):
+    """Принимать нечего — и правила, появившиеся позже, этой жизнью процесса уже
+    не принимаются и не читаются ни командой, ни тактом."""
+    host, kernel, built, stub = core
+    stub.drop_put(("10.8.1.7",), 1)
+    assert _ipt(host) == [IPT_LIST, IPT_LIST], _ipt(host)
+    kernel.forward = ["-A FORWARD -s 10.8.1.30/32 -j DROP"]
+    stub.drop_put(("10.8.1.8",), 2)
+    assert _ipt(host) == [IPT_LIST, IPT_LIST], f"принятие повторилось: {_ipt(host)}"
+    assert stub.drop_get() == DropImage(2, ("10.8.1.8",))
+
+
+def test_concurrent_first_commands_adopt_once(core):
+    """Десять первых команд разом: цепочка читается для принятия один раз,
+    набор принятия ставится один раз, каждая команда получает `stale`."""
+    import threading
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    gate = threading.Barrier(10, timeout=5)
+    out = []
+
+    def one(i):
+        gate.wait()
+        try:
+            stub.drop_put((f"10.8.2.{i + 1}",), 1)
+            out.append("ok")
+        except RemoteError as e:
+            out.append(e.name)
+
+    ts = [threading.Thread(target=one, args=(i,), daemon=True) for i in range(10)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert not any(t.is_alive() for t in ts), "команды повисли"
+    assert out == ["stale"] * 10, out
+    assert _ipt(host) == [IPT_LIST], f"принятие не одно: {_ipt(host)}"
+    assert _loads(host) == [_text("10.8.1.7", "10.8.1.8")], _loads(host)
+
+
 # ── доступ ───────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("client", ["guest", "open", "cli"])
 @pytest.mark.parametrize("op, params", [("fw.drop_put", {"addrs": ["10.8.1.7"], "gen": 1}),
@@ -642,3 +891,154 @@ def test_fw_ops_do_not_exist_for_other_classes(tmp_path, client, op, params):
         ip.call(op, params)
     assert ei.value.name == "unknown_op" and ei.value.data.get("op") == op, ei.value
     assert host.events == [], f"класс {client} исполнил {op}"
+
+
+# ── прежние правила: только ровно своя форма ─────────────────────────────────
+# Прежнее правило бота — ровно `-A FORWARD -s адрес/32 -j DROP`. Строка, у
+# которой это только начало или которая отличается чем-то ещё, — чужое правило
+# файервола хоста: принять его адрес — заблокировать чужого навсегда (набор
+# отбрасывает всегда), снять его — сломать чужую настройку.
+OTHER_FORMS = [
+    '-A FORWARD -s 10.8.1.9/32 -m comment --comment "keep" -j DROP',
+    '-A FORWARD -s 10.8.1.9/32 -j DROP -m comment --comment "keep"',
+    "-A FORWARD -s 10.8.1.9/32 -i awg0 -j DROP",
+    "-A FORWARD -s 10.8.1.9/32 -o eth0 -j DROP",
+    "-A FORWARD -i awg0 -s 10.8.1.9/32 -j DROP",
+    "-A FORWARD -s 10.8.1.0/24 -j DROP",
+    "-A INPUT -s 10.8.1.9/32 -j DROP",
+    "-A FORWARD -s 10.8.1.9/32 -j DROPX",
+]
+
+
+@pytest.mark.parametrize("rule", OTHER_FORMS)
+def test_rule_of_another_form_is_neither_adopted_nor_swept(tmp_path, rule):
+    """Рядом с прежним правилом бота стоит чужое: принимается только адрес
+    своего, уборка снимает только своё — чужое остаётся строкой как была, и
+    `-D` с его адресом не зовётся."""
+    host = FakeHost()
+    kernel = _Kernel(host, forward=[rule, "-A FORWARD -s 10.8.1.7/32 -j DROP"])
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert d.get() == DropImage(1, ("10.8.1.7",)), f"чужое правило принято блокировкой: {d.get()}"
+    assert kernel.blocked == ["10.8.1.7"], kernel.blocked
+    assert kernel.forward == [rule], f"уборка тронула чужое правило или не сняла своё: {kernel.forward}"
+    stray = [c for c in _dels(host) if "10.8.1.9/32" in c or "10.8.1.0/32" in c]
+    assert stray == [], f"уборка пыталась снять чужое: {stray}"
+
+
+@pytest.mark.parametrize("rule", OTHER_FORMS)
+def test_only_rules_of_another_form_mean_nothing_to_adopt(tmp_path, rule):
+    """Чужие правила одни — принимать нечего: набор не ставится, принятого нет."""
+    host = FakeHost()
+    kernel = _Kernel(host, forward=[rule])
+    d = _drop(tmp_path, host)
+    d.restore()
+    assert d.get() == DropImage(0, ()), d.get()
+    assert kernel.blocked is None and _loads(host) == [], host.commands()
+    assert kernel.forward == [rule]
+
+
+# ── прежние правила не читаются: не вечно ───────────────────────────────────
+# iptables, который раз за разом не отдаёт цепочку (несовместимая таблица,
+# нет модуля ядра), блокировки в неё поставить тоже не мог. Без предела каждая
+# команда блокировок отказывала бы до перезапуска core — устройство нельзя было
+# бы ни заблокировать, ни разблокировать.
+_LOCKED = Done(4, "", "iptables v1.8.9 (legacy): can't initialize iptables table `filter'")
+
+
+def _errors(caplog):
+    return [r for r in caplog.records if r.levelno >= logging.ERROR and r.name == "awgbot.core"]
+
+
+def test_four_failed_reads_refuse_and_the_fifth_gives_up_and_lets_the_command_through(core, caplog):
+    """Четыре отказа чтения подряд — четыре отказанные команды, хост не тронут;
+    пятый — принимать считается нечего (одна строка уровня ERROR), команда
+    проходит со списком ровно из своих адресов. Прежние правила при этом не
+    сняты: уборка тоже не смогла прочитать цепочку."""
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    host.on(IPT_LIST, _LOCKED)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        for i in range(4):
+            with pytest.raises(RemoteError) as ei:
+                stub.drop_put(("10.8.1.20",), 1)
+            assert ei.value.name == "failed" and ei.value.data.get("cmd") == "iptables", (i, ei.value)
+        assert _loads(host) == [] and kernel.blocked is None, f"отказанная команда тронула ядро: {host.commands()}"
+        assert _errors(caplog) == [], f"сдался раньше пятого отказа: {caplog.text}"
+        assert stub.drop_put(("10.8.1.20",), 1) == Applied(True, 1), "пятый отказ не отпустил команду"
+    assert len(_errors(caplog)) == 1, caplog.text
+    assert "iptables" in _errors(caplog)[0].getMessage(), _errors(caplog)[0].getMessage()
+    assert stub.drop_get() == DropImage(1, ("10.8.1.20",)), "в список попали адреса, которых команда не несла"
+    assert kernel.blocked == ["10.8.1.20"], kernel.blocked
+    assert kernel.forward == LEGACY, "правила сняты, хотя цепочка не читалась"
+
+
+def test_failures_count_across_start_tick_and_commands(tmp_path, caplog):
+    """Отказы считаются по всем входам: старт, два такта и команда — четыре,
+    следующая команда — пятый, и она проходит. Отдельный счёт на каждый вход
+    растянул бы тупик в разы."""
+    host = FakeHost()
+    kernel = _Kernel(host, forward=list(LEGACY))
+    host.on(IPT_LIST, _LOCKED)
+    d = _drop(tmp_path, host)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        for step in (d.restore, d.check, d.check, lambda: d.put(("10.8.1.20",), 1)):
+            with pytest.raises(ApiError):
+                step()
+        assert d.put(("10.8.1.20",), 1) == Applied(True, 1)
+    assert len(_errors(caplog)) == 1, caplog.text
+    assert d.get() == DropImage(1, ("10.8.1.20",))
+    assert kernel.blocked == ["10.8.1.20"]
+
+
+def test_a_successful_read_whose_set_failed_resets_the_count(core, caplog):
+    """Счёт — отказов чтения ПОДРЯД: удачное чтение, за которым не встал набор
+    (`nft` отказал), его обнуляет — iptables цепочку отдаёт, сдаваться рано.
+    После него до сдачи снова пять отказов чтения, а не оставшиеся два."""
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    host.on(IPT_LIST, _LOCKED)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        for _ in range(3):                                  # отказы 1–3
+            with pytest.raises(RemoteError):
+                stub.drop_put(("10.8.1.20",), 1)
+        host.on(IPT_LIST, kernel._ipt_list)                 # чтение удалось…
+        host.on(NFT_LOAD, Done(1, "", "Error: Could not process rule"))   # …а набор принятия не встал
+        with pytest.raises(RemoteError) as ei:
+            stub.drop_put(("10.8.1.20",), 1)
+        assert ei.value.data.get("cmd") == "nft", ei.value
+        host.on(NFT_LOAD, kernel._load)
+        host.on(IPT_LIST, _LOCKED)
+        for _ in range(drop_mod.ADOPT_TRIES - 1):           # счёт начат заново: отказы 1–4
+            with pytest.raises(RemoteError):
+                stub.drop_put(("10.8.1.20",), 1)
+        assert not _errors(caplog), "сдались раньше пяти отказов подряд"
+        assert stub.drop_put(("10.8.1.20",), 1) == Applied(True, 1), "пятый отказ подряд не отпустил команду"
+    assert len(_errors(caplog)) == 1, caplog.text
+    assert stub.drop_get() == DropImage(1, ("10.8.1.20",)), stub.drop_get()
+
+
+def test_after_giving_up_the_sweep_keeps_trying_on_its_own(core):
+    """Сдача касается только принятия: уборка прежних правил пробует после
+    каждой команды, пока не прочитает цепочку, и тогда снимает их. Принятие
+    при этом не возвращается — прежние адреса в список не добавляются."""
+    host, kernel, _, stub = core
+    kernel.forward = [*LEGACY, *FOREIGN]
+    host.on(IPT_LIST, _LOCKED)
+    for _ in range(4):
+        with pytest.raises(RemoteError):
+            stub.drop_put(("10.8.1.20",), 1)
+    stub.drop_put(("10.8.1.20",), 1)
+    stub.drop_put(("10.8.1.20", "10.8.1.21"), 2)            # уборка снова не прочитала — команда прошла
+    assert kernel.forward == [*LEGACY, *FOREIGN]
+    host.on(IPT_LIST, kernel._ipt_list)
+    n = len(host.commands())
+    assert stub.drop_put(("10.8.1.20", "10.8.1.21", "10.8.1.22"), 3) == Applied(True, 3)
+    tail = host.commands()[n:]
+    assert tail[:2] == [NFT_LOAD, IPT_LIST], f"после команды не уборка, а что-то ещё: {tail}"
+    assert kernel.forward == FOREIGN, f"уборка после сдачи не сняла прежние правила: {kernel.forward}"
+    assert stub.drop_get() == DropImage(3, ("10.8.1.20", "10.8.1.21", "10.8.1.22")), \
+        "сдавшееся принятие вернулось и добавило прежние адреса"
+    n = len(host.commands())
+    stub.drop_put(("10.8.1.20",), 4)
+    assert IPT_LIST not in host.commands()[n:], "уборка, сделав дело, продолжает читать цепочку"

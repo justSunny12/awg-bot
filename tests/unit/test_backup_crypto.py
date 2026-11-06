@@ -184,20 +184,21 @@ def test_backup_extra_is_the_servers(services, make_active_client, monkeypatch, 
     assert [n for n, _ in services.backup_extra()] == names and services.backup_role() == "main"
 
 
-def test_drop_after_restore_goes_through_the_bots_single_entry(monkeypatch, tmp_path):
-    """--apply-blocks — тот же awg.block_ip и тот же вход seam._exec, что у
-    бота: iptables хоста."""
+def test_drop_after_restore_goes_through_the_bots_single_entry(core_inproc, tmp_path):
+    """--apply-blocks — тот же awg.block_ip, что у бота, а он — единый вход
+    блокировок через core: адреса из итога слияния встают в набор ядра и в
+    принятый список core. Пойди восстановление мимо этого входа — core при
+    следующей сверке снял бы «чужие» блокировки, и заблокированное в бэкапе
+    устройство после восстановления ходило бы свободно."""
     import json
-    from awgbot.infra import awg
+    from awgbot.infra import coreclient
     from tools import restore_merge
     report = tmp_path / "restore-merge.json"
-    report.write_text(json.dumps({"blocked": ["10.8.1.5"]}), encoding="utf-8")
-    runs = []
-
-    class P:
-        def __init__(self, args):
-            self.returncode = 1 if "-C" in args else 0     # «правила ещё нет»
-            self.stdout = self.stderr = b""
-    monkeypatch.setattr(awg, "_run", lambda args, **kw: runs.append(list(args)) or P(args))
+    report.write_text(json.dumps({"blocked": ["10.8.1.5", "10.8.1.7"]}), encoding="utf-8")
     assert restore_merge.main(["--apply-blocks", str(report)]) == 0
-    assert ["iptables", "-w", "5", "-I", "FORWARD", "1", "-s", "10.8.1.5/32", "-j", "DROP"] in runs, runs
+    assert sorted(core_inproc.kernel.set or []) == ["10.8.1.5", "10.8.1.7"], \
+        f"адреса итога не встали в ядро: {core_inproc.kernel.set}"
+    held = coreclient.fw().drop_get()
+    assert sorted(held.addrs) == ["10.8.1.5", "10.8.1.7"] and held.gen >= 1, \
+        f"принятый список core не знает блокировок восстановления: {held}"
+    assert core_inproc.kernel.forward == [], "блокировки легли правилами iptables, а не в core"

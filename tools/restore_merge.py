@@ -11,7 +11,7 @@ restore_merge.py — слияние распакованного бэкапа с
                                                       итог — DIR/restore-merge.json;
                                                       план не совпал с вопросом —
                                                       отказ
-    python -m tools.restore_merge --apply-blocks FILE DROP всем адресам из итога
+    python -m tools.restore_merge --apply-blocks FILE блокировка всем адресам из итога
                                                       (до подъёма интерфейсов и
                                                       ещё раз после, до старта
                                                       сервиса)

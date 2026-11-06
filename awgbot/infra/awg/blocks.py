@@ -1,76 +1,92 @@
-"""blocks.py — часть пакета awg (см. __init__): блокировка трафика пира в iptables
-и снятие прежних ворот SSH (цепочка AWGBOT_SSH, PostUp-страж)."""
+"""blocks.py — часть пакета awg (см. __init__): блокировка трафика пира и снятие
+прежних ворот SSH (цепочка AWGBOT_SSH, PostUp-страж).
+
+Блокировки исполняет core (`core/fw`): там это набор адресов в своей таблице
+nftables, который ставится целиком и одной операцией ядра. Здесь — прежние
+функции по одному адресу поверх него: прочитать принятый список, поправить,
+отдать следующим поколением. Замок процесса держит «прочитал — поправил —
+отдал» одним шагом; если список сдвинул кто-то ещё (`stale`) — шаг повторяется.
+"""
 from __future__ import annotations
 
 import threading
+from typing import Callable
 
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.infra import coreclient
+from awgbot.proto.errors import RemoteError
 
 from .common import AwgError
 
-# Каждый вызов iptables — с ожиданием замка xtables (-w): монитор, сверка и
-# обработчики зовут его из разных потоков, и без -w занятый замок (второй
-# iptables, nft, awg-quick) — это отказ «Another app is currently holding the
-# xtables lock» вместо короткого ожидания. 5 с — в пределах таймаутов наружу.
+# iptables остался только у снятия прежних ворот SSH (ниже). Каждый вызов — с
+# ожиданием замка xtables (-w): без него занятый замок — отказ вместо короткого
+# ожидания. 5 с — в пределах таймаутов наружу.
 _IPT = ["iptables", "-w", "5"]
-# Проверка «есть ли правило» и само правило — не атомарны: два потока видели
-# «нет» и ставили два DROP, а снятие убирало один — адрес оставался
-# заблокированным. Замок на обе операции закрывает окно внутри процесса.
-_LOCK = threading.Lock()
-_MAX_DUPES = 32                               # предел цикла снятия: больше дублей одного адреса не бывает
+_LOCK = threading.Lock()                      # «прочитал список — поправил — отдал» — одним шагом на процесс
+_MAX_DUPES = 32                               # предел цикла снятия прежней цепочки
+_STALE_TRIES = 3                              # столько раз шаг повторяется, если список сдвинули между чтением и записью
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Блокировка трафика пира (механика истечения) — iptables хоста
+# Блокировка трафика пира (механика истечения) — через core
 # ─────────────────────────────────────────────────────────────────────────────
+
+def _refused(what: str, e: RemoteError) -> AwgError:
+    return AwgError(f"{what}: core отказал ({e.name}{', ' + str(e.data.get('why')) if e.data.get('why') else ''})")
+
+
+def _change(what: str, edit: Callable[[set[str]], set[str]]) -> None:
+    fw = coreclient.fw()
+    with _LOCK:
+        try:
+            for _ in range(_STALE_TRIES):
+                image = fw.drop_get()
+                have = {str(a) for a in image.addrs}
+                want = edit(set(have))
+                if want == have:
+                    return                    # список уже такой; расхождение ядра с ним core чинит сам
+                try:
+                    fw.drop_put(tuple(sorted(want)), image.gen + 1)
+                    return
+                except RemoteError as e:
+                    if e.name != "stale":
+                        raise
+        except RemoteError as e:
+            raise _refused(what, e) from None
+    raise AwgError(f"{what}: список блокировок меняется быстрее, чем удаётся его поправить")
+
 
 def block_ip(ip: str) -> None:
-    """DROP в НАЧАЛО FORWARD (перед широким ACCEPT). Идемпотентно."""
+    """Адрес — в список заблокированных. Идемпотентно."""
     pkg._validate_ip(ip)
-    with _LOCK:
-        if pkg.is_blocked(ip):
-            return
-        pkg._exec([*_IPT, "-I", "FORWARD", "1", "-s", f"{ip}/32", "-j", "DROP"])
+    _change(f"блокировка {ip}", lambda addrs: addrs | {ip})
 
 
 def unblock_ip(ip: str) -> None:
-    """Снимает DROP — все экземпляры, не один: дубли прежних гонок или ручного
-    iptables иначе оставляли адрес заблокированным после «разблокировки».
-    Идемпотентно."""
+    """Адрес — из списка заблокированных. Идемпотентно."""
     pkg._validate_ip(ip)
-    with _LOCK:
-        for _ in range(_MAX_DUPES):
-            if not pkg.is_blocked(ip):
-                return
-            pkg._exec([*_IPT, "-D", "FORWARD", "-s", f"{ip}/32", "-j", "DROP"])
-    raise AwgError(f"DROP {ip} не снимается: правило возвращается")
+    _change(f"снятие блокировки {ip}", lambda addrs: addrs - {ip})
 
 
 def blocked_ip_counts() -> dict[str, int]:
-    """Адреса с DROP в FORWARD и число правил на каждый — одним `iptables -S`.
-    Больше одного — дубль, который сверка снимает."""
-    proc = pkg._exec([*_IPT, "-S", "FORWARD"], check=False)
-    out: dict[str, int] = {}
-    for line in (proc.stdout or b"").decode(errors="replace").splitlines():
-        parts = line.split()
-        if "-s" in parts and "DROP" in parts:
-            src = parts[parts.index("-s") + 1].split("/")[0]
-            out[src] = out.get(src, 0) + 1
-    return out
+    """Адреса, заблокированные в ядре сейчас. Число при адресе осталось от
+    правил iptables, где бывали дубли; в наборе адрес один."""
+    try:
+        return {str(a): 1 for a in coreclient.fw().drop_live()}
+    except RemoteError as e:
+        raise _refused("чтение блокировок", e) from None
 
 
 def blocked_ips() -> set[str]:
-    """Все адреса с DROP в FORWARD — одним `iptables -S`, а не -C на каждый."""
+    """Все адреса, заблокированные в ядре сейчас."""
     return set(pkg.blocked_ip_counts())
 
 
 def is_blocked(ip: str) -> bool:
-    """iptables -C FORWARD ... — код 0 = правило есть."""
+    """Заблокирован ли адрес в ядре сейчас."""
     pkg._validate_ip(ip)
-    proc = pkg._exec([*_IPT, "-C", "FORWARD", "-s", f"{ip}/32", "-j", "DROP"],
-                 check=False)
-    return proc.returncode == 0
+    return ip in pkg.blocked_ip_counts()
 
 
 # ─────────────────────────────────────────────────────────────────────────────

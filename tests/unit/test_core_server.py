@@ -175,9 +175,12 @@ def test_core_restore_and_check_reach_the_blocks(tmp_path):
     assert host.commands()[-2:] == [NFT_LIST, NFT_LOAD], host.commands()
 
 
-def test_core_restore_and_check_do_nothing_without_accepted_state(tmp_path):
+def test_core_restore_and_check_only_read_legacy_rules_without_accepted_state(tmp_path):
+    """Принятого нет и прежних правил нет: старт один раз читает цепочку
+    iptables (принимать нечего), такт ничего не делает — ни набора, ни записи."""
     host = FakeHost()
     built = core_over(host, str(tmp_path))
     built.restore()
     built.check()
-    assert host.events == [], host.commands()
+    assert host.commands() == [("iptables", "-w", "5", "-S", "FORWARD")], host.commands()
+    assert host.kinds() == ["run"], host.kinds()

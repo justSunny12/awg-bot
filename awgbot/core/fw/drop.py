@@ -16,6 +16,18 @@
 только набор встал, прежние правила этой формы снимаются — после набора, не
 до: окна без блокировок нет. Так же, как прежняя сверка, уборка считает
 своим любое правило ровно этой формы.
+
+Первый запуск после обновления: принятого списка ещё нет, а заблокированные
+стоят прежними правилами. Они и есть исходный список — core принимает их
+поколением 1 раньше любой команды. Иначе первая же команда с одним адресом
+сняла бы уборкой правила всех остальных, и те ходили бы свободно, пока агент
+не досверит свой список.
+
+Пока прежние правила не прочитались, команды блокировок отказывают: без
+исходного списка их исполнять нельзя. Но не вечно: iptables, который раз за
+разом не отдаёт цепочку (таблица несовместима с оболочкой над nftables, нет
+модуля ядра), не мог и поставить в неё правила — после нескольких отказов
+подряд принимать считается нечего, об этом строка в журнале.
 """
 from __future__ import annotations
 
@@ -42,6 +54,7 @@ SET: Final = "blocked4"
 APPLY_S: Final = timeouts.LOCAL_APPLY / 2       # программе — меньше класса операции: отказ успевает уйти ответом
 READ_S: Final = timeouts.LOCAL_READ - 1.0
 SWEEP_MAX: Final = 32                           # дублей одного прежнего правила больше не бывает
+ADOPT_TRIES: Final = 5                          # столько раз подряд прежние правила могут не прочитаться
 
 _LEGACY: Final = re.compile(r"-A FORWARD -s (\d{1,3}(?:\.\d{1,3}){3})/32 -j DROP")
 _IPT: Final = ("iptables", "-w", "5")
@@ -75,11 +88,14 @@ class Drop:
         self._host: Final = host
         self._desired: Final = desired
         self._swept = False                      # прежние правила iptables в этой жизни процесса уже сняты
+        self._adopted = False                    # прежние правила приняты исходным списком (или принимать нечего)
+        self._adopt_failed = 0                   # отказов чтения прежних правил подряд
         self._guard: Final = threading.Lock()
 
     # ── команды ──────────────────────────────────────────────────────────────
     def put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
         body = canonical(addrs)
+        self._adopt()
         out = self._desired.put(RESOURCE, body, gen, lambda _held: self._apply(body))
         self._sweep()
         return out
@@ -104,14 +120,18 @@ class Drop:
     def restore(self) -> None:
         """Старт core: принятый список — в ядро, до первой команды агента."""
         held = self._desired.get(RESOURCE)
-        if held is not None:
+        if held is None:
+            self._adopt()                        # принятого нет: исходный список — прежние правила, если они стоят
+        else:
             self._apply(_addrs(held))
+        if self._desired.get(RESOURCE) is not None:
             self._sweep()
 
     def check(self) -> None:
         """Такт: ядро разошлось с принятым (таблицу снесли, набор правили руками) —
         вернуть. Под замком ресурса: команда агента, пришедшая посреди сверки,
         ждёт её конца, а не получает поверх своего списка прежний."""
+        self._adopt()                            # не удалось на старте — пробуем, пока не выйдет
         with self._desired.hold(RESOURCE):
             held = self._desired.get(RESOURCE)
             if held is None:
@@ -125,6 +145,42 @@ class Drop:
     def _apply(self, addrs: Sequence[str]) -> None:
         self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=render(addrs).encode("ascii"))
 
+    def _legacy(self) -> list[str]:
+        """Адреса прежних правил iptables. Нет iptables на хосте — нет и правил."""
+        try:
+            rules = self._host.run([*_IPT, "-S", "FORWARD"], timeout=READ_S).out
+        except ApiError as e:
+            if e.name == "unavailable":
+                return []
+            raise
+        found = (_LEGACY.fullmatch(line.strip()) for line in rules.splitlines())   # правило целиком, а не начало:
+        return list(dict.fromkeys(m.group(1) for m in found if m is not None))     # `-j DROP_LOG` — чужое
+
+    def _adopt(self) -> None:
+        """Принятого списка нет, а прежние правила стоят — принять их поколением 1.
+        Раз за жизнь процесса; не прочитались правила — отказ, и следующая
+        команда или такт пробуют снова: без исходного списка команды не идут.
+        `ADOPT_TRIES` отказов подряд — принимать нечего."""
+        with self._guard:
+            if self._adopted:
+                return
+            if self._desired.get(RESOURCE) is None:
+                try:
+                    found = [a for a in self._legacy() if _is_addr(a)]
+                except ApiError as e:
+                    self._adopt_failed += 1
+                    if self._adopt_failed < ADOPT_TRIES:
+                        raise
+                    log.error("прежние правила блокировок iptables не читаются (%s %r) — считаю, что их нет",
+                              e.name, e.data)
+                    found = []
+                self._adopt_failed = 0                   # цепочка прочиталась (или сдались): счёт — отказов подряд
+                if found:
+                    body = canonical(found)
+                    self._desired.put(RESOURCE, body, 1, lambda _held: self._apply(body))
+                    log.info("прежние блокировки iptables приняты исходным списком: %d", len(body))
+            self._adopted = True
+
     def _sweep(self) -> None:
         """Снять прежние правила iptables — раз за жизнь процесса и только после
         того, как набор встал. Нет iptables на хосте — снимать нечего."""
@@ -132,8 +188,7 @@ class Drop:
             if self._swept:
                 return
             try:
-                rules = self._host.run([*_IPT, "-S", "FORWARD"], timeout=READ_S).out
-                for addr in dict.fromkeys(_LEGACY.findall(rules)):
+                for addr in self._legacy():
                     for _ in range(SWEEP_MAX):
                         gone = self._host.run([*_IPT, "-D", "FORWARD", "-s", f"{addr}/32", "-j", "DROP"],
                                               timeout=READ_S, ok=(0, 1))
@@ -145,6 +200,14 @@ class Drop:
                     log.warning("прежние правила блокировок iptables не сняты: %s %r", e.name, e.data)
                     return                       # попробуем после следующей команды
             self._swept = True
+
+
+def _is_addr(text: str) -> bool:
+    try:
+        ipaddress.IPv4Address(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _addrs(held: Image) -> list[str]:
