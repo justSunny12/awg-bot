@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.common import version
 from awgbot.infra.updates.model import parse_version
+from tests.corekit import hostless_core_argv
 
 pytestmark = pytest.mark.unit
 
@@ -57,8 +58,9 @@ def test_part_launch_ends_with_one_line_without_traceback(part, code, tmp_path):
     env.update(AWG_CORE_STATE=str(tmp_path / "state"), AWG_CORE_SOCK=str(tmp_path / "нет-такого" / "core.sock"))
     env.update(ADMIN_ID="x", AWG_BOT_CONF_DIR=str(tmp_path / "нет"), AWG_BOT_DATA_DIR=str(tmp_path / "нет-данных"),
                AWG_BOT_ENV=str(tmp_path / "нет.env"), PYTHONPATH=str(ROOT))
-    out = subprocess.run([sys.executable, "-m", "awgbot", part], cwd=tmp_path, env=env,
-                         capture_output=True, text=True, timeout=60)
+    # core — настоящий процесс: программы хоста, где идёт набор, ему не показываем
+    argv = hostless_core_argv(sys.executable) if part == "core" else [sys.executable, "-m", "awgbot", part]
+    out = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
     assert out.returncode == code, out.stderr
     assert "Traceback" not in out.stderr, out.stderr
     assert part in out.stderr

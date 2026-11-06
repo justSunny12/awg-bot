@@ -32,6 +32,7 @@ from awgbot.core import server, tick
 from awgbot.core.desired import Desired
 from awgbot.core.os.host import LinuxHost
 from awgbot.proto import hello
+from awgbot.proto.errors import ApiError
 from awgbot.proto.transport.local import UnixServer
 
 log = logging.getLogger("awgbot.core")
@@ -79,6 +80,8 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     core = server.build(LinuxHost(scripts=(conf.scripts,)), desired)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
+    except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет
+        log.error("принятое состояние на хост не встало (%s %r) — вернёт такт", e.name, e.data)
     except Exception:                                            # noqa: BLE001 — без них core всё равно нужен: такт вернёт
         log.exception("принятое состояние на хост не встало — вернёт такт")
     listener = UnixServer(conf.sock, core.dispatcher, part="core",

@@ -11,6 +11,8 @@ import asyncio
 import logging
 from typing import Callable, Final
 
+from awgbot.proto.errors import ApiError
+
 log = logging.getLogger("awgbot.core")
 
 PERIOD_S: Final = 60.0
@@ -26,5 +28,7 @@ async def run(check: Callable[[], None], stop: asyncio.Event, period: float = PE
             pass
         try:
             await asyncio.to_thread(check)
+        except ApiError as e:                                    # отказ хоста — строкой, не трассой раз в минуту
+            log.error("такт сверки: отказ (%s %r)", e.name, e.data)
         except Exception:                                        # noqa: BLE001 — такт живёт дальше
             log.exception("такт сверки: сбой")

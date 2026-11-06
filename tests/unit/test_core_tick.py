@@ -14,6 +14,7 @@ import time
 import pytest
 
 from awgbot.core import tick
+from awgbot.proto.errors import ApiError
 
 pytestmark = pytest.mark.unit
 
@@ -79,6 +80,27 @@ async def test_failing_check_does_not_stop_the_tick(caplog):
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(errors) == 1, f"на один сбой — одна запись: {caplog.text}"
     assert errors[0].exc_info and errors[0].exc_info[0] is RuntimeError, "запись о сбое без трассы"
+
+
+async def test_host_refusal_in_check_is_one_line_without_traceback(caplog):
+    """Отказ хоста (программа не отработала) — ожидаемый исход: строка с именем
+    отказа и его данными. Трасса раз в минуту о нём ничего не добавила бы."""
+    calls = []
+
+    def check():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ApiError("failed", {"cmd": "nft", "code": 1})
+
+    stop = asyncio.Event()
+    with caplog.at_level(logging.ERROR, logger="awgbot.core"):
+        task = asyncio.ensure_future(tick.run(check, stop, period=0.01))
+        await _until(lambda: len(calls) >= 3)
+        await _finish(task, stop)
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1, f"на один отказ — одна запись: {caplog.text}"
+    assert errors[0].exc_info is None, "отказ хоста записан с трассой"
+    assert "failed" in errors[0].getMessage() and "nft" in errors[0].getMessage(), errors[0].getMessage()
 
 
 async def test_stop_interrupts_the_wait_at_once():

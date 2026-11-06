@@ -138,6 +138,22 @@ class FakeHost:
 
 
 
+def hostless_core_argv(python: str) -> list[str]:
+    """Команда запуска процесса core без программ хоста.
+
+    Настоящий `python -m awgbot core` зовёт настоящие nft и iptables того
+    хоста, где идёт набор: под root — тронул бы его ядро, без root — получил
+    бы отказ, и исход теста зависел бы от машины. Здесь тот же вход пакета
+    (`awgbot/__main__.py` через runpy, как у `-m`), но перечень каталогов
+    программ у core пуст: любая программа — «нет на хосте»."""
+    shim = ("import runpy, sys\n"
+            "import awgbot.core.os.host as host\n"
+            "host.PATH_ENV = '/nonexistent-awg-test-path'\n"
+            "sys.argv = ['awgbot', 'core']\n"
+            "runpy.run_module('awgbot', run_name='__main__', alter_sys=True)\n")
+    return [python, "-c", shim]
+
+
 def core_over(host, root=None):
     """Собранный core над подставным хостом: принятое состояние — во временном
     каталоге (свой на вызов, убирается при выходе) или в названном `root`."""

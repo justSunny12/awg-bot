@@ -23,6 +23,7 @@ from awgbot.core import main as core_main
 from awgbot.core import tick
 from awgbot.core.os import host as host_mod
 from awgbot.proto.transport.sync import SyncClient
+from tests.corekit import hostless_core_argv
 from tests.protokit import sock_dir
 
 pytestmark = pytest.mark.unit
@@ -120,7 +121,39 @@ async def test_serve_starts_without_nft_answers_and_stops_cleanly(tmp_path, no_p
     assert left == [], "задача такта пережила остановку"
     assert (state / "desired").stat().st_mode & 0o777 == 0o700, oct((state / "desired").stat().st_mode)
     failed = [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert len(failed) == 1 and failed[0].exc_info, f"сбой восстановления не записан: {caplog.text}"
+    assert len(failed) == 1, f"сбой восстановления не записан: {caplog.text}"
+    # отказ хоста — одной строкой с именем отказа: трасса о нём ничего не скажет
+    assert failed[0].exc_info is None and "unavailable" in failed[0].getMessage(), caplog.text
+
+
+async def test_unexpected_restore_failure_keeps_the_traceback_and_core_still_listens(tmp_path, no_programs,
+                                                                                    caplog, monkeypatch):
+    """Не отказ хоста, а ошибка в самом коде восстановления: её причина видна
+    только по трассе — трасса остаётся. Core и тогда поднимается."""
+    built = core_main.server.build
+
+    def build(host, desired):
+        core = built(host, desired)
+
+        def restore():
+            raise RuntimeError("ошибка в коде восстановления")
+
+        return type(core)(core.dispatcher, restore, core.check)
+
+    monkeypatch.setattr(core_main.server, "build", build)
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+        conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
+                                  agent_uid=os.getuid(), sock_gid=None)
+        stop = asyncio.Event()
+        with caplog.at_level(logging.INFO, logger="awgbot.core"):
+            task = asyncio.ensure_future(core_main.serve(conf, stop))
+            await _until(lambda: os.path.exists(path) or task.done())
+            assert not task.done(), f"core не поднялся: {task.exception() if task.done() else ''}"
+            stop.set()
+            await asyncio.wait_for(task, 10)
+    failed = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(failed) == 1 and failed[0].exc_info and failed[0].exc_info[0] is RuntimeError, caplog.text
 
 
 async def test_serve_creates_the_desired_folder_closed(tmp_path, no_programs):
@@ -159,7 +192,7 @@ def test_process_with_bad_environment_exits_2_with_one_line(tmp_path, bad):
 
 
 def test_process_without_socket_folder_exits_1_with_one_line(tmp_path):
-    r = subprocess.run([sys.executable, "-m", "awgbot", "core"], cwd=tmp_path, capture_output=True, text=True,
+    r = subprocess.run(hostless_core_argv(sys.executable), cwd=tmp_path, capture_output=True, text=True,
                        timeout=60, env=_env(AWG_CORE_STATE=str(tmp_path / "st"),
                                             AWG_CORE_SOCK=str(tmp_path / "нет" / "core.sock"),
                                             AWG_CORE_SCRIPTS=str(tmp_path) + "/"))
@@ -170,7 +203,7 @@ def test_process_without_socket_folder_exits_1_with_one_line(tmp_path):
 def test_process_starts_and_stops_on_sigterm_with_code_0(tmp_path):
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
-        proc = subprocess.Popen([sys.executable, "-m", "awgbot", "core"], cwd=tmp_path,
+        proc = subprocess.Popen(hostless_core_argv(sys.executable), cwd=tmp_path,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                 env=_env(AWG_CORE_STATE=str(tmp_path / "st"), AWG_CORE_SOCK=path,
                                          AWG_CORE_SCRIPTS=str(tmp_path) + "/",
