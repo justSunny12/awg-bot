@@ -309,6 +309,17 @@ BRANCHES = [
 ]
 
 
+def _trial_rollback(outcome: str):
+    """Ответ сервиса на «Откатить сейчас»: проверка входа №3 (включение фильтра
+    с двумя адресами, начата из терминала) и её исход — тексты настоящие."""
+    from awgbot.domain import fwtrial
+    from awgbot.domain.notices import firewall as notes
+    rec = {"id": 3, "allow": list(_FW_ALLOW["raw_allow"]), "was": None, "seconds": 180,
+           "by": {"channel": "SSH", "user": "admin"}, "msg": 0}
+    return lambda trial_id=0: {"rolled": outcome == fwtrial.ROLLED, "loud": outcome == fwtrial.ROLLED,
+                               "toast": notes.rollback_toast(outcome), "text": notes.trial_outcome(outcome, rec)}
+
+
 def _fw_with(extra: dict | None = None, **over):
     """SSH-доступ (_FwHost) с подменами сверх него: extra — {метод сервиса:
     функция} (ответы CLI-таймера, отказы nft и sshd)."""
@@ -358,13 +369,19 @@ SSH = [
     Shot("adm.set.fw.on.empty", role="admin", press=[SetCB(sec="fw")], data=_fw(enabled=True, present=True),
          title="SSH-доступ: фильтр включён, адресов нет — выключить можно"),
     Shot("adm.set.fw.confirm", role="admin", press=[SetCB(sec="fw", act="do", key="confirm")],
-         data=_fw_with({"firewall_confirm": lambda: True}, enabled=True, present=True, rollback=True,
+         data=_fw_with({"firewall_confirm": lambda: True}, enabled=True, present=True, trial=120, **_FW_ALLOW),
+         title="кнопка «оставить» под сообщением прежнего выпуска: подтверждение — только в терминале"),
+    Shot("adm.set.fw.rollback", role="admin", press=[SetCB(sec="fw", act="do", key="rollback", val="3")],
+         data=_fw_with({"firewall_trial_rollback": _trial_rollback("rolled")}, enabled=False, present=True,
+                       trial=120, **_FW_ALLOW),
+         title="«Откатить сейчас» под сообщением проверки входа: итог новым сообщением, проверка убрана"),
+    Shot("adm.set.fw.rollback.late", role="admin", press=[SetCB(sec="fw", act="do", key="rollback", val="3")],
+         data=_fw_with({"firewall_trial_rollback": _trial_rollback("confirmed")}, enabled=True, present=True,
                        **_FW_ALLOW),
-         title="кнопка таймера CLI: «оставить» — таймер снят"),
-    Shot("adm.set.fw.rollback", role="admin", press=[SetCB(sec="fw", act="do", key="rollback")],
-         data=_fw_with({"firewall_confirm": lambda: True}, enabled=True, present=True, rollback=True,
-                       **_FW_ALLOW),
-         title="кнопка таймера CLI: «откатить сейчас» — SSH снова открыт"),
+         title="«Откатить сейчас» после подтверждения: ничего не откатывается, сообщение — итогом"),
+    Shot("adm.set.fw.rollback.old", role="admin", press=[SetCB(sec="fw", act="do", key="rollback")],
+         data=_fw_with({}, enabled=False, present=True, trial=120, **_FW_ALLOW),
+         title="«Откатить сейчас» без номера проверки (сообщение прежнего выпуска): только «Скрыть», ничего не откатывается"),
     Shot("adm.set.fw.add.bad", role="admin",
          press=[SetCB(sec="fw", act="edit", key="app.firewall.ssh_allow")], text="мусор",
          data=_fw_with({"firewall_allow_add": _raise("service", "«мусор» не адрес, не подсеть и не имя")}),

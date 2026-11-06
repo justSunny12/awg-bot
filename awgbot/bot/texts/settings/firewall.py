@@ -137,12 +137,9 @@ def ssh_port_changed(old: int, new: int) -> str:
             f"подключением на порт {new}; файервол провайдера, ufw или fail2ban — открой порт и там")
 
 
-def firewall_confirmed() -> str:
-    return "✅ Таймер снят, фильтр остаётся включённым"
-
-
-def firewall_rolled_back() -> str:
-    return "↩️ Фильтр снят: снаружи SSH снова открыт всем. VPN у пользователей работает как прежде"
+FIREWALL_CONFIRM_IN_TERMINAL = ("Проверка входа подтверждается в терминале, где она начата: "
+                                "awg-bot firewall confirm")
+FIREWALL_TRIAL_OVER = "Проверка входа уже завершена"
 
 
 FIREWALL_ON_ALERT = ("Фильтр включён: снаружи — только адреса из списка, из туннеля — устройства "

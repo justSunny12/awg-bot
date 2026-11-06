@@ -115,13 +115,18 @@ def tunnel_nets() -> list[str]:
     return nets
 
 
-def build_spec(admin_ips, channel_extra=(), transit_links=()) -> pkg.GuardSpec:
+def build_spec(admin_ips, channel_extra=(), transit_links=(), *, ssh_allow=None, filter=None) -> pkg.GuardSpec:
     """Спецификация таблицы. admin_ips — адреса устройств админа, transit_links —
     линки слотов с VPN-транзитом (между ними открыт форвардинг линк ↔ линк):
     оба списка — из БД вызывающего; без БД (CLI до старта бота) — пусто, то
-    есть транзит между линками закрыт."""
+    есть транзит между линками закрыт.
+
+    `ssh_allow` и `filter` — значения вместо настроек: так собирается таблица,
+    которую только пробуют (вайтлист и «фильтр включён» ещё не записаны —
+    запишутся после подтверждения), и форма без фильтра при его снятии."""
     links = pkg.link_ifaces()
-    allow = pkg.ssh_allow(settings.get("app.firewall.ssh_allow", []) or [])
+    allow = pkg.ssh_allow(list(ssh_allow) if ssh_allow is not None
+                          else settings.get("app.firewall.ssh_allow", []) or [])
     v4, v6, bad = allow["v4"], allow["v6"], allow["bad"]
     ssh_open = not v4 and not v6
     admin = sorted({str(ipaddress.ip_address(a)) for a in (admin_ips or [])
@@ -136,7 +141,7 @@ def build_spec(admin_ips, channel_extra=(), transit_links=()) -> pkg.GuardSpec:
         open_udp=pkg._ports_from_conf(settings.get("app.firewall.open_udp", [])),
         unresolved=bad, ssh_hosts=allow["hosts"], ssh_held=allow["held"],
         nat_exclude_ifs=pkg._nat_exclude_ifs(),
-        filter=pkg.enabled(),
+        filter=pkg.enabled() if filter is None else bool(filter),
         peer_link_ifs=pkg._peer_link_ifs(links, transit_links),
         peer_link_block=links if len(links) >= 2 else [],
         link_peers4=pkg.link_peer_addrs(),

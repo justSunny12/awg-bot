@@ -1,54 +1,49 @@
 """
-Файервол ВПС — вызовы systemctl и systemd-run с потолком и без падения.
+Файервол ВПС — закрепление таблицы службой nftables с потолком и без падения.
 
-Стережём: без timeout зависший systemd держал CLI файервола и поток бота
+Стережём: без потолка зависший systemd держал команду core и поток бота
 бесконечно (правило «наружу и в систему ≤ 10 с»); без systemctl (контейнер,
-стенд) FileNotFoundError из ensure_persistence ронял применение уже
-поставленных правил, а снятие таймера отката — весь `confirm`.
+стенд) отказ закрепления ронял постановку уже принятой ядром таблицы.
+Закрепляет core (`core/fw/host/guard.py`) — при первом появлении таблицы.
 """
 from __future__ import annotations
 
-import subprocess
+from pathlib import Path
 
 import pytest
 
-from awgbot.infra import nftguard
+from awgbot.core.desired import Desired
+from awgbot.core.fw.host.guard import Guard
+from awgbot.core.fw.model import HostSpec
+from awgbot.proto.errors import ApiError
+from tests.corekit import GUARD_ENABLE, GUARD_FILE, FakeHost, GuardKernel
 
 pytestmark = pytest.mark.unit
 
 
-def _rec(monkeypatch, exc=None):
-    seen = []
-
-    def fake_run(argv, **kw):
-        seen.append((list(argv), kw.get("timeout")))
-        if exc is not None:
-            raise exc
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    return seen
+def _guard(tmp_path):
+    host = FakeHost()
+    kernel = GuardKernel(host)
+    desired = Desired(Path(tmp_path / "desired"))
+    desired.open()
+    return host, kernel, Guard(host, desired, tmp_path, timers=False)
 
 
-@pytest.fixture()
-def main_conf(monkeypatch, tmp_path):
-    monkeypatch.setattr(nftguard, "MAIN_CONF", str(tmp_path / "nftables.conf"))
+def test_every_systemctl_call_has_a_ceiling(tmp_path):
+    host, _kernel, guard = _guard(tmp_path)
+    guard.put(HostSpec(ssh_port=22))
+    calls = [e for e in host.events if e.kind == "run" and e.argv[0] == "systemctl"]
+    assert [e.argv for e in calls] == [GUARD_ENABLE], "закрепление — ровно одним enable"
+    assert all(e.timeout is not None and e.timeout > 0 for e in calls), \
+        "у вызова systemctl есть потолок — зависший systemd не держит команду"
 
 
-def test_every_systemctl_call_has_a_ceiling(monkeypatch, main_conf):
-    seen = _rec(monkeypatch)
-    nftguard.ensure_persistence()
-    nftguard.disarm_rollback()
-    nftguard.arm_rollback(60, ["true"], {})
-    calls = [(a, t) for a, t in seen if a[0] in ("systemctl", "systemd-run")]
-    assert calls and all(t is not None and t <= 10 for _a, t in calls), calls
-
-
-@pytest.mark.parametrize("exc", [FileNotFoundError(2, "systemctl"),
-                                 subprocess.TimeoutExpired(["systemctl"], 10)])
-def test_no_systemctl_or_a_hang_is_a_warning_not_a_crash(monkeypatch, main_conf, exc):
-    _rec(monkeypatch, exc)
-    done = nftguard.ensure_persistence()
-    assert any("ВНИМАНИЕ" in d for d in done)
-    nftguard.disarm_rollback()                                 # не бросает
-    with pytest.raises(nftguard.GuardError, match="таймер отката не поставлен"):
-        nftguard.arm_rollback(60, ["true"], {})
+@pytest.mark.parametrize("exc", [ApiError("unavailable", {"cmd": "systemctl"}),
+                                 ApiError("failed", {"cmd": "systemctl", "why": "timeout", "tail": ""})])
+def test_no_systemctl_or_a_hang_is_a_warning_not_a_crash(tmp_path, exc, caplog):
+    host, kernel, guard = _guard(tmp_path)
+    kernel.enable_fail = exc
+    put = guard.put(HostSpec(ssh_port=22))
+    assert put.changed, "таблица принята: закрепление — не повод отказать"
+    assert kernel.text is not None and GUARD_FILE in host.files
+    assert any("не закреплена" in r.getMessage() for r in caplog.records), "отказ закрепления — строкой журнала"

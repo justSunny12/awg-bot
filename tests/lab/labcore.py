@@ -30,7 +30,6 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
         return
     from awgbot.core import server
     from awgbot.core.desired import Desired
-    from awgbot.core.os.host import LinuxHost
     from awgbot.core.tick import PERIOD_S
     from awgbot.infra import coreclient
     from awgbot.proto.transport.inproc import InProc
@@ -38,7 +37,13 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
     root = state if state is not None else Path(config.DATA_DIR) / "core"
     desired = Desired(root / "desired")
     desired.open()
-    core = server.build(LinuxHost(scripts=()), desired, awg_dir=config.AWG_DIR, state=root)
+    # Файл таблицы файервола и общий конфиг nftables — у каждого узла свои: на хосте это
+    # /etc/nftables.d и /etc/nftables.conf, общие для всех пространств стенда. Служба nftables
+    # ВМ не включается: постоянство правил стенду не нужно.
+    from awgbot.infra import nftguard
+    nftguard.RULES_FILE = str(root / "guard.nft")
+    core = server.build(_LabHost(scripts=()), desired, awg_dir=config.AWG_DIR, state=root,
+                        fw_rules=nftguard.RULES_FILE, fw_conf=str(root / "nftables.conf"))
     try:
         core.restore()
     except Exception as e:                                   # noqa: BLE001 — как у процесса core: вернёт такт
@@ -55,6 +60,23 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
                 _quiet(core.check)
         threading.Thread(target=loop, name="lab-core-tick", daemon=True).start()
         atexit.register(stop.set)
+
+
+def _lab_host():
+    from awgbot.core.os.host import Done, LinuxHost
+
+    class LabHost(LinuxHost):
+        """Хост узла стенда: всё настоящее, кроме включения службы nftables в ВМ."""
+
+        def run(self, argv, **kw):
+            if list(argv) == ["systemctl", "enable", "nftables"]:
+                return Done(0, "", "")
+            return super().run(argv, **kw)
+    return LabHost
+
+
+def _LabHost(**kw):
+    return _lab_host()(**kw)
 
 
 def _quiet(step) -> None:

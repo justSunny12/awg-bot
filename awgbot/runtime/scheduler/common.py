@@ -17,6 +17,26 @@ from awgbot.runtime import scheduler as pkg          # подменяемое т
 log = logging.getLogger("awgbot.scheduler")
 
 
+async def firewall_trial_done(bot, done: dict) -> None:
+    """Итог проверки входа — новым сообщением со звуком (правка сообщения в
+    Telegram беззвучна) и с единственной кнопкой «Скрыть»; сообщение о начале
+    проверки убирается: под ним не остаётся кнопки отката. Удалить не вышло —
+    с него хотя бы снимаются кнопки."""
+    from awgbot.domain.services import Notification
+    await pkg.send_notifications(bot, [Notification(config.ADMIN_ID, str(done["text"]), force_sound=True)])
+    msg = int(done.get("msg") or 0)
+    if not msg:
+        return
+    try:
+        await bot.delete_message(chat_id=config.ADMIN_ID, message_id=msg)
+    except Exception as e:                               # noqa: BLE001 — уже удалено, слишком старое, Telegram недоступен
+        log.info("файервол: сообщение проверки входа не удалено (%s) — снимаю кнопки", e)
+        try:
+            await bot.edit_message_reply_markup(chat_id=config.ADMIN_ID, message_id=msg, reply_markup=None)
+        except Exception as e2:                          # noqa: BLE001
+            log.info("файервол: кнопки сообщения проверки входа не сняты: %s", e2)
+
+
 async def notify_update_available(bot, services, nxt) -> None:
     """Уведомление «доступна следующая версия» — основной бот, цель набора.
 

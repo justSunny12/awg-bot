@@ -23,6 +23,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.dns import api as dns_api
 from awgbot.core.dns.ops import Dns
 from awgbot.core.fw import api as fw_api
+from awgbot.core.fw.host import guard as fw_guard
 from awgbot.core.fw.ops import Fw
 from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.ops import AWG_DIR, Iface
@@ -52,15 +53,18 @@ class Core:
 
 
 def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None,
-          scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT) -> Core:
+          scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT,
+          fw_rules: str = fw_guard.RULES_FILE, fw_conf: str = fw_guard.MAIN_CONF) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
     core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
     скриптов поставки (генераторы обвязки; нет — команды, которым они нужны,
     отказывают `unavailable`); `dnsmasq_conf` и `dnsmasq_unit` — файл списков
-    доменов в конфиге резолвера пользователей и его служба."""
+    доменов в конфиге резолвера пользователей и его служба; `fw_rules` и `fw_conf` —
+    файл загрузки таблицы файервола хоста и общий конфиг nftables, куда он
+    подключается."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
-    fw = Fw(host, desired)
+    fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
     route = Route(host, desired, state if state is not None else desired.root.parent, lists=names)
     dns = Dns(host, scripts)
@@ -69,7 +73,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
-                route.stop, _each(fw.settle, dns.settle))
+                _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 
 
 def _each(*steps: Callable[[], None]) -> Callable[[], None]:

@@ -1,29 +1,63 @@
-"""apply.py — часть пакета nftguard (см. __init__)."""
+"""apply.py — часть пакета nftguard (см. __init__): таблица хоста через core.
+
+Таблицу `inet awg_bot_guard` собирает, ставит и возвращает тактом core
+(`awgbot/core/fw/host`): он проверяет текст, пишет файл загрузки, закрепляет
+его загрузку при старте системы и держит срок пробной постановки. Отсюда
+уходит спецификация (`tocore.to_host`) и сюда приходит ответ; отказ core —
+`GuardError`. Файл таблицы этот слой только читает: строки-комментарии с
+адресами имён вайтлиста и сверка «файл = желаемому» для экрана.
+"""
 from __future__ import annotations
 
-import json
 import os
 import subprocess
-import tempfile
 from pathlib import Path
-from typing import Optional
-from awgbot.infra import nftjson, systemd
-from awgbot.util import fsatomic
+from typing import Callable, Optional, TypeVar
+
+from awgbot.common import config
+from awgbot.core.fw.model import TRY_MAX, TRY_MIN
+from awgbot.infra import coreclient, systemd
 from awgbot.infra import nftguard as pkg       # имена пакета — через него: их подменяют тесты
 from awgbot.infra.nftguard.common import log
+from awgbot.proto.errors import RemoteError
 
-_SYSTEMCTL_TIMEOUT = 10                         # с: зависший systemd не держит CLI и бота бесконечно
+T = TypeVar("T")
+
+# Гостевой экземпляр к core хоста не ходит: файервол хоста ведёт бот хоста. Команды
+# отказывают, чтения отвечают «ничего нет» — раньше обращения к core, в каждой функции.
+GUEST_REFUSED = "гостевой экземпляр файерволом хоста не управляет"
 
 
-# ── nft: применить, прочитать ────────────────────────────────────────────────
+# Отказы core — словами: до человека (чат, терминал) имена его кодов не доходят.
+_WHY = {
+    ("unavailable", None): "служба хоста awg-core не отвечает",
+    ("invalid", "no_accepted"): "принятой таблицы ещё нет — её ставит бот при запуске",
+    ("invalid", "range"): f"срок проверки — от {TRY_MIN} до {TRY_MAX} секунд",
+    ("invalid", "shape"): "значение настроек файервола не по форме (подробности — в журнале awg-core)",
+    ("invalid", "unknown"): "такого набора в таблице нет",
+}
 
-def _nft(args: list[str], timeout: int = 10, check: bool = True) -> subprocess.CompletedProcess:
-    proc = nftjson.run(args, timeout=timeout, error=pkg.GuardError)
-    if check and proc.returncode != 0:
-        raise pkg.GuardError(f"nft {' '.join(args[:3])}: "
-                         f"{proc.stderr.decode(errors='replace').strip()}")
-    return proc
 
+def _core(what: str, call: Callable[[], T]) -> T:
+    """Вызов core; отказ — `GuardError` словами: что не вышло и почему."""
+    try:
+        return call()
+    except RemoteError as e:
+        data = getattr(e, "data", {}) or {}
+        why, cmd, tail = data.get("why"), data.get("cmd"), data.get("tail")
+        said = _WHY.get((e.name, why)) or _WHY.get((e.name, None))
+        if said:
+            text = f"{what}: {said}"
+        else:
+            text = f"{what}: служба хоста отказала ({e.name}{', ' + str(why) if why else ''})"
+        if cmd:
+            text += f" — {cmd}" + (f": {tail}" if tail else "")
+        raise pkg.GuardError(text) from None
+    except ValueError as e:                        # аргумент не по договору — до core не дошёл
+        raise pkg.GuardError(f"{what}: {e}") from None
+
+
+# ── файл таблицы: только чтение ──────────────────────────────────────────────
 
 def read_file() -> str:
     try:
@@ -32,254 +66,122 @@ def read_file() -> str:
         return ""
 
 
-def write_file(text: str) -> None:
-    d = Path(pkg.RULES_DIR)
-    d.mkdir(parents=True, exist_ok=True)
-    try:
-        fsatomic.write_atomic(pkg.RULES_FILE, text, 0o644)
-    except OSError as e:
-        raise pkg.GuardError(f"не записать {pkg.RULES_FILE}: {e}")
+# ── принятая таблица ─────────────────────────────────────────────────────────
 
+def apply(spec: pkg.GuardSpec) -> bool:
+    """Таблица — принятая: в ядро и в файл загрузки. True — она изменилась
+    (та же — core хост не трогает). Шла проба — такая постановка её снимает."""
+    if config.GUEST:
+        raise pkg.GuardError(GUEST_REFUSED)
+    put = _core("таблица файервола", lambda: coreclient.fw().host_put(pkg.to_host(spec)))
+    if put.try_ended:
+        log.warning("файервол: проверка входа прервана — принятая таблица сменилась")
+    return bool(put.changed)
 
-def check_text(text: str) -> None:
-    """Синтаксис — до записи: `nft -c -f`."""
-    with tempfile.NamedTemporaryFile("w", suffix=".nft", delete=False, encoding="utf-8") as f:
-        f.write(text)
-        tmp = f.name
-    try:
-        pkg._nft(["-c", "-f", tmp])
-    finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-
-
-def apply_text(text: str) -> None:
-    """Проверить, записать, применить атомарно. Порядок важен: файл — источник
-    для загрузки при ребуте, и он не должен опережать проверку синтаксиса; не
-    загрузилось в ядро — прежний файл возвращается, иначе сверка считала бы
-    «ok» по файлу, расходящемуся с ядром."""
-    pkg.check_text(text)
-    prev = pkg.read_file()
-    pkg.write_file(text)
-    try:
-        pkg._nft(["-f", pkg.RULES_FILE])
-    except pkg.GuardError:
-        if prev:
-            pkg.write_file(prev)
-        else:
-            try:
-                os.unlink(pkg.RULES_FILE)                     # первого файла не было — не оставлять отвергнутый
-            except OSError:
-                pass
-        raise
-
-
-def nat_covers(subnet: str) -> bool:
-    """Живая таблица маскарадит эту подсеть? Проверка для доктора условной
-    маршрутизации: NAT переехал сюда из iptables, и «нет правила iptables»
-    больше не означает «пользователи не выйдут наружу»."""
-    proc = pkg._nft(["-j", "list", "table", pkg.TABLE_FAMILY, pkg.TABLE_NAME], check=False)
-    if proc.returncode != 0:
-        return False
-    try:
-        doc = json.loads(proc.stdout.decode(errors="replace"))
-    except (ValueError, UnicodeDecodeError):
-        return False
-    has_masq = any("masquerade" in json.dumps(x.get("rule", {}))
-                   for x in doc.get("nftables", []) if "rule" in x)
-    if not has_masq:
-        return False
-    live = pkg.live_set(pkg.SET_TUNNEL_NETS)
-    return live is not None and subnet in live
-
-
-def table_present() -> bool:
-    return pkg._nft(["list", "table", pkg.TABLE_FAMILY, pkg.TABLE_NAME], check=False).returncode == 0
-
-
-def live_set(name: str) -> Optional[set[str]]:
-    """Элементы set из ядра; None — таблицы/set нет."""
-    proc = pkg._nft(["-j", "list", "set", pkg.TABLE_FAMILY, pkg.TABLE_NAME, name], check=False)
-    if proc.returncode != 0:
-        return None
-    try:
-        doc = json.loads(proc.stdout.decode(errors="replace") or "{}")
-    except json.JSONDecodeError as e:
-        raise pkg.GuardError(f"nft -j: {e}")
-    out: set[str] = set()
-    for item in doc.get("nftables", []):
-        s = item.get("set")
-        if not s:
-            continue
-        for el in s.get("elem", []) or []:
-            out.add(nftjson.elem_str(el))
-    return out
-
-
-def relay_packets() -> Optional[int]:
-    """Пакеты, прошедшие через правило пересылки хвоста (dnat в prerouting);
-    None — цепочки или правила нет."""
-    proc = pkg._nft(["-j", "list", "chain", pkg.TABLE_FAMILY, pkg.TABLE_NAME, "prerouting"], check=False)
-    if proc.returncode != 0:
-        return None
-    try:
-        doc = json.loads(proc.stdout.decode(errors="replace") or "{}")
-    except json.JSONDecodeError as e:
-        raise pkg.GuardError(f"nft -j: {e}")
-    total, found = 0, False
-    for item in doc.get("nftables", []):
-        rule = item.get("rule") if isinstance(item, dict) else None
-        if not rule:
-            continue
-        expr = rule.get("expr") or []
-        if not any(isinstance(e, dict) and "dnat" in e for e in expr):
-            continue
-        for e in expr:
-            if isinstance(e, dict) and isinstance(e.get("counter"), dict):
-                total += int(e["counter"].get("packets") or 0)
-                found = True
-    return total if found else None
-
-
-def live_set_counters(name: str) -> dict[str, int]:
-    """Элементы динамического набора со счётчиками: адрес → пакеты; нет набора — пусто."""
-    proc = pkg._nft(["-j", "list", "set", pkg.TABLE_FAMILY, pkg.TABLE_NAME, name], check=False)
-    if proc.returncode != 0:
-        return {}
-    try:
-        doc = json.loads(proc.stdout.decode(errors="replace") or "{}")
-    except json.JSONDecodeError as e:
-        raise pkg.GuardError(f"nft -j: {e}")
-    out: dict[str, int] = {}
-    for item in doc.get("nftables", []):
-        s = item.get("set")
-        if not s:
-            continue
-        for el in s.get("elem", []) or []:
-            addr = nftjson.elem_str(el)
-            packets = 0
-            if isinstance(el, dict) and isinstance(el.get("elem"), dict):
-                c = el["elem"].get("counter")
-                if isinstance(c, dict):
-                    packets = int(c.get("packets") or 0)
-            if addr:
-                out[addr] = max(out.get(addr, 0), packets)
-    return out
-
-
-# ── сверка по тику ───────────────────────────────────────────────────────────
 
 def reconcile(admin_ips, channel_extra=(), transit_links=()) -> str:
-    """Привести таблицу к желаемой. Возвращает, что сделано:
-    'disabled' | 'ok' | 'applied' (текст изменился) | 'restored' (таблицу
-    снесли) | 'resynced' (set устройств разошёлся с файлом)."""
-    if not pkg.enabled():
-        # NAT-only форма, без фильтра. Файл ещё не существовал — первое
-        # появление таблицы на хосте: закрепить загрузку с ребута.
-        text = pkg.render(pkg.build_spec([], channel_extra, transit_links))
-        first = not pkg.read_file()
-        if text != pkg.read_file() or not pkg.table_present():
-            pkg.apply_text(text)
-            if first:
-                try:
-                    pkg.ensure_persistence()
-                except pkg.GuardError as e:
-                    pkg.log.warning("nat: персистентность не закреплена: %s", e)
-            return "nat"
+    """Привести таблицу к желаемой: 'ok' (та же) | 'applied' (изменилась) | 'nat'
+    (изменилась, фильтр выключен — форма только с NAT). Расхождение ядра или
+    файла с принятой (таблицу снесли, набор правили руками) чинит сам core,
+    тактом."""
+    spec = pkg.build_spec(admin_ips if pkg.enabled() else [], channel_extra, transit_links)
+    if not pkg.apply(spec):
         return "ok"
-    spec = pkg.build_spec(admin_ips, channel_extra, transit_links)
-    text = pkg.render(spec)
-    if text != pkg.read_file():
-        pkg.apply_text(text)
-        return "applied"
-    live = pkg.live_set(pkg.SET_TUNNEL_ADMIN)
-    if live is None:
-        pkg.apply_text(text)
-        return "restored"
-    if live != set(spec.tunnel_admin4):
-        pkg.apply_text(text)
-        return "resynced"
-    return "ok"
-
-
-# ── персистентность, откат, снятие ───────────────────────────────────────────
-
-def ensure_persistence() -> list[str]:
-    """include нашего каталога в /etc/nftables.conf + nftables.service enabled.
-    Возвращает список сделанного (для вывода в CLI)."""
-    done: list[str] = []
-    include = f'include "{pkg.RULES_DIR}/*.nft"'
-    main = Path(pkg.MAIN_CONF)
-    try:
-        cur = main.read_text(encoding="utf-8") if main.exists() else ""
-        if pkg.RULES_DIR not in cur:
-            with main.open("a", encoding="utf-8") as f:
-                if not cur:
-                    f.write("#!/usr/sbin/nft -f\n")
-                f.write(f"\n{include}\n")
-            done.append(f"include в {pkg.MAIN_CONF}")
-    except OSError as e:
-        raise pkg.GuardError(f"{pkg.MAIN_CONF}: {e}")
-    try:
-        rc = systemd.enable("nftables", timeout=_SYSTEMCTL_TIMEOUT).returncode
-    except (OSError, subprocess.SubprocessError) as e:   # нет systemctl (контейнер) или завис
-        log.warning("файервол: systemctl enable nftables: %s", e)
-        rc = None
-    if rc == 0:
-        done.append("nftables.service включён")
-    else:
-        done.append("ВНИМАНИЕ: systemctl enable nftables не удался — правила могут не пережить ребут")
-    return done
-
-
-def rollback_armed() -> bool:
-    return systemd.is_active(f"{pkg.ROLLBACK_UNIT}.timer") is True
-
-
-def arm_rollback(seconds: int, command: list[str], env: dict) -> None:
-    """Таймер отката: через N секунд без `confirm` таблица снимается и
-    firewall.enabled сбрасывается. Страховка от самозапирания."""
-    pkg.disarm_rollback()
-    args = ["systemd-run", f"--unit={pkg.ROLLBACK_UNIT}", f"--on-active={int(seconds)}s",
-            "--collect", "--quiet"]
-    for k, v in env.items():
-        args.append(f"--setenv={k}={v}")
-    try:
-        proc = subprocess.run(args + command, capture_output=True, timeout=_SYSTEMCTL_TIMEOUT)
-    except (OSError, subprocess.SubprocessError) as e:
-        raise pkg.GuardError(f"таймер отката не поставлен: {e}")
-    if proc.returncode != 0:
-        raise pkg.GuardError("таймер отката не поставлен: "
-                         + proc.stderr.decode(errors="replace").strip())
-
-
-def disarm_rollback() -> bool:
-    was = pkg.rollback_armed()
-    for unit in (f"{pkg.ROLLBACK_UNIT}.timer", f"{pkg.ROLLBACK_UNIT}.service"):
-        for verb, call in (("stop", systemd.stop), ("reset-failed", systemd.reset_failed)):
-            try:
-                call(unit, timeout=_SYSTEMCTL_TIMEOUT)
-            except (OSError, subprocess.SubprocessError) as e:
-                log.warning("файервол: systemctl %s %s: %s", verb, unit, e)
-    return was
+    return "applied" if spec.filter else "nat"
 
 
 def remove(transit_links=()) -> list[str]:
-    """Снять фильтр; SSH становится открыт всем (доступ не теряется). В
-    таблица остаётся в NAT-only форме: без маскарада пользователи потеряли бы
-    интернет — «выключить файервол» этого не обещает."""
+    """Снять фильтр; вход снаружи становится открыт всем (доступ не теряется).
+    Таблица остаётся в форме только с NAT: без маскарада пользователи потеряли
+    бы интернет — «выключить файервол» этого не обещает."""
     done: list[str] = []
-    spec = pkg.build_spec([], transit_links=transit_links)
-    spec.filter = False
+    spec = pkg.build_spec([], transit_links=transit_links, filter=False)
     try:
-        pkg.apply_text(pkg.render(spec))
+        pkg.apply(spec)
         done.append("фильтр снят, выход пользователей в интернет (NAT) оставлен")
     except pkg.GuardError as e:
         done.append(f"NAT-only форма не применена: {e}")
     return done
 
+
+# ── пробная таблица ──────────────────────────────────────────────────────────
+
+def try_apply(spec: pkg.GuardSpec, seconds: int) -> None:
+    """Пробная таблица: только в ядро, на срок; по сроку core сам вернёт
+    принятую. Продлить пробу нельзя."""
+    if config.GUEST:
+        raise pkg.GuardError(GUEST_REFUSED)
+    _core("пробная таблица файервола", lambda: coreclient.fw().host_try(pkg.to_host(spec), int(seconds)))
+
+
+def try_end() -> bool:
+    """Снять пробу сейчас: в ядре — принятая. False — пробы не было."""
+    if config.GUEST:
+        raise pkg.GuardError(GUEST_REFUSED)
+    return bool(_core("снятие пробы файервола", lambda: coreclient.fw().host_try_end()))
+
+
+def accepted() -> bool:
+    """Есть ли у core принятая таблица (без неё пробу не начать: возвращаться не к чему)."""
+    if config.GUEST:
+        return False
+    return bool(_core("состояние файервола", lambda: coreclient.fw().host_state()).accepted)
+
+
+def try_left() -> int:
+    """Сколько секунд осталось пробе; 0 — пробы нет."""
+    if config.GUEST:
+        return 0
+    return int(_core("состояние файервола", lambda: coreclient.fw().host_state()).try_left)
+
+
+# ── что стоит в ядре ─────────────────────────────────────────────────────────
+
+def table_present() -> bool:
+    if config.GUEST:
+        return False
+    return bool(_core("состояние файервола", lambda: coreclient.fw().host_state()).table)
+
+
+def nat_covers(subnet: str) -> bool:
+    """Живая таблица маскарадит эту подсеть? Проверка для доктора условной
+    маршрутизации: NAT держит эта таблица, и «нет правила iptables» не значит
+    «пользователи не выйдут наружу»."""
+    if config.GUEST:
+        return False
+    try:
+        if not _core("состояние файервола", lambda: coreclient.fw().host_state()).nat:
+            return False
+        live = pkg.live_set(pkg.SET_TUNNEL_NETS)
+    except pkg.GuardError:
+        return False
+    return live is not None and subnet in live
+
+
+def live_set(name: str) -> Optional[set[str]]:
+    """Элементы набора из ядра; None — таблицы или набора нет."""
+    if config.GUEST:
+        return None
+    got = _core(f"набор {name}", lambda: coreclient.fw().host_set(name))
+    return set(got.elems) if got.present else None
+
+
+def live_set_counters(name: str) -> dict[str, int]:
+    """Элементы динамического набора со счётчиками: адрес → пакеты; нет набора — пусто."""
+    if config.GUEST:
+        return {}
+    return {c.addr: int(c.packets) for c in _core(f"набор {name}", lambda: coreclient.fw().host_counters(name))}
+
+
+def relay_packets() -> Optional[int]:
+    """Пакеты, прошедшие через правило пересылки хвоста; None — правила нет."""
+    if config.GUEST:
+        return None
+    got = _core("пересылка хвоста", lambda: coreclient.fw().host_relay())
+    return int(got.packets) if got.present else None
+
+
+# ── другие владельцы правил на хосте ─────────────────────────────────────────
 
 def ufw_active() -> bool:
     try:
@@ -297,13 +199,16 @@ def firewalld_active() -> bool:
 
 
 def status(admin_ips, transit_links=()) -> dict:
+    if config.GUEST:
+        raise pkg.GuardError(GUEST_REFUSED)
     spec = pkg.build_spec(admin_ips, transit_links=transit_links)
     text = pkg.render(spec)
-    present = pkg.table_present()
+    st = _core("состояние файервола", lambda: coreclient.fw().host_state())
+    present = bool(st.table)
     return {
         "enabled": pkg.enabled(), "present": present, "file": pkg.read_file() == text,
         "live_admin": pkg.live_set(pkg.SET_TUNNEL_ADMIN) if present else None,
         "live_allow4": pkg.live_set(pkg.SET_ALLOW4) if present else None,
-        "spec": spec, "rollback": pkg.rollback_armed(), "ufw": pkg.ufw_active(),
+        "spec": spec, "trial": int(st.try_left), "ufw": pkg.ufw_active(),
         "firewalld": pkg.firewalld_active(),
     }

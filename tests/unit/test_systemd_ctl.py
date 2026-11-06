@@ -14,8 +14,8 @@ SubprocessError «код N» (как у копий в резерве, котор
 и reset-failed — код возврата без исключения (юнита нет или он не в failed —
 не отказ); нет systemctl или завис — исключение ОС/таймаута как есть, решает
 вызывающий. Живость гостя (rsvzone.guest_unit_active) — `is-active` с потолком
-15 с, молчащий systemctl — «не жив», а не исключение. Снятие таймера отката
-файервола — stop и reset-failed таймера и сервиса, сбой — строка журнала.
+15 с, молчащий systemctl — «не жив», а не исключение. Включение службы
+nftables при первой постановке таблицы файервола — у core, с коротким потолком.
 
 Цена ошибки: start, принявший ненулевой код за успех, — резерв считает гостя
 поднятым, а гость не отвечает; вызов без потолка — повисший на
@@ -88,17 +88,6 @@ def test_the_guest_unit_liveness(monkeypatch, rc, exc, want):
     assert seen == [(["systemctl", "is-active", "--quiet", rsvzone.GUEST_UNIT], 15)]
 
 
-def test_disarming_the_firewall_rollback_stops_and_resets_both_units(monkeypatch):
-    from awgbot.infra import nftguard
-    seen = _rec(monkeypatch, rc=1)
-    nftguard.disarm_rollback()
-    ctl = [a for a, _t in seen if a[1] in ("stop", "reset-failed")]
-    unit = nftguard.ROLLBACK_UNIT
-    assert ctl == [["systemctl", "stop", f"{unit}.timer"], ["systemctl", "reset-failed", f"{unit}.timer"],
-                   ["systemctl", "stop", f"{unit}.service"], ["systemctl", "reset-failed", f"{unit}.service"]]
-    assert all(t is not None and t <= 10 for _a, t in seen)
-
-
 # ── restart / enable / disable / daemon-reload / list-unit-files ────────────
 
 def _host(monkeypatch, answers=None):
@@ -151,17 +140,26 @@ def test_the_lists_dnsmasq_restart_keeps_its_ceiling_and_its_reason(monkeypatch,
     assert (["systemctl", "restart", config.ROUTING_DNSMASQ_SERVICE], 30) in seen
 
 
-def test_enabling_nftables_keeps_the_short_ceiling(monkeypatch, tmp_path):
-    from awgbot.infra import nftguard
-    main = tmp_path / "nftables.conf"
-    main.write_text('include "/etc/nftables.d/*.nft"\n', encoding="utf-8")
-    monkeypatch.setattr(nftguard, "MAIN_CONF", str(main))
-    monkeypatch.setattr(nftguard, "RULES_DIR", "/etc/nftables.d")
-    seen = _host(monkeypatch)
-    assert nftguard.ensure_persistence() == ["nftables.service включён"]
-    assert seen == [(["systemctl", "enable", "nftables"], 10)]
-    _host(monkeypatch, {("systemctl", "enable"): subprocess.TimeoutExpired(["systemctl"], 10)})
-    assert "ВНИМАНИЕ" in nftguard.ensure_persistence()[-1], "завис — предупреждение, а не падение"
+def test_enabling_nftables_keeps_the_short_ceiling(tmp_path):
+    """Таблицу файервола закрепляет core: при первой постановке — `systemctl
+    enable nftables` со своим коротким потолком (как было у бота: 10 с);
+    завис — строка журнала, а не отказ постановки."""
+    from awgbot.core.desired import Desired
+    from awgbot.core.fw.host.guard import Guard
+    from awgbot.core.fw.model import HostSpec
+    from awgbot.proto.errors import ApiError
+    from tests.corekit import GUARD_ENABLE, FakeHost, File, GuardKernel
+    host = FakeHost()
+    kernel = GuardKernel(host)
+    host.files["/etc/nftables.conf"] = File(b'include "/etc/nftables.d/*.nft"\n', 0o644)
+    desired = Desired(tmp_path / "desired")
+    desired.open()
+    guard = Guard(host, desired, tmp_path, timers=False)
+    kernel.enable_fail = ApiError("failed", {"cmd": "systemctl", "why": "timeout", "tail": ""})
+    assert guard.put(HostSpec(ssh_port=22)).changed, "завис systemctl — таблица всё равно принята"
+    runs = [e for e in host.events if e.kind == "run" and e.argv == GUARD_ENABLE]
+    assert len(runs) == 1
+    assert runs[0].timeout <= 10, f"потолок включения nftables — {runs[0].timeout} с, а был 10 с"
 
 
 @pytest.mark.parametrize("answer, want", [((0, b"", b""), (True, "")),
@@ -229,7 +227,9 @@ _CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/domain/selfupdate/core.py", "
 # core трогает хост только своим хостом (Host.run и перечень программ) и в infra не ходит:
 # рестарт резолвера после смены списков доменов делает он сам. Исключение — ровно этот
 # модуль и ровно `restart`; enable/disable/daemon-reload ему по-прежнему нельзя
-_CTL_CORE = {"awgbot/core/route/lists.py": frozenset({"restart"})}
+# Второе — закрепление таблицы файервола хоста: ровно `enable` (службы nftables) в её модуле
+_CTL_CORE = {"awgbot/core/route/lists.py": frozenset({"restart"}),
+             "awgbot/core/fw/host/guard.py": frozenset({"enable"})}
 
 
 def test_no_module_runs_systemctl_restart_enable_disable_or_reload_itself():

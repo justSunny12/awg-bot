@@ -178,9 +178,14 @@ async def _routing_provision(cb: CallbackQuery, services) -> None:
 
 async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) -> None:
     """Действия раздела «Доступ по SSH». Из чата всё применяется сразу, без
-    таймера отката: чат от SSH не зависит, и любое действие отменяется той же
-    кнопкой. confirm/rollback остались для таймера, который ставит CLI
-    (`awg-bot firewall setup`): его кнопки приходят в чат из терминала."""
+    пробы со сроком: чат от SSH не зависит, и любое действие отменяется той же
+    кнопкой. Пробу начинает команда терминала (`awg-bot firewall setup`); под её
+    сообщением в чате действие одно — rollback («Откатить сейчас», кнопка несёт
+    номер пробы), подтверждают пробу в терминале. Итог пробы приходит новым
+    сообщением со звуком и с одной кнопкой «Скрыть», сообщение о её начале при
+    этом уходит. Кнопка отката, нажатая после конца пробы, ничего не откатывает:
+    сообщение тихо правится тем, чем проба кончилась на самом деле. Кнопки под
+    сообщением прежнего выпуска (без номера пробы) идущую пробу не трогают."""
     key, val = callback_data.key, callback_data.val
     try:
         if key == "on":
@@ -190,14 +195,34 @@ async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) ->
             await call(services.firewall_disable)
             await cb.answer("Фильтр снят")
         elif key == "confirm":
-            await call(services.firewall_confirm)
-            await cb.answer()
-            await cb.message.answer(texts.firewall_confirmed())
+            # кнопка под сообщением прежнего выпуска: подтверждение — только в терминале
+            running = await call(services.firewall_confirm)
+            await cb.answer(texts.FIREWALL_CONFIRM_IN_TERMINAL if running else texts.FIREWALL_TRIAL_OVER,
+                            show_alert=True)
+            return
         elif key == "rollback":
-            await call(services.firewall_confirm)
-            await call(services.firewall_disable)
-            await cb.answer()
-            await cb.message.answer(texts.firewall_rolled_back())
+            done = await call(services.firewall_trial_rollback, parse_uint(val) or 0)
+            await cb.answer(done["toast"])
+            text = done["text"]
+            if not text:
+                # кнопка без номера проверки — под сообщением прежнего выпуска: действия за ней нет
+                try:
+                    await cb.message.edit_reply_markup(reply_markup=kb.hide_only())
+                except Exception:                             # noqa: BLE001
+                    pass
+                return
+            if not done["loud"]:
+                # итог этой проверки уже приходил: под сообщением кнопка отката осталась по
+                # ошибке — оно тихо заменяется итогом, ничего не откатывается
+                await edit(cb, text, kb.hide_only())
+                return
+            # итог — новым сообщением со звуком (правка беззвучна); сообщение проверки — прочь
+            await cb.message.answer(text, reply_markup=kb.hide_only())
+            try:
+                await cb.message.delete()
+            except Exception:                                 # noqa: BLE001 — слишком старое: хотя бы без кнопок
+                await edit(cb, text, kb.hide_only())
+            return
         elif key == "del":
             # val — номер записи в списке (см. keyboards.settings_firewall).
             # Список мог измениться с момента отрисовки: тогда честно скажем,

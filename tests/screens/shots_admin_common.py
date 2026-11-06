@@ -47,7 +47,7 @@ def _base(services, *, status: bool = True):
     _codes(services)
     # файервол хоста (nft, /etc/nftables.conf) — не трогаем: его перерисовку
     # зовут назначение и снятие шлюза и завершение переезда
-    services._firewall_apply = lambda rollback=False: None
+    services._firewall_apply = lambda: None
     services.refresh_status_now = lambda: []
     services.update_scan = lambda: None
     services.ensure_admin_client()
@@ -157,7 +157,7 @@ def _no_others(services):
 def _fw_state(**over) -> dict:
     """Ответ firewall_screen без похода в sshd и nft: SSH на 22, фильтр
     выключен, адресов нет, конфигом sshd никто чужой не владеет."""
-    st = {"enabled": False, "present": False, "rollback": False, "ufw": False, "firewalld": False,
+    st = {"enabled": False, "present": False, "trial": 0, "ufw": False, "firewalld": False,
           "listening": 22, "drift": False, "owner": "", "owner_where": "", "owner_port": None,
           "owner_detail": "", "owner_files": [], "sshd_down": False, "ssh_port": 22,
           "allow": [], "raw_allow": [], "unresolved": [], "admin_ips": ["10.8.1.2"], "nat": False}

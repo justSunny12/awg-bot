@@ -376,15 +376,12 @@ def lab_world(svc, shared: Path) -> None:
 # ── РФ-доступ узла (LAB_RT=1, s08_rf_transit) ────────────────────────────────
 
 def lab_rt_world(svc, w: Path) -> None:
-    """Мир РФ-доступа на одной ВМ: файл таблицы файервола и dnsmasq у каждого узла свои (на
-    хосте — /etc/nftables.d и /etc/dnsmasq.d, общие для обоих пространств стенда), постоянство
-    правил (`/etc/nftables.conf`, юнит nftables) — не трогается. Списка доменов нет: адрес
+    """Мир РФ-доступа на одной ВМ: файл dnsmasq у каждого узла свой (на хосте — /etc/dnsmasq.d,
+    общий для обоих пространств стенда; файл таблицы файервола узлу разводит его core —
+    `labcore`). Списка доменов нет: адрес
     «РФ-сайта» (LAB_RF_SET) кладётся в набор назначений пользователя, как его положил бы dnsmasq
     по ответу на домен списка."""
-    from awgbot.infra import nftguard
     from awgbot.infra.routing import feeds
-    nftguard.RULES_FILE = str(w / "guard.nft")
-    nftguard.ensure_persistence = lambda: []
 
     def write_dnsmasq_conf(text: str, path: str = None) -> bool:
         (w / "dnsmasq.conf").write_text(text, encoding="utf-8")

@@ -37,7 +37,9 @@ from awgbot.infra import gwguard, nftguard
 from awgbot.infra.gwguard import rsv as gwrsv
 from awgbot.infra.routing import base as rbase, slots
 
+from awgbot.core.os.host import Done
 from tests.conftest import SH
+from tests.corekit import GUARD_FILE
 from tests.unit.test_nftguard_guest_rf import RF, _chain, _lines, _spec
 from tests.unit.test_reserve_gw_script import CONF, _Gw
 
@@ -114,47 +116,39 @@ def test_without_a_hosted_zone_the_veth_is_not_in_the_private_drop(phase):
 
 
 # ── nftguard: файл правил не опережает ядро ─────────────────────────────────
+# Файл загрузки и ядро — у core (`core_inproc`: подставной хост и его ядро таблицы).
 
-@pytest.fixture()
-def rules(tmp_path, monkeypatch):
-    d = tmp_path / "nftables.d"
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(d))
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(d / "awg-bot-guard.nft"))
-    state = types.SimpleNamespace(load_fails=False, loaded=[])
-
-    def nft(args, timeout=10, check=True):
-        if args[:1] == ["-f"]:
-            if state.load_fails:
-                raise nftguard.GuardError("nft -f: Error: Could not process rule")
-            state.loaded.append(open(args[1], encoding="utf-8").read())
-        return subprocess.CompletedProcess(args, 0, b"", b"")
-    monkeypatch.setattr(nftguard, "_nft", nft)
-    state.file = d / "awg-bot-guard.nft"
-    return state
+OLD, NEW = nftguard.GuardSpec(ssh_port=22), nftguard.GuardSpec(ssh_port=2222)
 
 
-def test_a_text_the_kernel_refused_gives_the_previous_file_back(rules):
-    nftguard.apply_text("table inet awg_bot_guard { # DUMMY old }\n")
-    rules.load_fails = True
+def _file(core_inproc):
+    f = core_inproc.host.files.get(GUARD_FILE)
+    return None if f is None else f.data.decode("utf-8")
+
+
+def test_a_text_the_kernel_refused_gives_the_previous_file_back(core_inproc):
+    nftguard.apply(OLD)
+    core_inproc.guard.load_fail = Done(1, "", "Error: Could not process rule")
     with pytest.raises(nftguard.GuardError):
-        nftguard.apply_text("table inet awg_bot_guard { # DUMMY new }\n")
-    assert rules.file.read_text(encoding="utf-8") == "table inet awg_bot_guard { # DUMMY old }\n", \
+        nftguard.apply(NEW)
+    assert _file(core_inproc) == nftguard.render(OLD), \
         "в файле текст, который ядро не приняло — сверка «ok», а после ребута грузится он"
+    assert core_inproc.guard.text == nftguard.render(OLD), "в ядре — прежняя таблица"
 
 
-def test_a_text_the_kernel_refused_on_the_first_apply_leaves_no_file(rules):
+def test_a_text_the_kernel_refused_on_the_first_apply_leaves_no_file(core_inproc):
     """Прежнего файла нет (первое применение) — отвергнутый ядром текст тоже
     не должен остаться в файле: после ребута nftables загрузил бы именно его."""
-    rules.load_fails = True
+    core_inproc.guard.load_fail = Done(1, "", "Error: Could not process rule")
     with pytest.raises(nftguard.GuardError):
-        nftguard.apply_text("table inet awg_bot_guard { # DUMMY new }\n")
-    assert not rules.file.exists() or rules.file.read_text(encoding="utf-8") == "", \
-        f"файл правил опередил ядро: {rules.file.read_text(encoding='utf-8')!r}"
+        nftguard.apply(NEW)
+    assert _file(core_inproc) is None, f"файл правил опередил ядро: {_file(core_inproc)!r}"
 
 
-def test_an_accepted_text_is_written_and_loaded(rules):
-    nftguard.apply_text("table inet awg_bot_guard { # DUMMY }\n")
-    assert rules.file.read_text(encoding="utf-8") == rules.loaded[-1] == "table inet awg_bot_guard { # DUMMY }\n"
+def test_an_accepted_text_is_written_and_loaded(core_inproc):
+    nftguard.apply(OLD)
+    assert _file(core_inproc) == core_inproc.guard.loads[-1][1] == nftguard.render(OLD)
+    assert core_inproc.guard.loads[-1][0] == GUARD_FILE, "ядру — записанный файл, а не текст мимо него"
 
 
 # ── шлюз: пересылка к резерву открыта — по файлу состояния ─────────────────

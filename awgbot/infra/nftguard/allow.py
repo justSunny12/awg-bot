@@ -13,35 +13,6 @@ HOST_MARK = "# ssh_allow: "
 _HOST_LINE = re.compile(r"^# ssh_allow: ([A-Za-z0-9.-]{1,253}) = (.+)$")
 
 
-def noverlap(elems) -> list[str]:
-    """Элементы набора `flags interval` без пересечений: nft отвергает всю
-    таблицу на «conflicting intervals» (подсеть и адрес в ней, имя DynDNS в
-    подсеть списка, анонс Telegram шире выученной сети) — таблица застывала
-    прежней, а сверка падала каждый тик. Пересечения схлопываются; без них —
-    как есть, порядок не трогаем (текст таблицы = её состояние)."""
-    elems = list(elems)
-    try:
-        nets = [ipaddress.ip_network(str(e), strict=False) for e in elems]
-    except ValueError:
-        return elems                                   # не адреса — не наш случай
-    overlap = False
-    for fam in (4, 6):
-        end = None
-        for n in sorted((n for n in nets if n.version == fam), key=lambda n: (n.network_address, -n.prefixlen)):
-            if end is not None and n.network_address <= end:
-                overlap = True
-                break
-            end = n.broadcast_address
-        if overlap:
-            break
-    if not overlap:
-        return elems
-    out: list[str] = []
-    for fam in (4, 6):
-        out += [str(n) for n in ipaddress.collapse_addresses(n for n in nets if n.version == fam)]
-    return out
-
-
 def file_hosts() -> dict[str, list[str]]:
     """Имя → адреса из прежнего файла таблицы (строки HOST_MARK); нет — пусто."""
     out: dict[str, list[str]] = {}
@@ -117,8 +88,3 @@ def ssh_allow(entries) -> dict:
     return {"v4": pkg.noverlap(sorted(set(v4), key=ipaddress.ip_network)),
             "v6": pkg.noverlap(sorted(set(v6), key=ipaddress.ip_network)),
             "bad": bad, "hosts": hosts, "held": held}
-
-
-def host_lines(hosts: dict[str, list[str]]) -> list[str]:
-    """Строки-комментарии файла таблицы: адреса имён вайтлиста (file_hosts)."""
-    return [f"{HOST_MARK}{name} = {', '.join(nets)}" for name, nets in sorted(hosts.items()) if nets]

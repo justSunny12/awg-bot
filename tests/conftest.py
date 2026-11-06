@@ -251,7 +251,7 @@ def fake_awg(monkeypatch):
         started_at="2026-01-01T00:00:00+03:00",
         _n=0, privpub={},
         fw_admin_ips=None,          # чем бот кормил nftguard.reconcile (None — не звал)
-        fw_applied=0,               # сколько раз просили перерисовать таблицу целиком
+        fw_applied=0,               # сколько раз ставили принятую таблицу (nftguard.apply)
         fw_calls=0,
         fw_transit=None,            # линки транзита, с которыми звали сверку таблицы
     )
@@ -297,10 +297,18 @@ def fake_awg(monkeypatch):
     monkeypatch.setattr(nftguard, "enabled", lambda: True)
     monkeypatch.setattr(nftguard, "reconcile", _fw_reconcile)
     monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])          # маршруты хоста тесту не нужны
-    # полная перерисовка (порт линка слота) — тоже в фейк: иначе тест под root
-    # переписал бы /etc/nftables.conf хоста
-    monkeypatch.setattr(nftguard, "ensure_persistence", lambda: [])
-    monkeypatch.setattr(nftguard, "apply_text", lambda text: state.__setattr__("fw_applied", state.fw_applied + 1))
+    # постановка принятой таблицы целиком (включение фильтра, порт линка слота):
+    # спецификация и текст последней — в состоянии, сама таблица уходит в core
+    # (в тестах — `LocalCore` над подставным хостом, ядро — `core_inproc.guard`)
+    real_apply = nftguard.apply
+
+    def _fw_apply(spec):
+        state.fw_applied += 1
+        state.fw_spec = spec
+        state.fw_text = nftguard.render(spec)
+        return real_apply(spec)
+    state.fw_spec = state.fw_text = None
+    monkeypatch.setattr(nftguard, "apply", _fw_apply)
     return state
 
 

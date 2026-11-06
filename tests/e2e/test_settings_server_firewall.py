@@ -8,7 +8,7 @@
 Экраны разделов, подготовки переезда, резолвера и порта SSH в снятых
 состояниях сверяет эталон (adm.set.srv*, adm.set.fw*, adm.set.dns*,
 adm.set.mig_prep*, adm.set.svc*), в том числе отказы nft и sshd, кнопки
-таймера CLI, устаревший список и предупреждения раздела; здесь — проверка
+проверки входа из терминала, устаревший список и предупреждения раздела; здесь — проверка
 ввода, побочные эффекты и порядок обработчиков.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot import keyboards as kb
+from awgbot.bot import texts
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.bot.handlers import settingscore as core
@@ -97,40 +98,38 @@ async def test_a_refused_dns1_write_rolls_dns2_back(services, fake_bot, monkeypa
 # ── файервол ─────────────────────────────────────────────────────────────────
 
 def _fw(**kw):
-    base = {"enabled": False, "present": True, "rollback": False, "ufw": False,
+    base = {"enabled": False, "present": True, "trial": 0, "ufw": False,
             "ssh_port": 22, "allow": [], "raw_allow": [], "unresolved": [],
             "admin_ips": ["10.8.1.2"], "nat": True}
     base.update(kw)
     return base
 
 
-async def test_enable_applies_at_once_and_cli_timer_buttons_still_work(services, fake_bot, monkeypatch):
-    """Из чата — сразу, без таймера и без «подтверди». Кнопки confirm/rollback
-    рисует CLI (его таймер остался) — бот их по-прежнему обслуживает."""
+async def test_enable_applies_at_once_and_the_old_confirm_button_changes_nothing(services, fake_bot, monkeypatch):
+    """Из чата — сразу, без проверки входа и без «подтверди». Кнопка «оставить»
+    под сообщением прежнего выпуска ничего не подтверждает: проверка входа
+    подтверждается только в терминале, где начата (снимок adm.set.fw.confirm)."""
     calls = []
     monkeypatch.setattr(services, "firewall_enable", lambda: calls.append("on"))
-    monkeypatch.setattr(services, "firewall_confirm", lambda: calls.append("confirm") or True)
+    running = [True]
+    monkeypatch.setattr(services, "firewall_confirm", lambda: running[0])
+    monkeypatch.setattr(services, "firewall_disable", lambda: calls.append("off") or [])
+    monkeypatch.setattr(services, "firewall_trial_rollback", lambda trial_id=0: calls.append("rollback"))
     monkeypatch.setattr(services, "firewall_screen", lambda: _fw(enabled=True, raw_allow=["203.0.113.7"]))
     cb, nav = _acb(fake_bot)
     await sh.do_action(cb, SetCB(sec="fw", act="do", key="on"), services)
     assert calls == ["on"], "фильтр не включён или включён дважды"
-    # предупреждение alert'ом и экран после включения — снимок adm.set.fw.on.do;
-    # «Таймер снят» — снимок adm.set.fw.confirm
     cb, nav = _acb(fake_bot)
     await sh.do_action(cb, SetCB(sec="fw", act="do", key="confirm"), services)
-    assert calls == ["on", "confirm"], "кнопка таймера CLI не сняла таймер"
-
-
-async def test_rollback_now_disarms_and_removes_the_filter(services, fake_bot, monkeypatch):
-    """«Откатить сейчас» с кнопки CLI: таймер снят, фильтр убран (итог —
-    снимок adm.set.fw.rollback)."""
-    calls = []
-    monkeypatch.setattr(services, "firewall_confirm", lambda: calls.append("disarm") or True)
-    monkeypatch.setattr(services, "firewall_disable", lambda: calls.append("off") or ["снято"])
-    monkeypatch.setattr(services, "firewall_screen", lambda: _fw())
+    assert calls == ["on"], "кнопка подтверждения из чата что-то поменяла"
+    assert len(cb.answers) == 1 and cb.answers[0][1] is True, cb.answers
+    assert cb.answers[0][0] == texts.FIREWALL_CONFIRM_IN_TERMINAL, "идёт проверка — подсказка про терминал"
+    assert nav.sent == [] and not nav.deleted, "сообщение под кнопкой не трогается"
+    running[0] = False
     cb, nav = _acb(fake_bot)
-    await sh.do_action(cb, SetCB(sec="fw", act="do", key="rollback"), services)
-    assert calls == ["disarm", "off"], "сначала снять таймер, иначе он сработает по пустому"
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="confirm"), services)
+    assert calls == ["on"] and nav.sent == []
+    assert cb.answers == [(texts.FIREWALL_TRIAL_OVER, True)], "проверки нет — так и сказано, без подсказки про терминал"
 
 
 async def test_adding_a_bad_address_is_refused_without_writing(services, fake_bot, monkeypatch):
@@ -354,3 +353,97 @@ async def test_foreign_owner_refuses_the_port_input(services, fake_bot, monkeypa
     st = FakeState()
     await sh.ssh_port_ask(cb, st, services)
     assert await st.get_state() is None, "ввод порта открыт при чужом владельце конфига"
+
+
+# ── «Откатить сейчас» под сообщением проверки входа ─────────────────────────
+# Проверку начинает терминал; core и настройки — подставные (tests/integration/test_fwtrial.py),
+# база и сервисы — настоящие.
+
+from tests.integration.test_fwtrial import _age, _start, world  # noqa: E402
+
+__all__ = ["world"]
+
+
+def _hide_only(markup):
+    return [[b.text for b in row] for row in markup.inline_keyboard] == [["Скрыть"]]
+
+
+@pytest.fixture()
+def fwsvc(services, world, monkeypatch):
+    monkeypatch.setattr(services, "gateway_transit_links", lambda: [])
+    monkeypatch.setattr(services, "_smb_tunnel_follow", lambda: None)
+    return services
+
+
+async def test_rollback_while_the_check_runs_sends_the_outcome_and_removes_the_check(fwsvc, world, fake_bot):
+    """Итог — новым сообщением со звуком (правка беззвучна), сообщение проверки
+    убирается: под ним не остаётся кнопки отката к тому, чего уже нет."""
+    _start(world)
+    cb, nav = _acb(fake_bot)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="rollback", val="1"), fwsvc)
+    assert cb.answers == [("Изменения отменены", False)]
+    assert world.core.left == 0 and world.store["app.firewall.enabled"] is False
+    (kind, text, markup), = nav.sent
+    assert kind == "answer" and "<b>не применены</b>" in text and _hide_only(markup)
+    assert nav.deleted, "сообщение проверки с кнопкой отката осталось"
+
+
+async def test_rollback_after_confirm_changes_nothing_and_quietly_shows_the_outcome(fwsvc, world, fake_bot):
+    """Вход уже подтверждён в терминале — кнопка, нажатая позже, не выключает
+    фильтр: сообщение тихо заменяется настоящим итогом."""
+    from awgbot.domain import fwtrial
+    _start(world)
+    fwtrial.confirm(world.db, [])
+    cb, nav = _acb(fake_bot)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="rollback", val="1"), fwsvc)
+    assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32"]}, \
+        "кнопка после подтверждения тронула настройки"
+    assert world.core.ends == 1 and world.core.left == 0
+    (kind, text, markup), = nav.sent
+    assert kind == "edit_text" and text.startswith("<b>Изменён ") and _hide_only(markup)
+    assert not nav.deleted and cb.answers == [("Проверка входа уже завершена", False)]
+
+
+async def test_the_button_of_a_previous_check_leaves_the_running_one(fwsvc, world, fake_bot):
+    from awgbot.domain import fwtrial
+    _start(world)
+    fwtrial.rollback(world.db, 1)
+    _start(world, allow=["198.51.100.9/32"])
+    cb, nav = _acb(fake_bot)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="rollback", val="1"), fwsvc)
+    assert fwtrial.current(world.db)["id"] == 2 and world.core.left > 0, "кнопка прошлой проверки откатила новую"
+    assert [s[0] for s in nav.sent] == ["edit_text"] and not nav.deleted
+
+
+async def test_rollback_after_an_unreported_end_is_loud(fwsvc, world, fake_bot):
+    """Срок вышел, такт ещё не сказал: итог — новым сообщением, как при откате."""
+    _start(world)
+    _age(world, past=True)
+    cb, nav = _acb(fake_bot)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="rollback", val="1"), fwsvc)
+    assert [s[0] for s in nav.sent] == ["answer"] and "не получено подтверждение" in nav.sent[0][1]
+    assert nav.deleted
+
+
+async def test_a_message_too_old_to_delete_loses_its_buttons(fwsvc, world, fake_bot, monkeypatch):
+    _start(world)
+    cb, nav = _acb(fake_bot)
+
+    async def refuse():
+        raise RuntimeError("message can't be deleted for everyone")
+    monkeypatch.setattr(nav, "delete", refuse)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="rollback", val="1"), fwsvc)
+    kinds = [s[0] for s in nav.sent]
+    assert kinds == ["answer", "edit_text"], kinds
+    assert _hide_only(nav.sent[-1][2]), "под неудалённым сообщением осталась кнопка отката"
+
+
+async def test_a_rollback_button_without_a_number_only_drops_its_buttons(fwsvc, world, fake_bot):
+    """Кнопка под сообщением прежнего выпуска (без номера) не откатывает
+    проверку, которую ведут из терминала."""
+    _start(world)
+    cb, nav = _acb(fake_bot)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="rollback"), fwsvc)
+    assert world.core.left > 0
+    assert nav.sent == [] and not nav.deleted
+    assert ("edit_reply_markup", ADMIN) in fake_bot.records

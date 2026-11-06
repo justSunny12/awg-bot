@@ -42,8 +42,11 @@ def _release(path, version: str, update_from: str = "") -> None:
     path.write_bytes(buf.getvalue())
 
 
-def _run(tmp_path, version: str, *, installed: str = "", update_from: str = "") \
+def _run(tmp_path, version: str, *, installed: str = "", update_from: str = "", timer: bool = False) \
         -> tuple[subprocess.CompletedProcess, list[str]]:
+    """`timer` — таймер отката файервола прежней версии активен. Вопросы
+    `systemctl is-active` в журнал вызовов не идут (они ничего не меняют) —
+    они в файле `asked`."""
     tmp_path.mkdir(exist_ok=True)
     inst = tmp_path / "opt"; (inst / "awgbot" / "core").mkdir(parents=True)
     (inst / "awgbot" / "core" / "compat.py").write_text('COMPAT_FLOOR = "3.4.0"\n', encoding="utf-8")
@@ -59,7 +62,9 @@ def _run(tmp_path, version: str, *, installed: str = "", update_from: str = "") 
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
         "update_lock() { :; }",
-        f'systemctl() {{ echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',
+        f'systemctl() {{ if [[ "$1" == is-active ]]; then echo "$*" >> "{tmp_path}/asked"; '
+        f'[[ {"1" if timer else "0"} == 1 && "$3" == awg-bot-fw-rollback.timer ]]; return; fi; '
+        f'echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',
         *(_extract_func(script, f) for f in FUNCS),
         f'cmd_update "{tgz}"',
     ])
@@ -124,3 +129,24 @@ def test_update_from_is_read_from_the_real_compat_module_the_same_way_as_the_flo
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin"})
     assert r.stdout.split() == [compat.UPDATE_FROM, compat.COMPAT_FLOOR], r.stdout + r.stderr
+
+
+# ── проверка входа файервола прежней версии ──────────────────────────────────
+
+def test_a_running_firewall_check_of_the_old_version_refuses_before_the_service_stops(tmp_path):
+    """Таймер отката прежней версии ещё идёт: после смены кода его команда
+    позвала бы новую версию, которая об этой проверке не знает, — и
+    неподтверждённая таблица осталась бы принятой. Отказ — до остановки
+    сервиса, распакованное убрано."""
+    r, calls = _run(tmp_path, "4.1.0", installed="4.0.2", timer=True)
+    assert r.returncode == 1, r.stderr
+    assert "идёт проверка входа файервола" in r.stderr and "awg-bot firewall confirm" in r.stderr, r.stderr
+    assert calls == [], "сервис тронут до отказа"
+    assert list((tmp_path / "tmpdir").iterdir()) == [], "распакованный архив остался во временном каталоге"
+
+
+def test_without_the_old_timer_the_update_goes_on_and_asks_about_it(tmp_path):
+    r, calls = _run(tmp_path, "4.1.0", installed="4.0.2")
+    assert r.returncode == 0 and calls == ["systemctl stop awg-bot"], r.stderr
+    asked = (tmp_path / "asked").read_text(encoding="utf-8").split()
+    assert "awg-bot-fw-rollback.timer" in asked, "таймер прежней версии не спрошен"

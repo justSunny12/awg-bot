@@ -1,0 +1,433 @@
+"""Проверка входа (проба фильтра) со стороны бота: запись в базе, исходы,
+настройки — и как о ней узнаёт чат (сервисы).
+
+Цена ошибки:
+- настройки, записанные до подтверждения, — сверка бота вернёт непроверенный
+  фильтр следующим тактом, даже после отката, и запрёт вход насовсем;
+- подтверждение после конца пробы — «фильтр включён» по таблице, которую
+  никто не проверял;
+- кнопка прошлой проверки, откатившая новую, — человек теряет проверку,
+  которую сейчас ведёт;
+- исход, не дошедший до чата, или дошедший дважды, — висит кнопка отката к
+  тому, чего уже нет, или ложная тревога.
+
+Core — подставной на уровне фасада `nftguard` (идущая проба и её срок),
+база — настоящая, настройки — в памяти.
+"""
+from __future__ import annotations
+
+import json
+import time
+import types
+
+import pytest
+
+from awgbot.domain import fwtrial
+from awgbot.infra import nftguard
+
+pytestmark = pytest.mark.integration
+
+
+class _Core:
+    """Таблица файервола со слов core: идущая проба и её срок, постановки
+    принятой. Другая принятая при идущей пробе снимает пробу — как в core."""
+
+    def __init__(self):
+        self.left = 0
+        self.tries: list = []
+        self.applied: list = []
+        self.ends = 0
+        self.refuse: Exception | None = None
+
+    def try_apply(self, spec, seconds):
+        self.tries.append((spec, seconds))
+        if not self.left:
+            self.left = int(seconds)
+
+    def try_left(self):
+        if self.refuse is not None:
+            raise self.refuse
+        return self.left
+
+    def try_end(self):
+        self.ends += 1
+        had, self.left = bool(self.left), 0
+        return had
+
+    def apply(self, spec):
+        self.applied.append(spec)
+        self.left = 0
+        return True
+
+    def remove(self, transit_links=()):
+        self.left = 0
+        return ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]
+
+
+@pytest.fixture()
+def world(db, monkeypatch):
+    from awgbot.common import settings
+    store = {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
+    monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))
+    monkeypatch.setattr(settings, "get_bool", lambda k, d=False: bool(store.get(k, d)))
+    monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v) or [k])
+    monkeypatch.setattr(nftguard, "enabled", lambda: bool(store["app.firewall.enabled"]))
+
+    def build_spec(admin_ips, channel_extra=(), transit_links=(), *, ssh_allow=None, filter=None):
+        allow = list(ssh_allow if ssh_allow is not None else store["app.firewall.ssh_allow"])
+        return nftguard.GuardSpec(ssh_port=22, ssh_allow4=allow,
+                                  filter=bool(store["app.firewall.enabled"]) if filter is None else bool(filter))
+    monkeypatch.setattr(nftguard, "build_spec", build_spec)
+    core = _Core()
+    for name in ("try_apply", "try_left", "try_end", "apply", "remove"):
+        monkeypatch.setattr(nftguard, name, getattr(core, name))
+    return types.SimpleNamespace(db=db, store=store, core=core)
+
+
+BY = {"channel": "SSH", "user": "admin"}
+
+
+def _start(w, allow=("203.0.113.7/32",), seconds=180):
+    return fwtrial.start(w.db, list(allow), seconds, ["10.8.1.2"], by=BY)
+
+
+def _age(w, *, past: bool):
+    """Проба кончилась в core; `past` — и срок записи вышел (иначе её сняли раньше)."""
+    w.core.left = 0
+    rec = fwtrial.current(w.db)
+    rec["until"] = time.time() + (-30 if past else 120)
+    w.db.set_state(fwtrial.KEY, json.dumps(rec))
+
+
+# ── начало ───────────────────────────────────────────────────────────────────
+
+def test_start_puts_a_trial_and_changes_no_settings(world):
+    rec = _start(world, seconds=180)
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}, \
+        "настройки до подтверждения не меняются"
+    (spec, seconds), = world.core.tries
+    assert spec.filter is True and spec.ssh_allow4 == ["203.0.113.7/32"] and seconds == 180
+    assert rec["id"] == 1 and rec["seconds"] == 180 and abs(rec["until"] - (time.time() + 180)) < 5
+    assert rec["allow"] == ["203.0.113.7/32"] and rec["was"] is None and rec["kind"] == "on"
+    assert rec["base"] == [] and rec["by"] == BY and rec["msg"] == 0
+    assert fwtrial.current(world.db) == rec
+
+
+def test_a_trial_with_the_filter_on_remembers_the_list(world):
+    world.store.update({"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32", "198.51.100.9/32"]})
+    rec = _start(world, allow=["203.0.113.7/32"])
+    assert rec["was"] == ["203.0.113.7/32", "198.51.100.9/32"] and rec["kind"] == "list"
+    assert rec["base"] == rec["was"]
+
+
+def test_a_second_trial_while_one_runs_is_busy(world):
+    _start(world)
+    with pytest.raises(fwtrial.TrialBusy):
+        _start(world, allow=["198.51.100.9/32"])
+    assert len(world.core.tries) == 1 and fwtrial.current(world.db)["allow"] == ["203.0.113.7/32"]
+
+
+def test_a_stale_record_is_closed_and_the_next_trial_gets_the_next_number(world):
+    _start(world)
+    _age(world, past=True)
+    rec = _start(world, allow=["198.51.100.9/32"])
+    assert rec["id"] == 2
+    assert fwtrial.last(world.db)["id"] == 1 and fwtrial.last(world.db)["outcome"] == fwtrial.EXPIRED
+
+
+def test_attach_remembers_the_message_of_this_trial_only(world):
+    rec = _start(world)
+    fwtrial.attach(world.db, {"id": 99}, 777)
+    assert fwtrial.current(world.db)["msg"] == 0, "сообщение чужой пробы приписано идущей"
+    fwtrial.attach(world.db, rec, 555)
+    assert fwtrial.current(world.db)["msg"] == 555
+
+
+def test_a_core_refusal_leaves_no_record(world, monkeypatch):
+    def refuse(spec, seconds):
+        raise nftguard.GuardError("служба хоста awg-core не отвечает")
+    monkeypatch.setattr(nftguard, "try_apply", refuse)
+    with pytest.raises(nftguard.GuardError):
+        _start(world)
+    assert fwtrial.current(world.db) is None
+
+
+# ── подтверждение ────────────────────────────────────────────────────────────
+
+def test_confirm_while_running_writes_the_settings_and_accepts_the_table(world):
+    _start(world)
+    outcome, rec = fwtrial.confirm(world.db, ["10.8.1.2"])
+    assert outcome == fwtrial.CONFIRMED and rec["id"] == 1
+    assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32"]}
+    (spec,) = world.core.applied
+    assert spec.filter is True and spec.ssh_allow4 == ["203.0.113.7/32"], "принята та же таблица, что пробовали"
+    assert world.core.left == 0 and fwtrial.current(world.db) is None
+    done = fwtrial.last(world.db)
+    assert done["outcome"] == fwtrial.CONFIRMED and done["now"] == ["203.0.113.7/32"]
+
+
+@pytest.mark.parametrize("was", [(False, []), (True, ["198.51.100.9/32"])], ids=["off", "list"])
+def test_a_refused_accept_on_confirm_gives_the_settings_back_and_keeps_the_trial(world, monkeypatch, was):
+    """Core не принял таблицу при подтверждении: настройки не должны говорить
+    «фильтр включён» с новым списком — иначе сверка бота следующим тактом
+    поставила бы непроверенный фильтр принятым. Проба идёт дальше (срок у core),
+    запись на месте — подтверждение можно повторить, а отказ дошёл до человека."""
+    enabled, allow = was
+    world.store.update({"app.firewall.enabled": enabled, "app.firewall.ssh_allow": list(allow)})
+    _start(world, allow=["203.0.113.7/32"])
+    before = fwtrial.current(world.db)
+
+    def refuse(spec):
+        raise nftguard.GuardError("таблица файервола: служба хоста awg-core не отвечает")
+    monkeypatch.setattr(nftguard, "apply", refuse)
+    with pytest.raises(nftguard.GuardError, match="не отвечает"):
+        fwtrial.confirm(world.db, ["10.8.1.2"])
+    assert world.store == {"app.firewall.enabled": enabled, "app.firewall.ssh_allow": allow}, \
+        "настройки остались от непринятого подтверждения"
+    assert fwtrial.current(world.db) == before, "запись пробы закрыта или испорчена отказом"
+    assert fwtrial.last(world.db) is None, "отказ записан исходом пробы"
+    assert world.core.left > 0 and world.core.ends == 0, "проба снята, хотя таблица не принята"
+
+
+def test_confirm_after_a_refused_accept_goes_through(world, monkeypatch):
+    """Повтор подтверждения после отказа core проходит как первое: настройки
+    записаны, таблица принята, запись закрыта исходом `confirmed`."""
+    _start(world, allow=["203.0.113.7/32"])
+    accept = nftguard.apply
+
+    def refuse(spec):
+        raise nftguard.GuardError("таблица файервола: служба хоста отказала (failed)")
+    monkeypatch.setattr(nftguard, "apply", refuse)
+    with pytest.raises(nftguard.GuardError):
+        fwtrial.confirm(world.db, ["10.8.1.2"])
+    monkeypatch.setattr(nftguard, "apply", accept)
+    outcome, rec = fwtrial.confirm(world.db, ["10.8.1.2"])
+    assert outcome == fwtrial.CONFIRMED and rec["id"] == 1
+    assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32"]}
+    (spec,) = world.core.applied
+    assert spec.filter is True and spec.ssh_allow4 == ["203.0.113.7/32"]
+    assert fwtrial.current(world.db) is None and fwtrial.last(world.db)["outcome"] == fwtrial.CONFIRMED
+
+
+@pytest.mark.parametrize("past, want", [(True, fwtrial.EXPIRED), (False, fwtrial.CUT)], ids=["expired", "cut"])
+def test_confirm_after_the_end_changes_nothing(world, past, want):
+    world.store.update({"app.firewall.enabled": True, "app.firewall.ssh_allow": ["198.51.100.9/32"]})
+    _start(world)
+    _age(world, past=past)
+    outcome, rec = fwtrial.confirm(world.db, ["10.8.1.2"])
+    assert outcome == want and rec["id"] == 1
+    assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["198.51.100.9/32"]}
+    assert world.core.applied == [] and fwtrial.current(world.db) is None
+
+
+def test_confirm_without_a_trial_is_none(world):
+    assert fwtrial.confirm(world.db, []) == (fwtrial.NONE, None)
+    assert world.store["app.firewall.enabled"] is False and world.core.applied == []
+
+
+def test_confirm_after_the_list_was_edited_meanwhile_is_cut(world):
+    """Адрес добавили из чата в окне пробы (фильтр выключен — таблицу это не
+    задело, и core пробу не снял): подтверждение записало бы пробуемый список
+    поверх той правки. Проба снимается, правка из чата остаётся."""
+    _start(world)
+    world.store["app.firewall.ssh_allow"] = ["192.0.2.1/32"]
+    outcome, _rec = fwtrial.confirm(world.db, ["10.8.1.2"])
+    assert outcome == fwtrial.CUT
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": ["192.0.2.1/32"]}
+    assert world.core.ends == 1 and world.core.left == 0 and world.core.applied == []
+
+
+def test_a_record_without_base_is_confirmed_without_that_check(world):
+    """Запись прежнего вида (без `base`) — подтверждается как прежде."""
+    _start(world)
+    rec = fwtrial.current(world.db)
+    del rec["base"]
+    world.db.set_state(fwtrial.KEY, json.dumps(rec))
+    world.store["app.firewall.ssh_allow"] = ["192.0.2.1/32"]
+    assert fwtrial.confirm(world.db, [])[0] == fwtrial.CONFIRMED
+    assert world.store["app.firewall.ssh_allow"] == ["203.0.113.7/32"]
+
+
+# ── откат ────────────────────────────────────────────────────────────────────
+
+def test_rollback_ends_the_trial_and_changes_no_settings(world):
+    _start(world)
+    outcome, rec = fwtrial.rollback(world.db, 1)
+    assert outcome == fwtrial.ROLLED and world.core.ends == 1 and world.core.left == 0
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
+    assert not fwtrial.announced(rec), "проба кончилась этим вызовом — её итог ещё не сообщён"
+    assert fwtrial.last(world.db)["outcome"] == fwtrial.ROLLED and fwtrial.last(world.db)["now"] is None
+
+
+def test_the_button_of_a_previous_trial_does_not_touch_the_running_one(world):
+    _start(world)
+    fwtrial.rollback(world.db, 1)
+    _start(world, allow=["198.51.100.9/32"])
+    outcome, rec = fwtrial.rollback(world.db, 1)
+    assert outcome == fwtrial.ROLLED and rec["id"] == 1 and fwtrial.announced(rec), "исход прошлой — как был"
+    assert fwtrial.current(world.db)["id"] == 2 and world.core.left > 0 and world.core.ends == 1, \
+        "кнопка прошлой проверки откатила новую"
+
+
+def test_rollback_after_confirm_rolls_nothing_back(world):
+    _start(world)
+    fwtrial.confirm(world.db, [])
+    outcome, rec = fwtrial.rollback(world.db, 1)
+    assert outcome == fwtrial.CONFIRMED and fwtrial.announced(rec)
+    assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32"]}
+
+
+def test_rollback_of_an_unknown_number_and_without_anything_is_none(world):
+    assert fwtrial.rollback(world.db) == (fwtrial.NONE, None)
+    _start(world)
+    assert fwtrial.rollback(world.db, 9) == (fwtrial.NONE, None)
+    assert world.core.left > 0
+
+
+def test_rollback_after_the_term_tells_the_real_outcome(world):
+    _start(world)
+    _age(world, past=True)
+    outcome, rec = fwtrial.rollback(world.db, 1)
+    assert outcome == fwtrial.EXPIRED and not fwtrial.announced(rec) and world.core.ends == 0
+
+
+def test_announced_is_true_for_nothing():
+    assert fwtrial.announced(None) is True
+
+
+def test_cancel_ends_only_a_running_trial(world):
+    assert fwtrial.cancel(world.db) is None
+    _start(world)
+    fwtrial.rollback(world.db, 1)
+    assert fwtrial.cancel(world.db) is None, "прошлую пробу выключение фильтра не вспоминает"
+    _start(world)
+    outcome, rec = fwtrial.cancel(world.db)
+    assert outcome == fwtrial.ROLLED and rec["id"] == 2 and fwtrial.current(world.db) is None
+
+
+# ── такт ─────────────────────────────────────────────────────────────────────
+
+def test_poll_is_quiet_while_the_trial_runs_and_without_one(world):
+    assert fwtrial.poll(world.db) is None
+    _start(world)
+    assert fwtrial.poll(world.db) is None
+
+
+@pytest.mark.parametrize("past, want", [(True, fwtrial.EXPIRED), (False, fwtrial.CUT)], ids=["expired", "cut"])
+def test_poll_tells_the_end_once(world, past, want):
+    _start(world)
+    _age(world, past=past)
+    outcome, rec = fwtrial.poll(world.db)
+    assert outcome == want and rec["id"] == 1
+    assert fwtrial.poll(world.db) is None, "тот же исход — второй раз"
+
+
+# ── сервисы: что узнаёт чат ─────────────────────────────────────────────────
+
+@pytest.fixture()
+def svc(services, world, monkeypatch):
+    monkeypatch.setattr(services, "gateway_transit_links", lambda: [])
+    monkeypatch.setattr(services, "_smb_tunnel_follow", lambda: None)
+    return services
+
+
+def _msg(w, n=555):
+    fwtrial.attach(w.db, fwtrial.current(w.db), n)
+
+
+def test_disabling_during_a_trial_reports_it_on_the_next_tick_once(svc, world):
+    """Фильтр выключили кнопкой в окне проверки: её сообщение с кнопкой отката
+    должно уйти — ближайший такт отдаёт итог с его номером, ровно один раз."""
+    world.store.update({"app.firewall.enabled": True, "app.firewall.ssh_allow": ["198.51.100.9/32"]})
+    _start(world, allow=["203.0.113.7/32", "198.51.100.9/32"])
+    _msg(world)
+    svc.firewall_disable()
+    assert world.core.left == 0 and world.store["app.firewall.enabled"] is False
+    done = svc.firewall_trial_tick()
+    assert done["msg"] == 555
+    assert "<b>не применены</b>" in done["text"] and "Возвращён доступ со всех адресов" in done["text"], done["text"]
+    assert "Возвращён список адресов" not in done["text"], "фильтр выключен — не «прежний список»"
+    assert svc.firewall_trial_tick() is None
+
+
+def test_disabling_without_a_trial_reports_nothing(svc, world):
+    world.store["app.firewall.enabled"] = True
+    svc.firewall_disable()
+    assert svc.firewall_trial_tick() is None
+
+
+def test_disabling_after_a_finished_trial_does_not_repeat_its_outcome(svc, world):
+    _start(world)
+    _msg(world)
+    fwtrial.confirm(world.db, [])
+    svc.firewall_disable()
+    assert svc.firewall_trial_tick() is None
+
+
+def test_the_tick_reports_an_expired_trial_with_its_message(svc, world):
+    _start(world)
+    _msg(world, 777)
+    assert svc.firewall_trial_tick() is None, "проба идёт — сообщать не о чем"
+    _age(world, past=True)
+    done = svc.firewall_trial_tick()
+    assert done["msg"] == 777 and "не получено подтверждение" in done["text"]
+    assert svc.firewall_trial_tick() is None
+
+
+def test_the_tick_survives_a_silent_core(svc, world):
+    _start(world)
+    world.core.refuse = nftguard.GuardError("служба хоста awg-core не отвечает")
+    assert svc.firewall_trial_tick() is None
+    assert fwtrial.current(world.db) is not None, "core молчит — запись цела, исход узнаем потом"
+
+
+def test_the_tick_of_the_guest_instance_says_nothing_and_asks_no_core(svc, world, monkeypatch):
+    """Гостевой экземпляр файервол хоста не ведёт: его такт не спрашивает core
+    (в зоне его нет — каждый такт ждал бы сокет) и не сообщает чужих итогов."""
+    from awgbot.common import config
+    from awgbot.domain.services.reserve import guest as guest_svc
+    _start(world)
+    _age(world, past=True)
+    world.core.refuse = AssertionError("гость спросил core о пробе")
+    monkeypatch.setattr(config, "GUEST", True)
+    assert svc.firewall_trial_tick() is None
+    assert fwtrial.current(world.db) is not None, "гость закрыл запись пробы хоста"
+    assert "firewall_trial_rollback" in guest_svc.HOST_ONLY, "кнопка отката у гостя дошла бы до core"
+
+
+def test_the_rollback_button_while_the_trial_runs(svc, world):
+    _start(world)
+    done = svc.firewall_trial_rollback(1)
+    assert done["rolled"] is True and done["loud"] is True and done["toast"] == "Изменения отменены"
+    assert "<b>не применены</b>" in done["text"] and world.core.left == 0
+
+
+def test_the_rollback_button_after_confirm_is_quiet(svc, world):
+    _start(world)
+    fwtrial.confirm(world.db, [])
+    done = svc.firewall_trial_rollback(1)
+    assert done["rolled"] is False and done["loud"] is False
+    assert done["text"].startswith("<b>Изменён ") and world.store["app.firewall.enabled"] is True
+
+
+def test_the_rollback_button_after_an_unreported_end_is_loud(svc, world):
+    _start(world)
+    _age(world, past=True)
+    done = svc.firewall_trial_rollback(1)
+    assert done["rolled"] is False and done["loud"] is True and "не получено подтверждение" in done["text"]
+
+
+def test_a_button_without_a_number_touches_nothing(svc, world):
+    """Кнопка под сообщением прежнего выпуска (без номера проверки) не должна
+    откатывать проверку, которую сейчас ведут из терминала."""
+    _start(world)
+    done = svc.firewall_trial_rollback(0)
+    assert done == {"rolled": False, "loud": False, "toast": "Проверка входа уже завершена", "text": ""}
+    assert world.core.left > 0 and fwtrial.current(world.db) is not None
+
+
+def test_firewall_confirm_tells_whether_a_trial_runs(svc, world):
+    assert svc.firewall_confirm() is False
+    _start(world)
+    assert svc.firewall_confirm() is True
+    assert world.store["app.firewall.enabled"] is False, "кнопка подтверждения ничего не подтверждает"

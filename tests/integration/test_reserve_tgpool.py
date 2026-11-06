@@ -351,15 +351,16 @@ def test_a_learned_prefix_goes_away_when_its_announce_does(learn):
     assert "203.0.113.0/24" not in nftguard.tg_pool(), "выученное без анонса осталось в пуле"
 
 
-def test_learning_reads_the_real_counters_through_nft(pool, monkeypatch):
-    """Сквозь настоящий путь: обучение читает набор через пакет nftguard
+def test_learning_reads_the_real_counters_through_nft(pool, monkeypatch, core_inproc):
+    """Сквозь настоящий путь: обучение читает набор через пакет nftguard и core
     (`nft -j list set … tg_seen4`) — без подмены читателя."""
-    import subprocess
+    from awgbot.core.os.host import Done
+    from tests.corekit import GUARD_SET
     _due_tick(pool, 0.0)
     pool.reserve_set_in("serving")
     doc = {"nftables": [{"set": {"name": "tg_seen4", "elem": [
         {"elem": {"val": "203.0.113.5", "counter": {"packets": 7, "bytes": 420}}}]}}]}
-    monkeypatch.setattr(nftguard, "_nft", lambda a, **k: subprocess.CompletedProcess(a, 0, json.dumps(doc).encode(), b""))
+    core_inproc.host.on((*GUARD_SET, "tg_seen4"), Done(0, json.dumps(doc), ""))
     assert pool.reserve_tg_learn_tick() == [("fw",)], "обучение по SYN не дошло до счётчиков набора"
     assert "203.0.113.0/24" in nftguard.tg_pool()
 

@@ -6,8 +6,6 @@ from __future__ import annotations
 import contextlib
 import html
 import logging
-import os
-import sys
 
 from awgbot.common import config
 from awgbot.common import settings
@@ -20,10 +18,10 @@ log = logging.getLogger("awgbot.services")
 
 class FirewallMixin:
     # ── файервол из чата (README §6b) ────────────────────────────────────────
-    # Раньше единственным интерфейсом был CLI, и «подтверди вход» требовало
-    # второго SSH-сеанса. Из чата это честнее: Telegram доступен независимо от
-    # того, заперли вы себе SSH или нет, а таймер отката страхует ровно от
-    # этого случая.
+    # Из чата всё применяется сразу: Telegram доступен независимо от того,
+    # заперт вход на сервер или нет, и любое действие отменяется здесь же.
+    # Проверку входа со сроком начинает команда терминала (`fwtrial`); чат о ней
+    # только узнаёт — сообщением о начале и сообщением об исходе.
 
     def firewall_screen(self) -> dict:
         from awgbot.infra import nftguard
@@ -33,7 +31,7 @@ class FirewallMixin:
         drift = self.ssh_port_drift()
         owner = self.ssh_owner()
         return {"enabled": st["enabled"], "present": st["present"],
-                "rollback": st["rollback"], "ufw": st["ufw"], "firewalld": st.get("firewalld", False),
+                "trial": st["trial"], "ufw": st["ufw"], "firewalld": st.get("firewalld", False),
                 "listening": drift["listening"], "drift": drift["drift"],
                 "owner": owner.kind, "owner_where": owner.where, "owner_port": owner.port,
                 "owner_detail": owner.detail, "owner_files": list(owner.files),
@@ -151,42 +149,31 @@ class FirewallMixin:
         with self._own_settings_change():
             settings.set_value("app.firewall.ssh_allow", cur)
         if nftguard.enabled():
-            self._firewall_apply(rollback=False)
+            self._firewall_apply()
         self._channel_touch()                              # ADMIN_IPS — шлюзам сразу
         return cur
 
-    _FW_ROLLBACK_SECONDS = 300
-
-    def _firewall_apply(self, rollback: bool) -> None:
+    def _firewall_apply(self) -> None:
+        """Таблица по текущим настройкам — принятая (ставит и закрепляет core).
+        Проба со сроком — не здесь: её начинает команда терминала (`fwtrial`)."""
         from awgbot.infra import nftguard
         spec = nftguard.build_spec(self.db.admin_device_addresses(config.ADMIN_ID),
                                    channel_extra=self.gwcfg_channel_ports()[1:],
                                    transit_links=self.gateway_transit_links())
-        for line in nftguard.ensure_persistence():
-            log.info("firewall: %s", line)
-        nftguard.apply_text(nftguard.render(spec))
-        if not rollback:
-            return
-        env = {k: str(v) for k, v in (("AWG_BOT_CONF_DIR", config.CONF_DIR),
-                                      ("AWG_BOT_DATA_DIR", config.DATA_DIR),
-                                      ("AWG_BOT_ENV", os.environ.get("AWG_BOT_ENV", "")))
-               if v}
-        cmd = ["-p", f"WorkingDirectory={config.BASE_DIR}", sys.executable,
-               "-m", "tools.firewall", "rollback"]
-        nftguard.arm_rollback(self._FW_ROLLBACK_SECONDS, cmd, env)
+        nftguard.apply(spec)
 
     def firewall_enable(self) -> None:
-        """Включить фильтр — сразу, без таймера отката (он остался у CLI, где
-        кроме терминала другого пути нет; из чата фильтр выключается той же
-        кнопкой). Без адресов не включаем: такой фильтр открывает SSH всем и
-        не фильтрует ничего — кнопки в разделе тоже нет."""
+        """Включить фильтр — сразу, без пробы со сроком (она у команды
+        терминала, где кроме терминала другого пути нет; из чата фильтр
+        выключается той же кнопкой). Без адресов не включаем: такой фильтр
+        открывает SSH всем и не фильтрует ничего — кнопки в разделе тоже нет."""
         from awgbot.infra import nftguard
         if not (settings.get("app.firewall.ssh_allow", []) or []):
             raise ServiceError("сначала добавь хотя бы один адрес для входа снаружи")
         with self._own_settings_change():
             settings.set_value("app.firewall.enabled", True)
         try:
-            self._firewall_apply(rollback=False)
+            self._firewall_apply()
         except nftguard.GuardError as e:
             with self._own_settings_change():
                 settings.set_value("app.firewall.enabled", False)
@@ -194,14 +181,62 @@ class FirewallMixin:
         self._smb_tunnel_follow()
 
     def firewall_confirm(self) -> bool:
+        """Идёт ли проверка входа. Подтверждают её в терминале, где она начата;
+        кнопки подтверждения в чате нет — эта функция отвечает на нажатие кнопки
+        под сообщением прежнего выпуска."""
+        from awgbot.domain import fwtrial
+        return fwtrial.current(self.db) is not None
+
+    def firewall_trial_rollback(self, trial_id: int = 0) -> dict:
+        """«↩️ Откатить сейчас» под сообщением проверки входа. В ответе: `rolled` —
+        проверка шла и сейчас откатана; `text` — её итог; `toast` — всплывашка;
+        `loud` — итог ещё не сообщался (проверка кончилась этим нажатием: откатом
+        или тем, что срок её уже вышел, а такт об этом ещё не сказал) — ему место
+        в новом сообщении со звуком. Проверка с этим номером кончилась раньше —
+        `text` — её настоящий итог, и ничего не откатывается: принятый фильтр
+        остаётся. Номера нет (кнопка под сообщением прежнего выпуска) — ничего не
+        откатывается и текста нет: чужая кнопка идущую проверку не трогает."""
+        from awgbot.domain import fwtrial
+        from awgbot.domain.notices import firewall as notes
+        if not trial_id:
+            return {"rolled": False, "loud": False, "toast": notes.rollback_toast(fwtrial.NONE), "text": ""}
+        outcome, rec = fwtrial.rollback(self.db, int(trial_id))
+        return {"rolled": outcome == fwtrial.ROLLED, "loud": not fwtrial.announced(rec),
+                "toast": notes.rollback_toast(outcome), "text": notes.trial_outcome(outcome, rec or {})}
+
+    def firewall_trial_tick(self) -> dict | None:
+        """Такт: проверка входа кончилась без участия человека (срок вышел или её
+        сняла другая постановка таблицы). В ответе: `text` — итог для чата, `msg` —
+        номер сообщения о её начале (его пора убрать); иначе None."""
+        from awgbot.domain import fwtrial
+        from awgbot.domain.notices import firewall as notes
         from awgbot.infra import nftguard
-        return nftguard.disarm_rollback()
+        if config.GUEST:
+            return None                              # файервол хоста — не дело гостевого экземпляра
+        pending = getattr(self, "_fw_trial_pending", None)
+        if pending:
+            return pending.pop(0)                    # проверку сняло выключение фильтра из чата
+        try:
+            got = fwtrial.poll(self.db)
+        except nftguard.GuardError as e:
+            log.warning("firewall: исход проверки входа не узнан: %s", e)
+            return None
+        if got is None:
+            return None
+        outcome, rec = got
+        return {"text": notes.trial_outcome(outcome, rec), "msg": int(rec.get("msg") or 0)}
 
     def firewall_disable(self) -> list[str]:
         """Снять фильтр. NAT пользователей таблица держит дальше: «выключить
         файервол» не обещает «оставить пользователей без интернета»."""
+        from awgbot.domain import fwtrial
         from awgbot.infra import nftguard
-        nftguard.disarm_rollback()
+        ended = fwtrial.cancel(self.db)                # шла проверка входа — она снята: выключают то, что пробовали
+        if ended is not None:
+            # её сообщение в чате уберёт ближайший такт, он же пришлёт итог
+            from awgbot.domain.notices import firewall as notes
+            self.__dict__.setdefault("_fw_trial_pending", []).append(
+                {"text": notes.off_outcome(ended[1]), "msg": int(ended[1].get("msg") or 0)})
         done = nftguard.remove(transit_links=self.gateway_transit_links())
         with self._own_settings_change():
             settings.set_value("app.firewall.enabled", False)

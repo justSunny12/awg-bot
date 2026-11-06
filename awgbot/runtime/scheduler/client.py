@@ -58,6 +58,14 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                     await pkg.send_notifications(bot, drift_notes)
             except Exception as e:                       # noqa: BLE001
                 log.warning("ssh_port_drift_notes: %s", e)
+            # проба фильтра входа: кончилась без человека (срок вышел или её сняла другая
+            # постановка таблицы) — итог приходит новым сообщением, сообщение о её начале убирается
+            try:
+                done = await asyncio.to_thread(services.firewall_trial_tick)
+                if done is not None:
+                    await pkg.firewall_trial_done(bot, done)
+            except Exception as e:                       # noqa: BLE001
+                log.warning("firewall_trial_tick: %s", e)
             # список адресов из одних имён, DNS молчит, прежних адресов нет —
             # фильтр открыл SSH снаружи всем: сказать админу, не молчать
             try:

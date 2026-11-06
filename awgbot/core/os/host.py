@@ -53,6 +53,8 @@ class Host(Protocol):
     def remove(self, path: str) -> bool:
         """Удалить файл; `False` — его и не было."""
     def exists(self, path: str) -> bool: ...
+    def mkdir(self, path: str, *, mode: int = 0o755) -> None:
+        """Каталог есть (один уровень: каталог над ним обязан быть). Уже есть — не трогается."""
 
 
 def tail(text: str) -> str:
@@ -155,6 +157,16 @@ class LinuxHost:
     def exists(self, path: str) -> bool:
         absolute(path)
         return os.path.lexists(path)
+
+    def mkdir(self, path: str, *, mode: int = 0o755) -> None:
+        absolute(path)
+        try:
+            os.mkdir(path, mode)
+        except FileExistsError:
+            if not os.path.isdir(path) or os.path.islink(path):
+                raise                                    # на месте каталога — файл или ссылка: писать туда нельзя
+            return
+        os.chmod(path, mode)                             # права — названные, umask не вмешивается
 
 
 def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence[str]) -> str:

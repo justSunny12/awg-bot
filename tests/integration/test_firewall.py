@@ -69,22 +69,22 @@ def fw(services, monkeypatch, tmp_path):
     monkeypatch.setattr(nftguard, "build_spec", lambda ips, **_kw: "SPEC")
     monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])
     monkeypatch.setattr(nftguard, "render", lambda spec: "TEXT")
-    monkeypatch.setattr(nftguard, "ensure_persistence", lambda: [])
-    monkeypatch.setattr(nftguard, "apply_text", lambda t: acts.append(("apply", t)))
-    monkeypatch.setattr(nftguard, "arm_rollback", lambda s, c, e: acts.append(("arm", s, c)))
-    monkeypatch.setattr(nftguard, "disarm_rollback", lambda: acts.append(("disarm",)) or True)
+    monkeypatch.setattr(nftguard, "apply", lambda spec: acts.append(("apply", spec)) or True)
+    monkeypatch.setattr(nftguard, "try_apply", lambda spec, s: acts.append(("try", spec, s)))
+    monkeypatch.setattr(nftguard, "try_end", lambda: acts.append(("try_end",)) or False)
+    monkeypatch.setattr(nftguard, "try_left", lambda: 0)
     monkeypatch.setattr(nftguard, "remove", lambda **_kw: acts.append(("remove",)) or ["снято"])
     return store, acts
 
 
 def test_enable_applies_at_once_without_a_timer(services, fw):
     """Из чата — сразу: чат от SSH не зависит, выключается той же кнопкой.
-    Таймер отката остался у CLI, где другого пути кроме терминала нет."""
+    Проверка входа со сроком осталась у CLI, где другого пути кроме терминала нет."""
     store, acts = fw
     store["app.firewall.ssh_allow"] = ["203.0.113.7"]
     assert services.firewall_enable() is None
     assert store["app.firewall.enabled"] is True
-    assert [a[0] for a in acts] == ["apply"], "таймера из чата быть не должно"
+    assert [a[0] for a in acts] == ["apply"], "проверки входа из чата быть не должно"
 
 
 def test_enable_without_addresses_is_refused(services, fw):
@@ -102,36 +102,36 @@ def test_enable_rolls_the_flag_back_when_the_table_is_refused(services, fw, monk
     store, acts = fw
     store["app.firewall.ssh_allow"] = ["203.0.113.7"]
 
-    def boom(text):
+    def boom(spec):
         raise nftguard.GuardError("nft: синтаксис")
-    monkeypatch.setattr(nftguard, "apply_text", boom)
+    monkeypatch.setattr(nftguard, "apply", boom)
     with pytest.raises(ServiceError):
         services.firewall_enable()
     assert store["app.firewall.enabled"] is False
 
 
-def test_confirm_disarms_and_disable_keeps_nat(services, fw):
-    """confirm — для таймера, который поставил CLI; disable снимает его же."""
+def test_confirm_button_only_tells_whether_a_check_is_running_and_disable_keeps_nat(services, fw):
+    """Подтверждения из чата нет: `firewall_confirm` лишь говорит, идёт ли
+    проверка входа, и ничего не ставит; выключение фильтра без идущей
+    проверки — только снятие фильтра (форма с NAT), без снятия пробы."""
     store, acts = fw
     store["app.firewall.ssh_allow"] = ["203.0.113.7"]
     services.firewall_enable()
     acts.clear()
-    assert services.firewall_confirm() is True
-    assert acts == [("disarm",)]
-    acts.clear()
+    assert services.firewall_confirm() is False, "проверки входа нет"
+    assert acts == [], "кнопка подтверждения ничего не ставит"
     services.firewall_disable()
-    assert [a[0] for a in acts] == ["disarm", "remove"], \
-        "таймер снимается ДО снятия таблицы, иначе сработает по пустому"
+    assert [a[0] for a in acts] == ["remove"], "пробы нет — снимать нечего, остаётся NAT"
     assert store["app.firewall.enabled"] is False
 
 
-def test_adding_an_address_never_arms_the_timer(services, fw):
-    """Добавление запереть не может — обратный отсчёт на нём был бы пугалкой."""
+def test_adding_an_address_never_starts_a_check(services, fw):
+    """Добавление запереть не может — проверка входа на нём была бы пугалкой."""
     store, acts = fw
     store["app.firewall.enabled"] = True
     services.firewall_allow_add("203.0.113.7, home.example.org")
     assert store["app.firewall.ssh_allow"] == ["203.0.113.7", "home.example.org"]
-    assert not any(a[0] == "arm" for a in acts)
+    assert not any(a[0] == "try" for a in acts)
     # дедупликация и дописывание, а не затирание
     services.firewall_allow_add("203.0.113.7 198.51.100.9")
     assert store["app.firewall.ssh_allow"] == ["203.0.113.7", "home.example.org", "198.51.100.9"]

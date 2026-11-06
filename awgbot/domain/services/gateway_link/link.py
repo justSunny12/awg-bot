@@ -119,7 +119,7 @@ class LinkScriptMixin:
         try:
             from awgbot.infra import nftguard
             if nftguard.enabled():
-                self._firewall_apply(rollback=False)
+                self._firewall_apply()
             else:
                 nftguard.reconcile(self.db.admin_device_addresses(config.ADMIN_ID),
                                    channel_extra=self.gwcfg_channel_ports()[1:],

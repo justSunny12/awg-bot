@@ -112,7 +112,8 @@ def test_tgsend_sends_html_with_one_button_per_row(monkeypatch):
         def __exit__(self, *a):
             return False
         def read(self):
-            return b'{"ok": true, "result": {}}'
+            # ответ Bot API на sendMessage — отправленное сообщение с его номером
+            return b'{"ok": true, "result": {"message_id": 42, "chat": {"id": 777}}}'
 
     def fake_urlopen(req, timeout=None, data=None):
         seen["url"] = req.full_url

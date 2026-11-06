@@ -175,7 +175,8 @@ GitHub `vX.Y.Z.P — …`.
   фиксация и откат набора — у обеих ролей; restore — только сервер), установщик, preflight, `notifier.py`, `db/*`,
   `common/compat.py` и маяк `core/compat.py` — версия совместимости (маяк читает `awg-bot update` обеих
   ролей), процесс `core/` (юнит `awg-core` стоит на обеих ролях; блокировки,
-  VPN-транзит и перехват DNS он держит на ВПС, но код едет в обе поставки) и
+  VPN-транзит, перехват DNS и файервол хоста `awg_bot_guard` он держит на ВПС,
+  но код едет в обе поставки) и
   провод `proto/` с клиентом core `infra/coreclient.py`, `handlers/updates_flow.py` и
   `handlers/settingscore/` — шаги обновления и настроек у обеих ролей,
   `handlers/hide.py` — «Скрыть», `domain/evidence.py` — улики живости,
@@ -652,6 +653,8 @@ release edit vX.Y.Z.P --prerelease --title "vX.Y.Z.P — снят: <причин
 | Колонка `snap_i` таблицы журнала данных резерва — не используется (снимок — `rsv_jrn_out.snap_i`) | `awgbot/infra/db/schema/ddl.py` | При следующей правке схемы, поднимающей `COMPAT_FLOOR` (§2): копия с колонкой на код без неё не вернётся |
 | Приём прежней обвязки хоста при первом старте core (5.0.0): блокировки устройств правилами iptables → набор, маркировка VPN-транзита на ipset и iptables → таблица `awg_bot_route` (с переносом наученных адресов), перехват DNS и отказ DoT правилами iptables → таблица `awg_bot_dns`; у гостевого экземпляра — то же для блокировок | `awgbot/core/fw/drop.py` (`_adopt`, `_sweep`), `awgbot/core/route/legacy.py`, `install/routing-host-setup.sh` (`drop_old_intercept`), `awgbot/infra/awg/blocks_zone.py` (`_move_legacy`) | `UPDATE_FROM ≥ 5.0.0`: хост 4.2.x ещё несёт прежние правила; копий это не касается (правил ядра в них нет) |
 | Обратный ход на версию без core (5.0.0): блокировки и перехват DNS — правилами iptables, таблицы core и его принятое состояние — прочь | `install/lib/update.sh` (`core_state_to_legacy` и её вызовы: возврат прежнего кода, понижение версии), `install/lib/restore.sh` (переход на выпуск копии без core) | `UPDATE_FROM ≥ 5.0.0` (сторож неудачного обновления возвращает код не ниже 5.0.0) **и** `COMPAT_FLOOR ≥ 5.0.0` (понижение и выпуск копии без core невозможны) |
+| Отказ обновления, пока идёт таймер отката файервола прежнего выпуска (`awg-bot-fw-rollback.timer`; с 5.0.0 проверку входа держит core) | `install/lib/update.sh` (проверка перед `update_guard_disarm`) | `UPDATE_FROM ≥ 5.0.0`: таймер ставил только выпуск до 5.0.0; копий это не касается |
+| Кнопка «подтвердить вход» под сообщением о проверке входа прежнего выпуска: отвечает «подтверждается в терминале», ничего не меняет | `awgbot/bot/handlers/settings/inputs.py` (`_firewall_action`, ветка `confirm`) | `UPDATE_FROM ≥ 5.0.0` (сообщения с такой кнопкой — от выпуска до 5.0.0) |
 
 Не шимы, а обработка хвостов прежних выпусков на хостах, снимать нечего:
 помеченные ACCEPT в чужом `FORWARD` без метки `awg-bot` (раздел 3a

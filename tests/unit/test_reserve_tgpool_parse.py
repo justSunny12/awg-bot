@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import urllib.error
 
 import pytest
@@ -135,32 +134,41 @@ def test_without_announces_the_whole_core_is_lost_and_garbage_is_ignored():
 
 # ── счётчики динамического набора ───────────────────────────────────────────
 
-def _nft_answer(doc, rc=0):
-    return lambda args, **k: subprocess.CompletedProcess(args, rc, json.dumps(doc).encode(), b"")
+# Набор читает core (`nft -j list set inet awg_bot_guard tg_seen4`) — ответ ядра
+# подставляется хосту core (`core_inproc`), разбор и перевод — настоящие.
+
+def _answer(core_inproc, doc, rc=0):
+    from awgbot.core.os.host import Done
+    from tests.corekit import GUARD_SET
+    core_inproc.host.on((*GUARD_SET, nftguard.SET_TG_SEEN),
+                        Done(rc, doc if isinstance(doc, str) else json.dumps(doc), "" if rc == 0 else "no such set"))
 
 
-def test_live_set_counters_reads_the_packets_of_each_address(monkeypatch):
+def test_live_set_counters_reads_the_packets_of_each_address(core_inproc):
     doc = {"nftables": [{"metainfo": {}}, {"set": {"name": nftguard.SET_TG_SEEN, "elem": [
         {"elem": {"val": "203.0.113.5", "expires": 500, "counter": {"packets": 4, "bytes": 240}}},
         {"elem": {"val": "198.51.100.9", "counter": {"packets": 1, "bytes": 60}}},
         "198.51.100.10"]}}]}
-    calls = []
-
-    def nft(args, **k):
-        calls.append(args)
-        return _nft_answer(doc)(args)
-    monkeypatch.setattr(nftguard, "_nft", nft)
+    _answer(core_inproc, doc)
     assert nftguard.live_set_counters(nftguard.SET_TG_SEEN) == {"203.0.113.5": 4, "198.51.100.9": 1, "198.51.100.10": 0}
-    assert calls[0][-1] == "tg_seen4" and calls[0][:3] == ["-j", "list", "set"]
+    asked = [c for c in core_inproc.host.commands() if c[:3] == ("nft", "-j", "list")]
+    assert asked == [("nft", "-j", "list", "set", "inet", "awg_bot_guard", "tg_seen4")]
 
 
-def test_live_set_counters_of_a_missing_set_is_empty(monkeypatch):
+def test_live_set_counters_of_a_missing_set_is_empty(core_inproc):
     """Набора нет (зона не serving, таблица другой формы) — пусто, без исключения."""
-    monkeypatch.setattr(nftguard, "_nft", _nft_answer({}, rc=1))
+    _answer(core_inproc, {}, rc=1)
     assert nftguard.live_set_counters(nftguard.SET_TG_SEEN) == {}
 
 
-def test_live_set_counters_on_broken_json_raises_the_guard_error(monkeypatch):
-    monkeypatch.setattr(nftguard, "_nft", lambda args, **k: subprocess.CompletedProcess(args, 0, b"{oops", b""))
+def test_live_set_counters_on_broken_json_raises_the_guard_error(core_inproc):
+    _answer(core_inproc, "{oops")
     with pytest.raises(nftguard.GuardError):
         nftguard.live_set_counters(nftguard.SET_TG_SEEN)
+
+
+def test_live_set_counters_of_a_set_outside_the_table_is_refused(core_inproc):
+    """Имя набора — из закрытого перечня core: чужое имя до `nft` не доходит."""
+    with pytest.raises(nftguard.GuardError):
+        nftguard.live_set_counters("blocked4")
+    assert not [c for c in core_inproc.host.commands() if c[:2] == ("nft", "-j")]

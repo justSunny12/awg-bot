@@ -123,7 +123,8 @@ def _update(script, tmp_path, *, core: bool) -> tuple[subprocess.CompletedProces
         'log() { :; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
         "update_lock() { :; }; update_guard_disarm() { :; }; note_installed_digest() { :; }",
-        f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
+        # таймера отката файервола прежней версии нет: `is-active` — «не активен», вопрос в журнал не идёт
+        f'systemctl() {{ [[ "$1" == is-active ]] && return 3; echo "systemctl $*" >> "{log}"; }}',
         f'core_stop() {{ echo "core_stop {whose}" >> "{log}"; }}',
         f'core_state_to_legacy() {{ echo "core_state_to_legacy {whose}" >> "{log}"; }}',
         *(_extract_func(script, f) for f in FUNCS),

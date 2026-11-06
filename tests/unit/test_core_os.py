@@ -531,12 +531,57 @@ def test_fake_host_matches_host_protocol_signatures():
     """Подставной хост — те же методы с теми же сигнатурами, что протокол:
     модуль, проверенный на нём, вызывает настоящий так же."""
     names = [n for n, v in vars(Host).items() if callable(v) and not n.startswith("_")]
-    assert set(names) == {"run", "read", "write", "remove", "exists"}
+    assert set(names) == {"run", "read", "write", "remove", "exists", "mkdir"}
     for n in names:
         want = inspect.signature(getattr(Host, n))
         assert inspect.signature(getattr(FakeHost, n)) == want, n
         assert inspect.signature(getattr(LinuxHost, n)) == want, n
     _: Host = FakeHost()
+
+
+def test_mkdir_makes_one_level_with_the_named_mode(tmp_path):
+    """Каталог файла загрузки таблицы файервола: права — названные (umask не
+    вмешивается), повтор ничего не меняет."""
+    h = LinuxHost()
+    d = tmp_path / "nftables.d"
+    old = os.umask(0o077)
+    try:
+        h.mkdir(str(d), mode=0o755)
+    finally:
+        os.umask(old)
+    assert d.is_dir() and (d.stat().st_mode & 0o777) == 0o755
+    (d / "keep").write_text("x")
+    h.mkdir(str(d))
+    assert (d / "keep").exists(), "повтор тронул существующий каталог"
+    with pytest.raises(FileNotFoundError):
+        h.mkdir(str(tmp_path / "нет" / "глубже"))
+
+
+def test_mkdir_refuses_a_file_or_a_link_in_place_of_the_directory(tmp_path):
+    """На месте каталога — файл или ссылка: писать туда файл таблицы нельзя
+    (ссылка увела бы запись в чужое место)."""
+    h = LinuxHost()
+    f = tmp_path / "file"
+    f.write_text("x")
+    with pytest.raises(FileExistsError):
+        h.mkdir(str(f))
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    with pytest.raises(FileExistsError):
+        h.mkdir(str(link))
+    with pytest.raises(ValueError):
+        h.mkdir("relative/dir")
+
+
+def test_fake_host_mkdir_is_journaled_and_refuses_a_file():
+    h = FakeHost()
+    h.mkdir("/etc/nftables.d")
+    assert h.events == [Event("mkdir", path="/etc/nftables.d", mode=0o755)] and "/etc/nftables.d" in h.dirs
+    h.write("/etc/x", b"")
+    with pytest.raises(FileExistsError):
+        h.mkdir("/etc/x")
 
 
 def test_fake_host_journal_keeps_order_of_writes_and_runs():

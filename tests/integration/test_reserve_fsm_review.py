@@ -351,19 +351,21 @@ def test_an_unreadable_counter_counts_the_silence_from_the_start_of_the_relay(ho
     assert host.svc.reserve_in() == "idle"
 
 
-def test_the_relay_counter_is_read_from_the_dnat_rules_of_prerouting(monkeypatch):
+def test_the_relay_counter_is_read_from_the_dnat_rules_of_prerouting(core_inproc):
+    """Счётчик пересылки хвоста читает core (`nft -j list chain … prerouting`):
+    в счёт идут только правила с dnat."""
     import json
-    import subprocess as sp
+    from awgbot.core.os.host import Done
     from awgbot.infra import nftguard
+    from tests.corekit import GUARD_CHAIN
     doc = {"nftables": [{"metainfo": {}}, {"chain": {"name": "prerouting"}},
                         {"rule": {"expr": [{"match": {}}, {"counter": {"packets": 7, "bytes": 900}},
                                            {"dnat": {"addr": "203.0.113.9", "port": 45877}}]}},
                         {"rule": {"expr": [{"counter": {"packets": 1000, "bytes": 1}}, {"accept": None}]}},
                         {"rule": {"expr": [{"counter": {"packets": 5, "bytes": 1}}, {"dnat": {"addr": "203.0.113.9"}}]}}]}
-    monkeypatch.setattr(nftguard, "_nft", lambda args, timeout=10, check=True:
-                        sp.CompletedProcess(args, 0, json.dumps(doc).encode(), b""))
+    core_inproc.host.on((*GUARD_CHAIN, "prerouting"), Done(0, json.dumps(doc), ""))
     assert nftguard.relay_packets() == 12, "в счёт пошли правила без dnat"
-    monkeypatch.setattr(nftguard, "_nft", lambda args, timeout=10, check=True: sp.CompletedProcess(args, 1, b"", b"no chain"))
+    core_inproc.host.on((*GUARD_CHAIN, "prerouting"), Done(1, "", "no chain"))
     assert nftguard.relay_packets() is None
 
 

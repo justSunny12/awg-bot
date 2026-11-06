@@ -9,6 +9,7 @@ import pytest
 
 from awgbot.common import config, settings
 from awgbot.infra import awg, nftguard
+from tests.corekit import GUARD_FILE
 
 
 @pytest.fixture()
@@ -137,15 +138,14 @@ def test_render_masquerades_clients_but_not_into_tunnels(host_mode, monkeypatch)
         lines.index("type nat hook postrouting priority srcnat; policy accept;")
 
 
-def test_remove_keeps_nat_on_host(host_mode, monkeypatch, tmp_path):
+def test_remove_keeps_nat_on_host(host_mode, monkeypatch, core_inproc):
     """`firewall off` снимает фильтр, но не выход наружу для пользователей."""
     _conf(monkeypatch)
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "g.nft"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path))
-    _nft_stub(monkeypatch)
     done = nftguard.remove()
-    text = (tmp_path / "g.nft").read_text(encoding="utf-8")
-    assert "masquerade" in text and "hook input" not in text
+    text = core_inproc.guard.text
+    assert text is not None and "masquerade" in text and "hook input" not in text, \
+        "в ядре — форма только с NAT"
+    assert core_inproc.host.files[GUARD_FILE].data.decode() == text, "та же форма — и в файле загрузки"
     assert any("NAT" in ln for ln in done)
 
 
@@ -165,88 +165,74 @@ def test_listen_ports_scan_confs(tmp_path, monkeypatch):
     assert nftguard.listen_ports() == [42755, 443]
 
 
-# ── сверка по тику ───────────────────────────────────────────────────────────
+# ── сверка по тику: таблицу ставит core ──────────────────────────────────────
+# Ядро и файл загрузки — за подставным хостом core (`core_inproc.guard`).
 
-def _nft_stub(monkeypatch, *, table=True, live=("10.9.1.5",), calls=None):
-    calls = calls if calls is not None else []
-
-    def fake(args, timeout=10, check=True):
-        calls.append(list(args))
-        if args[:2] == ["-j", "list"]:
-            if not table:
-                return subprocess.CompletedProcess(args, 1, b"", b"no such table")
-            doc = {"nftables": [{"metainfo": {}},
-                                {"set": {"name": "admin4", "elem": list(live)}}]}
-            return subprocess.CompletedProcess(args, 0, json.dumps(doc).encode(), b"")
-        return subprocess.CompletedProcess(args, 0, b"", b"")
-    monkeypatch.setattr(nftguard, "_nft", fake)
-    return calls
-
-
-def test_reconcile_is_cheap_when_nothing_changed(host_mode, monkeypatch, tmp_path):
+def test_reconcile_is_cheap_when_nothing_changed(host_mode, monkeypatch, core_inproc):
+    """Тик зовёт сверку каждый раз; та же таблица не должна ни перечитываться
+    ядром, ни переписываться в файл — core на неё не тратит ни одной команды."""
     _conf(monkeypatch)
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "g.nft"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path))
-    spec = nftguard.build_spec(["10.9.1.5"])
-    (tmp_path / "g.nft").write_text(nftguard.render(spec), encoding="utf-8")
-    calls = _nft_stub(monkeypatch)
-    assert nftguard.reconcile(["10.9.1.5"]) == "ok"
-    assert calls == [["-j", "list", "set", "inet", "awg_bot_guard", "admin4"]], \
-        "один exec на тик: только чтение set"
-
-
-def test_reconcile_applies_when_text_differs(host_mode, monkeypatch, tmp_path):
-    _conf(monkeypatch)
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "g.nft"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path))
-    calls = _nft_stub(monkeypatch)
     assert nftguard.reconcile(["10.9.1.5"]) == "applied"
-    assert (tmp_path / "g.nft").read_text(encoding="utf-8") == nftguard.render(nftguard.build_spec(["10.9.1.5"]))
-    assert ["-c", "-f", calls[0][2]] == calls[0], "синтаксис проверяется до записи"
-    assert calls[-1] == ["-f", str(tmp_path / "g.nft")]
+    before = list(core_inproc.host.events)
+    assert nftguard.reconcile(["10.9.1.5"]) == "ok"
+    assert core_inproc.host.events == before, "та же таблица — хост не тронут"
 
 
-def test_reconcile_restores_a_deleted_table(host_mode, monkeypatch, tmp_path):
+def test_reconcile_applies_when_text_differs(host_mode, monkeypatch, core_inproc):
     _conf(monkeypatch)
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "g.nft"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path))
-    (tmp_path / "g.nft").write_text(nftguard.render(nftguard.build_spec(["10.9.1.5"])), encoding="utf-8")
-    _nft_stub(monkeypatch, table=False)
-    assert nftguard.reconcile(["10.9.1.5"]) == "restored"
+    assert nftguard.reconcile(["10.9.1.5"]) == "applied"
+    want = nftguard.render(nftguard.build_spec(["10.9.1.5"]))
+    assert core_inproc.host.files[GUARD_FILE].data.decode() == want
+    assert core_inproc.guard.text == want
+    kinds = [(e.kind, e.argv[:2] if e.kind == "run" else e.path) for e in core_inproc.host.events]
+    i_check = kinds.index(("run", ("nft", "-c")))
+    i_write = kinds.index(("write", GUARD_FILE))
+    i_load = kinds.index(("run", ("nft", "-f")))
+    assert i_check < i_write < i_load, "синтаксис проверяется до записи, ядру — записанный файл"
+    assert nftguard.reconcile(["10.9.1.5", "10.9.1.6"]) == "applied", "другой набор устройств — другая таблица"
 
 
-def test_reconcile_resyncs_when_live_set_drifted(host_mode, monkeypatch, tmp_path):
+def test_a_deleted_table_is_restored_by_the_core_tick(host_mode, monkeypatch, core_inproc):
+    """Таблицу сняли руками (или ядро потеряло её) — текст желаемой не
+    изменился, сверка бота говорит «ok», а возвращает таблицу такт core."""
     _conf(monkeypatch)
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "g.nft"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path))
-    (tmp_path / "g.nft").write_text(nftguard.render(nftguard.build_spec(["10.9.1.5"])), encoding="utf-8")
-    _nft_stub(monkeypatch, live=("10.9.1.5", "10.9.1.77"))
-    assert nftguard.reconcile(["10.9.1.5"]) == "resynced"
+    nftguard.reconcile(["10.9.1.5"])
+    core_inproc.guard.reboot()
+    assert nftguard.reconcile(["10.9.1.5"]) == "ok"
+    core_inproc.core.check()
+    assert core_inproc.guard.text == nftguard.render(nftguard.build_spec(["10.9.1.5"])), "такт вернул таблицу"
 
 
-def test_reconcile_keeps_nat_when_firewall_is_off_on_host(host_mode, monkeypatch, tmp_path):
+def test_a_drifted_admin_set_is_resynced_by_the_core_tick(host_mode, monkeypatch, core_inproc):
+    _conf(monkeypatch)
+    nftguard.reconcile(["10.9.1.5"])
+    core_inproc.guard.edit("admin4", ["10.9.1.5", "10.9.1.77"])
+    assert nftguard.live_set("admin4") == {"10.9.1.5", "10.9.1.77"}
+    core_inproc.core.check()
+    assert nftguard.live_set("admin4") == {"10.9.1.5"}, "лишнее устройство с полным доступом снято тактом"
+
+
+def test_reconcile_keeps_nat_when_firewall_is_off_on_host(host_mode, monkeypatch, core_inproc):
     """Выключенный файервол не означает «пользователи без интернета»: на хосте
     таблица остаётся в форме NAT-only. Раньше MASQUERADE давал обвяз
     маршрутизации, и чистый хост оставался без выхода наружу."""
     _conf(monkeypatch, **{"app.firewall.enabled": False})
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "g.nft"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path))
-    monkeypatch.setattr(nftguard, "ensure_persistence", lambda: [])
-    _nft_stub(monkeypatch)
     assert nftguard.reconcile(["10.9.1.5"]) == "nat"
-    text = (tmp_path / "g.nft").read_text(encoding="utf-8")
+    text = core_inproc.host.files[GUARD_FILE].data.decode()
     assert "type nat hook postrouting priority srcnat" in text
     assert "ip saddr @tunnel_nets4 masquerade" in text
     assert "hook input" not in text and "@admin4" not in text, "фильтра без включения нет"
     assert nftguard.reconcile(["10.9.1.5"]) == "ok", "повтор ничего не переписывает"
 
 
-def test_live_set_parses_prefix_elements(monkeypatch):
-    doc = {"nftables": [{"set": {"name": "x", "elem": [
-        "10.9.1.5", {"prefix": {"addr": "203.0.113.0", "len": 24}},
-        {"elem": {"val": "10.9.1.6", "expires": 1}}]}}]}
-    monkeypatch.setattr(nftguard, "_nft", lambda a, **k: subprocess.CompletedProcess(a, 0, json.dumps(doc).encode(), b""))
-    assert nftguard.live_set("x") == {"10.9.1.5", "203.0.113.0/24", "10.9.1.6"}
+def test_live_set_parses_prefix_elements(host_mode, monkeypatch, core_inproc):
+    """Набор вайтлиста в ядре — подсети и адреса вперемешку; наружу — строки
+    «адрес/длина» для подсетей и голые адреса для /32."""
+    _conf(monkeypatch, **{"app.firewall.ssh_allow": ["203.0.113.0/24", "198.51.100.7"]})
+    nftguard.reconcile(["10.9.1.5"])
+    assert nftguard.live_set("ssh_allow4") == {"203.0.113.0/24", "198.51.100.7"}
+    core_inproc.guard.reboot()
+    assert nftguard.live_set("ssh_allow4") is None, "таблицы нет — None, а не пустой набор"
 
 
 # ── старые ворота снимаются ──────────────────────────────────────────────────
@@ -372,137 +358,37 @@ def test_cli_setup_offers_to_install_nftables_when_missing(monkeypatch, capsys):
     assert "apt install nftables" in capsys.readouterr().out
 
 
-def test_nat_covers_asks_the_live_table(host_mode, monkeypatch):
+def test_nat_covers_asks_the_live_table(host_mode, monkeypatch, core_inproc):
     """Доктор маршрутизации спрашивает «выйдет ли трафик наружу», а не «есть ли
     правило iptables»: NAT переехал в таблицу бота."""
     _conf(monkeypatch)
-    table = {"nftables": [{"rule": {"expr": [{"masquerade": None}]}}]}
-    sets = {"nftables": [{"set": {"name": "tunnel_nets4", "elem": [
-        {"prefix": {"addr": "10.9.1.0", "len": 24}}]}}]}
-
-    def fake(args, timeout=10, check=True):
-        doc = table if args[:3] == ["-j", "list", "table"] else sets
-        return subprocess.CompletedProcess(args, 0, json.dumps(doc).encode(), b"")
-    monkeypatch.setattr(nftguard, "_nft", fake)
+    nftguard.reconcile(["10.9.1.5"])
     assert nftguard.nat_covers("10.9.1.0/24")
     assert not nftguard.nat_covers("10.250.0.0/24"), "чужая подсеть не покрыта"
-    monkeypatch.setattr(nftguard, "_nft",
-                        lambda a, timeout=10, check=True: subprocess.CompletedProcess(a, 1, b"", b""))
+    core_inproc.guard.reboot()
     assert not nftguard.nat_covers("10.9.1.0/24"), "нет таблицы — нет NAT"
-
-
-# ── таймер отката: единственная страховка от самозапирания ───────────────────
-
-def test_arm_rollback_builds_a_systemd_timer_and_clears_the_previous(monkeypatch):
-    """Форма команды — то, от чего зависит, случится ли откат вообще. Сломай
-    её, и «правила применены с таймером» станет неправдой: узнать об этом
-    можно, только заперев себе SSH."""
-    calls: list[list[str]] = []
-
-    def fake_run(argv, **kw):
-        calls.append(list(argv))
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    nftguard.arm_rollback(300, ["-p", "WorkingDirectory=/opt/awg-bot", "python", "-m",
-                                "tools.firewall", "rollback"],
-                          {"AWG_BOT_CONF_DIR": "/etc/awg-bot/conf"})
-    # прежний таймер снимается ДО постановки нового, иначе их станет два
-    stops = [c for c in calls if c[:2] == ["systemctl", "stop"]]
-    assert stops, "прежний таймер не снят"
-    arm = calls[-1]
-    assert arm[0] == "systemd-run"
-    assert f"--unit={nftguard.ROLLBACK_UNIT}" in arm
-    assert "--on-active=300s" in arm and "--collect" in arm
-    assert "--setenv=AWG_BOT_CONF_DIR=/etc/awg-bot/conf" in arm, \
-        "окружение не доедет — откат сбросит флаг не в том конфиге"
-    assert arm[-5:] == ["WorkingDirectory=/opt/awg-bot", "python", "-m", "tools.firewall", "rollback"]
-    assert calls.index(stops[0]) < calls.index(arm)
-
-
-def test_arm_rollback_reports_a_failed_timer(monkeypatch):
-    """Не поставился таймер — это отказ, а не мелочь: правила уже применены."""
-    def fake_run(argv, **kw):
-        if argv and argv[0] == "systemd-run":
-            return subprocess.CompletedProcess(argv, 1, b"", b"unit exists")
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    with pytest.raises(nftguard.GuardError):
-        nftguard.arm_rollback(60, ["true"], {})
-
-
-def test_rollback_armed_and_disarm_talk_to_the_timer_unit(monkeypatch):
-    seen: list[list[str]] = []
-
-    def fake_run(argv, **kw):
-        seen.append(list(argv))
-        rc = 0 if argv[:3] == ["systemctl", "is-active", "--quiet"] else 0
-        return subprocess.CompletedProcess(argv, rc, b"", b"")
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    assert nftguard.rollback_armed() is True
-    assert seen[-1] == ["systemctl", "is-active", "--quiet", f"{nftguard.ROLLBACK_UNIT}.timer"]
-    seen.clear()
-    assert nftguard.disarm_rollback() is True
-    units = {c[2] for c in seen if c[:2] == ["systemctl", "stop"]}
-    assert units == {f"{nftguard.ROLLBACK_UNIT}.timer", f"{nftguard.ROLLBACK_UNIT}.service"}
-    assert any(c[:2] == ["systemctl", "reset-failed"] for c in seen), \
-        "упавший юнит останется в failed и помешает поставить таймер снова"
-
-
-# ── персистентность: правила обязаны пережить перезагрузку ───────────────────
-
-def test_ensure_persistence_adds_the_include_once(monkeypatch, tmp_path):
-    main = tmp_path / "nftables.conf"
-    monkeypatch.setattr(nftguard, "MAIN_CONF", str(main))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path / "nftables.d"))
-    monkeypatch.setattr(subprocess, "run",
-                        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, b"", b""))
-    done = nftguard.ensure_persistence()
-    text = main.read_text(encoding="utf-8")
-    assert text.startswith("#!/usr/sbin/nft -f"), "пустой файл без шапки nft не исполнит"
-    assert f'include "{tmp_path / "nftables.d"}/*.nft"' in text
-    assert any("include" in d for d in done) and any("nftables.service" in d for d in done)
-    # второй вызов ничего не дублирует
-    nftguard.ensure_persistence()
-    assert text.count("include") == main.read_text(encoding="utf-8").count("include")
-
-
-def test_ensure_persistence_warns_instead_of_failing_when_enable_is_refused(monkeypatch, tmp_path):
-    """Юнит не включился — говорим об этом, но не роняем применение: таблица
-    уже в ядре, и падение здесь оставило бы вызывающего без ответа."""
-    main = tmp_path / "nftables.conf"
-    main.write_text('include "/etc/nftables.d/*.nft"\n', encoding="utf-8")
-    monkeypatch.setattr(nftguard, "MAIN_CONF", str(main))
-    monkeypatch.setattr(nftguard, "RULES_DIR", "/etc/nftables.d")
-    monkeypatch.setattr(subprocess, "run",
-                        lambda argv, **kw: subprocess.CompletedProcess(argv, 1, b"", b"no unit"))
-    done = nftguard.ensure_persistence()
-    assert done and "ВНИМАНИЕ" in done[-1]
-
-
-def test_ensure_persistence_raises_when_the_main_conf_is_unwritable(monkeypatch, tmp_path):
-    monkeypatch.setattr(nftguard, "MAIN_CONF", str(tmp_path / "нет-каталога" / "nftables.conf"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", "/etc/nftables.d")
-    with pytest.raises(nftguard.GuardError):
-        nftguard.ensure_persistence()
 
 
 # ── статус: словарь, которым живут и CLI, и экран ───────────────────────────
 
-def test_status_reports_table_file_and_timer(host_mode, monkeypatch, tmp_path):
+def test_status_reports_table_file_and_trial(host_mode, monkeypatch, core_inproc):
     _conf(monkeypatch, **{"app.firewall.ssh_allow": ["203.0.113.7"]})
-    monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "g.nft"))
-    monkeypatch.setattr(nftguard, "RULES_DIR", str(tmp_path))
-    (tmp_path / "g.nft").write_text(nftguard.render(nftguard.build_spec(["10.9.1.5"])),
-                                    encoding="utf-8")
-    _nft_stub(monkeypatch, live=("10.9.1.5",))
-    monkeypatch.setattr(nftguard, "rollback_armed", lambda: True)
+    monkeypatch.setattr(nftguard, "read_file",
+                        lambda: core_inproc.host.files[GUARD_FILE].data.decode() if GUARD_FILE in core_inproc.host.files
+                        else "")
     monkeypatch.setattr(nftguard, "ufw_active", lambda: False)
+    monkeypatch.setattr(nftguard, "firewalld_active", lambda: False)
+    nftguard.reconcile(["10.9.1.5"])
     st = nftguard.status(["10.9.1.5"])
     assert st["enabled"] and st["present"] and st["file"] is True
-    assert st["live_admin"] == {"10.9.1.5"} and st["rollback"] is True
+    assert st["live_admin"] == {"10.9.1.5"} and st["trial"] == 0, "проверки входа нет — 0 секунд"
     assert st["spec"].ssh_allow4 == ["203.0.113.7/32"] and st["ufw"] is False
+    assert "rollback" not in st, "таймера отката больше нет"
+    nftguard.try_apply(nftguard.build_spec(["10.9.1.5"], ssh_allow=["198.51.100.1"], filter=True), 120)
+    assert 0 < nftguard.status(["10.9.1.5"])["trial"] <= 120, "идёт проверка входа — видно, сколько осталось"
+    nftguard.try_end()
     # файл разошёлся с желаемым — это видно
-    (tmp_path / "g.nft").write_text("другое", encoding="utf-8")
+    core_inproc.host.files[GUARD_FILE].data = "другое".encode()
     assert nftguard.status(["10.9.1.5"])["file"] is False
 
 

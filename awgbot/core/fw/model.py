@@ -2,8 +2,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Annotated, Literal
 
-from awgbot.proto.types import Addr4
+from awgbot.proto.types import Addr4, IfName, Max, Min, Port
+
+HOST_NETS = 4096                         # сетей или адресов в одном наборе таблицы хоста
+HOST_IFS = 64                            # интерфейсов в одном перечне
+HOST_PORTS = 64                          # портов в одном перечне
+HOST_NOTES = 256                         # имён вайтлиста со своими адресами
+TRY_MIN = 30                             # с — короче пробу не успеть проверить
+TRY_MAX = 900                            # с — дольше проба уже не проба (столько даёт установщик)
+
+NetAny = Annotated[str, Max(49)]         # сеть или адрес (IPv4, для вайтлиста — и IPv6) записью CIDR; форму и вид проверяет core
+PortOrNone = Annotated[int, Min(0), Max(65535)]   # порт; 0 — нет
+Phase = Literal["", "idle", "taking", "serving", "relay"]   # состояние гостевой зоны резерва
+Nets = Annotated[tuple[NetAny, ...], Max(HOST_NETS)]
+Addrs = Annotated[tuple[Addr4, ...], Max(HOST_NETS)]
+Ifs = Annotated[tuple[IfName, ...], Max(HOST_IFS)]
+Ports = Annotated[tuple[Port, ...], Max(HOST_PORTS)]
 
 
 @dataclass(frozen=True)
@@ -11,3 +27,119 @@ class DropImage:
     """Принятый список заблокированных адресов и его поколение (нет принятого — поколение 0, список пуст)."""
     gen: int
     addrs: tuple[Addr4, ...]
+
+
+@dataclass(frozen=True)
+class HostNote:
+    """Имя вайтлиста входа снаружи и адреса, в которые оно разрешилось: строкой-
+    комментарием в файле таблицы (по ней держатся прежние адреса имени, когда
+    оно перестало разрешаться)."""
+    name: Annotated[str, Max(253)]
+    nets: Annotated[tuple[NetAny, ...], Max(64)]
+
+
+@dataclass(frozen=True)
+class Quarantine:
+    """Линк сопряжения до верного кода: канал — только своей паре адресов."""
+    link: IfName
+    vps: Addr4
+    gw: Addr4
+
+
+@dataclass(frozen=True)
+class HostSpec:
+    """Таблица файервола хоста `inet awg_bot_guard` — что в ней должно стоять.
+    Только сетевые понятия: порты, адреса, подсети, интерфейсы. Кто эти адреса
+    и почему — знает тот, кто спецификацию собрал."""
+    ssh_port: Port
+    ssh_allow4: Nets = ()                              # вайтлист входа снаружи, IPv4
+    ssh_allow6: Nets = ()                              # и IPv6
+    ssh_open: bool = False                             # вайтлист пуст — вход открыт всем
+    ssh_notes: Annotated[tuple[HostNote, ...], Max(HOST_NOTES)] = ()
+    tunnel_nets4: Nets = ()                            # подсети туннеля
+    tunnel_admin4: Addrs = ()                          # устройства с полным доступом из туннеля
+    tunnel_ifs: Ifs = ()                               # интерфейсы AWG сервера
+    udp_ports: Ports = ()                              # порты интерфейсов AWG
+    open_tcp: Ports = ()                               # прочие открытые порты хоста
+    open_udp: Ports = ()
+    own_forward: bool = True                           # своя цепочка пересылки (policy drop)
+    nat: bool = True                                   # маскарад подсетей туннеля наружу
+    nat_exclude_ifs: Ifs = ()                          # куда не маскарадить
+    filter: bool = True                                # False — форма только с NAT (фильтр выключен)
+    peer_link_ifs: Ifs = ()                            # линки, между которыми открыт транзит
+    peer_link_block: Ifs = ()                          # форма только с NAT: линки, между которыми транзит закрыт
+    link_peers4: Addrs = ()                            # адреса шлюзов в линках
+    link_ifs: Ifs = ()                                 # интерфейсы линков — канал только с них
+    link_channel_port: PortOrNone = 0                  # порт канала; 0 — канала нет
+    link_channel_extra: Ports = ()                     # прежние порты канала, открытые ещё
+    admin_dns4: Addr4 | None = None                    # адрес резолвера администратора
+    lan_space4: NetAny | None = None                     # пространство адресов в туннеле
+    wan_ifs: Ifs = ()                                  # внешние интерфейсы
+    quarantine_ifs: Ifs = ()                           # линки сопряжения
+    quarantine_pairs: Annotated[tuple[Quarantine, ...], Max(HOST_IFS)] = ()
+    pair_if: IfName | None = None                      # линк пары серверов
+    pair_peer4: Addr4 | None = None                    # адрес второй стороны в нём
+    pair_port: PortOrNone = 0                          # порт канала пары
+    guest_phase: Phase = ""                            # гостевая зона резерва
+    guest_udp_port: PortOrNone = 0                     # порт клона
+    guest_udp_ports: Ports = ()                        # порты всех клонов
+    guest_veth_if: IfName | None = None                # veth хост ↔ зона
+    guest_zone4: Addr4 | None = None                   # адрес зоны в нём
+    guest_zone_net4: NetAny | None = None                # его подсеть
+    guest_pool4: Nets = ()                             # блоки подсетей клонов
+    guest_webhook_port: PortOrNone = 0                 # порт вебхука, уходящий в зону
+    tg_pool4: Nets = ()                                # пул адресов Telegram для вебхука
+    guest_rf_if: IfName | None = None                  # veth РФ-трафика зоны
+    guest_rf_zone4: Addr4 | None = None                # адрес зоны в нём
+    relay_host4: Addr4 | None = None                   # пересылка хвоста UDP: адрес основы
+    relay_port: PortOrNone = 0                         #   и её порт
+    relay_udp_port: PortOrNone = 0                     # порт, который пересылается
+    relay_udp_ports: Ports = ()                        # все такие порты
+    probe_if: IfName | None = None                     # кворум: интерфейс с ответчиком
+    probe_net4: NetAny | None = None                     # подблок линии (источники проб)
+    probe_resp4: Addr4 | None = None                   # адрес ответчика
+    probe_port: PortOrNone = 0                         # порт ответчика
+    probe_block4: NetAny = "169.254.88.0/24"           # весь блок зондов
+    zone_tg_if: IfName | None = None                   # veth выхода агентов шлюзов из зоны
+    zone_tg_net4: NetAny | None = None                   # его подсеть
+    tg_out4: Nets = ()                                 # набор Telegram для этого выхода
+    rfp_offer4: Addr4 | None = None                    # РФ-доступ через второй сервер: адрес второй стороны
+    rfp_self4: Addr4 | None = None                     #   и свой адрес в линке пары
+
+
+@dataclass(frozen=True)
+class HostState:
+    """Файервол хоста со слов ядра и core."""
+    table: bool                                        # таблица стоит в ядре
+    accepted: bool                                     # принятая спецификация есть
+    in_file: bool                                      # файл загрузки совпадает с принятой
+    nat: bool                                          # в таблице есть маскарад
+    try_left: int                                      # секунд до конца пробы; 0 — пробы нет
+
+
+@dataclass(frozen=True)
+class HostPut:
+    """Итог постановки принятой таблицы."""
+    changed: bool                                      # таблица другая — поставлена в ядро и в файл загрузки
+    try_ended: bool                                    # шла проба, и эта постановка её сняла
+
+
+@dataclass(frozen=True)
+class SetLive:
+    """Набор таблицы хоста со слов ядра."""
+    present: bool                                      # таблица и набор стоят
+    elems: Annotated[tuple[NetAny, ...], Max(65536)] = ()
+
+
+@dataclass(frozen=True)
+class Counted:
+    """Элемент динамического набора и сколько пакетов на нём насчитано."""
+    addr: NetAny
+    packets: int
+
+
+@dataclass(frozen=True)
+class Relay:
+    """Пересылка хвоста UDP: стоит ли правило и сколько пакетов через него прошло."""
+    present: bool
+    packets: int = 0

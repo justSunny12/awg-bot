@@ -425,7 +425,8 @@ tools/       restore_backup  расшифровка архива резервн�
              snapshot        шифрованный бэкап для `awg-bot backup`
              check_backup    сторож метки бэкапа: схема 2, версия совместимости (`awg-bot restore`)
              restore_merge   план и слияние бэкапа с текущим, DROP до подъёма (`awg-bot restore`)
-             firewall, firewall_gw, gwssh  `awg-bot firewall …` (на ВПС; на шлюзе —
+             firewall, firewall_trial, firewall_gw, gwssh  `awg-bot firewall …` (на ВПС,
+                             firewall_trial — проверка входа; на шлюзе —
                              firewall_gw) и `awg-bot ssh …` (на шлюзе)
              pair, first_device  опознание администратора по коду и первое устройство в терминале
              join            `awg-bot join` на шлюзе: линк по токену, код и ход подключения

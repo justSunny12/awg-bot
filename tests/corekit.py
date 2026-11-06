@@ -18,7 +18,8 @@
 
 Здесь же `Kernel` — набор блокировок nft и цепочка FORWARD iptables в памяти
 за подставным хостом, `RouteKernel` — таблица транзита nft и прежняя обвязка
-транзита (ipset, mangle iptables), `DnsKernel` — таблица перехвата DNS и её
+транзита (ipset, mangle iptables), `GuardKernel` — таблица файервола хоста,
+`DnsKernel` — таблица перехвата DNS и её
 генератор, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
 программы `awg` и `awg-quick`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
@@ -46,9 +47,10 @@ Answer = Union[Done, BaseException, Callable[[tuple[str, ...], "bytes | None"], 
 class Event:
     """Шаг журнала подставного хоста.
 
-    `kind` — `run`, `write` или `remove`. У запуска — `argv`, `stdin`, `env`
-    (ровно то, что назвал вызывающий, без системного `PATH` и локали) и
-    `timeout`; у записи — `path`, `data`, `mode`; у удаления — `path`."""
+    `kind` — `run`, `write`, `remove` или `mkdir`. У запуска — `argv`, `stdin`,
+    `env` (ровно то, что назвал вызывающий, без системного `PATH` и локали) и
+    `timeout`; у записи — `path`, `data`, `mode`; у удаления — `path`; у
+    каталога — `path` и `mode`."""
     kind: str
     argv: tuple[str, ...] = ()
     stdin: bytes | None = None
@@ -75,6 +77,7 @@ class FakeHost:
         self._rules: list[tuple[tuple[str, ...], Answer]] = []
         self.events: list[Event] = []
         self.files: dict[str, File] = {}
+        self.dirs: set[str] = set()
 
     # ── настройка ответов ────────────────────────────────────────────────────
     def on(self, prefix: Sequence[str], answer: Answer) -> None:
@@ -139,6 +142,15 @@ class FakeHost:
     def exists(self, path: str) -> bool:
         absolute(path)
         return path in self.files
+
+    def mkdir(self, path: str, *, mode: int = 0o755) -> None:
+        """Каталог — в `dirs` (повторно — ничего, но шаг журнала есть); на месте
+        каталога файл — `FileExistsError`, как у настоящего."""
+        absolute(path)
+        if path in self.files:
+            raise FileExistsError(errno.EEXIST, "File exists", path)
+        self.events.append(Event("mkdir", path=path, mode=mode))
+        self.dirs.add(path)
 
 
 
@@ -251,6 +263,243 @@ class DnsKernel:
             return self.fail
         self.present = True
         return Done(0, "── Перехват DNS пользователей и отказ DoT (таблица nftables)\n", "")
+
+
+# ── ядро хоста для таблицы файервола ─────────────────────────────────────────
+GUARD = ("inet", "awg_bot_guard")
+GUARD_CHECK = ("nft", "-c", "-f", "-")
+GUARD_TABLE = ("nft", "-j", "list", "table", *GUARD)
+GUARD_SET = ("nft", "-j", "list", "set", *GUARD)
+GUARD_CHAIN = ("nft", "-j", "list", "chain", *GUARD)
+GUARD_FILE = "/etc/nftables.d/awg-bot-guard.nft"
+GUARD_ENABLE = ("systemctl", "enable", "nftables")
+
+
+class GuardKernel:
+    """Таблица файервола хоста `inet awg_bot_guard` за подставным хостом.
+
+    Ядро держит ТЕКСТ последней принятой постановки (`text`; None — таблицы
+    нет) и разбирает из него то, что core читает обратно: наборы (`set ИМЯ {` …
+    `elements = { … }`), маскарад в цепочке postrouting, правила `dnat` цепочки
+    prerouting. Команды:
+
+    - `nft -c -f -` — проверка: `check_fail` (`Done` с ненулевым кодом или
+      исключение) вместо согласия; текст не про эту таблицу — ошибка теста;
+    - `nft -f -` и `nft -f <файл>` — постановка: `load_fail` вместо неё
+      (таблица прежняя); из файла — читается файл подставного хоста;
+    - `nft -j list table|set|chain inet awg_bot_guard …` — JSON той формы, что
+      печатает настоящий; таблицы, набора или цепочки нет — код 1;
+    - `systemctl enable nftables` — `enable_fail` вместо согласия.
+
+    Руки снаружи: `edit(имя, элементы)` — набор поправили руками в ядре,
+    `learn(имя, адрес, пакеты)` — динамический набор насчитал пакеты,
+    `relay_packets` — счётчик пересылки, `reboot()` — таблицы в ядре нет.
+    `loads` — тексты принятых постановок по порядку, с пометкой источника:
+    ('stdin' | путь файла, текст)."""
+
+    def __init__(self, host=None, *, stdin=True):
+        self.text: str | None = None
+        self.loads: list[tuple[str, str]] = []
+        self.checks: list[str] = []
+        self.check_fail: Answer | None = None
+        self.load_fail: Answer | None = None
+        self.enable_fail: Answer | None = None
+        self.enables = 0
+        self.edits: dict[str, list[str]] = {}          # набор → состав после правки руками
+        self.learned: dict[str, dict[str, int]] = {}   # динамический набор → адрес → пакеты
+        self.relay_packets = 0
+        self._host = None
+        if host is not None:
+            self.wire(host, stdin=stdin)
+
+    def wire(self, host, *, stdin=True):
+        """`stdin=False` — `nft -f -` уже занят другим подставным ядром (у
+        `LocalCore` текст про эту таблицу ему передаёт общий разборщик)."""
+        host.on(GUARD_CHECK, self.nft_check)
+        host.on(("nft", "-f"), self.nft_file)
+        if stdin:
+            host.on(NFT_LOAD, self.nft_stdin)
+        host.on(GUARD_TABLE, self.nft_table)
+        host.on(GUARD_SET, self.nft_set)
+        host.on(GUARD_CHAIN, self.nft_chain)
+        host.on(GUARD_ENABLE, self.enable)
+        self._host = host
+        return self
+
+    # ── руки снаружи ─────────────────────────────────────────────────────────
+    def reboot(self):
+        """Таблицы в ядре нет (перезагрузка без загрузки файла, `nft delete table`)."""
+        self.text, self.edits, self.learned = None, {}, {}
+
+    def edit(self, name, elems):
+        assert self.text is not None, "таблицы нет — править нечего"
+        self.edits[name] = list(elems)
+
+    def learn(self, name, addr, packets):
+        self.learned.setdefault(name, {})[addr] = int(packets)
+
+    # ── что видно тесту ──────────────────────────────────────────────────────
+    def has_chain(self, name):
+        """Цепочка в ядре: из тела таблицы или строкой `add chain` после него
+        (так ставится метка пробной таблицы). Загрузка таблицы целиком (в её
+        тексте `delete table`) сносит всё прежнее — текст ядра заменяется."""
+        text = self.text or ""
+        return f"    chain {name} {{" in text or f"add chain inet awg_bot_guard {name}" in text.splitlines()
+
+    def members(self, name):
+        """Состав набора в ядре; None — таблицы или набора нет."""
+        if self.text is None:
+            return None
+        if name in self.edits:
+            return list(self.edits[name])
+        return _guard_elems(self.text, name)
+
+    # ── nft ──────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _ours(text):
+        assert "table inet awg_bot_guard" in text, f"текст не про таблицу файервола хоста:\n{text[:200]}"
+
+    @staticmethod
+    def _fail(answer):
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    def nft_check(self, argv, stdin):
+        text = (stdin or b"").decode("utf-8")
+        self._ours(text)
+        self.checks.append(text)
+        if self.check_fail is not None:
+            return self._fail(self.check_fail)
+        return Done(0, "", "")
+
+    def _load(self, source, text):
+        self._ours(text)
+        if self.load_fail is not None:
+            return self._fail(self.load_fail)
+        self.text, self.edits = text, {}
+        self.loads.append((source, text))
+        return Done(0, "", "")
+
+    def nft_stdin(self, argv, stdin):
+        return self._load("stdin", (stdin or b"").decode("utf-8"))
+
+    def nft_file(self, argv, stdin):
+        assert len(argv) == 3 and argv[2] != "-", f"nft -f, которого подставное ядро не знает: {argv!r}"
+        path = argv[2]
+        if path not in self._host.files:
+            return Done(1, "", f"Error: Could not process rule: No such file or directory\n{path}\n")
+        return self._load(path, self._host.files[path].data.decode("utf-8"))
+
+    def enable(self, argv, stdin):
+        assert tuple(argv) == GUARD_ENABLE, argv
+        self.enables += 1
+        if self.enable_fail is not None:
+            return self._fail(self.enable_fail)
+        return Done(0, "", "Created symlink /etc/systemd/system/sysinit.target.wants/nftables.service\n")
+
+    @staticmethod
+    def _missing(what):
+        return Done(1, "", f"Error: No such file or directory\nlist {what}\n")
+
+    def _doc(self, items):
+        import json
+        return Done(0, json.dumps({"nftables": [{"metainfo": {"version": "1.1.1", "json_schema_version": 1}},
+                                                *items]}), "")
+
+    def _set_item(self, name):
+        import ipaddress
+        item = {"family": "inet", "name": name, "table": "awg_bot_guard", "type": "ipv4_addr"}
+        elems: list = []
+        for e in self.members(name) or []:
+            net = ipaddress.ip_network(e, strict=False)
+            if "/" in e and net.prefixlen != net.max_prefixlen:
+                elems.append({"prefix": {"addr": str(net.network_address), "len": net.prefixlen}})
+            else:
+                elems.append(str(net.network_address))
+        for addr, packets in self.learned.get(name, {}).items():
+            elems.append({"elem": {"val": addr, "timeout": 600, "expires": 300,
+                                   "counter": {"packets": packets, "bytes": packets * 60}}})
+        if elems:
+            item["elem"] = elems
+        return {"set": item}
+
+    def _rules(self):
+        """Правила, которые core читает обратно: маскарад и пересылка (dnat)."""
+        out = []
+        chain = None
+        for line in (self.text or "").splitlines():
+            s = line.strip()
+            if line.startswith("    chain "):
+                chain = s.split()[1]
+                continue
+            if chain == "postrouting" and s.endswith("masquerade") and "@tunnel_nets4" in s:
+                out.append({"rule": {"family": "inet", "table": "awg_bot_guard", "chain": chain,
+                                     "expr": [{"match": {"op": "==", "left": {"payload": {"protocol": "ip",
+                                                                                         "field": "saddr"}},
+                                                         "right": "@tunnel_nets4"}},
+                                              {"masquerade": None}]}})
+            if chain == "prerouting" and " dnat ip to " in s:
+                expr: list = [{"match": {"op": "==", "left": {"payload": {"protocol": "udp", "field": "dport"}},
+                                         "right": 0}}]
+                if " counter " in f" {s} ":
+                    expr.append({"counter": {"packets": self.relay_packets, "bytes": self.relay_packets * 100}})
+                expr.append({"dnat": {"family": "ip", "addr": s.rsplit(" ", 1)[-1]}})
+                out.append({"rule": {"family": "inet", "table": "awg_bot_guard", "chain": chain, "expr": expr}})
+        return out
+
+    def nft_table(self, argv, stdin):
+        assert tuple(argv) == GUARD_TABLE, argv
+        if self.text is None:
+            return self._missing("table inet awg_bot_guard")
+        # Как настоящий `nft -j list table`: таблица, её цепочки (и метка пробы,
+        # поставленная строкой `add chain`), наборы, правила
+        chains = [{"chain": {"family": "inet", "table": "awg_bot_guard", "name": n}}
+                  for n in _guard_chain_names(self.text)]
+        sets = [self._set_item(n) for n in _guard_set_names(self.text)]
+        return self._doc([{"table": {"family": "inet", "name": "awg_bot_guard", "handle": 9}},
+                          *chains, *sets, *self._rules()])
+
+    def nft_set(self, argv, stdin):
+        assert len(argv) == len(GUARD_SET) + 1, argv
+        name = argv[-1]
+        if self.text is None or name not in _guard_set_names(self.text):
+            return self._missing(f"set inet awg_bot_guard {name}")
+        return self._doc([self._set_item(name)])
+
+    def nft_chain(self, argv, stdin):
+        assert len(argv) == len(GUARD_CHAIN) + 1, argv
+        name = argv[-1]
+        if self.text is None or not self.has_chain(name):
+            return self._missing(f"chain inet awg_bot_guard {name}")
+        return self._doc([{"chain": {"family": "inet", "table": "awg_bot_guard", "name": name}},
+                          *(r for r in self._rules() if r["rule"]["chain"] == name)])
+
+
+def _guard_set_names(text):
+    import re
+    return re.findall(r"(?m)^    set (\w+) \{$", text)
+
+
+def _guard_chain_names(text):
+    import re
+    return re.findall(r"(?m)^    chain (\w+) \{$", text) + re.findall(r"(?m)^add chain inet awg_bot_guard (\w+)$", text)
+
+
+def _guard_elems(text, name):
+    """Элементы набора из текста таблицы (как их поставил бы `nft -f`)."""
+    inside = False
+    for line in text.splitlines():
+        if line == f"    set {name} {{":
+            inside = True
+            continue
+        if inside:
+            if line == "    }":
+                return []
+            s = line.strip()
+            if s.startswith("elements = {"):
+                return [e.strip() for e in s[len("elements = {"):-1].split(",") if e.strip()]
+    return None
 
 
 # ── ядро хоста для блокировок ────────────────────────────────────────────────
@@ -802,7 +1051,8 @@ class LocalCore:
 
     Собирается при первом вызове — тест, который core не зовёт, ничего не
     платит. Над подставным хостом, ядром блокировок `kernel`, таблицей
-    транзита `route` (`RouteKernel`) и таблицей перехвата DNS `dns`
+    транзита `route` (`RouteKernel`), таблицей файервола хоста `guard`
+    (`GuardKernel`; из коробки её нет) и таблицей перехвата DNS `dns`
     (`DnsKernel`, генератор — в каталоге `SCRIPTS`; обвязка маршрутизации из
     коробки не закреплена — `dns.deploy()`); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
@@ -816,7 +1066,9 @@ class LocalCore:
         import threading
         self.host = FakeHost(scripts=(SCRIPTS,))
         self.kernel = Kernel(self.host, legacy=legacy)
+        self.guard = GuardKernel(self.host, stdin=False)   # таблица файервола хоста: из коробки её нет
         self.route = RouteKernel(self.host, other=self.kernel.nft_load)   # таблица транзита и её прежняя обвязка
+        self.host.on(NFT_LOAD, self._load)         # `nft -f -`: таблица файервола — своему ядру, прочее — как было
         self.dns = DnsKernel(self.host)            # таблица перехвата DNS: из коробки нет ни её, ни обвязки
         self.calls = []
         self._root = root
@@ -824,6 +1076,13 @@ class LocalCore:
         self._built = None
         self._link = None
         self._lock = threading.Lock()
+
+    def _load(self, argv, stdin):
+        """`nft -f -`: таблица файервола хоста (её текст не только ASCII) — своему
+        ядру, остальное — ядру транзита, а через него набору блокировок."""
+        if b"table inet awg_bot_guard" in (stdin or b""):
+            return self.guard.nft_stdin(argv, stdin)
+        return self.route.nft_load(argv, stdin)
 
     @property
     def via(self):

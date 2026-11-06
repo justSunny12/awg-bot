@@ -136,8 +136,9 @@ def test_a_learned_supernet_does_not_break_the_tg_pool_set(tmp_path, monkeypatch
     covered = [ipaddress.ip_network(p) for p in pool]
     for want in ("149.154.160.0/20", "91.108.4.0/22", "149.154.160.0/19", "91.108.0.0/16"):
         assert any(ipaddress.ip_network(want).subnet_of(c) for c in covered), want
-    block = nftguard._set_block(nftguard.SET_TG_POOL, "ipv4_addr",
-                                ["149.154.160.0/20", "91.108.4.0/22", "149.154.160.0/19"], True)
+    from awgbot.core.fw.host import parts
+    block = parts.set_block(nftguard.SET_TG_POOL, "ipv4_addr",
+                            ["149.154.160.0/20", "91.108.4.0/22", "149.154.160.0/19"], True)
     assert "149.154.160.0/20" not in block and "149.154.160.0/19" in block
 
 

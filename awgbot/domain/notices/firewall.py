@@ -1,0 +1,103 @@
+"""firewall.py — часть пакета notices (см. __init__): проверка входа при правке
+списка адресов SSH-доступа — сообщение о начале и итоги.
+
+Каждое сообщение говорит, что именно меняется и кто это начал (канал и
+пользователь): администратор, увидевший его в чате, должен понять, его ли это
+действие, не открывая терминал. Все сообщения — со звуком.
+"""
+
+from __future__ import annotations
+
+from awgbot.domain import fwtrial
+from awgbot.util.textfmt import _e
+
+ROLLBACK_BUTTON = "↩️ Откатить сейчас"
+HIDE_BUTTON = "Скрыть"
+CONFIRM_COMMAND = "awg-bot firewall confirm"
+_WHAT = "список адресов, которым разрешён SSH-доступ к серверу"
+
+
+def _plural(n: int, one: str, few: str, many: str) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    return few if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else many
+
+
+def span(seconds: int) -> str:
+    """Срок словами в винительном падеже («через …»): «3 минуты»; не целое число
+    минут — секундами, без округления («90 секунд»). Один счёт для чата и терминала."""
+    s = max(1, int(seconds))
+    if s % 60:
+        return f"{s} {_plural(s, 'секунду', 'секунды', 'секунд')}"
+    n = s // 60
+    return f"{n} {_plural(n, 'минуту', 'минуты', 'минут')}"
+
+
+def off_outcome(rec: dict) -> str:
+    """Итог проверки входа, которую сняло выключение фильтра: вход после него
+    открыт со всех адресов, каким бы ни был прежний список."""
+    return trial_outcome(fwtrial.ROLLED, {**rec, "was": None, "now": None})
+
+
+def _by(rec: dict) -> str:
+    """Кто начал: «(SSH, user: root)»."""
+    by = rec.get("by") or {}
+    channel, user = str(by.get("channel") or ""), str(by.get("user") or "")
+    inside = ", ".join(x for x in (_e(channel), f"user: {_e(user)}" if user else "") if x)
+    return f" ({inside})" if inside else ""
+
+
+def _lines(addrs) -> str:
+    return "\n".join(f"<code>{_e(str(a))}</code>" for a in addrs)
+
+
+def _changes(rec: dict) -> str:
+    """Что меняется: добавленные и удалённые адреса; фильтр включается впервые —
+    список, которым доступ ограничивается."""
+    new = list(rec.get("allow") or [])
+    was = rec.get("was")
+    if was is None:                                   # фильтра не было: вход был открыт со всех адресов
+        return "Доступ ограничен адресами:\n" + _lines(new) if new else "Доступ открыт со всех адресов"
+    added = [a for a in new if a not in was]
+    removed = [a for a in was if a not in new]
+    parts = []
+    if added:
+        parts.append("Добавлены адреса:\n" + _lines(added))
+    if removed:
+        parts.append("Удалены адреса:\n" + _lines(removed))
+    return "\n\n".join(parts) or "Список адресов прежний"
+
+
+def _returned(rec: dict) -> str:
+    """К чему вернулись: прежний список или доступ со всех адресов."""
+    was = rec["now"] if "now" in rec else rec.get("was")     # `now` — факт на конец пробы
+    if not was:
+        return "Возвращён доступ со всех адресов"
+    return "Возвращён список адресов:\n" + _lines(was)
+
+
+def trial_started(rec: dict) -> str:
+    """Сообщение о начале проверки входа: под ним — «Откатить сейчас» и «Скрыть»."""
+    return (f"<b>Внесены изменения в {_WHAT}{_by(rec)}</b>\n"
+            f"Подтверди изменения в том же канале, или они будут отменены через {span(rec.get('seconds') or 0)}.\n\n"
+            f"{_changes(rec)}")
+
+
+def trial_outcome(outcome: str, rec: dict) -> str:
+    """Итог проверки входа (под ним — «Скрыть»)."""
+    if outcome == fwtrial.CONFIRMED:
+        return f"<b>Изменён {_WHAT}{_by(rec)}</b>\n\n{_changes(rec)}"
+    if outcome in (fwtrial.ROLLED, fwtrial.EXPIRED):
+        return (f"Изменения в {_WHAT} <b>не применены</b> — не получено подтверждение\n\n"
+                f"{_returned(rec)}")
+    if outcome == fwtrial.CUT:
+        return (f"Изменения в {_WHAT} <b>не применены</b> — прервано другим действием, попробуй снова\n\n"
+                f"{_returned(rec)}")
+    return "Проверки входа нет — она уже завершена"
+
+
+def rollback_toast(outcome: str) -> str:
+    """Всплывашка на нажатие «Откатить сейчас»."""
+    if outcome == fwtrial.ROLLED:
+        return "Изменения отменены"
+    return "Проверка входа уже завершена"

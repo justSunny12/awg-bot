@@ -103,6 +103,9 @@
 #                          && sudo awg-bot update /tmp/awg-bot.tgz (репозиторий —
 #                          repo из updates.yaml; шагов перехода с версий ниже
 #                          минимума в поставке нет).
+#                          Идёт таймер отката файервола прежнего выпуска
+#                          (awg-bot-fw-rollback.timer) — отказ до остановки
+#                          сервиса: сначала firewall confirm или откат.
 #                          Копии скриптов в /usr/local/sbin (у ВПС —
 #                          routing-host-setup.sh, routing-link-setup.sh,
 #                          reserve-pair-setup.sh; у шлюза — routing-gw-setup.sh,
@@ -896,7 +899,7 @@ optional_steps() {
         ""|n|no|н|нет) log "файервол не трогаю: включить позже — в боте (⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи») или awg-bot firewall setup"; return 0 ;;
         *) allow="$ans" ;;
     esac
-    # Таймер отката длиннее штатного: человек ещё в середине установки, и трёх
+    # Срок проверки входа длиннее штатного: человек ещё в середине установки, и трёх
     # минут на «проверь вход новым подключением» ему мало.
     cmd_firewall setup --allow "$allow" --yes --rollback-seconds 900 \
         || warn "файервол не включён — позже: в боте, ⚙️ Настройки → 🛡 SSH-доступ → «Фильтр снаружи»"
@@ -1756,8 +1759,10 @@ awg-bot — управление установленным ботом.
                              бэкап другой версии — сначала переход на его выпуск с GitHub
   awg-bot logs               журнал сервиса (follow)
   awg-bot firewall <cmd>     файервол хоста (единственная точка — таблица awg_bot_guard):
-                             status | setup | confirm [--disable-ufw] | apply [--no-rollback] |
+                             status | setup | confirm [--disable-ufw] | apply |
                              allow <ip…> | deny <ip…> | off | rollback
+                             (setup и deny — проверкой входа: confirm подтверждает,
+                             rollback откатывает сейчас, по сроку — откат сам)
   awg-bot ssh <cmd>          шлюз: доступ по SSH (порт — факт от sshd, фильтр снаружи):
                              status | port <N> | allow <ip|cidr|имя…> | deny … | on | off
   awg-bot routing-doctor     где рвётся РФ-доступ (только чтение)

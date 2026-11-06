@@ -14,8 +14,7 @@ TABLE = f"{TABLE_FAMILY} {TABLE_NAME}"
 RULES_DIR = "/etc/nftables.d"
 RULES_FILE = f"{RULES_DIR}/awg-bot-guard.nft"
 MAIN_CONF = "/etc/nftables.conf"
-ROLLBACK_UNIT = "awg-bot-fw-rollback"
-ROLLBACK_SECONDS = 180
+ROLLBACK_SECONDS = 180                 # с — срок проверки входа по умолчанию (проба фильтра)
 
 SET_ALLOW4 = "ssh_allow4"
 SET_ALLOW6 = "ssh_allow6"

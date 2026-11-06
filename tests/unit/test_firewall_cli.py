@@ -1,6 +1,6 @@
 """
-CLI файервола: неинтерактивный мастер, которым установщик включает фильтр, и
-сообщения в чат вокруг таймера отката.
+CLI файервола: неинтерактивный мастер, которым установщик включает фильтр,
+проверка входа (проба таблицы со сроком) и сообщения о ней в чат.
 
 Раньше всё это проверялось чтением исходника — то есть переживало бы любую
 поломку поведения. А путь ровно один и исполняется ровно один раз, на чужом
@@ -14,112 +14,491 @@ from awgbot.infra import nftguard
 from tools import firewall as fw
 
 
+class _Core:
+    """Таблица файервола со слов core (фасад `nftguard`): идущая проба и её
+    срок, постановки принятой таблицы. Принятая при идущей пробе снимает
+    пробу — как в core."""
+
+    def __init__(self):
+        self.left = 0                 # секунд до конца пробы; 0 — пробы нет
+        self.tries: list = []         # (спецификация, срок)
+        self.applied: list = []       # спецификации принятой таблицы
+        self.ends = 0                 # снятий пробы командой
+        self.removed = 0
+        self.has_accepted = True      # принятая таблица у core есть (бот уже ставил её)
+
+    def accepted(self):
+        return self.has_accepted
+
+    def try_apply(self, spec, seconds):
+        self.tries.append((spec, seconds))
+        if not self.left:
+            self.left = int(seconds)
+
+    def try_left(self):
+        return self.left
+
+    def try_end(self):
+        self.ends += 1
+        had, self.left = bool(self.left), 0
+        return had
+
+    def apply(self, spec):
+        self.applied.append(spec)
+        self.left = 0
+        self.has_accepted = True
+        return True
+
+    def remove(self, transit_links=()):
+        self.removed += 1
+        self.left = 0
+        return ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]
+
+
+class _Chat:
+    """Bot API со слов `tgsend`: что ушло в чат и что убрано."""
+
+    def __init__(self):
+        self.posts: list = []         # (текст, кнопки) — сообщение о начале проверки
+        self.sends: list = []         # (текст, кнопки) — итоги
+        self.retired: list = []       # номера убранных сообщений
+        self.order: list = []         # (вид, порядковый номер вида) — общий порядок
+        self.next_id = 555
+
+    def post(self, text, buttons=None, chat_id=None):
+        self.posts.append((text, list(buttons or [])))
+        self.order.append(("post", len(self.posts)))
+        return self.next_id
+
+    def send(self, text, buttons=None, chat_id=None):
+        self.sends.append((text, list(buttons or [])))
+        self.order.append(("send", len(self.sends)))
+        return True
+
+    def retire(self, message_id, chat_id=None):
+        self.retired.append(int(message_id))
+        return True
+
+
 @pytest.fixture()
-def cli(monkeypatch):
-    """nftguard и настройки — в памяти; возвращает (store, acts)."""
-    from awgbot.common import settings
+def cli(monkeypatch, tmp_path):
+    """Настройки — в памяти, база бота — настоящая во временном каталоге, core и
+    Telegram — подставные. Возвращает пространство: store, core, chat, db_path."""
+    import types
+    from awgbot.common import config, settings
+    from awgbot.infra import tgsend
+    from awgbot.infra.db import Database
     store = {"app.firewall.enabled": False, "app.firewall.ssh_allow": [],
              "app.firewall.open_tcp": [], "app.firewall.open_udp": []}
-    acts: list = []
     monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
     monkeypatch.setattr(settings, "get_bool", lambda k, d=False: bool(store.get(k, d)))
     monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v) or [k])
     monkeypatch.setattr(fw, "_db_facts", lambda: (["10.8.1.2"], []))
     monkeypatch.setattr(fw, "_ensure_nft", lambda: True)
-    monkeypatch.setattr(nftguard, "build_spec", lambda ips, **_kw: nftguard.GuardSpec(ssh_port=22))
-    monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])
+
+    def build_spec(admin_ips, channel_extra=(), transit_links=(), *, ssh_allow=None, filter=None):
+        allow = list(ssh_allow if ssh_allow is not None else store["app.firewall.ssh_allow"])
+        return nftguard.GuardSpec(ssh_port=22, ssh_allow4=allow, tunnel_admin4=list(admin_ips),
+                                  filter=bool(store["app.firewall.enabled"]) if filter is None else bool(filter))
+    monkeypatch.setattr(nftguard, "build_spec", build_spec)
+    monkeypatch.setattr(nftguard, "enabled", lambda: bool(store["app.firewall.enabled"]))
     monkeypatch.setattr(nftguard, "render", lambda spec: "TABLE")
-    monkeypatch.setattr(nftguard, "ensure_persistence", lambda: [])
-    monkeypatch.setattr(nftguard, "apply_text", lambda t: acts.append(("apply", t)))
-    monkeypatch.setattr(nftguard, "arm_rollback",
-                        lambda sec, cmd, env: acts.append(("arm", sec, cmd, env)))
-    monkeypatch.setattr(nftguard, "disarm_rollback", lambda: acts.append(("disarm",)) or True)
-    monkeypatch.setattr(nftguard, "remove", lambda **_kw: acts.append(("remove",)) or ["снято"])
     monkeypatch.setattr(nftguard, "ufw_active", lambda: False)
-    # tgsend импортируется лениво внутри функций — подменяем сам модуль
-    from awgbot.infra import tgsend
-    monkeypatch.setattr(tgsend, "send", lambda *a, **k: acts.append(("chat", a, k)) or True)
+    core = _Core()
+    for name in ("try_apply", "try_left", "try_end", "apply", "remove", "accepted"):
+        monkeypatch.setattr(nftguard, name, getattr(core, name))
+    monkeypatch.setattr(nftguard, "status", lambda admin, transit_links=(): {
+        "enabled": bool(store["app.firewall.enabled"]), "present": True, "file": True,
+        "live_admin": set(admin), "live_allow4": set(), "trial": core.left, "ufw": False, "firewalld": False,
+        "spec": build_spec(admin)})
+    chat = _Chat()
+    for name in ("post", "send", "retire"):
+        monkeypatch.setattr(tgsend, name, getattr(chat, name))
+    db_path = tmp_path / "bot.db"
+    db = Database(str(db_path))
+    db.init_schema()
+    db.close()
+    monkeypatch.setattr(config, "DB_PATH", str(db_path))
+    monkeypatch.setenv("SUDO_USER", "admin")
+    # ожидание базы и таблицы перед проверкой — без настоящих секунд: часы идут скачками
+    import itertools
+    from tools import firewall_trial
+    ticks = itertools.count(0, 5)
+    monkeypatch.setattr(firewall_trial, "time", types.SimpleNamespace(monotonic=lambda: float(next(ticks)),
+                                                                      sleep=lambda s: None))
     monkeypatch.setattr(fw, "_tty_input", lambda p: pytest.fail(f"спросили в неинтерактиве: {p}"))
-    return store, acts
+    return types.SimpleNamespace(store=store, core=core, chat=chat, db_path=db_path)
 
 
-def test_setup_with_allow_and_yes_asks_nothing(cli):
-    """Установщик зовёт мастер из трубы: любой вопрос там уходит в никуда."""
-    store, acts = cli
+def _trial(cli):
+    """Запись идущей проверки входа в базе бота."""
+    from awgbot.domain import fwtrial
+    from awgbot.infra.db import Database
+    db = Database(str(cli.db_path))
+    try:
+        return fwtrial.current(db)
+    finally:
+        db.close()
+
+
+def _expire(cli, *, past: bool):
+    """Проверка кончилась без нас: в core её нет; `past` — и срок записи вышел."""
+    import json
+    import time
+    from awgbot.domain import fwtrial
+    from awgbot.infra.db import Database
+    cli.core.left = 0
+    db = Database(str(cli.db_path))
+    try:
+        rec = fwtrial.current(db)
+        rec["until"] = time.time() + (-60 if past else 120)
+        db.set_state(fwtrial.KEY, json.dumps(rec))
+    finally:
+        db.close()
+
+
+def test_setup_with_allow_and_yes_asks_nothing_and_changes_no_settings(cli):
+    """Установщик зовёт мастер из трубы: любой вопрос там уходит в никуда. Фильтр
+    ставится на ПРОБУ: настройки не меняются до `confirm` — иначе сверка бота
+    вернула бы непроверенный фильтр следующим тактом, даже после отката."""
     assert fw.cmd_setup(["--allow", "203.0.113.7, home.example.org", "--yes"]) == 0
+    assert cli.store["app.firewall.enabled"] is False and cli.store["app.firewall.ssh_allow"] == [], \
+        "проверка входа записала настройки до подтверждения"
+    assert cli.core.applied == [], "принятая таблица не тронута"
+    (spec, seconds), = cli.core.tries
     # CLI нормализует записи так же, как таблица: адрес → /32, имя как есть
-    assert store["app.firewall.ssh_allow"] == ["203.0.113.7/32", "home.example.org"]
-    assert store["app.firewall.enabled"] is True
-    assert [a[0] for a in acts if a[0] in ("apply", "arm")] == ["apply", "arm"]
+    assert spec.filter is True and spec.ssh_allow4 == ["203.0.113.7/32", "home.example.org"]
+    assert seconds == fw.fwtrial.SECONDS
+    rec = _trial(cli)
+    assert rec["allow"] == ["203.0.113.7/32", "home.example.org"] and rec["was"] is None
+    assert rec["msg"] == cli.chat.next_id, "номер сообщения о проверке не запомнен — итог его не уберёт"
 
 
-def test_rollback_seconds_reaches_the_timer(cli):
+def test_the_check_message_says_what_changes_and_who_started_it(cli):
+    """Администратор, увидевший сообщение в чате, должен понять, его ли это
+    действие, не открывая терминал: канал, пользователь, что именно меняется и
+    сколько ждать. Под сообщением — откат с номером этой проверки и «Скрыть»."""
+    from awgbot.bot.callbacks import HideCB, SetCB
+    assert fw.cmd_setup(["--allow", "203.0.113.7 198.51.100.0/24", "--yes"]) == 0
+    (text, buttons), = cli.chat.posts
+    head = text.splitlines()[0]
+    assert head.startswith("<b>") and "(SSH, user: admin)" in head, head
+    assert "Доступ ограничен адресами:\n<code>203.0.113.7/32</code>\n<code>198.51.100.0/24</code>" in text, \
+        "адреса — по одному на строку, моноширинным"
+    assert "3 минуты" in text, "срок — в минутах"
+    assert buttons == [("↩️ Откатить сейчас", SetCB(sec="fw", act="do", key="rollback", val="1").pack()),
+                       ("Скрыть", HideCB().pack())], buttons
+
+
+def test_rollback_seconds_reaches_the_check(cli):
     """Во время установки человек ещё занят: три минуты на «проверь вход» мало,
-    и перестань ключ доезжать — правила откатятся посреди процесса."""
-    store, acts = cli
+    и перестань ключ доезжать — проверка кончится посреди процесса."""
     assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes", "--rollback-seconds", "900"]) == 0
-    arm = next(a for a in acts if a[0] == "arm")
-    assert arm[1] == 900
-    assert "tools.firewall" in " ".join(arm[2]) and arm[2][-1] == "rollback"
+    assert cli.core.tries[0][1] == 900
+    assert "15 минут" in cli.chat.posts[0][0]
 
 
 def test_bad_rollback_seconds_is_refused(cli):
-    store, acts = cli
     assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes", "--rollback-seconds", "мусор"]) == 1
-    assert acts == [] and store["app.firewall.enabled"] is False
+    assert cli.core.tries == [] and cli.chat.posts == [] and _trial(cli) is None
 
 
 def test_empty_allow_is_an_explicit_choice(cli):
     """Пустой список — осознанно открытый SSH (вход только по ключам), а не
     повод отказаться: иначе установка на хосте без статического адреса
     упиралась бы в тупик."""
-    store, acts = cli
     assert fw.cmd_setup(["--allow", "", "--yes"]) == 0
-    assert store["app.firewall.ssh_allow"] == [] and store["app.firewall.enabled"] is True
-    assert any(a[0] == "apply" for a in acts)
+    assert cli.core.tries[0][0].ssh_allow4 == [] and _trial(cli)["allow"] == []
+    assert "Доступ открыт со всех адресов" in cli.chat.posts[0][0]
 
 
 def test_bad_address_leaves_the_firewall_off(cli):
-    store, acts = cli
     assert fw.cmd_setup(["--allow", "мусор", "--yes"]) == 1
-    assert store["app.firewall.enabled"] is False and acts == []
+    assert cli.store["app.firewall.enabled"] is False and cli.core.tries == [] and cli.chat.posts == []
 
 
-def test_arming_sends_two_buttons_to_the_chat(cli):
-    """Правила могли отрезать именно тот SSH, из которого их применяли. Кнопка
-    приходит в чат сама — и ведёт в _firewall_action бота (confirm / rollback)."""
-    from awgbot.bot.callbacks import SetCB
-    store, acts = cli
-    fw._arm(300)
-    chat = [a for a in acts if a[0] == "chat"]
-    assert len(chat) == 1
-    text, kwargs = chat[0][1][0], chat[0][2]
-    assert "проверка входа" in text.lower() or "проверь" in text.lower()
-    buttons = dict((t, d) for t, d in kwargs["buttons"])
-    assert set(buttons.values()) == {SetCB(sec="fw", act="do", key=k).pack()
-                                     for k in ("confirm", "rollback")}, \
-        "кнопка из CLI уйдёт не в _firewall_action бота"
+def test_the_wizard_asks_and_puts_the_answer_on_a_check(cli, monkeypatch):
+    """Мастер в терминале: адреса и порты — вопросами; прочие порты пишутся
+    сразу (запереть вход они не могут), вайтлист и «фильтр включён» — только
+    после подтверждения."""
+    answers = iter(["203.0.113.7", "8443", "-", "y"])
+    monkeypatch.setattr(fw, "_tty_input", lambda prompt: next(answers))
+    monkeypatch.setattr(nftguard, "build_spec", lambda admin, channel_extra=(), transit_links=(), *, ssh_allow=None,
+                        filter=None: nftguard.GuardSpec(ssh_port=22, ssh_allow4=list(ssh_allow or []),
+                                                        udp_ports=[51820], filter=bool(filter)))
+    assert fw.cmd_setup([]) == 0
+    assert cli.store["app.firewall.open_tcp"] == [8443] and cli.store["app.firewall.open_udp"] == []
+    assert cli.store["app.firewall.enabled"] is False and cli.store["app.firewall.ssh_allow"] == []
+    assert cli.core.tries[0][0].ssh_allow4 == ["203.0.113.7/32"] and len(cli.chat.posts) == 1
 
 
-def test_rollback_removes_the_table_and_tells_the_admin(cli):
-    """Молчаливый откат — худший исход: человек уверен, что файервол включён."""
-    store, acts = cli
-    store["app.firewall.enabled"] = True
+def test_without_an_accepted_table_the_check_puts_it_first(cli):
+    """Установщик зовёт мастер сразу после запуска службы: принятой таблицы у
+    core может ещё не быть, а без неё пробе некуда возвращаться. Не дождавшись,
+    CLI ставит принятую по текущим настройкам (без фильтра) и только потом пробу."""
+    cli.core.has_accepted = False
+    assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes"]) == 0
+    (accepted,) = cli.core.applied
+    assert accepted.filter is False and accepted.ssh_allow4 == [], "принятая — по настройкам, без пробуемого"
+    assert cli.core.tries and cli.core.left > 0, "проба поставлена после принятой"
+    assert cli.store["app.firewall.enabled"] is False
+
+
+def test_without_the_bot_database_no_check_starts(cli, capsys):
+    """Базы ещё нет (бот ни разу не стартовал): записать проверку некуда —
+    её исход никто бы не узнал, и confirm подтверждать было бы нечего."""
+    cli.db_path.unlink()
+    assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes"]) == 1
+    assert cli.core.tries == [] and cli.chat.posts == []
+    assert "базы бота ещё нет" in capsys.readouterr().out
+
+
+def test_a_finished_check_is_reported_before_the_next_one_starts(cli):
+    """Прошлая проверка кончилась, а такт бота о ней ещё не сказал: её итог
+    уходит в чат раньше сообщения о новой, а её сообщение с кнопкой отката
+    убирается — иначе в чате две кнопки отката, одна из которых — к ничему."""
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
+    _expire(cli, past=True)
+    cli.chat.next_id = 556
+    assert fw.cmd_setup(["--allow", "198.51.100.9", "--yes"]) == 0
+    (text, _b), = cli.chat.sends
+    assert "не получено подтверждение" in text and cli.chat.retired == [555]
+    assert len(cli.chat.posts) == 2 and _trial(cli)["id"] == 2 and _trial(cli)["msg"] == 556
+    events = cli.chat.order
+    assert events.index(("send", 1)) < events.index(("post", 2)), "итог прошлой пришёл после новой проверки"
+
+
+def test_a_second_check_while_one_runs_is_refused(cli, capsys):
+    """Вторая проверка рядом с идущей перепутала бы, что подтверждают и к чему
+    возвращаются."""
+    assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes"]) == 0
+    assert fw.cmd_setup(["--allow", "198.51.100.9", "--yes"]) == 1
+    assert len(cli.core.tries) == 1 and len(cli.chat.posts) == 1
+    assert _trial(cli)["allow"] == ["203.0.113.7/32"], "идущая проверка подменена второй"
+    assert "уже идёт" in capsys.readouterr().out
+
+
+def test_confirm_while_the_check_runs_writes_the_settings_and_replaces_the_message(cli):
+    """Подтверждение — единственный путь, которым фильтр попадает в настройки.
+    Итог приходит НОВЫМ сообщением (правка беззвучна), сообщение о начале
+    убирается — под ним не остаётся кнопки отката."""
+    from awgbot.bot.callbacks import HideCB
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
+    assert fw.cmd_confirm([]) == 0
+    assert cli.store["app.firewall.enabled"] is True and cli.store["app.firewall.ssh_allow"] == ["203.0.113.7/32"]
+    assert len(cli.core.applied) == 1 and cli.core.left == 0, "принятая таблица поставлена, проба кончилась"
+    (text, buttons), = cli.chat.sends
+    assert text.startswith("<b>Изменён ") and "(SSH, user: admin)" in text
+    assert buttons == [("Скрыть", HideCB().pack())]
+    assert cli.chat.retired == [cli.chat.next_id]
+    assert _trial(cli) is None
+
+
+@pytest.mark.parametrize("past, word", [(True, "не получено подтверждение"), (False, "прервано другим действием")],
+                         ids=["expired", "cut"])
+def test_confirm_after_the_check_ended_changes_nothing(cli, past, word, capsys):
+    """Срок вышел (или пробу сняла другая постановка таблицы) — в ядре уже
+    принятая без пробуемых правил: «вход работает» о них ничего не говорит, и
+    подтверждать нечего. Настройки не тронуты, код возврата — отказ."""
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
+    _expire(cli, past=past)
+    assert fw.cmd_confirm([]) == 1
+    assert cli.store["app.firewall.enabled"] is False and cli.store["app.firewall.ssh_allow"] == []
+    assert cli.core.applied == []
+    (text, _buttons), = cli.chat.sends
+    assert "<b>не применены</b>" in text and word in text and "Возвращён доступ со всех адресов" in text
+    assert cli.chat.retired == [cli.chat.next_id]
+    assert "изменения НЕ применены" in capsys.readouterr().out
+
+
+def test_confirm_without_a_check_and_without_the_filter_is_a_refusal(cli, capsys):
+    """Проверки нет, а фильтр не включён (проверка кончилась раньше — срок,
+    другое действие): «подтверждено» было бы неправдой — код отказа."""
+    assert fw.cmd_confirm([]) == 1
+    assert cli.chat.sends == [] and cli.chat.retired == [] and cli.core.applied == []
+    out = capsys.readouterr().out
+    assert "подтверждать нечего" in out and "фильтр не включён" in out
+
+
+def test_confirm_without_a_check_with_the_filter_on_is_fine(cli, capsys):
+    cli.store["app.firewall.enabled"] = True
+    assert fw.cmd_confirm([]) == 0
+    assert cli.chat.sends == [] and cli.core.applied == []
+    assert "подтверждать нечего" in capsys.readouterr().out
+
+
+def test_confirm_right_after_an_unconfirmed_check_is_a_refusal_even_with_the_filter_on(cli, capsys):
+    """Проверка (сужение списка при включённом фильтре) только что кончилась
+    без подтверждения — человек подтверждает именно её: «ок» был бы ложью,
+    изменения не применены."""
+    cli.store.update({"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32", "198.51.100.9/32"]})
+    fw.cmd_deny(["198.51.100.9"])
+    fw.cmd_rollback([])
+    capsys.readouterr()
+    assert fw.cmd_confirm([]) == 1
+    out = capsys.readouterr().out
+    assert "последняя проверка входа не подтверждена" in out and "НЕ применены" in out
+    assert "проверка входа   :" not in out, "после отказа не идёт к статусу"
+    assert cli.store["app.firewall.ssh_allow"] == ["203.0.113.7/32", "198.51.100.9/32"]
+
+
+def test_confirm_long_after_an_unconfirmed_check_is_as_before(cli, capsys):
+    import json
+    from awgbot.domain import fwtrial
+    from awgbot.infra.db import Database
+    cli.store["app.firewall.enabled"] = True
+    db = Database(str(cli.db_path))
+    try:
+        db.set_state(fwtrial.LAST, json.dumps({"id": 1, "outcome": fwtrial.EXPIRED, "until": 1000.0}))
+    finally:
+        db.close()
+    assert fw.cmd_confirm([]) == 0
+    assert "проверка входа   : нет" in capsys.readouterr().out
+
+
+def test_confirm_without_the_database_says_so(cli, capsys):
+    cli.db_path.unlink()
+    assert fw.cmd_confirm([]) == 1
+    assert cli.chat.sends == [] and "подтверждать нечего" in capsys.readouterr().out
+
+
+def test_rollback_now_ends_the_check_and_tells_the_admin(cli, capsys):
+    """Молчаливый откат — худший исход: человек уверен, что фильтр включён."""
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
     assert fw.cmd_rollback([]) == 0
-    kinds = [a[0] for a in acts]
-    assert kinds.index("remove") < kinds.index("chat"), "сначала снять, потом рассказывать"
-    assert store["app.firewall.enabled"] is False
-    said = next(a for a in acts if a[0] == "chat")[1][0]
-    assert "откат" in said.lower() and "SSH" in said
+    assert cli.core.ends == 1 and cli.core.left == 0
+    assert cli.store["app.firewall.enabled"] is False and cli.store["app.firewall.ssh_allow"] == []
+    (text, _b), = cli.chat.sends
+    assert "<b>не применены</b>" in text and "не получено подтверждение" in text
+    assert cli.chat.retired == [cli.chat.next_id]
+    assert "ОТКАТ" in capsys.readouterr().out
 
 
-def test_off_disarms_before_removing(cli):
-    store, acts = cli
-    store["app.firewall.enabled"] = True
+def test_rollback_without_a_check_touches_nothing(cli, capsys):
+    assert fw.cmd_rollback([]) == 0
+    assert cli.core.ends == 0 and cli.chat.sends == []
+    assert "откатывать нечего" in capsys.readouterr().out
+
+
+def test_rollback_after_confirm_says_nothing_to_the_chat(cli, capsys):
+    """Итог подтверждённой проверки уже в чате — второй о ней же был бы ложной тревогой."""
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
+    fw.cmd_confirm([])
+    sent = len(cli.chat.sends)
+    assert fw.cmd_rollback([]) == 0
+    assert len(cli.chat.sends) == sent and cli.store["app.firewall.enabled"] is True
+    assert "проверки входа нет" in capsys.readouterr().out
+
+
+def test_rollback_after_the_term_tells_the_real_outcome_once(cli, capsys):
+    """Срок вышел, а такт бота ещё не сказал: rollback сообщает настоящий исход
+    (не «откатано») — ровно один раз."""
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
+    _expire(cli, past=True)
+    assert fw.cmd_rollback([]) == 0
+    (text, _b), = cli.chat.sends
+    assert "не получено подтверждение" in text and cli.chat.retired == [cli.chat.next_id]
+    assert "срок проверки входа уже вышел" in capsys.readouterr().out
+    assert fw.cmd_rollback([]) == 0
+    assert len(cli.chat.sends) == 1, "итог той же проверки — второй раз"
+
+
+def test_off_during_a_check_ends_it_and_removes_the_filter(cli):
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
     assert fw.cmd_off([]) == 0
-    assert [a[0] for a in acts][:2] == ["disarm", "remove"]
-    assert store["app.firewall.enabled"] is False
+    assert cli.core.ends == 1, "идущая проверка не снята"
+    assert cli.core.removed == 1 and cli.store["app.firewall.enabled"] is False
+    assert len(cli.chat.sends) == 1 and cli.chat.retired == [cli.chat.next_id], "сообщение проверки осталось в чате"
+    assert _trial(cli) is None
+
+
+def test_off_without_a_check_only_removes_the_filter(cli):
+    cli.store["app.firewall.enabled"] = True
+    assert fw.cmd_off([]) == 0
+    assert cli.core.removed == 1 and cli.core.ends == 0 and cli.chat.sends == []
+    assert cli.store["app.firewall.enabled"] is False
+
+
+def test_deny_with_the_filter_on_goes_through_a_check(cli):
+    """Удаление адреса может запереть — значит, проверкой входа; список в
+    настройках прежний до подтверждения."""
+    cli.store["app.firewall.enabled"] = True
+    cli.store["app.firewall.ssh_allow"] = ["203.0.113.7/32", "198.51.100.9/32"]
+    assert fw.cmd_deny(["198.51.100.9"]) == 0
+    assert cli.store["app.firewall.ssh_allow"] == ["203.0.113.7/32", "198.51.100.9/32"]
+    assert cli.core.tries[0][0].ssh_allow4 == ["203.0.113.7/32"] and cli.core.applied == []
+    text = cli.chat.posts[0][0]
+    assert "Удалены адреса:\n<code>198.51.100.9/32</code>" in text and "Добавлены" not in text
+    assert fw.cmd_confirm([]) == 0
+    assert cli.store["app.firewall.ssh_allow"] == ["203.0.113.7/32"]
+
+
+def test_deny_of_an_absent_address_starts_nothing(cli, capsys):
+    cli.store["app.firewall.enabled"] = True
+    cli.store["app.firewall.ssh_allow"] = ["203.0.113.7/32"]
+    assert fw.cmd_deny(["198.51.100.9"]) == 1
+    assert cli.core.tries == [] and cli.chat.posts == []
+    assert "нет в вайтлисте: 198.51.100.9/32" in capsys.readouterr().out
+
+
+def test_deny_of_the_last_address_with_the_filter_on_is_refused(cli, capsys):
+    """Без адресов включённый фильтр открывает вход всем — это не «убрать адрес»."""
+    cli.store["app.firewall.enabled"] = True
+    cli.store["app.firewall.ssh_allow"] = ["203.0.113.7/32"]
+    assert fw.cmd_deny(["203.0.113.7"]) == 1
+    assert cli.core.tries == [] and cli.store["app.firewall.ssh_allow"] == ["203.0.113.7/32"]
+    assert "последний адрес" in capsys.readouterr().out
+
+
+def test_deny_with_the_filter_off_writes_at_once(cli):
+    """Фильтр выключен — запереть нечем: список правится сразу, без проверки."""
+    cli.store["app.firewall.ssh_allow"] = ["203.0.113.7/32", "198.51.100.9/32"]
+    assert fw.cmd_deny(["198.51.100.9"]) == 0
+    assert cli.store["app.firewall.ssh_allow"] == ["203.0.113.7/32"]
+    assert cli.core.tries == [] and cli.chat.posts == []
+
+
+def test_allow_writes_at_once_and_applies_without_a_check(cli):
+    """Добавление запереть не может — проверка входа на нём была бы пугалкой."""
+    cli.store["app.firewall.enabled"] = True
+    cli.store["app.firewall.ssh_allow"] = ["203.0.113.7/32"]
+    assert fw.cmd_allow(["198.51.100.9"]) == 0
+    assert cli.store["app.firewall.ssh_allow"] == ["203.0.113.7/32", "198.51.100.9/32"]
+    assert len(cli.core.applied) == 1 and cli.core.tries == [] and cli.chat.posts == []
+
+
+def test_apply_puts_the_accepted_table_without_a_check(cli):
+    assert fw.cmd_apply([]) == 1, "фильтр выключен — сначала setup"
+    assert cli.core.applied == []
+    cli.store["app.firewall.enabled"] = True
+    assert fw.cmd_apply([]) == 0
+    assert len(cli.core.applied) == 1 and cli.core.tries == []
+
+
+def test_status_shows_the_running_check(cli, capsys):
+    assert fw.cmd_status([]) == 0
+    assert "проверка входа   : нет" in capsys.readouterr().out
+    fw.cmd_setup(["--allow", "203.0.113.7", "--yes"])
+    capsys.readouterr()
+    assert fw.cmd_status([]) == 0
+    out = capsys.readouterr().out
+    assert f"проверка входа   : ИДЁТ, осталось {fw.fwtrial.SECONDS} с — нужен confirm" in out, out
+
+
+def test_a_core_refusal_is_a_clean_error(cli, monkeypatch, capsys):
+    """core не ответил или отказал — строка «[ОШИБКА] …» и код 1, а не трасса;
+    проверки нет — нет и записи о ней, и сообщения в чате."""
+    from awgbot.common import config, settings
+
+    def refuse(spec, seconds):
+        raise nftguard.GuardError("служба хоста awg-core не отвечает")
+    monkeypatch.setattr(nftguard, "try_apply", refuse)
+    monkeypatch.setattr(config, "ROLE", "main")
+    monkeypatch.setattr(settings, "init", lambda d: None)
+    assert fw.main(["setup", "--allow", "203.0.113.7", "--yes"]) == 1
+    assert "[ОШИБКА] служба хоста awg-core не отвечает" in capsys.readouterr().out
+    assert _trial(cli) is None and cli.chat.posts == []
 
 
 # ── awg-bot ssh … на шлюзе ───────────────────────────────────────────────────
