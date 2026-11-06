@@ -145,7 +145,8 @@ GitHub `vX.Y.Z.P — …`.
   `bot/texts/routing/join.py` и `tools/gwkit.py` (кит для шлюза без GitHub
   собирается на сервере), `handlers/settings/` — ролевые разделы
   настроек основного бота, `handlers/admin/`, тексты и клавиатуры основного
-  бота, скрипт линка) —
+  бота, скрипт линка, обвязка ВПС `install/routing-host-setup.sh` — её
+  режим `--dns-table` зовёт и core) —
   одна строка `main`. Только агент
   (`handlers/gateway/`, `domain/gateway/` — с подпакетом `cfg/` (применение
   документа конфигурации на агенте), `keep.py` (настройки шлюза для бэкапа
@@ -172,8 +173,10 @@ GitHub `vX.Y.Z.P — …`.
   `alive.py` — отметка жизни для сторожа обновления), `awg-bot.sh` с частями
   `install/lib/update.sh` и `install/lib/restore.sh` (сторож, удержание,
   фиксация и откат набора — у обеих ролей; restore — только сервер), установщик, preflight, `notifier.py`, `db/*`,
-  `core/compat.py` — версия совместимости (её читает `awg-bot update` обеих
-  ролей), `handlers/updates_flow.py` и
+  `common/compat.py` и маяк `core/compat.py` — версия совместимости (маяк читает `awg-bot update` обеих
+  ролей), процесс `core/` (юнит `awg-core` стоит на обеих ролях; блокировки,
+  VPN-транзит и перехват DNS он держит на ВПС, но код едет в обе поставки) и
+  провод `proto/` с клиентом core `infra/coreclient.py`, `handlers/updates_flow.py` и
   `handlers/settingscore/` — шаги обновления и настроек у обеих ролей,
   `handlers/hide.py` — «Скрыть», `domain/evidence.py` — улики живости,
   `infra/hostmetrics.py`, `infra/detach.py`, `infra/nftjson.py`,
@@ -288,7 +291,7 @@ GitHub `vX.Y.Z.P — …`.
   `infra/db/jrn.py` с таблицами `jrn_*` — общий код базы: триггеры запрета
   ставятся на каждое соединение `infra/db` и у агента, поэтому их правка, как
   всякий `db/*`, адресуется обеим ролям. Правка `jobs.py` задевает и обычный основной бот (те же
-  задания), но не агента. `bot/middleware.py` и `core/access_cache.py` (роль
+  задания), но не агента. `bot/middleware.py` и `agent/access_cache.py` (роль
   администратора второго сервера и его «👤 Меню пользователя» на полчаса) собирают обе роли —
   их правка, как всякий общий код, адресуется обеим, даже когда меняет только
   поведение основного бота. **Только агент** — строка `gw`: скрипт линка к
@@ -641,12 +644,14 @@ release edit vX.Y.Z.P --prerelease --title "vX.Y.Z.P — снят: <причин
 
 | Шим | Где | Снять, когда |
 |---|---|---|
-| Перенос раздела `app.reserve` из `app.yaml` в `conf/reserve.yaml` (4.2.0): перенос на первом старте, копия раздела в прежнем файле с меткой `moved` и отпечатками `moved_sum`, повторный перенос разошедшихся ключей, `moved_from` при неразбираемом `app.yaml`, замечание при запуске | `awgbot/core/settings.py` (`_MOVED_SECTIONS`, `_move_sections`, `move_failures`), README-bot §6 «Файл `reserve.yaml`», ROADMAP | `UPDATE_FROM ≥ 4.2.0` **и** `COMPAT_FLOOR ≥ 4.2.0`; тем же выпуском — шаг, снимающий копию из живых `app.yaml` (`drop_keys app.reserve`): сама она с хостов не уйдёт |
+| Перенос раздела `app.reserve` из `app.yaml` в `conf/reserve.yaml` (4.2.0): перенос на первом старте, копия раздела в прежнем файле с меткой `moved` и отпечатками `moved_sum`, повторный перенос разошедшихся ключей, `moved_from` при неразбираемом `app.yaml`, замечание при запуске | `awgbot/common/settings.py` (`_MOVED_SECTIONS`, `_move_sections`, `move_failures`), README-bot §6 «Файл `reserve.yaml`», ROADMAP | `UPDATE_FROM ≥ 4.2.0` **и** `COMPAT_FLOOR ≥ 4.2.0`; тем же выпуском — шаг, снимающий копию из живых `app.yaml` (`drop_keys app.reserve`): сама она с хостов не уйдёт |
 | Прежнее имя служебного пользователя «Устройства без клиента» (до 4.0.2 включительно): переименование на старте | `awgbot/infra/db/schema/selects.py` (`LEGACY_SERVICE_CLIENT_NAME`), `SchemaMixin._ensure_service_client` | `UPDATE_FROM ≥ 4.1.0` (есть) **и** `COMPAT_FLOOR ≥ 4.1.0`: копия 4.0.x несёт прежнее имя |
 | Снимок списка v1 (4.1.0, без `exp` и `msg`): читается как есть, срок — из `at` | `awgbot/infra/db/listsnap` (`__init__`, `expiry`) | `UPDATE_FROM ≥ 4.1.1` **и** `COMPAT_FLOOR ≥ 4.1.1`: хост 4.1.0 и копия 4.1.0 несут v1 в базе |
 | Ключ пакета переезда открытым — `go{k}` от основы без `seal1` (до 4.2.0; с 4.2.0 — только конвертом `go{sealed, oid}`) | `awgbot/domain/services/reserve/inbound_go.py` (`reserve_go_in`, ветка `k_hex`), `outbound_move.py` (проверка `seal1`), поле `k` слова `go` в `awgbot/util/pairproto.py` | Условие выполнено с 4.2.0: пара ниже `PAIR_FLOOR = "4.2.0"` (`reserve/compat.py`) не создаётся, у откатившейся стороны направления «не готовы» — снимать на приборке после 4.2.0 |
 | Остаток прерванной записи юнита обвязки прежних выпусков на шлюзе (`<юнит>.tmp` рядом; запись с 4.2.0 — своим временным файлом `util/fsatomic`): снимается один раз на старте | `awgbot/infra/gwguard/unit.py` (`_drop_legacy_tmp`) | `UPDATE_FROM ≥ 4.2.0` для роли gw: шлюз 4.1.x ещё мог оставить хвост; копий это не касается |
 | Колонка `snap_i` таблицы журнала данных резерва — не используется (снимок — `rsv_jrn_out.snap_i`) | `awgbot/infra/db/schema/ddl.py` | При следующей правке схемы, поднимающей `COMPAT_FLOOR` (§2): копия с колонкой на код без неё не вернётся |
+| Приём прежней обвязки хоста при первом старте core (5.0.0): блокировки устройств правилами iptables → набор, маркировка VPN-транзита на ipset и iptables → таблица `awg_bot_route` (с переносом наученных адресов), перехват DNS и отказ DoT правилами iptables → таблица `awg_bot_dns`; у гостевого экземпляра — то же для блокировок | `awgbot/core/fw/drop.py` (`_adopt`, `_sweep`), `awgbot/core/route/legacy.py`, `install/routing-host-setup.sh` (`drop_old_intercept`), `awgbot/infra/awg/blocks_zone.py` (`_move_legacy`) | `UPDATE_FROM ≥ 5.0.0`: хост 4.2.x ещё несёт прежние правила; копий это не касается (правил ядра в них нет) |
+| Обратный ход на версию без core (5.0.0): блокировки и перехват DNS — правилами iptables, таблицы core и его принятое состояние — прочь | `install/lib/update.sh` (`core_state_to_legacy` и её вызовы: возврат прежнего кода, понижение версии), `install/lib/restore.sh` (переход на выпуск копии без core) | `UPDATE_FROM ≥ 5.0.0` (сторож неудачного обновления возвращает код не ниже 5.0.0) **и** `COMPAT_FLOOR ≥ 5.0.0` (понижение и выпуск копии без core невозможны) |
 
 Не шимы, а обработка хвостов прежних выпусков на хостах, снимать нечего:
 помеченные ACCEPT в чужом `FORWARD` без метки `awg-bot` (раздел 3a
