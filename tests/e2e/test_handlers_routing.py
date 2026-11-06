@@ -12,17 +12,11 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot.handlers import routing as routing_h
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.common import config
+from awgbot.infra import routing as _rt
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.integration._services_routing_common import _routing_all
 
 pytestmark = pytest.mark.e2e
-
-
-def _srcset(client_id):
-    """Имя src-набора пользователя: общего набора больше нет — каждый включённый
-    профиль получает своё правило и свой набор адресов."""
-    from awgbot.infra import routing as _rt
-    return _rt.src_set(client_id)
 
 
 def _cb(bot, uid, data=""):
@@ -327,7 +321,7 @@ async def test_device_toggle_touches_only_that_device(
 
     assert services.db.get_device(gw.device_id).routing_on == 0
     assert services.db.get_device(phone.device_id).routing_on == 1
-    assert fake_routing.sets[_srcset(c.id)] == [phone.address]
+    assert fake_routing.sets[_rt.src_all()] == [phone.address], "сосед выключенного устройства вне режима"
     assert services.routing_device_counts(c.id) == (1, 2)
 
 
@@ -340,7 +334,7 @@ async def test_new_device_of_a_granted_profile_comes_on(
     new = services.add_device(c.id, "Ноутбук")
     assert services.db.get_device(new.device_id).routing_on == 1
     assert services.routing_device_counts(c.id) == (2, 2)
-    assert set(fake_routing.sets[_srcset(c.id)]) == {old.address, new.address}
+    assert set(fake_routing.sets[_rt.src_all()]) == {old.address, new.address}
 
     plain = make_active_client(tg_id=122)                 # разрешения нет
     d = services.add_device(plain.id, "Тел")

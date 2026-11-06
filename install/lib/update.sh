@@ -230,7 +230,15 @@ core_state_to_legacy() {  # откат на версию без core: её со�
         nft delete table $CORE_DROP_TABLE 2>/dev/null || true
         log "блокировки устройств возвращены правилами iptables"
     fi
-    rm -rf "$CORE_STATE_DIR/desired"
+    # Маркировка VPN-транзита: прежняя версия ставит свою (ipset и iptables) с нуля при
+    # первой же сверке, а таблицу core не знает — оставшись, та метила бы трафик устройств,
+    # у которых транзит с тех пор выключили. Наученные адреса с ней теряются: прежняя версия
+    # учит свои наборы заново по мере запросов (первое время часть сайтов идёт мимо шлюза).
+    if command -v nft >/dev/null 2>&1 && nft list table $CORE_ROUTE_TABLE >/dev/null 2>&1; then
+        nft delete table $CORE_ROUTE_TABLE 2>/dev/null || true
+        log "таблица VPN-транзита снята — прежняя версия поставит свою маркировку при сверке"
+    fi
+    rm -rf "$CORE_STATE_DIR/desired" "$CORE_STATE_DIR/route-learned.json"
 }
 
 restore_prev_code() {  # restore_prev_code DIR — прежний код из DIR на место нового (окружение не трогает); 1 — неполон

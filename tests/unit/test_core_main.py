@@ -252,3 +252,78 @@ def test_process_starts_and_stops_on_sigterm_with_code_0(tmp_path):
         assert proc.returncode == 0, f"код {proc.returncode}\n{err[-2000:]}"
         assert "Traceback" not in err, err[-2000:]
         assert not os.path.exists(path), "файл сокета остался после SIGTERM"
+
+
+# ── остановка: что модули сохраняют напоследок ───────────────────────────────
+def _with_stop(monkeypatch, stop_fn):
+    """Сборка core, у которой остановка — `stop_fn`; остальное как есть."""
+    built = core_main.server.build
+
+    def build(host, desired, **kw):
+        core = built(host, desired, **kw)
+        return type(core)(core.dispatcher, core.restore, core.check, stop_fn)
+
+    monkeypatch.setattr(core_main.server, "build", build)
+
+
+async def _serve_and_stop(tmp_path):
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+        conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
+                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+        stop = asyncio.Event()
+        task = asyncio.ensure_future(core_main.serve(conf, stop))
+        await _until(lambda: os.path.exists(path) or task.done())
+        assert not task.done(), f"core не поднялся: {task.exception() if task.done() else ''}"
+        stop.set()
+        await asyncio.wait_for(task, 10)
+        assert not os.path.exists(path), "сокет не снят"
+
+
+async def test_serve_calls_core_stop_once_on_stop(tmp_path, no_programs, monkeypatch):
+    """Снимок наученного транзита делается при остановке — один раз."""
+    calls = []
+    _with_stop(monkeypatch, lambda: calls.append("stop"))
+    await _serve_and_stop(tmp_path)
+    assert calls == ["stop"], calls
+
+
+async def test_failing_core_stop_does_not_hold_the_stop(tmp_path, no_programs, monkeypatch, caplog):
+    def stop():
+        raise RuntimeError("снимок не записан")
+    _with_stop(monkeypatch, stop)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        await _serve_and_stop(tmp_path)
+    failed = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(failed) == 1 and failed[0].exc_info and failed[0].exc_info[0] is RuntimeError, caplog.text
+    assert any("core остановлен" in r.getMessage() for r in caplog.records), caplog.text
+
+
+def test_process_with_failing_stop_still_exits_0_on_sigterm(tmp_path):
+    """Сбой сохранения при остановке — строка в журнал, а юнит видит обычную
+    остановку (код 0): иначе systemd считал бы каждую остановку аварией."""
+    argv = hostless_core_argv(sys.executable)
+    argv[-1] = ("import awgbot.core.route.ops as ops\n"
+                "def stop(self):\n"
+                "    raise RuntimeError('сохранение сорвалось')\n"
+                "ops.Route.stop = stop\n") + argv[-1]
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+        proc = subprocess.Popen(argv, cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                env=_env(AWG_CORE_STATE=str(tmp_path / "st"), AWG_CORE_SOCK=path,
+                                         AWG_CORE_SCRIPTS=str(tmp_path) + "/",
+                                         AWG_CORE_AGENT_UID=str(os.getuid())))
+        try:
+            end = time.monotonic() + 30
+            while not os.path.exists(path) and proc.poll() is None and time.monotonic() < end:
+                time.sleep(0.02)
+            assert os.path.exists(path), f"сокет не появился: код {proc.poll()}"
+            proc.send_signal(signal.SIGTERM)
+            _, err = proc.communicate(timeout=15)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate(timeout=10)
+        assert proc.returncode == 0, f"код {proc.returncode}\n{err[-2000:]}"
+        assert "сохранение сорвалось" in err and "core остановлен" in err, err[-2000:]
+        assert not os.path.exists(path)

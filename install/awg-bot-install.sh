@@ -25,7 +25,7 @@
 #   2) удалить прошлую установку вместе с данными и настройками, затем чистая
 #      установка (второе подтверждение): код, /etc/awg-bot, /var/lib/awg-bot,
 #      юнит core с его состоянием (/var/lib/awg-core) и таблица блокировок
-#      устройств inet awg_bot_drop; у
+#      устройств inet awg_bot_drop, таблица VPN-транзита inet awg_bot_route; у
 #      шлюза — ещё `routing-gw-setup.sh --rollback`, /etc/awg-gw, /var/lib/awg-gw,
 #      /opt/awg-gw (остаток прежних выпусков) и скрипты в /usr/local/sbin (аплинк НЕ трогается — это связь
 #      агента с Telegram); у ВПС — ВСЁ, что поставил бот: линки до шлюзов и
@@ -407,6 +407,7 @@ wipe_previous() {
     rm -f /etc/systemd/system/awg-bot.service /etc/systemd/system/awg-core.service
     systemctl daemon-reload 2>/dev/null || true
     nft delete table inet awg_bot_drop 2>/dev/null || true
+    nft delete table inet awg_bot_route 2>/dev/null || true
     rm -rf /var/lib/awg-core
     rm -f "$SELF_LINK"
     # пространство зондов кворума резерва (обе роли) — как awg-bot uninstall

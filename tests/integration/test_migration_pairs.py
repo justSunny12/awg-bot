@@ -412,7 +412,7 @@ def test_iface_normalizes_after_the_default_flip(services, mig, make_active_clie
     assert services.db.get_device(twin.id).iface == ""
 
 
-def test_marking_hook_covers_every_client_subnet(monkeypatch):
+def test_marking_hook_covers_every_client_subnet(monkeypatch, core_inproc):
     """Хук маркировки ставится на КАЖДУЮ подсеть пользователей.
 
     Сужённый одной, он оставлял переехавших вообще без маркировки — и отказ был
@@ -421,55 +421,41 @@ def test_marking_hook_covers_every_client_subnet(monkeypatch):
     функция существует, не работает, и связать это с переездом неоткуда.
     """
     from awgbot.infra import routing as rt
+    monkeypatch.setattr(config, "GUEST", False)
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
     monkeypatch.setattr(config, "ROUTING_CLIENT_SUBNET", "10.8.1.0/24")
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "awg1")
     monkeypatch.setattr(config, "MIGRATION_SUBNET_PREFIX", "10.9.1")
-
-    present: set = set()
-    added: list = []
-
-    def host_ok(args):
-        if args[:2] == ["iptables", "-t"] and "-C" in args:
-            return " ".join(args) in present
-        return True
-
-    def mangle(args, check=True):
-        line = " ".join(["iptables", "-t", "mangle", "-C"] + args[1:])
-        if args[0] == "-I":
-            present.add(line); added.append(args)
-        elif args[0] == "-D":
-            present.discard(line)
-
-    monkeypatch.setattr(rt.base, "_host_ok", host_ok)
-    monkeypatch.setattr(rt.marking, "_mangle", mangle)
-    monkeypatch.setattr(rt.policy, "ensure_policy", lambda: None)
+    # правило выбора таблицы и маршрут уже стоят — здесь предмет только переходы
+    monkeypatch.setattr(rt.marking, "_rule_present", lambda: True)
+    monkeypatch.setattr(rt.policy, "table_route", lambda: "default dev awglink scope link")
 
     rt.set_marking_enabled(True)
-    subnets = {a[a.index("-s") + 1] for a in added}
-    assert subnets == {"10.8.1.0/24", "10.9.1.0/24"}, \
+    hooks = {r[1] for r in core_inproc.route.rules("prerouting")}
+    assert hooks == {"10.8.1.0/24", "10.9.1.0/24"}, \
         "переехавшие остались без маркировки"
     assert rt._hook_present() is True
 
     rt.set_marking_enabled(False)
     assert rt._hook_present() is False
-    assert not present, "часть хуков осталась висеть после снятия рубильника"
+    assert core_inproc.route.rules("prerouting") == [], "часть хуков осталась висеть после снятия рубильника"
 
 
-def test_partial_hook_set_counts_as_absent(monkeypatch):
+def test_partial_hook_set_counts_as_absent(monkeypatch, core_inproc):
     """Один хук стоит, второй нет — это «не включено», а не «включено».
 
     Иначе рубильник показывал бы рабочее состояние, пока половина людей идёт
     мимо маркировки.
     """
     from awgbot.infra import routing as rt
+    monkeypatch.setattr(config, "GUEST", False)
     monkeypatch.setattr(config, "ROUTING_CLIENT_SUBNET", "10.8.1.0/24")
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "awg1")
     monkeypatch.setattr(config, "MIGRATION_SUBNET_PREFIX", "10.9.1")
-    monkeypatch.setattr(rt.base, "_host_ok",
-                        lambda args: "10.8.1.0/24" in " ".join(args))
+    rt.backend.get().hooks_put(["10.8.1.0/24"])
+    assert [r[1] for r in core_inproc.route.rules("prerouting")] == ["10.8.1.0/24"], "переход не встал — проверять нечего"
     assert rt._hook_present() is False
 
 

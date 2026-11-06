@@ -75,10 +75,14 @@ def test_remove_and_clear(services, make_active_client):
 
 def test_dnsmasq_conf_uses_per_client_set(
         services, make_active_client, fake_routing):
-    """Личный домен идёт в набор своего профиля — общего набора нет вовсе."""
+    """Личный домен идёт в набор своего профиля, общий список — в общий набор:
+    у других профилей личный домен мимо шлюза."""
+    from awgbot.infra import routing
     c = make_active_client()
     services.routing_add_domains(c.id, "bank.com")
-    assert f"ipset=/bank.com/{config.ROUTING_SET_USER_PREFIX}{c.id}" in fake_routing.conf
+    lines = [line for line in fake_routing.conf.splitlines() if line.startswith("nftset=")]
+    assert f"nftset=/bank.com/{routing.set_ref(routing.user_set(c.id))}" in lines, fake_routing.conf
+    assert f"nftset=/gosuslugi.ru/{routing.set_ref(routing.base_set())}" in lines, fake_routing.conf
 
 
 def test_dnsmasq_not_rewritten_when_nothing_changed(
@@ -125,20 +129,26 @@ def test_allowed_but_switched_off_profile_marks_nothing(
     """Прогретый набор назначений безопасен при выключенном тумблере.
 
     Разделение составов держится на том, что правило требует ОБОИХ совпадений:
-    источник в rt_src_u<N> И назначение в vpn_u<N>. У выключенного профиля
-    src-набор обязан быть пустым — иначе прогрев набора назначений начал бы
-    метить трафик тому, кто режим не включал.
+    источник в наборе устройств И назначение в наборе назначений. У
+    выключенного профиля его устройств нет ни в общем `rt_src`, ни в своём
+    `rt_src_u<N>` — иначе прогрев набора назначений начал бы метить трафик
+    тому, кто режим не включал.
     """
+    from awgbot.infra import routing
     c = make_active_client()
     services.set_routing_allowed(c.id, True)
     _device(services, c)
     _routing_all(services, c.id, False)                 # выключил сам
     services.reconcile_routing()
 
-    assert f"{config.ROUTING_SET_USER_PREFIX}{c.id}" in fake_routing.sets, \
+    assert routing.base_set() in fake_routing.sets, \
         "набор назначений должен существовать и прогреваться заранее"
+    assert not fake_routing.sets.get(routing.src_all()), \
+        "устройства выключенного профиля в общем наборе устройств"
+    services.routing_add_domains(c.id, "bank.com")             # личный список: свой набор прогревается тоже
+    assert routing.user_set(c.id) in fake_routing.sets, "свой набор назначений не создан заранее"
     assert not fake_routing.sets.get(_srcset(c.id)), \
-        "у выключенного профиля src-набор обязан быть пуст"
+        "у выключенного профиля свой набор устройств обязан быть пуст"
 
 
 # ── Выключатель функции против зонда ─────────────────────────────────────────

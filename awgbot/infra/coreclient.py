@@ -23,6 +23,7 @@ from typing import Any, Final, TypeVar, cast
 from awgbot.common import config
 from awgbot.core.fw import api as fw_api
 from awgbot.core.iface import api as iface_api
+from awgbot.core.route import api as route_api
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller
@@ -78,3 +79,8 @@ def fw() -> fw_api.Api:
 def iface() -> iface_api.Api:
     """Интерфейсы AWG: пиры, параметры, перезапуск."""
     return _stub("iface", iface_api.Api)
+
+
+def route() -> route_api.Api:
+    """VPN-транзит: таблица маркировки."""
+    return _stub("route", route_api.Api)

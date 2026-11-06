@@ -1,0 +1,239 @@
+"""ops.py — исполнение команд модуля route на хосте.
+
+Образ таблицы транзита хранится в принятом состоянии; каждая команда правит
+его и ставит таблицу заново одной операцией ядра (`table.render`). Старт core
+ставит принятый образ до первой команды и возвращает в наборы назначений
+наученные адреса; такт возвращает таблицу, если её снесли или правили
+руками, и время от времени сохраняет наученное на диск.
+
+Наученные адреса: набор назначений наполняет резолвер, и только отвечая на
+пересланный запрос — из своего кэша он адрес в набор не кладёт. Потерянное
+(перезагрузка, снос таблицы) вернулось бы лишь с истечением записей в кэшах
+резолвера и устройств, а до того трафик шёл бы мимо шлюза. Поэтому состав
+наборов назначений сохраняется на диск и возвращается при старте.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from pathlib import Path
+from typing import Callable, Final, Sequence
+
+from awgbot.common import timeouts
+from awgbot.core.desired import Desired
+from awgbot.core.os.host import Host
+from awgbot.core.route import legacy, table
+from awgbot.core.route.model import Members, Rule, SetState, State
+from awgbot.core.route.table import Image, View
+from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.types import Addr4, IfName, Net4
+
+log = logging.getLogger("awgbot.core")
+
+RESOURCE: Final = "route.table"
+APPLY_S: Final = timeouts.LOCAL_APPLY / 3       # программе — меньше класса операции: отказ успевает уйти ответом
+READ_S: Final = timeouts.LOCAL_READ - 1.0
+LEARNED_EVERY_S: Final = 300.0                  # не чаще — снимок наученных адресов на диск
+LEARNED_MAX_AGE_S: Final = 7 * 86400.0          # снимок старше — не возвращается: адреса за это время сменили хозяев
+LEARNED_MAX: Final = 65536                      # адресов одного набора в снимке
+
+
+class Route:
+    def __init__(self, host: Host, desired: Desired, state: Path, *,
+                 clock: Callable[[], float] = time.time) -> None:
+        self._host: Final = host
+        self._desired: Final = desired
+        self._learned: Final = state / "route-learned.json"
+        self._clock: Final = clock
+        self._lock: Final = threading.Lock()        # образ правится и ставится одним шагом
+        self._image: Image | None = None            # принятый образ (читается с диска один раз)
+        self._saved_at = 0.0
+        self._legacy_done = False                   # прежняя обвязка iptables и ipset этой жизнью процесса снята
+
+    # ── команды ──────────────────────────────────────────────────────────────
+    def dst_ensure(self, name: str) -> bool:
+        _named(name)
+        changed = self._edit(lambda image: image.with_dst(name))
+        if changed:
+            with self._lock:
+                self._warm([name])                  # новый набор: наученное прежней обвязкой и снимком
+        return changed
+
+    def src_put(self, name: str, addrs: tuple[Addr4, ...]) -> bool:
+        _named(name)
+        return self._edit(lambda image: image.with_src(name, addrs))
+
+    def set_del(self, name: str) -> bool:
+        _named(name)
+
+        def drop(image: Image) -> Image:
+            if image.uses(name):
+                raise invalid("name", "in_use")
+            return image.without(name)
+        return self._edit(drop)
+
+    def rules_put(self, rules: tuple[Rule, ...], mark: int) -> bool:
+        for rule in rules:
+            _named(rule.src)
+            _named(rule.dst)
+        return self._edit(lambda image: image.with_rules([(r.src, r.dst) for r in rules], mark))
+
+    def hooks_put(self, subnets: tuple[Net4, ...]) -> bool:
+        changed = self._edit(lambda image: image.with_hooks(subnets))
+        if subnets:
+            self._sweep_legacy()                    # маркировка встала в новой таблице — прежняя обвязка больше не нужна
+        return changed
+
+    def clamp_add(self, link: IfName) -> bool:
+        return self._edit(lambda image: image.with_clamp(link))
+
+    def state(self) -> State:
+        view = self._view()
+        if view is None:
+            return State(False, (), 0, (), ())
+        image = self._accepted()
+        sets = tuple(SetState(name, len(members), name not in image.src) for name, members in sorted(view.sets.items()))
+        return State(True, sets, view.rules, tuple(Net4(n) for n in view.hooks), tuple(IfName(c) for c in view.clamps))
+
+    def members(self, names: tuple[str, ...]) -> tuple[Members, ...]:
+        view = self._view()
+        if view is None:
+            return ()
+        return tuple(Members(name, tuple(Addr4(a) for a in view.sets[name])) for name in names if name in view.sets)
+
+    # ── старт, такт, остановка ───────────────────────────────────────────────
+    def restore(self) -> None:
+        """Старт core: принятая таблица — в ядро, наученные адреса — в наборы."""
+        with self._lock:
+            image = self._accepted()
+            if image == Image():
+                return                              # транзита на этом хосте нет
+            self._apply(image, self._view())
+            self._warm(image.dst)
+
+    def check(self) -> None:
+        """Такт: ядро разошлось с образом — вернуть; наученное — на диск."""
+        with self._lock:
+            image = self._accepted()
+            if image == Image():
+                return
+            view = self._view()
+            if view is None or view.differs(image):
+                log.warning("таблица транзита в ядре разошлась с принятой — возвращаю")
+                self._apply(image, view)
+                # набор назначений, которого в ядре не было (снесли таблицу или его одного), встал пустым —
+                # наученное в него с диска
+                self._warm([n for n in image.dst if view is None or n not in view.sets])
+                return
+            if self._clock() - self._saved_at >= LEARNED_EVERY_S:
+                self._save(image, view)
+
+    def stop(self) -> None:
+        """Остановка core: наученные адреса — на диск."""
+        with self._lock:
+            image = self._accepted()
+            view = self._view() if image != Image() else None
+            if view is not None:
+                self._save(image, view)
+
+    # ── образ ────────────────────────────────────────────────────────────────
+    def _accepted(self) -> Image:
+        if self._image is None:
+            held = self._desired.get(RESOURCE)
+            try:
+                self._image = Image() if held is None else Image.of(held.body)
+            except ValueError:
+                log.error("принятый образ таблицы транзита не читается — считаю, что его нет")
+                self._image = Image()
+        return self._image
+
+    def _edit(self, change: Callable[[Image], Image]) -> bool:
+        with self._lock:
+            before = self._accepted()
+            after = change(before)
+            if after == before:
+                return False
+            why = after.problem()
+            if why is not None:
+                raise invalid("rules", why)
+            held = self._desired.get(RESOURCE)
+            view = self._view()
+            self._desired.put(RESOURCE, after.body(), (held.gen if held is not None else 0) + 1,
+                              lambda _held: self._apply(after, view))
+            self._image = after
+            return True
+
+    # ── хост ─────────────────────────────────────────────────────────────────
+    def _view(self) -> View | None:
+        done = self._host.run(["nft", "-j", "list", "table", table.FAMILY, table.TABLE], timeout=READ_S, ok=(0, 1))
+        if done.code != 0:
+            return None
+        try:
+            return table.parse(done.out)
+        except ValueError:
+            raise ApiError("failed", {"cmd": "nft", "why": "output"}) from None
+
+    def _apply(self, image: Image, view: View | None) -> None:
+        text = table.render(image, have=view.sets if view is not None else ())
+        self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("ascii"))
+
+    def _warm(self, names: Sequence[str]) -> None:
+        """Вернуть в наборы назначений наученное: снимок с диска и состав
+        прежних наборов ipset с теми же именами (пока они стоят). Не вышло —
+        строка в журнал: таблица на месте, наборы наполнит резолвер."""
+        try:
+            found = self._load()
+            for name, addrs in legacy.learned(self._host, names, READ_S).items():
+                found[name] = sorted({*found.get(name, ()), *addrs})
+            text = "".join(table.render_add(name, found[name][:LEARNED_MAX]) for name in names if found.get(name))
+            if text:
+                self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("ascii"))
+                log.info("наученные адреса транзита возвращены в наборы: %d",
+                         sum(len(found[name]) for name in names if found.get(name)))
+        except (ApiError, OSError, ValueError) as e:
+            log.warning("наученные адреса транзита не возвращены: %s", e)
+
+    def _load(self) -> dict[str, list[str]]:
+        """Снимок наученных адресов; нет, устарел или не читается — пусто."""
+        try:
+            body = json.loads(self._host.read(str(self._learned)))
+            if self._clock() - float(body["at"]) > LEARNED_MAX_AGE_S:
+                return {}
+            return {str(name): [str(a) for a in addrs] for name, addrs in body["sets"].items()
+                    if table.is_name(str(name)) and isinstance(addrs, list)}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, ApiError):
+            return {}
+
+    def _save(self, image: Image, view: View) -> None:
+        sets = {name: list(view.sets.get(name, ()))[:LEARNED_MAX] for name in image.dst}
+        try:
+            data = json.dumps({"at": self._clock(), "sets": sets}, separators=(",", ":")).encode("ascii")
+            self._host.write(str(self._learned), data, mode=0o600)
+            self._saved_at = self._clock()
+        except (OSError, ApiError) as e:
+            log.warning("наученные адреса транзита не сохранены: %s", e)
+
+    def _sweep_legacy(self) -> None:
+        """Прежняя обвязка транзита (iptables, ipset) — прочь, раз за жизнь
+        процесса и только когда маркировка СТОИТ в новой таблице в ядре: образ
+        с включённой маркировкой ещё не значит, что ядро его приняло (после
+        перезапуска старт мог не поставить таблицу — её вернёт такт)."""
+        with self._lock:
+            if self._legacy_done:
+                return
+            image = self._accepted()
+            try:
+                view = self._view()
+                if view is None or not image.hooks or set(image.hooks) - set(view.hooks) or view.rules < len(image.rules):
+                    return
+                legacy.sweep(self._host, image.clamps, READ_S)
+                self._legacy_done = True
+            except ApiError as e:
+                log.warning("прежняя обвязка транзита не снята: %s %r", e.name, e.data)   # попробуем со следующим включением
+
+
+def _named(name: str) -> None:
+    if not table.is_name(name):
+        raise invalid("name", "shape")

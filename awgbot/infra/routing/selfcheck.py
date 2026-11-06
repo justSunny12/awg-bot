@@ -7,7 +7,7 @@ from typing import Optional
 
 from awgbot.common import config
 
-from . import base, probes
+from . import backend, base
 from .base import log, RoutingError, RoutingUnavailable
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -30,32 +30,25 @@ _selfcheck_bad_streak = 0        # подряд отрицательных ве�
 def _check_host_tools() -> None:
     """Инструменты есть И ядро реально умеет то, что от него потребуется.
 
-    Одной проверки `ipset -V` мало: на виртуализации уровня ОС (OpenVZ/LXC)
-    бинарь отработает, а `ipset create` упадёт — модулей ip_set в ядре гостя
-    нет. Молча это вылезло бы уже после того, как кому-то включили режим.
-    Поэтому наборы проверяем делом: создаём пробный и тут же сносим.
+    Наличия программы мало: на виртуализации уровня ОС (OpenVZ/LXC) она
+    отработает, а таблицу ядро не примет — модулей nf_tables у гостя нет. Молча
+    это вылезло бы уже после того, как кому-то включили режим. Поэтому
+    проверяем делом: спрашиваем таблицу транзита у того, кто её держит (на
+    хосте — core, у гостя — свой nft). Нет таблицы — ответ «не стоит», и это
+    годится; отказ — нет инструмента, core или поддержки в ядре.
     """
-    for tool in ("ipset", "iptables", "ip"):
-        if not base._host_ok([tool, "-V"]) and not base._host_ok([tool, "--version"]):
-            raise RoutingUnavailable(f"{tool} не установлен на хосте")
-
-    base._host(["ipset", "destroy", probes._PROBE_SET], check=False)
-    probe = base._host(["ipset", "create", probes._PROBE_SET, "hash:ip", "-exist"], check=False)
-    if probe.returncode != 0:
-        raise RoutingUnavailable(
-            "ядро не поддерживает ipset ("
-            + probe.stderr.decode(errors="replace").strip()
-            + ") — на виртуализации уровня ОС фича неработоспособна")
-    base._host(["ipset", "destroy", probes._PROBE_SET], check=False)
-
-    # расширение xt_set: без него `-m set --match-set` не соберётся, а наборы
-    # сами по себе ничего не маркируют
-    if not base._host_ok(["iptables", "-m", "set", "--help"]):
-        raise RoutingUnavailable(
-            "iptables собран без поддержки `-m set` — маркировать по наборам нечем")
+    if not base._host_ok(["ip", "-V"]) and not base._host_ok(["ip", "--version"]):
+        raise RoutingUnavailable("ip не установлен на хосте")
+    try:
+        backend.get().seen()
+    except RoutingUnavailable:
+        raise
+    except base.RoutingError as e:
+        raise RoutingUnavailable(f"таблица транзита nftables недоступна ({e}) — "
+                                 "на виртуализации уровня ОС фича неработоспособна") from None
 
     # Пустоту базового набора здесь НЕ проверяем, хотя соблазн есть: это не
-    # «можно ли», а «готово ли». Наполняет набор сам бот, и если считать пустоту
+    # «можно ли», а «готово ли». Наполняет набор резолвер, и если считать пустоту
     # неработоспособностью, получится взаимоблокировка — код наполнения не
     # запустится, потому что набор пуст. Пустота сторожится там, где она опасна:
     # в reconcile_routing, перед включением маркировки.

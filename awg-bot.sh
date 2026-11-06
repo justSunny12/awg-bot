@@ -319,6 +319,7 @@ CORE_SERVICE="awg-core"
 CORE_STATE_DIR="/var/lib/awg-core"      # принятое состояние хоста (списки, поколения)
 CORE_MARK="awgbot/core/main.py"         # по этому файлу видно, что в установленном коде core есть
 CORE_DROP_TABLE="inet awg_bot_drop"     # блокировки устройств: набор blocked4
+CORE_ROUTE_TABLE="inet awg_bot_route"   # VPN-транзит: наборы адресов и правила маркировки
 SELF_LINK="/usr/local/bin/awg-bot"
 
 ADVANCED="${AWG_BOT_ADVANCED:-0}"       # 1 — спрашивать всё, как раньше
@@ -1361,6 +1362,7 @@ cmd_post_uninstall() {
     # блокировки устройств и принятое состояние core — без бота блокировать
     # некого, а список в следующей установке был бы чужим; снимаем без вопроса
     nft delete table $CORE_DROP_TABLE 2>/dev/null && ok "таблица блокировок устройств (awg_bot_drop) снята" || true
+    nft delete table $CORE_ROUTE_TABLE 2>/dev/null && ok "таблица VPN-транзита (awg_bot_route) снята" || true
     rm -rf "$CORE_STATE_DIR"
     # учёт РФ-трафика — таблица без вердиктов, снимаем без вопроса
     nft delete table inet awg_bot_acct 2>/dev/null && ok "таблица учёта РФ-трафика (awg_bot_acct) снята" || true

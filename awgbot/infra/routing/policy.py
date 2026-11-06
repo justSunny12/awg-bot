@@ -6,7 +6,7 @@ from typing import Optional
 
 from awgbot.common import config
 
-from . import base, marking
+from . import backend, base, marking
 from . import slots as slotpolicy       # параметр ensure_policy тоже зовётся slots
 from .base import log
 
@@ -18,7 +18,7 @@ def rule_present() -> bool:
 
 
 def hook_present() -> bool:
-    """Стоит ли РУБИЛЬНИК: прыгает ли PREROUTING в цепочку маркировки."""
+    """Стоит ли РУБИЛЬНИК: заходит ли трафик пользователей в правила маркировки."""
     return marking._hook_present()
 
 
@@ -35,29 +35,20 @@ def mss_clamp_present(iface: str = "") -> bool:
     iface = iface or base._active_if()
     if not iface:
         return False
-    return base._host_ok(["iptables", "-t", "mangle", "-C", "FORWARD",
-                     "-o", iface, "-p", "tcp",
-                     "--tcp-flags", "SYN,RST", "SYN",
-                     "-j", "TCPMSS", "--clamp-mss-to-pmtu"])
+    return iface in backend.get().seen().clamps
 
 
 def set_count(name: str) -> int:
-    """Сколько записей в наборе — для диагностики.
+    """Сколько адресов в наборе — для диагностики.
 
     Пустой набор не авария (правило метит то, что В НАБОРЕ, значит из пустого
     следует «на шлюз не идёт ничего»), но означает, что режим не работает: либо
-    списки не скачаны, либо dnsmasq не может писать в ipset — а это самый
+    списки не скачаны, либо резолвер не может писать в набор — а это самый
     молчаливый из отказов, резолв при нём исправен."""
-    proc = base._host(["ipset", "list", name, "-t"], check=False, timeout=base._PROBE_TIMEOUT)
-    if proc.returncode != 0:
+    try:
+        return int(backend.get().seen().sets.get(name, 0))
+    except base.RoutingError:
         return 0
-    for line in proc.stdout.decode(errors="replace").splitlines():
-        if "Number of entries" in line:
-            try:
-                return int(line.split(":")[1].strip())
-            except (IndexError, ValueError):
-                return 0
-    return 0
 
 
 def ensure_mss_clamp(iface: str = "") -> None:
@@ -74,18 +65,14 @@ def ensure_mss_clamp(iface: str = "") -> None:
     хендшейк и DNS проходят (пакеты мелкие), а страницы не открываются — со
     стороны «интернет отвалился», хотя связь есть.
 
-    Поэтому не надеемся на ICMP, а подрезаем MSS в SYN. Правило висит в mangle
-    FORWARD, потому что TCPMSS в PREROUTING не действует, а маркировка живёт
-    именно там.
+    Поэтому не надеемся на ICMP, а подрезаем MSS в SYN. Правило — в цепочке
+    пересылки таблицы транзита: на входе пакета исходящий интерфейс ещё не
+    известен, а маркировка живёт именно там.
     """
     iface = iface or base._active_if()
     if not iface:
         return
-    rule = ["-o", iface, "-p", "tcp",
-            "--tcp-flags", "SYN,RST", "SYN",
-            "-j", "TCPMSS", "--clamp-mss-to-pmtu"]
-    if not base._host_ok(["iptables", "-t", "mangle", "-C", "FORWARD", *rule]):
-        base._host(["iptables", "-t", "mangle", "-A", "FORWARD", *rule])
+    if backend.get().clamp_add(iface):
         log.info("routing: включён MSS-кламп на %s", iface)
 
 
@@ -138,30 +125,30 @@ def ensure_policy(active_iface: str = "", slots=()) -> None:
 
 
 def set_marking_enabled(on: bool) -> None:
-    """Главный рубильник: прыгает ли PREROUTING в цепочку маркировки.
+    """Главный рубильник: заходит ли трафик пользователей в правила маркировки.
 
     Выключение — механизм ГРАЦИОЗНОЙ ДЕГРАДАЦИИ при непроходимом шлюзе: метить
     перестаём, трафик уходит обычным путём с зарубежным адресом. Пользователь
     видит «банк ругается на IP», а не «интернета нет». Идемпотентно.
+
+    Включение ставит только то, без чего метка никуда не ведёт: правило выбора
+    таблицы и — если в таблице НЕТ маршрута вовсе — маршрут в линк по
+    умолчанию. Стоящий маршрут не трогается: его ведёт переключение слотов, и
+    перезапись линком из настроек уводила трафик на первый шлюз при любом
+    активном (пока такт не вернёт) — в лежащий линк, если первый шлюз лежит.
     """
     if not config.ROUTING_GW_INTERFACE:
         return
-    hooks = marking._hooks()
-    if on:
-        missing = [h for h in hooks
-                   if not base._host_ok(["iptables", "-t", "mangle", "-C", "PREROUTING", *h])]
-        if missing:
-            ensure_policy()
-            for hook in missing:
-                marking._mangle(["-I", "PREROUTING", *hook])
-            log.info("routing: маркировка включена (%d подсет.)", len(hooks))
+    subnets = marking._subnets()
+    if not on:
+        if backend.get().hooks_put(()):
+            log.info("routing: маркировка снята (деградация)")
         return
-    removed = False
-    for hook in hooks:
-        # Снимаем ВСЕ копии: дубли хука мог оставить прошлый запуск, и одного
-        # -D тогда мало — режим остался бы включённым при снятом рубильнике.
-        while base._host_ok(["iptables", "-t", "mangle", "-C", "PREROUTING", *hook]):
-            marking._mangle(["-D", "PREROUTING", *hook], check=False)
-            removed = True
-    if removed:
-        log.info("routing: маркировка снята (деградация)")
+    if marking._hook_present():
+        return
+    if not marking._rule_present():
+        base._host(["ip", "rule", "add", *marking._RULE])
+    if table_route() is None:
+        marking.ensure_route()
+    backend.get().hooks_put(subnets)
+    log.info("routing: маркировка включена (%d подсет.)", len(subnets))

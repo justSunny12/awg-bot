@@ -133,14 +133,18 @@ def _probe_layers() -> list[tuple[str, str, str]]:
 
     # ── 6. наборы ──
     sets = routing.list_sets()
-    users = [n for n in sets if n.startswith(config.ROUTING_SET_USER_PREFIX)]
-    if not users:
-        out.append((_WARN, "Пользовательских наборов нет",
-                    "Никто не включил режим — или реконсиляция не отработала."))
-    for name in sorted(users):
+    base = routing.base_set()
+    if base not in sets:
+        out.append((_WARN, f"Набора общего списка ({base}) нет",
+                    "Никому не разрешён режим — или реконсиляция не отработала."))
+    learned = [base] if base in sets else []
+    learned += sorted(n for n in sets if n.startswith(config.ROUTING_SET_USER_PREFIX)
+                      and n[len(config.ROUTING_SET_USER_PREFIX):].isdigit())
+    for name in learned:
         n = routing.set_count(name)
-        out.append((_OK if n else _BAD, f"Набор {name}: {n} записей",
-                    "" if n else "Пустой набор ⇒ на шлюз уйдёт ВСЁ, включая заблокированное."))
+        out.append((_OK if n else _WARN, f"Набор {name}: {n} записей",
+                    "" if n else "Пустой набор ⇒ по нему на шлюз не идёт ничего: резолвер ещё не "
+                                 "отвечал на домены списка либо не может писать в набор."))
 
     # ── 7. учёт РФ-трафика — только чтение ──
     out += _probe_rf_acct()

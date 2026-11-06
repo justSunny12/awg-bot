@@ -80,7 +80,7 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
     desired = Desired(conf.state / "desired")
     desired.open()
-    core = server.build(LinuxHost(scripts=(conf.scripts,)), desired, awg_dir=conf.awg_dir)
+    core = server.build(LinuxHost(scripts=(conf.scripts,)), desired, awg_dir=conf.awg_dir, state=conf.state)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет
@@ -98,6 +98,10 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     finally:
         await listener.close()
         await asyncio.gather(ticking, return_exceptions=True)
+        try:
+            await asyncio.to_thread(core.stop)                   # что модули сохраняют напоследок
+        except Exception:                                        # noqa: BLE001 — остановку это не держит
+            log.exception("сохранение при остановке не удалось")
         log.info("core остановлен")
 
 

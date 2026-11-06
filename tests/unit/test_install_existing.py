@@ -391,6 +391,11 @@ def test_wipe_without_an_explicit_y_changes_nothing(host, second):
     assert "CONTINUE_FRESH_INSTALL" not in r.stdout
 
 
+def _core_table(call):
+    """Команда nft про таблицу core — блокировок или VPN-транзита: они есть у обеих ролей."""
+    return "awg_bot_drop" in call or "awg_bot_route" in call
+
+
 def test_wipe_on_gateway_rolls_back_the_link_and_removes_its_state(host):
     """Снос шлюза — это ещё линк, юнит реассерта и таблицы: без --rollback
     обвязка осталась бы жить без агента, а /etc/awg-gw, /var/lib/awg-gw и
@@ -402,8 +407,11 @@ def test_wipe_on_gateway_rolls_back_the_link_and_removes_its_state(host):
     calls = host.calls()
     assert "routing-gw-setup.sh --rollback" in calls, calls
     assert "systemctl disable --now awg-bot" in calls
-    # таблица блокировок core есть у обеих ролей (core стоит и на шлюзе) — её снятие не в счёт
-    assert not any(c.startswith("nft ") and "awg_bot_drop" not in c for c in calls), \
+    # таблицы core (блокировки и VPN-транзит) есть у обеих ролей (core стоит и на шлюзе) — их снятие
+    # не в счёт, но оно обязано быть: следующая установка начала бы с чужими наборами и метками
+    assert "nft delete table inet awg_bot_drop" in calls, calls
+    assert "nft delete table inet awg_bot_route" in calls, calls
+    assert not any(c.startswith("nft ") and not _core_table(c) for c in calls), \
         "у шлюза нет таблицы awg_bot_guard"
     for p in (host.gw_etc, host.gw_var, host.gw_opt, host.install, host.etc, host.data, host.unit,
               host.sbin / "routing-gw-setup.sh", host.sbin / "awg-lan-lists.sh",
@@ -434,6 +442,8 @@ def test_wipe_on_vps_removes_everything_the_bot_put_there(host):
         assert f"awg-quick down {i}" in calls, calls
     assert "systemctl try-restart dnsmasq" in calls
     assert "nft delete table inet awg_bot_guard" in calls, calls
+    # маркировка транзита core: оставшись, метила бы трафик устройств новой установки по чужим наборам
+    assert "nft delete table inet awg_bot_route" in calls, calls
     assert not any(c.startswith("routing-gw-setup.sh") for c in calls)
     for p in (host.guard, host.install, host.etc, host.data, host.unit, host.amnezia,
               host.sbin / "routing-link-setup.sh", host.sbin / "routing-host-setup.sh",
@@ -488,7 +498,7 @@ def test_wipe_follows_the_installed_role_not_the_flag(host):
     r = host.run(["2", "y", "УДАЛИТЬ"], role="client", tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
     assert "routing-gw-setup.sh --rollback" in host.calls(), host.calls()
-    assert not any(c.startswith("nft ") and "awg_bot_drop" not in c for c in host.calls())
+    assert not any(c.startswith("nft ") and not _core_table(c) for c in host.calls()), host.calls()
     assert not host.gw_etc.exists()
 
 

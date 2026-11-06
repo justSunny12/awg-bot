@@ -306,11 +306,15 @@ def fake_awg(monkeypatch):
 
 @pytest.fixture()
 def fake_routing(monkeypatch, tmp_path):
-    """Замена слоя условной маршрутизации (ipset/iptables/ip/dnsmasq) на фейк.
+    """Замена слоя условной маршрутизации (таблица транзита, ip, dnsmasq) на фейк.
 
-    Возвращает состояние: .sets {имя: [члены]}, .chain (список client_id в
-    цепочке), .conf (текст dnsmasq), .conf_writes, .marking, .probe (вердикт
-    зонда живости: 'ok' | 'path' | 'down').
+    Возвращает состояние: .sets {имя: [члены]} (общие `vpn_base` и `rt_src`,
+    свои `vpn_u<N>`/`rt_src_u<N>` — у профиля с личным списком), .chain
+    (пары правил маркировки (набор устройств, набор назначений) по порядку;
+    None — правила ещё не ставились), .conf (текст dnsmasq), .conf_writes,
+    .marking, .probe (вердикт зонда живости: 'ok' | 'path' | 'down').
+    Имена наборов (`base_set`, `src_all`, `user_set`, `src_set`, `set_ref`) —
+    настоящие.
     RoutingError оставляем настоящим — код его ловит.
     """
     import threading
@@ -347,18 +351,22 @@ def fake_routing(monkeypatch, tmp_path):
 
     def ask_dnsmasq(server, domain, timeout):
         # Досев: бот спрашивает dnsmasq, а адреса в набор кладёт dnsmasq по своей
-        # строке ipset= из записанного конфига (самая длинная подходящая —
-        # домен и его поддомены), как от запроса устройства; бот набор не трогает
+        # строке nftset= из записанного конфига (самая длинная подходящая —
+        # домен и его поддомены), как от запроса устройства; бот набор не трогает.
+        # Ссылка на набор — «4#inet#awg_bot_route#имя»; ссылка на чужую таблицу
+        # в наш набор не пишет
         state.asked.append((server, domain, timeout))
         ips = list(state.dns.get(domain, []))
         best, sets_ = -1, []
         for line in (state.conf or "").splitlines():
-            if not line.startswith("ipset=/"):
+            if not line.startswith("nftset=/"):
                 continue
-            *doms, names = line[len("ipset=/"):].split("/")
+            *doms, refs = line[len("nftset=/"):].split("/")
             for d in doms:
                 if (domain == d or domain.endswith("." + d)) and len(d) > best:
-                    best, sets_ = len(d), names.split(",")
+                    best = len(d)
+                    sets_ = [r.split("#")[3] for r in refs.split(",")
+                             if r.split("#")[:3] == ["4", "inet", "awg_bot_route"]]
         for name in sets_:
             have = state.sets.setdefault(name, [])
             have.extend(ip for ip in ips if ip not in have)
@@ -419,7 +427,8 @@ def fake_routing(monkeypatch, tmp_path):
     # Сигнатура ровно как у настоящей: был период двух моделей, и заглушка
     # принимала лишний mark_in_set. Лишний параметр в двойнике опаснее, чем
     # кажется, — он делает зелёным вызов, который в бою упал бы на TypeError.
-    _set("rebuild_chain", lambda ids: setattr(state, "chain", sorted(ids)))
+    # Правила — пары наборов по порядку, как их получит core.
+    _set("rebuild_chain", lambda pairs: setattr(state, "chain", [(str(s), str(d)) for s, d in pairs]))
     _set("ensure_route", lambda iface="": None)
     _set("set_marking_enabled", lambda on: setattr(state, "marking", on))
     _set("probe_gateway", lambda target, *a, **k: state.probe)

@@ -92,42 +92,111 @@ def test_parse_batch_empty_input():
 
 # ── build_dnsmasq_conf ───────────────────────────────────────────────────────
 
-def test_conf_merges_base_into_each_user_set():
-    """Пер-юзерный merge: базовый домен получает НАБОРЫ ВСЕХ включённых профилей
-    в одной директиве. Разносить их нельзя — dnsmasq применяет для домена только
-    одну директиву ipset=, и домен из обоих списков попал бы лишь в один набор."""
-    out = routing.build_dnsmasq_conf(
-        base_domains=["blocked.com"], domains_by_client={2: ["example.com"]},
-        client_ids=[2, 7], set_user_prefix="vpn_u")
-    assert "ipset=/blocked.com/vpn_u2,vpn_u7" in out
-    assert "ipset=/example.com/vpn_u2" in out
+def _ref(name):
+    """Ссылка на набор таблицы транзита в директиве резолвера."""
+    from awgbot.infra.routing import set_ref
+    return set_ref(name)
+
+
+def _conf(base=(), personal=None):
+    from awgbot.infra.routing import set_ref
+    return routing.build_dnsmasq_conf(base_domains=list(base), domains_by_client=personal or {},
+                                      base_set="vpn_base", set_user_prefix="vpn_u", set_ref=set_ref)
+
+
+def _directives(conf):
+    return [line for line in conf.splitlines() if line and not line.startswith("#")]
+
+
+def test_conf_puts_base_into_the_common_set_and_personal_into_its_own():
+    """Общий список — в общий набор (по нему метится трафик всех включённых),
+    личный домен — в набор добавившего: у остальных он мимо шлюза."""
+    out = _conf(["blocked.com"], {2: ["example.com"]})
+    assert _directives(out) == [f"nftset=/blocked.com/{_ref('vpn_base')}",
+                                f"nftset=/example.com/{_ref('vpn_u2')}"], out
+
+
+def test_nftset_reference_names_the_family_the_table_and_the_set():
+    """Резолвер пишет в набор nftables по ссылке «семейство#таблица#набор» с
+    видом адресов впереди; набор без таблицы транзита в ссылке он искал бы не
+    там — и не нашёл: наученного не было бы вовсе, конфиг при этом принят."""
+    assert _ref("vpn_base") == "4#inet#awg_bot_route#vpn_base"
+    assert _directives(_conf(["a.ru"])) == ["nftset=/a.ru/4#inet#awg_bot_route#vpn_base"]
+    assert "ipset=" not in _conf(["a.ru"], {2: ["b.ru"]}), "директива прежнего вида"
 
 
 def test_conf_domain_in_both_lists_gets_single_directive():
-    """Домен и в базе, и в личном списке — ОДНА директива без дублей набора.
-    Раньше такой домен ломал маршрутизацию остальным: он уходил в личный набор
-    и переставал попадать в общий."""
-    out = routing.build_dnsmasq_conf(
-        base_domains=["example.com"], domains_by_client={2: ["example.com"]},
-        client_ids=[2, 7], set_user_prefix="vpn_u")
-    lines = [l for l in out.splitlines() if "example.com" in l]
-    assert lines == ["ipset=/example.com/vpn_u2,vpn_u7"], lines
+    """Домен и в общем, и в личном списке — ОДНА директива с обоими наборами,
+    общий первым, без повторов. Резолвер применяет для домена только одну
+    директиву: две разных — и домен попал бы лишь в один набор, а добавивший
+    его себе ломал бы маршрутизацию остальным."""
+    out = _conf(["example.com"], {2: ["example.com", "EXAMPLE.com."], 7: ["example.com"]})
+    lines = [line for line in _directives(out) if "example.com" in line]
+    assert lines == [f"nftset=/example.com/{_ref('vpn_base')},{_ref('vpn_u2')},{_ref('vpn_u7')}"], lines
 
 
-def test_conf_without_clients_is_empty():
-    """Никто не включён — директив нет: наборов, в которые писать, не существует."""
-    out = routing.build_dnsmasq_conf(
-        base_domains=["blocked.com"], domains_by_client={}, client_ids=[],
-        set_user_prefix="vpn_u")
-    assert "ipset=" not in out
+def test_conf_without_domains_is_empty():
+    """Ни общего списка, ни личных — директив нет."""
+    assert _directives(_conf()) == []
+    assert _directives(_conf([], {2: []})) == []
 
 
 def test_conf_is_deterministic():
     """Один и тот же вход → байт-в-байт тот же файл: иначе каждая реконсиляция
     выглядела бы как изменение и дёргала рестарт dnsmasq."""
-    kw = dict(base_domains=["b.com", "a.com"], set_user_prefix="vpn_u",
-              domains_by_client={7: ["z.com"], 3: ["c.com"]}, client_ids=[3, 7])
-    assert routing.build_dnsmasq_conf(**kw) == routing.build_dnsmasq_conf(**kw)
+    a = _conf(["b.com", "a.com"], {7: ["z.com"], 3: ["c.com"]})
+    b = _conf(["a.com", "b.com"], {3: ["c.com"], 7: ["z.com"]})
+    assert a == b
+
+
+# Резолвер отвергает конфиг ЦЕЛИКОМ, если строка длиннее ~1024 байт: DNS лежит
+# у всех пользователей, а не у одного профиля.
+LINE_MAX = 1024
+
+
+def test_a_common_domain_line_does_not_grow_with_the_number_of_profiles():
+    """Сторож предела длины строки: 200 профилей с личными списками и 500
+    общих доменов — ни одна строка общего домена не длиннее предела и не
+    длиннее, чем при одном профиле. Прежняя раскладка (набор каждому профилю,
+    все — в строке общего домена) упиралась в предел на нескольких десятках
+    профилей."""
+    base = [f"site{i}.ru" for i in range(500)]
+    personal = {cid: [f"own{cid}-{j}.ru" for j in range(3)] for cid in range(1, 201)}
+    many = _directives(_conf(base, personal))
+    one = _directives(_conf(base, {1: personal[1]}))
+    common = [line for line in many if line.split("/")[1] in set(base)]
+    assert len(common) == 500
+    assert max(len(line.encode()) for line in many) <= LINE_MAX, max(many, key=len)
+    assert max(len(line) for line in common) == max(len(line) for line in one if line.split("/")[1] in set(base)), \
+        "строка общего домена растёт с числом профилей"
+
+
+def test_a_personal_domain_line_grows_only_with_those_who_added_it():
+    """Личный домен, добавленный N профилями, несёт N ссылок — не больше: число
+    прочих профилей в его строку не входит."""
+    for n in (1, 5, 40):
+        personal = {cid: ["shared.ru"] for cid in range(1, n + 1)}
+        personal.update({cid: [f"own{cid}.ru"] for cid in range(1000, 1200)})
+        line = next(line for line in _directives(_conf(["gosuslugi.ru"], personal)) if "/shared.ru/" in line)
+        refs = line.split("/")[2].split(",")
+        assert refs == [_ref(f"vpn_u{cid}") for cid in range(1, n + 1)], (n, refs)
+
+
+# ── parse_domain_list ────────────────────────────────────────────────────────
+
+def test_parse_domain_list_skips_what_is_not_a_domain():
+    """Источник отдал страницу провайдера, адреса, служебные имена — мимо
+    конфига, без исключения: прежде отказ домена срывал обновление списков
+    целиком (и такт монитора за ним), и транзит жил на устаревшем списке."""
+    text = "\n".join(["<html>", "<body>заглушка провайдера</body>", "1.2.3.4", "localhost", "", "   ",
+                      "# комментарий", "nftset=/a.ru/4#inet#t#s", "ipset=/b.ru/vpn_domains", "c.ru",
+                      "ipset=/1.2.3.4/x", "nftset=//x", "WWW.D.RU.", "a.ru"])
+    assert routing.parse_domain_list(text) == ["a.ru", "b.ru", "c.ru", "d.ru"]
+
+
+def test_parse_domain_list_of_nothing_is_empty():
+    assert routing.parse_domain_list("") == []
+    assert routing.parse_domain_list(None) == []
 
 
 # ── имена наборов — константы, не настройка ──────────────────────────────────
@@ -151,6 +220,9 @@ def test_set_names_are_constants_not_yaml():
 
     assert config.ROUTING_SET_USER_PREFIX == "vpn_u"
     assert config.ROUTING_CHAIN == "AWGBOT_RT"
+    from awgbot.infra import routing as infra_routing
+    assert (infra_routing.base_set(), infra_routing.src_all()) == ("vpn_base", "rt_src"), \
+        "общие наборы транзита переименованы: резолвер и правила разошлись бы с прежними"
 
 
 # ── живость шлюза меряется проходимостью, а не состоянием туннеля ────────────
@@ -252,9 +324,8 @@ def test_doctor_names_the_machine_to_fix(monkeypatch):
     assert "ЛИНК" in text
 
 
-def test_doctor_flags_an_empty_set_as_a_failure(monkeypatch):
-    """Пустой набор — не «нет данных», а поломка: правило метит всё, чего в
-    наборе НЕТ, значит из пустого следует «на шлюз уходит вообще всё»."""
+def _doctor(monkeypatch, sets, counts):
+    """Доктор над исправным трактом: все слои ок, кроме наборов."""
     from awgbot.runtime import routing_doctor as doc
     from awgbot.infra import routing
     from awgbot.common import config
@@ -268,10 +339,35 @@ def test_doctor_flags_an_empty_set_as_a_failure(monkeypatch):
     monkeypatch.setattr(routing.policy, "hook_present", lambda: True)
     monkeypatch.setattr(routing.probes, "probe_source", lambda: "10.99.99.1")
     monkeypatch.setattr(routing.policy, "mss_clamp_present", lambda: True)
-    monkeypatch.setattr(routing.sets, "list_sets", lambda: ["vpn_u2"])
-    monkeypatch.setattr(routing.policy, "set_count", lambda n: 0)
-    marks = [m for m, _, _ in doc._probe_layers()]
-    assert doc._BAD in marks
+    monkeypatch.setattr(routing.sets, "list_sets", lambda: list(sets))
+    monkeypatch.setattr(routing.policy, "set_count", lambda n: counts.get(n, 0))
+    return [row for row in doc._probe_layers() if row[1].startswith("Набор")], doc
+
+
+def test_doctor_warns_about_an_empty_set_with_the_right_reason(monkeypatch):
+    """Пустой набор назначений — предупреждение, а не сбой: правило метит то,
+    что В НАБОРЕ, значит из пустого следует «по нему на шлюз не идёт ничего»
+    (резолвер ещё не отвечал или не может писать в набор). Прежний текст
+    («уйдёт ВСЁ») описывал упразднённую модель и отправлял чинить не то."""
+    rows, doc = _doctor(monkeypatch, ["vpn_base", "rt_src", "vpn_u2", "rt_src_u2"], {"vpn_base": 0, "vpn_u2": 5})
+    assert [(m, t) for m, t, _d in rows] == [(doc._WARN, "Набор vpn_base: 0 записей"),
+                                              (doc._OK, "Набор vpn_u2: 5 записей")], rows
+    assert "не идёт ничего" in rows[0][2] and "ВСЁ" not in rows[0][2], rows[0][2]
+    assert doc._BAD not in [m for m, _t, _d in rows]
+
+
+def test_doctor_lists_the_common_set_and_the_personal_ones_only(monkeypatch):
+    """В разделе наборов — набор общего списка и личные наборы назначений;
+    наборы устройств и чужие похожие имена — не наборы назначений, их счёт
+    «записей» ничего не говорит о резолвере."""
+    rows, doc = _doctor(monkeypatch, ["rt_src", "rt_src_u2", "vpn_u2", "vpn_base", "vpn_u", "vpn_ux"],
+                        {"vpn_base": 7, "vpn_u2": 1})
+    assert [t for _m, t, _d in rows] == ["Набор vpn_base: 7 записей", "Набор vpn_u2: 1 записей"], rows
+
+
+def test_doctor_warns_when_the_common_set_is_missing(monkeypatch):
+    rows, doc = _doctor(monkeypatch, [], {})
+    assert [(m, t) for m, t, _d in rows] == [(doc._WARN, "Набора общего списка (vpn_base) нет")], rows
 
 
 def test_doctor_flags_missing_mss_clamp(monkeypatch):
@@ -341,20 +437,11 @@ def test_fwmark_rule_is_masked_like_the_mark_itself():
 
 
 def test_one_directive_per_domain_regardless_of_case():
-    """dnsmasq применяет для домена ТОЛЬКО ОДНУ директиву ipset=. Разойдись
-    регистр между базовым списком и личным — вышли бы две директивы на один
-    домен, и часть профилей молча потеряла бы его. Это ровно та поломка, ради
-    которой затеян пер-юзерный merge."""
-    from awgbot.domain.routing import build_dnsmasq_conf
-    conf = build_dnsmasq_conf(
-        base_domains=["example.com"],
-        domains_by_client={7: ["Example.COM", "example.com."]},  # регистр и точка
-        client_ids=[7],
-        set_user_prefix="vpn_u",
-    )
-    directives = [l for l in conf.splitlines() if l.startswith("ipset=")]
-    assert len(directives) == 1, directives
-    assert directives[0] == "ipset=/example.com/vpn_u7", directives
+    """Резолвер применяет для домена ТОЛЬКО ОДНУ директиву. Разойдись регистр
+    между общим списком и личным — вышли бы две директивы на один домен, и
+    часть наборов молча потеряла бы его."""
+    directives = _directives(_conf(["example.com"], {7: ["Example.COM", "example.com."]}))
+    assert directives == [f"nftset=/example.com/{_ref('vpn_base')},{_ref('vpn_u7')}"], directives
 
 
 def test_probe_timeout_stays_tight():
@@ -379,7 +466,7 @@ def test_generated_conf_explains_the_current_model():
     """
     from awgbot.domain.routing import build_dnsmasq_conf
     conf = build_dnsmasq_conf(base_domains=["gosuslugi.ru"], domains_by_client={},
-                              client_ids=[2], set_user_prefix="vpn_u")
+                              base_set="vpn_base", set_user_prefix="vpn_u")
     head = "\n".join(l for l in conf.splitlines() if l.startswith("#"))
     assert "РОССИЙСКИЙ адрес" in head
     assert "ЗАРУБЕЖНЫЙ" not in head, "описание упразднённой модели"

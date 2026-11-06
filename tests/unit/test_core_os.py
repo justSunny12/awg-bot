@@ -594,3 +594,10 @@ def test_fake_host_refuses_bad_paths_like_real_one(path):
         with pytest.raises(ValueError):
             call()
     assert h.events == [] and h.files == {}
+
+
+def test_programs_core_may_run_are_exactly_these():
+    """Перечень программ core: каждая новая — осознанно, строкой в programs.py.
+    `ipset` — только ради прежней обвязки транзита (взять наученное и снять)."""
+    from awgbot.core.os.programs import PROGRAMS
+    assert PROGRAMS == frozenset({"awg", "awg-quick", "ip", "ipset", "iptables", "nft"}), sorted(PROGRAMS)

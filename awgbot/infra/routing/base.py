@@ -8,6 +8,7 @@ import threading
 from typing import Optional
 
 from awgbot.common import config
+from awgbot.core.route import table as route_table
 
 log = logging.getLogger("awgbot.routing")
 
@@ -32,7 +33,7 @@ DNS_INTERCEPT_ADDR = "10.255.53.1"
 
 
 class RoutingError(Exception):
-    """Ошибка взаимодействия с ipset/iptables/ip."""
+    """Ошибка условной маршрутизации: отказ core, nft или ip."""
 
 
 class RoutingUnavailable(RoutingError):
@@ -74,14 +75,40 @@ def _host_ok(args: list[str]) -> bool:
 # Имена наборов
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Раскладка наборов. Общий список доменов учится в ОДИН набор (`vpn_base`), и
+# метится по нему трафик устройств всех включённых профилей (`rt_src`). Свой
+# набор назначений (`vpn_u<N>`) и свой набор устройств (`rt_src_u<N>`) есть
+# только у профиля с личным списком. Прежде набор был у каждого профиля свой и
+# вмещал общий список вместе с личным: строка домена в конфиге резолвера
+# перечисляла наборы всех профилей, а резолвер отвергает конфиг целиком, если
+# строка длиннее ~1024 байт, — число профилей упиралось в длину строки.
+BASE_SET = "vpn_base"
+SRC_ALL = "rt_src"
+
+
+def base_set() -> str:
+    """Набор адресов назначений общего списка."""
+    return BASE_SET
+
+
+def src_all() -> str:
+    """Набор адресов устройств всех включённых профилей."""
+    return SRC_ALL
+
+
 def user_set(client_id: int) -> str:
     """Набор личных доменов пользователя."""
     return f"{config.ROUTING_SET_USER_PREFIX}{int(client_id)}"
 
 
 def src_set(client_id: int) -> str:
-    """Набор адресов устройств пользователя (для правила на пользователя)."""
+    """Набор адресов устройств пользователя (для правила на его личный список)."""
     return f"{config.ROUTING_SET_SRC_PREFIX}{int(client_id)}"
+
+
+def set_ref(name: str) -> str:
+    """Ссылка на набор таблицы транзита в конфиге резолвера (`nftset=`)."""
+    return f"4#{route_table.FAMILY}#{route_table.TABLE}#{name}"
 
 
 def _active_if() -> str:

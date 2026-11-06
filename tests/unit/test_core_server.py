@@ -184,3 +184,99 @@ def test_core_restore_and_check_only_read_legacy_rules_without_accepted_state(tm
     built.check()
     assert host.commands() == [("iptables", "-w", "5", "-S", "FORWARD")], host.commands()
     assert host.kinds() == ["run"], host.kinds()
+
+
+# ── модуль транзита и порядок шагов старта, такта, остановки ────────────────
+ROUTE_LIST = ("nft", "-j", "list", "table", "inet", "awg_bot_route")
+FW_IPT = ("iptables", "-w", "5", "-S", "FORWARD")
+
+
+def test_build_carries_route_for_the_agent(tmp_path):
+    """Модуль транзита в диспетчере: агент ставит набор и читает состояние."""
+    from tests.corekit import RouteKernel
+    host = FakeHost()
+    kernel = RouteKernel(host)
+    ip = InProc(core_over(host, str(tmp_path / "desired")).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    got, _ = ip.call("route.dst_ensure", {"name": "vpn_u2"})
+    assert got is True, got
+    got, _ = ip.call("route.state", {})
+    assert got["table"] is True and [s["name"] for s in got["sets"]] == ["vpn_u2"], got
+    assert kernel.sets == {"vpn_u2": []}
+
+
+def _route_held(tmp_path):
+    """Принятый образ транзита с прошлой жизни процесса."""
+    from tests.corekit import RouteKernel
+    host = FakeHost()
+    RouteKernel(host)
+    ip = InProc(core_over(host, str(tmp_path / "desired")).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    ip.call("route.dst_ensure", {"name": "vpn_u2"})
+
+
+def test_restore_reaches_route_even_when_blocks_fail_and_raises_the_first_failure(tmp_path):
+    """Отказ блокировок на старте не отменяет таблицу транзита: без неё у всех
+    профилей трафик к спискам идёт мимо шлюза. Поднимается первый отказ."""
+    from tests.corekit import RouteKernel
+    _route_held(tmp_path)
+    host = FakeHost()
+    kernel = RouteKernel(host)
+    host.on(FW_IPT, Done(4, "", "Another app is currently holding the xtables lock"))
+    built = core_over(host, str(tmp_path / "desired"))
+    with pytest.raises(Exception) as ei:
+        built.restore()
+    assert getattr(ei.value, "data", {}).get("cmd") == "iptables", ei.value
+    assert kernel.table and "vpn_u2" in kernel.sets, "отказ блокировок отменил транзит"
+
+
+def test_check_reaches_route_even_when_blocks_fail(tmp_path):
+    from tests.corekit import RouteKernel
+    _route_held(tmp_path)
+    host = FakeHost()
+    kernel = RouteKernel(host)
+    host.on(FW_IPT, Done(4, "", "lock"))
+    built = core_over(host, str(tmp_path / "desired"))
+    with pytest.raises(Exception):
+        built.check()
+    assert kernel.table and "vpn_u2" in kernel.sets, "такт транзита не случился"
+
+
+def test_each_runs_every_step_and_raises_the_first_failure():
+    seen = []
+
+    def step(name, error=None):
+        def run():
+            seen.append(name)
+            if error is not None:
+                raise error
+        return run
+    first, second = RuntimeError("первый"), ValueError("второй")
+    each = server._each(step("a", first), step("b"), step("c", second), step("d"))
+    with pytest.raises(RuntimeError) as ei:
+        each()
+    assert ei.value is first, ei.value
+    assert seen == ["a", "b", "c", "d"], "отказ одного шага отменил следующие"
+
+
+def test_each_without_failures_returns_quietly():
+    seen = []
+    server._each(lambda: seen.append(1), lambda: seen.append(2))()
+    assert seen == [1, 2]
+
+
+def test_core_stop_saves_the_learned_of_route(tmp_path):
+    """`Core.stop` — это снимок наученного транзита: без него перезагрузка
+    теряет адреса, которые резолвер из кэша уже не вернёт."""
+    import json
+    from tests.corekit import RouteKernel
+    host = FakeHost()
+    kernel = RouteKernel(host)
+    built = core_over(host, str(tmp_path / "desired"))
+    ip = InProc(built.dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    ip.call("route.dst_ensure", {"name": "vpn_u2"})
+    kernel.learn("vpn_u2", "198.51.100.7")
+    built.stop()
+    body = json.loads(host.files[str(tmp_path / "route-learned.json")].data)
+    assert body["sets"] == {"vpn_u2": ["198.51.100.7"]}, body

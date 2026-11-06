@@ -17,7 +17,8 @@
     host.on(("nft",), lambda argv, stdin: Done(0, "", ""))
 
 Здесь же `Kernel` — набор блокировок nft и цепочка FORWARD iptables в памяти
-за подставным хостом, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
+за подставным хостом, `RouteKernel` — таблица транзита nft и прежняя обвязка
+транзита (ipset, mangle iptables), `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
 программы `awg` и `awg-quick`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
@@ -236,6 +237,286 @@ class Kernel:
         return Done(1, "", "iptables: Bad rule (does a matching rule exist in that chain?).")
 
 
+# ── ядро хоста для таблицы транзита ──────────────────────────────────────────
+ROUTE_LIST = ("nft", "-j", "list", "table", "inet", "awg_bot_route")
+MANGLE = ("iptables", "-w", "5", "-t", "mangle")
+_RT = "inet awg_bot_route"
+LEGACY_CLAMP = "-p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu"
+
+
+class RouteError(Exception):
+    """Строка операции, которую настоящий nft отверг бы: вся операция откатывается."""
+
+
+class RouteKernel:
+    """Ядро хоста за подставным хостом: таблица транзита `inet awg_bot_route`
+    и прежняя обвязка транзита (наборы ipset, цепочки mangle iptables).
+
+    `nft -f -` исполняет текст операции атомарно, как настоящий: все строки
+    или ни одной; отвергнутая строка — код 1 и прежнее состояние. Понимает
+    ровно те формы, что собирает `core/route/table.py`; строка иной формы —
+    ошибка теста (`AssertionError`), а не молчание: модуль, заговоривший на
+    новом языке, обязан сначала научить ему этот подставной класс. Как у
+    настоящего: повторное `add table|set|chain` и повторная вставка стоящего
+    элемента — не ошибка; правило на набор, которого нет, `flush` и
+    `add element` в отсутствующий набор, `delete set` набора, которого нет
+    или на который ссылается правило, — ошибка всей операции.
+
+    `nft -j list table inet awg_bot_route` отвечает JSON той же формы, что
+    настоящий (объекты `set`, `chain`, `rule` с выражениями `match`); таблицы
+    нет — код 1. Текст операций, не про таблицу транзита, уходит `other`
+    (у `LocalCore` — набору блокировок), без `other` — ошибка теста.
+
+    Прежняя обвязка: `ipsets` — имя → члены как их печатает `ipset save`
+    (адреса и подсети), `prerouting` и `mangle_forward` — строки цепочек
+    mangle как в `iptables -S`, `rt_chain` — правила цепочки `AWGBOT_RT`
+    (`None` — цепочки нет). Набор, на который ссылается правило `AWGBOT_RT`
+    (`--match-set`), `ipset destroy` не снимает (код 1), цепочку с правилами
+    или с переходом в неё `-X` не снимает — как настоящие; `ipset list -n`
+    печатает имена наборов."""
+
+    def __init__(self, host=None, *, other=None, ipsets=None, prerouting=(), mangle_forward=(), rt_chain=None):
+        self.table = False
+        self.sets: dict[str, list[str]] = {}
+        self.chains: dict[str, dict] = {}            # имя → {"hook": str | None, "rules": [правило]}
+        self.loads: list[str] = []                   # тексты принятых операций по порядку
+        self.other = other
+        self.ipsets: dict[str, list[str]] = {k: list(v) for k, v in (ipsets or {}).items()}
+        self.prerouting = list(prerouting)
+        self.mangle_forward = list(mangle_forward)
+        self.rt_chain = None if rt_chain is None else list(rt_chain)
+        if host is not None:
+            self.wire(host)
+
+    def wire(self, host):
+        host.on(NFT_LOAD, self.nft_load)
+        host.on(ROUTE_LIST, self.nft_list)
+        host.on(("ipset", "list", "-n"), self.ipset_list)
+        host.on(("ipset", "save"), self.ipset_save)
+        host.on(("ipset", "destroy"), self.ipset_destroy)
+        host.on(MANGLE, self.iptables)
+        return self
+
+    # ── руки снаружи: резолвер, администратор, перезагрузка ──────────────────
+    def learn(self, name, *addrs):
+        """Резолвер положил адреса в набор назначений (`--nftset` dnsmasq)."""
+        import ipaddress
+        assert self.table and name in self.sets, f"набора {name} нет — резолверу некуда класть"
+        for a in addrs:
+            ipaddress.IPv4Address(a)
+            if a not in self.sets[name]:
+                self.sets[name].append(a)
+
+    def reboot(self):
+        """Перезагрузка хоста: таблицы транзита в ядре нет."""
+        self.table, self.sets, self.chains = False, {}, {}
+
+    def members(self, name):
+        """Состав набора, отсортированный по значению адреса."""
+        import ipaddress
+        return sorted(self.sets[name], key=ipaddress.IPv4Address)
+
+    def rules(self, chain):
+        return list(self.chains[chain]["rules"]) if chain in self.chains else []
+
+    # ── nft ──────────────────────────────────────────────────────────────────
+    def nft_load(self, argv, stdin):
+        text = (stdin or b"").decode("ascii")
+        if "awg_bot_route" not in text:
+            assert self.other is not None, f"операция не про таблицу транзита:\n{text}"
+            return self.other(argv, stdin)
+        import copy
+        saved = copy.deepcopy((self.table, self.sets, self.chains))
+        for n, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                self._line(line)
+            except RouteError as e:
+                self.table, self.sets, self.chains = saved
+                return Done(1, "", f"/dev/stdin:{n}:1-{len(line)}: Error: {e}\n{line}\n")
+        self.loads.append(text)
+        return Done(0, "", "")
+
+    def _line(self, line):
+        import ipaddress
+        import re
+        name = r"([A-Za-z][A-Za-z0-9_]*)"
+        if line == f"add table {_RT}":
+            self.table = True
+            return
+        if not self.table:
+            raise RouteError("Could not process rule: No such file or directory")
+        if m := re.fullmatch(rf"add set {_RT} {name} \{{ type ipv4_addr; \}}", line):
+            self.sets.setdefault(m.group(1), [])
+            return
+        if m := re.fullmatch(rf"flush set {_RT} {name}", line):
+            self._set(m.group(1)).clear()
+            return
+        if m := re.fullmatch(rf"add element {_RT} {name} \{{ (.+) \}}", line):
+            members = self._set(m.group(1))
+            for a in m.group(2).split(", "):
+                try:
+                    ipaddress.IPv4Address(a)
+                except ValueError:
+                    raise RouteError(f"syntax error, unexpected {a!r}") from None
+                if a not in members:
+                    members.append(a)
+            return
+        if m := re.fullmatch(rf"delete set {_RT} {name}", line):
+            self._set(m.group(1))
+            if any(m.group(1) in rule[1:3] for c in self.chains.values() for rule in c["rules"] if rule[0] == "mark"):
+                raise RouteError("Could not process rule: Device or resource busy")
+            del self.sets[m.group(1)]
+            return
+        if m := re.fullmatch(rf"add chain {_RT} {name}(?: \{{ type filter hook (\w+) priority mangle; "
+                             r"policy accept; \})?", line):
+            held = self.chains.setdefault(m.group(1), {"hook": m.group(2), "rules": []})
+            if held["hook"] != m.group(2):
+                raise RouteError("Could not process rule: Operation not supported")
+            return
+        if m := re.fullmatch(rf"flush chain {_RT} {name}", line):
+            self._chain(m.group(1))["rules"].clear()
+            return
+        if m := re.fullmatch(rf"add rule {_RT} {name} (.+)", line):
+            self._chain(m.group(1))["rules"].append(self._rule(m.group(2)))
+            return
+        raise AssertionError(f"строка операции, которой подставное ядро не знает: {line!r}")
+
+    def _set(self, name):
+        if name not in self.sets:
+            raise RouteError(f"Could not process rule: No such file or directory (set {name})")
+        return self.sets[name]
+
+    def _chain(self, name):
+        if name not in self.chains:
+            raise RouteError(f"Could not process rule: No such file or directory (chain {name})")
+        return self.chains[name]
+
+    def _rule(self, text):
+        import ipaddress
+        import re
+        if m := re.fullmatch(r"ip saddr @(\w+) ip daddr @(\w+) meta mark set meta mark or 0x([0-9a-f]+)", text):
+            self._set(m.group(1))
+            self._set(m.group(2))
+            return ("mark", m.group(1), m.group(2), int(m.group(3), 16))
+        if m := re.fullmatch(r"ip saddr (\S+) jump (\w+)", text):
+            self._chain(m.group(2))
+            return ("hook", str(ipaddress.IPv4Network(m.group(1))), m.group(2))
+        if m := re.fullmatch(r'oifname "([^"]+)" tcp flags syn / syn,rst tcp option maxseg size set rt mtu', text):
+            return ("clamp", m.group(1))
+        raise AssertionError(f"правило, которого подставное ядро не знает: {text!r}")
+
+    def nft_list(self, argv, stdin):
+        import ipaddress
+        import json
+        if not self.table:
+            return Done(1, "", "Error: No such file or directory\nlist table inet awg_bot_route\n"
+                               "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n")
+        base = {"family": "inet", "table": "awg_bot_route"}
+        out: list[dict] = [{"metainfo": {"version": "1.0.9", "release_name": "Old Doc Yak #3",
+                                         "json_schema_version": 1}},
+                           {"table": {"family": "inet", "name": "awg_bot_route", "handle": 7}}]
+        handle = 1
+        for name, members in self.sets.items():
+            item = {**base, "name": name, "type": "ipv4_addr", "handle": handle}
+            if members:
+                item["elem"] = sorted(members, key=ipaddress.IPv4Address)
+            out.append({"set": item})
+            handle += 1
+        for name, chain in self.chains.items():
+            item = {**base, "name": name, "handle": handle}
+            if chain["hook"]:
+                item.update(type="filter", hook=chain["hook"], prio=-150, policy="accept")
+            out.append({"chain": item})
+            handle += 1
+        for name, chain in self.chains.items():
+            for rule in chain["rules"]:
+                out.append({"rule": {**base, "chain": name, "handle": handle, "expr": _route_expr(rule)}})
+                handle += 1
+        return Done(0, json.dumps({"nftables": out}), "")
+
+    # ── прежняя обвязка ──────────────────────────────────────────────────────
+    def ipset_list(self, argv, stdin):
+        """`ipset list -n`: имена наборов по строке, в порядке создания."""
+        assert tuple(argv) == ("ipset", "list", "-n"), f"ipset list, которого подставное ядро не знает: {argv!r}"
+        return Done(0, "".join(f"{name}\n" for name in self.ipsets), "")
+
+    def ipset_save(self, argv, stdin):
+        name = argv[2]
+        if name not in self.ipsets:
+            return Done(1, "", "ipset v7.19: The set with the given name does not exist\n")
+        kind = "hash:net" if name.startswith("vpn_") else "hash:ip"
+        lines = [f"create {name} {kind} family inet hashsize 1024 maxelem 65536 bucketsize 12 initval 0x5c1e1d3b",
+                 *(f"add {name} {m}" for m in self.ipsets[name])]
+        return Done(0, "\n".join(lines) + "\n", "")
+
+    def ipset_destroy(self, argv, stdin):
+        name = argv[2]
+        if name not in self.ipsets:
+            return Done(1, "", "ipset v7.19: The set with the given name does not exist\n")
+        if any(f"--match-set {name} " in rule for rule in self.rt_chain or ()):
+            return Done(1, "", "ipset v7.19: Set cannot be destroyed: it is in use by a kernel component\n")
+        del self.ipsets[name]
+        return Done(0, "", "")
+
+    def iptables(self, argv, stdin):
+        args = list(argv[5:])
+        missing = Done(1, "", "iptables: No chain/target/match by that name.\n")
+        if args == ["-S", "PREROUTING"]:
+            return Done(0, "\n".join(["-P PREROUTING ACCEPT", *self.prerouting]) + "\n", "")
+        if args[:2] == ["-D", "PREROUTING"] or args[:2] == ["-D", "FORWARD"]:
+            chain = self.prerouting if args[1] == "PREROUTING" else self.mangle_forward
+            rule = "-A " + " ".join(args[1:])
+            if rule in chain:
+                chain.remove(rule)
+                return Done(0, "", "")
+            return Done(1, "", "iptables: Bad rule (does a matching rule exist in that chain?).\n")
+        if args == ["-F", "AWGBOT_RT"]:
+            if self.rt_chain is None:
+                return missing
+            self.rt_chain.clear()
+            return Done(0, "", "")
+        if args == ["-X", "AWGBOT_RT"]:
+            if self.rt_chain is None:
+                return missing
+            if self.rt_chain or any("-j AWGBOT_RT" in r for r in self.prerouting):
+                return Done(1, "", "iptables v1.8.11 (nf_tables): CHAIN_DEL failed (Device or resource busy)\n")
+            self.rt_chain = None
+            return Done(0, "", "")
+        raise AssertionError(f"команда iptables, которой подставное ядро не знает: {argv!r}")
+
+
+def _route_expr(rule):
+    """Выражения правила в JSON так, как их печатает настоящий nft."""
+    import ipaddress
+
+    def payload(field, proto="ip"):
+        return {"payload": {"protocol": proto, "field": field}}
+    if rule[0] == "mark":
+        return [{"match": {"op": "==", "left": payload("saddr"), "right": f"@{rule[1]}"}},
+                {"match": {"op": "==", "left": payload("daddr"), "right": f"@{rule[2]}"}},
+                {"mangle": {"key": {"meta": {"key": "mark"}}, "value": {"|": [{"meta": {"key": "mark"}}, rule[3]]}}}]
+    if rule[0] == "hook":
+        net = ipaddress.IPv4Network(rule[1])
+        right = (str(net.network_address) if net.prefixlen == 32
+                 else {"prefix": {"addr": str(net.network_address), "len": net.prefixlen}})
+        return [{"match": {"op": "==", "left": payload("saddr"), "right": right}}, {"jump": {"target": rule[2]}}]
+    return [{"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": rule[1]}},
+            {"match": {"op": "==", "left": {"&": [payload("flags", "tcp"), {"|": ["syn", "rst"]}]}, "right": "syn"}},
+            {"mangle": {"key": {"tcp option": {"name": "maxseg", "field": "size"}}, "value": {"rt": {"key": "mtu"}}}}]
+
+
+def legacy_hook(net):
+    """Прежний переход в маркировку так, как его печатает `iptables -S`."""
+    return f"-A PREROUTING -s {net} -j AWGBOT_RT"
+
+
+def legacy_clamp(link):
+    """Прежняя подрезка MSS на линке так, как её печатает `iptables -S`."""
+    return f"-A FORWARD -o {link} {LEGACY_CLAMP}"
+
+
 # ── интерфейсы AWG за подставным хостом ──────────────────────────────────────
 # директивы awg-quick в [Interface]: `awg-quick strip` их убирает, `awg syncconf` их не знает
 QUICK_KEYS = ("Address", "DNS", "MTU", "Table", "PreUp", "PostUp", "PreDown", "PostDown", "SaveConfig")
@@ -439,7 +720,8 @@ class LocalCore:
     `awgbot.infra.coreclient` (`coreclient.use(LocalCore())`).
 
     Собирается при первом вызове — тест, который core не зовёт, ничего не
-    платит. Над подставным хостом и ядром `kernel`; клиент класса `agent`,
+    платит. Над подставным хостом, ядром блокировок `kernel` и таблицей
+    транзита `route` (`RouteKernel`); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
 
     Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
@@ -451,6 +733,7 @@ class LocalCore:
         import threading
         self.host = FakeHost()
         self.kernel = Kernel(self.host, legacy=legacy)
+        self.route = RouteKernel(self.host, other=self.kernel.nft_load)   # таблица транзита и её прежняя обвязка
         self.calls = []
         self._root = root
         self._awg = None

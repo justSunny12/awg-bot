@@ -334,25 +334,30 @@ def _whose_systemctl(bin_dir: Path, inst: Path, calls_env: str = "$CALLS") -> No
          ' "is-active awg-core") exit "${CORE_RC:-3}" ;; esac\nexit 0\n')
 
 
-def _legacy_kernel(bin_dir: Path, state: Path, *, blocked: str = "", table: bool = True,
+def _legacy_kernel(bin_dir: Path, state: Path, *, blocked: str = "", table: bool = True, route: bool = False,
                    present: tuple[str, ...] = (), refuse: tuple[str, ...] = ()) -> None:
-    """nft и iptables хоста: таблица core (есть/нет) с набором `blocked`
-    (текст `nft list set` как есть), правила FORWARD `-s адрес/32 -j DROP` —
-    файлом; `present` — правила, что уже стоят, `refuse` — вставка отказывает."""
+    """nft и iptables хоста: таблица блокировок core (есть/нет) с набором `blocked`
+    (текст `nft list set` как есть) и таблица VPN-транзита `route` (есть/нет) —
+    каждая своим файлом, по имени таблицы в команде; правила FORWARD
+    `-s адрес/32 -j DROP` — файлом; `present` — правила, что уже стоят,
+    `refuse` — вставка отказывает."""
     state.mkdir(parents=True, exist_ok=True)
     (state / "set.txt").write_text(blocked, encoding="utf-8")
     (state / "rules").write_text("".join(f"{a}\n" for a in present), encoding="utf-8")
     (state / "refuse").write_text("".join(f"{a}\n" for a in refuse), encoding="utf-8")
     if table:
         (state / "table").write_text("", encoding="utf-8")
+    if route:
+        (state / "route").write_text("", encoding="utf-8")
     _exe(bin_dir / "nft",
          '#!/bin/sh\n'
          'echo "nft $*" >> "$CALLS"\n'
          f'S="{state}"\n'
+         'case "$4" in awg_bot_route) T="$S/route" ;; awg_bot_drop) T="$S/table" ;; *) exit 1 ;; esac\n'
          'case "$1 $2" in\n'
-         '  "list table") [ -f "$S/table" ] ;;\n'
-         '  "list set") [ -f "$S/table" ] && cat "$S/set.txt" ;;\n'
-         '  "delete table") [ -f "$S/table" ] && rm -f "$S/table" ;;\n'
+         '  "list table") [ -f "$T" ] ;;\n'
+         '  "list set") [ -f "$T" ] && cat "$S/set.txt" ;;\n'
+         '  "delete table") [ -f "$T" ] && rm -f "$T" ;;\n'
          '  *) exit 1 ;;\n'
          'esac\n')
     _exe(bin_dir / "iptables",
@@ -548,6 +553,7 @@ class _Legacy:
         (self.state / "desired").mkdir(parents=True)
         (self.state / "desired" / "fw.drop.json").write_text("{}", encoding="utf-8")
         (self.state / "other").write_text("keep", encoding="utf-8")
+        (self.state / "route-learned.json").write_text('{"at": 1, "sets": {}}', encoding="utf-8")
         prog = "\n".join(["set -euo pipefail", core_globals(tmp),
                           'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }',
                           _func(script, "core_state_to_legacy"), "core_state_to_legacy", 'echo "rc=$?"'])
@@ -562,6 +568,9 @@ class _Legacy:
 
     def table(self) -> bool:
         return (self.kernel / "table").exists()
+
+    def route(self) -> bool:
+        return (self.kernel / "route").exists()
 
 
 def test_set_addresses_become_rules_and_only_then_the_table_goes(tmp_path, script):
@@ -634,6 +643,50 @@ def test_an_empty_set_only_takes_the_table_down(tmp_path, script):
     assert h.r.returncode == 0, h.r.stderr
     assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
     assert not h.table()
+
+
+ROUTE = core_value("CORE_ROUTE_TABLE")
+
+
+def test_the_transit_table_goes_down_after_the_blocks_moved_to_rules(tmp_path, script):
+    """Откат на версию без core: таблица VPN-транзита снята — прежняя версия её
+    не знает и не снимет никогда, а оставшись, она метила бы трафик устройств, у
+    которых транзит с тех пор выключили. Блокировки при этом идут прежним
+    порядком: адреса правилами, затем таблица блокировок; снимок наученных
+    адресов core — прочь вместе с принятым состоянием."""
+    h = _Legacy(tmp_path, script, blocked="elements = { 10.8.1.5 }\n", route=True)
+    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
+    log = h.log()
+    assert not h.route(), f"таблица VPN-транзита осталась после отката: {log}"
+    assert f"nft delete table {ROUTE}" in log, log
+    ins = _at(log, "iptables -w 5 -I FORWARD 1 -s 10.8.1.5/32")
+    assert ins < log.index(f"nft delete table {TABLE}") < log.index(f"nft delete table {ROUTE}"), \
+        f"порядок блокировок сломан или транзит снят раньше них: {log}"
+    assert sorted(h.rules()) == ["10.8.1.5"] and not h.table()
+    assert not (h.state / "route-learned.json").exists(), "снимок наученных адресов core пережил откат"
+    assert (h.state / "other").read_text(encoding="utf-8") == "keep", "снято больше принятого состояния"
+
+
+def test_the_transit_table_goes_down_even_without_the_drop_table(tmp_path, script):
+    """Блокировок у core не было (таблицы нет), а транзит стоит — он снимается
+    сам по себе, iptables при этом не зовётся вовсе."""
+    h = _Legacy(tmp_path, script, table=False, route=True)
+    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
+    assert not h.route(), h.log()
+    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
+    assert not [c for c in h.log() if c == f"nft delete table {TABLE}"], h.log()
+
+
+@pytest.mark.parametrize("nft", [True, False], ids=["no-route-table", "no-nft"])
+def test_without_the_transit_table_nothing_is_deleted_and_the_learned_file_still_goes(tmp_path, script, nft):
+    """Таблицы транзита нет (или нет nft) — снимать нечего и откат не
+    обрывается под `set -e`; снимок наученных адресов всё равно удаляется:
+    к следующему обновлению он устарел бы и вернул в наборы чужие адреса."""
+    h = _Legacy(tmp_path, script, nft=nft, table=False, route=False)
+    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
+    assert not [c for c in h.log() if c.startswith("nft delete")], h.log()
+    assert not (h.state / "route-learned.json").exists(), "снимок наученных адресов core остался"
+    assert not (h.state / "desired").exists()
 
 
 def _prev_code(tmp_path: Path, script: str, *, with_core: bool) -> list[str]:
@@ -713,6 +766,9 @@ def test_uninstall_tail_takes_the_drop_table_and_the_core_state_down(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     calls = h.calls()
     assert f"nft delete table {TABLE}" in calls, calls
+    # таблица VPN-транзита core: без бота метить некого, а оставшись, она метила бы трафик
+    # устройств следующей установки по чужим наборам
+    assert f"nft delete table {ROUTE}" in calls, calls
     assert f"rm -rf {core_value('CORE_STATE_DIR')}" in calls, calls
 
 
@@ -731,6 +787,7 @@ def test_the_wiping_installer_takes_core_down_too(tmp_path):
         calls = h.calls()
         assert any(c.startswith("systemctl disable --now") and CORE in c for c in calls), (role, calls)
         assert f"nft delete table {TABLE}" in calls, (role, calls)
+        assert f"nft delete table {ROUTE}" in calls, (role, calls)
         rms = " ".join(c for c in calls if c.startswith("rm "))
         assert core_value("CORE_UNIT_PATH") in rms and core_value("CORE_STATE_DIR") in rms, (role, rms)
 

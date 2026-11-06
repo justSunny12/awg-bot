@@ -15,6 +15,7 @@ root на сокете core — это агент: отличить его от 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Final
 
 from awgbot.core.desired import Desired
@@ -23,6 +24,8 @@ from awgbot.core.fw.ops import Fw
 from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.ops import AWG_DIR, Iface
 from awgbot.core.os.host import Host
+from awgbot.core.route import api as route_api
+from awgbot.core.route.ops import Route
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.fds import Cred
@@ -40,16 +43,36 @@ class Core:
     dispatcher: Dispatcher
     restore: Callable[[], None]          # старт: ограждающие ресурсы — из принятого состояния, до первой команды
     check: Callable[[], None]            # такт: хост разошёлся с принятым — вернуть
+    stop: Callable[[], None] = lambda: None   # остановка: что модули сохраняют напоследок
 
 
-def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR) -> Core:
+def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
-    `awg_dir` — каталог конфигов интерфейсов AWG."""
+    `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
+    core (по умолчанию — рядом с каталогом образов)."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired)
+    route = Route(host, desired, state if state is not None else desired.root.parent)
     out.add("iface", iface_api.Api, Iface(host, awg_dir))
     out.add("fw", fw_api.Api, fw)
-    return Core(out, fw.restore, fw.check)
+    out.add("route", route_api.Api, route)
+    return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check), route.stop)
+
+
+def _each(*steps: Callable[[], None]) -> Callable[[], None]:
+    """Все шаги по очереди: отказ одного модуля не отменяет остальные; первый
+    отказ поднимается, когда отработали все."""
+    def run() -> None:
+        first: Exception | None = None
+        for step in steps:
+            try:
+                step()
+            except Exception as e:               # noqa: BLE001 — следующий модуль обязан получить свой ход
+                if first is None:
+                    first = e
+        if first is not None:
+            raise first
+    return run
 
 
 def classify(agent_uid: int = 0) -> Callable[[Cred], str | None]:

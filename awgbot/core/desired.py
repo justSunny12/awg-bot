@@ -52,6 +52,7 @@ class Desired:
 
     def __init__(self, root: Path) -> None:
         self._root: Final = root
+        self.root: Final = root                  # каталог образов; рядом с ним модули держат своё состояние
         self._guard: Final = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
 

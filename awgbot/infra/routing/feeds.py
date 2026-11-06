@@ -79,7 +79,7 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
     регулярно портить резолвинг на ровном месте.
 
     Именно restart, а не reload: SIGHUP перечитывает hosts и чистит кэш, но НЕ
-    конфиг-файлы — новые директивы ipset= через reload не подхватываются.
+    конфиг-файлы — новые директивы nftset= через reload не подхватываются.
     """
     path = path or config.ROUTING_DNSMASQ_CONF
     old: str | None = None
@@ -98,10 +98,18 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
     except OSError as e:
         raise RoutingError(f"Не записать {path}: {e}")
 
-    # Синтаксис — до рестарта, с conf-dir (голый --test файлы каталога не читает):
-    # битая строка иначе роняла бы DNS всем пользователям до следующего удачного скачивания
-    test = subprocess.run(["dnsmasq", "--test", "--conf-dir=" + DNSMASQ_CONF_DIR],
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+    # Синтаксис — до рестарта: битая строка иначе роняла бы DNS всем пользователям до
+    # следующего удачного скачивания. Файл в каталоге резолвера проверяется вместе с каталогом
+    # (голый --test файлы каталога не читает); файл вне его (у гостя — в каталоге зоны) —
+    # сам по себе: проверка каталога его бы не увидела
+    in_dir = os.path.dirname(os.path.abspath(path)) == DNSMASQ_CONF_DIR.split(",", 1)[0]
+    check = "--conf-dir=" + DNSMASQ_CONF_DIR if in_dir else "--conf-file=" + path
+    try:
+        test = subprocess.run(["dnsmasq", "--test", check],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        _restore_text(path, old)
+        raise RoutingError(f"конфиг списков не проверен (файл возвращён): {e}") from None
     if test.returncode != 0:
         _restore_text(path, old)
         raise RoutingError("dnsmasq отверг конфиг списков (файл возвращён): "

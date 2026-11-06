@@ -24,10 +24,10 @@ def flat() -> str:
 
 # ── глобальные core ──────────────────────────────────────────────────────────
 # Обвязки, которые берут функции по тексту, задают глобальные скрипта сами.
-# Имена core (служба, метка в коде, таблица блокировок) — дословно из
+# Имена core (служба, метка в коде, таблицы блокировок и транзита) — дословно из
 # awg-bot.sh; пути (файл юнита, каталог принятого состояния) — под base, чтобы
 # ни один тест не тронул настоящие /etc/systemd/system и /var/lib/awg-core.
-CORE_NAMES = ("CORE_SERVICE", "CORE_MARK", "CORE_DROP_TABLE")
+CORE_NAMES = ("CORE_SERVICE", "CORE_MARK", "CORE_DROP_TABLE", "CORE_ROUTE_TABLE")
 CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR")
 
 

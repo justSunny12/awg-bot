@@ -54,8 +54,8 @@ class RoutingTablesMixin:
         набор профилей равносилен выключенной функции сам по себе, и гасить
         ради него нечего.
         """
-        routing.rebuild_chain(())
         routing.set_marking_enabled(False)
+        routing.rebuild_chain(())
 
     def _routing_apply(self) -> None:
         """Разложить состояние БД по наборам, цепочке и конфигу dnsmasq.
@@ -64,7 +64,7 @@ class RoutingTablesMixin:
 
         `active` — чей трафик метить прямо сейчас. Меняется от каждого нажатия
         тумблера пользователем, и всё, что от него зависит, обязано быть
-        дешёвым: членство в ipset и правила в своей цепочке.
+        дешёвым: состав наборов устройств.
 
         `known` — у кого вообще есть свой набор: кому админ разрешил функцию,
         плюс те, у кого есть личный список. Меняется только решением админа. На
@@ -78,65 +78,83 @@ class RoutingTablesMixin:
         для того, кто в этот момент резолвил имя, — как отказ на ровном месте.
 
         Работает разделение потому, что правило маркировки требует ОБОИХ
-        совпадений: источник в `rt_src_u<N>` И назначение в `vpn_u<N>`. У
-        выключенного профиля src-набор пуст, поэтому его набор назначений может
-        спокойно наполняться — метить всё равно нечего. Побочная выгода: к
-        моменту включения набор уже прогрет, и режим работает с первой секунды,
-        не дожидаясь, пока устройство переспросит DNS.
+        совпадений: источник в наборе устройств И назначение в наборе
+        назначений. У выключенного профиля устройств в наборах нет, поэтому
+        наборы назначений могут спокойно наполняться — метить всё равно нечего.
+        Побочная выгода: к моменту включения набор уже прогрет, и режим
+        работает с первой секунды, не дожидаясь, пока устройство переспросит DNS.
+
+        РАСКЛАДКА НАБОРОВ. Общий список учится в один набор (`vpn_base`), и
+        метится по нему трафик устройств всех включённых профилей (`rt_src`).
+        Свои наборы (`vpn_u<N>`, `rt_src_u<N>`) — только у профиля с личным
+        списком. Прежде свой набор был у каждого и вмещал общий список вместе
+        с личным; строка домена в конфиге резолвера перечисляла наборы всех
+        профилей и упиралась в предел длины строки (~1024 байта — резолвер
+        отвергает конфиг целиком).
         """
         addrs = self.db.routing_active_addresses(config.ADMIN_ID)
         domains = self.db.routing_domains_by_client()
-        active_ids = sorted(set(addrs) | set(domains))
         known_ids = sorted(set(self.db.routing_allowed_client_ids(config.ADMIN_ID))
                            | set(domains))
+        # свой набор — только у профиля с личным списком; общий список у всех один
+        personal_ids = [cid for cid in known_ids if domains.get(cid)]
         # Набор означает ДОМОЙ и наполняется только доменами: все скачиваемые
         # списки подсетей были про заграницу (Cloudflare, Google, Telegram) и
         # ушли вместе с обратной моделью. Российских подсетей сопровождаемого
         # источника не существует, поэтому здесь их нет.
         base_domains = list(self._routing_read_cache("tun_domains"))
 
-        # ДИФФ ПЕРЕД ЗАПИСЬЮ. Реконсиляция идёт каждый тик монитора, и раньше
-        # она каждый раз пересобирала все наборы (6 exec на профиль) и цепочку
-        # (флаш + правило на профиль) — ~24 000 exec в сутки ради состояния,
-        # которое меняется нажатием тумблера. Один `ipset save` даёт состав
-        # всех наборов; пишем только те, что разошлись. Не удалось прочитать —
-        # пересобираем всё, как прежде.
-        live = routing.snapshot_sets(only=[routing.src_set(cid) for cid in known_ids])
-        for cid in known_ids:
-            # src-набор наш — перезаписываем целиком (у выключенного профиля он
-            # станет пустым, и это ровно то, что нужно); набор назначений только
-            # СОЗДАЁМ: наполняет его dnsmasq по мере резолва доменов, и любая
-            # запись с нашей стороны стёрла бы накопленное
+        # ДИФФ ПЕРЕД ЗАПИСЬЮ. Реконсиляция идёт каждый тик монитора; один снимок
+        # даёт имена всех наборов и состав наборов устройств — пишем только те,
+        # что разошлись. Не удалось прочитать — пишем всё: тот же состав таблицу
+        # не трогает и так.
+        src_all = routing.src_all()
+        owned = [src_all, *(routing.src_set(cid) for cid in personal_ids)]
+        live = routing.snapshot_sets(only=owned)
+
+        def current(name):
+            return None if live is None else live.get(name)
+
+        # Наборы устройств наши — пишем состав целиком (у выключенного профиля он
+        # пуст, и это ровно то, что нужно); наборы назначений только СОЗДАЁМ:
+        # наполняет их резолвер по мере ответов, и любая запись с нашей стороны
+        # стёрла бы накопленное.
+        routing.ensure_set(routing.base_set(), "hash:net", exists=live is not None and routing.base_set() in live)
+        everyone = sorted({a for cid in known_ids for a in addrs.get(cid, ())})
+        routing.replace_members(src_all, "hash:ip", everyone, current=current(src_all))
+        for cid in personal_ids:
             src = routing.src_set(cid)
-            routing.replace_members(src, "hash:ip", addrs.get(cid, ()),
-                                    current=None if live is None else live.get(src))
+            routing.replace_members(src, "hash:ip", addrs.get(cid, ()), current=current(src))
             usr = routing.user_set(cid)
             routing.ensure_set(usr, "hash:net", exists=live is not None and usr in live)
 
-        routing.rebuild_chain(active_ids)
-        self._routing_drop_orphan_sets(known_ids, names=None if live is None else list(live))
+        routing.rebuild_chain([(src_all, routing.base_set()),
+                               *((routing.src_set(cid), routing.user_set(cid)) for cid in personal_ids)])
+        self._routing_drop_orphan_sets(personal_ids, names=None if live is None else list(live))
         routing.write_dnsmasq_conf(domain_routing.build_dnsmasq_conf(
             base_domains=base_domains,
-            domains_by_client=domains,
-            client_ids=known_ids,
+            domains_by_client={cid: domains[cid] for cid in personal_ids},
+            base_set=routing.base_set(),
             set_user_prefix=config.ROUTING_SET_USER_PREFIX,
+            set_ref=routing.set_ref,
         ))
 
     def _routing_drop_orphan_sets(self, live_ids, names=None) -> None:
-        """Снести наборы удалённых пользователей.
+        """Снести свои наборы профилей, у которых личного списка больше нет
+        (или самих профилей нет).
 
         Осиротевший набор сам по себе безвреден (правила на него уже нет), но
         накапливается и однажды совпадёт по имени с новым client_id — тогда
         чужие домены достанутся другому человеку. Ровно та же логика, по которой
-        remove_device снимает осиротевший DROP.
+        remove_device снимает осиротевший DROP. Общие наборы (`vpn_base`,
+        `rt_src`) под снос не подпадают: у них нет номера.
         """
         live = {int(c) for c in live_ids}
-        prefixes = (config.ROUTING_SET_USER_PREFIX, config.ROUTING_SET_SRC_PREFIX)
-        for name in (routing.list_sets() if names is None else names):
-            for pref in prefixes:
-                if not name.startswith(pref) or name.endswith("_tmp"):
-                    continue
-                tail = name[len(pref):]
+        prefixes = (config.ROUTING_SET_SRC_PREFIX, config.ROUTING_SET_USER_PREFIX)   # сначала устройства, потом назначения
+        found = routing.list_sets() if names is None else names
+        for pref in prefixes:
+            for name in found:
+                tail = name[len(pref):] if name.startswith(pref) else ""
                 if tail.isdigit() and int(tail) not in live:
                     routing.destroy_set(name)
 

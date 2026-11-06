@@ -1,169 +1,145 @@
 """Условная маршрутизация: дифф перед записью (аудит, п.1).
 
-Реконсиляция идёт каждый тик монитора; раньше она безусловно пересобирала все
-наборы ipset и цепочку маркировки. Теперь состояние читается одним `ipset save`
-и одним `iptables -S`, и пишется только расхождение. Разбор вывода проверяем на
-образцах в формате iptables-nft/ipset, любое непонятное — пересборка."""
+Реконсиляция идёт каждый тик монитора. Состояние таблицы транзита читается
+одним запросом (имена всех наборов и состав только наборов устройств), и
+пишется только расхождение: тот же состав, тот же набор, те же правила — ни
+одного обращения к core или ни одной операции ядра. Таблица — у core
+(`core_inproc`: core в том же процессе над подставным ядром); как core
+сверяет ядро с образом по строению и что считает расхождением — в
+tests/unit/test_core_route_table.py и test_core_route_ops.py.
+
+Цена ошибки: лишняя запись каждый такт — переставленная таблица раз в минуту;
+пропущенная — устройство выключенного профиля продолжает метиться.
+"""
 from __future__ import annotations
 
-import subprocess
-
+import pytest
 
 from awgbot.common import config
-from awgbot.infra import routing
+from awgbot.infra import coreclient, routing
+from awgbot.infra.routing import backend, sets
+from awgbot.core.os.host import Done
+from tests.corekit import NFT_LOAD, ROUTE_LIST
+
+LEARNED, OWNED = sets.LEARNED, sets.OWNED
 
 
-def _cp(rc=0, out=""):
-    return subprocess.CompletedProcess([], rc, stdout=out.encode(), stderr=b"")
+@pytest.fixture
+def core(core_inproc, monkeypatch):
+    monkeypatch.setattr(config, "GUEST", False)
+    return core_inproc
 
 
-IPSET_SAVE = """create vpn_u3 hash:net family inet hashsize 1024 maxelem 65536 bucketsize 12 initval 0x1a2b3c4d
-add vpn_u3 5.255.255.0/24
-add vpn_u3 77.88.8.8
-create rt_src_u3 hash:ip family inet hashsize 1024 maxelem 65536 bucketsize 12 initval 0x0
-add rt_src_u3 10.9.1.5
-add rt_src_u3 10.9.1.6
-create rt_src_u7 hash:ip family inet hashsize 1024 maxelem 65536
-create rt_src_u3_tmp hash:ip family inet hashsize 1024 maxelem 65536
-"""
+def _loads(core):
+    return [e.stdin.decode("ascii") for e in core.host.events if e.kind == "run" and e.argv == NFT_LOAD]
 
 
-def test_parse_ipset_save_members_and_empty_sets():
-    sets = routing.parse_ipset_save(IPSET_SAVE)
-    assert sets["vpn_u3"] == {"5.255.255.0/24", "77.88.8.8"}
-    assert sets["rt_src_u3"] == {"10.9.1.5", "10.9.1.6"}
-    assert sets["rt_src_u7"] == set(), "пустой набор — есть, но без членов"
-    assert "rt_src_u3_tmp" in sets
-
-
-MANGLE_S = (
-    "-N AWGBOT_RT\n"
-    "-A AWGBOT_RT -m set --match-set rt_src_u3 src -m set --match-set vpn_u3 dst -j MARK --set-xmark 0x1/0xffffffff\n"
-    # iptables-nft печатает опции в своём порядке — dst раньше src
-    "-A AWGBOT_RT -m set --match-set vpn_u7 dst -m set --match-set rt_src_u7 src -j MARK --set-xmark 0x1/0xffffffff\n"
-)
-
-
-def test_parse_chain_rules_is_structural(monkeypatch):
-    monkeypatch.setattr(routing.marking, "_MARK", "0x1/0xffffffff")
-    assert routing.parse_chain_rules(MANGLE_S, "AWGBOT_RT") == [
-        ("rt_src_u3", "vpn_u3"), ("rt_src_u7", "vpn_u7")]
-    assert routing.parse_chain_rules("-N AWGBOT_RT\n", "AWGBOT_RT") == [], "пустая цепочка"
-    # чужая форма правила или другая метка → None → пересборка
-    assert routing.parse_chain_rules("-N AWGBOT_RT\n-A AWGBOT_RT -j ACCEPT\n", "AWGBOT_RT") is None
-    other_mark = MANGLE_S.replace("0x1/0xffffffff", "0x2/0xffffffff")
-    assert routing.parse_chain_rules(other_mark, "AWGBOT_RT") is None
-    assert routing.parse_chain_rules("-A OTHER -j MARK --set-xmark 0x1/0xffffffff\n", "AWGBOT_RT") is None
+def _layout():
+    """Сверка бота: общий набор на всех, свой — у профиля 2 с личным списком."""
+    routing.ensure_set("vpn_base", LEARNED)
+    routing.replace_members("rt_src", OWNED, ["10.8.1.5", "10.8.1.6"])
+    routing.ensure_set("vpn_u2", LEARNED)
+    routing.replace_members("rt_src_u2", OWNED, ["10.8.1.5"])
+    routing.rebuild_chain([("rt_src", "vpn_base"), ("rt_src_u2", "vpn_u2")])
 
 
 # ── replace_members / ensure_set ─────────────────────────────────────────────
 
-def _host_recorder(monkeypatch):
-    calls: list[list[str]] = []
-    monkeypatch.setattr(routing.base, "_host", lambda args, **kw: calls.append(list(args)) or _cp())
-    return calls
+def test_ensure_set_known_from_the_snapshot_asks_nobody(core):
+    """`exists=True` — вызывающий уже видел набор в снимке: ни одного обращения
+    к core (сверка идёт каждый такт)."""
+    routing.ensure_set("vpn_base", LEARNED, exists=True)
+    routing.ensure_set("rt_src", OWNED, exists=True)
+    assert core.calls == [], core.calls
 
 
-
-def test_replace_members_skips_when_snapshot_matches(monkeypatch):
-    calls = _host_recorder(monkeypatch)
-    routing.replace_members("rt_src_u3", "hash:ip", ["10.9.1.6", "10.9.1.5"],
-                            current={"10.9.1.5", "10.9.1.6"})
-    assert calls == [], "состав тот же — ни одного exec"
+def test_replace_members_with_the_same_current_asks_nobody(core):
+    routing.replace_members("rt_src", OWNED, ["10.8.1.6", "10.8.1.5"], current={"10.8.1.5", "10.8.1.6"})
+    assert core.calls == [], "состав тот же — обращение к core не нужно"
 
 
-def test_replace_members_rewrites_when_differs_and_skips_create_if_known(monkeypatch):
-    calls = _host_recorder(monkeypatch)
-    routing.replace_members("rt_src_u3", "hash:ip", ["10.9.1.5"], current={"10.9.1.5", "10.9.1.6"})
-    flat = [" ".join(c) for c in calls]
-    assert not any(f.startswith("ipset create rt_src_u3 ") for f in flat), "набор уже есть в снимке"
-    assert any(f.startswith("ipset create rt_src_u3_tmp") for f in flat)
-    assert any(f.startswith("ipset restore") for f in flat)
-    assert "ipset swap rt_src_u3_tmp rt_src_u3" in flat
-    # окно без набора не появляется: flush нигде нет
-    assert not any("flush" in f for f in flat)
+def test_replace_members_with_another_current_writes(core):
+    routing.replace_members("rt_src", OWNED, ["10.8.1.5"], current={"10.8.1.5", "10.8.1.6"})
+    assert core.route.members("rt_src") == ["10.8.1.5"]
 
 
-def test_replace_members_without_snapshot_behaves_as_before(monkeypatch):
-    calls = _host_recorder(monkeypatch)
-    routing.replace_members("rt_src_u3", "hash:ip", ["10.9.1.5"])
-    flat = [" ".join(c) for c in calls]
-    assert flat[0].startswith("ipset create rt_src_u3 hash:ip -exist")
-    assert "ipset swap rt_src_u3_tmp rt_src_u3" in flat
+def test_empty_membership_is_written_and_the_set_stays(core):
+    """Профиль выключен: желаемый состав пуст, в ядре — адреса. Это расхождение
+    — его обязаны записать (иначе режим не выключится), а набор остаётся (на
+    него ссылается правило)."""
+    routing.replace_members("rt_src", OWNED, ["10.8.1.5"])
+    routing.replace_members("rt_src", OWNED, [], current={"10.8.1.5"})
+    assert core.route.sets == {"rt_src": []}, core.route.sets
 
 
-def test_empty_desired_set_is_still_written_when_live_has_members(monkeypatch):
-    """Выключенный профиль: желаемый src-набор пуст, а в ядре ещё адреса —
-    это расхождение, и его обязаны записать (иначе режим не выключится)."""
-    calls = _host_recorder(monkeypatch)
-    routing.replace_members("rt_src_u3", "hash:ip", [], current={"10.9.1.5"})
-    assert any(c[:2] == ["ipset", "swap"] for c in calls)
+def test_without_a_snapshot_the_membership_is_written_and_a_repeat_changes_nothing(core):
+    """Снимка нет — пишем безусловно; тот же состав core таблицу не трогает."""
+    routing.replace_members("rt_src", OWNED, ["10.8.1.5"])
+    n = len(_loads(core))
+    routing.replace_members("rt_src", OWNED, ["10.8.1.5"])
+    assert len(_loads(core)) == n, "тот же состав переставил таблицу"
 
 
-def test_ensure_set_skips_exec_when_known(monkeypatch):
-    calls = _host_recorder(monkeypatch)
-    routing.ensure_set("vpn_u3", "hash:net", exists=True)
-    assert calls == []
-    routing.ensure_set("vpn_u3", "hash:net")
-    assert calls == [["ipset", "create", "vpn_u3", "hash:net", "-exist"]]
+# ── снимок ───────────────────────────────────────────────────────────────────
+
+def test_snapshot_with_only_names_every_set_and_reads_only_the_named(core):
+    """Вычитывать тысячи адресов наборов назначений каждый такт ради имён
+    незачем: с `only` — имена всех наборов, состав только названных (набор,
+    которого нет, в снимок не попадает)."""
+    _layout()
+    core.route.learn("vpn_base", "198.51.100.7")
+    asked = []
+    real = coreclient.route
+
+    class Spy:
+        def __getattr__(self, name):
+            fn = getattr(real(), name)
+            if name == "members":
+                return lambda names: asked.append(tuple(names)) or fn(names)
+            return fn
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(backend.coreclient, "route", lambda: Spy())
+        snap = routing.snapshot_sets(only=["rt_src", "rt_src_u9"])
+    assert snap == {"vpn_base": set(), "rt_src": {"10.8.1.5", "10.8.1.6"}, "vpn_u2": set(),
+                    "rt_src_u2": set()}, snap
+    assert asked == [("rt_src",)], f"прочитаны составы не только названных наборов: {asked}"
 
 
-def test_snapshot_sets_none_on_failure(monkeypatch):
-    monkeypatch.setattr(routing.base, "_host", lambda args, **kw: _cp(1))
+def test_snapshot_on_a_refusal_is_none(core):
+    """Не прочитали — `None`: вызывающий пишет всё безусловно, а не сверяет с пустым."""
+    _layout()
+    core.host.on(ROUTE_LIST, Done(2, "", "Error: Could not process rule: Operation not permitted"))
     assert routing.snapshot_sets() is None
-    monkeypatch.setattr(routing.base, "_host", lambda args, **kw: _cp(0, IPSET_SAVE))
-    assert routing.snapshot_sets()["rt_src_u3"] == {"10.9.1.5", "10.9.1.6"}
+    assert routing.snapshot_sets(only=["rt_src"]) is None
 
 
 # ── rebuild_chain ────────────────────────────────────────────────────────────
 
-def _mangle_recorder(monkeypatch, listing):
-    calls: list[list[str]] = []
-
-    def fake(args, **kw):
-        calls.append(list(args))
-        if args[:1] == ["-S"]:
-            return _cp(1) if listing is None else _cp(0, listing)
-        return _cp()
-    monkeypatch.setattr(routing.marking, "_mangle", fake)
-    monkeypatch.setattr(routing.marking, "_MARK", "0x1/0xffffffff")
-    monkeypatch.setattr(config, "ROUTING_CHAIN", "AWGBOT_RT")
-    monkeypatch.setattr(config, "ROUTING_SET_SRC_PREFIX", "rt_src_u")
-    monkeypatch.setattr(config, "ROUTING_SET_USER_PREFIX", "vpn_u")
-    return calls
+def test_rebuild_chain_puts_the_rules_and_a_repeat_changes_nothing(core):
+    _layout()
+    assert core.route.rules("rt_marking") == [("mark", "rt_src", "vpn_base", 1), ("mark", "rt_src_u2", "vpn_u2", 1)]
+    n = len(_loads(core))
+    routing.rebuild_chain([("rt_src", "vpn_base"), ("rt_src_u2", "vpn_u2")])
+    assert len(_loads(core)) == n, "те же правила переставили таблицу"
 
 
-def test_rebuild_chain_is_a_noop_when_rules_match(monkeypatch):
-    calls = _mangle_recorder(monkeypatch, MANGLE_S)
-    routing.rebuild_chain([7, 3])
-    assert calls == [["-S", "AWGBOT_RT"]], "совпало — один exec на чтение и ни одного на запись"
+def test_rebuild_chain_order_matters(core):
+    """Те же правила в другом порядке — правка: порядок в цепочке определяет,
+    чьё правило сработает первым."""
+    _layout()
+    n = len(_loads(core))
+    routing.rebuild_chain([("rt_src_u2", "vpn_u2"), ("rt_src", "vpn_base")])
+    assert len(_loads(core)) == n + 1
+    assert core.route.rules("rt_marking")[0][1:3] == ("rt_src_u2", "vpn_u2")
 
 
-def test_rebuild_chain_rebuilds_on_difference_missing_chain_or_foreign_rule(monkeypatch):
-    for listing in (MANGLE_S, None, "-N AWGBOT_RT\n-A AWGBOT_RT -j ACCEPT\n"):
-        calls = _mangle_recorder(monkeypatch, listing)
-        routing.rebuild_chain([3])
-        assert ["-F", "AWGBOT_RT"] in calls, listing
-        adds = [c for c in calls if c[:1] == ["-A"]]
-        assert len(adds) == 1 and "rt_src_u3" in adds[0] and "vpn_u3" in adds[0]
-        # Правило метит то, что В НАБОРЕ, — без `!`. Разница с упразднённой
-        # обратной моделью — ровно один символ, обе версии собираются и выглядят
-        # рабочими, а трафик едет в противоположные стороны.
-        assert "--match-set" in adds[0] and "!" not in adds[0], \
-            "вернулась инверсия: набор снова означал бы заграницу"
-        # порядок: чтение → создать → флаш → правила
-        assert calls.index(["-F", "AWGBOT_RT"]) < calls.index(adds[0])
-
-
-def test_rebuild_chain_order_matters(monkeypatch):
-    """Тот же набор правил в другом порядке — не совпадение: порядок в
-    цепочке определяет, чьё правило сработает первым."""
-    swapped = MANGLE_S.replace("rt_src_u3 src -m set --match-set vpn_u3", "X").replace(
-        "vpn_u7 dst -m set --match-set rt_src_u7 src", "rt_src_u3 src -m set --match-set vpn_u3 dst").replace(
-        "X", "vpn_u7 dst -m set --match-set rt_src_u7 src")
-    calls = _mangle_recorder(monkeypatch, swapped)
-    routing.rebuild_chain([3, 7])
-    assert ["-F", "AWGBOT_RT"] in calls
+def test_rebuild_chain_with_other_rules_rewrites_them(core):
+    """Профиль убрал личный список — его правила нет: одна операция, правило снято."""
+    _layout()
+    n = len(_loads(core))
+    routing.rebuild_chain([("rt_src", "vpn_base")])
+    assert len(_loads(core)) == n + 1
+    assert core.route.rules("rt_marking") == [("mark", "rt_src", "vpn_base", 1)]
 
 
 # ── services: снимок доезжает до replace_members ─────────────────────────────
@@ -182,25 +158,3 @@ def test_routing_apply_passes_live_snapshot(services, make_active_client, fake_r
     monkeypatch.setattr(routing.sets, "snapshot_sets", lambda only=None: None)   # снимок не прочитался
     services.reconcile_routing()
     assert all(s["current"] is None for s in seen), "без снимка — безусловная перезапись, как раньше"
-
-
-def test_snapshot_sets_only_reads_the_named_sets_and_lists_the_rest(monkeypatch):
-    """Полный `ipset save` каждый тик вычитывал тысячи адресов доменных наборов
-    ради имён и src: с only — имена одним exec и состав только перечисленных."""
-    calls: list[list[str]] = []
-
-    def host(args, **kw):
-        calls.append(list(args))
-        if args == ["ipset", "list", "-n"]:
-            return _cp(0, "vpn_u3\nrt_src_u3\nrt_src_u7\nrt_src_u3_tmp\n")
-        if args[:2] == ["ipset", "save"]:
-            name = args[2]
-            return _cp(0, "\n".join(l for l in IPSET_SAVE.splitlines() if f" {name} " in l) + "\n")
-        return _cp(1)
-    monkeypatch.setattr(routing.base, "_host", host)
-    sets = routing.snapshot_sets(only=["rt_src_u3", "rt_src_u9"])
-    assert sets["rt_src_u3"] == {"10.9.1.5", "10.9.1.6"} and sets["vpn_u3"] == set()
-    assert "rt_src_u9" not in sets and ["ipset", "save", "rt_src_u9"] not in calls
-    assert ["ipset", "save"] not in calls, "полный save всё ещё зовётся"
-    monkeypatch.setattr(routing.base, "_host", lambda args, **kw: _cp(1))
-    assert routing.snapshot_sets(only=["rt_src_u3"]) is None

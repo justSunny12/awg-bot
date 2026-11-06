@@ -398,10 +398,15 @@ def lab_rt_reconcile(svc) -> None:
     from awgbot.common import config
     from awgbot.infra import routing
     svc.reconcile_routing()
-    for cid in svc.db.routing_allowed_client_ids(config.ADMIN_ID):
-        for addr in (os.environ.get("LAB_RF_SET") or "").split(","):
-            if addr.strip():
-                subprocess.run(["ipset", "add", routing.user_set(cid), addr.strip(), "-exist"], capture_output=True)
+    if not svc.db.routing_allowed_client_ids(config.ADMIN_ID):
+        return
+    # адрес кладётся в общий набор так же, как это делает резолвер: `nft add element`
+    for addr in (os.environ.get("LAB_RF_SET") or "").split(","):
+        if addr.strip():
+            done = subprocess.run(["nft", "add", "element", "inet", "awg_bot_route", routing.base_set(),
+                                   "{ " + addr.strip() + " }"], capture_output=True, text=True)
+            if done.returncode != 0:
+                print(f"lab: адрес {addr.strip()} не лёг в набор транзита: {done.stderr.strip()}", flush=True)
 
 
 async def lab_rt_job(svc, bot) -> None:

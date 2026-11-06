@@ -247,6 +247,8 @@ rt_cleanup() {
     for n in A B; do                                         # таблицы, правила, наборы и цепочка РФ-доступа узла
         ip netns exec "lab-$n" nft delete table inet awg_bot_guard 2>/dev/null
         ip netns exec "lab-$n" nft delete table inet awg_bot_acct 2>/dev/null
+        ip netns exec "lab-$n" nft delete table inet awg_bot_route 2>/dev/null
+        ip netns exec "lab-$n" nft delete table inet awg_bot_drop 2>/dev/null
         while ip netns exec "lab-$n" ip rule del pref 151 2>/dev/null; do :; done
         ip netns exec "lab-$n" ip rule show | awk -F: '/fwmark/{print $1}' | while read -r p; do
             ip netns exec "lab-$n" ip rule del pref "$p" 2>/dev/null; done

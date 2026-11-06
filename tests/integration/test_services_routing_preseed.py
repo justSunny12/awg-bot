@@ -84,7 +84,7 @@ def test_asks_the_bot_resolver_for_each_new_domain_in_order(
 
 def test_preseed_asks_after_the_resolver_got_the_new_lines(
         services, make_active_client, fake_routing, dnsmasq, monkeypatch):
-    """Спрашивать имеет смысл только dnsmasq с новой строкой ipset=: запрос
+    """Спрашивать имеет смысл только dnsmasq с новой строкой nftset=: запрос
     к нему — после записи конфига реконсиляцией."""
     seen = []
 
@@ -95,11 +95,11 @@ def test_preseed_asks_after_the_resolver_got_the_new_lines(
     monkeypatch.setattr(dns, "query", query)
     c = make_active_client()
     services.routing_add_domains(c.id, "bank.com")
-    assert seen and f"ipset=/bank.com/{routing.user_set(c.id)}" in seen[0]
+    assert seen and f"nftset=/bank.com/{routing.set_ref(routing.user_set(c.id))}" in seen[0], seen
 
 
 def test_the_bot_does_not_write_into_the_set(services, make_active_client, fake_routing, dnsmasq):
-    """Адреса в набор кладёт dnsmasq по своей строке ipset=, как от запроса
+    """Адреса в набор кладёт dnsmasq по своей строке nftset=, как от запроса
     устройства, — бот ничего не дописывает: ответ есть, а набор, который
     «dnsmasq» в этой подмене не наполняет, пуст."""
     dnsmasq.answers = {"bank.com": [_a("bank.com", "203.0.113.7"), _a("bank.com", "203.0.113.8")]}
