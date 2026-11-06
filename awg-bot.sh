@@ -415,6 +415,16 @@ yaml_get() {  # yaml_get FILE KEY → печатает значение (сни�
     line="${line#\"}"; line="${line%\"}"     # снять кавычки
     printf '%s' "$line"
 }
+yaml_get_in() {  # yaml_get_in FILE SECTION KEY → значение ключа из раздела верхнего уровня (кавычки любые, хвостовой # срезан)
+    # yaml_get берёт первую строку с ключом во всём файле; где одно имя есть в двух
+    # разделах (conf_dir у awg и у gateway), нужен раздел
+    awk -v sec="$2" -v key="$3" '
+        /^[^[:space:]#]/ { inside = ($0 ~ ("^" sec ":")) ; next }
+        inside && $0 ~ ("^[[:space:]]+" key ":") {
+            sub(/^[^:]*:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); sub(/[[:space:]]+$/, "")
+            gsub(/^["\047]|["\047]$/, ""); printf "%s", $0; exit
+        }' "$1" 2>/dev/null || true
+}
 env_get() { [[ -f "$ENV_FILE" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$ENV_FILE" | head -n1 || true; }
 env_set() {  # env_set KEY VALUE (сохраняет прочие строки/комментарии)
     local key="$1" val="$2" tmp; mkdir -p "$ETC_DIR"; touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
@@ -589,6 +599,9 @@ install_unit() {
     # Откат на версию без core оставляет этот юнит на диске, а та версия на
     # «python -m awgbot core» подняла бы второго бота: запуск проверяет, что
     # core в коде есть, и без него выходит кодом 78 — без отказа и повторов.
+    # каталог конфигов AWG — тот же, что у бота (app.yaml: awg.conf_dir; у шлюза есть свой
+    # gateway.conf_dir — это другой каталог, поэтому читается именно раздел awg)
+    local awg_dir; awg_dir="$(yaml_get_in "$CONF_DIR/app.yaml" awg conf_dir)"; awg_dir="${awg_dir:-/etc/amnezia/amneziawg}"
     cat > "$CORE_UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: host core
@@ -602,6 +615,7 @@ WorkingDirectory=$INSTALL_DIR
 Environment=AWG_CORE_SOCK=/run/$CORE_SERVICE/core.sock
 Environment=AWG_CORE_STATE=$CORE_STATE_DIR
 Environment=AWG_CORE_SCRIPTS=$INSTALL_DIR/install/
+Environment=AWG_CORE_AWG_DIR=$awg_dir
 RuntimeDirectory=$CORE_SERVICE
 RuntimeDirectoryMode=0750
 StateDirectory=$CORE_SERVICE

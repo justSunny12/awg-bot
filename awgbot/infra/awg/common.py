@@ -57,6 +57,17 @@ class AwgError(Exception):
 # Валидация значений, попадающих в shell/конфиг
 # ─────────────────────────────────────────────────────────────────────────────
 
+def refused(what: str, e: Exception) -> AwgError:
+    """Отказ core — прежним исключением слоя: имя отказа и его причина словом."""
+    name = getattr(e, "name", type(e).__name__)
+    data = getattr(e, "data", {})
+    why, cmd, tail = data.get("why"), data.get("cmd"), data.get("tail")
+    text = f"{what}: core отказал ({name}{', ' + str(why) if why else ''})"
+    if cmd:                                       # отказала программа хоста — её имя и хвост вывода
+        text += f" — {cmd}" + (f": {tail}" if tail else "")
+    return AwgError(text)
+
+
 _RE_PUBKEY = re.compile(r"^[A-Za-z0-9+/]{43}=$")          # base64 32 байта
 _RE_IP = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 

@@ -1,5 +1,10 @@
-"""peers.py — часть пакета awg (см. __init__): применение конфига (syncconf),
-бэкап/откат conf, добавление и удаление пира."""
+"""peers.py — часть пакета awg (см. __init__): добавление и удаление пира.
+
+Пиров в конфиг интерфейса и в ядро кладёт core (`core/iface`): он один правит
+файл и приводит к нему ядро, а закрытый ключ интерфейса за его пределы не
+выходит. Гостевой экземпляр (`config.GUEST`) к core хоста не ходит и делает
+это сам, прежним путём (`iface_zone.py`); его же — применение конфига и
+копия рядом (`apply_config`, `_backup_conf`, `_restore_conf`)."""
 from __future__ import annotations
 
 from typing import Optional
@@ -7,7 +12,12 @@ from typing import Optional
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
-from .common import AwgError
+from awgbot.core.iface.model import Peer
+from awgbot.infra import coreclient
+from awgbot.proto.errors import RemoteError
+
+from . import iface_zone as zone
+from .common import refused
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -47,60 +57,39 @@ def _restore_conf(iface: Optional[str] = None) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Добавление / удаление пира (awg0.conf + syncconf, с откатом на .bak)
+# Добавление / удаление пира
 # ─────────────────────────────────────────────────────────────────────────────
 
 def add_peer(public_key: str, psk: str, ip: str, iface: Optional[str] = None) -> None:
-    """Добавляет [Peer] в conf интерфейса и применяет. Идемпотентно (если pubkey
-    уже есть — не дублирует). При ошибке применения восстанавливает .bak и
-    поднимает AwgError — сервер остаётся консистентным, откат БД делает services."""
+    """Пир — в конфиг интерфейса и в ядро, без перезапуска интерфейса.
+    Идемпотентно (ключ уже записан — ничего не меняется). Ядро не приняло —
+    core возвращает прежний конфиг, здесь AwgError: сервер остаётся
+    согласованным, откат базы делает services."""
+    if config.GUEST:
+        return zone.add_peer(public_key, psk, ip, iface)
     pkg._validate_key(public_key)
     pkg._validate_key(psk)
     pkg._validate_ip(ip)
-    path = pkg.conf_path(iface)
-
-    with pkg.mutation_lock:
-        conf = pkg.read_file(path)
-        header, peers = pkg._split_conf(conf)
-        if any(p["pubkey"] == public_key for p in peers):
-            return                                # уже есть — нечего делать
-        peers.append(pkg._peer_block(public_key, psk, ip))
-        new_conf = pkg._build_conf(header, peers)
-
-        with pkg.writing():
-            pkg._backup_conf(iface)
-            pkg.write_file(path, new_conf)
-            try:
-                pkg.apply_config(iface)
-            except AwgError:
-                pkg._restore_conf(iface)
-                pkg.apply_config(iface)               # вернуть демон к прежнему состоянию
-                raise
+    name = pkg.iface_of(iface)
+    with pkg.mutation_lock, pkg.writing():            # файл правит core, но для вотчдога это наша запись
+        try:
+            coreclient.iface().peer_put(name, Peer(public_key, psk, (f"{ip}/32",)))
+        except RemoteError as e:
+            raise refused(f"добавление пира на {name}", e) from None
 
 
 def remove_peer(public_key: str, iface: Optional[str] = None) -> None:
-    """Убирает [Peer] с данным pubkey и применяет. Идемпотентно. Откат как в
-    add_peer.
+    """Пир — из конфига интерфейса и из ядра. Идемпотентно.
 
     Интерфейс здесь не формальность: во время переезда старый пир живёт в conf
     СТАРОГО интерфейса, и удаление по дефолтному пути оставило бы его работать —
     призрачный доступ у устройства, которое человек считает удалённым."""
+    if config.GUEST:
+        return zone.remove_peer(public_key, iface)
     pkg._validate_key(public_key)
-    path = pkg.conf_path(iface)
-    with pkg.mutation_lock:
-        conf = pkg.read_file(path)
-        header, peers = pkg._split_conf(conf)
-        new_peers = [p for p in peers if p["pubkey"] != public_key]
-        if len(new_peers) == len(peers):
-            return                                # не было — нечего делать
-        new_conf = pkg._build_conf(header, new_peers)
-
-        with pkg.writing():
-            pkg._backup_conf(iface)
-            pkg.write_file(path, new_conf)
-            try:
-                pkg.apply_config(iface)
-            except AwgError:
-                pkg._restore_conf(iface)
-                pkg.apply_config(iface)
-                raise
+    name = pkg.iface_of(iface)
+    with pkg.mutation_lock, pkg.writing():
+        try:
+            coreclient.iface().peer_del(name, public_key)
+        except RemoteError as e:
+            raise refused(f"удаление пира с {name}", e) from None

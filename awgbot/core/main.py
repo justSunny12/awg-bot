@@ -5,6 +5,7 @@
     AWG_CORE_SOCK       сокет команд                 /run/awg-core/core.sock
     AWG_CORE_STATE      каталог состояния core       /var/lib/awg-core
     AWG_CORE_SCRIPTS    каталог скриптов поставки    /opt/awg-bot/install/
+    AWG_CORE_AWG_DIR    каталог конфигов AWG         /etc/amnezia/amneziawg
     AWG_CORE_AGENT_UID  пользователь агента          0 (пока прежний процесс работает от root)
     AWG_CORE_SOCK_GID   группа файла сокета          группа процесса
 
@@ -43,6 +44,7 @@ class Settings:
     sock: str
     state: Path
     scripts: str
+    awg_dir: str
     agent_uid: int
     sock_gid: int | None
 
@@ -69,6 +71,7 @@ def settings(env: Mapping[str, str]) -> Settings:
     return Settings(sock=path("AWG_CORE_SOCK", "/run/awg-core/core.sock"),
                     state=Path(path("AWG_CORE_STATE", "/var/lib/awg-core")),
                     scripts=scripts if scripts.endswith("/") else scripts + "/",
+                    awg_dir=path("AWG_CORE_AWG_DIR", "/etc/amnezia/amneziawg"),
                     agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID", None))
 
 
@@ -77,7 +80,7 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
     desired = Desired(conf.state / "desired")
     desired.open()
-    core = server.build(LinuxHost(scripts=(conf.scripts,)), desired)
+    core = server.build(LinuxHost(scripts=(conf.scripts,)), desired, awg_dir=conf.awg_dir)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет

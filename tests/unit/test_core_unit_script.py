@@ -71,10 +71,11 @@ class _Units:
     журнал (enable можно уронить)."""
 
     def __init__(self, tmp: Path, script: str, *, role: str = "client", enable_fails: bool = False,
-                 inst: Path | None = None):
+                 inst: Path | None = None, app: str | None = None):
         self.tmp = tmp
         conf = tmp / "conf"; conf.mkdir(exist_ok=True)
-        (conf / "app.yaml").write_text(f'role: "{role}"\nawg:\n  interface: "awg0"\n', encoding="utf-8")
+        (conf / "app.yaml").write_text(app if app is not None else f'role: "{role}"\nawg:\n  interface: "awg0"\n',
+                                       encoding="utf-8")
         self.bot = tmp / "awg-bot.service"
         self.log = tmp / "systemctl.log"
         self.inst = inst or Path("/opt/awg-bot")
@@ -87,7 +88,7 @@ class _Units:
             f'INSTALL_DIR="{self.inst}"; ENV_FILE="/etc/awg-bot/env"; DATA_DIR="/var/lib/awg-bot"',
             'log() { :; }; warn() { echo "WARN $*" >&2; }',
             f'systemctl() {{ echo "systemctl $*" >> "{self.log}"; {fail}return 0; }}',
-            _func(script, "yaml_get"), _func(script, "install_unit"), "install_unit",
+            _func(script, "yaml_get"), _func(script, "yaml_get_in"), _func(script, "install_unit"), "install_unit",
         ])
         self.run = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, errors="replace",
                                   timeout=30)
@@ -141,6 +142,40 @@ def test_the_core_unit_restarts_always_and_has_its_runtime_and_state_dirs(units)
     assert env["AWG_CORE_STATE"] == f"/var/lib/{CORE}" == core_value("CORE_STATE_DIR"), env
     assert env["AWG_CORE_SCRIPTS"] == "/opt/awg-bot/install/", env
     assert v("User") == ["root"] and v("WorkingDirectory") == ["/opt/awg-bot"]
+
+
+def _awg_dir(units):
+    return [e.split("=", 1)[1] for e in units.values("core", "Environment") if e.startswith("AWG_CORE_AWG_DIR=")]
+
+
+def test_the_core_unit_names_the_default_awg_dir_without_the_key(units):
+    """Каталога конфигов AWG в app.yaml нет — у core умолчание, то же, что у бота."""
+    assert _awg_dir(units) == ["/etc/amnezia/amneziawg"], units.text("core")
+
+
+@pytest.mark.parametrize("line", ['  conf_dir: "/srv/awg"   # каталог awg-quick', "  conf_dir: /srv/awg",
+                                  "  conf_dir: '/srv/awg'"])
+def test_the_core_unit_takes_the_awg_dir_from_app_yaml(tmp_path, script, line):
+    """Core правит конфиги в том же каталоге, что читает бот (`awg.conf_dir`):
+    разойдись они — core менял бы пиров в файле, которого бот не видит. Любая
+    запись строки, которую yaml бота понимает как путь, — тот же путь у core
+    (значение не путём core отвергает и не стартует вовсе)."""
+    app = f'role: "client"\nawg:\n  interface: "awg0"\n{line}\n'
+    u = _Units(tmp_path, script, app=app)
+    assert u.run.returncode == 0, u.run.stderr
+    assert _awg_dir(u) == ["/srv/awg"], f"{line!r}: {_awg_dir(u)} — бот прочтёт /srv/awg"
+
+
+def test_the_awg_dir_of_the_gateway_section_is_not_taken_for_the_awg_one(tmp_path, script):
+    """Каталог core — `awg.conf_dir`, как у бота (config.AWG_DIR). Ключ с тем же
+    именем в разделе `gateway` (каталог линка шлюза) — не он: при
+    `awg.conf_dir` по умолчанию бот читает /etc/amnezia/amneziawg, и core обязан
+    читать там же."""
+    app = ('role: "gateway"\nawg:\n  interface: "awg0"\n'
+           'gateway:\n  link_interface: "awglink"\n  conf_dir: "/srv/gw"\n')
+    u = _Units(tmp_path, script, app=app)
+    assert u.run.returncode == 0, u.run.stderr
+    assert _awg_dir(u) == ["/etc/amnezia/amneziawg"], f"core взял каталог раздела gateway: {_awg_dir(u)}"
 
 
 def test_the_core_unit_runs_the_update_guard_first_and_78_is_a_quiet_stop(units):

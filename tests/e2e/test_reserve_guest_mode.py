@@ -324,7 +324,7 @@ class _Cmds:
         monkeypatch.setattr(awg, "_run", lambda cmd, **kw: self.calls.append(list(cmd)), raising=False)
 
 
-def test_restarting_the_clone_in_the_zone_never_calls_awg_quick(monkeypatch):
+def test_restarting_the_clone_in_the_zone_never_calls_awg_quick(monkeypatch, core_inproc):
     from awgbot.infra import awg
     cmds = _Cmds(monkeypatch)
     monkeypatch.setattr(config, "GUEST", True)
@@ -333,11 +333,18 @@ def test_restarting_the_clone_in_the_zone_never_calls_awg_quick(monkeypatch):
     assert not any(c[0] == "awg-quick" for c in cmds.calls), cmds.calls
     assert cmds.calls == [["ip", "link", "set", "awg0", "down"], ["awg", "setconf", "awg0", config.CONF_PATH],
                           ["ip", "link", "set", "awg0", "up"]], "вниз, конфиг, вверх — в этом порядке"
+    assert core_inproc.calls == [], f"клон в зоне перезапускал интерфейс хоста через core: {core_inproc.calls}"
 
 
-def test_restarting_on_the_main_still_goes_through_awg_quick(monkeypatch):
+def test_restarting_on_the_main_still_goes_through_awg_quick(monkeypatch, core_inproc):
+    """На основном интерфейс перезапускает core — `awg-quick down/up` по пути
+    конфига; прежний запуск программ из бота не зовётся."""
     from awgbot.infra import awg
     cmds = _Cmds(monkeypatch)
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
+    path = core_inproc.awg().put("awg0", "[Interface]\nPrivateKey = " + "A" * 43 + "=\n").path("awg0")
     awg.restart_server()
-    assert cmds.calls == [["awg-quick", "down", "awg0"], ["awg-quick", "up", "awg0"]]
+    assert cmds.calls == [], f"бот сам запускал программы: {cmds.calls}"
+    assert core_inproc.calls == ["iface.restart"], core_inproc.calls
+    assert core_inproc.host.commands() == [("awg-quick", "down", path), ("awg-quick", "up", path)], \
+        core_inproc.host.commands()

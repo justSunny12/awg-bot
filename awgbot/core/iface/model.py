@@ -4,7 +4,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from awgbot.proto.types import Max, Net4, WgKey
+from awgbot.proto.types import Max, Net4, Port, WgKey
+
+PEER_NETS = 16                           # разрешённых адресов у одного пира
+OPT_VALUE = 8192                         # знаков в значении параметра протокола (`I1` — длинная строка байтов)
 
 
 @dataclass(frozen=True)
@@ -17,3 +20,34 @@ class PeerState:
     rx: int                                        # байт принято от пира
     tx: int                                        # байт отправлено пиру
     keepalive: int | None                          # период поддержания связи, с; выключен — нет
+
+
+@dataclass(frozen=True)
+class Peer:
+    """Пир, которого кладут в конфиг интерфейса."""
+    pub: WgKey
+    psk: WgKey | None                              # общий ключ пира; нет — без него
+    ips: Annotated[tuple[Net4, ...], Max(PEER_NETS)]
+
+
+@dataclass(frozen=True)
+class ConfPeer:
+    """Пир из конфига интерфейса — без ключей связи."""
+    pub: WgKey
+    ips: tuple[Net4, ...]
+
+
+@dataclass(frozen=True)
+class Opt:
+    """Параметр протокола интерфейса (`Jc`, `H1`, `I1`…) как в его конфиге."""
+    key: Annotated[str, Max(32)]
+    value: Annotated[str, Max(OPT_VALUE)]
+
+
+@dataclass(frozen=True)
+class Params:
+    """Что нужно конфигам устройств от интерфейса. Открытый ключ выведен из
+    закрытого; закрытый core наружу не отдаёт."""
+    pub: WgKey
+    port: Port | None                              # порт приёма; в конфиге не задан — нет
+    opts: tuple[Opt, ...]                          # параметры протокола, заданные в конфиге (пустое значение — тоже)

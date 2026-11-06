@@ -3,8 +3,8 @@
 сторона линии `a`), у «Alpha» три шлюза: слоты 1 и 2 с агентом `quo1`, слот 3 —
 прежний (без `quo1`).
 
-`AwgHost` — конфиг интерфейса AWG файлом во временном каталоге: настоящие
-`add_peer`/`remove_peer` и запись второго адреса (infra/awg/peers, addrs)
+`AwgHost` — конфиг интерфейса AWG файлом подставного хоста core: настоящие
+`add_peer`/`remove_peer` (через core) и запись второго адреса (infra/awg/addrs)
 правят его, `ip` и `apply_config` — журналом. `ProbeHost` — скрипт зондов
 (infra/quoprobe) моделью: какие интерфейсы стоят, что ушло в `--up`.
 `Clock` — модельные часы модулей кворума (monotonic одно число).
@@ -41,17 +41,20 @@ AWG0 = (f"[Interface]\nPrivateKey = {SRV_PRIV}\nAddress = 10.8.1.1/24\nListenPor
 
 
 class AwgHost:
-    def __init__(self, monkeypatch, tmp_path: Path, text: str = AWG0):
-        self.path = tmp_path / "awg0.conf"
-        self.path.write_text(text, encoding="utf-8")
-        self.ip: list[list[str]] = []
-        self.applied = 0
-        self.backups = 0
+    """Конфиг awg0 — файлом подставного хоста core (`core_inproc`): пиров правит
+    core (настоящие add_peer/remove_peer через него), второй адрес и чтение
+    конфига доменом — прежним кодом через `awg.read_file`/`awg.write_file`, но в
+    те же файлы. `applied` — сколько раз ядро приводили к конфигу (syncconf
+    core и прежний apply_config)."""
+
+    def __init__(self, monkeypatch, tmp_path: Path, core, text: str = AWG0):
         monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
         monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
-        monkeypatch.setattr(config, "CONF_PATH", str(self.path))
-        monkeypatch.setattr(awg, "read_file", lambda p: Path(p).read_text(encoding="utf-8"))
-        monkeypatch.setattr(awg, "write_file", lambda p, c: Path(p).write_text(c, encoding="utf-8"))
+        monkeypatch.setattr(config, "CONF_PATH", str(tmp_path / "awg0.conf"))
+        self.awg = core.awg().put("awg0", text).bind(monkeypatch)
+        self.ip: list[list[str]] = []
+        self._applied = 0
+        self.backups = 0
         monkeypatch.setattr(awg, "_backup_conf", self._backup)
         monkeypatch.setattr(awg, "apply_config", self._apply)
         from awgbot.infra.awg import peers as peersmod
@@ -69,11 +72,20 @@ class AwgHost:
         self.backups += 1
 
     def _apply(self, iface=None):
-        self.applied += 1
+        self._applied += 1
+
+    @property
+    def applied(self) -> int:
+        return self._applied + len(self.awg.synced)
 
     @property
     def text(self) -> str:
-        return self.path.read_text(encoding="utf-8")
+        return self.awg.text("awg0")
+
+    @text.setter
+    def text(self, value: str) -> None:
+        """Правка конфига мимо бота (руками на хосте)."""
+        self.awg.put("awg0", value, up=False)
 
     def peers(self) -> dict[str, list[str]]:
         """Открытый ключ → значения AllowedIPs."""
@@ -138,7 +150,7 @@ def add_gateways(services, make_active_client, caps: dict[int, str], tg_id: int 
 
 
 @pytest.fixture()
-def quo(services, rsv, make_active_client, monkeypatch, tmp_path):
+def quo(services, rsv, make_active_client, monkeypatch, tmp_path, core_inproc):
     """«Alpha» (линия a) в паре с «Beta» 4.2.0 (quo1), шлюзы: 1 и 2 — quo1, 3 — прежний."""
     from awgbot.domain.services.reserve import compat
     from awgbot.domain.services.reserve.quorum import leader as leadermod
@@ -150,7 +162,7 @@ def quo(services, rsv, make_active_client, monkeypatch, tmp_path):
     add_gateways(services, make_active_client, {1: "cfg1,rsv1,quo1", 2: "cfg1,rsv1,quo1", 3: "cfg1,rsv1"})
     monkeypatch.setattr(services, "reserve_own_ip", lambda: OWN_IP)
     monkeypatch.setattr(services, "reserve_peer_ip", lambda: PEER_IP)
-    services.awg_host = AwgHost(monkeypatch, tmp_path / "awg")
+    services.awg_host = AwgHost(monkeypatch, tmp_path / "awg", core_inproc)
     services.probe_host = ProbeHost(monkeypatch)
     clock = Clock()
     ns = types.SimpleNamespace(monotonic=clock.monotonic, time=clock.time)

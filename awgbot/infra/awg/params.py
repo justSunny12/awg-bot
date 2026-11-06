@@ -10,7 +10,10 @@ from typing import Optional
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
-from .common import AwgError
+from awgbot.infra import coreclient
+from awgbot.proto.errors import RemoteError
+
+from .common import AwgError, refused
 from .parsers import _OBFUSCATION_KEYS
 
 
@@ -65,44 +68,34 @@ def invalidate_server_params(iface: Optional[str] = None) -> None:
 def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict:
     """Всё, что нужно генератору конфигов: обфускация + ListenPort, серверный
     pubkey, общий psk. Читается ЖИВЫМ с сервера, но кэшируется ПО ИНТЕРФЕЙСУ:
-    один exec на TTL/инвалидацию вместо нескольких на каждую генерацию.
+    один вызов на TTL/инвалидацию вместо нескольких на каждую генерацию.
 
     Интерфейс обязателен по смыслу, хоть и необязателен по сигнатуре: параметры
     у каждого свои, и выдать конфиг нового пира со старым портом и старым
     серверным ключом — значит выдать нерабочий конфиг, который выглядит рабочим.
 
-    Публичный ключ ВЫВОДИТСЯ из приватного, а не читается из файла рядом.
-    Раньше его брали из wireguard_server_public_key.key — файла, который
-    живёт своей жизнью. Файл и конфиг могут разойтись: смена
-    серверного ключа без правки файла разослала бы всем конфиги с ЧУЖИМ
-    публичным ключом, и заметили бы это только при первом переподключении.
-    Вывод из PrivateKey исключает расхождение по построению."""
+    Параметры интерфейса отдаёт core. Публичный ключ он ВЫВОДИТ из закрытого, а
+    не читает из файла рядом: файл и конфиг могли бы разойтись, и всем ушли бы
+    конфиги с чужим публичным ключом. Сам закрытый ключ сюда не приходит."""
+    if config.GUEST:
+        return zone.read_server_params(force, iface)
     name = pkg.iface_of(iface)
-    path = pkg.conf_path(name)
     with _params_lock:
         cached = _params_cache.get(name)
         if (not force and cached is not None
                 and _time.time() - _params_cached_at.get(name, 0.0) < PARAMS_TTL_SECONDS):
             return dict(cached)
-
-    # Один exec на оба файла (вместо двух cat). PSK общий на сервер, а не на
-    # интерфейс: пиры создаёт бот, и ключ у них один.
-    script = (f'cat "{path}"; printf \'%s\' \'{_SEP}\'; '
-              f'cat "{config.PSK_PATH}"')
-    out = pkg._exec_sh(script).stdout.decode(errors="replace")
-    parts = out.split(_SEP)
-    if len(parts) != 2:
-        raise AwgError("Не удалось прочитать серверные параметры (формат ответа)")
-    conf, psk = parts
-    priv = pkg._extract_param(conf, "PrivateKey")
-    if not priv:
-        raise AwgError(f"В {path} нет PrivateKey — публичный ключ не вывести")
-    params = pkg.parse_interface_params(conf)
+    try:
+        got = coreclient.iface().params(name)
+    except RemoteError as e:
+        raise refused(f"параметры интерфейса {name}", e) from None
+    opts = {o.key: o.value for o in got.opts}
+    # PSK общий на сервер, а не на интерфейс: пиры создаёт бот, и ключ у них один
     result = {
-        "obfuscation": {k: params.get(k, "") for k in _OBFUSCATION_KEYS},
-        "listen_port": int(params.get("ListenPort", config.SERVER_PORT)),
-        "server_pubkey": pkg.pubkey_of(priv),
-        "psk": psk.strip(),
+        "obfuscation": {k: opts.get(k, "") for k in _OBFUSCATION_KEYS},
+        "listen_port": int(got.port or config.SERVER_PORT),
+        "server_pubkey": got.pub,
+        "psk": pkg.read_file(config.PSK_PATH).strip(),
     }
     with _params_lock:
         _params_cache[name] = dict(result)
@@ -113,7 +106,14 @@ def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict
 def read_occupied_ips(iface: Optional[str] = None) -> set[str]:
     """Занятые IP из живого conf (для аллокатора). У каждого интерфейса своя
     подсеть, поэтому и занятость своя."""
-    return pkg.parse_occupied_ips(pkg.read_file(pkg.conf_path(iface)))
+    if config.GUEST:
+        return zone.read_occupied_ips(iface)
+    name = pkg.iface_of(iface)
+    try:
+        found = coreclient.iface().conf_peers(name)
+    except RemoteError as e:
+        raise refused(f"пиры конфига {name}", e) from None
+    return {net.split("/")[0] for peer in found for net in peer.ips}
 
 
 def detect_topology() -> dict:
@@ -175,3 +175,6 @@ def pubkey_of(private_key: str) -> str:
     return pkg._exec_i(
         ["awg", "pubkey"], input_data=(private_key.strip() + "\n").encode()
     ).stdout.decode().strip()
+
+
+from . import iface_zone as zone  # noqa: E402 — прежний путь гостя берёт отсюда кэш параметров

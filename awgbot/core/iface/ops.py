@@ -1,21 +1,149 @@
-"""ops.py — исполнение команд модуля iface на хосте."""
+"""ops.py — исполнение команд модуля iface на хосте.
+
+Конфиг интерфейса — файл `<каталог AWG>/<интерфейс>.conf`. Его закрытый ключ
+за пределы core не выходит: наружу — открытый, выведенный из него; программам
+он идёт вводом, а не файлом и не аргументом; вывод программы в отказе —
+без ключей.
+
+Правка пиров: новый текст пишется подменой файла (прежний — рядом, `.bak`), и
+ядро приводится к нему без перезапуска интерфейса — живые соединения не
+рвутся. Ядро не приняло — прежний текст на месте и в ядре, отказ.
+"""
 from __future__ import annotations
 
+import logging
+import threading
 from typing import Final
 
 from awgbot.common import timeouts
-from awgbot.core.iface import dump
-from awgbot.core.iface.model import PeerState
-from awgbot.core.os.host import Host
-from awgbot.proto.types import IfName
+from awgbot.core.iface import conf, dump
+from awgbot.core.iface.model import OPT_VALUE, ConfPeer, Opt, Params, Peer, PeerState
+from awgbot.core.os.host import Done, Host, tail
+from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.types import IfName, Port, WgKey
+
+log = logging.getLogger("awgbot.core")
 
 # программе — меньше, чем классу операции: отказ программы должен успеть уйти ответом
 READ_S: Final = timeouts.LOCAL_READ - 1.0
+# правка пира в худшем случае — четыре запуска: разбор и приведение ядра, затем то же при откате; вместе они
+# обязаны быть заметно короче класса «применение», иначе отказ не успеет уйти ответом
+STRIP_S: Final = READ_S
+SYNC_S: Final = timeouts.LOCAL_APPLY / 5
+QUICK_S: Final = timeouts.LOCAL_SCRIPT / 2 - 5.0  # вниз и вверх — в класс «скрипт»
+AWG_DIR: Final = "/etc/amnezia/amneziawg"
+_ANY: Final = frozenset(range(256))               # код возврата разбираем сами: вывод программы — с ключом
 
 
 class Iface:
-    def __init__(self, host: Host) -> None:
+    def __init__(self, host: Host, awg_dir: str = AWG_DIR) -> None:
         self._host: Final = host
+        self._dir: Final = awg_dir.rstrip("/")
+        self._locks: dict[str, threading.Lock] = {}
+        self._guard: Final = threading.Lock()
 
+    # ── чтение ───────────────────────────────────────────────────────────────
     def show(self, iface: IfName) -> tuple[PeerState, ...]:
         return dump.parse(self._host.run(["awg", "show", iface, "dump"], timeout=READ_S).out)
+
+    def params(self, iface: IfName) -> Params:
+        text = self._read(iface)
+        private = conf.param(text, "PrivateKey", commented=False)
+        if not private:
+            raise ApiError("failed", {"why": "no_private_key"})
+        pub = self._secret(["awg", "pubkey"], READ_S, (private + "\n").encode()).out.strip()
+        if not conf.is_key(pub):
+            raise ApiError("failed", {"cmd": "awg", "why": "output"})
+        port = conf.param(text, "ListenPort", commented=False)
+        opts = tuple(Opt(key, value) for key in conf.OBF_KEYS if (value := conf.param(text, key)) is not None)
+        if any(len(o.value) > OPT_VALUE for o in opts):
+            # обрезанный параметр дал бы конфиг устройства, который молча не подключается
+            raise ApiError("limit", {"why": "opt_value", "max": OPT_VALUE})
+        return Params(WgKey(pub), Port(int(port)) if port and port.isdigit() and 0 < int(port) < 65536 else None, opts)
+
+    def conf_peers(self, iface: IfName) -> tuple[ConfPeer, ...]:
+        return conf.peers_of(conf.split(self._read(iface))[1])
+
+    # ── правка пиров ─────────────────────────────────────────────────────────
+    def peer_put(self, iface: IfName, peer: Peer) -> bool:
+        with self._lock(iface):
+            text = self._read(iface)
+            header, blocks = conf.split(text)
+            if any(b.pub == peer.pub for b in blocks):
+                return False
+            self._swap(iface, text, conf.build(header, [*blocks, conf.block_of(peer)]))
+            return True
+
+    def peer_del(self, iface: IfName, pub: WgKey) -> bool:
+        with self._lock(iface):
+            text = self._read(iface)
+            header, blocks = conf.split(text)
+            kept = [b for b in blocks if b.pub != pub]
+            if len(kept) == len(blocks):
+                return False
+            self._swap(iface, text, conf.build(header, kept))
+            return True
+
+    def restart(self, iface: IfName) -> None:
+        with self._lock(iface):
+            path = self._path(iface)
+            self._read(iface)                                    # конфига нет — отказ раньше, чем интерфейс уйдёт вниз
+            # вниз может честно не сработать (интерфейса нет) — это не повод не поднимать его
+            self._host.run(["awg-quick", "down", path], timeout=QUICK_S, ok=_ANY)
+            self._secret(["awg-quick", "up", path], QUICK_S)
+
+    # ── хост ─────────────────────────────────────────────────────────────────
+    def _lock(self, iface: str) -> threading.Lock:
+        with self._guard:
+            return self._locks.setdefault(iface, threading.Lock())
+
+    def _path(self, iface: str) -> str:
+        return f"{self._dir}/{iface}.conf"
+
+    def _read(self, iface: str) -> str:
+        try:
+            return self._host.read(self._path(iface)).decode("utf-8", "surrogateescape")
+        except FileNotFoundError:
+            raise invalid("iface", "unknown") from None
+        except OSError:
+            raise ApiError("failed", {"why": "read"}) from None
+
+    def _swap(self, iface: str, old: str, new: str) -> None:
+        """Новый текст — в файл и в ядро; ядро отказало — прежний на месте."""
+        path = self._path(iface)
+        before = old.encode("utf-8", "surrogateescape")
+        self._host.write(path + ".bak", before, mode=0o600)
+        self._host.write(path, new.encode("utf-8", "surrogateescape"), mode=0o600)
+        try:
+            self._sync(iface, path)
+        except ApiError:
+            self._host.write(path, before, mode=0o600)
+            try:
+                self._sync(iface, path)                          # ядро — к прежнему конфигу
+            except ApiError as again:
+                log.error("интерфейс %s: прежний конфиг возвращён в файл, но не в ядро (%s %r)",
+                          iface, again.name, again.data)
+            raise
+
+    def _sync(self, iface: str, path: str) -> None:
+        """Ядро — к конфигу, без перезапуска интерфейса. Разобранный конфиг (с
+        закрытым ключом) идёт следующей программе вводом, диска не касается."""
+        bare = self._secret(["awg-quick", "strip", path], STRIP_S)
+        self._secret(["awg", "syncconf", iface, "/dev/stdin"], SYNC_S, bare.out.encode("utf-8", "surrogateescape"))
+
+    def _secret(self, argv: list[str], timeout: float, stdin: bytes | None = None) -> Done:
+        """Запуск программы, которая работает с ключами: в отказ идёт только её
+        вывод ошибок, и тот — без ключей (строку, которую программа не разобрала
+        и напечатала, она могла взять из конфига). Ключи вычищаются из вывода
+        целиком, до обрезки хвоста."""
+        try:
+            done = self._host.run(argv, timeout=timeout, stdin=stdin, ok=_ANY)
+        except ApiError as e:
+            if "tail" not in e.data:
+                raise
+            # хвост собрал сам хост (программа не уложилась в срок): в нём может быть её обычный вывод, и
+            # обрезан он где придётся — хоть посреди ключа, а кусок ключа уже не узнать. Отказ — без хвоста
+            raise ApiError(e.name, {k: v for k, v in e.data.items() if k != "tail"}) from None
+        if done.code != 0:
+            raise ApiError("failed", {"cmd": argv[0], "code": done.code, "tail": tail(conf.scrub(done.err))})
+        return done

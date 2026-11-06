@@ -21,7 +21,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.ops import Fw
 from awgbot.core.iface import api as iface_api
-from awgbot.core.iface.ops import Iface
+from awgbot.core.iface.ops import AWG_DIR, Iface
 from awgbot.core.os.host import Host
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
@@ -42,11 +42,12 @@ class Core:
     check: Callable[[], None]            # такт: хост разошёлся с принятым — вернуть
 
 
-def build(host: Host, desired: Desired) -> Core:
-    """Core над хостом и хранилищем принятого состояния: все перенесённые модули."""
+def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR) -> Core:
+    """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
+    `awg_dir` — каталог конфигов интерфейсов AWG."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired)
-    out.add("iface", iface_api.Api, Iface(host))
+    out.add("iface", iface_api.Api, Iface(host, awg_dir))
     out.add("fw", fw_api.Api, fw)
     return Core(out, fw.restore, fw.check)
 

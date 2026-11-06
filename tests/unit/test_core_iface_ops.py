@@ -1,0 +1,533 @@
+"""core/iface — параметры, пиры конфига, правка пиров и перезапуск интерфейса.
+
+Core один правит конфиг интерфейса AWG (`<каталог AWG>/<имя>.conf`) и
+приводит к нему ядро; закрытый ключ интерфейса за его пределы не выходит.
+Проверяется по журналу подставного хоста (`tests/corekit.py`: `FakeHost`,
+`Awg`): какие файлы записаны, какие программы позваны, что ушло им вводом и
+что вернулось клиенту.
+
+Цена ошибки: закрытый ключ сервера в ответе или в отказе — он уходит в журнал
+агента, в чат администратора и в отчёты; с ним любой выдаёт себя за сервер.
+Временный файл с разобранным конфигом — тот же ключ на диске. Ядро, не
+принявшее конфиг, при новом тексте в файле — следующий перезапуск поднимает
+не то, что работало, а откат, о котором никто не узнал, — пиры, которых нет.
+Правка без замка — два устройства, добавленные одновременно, и одно из них
+потеряно (человек получил конфиг, а пира на сервере нет). Неверный открытый
+ключ в параметрах — конфиги всех новых устройств не подключаются.
+"""
+from __future__ import annotations
+
+import base64
+import logging
+import threading
+import time
+
+import pytest
+
+from awgbot.common import timeouts
+from awgbot.core.iface import api as iface_api
+from awgbot.core.iface.model import ConfPeer, Opt, Peer
+from awgbot.core.iface.ops import AWG_DIR, QUICK_S, READ_S, STRIP_S, SYNC_S
+from awgbot.core.os.host import Done, tail
+from awgbot.infra.awg import parsers
+from awgbot.proto import frame, hello
+from awgbot.proto.client import remote
+from awgbot.proto.dispatch import Session
+from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.frame import Meta, Request
+from awgbot.proto.ops import kind_of, ops_of, time_ms
+from awgbot.proto.transport.inproc import InProc
+from awgbot.util import awgconf, wgkeys
+from tests.corekit import Awg, FakeHost, core_over
+
+pytestmark = pytest.mark.unit
+
+
+def _key(i):
+    return base64.b64encode(i.to_bytes(32, "big")).decode()
+
+
+PRIV = base64.b64encode(bytes(range(32))).decode()        # закрытый ключ интерфейса: наружу — никогда
+PUB = wgkeys.pubkey_of(PRIV)
+PSK = base64.b64encode(b"\xab" * 32).decode()
+K1, K2, NEW = _key(1), _key(2), _key(77)
+CONF = (f"[Interface]\nPrivateKey = {PRIV}\nAddress = 10.8.1.1/24\nListenPort = 43125\n"
+        "Jc = 4\nJmin = 10\nJmax = 50\nH1 = 100-200\nI2 =\n# I1 = <b 0xdeadbeef>\n"
+        "PostUp = iptables -A FORWARD -i %i -j ACCEPT\n"
+        f"\n[Peer]\n# чужой пир\nPublicKey = {K1}\nAllowedIPs = 10.8.1.2/32, fd00::2/128\nPersistentKeepalive = 25\n"
+        f"\n[Peer]\nPublicKey = {K2}\nPresharedKey = {PSK}\nAllowedIPs = 10.8.1.3/32\n")
+
+
+def _leaks(text):
+    """Есть ли в тексте закрытый ключ — целиком или куском от 12 знаков."""
+    body = PRIV.rstrip("=")
+    return any(body[i:i + 12] in text for i in range(len(body) - 11))
+
+
+class Env:
+    """Core над подставным хостом с интерфейсом awg0 и клиент класса `agent`."""
+
+    def __init__(self, conf=CONF, *, awg_dir=None):
+        self.host = FakeHost()
+        self.awg = Awg(self.host, awg_dir=awg_dir).put("awg0", conf)
+        self.path = self.awg.path("awg0")
+        self.core = core_over(self.host) if awg_dir is None else core_over(self.host, awg_dir=awg_dir)
+        self.stub = self.client()
+
+    def client(self, cls="agent"):
+        ip = InProc(self.core.dispatcher, client=cls, part=cls, via="core")
+        ip.hello()
+        self.ip = ip
+        return remote(iface_api.Api, "iface", ip)
+
+    def runs(self):
+        return [e for e in self.host.events if e.kind == "run"]
+
+    def writes(self):
+        return [e for e in self.host.events if e.kind == "write"]
+
+    def refusal(self, call, *args):
+        with pytest.raises(RemoteError) as ei:
+            call(*args)
+        e = ei.value
+        assert not _leaks(repr(e.data)) and not _leaks(str(e)), f"закрытый ключ в отказе: {e.data!r}"
+        return e
+
+
+@pytest.fixture
+def env():
+    return Env()
+
+
+def _want_after_put(text, pub, psk, ip):
+    header, peers = awgconf.split_conf(text)
+    return parsers._build_conf(header, [*peers, parsers._peer_block(pub, psk, ip)])
+
+
+def _want_after_del(text, pub):
+    header, peers = awgconf.split_conf(text)
+    return parsers._build_conf(header, [p for p in peers if p["pubkey"] != pub])
+
+
+# ── договор ──────────────────────────────────────────────────────────────────
+def test_reads_and_acts_and_their_time_classes():
+    """Чтения не меняют состояния, правка и перезапуск — действия; перезапуск —
+    в классе «скрипт»: вниз и вверх не укладываются в «применение»."""
+    ops = ops_of(iface_api.Api, "iface")
+    assert {n: kind_of(f) for n, f in ops.items()} == {
+        "show": "read", "params": "read", "conf_peers": "read",
+        "peer_put": "act", "peer_del": "act", "restart": "act"}
+    assert time_ms(ops["restart"]) == timeouts.CLASS_MS["script"]
+    assert time_ms(ops["peer_put"]) == time_ms(ops["peer_del"]) == timeouts.CLASS_MS["apply"]
+
+
+def test_program_deadlines_fit_inside_the_operation_class():
+    """Программе — меньше, чем операции: отказ зависшей программы должен успеть
+    уйти ответом, а не превратиться у клиента в голый `timeout`."""
+    assert 0 < READ_S < timeouts.CLASS_MS["read"] / 1000
+    assert 2 * QUICK_S < timeouts.CLASS_MS["script"] / 1000, "вниз и вверх не укладываются в класс"
+
+
+def test_worst_peer_change_still_answers_inside_its_class(env):
+    """Худший путь правки пира: разбор прошёл, ядро зависло, возврат — снова
+    разбор и снова зависшее ядро. Сумма сроков программ на этом пути обязана
+    быть меньше класса операции — иначе ответ об отказе не успевает уйти."""
+    env.host.on(("awg", "syncconf"), ApiError("failed", {"cmd": "awg", "why": "timeout", "tail": ""}))
+    env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    spent = sum(e.timeout for e in env.runs())
+    assert [e.argv[0] for e in env.runs()] == ["awg-quick", "awg", "awg-quick", "awg"], env.runs()
+    assert spent < timeouts.CLASS_MS["apply"] / 1000, \
+        f"сроки программ на худшем пути — {spent} с, класс операции — {timeouts.CLASS_MS['apply'] / 1000} с"
+
+
+# ── параметры ────────────────────────────────────────────────────────────────
+def test_params_derive_the_public_key_and_read_port_and_protocol_values(env):
+    got = env.stub.params("awg0")
+    assert got.pub == PUB, "открытый ключ не выведен из закрытого"
+    assert got.port == 43125
+    assert got.opts == (Opt("Jc", "4"), Opt("Jmin", "10"), Opt("Jmax", "50"), Opt("H1", "100-200"),
+                        Opt("I1", "<b 0xdeadbeef>"), Opt("I2", "")), got.opts
+    assert not _leaks(repr(got)), "закрытый ключ в ответе"
+
+
+def test_private_key_goes_to_awg_pubkey_as_input_only(env):
+    """Закрытый ключ — вводом программы, не аргументом (виден в списке
+    процессов) и не файлом; файлы хоста при чтении не меняются."""
+    env.stub.params("awg0")
+    assert [e.argv for e in env.runs()] == [("awg", "pubkey")], env.runs()
+    assert env.runs()[0].stdin == (PRIV + "\n").encode()
+    assert env.runs()[0].timeout == READ_S
+    assert env.writes() == [], "чтение параметров записало файл"
+
+
+def test_params_on_the_wire_carry_no_private_key(env):
+    d = env.core.dispatcher
+    s = Session("agent")
+    d.handle(s, Request("hello", hello.request_params("agent"), Meta(), 0))
+    resp, _ = d.handle(s, Request("iface.params", {"iface": "awg0"}, Meta(), 1))
+    assert resp.error is None, resp.error
+    line = frame.dump(resp.to_wire()).decode()
+    assert PUB in line and not _leaks(line), "закрытый ключ в строке провода"
+
+
+def test_commented_private_key_and_port_are_not_taken():
+    """Действующие только незакомментированные `PrivateKey` и `ListenPort`:
+    прежний ключ в комментарии дал бы всем устройствам чужой открытый ключ."""
+    e = Env(f"[Interface]\n# PrivateKey = {_key(5)}\nPrivateKey = {PRIV}\n# ListenPort = 1111\n")
+    got = e.stub.params("awg0")
+    assert got.pub == PUB and got.port is None, got
+
+
+def test_no_private_key_is_failed_without_any_program():
+    e = Env(f"[Interface]\n# PrivateKey = {PRIV}\nListenPort = 443\n")
+    err = e.refusal(e.stub.params, "awg0")
+    assert (err.name, err.data) == ("failed", {"why": "no_private_key"}), err
+    assert e.runs() == [], "без ключа позвали программу"
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "abc", "", "-1", "1e3"])
+def test_unusable_port_is_none(port):
+    assert Env(f"[Interface]\nPrivateKey = {PRIV}\nListenPort = {port}\n").stub.params("awg0").port is None
+
+
+def test_pubkey_output_that_is_not_a_key_is_failed_output(env):
+    env.host.on(("awg", "pubkey"), Done(0, f"warning\n{PRIV}\n", ""))
+    err = env.refusal(env.stub.params, "awg0")
+    assert (err.name, err.data) == ("failed", {"cmd": "awg", "why": "output"}), err
+
+
+def test_pubkey_failure_is_failed_with_scrubbed_stderr(env):
+    env.host.on(("awg", "pubkey"), Done(1, PRIV, f"Key {PRIV} is not the correct length or format"))
+    err = env.refusal(env.stub.params, "awg0")
+    assert err.name == "failed" and err.data["cmd"] == "awg" and err.data["code"] == 1, err
+    assert err.data["tail"] == "Key <key> is not the correct length or format", err.data
+
+
+def test_pubkey_timeout_with_the_key_in_the_host_tail_carries_no_tail(env):
+    """Хвост собрал сам хост и обрезал где придётся — в отказ он не идёт вовсе
+    (кусок ключа после обрезки уже не узнать); имя программы и причина — идут."""
+    env.host.on(("awg", "pubkey"), ApiError("failed", {"cmd": "awg", "why": "timeout", "tail": f"read {PRIV}"}))
+    err = env.refusal(env.stub.params, "awg0")
+    assert err.data == {"cmd": "awg", "why": "timeout"}, err.data
+
+
+def test_long_protocol_value_is_not_cut_silently():
+    """Значение параметра протокола длиннее предела ответа не должно уйти
+    обрезанным: обрезанный `I1` даёт конфиг устройства, который молча не
+    подключается. Либо значение целиком, либо отказ."""
+    long_i1 = "<b 0x" + "ab" * 4200 + ">"
+    e = Env(f"[Interface]\nPrivateKey = {PRIV}\nI1 = {long_i1}\n")
+    try:
+        got = e.stub.params("awg0")
+    except RemoteError:
+        return
+    assert dict((o.key, o.value) for o in got.opts)["I1"] == long_i1, \
+        f"I1 обрезан молча: {len(dict((o.key, o.value) for o in got.opts)['I1'])} знаков из {len(long_i1)}"
+
+
+def test_unknown_interface_is_invalid():
+    e = Env()
+    for call in (e.stub.params, e.stub.conf_peers, e.stub.restart):
+        err = e.refusal(call, "awg7")
+        assert (err.name, err.data) == ("invalid", {"path": "iface", "why": "unknown"}), err
+    assert e.host.events == [], "к хосту ушла команда по несуществующему интерфейсу"
+
+
+def test_configs_are_read_from_the_named_awg_dir():
+    e = Env(awg_dir="/srv/awg")
+    assert e.path == "/srv/awg/awg0.conf"
+    assert e.stub.params("awg0").pub == PUB
+    assert AWG_DIR == "/etc/amnezia/amneziawg"
+
+
+# ── пиры конфига ─────────────────────────────────────────────────────────────
+def test_conf_peers_are_the_peers_of_the_file_without_keys_of_the_link(env):
+    got = env.stub.conf_peers("awg0")
+    assert got == (ConfPeer(K1, ("10.8.1.2/32",)), ConfPeer(K2, ("10.8.1.3/32",))), got
+    assert PSK not in repr(got) and not _leaks(repr(got))
+    assert env.host.events == [], "чтение пиров конфига позвало программу или записало файл"
+
+
+# ── правка пиров ─────────────────────────────────────────────────────────────
+def test_peer_put_writes_backup_then_file_then_strip_then_syncconf(env):
+    assert env.stub.peer_put("awg0", Peer(NEW, PSK, ("10.8.1.9/32",))) is True
+    new = _want_after_put(CONF, NEW, PSK, "10.8.1.9")
+    ev = env.host.events
+    assert [(e.kind, e.path or e.argv) for e in ev] == [
+        ("write", env.path + ".bak"), ("write", env.path),
+        ("run", ("awg-quick", "strip", env.path)), ("run", ("awg", "syncconf", "awg0", "/dev/stdin"))], ev
+    assert ev[0].data == CONF.encode() and ev[0].mode == 0o600, "в .bak не прежний текст или не 0600"
+    assert ev[1].data == new.encode() and ev[1].mode == 0o600, "новый текст не тот или права не 0600"
+    stripped = env.awg._strip(ev[2].argv, None).out
+    assert ev[3].stdin == stripped.encode(), "ввод syncconf — не вывод strip"
+    assert ev[2].stdin is None and ev[2].timeout == STRIP_S and ev[3].timeout == SYNC_S
+    assert env.awg.kernel["awg0"][NEW] == ["10.8.1.9/32"], "ядро не получило пира"
+
+
+def test_peer_put_text_equals_the_previous_build_and_keeps_foreign_blocks(env):
+    env.stub.peer_put("awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    text = env.awg.text()
+    assert text == _want_after_put(CONF, NEW, PSK, "10.8.1.9")
+    assert "# чужой пир\n" in text and "AllowedIPs = 10.8.1.2/32, fd00::2/128\nPersistentKeepalive = 25\n" in text
+
+
+def test_no_temporary_file_and_no_key_in_arguments(env):
+    """Разобранный конфиг с закрытым ключом идёт вводом: ни временного файла,
+    ни ключа в аргументах программ."""
+    env.stub.peer_put("awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    env.stub.peer_del("awg0", K1)
+    assert {e.path for e in env.writes()} == {env.path, env.path + ".bak"}, env.writes()
+    assert not any(_leaks(" ".join(e.argv)) for e in env.runs()), "закрытый ключ в аргументах программы"
+
+
+def test_peer_already_written_is_false_and_the_host_untouched(env):
+    assert env.stub.peer_put("awg0", Peer(K2, PSK, ("10.8.1.99/32",))) is False
+    assert env.host.events == [] and env.awg.text() == CONF
+
+
+def test_peer_del_removes_only_that_block(env):
+    assert env.stub.peer_del("awg0", K2) is True
+    assert env.awg.text() == _want_after_del(CONF, K2)
+    assert K2 not in env.awg.kernel["awg0"] and K1 in env.awg.kernel["awg0"]
+    assert [e.kind for e in env.host.events] == ["write", "write", "run", "run"]
+
+
+def test_peer_del_of_an_absent_peer_is_false_and_the_host_untouched(env):
+    assert env.stub.peer_del("awg0", NEW) is False
+    assert env.host.events == []
+
+
+def test_peer_put_twice_changes_the_host_once(env):
+    peer = Peer(NEW, PSK, ("10.8.1.9/32",))
+    assert env.stub.peer_put("awg0", peer) is True
+    n = len(env.host.events)
+    assert env.stub.peer_put("awg0", peer) is False
+    assert len(env.host.events) == n and env.awg.text().count(NEW) == 1
+
+
+def test_peer_without_shared_key_and_with_several_nets(env):
+    env.stub.peer_put("awg0", Peer(NEW, None, ("10.8.1.9/32", "192.168.50.0/24")))
+    assert env.awg.text().endswith(f"[Peer]\nPublicKey = {NEW}\nAllowedIPs = 10.8.1.9/32, 192.168.50.0/24\n")
+
+
+# ── отказ ядра: прежний текст на месте и в ядре ──────────────────────────────
+def _assert_rolled_back(env, before_kernel):
+    assert env.awg.text() == CONF, "прежний текст не возвращён в файл"
+    assert env.awg.kernel["awg0"] == before_kernel, "ядро не приведено к прежнему конфигу"
+    last = env.runs()[-2:]
+    assert [r.argv[:2] for r in last] == [("awg-quick", "strip"), ("awg", "syncconf")], env.runs()
+    old = env.awg._strip(last[0].argv, None).out.encode()
+    assert last[1].stdin == old
+    assert env.awg.synced and env.awg.synced[-1] == ("awg0", old), "ядро не приняло прежний конфиг"
+
+
+def test_syncconf_refusal_puts_the_previous_text_back_and_says_why(env):
+    before = dict(env.awg.kernel["awg0"])
+    real = env.awg._syncconf
+    n = {"calls": 0}
+
+    def once(argv, stdin):
+        n["calls"] += 1
+        if n["calls"] == 1:
+            return Done(1, f"PrivateKey = {PRIV}", f"Line unrecognized: `PrivateKey = {PRIV}'\n")
+        return real(argv, stdin)
+    env.host.on(("awg", "syncconf"), once)
+    err = env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    assert (err.name, err.data["cmd"], err.data["code"]) == ("failed", "awg", 1), err.data
+    assert err.data["tail"] == "Line unrecognized: `PrivateKey = <key>'", err.data
+    _assert_rolled_back(env, before)
+
+
+def test_strip_refusal_with_the_key_in_stderr_is_scrubbed_and_rolled_back(env):
+    before = dict(env.awg.kernel["awg0"])
+    real = env.awg._strip
+    n = {"calls": 0}
+
+    def once(argv, stdin):
+        n["calls"] += 1
+        return Done(1, "", f"awg-quick: bad line PrivateKey={PRIV}") if n["calls"] == 1 else real(argv, stdin)
+    env.host.on(("awg-quick", "strip"), once)
+    err = env.refusal(env.stub.peer_del, "awg0", K1)
+    assert (err.name, err.data["cmd"]) == ("failed", "awg-quick") and "<key>" in err.data["tail"], err.data
+    _assert_rolled_back(env, before)
+
+
+def test_host_timeout_with_the_key_in_its_tail_carries_no_tail(env):
+    """Отказ поднял сам хост (таймаут): в его хвосте мог оказаться вывод strip —
+    разобранный конфиг с ключом. Такой хвост в отказ не идёт вовсе."""
+    env.host.on(("awg-quick", "strip"), ApiError("failed", {"cmd": "awg-quick", "why": "timeout",
+                                                            "tail": f"[Interface]\nPrivateKey = {PRIV}"}))
+    err = env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    assert err.data == {"cmd": "awg-quick", "why": "timeout"}, err.data
+
+
+def test_host_tail_cut_inside_the_key_leaks_no_piece_of_it(env):
+    """Хост режет хвост вывода по знакам (`tail`: последние 2000), и при длинном
+    конфиге срез может прийтись на середину строки ключа: тогда в хвосте —
+    кусок закрытого ключа, короче полного. Кусок тоже секрет: недостающие знаки
+    перебираются по открытому ключу."""
+    out = env.awg._strip(("awg-quick", "strip", env.path), None).out
+    start = out.index(PRIV) + 10                           # срез — через 10 знаков ключа
+    long_out = out + "# " + "y" * (2000 - (len(out) - start) - 2)     # конфиг длиной ровно до среза
+    host_tail = tail(long_out)
+    assert host_tail.startswith(PRIV[10:20]), "сценарий не тот: срез не внутри ключа"
+    env.host.on(("awg-quick", "strip"), ApiError("failed", {"cmd": "awg-quick", "why": "timeout",
+                                                            "tail": host_tail}))
+    env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+
+
+def test_rollback_refused_too_logs_an_error_and_returns_the_first_refusal(env, caplog):
+    calls = {"n": 0}
+
+    def refuse(argv, stdin):
+        calls["n"] += 1
+        return Done(1, "", "first" if calls["n"] == 1 else "second")
+    env.host.on(("awg", "syncconf"), refuse)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        err = env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    assert err.data["tail"] == "first", f"наружу ушёл не исходный отказ: {err.data}"
+    assert env.awg.text() == CONF, "прежний текст не возвращён в файл"
+    errors = [r for r in caplog.records if r.name == "awgbot.core" and r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "awg0" in errors[0].getMessage() and "second" in errors[0].getMessage(), \
+        caplog.text
+    assert not _leaks(caplog.text)
+
+
+def test_missing_program_is_unavailable_and_rolled_back(env):
+    env.host.on(("awg-quick", "strip"), ApiError("unavailable", {"cmd": "awg-quick"}))
+    err = env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    assert (err.name, err.data) == ("unavailable", {"cmd": "awg-quick"}), err
+    assert env.awg.text() == CONF
+
+
+# ── два интерфейса и замок ───────────────────────────────────────────────────
+def test_two_interfaces_are_changed_independently(env):
+    other = f"[Interface]\nPrivateKey = {_key(9)}\nListenPort = 443\n"
+    env.awg.put("awg1", other)
+    env.stub.peer_put("awg1", Peer(NEW, PSK, ("10.9.1.9/32",)))
+    assert env.awg.text("awg0") == CONF, "правка awg1 тронула awg0"
+    assert NEW in env.awg.text("awg1") and NEW not in env.awg.kernel["awg0"]
+    assert ("awg", "syncconf", "awg1", "/dev/stdin") in env.host.commands()
+    assert env.stub.params("awg1").port == 443 and env.stub.params("awg0").port == 43125
+
+
+def test_parallel_puts_on_one_interface_lose_no_peer(env):
+    """Двадцать добавлений одновременно: каждый пир — в файле и в ядре."""
+    real = env.host.read
+
+    def slow(path, **kw):
+        data = real(path, **kw)
+        time.sleep(0.002)                                  # окно между чтением файла и записью
+        return data
+    env.host.read = slow
+    keys = [_key(1000 + i) for i in range(20)]
+    errors = []
+    gate = threading.Barrier(len(keys), timeout=10)
+
+    def worker(i, pub):
+        try:
+            stub = env.client()
+            gate.wait()
+            stub.peer_put("awg0", Peer(pub, PSK, (f"10.8.2.{i + 1}/32",)))
+        except Exception as e:                             # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=worker, args=(i, k)) for i, k in enumerate(keys)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(20)
+    assert not any(t.is_alive() for t in ts), "поток не закончил в срок"
+    assert errors == [], errors
+    text = env.awg.text()
+    lost = [k for k in keys if k not in text]
+    assert lost == [], f"потеряно пиров: {len(lost)}"
+    assert set(keys) <= set(env.awg.kernel["awg0"])
+
+
+# ── перезапуск ───────────────────────────────────────────────────────────────
+def test_restart_is_down_then_up_by_config_path(env):
+    env.stub.restart("awg0")
+    assert env.host.commands() == [("awg-quick", "down", env.path), ("awg-quick", "up", env.path)]
+    assert [e.timeout for e in env.runs()] == [QUICK_S, QUICK_S]
+    assert env.writes() == []
+
+
+def test_restart_brings_up_even_when_down_fails(env):
+    env.awg.kernel.pop("awg0")                             # интерфейса нет — down честно не срабатывает
+    env.stub.restart("awg0")
+    assert [c[1] for c in env.host.commands()] == ["down", "up"] and "awg0" in env.awg.kernel
+
+
+def test_restart_up_failure_is_failed_and_scrubbed(env):
+    env.host.on(("awg-quick", "up"), Done(1, "", f"[#] awg setconf awg0 /dev/fd/63\nbad key {PRIV}"))
+    err = env.refusal(env.stub.restart, "awg0")
+    assert (err.name, err.data["cmd"], err.data["code"]) == ("failed", "awg-quick", 1), err.data
+
+
+def test_restart_without_config_refuses_before_down():
+    e = Env()
+    err = e.refusal(e.stub.restart, "awg5")
+    assert err.name == "invalid" and e.host.commands() == [], "интерфейс увели вниз без конфига"
+
+
+# ── проверка значений и допуск ───────────────────────────────────────────────
+@pytest.mark.parametrize("name", ["--help", "-x", "", "a" * 16, "awg 0", "awg/0", "../awg0"])
+def test_bad_interface_name_never_reaches_the_host(env, name):
+    for method, params, call in (
+        ("iface.params", {"iface": name}, lambda: env.stub.params(name)),
+        ("iface.conf_peers", {"iface": name}, lambda: env.stub.conf_peers(name)),
+        ("iface.peer_put", {"iface": name, "peer": {"pub": NEW, "psk": None, "ips": ["10.8.1.9/32"]}},
+         lambda: env.stub.peer_put(name, Peer(NEW, None, ("10.8.1.9/32",)))),
+        ("iface.peer_del", {"iface": name, "pub": NEW}, lambda: env.stub.peer_del(name, NEW)),
+        ("iface.restart", {"iface": name}, lambda: env.stub.restart(name)),
+    ):
+        with pytest.raises(ValueError):
+            call()
+        with pytest.raises(RemoteError) as ei:
+            env.ip.call(method, params)
+        assert ei.value.name == "invalid", (method, ei.value)
+    assert env.host.events == [], f"{name!r} дошло до хоста: {env.host.commands()}"
+
+
+@pytest.mark.parametrize("peer", [
+    {"pub": "not-a-key", "psk": None, "ips": ["10.8.1.9/32"]},
+    {"pub": NEW, "psk": "short", "ips": ["10.8.1.9/32"]},
+    {"pub": NEW, "psk": None, "ips": ["10.8.1.9/24"]},
+    {"pub": NEW, "psk": None, "ips": ["fd00::9/128"]},
+    {"pub": NEW, "psk": None, "ips": ["10.8.1.9/32\n[Peer]"]},
+    {"pub": NEW, "psk": None, "ips": [f"10.8.{i}.0/24" for i in range(17)]},
+])
+def test_bad_peer_is_invalid_before_the_host(env, peer):
+    """Ключ, адрес или их число не по форме — `invalid` у кодека: в конфиг не
+    уходит ни строка, собранная из чужого текста, ни лишний блок."""
+    with pytest.raises(RemoteError) as ei:
+        env.ip.call("iface.peer_put", {"iface": "awg0", "peer": peer})
+    assert ei.value.name == "invalid", ei.value
+    assert env.host.events == [] and env.awg.text() == CONF
+
+
+@pytest.mark.parametrize("cls", ["guest", "cli", "open"])
+@pytest.mark.parametrize("method, params", [
+    ("iface.peer_put", {"iface": "awg0", "peer": {"pub": NEW, "psk": None, "ips": ["10.8.1.9/32"]}}),
+    ("iface.peer_del", {"iface": "awg0", "pub": K1}),
+    ("iface.restart", {"iface": "awg0"}),
+    ("iface.params", {"iface": "awg0"}),
+    ("iface.conf_peers", {"iface": "awg0"}),
+])
+def test_other_classes_have_no_interface_operations(env, cls, method, params):
+    """Гость, открытие резерва и терминал интерфейс не правят и не читают: отказ
+    тот же, что у несуществующей операции, хост не тронут."""
+    env.client(cls)
+    with pytest.raises(RemoteError) as ei:
+        env.ip.call(method, params)
+    assert ei.value.name == "unknown_op" and ei.value.data.get("op") == method, ei.value
+    assert env.host.events == [] and env.awg.text() == CONF
+
+
+# ── закрытый ключ — ни в одном ответе ────────────────────────────────────────
+def test_no_answer_of_any_operation_carries_the_private_key(env):
+    env.awg.live[K1] = ("203.0.113.5:40000", 1762400000, 10, 20)
+    answers = [env.stub.show("awg0"), env.stub.params("awg0"), env.stub.conf_peers("awg0"),
+               env.stub.peer_put("awg0", Peer(NEW, PSK, ("10.8.1.9/32",))), env.stub.peer_del("awg0", NEW),
+               env.stub.restart("awg0")]
+    assert not _leaks(repr(answers)), answers

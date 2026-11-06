@@ -166,6 +166,7 @@ def _render_unit(tmp_path, script: str, role: str = "client") -> str:
         'DATA_DIR="/var/lib/awg-bot"',
         "log() { :; }", "systemctl() { :; }",
         _extract_func(script, "yaml_get"),
+        _extract_func(script, "yaml_get_in"),
         _extract_func(script, "install_unit"),
         "install_unit",
     ])

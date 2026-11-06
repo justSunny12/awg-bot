@@ -17,8 +17,10 @@
     host.on(("nft",), lambda argv, stdin: Done(0, "", ""))
 
 Здесь же `Kernel` — набор блокировок nft и цепочка FORWARD iptables в памяти
-за подставным хостом, и `LocalCore` — core в том же процессе для прежнего
-кода (`awgbot.infra.coreclient`); его ставит каждому тесту `tests/conftest.py`.
+за подставным хостом, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
+программы `awg` и `awg-quick`), и `LocalCore` — core в том же процессе для
+прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
+`tests/conftest.py`.
 """
 from __future__ import annotations
 
@@ -154,16 +156,19 @@ def hostless_core_argv(python: str) -> list[str]:
     return [python, "-c", shim]
 
 
-def core_over(host, root=None):
+def core_over(host, root=None, *, awg_dir=None):
     """Собранный core над подставным хостом: принятое состояние — во временном
-    каталоге (свой на вызов, убирается при выходе) или в названном `root`."""
+    каталоге (свой на вызов, убирается при выходе) или в названном `root`;
+    `awg_dir` — каталог конфигов AWG (не назван — умолчание core)."""
     if root is None:
         root = tempfile.mkdtemp(prefix="awg-core-desired-")
         atexit.register(shutil.rmtree, root, True)
     from pathlib import Path
     desired = Desired(Path(root))
     desired.open()
-    return server.build(host, desired)
+    if awg_dir is None:
+        return server.build(host, desired)
+    return server.build(host, desired, awg_dir=awg_dir)
 
 
 # ── ядро хоста для блокировок ────────────────────────────────────────────────
@@ -231,13 +236,175 @@ class Kernel:
         return Done(1, "", "iptables: Bad rule (does a matching rule exist in that chain?).")
 
 
+# ── интерфейсы AWG за подставным хостом ──────────────────────────────────────
+# директивы awg-quick в [Interface]: `awg-quick strip` их убирает, `awg syncconf` их не знает
+QUICK_KEYS = ("Address", "DNS", "MTU", "Table", "PreUp", "PostUp", "PreDown", "PostDown", "SaveConfig")
+
+
+class Awg:
+    """Интерфейсы AWG за подставным хостом: конфиги — файлами хоста
+    (`<каталог>/<имя>.conf`), ядро — пиры каждого интерфейса в памяти.
+
+    Программы ведут себя как настоящие в том, что важно core:
+    - `awg pubkey` выводит открытый ключ из закрытого на вводе (не ключ — код 1);
+    - `awg-quick strip <путь>` печатает конфиг без директив awg-quick (комментарии
+      и прочие строки — как есть; файла нет — код 1);
+    - `awg syncconf <имя> /dev/stdin` ставит в ядро пиров конфига с ввода; директива
+      awg-quick на вводе — код 1 «Line unrecognized», как у настоящего;
+    - `awg show <имя> dump` печатает строку интерфейса и пиров ядра (у пира из
+      `live` — полная строка с рукопожатием и счётчиками, иначе краткая);
+    - `awg-quick down/up <путь>` снимают и поднимают интерфейс из файла.
+    `synced` — что ушло в `syncconf` (имя, ввод), по порядку.
+
+        awg = Awg(host, awg_dir="/etc/amnezia/amneziawg")
+        awg.put("awg0", CONF)
+    """
+
+    def __init__(self, host, *, awg_dir=None):
+        from awgbot.core.iface.ops import AWG_DIR
+        self.host = host
+        self.dir = (awg_dir or AWG_DIR).rstrip("/")
+        self.kernel: dict[str, dict[str, list[str]]] = {}
+        self.live: dict[str, tuple[str, int, int, int]] = {}      # ключ → (откуда, рукопожатие, принято, отправлено)
+        self.synced: list[tuple[str, bytes]] = []
+        host.on(("awg", "pubkey"), self._pubkey)
+        host.on(("awg-quick", "strip"), self._strip)
+        host.on(("awg", "syncconf"), self._syncconf)
+        host.on(("awg", "show"), self._show)
+        host.on(("awg-quick", "down"), self._down)
+        host.on(("awg-quick", "up"), self._up)
+
+    # ── настройка и что видно тесту ──────────────────────────────────────────
+    def path(self, iface="awg0"):
+        return f"{self.dir}/{iface}.conf"
+
+    def put(self, iface, text, *, up=True):
+        """Конфиг интерфейса — файлом хоста (без журнала: это состояние до теста);
+        `up` — интерфейс поднят, и пиры конфига уже в ядре."""
+        self.host.files[self.path(iface)] = File(text.encode("utf-8"), 0o600)
+        if up:
+            self.kernel[iface] = _peers(text)
+        return self
+
+    def text(self, iface="awg0"):
+        return self.host.files[self.path(iface)].data.decode("utf-8")
+
+    def peers(self, iface="awg0"):
+        """Пиры конфига: открытый ключ → разрешённые адреса."""
+        return _peers(self.text(iface))
+
+    def bind(self, monkeypatch):
+        """Прежний код, который сам читает и пишет конфиг (`awg.read_file`,
+        `awg.write_file`), — к тем же файлам, что правит core: один диск на двоих."""
+        from awgbot.infra import awg as pkg
+
+        def read_file(path):
+            try:
+                return self.host.read(path).decode("utf-8")
+            except FileNotFoundError:
+                raise pkg.AwgError(f"cat: {path}: No such file or directory") from None
+
+        def write_file(path, content):
+            mode = self.host.files[path].mode if path in self.host.files else 0o600
+            self.host.write(path, content.encode("utf-8"), mode=mode)
+
+        monkeypatch.setattr(pkg, "read_file", read_file)
+        monkeypatch.setattr(pkg, "write_file", write_file)
+        return self
+
+    # ── программы ────────────────────────────────────────────────────────────
+    def _pubkey(self, argv, stdin):
+        from awgbot.util import wgkeys
+        try:
+            return Done(0, wgkeys.pubkey_of((stdin or b"").decode().strip()) + "\n", "")
+        except (ValueError, UnicodeDecodeError):
+            return Done(1, "", "Key is not the correct length or format")
+
+    def _strip(self, argv, stdin):
+        path = argv[2]
+        if path not in self.host.files:
+            return Done(1, "", f"awg-quick: `{path}' does not exist")
+        return Done(0, _stripped(self.host.files[path].data.decode("utf-8")),
+                    f"Warning: `{path}' is world accessible\n" if self.host.files[path].mode & 0o077 else "")
+
+    def _syncconf(self, argv, stdin):
+        text = (stdin or b"").decode("utf-8")
+        for line in text.splitlines():
+            key = line.split("#", 1)[0].split("=", 1)[0].strip()
+            if key in QUICK_KEYS:
+                return Done(1, "", f"Line unrecognized: `{line.strip()}'\nConfiguration parsing error\n")
+        self.synced.append((argv[2], stdin or b""))
+        self.kernel[argv[2]] = _peers(text)
+        return Done(0, "", "")
+
+    def _show(self, argv, stdin):
+        iface = argv[2]
+        if iface not in self.kernel:
+            return Done(1, "", "Unable to access interface: No such device")
+        lines = ["\t".join(["(hidden)", "(hidden)", "51820", "off"])]
+        for pub, allowed in self.kernel[iface].items():
+            nets = ",".join(allowed) or "(none)"
+            if pub in self.live:
+                where, hs, rx, tx = self.live[pub]
+                lines.append("\t".join([pub, "(none)", where, nets, str(hs), str(rx), str(tx), "off"]))
+            else:
+                lines.append("\t".join([pub, "(none)", "(none)", nets, "off"]))
+        return Done(0, "\n".join(lines) + "\n", "")
+
+    def _iface_of(self, path):
+        return path.rsplit("/", 1)[-1].removesuffix(".conf")
+
+    def _down(self, argv, stdin):
+        iface = self._iface_of(argv[2])
+        if self.kernel.pop(iface, None) is None:
+            return Done(1, "", f"awg-quick: `{iface}' is not a WireGuard interface")
+        return Done(0, "", f"[#] ip link delete dev {iface}\n")
+
+    def _up(self, argv, stdin):
+        iface = self._iface_of(argv[2])
+        if iface in self.kernel:
+            return Done(1, "", f"awg-quick: `{iface}' already exists")
+        if argv[2] not in self.host.files:
+            return Done(1, "", f"awg-quick: `{argv[2]}' does not exist")
+        self.kernel[iface] = _peers(self.host.files[argv[2]].data.decode("utf-8"))
+        return Done(0, "", f"[#] ip link add {iface} type amneziawg\n")
+
+
+def _peers(text):
+    """Пиры текста конфига: открытый ключ → разрешённые адреса (как в файле)."""
+    from awgbot.util import awgconf
+    out: dict[str, list[str]] = {}
+    for p in awgconf.split_conf(text)[1]:
+        allowed = [ln.split("=", 1)[1] for ln in p["lines"] if ln.strip().startswith("AllowedIPs")]
+        if p["pubkey"]:
+            out[p["pubkey"]] = [v.strip() for a in allowed for v in a.split(",") if v.strip()]
+    return out
+
+
+def _stripped(text):
+    out, inside = [], False
+    for line in text.splitlines():
+        key = line.split("#", 1)[0].split("=", 1)[0].strip()
+        if key.startswith("["):
+            inside = key == "[Interface]"
+        if inside and key in QUICK_KEYS:
+            continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
 class LocalCore:
     """Core в том же процессе для прежнего кода, который зовёт его через
     `awgbot.infra.coreclient` (`coreclient.use(LocalCore())`).
 
     Собирается при первом вызове — тест, который core не зовёт, ничего не
     платит. Над подставным хостом и ядром `kernel`; клиент класса `agent`,
-    как у прежнего процесса на хосте. `calls` — имена вызванных операций."""
+    как у прежнего процесса на хосте. `calls` — имена вызванных операций.
+
+    Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
+    юнита core на хосте (тот же каталог, что у бота). Конфигов интерфейсов из
+    коробки нет: тест, которому нужен интерфейс, кладёт его сам (`awg()`), а
+    тест, который его не ждал, получает отказ core, а не чужой конфиг."""
 
     def __init__(self, *, legacy=(), root=None):
         import threading
@@ -245,6 +412,7 @@ class LocalCore:
         self.kernel = Kernel(self.host, legacy=legacy)
         self.calls = []
         self._root = root
+        self._awg = None
         self._built = None
         self._link = None
         self._lock = threading.Lock()
@@ -259,11 +427,20 @@ class LocalCore:
         self._ensure()
         return self._built
 
+    def awg(self):
+        """Интерфейсы AWG подставного хоста (`Awg`) в каталоге `config.AWG_DIR`
+        на момент первого вызова — том же, что получит core."""
+        from awgbot.common import config
+        if self._awg is None:
+            self._awg = Awg(self.host, awg_dir=config.AWG_DIR)
+        return self._awg
+
     def _ensure(self):
         from awgbot.proto.transport.inproc import InProc
         with self._lock:
             if self._link is None:
-                self._built = core_over(self.host, self._root)
+                from awgbot.common import config
+                self._built = core_over(self.host, self._root, awg_dir=config.AWG_DIR)
                 link = InProc(self._built.dispatcher, client="agent", part="agent", via="core")
                 link.hello()
                 self._link = link

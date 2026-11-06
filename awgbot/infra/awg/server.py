@@ -9,7 +9,11 @@ from typing import Optional
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
-from .common import AwgError
+from awgbot.infra import coreclient
+from awgbot.proto.errors import RemoteError
+
+from . import iface_zone as zone
+from .common import refused
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -17,12 +21,20 @@ from .common import AwgError
 # ─────────────────────────────────────────────────────────────────────────────
 
 def show_dump(iface: Optional[str] = None) -> list[dict]:
-    """awg show <if> dump → распарсенный список пиров.
+    """Пиры интерфейса со слов ядра: рукопожатия и счётчики.
 
     Единственное место, где интерфейс нужен по существу: счётчики и хендшейки
     живут в ядре по интерфейсам, и опрос одного не увидит пиров другого."""
-    out = pkg._exec(["awg", "show", pkg.iface_of(iface), "dump"]).stdout.decode(errors="replace")
-    return pkg.parse_dump(out)
+    if config.GUEST:
+        return zone.show_dump(iface)
+    name = pkg.iface_of(iface)
+    try:
+        found = coreclient.iface().show(name)
+    except RemoteError as e:
+        raise refused(f"состояние интерфейса {name}", e) from None
+    return [{"public_key": p.pub, "endpoint": p.endpoint, "allowed_ips": ",".join(p.allowed),
+             "address": p.allowed[0].split("/")[0] if p.allowed else None,
+             "last_handshake": p.handshake, "rx": p.rx, "tx": p.tx} for p in found]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -30,11 +42,13 @@ def show_dump(iface: Optional[str] = None) -> list[dict]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def awg_responding() -> bool:
-    """awg show awg0 отвечает без ошибки = демон жив."""
+    """Интерфейс отвечает на опрос = AWG жив."""
+    if config.GUEST:
+        return zone.awg_responding()
     try:
-        pkg._exec(["awg", "show", config.AWG_INTERFACE], check=True)
+        coreclient.iface().show(config.AWG_INTERFACE)
         return True
-    except AwgError:
+    except RemoteError:
         return False
 
 
@@ -95,7 +109,7 @@ def restart_server() -> None:
         pkg._run(["awg", "setconf", iface, setconf], timeout=60)
         pkg._run(["ip", "link", "set", iface, "up"], timeout=30)
         return
-    # down может честно не сработать, если интерфейса нет, — это не ошибка,
-    # ради которой стоит не поднимать его обратно.
-    pkg._run(["awg-quick", "down", config.AWG_INTERFACE], check=False, timeout=60)
-    pkg._run(["awg-quick", "up", config.AWG_INTERFACE], timeout=60)
+    try:
+        coreclient.iface().restart(config.AWG_INTERFACE)
+    except RemoteError as e:
+        raise refused(f"перезапуск {config.AWG_INTERFACE}", e) from None

@@ -21,7 +21,7 @@ from awgbot.infra import coreclient
 from awgbot.proto.errors import RemoteError
 
 from . import blocks_zone as zone
-from .common import AwgError
+from .common import AwgError, refused
 
 # iptables остался только у снятия прежних ворот SSH (ниже). Каждый вызов — с
 # ожиданием замка xtables (-w): без него занятый замок — отказ вместо короткого
@@ -35,10 +35,6 @@ _STALE_TRIES = 3                              # столько раз шаг п�
 # ─────────────────────────────────────────────────────────────────────────────
 # Блокировка трафика пира (механика истечения) — через core
 # ─────────────────────────────────────────────────────────────────────────────
-
-def _refused(what: str, e: RemoteError) -> AwgError:
-    return AwgError(f"{what}: core отказал ({e.name}{', ' + str(e.data.get('why')) if e.data.get('why') else ''})")
-
 
 def _change(what: str, edit: Callable[[set[str]], set[str]]) -> None:
     fw = coreclient.fw()
@@ -57,7 +53,7 @@ def _change(what: str, edit: Callable[[set[str]], set[str]]) -> None:
                     if e.name != "stale":
                         raise
         except RemoteError as e:
-            raise _refused(what, e) from None
+            raise refused(what, e) from None
     raise AwgError(f"{what}: список блокировок меняется быстрее, чем удаётся его поправить")
 
 
@@ -85,7 +81,7 @@ def blocked_ip_counts() -> dict[str, int]:
     try:
         return {str(a): 1 for a in coreclient.fw().drop_live()}
     except RemoteError as e:
-        raise _refused("чтение блокировок", e) from None
+        raise refused("чтение блокировок", e) from None
 
 
 def blocked_ips() -> set[str]:

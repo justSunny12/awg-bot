@@ -35,15 +35,15 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_settings_defaults():
     assert core_main.settings({}) == core_main.Settings(
         sock="/run/awg-core/core.sock", state=Path("/var/lib/awg-core"), scripts="/opt/awg-bot/install/",
-        agent_uid=0, sock_gid=None)
+        awg_dir="/etc/amnezia/amneziawg", agent_uid=0, sock_gid=None)
 
 
 def test_settings_take_every_value_from_the_environment():
     got = core_main.settings({"AWG_CORE_SOCK": "/run/x/c.sock", "AWG_CORE_STATE": "/srv/core",
                               "AWG_CORE_SCRIPTS": "/opt/b/install/", "AWG_CORE_AGENT_UID": "991",
-                              "AWG_CORE_SOCK_GID": "992"})
+                              "AWG_CORE_SOCK_GID": "992", "AWG_CORE_AWG_DIR": "/srv/awg"})
     assert got == core_main.Settings(sock="/run/x/c.sock", state=Path("/srv/core"), scripts="/opt/b/install/",
-                                     agent_uid=991, sock_gid=992), got
+                                     awg_dir="/srv/awg", agent_uid=991, sock_gid=992), got
 
 
 def test_scripts_folder_gets_a_trailing_slash():
@@ -54,7 +54,7 @@ def test_other_variables_are_not_read():
     assert core_main.settings({"AWG_BOT_CONF_DIR": "x", "ADMIN_ID": "y"}) == core_main.settings({})
 
 
-@pytest.mark.parametrize("key", ["AWG_CORE_SOCK", "AWG_CORE_STATE", "AWG_CORE_SCRIPTS"])
+@pytest.mark.parametrize("key", ["AWG_CORE_SOCK", "AWG_CORE_STATE", "AWG_CORE_SCRIPTS", "AWG_CORE_AWG_DIR"])
 @pytest.mark.parametrize("value", ["run/core.sock", "./core.sock", "/run/../etc/core.sock", "/run/a/../core.sock",
                                    "/run/a\0b", "", "/run//core.sock", "/run/./core.sock"])
 def test_bad_paths_are_value_error(key, value):
@@ -102,7 +102,7 @@ async def test_serve_starts_without_nft_answers_and_stops_cleanly(tmp_path, no_p
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=state, scripts=str(tmp_path) + "/",
-                                  agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         with caplog.at_level(logging.INFO, logger="awgbot.core"):
             task = asyncio.ensure_future(core_main.serve(conf, stop))
@@ -132,8 +132,8 @@ async def test_unexpected_restore_failure_keeps_the_traceback_and_core_still_lis
     только по трассе — трасса остаётся. Core и тогда поднимается."""
     built = core_main.server.build
 
-    def build(host, desired):
-        core = built(host, desired)
+    def build(host, desired, **kw):
+        core = built(host, desired, **kw)
 
         def restore():
             raise RuntimeError("ошибка в коде восстановления")
@@ -144,7 +144,7 @@ async def test_unexpected_restore_failure_keeps_the_traceback_and_core_still_lis
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
-                                  agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         with caplog.at_level(logging.INFO, logger="awgbot.core"):
             task = asyncio.ensure_future(core_main.serve(conf, stop))
@@ -161,7 +161,7 @@ async def test_serve_creates_the_desired_folder_closed(tmp_path, no_programs):
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=state, scripts=str(tmp_path) + "/",
-                                  agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         task = asyncio.ensure_future(core_main.serve(conf, stop))
         await _until(lambda: os.path.exists(path) or task.done())
@@ -169,6 +169,34 @@ async def test_serve_creates_the_desired_folder_closed(tmp_path, no_programs):
         await asyncio.wait_for(task, 10)
     assert (state / "desired").stat().st_mode & 0o777 == 0o700
     assert list((state / "desired").iterdir()) == [], "без команд core записал принятое"
+
+
+async def test_serve_reads_interface_configs_from_the_named_awg_dir(tmp_path, no_programs):
+    """Каталог конфигов AWG из окружения доходит до модуля интерфейсов: core
+    читает `<AWG_CORE_AWG_DIR>/<имя>.conf`. Иначе при `conf_dir`, отличном от
+    умолчания, core правил бы пиров в файле, которого бот не читает (или не
+    нашёл бы интерфейса вовсе), и устройства молча не подключались бы."""
+    awg_dir = tmp_path / "awg"
+    awg_dir.mkdir()
+    peer = "A" * 43 + "="
+    (awg_dir / "awg0.conf").write_text(f"[Interface]\nPrivateKey = {'B' * 43}=\n\n"
+                                       f"[Peer]\nPublicKey = {peer}\nAllowedIPs = 10.8.1.7/32\n")
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+        conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
+                                  awg_dir=str(awg_dir), agent_uid=os.getuid(), sock_gid=None)
+        stop = asyncio.Event()
+        task = asyncio.ensure_future(core_main.serve(conf, stop))
+        await _until(lambda: os.path.exists(path) or task.done())
+        assert not task.done(), f"core не поднялся: {task.exception() if task.done() else ''}"
+        c = SyncClient(path, part="agent", via="core")
+        try:
+            wire, _ = await asyncio.to_thread(c.call, "iface.conf_peers", {"iface": "awg0"})
+        finally:
+            c.close()
+            stop.set()
+            await asyncio.wait_for(task, 10)
+    assert wire == [{"pub": peer, "ips": ["10.8.1.7/32"]}], f"core читал не тот каталог: {wire}"
 
 
 # ── процесс целиком ──────────────────────────────────────────────────────────
@@ -182,7 +210,8 @@ def _lines(text):
     return [ln for ln in text.splitlines() if ln.strip()]
 
 
-@pytest.mark.parametrize("bad", [{"AWG_CORE_AGENT_UID": "-1"}, {"AWG_CORE_SOCK": "core.sock"}])
+@pytest.mark.parametrize("bad", [{"AWG_CORE_AGENT_UID": "-1"}, {"AWG_CORE_SOCK": "core.sock"},
+                                 {"AWG_CORE_AWG_DIR": "etc/amnezia"}, {"AWG_CORE_AWG_DIR": "/etc/../amnezia"}])
 def test_process_with_bad_environment_exits_2_with_one_line(tmp_path, bad):
     r = subprocess.run([sys.executable, "-m", "awgbot", "core"], cwd=tmp_path, capture_output=True, text=True,
                        timeout=60, env=_env(AWG_CORE_STATE=str(tmp_path / "st"), **bad))

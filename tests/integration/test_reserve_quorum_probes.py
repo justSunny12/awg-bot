@@ -5,8 +5,9 @@ members, probes; концепт «кворум» §2.2, §2.5, §3.1, §3.7.11):
 второму серверу (`qprobe`) и своим шлюзам (раздел `quorum` документа), свои
 интерфейсы зондов, уборка при удалении пары, бэкап, счётчики клона.
 
-Хост — подмены `_reserve_quorum_common`: конфиг awg0 файлом (настоящие
-add_peer/remove_peer), скрипт зондов моделью, свои адреса серверов.
+Хост — подмены `_reserve_quorum_common`: конфиг awg0 файлом подставного хоста
+core (настоящие add_peer/remove_peer через core), скрипт зондов моделью, свои
+адреса серверов.
 
 Цена ошибки: поколение, растущее без смены состава, — голоса шлюзов
 сбрасываются окном прежнего поколения на каждом такте; шлюз без `quo1` в
@@ -182,8 +183,7 @@ def test_a_second_sync_changes_nothing(quo):
 def test_a_stale_probe_peer_in_the_block_is_removed_and_users_are_kept(quo):
     _ready(quo)
     stale = wgkeys.keypair()[1]
-    quo.awg_host.path.write_text(quo.awg_host.text + f"\n[Peer]\nPublicKey = {stale}\nAllowedIPs = 169.254.88.9/32\n",
-                                 encoding="utf-8")
+    quo.awg_host.text = quo.awg_host.text + f"\n[Peer]\nPublicKey = {stale}\nAllowedIPs = 169.254.88.9/32\n"
     quo.reserve_probe_peers_sync(quo.reserve_quorum_mine())
     peers = quo.awg_host.peers()
     assert stale not in peers, "лишний пир-зонд блока остался на awg0"
