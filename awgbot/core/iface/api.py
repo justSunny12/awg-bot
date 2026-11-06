@@ -1,11 +1,11 @@
 """api.py — договор модуля iface: команды core об интерфейсах AWG."""
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Annotated, Protocol
 
-from awgbot.core.iface.model import ConfPeer, Params, Peer, PeerState
+from awgbot.core.iface.model import LINE_VALUE, ConfPeer, Params, Peer, PeerState
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import IfName, WgKey
+from awgbot.proto.types import IfAddr4, IfName, Max, WgKey
 
 
 class Api(Protocol):
@@ -22,6 +22,20 @@ class Api(Protocol):
     @read
     def conf_peers(self, iface: IfName) -> tuple[ConfPeer, ...]:
         """Пиры, записанные в конфиге интерфейса (а не в ядре): ключ и адреса."""
+
+    @read
+    def addrs(self, iface: IfName) -> tuple[Annotated[str, Max(LINE_VALUE)], ...]:
+        """Строки `Address` конфига интерфейса как записаны: значение каждой."""
+
+    @act
+    def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
+        """Второй адрес интерфейса: строкой в конфиг (после первой `Address`) и на
+        живой интерфейс. `true` — конфиг изменился; строка уже есть — адрес на
+        интерфейс всё равно ставится."""
+
+    @act
+    def addr_del(self, iface: IfName, cidr: IfAddr4) -> bool:
+        """Второй адрес — из конфига и с живого интерфейса. `true` — конфиг изменился."""
 
     @act
     def peer_put(self, iface: IfName, peer: Peer) -> bool:

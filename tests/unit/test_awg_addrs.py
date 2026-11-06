@@ -1,7 +1,10 @@
 """Второй адрес интерфейса AWG сервера — ответчик кворума резерва
 (infra/awg/addrs.py): отдельной строкой `Address` сразу после основной, без
 комментария (инвариант записи концепта «кворум» §3.1); снятие; запись конфига
-с бэкапом и `ip addr replace`/`ip addr del` на живом интерфейсе.
+с бэкапом и `ip addr replace`/`ip addr del` на живом интерфейсе — прежним
+путём, которым идёт гостевой экземпляр (`infra/awg/iface_zone.py`). Основа
+ставит и снимает второй адрес через core: `test_core_iface_ops.py` и
+`test_awg_iface_core.py`.
 
 Цена ошибки: второй адрес в одной строке с основным или с комментарием в
 конце — читатели первой строки (`awg-server-init.sh`, часть VPN 4.0.x,
@@ -78,6 +81,14 @@ def test_without_also_drops_a_commented_line():
     assert awg.without(conf, "169.254.88.1/26") == (CONF, True)
 
 
+@pytest.fixture
+def guest(monkeypatch, core_inproc):
+    """Гостевой режим: второй адрес — прежним путём, ни одного вызова core хоста."""
+    monkeypatch.setattr(config, "GUEST", True)
+    yield
+    assert core_inproc.calls == [], f"гость позвал core хоста: {core_inproc.calls}"
+
+
 class _Host:
     """Конфиг интерфейса в памяти, бэкапы и вызовы `ip` — журналом."""
 
@@ -102,7 +113,7 @@ class _Host:
         return self.files[config.CONF_PATH]
 
 
-def test_ensure_writes_the_conf_with_a_backup_and_sets_the_live_address(monkeypatch):
+def test_ensure_writes_the_conf_with_a_backup_and_sets_the_live_address(guest, monkeypatch):
     h = _Host(monkeypatch)
     assert awg.ensure_second_address("169.254.88.1/26") is True
     assert "Address = 10.8.1.1/24\nAddress = 169.254.88.1/26\n" in h.conf
@@ -110,7 +121,7 @@ def test_ensure_writes_the_conf_with_a_backup_and_sets_the_live_address(monkeypa
     assert h.ip == [["ip", "addr", "replace", "169.254.88.1/26", "dev", config.AWG_INTERFACE]]
 
 
-def test_ensure_again_does_not_rewrite_but_still_sets_the_live_address(monkeypatch):
+def test_ensure_again_does_not_rewrite_but_still_sets_the_live_address(guest, monkeypatch):
     """После перезапуска интерфейса адрес из конфига поднимет awg-quick, но
     syncconf его не ставит: ip addr replace — каждый раз, он идемпотентен."""
     h = _Host(monkeypatch)
@@ -121,13 +132,13 @@ def test_ensure_again_does_not_rewrite_but_still_sets_the_live_address(monkeypat
 
 
 @pytest.mark.parametrize("rc, exc", [(2, None), (0, OSError("нет ip"))])
-def test_a_failing_ip_does_not_undo_the_conf(monkeypatch, rc, exc):
+def test_a_failing_ip_does_not_undo_the_conf(guest, monkeypatch, rc, exc):
     h = _Host(monkeypatch, ip_rc=rc, ip_exc=exc)
     assert awg.ensure_second_address("169.254.88.1/26") is True
     assert "Address = 169.254.88.1/26" in h.conf
 
 
-def test_drop_removes_the_line_and_the_live_address(monkeypatch):
+def test_drop_removes_the_line_and_the_live_address(guest, monkeypatch):
     h = _Host(monkeypatch)
     awg.ensure_second_address("169.254.88.1/26")
     assert awg.drop_second_address("169.254.88.1/26") is True

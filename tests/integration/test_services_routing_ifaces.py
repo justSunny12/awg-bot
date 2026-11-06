@@ -1,15 +1,26 @@
 """Условная маршрутизация при переезде профилей: бот переживает
 существование второго интерфейса.
+
+Конфиги интерфейсов — файлами на подставном хосте core (`tests/corekit.py`):
+сверка получает их вид без ключей от core, сам бот конфиги не читает.
 """
 import pytest
 
+from tests.corekit import watch_conf_reads, wg_form_keys
+
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _keys(fake_awg, monkeypatch):
+    """Ключи устройств — по форме WireGuard: пира с ключом не по форме core не отдаёт."""
+    wg_form_keys(monkeypatch, fake_awg)
 
 
 # ── переезд профилей: бот переживает существование второго интерфейса ─────────
 
 def _iface_env(monkeypatch, services, second="awg1"):
-    """Второй интерфейс задан конфигом; conf'ы обоих подменены в памяти."""
+    """Второй интерфейс задан настройками; конфиги кладёт тест (`_put`)."""
     from awgbot.common import config as cfg
     from awgbot.infra import awg as infra_awg
     monkeypatch.setattr(cfg, "AWG_INTERFACE", "awg0")
@@ -19,8 +30,18 @@ def _iface_env(monkeypatch, services, second="awg1"):
     return infra_awg
 
 
+def _put(core, monkeypatch, confs):
+    """Конфиги по путям — на хост core (каталог `config.AWG_DIR` теста); бот
+    сам их не читает — список чтений тест проверяет пустым."""
+    host = core.awg()
+    for path, text in confs.items():
+        assert path.startswith(host.dir + "/"), (path, host.dir)
+        host.put(path[len(host.dir) + 1:].removesuffix(".conf"), text)
+    return watch_conf_reads(monkeypatch)
+
+
 def test_second_interface_does_not_orphan_its_peers(services, make_active_client,
-                                                    monkeypatch):
+                                                    monkeypatch, core_inproc):
     """Пиры соседнего интерфейса НЕ считаются пропавшими.
 
     Сверка читала один конфиг и сверяла его со всеми устройствами базы. Подними
@@ -41,7 +62,7 @@ def test_second_interface_does_not_orphan_its_peers(services, make_active_client
                                f"PublicKey = {dev.public_key}\n"
                                f"AllowedIPs = {dev.address}/32\n"),
     }
-    monkeypatch.setattr(infra_awg, "read_file", lambda p: confs[p])
+    reads = _put(core_inproc, monkeypatch, confs)
     monkeypatch.setattr(infra_awg, "read_server_params",
                         lambda force=False, iface=None: {"psk": "PSK=="})
 
@@ -49,10 +70,11 @@ def test_second_interface_does_not_orphan_its_peers(services, make_active_client
         services.reconcile_peers()
     assert services.db.get_device(dc.device_id) is not None, "устройство удалено сверкой"
     assert services.db.get_device(dc.device_id).missing_count == 0
+    assert reads == [], reads
 
 
 def test_unreadable_interface_does_not_accumulate_misses(services, make_active_client,
-                                                         monkeypatch):
+                                                         monkeypatch, core_inproc):
     """Интерфейс задан, но конфига нет (ещё не подняли, лежит) — пропускаем
     ЦЕЛИКОМ, не трогая missing_count.
 
@@ -65,12 +87,8 @@ def test_unreadable_interface_does_not_accumulate_misses(services, make_active_c
     dc = services.add_device(c.id, "Телефон")
     services.db.update_device_fields(dc.device_id, iface="awg1")
 
-    def only_default(path):
-        if path != "/opt/awg/awg0.conf":
-            raise infra_awg.AwgError("нет такого файла")
-        return "[Interface]\nPrivateKey = X\n"
-
-    monkeypatch.setattr(infra_awg, "read_file", only_default)
+    # конфиг есть только у awg0: core на awg1 отказывает
+    reads = _put(core_inproc, monkeypatch, {"/opt/awg/awg0.conf": "[Interface]\nPrivateKey = X\n"})
     monkeypatch.setattr(infra_awg, "read_server_params",
                         lambda force=False, iface=None: {"psk": "PSK=="})
 
@@ -79,9 +97,10 @@ def test_unreadable_interface_does_not_accumulate_misses(services, make_active_c
     assert services.db.get_device(dc.device_id) is not None
     assert services.db.get_device(dc.device_id).missing_count == 0, \
         "по нечитаемому конфигу копятся пропажи"
+    assert reads == [], reads
 
 
-def test_unknown_peer_is_quarantined_with_its_own_interface(services, monkeypatch):
+def test_unknown_peer_is_quarantined_with_its_own_interface(services, monkeypatch, core_inproc):
     """Карантинная запись обязана помнить, ГДЕ живёт пир: снимать его пойдут по
     этому полю, и с чужого конфига снять не выйдет."""
     infra_awg = _iface_env(monkeypatch, services)
@@ -91,11 +110,12 @@ def test_unknown_peer_is_quarantined_with_its_own_interface(services, monkeypatc
         "/opt/awg/awg1.conf": (f"[Interface]\nPrivateKey = Y\n\n[Peer]\n"
                                f"PublicKey = {pub}\nAllowedIPs = 10.9.1.7/32\n"),
     }
-    monkeypatch.setattr(infra_awg, "read_file", lambda p: confs[p])
+    reads = _put(core_inproc, monkeypatch, confs)
     monkeypatch.setattr(infra_awg, "read_server_params",
                         lambda force=False, iface=None: {"psk": "PSK=="})
 
     notes = services.reconcile_peers()
+    assert reads == [], reads
     assert any("10.9.1.7" in n.text for n in notes), "тревоги о чужом пире не было"
     dev = [d for d in services.db.list_all_devices() if d.public_key == pub][0]
     assert dev.iface == "awg1"

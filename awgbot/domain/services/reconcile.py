@@ -57,25 +57,21 @@ class ReconcileMixin:
                 raw.add(config.MIGRATION_INTERFACE)
         return sorted(raw)
 
-    def _peers_with_ip(self, conf_text: str) -> dict[str, str]:
-        """pubkey → ip из живого conf интерфейса. Пиры-зонды кворума (все
+    def _peers_with_ip(self, addrs: list[str], peers: list[dict]) -> dict[str, str]:
+        """pubkey → ip по виду конфига интерфейса (`awg.conf_view`: адреса
+        интерфейса и пиры со строками AllowedIPs). Пиры-зонды кворума (все
         AllowedIPs в блоке util/probenet) — не устройства: в результат не
         попадают, о каждом ключе — строка журнала при первой встрече (в 4.1.0
         законных зондов нет: такой пир — ручная правка, и след ему нужен);
         пир с адресом блока и ещё чем-то — попадает (сторож «чужой пир»)."""
-        header, peers = awg._split_conf(conf_text)
-        rule = probenet.rule_on(probenet.user_nets(probenet.iface_addrs(header)))   # один раз на интерфейс
+        rule = probenet.rule_on(probenet.user_nets(addrs))   # один раз на интерфейс
         told: set = self.__dict__.setdefault("_probe_peers_told", set())
         result: dict[str, str] = {}
         for p in peers:
             if not p["pubkey"]:
                 continue
-            ip = None
-            allowed = []
-            for line in p["lines"]:
-                if line.strip().startswith("AllowedIPs"):
-                    ip = line.split("=", 1)[1].strip().split("/")[0]
-                    allowed.append(line.split("=", 1)[1])
+            allowed = list(p["allowed"])
+            ip = allowed[-1].strip().split("/")[0] if allowed else None
             if not ip:
                 continue
             if rule and probenet.in_block(allowed):
@@ -132,12 +128,12 @@ class ReconcileMixin:
         for raw in self._migration_ifaces():
             name = awg.iface_of(raw)
             try:
-                conf = awg.read_file(awg.conf_path(name))
+                addrs, peers = awg.conf_view(name)
             except awg.AwgError as e:
                 log.warning("reconcile_peers: конфиг %s не прочитан, пропускаю: %s", name, e)
                 continue
             readable.add(name)
-            for pub, ip in self._peers_with_ip(conf).items():
+            for pub, ip in self._peers_with_ip(addrs, peers).items():
                 live[pub] = (ip, name)
         try:
             psk = awg.read_server_params()["psk"]

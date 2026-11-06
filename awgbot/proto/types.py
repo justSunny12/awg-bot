@@ -22,6 +22,7 @@ Moment = NewType("Moment", str)      # ISO 8601 до секунд со смещ�
 Bytes = NewType("Bytes", int)        # число байт, ≥ 0
 Addr4 = NewType("Addr4", str)        # IPv4-адрес
 Net4 = NewType("Net4", str)          # IPv4-сеть в записи CIDR, без битов хоста
+IfAddr4 = NewType("IfAddr4", str)    # IPv4-адрес интерфейса с длиной префикса: «169.254.88.1/26» (биты хоста — можно)
 Port = NewType("Port", int)          # 1…65535
 WgKey = NewType("WgKey", str)        # ключ WireGuard: base64 от 32 байт
 IfName = NewType("IfName", str)      # имя сетевого интерфейса
@@ -62,6 +63,15 @@ def _net4(v: object) -> bool:
         return False
 
 
+def _ifaddr4(v: object) -> bool:
+    if not isinstance(v, str) or "/" not in v:
+        return False
+    try:
+        return str(ipaddress.IPv4Interface(v)) == v
+    except ValueError:
+        return False
+
+
 def _wgkey(v: object) -> bool:
     if not isinstance(v, str) or len(v) != 44:
         return False
@@ -93,6 +103,7 @@ SHAPES: Final[dict[object, Callable[[object], bool]]] = {
     Bytes: lambda v: _int(v) and v >= 0,                                  # type: ignore[operator]
     Addr4: _addr4,
     Net4: _net4,
+    IfAddr4: _ifaddr4,
     Port: lambda v: _int(v) and 1 <= v <= 65535,                          # type: ignore[operator]
     WgKey: _wgkey,
     IfName: lambda v: isinstance(v, str) and _IFNAME.fullmatch(v) is not None,

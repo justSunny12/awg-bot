@@ -8,11 +8,13 @@
 """
 from __future__ import annotations
 
+import subprocess
 import time as _time
 from typing import Optional
 
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.util import probenet
 
 from .common import AwgError
 from .params import _SEP, _params_cache, _params_cached_at, _params_lock, PARAMS_TTL_SECONDS
@@ -145,3 +147,53 @@ def awg_responding() -> bool:
         return True
     except AwgError:
         return False
+
+
+def _ip(args: list[str]) -> bool:
+    try:
+        return pkg.subprocess.run(["ip", *args], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def ensure_second_address(cidr: str, iface: Optional[str] = None) -> bool:
+    """Второй адрес на интерфейсе: в конфиге (отдельной строкой) и на живом
+    интерфейсе. True — конфиг изменился."""
+    name = pkg.iface_of(iface)
+    path = pkg.conf_path(name)
+    changed = False
+    with pkg.mutation_lock:
+        conf = pkg.read_file(path)
+        new_conf, added = pkg.with_second(conf, cidr)
+        if added:
+            with pkg.writing():
+                pkg._backup_conf(iface)
+                pkg.write_file(path, new_conf)
+            changed = True
+    _ip(["addr", "replace", cidr, "dev", name])
+    return changed
+
+
+def drop_second_address(cidr: str, iface: Optional[str] = None) -> bool:
+    name = pkg.iface_of(iface)
+    path = pkg.conf_path(name)
+    changed = False
+    with pkg.mutation_lock:
+        conf = pkg.read_file(path)
+        new_conf, dropped = pkg.without(conf, cidr)
+        if dropped:
+            with pkg.writing():
+                pkg._backup_conf(iface)
+                pkg.write_file(path, new_conf)
+            changed = True
+    _ip(["addr", "del", cidr, "dev", name])
+    return changed
+
+
+def conf_view(iface: Optional[str] = None) -> tuple[list[str], list[dict]]:
+    """Вид конфига интерфейса без ключей — гость читает свой конфиг сам."""
+    header, peers = pkg._split_conf(pkg.read_file(pkg.conf_path(iface)))
+    found = [{"pubkey": p["pubkey"],
+              "allowed": [ln.split("=", 1)[1].strip() for ln in p["lines"] if ln.strip().startswith("AllowedIPs")]}
+             for p in peers if p["pubkey"]]
+    return probenet.iface_addrs(header), found

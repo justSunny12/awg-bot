@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Final, Sequence
 
-from awgbot.core.iface.model import ConfPeer, Peer
+from awgbot.core.iface.model import LINE_VALUE, ConfPeer, Peer
 from awgbot.proto.types import Net4, WgKey
 
 # Параметры протокола, которые нужны конфигам устройств. Читаются все известные
@@ -27,6 +27,8 @@ OBF_KEYS: Final = (
     "RandomTrailers", "DisableCookies",
 )
 _KEY: Final = re.compile(r"[A-Za-z0-9+/]{43}=")
+_ADDRESS: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$", re.MULTILINE)
+_ADDRESS_LINE: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$")
 _SECRET: Final = re.compile(r"[A-Za-z0-9+/]{42,44}=?")
 
 
@@ -94,16 +96,56 @@ def peers_of(blocks: Sequence[Block]) -> tuple[ConfPeer, ...]:
         if block.pub is None or _KEY.fullmatch(block.pub) is None:
             continue
         nets: list[Net4] = []
+        raw: list[str] = []
         for line in block.lines:
             name, _, value = line.partition("=")
             if name.strip() != "AllowedIPs":
                 continue
-            for item in value.split(","):
+            raw.append(value.strip()[:LINE_VALUE])
+            for item in value.split("#", 1)[0].split(","):
                 net = _net4(item.strip())
                 if net is not None and net not in nets:
                     nets.append(net)
-        out.append(ConfPeer(WgKey(block.pub), tuple(nets)))
+        out.append(ConfPeer(WgKey(block.pub), tuple(nets), tuple(raw)))
     return tuple(out)
+
+
+def addr_lines(text: str) -> tuple[str, ...]:
+    """Значения строк `Address` конфига как записаны (их бывает несколько, в
+    каждой — через запятую). У пиров таких строк нет."""
+    return tuple(m.group(1).strip()[:LINE_VALUE] for m in _ADDRESS.finditer(text))
+
+
+def with_addr(text: str, cidr: str) -> tuple[str, bool]:
+    """Конфиг со строкой `Address = cidr` сразу после первой строки `Address`
+    (уже есть — как был). (текст, добавлено ли)."""
+    lines = text.split("\n")
+    first = None
+    for i, line in enumerate(lines):
+        found = _ADDRESS_LINE.match(line)
+        if found is None:
+            continue
+        if first is None:
+            first = i
+        if found.group(1).split("#", 1)[0].strip() == cidr:
+            return text, False
+    if first is None:
+        return text, False
+    lines.insert(first + 1, f"Address = {cidr}")
+    return "\n".join(lines), True
+
+
+def without_addr(text: str, cidr: str) -> tuple[str, bool]:
+    """Конфиг без строки `Address = cidr`. (текст, убрано ли)."""
+    kept: list[str] = []
+    dropped = False
+    for line in text.split("\n"):
+        found = _ADDRESS_LINE.match(line)
+        if found is not None and found.group(1).split("#", 1)[0].strip() == cidr:
+            dropped = True
+            continue
+        kept.append(line)
+    return "\n".join(kept), dropped
 
 
 def _net4(text: str) -> Net4 | None:

@@ -165,12 +165,13 @@ def test_peers_of_takes_ipv4_from_every_allowed_line_and_item():
     got = conf.peers_of(_blocks(
         f"PublicKey = {K1}\nAllowedIPs = 10.8.1.2/32, fd00::2/128,192.168.5.0/24\nAllowedIPs = 10.8.2.0/24",
     ))
-    assert got == (ConfPeer(K1, ("10.8.1.2/32", "192.168.5.0/24", "10.8.2.0/24")),), got
+    assert got == (ConfPeer(K1, ("10.8.1.2/32", "192.168.5.0/24", "10.8.2.0/24"),
+                            ("10.8.1.2/32, fd00::2/128,192.168.5.0/24", "10.8.2.0/24")),), got
 
 
 def test_peers_of_cuts_host_bits_and_drops_duplicates():
     got = conf.peers_of(_blocks(f"PublicKey = {K1}\nAllowedIPs = 10.8.1.5/24, 10.8.1.0/24, 10.8.1.7/32"))
-    assert got == (ConfPeer(K1, ("10.8.1.0/24", "10.8.1.7/32")),), got
+    assert got == (ConfPeer(K1, ("10.8.1.0/24", "10.8.1.7/32"), ("10.8.1.5/24, 10.8.1.0/24, 10.8.1.7/32",)),), got
 
 
 def test_peers_of_skips_bad_entries_and_blocks_without_a_key():
@@ -180,7 +181,8 @@ def test_peers_of_skips_bad_entries_and_blocks_without_a_key():
         f"PublicKey = {K2}\nAllowedIPs = garbage, 10.8.1.300/32, , 10.8.1.3/32",
         f"PublicKey = {K3}\n# AllowedIPs = 10.8.1.4/32",              # закомментировано
     ))
-    assert got == (ConfPeer(K2, ("10.8.1.3/32",)), ConfPeer(K3, ())), got
+    assert got == (ConfPeer(K2, ("10.8.1.3/32",), ("garbage, 10.8.1.300/32, , 10.8.1.3/32",)),
+                   ConfPeer(K3, (), ())), got
 
 
 def test_peers_of_no_peers_is_empty():
@@ -209,3 +211,150 @@ def test_scrub_hides_two_keys():
 def test_scrub_leaves_a_line_without_keys_alone():
     text = "Warning: `/etc/amnezia/amneziawg/awg0.conf' is world accessible\nRTNETLINK answers: File exists"
     assert conf.scrub(text) == text
+
+
+# ── поле allowed: строки AllowedIPs как записаны ─────────────────────────────
+def test_allowed_keeps_every_line_as_written_one_value_per_line():
+    """Сверка берёт адрес пира из последней строки, а зонд — из всех: строки
+    нельзя склеивать, переставлять и чистить от IPv6 и мусора."""
+    got = conf.peers_of(_blocks(
+        f"PublicKey = {K1}\nAllowedIPs =   10.8.1.2/32 ,fd00::2/128  \nAllowedIPs = garbage\n"
+        "AllowedIPs=169.254.88.4/32"))
+    assert got[0].allowed == ("10.8.1.2/32 ,fd00::2/128", "garbage", "169.254.88.4/32"), got
+    assert got[0].ips == ("10.8.1.2/32", "169.254.88.4/32"), got
+
+
+def test_a_tail_comment_of_allowed_stays_in_allowed_but_not_in_ips():
+    """`AllowedIPs = 10.8.1.2/32 # телефон`: в адреса комментарий не идёт (иначе
+    пир без адреса — сверка теряет устройство), а в строке как записана — остаётся."""
+    got = conf.peers_of(_blocks(f"PublicKey = {K1}\nAllowedIPs = 10.8.1.2/32, 10.8.1.3/32 # телефон, 10.8.1.4/32"))
+    assert got[0].ips == ("10.8.1.2/32", "10.8.1.3/32"), f"адрес из комментария или комментарий в адресах: {got}"
+    assert got[0].allowed == ("10.8.1.2/32, 10.8.1.3/32 # телефон, 10.8.1.4/32",), got
+
+
+def test_a_commented_allowed_line_is_neither_in_ips_nor_in_allowed():
+    got = conf.peers_of(_blocks(f"PublicKey = {K1}\n# AllowedIPs = 10.8.1.9/32\nAllowedIPs = 10.8.1.2/32"))
+    assert got[0].allowed == ("10.8.1.2/32",) and got[0].ips == ("10.8.1.2/32",), got
+
+
+def test_a_long_allowed_line_is_cut_to_the_line_limit():
+    """Строка длиннее предела договора не должна валить ответ core целиком (тогда
+    сверка не видит ни одного пира интерфейса): значение обрезано до предела."""
+    from awgbot.core.iface.model import LINE_VALUE
+    long = ", ".join(f"10.{i // 256}.{i % 256}.0/24" for i in range(200))
+    assert len(long) > LINE_VALUE
+    got = conf.peers_of(_blocks(f"PublicKey = {K1}\nAllowedIPs = {long}"))
+    assert got[0].allowed == (long[:LINE_VALUE],), len(got[0].allowed[0])
+
+
+def test_a_peer_with_a_key_not_in_form_is_not_given_at_all():
+    """Осознанное отличие от прежнего разбора: пир с ключом не по форме core не
+    отдаёт (прежняя сверка видела его чужим пиром)."""
+    got = conf.peers_of(_blocks("PublicKey = DUMMY-stranger\nAllowedIPs = 10.8.1.77/32",
+                                f"PublicKey = {K1}\nAllowedIPs = 10.8.1.2/32"))
+    assert [p.pub for p in got] == [K1], got
+
+
+# ── строки Address ───────────────────────────────────────────────────────────
+def test_addr_lines_are_the_values_of_every_address_line_as_written():
+    text = ("[Interface]\nPrivateKey = x\nAddress = 10.8.1.1/24, fd00::1/64\n# Address = 10.9.9.1/24\n"
+            "  Address\t=\t169.254.88.1/26 # кворум  \nListenPort = 443\nAddress=10.7.0.1/24\r\n"
+            f"\n[Peer]\nPublicKey = {K1}\nAllowedIPs = 10.8.1.2/32\n")
+    assert conf.addr_lines(text) == ("10.8.1.1/24, fd00::1/64", "169.254.88.1/26 # кворум", "10.7.0.1/24"), \
+        conf.addr_lines(text)
+
+
+def test_addr_lines_of_a_config_without_address_are_empty():
+    assert conf.addr_lines("[Interface]\nPrivateKey = x\n# Address = 10.8.1.1/24\n") == ()
+    assert conf.addr_lines("") == ()
+
+
+def test_addr_lines_feed_the_same_values_as_the_previous_reader():
+    """Правило зондов считается по значениям адресов: из строк core через
+    `probenet.values` — то же, что прежний `probenet.iface_addrs` по тексту."""
+    from awgbot.util import probenet
+    for text in [*CONFIGS.values(), *ADDR_CONFIGS.values()]:
+        assert probenet.values(list(conf.addr_lines(text))) == probenet.iface_addrs(text), text
+
+
+def test_a_long_address_line_is_cut_to_the_line_limit():
+    from awgbot.core.iface.model import LINE_VALUE
+    long = ", ".join(f"10.{i // 256}.{i % 256}.1/24" for i in range(200))
+    assert conf.addr_lines(f"[Interface]\nAddress = {long}\n") == (long[:LINE_VALUE],)
+
+
+# ── второй адрес: эталон — прежние with_second / without ─────────────────────
+RESP = "169.254.88.1/26"
+_TAIL = f"\n[Peer]\nPublicKey = {K1}\nAllowedIPs = 10.8.1.2/32\n"
+ADDR_CONFIGS = {
+    "no_address": f"[Interface]\nPrivateKey = {PRIV}\nListenPort = 443\n" + _TAIL,
+    "one": HEADER + _TAIL,
+    "two": HEADER.replace("Address = 10.8.1.1/24\n", "Address = 10.8.1.1/24\nAddress = fd00::1/64\n") + _TAIL,
+    "already_with_comment": HEADER.replace("Address = 10.8.1.1/24\n",
+                                           f"Address = 10.8.1.1/24\nAddress = {RESP} # кворум\n") + _TAIL,
+    "already_with_spaces_and_tabs": HEADER.replace("Address = 10.8.1.1/24\n",
+                                                   f"Address = 10.8.1.1/24\n \tAddress\t= \t{RESP}  \t\n") + _TAIL,
+    "already_first": HEADER.replace("Address = 10.8.1.1/24\n", f"Address = {RESP}\nAddress = 10.8.1.1/24\n"),
+    "crlf": (HEADER + _TAIL).replace("\n", "\r\n"),
+    "crlf_already": (HEADER.replace("Address = 10.8.1.1/24\n", f"Address = 10.8.1.1/24\nAddress = {RESP}\n")
+                     + _TAIL).replace("\n", "\r\n"),
+    "address_mid_header": (f"[Interface]\nPrivateKey = {PRIV}\nListenPort = 443\nJc = 4\n"
+                           "Address = 10.8.1.1/24\nJmin = 10\nH1 = 100-200\n" + _TAIL),
+    "several_values_in_one_line": HEADER.replace("Address = 10.8.1.1/24", f"Address = 10.8.1.1/24, {RESP}") + _TAIL,
+    "commented_address_only": f"[Interface]\nPrivateKey = {PRIV}\n# Address = {RESP}\n" + _TAIL,
+    "no_final_newline": (HEADER + _TAIL).rstrip("\n"),
+    "empty": "",
+}
+
+
+@pytest.mark.parametrize("name", list(ADDR_CONFIGS))
+def test_with_addr_is_byte_for_byte_the_previous_with_second(name):
+    """Инвариант записи: второй адрес — своей строкой сразу после первой
+    `Address`; уже есть — текст как был. Расхождение с прежней сборкой —
+    гость и основа пишут разные конфиги, вотчдог видит «внешнее изменение»."""
+    from awgbot.infra.awg import addrs
+    text = ADDR_CONFIGS[name]
+    assert conf.with_addr(text, RESP) == addrs.with_second(text, RESP), name
+
+
+@pytest.mark.parametrize("name", list(ADDR_CONFIGS))
+def test_without_addr_is_byte_for_byte_the_previous_without(name):
+    from awgbot.infra.awg import addrs
+    text = ADDR_CONFIGS[name]
+    assert conf.without_addr(text, RESP) == addrs.without(text, RESP), name
+    added = addrs.with_second(text, RESP)[0]
+    assert conf.without_addr(added, RESP) == addrs.without(added, RESP), name
+
+
+def test_with_addr_puts_its_own_line_right_after_the_first_address():
+    out, added = conf.with_addr(ADDR_CONFIGS["address_mid_header"], RESP)
+    lines = out.split("\n")
+    assert added and lines[lines.index("Address = 10.8.1.1/24") + 1] == f"Address = {RESP}", out
+    assert out.replace(f"Address = {RESP}\n", "", 1) == ADDR_CONFIGS["address_mid_header"]
+
+
+@pytest.mark.parametrize("name, added", [("no_address", False), ("one", True), ("already_with_comment", False),
+                                         ("already_with_spaces_and_tabs", False), ("crlf_already", False),
+                                         ("several_values_in_one_line", True), ("commented_address_only", False)])
+def test_with_addr_says_whether_the_line_was_added(name, added):
+    """Значение в строке с несколькими адресами строкой второго адреса не
+    считается (как и у прежнего); нет ни одной `Address` — не добавляется."""
+    text = ADDR_CONFIGS[name]
+    out, got = conf.with_addr(text, RESP)
+    assert got is added and (out != text) is added, (name, out)
+
+
+def test_with_addr_twice_changes_nothing():
+    once, _ = conf.with_addr(ADDR_CONFIGS["one"], RESP)
+    assert conf.with_addr(once, RESP) == (once, False)
+
+
+def test_without_addr_of_an_absent_line_changes_nothing():
+    for name in ("no_address", "one", "two", "several_values_in_one_line", "commented_address_only", "empty"):
+        text = ADDR_CONFIGS[name]
+        assert conf.without_addr(text, RESP) == (text, False), name
+
+
+def test_without_addr_drops_the_line_with_a_comment_and_keeps_the_first():
+    out, dropped = conf.without_addr(ADDR_CONFIGS["already_with_comment"], RESP)
+    assert dropped and out == HEADER + _TAIL, out

@@ -534,6 +534,7 @@ def _shaped_samples() -> dict[object, object]:
         t.Bytes: 1536,
         t.Addr4: "10.8.0.2",
         t.Net4: "10.8.0.0/24",
+        t.IfAddr4: "10.8.0.1/24",
         t.Port: 51820,
         t.WgKey: "A" * 43 + "=",
         t.IfName: "awg0",

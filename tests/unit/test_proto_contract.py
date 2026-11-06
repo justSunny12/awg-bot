@@ -269,4 +269,5 @@ def test_ops_of_protocol_takes_only_marked_methods():
     не операции: иначе сборка отказала бы или завела операцию `__init__`."""
     assert set(ops_of(ShelfApi, "shelf")) == {"get", "put"}
     from awgbot.core.iface import api as iface_api
-    assert set(ops_of(iface_api.Api, "iface")) == {"show", "params", "conf_peers", "peer_put", "peer_del", "restart"}
+    assert set(ops_of(iface_api.Api, "iface")) == {"show", "params", "conf_peers", "addrs", "peer_put",
+                                                     "peer_del", "addr_put", "addr_del", "restart"}

@@ -37,7 +37,7 @@ from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Meta, Request
 from awgbot.proto.ops import kind_of, ops_of, time_ms
 from awgbot.proto.transport.inproc import InProc
-from awgbot.util import awgconf, wgkeys
+from awgbot.util import awgconf, probenet, wgkeys
 from tests.corekit import Awg, FakeHost, core_over
 
 pytestmark = pytest.mark.unit
@@ -115,8 +115,8 @@ def test_reads_and_acts_and_their_time_classes():
     в классе «скрипт»: вниз и вверх не укладываются в «применение»."""
     ops = ops_of(iface_api.Api, "iface")
     assert {n: kind_of(f) for n, f in ops.items()} == {
-        "show": "read", "params": "read", "conf_peers": "read",
-        "peer_put": "act", "peer_del": "act", "restart": "act"}
+        "show": "read", "params": "read", "conf_peers": "read", "addrs": "read",
+        "peer_put": "act", "peer_del": "act", "addr_put": "act", "addr_del": "act", "restart": "act"}
     assert time_ms(ops["restart"]) == timeouts.CLASS_MS["script"]
     assert time_ms(ops["peer_put"]) == time_ms(ops["peer_del"]) == timeouts.CLASS_MS["apply"]
 
@@ -243,7 +243,8 @@ def test_configs_are_read_from_the_named_awg_dir():
 # ── пиры конфига ─────────────────────────────────────────────────────────────
 def test_conf_peers_are_the_peers_of_the_file_without_keys_of_the_link(env):
     got = env.stub.conf_peers("awg0")
-    assert got == (ConfPeer(K1, ("10.8.1.2/32",)), ConfPeer(K2, ("10.8.1.3/32",))), got
+    assert got == (ConfPeer(K1, ("10.8.1.2/32",), ("10.8.1.2/32, fd00::2/128",)),
+                   ConfPeer(K2, ("10.8.1.3/32",), ("10.8.1.3/32",))), got
     assert PSK not in repr(got) and not _leaks(repr(got))
     assert env.host.events == [], "чтение пиров конфига позвало программу или записало файл"
 
@@ -530,4 +531,193 @@ def test_no_answer_of_any_operation_carries_the_private_key(env):
     answers = [env.stub.show("awg0"), env.stub.params("awg0"), env.stub.conf_peers("awg0"),
                env.stub.peer_put("awg0", Peer(NEW, PSK, ("10.8.1.9/32",))), env.stub.peer_del("awg0", NEW),
                env.stub.restart("awg0")]
+    assert not _leaks(repr(answers)), answers
+
+
+# ── второй адрес интерфейса ──────────────────────────────────────────────────
+# Адрес ответчика кворума — адрес интерфейса с маской линии (биты хоста есть),
+# ровно то, что передаёт сервис (`probenet.responder_cidr`).
+
+RESP = probenet.responder_cidr("a")
+WITH_RESP = CONF.replace("Address = 10.8.1.1/24\n", f"Address = 10.8.1.1/24\nAddress = {RESP}\n")
+IP_REPLACE = ("ip", "addr", "replace", RESP, "dev", "awg0")
+IP_DEL = ("ip", "addr", "del", RESP, "dev", "awg0")
+
+
+def test_addrs_are_the_address_lines_of_the_file_as_written(env):
+    env.awg.put("awg0", CONF.replace("Address = 10.8.1.1/24\n",
+                                     f"Address = 10.8.1.1/24, fd00::1/64\nAddress = {RESP} # кворум\n"))
+    got = env.stub.addrs("awg0")
+    assert got == ("10.8.1.1/24, fd00::1/64", f"{RESP} # кворум"), got
+    assert env.host.events == [], "чтение адресов позвало программу или записало файл"
+    assert not _leaks(repr(got))
+
+
+def test_addrs_of_an_unknown_interface_is_invalid(env):
+    err = env.refusal(env.stub.addrs, "awg7")
+    assert (err.name, err.data) == ("invalid", {"path": "iface", "why": "unknown"}), err
+
+
+def test_responder_address_is_accepted_by_addr_put_and_addr_del(env):
+    """Сервис передаёт адрес ответчика как адрес интерфейса (`169.254.88.1/26`),
+    а не как сеть: договор, который такой адрес отвергает, оставляет кворум без
+    ответчика — второй адрес не встаёт ни в конфиг, ни на интерфейс, и голоса
+    через AWG основы не проходят."""
+    assert env.stub.addr_put("awg0", RESP) is True, "второй адрес не поставлен"
+    assert env.stub.addr_del("awg0", RESP) is True, "второй адрес не снят"
+
+
+def test_addr_put_writes_backup_then_file_then_sets_the_live_address_without_syncconf(env):
+    """Адреса `syncconf` не ставит: ядро не трогается, адрес — `ip addr replace`."""
+    kernel = dict(env.awg.kernel["awg0"])
+    assert env.stub.addr_put("awg0", RESP) is True
+    ev = env.host.events
+    assert [(e.kind, e.path or e.argv) for e in ev] == [
+        ("write", env.path + ".bak"), ("write", env.path), ("run", IP_REPLACE)], ev
+    assert ev[0].data == CONF.encode() and ev[0].mode == 0o600, "в .bak не прежний текст или не 0600"
+    assert ev[1].data == WITH_RESP.encode() and ev[1].mode == 0o600, "новый текст не тот или права не 0600"
+    assert ev[2].timeout == READ_S and ev[2].stdin is None
+    assert env.awg.synced == [] and env.awg.kernel["awg0"] == kernel, "правка адреса тронула пиров ядра"
+
+
+def test_addr_put_text_is_the_previous_with_second(env):
+    from awgbot.infra.awg import addrs
+    env.stub.addr_put("awg0", RESP)
+    assert env.awg.text() == addrs.with_second(CONF, RESP)[0]
+
+
+def test_addr_put_again_leaves_the_file_but_sets_the_live_address_again(env):
+    """Интерфейс могли поднять до строки: `ip addr replace` — каждый раз, а
+    конфиг — один раз."""
+    env.stub.addr_put("awg0", RESP)
+    n = len(env.host.events)
+    assert env.stub.addr_put("awg0", RESP) is False
+    assert [(e.kind, e.argv) for e in env.host.events[n:]] == [("run", IP_REPLACE)], env.host.events[n:]
+    assert env.awg.text() == WITH_RESP
+
+
+def test_addr_del_drops_the_line_and_the_live_address(env):
+    env.awg.put("awg0", WITH_RESP)
+    assert env.stub.addr_del("awg0", RESP) is True
+    ev = env.host.events
+    assert [(e.kind, e.path or e.argv) for e in ev] == [
+        ("write", env.path + ".bak"), ("write", env.path), ("run", IP_DEL)], ev
+    assert ev[0].data == WITH_RESP.encode() and ev[1].data == CONF.encode()
+    assert ev[0].mode == ev[1].mode == 0o600
+    assert env.awg.synced == []
+
+
+def test_addr_del_of_an_absent_line_leaves_the_file_and_still_drops_the_live_address(env):
+    assert env.stub.addr_del("awg0", RESP) is False
+    assert [(e.kind, e.argv) for e in env.host.events] == [("run", IP_DEL)], env.host.events
+    assert env.awg.text() == CONF
+
+
+def test_addr_put_on_a_config_without_address_does_not_write(env):
+    bare = f"[Interface]\nPrivateKey = {PRIV}\nListenPort = 43125\n"
+    env.awg.put("awg0", bare)
+    assert env.stub.addr_put("awg0", RESP) is False
+    assert env.writes() == [] and env.awg.text() == bare
+
+
+@pytest.mark.parametrize("answer", [
+    Done(2, "", "RTNETLINK answers: Cannot assign requested address"),
+    Done(1, "", "Error: ipv4: Address not found."),
+    ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""}),
+    ApiError("unavailable", {"cmd": "ip"}),
+], ids=["code_2", "code_1", "timeout", "no_program"])
+@pytest.mark.parametrize("op, start, want", [("addr_put", CONF, WITH_RESP), ("addr_del", WITH_RESP, CONF)])
+def test_a_failing_ip_is_not_a_refusal_and_the_file_stays_changed(env, answer, op, start, want):
+    """Конфиг — источник истины: интерфейс поднимут из него. Отказ `ip` (код,
+    таймаут, нет программы) не отменяет правку файла и не становится отказом
+    операции — как у прежнего пути, где `ip` не отработал молча."""
+    env.awg.put("awg0", start)
+    env.host.on(("ip", "addr"), answer)
+    assert getattr(env.stub, op)("awg0", RESP) is True
+    assert env.awg.text() == want
+
+
+@pytest.mark.parametrize("op", ["addr_put", "addr_del"])
+def test_address_change_without_a_config_is_invalid_and_ip_is_not_called(op):
+    e = Env()
+    err = e.refusal(getattr(e.stub, op), "awg5", RESP)
+    assert (err.name, err.data) == ("invalid", {"path": "iface", "why": "unknown"}), err
+    assert e.host.events == [], f"без конфига ушло на хост: {e.host.commands()}"
+
+
+def test_unreadable_config_is_failed_read_and_ip_is_not_called(env):
+    def broken(path, **kw):
+        raise PermissionError(13, "Permission denied", path)
+    env.host.read = broken
+    err = env.refusal(env.stub.addr_put, "awg0", RESP)
+    assert (err.name, err.data) == ("failed", {"why": "read"}), err
+    assert env.host.events == []
+
+
+@pytest.mark.parametrize("cidr", ["garbage", "", "fd00::1/64", f"{RESP}\nAddress = 10.0.0.1/8",
+                                  "169.254.88.1/33", "169.254.88.1/26 # x", " 169.254.88.1/26"])
+@pytest.mark.parametrize("op", ["addr_put", "addr_del"])
+def test_bad_cidr_is_invalid_before_the_host(env, op, cidr):
+    """Строка уходит в конфиг и аргументом `ip`: не адрес IPv4 с маской — отказ
+    кодека, ни строки в файле, ни команды."""
+    with pytest.raises(RemoteError) as ei:
+        env.ip.call(f"iface.{op}", {"iface": "awg0", "cidr": cidr})
+    assert ei.value.name == "invalid", ei.value
+    assert env.host.events == [] and env.awg.text() == CONF
+
+
+@pytest.mark.parametrize("cls", ["guest", "cli", "open"])
+@pytest.mark.parametrize("method, params", [
+    ("iface.addrs", {"iface": "awg0"}),
+    ("iface.addr_put", {"iface": "awg0", "cidr": RESP}),
+    ("iface.addr_del", {"iface": "awg0", "cidr": RESP}),
+])
+def test_other_classes_have_no_address_operations(env, cls, method, params):
+    env.client(cls)
+    with pytest.raises(RemoteError) as ei:
+        env.ip.call(method, params)
+    assert ei.value.name == "unknown_op" and ei.value.data.get("op") == method, ei.value
+    assert env.host.events == [] and env.awg.text() == CONF
+
+
+def test_address_and_peer_changes_on_one_interface_share_the_lock(env):
+    """Правка адреса и правка пира — чтение файла, затем запись: без общего
+    замка одна затирает другую (пир устройства или адрес ответчика пропадает
+    из конфига, и следующий подъём интерфейса его не вернёт)."""
+    real = env.host.read
+
+    def slow(path, **kw):
+        data = real(path, **kw)
+        time.sleep(0.002)                                  # окно между чтением файла и записью
+        return data
+    env.host.read = slow
+    keys = [_key(2000 + i) for i in range(12)]
+    jobs = [("peer", i, k) for i, k in enumerate(keys)] + [("addr", 0, RESP)]
+    errors = []
+    gate = threading.Barrier(len(jobs), timeout=10)
+
+    def worker(kind, i, value):
+        try:
+            stub = env.client()
+            gate.wait()
+            if kind == "addr":
+                stub.addr_put("awg0", value)
+            else:
+                stub.peer_put("awg0", Peer(value, PSK, (f"10.8.3.{i + 1}/32",)))
+        except Exception as e:                             # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=worker, args=j) for j in jobs]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(20)
+    assert not any(t.is_alive() for t in ts), "поток не закончил в срок"
+    assert errors == [], errors
+    text = env.awg.text()
+    lost = [k for k in keys if k not in text]
+    assert lost == [] and f"Address = {RESP}\n" in text, f"потеряно пиров: {len(lost)}, адрес: {RESP in text}"
+
+
+def test_no_answer_of_the_address_operations_carries_the_private_key(env):
+    answers = [env.stub.addrs("awg0"), env.stub.addr_put("awg0", RESP), env.stub.addr_del("awg0", RESP)]
     assert not _leaks(repr(answers)), answers

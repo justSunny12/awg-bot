@@ -41,18 +41,20 @@ AWG0 = (f"[Interface]\nPrivateKey = {SRV_PRIV}\nAddress = 10.8.1.1/24\nListenPor
 
 
 class AwgHost:
-    """Конфиг awg0 — файлом подставного хоста core (`core_inproc`): пиров правит
-    core (настоящие add_peer/remove_peer через него), второй адрес и чтение
-    конфига доменом — прежним кодом через `awg.read_file`/`awg.write_file`, но в
-    те же файлы. `applied` — сколько раз ядро приводили к конфигу (syncconf
-    core и прежний apply_config)."""
+    """Конфиг awg0 — файлом подставного хоста core (`core_inproc`): пиров и второй
+    адрес правит core (настоящие add_peer/remove_peer/ensure_second_address через
+    него), вид конфига домен берёт у core; прежний код, который ещё читает и
+    пишет файл сам (`awg.read_file`/`awg.write_file`), — в те же файлы.
+    `applied` — сколько раз ядро приводили к конфигу (syncconf core и прежний
+    apply_config); `ip` — команды `ip` и core, и прежнего пути, по порядку каждого."""
 
     def __init__(self, monkeypatch, tmp_path: Path, core, text: str = AWG0):
         monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
         monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
         monkeypatch.setattr(config, "CONF_PATH", str(tmp_path / "awg0.conf"))
         self.awg = core.awg().put("awg0", text).bind(monkeypatch)
-        self.ip: list[list[str]] = []
+        self._core = core
+        self._ip: list[list[str]] = []
         self._applied = 0
         self.backups = 0
         monkeypatch.setattr(awg, "_backup_conf", self._backup)
@@ -64,7 +66,7 @@ class AwgHost:
             "obfuscation": dict(OBF), "listen_port": 43125, "server_pubkey": SRV_PUB, "psk": wgkeys.psk()})
 
         def run(args, **kw):
-            self.ip.append(list(args))
+            self._ip.append(list(args))
             return types.SimpleNamespace(returncode=0)
         monkeypatch.setattr(awg, "subprocess", types.SimpleNamespace(run=run, SubprocessError=Exception))
 
@@ -73,6 +75,10 @@ class AwgHost:
 
     def _apply(self, iface=None):
         self._applied += 1
+
+    @property
+    def ip(self) -> list[list[str]]:
+        return [list(c) for c in self._core.host.commands() if c[0] == "ip"] + self._ip
 
     @property
     def applied(self) -> int:

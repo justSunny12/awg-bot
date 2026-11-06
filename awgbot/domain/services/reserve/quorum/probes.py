@@ -103,14 +103,14 @@ class ReserveQuorumProbesMixin:
                     want[str(rec["pub"])] = rec
         iface = config.AWG_INTERFACE
         try:
-            header, peers = awg._split_conf(awg.read_file(awg.conf_path(iface)))
+            addrs, peers = awg.conf_view(iface)
         except Exception as e:                                # noqa: BLE001
             log.warning("кворум: конфиг интерфейса не прочитан: %s", e)
             return
-        rule = probenet.rule_on(probenet.user_nets(probenet.iface_addrs(header)))
+        rule = probenet.rule_on(probenet.user_nets(addrs))
         have: dict[str, str] = {}
         for p in peers:
-            allowed = [ln.split("=", 1)[1] for ln in p["lines"] if ln.strip().startswith("AllowedIPs")]
+            allowed = list(p["allowed"])
             if rule and p.get("pubkey") and probenet.in_block(allowed):
                 have[p["pubkey"]] = probenet.values(allowed)[0] if probenet.values(allowed) else ""
         for pub, ip in have.items():

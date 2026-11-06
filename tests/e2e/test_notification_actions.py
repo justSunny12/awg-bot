@@ -262,12 +262,13 @@ def test_device_limit_notes_link_the_device_without_a_button(services, make_acti
     assert over[0].action == ()
 
 
-def test_unknown_peer_alarm_offers_the_quarantine(services, fake_awg, monkeypatch):
+def test_unknown_peer_alarm_offers_the_quarantine(services, fake_awg, monkeypatch, core_inproc):
     from awgbot.infra import awg
     services.ensure_admin_client()
-    conf = ("[Interface]\nPrivateKey = x\n\n[Peer]\nPublicKey = strangerPUB\n"
+    # живой конфиг — на хосте core; ключ чужого пира — по форме WireGuard
+    conf = ("[Interface]\nPrivateKey = x\n\n[Peer]\nPublicKey = " + "S" * 43 + "=\n"
             "AllowedIPs = 10.8.0.77/32\n")
-    monkeypatch.setattr(awg, "read_file", lambda path: conf, raising=False)
+    core_inproc.awg().put(config.AWG_INTERFACE, conf)
     monkeypatch.setattr(awg, "read_clients_table", lambda: [], raising=False)
     notes = [n for n in services.reconcile_peers() if n.tg_id == ADMIN]
     assert len(notes) == 1 and notes[0].text.startswith("🚨 Чужой пир в конфиге сервера: <code>10.8.0.77</code>"), notes

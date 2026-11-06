@@ -196,7 +196,8 @@ async def test_serve_reads_interface_configs_from_the_named_awg_dir(tmp_path, no
             c.close()
             stop.set()
             await asyncio.wait_for(task, 10)
-    assert wire == [{"pub": peer, "ips": ["10.8.1.7/32"]}], f"core читал не тот каталог: {wire}"
+    assert wire == [{"pub": peer, "ips": ["10.8.1.7/32"], "allowed": ["10.8.1.7/32"]}], \
+        f"core читал не тот каталог: {wire}"
 
 
 # ── процесс целиком ──────────────────────────────────────────────────────────

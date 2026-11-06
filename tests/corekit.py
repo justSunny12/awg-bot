@@ -393,6 +393,47 @@ def _stripped(text):
     return "\n".join(out) + "\n"
 
 
+# ── ключи по форме для сервисов поверх fake_awg ──────────────────────────────
+def wgkey(tag: str) -> str:
+    """Заглушка открытого ключа по форме WireGuard (43 знака base64 и «=») с
+    узнаваемым началом `tag`: core не отдаёт пиров с ключом не по форме, а по
+    началу ключа тест узнаёт пира в журнале (там — первые 8 знаков)."""
+    import re
+    assert re.fullmatch(r"[A-Za-z0-9+/]{1,43}", tag), tag
+    return tag + "A" * (43 - len(tag)) + "="
+
+
+def wg_form_keys(monkeypatch, state):
+    """`fake_awg` (`state` — его состояние) выдаёт ключи устройств по форме
+    WireGuard: `D001AAAA…=`, `D002AAAA…=` — сверка идёт через core, и ключ
+    `pub1` у него не пир."""
+    from awgbot.infra import awg
+
+    def gen_keypair():
+        state._n += 1
+        priv, pub = wgkey(f"K{state._n:03d}"), wgkey(f"D{state._n:03d}")
+        state.privpub[priv] = pub
+        return priv, pub
+    monkeypatch.setattr(awg, "gen_keypair", gen_keypair, raising=False)
+
+
+def watch_conf_reads(monkeypatch):
+    """Чтения конфига интерфейса процессом бота (`awg.read_file` пути `*.conf`)
+    — в список, и отказом, как у нечитаемого файла; прочие пути — как были.
+    Тест утверждает, что список пуст: закрытый ключ интерфейса в бота не попал."""
+    from awgbot.infra import awg
+    seen: list[str] = []
+    before = awg.read_file
+
+    def read_file(path):
+        if str(path).endswith(".conf"):
+            seen.append(str(path))
+            raise awg.AwgError(f"бот сам читает конфиг интерфейса: {path}")
+        return before(path)
+    monkeypatch.setattr(awg, "read_file", read_file, raising=False)
+    return seen
+
+
 class LocalCore:
     """Core в том же процессе для прежнего кода, который зовёт его через
     `awgbot.infra.coreclient` (`coreclient.use(LocalCore())`).

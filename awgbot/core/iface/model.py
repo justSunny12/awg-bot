@@ -8,6 +8,7 @@ from awgbot.proto.types import Max, Net4, Port, WgKey
 
 PEER_NETS = 16                           # разрешённых адресов у одного пира
 OPT_VALUE = 8192                         # знаков в значении параметра протокола (`I1` — длинная строка байтов)
+LINE_VALUE = 1024                        # знаков в значении строки `Address` или `AllowedIPs`, отдаваемой как записана
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,8 @@ class Peer:
 class ConfPeer:
     """Пир из конфига интерфейса — без ключей связи."""
     pub: WgKey
-    ips: tuple[Net4, ...]
+    ips: tuple[Net4, ...]                          # разрешённые адреса IPv4 (негодное и не IPv4 пропущено)
+    allowed: tuple[Annotated[str, Max(LINE_VALUE)], ...] = ()   # строки `AllowedIPs` как записаны: значение каждой
 
 
 @dataclass(frozen=True)

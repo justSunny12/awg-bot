@@ -9,7 +9,9 @@
 наоборот — правило, задевшее настоящих пиров, прячет чужой доступ.
 
 Реальная временная БД; конфиг и дамп — текстом в том виде, как их пишет и
-отдаёт сервер, через тот же разбор, что в работе.
+отдаёт сервер, через тот же разбор, что в работе: конфиг лежит файлом на
+подставном хосте core и читается им (`tests/corekit.py`), бот сам конфиг не
+читает — каждый тест это проверяет.
 """
 from __future__ import annotations
 
@@ -18,13 +20,45 @@ import pytest
 from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.util import timeutil
+from tests.corekit import watch_conf_reads, wg_form_keys, wgkey
 
 pytestmark = pytest.mark.integration
 
-# ключи зондов — заглушки: сверке и опросу формат ключа не важен
-PROBES = [("DUMMY-probe-4", "169.254.88.4"), ("DUMMY-probe-5", "169.254.88.5"),
-          ("DUMMY-probe-6", "169.254.88.6")]
+# ключи — заглушки по форме WireGuard: пира с ключом не по форме core не отдаёт
+PROBES = [(wgkey("P4"), "169.254.88.4"), (wgkey("P5"), "169.254.88.5"),
+          (wgkey("P6"), "169.254.88.6")]
 PROBE_KEYS = {pub for pub, _ in PROBES}
+STRANGER = wgkey("S")
+MIXED = wgkey("M")
+
+_awg_host = None                 # интерфейсы AWG подставного хоста core текущего теста
+_put: set = set()                # интерфейсы, чей конфиг тест положил
+
+
+@pytest.fixture(autouse=True)
+def _live(core_inproc, fake_awg, monkeypatch):
+    """Конфиги — файлами хоста core; ключи устройств — по форме; бот сам ни
+    одного конфига интерфейса не читает."""
+    global _awg_host
+    _awg_host = core_inproc.awg()
+    _put.clear()
+    wg_form_keys(monkeypatch, fake_awg)
+    reads = watch_conf_reads(monkeypatch)
+    served: set = set()
+    real = core_inproc.call
+
+    def call(method, params=None, **kw):
+        out = real(method, params, **kw)
+        if method in ("iface.conf_peers", "iface.addrs"):
+            served.add(params["iface"])
+        return out
+    monkeypatch.setattr(core_inproc, "call", call)
+    yield
+    _awg_host = None
+    assert reads == [], f"бот сам прочитал конфиг интерфейса: {reads}"
+    # контроль подмены: положенный конфиг core отдал сверке или опросу — иначе
+    # «тревоги нет» и «пропаж нет» были бы зелёными и без конфига
+    assert _put <= served, f"конфиг положен, но не прочитан: {sorted(_put - served)}"
 
 
 def _conf_42(users, *, extra=(), comma=False):
@@ -41,8 +75,9 @@ def _conf_42(users, *, extra=(), comma=False):
     return header + "\n\n" + "\n\n".join(blocks) + "\n"
 
 
-def _set_conf(monkeypatch, text):
-    monkeypatch.setattr(awg, "read_file", lambda path: text, raising=False)
+def _set_conf(monkeypatch, text, iface="awg0"):
+    _awg_host.put(iface, text)
+    _put.add(iface)
 
 
 def _users(services, make_active_client, n=2, tg_id=7100):
@@ -105,7 +140,7 @@ def test_a_stranger_outside_the_block_still_raises_the_alarm_once(services, fake
     тревога со звуком, ровно одна на пир; зонды рядом в тревогу не попадают."""
     services.ensure_admin_client()
     _client, devs = _users(services, make_active_client, n=1, tg_id=7103)
-    stranger = ("DUMMY-stranger", "10.8.1.77")
+    stranger = (STRANGER, "10.8.1.77")
     _set_conf(monkeypatch, _conf_42([(d.public_key, d.address) for d in devs], extra=[stranger]))
 
     notes = [n for n in services.reconcile_peers() if n.tg_id == config.ADMIN_ID]
@@ -200,13 +235,13 @@ def test_a_block_peer_that_also_routes_something_else_is_a_stranger_with_one_ala
     services.ensure_admin_client()
     _client, devs = _users(services, make_active_client, n=1, tg_id=7104)
     conf = _conf_42([(d.public_key, d.address) for d in devs])
-    conf += f"\n[Peer]\nPublicKey = DUMMY-mixed\nPresharedKey = DUMMY\n{allowed}\n"
+    conf += f"\n[Peer]\nPublicKey = {MIXED}\nPresharedKey = DUMMY\n{allowed}\n"
     _set_conf(monkeypatch, conf)
 
     notes = [n for n in services.reconcile_peers() if n.tg_id == config.ADMIN_ID]
     assert len(notes) == 1, f"ожидалась одна тревога на пир «блок + ещё», пришло: {[n.text for n in notes]}"
     assert notes[0].force_sound
-    q = [d for d in services.db.list_all_devices() if d.public_key == "DUMMY-mixed"]
+    q = [d for d in services.db.list_all_devices() if d.public_key == MIXED]
     assert q and q[0].client_id == services.db.get_service_client_id(), "пир «блок + ещё» не в карантине"
     assert not {d.public_key for d in services.db.list_all_devices()} & PROBE_KEYS, "настоящий зонд в карантине"
     assert services.reconcile_peers() == [], "тревога о том же пире повторилась на второй сверке"
@@ -218,7 +253,7 @@ def _users_in_block(services, make_active_client, tg_id, n=3):
     """Устройства с адресами 169.254.88.2… — как у сервера, чья подсеть
     пользователей пересекает блок зондов."""
     client = make_active_client(tg_id=tg_id, device_limit=5)
-    ids = [services.db.create_device(client.id, f"b{i}", f"DUMMY-user-{tg_id}-{i}", "DUMMY", f"169.254.88.{i + 2}",
+    ids = [services.db.create_device(client.id, f"b{i}", wgkey(f"U{tg_id}{i}"), "DUMMY", f"169.254.88.{i + 2}",
                                      private_key="DUMMY") for i in range(n)]
     return [services.db.get_device(i) for i in ids]
 
@@ -287,9 +322,7 @@ def test_an_unreadable_conf_keeps_the_probe_rule_on_for_the_online_count(service
     без подсети пользователей в нём — не устройство."""
     _users(services, make_active_client, n=1, tg_id=7124)
 
-    def boom(path):
-        raise awg.AwgError("нет файла")
-    monkeypatch.setattr(awg, "read_file", boom, raising=False)
+    # конфига awg0 на хосте нет — core отказывает
     now = int(timeutil.now().timestamp())
     _set_dump(monkeypatch, [(pub, ip, now - 5, 1, 1) for pub, ip in PROBES])
     services.poll_traffic()
@@ -320,7 +353,7 @@ def test_online_counts_a_block_peer_that_also_has_another_address(services, fake
     _users(services, make_active_client, n=1, tg_id=7122)
     now = int(timeutil.now().timestamp())
     text = _dump([(pub, ip, now - 5, 1, 1) for pub, ip in PROBES])
-    text += f"DUMMY-mixed\t(none)\t198.51.100.9:5000\t169.254.88.9/32,10.8.1.77/32\t{now - 5}\t1\t1\t25\n"
+    text += f"{MIXED}\t(none)\t198.51.100.9:5000\t169.254.88.9/32,10.8.1.77/32\t{now - 5}\t1\t1\t25\n"
     monkeypatch.setattr(awg, "show_dump", lambda iface=None: awg.parse_dump(text), raising=False)
     services.poll_traffic()
     assert services.db.get_state("online_count") == "1", \
@@ -334,17 +367,12 @@ def _two_ifaces(monkeypatch, confs: dict, dumps: dict):
     каждого интерфейса (конфиг None — не читается)."""
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "awg1")
-    by_path = {awg.conf_path(name): text for name, text in confs.items()}
-
-    def read_file(path):
-        text = by_path.get(path)
-        if text is None:
-            raise awg.AwgError(f"нет файла {path}")
-        return text
+    for name, text in confs.items():
+        if text is not None:
+            _set_conf(monkeypatch, text, name)
 
     def show_dump(iface=None):
         return awg.parse_dump(_dump(dumps[awg.iface_of(iface)]))
-    monkeypatch.setattr(awg, "read_file", read_file, raising=False)
     monkeypatch.setattr(awg, "show_dump", show_dump, raising=False)
 
 

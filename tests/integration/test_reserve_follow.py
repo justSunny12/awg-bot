@@ -315,18 +315,20 @@ def test_a_migration_twin_while_following_says_away_not_address_conflict(world, 
     assert "на резерве «Beta»" in text and "конфликт" not in text.lower(), text
 
 
-def test_the_peer_reconcile_of_the_follower_neither_deletes_nor_adopts(world, monkeypatch):
+def test_the_peer_reconcile_of_the_follower_neither_deletes_nor_adopts(world, monkeypatch, core_inproc):
     """Конфиг следует за базой: пропавший пир не удаляет устройство, чужой пир
     не заводится в служебный профиль — это решения бота на резерве. У держателя
-    та же сверка чужой пир замечает (контроль подмены конфига)."""
+    та же сверка чужой пир замечает (контроль подмены конфига). Конфиг — на
+    хосте core: сверка получает его вид от core."""
     svc = world.svc
+    stranger = "S" * 43 + "="                      # ключ по форме: иначе core пира не отдаст
     conf = ("[Interface]\nPrivateKey = DUMMY\nListenPort = 43125\n\n"
-            "[Peer]\nPublicKey = DUMMY-stranger\nPresharedKey = DUMMY-psk\nAllowedIPs = 10.8.1.200/32\n")
-    monkeypatch.setattr(awg, "read_file", lambda path: conf, raising=False)
+            f"[Peer]\nPublicKey = {stranger}\nPresharedKey = DUMMY-psk\nAllowedIPs = 10.8.1.200/32\n")
+    core_inproc.awg().put(config.AWG_INTERFACE, conf)
     for _ in range(config.MISSING_SWEEPS_THRESHOLD + 1):
         assert svc.reconcile_peers() == []
     assert svc.db.get_device(world.idev) is not None, "следующий удалил устройство по пропавшему пиру"
-    assert "DUMMY-stranger" not in {d.public_key for d in svc.db.list_all_devices()}, "чужой пир заведён следующим"
+    assert stranger not in {d.public_key for d in svc.db.list_all_devices()}, "чужой пир заведён следующим"
     svc.db.jrn_pass(holder="self", role="holder", why="тест: контроль")
     assert svc.reconcile_peers(), "контроль: у держателя чужой пир не замечен — подмена конфига не работает"
 

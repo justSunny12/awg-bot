@@ -5,8 +5,10 @@ reset_monthly_traffic (обнуление месяца, снятие трафи�
 check_pauses (авто-выход из срочных пауз, admin_open не трогаем),
 reconcile_peers (карантин чужих пиров + грациозное удаление пропавших).
 
-fake_awg НЕ стабит show_dump/read_file/read_clients_table — их мы патчим
-локально через monkeypatch (тот же объект awg, что видит services).
+fake_awg НЕ стабит show_dump/read_clients_table — их мы патчим локально
+через monkeypatch (тот же объект awg, что видит services). Живой конфиг
+интерфейса — файлом на подставном хосте core (`tests/corekit.py`): сверка
+получает его вид без ключей от core, сам бот конфиг не читает.
 """
 import datetime
 
@@ -17,8 +19,26 @@ from awgbot.agent import models
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.infra import awg
 from awgbot.util import timeutil
+from tests.corekit import watch_conf_reads, wg_form_keys, wgkey
 
 pytestmark = pytest.mark.e2e
+
+# ключи чужих пиров — по форме WireGuard: пира с ключом не по форме core не отдаёт
+REUSE = wgkey("Reuse")
+STRANGER = wgkey("Stranger")
+
+_awg_host = None                 # интерфейсы AWG подставного хоста core текущего теста
+
+
+@pytest.fixture(autouse=True)
+def _live(core_inproc, fake_awg, monkeypatch):
+    global _awg_host
+    _awg_host = core_inproc.awg()
+    wg_form_keys(monkeypatch, fake_awg)
+    reads = watch_conf_reads(monkeypatch)
+    yield
+    _awg_host = None
+    assert reads == [], f"бот сам прочитал конфиг интерфейса: {reads}"
 
 
 # ── помощники ────────────────────────────────────────────────────────────────
@@ -43,8 +63,8 @@ def _conf_with(peers):
 
 
 def _set_live(monkeypatch, peers, table=None):
-    """Патчит read_file (конфиг) и read_clients_table под reconcile_peers."""
-    monkeypatch.setattr(awg, "read_file", lambda path: _conf_with(peers), raising=False)
+    """Живой конфиг — на хост core, read_clients_table — подменой, под reconcile_peers."""
+    _awg_host.put("awg0", _conf_with(peers))
     monkeypatch.setattr(awg, "read_clients_table", lambda: list(table or []), raising=False)
 
 
@@ -260,8 +280,8 @@ def test_reconcile_survives_address_reuse_by_the_app(
     addr = services.db.get_device(dc.device_id).address
 
     # старого пира в конфиге больше нет, его адрес занял новый чужой пир
-    _set_live(monkeypatch, [("appREUSE", addr)],
-              table=[{"clientId": "appREUSE", "userData": {"clientName": "Phone"}}])
+    _set_live(monkeypatch, [(REUSE, addr)],
+              table=[{"clientId": REUSE, "userData": {"clientName": "Phone"}}])
 
     services.reconcile_peers()                 # сверка 1: порог не выбран
     assert services.db.get_device(dc.device_id).missing_count == 1
@@ -269,7 +289,7 @@ def test_reconcile_survives_address_reuse_by_the_app(
     services.reconcile_peers()                 # сверка 2: удаление + усыновление
     assert services.db.get_device(dc.device_id) is None
     adopted = next(d for d in services.db.list_all_devices()
-                   if d.public_key == "appREUSE")
+                   if d.public_key == REUSE)
     assert adopted.address == addr
 
 
@@ -282,11 +302,11 @@ def test_unknown_peer_is_quarantined_with_an_alarm(services, fake_awg, monkeypat
     информационную строчку — узаконивало бы чужой доступ.
     """
     services.ensure_admin_client()
-    _set_live(monkeypatch, [("strangerPUB", "10.8.0.77")])
+    _set_live(monkeypatch, [(STRANGER, "10.8.0.77")])
     notes = services.reconcile_peers()
 
     dev = next(d for d in services.db.list_all_devices()
-               if d.public_key == "strangerPUB")
+               if d.public_key == STRANGER)
     assert dev.client_id == services.db.get_service_client_id(), "карантин"
 
     note = next(n for n in notes if n.tg_id == config.ADMIN_ID)

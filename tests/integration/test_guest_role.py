@@ -164,7 +164,8 @@ def test_admin_cannot_take_a_friend_code(services, make_active_client):
 
 # ── дыры, найденные сверкой роли гостя ──────────────────────────────────────
 
-def test_sweep_of_the_last_held_device_leaves_the_guest_profile(services, make_active_client, monkeypatch):
+def test_sweep_of_the_last_held_device_leaves_the_guest_profile(services, make_active_client, monkeypatch,
+                                                                core_inproc):
     """Сверка удалила пропавший с сервера пир: устройства у гостя нет, профиль
     остаётся — как и при удалении кнопкой."""
     owner = make_active_client(tg_id=920)
@@ -172,7 +173,7 @@ def test_sweep_of_the_last_held_device_leaves_the_guest_profile(services, make_a
     guest_id = res.holder.id
     monkeypatch.setattr(config, "MISSING_SWEEPS_THRESHOLD", 1)
     from awgbot.infra import awg as infra_awg
-    monkeypatch.setattr(infra_awg, "read_file", lambda p: "[Interface]\nPrivateKey = x\n")
+    core_inproc.awg().put(config.AWG_INTERFACE, "[Interface]\nPrivateKey = x\n")   # пира в конфиге нет
     monkeypatch.setattr(infra_awg, "read_server_params",
                         lambda force=False, iface=None: {"psk": "PSK=="})
     for _ in range(3):

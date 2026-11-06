@@ -18,6 +18,7 @@ from __future__ import annotations
 import ast
 import inspect
 import subprocess
+import types
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,8 @@ pytestmark = pytest.mark.unit
 PKG = Path(awg.__file__).parent
 KEY = "A" * 43 + "="
 # значения по имени параметра — для вызова каждой найденной функции
-EXAMPLES = {"ip": "10.8.0.9", "public_key": KEY, "psk": "B" * 43 + "=", "iface": None, "force": True}
+EXAMPLES = {"ip": "10.8.0.9", "public_key": KEY, "psk": "B" * 43 + "=", "iface": None, "force": True,
+            "cidr": "169.254.88.1/26"}
 
 
 def _sources():
@@ -174,6 +176,10 @@ def test_in_guest_mode_no_function_of_the_package_touches_core(monkeypatch, core
     monkeypatch.setattr(awg, "apply_config", lambda iface=None: None)
     monkeypatch.setattr(awg, "_backup_conf", lambda iface=None: None)
     monkeypatch.setattr(awg, "pubkey_of", lambda priv: KEY)
+    ran = []                                         # `ip addr …` гостя — подменой, не на машине набора
+    monkeypatch.setattr(awg, "subprocess", types.SimpleNamespace(
+        run=lambda args, **k: ran.append(list(args)) or types.SimpleNamespace(returncode=0),
+        SubprocessError=subprocess.SubprocessError))
     awg.invalidate_server_params()
     called = []
     for name in public:
@@ -190,4 +196,6 @@ def test_in_guest_mode_no_function_of_the_package_touches_core(monkeypatch, core
     assert asked == [] and core_inproc.calls == [], f"гость дошёл до core: {asked} {core_inproc.calls}"
     assert set(called) >= {"add_peer", "remove_peer", "read_server_params", "read_occupied_ips", "show_dump",
                            "awg_responding", "restart_server", "block_ip", "unblock_ip", "blocked_ip_counts",
-                           "is_blocked", "blocked_ips"}, called
+                           "is_blocked", "blocked_ips", "conf_view", "iface_addrs", "ensure_second_address",
+                           "drop_second_address"}, called
+    assert ran and all(a[:2] == ["ip", "addr"] for a in ran), f"второй адрес гостя не своим путём: {ran}"

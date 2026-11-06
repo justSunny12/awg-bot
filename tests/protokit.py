@@ -34,7 +34,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_LINE
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import UnixServer, connect_unix
-from awgbot.proto.types import (Actor, Addr4, Bytes, Fd, IfName, Max, Min, Moment, Net4, Page, Port, SHAPES,
+from awgbot.proto.types import (Actor, Addr4, Bytes, Fd, IfAddr4, IfName, Max, Min, Moment, Net4, Page, Port, SHAPES,
                                 WgKey)
 
 # ── генератор образцов ───────────────────────────────────────────────────────
@@ -64,6 +64,8 @@ def _alias(tp, rng, lo, hi):
     if tp is Net4:
         prefix = rng.randint(0, 32)
         return str(ipaddress.IPv4Network((rng.getrandbits(32), prefix), strict=False))
+    if tp is IfAddr4:
+        return f"{ipaddress.IPv4Address(rng.getrandbits(32))}/{rng.randint(0, 32)}"
     if tp is WgKey:
         return base64.b64encode(bytes(rng.getrandbits(8) for _ in range(32))).decode()
     if tp is IfName:

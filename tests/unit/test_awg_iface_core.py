@@ -31,7 +31,7 @@ from awgbot.core.os.host import Done
 from awgbot.infra import awg, coreclient
 from awgbot.infra.awg import iface_zone, parsers
 from awgbot.proto.errors import ApiError, RemoteError
-from awgbot.util import awgconf, wgkeys
+from awgbot.util import awgconf, probenet, wgkeys
 
 pytestmark = pytest.mark.unit
 
@@ -381,3 +381,157 @@ def test_any_core_refusal_is_awg_error_naming_it(fn, args, name, data, words):
         getattr(awg, fn)(*args)
     for w in words:
         assert w in str(ei.value), f"в тексте отказа нет {w!r}: {ei.value}"
+
+
+# ── вид конфига без ключей: та же форма, что у прежнего пути гостя ───────────
+VIEW_CONFS = {
+    "several_lines": (
+        f"[Interface]\nPrivateKey = {PRIV}\nAddress = 10.8.1.1/24, fd00::1/64\n"
+        "Address = 169.254.88.1/26 # кворум\n# Address = 10.9.9.1/24\nListenPort = 43125\n"
+        f"\n[Peer]\n# телефон\nPublicKey = {K1}\nAllowedIPs = 10.8.1.2/32, fd00::2/128\n"
+        "AllowedIPs = 192.168.5.0/24 # за шлюзом\n# AllowedIPs = 10.8.1.99/32\nPersistentKeepalive = 25\n"
+        f"\n[Peer]\nPublicKey = {K2}\nPresharedKey = {PSK}\nAllowedIPs = 169.254.88.4/32\n"
+        f"\n[Peer]\nPublicKey = {NEW}\n"),
+    "no_address": f"[Interface]\nPrivateKey = {PRIV}\n\n[Peer]\nPublicKey = {K1}\nAllowedIPs = 10.8.1.2/32\n",
+    "no_peers": f"[Interface]\nPrivateKey = {PRIV}\nAddress = 10.8.1.1/24\n",
+    "crlf": CONF.replace("\n", "\r\n"),
+    "plain": CONF,
+}
+
+
+def _old_view(monkeypatch, text, iface=None):
+    """Прежний путь (гость, `iface_zone.conf_view`) на том же тексте."""
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(awg, "read_file", lambda path: text)
+    try:
+        return iface_zone.conf_view(iface)
+    finally:
+        monkeypatch.setattr(config, "GUEST", False)
+
+
+@pytest.mark.parametrize("name", list(VIEW_CONFS))
+def test_conf_view_has_the_same_form_as_the_guest_path(host, core_inproc, monkeypatch, name):
+    """Сверка пиров и правило зондов читают вид одинаково у основы и гостя:
+    другая форма — сверка теряет устройства (адрес из последней строки
+    `AllowedIPs`) или заводит зонды в карантин."""
+    host.put("awg0", VIEW_CONFS[name])
+    new = awg.conf_view()
+    old = _old_view(monkeypatch, VIEW_CONFS[name])
+    assert new == old, f"\nновый: {new}\nпрежний: {old}"
+    assert type(new) is tuple and type(new[0]) is list and type(new[1]) is list
+    assert all(type(p) is dict and list(p) == ["pubkey", "allowed"] and type(p["allowed"]) is list
+               for p in new[1]), new
+    assert PRIV not in repr(new) and PSK not in repr(new), "ключ в виде конфига"
+
+
+def test_conf_view_of_several_lines_keeps_every_value_as_written(host):
+    host.put("awg0", VIEW_CONFS["several_lines"])
+    addrs, peers = awg.conf_view()
+    assert addrs == ["10.8.1.1/24", "fd00::1/64", "169.254.88.1/26"], addrs
+    assert peers == [{"pubkey": K1, "allowed": ["10.8.1.2/32, fd00::2/128", "192.168.5.0/24 # за шлюзом"]},
+                     {"pubkey": K2, "allowed": ["169.254.88.4/32"]},
+                     {"pubkey": NEW, "allowed": []}], peers
+
+
+def test_conf_view_comes_from_core_and_the_bot_reads_no_config(host, core_inproc, monkeypatch):
+    from tests.corekit import watch_conf_reads
+    reads = watch_conf_reads(monkeypatch)
+    awg.conf_view()
+    awg.iface_addrs()
+    assert reads == [], f"бот сам прочитал конфиг: {reads}"
+    assert core_inproc.calls == ["iface.addrs", "iface.conf_peers", "iface.addrs"], core_inproc.calls
+    assert core_inproc.host.commands() == [], "чтение вида позвало программу"
+
+
+def test_conf_view_of_the_named_interface(host):
+    host.put("awg1", f"[Interface]\nPrivateKey = {_key(9)}\nAddress = 10.9.1.1/24\n\n"
+                     f"[Peer]\nPublicKey = {K1}\nAllowedIPs = 10.9.1.7/32\n")
+    assert awg.conf_view("awg1") == (["10.9.1.1/24"], [{"pubkey": K1, "allowed": ["10.9.1.7/32"]}])
+    assert awg.iface_addrs("awg1") == ["10.9.1.1/24"]
+
+
+@pytest.mark.parametrize("name", list(VIEW_CONFS))
+def test_iface_addrs_are_the_addresses_of_the_view_and_of_the_guest_path(host, monkeypatch, name):
+    host.put("awg0", VIEW_CONFS[name])
+    got = awg.iface_addrs()
+    assert got == awg.conf_view()[0]
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(awg, "read_file", lambda path: VIEW_CONFS[name])
+    assert awg.iface_addrs() == got, "гость и основа видят разные адреса интерфейса"
+
+
+@pytest.mark.parametrize("fn", ["conf_view", "iface_addrs"])
+def test_view_of_an_unknown_interface_is_awg_error_naming_it(host, fn):
+    with pytest.raises(awg.AwgError) as ei:
+        getattr(awg, fn)("awg9")
+    assert "awg9" in str(ei.value) and "invalid" in str(ei.value), ei.value
+
+
+# ── второй адрес интерфейса через core ───────────────────────────────────────
+
+RESP = probenet.responder_cidr("a")          # адрес ответчика кворума — так его передаёт сервис
+
+
+def test_ensure_second_address_writes_the_line_and_sets_the_live_address(host, core_inproc):
+    from awgbot.infra.awg import addrs
+    assert awg.ensure_second_address(RESP) is True
+    assert host.text() == addrs.with_second(CONF, RESP)[0], "конфиг не тот, что у прежней сборки"
+    assert core_inproc.host.commands() == [("ip", "addr", "replace", RESP, "dev", config.AWG_INTERFACE)]
+    assert core_inproc.calls == ["iface.addr_put"]
+    assert awg.ensure_second_address(RESP) is False, "повтор переписал конфиг"
+
+
+def test_drop_second_address_removes_the_line_and_the_live_address(host, core_inproc):
+    host.put("awg0", CONF.replace("Address = 10.8.1.1/24\n", f"Address = 10.8.1.1/24\nAddress = {RESP}\n"))
+    assert awg.drop_second_address(RESP) is True
+    assert host.text() == CONF
+    assert core_inproc.host.commands()[-1] == ("ip", "addr", "del", RESP, "dev", config.AWG_INTERFACE)
+    assert awg.drop_second_address(RESP) is False, "повторное снятие переписало конфиг"
+
+
+def test_second_address_on_the_named_interface(host, core_inproc):
+    host.put("awg1", f"[Interface]\nPrivateKey = {_key(9)}\nAddress = 10.9.1.1/24\n")
+    assert awg.ensure_second_address(RESP, iface="awg1") is True
+    assert f"Address = {RESP}" in host.text("awg1") and host.text("awg0") == CONF
+    assert core_inproc.host.commands() == [("ip", "addr", "replace", RESP, "dev", "awg1")]
+
+
+@pytest.mark.parametrize("fn", ["ensure_second_address", "drop_second_address"])
+def test_second_address_writing_is_on_and_the_lock_held_during_the_core_call(host, core_inproc, fn):
+    """Core правит конфиг — для вотчдога это запись бота: иначе каждое
+    включение кворума — «внешнее изменение конфига» администратору."""
+    watch = _Watching(core_inproc)
+    coreclient.use(watch)
+    getattr(awg, fn)(RESP)
+    assert watch.seen and all(writing and not free for _m, writing, free in watch.seen), watch.seen
+    assert not awg.is_writing(), "«бот пишет» осталось после вызова"
+    assert awg.mutation_lock.acquire(blocking=False), "замок правки не отпущен"
+    awg.mutation_lock.release()
+
+
+@pytest.mark.parametrize("name, data, words", [
+    ("unavailable", {"why": "absent"}, ("unavailable", "absent")),
+    ("failed", {"cmd": "ip", "why": "timeout"}, ("failed", "ip", "timeout")),
+    ("invalid", {"path": "iface", "why": "unknown"}, ("invalid", "unknown")),
+    ("busy", {"why": "pool"}, ("busy", "pool")),
+])
+@pytest.mark.parametrize("fn", ["ensure_second_address", "drop_second_address"])
+def test_second_address_refusal_is_awg_error_and_writing_is_off(fn, name, data, words):
+    """Сервис кворума ловит отказ и пишет строку журнала; отказ не `AwgError` —
+    такт зондов падает дальше, а «бот пишет», оставшееся гореть, глушит вотчдог."""
+    coreclient.use(_Refusing(name, data))
+    with pytest.raises(awg.AwgError) as ei:
+        getattr(awg, fn)(RESP)
+    for w in words:
+        assert w in str(ei.value), f"в тексте отказа нет {w!r}: {ei.value}"
+    assert not awg.is_writing(), "«бот пишет» осталось после отказа"
+    assert awg.mutation_lock.acquire(blocking=False)
+    awg.mutation_lock.release()
+
+
+@pytest.mark.parametrize("fn, args", [("conf_view", ()), ("iface_addrs", ())])
+def test_view_refusal_is_awg_error_naming_it(fn, args):
+    coreclient.use(_Refusing("unavailable", {"why": "absent"}))
+    with pytest.raises(awg.AwgError) as ei:
+        getattr(awg, fn)(*args)
+    assert "unavailable" in str(ei.value) and "absent" in str(ei.value), ei.value

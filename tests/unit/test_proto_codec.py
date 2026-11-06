@@ -24,7 +24,7 @@ import pytest
 from awgbot.proto import codec
 from awgbot.proto.codec import MethodCodec, SchemaError, decode, encode
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import (Actor, Addr4, Bytes, Fd, IfName, Max, Min, Moment, Net4, Page, Port, SHAPES,
+from awgbot.proto.types import (Actor, Addr4, Bytes, Fd, IfAddr4, IfName, Max, Min, Moment, Net4, Page, Port, SHAPES,
                                 STR_MAX, WgKey)
 from tests.protokit import Color, Item, assert_same, sample
 
@@ -129,7 +129,7 @@ ROUND_TYPES = [
     int | None, Optional[str], list[int | None], dict[str, list[Mode]],
     Inner, Outer, Net, Limited, Item,
     Page[Item], Page[int], Page[Page[str]], Page[Inner] | None,
-    Moment, Bytes, Addr4, Net4, Port, WgKey, IfName, Actor,
+    Moment, Bytes, Addr4, Net4, IfAddr4, Port, WgKey, IfName, Actor,
     Annotated[str, Max(3)], Annotated[int, Min(0), Max(10)], Annotated[list[int], Min(1), Max(3)],
     Annotated[Port, Max(1024)], tuple[Net, ...], dict[str, Page[Outer]],
 ]
@@ -263,6 +263,9 @@ def test_refusal_path_points_to_the_exact_place(wire, path):
      ["256.1.1.1", "1.2.3", "01.2.3.4", "1.2.3.4/32", "::1", " 1.2.3.4", 167772161]),
     (Net4, ["10.0.0.0/24", "0.0.0.0/0", "192.168.1.7/32"],
      ["10.0.0.1/24", "10.0.0.0", "10.0.0.0/33", "10.0.0.0/024", "10.0.0.0/255.255.255.0", 1]),
+    (IfAddr4, ["10.0.0.1/24", "169.254.88.1/26", "10.0.0.0/24", "192.168.1.7/32", "0.0.0.0/0"],
+     ["10.0.0.1", "10.0.0.1/33", "10.0.0.1/024", "10.0.0.1/255.255.255.0", " 10.0.0.1/24", "10.0.0.1/24 ",
+      "10.0.0.1/24\n", "10.0.0.1/24 # x", "fd00::1/64", "garbage", "", 1]),
     (Port, [1, 22, 65535], [0, 65536, -1, True, "22"]),
     (WgKey, ["A" * 43 + "=", "qwertyuiopasdfghjklzxcvbnm1234567890ABCDEFE="],
      ["A" * 43, "A" * 44, "!" * 43 + "=", "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB"]),
@@ -305,7 +308,7 @@ def test_guest_agent_actor_shape(v, ok):
 def test_every_alias_of_the_vocabulary_has_a_shape_and_round_trips():
     """Каждый псевдоним словаря `proto.types` проверяется по форме: новый псевдоним
     без формы — дыра в разборе."""
-    assert set(SHAPES) == {Moment, Bytes, Addr4, Net4, Port, WgKey, IfName, Actor}
+    assert set(SHAPES) == {Moment, Bytes, Addr4, Net4, IfAddr4, Port, WgKey, IfName, Actor}
     for tp in SHAPES:
         rng = random.Random(tp.__name__)
         for _ in range(20):

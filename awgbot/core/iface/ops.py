@@ -20,7 +20,7 @@ from awgbot.core.iface import conf, dump
 from awgbot.core.iface.model import OPT_VALUE, ConfPeer, Opt, Params, Peer, PeerState
 from awgbot.core.os.host import Done, Host, tail
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import IfName, Port, WgKey
+from awgbot.proto.types import IfAddr4, IfName, Port, WgKey
 
 log = logging.getLogger("awgbot.core")
 
@@ -63,6 +63,42 @@ class Iface:
 
     def conf_peers(self, iface: IfName) -> tuple[ConfPeer, ...]:
         return conf.peers_of(conf.split(self._read(iface))[1])
+
+    def addrs(self, iface: IfName) -> tuple[str, ...]:
+        return conf.addr_lines(self._read(iface))
+
+    # ── второй адрес ─────────────────────────────────────────────────────────
+    def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
+        with self._lock(iface):
+            text = self._read(iface)
+            new, added = conf.with_addr(text, cidr)
+            if added:
+                self._rewrite(iface, text, new)
+        # адрес на живой интерфейс — и когда строка уже была: интерфейс могли поднять до неё
+        self._live(["ip", "addr", "replace", cidr, "dev", iface])
+        return added
+
+    def addr_del(self, iface: IfName, cidr: IfAddr4) -> bool:
+        with self._lock(iface):
+            text = self._read(iface)
+            new, dropped = conf.without_addr(text, cidr)
+            if dropped:
+                self._rewrite(iface, text, new)
+        self._live(["ip", "addr", "del", cidr, "dev", iface])
+        return dropped
+
+    def _live(self, argv: list[str]) -> None:
+        """Адрес на живом интерфейсе — как получится: конфиг уже таков, каким его
+        просили, а интерфейс может быть опущен или адрес уже снят. Отказ здесь
+        отказом операции не становится (иначе файл изменён, а ответ — «не вышло»,
+        и повтор упирается в то же) — строка в журнал."""
+        try:
+            done = self._host.run(argv, timeout=READ_S, ok=_ANY)
+        except ApiError as e:
+            log.warning("интерфейс: %s не выполнена (%s %r)", " ".join(argv[:3]), e.name, e.data)
+            return
+        if done.code != 0:
+            log.info("интерфейс: %s — код %d", " ".join(argv[:3]), done.code)
 
     # ── правка пиров ─────────────────────────────────────────────────────────
     def peer_put(self, iface: IfName, peer: Peer) -> bool:
@@ -108,12 +144,18 @@ class Iface:
         except OSError:
             raise ApiError("failed", {"why": "read"}) from None
 
-    def _swap(self, iface: str, old: str, new: str) -> None:
-        """Новый текст — в файл и в ядро; ядро отказало — прежний на месте."""
+    def _rewrite(self, iface: str, old: str, new: str) -> bytes:
+        """Новый текст — в файл, прежний — рядом. Возвращает прежний байтами."""
         path = self._path(iface)
         before = old.encode("utf-8", "surrogateescape")
         self._host.write(path + ".bak", before, mode=0o600)
         self._host.write(path, new.encode("utf-8", "surrogateescape"), mode=0o600)
+        return before
+
+    def _swap(self, iface: str, old: str, new: str) -> None:
+        """Новый текст — в файл и в ядро; ядро отказало — прежний на месте."""
+        path = self._path(iface)
+        before = self._rewrite(iface, old, new)
         try:
             self._sync(iface, path)
         except ApiError:

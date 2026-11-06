@@ -62,7 +62,7 @@ class PollMixin:
             # правило зондов — по подсетям пользователей интерфейса (строки Address), один раз на интерфейс;
             # конфиг не прочитан — правило действует (адрес блока без подсети в нём — не устройство)
             try:
-                rule = probenet.rule_on(probenet.user_nets(probenet.iface_addrs(awg.read_file(awg.conf_path(name)))))
+                rule = probenet.rule_on(probenet.user_nets(awg.iface_addrs(name)))
             except awg.AwgError:
                 rule = True
             for p in dump:
