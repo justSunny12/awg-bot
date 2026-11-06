@@ -859,6 +859,10 @@ def main() -> None:
     r.add_argument("--work", required=True)
     r.add_argument("--poll", action="store_true")
     a = p.parse_args()
+    if a.cmd in ("seed", "bloat", "rtseed", "run"):
+        # команды прежнего слоя идут в core: узлу стенда он ставится в его же процессе
+        from tests.lab import labcore
+        labcore.install(tick=a.cmd == "run")
     if a.cmd == "setup":
         setup(a)
     elif a.cmd == "seed":

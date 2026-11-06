@@ -186,6 +186,8 @@ def awg0(a: argparse.Namespace) -> None:
     config.AWG_INTERFACE = conf.stem
     config.AWG_DIR = str(conf.parent)
     config.CONF_PATH = str(conf)
+    from tests.lab import labcore
+    labcore.install(conf.parent / ".lab-core")       # core узла — над тем же каталогом конфигов
     for spec in a.peer or []:
         pub, psk, addr = spec.split(",")
         awg.add_peer(pub, psk, addr, iface=conf.stem)
