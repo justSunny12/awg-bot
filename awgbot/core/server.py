@@ -14,8 +14,12 @@ root на сокете core — это агент: отличить его от 
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Callable, Final
 
+from awgbot.core.desired import Desired
+from awgbot.core.fw import api as fw_api
+from awgbot.core.fw.ops import Fw
 from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.ops import Iface
 from awgbot.core.os.host import Host
@@ -30,11 +34,21 @@ PARTS: Final = {"agent": frozenset({"agent"}), "guest": frozenset({"guest"}),
 SHARES: Final = {"agent": 8, "guest": 2, "open": 1, "cli": 1}     # потоков исполнителя на класс
 
 
-def dispatcher(host: Host) -> Dispatcher:
-    """Исполнитель core над хостом: все перенесённые модули."""
+@dataclass(frozen=True)
+class Core:
+    """Собранный core: исполнитель команд и то, что core делает сам."""
+    dispatcher: Dispatcher
+    restore: Callable[[], None]          # старт: ограждающие ресурсы — из принятого состояния, до первой команды
+    check: Callable[[], None]            # такт: хост разошёлся с принятым — вернуть
+
+
+def build(host: Host, desired: Desired) -> Core:
+    """Core над хостом и хранилищем принятого состояния: все перенесённые модули."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
+    fw = Fw(host, desired)
     out.add("iface", iface_api.Api, Iface(host))
-    return out
+    out.add("fw", fw_api.Api, fw)
+    return Core(out, fw.restore, fw.check)
 
 
 def classify(agent_uid: int = 0) -> Callable[[Cred], str | None]:

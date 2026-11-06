@@ -9,7 +9,8 @@
     AWG_CORE_SOCK_GID   группа файла сокета          группа процесса
 
 Порядок старта: отпечаток поставки (до всего — по нему сверяется привет),
-каталог принятого состояния, сокет. Остановка по SIGTERM и SIGINT: приём
+каталог принятого состояния, ограждающие ресурсы из него на хост, сокет, такт
+сверки. Остановка по SIGTERM и SIGINT: приём
 закрыт, начатые команды дожидаются своего срока.
 
 Коды выхода: 0 — остановлен по сигналу; 1 — не поднялся (причина строкой в
@@ -27,7 +28,7 @@ from pathlib import Path
 from typing import Mapping
 
 from awgbot.common import log as reqlog
-from awgbot.core import server
+from awgbot.core import server, tick
 from awgbot.core.desired import Desired
 from awgbot.core.os.host import LinuxHost
 from awgbot.proto import hello
@@ -75,16 +76,22 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
     desired = Desired(conf.state / "desired")
     desired.open()
-    host = LinuxHost(scripts=(conf.scripts,))
-    listener = UnixServer(conf.sock, server.dispatcher(host), part="core",
+    core = server.build(LinuxHost(scripts=(conf.scripts,)), desired)
+    try:
+        await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
+    except Exception:                                            # noqa: BLE001 — без них core всё равно нужен: такт вернёт
+        log.exception("принятое состояние на хост не встало — вернёт такт")
+    listener = UnixServer(conf.sock, core.dispatcher, part="core",
                           classify=server.classify(conf.agent_uid), shares=server.SHARES,
                           mode=0o660, group=conf.sock_gid)
     await listener.start()
     log.info("core слушает %s", conf.sock)
+    ticking = asyncio.ensure_future(tick.run(core.check, stop))
     try:
         await stop.wait()
     finally:
         await listener.close()
+        await asyncio.gather(ticking, return_exceptions=True)
         log.info("core остановлен")
 
 

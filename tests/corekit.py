@@ -18,10 +18,15 @@
 """
 from __future__ import annotations
 
+import atexit
 import errno
+import shutil
+import tempfile
 from dataclasses import dataclass, field
 from typing import Callable, Collection, Mapping, Sequence, Union
 
+from awgbot.core import server
+from awgbot.core.desired import Desired
 from awgbot.core.os.host import READ_MAX, Done, LinuxHost, absolute, program_of, tail
 from awgbot.core.os.programs import PROGRAMS
 from awgbot.proto.errors import ApiError
@@ -126,3 +131,16 @@ class FakeHost:
     def exists(self, path: str) -> bool:
         absolute(path)
         return path in self.files
+
+
+
+def core_over(host, root=None):
+    """Собранный core над подставным хостом: принятое состояние — во временном
+    каталоге (свой на вызов, убирается при выходе) или в названном `root`."""
+    if root is None:
+        root = tempfile.mkdtemp(prefix="awg-core-desired-")
+        atexit.register(shutil.rmtree, root, True)
+    from pathlib import Path
+    desired = Desired(Path(root))
+    desired.open()
+    return server.build(host, desired)

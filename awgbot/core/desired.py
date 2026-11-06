@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -22,7 +23,7 @@ import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Final
+from typing import Any, Callable, Final, Iterator
 
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import INT_MAX, Applied
@@ -67,6 +68,15 @@ class Desired:
     def _lock(self, resource: str) -> threading.Lock:
         with self._guard:
             return self._locks.setdefault(resource, threading.Lock())
+
+    @contextlib.contextmanager
+    def hold(self, resource: str) -> Iterator[None]:
+        """Замок ресурса — тому, кто сверяет хост с принятым: пока он держит
+        замок, команда тому же ресурсу ждёт, и сверка не вернёт на хост образ,
+        который команда только что сменила. Внутри `put` не звать."""
+        self._path(resource)
+        with self._lock(resource):
+            yield
 
     def _path(self, resource: str) -> Path:
         if _NAME.fullmatch(resource) is None:

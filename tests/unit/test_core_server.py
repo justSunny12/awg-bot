@@ -21,7 +21,7 @@ from awgbot.proto.transport.fds import Cred
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import UnixServer
 from awgbot.proto.transport.sync import SyncClient
-from tests.corekit import FakeHost
+from tests.corekit import FakeHost, core_over
 from tests.protokit import sock_dir
 
 pytestmark = pytest.mark.unit
@@ -38,7 +38,7 @@ def _host():
 
 
 def _client(host, client, part=None):
-    return InProc(server.dispatcher(host), client=client, part=part or client, via="core")
+    return InProc(core_over(host).dispatcher, client=client, part=part or client, via="core")
 
 
 def test_classes_and_primary():
@@ -58,7 +58,7 @@ async def test_unix_server_starts_with_core_shares_and_answers_iface_show():
     host = _host()
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
-        s = UnixServer(path, server.dispatcher(host), part="core",
+        s = UnixServer(path, core_over(host).dispatcher, part="core",
                        classify=server.classify(agent_uid=os.getuid()), shares=server.SHARES)
         await s.start()
         c = SyncClient(path, part="agent", via="core")
@@ -74,7 +74,7 @@ async def test_unix_server_starts_with_core_shares_and_answers_iface_show():
 # ── привет ───────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("client", sorted(server.CLASSES))
 def test_each_class_may_call_itself_only_its_own_part(client):
-    InProc(server.dispatcher(_host()), client=client, part=client, via="core").hello()
+    InProc(core_over(_host()).dispatcher, client=client, part=client, via="core").hello()
     for part in sorted(server.CLASSES - {client}):
         with pytest.raises(RemoteError) as ei:
             _client(_host(), client, part).hello()
@@ -137,3 +137,47 @@ def test_classify_by_default_root_is_the_agent(uid, want):
 def test_classify_with_agent_user_makes_root_the_terminal(uid, want):
     """С отдельным пользователем агента root — терминал (`cli`), а не агент."""
     assert server.classify(agent_uid=991)(Cred(uid, 0)) == want, uid
+
+
+# ── сборка: модули и то, что core делает сам ─────────────────────────────────
+NFT_LOAD = ("nft", "-f", "-")
+NFT_LIST = ("nft", "-j", "list", "set", "inet", "awg_bot_drop", "blocked4")
+
+
+def test_build_carries_iface_and_fw_for_the_agent(tmp_path):
+    """Оба перенесённых модуля на месте: агент читает пиров и ставит блокировки."""
+    host = _host()
+    ip = InProc(core_over(host, str(tmp_path)).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    wire, _ = ip.call("iface.show", {"iface": "awg0"})
+    assert [p["pub"] for p in wire] == [KEY]
+    got, _ = ip.call("fw.drop_put", {"addrs": ["10.8.1.7"], "gen": 1})
+    assert got == {"changed": True, "gen": 1}, got
+    got, _ = ip.call("fw.drop_get", {})
+    assert got == {"gen": 1, "addrs": ["10.8.1.7"]}, got
+    assert NFT_LOAD in host.commands(), host.commands()
+
+
+def test_core_restore_and_check_reach_the_blocks(tmp_path):
+    """`Core.restore` после перезапуска ставит принятый список, `Core.check`
+    возвращает его, когда таблицу снесли."""
+    first = _host()
+    ip = InProc(core_over(first, str(tmp_path)).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    ip.call("fw.drop_put", {"addrs": ["10.8.1.7"], "gen": 1})
+    host = FakeHost()
+    built = core_over(host, str(tmp_path))
+    built.restore()
+    loads = [e.stdin for e in host.events if e.argv == NFT_LOAD]
+    assert len(loads) == 1 and b"elements = { 10.8.1.7 }" in loads[0], host.commands()
+    host.on(NFT_LIST, Done(1, "", "Error: No such file or directory"))   # таблицу снесли
+    built.check()
+    assert host.commands()[-2:] == [NFT_LIST, NFT_LOAD], host.commands()
+
+
+def test_core_restore_and_check_do_nothing_without_accepted_state(tmp_path):
+    host = FakeHost()
+    built = core_over(host, str(tmp_path))
+    built.restore()
+    built.check()
+    assert host.events == [], host.commands()

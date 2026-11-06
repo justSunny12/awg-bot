@@ -16,7 +16,6 @@ import base64
 import pytest
 
 from awgbot.common import timeouts
-from awgbot.core import server
 from awgbot.core.iface import api as iface_api
 from awgbot.core.iface import dump
 from awgbot.core.iface.model import PeerState
@@ -28,7 +27,7 @@ from awgbot.proto.dispatch import Session
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.frame import Meta, Request
 from awgbot.proto.transport.inproc import InProc
-from tests.corekit import FakeHost
+from tests.corekit import FakeHost, core_over
 
 pytestmark = pytest.mark.unit
 
@@ -138,7 +137,7 @@ def test_shared_key_never_reaches_the_result():
 def core():
     """Исполнитель core над подставным хостом и клиент класса `agent`."""
     host = FakeHost()
-    ip = InProc(server.dispatcher(host), client="agent", part="agent", via="core")
+    ip = InProc(core_over(host).dispatcher, client="agent", part="agent", via="core")
     ip.hello()
     return host, ip, remote(iface_api.Api, "iface", ip)
 
@@ -175,7 +174,7 @@ def test_shared_key_is_not_on_the_wire(core):
     host, _, stub = core
     host.on(("awg", "show"), Done(0, _out(_full(_key(1)), _short(_key(2))), ""))
     assert PSK not in repr(stub.show("awg0"))
-    d = server.dispatcher(host)
+    d = core_over(host).dispatcher
     s = Session("agent")
     resp, _ = d.handle(s, Request("hello", hello.request_params("agent"), Meta(), 0))
     assert resp.error is None, resp.error
@@ -250,7 +249,7 @@ def test_thousand_peers_parse_and_fit_one_wire_line(core):
 
 
 def _raw_show(host):
-    d = server.dispatcher(host)
+    d = core_over(host).dispatcher
     s = Session("agent")
     d.handle(s, Request("hello", hello.request_params("agent"), Meta(), 0))
     return d.handle(s, Request("iface.show", {"iface": "awg0"}, Meta(), 1))
