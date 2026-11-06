@@ -44,8 +44,11 @@ def _change(what: str, edit: Callable[[set[str]], set[str]]) -> None:
                 image = fw.drop_get()
                 have = {str(a) for a in image.addrs}
                 want = edit(set(have))
-                if want == have:
+                if want == have and image.gen > 0:
                     return                    # список уже такой; расхождение ядра с ним core чинит сам
+                # поколение 0 — принятого списка у core ещё нет: команда идёт всё равно. Она заставит
+                # core принять прежние правила iptables (если те не принялись на старте) — ответ
+                # `stale`, и следующий круг правит уже принятый список
                 try:
                     fw.drop_put(tuple(sorted(want)), image.gen + 1)
                     return
@@ -130,17 +133,20 @@ def remove_legacy_ssh_gate() -> bool:
     changed = False
     for iface in pkg.gated_ifaces():
         path = f"{config.AWG_DIR}/{iface}.conf"
-        try:
-            conf = pkg.read_file(path)
-        except AwgError:
-            continue                              # интерфейса переезда может не быть
-        kept = [ln for ln in conf.splitlines(keepends=True)
-                if not (ln.lstrip().startswith("PostUp") and _LEGACY_SSH_CHAIN in ln)]
-        if len(kept) != len(conf.splitlines()):
-            with pkg.writing():
-                pkg._backup_conf(iface)
-                pkg.write_file(path, "".join(kept))
-            changed = True
+        # Чтение и запись — под одним замком, тем же, что у правки пиров: файл один, и пир,
+        # добавленный между чтением и записью, иначе был бы затёрт прочитанным раньше текстом
+        with pkg.mutation_lock:
+            try:
+                conf = pkg.read_file(path)
+            except AwgError:
+                continue                          # интерфейса переезда может не быть
+            kept = [ln for ln in conf.splitlines(keepends=True)
+                    if not (ln.lstrip().startswith("PostUp") and _LEGACY_SSH_CHAIN in ln)]
+            if len(kept) != len(conf.splitlines()):
+                with pkg.writing():
+                    pkg._backup_conf(iface)
+                    pkg.write_file(path, "".join(kept))
+                changed = True
     for hook in ("INPUT", "FORWARD"):
         for _ in range(_MAX_DUPES):                # предел: iptables, «снимающий» без конца, не вешает поток
             if pkg._exec([*_IPT, "-D", hook, "-j", _LEGACY_SSH_CHAIN], check=False).returncode != 0:

@@ -66,7 +66,7 @@ def split(text: str) -> tuple[str, list[Block]]:
             if bare == "":
                 continue
             cur.lines.append(line.rstrip())
-            if bare.startswith("PublicKey"):
+            if bare.startswith("PublicKey") and "=" in bare:
                 cur.pub = bare.split("=", 1)[1].strip()
     if cur is not None:
         blocks.append(cur)
@@ -107,6 +107,32 @@ def peers_of(blocks: Sequence[Block]) -> tuple[ConfPeer, ...]:
                 if net is not None and net not in nets:
                     nets.append(net)
         out.append(ConfPeer(WgKey(block.pub), tuple(nets), tuple(raw)))
+    return tuple(out)
+
+
+def allowed_lines(blocks: Sequence[Block]) -> tuple[str, ...]:
+    """Значения строк `AllowedIPs` всех блоков пиров как записаны — и тех, чей
+    ключ не по форме: работать такой пир не может, но адрес в конфиге занят им
+    так же, и выдать его второй раз нельзя."""
+    out: list[str] = []
+    for block in blocks:
+        for line in block.lines:
+            name, _, value = line.partition("=")
+            if name.strip() == "AllowedIPs":
+                out.append(value.strip()[:LINE_VALUE])
+    return tuple(out)
+
+
+def addr_nets(text: str) -> tuple[ipaddress.IPv4Network, ...]:
+    """Сети IPv4 адресов интерфейса — по строкам `Address` конфига (негодное и
+    не IPv4 пропущено)."""
+    out: list[ipaddress.IPv4Network] = []
+    for value in addr_lines(text):
+        for item in value.split("#", 1)[0].split(","):
+            try:
+                out.append(ipaddress.IPv4Interface(item.strip()).network)
+            except ValueError:
+                continue
     return tuple(out)
 
 

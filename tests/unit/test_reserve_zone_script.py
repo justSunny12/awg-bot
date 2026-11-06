@@ -57,7 +57,7 @@ class _Box:
 
     def run(self, *args: str, **env: str) -> subprocess.CompletedProcess:
         base = self.bin.parent
-        full = {"PATH": f"{self.bin}:/usr/bin:/bin", "RSV_ZONE": "awgtst-нет-такой",
+        full = {"PATH": f"{self.bin}:/usr/bin:/bin", "RSV_ZONE": "awgtst-none",
                 "RSV_RUN": str(base / "run"), "RSV_VAR": str(base / "var"), "RSV_STATE_DIR": str(base / "state")}
         full.update(env)
         return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=30, env=full)
@@ -195,6 +195,29 @@ def test_the_guest_unit_hides_the_hosts_secrets_and_keeps_keys_out_of_swap_dumps
         "конфиг и данные гостя — в хранилище в памяти"
     assert lines["ReadWritePaths"].split() == ["/run/awg-bot-guest", "/var/lib/awg-bot-guest"], \
         "писать гость может только в хранилище и в каталог rep.bin"
+
+
+def test_the_guest_unit_and_the_opening_process_cannot_reach_the_core_socket(tmp_path):
+    """Каталог сокета core хоста закрыт и юниту гостя, и процессу открытия
+    резерва: оба работают от root и обрабатывают данные второй стороны пары.
+    `ProtectSystem=strict` делает /run лишь читаемым, а к сокету на
+    смонтированном для чтения пути подключиться можно — без закрытия каталога
+    код второй стороны, дотянувшийся до сокета, получал бы весь словарь агента
+    над хостом (свой пир в VPN хоста, снятие блокировок, перезапуск
+    интерфейса). Путь — тот, где сокет кладёт юнит core."""
+    from awgbot.domain.services.reserve import openproc
+    from tests.botscript import core_value
+    sock_dir = f"/run/{core_value('CORE_SERVICE')}"
+    text = _unit_text(tmp_path)
+    hidden = [ln.split("=", 1)[1].split() for ln in text.splitlines() if ln.startswith("InaccessiblePaths=")]
+    assert hidden and f"-{sock_dir}" in hidden[0], f"каталог сокета core открыт гостю: {hidden}"
+    assert "-/etc/amnezia" in hidden[0], "закрытие каталога сокета вытеснило прежние закрытия"
+    props = openproc.rsvopen_sandbox_props(str(tmp_path))
+    values = [props[i + 1] for i, p in enumerate(props) if p == "-p" and props[i + 1].startswith("InaccessiblePaths=")]
+    assert len(values) == 1, values
+    paths = values[0].split("=", 1)[1].split()
+    assert f"-{sock_dir}" in paths, f"каталог сокета core открыт процессу открытия: {values}"
+    assert any(p.endswith("env") for p in paths), "закрытие каталога сокета вытеснило закрытие env"
 
 
 def test_the_guest_unit_binds_the_socket_directory_read_only_not_the_socket_file(tmp_path):

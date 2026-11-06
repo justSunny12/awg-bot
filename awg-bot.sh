@@ -8,8 +8,18 @@
 # который затем передаёт сюда управление: `awg-bot reconfigure --first-run`.
 #
 # Владеет всей повторно используемой логикой рантайма: сборка venv, генерация
-# systemd-юнита, config.validate(), визард топологии/секретов. Их переиспользуют
+# systemd-юнитов, config.validate(), визард топологии/секретов. Их переиспользуют
 # и первичная настройка (reconfigure --first-run из bootstrap), и обновление.
+# Юнитов два, на обеих ролях: awg-bot.service (бот) и awg-core.service (core —
+# часть от root, которая одна трогает хост: блокировки устройств, VPN-транзит,
+# перехват DNS, интерфейсы AWG; сокет /run/awg-core/core.sock, состояние
+# /var/lib/awg-core). Жизненные циклы раздельны: core со своей автозагрузкой и
+# Restart=always, бот его только хочет (Wants/After) — перезапуск и падение бота
+# core не трогают. core останавливается только там, где под ним меняется код
+# (update, откаты, восстановление с переходом на выпуск копии, uninstall), и
+# поднимается запуском бота. Юнит core на версии без core в коде выходит кодом
+# 78 без повторов. awg.conf_dir (раздел awg app.yaml) идёт в юнит core и
+# проверяется по форме — не по форме: отказ.
 # Обновление со сторожем и набором (update, __post_update, __update_*) и
 # бэкап с восстановлением (backup, restore, __restore_after_update) — частями
 # в install/lib (update.sh, restore.sh): скрипт читает их при разборе.
@@ -144,8 +154,10 @@
 #                          sha256 в $DATA_DIR/installed-digest, бот на старте
 #                          переносит их в базу (метка бэкапа знает выпуск); нет
 #                          ответа или своя сборка — файла нет.
-#   uninstall              снять сервис (код, таблица учёта РФ-трафика и таблица
-#                          адресов в туннеле awg_lan_map — всегда; данные,
+#   uninstall              снять сервис (код, юнит core, таблица учёта РФ-трафика,
+#                          таблица адресов в туннеле awg_lan_map, таблицы core —
+#                          блокировок awg_bot_drop и VPN-транзита awg_bot_route —
+#                          и его состояние /var/lib/awg-core — всегда; данные,
 #                          секреты, файервол и обвязка роли — по согласию: у шлюза
 #                          линк до сервера AWG, юнит и таблицы, /etc/awg-gw,
 #                          /var/lib/awg-gw, скрипты списков; у ВПС линки до
@@ -189,7 +201,7 @@
 #                          (tools/restore_merge --copy: читает живое, пишет
 #                          только в распакованное; отказ — ничего не изменилось,
 #                          сервис поднят), подготовка <имя>.restore-new рядом с
-#                          каждой целью, DROP заблокированным (--apply-blocks)
+#                          каждой целью, блокировки заблокированным (--apply-blocks)
 #                          до подъёма интерфейсов, замена переименованием через
 #                          <имя>.restore-old под ловушкой (отказ посреди замены
 #                          — прежнее на место, сервис поднят), подъём
@@ -197,7 +209,7 @@
 #                          Pre/Post кладётся, но не поднимается), линки пустого
 #                          сервера — routing-link-setup.sh --adopt (обвязка
 #                          РФ-доступа из бэкапа, которой нет на хосте, —
-#                          routing-host-setup.sh до линков), DROP ещё раз,
+#                          routing-host-setup.sh до линков), блокировки ещё раз,
 #                          маркер итога $DATA_DIR/restore-done.json, старт.
 #                          Фазы ловушки: до остановки — ничего не тронуто;
 #                          остановлен — подготовленное прочь, сервис вверх;
@@ -205,7 +217,7 @@
 #                          вверх; после замены (точка невозврата, дубли
 #                          .restore-old удалены) — только сервис вверх. Откат
 #                          оставляет метку $DATA_DIR/.restore-prune (старт бота
-#                          снимет лишние DROP), отказ восстановления из чата —
+#                          снимет лишние блокировки), отказ восстановления из чата —
 #                          $DATA_DIR/restore-failed.json (бот скажет админу).
 #                          Временный каталог операции и файл из чата удаляются
 #                          при любом исходе. На шлюзе — отказ.
@@ -297,7 +309,8 @@
 #                          убран), 5 — взял, а итога нет за 60 с, или запрос
 #                          не записан.
 #                          uninstall снимает линк пары и зону без вопроса.
-#   status                 состояние сервиса и пути.
+#   status                 состояние сервиса и пути; строкой — состояние core и
+#                          команда его журнала (journalctl -u awg-core).
 #   logs                   журнал сервиса (follow, время journald со смещением).
 
 set -euo pipefail
@@ -320,6 +333,7 @@ CORE_STATE_DIR="/var/lib/awg-core"      # принятое состояние х
 CORE_MARK="awgbot/core/main.py"         # по этому файлу видно, что в установленном коде core есть
 CORE_DROP_TABLE="inet awg_bot_drop"     # блокировки устройств: набор blocked4
 CORE_ROUTE_TABLE="inet awg_bot_route"   # VPN-транзит: наборы адресов и правила маркировки
+CORE_DNS_TABLE="inet awg_bot_dns"       # перехват DNS пользователей и отказ DoT (ставит генератор обвязки)
 SELF_LINK="/usr/local/bin/awg-bot"
 
 ADVANCED="${AWG_BOT_ADVANCED:-0}"       # 1 — спрашивать всё, как раньше
@@ -603,6 +617,13 @@ install_unit() {
     # каталог конфигов AWG — тот же, что у бота (app.yaml: awg.conf_dir; у шлюза есть свой
     # gateway.conf_dir — это другой каталог, поэтому читается именно раздел awg)
     local awg_dir; awg_dir="$(yaml_get_in "$CONF_DIR/app.yaml" awg conf_dir)"; awg_dir="${awg_dir:-/etc/amnezia/amneziawg}"
+    # Значение идёт в юнит от root, а пишет настройки бот: путь не по форме
+    # (пробел — и systemd прочёл бы в той же строке ещё одно присваивание,
+    # например свой каталог скриптов для core) не исправляется, а отвергается
+    [[ "$awg_dir" =~ ^/[A-Za-z0-9/_.-]+$ && "$awg_dir" != *..* ]] \
+        || die "awg.conf_dir в $CONF_DIR/app.yaml не по форме — ожидается полный путь из букв, цифр и знаков / _ . -"
+    local core_unit_was=""
+    [[ -f "$CORE_UNIT_PATH" ]] && core_unit_was="$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)"
     cat > "$CORE_UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: host core
@@ -613,10 +634,10 @@ Wants=network-online.target${link_want}
 Type=simple
 User=root
 WorkingDirectory=$INSTALL_DIR
-Environment=AWG_CORE_SOCK=/run/$CORE_SERVICE/core.sock
-Environment=AWG_CORE_STATE=$CORE_STATE_DIR
-Environment=AWG_CORE_SCRIPTS=$INSTALL_DIR/install/
-Environment=AWG_CORE_AWG_DIR=$awg_dir
+Environment="AWG_CORE_SOCK=/run/$CORE_SERVICE/core.sock"
+Environment="AWG_CORE_STATE=$CORE_STATE_DIR"
+Environment="AWG_CORE_SCRIPTS=$INSTALL_DIR/install/"
+Environment="AWG_CORE_AWG_DIR=$awg_dir"
 RuntimeDirectory=$CORE_SERVICE
 RuntimeDirectoryMode=0750
 StateDirectory=$CORE_SERVICE
@@ -641,7 +662,7 @@ Wants=network-online.target${link_want} $CORE_SERVICE.service
 
 [Service]
 Type=simple
-# Бот работает от root: правит iptables и конфиг awg.
+# Бот работает от root: правит настройки и состояние хоста (сетевое — через awg-core).
 User=root
 WorkingDirectory=$INSTALL_DIR
 EnvironmentFile=$ENV_FILE
@@ -660,6 +681,13 @@ WantedBy=multi-user.target
 EOF
     chmod 0644 "$UNIT_PATH"; systemctl daemon-reload
     systemctl enable "$CORE_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $CORE_SERVICE на автозагрузку"
+    # Юнит core сменился (перенастройка: другой каталог конфигов AWG) — работающий
+    # core живёт с прежним окружением, пока его не перезапустят, а бот уже читает
+    # новое. try-restart: остановленный (обновление — код под ним сейчас меняют)
+    # не поднимается, его поднимет запуск бота.
+    if [[ -n "$core_unit_was" && "$core_unit_was" != "$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)" ]]; then
+        systemctl try-restart "$CORE_SERVICE" 2>/dev/null || true
+    fi
 }
 
 core_stop() {  # core — стоп: под ним сейчас сменится код (обновление, откат, удаление); запуск бота поднимет его снова
@@ -1084,6 +1112,9 @@ ensure_host_autostart() {
     done
     [[ "$(yaml_get "$CONF_DIR/app.yaml" role)" == "gateway" ]] && return 0
     local iface; iface="$(yaml_get "$CONF_DIR/app.yaml" interface)"
+    # имя — из настроек, а юнит с ним включается на автозагрузку: только имя интерфейса
+    [[ -z "$iface" || "$iface" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] \
+        || { warn "имя интерфейса AWG в настройках не по форме — автозагрузка не тронута"; return 0; }
     if [[ -n "$iface" ]] && systemctl list-unit-files 'awg-quick@.service' 2>/dev/null | grep -q awg-quick; then
         if [[ "$(systemctl is-enabled "awg-quick@$iface" 2>/dev/null)" != "enabled" ]]; then
             systemctl enable "awg-quick@$iface" >/dev/null 2>&1 \
@@ -1147,7 +1178,14 @@ ensure_awg_generation() {
         warn "в $AWG_STATE нет AWG_GENERATION_APPLIED — проверка поколения AmneziaWG пропущена"
         return 0
     fi
-    [[ "$want" -gt "$applied" ]] || return 0
+    # Число — и только число: bash в сравнении разбирает значение как выражение,
+    # и подстановка команды внутри него исполнилась бы. Файл состояния пишет бот.
+    if [[ ! "$applied" =~ ^[0-9]{1,9}$ ]]; then
+        warn "в $AWG_STATE значение AWG_GENERATION_APPLIED не число — проверка поколения AmneziaWG пропущена"
+        return 0
+    fi
+    [[ "$want" =~ ^[0-9]{1,9}$ ]] || return 0
+    (( want > applied )) || return 0
 
     local mig_if; mig_if="$(yaml_get "$app" migration_interface)"
     if [[ -n "$mig_if" ]]; then
@@ -1166,10 +1204,19 @@ ensure_awg_generation() {
     base_if="$(yaml_get "$app" interface)"; base_if="${base_if:-awg0}"
     base_prefix="$(yaml_get "$app" subnet_prefix)"; base_prefix="${base_prefix:-10.8.1}"
     local conf_dir; conf_dir="$(yaml_get "$app" conf_dir)"; conf_dir="${conf_dir:-/etc/amnezia/amneziawg}"
+    # каталог уходит скрипту интерфейса, а тот от root пишет туда конфиг с ключом и меняет права каталога
+    [[ "$conf_dir" =~ ^(/[A-Za-z0-9._+@-]+)+$ && ! "$conf_dir" =~ (^|/)\.\.?(/|$) ]] \
+        || { warn "поколение $want: каталог конфигов AWG в настройках не по форме — переезд придётся настроить вручную"; return 0; }
     for i in 1 2 3 4 5 6 7 8 9; do
         [[ -e "$conf_dir/awg$i.conf" || "awg$i" == "$base_if" ]] && continue
         new_if="awg$i"; break
     done
+    # три октета числами — до арифметики ниже: значение из настроек, а bash
+    # вычисляет выражение, и подстановка команды в нём исполнилась бы
+    [[ "$base_prefix" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] \
+        || { warn "поколение $want: subnet_prefix в настройках не по форме — переезд придётся настроить вручную"; return 0; }
+    [[ "$base_if" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] \
+        || { warn "поколение $want: имя интерфейса в настройках не по форме — переезд придётся настроить вручную"; return 0; }
     local o1 o2 o3; IFS=. read -r o1 o2 o3 <<<"$base_prefix"
     for i in 1 2 3 4 5 6 7 8 9; do
         local cand="$o1.$(( o2 + i )).$o3"

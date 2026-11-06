@@ -238,7 +238,7 @@ class ReserveTailMixin:
                     meta_t.get("e"), len(evs), self.reserve_peer_name())
         before = self.db.jrn_last_i()
         try:
-            rpt = self.db.jrn_rebase(evs)
+            rpt = self.db.jrn_rebase(evs, sender=bool(getattr(self, "guest", False)))   # хвост свой
         except Exception as ex:                                # noqa: BLE001
             fails = int(self.__dict__.get("_tail_self_fails") or 0) + 1
             self.__dict__["_tail_self_fails"] = fails
@@ -316,7 +316,8 @@ class ReserveTailMixin:
         before = self.db.jrn_last_i()
         guest = bool(getattr(self, "guest", False))
         try:
-            rpt = self.db.jrn_rebase(evs, before_commit=lambda conn, r: self._tail_done_write(conn, e, fork, r, guest, before))
+            rpt = self.db.jrn_rebase(evs, before_commit=lambda conn, r: self._tail_done_write(conn, e, fork, r, guest, before),
+                                     sender=not guest)          # хвост второй стороны
         except Exception as ex:                                # noqa: BLE001 — sqlite3.OperationalError и прочее
             log.error("резерв: хвост эпохи %s не перенесён: %s", e, ex)
             return []

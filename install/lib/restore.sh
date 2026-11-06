@@ -14,7 +14,16 @@
 # `reserve-pair-setup.sh --adopt` с PAIR_IF по имени файла (копия скрипта, юнит
 # awg-pair.service, подъём); не поднялся — предупреждение, восстановление не
 # прерывается. Каталог конфигов awg (awg_conf_dir) — ключ conf_dir именно из
-# раздела awg: тот же ключ есть в разделе gateway.
+# раздела awg: тот же ключ есть в разделе gateway. Путь проверяется по форме
+# (абсолютный, без «..», без пробелов и знаков оболочки) и не может быть
+# каталогом системы (/etc вне /etc/amnezia и /etc/wireguard, /usr, /bin, /boot,
+# /root…): иначе — отказ до остановки сервиса, ничего не меняется.
+# Конфиг из копии с другими хуками (PreUp/PostUp/PreDown/PostDown) кладётся, но
+# сам не поднимается; хуки сравниваются так, как их читает awg-quick, — с
+# отступом и в любом регистре ключа.
+# Переход на выпуск копии останавливает и core (код под ним сменится); выпуск
+# копии без core получает состояние core в прежнем виде (core_state_to_legacy,
+# install/lib/update.sh).
 
 # ── backup / restore: бэкап сервера AWG — один шифрованный архив ─────────────
 GW_NO_BACKUPS="на шлюзе бэкапов нет: настройки шлюза — в бэкапе сервера AWG. Новое устройство подключается командой из бота сервера AWG, остальное довезёт канал конфигурации"
@@ -41,7 +50,27 @@ awg_conf_dir() {
     # ключ conf_dir есть и в разделе gateway (шлюз): брать из раздела awg
     local d; d="$(awk '/^awg:$/{inside=1; next} /^[^ #]/{inside=0} inside && /^  conf_dir:/{sub(/^  conf_dir:[[:space:]]*/, ""); sub(/[[:space:]]*#.*$/, ""); gsub(/"/, ""); print; exit}' "$CONF_DIR/app.yaml" 2>/dev/null)"
     [[ -n "$d" ]] || d="$(yaml_get "$CONF_DIR/app.yaml" conf_dir)"   # раздела awg нет — первое совпадение, как прежде
-    printf '%s' "${d:-/etc/amnezia/amneziawg}"
+    d="${d:-/etc/amnezia/amneziawg}"
+    # Каталог — из настроек, а в него от root кладутся конфиги из резервной копии:
+    # путь не по форме (не абсолютный, с «..», с пробелом) — отказ, а не запись
+    # куда назвали. Каталоги самой системы под конфиги AWG не годятся вовсе.
+    [[ "$d" =~ ^(/[A-Za-z0-9._+@-]+)+$ && ! "$d" =~ (^|/)\.\.?(/|$) ]] \
+        || die "awg.conf_dir в настройках не по форме: $d"
+    case "$d" in
+        /etc/amnezia/*|/etc/wireguard|/etc/wireguard/*) ;;
+        /etc/*|/usr/*|/bin/*|/sbin/*|/lib*|/boot/*|/proc/*|/sys/*|/dev/*|/root|/root/*|/etc|/usr|/bin|/sbin|/boot|/proc|/sys|/dev)
+            die "awg.conf_dir в настройках указывает в каталог системы: $d" ;;
+    esac
+    printf '%s' "$d"
+}
+
+conf_hooks() {
+    # Хуки конфига так, как их читает awg-quick: пробелы и табуляция вокруг ключа
+    # и регистр букв для него не значат («\tPostUp = …» и «postup=…» он исполнит).
+    # Сравнение по тексту строки такие хуки не видело.
+    awk '{ line = $0; sub(/^[ \t]+/, "", line); eq = index(line, "="); if (!eq) next
+           key = tolower(substr(line, 1, eq - 1)); sub(/[ \t]+$/, "", key)
+           if (key ~ /^(pre|post)(up|down)$/) { val = substr(line, eq + 1); sub(/^[ \t]+/, "", val); print key "=" val } }' "$1" 2>/dev/null
 }
 
 # Замена файлов живого — переименованием в том же каталоге: <имя>.restore-new
@@ -211,6 +240,12 @@ restore_exit() {  # ловушка операции: по фазе — отка�
 }
 
 restore_blocks() {  # DROP заблокированным из итога слияния — тем же входом, что у бота
+    # Блокировки бот накладывает через core, а при переходе на выпуск копии core
+    # остановлен (код менялся и под ним) и сам до старта бота не поднимется: без
+    # него наложение ждало бы сокет и отказало, а с ним и всё восстановление.
+    if [[ -f "$INSTALL_DIR/$CORE_MARK" ]]; then
+        systemctl start "$CORE_SERVICE" 2>/dev/null || true
+    fi
     bot_tool tools.restore_merge --apply-blocks "$1"
 }
 
@@ -323,7 +358,8 @@ cmd_restore() {
     bk_at="$(grep -o '"created_at": *"[^"]*"' "$copy/state/backup-meta.json" | sed 's/.*"\([^"]*\)"$/\1/')"
     # Каталог конфигов интерфейсов — по ТЕКУЩЕМУ app.yaml, до его подмены:
     # иначе бэкап сам выбирал бы, куда положить свои конфиги.
-    local awgdir; awgdir="$(awg_conf_dir)"
+    local awgdir
+    awgdir="$(awg_conf_dir)" || restore_die "каталог конфигов AWG в настройках не по форме — ничего не изменилось"
     # RESTORE_TZ_HAD — договор со скриптом выпуска бэкапа 4.0.x (его
     # restore_apply по нему решает ключ timezone копии); этот скрипт ключ
     # копии не трогает. Снимается со сдвигом минимума выше 4.0.x.
@@ -345,6 +381,9 @@ cmd_restore() {
         # дальше — слияние и замена руками скрипта выпуска бэкапа (новый код
         # читает живую базу и сливает её своим кодом); отказ — прежний код назад
         restore_code_swap "$relsrc"
+        # выпуск копии — без core: его таблицы и принятое состояние тому коду незнакомы
+        # (блокировки не снимались бы, транзит метил бы выключенных) — в прежний вид
+        [[ -f "$INSTALL_DIR/$CORE_MARK" ]] || core_state_to_legacy
         # Состояние операции — второй половине через окружение: договор между
         # версиями (скрипт vC передаёт, скрипт vV читает), имена не меняются.
         # RESTORE_YES/TMP/PENDING/PLAN_FILE скрипт обнуляет при загрузке — им
@@ -458,8 +497,7 @@ restore_apply() {  # после остановки: слияние, подгот
         changed="$changed $i"
         # Конфиг с ДРУГИМИ хуками (PreUp/PostUp/PreDown/PostDown) сам не
         # поднимаем: awg-quick исполняет их от root. Класть — кладём.
-        if ! cmp -s <(grep -E '^(Pre|Post)(Up|Down) *=' "$c" 2>/dev/null) \
-                    <(grep -E '^(Pre|Post)(Up|Down) *=' "$awgdir/$i.conf" 2>/dev/null); then
+        if ! cmp -s <(conf_hooks "$c") <(conf_hooks "$awgdir/$i.conf"); then
             hooked="$hooked $i"
         fi
         restore_stage "$c" "$awgdir/$i.conf" 600 || prep=1

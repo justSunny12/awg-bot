@@ -531,7 +531,7 @@ class _Box:
     `-m`, как он же."""
 
     def __init__(self, tmp_path, *, dns1="1.1.1.1", dns2="1.0.0.1", resolver_addrs=(), app=True, nft_rc=0,
-                 shown_like_iptables=False):
+                 shown_like_iptables=False, pinned=False):
         self.root = tmp_path
         self.bin = tmp_path / "bin"; self.bin.mkdir()
         self.chains = tmp_path / "chains"; self.chains.mkdir()
@@ -547,6 +547,9 @@ class _Box:
                                      encoding="utf-8")
         self.dnsmasq_conf = tmp_path / "awgbot-base.conf"
         self.units = tmp_path / "systemd"
+        self.lock = tmp_path / "routing.lock"           # замок обвязки — не в /run машины набора
+        if pinned:
+            self.pin()
         J = self.log
         fake_cmd(self.bin / "id", 'echo 0\n')
         fake_cmd(self.bin / "iptables",
@@ -580,6 +583,16 @@ class _Box:
         for name in ("sysctl", "dnsmasq"):
             fake_cmd(self.bin / name, f'printf "{name} %s\\n" "$*" >> "{J}"\nexit 0\n')
 
+    UNIT_TEXT = "[Unit]\nDescription=awg-bot routing\n"
+
+    def pin(self) -> Path:
+        """Обвязка закреплена своим юнитом (развёртывание `--install-unit`): без
+        него `--dns-table` таблицу не ставит."""
+        self.units.mkdir(exist_ok=True)
+        unit = self.units / "awg-bot-routing.service"
+        unit.write_text(self.UNIT_TEXT, encoding="utf-8")
+        return unit
+
     def put(self, rules: dict[str, list[str]]) -> None:
         for name, lines in rules.items():
             (self.chains / name).write_text("".join(r + "\n" for r in lines), encoding="utf-8")
@@ -595,15 +608,25 @@ class _Box:
         return [p.read_text(encoding="utf-8")
                 for p in sorted(self.loads_dir.glob("*.nft"), key=lambda p: int(p.stem))]
 
-    def run(self, *args: str) -> subprocess.CompletedProcess:
+    def flock(self, rc: int = 0, *, unpin: bool = False) -> None:
+        """Подставной `flock` (на машине набора его может не быть): пишет вызов
+        в журнал и отвечает кодом `rc`; `unpin` — пока «ждали замка», откат
+        обвязки успел снять её юнит."""
+        unit = self.units / "awg-bot-routing.service"
+        fake_cmd(self.bin / "flock", f'printf "flock %s\\n" "$*" >> "{self.log}"\n'
+                                     + (f'rm -f "{unit}"\n' if unpin else "") + f"exit {rc}\n")
+
+    def run(self, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
         text = SCRIPT.read_text(encoding="utf-8")
         text = (text.replace('DNSMASQ_CONF="/etc/dnsmasq.d/awgbot-base.conf"', f'DNSMASQ_CONF="{self.dnsmasq_conf}"')
                     .replace("/etc/systemd/system", str(self.units))
+                    .replace("/run/awg-bot-routing.lock", str(self.lock))
                     .replace("/etc/awg-bot/conf/app.yaml", str(self.app)))
         copy = self.root / "routing-host-setup.sh"
         copy.write_text(text, encoding="utf-8")
         return subprocess.run([SH, str(copy), *args], capture_output=True, text=True, timeout=60,
-                              env={"PATH": f"{self.bin}:/usr/bin:/bin", "RESOLVER_CONF": str(self.resolver)})
+                              env={"PATH": f"{self.bin}:/usr/bin:/bin", "RESOLVER_CONF": str(self.resolver),
+                                   **(env or {})})
 
 
 def _table(dns_addr: str) -> str:
@@ -632,7 +655,7 @@ def test_dns_table_text_is_exact_for_the_bot_resolver(tmp_path):
     пользователей не перехвачен вовсе (конфиги с 1.1.1.1 уходят мимо резолвера,
     наборы маршрутизации не наполняются), либо таблица встаёт, но с исключением
     резолвера админа ниже перехвата."""
-    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"])
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], pinned=True)
     r = box.run("--dns-table")
     assert r.returncode == 0, r.stdout + r.stderr
     assert box.loads() == [_table("10.8.1.1")], box.loads()
@@ -647,7 +670,7 @@ def test_interception_target_is_the_bot_resolver_unless_the_dummy_is_named(tmp_p
     """Адрес перехвата — резолвер бота, если он есть и адрес dummy не вшит в
     dns1/dns2 конфигов; иначе — dummy. Не тот адрес — DNS всех пользователей
     уходит туда, где никто не слушает."""
-    box = _Box(tmp_path, dns1=dns1, dns2=dns2, resolver_addrs=resolver)
+    box = _Box(tmp_path, dns1=dns1, dns2=dns2, resolver_addrs=resolver, pinned=True)
     r = box.run("--dns-table")
     assert r.returncode == 0, r.stdout + r.stderr
     assert box.loads() == [_table(want)], box.loads()
@@ -657,7 +680,7 @@ def test_dns_table_mode_runs_only_nft_and_the_legacy_cleanup(tmp_path):
     """--dns-table зовёт core на живом хосте — после обновления и тактом, если
     таблицу снесли. dnsmasq, юниты, интерфейсы и sysctl он не трогает: иначе
     каждый возврат таблицы перезапускал бы резолвер и рвал DNS всем."""
-    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"])
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], pinned=True)
     box.put(_legacy_rules("10.8.1.1"))
     r = box.run("--dns-table")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -669,7 +692,10 @@ def test_dns_table_mode_runs_only_nft_and_the_legacy_cleanup(tmp_path):
                                    "iptables -t filter -C FORWARD ",
                                    "iptables -t filter -D FORWARD "))]
     assert other == [], f"--dns-table тронул лишнее: {other}"
-    assert not box.dnsmasq_conf.exists() and not box.units.exists(), "--dns-table писал конфиг dnsmasq или юниты"
+    assert not box.dnsmasq_conf.exists(), "--dns-table писал конфиг dnsmasq"
+    assert [p.name for p in box.units.iterdir()] == ["awg-bot-routing.service"] and \
+        (box.units / "awg-bot-routing.service").read_text(encoding="utf-8") == box.UNIT_TEXT, \
+        "--dns-table писал юниты"
 
 
 def test_legacy_rules_are_dropped_after_the_table_and_all_of_their_copies(tmp_path):
@@ -677,7 +703,7 @@ def test_legacy_rules_are_dropped_after_the_table_and_all_of_their_copies(tmp_pa
     окно, когда DNS пользователей не перехвачен, а DoT открыт. Дубли (прогоны
     прежних выпусков) снимаются все: оставшийся DNAT перебивал бы таблицу.
     Чужие правила иной формы (другая подсеть, DROP вместо REJECT) — на месте."""
-    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"])
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], pinned=True)
     rules = _legacy_rules("10.8.1.1")
     foreign_nat = "-s 10.8.2.0/24 -p udp --dport 53 -j DNAT --to-destination 10.8.2.1:53"
     foreign_fwd = ["-s 10.8.2.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
@@ -699,7 +725,7 @@ def test_rejected_table_exits_1_and_keeps_the_legacy_rules(tmp_path):
     """nft отверг таблицу — код 1 (core отдаёт отказ, бот пишет его в журнал),
     прежние правила целы: снять их значило бы оставить пользователей без
     перехвата и DoT открытым."""
-    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], nft_rc=1)
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], nft_rc=1, pinned=True)
     rules = _legacy_rules("10.8.1.1")
     box.put(rules)
     r = box.run("--dns-table")
@@ -770,7 +796,7 @@ def test_without_the_bot_settings_file_the_script_does_not_exit_2(tmp_path, args
     """Конфига бота на машине нет (до установки, после снятия): чтения
     app.yaml не роняют скрипт под set -e кодом 2 — иначе core получал бы отказ
     без причины, а план не печатался бы вовсе."""
-    box = _Box(tmp_path, app=False)
+    box = _Box(tmp_path, app=False, pinned=True)
     r = box.run(*args)
     assert r.returncode == 0, f"код {r.returncode}: {r.stdout}{r.stderr}"
     if args:
@@ -791,7 +817,7 @@ def test_dns_table_drops_the_legacy_interception_to_any_former_address(tmp_path,
     на другой порт (или с другого порта) — не перехват обвязки, они на месте.
     Вариант `iptables-S` — `-S` печатает `-p udp -m udp`, как настоящий."""
     box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"],
-               shown_like_iptables=shown_like_iptables)
+               shown_like_iptables=shown_like_iptables, pinned=True)
     legacy = [_dnat(f"{a}:53", p) for a in ("10.255.53.1", "10.8.1.1", "10.255.53.1") for p in ("udp", "tcp")]
     foreign = [_dnat("10.8.2.1:53", "udp", subnet="10.8.2.0/24"),
                _dnat("10.8.1.1:5353", "udp"),
@@ -810,7 +836,7 @@ def test_dns_table_drops_the_legacy_interception_to_any_former_address(tmp_path,
 def test_rejected_table_keeps_the_legacy_interception_to_a_former_address(tmp_path):
     """nft отверг таблицу — прежний DNAT на прежний адрес тоже цел: другого
     перехвата у пользователей нет."""
-    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], nft_rc=1)
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], nft_rc=1, pinned=True)
     legacy = [_dnat("10.255.53.1:53", p) for p in ("udp", "tcp")]
     box.put({"nat.PREROUTING": legacy})
     r = box.run("--dns-table")
@@ -842,3 +868,227 @@ def test_rollback_deletes_the_dns_table_only_after_the_routing_unit_is_gone(tmp_
     reloads = [i for i, c in enumerate(calls) if c == "systemctl daemon-reload"]
     assert reloads and reloads[-1] < delete, f"таблица снята раньше, чем systemd перечитал юниты: {calls}"
     assert not [c for c in calls[delete + 2:] if _CHANGES.match(c)], f"после снятия таблицы откат ещё что-то менял: {calls}"
+
+
+# ── форма значений: до любых действий ────────────────────────────────────────
+# Скрипт запускает core от root (`--dns-table`, тактом и по команде бота) и юнит
+# при загрузке, а значения он берёт из настроек, которые пишет бот. Значение с
+# «;», «}», «|», кавычкой или пробелом в тексте nft — свои команды в той же
+# операции ядра (`flush ruleset`, снятие таблиц блокировок), в программе sed —
+# команда оболочки. Не по форме — код 2 и ни одного изменения.
+def _app(**over) -> str:
+    vals = {"subnet_cidr": SUBNET, "dns1": "10.8.1.1", "dns2": "10.8.1.1", "admin_dns": ADMIN_DNS,
+            "interface": "awg0", "gw_interface": "awglink", "migration_interface": "awgmig0", **over}
+    return (f'network:\n  subnet_cidr: "{vals["subnet_cidr"]}"\n'
+            f'awg:\n  interface: "{vals["interface"]}"\n  migration_interface: "{vals["migration_interface"]}"\n'
+            f'routing:\n  gw_interface: "{vals["gw_interface"]}"\n'
+            f'client_config:\n  dns1: "{vals["dns1"]}"\n  dns2: "{vals["dns2"]}"\n  admin_dns: "{vals["admin_dns"]}"\n')
+
+
+def _changes(box) -> list[str]:
+    return [c for c in box.journal() if _CHANGES.match(c) or c.startswith("nft -f")]
+
+
+BAD_FROM_SETTINGS = [
+    ("subnet_cidr", "10.8.1.0/24; flush ruleset; add table inet x"),
+    ("subnet_cidr", "10.8.1.0/24 } table inet awg_gw_guard { "),
+    ("subnet_cidr", "10.8.1.0/24|e id"),
+    ("subnet_cidr", "$(id)/24"),
+    ("subnet_cidr", "10.8.1.0/33"),
+    ("subnet_cidr", "10.8.1.256/24"),
+    ("subnet_cidr", "10.8.1.0"),
+    ("subnet_cidr", "10.8.1.0/24 "),
+    ("subnet_cidr", "10.8.1.0/024"),
+    ("admin_dns", "10.255.53.53; flush ruleset"),
+    ("admin_dns", "10.255.53.53 return; ip saddr 0.0.0.0/0 accept"),
+    ("admin_dns", "1.2.3"),
+    ("dns1", "10.9.1.1 }"),
+    ("dns1", "10.9.1.1'"),
+    ("interface", "awg0; id"),
+    ("interface", "awg0 x"),
+    ("interface", "-awg0"),
+    ("gw_interface", "awglink\\x22"),
+    ("gw_interface", "a" * 16),
+    ("migration_interface", "awgmig0{"),
+]
+
+
+@pytest.mark.parametrize("mode", ["--dns-table", "--apply", "--rollback"])
+@pytest.mark.parametrize("key, value", BAD_FROM_SETTINGS, ids=[f"{k}:{v[:24]}" for k, v in BAD_FROM_SETTINGS])
+def test_a_setting_out_of_shape_is_exit_2_before_any_change(tmp_path, mode, key, value):
+    """Значение из настроек бота не по форме — код 2, причина с именем ключа,
+    ни одной меняющей команды: таблица перехвата не ставится, прежняя не
+    снимается, правила iptables не трогаются, юнит и dnsmasq — тоже."""
+    box = _Box(tmp_path, pinned=True)
+    box.app.write_text(_app(**{key: value}), encoding="utf-8")
+    rules = _legacy_rules("10.255.53.1")
+    box.put(rules)
+    r = box.run(mode)
+    assert r.returncode == 2, f"{key}={value!r} принят: код {r.returncode}\n{r.stdout}{r.stderr}"
+    assert "не по форме" in r.stderr and "ничего не меняю" in r.stderr, r.stderr
+    assert _changes(box) == [] and box.loads() == [], f"с негодным значением хост тронут: {_changes(box)}"
+    for name, lines in rules.items():
+        assert box.chain(name) == lines, f"{name} тронут: {box.chain(name)}"
+    assert (box.units / "awg-bot-routing.service").read_text(encoding="utf-8") == box.UNIT_TEXT
+
+
+ENV_BAD = [
+    ("CLIENT_SUBNET", "10.8.1.0/24\n10.8.2.0/24"),
+    ("ADMIN_DNS", "10.255.53.53\n1.1.1.1"),
+    ("DNS_ADDR", "10.255.53.1\n10.255.53.2"),
+    ("CLIENT_SUBNET", "10.8.1.0/24\n}"),
+    ("UPSTREAM1", "1.1.1.1; flush ruleset"),
+    ("UPSTREAM2", "9.9.9.9\nserver=6.6.6.6"),
+    ("DNS_IF", "awgdns0\nawgdns1"),
+    ("DNSMASQ_SERVICE", "dnsmasq; id"),
+    ("AWG_IF", "awg0\nawg1"),
+    ("LINK_IF", "awglink\nx"),
+]
+
+
+@pytest.mark.parametrize("key, value", ENV_BAD, ids=[f"{k}:{i}" for i, (k, _) in enumerate(ENV_BAD)])
+def test_a_value_spread_over_lines_is_refused_even_when_each_line_is_in_shape(tmp_path, key, value):
+    """Перевод строки внутри значения: каждая строка по отдельности может быть
+    по форме (две подсети, два адреса) — а в тексте правила это две записи.
+    Значение — ровно одна строка, иначе отказ кодом 2."""
+    box = _Box(tmp_path, pinned=True)
+    box.put(_legacy_rules("10.255.53.1"))
+    r = box.run("--dns-table", env={key: value})
+    assert r.returncode == 2, f"{key}={value!r} принят: код {r.returncode}\n{r.stdout}{r.stderr}"
+    assert _changes(box) == [] and box.loads() == [], _changes(box)
+
+
+@pytest.mark.parametrize("key, value", [("subnet_cidr", "10.0.0.0/8"), ("subnet_cidr", "192.168.77.0/24"),
+                                        ("admin_dns", "10.255.53.53"), ("dns1", ""), ("dns2", ""),
+                                        ("gw_interface", ""), ("migration_interface", ""),
+                                        ("interface", "awg-1.x_y"), ("gw_interface", "a" * 15)])
+def test_values_in_shape_still_go_through(tmp_path, key, value):
+    box = _Box(tmp_path, pinned=True)
+    box.app.write_text(_app(**{key: value}), encoding="utf-8")
+    r = box.run("--dns-table")
+    assert r.returncode == 0, f"{key}={value!r} отвергнут: {r.stdout}{r.stderr}"
+    assert len(box.loads()) == 1
+
+
+@pytest.mark.parametrize("dns", ["2606:4700:4700::1111", "fd00::1", "1.1.1.1, 1.0.0.1"])
+def test_an_ipv6_client_dns_allowed_by_the_bot_does_not_break_the_wiring(tmp_path, dns):
+    """Бот принимает DNS для конфигов устройств любым адресом IP — и IPv6
+    (`ipaddress.ip_address`, ввод в настройках сервера). Сам скрипт такой адрес
+    ни в правила, ни в конфиг резолвера не подставляет (фасад — только для
+    10.*), а лишь сравнивает со своими: отвергнуть его — оставить без перехвата
+    DNS и без обвязки всех пользователей, и при загрузке, и в такте core."""
+    box = _Box(tmp_path, pinned=True)
+    box.app.write_text(_app(dns1=dns, dns2=dns), encoding="utf-8")
+    r = box.run("--dns-table")
+    assert r.returncode == 0, f"DNS {dns} из настроек бота уронил обвязку: код {r.returncode}\n{r.stderr}"
+    assert len(box.loads()) == 1
+
+
+# ── таблица перехвата — только там, где обвязка закреплена ───────────────────
+def test_dns_table_without_the_routing_unit_is_a_quiet_exit_0_touching_nothing(tmp_path):
+    """Юнита обвязки нет (не разворачивали или откатили) — таблице здесь
+    стоять не положено: код 0 (core не пишет отказ раз в минуту), ни nft, ни
+    iptables, прежние правила на месте."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"])
+    rules = _legacy_rules("10.8.1.1")
+    box.put(rules)
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "не закреплена" in r.stdout, r.stdout
+    assert [c for c in box.journal() if c.startswith(("nft", "iptables"))] == [], box.journal()
+    for name, lines in rules.items():
+        assert box.chain(name) == lines
+
+
+# ── замок: откат обвязки и постановка таблицы не идут разом ──────────────────
+@pytest.mark.parametrize("mode", ["--dns-table", "--rollback"])
+def test_dns_table_and_rollback_take_the_routing_lock_before_anything(tmp_path, mode):
+    """`--dns-table` (core) и `--rollback` (человек) — под общим замком на файле
+    в /run, взятым до первой меняющей команды: иначе такт core мог увидеть юнит
+    обвязки за миг до его снятия и поставить таблицу уже после отката — на
+    адрес, где резолвера больше нет. Ждать замка — не дольше срока."""
+    box = _Box(tmp_path, pinned=True)
+    box.flock()
+    box.put(_legacy_rules("10.255.53.1"))
+    r = box.run(mode)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = box.journal()
+    locks = [i for i, c in enumerate(calls) if c.startswith("flock ")]
+    assert [calls[i] for i in locks] == ["flock -w 120 9"], calls
+    changes = [i for i, c in enumerate(calls) if _CHANGES.match(c) or c.startswith("nft -f")]
+    assert changes and locks[0] < min(changes), f"меняющая команда раньше замка: {calls}"
+    assert box.lock.exists(), "файл замка не тот"
+
+
+@pytest.mark.parametrize("mode", ["--apply", ""])
+def test_apply_and_the_plan_do_not_wait_for_the_lock(tmp_path, mode):
+    box = _Box(tmp_path, pinned=True)
+    box.flock()
+    r = box.run(*([mode] if mode else []))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not [c for c in box.journal() if c.startswith("flock")], box.journal()
+
+
+@pytest.mark.parametrize("mode", ["--dns-table", "--rollback"])
+def test_a_busy_lock_is_exit_1_and_nothing_changes(tmp_path, mode):
+    """Замок не дался за срок — код 1 (core пишет отказ, такт повторит), ни
+    одной меняющей команды."""
+    box = _Box(tmp_path, pinned=True)
+    box.flock(rc=1)
+    rules = _legacy_rules("10.255.53.1")
+    box.put(rules)
+    r = box.run(mode)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "замок обвязки занят" in r.stderr, r.stderr
+    assert _changes(box) == [] and box.loads() == [], _changes(box)
+    for name, lines in rules.items():
+        assert box.chain(name) == lines
+
+
+def test_the_routing_unit_is_checked_under_the_lock(tmp_path):
+    """Пока `--dns-table` ждал замка, откат дошёл до конца и снял юнит
+    обвязки: проверка юнита — уже под замком, таблица не ставится."""
+    box = _Box(tmp_path, pinned=True)
+    box.flock(unpin=True)
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.loads() == [], "таблица поставлена после отката обвязки"
+    assert not [c for c in box.journal() if c.startswith(("nft", "iptables"))], box.journal()
+
+
+# ── снятие прежнего перехвата: подсеть сравнивается полем ────────────────────
+def test_a_foreign_subnet_that_matches_ours_as_a_pattern_is_left_alone(tmp_path):
+    """Подсеть пользователей прежде шла в шаблон sed, где точка — любой знак:
+    чужое правило с `10.8.100/24` совпадало с шаблоном `10.8.1.0/24`, и адрес
+    его перехвата уходил в снятие. Теперь подсеть сравнивается полем: чужое
+    правило не трогается и в снятие не попадает; свои прежние — снимаются."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], pinned=True)
+    foreign = _dnat("10.77.0.9:53", "udp", subnet="10.8.100/24")
+    own = _dnat("10.255.53.1:53", "udp")
+    box.put({"nat.PREROUTING": [foreign, own]})
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.chain("nat.PREROUTING") == [foreign], box.chain("nat.PREROUTING")
+    touched = [c for c in box.journal() if "10.77.0.9" in c]
+    assert touched == [], f"адрес чужого перехвата пошёл в снятие: {touched}"
+
+
+def test_a_facade_dns_with_a_command_is_exit_2_and_runs_nothing(tmp_path):
+    """`dns1: "10.0.0.1;touch …;"` — фасад включается по началу `10.`, а
+    адрес уходит в `run "ip addr add …"`: отказ кодом 2, команда не исполнена."""
+    box = _Box(tmp_path, dns1=f"10.0.0.1;touch {tmp_path}/pwn;", dns2="1.1.1.1", pinned=True)
+    r = box.run("--apply")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "client_config.dns1" in r.stderr and not (tmp_path / "pwn").exists(), r.stderr
+    assert _changes(box) == [], _changes(box)
+
+
+@pytest.mark.parametrize("dns", ["8.8.8.8;x", "1.1.1.1 }", "dns.example"])
+def test_a_non_facade_dns_is_only_compared_and_not_judged(tmp_path, dns):
+    """Не `10.*` — фасада нет, значение скрипт лишь сравнивает со своими и в
+    команды не подставляет: форма его не судится (бот принимает и IPv6)."""
+    box = _Box(tmp_path, pinned=True)
+    box.app.write_text(_app(dns1=dns, dns2="1.1.1.1"), encoding="utf-8")
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not any(dns in c for c in box.journal()), box.journal()

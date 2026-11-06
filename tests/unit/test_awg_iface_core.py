@@ -21,6 +21,7 @@ core, которую вотчдог не узнал своей, — «внешн
 from __future__ import annotations
 
 import base64
+import logging
 import subprocess
 import threading
 
@@ -117,7 +118,7 @@ class _Watching:
 def _old_params(monkeypatch, text, iface=None):
     """Прежний путь (гость) на том же конфиге."""
     monkeypatch.setattr(config, "GUEST", True)
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, **k: _cp((text + awg._SEP + PSK + "\n").encode()))
+    monkeypatch.setattr(awg, "_exec_sh", lambda script, *a, **k: _cp((text + awg._SEP + PSK + "\n").encode()))
     monkeypatch.setattr(awg, "pubkey_of", wgkeys.pubkey_of)
     awg.invalidate_server_params()
     try:
@@ -193,7 +194,34 @@ def test_params_refusal_is_awg_error_without_the_key(host):
 # ── занятые адреса ───────────────────────────────────────────────────────────
 def test_occupied_ips_are_the_same_as_the_previous_parse(host, core_inproc):
     assert awg.read_occupied_ips() == parsers.parse_occupied_ips(CONF) == {"10.8.1.2", "10.8.1.3"}
-    assert core_inproc.calls == ["iface.conf_peers"] and core_inproc.host.commands() == []
+    assert core_inproc.calls == ["iface.allowed"] and core_inproc.host.commands() == []
+
+
+def test_occupied_ips_are_the_addresses_as_written_not_the_network(host):
+    """Строка `AllowedIPs = 10.8.1.5/24` (руками, другим инструментом) — занят
+    адрес 10.8.1.5, как его брал прежний разбор. Приведение к сети давало
+    10.8.1.0: выдача считала свободным 10.8.1.5 и отдавала его новому
+    устройству — два пира с одним адресом, у одного из них нет связи. Берётся
+    первый адрес каждой строки, как записан."""
+    text = (f"[Interface]\nPrivateKey = {PRIV}\nAddress = 10.8.1.1/24\n"
+            f"\n[Peer]\nPublicKey = {K1}\nAllowedIPs = 10.8.1.5/24\n"
+            f"\n[Peer]\nPublicKey = {K2}\nAllowedIPs = 10.8.1.7/32, 10.8.1.8/32\n")
+    host.put("awg0", text)
+    got = awg.read_occupied_ips()
+    assert {"10.8.1.5", "10.8.1.7"} <= got and "10.8.1.0" not in got, got
+
+
+def test_occupied_ips_count_a_peer_whose_key_is_out_of_shape(host):
+    """Пир с ключом не по форме (испорчен руками) в конфиге стоит и адрес
+    держит: выдача не должна отдать этот адрес новому устройству — прежний
+    разбор конфига его учитывал."""
+    text = (f"[Interface]\nPrivateKey = {PRIV}\nAddress = 10.8.1.1/24\n"
+            f"\n[Peer]\nPublicKey = {K1[:20]}\nAllowedIPs = 10.8.1.9/32\n"
+            f"\n[Peer]\nPublicKey = {K2}\nAllowedIPs = 10.8.1.3/32\n")
+    host.put("awg0", text)
+    got = awg.read_occupied_ips()
+    assert "10.8.1.9" in got, f"адрес пира с испорченным ключом считается свободным: {got}"
+    assert got == parsers.parse_occupied_ips(text), got
 
 
 def test_occupied_ips_of_the_named_interface(host):
@@ -215,6 +243,7 @@ def test_show_dump_has_the_same_form_as_the_previous_parse(host, core_inproc, mo
 
 
 def test_show_dump_asks_the_named_interface(host, core_inproc):
+    host.put("awg1", f"[Interface]\nPrivateKey = {_key(9)}\n")      # core спрашивает только интерфейс с конфигом
     core_inproc.host.on(("awg", "show"), Done(0, IFACE_LINE + "\n", ""))
     assert awg.show_dump("awg1") == []
     assert core_inproc.host.commands() == [("awg", "show", "awg1", "dump")]
@@ -235,11 +264,60 @@ def test_awg_responding_is_false_when_the_kernel_refuses(core_inproc, answer):
     assert awg.awg_responding() is False
 
 
-@pytest.mark.parametrize("name, data", [("unavailable", {"why": "absent"}), ("timeout", {"op": "iface.show"}),
-                                        ("busy", {"why": "pool"}), ("internal", {"why": "result_signature"}),
-                                        ("denied", {"why": "part"})])
-def test_awg_responding_is_false_on_any_core_refusal(name, data):
+class _Link:
+    """`ip link show <интерфейс>` хоста бота: есть интерфейс или нет; журнал
+    вызовов. Любая другая команда — ошибка теста."""
+
+    def __init__(self, monkeypatch, *, up=True, missing=False):
+        self.calls = []
+        self.up = up
+        self.missing = missing
+        monkeypatch.setattr(awg, "_exec", self.exec)
+
+    def exec(self, args, check=True, **kw):
+        self.calls.append(list(args))
+        assert list(args) == ["ip", "link", "show", config.AWG_INTERFACE], f"нежданная команда: {args}"
+        if self.missing:
+            raise awg.AwgError("Команда не найдена: ip")
+        return _cp(returncode=0 if self.up else 1)
+
+
+@pytest.mark.parametrize("name, data", [("internal", {"why": "result_signature"}), ("denied", {"why": "part"}),
+                                        ("failed", {"cmd": "awg", "code": 1, "tail": "No such device"}),
+                                        ("unavailable", {"cmd": "awg"})])
+def test_awg_responding_is_false_when_core_answers_that_the_interface_does_not(monkeypatch, name, data):
+    """Core на месте и ответил отказом об интерфейсе (или о программе `awg` на
+    хосте — `unavailable` с именем программы) — AWG не отвечает, и обходной
+    проверки нет: она сказала бы «жив» про интерфейс, который не отдаёт пиров."""
+    link = _Link(monkeypatch, up=True)
     coreclient.use(_Refusing(name, data))
+    assert awg.awg_responding() is False
+    assert link.calls == [], f"при ответе core интерфейс проверялся мимо него: {link.calls}"
+
+
+@pytest.mark.parametrize("name, data", [("unavailable", {"why": "absent"}),
+                                        ("unavailable", {"why": "connect", "os": "Connection refused"}),
+                                        ("timeout", {"op": "iface.show"}), ("busy", {"why": "pool"})])
+@pytest.mark.parametrize("up", [True, False], ids=["link-up", "no-link"])
+def test_awg_responding_without_core_asks_the_interface_directly(monkeypatch, caplog, name, data, up):
+    """Core недоступен (не поднялся, перезапускается, не ответил в срок, занят) —
+    это не «сервер AWG лежит»: интерфейс спрашивается напрямую. Иначе монитор
+    слал бы администратору «сервер не отвечает» и тревогу о простое, а люди в
+    приветствии видели бы «🔴 Сервер не отвечает» при работающем VPN. Ответ —
+    по интерфейсу: есть — жив, нет — не жив; и строка в журнал, что core
+    недоступен."""
+    link = _Link(monkeypatch, up=up)
+    coreclient.use(_Refusing(name, data))
+    with caplog.at_level(logging.WARNING):
+        assert awg.awg_responding() is up
+    assert len(link.calls) == 1, link.calls
+    assert any("core недоступен" in r.getMessage() for r in caplog.records), caplog.text
+
+
+def test_awg_responding_without_core_and_without_ip_is_false(monkeypatch):
+    """Ни core, ни программы `ip` — сказать «жив» не на чем: не отвечает."""
+    _Link(monkeypatch, missing=True)
+    coreclient.use(_Refusing("unavailable", {"why": "absent"}))
     assert awg.awg_responding() is False
 
 
@@ -277,9 +355,18 @@ def test_remove_peer_touches_only_the_named_interface(host):
 
 
 def test_add_peer_on_the_named_interface(host):
-    host.put("awg1", f"[Interface]\nPrivateKey = {_key(9)}\n")
+    host.put("awg1", f"[Interface]\nPrivateKey = {_key(9)}\nAddress = 10.9.1.1/24\n")
     awg.add_peer(NEW, PSK, "10.9.1.9", iface="awg1")
     assert NEW in host.text("awg1") and host.text("awg0") == CONF
+
+
+def test_add_peer_outside_the_interface_nets_is_an_awg_error_and_the_config_untouched(host):
+    """Адрес не из сети интерфейса core не принимает: прежняя функция отдаёт
+    свой отказ с причиной, конфиг как был (бот не считает устройство выданным)."""
+    with pytest.raises(awg.AwgError) as ei:
+        awg.add_peer(NEW, PSK, "10.9.1.9")
+    assert "ips" in str(ei.value), ei.value
+    assert host.text() == CONF and NEW not in host.text()
 
 
 @pytest.mark.parametrize("call", [

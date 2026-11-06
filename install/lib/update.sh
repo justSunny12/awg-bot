@@ -10,6 +10,16 @@
 #
 # Шаги окружения новой версии (update_env_steps) — общие у второй половины
 # update и у восстановления (cmd_restore_after_update в restore.sh).
+#
+# core (юнит awg-core) останавливается везде, где под ним меняется код:
+# обновление (после остановки бота), ловушка второй половины, откат сторожем,
+# откат набора; поднимает его запуск бота (Wants). Откат на версию без core
+# (core_state_to_legacy) возвращает его состояние в прежний вид: блокировки из
+# набора inet awg_bot_drop — правилами iptables FORWARD, перехват DNS и отказ
+# DoT из inet awg_bot_dns — правилами iptables, таблица VPN-транзита
+# inet awg_bot_route снимается (прежняя версия ставит свою маркировку при
+# сверке, наученные адреса набираются заново); таблицы — только после того, как
+# правила встали; принятое состояние core (desired/, route-learned.json) — прочь.
 
 # ── update ───────────────────────────────────────────────────────────────────
 locate_tgz() {  # locate_tgz DEFAULT_NAME EXPLICIT → печатает путь или пусто
@@ -127,6 +137,10 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true
     [[ -x "$INSTALL_DIR/awg-bot.sh" && -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "новый код лёг не полностью — возвращаю прежний"
     trap - EXIT
+    # Поставлена версия без core (понижение): его таблицы и принятое состояние ей
+    # незнакомы — блокировки она не сняла бы, транзит метил бы выключенных. В прежний
+    # вид — здесь: дальше работает скрипт той версии, а он о core не знает.
+    [[ -f "$INSTALL_DIR/$CORE_MARK" ]] || core_state_to_legacy
     # прежний код остаётся в .prev-code до конца второй половины: её отказ
     # вернёт и его, и окружение (post_update_rescue)
     rm -rf "$tmp"
@@ -238,6 +252,37 @@ core_state_to_legacy() {  # откат на версию без core: её со�
         nft delete table $CORE_ROUTE_TABLE 2>/dev/null || true
         log "таблица VPN-транзита снята — прежняя версия поставит свою маркировку при сверке"
     fi
+    # Перехват DNS пользователей: прежние правила iptables сняты, когда встала таблица, а
+    # прежняя версия таблицу не знает — не поправит её при смене адреса резолвера и не снимет
+    # при откате обвязки (запросы уходили бы на адрес, где никто не слушает). Поэтому перехват
+    # возвращается правилами в том же виде, что ставила прежняя версия, — по тому, что стоит
+    # в таблице, — и только потом таблица снимается.
+    if command -v nft >/dev/null 2>&1 && nft list table $CORE_DNS_TABLE >/dev/null 2>&1; then
+        local dns_text net adm to p
+        dns_text="$(nft list table $CORE_DNS_TABLE 2>/dev/null || true)"
+        net="$(printf '%s\n' "$dns_text" | sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\1/p' | head -n1)"
+        to="$(printf '%s\n' "$dns_text" | sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\2/p' | head -n1)"
+        adm="$(printf '%s\n' "$dns_text" | sed -nE 's/^[[:space:]]*ip saddr [0-9./]+ ip daddr ([0-9.]+) return.*$/\1/p' | head -n1)"
+        if [[ "$net" =~ ^[0-9.]+/[0-9]+$ && "$to" =~ ^[0-9.]+$ ]]; then
+            for p in udp tcp; do
+                iptables -w 5 -t nat -C PREROUTING -s "$net" -p "$p" --dport 53 -j DNAT --to-destination "$to:53" 2>/dev/null \
+                    || iptables -w 5 -t nat -I PREROUTING -s "$net" -p "$p" --dport 53 -j DNAT --to-destination "$to:53" 2>/dev/null \
+                    || warn "перехват DNS ($p) не вернулся правилом iptables — проверьте после отката"
+            done
+            if [[ "$adm" =~ ^[0-9.]+$ ]]; then          # исключение резолвера админа — выше перехвата: вставляется позже
+                for p in udp tcp; do
+                    iptables -w 5 -t nat -C PREROUTING -s "$net" -d "$adm" -p "$p" --dport 53 -j RETURN 2>/dev/null \
+                        || iptables -w 5 -t nat -I PREROUTING -s "$net" -d "$adm" -p "$p" --dport 53 -j RETURN 2>/dev/null || true
+                done
+            fi
+            iptables -w 5 -C FORWARD -s "$net" -p tcp --dport 853 -j REJECT --reject-with tcp-reset 2>/dev/null \
+                || iptables -w 5 -I FORWARD 1 -s "$net" -p tcp --dport 853 -j REJECT --reject-with tcp-reset 2>/dev/null || true
+            log "перехват DNS пользователей возвращён правилами iptables"
+        else
+            warn "таблица перехвата DNS не разобрана — снимаю её; перехват вернёт обвязка при загрузке"
+        fi
+        nft delete table $CORE_DNS_TABLE 2>/dev/null || true
+    fi
     rm -rf "$CORE_STATE_DIR/desired" "$CORE_STATE_DIR/route-learned.json"
 }
 
@@ -310,6 +355,11 @@ post_update_rescue() {  # ловушка второй половины обно�
     # есть, и сказать админу в чат.
     local rc=$? back=0
     [[ "$rc" -eq 0 ]] && return 0
+    # Сбой мог случиться и после запуска сервиса (последние шаги второй половины): код под
+    # работающими ботом и core не меняют — и состояние core не возвращают в прежний вид, пока
+    # он жив (он поставил бы свои таблицы заново поверх откаченного кода)
+    systemctl stop "$SERVICE" 2>/dev/null || true
+    core_stop
     venv_rollback
     if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then
         warn "обновление прервалось (код $rc) — возвращаю прежнюю версию и поднимаю сервис"
@@ -727,7 +777,14 @@ prune_old_kernel_builds() {
     local want applied target
     want="$(lock_get AWG_GENERATION)"; applied="$(awg_state_get AWG_GENERATION_APPLIED)"
     target="$(awg_state_get AWG_GENERATION_TARGET)"
-    if [[ -n "$target" || ( -n "$want" && -n "$applied" && "$want" -gt "$applied" ) ]]; then
+    # числа — и только числа: в сравнении bash разбирает значение как выражение
+    # (подстановка команды в нём исполнилась бы), а файл состояния пишет бот.
+    # Не число — сборку оставляем: убрать путь назад по испорченному файлу нельзя
+    if [[ -n "$applied" && ! "$applied" =~ ^[0-9]{1,9}$ ]] || [[ -n "$want" && ! "$want" =~ ^[0-9]{1,9}$ ]]; then
+        log "прежняя сборка ядра оставлена: поколение в файле состояния не число"
+        return 0
+    fi
+    if [[ -n "$target" ]] || { [[ -n "$want" && -n "$applied" ]] && (( want > applied )); }; then
         log "прежняя сборка ядра оставлена до финала переезда профилей"
         return 0
     fi

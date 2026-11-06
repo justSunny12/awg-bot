@@ -85,6 +85,8 @@ def _validate_server_value(key: str, raw: str) -> tuple[bool, str]:
             return False, "один или два адреса"
         for p in parts:
             try:
+                if "%" in p:                          # зона IPv6: в ней любые знаки, а значение идёт в конфиги
+                    raise ValueError(p)
                 ipaddress.ip_address(p)
             except ValueError:
                 return False, f"«{p}» не IP-адрес"

@@ -361,3 +361,27 @@ def test_the_epoch_known_to_the_reserve_raises_the_epoch_of_the_open(w):
     (w.keep.path / "meta.json").write_text(json.dumps({"line": w.line, "e": marks["e"] + 4}), encoding="utf-8")
     path, res = w.open(rep, marks)
     assert res.epoch == marks["e"] + 5 and _meta(path)["epoch"] == marks["e"] + 5, res
+
+
+def test_events_are_admitted_by_their_side_of_the_fork(w):
+    """События основы (до точки расхождения) и журнал гостя (после) проходят
+    приём каждое своей стороной: слот шлюза основы гостю доезжает (данные
+    хоста основы), а правка слота из журнала гостя — нет: гость слотов основы
+    не пишет. Правка профиля гостя ложится как обычно."""
+    from awgbot.util.rsvjrn.apply import Event
+    cid = w.edit("Иван")
+    rep, marks = w.snapshot()
+    dev = w.db.create_device(cid, "GW1", "DUMMY-pub-gw", "DUMMY-psk", "10.8.1.200")
+    w.db.gateway_add(dev, "awglink", 443, "10.99.99.0/30", slot_id=1)
+    w.ship(marks["i"])
+    fork = w.db.jrn_last_i()
+    e = int(marks["e"]) + 1
+    gevs = [Event(fork + 1, e, "gateways", "U", {"id": 1}, {"link_cidr": "10.99.99.0/30\nPreUp = id #.0/30"},
+                  {"link_cidr": "10.99.99.0/30"}),
+            Event(fork + 2, e, "clients", "U", {"id": cid}, {"name": "Иван Петров"}, {"name": "Иван"})]
+    w.mine.append_events([event.seal_event(w.k, w.line, ev) for ev in gevs])
+    path, res = w.open(rep, marks)
+    assert _one(path, "SELECT link_cidr FROM gateways WHERE id = 1") == "10.99.99.0/30", \
+        "правка слота основы из журнала гостя легла (или слот основы не доехал)"
+    assert _one(path, "SELECT name FROM clients WHERE id = ?", (cid,)) == "Иван Петров"
+    assert res.lost == 1 and res.guest_events == 2, res

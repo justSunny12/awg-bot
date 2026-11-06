@@ -155,7 +155,8 @@ class ReserveFollowMixin:
             self.db.jrn_adopt_epoch(e_body)                   # держатель один — номер его эпохи и здесь
         if evs:
             before = self._follow_watch()
-            res = self.db.jrn_apply(evs)
+            # события второй стороны: гость шлёт основе, основа — гостю
+            res = self.db.jrn_apply(evs, sender=not getattr(self, "guest", False))
             self._follow_after(res.done, before)
             if any(ev.t == "devices" for ev in res.done):
                 self.db.jrn_keys_restore()                    # закрытые ключи откаченных устройств — на место

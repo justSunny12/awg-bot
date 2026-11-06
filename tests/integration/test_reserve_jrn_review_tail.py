@@ -143,7 +143,7 @@ def test_a_failing_own_tail_move_is_retried_each_minute_and_told_once_after_five
     real = duo.a.db.jrn_rebase
     calls = []
 
-    def locked(evs, before_commit=None):
+    def locked(evs, before_commit=None, **kw):
         calls.append(len(evs))
         raise sqlite3.OperationalError("database is locked")
     monkeypatch.setattr(duo.a.db, "jrn_rebase", locked)

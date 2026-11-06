@@ -33,7 +33,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
-from . import qname as _q
+from . import admit as _admit, qname as _q
 from .apply import Event, _columns, _counter_op, _drop_null_secrets
 from .classes import MASK_COLUMNS, NOT_TAIL, SECRET_COLUMNS
 
@@ -144,11 +144,22 @@ def _mask(base: int, mine: int, cur: int) -> tuple[int, bool]:
     return result, bool(clash)
 
 
-def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None) -> Report:
+def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
+           sender: "_admit.Sender | None" = None) -> Report:
     """Перенести хвост поверх базы держателя одной транзакцией (каждое событие — своей
     точкой сохранения: спорное и не вставшее не отменяют остального). before_commit(conn,
-    report) — в той же транзакции (отметка «хвост перенесён»)."""
+    report) — в той же транзакции (отметка «хвост перенесён»). `sender` — чей хвост
+    (отправитель — гость): события проходят приём (`admit`), отвергнутые — в `skipped`."""
     rpt = Report()
+    if sender is not None:
+        schema, kept = _admit.Schema(conn), []
+        for ev in events:
+            got, _why = _admit.admit(ev, _admit.of_sender(sender, ev), schema)
+            if got is None:
+                rpt.skipped += 1
+            else:
+                kept.append(got)
+        events = kept
     id_map: dict[str, dict[int, int]] = {t: {} for t in REMAPPED}
     failed: dict[str, set] = {t: set() for t in REMAPPED}     # вставки, не вставшие по уникальности
     tables = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_master WHERE type = 'table'")}

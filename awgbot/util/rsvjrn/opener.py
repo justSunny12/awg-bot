@@ -90,7 +90,8 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
                 con.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
                             "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, val))
         con.commit()
-        done = _apply.apply(con, base_ev + guest_ev)
+        # события основы (до точки расхождения) и свои, гостя (после): приём — по стороне каждого
+        done = _apply.apply(con, base_ev + guest_ev, sender=lambda ev: ev.i > fork)
         res.lost = len(done.lost)
         res.events, res.guest_events, res.fork = len(base_ev), len(guest_ev), fork
         month = counts.current_month(con)

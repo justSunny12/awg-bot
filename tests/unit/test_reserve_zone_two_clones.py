@@ -87,7 +87,7 @@ class _Zone:
                   'write_dnsmasq() { :; }; write_journal_conf() { :; }; write_units() { :; }\n'
                   f'{func}\n')
         pydir = os.path.dirname(sys.executable)           # state_write зовёт python3
-        full = {"PATH": f"{self.bin}:{pydir}:/usr/bin:/bin", "RSV_ZONE": "awgtst-нет-такой",
+        full = {"PATH": f"{self.bin}:{pydir}:/usr/bin:/bin", "RSV_ZONE": "awgtst-none",
                 "RSV_RUN": str(self.run_dir), "RSV_VAR": str(self.tmp / "var"), "RSV_STATE_DIR": str(self.state_dir)}
         full.update(env)
         return subprocess.run(["bash", "-c", driver], input=stdin, capture_output=True, text=True, timeout=30, env=full)

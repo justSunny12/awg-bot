@@ -17,10 +17,17 @@ from awgbot.infra.routing import backend, base
 from tests.corekit import NFT_LOAD, ROUTE_LIST, FakeHost, RouteKernel
 
 
+# `dnsmasq --version` сборки с наборами nftables (так её печатает Debian 13)
+DNSMASQ_NFTSET = ("Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley\n"
+                  "Compile time options: IPv6 GNU-getopt DBus no-UBus i18n IDN2 DHCP DHCPv6 no-Lua TFTP "
+                  "conntrack ipset nftset auth cryptohash DNSSEC loop-detect inotify dumpfile\n")
+
+
 class Zone:
     """Ядро зоны и журнал запусков. `missing` — программы, которых в зоне нет
     (запуск — `FileNotFoundError`, как у `subprocess.run`); `slow` — программы,
-    которые не уложились в срок."""
+    которые не уложились в срок. `dnsmasq` — что печатает `dnsmasq --version`
+    (резолвер — программа бота, а не core: подставному хосту core её не отдать)."""
 
     def __init__(self, monkeypatch, *, guest: bool = True):
         self.host = FakeHost()
@@ -28,6 +35,7 @@ class Zone:
         self.missing: set[str] = set()
         self.slow: set[str] = set()
         self.runs: list[tuple[tuple[str, ...], bytes | None]] = []
+        self.dnsmasq = DNSMASQ_NFTSET
         monkeypatch.setattr(base, "subprocess", types.SimpleNamespace(
             run=self._run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
         if guest:
@@ -41,6 +49,9 @@ class Zone:
             raise FileNotFoundError(2, "No such file or directory", args[0])
         if args[0] in self.slow:
             raise subprocess.TimeoutExpired(list(args), timeout)
+        if args[0] == "dnsmasq":
+            assert args == ("dnsmasq", "--version"), args
+            return subprocess.CompletedProcess(list(args), 0, self.dnsmasq.encode(), b"")
         done = self.host.run(args, timeout=timeout or 20, stdin=input, ok=range(256))
         return subprocess.CompletedProcess(list(args), done.code, done.out.encode(), done.err.encode())
 

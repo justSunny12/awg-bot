@@ -115,7 +115,7 @@ def test_reads_and_acts_and_their_time_classes():
     в классе «скрипт»: вниз и вверх не укладываются в «применение»."""
     ops = ops_of(iface_api.Api, "iface")
     assert {n: kind_of(f) for n, f in ops.items()} == {
-        "show": "read", "params": "read", "conf_peers": "read", "addrs": "read",
+        "show": "read", "params": "read", "conf_peers": "read", "allowed": "read", "addrs": "read",
         "peer_put": "act", "peer_del": "act", "addr_put": "act", "addr_del": "act", "restart": "act"}
     assert time_ms(ops["restart"]) == timeouts.CLASS_MS["script"]
     assert time_ms(ops["peer_put"]) == time_ms(ops["peer_del"]) == timeouts.CLASS_MS["apply"]
@@ -306,9 +306,53 @@ def test_peer_put_twice_changes_the_host_once(env):
     assert len(env.host.events) == n and env.awg.text().count(NEW) == 1
 
 
-def test_peer_without_shared_key_and_with_several_nets(env):
-    env.stub.peer_put("awg0", Peer(NEW, None, ("10.8.1.9/32", "192.168.50.0/24")))
-    assert env.awg.text().endswith(f"[Peer]\nPublicKey = {NEW}\nAllowedIPs = 10.8.1.9/32, 192.168.50.0/24\n")
+def test_peer_without_shared_key_gets_no_preshared_line(env):
+    # Прежде здесь же проверялся пир с несколькими сетями; теперь core даёт пиру
+    # ровно один адрес /32 из сетей интерфейса — отказ на прочее ниже.
+    env.stub.peer_put("awg0", Peer(NEW, None, ("10.8.1.9/32",)))
+    assert env.awg.text().endswith(f"[Peer]\nPublicKey = {NEW}\nAllowedIPs = 10.8.1.9/32\n")
+
+
+# ── адрес пира: ровно один /32 из сетей интерфейса ───────────────────────────
+# Пир с подсетью, со «всем интернетом» или с чужим адресом забрал бы на себя
+# трафик других устройств (ядро ведёт пакет к пиру по AllowedIPs): устройство
+# соседа перестаёт получать ответы, а владелец такого пира — читает их.
+
+WITH_SECOND = CONF.replace("Address = 10.8.1.1/24\n", "Address = 10.8.1.1/24\nAddress = 10.77.0.1/24\n")
+
+
+@pytest.mark.parametrize("ips", [
+    ("10.8.1.9/32", "10.8.1.10/32"),                       # два адреса
+    ("10.8.1.9/32", "192.168.50.0/24"),                    # адрес и чужая подсеть
+    ("10.8.1.0/24",),                                      # вся сеть интерфейса
+    ("0.0.0.0/0",),                                        # весь интернет
+    ("10.9.1.9/32",),                                      # вне сетей интерфейса
+    ("192.168.1.5/32",),
+], ids=["two", "addr-and-net", "subnet24", "default", "other-net", "lan"])
+def test_peer_address_outside_one_host_of_the_interface_nets_is_refused(env, ips):
+    err = env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ips))
+    assert (err.name, err.data) == ("invalid", {"path": "peer", "why": "ips"}), err
+    assert env.awg.text() == CONF, "конфиг тронут при отказе"
+    assert env.writes() == [] and env.runs() == [], env.host.commands()
+    assert NEW not in env.awg.kernel["awg0"], "пир дошёл до ядра"
+
+
+def test_peer_address_from_the_second_address_line_passes():
+    """Сетей у интерфейса может быть несколько (вторая строка `Address` —
+    ответчик кворума и его зонды): адрес из второй сети законен."""
+    env = Env(WITH_SECOND)
+    assert env.stub.peer_put("awg0", Peer(NEW, PSK, ("10.77.0.9/32",))) is True
+    assert f"PublicKey = {NEW}\n" in env.awg.text() and "AllowedIPs = 10.77.0.9/32\n" in env.awg.text()
+
+
+def test_peer_on_an_interface_without_address_lines_is_refused():
+    """Конфиг без `Address` — сетей нет, адрес пира сверить не с чем: отказ, а
+    не пропуск любого адреса."""
+    bare = CONF.replace("Address = 10.8.1.1/24\n", "")
+    env = Env(bare)
+    err = env.refusal(env.stub.peer_put, "awg0", Peer(NEW, PSK, ("10.8.1.9/32",)))
+    assert (err.name, err.data) == ("invalid", {"path": "peer", "why": "ips"}), err
+    assert env.awg.text() == bare and env.writes() == []
 
 
 # ── отказ ядра: прежний текст на месте и в ядре ──────────────────────────────
@@ -403,7 +447,7 @@ def test_missing_program_is_unavailable_and_rolled_back(env):
 
 # ── два интерфейса и замок ───────────────────────────────────────────────────
 def test_two_interfaces_are_changed_independently(env):
-    other = f"[Interface]\nPrivateKey = {_key(9)}\nListenPort = 443\n"
+    other = f"[Interface]\nPrivateKey = {_key(9)}\nAddress = 10.9.1.1/24\nListenPort = 443\n"
     env.awg.put("awg1", other)
     env.stub.peer_put("awg1", Peer(NEW, PSK, ("10.9.1.9/32",)))
     assert env.awg.text("awg0") == CONF, "правка awg1 тронула awg0"
@@ -429,7 +473,7 @@ def test_parallel_puts_on_one_interface_lose_no_peer(env):
         try:
             stub = env.client()
             gate.wait()
-            stub.peer_put("awg0", Peer(pub, PSK, (f"10.8.2.{i + 1}/32",)))
+            stub.peer_put("awg0", Peer(pub, PSK, (f"10.8.1.{100 + i}/32",)))
         except Exception as e:                             # noqa: BLE001
             errors.append(e)
     ts = [threading.Thread(target=worker, args=(i, k)) for i, k in enumerate(keys)]
@@ -703,7 +747,7 @@ def test_address_and_peer_changes_on_one_interface_share_the_lock(env):
             if kind == "addr":
                 stub.addr_put("awg0", value)
             else:
-                stub.peer_put("awg0", Peer(value, PSK, (f"10.8.3.{i + 1}/32",)))
+                stub.peer_put("awg0", Peer(value, PSK, (f"10.8.1.{150 + i}/32",)))
         except Exception as e:                             # noqa: BLE001
             errors.append(e)
     ts = [threading.Thread(target=worker, args=j) for j in jobs]
@@ -721,3 +765,70 @@ def test_address_and_peer_changes_on_one_interface_share_the_lock(env):
 def test_no_answer_of_the_address_operations_carries_the_private_key(env):
     answers = [env.stub.addrs("awg0"), env.stub.addr_put("awg0", RESP), env.stub.addr_del("awg0", RESP)]
     assert not _leaks(repr(answers)), answers
+
+
+# ── замки интерфейсов: только для тех, чей конфиг есть ───────────────────────
+def test_commands_on_unknown_interfaces_leave_no_lock_behind():
+    """Команды правки с выдуманными, всякий раз новыми именами (`IfName` по
+    форме, конфига нет) отказывают `invalid{iface: unknown}` и не оставляют
+    по замку на имя: иначе память core росла бы без предела от одного
+    агента, перебирающего имена. Хост при этом не трогается."""
+    from awgbot.core.iface.ops import Iface
+    host = FakeHost()
+    Awg(host).put("awg0", CONF)
+    ops = Iface(host)
+    n = len(host.events)
+    calls = (lambda name: ops.peer_put(name, Peer(NEW, PSK, ("10.8.1.9/32",))),
+             lambda name: ops.peer_del(name, K1), lambda name: ops.addr_put(name, RESP),
+             lambda name: ops.addr_del(name, RESP), ops.restart)
+    for i in range(200):
+        with pytest.raises(ApiError) as ei:
+            calls[i % len(calls)](f"awg{i + 1}")
+        assert (ei.value.name, ei.value.data) == ("invalid", {"path": "iface", "why": "unknown"}), ei.value
+    assert ops._locks == {}, f"замки по несуществующим интерфейсам: {len(ops._locks)}"
+    assert host.events[n:] == [], "к хосту ушла команда по несуществующему интерфейсу"
+    assert ops.peer_put("awg0", Peer(NEW, PSK, ("10.8.1.9/32",))) is True
+    assert list(ops._locks) == ["awg0"], ops._locks
+
+
+def test_the_lock_of_an_existing_interface_is_one_and_the_same(env):
+    """Замок существующего интерфейса заводится один раз и потом тот же:
+    правки пиров и адресов одного интерфейса идут друг за другом."""
+    from awgbot.core.iface.ops import Iface
+    ops = Iface(env.host)
+    first = ops._lock("awg0")
+    assert ops._lock("awg0") is first
+
+
+# ── занятые адреса: строки AllowedIPs всех пиров ─────────────────────────────
+def test_allowed_gives_every_peer_line_as_written_and_reads_no_program(env):
+    """`allowed` — строки `AllowedIPs` всех пиров конфига, как записаны (IPv6 и
+    все адреса строки — тоже): по ним агент считает занятые адреса. Только
+    чтение файла: ни программы, ни записи."""
+    assert env.stub.allowed("awg0") == ("10.8.1.2/32, fd00::2/128", "10.8.1.3/32")
+    assert env.runs() == [] and env.writes() == [], env.host.events
+
+
+def test_allowed_counts_a_peer_whose_key_is_out_of_shape():
+    """Пир с ключом не по форме (испорчен руками) `conf_peers` не отдаёт, но
+    его адрес в конфиге занят: выдай его новому устройству — два пира с одним
+    адресом, у одного связи нет."""
+    conf = CONF + f"\n[Peer]\nPublicKey = {K1[:20]}\nAllowedIPs = 10.8.1.9/32\n"
+    env = Env(conf)
+    assert "10.8.1.9/32" in env.stub.allowed("awg0"), env.stub.allowed("awg0")
+    assert all(p.pub != K1[:20] for p in env.stub.conf_peers("awg0")), "испорченный ключ отдан как пир"
+
+
+def test_allowed_carries_no_key_and_no_interface_lines(env):
+    """Ни закрытого ключа, ни `Address` интерфейса, ни общих ключей пиров —
+    только значения строк `AllowedIPs`."""
+    got = repr(env.stub.allowed("awg0"))
+    assert not _leaks(got) and PSK not in got and "10.8.1.1/24" not in got, got
+
+
+@pytest.mark.parametrize("name", ["awg9", "all", "interfaces"])
+def test_allowed_of_an_interface_without_a_config_is_unknown(env, name):
+    with pytest.raises(RemoteError) as ei:
+        env.stub.allowed(name)
+    assert (ei.value.name, ei.value.data) == ("invalid", {"path": "iface", "why": "unknown"}), ei.value
+    assert env.runs() == []

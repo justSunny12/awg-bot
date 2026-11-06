@@ -19,7 +19,7 @@ import json
 import sqlite3
 from dataclasses import dataclass, field
 
-from . import qname as _q
+from . import admit as _admit, qname as _q
 from .classes import NOT_TAIL, SECRET_COLUMNS
 
 
@@ -118,13 +118,18 @@ def _counter_op(conn, ev: Event) -> None:
         conn.execute(f"UPDATE device_traffic SET {sets} WHERE device_id = ?", [src] * len(cols) + [dst])
 
 
-COUNTER_OPS = ("month", "period", "tmerge")
+COUNTER_OPS = _admit.COUNTER_OPS
 
 
-def apply(conn: sqlite3.Connection, events: list[Event]) -> Applied:
+def apply(conn: sqlite3.Connection, events: list[Event], *, sender: "_admit.Sender | None" = None) -> Applied:
     """Применить события по номеру одной транзакцией (commit/rollback — здесь же).
-    Соединение — с триггерами (DatabaseCore) или сырое: отметка applying глушит их."""
+    Соединение — с триггерами (DatabaseCore) или сырое: отметка applying глушит их.
+    `sender` — чьи это события (отправитель — гость: да/нет или по событию): события
+    второй стороны проходят приём (`admit`) — чужие таблицы и колонки в базу не идут,
+    отвергнутое записывается без образа и попадает в отчёт «не встало». Без `sender`
+    приёма нет: так применяются только свои события."""
     out = Applied()
+    schema = _admit.Schema(conn)
     cols_cache: dict[str, list[str]] = {}
     conn.execute("BEGIN IMMEDIATE")                      # номер и схема — внутри: два применителя не применят одно дважды
     try:
@@ -136,6 +141,16 @@ def apply(conn: sqlite3.Connection, events: list[Event]) -> Applied:
         for ev in sorted(events, key=lambda x: x.i):
             if ev.i <= last:
                 continue                                     # повтор — идемпотентно
+            if sender is not None:
+                got, why = _admit.admit(ev, _admit.of_sender(sender, ev), schema)
+                if got is None:
+                    # номер занят и пройден, образа нет: в базу и в журнал событий чужое не ложится
+                    out.lost.append((ev, why))
+                    conn.execute("INSERT OR REPLACE INTO main.jrn_events (i, e, t, op, k, c, o, at) "
+                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (ev.i, ev.e, "", "X", "{}", None, None, ev.at))
+                    last = ev.i
+                    continue
+                ev = got
             if ev.op in COUNTER_OPS:
                 _counter_op(conn, ev)
             elif ev.t not in tables:

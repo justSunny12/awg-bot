@@ -96,19 +96,57 @@
 #   --join-revert   .join-prev на место и линк на прежних ключах (замена отменена,
 #                   срок вышел, код не подтверждён) — «join: reverted»; нечего — «join: nothing»
 #   --join-drop     убрать .join-prev (верный код) — «join: dropped»
+# ФОРМА ЗНАЧЕНИЙ. LINK_IF, LINK_PORT (1–65535), LINK_CIDR, адреса сторон в /30,
+# CLIENT_SUBNET (из окружения или network.subnet_cidr), ENDPOINT_HOST (имя или
+# адрес IPv4), ROUTING_TABLE (число) и пути конфигов и шаблона юнита
+# (абсолютные, без «..» и знаков оболочки) проверяются до любых действий:
+# значение не по форме не исправляется — отказ, код 2, ничего не меняется.
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -e
+# Справка — до проверок формы и чтения настроек: её читают и до установки, и на
+# хосте с испорченными настройками (там она нужнее всего).
+case "${1:-}" in -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;; esac
+
+# Форма значений — до любых действий. Они приходят из окружения (бот) и из
+# настроек установки, а идут в строки команд, в конфиги AWG обеих сторон и в
+# арифметику: строка с пробелом, «;», кавычкой или переводом строки стала бы
+# там командой или лишней строкой конфига (PostUp исполняет awg-quick). Значение
+# не по форме не исправляется, а отвергается. Значение — ровно одна строка.
+is_ip4() {      # адрес IPv4: четыре числа 0–255
+    printf '%s\n' "$1" | awk -F. '
+        NR > 1 || NF != 4 { bad = 1 }
+        { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || length($i) > 3 || $i + 0 > 255) bad = 1 }
+        END { exit (bad || NR != 1) }'
+}
+is_net4() {     # подсеть IPv4: адрес/длина 0–32
+    case "$1" in */*) ;; *) return 1 ;; esac
+    is_ip4 "${1%/*}" || return 1
+    printf '%s\n' "${1#*/}" | awk 'NR > 1 || $0 !~ /^[0-9]+$/ || length($0) > 2 || $0 + 0 > 32 { bad = 1 } END { exit (bad || NR != 1) }'
+}
+is_num() {      # $1 — целое без знака не больше $2
+    printf '%s\n' "$1" | awk -v max="$2" 'NR > 1 || $0 !~ /^[0-9]+$/ || length($0) > 10 || $0 + 0 > max + 0 { bad = 1 } END { exit (bad || NR != 1) }'
+}
+is_host() {     # имя или адрес IPv4 сервера: буквы, цифры, точка, дефис
+    printf '%s\n' "$1" | awk 'NR > 1 || length($0) < 1 || length($0) > 253 || $0 !~ /^[A-Za-z0-9][A-Za-z0-9.-]*$/ { bad = 1 } END { exit (bad || NR != 1) }'
+}
+is_path() {     # абсолютный путь без «..» и без знаков, значимых для оболочки
+    printf '%s\n' "$1" | awk 'NR > 1 || $0 !~ /^\/[A-Za-z0-9\/._+@-]*$/ || $0 ~ /(^|\/)\.\.(\/|$)/ { bad = 1 } END { exit (bad || NR != 1) }'
+}
+bad_value() { echo "routing-link-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 2; }
 
 LINK_IF="$(printf '%s' "${LINK_IF:-awglink}" | tr -cd 'A-Za-z0-9_.-' | cut -c1-15)"
+case "$LINK_IF" in ""|[!A-Za-z0-9]*) bad_value "имя интерфейса линка (LINK_IF)" ;; esac
 # 443 ПО УМОЛЧАНИЮ, а не характерный для туннелей порт: UDP на 443 неотличим от
 # QUIC и теряется в общем потоке, тогда как 51830 сам себя объявляет VPN. Порт —
 # первое, что видит DPI, и менять его дороже, чем выбрать сразу. Занят чем-то
 # другим — переопредели: LINK_PORT=... routing-link-setup.sh --apply
 LINK_PORT="${LINK_PORT:-443}"
+is_num "$LINK_PORT" 65535 && [ "$LINK_PORT" != "0" ] || bad_value "порт линка (LINK_PORT)"
 # /30 линка: адреса сторон выводятся из него (первый — ВПС, второй — шлюз),
 # чтобы второй слот задавался одной переменной.
 LINK_CIDR="${LINK_CIDR:-10.99.99.0/30}"
+is_net4 "$LINK_CIDR" || bad_value "подсеть линка (LINK_CIDR)"       # до арифметики ниже
 _cidr_base="${LINK_CIDR%/*}"
 _cidr_last="${_cidr_base##*.}"
 _cidr_head="${_cidr_base%.*}"
@@ -120,6 +158,11 @@ LINK_GW_ADDR="${LINK_GW_ADDR:-$_cidr_head.$(( _cidr_last + 2 ))}"
 _APP_YAML="${_APP_YAML:-/etc/awg-bot/conf/app.yaml}"
 _cfg_subnet="$(awk -F'"' '/^  subnet_cidr:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)"
 CLIENT_SUBNET="${CLIENT_SUBNET:-${_cfg_subnet:-10.8.1.0/24}}"
+is_net4 "$CLIENT_SUBNET" || bad_value "подсеть пользователей (network.subnet_cidr / CLIENT_SUBNET)"
+is_ip4 "$LINK_VPS_ADDR"  || bad_value "адрес сервера в линке (LINK_VPS_ADDR)"
+is_ip4 "$LINK_GW_ADDR"   || bad_value "адрес шлюза в линке (LINK_GW_ADDR)"
+[ -z "${ENDPOINT_HOST:-}" ] || is_host "$ENDPOINT_HOST" || bad_value "внешний адрес сервера (ENDPOINT_HOST)"
+[ -z "${ROUTING_TABLE:-}" ] || is_num "${ROUTING_TABLE:-}" 4294967295 || bad_value "номер таблицы маршрутов (ROUTING_TABLE)"
 # PersistentKeepalive линка — ИЗ ТОГО ЖЕ КЛЮЧА, что у пиров устройств
 # (client_config.keepalive_seconds). Прибитые 25 секунд — метроном ванильного
 # WireGuard: на простаивающем туннеле он виден без всякой расшифровки, а линк
@@ -157,6 +200,9 @@ fi
 # переезжает на шаблон при первом --reassert (см. migrate_unit).
 UNIT_TEMPLATE="${UNIT_TEMPLATE:-/etc/systemd/system/awg-link@.service}"
 UNIT_INSTANCE="awg-link@$LINK_IF.service"
+for _p in "$CONF_DIR" "$GW_CONF_OUT" "$GW_BUNDLE_OUT" "$UNIT_TEMPLATE"; do
+    is_path "$_p" || bad_value "путь ($_p)"
+done
 LEGACY_UNIT="/etc/systemd/system/awg-link.service"
 
 # Версия КОНТРАКТА ЛИНКА: формат конфига шлюза плюс набор обфускации, который

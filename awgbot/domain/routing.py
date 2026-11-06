@@ -16,9 +16,9 @@ from __future__ import annotations
 import re
 
 # Метка домена: буквы/цифры/дефис, не начинается и не кончается дефисом.
-_RE_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+_RE_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z")   # \Z: `$` пропустил бы перевод строки в конце метки
 # Похоже на IPv4 — отсекаем: принимаем ТОЛЬКО доменные имена. CIDR и адреса dnsmasq через `ipset=` не обрабатывает в принципе.
-_RE_IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+_RE_IPV4 = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}\Z")
 
 MAX_DOMAIN_LEN = 253
 MAX_LABEL_LEN = 63
@@ -75,6 +75,23 @@ def normalize(raw: str) -> str:
     if labels[-1].isdigit():
         raise DomainRejected("зона не может быть числом")
     return s
+
+
+def is_plain(domain: str) -> bool:
+    """Строка — готовый домен, каким его отдаёт `normalize`: метки из букв,
+    цифр и дефиса через точку, не меньше двух.
+
+    Этим проверяется всё, что идёт в конфиг резолвера, — у самого конфига.
+    Домен в базе не обязательно прошёл `normalize` при вводе: строки личных
+    списков приходят ещё и с другой машины (реплика, журнал резерва, слияние
+    при возврате), а строка с «/» или переводом строки стала бы в конфиге
+    другой директивой — подменой ответа или записью файла от имени резолвера.
+    Негодный домен в конфиг не идёт; спрашивать здесь некого, так что молча.
+    """
+    if not isinstance(domain, str) or not domain or len(domain) > MAX_DOMAIN_LEN:
+        return False
+    labels = domain.split(".")
+    return len(labels) >= 2 and all(len(lab) <= MAX_LABEL_LEN and _RE_LABEL.fullmatch(lab) for lab in labels)
 
 
 def is_denied(domain: str, denylist) -> bool:
@@ -170,7 +187,7 @@ def build_dnsmasq_conf(
     per_domain: dict[str, list[str]] = {}
     for dom in base_domains or ():
         dom = (dom or "").strip().lower()
-        if dom:
+        if is_plain(dom):
             per_domain.setdefault(dom, []).append(base_set)
     for client_id, domains in sorted((domains_by_client or {}).items()):
         for dom in domains:
@@ -179,7 +196,7 @@ def build_dnsmasq_conf(
             # получились бы две директивы на один домен, а резолвер применяет
             # только одну. Поломка была бы молчаливой.
             dom = (dom or "").strip().rstrip(".").lower()
-            if dom:
+            if is_plain(dom):
                 per_domain.setdefault(dom, []).append(f"{set_user_prefix}{int(client_id)}")
 
     lines = [
@@ -239,6 +256,6 @@ def parse_domain_list(text: str) -> list[str]:
 
 __all__ = [
     "DomainRejected", "normalize", "is_denied",
-    "parse_batch", "build_dnsmasq_conf", "parse_domain_list",
+    "parse_batch", "build_dnsmasq_conf", "parse_domain_list", "is_plain",
     "MAX_DOMAIN_LEN", "MAX_LABEL_LEN",
 ]

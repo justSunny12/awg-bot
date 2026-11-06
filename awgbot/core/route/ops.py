@@ -25,7 +25,7 @@ from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
-from awgbot.core.route.model import Members, Rule, SetState, State
+from awgbot.core.route.model import SETS, Members, Rule, SetState, State
 from awgbot.core.route.table import Image, View
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfName, Net4
@@ -38,6 +38,8 @@ READ_S: Final = timeouts.LOCAL_READ - 1.0
 LEARNED_EVERY_S: Final = 300.0                  # не чаще — снимок наученных адресов на диск
 LEARNED_MAX_AGE_S: Final = 7 * 86400.0          # снимок старше — не возвращается: адреса за это время сменили хозяев
 LEARNED_MAX: Final = 65536                      # адресов одного набора в снимке
+LEARNED_TOTAL: Final = 262144                   # адресов в снимке всего: больше — самые большие наборы урезаются
+LEARNED_BYTES: Final = 8 << 20                  # предел чтения снимка: с запасом над LEARNED_TOTAL адресов (≈4,5 МиБ)
 
 
 class Route:
@@ -51,6 +53,7 @@ class Route:
         self._image: Image | None = None            # принятый образ (читается с диска один раз)
         self._saved_at = 0.0
         self._legacy_done = False                   # прежняя обвязка iptables и ipset этой жизнью процесса снята
+        self._old: dict[str, list[str]] | None = None   # наученное прежними наборами ipset: читается один раз
 
     # ── команды ──────────────────────────────────────────────────────────────
     def dst_ensure(self, name: str) -> bool:
@@ -84,6 +87,8 @@ class Route:
         changed = self._edit(lambda image: image.with_hooks(subnets))
         if subnets:
             self._sweep_legacy()                    # маркировка встала в новой таблице — прежняя обвязка больше не нужна
+        else:
+            self._unhook_legacy()                   # выключение: прежние переходы тоже обязаны перестать метить
         return changed
 
     def clamp_add(self, link: IfName) -> bool:
@@ -129,6 +134,8 @@ class Route:
                 return
             if self._clock() - self._saved_at >= LEARNED_EVERY_S:
                 self._save(image, view)
+        if not self._legacy_done:
+            self._sweep_legacy()                    # уборка прежнего не удалась при включении — повтор не ждёт следующего
 
     def stop(self) -> None:
         """Остановка core: наученные адреса — на диск."""
@@ -158,11 +165,18 @@ class Route:
             why = after.problem()
             if why is not None:
                 raise invalid("rules", why)
+            if len(after.dst) + len(after.src) > SETS and len(after.dst) + len(after.src) > len(before.dst) + len(before.src):
+                raise ApiError("limit", {"why": "sets", "max": SETS})   # образ, текст операции и ответ состояния растут с числом наборов
             held = self._desired.get(RESOURCE)
             view = self._view()
             self._desired.put(RESOURCE, after.body(), (held.gen if held is not None else 0) + 1,
                               lambda _held: self._apply(after, view))
             self._image = after
+            # наборы назначений, которых в ядре не было, встали пустыми — наученное в них. Новый
+            # набор (команда его только что завела) наполняет вызывающий: `dst_ensure`
+            lost = [n for n in before.dst if n in after.dst and (view is None or n not in view.sets)]
+            if lost:
+                self._warm(lost)
             return True
 
     # ── хост ─────────────────────────────────────────────────────────────────
@@ -185,7 +199,9 @@ class Route:
         строка в журнал: таблица на месте, наборы наполнит резолвер."""
         try:
             found = self._load()
-            for name, addrs in legacy.learned(self._host, names, READ_S).items():
+            if self._old is None and not self._legacy_done:
+                self._old = legacy.old_sets(self._host, READ_S)
+            for name, addrs in legacy.learned(self._old or {}, names).items():
                 found[name] = sorted({*found.get(name, ()), *addrs})
             text = "".join(table.render_add(name, found[name][:LEARNED_MAX]) for name in names if found.get(name))
             if text:
@@ -198,22 +214,45 @@ class Route:
     def _load(self) -> dict[str, list[str]]:
         """Снимок наученных адресов; нет, устарел или не читается — пусто."""
         try:
-            body = json.loads(self._host.read(str(self._learned)))
+            body = json.loads(self._host.read(str(self._learned), limit=LEARNED_BYTES))
             if self._clock() - float(body["at"]) > LEARNED_MAX_AGE_S:
                 return {}
             return {str(name): [str(a) for a in addrs] for name, addrs in body["sets"].items()
                     if table.is_name(str(name)) and isinstance(addrs, list)}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, ApiError):
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, ApiError) as e:
+            # молчать нельзя: без снимка транзит после перезагрузки «холодный», и узнать об этом больше неоткуда
+            log.warning("снимок наученных адресов транзита не прочитан (%s) — наборы научит резолвер", type(e).__name__)
             return {}
 
     def _save(self, image: Image, view: View) -> None:
         sets = {name: list(view.sets.get(name, ()))[:LEARNED_MAX] for name in image.dst}
+        total = sum(len(v) for v in sets.values())
+        if total > LEARNED_TOTAL:                   # снимок обязан читаться обратно: урезаем самые большие наборы
+            share = max(1, LEARNED_TOTAL // max(1, len(sets)))
+            sets = {name: addrs[:share] for name, addrs in sets.items()}
+            log.warning("наученных адресов транзита %d — в снимок идёт не больше %d на набор", total, share)
         try:
             data = json.dumps({"at": self._clock(), "sets": sets}, separators=(",", ":")).encode("ascii")
             self._host.write(str(self._learned), data, mode=0o600)
             self._saved_at = self._clock()
         except (OSError, ApiError) as e:
             log.warning("наученные адреса транзита не сохранены: %s", e)
+
+    def _unhook_legacy(self) -> None:
+        """Маркировку выключили (деградация: шлюз непроходим) — прежние переходы
+        iptables тоже снимаются: иначе сразу после обновления они продолжали бы
+        метить трафик в лежащий шлюз, а выключение для того и нужно, чтобы трафик
+        пошёл обычным путём. Снять их безопасно всегда: маркировка выключена.
+        Пока прежняя обвязка не убрана целиком — на каждое выключение."""
+        with self._lock:
+            if self._legacy_done:
+                return
+            try:
+                legacy.unhook(self._host, READ_S)
+            except ApiError as e:
+                log.warning("прежние переходы маркировки не сняты: %s %r", e.name, e.data)
 
     def _sweep_legacy(self) -> None:
         """Прежняя обвязка транзита (iptables, ipset) — прочь, раз за жизнь
@@ -224,12 +263,15 @@ class Route:
             if self._legacy_done:
                 return
             image = self._accepted()
+            if not image.hooks:
+                return                           # маркировку не включали — ядро читать незачем (это каждый такт)
             try:
                 view = self._view()
-                if view is None or not image.hooks or set(image.hooks) - set(view.hooks) or view.rules < len(image.rules):
+                if view is None or set(image.hooks) - set(view.hooks) or view.rules < len(image.rules):
                     return
                 legacy.sweep(self._host, image.clamps, READ_S)
                 self._legacy_done = True
+                self._old = None
             except ApiError as e:
                 log.warning("прежняя обвязка транзита не снята: %s %r", e.name, e.data)   # попробуем со следующим включением
 

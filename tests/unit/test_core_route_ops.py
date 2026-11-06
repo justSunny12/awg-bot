@@ -436,14 +436,40 @@ def test_snapshot_within_a_week_is_returned(rt):
 
 
 @pytest.mark.parametrize("raw", [b"{not json", b"[]", b'{"at": "x", "sets": {}}', b'{"sets": {}}',
-                                 b'{"at": 1e18, "sets": 5}', b'{"at": 1e18, "sets": {"vpn_u2": "198.51.100.7"}}'])
-def test_broken_snapshot_is_quietly_empty(rt, raw, caplog):
+                                 b'{"at": 1e18, "sets": 5}'])
+def test_broken_snapshot_is_empty_with_one_warning(rt, raw, caplog):
+    """Снимок не читается — таблица встаёт с пустыми наборами, и об этом одна
+    строка в журнал: без снимка транзит после перезагрузки «холодный», пока
+    резолвер не переспросит каждый домен, и узнать об этом больше неоткуда."""
     _built(rt)
     rt.host.write(rt.learned_path, raw)
     rt.kernel.reboot()
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
         rt.again().core.restore()
     assert rt.kernel.table and rt.kernel.sets["vpn_u2"] == [], rt.kernel.sets
+    warn = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warn) == 1 and "снимок" in warn[0].getMessage(), caplog.text
+
+
+def test_snapshot_entries_of_another_shape_are_skipped_quietly(rt, caplog):
+    """Снимок читается, но состав набора записан не списком — набор пропущен,
+    остальное возвращено; это не «снимок не прочитан»."""
+    _built(rt)
+    rt.host.write(rt.learned_path, b'{"at": 1e18, "sets": {"vpn_u2": "198.51.100.7"}}')
+    rt.kernel.reboot()
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        rt.again().core.restore()
+    assert rt.kernel.table and rt.kernel.sets["vpn_u2"] == [], rt.kernel.sets
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == [], caplog.text
+
+
+def test_missing_snapshot_is_quietly_empty(rt, caplog):
+    """Снимка ещё нет (первый старт) — это норма, не повод для предупреждения."""
+    _built(rt)
+    rt.kernel.reboot()
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        rt.again().core.restore()
+    assert rt.kernel.table and rt.kernel.sets["vpn_u2"] == []
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == [], caplog.text
 
 
@@ -991,10 +1017,22 @@ def test_sweep_failure_warns_and_retries_with_the_next_switch_on(tmp_path, caplo
     assert rt.kernel.rt_chain is None and rt.kernel.prerouting == FOREIGN_PRE, "повтор снятия не случился"
 
 
-def test_switch_off_does_not_sweep(tmp_path):
+def test_switch_off_takes_down_only_the_old_hooks(tmp_path):
+    """Выключение маркировки (деградация: шлюз непроходим) сразу после
+    обновления: прежние переходы iptables в `AWGBOT_RT` тоже обязаны перестать
+    метить — иначе трафик включённых устройств по-прежнему уходит в лежащий
+    шлюз, а выключение для того и нужно, чтобы он пошёл обычным путём.
+    Снимаются только переходы (все копии, любой подсети); цепочка, подрезки,
+    наборы ipset и чужие правила — на месте: их уберёт уборка, когда маркировка
+    встанет в новой таблице."""
     rt = _ready(_old(tmp_path))
     rt.api.hooks_put(())
-    assert _legacy_cmds(rt) == [], _legacy_cmds(rt)
+    assert rt.kernel.prerouting == FOREIGN_PRE, f"прежние переходы не сняты или снято чужое: {rt.kernel.prerouting}"
+    assert rt.kernel.rt_chain == [RT_RULE], "цепочка AWGBOT_RT снята при выключении"
+    assert rt.kernel.mangle_forward == [legacy_clamp(LINK), *FOREIGN_FWD, legacy_clamp(LINK)], rt.kernel.mangle_forward
+    assert "vpn_u2" in rt.kernel.ipsets and "rt_src_u2" in rt.kernel.ipsets, "прежние наборы сняты при выключении"
+    touched = {c[5:7] for c in _legacy_cmds(rt)}
+    assert touched == {("-S", "PREROUTING"), ("-D", "PREROUTING")}, _legacy_cmds(rt)
 
 
 def test_failed_switch_on_does_not_sweep(tmp_path):
@@ -1045,3 +1083,287 @@ def test_sweep_waits_for_the_table_to_stand_after_restart(tmp_path):
 def test_apply_and_read_timeouts_are_below_their_classes():
     assert 0 < route_ops.APPLY_S < timeouts.CLASS_MS["apply"] / 1000
     assert 0 < route_ops.READ_S < timeouts.CLASS_MS["read"] / 1000
+
+
+# ── прежняя обвязка: повтор уборки тактом, снятие переходов при выключении ───
+_LOCK = Done(4, "", "Another app is currently holding the xtables lock")
+
+
+def test_a_failed_sweep_at_switch_on_is_retried_by_the_tick(tmp_path, caplog):
+    """Уборка при включении не прошла (замок xtables): повтор не ждёт
+    следующего включения — его может и не быть (рубильник уже стоит, сверка
+    больше `hooks_put` не зовёт). Такт убирает прежнее сам, как только замок
+    свободен; до тех пор прежняя маркировка метила бы и тех, кому транзит
+    выключили после обновления."""
+    rt = _ready(_old(tmp_path))
+    rt.host.on((*MANGLE, "-S", "PREROUTING"), _LOCK)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        assert rt.api.hooks_put((NET,)) is True
+    assert rt.kernel.rt_chain == [RT_RULE], "уборка прошла при занятом замке — тест ничего не проверяет"
+    rt.core.check()                                              # замок всё ещё занят — снова не вышло
+    assert rt.kernel.rt_chain == [RT_RULE]
+    rt.host.on((*MANGLE, "-S", "PREROUTING"), rt.kernel.iptables)
+    rt.core.check()
+    assert rt.kernel.rt_chain is None and rt.kernel.prerouting == FOREIGN_PRE, "такт не повторил уборку"
+    assert set(rt.kernel.ipsets) == set(FOREIGN_SETS), rt.kernel.ipsets
+    n = rt.mark()
+    rt.kernel.prerouting.append(legacy_hook(NET))
+    rt.core.check()
+    assert [c for c in _legacy_cmds(rt, n) if c != FW_IPT_LIST] == [], "уборка после удачной повторяется каждым тактом"
+
+
+def test_the_tick_does_not_sweep_while_marking_is_off(tmp_path):
+    """Маркировка в новой таблице не включена — прежняя обвязка работает и
+    нужна: такт её не трогает."""
+    rt = _ready(_old(tmp_path))
+    rt.core.check()
+    mine = [c for c in _legacy_cmds(rt) if c != FW_IPT_LIST]      # чтение прежних блокировок — модуль fw, не он
+    assert mine == [], mine
+    assert rt.kernel.rt_chain == [RT_RULE] and legacy_hook(NET) in rt.kernel.prerouting
+
+
+def test_the_tick_does_not_sweep_while_the_marking_has_not_stood_up_in_the_kernel(tmp_path):
+    """Образ с маркировкой есть, а в ядре таблицу снесли: такт её возвращает и
+    в тот же такт прежнюю обвязку не снимает (не видел своей маркировки в ядре
+    до возврата); снимет следующий."""
+    rt = _ready(_old(tmp_path))
+    rt.host.on((*MANGLE, "-S", "PREROUTING"), _LOCK)
+    rt.api.hooks_put((NET,))
+    rt.host.on((*MANGLE, "-S", "PREROUTING"), rt.kernel.iptables)
+    rt.kernel.reboot()
+    rt.kernel.prerouting[:0] = [legacy_hook(NET)]
+    rt.kernel.rt_chain = [RT_RULE]
+    rt.core.check()
+    assert rt.kernel.table and rt.kernel.rt_chain == [RT_RULE], "прежнее снято в такте, вернувшем таблицу"
+    rt.core.check()
+    assert rt.kernel.rt_chain is None, "следующий такт не снял прежнее"
+
+
+def test_switch_off_after_the_sweep_does_not_call_iptables(tmp_path):
+    """Прежняя обвязка уже убрана этой жизнью процесса — выключение iptables не
+    зовёт (правила, поставленные позже руками, — чужие)."""
+    rt = _ready(_old(tmp_path))
+    rt.api.hooks_put((NET,))
+    rt.kernel.prerouting.append(legacy_hook(NET))
+    n = rt.mark()
+    rt.api.hooks_put(())
+    assert _legacy_cmds(rt, n) == [], _legacy_cmds(rt, n)
+
+
+def test_a_locked_unhook_warns_and_the_next_switch_off_retries(tmp_path, caplog):
+    rt = _ready(_old(tmp_path))
+    rt.host.on((*MANGLE, "-S", "PREROUTING"), _LOCK)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        assert rt.api.hooks_put(()) is False, "отказ снятия переходов сорвал команду"
+    warn = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warn) == 1 and "переходы" in warn[0].getMessage(), caplog.text
+    assert legacy_hook(NET) in rt.kernel.prerouting
+    rt.host.on((*MANGLE, "-S", "PREROUTING"), rt.kernel.iptables)
+    rt.api.hooks_put(())
+    assert rt.kernel.prerouting == FOREIGN_PRE, "повторное выключение не сняло прежние переходы"
+
+
+def test_switch_off_without_iptables_is_quiet(tmp_path, caplog):
+    rt = _ready(_legacy(tmp_path))
+    rt.host.on((*MANGLE, "-S", "PREROUTING"), ApiError("unavailable", {"cmd": "iptables"}))
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        rt.api.hooks_put(())
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == [], caplog.text
+
+
+# ── прежние наборы ipset: читаются один раз ──────────────────────────────────
+def _ipset_reads(rt, n=0):
+    return [e.argv for e in rt.since(n) if e.kind == "run" and e.argv[:2] in (("ipset", "list"), ("ipset", "save"))]
+
+
+def test_old_ipsets_are_read_once_per_process_not_per_new_set(tmp_path):
+    """Обновление: сверка заводит наборы назначений один за другим. Прежде
+    каждый новый набор заново перечитывал ВСЕ прежние наборы ipset —
+    квадратичное число запусков на хосте с сотней профилей. Читаются они один
+    раз; делёж общего и личного от этого не меняется."""
+    rt = _two_old_profiles(tmp_path)
+    for name in ("vpn_u2", "vpn_u7", "vpn_base"):
+        rt.api.dst_ensure(name)
+    reads = _ipset_reads(rt)
+    assert reads.count(("ipset", "list", "-n")) == 1, reads
+    assert sorted(c[2] for c in reads if c[1] == "save") == ["vpn_u2", "vpn_u7"], reads
+    assert rt.kernel.members("vpn_u2") == ["198.51.100.20"] and rt.kernel.members("vpn_base") == COMMON
+
+
+def test_old_ipsets_are_not_read_after_the_sweep(tmp_path):
+    """Прежняя обвязка снята — прежних наборов нет, и новый набор их не ищет."""
+    rt = _ready(_old(tmp_path))
+    rt.api.hooks_put((NET,))
+    n = rt.mark()
+    rt.api.dst_ensure("vpn_u5")
+    assert _ipset_reads(rt, n) == [], _ipset_reads(rt, n)
+
+
+def test_learned_of_old_sets_splits_common_and_personal():
+    from awgbot.core.route import legacy
+    old = {"vpn_u2": ["198.51.100.1", "198.51.100.20"], "vpn_u7": ["198.51.100.1", "198.51.100.70"]}
+    assert legacy.learned(old, ["vpn_base", "vpn_u2", "vpn_u7", "vpn_u9"]) == {
+        "vpn_base": ["198.51.100.1"], "vpn_u2": ["198.51.100.20"], "vpn_u7": ["198.51.100.70"],
+        "vpn_u9": ["198.51.100.1"]}
+
+
+def test_learned_with_an_unread_old_set_has_no_common():
+    """Отметка «прочитаны не все» (ключ `""`): общего нет — личное
+    единственного прочитанного профиля не уходит в общий набор; одноимённый
+    получает свой прежний состав целиком."""
+    from awgbot.core.route import legacy
+    old = {"vpn_u2": ["198.51.100.1", "198.51.100.20"], "": []}
+    assert legacy.learned(old, ["vpn_base", "vpn_u2"]) == {"vpn_u2": ["198.51.100.1", "198.51.100.20"]}
+
+
+@pytest.mark.parametrize("old", [{}, {"": []}], ids=["nothing", "only-unread"])
+def test_learned_of_nothing_is_nothing(old):
+    from awgbot.core.route import legacy
+    assert legacy.learned(old, ["vpn_base", "vpn_u2"]) == {}
+
+
+def test_old_sets_mark_an_unreadable_set_with_the_empty_key(tmp_path):
+    from awgbot.core.route import legacy
+    rt = _two_old_profiles(tmp_path)
+    good = rt.kernel.ipset_save
+    rt.host.on(("ipset", "save"), lambda argv, stdin: Done(1, "", "ipset: Kernel error received")
+               if argv[2] == "vpn_u7" else good(argv, stdin))
+    got = legacy.old_sets(rt.host, 4.0)
+    assert got == {"vpn_u2": [*COMMON, "198.51.100.20"], "": []}, got
+
+
+# ── пределы: число наборов, снимок наученного ────────────────────────────────
+def test_sets_beyond_the_limit_are_refused_and_nothing_is_touched(rt, monkeypatch):
+    """Агент шлёт наборы с новыми именами без конца: предел числа наборов —
+    отказ `limit`, хост и принятое не тронуты. Без предела каждая правка
+    переписывала бы всё растущий образ, а ответ состояния перестал бы
+    пролезать в кадр — транзит стал бы нечитаемым."""
+    monkeypatch.setattr(route_ops, "SETS", 3)
+    rt.api.dst_ensure("vpn_u1")
+    rt.api.src_put("rt_src_u1", ("10.8.1.5",))
+    rt.api.dst_ensure("vpn_u2")
+    gen, n = rt.gen(), rt.mark()
+    for call in (lambda: rt.api.dst_ensure("vpn_u3"), lambda: rt.api.src_put("rt_src_u3", ("10.8.1.6",))):
+        with pytest.raises(RemoteError) as ei:
+            call()
+        assert (ei.value.name, ei.value.data) == ("limit", {"why": "sets", "max": 3}), ei.value
+    assert rt.since(n) == [] and rt.gen() == gen, "команда сверх предела тронула хост или принятое"
+    assert rt.api.src_put("rt_src_u1", ("10.8.1.7",)) is True, "правка существующего набора на пределе отказала"
+
+
+def test_over_the_limit_a_shrinking_or_same_size_edit_still_passes(rt, monkeypatch):
+    """Предел снизили (или образ старше предела): правки, которые наборов не
+    прибавляют, идут — иначе образ сверх предела нельзя было бы и уменьшить."""
+    for i in (1, 2, 3):
+        rt.api.dst_ensure(f"vpn_u{i}")
+    monkeypatch.setattr(route_ops, "SETS", 2)
+    assert rt.api.set_del("vpn_u3") is True
+    with pytest.raises(RemoteError):
+        rt.api.dst_ensure("vpn_u4")
+
+
+def test_a_snapshot_over_the_total_is_trimmed_per_set_with_one_warning(rt, monkeypatch, caplog):
+    """Наученного больше, чем снимок вправе вместить: каждый набор урезается до
+    равной доли, строка в журнал. Снимок обязан читаться обратно — иначе
+    после перезагрузки не вернулось бы ничего."""
+    monkeypatch.setattr(route_ops, "LEARNED_TOTAL", 4)
+    for n in (1, 2, 3):
+        rt.api.dst_ensure(f"vpn_u{n}")
+        rt.kernel.learn(f"vpn_u{n}", *(f"198.51.{n}.{i}" for i in range(1, 4)))
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        rt.core.stop()
+    body = json.loads(rt.host.files[rt.learned_path].data)
+    assert {k: len(v) for k, v in body["sets"].items()} == {"vpn_u1": 1, "vpn_u2": 1, "vpn_u3": 1}, body
+    warn = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warn) == 1 and "снимок" in warn[0].getMessage(), caplog.text
+
+
+def test_a_snapshot_within_the_total_is_written_whole_and_quietly(rt, monkeypatch, caplog):
+    monkeypatch.setattr(route_ops, "LEARNED_TOTAL", 4)
+    rt.api.dst_ensure("vpn_u1")
+    rt.kernel.learn("vpn_u1", *(f"198.51.1.{i}" for i in range(1, 5)))
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        rt.core.stop()
+    assert len(json.loads(rt.host.files[rt.learned_path].data)["sets"]["vpn_u1"]) == 4
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == [], caplog.text
+
+
+def test_the_read_limit_of_the_snapshot_covers_the_largest_snapshot_written():
+    """Самый большой снимок, какой `stop` и такт вправе записать
+    (`LEARNED_TOTAL` адресов вида 255.255.255.255), обязан читаться обратно —
+    прежде запись шла без оглядки на предел чтения, и большой снимок при
+    старте молча не возвращался."""
+    from awgbot.core.os.host import READ_MAX
+    sets = 64
+    worst = {"at": time.time(), "sets": {f"vpn_u{i}": ["255.255.255.255"] * (route_ops.LEARNED_TOTAL // sets)
+                                         for i in range(sets)}}
+    size = len(json.dumps(worst, separators=(",", ":")).encode("ascii"))
+    assert size <= route_ops.LEARNED_BYTES, (size, route_ops.LEARNED_BYTES)
+    assert route_ops.LEARNED_BYTES > READ_MAX, "предел чтения снимка — прежний общий, а снимок бывает больше"
+
+
+def test_a_snapshot_larger_than_the_common_read_limit_comes_back(rt):
+    """Снимок больше общего предела чтения файла (1 МиБ — порядка 63 тыс.
+    адресов) после перезагрузки возвращается целиком: прежде он молча не
+    читался, и транзит оставался «холодным» как раз на больших наборах."""
+    from awgbot.core.os.host import READ_MAX
+    rt.api.dst_ensure("vpn_u2")
+    # объём снимку даёт набор профиля, которого в образе уже нет (в ядро он не идёт — тест быстрый),
+    # а возвращается набор, который есть
+    big = {"vpn_u9": [f"10.9.{i // 256}.{i % 256}" for i in range(80000)], "vpn_u2": ["198.51.100.7"]}
+    _snapshot(rt, big)
+    assert len(rt.host.files[rt.learned_path].data) > READ_MAX, "снимок не больше прежнего предела — тест ни о чём"
+    rt.kernel.reboot()
+    rt.again().core.restore()
+    assert rt.kernel.members("vpn_u2") == ["198.51.100.7"], "снимок больше общего предела чтения не вернулся"
+
+
+def test_a_snapshot_over_its_read_limit_is_a_warning_not_a_silence(rt, monkeypatch, caplog):
+    monkeypatch.setattr(route_ops, "LEARNED_BYTES", 64)
+    rt.api.dst_ensure("vpn_u2")
+    _snapshot(rt, {"vpn_u2": [f"198.51.100.{i}" for i in range(1, 30)]})
+    rt.kernel.reboot()
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        rt.again().core.restore()
+    assert rt.kernel.table and rt.kernel.members("vpn_u2") == []
+    warn = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warn) == 1 and "снимок" in warn[0].getMessage(), caplog.text
+
+
+# ── правка над снесённой таблицей возвращает наученное ───────────────────────
+def test_an_edit_over_a_deleted_table_puts_the_learned_back(rt):
+    """Таблицу снесли, и до такта пришла правка (переключили транзит
+    устройства): правка ставит таблицу заново, и наборы назначений встают с
+    наученным со снимка. Прежде они вставали пустыми, а такт после этого
+    расхождения не видел (строение то же) — наученное не возвращалось до
+    перезагрузки."""
+    _built(rt)
+    rt.kernel.learn("vpn_u2", "198.51.100.7")
+    rt.core.stop()
+    rt.kernel.reboot()                                            # `nft delete table` руками
+    assert rt.api.src_put("rt_src_u2", ("10.8.1.5", "10.8.1.6")) is True
+    assert rt.kernel.members("vpn_u2") == ["198.51.100.7"], f"наученное не вернулось: {rt.kernel.sets}"
+    assert rt.kernel.members("rt_src_u2") == ["10.8.1.5", "10.8.1.6"]
+
+
+def test_an_edit_over_a_standing_table_does_not_reload_the_learned(rt):
+    """Таблица стоит — правка наученное не трогает и снимок не перечитывает:
+    одна операция на правку, как прежде."""
+    _built(rt)
+    rt.kernel.learn("vpn_u2", "198.51.100.7")
+    rt.core.stop()
+    n = rt.mark()
+    rt.api.src_put("rt_src_u2", ("10.8.1.6",))
+    assert [e.argv for e in rt.since(n) if e.argv == NFT_LOAD] == [NFT_LOAD], rt.since(n)
+    assert rt.kernel.members("vpn_u2") == ["198.51.100.7"]
+
+
+def test_a_tick_without_marking_reads_the_kernel_once(tmp_path):
+    """Маркировку не включали (хуков в образе нет) — такт читает таблицу ядра
+    один раз, для своей сверки; уборка прежней обвязки ядро не спрашивает:
+    ей нечего ждать, а такт идёт каждую минуту на каждом хосте."""
+    rt = _ready(_Rt(tmp_path))
+    rt.core.check()                                              # первый такт: свои разовые дела
+    n = rt.mark()
+    rt.core.check()
+    assert [e.argv for e in rt.since(n)] == [ROUTE_LIST], [e.argv for e in rt.since(n)]

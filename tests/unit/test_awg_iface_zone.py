@@ -103,7 +103,7 @@ def test_read_server_params_caches_and_invalidates(monkeypatch):
                + sep + "PSK==").encode()
     calls = {"n": 0}
 
-    def fake_sh(script, **k):
+    def fake_sh(script, *a, **k):
         calls["n"] += 1
         return _cp(payload)
     monkeypatch.setattr(awg, "_exec_sh", fake_sh)
@@ -130,7 +130,7 @@ def test_server_pubkey_is_derived_not_read_from_a_file(monkeypatch):
     только при первом переподключении.
     """
     sep = awg._SEP
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, **k: _cp(
+    monkeypatch.setattr(awg, "_exec_sh", lambda script, *a, **k: _cp(
         ("[Interface]\nPrivateKey = THEPRIV==\nListenPort = 443\n" + sep + "PSK==").encode()))
     monkeypatch.setattr(awg, "pubkey_of",
                         lambda priv: "DERIVED" if priv == "THEPRIV==" else "WRONG")
@@ -142,7 +142,7 @@ def test_server_pubkey_is_derived_not_read_from_a_file(monkeypatch):
 def test_server_params_refuse_conf_without_private_key(monkeypatch):
     """Нет PrivateKey — отказ, а не пустой публичный ключ в конфигах пользователей."""
     sep = awg._SEP
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, **k: _cp(
+    monkeypatch.setattr(awg, "_exec_sh", lambda script, *a, **k: _cp(
         ("[Interface]\nListenPort = 443\n" + sep + "PSK==").encode()))
     awg.invalidate_server_params()
     with pytest.raises(awg.AwgError, match="PrivateKey"):
@@ -170,8 +170,8 @@ def test_server_params_are_cached_per_interface(monkeypatch):
         "/opt/awg/awg1.conf": "[Interface]\nPrivateKey = NEW\nListenPort = 443\nJc = 9\n",
     }
 
-    def fake_exec_sh(script, **kw):
-        path = [p for p in confs if p in script][0]
+    def fake_exec_sh(script, *args, **kw):
+        path = [p for p in confs if p in args][0]          # путь — аргументом сценария, не в его тексте
         import types
         return types.SimpleNamespace(
             stdout=(confs[path] + awg._SEP + "PSK==").encode())

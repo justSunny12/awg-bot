@@ -38,12 +38,12 @@ def apply_config(iface: Optional[str] = None) -> None:
     """
     name = pkg.iface_of(iface)
     script = (
-        f'umask 077; tmp=$(mktemp "{config.AWG_DIR}/.strip.XXXXXX") || exit 1; '
-        f'awg-quick strip "{pkg.conf_path(name)}" > "$tmp" 2>/dev/null && '
-        f'awg syncconf "{name}" "$tmp"; '
+        'umask 077; tmp=$(mktemp "$1/.strip.XXXXXX") || exit 1; '
+        'awg-quick strip "$2" > "$tmp" 2>/dev/null && '
+        'awg syncconf "$3" "$tmp"; '
         'rc=$?; rm -f "$tmp"; exit $rc'
     )
-    pkg._exec_sh(script)
+    pkg._exec_sh(script, str(config.AWG_DIR), pkg.conf_path(name), name)
 
 
 def _backup_conf(iface: Optional[str] = None) -> None:

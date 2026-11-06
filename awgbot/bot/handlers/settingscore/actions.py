@@ -38,6 +38,14 @@ async def toggle_bool(cb: CallbackQuery, services, hooks: Hooks, key: str, sec: 
     # дефолтом «выключено» первое нажатие иначе записало бы «выкл»
     from awgbot.bot import sections
     d = sections.default(key)
+    # Ключ приходит из кнопки: тумблер переворачивает только то, что уже тумблер
+    # (или ещё не записано). Иначе нажатие с чужим ключом записало бы «вкл/выкл»
+    # поверх строки, числа или целого раздела настроек.
+    held = settings.get(key, None)
+    words = ("1", "0", "true", "false", "yes", "no", "on", "off", "")       # так тумблер пишут в файле руками
+    if held is not None and not isinstance(held, bool) and str(held).strip().lower() not in words:
+        await cb.answer()
+        return
     cur = settings.get_bool(key, True if d is None else bool(d))
     try:
         await call(settings.set_value, key, not cur)

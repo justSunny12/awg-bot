@@ -356,14 +356,16 @@ class JrnMixin:
 
     # ── применение чужого (следование, гость) ────────────────────────────────
 
-    def jrn_apply(self, events: list):
-        """События держателя — одной транзакцией применителя (util/rsvjrn/apply)."""
+    def jrn_apply(self, events: list, *, sender=None):
+        """События держателя — одной транзакцией применителя (util/rsvjrn/apply).
+        `sender` — отправитель событий гость (да/нет): события второй стороны
+        проходят приём (util/rsvjrn/admit)."""
         from awgbot.util.rsvjrn import apply as _apply
         from awgbot.agent import access_cache
         conn = self._connection()
         if conn.in_transaction:
             conn.commit()
-        res = _apply.apply(conn, events)
+        res = _apply.apply(conn, events, sender=sender)
         self._hot_state_drop()                          # коммит мимо _tx: события пишут и состояние переезда
         access_cache.invalidate_all()
         return res
@@ -428,7 +430,7 @@ class JrnMixin:
             c.execute("DELETE FROM jrn_tail")
             self._tx_note(self._TX_COUNTERS)
 
-    def jrn_rebase(self, events: list, before_commit=None):
+    def jrn_rebase(self, events: list, before_commit=None, *, sender=None):
         """Хвост второй стороны — поверх моей базы (держатель): rsvjrn.rebase обычным
         соединением — перенесённое захватывается событиями моей эпохи."""
         from awgbot.agent import access_cache
@@ -436,7 +438,7 @@ class JrnMixin:
         conn = self._connection()
         if conn.in_transaction:
             conn.commit()
-        res = rebase.rebase(conn, events, before_commit=before_commit)
+        res = rebase.rebase(conn, events, before_commit=before_commit, sender=sender)
         self._hot_state_drop()                          # коммит мимо _tx: перенесённое пишет и состояние переезда
         access_cache.invalidate_all()
         return res

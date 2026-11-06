@@ -221,7 +221,7 @@ def test_on_a_real_host_the_unit_file_decides_and_the_generator_runs_from_the_fo
 
 # ── старт и такт: юнит есть/нет × таблица есть/нет ───────────────────────────
 @pytest.mark.parametrize("present", [False, True], ids=["no-table", "table-standing"])
-@pytest.mark.parametrize("step", ["restore", "check"])
+@pytest.mark.parametrize("step", ["settle", "check"])
 def test_without_the_unit_start_and_tick_run_nothing(step, present):
     """Обвязка не закреплена — ни чтения, ни генератора, даже если таблицы
     нет: core перехват не ставит туда, где обвязки нет."""
@@ -231,7 +231,7 @@ def test_without_the_unit_start_and_tick_run_nothing(step, present):
     assert kernel.present is present
 
 
-@pytest.mark.parametrize("step", ["restore", "check"])
+@pytest.mark.parametrize("step", ["settle", "check"])
 def test_with_the_unit_and_the_table_only_reads(step):
     """Таблица стоит — только чтение: генератор на каждом такте пересобирал бы
     перехват раз в минуту."""
@@ -240,7 +240,7 @@ def test_with_the_unit_and_the_table_only_reads(step):
     assert host.commands() == [DNS_LIST] and kernel.runs == 0, host.commands()
 
 
-@pytest.mark.parametrize("step", ["restore", "check"])
+@pytest.mark.parametrize("step", ["settle", "check"])
 def test_with_the_unit_and_no_table_the_generator_puts_it_back_with_one_warning(step, caplog):
     """Перезагрузка или таблицу снесли — core ставит её сам (строка WARNING в
     журнал: кто-то её снял), не дожидаясь бота; следующий такт уже только
@@ -279,7 +279,8 @@ def test_rollback_by_the_script_while_core_runs_does_not_bring_the_table_back(tm
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
         built.check()
         built.check()
-        built.restore()                         # и перезапуск core после отката
+        built.restore()                         # и перезапуск core после отката:
+        built.settle()                          # старт и отложенное до сокета
     touched = [e.argv for e in host.events[mark:] if e.argv in (DNS_LIST, DNS_SCRIPT)]
     assert touched == [], f"core трогал таблицу перехвата после отката: {touched}"
     assert kernel.runs == 1 and not kernel.present, "core вернул таблицу после отката обвязки"
@@ -353,6 +354,7 @@ def test_the_module_writes_nothing_to_the_accepted_state(tmp_path):
     stub.intercept_apply()
     kernel.reboot()
     built.restore()
+    built.settle()
     kernel.reboot()
     built.check()
     assert kernel.runs == 3, host.commands()
@@ -370,6 +372,7 @@ def test_a_leftover_mark_from_an_earlier_build_decides_nothing(tmp_path):
     host, kernel = _host(deployed=False)
     built = core_over(host, str(root), scripts=SCRIPTS)
     built.restore()
+    built.settle()
     built.check()
     touched = _dns_commands(host)
     assert kernel.runs == 0 and not kernel.present and touched == [], host.commands()
@@ -393,12 +396,16 @@ def test_dns_does_not_exist_for_other_classes(tmp_path, client, op):
 
 @pytest.mark.parametrize("deployed", [True, False], ids=["unit", "no-unit"])
 def test_build_carries_dns_and_its_steps(tmp_path, deployed):
-    """Модуль в диспетчере сборки и в общих шагах старта и такта: новая сборка
-    (перезапуск core) над хостом без таблицы ставит её `Core.restore` и
-    возвращает `Core.check` — только там, где лежит юнит обвязки."""
+    """Модуль в диспетчере сборки и в общих шагах после сокета и такта: новая
+    сборка (перезапуск core) над хостом без таблицы ставит её `Core.settle` и
+    возвращает `Core.check` — только там, где лежит юнит обвязки. `Core.restore`
+    (до открытия сокета) генератор не зовёт и таблицу даже не читает: генератор
+    идёт до минуты, а бот ждёт сокет секунды."""
     host, kernel = _host(deployed=deployed)
     built = server.build(host, _desired(tmp_path), scripts=SCRIPTS)
     built.restore()
+    assert _dns_commands(host) == [] and kernel.runs == 0, f"старт до сокета трогал перехват: {host.commands()}"
+    built.settle()
     assert kernel.present is deployed, host.commands()
     kernel.reboot()
     built.check()

@@ -46,7 +46,7 @@ def human(what: str) -> str:
     return HUMAN.get(what, what)
 
 
-_HEX_RE = re.compile(r"^[0-9a-f]{1,64}$")
+_HEX_RE = re.compile(r"^[0-9a-f]{1,64}\Z")
 _MAX_CONF = 16 * 1024
 _MAX_STR = 512
 

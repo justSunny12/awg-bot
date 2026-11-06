@@ -153,8 +153,8 @@ def test_the_dnsmasq_lists_conf_keeps_its_mode(tmp_path, monkeypatch):
     p.write_text("old\n", encoding="utf-8")
     os.chmod(p, 0o640)
     _block_fixed_tmp(p)
-    assert feeds.write_dnsmasq_conf("ipset=/x/awg\n", str(p)) is True
-    assert p.read_text(encoding="utf-8") == "ipset=/x/awg\n" and _mode(p) == 0o640
+    assert feeds.write_dnsmasq_conf("nftset=/x.ru/4#inet#awg_route#vpn_all\n", str(p)) is True
+    assert p.read_text(encoding="utf-8") == "nftset=/x.ru/4#inet#awg_route#vpn_all\n" and _mode(p) == 0o640
 
 
 def test_the_alive_mark_for_the_update_guard(tmp_path, monkeypatch):

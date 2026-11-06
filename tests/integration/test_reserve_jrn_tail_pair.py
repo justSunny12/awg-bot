@@ -365,11 +365,11 @@ def test_more_than_2000_disputes_go_as_2000_records_and_more(duo, monkeypatch):
     _crash(duo, tail=_rename_ivan, guest=_guest_rename_ivan)
     real = duo.gdb.jrn_rebase
 
-    def padded(evs, before_commit=None):
+    def padded(evs, before_commit=None, **kw):
         def bc(conn, rpt):
             rpt.disputed += [dict(rpt.disputed[0], i=10_000 + n) for n in range(2000)]
             before_commit(conn, rpt)
-        return real(evs, before_commit=bc)
+        return real(evs, before_commit=bc, **kw)            # отправитель (sender) — как назвал вызывающий
     monkeypatch.setattr(duo.gdb, "jrn_rebase", padded)
     msgs = _to_guest(duo, "jtail", _jtail_parts(duo))
     assert msgs and all(b["disputed_n"] == 2001 and b["more"] == 1 for _, b in msgs), \

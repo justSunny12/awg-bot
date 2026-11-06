@@ -56,14 +56,15 @@ def _put(addrs: set[str]) -> None:
     pkg._exec_i([*_NFT, "-f", "-"], input_data=render(canonical(sorted(addrs))).encode("ascii"))
 
 
-def _legacy() -> list[str]:
-    """Адреса прежних правил iptables зоны. Нет iptables — нет и правил."""
+def _legacy() -> list[str] | None:
+    """Адреса прежних правил iptables зоны. Нет iptables — нет и правил; цепочка
+    не прочиталась (замок xtables занят) — `None`: попробовать ещё раз."""
     try:
         proc = pkg._exec([*_IPT, "-S", "FORWARD"], check=False)
     except AwgError:
         return []
     if proc.returncode != 0:
-        return []
+        return None
     lines = (proc.stdout or b"").decode(errors="replace").splitlines()
     found = (_LEGACY.fullmatch(line.strip()) for line in lines)
     return list(dict.fromkeys(m.group(1) for m in found if m is not None and _is_addr(m.group(1))))
@@ -85,6 +86,8 @@ def _move_legacy() -> None:
     if _moved:
         return
     old = _legacy()
+    if old is None:
+        return                                    # не прочитали — прежние правила не принятыми считать нельзя
     if old:
         _put(_live() | set(old))                  # сначала набор — потом снятие: окна без блокировок нет
         for addr in old:

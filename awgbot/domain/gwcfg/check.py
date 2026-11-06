@@ -12,9 +12,10 @@ from .doc import CfgError, ENV_KEYS, ENV_REQUIRED
 
 _MAX_ADMIN_IPS = 64
 _MAX_SUBNETS = 64
-_HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
-_TOKEN_RE = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{20,}$")
-_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# `\Z`, а не `$` (тот пропускает перевод строки в конце); `[0-9]`, а не `\d`
+_HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}\Z")
+_TOKEN_RE = re.compile(r"^[0-9]{5,}:[A-Za-z0-9_-]{20,}\Z")
+_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")
 _PRIVATE = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
@@ -232,8 +233,8 @@ def check_doc(parsed: dict, *, link_cidr: str, address: str = "", fixed: dict | 
     return out
 
 
-_HEX32_RE = re.compile(r"^[0-9a-f]{32}$")
-_HEX16_RE = re.compile(r"^[0-9a-f]{16}$")
+_HEX32_RE = re.compile(r"^[0-9a-f]{32}\Z")
+_HEX16_RE = re.compile(r"^[0-9a-f]{16}\Z")
 
 
 def check_reserve(sec: dict) -> dict:

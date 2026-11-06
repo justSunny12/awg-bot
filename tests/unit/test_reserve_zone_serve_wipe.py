@@ -70,7 +70,7 @@ class _Host:
 
     def run(self, *args: str, **env: str) -> subprocess.CompletedProcess:
         pydir = os.path.dirname(sys.executable)          # state_write зовёт python3
-        full = {"PATH": f"{self.bin}:{pydir}:/usr/bin:/bin", "RSV_ZONE": "awgtst-нет-такой",
+        full = {"PATH": f"{self.bin}:{pydir}:/usr/bin:/bin", "RSV_ZONE": "awgtst-none",
                 "RSV_RUN": str(self.tmp / "run"), "RSV_VAR": str(self.tmp / "var"),
                 "RSV_STATE_DIR": str(self.state_dir)}
         full.update(env)

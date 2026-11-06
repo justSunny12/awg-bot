@@ -540,18 +540,25 @@ def _drop(tmp_path, host):
     return Drop(host, desired)
 
 
-def test_restore_installs_the_accepted_list_and_sweeps(tmp_path):
+def test_restore_installs_the_accepted_list_and_settle_sweeps(tmp_path):
+    """Старт ставит принятый набор и только его: уборка прежних правил — после
+    открытия сокета (`settle`). На хосте с сотнями прежних блокировок уборка
+    идёт минуты, а бот ждёт сокет секунды — шаги его старта отказывали бы."""
     host = FakeHost()
     _Kernel(host)
     _drop(tmp_path, host).put(("10.8.1.10", "10.8.1.9"), 7)
     host2 = FakeHost()
     kernel = _Kernel(host2, forward=list(LEGACY))
-    _drop(tmp_path, host2).restore()
+    d = _drop(tmp_path, host2)
+    d.restore()
     assert _loads(host2) == [_text("10.8.1.9", "10.8.1.10")], "после перезапуска набор не тот"
     assert kernel.blocked == ["10.8.1.9", "10.8.1.10"]
+    assert host2.commands() == [NFT_LOAD], f"старт до сокета делал что-то кроме набора: {host2.commands()}"
+    assert kernel.forward == LEGACY, "уборка прежних правил пошла до открытия сокета"
+    d.settle()
     cmds = host2.commands()
     assert cmds[0] == NFT_LOAD and cmds[1] == IPT_LIST, cmds
-    assert kernel.forward == [], "restore не убрал прежние правила"
+    assert kernel.forward == [], "settle не убрал прежние правила"
 
 
 def test_restore_of_empty_accepted_list_installs_an_empty_set(tmp_path):
@@ -587,6 +594,53 @@ def test_restore_failure_raises_and_leaves_legacy_rules(tmp_path):
     with pytest.raises(ApiError):
         _drop(tmp_path, host2).restore()
     assert kernel.forward == LEGACY
+
+
+def test_settle_without_an_accepted_list_touches_nothing(tmp_path):
+    """Принятого нет и принимать было нечего — снимать тоже нечего: `settle` не
+    зовёт iptables вовсе (прежние правила иной формы — чужие)."""
+    host = FakeHost()
+    kernel = _Kernel(host, forward=list(FOREIGN))
+    d = _drop(tmp_path, host)
+    d.restore()
+    n = len(host.commands())
+    d.settle()
+    assert host.commands()[n:] == [], host.commands()[n:]
+    assert kernel.forward == FOREIGN
+
+
+def test_sweep_done_by_settle_is_not_repeated_by_the_next_put(tmp_path):
+    """Уборка — раз за жизнь процесса: сделал её `settle` — следующая команда
+    цепочку уже не читает (правила, поставленные позже руками, — чужие)."""
+    _accepted(tmp_path, ["10.8.1.7"])
+    host = FakeHost()
+    kernel = _Kernel(host, forward=list(LEGACY))
+    d = _drop(tmp_path, host)
+    d.restore()
+    d.settle()
+    assert kernel.forward == []
+    kernel.forward = ["-A FORWARD -s 10.8.1.30/32 -j DROP"]
+    d.put(("10.8.1.7", "10.8.1.8"), 2)
+    assert _ipt(host).count(IPT_LIST) == 1, _ipt(host)
+    assert kernel.forward == ["-A FORWARD -s 10.8.1.30/32 -j DROP"]
+
+
+def test_a_locked_sweep_at_settle_is_retried_by_the_next_put(tmp_path, caplog):
+    """Замок xtables занят, пока идёт уборка после сокета: предупреждение, набор
+    стоит, прежние правила снимает следующая команда."""
+    _accepted(tmp_path, ["10.8.1.7"])
+    host = FakeHost()
+    kernel = _Kernel(host, forward=list(LEGACY))
+    d = _drop(tmp_path, host)
+    d.restore()
+    host.on(IPT_LIST, Done(4, "", "Another app is currently holding the xtables lock"))
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        d.settle()
+    assert [r for r in caplog.records if r.levelno == logging.WARNING], caplog.text
+    assert kernel.forward == LEGACY and kernel.blocked == ["10.8.1.7"]
+    host.on(IPT_LIST, kernel._ipt_list)
+    d.put(("10.8.1.7",), 2)
+    assert kernel.forward == [], f"уборка не повторилась со следующей командой: {kernel.forward}"
 
 
 def _accepted(tmp_path, addrs, gen=1):
@@ -681,6 +735,8 @@ def test_restore_adopts_legacy_rules_as_generation_one_before_sweeping(tmp_path)
     assert d.get() == DropImage(1, ("10.8.1.7", "10.8.1.8")), d.get()
     assert kernel.blocked == ["10.8.1.7", "10.8.1.8"], kernel.blocked
     assert _loads(host) == [_text("10.8.1.7", "10.8.1.8")], "набор принятия не тот или не один"
+    assert _dels(host) == [], f"старт до сокета снимал прежние правила: {_dels(host)}"
+    d.settle()
     assert kernel.forward == FOREIGN, f"сняты не те правила: {kernel.forward}"
     _, _, _, stub = _again(tmp_path)
     assert stub.drop_get() == DropImage(1, ("10.8.1.7", "10.8.1.8")), "принятие не записано"
@@ -691,7 +747,9 @@ def test_adoption_order_is_read_then_set_then_deletions(tmp_path):
     набора — окно, когда прежде заблокированные ходят свободно."""
     host = FakeHost()
     _Kernel(host, forward=list(LEGACY))
-    _drop(tmp_path, host).restore()
+    d = _drop(tmp_path, host)
+    d.restore()
+    d.settle()
     cmds = host.commands()
     first_del = next(i for i, c in enumerate(cmds) if c[:4] == ("iptables", "-w", "5", "-D"))
     assert cmds[0] == IPT_LIST and cmds[1] == NFT_LOAD, cmds
@@ -761,6 +819,7 @@ def test_jump_to_a_chain_named_like_drop_is_not_adopted(tmp_path):
     kernel = _Kernel(host, forward=["-A FORWARD -s 10.8.1.9/32 -j DROP_LOG", "-A FORWARD -s 10.8.1.7/32 -j DROP"])
     d = _drop(tmp_path, host)
     d.restore()
+    d.settle()
     assert d.get() == DropImage(1, ("10.8.1.7",)), f"чужое правило принято блокировкой: {d.get()}"
     assert kernel.forward == ["-A FORWARD -s 10.8.1.9/32 -j DROP_LOG"], kernel.forward
 
@@ -823,6 +882,8 @@ def test_accepted_list_present_means_legacy_rules_are_only_swept(held):
     host, kernel, built, stub = held
     kernel.forward = list(LEGACY)
     built.restore()
+    assert kernel.forward == LEGACY, "уборка прежних правил пошла до открытия сокета"
+    built.settle()
     assert stub.drop_get() == DropImage(1, ("10.8.1.1",)), stub.drop_get()
     assert kernel.blocked == ["10.8.1.1"], kernel.blocked
     assert kernel.forward == []
@@ -919,6 +980,7 @@ def test_rule_of_another_form_is_neither_adopted_nor_swept(tmp_path, rule):
     kernel = _Kernel(host, forward=[rule, "-A FORWARD -s 10.8.1.7/32 -j DROP"])
     d = _drop(tmp_path, host)
     d.restore()
+    d.settle()
     assert d.get() == DropImage(1, ("10.8.1.7",)), f"чужое правило принято блокировкой: {d.get()}"
     assert kernel.blocked == ["10.8.1.7"], kernel.blocked
     assert kernel.forward == [rule], f"уборка тронула чужое правило или не сняла своё: {kernel.forward}"

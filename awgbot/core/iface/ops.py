@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import threading
 from typing import Final
@@ -44,7 +45,12 @@ class Iface:
 
     # ── чтение ───────────────────────────────────────────────────────────────
     def show(self, iface: IfName) -> tuple[PeerState, ...]:
-        return dump.parse(self._host.run(["awg", "show", iface, "dump"], timeout=READ_S).out)
+        # Только интерфейс со своим конфигом: слова `all` и `interfaces` по форме — имена,
+        # а программе они значат «все интерфейсы хоста» с их закрытыми ключами.
+        if not self._host.exists(self._path(iface)):
+            raise invalid("iface", "unknown")
+        # вывод начинается с закрытого ключа интерфейса и несёт общие ключи пиров — в отказ не идёт
+        return dump.parse(self._secret(["awg", "show", iface, "dump"], READ_S).out)
 
     def params(self, iface: IfName) -> Params:
         text = self._read(iface)
@@ -63,6 +69,9 @@ class Iface:
 
     def conf_peers(self, iface: IfName) -> tuple[ConfPeer, ...]:
         return conf.peers_of(conf.split(self._read(iface))[1])
+
+    def allowed(self, iface: IfName) -> tuple[str, ...]:
+        return conf.allowed_lines(conf.split(self._read(iface))[1])
 
     def addrs(self, iface: IfName) -> tuple[str, ...]:
         return conf.addr_lines(self._read(iface))
@@ -104,6 +113,15 @@ class Iface:
     def peer_put(self, iface: IfName, peer: Peer) -> bool:
         with self._lock(iface):
             text = self._read(iface)
+            # Пиру — ровно один адрес из сетей самого интерфейса. Шире (подсеть, весь интернет)
+            # или чужое — и пир забрал бы на себя трафик других устройств; решает это core, а
+            # не тот, кто просит: просящий может ошибиться или быть не тем, за кого себя выдаёт.
+            nets = conf.addr_nets(text)
+            if len(peer.ips) != 1:
+                raise invalid("peer", "ips")
+            want = ipaddress.IPv4Network(peer.ips[0])
+            if want.prefixlen != 32 or not any(want.subnet_of(net) for net in nets):
+                raise invalid("peer", "ips")
             header, blocks = conf.split(text)
             if any(b.pub == peer.pub for b in blocks):
                 return False
@@ -130,8 +148,15 @@ class Iface:
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _lock(self, iface: str) -> threading.Lock:
+        """Замок интерфейса. Заводится только для интерфейса, чей конфиг есть:
+        иначе команды с выдуманными именами копили бы замки без предела."""
         with self._guard:
-            return self._locks.setdefault(iface, threading.Lock())
+            held = self._locks.get(iface)
+            if held is None:
+                if not self._host.exists(self._path(iface)):
+                    raise invalid("iface", "unknown")
+                held = self._locks[iface] = threading.Lock()
+            return held
 
     def _path(self, iface: str) -> str:
         return f"{self._dir}/{iface}.conf"

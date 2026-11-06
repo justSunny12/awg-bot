@@ -24,6 +24,11 @@ class Api(Protocol):
         """Пиры, записанные в конфиге интерфейса (а не в ядре): ключ и адреса."""
 
     @read
+    def allowed(self, iface: IfName) -> tuple[Annotated[str, Max(LINE_VALUE)], ...]:
+        """Строки `AllowedIPs` всех пиров конфига как записаны — и пиров с ключом не
+        по форме (их `conf_peers` не отдаёт): по ним считаются занятые адреса."""
+
+    @read
     def addrs(self, iface: IfName) -> tuple[Annotated[str, Max(LINE_VALUE)], ...]:
         """Строки `Address` конфига интерфейса как записаны: значение каждой."""
 
@@ -41,7 +46,8 @@ class Api(Protocol):
     def peer_put(self, iface: IfName, peer: Peer) -> bool:
         """Пир — в конфиг интерфейса и в ядро, без перезапуска интерфейса. Пир с
         таким ключом уже записан — конфиг не трогается (`false`). Ядро не
-        приняло новый конфиг — прежний возвращён, отказ `failed`."""
+        приняло новый конфиг — прежний возвращён, отказ `failed`. Адрес пира —
+        ровно один (`/32`) и из сетей адресов самого интерфейса, иначе `invalid`."""
 
     @act
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:

@@ -22,6 +22,7 @@ class Cred:
     """Кто на том конце локального сокета — со слов ядра, не клиента."""
     uid: int
     gid: int
+    pid: int = 0                         # процесс на том конце; 0 — ядро не назвало
 
 
 def peer_cred(sock: socket.socket) -> Cred | None:
@@ -30,8 +31,8 @@ def peer_cred(sock: socket.socket) -> Cred | None:
     try:
         if sys.platform.startswith("linux"):
             raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-            _pid, uid, gid = struct.unpack("3i", raw)
-            return Cred(uid, gid)
+            pid, uid, gid = struct.unpack("3i", raw)
+            return Cred(uid, gid, pid)
         if sys.platform == "darwin":                       # тестовая зона: LOCAL_PEERCRED, struct xucred
             raw = sock.getsockopt(0, 0x001, 76)
             _version, uid, ngroups = struct.unpack_from("IIh", raw, 0)

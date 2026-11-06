@@ -31,7 +31,7 @@ from tests.unit.test_cli_script import _extract_func
 
 pytestmark = pytest.mark.unit
 
-FUNCS = ("yaml_get", "is_gateway_role", "awg_conf_dir", "json_str", "restore_die", "restore_stage", "restore_unstage",
+FUNCS = ("yaml_get", "is_gateway_role", "awg_conf_dir", "conf_hooks", "json_str", "restore_die", "restore_stage", "restore_unstage",
          "restore_rollback", "restore_mv", "restore_swap", "restore_finish", "restore_prune_mark",
          "restore_fail_marker", "restore_exit", "restore_blocks", "restore_provision", "cmd_restore",
          "restore_apply", "restore_code_back", "restore_kernel_back", "tree_version", "compat_floor", "version_lt",

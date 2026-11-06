@@ -40,52 +40,53 @@ _OLD_ANY: Final = re.compile(rf"(?:vpn_u|rt_src_u)[0-9]{{1,10}}(?:_tmp)?|{PROBE_
 _CLAMP: Final = ("-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu")
 
 
-def learned(host: Host, names: Sequence[str], timeout: float) -> dict[str, list[str]]:
-    """Что из наученного прежними наборами ipset достаётся наборам `names`:
-    одноимённому — его прежний состав без общего для всех; набору без прежнего
-    тёзки — общее для всех прежних наборов назначений. Только отдельные адреса
-    IPv4. Нет программы или прежних наборов — пусто.
+def learned(old: dict[str, list[str]], names: Sequence[str]) -> dict[str, list[str]]:
+    """Что из наученного прежними наборами (`old_sets`) достаётся наборам
+    `names`: одноимённому — его прежний состав без общего для всех; набору без
+    прежнего тёзки — общее для всех прежних наборов назначений.
 
     Общее можно назвать общим, только прочитав ВСЕ прежние наборы. Если хоть
-    один не прочитался, общего нет: иначе личный список единственного
-    прочитанного профиля ушёл бы в общий набор и метился бы у всех, а адреса
-    в наборе без срока лежат до перезагрузки. Тогда одноимённые наборы
-    получают свой прежний состав целиком, а общий набор научит резолвер."""
-    old, complete = _old_sets(host, timeout)
-    if not old:
+    один не прочитался (`old_sets` отдаёт под ключом `""` пустой список), общего
+    нет: иначе личный список единственного прочитанного профиля ушёл бы в общий
+    набор и метился бы у всех, а адреса в наборе без срока лежат до
+    перезагрузки. Тогда одноимённые наборы получают свой прежний состав
+    целиком, а общий набор научит резолвер."""
+    sets = {k: v for k, v in old.items() if k}
+    if not sets:
         return {}
-    common = set.intersection(*(set(v) for v in old.values())) if complete else set()
+    common = set.intersection(*(set(v) for v in sets.values())) if "" not in old else set()
     out: dict[str, list[str]] = {}
     for name in names:
-        addrs = sorted(set(old[name]) - common) if name in old else sorted(common)
+        addrs = sorted(set(sets[name]) - common) if name in sets else sorted(common)
         if addrs:
             out[name] = addrs
     return out
 
 
-def _old_sets(host: Host, timeout: float) -> tuple[dict[str, list[str]], bool]:
-    """Прежние наборы назначений (`vpn_u<N>`) с адресами и признак «прочитаны все»."""
+def old_sets(host: Host, timeout: float) -> dict[str, list[str]]:
+    """Прежние наборы назначений (`vpn_u<N>`) с адресами — только отдельные
+    адреса IPv4. Нет программы или наборов — пусто. Набор не прочитался —
+    строка в журнал и отметка: ключ `""` с пустым списком («прочитаны не все»)."""
     try:
         listed = host.run(["ipset", "list", "-n"], timeout=timeout, ok=range(256))
     except ApiError as e:
         if e.name == "unavailable":
-            return {}, True
+            return {}
         raise
     if listed.code != 0:
-        return {}, True
+        return {}
     out: dict[str, list[str]] = {}
-    complete = True
     for name in listed.out.split():
         if _OLD_DST.fullmatch(name) is None:
             continue
         done = host.run(["ipset", "save", name], timeout=timeout, ok=range(256))
         if done.code != 0:
-            complete = False
+            out[""] = []
             log.warning("прежний набор транзита %s не прочитан (код %d) — наученное им не перенесено, "
                         "общий набор научит резолвер", name, done.code)
             continue
         out[name] = [a for a in (_member(line, name) for line in done.out.splitlines()) if a is not None]
-    return out, complete
+    return out
 
 
 def _member(line: str, name: str) -> str | None:
@@ -97,6 +98,21 @@ def _member(line: str, name: str) -> str | None:
         return str(ipaddress.IPv4Address(text))
     except ValueError:
         return None                               # подсеть или не адрес — в набор адресов не годится
+
+
+def unhook(host: Host, timeout: float) -> None:
+    """Снять только прежние переходы в `AWGBOT_RT`: прежняя маркировка перестаёт
+    действовать, наборы и цепочка остаются (их уберёт `sweep`). Нет iptables —
+    снимать нечего."""
+    try:
+        hooks = host.run([*_IPT, "-S", "PREROUTING"], timeout=timeout, ok=(0, 1)).out
+    except ApiError as e:
+        if e.name == "unavailable":
+            return
+        raise
+    for subnet in dict.fromkeys(_HOOK.findall(hooks)):
+        _delete(host, ["PREROUTING", "-s", subnet, "-j", CHAIN], timeout)
+        log.info("прежний переход в маркировку iptables снят: %s", subnet)
 
 
 def sweep(host: Host, clamps: Sequence[str], timeout: float) -> None:

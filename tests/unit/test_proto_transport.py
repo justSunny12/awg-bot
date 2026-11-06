@@ -388,7 +388,9 @@ async def test_class_comes_from_classify_with_kernel_credentials():
             await peer.hello()
             who, _ = await peer.call("items.whoami", actor="cli:root")
             assert who["client"] == "cli" and who["part"] == "cli"
-            assert seen == [Cred(os.getuid(), seen[0].gid)], seen
+            # номер процесса ядро называет не везде: где называет — это наш же процесс
+            assert [(c.uid, c.gid) for c in seen] == [(os.getuid(), seen[0].gid)], seen
+            assert seen[0].pid in (0, os.getpid()), seen
             await bye(peer, task)
         finally:
             await asyncio.wait_for(s.close(), 10)

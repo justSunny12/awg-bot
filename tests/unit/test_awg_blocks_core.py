@@ -103,10 +103,34 @@ def test_block_and_unblock_are_idempotent_and_do_not_bump_the_generation(core_in
     assert core_inproc.host.commands().count(NFT_LOAD) == loads, "повтор дошёл до ядра"
 
 
-def test_unblock_on_an_empty_list_puts_nothing(core_inproc):
+def test_unblock_before_any_accepted_list_still_asks_core_once(core_inproc):
+    """Принятого списка у core ещё нет (поколение 0) — снятие блокировки всё
+    равно идёт к core командой: только так core принимает прежние правила
+    iptables, если старт их не принял (см. следующий тест). Прежних правил нет —
+    одна команда, принятый список пуст, поколение 1, никто не заблокирован."""
     awg.unblock_ip("10.8.0.9")
-    assert core_inproc.calls == ["fw.drop_get"], core_inproc.calls
-    assert _image() == (0, ())
+    assert core_inproc.calls == ["fw.drop_get", "fw.drop_put"], core_inproc.calls
+    assert _image() == (1, ())
+    assert core_inproc.kernel.set == [], core_inproc.kernel.set
+    n = len(core_inproc.calls)
+    awg.unblock_ip("10.8.0.9")
+    assert core_inproc.calls[n:] == ["fw.drop_get"], f"повтор при принятом списке снова пошёл к core: {core_inproc.calls}"
+
+
+def test_unblock_of_a_legacy_address_before_core_adopted_it_frees_the_address(core_inproc):
+    """Первый старт после обновления, а прежние правила iptables старт core не
+    принял (замок xtables занят дольше срока): у core поколение 0 и пустой
+    список. Снятие блокировки адреса из прежнего правила раньше выходило, ничего
+    не сделав (`было == стало == пусто`), — адрес оставался закрытым правилом,
+    а потом его принимали в набор. Теперь команда идёт: core принимает прежние
+    правила (`stale`), второй круг снимает адрес из принятого списка, и прежнее
+    правило уходит уборкой; чужие прежние адреса остаются заблокированными."""
+    core_inproc.kernel.forward = [legacy_rule("10.8.0.9"), legacy_rule("10.8.0.5")]
+    awg.unblock_ip("10.8.0.9")
+    assert _image() == (2, ("10.8.0.5",)), _image()
+    assert core_inproc.kernel.set == ["10.8.0.5"], core_inproc.kernel.set
+    assert core_inproc.kernel.forward == [], f"прежнее правило осталось держать адрес: {core_inproc.kernel.forward}"
+    assert awg.is_blocked("10.8.0.9") is False and awg.is_blocked("10.8.0.5") is True
 
 
 def test_counts_and_sets_come_from_the_kernel(core_inproc):

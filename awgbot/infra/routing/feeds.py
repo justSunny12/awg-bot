@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from typing import Optional
 
@@ -11,6 +12,9 @@ from awgbot.infra import systemd
 from awgbot.util import fsatomic, net4
 
 from .base import log, RoutingError
+
+# строка конфига списков: пусто, комментарий или «nftset=/домен/наборы» (набор — «4#семейство#таблица#имя»)
+_LINE_OK = re.compile(r"(#[^\r\n]*|nftset=/[a-z0-9.-]+/[0-9a-z_#,]+)?")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Внешние списки и конфиг dnsmasq
@@ -82,6 +86,12 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
     конфиг-файлы — новые директивы nftset= через reload не подхватываются.
     """
     path = path or config.ROUTING_DNSMASQ_CONF
+    # Второй рубеж после сборщика текста: в файл резолвера идут только строки
+    # «домен → наборы» и комментарии. Любая другая строка — директива резолвера
+    # (свой сервер имён, подмена адреса, файл журнала), а он работает от root.
+    bad = next((n for n, line in enumerate(text.split("\n"), 1) if not _LINE_OK.fullmatch(line)), 0)
+    if bad:
+        raise RoutingError(f"конфиг списков не записан: строка {bad} не по форме")
     old: str | None = None
     try:
         with open(path, "r", encoding="utf-8") as f:

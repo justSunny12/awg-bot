@@ -70,7 +70,9 @@
 #      lists.lock с фидами, исключения «напрямую» вычитаются из фида заново,
 #      наборы чистятся; у обоих сбой рабочего шага — код 1: у sync до записи
 #      файлы не тронуты, после — откат, у fill и у наборов после рестарта
-#      набор не тронут) и
+#      набор не тронут; слепки наборов lan_vpn4.nft/lan_vpn_nets4.nft в
+#      /var/lib/awg-gw перед загрузкой сверяются по строению — не по форме
+#      (чужая таблица, вторая команда) не грузятся, наборы наполнят списки) и
 #      awg-lan-services.sh (записи сервисов соседних сетей для dnsmasq —
 #      сервисы соседних сетей: SMB-серверы сети другого шлюза видны
 #      в Finder через домен обзора awg.internal; PEER_LAN_NETS пуст — файл
@@ -238,10 +240,17 @@
 # запуске: TG_MARK (метка трафика в туннель, 0x1), UPLINK_TABLE (таблица
 # политики «метка → аплинк», 100), UPLINK_IF (имя аплинка на чистом устройстве,
 # пока его не найти по ключу, awg0; в режиме --uplink обязателен), WAN_IF,
-# HOST_CONF_DIR.
-# Вторую группу юнит читает строкой EnvironmentFile=-/etc/awg-gw/firewall.env —
-# это локальное состояние шлюза, его пишут агент и awg-bot (разделы файервола и
-# доступа по SSH), документ с сервера его не трогает: ADMIN_IPS_EXTRA
+# HOST_CONF_DIR. Их форма проверяется до первого шага, не по форме — отказ,
+# код 2, ничего не меняется: UPLINK_IF — имя интерфейса ([A-Za-z0-9_.-], с
+# буквы или цифры, до 15 знаков), UPLINK_TABLE — число, TG_MARK — метка
+# (цифры, a–f, x).
+# Вторую группу юнит читает строкой EnvironmentFile=-/etc/awg-gw/firewall.env, а
+# сам скрипт — как данные: файл не подключается (`.`), а читается построчно
+# КЛЮЧ=значение (кавычки вокруг значения снимаются, у повторного ключа берётся
+# последняя строка), и каждое значение проходит фильтр формы (SSH_PORT — число
+# до 5 цифр, иначе 22; адреса — цифры, точки, «/»; SSH_ALLOW — ещё буквы, «_»,
+# «-» для имён). Это локальное состояние шлюза, его пишут агент и awg-bot
+# (разделы файервола и доступа по SSH), документ с сервера его не трогает: ADMIN_IPS_EXTRA
 # (доверенные из туннеля сверх ADMIN_IPS), SSH_PORT (факт: порт, который слушает
 # sshd; 22), SSH_FILTER (1 — фильтр снаружи включён), SSH_ALLOW (адреса
 # снаружи: IP/CIDR/имена), SSH_ALLOW_RESOLVED (последний резолв имён — агент).
@@ -271,6 +280,10 @@
 #    JOIN_FINISH=1): он снимает карантинную таблицу; --apply без JOIN_FINISH
 #    (юнит прежней установки посреди сопряжения) её оставляет. Итог —
 #    последней строкой «join: linked».
+# Конфиг из аргумента (--apply, --link-apply, --uplink, --join) читается ОДИН раз —
+# копией в /etc/awg-gw/.conf-in.* (0600, убирается при выходе): проверяется и
+# ставится она, а не файл по названному пути, который после проверки могли бы
+# подменить. План (без аргументов) копии не делает.
 # --rollback снимает и карантинную таблицу --join, и ACCEPT п.3a — со всех интерфейсов, кроме lo: имя
 # интерфейса со времён применения могло смениться (br0, bond после OMV).
 # Один прогон за раз: --apply, --link-apply, --uplink*, --join и --rollback (из юнита,
@@ -284,6 +297,9 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -e
+# Справка — до проверок формы и чтения настроек: её читают и до установки, и на
+# хосте с испорченными настройками (там она нужнее всего).
+case "${1:-}" in -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;; esac
 
 # Строки юнита, которые переписывает агент (ключи признания, подсети, порт
 # канала), — как их дал systemd при старте процесса: после замка ниже они
@@ -334,8 +350,30 @@ ADMIN_IPS_EXTRA="$(printf '%s' "${ADMIN_IPS_EXTRA:-}" | tr -cd '0-9./ ')"
 # Старое имя SSH_ALLOW отработало выше как ADMIN_IPS; дальше SSH_ALLOW — список
 # адресов СНАРУЖИ из firewall.env, и значение из файла конфигурации ему не должно достаться.
 SSH_ALLOW=""; SSH_ALLOW_RESOLVED=""; SSH_FILTER=""
-[ -f "$FW_ENV" ] && . "$FW_ENV"
-case "$SSH_PORT" in ''|*[!0-9]*) SSH_PORT=22 ;; esac
+# firewall.env — данные, а не код: файл не подключается, а читается построчно
+# (КЛЮЧ="значение", последняя строка ключа), и каждое значение проходит свою
+# проверку формы ниже. Подстановка команды или второй оператор в значении
+# остаются текстом, и проверка формы их вычищает: исполнить их здесь нечему.
+fw_env() {      # $1 = ключ: значение из $FW_ENV без обрамляющих кавычек
+    sed -n "s/^$1=//p" "$FW_ENV" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\\(.*\\)'\$/\\1/"
+}
+if [ -f "$FW_ENV" ]; then
+    for _k in ADMIN_IPS_EXTRA SSH_PORT SSH_FILTER SSH_ALLOW SSH_ALLOW_RESOLVED; do
+        grep -q "^$_k=" "$FW_ENV" || continue
+        _v="$(fw_env "$_k")"
+        case "$_k" in
+            ADMIN_IPS_EXTRA)    ADMIN_IPS_EXTRA="$_v" ;;
+            SSH_PORT)           SSH_PORT="$_v" ;;
+            SSH_FILTER)         SSH_FILTER="$_v" ;;
+            SSH_ALLOW)          SSH_ALLOW="$_v" ;;
+            SSH_ALLOW_RESOLVED) SSH_ALLOW_RESOLVED="$_v" ;;
+        esac
+    done
+fi
+ADMIN_IPS_EXTRA="$(printf '%s' "$ADMIN_IPS_EXTRA" | tr -cd '0-9./ ')"
+SSH_ALLOW="$(printf '%s' "$SSH_ALLOW" | tr -cd 'A-Za-z0-9./ _-')"                 # адреса, подсети, имена
+SSH_ALLOW_RESOLVED="$(printf '%s' "$SSH_ALLOW_RESOLVED" | tr -cd '0-9./ ')"
+case "$SSH_PORT" in ''|*[!0-9]*|??????*) SSH_PORT=22 ;; esac
 [ "$SSH_FILTER" = "1" ] || SSH_FILTER=0
 # Шлюзовое устройство (пометка в основном боте): ключ аплинка помеченного
 # шлюза, старый ключ в окне переезда, конфиг аплинка в base64. Пусто — шлюз
@@ -344,6 +382,16 @@ GATEWAY_PUBKEY="${GATEWAY_PUBKEY:-}"
 GATEWAY_PREV_PUBKEY="${GATEWAY_PREV_PUBKEY:-}"
 UPLINK_B64="${UPLINK_B64:-}"
 UPLINK_TABLE="${UPLINK_TABLE:-100}"          # таблица политики «метка → аплинк»
+# Имя аплинка называет окружение (агент — из своих настроек), и оно идёт в
+# команды и пути: не по форме — отказ, а не исправление (исправленное имя было
+# бы именем другого интерфейса). То же — номер таблицы и метка.
+case "${UPLINK_IF:-}" in
+    "") ;;
+    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*)
+        printf '%s\n' "ОШИБКА: UPLINK_IF не имя интерфейса"; exit 2 ;;
+esac
+case "$UPLINK_TABLE" in ''|*[!0-9]*|??????????*) printf '%s\n' "ОШИБКА: UPLINK_TABLE не номер таблицы"; exit 2 ;; esac
+case "$TG_MARK" in ''|*[!0-9A-Fa-fx]*|???????????*) printf '%s\n' "ОШИБКА: TG_MARK не метка"; exit 2 ;; esac
 UPLINK_IF_DEFAULT="${UPLINK_IF:-awg0}"        # имя аплинка на чистой машине
 GW_FOREIGN=0                                  # 1 = слот помечен другому устройству, линк не поднимаем
 GW_UNCONFIRMED=0                              # 1 = аплинка не видно, шлюз не подтверждён — линк не трогаем
@@ -1168,6 +1216,12 @@ if [ $# -eq 0 ]; then
 fi
 SRC="$1"
 [ -s "$SRC" ] || { echo "файл записей пуст или не найден: $SRC" >&2; exit 2; }
+# Файл берётся ОДИН раз — копией: проверяется и ставится она. Файл по названному
+# пути после проверки могли бы подменить — встали бы не те записи, что проверены.
+TAKEN="$(umask 077; mktemp)" || untouched
+trap 'rm -f "$TAKEN"' EXIT
+cat -- "$SRC" > "$TAKEN" || untouched
+SRC="$TAKEN"
 # grep: 0 — нашлась строка вне списка, 1 — таких нет, больше — проверка не
 # прошла: прежде упавший grep сходил за «чужих строк нет», и файл ставился
 # непроверенным
@@ -1222,6 +1276,21 @@ link_peer_of() {
     ip -4 -o addr show dev "$1" 2>/dev/null \
         | awk '{for(i=1;i<=NF;i++) if($i=="inet"){print $(i+1); exit}}' \
         | awk -F'[./]' '$5==30{ b=int($4/4)*4; p=(($4-b)==1)?b+2:b+1; printf "%d.%d.%d.%d\n", $1, $2, $3, p }'
+}
+
+# Слепок набора — вывод `nft list set`, лежит в каталоге данных списков. Перед
+# загрузкой сверяется по строению: в ядро уходит только набор таблицы локальной
+# сети с адресами, а строка не по форме (вторая команда, чужая таблица) — нет.
+snap_ok() {     # $1 = файл слепка, $2 = имя набора
+    awk -v tbl="$LAN_TABLE" -v set="$2" '
+        { sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
+        $0 == "" { next }
+        in_el { if ($0 !~ /^[0-9a-z.\/, :-]*[}]?$/) bad = 1; if ($0 ~ /[}]$/) in_el = 0; next }
+        $0 == "table " tbl " {" || $0 == "set " set " {" || $0 == "}" { next }
+        /^(type|flags|timeout|size|gc-interval|policy) [a-z0-9_ ,]+$/ || $0 == "auto-merge" { next }
+        /^elements = [{][0-9a-z.\/, :-]*[}]?$/ { if ($0 !~ /[}]$/) in_el = 1; next }
+        { bad = 1 }
+        END { exit (bad || in_el) }' "$1"
 }
 
 # Элементы set из строки: только адреса и CIDR IPv4 — чужое в файл nft не
@@ -1385,6 +1454,31 @@ install_self() {
 AWG_QUICK="$(command -v awg-quick || true)"
 AWG_BIN="$(command -v awg || true)"
 HOST_CONF_DIR="${HOST_CONF_DIR:-/etc/amnezia/amneziawg}"
+# Каталог конфигов и интерфейс выхода идут в строки команд: по форме, до первого шага
+case "$HOST_CONF_DIR" in
+    /*) ;;
+    *) printf '%s\n' "ОШИБКА: HOST_CONF_DIR не полный путь"; exit 2 ;;
+esac
+case "$HOST_CONF_DIR" in
+    *[!A-Za-z0-9/._+@-]*|*/../*|*/..) printf '%s\n' "ОШИБКА: HOST_CONF_DIR не по форме"; exit 2 ;;
+esac
+case "${WAN_IF:-}" in
+    "") ;;
+    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) printf '%s\n' "ОШИБКА: WAN_IF не имя интерфейса"; exit 2 ;;
+esac
+
+# Конфиг из аргумента берётся ОДИН раз — копией в каталоге root: проверяется и
+# ставится дальше она. Файл по названному пути после проверки могли бы
+# подменить (тогда поставился бы не тот текст, что проверен), а сам путь в
+# строки команд не идёт вовсе — его имя выбирал вызывающий.
+SRC_TAKEN=""
+if [ "$MODE" != "plan" ] && [ -n "$SRC_CONF" ] && [ -f "$SRC_CONF" ]; then
+    mkdir -p "$GW_ETC"
+    SRC_TAKEN="$(umask 077; mktemp "$GW_ETC/.conf-in.XXXXXX")"
+    trap 'rm -f ${SRC_TAKEN:+"$SRC_TAKEN"}' EXIT
+    cat -- "$SRC_CONF" > "$SRC_TAKEN"
+    SRC_CONF="$SRC_TAKEN"
+fi
 
 # Итог пробы аплинка — до определения выхода: откату WAN не нужен, а без
 # маршрута по умолчанию (аренда DHCP потеряна) он не должен отказывать.
@@ -1413,6 +1507,10 @@ if [ "$MODE" = "uplink-revert" ] || [ "$MODE" = "uplink-commit" ]; then
 fi
 
 WAN_IF="$(detect_wan)"
+# имя из таблицы маршрутов ядра — тоже по форме: ядро допускает в имени интерфейса почти любые знаки
+case "$WAN_IF" in
+    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) say "ОШИБКА: интерфейс выхода не по форме имени"; exit 2 ;;
+esac
 [ -n "$WAN_IF" ] || { say "ОШИБКА: не определил интерфейс выхода. Укажи: WAN_IF=eth0 $0 ..."; exit 1; }
 VIA4="$(detect_via)"
 ROUTER4="$(detect_router "$VIA4")"
@@ -1632,7 +1730,7 @@ if [ "$MODE" = "link-apply" ]; then
             say "  прежний конфиг линка возвращён"
         fi
     }
-    run "install -m 600 '$SRC_CONF' $_dst"
+    run "install -m 600 $SRC_CONF $_dst"
     if [ "$_light" = "1" ]; then
         # syncconf: ключи и Endpoint те же — линк не перезапускается, сессия
         # канала переживает применение; маршруты AllowedIPs ставит/снимает сам
@@ -1706,7 +1804,7 @@ JOINEOF
     mv "$_jt.tmp" "$_jt"
     run "nft -f $_jt"
     install_self >/dev/null || true             # копия в /usr/local/sbin — её зовёт агент
-    run "install -m 600 '$SRC_CONF' $HOST_CONF_DIR/$LINK_IF.conf"
+    run "install -m 600 $SRC_CONF $HOST_CONF_DIR/$LINK_IF.conf"
     if ip link show "$LINK_IF" >/dev/null 2>&1; then
         run "$AWG_QUICK down $LINK_IF 2>/dev/null || true"
     fi
@@ -1729,7 +1827,7 @@ if [ "$MODE" = "uplink" ]; then
     _um="$(umask)"; umask 077
     _tmp="$GW_ETC/uplink.render"
     mkdir -p "$GW_ETC"
-    trap 'rm -f "$_tmp"' EXIT
+    trap 'rm -f "$_tmp" ${SRC_TAKEN:+"$SRC_TAKEN"}' EXIT        # и копию конфига из аргумента
     uplink_render "$SRC_CONF" "$_tmp"
     # копия прежнего — одна, .before: живёт до итога пробы агента
     # (--uplink-commit убирает, --uplink-revert ставит назад байт в байт)
@@ -1739,7 +1837,7 @@ if [ "$MODE" = "uplink" ]; then
         [ "$UPLINK_STATE" = "refused" ] && say "uplink: refused"
         exit 1
     fi
-    rm -f "$_tmp"; trap - EXIT; umask "$_um"
+    rm -f "$_tmp"; trap 'rm -f ${SRC_TAKEN:+"$SRC_TAKEN"}' EXIT; umask "$_um"     # копия конфига из аргумента (с ключами) — тоже прочь
     say "uplink: $UPLINK_STATE"
     exit 0
 fi
@@ -1882,7 +1980,7 @@ else
             # внутри приватный ключ и PSK: файл только root, и уходит при любом
             # выходе (set -e не даёт дойти до rm -f внизу)
             _um="$(umask)"; umask 077
-            trap 'rm -f "$_tmp" "$_tmp.conf"' EXIT
+            trap 'rm -f "$_tmp" "$_tmp.conf" ${SRC_TAKEN:+"$SRC_TAKEN"}' EXIT
             printf '%s' "$UPLINK_B64" | base64 -d > "$_tmp" 2>/dev/null || : > "$_tmp"
             if grep -q '^PrivateKey' "$_tmp"; then
                 uplink_render "$_tmp" "$_tmp.conf"
@@ -1894,7 +1992,7 @@ else
                 say "  конфиг аплинка в файле конфигурации не разобрался — не трогаю"
             fi
             rm -f "$_tmp" "$_tmp.conf"
-            trap - EXIT; umask "$_um"
+            trap 'rm -f ${SRC_TAKEN:+"$SRC_TAKEN"}' EXIT; umask "$_um"
         fi
     elif [ -n "$_others" ]; then
         say "  ВНИМАНИЕ: конфигурация слота ($LINK_IF) выпущена ДРУГОМУ устройству"
@@ -1948,7 +2046,7 @@ if [ "$(readlink -f "$SRC_CONF")" = "$(readlink -f "$HOST_CONF_DIR/$LINK_IF.conf
 elif [ "$LINK_SAME" = "1" ]; then
     say "  конфиг не изменился — копировать не нужно"
 else
-    run "install -m 600 '$SRC_CONF' $HOST_CONF_DIR/$LINK_IF.conf"
+    run "install -m 600 $SRC_CONF $HOST_CONF_DIR/$LINK_IF.conf"
 fi
 [ -n "$AWG_QUICK" ] || { say "ОШИБКА: awg-quick не найден на ХОСТЕ."; \
     say "  Собери amneziawg-tools той же версии, что и модуль ядра."; exit 1; }
@@ -2544,7 +2642,12 @@ LANEOF
     run "nft -f $LAN_FILE" || { lan_fail "таблица локальной сети не применилась"; return 1; }
     # слепки наборов — до фидов: первая минута после загрузки не остаётся без списков
     for _s in lan_vpn4 lan_vpn_nets4; do
-        [ -s "$LAN_DUMP/$_s.nft" ] && run "nft -f $LAN_DUMP/$_s.nft 2>/dev/null || true"
+        [ -s "$LAN_DUMP/$_s.nft" ] || continue
+        if snap_ok "$LAN_DUMP/$_s.nft" "$_s"; then
+            run "nft -f $LAN_DUMP/$_s.nft 2>/dev/null || true"
+        else
+            say "  слепок набора $_s не по форме — не загружен (наполнят списки)"
+        fi
     done
     write_lan_scripts
     # ── сервисы соседних сетей: обзор своей

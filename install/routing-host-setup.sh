@@ -20,9 +20,11 @@
 #      админа (ADMIN_DNS, из app.client_config.admin_dns, умолчание
 #      10.255.53.53) — мимо перехвата; отказ DoT (tcp/853). Всё это — своя
 #      таблица nftables `inet awg_bot_dns`, целиком одной операцией ядра. На
-#      живом хосте после обновления её ставит core по команде бота
-#      (--dns-table), не дожидаясь перезагрузки; прежние правила iptables
-#      (DNAT, RETURN, REJECT 853) снимаются после того, как таблица встала;
+#      живом хосте её ставит и core (--dns-table): при своём старте, если её
+#      нет (первый старт после обновления — без перезагрузки), и тактом сверки,
+#      если её снесли, — только пока обвязка закреплена юнитом
+#      awg-bot-routing.service; прежние правила iptables (DNAT, RETURN,
+#      REJECT 853) снимаются после того, как таблица встала;
 #   4) разрешения INPUT (:53) и FORWARD для подсети пользователей — правилами
 #      iptables: это уживание с чужой политикой DROP (ufw, Docker), а отменить
 #      чужой отказ можно только разрешением в ЕГО цепочке; FORWARD — с меткой
@@ -45,10 +47,27 @@
 #   sudo sh routing-host-setup.sh --dns-table     # только таблица перехвата DNS и отказа DoT
 #   sudo sh routing-host-setup.sh --rollback      # откатить всё, что поставил
 #
+# --dns-table — только таблица п.3: dnsmasq, dummy, разрешения и маршруты не
+# трогаются. Нет юнита /etc/systemd/system/awg-bot-routing.service (обвязку не
+# разворачивали или откатили) — таблица не ставится, выход 0 со строкой об этом.
+# --dns-table и --rollback идут под замком /run/awg-bot-routing.lock (ждут до
+# 120 с, не дождались — код 1): откат снимает юнит и только потом таблицу, и
+# core не вернёт её посреди отката.
+#
+# ФОРМА ЗНАЧЕНИЙ. Подсеть пользователей, адреса перехвата и резолвера
+# администратора, вышестоящие DNS, имена интерфейсов (DNS_IF, AWG_IF, LINK_IF,
+# MIGRATION_IF) и службы резолвера (DNSMASQ_SERVICE) — из настроек бота и
+# окружения — проверяются до любых действий; значение не по форме не
+# исправляется: отказ, код 2, ничего не меняется. Неизвестный аргумент — тоже
+# код 2.
+#
 # Идемпотентно: повторный --apply ничего не дублирует.
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -e
+# Справка — до проверок формы и чтения настроек: её читают и до установки, и на
+# хосте с испорченными настройками (там она нужнее всего).
+case "${1:-}" in -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;; esac
 
 # ── параметры ────────────────────────────────────────────────────────────────
 # Подсеть пользователей и фасадный DNS-адрес читаются ИЗ КОНФИГА БОТА, а не из
@@ -107,6 +126,45 @@ fi
 DNSMASQ_SERVICE="${DNSMASQ_SERVICE:-dnsmasq}"
 UPSTREAM1="${UPSTREAM1:-1.1.1.1}"
 UPSTREAM2="${UPSTREAM2:-9.9.9.9}"
+
+# Форма значений — до любых действий. Они читаются из настроек установки и из
+# окружения, а идут в текст правил nftables, в аргументы iptables и ip, в
+# конфиг dnsmasq и в шаблоны sed: строка с пробелом, «;», «}», «|» или кавычкой
+# стала бы там командой, и исполнилась бы она с правами этого скрипта. Скрипт
+# запускает привилегированная часть, а настройки пишет бот — значит, значение
+# не по форме не исправляется и не экранируется, а отвергается.
+# Значение — ровно одна строка: перевод строки внутри разбил бы его на записи, и
+# каждая по отдельности могла бы пройти проверку.
+is_ip4() {      # адрес IPv4: четыре числа 0–255
+    printf '%s\n' "$1" | awk -F. '
+        NR > 1 || NF != 4 { bad = 1 }
+        { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || length($i) > 3 || $i + 0 > 255) bad = 1 }
+        END { exit (bad || NR != 1) }'
+}
+is_net4() {     # подсеть IPv4: адрес/длина 0–32
+    case "$1" in */*) ;; *) return 1 ;; esac
+    is_ip4 "${1%/*}" || return 1
+    printf '%s\n' "${1#*/}" | awk 'NR > 1 || $0 !~ /^[0-9]+$/ || length($0) > 2 || $0 + 0 > 32 { bad = 1 } END { exit (bad || NR != 1) }'
+}
+is_ifname() {   # имя интерфейса: с буквы или цифры, до 15 знаков
+    printf '%s\n' "$1" | awk 'NR > 1 || length($0) < 1 || length($0) > 15 || $0 !~ /^[A-Za-z0-9][A-Za-z0-9_.-]*$/ { bad = 1 } END { exit (bad || NR != 1) }'
+}
+is_unit() {     # имя службы systemd без суффикса
+    printf '%s\n' "$1" | awk 'NR > 1 || length($0) < 1 || length($0) > 64 || $0 !~ /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/ { bad = 1 } END { exit (bad || NR != 1) }'
+}
+bad_value() { echo "routing-host-setup.sh: $1 не по форме — ничего не меняю" >&2; exit 2; }
+is_net4 "$CLIENT_SUBNET"      || bad_value "подсеть пользователей (network.subnet_cidr / CLIENT_SUBNET)"
+is_ip4 "$DNS_ADDR"            || bad_value "адрес перехвата DNS (DNS_ADDR / адрес резолвера)"
+is_ip4 "$ADMIN_DNS"           || bad_value "адрес резолвера администратора (client_config.admin_dns / ADMIN_DNS)"
+is_ip4 "$UPSTREAM1"           || bad_value "вышестоящий DNS (UPSTREAM1)"
+is_ip4 "$UPSTREAM2"           || bad_value "вышестоящий DNS (UPSTREAM2)"
+is_ifname "$DNS_IF"           || bad_value "имя интерфейса перехвата (DNS_IF)"
+is_unit "$DNSMASQ_SERVICE"    || bad_value "имя службы резолвера (DNSMASQ_SERVICE)"
+# Адрес DNS из конфигов устройств идёт в команды, только когда он — фасад на
+# этом хосте (10.*): тогда это обязан быть адрес IPv4. Прочие значения (публичный
+# адрес, два адреса через запятую, IPv6) скрипт лишь сравнивает со своими — их
+# форму он не судит, иначе обвязка отказывала бы на законных настройках.
+[ -z "$CLIENT_DNS_FACADE" ] || is_ip4 "$CLIENT_DNS_ADDR" || bad_value "адрес DNS из конфигов устройств (client_config.dns1)"
 MODE="plan"
 case "${1:-}" in
     --apply)        MODE="apply" ;;
@@ -213,7 +271,10 @@ drop_old_intercept() {
     for _p in udp tcp; do
         drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p "$_p" --dport 53 -j RETURN
         for _to in $(iptables -t nat -S PREROUTING 2>/dev/null \
-                     | sed -nE "s|^-A PREROUTING -s $CLIENT_SUBNET -p $_p .*--dport 53 -j DNAT --to-destination ([0-9.]+:53)\$|\1|p" | sort -u); do
+                     | awk -v net="$CLIENT_SUBNET" -v proto="$_p" '
+                           # подсеть сравнивается полем, а не подставляется в шаблон: значение — не программа
+                           $1 == "-A" && $2 == "PREROUTING" && $3 == "-s" && $4 == net && $5 == "-p" && $6 == proto \
+                               && / --dport 53 -j DNAT --to-destination [0-9.]+:53$/ { last = NF; print $last }' | sort -u); do
             drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -p "$_p" --dport 53 -j DNAT --to-destination "$_to"
         done
     done
@@ -238,9 +299,12 @@ dns_table_apply() {
 # ДО установки: справка молча не печаталась, код возврата 2.
 AWG_IF="${AWG_IF:-$(awk -F'"' '/^  interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
 AWG_IF="${AWG_IF:-awg0}"
+is_ifname "$AWG_IF" || bad_value "имя интерфейса AWG (awg.interface / AWG_IF)"
 # Линк до шлюза и интерфейс переезда — чтобы НЕ маскарадить трафик в них (ниже).
 LINK_IF="${LINK_IF:-$(awk -F'"' '/^  gw_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
 MIGRATION_IF="${MIGRATION_IF:-$(awk -F'"' '/^  migration_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
+[ -z "$LINK_IF" ] || is_ifname "$LINK_IF" || bad_value "имя линка шлюза (routing.gw_interface / LINK_IF)"
+[ -z "$MIGRATION_IF" ] || is_ifname "$MIGRATION_IF" || bad_value "имя интерфейса переезда (awg.migration_interface / MIGRATION_IF)"
 say "Параметры:"
 say "  подсеть пользователей: $CLIENT_SUBNET"
 say "  awg-интерфейс        : $AWG_IF"
@@ -281,9 +345,27 @@ UNITEOF
     exit 0
 fi
 
+# Откат обвязки и постановка таблицы перехвата — под одним замком: без него core
+# мог увидеть юнит обвязки за мгновение до его снятия и поставить таблицу уже
+# после отката — на адрес, где резолвера больше нет.
+ROUTING_LOCK="/run/awg-bot-routing.lock"
+ROUTING_UNIT="/etc/systemd/system/awg-bot-routing.service"
+if [ "$MODE" = "dns" ] || [ "$MODE" = "rollback" ]; then
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$ROUTING_LOCK"
+        flock -w 120 9 || { echo "routing-host-setup.sh: замок обвязки занят" >&2; exit 1; }
+    fi
+fi
+
 if [ "$MODE" = "dns" ]; then
     # только таблица перехвата: зовёт core на живом хосте (после обновления или
-    # если таблицу снесли) — dnsmasq и прочая обвязка не трогаются
+    # если таблицу снесли) — dnsmasq и прочая обвязка не трогаются. Таблице
+    # положено стоять только там, где обвязка закреплена своим юнитом: его
+    # ставит развёртывание и снимает откат (проверка — уже под замком)
+    if [ ! -f "$ROUTING_UNIT" ]; then
+        say "обвязка маршрутизации не закреплена ($ROUTING_UNIT нет) — таблица перехвата не ставится"
+        exit 0
+    fi
     MODE="apply"
     step "Перехват DNS пользователей и отказ DoT (таблица nftables)"
     dns_table_apply || exit 1

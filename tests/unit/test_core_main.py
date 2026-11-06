@@ -385,3 +385,255 @@ async def test_serve_puts_the_dns_table_back_only_where_the_routing_unit_is(tmp_
             "старт не вернул таблицу перехвата генератором из каталога скриптов"
     else:
         assert not seen.exists(), "старт поставил перехват на хосте без закреплённой обвязки"
+
+
+# ── каталог конфигов AWG: доверенный или никакой ─────────────────────────────
+# Директивы конфига интерфейса (PreUp, PostUp) исполняются при подъёме от root.
+# Каталог конфигов, в который может писать кто-то кроме root, — его команды от
+# имени core. Путь к каталогу пишет в юнит установщик из настроек бота, а их
+# пишет бот: проверка — у самого core, на старте, по настоящему пути.
+@pytest.fixture(autouse=True)
+def _sound_above_tmp(tmp_path, monkeypatch):
+    """Каталоги НАД временным каталогом теста — среда прогона, а не предмет
+    проверки: базовый каталог набора бывает открыт на запись группе (стенд), и
+    тогда `trusted_dir` отказывал бы из-за него, а тесты отказа проходили бы не
+    по своей причине. Для этих каталогов запись группы и остальных скрыта; сам
+    временный каталог и всё под ним — как есть."""
+    real = os.lstat
+    above, here = set(), os.path.realpath(tmp_path)
+    while os.path.dirname(here) != here:
+        here = os.path.dirname(here)
+        above.add(here)
+
+    def lstat(path, *args, **kw):
+        st = real(path, *args, **kw)
+        if isinstance(path, (str, os.PathLike)) and os.path.abspath(os.fspath(path)) in above \
+                and st.st_mode & 0o022 and not st.st_mode & 0o1000:
+            return os.stat_result((st.st_mode & ~0o022, *st[1:10]))
+        return st
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
+def _dir(path: Path, mode: int) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    os.chmod(path, mode)
+    return path
+
+
+def test_trusted_dir_accepts_an_own_closed_folder_and_one_not_created_yet(tmp_path):
+    """Свой каталог без записи для группы и остальных — годится; каталога ещё
+    нет — проверять нечего (появится — проверит следующий старт), годятся его
+    родители."""
+    core_main.trusted_dir(str(_dir(tmp_path / "awg", 0o755)))
+    core_main.trusted_dir(str(tmp_path / "not-yet" / "awg"))
+    core_main.trusted_dir("/etc/amnezia/amneziawg")              # умолчание на машине без AWG
+
+
+@pytest.mark.parametrize("mode", [0o775, 0o757, 0o777, 0o722])
+def test_trusted_dir_refuses_a_folder_writable_by_group_or_others(tmp_path, mode):
+    awg = _dir(tmp_path / "awg", mode)
+    with pytest.raises(ValueError, match="на запись"):
+        core_main.trusted_dir(str(awg))
+
+
+def test_trusted_dir_refuses_a_writable_parent(tmp_path):
+    """Каталог закрыт, а родитель пишется группой: кто пишет в родителя, тот
+    подменяет сам каталог (переименованием) — проверяются все уровни."""
+    parent = _dir(tmp_path / "open", 0o775)
+    awg = _dir(parent / "awg", 0o700)
+    with pytest.raises(ValueError, match="на запись"):
+        core_main.trusted_dir(str(awg))
+
+
+def test_trusted_dir_refuses_a_foreign_owner(tmp_path, monkeypatch):
+    """Каталог чужого пользователя (не root и не сам процесс) — отказ, даже
+    закрытый: владелец пишет в него когда хочет. Чужой владелец изображён
+    подменой номера своего пользователя."""
+    awg = _dir(tmp_path / "awg", 0o700)
+    me = os.geteuid()
+    if me == 0:
+        pytest.skip("от root любой каталог временной ФС — свой или root")
+    monkeypatch.setattr(core_main.os, "geteuid", lambda: me + 1)
+    with pytest.raises(ValueError, match="чужой владелец"):
+        core_main.trusted_dir(str(awg))
+
+
+def test_trusted_dir_follows_a_link_to_the_real_folder(tmp_path):
+    """Ссылка на открытый каталог — проверяется настоящий каталог, а не
+    ссылка: иначе закрытая ссылка прятала бы каталог, куда пишет кто угодно."""
+    real = _dir(tmp_path / "real", 0o777)
+    link = tmp_path / "awg"
+    link.symlink_to(real)
+    with pytest.raises(ValueError, match="на запись"):
+        core_main.trusted_dir(str(link))
+
+
+def test_trusted_dir_refuses_a_link_that_lies_in_a_writable_folder(tmp_path):
+    """Ссылка на закрытый каталог, а сама ссылка лежит в каталоге, куда пишет
+    группа. Core работает по пути из окружения, то есть через ссылку: кто пишет
+    в её каталог, тот после проверки на старте перенаправит ссылку в свой
+    каталог — и core будет поднимать интерфейсы с его PostUp. Проверка
+    настоящего пути этого не видит: уровни пути самой ссылки тоже обязаны
+    быть закрыты."""
+    real = _dir(tmp_path / "real", 0o700)
+    shared = _dir(tmp_path / "shared", 0o775)
+    link = shared / "awg"
+    link.symlink_to(real)
+    with pytest.raises(ValueError):
+        core_main.trusted_dir(str(link))
+
+
+def test_trusted_dir_accepts_a_sticky_world_writable_parent(tmp_path):
+    """Родитель с липким битом (как /tmp): чужие в нём могут создавать свои
+    имена, но не переименовать и не удалить чужой каталог — годится."""
+    sticky = _dir(tmp_path / "tmp", 0o1777)
+    core_main.trusted_dir(str(_dir(sticky / "awg", 0o700)))
+
+
+def test_trusted_dir_refuses_a_sticky_world_writable_folder_itself(tmp_path):
+    """Сам каталог конфигов с липким битом и записью для всех — отказ: липкий
+    бит не даёт трогать чужие файлы, но любой может положить НОВЫЙ
+    `<имя>.conf` со своим PostUp, и core считал бы его конфигом интерфейса."""
+    awg = _dir(tmp_path / "awg", 0o1777)
+    with pytest.raises(ValueError, match="на запись"):
+        core_main.trusted_dir(str(awg))
+
+
+def test_trusted_dir_gives_back_the_real_folder(tmp_path):
+    """Отдаётся настоящий путь: core дальше работает по нему, и ссылку, которую
+    перенаправили после проверки, он уже не читает."""
+    real = _dir(tmp_path / "real", 0o700)
+    link = tmp_path / "awg"
+    link.symlink_to(real)
+    assert core_main.trusted_dir(str(link)) == os.path.realpath(real)
+
+
+def test_trusted_dir_refuses_a_real_path_through_a_writable_folder(tmp_path):
+    """Названный путь закрыт, а настоящий проходит через каталог, куда пишет
+    группа: кто пишет туда, тот подменяет каталог конфигов переименованием.
+    Проверяются звенья обоих путей."""
+    shared = _dir(tmp_path / "shared", 0o775)
+    real = _dir(shared / "awg", 0o700)
+    closed = _dir(tmp_path / "closed", 0o700)
+    link = closed / "awg"
+    link.symlink_to(real)
+    with pytest.raises(ValueError, match="на запись"):
+        core_main.trusted_dir(str(link))
+
+
+def test_main_runs_by_the_real_folder_not_by_the_link(tmp_path, monkeypatch):
+    """`main()` подменяет каталог конфигов в настройках настоящим путём до
+    запуска: всё, что core читает и пишет дальше, — по нему."""
+    real = _dir(tmp_path / "real", 0o700)
+    link = tmp_path / "awg"
+    link.symlink_to(real)
+    for k in [k for k in os.environ if k.startswith("AWG_CORE_")]:
+        monkeypatch.delenv(k)
+    monkeypatch.setenv("AWG_CORE_AWG_DIR", str(link))
+    seen = []
+
+    async def run(conf):
+        seen.append(conf)
+    monkeypatch.setattr(core_main, "_run", run)
+    assert core_main.main() == 0
+    assert [c.awg_dir for c in seen] == [os.path.realpath(real)], seen
+
+
+def test_process_with_an_open_awg_dir_exits_2_with_one_line(tmp_path):
+    """Процесс целиком: каталог конфигов AWG пишется группой — код 2 одной
+    строкой, без трассы и без каталога состояния (юнит не перезапускает core
+    по кругу с негодным окружением втихую)."""
+    awg = _dir(tmp_path / "awg", 0o775)
+    r = subprocess.run([sys.executable, "-m", "awgbot", "core"], cwd=tmp_path, capture_output=True, text=True,
+                       timeout=60, env=_env(AWG_CORE_STATE=str(tmp_path / "st"), AWG_CORE_AWG_DIR=str(awg)))
+    assert r.returncode == 2, f"код {r.returncode}\n{r.stderr[-2000:]}"
+    assert len(_lines(r.stderr)) == 1 and "Traceback" not in r.stderr, r.stderr[-2000:]
+    assert str(awg) in r.stderr and "на запись" in r.stderr, r.stderr
+    assert not (tmp_path / "st").exists(), "при недоверенном каталоге core создал каталог состояния"
+
+
+# ── после сокета: отложенное, затем такт ─────────────────────────────────────
+class _Steps:
+    """Сборка core для `_then_tick`: `settle` пишет шаг (или падает), такт —
+    подменённый `tick.run`, тоже шагом."""
+
+    def __init__(self, monkeypatch, settle_error=None):
+        self.seen = []
+        self.settle_error = settle_error
+
+        async def run(check, stop, period=tick.PERIOD_S):
+            self.seen.append("tick")
+            assert check == self.check, "такт сверяет не `Core.check`"
+        monkeypatch.setattr(core_main.tick, "run", run)
+
+    def settle(self):
+        self.seen.append("settle")
+        if self.settle_error is not None:
+            raise self.settle_error
+
+    def check(self):
+        self.seen.append("check")
+
+
+async def test_then_tick_settles_first_and_only_then_ticks(monkeypatch):
+    steps = _Steps(monkeypatch)
+    await core_main._then_tick(steps, asyncio.Event())
+    assert steps.seen == ["settle", "tick"], steps.seen
+
+
+@pytest.mark.parametrize("error, traceback", [
+    (core_main.ApiError("failed", {"cmd": "iptables", "code": 4}), False),
+    (RuntimeError("ошибка в коде уборки"), True),
+], ids=["host-refusal", "code-error"])
+async def test_a_failing_settle_is_logged_and_the_tick_still_runs(monkeypatch, caplog, error, traceback):
+    """Отказ отложенного (уборка, генератор) такту не мешает: строка в журнал
+    — отказ хоста одной строкой с именем, ошибка кода — с трассой — и такт
+    идёт, он и вернёт недоделанное. Иначе сбой уборки оставил бы core без
+    сверки до перезапуска."""
+    steps = _Steps(monkeypatch, settle_error=error)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        await core_main._then_tick(steps, asyncio.Event())
+    assert steps.seen == ["settle", "tick"], steps.seen
+    failed = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(failed) == 1, caplog.text
+    assert bool(failed[0].exc_info) is traceback, caplog.text
+
+
+async def test_the_socket_is_open_before_settle_starts(tmp_path, no_programs, monkeypatch):
+    """Долгое (уборка сотен прежних правил, генератор перехвата до минуты) —
+    после открытия сокета: бот ждёт core секунды, и пока `settle` идёт, первая
+    команда уже получает ответ."""
+    import threading
+    built = core_main.server.build
+    seen = {}
+    release = threading.Event()
+
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+
+        def build(host, desired, **kw):
+            core = built(host, desired, **kw)
+
+            def settle():
+                seen["socket"] = os.path.exists(path)
+                release.wait(10)                                # долгий шаг: держит, пока тест не спросит core
+            return type(core)(core.dispatcher, core.restore, core.check, core.stop, settle)
+        monkeypatch.setattr(core_main.server, "build", build)
+        conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
+                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+        stop = asyncio.Event()
+        task = asyncio.ensure_future(core_main.serve(conf, stop))
+        try:
+            await _until(lambda: "socket" in seen or task.done())
+            assert seen.get("socket") is True, "settle начался раньше, чем открылся сокет"
+            c = SyncClient(path, part="agent", via="core")
+            try:
+                wire, _ = await asyncio.to_thread(c.call, "fw.drop_get", {})
+            finally:
+                c.close()
+            assert wire == {"gen": 0, "addrs": []}, "команда не получила ответа, пока идёт settle"
+        finally:
+            release.set()
+            stop.set()
+            await asyncio.wait_for(task, 10)

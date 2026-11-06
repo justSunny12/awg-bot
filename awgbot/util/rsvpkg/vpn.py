@@ -171,7 +171,9 @@ def _check(part: dict) -> dict:
             raise VpnPartError("интерфейс не того вида")
         if not re.fullmatch(r"[a-z][a-z0-9]{1,14}", str(i.get("name", ""))):
             raise VpnPartError("имя интерфейса не годится")
-        net = ipaddress.ip_interface(str(i.get("addr", ""))).network
+        # только IPv4: у IPv6 в зоне (%…) допустимы любые знаки, включая перевод строки,
+        # а адрес идёт строкой в конфиг клона
+        net = ipaddress.IPv4Interface(str(i.get("addr", ""))).network
         if isinstance(i.get("port"), bool) or not isinstance(i.get("port"), int) or not 1 <= i["port"] <= 65535:
             raise VpnPartError("порт интерфейса не годится")
         if "mtu" in i and (isinstance(i["mtu"], bool) or not isinstance(i["mtu"], int) or not 576 <= i["mtu"] <= 9000):
@@ -191,7 +193,7 @@ def _check(part: dict) -> dict:
             _key(p.get("pub", ""), "PublicKey")
             if p.get("psk"):
                 _key(p["psk"], "PresharedKey")
-            if ipaddress.ip_address(str(p.get("ip", ""))) not in net:
+            if ipaddress.IPv4Address(str(p.get("ip", ""))) not in net:
                 raise VpnPartError("адрес пира вне подсети интерфейса")
         if "probes" in i or "probe_resp" in i:
             # пиры-зонды кворума: только адреса блока util/probenet, не больше MAX_PROBES; ответчик — из блока

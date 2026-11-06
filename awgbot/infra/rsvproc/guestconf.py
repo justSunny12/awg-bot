@@ -20,14 +20,22 @@ def _guest_app_yaml(bot_conf: dict, app_guest: dict, iface: str, tz: str, extra:
     неизменяемые; второй интерфейс основы (окно переезда профилей) — как
     интерфейс переезда гостя, чтобы бот вёл устройства на обоих."""
     from awgbot.infra import rsvzone
-    app = dict(bot_conf.get("app") or {})
+    from awgbot.util.rsvpkg import bot as pkgbot
+    # Белые списки — и здесь, на приёме: пакет собирала вторая сторона, и её
+    # отсев (разделы, запрещённые ключи, пути) — её слово, а не моя проверка.
+    src = bot_conf.get("app") if isinstance(bot_conf.get("app"), dict) else {}
+    app = {k: pkgbot._clean(src[k]) for k in pkgbot.APP_SECTIONS if k in src}
     for sec, vals in (app_guest or {}).items():
         if sec == "reserve":                              # цифры кворума основы — в reserve.yaml гостя (rsvopen)
             continue
-        if isinstance(vals, dict):
-            app.setdefault(sec, {})
-            if isinstance(app[sec], dict):
-                app[sec].update(vals)
+        allowed = pkgbot.APP_GUEST_KEYS.get(sec)
+        if allowed is None or not isinstance(vals, dict):
+            continue
+        vals = {k: v for k, v in vals.items() if k in allowed and isinstance(v, (str, int, float, bool))
+                and not pkgbot._looks_like_path(v)}
+        app.setdefault(sec, {})
+        if isinstance(app[sec], dict):
+            app[sec].update(vals)
     app["guest"] = True
     app["role"] = "client"
     app.setdefault("awg", {})

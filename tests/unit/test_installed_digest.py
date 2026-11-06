@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -53,12 +54,12 @@ def _curl(bin_dir: Path, mode: str) -> None:
     p.chmod(0o755)
 
 
-def _tree(tmp: Path, version: str = "3.4.0") -> tuple[Path, Path]:
+def _tree(tmp: Path, version: str = "3.4.0", archive_repo: str = "DUMMY/awg-bot") -> tuple[Path, Path]:
     src = tmp / "src"
     (src / "awgbot").mkdir(parents=True)
     (src / "conf").mkdir()
     (src / "awgbot" / "__version__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
-    (src / "conf" / "updates.yaml").write_text('repo: "DUMMY/awg-bot"\n', encoding="utf-8")
+    (src / "conf" / "updates.yaml").write_text(f'repo: "{archive_repo}"\n', encoding="utf-8")
     tgz = tmp / "awg-bot.tgz"
     tgz.write_bytes(_BLOB)
     return src, tgz
@@ -74,14 +75,17 @@ def _run(prog: str, tmp: Path, curl: str, env: dict | None = None) -> subprocess
 
 # ── установщик ──────────────────────────────────────────────────────────────
 
-def _installer(tmp: Path, *, skip: bool = False, curl: str = "match", env: dict | None = None):
+def _installer(tmp: Path, *, skip: bool = False, curl: str = "match", env: dict | None = None,
+               repo: str = "DUMMY/awg-bot", archive_repo: str = "DUMMY/awg-bot", version: str = "3.4.0"):
+    """`repo` — репозиторий установщика ($REPO: с ним и сверяется архив);
+    `archive_repo` — репозиторий в conf/updates.yaml самого архива."""
     src = INSTALLER.read_text(encoding="utf-8")
-    s, tgz = _tree(tmp)
+    s, tgz = _tree(tmp, version, archive_repo)
     data = tmp / "data"; data.mkdir()
     prog = "\n".join([
         "set -euo pipefail",                       # как в настоящем установщике
         'log() { echo "LOG $*"; }', 'die() { echo "DIE $*"; exit 1; }',
-        f'SKIP_VERIFY={1 if skip else 0}; DATA_DIR="{data}"',
+        f'SKIP_VERIFY={1 if skip else 0}; DATA_DIR="{data}"; REPO={shlex.quote(repo)}',
         _func(src, "verify_archive"), _func(src, "note_installed_digest"),
         f'verify_archive "{tgz}" "{s}"', "note_installed_digest",
         'echo "VERIFIED=${AWG_BOT_VERIFIED_SHA256:-}"',
@@ -122,6 +126,37 @@ def test_own_build_with_skip_verify_has_no_file(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "сверка отключена (--skip-verify)" in r.stdout and text is None
     assert (tmp_path / "calls").read_text(encoding="utf-8") == "", "своя сборка — без запроса к GitHub"
+
+
+def test_installer_checks_against_its_own_repo_not_the_one_named_inside_the_archive(tmp_path):
+    """С чем сверять, называет установщик (`$REPO`), а не сам архив. Архив с
+    зеркала, в чьих настройках записан репозиторий зеркала, сверялся бы с
+    выпуском того же зеркала — то есть подтверждал бы сам себя."""
+    r, text, _ = _installer(tmp_path, repo="DUMMY/awg-bot", archive_repo="DUMMY/mirror")
+    calls = (tmp_path / "calls").read_text(encoding="utf-8")
+    assert "DUMMY/awg-bot/releases/tags/v3.4.0" in calls, calls
+    assert "DUMMY/mirror" not in calls, f"архив сверен с репозиторием из своих же настроек: {calls}"
+    assert r.returncode == 0 and text == f"3.4.0 {_HEX}\n", r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("repo", ["DUMMY", "DUMMY/awg bot", "DUMMY/awg-bot/../x", "DUMMY/a;b", "", "DUMMY/$(x)"])
+def test_installer_with_a_repo_out_of_shape_asks_nothing_and_writes_nothing(tmp_path, repo):
+    """Репозиторий не вида `владелец/имя` в адрес запроса не идёт: сверки нет,
+    метки выпуска тоже (её нечем подтвердить), установка не обрывается."""
+    r, text, _ = _installer(tmp_path, repo=repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / "calls").read_text(encoding="utf-8") == "", "запрос с репозиторием не по форме"
+    assert text is None and "VERIFIED=\n" in r.stdout + "\n", r.stdout
+
+
+@pytest.mark.parametrize("version", ["3.4", "3.4.0-rc1", "3.4.0/../../x", "x3.4.0", "3.4.0.1.2"])
+def test_installer_with_a_version_out_of_shape_asks_nothing_and_writes_nothing(tmp_path, version):
+    """Версия из архива — часть адреса запроса и метки: не `X.Y.Z` или
+    `X.Y.Z.P` — сверки и метки нет."""
+    r, text, _ = _installer(tmp_path, version=version)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / "calls").read_text(encoding="utf-8") == "", "запрос с версией не по форме"
+    assert text is None
 
 
 @pytest.mark.parametrize("given, written", [(_HEX, True), ("f" * 64, False)])

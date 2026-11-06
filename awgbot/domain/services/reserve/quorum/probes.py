@@ -121,6 +121,13 @@ class ReserveQuorumProbesMixin:
                     log.info("кворум: пир-зонд %s… (%s) снят с %s", pub[:8], ip, iface)
                 except Exception as e:                        # noqa: BLE001
                     log.warning("кворум: пир-зонд не снят: %s", e)
+        # Адрес ответчика — раньше пиров-зондов: их адреса лежат в его сети, а core кладёт
+        # пиру только адрес из сетей самого интерфейса (без адреса ответчика отказал бы).
+        if m is not None and want:
+            try:
+                awg.ensure_second_address(probenet.responder_cidr(m.l), iface=iface)
+            except Exception as e:                            # noqa: BLE001
+                log.warning("кворум: второй адрес интерфейса: %s", e)
         for pub, rec in want.items():
             if pub in have and str(have[pub]).split("/", 1)[0] == str(rec.get("addr")):
                 continue
@@ -131,9 +138,7 @@ class ReserveQuorumProbesMixin:
                 log.warning("кворум: пир-зонд не добавлен: %s", e)
         side = m.l if m is not None else self.reserve_quorum_side()
         try:
-            if m is not None and want:
-                awg.ensure_second_address(probenet.responder_cidr(m.l), iface=iface)
-            elif side:
+            if not (m is not None and want) and side:          # состава нет — адрес ответчика снимается после пиров
                 awg.drop_second_address(probenet.responder_cidr(side), iface=iface)
         except Exception as e:                                # noqa: BLE001
             log.warning("кворум: второй адрес интерфейса: %s", e)

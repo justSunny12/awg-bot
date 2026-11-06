@@ -441,3 +441,75 @@ def test_self_check_tools_with_a_kernel_without_nftables_is_unavailable(tools, c
     core.host.on(ROUTE_LIST, Done(2, "", "netlink: Error: cache initialization failed: Protocol not supported"))
     with pytest.raises(routing.RoutingUnavailable, match="nftables недоступна"):
         selfcheck._check_host_tools()
+
+
+# ── гость: имена из базы второй стороны в текст правил не идут ───────────────
+# У гостя имя линка подрезки, имена наборов в правилах и подсети рубильника —
+# из базы второй стороны пары, а nft он зовёт сам. Строка с кавычкой и «;» —
+# свои команды nft в пространстве зоны (сброс её правил).
+@pytest.mark.parametrize("link", ['awglink"; flush ruleset; "', "awg link", "", "-awg", "a" * 16])
+def test_guest_clamp_with_a_link_out_of_shape_is_refused_before_nft(zone, link):
+    with pytest.raises(routing.RoutingError) as ei:
+        backend.get().clamp_add(link)
+    assert not isinstance(ei.value, routing.RoutingUnavailable)
+    assert zone.loads() == [], zone.loads()
+
+
+@pytest.mark.parametrize("pairs, mark", [
+    ([("rt_src", 'vpn_base"; flush ruleset; "')], 1),
+    ([('rt_src x', "vpn_base")], 1),
+    ([("rt_src", "vpn_base")], 0),
+    ([("rt_src", "vpn_base")], 0x80000000),
+], ids=["dst-quote", "src-space", "mark-zero", "mark-high"])
+def test_guest_rules_out_of_shape_are_a_routing_error_before_nft(zone, pairs, mark):
+    """Правило с именем не по форме или с меткой вне предела — `RoutingError`
+    (сверка его ловит), а не голый `ValueError`, и до nft не доходит."""
+    _zone_layout()
+    n = len(zone.loads())
+    with pytest.raises(routing.RoutingError):
+        backend.get().rules_put(pairs, mark)
+    assert zone.loads()[n:] == [], zone.loads()[n:]
+
+
+@pytest.mark.parametrize("net", ["10.8.1.0/24; flush ruleset", "garbage", "10.8.1.0/33"])
+def test_guest_hooks_out_of_shape_are_a_routing_error_before_nft(zone, net):
+    with pytest.raises(routing.RoutingError):
+        backend.get().hooks_put([net])
+    assert zone.loads() == [], zone.loads()
+
+
+def test_guest_clamp_in_shape_still_goes(zone):
+    assert backend.get().clamp_add("awg-link.1") is True
+    assert ("clamp", "awg-link.1") in zone.kernel.rules("forward"), zone.kernel.rules("forward")
+
+
+# ── самопроверка: резолвер умеет наборы nftables ─────────────────────────────
+def test_self_check_needs_dnsmasq_on_the_host(tools):
+    from awgbot.infra.routing import selfcheck
+    tools.missing.add("dnsmasq")
+    with pytest.raises(routing.RoutingUnavailable, match="dnsmasq не установлен"):
+        selfcheck._check_host_tools()
+
+
+@pytest.mark.parametrize("version", [
+    "Dnsmasq version 2.89\nCompile time options: IPv6 GNU-getopt DBus no-UBus i18n IDN2 DHCP DHCPv6 no-Lua TFTP "
+    "conntrack ipset no-nftset auth cryptohash DNSSEC loop-detect inotify dumpfile\n",
+    "Dnsmasq version 2.80\nCompile time options: IPv6 GNU-getopt DBus i18n IDN DHCP DHCPv6 no-Lua TFTP conntrack "
+    "ipset auth nettlehash DNSSEC loop-detect inotify dumpfile\n",
+], ids=["built-without", "too-old"])
+def test_self_check_refuses_a_dnsmasq_without_nftset(tools, version):
+    """Резолвер, собранный без `nftset` (или до него), конфиг списков с
+    `nftset=` отвергнет: наборы назначений останутся пустыми, режим молча не
+    заработает, а прежнюю обвязку уборка при включении уже снесла бы. Сказать
+    это надо самопроверкой — до того, как режим включили."""
+    from awgbot.infra.routing import selfcheck
+    tools.dnsmasq = version
+    with pytest.raises(routing.RoutingUnavailable, match="nftset"):
+        selfcheck._check_host_tools()
+
+
+def test_self_check_asks_dnsmasq_its_build_once_per_check(tools):
+    from awgbot.infra.routing import selfcheck
+    selfcheck._check_host_tools()
+    asked = [args for args, _ in tools.runs if args[0] == "dnsmasq"]
+    assert asked == [("dnsmasq", "--version")], asked

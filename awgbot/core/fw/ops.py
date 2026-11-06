@@ -27,6 +27,10 @@ class Fw:
         """Старт core: ограждающие ресурсы — из принятого состояния."""
         self.drop.restore()
 
+    def settle(self) -> None:
+        """После открытия сокета: что можно не успеть к первой команде."""
+        self.drop.settle()
+
     def check(self) -> None:
         """Такт сверки ограждающих ресурсов."""
         self.drop.check()

@@ -12,6 +12,7 @@ import subprocess
 
 import pytest
 
+from awgbot.common import config
 from awgbot.infra import awg
 
 pytestmark = pytest.mark.unit
@@ -77,11 +78,14 @@ def test_apply_config_does_not_use_a_predictable_tmp_path(monkeypatch):
     предсказуемое имя там же открывает подмену симлинком.
     """
     seen = {}
-    monkeypatch.setattr(awg, "_exec_sh", lambda s, **k: seen.setdefault("s", s))
+    monkeypatch.setattr(awg, "_exec_sh", lambda s, *a, **k: seen.update(s=s, args=a))
     awg.apply_config()
     script = seen["s"]
 
-    assert "/tmp/" not in script, "временный файл с ключом не должен жить в /tmp"
+    # каталог временного файла — первым аргументом сценария (mktemp "$1/…"): каталог конфигов
+    assert '"$1/.strip.' in script and seen["args"][0] == str(config.AWG_DIR), seen
+    assert "/tmp/" not in script and not seen["args"][0].startswith("/tmp"), \
+        "временный файл с ключом не должен жить в /tmp"
     assert "umask 077" in script, "без umask файл создастся читаемым всеми"
     assert "mktemp" in script, "фиксированное имя открывает подмену симлинком"
     assert "rm -f" in script, "файл обязан убираться в любом исходе"

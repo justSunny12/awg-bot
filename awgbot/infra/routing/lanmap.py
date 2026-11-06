@@ -33,12 +33,15 @@
 """
 from __future__ import annotations
 
+import re
 from typing import Iterable, NamedTuple
 
 from awgbot.infra import nftjson
 
 from . import base
 from .slots import slot_mark
+
+_LINK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")       # имя интерфейса линка
 
 TABLE_FAMILY = "inet"
 TABLE_NAME = "awg_lan_map"
@@ -83,6 +86,11 @@ def render(entries: Iterable[Entry], space: str, prefixes: dict[int, str]) -> st
     if not slots:
         return ""
     ids = list(slots)
+    # имя линка идёт в текст таблицы в кавычках, а берётся из базы (у гостя — из
+    # реплики основы): не по форме — отказ, а не строка правил
+    for sid in ids:
+        if not _LINK.fullmatch(str(slots[sid][0])):
+            raise base.RoutingError("имя линка слота не по форме — таблица адресов локальных сетей не собрана")
     out = [
         "#!/usr/sbin/nft -f",
         "# awg-bot: адреса в туннеле для локальных сетей шлюзов (таблица awg_lan_map).",

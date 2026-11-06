@@ -123,7 +123,7 @@ class _Zone:
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
     def sh(self, body: str, *, stdin: str = "", **env: str) -> subprocess.CompletedProcess:
-        full = {"PATH": f"{self.bin}:/usr/bin:/bin", "RSV_ZONE": "awgtst-зона", "RSV_RUN": str(self.run_dir),
+        full = {"PATH": f"{self.bin}:/usr/bin:/bin", "RSV_ZONE": "awgtst-zone", "RSV_RUN": str(self.run_dir),
                 "RSV_VAR": str(self.d / "var"), "RSV_STATE_DIR": str(self.state_dir),
                 "RSV_LINKS_DIR": str(self.d / "links"), "INSTALL_DIR": str(self.d / "inst"),
                 "HOME": str(self.d), "TMPDIR": os.environ.get("TMPDIR", "/tmp")}

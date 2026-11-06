@@ -14,6 +14,7 @@ root на сокете core — это агент: отличить его от 
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Final
@@ -46,6 +47,7 @@ class Core:
     restore: Callable[[], None]          # старт: ограждающие ресурсы — из принятого состояния, до первой команды
     check: Callable[[], None]            # такт: хост разошёлся с принятым — вернуть
     stop: Callable[[], None] = lambda: None   # остановка: что модули сохраняют напоследок
+    settle: Callable[[], None] = lambda: None  # сразу после открытия сокета: уборка прежнего и долгие генераторы
 
 
 def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None,
@@ -63,8 +65,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)
-    return Core(out, _each(fw.restore, route.restore, dns.restore), _each(fw.check, route.check, dns.check),
-                route.stop)
+    return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, dns.check),
+                route.stop, _each(fw.settle, dns.settle))
 
 
 def _each(*steps: Callable[[], None]) -> Callable[[], None]:
@@ -83,10 +85,44 @@ def _each(*steps: Callable[[], None]) -> Callable[[], None]:
     return run
 
 
-def classify(agent_uid: int = 0) -> Callable[[Cred], str | None]:
+# Юниты, чьим процессам на сокете core делать нечего, хотя пользователь у них тот же,
+# что у агента: гостевой экземпляр резерва (бот второй стороны в зоне, его резолвер) и
+# процесс открытия резерва. Они обрабатывают данные второй стороны пары и заперты в
+# песочнице без прав на сеть хоста; команды core над хостом сняли бы эту границу.
+# Каталог сокета им закрыт и самим юнитом — здесь второй рубеж.
+FOREIGN_UNITS: Final = ("awg-bot-guest", "awg-bot-rsvopen")
+
+
+def unit_of(pid: int) -> str | None:
+    """Юнит systemd процесса — по его контрольной группе. `None` — узнать негде
+    (нет /proc: не Linux); пустая строка — процесс есть, а юнита не видно."""
+    try:
+        with open(f"/proc/{pid}/cgroup", encoding="ascii", errors="replace") as src:
+            text = src.read()
+    except FileNotFoundError:
+        return None if not os.path.isdir("/proc/self") else ""
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        # Юнит — первое от корня звено пути с именем службы, а не последнее: процесс от root
+        # может завести внутри группы своего юнита вложенную и перейти в неё, и последним
+        # звеном стало бы имя, которое он выбрал сам.
+        for part in line.split(":", 2)[-1].split("/"):
+            if part.endswith((".service", ".scope")):
+                return part
+    return ""
+
+
+def classify(agent_uid: int = 0, *,
+             unit: Callable[[int], str | None] = unit_of) -> Callable[[Cred], str | None]:
     """Класс клиента по тому, кого назвало ядро. `agent_uid` — пользователь
-    агента; пока это root, терминал от агента не отличается и класса `cli` нет."""
+    агента; пока это root, терминал от агента не отличается и класса `cli` нет.
+    Процессу из чужого юнита (`FOREIGN_UNITS`) класс не выдаётся вовсе."""
     def of(cred: Cred) -> str | None:
+        if cred.pid:
+            name = unit(cred.pid)
+            if name is not None and name.startswith(FOREIGN_UNITS):
+                return None
         if cred.uid == agent_uid:
             return "agent"
         if cred.uid == 0:

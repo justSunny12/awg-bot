@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import re
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain.services.types import Notification, ServiceError
 from .common import log
+
+_LINK_IF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")     # имя интерфейса линка — как его принимает скрипт
 
 
 class LinkScriptMixin:
@@ -131,7 +135,19 @@ class LinkScriptMixin:
         Endpoint из настроек (network.self_host, иначе server_host), если задан (без него скрипт
         берёт первый глобальный адрес интерфейса — за 1:1 NAT это приватный), и
         keepalive линка."""
-        env = {"LINK_IF": gw.link_if, "LINK_PORT": str(gw.link_port), "LINK_CIDR": gw.link_cidr}
+        # Значения слота — из базы, а скрипт линка работает от root и пишет их в
+        # конфиги AWG обеих сторон: строка не по форме (перевод строки в подсети
+        # дал бы конфигу лишнюю строку, а PostUp исполняет awg-quick) до скрипта не
+        # доходит. База — не только свои записи: её правят и реплика, и журнал резерва.
+        link_if, link_cidr = str(gw.link_if or ""), str(gw.link_cidr or "")
+        try:
+            net = ipaddress.IPv4Network(link_cidr)
+            port = int(gw.link_port)
+        except (ValueError, TypeError):
+            raise ServiceError("слот шлюза в базе не по форме (подсеть или порт линка) — скрипт линка не запущен") from None
+        if str(net) != link_cidr or not 1 <= port <= 65535 or not _LINK_IF.fullmatch(link_if):
+            raise ServiceError("слот шлюза в базе не по форме (имя, подсеть или порт линка) — скрипт линка не запущен")
+        env = {"LINK_IF": link_if, "LINK_PORT": str(port), "LINK_CIDR": link_cidr}
         # живое значение, как у ссылок пользователей: после «✏️ Домен» файл шлюза
         # не должен нести прежний хост до рестарта бота; собственный адрес
         # (network.self_host) главнее адреса для пользователей

@@ -15,6 +15,7 @@ import inspect
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -397,17 +398,53 @@ def _staged(p) -> str:
     return os.path.join(os.path.dirname(p), f".{os.path.basename(p)}.{os.getpid()}.tmp")
 
 
-def test_existing_temp_file_is_refused_not_overwritten(host, tmp_path):
+def test_own_leftover_temp_file_is_replaced_and_the_write_goes_through(host, tmp_path):
+    """Остаток своего же процесса, убитого посреди записи (после перезагрузки
+    номера процессов служб повторяются, и новый core получает тот же): обычный
+    файл того же владельца убирается, запись проходит. Прежде он отказывал
+    навсегда — каждая правка пиров этого интерфейса падала, пока файл не
+    удалят руками."""
+    p = tmp_path / "conf"
+    p.write_bytes(b"old")
+    planted = _staged(str(p))
+    with open(planted, "wb") as f:
+        f.write(b"half-written by a killed core")
+    host.write(str(p), b"new", mode=0o600)
+    assert p.read_bytes() == b"new", "запись не прошла поверх своего остатка"
+    assert _mode(p) == 0o600
+    assert sorted(os.listdir(tmp_path)) == ["conf"], f"остаток пережил запись: {os.listdir(tmp_path)}"
+
+
+def test_foreign_owned_temp_file_is_refused_not_overwritten(host, tmp_path, monkeypatch):
+    """Временный файл на этом месте принадлежит другому пользователю — его
+    подложили: root его не убирает и не пишет (отказ `OSError`), цель и
+    подложенный файл не тронуты. Чужой владелец изображён подменой номера
+    своего пользователя (`geteuid`) — файл тогда не «свой»."""
     p = tmp_path / "conf"
     p.write_bytes(b"old")
     planted = _staged(str(p))
     with open(planted, "wb") as f:
         f.write(b"someone else")
+    me = os.geteuid()
+    monkeypatch.setattr(hostmod.os, "geteuid", lambda: me + 1)
+    with pytest.raises(OSError):
+        host.write(str(p), b"new")
+    monkeypatch.undo()
+    assert p.read_bytes() == b"old"
+    with open(planted, "rb") as f:
+        assert f.read() == b"someone else", "чужой временный файл переписан или убран"
+
+
+def test_directory_in_place_of_temp_file_is_refused(host, tmp_path):
+    """Не обычный файл (каталог) на месте временного — отказ, каталог цел."""
+    p = tmp_path / "conf"
+    p.write_bytes(b"old")
+    os.mkdir(_staged(str(p)))
+    (Path(_staged(str(p))) / "inside").write_bytes(b"keep")
     with pytest.raises(OSError):
         host.write(str(p), b"new")
     assert p.read_bytes() == b"old"
-    with open(planted, "rb") as f:
-        assert f.read() == b"someone else", "чужой временный файл переписан"
+    assert (Path(_staged(str(p))) / "inside").read_bytes() == b"keep"
 
 
 @pytest.mark.parametrize("dangling", [False, True])

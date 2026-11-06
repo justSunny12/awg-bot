@@ -358,3 +358,42 @@ def test_without_addr_of_an_absent_line_changes_nothing():
 def test_without_addr_drops_the_line_with_a_comment_and_keeps_the_first():
     out, dropped = conf.without_addr(ADDR_CONFIGS["already_with_comment"], RESP)
     assert dropped and out == HEADER + _TAIL, out
+
+
+# ── строка PublicKey без «=» ─────────────────────────────────────────────────
+BARE_KEY_LINE = HEADER + f"\n[Peer]\nPublicKey\nAllowedIPs = 10.8.1.4/32\n\n[Peer]\nPublicKey = {K1}\nAllowedIPs = 10.8.1.2/32\n"
+
+
+def test_a_public_key_line_without_equals_is_a_block_without_key_not_a_crash():
+    """`PublicKey` без значения (правили руками) — блок без ключа, а не
+    `IndexError`: прежде разбор падал, и любая операция над интерфейсом
+    отвечала `internal` вместо дела. Пир без ключа не отдаётся, соседи — да."""
+    header, blocks = conf.split(BARE_KEY_LINE)
+    assert [b.pub for b in blocks] == [None, K1], blocks
+    assert blocks[0].lines == ["[Peer]", "PublicKey", "AllowedIPs = 10.8.1.4/32"], blocks[0].lines
+    assert conf.peers_of(blocks) == (ConfPeer(K1, ("10.8.1.2/32",), ("10.8.1.2/32",)),)
+
+
+def test_a_block_with_a_bare_public_key_line_is_carried_as_written():
+    """Правка соседнего пира не трогает испорченный блок: он переносится
+    строка в строку, как любой чужой."""
+    header, blocks = conf.split(BARE_KEY_LINE)
+    kept = [b for b in blocks if b.pub != K1]
+    assert conf.build(header, kept) == HEADER.rstrip() + "\n\n[Peer]\nPublicKey\nAllowedIPs = 10.8.1.4/32\n"
+
+
+def test_conf_peers_over_a_config_with_a_bare_public_key_line_answer():
+    """Сквозь core: пиры конфига над таким конфигом — ответ с годными пирами,
+    а не `internal`. (Правку пира над ним ядро не примет — `awg` сам отвергнет
+    строку без значения; это уже отказ программы, а не сбой разбора.)"""
+    from tests.corekit import Awg, FakeHost, core_over
+    from awgbot.core.iface import api as iface_api
+    from awgbot.proto.client import remote
+    from awgbot.proto.transport.inproc import InProc
+    host = FakeHost()
+    awg = Awg(host).put("awg0", BARE_KEY_LINE, up=False)          # ядро такой конфиг не примет — интерфейс опущен
+    ip = InProc(core_over(host).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    stub = remote(iface_api.Api, "iface", ip)
+    assert [p.pub for p in stub.conf_peers("awg0")] == [K1]
+    assert awg.text() == BARE_KEY_LINE, "чтение тронуло конфиг"

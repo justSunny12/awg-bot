@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import secrets
 
 from awgbot.common import config, settings
@@ -18,6 +19,8 @@ from awgbot.util import timeutil, wgkeys
 
 from ..gateway_link.common import log
 from .state import _LOCK
+
+_KEY = re.compile(r"[A-Za-z0-9+/]{43}=")                 # ключ AWG: base64 от 32 байт
 
 PORT_LO, PORT_HI = 40000, 60000
 
@@ -69,6 +72,10 @@ class ReserveZoneLinksMixin:
                 slot = int(item.get("slot") or 0)
                 gw_pub, psk = str(item.get("pub") or ""), str(item.get("psk") or "")
                 if not 1 <= slot <= 253 or not gw_pub or not psk:
+                    continue
+                if not (_KEY.fullmatch(gw_pub) and _KEY.fullmatch(psk)):
+                    # ключи называет вторая сторона, а идут они строками в конфиг стороны зоны
+                    log.warning("резерв: ключи линка слота %s от второй стороны не по форме — пропущены", slot)
                     continue
                 key = str(slot)
                 keep.add(key)

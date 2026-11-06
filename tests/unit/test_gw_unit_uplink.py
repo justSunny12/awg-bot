@@ -193,8 +193,11 @@ def test_the_uplink_config_is_written_under_umask_077_and_swept_on_any_exit(scri
     j = body.index("base64 -d", i)
     between = body[i:j]
     assert "umask 077" in between, "umask не выставлен до записи uplink.new"
-    assert "trap 'rm -f \"$_tmp\" \"$_tmp.conf\"' EXIT" in between, "нет ловушки на уборку"
-    assert 'trap - EXIT; umask "$_um"' in body, "ловушка и umask не сняты после раздела"
+    # ловушка убирает и копию конфига из аргумента (SRC_TAKEN): снять её совсем — копия с
+    # ключами осталась бы в /etc/awg-gw после выхода
+    assert "trap 'rm -f \"$_tmp\" \"$_tmp.conf\" ${SRC_TAKEN:+\"$SRC_TAKEN\"}' EXIT" in between, "нет ловушки на уборку"
+    assert "trap 'rm -f ${SRC_TAKEN:+\"$SRC_TAKEN\"}' EXIT; umask \"$_um\"" in body, \
+        "ловушка раздела и umask не сняты после раздела (или снята уборка копии конфига)"
 
 
 def test_a_fresh_machine_without_the_uplink_config_does_not_invent_an_uplink(script, tmp_path):

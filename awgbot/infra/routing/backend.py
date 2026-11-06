@@ -128,7 +128,10 @@ class InZone:
     def _edit(self, change: Callable[[Image], Image], gone: Sequence[str] = ()) -> bool:
         with self._lock:
             before = self._held()
-            after = change(before)
+            try:
+                after = change(before)
+            except ValueError as e:                # имя, адрес или подсеть не по форме — в текст правил не идёт
+                raise RoutingError(f"таблица транзита: {e}") from None
             if after == before:
                 return False
             why = after.problem()
@@ -155,9 +158,11 @@ class InZone:
         return self._edit(lambda image: image.with_rules(list(pairs), mark))
 
     def hooks_put(self, subnets: Sequence[str]) -> bool:
-        return self._edit(lambda image: image.with_hooks(subnets))
+        return self._edit(lambda image: image.with_hooks(subnets))   # форму подсетей проверяет сам образ
 
     def clamp_add(self, link: str) -> bool:
+        if not table.is_link(link):                # имя идёт в текст правил; у гостя оно — из базы второй стороны
+            raise RoutingError(f"имя линка {link!r} не годится")
         return self._edit(lambda image: image.with_clamp(link))
 
     def seen(self) -> Seen:

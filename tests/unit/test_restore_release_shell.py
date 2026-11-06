@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.botscript import flat
+from tests.botscript import core_value, flat
 from tests.conftest import tmp_env
 
 from tests.unit.test_restore_safety import NEW, OLD, Host, _tgz, prelude
@@ -82,7 +82,11 @@ class Release:
     функции awg-bot.sh с подменами; mv -t — через прокладку (у BSD mv его нет)."""
 
     def __init__(self, script: str, h: Host, *, merge_fails: bool = False, env_fails: bool = False,
-                 compat: str = "", kernel: bool = False, real=(), **pre):
+                 compat: str = "", kernel: bool = False, real=(), core: bool = False, probe_core: bool = False,
+                 **pre):
+        """`core` — в выпуске копии есть core (файл-метка в коде); `probe_core` —
+        скрипт выпуска первым делом пишет в журнал, лежит ли ещё принятое
+        состояние core (`core-desired: есть|нет`)."""
         self.h = h
         self.real, self.pre = tuple(real), pre
         funcs = FUNCS + self.real
@@ -97,7 +101,10 @@ class Release:
         shim.write_text('#!/bin/sh\nif [ "$1" = "-t" ]; then d="$2"; shift 2; exec /bin/mv "$@" "$d"; fi\n'
                         'exec /bin/mv "$@"\n', encoding="utf-8")
         shim.chmod(0o755)
-        new_script = "\n".join(["#!/usr/bin/env bash", f'echo "new-script $*" >> "{h.log}"',
+        desired = h.tmp / core_value("CORE_STATE_DIR").lstrip("/") / "desired"
+        probe = ([f'[ -d "{desired}" ] && echo "core-desired: есть" >> "{h.log}" '
+                  f'|| echo "core-desired: нет" >> "{h.log}"'] if probe_core else [])
+        new_script = "\n".join(["#!/usr/bin/env bash", f'echo "new-script $*" >> "{h.log}"', *probe,
                                 *prelude(script, h, merge_fails=merge_fails, funcs=funcs, **pre),
                                 *_stubs(h.log, env_fails=env_fails, real=self.real),
                                 'case "${1:-}" in __restore_after_update) cmd_restore_after_update ;; esac'])
@@ -108,6 +115,8 @@ class Release:
                      ("awg-bot/awg-bot.sh", new_script.encode(), 0o755)]
             if compat:
                 files.append(("awg-bot/awgbot/core/compat.py", f'COMPAT_FLOOR = "{compat}"\n'.encode(), 0o644))
+            if core:
+                files.append((f"awg-bot/{core_value('CORE_MARK')}", b"# core\n", 0o644))
             if kernel:
                 files += [("awg-bot/install/awg.lock", b"AWG_GENERATION=1\n# new\n", 0o644),
                           ("awg-bot/install/awg-kernel-install.sh",
@@ -403,3 +412,41 @@ def test_a_bare_failure_still_writes_the_marker(script, tmp_path):
             f"{funcs}\n{stubs}\ntrap restore_exit EXIT\nfalse\nexit 1\n")
     subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=10)
     assert _failed(h)["failed"] == "операция прервана (код 1)"
+
+
+# ── выпуск копии без core: состояние core — в прежний вид ────────────────────
+def _desired(h):
+    d = h.tmp / core_value("CORE_STATE_DIR").lstrip("/") / "desired"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "fw.drop.json").write_text('{"gen": 3, "body": ["10.8.1.7"]}', encoding="utf-8")
+    return d
+
+
+def test_a_switch_to_a_release_without_core_returns_core_state_before_its_script_runs(script, tmp_path):
+    """Восстановление копии, снятой на выпуске без core: код меняется не
+    возвратом `.prev-code`, а подменой на выпуск копии — и состояние core
+    (таблицы блокировок, транзита, перехвата, принятое) обязано вернуться в
+    прежний вид здесь же, до того как управление уйдёт скрипту выпуска: тот о
+    core не знает. Иначе блокировки, снятые той версией правилами iptables,
+    держал бы набор core, а транзит метил бы выключенных."""
+    h = Host(tmp_path)
+    desired = _desired(h)
+    rel = Release(script, h, probe_core=True)
+    r = rel.run(script)
+    assert r.returncode == 0, r.stderr
+    c = h.calls()
+    assert "core-desired: нет" in c, f"скрипт выпуска без core получил состояние core нетронутым: {c}"
+    assert c.index("new-script __restore_after_update") < c.index("core-desired: нет")
+    assert not desired.exists()
+
+
+def test_a_switch_to_a_release_with_core_keeps_core_state(script, tmp_path):
+    """В выпуске копии core есть — он сам примет то, что стоит в ядре:
+    снимать его таблицы и принятое нельзя."""
+    h = Host(tmp_path)
+    desired = _desired(h)
+    rel = Release(script, h, core=True, probe_core=True)
+    r = rel.run(script)
+    assert r.returncode == 0, r.stderr
+    assert "core-desired: есть" in h.calls(), h.calls()
+    assert desired.exists()

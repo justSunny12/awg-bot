@@ -272,8 +272,10 @@ def test_every_set_used_by_ssh_in_is_declared_in_the_same_table(script):
 def test_ssh_port_comes_from_firewall_env_as_a_number(script):
     """Порт — факт от sshd, который агент пишет в firewall.env; не число — 22,
     иначе `nft -c` отказал бы всей таблице после ребута."""
-    assert script.index('[ -f "$FW_ENV" ] && . "$FW_ENV"') > script.index('SSH_PORT="${SSH_PORT:-22}"')
-    assert "case \"$SSH_PORT\" in ''|*[!0-9]*) SSH_PORT=22 ;; esac" in script
+    # firewall.env — данные: не подключается, читается построчно после умолчаний
+    assert '. "$FW_ENV"' not in script, "firewall.env снова исполняется как код"
+    assert script.index('_v="$(fw_env "$_k")"') > script.index('SSH_PORT="${SSH_PORT:-22}"')
+    assert "case \"$SSH_PORT\" in ''|*[!0-9]*|??????*) SSH_PORT=22 ;; esac" in script
     assert '[ "$SSH_FILTER" = "1" ] || SSH_FILTER=0' in script
     # старое имя SSH_ALLOW из бандла — это ADMIN_IPS, но только когда ADMIN_IPS
     # НЕ ЗАДАН: юнит задаёт его пустым, а SSH_ALLOW из firewall.env — список снаружи

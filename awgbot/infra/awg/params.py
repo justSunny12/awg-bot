@@ -2,6 +2,7 @@
 интерфейсу, занятые адреса, автодетект топологии, генерация ключей."""
 from __future__ import annotations
 
+import re
 import subprocess
 import threading
 import time as _time
@@ -21,6 +22,7 @@ from .parsers import _OBFUSCATION_KEYS
 # Чтение живых параметров сервера
 # ─────────────────────────────────────────────────────────────────────────────
 
+_FIRST_ADDR = re.compile(r"\s*(\d{1,3}(?:\.\d{1,3}){3})/\d+")
 _SEP = "\n---AWGBOT-SEP---\n"          # разделитель для пакетного cat (в файлах не встречается)
 
 # Кэш серверных параметров: обфускация/pubkey/psk/порт фактически статичны
@@ -110,10 +112,18 @@ def read_occupied_ips(iface: Optional[str] = None) -> set[str]:
         return zone.read_occupied_ips(iface)
     name = pkg.iface_of(iface)
     try:
-        found = coreclient.iface().conf_peers(name)
+        lines = coreclient.iface().allowed(name)
     except RemoteError as e:
         raise refused(f"пиры конфига {name}", e) from None
-    return {net.split("/")[0] for peer in found for net in peer.ips}
+    # адрес берётся как записан (первый в каждой строке AllowedIPs): приведение к сети
+    # превратило бы `10.8.1.5/24` в `10.8.1.0`, и занятым считался бы не тот адрес.
+    # Строки — всех пиров, и с ключом не по форме: его адрес в конфиге тоже занят
+    out: set[str] = set()
+    for line in lines:
+        m = _FIRST_ADDR.match(line)
+        if m is not None:
+            out.add(m.group(1))
+    return out
 
 
 def detect_topology() -> dict:

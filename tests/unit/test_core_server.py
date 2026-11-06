@@ -11,6 +11,7 @@
 """
 import asyncio
 import os
+import sys
 
 import pytest
 
@@ -32,7 +33,12 @@ DUMP = "IFACE\tPUB\t51820\toff\n" + PEER + "\n"
 
 
 def _host():
+    """Хост с интерфейсом `awg0`: `iface.show` спрашивает только интерфейс, чей
+    конфиг у core есть."""
+    from awgbot.core.iface.ops import AWG_DIR
+    from tests.corekit import File
     host = FakeHost()
+    host.files[f"{AWG_DIR}/awg0.conf"] = File(b"[Interface]\n", 0o600)
     host.on(("awg", "show"), Done(0, DUMP, ""))
     return host
 
@@ -330,3 +336,233 @@ def test_build_without_the_routing_unit_refuses_apply_as_not_deployed(tmp_path):
     built.restore()
     built.check()
     assert kernel.runs == 0 and not kernel.present, host.commands()
+
+
+# ── класс по юниту процесса: гость и процесс открытия резерва ────────────────
+# Гостевой экземпляр резерва (бот второй стороны пары в зоне), его резолвер и
+# процесс открытия резерва работают от root, как и агент. Различить их по uid
+# нельзя — только по юниту systemd процесса на том конце сокета. Цена ошибки:
+# код второй стороны пары, дотянувшийся до сокета, получает весь словарь
+# агента над ХОСТОМ — пир в VPN хоста, снятие чужих блокировок, перезапуск
+# интерфейса, перехват DNS.
+def _unit(name):
+    asked = []
+
+    def unit(pid):
+        asked.append(pid)
+        return name
+    unit.asked = asked
+    return unit
+
+
+@pytest.mark.parametrize("name", ["awg-bot-guest.service", "awg-bot-guest-dns.service", "awg-bot-rsvopen.service"])
+@pytest.mark.parametrize("agent_uid, uid", [(0, 0), (991, 991), (991, 0)], ids=["root-agent", "own-agent", "cli"])
+def test_a_process_of_a_foreign_unit_gets_no_class_whatever_its_uid(name, agent_uid, uid):
+    """Процесс юнита гостя, его резолвера или процесса открытия резерва класса
+    не получает — ни `agent`, ни `cli`, хоть uid у него тот же; спрошен юнит
+    именно его процесса."""
+    unit = _unit(name)
+    assert server.classify(agent_uid, unit=unit)(Cred(uid, 0, 4242)) is None, name
+    assert unit.asked == [4242], unit.asked
+
+
+@pytest.mark.parametrize("name", ["awg-bot.service", "awg-core.service", "session-3.scope", "cron.service", "", None],
+                         ids=["bot", "core", "session", "cron", "no-unit", "no-proc"])
+def test_any_other_unit_or_none_keeps_the_class_by_uid(name):
+    """Свой юнит, сеанс терминала, процесс без юнита и хост без /proc (`None`)
+    — класс по uid, как прежде: агент работает, терминал остаётся терминалом."""
+    assert server.classify(unit=_unit(name))(Cred(0, 0, 4242)) == "agent"
+    assert server.classify(agent_uid=991, unit=_unit(name))(Cred(0, 0, 4242)) == "cli"
+    assert server.classify(unit=_unit(name))(Cred(1000, 0, 4242)) is None
+
+
+@pytest.mark.parametrize("name", ["awg-bot-guest2.service", "awg-bot-guestX.service", "awg-bot-rsvopen-1.service"])
+def test_units_of_the_foreign_families_are_foreign_by_prefix(name):
+    """Чужие — семьи юнитов по началу имени (`awg-bot-guest…`,
+    `awg-bot-rsvopen…`): так в чужие попадают и резолвер гостя
+    (`awg-bot-guest-dns`), и юниты, которые появятся в этих семьях позже."""
+    assert server.classify(unit=_unit(name))(Cred(0, 0, 4242)) is None, name
+
+
+def test_without_a_pid_the_unit_is_not_asked():
+    """Ядро процесса не назвало (pid 0 — не Linux) — юнит не спрашивается,
+    класс по uid."""
+    def unit(pid):
+        raise AssertionError(f"юнит спрошен без процесса: {pid}")
+    assert server.classify(unit=unit)(Cred(0, 0)) == "agent"
+    assert server.classify(unit=unit)(Cred(0, 0, 0)) == "agent"
+
+
+def test_cred_carries_the_pid_and_defaults_to_zero():
+    assert Cred(0, 0).pid == 0 and Cred(0, 0, 77).pid == 77
+
+
+class _Proc:
+    """`/proc` процесса за `open` модуля: текст `cgroup` по номеру процесса,
+    исключение вместо текста, наличие `/proc/self`."""
+
+    def __init__(self, monkeypatch, files, *, proc=True):
+        self.files = files
+        monkeypatch.setattr(server, "open", self.open, raising=False)
+        real = os.path.isdir
+        monkeypatch.setattr(server.os.path, "isdir", lambda p: proc if p == "/proc/self" else real(p))
+
+    def open(self, path, *a, **kw):
+        import io
+        got = self.files.get(path, FileNotFoundError(2, "No such file or directory", path))
+        if isinstance(got, BaseException):
+            raise got
+        return io.StringIO(got)
+
+
+@pytest.mark.parametrize("text, want", [
+    ("0::/system.slice/awg-bot-guest.service\n", "awg-bot-guest.service"),
+    ("12:pids:/system.slice/awg-bot-rsvopen.service\n1:name=systemd:/system.slice/awg-bot-rsvopen.service\n"
+     "0::/system.slice/awg-bot-rsvopen.service\n", "awg-bot-rsvopen.service"),
+    ("12:cpuset:/\n0::/system.slice/awg-bot.service\n", "awg-bot.service"),
+    ("0::/user.slice/user-0.slice/session-3.scope\n", "session-3.scope"),
+    ("0::/init.scope\n", "init.scope"),
+    ("0::/\n", ""),
+    ("", ""),
+], ids=["v2", "v1-hybrid", "v1-root-first", "session", "init", "root-cgroup", "empty"])
+def test_unit_of_reads_the_unit_from_the_cgroup_of_the_process(monkeypatch, text, want):
+    _Proc(monkeypatch, {"/proc/4242/cgroup": text})
+    assert server.unit_of(4242) == want
+
+
+def test_a_nested_cgroup_inside_a_foreign_unit_is_still_that_unit(monkeypatch):
+    """Процесс гостя (root, а `/sys/fs/cgroup` его юниту не закрыт) может завести
+    себе вложенную группу внутри своего юнита и перейти в неё: путь тогда
+    кончается не именем юнита, а `…/awg-bot-guest.service/x`. Юнит процесса от
+    этого не меняется — второй рубеж не должен сниматься одной `mkdir`."""
+    _Proc(monkeypatch, {"/proc/4242/cgroup": "0::/system.slice/awg-bot-guest.service/payload\n"})
+    assert server.unit_of(4242) == "awg-bot-guest.service", server.unit_of(4242)
+    assert server.classify()(Cred(0, 0, 4242)) is None, "процесс гостя во вложенной группе получил класс агента"
+
+
+@pytest.mark.parametrize("inner", ["awg-bot.service", "x/awg-bot.service", "session-1.scope"])
+def test_a_nested_cgroup_named_like_another_unit_is_still_the_foreign_unit(monkeypatch, inner):
+    """Вложенную группу процесс гостя называет сам — и может назвать её
+    `awg-bot.service`. Юнит — первое от корня звено с именем службы, а не
+    последнее: иначе одна `mkdir` выдала бы гостю класс агента."""
+    _Proc(monkeypatch, {"/proc/4242/cgroup": f"0::/system.slice/awg-bot-guest.service/{inner}\n"})
+    assert server.unit_of(4242) == "awg-bot-guest.service", server.unit_of(4242)
+    assert server.classify()(Cred(0, 0, 4242)) is None, "процесс гостя во вложенной группе получил класс агента"
+
+
+@pytest.mark.parametrize("error", [PermissionError(13, "Permission denied"), OSError(5, "Input/output error")])
+def test_unreadable_cgroup_means_no_unit_seen(monkeypatch, error):
+    _Proc(monkeypatch, {"/proc/4242/cgroup": error})
+    assert server.unit_of(4242) == ""
+
+
+def test_a_gone_process_is_no_unit_and_a_host_without_proc_is_none(monkeypatch):
+    _Proc(monkeypatch, {})
+    assert server.unit_of(4242) == "", "процесса нет, а /proc есть — юнита не видно"
+    _Proc(monkeypatch, {}, proc=False)
+    assert server.unit_of(4242) is None, "хост без /proc — узнать негде"
+
+
+def test_foreign_units_name_the_real_guest_and_opening_units():
+    """Имена юнитов в перечне — те, что ставит поставка: юнит гостя и его
+    резолвера (`reserve-zone-setup.sh`), процесс открытия резерва
+    (`openproc.OPEN_UNIT`). Переименуй юнит, не поправив перечень, — второй
+    рубеж молча перестал бы работать."""
+    import re
+    from pathlib import Path
+    from awgbot.domain.services.reserve import openproc
+    script = (Path(server.__file__).resolve().parents[2] / "install" / "reserve-zone-setup.sh").read_text(
+        encoding="utf-8")
+    units = re.findall(r'^(?:UNIT|DNS_UNIT)="/etc/systemd/system/([a-z0-9-]+)\.service"$', script, re.M)
+    assert sorted(units) == ["awg-bot-guest", "awg-bot-guest-dns"], units
+    for name in (*units, openproc.OPEN_UNIT):
+        assert server.classify(unit=_unit(f"{name}.service"))(Cred(0, 0, 4242)) is None, name
+
+
+async def test_a_foreign_unit_process_is_turned_away_at_the_socket(monkeypatch):
+    """Сквозь настоящий сокет: процесс, чей юнит чужой (здесь — сам процесс
+    тестов, названный юнитом гостя), не получает ответа ни на одну операцию, и
+    хост не тронут; тот же процесс со своим юнитом — агент. Номер процесса на
+    том конце называет ядро только в Linux; на другой машине набора он
+    дописывается к тому, что ядро назвало."""
+    from awgbot.proto.transport import fds, local
+    if not sys.platform.startswith("linux"):
+        real = fds.peer_cred
+        monkeypatch.setattr(local, "peer_cred", lambda sock: (lambda c: c and Cred(c.uid, c.gid, os.getpid()))(
+            real(sock)))
+    from awgbot.core.iface.ops import AWG_DIR
+    from tests.corekit import File
+    host = _host()
+    host.files[f"{AWG_DIR}/awg0.conf"] = File(b"[Interface]\n", 0o600)   # show — только интерфейсу с конфигом
+    me = os.getpid()
+    for name, ok in (("awg-bot-guest.service", False), ("awg-bot.service", True)):
+        with sock_dir() as dd:
+            path = os.path.join(dd, "core.sock")
+            s = UnixServer(path, core_over(host).dispatcher, part="core",
+                           classify=server.classify(agent_uid=os.getuid(),
+                                                    unit=lambda pid, n=name: n if pid == me else ""),
+                           shares=server.SHARES)
+            await s.start()
+            c = SyncClient(path, part="agent", via="core")
+            try:
+                if ok:
+                    await asyncio.to_thread(c.call, "iface.show", {"iface": "awg0"})
+                else:
+                    with pytest.raises(RemoteError):
+                        await asyncio.to_thread(c.call, "iface.show", {"iface": "awg0"})
+            finally:
+                c.close()
+                await asyncio.wait_for(s.close(), 10)
+    assert host.commands() == [("awg", "show", "awg0", "dump")], "процесс чужого юнита дошёл до хоста"
+
+
+# ── старт до сокета и после него ────────────────────────────────────────────
+def test_restore_before_the_socket_neither_sweeps_nor_runs_the_generator_and_settle_does(tmp_path):
+    """`Core.restore` (до открытия сокета) ставит только принятое: ни уборки
+    прежних правил iptables (на хосте с сотнями прежних блокировок это минуты),
+    ни генератора перехвата DNS (до минуты) — бот ждёт сокет секунды, и шаги его
+    старта отказывали бы. Обе вещи делает `Core.settle` — сразу после сокета."""
+    from tests.corekit import DNS_SCRIPT, SCRIPTS, DnsKernel, Kernel
+    first = FakeHost()
+    Kernel(first)
+    ip = InProc(core_over(first, str(tmp_path)).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    ip.call("fw.drop_put", {"addrs": ["10.8.1.7"], "gen": 1})
+    host = FakeHost(scripts=(SCRIPTS,))
+    blocks = Kernel(host, legacy=("10.8.1.7", "10.8.1.9"))
+    dns = DnsKernel(host, deployed=True)
+    built = core_over(host, str(tmp_path), scripts=SCRIPTS)
+    built.restore()
+    assert blocks.set == ["10.8.1.7"], "принятый список не встал до сокета"
+    assert blocks.legacy() == ["10.8.1.7", "10.8.1.9"], "уборка прежних правил пошла до сокета"
+    assert DNS_SCRIPT not in host.commands() and dns.runs == 0, "генератор перехвата пошёл до сокета"
+    built.settle()
+    assert blocks.legacy() == [], "settle не убрал прежние правила"
+    assert dns.present and dns.runs == 1, "settle не поставил таблицу перехвата"
+
+
+def test_a_failed_sweep_after_the_socket_still_puts_the_dns_table_and_the_next_command_sweeps(tmp_path):
+    """Уборка прежних правил после сокета не прошла (замок xtables занят) —
+    таблица перехвата всё равно ставится, а прежние правила снимает следующая
+    команда блокировок: принятый список уже стоит набором, так что прежние
+    правила до тех пор ничего не решают."""
+    from tests.corekit import IPT_LIST, SCRIPTS, DnsKernel, Kernel
+    first = FakeHost()
+    Kernel(first)
+    ip = InProc(core_over(first, str(tmp_path)).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    ip.call("fw.drop_put", {"addrs": ["10.8.1.7"], "gen": 1})
+    host = FakeHost(scripts=(SCRIPTS,))
+    blocks = Kernel(host, legacy=("10.8.1.7",))
+    dns = DnsKernel(host, deployed=True)
+    host.on(IPT_LIST, Done(4, "", "Another app is currently holding the xtables lock"))
+    built = core_over(host, str(tmp_path), scripts=SCRIPTS)
+    built.restore()
+    built.settle()
+    assert dns.present and dns.runs == 1, "отказ уборки отменил постановку перехвата"
+    assert blocks.legacy() == ["10.8.1.7"]
+    host.on(IPT_LIST, blocks.ipt_list)
+    ip = InProc(built.dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    ip.call("fw.drop_put", {"addrs": ["10.8.1.7", "10.8.1.8"], "gen": 2})
+    assert blocks.legacy() == [], "уборка не повторилась со следующей командой"

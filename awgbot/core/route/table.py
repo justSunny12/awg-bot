@@ -62,6 +62,12 @@ def is_link(text: str) -> bool:
     return _LINK.fullmatch(text) is not None
 
 
+def _must_name(name: str) -> None:
+    """Образ не принимает имя не по форме, кто бы его ни правил: имя идёт в текст правил."""
+    if not is_name(name):
+        raise ValueError(f"имя набора не по форме: {name!r}")
+
+
 def _addrs(items: Sequence[str]) -> tuple[str, ...]:
     return tuple(str(a) for a in sorted({ipaddress.IPv4Address(a) for a in items}))
 
@@ -82,11 +88,13 @@ class Image:
 
     # ── правки: новый образ или тот же, если менять нечего ────────────────────
     def with_dst(self, name: str) -> "Image":
+        _must_name(name)
         if name in self.dst:
             return self
         return replace(self, dst=tuple(sorted({*self.dst, name})), src={k: v for k, v in self.src.items() if k != name})
 
     def with_src(self, name: str, addrs: Sequence[str]) -> "Image":
+        _must_name(name)
         members = _addrs(addrs)
         if self.src.get(name) == members and name not in self.dst:
             return self
@@ -99,6 +107,11 @@ class Image:
                        src={k: v for k, v in self.src.items() if k != name})
 
     def with_rules(self, rules: Sequence[tuple[str, str]], mark: int) -> "Image":
+        for pair in rules:
+            for name in pair:
+                _must_name(name)
+        if not 1 <= int(mark) <= 0x7FFFFFFF:
+            raise ValueError(f"метка не по форме: {mark!r}")
         wanted = tuple(dict.fromkeys((s, d) for s, d in rules))
         return self if (wanted, mark) == (self.rules, self.mark) else replace(self, rules=wanted, mark=mark)
 
@@ -107,6 +120,8 @@ class Image:
         return self if wanted == self.hooks else replace(self, hooks=wanted)
 
     def with_clamp(self, link: str) -> "Image":
+        if not is_link(link):
+            raise ValueError(f"имя линка не по форме: {link!r}")
         return self if link in self.clamps else replace(self, clamps=tuple(sorted({*self.clamps, link})))
 
     # ── что с образом не так ─────────────────────────────────────────────────
@@ -150,7 +165,16 @@ class Image:
 
 def render(image: Image, have: Collection[str] = ()) -> str:
     """Текст для `nft -f -`: привести таблицу к образу. `have` — наборы, что
-    стоят в таблице сейчас: лишние удаляются."""
+    стоят в таблице сейчас: лишние удаляются.
+
+    Форма проверяется и здесь, у самого текста: имя набора или линка не по
+    форме стало бы в нём командой, каким бы путём образ ни собрали (у гостя
+    образ строит не core, и кодека провода перед ним нет)."""
+    for name in (*image.dst, *image.src, *(n for pair in image.rules for n in pair)):
+        if not is_name(name):
+            raise ValueError("образ транзита не по форме: имена")
+    if not all(is_link(link) for link in image.clamps):
+        raise ValueError("образ транзита не по форме: линки")
     lines = [f"add table {_T}"]
     for name in sorted(image.dst):
         lines.append(f"add set {_T} {name} {{ type ipv4_addr; }}")

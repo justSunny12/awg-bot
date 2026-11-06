@@ -147,7 +147,7 @@ def test_the_lists_dnsmasq_restart_keeps_its_ceiling_and_its_reason(monkeypatch,
     from awgbot.infra.routing import RoutingError, feeds
     seen = _host(monkeypatch, {("systemctl", "restart"): (1, b"", b"Job for dnsmasq.service failed")})
     with pytest.raises(RoutingError, match="^Не перезапустить dnsmasq: Job for dnsmasq.service failed$"):
-        feeds.write_dnsmasq_conf("ipset=/x/awg\n", str(tmp_path / "lists.conf"))
+        feeds.write_dnsmasq_conf("nftset=/x.ru/4#inet#awg_route#vpn_all\n", str(tmp_path / "lists.conf"))
     assert (["systemctl", "restart", config.ROUTING_DNSMASQ_SERVICE], 30) in seen
 
 

@@ -558,9 +558,11 @@ def test_an_update_switches_by_link_and_rolls_back_to_the_old_directory(script, 
     assert left == [(inst / "venv").resolve()], left
 
 
-def test_post_update_rescue_brings_back_the_old_code_and_environment(script, tmp_path):
-    """Отказ во второй половине: прежний код из .prev-code и прежнее
-    окружение — на место, сервис поднят."""
+def _rescue(script, tmp_path, before: str):
+    """Настоящая post_update_rescue после команды `before` (её код — код ловушки):
+    прежний код в .prev-code, прежнее окружение в .venvs/.prev; systemctl,
+    core_stop и core_state_to_legacy пишут журнал с отметкой, чей код лежит
+    в каталоге установки в момент вызова."""
     import subprocess
     inst = tmp_path / "opt"; inst.mkdir()
     old_env = inst / ".venvs" / "A"; old_env.mkdir(parents=True)
@@ -571,21 +573,46 @@ def test_post_update_rescue_brings_back_the_old_code_and_environment(script, tmp
     (prev / "awgbot").mkdir(); (prev / "awgbot" / "__main__.py").write_text("# old\n", encoding="utf-8")
     (inst / "awg-bot.sh").write_text("new", encoding="utf-8")
     log = tmp_path / "log"
+    whose = f'[$(cat "{inst}/awg-bot.sh")]'
     prog = "\n".join([
         f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; AWG_UPDATE_PREV="{prev}"',
-        'ENV_FILE=/x; CONF_DIR=/x; DATA_DIR=/x',
+        'ENV_FILE=/x; CONF_DIR=/x; DATA_DIR=/x; CORE_MARK="awgbot/core/main.py"',
         'warn() { echo "WARN $*"; }',
-        f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
+        f'systemctl() {{ echo "systemctl $* {whose}" >> "{log}"; }}',
+        f'core_stop() {{ echo "core_stop {whose}" >> "{log}"; }}',
+        f'core_state_to_legacy() {{ echo "core_state_to_legacy {whose}" >> "{log}"; }}',
         _extract_func(script, "venv_rollback"), _extract_func(script, "restore_prev_code"),
         _extract_func(script, "post_update_rescue"),
-        "false; post_update_rescue",
+        f"{before}; post_update_rescue",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=10,
                        env={"PATH": "/usr/bin:/bin"})
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return r, inst, prev, old_env, calls
+
+
+def test_post_update_rescue_brings_back_the_old_code_and_environment(script, tmp_path):
+    """Отказ во второй половине: прежний код из .prev-code и прежнее
+    окружение — на место, сервис поднят. Сбой мог случиться и после запуска
+    сервиса (последние шаги второй половины): бот и core останавливаются ДО
+    смены кода, а состояние core возвращается в прежний вид уже на прежнем
+    коде. Иначе живой core поставил бы свои таблицы заново поверх откаченного
+    кода (его образ в памяти), а бот работал бы новым кодом поверх прежнего."""
+    r, inst, prev, old_env, calls = _rescue(script, tmp_path, "false")
     assert "возвращаю прежнюю версию" in r.stdout, r.stdout + r.stderr
     assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "old" and not prev.exists()
     assert (inst / "venv").resolve() == old_env.resolve(), "окружение не вернулось"
-    assert log.read_text(encoding="utf-8").strip() == "systemctl start awg-bot"
+    assert calls == ["systemctl stop awg-bot [new]", "core_stop [new]", "core_state_to_legacy [old]",
+                     "systemctl start awg-bot [old]"], \
+        f"порядок ловушки: стоп бота и core на новом коде, возврат состояния на прежнем, старт: {calls}"
+
+
+def test_post_update_rescue_after_a_clean_second_half_touches_nothing(script, tmp_path):
+    """Вторая половина прошла (код 0) — ловушка ничего не останавливает и код
+    не трогает: иначе каждое удачное обновление роняло бы core и бота."""
+    r, inst, prev, _, calls = _rescue(script, tmp_path, "true")
+    assert calls == [], f"ловушка тронула службы после удачного обновления: {calls}"
+    assert (inst / "awg-bot.sh").read_text(encoding="utf-8") == "new" and prev.exists()
 
 
 # ── откат ниже 3.3.0: таблица адресов в туннеле ──────────────────────────────

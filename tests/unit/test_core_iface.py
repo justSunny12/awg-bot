@@ -146,6 +146,7 @@ def test_show_runs_exactly_one_awg_command_with_short_deadline(core):
     """Ровно одна команда `awg show <имя> dump` — без ввода, без своего
     окружения, со сроком меньше класса чтения; файлов модуль не трогает."""
     host, _, stub = core
+    _with_conf(host)
     host.on(("awg", "show"), Done(0, _out(_full(_key(1))), ""))
     stub.show("awg0")
     assert host.commands() == [("awg", "show", "awg0", "dump")], host.commands()
@@ -154,11 +155,12 @@ def test_show_runs_exactly_one_awg_command_with_short_deadline(core):
     assert 0 < ev.timeout < timeouts.CLASS_MS["read"] / 1000, \
         f"срок программы {ev.timeout} с — не меньше класса чтения: отказ не успеет уйти ответом"
     assert ev.timeout == READ_S
-    assert host.kinds() == ["run"] and host.files == {}, "модуль чтения изменил файлы хоста"
+    assert host.kinds() == ["run"], "модуль чтения изменил файлы хоста"
 
 
 def test_show_through_the_wire_returns_typed_peers(core):
     host, _, stub = core
+    _with_conf(host)
     host.on(("awg", "show"), Done(0, _out(_full(_key(1), allowed="10.8.1.2/32,10.8.1.3/32"), _short(_key(2))), ""))
     got = stub.show("awg0")
     assert type(got) is tuple and all(type(p) is PeerState for p in got), got
@@ -172,6 +174,7 @@ def test_show_through_the_wire_returns_typed_peers(core):
 def test_shared_key_is_not_on_the_wire(core):
     """Общий ключ не попадает ни в ответ клиенту, ни в строку провода."""
     host, _, stub = core
+    _with_conf(host)
     host.on(("awg", "show"), Done(0, _out(_full(_key(1)), _short(_key(2))), ""))
     assert PSK not in repr(stub.show("awg0"))
     d = core_over(host).dispatcher
@@ -199,6 +202,7 @@ def test_bad_interface_name_never_reaches_the_host(core, name):
 
 def test_program_failure_reaches_the_client_with_code_and_tail(core):
     host, _, stub = core
+    _with_conf(host, "awg9")
     host.on(("awg", "show"), Done(1, "", "Unable to access interface: No such device"))
     with pytest.raises(RemoteError) as ei:
         stub.show("awg9")
@@ -209,6 +213,7 @@ def test_program_failure_reaches_the_client_with_code_and_tail(core):
 
 def test_program_timeout_reaches_the_client_as_failed(core):
     host, _, stub = core
+    _with_conf(host)
     host.on(("awg", "show"), ApiError("failed", {"cmd": "awg", "why": "timeout", "tail": ""}))
     with pytest.raises(RemoteError) as ei:
         stub.show("awg0")
@@ -217,6 +222,7 @@ def test_program_timeout_reaches_the_client_as_failed(core):
 
 def test_missing_program_is_unavailable(core):
     host, _, stub = core
+    _with_conf(host)
     host.on(("awg", "show"), ApiError("unavailable", {"cmd": "awg"}))
     with pytest.raises(RemoteError) as ei:
         stub.show("awg0")
@@ -228,6 +234,7 @@ def test_malformed_peer_key_from_the_kernel_is_internal_not_garbage(core, pub):
     """Ключ пира не по форме в выводе ядра — `internal{why: result_signature}`,
     а не мусор, который агент записал бы как ключ устройства."""
     host, _, stub = core
+    _with_conf(host)
     host.on(("awg", "show"), Done(0, _out(_full(pub)), ""))
     with pytest.raises(RemoteError) as ei:
         stub.show("awg0")
@@ -237,6 +244,7 @@ def test_malformed_peer_key_from_the_kernel_is_internal_not_garbage(core, pub):
 def test_thousand_peers_parse_and_fit_one_wire_line(core):
     """Тысяча пиров — разбирается и укладывается в строку провода."""
     host, _, stub = core
+    _with_conf(host)
     lines = [_full(_key(i + 1), endpoint=f"203.0.113.{i % 250 + 1}:{40000 + i}",
                    allowed=f"10.8.{i // 250}.{i % 250 + 1}/32", rx=str(i * 1000), tx=str(i * 7))
              for i in range(1000)]
@@ -254,3 +262,65 @@ def _raw_show(host):
     d.handle(s, Request("hello", hello.request_params("agent"), Meta(), 0))
     return d.handle(s, Request("iface.show", {"iface": "awg0"}, Meta(), 1))
 
+
+
+# ── вывод `awg show dump` несёт ключи: в отказ он не идёт ────────────────────
+# Первая строка вывода — закрытый ключ интерфейса, у пиров — общие ключи. Отказ
+# уходит клиенту, в его журнал и дальше в чат администратора: ключ в нём — сервер,
+# за который выдаёт себя любой.
+PRIV = _key(9000)                                     # первое поле строки интерфейса в выводе
+
+
+def _with_conf(host, iface="awg0"):
+    """Конфиг интерфейса на хосте: `show` спрашивает только интерфейс, чей
+    конфиг у core есть."""
+    from awgbot.core.iface.ops import AWG_DIR
+    from tests.corekit import File
+    host.files[f"{AWG_DIR}/{iface}.conf"] = File(b"[Interface]\n", 0o600)
+
+
+def test_show_failure_with_the_dump_on_stdout_carries_no_key(core):
+    """Программа напечатала дамп и вернула не 0 с пустым потоком ошибок —
+    прежде хвостом отказа становился обычный вывод, то есть закрытый ключ."""
+    host, _, stub = core
+    _with_conf(host)
+    host.on(("awg", "show"), Done(1, _out(_full(_key(1))), ""))
+    with pytest.raises(RemoteError) as ei:
+        stub.show("awg0")
+    text = repr(ei.value.data) + str(ei.value)
+    assert PRIV not in text and PSK not in text, f"ключ в отказе: {ei.value.data!r}"
+    assert ei.value.name == "failed" and ei.value.data.get("cmd") == "awg" and ei.value.data.get("code") == 1, \
+        ei.value
+
+
+def test_show_failure_with_a_key_in_stderr_is_scrubbed(core):
+    host, _, stub = core
+    _with_conf(host)
+    host.on(("awg", "show"), Done(1, "", f"Line unrecognized: `{PRIV}'"))
+    with pytest.raises(RemoteError) as ei:
+        stub.show("awg0")
+    assert PRIV not in repr(ei.value.data), ei.value.data
+    assert ei.value.data.get("tail") == "Line unrecognized: `<key>'", ei.value.data
+
+
+def test_show_timeout_with_the_dump_in_the_host_tail_carries_no_tail(core):
+    """Хвост собрал сам хост (программа не уложилась в срок) — обычный вывод,
+    обрезанный где придётся: в отказ он не идёт вовсе."""
+    host, _, stub = core
+    _with_conf(host)
+    host.on(("awg", "show"), ApiError("failed", {"cmd": "awg", "why": "timeout", "tail": _out(_full(_key(1)))}))
+    with pytest.raises(RemoteError) as ei:
+        stub.show("awg0")
+    assert ei.value.data == {"cmd": "awg", "why": "timeout"}, ei.value.data
+
+
+@pytest.mark.parametrize("name", ["all", "interfaces", "awg9"])
+def test_show_of_an_interface_without_a_config_never_reaches_the_program(core, name):
+    """`all` и `interfaces` по форме — имена интерфейса, а `awg show` они
+    значат «все интерфейсы хоста» вместе с их закрытыми ключами. Интерфейс без
+    конфига у core — `invalid{iface: unknown}`, и программа не зовётся."""
+    host, _, stub = core
+    with pytest.raises(RemoteError) as ei:
+        stub.show(name)
+    assert (ei.value.name, ei.value.data) == ("invalid", {"path": "iface", "why": "unknown"}), ei.value
+    assert host.commands() == [], host.commands()

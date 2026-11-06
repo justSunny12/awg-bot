@@ -178,8 +178,8 @@ def voter(a: argparse.Namespace) -> None:
 # ── пиры-зонды и второй адрес на интерфейсе AWG основы ──────────────────────
 
 def awg0(a: argparse.Namespace) -> None:
-    """Тем же кодом, что основа (`infra/awg` add_peer и ensure_second_address): пиры-зонды
-    в конфиг и на живой интерфейс, второй адрес ответчика отдельной строкой Address."""
+    """Тем же кодом, что основа (`infra/awg` ensure_second_address и add_peer): второй адрес
+    ответчика отдельной строкой Address, затем пиры-зонды в конфиг и на живой интерфейс."""
     from awgbot.common import config
     from awgbot.infra import awg
     conf = Path(a.conf)
@@ -188,10 +188,12 @@ def awg0(a: argparse.Namespace) -> None:
     config.CONF_PATH = str(conf)
     from tests.lab import labcore
     labcore.install(conf.parent / ".lab-core")       # core узла — над тем же каталогом конфигов
+    # порядок — как у основы: сначала адрес ответчика, потом пиры-зонды (их адреса лежат в его
+    # сети, а core кладёт пиру только адрес из сетей самого интерфейса)
+    awg.ensure_second_address(a.resp, iface=conf.stem)
     for spec in a.peer or []:
         pub, psk, addr = spec.split(",")
         awg.add_peer(pub, psk, addr, iface=conf.stem)
-    awg.ensure_second_address(a.resp, iface=conf.stem)
     print("ok")
 
 

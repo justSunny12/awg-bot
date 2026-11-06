@@ -91,5 +91,5 @@ def test_a_rejected_conf_returns_the_old_file_and_names_the_reason(tmp_path, mon
     path.write_text("old\n", encoding="utf-8")
     d = _Dnsmasq(monkeypatch, code=1)
     with pytest.raises(RoutingError, match="bad line 3"):
-        feeds.write_dnsmasq_conf("broken\n", str(path))
+        feeds.write_dnsmasq_conf("nftset=/x.ru/4#inet#awg_route#vpn_all\n", str(path))   # по форме, но резолвер отверг
     assert path.read_text(encoding="utf-8") == "old\n" and d.restarts == 0

@@ -340,7 +340,7 @@ def test_generation_bump_raises_a_second_interface(bot_sh):
     новых параметрах, и переезд ждёт админа в UI."""
     body = bot_sh.split("ensure_awg_generation() {", 1)[1].split("\n}\n", 1)[0]
     assert 'yaml_get "$app" role' in body and "gateway" in body, "у шлюза пользователей нет"
-    assert '[[ "$want" -gt "$applied" ]] || return 0' in body
+    assert '(( want > applied )) || return 0' in body
     assert "awg-server-init.sh" in body
     assert 'yaml_set_soft "$app" migration_interface' in body
     assert 'yaml_set_soft "$app" migration_subnet_prefix' in body

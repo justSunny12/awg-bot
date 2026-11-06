@@ -191,7 +191,7 @@ class ReserveC9Mixin:
             conn.execute("INSERT INTO server_state (key, value) VALUES ('rsv_c9', ?) "
                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(cur, ensure_ascii=False),))
         try:
-            rpt = self.db.jrn_rebase(evs, before_commit=mark)
+            rpt = self.db.jrn_rebase(evs, before_commit=mark, sender=not getattr(self, "guest", False))   # правки второй стороны
         except Exception as ex:                                # noqa: BLE001
             log.error("резерв: правки бота на «%s» не перенесены: %s", self.reserve_peer_name(), ex)
             return []

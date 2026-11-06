@@ -306,6 +306,46 @@ def test_remove_legacy_ssh_gate_is_a_noop_when_clean(monkeypatch):
     assert awg.remove_legacy_ssh_gate() is False
 
 
+def test_remove_legacy_ssh_gate_loses_no_peer_added_meanwhile(monkeypatch):
+    """Снятие прежних ворот переписывает конфиг интерфейса целиком, а пиров в
+    тот же файл добавляет правка пиров (под общим замком правки). Пир,
+    добавленный между чтением конфига и записью, обязан уцелеть: иначе
+    устройство получило конфиг, а пира на сервере нет. Здесь правка пира идёт
+    своим потоком ровно в тот момент, когда снятие прочитало файл; честный
+    порядок — она ждёт замка, пока снятие не допишет, и пишет поверх."""
+    import threading
+    monkeypatch.setattr(config, "AWG_INTERFACE", "awg1")
+    monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
+    path = f"{config.AWG_DIR}/awg1.conf"
+    files = {path: ("[Interface]\nAddress = 10.9.1.0/24\n"
+                    "PostUp = iptables -N AWGBOT_SSH 2>/dev/null || true; iptables -A AWGBOT_SSH -j DROP; true\n"
+                    "\n[Peer]\nPublicKey = OLD\nAllowedIPs = 10.9.1.2/32\n")}
+    adder = []
+
+    def add_peer():                                   # правка пира — тем же замком, что у прежнего слоя
+        with awg.mutation_lock:
+            files[path] += "\n[Peer]\nPublicKey = NEW\nAllowedIPs = 10.9.1.3/32\n"
+
+    def read_file(p):
+        text = files[p]
+        if not adder:
+            t = threading.Thread(target=add_peer, daemon=True)
+            adder.append(t)
+            t.start()
+            t.join(0.3)                               # пустили правку; с замком она будет ждать снятия
+        return text
+
+    monkeypatch.setattr(awg, "read_file", read_file)
+    monkeypatch.setattr(awg, "write_file", lambda p, c: files.__setitem__(p, c))
+    monkeypatch.setattr(awg, "_backup_conf", lambda iface=None: None)
+    monkeypatch.setattr(awg, "_exec", lambda a, check=True, **k: subprocess.CompletedProcess(a, 1, b"", b""))
+    assert awg.remove_legacy_ssh_gate() is True
+    adder[0].join(5)
+    assert not adder[0].is_alive(), "правка пира повисла"
+    assert "AWGBOT_SSH" not in files[path], files[path]
+    assert "PublicKey = NEW" in files[path], f"пир, добавленный во время снятия ворот, потерян:\n{files[path]}"
+
+
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
 def test_cli_parse_entries_normalizes_and_dedupes():

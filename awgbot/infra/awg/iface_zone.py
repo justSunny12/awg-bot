@@ -102,9 +102,8 @@ def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict
 
     # Один exec на оба файла (вместо двух cat). PSK общий на сервер, а не на
     # интерфейс: пиры создаёт бот, и ключ у них один.
-    script = (f'cat "{path}"; printf \'%s\' \'{_SEP}\'; '
-              f'cat "{config.PSK_PATH}"')
-    out = pkg._exec_sh(script).stdout.decode(errors="replace")
+    script = 'cat "$1"; printf \'%s\' "$2"; cat "$3"'
+    out = pkg._exec_sh(script, str(path), _SEP, str(config.PSK_PATH)).stdout.decode(errors="replace")
     parts = out.split(_SEP)
     if len(parts) != 2:
         raise AwgError("Не удалось прочитать серверные параметры (формат ответа)")

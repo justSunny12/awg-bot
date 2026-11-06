@@ -77,7 +77,9 @@ ns_ensure() {
 }
 
 resp_set() {   # /32 ответчиков всех стоящих конфигов — набор resp4
-    for f in "$CONF_DIR"/*.conf; do [ -f "$f" ] || continue; conf_val "$f" AllowedIPs; done | sed '/^$/d' | sort -u | tr '\n' ' '
+    # в текст таблицы — только адрес/длина: конфиги лежат в каталоге данных
+    for f in "$CONF_DIR"/*.conf; do [ -f "$f" ] || continue; conf_val "$f" AllowedIPs; done \
+        | grep -E '^[0-9]+(\.[0-9]+)+(/[0-9]+)?$' | sort -u | tr '\n' ' '
 }
 
 port_set() {   # порты ответчиков стоящих конфигов (QUO_PORT каждого --up, файл <имя>.port) и текущий

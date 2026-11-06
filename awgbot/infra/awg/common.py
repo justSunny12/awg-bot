@@ -68,8 +68,10 @@ def refused(what: str, e: Exception) -> AwgError:
     return AwgError(text)
 
 
-_RE_PUBKEY = re.compile(r"^[A-Za-z0-9+/]{43}=$")          # base64 32 байта
-_RE_IP = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+# `\Z`, а не `$`: `$` пропускает перевод строки в конце, и он ушёл бы строкой в конфиг;
+# `[0-9]`, а не `\d`: тот принимает цифры любых письменностей
+_RE_PUBKEY = re.compile(r"^[A-Za-z0-9+/]{43}=\Z")         # base64 32 байта
+_RE_IP = re.compile(r"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}\Z")
 
 
 def _validate_key(key: str) -> str:

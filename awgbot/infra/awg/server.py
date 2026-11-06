@@ -13,7 +13,7 @@ from awgbot.infra import coreclient
 from awgbot.proto.errors import RemoteError
 
 from . import iface_zone as zone
-from .common import refused
+from .common import AwgError, log, refused
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -48,7 +48,15 @@ def awg_responding() -> bool:
     try:
         coreclient.iface().show(config.AWG_INTERFACE)
         return True
-    except RemoteError:
+    except RemoteError as e:
+        if e.name not in ("unavailable", "timeout", "busy") or e.data.get("cmd"):
+            return False                          # core на месте, а интерфейс не отвечает
+    # core недоступен или занят — это не «сервер AWG лежит»: интерфейс спрашиваем сами, чтобы
+    # не поднимать ложную тревогу о простое при работающем VPN
+    log.warning("состояние AWG: core недоступен — проверяю интерфейс напрямую")
+    try:
+        return pkg._exec(["ip", "link", "show", config.AWG_INTERFACE], check=False).returncode == 0
+    except AwgError:
         return False
 
 

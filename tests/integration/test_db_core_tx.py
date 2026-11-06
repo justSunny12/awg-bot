@@ -93,7 +93,7 @@ def test_raw_write_in_a_transaction_refreshes_migration_visibility(db, mig_cfg):
 def test_journal_apply_commit_refreshes_migration_visibility(db, mig_cfg, monkeypatch):
     from awgbot.util.rsvjrn import apply as _apply
 
-    def fake_apply(conn, events):                           # коммит мимо _tx, как у применителя
+    def fake_apply(conn, events, **kw):                     # коммит мимо _tx, как у применителя (и отправитель — sender)
         _put(conn, MIGRATION_STATE_KEY, MIGRATION_RUNNING)
         conn.commit()
 

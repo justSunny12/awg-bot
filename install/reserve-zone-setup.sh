@@ -56,6 +56,21 @@
 # уже смонтированный tmpfs перемонтируется этим размером, без значения — не трогается),
 # RF_TABLE (таблица РФ-доступа хоста для трафика из awggr-h; 100 —
 # умолчание routing.table, обёртка его не передаёт); --serve — WEBHOOK_PORT; --relay — RELAY_TO (адрес:порт основы).
+# Форма значений проверяется до любых действий: подсети зоны (ZONE_CIDR,
+# ZONE_RF_CIDR, ZONE_TG_CIDR — a.b.c.d/n), TG_TABLE и RF_TABLE (числа), RSV_ZONE
+# (имя: буквы, цифры, «_.-», до 15 знаков), каталоги (RSV_RUN, RSV_VAR,
+# RSV_STATE_DIR, RSV_LINKS_DIR, INSTALL_DIR — абсолютные, не короче двух
+# уровней, без «..»); при --take — GUEST_IF (имя), GUEST_ADDR (cidr),
+# GUEST_PROBE_ADDR и GUEST_PROBE_NET. Не по форме — отказ («ОШИБКА: …», код 1), ничего
+# не меняется. Элементы списков (GUEST_ADMIN, GUEST_EXTRA, адреса из конфигов
+# сторон линков и из state.json) не по форме пропускаются — в таблицу зоны и в
+# команды идут только адреса, подсети и имена.
+#
+# Песочница юнитов зоны: гость и резолвер зоны не видят /run/awg-core (сокет
+# core хоста — гость к нему не ходит, у него своё пространство) и не пишут в
+# контрольные группы (ProtectControlGroups). Блокировки гостя — таблица
+# inet awg_bot_drop в пространстве зоны; её ставит сам гость, скрипт её не
+# пишет (снимается вместе с пространством).
 #
 # Таблица nft зоны — inet awg_guest (input/forward с политикой drop, цепочка
 # zone_post — наружу через veth: подсети клонов NETMAP 1:1 на блоки ZONE_POOL,
@@ -220,6 +235,31 @@ PY="$INSTALL_DIR/venv/bin/python"; [ -x "$PY" ] || PY="$(command -v python3 2>/d
 need_root() { [ "$(id -u)" -eq 0 ] || die "нужен root"; }
 nsx() { ip netns exec "$ZONE" "$@"; }
 
+# Форма значений — до любых действий. Они приходят из окружения (бот: настройки
+# резерва, часть VPN второго сервера), из конфигов сторон линков и из состояния
+# зоны, а идут в арифметику, в текст таблицы nftables и в пути: bash вычисляет
+# значение в арифметике как выражение (подстановка команды в нём исполнилась
+# бы), а в тексте таблицы «;» или «}» стали бы правилом. Не по форме — отказ
+# (окружение) или пропуск (элемент списка), но не исправление.
+is_addr4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+is_cidr4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ ]]; }
+is_name()  { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]]; }
+is_dir()   { [[ "$1" =~ ^(/[A-Za-z0-9._+@-]+){2,}$ && ! "$1" =~ (^|/)\.\.?(/|$) ]]; }
+only4() {       # only4 "список" — адреса и подсети IPv4 из списка, прочее отброшено
+    local -a items; local t out=""
+    read -ra items <<<"${1:-}" || true
+    for t in ${items[@]+"${items[@]}"}; do is_addr4 "$t" || is_cidr4 "$t" || continue; out="$out $t"; done
+    printf '%s' "${out# }"
+}
+for _v in "$ZONE_CIDR" "$ZONE_RF_CIDR" "$ZONE_TG_CIDR"; do
+    is_cidr4 "$_v" || die "подсеть зоны не по форме (reserve.zone_cidr, zone_rf_cidr, zone_tg_cidr)"
+done
+[[ "$TG_TABLE" =~ ^[0-9]{1,10}$ && "$RF_TABLE" =~ ^[0-9]{1,10}$ ]] || die "номер таблицы маршрутов не число (TG_TABLE, RF_TABLE)"
+is_name "$ZONE" || die "имя зоны не по форме (RSV_ZONE)"
+for _v in "$RUN" "$VAR" "$STATE_DIR" "$LINKS_DIR" "$INSTALL_DIR"; do
+    is_dir "$_v" || die "каталог не по форме: $_v"
+done
+
 cidr_host() {   # cidr_host CIDR N — N-й адрес /30 (1 или 2)
     local base="${1%/*}" last; last="${base##*.}"; printf '%s.%s' "${base%.*}" "$(( last + $2 ))"
 }
@@ -332,7 +372,7 @@ link_nets() {   # адреса шлюзовых сторон линков (/32):
     for f in "$LINKS_DIR"/*.conf; do
         [ -f "$f" ] || continue
         addr="$(awk -F'[ =]+' '/^Address/{print $2; exit}' "$f")"; addr="${addr%/*}"
-        case "$addr" in *.*.*.*) ;; *) continue ;; esac
+        is_addr4 "$addr" || continue                 # до арифметики ниже
         base="${addr%.*}"; last="${addr##*.}"
         printf '%s.%s/32 ' "$base" "$(( last - last % 4 + 2 ))"
     done
@@ -360,6 +400,17 @@ zone_nft_load() {   # таблица зоны: вход — только кан�
     local tgsrc=""; if nsx ip link show "$XN" >/dev/null 2>&1; then set -- $(link_nets); [ $# -gt 0 ] && tgsrc="{ $(printf '%s, ' "$@" | sed 's/, $//') }"; fi
     local paddr pnet pport; paddr="$(state_get probe_addr)"; pnet="$(state_get probe_net)"; pport="$(state_get probe_port)"
     case "$pport" in ''|*[!0-9]*) pport=8789 ;; esac
+    # всё, что идёт в текст таблицы, — по форме: состояние и окружение называли не мы
+    case "$chan" in ''|*[!0-9]*) chan=8787 ;; esac
+    is_cidr4 "$paddr" || is_addr4 "$paddr" || paddr=""
+    is_cidr4 "$pnet" || pnet=""
+    local -a _raw; local _t _ok=""
+    read -ra _raw <<<"$ifaces" || true
+    for _t in ${_raw[@]+"${_raw[@]}"}; do is_name "$_t" && _ok="$_ok $_t"; done
+    ifaces="${_ok# }"; iface="${ifaces%% *}"; _ok=""
+    read -ra _raw <<<"$nm" || true
+    for _t in ${_raw[@]+"${_raw[@]}"}; do is_cidr4 "${_t%%=*}" && is_cidr4 "${_t#*=}" && _ok="$_ok $_t"; done
+    nm="${_ok# }"
     # «iface» — первый интерфейс (его правила именные), «ifset» — все клоны одним набором nft
     local ifset=""; [ -n "$ifaces" ] && ifset="{ $(printf '"%s", ' $ifaces | sed 's/, $//') }"
     whp="$(state_get webhook_port 2>/dev/null)"; case "$whp" in ''|*[!0-9]*) whp="" ;; esac
@@ -412,7 +463,7 @@ EOF
     # адреса админа основы (устройство ↔ устройство в зоне) — из состояния: таблица
     # рисуется заново при --serve и повторном --shell, набор не должен пустеть
     local a
-    for a in $(state_get admin); do nsx nft add element inet awg_guest admin4 "{ $a }" 2>/dev/null || true; done
+    for a in $(only4 "$(state_get admin)"); do nsx nft add element inet awg_guest admin4 "{ $a }" 2>/dev/null || true; done
 }
 
 link_sides_up() {   # стороны постоянных линков шлюзов основы из $LINKS_DIR/<linkname>.conf
@@ -522,6 +573,8 @@ After=network-online.target
 Type=simple
 NetworkNamespacePath=$NS
 ExecStart=/usr/sbin/dnsmasq -k --conf-file=$RUN/dnsmasq.conf
+InaccessiblePaths=-/run/awg-core
+ProtectControlGroups=yes
 Restart=on-failure
 RestartSec=3
 EOF
@@ -546,7 +599,8 @@ Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
 TemporaryFileSystem=/etc/awg-bot:ro /var/lib/awg-bot:ro /root:ro /home:ro
-InaccessiblePaths=-/etc/amnezia -/etc/awg-gw -/var/backups
+InaccessiblePaths=-/etc/amnezia -/etc/awg-gw -/var/backups -/run/awg-core
+ProtectControlGroups=yes
 ReadWritePaths=$RUN $VAR
 BindReadOnlyPaths=-$STATE_DIR
 ProtectSystem=strict
@@ -665,6 +719,11 @@ cmd_take() {
     [ -e "$NS" ] || die "зоны-оболочки нет — сначала --shell"
     local iface="${GUEST_IF:-awg0}" addr="${GUEST_ADDR:-}" dns="${GUEST_DNS:-}" ups="${GUEST_UPSTREAMS:-}"
     [ -n "$addr" ] || die "нет GUEST_ADDR"
+    # имя клона — часть пути и имя интерфейса, адрес — аргумент ip: по форме, до хранилища
+    is_name "$iface" || die "имя интерфейса клона не по форме (GUEST_IF)"
+    is_cidr4 "$addr" || die "адрес клона не по форме (GUEST_ADDR)"
+    [ -z "${GUEST_PROBE_ADDR:-}" ] || is_cidr4 "${GUEST_PROBE_ADDR:-}" || is_addr4 "${GUEST_PROBE_ADDR:-}" || die "адрес ответчика не по форме (GUEST_PROBE_ADDR)"
+    [ -z "${GUEST_PROBE_NET:-}" ] || is_cidr4 "${GUEST_PROBE_NET:-}" || die "подсеть зондов не по форме (GUEST_PROBE_NET)"
     store_mount
     # конфиг клона — только из stdin в хранилище в памяти; конфиги дополнительных
     # интерфейсов (окно переезда профилей — второй интерфейс основы) процесс
@@ -693,6 +752,7 @@ cmd_take() {
     for pair in ${GUEST_EXTRA:-}; do
         extra_if="${pair%%=*}"; extra_addr="${pair#*=}"
         [ -n "$extra_if" ] && [ -n "$extra_addr" ] && [ "$extra_if" != "$extra_addr" ] || continue
+        is_name "$extra_if" && is_cidr4 "$extra_addr" || { say "ВНИМАНИЕ: дополнительный интерфейс не по форме — пропущен"; continue; }
         [ -f "$RUN/awg/$extra_if.conf" ] || { say "ВНИМАНИЕ: конфига $extra_if нет — интерфейс не поднят"; continue; }
         write_setconf "$extra_if"
         clone_up "$extra_if" "$extra_addr" || { say "ВНИМАНИЕ: клон $extra_if не поднялся"; continue; }
@@ -713,7 +773,7 @@ cmd_take() {
     fi
     miss="$(netmap_miss "$nm" $named)"
     [ -z "$nm" ] || [ -z "$miss" ] || say "ВНИМАНИЕ: NETMAP не на все клоны — без блока: $miss (подсеть не влезает в пул или свободного блока нет)"
-    state_write admin="${GUEST_ADMIN:-}" netmap="$nm" netmap_why="$why" netmap_miss="$miss" \
+    state_write admin="$(only4 "${GUEST_ADMIN:-}")" netmap="$nm" netmap_why="$why" netmap_miss="$miss" \
         probe_addr="${GUEST_PROBE_ADDR:-}" probe_net="${GUEST_PROBE_NET:-}" probe_port="${GUEST_PROBE_PORT:-8789}"
     # ответчик кворума гостя — второй адрес клона (тем же /26, что у основы: маршрут на подблок)
     [ -n "${GUEST_PROBE_ADDR:-}" ] && { nsx ip addr replace "${GUEST_PROBE_ADDR:-}" dev "$iface" || say "ВНИМАНИЕ: второй адрес клона ${GUEST_PROBE_ADDR:-} не встал"; }

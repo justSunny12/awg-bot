@@ -34,6 +34,9 @@ def classify(entry: str) -> tuple[str, str]:
     e = str(entry).strip()
     if not e:
         raise ValueError("пустая запись")
+    if "%" in e:
+        # зона IPv6 (fe80::1%eth0): в ней допустимы любые знаки, и запись ушла бы в текст таблицы как есть
+        raise ValueError("адрес с зоной (%) не принимается")
     try:
         net = ipaddress.ip_network(e, strict=False)
         return ("4" if net.version == 4 else "6"), str(net)

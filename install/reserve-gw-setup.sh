@@ -37,6 +37,8 @@
 #
 # Режимы (root, кроме --status):
 #   --up <conf>     конфиг линка (из документа конфигурации сервера AWG;
+#                   читается один раз — копией в RSV_CONF_DIR/.conf-in.*, 0600,
+#                   убирается при выходе; проверяется и ставится копия;
 #                   проверка: PrivateKey, [Peer], Table = off, без PostUp/
 #                   PostDown/PreUp/PreDown/SaveConfig/DNS) →
 #                   /etc/awg-gw/awgrsv.conf (0600), линк поднят (awg-quick),
@@ -50,7 +52,9 @@
 #   --reassert      линк (живой — syncconf), таблица и маршруты по конфигу на
 #                   диске (юнит при загрузке); наборы rsv_open4 и rsv_admin4 —
 #                   из состояния RSV_STATE
-#   --open <cidr…>  пересылка открыта для источников (через запятую)
+#   --open <cidr…>  пересылка открыта для источников (через запятую); в состояние
+#                   и в набор идут только цифры, точки, «/» и запятые, элементы
+#                   набора (здесь и из состояния) — только адреса и подсети IPv4
 #   --close         пересылка закрыта (набор пуст)
 #   --down          линк опущен, таблица и маршруты сняты; конфиг и состояние
 #                   остаются (юнит при остановке)
@@ -120,7 +124,15 @@ state_write() {   # state_write open=0|1 src=… — tg= сохраняется,
 }
 state_get() { sed -n "s/^$1=//p" "$RSV_STATE" 2>/dev/null | head -n1; }
 
-ipv4_list() { _first=1; for n in "$@"; do if [ $_first -eq 1 ]; then printf '%s' "$n"; _first=0; else printf ', %s' "$n"; fi; done; }
+# Элементы набора — только адреса и подсети IPv4: значения приходят из состояния,
+# окружения и аргумента, и чужое («;», «}», имя) в текст таблицы не идёт.
+ipv4_list() {
+    _first=1
+    for n in "$@"; do
+        case "$n" in ""|*[!0-9./]*|[!0-9]*) continue ;; esac
+        if [ $_first -eq 1 ]; then printf '%s' "$n"; _first=0; else printf ', %s' "$n"; fi
+    done
+}
 
 conf_check() {   # конфиг линка к резерву: только Interface/Peer с известными ключами, без PostUp
     # второй рубеж после проверки агента; ведущие пробелы awg-quick срезает,
@@ -330,8 +342,14 @@ counters() {   # rx tx интерфейса (сумма по пирам)
 cmd_up() {
     need_root
     [ -n "${1:-}" ] && [ -f "$1" ] || die "нет файла конфига"
-    conf_check "$1" || die "конфиг линка к резерву не прошёл проверку"
     mkdir -p "$RSV_CONF_DIR"; chmod 0700 "$RSV_CONF_DIR"
+    # конфиг берётся ОДИН раз — копией в своём каталоге: проверяется и ставится
+    # она. Файл по названному пути после проверки могли бы подменить.
+    _taken="$(umask 077; mktemp "$RSV_CONF_DIR/.conf-in.XXXXXX")" || die "нет места под копию конфига"
+    trap 'rm -f "$_taken"' EXIT
+    cat -- "$1" > "$_taken" || die "конфиг не прочитан"
+    set -- "$_taken"
+    conf_check "$1" || die "конфиг линка к резерву не прошёл проверку"
     # адреса админов — в состояние: --reassert при загрузке и --open их не получают
     state_write open="$(state_get open)" src="$(state_get src)" admins="${ADMIN_IPS:-}"
     if [ -f "$CONF" ] && cmp -s "$1" "$CONF" && ip link show "$RSV_IF" >/dev/null 2>&1; then
@@ -354,7 +372,9 @@ cmd_reassert() {
 
 cmd_open() {
     need_root
-    _src="$(printf '%s' "${1:-}" | tr ' ' ',')"
+    _src="$(printf '%s' "${1:-}" | tr ' ' ',' | tr -cd '0-9./,')"       # в состояние и в набор — только адреса и подсети
+    # после чистки от мусора остались бы одни запятые: открывать нечем — отказ, состояние прежнее
+    _src="$(ipv4_list $(printf '%s' "$_src" | tr ',' ' ') | tr -d ' ')"
     [ -n "$_src" ] || die "нет подсетей"
     state_write open=1 src="$_src" admins="$(state_get admins)"
     nft flush set $GUARD_TABLE rsv_open4 2>/dev/null || guard_write

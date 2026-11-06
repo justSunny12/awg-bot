@@ -43,7 +43,7 @@ def _probe_layers() -> list[tuple[str, str, str]]:
 
     # ── 1. обвяз на месте ──
     ok, why = routing.self_check(force=True)
-    out.append((_OK if ok else _BAD, "Обвяз хоста (ipset/iptables/ip/dnsmasq)", why))
+    out.append((_OK if ok else _BAD, "Обвяз хоста (nftables/ip/dnsmasq)", why))
     if not ok:
         out.append((_WARN, "Дальше не проверяем", "Сначала почини обвяз."))
         return out

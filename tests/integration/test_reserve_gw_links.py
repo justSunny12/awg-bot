@@ -268,3 +268,29 @@ def test_a_failing_zone_shell_is_reported_as_false_and_does_not_raise(both, rsv,
     monkeypatch.setattr(rsvzone, "shell", boom)
     assert both.reserve_zone_shell_ensure() is False
     assert not rsv.fw, "зона не поднялась, а файервол перерисован под неё"
+
+
+@pytest.mark.parametrize("field, value", [
+    ("pub", "PostUp"),                                          # заменяется ниже на ключ с хвостом
+    ("psk", "PostUp"),
+    ("pub", "long"),
+    ("psk", "short"),
+], ids=["pub-newline", "psk-newline", "pub-long", "psk-short"])
+def test_link_keys_out_of_shape_from_the_other_side_are_skipped_with_a_log_line(both, caplog, field, value):
+    """Ключи шлюзовой стороны называет вторая сторона пары, а идут они строками
+    в конфиг стороны зоны: ключ с переводом строки (`…=\\nPostUp = id`) или не
+    той длины — слот пропущен, его конфиг не пишется, в журнале строка; соседний
+    слот встаёт как обычно."""
+    body = both.reserve_slots_body()
+    item = next(s for s in body["slots"] if s["slot"] == 1)
+    good = item[field]
+    item[field] = {"PostUp": good + "\nPostUp = touch /nonexistent-awgtst", "long": good[:-1] + "AA=",
+                   "short": good[:-2] + "="}[value]
+    with caplog.at_level("WARNING", logger="awgbot.services"):
+        ok = both.reserve_slots_in(body["slots"])
+    assert [s["slot"] for s in ok["slots"]] == [2], ok["slots"]
+    assert not (_links_dir() / "awglink.conf").exists(), "конфиг стороны зоны с чужим ключом записан"
+    assert (_links_dir() / "awglink2.conf").exists(), "соседний слот не встал"
+    assert "1" not in both.reserve_guest_links(), both.reserve_guest_links()
+    assert any("ключи линка слота 1" in r.getMessage() and "не по форме" in r.getMessage() for r in caplog.records), \
+        [r.getMessage() for r in caplog.records]

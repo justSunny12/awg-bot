@@ -521,3 +521,50 @@ def test_the_image_from_the_kernel_drops_names_out_of_shape():
     image = view.image(1)
     assert image.dst == ("vpn_base",) and set(image.src) == {"rt_src"} and image.clamps == (), image
     assert image.problem() is None
+
+
+# ── образ не принимает имён не по форме, кто бы его ни правил ────────────────
+# Имена наборов и линков идут в текст операции nft. Core проверяет их на входе
+# команды, а гость (свой nft в зоне) берёт имена из базы второй стороны пары:
+# у него проверка — только в самом образе. Имя с кавычкой и «;» — свои команды
+# nft в той же операции.
+BAD_NAMES = ['vpn_u2"; flush ruleset; "', "vpn u2", "", "1vpn", "set", "a" * 32]
+BAD_LINKS = ['awglink"; flush ruleset', "awg link", "", "-awg", "a" * 16, "awg/0"]
+
+
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_with_dst_and_with_src_refuse_a_name_out_of_shape(name):
+    with pytest.raises(ValueError):
+        Image().with_dst(name)
+    with pytest.raises(ValueError):
+        Image().with_src(name, ["10.8.1.5"])
+
+
+@pytest.mark.parametrize("name", BAD_NAMES)
+@pytest.mark.parametrize("side", ["src", "dst"])
+def test_with_rules_refuses_a_name_out_of_shape_on_either_side(name, side):
+    pair = (name, "vpn_u2") if side == "src" else ("rt_src_u2", name)
+    with pytest.raises(ValueError):
+        Image().with_rules([pair], 1)
+
+
+@pytest.mark.parametrize("mark", [0, -1, 0x80000000, 1 << 40])
+def test_with_rules_refuses_a_mark_out_of_range(mark):
+    """Метка вне 1…0x7FFFFFFF — не правило, а мусор в тексте операции (или
+    метка, которую ядро прочтёт иначе)."""
+    with pytest.raises(ValueError):
+        Image().with_rules([("rt_src_u2", "vpn_u2")], mark)
+
+
+@pytest.mark.parametrize("link", BAD_LINKS)
+def test_with_clamp_refuses_a_link_out_of_shape(link):
+    with pytest.raises(ValueError):
+        Image().with_clamp(link)
+
+
+def test_names_in_shape_still_pass():
+    img = Image().with_dst("vpn_u2").with_src("rt_src_u2", ["10.8.1.5"]).with_rules([("rt_src_u2", "vpn_u2")], 1)
+    img = img.with_clamp("awglink").with_clamp("awg-link.1")
+    assert img.dst == ("vpn_u2",) and img.rules == (("rt_src_u2", "vpn_u2"),) and img.mark == 1
+    assert img.clamps == ("awg-link.1", "awglink")
+    assert Image().with_rules([("rt_src_u2", "vpn_u2")], 0x7FFFFFFF).mark == 0x7FFFFFFF

@@ -47,6 +47,18 @@ def _check_host_tools() -> None:
         raise RoutingUnavailable(f"таблица транзита nftables недоступна ({e}) — "
                                  "на виртуализации уровня ОС фича неработоспособна") from None
 
+    # Резолвер обязан уметь писать в наборы nftables (`nftset=`): сборка без этой
+    # возможности конфиг списков отвергнет, наборы останутся пустыми, и режим не
+    # заработает — а прежнюю обвязку (где она ещё стоит после обновления) тогда
+    # лучше не трогать: пока новая маркировка не включена, прежняя продолжает работать.
+    try:
+        ver = base._host(["dnsmasq", "--version"], check=False, timeout=base._PROBE_TIMEOUT)
+    except RoutingUnavailable:
+        raise RoutingUnavailable("dnsmasq не установлен на хосте") from None
+    opts = ver.stdout.decode(errors="replace")
+    if "no-nftset" in opts or "nftset" not in opts:
+        raise RoutingUnavailable("dnsmasq собран без поддержки nftset — писать адреса в наборы nftables нечем")
+
     # Пустоту базового набора здесь НЕ проверяем, хотя соблазн есть: это не
     # «можно ли», а «готово ли». Наполняет набор резолвер, и если считать пустоту
     # неработоспособностью, получится взаимоблокировка — код наполнения не

@@ -230,6 +230,34 @@ def test_when_the_set_does_not_stand_the_rules_stay_and_the_move_is_retried(zone
     assert zone.set == ["10.8.0.7", "10.8.0.9"] and zone.forward == []
 
 
+def test_an_unreadable_chain_is_retried_by_the_next_command_not_given_up(zone, monkeypatch):
+    """Цепочка FORWARD зоны не прочиталась (замок xtables занят дольше срока,
+    код 4): прежние правила не считаются принятыми — следующая команда
+    читает снова и переносит их. Прежде перенос отмечался сделанным и при
+    отказе чтения: прежнее правило держало адрес закрытым до перезапуска
+    процесса гостя, хотя из набора его давно сняли."""
+    zone.forward = [rule("10.8.0.5")]
+    real = zone.exec
+    locked = [True]
+
+    def exec_(args, **kw):
+        if tuple(args) == IPT_LIST and locked[0]:
+            zone.log.append(tuple(args))
+            return _cp(returncode=4)
+        return real(args, **kw)
+    monkeypatch.setattr(awg, "_exec", exec_)
+    awg.block_ip("10.8.0.9")
+    assert zone.set == ["10.8.0.9"] and zone.forward == [rule("10.8.0.5")], (zone.set, zone.forward)
+    locked[0] = False
+    awg.unblock_ip("10.8.0.5")
+    assert zone.forward == [], f"прежнее правило осталось держать адрес: {zone.forward}"
+    assert zone.set == ["10.8.0.9"], zone.set
+    assert awg.is_blocked("10.8.0.5") is False
+    lists = [c for c in zone.log if c == IPT_LIST]
+    awg.block_ip("10.8.0.2")
+    assert [c for c in zone.log if c == IPT_LIST] == lists, "после удачного переноса цепочка читается снова"
+
+
 def test_without_iptables_there_is_nothing_to_move(zone):
     zone.no_iptables = True
     awg.block_ip("10.8.0.9")

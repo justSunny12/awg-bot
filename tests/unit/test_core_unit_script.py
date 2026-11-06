@@ -86,7 +86,7 @@ class _Units:
             # каталог состояния install_unit только называет в юните — имя настоящее, на диск не пишется
             f'CORE_STATE_DIR="{core_value("CORE_STATE_DIR")}"',
             f'INSTALL_DIR="{self.inst}"; ENV_FILE="/etc/awg-bot/env"; DATA_DIR="/var/lib/awg-bot"',
-            'log() { :; }; warn() { echo "WARN $*" >&2; }',
+            'log() { :; }; warn() { echo "WARN $*" >&2; }; die() { echo "DIE $*" >&2; exit 1; }',
             f'systemctl() {{ echo "systemctl $*" >> "{self.log}"; {fail}return 0; }}',
             _func(script, "yaml_get"), _func(script, "yaml_get_in"), _func(script, "install_unit"), "install_unit",
         ])
@@ -102,6 +102,17 @@ class _Units:
 
     def values(self, which: str, key: str) -> list[str]:
         return [ln.split("=", 1)[1] for ln in self.lines(which) if ln.startswith(key + "=")]
+
+    def env(self, which: str = "core") -> list[tuple[str, str]]:
+        """Присваивания строк `Environment=` так, как их разбирает systemd:
+        значение делится на слова по пробелам с учётом кавычек, каждое слово —
+        отдельное присваивание `ИМЯ=значение`."""
+        out = []
+        for value in self.values(which, "Environment"):
+            for word in shlex.split(value):
+                name, _, val = word.partition("=")
+                out.append((name, val))
+        return out
 
     def calls(self) -> list[str]:
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
@@ -137,7 +148,7 @@ def test_the_core_unit_restarts_always_and_has_its_runtime_and_state_dirs(units)
     assert v("RuntimeDirectory") == [CORE] and v("StateDirectory") == [CORE]
     assert v("RuntimeDirectoryMode") == ["0750"] and v("StateDirectoryMode") == ["0700"]
     assert v("LimitNOFILE") and int(v("LimitNOFILE")[0]) >= 1024, v("LimitNOFILE")
-    env = dict(e.split("=", 1) for e in v("Environment"))
+    env = dict(units.env())
     assert env["AWG_CORE_SOCK"] == f"/run/{CORE}/core.sock", env
     assert env["AWG_CORE_STATE"] == f"/var/lib/{CORE}" == core_value("CORE_STATE_DIR"), env
     assert env["AWG_CORE_SCRIPTS"] == "/opt/awg-bot/install/", env
@@ -145,7 +156,7 @@ def test_the_core_unit_restarts_always_and_has_its_runtime_and_state_dirs(units)
 
 
 def _awg_dir(units):
-    return [e.split("=", 1)[1] for e in units.values("core", "Environment") if e.startswith("AWG_CORE_AWG_DIR=")]
+    return [val for name, val in units.env() if name == "AWG_CORE_AWG_DIR"]
 
 
 def test_the_core_unit_names_the_default_awg_dir_without_the_key(units):
@@ -176,6 +187,87 @@ def test_the_awg_dir_of_the_gateway_section_is_not_taken_for_the_awg_one(tmp_pat
     u = _Units(tmp_path, script, app=app)
     assert u.run.returncode == 0, u.run.stderr
     assert _awg_dir(u) == ["/etc/amnezia/amneziawg"], f"core взял каталог раздела gateway: {_awg_dir(u)}"
+
+
+def _app(conf_dir: str) -> str:
+    return f'role: "client"\nawg:\n  interface: "awg0"\n  conf_dir: {conf_dir}\n'
+
+
+@pytest.mark.parametrize("line", [
+    '"/etc/amnezia/amneziawg AWG_CORE_SCRIPTS=/var/lib/awg-bot/x/"',
+    '"/srv/awg AWG_CORE_AGENT_UID=1000"',
+    "relative/awg", '"/srv/../etc/awg"', '"/srv/awg;id"', "'/srv/$(id)'", "'/srv/a\"b'", '"/srv/a b"',
+    '"/srv/awg\\nAWG_CORE_SOCK=/tmp/s"',
+], ids=["extra-scripts", "extra-uid", "relative", "dotdot", "semicolon", "subshell", "quote", "space", "backslash"])
+def test_an_awg_dir_out_of_shape_is_refused_and_no_unit_is_written(tmp_path, script, line):
+    """Каталог конфигов AWG идёт из настроек бота в юнит core, который
+    работает от root. С пробелом systemd прочёл бы в той же строке ещё одно
+    присваивание — свой каталог скриптов, свой uid агента, свой сокет: core от
+    root исполнял бы скрипты из каталога бота. Значение не по форме не
+    исправляется и не экранируется, а отвергается: отказ с именем ключа, файла
+    юнита нет, systemd не трогается."""
+    u = _Units(tmp_path, script, app=_app(line))
+    assert u.run.returncode != 0, f"{line!r} принят: {u.text('core') if u.core.exists() else ''}"
+    assert "awg.conf_dir" in u.run.stderr, u.run.stderr
+    assert not u.core.exists() and not u.bot.exists(), "юнит записан с негодным каталогом"
+    assert u.calls() == [], u.calls()
+
+
+def test_an_awg_dir_out_of_shape_keeps_the_previous_unit_as_it_was(tmp_path, script):
+    """Перенастройка с негодным значением: прежний юнит core остаётся как был,
+    работающий core не перезапускается."""
+    first = _Units(tmp_path, script, app=_app('"/srv/awg"'))
+    assert first.run.returncode == 0, first.run.stderr
+    before = first.text("core")
+    calls = first.calls()
+    bad = _Units(tmp_path, script, app=_app('"/srv/awg AWG_CORE_SCRIPTS=/tmp/x/"'))
+    assert bad.run.returncode != 0
+    assert bad.text("core") == before, "негодное значение переписало юнит"
+    assert bad.calls() == calls, f"systemd тронут при отказе: {bad.calls()[len(calls):]}"
+
+
+def test_every_environment_line_is_one_quoted_assignment(units):
+    """Каждая строка окружения юнита core — одно присваивание в кавычках:
+    сколько бы ни было в значении, systemd прочтёт ровно его."""
+    env = units.values("core", "Environment")
+    assert env and all(v.startswith('"') and v.endswith('"') and v.count('"') == 2 for v in env), env
+    names = [name for name, _ in units.env()]
+    assert sorted(names) == ["AWG_CORE_AWG_DIR", "AWG_CORE_SCRIPTS", "AWG_CORE_SOCK", "AWG_CORE_STATE"], names
+
+
+def _restarts(u):
+    return [c for c in u.calls() if c.startswith("systemctl try-restart")]
+
+
+def test_a_changed_core_unit_restarts_a_running_core_once(tmp_path, script):
+    """Перенастройка сменила каталог конфигов AWG — юнит core другой, и
+    работающий core перезапускается (`try-restart`: остановленный не
+    поднимается — при обновлении под ним меняют код, поднимет запуск бота).
+    Иначе core правил бы пиров в прежнем каталоге, а бот читал бы новый.
+    Перезапуск — после того, как systemd перечитал юниты."""
+    first = _Units(tmp_path, script, app=_app('"/srv/awg"'))
+    assert first.run.returncode == 0 and _restarts(first) == [], first.calls()
+    n = len(first.calls())
+    again = _Units(tmp_path, script, app=_app('"/srv/awg2"'))
+    assert again.run.returncode == 0, again.run.stderr
+    new = again.calls()[n:]
+    assert [c for c in new if c.startswith("systemctl try-restart")] == [f"systemctl try-restart {CORE}"], new
+    assert new.index("systemctl daemon-reload") < new.index(f"systemctl try-restart {CORE}"), new
+    assert _awg_dir(again) == ["/srv/awg2"]
+
+
+def test_an_unchanged_core_unit_does_not_restart_core(tmp_path, script):
+    """Тот же текст юнита (обычное обновление, повтор перенастройки) — core не
+    перезапускается: иначе каждое обновление настроек роняло бы сверку
+    блокировок и всё, что трогает хост."""
+    _Units(tmp_path, script, app=_app('"/srv/awg"'))
+    again = _Units(tmp_path, script, app=_app('"/srv/awg"'))
+    assert again.run.returncode == 0 and _restarts(again) == [], again.calls()
+
+
+def test_the_first_install_does_not_restart_core(units):
+    """Юнита прежде не было (установка) — перезапускать нечего."""
+    assert _restarts(units) == [], units.calls()
 
 
 def test_the_core_unit_runs_the_update_guard_first_and_78_is_a_quiet_stop(units):
@@ -304,8 +396,13 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     `restart "$CORE_SERVICE"` где-то ещё — связанный жизненный цикл, который
     тесты выше по конкретным глаголам не увидят."""
     import re
-    allowed = {"core_stop": "stop", "install_unit": "enable", "cmd_uninstall": "disable", "cmd_status": "is-active",
-               "update_guard_rollback": "is-active", "core_back": "start"}
+    # install_unit: enable — и try-restart, если текст юнита сменился (перенастройка поменяла окружение
+    # core); try-restart остановленный core не поднимает, а работающий core под ним код не меняет
+    allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
+               "cmd_status": ["is-active"], "update_guard_rollback": ["is-active"], "core_back": ["start"],
+               # восстановление после перехода на выпуск копии: блокировки бот накладывает через core,
+               # а он остановлен вместе со сменой кода — поднимается перед наложением (если он в коде есть)
+               "restore_blocks": ["start"]}
     funcs = list(re.finditer(r"^([a-z_]+)\(\) \{.*?^\}$", script, re.S | re.M))
     seen: dict[str, list[str]] = {}
     callers: set[str] = set()
@@ -316,8 +413,11 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
         if m.group(1) != "core_stop" and re.search(r"^\s*(?:\[\[[^\n]*\]\]\s*(?:&&|\|\|)\s*)*core_stop\b",
                                                    body, re.M):
             callers.add(m.group(1))
-    assert {k: sorted(set(v)) for k, v in seen.items()} == {k: [v] for k, v in allowed.items()}, seen
-    assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert", "cmd_restore"}, callers
+    assert {k: sorted(set(v)) for k, v in seen.items()} == allowed, seen
+    # post_update_rescue — ловушка второй половины обновления: сбой мог случиться уже после запуска
+    # сервиса, а прежний код возвращается и под core
+    assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert", "cmd_restore",
+                       "post_update_rescue"}, callers
 
 
 # ── core_stop в путях смены кода ─────────────────────────────────────────────
@@ -687,6 +787,156 @@ def test_without_the_transit_table_nothing_is_deleted_and_the_learned_file_still
     assert not [c for c in h.log() if c.startswith("nft delete")], h.log()
     assert not (h.state / "route-learned.json").exists(), "снимок наученных адресов core остался"
     assert not (h.state / "desired").exists()
+
+
+# ── откат на версию без core: перехват DNS ───────────────────────────────────
+DNS_TABLE = core_value("CORE_DNS_TABLE")
+SUBNET, RESOLVER, ADMIN = "10.8.1.0/24", "10.8.1.1", "10.255.53.53"
+
+
+def _dns_table_text(subnet=SUBNET, to=RESOLVER, admin=ADMIN) -> str:
+    """Таблица перехвата так, как её печатает `nft list table`."""
+    lines = ["table inet awg_bot_dns {", "\tchain dns_intercept {",
+             "\t\ttype nat hook prerouting priority dstnat; policy accept;"]
+    if admin:
+        lines.append(f"\t\tip saddr {subnet} ip daddr {admin} return")
+    lines += [f"\t\tip saddr {subnet} meta l4proto {{ tcp, udp }} th dport 53 dnat ip to {to}:53", "\t}",
+              "\tchain dot_reject {", "\t\ttype filter hook forward priority filter - 5; policy accept;",
+              f"\t\tip saddr {subnet} tcp dport 853 reject with tcp reset", "\t}", "}"]
+    return "\n".join(lines) + "\n"
+
+
+class _DnsLegacy:
+    """Настоящая core_state_to_legacy над ядром, где стоит (или нет) таблица
+    перехвата DNS core. iptables — цепочки файлами `<таблица>.<цепочка>`:
+    `-C` ищет правило, `-I [n]` вставляет на место n (по умолчанию первым),
+    как настоящий; `refuse` — вставка отказывает."""
+
+    def __init__(self, tmp: Path, script: str, *, table: str | None, present=(), refuse=False):
+        self.bin = tmp / "bin"; self.bin.mkdir()
+        self.calls = tmp / "calls"; self.calls.write_text("", encoding="utf-8")
+        self.k = tmp / "kernel"; self.k.mkdir()
+        if table is not None:
+            (self.k / "dns.txt").write_text(table, encoding="utf-8")
+        for t_ch, rule in present:
+            with open(self.k / t_ch, "a", encoding="utf-8") as f:
+                f.write(rule + "\n")
+        _exe(self.bin / "nft",
+             '#!/bin/sh\necho "nft $*" >> "$CALLS"\n'
+             f'K="{self.k}"\n'
+             '[ "$4" = awg_bot_dns ] || exit 1\n'
+             'case "$1 $2" in\n'
+             '  "list table") [ -f "$K/dns.txt" ] && cat "$K/dns.txt" ;;\n'
+             '  "delete table") [ -f "$K/dns.txt" ] && rm -f "$K/dns.txt" ;;\n'
+             '  *) exit 1 ;;\nesac\n')
+        _exe(self.bin / "iptables",
+             '#!/bin/sh\necho "iptables $*" >> "$CALLS"\n'
+             f'K="{self.k}"\n'
+             '[ "$1" = -w ] && shift 2\n'
+             't=filter; [ "$1" = -t ] && { t="$2"; shift 2; }\n'
+             'op="$1"; ch="$2"; shift 2; R="$K/$t.$ch"; touch "$R"\n'
+             'case "$op" in\n'
+             '  -C) grep -qxF -- "$*" "$R"; exit $? ;;\n'
+             + ('  -I) exit 1 ;;\n' if refuse else
+                '  -I) n=1; case "$1" in [0-9]*) n="$1"; shift ;; esac\n'
+                '      awk -v r="$*" -v n="$n" \'NR == n {print r; done = 1} {print} END {if (!done) print r}\' "$R" > "$R.t"\n'
+                '      mv "$R.t" "$R"; exit 0 ;;\n')
+             + 'esac\nexit 2\n')
+        self.state = tmp / core_value("CORE_STATE_DIR").lstrip("/")
+        (self.state / "desired").mkdir(parents=True)
+        prog = "\n".join(["set -euo pipefail", core_globals(tmp),
+                          'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }',
+                          _func(script, "core_state_to_legacy"), "core_state_to_legacy", 'echo "rc=$?"'])
+        self.r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
+                                env={"PATH": f"{self.bin}:/usr/bin:/bin", "CALLS": str(self.calls)})
+
+    def log(self) -> list[str]:
+        return self.calls.read_text(encoding="utf-8").splitlines()
+
+    def chain(self, name: str) -> list[str]:
+        f = self.k / name
+        return [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln] if f.exists() else []
+
+    def table(self) -> bool:
+        return (self.k / "dns.txt").exists()
+
+
+def _old_release_rules(addr=RESOLVER, admin=ADMIN):
+    """Правила перехвата так, как их ставил и снимает выпуск без core."""
+    from tests.unit.test_routing_host_setup import _legacy_rules
+    rules = _legacy_rules(addr)
+    nat = [r for r in rules["nat.PREROUTING"] if admin in r or "DNAT" in r]
+    return nat, rules["filter.FORWARD"]
+
+
+def test_rollback_to_a_version_without_core_brings_the_dns_interception_back_as_rules(tmp_path, script):
+    """Откат на версию без core: перехват DNS пользователей возвращается
+    правилами iptables в том виде, в каком их ставила та версия (её откат
+    обвязки и смена адреса резолвера снимают их по совпадению), и только
+    потом таблица core снимается — окна без перехвата нет. Иначе таблица
+    осталась бы, а та версия её не знает: при смене адреса резолвера или
+    откате обвязки запросы :53 уходили бы туда, где никто не слушает — DNS
+    пропал бы у всех до перезагрузки."""
+    h = _DnsLegacy(tmp_path, script, table=_dns_table_text())
+    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
+    nat, fwd = _old_release_rules()
+    assert sorted(h.chain("nat.PREROUTING")) == sorted(nat), h.chain("nat.PREROUTING")
+    assert h.chain("filter.FORWARD") == fwd, h.chain("filter.FORWARD")
+    pre = h.chain("nat.PREROUTING")
+    last_return = max(i for i, r in enumerate(pre) if r.endswith("-j RETURN"))
+    first_dnat = min(i for i, r in enumerate(pre) if "-j DNAT" in r)
+    assert last_return < first_dnat, f"исключение резолвера админа ниже перехвата: {pre}"
+    assert not h.table(), "таблица перехвата core пережила откат"
+    log = h.log()
+    inserts = [i for i, c in enumerate(log) if " -I " in c]
+    assert inserts and max(inserts) < log.index(f"nft delete table {DNS_TABLE}"), \
+        f"таблица снята раньше, чем встали правила: {log}"
+    assert "перехват DNS" in h.r.stdout, h.r.stdout
+
+
+def test_rollback_without_the_admin_resolver_rule_puts_only_the_interception(tmp_path, script):
+    h = _DnsLegacy(tmp_path, script, table=_dns_table_text(admin=None, to="10.255.53.1"))
+    assert h.r.returncode == 0, h.r.stderr
+    pre = h.chain("nat.PREROUTING")
+    assert sorted(pre) == sorted(f"-s {SUBNET} -p {p} --dport 53 -j DNAT --to-destination 10.255.53.1:53"
+                                 for p in ("udp", "tcp")), pre
+    assert not h.table()
+
+
+def test_rules_already_standing_are_not_inserted_twice(tmp_path, script):
+    """Правила уже стоят (прежняя версия или руками) — дубля нет: её откат
+    обвязки снимает по одному совпадению, и дубль держал бы перехват дальше."""
+    nat, fwd = _old_release_rules()
+    present = [("nat.PREROUTING", r) for r in nat] + [("filter.FORWARD", r) for r in fwd]
+    h = _DnsLegacy(tmp_path, script, table=_dns_table_text(), present=present)
+    assert h.r.returncode == 0, h.r.stderr
+    assert sorted(h.chain("nat.PREROUTING")) == sorted(nat) and h.chain("filter.FORWARD") == fwd
+    assert not [c for c in h.log() if " -I " in c], h.log()
+
+
+def test_an_unparsed_dns_table_is_taken_down_with_a_warning_and_no_rules(tmp_path, script):
+    """Текст таблицы не разобрался (другая версия nft печатает иначе) —
+    правила не ставятся наугад, таблица всё равно снимается (прежняя версия
+    её не знает), строка предупреждения; откат не обрывается."""
+    h = _DnsLegacy(tmp_path, script, table="table inet awg_bot_dns {\n\tchain dns_intercept {\n\t}\n}\n")
+    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
+    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
+    assert not h.table() and "WARN" in h.r.stderr and "перехвата DNS" in h.r.stderr, h.r.stderr
+
+
+def test_without_the_dns_table_nothing_is_put_or_deleted(tmp_path, script):
+    h = _DnsLegacy(tmp_path, script, table=None)
+    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
+    assert [c for c in h.log() if c.startswith("iptables")] == [], h.log()
+    assert f"nft delete table {DNS_TABLE}" not in h.log()
+
+
+def test_a_refused_interception_rule_warns_and_the_rollback_goes_on(tmp_path, script):
+    """iptables отказал во вставке перехвата — предупреждение (проверить после
+    отката), откат не обрывается под `set -e`."""
+    h = _DnsLegacy(tmp_path, script, table=_dns_table_text(), refuse=True)
+    assert h.r.returncode == 0 and "rc=0" in h.r.stdout, h.r.stderr
+    assert "WARN" in h.r.stderr and "перехват DNS" in h.r.stderr, h.r.stderr
 
 
 def _prev_code(tmp_path: Path, script: str, *, with_core: bool) -> list[str]:
