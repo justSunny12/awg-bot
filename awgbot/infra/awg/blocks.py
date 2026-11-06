@@ -6,6 +6,9 @@ nftables, который ставится целиком и одной опер�
 функции по одному адресу поверх него: прочитать принятый список, поправить,
 отдать следующим поколением. Замок процесса держит «прочитал — поправил —
 отдал» одним шагом; если список сдвинул кто-то ещё (`stale`) — шаг повторяется.
+
+Гостевой экземпляр (`config.GUEST`) к core хоста не ходит: его блокировки —
+правила в сетевом пространстве зоны (`blocks_zone.py`).
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from awgbot.infra import awg as pkg       # имена пакета — чере
 from awgbot.infra import coreclient
 from awgbot.proto.errors import RemoteError
 
+from . import blocks_zone as zone
 from .common import AwgError
 
 # iptables остался только у снятия прежних ворот SSH (ниже). Каждый вызов — с
@@ -59,12 +63,16 @@ def _change(what: str, edit: Callable[[set[str]], set[str]]) -> None:
 
 def block_ip(ip: str) -> None:
     """Адрес — в список заблокированных. Идемпотентно."""
+    if config.GUEST:
+        return zone.block_ip(ip)
     pkg._validate_ip(ip)
     _change(f"блокировка {ip}", lambda addrs: addrs | {ip})
 
 
 def unblock_ip(ip: str) -> None:
     """Адрес — из списка заблокированных. Идемпотентно."""
+    if config.GUEST:
+        return zone.unblock_ip(ip)
     pkg._validate_ip(ip)
     _change(f"снятие блокировки {ip}", lambda addrs: addrs - {ip})
 
@@ -72,6 +80,8 @@ def unblock_ip(ip: str) -> None:
 def blocked_ip_counts() -> dict[str, int]:
     """Адреса, заблокированные в ядре сейчас. Число при адресе осталось от
     правил iptables, где бывали дубли; в наборе адрес один."""
+    if config.GUEST:
+        return zone.blocked_ip_counts()
     try:
         return {str(a): 1 for a in coreclient.fw().drop_live()}
     except RemoteError as e:
@@ -85,6 +95,8 @@ def blocked_ips() -> set[str]:
 
 def is_blocked(ip: str) -> bool:
     """Заблокирован ли адрес в ядре сейчас."""
+    if config.GUEST:
+        return zone.is_blocked(ip)
     pkg._validate_ip(ip)
     return ip in pkg.blocked_ip_counts()
 

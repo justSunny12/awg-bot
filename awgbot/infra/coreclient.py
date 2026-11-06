@@ -7,6 +7,12 @@
 
 Где сокет, говорит то же окружение, что и самому core (`AWG_CORE_SOCK`), по
 умолчанию — путь из его юнита.
+
+Гостевой экземпляр (`config.GUEST`) к core хоста не ходит: он работает от
+того же пользователя, и core принял бы его за бота хоста — команды гостя
+легли бы в состояние самого хоста. Любой вызов оттуда — отказ `denied`
+ещё до соединения; что гостю нужно на его стороне, он делает в своём
+сетевом пространстве сам.
 """
 from __future__ import annotations
 
@@ -14,8 +20,10 @@ import os
 import threading
 from typing import Any, Final, TypeVar, cast
 
+from awgbot.common import config
 from awgbot.core.fw import api as fw_api
 from awgbot.proto.client import remote
+from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller
 from awgbot.proto.transport.patient import Patient
 from awgbot.proto.transport.pool import Pool
@@ -52,6 +60,8 @@ def use(other: Caller | None) -> None:
 
 
 def _stub(module: str, api: type[T]) -> T:
+    if config.GUEST:
+        raise RemoteError("denied", {"why": "guest"}, via="core")
     link = caller()
     with _lock:
         if module not in _stubs:
