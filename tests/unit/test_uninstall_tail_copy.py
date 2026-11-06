@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.botscript import core_globals
 from tests.unit.test_reserve_uninstall import CLI, _Host, _func, _rooted
 
 pytestmark = pytest.mark.unit
@@ -54,7 +55,7 @@ def _uninstall(tmp: Path, *, role: str | None) -> tuple[subprocess.CompletedProc
         "set -euo pipefail",
         f'INSTALL_DIR="{inst}"; ETC_DIR="{tmp / "etc"}"; SERVICE=awg-bot',
         f'SELF_PATH="{inst}/awg-bot.sh"; SELF_DIR="{inst}"',
-        f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"',
+        f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"', core_globals(tmp),
         "require_root() { :; }; confirm() { return 0; }; systemctl() { :; }; update_guard_disarm() { :; }",
         'warn() { echo "WARN $*" >&2; }; ok() { :; }; log() { :; }',
         # exec — журнал: настоящий хвост на машине прогона не запускается
@@ -110,7 +111,7 @@ def test_the_role_reaches_the_tail_and_a_missing_app_yaml_is_not_a_silent_exit(t
 def _tail(h: _Host, uninstall_dir: Path, *, ip_addr_fails: bool) -> subprocess.CompletedProcess:
     fail = "return 1" if ip_addr_fails else "return 0"
     prog = "\n".join([
-        "set -euo pipefail", h.stubs(),
+        "set -euo pipefail", h.stubs(), core_globals("$R"),
         f'ip() {{ _j "ip $*"; [ "$1 $2" = "-4 addr" ] && {fail}; return 1; }}',
         'awg() { return 0; }',
         'setsid() { _j "setsid $*"; }',
@@ -160,7 +161,7 @@ def test_a_tail_not_run_from_its_temp_dir_removes_only_itself(probe_host, tmp_pa
     other.mkdir()
     prog_dir = Path(str((tmp_path / "awg-bot-uninstall.X").resolve()))
     r = subprocess.run(["bash", "-c", "\n".join([
-        "set -euo pipefail", h.stubs(), 'ip() { return 1; }', 'awg() { return 0; }',
+        "set -euo pipefail", h.stubs(), core_globals("$R"), 'ip() { return 1; }', 'awg() { return 0; }',
         'setsid() { _j "setsid $*"; }',
         f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
         f'SELF_DIR="{prog_dir}"; SELF_PATH="{prog_dir}/awg-bot.sh"', f'AWG_UNINSTALL_DIR="{other}"',

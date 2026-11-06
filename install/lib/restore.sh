@@ -336,6 +336,7 @@ cmd_restore() {
     if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
         restore_die "$SERVICE не остановился — ничего не изменилось"
     fi
+    [[ -n "$RESTORE_TO" ]] && core_stop               # переход на выпуск копии: код сменится и под core
     RESTORE_PHASE=stopped
     RESTORE_COPY="$copy"; RESTORE_EXPECT="$expect"; RESTORE_BK_AT="$bk_at"; RESTORE_AWGDIR="$awgdir"
     RESTORE_TZ_HAD="$tz_had"; RESTORE_SRC="$src"

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.botscript import flat
+from tests.botscript import core_globals, flat
 
 SCRIPT = Path(__file__).resolve().parents[2] / "awg-bot.sh"
 
@@ -161,7 +161,7 @@ def _render_unit(tmp_path, script: str, role: str = "client") -> str:
 
     harness = "\n".join([
         "set -euo pipefail",
-        f'CONF_DIR="{conf}"', f'UNIT_PATH="{unit}"',
+        f'CONF_DIR="{conf}"', f'UNIT_PATH="{unit}"', core_globals(tmp_path),
         'INSTALL_DIR="/opt/awg-bot"', 'ENV_FILE="/etc/awg-bot/env"',
         'DATA_DIR="/var/lib/awg-bot"',
         "log() { :; }", "systemctl() { :; }",

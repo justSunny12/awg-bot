@@ -23,7 +23,9 @@
 #      той же причиной и командой; шлюз с командой подключения (--join) меню не
 #      видит — см. «ШЛЮЗ ОДНОЙ КОМАНДОЙ» ниже;
 #   2) удалить прошлую установку вместе с данными и настройками, затем чистая
-#      установка (второе подтверждение): код, /etc/awg-bot, /var/lib/awg-bot; у
+#      установка (второе подтверждение): код, /etc/awg-bot, /var/lib/awg-bot,
+#      юнит core с его состоянием (/var/lib/awg-core) и таблица блокировок
+#      устройств inet awg_bot_drop; у
 #      шлюза — ещё `routing-gw-setup.sh --rollback`, /etc/awg-gw, /var/lib/awg-gw,
 #      /opt/awg-gw (остаток прежних выпусков) и скрипты в /usr/local/sbin (аплинк НЕ трогается — это связь
 #      агента с Telegram); у ВПС — ВСЁ, что поставил бот: линки до шлюзов и
@@ -398,7 +400,14 @@ wipe_previous() {
     local role; role="$(installed_role)"
     log "снимаю сервис, удаляю код, настройки и данные прошлой установки…"
     systemctl disable --now awg-bot 2>/dev/null || true
-    rm -f /etc/systemd/system/awg-bot.service; systemctl daemon-reload 2>/dev/null || true
+    # core — часть, которая трогает хост за бота: свой юнит, таблица блокировок
+    # устройств и принятое состояние. Оставь их — снесённый core поднялся бы при
+    # загрузке, а новая установка получила бы блокировки прошлой
+    systemctl disable --now awg-core 2>/dev/null || true
+    rm -f /etc/systemd/system/awg-bot.service /etc/systemd/system/awg-core.service
+    systemctl daemon-reload 2>/dev/null || true
+    nft delete table inet awg_bot_drop 2>/dev/null || true
+    rm -rf /var/lib/awg-core
     rm -f "$SELF_LINK"
     # пространство зондов кворума резерва (обе роли) — как awg-bot uninstall
     ip netns del awg-quo 2>/dev/null || true

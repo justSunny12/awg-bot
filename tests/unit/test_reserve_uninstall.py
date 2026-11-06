@@ -27,6 +27,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.botscript import core_globals
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,7 +109,8 @@ def host(tmp_path):
 
 def _post(h: _Host, *, zone: str | None, role: str = "client") -> subprocess.CompletedProcess:
     env_zone = f'AWG_ZONE_SCRIPT="{zone}"' if zone is not None else "unset AWG_ZONE_SCRIPT"
-    prog = "\n".join(["set -uo pipefail", h.stubs(), f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
+    prog = "\n".join(["set -uo pipefail", h.stubs(), core_globals("$R"),
+                      f'DATA_DIR="{h.tmp}/data"; ETC_DIR="{h.tmp}/etc-awg-bot"',
                       f'SELF_PATH="{h.tmp}/self"', f"AWG_ROLE={role}", env_zone,
                       _rooted(_func(CLI, "cmd_post_uninstall")), "cmd_post_uninstall"])
     return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
@@ -201,7 +204,7 @@ def _uninstall(tmp: Path, *, with_zone: bool) -> subprocess.CompletedProcess:
     prog = "\n".join([
         "set -euo pipefail",
         f'INSTALL_DIR="{inst}"; ETC_DIR="{tmp / "etc"}"; SELF_PATH="{self_path}"; SELF_DIR="{tmp}"; SERVICE=awg-bot',
-        f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"',
+        f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"', core_globals(tmp),
         "require_root() { :; }; confirm() { return 0; }; systemctl() { :; }; update_guard_disarm() { :; }",
         'warn() { :; }; ok() { :; }; log() { :; }',
         _func(CLI, "cmd_uninstall"), "cmd_uninstall"])

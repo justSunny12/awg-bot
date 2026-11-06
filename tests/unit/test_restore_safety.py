@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.botscript import flat
+from tests.botscript import core_globals, flat
 from tests.conftest import tmp_env
 
 from tests.unit.test_cli_script import _extract_func
@@ -36,6 +36,8 @@ FUNCS = ("yaml_get", "is_gateway_role", "awg_conf_dir", "json_str", "restore_die
          "restore_fail_marker", "restore_exit", "restore_blocks", "restore_provision", "cmd_restore",
          "restore_apply", "restore_code_back", "restore_kernel_back", "tree_version", "compat_floor", "version_lt",
          "update_lock")
+# остановка core и возврат его состояния прежней версии — настоящие (systemctl и nft подменены)
+CORE_FUNCS = ("core_stop", "core_state_to_legacy")
 OLD = {"db": b"OLD-DB", "app": b"network:\n  server_host: vpn.example.org\n", "env": b"BOT_TOKEN=DUMMY\n",
        "awg0": b"[Interface]\nPrivateKey = DUMMY-OLD\n", "gw": b"[Interface]\nPrivateKey = DUMMY-GW-OLD\n"}
 NEW = {"db": b"NEW-DB", "app": b"network:\n  server_host: vpn.example.org\nx: 1\n", "env": b"BOT_TOKEN=DUMMY2\n",
@@ -120,7 +122,9 @@ def prelude(script: str, h: Host, *, merge_fails: bool = False, mv_fail_at: int 
         f'INSTALL_DIR="{h.tmp}/opt"; CONF_DIR="{h.conf}"; ENV_FILE="{h.env}"; DATA_DIR="{h.data}"',
         f'BACKUP_DIR="{h.backups}"; SERVICE=awg-bot; ROOT_GW_DIR="{h.root}"; SYS_NET="{h.net}"',
         'GW_NO_BACKUPS="на шлюзе бэкапов нет: настройки шлюза — в бэкапе сервера AWG"',
-        f'UPDATE_LOCK="{h.data}/update-guard.lock"',
+        f'UPDATE_LOCK="{h.data}/update-guard.lock"', core_globals(h.tmp),
+        # блокировки core в ядре — подставной nft: таблицы нет (настоящий на машине прогона не зовётся)
+        'nft() { return 1; }',
         "RESTORE_TARGETS=(); RESTORE_DONE_T=(); RESTORE_HAD_OLD=(); RESTORE_PHASE=''; RESTORE_ERR=''",
         "RESTORE_TMP=''; RESTORE_PENDING=''; RESTORE_PLAN_FILE=''; RESTORE_FAIL=''; RESTORE_YES=0",
         'log() { echo "LOG $*"; }; ok() { echo "OK $*"; }; warn() { echo "WARN $*" >&2; }',
@@ -162,7 +166,7 @@ def prelude(script: str, h: Host, *, merge_fails: bool = False, mv_fail_at: int 
         *extra,                                         # другие инструменты: строки `case` целиком
         '  esac',
         "}",
-        *(_extract_func(script, f) for f in FUNCS + tuple(funcs)),
+        *(_extract_func(script, f) for f in FUNCS + tuple(funcs) + CORE_FUNCS),
     ]
 
 

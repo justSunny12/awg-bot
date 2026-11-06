@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.botscript import flat
+from tests.botscript import core_paths_into, flat
 
 pytestmark = pytest.mark.unit
 
@@ -79,9 +79,11 @@ class _Host:
         self.app_text = 'role: "client"\ntimezone: "Europe/Moscow"\n'
         self.app.write_text(self.app_text, encoding="utf-8")
         self.bin = tmp / "bin"; self.bin.mkdir()
-        # is-active таймера сторожа — по TIMER_RC (по умолчанию таймера нет)
+        # is-active таймера сторожа — по TIMER_RC (по умолчанию таймера нет),
+        # is-active core — по CORE_RC (по умолчанию core не работает)
         _exe(self.bin / "systemctl", '#!/bin/sh\necho "systemctl $*" >> "$CALLS"\n'
-             'case "$1 $3" in "is-active "*.timer) exit "${TIMER_RC:-3}" ;; esac\nexit 0\n')
+             'case "$1 $3" in "is-active "*.timer) exit "${TIMER_RC:-3}" ;;\n'
+             ' "is-active awg-core") exit "${CORE_RC:-3}" ;; esac\nexit 0\n')
         _exe(self.bin / "systemd-run", '#!/bin/sh\necho "systemd-run $*" >> "$CALLS"\nexit "${RUN_RC:-0}"\n')
         _exe(self.bin / "timedatectl", "#!/bin/sh\necho Asia/Yekaterinburg\n")
         _exe(self.bin / "sleep", "#!/bin/sh\nexit 0\n")
@@ -93,6 +95,7 @@ class _Host:
                          ("UNIT_PATH", tmp / "awg-bot.service"), ("SELF_LINK", tmp / "awg-bot")):
             src, n = re.subn(rf'^{var}="[^"]*"', f'{var}="{val}"', src, count=1, flags=re.M)
             assert n == 1, var
+        src = core_paths_into(src, tmp)
         src, n = re.subn(r"^require_root\(\) \{.*$", "require_root() { :; }", src, count=1, flags=re.M)
         assert n == 1
         src = src.replace('VERB="${1:-}"; shift || true',
@@ -100,9 +103,10 @@ class _Host:
         self.script = tmp / "awg-bot.sh"
         _exe(self.script, src)
 
-    def run(self, *args: str, run_rc: int = 0, timer_rc: int = 3, hold: bool = False) -> subprocess.CompletedProcess:
+    def run(self, *args: str, run_rc: int = 0, timer_rc: int = 3, hold: bool = False,
+            core_rc: int = 3) -> subprocess.CompletedProcess:
         env = {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "CALLS": str(self.calls),
-               "RUN_RC": str(run_rc), "TIMER_RC": str(timer_rc),
+               "RUN_RC": str(run_rc), "TIMER_RC": str(timer_rc), "CORE_RC": str(core_rc),
                "AWG_UPDATE_PREV": str(self.inst / ".prev-code"), "HOME": str(self.tmp)}
         if hold:
             env["AWG_UPDATE_HOLD"] = "1"

@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.botscript import flat
+from tests.botscript import core_paths_into, flat
 
 from tests.unit.test_update_guard import _HEAVY, _Host
 
@@ -48,6 +48,7 @@ def _patched(tmp: Path, inst: Path, etc: Path, data: Path, hook: Path) -> str:
                      ("UNIT_PATH", tmp / "awg-bot.service"), ("SELF_LINK", tmp / "awg-bot")):
         src, n = re.subn(rf'^{var}="[^"]*"', f'{var}="{val}"', src, count=1, flags=re.M)
         assert n == 1, var
+    src = core_paths_into(src, tmp)
     src, n = re.subn(r"^require_root\(\) \{.*$", "require_root() { :; }", src, count=1, flags=re.M)
     assert n == 1
     src = src.replace(UNIT_LITERAL, str(tmp / "awg-bot.service"))

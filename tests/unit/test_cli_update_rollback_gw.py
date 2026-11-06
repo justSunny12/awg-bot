@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from tests.botscript import flat
+from tests.botscript import core_globals, flat
 from tests.unit.test_cli_script import _extract_func
 
 
@@ -57,7 +57,7 @@ def _run(script, tmp_path, inst, prev, sbin, *, trap: str):
     funcs = ["yaml_get", "venv_rollback", "sbin_copies", "sbin_copy_sync", "restore_prev_code", trap]
     prog = "\n".join([
         f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; AWG_UPDATE_PREV="{prev}"; UPDATE_PREV="{prev}"',
-        f'ENV_FILE=/x; CONF_DIR="{tmp_path / "conf"}"; DATA_DIR=/x',
+        f'ENV_FILE=/x; CONF_DIR="{tmp_path / "conf"}"; DATA_DIR=/x', core_globals(tmp_path),
         'warn() { echo "WARN $*"; }',
         f'systemctl() {{ echo "systemctl $*" >> "{log}"; }}',
         *(_extract_func(script, f).replace("/usr/local/sbin", str(sbin)) for f in funcs

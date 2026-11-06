@@ -113,6 +113,7 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     # уходит ниже, откат теперь — на версию, работающую сейчас
     update_guard_disarm
     log "останавливаю ${SERVICE}…"; systemctl stop "$SERVICE" 2>/dev/null || true
+    core_stop
     # Старый код — в сторону, а не под нож: отказ копирования (кончилось место,
     # битый архив) возвращает его на место и поднимает сервис. Ловушка — сразу
     # после остановки: с этого момента любой выход не по плану = откат.
@@ -211,6 +212,27 @@ update_rescue() {  # ловушка первой половины обновле
     [[ -n "${UPDATE_TMP:-}" ]] && rm -rf "$UPDATE_TMP"
     systemctl start "$SERVICE" 2>/dev/null || true
 }
+core_state_to_legacy() {  # откат на версию без core: её состояние — в прежний вид
+    # Блокировки устройств core держит набором nft; прежняя версия знает только
+    # правила iptables и набор не снимет: адрес, разблокированный после отката,
+    # остался бы закрыт. Поэтому адреса набора — правилами в начало FORWARD (как
+    # ставила прежняя версия), и только потом таблица снимается: окна без
+    # блокировок нет. Принятое состояние core — прочь: к следующему обновлению
+    # оно устареет, а core, не найдя его, примет исходным то, что стоит в ядре.
+    # core к этому моменту остановлен (core_stop) либо ещё не запущен.
+    local a
+    if command -v nft >/dev/null 2>&1 && nft list table $CORE_DROP_TABLE >/dev/null 2>&1; then
+        for a in $(nft list set $CORE_DROP_TABLE blocked4 2>/dev/null | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | sort -u); do
+            iptables -w 5 -C FORWARD -s "$a/32" -j DROP 2>/dev/null \
+                || iptables -w 5 -I FORWARD 1 -s "$a/32" -j DROP 2>/dev/null \
+                || warn "блокировка $a не вернулась правилом iptables — проверьте после отката"
+        done
+        nft delete table $CORE_DROP_TABLE 2>/dev/null || true
+        log "блокировки устройств возвращены правилами iptables"
+    fi
+    rm -rf "$CORE_STATE_DIR/desired"
+}
+
 restore_prev_code() {  # restore_prev_code DIR — прежний код из DIR на место нового (окружение не трогает); 1 — неполон
     # Единая точка всех откатов кода (ловушка второй половины, сторож, откат
     # набора, несостоявшийся переход на выпуск копии)
@@ -231,6 +253,8 @@ restore_prev_code() {  # restore_prev_code DIR — прежний код из DI
     ( shopt -s dotglob; mv "$prev"/* "$INSTALL_DIR"/ 2>/dev/null ) || true
     rm -rf "$prev"
     [[ "$_kernel" -eq 1 ]] && warn "ядро AmneziaWG и утилиты awg не откатываются — остаются версии новой поставки"
+    # Вернулась версия без core — то, что core держал в ядре, ей незнакомо
+    [[ -f "$INSTALL_DIR/$CORE_MARK" ]] || core_state_to_legacy
     # Копии скриптов в /usr/local/sbin — тоже код: ensure_host_autostart уже
     # могла положить скрипты новой версии, и прежний бот остался бы при чужой
     # обвязке (её выполняют юниты при загрузке)
@@ -376,20 +400,36 @@ update_guard_disarm() {  # снять сторожа: таймер и его с�
     rm -f "$UPDATE_GUARD"
 }
 
+core_back() {  # core_back 0|1 — поднять core, остановленный откатом до старта бота (если он в коде есть); не ждём
+    [[ "${1:-0}" == "1" && -f "$INSTALL_DIR/$CORE_MARK" ]] || return 0
+    systemctl start --no-block "$CORE_SERVICE" 2>/dev/null || true
+}
+
 update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — новая не вышла на связь: прежняя на место
     # nostart — из ExecStartPre юнита: сервис ещё не запущен, а systemctl для
-    # него из его же запуска ждал бы сам себя; запустится он сам, уже прежним кодом
-    local ver="$1" prev="$2" how="${3:-}"
+    # него из его же запуска ждал бы сам себя; запустится он сам, уже прежним кодом.
+    # Сторож стоит в ExecStartPre обоих юнитов. Из юнита core — core ещё не
+    # работает (он «запускается», а не «активен»). Из юнита бота core может уже
+    # работать: тогда код сменится и под ним — его останавливаем (это другой
+    # юнит, ждать себя не придётся) и после отката поднимаем заново, если в
+    # прежнем коде core есть.
+    local ver="$1" prev="$2" how="${3:-}" core_was=0
     if [[ ! -d "$AWG_UPDATE_PREV" ]]; then
         warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут, но прежнего кода нет — откатывать некуда"
         rm -f "$UPDATE_GUARD"
         return 1
     fi
     warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут — возвращаю v$prev"
-    [[ "$how" == "nostart" ]] || systemctl stop "$SERVICE" 2>/dev/null || true
+    if [[ "$how" == "nostart" ]]; then
+        if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
+    else
+        systemctl stop "$SERVICE" 2>/dev/null || true
+        core_stop
+    fi
     if ! restore_prev_code "$AWG_UPDATE_PREV"; then
         rm -f "$UPDATE_GUARD"
         [[ "$how" == "nostart" ]] || systemctl start "$SERVICE" 2>/dev/null || true
+        core_back "$core_was"
         return 1
     fi
     venv_rollback
@@ -399,7 +439,7 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         "$(json_str "$(date -Iseconds)")" > "$UPDATE_ROLLED" ) || true
     rm -f "$UPDATE_GUARD" "$UPDATE_OK"
     # окружение новой версии — прочь; из ExecStartPre — потом (следующая уборка)
-    [[ "$how" == "nostart" ]] && return 0
+    if [[ "$how" == "nostart" ]]; then core_back "$core_was"; return 0; fi
     venv_prune
     systemctl start "$SERVICE" || warn "$SERVICE не запустился — journalctl -u $SERVICE -e -o short-iso"
     return 0
@@ -562,6 +602,7 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     update_lock -w 120 || { warn "замок установки занят — откат набора не выполнен"; return 1; }
     systemctl stop "$UPDATE_GUARD_UNIT.timer" 2>/dev/null || true
     systemctl stop "$SERVICE" 2>/dev/null || true
+    core_stop
     if ! revert_source; then
         warn "прежней версии нет — откатывать некуда"
         systemctl start "$SERVICE" 2>/dev/null || true

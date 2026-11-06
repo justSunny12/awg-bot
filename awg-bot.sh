@@ -311,6 +311,14 @@ DATA_DIR="/var/lib/awg-bot"
 BACKUP_DIR="$DATA_DIR/backups"
 UNIT_PATH="/etc/systemd/system/awg-bot.service"
 SERVICE="awg-bot"
+# core — часть, которая одна трогает хост (ядро, файлы, программы); бот зовёт
+# её через сокет. Свой юнит со своей автозагрузкой: перезапуск и падение бота
+# его не касаются. Останавливают его только там, где под ним меняется код.
+CORE_UNIT_PATH="/etc/systemd/system/awg-core.service"
+CORE_SERVICE="awg-core"
+CORE_STATE_DIR="/var/lib/awg-core"      # принятое состояние хоста (списки, поколения)
+CORE_MARK="awgbot/core/main.py"         # по этому файлу видно, что в установленном коде core есть
+CORE_DROP_TABLE="inet awg_bot_drop"     # блокировки устройств: набор blocked4
 SELF_LINK="/usr/local/bin/awg-bot"
 
 ADVANCED="${AWG_BOT_ADVANCED:-0}"       # 1 — спрашивать всё, как раньше
@@ -571,11 +579,50 @@ install_unit() {
     if [[ "$(yaml_get "$CONF_DIR/app.yaml" role)" == "gateway" ]]; then
         link_after=" awg-link-gw.service"; link_want=" awg-link-gw.service"
     fi
+    # core. Живёт сам по себе: бот его только хочет (Wants — запуск бота
+    # поднимает и core, если тот не запущен), а остановка, перезапуск и падение
+    # бота core не трогают. Останавливает его core_stop — там, где под ним
+    # меняется код: части с разным кодом друг друга не примут (привет сверяет
+    # отпечаток поставки).
+    # Сторож обновления — первым и здесь: откат до старта должен случиться
+    # раньше, чем core поднимется на коде, который сейчас уберут.
+    # Откат на версию без core оставляет этот юнит на диске, а та версия на
+    # «python -m awgbot core» подняла бы второго бота: запуск проверяет, что
+    # core в коде есть, и без него выходит кодом 78 — без отказа и повторов.
+    cat > "$CORE_UNIT_PATH" <<EOF
+[Unit]
+Description=AmneziaWG bot: host core
+After=network-online.target${link_after}
+Wants=network-online.target${link_want}
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=$INSTALL_DIR
+Environment=AWG_CORE_SOCK=/run/$CORE_SERVICE/core.sock
+Environment=AWG_CORE_STATE=$CORE_STATE_DIR
+Environment=AWG_CORE_SCRIPTS=$INSTALL_DIR/install/
+RuntimeDirectory=$CORE_SERVICE
+RuntimeDirectoryMode=0750
+StateDirectory=$CORE_SERVICE
+StateDirectoryMode=0700
+LimitNOFILE=4096
+ExecStartPre=-$INSTALL_DIR/awg-bot.sh __update_guard --start
+ExecStart=/bin/sh -c '[ -f "$INSTALL_DIR/$CORE_MARK" ] || exit 78; exec "$INSTALL_DIR/venv/bin/python" -m awgbot core'
+SuccessExitStatus=78
+RestartPreventExitStatus=78
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    chmod 0644 "$CORE_UNIT_PATH"
     cat > "$UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG Telegram bot
-After=network-online.target${link_after}
-Wants=network-online.target${link_want}
+After=network-online.target${link_after} $CORE_SERVICE.service
+Wants=network-online.target${link_want} $CORE_SERVICE.service
 
 [Service]
 Type=simple
@@ -597,6 +644,11 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
     chmod 0644 "$UNIT_PATH"; systemctl daemon-reload
+    systemctl enable "$CORE_SERVICE" >/dev/null 2>&1 || warn "не удалось включить $CORE_SERVICE на автозагрузку"
+}
+
+core_stop() {  # core — стоп: под ним сейчас сменится код (обновление, откат, удаление); запуск бота поднимет его снова
+    systemctl stop "$CORE_SERVICE" 2>/dev/null || true
 }
 
 # ── визард: конфиг (топология) + секреты ─────────────────────────────────────
@@ -1150,8 +1202,9 @@ cmd_uninstall() {
     # то, из-за чего установка считается установкой (код + симлинк), чтобы
     # прерывание на любом дальнейшем вопросе оставляло чистое поле, а не тупик.
     systemctl disable --now "$SERVICE" 2>/dev/null || true
+    systemctl disable --now "$CORE_SERVICE" 2>/dev/null || true
     update_guard_disarm                    # сторож обновления — без кода ему нечего возвращать
-    rm -f "$UNIT_PATH"; systemctl daemon-reload 2>/dev/null || true
+    rm -f "$UNIT_PATH" "$CORE_UNIT_PATH"; systemctl daemon-reload 2>/dev/null || true
     rm -f "$SELF_LINK"
     # Хвост идёт копией скрипта из временного каталога — ВМЕСТЕ с частями
     # install/lib: скрипт читает их при разборе (`. "$SELF_DIR/install/lib/…"`),
@@ -1291,6 +1344,10 @@ cmd_post_uninstall() {
     # Firewall: снимаем ТОЛЬКО свою таблицу/файл (их создал awg-bot firewall setup).
     # Снятие адресных drop'ов делает SSH снова открытым для всех — доступ к хосту
     # при этом НЕ теряется (мы только убираем ограничение, а не рвём established).
+    # блокировки устройств и принятое состояние core — без бота блокировать
+    # некого, а список в следующей установке был бы чужим; снимаем без вопроса
+    nft delete table $CORE_DROP_TABLE 2>/dev/null && ok "таблица блокировок устройств (awg_bot_drop) снята" || true
+    rm -rf "$CORE_STATE_DIR"
     # учёт РФ-трафика — таблица без вердиктов, снимаем без вопроса
     nft delete table inet awg_bot_acct 2>/dev/null && ok "таблица учёта РФ-трафика (awg_bot_acct) снята" || true
     # адреса в туннеле локальных сетей шлюзов — без бота половина механизма
@@ -1590,6 +1647,9 @@ cmd_join() {  # join <команда подключения> | --status — шл
 cmd_status() {
     echo "Пути: код=$INSTALL_DIR conf=$CONF_DIR env=$ENV_FILE data=$DATA_DIR"
     systemctl status "$SERVICE" --no-pager -l -o short-iso 2>/dev/null | head -n 12 || warn "юнит $SERVICE не найден"
+    if [[ -f "$CORE_UNIT_PATH" ]]; then
+        echo "core: $(systemctl is-active "$CORE_SERVICE" 2>/dev/null || true) — journalctl -u $CORE_SERVICE -e -o short-iso"
+    fi
 }
 cmd_logs() { exec journalctl -u "$SERVICE" -n 200 -f -o short-iso; }   # время со смещением
 

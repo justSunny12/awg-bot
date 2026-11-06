@@ -402,7 +402,9 @@ def test_wipe_on_gateway_rolls_back_the_link_and_removes_its_state(host):
     calls = host.calls()
     assert "routing-gw-setup.sh --rollback" in calls, calls
     assert "systemctl disable --now awg-bot" in calls
-    assert not any(c.startswith("nft ") for c in calls), "у шлюза нет таблицы awg_bot_guard"
+    # таблица блокировок core есть у обеих ролей (core стоит и на шлюзе) — её снятие не в счёт
+    assert not any(c.startswith("nft ") and "awg_bot_drop" not in c for c in calls), \
+        "у шлюза нет таблицы awg_bot_guard"
     for p in (host.gw_etc, host.gw_var, host.gw_opt, host.install, host.etc, host.data, host.unit,
               host.sbin / "routing-gw-setup.sh", host.sbin / "awg-lan-lists.sh",
               host.sbin / "awg-lan-domain.sh", host.sbin / "awg-lan-services.sh"):
@@ -486,7 +488,7 @@ def test_wipe_follows_the_installed_role_not_the_flag(host):
     r = host.run(["2", "y", "УДАЛИТЬ"], role="client", tgz=host.archive("3.0.0"))
     assert r.returncode == 0, r.stderr
     assert "routing-gw-setup.sh --rollback" in host.calls(), host.calls()
-    assert not any(c.startswith("nft ") for c in host.calls())
+    assert not any(c.startswith("nft ") and "awg_bot_drop" not in c for c in host.calls())
     assert not host.gw_etc.exists()
 
 
