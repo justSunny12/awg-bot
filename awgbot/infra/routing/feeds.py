@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from typing import Optional
+from typing import Optional, Sequence
 
 from awgbot.common import config
 from awgbot.infra import systemd
@@ -75,8 +75,19 @@ def ask_dnsmasq(server: str, domain: str, timeout: float) -> bool:
     return any(rtype == 1 for _name, rtype, *_rest in recs)
 
 
+def put_domain_lists(lists: Sequence[tuple[str, Sequence[str]]]) -> bool:
+    """Списки доменов резолвера — все разом: `[(набор, домены), …]`, общий
+    первым. На хосте конфиг резолвера собирает, проверяет и применяет core; у
+    гостя — сам процесс, тем же текстом. True — списки изменились (был рестарт
+    резолвера). Домен или имя набора не по форме — `RoutingError`: негодное
+    вызывающий отсеивает до вызова."""
+    from . import backend
+    return backend.get().domains_put(lists)
+
+
 def write_dnsmasq_conf(text: str, path: str = None) -> bool:
-    """Записать конфиг списков и применить. True — файл изменился (был рестарт).
+    """Записать конфиг списков и применить — путь гостевого экземпляра (на хосте
+    это делает core). True — файл изменился (был рестарт).
 
     Дифф-скип обязателен: реконсиляция ходит по расписанию, а рестарт dnsmasq
     роняет кэш ВСЕМ пользователям. Перезапускать при неизменном содержимом — значит

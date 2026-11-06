@@ -232,7 +232,87 @@ def test_every_environment_line_is_one_quoted_assignment(units):
     env = units.values("core", "Environment")
     assert env and all(v.startswith('"') and v.endswith('"') and v.count('"') == 2 for v in env), env
     names = [name for name, _ in units.env()]
-    assert sorted(names) == ["AWG_CORE_AWG_DIR", "AWG_CORE_SCRIPTS", "AWG_CORE_SOCK", "AWG_CORE_STATE"], names
+    assert sorted(names) == ["AWG_CORE_AWG_DIR", "AWG_CORE_DNSMASQ_CONF", "AWG_CORE_DNSMASQ_UNIT",
+                             "AWG_CORE_SCRIPTS", "AWG_CORE_SOCK", "AWG_CORE_STATE"], names
+
+
+# ── файл списков резолвера и его служба ──────────────────────────────────────
+# Core пишет конфиг списков доменов резолвера и перезапускает его службу — те
+# же, что называют настройки бота (`routing.dnsmasq_conf`,
+# `routing.dnsmasq_service`). Разойдись они — core писал бы файл, которого
+# резолвер не читает, и перезапускал бы не ту службу: списки молча не
+# действовали бы.
+def _dns(units):
+    env = dict(units.env())
+    return env.get("AWG_CORE_DNSMASQ_CONF"), env.get("AWG_CORE_DNSMASQ_UNIT")
+
+
+def test_the_core_unit_names_the_default_resolver_file_and_unit(units):
+    """Раздела `routing` в app.yaml нет — умолчания те же, что у бота."""
+    assert _dns(units) == ("/etc/dnsmasq.d/awgbot-routing.conf", "dnsmasq"), units.text("core")
+
+
+def _routing_app(conf: str | None = None, service: str | None = None, extra: str = "") -> str:
+    out = 'role: "client"\nawg:\n  interface: "awg0"\n' + extra + "routing:\n  gw_interface: \"\"\n"
+    if conf is not None:
+        out += f"  dnsmasq_conf: {conf}\n"
+    if service is not None:
+        out += f"  dnsmasq_service: {service}\n"
+    return out
+
+
+@pytest.mark.parametrize("conf, service", [('"/srv/dns/lists.conf"', '"dnsmasq-users"'),
+                                           ("/srv/dns/lists.conf   # файл списков", "dnsmasq-users"),
+                                           ("'/srv/dns/lists.conf'", "'dnsmasq-users'")],
+                         ids=["double-quoted", "bare-with-comment", "single-quoted"])
+def test_the_core_unit_takes_the_resolver_file_and_unit_from_the_routing_section(tmp_path, script, conf, service):
+    u = _Units(tmp_path, script, app=_routing_app(conf, service))
+    assert u.run.returncode == 0, u.run.stderr
+    assert _dns(u) == ("/srv/dns/lists.conf", "dnsmasq-users"), u.text("core")
+
+
+def test_the_same_keys_of_another_section_are_not_taken(tmp_path, script):
+    """Одноимённый ключ в другом разделе — не настройка резолвера: core обязан
+    писать туда же, куда смотрит бот (`routing.*`), а без раздела `routing` —
+    в умолчание."""
+    other = 'gateway:\n  dnsmasq_conf: "/srv/gw/lan.conf"\n  dnsmasq_service: "dnsmasq-lan"\n'
+    u = _Units(tmp_path, script, app=_routing_app(extra=other))
+    assert u.run.returncode == 0, u.run.stderr
+    assert _dns(u) == ("/etc/dnsmasq.d/awgbot-routing.conf", "dnsmasq"), \
+        f"core взял значения чужого раздела: {_dns(u)}"
+
+
+@pytest.mark.parametrize("conf, service, key", [
+    ('"relative/lists.conf"', None, "routing.dnsmasq_conf"),
+    ('"/etc/dnsmasq.d/../lists.conf"', None, "routing.dnsmasq_conf"),
+    ('"/srv/lists.conf AWG_CORE_SCRIPTS=/tmp/x/"', None, "routing.dnsmasq_conf"),
+    ("'/srv/$(id).conf'", None, "routing.dnsmasq_conf"),
+    (None, '"--no-block"', "routing.dnsmasq_service"),
+    (None, '"dnsmasq AWG_CORE_AGENT_UID=1000"', "routing.dnsmasq_service"),
+    (None, '"dnsmasq;reboot"', "routing.dnsmasq_service"),
+    (None, '"dns/masq"', "routing.dnsmasq_service"),
+], ids=["conf-relative", "conf-dotdot", "conf-extra", "conf-subshell",
+        "unit-dash", "unit-extra", "unit-semicolon", "unit-slash"])
+def test_a_resolver_value_out_of_shape_is_refused_and_no_unit_is_written(tmp_path, script, conf, service, key):
+    """Путь и имя службы идут в юнит core, который работает от root: с пробелом
+    systemd прочёл бы ещё одно присваивание, имя службы с дефиса стало бы
+    ключом `systemctl`. Не по форме — отказ с именем ключа, юнита нет, systemd
+    не тронут."""
+    u = _Units(tmp_path, script, app=_routing_app(conf, service))
+    assert u.run.returncode != 0, f"принято: {u.text('core') if u.core.exists() else ''}"
+    assert key in u.run.stderr, u.run.stderr
+    assert not u.core.exists() and not u.bot.exists(), "юнит записан с негодным значением"
+    assert u.calls() == [], u.calls()
+
+
+def test_a_resolver_value_out_of_shape_keeps_the_previous_unit_as_it_was(tmp_path, script):
+    first = _Units(tmp_path, script, app=_routing_app('"/srv/dns/lists.conf"', '"dnsmasq"'))
+    assert first.run.returncode == 0, first.run.stderr
+    before, calls = first.text("core"), first.calls()
+    bad = _Units(tmp_path, script, app=_routing_app('"/srv/dns/lists.conf"', '"-x"'))
+    assert bad.run.returncode != 0
+    assert bad.text("core") == before, "негодное значение переписало юнит"
+    assert bad.calls() == calls, f"systemd тронут при отказе: {bad.calls()[len(calls):]}"
 
 
 def _restarts(u):

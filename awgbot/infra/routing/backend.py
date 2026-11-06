@@ -18,11 +18,12 @@ from dataclasses import dataclass
 from typing import Callable, Protocol, Sequence
 
 from awgbot.common import config
+from awgbot.core.route import lists as route_lists
 from awgbot.core.route import table
-from awgbot.core.route.model import Rule
+from awgbot.core.route.model import DomainList, Rule
 from awgbot.core.route.table import Image, View
 from awgbot.infra import coreclient
-from awgbot.proto.errors import RemoteError
+from awgbot.proto.errors import ApiError, RemoteError
 
 from . import base
 from .base import RoutingError, RoutingUnavailable
@@ -45,6 +46,7 @@ class Backend(Protocol):
     def rules_put(self, pairs: Sequence[tuple[str, str]], mark: int) -> bool: ...
     def hooks_put(self, subnets: Sequence[str]) -> bool: ...
     def clamp_add(self, link: str) -> bool: ...
+    def domains_put(self, lists: Sequence[tuple[str, Sequence[str]]]) -> bool: ...
     def seen(self) -> Seen: ...
     def members(self, names: Sequence[str]) -> dict[str, set[str]]: ...
 
@@ -90,6 +92,10 @@ class ViaCore:
 
     def clamp_add(self, link: str) -> bool:
         return bool(self._call(f"подрезка MSS на {link}", lambda: coreclient.route().clamp_add(link)))
+
+    def domains_put(self, lists: Sequence[tuple[str, Sequence[str]]]) -> bool:
+        items = tuple(DomainList(name, tuple(domains)) for name, domains in lists)
+        return bool(self._call("списки доменов резолвера", lambda: coreclient.route().domains_put(items)))
 
     def seen(self) -> Seen:
         st = self._call("состояние транзита", lambda: coreclient.route().state())
@@ -164,6 +170,17 @@ class InZone:
         if not table.is_link(link):                # имя идёт в текст правил; у гостя оно — из базы второй стороны
             raise RoutingError(f"имя линка {link!r} не годится")
         return self._edit(lambda image: image.with_clamp(link))
+
+    def domains_put(self, lists: Sequence[tuple[str, Sequence[str]]]) -> bool:
+        """Конфиг резолвера зоны — тем же текстом, что собирает core (и с той же
+        проверкой формы), в файл зоны и с рестартом резолвера гостя."""
+        from . import feeds
+        try:
+            body = route_lists.body_of([DomainList(name, tuple(domains)) for name, domains in lists])
+            text = route_lists.render(body)
+        except (ApiError, ValueError) as e:        # имя набора или домен не по форме — в конфиг не идёт
+            raise RoutingError(f"списки доменов резолвера: {getattr(e, 'name', '')} {getattr(e, 'data', e)}".strip()) from None
+        return feeds.write_dnsmasq_conf(text)
 
     def seen(self) -> Seen:
         view = self._view()

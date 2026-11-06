@@ -513,3 +513,120 @@ def test_self_check_asks_dnsmasq_its_build_once_per_check(tools):
     selfcheck._check_host_tools()
     asked = [args for args, _ in tools.runs if args[0] == "dnsmasq"]
     assert asked == [("dnsmasq", "--version")], asked
+
+
+# ── списки доменов резолвера ─────────────────────────────────────────────────
+# На хосте конфиг резолвера собирает, проверяет и применяет core; у гостя — сам
+# процесс тем же сборщиком в файл зоны. Цена ошибки: гость, дошедший до core,
+# переписывает списки резолвера хоста своими; отказ core, ставший не тем
+# исключением, — сверка падает, а не докладывает о сбое резолвера.
+LISTS = [("vpn_base", ["gosuslugi.ru", "ozon.ru"]), ("vpn_u2", ["ozon.ru", "lk.bank.ru"])]
+
+
+def _lists_text(lists):
+    from awgbot.core.route import lists as core_lists
+    from awgbot.core.route.model import DomainList
+    return core_lists.render(core_lists.body_of([DomainList(n, tuple(d)) for n, d in lists]))
+
+
+def test_domain_lists_on_the_host_go_to_core_and_land_in_the_resolver_file(core):
+    from awgbot.core.route import lists as core_lists
+    assert routing.put_domain_lists(LISTS) is True
+    assert core.host.files[core_lists.CONF].data == _lists_text(LISTS).encode()
+    assert core.calls.count("route.domains_put") == 1, core.calls
+    assert routing.put_domain_lists(LISTS) is False, "те же списки — снова изменение"
+
+
+def test_a_resolver_refusing_the_lists_is_a_routing_error_with_its_tail(core):
+    """Резолвер не принял конфиг — сбой операции (`RoutingError` с программой и
+    хвостом её вывода): сверка докладывает его администратору."""
+    core.host.on(("dnsmasq", "--test"), Done(1, "", "dnsmasq: bad option at line 3"))
+    with pytest.raises(routing.RoutingError) as ei:
+        routing.put_domain_lists(LISTS)
+    assert not isinstance(ei.value, routing.RoutingUnavailable)
+    text = str(ei.value)
+    assert "списки доменов" in text and "dnsmasq" in text and "bad option" in text, text
+
+
+def test_a_failed_resolver_restart_is_a_routing_error(core):
+    core.host.on(("systemctl", "restart"), Done(1, "", "Job for dnsmasq.service failed"))
+    with pytest.raises(routing.RoutingError) as ei:
+        routing.put_domain_lists(LISTS)
+    assert not isinstance(ei.value, routing.RoutingUnavailable)
+    assert "systemctl" in str(ei.value), ei.value
+
+
+@pytest.mark.parametrize("prefix, cmd", [(("dnsmasq",), "dnsmasq"), (("systemctl",), "systemctl")])
+def test_no_resolver_tools_on_the_host_is_routing_unavailable(core, prefix, cmd):
+    core.host.on(prefix, ApiError("unavailable", {"cmd": cmd}))
+    with pytest.raises(routing.RoutingUnavailable):
+        routing.put_domain_lists(LISTS)
+
+
+def test_domain_lists_with_a_core_that_does_not_answer_are_routing_unavailable(core, monkeypatch):
+    monkeypatch.setattr(core, "call", lambda *a, **k: (_ for _ in ()).throw(
+        RemoteError("unavailable", {"why": "socket"}, via="core")))
+    with pytest.raises(routing.RoutingUnavailable):
+        routing.put_domain_lists(LISTS)
+
+
+@pytest.mark.parametrize("lists", [[("vpn_base", ["a.ru\nserver=203.0.113.53"])],
+                                   [("vpn base", ["a.ru"])],
+                                   [("vpn_base", ["a.ru"]), ("vpn_base", ["b.ru"])],
+                                   [("vpn_base", ["a" * 254])]],
+                         ids=["domain", "name", "twice", "over-contract"])
+def test_domain_lists_out_of_shape_are_a_routing_error_and_no_file(core, lists):
+    """Не по форме — `RoutingError` (core отверг или кодек не пустил), а не
+    `ValueError`, который сверка не ловит; файла резолвера нет."""
+    from awgbot.core.route import lists as core_lists
+    with pytest.raises(routing.RoutingError) as ei:
+        routing.put_domain_lists(lists)
+    assert not isinstance(ei.value, routing.RoutingUnavailable)
+    assert core_lists.CONF not in core.host.files
+
+
+@pytest.fixture
+def zone_writes(zone, monkeypatch):
+    """Гость: запись конфига резолвера зоны — журнал текстов."""
+    from awgbot.infra.routing import feeds
+    seen = []
+    monkeypatch.setattr(feeds, "write_dnsmasq_conf", lambda text, path=None: seen.append((text, path)) or True)
+    return seen
+
+
+def test_guest_domain_lists_are_the_same_text_core_would_write(zone_writes):
+    """Гость пишет тем же сборщиком, что core: один и тот же образ списков —
+    один и тот же конфиг резолвера на хосте и в зоне. Пишет через запись
+    гостя (файл зоны, рестарт его резолвера), путь — из его настроек."""
+    assert routing.put_domain_lists(LISTS) is True
+    assert zone_writes == [(_lists_text(LISTS), None)], zone_writes
+
+
+@pytest.mark.parametrize("lists", [[("vpn_base", ["a.ru\nserver=203.0.113.53"])],
+                                   [("vpn base", ["a.ru"])],
+                                   [("vpn_base", ["a.ru"]), ("vpn_base", ["b.ru"])]],
+                         ids=["domain", "name", "twice"])
+def test_guest_domain_lists_out_of_shape_are_a_routing_error_before_the_file(zone_writes, lists):
+    with pytest.raises(routing.RoutingError) as ei:
+        routing.put_domain_lists(lists)
+    assert not isinstance(ei.value, routing.RoutingUnavailable)
+    assert zone_writes == [], "негодные списки гостя дошли до записи"
+
+
+def test_guest_domain_lists_pass_the_guest_writer_for_real(zone, monkeypatch, tmp_path):
+    """Сборщик core и рубеж записи гостя согласованы: законный конфиг (шапка,
+    домен в двух наборах) записью гостя принимается, файл зоны — текст
+    сборщика, проверка и рестарт резолвера — по разу; повтор — без рестарта."""
+    import types
+    from awgbot.infra.routing import feeds
+    path = tmp_path / "dnsmasq-rf.conf"
+    monkeypatch.setattr(config, "ROUTING_DNSMASQ_CONF", str(path))
+    seen = []
+    monkeypatch.setattr(feeds.subprocess, "run", lambda args, **kw: seen.append(tuple(args)) or
+                        types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""))
+    monkeypatch.setattr(feeds.systemd, "restart", lambda unit, timeout=30: seen.append(("restart", unit)) or
+                        types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""))
+    assert routing.put_domain_lists(LISTS) is True
+    assert path.read_text(encoding="utf-8") == _lists_text(LISTS)
+    assert [s[0] for s in seen] == ["dnsmasq", "restart"], seen
+    assert routing.put_domain_lists(LISTS) is False and len(seen) == 2, seen

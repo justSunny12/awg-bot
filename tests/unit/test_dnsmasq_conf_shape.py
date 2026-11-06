@@ -2,10 +2,12 @@
 
 Домен из базы — не обязательно домен, прошедший проверку ввода: строки личных
 списков приходят и с другой машины (реплика гостя, журнал резерва, слияние при
-возврате). Сборщик (`domain/routing.build_dnsmasq_conf`) пропускает только
-готовые домены, а запись (`infra/routing/feeds.write_dnsmasq_conf`) — второй
-рубеж: строка не «комментарий / пусто / nftset=…» не доходит ни до файла, ни
-до резолвера.
+возврате). Рубежей три: сверка отдаёт держателю конфига только готовые домены
+(`domain/routing.plain_domains` — негодное отсеивается молча, чтобы один
+негодный домен не отказал всем спискам); сборщик core
+(`core/route/lists.body_of`/`render`) негодное не отсеивает, а отвергает; запись
+гостя (`infra/routing/feeds.write_dnsmasq_conf`) — строка не «комментарий /
+пусто / nftset=…» не доходит ни до файла, ни до резолвера.
 
 Цена ошибки: домен `a.ru/x\\naddress=/bank.ru/203.0.113.66` в базе — три
 строки в конфиге резолвера, все проходят `dnsmasq --test`, и после рестарта
@@ -19,9 +21,12 @@ import types
 
 import pytest
 
+from awgbot.core.route import lists as core_lists
+from awgbot.core.route.model import DomainList
 from awgbot.domain import routing
 from awgbot.infra.routing import feeds
 from awgbot.infra.routing.base import RoutingError
+from awgbot.proto.errors import ApiError
 
 pytestmark = pytest.mark.unit
 
@@ -29,9 +34,12 @@ REF = "4#inet#awg_bot_route#"
 
 
 def _conf(*, base=(), personal=None) -> str:
-    return routing.build_dnsmasq_conf(base_domains=base, domains_by_client=personal or {},
-                                      base_set="vpn_base", set_user_prefix="vpn_u",
-                                      set_ref=lambda name: REF + name)
+    """Текст конфига так, как его получает резолвер: списки — тем, что отдаёт
+    сверка (общий первым, личные по профилям, каждый через `plain_domains`),
+    текст — сборщиком core."""
+    lists = [DomainList("vpn_base", tuple(routing.plain_domains(base)))]
+    lists += [DomainList(f"vpn_u{cid}", tuple(routing.plain_domains(d))) for cid, d in sorted((personal or {}).items())]
+    return core_lists.render(core_lists.body_of(lists))
 
 
 def _name(n: int) -> str:
@@ -71,6 +79,7 @@ def test_a_domain_out_of_shape_never_reaches_the_resolver_config(domain, source)
     """Негодный домен из любого источника — общего списка или личного — в
     конфиг не идёт; соседний годный домен на месте, строк ровно столько,
     сколько годных доменов."""
+    assert routing.plain_domains([domain, "ok.ru"]) == ["ok.ru"], "негодный домен прошёл первый рубеж"
     if source == "base":
         text = _conf(base=[domain, "ok.ru"])
         want = [f"nftset=/ok.ru/{REF}vpn_base"]
@@ -118,7 +127,19 @@ def test_normalize_still_takes_what_people_paste():
     assert routing.normalize("  lk.bank.ru.  ") == "lk.bank.ru"
 
 
-# ── запись: второй рубеж ─────────────────────────────────────────────────────
+@pytest.mark.parametrize("domain", BAD_DOMAINS)
+def test_a_domain_out_of_shape_that_slipped_past_the_filter_is_refused_by_core(domain):
+    """Второй рубеж: домен, который не отсеяли до core (вызов в обход сверки,
+    правленый образ), core не пропускает — команда отвергается целиком,
+    текста нет."""
+    with pytest.raises(ApiError) as ei:
+        core_lists.body_of([DomainList("vpn_base", (domain, "ok.ru"))])
+    assert ei.value.name == "invalid", ei.value
+    with pytest.raises(ValueError):
+        core_lists.render([["vpn_base", [domain, "ok.ru"]]])
+
+
+# ── запись: третий рубеж ─────────────────────────────────────────────────────
 class _Resolver:
     """Проверка конфига и рестарт резолвера — подменены и считаются."""
 
@@ -176,8 +197,9 @@ def test_a_missing_file_stays_missing_on_refusal(tmp_path, monkeypatch):
 
 
 def test_the_built_config_passes_the_writer(tmp_path, monkeypatch):
-    """Всё, что собирает сборщик (шапка, пустые строки, домены с несколькими
-    наборами), запись принимает: второй рубеж не режет законный конфиг."""
+    """Всё, что собирает сборщик core (шапка, пустые строки, домены с
+    несколькими наборами), запись гостя принимает: её рубеж не режет законный
+    конфиг."""
     d = _Resolver(monkeypatch)
     text = _conf(base=["ozon.ru", "gosuslugi.ru"], personal={2: ["ozon.ru", "lk.bank.ru"], 17: ["a-b.xn--p1ai"]})
     path = tmp_path / "lists.conf"

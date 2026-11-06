@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.route.model import MEMBERS, RULES, SETS, SUBNETS, Mark, Members, Rule, SetName, State
+from awgbot.core.route.model import LISTS, MEMBERS, RULES, SETS, SUBNETS, DomainList, Mark, Members, Rule, SetName, State
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Net4
 
@@ -40,6 +40,14 @@ class Api(Protocol):
     @act
     def clamp_add(self, link: IfName) -> bool:
         """На линке шлюза подрезается MSS соединений, уходящих в него."""
+
+    @act(time="script")
+    def domains_put(self, lists: Annotated[tuple[DomainList, ...], Max(LISTS)]) -> bool:
+        """Списки доменов резолвера — все разом: какие домены наполняют какие
+        наборы назначений. Core сам собирает конфиг резолвера, проверяет его
+        резолвером и перезапускает его (один рестарт на все списки). Не принят
+        резолвером или тот не поднялся — прежний конфиг возвращён, `failed`.
+        Списки те же — резолвер не трогается (`false`)."""
 
     @read
     def state(self) -> State:

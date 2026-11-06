@@ -18,8 +18,9 @@
 # core не трогают. core останавливается только там, где под ним меняется код
 # (update, откаты, восстановление с переходом на выпуск копии, uninstall), и
 # поднимается запуском бота. Юнит core на версии без core в коде выходит кодом
-# 78 без повторов. awg.conf_dir (раздел awg app.yaml) идёт в юнит core и
-# проверяется по форме — не по форме: отказ.
+# 78 без повторов. awg.conf_dir (раздел awg app.yaml), routing.dnsmasq_conf и
+# routing.dnsmasq_service идут в юнит core и проверяются по форме — не по
+# форме: отказ.
 # Обновление со сторожем и набором (update, __post_update, __update_*) и
 # бэкап с восстановлением (backup, restore, __restore_after_update) — частями
 # в install/lib (update.sh, restore.sh): скрипт читает их при разборе.
@@ -622,6 +623,15 @@ install_unit() {
     # например свой каталог скриптов для core) не исправляется, а отвергается
     [[ "$awg_dir" =~ ^/[A-Za-z0-9/_.-]+$ && "$awg_dir" != *..* ]] \
         || die "awg.conf_dir в $CONF_DIR/app.yaml не по форме — ожидается полный путь из букв, цифр и знаков / _ . -"
+    # файл списков доменов в конфиге резолвера и его служба — те же, что называют настройки
+    # бота (routing.dnsmasq_conf, routing.dnsmasq_service): пишет файл и перезапускает службу core
+    local dns_conf dns_unit
+    dns_conf="$(yaml_get_in "$CONF_DIR/app.yaml" routing dnsmasq_conf)"; dns_conf="${dns_conf:-/etc/dnsmasq.d/awgbot-routing.conf}"
+    dns_unit="$(yaml_get_in "$CONF_DIR/app.yaml" routing dnsmasq_service)"; dns_unit="${dns_unit:-dnsmasq}"
+    [[ "$dns_conf" =~ ^/[A-Za-z0-9/_.-]+$ && "$dns_conf" != *..* ]] \
+        || die "routing.dnsmasq_conf в $CONF_DIR/app.yaml не по форме — ожидается полный путь из букв, цифр и знаков / _ . -"
+    [[ "$dns_unit" =~ ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$ ]] \
+        || die "routing.dnsmasq_service в $CONF_DIR/app.yaml не по форме — ожидается имя службы systemd"
     local core_unit_was=""
     [[ -f "$CORE_UNIT_PATH" ]] && core_unit_was="$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)"
     cat > "$CORE_UNIT_PATH" <<EOF
@@ -638,6 +648,8 @@ Environment="AWG_CORE_SOCK=/run/$CORE_SERVICE/core.sock"
 Environment="AWG_CORE_STATE=$CORE_STATE_DIR"
 Environment="AWG_CORE_SCRIPTS=$INSTALL_DIR/install/"
 Environment="AWG_CORE_AWG_DIR=$awg_dir"
+Environment="AWG_CORE_DNSMASQ_CONF=$dns_conf"
+Environment="AWG_CORE_DNSMASQ_UNIT=$dns_unit"
 RuntimeDirectory=$CORE_SERVICE
 RuntimeDirectoryMode=0750
 StateDirectory=$CORE_SERVICE

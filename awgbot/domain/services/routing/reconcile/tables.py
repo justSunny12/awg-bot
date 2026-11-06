@@ -131,13 +131,14 @@ class RoutingTablesMixin:
         routing.rebuild_chain([(src_all, routing.base_set()),
                                *((routing.src_set(cid), routing.user_set(cid)) for cid in personal_ids)])
         self._routing_drop_orphan_sets(personal_ids, names=None if live is None else list(live))
-        routing.write_dnsmasq_conf(domain_routing.build_dnsmasq_conf(
-            base_domains=base_domains,
-            domains_by_client={cid: domains[cid] for cid in personal_ids},
-            base_set=routing.base_set(),
-            set_user_prefix=config.ROUTING_SET_USER_PREFIX,
-            set_ref=routing.set_ref,
-        ))
+        # Конфиг резолвера собирает и применяет тот, кто держит таблицу (на хосте — core):
+        # отсюда уходит только «набор — домены». Негодное отсеивается здесь и молча: строки
+        # личных списков приходят и с другой машины (реплика, журнал резерва), а один
+        # негодный домен иначе отказал бы всем спискам разом.
+        routing.put_domain_lists([
+            (routing.base_set(), domain_routing.plain_domains(base_domains)),
+            *((routing.user_set(cid), domain_routing.plain_domains(domains[cid])) for cid in personal_ids),
+        ])
 
     def _routing_drop_orphan_sets(self, live_ids, names=None) -> None:
         """Снести свои наборы профилей, у которых личного списка больше нет

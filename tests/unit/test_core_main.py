@@ -29,21 +29,42 @@ from tests.protokit import sock_dir
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
+# файл списков резолвера и его служба — умолчания процесса (в этих тестах core их не трогает: списков нет)
+_DNS = {"dnsmasq_conf": "/etc/dnsmasq.d/awgbot-routing.conf", "dnsmasq_unit": "dnsmasq"}
 
 
 # ── окружение ────────────────────────────────────────────────────────────────
 def test_settings_defaults():
     assert core_main.settings({}) == core_main.Settings(
         sock="/run/awg-core/core.sock", state=Path("/var/lib/awg-core"), scripts="/opt/awg-bot/install/",
-        awg_dir="/etc/amnezia/amneziawg", agent_uid=0, sock_gid=None)
+        awg_dir="/etc/amnezia/amneziawg", dnsmasq_conf="/etc/dnsmasq.d/awgbot-routing.conf",
+        dnsmasq_unit="dnsmasq", agent_uid=0, sock_gid=None)
 
 
 def test_settings_take_every_value_from_the_environment():
     got = core_main.settings({"AWG_CORE_SOCK": "/run/x/c.sock", "AWG_CORE_STATE": "/srv/core",
                               "AWG_CORE_SCRIPTS": "/opt/b/install/", "AWG_CORE_AGENT_UID": "991",
-                              "AWG_CORE_SOCK_GID": "992", "AWG_CORE_AWG_DIR": "/srv/awg"})
+                              "AWG_CORE_SOCK_GID": "992", "AWG_CORE_AWG_DIR": "/srv/awg",
+                              "AWG_CORE_DNSMASQ_CONF": "/srv/dnsmasq.d/lists.conf",
+                              "AWG_CORE_DNSMASQ_UNIT": "dnsmasq@users.service"})
     assert got == core_main.Settings(sock="/run/x/c.sock", state=Path("/srv/core"), scripts="/opt/b/install/",
-                                     awg_dir="/srv/awg", agent_uid=991, sock_gid=992), got
+                                     awg_dir="/srv/awg", dnsmasq_conf="/srv/dnsmasq.d/lists.conf",
+                                     dnsmasq_unit="dnsmasq@users.service", agent_uid=991, sock_gid=992), got
+
+
+@pytest.mark.parametrize("value", ["", "-dnsmasq", ".dnsmasq", "dns masq", "dnsmasq;reboot", "dnsmasq\n",
+                                   "dns/masq", "$(id)", "d" * 65, "днс"])
+def test_bad_resolver_unit_name_is_value_error(value):
+    """Имя службы резолвера идёт строкой в `systemctl restart` от root: имя,
+    начинающееся с дефиса, стало бы ключом команды, а не службой; прочее не по
+    форме — признак подмены настроек. Процесс не должен стартовать с ним."""
+    with pytest.raises(ValueError, match="AWG_CORE_DNSMASQ_UNIT"):
+        core_main.settings({"AWG_CORE_DNSMASQ_UNIT": value})
+
+
+def test_the_longest_unit_name_is_accepted():
+    """64 знака — граница формы: длиннее отказ, ровно столько — годится."""
+    assert core_main.settings({"AWG_CORE_DNSMASQ_UNIT": "d" * 64}).dnsmasq_unit == "d" * 64
 
 
 def test_scripts_folder_gets_a_trailing_slash():
@@ -54,7 +75,8 @@ def test_other_variables_are_not_read():
     assert core_main.settings({"AWG_BOT_CONF_DIR": "x", "ADMIN_ID": "y"}) == core_main.settings({})
 
 
-@pytest.mark.parametrize("key", ["AWG_CORE_SOCK", "AWG_CORE_STATE", "AWG_CORE_SCRIPTS", "AWG_CORE_AWG_DIR"])
+@pytest.mark.parametrize("key", ["AWG_CORE_SOCK", "AWG_CORE_STATE", "AWG_CORE_SCRIPTS", "AWG_CORE_AWG_DIR",
+                                 "AWG_CORE_DNSMASQ_CONF"])
 @pytest.mark.parametrize("value", ["run/core.sock", "./core.sock", "/run/../etc/core.sock", "/run/a/../core.sock",
                                    "/run/a\0b", "", "/run//core.sock", "/run/./core.sock"])
 def test_bad_paths_are_value_error(key, value):
@@ -102,7 +124,7 @@ async def test_serve_starts_without_nft_answers_and_stops_cleanly(tmp_path, no_p
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=state, scripts=str(tmp_path) + "/",
-                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), **_DNS, agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         with caplog.at_level(logging.INFO, logger="awgbot.core"):
             task = asyncio.ensure_future(core_main.serve(conf, stop))
@@ -144,7 +166,7 @@ async def test_unexpected_restore_failure_keeps_the_traceback_and_core_still_lis
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
-                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), **_DNS, agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         with caplog.at_level(logging.INFO, logger="awgbot.core"):
             task = asyncio.ensure_future(core_main.serve(conf, stop))
@@ -161,7 +183,7 @@ async def test_serve_creates_the_desired_folder_closed(tmp_path, no_programs):
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=state, scripts=str(tmp_path) + "/",
-                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), **_DNS, agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         task = asyncio.ensure_future(core_main.serve(conf, stop))
         await _until(lambda: os.path.exists(path) or task.done())
@@ -184,7 +206,7 @@ async def test_serve_reads_interface_configs_from_the_named_awg_dir(tmp_path, no
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
-                                  awg_dir=str(awg_dir), agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(awg_dir), **_DNS, agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         task = asyncio.ensure_future(core_main.serve(conf, stop))
         await _until(lambda: os.path.exists(path) or task.done())
@@ -212,7 +234,9 @@ def _lines(text):
 
 
 @pytest.mark.parametrize("bad", [{"AWG_CORE_AGENT_UID": "-1"}, {"AWG_CORE_SOCK": "core.sock"},
-                                 {"AWG_CORE_AWG_DIR": "etc/amnezia"}, {"AWG_CORE_AWG_DIR": "/etc/../amnezia"}])
+                                 {"AWG_CORE_AWG_DIR": "etc/amnezia"}, {"AWG_CORE_AWG_DIR": "/etc/../amnezia"},
+                                 {"AWG_CORE_DNSMASQ_CONF": "awgbot-routing.conf"},
+                                 {"AWG_CORE_DNSMASQ_UNIT": "--no-block"}])
 def test_process_with_bad_environment_exits_2_with_one_line(tmp_path, bad):
     r = subprocess.run([sys.executable, "-m", "awgbot", "core"], cwd=tmp_path, capture_output=True, text=True,
                        timeout=60, env=_env(AWG_CORE_STATE=str(tmp_path / "st"), **bad))
@@ -270,7 +294,7 @@ async def _serve_and_stop(tmp_path):
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
-                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), **_DNS, agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         task = asyncio.ensure_future(core_main.serve(conf, stop))
         await _until(lambda: os.path.exists(path) or task.done())
@@ -345,6 +369,32 @@ async def test_serve_hands_the_scripts_folder_to_the_build(tmp_path, no_programs
     assert seen == [str(tmp_path) + "/"], seen
 
 
+async def test_serve_hands_the_resolver_file_and_unit_to_the_build(tmp_path, no_programs, monkeypatch):
+    """Файл списков и служба резолвера из окружения доходят до сборки: иначе
+    core писал бы списки в файл по умолчанию и перезапускал службу по
+    умолчанию, а резолвер с другим именем из настроек бота так и жил бы со
+    старыми списками."""
+    seen = []
+    built = core_main.server.build
+
+    def build(host, desired, **kw):
+        seen.append((kw.get("dnsmasq_conf"), kw.get("dnsmasq_unit")))
+        return built(host, desired, **kw)
+    monkeypatch.setattr(core_main.server, "build", build)
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+        conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
+                                  awg_dir=str(tmp_path / "awg"), dnsmasq_conf="/srv/dnsmasq.d/lists.conf",
+                                  dnsmasq_unit="dnsmasq@users", agent_uid=os.getuid(), sock_gid=None)
+        stop = asyncio.Event()
+        task = asyncio.ensure_future(core_main.serve(conf, stop))
+        await _until(lambda: os.path.exists(path) or task.done())
+        assert not task.done(), f"core не поднялся: {task.exception() if task.done() else ''}"
+        stop.set()
+        await asyncio.wait_for(task, 10)
+    assert seen == [("/srv/dnsmasq.d/lists.conf", "dnsmasq@users")], seen
+
+
 @pytest.mark.parametrize("deployed", [True, False], ids=["unit", "no-unit"])
 async def test_serve_puts_the_dns_table_back_only_where_the_routing_unit_is(tmp_path, monkeypatch, deployed):
     """Старт процесса над хостом без таблицы перехвата (перезагрузка, живой
@@ -373,7 +423,7 @@ async def test_serve_puts_the_dns_table_back_only_where_the_routing_unit_is(tmp_
     with sock_dir() as dd:
         path = os.path.join(dd, "core.sock")
         conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(scripts) + "/",
-                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), **_DNS, agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         task = asyncio.ensure_future(core_main.serve(conf, stop))
         await _until(lambda: os.path.exists(path) or task.done())
@@ -621,7 +671,7 @@ async def test_the_socket_is_open_before_settle_starts(tmp_path, no_programs, mo
             return type(core)(core.dispatcher, core.restore, core.check, core.stop, settle)
         monkeypatch.setattr(core_main.server, "build", build)
         conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(tmp_path) + "/",
-                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+                                  awg_dir=str(tmp_path / "awg"), **_DNS, agent_uid=os.getuid(), sock_gid=None)
         stop = asyncio.Event()
         task = asyncio.ensure_future(core_main.serve(conf, stop))
         try:

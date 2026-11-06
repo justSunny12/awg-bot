@@ -226,6 +226,10 @@ def test_the_join_command_restarts_the_agent_with_its_ceiling(monkeypatch, tmp_p
 # машина резерва (её такты наблюдают тесты через подмену subprocess модулей),
 # отдельный перезапуск обновления (spawn_detached) и обвязка SSH — переводятся отдельно
 _CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/domain/selfupdate/core.py", "awgbot/infra/s" + "shd.py"}
+# core трогает хост только своим хостом (Host.run и перечень программ) и в infra не ходит:
+# рестарт резолвера после смены списков доменов делает он сам. Исключение — ровно этот
+# модуль и ровно `restart`; enable/disable/daemon-reload ему по-прежнему нельзя
+_CTL_CORE = {"awgbot/core/route/lists.py": frozenset({"restart"})}
 
 
 def test_no_module_runs_systemctl_restart_enable_disable_or_reload_itself():
@@ -237,6 +241,9 @@ def test_no_module_runs_systemctl_restart_enable_disable_or_reload_itself():
         if rel in _CTL_ALLOWED or re.search(r"/reserve/(inbound|outbound)[^/]*\.py$|/reserve/openproc\.py$", rel):
             continue
         for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-            if pat.search(line):
+            m = pat.search(line)
+            if m and m.group(1) in _CTL_CORE.get(rel, ()):
+                continue
+            if m:
                 bad.append(f"{rel}:{n}: {line.strip()}")
     assert bad == [], "systemctl — через infra/systemd:\n" + "\n".join(bad)

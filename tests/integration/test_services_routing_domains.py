@@ -77,12 +77,13 @@ def test_dnsmasq_conf_uses_per_client_set(
         services, make_active_client, fake_routing):
     """Личный домен идёт в набор своего профиля, общий список — в общий набор:
     у других профилей личный домен мимо шлюза."""
+    from awgbot.core.route.lists import set_ref
     from awgbot.infra import routing
     c = make_active_client()
     services.routing_add_domains(c.id, "bank.com")
     lines = [line for line in fake_routing.conf.splitlines() if line.startswith("nftset=")]
-    assert f"nftset=/bank.com/{routing.set_ref(routing.user_set(c.id))}" in lines, fake_routing.conf
-    assert f"nftset=/gosuslugi.ru/{routing.set_ref(routing.base_set())}" in lines, fake_routing.conf
+    assert f"nftset=/bank.com/{set_ref(routing.user_set(c.id))}" in lines, fake_routing.conf
+    assert f"nftset=/gosuslugi.ru/{set_ref(routing.base_set())}" in lines, fake_routing.conf
 
 
 def test_dnsmasq_not_rewritten_when_nothing_changed(

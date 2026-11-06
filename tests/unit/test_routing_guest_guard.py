@@ -34,7 +34,7 @@ PKG = Path(backend.__file__).parent
 # значения по имени параметра — для вызова каждой найденной функции
 EXAMPLES = {"name": "rt_src", "kind": sets.OWNED, "members": ["10.8.1.5"], "current": None, "exists": False,
             "only": None, "pairs": [("rt_src", "vpn_base")], "on": True, "iface": "", "active_iface": "",
-            "slots": (), "force": True}
+            "slots": (), "force": True, "lists": [("vpn_base", ["ozon.ru"])]}
 
 
 def _sources():
@@ -103,6 +103,10 @@ def test_in_guest_mode_no_function_of_the_layer_takes_the_core_client(monkeypatc
     asked = []
     monkeypatch.setattr(coreclient, "route", lambda: asked.append("route") or pytest.fail("гость взял клиента core"))
     routing.ensure_set("vpn_base", sets.LEARNED)
+    # конфиг резолвера гостя — файл зоны и рестарт его резолвера: здесь только журнал записи
+    from awgbot.infra.routing import feeds
+    written = []
+    monkeypatch.setattr(feeds, "write_dnsmasq_conf", lambda text, path=None: written.append(text) or True)
     public = [n for n in survey(_sources()) if not n.startswith("_") and hasattr(routing, n)]
     assert len(public) >= 10, public
     called = []
@@ -118,4 +122,6 @@ def test_in_guest_mode_no_function_of_the_layer_takes_the_core_client(monkeypatc
         called.append(name)
     assert asked == [] and core_inproc.calls == [], f"гость дошёл до core: {asked} {core_inproc.calls}"
     assert zone.loads(), "гость ничего не поставил в зоне — проверка ни о чём"
-    assert {"ensure_set", "replace_members", "rebuild_chain", "set_marking_enabled", "destroy_set"} <= set(called)
+    assert {"ensure_set", "replace_members", "rebuild_chain", "set_marking_enabled", "destroy_set",
+            "put_domain_lists"} <= set(called)
+    assert len(written) == 1 and "nftset=/ozon.ru/" in written[0], f"списки гостя не дошли до файла зоны: {written}"

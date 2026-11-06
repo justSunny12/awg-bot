@@ -459,6 +459,15 @@ def fake_routing(monkeypatch, tmp_path):
     _set("link_peer_endpoint", lambda iface="": None)    # внешний IP шлюза из эндпоинта пира
     _set("hook_present", lambda: bool(state.marking))
     _set("write_dnsmasq_conf", write_conf)
+
+    def put_lists(lists):
+        # конфиг резолвера — тем же сборщиком, что у core: тесты сверяют его текст
+        from awgbot.core.route import lists as core_lists
+        from awgbot.core.route.model import DomainList
+        return write_conf(core_lists.render(core_lists.body_of(
+            [DomainList(name, tuple(domains)) for name, domains in lists])))
+
+    _set("put_domain_lists", put_lists)
     return state
 
 

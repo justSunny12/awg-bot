@@ -24,7 +24,6 @@ from awgbot.proto import hello
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import MAX_FDS, MAX_LINE
-from awgbot.proto.transport.fds import Cred
 from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import UnixServer, connect_unix
 from awgbot.proto.transport.sync import SyncClient

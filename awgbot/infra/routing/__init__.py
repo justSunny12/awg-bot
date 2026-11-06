@@ -70,7 +70,7 @@ __all__ = [
     "rule_present", "table_route", "set_count", "hook_present", "ensure_policy",
     "probe_source", "last_probe_latency_ms",
     # внешние списки и dnsmasq
-    "fetch", "write_dnsmasq_conf",
+    "fetch", "put_domain_lists", "write_dnsmasq_conf",
     # адреса в туннеле локальных сетей шлюзов — модулем
     "lanmap",
 ]

@@ -28,6 +28,7 @@ from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.ops import AWG_DIR, Iface
 from awgbot.core.os.host import Host
 from awgbot.core.route import api as route_api
+from awgbot.core.route import lists
 from awgbot.core.route.ops import Route
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
@@ -51,21 +52,23 @@ class Core:
 
 
 def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None,
-          scripts: str | None = None) -> Core:
+          scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
     core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
     скриптов поставки (генераторы обвязки; нет — команды, которым они нужны,
-    отказывают `unavailable`)."""
+    отказывают `unavailable`); `dnsmasq_conf` и `dnsmasq_unit` — файл списков
+    доменов в конфиге резолвера пользователей и его служба."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired)
-    route = Route(host, desired, state if state is not None else desired.root.parent)
+    names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
+    route = Route(host, desired, state if state is not None else desired.root.parent, lists=names)
     dns = Dns(host, scripts)
     out.add("iface", iface_api.Api, Iface(host, awg_dir))
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)
-    return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, dns.check),
+    return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 route.stop, _each(fw.settle, dns.settle))
 
 

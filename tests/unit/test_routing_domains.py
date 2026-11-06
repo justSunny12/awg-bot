@@ -1,4 +1,4 @@
-"""Чистая логика условной маршрутизации: нормализация ввода и генерация конфига.
+"""Чистая логика условной маршрутизации: нормализация ввода и домены для конфига резолвера.
 
 Тестируем то, что пользователь реально вставит в поле ввода, — URL из адресной
 строки, кириллицу, мусор, — а не идеальные домены.
@@ -90,96 +90,29 @@ def test_parse_batch_empty_input():
     assert routing.parse_batch("", denylist=[]) == ([], [])
 
 
-# ── build_dnsmasq_conf ───────────────────────────────────────────────────────
+# ── plain_domains: что уходит держателю конфига резолвера ────────────────────
+# Текст конфига («домен → наборы») собирает core (tests/unit/test_core_route_lists.py);
+# отсюда уходят только готовые домены каждого списка.
 
-def _ref(name):
-    """Ссылка на набор таблицы транзита в директиве резолвера."""
-    from awgbot.infra.routing import set_ref
-    return set_ref(name)
-
-
-def _conf(base=(), personal=None):
-    from awgbot.infra.routing import set_ref
-    return routing.build_dnsmasq_conf(base_domains=list(base), domains_by_client=personal or {},
-                                      base_set="vpn_base", set_user_prefix="vpn_u", set_ref=set_ref)
+def test_plain_domains_folds_case_and_trailing_dot_into_one_domain():
+    """Резолвер применяет для домена ТОЛЬКО ОДНУ директиву. Разойдись регистр
+    или точка в конце между общим списком и личным — core получил бы два
+    разных домена, вышли бы две директивы, и часть наборов молча потеряла бы
+    его. Поэтому домен приводится здесь, до core."""
+    assert routing.plain_domains(["Example.COM", "example.com.", " example.com "]) == ["example.com"]
 
 
-def _directives(conf):
-    return [line for line in conf.splitlines() if line and not line.startswith("#")]
+def test_plain_domains_is_sorted_and_without_repeats():
+    """Тот же список в другом порядке — тот же результат: иначе каждая сверка
+    выглядела бы для core новым образом и роняла кэш имён рестартом."""
+    a = routing.plain_domains(["b.com", "a.com", "b.com"])
+    assert a == ["a.com", "b.com"] == routing.plain_domains(["a.com", "b.com"])
 
 
-def test_conf_puts_base_into_the_common_set_and_personal_into_its_own():
-    """Общий список — в общий набор (по нему метится трафик всех включённых),
-    личный домен — в набор добавившего: у остальных он мимо шлюза."""
-    out = _conf(["blocked.com"], {2: ["example.com"]})
-    assert _directives(out) == [f"nftset=/blocked.com/{_ref('vpn_base')}",
-                                f"nftset=/example.com/{_ref('vpn_u2')}"], out
-
-
-def test_nftset_reference_names_the_family_the_table_and_the_set():
-    """Резолвер пишет в набор nftables по ссылке «семейство#таблица#набор» с
-    видом адресов впереди; набор без таблицы транзита в ссылке он искал бы не
-    там — и не нашёл: наученного не было бы вовсе, конфиг при этом принят."""
-    assert _ref("vpn_base") == "4#inet#awg_bot_route#vpn_base"
-    assert _directives(_conf(["a.ru"])) == ["nftset=/a.ru/4#inet#awg_bot_route#vpn_base"]
-    assert "ipset=" not in _conf(["a.ru"], {2: ["b.ru"]}), "директива прежнего вида"
-
-
-def test_conf_domain_in_both_lists_gets_single_directive():
-    """Домен и в общем, и в личном списке — ОДНА директива с обоими наборами,
-    общий первым, без повторов. Резолвер применяет для домена только одну
-    директиву: две разных — и домен попал бы лишь в один набор, а добавивший
-    его себе ломал бы маршрутизацию остальным."""
-    out = _conf(["example.com"], {2: ["example.com", "EXAMPLE.com."], 7: ["example.com"]})
-    lines = [line for line in _directives(out) if "example.com" in line]
-    assert lines == [f"nftset=/example.com/{_ref('vpn_base')},{_ref('vpn_u2')},{_ref('vpn_u7')}"], lines
-
-
-def test_conf_without_domains_is_empty():
-    """Ни общего списка, ни личных — директив нет."""
-    assert _directives(_conf()) == []
-    assert _directives(_conf([], {2: []})) == []
-
-
-def test_conf_is_deterministic():
-    """Один и тот же вход → байт-в-байт тот же файл: иначе каждая реконсиляция
-    выглядела бы как изменение и дёргала рестарт dnsmasq."""
-    a = _conf(["b.com", "a.com"], {7: ["z.com"], 3: ["c.com"]})
-    b = _conf(["a.com", "b.com"], {3: ["c.com"], 7: ["z.com"]})
-    assert a == b
-
-
-# Резолвер отвергает конфиг ЦЕЛИКОМ, если строка длиннее ~1024 байт: DNS лежит
-# у всех пользователей, а не у одного профиля.
-LINE_MAX = 1024
-
-
-def test_a_common_domain_line_does_not_grow_with_the_number_of_profiles():
-    """Сторож предела длины строки: 200 профилей с личными списками и 500
-    общих доменов — ни одна строка общего домена не длиннее предела и не
-    длиннее, чем при одном профиле. Прежняя раскладка (набор каждому профилю,
-    все — в строке общего домена) упиралась в предел на нескольких десятках
-    профилей."""
-    base = [f"site{i}.ru" for i in range(500)]
-    personal = {cid: [f"own{cid}-{j}.ru" for j in range(3)] for cid in range(1, 201)}
-    many = _directives(_conf(base, personal))
-    one = _directives(_conf(base, {1: personal[1]}))
-    common = [line for line in many if line.split("/")[1] in set(base)]
-    assert len(common) == 500
-    assert max(len(line.encode()) for line in many) <= LINE_MAX, max(many, key=len)
-    assert max(len(line) for line in common) == max(len(line) for line in one if line.split("/")[1] in set(base)), \
-        "строка общего домена растёт с числом профилей"
-
-
-def test_a_personal_domain_line_grows_only_with_those_who_added_it():
-    """Личный домен, добавленный N профилями, несёт N ссылок — не больше: число
-    прочих профилей в его строку не входит."""
-    for n in (1, 5, 40):
-        personal = {cid: ["shared.ru"] for cid in range(1, n + 1)}
-        personal.update({cid: [f"own{cid}.ru"] for cid in range(1000, 1200)})
-        line = next(line for line in _directives(_conf(["gosuslugi.ru"], personal)) if "/shared.ru/" in line)
-        refs = line.split("/")[2].split(",")
-        assert refs == [_ref(f"vpn_u{cid}") for cid in range(1, n + 1)], (n, refs)
+def test_plain_domains_of_nothing_is_empty():
+    assert routing.plain_domains([]) == []
+    assert routing.plain_domains(None) == []
+    assert routing.plain_domains(["", None, "  "]) == []
 
 
 # ── parse_domain_list ────────────────────────────────────────────────────────
@@ -436,14 +369,6 @@ def test_fwmark_rule_is_masked_like_the_mark_itself():
     assert routing._RULE[1] == routing._MARK
 
 
-def test_one_directive_per_domain_regardless_of_case():
-    """Резолвер применяет для домена ТОЛЬКО ОДНУ директиву. Разойдись регистр
-    между общим списком и личным — вышли бы две директивы на один домен, и
-    часть наборов молча потеряла бы его."""
-    directives = _directives(_conf(["example.com"], {7: ["Example.COM", "example.com."]}))
-    assert directives == [f"nftset=/example.com/{_ref('vpn_base')},{_ref('vpn_u7')}"], directives
-
-
 def test_probe_timeout_stays_tight():
     """Таймаут зонда — не место для компенсации медленного шлюза. Раздуть его
     значит перестать замечать деградацию: путь через два туннеля к публичному
@@ -454,23 +379,6 @@ def test_probe_timeout_stays_tight():
     default = inspect.signature(routing.probe_gateway).parameters["timeout"].default
     assert default <= 5.0, (
         f"таймаут {default} с маскирует медленный шлюз вместо того, чтобы его показать")
-
-
-def test_generated_conf_explains_the_current_model():
-    """Шапка сгенерированного файла читается человеком, полезшим в /etc/dnsmasq.d/.
-
-    То есть ровно тем, кого нельзя вводить в заблуждение. После разворота логики
-    там оставалось описание упразднённой модели: «домены, которым нужен
-    ЗАРУБЕЖНЫЙ адрес… чего в наборе нет — уходит на шлюз» — противоположное
-    правде.
-    """
-    from awgbot.domain.routing import build_dnsmasq_conf
-    conf = build_dnsmasq_conf(base_domains=["gosuslugi.ru"], domains_by_client={},
-                              base_set="vpn_base", set_user_prefix="vpn_u")
-    head = "\n".join(l for l in conf.splitlines() if l.startswith("#"))
-    assert "РОССИЙСКИЙ адрес" in head
-    assert "ЗАРУБЕЖНЫЙ" not in head, "описание упразднённой модели"
-    assert "Чего в наборе нет" not in head
 
 
 def test_subdomain_contract_holds_both_ways():

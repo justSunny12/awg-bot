@@ -77,8 +77,9 @@ def test_three_profiles_lay_out_into_the_common_and_one_personal_pair(services, 
     assert k.rules("rt_marking") == [("mark", "rt_src", "vpn_base", 1),
                                      ("mark", routing.src_set(b.id), routing.user_set(b.id), 1)]
     lines = [line for line in fake_routing.conf.splitlines() if line.startswith("nftset=")]
-    assert lines == [f"nftset=/bank.ru/{routing.set_ref(routing.user_set(b.id))}",
-                     f"nftset=/gosuslugi.ru/{routing.set_ref('vpn_base')}"], lines
+    # ссылка на набор в директиве резолвера: семейство и таблица транзита перед именем
+    assert lines == [f"nftset=/bank.ru/4#inet#awg_bot_route#{routing.user_set(b.id)}",
+                     "nftset=/gosuslugi.ru/4#inet#awg_bot_route#vpn_base"], lines
 
 
 def test_a_profile_switched_off_leaves_rt_src_and_the_learned_stays(services, make_active_client, layer):

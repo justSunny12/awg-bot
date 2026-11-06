@@ -95,7 +95,7 @@ def test_preseed_asks_after_the_resolver_got_the_new_lines(
     monkeypatch.setattr(dns, "query", query)
     c = make_active_client()
     services.routing_add_domains(c.id, "bank.com")
-    assert seen and f"nftset=/bank.com/{routing.set_ref(routing.user_set(c.id))}" in seen[0], seen
+    assert seen and f"nftset=/bank.com/4#inet#awg_bot_route#{routing.user_set(c.id)}" in seen[0], seen
 
 
 def test_the_bot_does_not_write_into_the_set(services, make_active_client, fake_routing, dnsmasq):
@@ -178,9 +178,9 @@ def test_failed_reconcile_means_no_preseed(
         services, make_active_client, fake_routing, dnsmasq, monkeypatch):
     """Реконсиляция не применилась — строки ipset= в dnsmasq нет, и ответ на
     запрос в набор не ляжет: досева нет, «направлено сразу» не обещаем."""
-    def refuse(text, path=None):
+    def refuse(lists):
         raise routing.RoutingError("dnsmasq отверг конфиг списков")
-    monkeypatch.setattr(routing.feeds, "write_dnsmasq_conf", refuse)
+    monkeypatch.setattr(routing.feeds, "put_domain_lists", refuse)
     dnsmasq.answers = {"bank.com": [_a("bank.com")]}
     c = make_active_client()
     res = services.routing_add_domains(c.id, "bank.com")

@@ -10,7 +10,10 @@ SETS = 4096                              # наборов в таблице тр
 MEMBERS = 1024                           # адресов в наборе устройств
 RULES = 2048                             # правил маркировки
 SUBNETS = 8                              # подсетей пользователей (в переезд их две)
+DOMAINS = 32768                          # доменов во всех списках резолвера одной командой
+LISTS = 2048                             # списков доменов (общий и личные)
 SetName = Annotated[str, Max(31)]        # имя набора; форму проверяет core
+Domain = Annotated[str, Max(253)]        # домен списка; форму проверяет core
 Mark = Annotated[int, Min(1), Max(0x7FFFFFFF)]
 
 
@@ -20,6 +23,14 @@ class Rule:
     набора назначений получает метку транзита."""
     src: SetName
     dst: SetName
+
+
+@dataclass(frozen=True)
+class DomainList:
+    """Список доменов набора назначений: адреса ответов резолвера на эти
+    домены (и их поддомены) попадают в набор."""
+    name: SetName
+    domains: Annotated[tuple[Domain, ...], Max(DOMAINS)]
 
 
 @dataclass(frozen=True)

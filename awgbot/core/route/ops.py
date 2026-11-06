@@ -25,7 +25,8 @@ from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
-from awgbot.core.route.model import SETS, Members, Rule, SetState, State
+from awgbot.core.route.lists import Lists
+from awgbot.core.route.model import SETS, DomainList, Members, Rule, SetState, State
 from awgbot.core.route.table import Image, View
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfName, Net4
@@ -44,7 +45,8 @@ LEARNED_BYTES: Final = 8 << 20                  # предел чтения сн
 
 class Route:
     def __init__(self, host: Host, desired: Desired, state: Path, *,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time, lists: Lists | None = None) -> None:
+        self._lists: Final = lists if lists is not None else Lists(host, desired)   # конфиг резолвера «домен → наборы»
         self._host: Final = host
         self._desired: Final = desired
         self._learned: Final = state / "route-learned.json"
@@ -93,6 +95,9 @@ class Route:
 
     def clamp_add(self, link: IfName) -> bool:
         return self._edit(lambda image: image.with_clamp(link))
+
+    def domains_put(self, lists: tuple[DomainList, ...]) -> bool:
+        return self._lists.put(lists)
 
     def state(self) -> State:
         view = self._view()

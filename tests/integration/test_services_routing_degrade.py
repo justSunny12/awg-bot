@@ -172,10 +172,10 @@ def test_failed_reconcile_reaches_the_admin_once(services, fake_routing, monkeyp
     """
     from awgbot.infra import routing as _rt
 
-    def boom(text, path=None):
+    def boom(lists):
         raise _rt.RoutingError("Не перезапустить dnsmasq: job failed")
 
-    monkeypatch.setattr(_rt.feeds, "write_dnsmasq_conf", boom)
+    monkeypatch.setattr(_rt.feeds, "put_domain_lists", boom)
     services.reconcile_routing()
 
     notes = services.routing_infra_alerts()
@@ -193,14 +193,14 @@ def test_recovered_reconcile_is_reported_too(services, fake_routing, monkeypatch
     # фикстуры fake_routing, после чего routing.available() стал бы ложью и
     # реконсиляция вышла бы сразу — тест «починился» бы, ничего не проверив.
     broken = {"yes": True}
-    ok_write = _rt.write_dnsmasq_conf
+    ok_write = _rt.put_domain_lists
 
-    def maybe_boom(text, path=None):
+    def maybe_boom(lists):
         if broken["yes"]:
             raise _rt.RoutingError("Не перезапустить dnsmasq: job failed")
-        return ok_write(text, path)
+        return ok_write(lists)
 
-    monkeypatch.setattr(_rt.feeds, "write_dnsmasq_conf", maybe_boom)
+    monkeypatch.setattr(_rt.feeds, "put_domain_lists", maybe_boom)
     services.reconcile_routing()
     assert len(services.routing_infra_alerts()) == 1
 

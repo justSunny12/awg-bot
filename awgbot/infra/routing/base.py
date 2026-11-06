@@ -8,7 +8,6 @@ import threading
 from typing import Optional
 
 from awgbot.common import config
-from awgbot.core.route import table as route_table
 
 log = logging.getLogger("awgbot.routing")
 
@@ -104,11 +103,6 @@ def user_set(client_id: int) -> str:
 def src_set(client_id: int) -> str:
     """Набор адресов устройств пользователя (для правила на его личный список)."""
     return f"{config.ROUTING_SET_SRC_PREFIX}{int(client_id)}"
-
-
-def set_ref(name: str) -> str:
-    """Ссылка на набор таблицы транзита в конфиге резолвера (`nftset=`)."""
-    return f"4#{route_table.FAMILY}#{route_table.TABLE}#{name}"
 
 
 def _active_if() -> str:

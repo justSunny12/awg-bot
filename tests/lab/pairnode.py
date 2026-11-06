@@ -391,6 +391,15 @@ def lab_rt_world(svc, w: Path) -> None:
         return False
     feeds.write_dnsmasq_conf = write_dnsmasq_conf
 
+    def put_domain_lists(lists) -> bool:
+        # резолвера у узла стенда нет: конфиг списков — файлом в рабочем каталоге узла, тем же
+        # текстом, что собрал бы core (сам core здесь писал бы в конфиг резолвера ВМ, общий узлам)
+        from awgbot.core.route import lists as core_lists
+        from awgbot.core.route.model import DomainList
+        text = core_lists.render(core_lists.body_of([DomainList(n, tuple(d)) for n, d in lists]))
+        return write_dnsmasq_conf(text)
+    feeds.put_domain_lists = put_domain_lists
+
 
 def lab_rt_reconcile(svc) -> None:
     """Реконсиляция РФ-доступа (наборы, цепочка маркировки) и адрес «РФ-сайта» в наборах."""

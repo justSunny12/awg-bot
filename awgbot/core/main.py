@@ -6,6 +6,8 @@
     AWG_CORE_STATE      каталог состояния core       /var/lib/awg-core
     AWG_CORE_SCRIPTS    каталог скриптов поставки    /opt/awg-bot/install/
     AWG_CORE_AWG_DIR    каталог конфигов AWG         /etc/amnezia/amneziawg
+    AWG_CORE_DNSMASQ_CONF  файл списков доменов в конфиге резолвера  /etc/dnsmasq.d/awgbot-routing.conf
+    AWG_CORE_DNSMASQ_UNIT  служба резолвера пользователей            dnsmasq
     AWG_CORE_AGENT_UID  пользователь агента          0 (пока прежний процесс работает от root)
     AWG_CORE_SOCK_GID   группа файла сокета          группа процесса
 
@@ -22,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import signal
 import stat
 import sys
@@ -38,6 +41,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.transport.local import UnixServer
 
 log = logging.getLogger("awgbot.core")
+_UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")       # имя службы systemd
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,8 @@ class Settings:
     state: Path
     scripts: str
     awg_dir: str
+    dnsmasq_conf: str
+    dnsmasq_unit: str
     agent_uid: int
     sock_gid: int | None
 
@@ -66,6 +72,12 @@ def settings(env: Mapping[str, str]) -> Settings:
             raise ValueError(f"{key}: нужно число, а не {raw!r}")
         return int(raw)
 
+    def unit(key: str, default: str) -> str:
+        value = env.get(key, default)
+        if _UNIT_NAME.fullmatch(value) is None:
+            raise ValueError(f"{key}: нужно имя службы, а не {value!r}")
+        return value
+
     scripts = path("AWG_CORE_SCRIPTS", "/opt/awg-bot/install/")
     uid = number("AWG_CORE_AGENT_UID", 0)
     assert uid is not None
@@ -73,6 +85,8 @@ def settings(env: Mapping[str, str]) -> Settings:
                     state=Path(path("AWG_CORE_STATE", "/var/lib/awg-core")),
                     scripts=scripts if scripts.endswith("/") else scripts + "/",
                     awg_dir=path("AWG_CORE_AWG_DIR", "/etc/amnezia/amneziawg"),
+                    dnsmasq_conf=path("AWG_CORE_DNSMASQ_CONF", "/etc/dnsmasq.d/awgbot-routing.conf"),
+                    dnsmasq_unit=unit("AWG_CORE_DNSMASQ_UNIT", "dnsmasq"),
                     agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID", None))
 
 
@@ -120,7 +134,7 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     desired = Desired(conf.state / "desired")
     desired.open()
     core = server.build(LinuxHost(scripts=(conf.scripts,)), desired, awg_dir=conf.awg_dir, state=conf.state,
-                        scripts=conf.scripts)
+                        scripts=conf.scripts, dnsmasq_conf=conf.dnsmasq_conf, dnsmasq_unit=conf.dnsmasq_unit)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет

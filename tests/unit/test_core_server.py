@@ -248,6 +248,28 @@ def test_check_reaches_route_even_when_blocks_fail(tmp_path):
     assert kernel.table and "vpn_u2" in kernel.sets, "такт транзита не случился"
 
 
+def test_check_brings_back_the_resolver_lists_even_when_blocks_fail(tmp_path):
+    """Такт core сверяет и файл списков резолвера, и отказ блокировок его не
+    отменяет: правленый руками конфиг резолвера иначе жил бы до следующей
+    правки списков."""
+    from awgbot.core.route import lists
+    from tests.corekit import File, RouteKernel
+    host = FakeHost()
+    RouteKernel(host)
+    built = core_over(host, str(tmp_path / "desired"))
+    ip = InProc(built.dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    ip.call("route.domains_put", {"lists": [{"name": "vpn_base", "domains": ["ozon.ru"]}]})
+    want = host.files[lists.CONF].data
+    host.files[lists.PINNED] = File(b"[Unit]\n", 0o644)
+    host.files[lists.CONF] = File(b"# manual\n", 0o644)
+    host.on(FW_IPT, Done(4, "", "lock"))
+    with pytest.raises(Exception):
+        built.check()
+    assert host.files[lists.CONF].data == want, "такт не вернул файл списков резолвера"
+    assert host.commands().count(("systemctl", "restart", lists.UNIT)) == 2, "файл возвращён без рестарта резолвера"
+
+
 def test_each_runs_every_step_and_raises_the_first_failure():
     seen = []
 
