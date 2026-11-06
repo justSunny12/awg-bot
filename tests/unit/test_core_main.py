@@ -327,3 +327,61 @@ def test_process_with_failing_stop_still_exits_0_on_sigterm(tmp_path):
         assert proc.returncode == 0, f"код {proc.returncode}\n{err[-2000:]}"
         assert "сохранение сорвалось" in err and "core остановлен" in err, err[-2000:]
         assert not os.path.exists(path)
+
+
+# ── каталог скриптов: от окружения до модуля перехвата DNS ───────────────────
+async def test_serve_hands_the_scripts_folder_to_the_build(tmp_path, no_programs, monkeypatch):
+    """Каталог скриптов из настроек процесса доходит до сборки: без него
+    модуль перехвата DNS отказывал бы `unavailable`, и таблица не вставала бы
+    ни по команде бота, ни после перезагрузки."""
+    seen = []
+    built = core_main.server.build
+
+    def build(host, desired, **kw):
+        seen.append(kw.get("scripts"))
+        return built(host, desired, **kw)
+    monkeypatch.setattr(core_main.server, "build", build)
+    await _serve_and_stop(tmp_path)
+    assert seen == [str(tmp_path) + "/"], seen
+
+
+@pytest.mark.parametrize("deployed", [True, False], ids=["unit", "no-unit"])
+async def test_serve_puts_the_dns_table_back_only_where_the_routing_unit_is(tmp_path, monkeypatch, deployed):
+    """Старт процесса над хостом без таблицы перехвата (перезагрузка, живой
+    хост после обновления): лежит файл юнита обвязки маршрутизации — генератор
+    из каталога скриптов юнита запускается с `--dns-table`; файла нет — не
+    запускается вовсе. Хост настоящий (`LinuxHost`, файл проверяется на
+    диске); путь юнита уведён во временный каталог, чтобы не писать в
+    системный, а `nft` — подставной с кодом 1 («таблицы нет»)."""
+    from awgbot.core.dns import ops as dns_ops
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "nft").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")       # таблицы нет
+    (bin_dir / "nft").chmod(0o755)
+    monkeypatch.setattr(host_mod, "PATH_ENV", f"{bin_dir}:/usr/bin:/bin")
+    unit = tmp_path / "systemd" / "awg-bot-routing.service"
+    unit.parent.mkdir()
+    if deployed:
+        unit.write_text("[Unit]\n", encoding="utf-8")
+    monkeypatch.setattr(dns_ops, "UNIT", str(unit))
+    scripts = tmp_path / "install"
+    scripts.mkdir()
+    seen = tmp_path / "ran"
+    gen = scripts / "routing-host-setup.sh"
+    gen.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{seen}"\n', encoding="utf-8")
+    gen.chmod(0o755)
+    with sock_dir() as dd:
+        path = os.path.join(dd, "core.sock")
+        conf = core_main.Settings(sock=path, state=tmp_path / "state", scripts=str(scripts) + "/",
+                                  awg_dir=str(tmp_path / "awg"), agent_uid=os.getuid(), sock_gid=None)
+        stop = asyncio.Event()
+        task = asyncio.ensure_future(core_main.serve(conf, stop))
+        await _until(lambda: os.path.exists(path) or task.done())
+        assert not task.done(), f"core не поднялся: {task.exception() if task.done() else ''}"
+        stop.set()
+        await asyncio.wait_for(task, 10)
+    if deployed:
+        assert seen.exists() and seen.read_text(encoding="utf-8").splitlines()[0] == "--dns-table", \
+            "старт не вернул таблицу перехвата генератором из каталога скриптов"
+    else:
+        assert not seen.exists(), "старт поставил перехват на хосте без закреплённой обвязки"

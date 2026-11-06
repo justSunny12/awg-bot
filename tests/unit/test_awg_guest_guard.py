@@ -199,3 +199,51 @@ def test_in_guest_mode_no_function_of_the_package_touches_core(monkeypatch, core
                            "is_blocked", "blocked_ips", "conf_view", "iface_addrs", "ensure_second_address",
                            "drop_second_address"}, called
     assert ran and all(a[:2] == ["ip", "addr"] for a in ran), f"второй адрес гостя не своим путём: {ran}"
+
+
+# ── прочие модули прежнего слоя, что зовут core ──────────────────────────────
+# Пакеты infra/awg и infra/routing сторожатся выше и в test_routing_guest_guard;
+# здесь — всякий другой модуль awgbot/, где есть обращение к `coreclient`
+# (перечень находится сам: следующий такой модуль без ветки гостя роняет тест).
+ROOT = PKG.parents[1]
+GUARDED = {PKG, ROOT / "infra" / "routing"}
+
+
+def _other_core_callers():
+    out = {}
+    for path in sorted(ROOT.rglob("*.py")):
+        if "__pycache__" in path.parts or path.parent in GUARDED or path == ROOT / "infra" / "coreclient.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "coreclient" in text:
+            out[str(path.relative_to(ROOT.parent))] = text
+    return out
+
+
+def test_other_modules_reaching_core_branch_for_the_guest_first():
+    """Каждая функция вне пакетов AWG и транзита, обращающаяся к core, раньше
+    этого отводит гостя (`if config.GUEST:`). Перехват DNS пользователей —
+    таблица хоста: гость, дошедший до core, ставил бы её в ядро хоста от
+    имени бота хоста."""
+    found = _other_core_callers()
+    assert "awgbot/infra/admindns.py" in found, f"сторож не видит admindns.py: {sorted(found)}"
+    reached = {}
+    for rel, text in found.items():
+        reach, bad = survey({Path(rel).stem: text})
+        assert bad == [], f"{rel}:\n" + "\n".join(bad)
+        reached[rel] = reach
+    assert "intercept_refresh" in reached["awgbot/infra/admindns.py"], reached
+
+
+def test_in_guest_mode_admindns_does_not_touch_core(monkeypatch, core_inproc):
+    """Делом: каждая функция admindns.py, доходящая до core, в гостевом
+    режиме вызывается и не берёт клиента core ни разу."""
+    from awgbot.infra import admindns
+    reach, _bad = survey({"admindns": Path(admindns.__file__).read_text(encoding="utf-8")})
+    public = [n for n in reach if not n.startswith("_")]
+    assert public, "сторож не нашёл ни одной функции"
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(coreclient, "dns", lambda: pytest.fail("гость взял клиента core"))
+    for name in public:
+        getattr(admindns, name)()
+    assert core_inproc.calls == [], core_inproc.calls

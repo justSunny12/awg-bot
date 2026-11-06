@@ -21,6 +21,7 @@ import threading
 from typing import Any, Final, TypeVar, cast
 
 from awgbot.common import config
+from awgbot.core.dns import api as dns_api
 from awgbot.core.fw import api as fw_api
 from awgbot.core.iface import api as iface_api
 from awgbot.core.route import api as route_api
@@ -84,3 +85,8 @@ def iface() -> iface_api.Api:
 def route() -> route_api.Api:
     """VPN-транзит: таблица маркировки."""
     return _stub("route", route_api.Api)
+
+
+def dns() -> dns_api.Api:
+    """DNS пользователей на хосте: таблица перехвата и отказа DoT."""
+    return _stub("dns", dns_api.Api)

@@ -80,7 +80,8 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
     desired = Desired(conf.state / "desired")
     desired.open()
-    core = server.build(LinuxHost(scripts=(conf.scripts,)), desired, awg_dir=conf.awg_dir, state=conf.state)
+    core = server.build(LinuxHost(scripts=(conf.scripts,)), desired, awg_dir=conf.awg_dir, state=conf.state,
+                        scripts=conf.scripts)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет

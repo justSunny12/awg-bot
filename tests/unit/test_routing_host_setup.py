@@ -78,11 +78,12 @@ def test_dot_is_rejected_not_dropped(script):
     assert re.search(r"--dport 853[^\n]*\n?[^\n]*-j DROP", script) is None
 
 
-# Шаги 4–4a гоняются настоящим кодом скрипта (ensure_rule/drop_rule/top_rule,
-# run через sh -c) с подставным iptables: цепочка — файл, строка — правило в
-# том виде, как его передал скрипт; -C/-I [n]/-A/-D честно. Проверяется ИТОГ
-# в цепочке, а не порядок строк в файле: на хосте с правилами прежнего выпуска
-# порядок вызовов ничего не гарантирует.
+# Шаги 3–4 гоняются настоящим кодом скрипта (ensure_rule/drop_rule,
+# dns_table_apply, run через sh -c) с подставным iptables: цепочка — файл,
+# строка — правило в том виде, как его передал скрипт; -C/-I [n]/-A/-D честно.
+# Подставной nft принимает `nft -f -` и кладёт текст операции файлом. Проверяется
+# ИТОГ в цепочке и в тексте таблицы, а не порядок строк в файле: на хосте с
+# правилами прежнего выпуска порядок вызовов ничего не гарантирует.
 
 SUBNET = "10.8.1.0/24"
 REJECT = f"-s {SUBNET} -p tcp --dport 853 -j REJECT --reject-with tcp-reset"
@@ -111,9 +112,20 @@ def _fake_iptables(tmp_path):
              '      mv "$R.t" "$R"; exit 0 ;;\n'
              '  -S) sed "s/^/-A $ch /" "$R"; exit 0 ;;\n'
              'esac\nexit 2\n')
-    # таблицы бота нет — прежняя схема, MASQUERADE ставит скрипт
-    fake_cmd(bin_dir / "nft", "exit 1\n")
+    # таблицы бота нет — прежняя схема, MASQUERADE ставит скрипт; `nft -f -`
+    # принимается, текст операции — следующим файлом в loads/
+    loads = tmp_path / "loads"; loads.mkdir(exist_ok=True)
+    fake_cmd(bin_dir / "nft",
+             f'L={loads}\n'
+             'if [ "$1" = -f ]; then n=$(ls "$L" | wc -l | tr -d " "); cat > "$L/$n.nft"; exit 0; fi\n'
+             'exit 1\n')
     return bin_dir, chains
+
+
+def _nft_loads(tmp_path) -> list[str]:
+    """Тексты операций `nft -f -` по порядку."""
+    found = sorted((tmp_path / "loads").glob("*.nft"), key=lambda p: int(p.stem))
+    return [p.read_text(encoding="utf-8") for p in found]
 
 
 def _apply_forward(script: str, tmp_path, start: list[str], *, mode: str = "apply") -> list[str]:
@@ -121,18 +133,22 @@ def _apply_forward(script: str, tmp_path, start: list[str], *, mode: str = "appl
     (chains / "filter.FORWARD").write_text("".join(r + "\n" for r in start), encoding="utf-8")
     helpers = script[script.index("\nsay()  {") + 1:script.index("\n# Юнит обязан ссылаться")]
     fns = script[script.index("\nensure_rule() {") + 1:script.index("\n# Имя awg-интерфейса нужно")]
-    block = script[script.index("# 4) выход наружу"):script.index("# 5) чужой маршрут")]
+    block = script[script.index("# 3) перехват :53"):script.index("# 5) чужой маршрут")]
     prog = "\n".join(["set -e", f"MODE={mode}", f"CLIENT_SUBNET={SUBNET}", "AWG_IF=awg0",
-                      "LINK_IF=awglink", "MIGRATION_IF=", helpers, fns, block])
+                      "LINK_IF=awglink", "MIGRATION_IF=", "DNS_ADDR=10.8.1.1", "ADMIN_DNS=10.255.53.53",
+                      "CLIENT_DNS_FACADE=", helpers, fns, block])
     r = subprocess.run([SH, "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{bin_dir}:/usr/bin:/bin"})
     assert r.returncode == 0, r.stdout + r.stderr
     return [ln for ln in (chains / "filter.FORWARD").read_text(encoding="utf-8").splitlines() if ln]
 
 
-def _reject_above_every_accept(chain: list[str]) -> bool:
-    accepts = [i for i, r in enumerate(chain) if r.endswith("-j ACCEPT") and SUBNET in r]
-    return REJECT in chain and all(chain.index(REJECT) < i for i in accepts)
+def _chain_body(text: str, name: str) -> list[str]:
+    """Строки цепочки `name` в тексте таблицы (без объявления и скобок)."""
+    lines = [ln.strip() for ln in text.splitlines()]
+    start = lines.index(f"chain {name} {{")
+    end = lines.index("}", start)
+    return lines[start + 1:end]
 
 
 @pytest.mark.parametrize("start", [
@@ -141,26 +157,39 @@ def _reject_above_every_accept(chain: list[str]) -> bool:
     pytest.param(OLD_RELEASE[1:] + [REJECT], id="old-accepts-above-reject"),
 ])
 def test_dot_reject_ends_up_above_every_accept_in_the_chain(script, tmp_path, start):
-    """REJECT 853 после --apply — выше всех ACCEPT подсети, на любом исходном
-    состоянии. На хосте с правилами прежнего выпуска -C находил REJECT и не
-    трогал его, а помеченные ACCEPT вставали через -I над ним: DoT проходил,
-    Android Private DNS обходил резолвер бота, маршрутизация по DNS-наборам у
-    таких устройств молча не работала."""
+    """Отказ DoT (853) после --apply действует на любом исходном состоянии.
+    Прежде это был REJECT в FORWARD, и на хосте с правилами прежнего выпуска
+    помеченные ACCEPT вставали через -I над ним: DoT проходил, Android Private
+    DNS обходил резолвер бота, маршрутизация по DNS-наборам у таких устройств
+    молча не работала. Теперь отказ — в своей таблице: отдельная базовая
+    цепочка на forward, где reject — окончательный вердикт, какие бы ACCEPT ни
+    стояли в чужих. Правило iptables прежнего выпуска снято, своих разрешений —
+    по одному, прежние без метки остаются (отличить их от правил AmneziaWG нечем)."""
     chain = _apply_forward(script, tmp_path, start)
-    assert _reject_above_every_accept(chain), chain
-    assert chain.count(REJECT) == 1, chain
+    loads = _nft_loads(tmp_path)
+    assert len(loads) == 1, f"таблица перехвата ставится не одной операцией: {loads}"
+    body = _chain_body(loads[0], "dot_reject")
+    assert body[0] == "type filter hook forward priority filter - 5; policy accept;", body
+    assert body[1:] == [f"ip saddr {SUBNET} tcp dport 853 reject with tcp reset"], \
+        f"в цепочке отказа DoT что-то кроме отказа: {body}"
+    assert REJECT not in chain, f"прежний REJECT 853 в FORWARD остался или поставлен заново: {chain}"
     for r in TAGGED:
         assert chain.count(r) == 1, chain
-    # прежние без метки остаются: отличить их от правил AmneziaWG нечем
     for r in start:
-        assert r in chain, chain
+        if r != REJECT:
+            assert r in chain, chain
 
 
 def test_repeated_apply_over_its_own_rules_keeps_the_order_and_duplicates_nothing(script, tmp_path):
+    """Повторный --apply (юнит после ребута, ручной прогон) ничего не дублирует:
+    цепочка та же, таблица ставится заново тем же текстом."""
     first = _apply_forward(script, tmp_path, OLD_RELEASE)
     again = _apply_forward(script, tmp_path, first)
     assert again == first, (first, again)
-    assert _reject_above_every_accept(again)
+    loads = _nft_loads(tmp_path)
+    assert len(loads) == 2 and loads[0] == loads[1], loads
+    assert loads[0].startswith("add table inet awg_bot_dns\ndelete table inet awg_bot_dns\n"), \
+        "таблица не заменяется целиком: повтор дописал бы правила к стоящим"
 
 
 def test_the_plan_changes_nothing_and_terminates(script, tmp_path):
@@ -168,6 +197,7 @@ def test_the_plan_changes_nothing_and_terminates(script, tmp_path):
     снятия обязан выйти, а не крутиться вечно."""
     start = OLD_RELEASE[1:] + [REJECT] + TAGGED
     assert _apply_forward(script, tmp_path, start, mode="plan") == start
+    assert _nft_loads(tmp_path) == [], "план поставил таблицу перехвата"
 
 
 def test_drop_rule_in_the_plan_does_not_spin_on_an_existing_rule(script, tmp_path):
@@ -377,6 +407,9 @@ def _rollback(script: str, tmp_path, *, referenced: bool) -> str:
     prelude = "\n".join([
         'say(){ printf "%s\\n" "$*"; }', 'step(){ :; }',
         'run(){ printf "RUN %s\\n" "$*"; }', 'drop_rule(){ printf "DROP %s\\n" "$*"; }',
+        # прежний перехват :53 снимает общая с постановкой таблицы функция — здесь её след
+        'drop_old_intercept(){ printf "DROP nat PREROUTING (прежний перехват :53)\\n"; }',
+        'DNS_TABLE="inet awg_bot_dns"',
         'CLIENT_SUBNET=10.8.1.0/24', 'DNS_ADDR=10.255.53.1', 'CLIENT_DNS_ADDR=10.9.1.1',
         'CLIENT_DNS_FACADE=1', 'CONT_IP=""', 'DNSMASQ_CONF=/etc/dnsmasq.d/awgbot-base.conf',
         'DNSMASQ_SERVICE=dnsmasq', 'DNS_IF=awgdns0',
@@ -433,26 +466,379 @@ def test_a_stale_iptables_masquerade_is_dropped_when_the_bot_leads_nat():
 
 # ── резолвер админа мимо перехвата :53 ───────────────────────────────────────
 
-def test_the_admin_resolver_is_inserted_above_the_dns_interception(script):
-    """DNAT всего :53 пользователей увёл бы запросы устройств админа к резолверу
-    админа на резолвер пользователей — без записей awg.internal, то есть «SMB в
-    туннеле» молча не работал бы. RETURN обязан стоять в цепочке ВЫШЕ DNAT:
-    -I кладёт в начало, значит в файле — после DNAT, и каждый прогон заново."""
+def test_the_admin_resolver_is_inserted_above_the_dns_interception(script, tmp_path):
+    """Перехват всего :53 пользователей увёл бы запросы устройств админа к
+    резолверу админа на резолвер пользователей — без записей awg.internal, то
+    есть «SMB в туннеле» молча не работал бы. Исключение — первым правилом
+    цепочки перехвата, выше dnat; цепочка — своя и ставится целиком, так что
+    порядок не зависит ни от прогонов, ни от чужих правил. Шаг 3 --apply ставит
+    именно эту таблицу."""
+    _apply_forward(script, tmp_path, [])
+    loads = _nft_loads(tmp_path)
+    assert len(loads) == 1, loads
+    body = _chain_body(loads[0], "dns_intercept")
+    assert body == ["type nat hook prerouting priority dstnat; policy accept;",
+                    f"ip saddr {SUBNET} ip daddr 10.255.53.53 return",
+                    f"ip saddr {SUBNET} meta l4proto {{ tcp, udp }} th dport 53 dnat ip to 10.8.1.1:53"], \
+        f"исключение резолвера админа не первым правилом перехвата: {body}"
     step3 = script[script.index('step "3. Перехват DNS'):script.index('step "3a.')]
-    dnat = step3.index("-j DNAT --to-destination")
-    ins = step3.index("iptables -t nat -I PREROUTING -s $CLIENT_SUBNET -d $ADMIN_DNS -p $_p --dport 53 -j RETURN")
-    drop = step3.index('drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p "$_p" --dport 53 -j RETURN')
-    assert dnat < drop < ins, "RETURN ставится раньше DNAT — окажется ниже него и не сработает"
-    assert "for _p in udp tcp; do" in step3
+    assert "dns_table_apply || exit 1" in step3, "шаг 3 не ставит таблицу перехвата (или проглатывает отказ)"
 
 
 def test_the_admin_resolver_exception_is_rolled_back(script):
+    """Откат снимает прежнее исключение резолвера админа (RETURN udp и tcp) — той
+    же функцией, что и постановка таблицы: она же снимает прежний перехват на
+    любой адрес."""
     rollback = script.split('if [ "$MODE" = "rollback" ]', 1)[1].split("exit 0", 1)[0]
-    for p in ("udp", "tcp"):
-        assert (f'drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p {p} --dport 53 -j RETURN'
-                in rollback), f"откат оставляет RETURN {p}"
+    assert "drop_old_intercept" in rollback, "откат не зовёт снятие прежнего перехвата"
+    body = script.split("drop_old_intercept() {", 1)[1].split("\n}\n", 1)[0]
+    assert "for _p in udp tcp; do" in body, body
+    assert 'drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p "$_p" --dport 53 -j RETURN' in body, \
+        "снятие прежнего перехвата оставляет RETURN резолвера админа"
 
 
 def test_the_admin_resolver_address_comes_from_the_bot_setting(script):
     """Обвязка и бот обязаны говорить об одном адресе: ключ client_config.admin_dns."""
     assert "/^  admin_dns:/" in script and 'ADMIN_DNS="${ADMIN_DNS:-10.255.53.53}"' in script
+
+
+# ── таблица перехвата DNS и отказа DoT: скрипт целиком ───────────────────────
+# Скрипт идёт целиком, как его зовут core (--dns-table), юнит (--apply) и
+# человек (план, --rollback): программы хоста подменены в PATH и пишут общий
+# журнал, цепочки iptables — файлами, текст `nft -f -` — файлом на операцию.
+# Пути /etc скрипта (конфиг dnsmasq, юниты systemd, app.yaml) — во временный
+# каталог: машина набора не трогается.
+
+ADMIN_DNS = "10.255.53.53"
+
+
+def _legacy_rules(dns_addr: str) -> dict[str, list[str]]:
+    """Прежние правила перехвата и отказа DoT так, как их ставил прежний выпуск."""
+    nat = []
+    for p in ("udp", "tcp"):
+        nat.append(f"-s {SUBNET} -d {ADMIN_DNS} -p {p} --dport 53 -j RETURN")
+        nat.append(f"-s {SUBNET} -p {p} --dport 53 -j DNAT --to-destination {dns_addr}:53")
+    return {"nat.PREROUTING": nat, "filter.FORWARD": [REJECT]}
+
+
+class _Box:
+    """Хост для прогона скрипта целиком. `journal()` — вызовы подставных
+    программ по порядку (`iptables -t nat -C …`, `nft -f -`, `systemctl …`);
+    `chain(имя)` — правила цепочки; `loads()` — тексты операций nft;
+    `nft_rc` — код, с которым nft отвечает на `-f -` (1 — отверг);
+    `shown_like_iptables` — `-S` печатает правила так, как настоящий iptables
+    (`-p udp -m udp --dport …`), а `-C`/`-D` по-прежнему принимают их без
+    `-m`, как он же."""
+
+    def __init__(self, tmp_path, *, dns1="1.1.1.1", dns2="1.0.0.1", resolver_addrs=(), app=True, nft_rc=0,
+                 shown_like_iptables=False):
+        self.root = tmp_path
+        self.bin = tmp_path / "bin"; self.bin.mkdir()
+        self.chains = tmp_path / "chains"; self.chains.mkdir()
+        self.loads_dir = tmp_path / "loads"; self.loads_dir.mkdir()
+        self.log = tmp_path / "journal"; self.log.write_text("", encoding="utf-8")
+        self.app = tmp_path / "app.yaml"
+        if app:
+            self.app.write_text(f'network:\n  subnet_cidr: "{SUBNET}"\nclient_config:\n'
+                                f'  dns1: "{dns1}"\n  dns2: "{dns2}"\n', encoding="utf-8")
+        self.resolver = tmp_path / "resolver.conf"
+        if resolver_addrs:
+            self.resolver.write_text("bind-interfaces\n" + "".join(f"listen-address={a}\n" for a in resolver_addrs),
+                                     encoding="utf-8")
+        self.dnsmasq_conf = tmp_path / "awgbot-base.conf"
+        self.units = tmp_path / "systemd"
+        J = self.log
+        fake_cmd(self.bin / "id", 'echo 0\n')
+        fake_cmd(self.bin / "iptables",
+                 f'printf "iptables %s\\n" "$*" >> "{J}"\nC={self.chains}\n'
+                 't=filter; [ "$1" = -w ] && shift 2\n'
+                 '[ "$1" = -t ] && { t="$2"; shift 2; }\n'
+                 'op="$1"; ch="$2"; shift 2; R="$C/$t.$ch"; touch "$R"\n'
+                 'case "$op" in\n'
+                 '  -C) grep -qxF -- "$*" "$R"; exit $? ;;\n'
+                 '  -D) grep -qxF -- "$*" "$R" || exit 1\n'
+                 '      awk -v r="$*" \'!d && $0 == r {d = 1; next} {print}\' "$R" > "$R.t" && mv "$R.t" "$R"; exit 0 ;;\n'
+                 '  -A) printf "%s\\n" "$*" >> "$R"; exit 0 ;;\n'
+                 '  -I) n=1; case "$1" in [0-9]*) n="$1"; shift ;; esac\n'
+                 '      awk -v r="$*" -v n="$n" \'NR == n {print r; done = 1} {print} END {if (!done) print r}\' "$R" > "$R.t"\n'
+                 '      mv "$R.t" "$R"; exit 0 ;;\n'
+                 + ('  -S) sed -E "s/^/-A $ch /; s/ -p (udp|tcp) / -p \\1 -m \\1 /" "$R"; exit 0 ;;\n'
+                    if shown_like_iptables else
+                    '  -S) sed "s/^/-A $ch /" "$R"; exit 0 ;;\n')
+                 + 'esac\nexit 2\n')
+        fake_cmd(self.bin / "nft",
+                 f'printf "nft %s\\n" "$*" >> "{J}"\nL={self.loads_dir}\n'
+                 'if [ "$1" = -f ]; then n=$(ls "$L" | wc -l | tr -d " "); cat > "$L/$n.nft"; '
+                 f'exit {nft_rc}; fi\n'
+                 '[ "$1" = -j ] && exit 1\n'            # таблицы awg_bot_guard нет: прежняя схема NAT
+                 'exit 0\n')
+        fake_cmd(self.bin / "systemctl",
+                 f'printf "systemctl %s\\n" "$*" >> "{J}"\n'
+                 '[ "$1" = list-unit-files ] && echo "dnsmasq.service enabled enabled"\nexit 0\n')
+        fake_cmd(self.bin / "ip", f'printf "ip %s\\n" "$*" >> "{J}"\n'
+                                  'case "$1 $2" in "link show") exit 1 ;; esac\nexit 0\n')
+        for name in ("sysctl", "dnsmasq"):
+            fake_cmd(self.bin / name, f'printf "{name} %s\\n" "$*" >> "{J}"\nexit 0\n')
+
+    def put(self, rules: dict[str, list[str]]) -> None:
+        for name, lines in rules.items():
+            (self.chains / name).write_text("".join(r + "\n" for r in lines), encoding="utf-8")
+
+    def chain(self, name: str) -> list[str]:
+        f = self.chains / name
+        return [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln] if f.exists() else []
+
+    def journal(self) -> list[str]:
+        return self.log.read_text(encoding="utf-8").splitlines()
+
+    def loads(self) -> list[str]:
+        return [p.read_text(encoding="utf-8")
+                for p in sorted(self.loads_dir.glob("*.nft"), key=lambda p: int(p.stem))]
+
+    def run(self, *args: str) -> subprocess.CompletedProcess:
+        text = SCRIPT.read_text(encoding="utf-8")
+        text = (text.replace('DNSMASQ_CONF="/etc/dnsmasq.d/awgbot-base.conf"', f'DNSMASQ_CONF="{self.dnsmasq_conf}"')
+                    .replace("/etc/systemd/system", str(self.units))
+                    .replace("/etc/awg-bot/conf/app.yaml", str(self.app)))
+        copy = self.root / "routing-host-setup.sh"
+        copy.write_text(text, encoding="utf-8")
+        return subprocess.run([SH, str(copy), *args], capture_output=True, text=True, timeout=60,
+                              env={"PATH": f"{self.bin}:/usr/bin:/bin", "RESOLVER_CONF": str(self.resolver)})
+
+
+def _table(dns_addr: str) -> str:
+    return ("add table inet awg_bot_dns\n"
+            "delete table inet awg_bot_dns\n"
+            "table inet awg_bot_dns {\n"
+            "    chain dns_intercept {\n"
+            "        type nat hook prerouting priority dstnat; policy accept;\n"
+            f"        ip saddr {SUBNET} ip daddr {ADMIN_DNS} return\n"
+            f"        ip saddr {SUBNET} meta l4proto {{ tcp, udp }} th dport 53 dnat ip to {dns_addr}:53\n"
+            "    }\n"
+            "    chain dot_reject {\n"
+            "        type filter hook forward priority filter - 5; policy accept;\n"
+            f"        ip saddr {SUBNET} tcp dport 853 reject with tcp reset\n"
+            "    }\n"
+            "}\n")
+
+
+_CHANGES = re.compile(r"^(iptables .*-[IAD] |nft (?!-j )|systemctl (?!list-unit-files)|ip (link (add|set|del)"
+                      r"|addr add|route del)|sysctl -w)")
+
+
+def test_dns_table_text_is_exact_for_the_bot_resolver(tmp_path):
+    """Таблица — дословно: семейство, имена цепочек, хуки и приоритеты, порядок
+    правил. Опечатка в любом месте — nft отвергает таблицу целиком, и DNS
+    пользователей не перехвачен вовсе (конфиги с 1.1.1.1 уходят мимо резолвера,
+    наборы маршрутизации не наполняются), либо таблица встаёт, но с исключением
+    резолвера админа ниже перехвата."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"])
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.loads() == [_table("10.8.1.1")], box.loads()
+
+
+@pytest.mark.parametrize("dns1, dns2, resolver, want", [
+    pytest.param("10.8.1.1", "10.8.1.1", ["10.8.1.1"], "10.8.1.1", id="bot-resolver"),
+    pytest.param("1.1.1.1", "1.0.0.1", [], "10.255.53.1", id="no-resolver-dummy"),
+    pytest.param("10.9.1.1", "10.255.53.1", ["10.9.1.1"], "10.255.53.1", id="dummy-named-in-dns2"),
+])
+def test_interception_target_is_the_bot_resolver_unless_the_dummy_is_named(tmp_path, dns1, dns2, resolver, want):
+    """Адрес перехвата — резолвер бота, если он есть и адрес dummy не вшит в
+    dns1/dns2 конфигов; иначе — dummy. Не тот адрес — DNS всех пользователей
+    уходит туда, где никто не слушает."""
+    box = _Box(tmp_path, dns1=dns1, dns2=dns2, resolver_addrs=resolver)
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.loads() == [_table(want)], box.loads()
+
+
+def test_dns_table_mode_runs_only_nft_and_the_legacy_cleanup(tmp_path):
+    """--dns-table зовёт core на живом хосте — после обновления и тактом, если
+    таблицу снесли. dnsmasq, юниты, интерфейсы и sysctl он не трогает: иначе
+    каждый возврат таблицы перезапускал бы резолвер и рвал DNS всем."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"])
+    box.put(_legacy_rules("10.8.1.1"))
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = box.journal()
+    assert [c for c in calls if c.startswith("nft")] == ["nft -f -"], calls
+    other = [c for c in calls if c != "iptables -t nat -S PREROUTING"          # чтение: прежний перехват на любой адрес
+             and not c.startswith(("nft ", "iptables -t nat -C PREROUTING ",
+                                   "iptables -t nat -D PREROUTING ",
+                                   "iptables -t filter -C FORWARD ",
+                                   "iptables -t filter -D FORWARD "))]
+    assert other == [], f"--dns-table тронул лишнее: {other}"
+    assert not box.dnsmasq_conf.exists() and not box.units.exists(), "--dns-table писал конфиг dnsmasq или юниты"
+
+
+def test_legacy_rules_are_dropped_after_the_table_and_all_of_their_copies(tmp_path):
+    """Прежние правила iptables — после таблицы: снять их раньше значило бы
+    окно, когда DNS пользователей не перехвачен, а DoT открыт. Дубли (прогоны
+    прежних выпусков) снимаются все: оставшийся DNAT перебивал бы таблицу.
+    Чужие правила иной формы (другая подсеть, DROP вместо REJECT) — на месте."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"])
+    rules = _legacy_rules("10.8.1.1")
+    foreign_nat = "-s 10.8.2.0/24 -p udp --dport 53 -j DNAT --to-destination 10.8.2.1:53"
+    foreign_fwd = ["-s 10.8.2.0/24 -p tcp --dport 853 -j REJECT --reject-with tcp-reset",
+                   f"-s {SUBNET} -p tcp --dport 853 -j DROP"]
+    box.put({"nat.PREROUTING": rules["nat.PREROUTING"] * 2 + [foreign_nat],
+             "filter.FORWARD": [REJECT, foreign_fwd[0], REJECT, foreign_fwd[1]]})
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.chain("nat.PREROUTING") == [foreign_nat], box.chain("nat.PREROUTING")
+    assert box.chain("filter.FORWARD") == foreign_fwd, box.chain("filter.FORWARD")
+    calls = box.journal()
+    load = calls.index("nft -f -")
+    drops = [i for i, c in enumerate(calls) if " -D " in c]
+    assert len(drops) == 10, calls
+    assert all(i > load for i in drops), f"прежнее правило снято раньше таблицы: {calls}"
+
+
+def test_rejected_table_exits_1_and_keeps_the_legacy_rules(tmp_path):
+    """nft отверг таблицу — код 1 (core отдаёт отказ, бот пишет его в журнал),
+    прежние правила целы: снять их значило бы оставить пользователей без
+    перехвата и DoT открытым."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], nft_rc=1)
+    rules = _legacy_rules("10.8.1.1")
+    box.put(rules)
+    r = box.run("--dns-table")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "nft отверг таблицу inet awg_bot_dns" in r.stderr, r.stderr
+    for name, lines in rules.items():
+        assert box.chain(name) == lines, f"{name} тронут после отказа nft: {box.chain(name)}"
+    assert not any(" -D " in c for c in box.journal()), box.journal()
+
+
+def test_rejected_table_fails_the_full_apply_too(tmp_path):
+    """--apply с отвергнутой таблицей — тоже код 1: бот и юнит не рапортуют
+    «обвязка развёрнута» при неразвёрнутом перехвате."""
+    box = _Box(tmp_path, nft_rc=1)
+    box.put(_legacy_rules("10.255.53.1"))
+    r = box.run("--apply")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert box.chain("nat.PREROUTING") == _legacy_rules("10.255.53.1")["nat.PREROUTING"]
+
+
+def test_the_plan_changes_nothing_and_names_the_table(tmp_path):
+    """План — ни одной меняющей команды (ни nft, ни iptables -I/-D, ни
+    systemctl, ни ip, ни sysctl) и строка о таблице: человек видит, что
+    поставится, на хосте, где прежние правила стоят."""
+    box = _Box(tmp_path)
+    rules = _legacy_rules("10.255.53.1")
+    box.put(rules)
+    r = box.run()
+    assert r.returncode == 0, r.stdout + r.stderr
+    changing = [c for c in box.journal() if _CHANGES.match(c)]
+    assert changing == [], f"план меняет хост: {changing}"
+    assert box.loads() == []
+    assert "would: nft -f - (таблица inet awg_bot_dns: перехват :53 на 10.255.53.1, мимо 10.255.53.53; отказ DoT)" \
+        in r.stdout, r.stdout
+    for name, lines in rules.items():
+        assert box.chain(name) == lines
+
+
+def test_rollback_deletes_the_table_and_the_legacy_rules(tmp_path):
+    """Откат снимает таблицу: забытая, она продолжала бы уводить DNS
+    пользователей на резолвер, который откат же и снял."""
+    box = _Box(tmp_path)
+    box.put(_legacy_rules("10.255.53.1"))
+    r = box.run("--rollback")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "nft delete table inet awg_bot_dns" in box.journal(), box.journal()
+    assert box.chain("nat.PREROUTING") == [] and box.chain("filter.FORWARD") == []
+
+
+def test_apply_installs_the_table_and_no_iptables_dot_reject(tmp_path):
+    """--apply ставит таблицу и не ставит REJECT 853 правилом iptables: два
+    отказа в разных местах — второй правился бы порядком чужих ACCEPT, как
+    прежде. Разрешения INPUT :53 и FORWARD — по-прежнему iptables (уживание с
+    чужой политикой DROP)."""
+    box = _Box(tmp_path)
+    box.put({"filter.FORWARD": [REJECT]})
+    r = box.run("--apply")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.loads() == [_table("10.255.53.1")], box.loads()
+    assert not any("853" in c and (" -I " in c or " -A " in c) for c in box.journal()), box.journal()
+    assert REJECT not in box.chain("filter.FORWARD"), box.chain("filter.FORWARD")
+    assert f"-s {SUBNET} -d 10.255.53.1 -p udp --dport 53 -j ACCEPT" in box.chain("filter.INPUT")
+    assert not any("DNAT" in rule or "RETURN" in rule for rule in box.chain("nat.PREROUTING"))
+
+
+@pytest.mark.parametrize("args", [("--dns-table",), ()], ids=["dns-table", "plan"])
+def test_without_the_bot_settings_file_the_script_does_not_exit_2(tmp_path, args):
+    """Конфига бота на машине нет (до установки, после снятия): чтения
+    app.yaml не роняют скрипт под set -e кодом 2 — иначе core получал бы отказ
+    без причины, а план не печатался бы вовсе."""
+    box = _Box(tmp_path, app=False)
+    r = box.run(*args)
+    assert r.returncode == 0, f"код {r.returncode}: {r.stdout}{r.stderr}"
+    if args:
+        assert box.loads() == [_table("10.255.53.1")], box.loads()
+
+
+def _dnat(addr: str, proto: str, *, subnet: str = SUBNET, dport: str = "53") -> str:
+    return f"-s {subnet} -p {proto} --dport {dport} -j DNAT --to-destination {addr}"
+
+
+@pytest.mark.parametrize("shown_like_iptables", [False, True], ids=["plain", "iptables-S"])
+def test_dns_table_drops_the_legacy_interception_to_any_former_address(tmp_path, shown_like_iptables):
+    """Адрес перехвата с прежнего прогона мог смениться (dummy 10.255.53.1 →
+    резолвер бота 10.8.1.1): прежний DNAT на прежний адрес снимается так же,
+    как на текущий, — оба протокола, все копии, после того как таблица встала.
+    Оставшийся, он стоял бы в nat PREROUTING рядом с таблицей и уводил бы :53
+    туда, где после переезда никто не слушает. DNAT :53 чужой подсети и DNAT
+    на другой порт (или с другого порта) — не перехват обвязки, они на месте.
+    Вариант `iptables-S` — `-S` печатает `-p udp -m udp`, как настоящий."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"],
+               shown_like_iptables=shown_like_iptables)
+    legacy = [_dnat(f"{a}:53", p) for a in ("10.255.53.1", "10.8.1.1", "10.255.53.1") for p in ("udp", "tcp")]
+    foreign = [_dnat("10.8.2.1:53", "udp", subnet="10.8.2.0/24"),
+               _dnat("10.8.1.1:5353", "udp"),
+               _dnat("10.8.1.1:53", "tcp", dport="5353")]
+    box.put({"nat.PREROUTING": [legacy[0], foreign[0], *legacy[1:3], foreign[1], *legacy[3:], foreign[2]]})
+    r = box.run("--dns-table")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.chain("nat.PREROUTING") == foreign, box.chain("nat.PREROUTING")
+    calls = box.journal()
+    load = calls.index("nft -f -")
+    drops = [c for c in calls if c.startswith("iptables -t nat -D PREROUTING")]
+    assert sorted(drops) == sorted(f"iptables -t nat -D PREROUTING {rule}" for rule in legacy), drops
+    assert all(i > load for i, c in enumerate(calls) if " -D " in c), f"прежнее правило снято раньше таблицы: {calls}"
+
+
+def test_rejected_table_keeps_the_legacy_interception_to_a_former_address(tmp_path):
+    """nft отверг таблицу — прежний DNAT на прежний адрес тоже цел: другого
+    перехвата у пользователей нет."""
+    box = _Box(tmp_path, dns1="10.8.1.1", dns2="10.8.1.1", resolver_addrs=["10.8.1.1"], nft_rc=1)
+    legacy = [_dnat("10.255.53.1:53", p) for p in ("udp", "tcp")]
+    box.put({"nat.PREROUTING": legacy})
+    r = box.run("--dns-table")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert box.chain("nat.PREROUTING") == legacy, box.chain("nat.PREROUTING")
+
+
+def test_rollback_deletes_the_dns_table_only_after_the_routing_unit_is_gone(tmp_path):
+    """Откат снимает таблицу перехвата последним шагом — после того как файл
+    юнита обвязки удалён и systemd перечитал юниты. Пока юнит лежит, core
+    считает, что таблице положено стоять, и такт посреди отката вернул бы её
+    на адрес, где откат уже снял резолвер: DNS пропал бы у всех. Подставной
+    nft на `delete table` записывает, лежал ли в этот миг юнит."""
+    box = _Box(tmp_path)
+    box.units.mkdir()
+    unit = box.units / "awg-bot-routing.service"
+    unit.write_text("[Unit]\n", encoding="utf-8")
+    fake_cmd(box.bin / "nft",
+             f'printf "nft %s\\n" "$*" >> "{box.log}"\n'
+             f'[ "$1" = delete ] && {{ [ -e "{unit}" ] && echo "unit: на месте" || echo "unit: снят"; }} >> "{box.log}"\n'
+             '[ "$1" = -j ] && exit 1\n'
+             'exit 0\n')
+    r = box.run("--rollback")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not unit.exists(), "откат не снял юнит обвязки"
+    calls = box.journal()
+    delete = calls.index("nft delete table inet awg_bot_dns")
+    assert calls[delete + 1] == "unit: снят", f"таблица снята, пока юнит обвязки лежал: {calls}"
+    reloads = [i for i, c in enumerate(calls) if c == "systemctl daemon-reload"]
+    assert reloads and reloads[-1] < delete, f"таблица снята раньше, чем systemd перечитал юниты: {calls}"
+    assert not [c for c in calls[delete + 2:] if _CHANGES.match(c)], f"после снятия таблицы откат ещё что-то менял: {calls}"

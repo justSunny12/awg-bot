@@ -49,9 +49,6 @@ class _AdminDns:
         monkeypatch.setattr(admindns, "run", self._run)
         monkeypatch.setattr(admindns, "probe", lambda timeout=2.0: self.alive)
         monkeypatch.setattr(admindns, "service_active", lambda: self.alive)
-        # перехват :53 обвязки (iptables) — журналом, а не на хосте
-        self.exempt: list[list[str]] = []
-        monkeypatch.setattr(admindns, "nat_exempt", lambda subnets: self.exempt.append(list(subnets)) or [])
         # свой резолвер пользователей стоит (по умолчанию); тест может убрать
         monkeypatch.setattr(resolver, "installed", lambda: True)
         monkeypatch.setattr(resolver, "listen_addrs", lambda path=None: ["10.8.1.1"])
@@ -466,7 +463,6 @@ def test_start_installs_the_admin_resolver_and_redraws_the_firewall_once(service
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: redraws.append(1))
     services.admin_dns_ensure()
     assert a.calls[0] == ("install", "10.8.1.1") and redraws == [1]
-    assert a.exempt == [["10.8.1.0/24"]], "адрес резолвера администратора не выведен из перехвата :53 обвязки"
     services.admin_dns_ensure()
     assert redraws == [1], "уже стоящий резолвер администратора перерисовывал файервол на каждом старте"
 
@@ -485,6 +481,112 @@ def test_a_failed_install_on_start_does_not_break_the_start(services, two_slots,
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: pytest.fail("перерисовка без резолвера"))
     services.admin_dns_ensure()
     assert a.modes() == ["install"]
+
+
+# перехват DNS пользователей (с исключением адреса резолвера админа) — таблица
+# у core; core — в том же процессе (`core_inproc`), таблица — `DnsKernel`;
+# закреплена ли обвязка маршрутизации — файл её юнита на подставном хосте
+
+def _dns_log(caplog):
+    return [r for r in caplog.records if "перехват DNS пользователей" in r.getMessage()]
+
+
+def test_start_puts_the_dns_interception_table_anew_where_routing_is_deployed(services, two_slots, monkeypatch,
+                                                                             tmp_path, core_inproc, caplog):
+    """Обвязка закреплена — каждый старт бота ставит таблицу заново, и когда
+    она уже стоит: адрес резолвера пользователей мог смениться (dummy →
+    резолвер бота), а таблица называет его прямо — прежняя вела бы :53 туда,
+    где никто не слушает. Дальше старт идёт как прежде; предупреждений нет."""
+    import logging
+    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+    _client_resolver(monkeypatch, ["10.8.1.1"])
+    monkeypatch.setattr(config, "ROUTING_ENABLED", True)
+    monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: None)
+    core_inproc.dns.deploy()
+    with caplog.at_level(logging.INFO):
+        services.admin_dns_ensure()
+        assert core_inproc.dns.present and core_inproc.dns.runs == 1, core_inproc.calls
+        services.admin_dns_ensure()                       # следующий старт: таблица уже стоит
+    assert core_inproc.dns.runs == 2, "стоящая таблица не поставлена заново по текущим настройкам"
+    assert a.calls[0] == ("install", "10.8.1.1"), a.calls
+    assert not [r for r in _dns_log(caplog) if r.levelno >= logging.WARNING], caplog.text
+
+
+def test_start_where_routing_is_not_deployed_is_quiet(services, two_slots, adm, monkeypatch, core_inproc, caplog):
+    """Обвязку не разворачивали или откатили — core таблицу не ставит, а старт
+    молчит: ни предупреждения, ни строки «поставлена» (ложная тревога на
+    каждом старте такого хоста). Остальное — как обычно."""
+    import logging
+    _client_resolver(monkeypatch, ["10.8.1.1"])
+    monkeypatch.setattr(config, "ROUTING_ENABLED", True)
+    with caplog.at_level(logging.DEBUG):
+        services.admin_dns_ensure()
+    assert core_inproc.dns.runs == 0 and not core_inproc.dns.present, core_inproc.calls
+    assert core_inproc.calls == ["dns.intercept_apply"], core_inproc.calls
+    assert _dns_log(caplog) == [], caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING], caplog.text
+
+
+def test_start_without_routing_does_not_ask_core_about_dns(services, two_slots, adm, monkeypatch, core_inproc):
+    """Без условной маршрутизации к core за перехватом не ходят вовсе — даже
+    если юнит обвязки остался на хосте: перехват на резолвер, которого нет,
+    оставил бы без DNS всех."""
+    _client_resolver(monkeypatch, ["10.8.1.1"])
+    monkeypatch.setattr(config, "ROUTING_ENABLED", False)
+    core_inproc.dns.deploy()
+    services.admin_dns_ensure()
+    assert not [c for c in core_inproc.calls if c.startswith("dns.")], core_inproc.calls
+    assert core_inproc.dns.runs == 0
+    assert adm.modes()[0] == "install", "без маршрутизации резолвер админа всё равно ставится"
+
+
+@pytest.mark.parametrize("fail", ["rejected", "core-down"])
+def test_a_refused_dns_interception_warns_once_and_the_start_goes_on(services, two_slots, toggle, monkeypatch,
+                                                                    tmp_path, core_inproc, caplog, fail):
+    """core отказал (nft отверг таблицу) или не отвечает — одна строка
+    WARNING с причиной, а резолвер админа, перерисовка файервола и файл
+    записей — как обычно: старт бота из-за перехвата не срывается."""
+    import logging
+    from awgbot.core.os.host import Done
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+    _client_resolver(monkeypatch, ["10.8.1.1"])
+    monkeypatch.setattr(config, "ROUTING_ENABLED", True)
+    core_inproc.dns.deploy()
+    if fail == "rejected":
+        core_inproc.dns.fail = Done(1, "", "nft отверг таблицу inet awg_bot_dns")
+    else:
+        class _Down:
+            def intercept_apply(self):
+                raise RemoteError("unavailable", {"why": "down"}, via="core")
+        monkeypatch.setattr(coreclient, "dns", lambda: _Down())
+    redraws = []
+    monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: redraws.append(1))
+    services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
+    toggle["on"] = True
+    with caplog.at_level(logging.WARNING):
+        services.admin_dns_ensure()
+    assert a.calls[0] == ("install", "10.8.1.1") and redraws == [1], (a.calls, redraws)
+    assert a.records and "naspi5" in a.records, "после отказа перехвата файл записей не поставлен"
+    warned = [r.getMessage() for r in _dns_log(caplog) if r.levelno == logging.WARNING]
+    want = "failed" if fail == "rejected" else "unavailable, down"
+    assert len(warned) == 1 and want in warned[0], caplog.text
+
+
+def test_dns_interception_comes_before_the_client_resolver_check(services, two_slots, monkeypatch, tmp_path,
+                                                                 core_inproc):
+    """Перехват — раньше проверки «резолвер пользователей свой»: таблица нужна
+    и хосту без своего резолвера (перехват ведёт на dnsmasq обвязки), а там
+    старт дальше этой проверки не идёт."""
+    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+    monkeypatch.setattr(config, "ROUTING_ENABLED", True)
+    core_inproc.dns.deploy()
+    asked = []
+    monkeypatch.setattr(resolver, "installed", lambda: asked.append(core_inproc.dns.present) or False)
+    services.admin_dns_ensure()
+    assert asked == [True], f"проверка резолвера раньше перехвата (таблица к ней: {asked})"
+    assert a.calls == []
 
 
 def test_start_puts_back_the_records_of_a_toggle_left_on(services, two_slots, adm, toggle, monkeypatch):

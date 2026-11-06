@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Callable, Final
 
 from awgbot.core.desired import Desired
+from awgbot.core.dns import api as dns_api
+from awgbot.core.dns.ops import Dns
 from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.ops import Fw
 from awgbot.core.iface import api as iface_api
@@ -46,17 +48,23 @@ class Core:
     stop: Callable[[], None] = lambda: None   # остановка: что модули сохраняют напоследок
 
 
-def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None) -> Core:
+def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None,
+          scripts: str | None = None) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
-    core (по умолчанию — рядом с каталогом образов)."""
+    core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
+    скриптов поставки (генераторы обвязки; нет — команды, которым они нужны,
+    отказывают `unavailable`)."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired)
     route = Route(host, desired, state if state is not None else desired.root.parent)
+    dns = Dns(host, scripts)
     out.add("iface", iface_api.Api, Iface(host, awg_dir))
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
-    return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check), route.stop)
+    out.add("dns", dns_api.Api, dns)
+    return Core(out, _each(fw.restore, route.restore, dns.restore), _each(fw.check, route.check, dns.check),
+                route.stop)
 
 
 def _each(*steps: Callable[[], None]) -> Callable[[], None]:

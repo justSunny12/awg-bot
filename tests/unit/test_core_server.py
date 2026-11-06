@@ -280,3 +280,53 @@ def test_core_stop_saves_the_learned_of_route(tmp_path):
     built.stop()
     body = json.loads(host.files[str(tmp_path / "route-learned.json")].data)
     assert body["sets"] == {"vpn_u2": ["198.51.100.7"]}, body
+
+
+# ── модуль перехвата DNS ─────────────────────────────────────────────────────
+def test_build_carries_dns_for_the_agent(tmp_path):
+    """Модуль перехвата DNS в диспетчере: агент читает, стоит ли таблица, и
+    на хосте с закреплённой обвязкой ставит её генератором из каталога
+    скриптов, названного сборке."""
+    from tests.corekit import DNS_LIST, DNS_SCRIPT, SCRIPTS, DnsKernel
+    host = FakeHost(scripts=(SCRIPTS,))
+    kernel = DnsKernel(host, deployed=True)
+    ip = InProc(core_over(host, str(tmp_path), scripts=SCRIPTS).dispatcher, client="agent", part="agent",
+                via="core")
+    ip.hello()
+    got, _ = ip.call("dns.intercept_present", {})
+    assert got is False, got
+    ip.call("dns.intercept_apply", {})
+    got, _ = ip.call("dns.intercept_present", {})
+    assert got is True and kernel.present, got
+    assert host.commands() == [DNS_LIST, DNS_SCRIPT, DNS_LIST], host.commands()
+
+
+def test_build_without_scripts_has_dns_but_it_is_unavailable(tmp_path):
+    """Сборка без каталога скриптов — модуль есть, постановка отказывает
+    `unavailable{why: scripts}`, а не «нет такой операции»: бот видит причину."""
+    from tests.corekit import DnsKernel
+    host = FakeHost()
+    DnsKernel(host, deployed=True)
+    ip = InProc(core_over(host, str(tmp_path)).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    with pytest.raises(RemoteError) as ei:
+        ip.call("dns.intercept_apply", {})
+    assert (ei.value.name, ei.value.data) == ("unavailable", {"why": "scripts"}), ei.value
+
+
+def test_build_without_the_routing_unit_refuses_apply_as_not_deployed(tmp_path):
+    """Сборка над хостом без юнита обвязки маршрутизации: постановка — отказ
+    `not_deployed`, генератор не зовётся, а старт и такт сборки таблицу не
+    ставят (перехват на адрес без резолвера оставил бы без DNS всех)."""
+    from tests.corekit import SCRIPTS, DnsKernel
+    host = FakeHost(scripts=(SCRIPTS,))
+    kernel = DnsKernel(host)
+    built = core_over(host, str(tmp_path), scripts=SCRIPTS)
+    ip = InProc(built.dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    with pytest.raises(RemoteError) as ei:
+        ip.call("dns.intercept_apply", {})
+    assert (ei.value.name, ei.value.data) == ("unavailable", {"why": "not_deployed"}), ei.value
+    built.restore()
+    built.check()
+    assert kernel.runs == 0 and not kernel.present, host.commands()

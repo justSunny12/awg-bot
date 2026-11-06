@@ -1,0 +1,70 @@
+"""ops.py — исполнение команд модуля dns на хосте.
+
+Таблицу собирает и ставит генератор обвязки поставки (режим `--dns-table`:
+только таблица, резолвер и прочая обвязка не трогаются).
+
+Держать ли таблицу на этом хосте, core сам не решает и у себя не помнит:
+признак один — обвязка маршрутизации закреплена на хосте своим юнитом
+(`awg-bot-routing.service`: его ставит развёртывание после удачного прогона
+обвязки, он же ставит таблицу при каждой загрузке). Есть юнит — таблице
+положено стоять: core ставит её при своём старте, если её нет (так живой хост
+получает её сразу после обновления, без перезагрузки), и возвращает тактом,
+если снесли. Нет юнита — обвязку не разворачивали или откатили: core таблицу
+не ставит и не возвращает. Своя отметка «перехват заказан» здесь была бы
+вторым источником истины: откат обвязки скриптом о ней не знает, и core вернул
+бы перехват на адрес, где резолвера уже нет, — DNS пропал бы у всех.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Final
+
+from awgbot.common import timeouts
+from awgbot.core.os.host import Host
+from awgbot.proto.errors import ApiError
+
+log = logging.getLogger("awgbot.core")
+
+FAMILY: Final = "inet"
+TABLE: Final = "awg_bot_dns"
+SCRIPT: Final = "routing-host-setup.sh"
+UNIT: Final = "/etc/systemd/system/awg-bot-routing.service"   # обвязка закреплена на хосте
+READ_S: Final = timeouts.LOCAL_READ - 1.0
+SCRIPT_S: Final = timeouts.LOCAL_SCRIPT / 2
+
+
+class Dns:
+    def __init__(self, host: Host, scripts: str | None) -> None:
+        """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет — генератора нет."""
+        self._host: Final = host
+        self._scripts: Final = scripts
+        self._lock: Final = threading.Lock()
+
+    # ── команды ──────────────────────────────────────────────────────────────
+    def intercept_present(self) -> bool:
+        return self._host.run(["nft", "list", "table", FAMILY, TABLE], timeout=READ_S, ok=(0, 1)).code == 0
+
+    def intercept_apply(self) -> None:
+        with self._lock:
+            if not self._host.exists(UNIT):
+                raise ApiError("unavailable", {"why": "not_deployed"})
+            self._generate()
+
+    # ── старт и такт ─────────────────────────────────────────────────────────
+    def restore(self) -> None:
+        self.check()
+
+    def check(self) -> None:
+        """Обвязка закреплена, а таблицы нет — поставить."""
+        with self._lock:
+            if not self._host.exists(UNIT) or self.intercept_present():
+                return
+            log.warning("таблицы перехвата DNS в ядре нет — ставлю")
+            self._generate()
+
+    # ── хост ─────────────────────────────────────────────────────────────────
+    def _generate(self) -> None:
+        if self._scripts is None:
+            raise ApiError("unavailable", {"why": "scripts"})
+        self._host.run([self._scripts + SCRIPT, "--dns-table"], timeout=SCRIPT_S)

@@ -15,17 +15,19 @@
 #   2) конфиг dnsmasq: при резолвере бота — только адрес перехвата, остальное
 #      (апстримы, защиты) ведёт резолвер; иначе полный, слушать ТОЛЬКО на
 #      своём адресе (0.0.0.0 перекрыл бы 127.0.0.53 systemd-resolved);
-#   3) DNAT :53 подсети пользователей на dnsmasq — чтобы выданные конфиги с
-#      DNS=1.1.1.1 продолжали работать без перевыпуска ссылок; адрес резолвера
+#   3) перехват :53 подсети пользователей на dnsmasq — чтобы выданные конфиги
+#      с DNS=1.1.1.1 продолжали работать без перевыпуска ссылок; адрес резолвера
 #      админа (ADMIN_DNS, из app.client_config.admin_dns, умолчание
-#      10.255.53.53) — мимо перехвата: RETURN выше DNAT, ставится заново на
-#      каждом прогоне. На живых хостах то же правило ставит бот на старте
-#      (infra/admindns.py, nat_exempt), не дожидаясь прогона обвязки;
-#   4) разрешения FORWARD для подсети пользователей (с меткой -m comment
-#      awg-bot — откат снимает только свои); отказ DoT (tcp/853) — первым в
-#      FORWARD, над любыми ACCEPT, и прежнего выпуска тоже: переставляется на
-#      верх на каждом прогоне; MASQUERADE — только если его
-#      не ведёт бот (nft-таблица awg_bot_guard, см. README §6b): на новых
+#      10.255.53.53) — мимо перехвата; отказ DoT (tcp/853). Всё это — своя
+#      таблица nftables `inet awg_bot_dns`, целиком одной операцией ядра. На
+#      живом хосте после обновления её ставит core по команде бота
+#      (--dns-table), не дожидаясь перезагрузки; прежние правила iptables
+#      (DNAT, RETURN, REJECT 853) снимаются после того, как таблица встала;
+#   4) разрешения INPUT (:53) и FORWARD для подсети пользователей — правилами
+#      iptables: это уживание с чужой политикой DROP (ufw, Docker), а отменить
+#      чужой отказ можно только разрешением в ЕГО цепочке; FORWARD — с меткой
+#      -m comment awg-bot, откат снимает только свои; MASQUERADE — только если
+#      его не ведёт бот (nft-таблица awg_bot_guard, см. README §6b): на новых
 #      установках NAT пользователей живёт там, здесь остаётся для прежней схемы;
 #   5) снимает чужой via-маршрут до подсети пользователей: она connected через
 #      awg-интерфейс, и любой маршрут поверх уводил бы ответы в никуда.
@@ -40,6 +42,7 @@
 #   sudo sh routing-host-setup.sh                 # показать план, ничего не менять
 #   sudo sh routing-host-setup.sh --apply         # применить
 #   sudo sh routing-host-setup.sh --install-unit  # закрепить от ребута (systemd)
+#   sudo sh routing-host-setup.sh --dns-table     # только таблица перехвата DNS и отказа DoT
 #   sudo sh routing-host-setup.sh --rollback      # откатить всё, что поставил
 #
 # Идемпотентно: повторный --apply ничего не дублирует.
@@ -109,6 +112,7 @@ case "${1:-}" in
     --apply)        MODE="apply" ;;
     --rollback)     MODE="rollback" ;;
     --install-unit) MODE="unit" ;;
+    --dns-table)    MODE="dns" ;;
     ""|--plan)      MODE="plan" ;;
     -h|--help)      awk 'NR>1 && !/^#/{exit} NR>1' "$0"; exit 0 ;;
     *) echo "неизвестный аргумент: $1" >&2; exit 2 ;;
@@ -171,6 +175,63 @@ top_rule() {      # $1 = таблица, $2... = спецификация пра
     run "iptables -t $_t -I $*"
 }
 
+# Перехват DNS и отказ DoT — своя таблица nftables, целиком одной операцией ядра:
+# либо новая, либо прежняя, без окна и без зависимости от порядка чужих правил.
+#   dns_intercept — запросы :53 из подсети пользователей уходят на резолвер
+#     (конфиги с публичным DNS работают без перевыпуска); адрес резолвера
+#     админа — мимо: его записей у резолвера пользователей нет. Приоритет —
+#     dstnat: адреса в туннеле локальных сетей (awg_lan_map, dstnat - 10)
+#     подменяются раньше;
+#   dot_reject — DoT (tcp/853): отказ сбросом, а не молчанием — клиент сразу
+#     откатывается на :53, а не ждёт срока на каждом запросе. Отказ в своей
+#     таблице окончателен, какие бы разрешения ни стояли в чужих.
+# Прежде это были правила iptables (DNAT и RETURN в nat PREROUTING, REJECT в
+# filter FORWARD) — они снимаются, как только таблица встала: после, не до.
+DNS_TABLE="inet awg_bot_dns"
+dns_table_text() {
+    cat <<EOF
+add table $DNS_TABLE
+delete table $DNS_TABLE
+table $DNS_TABLE {
+    chain dns_intercept {
+        type nat hook prerouting priority dstnat; policy accept;
+        ip saddr $CLIENT_SUBNET ip daddr $ADMIN_DNS return
+        ip saddr $CLIENT_SUBNET meta l4proto { tcp, udp } th dport 53 dnat ip to $DNS_ADDR:53
+    }
+    chain dot_reject {
+        type filter hook forward priority filter - 5; policy accept;
+        ip saddr $CLIENT_SUBNET tcp dport 853 reject with tcp reset
+    }
+}
+EOF
+}
+# Прежний перехват :53 правилами iptables — прочь, на ЛЮБОЙ адрес: адрес резолвера
+# с тех пор мог смениться (dummy → резолвер бота), и правило на прежний уводило бы
+# запросы туда, где никто не слушает. Чужие правила (другая подсеть, другой порт)
+# не трогаются.
+drop_old_intercept() {
+    for _p in udp tcp; do
+        drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p "$_p" --dport 53 -j RETURN
+        for _to in $(iptables -t nat -S PREROUTING 2>/dev/null \
+                     | sed -nE "s|^-A PREROUTING -s $CLIENT_SUBNET -p $_p .*--dport 53 -j DNAT --to-destination ([0-9.]+:53)\$|\1|p" | sort -u); do
+            drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -p "$_p" --dport 53 -j DNAT --to-destination "$_to"
+        done
+    done
+}
+dns_table_apply() {
+    if [ "$MODE" != "apply" ]; then
+        say "  would: nft -f - (таблица $DNS_TABLE: перехват :53 на $DNS_ADDR, мимо $ADMIN_DNS; отказ DoT)"
+        return 0
+    fi
+    printf '  $ nft -f - (таблица %s)\n' "$DNS_TABLE"
+    dns_table_text | nft -f - || { echo "nft отверг таблицу $DNS_TABLE — перехват DNS не поставлен" >&2; return 1; }
+    # прежние правила iptables — после таблицы. Перехват снимается на ЛЮБОЙ адрес:
+    # адрес резолвера с тех пор мог смениться (dummy → резолвер бота), и правило
+    # на прежний уводило бы запросы туда, где никто не слушает
+    drop_old_intercept
+    drop_rule filter FORWARD -s "$CLIENT_SUBNET" -p tcp --dport 853 -j REJECT --reject-with tcp-reset
+}
+
 # Имя awg-интерфейса нужно, чтобы отличить connected-маршрут от чужого.
 # `|| true` у чтений app.yaml: без него set -e уносил весь скрипт, когда
 # конфига бота на машине нет вовсе, — и первым это ловил `--help`, прочитанный
@@ -178,8 +239,8 @@ top_rule() {      # $1 = таблица, $2... = спецификация пра
 AWG_IF="${AWG_IF:-$(awk -F'"' '/^  interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
 AWG_IF="${AWG_IF:-awg0}"
 # Линк до шлюза и интерфейс переезда — чтобы НЕ маскарадить трафик в них (ниже).
-LINK_IF="${LINK_IF:-$(awk -F'"' '/^  gw_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null)}"
-MIGRATION_IF="${MIGRATION_IF:-$(awk -F'"' '/^  migration_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null)}"
+LINK_IF="${LINK_IF:-$(awk -F'"' '/^  gw_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
+MIGRATION_IF="${MIGRATION_IF:-$(awk -F'"' '/^  migration_interface:/{print $2}' /etc/awg-bot/conf/app.yaml 2>/dev/null || true)}"
 say "Параметры:"
 say "  подсеть пользователей: $CLIENT_SUBNET"
 say "  awg-интерфейс        : $AWG_IF"
@@ -220,14 +281,18 @@ UNITEOF
     exit 0
 fi
 
+if [ "$MODE" = "dns" ]; then
+    # только таблица перехвата: зовёт core на живом хосте (после обновления или
+    # если таблицу снесли) — dnsmasq и прочая обвязка не трогаются
+    MODE="apply"
+    step "Перехват DNS пользователей и отказ DoT (таблица nftables)"
+    dns_table_apply || exit 1
+    exit 0
+fi
+
 if [ "$MODE" = "rollback" ]; then
     step "Откат"
-    drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p udp --dport 53 -j RETURN
-    drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p tcp --dport 53 -j RETURN
-    drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -p udp --dport 53 \
-              -j DNAT --to-destination "$DNS_ADDR:53"
-    drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -p tcp --dport 53 \
-              -j DNAT --to-destination "$DNS_ADDR:53"
+    drop_old_intercept
     drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p udp --dport 53 -j ACCEPT
     drop_rule filter INPUT -s "$CLIENT_SUBNET" -d "$DNS_ADDR" -p tcp --dport 53 -j ACCEPT
     if [ -n "$CLIENT_DNS_FACADE" ]; then
@@ -258,6 +323,9 @@ if [ "$MODE" = "rollback" ]; then
     run "systemctl disable --now awg-bot-routing.service 2>/dev/null || true"
     run "rm -f /etc/systemd/system/awg-bot-routing.service"
     run "systemctl daemon-reload"
+    # таблица перехвата — после юнита: пока юнит стоит, core считает, что таблице
+    # положено быть, и вернул бы её посреди отката
+    run "nft delete table $DNS_TABLE 2>/dev/null || true"
     say ""
     say "Готово. Обвяз снят (линк-туннель не трогался)."
     exit 0
@@ -404,21 +472,16 @@ run "systemctl daemon-reload"
 run "systemctl enable --now ${DNSMASQ_SERVICE}"
 run "systemctl restart ${DNSMASQ_SERVICE}"
 
-# 3) DNAT :53 — чтобы выданные конфиги с DNS=1.1.1.1 работали без перевыпуска
-step "3. Перехват DNS пользователей на dnsmasq"
-ensure_rule nat PREROUTING -s "$CLIENT_SUBNET" -p udp --dport 53 \
-            -j DNAT --to-destination "$DNS_ADDR:53"
-ensure_rule nat PREROUTING -s "$CLIENT_SUBNET" -p tcp --dport 53 \
-            -j DNAT --to-destination "$DNS_ADDR:53"
-# Адрес резолвера админа — мимо перехвата: RETURN строго ВЫШЕ DNAT. ensure_rule
-# вставляет в начало цепочки, и DNAT, добавленный позже, встал бы выше RETURN —
-# поэтому RETURN каждый раз снимается и ставится заново, последним, то есть первым.
-for _p in udp tcp; do
-    drop_rule nat PREROUTING -s "$CLIENT_SUBNET" -d "$ADMIN_DNS" -p "$_p" --dport 53 -j RETURN
-    run "iptables -t nat -I PREROUTING -s $CLIENT_SUBNET -d $ADMIN_DNS -p $_p --dport 53 -j RETURN"
-done
+# 3) перехват :53 — чтобы выданные конфиги с DNS=1.1.1.1 работали без перевыпуска —
+# и отказ DoT: таблица nftables (dns_table_apply выше)
+step "3. Перехват DNS пользователей на dnsmasq и отказ DoT (tcp/853)"
+say "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный"
+say "  адрес, имя резолвит заранее и нашего отказа не увидит."
+dns_table_apply || exit 1
 
-# 3a) DNAT ведёт на ЛОКАЛЬНЫЙ адрес — значит пакет попадает в INPUT
+# 3a) Перехват ведёт на ЛОКАЛЬНЫЙ адрес — значит пакет попадает в INPUT
+# Разрешение — правилом iptables: при чужой политике DROP отменить её можно
+# только в её же цепочке, своя таблица тут бессильна.
 # Это не тонкость, а отдельный отказ. После DNAT назначение становится нашим
 # собственным адресом, и пакет идёт в INPUT, а не в FORWARD. При политике DROP
 # (ufw и подобные) он там и умирает: пользователь подключается, ходит по голым
@@ -468,22 +531,6 @@ fi
 # версий без метки остаются как есть — отличить их от чужих нечем
 ensure_rule filter FORWARD -s "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
 ensure_rule filter FORWARD -d "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
-
-# 4a) DoT — режем на транспорте
-# REJECT обязан стоять ВЫШЕ любого разрешающего ACCEPT подсети — иначе он не
-# сработает никогда, молча. Порядком вызовов этого не добиться: на хосте с
-# правилами прежнего выпуска (без метки; пережили ребут через
-# netfilter-persistent, --apply руками, перезапуск юнита) REJECT уже стоит,
-# ensure_rule его не трогает, а помеченные ACCEPT выше встают через -I над
-# ним. Поэтому REJECT переставляется на верх цепочки на каждом прогоне
-# (top_rule): снять и вставить заново — последним, то есть первым.
-step "4a. DNS-over-TLS пользователей (853) — отказ"
-say "  NXDOMAIN'ом DoT не закрыть: Android Private DNS ходит на явно заданный"
-say "  адрес, имя резолвит заранее и нашего отказа не увидит."
-say "  REJECT, а не DROP: клиент получает отказ сразу и откатывается на :53,"
-say "  а с DROP он ждал бы таймаута на каждом запросе — резолв бы подвисал."
-top_rule filter FORWARD -s "$CLIENT_SUBNET" -p tcp --dport 853 \
-         -j REJECT --reject-with tcp-reset
 
 # 5) чужой маршрут до подсети пользователей — прочь
 step "5. Маршрут $CLIENT_SUBNET — снимаем чужой"

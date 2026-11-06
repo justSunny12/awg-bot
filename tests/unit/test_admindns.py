@@ -143,53 +143,98 @@ def test_empty_records_ask_the_script_to_take_the_file_down(monkeypatch):
     assert [(m, a) for m, a, _ in s.calls] == [("records", "-")]
 
 
-class _Iptables:
-    """iptables -t nat: -S отдаёт `rules`, -C — есть ли правило в `have`, -I — дописывает."""
+# ── перехват DNS пользователей: таблица у core ───────────────────────────────
+# core — в том же процессе (фикстура `core_inproc`), таблица и её генератор —
+# `DnsKernel` подставного хоста: что поставлено, видно по ядру, а не по вызовам.
+# Закреплена ли обвязка маршрутизации — файл её юнита на подставном хосте.
 
-    def __init__(self, monkeypatch, rules: str, fail_insert=False):
-        self.rules, self.have, self.inserted = rules, set(), []
-        self.fail_insert = fail_insert
-        monkeypatch.setattr(subprocess, "run", self._run)
-
-    def _run(self, argv, **kw):
-        op = argv[3]
-        if op == "-S":
-            return subprocess.CompletedProcess(argv, 0, self.rules.encode(), b"")
-        spec = " ".join(argv[5:])
-        if op == "-C":
-            return subprocess.CompletedProcess(argv, 0 if spec in self.have else 1, b"", b"")
-        if self.fail_insert:
-            raise subprocess.CalledProcessError(1, argv)
-        self.have.add(spec)
-        self.inserted.append(spec)
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
+@pytest.mark.parametrize("present", [False, True], ids=["no-table", "table-standing"])
+def test_intercept_refresh_puts_the_table_where_routing_is_deployed(core_inproc, present):
+    """Обвязка закреплена — таблица ставится заново по текущим настройкам на
+    каждом старте бота, и когда она уже стоит: адрес резолвера пользователей
+    мог смениться, а прежняя таблица называет прежний адрес. Ответ — True."""
+    core_inproc.dns.deploy()
+    core_inproc.dns.present = present
+    assert admindns.intercept_refresh() is True
+    assert core_inproc.dns.present and core_inproc.dns.runs == 1, core_inproc.calls
+    assert admindns.intercept_refresh() is True and core_inproc.dns.runs == 2, "повтор не поставил таблицу"
+    assert core_inproc.calls == ["dns.intercept_apply"] * 2, core_inproc.calls
 
 
-DNAT = ("-A PREROUTING -s 10.8.1.0/24 -p udp -m udp --dport 53 -j DNAT --to-destination 10.8.1.1:53\n"
-        "-A PREROUTING -s 10.8.1.0/24 -p tcp -m tcp --dport 53 -j DNAT --to-destination 10.8.1.1:53\n")
+@pytest.mark.parametrize("present", [False, True], ids=["no-table", "table-standing"])
+def test_intercept_refresh_where_routing_is_not_deployed_is_a_quiet_false(core_inproc, present):
+    """Обвязку не разворачивали или откатили — False без исключения: перехвата
+    там и не должно быть, а предупреждение на каждом старте такого хоста
+    было бы ложной тревогой. Таблица не ставится и не трогается."""
+    core_inproc.dns.present = present
+    assert admindns.intercept_refresh() is False
+    assert core_inproc.dns.runs == 0 and core_inproc.dns.present is present
+    assert core_inproc.calls == ["dns.intercept_apply"], core_inproc.calls
 
 
-def test_nat_exempt_puts_the_admin_resolver_above_the_dns_interception_once(monkeypatch):
-    """Перехват :53 обвязки уводил бы запросы к резолверу админа на резолвер
-    пользователей — без имён awg.internal. RETURN — по разу на протокол; второй
-    старт бота ничего не дописывает."""
-    from awgbot.infra import nftguard
-    monkeypatch.setattr(nftguard, "tunnel_nets", lambda: ["10.8.1.0/24"])
-    ipt = _Iptables(monkeypatch, DNAT)
-    assert admindns.nat_exempt(["10.8.1.0/24"]) == ["10.8.1.0/24/udp", "10.8.1.0/24/tcp"]
-    assert ipt.inserted == [f"-s 10.8.1.0/24 -d 10.255.53.53 -p {p} --dport 53 -j RETURN" for p in ("udp", "tcp")]
-    assert admindns.nat_exempt(["10.8.1.0/24"]) == [] and len(ipt.inserted) == 2, "повтор дописал дубль"
+@pytest.mark.parametrize("fail, words", [
+    ("rejected", "core отказал (failed)"),
+    ("timeout", "core отказал (failed, timeout)"),
+    ("no-script", "core отказал (unavailable)"),
+])
+def test_intercept_refresh_turns_a_generator_failure_into_admin_dns_error(core_inproc, fail, words):
+    """Отказ генератора (nft отверг, срок вышел, скрипта нет на хосте) —
+    `AdminDnsError` с именем отказа и причиной, если она названа: вызывающий
+    пишет это в журнал и продолжает старт. `unavailable` без причины
+    `not_deployed` за «обвязки нет» не принимается."""
+    from awgbot.core.os.host import Done
+    from awgbot.proto.errors import ApiError
+    core_inproc.dns.deploy()
+    core_inproc.dns.fail = {
+        "rejected": Done(1, "", "nft отверг таблицу inet awg_bot_dns"),
+        "timeout": ApiError("failed", {"cmd": "routing-host-setup.sh", "why": "timeout", "tail": ""}),
+        "no-script": ApiError("unavailable", {"cmd": "routing-host-setup.sh"}),
+    }[fail]
+    with pytest.raises(admindns.AdminDnsError) as ei:
+        admindns.intercept_refresh()
+    assert words in str(ei.value), str(ei.value)
+    assert not core_inproc.dns.present
 
 
-def test_nat_exempt_does_nothing_without_the_interception(monkeypatch):
-    ipt = _Iptables(monkeypatch, "-P PREROUTING ACCEPT\n")
-    assert admindns.nat_exempt(["10.8.1.0/24"]) == [] and ipt.inserted == []
+def test_intercept_refresh_without_a_scripts_folder_at_core_is_admin_dns_error(monkeypatch):
+    """Core собран без каталога скриптов, обвязка закреплена — отказ
+    `unavailable{why: scripts}` у бота становится `AdminDnsError`, а не тихим
+    False: таблице положено стоять, а поставить её некому."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.transport.inproc import InProc
+    from tests.corekit import DnsKernel, FakeHost, core_over
+    host = FakeHost()
+    kernel = DnsKernel(host, deployed=True)
+    ip = InProc(core_over(host).dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    coreclient.use(ip)
+    with pytest.raises(admindns.AdminDnsError, match=r"unavailable, scripts"):
+        admindns.intercept_refresh()
+    assert kernel.runs == 0
 
 
-def test_nat_exempt_survives_a_missing_or_failing_iptables(monkeypatch):
-    def boom(*a, **k):
-        raise FileNotFoundError("iptables")
-    monkeypatch.setattr(subprocess, "run", boom)
-    assert admindns.nat_exempt(["10.8.1.0/24"]) == []
-    _Iptables(monkeypatch, DNAT, fail_insert=True)
-    assert admindns.nat_exempt(["10.8.1.0/24"]) == [], "отказ вставки выдан за поставленное правило"
+def test_intercept_refresh_without_core_is_admin_dns_error(monkeypatch):
+    """core не отвечает (перезапуск затянулся, сокета нет) — `unavailable` с
+    иной причиной, чем `not_deployed`: это `AdminDnsError`, а не тихое
+    «обвязки нет» и не исключение транспорта, роняющее старт бота."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+
+    class _Down:
+        def intercept_apply(self):
+            raise RemoteError("unavailable", {"why": "down"}, via="core")
+    monkeypatch.setattr(coreclient, "dns", lambda: _Down())
+    with pytest.raises(admindns.AdminDnsError, match="unavailable, down"):
+        admindns.intercept_refresh()
+
+
+def test_intercept_refresh_in_guest_mode_never_reaches_core(monkeypatch, core_inproc):
+    """Гостевой экземпляр к core хоста не ходит: его DNS ведёт скрипт зоны, а
+    таблица хоста — не его. Клиента core он даже не берёт; ответ — False."""
+    from awgbot.common import config
+    from awgbot.infra import coreclient
+    core_inproc.dns.deploy()
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(coreclient, "dns", lambda: pytest.fail("гость взял клиента core"))
+    assert admindns.intercept_refresh() is False
+    assert core_inproc.calls == [] and core_inproc.dns.runs == 0

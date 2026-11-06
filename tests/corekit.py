@@ -18,7 +18,8 @@
 
 Здесь же `Kernel` — набор блокировок nft и цепочка FORWARD iptables в памяти
 за подставным хостом, `RouteKernel` — таблица транзита nft и прежняя обвязка
-транзита (ipset, mangle iptables), `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
+транзита (ipset, mangle iptables), `DnsKernel` — таблица перехвата DNS и её
+генератор, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
 программы `awg` и `awg-quick`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
@@ -157,19 +158,99 @@ def hostless_core_argv(python: str) -> list[str]:
     return [python, "-c", shim]
 
 
-def core_over(host, root=None, *, awg_dir=None):
+def core_over(host, root=None, *, awg_dir=None, scripts=None):
     """Собранный core над подставным хостом: принятое состояние — во временном
     каталоге (свой на вызов, убирается при выходе) или в названном `root`;
-    `awg_dir` — каталог конфигов AWG (не назван — умолчание core)."""
+    `awg_dir` — каталог конфигов AWG (не назван — умолчание core); `scripts` —
+    каталог скриптов поставки (не назван — его нет, как у core без генераторов)."""
     if root is None:
         root = tempfile.mkdtemp(prefix="awg-core-desired-")
         atexit.register(shutil.rmtree, root, True)
     from pathlib import Path
     desired = Desired(Path(root))
     desired.open()
-    if awg_dir is None:
-        return server.build(host, desired)
-    return server.build(host, desired, awg_dir=awg_dir)
+    kw = {}
+    if awg_dir is not None:
+        kw["awg_dir"] = awg_dir
+    if scripts is not None:
+        kw["scripts"] = scripts
+    return server.build(host, desired, **kw)
+
+
+# ── ядро хоста для таблицы перехвата DNS ─────────────────────────────────────
+SCRIPTS = "/opt/awg-bot/install/"                    # каталог скриптов поставки у юнита core
+DNS_LIST = ("nft", "list", "table", "inet", "awg_bot_dns")
+DNS_SCRIPT = (SCRIPTS + "routing-host-setup.sh", "--dns-table")
+DNS_UNIT = "/etc/systemd/system/awg-bot-routing.service"   # юнит закреплённой обвязки маршрутизации
+
+
+class DnsKernel:
+    """Таблица перехвата DNS пользователей за подставным хостом.
+
+    `nft list table inet awg_bot_dns` — код 0 и текст таблицы, если она стоит,
+    иначе код 1, как у настоящего; генератор `routing-host-setup.sh --dns-table`
+    ставит её. `fail` — ответ генератора вместо постановки: `Done` с ненулевым
+    кодом (nft отверг) или исключение (`ApiError` хоста — скрипта нет, срок
+    вышел); таблица тогда не появляется. `runs` — сколько раз звали генератор.
+    Генератор с иными аргументами — ошибка теста: core зовёт его ровно так.
+
+    `deployed` — закреплена ли обвязка маршрутизации на хосте: лежит ли файл
+    её юнита `DNS_UNIT` среди файлов подставного хоста (`deploy()` кладёт,
+    `undeploy()` убирает — так, как это делают развёртывание и откат скриптом,
+    мимо журнала core). Из коробки обвязки нет: хост без неё — нейтральное
+    состояние, а тест, которому она нужна, говорит это явно."""
+
+    def __init__(self, host=None, *, present=False, deployed=False, scripts=SCRIPTS):
+        self.present = present
+        self.fail: Answer | None = None
+        self.runs = 0
+        self._script = scripts + "routing-host-setup.sh"
+        self._host = None
+        self._deployed = deployed
+        if host is not None:
+            self.wire(host)
+
+    def wire(self, host):
+        host.on(DNS_LIST, self.nft_list)
+        host.on((self._script,), self.script)
+        self._host = host
+        if self._deployed:
+            self.deploy()
+        return self
+
+    @property
+    def deployed(self) -> bool:
+        return self._host is not None and DNS_UNIT in self._host.files
+
+    def deploy(self):
+        """Обвязку развернули и закрепили: юнит лежит в каталоге systemd."""
+        self._host.files[DNS_UNIT] = File(b"[Unit]\nDescription=awg-bot routing\n", 0o644)
+        return self
+
+    def undeploy(self):
+        """Обвязку откатили (`routing-host-setup.sh --rollback`): юнита нет."""
+        self._host.files.pop(DNS_UNIT, None)
+        return self
+
+    def reboot(self):
+        """Перезагрузка (или таблицу сняли руками): в ядре её нет."""
+        self.present = False
+
+    def nft_list(self, argv, stdin):
+        assert tuple(argv) == DNS_LIST, f"чтение таблицы, которого подставное ядро не знает: {argv!r}"
+        if not self.present:
+            return Done(1, "", "Error: No such file or directory\nlist table inet awg_bot_dns\n")
+        return Done(0, "table inet awg_bot_dns {\n\tchain dns_intercept {\n\t}\n}\n", "")
+
+    def script(self, argv, stdin):
+        assert tuple(argv[1:]) == ("--dns-table",), f"генератор позван не так: {argv!r}"
+        self.runs += 1
+        if isinstance(self.fail, BaseException):
+            raise self.fail
+        if isinstance(self.fail, Done):
+            return self.fail
+        self.present = True
+        return Done(0, "── Перехват DNS пользователей и отказ DoT (таблица nftables)\n", "")
 
 
 # ── ядро хоста для блокировок ────────────────────────────────────────────────
@@ -720,8 +801,10 @@ class LocalCore:
     `awgbot.infra.coreclient` (`coreclient.use(LocalCore())`).
 
     Собирается при первом вызове — тест, который core не зовёт, ничего не
-    платит. Над подставным хостом, ядром блокировок `kernel` и таблицей
-    транзита `route` (`RouteKernel`); клиент класса `agent`,
+    платит. Над подставным хостом, ядром блокировок `kernel`, таблицей
+    транзита `route` (`RouteKernel`) и таблицей перехвата DNS `dns`
+    (`DnsKernel`, генератор — в каталоге `SCRIPTS`; обвязка маршрутизации из
+    коробки не закреплена — `dns.deploy()`); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
 
     Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
@@ -731,9 +814,10 @@ class LocalCore:
 
     def __init__(self, *, legacy=(), root=None):
         import threading
-        self.host = FakeHost()
+        self.host = FakeHost(scripts=(SCRIPTS,))
         self.kernel = Kernel(self.host, legacy=legacy)
         self.route = RouteKernel(self.host, other=self.kernel.nft_load)   # таблица транзита и её прежняя обвязка
+        self.dns = DnsKernel(self.host)            # таблица перехвата DNS: из коробки нет ни её, ни обвязки
         self.calls = []
         self._root = root
         self._awg = None
@@ -764,7 +848,7 @@ class LocalCore:
         with self._lock:
             if self._link is None:
                 from awgbot.common import config
-                self._built = core_over(self.host, self._root, awg_dir=config.AWG_DIR)
+                self._built = core_over(self.host, self._root, awg_dir=config.AWG_DIR, scripts=SCRIPTS)
                 link = InProc(self._built.dispatcher, client="agent", part="agent", via="core")
                 link.hello()
                 self._link = link

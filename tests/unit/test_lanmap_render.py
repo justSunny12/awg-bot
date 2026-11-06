@@ -240,7 +240,8 @@ def test_chain_names_are_not_nft_keywords():
              for m in rx.findall(f.read_text(encoding="utf-8"))}
     # имена из констант (f-строки сторож по тексту не видит)
     names |= {("rfacct.py", rfacct.CHAIN)} | {("gwguard", c) for c in gwguard.CHAINS}
-    for must in (("lanmap.py", "slot_mark"), ("routing-gw-setup.sh", "prerouting"), ("rfacct.py", rfacct.CHAIN)):
+    for must in (("lanmap.py", "slot_mark"), ("routing-gw-setup.sh", "prerouting"), ("rfacct.py", rfacct.CHAIN),
+                 ("routing-host-setup.sh", "dns_intercept"), ("routing-host-setup.sh", "dot_reject")):
         assert must in names, f"{must} не найден — сторож ослеп"
     bad = sorted((f, n) for f, n in names if n not in _KNOWN_CHAINS and "_" not in n)
     assert not bad, bad

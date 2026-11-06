@@ -135,15 +135,20 @@ class SmbTunnelMixin:
         """Старт бота: резолвер админа — на хосте со своим резолвером пользователей;
         переезд адреса резолвера пользователей тянет server=. Затем — файл записей
         (тумблер мог быть включён до перезапуска)."""
-        from awgbot.infra import admindns, nftguard, resolver
+        from awgbot.infra import admindns, resolver
+        # перехват :53 обвязки маршрутизации (с исключением адреса резолвера админа) — таблица
+        # nftables у core; здесь она ставится заново: адрес резолвера пользователей мог смениться.
+        # Где обвязка не закреплена, core её не ставит
+        if config.ROUTING_ENABLED:
+            try:
+                if admindns.intercept_refresh():
+                    log.info("перехват DNS пользователей: таблица поставлена по текущим настройкам")
+            except admindns.AdminDnsError as e:
+                log.warning("перехват DNS пользователей не обновлён: %s", e)
         if not resolver.installed():
             return
         addrs = resolver.listen_addrs()
         was = admindns.installed()
-        # перехват :53 обвязки маршрутизации — мимо адреса резолвера админа
-        done = admindns.nat_exempt(nftguard.tunnel_nets())
-        if done:
-            log.info("резолвер админа: выведен из перехвата :53 (%s)", ", ".join(done))
         try:
             admindns.ensure(addrs[0] if addrs else "")
         except admindns.AdminDnsError as e:

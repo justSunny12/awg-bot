@@ -10,7 +10,6 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -127,34 +126,31 @@ def apply_records(text: str) -> None:
             pass
 
 
-def nat_exempt(subnets) -> list[str]:
-    """Адрес резолвера админа — мимо перехвата :53 обвязки маршрутизации
-    (routing-host-setup.sh, шаг 3: DNAT всего DNS пользователей на резолвер
-    пользователей). Обвязка ставит RETURN сама при прогоне, но живые хосты
-    прогоняют её только при загрузке — бот ставит то же на старте. Только если
-    перехват есть; RETURN вставляется в начало цепочки, то есть выше DNAT.
-    Возвращает, для каких подсетей правило поставлено."""
+def intercept_refresh() -> bool:
+    """Таблицу перехвата DNS пользователей — заново, по текущим настройкам.
+    True — поставлена; False — обвязка маршрутизации на хосте не закреплена
+    (перехвата там и не должно быть).
+
+    Перехват :53 ведёт запросы пользователей на их резолвер, а адрес резолвера
+    админа выводит из-под перехвата — иначе запросы устройств админа уходили бы
+    туда, где записей awg.internal нет. Раньше это были правила iptables, и
+    исключение бот ставил сам на каждом старте; теперь и перехват, и
+    исключение — одна таблица nftables у core. Core держит её сам там, где
+    обвязка закреплена; отсюда — только повод поставить её заново: адрес
+    резолвера пользователей мог смениться, а таблица называет его прямо.
+    Гостевой экземпляр к core хоста не ходит: DNS зоны ведёт её скрипт."""
+    if config.GUEST:
+        return False
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
     try:
-        out = subprocess.run(["iptables", "-t", "nat", "-S", "PREROUTING"], capture_output=True,
-                             timeout=10).stdout.decode(errors="replace")
-    except (OSError, subprocess.SubprocessError):
-        return []
-    if "--dport 53" not in out or "DNAT" not in out:
-        return []
-    done = []
-    for net in subnets:
-        for proto in ("udp", "tcp"):
-            spec = ["-s", str(net), "-d", addr(), "-p", proto, "--dport", "53", "-j", "RETURN"]
-            try:
-                exists = subprocess.run(["iptables", "-t", "nat", "-C", "PREROUTING", *spec],
-                                        capture_output=True, timeout=10).returncode == 0
-                if not exists:
-                    subprocess.run(["iptables", "-t", "nat", "-I", "PREROUTING", *spec],
-                                   capture_output=True, timeout=10, check=True)
-                    done.append(f"{net}/{proto}")
-            except (OSError, subprocess.SubprocessError) as e:
-                log.warning("резолвер админа: исключение из перехвата :53 не поставлено: %s", e)
-    return done
+        coreclient.dns().intercept_apply()
+        return True
+    except RemoteError as e:
+        why = e.data.get("why")
+        if e.name == "unavailable" and why == "not_deployed":
+            return False
+        raise AdminDnsError(f"перехват DNS: core отказал ({e.name}{', ' + str(why) if why else ''})") from None
 
 
 def probe(timeout: float = 2.0) -> bool:
