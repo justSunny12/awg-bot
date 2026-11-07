@@ -1,12 +1,16 @@
-"""backend.py — кто держит таблицу транзита: core на хосте или сам процесс у гостя.
+"""backend.py — кто держит таблицу транзита и политику маршрутизации: core на
+хосте или сам процесс у гостя.
 
 Маркировка транзита — таблица nftables `inet awg_bot_route` (устройство — в
-`core/route/table.py`). На хосте её образ держит и ставит core: команды этого
-слоя — правки образа через его сокет. Гостевой экземпляр (резерв: бот второй
-стороны в зоне) к core хоста не ходит — у него своя таблица в сетевом
-пространстве зоны, и ставит он её сам, тем же образом и тем же текстом
-операции; образ при первом обращении читается из ядра зоны, так что
-перезапуск гостя маркировку не сбрасывает.
+`core/route/table.py`); политика — правила выбора таблиц и маршруты таблиц
+фичи и слотов (`core/route/policy.py`). На хосте их образы держит и ставит
+core: команды этого слоя — правки образов через его сокет. Гостевой экземпляр
+(резерв: бот второй стороны в зоне) к core хоста не ходит — у него своя
+таблица и своя политика в сетевом пространстве зоны, и ставит он их сам, тем
+же устройством: образ таблицы при первом обращении читается из ядра зоны, так
+что перезапуск гостя маркировку не сбрасывает; образ политики живёт в памяти
+гостя, и первая правка после перезапуска ставит недостающее (стоящее не
+трогается).
 
 Оба исполнителя отвечают одинаково: правка — изменился ли образ; отказ —
 `RoutingError`, нет инструментов или core — `RoutingUnavailable`.
@@ -18,12 +22,17 @@ from dataclasses import dataclass
 from typing import Callable, Protocol, Sequence
 
 from awgbot.common import config
+from awgbot.core.desired import Image as Held
+from awgbot.core.desired import digest
+from awgbot.core.os.host import Done, tail
 from awgbot.core.route import lists as route_lists
 from awgbot.core.route import table
 from awgbot.core.route.model import DomainList, Rule
+from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.table import Image, View
 from awgbot.infra import coreclient
 from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.types import Applied
 
 from . import base
 from .base import RoutingError, RoutingUnavailable
@@ -39,6 +48,18 @@ class Seen:
     clamps: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class PolicySeen:
+    """Политика маршрутизации со слов ядра."""
+    rule: bool                                     # правило «метка → таблица фичи» стоит
+    route: str | None                              # линк маршрута по умолчанию таблицы фичи; None — маршрута нет
+    slots: dict[int, tuple[bool, str | None]]      # слот → (правило стоит, линк маршрута его таблицы)
+    rfpeer: str | None                             # адрес второй стороны, чьё правило линка пары стоит; нет — None
+
+
+Outcome = tuple[bool, tuple[str, ...]]             # правка политики: (образ изменился, что не встало)
+
+
 class Backend(Protocol):
     def dst_ensure(self, name: str) -> bool: ...
     def src_put(self, name: str, addrs: Sequence[str]) -> bool: ...
@@ -49,6 +70,12 @@ class Backend(Protocol):
     def domains_put(self, lists: Sequence[tuple[str, Sequence[str]]]) -> bool: ...
     def seen(self) -> Seen: ...
     def members(self, names: Sequence[str]) -> dict[str, set[str]]: ...
+    def rule_put(self, table: int, mark: int) -> Outcome: ...
+    def active_put(self, table: int, link: str) -> Outcome: ...
+    def slot_put(self, table: int, slot: int, link: str, via: str | None) -> Outcome: ...
+    def slot_drop(self, table: int, slot: int) -> Outcome: ...
+    def rfpeer_put(self, table: int, peer4: str | None) -> Outcome: ...
+    def policy_seen(self) -> PolicySeen: ...
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -105,15 +132,86 @@ class ViaCore:
         got = self._call("состав наборов", lambda: coreclient.route().members(tuple(names)))
         return {m.name: set(m.addrs) for m in got}   # type: ignore[attr-defined]
 
+    def rule_put(self, table: int, mark: int) -> Outcome:
+        return _outcome(self._call("правило маршрутизации по метке", lambda: coreclient.route().rule_put(table, mark)))
+
+    def active_put(self, table: int, link: str) -> Outcome:
+        return _outcome(self._call(f"маршрут таблицы {table} в {link}", lambda: coreclient.route().active_put(table, link)))
+
+    def slot_put(self, table: int, slot: int, link: str, via: str | None) -> Outcome:
+        return _outcome(self._call(f"политика слота {slot}", lambda: coreclient.route().slot_put(table, slot, link, via)))
+
+    def slot_drop(self, table: int, slot: int) -> Outcome:
+        return _outcome(self._call(f"снятие политики слота {slot}", lambda: coreclient.route().slot_drop(table, slot)))
+
+    def rfpeer_put(self, table: int, peer4: str | None) -> Outcome:
+        return _outcome(self._call("правило линка пары", lambda: coreclient.route().rfpeer_put(table, peer4)))
+
+    def policy_seen(self) -> PolicySeen:
+        return _policy_seen(self._call("состояние политики маршрутизации", lambda: coreclient.route().policy_state()))
+
+
+def _outcome(res) -> Outcome:
+    return bool(res.changed), tuple(str(x) for x in res.failed)
+
+
+def _policy_seen(st) -> PolicySeen:
+    return PolicySeen(bool(st.rule), st.route, {int(s.slot): (bool(s.rule), s.route) for s in st.slots}, st.rfpeer)
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Гость: таблица в пространстве зоны — своими руками
 # ─────────────────────────────────────────────────────────────────────────────
 
+class _ZoneHost:
+    """Хост для политики гостя: программы зоны запускает этот же процесс тем
+    же путём, что и остальные команды слоя (`base._host`: перевод отсутствия
+    программы и срока в ошибки слоя), а отвечает по договору `Host` core."""
+    def run(self, argv, *, timeout: float, stdin: bytes | None = None, env=None, ok=(0,)) -> Done:
+        try:
+            proc = base._host(list(argv), check=False, input_data=stdin, timeout=max(1, int(timeout)))
+        except RoutingUnavailable as e:
+            raise ApiError("unavailable", {"why": "program", "tail": tail(str(e))}) from None
+        except RoutingError as e:
+            raise ApiError("timeout", {"tail": tail(str(e))}) from None
+        done = Done(proc.returncode, proc.stdout.decode(errors="replace"), proc.stderr.decode(errors="replace"))
+        if done.code not in ok:
+            raise ApiError("failed", {"cmd": argv[0], "code": done.code, "tail": tail(done.err or done.out)})
+        return done
+
+
+class _Memory:
+    """Хранилище образа политики гостя — в памяти: по договору `Desired`
+    (`get`, `put`), без диска. Перезапуск гостя образ теряет — первая правка
+    заводит его заново, стоящее в ядре зоны при этом не трогается."""
+    def __init__(self) -> None:
+        self._held: dict[str, Held] = {}
+
+    def get(self, resource: str) -> Held | None:
+        return self._held.get(resource)
+
+    def put(self, resource: str, body, gen: int, apply) -> Applied:
+        apply(self._held.get(resource))
+        self._held[resource] = Held(gen, body, digest(body))
+        return Applied(True, gen)
+
+
 class InZone:
     def __init__(self) -> None:
         self._lock = threading.Lock()              # образ правится и ставится одним шагом
         self._image: Image | None = None           # образ таблицы зоны; первый раз — из ядра
+        self._policy: PolicyOps | None = None      # политика зоны: то же устройство, что у core, хост — сам процесс
+
+    def _ops(self) -> PolicyOps:
+        if self._policy is None:
+            self._policy = PolicyOps(_ZoneHost(), _Memory())   # type: ignore[arg-type]
+        return self._policy
+
+    def _own(self, what: str, fn: Callable[[], object]) -> object:
+        try:
+            return fn()
+        except ApiError as e:
+            raise _refused(what, e) from None
 
     def _view(self) -> View | None:
         proc = base._host(["nft", "-j", "list", "table", table.FAMILY, table.TABLE], check=False,
@@ -191,6 +289,24 @@ class InZone:
     def members(self, names: Sequence[str]) -> dict[str, set[str]]:
         view = self._view()
         return {} if view is None else {n: set(view.sets[n]) for n in names if n in view.sets}
+
+    def rule_put(self, table: int, mark: int) -> Outcome:
+        return _outcome(self._own("правило маршрутизации по метке", lambda: self._ops().rule_put(table, mark)))
+
+    def active_put(self, table: int, link: str) -> Outcome:
+        return _outcome(self._own(f"маршрут таблицы {table} в {link}", lambda: self._ops().active_put(table, link)))
+
+    def slot_put(self, table: int, slot: int, link: str, via: str | None) -> Outcome:
+        return _outcome(self._own(f"политика слота {slot}", lambda: self._ops().slot_put(table, slot, link, via)))
+
+    def slot_drop(self, table: int, slot: int) -> Outcome:
+        return _outcome(self._own(f"снятие политики слота {slot}", lambda: self._ops().slot_drop(table, slot)))
+
+    def rfpeer_put(self, table: int, peer4: str | None) -> Outcome:
+        return _outcome(self._own("правило линка пары", lambda: self._ops().rfpeer_put(table, peer4)))
+
+    def policy_seen(self) -> PolicySeen:
+        return _policy_seen(self._own("состояние политики маршрутизации", lambda: self._ops().policy_state()))
 
 
 def _named(name: str) -> str:

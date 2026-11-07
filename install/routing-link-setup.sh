@@ -19,8 +19,9 @@
 #      I1 — наоборот, тот же, что у устройств, и только шлюзовой стороне, при
 #      смене ключей (LINK_I1 в --rekey-stage, ниже);
 #   2) поднимает интерфейс на ВПС и включает автозапуск;
-#   3) выводит трафик в линк из-под MASQUERADE (иначе шлюз увидел бы адрес ВПС
-#      вместо адреса устройства);
+#   3) проверяет, что трафик в линк выведен из-под маскарада (иначе шлюз увидел
+#      бы адрес ВПС вместо адреса устройства): исключение держит таблица
+#      nftables awg_bot_guard бота, скрипт его не ставит — только сообщает;
 #   4) пишет конфиг шлюзовой стороны ($GW_CONF_OUT, 0600). Файла конфигурации
 #      для шлюза (прежний режим --bundle, awg-bot gw-bundle) с 3.4.0 нет: шлюз
 #      подключается командой из бота сервера AWG (токен строит бот из этого
@@ -64,7 +65,7 @@
 #   --down       опустить линк (ExecStop; через скрипт, а не путём к awg-quick)
 # Один режим зовут восстановление бэкапа и старт бота:
 #   --adopt      линк с конфигом и без юнита (бэкап на пустом сервере): шаблон
-#                юнита, enable --now экземпляра, исключение из MASQUERADE
+#                юнита, enable --now экземпляра
 # Четыре режима зовёт основной бот при смене ключей линка тем же устройством
 # по каналу конфигурации («🔑 Ключи линка», domain/services/gateway_link/rekey.py),
 # руками они не нужны. Меняются ключи обеих сторон, PSK и обфускация; порт
@@ -81,8 +82,7 @@
 #                   есть) — строкой I1 только в шлюзовую сторону: сигнатурный пакет
 #                   шлёт инициатор рукопожатия; сторона ВПС I1 не получает никогда,
 #                   прочие режимы (--apply, --rekey) — тоже без I1
-#   --rekey-commit  исключение из MASQUERADE (отказ — ключи не тронуты, код 1),
-#                   живые → .prev, .next → живые, awg-quick down/up линка;
+#   --rekey-commit  живые → .prev, .next → живые, awg-quick down/up линка;
 #                   не поднялся — .prev назад, код 1
 #   --rekey-revert  .next снять; был коммит — .prev назад и переподнять линк
 #   --rekey-drop    убрать .next и .prev (переход зафиксирован или снят)
@@ -152,9 +152,8 @@ _cidr_last="${_cidr_base##*.}"
 _cidr_head="${_cidr_base%.*}"
 LINK_VPS_ADDR="${LINK_VPS_ADDR:-$_cidr_head.$(( _cidr_last + 1 ))}"
 LINK_GW_ADDR="${LINK_GW_ADDR:-$_cidr_head.$(( _cidr_last + 2 ))}"
-# Из конфига бота, не из хардкода: юнит зовёт --reassert без окружения, и после
-# смены подсети пользователей исключение из MASQUERADE обязано реассертиться для
-# новой — иначе шлюз после ребута видит пользователей чужим адресом.
+# Из конфига бота, не из хардкода: юнит зовёт --reassert без окружения, и
+# подсеть пользователей нужна ему для уборки прежних правил iptables.
 _APP_YAML="${_APP_YAML:-/etc/awg-bot/conf/app.yaml}"
 _cfg_subnet="$(awk -F'"' '/^  subnet_cidr:/{print $2; exit}' "$_APP_YAML" 2>/dev/null || true)"
 CLIENT_SUBNET="${CLIENT_SUBNET:-${_cfg_subnet:-10.8.1.0/24}}"
@@ -314,8 +313,8 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 Environment=LINK_IF=%i
-# --reassert, а не только awg-quick: правила iptables эфемерны, и исключение
-# линка из MASQUERADE после ребута пришлось бы ставить заново вручную.
+# --reassert, а не только awg-quick: после загрузки линк сверяется с конфигом
+# (порт) и переподнимается, если ядро с ним разошлось.
 ExecStart=$SELF --reassert
 ExecStop=$SELF --down
 
@@ -324,17 +323,27 @@ WantedBy=multi-user.target
 UNITEOF
 }
 
-# Исключение линка из MASQUERADE. Вынесено в функцию, потому что нужно не только
-# при установке: правила iptables эфемерны, и после ребута это правило исчезает,
-# а обвяз хоста свой MASQUERADE восстанавливает. Тогда шлюз увидит адрес ВПС
-# вместо адреса пользователя, его собственный MASQUERADE по -s 10.8.1.0/24 не
-# сработает, и трафик молча перестанет ходить. Поэтому юнит зовёт --reassert.
-assert_nat_exempt() {
-    if iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT 2>/dev/null; then
-        say "  исключение из MASQUERADE уже есть"
+# Исключение линка из маскарада держит таблица nftables awg_bot_guard: бот
+# собирает её из линков в каталоге конфигов и ставит через core при каждой
+# сверке, файл загрузки таблицы переживает перезагрузку. Скрипт исключение не
+# ставит — иначе было бы две точки правды; здесь только проверка словами: нет
+# исключения — шлюз увидит адрес ВПС вместо адреса пользователя, его собственный
+# маскарад по подсети пользователей не сработает, и трафик молча перестанет
+# ходить. Сразу после --apply исключения ещё нет: его ставит сверка бота после
+# скрипта, и это не отказ. Прежнее правило iptables той же цели, если осталось
+# от прошлых выпусков, снимается: над таблицей оно ничего не решает.
+nat_exempt_check() {
+    _n=0   # дублей правила больше горстки не бывает; в плане run ничего не снимает — без предела цикл был бы вечным
+    while [ "$_n" -lt 8 ] && iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$LINK_IF" -j ACCEPT 2>/dev/null; do
+        run "iptables -t nat -D POSTROUTING -s $CLIENT_SUBNET -o $LINK_IF -j ACCEPT"
+        _n=$((_n + 1))
+    done
+    if nft list table inet awg_bot_guard 2>/dev/null | grep -Eq "oifname != .*\"$LINK_IF\".*masquerade"; then
+        say "  исключение из маскарада есть (таблица awg_bot_guard)"
     else
-        run "iptables -t nat -I POSTROUTING -s $CLIENT_SUBNET -o $LINK_IF -j ACCEPT"
+        say "  исключение из маскарада поставит сверка бота (таблица awg_bot_guard): awg-bot firewall status"
     fi
+    return 0
 }
 
 # ── ключи, обфускация и конфиги обеих сторон: общее для --apply и перехода ────
@@ -480,9 +489,6 @@ fi
 if [ "$MODE" = "rekey-commit" ]; then
     [ -f "$CONF.next" ] && [ -f "$GW_CONF_OUT.next" ] || { say "ОШИБКА: новых ключей ($CONF.next) нет — сначала --rekey-stage"; exit 1; }
     umask 077
-    # исключение из MASQUERADE — до подмены: его отказ не должен случиться
-    # после того, как новые ключи уже живые (бот счёл бы это возвратом)
-    assert_nat_exempt || { say "ОШИБКА: исключение линка из MASQUERADE не поставлено — ключи не тронуты"; exit 1; }
     cp -p "$CONF" "$CONF.prev"
     cp -p "$GW_CONF_OUT" "$GW_CONF_OUT.prev"
     install -m 600 "$CONF.next" "$CONF"
@@ -507,7 +513,6 @@ if [ "$MODE" = "rekey-revert" ]; then
         [ -f "$GW_CONF_OUT.prev" ] && install -m 600 "$GW_CONF_OUT.prev" "$GW_CONF_OUT"
         rm -f "$CONF.prev" "$GW_CONF_OUT.prev"
         link_restart || { say "ОШИБКА: линк на прежних ключах не поднялся"; exit 1; }
-        assert_nat_exempt || say "ВНИМАНИЕ: исключение линка из MASQUERADE не поставлено — поставит --reassert"
     fi
     say "rekey: reverted"
     exit 0
@@ -526,7 +531,6 @@ if [ "$MODE" = "join-revert" ]; then
     [ -f "$GW_CONF_OUT.join-prev" ] && install -m 600 "$GW_CONF_OUT.join-prev" "$GW_CONF_OUT"
     rm -f "$CONF.join-prev" "$GW_CONF_OUT.join-prev"
     link_restart || { say "ОШИБКА: линк на прежних ключах не поднялся"; exit 1; }
-    assert_nat_exempt || say "ВНИМАНИЕ: исключение линка из MASQUERADE не поставлено — поставит --reassert"
     say "join: reverted"
     exit 0
 fi
@@ -549,7 +553,7 @@ if [ "$MODE" = "adopt" ]; then
         run "systemctl daemon-reload"
     fi
     run "systemctl enable --now $UNIT_INSTANCE"
-    assert_nat_exempt
+    nat_exempt_check
     exit 0
 fi
 
@@ -570,7 +574,7 @@ if [ "$MODE" = "reassert" ]; then
     else
         run "awg-quick up $LINK_IF"
     fi
-    assert_nat_exempt
+    nat_exempt_check
     exit 0
 fi
 
@@ -679,7 +683,7 @@ if [ "$MODE" = "plan" ]; then
     say "Будет сделано:"
     say "  1. awg genkey ×2 + genpsk, случайная обфускация"
     say "  2. записать $CONF (Table = off!) и поднять awg-quick up $LINK_IF"
-    say "  3. iptables -t nat -I POSTROUTING -s $CLIENT_SUBNET -o $LINK_IF -j ACCEPT"
+    say "  3. проверить исключение $CLIENT_SUBNET → $LINK_IF из маскарада (таблица awg_bot_guard бота)"
     say "  4. юнит awg-link.service + enable"
     say "  5. записать конфигурацию шлюза в $GW_CONF_OUT"
     exit 0
@@ -699,11 +703,11 @@ mkdir -p "$CONF_DIR"
 write_vps_conf "$CONF"
 run "awg-quick up $LINK_IF"
 
-# ── 3. вывести линк из-под MASQUERADE ────────────────────────────────────────
-step "3. Исключение линка из MASQUERADE"
-say "  Обвяз хоста маскарадит всю $CLIENT_SUBNET. Без исключения шлюз увидел бы"
-say "  адрес сервера AWG вместо адреса пользователя — и различать пользователей стало бы нечем."
-assert_nat_exempt
+# ── 3. линк вне маскарада ────────────────────────────────────────────────────
+step "3. Исключение линка из маскарада"
+say "  Таблица бота маскарадит всю $CLIENT_SUBNET, кроме линков. Без исключения шлюз"
+say "  увидел бы адрес сервера AWG вместо адреса пользователя — и различать пользователей стало бы нечем."
+nat_exempt_check
 
 # ── 4. автозапуск ────────────────────────────────────────────────────────────
 step "4. Автозапуск"

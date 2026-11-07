@@ -40,7 +40,7 @@ from . import lanmap  # noqa: E402 — по имени модуля: render/appl
 
 def __getattr__(name: str):
     """Любое имя пакета — из его частей, живьём: подмена на определяющей части
-    (base._host, marking._MARK) видна и через routing.X, и через from-import."""
+    (base._host, marking.ensure_rule) видна и через routing.X, и через from-import."""
     for part in _PARTS:
         if name in vars(part):
             return vars(part)[name]

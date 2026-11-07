@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.route.model import LISTS, MEMBERS, RULES, SETS, SUBNETS, DomainList, Mark, Members, Rule, SetName, State
+from awgbot.core.route.model import (LISTS, MEMBERS, RULES, SETS, SUBNETS, DomainList, Mark, Members, PolicyResult, PolicyState, Rule, SetName, Slot, State, Table)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Net4
 
@@ -48,6 +48,42 @@ class Api(Protocol):
         резолвером и перезапускает его (один рестарт на все списки). Не принят
         резолвером или тот не поднялся — прежний конфиг возвращён, `failed`.
         Списки те же — резолвер не трогается (`false`)."""
+
+    @act
+    def rule_put(self, table: Table, mark: Mark) -> PolicyResult:
+        """Правило «метка `mark` → таблица фичи `table`» ведётся. Это постоянная
+        обвязка, не рубильник: само по себе правило трафик не уводит. Образ
+        политики (правила и маршруты таблиц; `route.policy`) заводится первой из
+        правок, какой бы она ни была; таблица у всех правок одна — другая
+        `invalid`. Что из образа не встало — в `failed`; образ принят и так,
+        такт ставит недостающее."""
+
+    @act
+    def active_put(self, table: Table, link: IfName) -> PolicyResult:
+        """Переложить трафик на другой линк: маршрут по умолчанию таблицы фичи
+        `table` — в `link`. Одна правка, маркировка не снимается ни на такт."""
+
+    @act
+    def slot_put(self, table: Table, slot: Slot, link: IfName, via: Addr4 | None) -> PolicyResult:
+        """Слот шлюза: его таблица (`table + slot`) с маршрутом по умолчанию в
+        `link` (через `via` для не-p2p линка) и правило «бит слота → его таблица»
+        (путь зонда резерва). Линка нет — маршрут в `failed`, такт поставит."""
+
+    @act
+    def slot_drop(self, table: Table, slot: Slot) -> PolicyResult:
+        """Слот убран: его правило снято, таблица очищена. В образе его не
+        было — ядро всё равно проверяется, образ не меняется."""
+
+    @act
+    def rfpeer_put(self, table: Table, peer4: Addr4 | None) -> PolicyResult:
+        """Правило линка пары: трафик с адреса второй стороны из линка пары — в
+        таблицу фичи `table` (РФ-доступ через второй сервер). None — правила
+        нет. Образа политики ещё нет — заводится с одним этим правилом."""
+
+    @read
+    def policy_state(self) -> PolicyState:
+        """Политика со слов ядра: правило фичи, маршрут её таблицы, слоты, правило
+        линка пары. Образа нет — всё пусто."""
 
     @read
     def state(self) -> State:

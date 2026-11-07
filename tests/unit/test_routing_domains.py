@@ -360,13 +360,18 @@ def test_doctor_does_not_blame_the_gateway_for_a_missing_rule(monkeypatch):
     assert "Чинить ЛИНК" not in text, "обвинили линк, хотя зонд до него не дошёл"
 
 
-def test_fwmark_rule_is_masked_like_the_mark_itself():
-    """Метим маскированно (--set-xmark 0x1/0x1) — сверять обязаны так же. Без
-    маски правило требует точного равенства, и чужой бит в fwmark (tc)
-    увёл бы трафик мимо таблицы."""
+def test_fwmark_rule_is_masked_like_the_mark_itself(monkeypatch, core_inproc):
+    """Метим маскированно (бит под маской) — правило выбора таблицы
+    обязано сверять так же («0x1/0x1»). Без маски правило требует точного
+    равенства, и чужой бит в fwmark (tc) увёл бы трафик мимо таблицы."""
+    from awgbot.common import config
     from awgbot.infra import routing
-    assert "/" in routing._RULE[1], routing._RULE
-    assert routing._RULE[1] == routing._MARK
+    monkeypatch.setattr(config, "GUEST", False)
+    routing.marking.ensure_rule()
+    m = f"0x{config.ROUTING_FWMARK:x}"
+    adds = [c for c in core_inproc.host.commands() if c[:3] == ("ip", "rule", "add")]
+    assert adds == [("ip", "rule", "add", "fwmark", f"{m}/{m}", "lookup", str(config.ROUTING_TABLE))], adds
+    assert core_inproc.route.rule_lines() == [(f"{m}/{m}", str(config.ROUTING_TABLE))]
 
 
 def test_probe_timeout_stays_tight():
@@ -440,51 +445,44 @@ def test_external_ip_comes_from_the_link_peer_endpoint(monkeypatch):
     assert routing.link_peer_endpoint("awglink2") is None
 
 
-def test_ensure_policy_with_slots_sets_each_slot_policy(monkeypatch):
+def test_ensure_policy_with_slots_sets_each_slot_policy(monkeypatch, core_inproc):
     """Регресс 3.1.0.19: после разбиения infra/routing на пакет параметр slots
     затенил одноимённый модуль, и такт живости падал каждые 30 с на «'list'
     object has no attribute 'ensure_slot_policy'» — окно замеров не наполнялось,
-    резерв навсегда «проверяется». Сюда — настоящая функция со списком слотов."""
+    резерв навсегда «проверяется». Сюда — настоящая функция со списком слотов;
+    у каждого слота в ядре — его таблица с маршрутом и его правило."""
+    from awgbot.common import config
     from awgbot.infra import routing
-    calls = []
-
-    class _Proc:
-        stdout = b""
-
-    monkeypatch.setattr(routing.base, "_host", lambda args, **kw: calls.append(list(args)) or _Proc())
-    monkeypatch.setattr(routing.base, "_host_ok", lambda args: False)
-    monkeypatch.setattr(routing.marking, "_rule_present", lambda: True)
-    monkeypatch.setattr(routing.marking, "ensure_route", lambda iface="": None)
+    monkeypatch.setattr(config, "GUEST", False)
     monkeypatch.setattr(routing.policy, "ensure_mss_clamp", lambda iface="": None)
+    kernel = core_inproc.route
+    kernel.links.add("awglink2")
     routing.ensure_policy("awglink", slots=[(1, "awglink"), (2, "awglink2")])
-    tables = [a[a.index("table") + 1] for a in calls if a[:3] == ["ip", "route", "replace"] and "table" in a]
-    assert tables == [str(routing.slot_table(1)), str(routing.slot_table(2))], calls
-    assert not [a for a in calls if a[:3] == ["ip", "route", "replace"] and "table" not in a], \
-        "маршрутов настоящих подсетей в основной таблице нет"
+    assert kernel.route_dev(routing.slot_table(1)) == "awglink"
+    assert kernel.route_dev(routing.slot_table(2)) == "awglink2"
+    for sid in (1, 2):
+        m = f"0x{routing.slot_mark(sid):x}"
+        assert (f"{m}/{m}", str(routing.slot_table(sid))) in kernel.rule_lines(), (sid, kernel.ip_rules)
+    replaced = [c for c in core_inproc.host.commands() if c[:3] == ("ip", "route", "replace")]
+    assert all("table" in c for c in replaced), "маршрутов настоящих подсетей в основной таблице нет"
 
 
-def test_a_down_active_link_still_leaves_the_other_slots_their_tables(monkeypatch):
+def test_a_down_active_link_still_leaves_the_other_slots_their_tables(monkeypatch, core_inproc):
     """Линк активного слота лежит — маршрут таблицы фичи не ставится; таблицы
     и правила остальных слотов всё равно утверждаются (на них держатся адреса в
     туннеле их сетей), а отказ — одной ошибкой в конце."""
+    from awgbot.common import config
     from awgbot.infra import routing
-    calls = []
-
-    class _Proc:
-        stdout = b""
-
-    def host(args, **kw):
-        calls.append(list(args))
-        if args[:4] == ["ip", "route", "replace", "default"] and "awglink" in args:
-            raise routing.RoutingError("Cannot find device \"awglink\"")
-        return _Proc()
-    monkeypatch.setattr(routing.base, "_host", host)
-    monkeypatch.setattr(routing.base, "_host_ok", lambda args: False)
-    monkeypatch.setattr(routing.marking, "_rule_present", lambda: True)
+    monkeypatch.setattr(config, "GUEST", False)
     monkeypatch.setattr(routing.policy, "ensure_mss_clamp", lambda iface="": None)
+    kernel = core_inproc.route
+    kernel.links.discard("awglink")
+    kernel.links.add("awglink2")
     with pytest.raises(routing.RoutingError, match="awglink"):
         routing.ensure_policy("awglink", slots=[(1, "awglink"), (2, "awglink2")])
-    replaced = [a for a in calls if a[:3] == ["ip", "route", "replace"]]
-    assert ["ip", "route", "replace", "default", "dev", "awglink2", "table", str(routing.slot_table(2))] in replaced
-    assert any(a[:3] == ["ip", "rule", "add"] and str(routing.slot_table(2)) in a for a in calls), \
-        "правило слота 2 не поставлено"
+    assert kernel.route_dev(config.ROUTING_TABLE) is None
+    assert kernel.route_dev(routing.slot_table(2)) == "awglink2", "таблица слота 2 без маршрута"
+    m = f"0x{routing.slot_mark(2):x}"
+    assert (f"{m}/{m}", str(routing.slot_table(2))) in kernel.rule_lines(), "правило слота 2 не поставлено"
+    f = f"0x{config.ROUTING_FWMARK:x}"
+    assert (f"{f}/{f}", str(config.ROUTING_TABLE)) in kernel.rule_lines(), "правило фичи не поставлено"

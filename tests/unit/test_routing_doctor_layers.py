@@ -106,6 +106,8 @@ def test_connected_route_through_awg_passes(monkeypatch):
 
     monkeypatch.setattr(routing.base, "_host", fake_host)
     monkeypatch.setattr(routing.base, "_host_ok", lambda args: True)
+    from awgbot.infra import nftguard
+    monkeypatch.setattr(nftguard, "nat_covers", lambda subnet: True)   # NAT пользователей — таблица бота
     routing._check_static_plumbing()          # не бросает
 
 

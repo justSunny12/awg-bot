@@ -26,7 +26,8 @@ from awgbot.core.desired import Desired
 from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
 from awgbot.core.route.lists import Lists
-from awgbot.core.route.model import SETS, DomainList, Members, Rule, SetState, State
+from awgbot.core.route.model import SETS, DomainList, Members, PolicyResult, PolicyState, Rule, SetState, State
+from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.table import Image, View
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfName, Net4
@@ -45,8 +46,10 @@ LEARNED_BYTES: Final = 8 << 20                  # предел чтения сн
 
 class Route:
     def __init__(self, host: Host, desired: Desired, state: Path, *,
-                 clock: Callable[[], float] = time.time, lists: Lists | None = None) -> None:
+                 clock: Callable[[], float] = time.time, lists: Lists | None = None,
+                 policy: PolicyOps | None = None) -> None:
         self._lists: Final = lists if lists is not None else Lists(host, desired)   # конфиг резолвера «домен → наборы»
+        self._policy: Final = policy if policy is not None else PolicyOps(host, desired)   # правила и маршруты таблиц
         self._host: Final = host
         self._desired: Final = desired
         self._learned: Final = state / "route-learned.json"
@@ -99,6 +102,24 @@ class Route:
     def domains_put(self, lists: tuple[DomainList, ...]) -> bool:
         return self._lists.put(lists)
 
+    def rule_put(self, table: int, mark: int) -> PolicyResult:
+        return self._policy.rule_put(table, mark)
+
+    def active_put(self, table: int, link: IfName) -> PolicyResult:
+        return self._policy.active_put(table, link)
+
+    def slot_put(self, table: int, slot: int, link: IfName, via: Addr4 | None) -> PolicyResult:
+        return self._policy.slot_put(table, slot, link, via)
+
+    def slot_drop(self, table: int, slot: int) -> PolicyResult:
+        return self._policy.slot_drop(table, slot)
+
+    def rfpeer_put(self, table: int, peer4: Addr4 | None) -> PolicyResult:
+        return self._policy.rfpeer_put(table, peer4)
+
+    def policy_state(self) -> PolicyState:
+        return self._policy.policy_state()
+
     def state(self) -> State:
         view = self._view()
         if view is None:
@@ -115,16 +136,22 @@ class Route:
 
     # ── старт, такт, остановка ───────────────────────────────────────────────
     def restore(self) -> None:
-        """Старт core: принятая таблица — в ядро, наученные адреса — в наборы."""
+        """Старт core: принятая таблица — в ядро, наученные адреса — в наборы,
+        правила и маршруты политики — заново."""
         with self._lock:
             image = self._accepted()
-            if image == Image():
-                return                              # транзита на этом хосте нет
-            self._apply(image, self._view())
-            self._warm(image.dst)
+            if image != Image():                    # транзита на этом хосте нет — таблицу не ставим
+                self._apply(image, self._view())
+                self._warm(image.dst)
+        self._policy.restore()
 
     def check(self) -> None:
-        """Такт: ядро разошлось с образом — вернуть; наученное — на диск."""
+        """Такт: ядро разошлось с образом — вернуть; наученное — на диск;
+        политика — недостающее поставить."""
+        self._check_table()
+        self._policy.check()
+
+    def _check_table(self) -> None:
         with self._lock:
             image = self._accepted()
             if image == Image():

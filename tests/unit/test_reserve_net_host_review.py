@@ -35,7 +35,7 @@ import pytest
 
 from awgbot.infra import gwguard, nftguard
 from awgbot.infra.gwguard import rsv as gwrsv
-from awgbot.infra.routing import base as rbase, slots
+from awgbot.infra.routing import slots
 
 from awgbot.core.os.host import Done
 from tests.conftest import SH
@@ -216,25 +216,24 @@ def test_the_setup_script_finds_br0_too(tmp_path):
 # ── маршрут слота с via ─────────────────────────────────────────────────────
 
 @pytest.fixture()
-def host_cmds(monkeypatch):
-    calls: list[list[str]] = []
-
-    def host(argv, check=True, timeout=10):
-        calls.append(list(argv))
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
-    monkeypatch.setattr(rbase, "_host", host)
-    return calls
+def kernel(monkeypatch, core_inproc):
+    """Ядро хоста за core: маршруты таблиц — `ip_routes` в форме `ip -j route`."""
+    from awgbot.common import config
+    monkeypatch.setattr(config, "GUEST", False)
+    core_inproc.route.links.add("awggr-n")
+    return core_inproc.route
 
 
-def test_a_slot_route_through_a_veth_goes_via_the_host_address(host_cmds):
+def test_a_slot_route_through_a_veth_goes_via_the_host_address(kernel):
     slots.ensure_slot_policy(9, "awggr-n", via="169.254.77.5")
-    route = host_cmds[0]
-    assert route[:6] == ["ip", "route", "replace", "default", "via", "169.254.77.5"] and route[6:8] == ["dev", "awggr-n"], route
+    route = kernel.ip_routes[slots.slot_table(9)]
+    assert [(r["dst"], r["dev"], r.get("gateway")) for r in route] == [("default", "awggr-n", "169.254.77.5")], route
 
 
-def test_a_p2p_link_route_has_no_via(host_cmds):
+def test_a_p2p_link_route_has_no_via(kernel):
     slots.ensure_slot_policy(1, "awglink")
-    assert "via" not in host_cmds[0], host_cmds[0]
+    route = kernel.ip_routes[slots.slot_table(1)]
+    assert [(r["dst"], r["dev"]) for r in route] == [("default", "awglink")] and "gateway" not in route[0], route
 
 
 # ── guestctl: сокет 0600 с создания ─────────────────────────────────────────

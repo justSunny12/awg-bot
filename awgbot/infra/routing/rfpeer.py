@@ -15,12 +15,13 @@ import time
 from pathlib import Path
 
 from awgbot.common import config
+from awgbot.core.route import policy as policy_core
 from awgbot.util import jsonfile
 
-from . import base
+from . import backend, base, marking
 
-PAIR_IF = "awgpair"
-RULE_PREF = 151                      # 150 — awggr-h зоны
+PAIR_IF = policy_core.PAIR_LINK
+RULE_PREF = policy_core.RFPEER_PREF  # 150 — awggr-h зоны
 HANDSHAKE_MAX_S = 180
 
 
@@ -67,25 +68,19 @@ def pair_conf() -> dict:
 
 # ── транзитный: правило маршрутизации с линка пары в таблицу РФ-доступа ─────
 
-def _rule(peer4: str) -> list[str]:
-    return ["from", peer4, "iif", PAIR_IF, "lookup", str(config.ROUTING_TABLE), "pref", str(RULE_PREF)]
-
-
 def rule_present(peer4: str) -> bool:
-    res = base._host(["ip", "rule", "show"], check=False, timeout=base._PROBE_TIMEOUT)
-    text = res.stdout.decode(errors="replace")
-    return any(f"from {peer4} iif {PAIR_IF}" in line for line in text.splitlines())
+    """Стоит ли правило линка пары для этого адреса — со слов ядра (через
+    исполнителя: core на хосте). Правило другого адреса — не это правило."""
+    return backend.get().policy_seen().rfpeer == str(peer4)
 
 
 def ensure_rule(peer4: str) -> None:
     """Правило 151: трафик с адреса второй стороны из линка пары — в таблицу РФ-доступа. Идемпотентно."""
-    if not rule_present(peer4):
-        base._host(["ip", "rule", "add", *_rule(peer4)])
+    marking._settled("правило линка пары", backend.get().rfpeer_put(config.ROUTING_TABLE, peer4))
 
 
 def drop_rule(peer4: str) -> None:
-    while base._host_ok(["ip", "rule", "del", *_rule(peer4)]):
-        pass
+    marking._settled("снятие правила линка пары", backend.get().rfpeer_put(config.ROUTING_TABLE, None))
 
 
 # ── просящий: AllowedIPs линка пары ──────────────────────────────────────────

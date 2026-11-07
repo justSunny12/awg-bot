@@ -23,12 +23,10 @@ def hook_present() -> bool:
 
 
 def table_route() -> Optional[str]:
-    """Маршрут по умолчанию в таблице фичи, как его показывает ядро."""
-    proc = base._host(["ip", "route", "show", "default", "table",
-                  str(config.ROUTING_TABLE)], check=False, timeout=base._PROBE_TIMEOUT)
-    if proc.returncode != 0:
-        return None
-    return proc.stdout.decode(errors="replace").strip() or None
+    """Маршрут по умолчанию в таблице фичи, как его видит ядро: «default dev <линк>»;
+    маршрута нет — None."""
+    dev = backend.get().policy_seen().route
+    return f"default dev {dev}" if dev else None
 
 
 def mss_clamp_present(iface: str = "") -> bool:
@@ -77,7 +75,7 @@ def ensure_mss_clamp(iface: str = "") -> None:
 
 
 def ensure_policy(active_iface: str = "", slots=()) -> None:
-    """Статическая часть политики: маршрут, ip rule и MSS-кламп. Идемпотентно.
+    """Статическая часть политики: маршрут, правило по метке и MSS-кламп. Идемпотентно.
 
     Раньше правило и маршрут ставились вместе с включением режима и снимались
     вместе с ним. Из-за этого зонд живости не мог проверить путь в состоянии
@@ -87,7 +85,10 @@ def ensure_policy(active_iface: str = "", slots=()) -> None:
 
     Поэтому маршрут с правилом — постоянная обвязка (сами по себе они трафик
     никуда не уводят: в цепочку никто не прыгает, метить некому), а рубильником
-    служит ХУК в PREROUTING.
+    служит ХУК в PREROUTING. Образ политики держит исполнитель (core на хосте):
+    правка, не меняющая образ, до ядра не доходит; что не встало (линк слота
+    лежит — маршрут в него не ставится), он доставляет своим тактом, а здесь
+    это отказ одной ошибкой в конце — остальные шаги не ждут.
 
     active_iface — линк, который несёт трафик; slots — [(slot_id, iface)]
     всех слотов: у каждого своя таблица (зонд резерва и адреса в туннеле его
@@ -99,10 +100,6 @@ def ensure_policy(active_iface: str = "", slots=()) -> None:
     active_iface = active_iface or base._active_if()
     if not active_iface:
         return
-    # Каждый шаг — в своём try: лежащий линк активного слота (маршрут таблицы
-    # фичи не ставится) не должен оставлять без таблиц и правил остальные
-    # слоты — на них держатся адреса в туннеле их сетей. Отказы — одной ошибкой
-    # в конце; нет инструментов — RoutingUnavailable, как раньше.
     errors: list[base.RoutingError] = []
 
     def step(fn, *args) -> None:
@@ -117,7 +114,7 @@ def ensure_policy(active_iface: str = "", slots=()) -> None:
             step(ensure_mss_clamp, iface)
     else:
         step(ensure_mss_clamp, active_iface)
-    step(lambda: marking._rule_present() or base._host(["ip", "rule", "add", *marking._RULE]))
+    step(marking.ensure_rule)
     if errors:
         cls = base.RoutingUnavailable if any(isinstance(e, base.RoutingUnavailable) for e in errors) \
             else base.RoutingError
@@ -146,8 +143,7 @@ def set_marking_enabled(on: bool) -> None:
         return
     if marking._hook_present():
         return
-    if not marking._rule_present():
-        base._host(["ip", "rule", "add", *marking._RULE])
+    marking.ensure_rule()
     if table_route() is None:
         marking.ensure_route()
     backend.get().hooks_put(subnets)

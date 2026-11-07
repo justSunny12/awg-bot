@@ -1,8 +1,8 @@
 """
 install/routing-link-setup.sh --adopt: линк, конфиг которого уже лежит
 (бэкап восстановлен на пустом сервере), а юнита нет, — шаблон юнита,
-экземпляр awg-link@<линк> включён и поднят (тем же --reassert), исключение
-из MASQUERADE. Ключи и файлы не трогает; идемпотентен. Подставные команды
+экземпляр awg-link@<линк> включён и поднят (тем же --reassert); исключение
+из маскарада держит таблица бота — скрипт о нём только сообщает. Ключи и файлы не трогает; идемпотентен. Подставные команды
 пишут вызовы в журнал, хост не трогается.
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ class Vps:
         return self.log.read_text(encoding="utf-8").splitlines()
 
 
-def test_adopt_installs_the_template_enables_the_instance_and_exempts_nat(tmp_path):
+def test_adopt_installs_the_template_enables_the_instance_and_reports_the_nat_exemption(tmp_path):
     vps = Vps(tmp_path)
     conf = vps.conf_dir / "awglink2.conf"
     conf.write_text(VPS_LIVE, encoding="utf-8")
@@ -56,7 +56,8 @@ def test_adopt_installs_the_template_enables_the_instance_and_exempts_nat(tmp_pa
     assert "ExecStart=" in unit and "--reassert" in unit and "--down" in unit
     c = vps.calls()
     assert "systemctl daemon-reload" in c and "systemctl enable --now awg-link@awglink2.service" in c, c
-    assert any(x.startswith("iptables -t nat -I POSTROUTING -s 10.8.1.0/24 -o awglink2 -j ACCEPT") for x in c), c
+    assert not any(x.startswith("iptables -t nat -I") for x in c), "исключение из маскарада ставит таблица бота, не скрипт"
+    assert "исключение из маскарада поставит сверка бота" in r.stdout, r.stdout
     assert conf.read_text(encoding="utf-8") == VPS_LIVE, "ключи линка тронуты"
 
 

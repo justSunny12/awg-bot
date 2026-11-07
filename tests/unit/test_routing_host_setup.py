@@ -230,14 +230,18 @@ def test_rollback_removes_what_apply_installs(script):
 # ── подсказки оператору ──────────────────────────────────────────────────────
 
 def test_hint_does_not_name_a_set_nobody_creates(script):
-    """В подсказках не должно быть ru_base/vpn_base.
-
-    Общего базового набора в схеме нет: база вливается в каждый vpn_u<N>.
-    Подсказка с несуществующим именем давала ноль на исправном хосте и
-    отправляла чинить CAP_NET_ADMIN, который в порядке.
-    """
-    assert "ru_base" not in script
-    assert "vpn_base" not in script
+    """Подсказки называют только то, что существует: набор общего списка
+    (`vpn_base`) и таблицу транзита `inet awg_bot_route` — те же имена, что у
+    бота и core. Наборов `ru_base` и `vpn_u<N>` (прежняя раскладка) и ipset
+    больше нет: подсказка с несуществующим именем давала ноль на исправном
+    хосте и отправляла чинить CAP_NET_ADMIN, который в порядке."""
+    from awgbot.core.route import table
+    from awgbot.infra.routing import base
+    hints = script[script.index('step "Проверка"'):]
+    assert "ru_base" not in script and "vpn_u<N>" not in hints and "ipset" not in hints, hints
+    assert f"nft list set {table.FAMILY} {table.TABLE} {base.BASE_SET} " in hints, hints
+    assert f"nft list table {table.FAMILY} {table.TABLE} " in hints, hints
+    assert "iptables -t nat -C POSTROUTING" not in hints, "проверка NAT по правилу, которого скрипт больше не ставит"
 
 
 def test_fill_hint_uses_a_domain_that_will_be_in_the_set(script):
@@ -317,36 +321,70 @@ def test_input_allow_is_rolled_back(script):
     assert any("--dport 53" in ln and "-p tcp" in ln for ln in drops)
 
 
-def test_masquerade_is_skipped_when_the_bot_owns_it(script):
-    """NAT пользователей переехал в таблицу бота (awg_bot_guard), которая живёт и
-    при выключенном файерволе. Два маскарада рядом трафик не ломают, но
-    «единственная точка» перестаёт быть единственной — поэтому свои правила
-    только там, где таблицы бота нет: на установках прежней схемы."""
-    assert "guard_masquerades()" in script
-    assert "nft -j list table inet awg_bot_guard" in script
-    assert script.index("guard_masquerades()") < \
-        script.index('ensure_rule nat POSTROUTING -s "$CLIENT_SUBNET" -j MASQUERADE')
-    # откат по-прежнему снимает СВОИ правила — иначе прежняя схема не убирается
-    assert 'drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -j MASQUERADE' in script
+MASQ = f"-s {SUBNET} -j MASQUERADE"
+EXEMPT = [f"-s {SUBNET} -o {i} -j ACCEPT" for i in ("awg0", "awglink", "awgmig")]
+FOREIGN_NAT = "-s 172.17.0.0/16 ! -o docker0 -j MASQUERADE"
+NAT_ENV = {"AWG_IF": "awg0", "LINK_IF": "awglink", "MIGRATION_IF": "awgmig"}
 
 
-def test_peer_to_peer_traffic_is_not_masqueraded(script):
-    """Пир → пир в тот же awg-интерфейс без MASQUERADE: иначе устройство админа
-    приходит к шлюзу с адресом сервера, а файервол шлюза различает пиров по
-    настоящему адресу. Исключение вставляется ПОСЛЕ маскарада (ensure_rule -I
-    ставит его выше)."""
-    assert 'ensure_rule nat POSTROUTING -s "$CLIENT_SUBNET" -o "$AWG_IF" -j ACCEPT' in script
-    assert script.index('-s "$CLIENT_SUBNET" -j MASQUERADE') < script.index('-o "$AWG_IF" -j ACCEPT')
+def _guarded(box) -> None:
+    """Таблица бота `awg_bot_guard` стоит и маскарадит (её поставил core)."""
+    fake_cmd(box.bin / "nft",
+             f'printf "nft %s\\n" "$*" >> "{box.log}"\nL={box.loads_dir}\n'
+             'if [ "$1" = -f ]; then n=$(ls "$L" | wc -l | tr -d " "); cat > "$L/$n.nft"; exit 0; fi\n'
+             'if [ "$1" = -j ]; then echo \'{"nftables": [{"rule": {"expr": [{"masquerade": null}]}}]}\'; exit 0; fi\n'
+             'exit 0\n')
 
 
-def test_link_and_migration_traffic_is_not_masqueraded_either(script):
-    """Исключение для линка обязано стоять выше нашего MASQUERADE независимо от
-    порядка юнитов: ставим его сами, после маскарада (ensure_rule -I)."""
-    assert "gw_interface:" in script and "migration_interface:" in script
-    for var in ("LINK_IF", "MIGRATION_IF"):
-        line = f'ensure_rule nat POSTROUTING -s "$CLIENT_SUBNET" -o "${var}" -j ACCEPT'
-        assert line in script, var
-        assert script.index('-s "$CLIENT_SUBNET" -j MASQUERADE') < script.index(line)
+@pytest.mark.parametrize("guarded", [False, True], ids=["no-bot-table", "bot-table"])
+def test_apply_never_puts_a_masquerade_or_its_exemptions(tmp_path, guarded):
+    """NAT пользователей и исключения из него ведёт только таблица бота
+    `awg_bot_guard` (её ставит core): «единственная точка» обязана быть
+    единственной. Скрипт своих правил NAT не ставит ни при таблице, ни без
+    неё — без неё он говорит, что таблицу поставит бот."""
+    box = _Box(tmp_path)
+    if guarded:
+        _guarded(box)
+    r = box.run("--apply", env=NAT_ENV)
+    assert r.returncode == 0, r.stdout + r.stderr
+    nat_puts = [c for c in box.journal() if c.startswith("iptables") and "POSTROUTING" in c
+                and (" -I " in c or " -A " in c)]
+    assert nat_puts == [], f"скрипт ставит свои правила NAT: {nat_puts}"
+    assert box.chain("nat.POSTROUTING") == []
+    if guarded:
+        assert "MASQUERADE ведёт бот (таблица awg_bot_guard)" in r.stdout, r.stdout
+    else:
+        assert "MASQUERADE поставит бот таблицей awg_bot_guard" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("guarded", [False, True], ids=["no-bot-table", "bot-table"])
+def test_the_former_masquerade_and_exemptions_are_dropped_with_every_copy(tmp_path, guarded):
+    """Правила прежней схемы: маскарад подсети стоял ВЫШЕ исключения для линка,
+    и пользователи уходили к шлюзу с адресом ВПС (файервол шлюза не узнавал
+    устройства администратора). Снимаются все копии — и маскарад, и
+    исключения для AWG, линка и переезда, — независимо от того, стоит ли уже
+    таблица бота; чужое правило NAT (Docker) остаётся."""
+    box = _Box(tmp_path)
+    if guarded:
+        _guarded(box)
+    box.put({"nat.POSTROUTING": [EXEMPT[1], MASQ, FOREIGN_NAT, MASQ, *EXEMPT, EXEMPT[2]]})
+    r = box.run("--apply", env=NAT_ENV)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.chain("nat.POSTROUTING") == [FOREIGN_NAT], box.chain("nat.POSTROUTING")
+
+
+def test_the_plan_drops_no_nat_rule_and_terminates(tmp_path):
+    box = _Box(tmp_path)
+    box.put({"nat.POSTROUTING": [MASQ, *EXEMPT]})
+    r = box.run(env=NAT_ENV)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.chain("nat.POSTROUTING") == [MASQ, *EXEMPT], "план снял правила"
+
+
+def test_rollback_still_drops_the_former_masquerade(script):
+    """Откат по-прежнему снимает правило прежней схемы — иначе она не убирается."""
+    rollback = script.split('if [ "$MODE" = "rollback" ]', 1)[1]
+    assert 'drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -j MASQUERADE' in rollback
 
 
 # ── резолвер бота и адрес перехвата ──────────────────────────────────────────
@@ -452,16 +490,6 @@ def test_rollback_drops_only_its_own_tagged_forward_accepts(script, tmp_path):
     for d in ("-s", "-d"):
         assert f'ensure_rule filter FORWARD {d} "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT' in apply
         assert f'FORWARD {d} "$CLIENT_SUBNET" -j ACCEPT' not in script, "правило без метки — откат его не снимет"
-
-
-def test_a_stale_iptables_masquerade_is_dropped_when_the_bot_leads_nat():
-    """Правило прежней схемы стояло выше исключения для линка: пользователи
-    уходили к шлюзу с адресом ВПС. Когда NAT ведёт таблица бота, скрипт
-    снимает его, а не оставляет «рядом»."""
-    import pathlib
-    src = (pathlib.Path(__file__).resolve().parents[2] / "install" / "routing-host-setup.sh").read_text(encoding="utf-8")
-    branch = src.split("if guard_masquerades; then", 1)[1].split("else", 1)[0]
-    assert 'drop_rule nat POSTROUTING -s "$CLIENT_SUBNET" -j MASQUERADE' in branch
 
 
 # ── резолвер админа мимо перехвата :53 ───────────────────────────────────────

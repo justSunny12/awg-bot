@@ -100,7 +100,7 @@ class _Vps:
                  'exit 0\n')
         fake_cmd(self.bin / "ip", f'echo "ip $*" >> {self.log}\nexit 0\n')
         nat = tmp_path / "nat.fail"; nat.write_text("0", encoding="utf-8")
-        # nat.fail = 1 — исключения нет и вставить его не выходит (-C и -I отказывают)
+        # nat.fail = 1 — прежнего правила iptables нет (-C и -I отказывают)
         fake_cmd(self.bin / "iptables", f'echo "iptables $*" >> {self.log}\n'
                                         f'case " $* " in *" -C "*|*" -I "*) exit $(cat {nat}) ;; esac\nexit 0\n')
         self._fails = fails
@@ -219,7 +219,7 @@ def test_stage_without_the_link_refuses(vps):
 
 def test_commit_swaps_live_and_next_and_restarts_the_link(vps):
     """Переключение ВПС: живые → `.prev` (для возврата), `.next` → живые,
-    `.next` больше нет; линк переподнят, исключение из MASQUERADE на месте."""
+    `.next` больше нет; линк переподнят. Правил NAT скрипт не ставит."""
     vps.run("--rekey-stage")
     new_v = vps.p(vps.conf, ".next").read_text(encoding="utf-8")
     new_g = vps.p(vps.gw, ".next").read_text(encoding="utf-8")
@@ -234,25 +234,23 @@ def test_commit_swaps_live_and_next_and_restarts_the_link(vps):
         assert path.stat().st_mode & 0o777 == 0o600, f"{path.name} читается не только root"
     calls = vps.calls()
     assert calls.index("awg-quick down awglink") < calls.index("awg-quick up awglink"), calls
-    assert any(c.startswith("iptables -t nat -C POSTROUTING -s 10.8.1.0/24 -o awglink") for c in calls), calls
+    assert not [c for c in calls if c.startswith("iptables -t nat -I")], \
+        "исключение из маскарада ведёт таблица бота — скрипт его не ставит"
 
 
-def test_commit_without_the_nat_exemption_touches_no_keys(vps):
-    """Исключение линка из MASQUERADE не встало — переключаться нельзя: без
-    него шлюз видит адрес ВПС вместо пользователя, и РФ-трафик молча не ходит.
-    Отказ ДО подмены: живые ключи прежние, `.next` на месте (бот вернёт их
-    --rekey-revert), `.prev` нет, линк не дёргали; код 1 и строка ОШИБКА —
-    причина для уведомления."""
+def test_commit_does_not_wait_for_a_nat_exemption(vps):
+    """Исключение линка из маскарада держит таблица бота `awg_bot_guard`, не
+    скрипт: коммит из-за него больше не отказывает (прежде отказ «исключение
+    не поставлено» оставлял переход висеть, хотя ставить было уже некому),
+    ключи переключаются, правил iptables для NAT не ставится."""
     vps.run("--rekey-stage")
+    new_v = vps.p(vps.conf, ".next").read_text(encoding="utf-8")
     vps.nat_fail()
     r = vps.run("--rekey-commit")
-    assert r.returncode == 1, r.stdout + r.stderr
-    assert "ОШИБКА: исключение линка из MASQUERADE не поставлено — ключи не тронуты" in r.stdout, r.stdout
-    assert "rekey: committed" not in r.stdout
-    assert vps.conf.read_text(encoding="utf-8") == VPS_LIVE and vps.gw.read_text(encoding="utf-8") == GW_LIVE
-    assert vps.p(vps.conf, ".next").exists() and vps.p(vps.gw, ".next").exists(), ".next потерян при отказе"
-    assert not vps.p(vps.conf, ".prev").exists(), "прежние ключи легли в .prev, хотя подмены не было"
-    assert not [c for c in vps.calls() if c.startswith("awg-quick")], vps.calls()
+    assert r.returncode == 0 and _last(r) == "rekey: committed", r.stdout + r.stderr
+    assert "ОШИБКА" not in r.stdout and "MASQUERADE" not in r.stdout, r.stdout
+    assert vps.conf.read_text(encoding="utf-8") == new_v
+    assert not [c for c in vps.calls() if c.startswith("iptables -t nat -I")], vps.calls()
 
 
 def test_commit_that_does_not_come_up_puts_the_old_keys_back(vps):
@@ -294,7 +292,7 @@ def test_a_second_commit_does_not_overwrite_the_old_keys(vps):
 
 def test_revert_after_commit_brings_the_old_keys_back_up(vps):
     """Срок вышел без hello новым ключом: прежние на место, линк переподнят на
-    них, `.prev` убран, исключение из MASQUERADE на месте."""
+    них, `.prev` убран; правил NAT скрипт не ставит."""
     vps.run("--rekey-stage")
     vps.run("--rekey-commit")
     r = vps.run("--rekey-revert")
@@ -303,19 +301,19 @@ def test_revert_after_commit_brings_the_old_keys_back_up(vps):
     assert vps.files() == {"awglink.conf", "gw-awglink.conf"}, vps.files()
     calls = vps.calls()
     assert "awg-quick up awglink" in calls, calls
-    assert any(c.startswith("iptables -t nat -C POSTROUTING") for c in calls)
+    assert not [c for c in calls if c.startswith("iptables -t nat -I")], calls
 
 
 def test_revert_without_the_nat_exemption_still_brings_the_old_keys_back(vps):
-    """Возврат — последний рубеж: исключение из MASQUERADE не встало — это
-    предупреждение (поставит --reassert), а не отказ возврата: прежние ключи
-    на месте и подняты, итог «reverted»."""
+    """Возврат — последний рубеж: от исключения из маскарада он не зависит
+    (его держит таблица бота) и не предупреждает о нём — прежние ключи на
+    месте и подняты, итог «reverted»."""
     vps.run("--rekey-stage")
     vps.run("--rekey-commit")
     vps.nat_fail()
     r = vps.run("--rekey-revert")
     assert r.returncode == 0 and _last(r) == "rekey: reverted", r.stdout + r.stderr
-    assert "ВНИМАНИЕ: исключение линка из MASQUERADE не поставлено" in r.stdout, r.stdout
+    assert "ВНИМАНИЕ" not in r.stdout and "MASQUERADE" not in r.stdout, r.stdout
     assert vps.conf.read_text(encoding="utf-8") == VPS_LIVE and vps.gw.read_text(encoding="utf-8") == GW_LIVE
     assert "awg-quick up awglink" in vps.calls()
     assert vps.files() == {"awglink.conf", "gw-awglink.conf"}

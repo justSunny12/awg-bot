@@ -2,8 +2,10 @@
 для обвязки файервола, адреса линка пары из его конфига, правило 151 у
 транзитного, `AllowedIPs` пира линка пары у просящего, рукопожатие линка пары.
 
-Ядро подменено классом-состоянием `_Kernel` (ip rule, `awg show/set awgpair`)
-на месте `subprocess` модуля запуска команд: ни одного настоящего вызова.
+Пир линка пары (`awg show/set awgpair`) — классом-состоянием `_Kernel` на месте
+`subprocess` модуля запуска команд; правило 151 ставит core (политика
+маршрутизации), его ядро — `core_inproc.route` (`ip_rules` в форме `ip -j
+rule`): ни одного настоящего вызова.
 
 Цена ошибки: правило 151 дважды — `ip rule add` каждый такт копит дубли, а
 снятие одной копии оставляет транзит открытым после отзыва согласия; правило
@@ -27,6 +29,7 @@ import pytest
 from awgbot.common import config
 from awgbot.infra.routing import base
 from awgbot.infra.routing import rfpeer as rfp
+from awgbot.proto.errors import ApiError
 
 pytestmark = pytest.mark.unit
 
@@ -38,7 +41,7 @@ CONF = (f"[Interface]\nAddress = 10.99.98.2/30\nListenPort = 47101\nPrivateKey =
 
 
 class _Kernel:
-    """Ядро хоста для команд модуля: правила (`ip rule`), пир линка пары
+    """Ядро хоста для команд модуля, которые бот зовёт сам: пир линка пары
     (`awg show/set awgpair`). `missing` — бинари, которых нет; `hang` — бинари,
     которые не отвечают; `down` — интерфейса awgpair нет. `calls` — журнал."""
 
@@ -59,16 +62,8 @@ class _Kernel:
         if args[0] in self.hang:
             raise subprocess.TimeoutExpired(args, timeout)
         out, rc, err = "", 0, ""
-        if args[:3] == ["ip", "rule", "show"]:
-            out = "0:\tfrom all lookup local\n" + "".join(f"{r}\n" for r in self.rules) + "32766:\tfrom all lookup main\n"
-        elif args[:3] == ["ip", "rule", "add"]:
-            self.rules.append(self._rule_text(args[3:]))
-        elif args[:3] == ["ip", "rule", "del"]:
-            text = self._rule_text(args[3:])
-            if text in self.rules:
-                self.rules.remove(text)
-            else:
-                rc, err = 2, "RTNETLINK answers: No such file or directory"
+        if args[0] == "ip":
+            raise AssertionError(f"бот зовёт ip мимо core: {args}")
         elif args[:2] == ["awg", "show"] and self.down:
             rc, err = 1, "Unable to access interface: No such device"
         elif args[:4] == ["awg", "show", "awgpair", "allowed-ips"]:
@@ -82,22 +77,16 @@ class _Kernel:
             self.allowed[pub] = ips.split(",")
         return subprocess.CompletedProcess(args, rc, out.encode(), err.encode())
 
-    @staticmethod
-    def _rule_text(spec: list[str]) -> str:
-        """`ip rule show`: «151:\tfrom 10.99.98.1 iif awgpair lookup 100»."""
-        kv = dict(zip(spec[::2], spec[1::2]))
-        return f"{kv['pref']}:\tfrom {kv['from']} iif {kv['iif']} lookup {kv['lookup']}"
-
     def sets(self) -> list[list[str]]:
         return [c for c in self.calls if c[:2] == ["awg", "set"]]
 
-    def adds(self) -> list[list[str]]:
-        return [c for c in self.calls if c[:3] == ["ip", "rule", "add"]]
-
 
 @pytest.fixture()
-def k(tmp_path, monkeypatch):
+def k(tmp_path, monkeypatch, core_inproc):
     kern = _Kernel()
+    monkeypatch.setattr(config, "GUEST", False)
+    kern.core = core_inproc
+    kern.ip = core_inproc.route
     monkeypatch.setattr(base, "subprocess", types.SimpleNamespace(
         run=kern.run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
     awg = tmp_path / "awg"
@@ -152,39 +141,69 @@ def test_without_the_pair_config_there_is_nothing(k):
 
 # ── правило 151 (транзитный) ────────────────────────────────────────────────
 
+TABLE = str(config.ROUTING_TABLE)
+ZONE = {"priority": 150, "src": "169.254.77.6", "iif": "awggr-h", "table": TABLE}
+
+
+def _pair(src=PEER4):
+    return {"priority": rfp.RULE_PREF, "src": src, "iif": rfp.PAIR_IF, "table": TABLE}
+
+
+def _adds(k):
+    return [c for c in k.core.host.commands() if c[:3] == ("ip", "rule", "add")]
+
+
 def test_the_rule_is_added_once_however_often_it_is_ensured(k):
     for _ in range(3):
         rfp.ensure_rule(PEER4)
-    assert k.rules == [f"151:\tfrom {PEER4} iif awgpair lookup {config.ROUTING_TABLE}"], k.rules
-    assert len(k.adds()) == 1, "правило добавляется на каждом вызове — дубли в ядре"
+    assert k.ip.ip_rules == [_pair()], k.ip.ip_rules
+    assert _adds(k) == [("ip", "rule", "add", "from", PEER4, "iif", "awgpair", "lookup", TABLE, "pref", "151")], \
+        "правило добавляется на каждом вызове — дубли в ядре"
     assert rfp.rule_present(PEER4)
 
 
 def test_drop_removes_every_copy_and_is_quiet_without_any(k):
-    rule = f"151:\tfrom {PEER4} iif awgpair lookup {config.ROUTING_TABLE}"
-    k.rules = [rule, rule, "150:\tfrom 169.254.77.6 iif awggr-h lookup 100"]
+    k.ip.ip_rules[:] = [_pair(), _pair(), ZONE]
     rfp.drop_rule(PEER4)
-    assert k.rules == ["150:\tfrom 169.254.77.6 iif awggr-h lookup 100"], \
-        "снята одна копия — транзит остался открыт (или задето правило зоны)"
+    assert k.ip.ip_rules == [ZONE], "снята одна копия — транзит остался открыт (или задето правило зоны)"
     rfp.drop_rule(PEER4)
+    assert k.ip.ip_rules == [ZONE]
     assert not rfp.rule_present(PEER4)
 
 
 def test_the_rule_of_another_address_is_not_taken_for_ours(k):
-    k.rules = [f"151:\tfrom 10.99.98.9 iif awgpair lookup {config.ROUTING_TABLE}"]
+    """Правило линка пары с прежним адресом второй стороны — не «наше стоит»:
+    ставится правило нынешнего адреса, прежнее снимается (согласие давалось
+    нынешней второй стороне, а не адресу, который мог перейти другой)."""
+    k.ip.ip_rules[:] = [_pair("10.99.98.9")]
     assert not rfp.rule_present(PEER4)
     rfp.ensure_rule(PEER4)
-    assert len(k.rules) == 2
+    assert k.ip.ip_rules == [_pair()], k.ip.ip_rules
 
 
-def test_no_ip_binary_is_unavailable_and_a_hang_is_an_error(k):
-    k.missing.add("ip")
-    with pytest.raises(base.RoutingUnavailable):
-        rfp.ensure_rule(PEER4)
-    k.missing.clear()
-    k.hang.add("ip")
+def test_rule_present_answers_for_the_address_it_is_asked_about(k):
+    """`rule_present(peer4)` — про правило ЭТОГО адреса: стоит правило другого
+    адреса — ответ «нет», иначе вызывающий счёл бы правило нового адреса
+    стоящим и не поставил бы его."""
+    rfp.ensure_rule(PEER4)
+    assert rfp.rule_present(PEER4) is True
+    assert rfp.rule_present("10.99.98.9") is False, "правило другого адреса принято за правило этого"
+
+
+@pytest.mark.parametrize("answer", [
+    ApiError("unavailable", {"why": "program"}),
+    ApiError("timeout", {"why": "program"}),
+], ids=["no-ip", "hang"])
+def test_no_ip_or_a_hang_at_core_is_an_error_and_the_tick_puts_the_rule(k, answer):
+    """`ip` у core нет или он не ответил — это ошибка правки, а не «поставлено»;
+    образ при этом принят, и правило ставит такт core, когда `ip` ожил."""
+    k.core.host.on(("ip", "rule", "add"), answer)
     with pytest.raises(base.RoutingError):
         rfp.ensure_rule(PEER4)
+    assert k.ip.ip_rules == []
+    k.core.host.on(("ip", "rule", "add"), k.ip.ip)
+    k.core.core.check()
+    assert k.ip.ip_rules == [_pair()], "такт не поставил правило, принятое в образ"
 
 
 # ── AllowedIPs (просящий) ───────────────────────────────────────────────────

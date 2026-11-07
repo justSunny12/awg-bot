@@ -15,6 +15,11 @@ LISTS = 2048                             # списков доменов (общ
 SetName = Annotated[str, Max(31)]        # имя набора; форму проверяет core
 Domain = Annotated[str, Max(253)]        # домен списка; форму проверяет core
 Mark = Annotated[int, Min(1), Max(0x7FFFFFFF)]
+TABLE_MIN, TABLE_MAX = 1, 0xFFFF         # номер таблицы маршрутизации фичи (таблицы слотов — следом за ней)
+SLOT_MIN, SLOT_MAX = 1, 30               # слот шлюза: его таблица — `table + slot`, метка — бит `1 << slot`
+Slot = Annotated[int, Min(SLOT_MIN), Max(SLOT_MAX)]
+Table = Annotated[int, Min(TABLE_MIN), Max(TABLE_MAX - SLOT_MAX)]
+FAILED_LINE = 200                        # знаков в строке о неудавшейся части политики
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,31 @@ class Members:
     """Состав набора в ядре."""
     name: SetName
     addrs: tuple[Addr4, ...]
+
+
+@dataclass(frozen=True)
+class PolicyResult:
+    """Итог правки политики: изменился ли образ и какие его части на хост не
+    встали (линка нет — маршрут в него не ставится; такт повторит)."""
+    changed: bool
+    failed: Annotated[tuple[Annotated[str, Max(FAILED_LINE)], ...], Max(SLOT_MAX + 3)]
+
+
+@dataclass(frozen=True)
+class SlotState:
+    """Слот в ядре: стоит ли его правило, куда ведёт маршрут его таблицы."""
+    slot: Slot
+    rule: bool
+    route: IfName | None
+
+
+@dataclass(frozen=True)
+class PolicyState:
+    """Политика маршрутизации со слов ядра."""
+    rule: bool                                     # правило «метка → таблица фичи» стоит
+    route: IfName | None                           # линк маршрута по умолчанию таблицы фичи; None — маршрута нет
+    slots: tuple[SlotState, ...]
+    rfpeer: Addr4 | None                           # адрес второй стороны, чьё правило линка пары стоит; нет — None
 
 
 @dataclass(frozen=True)

@@ -211,9 +211,11 @@ def test_the_offer_survives_a_failing_ip_and_the_table_still_follows(rf):
 
 
 def test_after_a_host_reboot_the_rule_comes_back_with_the_offer(rf):
-    """Перезагрузка транзитного: правила в ядре нет, согласие на диске то же —
-    первый такт после старта ставит правило заново (иначе путь «Beta» закрыт
-    до ближайшей смены согласия, а её зонд проходит до хоста и дальше — нет)."""
+    """Перезагрузка транзитного: правила в ядре нет, согласие на диске то же.
+    Правило держит core по своему образу: такт бота после старта образ не
+    меняет (та же правка — ядро не трогается, дублей нет), а возвращает правило
+    такт core (иначе путь «Beta» закрыт до ближайшей смены согласия, а её зонд
+    проходит до хоста и дальше — нет)."""
     rp.settle(rf)
     rf.k.rules.clear()                                        # ядро после загрузки
     again = Services(rf.db)
@@ -221,6 +223,8 @@ def test_after_a_host_reboot_the_rule_comes_back_with_the_offer(rf):
     again._probe_slot = lambda g, active=False: rf.probe[g.id]
     again._gw_firewall_refresh = rf._gw_firewall_refresh
     rp.tick(again)
+    assert rf.rsv_get("rsv_rfpeer")["offer"]["on"] is True
+    rf.policy.check()                                         # такт core
     assert rf.k.rules == [rp.RULE151], "после перезагрузки правило 151 не вернулось — транзит закрыт"
 
 

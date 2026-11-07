@@ -38,11 +38,13 @@ RULE151 = f"151:\tfrom {PEER4} iif awgpair lookup {config.ROUTING_TABLE}"
 
 
 class Kernel:
-    """Ядро хоста для команд транзита: `ip rule` (только правило 151 и чтение),
-    `awg show/set awgpair`. Прочие команды — «нет бинаря», как на машине без
-    обвязки: модель не подменяет того, что не описывает. `hs_age` — возраст
-    рукопожатия пира линка пары (None — не было); `up`/`dn` — счётчики транзита
-    в таблице учёта; `link_down` — интерфейса пары нет; `ip_broken` — `ip` не отвечает."""
+    """Ядро хоста для команд транзита: `awg show/set awgpair` — командами самого
+    процесса; правило 151 — через исполнителя политики (`Policy` ниже, как core:
+    образ и ядро), в `rules` — строки, как их печатает `ip rule`. Прочие
+    команды — «нет бинаря», как на машине без обвязки: модель не подменяет
+    того, что не описывает. `hs_age` — возраст рукопожатия пира линка пары
+    (None — не было); `up`/`dn` — счётчики транзита в таблице учёта;
+    `link_down` — интерфейса пары нет; `ip_broken` — `ip` у core не отвечает."""
 
     def __init__(self):
         self.rules: list[str] = []
@@ -56,21 +58,9 @@ class Kernel:
     def run(self, args, input=None, stdout=None, stderr=None, timeout=None):
         args = list(args)
         out, rc_, err = "", 0, ""
-        if args[0] == "ip" and self.ip_broken:
-            raise subprocess.TimeoutExpired(args, timeout)
-        if args[:3] == ["ip", "rule", "show"]:
-            out = "".join(f"{r}\n" for r in self.rules)
-        elif args[:3] == ["ip", "rule", "add"]:
-            self.calls.append(args)
-            self.rules.append(self._rule(args[3:]))
-        elif args[:3] == ["ip", "rule", "del"]:
-            self.calls.append(args)
-            r = self._rule(args[3:])
-            if r in self.rules:
-                self.rules.remove(r)
-            else:
-                rc_ = 2
-        elif args[:2] == ["awg", "show"] and self.link_down:
+        if args[0] == "ip":
+            raise AssertionError(f"бот зовёт ip сам, мимо core: {args}")
+        if args[:2] == ["awg", "show"] and self.link_down:
             rc_, err = 1, "Unable to access interface: No such device"
         elif args[:4] == ["awg", "show", "awgpair", "allowed-ips"]:
             out = f"{PEER_PUB}\t{' '.join(self.allowed)}\n"
@@ -87,17 +77,69 @@ class Kernel:
             raise FileNotFoundError(args[0])
         return subprocess.CompletedProcess(args, rc_, out.encode(), err.encode())
 
-    @staticmethod
-    def _rule(spec: list[str]) -> str:
-        kv = dict(zip(spec[::2], spec[1::2]))
-        return f"{kv['pref']}:\tfrom {kv['from']} iif {kv['iif']} lookup {kv['lookup']}"
-
     @property
     def wide(self) -> bool:
         return "0.0.0.0/0" in self.allowed
 
     def awg_sets(self) -> list[list[str]]:
         return [c for c in self.calls if c[:2] == ["awg", "set"]]
+
+
+class Policy:
+    """Исполнитель политики маршрутизации — как core: образ правила линка пары
+    (`rfpeer`) и ядро (`Kernel.rules`). Правка, не меняющая образ, ядра не
+    трогает; снесённое из ядра возвращает такт core (`check`), не правка. Слоты
+    и маршруты — записью в `slot_policy` (их устройство — предмет других
+    тестов). `ip` у core не отвечает (`Kernel.ip_broken`) — отказ слоя."""
+
+    def __init__(self, kernel: Kernel, policy: list):
+        self.k = kernel
+        self.rfpeer: str | None = None
+        self.policy = policy
+
+    @staticmethod
+    def _line(peer4: str) -> str:
+        return f"151:\tfrom {peer4} iif awgpair lookup {config.ROUTING_TABLE}"
+
+    def _check_ip(self) -> None:
+        if self.k.ip_broken:
+            raise base.RoutingError("правило линка пары: core отказал (timeout) — ip: срок вышел")
+
+    def rfpeer_put(self, table: int, peer4: str | None):
+        self._check_ip()
+        if peer4 == self.rfpeer:
+            return False, ()
+        if self.rfpeer is not None and self._line(self.rfpeer) in self.k.rules:
+            self.k.rules.remove(self._line(self.rfpeer))
+        self.rfpeer = peer4
+        if peer4 is not None:
+            self.k.rules.append(self._line(peer4))
+        return True, ()
+
+    def check(self) -> None:
+        """Такт core: правило образа снесли — вернуть."""
+        if self.rfpeer is not None and self._line(self.rfpeer) not in self.k.rules:
+            self.k.rules.append(self._line(self.rfpeer))
+
+    def policy_seen(self):
+        from awgbot.infra.routing.backend import PolicySeen
+        self._check_ip()
+        standing = self.rfpeer if self.rfpeer is not None and self._line(self.rfpeer) in self.k.rules else None
+        return PolicySeen(False, None, {}, standing)
+
+    def rule_put(self, table: int, mark: int):
+        return False, ()
+
+    def active_put(self, table: int, link: str):
+        return False, ()
+
+    def slot_put(self, table: int, slot: int, link: str, via: str | None):
+        self.policy.append(("put", int(slot)))
+        return True, ()
+
+    def slot_drop(self, table: int, slot: int):
+        self.policy.append(("drop", int(slot)))
+        return True, ()
 
 
 class Clock:
@@ -145,6 +187,8 @@ def rf(services, fake_awg, fake_routing, make_active_client, monkeypatch, tmp_pa
     switched: list[str] = []
     monkeypatch.setattr(routing.marking, "switch_active", lambda iface: switched.append(iface))
     policy: list[tuple] = []
+    executor = Policy(k, policy)                           # правило 151 и политика слотов — через исполнителя, как core
+    monkeypatch.setattr(routing.backend, "get", lambda: executor)
     part = next(m for m in routing._PARTS if "drop_slot_policy" in vars(m))
     monkeypatch.setattr(part, "drop_slot_policy", lambda slot_id, iface="": policy.append(("drop", int(slot_id))))
     monkeypatch.setattr(s, "_run_link_script", lambda mode, env=None: None)
@@ -159,7 +203,7 @@ def rf(services, fake_awg, fake_routing, make_active_client, monkeypatch, tmp_pa
     clock = Clock()
     monkeypatch.setattr(timeutil, "now", clock.now)
     settings.set_value("reserve.rf_via_mine", True)
-    s.k, s.probe, s.switched, s.fw, s.clock, s.slot_policy = k, probe, switched, fw, clock, policy
+    s.k, s.probe, s.switched, s.fw, s.clock, s.slot_policy, s.policy = k, probe, switched, fw, clock, policy, executor
     return s
 
 

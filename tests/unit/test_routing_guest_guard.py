@@ -34,7 +34,7 @@ PKG = Path(backend.__file__).parent
 # значения по имени параметра — для вызова каждой найденной функции
 EXAMPLES = {"name": "rt_src", "kind": sets.OWNED, "members": ["10.8.1.5"], "current": None, "exists": False,
             "only": None, "pairs": [("rt_src", "vpn_base")], "on": True, "iface": "", "active_iface": "",
-            "slots": (), "force": True, "lists": [("vpn_base", ["ozon.ru"])]}
+            "slots": (), "force": True, "lists": [("vpn_base", ["ozon.ru"])], "slot_id": 1, "peer4": "10.9.0.2"}
 
 
 def _sources():
@@ -80,7 +80,7 @@ def survey(sources):
                 continue
             # вызов или передача функцией (`step(ensure_mss_clamp, …)`) — всё равно дойдёт
             called = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and n.id in fns}
-            for part in ("marking", "policy", "sets", "base", "selfcheck", "slotpolicy"):
+            for part in ("marking", "policy", "sets", "base", "selfcheck", "slotpolicy", "rfpeer"):
                 called |= {a for a in _names(node, part) if a in fns}
             if called & reach:
                 more.add(name)

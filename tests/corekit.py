@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import atexit
 import errno
+import json
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -615,6 +616,10 @@ class RouteKernel:
         self.prerouting = list(prerouting)
         self.mangle_forward = list(mangle_forward)
         self.rt_chain = None if rt_chain is None else list(rt_chain)
+        self.ip_rules: list[dict] = []               # политика: правила как у `ip -j rule`
+        self.ip_routes: dict[int, list[dict]] = {}   # таблица → маршруты как у `ip -j route`
+        self.links: set[str] = set(self.LINKS)       # линки, которые есть: маршрут в иной ядро не примет
+        self._pref = 32000
         if host is not None:
             self.wire(host)
 
@@ -625,7 +630,85 @@ class RouteKernel:
         host.on(("ipset", "save"), self.ipset_save)
         host.on(("ipset", "destroy"), self.ipset_destroy)
         host.on(MANGLE, self.iptables)
+        host.on(("ip",), self.ip)
         return self
+
+    # ── политика маршрутизации: `ip rule`, `ip route` ────────────────────────
+    # Правила — словари, как их печатает `ip -j rule` (`priority`, `src`, `fwmark`,
+    # `iif`, `table` строкой); маршруты — по таблицам, словари как у `ip -j route`.
+    # Линки — `links`: маршрут в отсутствующий линк ядро не принимает.
+    LINKS = ("awggw1", "awggw2", "awgpair", "awglink")
+
+    def ip(self, argv, stdin):
+        a = list(argv[1:])
+        if a and a[0] == "-j":
+            a = a[1:]
+        if a in (["-V"], ["--version"]):
+            return Done(0, "ip utility, iproute2-6.1.0, libbpf 1.1.0\n", "")
+        if a[:2] == ["rule", "show"]:
+            return Done(0, json.dumps(self.ip_rules), "")
+        if a[:2] == ["rule", "add"]:
+            r = self._ip_rule(a[2:])
+            if "priority" not in r:
+                self._pref -= 1
+                r["priority"] = self._pref
+            r.setdefault("src", "all")
+            self.ip_rules.append(r)
+            return Done(0, "", "")
+        if a[:2] == ["rule", "del"]:
+            r = self._ip_rule(a[2:])
+            for have in self.ip_rules:
+                if all(str(have.get(k)) == str(v) for k, v in r.items()):
+                    self.ip_rules.remove(have)
+                    return Done(0, "", "")
+            return Done(2, "", "RTNETLINK answers: No such file or directory")
+        if a[:2] == ["route", "show"]:
+            t = int(a[a.index("table") + 1])
+            if t not in self.ip_routes:                   # таблицы, куда ничего не клали, для ядра нет
+                return Done(2, "", "Error: ipv4: FIB table does not exist.\nDump terminated\n")
+            return Done(0, json.dumps(self.ip_routes[t]), "")
+        if a[:2] == ["route", "replace"]:
+            dev = a[a.index("dev") + 1]
+            if dev not in self.links:
+                return Done(1, "", f'Cannot find device "{dev}"')
+            t = int(a[a.index("table") + 1])
+            r = {"dst": "default", "dev": dev, "flags": []}
+            if "via" in a:
+                r["gateway"] = a[a.index("via") + 1]
+            self.ip_routes[t] = [x for x in self.ip_routes.get(t, []) if x["dst"] != "default"] + [r]
+            return Done(0, "", "")
+        if a[:2] == ["route", "flush"]:
+            self.ip_routes.pop(int(a[a.index("table") + 1]), None)
+            return Done(0, "", "")
+        return Done(255, "", f"ip: подставное ядро не знает команды {' '.join(a)}")
+
+    @staticmethod
+    def _ip_rule(a):
+        """Разбор аргументов `ip rule add/del` в словарь как у `ip -j rule`: метка и
+        маска — отдельными полями `fwmark`/`fwmask` (так печатает iproute2 6.x; маска
+        не названа — поля `fwmask` нет)."""
+        keys = {"lookup": "table", "from": "src", "iif": "iif"}
+        r: dict = {}
+        for k, v in zip(a[::2], a[1::2]):
+            if k == "pref":
+                r["priority"] = int(v)
+            elif k == "fwmark":
+                mark, _, mask = v.partition("/")
+                r["fwmark"] = mark
+                if mask:
+                    r["fwmask"] = mask
+            else:
+                r[keys[k]] = v
+        return r
+
+    def rule_lines(self):
+        """Правила в ядре коротко: («0x1/0x1» или входной линк, таблица)."""
+        return [((r["fwmark"] + "/" + r["fwmask"]) if "fwmask" in r else r.get("fwmark") or r.get("iif"), r["table"])
+                for r in self.ip_rules]
+
+    def route_dev(self, table):
+        """Линк маршрута по умолчанию таблицы; нет — None."""
+        return next((r["dev"] for r in self.ip_routes.get(table, []) if r["dst"] == "default"), None)
 
     # ── руки снаружи: резолвер, администратор, перезагрузка ──────────────────
     def learn(self, name, *addrs):

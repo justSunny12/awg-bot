@@ -1,23 +1,15 @@
-"""marking.py — плечо хоста — правила маркировки, ip rule, маршрут линка."""
+"""marking.py — плечо хоста — правила маркировки, правило по метке, маршрут линка."""
 
 from __future__ import annotations
-
-import re
 
 from awgbot.common import config
 
 from . import backend, base
 from .base import log
 
-_MARK_HEX = f"0x{config.ROUTING_FWMARK:x}"
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Плечо ХОСТА: правила маркировки
 # ─────────────────────────────────────────────────────────────────────────────
-
-_MARK = f"{_MARK_HEX}/{_MARK_HEX}"
-
 
 def rebuild_chain(pairs) -> None:
     """Правила маркировки — целиком: пары (набор устройств, набор назначений).
@@ -61,13 +53,6 @@ def _subnets() -> list[str]:
     return [subnet for subnet, _iface in config.routing_client_subnets()]
 
 
-# С МАСКОЙ, как и сама маркировка. Без маски правило требует точного равенства
-# метки, и любой чужой бит в fwmark (tc, сторонний firewall) увёл бы
-# трафик мимо таблицы. Метим мы маскированно — сверять обязаны так же, иначе
-# две половины механизма расходятся в трактовке метки.
-_RULE = ["fwmark", _MARK, "lookup", str(config.ROUTING_TABLE)]
-
-
 def _hook_present() -> bool:
     """Все ли переходы на месте. Частично поставленный набор — это «не поставлен»:
     подсеть без перехода не метится, а рубильник показывал бы включённое состояние."""
@@ -76,23 +61,34 @@ def _hook_present() -> bool:
 
 
 def _rule_present() -> bool:
-    proc = base._host(["ip", "rule", "show"], check=False, timeout=base._PROBE_TIMEOUT)
-    text = proc.stdout.decode(errors="replace")
-    # построчно и по словам: подстроки по всему выводу находили «0x1» в метке слота
-    # или зоны (0x10…) и «lookup 100» в чужой строке (lookup 1001) — главное правило
-    # считалось стоящим и не восстанавливалось
-    pat = re.compile(rf"\bfwmark {_MARK_HEX}(/{_MARK_HEX})?\s.*\blookup {config.ROUTING_TABLE}\b")
-    return any(pat.search(line) for line in text.splitlines())
+    """Стоит ли правило «метка → таблица фичи» — со слов ядра, через исполнителя.
+    Сверяется с маской, как и сама маркировка: без маски правило требовало бы
+    точного равенства метки, и чужой бит в fwmark уводил бы трафик мимо таблицы."""
+    return backend.get().policy_seen().rule
+
+
+def ensure_rule() -> None:
+    """Правило «метка → таблица фичи» — в образ политики (и в ядро). Идемпотентно."""
+    _settled("правило маршрутизации", backend.get().rule_put(config.ROUTING_TABLE, config.ROUTING_FWMARK))
 
 
 def ensure_route(iface: str = "") -> None:
     """Маршрут по умолчанию в таблице фичи — в линк АКТИВНОГО шлюза."""
-    base._host(["ip", "route", "replace", "default", "dev", iface or base._active_if(),
-           "table", str(config.ROUTING_TABLE)])
+    iface = iface or base._active_if()
+    _settled(f"маршрут таблицы {config.ROUTING_TABLE}", backend.get().active_put(config.ROUTING_TABLE, iface))
 
 
 def switch_active(iface: str) -> None:
     """Переложить трафик пользователей на другой линк — это и есть переключение
-    шлюза: одна команда, маркировка не снимается ни на такт."""
+    шлюза: одна правка образа, маркировка не снимается ни на такт."""
     ensure_route(iface)
     log.info("routing: трафик РФ-доступа — через %s", iface)
+
+
+def _settled(what: str, outcome: tuple[bool, tuple[str, ...]]) -> bool:
+    """Итог правки политики: что не встало — `RoutingError` (образ при этом
+    принят, такт core доставит); иначе — изменился ли образ."""
+    changed, failed = outcome
+    if failed:
+        raise base.RoutingError(f"{what}: " + "; ".join(failed))
+    return changed
