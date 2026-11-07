@@ -24,6 +24,8 @@ def _core(what: str, call: Callable[[], T]) -> T:
         return call()
     except RemoteError as e:
         why = e.data.get("why")
+        if e.name == "busy":                       # замок обвязки у другого прогона: вызывающие узнают по слову
+            raise pkg.GwGuardError(f"обвязка занята другим прогоном ({why or 'script'})") from None
         text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
         if e.data.get("tail"):
             text += f" — {e.data.get('cmd')}: {e.data.get('tail')}"

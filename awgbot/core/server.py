@@ -34,6 +34,11 @@ from awgbot.core.route import lists
 from awgbot.core.route.ops import Route
 from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.ops import Units
+from awgbot.core.link import api as link_api
+from awgbot.core.link.gw import GwLink
+from awgbot.core.os import applylock
+from awgbot.core.os.applylock import ApplyLock
+from awgbot.core.link.ops import Link
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.fds import Cred
@@ -57,7 +62,8 @@ class Core:
 
 def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None,
           scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT,
-          fw_rules: str = fw_guard.RULES_FILE, fw_conf: str = fw_guard.MAIN_CONF) -> Core:
+          fw_rules: str = fw_guard.RULES_FILE, fw_conf: str = fw_guard.MAIN_CONF,
+          gw_lock: str = applylock.PATH) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
     core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
@@ -65,7 +71,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     отказывают `unavailable`); `dnsmasq_conf` и `dnsmasq_unit` — файл списков
     доменов в конфиге резолвера пользователей и его служба; `fw_rules` и `fw_conf` —
     файл загрузки таблицы файервола хоста и общий конфиг nftables, куда он
-    подключается."""
+    подключается; `gw_lock` — файл замка обвязки шлюза (тот же flock, что берёт
+    её скрипт)."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
@@ -75,7 +82,11 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)
-    out.add("unit", unit_api.Api, Units(host))
+    lock = ApplyLock(gw_lock)                                 # замок обвязки шлюза: правка юнита и транзакция аплинка
+    units = Units(host, lock=lock)
+    out.add("unit", unit_api.Api, units)
+    out.add("link", link_api.Api, Link(GwLink(host, units, lock, scripts=scripts,
+                                              state=state if state is not None else desired.root.parent)))
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 

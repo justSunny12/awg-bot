@@ -210,17 +210,19 @@ def test_the_quarantine_is_lifted_only_by_the_end_of_pairing(tmp_path):
     assert not f.exists() and any("delete table inet awg_gw_join" in c for c in calls)
 
 
-def test_the_agent_finishes_with_the_mark(tmp_path, monkeypatch):
-    """join_finish (агент после кода) передаёт JOIN_FINISH=1 — иначе карантин
-    не снялся бы никогда."""
+def test_the_agent_finishes_with_the_mark(tmp_path, monkeypatch, core_inproc):
+    """join_finish (агент после кода) — полный `--apply` стоящего конфига линка
+    у core с JOIN_FINISH=1 и портом канала — иначе карантин не снялся бы
+    никогда, а обвязка встала бы без канала конфигурации."""
     from awgbot.common import config
-    from awgbot.infra.gwguard import join as gj
+    from awgbot.infra import gwguard
+    from tests.unit._gw_unit_common import SETUP
     link = tmp_path / "awglink.conf"; link.write_text(_link_conf(), encoding="utf-8")
     monkeypatch.setattr(config, "GW_LINK_CONF", str(link))
-    got = {}
-    monkeypatch.setattr(gj, "_run", lambda script, args, env, timeout: (got.update(env), (True, ""))[1])
-    gj.join_finish(8787)
-    assert got["JOIN_FINISH"] == "1"
+    assert gwguard.join_finish(8787) == (True, "")
+    runs = [e for e in core_inproc.host.events if e.kind == "run"]
+    assert [e.argv for e in runs] == [(SETUP, "--apply", "/etc/amnezia/amneziawg/awglink.conf")], runs
+    assert runs[0].env["JOIN_FINISH"] == "1" and runs[0].env["LINK_CHANNEL_PORT"] == "8787", runs[0].env
 
 
 def test_no_text_sends_the_human_to_a_configuration_file(monkeypatch, tmp_path):

@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 import subprocess
 import types
-from pathlib import Path
 
 import pytest
 
@@ -61,19 +60,30 @@ class _Pi:
         monkeypatch.setattr(gwguard, "GW_ETC", str(root / "awg-gw"))
         monkeypatch.setattr(gwguard, "unit_env", lambda key: "")
         self.runs: list[str] = []
+        seen = root / "core-link.conf"             # что core подал скрипту — файлом для sh
+
+        def setup(run):
+            """Скрипт обвязки запускает core: --link-apply — настоящая проверка
+            с окружением, которое собрал core; прочие режимы — журнал."""
+            if run.mode != "--link-apply":
+                self.runs.append(" ".join(run.argv[1:3]))
+                return 0, ""
+            seen.write_text(run.text, encoding="utf-8")
+            r = _script_check(str(seen), run.env)
+            self.runs.append(f"link-apply:{r.returncode}")
+            if r.returncode:
+                return 1, "ОШИБКА: " + r.stderr
+            self.link.write_text(run.text, encoding="utf-8")
+            return 0, "link: restarted\n"
+        from tests.unit._gw_unit_common import on_setup
+        from awgbot.infra import coreclient
+        on_setup(coreclient._caller.host, setup)
 
         class _P:
             def __init__(self, rc, out):
                 self.returncode, self.stdout, self.stderr = rc, out, b""
 
         def run(argv, **kw):
-            if len(argv) >= 3 and argv[1] == "--link-apply":
-                r = _script_check(argv[2], kw.get("env") or {})
-                self.runs.append(f"link-apply:{r.returncode}")
-                if r.returncode:
-                    return _P(1, ("ОШИБКА: " + r.stderr).encode())
-                self.link.write_text(Path(argv[2]).read_text(encoding="utf-8"), encoding="utf-8")
-                return _P(0, b"link: restarted\n")
             self.runs.append(" ".join(str(a) for a in argv[1:3]))
             return _P(0, b"")
         fake = types.SimpleNamespace(

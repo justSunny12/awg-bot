@@ -46,23 +46,25 @@ class CfgUplinkTxnMixin:
 
     @contextlib.contextmanager
     def _cfg_uplink_locks(self, flock_wait: float):
-        """Оба замка: агентский (_APPLY_LOCK) — без ожидания: его держит
-        транзакция env+link до четверти часа, и человек не должен смотреть на
-        «⏳ Применяю…» всё это время; замок обвязки — flock_wait секунд (0 —
-        одна попытка). Не взяли — _Busy."""
-        from awgbot.infra import gwguard
+        """Замок агента (_APPLY_LOCK) — без ожидания: его держит транзакция
+        env+link до четверти часа, и человек не должен смотреть на «⏳ Применяю…»
+        всё это время. Замок обвязки (flock, общий со скриптом) агент больше не
+        берёт — его держит core: на транзакцию аплинка (`uplink_begin` …
+        `uplink_finish`, ждёт `flock_wait` с) и на правку строк юнита (коротко);
+        занято — core отвечает «занята», здесь это _Busy."""
         if not base._APPLY_LOCK.acquire(blocking=False):
             raise _Busy("агент применяет другую конфигурацию шлюза")
         try:
-            try:
-                with gwguard.apply_lock(flock_wait):
-                    yield
-            except gwguard.GwGuardError as e:
-                if "занята" in str(e):
-                    raise _Busy(str(e)) from None
-                raise
+            self.__dict__["_uplink_flock_wait"] = float(flock_wait)
+            yield
         finally:
             base._APPLY_LOCK.release()
+
+    @staticmethod
+    def _busy_if_locked(e: Exception) -> None:
+        """Отказ core «занята» — _Busy, прочее — как есть."""
+        if "занята" in str(e):
+            raise _Busy(str(e)) from None
 
     # ── ключи признания ──────────────────────────────────────────────────────
 
@@ -77,7 +79,11 @@ class CfgUplinkTxnMixin:
         try:
             with self._cfg_uplink_locks(LOCK_WAIT_HUMAN):
                 self._cfg_uplink_recover_locked()
-                gwguard.unit_set_env(want)
+                try:
+                    gwguard.unit_set_env(want)
+                except gwguard.GwGuardError as e:
+                    self._busy_if_locked(e)
+                    raise
         except _Busy as e:
             return {"ok": False, "error": f"юнит не переписан ({e})", "busy": True}
         except (OSError, gwguard.GwGuardError) as e:
@@ -139,17 +145,25 @@ class CfgUplinkTxnMixin:
             self._cfg_write_private(txn, json.dumps({"iface": iface, "unit": unit_before, "at": time.time()},
                                                     ensure_ascii=False))
             self._cfg_write_private(nxt, wgconf.render(conf, "uplink"))
-            gwguard.unit_set_env({"GATEWAY_PUBKEY": value.get("pubkey", ""),
-                                  "GATEWAY_PREV_PUBKEY": value.get("prev_pubkey", "")})
-        except (OSError, wgconf.WgConfError, gwguard.GwGuardError) as e:
+        except (OSError, wgconf.WgConfError) as e:
             self._cfg_uplink_back(iface, txn, finish=False)
             return {"ok": False, "error": f"конфиг аплинка не записан ({e})", "state": "refused"}
-        ok, out = gwguard.uplink_apply(nxt, iface)
+        # начало транзакции у core: замок обвязки, ключи признания в юнит, `--uplink`; замок
+        # остаётся у core до uplink_finish — поэтому после удавшегося начала итог зовётся всегда
+        keys = {"GATEWAY_PUBKEY": value.get("pubkey", ""), "GATEWAY_PREV_PUBKEY": value.get("prev_pubkey", "")}
+        try:
+            ok, out = gwguard.uplink_begin(nxt, iface, keys, float(self.__dict__.get("_uplink_flock_wait", 0)))
+        except gwguard.GwGuardError as e:
+            self._cfg_uplink_back(iface, txn, finish=False, unit=False)   # ключи в юнит не писались — откатывать нечего
+            if "занята" in str(e):
+                return {"ok": False, "error": str(e), "state": "busy"}
+            return {"ok": False, "error": f"конфиг аплинка не записан ({e})", "state": "refused"}
         if not ok:
             reason = _reason(out)
-            # отказ до установки скрипт называет итогом «uplink: refused» — на диске ничего
+            # отказ до установки скрипт называет итогом «uplink: refused» — на диске ничего, но замок
+            # у core: итог (без копии — «unchanged») его отпускает
             refused = gwguard.uplink_applied_how(out) == "refused"
-            back_ok = self._cfg_uplink_back(iface, txn, finish=not refused)
+            back_ok = self._cfg_uplink_back(iface, txn, finish=True)
             log.warning("gateway: конфиг аплинка с сервера не применился: %s", reason)
             return {"ok": False, "error": reason, "back_why": self.__dict__.get("_uplink_back_why", ""),
                     "state": "refused" if refused else ("reverted" if back_ok else "revert_failed")}
@@ -168,10 +182,11 @@ class CfgUplinkTxnMixin:
         self.invalidate_static()
         return {"ok": True, "error": "", "state": "applied"}
 
-    def _cfg_uplink_back(self, iface: str, txn: str, finish: bool) -> bool:
+    def _cfg_uplink_back(self, iface: str, txn: str, finish: bool, unit: bool = True) -> bool:
         """Откат под замками: прежний конфиг (если скрипт успел поставить
-        новый), затем прежний юнит из журнала, файлы транзакции прочь. True —
-        прежнее на месте."""
+        новый), затем прежний юнит из журнала (`unit=False` — ключи в юнит ещё
+        не писались: начало транзакции отказало до них), файлы транзакции прочь.
+        True — прежнее на месте."""
         from awgbot.infra import gwguard
         ok = True
         self.__dict__["_uplink_back_why"] = ""
@@ -182,7 +197,7 @@ class CfgUplinkTxnMixin:
                 # настоящая причина — в итог для человека, а не только в журнал
                 self.__dict__["_uplink_back_why"] = _reason(out)
                 log.warning("gateway: прежний конфиг аплинка не вернулся: %s", _reason(out))
-        unit_before = jsonfile.read_dict(txn).get("unit")
+        unit_before = jsonfile.read_dict(txn).get("unit") if unit else None
         if unit_before:
             try:
                 gwguard.unit_restore(unit_before)
@@ -243,7 +258,11 @@ class CfgUplinkTxnMixin:
             return
         try:
             with self._cfg_uplink_locks(0):
-                gwguard.unit_set_env({"AWG_GW_UNIT_RUN": "1"})
+                try:
+                    gwguard.unit_set_env({"AWG_GW_UNIT_RUN": "1"})
+                except gwguard.GwGuardError as e:
+                    self._busy_if_locked(e)
+                    raise
         except (_Busy, OSError, gwguard.GwGuardError) as e:
             log.info("gateway: метка прогона юнита не поставлена: %s", e)
 

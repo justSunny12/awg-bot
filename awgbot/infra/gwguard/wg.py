@@ -10,7 +10,6 @@ import re
 from awgbot.common import config
 from awgbot.util import kvfile
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
-from .common import LINK_APPLY_TIMEOUT
 
 
 
@@ -195,51 +194,9 @@ def handshake_state(iface: str) -> tuple[str, int | None]:
     return "ok", max(0, int(time.time()) - best)
 
 
-def link_apply(path: str, timeout: int = LINK_APPLY_TIMEOUT, iface_nets=(), env_extra: dict | None = None) -> tuple[bool, str]:
-    """Поставить конфиг линка из файла режимом обвязки `--link-apply`: скрипт
-    сам проверяет его белым списком и правилом AllowedIPs (второй рубеж), а
-    дальше — syncconf без перезапуска или down/up. (ok, вывод): в выводе строка
-    `link: unchanged|syncconf|restarted`."""
-    env = pkg._setup_env()
-    env["IFACE_NETS"] = " ".join(str(n) for n in iface_nets)   # подсети интерфейсов — те же, что сверял агент
-    env.update(env_extra or {})                                 # сопряжение: юнита нет — значения из конфига
-    try:
-        proc = pkg.subprocess.run([pkg.SETUP_SCRIPT, "--link-apply", path], capture_output=True, timeout=timeout, env=env)
-    except FileNotFoundError:
-        return False, "отсутствует скрипт обвязки — «🚑 Восстановить»"
-    except pkg.subprocess.TimeoutExpired:
-        return False, f"скрипт обвязки не ответил за {timeout} с"
-    except (OSError, pkg.subprocess.SubprocessError) as e:
-        return False, str(e)
-    out = (proc.stdout + proc.stderr).decode(errors="replace").strip()
-    return proc.returncode == 0, out
-
-
 def link_applied_how(out: str) -> str:
     """Что сделал --link-apply по его выводу: unchanged | syncconf | restarted | пусто."""
     for line in reversed(out.splitlines()):
         if line.startswith("link: "):
             return line[6:].strip()
     return ""
-
-
-def _setup_env() -> dict:
-    """Окружение для режимов скрипта обвязки, которые агент зовёт напрямую.
-    Скрипт читает значения из окружения — его обычно даёт юнит обвязки; здесь
-    оно собирается из строк того же юнита: к этому моменту транзакция уже
-    переписала их под документ, и проверки скрипта сверяют ровно то, с чем
-    стартует обвязка."""
-    import os
-    env = dict(os.environ)
-    for key in ("CLIENT_SUBNET", "LINK_IF", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER",
-                "PEER_LAN_NETS", "LINK_CHANNEL_PORT", "GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY",
-                "TG_MARK", "UPLINK_TABLE"):
-        val = pkg.unit_env(key)
-        if val or key not in env:
-            env[key] = val
-    env["LINK_IF"] = env.get("LINK_IF") or config.GW_LINK_IF
-    env.setdefault("HOST_CONF_DIR", config.GW_CONF_DIR)
-    for key in ("TG_MARK", "UPLINK_TABLE"):
-        if not env.get(key):
-            env.pop(key, None)                     # пусто — пусть скрипт возьмёт своё умолчание
-    return env

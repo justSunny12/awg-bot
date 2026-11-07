@@ -183,7 +183,7 @@ def core_over(host, root=None, *, awg_dir=None, scripts=None):
     from pathlib import Path
     desired = Desired(Path(root))
     desired.open()
-    kw = {}
+    kw = {"gw_lock": str(Path(root) / "awg-gw-apply.lock")}   # замок обвязки шлюза — в каталоге теста, не /run
     if awg_dir is not None:
         kw["awg_dir"] = awg_dir
     if scripts is not None:

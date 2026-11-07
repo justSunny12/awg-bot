@@ -19,7 +19,7 @@ from awgbot.core.os.host import Done
 from awgbot.core.unit import ops as unit_ops
 from awgbot.infra import gwguard, systemd
 from awgbot.util import gwlink
-from tests.corekit import File
+from tests.corekit import SCRIPTS, File
 
 UNIT_TEXT = """[Unit]
 Description=awg-bot: линк до сервера AWG и изоляция пользователей (шлюз)
@@ -54,6 +54,51 @@ UNIT_FILE = f"{unit_ops.UNIT_DIR}/{GW_UNIT}"          # юнит обвязки 
 SD_SHOW = ("systemctl", "show", GW_UNIT)
 SD_RESTART = ("systemctl", "restart", GW_UNIT)
 SD_RELOAD = ("systemctl", "daemon-reload")
+
+
+SETUP = SCRIPTS + "routing-gw-setup.sh"               # скрипт обвязки шлюза: его запускает core из каталога поставки
+
+
+class SetupRun:
+    """Прогон скрипта обвязки у core, каким его видит подставной хост: режим
+    (`--link-apply`, `--uplink`, …), argv целиком, окружение ровно то, что
+    передал core, и текст конфига из временного файла core в момент прогона
+    (`None` — режим без файла или файла нет)."""
+
+    def __init__(self, argv, env, text):
+        self.argv = list(argv)
+        self.mode = self.argv[1] if len(self.argv) > 1 else ""
+        self.path = self.argv[2] if len(self.argv) > 2 else ""
+        self.env = dict(env)
+        self.text = text
+
+
+def on_setup(host, fn):
+    """Отвечать на скрипт обвязки у core функцией `fn(run: SetupRun) -> (код, вывод)`.
+
+    Файл конфига core кладёт во временный файл своего каталога состояния и
+    убирает после прогона — текст читается здесь, пока прогон идёт; окружение
+    — из журнала хоста (шаг запуска записан до ответа)."""
+    def answer(argv, stdin):
+        env = host.events[-1].env
+        text = None
+        if len(argv) > 2 and argv[2] in host.files:
+            text = host.files[argv[2]].data.decode("utf-8")
+        rc, out = fn(SetupRun(argv, env, text))
+        return Done(rc, out.decode("utf-8", "replace") if isinstance(out, bytes) else out, "")
+    host.on((SETUP,), answer)
+
+
+def gw_lock(local):
+    """Замок обвязки шлюза у core в том же процессе (`ApplyLock`). Его часы
+    переводятся на `time.monotonic` по имени: тест, подменивший часы (`_Clock`),
+    ждёт замок подставным временем — иначе ожидание шло бы настоящими
+    секундами при мгновенном `sleep`."""
+    import time
+    op = local.core.dispatcher.ops["link.gw_uplink_begin"]
+    lock = op.fn.__self__._gw._lock
+    lock._clock = lambda: time.monotonic()
+    return lock
 
 
 def _cp(rc=0, out=b"", err=b""):

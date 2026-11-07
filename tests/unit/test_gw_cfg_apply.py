@@ -14,9 +14,10 @@
 Хост подменён классом `_Host` поверх `_Unit` из теста настроек канала: юнит
 обвязки — файл подставного хоста core, `systemctl show / restart /
 daemon-reload` юнита — ответы того же хоста (агент зовёт core); скрипт
-обвязки (`--link-apply`), `awg show … latest-handshakes` и `ip -j` —
-подставные команды агента, которые записывают вызовы. Весь код агента,
-`gwguard` и модуля `unit` core — боевой:
+обвязки (`--link-apply`) тоже запускает core — ответ того же хоста, который
+читает временный файл core в момент прогона; `awg show … latest-handshakes`
+и `ip -j` — подставные команды агента, которые записывают вызовы. Весь код
+агента, `gwguard` и модулей `unit` и `link` core — боевой:
 проверяется, что оказалось в юните и в конфиге линка, сколько раз
 перевыставляли обвязку и что ушло серверу и человеку.
 """
@@ -24,7 +25,6 @@ from __future__ import annotations
 
 import shutil
 import time
-from pathlib import Path
 
 import pytest
 
@@ -35,7 +35,7 @@ from awgbot.domain.gateway.cfg import txn
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from awgbot.util import wgconf
-from tests.unit._gw_unit_common import UNIT_TEXT, _cp, _Unit
+from tests.unit._gw_unit_common import SETUP, UNIT_TEXT, _cp, _Unit, on_setup
 from tests.unit.test_wgconf_allowed import LINK
 
 pytestmark = pytest.mark.unit
@@ -94,26 +94,48 @@ class _Host(_Unit):
         self.etc_seen: list[dict] = []                  # каталог транзакции в момент каждого --link-apply: имя → (текст, права)
         self.handshake = int(time.time())
         self.events: list[str] = []                     # последовательность действий на хосте
+        self.link_env: list[dict] = []                  # окружение каждого --link-apply, как его собрал core
+        on_setup(self.host, self._setup)
 
     def _sd_restart(self, argv, stdin):
         self.events.append("reassert")
         return super()._sd_restart(argv, stdin)
 
+    def agent_name(self, text: str) -> str:
+        """Какой файл транзакции агента подан скрипту: core получает конфиг
+        строками и кладёт свой временный файл, поэтому имя файла агента
+        узнаётся по содержимому (тот же конфиг — то же каноническое начертание)."""
+        def canon(t):
+            try:
+                return wgconf.canonical(wgconf.parse(t), "link")
+            except wgconf.WgConfError:
+                return None
+        want = canon(text)
+        if self.etc.is_dir():
+            for f in sorted(self.etc.iterdir()):
+                if f.is_file() and canon(f.read_text(encoding="utf-8")) == want:
+                    return f.name
+        return "?"
+
+    def _setup(self, run):
+        if run.mode != "--link-apply":
+            return 0, ""
+        assert run.text is not None, f"core позвал --link-apply без файла конфига: {run.argv}"
+        self.calls.append(run.argv)
+        self.link_env.append(run.env)
+        name = self.agent_name(run.text)
+        self.link_runs.append((name, run.text))
+        self.etc_seen.append({f.name: (f.read_text(encoding="utf-8"), f.stat().st_mode)
+                              for f in self.etc.iterdir() if f.is_file()})
+        self.events.append(f"link:{name}")
+        if self.link_rc:
+            return self.link_rc, "ОШИБКА: конфиг линка не прошёл проверку — не установлен\n"
+        how = "unchanged" if run.text == self.link.read_text(encoding="utf-8") else self.how
+        self.link.write_text(run.text, encoding="utf-8")
+        return 0, f"── Конфиг линка из упр. канала\nlink: {how}\n"
+
     def _run(self, argv, **kw):
         argv = list(argv)
-        if len(argv) >= 3 and argv[1] == "--link-apply":
-            self.calls.append(argv)
-            src = Path(argv[2])
-            text = src.read_text(encoding="utf-8")
-            self.link_runs.append((src.name, text))
-            self.etc_seen.append({f.name: (f.read_text(encoding="utf-8"), f.stat().st_mode)
-                                  for f in self.etc.iterdir() if f.is_file()})
-            self.events.append(f"link:{src.name}")
-            if self.link_rc:
-                return _cp(self.link_rc, b"", "ОШИБКА: конфиг линка не прошёл проверку — не установлен\n".encode())
-            how = "unchanged" if text == self.link.read_text(encoding="utf-8") else self.how
-            self.link.write_text(text, encoding="utf-8")
-            return _cp(0, f"── Конфиг линка из упр. канала\nlink: {how}\n".encode())
         if argv[:2] == ["awg", "show"] and argv[-1] == "latest-handshakes":
             self.calls.append(argv)
             return _cp(0, f"DUMMYPUB=\t{self.handshake}\n".encode())
@@ -485,3 +507,26 @@ def test_link_next_is_rendered_canonically(svc, host):
     text = host.etc_seen[0]["link.next"][0]
     assert text.startswith("# awg-bot: контракт линка 1\n")
     assert text == wgconf.render(wgconf.parse(LINK_NEW_KA), "link", stamp="1")
+
+
+# ── скрипт линка у core ──────────────────────────────────────────────────────
+
+def test_the_link_conf_reaches_the_script_through_core_with_the_interface_subnets(svc, host, monkeypatch):
+    """Конфиг линка ставит скрипт обвязки, которого запускает core
+    (`--link-apply <свой временный файл>`): подсети интерфейсов шлюза — те же,
+    что сверял агент (`IFACE_NETS`), прочее окружение — из строк юнита
+    обвязки; временного файла с ключом линка после прогона нет. Иначе второй
+    рубеж сверял бы AllowedIPs не с тем, что видел агент, а ключ линка лежал
+    бы в каталоге core."""
+    monkeypatch.setattr(gwguard, "lan_nets", lambda iface="": ["192.168.68.0/24"])
+    res = svc.apply_cfg(_doc(link=LINK_NEW_KA))
+    assert "link" in res["ack"]["applied"], res["ack"]
+    runs = [e for e in host.host.events if e.kind == "run" and e.argv[:1] == (SETUP,)]
+    assert [e.argv[1] for e in runs] == ["--link-apply"], [e.argv for e in runs]
+    env = runs[0].env
+    assert env["IFACE_NETS"] == "192.168.68.0/24", env
+    assert (env["CLIENT_SUBNET"], env["LINK_CHANNEL_PORT"], env["LAN_SUBNETS"]) == (
+        "10.8.1.0/24", "8787", "192.168.68.0/24"), env
+    assert "PEER_LAN_NETS" not in env, "пустая строка юнита ушла в окружение скрипта"
+    assert runs[0].argv[2] not in host.host.files, "временный файл конфига линка остался у core"
+    assert host.link_applies == ["link.next"]

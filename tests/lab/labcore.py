@@ -43,7 +43,8 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
     from awgbot.infra import nftguard
     nftguard.RULES_FILE = str(root / "guard.nft")
     core = server.build(_LabHost(scripts=()), desired, awg_dir=config.AWG_DIR, state=root,
-                        fw_rules=nftguard.RULES_FILE, fw_conf=str(root / "nftables.conf"))
+                        fw_rules=nftguard.RULES_FILE, fw_conf=str(root / "nftables.conf"),
+                        gw_lock=str(root / "awg-gw-apply.lock"))
     try:
         core.restore()
     except Exception as e:                                   # noqa: BLE001 — как у процесса core: вернёт такт

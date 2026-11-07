@@ -7,6 +7,7 @@ from typing import Annotated
 from awgbot.proto.types import Max
 
 UNIT_LINES = 16                          # строк окружения юнита одной правкой
+GW_UNIT = "awg-link-gw.service"          # юнит обвязки шлюза: единственный, чьи строки правятся
 UnitName = Annotated[str, Max(64)]       # имя юнита — из реестра core
 EnvKey = Annotated[str, Max(48)]
 EnvValue = Annotated[str, Max(1024)]

@@ -111,13 +111,15 @@ def _script_check(path: str, env: dict) -> subprocess.CompletedProcess:
 
 
 @pytest.fixture()
-def joined(svc, tmp_path, monkeypatch):
+def joined(svc, tmp_path, monkeypatch, core_inproc):
     """Шлюз в сопряжении: код подтверждён (join.json accepted), стоит конфиг
-    линка по токену, юнита обвязки нет; --link-apply — настоящая проверка
-    скрипта с переданным окружением, при успехе файл встаёт на место."""
+    линка по токену, юнита обвязки нет; --link-apply запускает core — ответ
+    его подставного хоста гонит настоящую проверку скрипта с окружением,
+    которое собрал core, и при успехе ставит файл на место."""
     import base64
     from awgbot.common import config
     from awgbot.infra import gwguard, systemd
+    from tests.unit._gw_unit_common import on_setup
     from tools import join as tjoin
     gpriv, _ = keypair()
     _, vpub = keypair()
@@ -132,19 +134,25 @@ def joined(svc, tmp_path, monkeypatch):
     jfile.write_text(json.dumps({"id": "0123456789abcdef", "slot": 1, "state": "accepted"}), encoding="utf-8")
     monkeypatch.setattr(svc, "_join_file", str(jfile))
     runs = []
+    seen = tmp_path / "core-link.conf"                                # что core подал скрипту — файлом для sh
+
+    def setup(run):
+        if run.mode != "--link-apply":
+            return 0, ""
+        seen.write_text(run.text, encoding="utf-8")
+        r = _script_check(str(seen), run.env)
+        runs.append((run.path, r.returncode, r.stderr))
+        if r.returncode == 0:
+            link.write_text(run.text, encoding="utf-8")
+            return 0, "link: restarted\n"
+        return 1, "ОШИБКА: " + r.stderr
+    on_setup(core_inproc.host, setup)
 
     class _P:
         def __init__(self, rc, out):
             self.returncode, self.stdout, self.stderr = rc, out, b""
 
     def run(argv, **kw):
-        if len(argv) >= 3 and argv[1] == "--link-apply":
-            r = _script_check(argv[2], kw.get("env") or {})
-            runs.append((argv[2], r.returncode, r.stderr))
-            if r.returncode == 0:
-                link.write_text(Path(argv[2]).read_text(encoding="utf-8"), encoding="utf-8")
-                return _P(0, b"link: restarted\n")
-            return _P(1, ("ОШИБКА: " + r.stderr).encode())
         return _P(0, b"")
     fake = __import__("types").SimpleNamespace(
         run=run, TimeoutExpired=subprocess.TimeoutExpired, SubprocessError=subprocess.SubprocessError)
@@ -152,6 +160,7 @@ def joined(svc, tmp_path, monkeypatch):
     monkeypatch.setattr(systemd, "subprocess", fake)        # systemctl юнита обвязки — через infra/systemd
     svc.runs = runs
     svc.link = link
+    svc.core = core_inproc
     return svc
 
 
@@ -209,16 +218,17 @@ def test_the_env_comes_from_the_conf_only_while_pairing(joined, monkeypatch):
     assert seen[-1] == {}
 
 
-def test_the_full_apply_after_pairing_gets_the_client_subnet(joined, monkeypatch):
-    """Полная обвязка после сопряжения (--apply) — подсеть пользователей и соседи
-    из конфига линка на постоянных ключах, а не /30 и не умолчание."""
+def test_the_full_apply_after_pairing_gets_the_client_subnet(joined):
+    """Полная обвязка после сопряжения (--apply у core) — подсеть пользователей и
+    соседи из конфига линка на постоянных ключах, а не /30 и не умолчание."""
     from awgbot.infra import gwguard
-    from awgbot.infra.gwguard import join as gj
+    from tests.unit._gw_unit_common import SETUP
     joined.link.write_text(_server_next("10.241.0.0/16"), encoding="utf-8")
-    got = {}
-    monkeypatch.setattr(gj, "_run", lambda script, args, env, timeout: (got.update(env), (True, ""))[1])
     gwguard.join_finish(8787)
-    assert got["CLIENT_SUBNET"] == "10.8.1.0/24" and got["PEER_LAN_NETS"] == "10.241.0.0/16"
+    runs = [e for e in joined.core.host.events if e.kind == "run" and e.argv[:2] == (SETUP, "--apply")]
+    assert len(runs) == 1, joined.core.host.commands()
+    got = runs[0].env
+    assert got["CLIENT_SUBNET"] == "10.8.1.0/24" and got["PEER_LAN_NETS"] == "10.241.0.0/16", got
     assert "LINK_CHECK_KIND" not in got
 
 

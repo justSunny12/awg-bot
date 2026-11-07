@@ -15,17 +15,19 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from awgbot.common import timeouts
 from awgbot.core.os.host import Host, tail
-from awgbot.core.unit.model import UnitEnvLine, UnitEnvPut, UnitState
+from awgbot.core.unit.model import GW_UNIT, UnitEnvLine, UnitEnvPut, UnitState
 from awgbot.proto.errors import ApiError, invalid
+
+if TYPE_CHECKING:
+    from awgbot.core.os.applylock import ApplyLock
 
 log = logging.getLogger("awgbot.core")
 
 UNIT_DIR: Final = "/etc/systemd/system"
-GW_UNIT: Final = "awg-link-gw.service"             # юнит обвязки шлюза: его строки правит агент
 UNITS: Final = frozenset({GW_UNIT, "awg-bot-routing.service", "awgbot-admin-dns.service", "awg-pair.service",
                           "awg-rsv-gw.service", "nftables.service", "dnsmasq.service"})
 _KEY: Final = re.compile(r"[A-Z][A-Z0-9_]{0,47}")
@@ -34,6 +36,7 @@ _PUBKEY: Final = re.compile(r"(?:[A-Za-z0-9+/]{43}=)?")
 _PLAIN: Final = re.compile(r"[0-9./ ]*")
 SHOW_S: Final = timeouts.LOCAL_READ - 1.0
 RELOAD_S: Final = 30.0
+LOCK_WAIT_S: Final = 5.0                           # правка строк ждёт замок обвязки не дольше: занято — `busy`
 RESTART_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4   # прогон скрипта обвязки — до 90 с, меньше класса операции
 READ_MAX: Final = 256 << 10
 
@@ -76,9 +79,13 @@ def rewrite(text: str, lines: tuple[UnitEnvLine, ...]) -> str:
 
 
 class Units:
-    def __init__(self, host: Host, *, unit_dir: str = UNIT_DIR) -> None:
+    def __init__(self, host: Host, *, unit_dir: str = UNIT_DIR, lock: "ApplyLock | None" = None) -> None:
+        """`lock` — замок обвязки шлюза: правка строк её юнита идёт под ним
+        (прогон юнита иначе мог бы прочитать юнит до правки и записать после неё
+        прежние строки); идущая транзакция аплинка его уже держит."""
         self._host: Final = host
         self._dir: Final = unit_dir
+        self._lock: Final = lock
 
     def state(self, name: str) -> UnitState:
         _unit(name)
@@ -114,6 +121,12 @@ class Units:
             pat = _PUBKEY if line.key in _PUBKEY_KEYS else _PLAIN
             if line.present and pat.fullmatch(line.value) is None:
                 raise invalid(f"lines.{line.key}", "shape")
+        if self._lock is None:
+            return self._env_put(name, lines)
+        with self._lock.brief(LOCK_WAIT_S):
+            return self._env_put(name, lines)
+
+    def _env_put(self, name: str, lines: tuple[UnitEnvLine, ...]) -> UnitEnvPut:
         text = self._read(name)
         if text is None:
             raise invalid("unit", "absent")

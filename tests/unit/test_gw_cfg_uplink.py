@@ -17,12 +17,13 @@ gwcfg_uplink, gwcfg_old_uplink, gwcfg_ack_take, отпечаток в карто
 
 Хост — `_Host` из теста документа (юнит, конфиг линка, /etc/awg-gw) плюс
 аплинк: конфиг awg0 во временном каталоге и скрипт обвязки в режимах
---uplink / --uplink-commit / --uplink-revert, который ведёт себя как
-настоящий (копия прежнего — `awg0.conf.before`, ставит файл со строками
-политики, возвращает прежний байт в байт). Хендшейк аплинка — по
-`uplink_age` (секунды; None — пир не отвечал ни разу; "absent" — интерфейса
-нет; "unknown" — `awg show` не ответил). Замок обвязки — настоящий flock на
-файле во временном каталоге. Ключи — настоящие X25519 на лету.
+--uplink / --uplink-commit / --uplink-revert — ответ подставного хоста core
+(скрипт запускает core), который ведёт себя как настоящий (копия прежнего —
+`awg0.conf.before`, ставит файл со строками политики, возвращает прежний байт
+в байт). Хендшейк аплинка — по `uplink_age` (секунды; None — пир не отвечал
+ни разу; "absent" — интерфейса нет; "unknown" — `awg show` не ответил). Замок
+обвязки — настоящий flock core (`ApplyLock`) на файле в каталоге core теста;
+его часы — подставные часы теста. Ключи — настоящие X25519 на лету.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ import json
 import os
 import re
 import time
+from pathlib import Path
 
 import pytest
 
@@ -43,6 +45,7 @@ from awgbot.domain.gateway.cfg import uplinktxn as txnmod
 from awgbot.infra import gwguard
 from awgbot.util import wgconf
 from tests.unit import test_gw_cfg_apply as _apply
+from tests.unit._gw_unit_common import gw_lock
 from tests.unit.test_gw_cfg_apply import _Clock, _doc
 from tests.unit.test_gwlink_rekey import keypair
 
@@ -96,11 +99,11 @@ class _Host(_apply._Host):
     def __init__(self, tmp_path, monkeypatch):
         super().__init__(tmp_path, monkeypatch)
         self.conf_dir = tmp_path / "amneziawg"; self.conf_dir.mkdir()
-        self.lock = tmp_path / "awg-gw-apply.lock"
+        # замок обвязки держит core: тот же файл, что берёт его ApplyLock
+        self.lock = Path(gw_lock(self.core)._path)
         monkeypatch.setattr(config, "GW_CONF_DIR", str(self.conf_dir))
         monkeypatch.setattr(config, "GW_UPLINK_IF", "awg0")
         monkeypatch.setattr(gwguard, "STATUS_FILE", str(tmp_path / "gateway.status"))
-        monkeypatch.setattr(gwguard, "APPLY_LOCK_PATH", str(self.lock))
         self.dev_priv, self.dev_pub = keypair()
         _, self.srv_pub = keypair()
         self.server_text = uplink_conf(self.dev_priv, self.srv_pub)
@@ -118,10 +121,11 @@ class _Host(_apply._Host):
         self.refuse = False
         self.uplink_rc = 0
         self.revert_rc = 0
-        self.uplink_runs: list[tuple[str, str, str]] = []    # (имя файла, текст, UPLINK_IF)
+        self.uplink_runs: list[tuple[str, str, str]] = []    # (файл агента, текст, UPLINK_IF)
         self.finishes: list[str] = []
         self.held: list[bool] = []
         self.lock_env: list[str] = []
+        self.keys_at_uplink: list[tuple[str, str]] = []      # ключи признания в юните в момент --uplink
 
     def _lock_is_held(self) -> bool:
         fd = os.open(str(self.lock), os.O_WRONLY | os.O_CREAT, 0o600)
@@ -133,46 +137,66 @@ class _Host(_apply._Host):
             os.close(fd)
         return False
 
-    def _script(self, argv, kw):
-        self.calls.append(argv)
+    def _script(self, run):
+        self.calls.append(run.argv)
         self.held.append(self._lock_is_held())
-        self.lock_env.append((kw.get("env") or {}).get("AWG_GW_LOCK_HELD", ""))
+        self.lock_env.append(run.env.get("AWG_GW_LOCK_HELD", ""))
 
-    def _run(self, argv, **kw):
-        argv = list(argv)
-        if len(argv) >= 3 and argv[1] == "--uplink":
-            self._script(argv, kw)
-            src = argv[2]
-            text = open(src, encoding="utf-8").read()
-            self.uplink_runs.append((src.rsplit("/", 1)[-1], text, (kw.get("env") or {}).get("UPLINK_IF", "")))
+    def agent_name(self, text: str) -> str:
+        """Какой файл агента подан скрипту: core получает конфиг строками и
+        кладёт свой временный файл — имя файла агента узнаётся по содержимому."""
+        def canon(t):
+            try:
+                return wgconf.canonical(wgconf.parse(t), "uplink")
+            except wgconf.WgConfError:
+                return None
+        files = sorted(f for f in self.etc.iterdir() if f.is_file()) if self.etc.is_dir() else []
+        for f in files:                                   # сначала байт в байт (uplink.next), потом по смыслу
+            if f.read_text(encoding="utf-8") == text:
+                return f.name
+        want = canon(text)
+        for f in files:
+            if canon(f.read_text(encoding="utf-8")) == want:
+                return f.name
+        return "?"
+
+    def _setup(self, run):
+        if run.mode == "--uplink":
+            self._script(run)
+            assert run.text is not None, f"core позвал --uplink без файла конфига: {run.argv}"
+            self.uplink_runs.append((self.agent_name(run.text), run.text, run.env.get("UPLINK_IF", "")))
+            self.keys_at_uplink.append(self.unit_keys())
             if self.refuse:
                 # как настоящий: причина строкой ОШИБКА, итог — «uplink: refused» последней строкой
-                return _apply._cp(1, ("  ОШИБКА: в конфиге аплинка нет Table = off — не установлен\n"
-                                      "uplink: refused\n").encode())
+                return 1, "  ОШИБКА: в конфиге аплинка нет Table = off — не установлен\nuplink: refused\n"
             if self.uplink_rc:
-                return _apply._cp(1, "  ОШИБКА: аплинк с новым конфигом не поднялся — откатываю на прежний\n".encode())
-            new = rendered(text)
+                return 1, "  ОШИБКА: аплинк с новым конфигом не поднялся — откатываю на прежний\n"
+            new = rendered(run.text)
             if self.uplink.read_text(encoding="utf-8") == new:
-                return _apply._cp(0, "uplink: unchanged\n".encode())
+                return 0, "uplink: unchanged\n"
             self.before.write_bytes(self.uplink.read_bytes())
             self.uplink.write_text(new, encoding="utf-8")
             self.uplink_age = 1 if self.comes_up else None
-            return _apply._cp(0, "uplink: installed\n".encode())
-        if len(argv) >= 2 and argv[1] in ("--uplink-commit", "--uplink-revert"):
-            self._script(argv, kw)
-            if argv[1] == "--uplink-commit":
+            return 0, "uplink: installed\n"
+        if run.mode in ("--uplink-commit", "--uplink-revert"):
+            self._script(run)
+            if run.mode == "--uplink-commit":
                 self.finishes.append("commit")
                 self.before.unlink(missing_ok=True)
-                return _apply._cp(0, "uplink: committed\n".encode())
+                return 0, "uplink: committed\n"
             self.finishes.append("revert")
             if not self.before.exists():
-                return _apply._cp(0, "uplink: unchanged\n".encode())
+                return 0, "uplink: unchanged\n"
             self.uplink.write_bytes(self.before.read_bytes())
             self.before.unlink()
             if self.revert_rc:
-                return _apply._cp(1, "ОШИБКА: аплинк на прежнем конфиге не поднялся\n".encode())
+                return 1, "ОШИБКА: аплинк на прежнем конфиге не поднялся\n"
             self.uplink_age = 5
-            return _apply._cp(0, "uplink: reverted\n".encode())
+            return 0, "uplink: reverted\n"
+        return super()._setup(run)
+
+    def _run(self, argv, **kw):
+        argv = list(argv)
         if argv[:3] == ["awg", "show", "awg0"] and argv[-1] == "latest-handshakes":
             self.calls.append(argv)
             if self.uplink_age in ("absent", "unknown"):
@@ -382,6 +406,8 @@ def test_accepting_installs_the_uplink_and_the_keys_together(svc, host, monkeypa
     assert host.uplink.read_text(encoding="utf-8") == _installed_as(host, _moved(host))
     assert not host.before.exists(), "копия прежнего аплинка осталась после удачной пробы"
     assert host.unit_keys() == (host.dev_pub, prev)
+    assert host.keys_at_uplink == [(host.dev_pub, prev)], (
+        f"ключи признания встали в юнит не до --uplink: {host.keys_at_uplink}")
     assert svc.cfg_questions() == [] and svc.cfg_wait() == {} and svc.cfg_pending() == {}
     assert host.txn_files() == [], "файлы транзакции с ключом устройства остались"
 
@@ -448,18 +474,23 @@ def test_a_unit_that_fails_to_start_is_reverted_by_the_script_itself(svc, host, 
     assert host.unit_as_before() and host.uplink.read_bytes() == host.uplink_bytes
 
 
-def test_a_script_check_refusal_touches_nothing_and_is_not_a_revert(svc, host, monkeypatch):
+def test_a_script_check_refusal_touches_nothing_and_releases_the_lock(svc, host, monkeypatch):
     """Скрипт отверг конфиг проверкой (итог «uplink: refused»): на диске
-    ничего не менялось — итог refused, возвращать нечего (--uplink-revert не
-    зовётся), юнит — прежним; причина человеку и серверу — строка ОШИБКА, а
-    не служебный итог."""
+    ничего не менялось — итог refused, а не «вернул прежний»; юнит — прежним;
+    причина человеку и серверу — строка ОШИБКА, а не служебный итог. Замок
+    обвязки после начала транзакции у core, поэтому итог (`--uplink-revert`)
+    зовётся и здесь — копии нет, скрипт отвечает «unchanged» и ничего не
+    ставит, а замок отпущен: иначе следующий прогон обвязки ждал бы его до
+    предельного срока."""
     _Clock(monkeypatch)
     svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
     host.refuse = True
     ans = svc.cfg_answer("uplink", True)
     assert ans["note"]["how"] == "refused", ans
     assert "нет Table = off" in ans["failed"], f"причина отказа потеряна: {ans['failed']!r}"
-    assert host.finishes == [], "звали откат там, где скрипт ничего не ставил"
+    assert host.finishes == ["revert"] and not host.before.exists(), (
+        "итог транзакции после отказа скрипта не позван — замок обвязки остался бы у core")
+    assert host._lock_is_held() is False, "замок обвязки остался взятым после отказа скрипта"
     assert host.unit_as_before() and host.uplink.read_bytes() == host.uplink_bytes
     assert host.txn_files() == []
 
@@ -530,15 +561,15 @@ def test_a_restart_in_the_middle_of_the_transaction_puts_the_old_uplink_back(svc
     _Clock(monkeypatch)
     _, prev = keypair()
     svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=prev)))
-    real = gwguard.uplink_apply
+    real = gwguard.uplink_begin
 
     def install_then_die(path, iface, *a, **kw):
-        real(path, iface, *a, **kw)
+        real(path, iface, *a, **kw)                      # core поставил конфиг и держит замок обвязки
         raise _Killed()
-    monkeypatch.setattr(gwguard, "uplink_apply", install_then_die)
+    monkeypatch.setattr(gwguard, "uplink_begin", install_then_die)
     with pytest.raises(_Killed):
         svc.cfg_answer("uplink", True)
-    monkeypatch.setattr(gwguard, "uplink_apply", real)
+    monkeypatch.setattr(gwguard, "uplink_begin", real)
     assert host.unit_keys() == (host.dev_pub, prev) and (host.etc / "uplink.txn").exists(), "сценарий не тот"
     journal = json.loads((host.etc / "uplink.txn").read_text(encoding="utf-8"))
     assert journal["unit"] == {"GATEWAY_PUBKEY": host.dev_pub, "GATEWAY_PREV_PUBKEY": ""}, \
@@ -551,6 +582,9 @@ def test_a_restart_in_the_middle_of_the_transaction_puts_the_old_uplink_back(svc
     assert sorted(n for n in ("uplink.next", "uplink.txn") if (host.etc / n).exists()) == []
     assert fresh.cfg_uplink_tick()["notes"] == [], "о прерванной транзакции сказано дважды"
     assert fresh.cfg_questions() == ["uplink"], "вопрос пропал — человеку не на что ответить снова"
+    # замок, оставшийся у core от начала транзакции, откат отпустил — следующий прогон обвязки его возьмёт
+    assert host.finishes == ["revert"] and host.held == [True, True], (host.finishes, host.held)
+    assert host._lock_is_held() is False, "замок обвязки остался у core после отката прерванной транзакции"
 
 
 def test_a_journal_of_the_previous_release_with_the_unit_text_is_not_put_over_the_unit(svc, host, monkeypatch):
@@ -590,7 +624,7 @@ def test_a_stale_copy_of_an_older_uplink_is_not_put_back_by_the_next_interrupted
 
     def die(path, iface, *a, **kw):
         raise _Killed()
-    monkeypatch.setattr(gwguard, "uplink_apply", die)
+    monkeypatch.setattr(gwguard, "uplink_begin", die)
     with pytest.raises(_Killed):
         svc.cfg_answer("uplink", True)
     assert (host.etc / "uplink.txn").exists(), "сценарий не тот"
@@ -598,6 +632,9 @@ def test_a_stale_copy_of_an_older_uplink_is_not_put_back_by_the_next_interrupted
     fresh = GatewayServices(svc.db)
     fresh.cfg_uplink_tick()
     assert host.uplink.read_bytes() == host.uplink_bytes, "откат поставил древнюю копию поверх стоящего конфига"
+    # начала у core не было (агент умер до него): откат по журналу идёт под коротким замком
+    assert host.finishes == ["revert"] and host.held == [True], (host.finishes, host.held)
+    assert host._lock_is_held() is False, "короткий замок отката остался взятым"
 
 
 def test_a_stale_copy_is_dropped_and_the_transaction_goes_on(svc, host, monkeypatch):
@@ -625,15 +662,15 @@ def test_a_document_after_an_interrupted_transaction_is_compared_with_the_restor
     _Clock(monkeypatch)
     value = _value(host, text=_moved(host))
     svc.apply_cfg(_doc(uplink=value))
-    real = gwguard.uplink_apply
+    real = gwguard.uplink_begin
 
     def install_then_die(path, iface, *a, **kw):
-        real(path, iface, *a, **kw)
+        real(path, iface, *a, **kw)                      # core поставил конфиг и держит замок обвязки
         raise _Killed()
-    monkeypatch.setattr(gwguard, "uplink_apply", install_then_die)
+    monkeypatch.setattr(gwguard, "uplink_begin", install_then_die)
     with pytest.raises(_Killed):
         svc.cfg_answer("uplink", True)
-    monkeypatch.setattr(gwguard, "uplink_apply", real)
+    monkeypatch.setattr(gwguard, "uplink_begin", real)
     fresh = GatewayServices(svc.db)
     res = fresh.apply_cfg(_doc(uplink=value))
     assert RECOVERED in res["note"], res["note"]
