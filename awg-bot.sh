@@ -253,7 +253,8 @@
 #                          окружением AWG_JOIN_TOKEN (установщик, обновление с
 #                          подключением); tools.join получает его только
 #                          окружением, не в argv. Линк по токену и карантин
-#                          (routing-gw-setup.sh --join), файл сопряжения
+#                          (routing-gw-setup.sh --join — запускает core, ему
+#                          нужен работающий awg-core), файл сопряжения
 #                          /etc/awg-gw/join.json, перезапуск агента в режиме
 #                          сопряжения, ход и код — из /run/awg-bot/join.status.
 #                          --status — код и ход ещё раз. На сервере AWG — отказ
@@ -738,6 +739,10 @@ core_stop() {  # core — стоп: под ним сейчас сменится 
     systemctl stop "$CORE_SERVICE" 2>/dev/null || true
 }
 
+core_start() {  # core — запуск до инструмента, которому нужны руки на хосте (сопряжение шлюза: бот ещё не запускался)
+    systemctl start "$CORE_SERVICE" 2>/dev/null || die "сервис $CORE_SERVICE не запустился: journalctl -u $CORE_SERVICE -e -o short-iso"
+}
+
 # ── визард: конфиг (топология) + секреты ─────────────────────────────────────
 seed_conf() {
     mkdir -p "$CONF_DIR"; local f base copied=0
@@ -1041,6 +1046,8 @@ cmd_reconfigure() {
             install_unit
             systemctl enable "$SERVICE" >/dev/null 2>&1 || warn "не удалось включить $SERVICE на автозагрузку"
             cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
+            # сопряжение (`--join`) исполняет core, а бот ещё не запускался и core за собой не поднимал
+            core_start
             AWG_JOIN_TOKEN="$GW_JOIN" bot_tool tools.join
             return
         fi
@@ -1750,6 +1757,7 @@ cmd_join() {  # join <команда подключения> | --status — шл
         # первая установка агента идёт установщиком; здесь — уже поставленный агент
         die "агент шлюза не настроен — выполни команду подключения целиком (curl … --join …)"
     fi
+    core_start                             # сопряжение исполняет core: стоящий агент мог быть остановлен вместе с ним
     AWG_JOIN_TOKEN="$tok" bot_tool tools.join
 }
 

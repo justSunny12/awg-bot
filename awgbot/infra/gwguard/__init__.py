@@ -2,7 +2,8 @@
 gwguard/ — сторона ШЛЮЗА (части: common — константы и ошибка; unit — юнит обвязки и
 локальное состояние; nft — таблица и наборы; wg — аплинк, политика, маршрут по умолчанию, хендшейк и линк со слов ядра через core;
 script — скрипт обвязки под core (конфиг линка, транзакция аплинка, сопряжение); uplinktxn —
-пути и итоги транзакции аплинка; lan — локальная сеть и сервисы): чтение таблицы `inet awg_gw_guard`, которую ставит
+пути и итоги транзакции аплинка; lan — локальная сеть и сервисы; rsv — линк к резерву,
+режимы reserve-gw-setup.sh под core, импортируется отдельно): чтение таблицы `inet awg_gw_guard`, которую ставит
 routing-gw-setup.sh (юнит awg-link-gw.service), и локальные добавки к ней.
 
 Генератор таблицы — ОДИН, скрипт: он же реассертит её при загрузке и по
@@ -27,7 +28,7 @@ routing-gw-setup.sh (юнит awg-link-gw.service), и локальные доб
 Локальное состояние файервола шлюза — /etc/awg-gw/firewall.env, его читают
 скрипт и юнит (EnvironmentFile): ADMIN_IPS_EXTRA (доверенные из туннеля сверх
 бандла, `awg-bot firewall allow`), SSH_PORT (факт: порт, который слушает
-sshd — пишет агент), SSH_FILTER, SSH_ALLOW, SSH_ALLOW_RESOLVED (SSH снаружи,
+sshd — пишет агент; запись — у core, `fw.gw_env_put`), SSH_FILTER, SSH_ALLOW, SSH_ALLOW_RESOLVED (SSH снаружи,
 раздел «Доступ по SSH» агента и `awg-bot ssh …`).
 """
 from __future__ import annotations

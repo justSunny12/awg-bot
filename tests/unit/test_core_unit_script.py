@@ -472,7 +472,8 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     core_stop (стоп), install_unit (enable), снятии установки (disable --now),
     статусе (is-active) и откате до старта бота: там сторож спрашивает,
     работает ли core (is-active), а core_back поднимает остановленный им core
-    заново (start). core_stop зовут только пути смены кода. Новый
+    заново (start); core_start — запуск перед инструментом, которому нужны руки
+    на хосте (сопряжение шлюза: бот ещё не запускался и core не поднимал). core_stop зовут только пути смены кода. Новый
     `restart "$CORE_SERVICE"` где-то ещё — связанный жизненный цикл, который
     тесты выше по конкретным глаголам не увидят."""
     import re
@@ -480,6 +481,7 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     # core); try-restart остановленный core не поднимает, а работающий core под ним код не меняет
     allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
                "cmd_status": ["is-active"], "update_guard_rollback": ["is-active"], "core_back": ["start"],
+               "core_start": ["start"],
                # восстановление после перехода на выпуск копии: блокировки бот накладывает через core,
                # а он остановлен вместе со сменой кода — поднимается перед наложением (если он в коде есть)
                "restore_blocks": ["start"]}

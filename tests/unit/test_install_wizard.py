@@ -321,6 +321,10 @@ def test_gateway_install_goes_through_the_join_command(script):
     for step in ("build_venv", "seed_conf", "configure_gateway", "install_unit", 'AWG_JOIN_TOKEN="$GW_JOIN" bot_tool tools.join'):
         assert step in join, step
     assert join.index("install_unit") < join.index("bot_tool tools.join"), "агент без юнита не стартует"
+    # сопряжение (`--join`) исполняет core, а бот на свежем шлюзе ещё не запускался и core за собой
+    # не поднимал: `install_unit` его только включает — перед инструментом core запускается явно
+    assert join.index("install_unit") < join.index("core_start") < join.index("bot_tool tools.join"), \
+        "сопряжение пошло бы к незапущенному core"
     assert "setup_secrets" not in join and "validate_config" not in join, "на шлюзе спрашивают секреты"
     assert gw.index("ensure_awg_kernel") < gw.index("ensure_python") < gw.index("ensure_venv_ready") \
         < gw.index('if [[ -n "${GW_JOIN:-}" ]]; then')

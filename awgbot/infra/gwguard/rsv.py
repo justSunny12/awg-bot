@@ -1,6 +1,9 @@
 """
 rsv.py — часть пакета gwguard (см. __init__): постоянный линк шлюза к резерву
-`awgrsv` — обёртка install/reserve-gw-setup.sh, состояние пересылки, счётчики.
+`awgrsv` — режимы install/reserve-gw-setup.sh, состояние пересылки, счётчики.
+Скрипт запускает core (`link.gw_rsv_up`, `link.gw_rsv`; счётчики —
+`link.gw_rsv_transfer`), конфиг уходит ему строками по белому списку; здесь
+прямого запуска скрипта и `awg` нет. Гостевой экземпляр к этим операциям не ходит.
 
 Скрипт ведёт конфиг линка (из раздела `reserve` документа конфигурации),
 юнит `awg-rsv-gw.service`, свою таблицу nft `inet awg_rsv_guard` (вход с
@@ -18,16 +21,15 @@ from awgbot.util import kvfile
 RSV_IF = "awgrsv"
 CONF_PATH = Path("/etc/awg-gw") / f"{RSV_IF}.conf"
 STATE_PATH = Path("/var/lib/awg-gw/rsv.status")
-SCRIPT_TIMEOUT = 120
 
 
 class RsvError(RuntimeError):
     """Скрипт линка к резерву отказал; текст — его последние строки."""
 
 
-def _run(mode: str, arg: str = "", timeout: int = 0) -> str:
+def _run(mode: str, arg: str = "") -> str:
     """Режим скрипта линка к резерву — у core (`link.gw_rsv`): вывод скрипта;
-    отказ — `RsvError` словами. `timeout` — прежний параметр, срок держит core."""
+    отказ — `RsvError` словами; срок держит core."""
     from awgbot.infra import coreclient
     from awgbot.proto.errors import RemoteError
     if config.GUEST:
@@ -44,9 +46,10 @@ def _run(mode: str, arg: str = "", timeout: int = 0) -> str:
     return str(got.out)
 
 
-def run(mode: str, *args: str, env: dict | None = None, timeout: int = SCRIPT_TIMEOUT) -> str:
-    """Прежний вид вызова: `run("tg", "on")`, `run("open", "a,b")`, `run("status")`."""
-    return _run(mode.lstrip("-"), ",".join(args) if args else "", timeout)
+def run(mode: str, *args: str) -> str:
+    """Прежний вид вызова: `run("tg", "on")`, `run("open", "a,b")`, `run("status")`;
+    срок держит core."""
+    return _run(mode.lstrip("-"), ",".join(args) if args else "")
 
 
 def status() -> dict:

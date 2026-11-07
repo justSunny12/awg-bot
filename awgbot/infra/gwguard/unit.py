@@ -1,4 +1,8 @@
-"""unit.py — локальное состояние файервола и юнит обвязки: окружение, переписывание настроек с ВПС, реассерт."""
+"""unit.py — локальное состояние файервола и юнит обвязки: окружение, переписывание настроек с ВПС, реассерт.
+
+Всё — руками core: `firewall.env` (`fw.gw_env`, `fw.gw_env_put`), строки, состояние
+и перезапуск юнита обвязки (`unit.env`, `unit.env_put`, `unit.state`, `unit.restart`);
+текст юнита агенту не отдаётся."""
 from __future__ import annotations
 
 import ipaddress
@@ -212,15 +216,22 @@ def unit_restore(prev) -> None:
         _core("юнит обвязки", lambda: _units().env_put(config.GW_UNIT, lines))
 
 
+def _restart_s() -> float:
+    from awgbot.core.unit.ops import RESTART_S
+    return RESTART_S
+
+
 def is_timeout(err: str) -> bool:
     """Отказ реассерта по времени: юнит ещё работает, а не отказал — откатывать
     файлы и перезапускать его поверх нельзя."""
     return pkg.TIMEOUT_MARK in (err or "")
 
 
-def reassert(timeout: int = 90) -> tuple[bool, str]:
-    """Перевыставить таблицу: рестарт юнита (у core) — тот зовёт скрипт с
-    окружением бандла. Линк скрипт не трогает, если конфиг не менялся."""
+def reassert() -> tuple[bool, str]:
+    """Перевыставить таблицу: рестарт юнита (у core, срок — его `unit.restart`,
+    90 с) — тот зовёт скрипт с окружением бандла. Линк скрипт не трогает, если
+    конфиг не менялся. Не уложился — строка с `TIMEOUT_MARK`: юнит ещё
+    работает, вызывающий ждёт его, а не откатывает поверх."""
     if config.GUEST:
         return False, "гостевой экземпляр юнитом обвязки шлюза не управляет"
     try:
@@ -228,7 +239,7 @@ def reassert(timeout: int = 90) -> tuple[bool, str]:
     except pkg.GwGuardError as e:
         text = str(e)
         if "(timeout" in text:
-            return False, f"скрипт обвязки {pkg.TIMEOUT_MARK} {timeout} с"
+            return False, f"скрипт обвязки {pkg.TIMEOUT_MARK} {int(_restart_s())} с"
         return False, text[-300:]
     return True, ""
 

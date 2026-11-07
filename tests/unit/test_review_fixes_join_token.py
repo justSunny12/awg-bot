@@ -96,7 +96,7 @@ class _Bot:
         src = flat()
         stubs = "".join(f"{n}() {{ :; }}\n" for n in (
             "require_root", "ensure_awg_kernel", "ensure_python", "ensure_resolver_sets", "ensure_venv_ready", "build_venv", "seed_conf",
-            "configure_gateway", "install_unit", "systemctl", "cleanup_delivery", "warn", "log"))
+            "configure_gateway", "install_unit", "core_start", "systemctl", "cleanup_delivery", "warn", "log"))
         prog = ("set -euo pipefail\n"
                 f'INSTALL_DIR="{self.inst}"; ETC_DIR="{self.tmp / "etc"}"; CONF_DIR="{self.conf}"\n'
                 f'ENV_FILE="{self.tmp / "etc" / "env"}"; DATA_DIR="{self.tmp / "data"}"; SERVICE=awg-bot; GW_JOIN=""\n'

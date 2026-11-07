@@ -481,13 +481,13 @@ def test_unit_state_keeps_the_old_shape_and_drops_empty_fields(gw):
 
 
 def test_reassert_ok(gw):
-    assert gwguard.reassert(timeout=600) == (True, "")
+    assert gwguard.reassert() == (True, "")
     assert gw.host.commands() == [RESTART]
 
 
 def test_reassert_refusal_keeps_the_reason_and_is_not_a_timeout(gw):
     gw.host.on(RESTART, Done(1, "", "Job for awg-link-gw.service failed"))
-    ok, err = gwguard.reassert(timeout=600)
+    ok, err = gwguard.reassert()
     assert ok is False and "Job for awg-link-gw.service failed" in err and len(err) <= 300, err
     assert not gwguard.is_timeout(err), "отказ принят за срок — транзакция не откатилась бы"
 
@@ -507,8 +507,9 @@ def test_reassert_over_its_ceiling_is_reported_as_a_timeout(gw, answer):
     (90 с) короче потолка вызова, поэтому первым срабатывает срок хоста —
     `failed` с `why: timeout`, как его даёт `LinuxHost`."""
     gw.host.on(RESTART, answer)
-    ok, err = gwguard.reassert(timeout=600)
+    ok, err = gwguard.reassert()
     assert ok is False and gwguard.is_timeout(err), f"срок прогона не распознан: {err!r}"
+    assert "90 с" in err, f"текст называет не срок core: {err!r}"
 
 
 GUEST_CALLS = [

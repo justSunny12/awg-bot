@@ -523,7 +523,7 @@ def test_the_retry_itself_reasserts_until_the_helper_appears(agent, peer, monkey
     assert agent.services_retry() is None and peer.reasserts == 0, "троттлинг реассерта не соблюдён"
     agent._last_reassert = -1e9                          # прошло 10 минут
 
-    def reassert(timeout=90):
+    def reassert():
         peer.reasserts += 1
         peer.appear()
         return True, ""

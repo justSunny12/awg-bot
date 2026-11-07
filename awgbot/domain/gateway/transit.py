@@ -26,7 +26,7 @@ class TransitMixin:
     BUSY_ACTIVATING = "обвязка ещё запускается — повтори через минуту"
     STILL_APPLYING = "обвязка всё ещё применяет настройки — итог в 🩺 Здоровье через несколько минут"
 
-    def reassert_guarded(self, why: str, *, timeout: int | None = None) -> tuple[bool, str]:
+    def reassert_guarded(self, why: str) -> tuple[bool, str]:
         """Единственный путь к рестарту юнита обвязки — для тика, кнопки
         «Восстановить», путей SSH и перехода имён обвязки.
 
@@ -43,7 +43,7 @@ class TransitMixin:
             if gwguard.unit_state().get("ActiveState") == "activating":
                 return False, self.BUSY_ACTIVATING
             self._last_reassert = time.monotonic()
-            ok, err = gwguard.reassert() if timeout is None else gwguard.reassert(timeout=timeout)
+            ok, err = gwguard.reassert()
         finally:
             base._APPLY_LOCK.release()
         if not ok:

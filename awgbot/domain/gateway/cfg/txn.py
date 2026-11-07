@@ -105,7 +105,7 @@ class CfgTxnMixin:
                         self._cfg_rollback(before_unit, prev_saved, iface_nets)
                         return {"ok": False, "changed": changed, "error": err, "retry": False, "how": how}
             self._last_reassert = time.monotonic()
-            ok, err = gwguard.reassert(timeout=600)
+            ok, err = gwguard.reassert()
             if not ok and gwguard.is_timeout(err):
                 log.warning("gateway: конфигурация с сервера применяется дольше обычного: %s", err)
                 state = self._unit_settled(300)
@@ -146,7 +146,7 @@ class CfgTxnMixin:
                 if not ok:
                     log.warning("gateway: прежний конфиг линка не вернулся: %s", out[-200:])
             if before_unit is not None or link_prev:
-                gwguard.reassert(timeout=600)
+                gwguard.reassert()
         except (OSError, gwguard.GwGuardError) as e:
             log.warning("gateway: откат конфигурации не удался: %s", e)
         self._cfg_tidy()
