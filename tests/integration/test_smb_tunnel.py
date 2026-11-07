@@ -4,14 +4,15 @@
 монитор резолвера админа, старт бота и приём `svc` каналом.
 
 БД настоящая, awg-слой фейковый; скрипт резолвера админа подменён
-`_AdminDns` — он ведёт «конфиг» (по нему бот решает, поставлен ли резолвер)
-и запоминает, какие записи ему отдали.
+`_AdminDns` — он ведёт «конфиг» (по нему бот решает, поставлен ли резолвер);
+файл записей пишет core в том же процессе (`core_inproc`) над подставным
+хостом — что встало, видно по файлу хоста.
 
 Цена ошибки: адрес резолвера админа в конфиге пользователя — пользователь без DNS (его
 :53 закрыт файерволом); у шлюзового устройства — DNS всей локальной сети за
 шлюзом идёт в резолвер, которому шлюз не админ; записи замолчавшего слота —
-Finder ведёт на сервер, до которого маршрута нет; скрипт на каждом такте —
-рестарт экземпляра и сброшенный кэш у админа раз в минуту.
+Finder ведёт на сервер, до которого маршрута нет; записи в core на каждом
+такте — рестарт экземпляра и сброшенный кэш у админа раз в минуту.
 """
 from __future__ import annotations
 
@@ -20,10 +21,13 @@ import datetime
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.core.dns.records import ADMIN_CONF, RECORDS
+from awgbot.core.os.host import Done
 from awgbot.domain import gwservices
 from awgbot.domain.services import ServiceError
 from awgbot.infra import admindns, resolver
 from awgbot.util import timeutil
+from tests.corekit import File
 
 pytestmark = pytest.mark.integration
 
@@ -36,14 +40,20 @@ SPLIT = "10.8.1.0/24"
 
 
 class _AdminDns:
-    """Резолвер админа на подставном хосте: install пишет конфиг (installed()
-    видит его), records запоминает текст; fail — режим, который откажет."""
+    """Резолвер админа на подставном хосте. Скрипт (install, status) —
+    подмена `admindns.run`: install пишет конфиг бота (по нему бот решает,
+    поставлен ли резолвер) и конфиг экземпляра на хосте core. Файл записей
+    пишет core (`core_inproc` — настоящий модуль над подставным хостом):
+    `records` — что лежит в файле записей хоста, `puts()` — сколько раз бот
+    отдал записи core, `restarts()` — сколько раз core перезапускал
+    экземпляр. `fail` — что откажет: `install` — скрипт, `records` — проверка
+    конфига экземпляра резолвером у core."""
 
-    def __init__(self, monkeypatch, tmp_path, installed=True):
+    def __init__(self, monkeypatch, tmp_path, core, installed=True):
+        self.core = core
         self.conf = tmp_path / "admin-dns.conf"
         self.calls: list[tuple[str, str]] = []
-        self.records: str | None = None
-        self.fail = ""
+        self._fail = ""
         self.alive = True
         monkeypatch.setattr(admindns, "CONF_PATH", self.conf)
         monkeypatch.setattr(admindns, "run", self._run)
@@ -53,28 +63,49 @@ class _AdminDns:
         monkeypatch.setattr(resolver, "installed", lambda: True)
         monkeypatch.setattr(resolver, "listen_addrs", lambda path=None: ["10.8.1.1"])
         if installed:
-            self.conf.write_text(f"listen-address={ADDR}\nserver=10.8.1.1\n", encoding="utf-8")
+            self._install("10.8.1.1")
+
+    def _install(self, upstream):
+        self.conf.write_text(f"listen-address={ADDR}\nserver={upstream}\n", encoding="utf-8")
+        self.core.host.files[ADMIN_CONF] = File(self.conf.read_bytes(), 0o644)
 
     def _run(self, mode, arg=""):
-        if mode == "records" and arg != "-":
-            with open(arg, encoding="utf-8") as f:
-                arg = f.read()
+        assert mode != "records", "файл записей пишет core, а не скрипт"
         self.calls.append((mode, arg))
-        if self.fail == mode:
+        if self._fail == mode:
             raise admindns.AdminDnsError("подставной отказ")
         if mode == "install":
-            self.conf.write_text(f"listen-address={ADDR}\nserver={arg}\n", encoding="utf-8")
-        if mode == "records":
-            self.records = None if arg == "-" else arg
+            self._install(arg)
         return ""
+
+    @property
+    def fail(self):
+        return self._fail
+
+    @fail.setter
+    def fail(self, mode):
+        self._fail = mode
+        self.core.host.on(("dnsmasq", "--test"), Done(1, "", "dnsmasq: bad option at line 3")
+                          if mode == "records" else Done(0, "dnsmasq: syntax check OK.", ""))
+
+    @property
+    def records(self) -> str | None:
+        f = self.core.host.files.get(RECORDS)
+        return None if f is None else f.data.decode()
+
+    def puts(self) -> int:
+        return self.core.calls.count("dns.records_put")
+
+    def restarts(self) -> int:
+        return self.core.host.commands().count(("systemctl", "restart", "awgbot-admin-dns"))
 
     def modes(self) -> list[str]:
         return [m for m, _ in self.calls]
 
 
 @pytest.fixture()
-def adm(monkeypatch, tmp_path):
-    return _AdminDns(monkeypatch, tmp_path)
+def adm(monkeypatch, tmp_path, core_inproc):
+    return _AdminDns(monkeypatch, tmp_path, core_inproc)
 
 
 @pytest.fixture()
@@ -176,11 +207,11 @@ def test_the_gateway_device_of_the_admin_keeps_the_common_dns(services, two_slot
 
 
 def test_without_the_admin_resolver_the_admin_device_still_gets_the_space(services, make_active_client, host,
-                                                                  monkeypatch, tmp_path):
+                                                                  monkeypatch, tmp_path, core_inproc):
     """Резолвер пользователей не свой — резолвера админа нет:
     DNS прежний, а строка пространства адресов в туннеле от резолвера не
     зависит — она есть."""
-    _AdminDns(monkeypatch, tmp_path, installed=False)
+    _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     monkeypatch.setattr(config, "CLIENT_ALLOWED_IPS", SPLIT)
     admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
     created = services.add_device(admin.id, "MacBook")
@@ -216,6 +247,22 @@ def test_records_of_both_slots_reach_the_admin_resolver_through_the_line_whiteli
     assert services.smb_tunnel_slot(services.db.gateway(1)) and services.smb_tunnel_slot(services.db.gateway(2))
 
 
+def test_the_digest_of_the_records_fits_the_contract_of_core(services, two_slots, adm, toggle, caplog):
+    """Отпечаток источника, который бот отдаёт core, укладывается в предел
+    договора `dns.records_put` (16 знаков hex): иначе заглушка клиента
+    отвергает каждый вызов до core, и записи SMB не встают никогда — на любом
+    сервере, при любом списке."""
+    import logging
+    from awgbot.core.dns.model import DIGEST
+    services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
+    toggle["on"] = True
+    with caplog.at_level(logging.WARNING):
+        ok = services.smb_tunnel_sync()
+    assert ok is True and adm.records, caplog.text
+    digest = adm.records.splitlines()[1].removeprefix("# hash=")
+    assert 0 < len(digest) <= DIGEST and all(c in "0123456789abcdef" for c in digest), digest
+
+
 def test_the_same_address_behind_two_slots_gives_two_records(services, two_slots, adm, toggle):
     """Одинаковые подсети и одинаковые адреса за двумя шлюзами больше не
     сливаются при чистке: у каждого свой адрес в туннеле, видны оба."""
@@ -229,18 +276,31 @@ def test_the_same_address_behind_two_slots_gives_two_records(services, two_slots
     assert "host-record=other.awg.internal,10.241.1.10" in adm.records
 
 
-def test_the_same_list_again_does_not_touch_the_script(services, two_slots, adm, toggle):
-    """Отпечаток: такт монитора и повторный `svc` без изменений — ни рестарта
-    экземпляра, ни записи на диск."""
+def test_the_same_list_again_does_not_touch_core(services, two_slots, adm, toggle):
+    """Отпечаток: такт монитора и повторный `svc` без изменений — к core не
+    ходят вовсе, ни рестарта экземпляра, ни записи на диск; новый сервер —
+    один вызов и один рестарт."""
     services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
     toggle["on"] = True
     services.smb_tunnel_sync()
-    n = len(adm.calls)
+    n, r = adm.puts(), adm.restarts()
+    assert (n, r) == (1, 1), (n, r)
     assert services.smb_tunnel_sync() is True
-    assert len(adm.calls) == n, f"повтор дёрнул скрипт: {adm.calls[n:]}"
+    assert (adm.puts(), adm.restarts()) == (n, r), "повтор дёрнул core"
     services.gwlink_services_in(1, [NAS, {**NAS, "n": "Media", "h": "media", "a": "192.168.1.11"}])
     services.smb_tunnel_sync()
-    assert len(adm.calls) == n + 1 and "media.awg.internal" in adm.records
+    assert (adm.puts(), adm.restarts()) == (n + 1, r + 1) and "media.awg.internal" in adm.records
+
+
+def test_a_forced_sync_of_the_same_records_does_not_restart_the_resolver(services, two_slots, adm, toggle):
+    """Принудительная сверка (старт бота, переезд) отдаёт записи core заново —
+    тот же образ core не трогает: рестарт уронил бы кэш имён у админа."""
+    services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
+    toggle["on"] = True
+    services.smb_tunnel_sync()
+    r = adm.restarts()
+    assert services.smb_tunnel_sync(force=True) is True
+    assert adm.puts() == 2 and adm.restarts() == r, "те же записи перезапустили резолвер админа"
 
 
 def test_a_slot_silent_for_over_a_day_falls_out_of_the_records(services, two_slots, adm, toggle):
@@ -260,19 +320,50 @@ def test_nothing_to_publish_takes_the_records_down(services, two_slots, adm, tog
     services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
     toggle["on"] = True
     services.smb_tunnel_sync()
+    assert adm.records
     services.gwlink_services_in(1, [])
-    services.smb_tunnel_sync()
-    assert adm.calls[-1] == ("records", "-") and adm.records is None
+    r = adm.restarts()
+    assert services.smb_tunnel_sync() is True
+    assert adm.records is None, "записей нет, а файл на месте"
+    assert adm.restarts() == r + 1, "файл снят, а экземпляр ещё отдаёт прежние имена"
 
 
-def test_lines_outside_the_whitelist_take_the_file_down_instead(services, two_slots, adm, toggle, monkeypatch):
-    """Последний рубеж: строка, не прошедшая белый список (server=, conf-file=),
-    не доезжает до dnsmasq — файл снимается целиком."""
+@pytest.mark.parametrize("bad", [
+    {"n": 'x",\nserver=/awg.internal/203.0.113.66\n#'},
+    {"n": "NA  S"},
+    {"h": "NASPi5.evil.com"},
+    {"p": 0},
+    {"a": "fe80::1"},
+], ids=["directive-in-name", "double-space", "foreign-host", "port-0", "ipv6"])
+def test_a_record_out_of_shape_from_a_gateway_never_reaches_the_admin_resolver(services, two_slots, adm, toggle,
+                                                                                 bad):
+    """Записи шлюза недоверенные: негодная отсеивается чисткой до core, её
+    соседи живут. Ни директивы, ни чужого имени в файле резолвера админа."""
+    services.gwlink_services_in(1, [{**NAS, "n": "Evil", "h": "evil", "a": "192.168.1.66", **bad}, NAS])
+    _seen(services, 1, 1)
     toggle["on"] = True
-    monkeypatch.setattr(services, "smb_tunnel_text",
-                        lambda: "local=/awg.internal/\nserver=/awg.internal/203.0.113.66\n")
-    services.smb_tunnel_sync(force=True)
-    assert adm.calls == [("records", "-")], adm.calls
+    assert services.smb_tunnel_sync() is True
+    text = adm.records
+    assert text and "naspi5.awg.internal" in text, text
+    assert "evil" not in text.lower() and "server=" not in text and "203.0.113.66" not in text, text
+    assert gwservices.lines_ok(text), text
+
+
+def test_a_record_that_slipped_past_the_cleaning_is_refused_by_core_and_lands_nowhere(services, two_slots, adm,
+                                                                                       toggle, monkeypatch,
+                                                                                       caplog):
+    """Последний рубеж — core: запись не по форме, дошедшая до него в обход
+    чистки, — отказ `invalid`, файл не пишется, резолвер не перезапускается;
+    отказ — строкой в журнал словами core."""
+    import logging
+    toggle["on"] = True
+    monkeypatch.setattr(services, "smb_tunnel_items",
+                        lambda: [{"t": "_smb._tcp", "n": "NAS", "h": "Evil.Host", "p": 445, "a": "10.240.1.10"}])
+    with caplog.at_level(logging.WARNING):
+        assert services.smb_tunnel_sync(force=True) is False
+    assert adm.records is None and adm.restarts() == 0, adm.records
+    said = [r.getMessage() for r in caplog.records if "записи не поставлены" in r.getMessage()]
+    assert len(said) == 1 and "invalid" in said[0], caplog.text
 
 
 def test_a_refused_records_file_is_retried_after_a_pause(services, two_slots, adm, toggle, monkeypatch):
@@ -282,19 +373,20 @@ def test_a_refused_records_file_is_retried_after_a_pause(services, two_slots, ad
     toggle["on"] = True
     adm.fail = "records"
     assert services.smb_tunnel_sync() is False
-    n = len(adm.calls)
-    assert services.smb_tunnel_sync() is False and len(adm.calls) == n, "в паузе скрипт не зовётся"
+    assert adm.records is None, "непринятый резолвером файл остался"
+    n = adm.puts()
+    assert services.smb_tunnel_sync() is False and adm.puts() == n, "в паузе core не зовётся"
     adm.fail = ""
-    assert services.smb_tunnel_sync() is False and len(adm.calls) == n, "пауза держит и после починки"
+    assert services.smb_tunnel_sync() is False and adm.puts() == n, "пауза держит и после починки"
     monkeypatch.setattr("awgbot.domain.services.gwchannel.smbtunnel._FAIL_PAUSE_S", 0)
     assert services.smb_tunnel_sync() is True and adm.records and "naspi5" in adm.records
 
 
-def test_without_the_admin_resolver_sync_does_nothing(services, two_slots, toggle, monkeypatch, tmp_path):
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+def test_without_the_admin_resolver_sync_does_nothing(services, two_slots, toggle, monkeypatch, tmp_path, core_inproc):
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
     toggle["on"] = True
-    assert services.smb_tunnel_sync(force=True) is False and a.calls == []
+    assert services.smb_tunnel_sync(force=True) is False and a.calls == [] and a.puts() == 0
 
 
 # ── тумблер ──────────────────────────────────────────────────────────────────
@@ -305,7 +397,7 @@ def test_turning_on_writes_the_setting_and_the_records_at_once(services, two_slo
     assert services.smb_tunnel_set(True) is True
     assert toggle["on"] is True and "naspi5.awg.internal" in adm.records
     assert services.smb_tunnel_set(False) is True
-    assert toggle["on"] is False and adm.calls[-1] == ("records", "-"), "выключили — имена остались"
+    assert toggle["on"] is False and adm.records is None, "выключили — имена остались"
 
 
 def test_a_failed_records_file_is_reported_by_the_toggle(services, two_slots, adm, toggle):
@@ -314,6 +406,7 @@ def test_a_failed_records_file_is_reported_by_the_toggle(services, two_slots, ad
     services.gwlink_services_in(1, [NAS]); _seen(services, 1, 1)
     adm.fail = "records"
     assert services.smb_tunnel_set(True) is False and toggle["on"] is True
+    assert adm.records is None
 
 
 _WHY = {
@@ -326,12 +419,12 @@ _WHY = {
 
 @pytest.mark.parametrize("why", list(_WHY))
 def test_turning_on_is_refused_where_names_would_leak_or_not_resolve(services, two_slots, toggle,
-                                                                       monkeypatch, tmp_path, why):
+                                                                       monkeypatch, tmp_path, why, core_inproc):
     """Без резолвера админа (или лежащего) включать нечего; без фильтра
     снаружи имена увидели бы все пользователи — отказ с причиной, настройка и
     записи не тронуты."""
     from awgbot.infra import nftguard
-    a = _AdminDns(monkeypatch, tmp_path, installed=(why != "no_resolver"))
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=(why != "no_resolver"))
     if why == "no_client_resolver":
         monkeypatch.setattr(resolver, "installed", lambda: False)
     if why == "dead_resolver":
@@ -342,13 +435,13 @@ def test_turning_on_is_refused_where_names_would_leak_or_not_resolve(services, t
     with pytest.raises(ServiceError) as e:
         services.smb_tunnel_set(True)
     assert str(e.value) == _WHY[why]
-    assert toggle["on"] is False and a.calls == []
+    assert toggle["on"] is False and a.calls == [] and a.puts() == 0
 
 
-def test_turning_off_is_never_refused(services, two_slots, toggle, monkeypatch, tmp_path):
+def test_turning_off_is_never_refused(services, two_slots, toggle, monkeypatch, tmp_path, core_inproc):
     """Выключить можно всегда — даже когда включить уже нельзя."""
     from awgbot.infra import nftguard
-    _AdminDns(monkeypatch, tmp_path)
+    _AdminDns(monkeypatch, tmp_path, core_inproc)
     toggle["on"] = True
     monkeypatch.setattr(nftguard, "enabled", lambda: False)
     services.smb_tunnel_set(False)
@@ -382,7 +475,7 @@ def test_turning_the_filter_off_takes_the_records_down_at_once(services, two_slo
     assert adm.records
     monkeypatch.setattr(nftguard, "enabled", lambda: False)
     services._smb_tunnel_follow()
-    assert adm.records is None and adm.calls[-1] == ("records", "-")
+    assert adm.records is None, "фильтр выключен — имена видны всем пользователям"
 
 
 # ── монитор ──────────────────────────────────────────────────────────────────
@@ -428,11 +521,11 @@ def test_the_monitor_says_once_when_the_admin_resolver_dies_and_once_when_back(s
     assert services.admin_dns_health_tick() == []
 
 
-def test_the_monitor_is_silent_without_the_admin_resolver(services, two_slots, toggle, monkeypatch, tmp_path):
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+def test_the_monitor_is_silent_without_the_admin_resolver(services, two_slots, toggle, monkeypatch, tmp_path, core_inproc):
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     a.alive = False
     toggle["on"] = True
-    assert services.admin_dns_health_tick() == [] and a.calls == []
+    assert services.admin_dns_health_tick() == [] and a.calls == [] and a.puts() == 0
 
 
 def test_the_monitor_tick_drops_a_slot_that_went_silent(services, two_slots, adm, toggle):
@@ -443,7 +536,7 @@ def test_the_monitor_tick_drops_a_slot_that_went_silent(services, two_slots, adm
     assert "naspi5" in adm.records
     _seen(services, 1, 25)
     services.admin_dns_health_tick()
-    assert adm.calls[-1] == ("records", "-")
+    assert adm.records is None, "замолчавший слот остался в записях"
 
 
 # ── старт бота ───────────────────────────────────────────────────────────────
@@ -454,10 +547,10 @@ def _client_resolver(monkeypatch, addrs):
 
 
 def test_start_installs_the_admin_resolver_and_redraws_the_firewall_once(services, two_slots, toggle,
-                                                                         monkeypatch, tmp_path):
+                                                                         monkeypatch, tmp_path, core_inproc):
     """Живой хост установщик заново не проходит — ставит бот; правило :53 в
     таблицу сразу: до перерисовки общее «:53 из туннеля» пускало бы всех."""
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     _client_resolver(monkeypatch, ["10.8.1.1"])
     redraws = []
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: redraws.append(1))
@@ -467,15 +560,15 @@ def test_start_installs_the_admin_resolver_and_redraws_the_firewall_once(service
     assert redraws == [1], "уже стоящий резолвер администратора перерисовывал файервол на каждом старте"
 
 
-def test_start_does_nothing_without_the_client_resolver(services, two_slots, monkeypatch, tmp_path):
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+def test_start_does_nothing_without_the_client_resolver(services, two_slots, monkeypatch, tmp_path, core_inproc):
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     _client_resolver(monkeypatch, [])
     services.admin_dns_ensure()
     assert a.calls == []
 
 
-def test_a_failed_install_on_start_does_not_break_the_start(services, two_slots, monkeypatch, tmp_path):
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+def test_a_failed_install_on_start_does_not_break_the_start(services, two_slots, monkeypatch, tmp_path, core_inproc):
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     a.fail = "install"
     _client_resolver(monkeypatch, ["10.8.1.1"])
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: pytest.fail("перерисовка без резолвера"))
@@ -498,7 +591,7 @@ def test_start_puts_the_dns_interception_table_anew_where_routing_is_deployed(se
     резолвер бота), а таблица называет его прямо — прежняя вела бы :53 туда,
     где никто не слушает. Дальше старт идёт как прежде; предупреждений нет."""
     import logging
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     _client_resolver(monkeypatch, ["10.8.1.1"])
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: None)
@@ -522,7 +615,8 @@ def test_start_where_routing_is_not_deployed_is_quiet(services, two_slots, adm, 
     with caplog.at_level(logging.DEBUG):
         services.admin_dns_ensure()
     assert core_inproc.dns.runs == 0 and not core_inproc.dns.present, core_inproc.calls
-    assert core_inproc.calls == ["dns.intercept_apply"], core_inproc.calls
+    asked = [c for c in core_inproc.calls if c.startswith("dns.intercept")]
+    assert asked == ["dns.intercept_apply"], core_inproc.calls
     assert _dns_log(caplog) == [], caplog.text
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING], caplog.text
 
@@ -535,7 +629,7 @@ def test_start_without_routing_does_not_ask_core_about_dns(services, two_slots, 
     monkeypatch.setattr(config, "ROUTING_ENABLED", False)
     core_inproc.dns.deploy()
     services.admin_dns_ensure()
-    assert not [c for c in core_inproc.calls if c.startswith("dns.")], core_inproc.calls
+    assert not [c for c in core_inproc.calls if c.startswith("dns.intercept")], core_inproc.calls
     assert core_inproc.dns.runs == 0
     assert adm.modes()[0] == "install", "без маршрутизации резолвер админа всё равно ставится"
 
@@ -550,16 +644,22 @@ def test_a_refused_dns_interception_warns_once_and_the_start_goes_on(services, t
     from awgbot.core.os.host import Done
     from awgbot.infra import coreclient
     from awgbot.proto.errors import RemoteError
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     _client_resolver(monkeypatch, ["10.8.1.1"])
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     core_inproc.dns.deploy()
     if fail == "rejected":
         core_inproc.dns.fail = Done(1, "", "nft отверг таблицу inet awg_bot_dns")
     else:
+        live = coreclient.dns()
+
         class _Down:
+            """Перехват core не ставит (не отвечает на него), записи — как обычно."""
             def intercept_apply(self):
                 raise RemoteError("unavailable", {"why": "down"}, via="core")
+
+            def records_put(self, *a):
+                return live.records_put(*a)
         monkeypatch.setattr(coreclient, "dns", lambda: _Down())
     redraws = []
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: redraws.append(1))
@@ -579,7 +679,7 @@ def test_dns_interception_comes_before_the_client_resolver_check(services, two_s
     """Перехват — раньше проверки «резолвер пользователей свой»: таблица нужна
     и хосту без своего резолвера (перехват ведёт на dnsmasq обвязки), а там
     старт дальше этой проверки не идёт."""
-    a = _AdminDns(monkeypatch, tmp_path, installed=False)
+    a = _AdminDns(monkeypatch, tmp_path, core_inproc, installed=False)
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     core_inproc.dns.deploy()
     asked = []
@@ -614,12 +714,12 @@ async def test_a_changed_svc_from_a_gateway_reaches_the_admin_resolver_once(pair
     x = await _hello(pair, 1)
     await x.send("svc", {"items": [NAS]})
     assert await _until(lambda: adm.records and "naspi5.awg.internal" in adm.records), \
-        f"svc не дошёл до резолвера администратора: {adm.calls}"
-    n = len(adm.calls)
+        f"svc не дошёл до резолвера администратора: {adm.core.calls}"
+    n = adm.puts()
     await x.send("svc", {"items": [NAS]})
     await x.send("svc", {"items": [NAS, {**NAS, "n": "Media", "h": "media", "a": "192.168.1.11"}]})
     assert await _until(lambda: adm.records and "media.awg.internal" in adm.records)
-    assert len(adm.calls) == n + 1, f"тот же список дёрнул скрипт: {adm.calls[n:]}"
+    assert adm.puts() == n + 1, "тот же список дёрнул core"
     await x.close()
 
 
@@ -648,10 +748,10 @@ def test_removing_one_of_two_slots_takes_its_smb_out_at_once(services, removal, 
     """Снятый шлюз уносит свои имена сразу, а не через сутки молчания: Finder
     иначе вёл бы на машину, до которой маршрута больше нет. Тумблер остаётся —
     второй шлюз на месте."""
-    n = len(adm.calls)
+    n = adm.puts()
     services.gateway_remove(2)
     assert removal["app.routing.smb_tunnel"] is True, "снятие одного из двух выключило SMB в туннеле"
-    assert len(adm.calls) > n and adm.calls[-1][0] == "records"
+    assert adm.puts() > n, "снятие шлюза не отдало записи core"
     assert adm.records and "naspi5.awg.internal" in adm.records and "backup" not in adm.records, adm.records
 
 
@@ -662,13 +762,13 @@ def test_removing_the_last_slot_switches_the_toggle_off_silently(services, remov
     out = services.gateway_remove(1)
     assert out is not None
     assert removal["app.routing.smb_tunnel"] is False, "без шлюзов «SMB в туннеле» остался включённым"
-    assert adm.calls[-1] == ("records", "-") and adm.records is None
+    assert adm.records is None, "шлюзов нет, а записи на месте"
     assert services.admin_dns_health_tick() == [], "снятие шлюза породило уведомление"
 
 
-def test_a_failing_records_script_does_not_break_the_removal(services, removal, adm):
-    """Скрипт резолвера админа отказал — шлюз всё равно снят (иначе слот не
-    убрать вовсе из-за побочной функции)."""
+def test_a_refusing_admin_resolver_does_not_break_the_removal(services, removal, adm):
+    """Core отказал в записях (резолвер их не принял) — шлюз всё равно снят
+    (иначе слот не убрать вовсе из-за побочной функции)."""
     adm.fail = "records"
     services.gateway_remove(2)
     assert services.db.gateway(2) is None

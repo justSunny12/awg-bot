@@ -228,7 +228,9 @@ _CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/domain/selfupdate/core.py", "
 # рестарт резолвера после смены списков доменов делает он сам. Исключение — ровно этот
 # модуль и ровно `restart`; enable/disable/daemon-reload ему по-прежнему нельзя
 # Второе — закрепление таблицы файервола хоста: ровно `enable` (службы nftables) в её модуле
+# Третье — записи резолвера администратора: ровно `restart` его экземпляра в их модуле
 _CTL_CORE = {"awgbot/core/route/lists.py": frozenset({"restart"}),
+             "awgbot/core/dns/records.py": frozenset({"restart"}),
              "awgbot/core/fw/host/guard.py": frozenset({"enable"})}
 
 

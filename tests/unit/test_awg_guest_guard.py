@@ -244,6 +244,15 @@ def test_in_guest_mode_admindns_does_not_touch_core(monkeypatch, core_inproc):
     assert public, "сторож не нашёл ни одной функции"
     monkeypatch.setattr(config, "GUEST", True)
     monkeypatch.setattr(coreclient, "dns", lambda: pytest.fail("гость взял клиента core"))
+    import inspect
+    examples = {"items": [{"n": "NAS", "h": "nas", "a": "10.240.1.10", "p": 445}], "nets": ["10.8.1.0/24"], "digest": "ab"}
     for name in public:
-        getattr(admindns, name)()
+        fn = getattr(admindns, name)
+        params = inspect.signature(fn).parameters
+        missing = [p for p in params if p not in examples and params[p].default is inspect.Parameter.empty]
+        assert not missing, f"{name}: нет примера значения для {missing} — дополни examples"
+        try:
+            fn(**{p: examples[p] for p in params if p in examples})
+        except admindns.AdminDnsError:
+            pass                                   # гостю эта функция отказывает словами — и это не обращение к core
     assert core_inproc.calls == [], core_inproc.calls

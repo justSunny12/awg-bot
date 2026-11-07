@@ -1,11 +1,14 @@
 """
 infra/admindns.py — обёртка бота над скриптом резолвера админа: адрес из
 настроек, «поставлен ли», подтягивание к резолверу пользователей на старте,
-файл записей. Скрипт подменён (subprocess.run), хост не трогается.
+записи резолвера (их файл пишет core) и перехват DNS пользователей (таблица
+у core). Скрипт подменён (subprocess.run), core — в том же процессе над
+подставным хостом; настоящий хост не трогается.
 
 Цена ошибки: кривой адрес из app.yaml в DNS конфига админа — устройство без
 DNS; install на каждом старте без нужды — рестарт экземпляра и окно без
-имён; временный файл записей, оставленный в /tmp, — мусор на каждый тик.
+имён; отказ core, ушедший наверх исключением транспорта, — сорванный такт, а
+без слов кода — непонятно, что чинить.
 """
 from __future__ import annotations
 
@@ -20,24 +23,18 @@ pytestmark = pytest.mark.unit
 
 
 class _Script:
-    """Подставной скрипт: что ему передали (режим, аргумент, окружение,
-    содержимое файла записей на момент вызова) и что он ответит."""
+    """Подставной скрипт: что ему передали (режим, аргумент, окружение) и что
+    он ответит."""
 
     def __init__(self, monkeypatch, rc=0, out=b""):
         self.calls: list[tuple] = []
         self.rc, self.out = rc, out
-        self.paths: list[str] = []
         monkeypatch.setattr(subprocess, "run", self._run)
 
     def _run(self, args, **kw):
         mode = args[2]
         arg = args[3] if len(args) > 3 else ""
-        body = ""
-        if mode == "records" and arg != "-":
-            self.paths.append(arg)
-            with open(arg, encoding="utf-8") as f:
-                body = f.read()
-        self.calls.append((mode, arg if mode != "records" or arg == "-" else body, kw["env"]))
+        self.calls.append((mode, arg, kw["env"]))
         return subprocess.CompletedProcess(args, self.rc, self.out, b"")
 
 
@@ -121,26 +118,97 @@ def test_a_script_that_does_not_start_is_an_admin_dns_error(monkeypatch):
         admindns.run("status")
 
 
-def test_records_go_through_a_temp_file_that_is_removed_afterwards(monkeypatch):
-    import os
-    s = _Script(monkeypatch)
-    admindns.apply_records("local=/awg.internal/\n")
-    assert [(m, a) for m, a, _ in s.calls] == [("records", "local=/awg.internal/\n")]
-    assert s.paths and not os.path.exists(s.paths[0]), "временный файл записей остался"
+# ── записи резолвера администратора: файл пишет core ─────────────────────────
+# core — в том же процессе (фикстура `core_inproc`) над подставным хостом:
+# экземпляр резолвера администратора «стоит», когда его конфиг лежит на хосте;
+# что встало — видно по файлу записей хоста, а не по вызовам.
+
+def _admin_core(core_inproc):
+    """Экземпляр резолвера администратора на подставном хосте core."""
+    from awgbot.core.dns.records import ADMIN_CONF
+    from tests.corekit import File
+    core_inproc.host.files[ADMIN_CONF] = File(b"listen-address=10.255.53.53\n", 0o644)
 
 
-def test_records_temp_file_is_removed_even_when_the_script_refuses(monkeypatch):
-    import os
-    s = _Script(monkeypatch, rc=1, out=b"refused")
-    with pytest.raises(admindns.AdminDnsError):
-        admindns.apply_records("local=/awg.internal/\n")
-    assert s.paths and not os.path.exists(s.paths[0])
+def _records_file(core_inproc):
+    from awgbot.core.dns.records import RECORDS
+    f = core_inproc.host.files.get(RECORDS)
+    return None if f is None else f.data.decode()
 
 
-def test_empty_records_ask_the_script_to_take_the_file_down(monkeypatch):
-    s = _Script(monkeypatch)
-    admindns.apply_records("")
-    assert [(m, a) for m, a, _ in s.calls] == [("records", "-")]
+ITEMS = [{"t": "_smb._tcp", "n": "NASPi5", "h": "naspi5", "p": 445, "a": "10.240.1.10"},
+         {"t": "_smb._tcp", "n": "Backup", "h": "backup", "p": 445, "a": "10.241.68.20"}]
+NETS = ["10.8.1.0/24", "10.8.1.7/32"]
+DG = "0123456789abcdef"
+
+
+def test_records_reach_core_as_records_and_land_in_the_file(core_inproc):
+    """Записи уходят в core структурно (имя, метка, адрес, порт) вместе с
+    подсетями обзора и отпечатком — текст файла собирает core; лишнее поле
+    записи (`t`) до него не доходит. Повтор тех же записей — `False`:
+    резолвер не перезапускается."""
+    _admin_core(core_inproc)
+    assert admindns.apply_records(ITEMS, NETS, DG) is True
+    text = _records_file(core_inproc)
+    assert text and "host-record=naspi5.awg.internal,10.240.1.10" in text, text
+    assert "host-record=backup.awg.internal,10.241.68.20" in text and f"# hash={DG}" in text, text
+    assert "ptr-record=b._dns-sd._udp.7.1.8.10.in-addr.arpa,awg.internal" in text, "подсети обзора не дошли"
+    assert admindns.apply_records(ITEMS, NETS, DG) is False
+    assert core_inproc.calls == ["dns.records_put"] * 2, core_inproc.calls
+    restarts = [c for c in core_inproc.host.commands() if c[:2] == ("systemctl", "restart")]
+    assert len(restarts) == 1, f"те же записи перезапустили резолвер: {restarts}"
+
+
+def test_empty_records_take_the_file_down(core_inproc):
+    _admin_core(core_inproc)
+    admindns.apply_records(ITEMS, NETS, DG)
+    assert admindns.apply_records([], [], "") is True
+    assert _records_file(core_inproc) is None, "записи сняты, а файл на месте"
+
+
+@pytest.mark.parametrize("fail, words", [
+    ("test", "core отказал (failed, test) — dnsmasq: dnsmasq: bad option"),
+    ("restart", "core отказал (failed, restart) — systemctl: Job for awgbot-admin-dns.service failed"),
+    ("absent", "core отказал (unavailable, admin_dns)"),
+])
+def test_a_core_refusal_is_admin_dns_error_in_words(core_inproc, fail, words):
+    """Отказ core — `AdminDnsError` словами кода с причиной и хвостом
+    программы: вызывающий пишет это в журнал один раз на текст, и по нему
+    видно, что чинить (конфиг резолвера, сама служба, резолвера нет)."""
+    from awgbot.core.os.host import Done
+    if fail != "absent":
+        _admin_core(core_inproc)
+    if fail == "test":
+        core_inproc.host.on(("dnsmasq", "--test"), Done(1, "", "dnsmasq: bad option at line 3"))
+    if fail == "restart":
+        core_inproc.host.on(("systemctl", "restart"), Done(1, "", "Job for awgbot-admin-dns.service failed"))
+    with pytest.raises(admindns.AdminDnsError) as ei:
+        admindns.apply_records(ITEMS, NETS, DG)
+    assert words in str(ei.value), str(ei.value)
+    assert _records_file(core_inproc) is None, "непринятый файл записей остался"
+
+
+def test_records_beyond_the_contract_are_admin_dns_error_before_core(core_inproc):
+    """Аргумент не по договору (отпечаток длиннее предела) — `AdminDnsError`,
+    а не исключение кодека, роняющее такт; до core вызов не доходит."""
+    _admin_core(core_inproc)
+    with pytest.raises(admindns.AdminDnsError, match="above_max"):
+        admindns.apply_records(ITEMS, NETS, "a" * 17)
+    assert _records_file(core_inproc) is None
+    assert not [c for c in core_inproc.host.commands() if c[0] in ("dnsmasq", "systemctl")]
+
+
+def test_records_in_guest_mode_never_reach_core(monkeypatch, core_inproc):
+    """Гостевой экземпляр резолвера администратора не держит — отказ без
+    обращения к core хоста (клиента core он даже не берёт)."""
+    from awgbot.common import config
+    from awgbot.infra import coreclient
+    _admin_core(core_inproc)
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(coreclient, "dns", lambda: pytest.fail("гость взял клиента core"))
+    with pytest.raises(admindns.AdminDnsError, match="гостев"):
+        admindns.apply_records(ITEMS, NETS, DG)
+    assert core_inproc.calls == [] and _records_file(core_inproc) is None
 
 
 # ── перехват DNS пользователей: таблица у core ───────────────────────────────

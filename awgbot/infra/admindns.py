@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import os
-import tempfile
 from pathlib import Path
 
 from awgbot.common import config, settings
@@ -109,21 +107,26 @@ def serving() -> bool:
     return installed() and service_active() is True
 
 
-def apply_records(text: str) -> None:
-    """Файл записей (строки проверены вызывающим) — или снять его (пусто)."""
-    if not text:
-        run("records", "-")
-        return
-    fd, path = tempfile.mkstemp(prefix="awg-admin-dns-", suffix=".conf")
+def apply_records(items, nets, digest: str) -> bool:
+    """Записи резолвера администратора — через core: `items` — записи по форме
+    (`{"n","h","a","p"}`, как после `gwservices.clean`), `nets` — подсети обзора,
+    `digest` — отпечаток источника. True — файл поставлен или снят, False — те же
+    записи. Отказ core — `AdminDnsError` словами кода. Гостевой экземпляр к core
+    хоста не ходит — у него резолвера администратора нет."""
+    if config.GUEST:
+        raise AdminDnsError("гостевой экземпляр резолвером администратора не управляет")
+    from awgbot.core.dns.model import SmbService
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    services = tuple(SmbService(str(r["n"]), str(r["h"]), str(r["a"]), int(r["p"])) for r in items)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        run("records", path)
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        return bool(coreclient.dns().records_put(services, tuple(str(n) for n in nets), str(digest)))
+    except RemoteError as e:
+        why = e.data.get("why")
+        raise AdminDnsError(f"записи резолвера администратора: core отказал ({e.name}{', ' + str(why) if why else ''})"
+                            + (f" — {e.data.get('cmd')}: {e.data.get('tail')}" if e.data.get("tail") else "")) from None
+    except ValueError as e:                        # аргумент не по договору — до core не дошёл
+        raise AdminDnsError(f"записи резолвера администратора: {e}") from None
 
 
 def intercept_refresh() -> bool:

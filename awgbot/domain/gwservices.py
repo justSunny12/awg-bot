@@ -22,18 +22,20 @@ import hashlib
 import ipaddress
 import json
 import re
+
+from awgbot.common import smbdns
 from awgbot.util import nets as nets_util
 from awgbot.infra import updates as _updates
 from awgbot.infra import gwguard
 
-SERVICE_TYPES = ("_smb._tcp",)          # пока только SMB: шаблоны файла и помощника завязаны на него
-BROWSE_DOMAIN = "awg.internal"          # зарезервирован ICANN, апстримом не уходит
+SERVICE_TYPES = smbdns.SERVICE_TYPES    # пока только SMB: шаблоны файла и помощника завязаны на него
+BROWSE_DOMAIN = smbdns.BROWSE_DOMAIN    # зарезервирован ICANN, апстримом не уходит
 MAX_OWN = 32                            # записей у одного слота
-MAX_PEER = 64                           # записей у получателя в сумме
+MAX_PEER = smbdns.MAX_PEER              # записей у получателя в сумме
 CONF_NAME = gwguard.PEER_SERVICES_CONF_NAME       # файл в /etc/dnsmasq.d на получателе
 
-_NAME_RE = re.compile(r"[A-Za-z0-9 _-]{1,63}")
-_HOST_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+_NAME_RE = smbdns.NAME_RE
+_HOST_RE = smbdns.HOST_RE
 _NAME_STRIP_RE = re.compile(r"[^A-Za-z0-9 _-]+")
 _HOST_STRIP_RE = re.compile(r"[^A-Za-z0-9-]+")
 _D = BROWSE_DOMAIN.replace(".", r"\.")
@@ -158,60 +160,21 @@ def feed_hash(items) -> str:
     return hashlib.sha256(canon.encode()).hexdigest()
 
 
-def reverse_zone(net: str) -> str:
-    """Обратная зона подсети получателя, по которой Mac ищет домены обзора
-    (RFC 6763 §11): адрес сети с обнулённой частью хоста, четыре октета
-    наоборот — 192.168.68.0/24 → 0.68.168.192.in-addr.arpa."""
-    n = ipaddress.IPv4Network(str(net).strip(), strict=False)
-    return ".".join(reversed(str(n.network_address).split("."))) + ".in-addr.arpa"
+reverse_zone = smbdns.reverse_zone      # обратная зона подсети получателя (RFC 6763 §11)
 
 
 def render_dnsmasq(items, own_nets, digest: str = "", owner: str = "") -> str:
     """Файл записей для dnsmasq получателя. Пустой список —
     пустая строка: файл снимается, а не пишется пустым. owner — первая строка
-    (комментарий): у шлюза-получателя и у резолвера админа на сервере своя."""
+    (комментарий): у шлюза-получателя и у резолвера админа на сервере своя.
+    Текст собирает общий рендер (`common/smbdns`) — тот же, что у core для
+    резолвера администратора."""
     items = clean(items, ["0.0.0.0/0"], MAX_PEER) if items else []
     if not items:
         return ""
-    d = BROWSE_DOMAIN
-    lines = [owner or "# awg-bot (шлюз): сервисы соседних сетей. Владелец — awg-lan-services.sh.",
-             f"# hash={digest or feed_hash(items)}",
-             f"local=/{d}/"]
-    zones = []
-    for n in nets_util.parse(own_nets):
-        z = reverse_zone(str(n))
-        if z not in zones:
-            zones.append(z)
-    for z in zones:
-        lines.append(f"ptr-record=b._dns-sd._udp.{z},{d}")
-        lines.append(f"ptr-record=lb._dns-sd._udp.{z},{d}")
-    lines.append(f"ptr-record=b._dns-sd._udp.{d},{d}")
-    lines.append(f"ptr-record=lb._dns-sd._udp.{d},{d}")
-    lines.append(f"ptr-record=_services._dns-sd._udp.{d},_smb._tcp.{d}")
-    # метка хоста и имя инстанса уникальны: совпали у двух записей — naspi5,
-    # naspi5-2 и «NAS», «NAS 2» (регистр не в счёт: dnsmasq приводит к нижнему,
-    # и два одинаковых имени слились бы в один сервер с двумя целями SRV);
-    # занятые (в том числе пришедшая «naspi5-2») не выдаются второй раз
-    used: set[str] = set()
-    used_names: set[str] = set()
-    for r in items:
-        base = r["h"]
-        host, k = base, 1
-        while host in used:
-            k += 1
-            host = f"{base[:60]}-{k}"
-        used.add(host)
-        name, k = r["n"], 1
-        while name.lower() in used_names:
-            k += 1
-            name = f"{r['n'][:60]} {k}"
-        used_names.add(name.lower())
-        inst = f'"{name}._smb._tcp.{d}"'
-        lines.append(f"ptr-record=_smb._tcp.{d},{inst}")
-        lines.append(f"srv-host={inst},{host}.{d},{r['p']}")
-        lines.append(f'txt-record={inst},""')
-        lines.append(f"host-record={host}.{d},{r['a']}")
-    return "\n".join(lines) + "\n"
+    zones = smbdns.zones_of(str(n) for n in nets_util.parse(own_nets))
+    return smbdns.render(items, zones, owner or "# awg-bot (шлюз): сервисы соседних сетей. Владелец — awg-lan-services.sh.",
+                         digest or feed_hash(items))
 
 
 def lines_ok(text: str) -> bool:

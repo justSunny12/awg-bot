@@ -74,43 +74,35 @@ class SmbTunnelMixin:
             items += self.lan_items_twinned(gw, own)
         return gwservices.clean(items, ["0.0.0.0/0"], gwservices.MAX_PEER)
 
-    def smb_tunnel_text(self) -> str:
-        """Файл записей резолвера админа; тумблер выключен, фильтр снаружи
-        выключен (без него имена увидели бы все пользователи) или записей нет — пусто.
-        Домены обзора — в обратных зонах подсетей туннеля и каждого адреса
-        устройства админа (/32)."""
+    def smb_tunnel_nets(self) -> list[str]:
+        """Подсети, по обратным зонам которых устройства администратора ищут
+        домены обзора: подсети туннеля и каждый адрес устройства администратора
+        (/32) — клиент AmneziaVPN на macOS ставит туннелю /32, зона подсети
+        пользователей его не находит."""
         from awgbot.infra import nftguard
-        if not self.smb_tunnel_on() or not nftguard.enabled():
-            return ""
-        items = self.smb_tunnel_items()
-        if not items:
-            return ""
-        # домен обзора Mac ищет в обратной зоне своего адреса с маской: клиент
-        # AmneziaVPN на macOS ставит туннелю /32 — зона подсети пользователей его не
-        # находит, нужна зона каждого адреса устройства админа
-        own = list(nftguard.tunnel_nets()) + [f"{a}/32" for a in self._gw_ssh_allow()]
-        return gwservices.render_dnsmasq(items, own,
-                                         owner="# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств админа.")
+        return list(nftguard.tunnel_nets()) + [f"{a}/32" for a in self._gw_ssh_allow()]
 
     def smb_tunnel_sync(self, force: bool = False) -> bool:
-        """Поставить файл записей, если он изменился. Строки — тем же белым
-        списком, что у шлюза (lines_ok); не прошли — файл снимается. Резолвера
-        админа нет — ничего. True — поставлено (или нечего ставить)."""
-        from awgbot.infra import admindns
+        """Поставить записи резолвера админа через core, если они изменились:
+        записи и подсети обзора — core (он собирает файл, проверяет резолвером
+        и перезапускает экземпляр). Резолвера админа нет — ничего. True —
+        поставлено (или нечего ставить)."""
+        from awgbot.infra import admindns, nftguard
         if not admindns.installed():
             return False
-        text = self.smb_tunnel_text()
-        if text and not gwservices.lines_ok(text):
-            log.warning("SMB в туннеле: файл записей не прошёл построчную проверку — снимаю")
-            text = ""
-        digest = hashlib.sha256(text.encode()).hexdigest()[:16] if text else "-"
+        items: list = []
+        if self.smb_tunnel_on() and nftguard.enabled():
+            items = self.smb_tunnel_items()
+        nets = self.smb_tunnel_nets() if items else []
+        feed = gwservices.feed_hash(items)[:16] if items else ""     # в файл — комментарием, по договору core до 16 знаков
+        digest = hashlib.sha256(f"{feed}|{','.join(nets)}".encode()).hexdigest()[:16] if items else "-"
         if not force and (self.db.get_state(_APPLIED_KEY) or "") == digest:
             return True
         fail = self.__dict__.setdefault("_smb_apply_fail", {})
         if not force and fail.get("digest") == digest and time.monotonic() - float(fail.get("at") or 0) < _FAIL_PAUSE_S:
             return False                                  # тот же файл только что не встал — пауза, не каждый такт
         try:
-            admindns.apply_records(text)
+            admindns.apply_records(items, nets, feed)
         except admindns.AdminDnsError as e:
             if fail.get("text") != str(e):
                 log.warning("SMB в туннеле: записи не поставлены: %s", e)   # один раз на текст отказа
@@ -118,7 +110,7 @@ class SmbTunnelMixin:
             return False
         fail.clear()
         self.db.set_state(_APPLIED_KEY, digest)
-        log.info("SMB в туннеле: записей резолвера админа — %s", text.count("srv-host=") if text else 0)
+        log.info("SMB в туннеле: записей резолвера админа — %s", len(items))
         return True
 
     def smb_tunnel_slot(self, gw) -> bool:

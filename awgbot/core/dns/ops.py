@@ -21,7 +21,10 @@ import threading
 from typing import Final
 
 from awgbot.common import timeouts
+from awgbot.core.dns.model import SmbService
+from awgbot.core.dns.records import Records
 from awgbot.core.os.host import Host
+from awgbot.proto.types import Net4
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.core")
@@ -35,11 +38,18 @@ SCRIPT_S: Final = timeouts.LOCAL_SCRIPT / 2
 
 
 class Dns:
-    def __init__(self, host: Host, scripts: str | None) -> None:
-        """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет — генератора нет."""
+    def __init__(self, host: Host, scripts: str | None, records: Records | None = None) -> None:
+        """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
+        генератора нет. `records` — файл записей резолвера администратора."""
         self._host: Final = host
         self._scripts: Final = scripts
+        self._records: Final = records
         self._lock: Final = threading.Lock()
+
+    def records_put(self, services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> bool:
+        if self._records is None:
+            raise ApiError("unavailable", {"why": "admin_dns"})
+        return self._records.put(services, nets, digest)
 
     # ── команды ──────────────────────────────────────────────────────────────
     def intercept_present(self) -> bool:
@@ -59,7 +69,10 @@ class Dns:
         self.check()
 
     def check(self) -> None:
-        """Обвязка закреплена, а таблицы нет — поставить."""
+        """Обвязка закреплена, а таблицы нет — поставить; файл записей
+        резолвера администратора разошёлся с принятым — вернуть."""
+        if self._records is not None:
+            self._records.check()
         with self._lock:
             if not self._host.exists(UNIT) or self.intercept_present():
                 return

@@ -22,6 +22,7 @@ from typing import Callable, Final
 from awgbot.core.desired import Desired
 from awgbot.core.dns import api as dns_api
 from awgbot.core.dns.ops import Dns
+from awgbot.core.dns.records import Records
 from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.host import guard as fw_guard
 from awgbot.core.fw.ops import Fw
@@ -67,7 +68,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
     route = Route(host, desired, state if state is not None else desired.root.parent, lists=names)
-    dns = Dns(host, scripts)
+    dns = Dns(host, scripts, Records(host, desired))
     out.add("iface", iface_api.Api, Iface(host, awg_dir))
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)

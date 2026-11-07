@@ -1,4 +1,5 @@
-"""Резолвер админа («SMB в туннеле») при устойчивом отказе записей: журнал
+"""Резолвер админа («SMB в туннеле») при устойчивом отказе записей (core
+отказывает, `admindns.apply_records` поднимает `AdminDnsError`): журнал
 — один раз на текст отказа, отметка «молчал прошлый тик» — записью только
 при смене значения.
 
@@ -29,18 +30,20 @@ def test_a_steady_refusal_is_logged_once_per_text(services, two_slots, adm, togg
     toggle["on"] = True
     monkeypatch.setattr(PAUSE, 0)                         # повторы — каждый такт, журнал — нет
     why = {"text": "dnsmasq: нет места на диске"}
+    tries = []
 
-    def run(mode, arg=""):
-        if mode == "records":
-            raise admindns.AdminDnsError(why["text"])
-        return ""
-    monkeypatch.setattr(admindns, "run", run)
+    def refuse(items, nets, digest):
+        """Core отказывает в записях тем же текстом, пока его не сменят."""
+        tries.append(len(items))
+        raise admindns.AdminDnsError(why["text"])
+    monkeypatch.setattr(admindns, "apply_records", refuse)
     caplog.set_level(logging.WARNING)
 
     def logged() -> list[str]:
         return [r.getMessage() for r in caplog.records if "записи не поставлены" in r.getMessage()]
     for _ in range(4):
         assert services.smb_tunnel_sync() is False
+    assert tries == [1] * 4, f"пауза снята, а записи пробовались не каждый такт: {tries}"
     assert logged() == ["SMB в туннеле: записи не поставлены: dnsmasq: нет места на диске"], logged()
     why["text"] = "dnsmasq: синтаксис"
     services.smb_tunnel_sync()

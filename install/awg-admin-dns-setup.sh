@@ -21,8 +21,11 @@
 # Интерфейс с адресом при остановке юнита НЕ снимается: пока демон лежит,
 # запрос устройства админа получает отказ, а не уходит маршрутом по умолчанию к
 # провайдеру (в forward файервол бота тоже режет этот адрес); снимает его
-# только remove. install и records идут по одному (flock на LOCK): бот зовёт их
-# с тика, канала и тумблера.
+# только remove. install идёт под замком LOCK: бот зовёт его с тика и с канала.
+# Файл записей (records.d/awg-smb.conf — сервисы SMB локальных сетей шлюзов)
+# пишет core (`dns.records_put`): собирает по записям, проверяет
+# `dnsmasq --test` и перезапускает экземпляр; скрипт его не трогает, снимает
+# только remove вместе с каталогом.
 #
 # РЕЖИМЫ:
 #   install UPSTREAM   конфиг (server=UPSTREAM — адрес резолвера пользователей),
@@ -32,18 +35,13 @@
 #                      (иначе бот счёл бы резолвер поставленным), иначе —
 #                      прежний конфиг назад
 #   plan UPSTREAM      что сделал бы install, ничего не меняя (без root)
-#   records FILE|-     поставить файл записей (FILE) или снять его (-):
-#                      dnsmasq --test, рестарт экземпляра, при отказе — прежний
-#                      файл назад; строки файла проверяет бот (gwservices.lines_ok)
-#                      и вторым рубежом сам скрипт (тот же белый список, адреса
-#                      host-record — IPv4): не прошёл — код 2, ничего не тронуто
 #   status             ADDR=… ACTIVE=0|1 UPSTREAM=… RECORDS=0|1; код 0 — жив
 #   remove             остановить, снять юнит, конфиг и интерфейс
 #
 # КТО ЗОВЁТ. Установщик (awg-bot.sh ensure_resolver) — install сразу после
 # резолвера пользователей; бот (infra/admindns.py) — install на каждом старте (живые
 # хосты; сверка конфига и юнита со своими) и в финале переезда (новый адрес
-# резолвера пользователей), records — по тумблеру, каналу и тику монитора;
+# резолвера пользователей); записи — core по тумблеру, каналу и тику монитора;
 # человек — `awg-bot resolver admin status|plan|install|remove`. Снимает его и
 # `awg-bot uninstall` вместе с обвязкой РФ-доступа (без этого скрипта).
 #
@@ -70,35 +68,6 @@ log()  { printf '[admin-dns] %s\n' "$*"; }
 die()  { printf '[admin-dns:ОШИБКА] %s\n' "$*" >&2; exit 1; }
 PLAN=0
 valid_addr() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
-ipv4_ok() {  # ipv4_ok A — четыре октета 0…255
-    local IFS=. o
-    valid_addr "$1" || return 1
-    for o in $1; do (( 10#$o <= 255 )) || return 1; done
-}
-records_ok() {  # records_ok FILE — каждая строка из белого списка, адреса host-record — IPv4
-    # Второй рубеж после бота (gwservices.lines_ok — те же шаблоны, что у
-    # помощника записей на шлюзе): файл ложится в conf-dir экземпляра, и
-    # server=/address=/conf-file= в нём увели бы DNS устройств админа
-    local d='awg\.internal' n='[A-Za-z0-9 _-]{1,63}' line
-    if LC_ALL=C grep -Ev -e '^#.*$' -e '^$' \
-        -e "^local=/$d/\$" \
-        -e "^ptr-record=l?b\\._dns-sd\\._udp\\.([0-9]{1,3}\\.){4}in-addr\\.arpa,$d\$" \
-        -e "^ptr-record=l?b\\._dns-sd\\._udp\\.$d,$d\$" \
-        -e "^ptr-record=_services\\._dns-sd\\._udp\\.$d,_smb\\._tcp\\.$d\$" \
-        -e "^ptr-record=_smb\\._tcp\\.$d,\"$n\\._smb\\._tcp\\.$d\"\$" \
-        -e "^srv-host=\"$n\\._smb\\._tcp\\.$d\",[A-Za-z0-9-]{1,63}\\.$d,[0-9]{1,5}\$" \
-        -e "^txt-record=\"$n\\._smb\\._tcp\\.$d\",\"\"\$" \
-        -e "^host-record=[A-Za-z0-9-]{1,63}\\.$d,[0-9]{1,3}(\\.[0-9]{1,3}){3}\$" \
-        "$1" >/dev/null; then
-        return 1
-    fi
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        [[ "$line" == host-record=* ]] || continue
-        ipv4_ok "${line##*,}" || return 1
-    done < "$1"
-    return 0
-}
-
 render_conf() {  # render_conf UPSTREAM — конфиг экземпляра в stdout
     cat <<EOF
 # Сгенерировано awg-admin-dns-setup.sh — резолвер админа awg-bot (SMB в туннеле).
@@ -166,7 +135,7 @@ restart_unit() {
     systemctl restart "$ADMIN_UNIT" && systemctl is-active --quiet "$ADMIN_UNIT"
 }
 
-take_lock() {  # install и records — по одному: бот зовёт их с тика, с канала и с тумблера
+take_lock() {  # install — по одному: бот зовёт его с тика и с канала
     command -v flock >/dev/null 2>&1 || return 0
     exec 9>"$LOCK"
     flock -w 60 9 || die "резолвер админа уже настраивается другим прогоном"
@@ -226,50 +195,6 @@ case "$MODE" in
         fi
         [[ -n "$prev" ]] && rm -f "$prev"
         log "резолвер админа слушает $ADMIN_ADDR, остальное — к $ARG"
-        ;;
-    records)
-        [[ -n "$ARG" ]] || { echo "нужен файл записей или «-»: $0 records <файл>|-" >&2; exit 2; }
-        [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
-        [[ -f "$CONF" ]] || die "резолвера админа нет — сначала install"
-        if [[ "$ARG" != "-" ]]; then
-            [[ -f "$ARG" ]] || { echo "нет файла $ARG" >&2; exit 2; }
-            # Файл берётся ОДИН раз — копией: проверяется и ставится она. Между проверкой и
-            # установкой прогон ждёт замок (до минуты), и файл по названному пути за это время
-            # могли бы подменить — тогда встали бы не те записи, что проверены.
-            taken="$(umask 077; mktemp)" || die "нет места под копию файла записей"
-            trap 'rm -f "$taken"' EXIT
-            cat -- "$ARG" > "$taken" || die "файл записей не прочитан"
-            ARG="$taken"
-            records_ok "$ARG" || { echo "в файле записей есть строка вне белого списка или не IPv4 — не применяю" >&2; exit 2; }
-        fi
-        take_lock
-        mkdir -p "$RECORDS_DIR"
-        prev=""
-        if [[ -f "$RECORDS" ]]; then prev="$(mktemp)"; cp "$RECORDS" "$prev"; fi
-        if [[ "$ARG" == "-" ]]; then
-            [[ -f "$RECORDS" ]] || { log "записей и так нет"; exit 0; }
-            rm -f "$RECORDS"
-        else
-            [[ -f "$ARG" ]] || { echo "нет файла $ARG" >&2; exit 2; }
-            if [[ -f "$RECORDS" ]] && cmp -s "$ARG" "$RECORDS"; then
-                rm -f "$prev"; log "записи не изменились"; exit 0
-            fi
-            install -m 0644 "$ARG" "$RECORDS"
-        fi
-        if ! conf_test; then
-            # записи не приняты проверкой — работающий демон не трогаем
-            if [[ -n "$prev" ]]; then cp "$prev" "$RECORDS"; else rm -f "$RECORDS"; fi
-            rm -f "$prev"
-            die "записи не приняты dnsmasq --test — прежние на месте"
-        fi
-        if ! restart_unit; then
-            if [[ -n "$prev" ]]; then cp "$prev" "$RECORDS"; else rm -f "$RECORDS"; fi
-            rm -f "$prev"
-            restart_unit || true
-            die "резолвер админа не поднялся с новыми записями — прежние на месте; journalctl -u $ADMIN_UNIT -o short-iso -e"
-        fi
-        rm -f "$prev"
-        log "записи резолвера админа обновлены"
         ;;
     status)
         active=0; systemctl is-active --quiet "$ADMIN_UNIT" 2>/dev/null && active=1

@@ -6,8 +6,9 @@ dnsmasq на своём /32. Прогоном с подставными systemct
 Цена ошибки: резолвер админа — единственный DNS новых конфигов устройств
 админа. Конфиг без работающего демона, оставленный «поставленным», — у
 админа нет имён вообще (не только SMB); файл записей, принятый вслепую,
-роняет экземпляр в цикл рестартов; лишний рестарт на каждом старте бота —
-сброшенный кэш и минута без DNS у админа.
+роняет экземпляр в цикл рестартов (файл записей теперь пишет core — его
+проверки в tests/unit/test_core_dns_records.py); лишний рестарт на каждом
+старте бота — сброшенный кэш и минута без DNS у админа.
 """
 from __future__ import annotations
 
@@ -71,10 +72,10 @@ def host(tmp_path):
     })
 
 
-def _records_file(host, text: str) -> Path:
-    p = host.dir / "rec.conf"
-    p.write_text(text, encoding="utf-8")
-    return p
+def _put_records(host, text: str) -> None:
+    """Файл записей на месте — так, как его кладёт core."""
+    host.records_path.parent.mkdir(parents=True, exist_ok=True)
+    host.records_path.write_text(text, encoding="utf-8")
 
 
 REC = ("# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств админа.\n"
@@ -205,113 +206,36 @@ def test_bad_calls_are_refused_with_code_2(host, argv, over):
     assert host.conf() == ""
 
 
-# ── records ──────────────────────────────────────────────────────────────────
+# ── записи — у core ──────────────────────────────────────────────────────────
 
-def test_records_are_put_in_place_checked_and_the_instance_restarted(host):
+@pytest.mark.parametrize("arg", ["-", "rec.conf"])
+def test_the_records_mode_is_gone_and_touches_nothing(host, arg):
+    """Файл записей пишет core (`dns.records_put`): прежний режим `records`
+    скрипта — неизвестный режим, код 2, ни файла, ни проверки, ни рестарта.
+    Останься он рабочим — вторая дорога в conf-dir экземпляра мимо проверки
+    формы у core."""
     assert host.run("install", UPSTREAM).returncode == 0
+    (host.dir / "rec.conf").write_text(REC, encoding="utf-8")
     host.reset_log()
-    r = host.run("records", str(_records_file(host, REC)))
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert host.records() == REC
-    log = host.log()
-    assert log.index("dnsmasq --test") < log.index("systemctl restart awgbot-admin-dns"), \
-        "рестарт раньше проверки — битый файл уронил бы экземпляр"
-
-
-def test_the_same_records_again_do_not_restart(host):
-    assert host.run("install", UPSTREAM).returncode == 0
-    assert host.run("records", str(_records_file(host, REC))).returncode == 0
-    host.reset_log()
-    r = host.run("records", str(_records_file(host, REC)))
-    assert r.returncode == 0 and "не изменились" in r.stdout
-    assert "restart" not in host.log()
-
-
-def test_refused_records_put_the_previous_ones_back(host):
-    """dnsmasq отверг новый файл — на месте прежний, экземпляр поднят на нём."""
-    assert host.run("install", UPSTREAM).returncode == 0
-    assert host.run("records", str(_records_file(host, REC))).returncode == 0
-    new = REC + "host-record=backup.awg.internal,192.168.1.20\n"
-    r = host.run("records", str(_records_file(host, new)), DNSMASQ_RC="1")
-    assert r.returncode == 1 and "прежние на месте" in r.stderr, r.stdout + r.stderr
-    assert host.records() == REC
-
-
-@pytest.mark.parametrize("bad", [
-    "server=/awg.internal/203.0.113.5",
-    "address=/awg.internal/203.0.113.5",
-    "conf-file=/tmp/evil.conf",
-    "host-record=nas.awg.internal,192.168.1.300",
-    "host-record=nas.awg.internal,999.999.999.999",
-    "host-record=nas.awg.internal,fe80::1",
-])
-def test_records_outside_the_whitelist_or_not_ipv4_are_refused_untouched(host, bad):
-    """Второй рубеж после бота: файл ложится в conf-dir экземпляра, и
-    server=/address=/conf-file= увели бы DNS устройств админа, а host-record с
-    адресом не IPv4 — на ничей адрес. Отказ — код 2 до замка: прежние записи
-    на месте, dnsmasq и рестарт не звались."""
-    assert host.run("install", UPSTREAM).returncode == 0
-    assert host.run("records", str(_records_file(host, REC))).returncode == 0
-    host.reset_log()
-    r = host.run("records", str(_records_file(host, REC + bad + "\n")))
-    assert r.returncode == 2 and "не применяю" in r.stderr, r.stdout + r.stderr
-    assert host.records() == REC
+    r = host.run("records", str(host.dir / arg) if arg != "-" else "-")
+    assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+    assert not host.records_path.exists(), "режим records положил файл записей"
     assert host.log() == "", host.log()
 
 
-def test_the_records_whitelist_agrees_with_the_bot():
-    """Шаблоны скрипта и LINE_RES бота — один белый список: файл, собранный
-    ботом, проходит, каждая строка, которую бот считает чужой, — нет. Разойдись
-    они — записи SMB не лягут никогда или скрипт пропустит лишнее."""
-    from awgbot.domain import gwservices as gs
-    from tests.unit._gw_lan_common import _svc_file
-    from tests.unit.test_gw_lan_script_services import _FOREIGN_LINES
-    fn = re.search(r"^ipv4_ok\(\) \{.*?^\}$\n^records_ok\(\) \{.*?^\}$", SCRIPT.read_text(encoding="utf-8"),
-                   re.S | re.M).group(0)
-    prog = 'valid_addr() { [[ "$1" =~ ^[0-9]{1,3}(\\.[0-9]{1,3}){3}$ ]]; }\n' + fn + '\nrecords_ok "$1"'
-
-    def ok(text: str, tmp: Path) -> bool:
-        tmp.write_text(text, encoding="utf-8")
-        return subprocess.run(["bash", "-c", prog, "x", str(tmp)], capture_output=True,
-                              env={"PATH": "/usr/bin:/bin", "LC_ALL": "en_US.UTF-8"}).returncode == 0
-
-    import tempfile
-    with tempfile.TemporaryDirectory() as d:
-        f = Path(d) / "rec.conf"
-        assert gs.lines_ok(_svc_file()) and ok(_svc_file(), f), "собранный ботом файл отвергнут скриптом"
-        assert ok(_svc_file().rstrip("\n"), f), "последняя строка без перевода строки не проверена"
-        let_in = [ln for ln in _FOREIGN_LINES if ok(_svc_file() + ln + "\n", f)]
-        assert let_in == [], f"скрипт пропускает чужие строки: {let_in}"
-
-
-def test_refused_first_records_leave_no_file(host):
-    assert host.run("install", UPSTREAM).returncode == 0
-    r = host.run("records", str(_records_file(host, REC)), RESTART_RC="1")
-    assert r.returncode == 1
-    assert not host.records_path.exists(), "непринятый файл записей остался в conf-dir"
-
-
-def test_dash_removes_the_records_and_twice_is_a_noop(host):
-    assert host.run("install", UPSTREAM).returncode == 0
-    assert host.run("records", str(_records_file(host, REC))).returncode == 0
-    host.reset_log()
-    assert host.run("records", "-").returncode == 0
-    assert not host.records_path.exists()
-    assert "systemctl restart awgbot-admin-dns" in host.log(), "записи сняты, а экземпляр их ещё отдаёт"
-    host.reset_log()
-    r = host.run("records", "-")
-    assert r.returncode == 0 and "и так нет" in r.stdout and "restart" not in host.log()
-
-
-def test_records_without_the_resolver_refuse(host):
-    r = host.run("records", str(_records_file(host, REC)))
-    assert r.returncode == 1 and "сначала install" in r.stderr
-    assert not host.records_path.exists()
-
-
-def test_records_from_a_missing_file_are_a_bad_call(host):
-    assert host.run("install", UPSTREAM).returncode == 0
-    assert host.run("records", str(host.dir / "nope.conf")).returncode == 2
+def test_the_script_and_core_agree_on_the_paths_and_the_unit():
+    """Конфиг экземпляра, каталог записей и имя службы скрипта по умолчанию —
+    те же, что у core: разойдись они, core писал бы записи туда, куда
+    `conf-dir` экземпляра не смотрит, проверял бы чужой конфиг и
+    перезапускал бы не ту службу — «поставлено», а имён нет."""
+    from awgbot.core.dns import records as R
+    text = SCRIPT.read_text(encoding="utf-8")
+    block = re.search(r'^ADMIN_ADDR=.*?^UNIT_FILE=.*?$', text, re.S | re.M).group(0)
+    r = subprocess.run(["bash", "-c", block + '\nprintf "%s\\n" "$CONF" "$RECORDS_DIR" "$RECORDS" "$ADMIN_UNIT"'],
+                       capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [R.ADMIN_CONF, R.RECORDS_DIR, R.RECORDS, R.ADMIN_UNIT], r.stdout
+    assert R.RECORDS.endswith(".conf"), "conf-dir экземпляра берёт только *.conf"
 
 
 # ── status и remove ──────────────────────────────────────────────────────────
@@ -323,8 +247,8 @@ def test_status_reports_address_liveness_upstream_and_records(host):
     host.run("install", UPSTREAM)
     r = host.run("status")
     assert r.returncode == 0 and f"UPSTREAM={UPSTREAM}\n" in r.stdout and "RECORDS=0" in r.stdout, r.stdout
-    host.run("records", str(_records_file(host, REC)))
-    assert "RECORDS=1" in host.run("status").stdout
+    _put_records(host, REC)
+    assert "RECORDS=1" in host.run("status").stdout, "файл записей на месте, а status его не видит"
     host.alive(False)
     r = host.run("status")
     assert r.returncode == 1 and "ACTIVE=0" in r.stdout
@@ -332,7 +256,7 @@ def test_status_reports_address_liveness_upstream_and_records(host):
 
 def test_remove_takes_unit_config_records_and_interface(host):
     host.run("install", UPSTREAM)
-    host.run("records", str(_records_file(host, REC)))
+    _put_records(host, REC)
     host.reset_log()
     r = host.run("remove")
     assert r.returncode == 0, r.stdout + r.stderr

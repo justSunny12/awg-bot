@@ -182,8 +182,9 @@ CARDS = [
 
 
 # ── «🗂 SMB в туннеле»: тумблер в «🛰 Шлюзы», диалоги, итоги, отказ, карточка ──
-# Резолвер админа «поставлен» подменой admindns.installed, его скрипт — пустышка;
-# файервол включён фейком conftest. Тумблер включён — conf снимка.
+# Резолвер админа «поставлен» подменой admindns.installed, его скрипт — пустышка,
+# записи в core «встают» подменой admindns.apply_records; файервол включён
+# фейком conftest. Тумблер включён — conf снимка.
 
 _SMB_ON = {"app.routing.smb_tunnel": True}
 _NAS2 = {"t": "_smb._tcp", "n": "Backup", "h": "backup", "p": 445, "a": "192.168.68.20"}
@@ -197,6 +198,7 @@ def _smb_host(resolver: bool = True, firewall: bool = True):
         mp.setattr(admindns, "installed", lambda: resolver)
         mp.setattr(admindns, "service_active", lambda: True)
         mp.setattr(admindns, "run", lambda mode, arg="": "")
+        mp.setattr(admindns, "apply_records", lambda items, nets, digest: True)
         if not firewall:
             mp.setattr(nftguard, "enabled", lambda: False)
     return step
@@ -242,9 +244,9 @@ def _svc1(services, mp):
 def _smb_records_fail(services, mp):
     from awgbot.infra import admindns
 
-    def run(mode, arg=""):
+    def refuse(items, nets, digest):
         raise admindns.AdminDnsError("подставной отказ")
-    mp.setattr(admindns, "run", run)
+    mp.setattr(admindns, "apply_records", refuse)
 
 
 SMB_ONE = [

@@ -1,0 +1,173 @@
+"""records.py — файл записей резолвера администратора: сервисы SMB локальных
+сетей шлюзов для устройств администратора в туннеле (DNS-SD).
+
+Прежде текст файла собирал прежний процесс и отдавал скрипту резолвера
+администратора (`awg-admin-dns-setup.sh records`), который проверял его
+построчным белым списком, ставил и перезапускал экземпляр. Теперь приходят
+записи (имя сервиса, метка хоста, адрес, порт) и подсети, по обратным зонам
+которых клиент ищет домены обзора; core проверяет их форму, собирает текст
+общим рендером (`common/smbdns`), пишет файл в каталог записей экземпляра,
+проверяет конфиг экземпляра резолвером (`dnsmasq --test`) и перезапускает его
+— один рестарт на все записи. Не принят или не поднялся — прежний файл
+возвращён (и ещё один рестарт на нём), `failed`. Те же записи — файл не
+трогается: рестарт уронил бы кэш имён. Записей нет — файл снимается.
+Экземпляра резолвера администратора на хосте нет — `unavailable{why: admin_dns}`.
+Такт возвращает файл, если его правили руками или сняли, — пока экземпляр
+стоит.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Any, Final
+
+from awgbot.common import smbdns, timeouts
+from awgbot.core.desired import Desired
+from awgbot.core.dns.model import SmbService
+from awgbot.core.os.host import Host, tail
+from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.types import Net4
+
+log = logging.getLogger("awgbot.core")
+
+RESOURCE: Final = "dns.records"
+ADMIN_DIR: Final = "/etc/awgbot-admin-dns"                 # как в awg-admin-dns-setup.sh
+ADMIN_CONF: Final = ADMIN_DIR + "/dnsmasq.conf"
+RECORDS_DIR: Final = ADMIN_DIR + "/records.d"
+RECORDS: Final = RECORDS_DIR + "/awg-smb.conf"
+ADMIN_UNIT: Final = "awgbot-admin-dns"
+OWNER: Final = "# awg-bot (сервер AWG): SMB локальных сетей шлюзов для устройств админа."
+READ_MAX: Final = 1 << 20
+# самый длинный путь — проверка, рестарт, is-active, возврат прежнего, рестарт, is-active — строго меньше класса
+TEST_S: Final = timeouts.LOCAL_SCRIPT / 5           # проверка конфига резолвером
+RESTART_S: Final = timeouts.LOCAL_SCRIPT / 5        # рестарт экземпляра
+ACTIVE_S: Final = 5.0                               # `is-active` — мгновенный вопрос
+
+
+def body_of(services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> dict[str, Any]:
+    """Образ: записи по форме и в порядке (адрес, порт), подсети, отпечаток.
+    Запись не по форме — `invalid`."""
+    items = []
+    seen: set[tuple[str, int]] = set()
+    for s in services:
+        if not smbdns.shaped(s.name, s.host, str(s.addr), int(s.port)):
+            raise invalid("services", "shape")
+        if (str(s.addr), int(s.port)) in seen:
+            raise invalid("services", "duplicate")
+        seen.add((str(s.addr), int(s.port)))
+        items.append({"n": s.name, "h": s.host, "a": str(s.addr), "p": int(s.port)})
+    if any(ch not in "0123456789abcdef" for ch in digest):
+        raise invalid("digest", "shape")
+    return {"items": sorted(items, key=lambda r: (r["a"], r["p"])), "nets": [str(n) for n in nets], "digest": digest}
+
+
+def render(body: Any) -> str:
+    """Текст файла по образу; образ не по форме — `ValueError`/`TypeError`."""
+    items: list[dict[str, object]] = []
+    for r in body["items"]:
+        name, host, addr, port = str(r["n"]), str(r["h"]), str(r["a"]), int(r["p"])
+        if not smbdns.shaped(name, host, addr, port):
+            raise ValueError("запись")
+        items.append({"n": name, "h": host, "a": addr, "p": port})
+    return smbdns.render(items, smbdns.zones_of(str(n) for n in body["nets"]), OWNER, str(body["digest"]))
+
+
+class Records:
+    def __init__(self, host: Host, desired: Desired, *, conf: str = ADMIN_CONF, records: str = RECORDS,
+                 unit: str = ADMIN_UNIT) -> None:
+        self._host: Final = host
+        self._desired: Final = desired
+        self._conf: Final = conf
+        self._records: Final = records
+        self._unit: Final = unit
+        self._lock: Final = threading.Lock()
+
+    # ── команда ──────────────────────────────────────────────────────────────
+    def put(self, services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> bool:
+        body = body_of(services, nets, digest)
+        text = render(body)
+        with self._lock:
+            if not self._host.exists(self._conf):
+                raise ApiError("unavailable", {"why": "admin_dns"})
+            held = self._desired.get(RESOURCE)
+            if held is not None and held.body == body:
+                self._apply(text)                    # файл могли править — приводится; тот же — не трогается
+                return False
+            self._desired.put(RESOURCE, body, (held.gen if held is not None else 0) + 1,
+                              lambda _held: self._apply(text))
+            return True
+
+    # ── такт ─────────────────────────────────────────────────────────────────
+    def check(self) -> None:
+        """Файл записей разошёлся с принятым (правили руками, сняли) — вернуть;
+        экземпляра резолвера администратора нет — ничего."""
+        with self._lock:
+            held = self._desired.get(RESOURCE)
+            if held is None or not self._host.exists(self._conf):
+                return
+            try:
+                text = render(held.body)
+            except (ValueError, TypeError, KeyError):
+                log.error("принятые записи резолвера администратора не по форме — файл не трогаю")
+                return
+            if (self._read() or "") != text:
+                log.warning("файл записей резолвера администратора разошёлся с принятым — возвращаю")
+                try:
+                    self._apply(text)
+                except ApiError as e:
+                    log.warning("файл записей резолвера администратора не возвращён: %s %r", e.name, e.data)
+
+    # ── хост ─────────────────────────────────────────────────────────────────
+    def _read(self) -> str | None:
+        try:
+            return self._host.read(self._records, limit=READ_MAX).decode("utf-8", "replace")
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise ApiError("failed", {"why": "read"}) from None
+
+    def _apply(self, text: str) -> None:
+        old = self._read()
+        if (old or "") == text:
+            return
+        if text:
+            self._host.mkdir(RECORDS_DIR if self._records == RECORDS else self._records.rsplit("/", 1)[0], mode=0o755)
+            self._host.write(self._records, text.encode("utf-8"), mode=0o644)
+        else:
+            self._host.remove(self._records)
+        try:
+            done = self._host.run(["dnsmasq", "--test", "--conf-file=" + self._conf], timeout=TEST_S, ok=range(256))
+            if done.code != 0:
+                raise ApiError("failed", {"cmd": "dnsmasq", "why": "test", "code": done.code,
+                                          "tail": tail(done.err or done.out)})
+        except ApiError:
+            self._back(old)
+            raise
+        try:
+            self._restart()
+        except ApiError:
+            self._back(old)
+            try:
+                self._restart()
+            except ApiError as e:
+                log.error("резолвер администратора на прежних записях не перезапущен: %s %r", e.name, e.data)
+            raise
+        log.info("записи резолвера администратора: %s", "обновлены" if text else "сняты")
+
+    def _restart(self) -> None:
+        done = self._host.run(["systemctl", "restart", self._unit], timeout=RESTART_S, ok=range(256))
+        if done.code != 0:
+            raise ApiError("failed", {"cmd": "systemctl", "why": "restart", "code": done.code,
+                                      "tail": tail(done.err or done.out)})
+        done = self._host.run(["systemctl", "is-active", "--quiet", self._unit], timeout=ACTIVE_S, ok=range(256))
+        if done.code != 0:
+            raise ApiError("failed", {"cmd": "systemctl", "why": "inactive", "code": done.code})
+
+    def _back(self, old: str | None) -> None:
+        try:
+            if old is None:
+                self._host.remove(self._records)
+            else:
+                self._host.write(self._records, old.encode("utf-8"), mode=0o644)
+        except (ApiError, OSError) as e:
+            log.error("прежний файл записей резолвера администратора не возвращён: %s", e)
