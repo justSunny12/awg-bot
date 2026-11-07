@@ -104,10 +104,11 @@ class ReserveC9Mixin:
         if not fresh or self.reserve_disk_waiting():
             return []
         c9 = self.rsv_get("rsv_c9")
+        notes = self.reserve_c9_notes()                      # отметка снята — и только потом слово об этом в журнале
         log.info("резерв: «%s» на связи без моего гостя — правок бота на резерве эпохи %s после %s не будет, отметка "
                  "С9 снята (перенесено %s)", self.reserve_peer_name(), c9.get("e"), int(c9.get("upto") or 0),
                  int(c9.get("moved") or 0))
-        return self.reserve_c9_notes()
+        return notes
 
     def reserve_c9_none_in(self, body: dict) -> list[tuple]:
         """`jc9none{e, last}` резерва: журнала моего бота эпохи e у него после last нет. Отметка
@@ -134,9 +135,9 @@ class ReserveC9Mixin:
             log.info("резерв: «%s»: журнал бота эпохи %s у него по %s, здесь перенесено по %s — жду его",
                      name, e, last, upto)
             return []
+        notes = self.reserve_c9_notes()                      # отметка снята — и только потом слово об этом в журнале
         log.info("резерв: «%s»: журнала бота эпохи %s после %s у него нет — правок больше не будет, отметка С9 снята "
                  "(перенесено %s)", name, e, upto, int(c9.get("moved") or 0))
-        notes = self.reserve_c9_notes()
         return [("notify", notes)] if notes else []
 
     def reserve_disk_waiting(self) -> bool:
