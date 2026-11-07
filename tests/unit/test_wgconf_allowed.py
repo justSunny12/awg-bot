@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.util import wgconf
+from awgbot.common import wgconf
 
 pytestmark = pytest.mark.unit
 
