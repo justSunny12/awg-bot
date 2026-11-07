@@ -115,9 +115,9 @@ def test_reads_and_acts_and_their_time_classes():
     в классе «скрипт»: вниз и вверх не укладываются в «применение»."""
     ops = ops_of(iface_api.Api, "iface")
     assert {n: kind_of(f) for n, f in ops.items()} == {
-        "show": "read", "params": "read", "conf_peers": "read", "allowed": "read", "addrs": "read",
-        "live_addrs": "read", "peer_put": "act", "peer_del": "act", "peer_allowed_live": "act",
-        "addr_put": "act", "addr_del": "act", "restart": "act"}
+        "names": "read", "show": "read", "handshake": "read", "params": "read", "conf_peers": "read", "allowed": "read", "addrs": "read",
+        "live_addrs": "read", "addrs_all": "read", "peer_put": "act", "peer_del": "act", "peer_allowed_live": "act",
+        "peer_endpoint_live": "act", "addr_put": "act", "addr_del": "act", "restart": "act"}
     assert time_ms(ops["restart"]) == timeouts.CLASS_MS["script"]
     assert time_ms(ops["peer_put"]) == time_ms(ops["peer_del"]) == timeouts.CLASS_MS["apply"]
 

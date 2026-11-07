@@ -9,8 +9,9 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.route.model import (LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
-                                     PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DomainList, Facts, LanEntry, LanPrefix, Mark,
-                                     Members, PolicyResult, PolicyState, Probe, ProbeTarget, Rule, SetName, Slot, State, Table)
+                                     LINK_ROUTES, PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DefaultRoute, DomainList, Facts, GwPolicy, LanEntry,
+                                     LanPrefix, Mark, Members, PolicyResult, PolicyState, Probe, ProbeTarget, Rule, SetName, Slot,
+                                     State, Table)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Min, Net4
 
@@ -118,6 +119,32 @@ class Api(Protocol):
     def policy_state(self) -> PolicyState:
         """Политика со слов ядра: правило фичи, маршрут её таблицы, слоты, правило
         линка пары. Образа нет — всё пусто."""
+
+    @read
+    def default_route(self) -> DefaultRoute:
+        """Маршрут по умолчанию основной таблицы: есть ли, интерфейс, шлюз IPv4.
+        Ядро не ответило — `failed`."""
+
+    @read
+    def link_routes(self, dev: IfName) -> Annotated[tuple[Net4, ...], Max(LINK_ROUTES)]:
+        """Подсети маршрутов `scope link` интерфейса (его локальные сети со слов
+        ядра — то, что генератор обвязки шлюза кладёт в набор `lan4`); без
+        повторов, только IPv4 с длиной префикса. Интерфейса нет — пусто."""
+
+    @read
+    def gw_policy(self, table: Table, mark: Mark, uplink: IfName) -> GwPolicy:
+        """Политика шлюза «метка → аплинк» со слов ядра: стоит ли правило по
+        метке `mark` в таблицу `table` (маска метки любая: правило ставит
+        генератор обвязки шлюза без маски) и маршрут по умолчанию таблицы в
+        `uplink`. Образа у core нет — политику шлюза ставит и держит генератор
+        обвязки, core только доставляет недостающее по просьбе."""
+
+    @act
+    def gw_policy_put(self, table: Table, mark: Mark, uplink: IfName) -> GwPolicy:
+        """Поставить недостающее из политики шлюза: правило по метке без маски
+        (как ставит генератор) и маршрут по умолчанию таблицы в `uplink`. Ответ —
+        что поставлено этим вызовом; что не встало — строкой в журнал, не отказ:
+        следующий тик агента спросит снова."""
 
     @read
     def state(self) -> State:

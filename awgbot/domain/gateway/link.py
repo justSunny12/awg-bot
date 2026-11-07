@@ -7,7 +7,6 @@ import os
 import re
 import time
 from awgbot.common import config
-from awgbot.util import timeutil
 from awgbot.domain.gateway import base
 from awgbot.domain.gateway.base import GwCheck, log
 from awgbot.domain import gwchecks as gc
@@ -19,23 +18,9 @@ class LinkMixin:
 
     def link_status(self) -> tuple[bool, float | None, int, int]:
         """(интерфейс поднят, возраст хендшейка в сек | None, rx, tx) — одним
-        `awg show <if> dump`: хендшейк и счётчики в нём же, два вызова были лишними."""
-        up = base._run(["ip", "link", "show", config.GW_LINK_IF]).returncode == 0
-        if not up:
-            return False, None, 0, 0
-        age = None
-        rx = tx = 0
-        try:
-            from awgbot.infra.awg import parse_dump
-            peers = parse_dump(base._out(base._run(["awg", "show", config.GW_LINK_IF, "dump"])))
-            ts = max((int(p["last_handshake"] or 0) for p in peers), default=0)
-            if ts:
-                age = max(0.0, timeutil.now().timestamp() - ts)
-            rx = sum(int(p.get("rx") or 0) for p in peers)
-            tx = sum(int(p.get("tx") or 0) for p in peers)
-        except Exception as e:                          # noqa: BLE001
-            log.warning("gateway: awg show dump: %s", e)
-        return True, age, rx, tx
+        вопросом core (`iface.show`): хендшейк и счётчики в нём же."""
+        from awgbot.infra import gwguard
+        return gwguard.link_state(config.GW_LINK_IF)
 
 
     # ── обвязка ──────────────────────────────────────────────────────────────
@@ -230,25 +215,24 @@ class LinkMixin:
         c = self.__dict__.get("_unit_enabled_cache")
         if c and time.monotonic() - c[0] < self._STATIC_TTL:
             return c[1]
-        enabled = base._run(["systemctl", "is-enabled", config.GW_UNIT]).returncode == 0
+        from awgbot.infra import gwguard
+        # как код 0 у `systemctl is-enabled`: включён, в том числе статически или через другой юнит
+        enabled = gwguard.unit_state().get("UnitFileState") in ("enabled", "enabled-runtime", "static",
+                                                                 "indirect", "generated", "transient", "alias")
         self.__dict__["_unit_enabled_cache"] = (time.monotonic(), enabled)
         return enabled
 
     def uplink_policy_heal(self) -> list[str]:
         """Перевыставить правило/маршрут аплинка, если пропали (см. gwguard).
-        Каждый тик: аплинк и состояние политики — те, что только что снял
-        plumbing_checks (дубль автодетекта и двух `ip -j` на тик снят); вне
-        тика — свои пробы. Idempotent-команды ip только при пропаже."""
+        Каждый тик: аплинк — тот, что только что определил plumbing_checks
+        (автодетект на тик один); вне тика — свой. Что стоит, core читает сам
+        внутри `gw_policy_put` и ставит только недостающее."""
         from awgbot.infra import gwguard
         state = self.__dict__.pop("_uplink_state", None)
-        if state is None:
-            uplink = gwguard.uplink_interface()
-            pol = gwguard.uplink_policy(uplink) if uplink else None
-        else:
-            uplink, pol = state
+        uplink = gwguard.uplink_interface() if state is None else state[0]
         if not uplink:
             return []
-        fixed = gwguard.uplink_policy_ensure(uplink, pol)
+        fixed = gwguard.uplink_policy_ensure(uplink)
         if fixed:
             log.warning("gateway: политика аплинка перевыставлена: %s", ", ".join(fixed))
         return fixed

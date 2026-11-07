@@ -1098,7 +1098,8 @@ class Awg:
     - `awg-quick down/up <путь>` снимают и поднимают интерфейс из файла;
     - `awg set <имя> peer <ключ> allowed-ips <a,b>` ставит пиру разрешённые адреса в
       ядре, не в конфиге (пустая строка — снять все; пира не было — заводится, как у
-      настоящего); интерфейса нет — код 1.
+      настоящего); `awg set <имя> peer <ключ> endpoint <адрес>` — адрес второй стороны
+      пира в ядре (`live`, рукопожатие и счётчики прежние); интерфейса нет — код 1.
     `synced` — что ушло в `syncconf` (имя, ввод), по порядку.
 
         awg = Awg(host, awg_dir="/etc/amnezia/amneziawg")
@@ -1198,12 +1199,18 @@ class Awg:
         return Done(0, "\n".join(lines) + "\n", "")
 
     def _set(self, argv, stdin):
-        assert len(argv) == 7 and argv[3] == "peer" and argv[5] == "allowed-ips", \
+        assert len(argv) == 7 and argv[3] == "peer" and argv[5] in ("allowed-ips", "endpoint"), \
             f"подставное ядро не знает такой формы awg set: {argv}"
-        iface, pub, nets = argv[2], argv[4], argv[6]
+        iface, pub, value = argv[2], argv[4], argv[6]
         if iface not in self.kernel:
             return Done(1, "", "Unable to modify interface: No such device")
-        self.kernel[iface][pub] = [n for n in nets.split(",") if n]
+        if argv[5] == "endpoint":
+            # адрес второй стороны — только в ядре; пира не было — заводится, как у настоящего
+            self.kernel[iface].setdefault(pub, [])
+            _, hs, rx, tx = self.live.get(pub, ("", 0, 0, 0))
+            self.live[pub] = (value, hs, rx, tx)
+            return Done(0, "", "")
+        self.kernel[iface][pub] = [n for n in value.split(",") if n]
         return Done(0, "", "")
 
     def _iface_of(self, path):

@@ -81,7 +81,7 @@ class Api(Protocol):
 
     @act
     def gw_set_put(self, name: SetName, elems: Annotated[tuple[GwElem, ...], Max(GW_ELEMS)]) -> bool:
-        """Набор с динамикой таблицы защиты (`ssh_allow4`, `server4`) — состав
+        """Набор с динамикой таблицы защиты (`ssh_allow4`, `server4`, `lan4`) — состав
         целиком, одной транзакцией; пересечения схлопнуты, имена пропущены. Тот
         же состав — ядро не трогается. Иной набор — `invalid`; таблицы или
         набора нет — `invalid{why: absent}`."""

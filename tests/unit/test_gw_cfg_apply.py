@@ -29,6 +29,7 @@ import time
 import pytest
 
 from awgbot.common import config
+from awgbot.core.os.host import Done
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway.cfg import txn
@@ -96,6 +97,7 @@ class _Host(_Unit):
         self.events: list[str] = []                     # последовательность действий на хосте
         self.link_env: list[dict] = []                  # окружение каждого --link-apply, как его собрал core
         on_setup(self.host, self._setup)
+        self.host.on(("awg", "show"), self._awg_show)
 
     def _sd_restart(self, argv, stdin):
         self.events.append("reassert")
@@ -134,15 +136,13 @@ class _Host(_Unit):
         self.link.write_text(run.text, encoding="utf-8")
         return 0, f"── Конфиг линка из упр. канала\nlink: {how}\n"
 
-    def _run(self, argv, **kw):
-        argv = list(argv)
-        if argv[:2] == ["awg", "show"] and argv[-1] == "latest-handshakes":
-            self.calls.append(argv)
-            return _cp(0, f"DUMMYPUB=\t{self.handshake}\n".encode())
-        if argv[:2] == ["ip", "-j"]:
-            self.calls.append(argv)
-            return _cp(0, b"[]")
-        return super()._run(argv, **kw)
+    def _awg_show(self, argv, stdin):
+        """Ядро у core: `awg show <if> latest-handshakes` — хендшейк линка;
+        прочие `awg show` — пусто, как прежде."""
+        self.calls.append(list(argv))
+        if argv[-1] == "latest-handshakes":
+            return Done(0, f"DUMMYPUB=\t{self.handshake}\n", "")
+        return Done(0, "", "")
 
     @property
     def link_applies(self) -> list[str]:

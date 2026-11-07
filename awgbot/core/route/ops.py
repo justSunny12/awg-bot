@@ -25,10 +25,11 @@ from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
+from awgbot.core.route.gw import GwRoute
 from awgbot.core.route.lists import Lists
 from awgbot.core.route.lanmap import Lanmap
-from awgbot.core.route.model import (SETS, DomainList, Facts, LanEntry, LanPrefix, Members, PolicyResult, PolicyState, Probe,
-                                     ProbeTarget, Rule, SetState, State)
+from awgbot.core.route.model import (SETS, DefaultRoute, DomainList, Facts, GwPolicy, LanEntry, LanPrefix, Members, PolicyResult,
+                                     PolicyState, Probe, ProbeTarget, Rule, SetState, State)
 from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.probe import Probes
 from awgbot.core.route.table import Image, View
@@ -55,6 +56,7 @@ class Route:
         self._policy: Final = policy if policy is not None else PolicyOps(host, desired)   # правила и маршруты таблиц
         self._lanmap: Final = lanmap if lanmap is not None else Lanmap(host, desired)      # адреса в туннеле
         self._probes: Final = Probes(host, resolver_unit=self._lists.unit)                 # зонды и факты обвязки
+        self._gw: Final = GwRoute(host)                                                    # маршруты шлюза
         self._host: Final = host
         self._desired: Final = desired
         self._learned: Final = state / "route-learned.json"
@@ -139,6 +141,18 @@ class Route:
 
     def facts(self, link: IfName | None, subnets: tuple[Net4, ...]) -> Facts:
         return self._probes.facts(link, subnets)
+
+    def default_route(self) -> DefaultRoute:
+        return self._gw.default_route()
+
+    def link_routes(self, dev: IfName) -> tuple[Net4, ...]:
+        return self._gw.link_routes(dev)
+
+    def gw_policy(self, table: int, mark: int, uplink: IfName) -> GwPolicy:
+        return self._gw.gw_policy(table, mark, uplink)
+
+    def gw_policy_put(self, table: int, mark: int, uplink: IfName) -> GwPolicy:
+        return self._gw.gw_policy_put(table, mark, uplink)
 
     def state(self) -> State:
         view = self._view()

@@ -7,8 +7,8 @@ uplink.py — перерезолв аплинка шлюза: адрес для 
 сервер жив, этого хватает; с резервом A-запись имени переезжает на другой
 хост, и аплинк со старым адресом молчал бы до перезапуска. Поэтому: нет
 рукопожатия дольше порога — разрешить имя заново (потолок 3 с), адрес
-другой — `awg set <аплинк> peer <ключ> endpoint <адрес>:<порт>` на живом
-интерфейсе, без перезапуска. Работает и без пары — любой переезд имени.
+другой — адрес второй стороны пира на живом интерфейсе (`iface.peer_endpoint_live`
+у core), без перезапуска. Работает и без пары — любой переезд имени.
 Строка в журнале, без уведомления.
 
 Адрес, поставленный по авторитетной записи (`reresolve_now`), «приколот» на
@@ -22,7 +22,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import subprocess
 import threading
 import time
 from pathlib import Path
@@ -66,11 +65,8 @@ def resolve(host: str, timeout: float = RESOLVE_TIMEOUT) -> str:
 
 
 def set_endpoint(iface: str, pub: str, endpoint: str) -> bool:
-    try:
-        proc = subprocess.run(["awg", "set", iface, "peer", pub, "endpoint", endpoint], capture_output=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return proc.returncode == 0
+    """Адрес второй стороны — на живом интерфейсе, у core."""
+    return gwguard.set_peer_endpoint(iface, pub, endpoint)
 
 
 _IP_TOLD: set[str] = set()
@@ -165,7 +161,7 @@ def reresolve_now(name: str, expect: str, why: str = "", move: int = 0, iface: s
     if gwguard._endpoint_host(iface) == ip:
         _pin(iface, ip, ttl)
         return "same"
-    pub = (gwguard._awg(["show", iface, "peers"]).split() or [""])[0]
+    pub = gwguard.peer_pubkey(iface)
     if not pub:
         return "skip:no-peer"
     if not set_endpoint(iface, pub, f"{ip}:{port}"):
@@ -208,7 +204,7 @@ def reresolve(iface: str = "", stale: int = HANDSHAKE_STALE) -> str:
         return "skip:pinned"
     if gwguard._endpoint_host(iface) == ip:
         return "same"
-    pub = (gwguard._awg(["show", iface, "peers"]).split() or [""])[0]
+    pub = gwguard.peer_pubkey(iface)
     if not pub:
         return "skip:no-peer"
     if not set_endpoint(iface, pub, f"{ip}:{port}"):

@@ -3,16 +3,32 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.iface.model import ALLOWED_LIVE, LINE_VALUE, ConfPeer, Params, Peer, PeerState
+from awgbot.core.iface.model import (ALLOWED_LIVE, LINE_VALUE, LINKS, ConfPeer, Endpoint, Handshake, LinkAddrs, Params, Peer,
+                                     PeerState)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import IfAddr4, IfName, Max, Net4, WgKey
 
 
 class Api(Protocol):
     @read
+    def names(self) -> tuple[IfName, ...]:
+        """Имена интерфейсов AWG, поднятых в ядре (не конфиги на диске):
+        интерфейс есть в ядре — он назван; программы нет — `unavailable`."""
+
+    @read
     def show(self, iface: IfName) -> tuple[PeerState, ...]:
         """Пиры интерфейса со слов ядра: рукопожатия и счётчики. Счётчики живут
-        в ядре по интерфейсам — опрос одного не видит пиров другого."""
+        в ядре по интерфейсам — опрос одного не видит пиров другого. Конфиг на
+        диске не нужен; интерфейса в ядре нет (опущен или не поднимался) —
+        `failed` без ключей. Слова `all` и `interfaces` — не имена: `invalid`."""
+
+    @read
+    def handshake(self, iface: IfName) -> Handshake:
+        """Есть ли интерфейс в ядре и когда было последнее рукопожатие любого
+        его пира — одним вопросом ядру, без конфига на диске (линк к резерву
+        держит конфиг в своём каталоге). Интерфейс есть, а ядро о рукопожатиях
+        не ответило — `failed`: разовый сбой, а не «мёртв». Слова `all` и
+        `interfaces` — не имена: `invalid`."""
 
     @read
     def params(self, iface: IfName) -> Params:
@@ -36,6 +52,12 @@ class Api(Protocol):
     def live_addrs(self, iface: IfName) -> tuple[IfAddr4, ...]:
         """Адреса IPv4 интерфейса со слов ядра (с длиной префикса); интерфейса
         нет — пусто. Ядро — источник вернее конфига, который могли не применить."""
+
+    @read
+    def addrs_all(self) -> Annotated[tuple[LinkAddrs, ...], Max(LINKS)]:
+        """Все интерфейсы хоста с их адресами IPv4 со слов ядра (без адресов —
+        тоже): по ним ищут интерфейс локальной сети по её подсети. Интерфейсов
+        больше предела — первые по порядку ядра."""
 
     @act
     def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
@@ -62,6 +84,14 @@ class Api(Protocol):
         без своего конфига — `invalid`; программа отказала (интерфейс опущен) —
         `failed` без ключей; ключ, которого у интерфейса не было, программа заводит
         пиром — вызывающий передаёт ключ стоящего пира."""
+
+    @act
+    def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: Endpoint) -> None:
+        """Адрес второй стороны пира — в ядре, не в конфиге (`awg set … endpoint`):
+        имя в `Endpoint` конфига ядро разрешает один раз при подъёме, а адрес за
+        именем переезжает (резерв серверов). Форма — `адрес:порт` или
+        `[адрес6]:порт`, иначе `invalid`; интерфейса без своего конфига —
+        `invalid`; программа отказала — `failed` без ключей."""
 
     @act
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:

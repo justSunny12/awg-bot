@@ -21,7 +21,8 @@ import threading
 from typing import Final
 
 from awgbot.common import timeouts
-from awgbot.core.dns.model import SmbService
+from awgbot.core.dns.local import Local
+from awgbot.core.dns.model import MdnsService, Qclass, Qtype, SmbService
 from awgbot.core.dns.records import Records
 from awgbot.core.os.host import Host
 from awgbot.proto.types import Net4
@@ -44,12 +45,23 @@ class Dns:
         self._host: Final = host
         self._scripts: Final = scripts
         self._records: Final = records
+        self._local: Final = Local(host)
         self._lock: Final = threading.Lock()
 
     def records_put(self, services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> bool:
         if self._records is None:
             raise ApiError("unavailable", {"why": "admin_dns"})
         return self._records.put(services, nets, digest)
+
+    # ── свой резолвер и локальная сеть ───────────────────────────────────────
+    def query_local(self, name: str, qtype: Qtype, qclass: Qclass) -> tuple[str, ...]:
+        return self._local.query(name, qtype, qclass)
+
+    def mdns_ready(self) -> bool:
+        return self._local.ready()
+
+    def mdns_browse(self, service: MdnsService) -> str:
+        return self._local.browse(service)
 
     # ── команды ──────────────────────────────────────────────────────────────
     def intercept_present(self) -> bool:

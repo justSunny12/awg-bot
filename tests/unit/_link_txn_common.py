@@ -32,6 +32,7 @@ import types
 
 import pytest
 
+from awgbot.core.os.host import Done
 from awgbot.runtime import linkclient
 from awgbot.util import timeutil, wgconf
 from tests.unit import test_gw_cfg_apply as _apply
@@ -86,13 +87,14 @@ class _Host(_apply._Host):
         return (wgconf.pubkey_of(mine.get("Interface", "PrivateKey")) == self.peer.peer_pub()
                 and mine.get("Peer", "PublicKey") == self.peer.live_pub())
 
-    def _run(self, argv, **kw):
-        argv = list(argv)
-        if argv[:2] == ["awg", "show"] and argv[-1] == "latest-handshakes":
-            self.calls.append(argv)
+    def _awg_show(self, argv, stdin):
+        """Ядро у core: `awg show <if> latest-handshakes` — хендшейк линка по
+        модели (свежий, когда линк жив; иначе «не было»)."""
+        if argv[-1] == "latest-handshakes":
+            self.calls.append(list(argv))
             stamp = int(self.clock.now) - 5 if self.link_up() else 0
-            return _apply._cp(0, f"DUMMYPUB=\t{stamp}\n".encode())
-        return super()._run(argv, **kw)
+            return Done(0, f"DUMMYPUB=\t{stamp}\n", "")
+        return super()._awg_show(argv, stdin)
 
     def installed(self) -> str:
         return self.link.read_text(encoding="utf-8")

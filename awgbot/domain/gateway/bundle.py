@@ -21,13 +21,10 @@ class BundleMixin:
     def restart_link(self) -> tuple[bool, str]:
         """Мягкий рестарт линка: down/up интерфейса без пересборки обвязки.
         Секунды обрыва RF у всех — поэтому только с подтверждения."""
-        # Результат down намеренно не проверяем: интерфейс мог быть уже опущен,
-        # и это не отказ — важно только, поднялся ли он обратно.
-        base._run(["awg-quick", "down", config.GW_LINK_IF], timeout=30)
-        up = base._run(["awg-quick", "up", config.GW_LINK_IF], timeout=30)
-        ok = up.returncode == 0
-        tail = (base._out(up) + up.stderr.decode(errors="replace")).strip().splitlines()[-3:]
-        return ok, "\n".join(tail) if tail else ("поднят" if ok else "не поднялся")
+        # Вниз и вверх делает core (`iface.restart`): итог down он не проверяет —
+        # интерфейс мог быть уже опущен, важно только, поднялся ли он обратно.
+        from awgbot.infra import gwguard
+        return gwguard.link_restart(config.GW_LINK_IF)
 
     def restart_awg(self) -> tuple[bool, str]:
         """То же, что restart_link, — общее имя для раздела «🔧 Сервис» обеих ролей."""

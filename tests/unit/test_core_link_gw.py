@@ -454,6 +454,52 @@ def test_a_foreign_run_holding_the_lock_longer_than_wait_is_busy_script(tmp_path
     assert not g.lock.held and not _taken(g.lock_path)
 
 
+def test_begin_waits_for_the_lock_no_longer_than_its_ceiling(tmp_path, monkeypatch):
+    """Договор пускает `wait` до 300 с, но начало транзакции обязано уложиться в
+    класс операции целиком: замка ждут не дольше `WAIT_MAX` (20 с), дальше
+    `busy` — иначе ответ не успел бы уйти, агент счёл бы начало отказом по
+    сроку, а core довёл бы его до конца с замком за собой."""
+    clock = _Clock(monkeypatch)
+    g = _Gw(tmp_path, clock=clock)
+    fd = _hold(g.lock_path)
+    try:
+        with pytest.raises(ApiError) as ei:
+            g.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (), 300)
+    finally:
+        os.close(fd)
+    assert ei.value.name == "busy", ei.value
+    assert G.WAIT_MAX <= clock.slept < G.WAIT_MAX + 1.1, f"ждали {clock.slept} с"
+    assert G.WAIT_MAX + U.RELOAD_S + G.SCRIPT_MIN_S < G.BEGIN_S < timeouts.LOCAL_SCRIPT
+
+
+def test_begin_gives_the_script_only_what_is_left_of_the_budget(tmp_path, monkeypatch):
+    """Замок, перезагрузка юнита и скрипт делят один бюджет: долгий
+    `daemon-reload` укорачивает срок скрипта; осталось меньше `SCRIPT_MIN_S` —
+    скрипт не запускается, итог «срок вышел», замок отпущен (транзакции нет,
+    итог агента пойдёт под коротким замком)."""
+    now = [1000.0]
+    monkeypatch.setattr(G.time, "monotonic", lambda: now[0])
+    g = _Gw(tmp_path)
+
+    def slow_reload(argv, stdin):
+        now[0] += 60.0
+        return Done(0, "", "")
+    g.host.on(("systemctl", "daemon-reload"), slow_reload)
+    got = g.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (UnitEnvLine("GATEWAY_PUBKEY", KEY_A),), 0)
+    assert got.ok, got
+    ev = [e for e in g.host.events if e.kind == "run" and e.argv[0] == SETUP][-1]
+    assert ev.timeout == pytest.approx(G.BEGIN_S - 60.0) and ev.timeout < G.UPLINK_S, ev.timeout
+    g.gw.uplink_end("awg0", True)
+
+    (tmp_path / "two").mkdir()
+    g2 = _Gw(tmp_path / "two")
+    g2.host.on(("systemctl", "daemon-reload"), lambda argv, stdin: (now.__setitem__(0, now[0] + G.BEGIN_S), Done(0, "", ""))[1])
+    got = g2.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (UnitEnvLine("GATEWAY_PUBKEY", KEY_A),), 0)
+    assert got == Script(False, "", "начало транзакции аплинка: срок вышел до запуска скрипта"), got
+    assert g2.runs == [] and not g2.lock.held and not _taken(g2.lock_path)
+    assert g2.gw.uplink_end("awg0", False).ok and not g2.lock.held
+
+
 def test_a_foreign_run_that_ends_within_wait_lets_the_transaction_through(tmp_path, monkeypatch):
     """Чужой прогон отпустил замок раньше срока — транзакция идёт, а не `busy`."""
     clock = _Clock(monkeypatch)

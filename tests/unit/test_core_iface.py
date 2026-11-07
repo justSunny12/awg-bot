@@ -314,13 +314,26 @@ def test_show_timeout_with_the_dump_in_the_host_tail_carries_no_tail(core):
     assert ei.value.data == {"cmd": "awg", "why": "timeout"}, ei.value.data
 
 
-@pytest.mark.parametrize("name", ["all", "interfaces", "awg9"])
-def test_show_of_an_interface_without_a_config_never_reaches_the_program(core, name):
+@pytest.mark.parametrize("name", ["all", "interfaces"])
+def test_show_of_the_words_all_and_interfaces_never_reaches_the_program(core, name):
     """`all` и `interfaces` по форме — имена интерфейса, а `awg show` они
-    значат «все интерфейсы хоста» вместе с их закрытыми ключами. Интерфейс без
-    конфига у core — `invalid{iface: unknown}`, и программа не зовётся."""
+    значат «все интерфейсы хоста» вместе с их закрытыми ключами —
+    `invalid{iface: unknown}`, и программа не зовётся."""
     host, _, stub = core
     with pytest.raises(RemoteError) as ei:
         stub.show(name)
     assert (ei.value.name, ei.value.data) == ("invalid", {"path": "iface", "why": "unknown"}), ei.value
     assert host.commands() == [], host.commands()
+
+
+def test_show_needs_no_config_on_disk_and_a_missing_interface_is_failed(core):
+    """Состояние ядра читается и без конфига у core: линк к резерву и интерфейсы,
+    поднятые скриптами шлюза, держат конфиг не в каталоге AWG (стенд: интерфейс
+    из `ip link add … type amneziawg`). Интерфейса в ядре нет — `failed` без
+    ключей, не `invalid`."""
+    host, _, stub = core
+    host.on(("awg", "show", "awg9", "dump"), Done(1, "", "Unable to access interface: No such device\n"))
+    with pytest.raises(RemoteError) as ei:
+        stub.show("awg9")
+    assert (ei.value.name, ei.value.data.get("cmd")) == ("failed", "awg"), ei.value
+    assert host.commands() == [("awg", "show", "awg9", "dump")], host.commands()

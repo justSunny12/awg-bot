@@ -179,17 +179,21 @@ def test_is_open_takes_only_open_equals_one(tmp_path, monkeypatch, text, want):
 
 # ── шлюз: br0 — обычный интерфейс локальной сети ────────────────────────────
 
-ADDRS = [{"ifname": "lo", "addr_info": [{"local": "127.0.0.1"}]},
-         {"ifname": "docker0", "addr_info": [{"local": "192.168.68.1"}]},
-         {"ifname": "br-3f2a", "addr_info": [{"local": "192.168.68.2"}]},
-         {"ifname": "awg0", "addr_info": [{"local": "192.168.68.3"}]},
-         {"ifname": "veth9", "addr_info": [{"local": "192.168.68.4"}]},
-         {"ifname": "br0", "addr_info": [{"local": "192.168.68.222"}]}]
+def _a(ifname, local, prefixlen=24):
+    """Интерфейс так, как его печатает `ip -j -4 addr show`."""
+    return {"ifname": ifname, "addr_info": [{"family": "inet", "local": local, "prefixlen": prefixlen,
+                                             "scope": "global"}]}
 
 
-def test_a_bridge_br0_is_the_lan_interface_and_docker_bridges_are_not(monkeypatch):
-    monkeypatch.setattr(gwguard.subprocess, "run",
-                        lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(ADDRS).encode(), b""))
+ADDRS = [_a("lo", "127.0.0.1", 8), _a("docker0", "192.168.68.1"), _a("br-3f2a", "192.168.68.2"),
+         _a("awg0", "192.168.68.3"), _a("veth9", "192.168.68.4"), _a("br0", "192.168.68.222")]
+
+
+def test_a_bridge_br0_is_the_lan_interface_and_docker_bridges_are_not(core_inproc):
+    """Адреса интерфейсов агент берёт у core (`iface.addrs_all`), фильтр имён —
+    тот же, что `lan_iface_for` скрипта обвязки."""
+    from awgbot.core.os.host import Done
+    core_inproc.host.on(("ip", "-j", "-4", "addr", "show"), Done(0, json.dumps(ADDRS), ""))
     assert gwguard.iface_for_subnet("192.168.68.0/24") == ("br0", "192.168.68.222"), \
         "мост br0 отброшен — на шлюзе с мостом локальной сети нет"
 

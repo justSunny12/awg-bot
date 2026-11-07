@@ -29,7 +29,7 @@ log = logging.getLogger("awgbot.core")
 
 UNIT_DIR: Final = "/etc/systemd/system"
 UNITS: Final = frozenset({GW_UNIT, "awg-bot-routing.service", "awgbot-admin-dns.service", "awg-pair.service",
-                          "awg-rsv-gw.service", "nftables.service", "dnsmasq.service"})
+                          "awg-rsv-gw.service", "nftables.service", "dnsmasq.service", "avahi-daemon.service"})
 _KEY: Final = re.compile(r"[A-Z][A-Z0-9_]{0,47}")
 _PUBKEY_KEYS: Final = frozenset({"GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY"})
 _PUBKEY: Final = re.compile(r"(?:[A-Za-z0-9+/]{43}=)?")

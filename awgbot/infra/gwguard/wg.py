@@ -1,47 +1,96 @@
 """wg.py — аплинк этого шлюза, политика «Telegram → аплинк», маршрут по умолчанию
 (интерфейс и роутер — `via`), файл статуса скрипта обвязки, подсеть пользователей,
-хендшейк и конфиг линка режимом --link-apply."""
+хендшейк и состояние линка — со слов ядра через core (`iface.*`, `route.*`).
+
+Прежде агент сам звал `awg show …` и `ip -j …`; теперь процессов у него нет.
+Ответы — прежнего вида (словари, пары); отказ core для проверок на тик — не
+исключение посреди тика, а значение по умолчанию (пусто, None): у
+`handshake_state` это отдельный исход `unknown` («не узнать» — не «мёртв»:
+разовый сбой под нагрузкой не должен решать за линк и аплинк), у `link_state` —
+«не поднят» (монитор и прежде считал линк неисправным без возраста рукопожатия,
+меняется только причина в тексте)."""
 from __future__ import annotations
 
-import ipaddress
-import json
 import re
+import time
+from typing import Callable, TypeVar
 
 from awgbot.common import config
 from awgbot.util import kvfile
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.proto.errors import RemoteError
+
+T = TypeVar("T")
 
 
+def _iface():
+    from awgbot.infra import coreclient
+    return coreclient.iface()
 
-def _awg(args: list[str]) -> str:
+
+def _route():
+    from awgbot.infra import coreclient
+    return coreclient.route()
+
+
+def _quiet(call: Callable[[], T], default: T) -> T:
+    """Чтение на тик: отказ core или аргумент не по договору — `default`.
+    Ветка гостя — у вызывающих, до обращения."""
     try:
-        proc = pkg.subprocess.run(["awg", *args], capture_output=True, timeout=10)
-    except (OSError, pkg.subprocess.SubprocessError):
-        return ""
-    return proc.stdout.decode(errors="replace").strip() if proc.returncode == 0 else ""
+        return call()
+    except (RemoteError, ValueError):
+        return default
+
+
+def interfaces() -> list[str]:
+    """Имена интерфейсов AWG в ядре; пусто — не узнать."""
+    if config.GUEST:
+        return []
+    return list(_quiet(lambda: _iface().names(), ()))
 
 
 def _endpoint_host(iface: str) -> str:
-    """Хост Endpoint первого пира интерфейса (`awg show <if> endpoints`)."""
-    out = pkg._awg(["show", iface, "endpoints"])
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[1] != "(none)":
-            return parts[1].rsplit(":", 1)[0].strip("[]")
+    """Хост адреса второй стороны первого пира интерфейса, у которого он есть."""
+    if config.GUEST:
+        return ""
+    for p in _quiet(lambda: _iface().show(iface), ()):
+        if p.endpoint:
+            return p.endpoint.rsplit(":", 1)[0].strip("[]")
     return ""
+
+
+def peer_pubkey(iface: str) -> str:
+    """Ключ первого пира интерфейса со слов ядра; пусто — пиров нет или не узнать."""
+    if config.GUEST:
+        return ""
+    peers = _quiet(lambda: _iface().show(iface), ())
+    return str(peers[0].pub) if peers else ""
+
+
+def set_peer_endpoint(iface: str, pub: str, endpoint: str) -> bool:
+    """Адрес второй стороны пира — на живом интерфейсе (`awg set … endpoint`)."""
+    if config.GUEST:
+        return False
+    try:
+        _iface().peer_endpoint_live(iface, pub, endpoint)
+    except (RemoteError, ValueError):
+        return False
+    return True
 
 
 def uplink_interface() -> str:
     """Туннель-аплинк к ВПС. Задан в conf — он; иначе то, что решил
-    скрипт обвязки при применении (файл статуса; без трёх exec на тик);
+    скрипт обвязки при применении (файл статуса; без лишних вопросов core на тик);
     иначе не-линк интерфейс с тем же хостом Endpoint, что у линка (тот же
     ВПС), иначе единственный не-линк интерфейс."""
+    if config.GUEST:
+        return ""
     if config.GW_UPLINK_IF:
         return config.GW_UPLINK_IF
     from_script = pkg.script_status().get("UPLINK_IF", "").strip()
     if from_script and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", from_script):
         return from_script
-    names = [n for n in pkg._awg(["show", "interfaces"]).split() if n not in (config.GW_LINK_IF, "awgrsv")]
+    names = [n for n in pkg.interfaces() if n not in (config.GW_LINK_IF, "awgrsv")]
     link_host = pkg._endpoint_host(config.GW_LINK_IF)
     same = [n for n in names if link_host and pkg._endpoint_host(n) == link_host]
     if len(same) == 1:
@@ -53,10 +102,13 @@ def uplink_interface() -> str:
 
 def uplink_pubkey() -> tuple[str, str]:
     """(интерфейс, публичный ключ) аплинка; пусто — не нашли."""
+    if config.GUEST:
+        return "", ""
     iface = pkg.uplink_interface()
     if not iface:
         return "", ""
-    return iface, pkg._awg(["show", iface, "public-key"])
+    pub = _quiet(lambda: str(_iface().params(iface).pub), "")
+    return iface, pub
 
 
 def script_status() -> dict:
@@ -65,48 +117,17 @@ def script_status() -> dict:
     return kvfile.read(pkg.STATUS_FILE)
 
 
-def _ip_json(args: list[str]) -> list:
-    try:
-        proc = pkg.subprocess.run(["ip", "-j", *args], capture_output=True, timeout=10)
-    except (OSError, pkg.subprocess.SubprocessError):
-        return []
-    if proc.returncode != 0:
-        return []
-    try:
-        return json.loads(proc.stdout.decode(errors="replace") or "[]")
-    except ValueError:
-        return []
-
-
-def _via_of(hop: dict) -> str | None:
-    """Шлюз записи маршрута: None — шлюза нет; "" — шлюз не IPv4 (via inet6)."""
-    via = hop.get("gateway")
-    if not via and isinstance(hop.get("via"), dict):       # via inet6 в маршруте v4
-        via = hop["via"].get("host")
-    if not via:
-        return None
-    try:
-        return str(ipaddress.IPv4Address(str(via)))
-    except ValueError:
-        return ""
-
-
 def default_route() -> dict:
-    """Маршрут по умолчанию основной таблицы одним `ip -j route show default`:
+    """Маршрут по умолчанию основной таблицы одним вопросом core:
     {'present': есть ли он вообще, 'dev': интерфейс, 'via': шлюз}. via — как
     VIA4 скрипта обвязки: первый шлюз, в том числе у первого nexthop, только
     IPv4; нет шлюза или он не IPv4 — пусто. Пусто во всём — не узнать."""
-    routes = [r for r in pkg._ip_json(["route", "show", "default"]) if isinstance(r, dict)]
-    dev = next((str(r.get("dev")) for r in routes if r.get("dev")), "")
-    via = ""
-    for r in routes:
-        found = next((v for v in (_via_of(h) for h in
-                                  [r, *(h for h in (r.get("nexthops") or []) if isinstance(h, dict))])
-                      if v is not None), None)
-        if found is not None:
-            via = found
-            break
-    return {"present": bool(routes), "dev": dev, "via": via}
+    if config.GUEST:
+        return {"present": False, "dev": "", "via": ""}
+    got = _quiet(lambda: _route().default_route(), None)
+    if got is None:
+        return {"present": False, "dev": "", "via": ""}
+    return {"present": bool(got.present), "dev": str(got.dev or ""), "via": str(got.via or "")}
 
 
 def default_route_dev() -> str:
@@ -119,41 +140,24 @@ def default_route_via() -> str:
     return pkg.default_route()["via"]
 
 
-def _fwmark_of(rule: dict) -> int:
-    """Метка правила из `ip -j rule`: «0x1», с маской — «0x1/0xff» (чужие
-    правила на той же машине); нечитаемое — 0, а не исключение на весь тик."""
-    raw = str(rule.get("fwmark", "0")).split("/", 1)[0].strip()
-    try:
-        return int(raw, 0)
-    except ValueError:
-        return 0
-
-
 def uplink_policy(uplink_if: str) -> dict:
     """{'rule': bool, 'route': bool} — есть ли правило «метка → таблица» и
     маршрут по умолчанию в аплинк в этой таблице."""
-    rule = any(pkg._fwmark_of(r) == pkg.TG_MARK and str(r.get("table")) == str(pkg.UPLINK_TABLE)
-               for r in pkg._ip_json(["rule", "show"]))
-    route = any(r.get("dst") == "default" and r.get("dev") == uplink_if
-                for r in pkg._ip_json(["route", "show", "table", str(pkg.UPLINK_TABLE)]))
-    return {"rule": rule, "route": route}
+    if config.GUEST:
+        return {"rule": False, "route": False}
+    got = _quiet(lambda: _route().gw_policy(pkg.UPLINK_TABLE, pkg.TG_MARK, uplink_if), None)
+    return {"rule": bool(got and got.rule), "route": bool(got and got.route)}
 
 
-def uplink_policy_ensure(uplink_if: str, state: dict | None = None) -> list[str]:
-    """Перевыставить недостающее. state — уже снятое pkg.uplink_policy (тик
-    снимает его для проверок и отдаёт сюда, чтобы не ходить в ip дважды).
-    Возвращает, что было восстановлено."""
-    state = state if state is not None else pkg.uplink_policy(uplink_if)
-    fixed: list[str] = []
-    if not state["rule"]:
-        if pkg.subprocess.run(["ip", "rule", "add", "fwmark", str(pkg.TG_MARK), "lookup", str(pkg.UPLINK_TABLE)],
-                          capture_output=True, timeout=10).returncode == 0:
-            fixed.append("правило по метке")
-    if not state["route"]:
-        if pkg.subprocess.run(["ip", "route", "replace", "default", "dev", uplink_if,
-                           "table", str(pkg.UPLINK_TABLE)], capture_output=True, timeout=10).returncode == 0:
-            fixed.append("маршрут в аплинк")
-    return fixed
+def uplink_policy_ensure(uplink_if: str) -> list[str]:
+    """Перевыставить недостающее из политики (core читает ядро сам). Возвращает,
+    что было восстановлено."""
+    if config.GUEST:
+        return []
+    got = _quiet(lambda: _route().gw_policy_put(pkg.UPLINK_TABLE, pkg.TG_MARK, uplink_if), None)
+    if got is None:
+        return []
+    return [n for n, v in (("правило по метке", got.rule), ("маршрут в аплинк", got.route)) if v]
 
 
 def client_subnet() -> str:
@@ -161,16 +165,12 @@ def client_subnet() -> str:
     вшил бандл. Установщику спрашивать её незачем."""
     if config.GW_CLIENT_SUBNET:
         return config.GW_CLIENT_SUBNET
-    text = pkg.unit_text()
-    if not text:
-        return ""
-    m = re.search(r'^Environment="?CLIENT_SUBNET=([0-9./]+)"?', text, re.M)
-    return m.group(1) if m else ""
+    return pkg.unit_env("CLIENT_SUBNET")
 
 
 def handshake_age(iface: str) -> int | None:
-    """Секунд с последнего хендшейка пира интерфейса (`awg show <if>
-    latest-handshakes`); None — хендшейка не было или интерфейса нет."""
+    """Секунд с последнего хендшейка пира интерфейса; None — хендшейка не было
+    или интерфейса нет."""
     state, age = pkg.handshake_state(iface)
     return age if state == "ok" else None
 
@@ -178,20 +178,45 @@ def handshake_age(iface: str) -> int | None:
 def handshake_state(iface: str) -> tuple[str, int | None]:
     """("ok", секунд с хендшейка) | ("never", None) — интерфейс есть, пир ни
     разу не отвечал | ("absent", None) — интерфейса нет | ("unknown", None) —
-    `awg show` не ответил. «unknown» — не «мёртв»: разовый сбой команды под
+    ядро не ответило. «unknown» — не «мёртв»: разовый сбой команды под
     нагрузкой не должен решать за линк и аплинк."""
-    import time
-    proc_out = pkg._awg(["show", iface, "latest-handshakes"])
-    if not proc_out:
-        return ("unknown" if pkg._ip_json(["link", "show", "dev", iface]) else "absent"), None
-    best = 0
-    for line in proc_out.splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[1].isdigit():
-            best = max(best, int(parts[1]))
-    if not best:
+    if config.GUEST:
+        return "unknown", None
+    got = _quiet(lambda: _iface().handshake(iface), None)
+    if got is None:
+        return "unknown", None
+    if not got.present:
+        return "absent", None
+    if got.at is None:
         return "never", None
-    return "ok", max(0, int(time.time()) - best)
+    return "ok", max(0, int(time.time()) - int(got.at))
+
+
+def link_state(iface: str) -> tuple[bool, float | None, int, int]:
+    """(интерфейс поднят, возраст хендшейка в сек | None, rx, tx) — одним
+    вопросом core: хендшейк и счётчики в нём же."""
+    if config.GUEST:
+        return False, None, 0, 0
+    peers = _quiet(lambda: _iface().show(iface), None)
+    if peers is None:
+        return False, None, 0, 0
+    ts = max((int(p.handshake or 0) for p in peers), default=0)
+    age = max(0.0, time.time() - ts) if ts else None
+    return True, age, sum(int(p.rx) for p in peers), sum(int(p.tx) for p in peers)
+
+
+def link_restart(iface: str) -> tuple[bool, str]:
+    """Интерфейс вниз и вверх по его конфигу (`iface.restart` у core): (ok, причина)."""
+    if config.GUEST:
+        return False, "гостевой экземпляр интерфейсами шлюза не управляет"
+    try:
+        _iface().restart(iface)
+    except RemoteError as e:
+        why = e.data.get("why") or e.data.get("tail") or ""
+        return False, f"не поднялся: {e.name}{' — ' + str(why) if why else ''}"
+    except ValueError as e:
+        return False, str(e)
+    return True, "поднят"
 
 
 def link_applied_how(out: str) -> str:

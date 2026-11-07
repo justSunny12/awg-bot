@@ -1803,7 +1803,7 @@ JOINEOF
     nft -c -f "$_jt.tmp" || { say "ОШИБКА: nft отклонил карантинную таблицу — $_jt.tmp"; exit 1; }
     mv "$_jt.tmp" "$_jt"
     run "nft -f $_jt"
-    install_self >/dev/null || true             # копия в /usr/local/sbin — её зовёт агент
+    install_self >/dev/null || true             # копия в /usr/local/sbin — её зовёт юнит обвязки
     run "install -m 600 $SRC_CONF $HOST_CONF_DIR/$LINK_IF.conf"
     if ip link show "$LINK_IF" >/dev/null 2>&1; then
         run "$AWG_QUICK down $LINK_IF 2>/dev/null || true"

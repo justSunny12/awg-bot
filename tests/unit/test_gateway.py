@@ -138,21 +138,19 @@ def test_versions_parses_modinfo(svc, monkeypatch):
     assert svc.versions() == ("3.1.20260812", "ABCDEF")
 
 
-def test_link_status_reads_freshest_handshake(svc, monkeypatch):
+def test_link_status_reads_freshest_handshake(svc, monkeypatch, core_inproc):
+    """Хендшейк и счётчики линка — одним вопросом core (`iface.show`)."""
     import awgbot.util.timeutil as tu
+    from tests.corekit import wgkey
     now = tu.now().timestamp()
-
-    def run(argv, timeout=10):
-        if argv[:3] == ["ip", "link", "show"]:
-            return _cp(0)
-        if "dump" in argv:                          # один вызов вместо двух
-            return _cp(0, "PRIV\tPUB0\t0\toff\n"
-                          f"PUB1\t(none)\t1.2.3.4:1\t10.9.1.0/24\t{int(now-40)}\t1000\t2000\t25\n")
-        return _cp(1)
-
-    monkeypatch.setattr(gw.base, "_run", run)
+    pub = wgkey("DUMMYPUB1")
+    aw = core_inproc.awg().put(config.GW_LINK_IF, f"[Interface]\nPrivateKey = {wgkey('DUMMYPRIV')}\n\n"
+                                                  f"[Peer]\nPublicKey = {pub}\nAllowedIPs = 10.9.1.0/24\n")
+    aw.live[pub] = ("1.2.3.4:1", int(now - 40), 1000, 2000)
     up, age, rx, tx = svc.link_status()
-    assert up and 35 <= age <= 60 and rx == 1000 and tx == 2000
+    assert up and 35 <= age <= 60 and rx == 1000 and tx == 2000, (up, age, rx, tx)
+    assert [c for c in core_inproc.host.commands() if c[:2] == ("awg", "show")] == [
+        ("awg", "show", config.GW_LINK_IF, "dump")], "один вызов вместо двух"
 
 
 _ALL_CHAINS = ("input", "tunnel_in", "forward", "postrouting", "output")
@@ -402,9 +400,10 @@ def test_plumbing_reports_uplink_policy(svc, monkeypatch, core_inproc):
 # ── экономия тика: аплинк и политика снимаются один раз, юнит — в статике ────
 
 def test_tick_reuses_uplink_probe_for_heal(svc, monkeypatch, core_inproc):
-    """Автодетект аплинка (три exec) и `ip -j rule/route` (два) шли в тике
-    дважды: в проверках и в самовосстановлении. Heal берёт то, что только что
-    сняли проверки; вне тика — пробует сам."""
+    """Автодетект аплинка шёл в тике дважды: в проверках и в
+    самовосстановлении. Heal берёт аплинк, который только что сняли проверки;
+    недостающее core ставит сам по ядру (`route.gw_policy_put`); вне тика —
+    аплинк снимается заново."""
     import subprocess as sp
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
@@ -420,8 +419,8 @@ def test_tick_reuses_uplink_probe_for_heal(svc, monkeypatch, core_inproc):
     def policy(i):
         calls["policy"] += 1; return {"rule": False, "route": True}
 
-    def ensure(i, state=None):
-        calls["ensure"].append((i, state)); return ["правило по метке"]
+    def ensure(i):
+        calls["ensure"].append(i); return ["правило по метке"]
     monkeypatch.setattr(gwguard, "uplink_interface", iface)
     monkeypatch.setattr(gwguard, "uplink_policy", policy)
     monkeypatch.setattr(gwguard, "uplink_policy_ensure", ensure)
@@ -429,33 +428,59 @@ def test_tick_reuses_uplink_probe_for_heal(svc, monkeypatch, core_inproc):
     svc.plumbing_checks()
     assert svc.uplink_policy_heal() == ["правило по метке"]
     assert calls["iface"] == 1 and calls["policy"] == 1, "heal снял аплинк/политику заново"
-    assert calls["ensure"] == [("awg0", {"rule": False, "route": True})]
+    assert calls["ensure"] == ["awg0"]
     svc.uplink_policy_heal()                     # вне тика — свои пробы
-    assert calls["iface"] == 2 and calls["policy"] == 2
+    assert calls["iface"] == 2 and calls["ensure"] == ["awg0", "awg0"]
+
+
+def test_heal_puts_the_missing_rule_at_core_in_the_generator_form(svc, monkeypatch, core_inproc):
+    """Сквозь core: правила по метке нет — heal ставит его без маски (как
+    генератор), маршрут таблицы аплинка не трогает, правил не снимает."""
+    from awgbot.infra import gwguard
+    core_inproc.route.links.add("awg0")
+    core_inproc.route.ip_routes[gwguard.UPLINK_TABLE] = [{"dst": "default", "dev": "awg0", "flags": []}]
+    monkeypatch.setattr(gwguard, "uplink_interface", lambda: "awg0")
+    assert svc.uplink_policy_heal() == ["правило по метке"]
+    assert core_inproc.route.rule_lines() == [("1", "100")], core_inproc.route.rule_lines()
+    assert not [c for c in core_inproc.host.commands() if c[:3] in (("ip", "rule", "del"), ("ip", "route", "replace"))]
+    assert svc.uplink_policy_heal() == [], "повтор ничего не ставит"
 
 
 def test_unit_enabled_is_cached_until_invalidated(svc, monkeypatch, core_inproc):
-    """`systemctl is-enabled` — не на каждый тик: включённость юнита меняется
-    только руками; кнопки «Статус»/«Монитор здоровья» сбрасывают кэш."""
+    """Включённость юнита (`unit.state` у core) — не на каждый тик: она
+    меняется только руками; кнопки «Статус»/«Монитор здоровья» сбрасывают кэш."""
     import subprocess as sp
+    from awgbot.core.os.host import Done
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     base = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
     seen = []
+    state = {"file": "enabled"}
 
-    def run(argv, timeout=10, **kw):
-        if list(argv)[:2] == ["systemctl", "is-enabled"]:
-            seen.append(1)
-        return base(argv, timeout, **kw)
-    monkeypatch.setattr(gw.base, "_run", run)
-    monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
+    def show(argv, stdin):
+        seen.append(1)
+        return Done(0, f"ActiveState=active\nUnitFileState={state['file']}\nResult=success\n", "")
+    core_inproc.host.on(("systemctl", "show", config.GW_UNIT), show)
+    monkeypatch.setattr(gw.base, "_run", base)
+    monkeypatch.setattr(sp, "run", lambda argv, **kw: base(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     monkeypatch.setattr(gwguard, "uplink_interface", lambda: "")
-    svc.plumbing_checks(); svc.plumbing_checks()
-    assert len(seen) == 1, "юнит спрашивали на каждый вызов"
-    svc.invalidate_static()
+    checks = {c.name: c for c in svc.plumbing_checks()}
+    assert checks[gc.CHECK_UNIT].ok is True, checks[gc.CHECK_UNIT]
     svc.plumbing_checks()
+    assert len(seen) == 1, "юнит спрашивали на каждый вызов"
+    state["file"] = "disabled"
+    svc.invalidate_static()
+    checks = {c.name: c for c in svc.plumbing_checks()}
     assert len(seen) == 2
+    assert checks[gc.CHECK_UNIT].ok is False and "не включён" in checks[gc.CHECK_UNIT].detail, checks[gc.CHECK_UNIT]
+    # «включён» — как код 0 у `systemctl is-enabled`: не только enabled, но и static, indirect и прочие
+    for file_state, ok in (("static", True), ("indirect", True), ("enabled-runtime", True), ("generated", True),
+                           ("masked", False), ("not-found", False), ("", False)):
+        state["file"] = file_state
+        svc.invalidate_static()
+        got = {c.name: c for c in svc.plumbing_checks()}[gc.CHECK_UNIT].ok
+        assert got is ok, f"UnitFileState={file_state!r}: ok={got}, ожидалось {ok}"
 
 
 def test_monitor_tick_is_a_single_commit(svc, monkeypatch):

@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from awgbot.common import config
+from awgbot.proto.errors import RemoteError
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
 
@@ -68,19 +69,17 @@ def lan_nets(iface: str = "") -> list[str]:
     """Подсети локального интерфейса (маршруты scope link) — то, что скрипт
     кладёт в lan4 при старте; агент сверяет по тику (DHCP мог сменить подсеть).
     Пусто — не определить (агент тогда набор не трогает)."""
+    if config.GUEST:
+        return []
     if not iface:
-        for r in pkg._ip_json(["route", "show", "default"]):
-            if r.get("dev"):
-                iface = str(r["dev"])
-                break
+        iface = pkg.default_route()["dev"]
     if not iface:
         return []
-    out = []
-    for r in pkg._ip_json(["route", "show", "dev", iface, "scope", "link"]):
-        dst = str(r.get("dst", ""))
-        if "/" in dst and dst not in out:
-            out.append(dst)
-    return out
+    from awgbot.infra import coreclient
+    try:
+        return [str(n) for n in coreclient.route().link_routes(iface)]
+    except (RemoteError, ValueError):
+        return []
 
 
 def _norm_elem(e: str) -> str:

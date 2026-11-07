@@ -26,6 +26,7 @@ PROBE_TARGETS = 8                        # целей зонда наружу з
 PROBE_TIMEOUT_MAX = 10                   # с на одну попытку зонда
 PING_COUNT_MAX = 5
 FACT_LINE = 120                          # знаков в строке факта (версия резолвера, маршрут словами)
+LINK_ROUTES = 64                         # подсетей маршрутов scope link одного интерфейса
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,25 @@ class Facts:
     resolver_unit: bool                            # юнит службы резолвера есть
     link: bool | None                              # интерфейс линка есть; не спрашивали — None
     subnets: tuple[SubnetRoute, ...]               # по подсетям запроса, в том же порядке
+
+
+@dataclass(frozen=True)
+class DefaultRoute:
+    """Маршрут по умолчанию основной таблицы со слов ядра. `via` — первый шлюз
+    записи (в том числе у первого следующего узла), только IPv4; шлюза нет
+    или он не IPv4 — None."""
+    present: bool
+    dev: IfName | None
+    via: Addr4 | None
+
+
+@dataclass(frozen=True)
+class GwPolicy:
+    """Политика «метка → аплинк» шлюза в ядре: правило по метке в таблицу и
+    маршрут по умолчанию таблицы в аплинк. У `gw_policy_put` — что поставлено
+    этим вызовом."""
+    rule: bool
+    route: bool
 
 
 @dataclass(frozen=True)

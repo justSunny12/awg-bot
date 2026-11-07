@@ -7,8 +7,9 @@
 Поэтому: рукопожатие старое — разрешить имя заново; адрес другой —
 `awg set <аплинк> peer <ключ> endpoint <адрес>:<порт>` на живом интерфейсе.
 
-Хост подменён классом `_Host`: что отвечает `awg show`, что в конфиге
-аплинка, во что разрешается имя; `awg set` пишется в журнал.
+Хост подменён классом `_Host`: что отвечает ядро core (`awg show`, `awg
+set` — на подставном хосте core), что в конфиге аплинка, во что
+разрешается имя.
 
 Цена ошибки: разрешение имени на каждом такте при живом аплинке — запрос
 DNS раз в минуту, тот самый маячок; `awg set` при том же адресе —
@@ -24,25 +25,29 @@ Endpoint — IP, или на интерфейсе, которого нет, — 
 from __future__ import annotations
 
 import socket
-import subprocess
 import time
 
 import pytest
 
 from awgbot.common import config
 from awgbot.domain.gateway.reserve import uplink
+from awgbot.core.os.host import Done
 from awgbot.infra import gwguard
+from tests.corekit import File, wgkey
 
 pytestmark = pytest.mark.unit
 
-PUB = "DUMMYserverPubKey0000000000000000000000000="
+PUB = wgkey("DUMMYserverPubKey")
 
 
 class _Host:
     """Шлюз: интерфейс аплинка `awgup`, его конфиг, живой Endpoint, возраст
-    рукопожатия и DNS. `sets` — вызовы `awg set`, `lookups` — разрешения."""
+    рукопожатия и DNS. Ядро шлюза отвечает core (подставной хост
+    `core_inproc`): `awg show awgup latest-handshakes`, `ip link show dev
+    awgup`, `awg show awgup dump`, `awg set …`. `sets` — вызовы `awg set` (без
+    имени программы), `lookups` — разрешения имени."""
 
-    def __init__(self, tmp_path, monkeypatch):
+    def __init__(self, tmp_path, monkeypatch, core):
         self.iface = "awgup"
         self.endpoint_conf = "vpn.example.net:51820"
         self.live_ip = "198.51.100.7"
@@ -51,20 +56,31 @@ class _Host:
         self.exists = True
         self.awg_fails = False
         self.set_rc = 0
-        self.sets: list[list[str]] = []
         self.lookups: list[str] = []
         self.dir = tmp_path
+        self.core = core
         monkeypatch.setattr(config, "GW_CONF_DIR", str(tmp_path))
         monkeypatch.setattr(config, "GW_UPLINK_IF", self.iface)
-        monkeypatch.setattr(subprocess, "run", self._run)
         monkeypatch.setattr(socket, "getaddrinfo", self._gai)
+        host = core.host
+        host.on(("awg", "show", self.iface, "latest-handshakes"), self._handshakes)
+        host.on(("awg", "show", self.iface, "dump"), self._dump)
+        host.on(("ip", "link", "show", "dev", self.iface), self._link)
+        host.on(("awg", "set"), self._set)
         self.write_conf()
 
+    @property
+    def sets(self) -> list[list[str]]:
+        return [list(c[1:]) for c in self.core.host.commands() if c[:2] == ("awg", "set")]
+
     def write_conf(self, text: str | None = None) -> None:
+        """Конфиг аплинка: агент читает Endpoint из своего файла, core держит тот
+        же конфиг в каталоге AWG (по нему он признаёт интерфейс своим)."""
         if text is None:
             text = (f"[Interface]\nPrivateKey = DUMMY\nAddress = 10.8.1.9/32\n\n[Peer]\nPublicKey = {PUB}\n"
                     f"Endpoint = {self.endpoint_conf}\nAllowedIPs = 0.0.0.0/0\n")
         (self.dir / f"{self.iface}.conf").write_text(text, encoding="utf-8")
+        self.core.host.files[f"{config.AWG_DIR}/{self.iface}.conf"] = File(text.encode("utf-8"), 0o600)
 
     def _gai(self, host, port, family=0, type=0, *a, **kw):
         self.lookups.append(host)
@@ -73,35 +89,35 @@ class _Host:
             raise socket.gaierror("Name or service not known")
         return [(socket.AF_INET, socket.SOCK_DGRAM, 17, "", (ip, 0))]
 
-    def _run(self, argv, *a, **kw):
-        def out(text="", rc=0):
-            return subprocess.CompletedProcess(argv, rc, text.encode(), b"")
-        if argv[0] == "ip":
-            return out('[{"ifname": "awgup"}]' if self.exists else "", 0 if self.exists else 1)
-        if argv[0] != "awg":
-            raise AssertionError(f"неожиданная команда {argv}")
-        if argv[1] == "set":
-            self.sets.append(argv[1:])
-            return out(rc=self.set_rc)
-        if self.awg_fails or not self.exists:
-            return out(rc=1)
-        what = argv[3] if len(argv) > 3 else ""
-        if what == "latest-handshakes":
-            ts = 0 if self.handshake_age is None else int(time.time()) - self.handshake_age
-            return out(f"{PUB}\t{ts}\n")
-        if what == "endpoints":
-            return out(f"{PUB}\t{self.live_ip}:51820\n")
-        if what == "peers":
-            return out(f"{PUB}\n")
-        return out()
+    def _down(self):
+        return self.awg_fails or not self.exists
+
+    def _handshakes(self, argv, stdin):
+        if self._down():
+            return Done(1, "", "Unable to access interface: No such device")
+        ts = 0 if self.handshake_age is None else int(time.time()) - self.handshake_age
+        return Done(0, f"{PUB}\t{ts}\n", "")
+
+    def _link(self, argv, stdin):
+        return Done(0, "7: awgup: <POINTOPOINT,UP>\n", "") if self.exists else Done(1, "", 'Device "awgup" does not exist.')
+
+    def _dump(self, argv, stdin):
+        if self._down():
+            return Done(1, "", "Unable to access interface: No such device")
+        ts = 0 if self.handshake_age is None else int(time.time()) - self.handshake_age
+        return Done(0, "(hidden)\t(hidden)\t51820\toff\n"
+                       f"{PUB}\t(none)\t{self.live_ip}:51820\t0.0.0.0/0\t{ts}\t10\t20\toff\n", "")
+
+    def _set(self, argv, stdin):
+        return Done(self.set_rc, "", "Unable to modify interface: No such device" if self.set_rc else "")
 
 
 @pytest.fixture()
-def host(tmp_path, monkeypatch):
+def host(tmp_path, monkeypatch, core_inproc):
     monkeypatch.setattr(uplink, "_PIN", None)
     monkeypatch.setattr(uplink, "PIN_PATH", tmp_path / "state" / "uplink-pin.json")
     monkeypatch.setattr(uplink, "_PIN_TOLD", set())
-    return _Host(tmp_path, monkeypatch)
+    return _Host(tmp_path, monkeypatch, core_inproc)
 
 
 def test_a_fresh_handshake_does_not_even_resolve_the_name(host):

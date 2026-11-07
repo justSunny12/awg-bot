@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from typing import Final, Mapping
 
@@ -46,6 +47,9 @@ LINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4         # --link-apply: syncconf �
 UPLINK_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4       # --uplink*: stop/start юнита аплинка
 JOIN_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4
 RECOVER_WAIT_S: Final = 5.0                           # конец транзакции без её начала ждёт замок не дольше
+BEGIN_S: Final = timeouts.LOCAL_SCRIPT - 5.0          # бюджет начала транзакции аплинка целиком: замок, юнит, скрипт
+WAIT_MAX: Final = 20.0                                # замка ждут не дольше (кнопка «Применить» ждёт столько же)
+SCRIPT_MIN_S: Final = 10.0                            # меньше этого скрипту не оставляем — отказ без запуска
 HOW_RE: Final = re.compile(r"^(link|uplink): (.+)$", re.M)
 
 
@@ -98,18 +102,28 @@ class GwLink:
             return self._run(["--link-apply", path], env, LINK_S)
 
     def uplink_begin(self, conf: Conf, uplink_if: str, keys: tuple[UnitEnvLine, ...], wait: int) -> Script:
+        """Начало укладывается в класс операции целиком: ожидание замка (не дольше
+        `WAIT_MAX`), правка строк юнита и скрипт делят один бюджет `BEGIN_S` —
+        иначе ответ не успел бы уйти, агент счёл бы начало отказом по сроку, а
+        core довёл бы его до конца: новый аплинк стоял бы без итога транзакции."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})   # до замка и до ключей в юните
         text = render(conf)                           # форма — до замка: отказ формы ничего не трогает
-        self._lock.hold(float(wait))
+        deadline = time.monotonic() + BEGIN_S
+        self._lock.hold(min(float(wait), WAIT_MAX))
         try:
             if keys:
                 self._units.env_put(GW_UNIT, keys)    # под замком: прогон юнита не перепишет их старыми
             env = self._env()
             env["UPLINK_IF"] = uplink_if
             env["AWG_GW_LOCK_HELD"] = "1"
+            left = deadline - time.monotonic()
+            if left < SCRIPT_MIN_S:
+                # скрипт не запускался, транзакции нет: замок отпускаем здесь, итог агента пойдёт под коротким
+                self._lock.release()
+                return Script(False, "", "начало транзакции аплинка: срок вышел до запуска скрипта")
             with self._text_file("uplink", text) as path:
-                got = self._run(["--uplink", path], env, UPLINK_S)
+                got = self._run(["--uplink", path], env, min(UPLINK_S, left))
             self._uplink = uplink_if
             return got
         except BaseException:

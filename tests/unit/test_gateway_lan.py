@@ -387,16 +387,18 @@ def test_the_lan_screen_names_the_uplink_the_script_reported(svc, monkeypatch, s
 # ── сервисы соседних сетей: проверки группы «svc» ──
 
 def _svc_on(monkeypatch, *, avahi=True, dig=("naspi5._smb._tcp.awg.internal.",), browse=True):
-    import shutil
     env = {"LAN_MODE": "1", "LAN_SUBNETS": "192.168.68.0/24", "PEER_LAN_NETS": "192.168.1.0/24",
            "LINK_CHANNEL": "1", "RESOLVER": "10.9.1.1"}
     monkeypatch.setattr(gwguard, "lan_mode", lambda: True)
     monkeypatch.setattr(gwguard, "unit_env", lambda k: env.get(k, ""))
     monkeypatch.setattr(gwguard, "avahi_active", lambda: avahi)
     monkeypatch.setattr(gwguard, "dns_local", lambda name, qtype="PTR": None if dig is None else list(dig))
-    real = shutil.which
-    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: ("/usr/bin/avahi-browse" if browse else None)
-                        if n == "avahi-browse" else real(n, *a, **k))
+    # есть ли avahi-browse — со слов core (`dns.mdns_ready`): ответ его подставного хоста
+    from awgbot.core.os.host import Done
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import ApiError
+    coreclient._caller.host.on(("avahi-browse", "--version"), Done(0, "avahi-browse 0.8\n", "") if browse
+                               else ApiError("unavailable", {"cmd": "avahi-browse"}))
     return env
 
 
@@ -640,9 +642,11 @@ def test_no_router_masquerade_check_without_transit_or_peers(svc, monkeypatch, e
     assert svc._router_masq_check(None, _route()) is None, "таблицы нет — о ней скажет своя проверка"
 
 
-def test_router_masquerade_is_part_of_the_plumbing_checks(svc, monkeypatch):
+def test_router_masquerade_is_part_of_the_plumbing_checks(svc, monkeypatch, core_inproc):
     """Проверка стоит в обвязке сразу после «маскарад пользователей» и берёт
-    маршрут по умолчанию из того же разбора — один `ip -j` на тик."""
+    маршрут по умолчанию из того же разбора — один вопрос core (`ip -j route
+    show default` у его хоста) на тик."""
+    from awgbot.core.os.host import Done
     from awgbot.domain.gateway import base
     _router_env(monkeypatch)
     calls = []
@@ -651,14 +655,14 @@ def test_router_masquerade_is_part_of_the_plumbing_checks(svc, monkeypatch):
     monkeypatch.setattr(gwguard, "client_subnet", lambda: "")
     monkeypatch.setattr(gwguard, "iptables_forward_policy", lambda: None)
     monkeypatch.setattr(gwguard, "uplink_interface", lambda: "")
-    monkeypatch.setattr(gwguard, "_ip_json", lambda args: calls.append(args) or (
-        [{"dst": "default", "gateway": "192.168.1.254", "dev": "end0"}] if args == ["route", "show", "default"] else []))
+    core_inproc.host.on(("ip", "-j", "route", "show", "default"), lambda argv, stdin: calls.append(argv) or Done(
+        0, json.dumps([{"dst": "default", "gateway": "192.168.1.254", "dev": "end0"}]), ""))
     monkeypatch.setattr(svc, "_unit_enabled", lambda: True)
     checks = svc.plumbing_checks()
     names = [c.name for c in checks]
     assert names.index(ROUTER_CHECK) == names.index("маскарад пользователей") + 1, names
     assert {c.name: c for c in checks}[ROUTER_CHECK].ok is False and _stale(svc) is True
-    assert calls.count(["route", "show", "default"]) == 1, calls
+    assert len(calls) == 1, calls
 
 
 def test_a_diverged_router_masquerade_is_reasserted_at_most_every_ten_minutes(svc, monkeypatch):

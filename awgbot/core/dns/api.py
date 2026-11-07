@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.dns.model import DIGEST, NETS, SERVICES, SmbService
+from awgbot.core.dns.model import ANSWER, DIGEST, MDNS_OUT, NETS, QNAME, SERVICES, MdnsService, Qclass, Qtype, SmbService
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Net4
 
@@ -34,3 +34,22 @@ class Api(Protocol):
         резолвер не трогается (`false`); записей нет — файл снимается. Запись не
         по форме или два сервиса на один адрес и порт — `invalid`; экземпляра
         резолвера администратора на хосте нет — `unavailable{why: admin_dns}`."""
+
+    @read
+    def query_local(self, name: Annotated[str, Max(QNAME)], qtype: Qtype, qclass: Qclass) -> tuple[Annotated[str, Max(ANSWER)], ...]:
+        """Что отдаёт свой резолвер (127.0.0.1) по имени: строки короткого
+        ответа программы, как напечатаны; записи нет — пусто. Одна попытка, срок
+        3 с. Программы нет — `unavailable`; не ответил — `failed`. Запрос наружу
+        не уходит, если резолвер не ходит сам: `servers.bind` класса CH — его
+        собственная статистика апстримов."""
+
+    @read
+    def mdns_ready(self) -> bool:
+        """Есть ли на хосте программа обзора mDNS (пакет avahi-utils)."""
+
+    @read(time="apply")
+    def mdns_browse(self, service: MdnsService) -> Annotated[str, Max(MDNS_OUT)]:
+        """Что объявляют в локальной сети по mDNS (`avahi-browse -rtpk`): вывод
+        программы построчно, разбор — у вызывающего. Запрос не покидает сегмент
+        сети. Программы нет — `unavailable`; обзор не удался — `failed`; вывод
+        длиннее предела — обрезан по строке."""

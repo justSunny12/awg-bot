@@ -13,7 +13,6 @@ from awgbot.common import config
 from awgbot.core.os.host import Done
 from awgbot.infra import gwguard
 from awgbot.proto.errors import ApiError
-from tests.conftest import fake_cmd
 from tests.corekit import NFT_LOAD
 
 # таблицы шлюза читает core (`fw.gw_*`): ответы ядра — у подставного хоста core
@@ -21,10 +20,6 @@ GUARD_LIST = ("nft", "-j", "list", "table", "inet", "awg_gw_guard")
 FWD_LIST = ("nft", "-j", "list", "chain", "ip", "filter", "FORWARD")
 IPT_FWD = ("iptables", "-w", "-S", "FORWARD")
 FW_ENV = "/etc/awg-gw/firewall.env"
-
-
-def _cp(rc=0, out=""):
-    return subprocess.CompletedProcess([], rc, stdout=out.encode(), stderr=b"")
 
 
 def _table(core, doc):
@@ -218,60 +213,60 @@ def test_server_host_prefers_the_live_endpoint(monkeypatch, tmp_path):
     assert gwguard.server_host() == ""
 
 
-def test_collapse_and_overlaps_and_lan_nets(monkeypatch):
+def test_collapse_and_overlaps():
     assert gwguard.collapse(["203.0.113.0/24", "203.0.113.7", "home.example.org", "198.51.100.4"]) \
         == ["198.51.100.4", "203.0.113.0/24"]
     assert gwguard.overlaps("203.0.113.7", ["198.51.100.0/24", "203.0.113.0/24"]) == "203.0.113.0/24"
     assert gwguard.overlaps("203.0.113.0/24", ["203.0.113.7"]) == "203.0.113.7", "и подсеть поверх адреса"
     assert gwguard.overlaps("203.0.113.7", ["home.example.org"]) == ""
-    routes = {("route", "show", "default"): [{"dst": "default", "dev": "end0"}],
-              ("route", "show", "dev", "end0", "scope", "link"): [
-                  {"dst": "192.168.1.0/24"}, {"dst": "192.168.1.0/24"}, {"dst": "10.42.0.0/16"}]}
-    monkeypatch.setattr(gwguard, "_ip_json", lambda a: routes.get(tuple(a), []))
+
+
+def test_lan_nets_are_the_link_scope_routes_of_the_default_interface(core_inproc):
+    """Подсети локального интерфейса (маршруты scope link интерфейса маршрута по
+    умолчанию) — то, что скрипт кладёт в lan4; агент сверяет их на тике (DHCP
+    роутера мог сменить подсеть) и по ним же не даёт AllowedIPs линка пересечь
+    локальную сеть. Чтения хоста идут через core: процессов у агента нет."""
+    core_inproc.host.on(("ip", "-j", "route", "show", "default"),
+                        Done(0, json.dumps([{"dst": "default", "gateway": "192.168.1.1", "dev": "end0"}]), ""))
+    core_inproc.host.on(("ip", "-j", "route", "show", "dev", "end0", "scope", "link"),
+                        Done(0, json.dumps([{"dst": "192.168.1.0/24"}, {"dst": "192.168.1.0/24"},
+                                            {"dst": "10.42.0.0/16"}]), ""))
+    core_inproc.host.on(("ip", "-j", "route", "show", "dev", "wlan0", "scope", "link"), Done(0, "[]", ""))
     assert gwguard.lan_nets() == ["192.168.1.0/24", "10.42.0.0/16"]
     assert gwguard.lan_nets("wlan0") == []
 
 
 # ── статистика апстримов dnsmasq (servers.bind) ─────────────────────────────
 
-def _dig(monkeypatch, *, out="", rc=0, exc=None):
-    """subprocess.run для dig: что вернул и с какими аргументами звали."""
-    calls: list[list[str]] = []
-
-    def run(argv, **kw):
-        calls.append(list(argv))
-        if exc is not None:
-            raise exc
-        return _cp(rc, out)
-    monkeypatch.setattr(gwguard.subprocess, "run", run)
-    return calls
+DIG = ("dig",)
 
 
-def test_upstream_stats_reads_sent_and_failed_per_server(monkeypatch):
+def test_upstream_stats_reads_sent_and_failed_per_server(core_inproc):
     """`dig servers.bind CH TXT` у dnsmasq — «отправлено / отказов» по каждому
-    апстриму. Запрос идёт в 127.0.0.1 классом CHAOS и наружу не уходит."""
-    calls = _dig(monkeypatch, out='"10.9.1.1#53 1234 5"\n"1.1.1.1#53@awg0 7 7"\n')
+    апстриму. Запрос идёт в 127.0.0.1 классом CHAOS и наружу не уходит;
+    программу запускает core."""
+    core_inproc.host.on(DIG, Done(0, '"10.9.1.1#53 1234 5"\n"1.1.1.1#53@awg0 7 7"\n', ""))
     assert gwguard.upstream_stats() == {"10.9.1.1#53": (1234, 5), "1.1.1.1#53@awg0": (7, 7)}
-    argv = calls[0]
-    assert argv[0] == "dig" and "@127.0.0.1" in argv and argv[-3:] == ["servers.bind", "CH", "TXT"], (
+    argv = core_inproc.host.commands()[0]
+    assert argv[0] == "dig" and "@127.0.0.1" in argv and argv[-3:] == ("servers.bind", "CH", "TXT"), (
         f"спросили не dnsmasq и не статистику: {argv}")
 
 
-def test_upstream_stats_on_an_empty_answer_is_an_empty_dict(monkeypatch):
-    _dig(monkeypatch, out="")
+def test_upstream_stats_on_an_empty_answer_is_an_empty_dict(core_inproc):
+    core_inproc.host.on(DIG, Done(0, "", ""))
     assert gwguard.upstream_stats() == {}
-    _dig(monkeypatch, out=";; connection timed out; no servers could be reached\n")
+    core_inproc.host.on(DIG, Done(0, ";; connection timed out; no servers could be reached\n", ""))
     assert gwguard.upstream_stats() == {}, "текст ошибки dig разобран как статистика"
 
 
-def test_upstream_stats_is_none_when_dig_cannot_answer(monkeypatch):
+def test_upstream_stats_is_none_when_dig_cannot_answer(core_inproc):
     """dig нет, завис или вернул ошибку — «нечем проверить», а не пустая
     статистика и не исключение посреди тика монитора."""
-    _dig(monkeypatch, exc=FileNotFoundError("dig"))
+    core_inproc.host.on(DIG, ApiError("unavailable", {"cmd": "dig"}))
     assert gwguard.upstream_stats() is None
-    _dig(monkeypatch, exc=subprocess.TimeoutExpired(["dig"], 15))
+    core_inproc.host.on(DIG, ApiError("failed", {"cmd": "dig", "why": "timeout"}))
     assert gwguard.upstream_stats() is None
-    _dig(monkeypatch, rc=9, out='"10.9.1.1#53 1 0"\n')
+    core_inproc.host.on(DIG, Done(9, '"10.9.1.1#53 1 0"\n', ""))
     assert gwguard.upstream_stats() is None
 
 
@@ -395,10 +390,12 @@ def test_both_list_scripts_wait_longer_than_the_lock(monkeypatch):
     assert seen == [gwguard.LAN_SCRIPT_TIMEOUT] * 2 and gwguard.LAN_SCRIPT_TIMEOUT >= 60 + 90, seen
 
 
-def test_avahi_browse_available_follows_the_path(monkeypatch, tmp_path):
-    monkeypatch.setenv("PATH", str(tmp_path))
+def test_avahi_browse_available_follows_the_program_at_core(core_inproc):
+    """Есть ли `avahi-browse` — со слов core (`dns.mdns_ready`): программы у
+    агента нет ни одной."""
+    core_inproc.host.on(("avahi-browse", "--version"), ApiError("unavailable", {"cmd": "avahi-browse"}))
     assert gwguard.avahi_browse_available() is False
-    fake_cmd(tmp_path / "avahi-browse", "#!/bin/sh\n")
+    core_inproc.host.on(("avahi-browse", "--version"), Done(0, "avahi-browse 0.8\n", ""))
     assert gwguard.avahi_browse_available() is True
 
 
@@ -429,23 +426,29 @@ def test_unit_lines_are_read_fresh_after_every_rewrite(core_inproc):
     assert gwguard.unit_env("LAN_MODE") == "" and gwguard.client_subnet() == ""
 
 
-def test_uplink_interface_comes_from_the_script_status_before_autodetect(monkeypatch):
-    """Аплинк решил скрипт обвязки при применении: три exec автодетекта на
+def test_uplink_interface_comes_from_the_script_status_before_autodetect(core_inproc, monkeypatch):
+    """Аплинк решил скрипт обвязки при применении: вопросы автодетекта на
     каждый тик — лишние. Мусор в файле статуса — автодетект как раньше."""
     monkeypatch.setattr(config, "GW_UPLINK_IF", "")
     monkeypatch.setattr(gwguard, "script_status", lambda: {"UPLINK_IF": "awg0"})
-    monkeypatch.setattr(gwguard, "_awg", lambda args: (_ for _ in ()).throw(AssertionError("автодетект пошёл")))
     assert gwguard.uplink_interface() == "awg0"
+    assert core_inproc.calls == [], f"автодетект пошёл: {core_inproc.calls}"
     monkeypatch.setattr(gwguard, "script_status", lambda: {"UPLINK_IF": "x y; rm"})
-    monkeypatch.setattr(gwguard, "_awg", lambda args: "awglink awg1" if args == ["show", "interfaces"] else "")
+    core_inproc.host.on(("awg", "show", "interfaces"), Done(0, "awglink awg1\n", ""))
     assert gwguard.uplink_interface() == "awg1"
 
 
-def test_default_route_dev_reads_ip_json(monkeypatch):
-    monkeypatch.setattr(gwguard, "_ip_json", lambda args: [{"dst": "default", "dev": "br0", "gateway": "192.168.1.1"}]
-                        if args == ["route", "show", "default"] else [])
+DEFAULT = ("ip", "-j", "route", "show", "default")
+
+
+def _default(core, routes):
+    core.host.on(DEFAULT, Done(0, json.dumps(routes), ""))
+
+
+def test_default_route_dev_reads_ip_json(core_inproc):
+    _default(core_inproc, [{"dst": "default", "dev": "br0", "gateway": "192.168.1.1"}])
     assert gwguard.default_route_dev() == "br0"
-    monkeypatch.setattr(gwguard, "_ip_json", lambda args: [])
+    _default(core_inproc, [])
     assert gwguard.default_route_dev() == ""
 
 
@@ -459,25 +462,23 @@ def test_default_route_dev_reads_ip_json(monkeypatch):
     ([{"dst": "default", "gateway": "192.168.1.256", "dev": "eth0"}], ""),
     ([], ""),
 ], ids=["via", "first-of-two", "nexthop", "no-via", "via-inet6", "bad", "none"])
-def test_default_route_via_is_the_router_like_the_script_takes_it(monkeypatch, routes, want):
+def test_default_route_via_is_the_router_like_the_script_takes_it(core_inproc, routes, want):
     """Адрес роутера агент берёт так же, как скрипт обвязки (ROUTER4): первый
     via маршрута по умолчанию, только IPv4 — иначе сверка с правилом всегда
     расходилась бы и тик дёргал обвязку зря."""
-    monkeypatch.setattr(gwguard, "_ip_json", lambda args: routes if args == ["route", "show", "default"] else [])
+    _default(core_inproc, routes)
     assert gwguard.default_route_via() == want
 
 
-def test_default_route_is_one_parse_for_device_and_gateway(monkeypatch):
-    """Интерфейс и шлюз маршрута по умолчанию — одним `ip -j` (тик берёт
+def test_default_route_is_one_parse_for_device_and_gateway(core_inproc):
+    """Интерфейс и шлюз маршрута по умолчанию — одним вопросом (тик берёт
     оба); маршрута нет вовсе — present False, это не «нет шлюза»."""
-    calls = []
-    monkeypatch.setattr(gwguard, "_ip_json", lambda args: calls.append(args) or (
-        [{"dst": "default", "gateway": "192.168.1.1", "dev": "br0"}] if args == ["route", "show", "default"] else []))
+    _default(core_inproc, [{"dst": "default", "gateway": "192.168.1.1", "dev": "br0"}])
     assert gwguard.default_route() == {"present": True, "dev": "br0", "via": "192.168.1.1"}
-    assert len(calls) == 1
-    monkeypatch.setattr(gwguard, "_ip_json", lambda args: [{"dst": "default", "dev": "ppp0"}])
+    assert core_inproc.host.commands() == [DEFAULT], core_inproc.host.commands()
+    _default(core_inproc, [{"dst": "default", "dev": "ppp0"}])
     assert gwguard.default_route() == {"present": True, "dev": "ppp0", "via": ""}
-    monkeypatch.setattr(gwguard, "_ip_json", lambda args: [])
+    _default(core_inproc, [])
     assert gwguard.default_route() == {"present": False, "dev": "", "via": ""}
 
 

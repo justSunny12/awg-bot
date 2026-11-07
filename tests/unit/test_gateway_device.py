@@ -81,17 +81,24 @@ def test_gateway_uplink_conf_drops_dns_and_sets_table_off():
 
 # ── агент: аплинк и статус скрипта ───────────────────────────────────────────
 
-def test_uplink_autodetect_by_link_endpoint_host(monkeypatch):
+def test_uplink_autodetect_by_link_endpoint_host(core_inproc, monkeypatch):
+    """Аплинк — не-линк интерфейс с тем же хостом Endpoint, что у линка (тот
+    же ВПС); имена и адреса второй стороны — со слов ядра через core."""
+    from awgbot.core.os.host import Done
+    from awgbot.util import wgkeys
+    from tests.corekit import wgkey
     monkeypatch.setattr(config, "GW_UPLINK_IF", "")
     monkeypatch.setattr(config, "GW_LINK_IF", "awglink")
-    table = {("show", "interfaces"): "awg0 awglink wg-home",
-             ("show", "awglink", "endpoints"): "PUB1=\t203.0.113.10:47231",
-             ("show", "awg0", "endpoints"): "PUB2=\t203.0.113.10:45871",
-             ("show", "wg-home", "endpoints"): "PUB3=\t198.51.100.7:51820",
-             ("show", "awg0", "public-key"): "MYPUB="}
-    monkeypatch.setattr(gwguard, "_awg", lambda a: table.get(tuple(a), ""))
+    monkeypatch.setattr(gwguard, "STATUS_FILE", "/nonexistent/gateway.status")
+    aw = core_inproc.awg()
+    for name, tag, where in (("awglink", "PUB1", "203.0.113.10:47231"), ("awg0", "PUB2", "203.0.113.10:45871"),
+                             ("wg-home", "PUB3", "198.51.100.7:51820")):
+        aw.put(name, f"[Interface]\nPrivateKey = {wgkey('PRIV' + tag)}\n\n[Peer]\nPublicKey = {wgkey(tag)}\n"
+                     "AllowedIPs = 10.0.0.0/8\n")
+        aw.live[wgkey(tag)] = (where, 0, 0, 0)
+    core_inproc.host.on(("awg", "show", "interfaces"), Done(0, "awg0 awglink wg-home\n", ""))
     assert gwguard.uplink_interface() == "awg0"
-    assert gwguard.uplink_pubkey() == ("awg0", "MYPUB=")
+    assert gwguard.uplink_pubkey() == ("awg0", wgkeys.pubkey_of(wgkey("PRIVPUB2")))
     monkeypatch.setattr(config, "GW_UPLINK_IF", "wg-home")
     assert gwguard.uplink_interface() == "wg-home", "явный conf важнее автоопределения"
 
@@ -228,62 +235,58 @@ def test_script_installs_uplink_on_a_fresh_machine(script):
 
 # ── политика «Telegram → аплинк»: правило по метке + маршрут в таблице ───────
 
-def _ip_stub(rules_json: str, routes_json: str, calls: list):
-
-    class CP:
-        def __init__(self, out=""):
-            self.returncode, self.stdout, self.stderr = 0, out.encode(), b""
-
-    def run(argv, **kw):
-        a = list(argv)
-        calls.append(a)
-        if a[:3] == ["ip", "-j", "rule"]:
-            return CP(rules_json)
-        if a[:3] == ["ip", "-j", "route"]:
-            return CP(routes_json)
-        return CP()
-    return run
+def _ip(core, rules: list, routes: list):
+    """Политику читает и ставит core: `ip -j rule show` и `ip -j route show
+    table 100` — ответы подставного хоста core (правила и маршруты — в его
+    ядре `RouteKernel`, как их печатает iproute2)."""
+    k = core.route
+    k.links.add("awg0")
+    k.ip_rules = [dict(r) for r in rules]
+    k.ip_routes = {100: [dict(r) for r in routes]} if routes else {}
+    return k
 
 
-def test_uplink_policy_survives_foreign_rules_with_masked_fwmark(monkeypatch):
+def _puts(core):
+    return [list(c) for c in core.host.commands() if c[:3] in (("ip", "rule", "add"), ("ip", "rule", "del"),
+                                                                 ("ip", "route", "replace"))]
+
+
+def test_uplink_policy_survives_foreign_rules_with_masked_fwmark(core_inproc):
     """Чужие правила на той же машине печатают метку с маской («0x1/0xff») или
     вовсе без неё; разбор одного такого правила не должен ронять весь тик."""
-    import subprocess
-    rules = ('[{"priority":100,"src":"all","fwmark":"0x2/0xff","table":"200"},'
-             '{"priority":101,"src":"all","table":"main"},'
-             '{"priority":102,"src":"all","fwmark":"0x1","table":"100"}]')
-    monkeypatch.setattr(subprocess, "run", _ip_stub(rules, '[{"dst":"default","dev":"awg0"}]', []))
+    _ip(core_inproc, [{"priority": 100, "src": "all", "fwmark": "0x2/0xff", "table": "200"},
+                      {"priority": 101, "src": "all", "table": "main"},
+                      {"priority": 102, "src": "all", "fwmark": "0x1", "table": "100"}],
+        [{"dst": "default", "dev": "awg0"}])
     assert gwguard.uplink_policy("awg0") == {"rule": True, "route": True}
-    rules = '[{"priority":100,"src":"all","fwmark":"garbage","table":"100"}]'
-    monkeypatch.setattr(subprocess, "run", _ip_stub(rules, "[]", []))
+    _ip(core_inproc, [{"priority": 100, "src": "all", "fwmark": "garbage", "table": "100"}], [])
     assert gwguard.uplink_policy("awg0") == {"rule": False, "route": False}
 
 
-def test_uplink_policy_detects_missing_rule_and_route_and_restores_them(monkeypatch):
+def test_uplink_policy_detects_missing_rule_and_route_and_restores_them(core_inproc):
     """systemd-networkd при перезапуске сносит чужие ip rule и маршруты: аплинк
     жив, метка стоит, а Telegram агента уходит локальному провайдеру. Агент
     должен увидеть пропажу и перевыставить оба — idempotent-командами ip."""
-    import subprocess
-    calls: list = []
-    monkeypatch.setattr(subprocess, "run", _ip_stub("[]", "[]", calls))
+    k = _ip(core_inproc, [], [])
     assert gwguard.uplink_policy("awg0") == {"rule": False, "route": False}
     fixed = gwguard.uplink_policy_ensure("awg0")
     assert fixed == ["правило по метке", "маршрут в аплинк"]
-    assert ["ip", "rule", "add", "fwmark", "1", "lookup", "100"] in calls
-    assert ["ip", "route", "replace", "default", "dev", "awg0", "table", "100"] in calls
+    assert ["ip", "rule", "add", "fwmark", "1", "lookup", "100"] in _puts(core_inproc)
+    assert ["ip", "route", "replace", "default", "dev", "awg0", "table", "100"] in _puts(core_inproc)
+    assert k.rule_lines() == [("1", "100")] and k.route_dev(100) == "awg0"
 
-    calls.clear()
-    present_rules = '[{"priority":32765,"src":"all","fwmark":"0x1","table":"100"}]'
-    present_routes = '[{"dst":"default","dev":"awg0","scope":"link","flags":[]}]'
-    monkeypatch.setattr(subprocess, "run", _ip_stub(present_rules, present_routes, calls))
+    _ip(core_inproc, [{"priority": 32765, "src": "all", "fwmark": "0x1", "table": "100"}],
+        [{"dst": "default", "dev": "awg0", "scope": "link", "flags": []}])
+    before = len(_puts(core_inproc))
     assert gwguard.uplink_policy("awg0") == {"rule": True, "route": True}
     assert gwguard.uplink_policy_ensure("awg0") == []
-    assert not any(a[:2] in (["ip", "rule"], ["ip", "route"]) and a[2] in ("add", "replace")
-                   for a in calls)
+    assert len(_puts(core_inproc)) == before, _puts(core_inproc)[before:]
     # маршрут есть, но в другой интерфейс (ошибочно повёрнут в линк) — чинить
-    wrong = '[{"dst":"default","dev":"awglink","scope":"link","flags":[]}]'
-    monkeypatch.setattr(subprocess, "run", _ip_stub(present_rules, wrong, calls))
+    _ip(core_inproc, [{"priority": 32765, "src": "all", "fwmark": "0x1", "table": "100"}],
+        [{"dst": "default", "dev": "awglink", "scope": "link", "flags": []}])
     assert gwguard.uplink_policy("awg0")["route"] is False
+    assert gwguard.uplink_policy_ensure("awg0") == ["маршрут в аплинк"]
+    assert core_inproc.route.route_dev(100) == "awg0"
 
 
 def test_gateway_conf_allowed_ips_carry_peer_subnets(tmp_path):

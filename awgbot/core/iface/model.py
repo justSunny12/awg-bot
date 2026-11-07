@@ -4,12 +4,30 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from awgbot.proto.types import Max, Net4, Port, WgKey
+from awgbot.proto.types import IfAddr4, IfName, Max, Net4, Port, WgKey
 
 PEER_NETS = 16                           # разрешённых адресов у одного пира
 OPT_VALUE = 8192                         # знаков в значении параметра протокола (`I1` — длинная строка байтов)
 LINE_VALUE = 1024                        # знаков в значении строки `Address` или `AllowedIPs`, отдаваемой как записана
 ALLOWED_LIVE = 16                        # сетей в `AllowedIPs` пира, которые ставятся в ядро одной командой
+LINKS = 256                              # интерфейсов хоста с адресами IPv4, отдаваемых за один вопрос
+ENDPOINT = 64                            # знаков в адресе второй стороны «хост:порт»
+Endpoint = Annotated[str, Max(ENDPOINT)] # адрес второй стороны пира: `адрес:порт`, `[адрес6]:порт`; форму проверяет core
+
+
+@dataclass(frozen=True)
+class Handshake:
+    """Рукопожатия интерфейса со слов ядра: есть ли интерфейс в ядре и время
+    последнего рукопожатия среди его пиров (секунды эпохи); не было — нет."""
+    present: bool
+    at: int | None
+
+
+@dataclass(frozen=True)
+class LinkAddrs:
+    """Интерфейс хоста и его адреса IPv4 со слов ядра (с длиной префикса)."""
+    name: IfName
+    addrs: tuple[IfAddr4, ...]
 
 
 @dataclass(frozen=True)

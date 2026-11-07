@@ -348,13 +348,14 @@ def test_without_a_clear_unseen_the_notice_is_still_the_loud_one(gw, host, w):
 
 # ── аплинк по умолчанию ─────────────────────────────────────────────────────
 
-def test_the_default_uplink_is_never_the_reserve_link(monkeypatch):
+def test_the_default_uplink_is_never_the_reserve_link(monkeypatch, core_inproc):
     """Шлюз с линком к резерву и одним туннелем-аплинком: аплинк — туннель;
-    без него — пусто, а не awgrsv."""
+    без него — пусто, а не awgrsv. Имена интерфейсов — со слов ядра через core."""
+    from awgbot.core.os.host import Done
     monkeypatch.setattr(config, "GW_UPLINK_IF", "")
     monkeypatch.setattr(gwguard, "script_status", lambda: {})
     ifaces = {"v": "awglink awgrsv awg0"}
-    monkeypatch.setattr(gwguard, "_awg", lambda args: ifaces["v"] if args == ["show", "interfaces"] else "")
+    core_inproc.host.on(("awg", "show", "interfaces"), lambda argv, stdin: Done(0, ifaces["v"] + "\n", ""))
     monkeypatch.setattr(gwguard, "_endpoint_host", lambda iface: RESERVE_IP if iface == "awgrsv" else "")
     assert gwguard.uplink_interface() == "awg0"
     ifaces["v"] = "awglink awgrsv"

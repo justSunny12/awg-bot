@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from awgbot.common import config
+from awgbot.core.os.host import Done
 from awgbot.domain import gwcfg
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway import base as gwbase
@@ -126,6 +127,8 @@ class _Host(_apply._Host):
         self.held: list[bool] = []
         self.lock_env: list[str] = []
         self.keys_at_uplink: list[tuple[str, str]] = []      # ключи признания в юните в момент --uplink
+        self.host.on(("awg", "show", "awg0", "latest-handshakes"), self._uplink_handshakes)
+        self.host.on(("ip", "link", "show", "dev", "awg0"), self._uplink_link)
 
     def _lock_is_held(self) -> bool:
         fd = os.open(str(self.lock), os.O_WRONLY | os.O_CREAT, 0o600)
@@ -195,18 +198,22 @@ class _Host(_apply._Host):
             return 0, "uplink: reverted\n"
         return super()._setup(run)
 
-    def _run(self, argv, **kw):
-        argv = list(argv)
-        if argv[:3] == ["awg", "show", "awg0"] and argv[-1] == "latest-handshakes":
-            self.calls.append(argv)
-            if self.uplink_age in ("absent", "unknown"):
-                return _apply._cp(1, b"", b"Unable to access interface\n")
-            stamp = 0 if self.uplink_age is None else int(time.time()) - self.uplink_age
-            return _apply._cp(0, f"DUMMYPUB=\t{stamp}\n".encode())
-        if argv[:2] == ["ip", "-j"] and "awg0" in argv:
-            self.calls.append(argv)
-            return _apply._cp(0, b'[{"ifname": "awg0"}]' if self.uplink_age == "unknown" else b"[]")
-        return super()._run(argv, **kw)
+    def _uplink_handshakes(self, argv, stdin):
+        """Ядро у core: `awg show awg0 latest-handshakes` — хендшейк аплинка;
+        "absent"/"unknown" — команда не ответила."""
+        self.calls.append(list(argv))
+        if self.uplink_age in ("absent", "unknown"):
+            return Done(1, "", "Unable to access interface\n")
+        stamp = 0 if self.uplink_age is None else int(time.time()) - self.uplink_age
+        return Done(0, f"DUMMYPUB=\t{stamp}\n", "")
+
+    def _uplink_link(self, argv, stdin):
+        """`ip link show dev awg0` — есть ли интерфейс (спрашивает core, когда
+        `awg show` не ответил): «unknown» — есть, «absent» — нет."""
+        self.calls.append(list(argv))
+        if self.uplink_age == "unknown":
+            return Done(0, "7: awg0: <POINTOPOINT,UP>\n", "")
+        return Done(1, "", 'Device "awg0" does not exist.')
 
     def unit_as_before(self) -> bool:
         """Юнит тот же, что до транзакции, строка в строку; строку окружения

@@ -12,18 +12,23 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
+import re
 import threading
-from typing import Final
+from typing import Any, Final
 
 from awgbot.common import timeouts
 from awgbot.core.iface import conf, dump
-from awgbot.core.iface.model import OPT_VALUE, ConfPeer, Opt, Params, Peer, PeerState
+from awgbot.core.iface.model import LINKS, OPT_VALUE, ConfPeer, Handshake, LinkAddrs, Opt, Params, Peer, PeerState
 from awgbot.core.os.host import Done, Host, tail
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey
 
 log = logging.getLogger("awgbot.core")
+
+# адрес второй стороны пира: IPv4 или имя с портом, IPv6 в скобках с портом
+_ENDPOINT: Final = re.compile(r"(?:[A-Za-z0-9][A-Za-z0-9.-]{0,62}|\[[0-9A-Fa-f:.]{2,45}\]):[1-9][0-9]{0,4}")
 
 # программе — меньше, чем классу операции: отказ программы должен успеть уйти ответом
 READ_S: Final = timeouts.LOCAL_READ - 1.0
@@ -44,13 +49,33 @@ class Iface:
         self._guard: Final = threading.Lock()
 
     # ── чтение ───────────────────────────────────────────────────────────────
+    def names(self) -> tuple[IfName, ...]:
+        done = self._host.run(["awg", "show", "interfaces"], timeout=READ_S)
+        return tuple(IfName(n) for n in done.out.split() if SHAPES[IfName](n))
+
     def show(self, iface: IfName) -> tuple[PeerState, ...]:
-        # Только интерфейс со своим конфигом: слова `all` и `interfaces` по форме — имена,
-        # а программе они значат «все интерфейсы хоста» с их закрытыми ключами.
-        if not self._host.exists(self._path(iface)):
+        # Состояние ядра, конфиг на диске не нужен (линк к резерву и интерфейсы, поднятые
+        # скриптами, держат конфиг не здесь). Слова `all` и `interfaces` по форме — имена, а
+        # программе они значат «все интерфейсы хоста» с их закрытыми ключами — не имена.
+        if iface in ("all", "interfaces"):
             raise invalid("iface", "unknown")
         # вывод начинается с закрытого ключа интерфейса и несёт общие ключи пиров — в отказ не идёт
         return dump.parse(self._secret(["awg", "show", iface, "dump"], READ_S).out)
+
+    def handshake(self, iface: IfName) -> Handshake:
+        if iface in ("all", "interfaces"):             # программе это «все интерфейсы хоста», а не имя
+            raise invalid("iface", "unknown")
+        done = self._host.run(["awg", "show", iface, "latest-handshakes"], timeout=READ_S, ok=_ANY)
+        if done.code != 0:
+            if self._host.run(["ip", "link", "show", "dev", iface], timeout=READ_S, ok=_ANY).code != 0:
+                return Handshake(False, None)
+            raise ApiError("failed", {"cmd": "awg", "code": done.code, "tail": tail(done.err or done.out)})
+        best = 0
+        for line in done.out.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                best = max(best, int(parts[1]))
+        return Handshake(True, best or None)
 
     def params(self, iface: IfName) -> Params:
         text = self._read(iface)
@@ -78,22 +103,14 @@ class Iface:
 
     # ── второй адрес ─────────────────────────────────────────────────────────
     def live_addrs(self, iface: IfName) -> tuple[IfAddr4, ...]:
-        import json
         done = self._host.run(["ip", "-j", "-4", "addr", "show", "dev", iface], timeout=READ_S, ok=_ANY)
         if done.code != 0:
             return ()
-        try:
-            got = json.loads(done.out or "[]")
-        except ValueError:
-            raise ApiError("failed", {"cmd": "ip", "why": "output"}) from None
-        out: list[IfAddr4] = []
-        for link in got if isinstance(got, list) else []:
-            for a in (link.get("addr_info") or []) if isinstance(link, dict) else []:
-                if isinstance(a, dict) and a.get("family") == "inet" and isinstance(a.get("local"), str):
-                    cidr = f"{a['local']}/{a.get('prefixlen', 32)}"
-                    if SHAPES[IfAddr4](cidr):
-                        out.append(IfAddr4(cidr))
-        return tuple(out)
+        return tuple(a for link in _links(done.out) for a in link.addrs)
+
+    def addrs_all(self) -> tuple[LinkAddrs, ...]:
+        done = self._host.run(["ip", "-j", "-4", "addr", "show"], timeout=READ_S)
+        return _links(done.out)[:LINKS]
 
     def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
         with self._lock(iface):
@@ -150,6 +167,13 @@ class Iface:
         if not self._host.exists(self._path(iface)):
             raise invalid("iface", "unknown")
         self._secret(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)], READ_S)   # пусто — снять все
+
+    def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: str) -> None:
+        if _ENDPOINT.fullmatch(endpoint) is None or int(endpoint.rsplit(":", 1)[1]) > 65535:
+            raise invalid("endpoint", "shape")
+        if not self._host.exists(self._path(iface)):
+            raise invalid("iface", "unknown")
+        self._secret(["awg", "set", iface, "peer", pub, "endpoint", endpoint], READ_S)
 
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:
         with self._lock(iface):
@@ -237,3 +261,24 @@ class Iface:
         if done.code != 0:
             raise ApiError("failed", {"cmd": argv[0], "code": done.code, "tail": tail(conf.scrub(done.err))})
         return done
+
+
+def _links(text: str) -> tuple[LinkAddrs, ...]:
+    """Интерфейсы с адресами IPv4 из `ip -j -4 addr show`: имя не по форме —
+    интерфейс пропущен, адрес не по форме — пропущен адрес."""
+    try:
+        got: Any = json.loads(text or "[]")
+    except ValueError:
+        raise ApiError("failed", {"cmd": "ip", "why": "output"}) from None
+    out: list[LinkAddrs] = []
+    for link in got if isinstance(got, list) else []:
+        if not isinstance(link, dict) or not SHAPES[IfName](link.get("ifname")):
+            continue
+        addrs: list[IfAddr4] = []
+        for a in link.get("addr_info") or []:
+            if isinstance(a, dict) and a.get("family") == "inet" and isinstance(a.get("local"), str):
+                cidr = f"{a['local']}/{a.get('prefixlen', 32)}"
+                if SHAPES[IfAddr4](cidr):
+                    addrs.append(IfAddr4(cidr))
+        out.append(LinkAddrs(IfName(str(link["ifname"])), tuple(addrs)))
+    return tuple(out)

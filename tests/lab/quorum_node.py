@@ -214,12 +214,17 @@ def guard(a: argparse.Namespace) -> None:
 
 def uplink(a: argparse.Namespace) -> None:
     """Аплинк, который нашёл бы агент шлюза без файла статуса обвязки и без
-    `uplink_interface` в conf: среди интерфейсов `awg show interfaces` своего пространства."""
+    `uplink_interface` в conf: среди интерфейсов своего пространства — через core
+    (`iface.names`, `iface.show`): агент процессов не запускает, поэтому core
+    ставится этому процессу, как у агента на стенде."""
+    import tempfile
     from awgbot.common import config
     from awgbot.infra import gwguard
+    from tests.lab import labcore
     config.GW_UPLINK_IF = ""
     config.GW_LINK_IF = a.link_if
     gwguard.STATUS_FILE = "/nonexistent/awglab-gateway.status"
+    labcore.install(Path(tempfile.mkdtemp(prefix="awglab-uplink-")))
     print(gwguard.uplink_interface() or "-")
 
 

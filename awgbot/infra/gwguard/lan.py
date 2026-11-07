@@ -1,18 +1,46 @@
-"""lan.py — локальная сеть: списки, свои домены, резолвер, сервисы соседних сетей."""
+"""lan.py — локальная сеть: списки, свои домены, резолвер, сервисы соседних сетей.
+
+Чтения хоста (свой резолвер, адреса интерфейсов, обзор mDNS, состояние служб) —
+через core (`dns.*`, `iface.*`, `unit.*`); помощники локальной сети
+(`awg-lan-*.sh`) пока запускаются здесь — им нужен механизм заданий core."""
 from __future__ import annotations
 
 import ipaddress
-import json
 import os
 import re
-import shutil
-from typing import Optional
+from typing import Callable, Optional, TypeVar
 
-from awgbot.infra import systemd
+from awgbot.common import config
 from awgbot.util import kvfile
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.proto.errors import RemoteError
 
 from .common import LAN_SCRIPT_TIMEOUT
+
+T = TypeVar("T")
+
+
+def _dns():
+    from awgbot.infra import coreclient
+    return coreclient.dns()
+
+
+def _quiet(call: Callable[[], T], default: T) -> T:
+    """Чтение на тик: отказ core или аргумент не по договору — `default`.
+    Ветка гостя — у вызывающих, до обращения."""
+    try:
+        return call()
+    except (RemoteError, ValueError):
+        return default
+
+
+def _unit_active(unit: str) -> Optional[bool]:
+    """Жив ли юнит (`unit.state` у core); None — не узнать."""
+    from awgbot.infra import coreclient
+    st = _quiet(lambda: coreclient.unit().state(unit), None)
+    if st is None or not st.active:
+        return None
+    return st.active == "active"
 
 
 def lists_status() -> dict:
@@ -32,7 +60,9 @@ def lan_own_lists() -> tuple[int, int]:
 
 
 def dnsmasq_active() -> Optional[bool]:
-    return systemd.is_active("dnsmasq")
+    if config.GUEST:
+        return None
+    return _unit_active("dnsmasq.service")
 
 
 def upstream_stats() -> Optional[dict[str, tuple[int, int]]]:
@@ -43,16 +73,13 @@ def upstream_stats() -> Optional[dict[str, tuple[int, int]]]:
     Раньше апстрим проверялся живым запросом к github.com каждым тиком: при TTL
     в минуту dnsmasq почти каждый раз уходил наружу — один и тот же запрос раз
     в три минуты, тот самый периодический рисунок, от которого уходим."""
-    try:
-        proc = pkg.subprocess.run(["dig", "+short", "+time=3", "+tries=1", "@127.0.0.1",
-                               "servers.bind", "CH", "TXT"], capture_output=True, timeout=15)
-    except (OSError, pkg.subprocess.SubprocessError):
+    if config.GUEST:
         return None
-    if proc.returncode != 0:
+    lines = _quiet(lambda: _dns().query_local("servers.bind", "TXT", "CH"), None)
+    if lines is None:
         return None
     out: dict[str, tuple[int, int]] = {}
-    for m in re.finditer(r'"([0-9a-fA-F.:#@\w-]+)\s+(\d+)\s+(\d+)"',
-                         proc.stdout.decode(errors="replace")):
+    for m in re.finditer(r'"([0-9a-fA-F.:#@\w-]+)\s+(\d+)\s+(\d+)"', "\n".join(lines)):
         out[m.group(1)] = (int(m.group(2)), int(m.group(3)))
     return out
 
@@ -60,22 +87,24 @@ def upstream_stats() -> Optional[dict[str, tuple[int, int]]]:
 def iface_for_subnet(net: str) -> Optional[tuple[str, str]]:
     """(интерфейс, адрес) с адресом из подсети — тем же правилом, что
     lan_iface_for в скрипте обвязки; None — нет или не прочиталось."""
+    if config.GUEST:
+        return None
+    from awgbot.infra import coreclient
     try:
         want = ipaddress.ip_network(net, strict=False)
-        proc = pkg.subprocess.run(["ip", "-j", "-4", "addr", "show"], capture_output=True, timeout=10)
-        links = json.loads(proc.stdout.decode(errors="replace") or "[]")
-    except (ValueError, OSError, pkg.subprocess.SubprocessError, json.JSONDecodeError):
+    except ValueError:
+        return None
+    links = _quiet(lambda: coreclient.iface().addrs_all(), None)
+    if links is None:
         return None
     for link in links:
-        name = link.get("ifname", "")
+        name = str(link.name)
         if name == "lo" or name.startswith(("awg", "veth", "br-", "docker")):
             continue
-        for a in link.get("addr_info") or []:
-            try:
-                if ipaddress.ip_address(a.get("local", "")) in want:
-                    return name, a["local"]
-            except ValueError:
-                continue
+        for cidr in link.addrs:
+            addr = str(cidr).split("/", 1)[0]
+            if ipaddress.ip_address(addr) in want:
+                return name, addr
     return None
 
 
@@ -99,27 +128,27 @@ def run_lan_lists(timeout: int = 600, from_dir: str = "") -> tuple[bool, str]:
 
 
 def avahi_browse_available() -> bool:
-    return shutil.which("avahi-browse") is not None
+    """Есть ли на хосте программа обзора mDNS (пакет avahi-utils) — со слов core."""
+    if config.GUEST:
+        return False
+    return bool(_quiet(lambda: _dns().mdns_ready(), False))
 
 
 def avahi_active() -> Optional[bool]:
     """Запущен ли avahi-daemon: без него SMB-серверы этой сети соседям не
-    видны. None — systemctl не ответил."""
-    return systemd.is_active("avahi-daemon")
+    видны. None — не узнать."""
+    if config.GUEST:
+        return None
+    return _unit_active("avahi-daemon.service")
 
 
-def avahi_browse(timeout: int = 15) -> Optional[str]:
-    """`avahi-browse -rtpk _smb._tcp` — что объявляют по mDNS в локальной сети.
-    Запрос не покидает её сегмент. None — утилиты нет или обзор не удался
-    (промахом гистерезиса не считается)."""
-    try:
-        proc = pkg.subprocess.run(["avahi-browse", "-rtpk", "_smb._tcp"], capture_output=True,
-                              timeout=timeout)
-    except (OSError, pkg.subprocess.SubprocessError):   # нет утилиты, не ответила
+def avahi_browse() -> Optional[str]:
+    """Обзор mDNS `_smb._tcp` у core — что объявляют в локальной сети. Запрос
+    не покидает её сегмент. None — утилиты нет или обзор не удался (промахом
+    гистерезиса не считается)."""
+    if config.GUEST:
         return None
-    if proc.returncode != 0:
-        return None
-    return proc.stdout.decode(errors="replace")
+    return _quiet(lambda: _dns().mdns_browse("_smb._tcp"), None)
 
 
 def run_lan_services(path: str = "", timeout: int = LAN_SCRIPT_TIMEOUT) -> tuple[bool, str]:
@@ -139,16 +168,12 @@ def run_lan_services(path: str = "", timeout: int = LAN_SCRIPT_TIMEOUT) -> tuple
 
 
 def dns_local(name: str, qtype: str = "PTR") -> Optional[list[str]]:
-    """Что отдаёт свой dnsmasq по имени: `dig +short @127.0.0.1`. None — dig
+    """Что отдаёт свой dnsmasq по имени (`dns.query_local` у core). None — dig
     нет или не ответил; пустой список — записи нет."""
-    try:
-        proc = pkg.subprocess.run(["dig", "+short", "+time=3", "+tries=1", "@127.0.0.1", name, qtype],
-                              capture_output=True, timeout=15)
-    except (OSError, pkg.subprocess.SubprocessError):
+    if config.GUEST:
         return None
-    if proc.returncode != 0:
-        return None
-    return [ln.strip() for ln in proc.stdout.decode(errors="replace").splitlines() if ln.strip()]
+    lines = _quiet(lambda: _dns().query_local(name, qtype, "IN"), None)
+    return None if lines is None else list(lines)
 
 
 def lan_domain_has_sync() -> bool:
