@@ -25,6 +25,7 @@ from awgbot.core.dns import api as dns_api
 from awgbot.core.fw import api as fw_api
 from awgbot.core.iface import api as iface_api
 from awgbot.core.route import api as route_api
+from awgbot.core.unit import api as unit_api
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller
@@ -90,3 +91,8 @@ def route() -> route_api.Api:
 def dns() -> dns_api.Api:
     """DNS пользователей на хосте: таблица перехвата и отказа DoT."""
     return _stub("dns", dns_api.Api)
+
+
+def unit() -> unit_api.Api:
+    """Юниты systemd из реестра core: состояние, перезапуск, строки окружения юнита обвязки шлюза."""
+    return _stub("unit", unit_api.Api)

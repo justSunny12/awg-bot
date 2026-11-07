@@ -135,10 +135,12 @@ def test_a_leftover_of_an_interrupted_unit_write_is_cleaned_up(tmp_path, monkeyp
     """Запись юнита упала между временным файлом и переименованием — рядом с
     юнитом остался .tmp с его текстом. Следующая запись (с правкой или без)
     его убирает; юнит — тот, что должен быть."""
+    from tests.corekit import File
+    from tests.unit._gw_unit_common import UNIT_FILE
     unit = _Unit(tmp_path, monkeypatch)
-    leftover = unit.path.with_suffix(".tmp")
-    leftover.write_text(UNIT_TEXT.replace("10.8.1.2", "10.8.1.99"), encoding="utf-8")
+    leftover = UNIT_FILE.removesuffix(".service") + ".tmp"     # прежние выпуски писали `<юнит>.tmp` рядом
+    unit.host.files[leftover] = File(UNIT_TEXT.replace("10.8.1.2", "10.8.1.99").encode(), 0o644)
     want = "192.168.70.0/24" if change else "192.168.68.0/24"
     gwguard.unit_set_env({"LAN_SUBNETS": want})
-    assert not leftover.exists(), "остаток прерванной записи юнита остался на диске"
+    assert leftover not in unit.host.files, "остаток прерванной записи юнита остался на диске"
     assert gwguard.unit_env("LAN_SUBNETS") == want and gwguard.unit_env("ADMIN_IPS") == "10.8.1.2"

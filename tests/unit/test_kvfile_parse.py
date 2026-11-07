@@ -73,11 +73,14 @@ def test_quorum_probe_status_ignores_a_warning_with_an_equals_sign(monkeypatch):
     assert quoprobe.status() == {"ns": "present", "ifaces": ["awgq0"], "hs": {"awgq0": 12}}
 
 
-def test_gateway_unit_state(monkeypatch):
+def test_gateway_unit_state(core_inproc):
+    """Состояние юнита обвязки разбирает core из `systemctl show`: строки не
+    по форме пропускаются, в ответ идут только три свойства юнита."""
+    from awgbot.core.os.host import Done
     from awgbot.infra import gwguard
-    monkeypatch.setattr(gwguard.subprocess, "run",
-                        lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout=OUT.encode(), stderr=b""))
-    assert gwguard.unit_state() == WANT
+    core_inproc.host.on(("systemctl", "show"),
+                        Done(0, OUT + "ActiveState=active\nUnitFileState=enabled\nResult=success\n", ""))
+    assert gwguard.unit_state() == {"ActiveState": "active", "UnitFileState": "enabled", "Result": "success"}
 
 
 def test_gateway_lists_status(tmp_path, monkeypatch):

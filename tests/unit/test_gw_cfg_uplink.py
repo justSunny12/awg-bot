@@ -29,6 +29,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import time
 
 import pytest
@@ -75,6 +76,11 @@ def rendered(text: str) -> str:
     return text.replace("Table = off\n", "Table = off\n" + POLICY)
 
 
+def _plain(text: str) -> str:
+    """`Environment="K=V"` → `Environment=K=V`: вид строки, а не её смысл."""
+    return re.sub(r'^Environment="([^"\n]*)"$', r"Environment=\1", text, flags=re.M)
+
+
 class _Host(_apply._Host):
     """Шлюз с аплинком awg0.
 
@@ -103,10 +109,10 @@ class _Host(_apply._Host):
         self.uplink.write_text(rendered(self.server_text), encoding="utf-8")
         self.uplink_bytes = self.uplink.read_bytes()
         # юнит нового образца: со строкой прогона юнита (её ставит скрипт и агент)
-        self.path.write_text(self.path.read_text(encoding="utf-8").replace(
+        self.put(self.text().replace(
             "GATEWAY_PUBKEY=AAAAPUBKEY=", f"GATEWAY_PUBKEY={self.dev_pub}").replace(
-            "EnvironmentFile=", "Environment=AWG_GW_UNIT_RUN=1\nEnvironmentFile=", 1), encoding="utf-8")
-        self.unit_before = self.path.read_text(encoding="utf-8")
+            "EnvironmentFile=", "Environment=AWG_GW_UNIT_RUN=1\nEnvironmentFile=", 1))
+        self.unit_before = self.text()
         self.uplink_age: int | str | None = 5
         self.comes_up = True
         self.refuse = False
@@ -178,6 +184,13 @@ class _Host(_apply._Host):
             return _apply._cp(0, b'[{"ifname": "awg0"}]' if self.uplink_age == "unknown" else b"[]")
         return super()._run(argv, **kw)
 
+    def unit_as_before(self) -> bool:
+        """Юнит тот же, что до транзакции, строка в строку; строку окружения
+        в кавычках и без systemd читает одинаково, а откат core пишет её в
+        кавычках (байт в байт с генератором — отдельный случай в
+        test_core_unit.py)."""
+        return _plain(self.text()) == _plain(self.unit_before)
+
     def unit_keys(self) -> tuple[str, str]:
         return gwguard.unit_env("GATEWAY_PUBKEY"), gwguard.unit_env("GATEWAY_PREV_PUBKEY")
 
@@ -194,7 +207,9 @@ class _Host(_apply._Host):
 
 @pytest.fixture()
 def host(tmp_path, monkeypatch):
-    return _Host(tmp_path, monkeypatch)
+    h = _Host(tmp_path, monkeypatch)
+    yield h
+    assert h.stray == [], f"агент звал systemctl юнита обвязки сам, мимо core: {h.stray}"
 
 
 def _value(host, *, text: str | None = None, pubkey: str | None = None, prev: str = "") -> dict:
@@ -399,7 +414,7 @@ def test_an_uplink_without_a_handshake_in_a_minute_is_rolled_back(svc, host, mon
         host.uplink_runs, host.finishes)
     assert host.uplink.read_bytes() == host.uplink_bytes, "на месте остался не поднявшийся аплинк"
     assert not host.before.exists()
-    assert host.text() == host.unit_before, "ключи признания не вернулись"
+    assert host.unit_as_before(), "ключи признания не вернулись"
     assert clock.slept >= txnmod.UPLINK_PROBE_SECONDS - 3, f"пробовали {clock.slept} с"
     assert svc.cfg_answer_ack(ans)["failed"] == {"uplink": ans["failed"]}
     assert host.txn_files() == []
@@ -417,7 +432,7 @@ def test_a_previous_uplink_that_does_not_come_back_is_reported_as_such(svc, host
     note = svc.cfg_uplink_fail_note(res)
     assert note.startswith("🔴 Новый конфиг аплинка не поднялся, прежний вернуть не удалось: ОШИБКА"), note
     assert res.get("back_why", "").startswith("ОШИБКА"), "причина отказа отката — настоящая, из вывода скрипта"
-    assert host.text() == host.unit_before, "юнит не вернули, хотя аплинк не встал"
+    assert host.unit_as_before(), "юнит не вернули, хотя аплинк не встал"
 
 
 def test_a_unit_that_fails_to_start_is_reverted_by_the_script_itself(svc, host, monkeypatch):
@@ -430,7 +445,7 @@ def test_a_unit_that_fails_to_start_is_reverted_by_the_script_itself(svc, host, 
     ans = svc.cfg_answer("uplink", True)
     assert "откатываю на прежний" in ans["failed"] and ans["note"]["how"] == "reverted", ans
     assert len(host.uplink_runs) == 1 and host.finishes == ["revert"], host.finishes
-    assert host.text() == host.unit_before and host.uplink.read_bytes() == host.uplink_bytes
+    assert host.unit_as_before() and host.uplink.read_bytes() == host.uplink_bytes
 
 
 def test_a_script_check_refusal_touches_nothing_and_is_not_a_revert(svc, host, monkeypatch):
@@ -445,7 +460,7 @@ def test_a_script_check_refusal_touches_nothing_and_is_not_a_revert(svc, host, m
     assert ans["note"]["how"] == "refused", ans
     assert "нет Table = off" in ans["failed"], f"причина отказа потеряна: {ans['failed']!r}"
     assert host.finishes == [], "звали откат там, где скрипт ничего не ставил"
-    assert host.text() == host.unit_before and host.uplink.read_bytes() == host.uplink_bytes
+    assert host.unit_as_before() and host.uplink.read_bytes() == host.uplink_bytes
     assert host.txn_files() == []
 
 
@@ -525,14 +540,36 @@ def test_a_restart_in_the_middle_of_the_transaction_puts_the_old_uplink_back(svc
         svc.cfg_answer("uplink", True)
     monkeypatch.setattr(gwguard, "uplink_apply", real)
     assert host.unit_keys() == (host.dev_pub, prev) and (host.etc / "uplink.txn").exists(), "сценарий не тот"
+    journal = json.loads((host.etc / "uplink.txn").read_text(encoding="utf-8"))
+    assert journal["unit"] == {"GATEWAY_PUBKEY": host.dev_pub, "GATEWAY_PREV_PUBKEY": ""}, \
+        f"в журнале транзакции не прежние строки ключей признания: {journal['unit']!r}"
     fresh = GatewayServices(svc.db)
     tick = fresh.cfg_uplink_tick()
     assert tick["notes"] == [RECOVERED], tick
-    assert host.text() == host.unit_before, "после перезапуска остались новые ключи признания"
+    assert host.unit_as_before(), "после перезапуска остались новые ключи признания"
     assert host.uplink.read_bytes() == host.uplink_bytes and not host.before.exists()
     assert sorted(n for n in ("uplink.next", "uplink.txn") if (host.etc / n).exists()) == []
     assert fresh.cfg_uplink_tick()["notes"] == [], "о прерванной транзакции сказано дважды"
     assert fresh.cfg_questions() == ["uplink"], "вопрос пропал — человеку не на что ответить снова"
+
+
+def test_a_journal_of_the_previous_release_with_the_unit_text_is_not_put_over_the_unit(svc, host, monkeypatch):
+    """Журнал прерванной транзакции прежнего выпуска несёт текст юнита целиком.
+    Такой откат core не делает (правит только строки окружения): конфиг
+    аплинка возвращается, юнит не переписывается чужим текстом, журнал
+    убирается, человеку — что прежний не вернулся целиком, и только один раз.
+    Иначе на каждом тике агент пытался бы вернуть текст и молчал бы о том, что
+    ключи признания могли остаться новыми."""
+    _Clock(monkeypatch)
+    host.before.write_bytes(host.uplink_bytes)
+    host.etc.mkdir(parents=True, exist_ok=True)
+    (host.etc / "uplink.txn").write_text(json.dumps({"iface": "awg0", "unit": host.unit_before, "at": time.time()}),
+                                         encoding="utf-8")
+    tick = GatewayServices(svc.db).cfg_uplink_tick()
+    assert tick["notes"] == ["⚠️ Применение конфига аплинка прервал перезапуск агента, и прежний не вернулся"], tick
+    assert host.text() == host.unit_before and host.writes() == [], "юнит переписан по журналу прежнего выпуска"
+    assert not (host.etc / "uplink.txn").exists(), "журнал остался — откат повторялся бы каждым тиком"
+    assert GatewayServices(svc.db).cfg_uplink_tick()["notes"] == [], "о прерванной транзакции сказано дважды"
 
 
 def _stale_before(host, text: str = "[Interface]\n# конфиг до сорванной транзакции\n") -> None:
@@ -600,7 +637,7 @@ def test_a_document_after_an_interrupted_transaction_is_compared_with_the_restor
     fresh = GatewayServices(svc.db)
     res = fresh.apply_cfg(_doc(uplink=value))
     assert RECOVERED in res["note"], res["note"]
-    assert host.uplink.read_bytes() == host.uplink_bytes and host.text() == host.unit_before
+    assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
     assert res["ack"]["wait"] == {"uplink": gwcfg.uplink_print(value["conf"], value["pubkey"], "")}, (
         "полуновый аплинк сравнился как «то же»: " + str(res["ack"]))
 
@@ -710,7 +747,7 @@ def test_an_emergency_conf_that_does_not_come_up_keeps_the_question(svc, host, m
     assert "uplink" not in res["ack"]["failed"] and "uplink" not in res["ack"]["applied"], res["ack"]
     assert res["ack"]["wait"] == {"uplink": gwcfg.uplink_print(value["conf"], value["pubkey"], "")}, res["ack"]
     assert REVERTED in res["note"], res["note"]
-    assert host.finishes == ["revert"] and host.text() == host.unit_before
+    assert host.finishes == ["revert"] and host.unit_as_before()
     assert host.uplink.read_bytes() == host.uplink_bytes
     assert svc.cfg_questions() == ["uplink"], "неудачная аварийная попытка сняла вопрос"
 
@@ -815,7 +852,7 @@ def test_the_tick_marks_an_old_unit_for_the_comparison(svc, host):
     """Юнит старого образца (без строки AWG_GW_UNIT_RUN=1) получает её на
     первом же такте агента — иначе сверка прогона юнита с диском не
     сработает до первого полного прогона после обновления; есть — не трогается."""
-    host.path.write_text(host.text().replace("Environment=AWG_GW_UNIT_RUN=1\n", ""), encoding="utf-8")
+    host.put(host.text().replace("Environment=AWG_GW_UNIT_RUN=1\n", ""))
     assert "AWG_GW_UNIT_RUN" not in host.text(), "модель: юнит уже размечен"
     svc.cfg_uplink_tick()
     assert gwguard.unit_env("AWG_GW_UNIT_RUN") == "1", host.text()

@@ -32,6 +32,8 @@ from awgbot.core.os.host import Host
 from awgbot.core.route import api as route_api
 from awgbot.core.route import lists
 from awgbot.core.route.ops import Route
+from awgbot.core.unit import api as unit_api
+from awgbot.core.unit.ops import Units
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.fds import Cred
@@ -73,6 +75,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)
+    out.add("unit", unit_api.Api, Units(host))
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 

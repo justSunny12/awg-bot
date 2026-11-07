@@ -2,10 +2,10 @@
 daemon_reload / unit_file_listed и живость гостя резерва через is_active.
 
 restart, enable, disable и daemon-reload отдают итог целиком (код и вывод):
-вызывающие — перезапуск dnsmasq списков, включение nftables, юнит обвязки
-шлюза (перечитывание и реассерт), снятие интерфейса после переезда, перезапуск
-агента командой подключения — показывают человеку хвост stderr и держат свои
-прежние потолки. Наличие юнита dnsmasq при развёртывании РФ-доступа — тоже с
+вызывающие — перезапуск dnsmasq списков, включение nftables, снятие
+интерфейса после переезда, перезапуск агента командой подключения —
+показывают человеку хвост stderr и держат свои прежние потолки (юнит обвязки
+шлюза — перечитывание и реассерт — перешёл к core: tests/unit/test_core_unit.py). Наличие юнита dnsmasq при развёртывании РФ-доступа — тоже с
 потолком (раньше его не было). Сторож: прямых `systemctl restart|enable|
 disable|daemon-reload` вне infra/systemd больше нет (кроме перечисленных ниже).
 
@@ -21,9 +21,7 @@ nftables при первой постановке таблицы файерво�
 поднятым, а гость не отвечает; вызов без потолка — повисший на
 D-Bus systemctl держит такт резерва без предела; исключение из
 guest_unit_active — такт приёма падает вместо повторного пуска гостя;
-потерянный stderr перезапуска — «не перезапустить dnsmasq» без причины;
-юнит обвязки, о котором systemd не узнал, — новые значения на диске без
-таблицы под ними.
+потерянный stderr перезапуска — «не перезапустить dnsmasq» без причины.
 """
 from __future__ import annotations
 
@@ -162,36 +160,6 @@ def test_enabling_nftables_keeps_the_short_ceiling(tmp_path):
     assert runs[0].timeout <= 10, f"потолок включения nftables — {runs[0].timeout} с, а был 10 с"
 
 
-@pytest.mark.parametrize("answer, want", [((0, b"", b""), (True, "")),
-                                          ((1, b"", b"x" * 400 + b"fail"), (False, "x" * 296 + "fail")),
-                                          (OSError(2, "systemctl"), (False, "systemctl не запустился")),
-                                          (subprocess.TimeoutExpired(["systemctl"], 90), (False, "timeout"))],
-                         ids=["ok", "refused", "no-systemctl", "hang"])
-def test_the_gateway_reassert_restarts_the_plumbing_unit_with_its_ceiling(monkeypatch, answer, want):
-    from awgbot.common import config
-    from awgbot.infra import gwguard
-    seen = _host(monkeypatch, {("systemctl", "restart"): answer})
-    ok, err = gwguard.reassert(timeout=90)
-    assert seen == [(["systemctl", "restart", config.GW_UNIT], 90)]
-    if want[1] == "timeout":
-        assert ok is False and gwguard.is_timeout(err), err
-    elif want[1].startswith("systemctl"):
-        assert ok is False and err.startswith(want[1]), err
-    else:
-        assert (ok, err) == want
-
-
-def test_the_gateway_unit_reload_refusal_carries_the_reason(monkeypatch):
-    from awgbot.infra import gwguard
-    seen = _host(monkeypatch, {("systemctl", "daemon-reload"): (1, b"", b"Access denied")})
-    with pytest.raises(gwguard.GwGuardError, match="отказал: Access denied$"):
-        gwguard._daemon_reload()
-    _host(monkeypatch, {("systemctl", "daemon-reload"): subprocess.TimeoutExpired(["systemctl"], 30)})
-    with pytest.raises(gwguard.GwGuardError, match="не отработал"):
-        gwguard._daemon_reload()
-    assert seen == [(["systemctl", "daemon-reload"], 30)]
-
-
 def test_retiring_an_interface_downs_it_and_takes_it_off_autostart(monkeypatch, caplog):
     from awgbot.domain.migration.exits import MigrationExitsMixin
     seen = _host(monkeypatch, {("systemctl", "disable"): FileNotFoundError(2, "systemctl")})
@@ -229,9 +197,11 @@ _CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/domain/selfupdate/core.py", "
 # модуль и ровно `restart`; enable/disable/daemon-reload ему по-прежнему нельзя
 # Второе — закрепление таблицы файервола хоста: ровно `enable` (службы nftables) в её модуле
 # Третье — записи резолвера администратора: ровно `restart` его экземпляра в их модуле
+# Четвёртое — модуль юнитов core: перезапуск юнитов реестра и `daemon-reload` после правки строк юнита обвязки
 _CTL_CORE = {"awgbot/core/route/lists.py": frozenset({"restart"}),
              "awgbot/core/dns/records.py": frozenset({"restart"}),
-             "awgbot/core/fw/host/guard.py": frozenset({"enable"})}
+             "awgbot/core/fw/host/guard.py": frozenset({"enable"}),
+             "awgbot/core/unit/ops.py": frozenset({"restart", "daemon-reload"})}
 
 
 def test_no_module_runs_systemctl_restart_enable_disable_or_reload_itself():

@@ -6,8 +6,6 @@ import re
 from pathlib import Path
 
 from awgbot.common import config
-from awgbot.infra import systemd
-from awgbot.util import fsatomic, kvfile
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
 
@@ -110,32 +108,40 @@ def server_host() -> str:
     return m.group(1).rsplit(":", 1)[0].strip("[]")
 
 
-_unit_cache: tuple[tuple[int, int, int], str] | None = None
+_unit_cache = None     # прежний кэш текста юнита; строки окружения теперь читает core каждым вопросом
+
+
+def _units():
+    from awgbot.infra import coreclient
+    return coreclient.unit()
+
+
+def _core(what, call):
+    from awgbot.infra.gwguard import nft as _via
+    return _via._core(what, call)
 
 
 def unit_text() -> str:
-    """Текст юнита обвязки с кэшем по mtime, размеру и inode: за тик его
-    читали больше десяти раз регуляркой, а перезапись из потока канала посреди
-    тика давала снимок из двух версий. Inode в ключе обязателен: замена файла
-    через os.replace (util/fsatomic) даёт новый inode, а mtime на Linux грубый — две записи
-    подряд того же размера иначе неразличимы, и unit_env вернул бы прежний
-    текст. Нет файла — пусто."""
-    global _unit_cache
-    p = pkg.unit_path()
-    try:
-        st = p.stat()
-        key = (st.st_mtime_ns, st.st_size, st.st_ino)
-    except OSError:
-        _unit_cache = None
+    """Строки окружения юнита обвязки в виде текста `Environment="K=V"` — для
+    тех, кто разбирает их регуляркой (unit_env, unit_admin_ips, server_host);
+    файла нет — пусто. Сам текст юнита агенту больше не отдаётся."""
+    if config.GUEST:
         return ""
-    if _unit_cache is not None and _unit_cache[0] == key:
-        return _unit_cache[1]
     try:
-        text = p.read_text(encoding="utf-8")
-    except OSError:
+        lines = _core("юнит обвязки", lambda: _units().env(config.GW_UNIT))
+    except pkg.GwGuardError:
         return ""
-    _unit_cache = (key, text)
-    return text
+    return "".join(f'Environment="{ln.key}={ln.value}"\n' for ln in lines)
+
+
+def unit_env_all() -> dict[str, str]:
+    """Все строки окружения юнита обвязки {ключ: значение} — со слов core; нет — пусто."""
+    if config.GUEST:
+        return {}
+    try:
+        return {ln.key: ln.value for ln in _core("юнит обвязки", lambda: _units().env(config.GW_UNIT))}
+    except pkg.GwGuardError:
+        return {}
 
 
 def unit_admin_ips() -> list[str]:
@@ -151,99 +157,60 @@ def unit_state() -> dict:
     """Состояние юнита обвязки: ActiveState / UnitFileState / Result. Нужно,
     чтобы отличать «таблицы нет, потому что обвязка старого образца» от «юнит
     не отработал» и «юнит выключен» — лечатся они по-разному."""
-    try:
-        proc = pkg.subprocess.run(["systemctl", "show", config.GW_UNIT, "--property=ActiveState",
-                               "--property=UnitFileState", "--property=Result"],
-                              capture_output=True, timeout=10)
-    except (OSError, pkg.subprocess.SubprocessError):
+    if config.GUEST:
         return {}
-    return kvfile.parse(proc.stdout.decode(errors="replace"))
+    try:
+        st = _core("юнит обвязки", lambda: _units().state(config.GW_UNIT))
+    except pkg.GwGuardError:
+        return {}
+    out = {}
+    for k, v in (("ActiveState", st.active), ("UnitFileState", st.file_state), ("Result", st.result)):
+        if v:
+            out[k] = v
+    return out
 
 
 def unit_path() -> Path:
     return pkg.Path(f"/etc/systemd/system/{config.GW_UNIT}")
 
 
-def unit_set_env(values: dict[str, str]) -> str:
+def unit_set_env(values: dict[str, str]) -> dict:
     """Переписать строки `Environment=KEY=…` юнита обвязки для данных ключей и
-    перечитать юниты. Возвращает прежний текст юнита — для отката.
+    перечитать юниты — у core. Возвращает прежние строки тех же ключей
+    ({ключ: значение | None — строки не было}) — для `unit_restore`.
 
     Настройки, пришедшие каналом, кладём ПРЯМО В ЮНИТ, а не отдельным файлом
     рядом: юнит — единственный источник, из которого скрипт обвязки стартует
     при каждой загрузке, и он же переписывает юнит при каждом применении. Файл
     рядом (EnvironmentFile) переживал бы применение старого бандла руками и
     тихо возвращал бы значения, которые человек только что заменил.
-
-    Значения к этому моменту проверены строго (цифры, точки, косые, пробелы):
-    кавычек и переводов строк в них нет, вывести из строки нечем.
+    Форму значений проверяет core (кавычек и переводов строк нет — вывести из
+    строки нечем); здесь — та же проверка словами до обращения.
     """
-    path = pkg.unit_path()
-    text = path.read_text(encoding="utf-8")
-    new = text
+    from awgbot.core.unit.model import UnitEnvLine
+    if config.GUEST:
+        raise pkg.GwGuardError("гостевой экземпляр юнитом обвязки шлюза не управляет")
     for key, val in values.items():
-        # ключи признания аплинка — base64 (32 байта), прочее — цифры, точки, косые, пробелы:
-        # кавычек и переводов строк нет ни там, ни там — вывести из строки нечем
         pattern = r"(?:[A-Za-z0-9+/]{43}=)?" if key in ("GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY") else r"[0-9./ ]*"
-        if not re.fullmatch(pattern, val):
+        if not re.fullmatch(pattern, str(val)):
             raise pkg.GwGuardError(f"{key}: недопустимые символы в значении")
-        line = f'Environment="{key}={val}"'
-        pat = re.compile(rf'^Environment="?{re.escape(key)}=[^\n]*$', re.M)
-        if pat.search(new):
-            new = pat.sub(line, new, count=1)
-        else:
-            # ключа в юните нет (обвязка старого образца) — перед первым
-            # EnvironmentFile или ExecStart, туда, где его и ставит скрипт
-            anchor = re.search(r"^(EnvironmentFile=|ExecStart=)", new, re.M)
-            if anchor is None:
-                raise pkg.GwGuardError("скрипт обвязки без ExecStart — не трогаю")
-            new = new[:anchor.start()] + line + "\n" + new[anchor.start():]
-    _drop_legacy_tmp(path)
-    if new != text:
-        pkg._write_private(path, new)                 # права юнита — 0600, как ставит скрипт
-        try:
-            pkg._daemon_reload()
-        except pkg.GwGuardError:
-            # Юнит переписан, а systemd о нём не узнал: «не применилось» при новых
-            # значениях в файле — худший исход, следующая доставка увидела бы
-            # «совпало» и не перезапустила бы ничего. Возвращаем прежний текст.
-            pkg._write_private(path, text)
-            raise
-    return text
+    lines = tuple(UnitEnvLine(k, str(v), True) for k, v in values.items())
+    res = _core("юнит обвязки", lambda: _units().env_put(config.GW_UNIT, lines))
+    return {ln.key: (ln.value if ln.present else None) for ln in res.prev}
 
 
-def _drop_legacy_tmp(path: Path) -> None:
-    """Остаток прерванной записи прежних выпусков (`<юнит>.tmp` рядом, общий у
-    всех писателей): запись теперь — свой временный файл util/fsatomic, а
-    старый хвост с текстом юнита в /etc/systemd/system ни к чему."""
-    tmp = path.with_suffix(".tmp")
-    try:
-        tmp.unlink()
-    except FileNotFoundError:
-        pass
-
-
-def _write_private(path: Path, text: str) -> None:
-    """Файл с секретом: 0600 с первого байта, атомарно (util/fsatomic: свой
-    временный файл рядом, подмена одна)."""
-    fsatomic.write_private(path, text)
-
-
-def _daemon_reload() -> None:
-    try:
-        proc = systemd.daemon_reload(timeout=30)
-    except (OSError, pkg.subprocess.SubprocessError) as e:
-        raise pkg.GwGuardError(f"systemctl daemon-reload не отработал: {e}") from e
-    if proc is not None and getattr(proc, "returncode", 0) != 0:
-        raise pkg.GwGuardError("systemctl daemon-reload отказал: "
-                           + proc.stderr.decode(errors="replace").strip()[-200:])
-
-
-def unit_restore(text: str) -> None:
-    """Вернуть юнит к прежнему тексту (откат неудачного применения)."""
-    path = pkg.unit_path()
-    _drop_legacy_tmp(path)
-    pkg._write_private(path, text)
-    pkg._daemon_reload()
+def unit_restore(prev) -> None:
+    """Вернуть строки юнита к прежним (откат неудачного применения): `prev` —
+    ответ `unit_set_env`. Прежний выпуск хранил в транзакции текст юнита целиком
+    — такой откат core не примет: строка в журнал, юнит как есть."""
+    from awgbot.core.unit.model import UnitEnvLine
+    if config.GUEST:
+        raise pkg.GwGuardError("гостевой экземпляр юнитом обвязки шлюза не управляет")
+    if not isinstance(prev, dict):
+        raise pkg.GwGuardError("откат юнита прежним текстом больше не делается — только строками окружения")
+    lines = tuple(UnitEnvLine(k, v or "", v is not None) for k, v in prev.items())
+    if lines:
+        _core("юнит обвязки", lambda: _units().env_put(config.GW_UNIT, lines))
 
 
 def is_timeout(err: str) -> bool:
@@ -253,18 +220,18 @@ def is_timeout(err: str) -> bool:
 
 
 def reassert(timeout: int = 90) -> tuple[bool, str]:
-    """Перевыставить таблицу: рестарт юнита — тот зовёт скрипт с окружением
-    бандла. Линк скрипт не трогает, если конфиг не менялся."""
+    """Перевыставить таблицу: рестарт юнита (у core) — тот зовёт скрипт с
+    окружением бандла. Линк скрипт не трогает, если конфиг не менялся."""
+    if config.GUEST:
+        return False, "гостевой экземпляр юнитом обвязки шлюза не управляет"
     try:
-        proc = systemd.restart(config.GW_UNIT, timeout=timeout)
-    except pkg.subprocess.TimeoutExpired:
-        return False, f"скрипт обвязки {pkg.TIMEOUT_MARK} {timeout} с"
-    except OSError as e:
-        # systemctl нет или не запустился — тот же отказ: вызывающий обязан
-        # откатить юнит, а не оставить новые значения без таблицы под ними
-        return False, f"systemctl не запустился: {e}"
-    ok = proc.returncode == 0
-    return ok, "" if ok else proc.stderr.decode(errors="replace").strip()[-300:]
+        _core("юнит обвязки", lambda: _units().restart(config.GW_UNIT))
+    except pkg.GwGuardError as e:
+        text = str(e)
+        if "(timeout" in text:
+            return False, f"скрипт обвязки {pkg.TIMEOUT_MARK} {timeout} с"
+        return False, text[-300:]
+    return True, ""
 
 
 def unit_env(key: str) -> str:

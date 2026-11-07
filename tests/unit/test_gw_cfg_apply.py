@@ -12,9 +12,11 @@
 откатился, — РФ-доступ у всех лежит до визита к шлюзу.
 
 Хост подменён классом `_Host` поверх `_Unit` из теста настроек канала: юнит
-обвязки — настоящий файл во временном каталоге, `systemctl`, скрипт обвязки
-(`--link-apply`), `awg show … latest-handshakes` и `ip -j` — подставные
-команды, которые записывают вызовы. Весь код агента и `gwguard` — боевой:
+обвязки — файл подставного хоста core, `systemctl show / restart /
+daemon-reload` юнита — ответы того же хоста (агент зовёт core); скрипт
+обвязки (`--link-apply`), `awg show … latest-handshakes` и `ip -j` —
+подставные команды агента, которые записывают вызовы. Весь код агента,
+`gwguard` и модуля `unit` core — боевой:
 проверяется, что оказалось в юните и в конфиге линка, сколько раз
 перевыставляли обвязку и что ушло серверу и человеку.
 """
@@ -73,7 +75,7 @@ class _Host(_Unit):
     """Шлюз целиком для документа: юнит (из `_Unit`), установленный конфиг
     линка, каталог /etc/awg-gw, скрипт обвязки в режиме --link-apply, awg и ip.
 
-    `active` — ActiveState юнита; `how` — что ответит скрипт на новый конфиг
+    `active` — ActiveState юнита (из `_Unit`); `how` — что ответит скрипт на новый конфиг
     (unchanged | syncconf | restarted); `link_rc` — его код (не 0 — отказал,
     ничего не установил); `handshake` — epoch последнего хендшейка линка или 0
     (не было). Скрипт при успехе ставит файл на место установленного конфига,
@@ -86,8 +88,6 @@ class _Host(_Unit):
         self.link.write_text(LINK, encoding="utf-8")
         monkeypatch.setattr(config, "GW_LINK_CONF", str(self.link))
         monkeypatch.setattr(gwguard, "GW_ETC", str(self.etc))
-        monkeypatch.setattr(gwguard, "_unit_cache", None)
-        self.active = "active"
         self.how = "syncconf"
         self.link_rc = 0
         self.link_runs: list[tuple[str, str]] = []      # (имя файла, текст) — что подали скрипту
@@ -95,11 +95,12 @@ class _Host(_Unit):
         self.handshake = int(time.time())
         self.events: list[str] = []                     # последовательность действий на хосте
 
+    def _sd_restart(self, argv, stdin):
+        self.events.append("reassert")
+        return super()._sd_restart(argv, stdin)
+
     def _run(self, argv, **kw):
         argv = list(argv)
-        if argv[:2] == ["systemctl", "show"]:
-            self.calls.append(argv)
-            return _cp(0, f"ActiveState={self.active}\nUnitFileState=enabled\nResult=success\n".encode())
         if len(argv) >= 3 and argv[1] == "--link-apply":
             self.calls.append(argv)
             src = Path(argv[2])
@@ -119,8 +120,6 @@ class _Host(_Unit):
         if argv[:2] == ["ip", "-j"]:
             self.calls.append(argv)
             return _cp(0, b"[]")
-        if argv[:2] == ["systemctl", "restart"]:
-            self.events.append("reassert")
         return super()._run(argv, **kw)
 
     @property
@@ -154,7 +153,9 @@ def svc(tmp_path, conf_dir):
 
 @pytest.fixture()
 def host(tmp_path, monkeypatch):
-    return _Host(tmp_path, monkeypatch)
+    h = _Host(tmp_path, monkeypatch)
+    yield h
+    assert h.stray == [], f"агент звал systemctl юнита обвязки сам, мимо core: {h.stray}"
 
 
 def _doc(*, gen: int = 7, env: dict | None = None, link: str | None = None, **sections) -> dict:

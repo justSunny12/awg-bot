@@ -104,17 +104,18 @@ def test_script_status_parse(tmp_path, monkeypatch):
     assert gwguard.script_status() == {}
 
 
-def test_client_subnet_from_conf_or_unit(tmp_path, monkeypatch):
+def test_client_subnet_from_conf_or_unit(core_inproc, monkeypatch):
+    """Подсеть пользователей — из конфига, иначе из юнита обвязки (его строки
+    читает core)."""
+    from tests.corekit import File
+    from tests.unit._gw_unit_common import UNIT_FILE
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.8.1.0/24")
     assert gwguard.client_subnet() == "10.8.1.0/24"
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "")
-    unit = tmp_path / "awg-link-gw.service"
-    unit.write_text("[Service]\nEnvironment=LINK_IF=awglink\nEnvironment=CLIENT_SUBNET=10.8.1.0/24\n",
-                    encoding="utf-8")
-    monkeypatch.setattr(gwguard, "unit_path", lambda: unit)
-    gwguard.unit._unit_cache = None
+    core_inproc.host.files[UNIT_FILE] = File(
+        b"[Service]\nEnvironment=LINK_IF=awglink\nEnvironment=CLIENT_SUBNET=10.8.1.0/24\n", 0o600)
     assert gwguard.client_subnet() == "10.8.1.0/24", "подсеть приезжает в юните из бандла"
-    unit.unlink()
+    del core_inproc.host.files[UNIT_FILE]
     assert gwguard.client_subnet() == ""
 
 

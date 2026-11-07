@@ -226,13 +226,12 @@ def test_lan_table_info_parses_counters_and_sets(core_inproc):
     assert gwguard.lan_table_info() is None
 
 
-def test_unit_env_reads_quoted_and_bare_values(tmp_path, monkeypatch):
-    unit = tmp_path / "awg-link-gw.service"
-    unit.write_text('[Service]\nEnvironment=LAN_MODE=1\nEnvironment="LAN_SUBNETS=192.168.68.0/24 10.0.0.0/24"\n'
-                    "Environment=RESOLVER=10.9.1.1\n", encoding="utf-8")
-    monkeypatch.setattr(gwguard.config, "GW_UNIT", unit.name)
-    real = gwguard.Path
-    monkeypatch.setattr(gwguard, "Path", lambda p: real(str(p).replace("/etc/systemd/system", str(tmp_path))))
+def test_unit_env_reads_quoted_and_bare_values(core_inproc):
+    from tests.corekit import File
+    from tests.unit._gw_unit_common import UNIT_FILE
+    core_inproc.host.files[UNIT_FILE] = File(
+        b'[Service]\nEnvironment=LAN_MODE=1\nEnvironment="LAN_SUBNETS=192.168.68.0/24 10.0.0.0/24"\n'
+        b"Environment=RESOLVER=10.9.1.1\n", 0o600)
     assert gwguard.unit_env("LAN_MODE") == "1" and gwguard.lan_mode()
     assert gwguard.unit_env("LAN_SUBNETS") == "192.168.68.0/24 10.0.0.0/24"
     assert gwguard.unit_env("RESOLVER") == "10.9.1.1" and gwguard.unit_env("NOPE") == ""

@@ -130,13 +130,12 @@ def test_extra_roundtrip_and_validation(core_inproc):
         gwguard.write_extra(["not-an-ip"])
 
 
-def test_unit_admin_ips_reads_the_bundle_value(tmp_path, monkeypatch):
+def test_unit_admin_ips_reads_the_bundle_value(core_inproc, monkeypatch):
+    from tests.corekit import File
+    from tests.unit._gw_unit_common import UNIT_FILE
     monkeypatch.setattr(config, "GW_UNIT", "awg-link-gw.service")
-    unit = tmp_path / "awg-link-gw.service"
-    unit.write_text('[Service]\nEnvironment=LINK_IF=awglink\nEnvironment="ADMIN_IPS=10.9.1.2 10.9.1.3"\n',
-                    encoding="utf-8")
-    monkeypatch.setattr(gwguard, "unit_path", lambda: unit)
-    gwguard.unit._unit_cache = None
+    core_inproc.host.files[UNIT_FILE] = File(
+        b'[Service]\nEnvironment=LINK_IF=awglink\nEnvironment="ADMIN_IPS=10.9.1.2 10.9.1.3"\n', 0o600)
     assert gwguard.unit_admin_ips() == ["10.9.1.2", "10.9.1.3"]
 
 
@@ -414,22 +413,19 @@ def test_the_peer_services_file_is_where_the_helper_writes_it():
     assert 'PEER_SVC_CONF="$DNSMASQ_D/awg-gw-peer-services.conf"' in script
 
 
-def test_unit_text_is_cached_by_mtime_and_size(tmp_path, monkeypatch):
-    """За тик юнит читали регуляркой больше десяти раз; кэш по mtime и размеру
-    отдаёт тот же текст без чтения и обновляется после перезаписи."""
-    unit = tmp_path / "awg-link-gw.service"
-    unit.write_text("[Service]\nEnvironment=LAN_MODE=1\n", encoding="utf-8")
-    monkeypatch.setattr(gwguard, "unit_path", lambda: unit)
-    gwguard.unit._unit_cache = None
+def test_unit_lines_are_read_fresh_after_every_rewrite(core_inproc):
+    """Кэша текста юнита у агента больше нет — строки отдаёт core каждым
+    вопросом: юнит, переписанный тем же размером в тот же миг (генератор,
+    канал), читается новым, а снесённый — пустым, а не прежним текстом из
+    памяти (прежний кэш по mtime и размеру на Linux путал две такие записи)."""
+    from tests.corekit import File
+    from tests.unit._gw_unit_common import UNIT_FILE
+    files = core_inproc.host.files
+    files[UNIT_FILE] = File(b"[Service]\nEnvironment=LAN_MODE=1\n", 0o600)
     assert gwguard.unit_env("LAN_MODE") == "1"
-    reads = []
-    real = type(unit).read_text
-    monkeypatch.setattr(type(unit), "read_text", lambda self, *a, **k: reads.append(1) or real(self, *a, **k))
-    assert gwguard.unit_env("LAN_MODE") == "1" and reads == [], "повторное чтение без смены файла"
-    unit.write_text("[Service]\nEnvironment=LAN_MODE=0\n", encoding="utf-8")
-    os.utime(unit, (1_700_000_000, 1_700_000_000))
-    assert gwguard.unit_env("LAN_MODE") == "0" and reads == [1]
-    unit.unlink()
+    files[UNIT_FILE] = File(b"[Service]\nEnvironment=LAN_MODE=0\n", 0o600)
+    assert gwguard.unit_env("LAN_MODE") == "0", "прочитан прежний текст юнита"
+    del files[UNIT_FILE]
     assert gwguard.unit_env("LAN_MODE") == "" and gwguard.client_subnet() == ""
 
 

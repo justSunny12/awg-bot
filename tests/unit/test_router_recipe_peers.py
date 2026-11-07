@@ -122,13 +122,12 @@ def svc(tmp_path):
 
 
 def _unit(monkeypatch, tmp_path, body: str):
-    """Настоящий юнит обвязки во временном каталоге — чтение идёт через
-    gwguard.unit_env, как на шлюзе."""
-    unit = tmp_path / "awg-link-gw.service"
-    unit.write_text("[Service]\n" + body, encoding="utf-8")
-    monkeypatch.setattr(gwguard.config, "GW_UNIT", unit.name)
-    real = gwguard.Path
-    monkeypatch.setattr(gwguard, "Path", lambda p: real(str(p).replace("/etc/systemd/system", str(tmp_path))))
+    """Юнит обвязки — файл подставного хоста core: чтение идёт через
+    gwguard.unit_env и core, как на шлюзе."""
+    from awgbot.infra import coreclient
+    from tests.corekit import File
+    from tests.unit._gw_unit_common import UNIT_FILE
+    coreclient._caller.host.files[UNIT_FILE] = File(("[Service]\n" + body).encode(), 0o600)
 
 
 def test_lan_router_params_do_not_carry_neighbours(svc, tmp_path, monkeypatch):

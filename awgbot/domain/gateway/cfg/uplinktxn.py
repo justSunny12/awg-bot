@@ -130,10 +130,12 @@ class CfgUplinkTxnMixin:
         from awgbot.infra import gwguard
         self._cfg_uplink_drop_stale_before(iface)
         try:
-            unit_before = gwguard.unit_path().read_text(encoding="utf-8")
             conf = wgconf.parse(value.get("conf", ""))
-            # журнал — до первого файла и первого изменения: перезапуск агента
-            # дальше этой строки откатит всё и уберёт файлы с ключом
+            # прежние строки ключей признания — из юнита (ответ core на ту же правку их несёт, но
+            # журнал транзакции обязан встать ДО первого изменения: перезапуск агента дальше этой
+            # строки откатит всё и уберёт файлы с ключом)
+            env_now = gwguard.unit_env_all()
+            unit_before = {k: env_now.get(k) for k in ("GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY")}
             self._cfg_write_private(txn, json.dumps({"iface": iface, "unit": unit_before, "at": time.time()},
                                                     ensure_ascii=False))
             self._cfg_write_private(nxt, wgconf.render(conf, "uplink"))
@@ -315,4 +317,3 @@ def _reason(out: str) -> str:
             return ln
     rest = [ln for ln in lines if not ln.startswith("uplink: ")]
     return rest[-1] if rest else "скрипт отказал"
-
