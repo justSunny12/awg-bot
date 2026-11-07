@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.link.model import ENV_LINES, Conf, EnvLine, Script
+from awgbot.core.link.model import ENV_LINES, RSV_ARG, Conf, EnvLine, RsvMode, Script, Transfer
 from awgbot.core.unit.model import UNIT_LINES, UnitEnvLine
-from awgbot.proto.ops import act
-from awgbot.proto.types import IfName, Max, Min, Net4, Port
+from awgbot.proto.ops import act, read
+from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port
 
 
 class Api(Protocol):
@@ -45,3 +45,20 @@ class Api(Protocol):
                        env: Annotated[tuple[EnvLine, ...], Max(ENV_LINES)]) -> Script:
         """Полная обвязка после сопряжения (`--apply` стоящего конфига линка):
         юнита ещё нет — подсеть пользователей, соседи и резолвер — в `env`."""
+
+    @act(time="script")
+    def gw_rsv_up(self, conf: Conf, admin_ips: Annotated[tuple[Addr4, ...], Max(64)]) -> Script:
+        """Линк шлюза к резерву (`reserve-gw-setup.sh --up`): конфиг строками по
+        белому списку вида `rsvlink`, адреса устройств администратора — в
+        окружение скрипта (`ADMIN_IPS`). Повтор того же — без изменений."""
+
+    @act(time="script")
+    def gw_rsv(self, mode: RsvMode, arg: Annotated[str, Max(RSV_ARG)]) -> Script:
+        """Прочие режимы скрипта линка к резерву: `status` (строки `ключ=значение`
+        в `out`), `reassert`, `open` (`arg` — источники пересылки через запятую),
+        `close`, `down`, `remove`, `tg` (`arg` — `on`/`off`: выход Bot API агента
+        через линк). `arg` не по форме режима — `invalid`."""
+
+    @read
+    def gw_rsv_transfer(self) -> Transfer:
+        """Счётчики линка к резерву (`awg show awgrsv transfer`, ключей в выводе нет)."""

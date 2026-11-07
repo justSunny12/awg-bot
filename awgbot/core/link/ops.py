@@ -4,9 +4,9 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.core.link.gw import GwLink
-from awgbot.core.link.model import Conf, EnvLine, Script
+from awgbot.core.link.model import Conf, EnvLine, RsvMode, Script, Transfer
 from awgbot.core.unit.model import UnitEnvLine
-from awgbot.proto.types import IfName, Net4, Port
+from awgbot.proto.types import Addr4, IfName, Net4, Port
 
 
 class Link:
@@ -27,3 +27,12 @@ class Link:
 
     def gw_join_finish(self, channel_port: Port | None, env: tuple[EnvLine, ...]) -> Script:
         return self._gw.join_finish(int(channel_port) if channel_port else None, env)
+
+    def gw_rsv_up(self, conf: Conf, admin_ips: tuple[Addr4, ...]) -> Script:
+        return self._gw.rsv_up(conf, tuple(str(a) for a in admin_ips))
+
+    def gw_rsv(self, mode: RsvMode, arg: str) -> Script:
+        return self._gw.rsv(mode, arg)
+
+    def gw_rsv_transfer(self) -> Transfer:
+        return self._gw.rsv_transfer()

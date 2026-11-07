@@ -10,12 +10,9 @@ rsv.py — часть пакета gwguard (см. __init__): постоянны�
 """
 from __future__ import annotations
 
-import os
-import subprocess
 from pathlib import Path
 
 from awgbot.common import config
-from awgbot.infra import scriptrun
 from awgbot.util import kvfile
 
 RSV_IF = "awgrsv"
@@ -28,20 +25,35 @@ class RsvError(RuntimeError):
     """Скрипт линка к резерву отказал; текст — его последние строки."""
 
 
-def _script() -> Path:
-    return config.BASE_DIR / "install" / "reserve-gw-setup.sh"
+def _run(mode: str, arg: str = "", timeout: int = 0) -> str:
+    """Режим скрипта линка к резерву — у core (`link.gw_rsv`): вывод скрипта;
+    отказ — `RsvError` словами. `timeout` — прежний параметр, срок держит core."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    if config.GUEST:
+        raise RsvError("гостевой экземпляр линком к резерву не управляет")
+    try:
+        got = coreclient.link().gw_rsv(mode, arg)   # type: ignore[arg-type]
+    except RemoteError as e:
+        why = e.data.get("why")
+        raise RsvError(f"скрипт линка к резерву: core отказал ({e.name}{', ' + str(why) if why else ''})") from None
+    except ValueError as e:
+        raise RsvError(f"скрипт линка к резерву: {e}") from None
+    if not got.ok:
+        raise RsvError(f"скрипт линка к резерву --{mode}: {got.out[-300:]}")
+    return str(got.out)
 
 
 def run(mode: str, *args: str, env: dict | None = None, timeout: int = SCRIPT_TIMEOUT) -> str:
-    return scriptrun.run_script(["sh", str(_script()), f"--{mode.lstrip('-')}", *args], error=RsvError,
-                                what="скрипт линка к резерву", timeout=timeout, env=env)
+    """Прежний вид вызова: `run("tg", "on")`, `run("open", "a,b")`, `run("status")`."""
+    return _run(mode.lstrip("-"), ",".join(args) if args else "", timeout)
 
 
 def status() -> dict:
     """{link: up|down, open: 0|1, src, rx, tx, conf: present|absent}; скрипт
     не отвечает — всё пусто."""
     try:
-        return kvfile.parse(run("status", timeout=30))
+        return kvfile.parse(_run("status"))
     except RsvError:
         return {}
 
@@ -51,42 +63,50 @@ def present() -> bool:
 
 
 def up(conf_text: str, admin_ips: list[str] | None = None) -> str:
-    """Конфиг линка → на диск и вверх (повтор того же — без изменений)."""
-    import tempfile
-    fd, tmp = tempfile.mkstemp(prefix="awgrsv-", suffix=".conf")
+    """Конфиг линка — строками по белому списку `rsvlink` в core, тот ставит его
+    скриптом (повтор того же — без изменений)."""
+    from awgbot.infra import coreclient
+    from awgbot.infra.gwguard import script as _script
+    from awgbot.proto.errors import RemoteError
+    if config.GUEST:
+        raise RsvError("гостевой экземпляр линком к резерву не управляет")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(conf_text if conf_text.endswith("\n") else conf_text + "\n")
-        os.chmod(tmp, 0o600)
-        return run("up", tmp, env={"ADMIN_IPS": ",".join(admin_ips or [])})
-    finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        conf = _script.conf_lines(conf_text, "rsvlink")
+    except Exception as e:                                 # noqa: BLE001 — GwGuardError: конфиг не по форме
+        raise RsvError(f"конфиг линка к резерву: {e}") from None
+    try:
+        got = coreclient.link().gw_rsv_up(conf, tuple(str(a) for a in (admin_ips or []) if a))
+    except RemoteError as e:
+        why = e.data.get("why")
+        raise RsvError(f"линк к резерву: core отказал ({e.name}{', ' + str(why) if why else ''})") from None
+    except ValueError as e:
+        raise RsvError(f"линк к резерву: {e}") from None
+    if not got.ok:
+        raise RsvError(f"скрипт линка к резерву --up: {got.out[-300:]}")
+    return str(got.out)
 
 
 def reassert() -> str:
-    return run("reassert")
+    return _run("reassert")
 
 
 def open_forward(sources: list[str]) -> str:
     srcs = [s for s in sources if s]
     if not srcs:
         return close_forward()
-    return run("open", ",".join(srcs))
+    return _run("open", ",".join(srcs))
 
 
 def close_forward() -> str:
-    return run("close")
+    return _run("close")
 
 
 def down() -> str:
-    return run("down")
+    return _run("down")
 
 
 def remove() -> str:
-    return run("remove")
+    return _run("remove")
 
 
 def is_open() -> bool:
@@ -102,17 +122,13 @@ def is_open() -> bool:
 
 
 def counters() -> tuple[int, int] | None:
-    """(rx, tx) линка; линка нет или awg не ответил — None."""
+    """(rx, tx) линка — со слов core; линка нет или core не ответил — None."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    if config.GUEST:
+        return None
     try:
-        proc = subprocess.run(["awg", "show", RSV_IF, "transfer"], capture_output=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
+        got = coreclient.link().gw_rsv_transfer()
+    except (RemoteError, ValueError):
         return None
-    if proc.returncode != 0:
-        return None
-    rx = tx = 0
-    for line in proc.stdout.decode(errors="replace").splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
-            rx += int(parts[1])
-            tx += int(parts[2])
-    return rx, tx
+    return (int(got.rx), int(got.tx)) if got.present else None

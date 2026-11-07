@@ -83,18 +83,17 @@ def test_a_nonzero_code_is_the_tail_of_the_output_or_the_code(monkeypatch):
 
 def _wrappers():
     from awgbot.infra import admindns, quoprobe, resolver, rsvzone
-    from awgbot.infra.gwguard import rsv
     return [
-        # (вызов, класс, слова отказа запуска, длина хвоста, status без отказа)
+        # (вызов, класс, слова отказа запуска, длина хвоста, status без отказа); скрипт линка к резерву
+        # шлюза теперь исполняет core (link.gw_rsv) — его обёртка через scriptrun не идёт
         (lambda m: rsvzone.run(m), rsvzone.ZoneError, "скрипт зоны не запустился", 4, False),
         (lambda m: quoprobe.run(m), quoprobe.QuoError, "скрипт зондов не запустился", 3, False),
-        (lambda m: rsv.run(m), rsv.RsvError, "скрипт линка к резерву не запустился", 3, False),
         (lambda m: admindns.run(m), admindns.AdminDnsError, "скрипт резолвера администратора не запустился", 3, True),
         (lambda m: resolver.run(m), resolver.ResolverError, "скрипт резолвера не запустился", 4, True),
     ]
 
 
-@pytest.mark.parametrize("i", range(5), ids=["zone", "quorum-probes", "reserve-link", "admin-dns", "resolver"])
+@pytest.mark.parametrize("i", range(4), ids=["zone", "quorum-probes", "admin-dns", "resolver"])
 def test_each_wrapper_keeps_its_error_words_and_tail(monkeypatch, i):
     call, err, words, tail, status_ok = _wrappers()[i]
     _Proc(monkeypatch, exc=subprocess.TimeoutExpired("sh", 1))

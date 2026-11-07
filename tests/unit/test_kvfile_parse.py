@@ -58,9 +58,12 @@ def test_zone_status_and_plan(monkeypatch):
     assert rsvzone.status() == WANT and rsvzone.plan() == WANT
 
 
-def test_reserve_link_status_on_the_gateway(monkeypatch):
+def test_reserve_link_status_on_the_gateway(core_inproc):
+    """Вывод `--status` скрипта линка к резерву отдаёт core (`link.gw_rsv`)."""
+    from awgbot.core.os.host import Done
     from awgbot.infra.gwguard import rsv
-    monkeypatch.setattr(rsv, "run", lambda mode, *a, **kw: OUT)
+    from tests.corekit import SCRIPTS
+    core_inproc.host.on((SCRIPTS + "reserve-gw-setup.sh", "--status"), Done(0, OUT, ""))
     assert rsv.status() == WANT
 
 

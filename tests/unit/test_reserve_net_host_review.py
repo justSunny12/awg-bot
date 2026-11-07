@@ -153,11 +153,10 @@ def test_an_accepted_text_is_written_and_loaded(core_inproc):
 
 # ── шлюз: пересылка к резерву открыта — по файлу состояния ─────────────────
 
-def test_is_open_reads_the_state_file_written_by_the_script(tmp_path, monkeypatch):
+def test_is_open_reads_the_state_file_written_by_the_script(tmp_path, monkeypatch, core_inproc):
     gw = _Gw(tmp_path)
     monkeypatch.setattr(gwrsv, "STATE_PATH", gw.state)
-    called = []
-    monkeypatch.setattr(gwrsv, "run", lambda *a, **k: called.append(a) or "")
+    called = core_inproc.calls                        # скрипт линка к резерву зовёт core: любой вызов — в журнале
     assert gwrsv.is_open() is False, "файла нет — закрыто"
     src = tmp_path / "in.conf"
     src.write_text(CONF, encoding="utf-8")

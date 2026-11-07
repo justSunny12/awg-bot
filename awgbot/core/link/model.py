@@ -9,7 +9,9 @@ from awgbot.proto.types import IfName, Max, Net4, Port
 CONF_LINES = 64                          # строк конфига интерфейса
 ENV_LINES = 24                           # добавок к окружению скрипта
 OUT_MAX = 4000                           # знаков вывода скрипта в ответе
-ConfKind = Literal["link", "uplink"]     # вид конфига по белому списку gw-wg-allow.list
+ConfKind = Literal["link", "uplink", "rsvlink"]   # вид конфига по белому списку gw-wg-allow.list
+RsvMode = Literal["status", "reassert", "open", "close", "down", "remove", "tg"]   # режимы скрипта линка к резерву
+RSV_ARG = 1024
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,14 @@ class EnvLine:
 
 
 @dataclass(frozen=True)
+class Transfer:
+    """Счётчики линка: байт принято и отправлено по всем пирам; линка нет — `present=False`."""
+    present: bool
+    rx: int
+    tx: int
+
+
+@dataclass(frozen=True)
 class Script:
     """Итог прогона скрипта обвязки: удался ли, последняя строка-итог
     (`link: …`, `uplink: …`) и хвост вывода для человека."""
@@ -46,5 +56,5 @@ class Script:
 
 
 # для подсказок типов на границе договора
-__all__ = ["CONF_LINES", "ENV_LINES", "OUT_MAX", "ConfKind", "ConfLine", "Conf", "EnvLine", "Script", "IfName",
+__all__ = ["CONF_LINES", "ENV_LINES", "OUT_MAX", "RSV_ARG", "ConfKind", "RsvMode", "ConfLine", "Conf", "EnvLine", "Script", "Transfer", "IfName",
            "Net4", "Port"]

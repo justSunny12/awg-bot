@@ -24,7 +24,7 @@ from typing import Final, Mapping
 
 from awgbot.common import timeouts, wgconf
 from awgbot.core.os.applylock import ApplyLock
-from awgbot.core.link.model import OUT_MAX, Conf, EnvLine, Script
+from awgbot.core.link.model import OUT_MAX, Conf, EnvLine, Script, Transfer
 from awgbot.core.os.host import Host
 from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.model import GW_UNIT, UnitEnvLine
@@ -33,6 +33,11 @@ from awgbot.proto.errors import ApiError, invalid
 log = logging.getLogger("awgbot.core")
 
 SCRIPT: Final = "routing-gw-setup.sh"
+RSV_SCRIPT: Final = "reserve-gw-setup.sh"
+RSV_IF: Final = "awgrsv"
+READ_S: Final = timeouts.LOCAL_READ - 1.0
+RSV_S: Final = timeouts.LOCAL_SCRIPT * 3 / 4       # линк к резерву: до 90 с (прежде 120 — класс операции 120)
+_RSV_SOURCES: Final = re.compile(r"[0-9./,]{0,1024}")
 UNIT_KEYS: Final = ("CLIENT_SUBNET", "LINK_IF", "ADMIN_IPS", "LAN_MODE", "LAN_SUBNETS", "RESOLVER", "PEER_LAN_NETS",
                     "LINK_CHANNEL_PORT", "GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY", "TG_MARK", "UPLINK_TABLE")
 EXTRA_KEYS: Final = frozenset({*UNIT_KEYS, "IFACE_NETS", "HOST_CONF_DIR", "JOIN_FINISH", "LINK_CHECK_KIND"})
@@ -139,6 +144,42 @@ class GwLink:
         env["JOIN_FINISH"] = "1"                      # карантин снимает только этот прогон
         return self._run(["--apply", f"{self._conf_dir}/{self._link_if}.conf"], env, JOIN_S)
 
+    # ── линк к резерву ───────────────────────────────────────────────────────
+    def rsv_up(self, conf: Conf, admin_ips: tuple[str, ...]) -> Script:
+        if conf.kind != "rsvlink":
+            raise invalid("conf.kind", "shape")
+        env = {"ADMIN_IPS": ",".join(admin_ips)}
+        with self._conf_file("rsvlink", conf) as path:
+            return self._run_script(RSV_SCRIPT, ["--up", path], env, RSV_S)
+
+    def rsv(self, mode: str, arg: str) -> Script:
+        args: list[str]
+        if mode == "open":
+            if not arg or _RSV_SOURCES.fullmatch(arg) is None:
+                raise invalid("arg", "shape")
+            args = ["--open", arg]
+        elif mode == "tg":
+            if arg not in ("on", "off"):
+                raise invalid("arg", "shape")
+            args = ["--tg", arg]
+        else:
+            if arg:
+                raise invalid("arg", "shape")
+            args = [f"--{mode}"]
+        return self._run_script(RSV_SCRIPT, args, {}, RSV_S)
+
+    def rsv_transfer(self) -> Transfer:
+        done = self._host.run(["awg", "show", RSV_IF, "transfer"], timeout=READ_S, ok=range(256))
+        if done.code != 0:
+            return Transfer(False, 0, 0)
+        rx = tx = 0
+        for line in done.out.splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
+                rx += int(parts[1])
+                tx += int(parts[2])
+        return Transfer(True, rx, tx)
+
     # ── окружение и файлы ────────────────────────────────────────────────────
     def _env(self) -> dict[str, str]:
         env: dict[str, str] = {}
@@ -170,13 +211,16 @@ class GwLink:
         return _Tmp(self._host, path)
 
     def _run(self, args: list[str], env: Mapping[str, str], timeout: float) -> Script:
+        return self._run_script(SCRIPT, args, env, timeout)
+
+    def _run_script(self, script: str, args: list[str], env: Mapping[str, str], timeout: float) -> Script:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         try:
-            done = self._host.run([self._scripts + SCRIPT, *args], timeout=timeout, env=env, ok=range(256))
+            done = self._host.run([self._scripts + script, *args], timeout=timeout, env=env, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, "", f"скрипт обвязки не отработал за {int(timeout)} с")
+                return Script(False, "", f"скрипт {script} не отработал за {int(timeout)} с")
             raise
         out = (done.out + done.err).strip()
         m = None

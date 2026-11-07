@@ -332,7 +332,7 @@ def test_a_script_over_its_ceiling_is_named_in_words(tmp_path):
     """Срок прогона хоста (90 с) — не исключение, а итог с понятной причиной."""
     g = _Gw(tmp_path)
     g.host.on((SETUP,), HOST_TIMEOUT)
-    assert g.gw.link_apply(_conf(LINK), (), ()) == Script(False, "", "скрипт обвязки не отработал за 90 с")
+    assert g.gw.link_apply(_conf(LINK), (), ()) == Script(False, "", "скрипт routing-gw-setup.sh не отработал за 90 с")
 
 
 def test_another_host_refusal_is_not_hidden(tmp_path):
@@ -418,7 +418,7 @@ def test_a_begin_that_ran_over_its_ceiling_keeps_the_lock_until_the_end(tmp_path
     g = _Gw(tmp_path)
     g.host.on((SETUP, "--uplink"), HOST_TIMEOUT)
     got = g.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (), 0)
-    assert got == Script(False, "", "скрипт обвязки не отработал за 90 с")
+    assert got == Script(False, "", "скрипт routing-gw-setup.sh не отработал за 90 с")
     assert _taken(g.lock_path)
     g.gw.uplink_end("awg0", False)
     assert not _taken(g.lock_path)
@@ -687,9 +687,11 @@ def test_operation_kinds_and_time_classes():
     """Все операции — действия класса «скрипт» (до двух минут): прогон
     обвязки длится до 90 с, в классе действия ответ его не дождался бы."""
     ops = ops_of(link_api.Api, "link")
-    assert set(ops) == {"gw_link_apply", "gw_uplink_begin", "gw_uplink_end", "gw_join", "gw_join_finish"}
-    assert {kind_of(f) for f in ops.values()} == {"act"}
-    assert {time_ms(f) for f in ops.values()} == {timeouts.CLASS_MS["script"]}
+    assert set(ops) == {"gw_link_apply", "gw_uplink_begin", "gw_uplink_end", "gw_join", "gw_join_finish",
+                        "gw_rsv_up", "gw_rsv", "gw_rsv_transfer"}
+    acts = {n: f for n, f in ops.items() if n != "gw_rsv_transfer"}   # счётчики линка к резерву — чтение
+    assert {kind_of(f) for f in acts.values()} == {"act"}
+    assert {time_ms(f) for f in acts.values()} == {timeouts.CLASS_MS["script"]}
     assert G.LINK_S < timeouts.LOCAL_SCRIPT and G.UPLINK_S < timeouts.LOCAL_SCRIPT
 
 
