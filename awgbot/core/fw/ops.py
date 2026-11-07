@@ -6,18 +6,23 @@ from typing import Final
 
 from awgbot.core.desired import Desired
 from awgbot.core.fw.drop import Drop
+from awgbot.core.fw.gw.env import FW_ENV, GwEnv
+from awgbot.core.fw.gw.tables import GwTables
 from awgbot.core.fw.host.guard import MAIN_CONF, RULES_FILE, Guard
-from awgbot.core.fw.model import Counted, DropImage, HostPut, HostSpec, HostState, Relay, SetLive
+from awgbot.core.fw.model import (Counted, DropImage, EnvLine, Forward, GwLanTable, GwTable, HostPut, HostSpec, HostState,
+                                  Relay, SetLive)
 from awgbot.core.os.host import Host
 from awgbot.proto.types import Addr4, Applied
 
 
 class Fw:
     def __init__(self, host: Host, desired: Desired, state: Path | None = None, *,
-                 rules_file: str = RULES_FILE, main_conf: str = MAIN_CONF) -> None:
+                 rules_file: str = RULES_FILE, main_conf: str = MAIN_CONF, gw_env: str = FW_ENV) -> None:
         self.drop: Final = Drop(host, desired)
         self.host: Final = Guard(host, desired, state if state is not None else desired.root.parent,
                                  rules_file=rules_file, main_conf=main_conf)
+        self._gw: Final = GwTables(host)                           # таблицы шлюза: чтения и наборы с динамикой
+        self._env: Final = GwEnv(host, path=gw_env)                # локальное состояние файервола шлюза
 
     def host_put(self, spec: HostSpec) -> HostPut:
         return self.host.put(spec)
@@ -45,6 +50,24 @@ class Fw:
 
     def drop_get(self) -> DropImage:
         return self.drop.get()
+
+    def gw_table(self) -> GwTable:
+        return self._gw.table()
+
+    def gw_lan_table(self) -> GwLanTable:
+        return self._gw.lan_table()
+
+    def gw_forward(self) -> Forward:
+        return self._gw.forward()
+
+    def gw_set_put(self, name: str, elems: tuple[str, ...]) -> bool:
+        return self._gw.set_put(name, elems)
+
+    def gw_env(self) -> tuple[EnvLine, ...]:
+        return self._env.get()
+
+    def gw_env_put(self, lines: tuple[EnvLine, ...]) -> bool:
+        return self._env.put(lines)
 
     def drop_live(self) -> tuple[Addr4, ...]:
         return self.drop.live()

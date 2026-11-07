@@ -1,15 +1,40 @@
-"""nft.py — таблица защиты и наборы: чтение, синхронизация динамических наборов, таблица локальной сети."""
+"""nft.py — таблица защиты и наборы: чтение, синхронизация динамических наборов, таблица локальной сети.
+
+Таблицы шлюза читает и наборы с динамикой правит core (`fw.gw_*`): здесь — прежний
+вид ответов для агента (словари) и перевод отказов в `GwGuardError`."""
 from __future__ import annotations
 
 import ipaddress
-import json
-import re
-import tempfile
-from typing import Optional
+from typing import Callable, Optional, TypeVar
 
-from awgbot.infra import nftjson
+from awgbot.common import config
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.proto.errors import RemoteError
 
+# Гостевой экземпляр (резерв) к core хоста не ходит — у него нет и таблиц шлюза: эта
+# сторона только у роли шлюза. Ветка гостя — в каждой функции, раньше обращения к core
+GUEST_REFUSED = "гостевой экземпляр таблицами шлюза не управляет"
+
+T = TypeVar("T")
+
+
+def _core(what: str, call: Callable[[], T]) -> T:
+    """Вызов core; отказ — `GwGuardError` словами кода."""
+    try:
+        return call()
+    except RemoteError as e:
+        why = e.data.get("why")
+        text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
+        if e.data.get("tail"):
+            text += f" — {e.data.get('cmd')}: {e.data.get('tail')}"
+        raise pkg.GwGuardError(text) from None
+    except ValueError as e:                        # аргумент не по договору — до core не дошёл
+        raise pkg.GwGuardError(f"{what}: {e}") from None
+
+
+def _fw():
+    from awgbot.infra import coreclient
+    return coreclient.fw()
 
 
 def table_info() -> Optional[dict]:
@@ -19,91 +44,41 @@ def table_info() -> Optional[dict]:
     router_masq — к каким адресам стоит маскарад соседей (`ip saddr
     @peer_nets4 ip daddr <роутер> masquerade`); ssh_ports — какой tcp dport
     держат правила про SSH (tunnel_in: сервер по линку; input: переход на
-    ssh_in). Один exec: `nft -j list table`."""
-    proc = pkg._nft(["-j", "list", "table", pkg.TABLE_FAMILY, pkg.TABLE_NAME])
-    if proc.returncode != 0:
+    ssh_in). Один вопрос core."""
+    if config.GUEST:
         return None
-    try:
-        doc = json.loads(proc.stdout.decode(errors="replace") or "{}")
-    except json.JSONDecodeError as e:
-        raise pkg.GwGuardError(f"nft -j: {e}")
-    sets: dict[str, set[str]] = {}
-    chains: set[str] = set()
-    masq: set[str] = set()
-    router: set[str] = set()
-    ssh_ports: dict[str, int] = {}
-    for item in doc.get("nftables", []):
-        if "set" in item:
-            s = item["set"]
-            sets[s["name"]] = {nftjson.elem_str(e) for e in (s.get("elem") or [])}
-        elif "chain" in item:
-            chains.add(item["chain"]["name"])
-        elif "rule" in item:
-            expr = item["rule"].get("expr") or []
-            if any("masquerade" in e for e in expr if isinstance(e, dict)):
-                ip = {}
-                for e in expr:
-                    m = e.get("match") if isinstance(e, dict) else None
-                    if m and (m.get("left") or {}).get("meta", {}).get("key") == "oifname":
-                        masq.add(str(m.get("right")))
-                    pl = ((m or {}).get("left") or {}).get("payload") or {}
-                    if m and pl.get("protocol") == "ip" and isinstance(m.get("right"), str):
-                        ip[pl.get("field")] = m["right"]
-                if ip.get("saddr") == "@peer_nets4" and ip.get("daddr"):
-                    router.add(ip["daddr"])
-            for e in expr:
-                m = e.get("match") if isinstance(e, dict) else None
-                left = (m or {}).get("left") or {}
-                if m and left.get("payload", {}).get("field") == "dport" \
-                        and left["payload"].get("protocol") == "tcp" and isinstance(m.get("right"), int):
-                    ssh_ports[str(item["rule"].get("chain"))] = int(m["right"])
-    return {"sets": sets, "chains": chains, "masq_ifaces": masq, "router_masq": router, "ssh_ports": ssh_ports}
+    t = _core("таблица защиты шлюза", lambda: _fw().gw_table())
+    if not t.present:
+        return None
+    return {"sets": {s.name: set(s.elems) for s in t.sets}, "chains": set(t.chains),
+            "masq_ifaces": set(t.masq_ifaces), "router_masq": set(t.router_masq),
+            "ssh_ports": {p.chain: int(p.port) for p in t.ssh_ports}}
 
 
 def iptables_forward_policy() -> Optional[str]:
     """Политика чужой цепочки ip filter FORWARD: accept в нашей таблице не
     отменяет drop в ней (чужой файервол, включивший ip_forward)."""
-    proc = pkg._nft(["-j", "list", "chain", "ip", "filter", "FORWARD"])
-    if proc.returncode != 0:
+    if config.GUEST:
         return None
     try:
-        doc = json.loads(proc.stdout.decode(errors="replace") or "{}")
-    except json.JSONDecodeError:
+        return _core("цепочка FORWARD", lambda: _fw().gw_forward()).policy
+    except pkg.GwGuardError:
         return None
-    for item in doc.get("nftables", []):
-        if "chain" in item:
-            return str(item["chain"].get("policy") or "accept")
-    return None
 
 
 def set_sync(name: str, desired: set[str], info: dict | None = None) -> bool:
-    """Привести живой набор таблицы к desired одной транзакцией
-    (`flush set` + `add element`). Нет расхождения — ни одного exec.
-    Возвращает, менял ли. Таблицы или набора нет — False (старая обвязка)."""
-    if info is None:
-        info = pkg.table_info()
-    if not info or name not in info["sets"]:
-        return False
-    live = {pkg._norm_elem(e) for e in info["sets"][name]}
-    want = {pkg._norm_elem(e) for e in pkg.collapse(desired)}
-    if live == want:
-        return False
-    lines = [f"flush set {pkg.TABLE} {name}"]
-    if want:
-        lines.append(f"add element {pkg.TABLE} {name} {{ {', '.join(sorted(want))} }}")
-    fd, tmp = tempfile.mkstemp(prefix="awg-gw-set-", suffix=".nft")
+    """Привести живой набор таблицы к desired одной транзакцией (у core).
+    Нет расхождения — ядро не трогается. Возвращает, менял ли. Таблицы или
+    набора нет — False (старая обвязка). `info` — прежний снимок таблицы, core
+    читает сам."""
+    if config.GUEST:
+        raise pkg.GwGuardError(GUEST_REFUSED)
     try:
-        with open(fd, "w") as f:
-            f.write("\n".join(lines) + "\n")
-        proc = pkg._nft(["-f", tmp])
-        if proc.returncode != 0:
-            raise pkg.GwGuardError("nft -f: " + proc.stderr.decode(errors="replace").strip()[-200:])
-    finally:
-        try:
-            pkg.Path(tmp).unlink()
-        except OSError:
-            pass
-    return True
+        return bool(_core(f"набор {name}", lambda: _fw().gw_set_put(name, tuple(sorted(str(e) for e in desired)))))
+    except pkg.GwGuardError as e:
+        if "invalid, absent" in str(e):
+            return False
+        raise
 
 
 def collapse(entries) -> list[str]:
@@ -140,49 +115,25 @@ def lan_table_info() -> Optional[dict]:
     """{'sets': {имя: число элементов}, 'chains': set, 'lan_pkts': int, 'dns_pkts': int}
     или None — таблицы нет. lan_pkts — счётчик «из локальной сети наружу»
     (первое правило со счётчиком в prerouting), dns_pkts — «DNS с роутера»
-    (input). Один exec, терсный (-t): без элементов наборов — lan_vpn4 растёт
-    без конца, выгружать его каждые три минуты ради двух счётчиков незачем;
-    число элементов поэтому всегда 0, счёты — из lists.status."""
-    proc = pkg._nft(["-j", "-t", "list", "table", pkg.TABLE_FAMILY, pkg.LAN_TABLE_NAME])
-    if proc.returncode != 0:
+    (input). Терсный ответ: без элементов наборов — lan_vpn4 растёт без конца,
+    выгружать его каждые три минуты ради двух счётчиков незачем; число
+    элементов поэтому всегда 0, счёты — из lists.status."""
+    if config.GUEST:
         return None
-    try:
-        doc = json.loads(proc.stdout.decode(errors="replace") or "{}")
-    except json.JSONDecodeError as e:
-        raise pkg.GwGuardError(f"nft -j: {e}")
-    sets: dict[str, int] = {}
-    chains: set[str] = set()
-    counters: dict[str, int] = {}
-    for item in doc.get("nftables", []):
-        if "set" in item:
-            s = item["set"]
-            sets[s["name"]] = len(s.get("elem") or [])
-        elif "chain" in item:
-            chains.add(item["chain"]["name"])
-        elif "rule" in item:
-            r = item["rule"]
-            chain = r.get("chain", "")
-            if chain in counters:
-                continue
-            for e in r.get("expr") or []:
-                if isinstance(e, dict) and "counter" in e:
-                    counters[chain] = int((e["counter"] or {}).get("packets", 0))
-                    break
-    return {"sets": sets, "chains": chains,
-            "lan_pkts": counters.get("prerouting", 0), "dns_pkts": counters.get("input", 0)}
+    t = _core("таблица локальной сети", lambda: _fw().gw_lan_table())
+    if not t.present:
+        return None
+    return {"sets": {c.name: int(c.count) for c in t.sets}, "chains": set(t.chains),
+            "lan_pkts": int(t.lan_pkts), "dns_pkts": int(t.dns_pkts)}
 
 
 def forward_accepts() -> set[str]:
     """Интерфейсы, для которых в чужой ip filter FORWARD стоят наши ACCEPT
     (раздел 3a скрипта обвязки: с меткой `-m comment --comment awg-bot`, у
     прежних выпусков — без неё). Пусто — не прочиталось или ничего нет."""
-    try:
-        proc = pkg.subprocess.run(["iptables", "-w", "-S", "FORWARD"], capture_output=True, timeout=10)
-    except (OSError, pkg.subprocess.SubprocessError):
+    if config.GUEST:
         return set()
-    out = set()
-    for line in proc.stdout.decode(errors="replace").splitlines():
-        m = re.match(r'^-A FORWARD -(i|o) (\S+)(?: -m comment --comment "?awg-bot"?)? -j ACCEPT$', line.strip())
-        if m:
-            out.add(f"{m.group(1)}:{m.group(2)}")
-    return out
+    try:
+        return set(_core("цепочка FORWARD", lambda: _fw().gw_forward()).accepts)
+    except pkg.GwGuardError:
+        return set()

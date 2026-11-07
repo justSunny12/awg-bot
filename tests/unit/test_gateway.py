@@ -174,18 +174,28 @@ def _guard_json(sets: dict, chains=None, masq=("end0", "awg0")):
     return json.dumps({"nftables": items})
 
 
-def _guard_run(sets, chains=None, fwd_policy="accept", masq=("end0", "awg0")):
-    """_run/subprocess-стаб: таблица awg_gw_guard в JSON, чужой FORWARD с политикой."""
+GUARD_LIST = ("nft", "-j", "list", "table", "inet", "awg_gw_guard")
+FWD_LIST = ("nft", "-j", "list", "chain", "ip", "filter", "FORWARD")
+IPT_FWD = ("iptables", "-w", "-S", "FORWARD")
+
+
+def _guard_run(core, sets, chains=None, fwd_policy="accept", masq=("end0", "awg0"), iptables_s=""):
+    """Таблицу awg_gw_guard и чужой FORWARD читает core: их ответы — у
+    подставного хоста core (`sets=None` — таблицы нет, `iptables_s=None` —
+    iptables нет). Возвращает _run/subprocess-стаб для того, что агент пока
+    зовёт сам (systemctl, ip)."""
     import json
+    from awgbot.core.os.host import Done
+    from awgbot.proto.errors import ApiError
+    core.host.on(GUARD_LIST, Done(1, "", "Error: No such file or directory") if sets is None
+                 else Done(0, _guard_json(sets, chains, masq), ""))
+    core.host.on(FWD_LIST, Done(0, json.dumps({"nftables": [{"chain": {"name": "FORWARD", "policy": fwd_policy}}]}), ""))
+    core.host.on(IPT_FWD, ApiError("unavailable", {"cmd": "iptables"}) if iptables_s is None
+                 else Done(0, iptables_s, ""))
 
     def run(argv, timeout=10, **kw):
         a = list(argv)
-        if a[:1] == ["nft"]:
-            a = a[1:]
-        if a[:3] == ["-j", "list", "table"]:
-            return _cp(0, _guard_json(sets, chains, masq))
-        if a[:3] == ["-j", "list", "chain"]:
-            return _cp(0, json.dumps({"nftables": [{"chain": {"name": "FORWARD", "policy": fwd_policy}}]}))
+        assert a[:1] != ["nft"] and a[:1] != ["iptables"], f"агент сам зовёт {a[0]} — таблицы шлюза читает core"
         if a[:2] == ["systemctl", "is-enabled"]:
             return _cp(0)
         if a[:3] == ["ip", "route", "show"]:
@@ -194,11 +204,11 @@ def _guard_run(sets, chains=None, fwd_policy="accept", masq=("end0", "awg0")):
     return run
 
 
-def test_plumbing_reads_the_guard_table(svc, monkeypatch):
+def test_plumbing_reads_the_guard_table(svc, monkeypatch, core_inproc):
     """Обвязка — одна nft-таблица; проверки читают её одним `nft -j list table`."""
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
-    run = _guard_run({"tunnel_nets4": ["10.9.1.0/24", "10.99.99.0/30"],
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24", "10.99.99.0/30"],
                       "tg_nets4": list(GatewayServices.TG_RANGES)})
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
@@ -210,12 +220,13 @@ def test_plumbing_reads_the_guard_table(svc, monkeypatch):
     assert checks[gc.CHECK_IP_FORWARD].ok is True
     assert gc.CHECK_GUARD not in checks
     assert svc.tg_mark_missing(svc._guard_info) == []
+    assert core_inproc.host.commands().count(GUARD_LIST) == 1, core_inproc.host.commands()
 
 
-def test_plumbing_flags_foreign_subnet_and_missing_table(svc, monkeypatch):
+def test_plumbing_flags_foreign_subnet_and_missing_table(svc, monkeypatch, core_inproc):
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
-    run = _guard_run({"tunnel_nets4": ["10.8.1.0/24"], "tg_nets4": []}, chains=("input",))
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.8.1.0/24"], "tg_nets4": []}, chains=("input",))
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
@@ -223,17 +234,19 @@ def test_plumbing_flags_foreign_subnet_and_missing_table(svc, monkeypatch):
     assert checks[gc.CHECK_MASQ_ISOLATION].ok is False, "бандл под другую подсеть"
     assert checks[gc.CHECK_CHAINS].ok is False
     # таблицы нет вовсе
-    monkeypatch.setattr(sp, "run", lambda argv, **kw: _cp(1))
+    run = _guard_run(core_inproc, None)
+    monkeypatch.setattr(gw.base, "_run", run)
+    monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     checks = {c.name: c for c in svc.plumbing_checks()}
     assert checks[gc.CHECK_GUARD].ok is False
     assert svc.tg_mark_missing(None) == list(GatewayServices.TG_RANGES)
 
 
-def test_masquerade_check_disabled_without_subnet_is_unknown_not_ok(svc, monkeypatch):
+def test_masquerade_check_disabled_without_subnet_is_unknown_not_ok(svc, monkeypatch, core_inproc):
     """Без gateway.client_subnet проверка выключена — ⚪ «нечем проверить», а не ✅."""
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "")
-    run = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
@@ -241,12 +254,12 @@ def test_masquerade_check_disabled_without_subnet_is_unknown_not_ok(svc, monkeyp
     assert checks[gc.CHECK_MASQ_ISOLATION].ok is None
 
 
-def test_foreign_drop_policy_on_forward_is_reported(svc, monkeypatch):
+def test_foreign_drop_policy_on_forward_is_reported(svc, monkeypatch, core_inproc):
     """accept в нашей таблице не отменяет drop в чужой: чужой DROP на
     FORWARD молча перекрыл бы транзит пользователей."""
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
-    run = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy="drop")
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy="drop")
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
@@ -360,11 +373,11 @@ def test_tick_heals_uplink_policy_and_reports_once(svc, monkeypatch):
     assert svc.monitor_tick() == []
 
 
-def test_plumbing_reports_uplink_policy(svc, monkeypatch):
+def test_plumbing_reports_uplink_policy(svc, monkeypatch, core_inproc):
     import subprocess as sp
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
-    run = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
@@ -377,7 +390,7 @@ def test_plumbing_reports_uplink_policy(svc, monkeypatch):
     assert checks["политика аплинка"].ok is True
     assert checks["маскарад в аплинк"].ok is True, "masquerade в awg0 стоит"
     # без маскарада в аплинк агент на чистой машине нем — проверка это видит
-    run = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, masq=("end0",))
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, masq=("end0",))
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     checks = {c.name: c for c in svc.plumbing_checks()}
@@ -388,14 +401,14 @@ def test_plumbing_reports_uplink_policy(svc, monkeypatch):
 
 # ── экономия тика: аплинк и политика снимаются один раз, юнит — в статике ────
 
-def test_tick_reuses_uplink_probe_for_heal(svc, monkeypatch):
+def test_tick_reuses_uplink_probe_for_heal(svc, monkeypatch, core_inproc):
     """Автодетект аплинка (три exec) и `ip -j rule/route` (два) шли в тике
     дважды: в проверках и в самовосстановлении. Heal берёт то, что только что
     сняли проверки; вне тика — пробует сам."""
     import subprocess as sp
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
-    run = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
@@ -421,13 +434,13 @@ def test_tick_reuses_uplink_probe_for_heal(svc, monkeypatch):
     assert calls["iface"] == 2 and calls["policy"] == 2
 
 
-def test_unit_enabled_is_cached_until_invalidated(svc, monkeypatch):
+def test_unit_enabled_is_cached_until_invalidated(svc, monkeypatch, core_inproc):
     """`systemctl is-enabled` — не на каждый тик: включённость юнита меняется
     только руками; кнопки «Статус»/«Монитор здоровья» сбрасывают кэш."""
     import subprocess as sp
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
-    base = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
+    base = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
     seen = []
 
     def run(argv, timeout=10, **kw):
@@ -530,31 +543,25 @@ def test_lan_checks_alert_separately_and_quietly(svc, monkeypatch):
 
 # ── политика FORWARD: наши ACCEPT поверх чужого DROP ─────────────────────────
 
-def _forward(svc, monkeypatch, iptables_s: str, policy: str = "drop"):
+def _forward(svc, monkeypatch, core, iptables_s: str, policy: str = "drop"):
     """Проверки обвязки при чужом FORWARD с политикой policy и выводом
-    `iptables -S FORWARD` iptables_s."""
+    `iptables -S FORWARD` iptables_s (None — iptables нет)."""
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     monkeypatch.setattr(config, "GW_LINK_IF", "awglink")
-    base = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy=policy)
-
-    def run(argv, timeout=10, **kw):
-        if list(argv)[:1] == ["iptables"]:
-            if iptables_s is None:
-                raise FileNotFoundError("iptables")
-            return _cp(0, iptables_s)
-        return base(argv, timeout)
+    run = _guard_run(core, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy=policy,
+                     iptables_s=iptables_s)
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     return {c.name: c for c in svc.plumbing_checks()}[gc.CHECK_FORWARD_POLICY]
 
 
-def test_foreign_drop_with_our_link_accepts_is_not_a_false_alarm(svc, monkeypatch):
+def test_foreign_drop_with_our_link_accepts_is_not_a_false_alarm(svc, monkeypatch, core_inproc):
     """Чужой файервол поставил DROP, раздел 3a скрипта открыл транзит линку в
     той же цепочке. Транзит пользователей идёт — красная проверка здесь была бы
     ложной тревогой, из-за которой человек полез бы сносить чужой файервол."""
-    c = _forward(svc, monkeypatch, "-P FORWARD DROP\n-A FORWARD -o awglink -j ACCEPT\n"
+    c = _forward(svc, monkeypatch, core_inproc, "-P FORWARD DROP\n-A FORWARD -o awglink -j ACCEPT\n"
                                    "-A FORWARD -i awglink -j ACCEPT\n-A FORWARD -j ufw-user-forward\n")
     assert c.ok is True and c.detail == ""
 
@@ -565,16 +572,16 @@ def test_foreign_drop_with_our_link_accepts_is_not_a_false_alarm(svc, monkeypatc
     "-P FORWARD DROP\n-A FORWARD -i awg0 -j ACCEPT\n-A FORWARD -o awg0 -j ACCEPT\n",   # не линку
     None,                                                                 # iptables не прочитался
 ])
-def test_foreign_drop_without_our_link_accepts_stays_red(svc, monkeypatch, rules):
+def test_foreign_drop_without_our_link_accepts_stays_red(svc, monkeypatch, core_inproc, rules):
     """Без ACCEPT линка в обе стороны DROP чужой таблицы перекрывает транзит
     пользователей — проверка обязана оставаться красной и говорить, почему."""
-    c = _forward(svc, monkeypatch, rules)
+    c = _forward(svc, monkeypatch, core_inproc, rules)
     assert c.ok is False, f"транзит перекрыт, а проверка зелёная при {rules!r}"
     assert "drop" in c.detail and "перекрывает транзит" in c.detail
 
 
-def test_an_accept_policy_needs_no_iptables_at_all(svc, monkeypatch):
-    c = _forward(svc, monkeypatch, None, policy="accept")
+def test_an_accept_policy_needs_no_iptables_at_all(svc, monkeypatch, core_inproc):
+    c = _forward(svc, monkeypatch, core_inproc, None, policy="accept")
     assert c.ok is True
 
 
@@ -667,14 +674,14 @@ def test_run_turns_a_timeout_into_a_refusal_not_an_exception(monkeypatch):
     assert proc.returncode == 124 and gw.TIMEOUT_MARK in proc.stderr.decode() and "7 с" in proc.stderr.decode()
 
 
-def test_masquerade_on_a_moved_default_route_is_flagged_and_reasserted(svc, monkeypatch):
+def test_masquerade_on_a_moved_default_route_is_flagged_and_reasserted(svc, monkeypatch, core_inproc):
     """OMV собрал bridge: маршрут по умолчанию ушёл на br0, masquerade пользователей
     стоит на end0 — РФ-доступ у всех молчит, а зонд с адреса устройства
     проходит. Проверка красная, тик перевыставляет обвязку."""
     import subprocess as sp
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
-    run = _guard_run({"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
     monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")

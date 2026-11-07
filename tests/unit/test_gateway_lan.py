@@ -203,7 +203,11 @@ def test_lists_job_warns_after_two_failures_only(svc, monkeypatch):
     assert svc.lan_lists_update() == []
 
 
-def test_lan_table_info_parses_counters_and_sets(monkeypatch):
+def test_lan_table_info_parses_counters_and_sets(core_inproc):
+    """Таблицу локальной сети читает core (`fw.gw_lan_table`), терсно; фасад
+    отдаёт агенту прежний словарь."""
+    from awgbot.core.os.host import Done
+    lan_list = ("nft", "-j", "-t", "list", "table", "inet", "awg_lan")
     doc = {"nftables": [
         {"set": {"name": "lan_vpn4", "elem": ["1.1.1.1", {"prefix": {"addr": "8.8.8.0", "len": 24}}]}},
         {"set": {"name": "lan_vpn_nets4", "elem": []}},
@@ -213,14 +217,12 @@ def test_lan_table_info_parses_counters_and_sets(monkeypatch):
         {"rule": {"chain": "prerouting", "expr": [{"counter": {"packets": 5, "bytes": 1}}]}},
         {"rule": {"chain": "input", "expr": [{"counter": {"packets": 42, "bytes": 1}}]}},
     ]}
-    import subprocess
-    monkeypatch.setattr(gwguard, "_nft", lambda args, timeout=10, check=True:
-                        subprocess.CompletedProcess([], 0, stdout=json.dumps(doc).encode(), stderr=b""))
+    core_inproc.host.on(lan_list, Done(0, json.dumps(doc), ""))
     info = gwguard.lan_table_info()
     assert set(info["sets"]) == {"lan_vpn4", "lan_vpn_nets4"}
     assert info["lan_pkts"] == 777 and info["dns_pkts"] == 42, "первый счётчик цепочки, не последний"
-    monkeypatch.setattr(gwguard, "_nft", lambda args, timeout=10, check=True:
-                        subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"no such table"))
+    assert lan_list in core_inproc.host.commands(), core_inproc.host.commands()
+    core_inproc.host.on(lan_list, Done(1, "", "Error: No such file or directory"))
     assert gwguard.lan_table_info() is None
 
 

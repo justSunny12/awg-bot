@@ -13,51 +13,41 @@ from awgbot.infra import gwguard as pkg       # имена пакета — че
 
 
 def read_env() -> dict[str, str]:
-    """Все NAME="…" из файла; нет файла — пусто."""
-    try:
-        text = pkg.Path(pkg.FW_ENV).read_text(encoding="utf-8")
-    except OSError:
+    """Все NAME="…" из файла `firewall.env` — со слов core; нет файла или core
+    не ответил — пусто (как прежде при нечитаемом файле)."""
+    from awgbot.infra.gwguard import nft as _via
+    if config.GUEST:
         return {}
-    return {m.group(1): m.group(2) for m in pkg._ENV_LINE_RE.finditer(text)}
+    try:
+        return {line.key: line.value for line in _via._core("firewall.env", lambda: _via._fw().gw_env())}
+    except pkg.GwGuardError:
+        return {}
 
 
 def _check_env_value(key: str, value: str) -> str:
-    """Файл исполняется sh (`. "$pkg.FW_ENV"`): каждое значение — строгий набор
-    символов. Списки адресов — IP/CIDR/имена через пробел, порт — число."""
-    v = " ".join(str(value).split())
-    if key == "SSH_PORT":
-        if v and not (v.isdigit() and 1 <= int(v) <= 65535):
-            raise ValueError(f"SSH_PORT: {v!r} не порт")
-        return v
-    if key == "SSH_FILTER":
-        return "1" if v in ("1", "true", "True") else "0"
-    for tok in v.split():
-        try:
-            ipaddress.ip_network(tok, strict=False)
-            if pkg._ADDR_CHARS_RE.fullmatch(tok):
-                continue
-        except ValueError:
-            pass
-        # имя — как nftguard.classify: с точкой, не с цифры, допустимые символы
-        if key == "SSH_ALLOW" and pkg._HOST_RE.fullmatch(tok) and "." in tok and not tok[0].isdigit():
-            continue
-        raise ValueError(f"{key}: {tok!r} не адрес" + (", не подсеть и не имя" if key == "SSH_ALLOW" else ""))
-    return v
+    """Форма значения — та же, что проверяет core до записи (`core/fw/gw/env.py`):
+    файл исполняется sh. Здесь — для отказа словами до обращения к core."""
+    from awgbot.core.fw.gw import env as core_env
+    return core_env.check_value(key, value)
 
 
 def write_env(**fields: str) -> dict[str, str]:
-    """Обновить указанные ключи, остальное сохранить; запись целиком, атомарно.
-    Возвращает итоговое содержимое."""
-    cur = pkg.read_env()
+    """Обновить указанные ключи через core (остальное он сохраняет, пишет
+    целиком и атомарно). Возвращает итоговое содержимое."""
+    from awgbot.core.fw.model import EnvLine
+    from awgbot.infra.gwguard import nft as _via
+    if config.GUEST:
+        raise OSError(_via.GUEST_REFUSED)
     for k, v in fields.items():
         if k not in pkg.ENV_KEYS:
             raise ValueError(f"неизвестный ключ {k}")
-        cur[k] = pkg._check_env_value(k, v)
-    body = pkg._ENV_HEAD + "".join(f'{k}="{cur[k]}"\n' for k in pkg.ENV_KEYS if k in cur) \
-        + "".join(f'{k}="{v}"\n' for k, v in cur.items() if k not in pkg.ENV_KEYS)
-    # сбой записи (ENOSPC) не оставляет временного файла в /etc/awg-gw, итог — с fsync
-    fsatomic.write_private(pkg.FW_ENV, body, mode=0o644)
-    return cur
+        pkg._check_env_value(k, v)                         # ValueError наружу — как прежде, до core
+    lines = tuple(EnvLine(k, str(v)) for k, v in fields.items())
+    try:
+        _via._core("firewall.env", lambda: _via._fw().gw_env_put(lines))
+    except pkg.GwGuardError as e:
+        raise OSError(str(e)) from None                     # отказ записи — `OSError`, как прежде: вызывающие откатывают по нему
+    return pkg.read_env()
 
 
 def read_extra() -> list[str]:

@@ -143,3 +143,67 @@ class Relay:
     """Пересылка хвоста UDP: стоит ли правило и сколько пакетов через него прошло."""
     present: bool
     packets: int = 0
+
+
+# ── сторона шлюза ────────────────────────────────────────────────────────────
+
+GW_SETS = 64                             # наборов в таблице защиты шлюза
+GW_ELEMS = 4096                          # элементов набора с динамикой
+GW_ENV_LINES = 8                         # строк `firewall.env` одной правкой
+GwElem = Annotated[str, Max(253)]        # элемент набора: адрес, сеть, имя интерфейса, порт — как печатает nft
+
+
+@dataclass(frozen=True)
+class GwSet:
+    """Набор таблицы защиты шлюза со слов ядра."""
+    name: Annotated[str, Max(31)]
+    elems: Annotated[tuple[GwElem, ...], Max(65536)]
+
+
+@dataclass(frozen=True)
+class GwPort:
+    """Правило про SSH в цепочке: какой tcp dport оно держит."""
+    chain: Annotated[str, Max(31)]
+    port: int
+
+
+@dataclass(frozen=True)
+class GwTable:
+    """Таблица защиты шлюза `inet awg_gw_guard`."""
+    present: bool
+    sets: Annotated[tuple[GwSet, ...], Max(GW_SETS)]
+    chains: Annotated[tuple[Annotated[str, Max(31)], ...], Max(GW_SETS)]
+    masq_ifaces: Annotated[tuple[IfName, ...], Max(64)]        # в какие интерфейсы стоит маскарад
+    router_masq: Annotated[tuple[Addr4, ...], Max(64)]          # к каким адресам маскарад соседей
+    ssh_ports: Annotated[tuple[GwPort, ...], Max(16)]
+
+
+@dataclass(frozen=True)
+class GwCount:
+    name: Annotated[str, Max(31)]
+    count: int
+
+
+@dataclass(frozen=True)
+class GwLanTable:
+    """Таблица локальной сети шлюза `inet awg_lan` (терсно: без элементов наборов)."""
+    present: bool
+    sets: Annotated[tuple[GwCount, ...], Max(GW_SETS)]
+    chains: Annotated[tuple[Annotated[str, Max(31)], ...], Max(GW_SETS)]
+    lan_pkts: int                                      # «из локальной сети наружу»
+    dns_pkts: int                                      # «DNS с роутера»
+
+
+@dataclass(frozen=True)
+class Forward:
+    """Чужая цепочка `ip filter FORWARD`: её политика (None — цепочки нет) и
+    наши разрешения в ней («i:awg0», «o:eth0» — прежняя обвязка iptables)."""
+    policy: Annotated[str, Max(16)] | None
+    accepts: Annotated[tuple[Annotated[str, Max(24)], ...], Max(64)]
+
+
+@dataclass(frozen=True)
+class EnvLine:
+    """Строка `firewall.env`: ключ из закрытого перечня и значение по его форме."""
+    key: Annotated[str, Max(32)]
+    value: Annotated[str, Max(4096)]

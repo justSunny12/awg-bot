@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.fw.model import TRY_MAX, TRY_MIN, Counted, DropImage, HostPut, HostSpec, HostState, Relay, SetLive
+from awgbot.core.fw.model import (GW_ELEMS, GW_ENV_LINES, TRY_MAX, TRY_MIN, Counted, DropImage, EnvLine, Forward, GwElem,
+                                  GwLanTable, GwTable, HostPut, HostSpec, HostState, Relay, SetLive)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, Applied, Max, Min
 
@@ -62,3 +63,35 @@ class Api(Protocol):
     @read
     def host_relay(self) -> Relay:
         """Правило пересылки хвоста UDP и число пакетов, прошедших через него."""
+
+    # ── сторона шлюза ────────────────────────────────────────────────────────
+    @read
+    def gw_table(self) -> GwTable:
+        """Таблица защиты шлюза `inet awg_gw_guard` со слов ядра (ставит генератор
+        обвязки): наборы с составом, цепочки, маскарад, порты SSH в правилах."""
+
+    @read
+    def gw_lan_table(self) -> GwLanTable:
+        """Таблица локальной сети шлюза `inet awg_lan` — терсно: без элементов
+        наборов, со счётчиками «наружу» и «DNS с роутера»."""
+
+    @read
+    def gw_forward(self) -> Forward:
+        """Чужая цепочка `ip filter FORWARD`: политика и наши разрешения в ней."""
+
+    @act
+    def gw_set_put(self, name: SetName, elems: Annotated[tuple[GwElem, ...], Max(GW_ELEMS)]) -> bool:
+        """Набор с динамикой таблицы защиты (`ssh_allow4`, `server4`) — состав
+        целиком, одной транзакцией; пересечения схлопнуты, имена пропущены. Тот
+        же состав — ядро не трогается. Иной набор — `invalid`; таблицы или
+        набора нет — `invalid{why: absent}`."""
+
+    @read
+    def gw_env(self) -> Annotated[tuple[EnvLine, ...], Max(64)]:
+        """Строки `/etc/awg-gw/firewall.env` как записаны."""
+
+    @act
+    def gw_env_put(self, lines: Annotated[tuple[EnvLine, ...], Max(GW_ENV_LINES)]) -> bool:
+        """Обновить ключи `firewall.env` (закрытый перечень, значения по форме
+        ключа — файл исполняется sh), остальное сохранить; тот же текст — файл
+        не трогается."""

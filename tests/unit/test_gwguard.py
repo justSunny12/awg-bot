@@ -10,15 +10,35 @@ import subprocess
 import pytest
 
 from awgbot.common import config
+from awgbot.core.os.host import Done
 from awgbot.infra import gwguard
+from awgbot.proto.errors import ApiError
 from tests.conftest import fake_cmd
+from tests.corekit import NFT_LOAD
+
+# таблицы шлюза читает core (`fw.gw_*`): ответы ядра — у подставного хоста core
+GUARD_LIST = ("nft", "-j", "list", "table", "inet", "awg_gw_guard")
+FWD_LIST = ("nft", "-j", "list", "chain", "ip", "filter", "FORWARD")
+IPT_FWD = ("iptables", "-w", "-S", "FORWARD")
+FW_ENV = "/etc/awg-gw/firewall.env"
 
 
 def _cp(rc=0, out=""):
     return subprocess.CompletedProcess([], rc, stdout=out.encode(), stderr=b"")
 
 
-def test_table_info_parses_sets_and_chains(monkeypatch):
+def _table(core, doc):
+    """Ядро core отвечает на `nft -j list table inet awg_gw_guard` документом
+    `doc` (None — таблицы нет, код 1)."""
+    core.host.on(GUARD_LIST, Done(1, "", "Error: No such file or directory") if doc is None
+                 else Done(0, json.dumps(doc), ""))
+
+
+def _env_text(core):
+    return core.host.files[FW_ENV].data.decode("utf-8")
+
+
+def test_table_info_parses_sets_and_chains(core_inproc):
     doc = {"nftables": [
         {"metainfo": {}},
         {"set": {"name": "tunnel_nets4", "elem": [{"prefix": {"addr": "10.9.1.0", "len": 24}},
@@ -26,7 +46,7 @@ def test_table_info_parses_sets_and_chains(monkeypatch):
         {"set": {"name": "admin4", "elem": ["10.9.1.2", {"elem": {"val": "10.9.1.3"}}]}},
         {"chain": {"name": "input"}}, {"chain": {"name": "forward"}},
     ]}
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(0, json.dumps(doc)))
+    _table(core_inproc, doc)
     info = gwguard.table_info()
     assert info["sets"]["tunnel_nets4"] == {"10.9.1.0/24", "10.99.99.0/30"}
     assert info["sets"]["admin4"] == {"10.9.1.2", "10.9.1.3"}
@@ -35,7 +55,7 @@ def test_table_info_parses_sets_and_chains(monkeypatch):
     assert info["ssh_ports"] == {}
 
 
-def test_table_info_reads_the_ssh_ports_held_by_rules(monkeypatch):
+def test_table_info_reads_the_ssh_ports_held_by_rules(core_inproc):
     """Порт в правиле для сервера по линку и в переходе на ssh_in — то, что
     таблица держит на самом деле; агент сверяет его с портом sshd."""
     doc = {"nftables": [
@@ -48,11 +68,11 @@ def test_table_info_reads_the_ssh_ports_held_by_rules(monkeypatch):
             {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": 2222}},
             {"accept": None}]}},
     ]}
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(0, json.dumps(doc)))
+    _table(core_inproc, doc)
     assert gwguard.table_info()["ssh_ports"] == {"input": 2222, "tunnel_in": 2222}
 
 
-def test_table_info_lists_masqueraded_interfaces(monkeypatch):
+def test_table_info_lists_masqueraded_interfaces(core_inproc):
     doc = {"nftables": [
         {"chain": {"name": "postrouting"}},
         {"rule": {"chain": "postrouting", "expr": [
@@ -66,11 +86,11 @@ def test_table_info_lists_masqueraded_interfaces(monkeypatch):
             {"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": "awglink"}},
             {"accept": None}]}},
     ]}
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(0, json.dumps(doc)))
+    _table(core_inproc, doc)
     assert gwguard.table_info()["masq_ifaces"] == {"end0", "awg0"}
 
 
-def test_table_info_lists_the_router_masquerade_addresses(monkeypatch):
+def test_table_info_lists_the_router_masquerade_addresses(core_inproc):
     """Маскарад соседей к роутеру — правило с `ip saddr @peer_nets4` и
     `ip daddr <роутер>`: адрес идёт в router_masq; маскарад пользователей (без
     peer_nets4) и прочие правила с daddr — нет."""
@@ -86,24 +106,24 @@ def test_table_info_lists_the_router_masquerade_addresses(monkeypatch):
         {"rule": {"chain": "forward", "expr": [
             m(ip("saddr"), "@peer_nets4"), m(ip("daddr"), "192.168.1.9"), {"accept": None}]}},
     ]}
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(0, json.dumps(doc)))
+    _table(core_inproc, doc)
     info = gwguard.table_info()
     assert info["router_masq"] == {"192.168.1.1"} and info["masq_ifaces"] == {"end0"}, info
     doc["nftables"] = doc["nftables"][1:]
+    _table(core_inproc, doc)
     assert gwguard.table_info()["router_masq"] == set(), "правила нет — пусто"
 
 
-def test_table_info_none_when_absent(monkeypatch):
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(1))
+def test_table_info_none_when_absent(core_inproc):
+    _table(core_inproc, None)
     assert gwguard.table_info() is None
 
 
-def test_extra_roundtrip_and_validation(tmp_path, monkeypatch):
-    monkeypatch.setattr(gwguard, "FW_ENV", str(tmp_path / "firewall.env"))
+def test_extra_roundtrip_and_validation(core_inproc):
     assert gwguard.read_extra() == []
     gwguard.write_extra(["10.9.1.7", "192.168.1.0/24"])
     assert gwguard.read_extra() == ["10.9.1.7", "192.168.1.0/24"]
-    text = (tmp_path / "firewall.env").read_text(encoding="utf-8")
+    text = _env_text(core_inproc)
     assert 'ADMIN_IPS_EXTRA="10.9.1.7 192.168.1.0/24"' in text, "формат sh-переменной для юнита"
     import pytest
     with pytest.raises(ValueError):
@@ -120,28 +140,26 @@ def test_unit_admin_ips_reads_the_bundle_value(tmp_path, monkeypatch):
     assert gwguard.unit_admin_ips() == ["10.9.1.2", "10.9.1.3"]
 
 
-def test_forward_policy_from_foreign_chain(monkeypatch):
+def test_forward_policy_from_foreign_chain(core_inproc):
     doc = {"nftables": [{"chain": {"name": "FORWARD", "policy": "drop"}}]}
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(0, json.dumps(doc)))
+    core_inproc.host.on(FWD_LIST, Done(0, json.dumps(doc), ""))
     assert gwguard.iptables_forward_policy() == "drop"
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(1))
+    core_inproc.host.on(FWD_LIST, Done(1, "", "Error: No such file or directory"))
     assert gwguard.iptables_forward_policy() is None
 
 
 # ── firewall.env целиком: порт, фильтр, адреса снаружи ───────────────────────
 
-def test_env_keeps_unknown_lines_and_validates_values(tmp_path, monkeypatch):
-    import pytest
-    p = tmp_path / "firewall.env"
-    monkeypatch.setattr(gwguard, "FW_ENV", str(p))
-    p.write_text('# старый файл\nADMIN_IPS_EXTRA="10.9.1.7"\nFOO="bar"\n', encoding="utf-8")
+def test_env_keeps_unknown_lines_and_validates_values(core_inproc):
+    from tests.corekit import File
+    core_inproc.host.files[FW_ENV] = File('# старый файл\nADMIN_IPS_EXTRA="10.9.1.7"\nFOO="bar"\n'.encode(), 0o644)
     gwguard.write_env(SSH_PORT="2222", SSH_FILTER="1",
                       SSH_ALLOW="home2.dyn.example 203.0.113.7/32", SSH_ALLOW_RESOLVED="198.51.100.4")
     env = gwguard.read_env()
     assert env["ADMIN_IPS_EXTRA"] == "10.9.1.7" and env["FOO"] == "bar", "чужое сохраняется"
     assert env["SSH_PORT"] == "2222" and env["SSH_FILTER"] == "1"
     assert env["SSH_ALLOW"] == "home2.dyn.example 203.0.113.7/32"
-    text = p.read_text(encoding="utf-8")
+    text = _env_text(core_inproc)
     assert 'SSH_PORT="2222"' in text and text.startswith("# awg-bot"), "формат sh для юнита"
     assert gwguard.read_extra() == ["10.9.1.7"]
     for bad in ({"SSH_PORT": "70000"}, {"SSH_PORT": "22a"}, {"SSH_ALLOW": "2001:db8::1 ok; rm -rf /"},
@@ -155,31 +173,37 @@ def test_env_keeps_unknown_lines_and_validates_values(tmp_path, monkeypatch):
     assert gwguard.read_env()["SSH_FILTER"] == "0" and gwguard.read_env()["SSH_PORT"] == ""
 
 
-def test_set_sync_writes_one_transaction_only_on_drift(monkeypatch, tmp_path):
-    calls = []
-    written = []
+def test_set_sync_writes_one_transaction_only_on_drift(core_inproc):
+    """Набор приводит core одной транзакцией по тому, что стоит в ядре сейчас
+    (`info` агента ему не нужен): совпало — ни одной записи; пересечения
+    схлопнуты до записи; набора нет (старая обвязка) — молча False."""
+    sets = {"ssh_allow4": ["203.0.113.7", {"prefix": {"addr": "198.51.100.0", "len": 24}}], "server4": []}
+    loads = []
 
-    def nft(args, timeout=10):
-        calls.append(list(args))
-        if args[0] == "-f":
-            written.append(open(args[1]).read())
-        return _cp(0)
-    monkeypatch.setattr(gwguard, "_nft", nft)
+    def listing(argv, stdin):
+        return Done(0, json.dumps({"nftables": [{"set": {"name": k, "elem": v}} for k, v in sets.items()]}), "")
+
+    def load(argv, stdin):
+        loads.append(stdin.decode())
+        return Done(0, "", "")
+    core_inproc.host.on(GUARD_LIST, listing)
+    core_inproc.host.on(NFT_LOAD, load)
     info = {"sets": {"ssh_allow4": {"203.0.113.7", "198.51.100.0/24"}, "server4": set()}, "chains": set()}
     assert gwguard.set_sync("ssh_allow4", {"203.0.113.7/32", "198.51.100.0/24"}, info) is False
-    assert not calls, "совпало — ни одного exec"
+    assert not loads, "совпало — ни одной записи в ядро"
     assert gwguard.set_sync("ssh_allow4", {"203.0.113.7", "198.51.100.4"}, info) is True
-    assert written[-1] == ("flush set inet awg_gw_guard ssh_allow4\n"
-                           "add element inet awg_gw_guard ssh_allow4 { 198.51.100.4, 203.0.113.7 }\n")
+    assert loads[-1] == ("flush set inet awg_gw_guard ssh_allow4\n"
+                         "add element inet awg_gw_guard ssh_allow4 { 198.51.100.4, 203.0.113.7 }\n")
     assert gwguard.set_sync("server4", set(), info) is False
     # пересечения схлопываются до записи: nft отвергает «conflicting intervals»
     assert gwguard.set_sync("ssh_allow4", {"203.0.113.0/24", "203.0.113.7", "203.0.112.0/24"}, info) is True
-    assert written[-1].splitlines()[1].endswith("{ 203.0.112.0/23 }")
+    assert loads[-1].splitlines()[1].endswith("{ 203.0.112.0/23 }")
     assert gwguard.set_sync("server4", {"198.51.100.10"}, info) is True
-    assert gwguard.set_sync("nope", {"1.2.3.4"}, info) is False, "старая обвязка без набора — молча"
-    monkeypatch.setattr(gwguard, "_nft", lambda a, timeout=10: _cp(1))
-    import pytest
-    with pytest.raises(gwguard.GwGuardError):
+    del sets["server4"]
+    assert gwguard.set_sync("server4", {"198.51.100.10"}, info) is False, "старая обвязка без набора — молча"
+    sets["server4"] = []
+    core_inproc.host.on(NFT_LOAD, Done(1, "", "Error: Could not process rule: File exists\n"))
+    with pytest.raises(gwguard.GwGuardError, match="File exists"):
         gwguard.set_sync("server4", {"198.51.100.11"}, info)
 
 
@@ -254,7 +278,7 @@ def test_upstream_stats_is_none_when_dig_cannot_answer(monkeypatch):
 
 # ── наши ACCEPT в чужом ip filter FORWARD ────────────────────────────────────
 
-def test_forward_accepts_lists_our_interface_rules(monkeypatch):
+def test_forward_accepts_lists_our_interface_rules(core_inproc):
     """Раздел 3a скрипта открывает транзит своим интерфейсам в цепочке, где
     чужой файервол поставил DROP. Правила с условиями — чужие, в счёт не идут."""
     out = ("-P FORWARD DROP\n"
@@ -264,12 +288,12 @@ def test_forward_accepts_lists_our_interface_rules(monkeypatch):
            "-A FORWARD -j ufw-user-forward\n"
            "-A FORWARD -i br0 ! -o br0 -j ACCEPT\n"
            "-A FORWARD -o eth0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n")
-    calls = _dig(monkeypatch, out=out)
+    core_inproc.host.on(IPT_FWD, Done(0, out, ""))
     assert gwguard.forward_accepts() == {"o:awglink", "i:awglink", "i:awg0"}
-    assert calls[0][:1] == ["iptables"] and "-S" in calls[0] and "FORWARD" in calls[0]
+    assert IPT_FWD in core_inproc.host.commands(), core_inproc.host.commands()
 
 
-def test_forward_accepts_knows_the_tagged_rules_of_3a(monkeypatch):
+def test_forward_accepts_knows_the_tagged_rules_of_3a(core_inproc):
     """С меткой `awg-bot` (п.3a, откат снимает только помеченные) — то же наше
     правило; иная метка — чужое. Иначе на каждом шлюзе за чужим файерволом —
     ложная красная проверка «политика FORWARD»."""
@@ -277,14 +301,16 @@ def test_forward_accepts_knows_the_tagged_rules_of_3a(monkeypatch):
            "-A FORWARD -o awglink -m comment --comment awg-bot -j ACCEPT\n"
            '-A FORWARD -i awglink -m comment --comment "awg-bot" -j ACCEPT\n'
            "-A FORWARD -i eth0 -m comment --comment docker -j ACCEPT\n")
-    _dig(monkeypatch, out=out)
+    core_inproc.host.on(IPT_FWD, Done(0, out, ""))
     assert gwguard.forward_accepts() == {"o:awglink", "i:awglink"}
 
 
-def test_forward_accepts_without_iptables_is_empty(monkeypatch):
-    _dig(monkeypatch, exc=FileNotFoundError("iptables"))
+def test_forward_accepts_without_iptables_is_empty(core_inproc):
+    core_inproc.host.on(IPT_FWD, Done(0, "-P FORWARD DROP\n-A FORWARD -i awglink -j ACCEPT\n", ""))
+    assert gwguard.forward_accepts() == {"i:awglink"}, "подмена не дошла до core"
+    core_inproc.host.on(IPT_FWD, ApiError("unavailable", {"cmd": "iptables"}))
     assert gwguard.forward_accepts() == set()
-    _dig(monkeypatch, exc=subprocess.TimeoutExpired(["iptables"], 10))
+    core_inproc.host.on(IPT_FWD, ApiError("failed", {"cmd": "iptables", "why": "timeout", "tail": ""}))
     assert gwguard.forward_accepts() == set()
 
 
