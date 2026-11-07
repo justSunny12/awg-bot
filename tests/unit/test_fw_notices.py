@@ -54,7 +54,7 @@ def test_outcomes_say_what_is_in_force():
     assert ok.startswith("<b>Изменён ") and "(SSH, user: admin)" in ok and "Добавлены адреса" in ok
     for outcome in (fwtrial.ROLLED, fwtrial.EXPIRED):
         text = notes.trial_outcome(outcome, rec)
-        assert "<b>не применены</b>" in text and "не получено подтверждение" in text
+        assert text.startswith("Изменения в списке адресов, которым разрешён SSH-доступ к серверу, <b>")
         assert "Возвращён список адресов:\n<code>198.51.100.9/32</code>" in text
     cut = notes.trial_outcome(fwtrial.CUT, rec)
     assert "прервано другим действием" in cut
@@ -74,8 +74,23 @@ def test_the_outcome_tells_what_is_in_force_at_the_end_not_before_the_trial():
 def test_the_outcome_of_switching_the_filter_off_is_access_from_everywhere():
     text = notes.off_outcome({"allow": ["203.0.113.7/32"], "was": ["198.51.100.9/32"],
                               "now": ["198.51.100.9/32"], "seconds": 180, "by": BY})
-    assert "<b>не применены</b>" in text and "Возвращён доступ со всех адресов" in text
+    assert "<b>отменены</b>" in text and "Возвращён доступ со всех адресов" in text
+    assert "не применены" not in text and "не получено подтверждение" not in text
     assert "198.51.100.9" not in text
+
+
+def test_an_explicit_rollback_says_cancelled_not_unconfirmed():
+    rec = {"allow": ["203.0.113.7/32"], "was": ["198.51.100.9/32"], "seconds": 180, "by": BY}
+    text = notes.trial_outcome(fwtrial.ROLLED, rec)
+    assert "<b>отменены</b>" in text
+    assert "не получено подтверждение" not in text and "не применены" not in text
+
+
+def test_an_expired_trial_says_not_applied_without_confirmation():
+    rec = {"allow": ["203.0.113.7/32"], "was": ["198.51.100.9/32"], "seconds": 180, "by": BY}
+    text = notes.trial_outcome(fwtrial.EXPIRED, rec)
+    assert "<b>не применены</b> — не получено подтверждение" in text
+    assert "отменены" not in text
 
 
 def test_toasts():

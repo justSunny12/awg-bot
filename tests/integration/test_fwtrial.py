@@ -145,7 +145,7 @@ def test_attach_remembers_the_message_of_this_trial_only(world):
 
 def test_a_core_refusal_leaves_no_record(world, monkeypatch):
     def refuse(spec, seconds):
-        raise nftguard.GuardError("служба хоста awg-core не отвечает")
+        raise nftguard.GuardError("служба хоста не отвечает")
     monkeypatch.setattr(nftguard, "try_apply", refuse)
     with pytest.raises(nftguard.GuardError):
         _start(world)
@@ -178,7 +178,7 @@ def test_a_refused_accept_on_confirm_gives_the_settings_back_and_keeps_the_trial
     before = fwtrial.current(world.db)
 
     def refuse(spec):
-        raise nftguard.GuardError("таблица файервола: служба хоста awg-core не отвечает")
+        raise nftguard.GuardError("таблица файервола: служба хоста не отвечает")
     monkeypatch.setattr(nftguard, "apply", refuse)
     with pytest.raises(nftguard.GuardError, match="не отвечает"):
         fwtrial.confirm(world.db, ["10.8.1.2"])
@@ -345,7 +345,7 @@ def test_disabling_during_a_trial_reports_it_on_the_next_tick_once(svc, world):
     assert world.core.left == 0 and world.store["app.firewall.enabled"] is False
     done = svc.firewall_trial_tick()
     assert done["msg"] == 555
-    assert "<b>не применены</b>" in done["text"] and "Возвращён доступ со всех адресов" in done["text"], done["text"]
+    assert "<b>отменены</b>" in done["text"] and "Возвращён доступ со всех адресов" in done["text"], done["text"]
     assert "Возвращён список адресов" not in done["text"], "фильтр выключен — не «прежний список»"
     assert svc.firewall_trial_tick() is None
 
@@ -376,7 +376,7 @@ def test_the_tick_reports_an_expired_trial_with_its_message(svc, world):
 
 def test_the_tick_survives_a_silent_core(svc, world):
     _start(world)
-    world.core.refuse = nftguard.GuardError("служба хоста awg-core не отвечает")
+    world.core.refuse = nftguard.GuardError("служба хоста не отвечает")
     assert svc.firewall_trial_tick() is None
     assert fwtrial.current(world.db) is not None, "core молчит — запись цела, исход узнаем потом"
 
@@ -399,7 +399,7 @@ def test_the_rollback_button_while_the_trial_runs(svc, world):
     _start(world)
     done = svc.firewall_trial_rollback(1)
     assert done["rolled"] is True and done["loud"] is True and done["toast"] == "Изменения отменены"
-    assert "<b>не применены</b>" in done["text"] and world.core.left == 0
+    assert "<b>отменены</b>" in done["text"] and world.core.left == 0
 
 
 def test_the_rollback_button_after_confirm_is_quiet(svc, world):

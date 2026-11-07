@@ -15,6 +15,7 @@ ROLLBACK_BUTTON = "↩️ Откатить сейчас"
 HIDE_BUTTON = "Скрыть"
 CONFIRM_COMMAND = "awg-bot firewall confirm"
 _WHAT = "список адресов, которым разрешён SSH-доступ к серверу"
+_WHAT_IN = "списке адресов, которым разрешён SSH-доступ к серверу"
 
 
 def _plural(n: int, one: str, few: str, many: str) -> str:
@@ -87,11 +88,13 @@ def trial_outcome(outcome: str, rec: dict) -> str:
     """Итог проверки входа (под ним — «Скрыть»)."""
     if outcome == fwtrial.CONFIRMED:
         return f"<b>Изменён {_WHAT}{_by(rec)}</b>\n\n{_changes(rec)}"
-    if outcome in (fwtrial.ROLLED, fwtrial.EXPIRED):
-        return (f"Изменения в {_WHAT} <b>не применены</b> — не получено подтверждение\n\n"
+    if outcome == fwtrial.ROLLED:
+        return f"Изменения в {_WHAT_IN}, <b>отменены</b>\n\n{_returned(rec)}"
+    if outcome == fwtrial.EXPIRED:
+        return (f"Изменения в {_WHAT_IN}, <b>не применены</b> — не получено подтверждение\n\n"
                 f"{_returned(rec)}")
     if outcome == fwtrial.CUT:
-        return (f"Изменения в {_WHAT} <b>не применены</b> — прервано другим действием, попробуй снова\n\n"
+        return (f"Изменения в {_WHAT_IN}, <b>не применены</b> — прервано другим действием, попробуй снова\n\n"
                 f"{_returned(rec)}")
     return "Проверки входа нет — она уже завершена"
 

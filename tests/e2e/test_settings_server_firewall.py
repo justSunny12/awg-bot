@@ -384,7 +384,7 @@ async def test_rollback_while_the_check_runs_sends_the_outcome_and_removes_the_c
     assert cb.answers == [("Изменения отменены", False)]
     assert world.core.left == 0 and world.store["app.firewall.enabled"] is False
     (kind, text, markup), = nav.sent
-    assert kind == "answer" and "<b>не применены</b>" in text and _hide_only(markup)
+    assert kind == "answer" and "<b>отменены</b>" in text and _hide_only(markup)
     assert nav.deleted, "сообщение проверки с кнопкой отката осталось"
 
 

@@ -370,7 +370,7 @@ def test_rollback_now_ends_the_check_and_tells_the_admin(cli, capsys):
     assert cli.core.ends == 1 and cli.core.left == 0
     assert cli.store["app.firewall.enabled"] is False and cli.store["app.firewall.ssh_allow"] == []
     (text, _b), = cli.chat.sends
-    assert "<b>не применены</b>" in text and "не получено подтверждение" in text
+    assert "<b>отменены</b>" in text and "не получено подтверждение" not in text
     assert cli.chat.retired == [cli.chat.next_id]
     assert "ОТКАТ" in capsys.readouterr().out
 
@@ -492,12 +492,12 @@ def test_a_core_refusal_is_a_clean_error(cli, monkeypatch, capsys):
     from awgbot.common import config, settings
 
     def refuse(spec, seconds):
-        raise nftguard.GuardError("служба хоста awg-core не отвечает")
+        raise nftguard.GuardError("служба хоста не отвечает")
     monkeypatch.setattr(nftguard, "try_apply", refuse)
     monkeypatch.setattr(config, "ROLE", "main")
     monkeypatch.setattr(settings, "init", lambda d: None)
     assert fw.main(["setup", "--allow", "203.0.113.7", "--yes"]) == 1
-    assert "[ОШИБКА] служба хоста awg-core не отвечает" in capsys.readouterr().out
+    assert "[ОШИБКА] служба хоста не отвечает" in capsys.readouterr().out
     assert _trial(cli) is None and cli.chat.posts == []
 
 

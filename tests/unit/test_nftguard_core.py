@@ -190,7 +190,7 @@ def test_remove_says_what_went_wrong_instead_of_failing(fw, monkeypatch):
     assert nftguard.remove() == ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]
     fw.refuse = RemoteError("unavailable", {}, via="core")
     (line,) = nftguard.remove()
-    assert line.startswith("NAT-only форма не применена") and "awg-core не отвечает" in line
+    assert line.startswith("NAT-only форма не применена") and "служба хоста не отвечает" in line
 
 
 def test_trial_operations_reach_core(fw):
@@ -212,7 +212,7 @@ def test_reads_are_translated(fw):
 
 
 @pytest.mark.parametrize("name, data, words", [
-    ("unavailable", {}, "служба хоста awg-core не отвечает"),
+    ("unavailable", {}, "служба хоста не отвечает"),
     ("invalid", {"why": "no_accepted"}, "принятой таблицы ещё нет"),
     ("invalid", {"why": "range"}, "срок проверки — от 30 до 900 секунд"),
     ("invalid", {"why": "shape"}, "не по форме"),
