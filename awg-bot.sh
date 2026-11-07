@@ -476,6 +476,35 @@ ensure_ping() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q iputils-ping >/dev/null 2>&1 \
         || warn "iputils-ping не установился — «📡 Пинг» в карточке шлюза ответит «шлюз не отвечает»"
 }
+# Резолвер пользователей кладёт адреса ответов в наборы nftables (строки
+# `nftset=` его конфига): это умеет только сборка dnsmasq с nftset — в Debian с
+# 12 (bookworm), в Ubuntu с 24.04; Ubuntu 22.04 собирает его без (`no-nftset`).
+# Шлюзу то же: его фид доменов — тоже `nftset=`. Проверка — ДО любых
+# изменений: без неё VPN-транзит не поднялся бы, а узнал бы об этом человек от
+# самопроверки уже после установки или обновления. dnsmasq стоит — спрашиваем
+# его сборку; не стоит — судим по системе (apt поставит сборку дистрибутива).
+ensure_resolver_sets() {
+    local opts id ver
+    if command -v dnsmasq >/dev/null 2>&1; then
+        opts=" $(dnsmasq --version 2>/dev/null | sed -n 's/^Compile time options: //p') "
+        case "$opts" in
+            *" no-nftset "*) die "dnsmasq этой системы собран без поддержки nftset (dnsmasq --version) — резолвер не сможет
+  класть адреса в наборы nftables, VPN-транзит не поднимется. Нужен Debian 12+ или Ubuntu 24.04+ (их dnsmasq собран с nftset)" ;;
+            *" nftset "*) return 0 ;;
+            *) warn "dnsmasq --version не назвал сборку — поддержку nftset проверит самопроверка транзита"; return 0 ;;
+        esac
+    fi
+    id="$(. /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")"
+    ver="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_ID:-}")"
+    case "$id" in
+        ubuntu) [[ "$(printf '%s\n' 24.04 "$ver" | sort -V | head -n1)" == "24.04" ]] \
+                    || die "Ubuntu $ver: её dnsmasq собран без поддержки nftset — VPN-транзит не поднимется. Нужна Ubuntu 24.04+ или Debian 12+" ;;
+        debian) [[ "${ver%%.*}" =~ ^[0-9]+$ && "${ver%%.*}" -ge 12 ]] \
+                    || die "Debian $ver: её dnsmasq собран без поддержки nftset — VPN-транзит не поднимется. Нужен Debian 12+ или Ubuntu 24.04+" ;;
+        *) ;;   # иная система: сборку dnsmasq проверим, когда он появится, и самопроверка транзита скажет словами
+    esac
+}
+
 ensure_python() {
     if detect_python; then log "Python: $PYBIN ($("$PYBIN" -V 2>&1))"; return; fi
     warn "не найден Python 3.12+ (нужен для StrEnum)."
@@ -489,7 +518,7 @@ ensure_python() {
                 add-apt-repository -y ppa:deadsnakes/ppa; apt-get update -q || true
                 apt-get install -y -o DPkg::Lock::Timeout=120 python3.12 python3.12-venv
             else
-                die "в репозиториях этой системы нет Python 3.12: нужен Debian 13 (trixie) или Ubuntu 22.04+"
+                die "в репозиториях этой системы нет Python 3.12: нужен Debian 13 (trixie) или Ubuntu 24.04+"
             fi
         fi
         detect_python || die "python3.12 так и не появился — поставьте вручную."
@@ -998,6 +1027,7 @@ cmd_reconfigure() {
         # поставки, обеим ролям одинаково.
         ensure_awg_kernel
         ensure_python
+        ensure_resolver_sets
         ensure_venv_ready
         if [[ -n "${GW_JOIN:-}" ]]; then
             # Подключение командой из бота сервера AWG: токена бота и ADMIN_ID
@@ -1043,6 +1073,7 @@ cmd_reconfigure() {
     if [[ "$first_run" -eq 1 ]]; then
         ensure_awg_kernel
         ensure_python
+        ensure_resolver_sets
         ensure_ping
         build_venv
         mkdir -p "$DATA_DIR"; chmod 700 "$DATA_DIR"

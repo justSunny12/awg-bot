@@ -95,7 +95,7 @@ class _Bot:
     def run(self, body: str, env_token: str = "") -> subprocess.CompletedProcess:
         src = flat()
         stubs = "".join(f"{n}() {{ :; }}\n" for n in (
-            "require_root", "ensure_awg_kernel", "ensure_python", "ensure_venv_ready", "build_venv", "seed_conf",
+            "require_root", "ensure_awg_kernel", "ensure_python", "ensure_resolver_sets", "ensure_venv_ready", "build_venv", "seed_conf",
             "configure_gateway", "install_unit", "systemctl", "cleanup_delivery", "warn", "log"))
         prog = ("set -euo pipefail\n"
                 f'INSTALL_DIR="{self.inst}"; ETC_DIR="{self.tmp / "etc"}"; CONF_DIR="{self.conf}"\n'

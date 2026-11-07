@@ -110,6 +110,7 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     fi
 
     ensure_python
+    ensure_resolver_sets                 # сборка dnsmasq с nftset — до подмены кода, иначе транзит не поднимется
 
     # ЯДРО — ДО подмены кода. Версия AmneziaWG прибита к поставке, значит её
     # надо собрать; а собирать надо ПЕРВЫМ делом, пока на диске рабочая
