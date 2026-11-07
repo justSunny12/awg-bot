@@ -48,8 +48,10 @@ if has tie; then
     [ $((t_alarm - t_tie0)) -ge $((QT_TIE - 10)) ] || pl_fail "тревога ничьей через $((t_alarm - t_tie0)) с после начала — раньше T_tie ($QT_TIE с)"
     [ "$(tg_count "$TOKEN_B" "$ADMIN_B" "ещё не открывал" "$ts0")" = 1 ] || pl_fail "Т-К5б без строки «админ бот не открывал»"
     [ "$(tg_count "$TOKEN_B" "$ADMIN_B" "со слов шлюз" "$ts0")" -ge 1 ] || pl_fail "в Т-К5б нет справки со слов видящего шлюза"
-    [ "$(pl_q B '(s.get("code_window") or {}).get("open")')" = "true" ] || \
-        pl_fail "у B при ничьей и своём «не вижу» окно кода закрыто · $(pl_quo_trace B)"
+    # окно кода открывает тот же такт, что шлёт тревогу (журнал B: обе строки в одну миллисекунду);
+    # status.json стенд пишет своим циклом раз в полсекунды — ждём снимок, а не такт
+    wait_t B '(s.get("code_window") or {}).get("open") is True' 5 \
+        "у B окно кода открыто" || pl_fail "у B при ничьей и своём «не вижу» окно кода закрыто · $(pl_quo_trace B)"
     sleep $((QT_TIE_CLEAR + 10))
     na="$(tg_count "$TOKEN_A" "$ADMIN_A" "🚨 Ничья о сервере" "$ts0")"; nb="$(tg_count "$TOKEN_B" "$ADMIN_B" "🚨 Ничья о сервере" "$ts0")"
     [ "$na" = 1 ] && [ "$nb" = 1 ] || pl_fail "тревога ничьей повторилась: от A $na, от B $nb"
