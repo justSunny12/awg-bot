@@ -90,6 +90,8 @@ async def run(a: argparse.Namespace) -> None:
     bus = pair / "bus"
     shared = pair / "shared"
     work.mkdir(parents=True, exist_ok=True)
+    from tests.lab import labcore
+    labcore.install(work / "core")                           # зонды кворума агент шлюза просит у core (`zone.quo_*`)
     gw = make_gateway(work, slot)
     ch = {"link": False, "guest": False}
     got: dict = {}

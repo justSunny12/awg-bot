@@ -366,6 +366,8 @@ def lab_world(svc, shared: Path) -> None:
 
     def props(base: str, **kw) -> list[str]:
         extra = ["-p", "ProtectHome=tmpfs", "-p", f"BindReadOnlyPaths={venv}"] if venv else []
+        # на стенде core живёт в процессе открытия и сам запускает скрипт зоны: ему нужны юниты и пространства
+        extra += ["-p", "ReadWritePaths=-/etc/systemd -/run/netns"]
         if netns:
             extra += ["-p", f"NetworkNamespacePath=/run/netns/{netns}"]
         if open_record:                                        # мир DNS стенда — файл общего каталога

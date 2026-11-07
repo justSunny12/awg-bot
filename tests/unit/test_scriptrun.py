@@ -82,18 +82,17 @@ def test_a_nonzero_code_is_the_tail_of_the_output_or_the_code(monkeypatch):
 # ── обёртки: класс ошибки, «не запустился», хвост, status ───────────────────
 
 def _wrappers():
-    from awgbot.infra import admindns, quoprobe, resolver
+    from awgbot.infra import admindns, resolver
     return [
         # (вызов, класс, слова отказа запуска, длина хвоста, status без отказа); скрипты линка к резерву
-        # шлюза (link.gw_rsv) и гостевой зоны резерва (zone.*) теперь исполняет core — их обёртки
-        # через scriptrun не идут (зона: tests/unit/test_rsvzone.py, tests/unit/test_core_zone.py)
-        (lambda m: quoprobe.run(m), quoprobe.QuoError, "скрипт зондов не запустился", 3, False),
+        # шлюза (link.gw_rsv), гостевой зоны и зондов кворума (zone.*) теперь исполняет core — их
+        # обёртки через scriptrun не идут (tests/unit/test_core_zone.py, tests/unit/test_quoprobe.py)
         (lambda m: admindns.run(m), admindns.AdminDnsError, "скрипт резолвера администратора не запустился", 3, True),
         (lambda m: resolver.run(m), resolver.ResolverError, "скрипт резолвера не запустился", 4, True),
     ]
 
 
-@pytest.mark.parametrize("i", range(3), ids=["quorum-probes", "admin-dns", "resolver"])
+@pytest.mark.parametrize("i", range(2), ids=["admin-dns", "resolver"])
 def test_each_wrapper_keeps_its_error_words_and_tail(monkeypatch, i):
     call, err, words, tail, status_ok = _wrappers()[i]
     _Proc(monkeypatch, exc=subprocess.TimeoutExpired("sh", 1))

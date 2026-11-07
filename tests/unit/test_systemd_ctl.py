@@ -84,13 +84,13 @@ def test_no_systemctl_or_a_hang_reaches_the_caller(monkeypatch, exc):
     ids=["active", "inactive", "hang", "no-systemctl"])
 def test_the_guest_unit_liveness(core_inproc, answer, want):
     """Живость юнита гостя спрашивает core (`zone.guest_active`: `is-active` с
-    потолком 15 с); молчащий или отсутствующий systemctl — «не жив», а не
-    исключение в такт резерва."""
+    потолком класса «чтение», 4 с); молчащий или отсутствующий systemctl — «не
+    жив», а не исключение в такт резерва."""
     from awgbot.infra import rsvzone
     core_inproc.host.on(("systemctl", "is-active"), answer())
     assert rsvzone.guest_unit_active() is want
     runs = [(e.argv, e.timeout) for e in core_inproc.host.events if e.kind == "run"]
-    assert runs == [(("systemctl", "is-active", "--quiet", rsvzone.GUEST_UNIT), 15.0)], runs
+    assert runs == [(("systemctl", "is-active", "--quiet", rsvzone.GUEST_UNIT), 4.0)], runs
 
 
 # ── restart / enable / disable / daemon-reload / list-unit-files ────────────

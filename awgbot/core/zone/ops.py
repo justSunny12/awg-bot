@@ -14,6 +14,7 @@ import ipaddress
 import logging
 import os
 import re
+import secrets
 from pathlib import Path
 from typing import Final, Mapping
 
@@ -21,13 +22,14 @@ from awgbot.common import timeouts
 from awgbot.core.job.model import Started
 from awgbot.core.os.host import Host, tail
 from awgbot.core.os.jobs import Jobs
-from awgbot.core.zone.model import Clone, KvLine, Script, Tool, ZoneNets
+from awgbot.core.zone.model import Clone, KvLine, Probe, QuoEnv, Script, Tool, ZoneNets
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import Addr4, IfAddr4, Port
+from awgbot.proto.types import Addr4, IfAddr4, IfName, Port
 
 log = logging.getLogger("awgbot.core")
 
 SCRIPT: Final = "reserve-zone-setup.sh"
+QUO_SCRIPT: Final = "quorum-probe-setup.sh"
 GUEST_UNIT: Final = "awg-bot-guest.service"
 TOOLS: Final = ("dnsmasq", "conntrack")
 # пути зоны — те же имена и умолчания, что у скрипта и прежней обёртки; переопределение окружением процесса
@@ -36,7 +38,12 @@ RUN_DIR: Final = os.environ.get("RSV_RUN", "/run/awg-bot-guest")
 VAR_DIR: Final = os.environ.get("RSV_VAR", "/var/lib/awg-bot-guest")
 STATE_DIR: Final = os.environ.get("RSV_STATE_DIR", "/run/awg-bot/rsv")
 LINKS_DIR_DEFAULT: Final = "/var/lib/awg-bot/reserve/links"
+# зонды кворума: пространство и каталоги конфигов по ролям — те же имена и переопределения, что у прежней обёртки
+QUO_NS: Final = os.environ.get("QUO_NS", "awg-quo")
+QUO_DIRS: Final = {"server": os.environ.get("QUO_CONF_DIR") or f"{os.environ.get('AWG_BOT_DATA_DIR', '/var/lib/awg-bot')}/quorum",
+                   "gateway": os.environ.get("QUO_CONF_DIR") or "/var/lib/awg-gw/quorum"}
 READ_S: Final = 30.0                                  # --plan / --status: класс «применение»
+SHOW_S: Final = timeouts.LOCAL_READ - 1.0             # живость юнита гостя: класс «чтение»
 SCRIPT_S: Final = timeouts.LOCAL_SCRIPT - 10.0        # режимы класса «скрипт»: ответ успевает уйти
 STORE_S: Final = timeouts.LOCAL_APPLY - 10.0
 TAKE_S: Final = 240.0                                 # заданием: клон, veth, резолвер, юниты гостя
@@ -45,8 +52,18 @@ APT_S: Final = 900.0
 UNIT_S: Final = 60.0
 _NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")
 _RELAY: Final = re.compile(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[1-9][0-9]{0,4}")
+_ENDPOINT: Final = re.compile(r"(?:[A-Za-z0-9][A-Za-z0-9.-]{0,62}|\[[0-9A-Fa-f:.]{2,45}\]):[1-9][0-9]{0,4}")
 _OBF: Final = re.compile(r"[0-9]{1,10}(?:-[0-9]{1,10})?")
-_OBF_KEYS: Final = frozenset({"Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4", "I1", "I2", "I3", "I4", "I5"})
+_OBF_KEYS: Final = frozenset({"Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4"})
+# I1…I5 — последовательность тегов специальных пакетов AWG: `<b 0x…>`, `<r 16>`, `<t>`, `<rc 8>`, … (до 8192 знаков)
+_ITAG_KEYS: Final = frozenset({"I1", "I2", "I3", "I4", "I5"})
+_ITAGS: Final = re.compile(r"(?:<[a-z]{1,3}(?: (?:0x[0-9A-Fa-f]{1,4096}|[0-9]{1,10}))?>){1,64}")
+
+
+def opt_ok(key: str, value: str) -> bool:
+    if key in _ITAG_KEYS:
+        return len(value) <= 8192 and _ITAGS.fullmatch(value) is not None
+    return key in _OBF_KEYS and _OBF.fullmatch(value) is not None
 
 
 def _dir(path: str) -> str:
@@ -63,7 +80,7 @@ def render_clone(clone: Clone) -> str:
     if clone.mtu:
         lines.append(f"MTU = {int(clone.mtu)}")
     for o in clone.opts:
-        if o.key not in _OBF_KEYS or _OBF.fullmatch(o.value) is None:
+        if not opt_ok(o.key, o.value):
             raise invalid(f"clone.opts.{o.key[:8]}", "shape")
         lines.append(f"{o.key} = {o.value}")
     out = "\n".join(lines)
@@ -74,6 +91,23 @@ def render_clone(clone: Clone) -> str:
         block.append(f"AllowedIPs = {p.ip}/32")
         out += "\n\n" + "\n".join(block)
     return out + "\n"
+
+
+def render_probe(probe: Probe) -> str:
+    """Текст конфига зонда — как собирает сервер (`reserve_probe_conf`): свой адрес
+    /32, ключ, параметры протокола второй стороны; один пир — ответчик."""
+    if _ENDPOINT.fullmatch(probe.endpoint) is None or int(probe.endpoint.rsplit(":", 1)[1]) > 65535:
+        raise invalid("probe.endpoint", "shape")
+    lines = ["[Interface]", f"Address = {probe.addr}/32", f"PrivateKey = {probe.priv}"]
+    for o in probe.opts:
+        if not opt_ok(o.key, o.value):
+            raise invalid(f"probe.opts.{o.key[:8]}", "shape")
+        lines.append(f"{o.key} = {o.value}")
+    lines += ["", "[Peer]", f"PublicKey = {probe.peer_pub}"]
+    if probe.psk:
+        lines.append(f"PresharedKey = {probe.psk}")
+    lines += [f"AllowedIPs = {probe.allowed}/32", f"Endpoint = {probe.endpoint}", ""]
+    return "\n".join(lines)
 
 
 def parse_kv(text: str) -> tuple[KvLine, ...]:
@@ -88,18 +122,21 @@ def parse_kv(text: str) -> tuple[KvLine, ...]:
 
 
 class Zone:
-    def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, links_dir: str | None = None) -> None:
-        """`scripts` — каталог скрипта зоны (с косой чертой); нет — операции
-        отказывают `unavailable`. `links_dir` — каталог сторон постоянных
-        линков шлюзов (по умолчанию из окружения `RSV_LINKS_DIR` или умолчание)."""
+    def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, state: Path, links_dir: str | None = None) -> None:
+        """`scripts` — каталог скриптов зоны и зондов (с косой чертой); нет — операции
+        отказывают `unavailable`. `state` — каталог core для временных файлов (конфиг
+        зонда). `links_dir` — каталог сторон постоянных линков шлюзов (по умолчанию из
+        окружения `RSV_LINKS_DIR` или умолчание)."""
         self._host: Final = host
         self._jobs: Final = jobs
         self._scripts: Final = scripts
+        self._tmp: Final = state / "zone"
         self._links: Final = _dir(links_dir or os.environ.get("RSV_LINKS_DIR") or LINKS_DIR_DEFAULT)
-        for path in (RUN_DIR, VAR_DIR, STATE_DIR):
+        for path in (RUN_DIR, VAR_DIR, STATE_DIR, *QUO_DIRS.values()):
             _dir(path)
-        if _NAME.fullmatch(ZONE) is None:
-            raise ValueError(f"имя зоны {ZONE!r} не по форме")
+        for name in (ZONE, QUO_NS):
+            if _NAME.fullmatch(name) is None:
+                raise ValueError(f"имя пространства {name!r} не по форме")
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def plan(self, nets: ZoneNets) -> tuple[KvLine, ...]:
@@ -110,7 +147,7 @@ class Zone:
 
     def guest_active(self) -> bool:
         try:
-            return self._host.run(["systemctl", "is-active", "--quiet", GUEST_UNIT], timeout=15.0, ok=range(256)).code == 0
+            return self._host.run(["systemctl", "is-active", "--quiet", GUEST_UNIT], timeout=SHOW_S, ok=range(256)).code == 0
         except ApiError:
             return False
 
@@ -217,6 +254,41 @@ class Zone:
         if done.code != 0:
             raise ApiError("failed", {"cmd": "systemctl", "why": "stop", "code": done.code, "tail": tail(done.err or done.out)})
 
+    # ── зонды кворума ────────────────────────────────────────────────────────
+    def quo_status(self, env: QuoEnv) -> tuple[KvLine, ...]:
+        got = self._run_script(QUO_SCRIPT, ["--status"], self._quo_env(env), READ_S)
+        if not got.ok:
+            raise ApiError("failed", {"cmd": QUO_SCRIPT, "why": "script", "tail": tail(got.out)})
+        return parse_kv(got.out)
+
+    def quo_up(self, env: QuoEnv, name: IfName, probe: Probe, port: Port | None) -> Script:
+        text = render_probe(probe)                       # форма — до файла и скрипта: ключ на диск только по форме
+        script_env = {**self._quo_env(env), "QUO_IF": str(name)}
+        if port:
+            script_env["QUO_PORT"] = str(int(port))
+        if self._scripts is None:
+            raise ApiError("unavailable", {"why": "scripts"})
+        self._host.mkdir(str(self._tmp), mode=0o700)
+        # имя файла — на вызов, не на процесс: исполнитель core многопоточный, два зонда подряд не должны делить файл
+        path = f"{self._tmp}/probe-{name}-{secrets.token_hex(4)}.conf"
+        self._host.write(path, text.encode("utf-8"), mode=0o600)
+        try:
+            return self._run_script(QUO_SCRIPT, ["--up", path], script_env, SCRIPT_S)
+        finally:
+            try:
+                self._host.remove(path)
+            except (ApiError, OSError):
+                pass
+
+    def quo_down(self, env: QuoEnv, name: IfName) -> Script:
+        return self._run_script(QUO_SCRIPT, ["--down", str(name)], self._quo_env(env), SCRIPT_S)
+
+    def quo_wipe(self, env: QuoEnv) -> Script:
+        return self._run_script(QUO_SCRIPT, ["--wipe"], self._quo_env(env), SCRIPT_S)
+
+    def _quo_env(self, env: QuoEnv) -> dict[str, str]:
+        return {"QUO_NS": QUO_NS, "QUO_CONF_DIR": QUO_DIRS[env.role], "QUO_PORT": str(int(env.port))}
+
     # ── хост ─────────────────────────────────────────────────────────────────
     def _env(self, nets: ZoneNets) -> dict[str, str]:
         return {"RSV_ZONE": ZONE, "RSV_RUN": RUN_DIR, "RSV_VAR": VAR_DIR, "RSV_STATE_DIR": STATE_DIR,
@@ -230,17 +302,22 @@ class Zone:
         return got.out
 
     def _run(self, args: list[str], env: Mapping[str, str], timeout: float, stdin: bytes | None = None) -> Script:
+        return self._run_script(SCRIPT, args, env, timeout, stdin)
+
+    def _run_script(self, script: str, args: list[str], env: Mapping[str, str], timeout: float,
+                    stdin: bytes | None = None) -> Script:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         try:
-            done = self._host.run([self._scripts + SCRIPT, *args], timeout=timeout, env=env, stdin=stdin, ok=range(256))
+            done = self._host.run([self._scripts + script, *args], timeout=timeout, env=env, stdin=stdin, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
-                return Script(False, "", f"скрипт зоны {args[0]} не отработал за {int(timeout)} с")
+                what = "скрипт зоны" if script == SCRIPT else "скрипт зондов"
+                return Script(False, "", f"{what} {args[0]} не отработал за {int(timeout)} с")
             raise
         out = (done.out + done.err).strip()
         for line in out.splitlines():
             if line.startswith("ВНИМАНИЕ") and done.code == 0:
-                log.warning("зона %s: %s", args[0], line)
+                log.warning("%s %s: %s", "зона" if script == SCRIPT else "зонды", args[0], line)
         how = next((ln.strip()[:64] for ln in reversed(out.splitlines()) if ln.strip()), "") if done.code == 0 else ""
         return Script(done.code == 0, how, out[-4000:])

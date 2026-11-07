@@ -48,8 +48,8 @@ def rsvopen_sandbox_props(base: str, db_size: int = 0) -> list[str]:
             # сокет core хоста процессу открытия открыт классом `open`: ровно хранилище, клон и юнит гостя
             "-p", f"InaccessiblePaths=-{config.ENV_PATH or '/etc/awg-bot/env'}",
             "-p", f"WorkingDirectory={base}",
-            # скрипт зоны пишет юниты и настройки журнала гостя в /etc/systemd
-            "-p", f"ReadWritePaths=-{rsvzone.RUN_DIR} -{rsvzone.VAR_DIR} -{rsvzone.STATE_DIR} -/etc/systemd -/run/netns",
+            # хранилище гостя, диск гостя и состояние зоны; скрипт зоны (юниты в /etc/systemd, пространство) запускает core
+            "-p", f"ReadWritePaths=-{rsvzone.RUN_DIR} -{rsvzone.VAR_DIR} -{rsvzone.STATE_DIR}",
             # из каталога данных резерва процессу виден только пакет второй стороны и её
             # журнал (сегменты событий и пачки счётчиков под её K) — на чтение: ни база
             # резерва (и её WAL), ни стороны линков, ни копии

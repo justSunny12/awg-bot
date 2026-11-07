@@ -72,12 +72,15 @@ def test_reserve_link_status_on_the_gateway(core_inproc):
     assert rsv.status() == WANT
 
 
-def test_quorum_probe_status_ignores_a_warning_with_an_equals_sign(monkeypatch):
+def test_quorum_probe_status_ignores_a_warning_with_an_equals_sign(core_inproc):
     """Строка «ВНИМАНИЕ: … hs_awgq0=…» — не поле: интерфейсы и рукопожатия — только
-    из строк-ключей."""
+    из строк-ключей (разбор строк «ключ=значение» теперь у core: `parse_kv`
+    пропускает строку, чей ключ не по форме)."""
+    from awgbot.core.os.host import Done
     from awgbot.infra import quoprobe
+    from tests.corekit import SCRIPTS
     out = "ВНИМАНИЕ: старый ns hs_awgq1=5\nns=present\nifaces=awgq0\nhs_awgq0=12\n"
-    monkeypatch.setattr(quoprobe, "run", lambda mode, *a, **kw: out)
+    core_inproc.host.on((SCRIPTS + "quorum-probe-setup.sh", "--status"), Done(0, out, ""))
     assert quoprobe.status() == {"ns": "present", "ifaces": ["awgq0"], "hs": {"awgq0": 12}}
 
 

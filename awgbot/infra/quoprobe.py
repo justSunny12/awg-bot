@@ -2,23 +2,21 @@
 quoprobe.py — обёртка install/quorum-probe-setup.sh: пространство `awg-quo` и
 интерфейсы зондов кворума резерва; обе роли (сервер AWG и агент шлюза).
 
-Скрипт делает, модуль зовёт и читает состояние (как infra/rsvzone и
-infra/gwguard/rsv). Конфиги зондов лежат в каталоге роли (`QUO_CONF_DIR`);
-имена интерфейсов — `awgq<линия><цель>`. Сокет пробы процесс открывает в
-пространстве сам (`util/netns.listen_in`).
+Скрипт запускает core (`zone.quo_up/down/wipe/status`, конфиг зонда —
+параметрами), модуль зовёт и читает состояние (как infra/rsvzone). Конфиги
+зондов лежат в каталоге роли (`QUO_CONF_DIR`), его и пространство core получает
+на каждый вызов; имена интерфейсов — `awgq<линия><цель>`. Сокет пробы процесс
+пока открывает в пространстве сам (`util/netns.listen_in`) — переедет к core
+вместе с `net.socket`.
 """
 from __future__ import annotations
 
 import os
-import tempfile
 from pathlib import Path
 
 from awgbot.common import config
-from awgbot.infra import scriptrun
-from awgbot.util import kvfile
 
 NS = os.environ.get("QUO_NS", "awg-quo")
-SCRIPT_TIMEOUT = 120
 
 
 class QuoError(RuntimeError):
@@ -34,10 +32,6 @@ def conf_dir() -> Path:
     return Path(config.DATA_DIR) / "quorum"
 
 
-def _script() -> Path:
-    return config.BASE_DIR / "install" / "quorum-probe-setup.sh"
-
-
 def port() -> int:
     """Порт ответчика — `reserve.quorum.port`; настройки недоступны — умолчание."""
     from awgbot.util.quorum.timing import DEFAULT_PORT
@@ -48,20 +42,43 @@ def port() -> int:
         return DEFAULT_PORT
 
 
-def _env(extra: dict | None = None) -> dict:
-    """Добавка к окружению процесса для скрипта зондов."""
-    return {"QUO_NS": NS, "QUO_CONF_DIR": str(conf_dir()), "QUO_PORT": str(port()), **(extra or {})}
+GUEST_REFUSED = "гостевой экземпляр зондами кворума не управляет"
 
 
-def run(mode: str, *args: str, env: dict | None = None, timeout: int = SCRIPT_TIMEOUT) -> str:
-    return scriptrun.run_script(["sh", str(_script()), f"--{mode.lstrip('-')}", *args], error=QuoError,
-                                what="скрипт зондов", timeout=timeout, env=_env(env))
+def _env():
+    """Сторона зондов (каталог и пространство core знает по роли) и порт ответчика."""
+    from awgbot.core.zone.model import QuoEnv
+    return QuoEnv("gateway" if config.ROLE == "gateway" else "server", int(port()))   # type: ignore[arg-type]
+
+
+def _call(what: str, call):
+    """Вызов core; отказ — `QuoError` словами. Ветка гостя — у вызывающих."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    try:
+        return call(coreclient.zone())
+    except RemoteError as e:
+        why = e.data.get("why")
+        text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
+        if e.data.get("tail"):
+            text += f" — {e.data.get('tail')}"
+        raise QuoError(text) from None
+    except ValueError as e:
+        raise QuoError(f"{what}: {e}") from None
+
+
+def _result(got) -> str:
+    if not got.ok:
+        raise QuoError("\n".join(got.out.splitlines()[-3:]) or "скрипт зондов отказал")
+    return got.out
 
 
 def status() -> dict:
-    """{ns: present|absent, ifaces: [...], hs: {имя: секунд | None}}; скрипт не ответил — пусто."""
+    """{ns: present|absent, ifaces: [...], hs: {имя: секунд | None}}; core не ответил — пусто."""
+    if config.GUEST:
+        return {}
     try:
-        kv = kvfile.parse(run("status", timeout=30))
+        kv = {ln.key: ln.value for ln in _call("зонды", lambda z: z.quo_status(_env()))}
     except QuoError:
         return {}
     ifaces = [i for i in str(kv.get("ifaces") or "").split() if i]
@@ -72,31 +89,45 @@ def status() -> dict:
     return {"ns": kv.get("ns", "absent"), "ifaces": ifaces, "hs": hs}
 
 
-def up(name: str, conf_text: str, port: int = 0) -> str:
-    """Конфиг зонда → скрипту (временный файл 0600): интерфейс поднят или обновлён.
-    `port` — порт ответчика той линии (правило output таблицы awg_quo), иначе свой."""
-    fd, tmp = tempfile.mkstemp(prefix="awgq-", suffix=".conf")
+def probe_of(conf_text: str):
+    """Зонд параметрами core из текста конфига (как его собирает сервер:
+    `reserve_probe_conf`); не по форме — `QuoError`."""
+    from awgbot.common import wgconf
+    from awgbot.core.iface.model import Opt
+    from awgbot.core.zone.model import Probe
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(conf_text if conf_text.endswith("\n") else conf_text + "\n")
-        os.chmod(tmp, 0o600)
-        env = {"QUO_IF": str(name)}
-        if int(port or 0):
-            env["QUO_PORT"] = str(int(port))
-        return run("up", tmp, env=env)
-    finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        conf = wgconf.parse(conf_text)
+    except wgconf.WgConfError as e:
+        raise QuoError(f"конфиг зонда: {e}") from None
+    iface = dict(next((items for section, items in conf.sections if section == "Interface"), []))
+    peer = dict(next((items for section, items in conf.sections if section == "Peer"), []))
+    opts = tuple(Opt(k, v) for k, v in iface.items() if k not in ("Address", "PrivateKey", "ListenPort", "MTU", "DNS", "Table"))
+    try:
+        return Probe(str(iface["Address"]).split("/", 1)[0], iface["PrivateKey"], opts, peer["PublicKey"],
+                     peer.get("PresharedKey") or None, str(peer["AllowedIPs"]).split("/", 1)[0], peer["Endpoint"])
+    except KeyError as e:
+        raise QuoError(f"конфиг зонда без {e.args[0]}") from None
+
+
+def up(name: str, conf_text: str, port: int = 0) -> str:
+    """Интерфейс зонда поднят или обновлён — у core (`zone.quo_up`, конфиг параметрами).
+    `port` — порт ответчика той линии (правило output таблицы awg_quo), иначе свой."""
+    if config.GUEST:
+        raise QuoError(GUEST_REFUSED)
+    probe = probe_of(conf_text)
+    return _result(_call("зонды", lambda z: z.quo_up(_env(), str(name), probe, int(port or 0) or None)))
 
 
 def down(name: str) -> str:
-    return run("down", str(name))
+    if config.GUEST:
+        raise QuoError(GUEST_REFUSED)
+    return _result(_call("зонды", lambda z: z.quo_down(_env(), str(name))))
 
 
 def wipe() -> str:
-    return run("wipe")
+    if config.GUEST:
+        raise QuoError(GUEST_REFUSED)
+    return _result(_call("зонды", lambda z: z.quo_wipe(_env())))
 
 
 def ns_path() -> str:

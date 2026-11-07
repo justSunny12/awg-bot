@@ -96,7 +96,8 @@ from awgbot.domain.services.reserve import openproc
 print("\n".join(openproc.rsvopen_sandbox_props(sys.argv[1])))' "$ROOT")
 [ "${#PROPS[@]}" -gt 10 ] || { echo "свойств песочницы нет: ${PROPS[*]}"; exit 1; }
 printf '%s\n' "${PROPS[@]}" | grep -qx 'ProtectSystem=strict' || { echo "песочница не strict: ${PROPS[*]}"; exit 1; }
-LAB_PROPS=(-p ProtectHome=tmpfs -p "BindReadOnlyPaths=$HOME_/venv")       # venv стенда — в домашнем каталоге
+LAB_PROPS=(-p ProtectHome=tmpfs -p "BindReadOnlyPaths=$HOME_/venv"       # venv стенда — в домашнем каталоге
+    -p "ReadWritePaths=-/etc/systemd -/run/netns")                           # core в процессе открытия сам ведёт зону
 # хранилище, клон и юниты гостя процесс открытия просит у core: на хосте — сокет core (класс `open`),
 # на стенде core живёт в процессе — модуль запускается обёрткой стенда (tests/lab/rsvopen_lab.py)
 OPEN=(--setenv=PYTHONPATH="$ROOT" "$PY" -m tests.lab.rsvopen_lab)

@@ -95,9 +95,10 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     jobs = Jobs()
     agent_open = frozenset({"agent", "open"})
     out.add("job", job_api.Api, JobReads(jobs), clients={"job.wait": agent_open})
-    # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону
-    out.add("zone", zone_api.Api, Zone(host, jobs, scripts=scripts, links_dir=links_dir),
-            clients={"zone.store_mount": agent_open, "zone.take": agent_open, "zone.guest_start": agent_open})
+    # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону (гостя запускает сам `--take`)
+    out.add("zone", zone_api.Api, Zone(host, jobs, scripts=scripts, links_dir=links_dir,
+                                        state=state if state is not None else desired.root.parent),
+            clients={"zone.store_mount": agent_open, "zone.take": agent_open})
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 
@@ -119,10 +120,11 @@ def _each(*steps: Callable[[], None]) -> Callable[[], None]:
 
 
 # Юниты, чьим процессам на сокете core делать нечего, хотя пользователь у них тот же,
-# что у агента: гостевой экземпляр резерва (бот второй стороны в зоне, его резолвер) и
-# процесс открытия резерва. Они обрабатывают данные второй стороны пары и заперты в
-# песочнице без прав на сеть хоста; команды core над хостом сняли бы эту границу.
-# Каталог сокета им закрыт и самим юнитом — здесь второй рубеж.
+# что у агента: гостевой экземпляр резерва (бот второй стороны в зоне, его резолвер).
+# Он обрабатывает данные второй стороны пары и заперт в песочнице без прав на сеть
+# хоста; команды core над хостом сняли бы эту границу. Каталог сокета ему закрыт и
+# самим юнитом — здесь второй рубеж. Процесс открытия резерва — не чужой: он класс
+# `open` с ровно теми командами, которыми поднимают зону (хранилище, клон).
 FOREIGN_UNITS: Final = ("awg-bot-guest",)
 OPEN_UNITS: Final = ("awg-bot-rsvopen",)      # процесс открытия резерва — класс `open` (по юниту; пользователь — этап 6)
 

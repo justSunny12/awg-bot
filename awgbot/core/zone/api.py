@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.job.model import Started
-from awgbot.core.zone.model import ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, Clone, KvLine, Relay, Script, Tool, ZoneNets
+from awgbot.core.zone.model import (ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, Clone, KvLine, Probe, QuoEnv, Relay, Script,
+                                    Tool, ZoneNets)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfAddr4, Max, Min, Port
+from awgbot.proto.types import Addr4, IfAddr4, IfName, Max, Min, Port
 
 
 class Api(Protocol):
@@ -94,3 +95,22 @@ class Api(Protocol):
     @read
     def guest_active(self) -> bool:
         """Жив ли юнит гостя; systemd не ответил — ложь."""
+
+    # ── зонды кворума (обе роли) ─────────────────────────────────────────────
+    @read(time="apply")
+    def quo_status(self, env: QuoEnv) -> Annotated[tuple[KvLine, ...], Max(KV)]:
+        """`--status` скрипта зондов: пространство, интерфейсы, рукопожатия — строками «ключ=значение»."""
+
+    @act(time="script")
+    def quo_up(self, env: QuoEnv, name: IfName, probe: Probe, port: Port | None) -> Script:
+        """Интерфейс зонда `name` поднят или обновлён (`--up`): конфиг собирает core
+        из `probe` и отдаёт скрипту временным файлом своего каталога; `port` — порт
+        ответчика той линии (правило выхода таблицы зондов), нет — порт из `env`."""
+
+    @act(time="script")
+    def quo_down(self, env: QuoEnv, name: IfName) -> Script:
+        """Интерфейс зонда — снять (`--down`)."""
+
+    @act(time="script")
+    def quo_wipe(self, env: QuoEnv) -> Script:
+        """Все зонды и пространство — прочь (`--wipe`)."""

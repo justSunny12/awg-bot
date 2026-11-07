@@ -96,7 +96,8 @@ def test_the_unit_is_sandboxed_strictly_with_optional_writable_paths(host):
     p = _props(host.spawn.popen[0]["cmd"])
     assert p["ProtectSystem"] == ["strict"], p.get("ProtectSystem")
     rw = p["ReadWritePaths"][0].split()
-    want = [f"-{rsvzone.RUN_DIR}", f"-{rsvzone.VAR_DIR}", f"-{rsvzone.STATE_DIR}", "-/etc/systemd", "-/run/netns"]
+    # юниты гостя и пространство ставит core по `zone.take`: /etc/systemd и /run/netns процессу открытия не нужны
+    want = [f"-{rsvzone.RUN_DIR}", f"-{rsvzone.VAR_DIR}", f"-{rsvzone.STATE_DIR}"]
     assert rw == want, f"пути записи юнита: {rw}"
     assert all(x.startswith("-") for x in rw), "путь без «-», которого нет, — юнит падает кодом 226"
     data = str(config.DATA_DIR)

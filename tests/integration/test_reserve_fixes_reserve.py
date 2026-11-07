@@ -85,7 +85,9 @@ def test_the_open_process_runs_without_the_reserves_token_and_cannot_read_its_ba
     for prop in ("ProtectHome=yes", "ProtectSystem=strict", "NoNewPrivileges=yes"):
         assert prop in run["cmd"], f"нет {prop}"
     rw = [c for c in run["cmd"] if c.startswith("ReadWritePaths=")]
-    assert rw and "-/etc/systemd" in rw[0].split("=", 1)[1].split(), "скрипт зоны не запишет юниты гостя"
+    paths = rw[0].split("=", 1)[1].split() if rw else []
+    assert f"-{rsvzone.RUN_DIR}" in paths, "процесс открытия не заполнит хранилище гостя"
+    assert "-/etc/systemd" not in paths and "-/run/netns" not in paths, "юниты и пространства пишет core, не процесс открытия"
     # каталог данных резерва закрыт временной ФС целиком (база, её WAL, стороны линков, копии);
     # видны только пакет и журнал второй стороны (на чтение)
     data = str(config.DATA_DIR)

@@ -50,6 +50,30 @@ class Clone:
     peers: Annotated[tuple[ClonePeer, ...], Max(PEERS)]
 
 
+QuoRole = Literal["server", "gateway"]   # чья сторона зондов: каталог конфигов у роли свой, его знает core
+
+
+@dataclass(frozen=True)
+class QuoEnv:
+    """Сторона зондов кворума и порт своего ответчика. Пространство и каталог
+    конфигов — константы core по роли (агент путей не называет: запись в
+    произвольный каталог ему не положена)."""
+    role: QuoRole
+    port: Port
+
+
+@dataclass(frozen=True)
+class Probe:
+    """Интерфейс зонда кворума — параметрами: своя сторона и ответчик второй."""
+    addr: Addr4                                    # свой адрес /32
+    priv: WgKey
+    opts: Annotated[tuple[Opt, ...], Max(16)]      # параметры протокола, как у сервера AWG второй стороны
+    peer_pub: WgKey
+    psk: WgKey | None
+    allowed: Addr4                                 # адрес ответчика /32
+    endpoint: Annotated[str, Max(64)]              # `хост:порт` второй стороны; форму проверяет core
+
+
 @dataclass(frozen=True)
 class KvLine:
     key: Annotated[str, Max(32)]
@@ -57,4 +81,4 @@ class KvLine:
 
 
 __all__ = ["PEERS", "EXTRAS", "ADDRS", "KV", "STORE_MB_MAX", "MEM_MB_MAX", "Tool", "Relay", "ZoneNets", "ClonePeer",
-           "Clone", "KvLine", "Script", "Opt"]
+           "Clone", "QuoEnv", "QuoRole", "Probe", "KvLine", "Script", "Opt"]
