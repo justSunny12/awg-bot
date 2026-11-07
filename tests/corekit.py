@@ -20,7 +20,8 @@
 за подставным хостом, `RouteKernel` — таблица транзита nft и прежняя обвязка
 транзита (ipset, mangle iptables), `GuardKernel` — таблица файервола хоста,
 `DnsKernel` — таблица перехвата DNS и её
-генератор, `LanmapKernel` — таблица адресов в туннеле, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
+генератор, `LanmapKernel` — таблица адресов в туннеле, `HostFacts` — сборка
+резолвера, юниты и пинг для самопроверки транзита, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
 программы `awg` и `awg-quick`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
@@ -619,6 +620,8 @@ class RouteKernel:
         self.ip_rules: list[dict] = []               # политика: правила как у `ip -j rule`
         self.ip_routes: dict[int, list[dict]] = {}   # таблица → маршруты как у `ip -j route`
         self.links: set[str] = set(self.LINKS)       # линки, которые есть: маршрут в иной ядро не примет
+        self.subnet_routes: dict[str, list[dict]] = {}   # подсеть → её маршруты в main, как у `ip -j route show <подсеть>`
+        self.addrs: dict[str, list[str]] = {}        # интерфейс → адреса IPv4 с префиксом, как у `ip -j -4 addr show dev`
         self._pref = 32000
         if host is not None:
             self.wire(host)
@@ -636,7 +639,10 @@ class RouteKernel:
     # ── политика маршрутизации: `ip rule`, `ip route` ────────────────────────
     # Правила — словари, как их печатает `ip -j rule` (`priority`, `src`, `fwmark`,
     # `iif`, `table` строкой); маршруты — по таблицам, словари как у `ip -j route`.
-    # Линки — `links`: маршрут в отсутствующий линк ядро не принимает.
+    # Линки — `links`: маршрут в отсутствующий линк ядро не принимает. Факты
+    # самопроверки и зондов: `ip link show <линк>` (линк из `links` или `addrs`),
+    # `ip -j route show <подсеть>` без таблицы — маршруты подсети из
+    # `subnet_routes`, `ip -j -4 addr show dev <линк>` — адреса из `addrs`.
     LINKS = ("awggw1", "awggw2", "awgpair", "awglink")
 
     def ip(self, argv, stdin):
@@ -662,6 +668,21 @@ class RouteKernel:
                     self.ip_rules.remove(have)
                     return Done(0, "", "")
             return Done(2, "", "RTNETLINK answers: No such file or directory")
+        if a[:2] == ["route", "show"] and "table" not in a:
+            # маршрут подсети в main: явных нет — пустой список, как у настоящего
+            return Done(0, json.dumps(self.subnet_routes.get(a[2], [])), "")
+        if a[:2] == ["link", "show"]:
+            dev = a[2]
+            if dev not in self.links and dev not in self.addrs:
+                return Done(1, "", f'Device "{dev}" does not exist.')
+            return Done(0, f"7: {dev}: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420 qdisc noqueue state UNKNOWN\n", "")
+        if a[:4] == ["-4", "addr", "show", "dev"]:
+            dev = a[4]
+            if dev not in self.links and dev not in self.addrs:
+                return Done(1, "", f'Device "{dev}" does not exist.')
+            info = [{"family": "inet", "local": c.split("/")[0], "prefixlen": int(c.split("/")[1]), "scope": "global"}
+                    for c in self.addrs.get(dev, [])]
+            return Done(0, json.dumps([{"ifindex": 7, "ifname": dev, "addr_info": info}]), "")
         if a[:2] == ["route", "show"]:
             t = int(a[a.index("table") + 1])
             if t not in self.ip_routes:                   # таблицы, куда ничего не клали, для ядра нет
@@ -1009,6 +1030,54 @@ def legacy_clamp(link):
     return f"-A FORWARD -o {link} {LEGACY_CLAMP}"
 
 
+# ── факты хоста для самопроверки транзита и пинга ────────────────────────────
+# `dnsmasq --version` сборки с наборами nftables (так её печатает Debian 13)
+DNSMASQ_NFTSET = ("Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley\n"
+                  "Compile time options: IPv6 GNU-getopt DBus no-UBus i18n IDN2 DHCP DHCPv6 no-Lua TFTP "
+                  "conntrack ipset nftset auth cryptohash DNSSEC loop-detect inotify dumpfile\n")
+
+
+class HostFacts:
+    """Ответы хоста на вопросы самопроверки транзита и пинга, которые не про
+    таблицы: сборка резолвера, юниты служб, ICMP до адреса.
+
+    `dnsmasq` — что печатает `dnsmasq --version` (None — программы нет:
+    `unavailable`, как у настоящего хоста); `units` — юниты, которые знает
+    `systemctl list-unit-files` (строка вывода, как у настоящего: имя и
+    состояние); `rtt` — адрес → времена ответов в мс по порядку запросов
+    (адреса нет — все запросы потеряны: код 1 и ни одной строки `time=`)."""
+
+    def __init__(self, host=None, *, dnsmasq: str | None = DNSMASQ_NFTSET, units=("dnsmasq.service",)):
+        self.dnsmasq = dnsmasq
+        self.units: set[str] = set(units)
+        self.rtt: dict[str, list[float]] = {}
+        if host is not None:
+            self.wire(host)
+
+    def wire(self, host):
+        host.on(("dnsmasq", "--version"), self._version)
+        host.on(("systemctl", "list-unit-files"), self._units)
+        host.on(("ping",), self._ping)
+        return self
+
+    def _version(self, argv, stdin):
+        if self.dnsmasq is None:
+            raise ApiError("unavailable", {"cmd": "dnsmasq"})
+        return Done(0, self.dnsmasq, "")
+
+    def _units(self, argv, stdin):
+        asked = [a for a in argv[2:] if not a.startswith("-")]
+        rows = [f"{u} enabled enabled" for u in sorted(self.units) if not asked or u in asked]
+        return Done(0, "UNIT FILE STATE PRESET\n" + "".join(r + "\n" for r in rows)
+                    + f"\n{len(rows)} unit files listed.\n", "")
+
+    def _ping(self, argv, stdin):
+        addr = argv[-1]
+        times = self.rtt.get(addr, [])
+        lines = [f"64 bytes from {addr}: icmp_seq={i + 1} ttl=64 time={t} ms\n" for i, t in enumerate(times)]
+        return Done(0 if times else 1, f"PING {addr} ({addr}) 56(84) bytes of data.\n" + "".join(lines), "")
+
+
 # ── интерфейсы AWG за подставным хостом ──────────────────────────────────────
 # директивы awg-quick в [Interface]: `awg-quick strip` их убирает, `awg syncconf` их не знает
 QUICK_KEYS = ("Address", "DNS", "MTU", "Table", "PreUp", "PostUp", "PreDown", "PostDown", "SaveConfig")
@@ -1026,7 +1095,10 @@ class Awg:
       awg-quick на вводе — код 1 «Line unrecognized», как у настоящего;
     - `awg show <имя> dump` печатает строку интерфейса и пиров ядра (у пира из
       `live` — полная строка с рукопожатием и счётчиками, иначе краткая);
-    - `awg-quick down/up <путь>` снимают и поднимают интерфейс из файла.
+    - `awg-quick down/up <путь>` снимают и поднимают интерфейс из файла;
+    - `awg set <имя> peer <ключ> allowed-ips <a,b>` ставит пиру разрешённые адреса в
+      ядре, не в конфиге (пустая строка — снять все; пира не было — заводится, как у
+      настоящего); интерфейса нет — код 1.
     `synced` — что ушло в `syncconf` (имя, ввод), по порядку.
 
         awg = Awg(host, awg_dir="/etc/amnezia/amneziawg")
@@ -1044,6 +1116,7 @@ class Awg:
         host.on(("awg-quick", "strip"), self._strip)
         host.on(("awg", "syncconf"), self._syncconf)
         host.on(("awg", "show"), self._show)
+        host.on(("awg", "set"), self._set)
         host.on(("awg-quick", "down"), self._down)
         host.on(("awg-quick", "up"), self._up)
 
@@ -1123,6 +1196,15 @@ class Awg:
             else:
                 lines.append("\t".join([pub, "(none)", "(none)", nets, "off"]))
         return Done(0, "\n".join(lines) + "\n", "")
+
+    def _set(self, argv, stdin):
+        assert len(argv) == 7 and argv[3] == "peer" and argv[5] == "allowed-ips", \
+            f"подставное ядро не знает такой формы awg set: {argv}"
+        iface, pub, nets = argv[2], argv[4], argv[6]
+        if iface not in self.kernel:
+            return Done(1, "", "Unable to modify interface: No such device")
+        self.kernel[iface][pub] = [n for n in nets.split(",") if n]
+        return Done(0, "", "")
 
     def _iface_of(self, path):
         return path.rsplit("/", 1)[-1].removesuffix(".conf")
@@ -1216,7 +1298,8 @@ class LocalCore:
     транзита `route` (`RouteKernel`), таблицей файервола хоста `guard`
     (`GuardKernel`; из коробки её нет) и таблицей перехвата DNS `dns`
     (`DnsKernel`, генератор — в каталоге `SCRIPTS`; обвязка маршрутизации из
-    коробки не закреплена — `dns.deploy()`); клиент класса `agent`,
+    коробки не закреплена — `dns.deploy()`), фактами хоста `facts`
+    (`HostFacts`: резолвер, его юнит, пинг); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
 
     Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
@@ -1232,6 +1315,7 @@ class LocalCore:
         self.route = RouteKernel(self.host, other=self.kernel.nft_load)   # таблица транзита и её прежняя обвязка
         self.host.on(NFT_LOAD, self._load)         # `nft -f -`: таблица файервола — своему ядру, прочее — как было
         self.dns = DnsKernel(self.host)            # таблица перехвата DNS: из коробки нет ни её, ни обвязки
+        self.facts = HostFacts(self.host)          # резолвер со сборкой nftset и его юнит, пинг без ответов
         self.calls = []
         self._root = root
         self._awg = None

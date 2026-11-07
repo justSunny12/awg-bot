@@ -34,7 +34,9 @@ PKG = Path(backend.__file__).parent
 # значения по имени параметра — для вызова каждой найденной функции
 EXAMPLES = {"name": "rt_src", "kind": sets.OWNED, "members": ["10.8.1.5"], "current": None, "exists": False,
             "only": None, "pairs": [("rt_src", "vpn_base")], "on": True, "iface": "", "active_iface": "",
-            "slots": (), "force": True, "lists": [("vpn_base", ["ozon.ru"])], "slot_id": 1, "peer4": "10.9.0.2"}
+            "slots": (), "force": True, "lists": [("vpn_base", ["ozon.ru"])], "slot_id": 1, "peer4": "10.9.0.2",
+            "target": ["77.88.8.8", "8.8.8.8"], "port": 53, "attempts": 1, "timeout": 1.0, "mark": 0x4,
+            "pub": "DUMMY-PEER-PUB=", "count": 1}
 
 
 def _sources():
@@ -101,7 +103,13 @@ def test_in_guest_mode_no_function_of_the_layer_takes_the_core_client(monkeypatc
     zone = Zone(monkeypatch)
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
     asked = []
-    monkeypatch.setattr(coreclient, "route", lambda: asked.append("route") or pytest.fail("гость взял клиента core"))
+    for client in ("route", "iface"):
+        monkeypatch.setattr(coreclient, client,
+                            lambda client=client: asked.append(client) or pytest.fail("гость взял клиента core"))
+    # зонд гостя идёт в его процессе: сокет подменён, наружу не уходит ничего
+    from awgbot.core.route import probe as core_probe
+    probed = []
+    monkeypatch.setattr(core_probe, "tcp_probe", lambda h, p, t, m: probed.append((h, p, m)) and None)
     routing.ensure_set("vpn_base", sets.LEARNED)
     # конфиг резолвера гостя — файл зоны и рестарт его резолвера: здесь только журнал записи
     from awgbot.infra.routing import feeds
@@ -125,3 +133,4 @@ def test_in_guest_mode_no_function_of_the_layer_takes_the_core_client(monkeypatc
     assert {"ensure_set", "replace_members", "rebuild_chain", "set_marking_enabled", "destroy_set",
             "put_domain_lists"} <= set(called)
     assert len(written) == 1 and "nftset=/ozon.ru/" in written[0], f"списки гостя не дошли до файла зоны: {written}"
+    assert "probe_gateway" in called and ("77.88.8.8", 53, 4) in probed, f"зонд гостя не прошёл в его процессе: {probed}"

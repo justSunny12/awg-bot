@@ -9,6 +9,7 @@ from awgbot.proto.types import Max, Net4, Port, WgKey
 PEER_NETS = 16                           # разрешённых адресов у одного пира
 OPT_VALUE = 8192                         # знаков в значении параметра протокола (`I1` — длинная строка байтов)
 LINE_VALUE = 1024                        # знаков в значении строки `Address` или `AllowedIPs`, отдаваемой как записана
+ALLOWED_LIVE = 16                        # сетей в `AllowedIPs` пира, которые ставятся в ядро одной командой
 
 
 @dataclass(frozen=True)

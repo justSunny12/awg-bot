@@ -14,24 +14,20 @@ import types
 
 from awgbot.common import config
 from awgbot.infra.routing import backend, base
-from tests.corekit import NFT_LOAD, ROUTE_LIST, FakeHost, RouteKernel
-
-
-# `dnsmasq --version` сборки с наборами nftables (так её печатает Debian 13)
-DNSMASQ_NFTSET = ("Dnsmasq version 2.90  Copyright (c) 2000-2024 Simon Kelley\n"
-                  "Compile time options: IPv6 GNU-getopt DBus no-UBus i18n IDN2 DHCP DHCPv6 no-Lua TFTP "
-                  "conntrack ipset nftset auth cryptohash DNSSEC loop-detect inotify dumpfile\n")
+from tests.corekit import DNSMASQ_NFTSET, NFT_LOAD, ROUTE_LIST, FakeHost, HostFacts, RouteKernel
 
 
 class Zone:
     """Ядро зоны и журнал запусков. `missing` — программы, которых в зоне нет
     (запуск — `FileNotFoundError`, как у `subprocess.run`); `slow` — программы,
     которые не уложились в срок. `dnsmasq` — что печатает `dnsmasq --version`
-    (резолвер — программа бота, а не core: подставному хосту core её не отдать)."""
+    (у гостя резолвер — программа зоны, её запускает сам процесс); юниты и
+    пинг зоны — `facts` (`HostFacts` того же хоста)."""
 
     def __init__(self, monkeypatch, *, guest: bool = True):
         self.host = FakeHost()
         self.kernel = RouteKernel(self.host)
+        self.facts = HostFacts(self.host)
         self.missing: set[str] = set()
         self.slow: set[str] = set()
         self.runs: list[tuple[tuple[str, ...], bytes | None]] = []

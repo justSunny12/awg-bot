@@ -1,22 +1,20 @@
-"""probes.py — живость линка: адрес и состояние пира, зонды, пинг, возраст рукопожатия."""
-
+"""probes.py — живость линка до шлюза: адрес и состояние пира, зонды, пинг,
+возраст рукопожатия. Факты — у исполнителя (`backend.get()`: core на хосте,
+сам процесс в зоне у гостя): зонд с меткой и пинг требуют прав, адреса и пиры
+интерфейса — чтения ядра; выводы (жив ли шлюз, где чинить) — здесь.
+"""
 from __future__ import annotations
 
 import ipaddress
-import socket
 import time
 from typing import Optional
 
 from awgbot.common import config
-from awgbot.infra import awg
+from awgbot.core.route.model import PROBE_TARGETS
 
-from . import base
+from . import backend, base
 
-_PROBE_SET = "awgbot_rt_probe"
-
-# Задержка последнего удавшегося коннекта — ПО МЕТКЕ: зонд фичи (0x1) и зонды
-# слотов (1<<slot) ходят разными путями, и одна переменная на всех показывала
-# бы задержку не того шлюза.
+# задержка последнего удавшегося зонда по метке — для диагностики
 _last_probe_ms: dict[int, Optional[int]] = {}
 
 
@@ -26,16 +24,14 @@ _last_probe_ms: dict[int, Optional[int]] = {}
 
 def link_peer_address(iface: str = "") -> Optional[str]:
     """Адрес шлюза в линке. Линк — /30, адресов ровно два, наш известен из
-    `ip addr`, значит второй вычисляется однозначно. Спрашивать конфиг не нужно:
+    ядра, значит второй вычисляется однозначно. Спрашивать конфиг не нужно:
     ядро — более достоверный источник, чем файл, который могли и не применить.
     """
-    proc = base._host(["ip", "-4", "-o", "addr", "show", "dev",
-                  iface or base._active_if()], check=False, timeout=base._PROBE_TIMEOUT)
-    if proc.returncode != 0:
+    try:
+        addrs = backend.get().live_addrs(iface or base._active_if())
+    except base.RoutingError:
         return None
-    for tok in proc.stdout.decode(errors="replace").split():
-        if "/" not in tok or tok.count(".") != 3:
-            continue
+    for tok in addrs:
         try:
             net = ipaddress.ip_interface(tok)
         except ValueError:
@@ -55,31 +51,30 @@ PROBE_NO_PATH = "path"   # шлюз отвечает, но наружу чере
 PROBE_DOWN = "down"      # шлюз не отвечает вовсе
 
 
-def _tcp_probe(host: str, port: int, timeout: float, mark: Optional[int] = None) -> bool:
+def _tcp_probe(targets: list, port: int, timeout: float, mark: Optional[int] = None) -> bool:
     """TCP-коннект С МЕТКОЙ фичи — то есть ровно тем путём, которым ходит
-    трафик пользователей: ip rule по метке → таблица фичи → линк → шлюз → его NAT.
+    трафик пользователей: правило по метке → таблица фичи → линк → шлюз → его NAT.
 
     Именно TCP, а не ICMP. Предыдущая версия пинговала, и зонд падал на том,
     чего от шлюза никто не требовал: наружу пинг уходил по main-таблице (где
     маршрута в шлюз нет — он лежит в таблице фичи), а до самого шлюза не
     доходил, потому что INPUT на нём ICMP не разрешает. Проверялся путь,
     который никогда не был настроен, а настоящий — не проверялся вовсе.
+    Все цели разом, первый успех — ответ (исполнитель).
     """
     mark = config.ROUTING_FWMARK if mark is None else int(mark)
-    so_mark = getattr(socket, "SO_MARK", 36)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    started = time.monotonic()
-    try:
-        sock.setsockopt(socket.SOL_SOCKET, so_mark, mark)
-        sock.settimeout(timeout)
-        sock.connect((host, port))
-        _last_probe_ms[mark] = int((time.monotonic() - started) * 1000)
-        return True
-    except OSError:
-        _last_probe_ms[mark] = None
-        return False
-    finally:
-        sock.close()
+    pairs = [(str(h), int(port)) for h in targets]
+    ok, ms = False, None
+    for i in range(0, len(pairs), PROBE_TARGETS):           # целей больше договора — пачками, первый успех — ответ
+        try:
+            ok, ms = backend.get().probe(pairs[i:i + PROBE_TARGETS], max(1, int(round(timeout))), mark)
+        except base.RoutingError as e:
+            base.log.warning("routing: зонд наружу не выполнен: %s", e)
+            ok, ms = False, None
+        if ok:
+            break
+    _last_probe_ms[mark] = ms if ok else None
+    return ok
 
 
 def last_probe_latency_ms(mark: Optional[int] = None) -> Optional[int]:
@@ -94,28 +89,20 @@ def ping_peer(iface: str = "", count: int = 3, timeout: float = 2.0) -> Optional
     """«Пинг до шлюза»: ICMP с ВПС на адрес шлюза в линке, медиана RTT в мс.
     Файервол шлюза пускает ICMP с ВПС по линку. None — не отвечает или
     линка нет. Локальная команда, наружу с адреса шлюза ничего не уходит."""
-    import re as _re
     peer = link_peer_address(iface)
     if not peer:
         return None
-    proc = base._host(["ping", "-c", str(count), "-i", "0.3", "-W", str(int(timeout)), peer],
-                 check=False, timeout=int(count * (timeout + 0.5)) + 3)
-    if proc.returncode != 0 and b"time=" not in proc.stdout:
+    try:
+        return backend.get().ping(peer, int(count), max(1, int(timeout)))
+    except base.RoutingError:
         return None
-    vals = sorted(float(m) for m in _re.findall(r"time=([\d.]+) ms",
-                                                 proc.stdout.decode(errors="replace")))
-    return int(round(vals[len(vals) // 2])) if vals else None
 
 
 def link_peer_endpoint(iface: str = "") -> Optional[str]:
     """Внешний адрес шлюза — из эндпоинта пира линка: ВПС видит его с каждым
     хендшейком, спрашивать сторонние сервисы «мой IP» с адреса шлюза
     незачем. None — пира нет или хендшейка ещё не было."""
-    proc = base._host(["awg", "show", iface or base._active_if(), "dump"], check=False,
-                 timeout=base._PROBE_TIMEOUT)
-    if proc.returncode != 0:
-        return None
-    for p_ in awg.parse_dump(proc.stdout.decode(errors="replace")):
+    for p_ in _peers(iface):
         ep = p_.get("endpoint")
         if ep:
             host = ep.rsplit(":", 1)[0].strip("[]")
@@ -134,14 +121,24 @@ def probe_source(iface: str = "") -> Optional[str]:
     немаршрутизируемым адресом. Снаружи это неотличимо от «у шлюза нет
     интернета», поэтому адрес называем прямо.
     """
-    proc = base._host(["ip", "-4", "-o", "addr", "show", "dev",
-                  iface or base._active_if()], check=False, timeout=base._PROBE_TIMEOUT)
-    if proc.returncode != 0:
+    try:
+        addrs = backend.get().live_addrs(iface or base._active_if())
+    except base.RoutingError:
         return None
-    for tok in proc.stdout.decode(errors="replace").split():
-        if "/" in tok and tok.count(".") == 3:
-            return tok.split("/")[0]
-    return None
+    return addrs[0].split("/")[0] if addrs else None
+
+
+def _peers(iface: str = "") -> list:
+    """Пиры линка со слов ядра; интерфейс не отвечает (линк опущен) — пусто. Нет
+    инструмента или исполнителя (`RoutingUnavailable`) — отказ ХОСТА, не молчание
+    шлюза: наверх, иначе бот переложил бы трафик на резерв, до которого тем же
+    инструментом не дотянуться."""
+    try:
+        return backend.get().peers(iface or base._active_if())
+    except base.RoutingUnavailable:
+        raise
+    except base.RoutingError:
+        return []
 
 
 def probe_gateway(target, port: int = 53, attempts: int = 2,
@@ -172,34 +169,13 @@ def probe_gateway(target, port: int = 53, attempts: int = 2,
     # наружу есть, — а это ровно то, что мы и хотим знать.
     targets = [target] if isinstance(target, str) else list(target)
     for _ in range(max(1, attempts)):
-        if _any_reachable(targets, port, timeout, mark):
+        if _tcp_probe(targets, port, timeout, mark):
             return PROBE_OK
     # Наружу не прошли. Различаем, где чинить, по состоянию туннеля — здесь это
     # уместно: решение о живости уже принято выше, хендшейк лишь уточняет адрес
     # ремонта. Свежий хендшейк ⇒ туннель жив, значит дело за шлюзом.
     age = link_handshake_age(iface)
     return PROBE_NO_PATH if (age is not None and age <= 180) else PROBE_DOWN
-
-
-def _any_reachable(targets: list, port: int, timeout: float,
-                   mark: Optional[int] = None) -> bool:
-    """Одна попытка по всем целям РАЗОМ: цели независимы, а последовательный
-    обход в худшем случае держал рабочий поток 2 × N × 4 с. Первый успех —
-    ответ, остальные коннекты дотикают свой таймаут в фоне."""
-    if len(targets) == 1:
-        return _tcp_probe(targets[0], port, timeout, mark)
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    # без `with`: выход из контекста ждёт ВСЕ потоки, а нам нужен первый успех —
-    # остальные коннекты дотикают свой таймаут в фоне
-    pool = ThreadPoolExecutor(max_workers=len(targets))
-    try:
-        futs = [pool.submit(_tcp_probe, h, port, timeout, mark) for h in targets]
-        for f in as_completed(futs):
-            if f.result():
-                return True
-        return False
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def link_peer_state(iface: str = "") -> Optional[dict]:
@@ -214,16 +190,11 @@ def link_peer_state(iface: str = "") -> Optional[dict]:
     ВПС → линк → шлюз → интернет → обратно уже доказан — без единого пакета
     наружу. Линк живёт на ХОСТЕ, поэтому и awg спрашиваем на хосте.
 
-    Таймаут пробы, а не дефолтные 20 с: это чтение идёт КАЖДЫМ тактом живости
-    на каждый слот, и подвисший netlink (перезапуск awg-quick под нагрузкой)
-    держал бы поток пула до двадцати секунд, съедая следующий такт целиком —
-    задание с max_instances=1.
+    Чтение идёт КАЖДЫМ тактом живости на каждый слот — у исполнителя короткий
+    срок на него: подвисший netlink (перезапуск awg-quick под нагрузкой) не
+    должен съедать следующий такт целиком (задание с max_instances=1).
     """
-    proc = base._host(["awg", "show", iface or base._active_if(), "dump"], check=False,
-                 timeout=base._PROBE_TIMEOUT)
-    if proc.returncode != 0:
-        return None
-    peers = awg.parse_dump(proc.stdout.decode(errors="replace"))
+    peers = _peers(iface)
     if not peers:
         return None
     stamps = [p["last_handshake"] for p in peers if p.get("last_handshake")]

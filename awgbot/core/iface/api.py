@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.iface.model import LINE_VALUE, ConfPeer, Params, Peer, PeerState
+from awgbot.core.iface.model import ALLOWED_LIVE, LINE_VALUE, ConfPeer, Params, Peer, PeerState
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import IfAddr4, IfName, Max, WgKey
+from awgbot.proto.types import IfAddr4, IfName, Max, Net4, WgKey
 
 
 class Api(Protocol):
@@ -32,6 +32,11 @@ class Api(Protocol):
     def addrs(self, iface: IfName) -> tuple[Annotated[str, Max(LINE_VALUE)], ...]:
         """Строки `Address` конфига интерфейса как записаны: значение каждой."""
 
+    @read
+    def live_addrs(self, iface: IfName) -> tuple[IfAddr4, ...]:
+        """Адреса IPv4 интерфейса со слов ядра (с длиной префикса); интерфейса
+        нет — пусто. Ядро — источник вернее конфига, который могли не применить."""
+
     @act
     def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
         """Второй адрес интерфейса: строкой в конфиг (после первой `Address`) и на
@@ -48,6 +53,15 @@ class Api(Protocol):
         таким ключом уже записан — конфиг не трогается (`false`). Ядро не
         приняло новый конфиг — прежний возвращён, отказ `failed`. Адрес пира —
         ровно один (`/32`) и из сетей адресов самого интерфейса, иначе `invalid`."""
+
+    @act
+    def peer_allowed_live(self, iface: IfName, pub: WgKey, allowed: Annotated[tuple[Net4, ...], Max(ALLOWED_LIVE)]) -> None:
+        """`AllowedIPs` пира — в ядре, не в конфиге (`awg set`): линк пары серверов
+        на время транзита расширяется до всего интернета, а в конфиге без
+        `Table = off` такой пир увёл бы маршрут по умолчанию в линк. Интерфейса
+        без своего конфига — `invalid`; программа отказала (интерфейс опущен) —
+        `failed` без ключей; ключ, которого у интерфейса не было, программа заводит
+        пиром — вызывающий передаёт ключ стоящего пира."""
 
     @act
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:

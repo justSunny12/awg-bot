@@ -30,8 +30,6 @@ offer.py; infra/routing/rfpeer.py):
 from __future__ import annotations
 
 import os
-import subprocess
-import types
 
 import pytest
 
@@ -41,7 +39,6 @@ from awgbot.domain.notices import reserve as rn
 from awgbot.domain.services.reserve.rfpeer.offer import why_words
 from awgbot.infra import rfacct
 from awgbot.infra.nftguard import collect
-from awgbot.infra.routing import base
 from awgbot.infra.routing import rfpeer as rfp
 from awgbot.util import timeutil
 
@@ -201,19 +198,17 @@ def test_a_recreated_pair_interface_with_an_own_active_slot_leaves_the_route(rf,
 
 @pytest.fixture()
 def counted(rf, monkeypatch):
-    """Счёт вызовов `awg show awgpair …` поверх модели ядра."""
-    seen: list[list[str]] = []
-
-    def run(args, **kw):
-        seen.append(list(args))
-        return rf.k.run(args, **kw)
-    monkeypatch.setattr(base, "subprocess", types.SimpleNamespace(
-        run=run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
+    """Счёт чтений пира линка пары по смыслу: `AllowedIPs` (`rfp.allowed_ips`)
+    и рукопожатие (`rfp.handshake_age`) — оба поверх модели ядра у исполнителя."""
+    seen: list[str] = []
+    for name in ("allowed_ips", "handshake_age"):
+        real = getattr(rfp, name)
+        monkeypatch.setattr(rfp, name, lambda *a, _real=real, _name=name, **kw: seen.append(_name) or _real(*a, **kw))
     return seen
 
 
 def _shows(seen, what: str) -> int:
-    return sum(1 for a in seen if a[:4] == ["awg", "show", "awgpair", what])
+    return seen.count({"allowed-ips": "allowed_ips", "latest-handshakes": "handshake_age"}[what])
 
 
 def test_a_steady_peer_slot_reads_allowed_ips_only_every_tenth_tick(rf, counted):

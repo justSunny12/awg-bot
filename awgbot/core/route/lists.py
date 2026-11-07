@@ -125,6 +125,11 @@ class Lists:
         self._unit: Final = unit
         self._lock: Final = threading.Lock()
 
+    @property
+    def unit(self) -> str:
+        """Служба резолвера — её имя нужно и фактам обвязки."""
+        return self._unit
+
     # ── команда ──────────────────────────────────────────────────────────────
     def put(self, lists: tuple[DomainList, ...]) -> bool:
         body = body_of(lists)

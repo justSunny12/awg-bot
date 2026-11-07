@@ -405,42 +405,54 @@ def test_the_executor_follows_the_guest_mode(monkeypatch):
 
 
 # ── самопроверка: инструменты и ответ исполнителя таблицы ────────────────────
+# Факты о хосте (`ip`, резолвер и его сборка) самопроверка берёт одним
+# снимком у исполнителя: на хосте — у core (`route.facts`, подставной хост
+# `core_inproc`: `ip` — у ядра транзита, резолвер и юниты — `facts`), у гостя —
+# сам в зоне.
+def _check_tools():
+    from awgbot.infra.routing import selfcheck
+    selfcheck._check_host_tools(backend.get().facts(LINK, []))
+
+
 @pytest.fixture
-def tools(core, monkeypatch):
-    """Хост: `ip` — подставной (через настоящий `_host`), таблица — у core."""
-    return Zone(monkeypatch, guest=False)
+def tools(core):
+    return core
 
 
 def test_self_check_tools_pass_without_the_table(tools):
     """Таблицы транзита ещё нет — это годится: её поставит первая сверка.
     Счесть отсутствие отказом — взаимоблокировка: фича «недоступна», сверка не
     идёт, таблица не появится никогда."""
-    from awgbot.infra.routing import selfcheck
-    selfcheck._check_host_tools()
+    _check_tools()
 
 
 def test_self_check_tools_without_ip_is_unavailable(tools):
-    from awgbot.infra.routing import selfcheck
-    tools.missing.add("ip")
-    with pytest.raises(routing.RoutingUnavailable, match="ip"):
-        selfcheck._check_host_tools()
+    tools.host.on(("ip",), ApiError("unavailable", {"cmd": "ip"}))
+    with pytest.raises(routing.RoutingUnavailable, match="ip не установлен"):
+        _check_tools()
 
 
-def test_self_check_tools_with_core_unavailable_is_unavailable(tools, core):
-    from awgbot.infra.routing import selfcheck
-    core.host.on(ROUTE_LIST, ApiError("unavailable", {"cmd": "nft"}))
+def test_self_check_tools_with_core_unavailable_is_unavailable(tools, monkeypatch):
+    """Core не отвечает — фактов нет: фича неработоспособна, а не «проверка упала»."""
+    monkeypatch.setattr(tools, "call", lambda *a, **k: (_ for _ in ()).throw(
+        RemoteError("unavailable", {"why": "socket"}, via="core")))
     with pytest.raises(routing.RoutingUnavailable):
-        selfcheck._check_host_tools()
+        _check_tools()
 
 
-def test_self_check_tools_with_a_kernel_without_nftables_is_unavailable(tools, core):
+def test_self_check_tools_with_nft_unavailable_at_core_is_unavailable(tools):
+    tools.host.on(ROUTE_LIST, ApiError("unavailable", {"cmd": "nft"}))
+    with pytest.raises(routing.RoutingUnavailable):
+        _check_tools()
+
+
+def test_self_check_tools_with_a_kernel_without_nftables_is_unavailable(tools):
     """Виртуализация уровня ОС: программа есть, таблицу ядро не принимает —
     фича неработоспособна, и сказать это надо до того, как кому-то включили
     режим, а не отказом сверки потом."""
-    from awgbot.infra.routing import selfcheck
-    core.host.on(ROUTE_LIST, Done(2, "", "netlink: Error: cache initialization failed: Protocol not supported"))
+    tools.host.on(ROUTE_LIST, Done(2, "", "netlink: Error: cache initialization failed: Protocol not supported"))
     with pytest.raises(routing.RoutingUnavailable, match="nftables недоступна"):
-        selfcheck._check_host_tools()
+        _check_tools()
 
 
 # ── гость: имена из базы второй стороны в текст правил не идут ───────────────
@@ -485,10 +497,9 @@ def test_guest_clamp_in_shape_still_goes(zone):
 
 # ── самопроверка: резолвер умеет наборы nftables ─────────────────────────────
 def test_self_check_needs_dnsmasq_on_the_host(tools):
-    from awgbot.infra.routing import selfcheck
-    tools.missing.add("dnsmasq")
+    tools.facts.dnsmasq = None
     with pytest.raises(routing.RoutingUnavailable, match="dnsmasq не установлен"):
-        selfcheck._check_host_tools()
+        _check_tools()
 
 
 @pytest.mark.parametrize("version", [
@@ -502,17 +513,52 @@ def test_self_check_refuses_a_dnsmasq_without_nftset(tools, version):
     `nftset=` отвергнет: наборы назначений останутся пустыми, режим молча не
     заработает, а прежнюю обвязку уборка при включении уже снесла бы. Сказать
     это надо самопроверкой — до того, как режим включили."""
-    from awgbot.infra.routing import selfcheck
-    tools.dnsmasq = version
+    tools.facts.dnsmasq = version
     with pytest.raises(routing.RoutingUnavailable, match="nftset"):
-        selfcheck._check_host_tools()
+        _check_tools()
 
 
-def test_self_check_asks_dnsmasq_its_build_once_per_check(tools):
+def test_self_check_takes_the_host_facts_in_one_call(tools, monkeypatch):
+    """Самопроверку зовут такт и рендер экранов: факты хоста — один вопрос
+    исполнителю, сборка резолвера в нём спрошена один раз."""
     from awgbot.infra.routing import selfcheck
-    selfcheck._check_host_tools()
-    asked = [args for args, _ in tools.runs if args[0] == "dnsmasq"]
+    monkeypatch.setattr(config, "ROUTING_ENABLED", True)
+    tools.route.subnet_routes.update({s: [{"dst": s, "dev": i}] for s, i in config.routing_client_subnets()})
+    from awgbot.infra import nftguard
+    monkeypatch.setattr(nftguard, "nat_covers", lambda subnet: True)
+    try:
+        assert selfcheck.self_check(force=True) == (True, "ок")
+    finally:
+        selfcheck.invalidate_self_check()
+    assert tools.calls.count("route.facts") == 1, tools.calls
+    asked = [c for c in tools.host.commands() if c[0] == "dnsmasq"]
     assert asked == [("dnsmasq", "--version")], asked
+
+
+def test_self_check_without_ip_on_the_host_names_ip(tools, monkeypatch):
+    """Полная самопроверка (с подсетями пользователей) на хосте без `ip`:
+    человек видит «ip не установлен на хосте» — то, что ставить, — а не
+    отказ core, по которому не понять, чего не хватает."""
+    from awgbot.infra.routing import selfcheck
+    monkeypatch.setattr(config, "ROUTING_ENABLED", True)
+    tools.host.on(("ip",), ApiError("unavailable", {"cmd": "ip"}))
+    try:
+        assert selfcheck.self_check(force=True) == (False, "ip не установлен на хосте")
+    finally:
+        selfcheck.invalidate_self_check()
+
+
+def test_guest_self_check_takes_its_facts_in_the_zone(zone, monkeypatch):
+    """Гость спрашивает факты в зоне сам: core хоста про зону не знает."""
+    from awgbot.infra.routing import selfcheck
+    selfcheck._check_host_tools(backend.get().facts(LINK, []))
+    zone.missing.add("dnsmasq")
+    with pytest.raises(routing.RoutingUnavailable, match="dnsmasq не установлен"):
+        selfcheck._check_host_tools(backend.get().facts(LINK, []))
+    zone.dnsmasq = "Dnsmasq version 2.89\nCompile time options: IPv6 no-nftset\n"
+    zone.missing.discard("dnsmasq")
+    with pytest.raises(routing.RoutingUnavailable, match="nftset"):
+        selfcheck._check_host_tools(backend.get().facts(LINK, []))
 
 
 # ── списки доменов резолвера ─────────────────────────────────────────────────

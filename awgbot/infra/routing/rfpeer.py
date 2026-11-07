@@ -86,18 +86,21 @@ def drop_rule(peer4: str) -> None:
 # ── просящий: AllowedIPs линка пары ──────────────────────────────────────────
 
 def allowed_ips(pub: str) -> list[str]:
-    res = base._host(["awg", "show", PAIR_IF, "allowed-ips"], check=False, timeout=base._PROBE_TIMEOUT)
-    for line in res.stdout.decode(errors="replace").splitlines():
-        parts = line.split()
-        if parts and parts[0] == pub:
-            return [p for p in parts[1:] if p != "(none)"]
+    """`AllowedIPs` пира линка пары со слов ядра; пира или линка нет — пусто."""
+    try:
+        peers = backend.get().peers(PAIR_IF)
+    except base.RoutingError:
+        return []
+    for p in peers:
+        if p.get("public_key") == pub:
+            return [a for a in str(p.get("allowed_ips") or "").split(",") if a and a != "(none)"]
     return []
 
 
 def allowed_ips_wide(on: bool) -> bool:
     """Расширить (`0.0.0.0/0` сверх /32 второй стороны) или сузить `AllowedIPs` пира линка пары
-    рантаймом (`awg set`), не в конфиге: там без `Table = off` маршрут по умолчанию ушёл бы в
-    линк. True — что-то менялось."""
+    в ядре (`awg set` у исполнителя), не в конфиге: там без `Table = off` маршрут по умолчанию
+    ушёл бы в линк. True — что-то менялось."""
     conf = pair_conf()
     pub, peer4 = conf.get("pub"), conf.get("peer4")
     if not pub or not peer4:
@@ -106,7 +109,7 @@ def allowed_ips_wide(on: bool) -> bool:
     have = allowed_ips(pub)
     if set(have) == set(want):
         return False
-    base._host(["awg", "set", PAIR_IF, "peer", pub, "allowed-ips", ",".join(want)])
+    backend.get().peer_allowed_live(PAIR_IF, pub, want)
     return True
 
 
@@ -130,15 +133,19 @@ def link_stamp() -> tuple[int, int]:
 
 
 def handshake_age() -> float | None:
-    """Секунд с последнего рукопожатия линка пары; None — линка нет или рукопожатия не было."""
-    res = base._host(["awg", "show", PAIR_IF, "latest-handshakes"], check=False, timeout=base._PROBE_TIMEOUT)
-    if res.returncode != 0:
+    """Секунд с последнего рукопожатия линка пары; None — линка нет или рукопожатия
+    не было. Нет инструмента или исполнителя (`RoutingUnavailable`) — не «молчит»,
+    а отказ обвязки: решает вызывающий."""
+    try:
+        peers = backend.get().peers(PAIR_IF)
+    except base.RoutingUnavailable:
+        raise
+    except base.RoutingError:
         return None
-    for line in res.stdout.decode(errors="replace").splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[1].isdigit():
-            ts = int(parts[1])
-            return (time.time() - ts) if ts else None
+    for p in peers:
+        ts = p.get("last_handshake")
+        if ts:
+            return time.time() - int(ts)
     return None
 
 

@@ -681,7 +681,8 @@ def test_fake_host_refuses_bad_paths_like_real_one(path):
 def test_programs_core_may_run_are_exactly_these():
     """Перечень программ core: каждая новая — осознанно, строкой в programs.py.
     `ipset` — только ради прежней обвязки транзита (взять наученное и снять);
-    `dnsmasq` и `systemctl` — проверка конфига списков резолвера и его рестарт."""
+    `dnsmasq` и `systemctl` — проверка конфига списков резолвера и его рестарт;
+    `ping` — пинг шлюза по линку (ICMP требует прав)."""
     from awgbot.core.os.programs import PROGRAMS
     assert PROGRAMS == frozenset({"awg", "awg-quick", "dnsmasq", "ip", "ipset", "iptables", "nft",
-                                  "systemctl"}), sorted(PROGRAMS)
+                                  "ping", "systemctl"}), sorted(PROGRAMS)

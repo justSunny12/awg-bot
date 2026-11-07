@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from awgbot.proto.types import Addr4, IfName, Max, Min, Net4
+from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port
 
 SETS = 4096                              # наборов в таблице транзита
 MEMBERS = 1024                           # адресов в наборе устройств
@@ -22,6 +22,10 @@ Table = Annotated[int, Min(TABLE_MIN), Max(TABLE_MAX - SLOT_MAX)]
 FAILED_LINE = 200                        # знаков в строке о неудавшейся части политики
 LAN_SLOT_MAX = 15                        # слотов с подсетями в туннеле: по /16 на слот, шестнадцатая — служебная
 LAN_ENTRIES = 256                        # подсетей в таблице адресов в туннеле
+PROBE_TARGETS = 8                        # целей зонда наружу за один вызов
+PROBE_TIMEOUT_MAX = 10                   # с на одну попытку зонда
+PING_COUNT_MAX = 5
+FACT_LINE = 120                          # знаков в строке факта (версия резолвера, маршрут словами)
 
 
 @dataclass(frozen=True)
@@ -70,6 +74,41 @@ class LanPrefix:
     """Префикс слота в туннеле (его /16 в пространстве адресов)."""
     slot: Annotated[int, Min(1), Max(LAN_SLOT_MAX)]
     prefix: Net4
+
+
+@dataclass(frozen=True)
+class ProbeTarget:
+    """Цель зонда наружу: имя или адрес и порт TCP."""
+    host: Annotated[str, Max(253)]
+    port: Port
+
+
+@dataclass(frozen=True)
+class Probe:
+    """Итог зонда: прошло ли соединение хоть к одной цели и за сколько миллисекунд."""
+    ok: bool
+    ms: int | None
+
+
+@dataclass(frozen=True)
+class SubnetRoute:
+    """Маршрут подсети пользователей со слов ядра: есть ли явный, куда ведёт."""
+    present: bool
+    dev: IfName | None
+    via: Addr4 | None
+    text: Annotated[str, Max(FACT_LINE)]           # строка маршрута словами — для человека в отказе
+
+
+@dataclass(frozen=True)
+class Facts:
+    """Обвязка транзита со слов хоста — факты для самопроверки."""
+    ip: bool                                       # `ip` есть
+    dnsmasq: bool                                  # резолвер установлен
+    dnsmasq_version: Annotated[str, Max(FACT_LINE)]
+    nftset: bool                                   # сборка резолвера умеет наборы nftables
+    resolver_unit: bool                            # юнит службы резолвера есть
+    link: bool | None                              # интерфейс линка есть; не спрашивали — None
+    subnets: tuple[SubnetRoute, ...]               # по подсетям запроса, в том же порядке
 
 
 @dataclass(frozen=True)

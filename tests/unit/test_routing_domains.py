@@ -200,26 +200,30 @@ def test_probe_retries_absorb_a_lost_packet(monkeypatch):
     assert routing.probe_gateway("77.88.8.8") == routing.PROBE_OK
 
 
-def test_probe_targets_are_tried_in_parallel(monkeypatch):
+def test_probe_targets_are_tried_in_parallel(monkeypatch, core_inproc):
     """Цели независимы: последовательный обход в худшем случае держал поток
-    2 × N × 4 с. Одна попытка ходит ко всем разом, первый успех — ответ."""
+    2 × N × 4 с. Одна попытка — один вопрос исполнителю со всеми целями, а он
+    ходит ко всем разом: первый успех — ответ."""
     import threading
     from awgbot.infra import routing
     from awgbot.common import config
+    from awgbot.core.route import probe as core_probe
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
+    monkeypatch.setattr(config, "GUEST", False)
     seen = []
     gate = threading.Event()                       # «медленная» цель висит, пока тест не отпустит
 
-    def slow(h, p, t, mark=None):
+    def slow(h, p, t, mark):
         seen.append((h, threading.get_ident()))
         if h == "slow":
             gate.wait(5)
-        return h == "fast"
-    monkeypatch.setattr(routing.probes, "_tcp_probe", slow)
+        return 5 if h == "fast" else None
+    monkeypatch.setattr(core_probe, "tcp_probe", slow)
     try:
         assert routing.probe_gateway(["slow", "fast"], attempts=1) == routing.PROBE_OK
         assert not gate.is_set(), "ждали медленную цель, хотя быстрая уже ответила"
         assert len({tid for _, tid in seen}) == 2, "цели ходили в одном потоке — последовательно"
+        assert core_inproc.calls == ["route.probe"], f"цели спрошены не одним вопросом: {core_inproc.calls}"
     finally:
         gate.set()
 
@@ -414,34 +418,40 @@ def test_real_lan_routes_are_gone_and_so_is_their_cleanup():
     assert not hasattr(routing, "drop_lan_routes") and not hasattr(routing.marking, "drop_lan_routes")
 
 
-def test_ping_peer_takes_the_median_and_survives_loss(monkeypatch):
+def test_ping_peer_takes_the_median_and_survives_loss(monkeypatch, core_inproc):
     """«Пинг до шлюза»: ICMP по линку на адрес шлюза, медиана; потерянные
-    ответы не считаются, полный отказ — None."""
-    import subprocess
+    ответы не считаются, полный отказ — None. Пинг шлёт core (ICMP требует прав)."""
+    from awgbot.common import config
+    from awgbot.core.os.host import Done
     from awgbot.infra import routing
+    monkeypatch.setattr(config, "GUEST", False)
     monkeypatch.setattr(routing.probes, "link_peer_address", lambda iface="": "10.99.99.2")
-    out = (b"64 bytes from 10.99.99.2: icmp_seq=1 ttl=64 time=41.2 ms\n"
-           b"64 bytes from 10.99.99.2: icmp_seq=3 ttl=64 time=45.9 ms\n"
-           b"64 bytes from 10.99.99.2: icmp_seq=2 ttl=64 time=1200.0 ms\n")
-    monkeypatch.setattr(routing.base, "_host", lambda argv, **k: subprocess.CompletedProcess(argv, 1, out, b""))
+    out = ("64 bytes from 10.99.99.2: icmp_seq=1 ttl=64 time=41.2 ms\n"
+           "64 bytes from 10.99.99.2: icmp_seq=3 ttl=64 time=45.9 ms\n"
+           "64 bytes from 10.99.99.2: icmp_seq=2 ttl=64 time=1200.0 ms\n")
+    core_inproc.host.on(("ping",), Done(1, out, ""))
     assert routing.ping_peer("awglink2") == 46
-    monkeypatch.setattr(routing.base, "_host", lambda argv, **k: subprocess.CompletedProcess(argv, 1, b"", b""))
+    core_inproc.host.on(("ping",), Done(1, "", ""))
     assert routing.ping_peer("awglink2") is None
     monkeypatch.setattr(routing.probes, "link_peer_address", lambda iface="": None)
+    n = len(core_inproc.host.commands())
     assert routing.ping_peer("awglink2") is None
+    assert core_inproc.host.commands()[n:] == [], "без адреса шлюза — всё равно пинг"
 
 
-def test_external_ip_comes_from_the_link_peer_endpoint(monkeypatch):
-    """Внешний адрес шлюза — эндпоинт пира линка из `awg show dump`: ВПС видит
-    его с каждым хендшейком, сторонние сервисы «мой IP» не нужны."""
-    import subprocess
+def test_external_ip_comes_from_the_link_peer_endpoint(monkeypatch, core_inproc):
+    """Внешний адрес шлюза — эндпоинт пира линка со слов ядра (пиры интерфейса
+    у core): ВПС видит его с каждым хендшейком, сторонние сервисы «мой IP» не нужны."""
+    from awgbot.common import config
     from awgbot.infra import routing
-    dump = ("priv\tpub\t443\toff\n"
-            "PEER=\tPSK=\t203.0.113.10:51820\t0.0.0.0/0\t1758000000\t10\t20\t25\n")
-    monkeypatch.setattr(routing.base, "_host", lambda argv, **k: subprocess.CompletedProcess(argv, 0, dump.encode(), b""))
+    from tests.corekit import wgkey
+    monkeypatch.setattr(config, "GUEST", False)
+    peer = wgkey("DUMMYGW")
+    aw = core_inproc.awg().put("awglink2", "[Interface]\nPrivateKey = DUMMY-PRIV=\nAddress = 10.99.99.5/30\n\n"
+                                           f"[Peer]\nPublicKey = {peer}\nAllowedIPs = 0.0.0.0/0\n")
+    aw.live[peer] = ("203.0.113.10:51820", 1758000000, 10, 20)
     assert routing.link_peer_endpoint("awglink2") == "203.0.113.10"
-    none = "priv\tpub\t443\toff\nPEER=\tPSK=\t(none)\t0.0.0.0/0\t0\t0\t0\t25\n"
-    monkeypatch.setattr(routing.base, "_host", lambda argv, **k: subprocess.CompletedProcess(argv, 0, none.encode(), b""))
+    del aw.live[peer]                                       # хендшейка ещё не было: эндпоинта нет
     assert routing.link_peer_endpoint("awglink2") is None
 
 

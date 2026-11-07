@@ -38,13 +38,15 @@ RULE151 = f"151:\tfrom {PEER4} iif awgpair lookup {config.ROUTING_TABLE}"
 
 
 class Kernel:
-    """Ядро хоста для команд транзита: `awg show/set awgpair` — командами самого
-    процесса; правило 151 — через исполнителя политики (`Policy` ниже, как core:
-    образ и ядро), в `rules` — строки, как их печатает `ip rule`. Прочие
-    команды — «нет бинаря», как на машине без обвязки: модель не подменяет
-    того, что не описывает. `hs_age` — возраст рукопожатия пира линка пары
-    (None — не было); `up`/`dn` — счётчики транзита в таблице учёта;
-    `link_down` — интерфейса пары нет; `ip_broken` — `ip` у core не отвечает."""
+    """Ядро хоста для транзита: правило 151, пир линка пары (`AllowedIPs` и
+    рукопожатие) — через исполнителя (`Policy` ниже, как core: образ и ядро),
+    в `rules` — строки, как их печатает `ip rule`. Сам процесс бота программ
+    `ip` и `awg` не зовёт (вызов — ошибка теста); прочие команды — «нет
+    бинаря», как на машине без обвязки: модель не подменяет того, что не
+    описывает. `hs_age` — возраст рукопожатия пира линка пары (None — не
+    было); `up`/`dn` — счётчики транзита в таблице учёта; `link_down` —
+    интерфейса пары нет; `ip_broken` — `ip` у core не отвечает. `calls` —
+    правки `AllowedIPs` пира в ядре (как их записала бы `awg set`)."""
 
     def __init__(self):
         self.rules: list[str] = []
@@ -57,25 +59,9 @@ class Kernel:
 
     def run(self, args, input=None, stdout=None, stderr=None, timeout=None):
         args = list(args)
-        out, rc_, err = "", 0, ""
-        if args[0] == "ip":
-            raise AssertionError(f"бот зовёт ip сам, мимо core: {args}")
-        if args[:2] == ["awg", "show"] and self.link_down:
-            rc_, err = 1, "Unable to access interface: No such device"
-        elif args[:4] == ["awg", "show", "awgpair", "allowed-ips"]:
-            out = f"{PEER_PUB}\t{' '.join(self.allowed)}\n"
-        elif args[:4] == ["awg", "show", "awgpair", "latest-handshakes"]:
-            ts = int(time.time() - self.hs_age) if self.hs_age is not None else 0
-            out = f"{PEER_PUB}\t{ts}\n"
-        elif args[:3] == ["awg", "set", "awgpair"]:
-            self.calls.append(args)
-            if self.link_down:
-                rc_ = 1
-            else:
-                self.allowed = args[6].split(",")
-        else:
-            raise FileNotFoundError(args[0])
-        return subprocess.CompletedProcess(args, rc_, out.encode(), err.encode())
+        if args[0] in ("ip", "awg"):
+            raise AssertionError(f"бот зовёт {args[0]} сам, мимо core: {args}")
+        raise FileNotFoundError(args[0])
 
     @property
     def wide(self) -> bool:
@@ -90,7 +76,13 @@ class Policy:
     (`rfpeer`) и ядро (`Kernel.rules`). Правка, не меняющая образ, ядра не
     трогает; снесённое из ядра возвращает такт core (`check`), не правка. Слоты
     и маршруты — записью в `slot_policy` (их устройство — предмет других
-    тестов). `ip` у core не отвечает (`Kernel.ip_broken`) — отказ слоя."""
+    тестов). `ip` у core не отвечает (`Kernel.ip_broken`) — отказ слоя.
+
+    Пир линка пары — тоже у исполнителя: `peers` отвечает по `Kernel.allowed`
+    и `Kernel.hs_age`, `peer_allowed_live` пишет `Kernel.allowed`; интерфейса
+    пары нет (`Kernel.link_down`) — отказ слоя. Прочих интерфейсов, зондов,
+    пинга и фактов модель не описывает — «нет инструмента». `reads` — сколько
+    раз спрошены пиры линка пары."""
 
     def __init__(self, kernel: Kernel, policy: list):
         self.k = kernel
@@ -140,6 +132,31 @@ class Policy:
     def slot_drop(self, table: int, slot: int):
         self.policy.append(("drop", int(slot)))
         return True, ()
+
+    # ── пир линка пары ───────────────────────────────────────────────────────
+    reads = 0
+
+    def peers(self, iface: str) -> list[dict]:
+        if iface != "awgpair":
+            raise base.RoutingUnavailable(f"пиры {iface}: модель ядра их не описывает")
+        self.reads += 1
+        if self.k.link_down:
+            raise base.RoutingError("пиры awgpair: core отказал (failed) — awg: Unable to access interface: No such device")
+        ts = int(time.time() - self.k.hs_age) if self.k.hs_age is not None else None
+        return [{"public_key": PEER_PUB, "endpoint": "203.0.113.20:47101" if ts else None,
+                 "allowed_ips": ",".join(self.k.allowed), "last_handshake": ts, "rx": 0, "tx": 0}]
+
+    def peer_allowed_live(self, iface: str, pub: str, allowed) -> None:
+        assert iface == "awgpair" and pub == PEER_PUB, (iface, pub)
+        self.k.calls.append(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)])
+        if self.k.link_down:
+            raise base.RoutingError("AllowedIPs пира awgpair: core отказал (failed) — awg: No such device")
+        self.k.allowed = list(allowed)
+
+    def _none(self, *a, **kw):
+        raise base.RoutingUnavailable("модель ядра этого не описывает")
+
+    live_addrs = probe = ping = facts = _none
 
 
 class Clock:

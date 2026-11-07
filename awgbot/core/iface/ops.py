@@ -21,7 +21,7 @@ from awgbot.core.iface import conf, dump
 from awgbot.core.iface.model import OPT_VALUE, ConfPeer, Opt, Params, Peer, PeerState
 from awgbot.core.os.host import Done, Host, tail
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import IfAddr4, IfName, Port, WgKey
+from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey
 
 log = logging.getLogger("awgbot.core")
 
@@ -77,6 +77,24 @@ class Iface:
         return conf.addr_lines(self._read(iface))
 
     # ── второй адрес ─────────────────────────────────────────────────────────
+    def live_addrs(self, iface: IfName) -> tuple[IfAddr4, ...]:
+        import json
+        done = self._host.run(["ip", "-j", "-4", "addr", "show", "dev", iface], timeout=READ_S, ok=_ANY)
+        if done.code != 0:
+            return ()
+        try:
+            got = json.loads(done.out or "[]")
+        except ValueError:
+            raise ApiError("failed", {"cmd": "ip", "why": "output"}) from None
+        out: list[IfAddr4] = []
+        for link in got if isinstance(got, list) else []:
+            for a in (link.get("addr_info") or []) if isinstance(link, dict) else []:
+                if isinstance(a, dict) and a.get("family") == "inet" and isinstance(a.get("local"), str):
+                    cidr = f"{a['local']}/{a.get('prefixlen', 32)}"
+                    if SHAPES[IfAddr4](cidr):
+                        out.append(IfAddr4(cidr))
+        return tuple(out)
+
     def addr_put(self, iface: IfName, cidr: IfAddr4) -> bool:
         with self._lock(iface):
             text = self._read(iface)
@@ -127,6 +145,11 @@ class Iface:
                 return False
             self._swap(iface, text, conf.build(header, [*blocks, conf.block_of(peer)]))
             return True
+
+    def peer_allowed_live(self, iface: IfName, pub: WgKey, allowed: tuple[Net4, ...]) -> None:
+        if not self._host.exists(self._path(iface)):
+            raise invalid("iface", "unknown")
+        self._secret(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)], READ_S)   # пусто — снять все
 
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:
         with self._lock(iface):

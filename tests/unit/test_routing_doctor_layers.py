@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-import subprocess
+import types
 
 import pytest
 
@@ -16,11 +16,6 @@ from awgbot.infra import routing
 from awgbot.runtime import routing_doctor as doc
 
 pytestmark = pytest.mark.unit
-
-
-def _cp(stdout=b"", returncode=0):
-    return subprocess.CompletedProcess(args=[], returncode=returncode,
-                                       stdout=stdout, stderr=b"")
 
 
 @pytest.fixture
@@ -72,43 +67,50 @@ def test_threshold_exceeds_wireguard_reject_time():
 
 # ── маршрут может существовать и вести не туда ───────────────────────────────
 
-def test_route_pointing_away_from_awg_is_a_failure(monkeypatch):
+def _plumbing_facts(core_inproc, monkeypatch, route):
+    """Факты обвязки у core: маршрут каждой подсети пользователей — `route`
+    (как его напечатал бы `ip -j route show <подсеть>`), юнит резолвера есть."""
+    from awgbot.infra.routing import backend
+    monkeypatch.setattr(config, "GUEST", False)
+    monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
+    subnets = [s for s, _i in config.routing_client_subnets()]
+    for s in subnets:
+        core_inproc.route.subnet_routes[s] = [dict(route, dst=s)]
+    core_inproc.facts.units = {f"{config.ROUTING_DNSMASQ_SERVICE}.service"}
+    return backend.get().facts(None, subnets)
+
+
+def test_route_pointing_away_from_awg_is_a_failure(monkeypatch, core_inproc):
     """Проверять наличие маршрута мало.
 
     Чужой via-маршрут перекрывал connected. Наружу всё уходило, ответы
     пользователям отправлялись в мёртвую сеть — а доктор был полностью зелёным, потому что маршрут
     «есть». Три часа разбора стоили ровно этой строки.
     """
-    monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
-
-    def fake_host(args, check=True, input_data=None, timeout=20):
-        if args[:3] == ["ip", "route", "show"]:
-            return _cp(b"10.8.1.0/24 via 172.29.172.2 dev amn0\n")
-        if args[:2] == ["systemctl", "list-unit-files"]:
-            return _cp(f"{config.ROUTING_DNSMASQ_SERVICE}.service enabled".encode())
-        return _cp()
-
-    monkeypatch.setattr(routing.base, "_host", fake_host)
-    monkeypatch.setattr(routing.base, "_host_ok", lambda args: True)
-    with pytest.raises(routing.RoutingUnavailable, match="мимо awg0"):
-        routing._check_static_plumbing()
+    facts = _plumbing_facts(core_inproc, monkeypatch, {"gateway": "172.29.172.2", "dev": "amn0"})
+    with pytest.raises(routing.RoutingUnavailable, match="мимо awg0") as ei:
+        routing._check_static_plumbing(facts)
+    assert "via 172.29.172.2 dev amn0" in str(ei.value), "в отказе не названо, куда ведёт маршрут"
 
 
-def test_connected_route_through_awg_passes(monkeypatch):
-    monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
-
-    def fake_host(args, check=True, input_data=None, timeout=20):
-        if args[:3] == ["ip", "route", "show"]:
-            return _cp(b"10.8.1.0/24 dev awg0 proto kernel scope link src 10.8.1.0\n")
-        if args[:2] == ["systemctl", "list-unit-files"]:
-            return _cp(f"{config.ROUTING_DNSMASQ_SERVICE}.service enabled".encode())
-        return _cp()
-
-    monkeypatch.setattr(routing.base, "_host", fake_host)
-    monkeypatch.setattr(routing.base, "_host_ok", lambda args: True)
+def test_connected_route_through_awg_passes(monkeypatch, core_inproc):
+    facts = _plumbing_facts(core_inproc, monkeypatch,
+                            {"dev": "awg0", "protocol": "kernel", "scope": "link", "prefsrc": "10.8.1.1"})
     from awgbot.infra import nftguard
     monkeypatch.setattr(nftguard, "nat_covers", lambda subnet: True)   # NAT пользователей — таблица бота
-    routing._check_static_plumbing()          # не бросает
+    routing._check_static_plumbing(facts)          # не бросает
+
+
+def test_no_route_to_the_users_is_a_failure(monkeypatch, core_inproc):
+    """Явного маршрута подсети нет (есть только маршрут по умолчанию) — обратный
+    трафик не дойдёт до пользователей."""
+    from awgbot.infra.routing import backend
+    monkeypatch.setattr(config, "GUEST", False)
+    core_inproc.route.subnet_routes[config.ROUTING_CLIENT_SUBNET] = [{"dst": "default", "dev": "eth0"}]
+    core_inproc.facts.units = {f"{config.ROUTING_DNSMASQ_SERVICE}.service"}
+    facts = backend.get().facts(None, [s for s, _i in config.routing_client_subnets()])
+    with pytest.raises(routing.RoutingUnavailable, match="нет маршрута до"):
+        routing._check_static_plumbing(facts)
 
 
 # ── рубильник и пересборка цепочки ходят под одним замком ────────────────────
@@ -169,25 +171,26 @@ def test_list_download_happens_outside_the_mutation_lock():
 
 @pytest.fixture()
 def selfcheck_env(monkeypatch):
-    """Управляемое окружение самопроверки: state['up'] — есть ли интерфейс.
+    """Управляемое окружение самопроверки: state.up — есть ли интерфейс линка.
 
     Считаем ЗАХОДЫ в проверку: суть теста в том, сколько раз вердикт сверяется
-    с железом, а не какой он.
+    с железом, а не какой он. Факты хоста — один вопрос исполнителю на заход
+    (`facts`), он и считается.
     """
-    import types
+    from awgbot.infra.routing import backend
+    from awgbot.core.route.model import Facts
     state = types.SimpleNamespace(up=True, calls=0)
 
-    def host_ok(args):
-        if args[:3] == ["ip", "link", "show"]:
+    class _Executor:
+        def facts(self, link, subnets):
             state.calls += 1
-            return state.up
-        return True
+            return Facts(True, True, "Dnsmasq version 2.90", True, True, state.up, ())
 
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
-    monkeypatch.setattr(routing.selfcheck, "_check_host_tools", lambda: None)
-    monkeypatch.setattr(routing.selfcheck, "_check_static_plumbing", lambda: None)
-    monkeypatch.setattr(routing.base, "_host_ok", host_ok)
+    monkeypatch.setattr(routing.selfcheck, "_check_host_tools", lambda facts: None)
+    monkeypatch.setattr(routing.selfcheck, "_check_static_plumbing", lambda facts: None)
+    monkeypatch.setattr(backend, "get", lambda: _Executor())
     routing.invalidate_self_check()
     yield state
     routing.invalidate_self_check()

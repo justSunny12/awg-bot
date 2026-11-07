@@ -27,9 +27,10 @@ from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
 from awgbot.core.route.lists import Lists
 from awgbot.core.route.lanmap import Lanmap
-from awgbot.core.route.model import (SETS, DomainList, LanEntry, LanPrefix, Members, PolicyResult, PolicyState, Rule,
-                                     SetState, State)
+from awgbot.core.route.model import (SETS, DomainList, Facts, LanEntry, LanPrefix, Members, PolicyResult, PolicyState, Probe,
+                                     ProbeTarget, Rule, SetState, State)
 from awgbot.core.route.policy import PolicyOps
+from awgbot.core.route.probe import Probes
 from awgbot.core.route.table import Image, View
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfName, Net4
@@ -53,6 +54,7 @@ class Route:
         self._lists: Final = lists if lists is not None else Lists(host, desired)   # конфиг резолвера «домен → наборы»
         self._policy: Final = policy if policy is not None else PolicyOps(host, desired)   # правила и маршруты таблиц
         self._lanmap: Final = lanmap if lanmap is not None else Lanmap(host, desired)      # адреса в туннеле
+        self._probes: Final = Probes(host, resolver_unit=self._lists.unit)                 # зонды и факты обвязки
         self._host: Final = host
         self._desired: Final = desired
         self._learned: Final = state / "route-learned.json"
@@ -128,6 +130,15 @@ class Route:
 
     def lanmap_present(self) -> bool:
         return self._lanmap.present()
+
+    def probe(self, targets: tuple[ProbeTarget, ...], timeout: int, mark: int) -> Probe:
+        return self._probes.probe(targets, timeout, mark)
+
+    def ping(self, addr: Addr4, count: int, timeout: int) -> int | None:
+        return self._probes.ping(addr, count, timeout)
+
+    def facts(self, link: IfName | None, subnets: tuple[Net4, ...]) -> Facts:
+        return self._probes.facts(link, subnets)
 
     def state(self) -> State:
         view = self._view()

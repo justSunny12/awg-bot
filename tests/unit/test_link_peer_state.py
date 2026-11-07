@@ -8,8 +8,6 @@
 """
 from __future__ import annotations
 
-import subprocess
-
 import pytest
 
 from awgbot.common import config
@@ -21,18 +19,22 @@ PUB = "GWPUB=="
 
 
 class _Awg:
-    """Подставной хост: что ответит `awg show <iface> dump` и о чём его спросили."""
+    """Подставной исполнитель: что ответят пиры линка (`peers`) и о каком
+    интерфейсе спросили. Вывод задаётся как у `awg show <iface> dump` и
+    разбирается тем же разборщиком, что у гостя."""
 
     def __init__(self, stdout: bytes = b"", rc: int = 0, missing: bool = False):
         self.stdout, self.rc, self.missing = stdout, rc, missing
         self.calls: list = []
 
-    def __call__(self, args, check=True, input_data=None, timeout=20):
-        self.calls.append(list(args))
+    def peers(self, iface: str) -> list:
+        from awgbot.infra import awg
+        self.calls.append(["awg", "show", iface, "dump"])
         if self.missing:
-            raise routing.RoutingUnavailable(f"Команда не найдена на хосте: {args[0]}")
-        return subprocess.CompletedProcess(args=args, returncode=self.rc,
-                                           stdout=self.stdout, stderr=b"")
+            raise routing.RoutingUnavailable("исполнитель: нет инструмента awg")
+        if self.rc != 0:
+            raise routing.RoutingError(f"awg show {iface}: нет интерфейса")
+        return awg.parse_dump(self.stdout.decode())
 
 
 def _dump(*peers: tuple) -> bytes:
@@ -47,7 +49,7 @@ def _dump(*peers: tuple) -> bytes:
 @pytest.fixture()
 def awg(monkeypatch):
     host = _Awg()
-    monkeypatch.setattr(routing.base, "_host", host)
+    monkeypatch.setattr(routing.backend, "get", lambda: host)
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
     return host
 
@@ -111,9 +113,9 @@ def test_a_failing_awg_is_no_snapshot(awg):
 
 
 def test_a_missing_awg_binary_is_reported_not_swallowed(awg):
-    """Нет самой утилиты — это отказ ХОСТА, а не молчание шлюза; проглотив его
-    как «нет пира», бот переложил бы трафик на резерв, до которого тем же awg
-    дотянуться тоже нечем."""
+    """Нет самой утилиты (или исполнителя) — это отказ ХОСТА, а не молчание
+    шлюза; проглотив его как «нет пира», бот переложил бы трафик на резерв, до
+    которого тем же awg дотянуться тоже нечем."""
     awg.missing = True
     with pytest.raises(routing.RoutingUnavailable):
         routing.link_peer_state("awglink")

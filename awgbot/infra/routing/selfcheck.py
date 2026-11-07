@@ -27,7 +27,7 @@ _SELFCHECK_BAD_TTL_MAX = 300.0   # потолок бэкоффа: 60 → 120 →
 _selfcheck_bad_streak = 0        # подряд отрицательных вердиктов
 
 
-def _check_host_tools() -> None:
+def _check_host_tools(facts) -> None:
     """Инструменты есть И ядро реально умеет то, что от него потребуется.
 
     Наличия программы мало: на виртуализации уровня ОС (OpenVZ/LXC) она
@@ -35,9 +35,10 @@ def _check_host_tools() -> None:
     это вылезло бы уже после того, как кому-то включили режим. Поэтому
     проверяем делом: спрашиваем таблицу транзита у того, кто её держит (на
     хосте — core, у гостя — свой nft). Нет таблицы — ответ «не стоит», и это
-    годится; отказ — нет инструмента, core или поддержки в ядре.
+    годится; отказ — нет инструмента, core или поддержки в ядре. Факты о хосте
+    (`ip`, резолвер, его сборка) — одним снимком исполнителя.
     """
-    if not base._host_ok(["ip", "-V"]) and not base._host_ok(["ip", "--version"]):
+    if not facts.ip:
         raise RoutingUnavailable("ip не установлен на хосте")
     try:
         backend.get().seen()
@@ -51,12 +52,9 @@ def _check_host_tools() -> None:
     # возможности конфиг списков отвергнет, наборы останутся пустыми, и режим не
     # заработает — а прежнюю обвязку (где она ещё стоит после обновления) тогда
     # лучше не трогать: пока новая маркировка не включена, прежняя продолжает работать.
-    try:
-        ver = base._host(["dnsmasq", "--version"], check=False, timeout=base._PROBE_TIMEOUT)
-    except RoutingUnavailable:
-        raise RoutingUnavailable("dnsmasq не установлен на хосте") from None
-    opts = ver.stdout.decode(errors="replace")
-    if "no-nftset" in opts or "nftset" not in opts:
+    if not facts.dnsmasq:
+        raise RoutingUnavailable("dnsmasq не установлен на хосте")
+    if not facts.nftset:
         raise RoutingUnavailable("dnsmasq собран без поддержки nftset — писать адреса в наборы nftables нечем")
 
     # Пустоту базового набора здесь НЕ проверяем, хотя соблазн есть: это не
@@ -66,7 +64,7 @@ def _check_host_tools() -> None:
     # в reconcile_routing, перед включением маркировки.
 
 
-def _check_static_plumbing() -> None:
+def _check_static_plumbing(facts) -> None:
     """Проверить обвяз, который ставится при развёртывании, а не ботом.
 
     Без него фича «работает» ровно до первого пакета: правила соберутся, наборы
@@ -75,19 +73,21 @@ def _check_static_plumbing() -> None:
     включили режим» — то есть худший из возможных отказов, поэтому проверяем
     явно и до того, как кого-то включат.
     """
-    for subnet, iface in config.routing_client_subnets():
-        _check_subnet_plumbing(subnet, iface)
+    subnets = config.routing_client_subnets()
+    if len(facts.subnets) != len(subnets):
+        raise RoutingUnavailable("обвязка транзита: исполнитель ответил не о тех подсетях пользователей")
+    for (subnet, iface), route in zip(subnets, facts.subnets):
+        _check_subnet_plumbing(subnet, iface, route)
     # Именно СЕРВИС, а не бинарь: пакет dnsmasq-base кладёт /usr/sbin/dnsmasq без
     # systemd-юнита, и `systemctl restart` при каждой правке списка падал бы.
     svc = config.ROUTING_DNSMASQ_SERVICE
-    units = base._host(["systemctl", "list-unit-files", f"{svc}.service"], check=False)
-    if f"{svc}.service" not in units.stdout.decode(errors="replace"):
+    if not facts.resolver_unit:
         raise RoutingUnavailable(
             f"нет юнита {svc}.service (установлен только dnsmasq-base?) — "
             f"применить списки доменов будет нечем")
 
 
-def _check_subnet_plumbing(subnet: str, iface: str) -> None:
+def _check_subnet_plumbing(subnet: str, iface: str, route) -> None:
     """Маршрут и MASQUERADE для ОДНОЙ подсети пользователей.
 
     Вынесено из _check_static_plumbing, потому что подсетей стало две: на время
@@ -96,25 +96,23 @@ def _check_subnet_plumbing(subnet: str, iface: str) -> None:
     а отказ у них тот же самый и такой же необъяснимый: «включили режим, пропал
     интернет».
     """
-    # именно `route show <подсеть>`, а не `route get <адрес>`: get вернёт код 0
-    # практически всегда, потому что подойдёт маршрут по умолчанию, — проверка
-    # была бы ложноположительной. Нужен ЯВНЫЙ маршрут для этой подсети.
-    proc = base._host(["ip", "route", "show", subnet], check=False, timeout=base._PROBE_TIMEOUT)
-    route = proc.stdout.decode(errors="replace") if proc.returncode == 0 else ""
-    if not route.strip():
+    # именно явный маршрут подсети (`route show <подсеть>`), а не `route get <адрес>`:
+    # get вернёт код 0 практически всегда, потому что подойдёт маршрут по умолчанию, —
+    # проверка была бы ложноположительной
+    if not route.present:
         raise RoutingUnavailable(
             f"на хосте нет маршрута до {subnet} — обратный трафик не дойдёт "
             f"до пользователей")
     # Маршрут может СУЩЕСТВОВАТЬ и вести не туда. Проверять только наличие
     # недостаточно: доктор бывал зелёным, а у пользователей не было интернета,
     # потому что обратный маршрут вёл в мёртвую сеть.
-    if f"dev {iface}" not in route:
+    if route.dev != iface:
         # На хосте подсеть обязана быть connected через свой awg-интерфейс. Любой
         # via-маршрут поверх connected перехватывает обратный трафик: наружу всё
         # уходит, ответы возвращаются и отправляются в никуда.
         raise RoutingUnavailable(
             f"маршрут до {subnet} ведёт мимо {iface} "
-            f"({' '.join(route.split())[:80]}) — ответы пользователям уйдут не туда. "
+            f"({route.text[:80]}) — ответы пользователям уйдут не туда. "
             f"Снять лишний: ip route del {subnet}")
     # NAT пользователей живёт только в таблице бота (nftguard, ставит core):
     # правила iptables прежней схемы генератор обвязки снимает. Спрашиваем не
@@ -159,11 +157,13 @@ def self_check(force: bool = False) -> tuple[bool, str]:
         result = (False, "выключена в конфиге (routing.gw_interface пуст)")
     else:
         try:
-            _check_host_tools()
-            if not base._host_ok(["ip", "link", "show", config.ROUTING_GW_INTERFACE]):
+            facts = backend.get().facts(config.ROUTING_GW_INTERFACE,
+                                        [subnet for subnet, _iface in config.routing_client_subnets()])
+            _check_host_tools(facts)
+            if not facts.link:
                 raise RoutingUnavailable(
                     f"интерфейс {config.ROUTING_GW_INTERFACE} не найден на хосте")
-            _check_static_plumbing()
+            _check_static_plumbing(facts)
             result = (True, "ок")
         except RoutingUnavailable as e:
             result = (False, str(e))

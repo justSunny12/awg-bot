@@ -2,10 +2,12 @@
 для обвязки файервола, адреса линка пары из его конфига, правило 151 у
 транзитного, `AllowedIPs` пира линка пары у просящего, рукопожатие линка пары.
 
-Пир линка пары (`awg show/set awgpair`) — классом-состоянием `_Kernel` на месте
-`subprocess` модуля запуска команд; правило 151 ставит core (политика
-маршрутизации), его ядро — `core_inproc.route` (`ip_rules` в форме `ip -j
-rule`): ни одного настоящего вызова.
+Пир линка пары читает и правит core (`iface.show`, `iface.peer_allowed_live`):
+его интерфейсы — `core_inproc.awg()` (`tests/corekit.py`: `Awg`, пиры ядра и
+`awg set`); правило 151 ставит core (политика маршрутизации), его ядро —
+`core_inproc.route` (`ip_rules` в форме `ip -j rule`). Сам процесс бота
+программ не зовёт: `_Kernel` на месте `subprocess` модуля запуска команд
+только ловит такие вызовы. Ни одного настоящего вызова.
 
 Цена ошибки: правило 151 дважды — `ip rule add` каждый такт копит дубли, а
 снятие одной копии оставляет транзит открытым после отзыва согласия; правило
@@ -30,10 +32,12 @@ from awgbot.common import config
 from awgbot.infra.routing import base
 from awgbot.infra.routing import rfpeer as rfp
 from awgbot.proto.errors import ApiError
+from tests.corekit import wgkey
 
 pytestmark = pytest.mark.unit
 
-PUB = "DUMMY-PEER-PUB="
+PUB = wgkey("DUMMYPEERPUB")
+PAIR_IF = rfp.PAIR_IF
 PEER4 = "10.99.98.1"
 CONF = (f"[Interface]\nAddress = 10.99.98.2/30\nListenPort = 47101\nPrivateKey = DUMMY-PRIV=\n\n"
         f"[Peer]\nPublicKey = {PUB}\nPresharedKey = DUMMY-PSK=\nAllowedIPs = {PEER4}/32\n"
@@ -41,44 +45,37 @@ CONF = (f"[Interface]\nAddress = 10.99.98.2/30\nListenPort = 47101\nPrivateKey =
 
 
 class _Kernel:
-    """Ядро хоста для команд модуля, которые бот зовёт сам: пир линка пары
-    (`awg show/set awgpair`). `missing` — бинари, которых нет; `hang` — бинари,
-    которые не отвечают; `down` — интерфейса awgpair нет. `calls` — журнал."""
+    """Ядро хоста за core и сторож процесса бота. `pair` — интерфейсы AWG у
+    core (`Awg`); `calls` — программы, которые бот позвал сам (их быть не
+    должно: `ip` и `awg` — у core)."""
 
     def __init__(self):
-        self.rules: list[str] = []
-        self.allowed: dict[str, list[str]] = {PUB: [f"{PEER4}/32"]}
-        self.handshake: dict[str, int] = {PUB: 0}
-        self.missing: set[str] = set()
-        self.hang: set[str] = set()
-        self.down = False
         self.calls: list[list[str]] = []
 
     def run(self, args, input=None, stdout=None, stderr=None, timeout=None):
         args = list(args)
         self.calls.append(args)
-        if args[0] in self.missing:
-            raise FileNotFoundError(args[0])
-        if args[0] in self.hang:
-            raise subprocess.TimeoutExpired(args, timeout)
-        out, rc, err = "", 0, ""
-        if args[0] == "ip":
-            raise AssertionError(f"бот зовёт ip мимо core: {args}")
-        elif args[:2] == ["awg", "show"] and self.down:
-            rc, err = 1, "Unable to access interface: No such device"
-        elif args[:4] == ["awg", "show", "awgpair", "allowed-ips"]:
-            out = "".join(f"{p}\t{' '.join(ips) or '(none)'}\n" for p, ips in self.allowed.items())
-        elif args[:4] == ["awg", "show", "awgpair", "latest-handshakes"]:
-            out = "".join(f"{p}\t{ts}\n" for p, ts in self.handshake.items())
-        elif args[:3] == ["awg", "set", "awgpair"] and self.down:
-            rc, err = 1, "Unable to modify interface: No such device"
-        elif args[:3] == ["awg", "set", "awgpair"]:
-            pub, ips = args[4], args[6]
-            self.allowed[pub] = ips.split(",")
-        return subprocess.CompletedProcess(args, rc, out.encode(), err.encode())
+        raise AssertionError(f"бот зовёт {args[0]} мимо core: {args}")
 
-    def sets(self) -> list[list[str]]:
-        return [c for c in self.calls if c[:2] == ["awg", "set"]]
+    @property
+    def allowed(self) -> list[str]:
+        """`AllowedIPs` пира линка пары в ядре."""
+        return self.pair.kernel[PAIR_IF][PUB]
+
+    @allowed.setter
+    def allowed(self, nets: list[str]) -> None:
+        self.pair.kernel[PAIR_IF][PUB] = list(nets)
+
+    def handshake(self, ts: int) -> None:
+        """Рукопожатие пира линка пары в момент `ts` (0 — не было)."""
+        self.pair.live[PUB] = ("203.0.113.7:47101", ts, 100, 200)
+
+    def down(self) -> None:
+        """Интерфейса линка пары нет (конфиг остался)."""
+        self.pair.kernel.pop(PAIR_IF, None)
+
+    def sets(self) -> list[tuple[str, ...]]:
+        return [c for c in self.core.host.commands() if c[:2] == ("awg", "set")]
 
 
 @pytest.fixture()
@@ -95,6 +92,8 @@ def k(tmp_path, monkeypatch, core_inproc):
     monkeypatch.setattr(config, "AWG_DIR", str(awg))
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     kern.awg = awg
+    kern.pair = core_inproc.awg().put(PAIR_IF, CONF)     # тот же конфиг у core, интерфейс поднят
+    kern.handshake(0)
     return kern
 
 
@@ -210,37 +209,39 @@ def test_no_ip_or_a_hang_at_core_is_an_error_and_the_tick_puts_the_rule(k, answe
 
 def test_widening_adds_the_default_route_once(k):
     assert rfp.allowed_ips_wide(True) is True
-    assert k.allowed[PUB] == [f"{PEER4}/32", "0.0.0.0/0"]
-    assert k.sets()[-1] == ["awg", "set", "awgpair", "peer", PUB, "allowed-ips", f"{PEER4}/32,0.0.0.0/0"]
+    assert k.allowed == [f"{PEER4}/32", "0.0.0.0/0"]
+    assert k.sets()[-1] == ("awg", "set", "awgpair", "peer", PUB, "allowed-ips", f"{PEER4}/32,0.0.0.0/0")
     n = len(k.sets())
     assert rfp.allowed_ips_wide(True) is False
     assert len(k.sets()) == n, "без изменений — снова awg set"
+    assert k.pair.text(PAIR_IF) == CONF, "широкие AllowedIPs записаны в конфиг линка пары"
+    assert k.calls == [], f"бот сам звал программы: {k.calls}"
 
 
 def test_narrowing_goes_back_to_the_peer_address_only(k):
-    k.allowed[PUB] = ["0.0.0.0/0", f"{PEER4}/32"]
+    k.allowed = ["0.0.0.0/0", f"{PEER4}/32"]
     assert rfp.allowed_ips_wide(True) is False and k.sets() == [], "порядок адресов в выводе — не изменение"
     assert rfp.allowed_ips_wide(False) is True
-    assert k.allowed[PUB] == [f"{PEER4}/32"]
+    assert k.allowed == [f"{PEER4}/32"]
     assert rfp.allowed_ips_wide(False) is False and len(k.sets()) == 1
 
 
 def test_a_link_raised_from_its_config_is_widened_again(k):
     """`--reassert` поднял линк из конфига — снова /32; следующий вызов расширяет."""
     rfp.allowed_ips_wide(True)
-    k.allowed[PUB] = [f"{PEER4}/32"]
-    assert rfp.allowed_ips_wide(True) is True and "0.0.0.0/0" in k.allowed[PUB]
+    k.allowed = [f"{PEER4}/32"]
+    assert rfp.allowed_ips_wide(True) is True and "0.0.0.0/0" in k.allowed
 
 
 def test_without_the_pair_config_nothing_is_touched(k):
     (k.awg / "awgpair.conf").unlink()
     assert rfp.allowed_ips_wide(True) is False and rfp.allowed_ips_wide(False) is False
-    assert k.calls == [], "без конфига пары — вызовы awg"
+    assert k.calls == [] and k.core.calls == [], f"без конфига пары — вызовы awg: {k.calls} {k.core.calls}"
 
 
 def test_a_missing_interface_is_an_error_not_a_change(k):
     """Линка нет — `awg set` не проходит, и об этом говорит ошибка, а не «расширено»."""
-    k.down = True
+    k.down()
     with pytest.raises(base.RoutingError):
         rfp.allowed_ips_wide(True)
 
@@ -256,24 +257,25 @@ def clock(monkeypatch):
 
 @pytest.mark.parametrize("age, alive", [(30, True), (180, True), (181, False), (3600, False)])
 def test_the_pair_link_is_alive_with_a_handshake_up_to_three_minutes_old(k, clock, age, alive):
-    k.handshake[PUB] = int(clock.t) - age
+    k.handshake(int(clock.t) - age)
     assert rfp.handshake_age() == pytest.approx(age)
     assert rfp.pair_alive() is alive
 
 
 def test_no_handshake_yet_or_no_interface_is_not_alive(k, clock):
-    k.handshake[PUB] = 0
+    k.handshake(0)
     assert rfp.handshake_age() is None and rfp.pair_alive() is False, "рукопожатие «0» сочтено живым"
-    k.handshake[PUB] = int(clock.t) - 10
-    k.down = True
+    k.handshake(int(clock.t) - 10)
+    k.down()
     assert rfp.handshake_age() is None and rfp.pair_alive() is False
-    k.down = False
-    k.handshake = {}
+    k.pair.kernel[PAIR_IF] = {}
     assert rfp.pair_alive() is False, "пира нет — линк жив"
 
 
 def test_no_awg_binary_surfaces_as_unavailable(k, clock):
-    """Нет `awg` — это не «линк жив» и не «молчит», а отказ обвязки: решает вызывающий."""
-    k.missing.add("awg")
+    """Нет `awg` (у core) — это не «линк жив» и не «молчит», а отказ обвязки: решает вызывающий."""
+    k.handshake(int(clock.t) - 10)
+    for prefix in (("awg", "show"), ("awg", "set")):
+        k.core.host.on(prefix, ApiError("unavailable", {"cmd": "awg"}))
     with pytest.raises(base.RoutingUnavailable):
         rfp.pair_alive()

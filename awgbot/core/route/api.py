@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.route.model import (LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, RULES, SETS, SUBNETS, DomainList, LanEntry,
-                                     LanPrefix, Mark, Members, PolicyResult, PolicyState, Rule, SetName, Slot, State, Table)
+from awgbot.core.route.model import (LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
+                                     PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DomainList, Facts, LanEntry, LanPrefix, Mark,
+                                     Members, PolicyResult, PolicyState, Probe, ProbeTarget, Rule, SetName, Slot, State, Table)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfName, Max, Net4
+from awgbot.proto.types import Addr4, IfName, Max, Min, Net4
 
 
 class Api(Protocol):
@@ -94,6 +95,24 @@ class Api(Protocol):
     @read
     def lanmap_present(self) -> bool:
         """Стоит ли таблица адресов в туннеле в ядре."""
+
+    @read(time="apply")
+    def probe(self, targets: Annotated[tuple[ProbeTarget, ...], Max(PROBE_TARGETS)],
+              timeout: Annotated[int, Min(1), Max(PROBE_TIMEOUT_MAX)], mark: Mark) -> Probe:
+        """Зонд наружу тем путём, которым ходит трафик пользователей: TCP с
+        меткой `mark` ко всем целям разом, первый успех — ответ с задержкой.
+        Одна попытка; повторы — у вызывающего."""
+
+    @read(time="apply")
+    def ping(self, addr: Addr4, count: Annotated[int, Min(1), Max(PING_COUNT_MAX)],
+             timeout: Annotated[int, Min(1), Max(PROBE_TIMEOUT_MAX)]) -> int | None:
+        """Пинг адреса (шлюз в линке): медиана RTT в миллисекундах; не отвечает — None."""
+
+    @read
+    def facts(self, link: IfName | None, subnets: Annotated[tuple[Net4, ...], Max(SUBNETS)]) -> Facts:
+        """Обвязка транзита со слов хоста: `ip`, резолвер и его сборка, юнит
+        резолвера, интерфейс линка, маршруты подсетей пользователей. Выводы —
+        у вызывающего."""
 
     @read
     def policy_state(self) -> PolicyState:
