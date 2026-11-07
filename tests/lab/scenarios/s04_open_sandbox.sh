@@ -97,9 +97,12 @@ print("\n".join(openproc.rsvopen_sandbox_props(sys.argv[1])))' "$ROOT")
 [ "${#PROPS[@]}" -gt 10 ] || { echo "свойств песочницы нет: ${PROPS[*]}"; exit 1; }
 printf '%s\n' "${PROPS[@]}" | grep -qx 'ProtectSystem=strict' || { echo "песочница не strict: ${PROPS[*]}"; exit 1; }
 LAB_PROPS=(-p ProtectHome=tmpfs -p "BindReadOnlyPaths=$HOME_/venv")       # venv стенда — в домашнем каталоге
+# хранилище, клон и юниты гостя процесс открытия просит у core: на хосте — сокет core (класс `open`),
+# на стенде core живёт в процессе — модуль запускается обёрткой стенда (tests/lab/rsvopen_lab.py)
+OPEN=(--setenv=PYTHONPATH="$ROOT" "$PY" -m tests.lab.rsvopen_lab)
 res="$(printf '{"qpoints": %s, "qbox": "%s", "set_record": false, "webhook_port": 443, "self_host": "198.51.100.7"}' "$QPOINTS" "$QBOX" \
     | systemd-run --wait --pipe --collect --quiet --unit=awg-bot-rsvopen-lab "${PROPS[@]}" "${LAB_PROPS[@]}" \
-        --setenv=AWG_BOT_DATA_DIR="$DATA" --setenv=AWG_BOT_ENV=/dev/null "$PY" -m tools.rsvopen 2>&1)"
+        --setenv=AWG_BOT_DATA_DIR="$DATA" --setenv=AWG_BOT_ENV=/dev/null "${OPEN[@]}" 2>&1)"
 rc=$?
 [ "$rc" -eq 0 ] || { echo "юнит открытия завершился с кодом $rc (226 — путь ReadWritePaths без «-»): $res"; exit 1; }
 echo "$res" | tail -n1 | grep -qx done || { echo "последняя строка хода не done: $res"; exit 1; }
@@ -195,7 +198,7 @@ from awgbot.domain.services.reserve import openproc
 print("\n".join(openproc.rsvopen_sandbox_props(sys.argv[1])))' "$ROOT")
 res="$(printf '{"qpoints": %s, "qbox": "%s", "set_record": false, "webhook_port": 443, "self_host": "198.51.100.7"}' "$QPOINTS" "$QBOX" \
     | systemd-run --wait --pipe --collect --quiet --unit=awg-bot-rsvopen-lab "${PROPS[@]}" "${LAB_PROPS[@]}" \
-        --setenv=AWG_BOT_DATA_DIR="$DATA" --setenv=AWG_BOT_ENV=/dev/null "$PY" -m tools.rsvopen 2>&1)"
+        --setenv=AWG_BOT_DATA_DIR="$DATA" --setenv=AWG_BOT_ENV=/dev/null "${OPEN[@]}" 2>&1)"
 rc=$?
 [ "$rc" -eq 0 ] || { echo "юнит открытия по журналу завершился с кодом $rc: $res"; exit 1; }
 echo "$res" | grep -qx journal || { echo "открытие пошло мимо журнала (нет шага journal): $res"; exit 1; }

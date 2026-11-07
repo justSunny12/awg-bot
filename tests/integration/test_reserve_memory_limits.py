@@ -7,7 +7,7 @@
 в карточке резерва о большом пакете (больше 64 МБ, «около» — база в пакете сжата).
 
 Скрипт гоняется bash'ем по функции write_units (обвязка `_unit_text` из
-test_reserve_zone_script), обёртка `rsvzone.take` — с подставленным `run`.
+test_reserve_zone_script), обёртка `rsvzone.take` — через core над подставным хостом.
 
 Цена ошибки: потолки, не связанные с размером базы (192M и 160M при базе в
 сотни мегабайт, она в tmpfs и копией в памяти процесса), — процесс открытия
@@ -70,13 +70,13 @@ def test_garbage_or_a_too_small_value_gives_the_old_ceiling(tmp_path, bad):
     assert _unit_mem(_unit_text(tmp_path, GUEST_MEMORY_MB=bad)) == ("160M", "128M"), bad
 
 
-def test_take_passes_the_guest_ceiling_to_the_script(monkeypatch):
-    seen = {}
-    monkeypatch.setattr(rsvzone, "run", lambda mode, env=None, stdin=None, **kw: seen.update(mode=mode, env=env) or "")
-    rsvzone.take("[Interface]\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[], memory_mb=696)
-    assert seen["mode"] == "take" and seen["env"]["GUEST_MEMORY_MB"] == "696"
-    rsvzone.take("[Interface]\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[])
-    assert "GUEST_MEMORY_MB" not in seen["env"], "без значения — умолчание скрипта"
+def test_take_passes_the_guest_ceiling_to_the_script(core_inproc):
+    from tests.unit.test_rsvzone import take, zone_runs
+    take(memory_mb=696)
+    take()
+    (first, second) = zone_runs(core_inproc)
+    assert first.argv[1] == "--take" and first.env["GUEST_MEMORY_MB"] == "696"
+    assert "GUEST_MEMORY_MB" not in second.env, "без значения — умолчание скрипта"
 
 
 def test_the_sandbox_ceiling_is_taken_from_the_package_size(tmp_path, monkeypatch):

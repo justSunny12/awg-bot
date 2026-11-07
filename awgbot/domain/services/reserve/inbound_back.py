@@ -25,7 +25,6 @@ releasing до реплики; повтор просьбы — та же реп�
 """
 from __future__ import annotations
 
-import subprocess
 import time
 
 from awgbot.common import config, settings
@@ -179,10 +178,10 @@ class ReserveInboundBackMixin:
         name = self.reserve_peer_name()
         try:
             rsvzone.guest_fit()                               # потолок памяти — по базе, с которой гость стартует сейчас
-            proc = subprocess.run(["systemctl", "start", rsvzone.GUEST_UNIT], capture_output=True, timeout=60)
-            if proc.returncode != 0:
-                raise subprocess.SubprocessError(f"код {proc.returncode}")
-        except (OSError, subprocess.SubprocessError) as e:
+            started, reason = rsvzone.guest_start()
+            if not started:
+                raise OSError(reason)
+        except OSError as e:
             log.warning("резерв: возврат «%s» не состоялся (%s), а гость не поднялся: %s", name, why, e)
             return []
         with _LOCK:

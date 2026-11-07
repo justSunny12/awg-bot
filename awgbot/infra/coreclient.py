@@ -27,6 +27,8 @@ from awgbot.core.iface import api as iface_api
 from awgbot.core.route import api as route_api
 from awgbot.core.unit import api as unit_api
 from awgbot.core.link import api as link_api
+from awgbot.core.job import api as job_api
+from awgbot.core.zone import api as zone_api
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller
@@ -102,3 +104,13 @@ def unit() -> unit_api.Api:
 def link() -> link_api.Api:
     """Линки и обвязка их скриптами поставки: сторона шлюза."""
     return _stub("link", link_api.Api)
+
+
+def zone() -> zone_api.Api:
+    """Гостевая зона резерва: скрипт зоны режимами, клон параметрами, юниты гостя."""
+    return _stub("zone", zone_api.Api)
+
+
+def job() -> job_api.Api:
+    """Итоги заданий core (работа дольше класса «скрипт»)."""
+    return _stub("job", job_api.Api)

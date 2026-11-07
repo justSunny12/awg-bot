@@ -50,7 +50,7 @@ __all__ = ["host"]
 
 def _emergency_done(host, monkeypatch, *, active: bool = False, record: str = "") -> None:
     """Открытие по точкам дошло до done (запись сменил процесс, если record не skipped)."""
-    monkeypatch.setattr(inbound_tgwait, "subprocess", host.spawn)
+    # юнит гостя домен просит у core через фасад — его подменяет фикстура host (`spawn.runs`)
     monkeypatch.setattr(rsvzone, "guest_unit_active", lambda: host.__dict__.get("guest_active", active))
     host.guest_active = active
     _taking(host, "dead")

@@ -20,7 +20,7 @@ import pytest
 
 from awgbot.infra import rsvzone
 from tests.unit.test_reserve_zone_netmap import _take, _Zone
-from tests.unit.test_rsvzone import _Proc
+from tests.unit.test_rsvzone import take, zone_runs
 
 pytestmark = pytest.mark.unit
 
@@ -103,30 +103,29 @@ def test_teardown_forgets_the_responder(zone):
 
 # ── обёртка ──────────────────────────────────────────────────────────────────
 
-def test_rsvzone_take_passes_the_responder_address_its_subblock_and_port(monkeypatch):
-    p = _Proc(monkeypatch, out=b"take: ok")
-    rsvzone.take("[Interface]\nPrivateKey = DUMMY\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[],
-                 probe_addr="169.254.88.66/26", probe_port=8789)
-    env = p.calls[0][1]["env"]
+def test_rsvzone_take_passes_the_responder_address_its_subblock_and_port(core_inproc):
+    take(probe_addr="169.254.88.66/26", probe_port=8789)
+    env = zone_runs(core_inproc)[0].env
     assert (env["GUEST_PROBE_ADDR"], env["GUEST_PROBE_NET"], env["GUEST_PROBE_PORT"]) == \
         ("169.254.88.66/26", "169.254.88.64/26", "8789")
 
 
-def test_rsvzone_take_without_a_responder_passes_nothing(monkeypatch):
-    p = _Proc(monkeypatch, out=b"take: ok")
+def test_rsvzone_take_without_a_responder_passes_nothing(core_inproc, monkeypatch):
     for k in PROBE:
-        monkeypatch.delenv(k, raising=False)
-    rsvzone.take("[Interface]\nPrivateKey = DUMMY\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[])
-    env = p.calls[0][1]["env"]
+        monkeypatch.setenv(k, "унаследовано")             # окружение процесса до скрипта не доходит
+    take(probe_port=8789)
+    env = zone_runs(core_inproc)[0].env
     assert not any(k in env for k in PROBE), "переменные ответчика без адреса"
 
 
-def test_rsvzone_take_with_a_broken_address_passes_an_empty_subblock(monkeypatch):
-    p = _Proc(monkeypatch, out=b"take: ok")
-    rsvzone.take("[Interface]\nPrivateKey = DUMMY\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[],
-                 probe_addr="мусор")
-    env = p.calls[0][1]["env"]
-    assert env["GUEST_PROBE_NET"] == "" and "GUEST_PROBE_PORT" not in env
+def test_rsvzone_take_with_a_broken_address_is_refused_before_the_zone(core_inproc):
+    """Адрес ответчика — из проверенной части VPN (`probe_resp`, только адрес
+    блока зондов): мусор туда не доходит. Дошёл бы — договор core его не
+    примет: открытие срывается словами до скрипта, а не поднимает клон с
+    ответчиком без подблока."""
+    with pytest.raises(rsvzone.ZoneError):
+        take(probe_addr="мусор")
+    assert zone_runs(core_inproc) == [] and "zone.take" not in core_inproc.calls
 
 
 def test_the_open_process_hands_the_clone_responder_to_take(monkeypatch):

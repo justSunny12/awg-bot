@@ -1,0 +1,607 @@
+"""core: гостевая зона резерва (`core/zone/`) — скрипт `reserve-zone-setup.sh`
+режимами, клон интерфейса основы параметрами, задания `take` и `install_tools`,
+юнит гостя; права класса `open` (процесс открытия резерва); фасад агента
+`infra/rsvzone.py` поверх core.
+
+Хост — подставной (`FakeHost`): скрипт зоны — его ответ по режиму, видно
+окружение, ввод и срок каждого прогона, файлы хранилища гостя — в его
+памяти.
+
+Цена ошибки:
+- конфиг клона (закрытый ключ основы) в аргументах или окружении скрипта —
+  виден всем в `ps` на чужом сервере; параметр протокола с переводом строки —
+  лишняя директива `PostUp` в конфиге, который awg-quick исполнит от root;
+- конфиг второго интерфейса лёг после прогона или читаем не только root —
+  клон окна переезда не поднимется или ключ основы утечёт;
+- окружение режима не то — скрипт берёт подсети и пути по умолчанию, а
+  агент — свои: зона и файервол хоста расходятся; унаследованная переменная
+  поднимает лишний клон;
+- два `take` разом — зона собрана двумя скриптами наполовину;
+- отказ скрипта принят за успех — бот считает клон поднятым, а пользователи
+  без VPN; зависший скрипт без срока держит переезд;
+- apt без `noninteractive` ждёт терминала; чужое имя ставит постороннее;
+- процессу открытия открыто больше, чем нужно для подъёма зоны, —
+  код второй стороны правит хост; гостевой экземпляр дошёл до core.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+
+import pytest
+
+from awgbot.common import config, timeouts
+from awgbot.core.iface.model import Opt
+from awgbot.core.job import api as job_api
+from awgbot.core.os import jobs as J
+from awgbot.core.os.host import Done
+from awgbot.core.os.jobs import Jobs
+from awgbot.core.zone import api as zone_api
+from awgbot.core.zone import ops as Z
+from awgbot.core.zone.model import Clone, ClonePeer, KvLine, Script, ZoneNets
+from awgbot.core.zone.ops import Zone, parse_kv, render_clone
+from awgbot.infra import coreclient, rsvzone
+from awgbot.proto.client import remote
+from awgbot.proto.errors import ApiError, RemoteError
+from awgbot.proto.ops import kind_of, ops_of, time_ms
+from awgbot.proto.transport.inproc import InProc
+from awgbot.util.rsvpkg import vpn as pkgvpn
+from tests.corekit import SCRIPTS, FakeHost, core_over
+
+pytestmark = pytest.mark.unit
+
+# настоящая функция — до автоподмены conftest (она не даёт тестам звать apt-get)
+_install_tools = rsvzone.install_tools
+
+SCRIPT = SCRIPTS + "reserve-zone-setup.sh"
+NETS = ZoneNets("169.254.77.0/30", "169.254.77.4/30", "169.254.77.8/30", "169.254.96.0/19", 100)
+KEY1 = "A" * 43 + "="                           # закрытый ключ клона (DUMMY по форме)
+KEY2 = "B" * 43 + "="
+PUB = "C" * 43 + "="
+PSK = "D" * 43 + "="
+LINKS = "/var/lib/awg-test/links"
+BASE_ENV = {"RSV_ZONE": Z.ZONE, "RSV_RUN": Z.RUN_DIR, "RSV_VAR": Z.VAR_DIR, "RSV_STATE_DIR": Z.STATE_DIR,
+            "RSV_LINKS_DIR": LINKS, "ZONE_CIDR": "169.254.77.0/30", "ZONE_RF_CIDR": "169.254.77.4/30",
+            "ZONE_TG_CIDR": "169.254.77.8/30", "ZONE_POOL": "169.254.96.0/19", "RF_TABLE": "100"}
+
+
+def _clone(name="awg0", addr="10.8.1.1/24", port=51820, priv=KEY1, mtu=1376,
+           opts=(Opt("Jc", "4"), Opt("H1", "100-200")), peers=(ClonePeer(PUB, PSK, "10.8.1.2"),)) -> Clone:
+    return Clone(name, addr, port, priv, mtu, tuple(opts), tuple(peers))   # type: ignore[arg-type]
+
+
+class _Zone:
+    """Модуль зоны над подставным хостом и своим реестром заданий."""
+
+    def __init__(self, *, scripts=SCRIPTS, programs=None):
+        kw = {"scripts": (SCRIPTS,)} if programs is None else {"scripts": (SCRIPTS,), "programs": programs}
+        self.host = FakeHost(**kw)
+        self.jobs = Jobs()
+        self.zone = Zone(self.host, self.jobs, scripts=scripts, links_dir=LINKS)
+
+    def runs(self):
+        return [e for e in self.host.events if e.kind == "run"]
+
+    def script_runs(self):
+        return [e for e in self.runs() if e.argv[0] == SCRIPT]
+
+    def result(self, started, seconds=5):
+        return self.jobs.wait(started.job, seconds)
+
+
+@pytest.fixture()
+def z():
+    return _Zone()
+
+
+def _take(z: _Zone, clone=None, **kw):
+    args = dict(extras=(), dns=("10.8.1.1",), upstreams=("198.51.100.53",), admin=("10.8.1.2",), channel_port=8789,
+                probe_addr=None, probe_port=None, memory_mb=0, store_mb=0)
+    args.update(kw)
+    return z.zone.take(NETS, clone or _clone(), **args)
+
+
+# ── конфиг клона ─────────────────────────────────────────────────────────────
+
+def test_the_clone_config_is_the_same_text_the_package_part_gives():
+    """core собирает конфиг клона из параметров тем же текстом, что раньше
+    процесс открытия из части VPN: без хуков и Table, пиры и зонды ответчика —
+    каждый одним /32."""
+    iface = {"name": "awg0", "addr": "10.8.1.1/24", "port": 51820, "priv": KEY1, "mtu": 1376,
+             "obf": {"Jc": "4", "Jmin": "10", "H1": "100-200", "H4": "1500000100-1999999999"},
+             "peers": [{"pub": PUB, "psk": PSK, "ip": "10.8.1.2"}, {"pub": "E" * 43 + "=", "psk": "", "ip": "10.8.1.3"}],
+             "probe_resp": "169.254.88.2/26", "probes": [{"pub": "F" * 43 + "=", "psk": "", "ip": "169.254.88.5"}]}
+    text = render_clone(rsvzone.clone_of(iface))
+    assert text == pkgvpn.clone_conf(iface), text
+    assert "PostUp" not in text and "Table" not in text and text.count("[Peer]") == 3, text
+
+
+def test_the_clone_config_without_mtu_and_psk_has_no_such_lines():
+    text = render_clone(_clone(mtu=None, opts=(), peers=(ClonePeer(PUB, None, "10.8.1.2"),)))
+    assert text == (f"[Interface]\nAddress = 10.8.1.1/24\nListenPort = 51820\nPrivateKey = {KEY1}\n\n"
+                    f"[Peer]\nPublicKey = {PUB}\nAllowedIPs = 10.8.1.2/32\n"), text
+
+
+@pytest.mark.parametrize("opt", [Opt("Jc", "4\nPostUp = id"), Opt("Jc", "4 5"), Opt("H1", "1-"), Opt("PostUp", "1"),
+                                 Opt("DNS", "1"), Opt("Jc", "")], ids=["newline", "space", "half-range", "postup",
+                                                                       "dns", "empty"])
+def test_a_protocol_option_out_of_shape_is_refused_before_anything(z, opt):
+    """Параметр протокола — только известный ключ с числом или диапазоном:
+    иначе строка конфига, который awg-quick исполнит от root, собрана из
+    пришедшего. Отказ — до задания и до файлов."""
+    with pytest.raises(ApiError) as ei:
+        _take(z, _clone(opts=(opt,)))
+    assert ei.value.name == "invalid" and ei.value.data.get("why") == "shape", ei.value
+    assert str(ei.value.data.get("path")).startswith("clone.opts."), ei.value
+    assert z.host.events == [] and z.jobs.running() == () and z.jobs._jobs == {}
+
+
+# ── окружение режимов ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("call, mode, extra, limit", [
+    (lambda zn: zn.shell(NETS, 8787), "--shell", {"GUEST_CHANNEL_PORT": "8787"}, Z.SCRIPT_S),
+    (lambda zn: zn.store_mount(NETS, 106), "--store", {"GUEST_STORE_MB": "106"}, Z.STORE_S),
+    (lambda zn: zn.store_mount(NETS, 0), "--store", {}, Z.STORE_S),
+    (lambda zn: zn.serve(NETS, 8443), "--serve", {"WEBHOOK_PORT": "8443"}, Z.SCRIPT_S),
+    (lambda zn: zn.serve(NETS, None), "--serve", {"WEBHOOK_PORT": ""}, Z.SCRIPT_S),
+    (lambda zn: zn.relay(NETS, "203.0.113.5:45877"), "--relay", {"RELAY_TO": "203.0.113.5:45877"}, Z.SCRIPT_S),
+    (lambda zn: zn.relay_flush(NETS), "--relay-flush", {}, Z.STORE_S),
+    (lambda zn: zn.teardown(NETS), "--teardown", {}, Z.SCRIPT_S),
+    (lambda zn: zn.wipe(NETS), "--wipe", {}, Z.SCRIPT_S),
+    (lambda zn: zn.guest_mem(NETS, 696), "--guest-mem", {"GUEST_MEMORY_MB": "696"}, Z.STORE_S),
+    (lambda zn: zn.plan(NETS), "--plan", {}, Z.READ_S),
+    (lambda zn: zn.status(NETS), "--status", {}, Z.READ_S),
+], ids=["shell", "store", "store-0", "serve", "serve-none", "relay", "relay-flush", "teardown", "wipe", "guest-mem",
+        "plan", "status"])
+def test_each_mode_gets_exactly_its_environment_and_its_time(z, call, mode, extra, limit):
+    """Окружение режима — ровно пути зоны, подсети и таблица вызова и свои
+    ключи режима; ничего унаследованного. Скрипт — из каталога поставки core,
+    режим — единственный аргумент."""
+    call(z.zone)
+    (run,) = z.script_runs()
+    assert run.argv == (SCRIPT, mode), run.argv
+    assert dict(run.env) == {**BASE_ENV, **extra}, dict(run.env)
+    assert run.timeout == limit and run.stdin is None
+
+
+def test_the_mode_times_fit_their_classes():
+    """Срок прогона короче класса операции: ответ с итогом успевает уйти."""
+    assert Z.SCRIPT_S < timeouts.LOCAL_SCRIPT and Z.STORE_S < timeouts.LOCAL_APPLY and Z.READ_S < timeouts.LOCAL_APPLY
+    ops = ops_of(zone_api.Api, "zone")
+    assert time_ms(ops["take"]) == timeouts.CLASS_MS["script"] and Z.TAKE_S > timeouts.LOCAL_SCRIPT, \
+        "take — заданием: его срок дольше класса, ответ — номер сразу"
+    assert {n for n, f in ops.items() if kind_of(f) == "read"} == {"plan", "status", "guest_active"}
+
+
+@pytest.mark.parametrize("to", ["203.0.113.5", "203.0.113.5:0", "vps.example.org:443", "203.0.113.5:443; reboot",
+                                "203.0.113.5:443\nX=1", "[2001:db8::1]:443"])
+def test_a_relay_target_out_of_shape_is_refused_without_a_run(z, to):
+    with pytest.raises(ApiError) as ei:
+        z.zone.relay(NETS, to)
+    assert (ei.value.name, ei.value.data) == ("invalid", {"path": "to", "why": "shape"}), ei.value
+    assert z.host.events == []
+
+
+@pytest.mark.parametrize("links", ["/links", "links/rel", "/var/lib/../links"])
+def test_a_links_directory_out_of_shape_stops_the_build(links):
+    with pytest.raises(ValueError):
+        Zone(FakeHost(scripts=(SCRIPTS,)), Jobs(), scripts=SCRIPTS, links_dir=links)
+
+
+def test_the_links_directory_defaults_to_the_environment_then_the_constant(monkeypatch):
+    monkeypatch.setenv("RSV_LINKS_DIR", "/srv/test/links")
+    zn = _Zone()
+    zn.zone = Zone(zn.host, zn.jobs, scripts=SCRIPTS)
+    zn.zone.wipe(NETS)
+    assert zn.script_runs()[-1].env["RSV_LINKS_DIR"] == "/srv/test/links"
+    monkeypatch.delenv("RSV_LINKS_DIR")
+    zn.zone = Zone(zn.host, zn.jobs, scripts=SCRIPTS)
+    zn.zone.wipe(NETS)
+    assert zn.script_runs()[-1].env["RSV_LINKS_DIR"] == Z.LINKS_DIR_DEFAULT
+
+
+def test_without_the_scripts_directory_every_mode_is_unavailable():
+    zn = _Zone(scripts=None)
+    for call in (lambda: zn.zone.shell(NETS, 8787), lambda: zn.zone.plan(NETS), lambda: _take(zn)):
+        with pytest.raises(ApiError) as ei:
+            call()
+        assert (ei.value.name, ei.value.data) == ("unavailable", {"why": "scripts"}), ei.value
+    assert zn.host.events == []
+
+
+# ── итог режима ──────────────────────────────────────────────────────────────
+
+def test_a_successful_mode_is_ok_with_its_last_line(z):
+    z.host.on((SCRIPT,), Done(0, "шаг 1\nshell: ok\n\n", ""))
+    assert z.zone.shell(NETS, 8787) == Script(True, "shell: ok", "шаг 1\nshell: ok")
+
+
+def test_a_nonzero_code_is_not_ok_with_the_output_tail(z):
+    """Отказ скрипта — не отказ операции: итог `ok=False` с выводом, решает агент."""
+    z.host.on((SCRIPT,), Done(1, "a\nb\n", "ОШИБКА: клон не создался\n"))
+    got = z.zone.teardown(NETS)
+    assert got.ok is False and got.how == "" and got.out.endswith("ОШИБКА: клон не создался"), got
+
+
+def test_a_hanging_script_is_a_result_naming_the_mode_and_the_time(z):
+    z.host.on((SCRIPT,), ApiError("failed", {"cmd": "reserve-zone-setup.sh", "why": "timeout", "tail": ""}))
+    got = z.zone.serve(NETS, 443)
+    assert got == Script(False, "", f"скрипт зоны --serve не отработал за {int(Z.SCRIPT_S)} с"), got
+
+
+def test_a_script_that_cannot_start_is_refused_as_is(z):
+    z.host.on((SCRIPT,), ApiError("unavailable", {"cmd": "reserve-zone-setup.sh"}))
+    with pytest.raises(ApiError, match="unavailable"):
+        z.zone.wipe(NETS)
+
+
+def test_warnings_of_a_successful_mode_go_to_the_core_journal(z, caplog):
+    """«ВНИМАНИЕ» при коде 0 (NETMAP не встал, клон окна не поднялся, нет
+    conntrack) — предупреждением в журнал core: вывод успешного режима никто
+    не пересказывает. При отказе — нет: причина уйдёт итогом."""
+    caplog.set_level(logging.DEBUG, logger="awgbot.core")
+    z.host.on((SCRIPT,), Done(0, "ВНИМАНИЕ: nft не принял NETMAP\nshell: ok\n", "ВНИМАНИЕ: нет conntrack\n"))
+    z.zone.shell(NETS, 8787)
+    warns = [r.getMessage() for r in caplog.records if r.name == "awgbot.core" and r.levelno == logging.WARNING]
+    assert warns == ["зона --shell: ВНИМАНИЕ: nft не принял NETMAP", "зона --shell: ВНИМАНИЕ: нет conntrack"], warns
+    caplog.clear()
+    z.host.on((SCRIPT,), Done(1, "ВНИМАНИЕ: что-то\n", "ОШИБКА: x\n"))
+    z.zone.shell(NETS, 8787)
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING], "предупреждение при отказе"
+
+
+# ── чтения ключ=значение ─────────────────────────────────────────────────────
+
+def test_plan_and_status_are_key_value_lines(z):
+    z.host.on((SCRIPT, "--plan"), Done(0, "# шапка=нет\nstore=tmpfs-noswap\n  cake = yes \nВНИМАНИЕ: x=1\n=пусто\n", ""))
+    assert z.zone.plan(NETS) == (KvLine("store", "tmpfs-noswap"), KvLine("cake", "yes")), z.zone.plan(NETS)
+
+
+def test_a_failed_read_is_refused_with_the_tail(z):
+    z.host.on((SCRIPT, "--status"), Done(2, "", "ОШИБКА: нет netns\n"))
+    with pytest.raises(ApiError) as ei:
+        z.zone.status(NETS)
+    assert (ei.value.name, ei.value.data.get("why")) == ("failed", "script"), ei.value
+    assert "нет netns" in ei.value.data.get("tail", ""), ei.value
+
+
+def test_key_value_lines_are_bounded_by_the_contract():
+    """Ответ уходит по проводу: ключ по форме не длиннее 32, значение — до 256,
+    строк — до 64; иначе core отказал бы собственным ответом."""
+    text = "\n".join([f"k{i}={i}" for i in range(80)] + ["v=" + "x" * 300, "k" * 33 + "=1"])
+    got = parse_kv(text)
+    assert len(got) == 64 and got[0] == KvLine("k0", "0") and got[-1] == KvLine("k63", "63"), len(got)
+    assert parse_kv("v=" + "x" * 300) == (KvLine("v", "x" * 256),)
+    assert parse_kv("k" * 33 + "=1\nключ=2\na b=3") == ()
+
+
+# ── take ─────────────────────────────────────────────────────────────────────
+
+def test_take_hands_the_clone_config_by_stdin_and_names_only_safe_fields(z):
+    z.host.on((SCRIPT,), Done(0, "take: ok\n", ""))
+    started = _take(z, memory_mb=696, store_mb=136, probe_addr="169.254.88.66/26", probe_port=8789)
+    got = z.result(started)
+    assert got.done and got.ok and got.how == "take: ok", got
+    (run,) = z.script_runs()
+    assert run.argv == (SCRIPT, "--take") and run.timeout == Z.TAKE_S
+    assert run.stdin == render_clone(_clone()).encode("utf-8"), run.stdin
+    assert dict(run.env) == {**BASE_ENV, "GUEST_IF": "awg0", "GUEST_ADDR": "10.8.1.1/24", "GUEST_DNS": "10.8.1.1",
+                             "GUEST_UPSTREAMS": "198.51.100.53", "GUEST_ADMIN": "10.8.1.2", "GUEST_EXTRA": "",
+                             "GUEST_MEMORY_MB": "696", "GUEST_STORE_MB": "136", "GUEST_CHANNEL_PORT": "8789",
+                             "GUEST_PROBE_ADDR": "169.254.88.66/26", "GUEST_PROBE_NET": "169.254.88.64/26",
+                             "GUEST_PROBE_PORT": "8789"}, dict(run.env)
+    assert KEY1 not in " ".join(run.argv) and not any(KEY1 in v for v in run.env.values()), "ключ клона вне ввода"
+
+
+def test_take_without_optional_values_leaves_the_script_defaults(z):
+    """Ни потолка, ни хранилища, ни порта канала, ни ответчика — этих ключей
+    нет вовсе (умолчания скрипта), а GUEST_EXTRA пуст явно. Порт ответчика без
+    его адреса не уходит."""
+    assert z.result(_take(z, channel_port=None, probe_port=8789)).ok
+    (run,) = z.script_runs()
+    absent = {"GUEST_MEMORY_MB", "GUEST_STORE_MB", "GUEST_CHANNEL_PORT", "GUEST_PROBE_ADDR", "GUEST_PROBE_NET",
+              "GUEST_PROBE_PORT"}
+    assert not absent & set(run.env), dict(run.env)
+    assert run.env["GUEST_EXTRA"] == "" and run.env["GUEST_DNS"] == "10.8.1.1"
+
+
+def test_extra_clone_configs_are_private_files_laid_before_the_run(z):
+    """Окно переезда профилей: конфиг второго интерфейса core кладёт в
+    хранилище гостя (каталог 0700, файл 0600) до прогона — скрипт поднимает
+    его по GUEST_EXTRA, где только имя и адрес."""
+    extra = _clone(name="awg1", addr="10.8.7.1/24", port=51821, priv=KEY2, peers=(ClonePeer(PUB, None, "10.8.7.2"),))
+    got = z.result(_take(z, extras=(extra,)))
+    assert got.ok, got
+    path = f"{Z.RUN_DIR}/awg/awg1.conf"
+    kinds = [(e.kind, e.path or e.argv[:2]) for e in z.host.events]
+    assert kinds == [("mkdir", f"{Z.RUN_DIR}/awg"), ("write", path), ("run", (SCRIPT, "--take"))], kinds
+    mk = z.host.events[0]
+    assert mk.mode == 0o700 and z.host.files[path].mode == 0o600
+    assert z.host.files[path].data.decode() == render_clone(extra)
+    assert KEY2 in z.host.files[path].data.decode() and KEY1 not in z.host.files[path].data.decode()
+    run = z.script_runs()[0]
+    assert run.env["GUEST_EXTRA"] == "awg1=10.8.7.1/24" and KEY2 not in run.stdin.decode(), dict(run.env)
+
+
+@pytest.mark.parametrize("names", [("awg1", "awg1"), ("awg0",)], ids=["repeated", "same-as-clone"])
+def test_extra_names_that_repeat_are_refused_before_any_file(z, names):
+    extras = tuple(_clone(name=n, addr="10.8.7.1/24") for n in names)
+    with pytest.raises(ApiError) as ei:
+        _take(z, extras=extras)
+    assert (ei.value.name, ei.value.data) == ("invalid", {"path": "extras", "why": "names"}), ei.value
+    assert z.host.events == [] and z.jobs._jobs == {}
+
+
+def test_a_second_take_while_the_first_runs_is_busy(z):
+    """Пока идёт `take`, второй — `busy{why: job}`: два скрипта зоны разом
+    собрали бы её наполовину. После итога первого — снова можно."""
+    go = threading.Event()
+    z.host.on((SCRIPT,), lambda argv, stdin: (go.wait(5), Done(0, "take: ok", ""))[1])
+    first = _take(z)
+    try:
+        with pytest.raises(ApiError) as ei:
+            _take(z)
+        assert (ei.value.name, ei.value.data) == ("busy", {"why": "job", "kind": "zone"}), ei.value
+    finally:
+        go.set()
+    assert z.result(first).ok
+    assert z.result(_take(z)).ok and len(z.script_runs()) == 2
+
+
+def test_a_failing_take_is_a_failed_job_with_the_tail(z):
+    z.host.on((SCRIPT,), Done(1, "", "ОШИБКА: порт 51820 занят\n"))
+    got = z.result(_take(z))
+    assert got.done and not got.ok and "порт 51820 занят" in got.out, got
+
+
+def test_a_hanging_take_is_a_failed_job_naming_its_time(z):
+    z.host.on((SCRIPT,), ApiError("failed", {"cmd": "reserve-zone-setup.sh", "why": "timeout", "tail": ""}))
+    got = z.result(_take(z))
+    assert not got.ok and got.out == f"скрипт зоны --take не отработал за {int(Z.TAKE_S)} с", got
+
+
+# ── пакеты зоны ──────────────────────────────────────────────────────────────
+
+def test_install_tools_updates_the_lists_and_installs_without_questions(z):
+    z.host.on(("apt-get",), Done(0, "Setting up dnsmasq", ""))
+    got = z.result(z.zone.install_tools(("dnsmasq", "conntrack", "dnsmasq")))
+    assert got.ok and got.kind == "apt" and got.how == "dnsmasq conntrack", got
+    runs = z.runs()
+    assert [r.argv for r in runs] == [("apt-get", "--version"), ("apt-get", "-q", "update"),
+                                      ("apt-get", "-q", "-y", "--no-install-recommends", "install", "dnsmasq",
+                                       "conntrack")], [r.argv for r in runs]
+    assert [r.timeout for r in runs[1:]] == [Z.APT_UPDATE_S, Z.APT_S]
+    assert all(dict(r.env) == {"DEBIAN_FRONTEND": "noninteractive"} for r in runs[1:]), [r.env for r in runs]
+
+
+def test_install_tools_with_nothing_of_the_zone_is_refused_without_apt(z):
+    with pytest.raises(ApiError) as ei:
+        z.zone.install_tools(())
+    assert (ei.value.name, ei.value.data) == ("invalid", {"path": "names", "why": "empty"}), ei.value
+    assert z.host.events == []
+
+
+def test_without_apt_get_install_tools_is_unavailable_with_the_word_apt(z):
+    z.host.on(("apt-get",), ApiError("unavailable", {"cmd": "apt-get"}))
+    with pytest.raises(ApiError) as ei:
+        z.zone.install_tools(("dnsmasq",))
+    assert (ei.value.name, ei.value.data) == ("unavailable", {"why": "apt"}), ei.value
+    assert z.jobs._jobs == {}, "задание заведено без apt-get"
+
+
+def test_a_failed_lists_update_does_not_stop_the_install(z):
+    z.host.on(("apt-get", "-q", "update"), Done(100, "", "E: списки не скачались"))
+    assert z.result(z.zone.install_tools(("conntrack",))).ok
+    assert z.runs()[-1].argv[-1] == "conntrack"
+
+
+@pytest.mark.parametrize("update_code, head", [(0, ""), (100, "списки пакетов не обновились (apt-get update) · ")])
+def test_a_failed_install_is_a_failed_job_with_the_apt_tail(z, update_code, head):
+    z.host.on(("apt-get", "-q", "update"), Done(update_code, "", ""))
+    z.host.on(("apt-get", "-q", "-y"), Done(100, "Reading package lists...\n", "E: Unable to locate package conntrack\n"))
+    got = z.result(z.zone.install_tools(("conntrack",)))
+    assert not got.ok and got.how == "apt", got
+    assert got.out.startswith("apt-get: " + head) and got.out.endswith("E: Unable to locate package conntrack"), got.out
+
+
+def test_a_silent_failed_install_names_its_code(z):
+    z.host.on(("apt-get", "-q", "-y"), Done(100, "", ""))
+    assert z.result(z.zone.install_tools(("conntrack",))).out == "apt-get: код 100"
+
+
+def test_a_second_install_while_the_first_runs_is_busy(z):
+    go = threading.Event()
+    z.host.on(("apt-get", "-q", "-y"), lambda argv, stdin: (go.wait(5), Done(0, "", ""))[1])
+    first = z.zone.install_tools(("dnsmasq",))
+    try:
+        with pytest.raises(ApiError) as ei:
+            z.zone.install_tools(("conntrack",))
+        assert (ei.value.name, ei.value.data) == ("busy", {"why": "job", "kind": "apt"}), ei.value
+    finally:
+        go.set()
+    assert z.result(first).ok
+
+
+# ── юнит гостя ───────────────────────────────────────────────────────────────
+
+def test_guest_start_clears_an_old_failure_and_starts(z):
+    """Юнит гостя, упавший по кругу, systemd не стартует без reset-failed;
+    отказ reset-failed (юнит не в failed) — не отказ."""
+    z.host.on(("systemctl", "reset-failed"), Done(1, "", "not failed"))
+    z.zone.guest_start()
+    assert z.host.commands() == [("systemctl", "reset-failed", Z.GUEST_UNIT), ("systemctl", "start", Z.GUEST_UNIT)]
+
+
+@pytest.mark.parametrize("verb, call", [("start", "guest_start"), ("stop", "guest_stop")])
+def test_a_guest_unit_that_does_not_obey_is_failed_with_the_tail(z, verb, call):
+    z.host.on(("systemctl", verb), Done(1, "", "Job for awg-bot-guest.service failed\n"))
+    with pytest.raises(ApiError) as ei:
+        getattr(z.zone, call)()
+    assert (ei.value.name, ei.value.data.get("why")) == ("failed", verb), ei.value
+    assert "failed" in ei.value.data.get("tail", ""), ei.value
+
+
+@pytest.mark.parametrize("answer, want", [(Done(0, "", ""), True), (Done(3, "", ""), False),
+                                          (ApiError("failed", {"cmd": "systemctl", "why": "timeout", "tail": ""}),
+                                           False),
+                                          (ApiError("unavailable", {"cmd": "systemctl"}), False)],
+                         ids=["active", "inactive", "hang", "no-systemctl"])
+def test_the_guest_unit_liveness_is_is_active_and_silence_is_not_alive(z, answer, want):
+    z.host.on(("systemctl", "is-active"), answer)
+    assert z.zone.guest_active() is want
+    assert z.host.commands() == [("systemctl", "is-active", "--quiet", Z.GUEST_UNIT)]
+
+
+# ── провод и класс `open` ────────────────────────────────────────────────────
+
+ZONE_OPS = {"plan", "status", "shell", "store_mount", "take", "serve", "relay", "relay_flush", "teardown", "wipe",
+            "guest_mem", "install_tools", "guest_start", "guest_stop", "guest_active"}
+
+
+def _link(tmp_path, host, client="agent"):
+    built = core_over(host, str(tmp_path / "desired"), scripts=SCRIPTS)
+    ip = InProc(built.dispatcher, client=client, part=client, via="core")
+    ip.hello()
+    return ip
+
+
+def test_the_zone_contract_has_exactly_these_operations():
+    assert set(ops_of(zone_api.Api, "zone")) == ZONE_OPS
+
+
+@pytest.mark.parametrize("client", ["agent", "open", "cli", "guest"])
+def test_each_class_sees_only_its_zone_operations(tmp_path, client):
+    """Процесс открытия (класс `open`) обрабатывает данные второй стороны:
+    ему — ровно хранилище, клон, старт гостя и ожидание задания; агенту — всё;
+    терминалу и гостю — ничего. Не открытое — `unknown_op`, как
+    несуществующее."""
+    host = FakeHost(scripts=(SCRIPTS,))
+    ip = _link(tmp_path, host, client)
+    seen = set()
+    for op in sorted({f"zone.{n}" for n in ZONE_OPS} | {"job.wait", "job.running"}):
+        try:
+            ip.call(op, {})
+            seen.add(op)
+        except RemoteError as e:
+            if e.name != "unknown_op":
+                seen.add(op)
+    want = {"agent": {f"zone.{n}" for n in ZONE_OPS} | {"job.wait", "job.running"},
+            "open": {"zone.store_mount", "zone.take", "zone.guest_start", "job.wait"},
+            "cli": set(), "guest": set()}[client]
+    assert seen == want, sorted(seen ^ want)
+
+
+def test_the_opening_process_raises_the_zone_over_the_wire(tmp_path):
+    """Путь процесса открытия целиком его классом: хранилище, клон заданием,
+    ожидание итога, старт гостя."""
+    host = FakeHost(scripts=(SCRIPTS,))
+    host.on((SCRIPT,), Done(0, "ok", ""))
+    ip = _link(tmp_path, host, "open")
+    zone, job = remote(zone_api.Api, "zone", ip), remote(job_api.Api, "job", ip)
+    assert zone.store_mount(NETS, 64).ok
+    started = zone.take(NETS, _clone(), (), (), (), (), None, None, None, 0, 0)
+    assert job.wait(started.job, 5).ok
+    zone.guest_start()
+    assert [c[:2] for c in host.commands()] == [(SCRIPT, "--store"), (SCRIPT, "--take"),
+                                                ("systemctl", "reset-failed"), ("systemctl", "start")]
+
+
+def test_a_clone_key_that_is_not_a_key_is_refused_on_the_wire(tmp_path):
+    host = FakeHost(scripts=(SCRIPTS,))
+    zone = remote(zone_api.Api, "zone", _link(tmp_path, host))
+    with pytest.raises(ValueError):
+        zone.take(NETS, _clone(priv="DUMMY\nPostUp = id"), (), (), (), (), None, None, None, 0, 0)
+    assert host.events == []
+
+
+# ── фасад агента: infra/rsvzone.py поверх core ───────────────────────────────
+
+@pytest.fixture()
+def core(core_inproc):
+    """Core прежнего процесса (LocalCore): скрипт зоны отвечает «ok», прогоны видны."""
+    core_inproc.host.on((SCRIPT,), Done(0, "ok\n", ""))
+    return core_inproc
+
+
+def _zone_runs(core):
+    return [e for e in core.host.events if e.kind == "run" and e.argv[0] == SCRIPT]
+
+
+def test_the_facade_take_waits_for_the_job_by_polling(core, monkeypatch):
+    """`take` дольше класса «скрипт»: фасад получает номер задания и опрашивает
+    `job.wait`, пока не придёт итог, — и отдаёт вывод скрипта."""
+    monkeypatch.setattr(rsvzone, "JOB_POLL_S", 0)
+    go = threading.Event()
+    core.host.on((SCRIPT, "--take"), lambda argv, stdin: (go.wait(5), Done(0, "take: ok\n", ""))[1])
+    threading.Timer(0.3, go.set).start()
+    iface = {"name": "awg0", "addr": "10.8.1.1/24", "port": 51820, "priv": KEY1, "obf": {"Jc": "4"},
+             "peers": [{"pub": PUB, "psk": "", "ip": "10.8.1.2"}]}
+    assert rsvzone.take(rsvzone.clone_of(iface), dns=["10.8.1.1"], upstreams=[], admin=[]) == "take: ok"
+    assert core.calls.count("job.wait") > 1, f"итог не ждали опросом: {core.calls}"
+    assert core.calls[0] == "zone.take"
+
+
+def test_the_facade_take_failure_is_a_zone_error_with_four_last_lines(core):
+    core.host.on((SCRIPT, "--take"), Done(1, "1\n2\n3\n", "4\nОШИБКА: клон не создался\n"))
+    iface = {"name": "awg0", "addr": "10.8.1.1/24", "port": 51820, "priv": KEY1, "peers": []}
+    with pytest.raises(rsvzone.ZoneError) as ei:
+        rsvzone.take(rsvzone.clone_of(iface), dns=[], upstreams=[], admin=[])
+    assert str(ei.value).splitlines() == ["2", "3", "4", "ОШИБКА: клон не создался"], str(ei.value)
+
+
+def test_the_facade_take_busy_is_a_zone_error_without_a_second_run(core, monkeypatch):
+    go = threading.Event()
+    core.host.on((SCRIPT, "--take"), lambda argv, stdin: (go.wait(5), Done(0, "ok", ""))[1])
+    iface = {"name": "awg0", "addr": "10.8.1.1/24", "port": 51820, "priv": KEY1, "peers": []}
+    zone = coreclient.zone()
+    first = zone.take(rsvzone._nets(), rsvzone.clone_of(iface), (), (), (), (), None, None, None, 0, 0)
+    try:
+        with pytest.raises(rsvzone.ZoneError, match="busy"):
+            rsvzone.take(rsvzone.clone_of(iface), dns=[], upstreams=[], admin=[])
+    finally:
+        go.set()
+    assert coreclient.job().wait(first.job, 5).ok and len(_zone_runs(core)) == 1
+
+
+def test_the_facade_plan_and_status_are_dicts_and_a_refusal_is_an_error_entry(core):
+    core.host.on((SCRIPT, "--plan"), Done(0, "store=tmpfs-noswap\nwebhook_port=443\n", ""))
+    assert rsvzone.plan() == {"store": "tmpfs-noswap", "webhook_port": "443"}
+    core.host.on((SCRIPT, "--status"), Done(1, "", "ОШИБКА: нет netns\n"))
+    st = rsvzone.status()
+    assert list(st) == ["error"] and "нет netns" in st["error"], st
+
+
+def test_the_guest_instance_never_reaches_core(core, monkeypatch):
+    """Гостевой экземпляр (бот второй стороны в зоне резерва) зоной хоста не
+    управляет: ни одной операции core, отказ словами."""
+    monkeypatch.setattr(config, "GUEST", True)
+    asked = []
+    monkeypatch.setattr(coreclient, "zone", lambda: asked.append("zone") or (_ for _ in ()).throw(AssertionError))
+    monkeypatch.setattr(coreclient, "job", lambda: asked.append("job") or (_ for _ in ()).throw(AssertionError))
+    raising = [lambda: rsvzone.run("--wipe"), rsvzone.shell, rsvzone.store, lambda: rsvzone.serve(443),
+               lambda: rsvzone.relay("203.0.113.5:45877"), rsvzone.relay_flush, rsvzone.teardown, rsvzone.wipe,
+               lambda: rsvzone.guest_mem(300),
+               lambda: rsvzone.take(_clone(), dns=[], upstreams=[], admin=[])]
+    for call in raising:
+        with pytest.raises(rsvzone.ZoneError, match="гостевой"):
+            call()
+    assert "гостевой" in rsvzone.plan()["error"] and "гостевой" in rsvzone.status()["error"]
+    assert _install_tools(["dnsmasq"]) == "" and rsvzone.guest_unit_active() is False
+    assert rsvzone.guest_start()[0] is False and rsvzone.guest_stop()[0] is False
+    assert asked == [] and core.calls == [] and core.host.events == [], "гость дошёл до core"
+
+
+def test_the_jobs_registry_is_shared_by_the_whole_core(tmp_path):
+    """Задание, начатое операцией зоны, видно чтению `job.running` того же core:
+    реестр один, иначе `job.wait` не нашёл бы номер."""
+    host = FakeHost(scripts=(SCRIPTS,))
+    go = threading.Event()
+    host.on((SCRIPT,), lambda argv, stdin: (go.wait(5), Done(0, "", ""))[1])
+    ip = _link(tmp_path, host)
+    started = remote(zone_api.Api, "zone", ip).take(NETS, _clone(), (), (), (), (), None, None, None, 0, 0)
+    try:
+        running = remote(job_api.Api, "job", ip).running()
+        assert [j.id for j in running] == [started.job] and running[0].kind == "zone", running
+    finally:
+        go.set()
+    assert J.KEEP_S == 3600.0

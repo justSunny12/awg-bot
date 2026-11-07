@@ -683,7 +683,8 @@ def test_programs_core_may_run_are_exactly_these():
     `ipset` — только ради прежней обвязки транзита (взять наученное и снять);
     `dnsmasq` и `systemctl` — проверка конфига списков резолвера и его рестарт;
     `ping` — пинг шлюза по линку (ICMP требует прав); `dig` и `avahi-browse` —
-    вопросы своему резолверу и обзор mDNS на шлюзе (агент процессов не запускает)."""
+    вопросы своему резолверу и обзор mDNS на шлюзе (агент процессов не запускает);
+    `apt-get` — только пакеты гостевой зоны резерва, заданием."""
     from awgbot.core.os.programs import PROGRAMS
-    assert PROGRAMS == frozenset({"awg", "awg-quick", "avahi-browse", "dig", "dnsmasq", "ip", "ipset", "iptables", "nft",
-                                  "ping", "systemctl"}), sorted(PROGRAMS)
+    assert PROGRAMS == frozenset({"apt-get", "awg", "awg-quick", "avahi-browse", "dig", "dnsmasq", "ip", "ipset", "iptables",
+                                  "nft", "ping", "systemctl"}), sorted(PROGRAMS)

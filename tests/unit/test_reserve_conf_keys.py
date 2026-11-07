@@ -119,25 +119,39 @@ def test_the_code_defaults_match_the_template():
     assert common.DEFAULT_PORT == RESERVE["pair_channel_port"]
 
 
-@pytest.mark.parametrize("stored", ["absent", ""], ids=["no-key", "empty"])
-def test_the_zone_wrapper_defaults_match_the_template(monkeypatch, stored):
-    """Подсети veth и пул NETMAP обёртка зоны передаёт скрипту окружением при
-    каждом вызове; без ключа в reserve.yaml сервера (досев не дошёл) или с пустым
-    значением — умолчание кода. Разойдись оно с шаблоном — зона отобразит
-    подсети клонов на один пул, а файервол хоста по документации и ожиданиям
-    админа будет считать своим другой."""
-    from awgbot.common import settings
+def _zone_env(core) -> dict:
+    """Окружение, с которым core запустил скрипт зоны на очередном режиме
+    агента (`relay_flush` — режим без своих ключей): подсети и пул собирает
+    агент из настроек (`rsvzone._nets`), core кладёт их в окружение."""
+    from awgbot.core.os.host import Done
     from awgbot.infra import rsvzone
+    from tests.corekit import SCRIPTS
+    script = SCRIPTS + "reserve-zone-setup.sh"
+    core.host.on((script,), Done(0, "", ""))
+    rsvzone.relay_flush()
+    runs = [e for e in core.host.events if e.kind == "run" and e.argv[0] == script]
+    assert runs, "скрипт зоны не запускался"
+    return dict(runs[-1].env)
+
+
+@pytest.mark.parametrize("stored", ["absent", ""], ids=["no-key", "empty"])
+def test_the_zone_wrapper_defaults_match_the_template(monkeypatch, core_inproc, stored):
+    """Подсети veth и пул NETMAP агент передаёт скрипту зоны (через core)
+    окружением при каждом вызове; без ключа в reserve.yaml сервера (досев не
+    дошёл) или с пустым значением — умолчание кода. Разойдись оно с шаблоном —
+    зона отобразит подсети клонов на один пул, а файервол хоста по документации
+    и ожиданиям админа будет считать своим другой."""
+    from awgbot.common import settings
     monkeypatch.setattr(settings, "get", lambda key, default=None: default if stored == "absent" else "")
-    env = rsvzone._zone_env()
-    assert (env["ZONE_CIDR"], env["ZONE_RF_CIDR"], env["ZONE_POOL"]) == \
-        (RESERVE["zone_cidr"], RESERVE["zone_rf_cidr"], RESERVE["zone_pool"]), env
+    env = _zone_env(core_inproc)
+    assert (env["ZONE_CIDR"], env["ZONE_RF_CIDR"], env["ZONE_TG_CIDR"], env["ZONE_POOL"]) == \
+        (RESERVE["zone_cidr"], RESERVE["zone_rf_cidr"], RESERVE["zone_tg_cidr"], RESERVE["zone_pool"]), env
 
 
 @pytest.mark.parametrize("bad", ["169.254.96.0/33", "мусор", "fd00:96::/64", "169.254.96.0/19; rm"])
-def test_a_broken_zone_pool_is_not_passed_to_the_script_and_is_logged_once(monkeypatch, caplog, bad):
+def test_a_broken_zone_pool_is_not_passed_to_the_script_and_is_logged_once(monkeypatch, caplog, core_inproc, bad):
     """Опечатка в reserve.zone_pool: скрипту уходит умолчание, в журнале одна
-    строка на значение (обёртку зовут на каждом режиме зоны) — иначе план NETMAP
+    строка на значение (пул собирается на каждом режиме зоны) — иначе план NETMAP
     молча пуст, а причина в журнале резерва ложная."""
     import logging
     from awgbot.common import settings
@@ -145,24 +159,23 @@ def test_a_broken_zone_pool_is_not_passed_to_the_script_and_is_logged_once(monke
     monkeypatch.setattr(settings, "get", lambda key, default=None: bad if key.endswith("zone_pool") else default)
     monkeypatch.setattr(rsvzone, "_pool_told", set())
     caplog.set_level(logging.WARNING)
-    assert rsvzone._zone_env()["ZONE_POOL"] == RESERVE["zone_pool"]
-    assert rsvzone._zone_env()["ZONE_POOL"] == RESERVE["zone_pool"]
+    assert _zone_env(core_inproc)["ZONE_POOL"] == RESERVE["zone_pool"]
+    assert _zone_env(core_inproc)["ZONE_POOL"] == RESERVE["zone_pool"]
     told = [r for r in caplog.records if "zone_pool" in r.getMessage()]
     assert len(told) == 1 and told[0].levelno == logging.WARNING and bad in told[0].getMessage(), \
         [r.getMessage() for r in caplog.records]
 
 
-def test_a_good_zone_pool_goes_through_normalized_and_without_a_line(monkeypatch, caplog):
+def test_a_good_zone_pool_goes_through_normalized_and_without_a_line(monkeypatch, caplog, core_inproc):
     import logging
     from awgbot.common import settings
-    from awgbot.infra import rsvzone
     monkeypatch.setattr(settings, "get", lambda key, default=None: " 100.127.0.5/20 " if key.endswith("zone_pool") else default)
     caplog.set_level(logging.WARNING)
-    assert rsvzone._zone_env()["ZONE_POOL"] == "100.127.0.0/20"
+    assert _zone_env(core_inproc)["ZONE_POOL"] == "100.127.0.0/20"
     assert not [r for r in caplog.records if "zone_pool" in r.getMessage()]
 
 
-def test_each_broken_zone_pool_value_gets_its_own_line_once(monkeypatch, caplog):
+def test_each_broken_zone_pool_value_gets_its_own_line_once(monkeypatch, caplog, core_inproc):
     """Админ поправил одну опечатку на другую: новое битое значение — своя
     строка (иначе журнал молчит о свежей ошибке, потому что «уже говорил»);
     возврат к прежнему битому и повторы — без новых строк."""
@@ -175,7 +188,15 @@ def test_each_broken_zone_pool_value_gets_its_own_line_once(monkeypatch, caplog)
     caplog.set_level(logging.WARNING)
     for value in ("169.254.96.0/33", "169.254.96.0/33", "fd00:96::/64", "fd00:96::/64", "169.254.96.0/33"):
         current["v"] = value
-        assert rsvzone._zone_env()["ZONE_POOL"] == RESERVE["zone_pool"], f"{value!r} ушло скрипту вместо умолчания"
+        assert _zone_env(core_inproc)["ZONE_POOL"] == RESERVE["zone_pool"], f"{value!r} ушло скрипту вместо умолчания"
     told = [r.getMessage() for r in caplog.records if "zone_pool" in r.getMessage()]
     assert len(told) == 2, f"ждали по строке на каждое из двух битых значений: {told}"
     assert "169.254.96.0/33" in told[0] and "fd00:96::/64" in told[1], told
+
+
+def test_the_routing_table_of_the_zone_is_the_routing_table_of_the_bot(monkeypatch, core_inproc):
+    """Таблица РФ-доступа зоны — та же, что у маршрутизации бота: иначе РФ-трафик
+    клонов уходит в таблицу, которой нет."""
+    from awgbot.common import config
+    monkeypatch.setattr(config, "ROUTING_TABLE", 123)
+    assert _zone_env(core_inproc)["RF_TABLE"] == "123"

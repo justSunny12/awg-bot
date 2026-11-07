@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import os
 import stat
-import subprocess
-import types
 
 import pytest
 
+from awgbot.core.os.host import Done
 from awgbot.infra import rsvzone
+from awgbot.proto.errors import ApiError
+from tests.corekit import SCRIPTS
 
 pytestmark = pytest.mark.unit
 
@@ -97,126 +98,186 @@ def test_the_open_status_roundtrips_without_secrets_and_survives_an_unwritable_d
     assert rsvzone.read_json(zone / "state" / "open.status")["step"] == "clone_up", "прежний статус задет"
 
 
-# ── запуск режимов ───────────────────────────────────────────────────────────
+# ── режимы через core ────────────────────────────────────────────────────────
+#
+# Скрипт зоны исполняет core (`zone.*`); здесь — core прежнего процесса
+# (`core_inproc`, LocalCore) над подставным хостом: скрипт — ответ хоста,
+# видно окружение, ввод и срок каждого прогона.
 
-class _Proc:
-    def __init__(self, monkeypatch, rc=0, out=b"", err=b"", exc=None):
-        self.calls = []
-        self.rc, self.out, self.err, self.exc = rc, out, err, exc
-
-        def fake(args, **kw):
-            self.calls.append((args, kw))
-            if self.exc:
-                raise self.exc
-            return types.SimpleNamespace(returncode=self.rc, stdout=self.out, stderr=self.err)
-        monkeypatch.setattr(subprocess, "run", fake)
+ZONE_SCRIPT = SCRIPTS + "reserve-zone-setup.sh"
+# поле `ifaces[]` проверенной части VPN — то, из чего процесс открытия собирает клон
+IFACE = {"name": "awg0", "addr": "10.8.1.1/24", "port": 51820, "priv": "A" * 43 + "=",
+         "obf": {"Jc": "4", "H1": "100-200"}, "peers": [{"pub": "C" * 43 + "=", "psk": "", "ip": "10.8.1.2"}]}
 
 
-def test_a_mode_runs_the_script_with_bash_and_returns_its_text(monkeypatch):
-    p = _Proc(monkeypatch, out=b"shell: ok\n")
-    assert rsvzone.run("--shell") == "shell: ok"
-    args, kw = p.calls[0]
-    assert args[0] == "bash" and args[1].endswith("install/reserve-zone-setup.sh") and args[2:] == ["--shell"]
-    assert rsvzone.run("take") and p.calls[1][0][2] == "--take", "режим без дефисов дополняется"
+def zone_runs(core) -> list:
+    """Прогоны скрипта зоны на подставном хосте core по порядку (`Event`)."""
+    return [e for e in core.host.events if e.kind == "run" and e.argv[0] == ZONE_SCRIPT]
 
 
-def test_a_nonzero_exit_is_a_zone_error_with_the_tail_of_the_output(monkeypatch):
-    _Proc(monkeypatch, rc=1, out=b"a\nb\n", err="ОШИБКА: клон не создался\nc\nd\n".encode())
+def zone_answer(core, answer, mode: str = "") -> None:
+    """Ответ скрипта зоны (`Done`, исключение или функция) — всем режимам или одному."""
+    core.host.on((ZONE_SCRIPT, f"--{mode}") if mode else (ZONE_SCRIPT,), answer)
+
+
+def take(iface=None, **kw) -> str:
+    """`rsvzone.take` с клоном из поля `ifaces[]` и пустыми списками по умолчанию."""
+    args = {"dns": [], "upstreams": [], "admin": [], **kw}
+    return rsvzone.take(rsvzone.clone_of(iface or IFACE), **args)
+
+
+@pytest.fixture()
+def core(core_inproc):
+    zone_answer(core_inproc, Done(0, "ok\n", ""))
+    return core_inproc
+
+
+@pytest.mark.parametrize("mode", ["shell", "--teardown", "wipe", "relay-flush"])
+def test_a_mode_by_name_runs_the_script_from_the_core_delivery_and_returns_its_text(core, mode):
+    """Прежний вид вызова по имени режима (`run`) — тот же прогон у core:
+    скрипт из каталога поставки core, режим — единственный аргумент."""
+    zone_answer(core, Done(0, "шаг\nготово\n", ""))
+    assert rsvzone.run(mode) == "шаг\nготово"
+    (run,) = zone_runs(core)
+    assert run.argv == (ZONE_SCRIPT, "--" + mode.lstrip("-")), run.argv
+
+
+@pytest.mark.parametrize("mode", ["take", "store", "serve", "relay", "guest-mem", "plan"])
+def test_a_mode_with_its_own_arguments_is_not_run_by_name(core, mode):
+    """Режимы со своими параметрами зовутся своими функциями: по имени без
+    них core собрал бы прогон без клона, порта или адреса."""
+    with pytest.raises(rsvzone.ZoneError, match="своей функцией"):
+        rsvzone.run(mode)
+    assert zone_runs(core) == [] and core.calls == []
+
+
+def test_a_nonzero_exit_is_a_zone_error_with_the_tail_of_the_output(core):
+    zone_answer(core, Done(1, "a\nb\n", "ОШИБКА: клон не создался\nc\nd\n"))
     with pytest.raises(rsvzone.ZoneError) as e:
-        rsvzone.run("take")
-    assert "клон не создался" in str(e.value) and "a" not in str(e.value).split("\n")[:1]
-    _Proc(monkeypatch, rc=3)
-    with pytest.raises(rsvzone.ZoneError, match="код 3"):
-        rsvzone.run("take")
+        rsvzone.teardown()
+    assert str(e.value).splitlines() == ["b", "ОШИБКА: клон не создался", "c", "d"], str(e.value)
+    zone_answer(core, Done(3, "", ""))
+    with pytest.raises(rsvzone.ZoneError, match="--wipe"):
+        rsvzone.wipe()
 
 
-def test_warnings_of_a_successful_mode_go_to_the_journal_and_the_rest_is_debug(monkeypatch, caplog):
+def test_warnings_of_a_successful_mode_go_to_the_journal_and_the_rest_is_debug(core, caplog):
     """Код 0, а в выводе «ВНИМАНИЕ» (NETMAP не встал, клон окна не поднялся, нет
-    conntrack): вывод --take никто не пересказывает — без строки здесь
-    предупреждения скрипта терялись бы все."""
+    conntrack): вывод режима никто не пересказывает — предупреждение пишет core
+    (один раз), фасад — остальное отладкой, без повтора предупреждений."""
     import logging
-    _Proc(monkeypatch, out="ВНИМАНИЕ: nft не принял NETMAP подсетей клонов — …\ntake: ok\n".encode(),
-          err="ВНИМАНИЕ: конфига awg1 нет — интерфейс не поднят\n".encode())
-    caplog.set_level(logging.DEBUG, logger="awgbot.infra.rsvzone")
-    assert rsvzone.run("take").endswith("интерфейс не поднят")
+    zone_answer(core, Done(0, "ВНИМАНИЕ: nft не принял NETMAP подсетей клонов — …\nshell: ok\n",
+                           "ВНИМАНИЕ: конфига awg1 нет — интерфейс не поднят\n"))
+    caplog.set_level(logging.DEBUG)
+    assert rsvzone.shell().endswith("интерфейс не поднят")
     warns = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert warns == ["резерв: зона --take: ВНИМАНИЕ: nft не принял NETMAP подсетей клонов — …",
-                     "резерв: зона --take: ВНИМАНИЕ: конфига awg1 нет — интерфейс не поднят"], warns
-    debug = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
-    assert debug == ["резерв: зона --take: take: ok"], debug
+    assert warns == ["зона --shell: ВНИМАНИЕ: nft не принял NETMAP подсетей клонов — …",
+                     "зона --shell: ВНИМАНИЕ: конфига awg1 нет — интерфейс не поднят"], warns
+    debug = [r.getMessage() for r in caplog.records if r.name == "awgbot.infra.rsvzone"]
+    assert debug == ["резерв: зона --shell: shell: ok"], debug
 
 
-@pytest.mark.parametrize("out, err", [(b"", b""), (b"\n  \n", b"\t\n")], ids=["empty", "blank-lines"])
-def test_a_silent_successful_mode_returns_empty_text_and_writes_nothing_to_the_journal(monkeypatch, caplog, out, err):
+@pytest.mark.parametrize("out, err", [("", ""), ("\n  \n", "\t\n")], ids=["empty", "blank-lines"])
+def test_a_silent_successful_mode_returns_empty_text_and_writes_nothing_to_the_journal(core, caplog, out, err):
     """Режим отработал молча (или одними пустыми строками): ни предупреждения,
     ни пустых отладочных строк — журнал бота не засоряется на каждом такте."""
     import logging
-    _Proc(monkeypatch, out=out, err=err)
+    zone_answer(core, Done(0, out, err))
     caplog.set_level(logging.DEBUG, logger="awgbot.infra.rsvzone")
-    assert rsvzone.run("status") == "", "пустой вывод вернулся не пустой строкой"
+    assert rsvzone.relay_flush() == "", "пустой вывод вернулся не пустой строкой"
+    assert rsvzone.run("status") == ""
     got = [r.getMessage() for r in caplog.records if r.name == "awgbot.infra.rsvzone"]
     assert got == [], f"на пустой вывод в журнале: {got}"
 
 
-def test_debug_lines_skip_blanks_and_keep_the_mode_name(monkeypatch, caplog):
+def test_debug_lines_skip_blanks_and_keep_the_mode_name(core, caplog):
     """Каждая непустая строка — своей отладочной записью с именем режима
     (иначе в журнале не понять, чей это вывод); пустые между ними — не записи."""
     import logging
-    _Proc(monkeypatch, out=b"zone=present\n\nphase=serving\n")
+    zone_answer(core, Done(0, "zone=present\n\nphase=serving\n", ""))
     caplog.set_level(logging.DEBUG, logger="awgbot.infra.rsvzone")
-    rsvzone.run("--status")
+    rsvzone.teardown()
     recs = [r for r in caplog.records if r.name == "awgbot.infra.rsvzone"]
-    assert [r.getMessage() for r in recs] == ["резерв: зона --status: zone=present",
-                                              "резерв: зона --status: phase=serving"], [r.getMessage() for r in recs]
+    assert [r.getMessage() for r in recs] == ["резерв: зона --teardown: zone=present",
+                                              "резерв: зона --teardown: phase=serving"], [r.getMessage() for r in recs]
     assert all(r.levelno == logging.DEBUG for r in recs), "обычная строка вывода поднята до предупреждения"
 
 
-@pytest.mark.parametrize("exc", [OSError("нет bash"), subprocess.TimeoutExpired("bash", 1)])
-def test_a_script_that_cannot_start_or_hangs_is_a_zone_error(monkeypatch, exc):
-    _Proc(monkeypatch, exc=exc)
-    with pytest.raises(rsvzone.ZoneError, match="не запустился"):
-        rsvzone.run("wipe")
+@pytest.mark.parametrize("exc, words", [
+    (ApiError("unavailable", {"cmd": "reserve-zone-setup.sh"}), "core отказал (unavailable)"),
+    (ApiError("failed", {"cmd": "reserve-zone-setup.sh", "why": "spawn", "os": "нет bash"}), "core отказал (failed, spawn)"),
+], ids=["no-script", "spawn"])
+def test_a_script_that_cannot_start_is_a_zone_error_in_words(core, exc, words):
+    zone_answer(core, exc)
+    with pytest.raises(rsvzone.ZoneError, match=words.replace("(", r"\(").replace(")", r"\)")):
+        rsvzone.wipe()
 
 
-def test_the_clone_config_goes_through_stdin_only(monkeypatch):
-    p = _Proc(monkeypatch, out=b"take: ok")
-    conf = "[Interface]\nPrivateKey = DUMMY-private-key\nListenPort = 45877\n"
-    rsvzone.take(conf, iface="awg0", addr="10.8.1.1/24", dns=["10.8.1.1", "10.255.53.53"], upstreams=["198.51.100.53"],
-                 admin=["10.8.1.2"], channel_port=8789)
-    args, kw = p.calls[0]
-    assert kw["input"] == conf.encode()
-    assert "DUMMY-private-key" not in " ".join(args), "ключ клона в аргументах скрипта"
-    assert not any("DUMMY-private-key" in str(v) for v in kw["env"].values()), "ключ клона в окружении скрипта"
-    env = kw["env"]
+def test_a_hanging_script_is_a_zone_error_naming_the_mode_and_the_time(core):
+    zone_answer(core, ApiError("failed", {"cmd": "reserve-zone-setup.sh", "why": "timeout", "tail": ""}))
+    with pytest.raises(rsvzone.ZoneError, match="скрипт зоны --wipe не отработал за 110 с"):
+        rsvzone.wipe()
+
+
+def test_the_clone_config_goes_through_stdin_only(core):
+    zone_answer(core, Done(0, "take: ok", ""), "take")
+    assert take(dns=["10.8.1.1", "10.255.53.53"], upstreams=["198.51.100.53"], admin=["10.8.1.2"],
+                channel_port=8789) == "take: ok"
+    (run,) = zone_runs(core)
+    key = IFACE["priv"]
+    assert run.argv == (ZONE_SCRIPT, "--take") and key in run.stdin.decode(), run.stdin
+    assert key not in " ".join(run.argv), "ключ клона в аргументах скрипта"
+    assert not any(key in str(v) for v in run.env.values()), "ключ клона в окружении скрипта"
+    env = run.env
     assert (env["GUEST_IF"], env["GUEST_ADDR"], env["GUEST_DNS"], env["GUEST_UPSTREAMS"], env["GUEST_ADMIN"],
-            env["GUEST_CHANNEL_PORT"]) == ("awg0", "10.8.1.1/24", "10.8.1.1 10.255.53.53", "198.51.100.53", "10.8.1.2", "8789")
+            env["GUEST_CHANNEL_PORT"]) == ("awg0", "10.8.1.1/24", "10.8.1.1 10.255.53.53", "198.51.100.53", "10.8.1.2",
+                                           "8789")
 
 
-def test_without_a_channel_port_the_script_default_stays(monkeypatch):
-    p = _Proc(monkeypatch)
-    monkeypatch.delenv("GUEST_CHANNEL_PORT", raising=False)
-    rsvzone.take("[Interface]\nPrivateKey = DUMMY\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[])
-    assert "GUEST_CHANNEL_PORT" not in p.calls[0][1]["env"]
+def test_without_a_channel_port_the_script_default_stays(core, monkeypatch):
+    monkeypatch.setenv("GUEST_CHANNEL_PORT", "9999")          # окружение процесса до скрипта не доходит
+    take()
+    assert "GUEST_CHANNEL_PORT" not in zone_runs(core)[0].env
 
 
-@pytest.mark.parametrize("port, want", [(443, "443"), (8443, "8443"), (0, ""), (None, "")])
-def test_serve_passes_the_webhook_port_for_the_host_firewall(monkeypatch, port, want):
-    p = _Proc(monkeypatch)
+@pytest.mark.parametrize("port, want", [(443, "443"), (8443, "8443"), (0, "")])
+def test_serve_passes_the_webhook_port_for_the_host_firewall(core, port, want):
     rsvzone.serve(port)
-    assert p.calls[0][1]["env"]["WEBHOOK_PORT"] == want
+    (run,) = zone_runs(core)
+    assert run.argv[1] == "--serve" and run.env["WEBHOOK_PORT"] == want
 
 
-def test_relay_passes_the_address_of_the_main_for_the_tail(monkeypatch):
-    p = _Proc(monkeypatch)
+def test_relay_passes_the_address_of_the_main_for_the_tail(core):
     rsvzone.relay("203.0.113.5:45877")
-    assert p.calls[0][1]["env"]["RELAY_TO"] == "203.0.113.5:45877" and p.calls[0][0][2] == "--relay"
+    (run,) = zone_runs(core)
+    assert run.env["RELAY_TO"] == "203.0.113.5:45877" and run.argv[1] == "--relay"
 
 
-def test_plan_and_status_parse_key_value_lines_and_report_an_error_instead_of_raising(monkeypatch):
-    _Proc(monkeypatch, out=b"store=tmpfs-noswap\ncake=yes\nwebhook_port=443\nzone=absent\n")
+def test_a_relay_target_out_of_shape_is_a_zone_error_without_a_run(core):
+    with pytest.raises(rsvzone.ZoneError, match="invalid"):
+        rsvzone.relay("203.0.113.5:45877; reboot")
+    assert zone_runs(core) == []
+
+
+def test_plan_and_status_parse_key_value_lines_and_report_an_error_instead_of_raising(core):
+    zone_answer(core, Done(0, "store=tmpfs-noswap\ncake=yes\nwebhook_port=443\nzone=absent\n", ""))
     assert rsvzone.plan() == {"store": "tmpfs-noswap", "cake": "yes", "webhook_port": "443", "zone": "absent"}
-    _Proc(monkeypatch, rc=1, err=b"boom")
-    assert rsvzone.status() == {"error": "boom"} and rsvzone.plan() == {"error": "boom"}
+    zone_answer(core, Done(1, "", "boom"))
+    st, pl = rsvzone.status(), rsvzone.plan()
+    assert list(st) == ["error"] and "boom" in st["error"], st
+    assert list(pl) == ["error"] and "boom" in pl["error"], pl
+
+
+def test_guest_start_and_stop_are_pairs_and_a_refusal_carries_the_reason(core):
+    """Юнит гостя — у core: удача — (True, ""), отказ systemd — (False, причина
+    с хвостом), а не исключение в такт резерва."""
+    assert rsvzone.guest_start() == (True, "") and rsvzone.guest_stop() == (True, "")
+    assert [c for c in core.host.commands() if c[0] == "systemctl"] == [
+        ("systemctl", "reset-failed", rsvzone.GUEST_UNIT), ("systemctl", "start", rsvzone.GUEST_UNIT),
+        ("systemctl", "stop", rsvzone.GUEST_UNIT)]
+    core.host.on(("systemctl", "start"), Done(1, "", "Job for awg-bot-guest.service failed\n"))
+    ok, why = rsvzone.guest_start()
+    assert ok is False and "start" in why and "failed" in why, why
 
 
 def test_reading_json_of_the_store_survives_garbage(tmp_path):

@@ -113,7 +113,9 @@ def test_the_old_config_module_is_gone():
 
 # имена модулей прежнего `awgbot/core` (до деления на части): они переехали в common и agent,
 # а под этим путём теперь живёт часть core со своими модулями
-OLD_CORE = frozenset({"config", "settings", "zone", "clock", "models", "enums", "blocks", "access_cache"})
+# прежний `awgbot.core.zone` (пояс показа) переехал в `awgbot.common.clock`; имя `awgbot.core.zone` теперь у
+# пакета гостевой зоны резерва (этап 2, шаг (г)) — его импорты законны, сторож имя не трогает
+OLD_CORE = frozenset({"config", "settings", "clock", "models", "enums", "blocks", "access_cache"})
 
 
 def old_core_imports(path: Path, src: str | None = None) -> list[str]:

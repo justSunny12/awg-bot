@@ -197,14 +197,17 @@ def test_the_guest_unit_hides_the_hosts_secrets_and_keeps_keys_out_of_swap_dumps
         "писать гость может только в хранилище и в каталог rep.bin"
 
 
-def test_the_guest_unit_and_the_opening_process_cannot_reach_the_core_socket(tmp_path):
-    """Каталог сокета core хоста закрыт и юниту гостя, и процессу открытия
-    резерва: оба работают от root и обрабатывают данные второй стороны пары.
-    `ProtectSystem=strict` делает /run лишь читаемым, а к сокету на
-    смонтированном для чтения пути подключиться можно — без закрытия каталога
-    код второй стороны, дотянувшийся до сокета, получал бы весь словарь агента
-    над хостом (свой пир в VPN хоста, снятие блокировок, перезапуск
-    интерфейса). Путь — тот, где сокет кладёт юнит core."""
+def test_the_guest_unit_cannot_reach_the_core_socket_and_the_opening_process_reaches_it_as_class_open(tmp_path):
+    """Каталог сокета core хоста закрыт юниту гостя: он работает от root и
+    обрабатывает данные второй стороны пары. `ProtectSystem=strict` делает /run
+    лишь читаемым, а к сокету на смонтированном для чтения пути подключиться
+    можно — без закрытия каталога код второй стороны, дотянувшийся до сокета,
+    получал бы словарь агента над хостом. Процессу открытия резерва сокет
+    открыт: зону (хранилище, клон, юнит гостя) он поднимает через core, а core
+    узнаёт его по юниту и даёт класс `open` — ровно эти операции
+    (tests/unit/test_core_zone.py). Закрытие env процесса открытия остаётся.
+    Путь — тот, где сокет кладёт юнит core."""
+    from awgbot.core import server
     from awgbot.domain.services.reserve import openproc
     from tests.botscript import core_value
     sock_dir = f"/run/{core_value('CORE_SERVICE')}"
@@ -216,8 +219,10 @@ def test_the_guest_unit_and_the_opening_process_cannot_reach_the_core_socket(tmp
     values = [props[i + 1] for i, p in enumerate(props) if p == "-p" and props[i + 1].startswith("InaccessiblePaths=")]
     assert len(values) == 1, values
     paths = values[0].split("=", 1)[1].split()
-    assert f"-{sock_dir}" in paths, f"каталог сокета core открыт процессу открытия: {values}"
-    assert any(p.endswith("env") for p in paths), "закрытие каталога сокета вытеснило закрытие env"
+    assert f"-{sock_dir}" not in paths, f"каталог сокета core закрыт процессу открытия — зону не поднять: {values}"
+    assert any(p.endswith("env") for p in paths), "закрытие env процесса открытия пропало"
+    assert openproc.OPEN_UNIT.startswith(server.OPEN_UNITS) and not openproc.OPEN_UNIT.startswith(server.FOREIGN_UNITS), \
+        "core не узнает процесс открытия по юниту: класс `open` не выдан"
 
 
 def test_the_guest_unit_binds_the_socket_directory_read_only_not_the_socket_file(tmp_path):

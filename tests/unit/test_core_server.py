@@ -377,14 +377,25 @@ def _unit(name):
     return unit
 
 
-@pytest.mark.parametrize("name", ["awg-bot-guest.service", "awg-bot-guest-dns.service", "awg-bot-rsvopen.service"])
+@pytest.mark.parametrize("name", ["awg-bot-guest.service", "awg-bot-guest-dns.service"])
 @pytest.mark.parametrize("agent_uid, uid", [(0, 0), (991, 991), (991, 0)], ids=["root-agent", "own-agent", "cli"])
 def test_a_process_of_a_foreign_unit_gets_no_class_whatever_its_uid(name, agent_uid, uid):
-    """Процесс юнита гостя, его резолвера или процесса открытия резерва класса
-    не получает — ни `agent`, ни `cli`, хоть uid у него тот же; спрошен юнит
-    именно его процесса."""
+    """Процесс юнита гостя или его резолвера класса не получает — ни `agent`,
+    ни `cli`, хоть uid у него тот же; спрошен юнит именно его процесса."""
     unit = _unit(name)
     assert server.classify(agent_uid, unit=unit)(Cred(uid, 0, 4242)) is None, name
+    assert unit.asked == [4242], unit.asked
+
+
+@pytest.mark.parametrize("name", ["awg-bot-rsvopen.service", "awg-bot-rsvopen-1.service"])
+@pytest.mark.parametrize("agent_uid, uid", [(0, 0), (991, 991), (991, 0)], ids=["root-agent", "own-agent", "cli"])
+def test_the_opening_process_is_class_open_whatever_its_uid(name, agent_uid, uid):
+    """Процесс открытия резерва (юнит `awg-bot-rsvopen…`) — класс `open`: ему
+    открыто ровно то, чем поднимают зону (`zone.store_mount`, `zone.take`,
+    `zone.guest_start`, `job.wait`), а не словарь агента и не терминал, хоть
+    uid у него тот же (пользователь процесса открытия — этап 6)."""
+    unit = _unit(name)
+    assert server.classify(agent_uid, unit=unit)(Cred(uid, 0, 4242)) == "open", name
     assert unit.asked == [4242], unit.asked
 
 
@@ -398,11 +409,11 @@ def test_any_other_unit_or_none_keeps_the_class_by_uid(name):
     assert server.classify(unit=_unit(name))(Cred(1000, 0, 4242)) is None
 
 
-@pytest.mark.parametrize("name", ["awg-bot-guest2.service", "awg-bot-guestX.service", "awg-bot-rsvopen-1.service"])
+@pytest.mark.parametrize("name", ["awg-bot-guest2.service", "awg-bot-guestX.service"])
 def test_units_of_the_foreign_families_are_foreign_by_prefix(name):
-    """Чужие — семьи юнитов по началу имени (`awg-bot-guest…`,
-    `awg-bot-rsvopen…`): так в чужие попадают и резолвер гостя
-    (`awg-bot-guest-dns`), и юниты, которые появятся в этих семьях позже."""
+    """Чужие — семья юнитов по началу имени (`awg-bot-guest…`): так в чужие
+    попадают и резолвер гостя (`awg-bot-guest-dns`), и юниты, которые появятся
+    в этой семье позже."""
     assert server.classify(unit=_unit(name))(Cred(0, 0, 4242)) is None, name
 
 
@@ -497,8 +508,10 @@ def test_foreign_units_name_the_real_guest_and_opening_units():
         encoding="utf-8")
     units = re.findall(r'^(?:UNIT|DNS_UNIT)="/etc/systemd/system/([a-z0-9-]+)\.service"$', script, re.M)
     assert sorted(units) == ["awg-bot-guest", "awg-bot-guest-dns"], units
-    for name in (*units, openproc.OPEN_UNIT):
+    for name in units:
         assert server.classify(unit=_unit(f"{name}.service"))(Cred(0, 0, 4242)) is None, name
+    assert server.classify(unit=_unit(f"{openproc.OPEN_UNIT}.service"))(Cred(0, 0, 4242)) == "open"
+    assert server.OPEN_UNITS == (openproc.OPEN_UNIT,)
 
 
 async def test_a_foreign_unit_process_is_turned_away_at_the_socket(monkeypatch):

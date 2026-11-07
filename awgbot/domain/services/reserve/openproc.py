@@ -45,8 +45,8 @@ def rsvopen_sandbox_props(base: str, db_size: int = 0) -> list[str]:
     return ["-p", f"MemoryMax={mem}M", "-p", "MemorySwapMax=0", "-p", "LimitCORE=0", "-p", "Nice=5",
             "-p", "PrivateTmp=yes", "-p", "ProtectHome=yes", "-p", "ProtectSystem=strict",
             "-p", "NoNewPrivileges=yes", "-p", "ProtectControlGroups=yes",
-            # сокет core хоста процессу открытия не нужен и закрыт: он обрабатывает данные второй стороны
-            "-p", f"InaccessiblePaths=-{config.ENV_PATH or '/etc/awg-bot/env'} -/run/awg-core",
+            # сокет core хоста процессу открытия открыт классом `open`: ровно хранилище, клон и юнит гостя
+            "-p", f"InaccessiblePaths=-{config.ENV_PATH or '/etc/awg-bot/env'}",
             "-p", f"WorkingDirectory={base}",
             # скрипт зоны пишет юниты и настройки журнала гостя в /etc/systemd
             "-p", f"ReadWritePaths=-{rsvzone.RUN_DIR} -{rsvzone.VAR_DIR} -{rsvzone.STATE_DIR} -/etc/systemd -/run/netns",

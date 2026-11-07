@@ -14,6 +14,7 @@ from typing import Final
 PATH_ENV: Final = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 PROGRAMS: Final = frozenset({
+    "apt-get",      # только пакеты гостевой зоны резерва (dnsmasq, conntrack) — заданием
     "awg",          # состояние и пиры интерфейсов AWG
     "awg-quick",    # подъём интерфейса и конфиг без директив awg-quick (strip)
     "avahi-browse", # обзор mDNS в локальной сети шлюза (сервисы SMB соседям)

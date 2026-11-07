@@ -141,14 +141,14 @@ def test_take_remounts_the_store_with_the_size_from_the_open_process(zone):
 
 # ── передача скрипту ────────────────────────────────────────────────────────
 
-def test_store_and_take_pass_the_size_to_the_script(monkeypatch):
-    seen = []
-    monkeypatch.setattr(rsvzone, "run", lambda mode, env=None, stdin=None, **kw: seen.append((mode, env or {})) or "")
+def test_store_and_take_pass_the_size_to_the_script(core_inproc):
+    """Размер доходит до скрипта через core: у `--store` и у `--take`
+    GUEST_STORE_MB, без значения — ключа нет (смонтированное не трогается,
+    умолчание скрипта)."""
+    from tests.unit.test_rsvzone import take, zone_runs
     rsvzone.store(106)
     rsvzone.store()
-    rsvzone.take("[Interface]\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[], store_size_mb=136)
-    rsvzone.take("[Interface]\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[])
-    assert seen[0] == ("store", {"GUEST_STORE_MB": "106"}), seen[0]
-    assert seen[1] == ("store", {}), "без размера — смонтированное не трогается"
-    assert seen[2][0] == "take" and seen[2][1]["GUEST_STORE_MB"] == "136"
-    assert "GUEST_STORE_MB" not in seen[3][1], "без значения — умолчание скрипта"
+    take(store_size_mb=136)
+    take()
+    runs = [(r.argv[1], r.env.get("GUEST_STORE_MB")) for r in zone_runs(core_inproc)]
+    assert runs == [("--store", "106"), ("--store", None), ("--take", "136"), ("--take", None)], runs

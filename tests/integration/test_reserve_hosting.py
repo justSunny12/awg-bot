@@ -27,7 +27,7 @@ import types
 import pytest
 
 from awgbot.common import settings
-from awgbot.domain.services.reserve import compat, inbound, inbound_back, openproc
+from awgbot.domain.services.reserve import compat, inbound, openproc
 from awgbot.infra import nftguard, rsvzone
 from awgbot.util import netns, timeutil
 from awgbot.util.rsvpkg import seal
@@ -161,8 +161,20 @@ def host(mv, tmp_path, monkeypatch):
     monkeypatch.setattr(nftguard, "tg_pool", lambda: ["149.154.160.0/20", "91.108.4.0/22"])
     monkeypatch.setattr(nftguard, "relay_packets", lambda: None)       # счётчик хвоста — не из таблицы хоста прогона
     spawn = Spawn(z.events)
-    monkeypatch.setattr(inbound, "subprocess", spawn)                  # systemctl гостя при реплике
-    monkeypatch.setattr(inbound_back, "subprocess", spawn)             # и при возобновлении гостя после сорванного возврата
+    # юнит гостя домен просит у core через фасад (`rsvzone.guest_start/stop`): подмена пишет в тот же
+    # журнал `spawn.runs` прежние команды systemctl — проверки порядка и состава не меняются
+    def guest_unit(verb):
+        def do():
+            if spawn.run_error:
+                return False, str(spawn.run_error)
+            spawn.runs.append(["systemctl", verb, rsvzone.GUEST_UNIT])
+            if verb == "start":
+                spawn.events.append("start")               # порядок: потолок памяти гостя — до его старта
+            return True, ""
+        return do
+    monkeypatch.setattr(rsvzone, "guest_start", guest_unit("start"))
+    monkeypatch.setattr(rsvzone, "guest_stop", guest_unit("stop"))
+    monkeypatch.setattr(rsvzone, "guest_mem", lambda mb: z.run("guest-mem", env={"GUEST_MEMORY_MB": str(mb)}))
     monkeypatch.setattr(openproc, "subprocess", spawn)                 # systemd-run / Popen процесса открытия
     monkeypatch.setattr(openproc.shutil, "which", lambda name: "/usr/bin/systemd-run" if name == "systemd-run" else None)
     z.webhook.parent.mkdir(parents=True, exist_ok=True)

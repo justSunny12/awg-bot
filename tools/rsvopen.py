@@ -391,15 +391,14 @@ def run(data: dict) -> int:
         del db                                                # сжатая база в памяти — до записи, не дольше
         jinfo = _journal(k, jrn, button=sealed_path) if jrn is not None else {}
         _step("store", from_snapshot=int(from_snapshot))
-        for x in extra:                                       # конфиги вторых интерфейсов — в хранилище, скрипт поднимет их
-            rsvzone.write_private(rsvzone.RUN_DIR / "awg" / f"{x['name']}.conf", pkgvpn.clone_conf(x))
         try:                                                  # база после журнала — её размер, не снимка
             db_size = (rsvzone.RUN_DIR / "data" / "bot.db").stat().st_size
         except OSError:
             db_size = db_len
-        rsvzone.take(pkgvpn.clone_conf(iface), iface=iface["name"], addr=iface["addr"], dns=list(vpn.get("dns") or []),
+        # клон и вторые интерфейсы (окно переезда профилей) — параметрами core: конфиги собирает и кладёт он
+        rsvzone.take(rsvzone.clone_of(iface), extras=[rsvzone.clone_of(x) for x in extra], dns=list(vpn.get("dns") or []),
                      upstreams=list(vpn.get("upstreams") or []), admin=list(vpn.get("admin") or []),
-                     channel_port=int(data.get("channel_port") or 0), extra=[(x["name"], x["addr"]) for x in extra],
+                     channel_port=int(data.get("channel_port") or 0),
                      probe_addr=str(iface.get("probe_resp") or ""), probe_port=int(data.get("probe_port") or 0),
                      memory_mb=rsvzone.guest_memory_mb(db_size), store_size_mb=rsvzone.store_mb(db_size))
         _step("clone_up", iface=iface["name"], port=iface["port"], ifaces=",".join([iface["name"]] + [x["name"] for x in extra]), **jinfo)

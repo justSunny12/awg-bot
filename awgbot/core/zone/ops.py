@@ -1,0 +1,246 @@
+"""ops.py — исполнение команд модуля zone.
+
+Скрипт зоны берётся из каталога поставки core; окружение собирается здесь:
+пути зоны — константы (с теми же переопределениями `RSV_*` из окружения
+процесса, что у прежней обёртки — стенд поднимает несколько зон на одном
+хосте), подсети и таблица — `ZoneNets` вызова, параметры клона — по форме.
+Секретное (ключи клона) идёт скрипту вводом и в файлы хранилища гостя (0600),
+в аргументы и журнал не попадает. Строки «ВНИМАНИЕ» скрипта при коде 0 — в
+журнал предупреждением.
+"""
+from __future__ import annotations
+
+import ipaddress
+import logging
+import os
+import re
+from pathlib import Path
+from typing import Final, Mapping
+
+from awgbot.common import timeouts
+from awgbot.core.job.model import Started
+from awgbot.core.os.host import Host, tail
+from awgbot.core.os.jobs import Jobs
+from awgbot.core.zone.model import Clone, KvLine, Script, Tool, ZoneNets
+from awgbot.proto.errors import ApiError, invalid
+from awgbot.proto.types import Addr4, IfAddr4, Port
+
+log = logging.getLogger("awgbot.core")
+
+SCRIPT: Final = "reserve-zone-setup.sh"
+GUEST_UNIT: Final = "awg-bot-guest.service"
+TOOLS: Final = ("dnsmasq", "conntrack")
+# пути зоны — те же имена и умолчания, что у скрипта и прежней обёртки; переопределение окружением процесса
+ZONE: Final = os.environ.get("RSV_ZONE", "awg-guest")
+RUN_DIR: Final = os.environ.get("RSV_RUN", "/run/awg-bot-guest")
+VAR_DIR: Final = os.environ.get("RSV_VAR", "/var/lib/awg-bot-guest")
+STATE_DIR: Final = os.environ.get("RSV_STATE_DIR", "/run/awg-bot/rsv")
+LINKS_DIR_DEFAULT: Final = "/var/lib/awg-bot/reserve/links"
+READ_S: Final = 30.0                                  # --plan / --status: класс «применение»
+SCRIPT_S: Final = timeouts.LOCAL_SCRIPT - 10.0        # режимы класса «скрипт»: ответ успевает уйти
+STORE_S: Final = timeouts.LOCAL_APPLY - 10.0
+TAKE_S: Final = 240.0                                 # заданием: клон, veth, резолвер, юниты гостя
+APT_UPDATE_S: Final = 300.0
+APT_S: Final = 900.0
+UNIT_S: Final = 60.0
+_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")
+_RELAY: Final = re.compile(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[1-9][0-9]{0,4}")
+_OBF: Final = re.compile(r"[0-9]{1,10}(?:-[0-9]{1,10})?")
+_OBF_KEYS: Final = frozenset({"Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4", "I1", "I2", "I3", "I4", "I5"})
+
+
+def _dir(path: str) -> str:
+    p = Path(path)
+    if not p.is_absolute() or len(p.parts) < 3 or ".." in p.parts:
+        raise ValueError(f"каталог зоны {path!r}: нужен полный путь не короче двух уровней")
+    return str(p)
+
+
+def render_clone(clone: Clone) -> str:
+    """Текст конфига клона — как собирает часть VPN пакета: без хуков и Table,
+    пиры ровно те, что названы, у каждого один адрес /32."""
+    lines = ["[Interface]", f"Address = {clone.addr}", f"ListenPort = {int(clone.port)}", f"PrivateKey = {clone.priv}"]
+    if clone.mtu:
+        lines.append(f"MTU = {int(clone.mtu)}")
+    for o in clone.opts:
+        if o.key not in _OBF_KEYS or _OBF.fullmatch(o.value) is None:
+            raise invalid(f"clone.opts.{o.key[:8]}", "shape")
+        lines.append(f"{o.key} = {o.value}")
+    out = "\n".join(lines)
+    for p in clone.peers:
+        block = ["[Peer]", f"PublicKey = {p.pub}"]
+        if p.psk:
+            block.append(f"PresharedKey = {p.psk}")
+        block.append(f"AllowedIPs = {p.ip}/32")
+        out += "\n\n" + "\n".join(block)
+    return out + "\n"
+
+
+def parse_kv(text: str) -> tuple[KvLine, ...]:
+    out: list[KvLine] = []
+    for line in text.splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, _, value = line.partition("=")
+            key = key.strip()
+            if re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", key):
+                out.append(KvLine(key, value.strip()[:256]))
+    return tuple(out[:64])
+
+
+class Zone:
+    def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, links_dir: str | None = None) -> None:
+        """`scripts` — каталог скрипта зоны (с косой чертой); нет — операции
+        отказывают `unavailable`. `links_dir` — каталог сторон постоянных
+        линков шлюзов (по умолчанию из окружения `RSV_LINKS_DIR` или умолчание)."""
+        self._host: Final = host
+        self._jobs: Final = jobs
+        self._scripts: Final = scripts
+        self._links: Final = _dir(links_dir or os.environ.get("RSV_LINKS_DIR") or LINKS_DIR_DEFAULT)
+        for path in (RUN_DIR, VAR_DIR, STATE_DIR):
+            _dir(path)
+        if _NAME.fullmatch(ZONE) is None:
+            raise ValueError(f"имя зоны {ZONE!r} не по форме")
+
+    # ── чтения ───────────────────────────────────────────────────────────────
+    def plan(self, nets: ZoneNets) -> tuple[KvLine, ...]:
+        return parse_kv(self._text(["--plan"], self._env(nets), READ_S))
+
+    def status(self, nets: ZoneNets) -> tuple[KvLine, ...]:
+        return parse_kv(self._text(["--status"], self._env(nets), READ_S))
+
+    def guest_active(self) -> bool:
+        try:
+            return self._host.run(["systemctl", "is-active", "--quiet", GUEST_UNIT], timeout=15.0, ok=range(256)).code == 0
+        except ApiError:
+            return False
+
+    # ── действия ─────────────────────────────────────────────────────────────
+    def shell(self, nets: ZoneNets, channel_port: Port) -> Script:
+        return self._run(["--shell"], {**self._env(nets), "GUEST_CHANNEL_PORT": str(int(channel_port))}, SCRIPT_S)
+
+    def store_mount(self, nets: ZoneNets, size_mb: int) -> Script:
+        env = self._env(nets)
+        if size_mb:
+            env["GUEST_STORE_MB"] = str(int(size_mb))
+        return self._run(["--store"], env, STORE_S)
+
+    def take(self, nets: ZoneNets, clone: Clone, extras: tuple[Clone, ...], dns: tuple[Addr4, ...],
+             upstreams: tuple[Addr4, ...], admin: tuple[Addr4, ...], channel_port: Port | None,
+             probe_addr: IfAddr4 | None, probe_port: Port | None, memory_mb: int, store_mb: int) -> Started:
+        if self._scripts is None:
+            raise ApiError("unavailable", {"why": "scripts"})
+        text = render_clone(clone)                       # форма — до задания и до файлов
+        extra_texts = {str(x.name): render_clone(x) for x in extras}
+        if len(extra_texts) != len(extras) or str(clone.name) in extra_texts:
+            raise invalid("extras", "names")
+        env = self._env(nets)
+        env.update({"GUEST_IF": str(clone.name), "GUEST_ADDR": str(clone.addr), "GUEST_DNS": " ".join(map(str, dns)),
+                    "GUEST_UPSTREAMS": " ".join(map(str, upstreams)), "GUEST_ADMIN": " ".join(map(str, admin)),
+                    "GUEST_EXTRA": " ".join(f"{x.name}={x.addr}" for x in extras)})
+        if memory_mb:
+            env["GUEST_MEMORY_MB"] = str(int(memory_mb))
+        if store_mb:
+            env["GUEST_STORE_MB"] = str(int(store_mb))
+        if channel_port:
+            env["GUEST_CHANNEL_PORT"] = str(int(channel_port))
+        if probe_addr:
+            env["GUEST_PROBE_ADDR"] = str(probe_addr)
+            env["GUEST_PROBE_NET"] = str(ipaddress.ip_interface(str(probe_addr)).network)
+            if probe_port:
+                env["GUEST_PROBE_PORT"] = str(int(probe_port))
+
+        def work() -> Script:
+            folder = f"{RUN_DIR}/awg"
+            self._host.mkdir(folder, mode=0o700)
+            for name, body in extra_texts.items():       # конфиги дополнительных клонов — в хранилище, скрипт поднимет их
+                self._host.write(f"{folder}/{name}.conf", body.encode("utf-8"), mode=0o600)
+            return self._run(["--take"], env, TAKE_S, stdin=text.encode("utf-8"))
+        return Started(self._jobs.start("zone", work))
+
+    def serve(self, nets: ZoneNets, webhook_port: Port | None) -> Script:
+        return self._run(["--serve"], {**self._env(nets), "WEBHOOK_PORT": str(int(webhook_port)) if webhook_port else ""},
+                         SCRIPT_S)
+
+    def relay(self, nets: ZoneNets, to: str) -> Script:
+        if _RELAY.fullmatch(to) is None:
+            raise invalid("to", "shape")
+        return self._run(["--relay"], {**self._env(nets), "RELAY_TO": to}, SCRIPT_S)
+
+    def relay_flush(self, nets: ZoneNets) -> Script:
+        return self._run(["--relay-flush"], self._env(nets), STORE_S)
+
+    def teardown(self, nets: ZoneNets) -> Script:
+        return self._run(["--teardown"], self._env(nets), SCRIPT_S)
+
+    def wipe(self, nets: ZoneNets) -> Script:
+        return self._run(["--wipe"], self._env(nets), SCRIPT_S)
+
+    def guest_mem(self, nets: ZoneNets, memory_mb: int) -> Script:
+        return self._run(["--guest-mem"], {**self._env(nets), "GUEST_MEMORY_MB": str(int(memory_mb))}, STORE_S)
+
+    def install_tools(self, names: tuple[Tool, ...]) -> Started:
+        want = tuple(dict.fromkeys(n for n in names if n in TOOLS))
+        if not want:
+            raise invalid("names", "empty")
+        try:
+            self._host.run(["apt-get", "--version"], timeout=10.0)
+        except ApiError as e:
+            if e.name == "unavailable":
+                raise ApiError("unavailable", {"why": "apt"}) from None
+            raise
+        env = {"DEBIAN_FRONTEND": "noninteractive"}
+
+        def work() -> Script:
+            try:
+                upd = self._host.run(["apt-get", "-q", "update"], timeout=APT_UPDATE_S, env=env, ok=range(256))
+                done = self._host.run(["apt-get", "-q", "-y", "--no-install-recommends", "install", *want],
+                                      timeout=APT_S, env=env, ok=range(256))
+            except ApiError as e:
+                if e.name == "failed" and e.data.get("why") == "timeout":
+                    return Script(False, "apt", f"apt-get не отработал за {int(APT_S)} с")
+                return Script(False, "apt", f"apt-get не запустился: {e.name} {e.data.get('os') or e.data.get('why') or ''}".strip())
+            out = (done.out + done.err).strip()
+            if done.code != 0:
+                head = "списки пакетов не обновились (apt-get update) · " if upd.code != 0 else ""
+                return Script(False, "apt", "apt-get: " + head + (tail(out) or f"код {done.code}"))
+            return Script(True, " ".join(want), out[-4000:])
+        return Started(self._jobs.start("apt", work))
+
+    def guest_start(self) -> None:
+        self._host.run(["systemctl", "reset-failed", GUEST_UNIT], timeout=30.0, ok=range(256))
+        done = self._host.run(["systemctl", "start", GUEST_UNIT], timeout=UNIT_S, ok=range(256))
+        if done.code != 0:
+            raise ApiError("failed", {"cmd": "systemctl", "why": "start", "code": done.code, "tail": tail(done.err or done.out)})
+
+    def guest_stop(self) -> None:
+        done = self._host.run(["systemctl", "stop", GUEST_UNIT], timeout=UNIT_S, ok=range(256))
+        if done.code != 0:
+            raise ApiError("failed", {"cmd": "systemctl", "why": "stop", "code": done.code, "tail": tail(done.err or done.out)})
+
+    # ── хост ─────────────────────────────────────────────────────────────────
+    def _env(self, nets: ZoneNets) -> dict[str, str]:
+        return {"RSV_ZONE": ZONE, "RSV_RUN": RUN_DIR, "RSV_VAR": VAR_DIR, "RSV_STATE_DIR": STATE_DIR,
+                "RSV_LINKS_DIR": self._links, "ZONE_CIDR": str(nets.zone_cidr), "ZONE_RF_CIDR": str(nets.rf_cidr),
+                "ZONE_TG_CIDR": str(nets.tg_cidr), "ZONE_POOL": str(nets.pool), "RF_TABLE": str(int(nets.rf_table))}
+
+    def _text(self, args: list[str], env: Mapping[str, str], timeout: float) -> str:
+        got = self._run(args, env, timeout)
+        if not got.ok:
+            raise ApiError("failed", {"cmd": SCRIPT, "why": "script", "tail": tail(got.out)})
+        return got.out
+
+    def _run(self, args: list[str], env: Mapping[str, str], timeout: float, stdin: bytes | None = None) -> Script:
+        if self._scripts is None:
+            raise ApiError("unavailable", {"why": "scripts"})
+        try:
+            done = self._host.run([self._scripts + SCRIPT, *args], timeout=timeout, env=env, stdin=stdin, ok=range(256))
+        except ApiError as e:
+            if e.name == "failed" and e.data.get("why") == "timeout":
+                return Script(False, "", f"скрипт зоны {args[0]} не отработал за {int(timeout)} с")
+            raise
+        out = (done.out + done.err).strip()
+        for line in out.splitlines():
+            if line.startswith("ВНИМАНИЕ") and done.code == 0:
+                log.warning("зона %s: %s", args[0], line)
+        how = next((ln.strip()[:64] for ln in reversed(out.splitlines()) if ln.strip()), "") if done.code == 0 else ""
+        return Script(done.code == 0, how, out[-4000:])

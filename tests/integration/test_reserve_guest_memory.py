@@ -26,7 +26,9 @@ from awgbot.domain.services.reserve import inbound_back
 from awgbot.infra import rsvzone
 from awgbot.util.rsvpkg import seal
 
+from awgbot.core.os.host import Done
 from tests.conftest import fake_cmd
+from tests.corekit import SCRIPTS
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration.test_reserve_hosting import K, _REAL_GUEST_FIT, _taking, host
@@ -46,29 +48,36 @@ def _replica(db_size: int) -> bytes:
     return seal.snapshot_seal(K, {"pkg_gen": 7, "at": "2026-11-01T10:00:00+00:00"}, b"\0" * db_size)
 
 
+ZONE_SCRIPT = SCRIPTS + "reserve-zone-setup.sh"
+
+
 class _Script:
-    def __init__(self, fail: str = ""):
-        self.calls: list[tuple] = []
-        self.fail = fail
+    """Скрипт зоны на подставном хосте core: прогоны `--store` и `--guest-mem`
+    с их окружением; `fail` — скрипт отказывает с этим текстом."""
 
-    def store(self, size_mb: int = 0) -> str:
-        self.calls.append(("store", size_mb))
-        return ""
+    def __init__(self, core):
+        self.core = core
+        self.fail = ""
+        core.host.on((ZONE_SCRIPT,), self._answer)
 
-    def run(self, mode: str, *, env=None, **_kw) -> str:
-        self.calls.append((mode, dict(env or {})))
-        if self.fail:
-            raise rsvzone.ZoneError(self.fail)
-        return ""
+    def _answer(self, argv, stdin):
+        return Done(1, "", f"ОШИБКА: {self.fail}\n") if self.fail else Done(0, "", "")
+
+    @property
+    def calls(self) -> list[tuple]:
+        """(режим, ключи режима): GUEST_STORE_MB у --store, GUEST_MEMORY_MB у --guest-mem."""
+        out = []
+        for e in self.core.host.events:
+            if e.kind == "run" and e.argv[0] == ZONE_SCRIPT:
+                own = {k: v for k, v in e.env.items() if k in ("GUEST_STORE_MB", "GUEST_MEMORY_MB")}
+                out.append((e.argv[1], own))
+        return out
 
 
 @pytest.fixture()
-def script(monkeypatch):
-    s = _Script()
-    monkeypatch.setattr(rsvzone, "store", s.store)
-    monkeypatch.setattr(rsvzone, "run", s.run)
+def script(core_inproc, monkeypatch):
     monkeypatch.setattr(rsvzone, "guest_fit", _REAL_GUEST_FIT)
-    return s
+    return _Script(core_inproc)
 
 
 # ── размер базы и сам расчёт ────────────────────────────────────────────────
@@ -88,13 +97,17 @@ def test_the_fit_remounts_the_store_and_rewrites_the_unit_ceiling_by_that_base(s
     rsvzone.REP_PATH.parent.mkdir(parents=True, exist_ok=True)
     rsvzone.REP_PATH.write_bytes(_replica(120 * MB))
     assert rsvzone.guest_fit() == rsvzone.guest_memory_mb(120 * MB) == 96 + 120 + 16 + 360
-    assert script.calls == [("store", rsvzone.store_mb(120 * MB)),
-                            ("guest-mem", {"GUEST_MEMORY_MB": str(rsvzone.guest_memory_mb(120 * MB))})], script.calls
+    assert script.calls == [("--store", {"GUEST_STORE_MB": str(rsvzone.store_mb(120 * MB))}),
+                            ("--guest-mem", {"GUEST_MEMORY_MB": str(rsvzone.guest_memory_mb(120 * MB))})], script.calls
 
 
-def test_a_failing_zone_script_is_logged_and_does_not_raise(script):
+def test_a_failing_zone_script_is_logged_and_does_not_raise(script, caplog):
+    import logging
     script.fail = "юнита гостя нет — зона не поднята"
+    caplog.set_level(logging.WARNING)
     assert rsvzone.guest_fit() == 0
+    told = [r.getMessage() for r in caplog.records if "потолок памяти гостя" in r.getMessage()]
+    assert len(told) == 1 and "юнита гостя нет" in told[0], told
 
 
 # ── старты гостя ботом резерва ──────────────────────────────────────────────

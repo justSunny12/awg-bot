@@ -52,9 +52,14 @@ def test_read_is_parse_of_the_file(tmp_path):
 
 # ── читатели: тот же вывод — тот же словарь ─────────────────────────────────
 
-def test_zone_status_and_plan(monkeypatch):
+def test_zone_status_and_plan(core_inproc):
+    """Вывод `--status`/`--plan` скрипта зоны разбирает core (`zone.plan`,
+    `zone.status` строками ключ=значение), фасад собирает словарь: тот же
+    итог, что у общего разбора, — повтор ключа тоже последним значением."""
+    from awgbot.core.os.host import Done
     from awgbot.infra import rsvzone
-    monkeypatch.setattr(rsvzone, "run", lambda mode, **kw: OUT)
+    from tests.corekit import SCRIPTS
+    core_inproc.host.on((SCRIPTS + "reserve-zone-setup.sh",), Done(0, OUT, ""))
     assert rsvzone.status() == WANT and rsvzone.plan() == WANT
 
 

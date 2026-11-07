@@ -63,7 +63,6 @@ serving или releasing — новый пакет не принимается (
 """
 from __future__ import annotations
 
-import subprocess
 import time
 
 from awgbot.common import config
@@ -323,14 +322,16 @@ class ReserveInboundMixin:
             return []
         try:
             # гость — стоп ДО записи реплики: его снимок раз в 30 с иначе мог бы перезаписать финальную
-            subprocess.run(["systemctl", "stop", rsvzone.GUEST_UNIT], capture_output=True, timeout=60)
+            rsvzone.guest_stop()
             rsvzone.write_private(rsvzone.REP_PATH, blob)
             rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
             # гость подхватит реплику на старте, а она несёт базу основы на момент передачи — больше
             # ушедшей в пакете: хранилище и потолок памяти юнита — по ней, а не по устаревшему размеру
             rsvzone.guest_fit()
-            subprocess.run(["systemctl", "start", rsvzone.GUEST_UNIT], capture_output=True, timeout=60)
-        except (OSError, subprocess.SubprocessError) as e:
+            ok, why = rsvzone.guest_start()
+            if not ok:
+                raise OSError(why)
+        except OSError as e:
             log.warning("резерв: реплика не положена гостю: %s", e)
             return self._take_fail(f"реплика не положена боту основы: {e}")   # гость остановлен — ждать нечего
         self.rsv_update("rsv_in", replica_at=timeutil.now_iso())

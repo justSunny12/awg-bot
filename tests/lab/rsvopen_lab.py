@@ -1,5 +1,8 @@
 """Процесс открытия (tools/rsvopen.py) с миром DNS стенда — для LAB_OPEN_RECORD=1 у pairnode.
 
+Обёртка нужна каждому открытию на стенде: хранилище, клон и юниты гостя процесс открытия
+просит у core, а core на стенде живёт в процессе узла (`labcore.install`), не сокетом.
+
 На хостах аварийное открытие (по точкам кворума или коду) меняет запись само: провайдер из
 конверта DNS пакета, затем ждёт факта у авторитетного сервера и кладёт отметку `tg_take`;
 итог — `done` без `record=skipped`. У стенда нет ни провайдера, ни авторитетного DNS: здесь
@@ -19,11 +22,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main() -> None:
+    from awgbot.infra import rsvzone
     from awgbot.util import dnsapi
+    from tests.lab import labcore
     from tests.lab.pairnode import LabDns
-    dns = LabDns(Path(os.environ["LAB_SHARED"]) / "dns.json")
-    for name in ("read_system", "read_authoritative", "read_authoritative_ttl", "provider_for"):
-        setattr(dnsapi, name, getattr(dns, name))
+    # хранилище, клон и юниты гостя процесс открытия просит у core: на стенде core — в том же
+    # процессе (на хосте — сокет core и класс `open`)
+    labcore.install(Path(rsvzone.STATE_DIR) / "core-open")
+    if os.environ.get("LAB_SHARED"):                          # LAB_OPEN_RECORD=1: запись меняет сам процесс открытия
+        dns = LabDns(Path(os.environ["LAB_SHARED"]) / "dns.json")
+        for name in ("read_system", "read_authoritative", "read_authoritative_ttl", "provider_for"):
+            setattr(dnsapi, name, getattr(dns, name))
     runpy.run_path(str(ROOT / "tools" / "rsvopen.py"), run_name="__main__")
 
 

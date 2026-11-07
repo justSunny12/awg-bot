@@ -34,7 +34,7 @@ import time
 import pytest
 
 from awgbot.bot.texts.reserve.section import card_text
-from awgbot.domain.services.reserve import inbound, inbound_keep, inbound_tgwait
+from awgbot.domain.services.reserve import inbound, inbound_keep
 from awgbot.infra import rsvzone
 from awgbot.util import backoff, pairproto
 
@@ -308,8 +308,7 @@ def test_tg_taken_after_a_kept_serve_failure_does_not_claim_serve(host):
 
 
 def test_a_bot_failure_after_done_is_the_same_rule_and_loud(host, monkeypatch):
-    monkeypatch.setattr(inbound_tgwait, "subprocess", host.spawn)
-    monkeypatch.setattr(rsvzone, "guest_unit_active", lambda: False)
+    monkeypatch.setattr(rsvzone, "guest_unit_active", lambda: False)   # старт гостя — фасадом фикстуры host
     svc = host.svc
     _emergency(host)
     host.zone.status = {"step": "done"}

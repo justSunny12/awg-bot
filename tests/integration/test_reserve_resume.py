@@ -132,6 +132,19 @@ def test_resume_from_the_primary_restarts_the_guest_at_once(host):
     assert svc.reserve_resume_in() == [], "повтор слова при serving — повторный запуск"
 
 
+def test_the_journal_of_a_resume_names_why_the_return_did_not_happen(host, caplog):
+    """Строка журнала о возобновлении — с причиной срыва возврата («слово
+    основы», «основа в away после реплики»): по ней админ резерва понимает, кто
+    отказался. Итог старта гостя не должен подменять эту причину."""
+    import logging
+    svc = host.svc
+    _released(host)
+    caplog.set_level(logging.WARNING)
+    svc.reserve_resume_in()
+    lines = [r.getMessage() for r in caplog.records if "не состоялся" in r.getMessage()]
+    assert lines and all("(слово основы)" in ln for ln in lines), lines
+
+
 def test_resume_restores_the_vpn_without_the_bot_when_the_guest_did_not_hold_telegram(host, monkeypatch):
     """До возврата VPN был здесь без бота (tg_wait): возобновление не выдумывает «бот у меня» —
     serving без `tg_taken`, причина прежняя, захват повторяется, админу — что бота нет."""
@@ -151,7 +164,6 @@ def test_resume_restores_the_vpn_without_the_bot_when_the_guest_did_not_hold_tel
     assert text == ("⚠️ Возврат пользователей на «Beta» отклонён: ошибка слияния данных на основном сервере. "
                     "Пользователи остаются на этом сервере (VPN работает, опрос гостевого экземпляра повторяется каждую "
                     "минуту). Повторный возврат запускается администратором «Beta»"), text
-    monkeypatch.setattr(inbound_tgwait, "subprocess", host.spawn)
     monkeypatch.setattr(rsvzone, "guest_unit_active", lambda: True)
     assert not host.zone.take.exists()
     host.clock.advance(inbound_tgwait.TG_RETRY_S * 1.5)

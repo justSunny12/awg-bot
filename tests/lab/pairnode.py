@@ -305,8 +305,9 @@ def lab_consts() -> None:
 
 
 def _rec_base(base: Path) -> Path:
-    """BASE_DIR процесса открытия с миром DNS стенда (LAB_OPEN_RECORD=1): те же ссылки, что у
-    base, а `tools` — каталог, где `rsvopen` — обёртка tests/lab/rsvopen_lab.py."""
+    """BASE_DIR процесса открытия на стенде: те же ссылки, что у base, а `tools` —
+    каталог, где `rsvopen` — обёртка tests/lab/rsvopen_lab.py (core в процессе; мир
+    DNS стенда при LAB_OPEN_RECORD=1)."""
     rec = base.parent / "base-rec"
     (rec / "tools").mkdir(parents=True, exist_ok=True)
     for name in ("venv", "awgbot", "install"):
@@ -356,8 +357,9 @@ def lab_world(svc, shared: Path) -> None:
     svc._pair_env = lambda: {**real_pair_env(), "CONF_DIR": str(config.AWG_DIR)}
     from awgbot.common import config
     config.BASE_DIR = Path(os.environ["AWG_BOT_CONF_DIR"]).parent / "base"   # venv и код — ссылками (setup)
-    if open_record:
-        config.BASE_DIR = _rec_base(config.BASE_DIR)
+    # процесс открытия — всегда обёрткой стенда: ей нужен core в своём процессе (на хосте — сокет
+    # core); мир DNS стенда обёртка берёт только при LAB_OPEN_RECORD=1 (LAB_SHARED в окружении)
+    config.BASE_DIR = _rec_base(config.BASE_DIR)
     real_props = openproc.rsvopen_sandbox_props
     venv = os.environ.get("LAB_VENV", "")
     netns = os.environ.get("LAB_NETNS", "")

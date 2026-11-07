@@ -1,11 +1,14 @@
 """Оба интерфейса основы в зоне резерва (основа в окне переезда профилей):
-процесс открытия (tools/rsvopen.py) кладёт конфиг второго интерфейса в
-хранилище до `take`, называет его скрипту (`take(extra=…)` → GUEST_EXTRA),
-пишет список клонов в шаг `clone_up` и делает второй интерфейс интерфейсом
-переезда в app.yaml гостя; счётчики трафика гостя — сумма по всем клонам.
+процесс открытия (tools/rsvopen.py) отдаёт второй интерфейс core параметрами
+(`take(extras=[clone_of(…)])`), core кладёт его конфиг в хранилище гостя до
+прогона `--take` и называет его скрипту (GUEST_EXTRA — только имя и адрес);
+процесс пишет список клонов в шаг `clone_up` и делает второй интерфейс
+интерфейсом переезда в app.yaml гостя; счётчики трафика гостя — сумма по
+всем клонам.
 
 Окружение процесса открытия — `Box` из test_rsvopen (скрипт зоны и DNS
-подменены); обёртка скрипта — подменой subprocess.run; счётчики — подменой
+подменены); где важно, что кладёт core, — настоящий `rsvzone.take` поверх
+core прежнего процесса (`core_inproc`, подставной хост); счётчики — подменой
 netns.run_in.
 
 Цена ошибки: второго конфига нет в хранилище — скрипт не поднимет клон, и
@@ -17,8 +20,6 @@ netns.run_in.
 """
 from __future__ import annotations
 
-import os
-import stat
 import subprocess
 import types
 
@@ -26,13 +27,16 @@ import pytest
 import yaml
 
 from awgbot.common import config
+from awgbot.core.zone import ops as Z
 from awgbot.infra import rsvzone
 from awgbot.util import netns
 from awgbot.util.rsvpkg import seal, vpn as pkgvpn
 from tests.integration.test_rsvopen import LIVE, TOKEN, Box, _b64
-from tests.unit.test_rsvzone import _Proc
+from tests.unit.test_rsvzone import IFACE, ZONE_SCRIPT, take, zone_runs
 
 pytestmark = pytest.mark.integration
+
+_REAL_TAKE = rsvzone.take
 
 LIVE2 = (LIVE.replace(f"PrivateKey = {_b64(1)}", f"PrivateKey = {_b64(3)}").replace("10.8.1.1/24", "10.8.7.1/24")
          .replace("ListenPort = 51820", "ListenPort = 51821").replace("10.8.1.2/32", "10.8.7.2/32")
@@ -54,34 +58,48 @@ def _package(box: Box, ifaces) -> None:
 
 @pytest.fixture()
 def box(tmp_path, monkeypatch, capsys):
-    b = Box(tmp_path, monkeypatch, capsys)
-    real_take = b._take
+    return Box(tmp_path, monkeypatch, capsys)
 
-    def take(conf, **kw):
-        # что лежало в хранилище в момент вызова скрипта: второй конфиг обязан быть уже там
-        kw["_awg_dir_at_take"] = sorted(p.name for p in (b.run_dir / "awg").glob("*.conf"))
-        return real_take(conf, **kw)
+
+@pytest.fixture()
+def real_take(box, core_inproc, monkeypatch):
+    """Настоящий `rsvzone.take` поверх core (хранилище и скрипт — на подставном
+    хосте core) вместо подмены Box; `calls` — аргументы вызовов процесса открытия."""
+    calls = []
+
+    def take(clone, **kw):
+        calls.append((clone, kw))
+        return _REAL_TAKE(clone, **kw)
     monkeypatch.setattr(rsvzone, "take", take)
-    return b
+    core_inproc.take_calls = calls
+    return core_inproc
 
 
-def _take_call(box) -> dict:
-    calls = [c for c in box.calls if c[0] == "take"]
-    assert len(calls) == 1, box.calls
-    return calls[0][2]
+def _awg_writes(core) -> list:
+    return [e for e in core.host.events if e.kind == "write" and e.path.startswith(f"{Z.RUN_DIR}/awg/")]
 
 
-def test_two_interfaces_give_two_configs_in_the_store_before_the_take(box):
+def _take_run(core):
+    runs = [e for e in zone_runs(core) if e.argv[1] == "--take"]
+    assert len(runs) == 1, [e.argv for e in zone_runs(core)]
+    return runs[0]
+
+
+def test_two_interfaces_give_two_configs_in_the_store_before_the_take(box, real_take):
     _package(box, [("awg0", LIVE), ("awg1", LIVE2)])
     assert box.open(k=box.k.hex()) == 0, box.out
-    kw = _take_call(box)
-    assert kw["_awg_dir_at_take"] == ["awg1.conf"], f"конфига второго интерфейса не было к вызову скрипта: {kw}"
-    assert kw["extra"] == [("awg1", "10.8.7.1/24")], kw
-    assert kw["iface"] == "awg0" and kw["addr"] == "10.8.1.1/24", "первым должен идти основной интерфейс AWG"
-    conf = (box.run_dir / "awg" / "awg1.conf").read_text()
+    ((clone, kw),) = real_take.take_calls
+    assert (clone.name, clone.addr) == ("awg0", "10.8.1.1/24"), "первым должен идти основной интерфейс AWG"
+    assert [(x.name, x.addr) for x in kw["extras"]] == [("awg1", "10.8.7.1/24")], kw
+    path = f"{Z.RUN_DIR}/awg/awg1.conf"
+    order = [(e.kind, e.path or e.argv[1]) for e in real_take.host.events if e.kind in ("write", "run")
+             and (e.path == path or e.argv[:1] == (ZONE_SCRIPT,))]
+    assert order == [("write", path), ("run", "--take")], f"конфига второго интерфейса не было к вызову скрипта: {order}"
+    conf = real_take.host.files[path].data.decode()
     assert f"PrivateKey = {_b64(3)}" in conf and "ListenPort = 51821" in conf and "AllowedIPs = 10.8.7.2/32" in conf, conf
     assert f"PrivateKey = {_b64(1)}" not in conf, "в конфиг второго интерфейса попал ключ первого"
-    assert stat.S_IMODE(os.stat(box.run_dir / "awg" / "awg1.conf").st_mode) == 0o600, "конфиг с ключом основы не 0600"
+    assert real_take.host.files[path].mode == 0o600, "конфиг с ключом основы не 0600"
+    assert _take_run(real_take).env["GUEST_EXTRA"] == "awg1=10.8.7.1/24"
 
 
 def test_the_clone_up_step_names_both_clones(box):
@@ -102,48 +120,54 @@ def test_the_guest_app_yaml_makes_the_second_interface_the_migration_one(box):
     assert (app["awg"].get("migration_interface"), app["awg"].get("migration_subnet_prefix")) == ("awg1", "10.8.7"), app["awg"]
 
 
-def test_one_interface_gives_no_extra_and_no_migration_keys(box):
+def test_one_interface_gives_no_extra_and_no_migration_keys(box, real_take):
     _package(box, [("awg0", LIVE)])
     assert box.open(k=box.k.hex()) == 0, box.out
-    kw = _take_call(box)
-    assert kw["extra"] == [] and kw["_awg_dir_at_take"] == [], kw
+    ((_clone, kw),) = real_take.take_calls
+    assert list(kw["extras"]) == [] and _awg_writes(real_take) == [], kw
+    assert _take_run(real_take).env["GUEST_EXTRA"] == ""
     app = yaml.safe_load((box.run_dir / "conf" / "app.yaml").read_text())
     assert "migration_interface" not in app["awg"] and "migration_subnet_prefix" not in app["awg"], app["awg"]
 
 
-def test_a_second_config_that_cannot_be_written_fails_the_opening_with_the_reason(box, monkeypatch):
+def test_a_second_config_that_cannot_be_written_fails_the_opening_with_the_reason(box, real_take, monkeypatch):
+    """Конфиг второго клона не лёг в хранилище (нет места в tmpfs) — открытие
+    срывается с этой причиной, скрипт зоны не запускается: иначе клон окна
+    переезда не поднят, а процесс докладывает «готово»."""
     _package(box, [("awg0", LIVE), ("awg1", LIVE2)])
-    real = rsvzone.write_private
+    real = real_take.host.write
 
-    def write(path, data, *a, **kw):
-        if str(path).endswith("awg1.conf"):
-            raise OSError("нет места")
-        return real(path, data, *a, **kw)
-    monkeypatch.setattr(rsvzone, "write_private", write)
+    def write(path, data, *, mode=0o600):
+        if path.endswith("/awg1.conf"):
+            raise OSError(28, "нет места")
+        return real(path, data, mode=mode)
+    monkeypatch.setattr(real_take.host, "write", write)
     assert box.open(k=box.k.hex()) == 1, box.out
     st = rsvzone.open_status()
     assert st["step"] == "fail" and "нет места" in st["reason"], st
-    assert not [c for c in box.calls if c[0] == "take"], "скрипт зоны вызван, хотя конфиг второго клона не лёг"
+    assert [e for e in zone_runs(real_take) if e.argv[1] == "--take"] == [], \
+        "скрипт зоны вызван, хотя конфиг второго клона не лёг"
 
 
 # ── обёртка скрипта зоны ────────────────────────────────────────────────────
 
-def test_take_passes_the_extra_interfaces_by_name_and_address_only(monkeypatch):
-    p = _Proc(monkeypatch, out=b"take: ok")
-    rsvzone.take("[Interface]\nPrivateKey = DUMMY-private-key\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[],
-                 admin=[], extra=[("awg1", "10.8.7.1/24"), ("awg2", "10.8.8.1/24")])
-    env = p.calls[0][1]["env"]
+def test_take_passes_the_extra_interfaces_by_name_and_address_only(core_inproc):
+    a1 = dict(IFACE, name="awg1", addr="10.8.7.1/24", port=51821, priv="B" * 43 + "=")
+    a2 = dict(IFACE, name="awg2", addr="10.8.8.1/24", port=51822, priv="D" * 43 + "=")
+    take(extras=[rsvzone.clone_of(a1), rsvzone.clone_of(a2)])
+    env = _take_run(core_inproc).env
     assert env["GUEST_EXTRA"] == "awg1=10.8.7.1/24 awg2=10.8.8.1/24", env.get("GUEST_EXTRA")
-    assert not any("DUMMY" in str(v) for v in env.values()), "ключ клона в окружении скрипта"
+    keys = (IFACE["priv"], a1["priv"], a2["priv"])
+    assert not any(k in v for k in keys for v in env.values()), "ключ клона в окружении скрипта"
+    assert sorted(e.path for e in _awg_writes(core_inproc)) == [f"{Z.RUN_DIR}/awg/awg1.conf", f"{Z.RUN_DIR}/awg/awg2.conf"]
 
 
-def test_take_without_extra_clears_the_variable(monkeypatch):
+def test_take_without_extra_clears_the_variable(core_inproc, monkeypatch):
     """Пустое GUEST_EXTRA — явно: значение, унаследованное окружением бота, не
     должно поднять лишний клон."""
     monkeypatch.setenv("GUEST_EXTRA", "awg9=10.9.9.1/24")
-    p = _Proc(monkeypatch, out=b"take: ok")
-    rsvzone.take("[Interface]\nPrivateKey = DUMMY\n", iface="awg0", addr="10.8.1.1/24", dns=[], upstreams=[], admin=[])
-    assert p.calls[0][1]["env"]["GUEST_EXTRA"] == ""
+    take()
+    assert _take_run(core_inproc).env["GUEST_EXTRA"] == ""
 
 
 # ── счётчики трафика гостя ──────────────────────────────────────────────────

@@ -13,7 +13,7 @@ disable|daemon-reload` вне infra/systemd больше нет (кроме пе
 SubprocessError «код N» (как у копий в резерве, которые ловят именно его), stop
 и reset-failed — код возврата без исключения (юнита нет или он не в failed —
 не отказ); нет systemctl или завис — исключение ОС/таймаута как есть, решает
-вызывающий. Живость гостя (rsvzone.guest_unit_active) — `is-active` с потолком
+вызывающий. Живость гостя (rsvzone.guest_unit_active) — у core: `is-active` с потолком
 15 с, молчащий systemctl — «не жив», а не исключение. Включение службы
 nftables при первой постановке таблицы файервола — у core, с коротким потолком.
 
@@ -31,7 +31,9 @@ from pathlib import Path
 
 import pytest
 
+from awgbot.core.os.host import Done
 from awgbot.infra import systemd
+from awgbot.proto.errors import ApiError
 
 pytestmark = pytest.mark.unit
 
@@ -75,15 +77,20 @@ def test_no_systemctl_or_a_hang_reaches_the_caller(monkeypatch, exc):
             call("x.service")
 
 
-@pytest.mark.parametrize("rc, exc, want", [(0, None, True), (3, None, False),
-                                           (0, subprocess.TimeoutExpired(["systemctl"], 15), False),
-                                           (0, FileNotFoundError(2, "systemctl"), False)],
-                         ids=["active", "inactive", "hang", "no-systemctl"])
-def test_the_guest_unit_liveness(monkeypatch, rc, exc, want):
+@pytest.mark.parametrize("answer, want", [
+    (lambda: Done(0, "", ""), True), (lambda: Done(3, "", ""), False),
+    (lambda: ApiError("failed", {"cmd": "systemctl", "why": "timeout", "tail": ""}), False),
+    (lambda: ApiError("unavailable", {"cmd": "systemctl"}), False)],
+    ids=["active", "inactive", "hang", "no-systemctl"])
+def test_the_guest_unit_liveness(core_inproc, answer, want):
+    """Живость юнита гостя спрашивает core (`zone.guest_active`: `is-active` с
+    потолком 15 с); молчащий или отсутствующий systemctl — «не жив», а не
+    исключение в такт резерва."""
     from awgbot.infra import rsvzone
-    seen = _rec(monkeypatch, rc=rc, exc=exc)
+    core_inproc.host.on(("systemctl", "is-active"), answer())
     assert rsvzone.guest_unit_active() is want
-    assert seen == [(["systemctl", "is-active", "--quiet", rsvzone.GUEST_UNIT], 15)]
+    runs = [(e.argv, e.timeout) for e in core_inproc.host.events if e.kind == "run"]
+    assert runs == [(("systemctl", "is-active", "--quiet", rsvzone.GUEST_UNIT), 15.0)], runs
 
 
 # ── restart / enable / disable / daemon-reload / list-unit-files ────────────

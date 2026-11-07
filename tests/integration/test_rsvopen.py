@@ -394,10 +394,14 @@ def test_without_any_pool_the_core_of_telegram_is_used(box, monkeypatch):
 
 def test_the_clone_is_started_from_the_checked_part_without_hooks_and_with_the_zone_fields(box):
     box.open(**box.points(1), channel_port=8789)
-    _kind, conf, kw = [c for c in box.calls if c[0] == "take"][0]
-    assert "PostUp" not in conf and "DNS =" not in conf and f"PrivateKey = {_b64(1)}" in conf
-    assert (kw["iface"], kw["addr"], kw["dns"], kw["upstreams"], kw["admin"], kw["channel_port"]) == (
+    _kind, clone, kw = [c for c in box.calls if c[0] == "take"][0]
+    from awgbot.core.zone.ops import render_clone
+    conf = render_clone(clone)                            # тот текст, что core отдаст скрипту вводом
+    assert "PostUp" not in conf and "DNS =" not in conf and f"PrivateKey = {_b64(1)}" in conf, conf
+    assert "MTU = 1376" in conf and "H4 = 1500000100-1999999999" in conf and "AllowedIPs = 10.8.1.2/32" in conf, conf
+    assert (clone.name, clone.addr, kw["dns"], kw["upstreams"], kw["admin"], kw["channel_port"]) == (
         "awg0", "10.8.1.1/24", ["10.8.1.1"], ["198.51.100.53"], ["10.8.1.2"], 8789)
+    assert list(kw["extras"]) == [], "у основы с одним интерфейсом — без вторых клонов"
 
 
 def test_a_stale_webhook_mark_from_an_earlier_opening_is_removed_before_the_new_one(box):

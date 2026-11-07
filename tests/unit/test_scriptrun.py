@@ -1,6 +1,6 @@
-"""infra/scriptrun.run_script — запуск скрипта обвязки одним способом — и пять
-обёрток поверх него (зона резерва, зонды кворума, линк шлюза к резерву,
-резолвер пользователей, резолвер админа).
+"""infra/scriptrun.run_script — запуск скрипта обвязки одним способом — и три
+обёртки поверх него (зонды кворума, резолвер пользователей, резолвер админа;
+скрипты зоны резерва и линка шлюза к резерву исполняет core).
 
 Что стережём: окружение — процесса плюс добавка (строками), секрет — только
 через stdin; вывод — stdout+stderr одним текстом; не запустился или завис —
@@ -82,18 +82,18 @@ def test_a_nonzero_code_is_the_tail_of_the_output_or_the_code(monkeypatch):
 # ── обёртки: класс ошибки, «не запустился», хвост, status ───────────────────
 
 def _wrappers():
-    from awgbot.infra import admindns, quoprobe, resolver, rsvzone
+    from awgbot.infra import admindns, quoprobe, resolver
     return [
-        # (вызов, класс, слова отказа запуска, длина хвоста, status без отказа); скрипт линка к резерву
-        # шлюза теперь исполняет core (link.gw_rsv) — его обёртка через scriptrun не идёт
-        (lambda m: rsvzone.run(m), rsvzone.ZoneError, "скрипт зоны не запустился", 4, False),
+        # (вызов, класс, слова отказа запуска, длина хвоста, status без отказа); скрипты линка к резерву
+        # шлюза (link.gw_rsv) и гостевой зоны резерва (zone.*) теперь исполняет core — их обёртки
+        # через scriptrun не идут (зона: tests/unit/test_rsvzone.py, tests/unit/test_core_zone.py)
         (lambda m: quoprobe.run(m), quoprobe.QuoError, "скрипт зондов не запустился", 3, False),
         (lambda m: admindns.run(m), admindns.AdminDnsError, "скрипт резолвера администратора не запустился", 3, True),
         (lambda m: resolver.run(m), resolver.ResolverError, "скрипт резолвера не запустился", 4, True),
     ]
 
 
-@pytest.mark.parametrize("i", range(4), ids=["zone", "quorum-probes", "admin-dns", "resolver"])
+@pytest.mark.parametrize("i", range(3), ids=["quorum-probes", "admin-dns", "resolver"])
 def test_each_wrapper_keeps_its_error_words_and_tail(monkeypatch, i):
     call, err, words, tail, status_ok = _wrappers()[i]
     _Proc(monkeypatch, exc=subprocess.TimeoutExpired("sh", 1))

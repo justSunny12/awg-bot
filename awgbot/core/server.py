@@ -39,6 +39,11 @@ from awgbot.core.link.gw import GwLink
 from awgbot.core.os import applylock
 from awgbot.core.os.applylock import ApplyLock
 from awgbot.core.link.ops import Link
+from awgbot.core.job import api as job_api
+from awgbot.core.job.ops import JobReads
+from awgbot.core.os.jobs import Jobs
+from awgbot.core.zone import api as zone_api
+from awgbot.core.zone.ops import Zone
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.fds import Cred
@@ -63,7 +68,7 @@ class Core:
 def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None,
           scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT,
           fw_rules: str = fw_guard.RULES_FILE, fw_conf: str = fw_guard.MAIN_CONF,
-          gw_lock: str = applylock.PATH) -> Core:
+          gw_lock: str = applylock.PATH, links_dir: str | None = None) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
     core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
@@ -72,7 +77,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     доменов в конфиге резолвера пользователей и его служба; `fw_rules` и `fw_conf` —
     файл загрузки таблицы файервола хоста и общий конфиг nftables, куда он
     подключается; `gw_lock` — файл замка обвязки шлюза (тот же flock, что берёт
-    её скрипт)."""
+    её скрипт); `links_dir` — каталог сторон постоянных линков шлюзов у зоны резерва."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
@@ -87,6 +92,12 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out.add("unit", unit_api.Api, units)
     out.add("link", link_api.Api, Link(GwLink(host, units, lock, scripts=scripts,
                                               state=state if state is not None else desired.root.parent)))
+    jobs = Jobs()
+    agent_open = frozenset({"agent", "open"})
+    out.add("job", job_api.Api, JobReads(jobs), clients={"job.wait": agent_open})
+    # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону
+    out.add("zone", zone_api.Api, Zone(host, jobs, scripts=scripts, links_dir=links_dir),
+            clients={"zone.store_mount": agent_open, "zone.take": agent_open, "zone.guest_start": agent_open})
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 
@@ -112,7 +123,8 @@ def _each(*steps: Callable[[], None]) -> Callable[[], None]:
 # процесс открытия резерва. Они обрабатывают данные второй стороны пары и заперты в
 # песочнице без прав на сеть хоста; команды core над хостом сняли бы эту границу.
 # Каталог сокета им закрыт и самим юнитом — здесь второй рубеж.
-FOREIGN_UNITS: Final = ("awg-bot-guest", "awg-bot-rsvopen")
+FOREIGN_UNITS: Final = ("awg-bot-guest",)
+OPEN_UNITS: Final = ("awg-bot-rsvopen",)      # процесс открытия резерва — класс `open` (по юниту; пользователь — этап 6)
 
 
 def unit_of(pid: int) -> str | None:
@@ -145,6 +157,8 @@ def classify(agent_uid: int = 0, *,
             name = unit(cred.pid)
             if name is not None and name.startswith(FOREIGN_UNITS):
                 return None
+            if name is not None and name.startswith(OPEN_UNITS):
+                return "open"
         if cred.uid == agent_uid:
             return "agent"
         if cred.uid == 0:

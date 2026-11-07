@@ -29,7 +29,6 @@ inbound_tgwait.py — часть пакета reserve (см. __init__): «пол
 """
 from __future__ import annotations
 
-import subprocess
 import time
 
 from awgbot.common import config
@@ -82,13 +81,12 @@ class ReserveInboundTgWaitMixin:
         if rsvzone.guest_unit_active():
             return []
         try:
-            subprocess.run(["systemctl", "reset-failed", rsvzone.GUEST_UNIT], capture_output=True, timeout=30)
             rsvzone.guest_fit()                               # потолок памяти — по базе, с которой гость стартует сейчас
-            proc = subprocess.run(["systemctl", "start", rsvzone.GUEST_UNIT], capture_output=True, timeout=60)
-            if proc.returncode != 0:
-                raise subprocess.SubprocessError(f"код {proc.returncode}")
+            ok, why = rsvzone.guest_start()                   # сброс прежнего отказа и старт — у core
+            if not ok:
+                raise OSError(why)
             log.info("резерв: гость запущен снова — ставить вебхук")
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:
             log.warning("резерв: гость не запустился: %s", e)
         return []
 
