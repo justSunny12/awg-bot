@@ -99,13 +99,14 @@ def test_a_dnsmasq_that_does_not_name_its_build_is_a_warning_not_a_refusal(box):
     assert r.returncode == 0 and "WARN:" in r.stdout and r.stdout.strip().endswith("ok"), r.stdout + r.stderr
 
 
-def test_the_check_runs_before_the_venv_and_the_code_swap():
-    """Первая установка сервера и шлюза, обновление: проверка стоит сразу за
-    Python, до сборки окружения и подмены кода."""
+def test_the_check_runs_before_anything_is_put_on_the_host():
+    """Первая установка сервера и шлюза: проверка — первой, до ядра AWG и
+    Python (на Ubuntu 22.04 они успели бы встать до отказа); обновление —
+    сразу за Python, до сборки ядра и подмены кода."""
     src = flat()
     server = src[src.index('if [[ "$first_run" -eq 1 ]]; then'):]
-    assert server.index("ensure_python") < server.index("ensure_resolver_sets") < server.index("build_venv")
+    assert server.index("ensure_resolver_sets") < server.index("ensure_awg_kernel") < server.index("build_venv")
     gw = src[src.index('if [[ "$role" == "gateway" ]]; then'):]
-    assert gw.index("ensure_python") < gw.index("ensure_resolver_sets") < gw.index("ensure_venv_ready")
+    assert gw.index("ensure_resolver_sets") < gw.index("ensure_awg_kernel") < gw.index("ensure_venv_ready")
     upd = src[src.index("cmd_update()"):]
     assert upd.index("ensure_python") < upd.index("ensure_resolver_sets") < upd.index("awg-kernel-install.sh")

@@ -1025,9 +1025,9 @@ cmd_reconfigure() {
         # ни email-выхода. Общее с основным ботом — python, venv, секреты,
         # юнит — то же самое, теми же функциями. Ядро awg — по манифесту
         # поставки, обеим ролям одинаково.
+        ensure_resolver_sets               # пол ОС — до того, как на хост что-то поставлено
         ensure_awg_kernel
         ensure_python
-        ensure_resolver_sets
         ensure_venv_ready
         if [[ -n "${GW_JOIN:-}" ]]; then
             # Подключение командой из бота сервера AWG: токена бота и ADMIN_ID
@@ -1071,9 +1071,9 @@ cmd_reconfigure() {
     fi
 
     if [[ "$first_run" -eq 1 ]]; then
+        ensure_resolver_sets               # пол ОС — до того, как на хост что-то поставлено
         ensure_awg_kernel
         ensure_python
-        ensure_resolver_sets
         ensure_ping
         build_venv
         mkdir -p "$DATA_DIR"; chmod 700 "$DATA_DIR"
