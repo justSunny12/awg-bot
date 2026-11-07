@@ -26,7 +26,9 @@ from awgbot.core.desired import Desired
 from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
 from awgbot.core.route.lists import Lists
-from awgbot.core.route.model import SETS, DomainList, Members, PolicyResult, PolicyState, Rule, SetState, State
+from awgbot.core.route.lanmap import Lanmap
+from awgbot.core.route.model import (SETS, DomainList, LanEntry, LanPrefix, Members, PolicyResult, PolicyState, Rule,
+                                     SetState, State)
 from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.table import Image, View
 from awgbot.proto.errors import ApiError, invalid
@@ -47,9 +49,10 @@ LEARNED_BYTES: Final = 8 << 20                  # предел чтения сн
 class Route:
     def __init__(self, host: Host, desired: Desired, state: Path, *,
                  clock: Callable[[], float] = time.time, lists: Lists | None = None,
-                 policy: PolicyOps | None = None) -> None:
+                 policy: PolicyOps | None = None, lanmap: Lanmap | None = None) -> None:
         self._lists: Final = lists if lists is not None else Lists(host, desired)   # конфиг резолвера «домен → наборы»
         self._policy: Final = policy if policy is not None else PolicyOps(host, desired)   # правила и маршруты таблиц
+        self._lanmap: Final = lanmap if lanmap is not None else Lanmap(host, desired)      # адреса в туннеле
         self._host: Final = host
         self._desired: Final = desired
         self._learned: Final = state / "route-learned.json"
@@ -120,6 +123,12 @@ class Route:
     def policy_state(self) -> PolicyState:
         return self._policy.policy_state()
 
+    def lanmap_put(self, entries: tuple[LanEntry, ...], space: Net4, prefixes: tuple[LanPrefix, ...]) -> bool:
+        return self._lanmap.put(entries, space, prefixes)
+
+    def lanmap_present(self) -> bool:
+        return self._lanmap.present()
+
     def state(self) -> State:
         view = self._view()
         if view is None:
@@ -144,12 +153,14 @@ class Route:
                 self._apply(image, self._view())
                 self._warm(image.dst)
         self._policy.restore()
+        self._lanmap.restore()
 
     def check(self) -> None:
         """Такт: ядро разошлось с образом — вернуть; наученное — на диск;
         политика — недостающее поставить."""
         self._check_table()
         self._policy.check()
+        self._lanmap.check()
 
     def _check_table(self) -> None:
         with self._lock:

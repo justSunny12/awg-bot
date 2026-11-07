@@ -25,9 +25,10 @@ from awgbot.common import config
 from awgbot.core.desired import Image as Held
 from awgbot.core.desired import digest
 from awgbot.core.os.host import Done, tail
+from awgbot.core.route import lanmap as core_lanmap
 from awgbot.core.route import lists as route_lists
 from awgbot.core.route import table
-from awgbot.core.route.model import DomainList, Rule
+from awgbot.core.route.model import DomainList, LanEntry, LanPrefix, Rule
 from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.table import Image, View
 from awgbot.infra import coreclient
@@ -76,6 +77,8 @@ class Backend(Protocol):
     def slot_drop(self, table: int, slot: int) -> Outcome: ...
     def rfpeer_put(self, table: int, peer4: str | None) -> Outcome: ...
     def policy_seen(self) -> PolicySeen: ...
+    def lanmap_put(self, entries: Sequence[LanEntry], space: str, prefixes: dict[int, str]) -> bool: ...
+    def lanmap_present(self) -> bool: ...
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -149,6 +152,14 @@ class ViaCore:
 
     def policy_seen(self) -> PolicySeen:
         return _policy_seen(self._call("состояние политики маршрутизации", lambda: coreclient.route().policy_state()))
+
+    def lanmap_put(self, entries: Sequence[LanEntry], space: str, prefixes: dict[int, str]) -> bool:
+        pref = tuple(LanPrefix(int(s), p) for s, p in sorted(prefixes.items()))
+        return bool(self._call("таблица адресов в туннеле",
+                               lambda: coreclient.route().lanmap_put(tuple(entries), space, pref)))
+
+    def lanmap_present(self) -> bool:
+        return bool(self._call("таблица адресов в туннеле", lambda: coreclient.route().lanmap_present()))
 
 
 def _outcome(res) -> Outcome:
@@ -307,6 +318,40 @@ class InZone:
 
     def policy_seen(self) -> PolicySeen:
         return _policy_seen(self._own("состояние политики маршрутизации", lambda: self._ops().policy_state()))
+
+    # ── адреса в туннеле: таблица зоны своими руками, рендер общий с core ──────
+    _lanmap_text: str | None = None            # текст последней постановки этим процессом (None — не ставили)
+
+    def lanmap_put(self, entries: Sequence[LanEntry], space: str, prefixes: dict[int, str]) -> bool:
+        core_lanmap.check_shapes(entries, space, prefixes, RoutingError)
+        text = core_lanmap.render(entries, space, prefixes)
+        if text == self._lanmap_text and (text or not self.lanmap_present()):
+            return False
+        if not text:
+            if self.lanmap_present():
+                self._nft(["delete", "table", core_lanmap.TABLE_FAMILY, core_lanmap.TABLE_NAME])
+            self._lanmap_text = ""
+            return True
+        for args in (["-c", "-f", "-"], ["-f", "-"]):          # проверка — отказ словами nft, таблица не тронута
+            proc = self._nft(args, stdin=text)
+            if proc.returncode != 0:
+                raise RoutingError(f"nft {' '.join(args)}: {proc.stderr.decode(errors='replace').strip()[:300]}")
+        self._lanmap_text = text
+        base.log.info("routing: таблица %s поставлена", core_lanmap.TABLE)
+        return True
+
+    def lanmap_present(self) -> bool:
+        proc = self._nft(["list", "tables"])
+        if proc.returncode != 0:
+            raise RoutingError("nft list tables: " + proc.stderr.decode(errors="replace").strip()[:200])
+        return f"table {core_lanmap.TABLE}" in proc.stdout.decode(errors="replace").splitlines()
+
+    @staticmethod
+    def _nft(args: list[str], stdin: str = ""):
+        """nft зоны — тем же запуском команд, что и остальной гость (`base._host`):
+        бинарника нет — RoutingUnavailable (таблицы нет и быть не может: хост
+        без nftables), срок вышел — RoutingError; код возврата — вызывающему."""
+        return base._host(["nft", *args], check=False, input_data=stdin.encode() if stdin else None, timeout=15)
 
 
 def _named(name: str) -> str:

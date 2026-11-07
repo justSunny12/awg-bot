@@ -28,10 +28,10 @@ class LanMapSyncMixin:
         (доступ админа к сетям от него не зависит), MSS-кламп в их линки и
         таблица awg_lan_map. slot_policy=False — политику слотов в этот такт
         уже утвердил РФ-доступ (ensure_policy), второй раз не надо. Таблицу
-        перевыставляет, только если текст разошёлся с поставленным или её нет в
-        ядре; пустой текст — снимает, если стоит. Отказ установки — причина в
-        state (карточка слота, замечание при запуске). False — что-то не
-        поставлено."""
+        ставит исполнитель по образу (на хосте — core: тот же образ хост не
+        трогает, снесённую возвращает его такт); без записей — снимает. Отказ
+        установки — причина в state (карточка слота, замечание при запуске).
+        False — что-то не поставлено."""
         with routing.mutation_lock:
             entries = self.lan_map_entries()
             ok = True
@@ -47,40 +47,29 @@ class LanMapSyncMixin:
                                            "адреса в туннеле: политика слота %s (%s) не поставлена: %s", sid, link)
             sp = lanspace.space()
             prefixes = {e.slot: str(lanspace.slot_prefix(e.slot, sp)) for e in entries}
+            # текст — для state (lan_map_up: записи есть) и для сверки с прежним; ставит
+            # таблицу исполнитель (на хосте — core) по образу, тот же образ хост не трогает
             text = routing.lanmap.render(entries, str(sp), prefixes)
-            stored = self.db.get_state(self._LANMAP_TEXT_KEY) or ""
-            # пусто и было пусто — в ядро смотрим только первой сверкой процесса
-            # (таблица могла остаться от прошлой жизни), дальше — по state
-            first = not self.__dict__.get("_lanmap_checked")
-            self._lanmap_checked = True
             try:
+                changed = routing.lanmap.put(entries, str(sp), prefixes)
+            except routing.RoutingUnavailable as e:
                 if text:
-                    if text == stored and routing.lanmap.present():
-                        self._lan_table_ok()
-                        return ok
-                    routing.lanmap.apply(text)
-                else:
-                    if not stored and not first:
-                        self._lan_table_ok()
-                        return ok
-                    try:
-                        up = routing.lanmap.present()
-                    except routing.RoutingUnavailable:
-                        up = False                     # nft нет — и таблицы нет: не ошибка
-                    if up:
-                        routing.lanmap.remove()
-                    elif not stored:
-                        self._lan_table_ok()
-                        return ok
+                    self._lan_log_once("table", _prefixed(str(e)), "адреса в туннеле: таблица %s не поставлена: %s",
+                                       routing.lanmap.TABLE)
+                    self.db.set_state(self._LANMAP_ERROR_KEY, str(e)[:300])
+                    return False
+                changed = False                                # nft нет — и таблицы нет: не ошибка
             except routing.RoutingError as e:
-                self._lan_log_once("table", str(e), "адреса в туннеле: таблица %s не поставлена: %s",
+                self._lan_log_once("table", _prefixed(str(e)), "адреса в туннеле: таблица %s не поставлена: %s",
                                    routing.lanmap.TABLE)
                 self.db.set_state(self._LANMAP_ERROR_KEY, str(e)[:300])
                 return False
             self._lan_table_ok()
-            self.db.set_state(self._LANMAP_TEXT_KEY, text)
-            log.info("адреса в туннеле: таблица %s — %s", routing.lanmap.TABLE,
-                     f"подсетей {len(entries)}" if text else "снята")
+            if text != (self.db.get_state(self._LANMAP_TEXT_KEY) or ""):
+                self.db.set_state(self._LANMAP_TEXT_KEY, text)
+            if changed:
+                log.info("адреса в туннеле: таблица %s — %s", routing.lanmap.TABLE,
+                         f"подсетей {len(entries)}" if text else "снята")
             return ok
 
     def _lan_table_ok(self) -> None:
@@ -114,3 +103,11 @@ class LanMapSyncMixin:
     def lan_map_startup(self) -> None:
         """Старт бота: таблицы слотов и awg_lan_map — на место до первого такта."""
         self.lan_map_ensure()
+
+
+def _prefixed(error: str) -> str:
+    """Многострочный ответ nft — каждой строке свой префикс журнала: journald
+    кладёт запись построчно, а подсказка карточки ищет строки по префиксу
+    (`notices.lanmap.lan_map_failed_line`)."""
+    lines = str(error).splitlines() or [""]
+    return ("\n" + routing.lanmap.LOG_PREFIX + " ").join(lines)

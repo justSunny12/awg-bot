@@ -9,16 +9,21 @@
 """
 from __future__ import annotations
 
+import logging
 import types
 
 import pytest
 
 from awgbot.common import config
+from awgbot.core.os.host import Done
 from awgbot.domain.services import ServiceError
 from awgbot.infra import routing
 
 pytestmark = pytest.mark.integration
 ADMIN = config.ADMIN_ID
+# настоящие постановка и наличие (фасад к исполнителю) — до подмены фикстурой fake_routing
+_PUT, _PRESENT = routing.lanmap.put, routing.lanmap.present
+REFUSED = "таблица адресов в туннеле: core отказал (failed) — nft: Error: Could not process rule: No such file or directory"
 
 
 @pytest.fixture()
@@ -119,29 +124,31 @@ def test_startup_puts_the_table(two, fake_routing, monkeypatch):
 
 
 def test_a_table_that_did_not_go_in_keeps_the_real_routes_and_is_said(two, fake_routing, monkeypatch):
-    """nft отказал — причина в state, карточке слота и
-    замечании при запуске; поставилась на следующей сверке — строки уходят."""
+    """Исполнитель отказал (nft не принял таблицу) — причина в state, карточке
+    слота и замечании при запуске; поставилась на следующей сверке — строки
+    уходят."""
     from awgbot.bot.texts.routing.card import lan_space_lines
     from awgbot.runtime import preflight
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
+    ok_put = routing.lanmap.put
 
-    def refuse(text):
-        raise routing.RoutingError("nft -c -f -: Error: Could not process rule: No such file or directory")
-    monkeypatch.setattr(routing.lanmap, "apply", refuse)
+    def refuse(entries, space, prefixes):
+        raise routing.RoutingError(REFUSED)
+    monkeypatch.setattr(routing.lanmap, "put", refuse)
     two.lan_map_startup()
     assert fake_routing.lanmap is None
     card = two.lan_space_card(two.db.gateway(1))
-    assert card["error"].startswith("nft -c -f -: Error")
+    assert card["error"] == REFUSED, card["error"]
     assert lan_space_lines(card) == [
         "⚠️ Адреса в туннеле не работают: nft не принял таблицу <code>awg_lan_map</code> — подробности: "
         "<code>journalctl -u awg-bot -o short-iso | grep 'адреса в туннеле'</code>"]
     warns = preflight.collect_warnings(two, server_ok=True)
-    assert ("адреса в туннеле не работают: таблица awg_lan_map не поставлена (nft -c -f -: Error: Could not "
-            "process rule: No such file or directory) — журнал: journalctl -u awg-bot -o short-iso | grep 'адреса в "
-            "туннеле'") in warns, warns
-    monkeypatch.setattr(routing.lanmap, "apply", lambda text: setattr(fake_routing, "lanmap", text))
+    assert (f"адреса в туннеле не работают: таблица awg_lan_map не поставлена ({REFUSED}) — журнал: "
+            "journalctl -u awg-bot -o short-iso | grep 'адреса в туннеле'") in warns, warns
+    monkeypatch.setattr(routing.lanmap, "put", ok_put)
     two.lan_map_ensure()
     assert two.lan_space_card(two.db.gateway(1))["error"] == "" and two.lan_map_up()
+    assert fake_routing.lanmap and two.db.get_state("lanmap_text") == fake_routing.lanmap
 
 
 def test_an_empty_table_is_taken_down_when_it_is_still_there(two, fake_routing):
@@ -208,17 +215,53 @@ def test_a_stale_error_goes_away_when_the_table_is_already_right(two, fake_routi
     assert not two.db.get_state("lanmap_error"), "пусто к пустому — отказа нет"
 
 
-def test_an_empty_table_looks_into_the_kernel_only_once_and_a_missing_nft_is_no_error(two, monkeypatch):
-    """Подсетей нет и не было: в ядро смотрим только первой сверкой процесса
-    (таблица могла остаться от прошлой жизни); nft на хосте нет вовсе (хост
-    без nftables) — таблицы нет, это не отказ."""
-    looks = []
+def test_no_executor_with_no_subnets_is_no_error_but_with_subnets_it_is_said(two, monkeypatch):
+    """Исполнителя нет (хост без nftables, core не отвечает): подсетей нет —
+    таблицы нет и быть не может, это не отказ, сверка не пишет причину и
+    карточка молчит; подсети есть — это отказ: адреса в туннеле не работают,
+    и карточка говорит почему."""
+    puts = []
 
-    def present():
-        looks.append(1)
-        raise routing.RoutingUnavailable("nft не найден — поставь пакет nftables")
-    monkeypatch.setattr(routing.lanmap, "present", present)
+    def unavailable(entries, space, prefixes):
+        puts.append(list(entries))
+        raise routing.RoutingUnavailable("таблица адресов в туннеле: core отказал (unavailable)")
+    monkeypatch.setattr(routing.lanmap, "put", unavailable)
     two.db.gateway_update(1, lan_subnets=[]); two.db.gateway_update(2, lan_subnets=[])
     assert two.lan_map_ensure() is True and not two.db.get_state("lanmap_error")
-    two.lan_map_ensure(); two.lan_map_ensure()
-    assert looks == [1], "в ядро смотрели не только на первой сверке"
+    assert two.lan_map_ensure() is True and not two.db.get_state("lanmap_error")
+    assert puts == [[], []], "сверка с пустыми записями не дошла до исполнителя"
+    assert two.lan_space_card(two.db.gateway(1))["error"] == ""
+    two.db.gateway_update(1, lan_subnets=["192.168.1.0/24"])
+    assert two.lan_map_ensure() is False
+    assert "unavailable" in (two.db.get_state("lanmap_error") or ""), two.db.get_state("lanmap_error")
+    assert "unavailable" in two.lan_space_card(two.db.gateway(1))["error"]
+
+
+# ── сквозь core: отказ nft в журнале агента ──────────────────────────────────
+
+def test_a_long_nft_refusal_reaches_the_agents_journal_once_and_the_card_hint_finds_it(two, monkeypatch, caplog,
+                                                                                       core_inproc):
+    """Таблицу ставит core; nft отверг текст длинным ответом. По началу ответа
+    не понять, есть ли ошибки дальше: в журнал агента уходит конец ответа, один
+    раз на одинаковый отказ (сверка идёт каждые 10 тактов), и каждую его строку
+    находит команда из карточки (`grep 'адреса в туннеле'`) — journald кладёт
+    многострочную запись построчно."""
+    from awgbot.domain.notices.lanmap import lan_map_failed_line
+    from tests.corekit import LanmapKernel
+    monkeypatch.setattr(routing.lanmap, "put", _PUT)
+    monkeypatch.setattr(routing.lanmap, "present", _PRESENT)
+    kernel = LanmapKernel(core_inproc.host)
+    end = "/dev/stdin:33:11-16: Error: syntax error, unexpected srcnat"
+    kernel.check_fail = Done(1, "", "/dev/stdin:22:11-14: Error: syntax error\n" + "x" * 400 + "\n" + end + "\n")
+    with caplog.at_level(logging.WARNING):
+        assert two.lan_map_ensure() is False
+        assert two.lan_map_ensure() is False
+    told = [r.getMessage() for r in caplog.records if end in r.getMessage()]
+    assert len(told) == 1, f"отказ в журнале не один раз: {len(told)}"
+    needle = lan_map_failed_line("x", markup=False).split("grep '")[1].split("'")[0]
+    lost = [ln for ln in told[0].splitlines() if needle not in ln]
+    assert not lost, f"строки ответа nft, которых не найдёт подсказка карточки: {lost}"
+    assert kernel.text is None and two.db.get_state("lanmap_error"), "отвергнутое сочтено поставленным"
+    kernel.check_fail = None
+    assert two.lan_map_ensure() is True and kernel.text == two.db.get_state("lanmap_text")
+    assert not two.db.get_state("lanmap_error")

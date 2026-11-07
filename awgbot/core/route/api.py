@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.route.model import (LISTS, MEMBERS, RULES, SETS, SUBNETS, DomainList, Mark, Members, PolicyResult, PolicyState, Rule, SetName, Slot, State, Table)
+from awgbot.core.route.model import (LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, RULES, SETS, SUBNETS, DomainList, LanEntry,
+                                     LanPrefix, Mark, Members, PolicyResult, PolicyState, Rule, SetName, Slot, State, Table)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Net4
 
@@ -79,6 +80,20 @@ class Api(Protocol):
         """Правило линка пары: трафик с адреса второй стороны из линка пары — в
         таблицу фичи `table` (РФ-доступ через второй сервер). None — правила
         нет. Образа политики ещё нет — заводится с одним этим правилом."""
+
+    @act
+    def lanmap_put(self, entries: Annotated[tuple[LanEntry, ...], Max(LAN_ENTRIES)], space: Net4,
+                   prefixes: Annotated[tuple[LanPrefix, ...], Max(LAN_SLOT_MAX)]) -> bool:
+        """Таблица адресов в туннеле локальных сетей шлюзов (`inet awg_lan_map`)
+        — целиком: записи «слот, линк, настоящая подсеть, двойник», всё
+        пространство и префиксы слотов. Core собирает текст таблицы, проверяет
+        его (`nft -c`) и ставит атомарной заменой; тот же образ — хост не
+        трогается; записей нет — таблица снимается. Двойник вне префикса слота,
+        префикс вне пространства, два линка у слота — `invalid`."""
+
+    @read
+    def lanmap_present(self) -> bool:
+        """Стоит ли таблица адресов в туннеле в ядре."""
 
     @read
     def policy_state(self) -> PolicyState:

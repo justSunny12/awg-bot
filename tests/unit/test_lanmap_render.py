@@ -1,5 +1,6 @@
 """Таблица `inet awg_lan_map` — перевод адресов в туннеле локальных сетей
-шлюзов на ВПС: текст из записей слотов, применение, присутствие.
+шлюзов на ВПС: текст из записей слотов (постановку, снятие и наличие в ядре
+проверяет tests/unit/test_core_route_lanmap.py — таблицу ставит core).
 
 Цена ошибки: двойник не в тот линк — пакет админа уходит в чужую сеть;
 перевод не той длины — адрес в туннеле ведёт не на ту машину; цепочка не на
@@ -9,12 +10,8 @@
 """
 from __future__ import annotations
 
-import subprocess
-
 import pytest
 
-from awgbot.infra import nftjson
-from awgbot.infra import routing
 from awgbot.infra.routing import lanmap
 
 E = lanmap.Entry
@@ -144,78 +141,6 @@ def test_a_subnet_in_the_space_or_with_a_clashing_twin_stays_out(two, fake_routi
     issues = two.lan_space_card(two.db.gateway(1))["issues"]
     assert [(i["kind"], i["net"]) for i in issues] == [("space", "10.241.0.0/24"), ("clash", "10.10.1.0/24")]
     assert issues[1]["other"] == "192.168.1.0/24" and issues[1]["twin"] == issues[1]["other_twin"] == "10.240.1.0/24"
-
-
-# ── nft: применение, снятие, присутствие ────────────────────────────────────
-
-def _nft_log(monkeypatch, rc=0, out=b"", err=b""):
-    import shutil
-    calls = []
-    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: f"/usr/sbin/{name}")
-
-    def run(args, *, timeout=10, stdin="", error=RuntimeError):
-        calls.append((list(args), stdin))
-        return subprocess.CompletedProcess(["nft", *args], rc, out, err)
-    monkeypatch.setattr(nftjson, "run", run)
-    return calls
-
-
-def test_apply_checks_first_then_loads_the_same_text(monkeypatch):
-    calls = _nft_log(monkeypatch)
-    lanmap.apply(GOLDEN)
-    assert calls == [(["-c", "-f", "-"], GOLDEN), (["-f", "-"], GOLDEN)]
-
-
-def test_a_refused_text_is_an_error_and_is_not_loaded(monkeypatch):
-    calls = _nft_log(monkeypatch, rc=1, err=b"Error: syntax error")
-    with pytest.raises(routing.RoutingError, match="syntax error"):
-        lanmap.apply(GOLDEN)
-    assert [a for a, _ in calls] == [["-c", "-f", "-"]]
-
-
-def test_a_long_refusal_goes_to_the_log_in_full_once(monkeypatch, caplog):
-    """Ошибка nft длиннее 300 знаков: уведомлению — начало, журналу — весь
-    ответ (по началу не понять, есть ли ошибки дальше), и один раз, а не на
-    каждом такте."""
-    monkeypatch.setattr(lanmap, "_last_full_err", "")
-    tail = "/dev/stdin:33:11-16: Error: syntax error, unexpected srcnat"
-    _nft_log(monkeypatch, rc=1, err=("/dev/stdin:22:11-14: Error: syntax error\n" + "x" * 400 + "\n" + tail).encode())
-    for _ in range(2):
-        with pytest.raises(routing.RoutingError) as e:
-            lanmap.apply(GOLDEN)
-        assert tail not in str(e.value)
-    full = [r for r in caplog.records if "полный ответ nft" in r.getMessage()]
-    assert len(full) == 1 and tail in full[0].getMessage()
-    # journald кладёт запись построчно: каждую строку находит подсказка карточки
-    from awgbot.domain.notices.lanmap import lan_map_failed_line
-    needle = lan_map_failed_line("x", markup=False).split("grep '")[1].split("'")[0]
-    assert all(needle in ln for ln in full[0].getMessage().splitlines()), full[0].getMessage()
-    # успех сбрасывает память: тот же отказ после него — снова целиком
-    _nft_log(monkeypatch)
-    lanmap.apply(GOLDEN)
-    _nft_log(monkeypatch, rc=1, err=("/dev/stdin:22:11-14: Error: syntax error\n" + "x" * 400 + "\n" + tail).encode())
-    with pytest.raises(routing.RoutingError):
-        lanmap.apply(GOLDEN)
-    assert len([r for r in caplog.records if "полный ответ nft" in r.getMessage()]) == 2
-
-
-def test_presence_is_read_from_the_list_of_tables(monkeypatch):
-    _nft_log(monkeypatch, out=b"table inet awg_bot_guard\ntable inet awg_lan_map\n")
-    assert lanmap.present() is True
-    _nft_log(monkeypatch, out=b"table inet awg_bot_guard\ntable inet awg_lan_map_old\n")
-    assert lanmap.present() is False
-    calls = _nft_log(monkeypatch, rc=1)
-    assert lanmap.remove() is False and calls[0][0] == ["delete", "table", "inet", "awg_lan_map"]
-
-
-def test_no_nft_on_the_host_is_unavailable_not_a_failure(monkeypatch):
-    """Хост без nftables: таблицы нет и быть не может — RoutingUnavailable,
-    сверка с пустым текстом отказом это не считает."""
-    import shutil
-    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None)
-    with pytest.raises(routing.RoutingUnavailable, match="nft не найден"):
-        lanmap.present()
-
 
 
 # имена цепочек, проверенные живым nft старых выпусков (таблица awg_bot_guard с 3.2.1)

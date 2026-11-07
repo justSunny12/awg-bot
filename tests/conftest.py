@@ -458,11 +458,18 @@ def fake_routing(monkeypatch, tmp_path):
     _set("link_peer_state", link_peer_state)
     _set("drop_slot_policy", lambda slot_id, iface="": None)
     _set("ensure_mss_clamp", lambda iface="": None)
-    # таблица адресов в туннеле (inet awg_lan_map): текст последнего применения;
-    # None — таблицы в «ядре» нет
-    monkeypatch.setattr(routing.lanmap, "apply", lambda text: (setattr(state, "lanmap", text),
-                                                               state.lanmap_applies.append(text)))
-    monkeypatch.setattr(routing.lanmap, "remove", lambda: setattr(state, "lanmap", None) or True)
+    # таблица адресов в туннеле (inet awg_lan_map): текст последней постановки
+    # (рендер — тот же, что у core); None — таблицы в «ядре» нет. `put` — как у
+    # исполнителя: тот же текст — ничего, новый — постановка, пустой — снятие
+    def lanmap_put(entries, space, prefixes):
+        text = routing.lanmap.render(entries, space, prefixes)
+        if text == (state.lanmap or ""):
+            return False
+        state.lanmap = text or None
+        if text:
+            state.lanmap_applies.append(text)
+        return True
+    monkeypatch.setattr(routing.lanmap, "put", lanmap_put)
     monkeypatch.setattr(routing.lanmap, "present", lambda: state.lanmap is not None)
     _set("link_peer_endpoint", lambda iface="": None)    # внешний IP шлюза из эндпоинта пира
     _set("hook_present", lambda: bool(state.marking))

@@ -20,7 +20,7 @@
 за подставным хостом, `RouteKernel` — таблица транзита nft и прежняя обвязка
 транзита (ipset, mangle iptables), `GuardKernel` — таблица файервола хоста,
 `DnsKernel` — таблица перехвата DNS и её
-генератор, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
+генератор, `LanmapKernel` — таблица адресов в туннеле, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
 программы `awg` и `awg-quick`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
@@ -918,6 +918,85 @@ def _route_expr(rule):
     return [{"match": {"op": "==", "left": {"meta": {"key": "oifname"}}, "right": rule[1]}},
             {"match": {"op": "==", "left": {"&": [payload("flags", "tcp"), {"|": ["syn", "rst"]}]}, "right": "syn"}},
             {"mangle": {"key": {"tcp option": {"name": "maxseg", "field": "size"}}, "value": {"rt": {"key": "mtu"}}}}]
+
+
+# ── таблица адресов в туннеле inet awg_lan_map ───────────────────────────────
+LANMAP_LIST = ("nft", "list", "tables")
+LANMAP_CHECK = ("nft", "-c", "-f", "-")
+LANMAP_DROP = ("nft", "delete", "table", "inet", "awg_lan_map")
+LANMAP_HEAD = "table inet awg_lan_map\ndelete table inet awg_lan_map\ntable inet awg_lan_map {"
+
+
+class LanmapKernel:
+    """Таблица адресов в туннеле `inet awg_lan_map` за подставным хостом.
+
+    `text` — текст стоящей таблицы (то, что принял `nft -f -`), None — её нет;
+    `others` — прочие таблицы ядра, как их печатает `nft list tables`.
+    `nft -c -f -` и `nft -f -` принимают только текст этой таблицы (атомарная
+    замена `table; delete table; table {…}`), иное — ошибка теста;
+    `check_fail`/`load_fail` — ответ вместо принятия (`Done` с ненулевым кодом
+    или исключение хоста). `nft delete table inet awg_lan_map` без таблицы —
+    код 1, как у настоящего. `reboot()` — таблицы нет (файла загрузки у неё
+    нет, перезагрузку она не переживает). Подключается последней: `nft -f -` и
+    `nft -c -f -` у хоста она забирает себе."""
+
+    def __init__(self, host=None, *, others=("table inet awg_bot_guard",)):
+        self.text: str | None = None
+        self.others = list(others)
+        self.checks: list[str] = []
+        self.loads: list[str] = []
+        self.check_fail: Answer | None = None
+        self.load_fail: Answer | None = None
+        if host is not None:
+            self.wire(host)
+
+    def wire(self, host):
+        host.on(LANMAP_LIST, self.nft_tables)
+        host.on(LANMAP_CHECK, self.nft_check)
+        host.on(NFT_LOAD, self.nft_load)
+        host.on(("nft", "delete", "table"), self.nft_drop)
+        return self
+
+    def reboot(self):
+        self.text = None
+
+    @staticmethod
+    def _ours(stdin):
+        text = (stdin or b"").decode("utf-8")
+        assert LANMAP_HEAD in text, f"текст не про таблицу адресов в туннеле:\n{text[:200]}"
+        return text
+
+    @staticmethod
+    def _answer(answer, argv, stdin):
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer if isinstance(answer, Done) else answer(argv, stdin)
+
+    def nft_tables(self, argv, stdin):
+        lines = [*self.others, *(["table inet awg_lan_map"] if self.text is not None else [])]
+        return Done(0, "".join(ln + "\n" for ln in lines), "")
+
+    def nft_check(self, argv, stdin):
+        self.checks.append(self._ours(stdin))
+        if self.check_fail is not None:
+            return self._answer(self.check_fail, argv, stdin)
+        return Done(0, "", "")
+
+    def nft_load(self, argv, stdin):
+        text = self._ours(stdin)
+        if self.load_fail is not None:
+            return self._answer(self.load_fail, argv, stdin)
+        self.text = text
+        self.loads.append(text)
+        return Done(0, "", "")
+
+    def nft_drop(self, argv, stdin):
+        assert tuple(argv) == LANMAP_DROP, f"снятие чужой таблицы: {argv!r}"
+        if self.text is None:
+            return Done(1, "", "Error: No such file or directory; did you mean table 'awg_bot_guard' in family inet?\n"
+                               "delete table inet awg_lan_map\n                  ^^^^^^^^^^^\n")
+        self.text = None
+        return Done(0, "", "")
 
 
 def legacy_hook(net):

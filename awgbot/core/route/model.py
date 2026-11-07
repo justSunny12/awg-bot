@@ -20,6 +20,8 @@ SLOT_MIN, SLOT_MAX = 1, 30               # слот шлюза: его табл�
 Slot = Annotated[int, Min(SLOT_MIN), Max(SLOT_MAX)]
 Table = Annotated[int, Min(TABLE_MIN), Max(TABLE_MAX - SLOT_MAX)]
 FAILED_LINE = 200                        # знаков в строке о неудавшейся части политики
+LAN_SLOT_MAX = 15                        # слотов с подсетями в туннеле: по /16 на слот, шестнадцатая — служебная
+LAN_ENTRIES = 256                        # подсетей в таблице адресов в туннеле
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,23 @@ class Members:
     """Состав набора в ядре."""
     name: SetName
     addrs: tuple[Addr4, ...]
+
+
+@dataclass(frozen=True)
+class LanEntry:
+    """Подсеть слота в таблице адресов в туннеле: номер слота, его линк,
+    настоящая подсеть, двойник (та же подсеть в префиксе слота)."""
+    slot: Annotated[int, Min(1), Max(LAN_SLOT_MAX)]
+    link: IfName
+    real: Net4
+    twin: Net4
+
+
+@dataclass(frozen=True)
+class LanPrefix:
+    """Префикс слота в туннеле (его /16 в пространстве адресов)."""
+    slot: Annotated[int, Min(1), Max(LAN_SLOT_MAX)]
+    prefix: Net4
 
 
 @dataclass(frozen=True)
