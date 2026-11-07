@@ -7,6 +7,7 @@ from awgbot.util import timeutil
 
 from ...gateway_link.common import log
 from ...types import Notification
+from ..state import _LOCK
 
 def why_words(peer: str) -> dict:
     """Причины отсутствия согласия словами (Т-РТ2/Т-РТ9), имя второго сервера — в кавычках."""
@@ -53,12 +54,18 @@ class ReserveRfOfferMixin:
     # ── такт (после такта живости слотов) ───────────────────────────────────
     def reserve_rfpeer_tick(self) -> list[Notification]:
         """Согласие по смене (файл, файервол, правило, `st`), эпизод второй стороны
-        (Т-РТ10/Т-РТ11), слот просящего (rfpeer/slot)."""
+        (Т-РТ10/Т-РТ11), слот просящего (rfpeer/slot). Согласие — под замком
+        резерва: удаление пары (`reserve_rfpeer_drop` под тем же замком) снимает
+        правило, файл и состояние, и такт, начавшийся до него, не должен
+        записать их заново уже без пары — иначе файл согласия и правило
+        транзита пережили бы пару до следующего сопряжения."""
         if not self.reserve_paired():
             return list(self.__dict__.pop("_rf_pending_notes", None) or [])   # уход со слота при удалении пары (reserve_rfpeer_drop)
         notes: list[Notification] = []
         try:
-            notes += self._rf_offer_sync()
+            with _LOCK:
+                if self.reserve_paired():
+                    notes += self._rf_offer_sync()
         except Exception as e:                                # noqa: BLE001
             log.warning("РФ-доступ через второй сервер: согласие: %s", e)
         try:
