@@ -28,6 +28,7 @@ from awgbot.core.route import api as route_api
 from awgbot.core.unit import api as unit_api
 from awgbot.core.link import api as link_api
 from awgbot.core.job import api as job_api
+from awgbot.core.lan import api as lan_api
 from awgbot.core.zone import api as zone_api
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
@@ -109,6 +110,11 @@ def link() -> link_api.Api:
 def zone() -> zone_api.Api:
     """Гостевая зона резерва: скрипт зоны режимами, клон параметрами, юниты гостя."""
     return _stub("zone", zone_api.Api)
+
+
+def lan() -> lan_api.Api:
+    """Помощники локальной сети шлюза: списки VPN-транзита, свои списки доменов, записи сервисов соседних сетей."""
+    return _stub("lan", lan_api.Api)
 
 
 def job() -> job_api.Api:

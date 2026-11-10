@@ -256,12 +256,16 @@ def _line(d: str, kind: str) -> str:
 class _Host:
     """Шлюз: юнит обвязки (`env`), dnsmasq.d с двумя файлами своих списков,
     подставной awg-lan-domain.sh (`calls` — что вызывалось), метка sync в
-    шапке скрипта (`has_sync`), реассерт обвязки (`reasserts`)."""
+    шапке скрипта (`has_sync`), реассерт обвязки (`reasserts`). Входные файлы
+    sync и fill кладёт служба хоста: сюда доходит их содержимое (`sync_text`,
+    `filled`), а `write_error` — её отказ записи (фасад отдаёт его `OSError`)."""
 
     def __init__(self, tmp_path: Path, monkeypatch):
         self.env = {"LAN_MODE": "1"}                 # строки канала нет: канал обязателен
         self.dns_d = tmp_path / "dnsmasq.d"; self.dns_d.mkdir()
-        self.new = tmp_path / "lib" / "own-lists.new"
+        self.sync_text: str | None = None
+        self.filled: str | None = None
+        self.write_error: OSError | None = None
         self.calls: list[str] = []
         self.timeouts: dict[str, int] = {}
         self.list_ok = True
@@ -270,10 +274,6 @@ class _Host:
         self.reasserts = 0
         self.write()
         monkeypatch.setattr(gwguard, "DNSMASQ_D", str(self.dns_d))
-        monkeypatch.setattr(gwguard, "OWN_LISTS_NEW", str(self.new))
-        # файл для fill — рядом с файлом для sync, не в /var/lib хоста
-        self.fill_new = tmp_path / "lib" / "own-fill.new"
-        monkeypatch.setattr(gwguard, "OWN_FILL_NEW", str(self.fill_new))
         monkeypatch.setattr(gwguard, "unit_env", lambda k: self.env.get(k, ""))
         monkeypatch.setattr(gwguard, "lan_mode", lambda: self.env.get("LAN_MODE") == "1")
         monkeypatch.setattr(gwguard, "lan_domain_has_sync", lambda: self.has_sync)
@@ -297,9 +297,11 @@ class _Host:
                 out[ln.split("/")[1]] = "ru" if out.get(ln.split("/")[1]) == "ru" else kind
         return out
 
-    def run(self, cmd, domains, timeout=150):
+    def run(self, cmd, domains, timeout=150, text=""):
         self.calls.append(cmd)
         self.timeouts[cmd] = timeout
+        if cmd in ("sync", "fill") and self.write_error is not None:
+            raise self.write_error
         if cmd == "list":
             if not self.list_ok:
                 return False, "awg-lan-domain.sh: нет прав"
@@ -310,12 +312,13 @@ class _Host:
         if cmd == "sync":
             if not self.sync_ok:
                 return False, self.sync_err
-            text = Path(domains[0]).read_text(encoding="utf-8")
+            assert domains == [], f"sync получил домены аргументами: {domains}"
+            self.sync_text = text
             pairs = [ln.split(" ", 1) for ln in text.splitlines()]
             self.write([d for k, d in pairs if k == "vpn"], [d for k, d in pairs if k == "ru"])
             return True, "свои списки применены"
         if cmd == "fill":
-            self.filled = Path(domains[0]).read_text(encoding="utf-8")
+            self.filled = "".join(f"{d}\n" for d in domains)
             return True, "набор lan_vpn4: адреса 1 домена взяты в обработку"
         raise AssertionError(f"неожиданный вызов скрипта: {cmd}")
 
@@ -509,7 +512,7 @@ def test_a_covered_canon_is_written_through_sync_and_becomes_the_base(agent, hos
     assert host.calls.count("sync") == 1, host.calls
     assert host.timeouts["sync"] > 120, \
         "sync ждёт блокировку фидов до 120 с — таймаут короче выдал бы «занято» за поломку"
-    assert host.new.read_text() == gwownlists.render_sync({"a.com": "vpn", "b.ru": "ru"})
+    assert host.sync_text == gwownlists.render_sync({"a.com": "vpn", "b.ru": "ru"})
     assert host.lists() == {"a.com": "vpn", "b.ru": "ru"}
     base = agent.own_base()
     assert base["items"] == {"a.com": "vpn", "b.ru": "ru"} and base["ver"] == 2 and base["gen"] == "g1"
@@ -612,8 +615,8 @@ def _dropping_sync(host, monkeypatch, drop: str) -> None:
     не пишет домен `drop`."""
     orig = host.run
 
-    def run(cmd, domains, timeout=150):
-        res = orig(cmd, domains, timeout)
+    def run(cmd, domains, timeout=150, text=""):
+        res = orig(cmd, domains, timeout, text)
         if cmd == "sync" and res[0]:
             cur = host.lists(); cur.pop(drop, None)
             host.write([d for d, k in cur.items() if k == "vpn"], [d for d, k in cur.items() if k == "ru"])
@@ -650,15 +653,15 @@ def test_the_base_is_empty_when_the_script_dropped_the_only_domain(agent, host, 
 def test_an_unwritable_sync_file_refuses_with_a_reason(agent, host, monkeypatch, tmp_path):
     """Файл для sync не записался (каталог состояния — файл, диск полон): отказ
     с причиной, а не исключение в цикле канала; база и файлы прежние."""
+    import errno
     _synced(agent, host, {"a.com": "vpn"})
-    blocker = tmp_path / "blocker"; blocker.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(gwguard, "OWN_LISTS_NEW", str(blocker / "own-lists.new"))
+    # каталог-«файл»: служба хоста отказывает EEXIST — на месте каталога файл
+    host.write_error = OSError(errno.EEXIST, "File exists")
     host.calls.clear()
     res = agent.apply_own_lists(_canon({"b.com": "vpn"}, ver=2))
-    # каталог-«файл»: makedirs отказывает EEXIST — на месте каталога файл
     assert res["ok"] is False and res["error"] == (
         "ошибка записи файла: директория не найдена"), res
-    assert "sync" not in host.calls and host.lists() == {"a.com": "vpn"}
+    assert host.calls[-1] == "sync" and host.lists() == {"a.com": "vpn"}
     assert agent.own_base()["ver"] == 1
     assert agent.own_status()[0]["state"] == "failed"
 
@@ -667,24 +670,15 @@ def test_a_full_disk_is_named_in_words_without_the_path(agent, host, monkeypatch
     """Диск шлюза полон: в карточку слота на ВПС уходит «нет места на диске»,
     а не «[Errno 28] No space left on device: '/var/lib/…'» — путь шлюза
     человеку на сервере ни к чему, а причина должна читаться сразу."""
-    import builtins
     import errno
-    from awgbot.domain import gateway as gw_mod
     _synced(agent, host, {"a.com": "vpn"})
-    real_open = builtins.open
-
-    def full_disk(path, mode="r", *a, **k):
-        # отказываем только файлу для sync — прочее (БД, состояние) пишется как обычно
-        if str(path) == gwguard.OWN_LISTS_NEW and "w" in mode:
-            raise OSError(errno.ENOSPC, "No space left on device", str(path))
-        return real_open(path, mode, *a, **k)
-    monkeypatch.setattr(gw_mod.ownlists, "open", full_disk, raising=False)
-    monkeypatch.setattr(gw_mod.peersvc, "open", full_disk, raising=False)
+    # отказывает только запись файла для sync у службы хоста — прочее (БД, состояние) пишется как обычно
+    host.write_error = OSError(errno.ENOSPC, "No space left on device", "/var/lib/awg-gw/own-lists.new")
     host.calls.clear()
     res = agent.apply_own_lists(_canon({"b.com": "vpn"}, ver=2))
     assert res["ok"] is False and res["error"] == (
         "ошибка записи файла: нет места на диске"), res
-    assert "sync" not in host.calls and host.lists() == {"a.com": "vpn"}, "скрипт звался без файла"
+    assert host.lists() == {"a.com": "vpn"}, "списки изменились без файла"
     # в мониторе поломка — отдельной фразой, а не «не применились: ошибка записи файла: …»:
     # два двоеточия подряд читались бы как два уровня причин
     detail = agent.own_status()[1][0].detail
@@ -693,7 +687,7 @@ def test_a_full_disk_is_named_in_words_without_the_path(agent, host, monkeypatch
 
 # ── fill: адреса новых «в туннель» — после sync, фоном ──────────────────────
 
-def test_new_tunnel_domains_go_to_the_fill_file_and_nothing_else(agent, host):
+def test_new_tunnel_domains_go_to_the_fill_list_and_nothing_else(agent, host):
     """sync больше не резолвит новые «в туннель»: их список для fill — ровно
     новые домены «в туннель», включая переехавшие из «напрямую». Прежние и
     «напрямую» в нём — лишний dig по сотне доменов на каждом каноне."""
@@ -701,18 +695,15 @@ def test_new_tunnel_domains_go_to_the_fill_file_and_nothing_else(agent, host):
     res = agent.apply_own_lists(_canon({"old.com": "vpn", "moved.ru": "vpn", "stay.ru": "ru",
                                         "b.com": "vpn", "a.com": "vpn", "new.ru": "ru"}, ver=2))
     assert res["ok"] is True, res
-    assert res.get("fill") == str(host.fill_new), f"пути для fill в итоге нет: {res}"
-    assert host.fill_new.read_text() == "a.com\nb.com\nmoved.ru\n", host.fill_new.read_text()
+    assert res.get("fill") == ["a.com", "b.com", "moved.ru"], f"доменов для fill в итоге нет: {res}"
     assert "fill" not in host.calls, "fill запущен прямо в применении канона — канал ждал бы dig"
 
 
 def test_without_new_tunnel_domains_there_is_no_fill(agent, host):
     """Канон только убрал домены или добавил «напрямую» — fill не нужен."""
     _synced(agent, host, {"a.com": "vpn", "b.com": "vpn"})
-    host.fill_new.unlink(missing_ok=True)
     res = agent.apply_own_lists(_canon({"a.com": "vpn", "c.ru": "ru"}, ver=2))
     assert res["ok"] is True and "fill" not in res, res
-    assert not host.fill_new.exists(), "файл для fill записан без новых доменов"
 
 
 def test_the_same_lists_give_no_fill(agent, host):
@@ -735,18 +726,21 @@ def test_a_domain_the_script_dropped_is_not_filled(agent, host, monkeypatch):
     _dropping_sync(host, monkeypatch, "uplink.example.org")
     res = agent.apply_own_lists(_canon({"a.com": "vpn", "uplink.example.org": "vpn", "b.com": "vpn"}, ver=2))
     assert res["ok"] is True, res
-    assert host.fill_new.read_text() == "b.com\n", host.fill_new.read_text()
+    assert res.get("fill") == ["b.com"], res
 
 
 def test_an_unwritable_fill_file_keeps_the_canon_applied(agent, host, monkeypatch, tmp_path):
-    """fill — лишь ускорение: не записался его файл — канон всё равно
-    применён и подтверждён, без ключа fill."""
+    """fill — лишь ускорение: не записался его файл (его кладёт служба хоста
+    уже при самом fill) — канон применён и подтверждён, а fill отвечает
+    причиной словами, без исключения в фоновой задаче."""
+    import errno
     _synced(agent, host, {"a.com": "vpn"})
-    blocker = tmp_path / "blocker"; blocker.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(gwguard, "OWN_FILL_NEW", str(blocker / "own-fill.new"))
     res = agent.apply_own_lists(_canon({"a.com": "vpn", "b.com": "vpn"}, ver=2))
-    assert res["ok"] is True and "fill" not in res, res
+    assert res["ok"] is True and res.get("fill") == ["b.com"], res
     assert agent.own_base()["items"] == {"a.com": "vpn", "b.com": "vpn"}
+    host.write_error = OSError(errno.ENOSPC, "No space left on device", "/var/lib/awg-gw/own-fill.new")
+    assert agent.own_fill(res["fill"]) == (False, "файл для fill не записан: нет места на диске")
+    assert host.filled is None
 
 
 def test_own_fill_runs_the_script_with_the_long_timeout(agent, host):
@@ -800,7 +794,7 @@ def test_a_dirty_canon_is_cleaned_before_it_reaches_the_script(agent, host):
                      ["d.com", "ru"], "мусор", ["d.com", "vpn"]]
     res = agent.apply_own_lists(body)
     assert res["ok"] is True
-    assert host.new.read_text() == "vpn a.com\nru d.com\n", host.new.read_text()
+    assert host.sync_text == "vpn a.com\nru d.com\n", host.sync_text
 
 
 def test_an_old_script_triggers_a_reassert_and_the_canon_waits(agent, host):

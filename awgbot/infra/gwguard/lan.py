@@ -2,20 +2,26 @@
 
 Чтения хоста (свой резолвер, адреса интерфейсов, обзор mDNS, состояние служб) —
 через core (`dns.*`, `iface.*`, `unit.*`); помощники локальной сети
-(`awg-lan-*.sh`) пока запускаются здесь — им нужен механизм заданий core."""
+(`awg-lan-*.sh`) запускает тоже core (`lan.*`) заданиями — здесь просьба, опрос
+итога и слова для человека. Входные файлы помощников (полный список, домены
+для набора, записи соседей) пишет core из текста вызова; агент кладёт только
+каталог фидов. Процессов у агента нет."""
 from __future__ import annotations
 
+import errno
 import ipaddress
 import os
 import re
-from typing import Callable, Optional, TypeVar
+import time
+from typing import Any, Callable, Optional, Sequence, TypeVar
 
 from awgbot.common import config
 from awgbot.util import kvfile
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 from awgbot.proto.errors import RemoteError
 
-from .common import LAN_SCRIPT_TIMEOUT
+from .common import LAN_LISTS_TIMEOUT, LAN_SCRIPT_TIMEOUT, OWN_FILL_TIMEOUT, core_refused
+from .script import GUEST_REFUSED
 
 T = TypeVar("T")
 
@@ -108,23 +114,74 @@ def iface_for_subnet(net: str) -> Optional[tuple[str, str]]:
     return None
 
 
-def run_lan_lists(timeout: int = 600, from_dir: str = "") -> tuple[bool, str]:
-    """Обновить списки скриптом обвязки. (ok, хвост вывода). from_dir — фиды
-    не качать, а взять готовыми оттуда (их привёз канал линка)."""
-    import os
-    env = dict(os.environ)
-    if from_dir:
-        env["AWG_LAN_FROM"] = from_dir
+JOB_POLL_S = 50                  # один опрос задания core (предел `job.wait`)
+JOB_SLACK_S = 60                 # запас к сроку программы у core: запись входного файла, снятие по сроку, шаг опроса
+NO_LISTS_SCRIPT = "скрипта списков нет — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
+NO_SCRIPT = "отсутствует скрипт — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
+
+
+def _lan():
+    from awgbot.infra import coreclient
+    return coreclient.lan()
+
+
+def _job(what: str, start: Callable[[], Any], *, limit: int, missing: str, busy: str, late: str,
+         full: bool = False) -> tuple[bool, str]:
+    """Задание помощника у core: начать (`start`) и дождаться итога опросом
+    `job.wait` (факта `job.done` у агента пока нет) — не дольше срока программы
+    `limit` с запасом. (ok, вывод). `missing` — помощника нет на диске, `busy` —
+    идёт задание того же вида, `late` — срок вышел (у core или у опроса; задание
+    core опросом не снимается). `full` — вывод нужен целиком: у итога задания
+    только хвост, длинный дочитывается `lan.output`. Входной файл помощника у
+    core не записался — `OSError` с тем же errno: причину человеку называет
+    вызывающий."""
+    from awgbot.core.job.model import OUT_MAX
+    from awgbot.infra import coreclient
     try:
-        proc = pkg.subprocess.run([pkg.LAN_LISTS_SCRIPT], capture_output=True, timeout=timeout, env=env)
-    except FileNotFoundError:
-        return False, "скрипта списков нет — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
-    except pkg.subprocess.TimeoutExpired:
-        return False, "таймаут обновления списков"
-    except OSError as e:
-        return False, str(e)
-    tail = (proc.stdout + proc.stderr).decode(errors="replace").strip().splitlines()[-3:]
-    return proc.returncode == 0, "\n".join(tail)
+        started = start()
+        deadline = time.monotonic() + limit + JOB_SLACK_S
+        while True:
+            job = coreclient.job().wait(started.job, JOB_POLL_S)
+            if job.done:
+                break
+            if time.monotonic() >= deadline:
+                return False, late
+        out = str(job.out)
+        if full and len(out) >= OUT_MAX:                 # хвост мог быть обрезан — вывод целиком
+            out = str(_quiet(lambda: _lan().output(job.id).out, out))
+    except RemoteError as e:
+        why = str(e.data.get("why") or "")
+        if (e.name, why) == ("unavailable", "script"):
+            return False, missing
+        if (e.name, why) == ("busy", "job"):
+            return False, busy
+        return False, str(core_refused(what, e))
+    except ValueError as e:                              # аргумент не по договору — до соединения
+        return False, f"{what}: {e}"
+    how = str(job.how)
+    if job.ok or how.startswith("rc "):                  # помощник отработал: итог — его код и вывод
+        return bool(job.ok), out
+    if how == "timeout":
+        return False, late
+    if how == "script":
+        return False, missing
+    if how.startswith("write "):
+        raise OSError(getattr(errno, how[6:], errno.EIO), "входной файл помощника не записан")
+    return False, f"{what}: служба хоста отказала ({', '.join(w for w in (how, out) if w)})"
+
+
+def _tail(got: tuple[bool, str]) -> tuple[bool, str]:
+    return got[0], "\n".join(got[1].strip().splitlines()[-3:])
+
+
+def run_lan_lists(timeout: int = LAN_LISTS_TIMEOUT, from_dir: str = "") -> tuple[bool, str]:
+    """Обновить списки помощником обвязки (у core, заданием). (ok, хвост вывода).
+    `from_dir` — фиды не качать, а взять готовыми из каталога фидов (их привёз
+    канал линка; путь знает и core). `timeout` — прежний параметр: срок держит core."""
+    if config.GUEST:
+        return False, GUEST_REFUSED
+    return _tail(_job("списки", lambda: _lan().lists_refresh(bool(from_dir)), limit=LAN_LISTS_TIMEOUT,
+                      missing=NO_LISTS_SCRIPT, busy="обновление списков уже идёт", late="таймаут обновления списков"))
 
 
 def avahi_browse_available() -> bool:
@@ -151,20 +208,16 @@ def avahi_browse() -> Optional[str]:
     return _quiet(lambda: _dns().mdns_browse("_smb._tcp"), None)
 
 
-def run_lan_services(path: str = "", timeout: int = LAN_SCRIPT_TIMEOUT) -> tuple[bool, str]:
-    """Установить файл записей соседей в dnsmasq помощником обвязки (проверка
-    построчно, --test, рестарт с откатом); без пути — снять файл. (ok, хвост)."""
-    try:
-        proc = pkg.subprocess.run([pkg.LAN_SERVICES_SCRIPT, *([path] if path else [])],
-                              capture_output=True, timeout=timeout)
-    except FileNotFoundError:
-        return False, "отсутствует скрипт — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
-    except pkg.subprocess.TimeoutExpired:
-        return False, f"скрипт не ответил за {timeout} с"
-    except OSError as e:
-        return False, str(e)
-    tail = (proc.stdout + proc.stderr).decode(errors="replace").strip().splitlines()[-3:]
-    return proc.returncode == 0, "\n".join(tail)
+def run_lan_services(text: str = "", timeout: int = LAN_SCRIPT_TIMEOUT) -> tuple[bool, str]:
+    """Установить записи соседей в dnsmasq помощником обвязки (проверка
+    построчно, --test, рестарт с откатом) у core, заданием: `text` — файл
+    записей, core кладёт его сам; пусто — снять файл. (ok, хвост). Файл у core
+    не записался — `OSError`. `timeout` — прежний параметр: срок держит core."""
+    if config.GUEST:
+        return False, GUEST_REFUSED
+    return _tail(_job("записи сервисов", lambda: _lan().services_put(text), limit=LAN_SCRIPT_TIMEOUT, missing=NO_SCRIPT,
+                      busy="записи сервисов сейчас применяются — повтори позже",
+                      late=f"скрипт не ответил за {LAN_SCRIPT_TIMEOUT} с"))
 
 
 def dns_local(name: str, qtype: str = "PTR") -> Optional[list[str]]:
@@ -186,17 +239,59 @@ def lan_domain_has_sync() -> bool:
         return False
 
 
-def run_lan_domain(cmd: str, domains: list[str], timeout: int = LAN_SCRIPT_TIMEOUT) -> tuple[bool, str]:
-    """Свои списки: add | ru | del | list | sync. (ok, вывод)."""
-    try:
-        # AWG_HTML=1 — домены в итоге моноширинным (<code>): вывод уходит в чат;
-        # в терминале (awg-bot lan …) скрипт печатает голый текст
-        proc = pkg.subprocess.run([pkg.LAN_DOMAIN_SCRIPT, cmd, *domains], capture_output=True, timeout=timeout,
-                              env={**os.environ, "AWG_HTML": "1"})
-    except FileNotFoundError:
-        return False, "отсутствует скрипт — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
-    except pkg.subprocess.TimeoutExpired:
-        return False, f"скрипт не ответил за {timeout} с"
-    except (OSError, pkg.subprocess.SubprocessError) as e:
-        return False, str(e)
-    return proc.returncode == 0, (proc.stdout + proc.stderr).decode(errors="replace").strip()
+_ARG_RE = re.compile(r"[a-z0-9][a-z0-9.-]{0,252}")      # что core примет аргументом: знаки домена, не с дефиса
+
+
+def _domain_args(raw: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Присланное человеком → (аргументы помощнику, строки о пропущенных). Разбор —
+    тот же, что у помощника (схема, путь и `www.` прочь, регистр нижний): core
+    берёт аргументом только знаки домена, а помощник и прежде называл остальное
+    этой же строкой. Правило домена (зона, метки) применяет помощник."""
+    args: list[str] = []
+    skipped: list[str] = []
+    for item in raw:
+        d = re.sub(r"^www\.", "", re.sub(r"/.*$", "", re.sub(r"^[a-zA-Z]+://", "", str(item)), flags=re.S))
+        d = re.sub(r"[A-Z]", lambda m: m.group().lower(), d)
+        if _ARG_RE.fullmatch(d):
+            args.append(d)
+        else:
+            skipped.append(f"{d}: не похоже на домен, пропущен")
+    return args, skipped
+
+
+def run_lan_domain(cmd: str, domains: Sequence[str], timeout: int = LAN_SCRIPT_TIMEOUT, text: str = "") -> tuple[bool, str]:
+    """Свои списки помощником обвязки у core: add | ru | del (домены из чата) |
+    list | sync (`text` — полный список строками «vpn d» / «ru d») | fill
+    (`domains` — домены «в туннель», адреса в набор; долго). (ok, вывод целиком).
+    Входные файлы sync и fill кладёт core; не записались — `OSError`.
+    `timeout` — прежний параметр: сроки держит core."""
+    if config.GUEST:
+        return False, GUEST_REFUSED
+    busy = "свои списки сейчас правятся — повтори позже"
+    late = f"скрипт не ответил за {LAN_SCRIPT_TIMEOUT} с"
+    if cmd == "list":
+        try:
+            got = _lan().domain_list()
+        except RemoteError as e:
+            if (e.name, e.data.get("why")) == ("unavailable", "script"):
+                return False, NO_SCRIPT
+            return False, str(core_refused("свои списки", e))
+        return bool(got.ok), str(got.out)
+    if cmd == "sync":
+        return _job("свои списки", lambda: _lan().domain_sync(text), limit=LAN_SCRIPT_TIMEOUT,
+                    missing=NO_SCRIPT, busy=busy, late=late, full=True)
+    if cmd == "fill":
+        names = tuple(str(d) for d in domains)
+        return _job("свои списки", lambda: _lan().domain_fill(names), limit=OWN_FILL_TIMEOUT, missing=NO_SCRIPT,
+                    busy="набор уже пополняется — повтори позже", late=f"скрипт не ответил за {OWN_FILL_TIMEOUT} с", full=True)
+    if cmd not in ("add", "ru", "del"):
+        return False, f"свои списки: команды {cmd!r} нет"
+    if not os.path.exists(pkg.LAN_DOMAIN_SCRIPT):
+        return False, NO_SCRIPT
+    args, skipped = _domain_args(domains)
+    if not args:                                         # помощник и прежде на таком отвечал кодом 0 и этими строками
+        return True, "\n".join(skipped)
+    # html — домены в итоге моноширинным (<code>): вывод уходит в чат
+    ok, out = _job("свои списки", lambda: _lan().domain_edit(cmd, tuple(args), True),
+                   limit=LAN_SCRIPT_TIMEOUT, missing=NO_SCRIPT, busy=busy, late=late, full=True)
+    return ok, "\n".join([*skipped, out]) if skipped and ok else out

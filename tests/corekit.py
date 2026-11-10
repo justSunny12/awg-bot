@@ -22,7 +22,7 @@
 `DnsKernel` — таблица перехвата DNS и её
 генератор, `LanmapKernel` — таблица адресов в туннеле, `HostFacts` — сборка
 резолвера, юниты и пинг для самопроверки транзита, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
-программы `awg` и `awg-quick`), и `LocalCore` — core в том же процессе для
+программы `awg` и `awg-quick`), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
 """
@@ -39,7 +39,7 @@ from typing import Callable, Collection, Mapping, Sequence, Union
 from awgbot.core import server
 from awgbot.core.desired import Desired
 from awgbot.core.os.host import READ_MAX, Done, LinuxHost, absolute, program_of, tail
-from awgbot.core.os.programs import PROGRAMS
+from awgbot.core.os.programs import LAN_HELPERS, PROGRAMS
 from awgbot.proto.errors import ApiError
 
 Answer = Union[Done, BaseException, Callable[[tuple[str, ...], "bytes | None"], Done]]
@@ -72,10 +72,12 @@ class File:
 class FakeHost:
     """Хост в памяти по протоколу `Host`."""
 
-    def __init__(self, *, scripts: Sequence[str] = (), programs: Collection[str] = PROGRAMS) -> None:
-        LinuxHost(scripts=scripts, programs=programs)          # те же требования к каталогам скриптов
+    def __init__(self, *, scripts: Sequence[str] = (), programs: Collection[str] = PROGRAMS,
+                 helpers: Collection[str] = ()) -> None:
+        LinuxHost(scripts=scripts, programs=programs, helpers=helpers)   # те же требования к каталогам скриптов и помощникам
         self._scripts = tuple(scripts)
         self._programs = frozenset(programs)
+        self._helpers = frozenset(helpers)
         self._rules: list[tuple[tuple[str, ...], Answer]] = []
         self.events: list[Event] = []
         self.files: dict[str, File] = {}
@@ -107,7 +109,7 @@ class FakeHost:
     # ── протокол Host ────────────────────────────────────────────────────────
     def run(self, argv: Sequence[str], *, timeout: float, stdin: bytes | None = None,
             env: Mapping[str, str] | None = None, ok: Collection[int] = (0,)) -> Done:
-        name = program_of(argv, self._programs, self._scripts)
+        name = program_of(argv, self._programs, self._scripts, self._helpers)
         if not timeout > 0:
             raise ValueError("срок запуска — положительное число секунд")
         args = tuple(argv)
@@ -1261,6 +1263,65 @@ def _stripped(text):
 
 
 # ── ключи по форме для сервисов поверх fake_awg ──────────────────────────────
+class LanHelpers:
+    """Помощники локальной сети шлюза (`awg-lan-*.sh`) за подставным хостом.
+
+    Из коробки их на диске core нет — как на шлюзе до первого прогона обвязки:
+    `put()` кладёт все три (или названные), `drop()` убирает. Запуск отвечает
+    кодом 0 и пустым выводом, пока тест не назвал своё (`host.on`). `real(путь,
+    скрипт)` — запуск уходит настоящему скрипту (файл теста): входные файлы,
+    которые core положил подставному хосту, выкладываются на диск рядом, а в
+    аргументах их пути подменяются; окружение — процесса теста и названное core.
+    `runs` — шаги журнала хоста с запусками помощников."""
+
+    def __init__(self, host, *, present=False):
+        self.host = host
+        self._real = {}
+        self._dir = None
+        if present:
+            self.put()
+
+    def put(self, *paths):
+        for path in paths or LAN_HELPERS:
+            self.host.files[path] = File(b"#!/bin/sh\n", 0o755)
+
+    def drop(self, *paths):
+        for path in paths or LAN_HELPERS:
+            self.host.files.pop(path, None)
+
+    @property
+    def runs(self):
+        return [e for e in self.host.events if e.kind == "run" and e.argv[0] in LAN_HELPERS]
+
+    def real(self, path, script):
+        """Помощник `path` — настоящий скрипт `script` (и «на диске» core он есть)."""
+        self._real[path] = str(script)
+        self.put(path)
+        self.host.on((path,), self._run)
+
+    def _run(self, argv, stdin):
+        import os
+        import subprocess
+        event = self.host.events[-1]                 # шаг этого запуска: окружение и срок, названные core
+        if self._dir is None:
+            self._dir = tempfile.mkdtemp(prefix="awg-lan-helpers-")
+            atexit.register(shutil.rmtree, self._dir, True)
+        args = [self._real[argv[0]]]
+        for arg in argv[1:]:
+            if arg in self.host.files:               # входной файл, который положил core
+                real = os.path.join(self._dir, os.path.basename(arg))
+                with open(real, "wb") as out:
+                    out.write(self.host.files[arg].data)
+                arg = real
+            args.append(arg)
+        try:
+            proc = subprocess.run(args, capture_output=True, timeout=min(float(event.timeout or 60), 60.0),
+                                  env={**os.environ, **event.env})
+        except subprocess.TimeoutExpired:
+            raise ApiError("failed", {"cmd": os.path.basename(argv[0]), "why": "timeout", "tail": ""}) from None
+        return Done(proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace"))
+
+
 def wgkey(tag: str) -> str:
     """Заглушка открытого ключа по форме WireGuard (43 знака base64 и «=») с
     узнаваемым началом `tag`: core не отдаёт пиров с ключом не по форме, а по
@@ -1311,7 +1372,8 @@ class LocalCore:
     (`GuardKernel`; из коробки её нет) и таблицей перехвата DNS `dns`
     (`DnsKernel`, генератор — в каталоге `SCRIPTS`; обвязка маршрутизации из
     коробки не закреплена — `dns.deploy()`), фактами хоста `facts`
-    (`HostFacts`: резолвер, его юнит, пинг); клиент класса `agent`,
+    (`HostFacts`: резолвер, его юнит, пинг), помощниками локальной сети шлюза `lan`
+    (`LanHelpers`; из коробки их на диске нет — `lan.put()`); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
 
     Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
@@ -1321,7 +1383,8 @@ class LocalCore:
 
     def __init__(self, *, legacy=(), root=None):
         import threading
-        self.host = FakeHost(scripts=(SCRIPTS,))
+        self.host = FakeHost(scripts=(SCRIPTS,), helpers=LAN_HELPERS)
+        self.lan = LanHelpers(self.host)           # помощники локальной сети шлюза: из коробки их на диске нет
         self.kernel = Kernel(self.host, legacy=legacy)
         self.guard = GuardKernel(self.host, stdin=False)   # таблица файервола хоста: из коробки её нет
         self.route = RouteKernel(self.host, other=self.kernel.nft_load)   # таблица транзита и её прежняя обвязка

@@ -161,7 +161,6 @@ class _Unit:
         fake = types.SimpleNamespace(run=self._run, CompletedProcess=subprocess.CompletedProcess,
                                      SubprocessError=subprocess.SubprocessError,
                                      TimeoutExpired=subprocess.TimeoutExpired)
-        monkeypatch.setattr(gwguard, "subprocess", fake)
         monkeypatch.setattr(systemd, "subprocess", fake)
 
     # ── юнит на хосте core ───────────────────────────────────────────────────

@@ -14,7 +14,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
-from typing import Callable, Final
+from typing import Callable, Collection, Final
 
 from awgbot.core.job.model import JOB_ID, KIND, OUT_MAX, WAIT_MAX, Job, JobId
 from awgbot.core.link.model import Script
@@ -89,6 +89,17 @@ class Jobs:
                     break
                 self._cond.wait(left)
             return entry.view()
+
+    def output(self, id: str, kinds: Collection[str]) -> tuple[bool, str]:
+        """Законченное задание одного из видов `kinds`: удалось ли и вывод целиком
+        (итог `wait` несёт только хвост). Нет такого, оно чужого вида или ещё
+        идёт — `invalid{id: unknown}`: номера чужих заданий так не перебрать."""
+        with self._lock:
+            self._sweep()
+            entry = self._jobs.get(id)
+            if entry is None or entry.kind not in kinds or not entry.done:
+                raise invalid("id", "unknown")
+            return entry.ok, entry.out
 
     def running(self) -> tuple[Job, ...]:
         with self._lock:

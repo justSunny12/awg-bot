@@ -198,13 +198,11 @@ class OwnListsMixin:
         if items == local:
             return self._own_store(digest, canon, True, "")
         try:
-            os.makedirs(os.path.dirname(gwguard.OWN_LISTS_NEW), mode=0o700, exist_ok=True)
-            with open(gwguard.OWN_LISTS_NEW, "w", encoding="utf-8") as f:
-                f.write(gwownlists.render_sync(items))
+            # файл для `sync` кладёт служба хоста из этого текста; не записался — OSError
+            ok, tail = gwguard.run_lan_domain("sync", [], text=gwownlists.render_sync(items))
         except OSError as e:
             return self._own_store(digest, None, False,
                                    f"{WRITE_ERROR}: {gwguard.os_error_text(e)}")
-        ok, tail = gwguard.run_lan_domain("sync", [gwguard.OWN_LISTS_NEW])
         if ok:
             # база — то, что реально записано: скрипт мог отбросить хост Endpoint
             written = self.own_local()
@@ -217,19 +215,18 @@ class OwnListsMixin:
             # зовёт `fill`): dig по каждому не должен держать ни блокировку, ни канал
             new_vpn = sorted(d for d, k in canon["items"].items() if k == "vpn" and local.get(d) != "vpn")
             if new_vpn:
-                try:
-                    with open(gwguard.OWN_FILL_NEW, "w", encoding="utf-8") as f:
-                        f.write("\n".join(new_vpn) + "\n")
-                    result["fill"] = gwguard.OWN_FILL_NEW
-                except OSError as e:
-                    log.warning("свои списки: файл для fill не записан: %s", gwguard.os_error_text(e))
+                result["fill"] = new_vpn
         return result
 
-    def own_fill(self, path: str) -> tuple[bool, str]:
+    def own_fill(self, domains: list[str]) -> tuple[bool, str]:
         """Адреса новых доменов «в туннель» — в набор lan_vpn4 (режим fill
-        скрипта): долго (dig по каждому), поэтому зовётся фоном после own_ack."""
+        скрипта): долго (dig по каждому), поэтому зовётся фоном после own_ack.
+        Файл доменов для скрипта кладёт служба хоста."""
         from awgbot.infra import gwguard
-        return gwguard.run_lan_domain("fill", [path], timeout=gwguard.OWN_FILL_TIMEOUT)
+        try:
+            return gwguard.run_lan_domain("fill", list(domains), timeout=gwguard.OWN_FILL_TIMEOUT)
+        except OSError as e:
+            return False, f"файл для fill не записан: {gwguard.os_error_text(e)}"
 
     def _defer_for_reassert(self, why: str, key: str, payload, noun: str) -> str:
         """Обвязка старого образца (обновление агента положило новые скрипты, а

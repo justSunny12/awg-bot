@@ -38,22 +38,11 @@ _NAME_RE = smbdns.NAME_RE
 _HOST_RE = smbdns.HOST_RE
 _NAME_STRIP_RE = re.compile(r"[^A-Za-z0-9 _-]+")
 _HOST_STRIP_RE = re.compile(r"[^A-Za-z0-9-]+")
-_D = BROWSE_DOMAIN.replace(".", r"\.")
-# Построчный белый список файла dnsmasq — те же шаблоны, что в помощнике
-# awg-lan-services.sh (routing-gw-setup.sh): последний рубеж на шлюзе против
-# server=/address=/conf-file= из канала. Агент проверяет им файл до записи
-# (lines_ok), помощник — своим grep; тест сверяет оба набора.
-LINE_RES = tuple(re.compile(p) for p in (
-    r"^#.*$",
-    r"^local=/" + _D + r"/$",
-    r"^ptr-record=l?b\._dns-sd\._udp\.([0-9]{1,3}\.){4}in-addr\.arpa," + _D + r"$",
-    r"^ptr-record=l?b\._dns-sd\._udp\." + _D + r"," + _D + r"$",
-    r"^ptr-record=_services\._dns-sd\._udp\." + _D + r",_smb\._tcp\." + _D + r"$",
-    r'^ptr-record=_smb\._tcp\.' + _D + r',"[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'"$',
-    r'^srv-host="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",[A-Za-z0-9-]{1,63}\.' + _D + r',[0-9]{1,5}$',
-    r'^txt-record="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",""$',
-    r"^host-record=[A-Za-z0-9-]{1,63}\." + _D + r",[0-9]{1,3}(\.[0-9]{1,3}){3}$",
-))
+# Построчный белый список файла dnsmasq — общий с core (`common/smbdns`): агент
+# проверяет им текст до просьбы к core (lines_ok), core — до записи файла,
+# помощник awg-lan-services.sh — своим grep; тест сверяет наборы.
+LINE_RES = smbdns.LINE_RES
+lines_ok = smbdns.lines_ok
 
 
 version_at_least = _updates.version_at_least     # сравнение версий живёт у обновлений
@@ -175,12 +164,3 @@ def render_dnsmasq(items, own_nets, digest: str = "", owner: str = "") -> str:
     zones = smbdns.zones_of(str(n) for n in nets_util.parse(own_nets))
     return smbdns.render(items, zones, owner or "# awg-bot (шлюз): сервисы соседних сетей. Владелец — awg-lan-services.sh.",
                          digest or feed_hash(items))
-
-
-def lines_ok(text: str) -> bool:
-    """Каждая непустая строка файла совпадает с одним из LINE_RES."""
-    for line in (text or "").splitlines():
-        if line and not any(p.fullmatch(line) for p in LINE_RES):
-            return False
-    return True
-

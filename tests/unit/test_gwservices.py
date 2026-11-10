@@ -395,7 +395,9 @@ def test_the_scan_needs_neither_lan_mode_nor_peer_subnets(agent, monkeypatch):
 class _Peer:
     """Получатель записей соседей: юнит (режим, подсети), помощник на диске
     (`helper_there`), что отвечает помощник (`rc_ok`, `tail`), реассерт юнита
-    обвязки. Помощник «ставит» файл: копирует присланный в dnsmasq.d."""
+    обвязки. Помощник «ставит» файл: кладёт присланный текст в dnsmasq.d (входной
+    файл помощника пишет служба хоста; `write_error` — её отказ записи, фасад
+    отдаёт его `OSError`). `runs` — тексты, с которыми звали помощник."""
 
     def __init__(self, tmp_path, monkeypatch):
         self.env = {"LAN_MODE": "1", "LAN_SUBNETS": "192.168.68.0/24",
@@ -405,6 +407,7 @@ class _Peer:
         self.conf.parent.mkdir()
         self.rc_ok, self.tail = True, ""
         self.runs: list[str] = []
+        self.write_error: OSError | None = None
         self.reasserts = 0
         self.reassert_ok = True
         monkeypatch.setattr(gwguard, "unit_env", lambda k: self.env.get(k, ""))
@@ -413,19 +416,20 @@ class _Peer:
         monkeypatch.setattr(gwguard, "unit_env_known", lambda k: self.env.get(k, "").strip())
         monkeypatch.setattr(gwguard, "LAN_SERVICES_SCRIPT", str(self.helper))
         monkeypatch.setattr(gwguard, "PEER_SERVICES_CONF", str(self.conf))
-        monkeypatch.setattr(gwguard, "PEER_SERVICES_NEW", str(tmp_path / "lib" / "peer-services.conf.new"))
         monkeypatch.setattr(gwguard, "run_lan_services", self._run)
         monkeypatch.setattr(gwguard, "reassert", self._reassert)
         monkeypatch.setattr(gwguard, "unit_state", lambda: {"ActiveState": "active"})
 
-    def _run(self, path: str = "", timeout: int = 90):
-        self.runs.append(path)
+    def _run(self, text: str = "", timeout: int = 90):
+        self.runs.append(text)
         if not self.helper.exists():
             return False, "отсутствует скрипт — перевыпусти конфигурацию шлюза"
+        if text and self.write_error is not None:
+            raise self.write_error
         if not self.rc_ok:
             return False, self.tail
-        if path:
-            self.conf.write_text(open(path, encoding="utf-8").read(), encoding="utf-8")
+        if text:
+            self.conf.write_text(text, encoding="utf-8")
         elif self.conf.exists():
             self.conf.unlink()
         return True, ""
@@ -540,46 +544,37 @@ def test_the_retry_itself_reasserts_until_the_helper_appears(agent, peer, monkey
 
 def test_a_file_outside_the_line_whitelist_never_reaches_the_helper(agent, peer, monkeypatch, tmp_path):
     """Второй рубеж на агенте: собранный файл не прошёл построчный белый
-    список (шаблон разошёлся с помощником) — отказ с причиной, файл не пишется
-    и помощник не зовётся."""
+    список (шаблон разошёлся с помощником) — отказ с причиной, текст службе
+    хоста не уходит и помощник не зовётся."""
     peer.appear()
     monkeypatch.setattr(gs, "render_dnsmasq", lambda items, nets, digest="": "server=/awg.internal/1.1.1.1\n")
     res = agent.apply_peer_services(H_NAS, [NAS])
     assert res["ok"] is False and res["error"] == "не пройдена проверка строк", res
-    assert peer.runs == [] and not (tmp_path / "lib" / "peer-services.conf.new").exists()
+    assert peer.runs == []
     assert agent.services_applied_hash() == ""
 
 
 def test_an_unwritable_services_file_refuses_with_a_reason(agent, peer, monkeypatch, tmp_path):
+    import errno
     peer.appear()
-    blocker = tmp_path / "blocker"; blocker.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(gwguard, "PEER_SERVICES_NEW", str(blocker / "peer-services.conf.new"))
+    # каталог-«файл»: служба хоста отказывает EEXIST — на месте каталога файл
+    peer.write_error = OSError(errno.EEXIST, "File exists")
     res = agent.apply_peer_services(H_NAS, [NAS])
-    # каталог-«файл»: makedirs отказывает EEXIST — на месте каталога файл
     assert res["ok"] is False and res["error"] == (
         "ошибка записи файла: директория не найдена"), res
-    assert peer.runs == [] and not peer.conf.exists()
+    assert not peer.conf.exists()
 
 
 def test_a_full_disk_for_the_services_file_is_named_in_words(agent, peer, monkeypatch):
     """Диск полон при записи файла SMB: причина словами, без пути шлюза и
-    «[Errno 28]»; помощник не зовётся — ставить нечего."""
-    import builtins
+    «[Errno 28]»; записи в dnsmasq не попадают — ставить нечего."""
     import errno
-    from awgbot.domain import gateway as gw_mod
     peer.appear()
-    real_open = builtins.open
-
-    def full_disk(path, mode="r", *a, **k):
-        if str(path) == gwguard.PEER_SERVICES_NEW and "w" in mode:
-            raise OSError(errno.ENOSPC, "No space left on device", str(path))
-        return real_open(path, mode, *a, **k)
-    monkeypatch.setattr(gw_mod.ownlists, "open", full_disk, raising=False)
-    monkeypatch.setattr(gw_mod.peersvc, "open", full_disk, raising=False)
+    peer.write_error = OSError(errno.ENOSPC, "No space left on device", "/var/lib/awg-gw/peer-services.conf.new")
     res = agent.apply_peer_services(H_NAS, [NAS])
     assert res["ok"] is False and res["error"] == (
         "ошибка записи файла: нет места на диске"), res
-    assert peer.runs == [] and not peer.conf.exists(), "помощник звался без файла"
+    assert not peer.conf.exists(), "записи легли без файла"
     # в мониторе поломка — «не удалось применить. Ошибка записи файла: …», без двух двоеточий подряд
     smb = [c for c in agent.services_status()[1] if c.name == "SMB подсетей других шлюзов"]
     assert smb and smb[0].ok is False, smb

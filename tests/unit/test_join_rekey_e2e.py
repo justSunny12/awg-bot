@@ -29,7 +29,7 @@ pytestmark = pytest.mark.unit
 conf_dir, svc = _c.conf_dir, _c.svc
 SCRIPT = Path(__file__).resolve().parents[2] / "install" / "routing-gw-setup.sh"
 I1 = "<b 0xc70000000108ce1bc7e1d8a3b4a9><r 16><t><rc 8>"
-_RUN = subprocess.run                  # настоящий: gwguard.subprocess.run в фикстуре подменён
+_RUN = subprocess.run                  # настоящий: systemd.subprocess.run в фикстуре подменён
 
 
 def _token(gw_priv: bytes, vps_pub: bytes) -> jointoken.JoinToken:
@@ -156,7 +156,6 @@ def joined(svc, tmp_path, monkeypatch, core_inproc):
         return _P(0, b"")
     fake = __import__("types").SimpleNamespace(
         run=run, TimeoutExpired=subprocess.TimeoutExpired, SubprocessError=subprocess.SubprocessError)
-    monkeypatch.setattr(gwguard, "subprocess", fake)
     monkeypatch.setattr(systemd, "subprocess", fake)        # systemctl юнита обвязки — через infra/systemd
     svc.runs = runs
     svc.link = link

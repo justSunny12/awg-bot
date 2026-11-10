@@ -434,7 +434,8 @@ def _heredoc(tag: str, var: str) -> str:
 
 class _Host:
     """Шлюз под агентом: юнит обвязки (`env`), dnsmasq.d и настоящий
-    awg-lan-domain.sh; systemctl/dnsmasq/nft/dig/id подменены и пишут в лог.
+    awg-lan-domain.sh (его запускает core в том же процессе, входные файлы sync
+    и fill кладёт он же); systemctl/dnsmasq/nft/dig/id подменены и пишут в лог.
     `old_script()` — обвязка старого образца (скрипт без sync), `reasserts` —
     сколько раз агент перевыставлял обвязку."""
 
@@ -465,8 +466,9 @@ class _Host:
         monkeypatch.setattr(gwguard, "avahi_browse", lambda timeout=15: "")
         monkeypatch.setattr(gwguard, "LAN_DOMAIN_SCRIPT", str(self.tool))
         monkeypatch.setattr(gwguard, "DNSMASQ_D", str(self.dns_d))
-        monkeypatch.setattr(gwguard, "OWN_LISTS_NEW", str(tmp_path / "lib" / "own-lists.new"))
-        monkeypatch.setattr(gwguard, "OWN_FILL_NEW", str(tmp_path / "lib" / "own-fill.new"))
+        from awgbot.core.os.programs import LAN_DOMAIN
+        from awgbot.infra import coreclient
+        coreclient._caller.lan.real(LAN_DOMAIN, self.tool)     # core в том же процессе (фикстура core_inproc)
         self.bin = bin_dir
         monkeypatch.setattr(gwguard, "unit_state", lambda: {"ActiveState": "active"})
         monkeypatch.setattr(gwguard, "reassert", self._reassert)
@@ -861,20 +863,20 @@ class _Clock:
         monkeypatch.setattr(timeutil, "now", lambda: self.base + self._td(seconds=self.shift))
 
 
-def _full_disk(monkeypatch, path) -> dict:
-    """Запись файла path() на шлюзе падает ENOSPC, пока state["full"]."""
-    import builtins
+def _full_disk(monkeypatch, name: str) -> dict:
+    """Запись входного файла помощника `name` на шлюзе (его кладёт core) падает
+    ENOSPC, пока state["full"]; прочее пишется как обычно."""
     import errno
-    from awgbot.domain import gateway as gw_mod
+    from awgbot.infra import coreclient
+    host = coreclient._caller.host                # хост core в том же процессе (фикстура core_inproc)
     state = {"full": True}
-    real_open = builtins.open
+    real_write = host.write
 
-    def fake_open(p, mode="r", *a, **k):
-        if state["full"] and str(p) == path() and "w" in mode:
-            raise OSError(errno.ENOSPC, "No space left on device", str(p))
-        return real_open(p, mode, *a, **k)
-    monkeypatch.setattr(gw_mod.ownlists, "open", fake_open, raising=False)
-    monkeypatch.setattr(gw_mod.peersvc, "open", fake_open, raising=False)
+    def fake_write(path, data, *, mode=0o600):
+        if state["full"] and path.endswith("/" + name):
+            raise OSError(errno.ENOSPC, "No space left on device", path)
+        return real_write(path, data, mode=mode)
+    monkeypatch.setattr(host, "write", fake_write)
     return state
 
 
@@ -888,7 +890,7 @@ async def test_a_canon_refused_for_a_full_disk_lands_after_the_fix_without_a_rec
     канала (дни) при исправном диске; просьба на каждом тике — маячок."""
     s = pair.services
     clock = _Clock(monkeypatch)
-    disk = _full_disk(monkeypatch, lambda: gwguard.OWN_LISTS_NEW)
+    disk = _full_disk(monkeypatch, "own-lists.new")
     _seed(s, {"news.org": "vpn"})
     a = pi.agent()
     c = await pi.up(a)
@@ -939,7 +941,7 @@ async def test_a_disk_still_full_is_asked_again_only_once_per_interval(pair, pi,
     повтор канона и тот же отказ — не пакет на каждом тике."""
     s = pair.services
     clock = _Clock(monkeypatch)
-    _full_disk(monkeypatch, lambda: gwguard.OWN_LISTS_NEW)
+    _full_disk(monkeypatch, "own-lists.new")
     _seed(s, {"news.org": "vpn"})
     a = pi.agent()
     await pi.up(a)

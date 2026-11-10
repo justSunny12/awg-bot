@@ -81,12 +81,14 @@ LAN_STATUS_FILE = "/var/lib/awg-gw/lists.status"
 LAN_LISTS_SCRIPT = "/usr/local/sbin/awg-lan-lists.sh"
 LAN_DOMAIN_SCRIPT = "/usr/local/sbin/awg-lan-domain.sh"
 OWN_LIST_FILES = ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf")   # свои списки в conf-dir
-OWN_LISTS_NEW = "/var/lib/awg-gw/own-lists.new"   # файл для `sync` — собирает агент из канона
-OWN_FILL_NEW = "/var/lib/awg-gw/own-fill.new"     # домены для `fill` — новые «в туннель» после sync
+# Сроки помощников — те же, что держит служба хоста (она их и запускает): по ним агент
+# считает предел опроса задания и называет срок человеку. Входные файлы помощников
+# (полный список для `sync`, домены для `fill`, записи соседей) пишет служба хоста.
+LAN_LISTS_TIMEOUT = 600                           # фиды: скачивание, проверка, рестарт резолвера
 OWN_FILL_TIMEOUT = 1800                           # dig по каждому домену, до 500 доменов — фоном
-# скрипты своих списков и записей SMB ждут блокировку lists.lock до 60 с: таймаут вызова
+# скрипты своих списков и записей SMB ждут блокировку lists.lock до 60 с: срок
 # длиннее на рабочий шаг (dig исключений, --test, рестарт), иначе отказ «занято» не доходил
-# бы, а в панель шёл бы «timed out»; SIGKILL между записью файлов и рестартом оставил бы
+# бы, а в панель шёл бы «timed out»; снятие между записью файлов и рестартом оставило бы
 # новые файлы без рестарта демона
 LAN_SCRIPT_TIMEOUT = 150
 
@@ -99,7 +101,6 @@ LAN_SERVICES_SCRIPT = "/usr/local/sbin/awg-lan-services.sh"
 GW_ETC = "/etc/awg-gw"                                      # link.prev / link.next — точки отката документа
 PEER_SERVICES_CONF_NAME = "awg-gw-peer-services.conf"   # файл в /etc/dnsmasq.d на получателе
 PEER_SERVICES_CONF = f"{DNSMASQ_D}/{PEER_SERVICES_CONF_NAME}"
-PEER_SERVICES_NEW = "/var/lib/awg-gw/peer-services.conf.new"
 
 
 _OS_ERRORS = {

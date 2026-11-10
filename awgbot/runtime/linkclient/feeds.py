@@ -45,10 +45,10 @@ class FeedsMixin:
         """Канон применён и подтверждён — адреса новых доменов «в туннель» в
         набор фоновой задачей: dig по каждому (до 500) не должен держать ни
         канал, ни блокировку списков. Итог — в журнал; следующий fill ждёт
-        предыдущего (тот же файл)."""
-        path = result.get("fill")
+        предыдущего (тот же файл у службы хоста)."""
+        domains = result.get("fill")
         fill = self.services.own_fill
-        if not path:
+        if not domains:
             return
         prev = self._fill_task
 
@@ -56,7 +56,7 @@ class FeedsMixin:
             if prev is not None and not prev.done():
                 with contextlib.suppress(Exception):
                     await prev
-            ok, tail = await asyncio.to_thread(fill, path)
+            ok, tail = await asyncio.to_thread(fill, domains)
             if ok:
                 log.info("свои списки: %s", tail or "набор пополнен")
             else:

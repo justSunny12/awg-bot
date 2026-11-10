@@ -5,12 +5,12 @@ from __future__ import annotations
 import errno
 import json
 import os
-import subprocess
 
 import pytest
 
 from awgbot.common import config
 from awgbot.core.os.host import Done
+from awgbot.core.os.programs import LAN_DOMAIN, LAN_SERVICES
 from awgbot.infra import gwguard
 from awgbot.proto.errors import ApiError
 from tests.corekit import NFT_LOAD
@@ -318,30 +318,41 @@ def test_forward_accepts_that_could_not_be_read_are_unknown_not_empty(core_inpro
     assert gwguard.forward_accepts() is None, "занятый замок xtables прочитан как «разрешений нет»"
 
 
-@pytest.mark.parametrize("exc,msg", [
-    (FileNotFoundError(), "отсутствует скрипт — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"),
-    (subprocess.TimeoutExpired("awg-lan-services.sh", 90), "скрипт не ответил за 90 с"),
-])
-def test_run_lan_services_turns_a_missing_or_hanging_script_into_a_reason(monkeypatch, exc, msg):
+_HANG = ApiError("failed", {"cmd": "awg-lan", "why": "timeout", "tail": ""})     # помощник снят хостом core по сроку
+_NO_SCRIPT = "отсутствует скрипт — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
+
+
+@pytest.fixture()
+def lan_helpers(core_inproc, monkeypatch, tmp_path):
+    """Помощники локальной сети у core (их запускает он); у агента — отметка,
+    что скрипт своих списков на диске есть."""
+    here = tmp_path / "awg-lan-domain.sh"
+    here.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(gwguard, "LAN_DOMAIN_SCRIPT", str(here))
+    monkeypatch.setattr(gwguard.lan, "JOB_POLL_S", 0)
+    return core_inproc.lan
+
+
+@pytest.mark.parametrize("there,msg", [(False, _NO_SCRIPT), (True, "скрипт не ответил за 150 с")])
+def test_run_lan_services_turns_a_missing_or_hanging_script_into_a_reason(core_inproc, lan_helpers, there, msg):
     """Скрипта записей нет (обвязка до 3.1.0) или он завис — агент не падает, а
     отдаёт серверу понятную причину: она станет строкой карточки слота. В
-    таймауте — тот срок, что реально ждали, а не константа из текста."""
-    def run(*a, **k):
-        raise exc
-    monkeypatch.setattr(gwguard.subprocess, "run", run)
-    assert gwguard.run_lan_services("/tmp/x", timeout=90) == (False, msg)
+    таймауте — тот срок, что реально ждали (его держит core), а не число из
+    вызова."""
+    if there:
+        lan_helpers.put()
+        core_inproc.host.on((LAN_SERVICES,), _HANG)
+    assert gwguard.run_lan_services("", timeout=90) == (False, msg)
+    assert [e.timeout for e in lan_helpers.runs] == ([float(gwguard.LAN_SCRIPT_TIMEOUT)] if there else [])
 
 
-@pytest.mark.parametrize("exc,msg", [
-    (FileNotFoundError(), "отсутствует скрипт — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"),
-    (subprocess.TimeoutExpired("awg-lan-domain.sh", 150), "скрипт не ответил за 150 с"),
-])
-def test_run_lan_domain_turns_a_missing_or_hanging_script_into_a_reason(monkeypatch, exc, msg):
+@pytest.mark.parametrize("there,msg", [(False, _NO_SCRIPT), (True, "скрипт не ответил за 150 с")])
+def test_run_lan_domain_turns_a_missing_or_hanging_script_into_a_reason(core_inproc, lan_helpers, there, msg):
     """Кнопка «В туннель» на шлюзе без скрипта или с зависшим скриптом: человек
-    видит, что делать, а не «[Errno 2]» или сырое исключение таймаута."""
-    def run(*a, **k):
-        raise exc
-    monkeypatch.setattr(gwguard.subprocess, "run", run)
+    видит, что делать, а не «[Errno 2]» или сырой отказ срока."""
+    if there:
+        lan_helpers.put()
+        core_inproc.host.on((LAN_DOMAIN,), _HANG)
     assert gwguard.run_lan_domain("add", ["example.com"], timeout=150) == (False, msg)
 
 
@@ -384,19 +395,14 @@ def test_os_error_text_reads_the_code_of_real_subclasses(tmp_path):
         pytest.fail("файл внутри файла открылся на запись")
 
 
-def test_both_list_scripts_wait_longer_than_the_lock(monkeypatch):
-    """Скрипты своих списков и записей SMB ждут lists.lock до 60 с: вызовы
-    агента по умолчанию ждут дольше на рабочий шаг — иначе вместо «обновление
-    ещё идёт» человек получал бы таймаут, а SIGKILL между записью файлов и
-    рестартом оставлял бы dnsmasq без рестарта. Проверяем реальный timeout в subprocess.run."""
-    seen = []
-
-    def run(argv, **kw):
-        seen.append(kw.get("timeout"))
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
-    monkeypatch.setattr(gwguard.subprocess, "run", run)
-    gwguard.run_lan_domain("list", [])
-    gwguard.run_lan_services("")
+def test_both_list_scripts_wait_longer_than_the_lock(lan_helpers):
+    """Скрипты своих списков и записей SMB ждут lists.lock до 60 с: срок их
+    прогона длиннее на рабочий шаг — иначе вместо «обновление ещё идёт» человек
+    получал бы таймаут, а снятие между записью файлов и рестартом оставляло бы
+    dnsmasq без рестарта. Проверяем срок, с которым помощник запускает core."""
+    lan_helpers.put()
+    assert gwguard.run_lan_domain("del", ["example.com"])[0] and gwguard.run_lan_services("")[0]
+    seen = [e.timeout for e in lan_helpers.runs]
     assert seen == [gwguard.LAN_SCRIPT_TIMEOUT] * 2 and gwguard.LAN_SCRIPT_TIMEOUT >= 60 + 90, seen
 
 

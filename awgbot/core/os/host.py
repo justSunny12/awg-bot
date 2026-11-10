@@ -1,7 +1,7 @@
 """host.py — хост глазами core: запуск программ и файлы.
 
 Правила запуска:
-- только перечисленные программы и скрипты поставки (`programs.py`), всегда
+- только перечисленные программы, скрипты поставки и названные помощники (`programs.py`), всегда
   списком аргументов — оболочки нет, строка от соседа командой стать не может;
 - окружение — своё: системный `PATH` и локаль `C` (вывод разбирается одинаково
   на любом хосте); что нужно программе сверх этого, называет вызывающий;
@@ -90,18 +90,26 @@ def scrub(text: str) -> str:
 class LinuxHost:
     """Настоящий хост."""
 
-    def __init__(self, *, scripts: Sequence[str] = (), programs: Collection[str] = PROGRAMS) -> None:
+    def __init__(self, *, scripts: Sequence[str] = (), programs: Collection[str] = PROGRAMS,
+                 helpers: Collection[str] = ()) -> None:
         """`scripts` — каталоги скриптов поставки (полные пути с косой чертой на
-        конце): скрипт запускается только из них."""
+        конце): скрипт запускается только из них. `helpers` — помощники вне этих
+        каталогов, каждый полным путём: запускается ровно названный файл, соседи
+        по его каталогу — нет."""
         for folder in scripts:
             if not (folder.startswith("/") and folder.endswith("/")):
                 raise ValueError(f"каталог скриптов {folder!r}: нужен полный путь с косой чертой на конце")
+        for path in helpers:
+            if type(path) is not str or path.endswith("/"):
+                raise ValueError(f"помощник {path!r}: нужен полный путь файла")
+            absolute(path)
         self._scripts: Final = tuple(scripts)
         self._programs: Final = frozenset(programs)
+        self._helpers: Final = frozenset(helpers)
 
     def run(self, argv: Sequence[str], *, timeout: float, stdin: bytes | None = None,
             env: Mapping[str, str] | None = None, ok: Collection[int] = (0,)) -> Done:
-        name = clip(program_of(argv, self._programs, self._scripts))
+        name = clip(program_of(argv, self._programs, self._scripts, self._helpers))
         if not timeout > 0:
             raise ValueError("срок запуска — положительное число секунд")
         full_env = {**checked_env(env), "PATH": PATH_ENV, "LANG": "C", "LC_ALL": "C"}
@@ -200,9 +208,11 @@ class LinuxHost:
         os.chmod(path, mode)                             # права — названные, umask не вмешивается
 
 
-def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence[str]) -> str:
+def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence[str],
+               helpers: Collection[str] = ()) -> str:
     """Имя запускаемого — для журнала и отказа. Программа не из перечня или
-    скрипт не из каталогов поставки — ошибка вызывающего кода (`ValueError`),
+    скрипт не из каталогов поставки и не из названных помощников (`helpers` —
+    полные пути, сверка точная) — ошибка вызывающего кода (`ValueError`),
     до обращения к системе. Подставной хост в тестах проверяет тем же."""
     if not argv or any(type(arg) is not str or "\0" in arg for arg in argv):
         raise ValueError("команда — непустой список строк")
@@ -211,7 +221,7 @@ def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence
         if head not in programs:
             raise ValueError(f"программы {head!r} нет в перечне core/os/programs.py")
         return head
-    if os.path.normpath(head) != head or not any(head.startswith(folder) for folder in scripts):
+    if os.path.normpath(head) != head or not (head in helpers or any(head.startswith(folder) for folder in scripts)):
         raise ValueError(f"скрипт {head!r} не из каталогов поставки")
     return os.path.basename(head)
 

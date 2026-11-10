@@ -88,7 +88,6 @@ class _Pi:
             return _P(0, b"")
         fake = types.SimpleNamespace(
             run=run, TimeoutExpired=subprocess.TimeoutExpired, SubprocessError=subprocess.SubprocessError)
-        monkeypatch.setattr(gwguard, "subprocess", fake)
         monkeypatch.setattr(systemd, "subprocess", fake)    # systemctl юнита обвязки — через infra/systemd
         self.db = Database(str(root / "pi.db")); self.db.init_schema()
         s = GatewayServices(self.db)

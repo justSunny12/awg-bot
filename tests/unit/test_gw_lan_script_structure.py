@@ -241,12 +241,16 @@ def test_the_agent_waits_longer_than_the_script_waits_for_the_lock(script):
     assert timeout > int(m.group(1)), f"агент ждёт {timeout} с, скрипт — {m.group(1)} с"
 
 
-def test_the_busy_answer_reaches_the_agent_as_a_refusal(monkeypatch, tmp_path):
+def test_the_busy_answer_reaches_the_agent_as_a_refusal(monkeypatch, tmp_path, core_inproc):
+    """Помощник запускает core: его код 75 и строка доходят до агента отказом
+    с теми же словами."""
+    from awgbot.core.os.programs import LAN_DOMAIN
     from awgbot.infra import gwguard
     stub = tmp_path / "awg-lan-domain.sh"
     stub.write_text("#!/bin/sh\necho 'обновление списков ещё идёт' >&2\nexit 75\n", encoding="utf-8")
     stub.chmod(0o755)
     monkeypatch.setattr(gwguard, "LAN_DOMAIN_SCRIPT", str(stub))
+    core_inproc.lan.real(LAN_DOMAIN, stub)
     assert gwguard.run_lan_domain("ru", ["shop.ru"]) == (False, "обновление списков ещё идёт")
 
 

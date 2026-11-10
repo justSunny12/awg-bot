@@ -42,6 +42,8 @@ from awgbot.core.link.ops import Link
 from awgbot.core.job import api as job_api
 from awgbot.core.job.ops import JobReads
 from awgbot.core.os.jobs import Jobs
+from awgbot.core.lan import api as lan_api
+from awgbot.core.lan.ops import Lan
 from awgbot.core.zone import api as zone_api
 from awgbot.core.zone.ops import Zone
 from awgbot.proto.dispatch import Dispatcher
@@ -102,6 +104,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
                 state=state if state is not None else desired.root.parent)
     zone.sweep()
     out.add("zone", zone_api.Api, zone, clients={"zone.store_mount": agent_open, "zone.take": agent_open})
+    out.add("lan", lan_api.Api, Lan(host, jobs))              # помощники локальной сети шлюза: списки, свои домены, записи соседей
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 

@@ -24,6 +24,32 @@ NAME_RE: Final = re.compile(r"[A-Za-z0-9 _-]{1,63}")
 HOST_RE: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
 
+_D: Final = BROWSE_DOMAIN.replace(".", r"\.")
+# Построчный белый список файла записей — те же шаблоны, что в помощнике
+# awg-lan-services.sh (routing-gw-setup.sh): последний рубеж на шлюзе против
+# server=/address=/conf-file= из канала. Им проверяют текст и агент (до просьбы
+# к core), и core (до записи файла), помощник — своим grep; тест сверяет наборы.
+LINE_RES: Final = tuple(re.compile(p) for p in (
+    r"^#.*$",
+    r"^local=/" + _D + r"/$",
+    r"^ptr-record=l?b\._dns-sd\._udp\.([0-9]{1,3}\.){4}in-addr\.arpa," + _D + r"$",
+    r"^ptr-record=l?b\._dns-sd\._udp\." + _D + r"," + _D + r"$",
+    r"^ptr-record=_services\._dns-sd\._udp\." + _D + r",_smb\._tcp\." + _D + r"$",
+    r'^ptr-record=_smb\._tcp\.' + _D + r',"[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'"$',
+    r'^srv-host="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",[A-Za-z0-9-]{1,63}\.' + _D + r',[0-9]{1,5}$',
+    r'^txt-record="[A-Za-z0-9 _-]{1,63}\._smb\._tcp\.' + _D + r'",""$',
+    r"^host-record=[A-Za-z0-9-]{1,63}\." + _D + r",[0-9]{1,3}(\.[0-9]{1,3}){3}$",
+))
+
+
+def lines_ok(text: str) -> bool:
+    """Каждая непустая строка файла записей совпадает с одним из `LINE_RES`."""
+    for line in (text or "").splitlines():
+        if line and not any(p.fullmatch(line) for p in LINE_RES):
+            return False
+    return True
+
+
 def reverse_zone(net: str) -> str:
     """Обратная зона подсети получателя, по которой Mac ищет домены обзора
     (RFC 6763 §11): адрес сети с обнулённой частью хоста, четыре октета

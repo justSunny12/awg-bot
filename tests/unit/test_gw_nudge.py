@@ -13,16 +13,13 @@
 """
 from __future__ import annotations
 
-import builtins
 import datetime
 import errno
 import json
 
 import pytest
 
-from awgbot.domain import gateway as gw_mod
 from awgbot.domain.gateway import GatewayServices
-from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from awgbot.util import timeutil
 from tests.unit.test_gwownlists import _canon, _Host
@@ -46,19 +43,21 @@ class _Clock:
 
 
 class _Disk:
-    """Диск шлюза: `full` — запись файла `path()` падает ENOSPC, прочее
-    (БД, состояние) пишется как обычно."""
+    """Диск шлюза: `full` — служба хоста не может записать входной файл
+    помощника (ENOSPC; фасад отдаёт это `OSError`), прочее (БД, состояние)
+    пишется как обычно. `target` — подставной шлюз (`_Host`) или получатель
+    записей (`_Peer`)."""
 
-    def __init__(self, monkeypatch, path):
-        self.full = False
-        real_open = builtins.open
+    def __init__(self, target):
+        self._target = target
 
-        def fake_open(p, mode="r", *a, **k):
-            if self.full and str(p) == path() and "w" in mode:
-                raise OSError(errno.ENOSPC, "No space left on device", str(p))
-            return real_open(p, mode, *a, **k)
-        monkeypatch.setattr(gw_mod.ownlists, "open", fake_open, raising=False)
-        monkeypatch.setattr(gw_mod.peersvc, "open", fake_open, raising=False)
+    @property
+    def full(self) -> bool:
+        return self._target.write_error is not None
+
+    @full.setter
+    def full(self, value: bool) -> None:
+        self._target.write_error = OSError(errno.ENOSPC, "No space left on device") if value else None
 @pytest.fixture()
 def clock(monkeypatch):
     return _Clock(monkeypatch)
@@ -207,7 +206,7 @@ def test_a_full_disk_on_the_canon_leads_to_one_nudge_and_a_fix_clears_it(agent, 
     снова; после починки канон применён — просьб больше нет. Записи SMB этим
     не задеты."""
     host = _Host(tmp_path, monkeypatch)
-    disk = _Disk(monkeypatch, lambda: gwguard.OWN_LISTS_NEW)
+    disk = _Disk(host)
     disk.full = True
     res = agent.apply_own_lists(_canon({"a.com": "vpn"}))
     assert res["ok"] is False and res["error"] == FULL, res
@@ -228,7 +227,7 @@ def test_a_refused_services_file_leads_to_a_nudge_and_a_success_clears_it(agent,
     снята. Свои списки этим не задеты."""
     peer = _Peer(tmp_path, monkeypatch)
     peer.helper.write_text("#!/bin/sh\n", encoding="utf-8")
-    disk = _Disk(monkeypatch, lambda: gwguard.PEER_SERVICES_NEW)
+    disk = _Disk(peer)
     disk.full = True
     res = agent.apply_peer_services(H_NAS, [NAS])
     assert res["ok"] is False and res["error"].endswith("нет места на диске"), res

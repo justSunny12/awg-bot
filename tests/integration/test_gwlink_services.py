@@ -374,7 +374,9 @@ class _Host:
         monkeypatch.setattr(gwguard, "avahi_browse", lambda timeout=15: self.browse)
         monkeypatch.setattr(gwguard, "LAN_SERVICES_SCRIPT", str(helper))
         monkeypatch.setattr(gwguard, "PEER_SERVICES_CONF", str(self.conf))
-        monkeypatch.setattr(gwguard, "PEER_SERVICES_NEW", str(tmp_path / "lib" / "peer-services.conf.new"))
+        from awgbot.core.os.programs import LAN_SERVICES
+        from awgbot.infra import coreclient
+        coreclient._caller.lan.real(LAN_SERVICES, helper)      # помощник запускает core в том же процессе
 
     def restarts(self) -> int:
         return self.log.read_text().count("systemctl restart dnsmasq")
@@ -608,20 +610,20 @@ class _Clock:
         monkeypatch.setattr(timeutil, "now", lambda: self.base + datetime.timedelta(seconds=self.shift))
 
 
-def _full_disk(monkeypatch, path) -> dict:
-    """Запись файла path() на шлюзе падает ENOSPC, пока state["full"]."""
-    import builtins
+def _full_disk(monkeypatch, name: str) -> dict:
+    """Запись входного файла помощника `name` на шлюзе (его кладёт core) падает
+    ENOSPC, пока state["full"]; прочее пишется как обычно."""
     import errno
-    from awgbot.domain import gateway as gw_mod
+    from awgbot.infra import coreclient
+    host = coreclient._caller.host                # хост core в том же процессе (фикстура core_inproc)
     state = {"full": True}
-    real_open = builtins.open
+    real_write = host.write
 
-    def fake_open(p, mode="r", *a, **k):
-        if state["full"] and str(p) == path() and "w" in mode:
-            raise OSError(errno.ENOSPC, "No space left on device", str(p))
-        return real_open(p, mode, *a, **k)
-    monkeypatch.setattr(gw_mod.ownlists, "open", fake_open, raising=False)
-    monkeypatch.setattr(gw_mod.peersvc, "open", fake_open, raising=False)
+    def fake_write(path, data, *, mode=0o600):
+        if state["full"] and path.endswith("/" + name):
+            raise OSError(errno.ENOSPC, "No space left on device", path)
+        return real_write(path, data, mode=mode)
+    monkeypatch.setattr(host, "write", fake_write)
     return state
 
 
@@ -647,7 +649,7 @@ async def test_records_refused_for_a_full_disk_reach_dnsmasq_after_the_fix(pair,
     _x_known(s)
     host, agent, client = real_agent({"LAN_MODE": "1", "LAN_SUBNETS": Y_NETS, "PEER_LAN_NETS": X_PEER,
                                       "LINK_CHANNEL": "1"})
-    disk = _full_disk(monkeypatch, lambda: gwguard.PEER_SERVICES_NEW)
+    disk = _full_disk(monkeypatch, "peer-services.conf.new")
     await _up(pair, client, 2)
     assert await _until(lambda: acks, timeout=5), "на peer_svc агент не ответил"
     assert acks[0]["ok"] is False and acks[0]["error"] == (

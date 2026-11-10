@@ -113,13 +113,11 @@ class PeerServicesMixin:
             if not gwservices.lines_ok(text):
                 return self._svc_store(digest, [], False, "не пройдена проверка строк")
             try:
-                os.makedirs(os.path.dirname(gwguard.PEER_SERVICES_NEW), mode=0o700, exist_ok=True)
-                with open(gwguard.PEER_SERVICES_NEW, "w", encoding="utf-8") as f:
-                    f.write(text)
+                # файл записей кладёт служба хоста из этого текста; не записался — OSError
+                ok, tail = gwguard.run_lan_services(text)
             except OSError as e:
                 return self._svc_store(digest, [], False,
                                        f"{WRITE_ERROR}: {gwguard.os_error_text(e)}")
-            ok, tail = gwguard.run_lan_services(gwguard.PEER_SERVICES_NEW)
         return self._svc_store(digest, clean_items, ok,
                                "" if ok else (tail or "скрипт записей SMB отказал без объяснений"))
 
