@@ -1,10 +1,11 @@
-"""api.py — договор модуля link: обвязка шлюза скриптом поставки под core."""
+"""api.py — договор модуля link: обвязка шлюза и линки стороны сервера (слот, пара) скриптами поставки под core."""
 from __future__ import annotations
 
 from typing import Annotated, Protocol
 
 from awgbot.core.job.model import Started
-from awgbot.core.link.model import ENV_LINES, RSV_ARG, Conf, EnvLine, RsvMode, Script, Transfer
+from awgbot.core.link.model import (ENV_LINES, RSV_ARG, Conf, EnvLine, PairMode, PairScript, RsvMode, Script, SlotEnvLine,
+                                    SlotMode, Transfer)
 from awgbot.core.unit.model import UNIT_LINES, UnitEnvLine
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port
@@ -68,3 +69,25 @@ class Api(Protocol):
     @read
     def gw_rsv_transfer(self) -> Transfer:
         """Счётчики линка к резерву (`awg show awgrsv transfer`, ключей в выводе нет)."""
+
+    @act(time="script")
+    def slot_run(self, mode: SlotMode, env: Annotated[tuple[SlotEnvLine, ...], Max(ENV_LINES)]) -> Script:
+        """Режим скрипта линка слота до шлюза (`routing-link-setup.sh --<mode>`)
+        на сервере. `env` — параметры слота окружением: только ключи из перечня
+        скрипта (`LINK_IF`, `LINK_PORT`, `LINK_CIDR`, `ENDPOINT_HOST`,
+        `LINK_KEEPALIVE`, `PEER_LAN_NETS`, `JOIN_ID`, `JOIN_PREV`, `LINK_I1`),
+        значение — по форме своего ключа; иное — `invalid`. Окружение агента
+        скрипту не наследуется. Идёт такой же прогон дольше 5 с — `busy`.
+        Отказ скрипта — `ok=False` с выводом (строка «ОШИБКА: …»), срок (110 с)
+        — `ok=False` со словами о сроке; `how` — итог `rekey: …` / `join: …`."""
+
+    @act(time="script")
+    def pair_run(self, mode: PairMode, env: Annotated[tuple[EnvLine, ...], Max(ENV_LINES)]) -> PairScript:
+        """Режим скрипта линка пары серверов (`reserve-pair-setup.sh --<mode>`).
+        `env` — только ключи из перечня скрипта (`PAIR_IF`, `PAIR_CIDR`,
+        `PAIR_PORT`, `PAIR_ID`, `PAIR_PRIV`, `PAIR_PEER_PUB`, `PAIR_PSK`,
+        `PAIR_ENDPOINT`, обфускация `JC`…`H4`), значение — по форме ключа (ключи
+        — вида WireGuard); иное — `invalid`. Ключи идут скрипту окружением, не
+        аргументами. Сроки и отказы — как у `slot_run`. `values` — что режимы
+        `stage` и `rekey-stage` создали для второй стороны (открытые ключи,
+        закрытый ключ и PSK второй стороны, обфускация); в `out` ключей нет."""

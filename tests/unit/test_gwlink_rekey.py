@@ -581,18 +581,18 @@ def test_removing_the_slot_removes_the_staged_keys(services, slot, vps, monkeypa
     assert "--rekey-drop" in vps.modes and vps.extra_files() == set(), vps.extra_files()
 
 
-def test_the_link_script_failure_reason_is_its_error_line(services, monkeypatch):
-    """Причина отказа скрипта линка — его строка «ОШИБКА…» из stdout, а не
-    хвост stderr с шумом команд: она уходит в уведомление и карточку."""
-    import subprocess
-    out = "── Стадия\n  ОШИБКА: порт 51821 занят\n  подробности ниже\n".encode()
-    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(
-        a, 1, stdout=out, stderr=b"awg: noise\n"))
+def test_the_link_script_failure_reason_is_its_error_line(services, core_inproc):
+    """Причина отказа скрипта линка — его строка «ОШИБКА…» из вывода, а не
+    хвост с шумом команд: она уходит в уведомление и карточку. Скрипт
+    запускает служба хоста (подставной хост отвечает за него)."""
+    from awgbot.core.os.host import Done
+    from tests.corekit import SCRIPTS
+    script = (SCRIPTS + "routing-link-setup.sh",)
+    core_inproc.host.on(script, Done(1, "── Стадия\n  ОШИБКА: порт 51821 занят\n  подробности ниже\n", "awg: noise\n"))
     with pytest.raises(ServiceError) as e:
         services._run_link_script("--rekey-stage", {})
     assert str(e.value).endswith("ОШИБКА: порт 51821 занят"), str(e.value)
-    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess(
-        a, 1, stdout=b"--- \n", stderr=b"awg: command not found\n"))
+    core_inproc.host.on(script, Done(1, "--- \n", "awg: command not found\n"))
     with pytest.raises(ServiceError, match="awg: command not found"):
         services._run_link_script("--rekey-stage", {})
 

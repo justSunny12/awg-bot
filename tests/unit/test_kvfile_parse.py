@@ -104,12 +104,18 @@ def test_gateway_lists_status(tmp_path, monkeypatch):
     assert gwguard.lists_status() == {}
 
 
-def test_pair_link_script_output(monkeypatch):
+def test_pair_link_script_output(core_inproc):
+    """Вывод скрипта линка пары разбирает служба хоста: агенту идут только
+    значения по её перечню и форме (ключи, обфускация), остальные строки —
+    комментарии, предупреждения, чужие ключи — нет."""
+    from awgbot.core.os.host import Done
     from awgbot.domain.services.reserve import invite
-    monkeypatch.setattr(invite.subprocess, "run",
-                        lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout=OUT.encode(), stderr=b""))
-    me = types.SimpleNamespace(_pair_script=lambda: "/nonexistent/reserve-pair-setup.sh")
-    assert invite.ReserveInviteMixin._run_pair_script(me, "--status") == WANT
+    from tests.corekit import SCRIPTS
+    key = "DUMMYPUB".ljust(43, "A") + "="
+    core_inproc.host.on((SCRIPTS + "reserve-pair-setup.sh", "--stage"),
+                        Done(0, OUT + f"PAIR_VPS_PUB={key}\nJC=1\nJC=5\n# H1=7\nВНИМАНИЕ: старый S1=3\nstage: ok\n", ""))
+    me = types.SimpleNamespace()
+    assert invite.ReserveInviteMixin._run_pair_script(me, "--stage") == {"PAIR_VPS_PUB": key, "JC": "5"}
 
 
 def test_the_gateway_kit_lock(tmp_path):

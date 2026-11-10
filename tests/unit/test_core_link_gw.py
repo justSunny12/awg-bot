@@ -766,7 +766,8 @@ def test_operation_kinds_and_time_classes():
     действия по умолчанию), прогон с apt идёт дольше любого класса."""
     ops = ops_of(link_api.Api, "link")
     assert set(ops) == {"gw_link_apply", "gw_uplink_begin", "gw_uplink_end", "gw_join", "gw_join_finish",
-                        "gw_rsv_up", "gw_rsv", "gw_rsv_transfer"}
+                        "gw_rsv_up", "gw_rsv", "gw_rsv_transfer",
+                        "slot_run", "pair_run"}             # линки стороны сервера — test_core_link_server.py
     acts = {n: f for n, f in ops.items() if n not in ("gw_rsv_transfer", "gw_join_finish")}   # счётчики — чтение
     assert {kind_of(f) for f in acts.values()} == {"act"}
     assert {time_ms(f) for f in acts.values()} == {timeouts.CLASS_MS["script"]}

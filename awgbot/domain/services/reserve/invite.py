@@ -19,15 +19,13 @@ invite.py — часть пакета reserve (см. __init__): приглаше
 """
 from __future__ import annotations
 
-import os
 import secrets
-import subprocess
 import threading
 
 from awgbot.common import config, settings
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain.services.types import ServiceError, ServiceErrorHtml
-from awgbot.util import kvfile, pairtoken, timeutil
+from awgbot.util import pairtoken, timeutil
 
 from ..gateway_link.common import log
 from .state import _LOCK
@@ -61,24 +59,17 @@ class ReserveInviteMixin:
 
     # ── скрипт линка пары ───────────────────────────────────────────────────
 
-    @staticmethod
-    def _pair_script() -> str:
-        return str(config.BASE_DIR / "install" / "reserve-pair-setup.sh")
-
     def _run_pair_script(self, mode: str, env: dict | None = None) -> dict:
-        """Запустить скрипт линка пары; строки `key=value` из stdout — словарём.
-        Отказ — ServiceError с причиной из строки «ОШИБКА: …»."""
+        """Режим скрипта линка пары (`install/reserve-pair-setup.sh`) — у службы
+        хоста: ключи и параметры окружением по её перечню. Ответ — значения,
+        которые режим создал для второй стороны (ключи, PSK, обфускация),
+        словарём. Отказ скрипта (причина — его строка «ОШИБКА: …»), срок,
+        отказ службы — ServiceError словами."""
+        from awgbot.infra import linkscripts
         try:
-            proc = subprocess.run(["sh", self._pair_script(), mode], capture_output=True, timeout=120,
-                                  env={**os.environ, **(env or {})})
-        except subprocess.TimeoutExpired:
-            raise ServiceError(f"скрипт линка пары ({mode}) не уложился в 120 с")
-        out = proc.stdout.decode(errors="replace")
-        if proc.returncode != 0:
-            why = next((ln.strip() for ln in reversed(out.splitlines()) if ln.strip().startswith("ОШИБКА")), "")
-            raise ServiceError(f"скрипт линка пары ({mode}) не отработал: "
-                               + (why or proc.stderr.decode(errors="replace").strip())[-200:])
-        return kvfile.parse(out)
+            return linkscripts.pair(mode, env)
+        except linkscripts.LinkScriptError as e:
+            raise ServiceError(str(e)) from None
 
     def _pair_env(self) -> dict:
         inv = self.rsv_get("rsv_invite")

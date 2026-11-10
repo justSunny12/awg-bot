@@ -36,6 +36,8 @@ from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.ops import Units
 from awgbot.core.link import api as link_api
 from awgbot.core.link.gw import GwLink
+from awgbot.core.link.pair import Pair
+from awgbot.core.link.slot import Slot
 from awgbot.core.os import applylock
 from awgbot.core.os.applylock import ApplyLock
 from awgbot.core.link.ops import Link
@@ -98,7 +100,9 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     gw_link = GwLink(host, units, lock, scripts=scripts, jobs=jobs,
                      state=state if state is not None else desired.root.parent)
     gw_link.sweep()                                           # временные конфиги прежнего процесса — прочь
-    out.add("link", link_api.Api, Link(gw_link))
+    # линки стороны сервера (слот до шлюза, пара резерва): скрипты поставки с каталогом конфигов core
+    out.add("link", link_api.Api, Link(gw_link, Slot(host, scripts=scripts, conf_dir=awg_dir),
+                                       Pair(host, scripts=scripts, conf_dir=awg_dir)))
     agent_open = frozenset({"agent", "open"})
     out.add("job", job_api.Api, JobReads(jobs), clients={"job.wait": agent_open})
     # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону (гостя запускает сам `--take`)

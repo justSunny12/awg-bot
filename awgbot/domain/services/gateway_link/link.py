@@ -17,22 +17,15 @@ _LINK_IF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")     # имя инте�
 class LinkScriptMixin:
     """Скрипт линка и сборка файла конфигурации шлюза."""
     # ── скрипт линка ─────────────────────────────────────────────────────────
-    def _link_script(self) -> str:
-        return str(config.BASE_DIR / "install" / "routing-link-setup.sh")
-
     def _run_link_script(self, mode: str, env: dict | None = None) -> None:
-        import subprocess
+        """Режим скрипта линка слота (`install/routing-link-setup.sh`) — у службы
+        хоста: параметры слота окружением по её перечню, окружение бота скрипту
+        не достаётся. Отказ скрипта, срок, отказ службы — ServiceError словами."""
+        from awgbot.infra import linkscripts
         try:
-            proc = subprocess.run(["sh", self._link_script(), mode], capture_output=True,
-                                  timeout=120, env={**os.environ, **(env or {})})
-        except subprocess.TimeoutExpired:
-            raise ServiceError(f"скрипт линка ({mode}) не уложился в 120 с")
-        if proc.returncode != 0:
-            # причину скрипт пишет в stdout строкой «ОШИБКА: …» (say), в stderr — сбои команд
-            out = proc.stdout.decode(errors="replace")
-            why = next((ln.strip() for ln in reversed(out.splitlines()) if ln.strip().startswith("ОШИБКА")), "")
-            raise ServiceError(f"скрипт линка ({mode}) не отработал: "
-                               + (why or proc.stderr.decode(errors="replace").strip())[-200:])
+            linkscripts.slot(mode, env)
+        except linkscripts.LinkScriptError as e:
+            raise ServiceError(str(e)) from None
 
     _LEGACY_LINK_UNIT = "/etc/systemd/system/awg-link.service"
     _LINK_UNIT_TEMPLATE = "/etc/systemd/system/awg-link@.service"

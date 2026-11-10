@@ -311,11 +311,25 @@ class _RealScript:
                  f'  pubkey) read k; "{py}" -c "import sys,base64;from nacl.public import PrivateKey;'
                  'print(base64.b64encode(bytes(PrivateKey(base64.b64decode(sys.argv[1])).public_key)).decode())" "$k" ;;\n'
                  'esac\n')
-        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}")
-        monkeypatch.setenv("CONF_DIR", str(self.awg))
-        monkeypatch.setenv("GW_CONF_OUT", str(self.root / "gw-awglink.conf"))
-        monkeypatch.setenv("_APP_YAML", str(tmp_path / "нет.yaml"))
-        monkeypatch.setenv("CLIENT_SUBNET", "10.8.1.0/24")
+        # скрипт запускает служба хоста: запуск подставного хоста уходит настоящему скрипту с тем
+        # окружением, что она назвала, а пути ВПС и подставные команды — каталога теста
+        import subprocess
+        from pathlib import Path
+        from awgbot.core.os.host import Done
+        from awgbot.infra import coreclient
+        from tests.conftest import SH
+        from tests.corekit import SCRIPTS
+        script = Path(__file__).resolve().parents[2] / "install" / "routing-link-setup.sh"
+        box = {"PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}", "CONF_DIR": str(self.awg),
+               "GW_CONF_OUT": str(self.root / "gw-awglink.conf"), "_APP_YAML": str(tmp_path / "нет.yaml"),
+               "CLIENT_SUBNET": "10.8.1.0/24"}
+        core = coreclient.caller()                        # core того же процесса (фикстура core_inproc)
+
+        def run(argv, stdin):
+            r = subprocess.run([SH, str(script), *argv[1:]], capture_output=True, text=True, timeout=60,
+                               env={**core.host.events[-1].env, **box})
+            return Done(r.returncode, r.stdout, r.stderr)
+        core.host.on((SCRIPTS + "routing-link-setup.sh",), run)
         monkeypatch.setattr(config, "AWG_DIR", str(self.awg))
         real_open = open
 
