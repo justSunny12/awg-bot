@@ -208,7 +208,9 @@ _CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/domain/selfupdate/core.py", "
 _CTL_CORE = {"awgbot/core/route/lists.py": frozenset({"restart"}),
              "awgbot/core/dns/records.py": frozenset({"restart"}),
              "awgbot/core/fw/host/guard.py": frozenset({"enable"}),
-             "awgbot/core/unit/ops.py": frozenset({"restart", "daemon-reload"})}
+             "awgbot/core/unit/ops.py": frozenset({"restart", "daemon-reload"}),
+             # смена порта sshd: перечитка юнитов и перезапуск sshd или его сокета — её же шаги и откат
+             "awgbot/core/host/sshd.py": frozenset({"restart", "daemon-reload"})}
 
 
 def test_no_module_runs_systemctl_restart_enable_disable_or_reload_itself():

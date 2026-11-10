@@ -271,4 +271,4 @@ def test_ops_of_protocol_takes_only_marked_methods():
     from awgbot.core.iface import api as iface_api
     assert set(ops_of(iface_api.Api, "iface")) == {"names", "show", "handshake", "params", "conf_peers", "allowed", "addrs", "live_addrs",
                                                      "addrs_all", "peer_put", "peer_del", "peer_allowed_live",
-                                                     "peer_endpoint_live", "addr_put", "addr_del", "restart"}
+                                                     "peer_endpoint_live", "addr_put", "addr_del", "restart", "postup_drop"}
