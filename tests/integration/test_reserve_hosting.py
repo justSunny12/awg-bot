@@ -27,9 +27,11 @@ import types
 import pytest
 
 from awgbot.common import settings
+from awgbot.core.os.host import Done
 from awgbot.domain.services.reserve import compat, inbound, openproc
 from awgbot.infra import nftguard, rsvzone
-from awgbot.util import netns, timeutil
+from awgbot.proto.errors import ApiError
+from awgbot.util import timeutil
 from awgbot.util.rsvpkg import seal
 
 from tests.integration import _reserve_common as rc
@@ -838,29 +840,41 @@ def test_the_in_tick_without_a_pair_does_nothing(services, rsv):
 
 # ── учёт трафика клона ──────────────────────────────────────────────────────
 
-def _dump(transfer: str) -> str:
-    """Счётчики клона в виде `awg show <if> dump` (их читает учёт трафика клона с
-    4.2.0, чтобы пропускать пиры-зонды кворума): строка интерфейса и по пиру
-    `pub psk endpoint allowed_ips hs rx tx keepalive`; на входе — прежний вид
-    `pub rx tx` построчно."""
-    out = "PRIV\tPUB\t45877\toff\n"
-    for i, line in enumerate(transfer.splitlines()):
-        pub, rx, tx = line.split("\t")
-        out += f"{pub}\t(none)\t203.0.113.5:1\t10.8.1.{i + 2}/32\t1800000000\t{rx}\t{tx}\t25\n"
-    return out
+def _dump(transfer: str) -> list[tuple]:
+    """Пиры клона для подставного пространства зоны (`ZoneNet.put`): на входе —
+    прежний вид `pub rx tx` построчно, каждому пиру — свой адрес пользователя."""
+    return [(pub, f"10.8.1.{i + 2}/32", int(rx), int(tx))
+            for i, (pub, rx, tx) in enumerate(line.split("\t") for line in transfer.splitlines())]
+
+
+class _Counters:
+    """Счётчики клона в зоне: их читает служба хоста (`zone.iface_show`) у
+    подставного пространства зоны. `out` — пиры клона, `code` — код программы
+    `awg`, `error` — отказ хоста на запуск, `calls` — сколько раз спросили."""
+
+    def __init__(self, net, iface):
+        self.net, self.iface = net.clones(iface), iface
+
+    @property
+    def calls(self):
+        return len(self.net.asked)
+
+    def _set(self, name, value):
+        if name == "out":
+            self.net.put(self.iface, *value)
+        elif name == "code":
+            self.net.fail = Done(int(value), "", "Unable to access interface: No such device") if value else None
+        else:
+            self.net.fail = value
+
+    out = property(fset=lambda self, v: self._set("out", v))
+    code = property(fset=lambda self, v: self._set("code", v))
+    error = property(fset=lambda self, v: self._set("error", v))
 
 
 @pytest.fixture()
-def counters(host, monkeypatch):
-    box = types.SimpleNamespace(out="", code=0, error=None, calls=0)
-
-    def run_in(path, argv, timeout=10, input_data=None, check=False):
-        box.calls += 1
-        if box.error:
-            raise box.error
-        return subprocess.CompletedProcess(argv, box.code, box.out.encode(), b"")
-    monkeypatch.setattr(netns, "run_in", run_in)
-    host.counters = box
+def counters(host, core_inproc):
+    host.counters = _Counters(core_inproc.zonenet, host.zone.iface)
     return host
 
 
@@ -892,8 +906,11 @@ def test_no_counters_are_read_when_nothing_is_hosted(counters):
     assert counters.counters.calls == 0 and not counters.svc.rsv_get("rsv_traffic")
 
 
-@pytest.mark.parametrize("fail", ["code", "oserror", "timeout", "noiface"])
+@pytest.mark.parametrize("fail", ["code", "oserror", "timeout", "noiface", "host_service", "guest"])
 def test_unreadable_counters_change_nothing(counters, fail, monkeypatch):
+    """Счётчик не прочитан (программа отказала, её нет, срок, клона нет в
+    состоянии, служба хоста не ответила, гостевой экземпляр) — «не узнать»:
+    накопитель не тронут, нулём отказ не становится."""
     svc = counters.svc
     _serving(counters)
     counters.counters.out = _dump("pubA\t100\t200\n")
@@ -902,13 +919,26 @@ def test_unreadable_counters_change_nothing(counters, fail, monkeypatch):
     if fail == "code":
         counters.counters.code = 1
     elif fail == "oserror":
-        counters.counters.error = OSError("нет nsenter")
+        counters.counters.error = ApiError("unavailable", {"cmd": "ip"})
     elif fail == "timeout":
-        counters.counters.error = subprocess.TimeoutExpired("awg", 10)
+        counters.counters.error = ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""})
+    elif fail == "host_service":
+        from awgbot.infra import coreclient
+        from awgbot.proto.errors import RemoteError
+
+        def absent():
+            raise RemoteError("unavailable", {"why": "absent"}, via="core")
+        monkeypatch.setattr(coreclient, "zone", absent)
+    elif fail == "guest":
+        from awgbot.common import config
+        monkeypatch.setattr(config, "GUEST", True)
     else:
         monkeypatch.setattr(rsvzone, "state", lambda *a: {"phase": "serving"})
+    asked = counters.counters.calls
     svc.reserve_traffic_in_tick()
     assert svc.rsv_get("rsv_traffic") == before
+    if fail in ("noiface", "host_service", "guest"):
+        assert counters.counters.calls == asked, "до программы дело дойти не должно"
 
 
 def test_a_new_month_archives_the_previous_one(counters):

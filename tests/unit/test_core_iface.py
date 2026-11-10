@@ -17,7 +17,7 @@ import pytest
 
 from awgbot.common import timeouts
 from awgbot.core.iface import api as iface_api
-from awgbot.core.iface import dump
+from awgbot.core.os import awgdump as dump
 from awgbot.core.iface.model import PeerState
 from awgbot.core.iface.ops import READ_S
 from awgbot.core.os.host import Done

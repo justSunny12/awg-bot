@@ -8,8 +8,8 @@
 
 Окружение процесса открытия — `Box` из test_rsvopen (скрипт зоны и DNS
 подменены); где важно, что кладёт core, — настоящий `rsvzone.take` поверх
-core прежнего процесса (`core_inproc`, подставной хост); счётчики — подменой
-netns.run_in.
+core прежнего процесса (`core_inproc`, подставной хост); счётчики — у него же,
+в подставном пространстве зоны (`ZoneNet`).
 
 Цена ошибки: второго конфига нет в хранилище — скрипт не поднимет клон, и
 устройства, уже переведённые на новый интерфейс, без VPN всё время переезда;
@@ -20,16 +20,16 @@ netns.run_in.
 """
 from __future__ import annotations
 
-import subprocess
 import types
 
 import pytest
 import yaml
 
 from awgbot.common import config
+from awgbot.core.os.host import Done
 from awgbot.core.zone import ops as Z
 from awgbot.infra import rsvzone
-from awgbot.util import netns
+from awgbot.proto.errors import ApiError
 from awgbot.util.rsvpkg import seal, vpn as pkgvpn
 from tests.integration.test_rsvopen import LIVE, TOKEN, Box, _b64
 from tests.unit.test_rsvzone import IFACE, ZONE_SCRIPT, take, zone_runs
@@ -173,49 +173,77 @@ def test_take_without_extra_clears_the_variable(core_inproc, monkeypatch):
 # ── счётчики трафика гостя ──────────────────────────────────────────────────
 
 @pytest.fixture()
-def counters(services, monkeypatch):
-    box = types.SimpleNamespace(out={}, code={}, error=None, asked=[], state={})
+def counters(services, monkeypatch, core_inproc):
+    """Состояние зоны глазами агента (`rsvzone.state`) и службы хоста (файл
+    состояния у подставного хоста) — одно; клоны с пирами — в подставном
+    пространстве зоны, счётчики читает служба хоста."""
+    net = core_inproc.zonenet
+    box = types.SimpleNamespace(svc=services, net=net, state={})
     monkeypatch.setattr(rsvzone, "state", lambda *a: dict(box.state))
 
-    def run_in(path, argv, timeout=10, input_data=None, check=False):
-        iface = argv[2]
-        box.asked.append(iface)
-        if box.error:
-            raise box.error
-        return subprocess.CompletedProcess(argv, box.code.get(iface, 0), box.out.get(iface, "").encode(), b"")
-    monkeypatch.setattr(netns, "run_in", run_in)
-    box.svc = services
+    def zone(state, **peers):
+        box.state = state
+        net.clones(*str(state.get("ifaces") or state.get("iface") or "").split())
+        for iface, rows in peers.items():
+            net.put(iface, *rows)
+    box.zone = zone
     return box
 
 
 def test_the_counters_are_the_sum_over_all_clones(counters):
-    counters.state = {"phase": "serving", "iface": "awg0", "ifaces": "awg0 awg1"}
-    counters.out = {"awg0": "pubA\t100\t200\npubB\t50\t60\n", "awg1": "pubC\t7\t8\n"}
+    counters.zone({"phase": "serving", "iface": "awg0", "ifaces": "awg0 awg1"},
+                  awg0=[("pubA", "10.8.1.2/32", 100, 200), ("pubB", "10.8.1.3/32", 50, 60)],
+                  awg1=[("pubC", "10.8.2.2/32", 7, 8)])
     assert counters.svc._clone_counters() == (157, 268), "трафик второго клона не учтён"
-    assert counters.asked == ["awg0", "awg1"]
+    assert counters.net.asked == ["awg0", "awg1"]
 
 
 def test_an_old_state_with_one_clone_reads_only_it(counters):
-    counters.state = {"phase": "serving", "iface": "awg0"}
-    counters.out = {"awg0": "pubA\t100\t200\n"}
-    assert counters.svc._clone_counters() == (100, 200) and counters.asked == ["awg0"]
+    counters.zone({"phase": "serving", "iface": "awg0"}, awg0=[("pubA", "10.8.1.2/32", 100, 200)])
+    assert counters.svc._clone_counters() == (100, 200) and counters.net.asked == ["awg0"]
 
 
-@pytest.mark.parametrize("fail", ["code", "oserror", "timeout"])
-def test_one_unreadable_clone_gives_no_counters_rather_than_a_half(counters, fail):
+@pytest.mark.parametrize("fail", ["code", "oserror", "timeout", "host_service", "state_apart"])
+def test_one_unreadable_clone_gives_no_counters_rather_than_a_half(counters, fail, monkeypatch):
     """Половина суммы в накопителе — следующий полный замер посчитался бы
-    приростом и удвоил трафик первого клона."""
-    counters.state = {"phase": "serving", "iface": "awg0", "ifaces": "awg0 awg1"}
-    counters.out = {"awg0": "pubA\t100\t200\n", "awg1": "pubC\t7\t8\n"}
+    приростом и удвоил трафик первого клона. Не прочитан — «не узнать», а не
+    ноль: и когда программа отказала, и когда служба хоста не ответила, и
+    когда она клона в зоне не знает (состояние у неё уже другое)."""
+    counters.zone({"phase": "serving", "iface": "awg0", "ifaces": "awg0 awg1"},
+                  awg0=[("pubA", "10.8.1.2/32", 100, 200)], awg1=[("pubC", "10.8.2.2/32", 7, 8)])
     if fail == "code":
-        counters.code = {"awg1": 1}
+        counters.net.drop("awg1")                              # второго клона в зоне нет: `awg` — код 1
     elif fail == "oserror":
-        counters.error = OSError("нет nsenter")
+        counters.net.fail = ApiError("unavailable", {"cmd": "ip"})
+    elif fail == "timeout":
+        counters.net.fail = ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""})
+    elif fail == "host_service":
+        from awgbot.infra import coreclient
+        from awgbot.proto.errors import RemoteError
+
+        def busy():
+            raise RemoteError("busy", {"why": "executor"}, via="core")
+        monkeypatch.setattr(coreclient, "zone", busy)
     else:
-        counters.error = subprocess.TimeoutExpired("awg", 10)
+        counters.net.clones("awg0")                            # у службы хоста в состоянии зоны второго клона нет
     assert counters.svc._clone_counters() == (None, None)
 
 
-def test_without_clones_nothing_is_asked(counters):
-    counters.state = {"phase": "serving"}
-    assert counters.svc._clone_counters() == (None, None) and counters.asked == []
+def test_a_program_that_answers_nonsense_is_not_a_zero(counters):
+    """Код 1 с пустым выводом (клон ещё не поднят) — не «0 байт»."""
+    counters.zone({"phase": "taking", "iface": "awg0"})
+    counters.net.fail = Done(1, "", "")
+    assert counters.svc._clone_counters() == (None, None)
+
+
+def test_without_clones_nothing_is_asked(counters, core_inproc):
+    counters.zone({"phase": "serving"})
+    assert counters.svc._clone_counters() == (None, None) and counters.net.asked == []
+    assert "zone.iface_show" not in core_inproc.calls
+
+
+def test_the_guest_instance_does_not_ask_the_host_service(counters, core_inproc, monkeypatch):
+    counters.zone({"phase": "serving", "iface": "awg0"}, awg0=[("pubA", "10.8.1.2/32", 100, 200)])
+    monkeypatch.setattr(config, "GUEST", True)
+    assert counters.svc._clone_counters() == (None, None)
+    assert "zone.iface_show" not in core_inproc.calls and counters.net.asked == []

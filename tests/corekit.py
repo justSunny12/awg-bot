@@ -22,7 +22,8 @@
 `DnsKernel` — таблица перехвата DNS и её
 генератор, `LanmapKernel` — таблица адресов в туннеле, `HostFacts` — сборка
 резолвера, юниты и пинг для самопроверки транзита, `AcctKernel` — таблица учёта РФ-трафика, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
-программы `awg` и `awg-quick`), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), `SshdHost` — sshd хоста (конфиги, `ss`, `sshd`, `systemctl`), и `LocalCore` — core в том же процессе для
+программы `awg` и `awg-quick`), `ZoneNet` — пространство гостевой зоны резерва (счётчики
+интерфейсов внутри, снятие стороны линка), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), `SshdHost` — sshd хоста (конфиги, `ss`, `sshd`, `systemctl`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
 """
@@ -1746,6 +1747,91 @@ class SshdHost:
         return Done(0, json.dumps(self.omv[argv[-1]]) + "\n", "")
 
 
+class ZoneNet:
+    """Пространство гостевой зоны резерва за подставным хостом: интерфейсы AWG
+    внутри него и состояние зоны файлом хоста.
+
+    - `ip netns exec <зона> awg show <имя> dump` печатает строку интерфейса и
+      пиров из `peers[имя]`; интерфейса нет — код 1, как у настоящего;
+    - `ip -n <зона> link del <имя>` снимает интерфейс (нет его — код 1);
+      `ip -n <зона> link show dev <имя>` — код 0, если он есть;
+    - `fail` — ответ (`Done` или отказ хоста) на любой запуск в пространстве
+      вместо обычного; `stuck` — имена, которые `link del` не снимает (код 2).
+    `asked` — имена, чьи счётчики спросили; `deleted` — снятые, по порядку.
+
+        zone = ZoneNet(host).clones("awg0")
+        zone.put("awg0", ("pubA", "10.8.1.2/32", 100, 200))
+    """
+
+    def __init__(self, host):
+        from awgbot.core.zone import ops as Z
+        self.host = host
+        self.zone = Z.ZONE
+        self.state_path = f"{Z.STATE_DIR}/state.json"
+        self.peers: dict[str, list[tuple[str, str, int, int, int]]] = {}
+        self.fail = None
+        self.stuck: set[str] = set()
+        self.asked: list[str] = []
+        self.deleted: list[str] = []
+        host.on(("ip", "netns", "exec", self.zone, "awg", "show"), self._show)
+        host.on(("ip", "-n", self.zone, "link", "del"), self._del)
+        host.on(("ip", "-n", self.zone, "link", "show", "dev"), self._present)
+
+    def clones(self, *names):
+        """Клоны в состоянии зоны (`state.json` — его пишет скрипт зоны); без имён — файла нет."""
+        if names:
+            body = {"phase": "serving", "iface": names[0], "ifaces": " ".join(names)}
+            self.host.files[self.state_path] = File(json.dumps(body).encode("utf-8"), 0o644)
+        else:
+            self.host.files.pop(self.state_path, None)
+        return self
+
+    def put(self, iface, *peers):
+        """Интерфейс в зоне с пирами `(начало ключа, разрешённые адреса, принято,
+        отправлено[, рукопожатие])`; рукопожатие 0 — пир не подключался (краткая строка)."""
+        self.peers[iface] = [(wgkey(p[0]), p[1], int(p[2]), int(p[3]), int(p[4]) if len(p) > 4 else 1800000000)
+                             for p in peers]
+        return self
+
+    def drop(self, iface):
+        self.peers.pop(iface, None)
+        return self
+
+    def _failed(self, argv, stdin):
+        if isinstance(self.fail, BaseException):
+            raise self.fail
+        return self.fail
+
+    def _show(self, argv, stdin):
+        iface = argv[6]
+        self.asked.append(iface)
+        if self.fail is not None:
+            return self._failed(argv, stdin)
+        if iface not in self.peers:
+            return Done(1, "", "Unable to access interface: No such device")
+        lines = ["\t".join(["(hidden)", "(hidden)", "51820", "off"])]
+        for pub, allowed, rx, tx, hs in self.peers[iface]:
+            if hs:
+                lines.append("\t".join([pub, "(none)", "203.0.113.5:1", allowed, str(hs), str(rx), str(tx), "25"]))
+            else:
+                lines.append("\t".join([pub, "(none)", "(none)", allowed, "off"]))
+        return Done(0, "\n".join(lines) + "\n", "")
+
+    def _del(self, argv, stdin):
+        iface = argv[5]
+        if self.fail is not None:
+            return self._failed(argv, stdin)
+        if iface in self.stuck:
+            return Done(2, "", "RTNETLINK answers: Device or resource busy")
+        if self.peers.pop(iface, None) is None:
+            return Done(1, "", f'Cannot find device "{iface}"')
+        self.deleted.append(iface)
+        return Done(0, "", "")
+
+    def _present(self, argv, stdin):
+        return Done(0 if argv[6] in self.peers else 1, "", "")
+
+
 def wgkey(tag: str) -> str:
     """Заглушка открытого ключа по форме WireGuard (43 знака base64 и «=») с
     узнаваемым началом `tag`: core не отдаёт пиров с ключом не по форме, а по
@@ -1802,7 +1888,8 @@ class LocalCore:
     (`HostFacts`: резолвер, его юнит, пинг), таблицей учёта РФ-трафика `acct`
     (`AcctKernel`; из коробки её нет), помощниками локальной сети шлюза `lan`
     (`LanHelpers`; из коробки их на диске нет — `lan.put()`), развёртыванием обвязки
-    и скриптами резолверов `setup` (`SetupScripts`); клиент класса `agent`,
+    и скриптами резолверов `setup` (`SetupScripts`), пространством зоны резерва `zonenet`
+    (`ZoneNet`: клоны и стороны линков слотов); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
 
     Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
@@ -1824,6 +1911,7 @@ class LocalCore:
         self.dns = DnsKernel(self.host)            # таблица перехвата DNS: из коробки нет ни её, ни обвязки
         self.facts = HostFacts(self.host)          # резолвер со сборкой nftset и его юнит, пинг без ответов
         self.setup = SetupScripts(self.host, dns=self.dns, facts=self.facts)   # развёртывание обвязки, скрипты резолверов
+        self.zonenet = ZoneNet(self.host)          # пространство зоны резерва: из коробки в нём ни клонов, ни линков
         self.calls = []
         self._root = root
         self._awg = None

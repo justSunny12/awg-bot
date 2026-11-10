@@ -8,8 +8,6 @@ traffic.py — часть пакета reserve (см. __init__): итоги тр
 """
 from __future__ import annotations
 
-import subprocess
-
 from awgbot.util import monthacc, timeutil
 
 from ..gateway_link.common import log
@@ -56,8 +54,12 @@ class ReserveTrafficMixin:
             self._traffic_put("in", acc)
 
     def _clone_counters(self) -> tuple[int | None, int | None]:
-        from awgbot.infra import rsvzone
-        from awgbot.util import netns
+        """Сумма счётчиков пользователей по всем клонам зоны (их читает служба
+        хоста внутри пространства зоны). `(None, None)` — не узнать: клонов нет,
+        служба хоста отказала или не ответила, хотя бы один клон не прочитан.
+        «Не прочитан» нулём не становится: половина суммы в накопителе — и
+        следующий полный замер посчитался бы приростом."""
+        from awgbot.infra import rsvzone, rsvzonenet
         st = rsvzone.state()
         ifaces = str(st.get("ifaces") or st.get("iface") or "").split()
         if not ifaces:
@@ -66,22 +68,17 @@ class ReserveTrafficMixin:
         rx = tx = 0
         for iface in ifaces:                                  # все клоны (окно переезда профилей — два)
             try:
-                proc = netns.run_in(netns.path_of(rsvzone.ZONE), ["awg", "show", iface, "dump"], timeout=10)
-            except (OSError, subprocess.SubprocessError) as e:
-                log.info("резерв: счётчики клона не прочитаны: %s", e)
+                peers = rsvzonenet.peers(iface)
+            except rsvzone.ZoneError as e:
+                # программа ответила отказом (клон ещё не поднят или уже снят) — молча, как прежде
+                # ненулевой код; не дозвались, срок, чужое имя — строка в журнал
+                if not (e.code == "failed" and e.why != "timeout"):
+                    log.info("резерв: счётчики клона не прочитаны: %s", e)
                 return None, None
-            if proc.returncode != 0:
-                return None, None
-            # дамп: pub psk endpoint allowed_ips hs rx tx …; пиры-зонды кворума (адрес из блока) — не трафик
-            # пользователей; строка интерфейса (первая) и пиры без рукопожатия (короткий формат) — мимо
-            for line in proc.stdout.decode(errors="replace").splitlines():
-                f = line.split("\t")
-                if len(f) >= 7 and f[4].isdigit() and f[5].isdigit() and f[6].isdigit():
-                    if probenet.is_probe(f[3].split(",")[0]):
-                        continue
-                    rx += int(f[5])
-                    tx += int(f[6])
-                elif len(f) == 3 and f[1].isdigit() and f[2].isdigit():
-                    rx += int(f[1])                           # формат `transfer` (pub rx tx) — без разбора зондов
-                    tx += int(f[2])
+            for p in peers:
+                # пиры-зонды кворума (адрес из блока) — не трафик пользователей; пир без рукопожатия несёт нули
+                if p.allowed and probenet.is_probe(p.allowed[0]):
+                    continue
+                rx += int(p.rx)
+                tx += int(p.tx)
         return rx, tx

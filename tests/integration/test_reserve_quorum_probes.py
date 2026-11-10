@@ -472,34 +472,24 @@ def test_the_quorum_keys_are_reserve_keys():
 
 # ── счётчики клона ───────────────────────────────────────────────────────────
 
-def test_clone_counters_do_not_count_probe_peers(quo, monkeypatch):
-    import types
+def test_clone_counters_do_not_count_probe_peers(quo, monkeypatch, core_inproc):
+    """Счётчики клонов читает служба хоста в пространстве зоны (`zone.iface_show`);
+    пиры-зонды кворума (адрес из блока) — не трафик пользователей."""
     from awgbot.infra import rsvzone
-    from awgbot.util import netns
     monkeypatch.setattr(rsvzone, "state", lambda *a, **k: {"ifaces": "awg0 awg1"})
-    dumps = {
-        "awg0": "PRIV\tPUB\t43125\toff\n"
-                "U1\t(none)\t203.0.113.5:1\t10.8.1.2/32\t1800000000\t1000\t2000\t25\n"
-                "Q4\t(none)\t198.51.100.7:1\t169.254.88.4/32\t1800000000\t500000\t600000\toff\n"
-                "U2\t(none)\t(none)\t10.8.1.3/32\t0\t0\t0\toff\n",
-        "awg1": "PRIV\tPUB\t43126\toff\n"
-                "U3\t(none)\t203.0.113.6:1\t10.8.2.2/32\t1800000000\t30\t40\toff\n"
-                "Q5\t(none)\t203.0.113.7:1\t169.254.88.5/32\t1800000000\t7\t9\toff\n",
-    }
-
-    def run_in(path, argv, timeout=10):
-        assert argv[:2] == ["awg", "show"] and argv[3] == "dump", argv
-        return types.SimpleNamespace(returncode=0, stdout=dumps[argv[2]].encode())
-    monkeypatch.setattr(netns, "run_in", run_in)
+    net = core_inproc.zonenet.clones("awg0", "awg1")
+    net.put("awg0", ("U1", "10.8.1.2/32", 1000, 2000), ("Q4", "169.254.88.4/32", 500000, 600000),
+            ("U2", "10.8.1.3/32", 0, 0, 0))
+    net.put("awg1", ("U3", "10.8.2.2/32", 30, 40), ("Q5", "169.254.88.5/32", 7, 9))
     assert quo._clone_counters() == (1030, 2040), "трафик зондов посчитан трафиком пользователей клона"
+    assert [c[4:] for c in core_inproc.host.commands()] == [("awg", "show", "awg0", "dump"), ("awg", "show", "awg1", "dump")]
 
 
-def test_clone_counters_give_nothing_when_awg_fails(quo, monkeypatch):
-    import types
+def test_clone_counters_give_nothing_when_awg_fails(quo, monkeypatch, core_inproc):
+    from awgbot.core.os.host import Done
     from awgbot.infra import rsvzone
-    from awgbot.util import netns
     monkeypatch.setattr(rsvzone, "state", lambda *a, **k: {"ifaces": "awg0"})
-    monkeypatch.setattr(netns, "run_in", lambda path, argv, timeout=10: types.SimpleNamespace(returncode=1, stdout=b""))
+    core_inproc.zonenet.clones("awg0").fail = Done(1, "", "")
     assert quo._clone_counters() == (None, None)
     monkeypatch.setattr(rsvzone, "state", lambda *a, **k: {})
     assert quo._clone_counters() == (None, None)

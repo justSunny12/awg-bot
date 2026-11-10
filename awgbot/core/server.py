@@ -93,7 +93,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     route = Route(host, desired, state if state is not None else desired.root.parent, lists=names,
                   provision=Provision(host, jobs, scripts))   # развёртывание обвязки — заданием
     dns = Dns(host, scripts, Records(host, desired), DnsSetup(host, jobs, scripts))
-    out.add("iface", iface_api.Api, Iface(host, awg_dir))
+    out.add("iface", iface_api.Api, Iface(host, awg_dir, jobs=jobs, scripts=scripts))
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)

@@ -205,15 +205,51 @@ def test_partial_config_write_during_promotion_is_reported(services, mig,
     assert any("app.yaml" in r.message for r in caplog.records)
 
 
-def test_retire_interface_lowers_and_disables(monkeypatch):
-    """Старый интерфейс гасится и снимается с автозагрузки — иначе он поднимется
-    после ребута пустым и будет держать порт."""
-    import subprocess
+def test_retire_interface_lowers_and_disables(core_inproc):
+    """Старый интерфейс гасится и снимается с автозагрузки (оба шага — у службы
+    хоста, одной операцией) — иначе он поднимется после ребута пустым и будет
+    держать порт. Конфиг остаётся."""
     from awgbot.domain.migration import MigrationMixin
-    seen: list = []
-    monkeypatch.setattr(subprocess, "run",
-                        lambda argv, **kw: seen.append(list(argv)) or
-                        subprocess.CompletedProcess(argv, 0, b"", b""))
+    awg = core_inproc.awg().put("awg0", "[Interface]\nAddress = 10.8.1.1/24\n")
     MigrationMixin._retire_interface("awg0")
-    assert seen == [["awg-quick", "down", "awg0"],
-                    ["systemctl", "disable", "awg-quick@awg0"]]
+    assert core_inproc.host.commands() == [("awg-quick", "down", awg.path("awg0")),
+                                           ("systemctl", "disable", "awg-quick@awg0")]
+    assert "awg0" not in awg.kernel and awg.path("awg0") in core_inproc.host.files
+
+
+@pytest.mark.parametrize("step", ["down", "disable", "no_conf", "guest", "host_service"])
+def test_a_retire_that_fails_is_a_journal_line_and_the_finale_goes_on(core_inproc, monkeypatch, caplog, step):
+    """Отказ любого шага — предупреждение в журнал, исключения нет: финал
+    переезда уже переписал app.yaml и обязан дойти до конца. Не опустился —
+    с автозагрузки всё равно снят."""
+    from awgbot.common import config
+    from awgbot.core.os.host import Done
+    from awgbot.domain.migration import MigrationMixin
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    awg = core_inproc.awg()
+    if step != "no_conf":
+        awg.put("awg0", "[Interface]\nAddress = 10.8.1.1/24\n")
+    if step == "down":
+        core_inproc.host.on(("awg-quick", "down"), Done(1, "", "awg-quick: PostDown failed\n"))
+        core_inproc.host.on(("ip", "link", "show", "dev", "awg0"), Done(0, "7: awg0: <UP>\n", ""))
+    elif step == "disable":
+        core_inproc.host.on(("systemctl", "disable"), Done(1, "", "Failed to disable unit\n"))
+    elif step == "guest":
+        monkeypatch.setattr(config, "GUEST", True)
+    elif step == "host_service":
+        def absent():
+            raise RemoteError("unavailable", {"why": "absent"}, via="core")
+        monkeypatch.setattr(coreclient, "iface", absent)
+    with caplog.at_level("WARNING"):
+        MigrationMixin._retire_interface("awg0")
+    (line,) = [r.getMessage() for r in caplog.records if "promote:" in r.getMessage()]
+    assert "интерфейс awg0 не погашен" in line, line
+    want = {"down": "awg-quick: awg-quick: PostDown failed", "disable": "systemctl: Failed to disable unit",
+            "no_conf": "invalid", "guest": "гостевой экземпляр", "host_service": "повтори позже"}[step]
+    assert want in line, line
+    cmds = core_inproc.host.commands()
+    if step == "down":
+        assert cmds[-1] == ("systemctl", "disable", "awg-quick@awg0"), "не опустился — с автозагрузки не снят"
+    if step in ("no_conf", "guest", "host_service"):
+        assert cmds == [], "до программ дело дойти не должно"

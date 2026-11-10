@@ -13,8 +13,8 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.job.model import Started
-from awgbot.core.zone.model import (ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, Clone, KvLine, Probe, QuoEnv, Relay, Script,
-                                    Tool, ZoneNets)
+from awgbot.core.zone.model import (ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, Clone, KvLine, PeerState, Probe, QuoEnv, Relay,
+                                    Script, Tool, ZoneNets)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfAddr4, IfName, Max, Min, Port
 
@@ -28,6 +28,21 @@ class Api(Protocol):
     @read(time="apply")
     def status(self, nets: ZoneNets) -> Annotated[tuple[KvLine, ...], Max(KV)]:
         """`--status` скрипта зоны строками «ключ=значение»."""
+
+    @read
+    def iface_show(self, iface: IfName) -> tuple[PeerState, ...]:
+        """Пиры интерфейса в пространстве зоны со слов ядра: рукопожатия и
+        счётчики (как `iface.show`, но внутри зоны; пространство — константа
+        core). `iface` — сторона линка слота (`awglink`, `awglink2`…) или клон
+        из состояния зоны; иное имя — `invalid`. Интерфейса или пространства
+        нет, программа отказала — `failed` без ключей: «не прочитан» — не «пиров нет»."""
+
+    @act
+    def link_del(self, iface: IfName) -> bool:
+        """Снять сторону линка слота в пространстве зоны (`ip link del`); конфиг
+        стороны в каталоге линков убирает агент. Имя — только по форме линка
+        слота, иначе `invalid`. `false` — интерфейса (или самой зоны) нет:
+        снимать нечего; интерфейс есть, а не снялся — `failed`."""
 
     @act(time="script")
     def shell(self, nets: ZoneNets, channel_port: Port) -> Script:

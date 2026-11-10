@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from awgbot.core.iface.model import Opt
+from awgbot.core.iface.model import Opt, PeerState
 from awgbot.core.link.model import Script
 from awgbot.proto.types import Addr4, IfAddr4, IfName, Max, Min, Net4, Port, WgKey
 
@@ -81,4 +81,4 @@ class KvLine:
 
 
 __all__ = ["PEERS", "EXTRAS", "ADDRS", "KV", "STORE_MB_MAX", "MEM_MB_MAX", "Tool", "Relay", "ZoneNets", "ClonePeer",
-           "Clone", "QuoEnv", "QuoRole", "Probe", "KvLine", "Script", "Opt"]
+           "Clone", "QuoEnv", "QuoRole", "Probe", "KvLine", "Script", "Opt", "PeerState"]

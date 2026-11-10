@@ -156,11 +156,10 @@ class ReserveZoneLinksMixin:
             os.unlink(os.path.join(links_dir(), f"{_link_name(slot)}.conf"))
         except OSError:
             pass
-        from awgbot.util import netns
-        from awgbot.infra import rsvzone
+        from awgbot.infra import rsvzone, rsvzonenet
         try:
-            netns.run_in(netns.path_of(rsvzone.ZONE), ["ip", "link", "del", _link_name(slot)], timeout=10)
-        except Exception as e:                                # noqa: BLE001
+            rsvzonenet.link_del(_link_name(slot))             # интерфейса в зоне нет — не отказ: снимать нечего
+        except rsvzone.ZoneError as e:
             log.info("резерв: сторона линка слота %s в зоне не снята: %s", slot, e)
 
     def reserve_zone_links_drop(self) -> None:
@@ -171,18 +170,13 @@ class ReserveZoneLinksMixin:
         self.rsv_put("rsv_guest_links", None)
 
     def reserve_zone_link_rx(self, slot: int) -> int | None:
-        """Счётчик rx стороны зоны слота — живость шлюза для резерва."""
-        from awgbot.util import netns
-        from awgbot.infra import rsvzone
+        """Счётчик rx стороны зоны слота — живость шлюза для резерва (читает
+        служба хоста внутри пространства зоны, сумма по пирам). `None` — не
+        узнать: стороны в зоне нет, служба хоста отказала или не ответила;
+        «не прочитан» — не «ноль» (ноль читался бы как тишина шлюза)."""
+        from awgbot.infra import rsvzone, rsvzonenet
         try:
-            proc = netns.run_in(netns.path_of(rsvzone.ZONE), ["awg", "show", _link_name(slot), "transfer"], timeout=5)
-        except Exception:                                     # noqa: BLE001
+            peers = rsvzonenet.peers(_link_name(slot))
+        except rsvzone.ZoneError:
             return None
-        if proc.returncode != 0:
-            return None
-        total = 0
-        for line in proc.stdout.decode(errors="replace").splitlines():
-            parts = line.split()
-            if len(parts) >= 2 and parts[1].isdigit():
-                total += int(parts[1])
-        return total
+        return sum(int(p.rx) for p in peers)

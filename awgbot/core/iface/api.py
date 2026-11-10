@@ -4,9 +4,10 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.iface.model import (ALLOWED_LIVE, LINE_VALUE, LINKS, ConfPeer, Endpoint, Handshake, LinkAddrs, Params, Peer,
-                                     PeerState, PostUpMarker)
+                                     PeerState, PostUpMarker, SubnetPrefix)
+from awgbot.core.job.model import Started
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import IfAddr4, IfName, Max, Net4, WgKey
+from awgbot.proto.types import IfAddr4, IfName, Max, Net4, Port, WgKey
 
 
 class Api(Protocol):
@@ -109,3 +110,27 @@ class Api(Protocol):
         трогаются (строка исполняется при подъёме, а что она поставила, снимает
         владелец тех правил). `false` — таких строк нет; интерфейса с таким
         конфигом нет — `invalid`."""
+
+    @act
+    def define(self, iface: IfName, subnet_prefix: SubnetPrefix, listen_port: Port | None) -> Started:
+        """Завести интерфейс сервера с нуля (второй — под переезд): скрипт
+        поставки `awg-server-init.sh` создаёт конфиг с ключами и обфускацией,
+        включает и поднимает `awg-quick@<интерфейс>` — заданием `ifdefine` (до
+        180 с; итог — `job.wait`, в выводе строки `ключ=значение` скрипта, среди
+        них `LISTEN_PORT`). `subnet_prefix` — первые три октета подсети (`10.8.2`:
+        сервер — `.1/24`); `listen_port` — порт приёма, нет — случайный, его
+        выберет скрипт. Каталог конфигов — константа core. Конфиг уже есть —
+        скрипт его не трогает, итог `exists`. Имя линка или слово программы,
+        префикс не по форме — `invalid`; идёт такое же задание — `busy`."""
+
+    @act
+    def retire(self, iface: IfName) -> bool:
+        """Погасить интерфейс сервера: вниз (`awg-quick down`) и с автозагрузки
+        (`systemctl disable awg-quick@<интерфейс>`), под замком интерфейса.
+        Конфиг остаётся на диске. `true` — интерфейс был в ядре и опущен,
+        `false` — в ядре его не было (с автозагрузки снят всё равно). Шаги
+        независимы: отказал один — второй всё равно исполняется, отказ операции
+        `failed` называет первый из отказавших. Интерфейса без конфига в
+        каталоге AWG — `invalid`; имя линка (слота, пары, к резерву) —
+        `invalid`: их снимают свои операции. Основной ли это интерфейс сервера,
+        core не знает — это решает агент."""

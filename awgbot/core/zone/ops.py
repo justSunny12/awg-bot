@@ -22,7 +22,8 @@ from awgbot.common import timeouts
 from awgbot.core.job.model import Started
 from awgbot.core.os.host import Host, tail
 from awgbot.core.os.jobs import Jobs
-from awgbot.core.zone.model import Clone, KvLine, Probe, QuoEnv, Script, Tool, ZoneNets
+from awgbot.core.zone import net
+from awgbot.core.zone.model import Clone, KvLine, PeerState, Probe, QuoEnv, Script, Tool, ZoneNets
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfAddr4, IfName, Port
 
@@ -151,7 +152,13 @@ class Zone:
         except ApiError:
             return False
 
+    def iface_show(self, iface: IfName) -> tuple[PeerState, ...]:
+        return net.iface_show(self._host, ZONE, f"{STATE_DIR}/state.json", iface)
+
     # ── действия ─────────────────────────────────────────────────────────────
+    def link_del(self, iface: IfName) -> bool:
+        return net.link_del(self._host, ZONE, iface)
+
     def shell(self, nets: ZoneNets, channel_port: Port) -> Script:
         return self._run(["--shell"], {**self._env(nets), "GUEST_CHANNEL_PORT": str(int(channel_port))}, SCRIPT_S)
 

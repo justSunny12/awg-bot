@@ -17,6 +17,7 @@ Endpoint = Annotated[str, Max(ENDPOINT)] # адрес второй сторон�
 # от соседа меткой не становится — иначе той же командой снимались бы строки awg-quick самого сервера.
 POSTUP_MARKERS = frozenset({"AWGBOT_SSH"})        # страж прежних ворот SSH (цепочка iptables с этим именем)
 PostUpMarker = Annotated[str, Max(32)]
+SubnetPrefix = Annotated[str, Max(11)]   # первые три октета подсети интерфейса, `10.8.2`; форму проверяет core
 
 
 @dataclass(frozen=True)

@@ -19,10 +19,13 @@ import threading
 from typing import Any, Final
 
 from awgbot.common import timeouts
-from awgbot.core.iface import conf, dump
+from awgbot.core.iface import conf, life
 from awgbot.core.iface.model import LINKS, OPT_VALUE, POSTUP_MARKERS, ConfPeer, Handshake, LinkAddrs, Opt, Params, Peer, PeerState
+from awgbot.core.job.model import Started
+from awgbot.core.os import awgdump as dump
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, tail
+from awgbot.core.os.jobs import Jobs
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey
 
@@ -45,9 +48,13 @@ _ANY: Final = frozenset(range(256))               # код возврата ра
 
 
 class Iface:
-    def __init__(self, host: Host, awg_dir: str = AWG_DIR) -> None:
+    def __init__(self, host: Host, awg_dir: str = AWG_DIR, *, jobs: Jobs | None = None,
+                 scripts: str | None = None) -> None:
+        """`jobs` и `scripts` (каталог скриптов поставки) нужны одной операции —
+        `define`; без них она отказывает `unavailable`."""
         self._host: Final = host
         self._dir: Final = awg_dir.rstrip("/")
+        self._life: Final = life.Life(host, self._dir, jobs=jobs, scripts=scripts)
         self._locks: dict[str, Gate] = {}
         self._guard: Final = threading.Lock()
 
@@ -210,6 +217,14 @@ class Iface:
                 self._rewrite(iface, text, new)
                 log.info("интерфейс %s: строки PostUp прежней обвязки (%s) сняты из конфига", iface, marker)
             return dropped
+
+    # ── рождение и уход интерфейса сервера (`life.py`) ───────────────────────
+    def define(self, iface: IfName, subnet_prefix: str, listen_port: Port | None) -> Started:
+        return self._life.define(iface, subnet_prefix, listen_port)
+
+    def retire(self, iface: IfName) -> bool:
+        life.server_name(iface)                                  # до замка: имя линка замок не заводит
+        return self._life.retire(iface, self._lock(iface))
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _lock(self, iface: str) -> Gate:

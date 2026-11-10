@@ -317,17 +317,14 @@ class MigrationExitsMixin:
         """Опустить и снять с автозагрузки интерфейс, на котором не осталось
         пиров. Конфиг НЕ удаляем: он единственный след прежних параметров, и
         стоит копейки, а понадобиться может при разборе."""
-        import subprocess
-        from awgbot.infra import systemd
-        unit = f"awg-quick@{name}"
+        from awgbot.infra import ifacelife
+        # оба шага (вниз и с автозагрузки) делает служба хоста одной операцией и доводит оба,
+        # даже если первый не вышел; отказ — строка в журнал, финал переезда идёт дальше
         try:
-            subprocess.run(["awg-quick", "down", name], capture_output=True, timeout=30)
-        except (OSError, subprocess.SubprocessError) as e:
-            log.warning("promote: awg-quick down %s не выполнено: %s", name, e)
-        try:
-            systemd.disable(unit, timeout=30)
-        except (OSError, subprocess.SubprocessError) as e:
-            log.warning("promote: systemctl disable %s не выполнено: %s", unit, e)
+            ifacelife.retire(name)
+        except ifacelife.IfaceLifeError as e:
+            log.warning("promote: интерфейс %s не погашен (awg-quick down, systemctl disable awg-quick@%s): %s",
+                        name, name, e)
 
     def pop_promoted_iface(self) -> str:
         """Имя интерфейса, ставшего основным на финале переезда, — один раз.

@@ -2,9 +2,10 @@
 daemon_reload и живость гостя резерва через is_active.
 
 restart, enable, disable и daemon-reload отдают итог целиком (код и вывод):
-вызывающие — перезапуск dnsmasq списков, включение nftables, снятие
-интерфейса после переезда, перезапуск агента командой подключения —
-показывают человеку хвост stderr и держат свои прежние потолки (юнит обвязки
+вызывающие — перезапуск dnsmasq списков, включение nftables, перезапуск
+агента командой подключения — показывают человеку хвост stderr и держат свои
+прежние потолки (снятие интерфейса после переезда перешло к core:
+tests/unit/test_core_iface_life.py; юнит обвязки
 шлюза — перечитывание и реассерт — перешёл к core: tests/unit/test_core_unit.py; наличие юнита dnsmasq при
 развёртывании РФ-доступа спрашивает тоже core: tests/unit/test_core_route_provision.py). Сторож: прямых `systemctl restart|enable|
 disable|daemon-reload` вне infra/systemd больше нет (кроме перечисленных ниже).
@@ -158,13 +159,20 @@ def test_enabling_nftables_keeps_the_short_ceiling(tmp_path):
     assert runs[0].timeout <= 10, f"потолок включения nftables — {runs[0].timeout} с, а был 10 с"
 
 
-def test_retiring_an_interface_downs_it_and_takes_it_off_autostart(monkeypatch, caplog):
+def test_retiring_an_interface_downs_it_and_takes_it_off_autostart(core_inproc, caplog):
+    """Снятие интерфейса после переезда — у службы хоста (`iface.retire`): оба
+    шага с потолками; нет systemctl — строка журнала, а не исключение."""
+    from awgbot.core.iface import life
     from awgbot.domain.migration.exits import MigrationExitsMixin
-    seen = _host(monkeypatch, {("systemctl", "disable"): FileNotFoundError(2, "systemctl")})
+    awg = core_inproc.awg().put("awg1", "[Interface]\nAddress = 10.9.1.1/24\n")
+    core_inproc.host.on(("systemctl", "disable"), ApiError("unavailable", {"cmd": "systemctl"}))
     with caplog.at_level("WARNING"):
         MigrationExitsMixin._retire_interface("awg1")
-    assert seen == [(["awg-quick", "down", "awg1"], 30), (["systemctl", "disable", "awg-quick@awg1"], 30)]
-    assert "promote: systemctl disable awg-quick@awg1 не выполнено" in caplog.text
+    runs = [(e.argv, e.timeout) for e in core_inproc.host.events if e.kind == "run"]
+    assert runs == [(("awg-quick", "down", awg.path("awg1")), life.DOWN_S),
+                    (("systemctl", "disable", "awg-quick@awg1"), life.DISABLE_S)]
+    assert life.DOWN_S <= 30 and life.DISABLE_S <= 30, "потолки не длиннее прежних 30 с"
+    assert "promote: интерфейс awg1 не погашен" in caplog.text and "systemctl" in caplog.text
 
 
 def test_the_join_command_restarts_the_agent_with_its_ceiling(monkeypatch, tmp_path):
@@ -196,7 +204,9 @@ _CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/domain/selfupdate/core.py", "
 # Второе — закрепление таблицы файервола хоста: ровно `enable` (службы nftables) в её модуле
 # Третье — записи резолвера администратора: ровно `restart` его экземпляра в их модуле
 # Четвёртое — модуль юнитов core: перезапуск юнитов реестра и `daemon-reload` после правки строк юнита обвязки
-_CTL_CORE = {"awgbot/core/route/lists.py": frozenset({"restart"}),
+# Пятое — снятие интерфейса сервера после переезда: ровно `disable` (юнита `awg-quick@<интерфейс>`) в его модуле
+_CTL_CORE = {"awgbot/core/iface/life.py": frozenset({"disable"}),
+             "awgbot/core/route/lists.py": frozenset({"restart"}),
              "awgbot/core/dns/records.py": frozenset({"restart"}),
              "awgbot/core/fw/host/guard.py": frozenset({"enable"}),
              "awgbot/core/unit/ops.py": frozenset({"restart", "daemon-reload"}),

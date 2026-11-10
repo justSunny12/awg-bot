@@ -2,7 +2,6 @@
 второго интерфейса под переезд."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Optional
 
@@ -59,8 +58,8 @@ class MigrationStateMixin:
         """
         if hasattr(self, "reserve_refuse_if_away"):
             self.reserve_refuse_if_away()
-        import subprocess
         from awgbot.common import settings
+        from awgbot.infra import ifacelife
         reason = self.migration_blocked_reason()
         if reason:
             raise ServiceErrorMigration(reason.capitalize())
@@ -78,21 +77,18 @@ class MigrationStateMixin:
         if not new_prefix:
             raise ServiceErrorMigration("свободной подсети не нашлось")
 
-        env = {**os.environ, "AWG_IF": new_if, "SUBNET_PREFIX": new_prefix,
-               "AWG_QUICK_DIR": conf_dir}
-        if port is not None:
-            env["LISTEN_PORT"] = str(int(port))
-        script = str(config.BASE_DIR / "install" / "awg-server-init.sh")
+        # Скрипт установщика запускает служба хоста (заданием: модуль ядра и systemd — до 180 с):
+        # ей идут имя, подсеть и порт, каталог конфигов она знает сама, окружение бота скрипту
+        # не достаётся. Здесь — ожидание итога и прежние слова.
         try:
-            proc = subprocess.run(["bash", script], capture_output=True, timeout=180, env=env)
-        except (OSError, subprocess.SubprocessError) as e:
-            raise ServiceErrorMigration(f"второй интерфейс не поднят: {e}")
-        out = (proc.stdout + proc.stderr).decode(errors="replace").strip()
-        if proc.returncode != 0:
+            out = ifacelife.define(new_if, new_prefix, port)
+        except ifacelife.ScriptFailed as e:
             raise ServiceErrorMigration("второй интерфейс не поднят:\n"
-                                        + "\n".join(out.splitlines()[-5:]))
+                                        + "\n".join(str(e).splitlines()[-5:]))
+        except ifacelife.IfaceLifeError as e:
+            raise ServiceErrorMigration(f"второй интерфейс не поднят: {e}")
         got_port = ""
-        for line in proc.stdout.decode(errors="replace").splitlines():
+        for line in out.splitlines():
             if line.startswith("LISTEN_PORT="):
                 got_port = line.split("=", 1)[1].strip()
         try:

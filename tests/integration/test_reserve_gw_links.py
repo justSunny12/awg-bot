@@ -33,7 +33,7 @@ rsv = rc.rsv
 
 
 @pytest.fixture()
-def both(services, rsv, make_active_client, monkeypatch):
+def both(services, rsv, make_active_client, monkeypatch, core_inproc):
     """Пара записана; у «этого сервера» два шлюза с rsv1 и один прежний."""
     rc.pair_row(services)
     services.reserve_keys_init()
@@ -43,10 +43,11 @@ def both(services, rsv, make_active_client, monkeypatch):
         services.db.gateway_add(dev, "awglink" if slot == 1 else f"awglink{slot}", 443 + slot,
                                 f"10.99.99.{4 * (slot - 1)}/30", slot_id=slot)
         services.db.set_state(f"gwlink_caps_{slot}", caps)
-    shells, dels = [], []
+    shells = []
     monkeypatch.setattr(rsvzone, "shell", lambda: shells.append(1) or "")
-    monkeypatch.setattr(netns, "run_in", lambda path, argv, timeout=10: dels.append(argv))
-    services.shells, services.dels = shells, dels
+    # стороны линков в зоне снимает служба хоста (`zone.link_del`): подставное пространство зоны, в нём обе стороны
+    net = core_inproc.zonenet.put("awglink").put("awglink2")
+    services.shells, services.net = shells, net
     return services
 
 
@@ -127,7 +128,7 @@ def test_a_repeated_slots_keeps_keys_and_ports_and_a_dropped_slot_is_removed(bot
         "повтор slots сменил ключ, порт или адреса стороны зоны"
     both.reserve_slots_in([s for s in body["slots"] if s["slot"] == 1])
     assert not (_links_dir() / "awglink2.conf").exists(), "сторона снятого слота осталась"
-    assert ["ip", "link", "del", "awglink2"] in both.dels
+    assert both.net.deleted == ["awglink2"] and "awglink" in both.net.peers, "снята не та сторона"
     assert (_links_dir() / "awglink.conf").exists()
 
 
@@ -294,3 +295,77 @@ def test_link_keys_out_of_shape_from_the_other_side_are_skipped_with_a_log_line(
     assert "1" not in both.reserve_guest_links(), both.reserve_guest_links()
     assert any("ключи линка слота 1" in r.getMessage() and "не по форме" in r.getMessage() for r in caplog.records), \
         [r.getMessage() for r in caplog.records]
+
+
+# ── стороны линков в зоне у службы хоста: счётчик и снятие ───────────────────
+
+def test_the_zone_link_rx_is_the_sum_over_its_peers_read_inside_the_zone(both, core_inproc):
+    both.net.put("awglink2", ("GW", "0.0.0.0/0", 700, 900), ("X2", "10.0.0.2/32", 5, 6))
+    assert both.reserve_zone_link_rx(2) == 705
+    assert both.reserve_zone_link_rx(1) == 0, "сторона поднята, пиров с трафиком нет — честный ноль"
+    assert [c[6] for c in core_inproc.host.commands()] == ["awglink2", "awglink"]
+
+
+@pytest.mark.parametrize("fail", ["absent", "hang", "no_program", "host_service", "busy", "guest"])
+def test_a_zone_link_that_was_not_read_is_unknown_and_never_zero(both, core_inproc, monkeypatch, fail):
+    """По счётчику решается живость шлюза для резерва: ноль читается как
+    «шлюз молчит», `None` — «не узнать» (счёт не сбрасывается и не идёт)."""
+    from awgbot.common import config
+    from awgbot.core.os.host import Done
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import ApiError, RemoteError
+    both.net.put("awglink2", ("GW", "0.0.0.0/0", 700, 900))
+    if fail == "absent":
+        both.net.drop("awglink2")
+    elif fail == "hang":
+        both.net.fail = ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""})
+    elif fail == "no_program":
+        both.net.fail = Done(127, "", "awg: not found")
+    elif fail in ("host_service", "busy"):
+        def refuse():
+            raise RemoteError(*{"host_service": ("unavailable", {"why": "absent"}),
+                                "busy": ("busy", {"why": "executor"})}[fail], via="core")
+        monkeypatch.setattr(coreclient, "zone", refuse)
+    else:
+        monkeypatch.setattr(config, "GUEST", True)
+    assert both.reserve_zone_link_rx(2) is None
+    if fail in ("host_service", "busy", "guest"):
+        assert both.net.asked == [], "до программы дело дойти не должно"
+    if fail == "guest":
+        assert "zone.iface_show" not in core_inproc.calls
+
+
+def test_a_zone_side_that_is_already_gone_is_dropped_silently(both, caplog):
+    _exchange(both)
+    both.net.drop("awglink").drop("awglink2")
+    with caplog.at_level("INFO"):
+        both.reserve_zone_links_drop()
+    assert not both.reserve_guest_links() and both.net.deleted == []
+    assert "в зоне не снята" not in caplog.text, "«стороны нет» — не отказ: снимать нечего"
+
+
+@pytest.mark.parametrize("fail", ["stuck", "host_service", "guest"])
+def test_a_zone_side_that_was_not_removed_is_a_journal_line_and_the_drop_goes_on(both, core_inproc, monkeypatch, caplog,
+                                                                                 fail):
+    """Удаление пары не встаёт на стороне, которая не снялась: конфиги убраны,
+    запись о сторонах — тоже, в журнале — что осталось в зоне."""
+    from awgbot.common import config
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    _exchange(both)
+    if fail == "stuck":
+        both.net.stuck.update({"awglink", "awglink2"})
+    elif fail == "host_service":
+        def absent():
+            raise RemoteError("unavailable", {"why": "absent"}, via="core")
+        monkeypatch.setattr(coreclient, "zone", absent)
+    else:
+        monkeypatch.setattr(config, "GUEST", True)
+    with caplog.at_level("INFO"):
+        both.reserve_zone_links_drop()
+    assert not list(_links_dir().glob("awglink*.conf")) and not both.reserve_guest_links()
+    lines = [r.getMessage() for r in caplog.records if "в зоне не снята" in r.getMessage()]
+    assert len(lines) == 2 and "слота 1" in lines[0] and "слота 2" in lines[1], lines
+    assert both.net.deleted == []
+    if fail == "guest":
+        assert "zone.link_del" not in core_inproc.calls
