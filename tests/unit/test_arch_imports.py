@@ -240,7 +240,7 @@ def test_the_start_list_is_the_old_tree_with_the_stage_one_moves():
 # ── механика загрузки кода в новых частях ──────────────────────────────────
 
 LOADER_EXCEPTIONS = ROOT / "tests" / "fixtures" / "arch_loader_exceptions.txt"
-LOADER_EXCEPTIONS_PIN = ("ca98eb6c8d444ced76a4cef629e26c3e2976cb2a56fb394c985b1f09648d7b6f", 4)
+LOADER_EXCEPTIONS_PIN = ("a02a9d6613e68f26812b7c4d9d40971c8c34fa5e77dc4697759edb21be75a17e", 3)
 
 
 def _in_parts() -> list[Path]:

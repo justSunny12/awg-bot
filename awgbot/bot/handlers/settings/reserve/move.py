@@ -15,7 +15,6 @@ from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.texts.reserve import pult as pult_t, section as st_t
-from awgbot.common import config
 from awgbot.domain.services import ServiceError
 
 from .._router import router
@@ -33,9 +32,6 @@ async def _run(actions) -> None:
 
 @router.callback_query(RsvCB.filter(F.action == "move"))
 async def move_ask(cb: CallbackQuery, services, **_):
-    if config.GUEST:
-        await cb.answer()
-        return
     why = await call(services.reserve_move_check)
     if why:
         await cb.answer(ui.toast_cap(why), show_alert=True)

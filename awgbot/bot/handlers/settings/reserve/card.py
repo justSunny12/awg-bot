@@ -185,7 +185,11 @@ async def new_code(cb: CallbackQuery, services):
     await send_code(cb.bot, services, renewed_why="по кнопке «🔄 Сменить код»")
     await cb.answer("Ключ переезда и код сменены")
     keys = await call(services.reserve_keys)
-    await edit(cb, st_t.emergency_text(True, str(keys.get("code_shown_at") or "")), rkb.emergency(True))
+    peer = await call(services.reserve_peer) or {}
+    bot_user = str(peer.get("bot_username") or "").lstrip("@")
+    await edit(cb, st_t.emergency_text(True, str(keys.get("code_shown_at") or "")),
+               rkb.emergency(True, peer_bot_url=f"https://t.me/{bot_user}" if bot_user else "",
+                             peer_name=str(peer.get("name") or "")))
 
 
 @router.callback_query(RsvCB.filter(F.action == "unpair"))

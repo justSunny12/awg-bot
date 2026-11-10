@@ -17,6 +17,7 @@ from awgbot.bot.states import SshPort, GwSshAllow
 from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.domain.services import ServiceError
 from awgbot.infra.db import Database
+from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 ADMIN = cfg.ADMIN_ID
@@ -248,7 +249,7 @@ async def test_address_list_pages_and_removal_from_page_two_hits_the_right_entry
     # страница запомнена листанием — экран раздела рисует её
     paging.remember(ADMIN, "gwssh", 0, 1)
     cb, nav = _cb(fake_bot)
-    await gh.gw_section(cb, GwCB(action="ssh"), svc, FakeState())
+    await gh.gw_ssh_section(cb, svc, FakeState())
     markup = nav.sent[-1][2]
     assert len(markup.inline_keyboard) <= kbc.MAX_ROWS, len(markup.inline_keyboard)
     rm =[b for row in markup.inline_keyboard for b in row if b.text.startswith("➖")]
@@ -281,7 +282,7 @@ async def test_cancel_under_a_prompt_closes_the_dialog_and_returns_the_section(s
     await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port"), svc, st)
     assert await st.get_state() == SshPort.value.state
     cb2, nav2 = _cb(fake_bot)
-    await gh.gw_cancel_inline(cb2, CancelCB(kind="set_ssh", ref=0), svc, st)
+    await gs.cancel(cb2, CancelCB(kind="set_ssh", ref=0), svc, st)
     assert await st.get_state() is None, "ввод остался открытым"
 
 

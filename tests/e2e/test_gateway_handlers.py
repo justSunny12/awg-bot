@@ -13,6 +13,7 @@ from awgbot.bot.handlers import gateway as gh
 from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.infra.db import Database
 from awgbot.util import bundlecrypt as bc
+from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
 
 
@@ -58,7 +59,7 @@ async def test_restart_needs_confirmation(svc, fake_bot):
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
     _carrying(svc, True)
-    await gh.gw_confirm(cb, GwCB(action="restart"), svc)
+    await gs.press(cb, GwCB(action="restart"), svc)
     assert svc.restarted == 0
     kind, text, markup = msg.sent[-1]
     assert text == ("🔁 Перезапустить AWG?\nЛинк опустится и поднимется — РФ-доступ у всех "
@@ -67,7 +68,7 @@ async def test_restart_needs_confirmation(svc, fake_bot):
     assert [b.text for b in buttons] == ["⬅️ Отмена", "🔁 Перезапустить"]
     assert buttons[0].callback_data == GwCB(action="svc").pack(), "отказ увёл не в «Сервис»"
 
-    await gh.gw_execute(cb, GwCB(action="restart!"), svc)
+    await gs.press(cb, GwCB(action="restart!"), svc)
     assert svc.restarted == 1
     # итог — первой строкой раздела «🔧 Сервис», без отдельного сообщения
     edits = [t for kind, t, _ in msg.sent if kind == "edit_text"]

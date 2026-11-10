@@ -9,7 +9,7 @@ from awgbot.bot.bgtask import spawn
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
-from awgbot.bot.handlers.common import ask_tracked
+from awgbot.bot.handlers.common import ask_tracked, ask_next
 from awgbot.bot.notifier import send_announcement
 from awgbot.bot.states import Broadcast
 from .targets import router, _bc_selected
@@ -95,8 +95,7 @@ async def broadcast_receive(message: Message, state: FSMContext, services):
         if draft:
             await state.update_data(**draft)
         elif not message.photo:
-            await ask_tracked(message, services, texts.BROADCAST_EMPTY,
-                              reply_markup=kb.broadcast_cancel())
+            await ask_next(message, services, state, texts.BROADCAST_EMPTY, kb.broadcast_cancel())
             return
     # Превью: после картинки — с паузой (пачка альбома доезжает не одним
     # тиком), после голого текста — сразу, ему пачка не свойственна.

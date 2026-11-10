@@ -154,7 +154,7 @@ def _codes_seen(monkeypatch) -> list[str]:
 
 
 @pytest.mark.parametrize("role", ["client", "invited"])
-@pytest.mark.parametrize("payload", ["FAbCdEfGhIj-n", "CTEST0000001-n", "Fdev-7-n", "cl-5-n"])
+@pytest.mark.parametrize("payload", ["FAbCdEfGhIj-n", "CTEST0000001-n", "Fdev-7-n", "cl-5-n", "rf-n"])
 async def test_a_code_ending_in_the_mark_is_checked_whole(services, fake_bot, make_active_client, monkeypatch,
                                                           role, payload):
     """Параметр, который без «-n» не стал бы ссылкой на экран этой роли, — код:
@@ -171,7 +171,7 @@ async def test_a_code_ending_in_the_mark_is_checked_whole(services, fake_bot, ma
 
 
 @pytest.mark.parametrize("role", ["client", "invited"])
-@pytest.mark.parametrize("payload", ["dev-1-n", "sub-n", "rf-n", "list-gwnets-2", "list-drift-2-n", "list-snap-k3x9a2bq7d"])
+@pytest.mark.parametrize("payload", ["dev-1-n", "sub-n", "list-gwnets-2", "list-drift-2-n", "list-snap-k3x9a2bq7d"])
 async def test_screen_and_list_links_never_reach_the_code_check(services, fake_bot, make_active_client, monkeypatch,
                                                                 role, payload):
     """Ссылки на экраны с меткой и ссылки на списки — не коды: «уже есть

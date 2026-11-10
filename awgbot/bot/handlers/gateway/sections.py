@@ -8,7 +8,7 @@ from awgbot.bot import keyboards as kb
 from awgbot.common import config
 from awgbot.bot import texts
 from awgbot.bot.roles import GATEWAY
-from awgbot.bot.callbacks import CancelCB, GwCB
+from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers.common import call, edit_nav
 from .panel import router
 from awgbot.bot.handlers import gateway as pkg       # имена пакета — через него: их подменяют тесты
@@ -51,38 +51,9 @@ async def _shared(cb: CallbackQuery, callback_data: GwCB, services, state=None) 
     return True
 
 
-async def gw_settings(cb: CallbackQuery, services, state: FSMContext):
-    await pkg._shared(cb, GwCB(action="settings"), services, state)
-
-
-async def gw_section(cb: CallbackQuery, callback_data: GwCB, services, state: FSMContext):
-    if not await pkg._shared(cb, callback_data, services, state):
-        await pkg.gw_ssh_section(cb, services, state)
-
-
-async def gw_toggle(cb: CallbackQuery, callback_data: GwCB, services):
-    await pkg._shared(cb, callback_data, services)
-
-
-async def gw_edit(cb: CallbackQuery, callback_data: GwCB, services, state: FSMContext):
-    await pkg._shared(cb, callback_data, services, state)
-
-
-async def gw_cycle(cb: CallbackQuery, callback_data: GwCB, services):
-    await pkg._shared(cb, callback_data, services)
-
-
-async def gw_email_action(cb: CallbackQuery, callback_data: GwCB, services, state: FSMContext):
-    await pkg._shared(cb, callback_data, services, state)
-
-
-async def gw_bot_restart(cb: CallbackQuery, services):
-    await pkg._shared(cb, GwCB(action="botrestart!"), services)
-
-
-async def gw_cancel_inline(cb: CallbackQuery, callback_data: CancelCB, services, state: FSMContext):
-    from awgbot.bot.handlers.reply_commands import on_cancel_inline
-    await on_cancel_inline(cb, callback_data, state, services, role="admin")
+def _hooks():
+    from awgbot.bot import sections as secs
+    return secs.hooks_for(GATEWAY)
 
 
 @router.callback_query(GwCB.filter(F.action == "ssh"))

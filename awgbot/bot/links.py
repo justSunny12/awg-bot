@@ -68,11 +68,9 @@ def parse_admin(payload: str) -> tuple[str, int] | None:
 
 
 def parse_client(payload: str) -> tuple[str, int] | None:
-    """«sub», «rf», «dev-<id>» → (вид экрана, ref); иначе None (код)."""
+    """«sub», «dev-<id>» → (вид экрана, ref); иначе None (код)."""
     if payload == texts.SUB_PAYLOAD:
         return "sub", 0
-    if payload == texts.RF_PAYLOAD_CLIENT:
-        return "rf", 0
     head = texts.DEV_PAYLOAD + "-"
     if payload.startswith(head) and _ID.fullmatch(payload[len(head):]):
         return "dev", int(payload[len(head):])

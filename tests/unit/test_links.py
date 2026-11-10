@@ -34,7 +34,7 @@ def _payloads(text: str) -> list[str]:
 # ── mark_new ─────────────────────────────────────────────────────────────────
 
 SCREENS = ["cl-5", "dev-7", "gw-2", "traffic-3-t", "traffic-3", "traffic_local-4-t", "online", "expiring",
-           "unassigned", "upd", "traffic", "migration", "migration-3", "rsv", "extend-4", "sub", "rf",
+           "unassigned", "upd", "traffic", "migration", "migration-3", "rsv", "extend-4", "sub",
            "list-drift-2", "list-gwnets-2", "list-peernets", "list-snap-k3x9a2bq7d"]
 
 
@@ -104,7 +104,7 @@ def test_texts_without_links_pass_as_they_are(text):
 
 @pytest.mark.parametrize("payload, bare", [
     ("cl-5-n", "cl-5"), ("dev-7-n", "dev-7"), ("gw-2-n", "gw-2"), ("traffic-3-t-n", "traffic-3-t"),
-    ("online-n", "online"), ("sub-n", "sub"), ("rf-n", "rf"), ("list-drift-2-n", "list-drift-2"),
+    ("online-n", "online"), ("sub-n", "sub"), ("list-drift-2-n", "list-drift-2"),
 ])
 def test_strip_new_takes_the_mark_off_a_screen_link(payload, bare):
     assert links.strip_new(payload) == (bare, True)
@@ -141,7 +141,7 @@ def test_the_admin_grammar_is_what_it_was(payload, want):
 
 
 @pytest.mark.parametrize("payload, want", [
-    ("sub", ("sub", 0)), ("rf", ("rf", 0)), ("dev-7", ("dev", 7)),
+    ("sub", ("sub", 0)), ("dev-7", ("dev", 7)), ("rf", None),
     ("dev-x", None), ("cl-5", None), ("online", None), ("CTEST0000001", None), ("dev-7-t", None),
     ("dev-", None), ("dev12", None), ("sub-1", None), ("F1a2b3c4d5e6", None), ("", None),
 ])
@@ -186,10 +186,22 @@ def test_the_admin_parser_reads_marked_links_after_strip(payload, want):
     assert new and links.parse_admin(bare) == want, (bare, new)
 
 
-@pytest.mark.parametrize("payload, want", [("dev-7-n", ("dev", 7)), ("sub-n", ("sub", 0)), ("rf-n", ("rf", 0))])
+@pytest.mark.parametrize("payload, want", [("dev-7-n", ("dev", 7)), ("sub-n", ("sub", 0))])
 def test_the_client_parser_reads_marked_links_after_strip(payload, want):
     bare, new = links.strip_new(payload)
     assert new and links.parse_client(bare) == want, (bare, new)
+
+
+def test_the_retired_client_rf_link_is_not_a_screen_link_any_more():
+    """Ссылка пользователя `/start rf` снята: уведомление её не метит, «-n» с
+    неё не снимается, разборщик пользователя её не знает — параметр идёт
+    дальше, как любой другой (кодом приглашения). Ссылки админа на экраны РФ
+    (`traffic_local…`) — прежние."""
+    text = f"🛰 {_a('rf', 'NASPi')}"
+    assert links.mark_new(text) == text, "снятая ссылка rf получила метку"
+    assert links.strip_new("rf-n") == ("rf-n", False)
+    assert links.parse_client("rf") is None and not links.is_screen("rf")
+    assert links.parse_admin("traffic_local") == ("traffic", 0)
 
 
 def test_the_handlers_parse_with_the_same_grammar():

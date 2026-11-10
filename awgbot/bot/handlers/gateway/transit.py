@@ -11,7 +11,7 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import GwCB
 from awgbot.bot.states import GatewayTransitDomain
-from awgbot.bot.handlers.common import call, edit_nav, send_menu, cleanup_content, ask_here, ask_tracked
+from awgbot.bot.handlers.common import call, edit_nav, send_menu, cleanup_content, ask_here, ask_tracked, reask
 from awgbot.bot.inputs import parse_uint
 from awgbot.domain import gwownlists
 from .panel import router
@@ -67,12 +67,12 @@ async def gw_transit_domain_received(message: Message, state: FSMContext, servic
     # как у пользователя: пробел, перенос строки, запятая или точка с запятой
     domains = [t for t in re.split(r"[\s,;]+", message.text or "") if t]
     if not domains:
-        await ask_tracked(message, services, "⚠️ Пришли хотя бы один домен")
+        await reask(message, services, state, "⚠️ Пришли хотя бы один домен")
         return
     if len(domains) > LAN_DOMAINS_MAX:
         # потолок — до вызова скрипта: иначе списки применялись бы наполовину,
         # а скрипт убивался по таймауту агента; диалог открыт — пришлют частями
-        await ask_tracked(message, services, texts.gateway_transit_too_many(len(domains), LAN_DOMAINS_MAX))
+        await reask(message, services, state, texts.gateway_transit_too_many(len(domains), LAN_DOMAINS_MAX))
         return
     await state.clear()
     ok, out = await call(services.lan_domains, kind, domains)

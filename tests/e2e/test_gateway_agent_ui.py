@@ -24,6 +24,7 @@ from awgbot.common import settings
 from awgbot.domain.gateway import GatewayServices, GwCheck, GwStatus
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient
+from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -184,9 +185,9 @@ async def test_monitoring_link_threshold_is_minutes_on_screen_and_seconds_in_the
     store["app.gateway.handshake_max_age"] = 300
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await gh.gw_edit(cb, GwCB(action="edit", val="app.gateway.handshake_max_age"), svc, st)
+    await gs.press(cb, GwCB(action="edit", val="app.gateway.handshake_max_age"), svc, st)
     msg = _msg(fake_bot, "7")
-    await gh.gw_receive_value(msg, st, svc)
+    await gs.type_value(msg, st, svc)
     assert store["app.gateway.handshake_max_age"] == 420, "ввод в минутах записан не секундами"
     assert len([s for s in msg.sent if s[0] == "answer"]) == 1, msg.sent
     assert await st.get_state() is None, "ввод остался открытым"
@@ -200,7 +201,7 @@ async def test_monitoring_link_threshold_out_of_bounds_is_asked_again(svc, fake_
     await st.set_state("SettingsInput:value")
     await st.update_data(key="app.gateway.handshake_max_age", sec="mon")
     msg = _msg(fake_bot, raw)
-    await gh.gw_receive_value(msg, st, svc)
+    await gs.type_value(msg, st, svc)
     assert "app.gateway.handshake_max_age" not in store
     assert await st.get_state() is not None, "переспрос закрыл ввод"
 
@@ -211,9 +212,9 @@ async def test_link_threshold_absent_in_the_config_is_written_in_seconds(svc, fa
     assert settings.get("app.gateway.handshake_max_age") is None, "в образце конфига ключ появился — тест устарел"
     st = FakeState()
     cb, nav = _acb(fake_bot)
-    await gh.gw_edit(cb, GwCB(action="edit", val="app.gateway.handshake_max_age"), svc, st)
+    await gs.press(cb, GwCB(action="edit", val="app.gateway.handshake_max_age"), svc, st)
     msg = _msg(fake_bot, "10")
-    await gh.gw_receive_value(msg, st, svc)
+    await gs.type_value(msg, st, svc)
     assert store["app.gateway.handshake_max_age"] == 600
 
 

@@ -25,9 +25,9 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot.callbacks import DeviceCB, GuideCB, HelpCB
 from awgbot.bot.errors import error_line
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers.common import (call, drop_message, own_device, held_device,
-                                        send_link, send_conf, send_qr, ask_here, ask_tracked,
-                                        back_to_context, role_of, show_main_menu)
+from awgbot.bot.handlers.common import (
+    call, drop_message, own_device, held_device, send_link, send_conf, send_qr, ask_here, back_to_context,
+    role_of, show_main_menu, reask)
 from awgbot.domain.services import LimitReached, ServiceError
 from awgbot.infra.awg import AwgError
 from awgbot.bot.states import AddDeviceGuide
@@ -57,7 +57,9 @@ async def connect_step0_payload(services, client, ref: int = 0, chat_id: int = 0
         devices = await call(services.db.list_held_devices, client.id)
         slots = (len(devices), 0)
     else:
-        devices = await call(services.db.list_devices, client.id)
+        # свои и полученные от друга — как на главной и в выборе устройства для выдачи
+        devices = list(await call(services.db.list_devices, client.id)) + list(
+            await call(services.db.list_held_devices, client.id))
         slots = await call(services.device_quota, client.id)
     used, limit = slots
     from awgbot.bot import paging
@@ -75,7 +77,7 @@ def _device(services, client, device_id: int):
     """Устройство, которым человек владеет (пользователь) или держит (гость)."""
     if _guest(client):
         return held_device(services, client, device_id)
-    return own_device(services, client, device_id)
+    return own_device(services, client, device_id) or held_device(services, client, device_id)
 
 _PLATFORM_GUIDE = {"apple": "apple", "android": "android",
                    "windows": "windows", "mac": "mac"}
@@ -216,7 +218,7 @@ async def help_launch(cb: CallbackQuery, callback_data: HelpCB, services, client
 
 # ── выбор существующего устройства на шаге 0 подключения ─────────────────────
 
-@router.callback_query(DeviceCB.filter(F.action == "gen_guide"))
+@router.callback_query(DeviceCB.filter(F.action.in_(("gen_guide", "gen_guide_a"))))
 async def guide_pick_device(cb: CallbackQuery, callback_data: DeviceCB, services, client):
     dev = await call(_device, services, client, callback_data.device_id)
     if dev is None:
@@ -224,7 +226,8 @@ async def guide_pick_device(cb: CallbackQuery, callback_data: DeviceCB, services
         return
     # удалить сообщение-список, чтобы кнопки не висели над ссылкой
     await drop_message(cb, services)
-    await _deliver_and_advance(cb.message, services, client, dev, "connect")
+    await _deliver_and_advance(cb.message, services, client, dev,
+                               "connect_apple" if callback_data.action == "gen_guide_a" else "connect")
     await cb.answer()
 
 
@@ -249,7 +252,7 @@ async def guide_add_device_name(message: Message, services, client, state: FSMCo
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     data = await state.get_data()
     return_guide = data.get("return_guide", "connect")

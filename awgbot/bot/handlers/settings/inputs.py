@@ -14,7 +14,7 @@ from awgbot.bot.callbacks import SetCB
 from awgbot.bot.states import MigrationPort, SshPort
 from awgbot.bot.handlers import settingscore as core
 from awgbot.domain.services import ServiceError
-from awgbot.bot.handlers.common import call, edit, send_menu, ask_here, ask_tracked, cleanup_content
+from awgbot.bot.handlers.common import call, edit, send_menu, ask_here, cleanup_content, reask
 from awgbot.bot.inputs import PORT_MAX, parse_uint
 
 log = logging.getLogger("awgbot.handlers.settings")
@@ -151,7 +151,7 @@ async def migration_port_received(message: Message, state: FSMContext, services)
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     port = parse_uint(raw, 1, PORT_MAX)
     if port is None:
-        await ask_tracked(message, services, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")
+        await reask(message, services, state, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")
         return
     await state.clear()
     d = await call(services.migration_prepare_data, port)
@@ -180,8 +180,8 @@ async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) ->
     """Действия раздела «Доступ по SSH». Из чата всё применяется сразу, без
     пробы со сроком: чат от SSH не зависит, и любое действие отменяется той же
     кнопкой. Пробу начинает команда терминала (`awg-bot firewall setup`); под её
-    сообщением в чате действие одно — rollback («Откатить сейчас», кнопка несёт
-    номер пробы), подтверждают пробу в терминале. Итог пробы приходит новым
+    сообщением в чате два действия — confirm («Подтвердить») и rollback («Откатить
+    сейчас»), кнопки несут номер пробы; те же действия есть в терминале. Итог пробы приходит новым
     сообщением со звуком и с одной кнопкой «Скрыть», сообщение о её начале при
     этом уходит. Кнопка отката, нажатая после конца пробы, ничего не откатывает:
     сообщение тихо правится тем, чем проба кончилась на самом деле. Кнопки под
@@ -194,14 +194,9 @@ async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) ->
         elif key == "off":
             await call(services.firewall_disable)
             await cb.answer("Фильтр снят")
-        elif key == "confirm":
-            # кнопка под сообщением прежнего выпуска: подтверждение — только в терминале
-            running = await call(services.firewall_confirm)
-            await cb.answer(texts.FIREWALL_CONFIRM_IN_TERMINAL if running else texts.FIREWALL_TRIAL_OVER,
-                            show_alert=True)
-            return
-        elif key == "rollback":
-            done = await call(services.firewall_trial_rollback, parse_uint(val) or 0)
+        elif key in ("confirm", "rollback"):
+            act = services.firewall_trial_confirm if key == "confirm" else services.firewall_trial_rollback
+            done = await call(act, parse_uint(val) or 0)
             await cb.answer(done["toast"])
             text = done["text"]
             if not text:
@@ -243,8 +238,12 @@ async def _firewall_action(cb: CallbackQuery, callback_data: SetCB, services) ->
             return
     except ServiceError as e:
         await cb.answer(ui.toast(e), show_alert=True)
+        if key in ("confirm", "rollback"):
+            return                                        # проверка идёт дальше: её сообщение и кнопки остаются
     except Exception as e:                                # noqa: BLE001
         log.warning("firewall %s: %s", key, e)
         await cb.answer(ui.toast(f"Не вышло: {e}"), show_alert=True)
+        if key in ("confirm", "rollback"):
+            return
     text, markup = await _screen("fw", services)
     await edit(cb, text, markup)

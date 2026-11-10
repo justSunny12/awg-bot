@@ -47,7 +47,7 @@ def _fresh_card_from_main(monkeypatch):
     """Пометка «карточку открыли с главной» живёт на уровне модуля и по чату
     админа — у каждого теста своя, иначе тесты видели бы чужие пометки."""
     from awgbot.bot.handlers import common as _common
-    monkeypatch.setattr(_common, "_card_from_main", set())
+    monkeypatch.setattr(_common, "_card_origin", {})
 
 
 def _cmd(args):
@@ -279,3 +279,62 @@ def test_nobody_handles_the_removed_token_callback():
         assert not [h for h in hit if h[1]], f"колбэк снятой кнопки {action} кто-то обрабатывает: {hit}"
     assert not hasattr(sh, "gw_slot_token") and not hasattr(texts, "gateway_token_only_ask"), \
         "хвосты снятой кнопки остались в модулях"
+
+
+# ── карточка слота из «📱 Мои устройства» ───────────────────────────────────
+# Устройство-шлюз в «📱 Мои устройства» открывает карточку слота; «⬅️ Назад»
+# с неё (и с её подэкранов) — в список устройств, откуда пришли. Иначе человек
+# попадал в «🛰 Шлюзы», которых не открывал.
+
+DEVICES = Menu(action="devices").pack()
+
+
+async def _open_from_devices(services, fake_bot, dev, chat_id=ADMIN):
+    from awgbot.bot.callbacks import DeviceCB
+    cb, nav = _cb_in(fake_bot, chat_id=chat_id)
+    await ah.admin_device_open(cb, DeviceCB(action="open", device_id=dev.id), services, FakeState())
+    return nav
+
+
+async def test_the_slot_card_opened_from_my_devices_goes_back_to_them(services, slots, fake_bot):
+    """Из «📱 Мои устройства» — «⬅️ Назад» в список устройств, и после пинга
+    (подэкран карточки) тоже."""
+    _, pi, pi2 = slots
+    _slot1(services, pi); _slot2(services, pi2)
+    nav = await _open_from_devices(services, fake_bot, pi2)
+    assert _back(_last_markup(nav, ("edit_text",))) == DEVICES, "карточка из устройств ведёт не в устройства"
+    cb, nav = _cb_in(fake_bot)
+    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    assert _back(_last_markup(nav, ("edit_text",))) == DEVICES, "пометка «из устройств» пропала после пинга"
+
+
+async def test_entering_the_card_from_gateways_drops_the_devices_mark(services, slots, fake_bot):
+    """Следующий вход в карточку через «🛰 Шлюзы» (список слотов) — обычный выход в список."""
+    _, pi, pi2 = slots
+    _slot1(services, pi); _slot2(services, pi2)
+    await _open_from_devices(services, fake_bot, pi2)
+    cb, _nav = _cb_in(fake_bot)
+    await sh.gw_slot_list(cb, services, FakeState())
+    cb, nav = _cb_in(fake_bot)
+    await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=2), services, FakeState())
+    assert _back(_last_markup(nav, ("edit_text",))) == LIST, "вход из «Шлюзов» оставил выход в устройства"
+
+
+async def test_start_drops_the_devices_mark(services, slots, fake_bot):
+    """/start (главная) снимает пометку: карточка, открытая после, — как обычно."""
+    _, pi, pi2 = slots
+    _slot1(services, pi); _slot2(services, pi2)
+    await _open_from_devices(services, fake_bot, pi2)
+    await ah.admin_start(_amsg(fake_bot, "/start"), services, FakeState(), command=_cmd(None))
+    cb, nav = _cb_in(fake_bot)
+    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    assert _back(_last_markup(nav, ("edit_text",))) == LIST, "/start не снял пометку «из устройств»"
+
+
+async def test_the_devices_mark_is_per_chat(services, slots, fake_bot):
+    _, pi, pi2 = slots
+    _slot1(services, pi); _slot2(services, pi2)
+    await _open_from_devices(services, fake_bot, pi2, chat_id=ADMIN + 1)
+    cb, nav = _cb_in(fake_bot)
+    await sh.gw_slot_ping(cb, GwSlotCB(action="ping", slot=2), services)
+    assert _back(_last_markup(nav, ("edit_text",))) == LIST, "пометка чужого чата сработала у админа"

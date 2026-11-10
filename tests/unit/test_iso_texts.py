@@ -96,9 +96,9 @@ def test_gateway_and_routing_texts_show_the_moment_or_drop_it():
     from awgbot.bot.texts.routing import card, slots
     from awgbot.domain.notices import gateway as gn
     assert fleet._clock(LATE) == "00:30 (UTC+5)" and fleet._clock("x") == "?"
-    assert "с 00:30 (UTC+5)" in panel.reserve_panel_line({"seen": "down", "since": LATE, "name": "B"})
-    assert panel.reserve_panel_line({"seen": "down", "since": "x", "name": "B"}).startswith("⚠️ Резерв «B»: нет связи — ")
-    assert "на нём с 00:30" in panel.reserve_panel_line({"open": True, "since_open": LATE, "name": "B"})
+    assert "с 00:30 (UTC+5)" in panel.reserve_panel_line({"seen": "down", "since": LATE, "peer_name": "B"})
+    assert panel.reserve_panel_line({"seen": "down", "since": "x", "peer_name": "B"}).startswith("⚠️ Резерв «B»: нет связи — ")
+    assert "на нём с 00:30" in panel.reserve_panel_line({"open": True, "since_open": LATE, "peer_name": "B"})
     assert panel.reserve_tg_lines({"tg_via": "B", "tg_since": "x", "name": "A"}) == [
         "📨 Telegram — через резерв: прямой канал к «A» недоступен"]
     assert panel.reserve_tg_lines({"tg_via": "B", "tg_since": LATE, "name": "A"})[0].endswith(" с 00:30 (UTC+5)")

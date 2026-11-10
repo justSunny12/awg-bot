@@ -14,8 +14,8 @@ from awgbot.bot.filters import RoleFilter
 from awgbot.bot.inputs import TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.notifier import notify_one
 from awgbot.bot.handlers.common import (
-    call, cleanup_content, drop_message, edit, ask_here, ask_tracked, back_to_context, mine_or_held,
-    remove_device_and_notify, send_menu)
+    call, cleanup_content, drop_message, edit, ask_here, back_to_context, mine_or_held,
+    remove_device_and_notify, send_menu, reask)
 from awgbot.domain.services import BYTES_PER_GB, LimitReached, ServiceError
 from awgbot.bot.states import AddDevice
 from awgbot.bot.handlers import devcore
@@ -37,7 +37,8 @@ async def device_add_start(cb: CallbackQuery, callback_data: DeviceCB, client, s
         return
     ctx = "devices" if callback_data.device_id == ADD_FROM_DEVICES else "main"
     await state.set_state(AddDevice.name)
-    await state.update_data(for_friend=False, ctx_kind=ctx, ctx_ref=0, used=used, limit=limit)
+    await state.update_data(for_friend=False, ctx_kind=ctx, ctx_ref=0, used=used, limit=limit,
+                            ask_msg=cb.message.message_id)
     await edit(cb, texts.add_device_prompt(used, limit, for_friend=False),
                kb.add_device_kb(for_friend=False, ctx_kind=ctx))
     await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
@@ -67,7 +68,7 @@ async def device_add_name(message: Message, client, services, state: FSMContext)
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     data = await state.get_data()
     if data.get("for_friend"):
@@ -160,11 +161,11 @@ async def device_add_traffic(message: Message, client, services, state: FSMConte
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
-        await ask_tracked(message, services, texts.NUMBER_BAD)
+        await reask(message, services, state, texts.NUMBER_BAD)
         return
     plimit = await call(services.profile_traffic_limit, client.id)
     if plimit and gb_value * BYTES_PER_GB > plimit:
-        await ask_tracked(message, services, texts.device_limit_over(plimit))
+        await reask(message, services, state, texts.device_limit_over(plimit))
         return
     data = await state.get_data()
     name = data.get("dev_name")

@@ -27,7 +27,7 @@ router.callback_query.filter(RoleFilter("admin"))
 # разделы настроек, которые есть у гостя; остальные — хост основы
 GUEST_SECTIONS = frozenset({"root", "rsv"})
 # действия карточки резерва на резерве: открыть и вернуть пользователей (этап возврата)
-GUEST_RSV_ACTIONS = frozenset({"open", "back", "back_yes", "refresh"})
+GUEST_RSV_ACTIONS = frozenset({"back", "back_yes", "refresh"})
 # кнопки уведомлений, которые действуют на хост основы
 GUEST_NOTES_REFUSED = frozenset({"rsv_record_back", "gw_retry"})
 

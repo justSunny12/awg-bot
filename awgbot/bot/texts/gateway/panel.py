@@ -158,17 +158,18 @@ def reserve_panel_line(rsv: dict) -> str:
     if not rsv:
         return ""
     from awgbot.util import timeutil
-    name = f"«{_e(rsv.get('name') or 'резерв')}»"
+    # имя резерва — peer_name; name — имя своего сервера AWG (им подписана строка Telegram ниже)
+    name = f"«{_e(rsv['peer_name'])}»" if rsv.get("peer_name") else ""
     if rsv.get("seen") in ("down", "absent"):
         since = timeutil.iso_clock(str(rsv.get("since") or ""))
-        return (f"⚠️ Резерв {name}: нет связи" + (f" с {since}" if since else "")
+        return (f"⚠️ Резерв{name and " " + name}: нет связи" + (f" с {since}" if since else "")
                 + " — при падении сервера AWG этот шлюз не голосует")
     if rsv.get("open"):
         since = timeutil.iso_clock(str(rsv.get("since_open") or ""))
         rx, tx = int(rsv.get("rx") or 0), int(rsv.get("tx") or 0)
         tail = f" · через резервный линк {updown_brief(rx, tx)}" if rx + tx else ""
-        return f"🛟 Резерв {name}: пользователи на нём" + (f" с {since}" if since else "") + tail
-    return f"🛟 Резерв {name}: на связи" + (" · часть ключа есть" if rsv.get("share") else " · части ключа ещё нет")
+        return f"🛟 Резерв{name and " " + name}: пользователи на нём" + (f" с {since}" if since else "") + tail
+    return f"🛟 Резерв{name and " " + name}: на связи" + (" · часть ключа есть" if rsv.get("share") else " · части ключа ещё нет")
 
 
 def reserve_tg_lines(rsv: dict) -> list[str]:

@@ -167,12 +167,44 @@ async def test_cancel_drops_the_invitation_and_a_second_cancel_is_an_alert(servi
     nav = _nav(fake_bot)
     await inv_h.invite(_cb(nav, fake_bot), services, FakeState())
     cb = _cb(nav, fake_bot)
-    await inv_h.cancel(cb, services, FakeState())
+    await inv_h.cancel(cb, RsvCB(action="cancel"), services, FakeState())
     assert services.reserve_invite() == {} and ui.modes[-1] == "--rollback"
     assert any(r[0] == "edit_message_text" and r[2] == pt.INVITE_CANCELLED for r in fake_bot.records)
     cb2 = _cb(nav, fake_bot)
-    await inv_h.cancel(cb2, services, FakeState())
+    await inv_h.cancel(cb2, RsvCB(action="cancel"), services, FakeState())
     assert cb2.answers[-1] == (pt.CODE_GONE, True)
+
+
+# ── кнопки под сообщением прежнего приглашения ──────────────────────────────
+# Кнопка под живым сообщением несёт id своего приглашения; после нового
+# приглашения прежнее сообщение остаётся в чате, и его кнопки не должны ни
+# открыть ввод кода к чужому приглашению, ни отменить идущее.
+
+async def test_enter_code_under_a_previous_invitation_is_an_alert_and_opens_no_input(services, ui, fake_bot):
+    nav, _acc = await _invited_and_connected(services, ui, fake_bot)
+    state = FakeState()
+    cb = _cb(nav, fake_bot)
+    live = services.reserve_invite()["id"]
+    await inv_h.code_ask(cb, RsvCB(action="code", pid=live + "x"), services, state)
+    assert cb.answers[-1] == (pt.CODE_GONE, True), cb.answers
+    assert await state.get_state() is None, "кнопка прежнего приглашения открыла ввод кода"
+    assert services.reserve_invite()["id"] == live and services.reserve_invite()["attempts"] == 0
+
+
+async def test_cancel_under_a_previous_invitation_keeps_the_running_one(services, ui, fake_bot):
+    nav = _nav(fake_bot)
+    await inv_h.invite(_cb(nav, fake_bot), services, FakeState())
+    live = services.reserve_invite()["id"]
+    modes = list(ui.modes)
+    cb = _cb(nav, fake_bot)
+    await inv_h.cancel(cb, RsvCB(action="cancel", pid=live + "x"), services, FakeState())
+    assert cb.answers[-1] == (pt.CODE_GONE, True), cb.answers
+    assert services.reserve_invite().get("id") == live, "кнопка прежнего приглашения отменила идущее"
+    assert ui.modes == modes and not any(r[0] == "edit_message_text" and r[2] == pt.INVITE_CANCELLED
+                                         for r in fake_bot.records)
+    cb2 = _cb(nav, fake_bot)
+    await inv_h.cancel(cb2, RsvCB(action="cancel", pid=live), services, FakeState())
+    assert services.reserve_invite() == {}, "кнопка своего приглашения его не отменила"
 
 
 async def test_the_live_message_shows_two_addresses(services, ui, fake_bot):
@@ -417,3 +449,26 @@ async def test_new_code_changes_the_generation_and_sends_the_new_one(services, p
     assert any(after in t and "сменился" in t for t in texts) and not any(before in t for t in texts)
     _, labels = last_screen(nav)
     assert labels[:2] == ["🔑 Показать код", "🔄 Сменить код"]
+
+
+async def test_after_a_new_code_the_screen_still_links_the_peer_bot(services, paired, fake_bot, monkeypatch):
+    """Экран после смены кода — тот же, что «🆘 Аварийный код»: с кнопкой-ссылкой
+    на бот второго сервера (там ввод кода при падении этого); без неё человек
+    в аварии ищет бот второго сервера по памяти."""
+    monkeypatch.setattr(ev, "_delete_later", lambda *a, **k: asyncio.sleep(0))
+    services.db.reserve_peer_update(bot_username="@beta_vpn_bot", name="Beta")
+    nav = _nav(fake_bot)
+    await card_h.new_code(_cb(nav, fake_bot), services)
+    markup = [s for s in nav.sent if s[0] == "edit_text"][-1][2]
+    urls = [(b.text, b.url) for row in markup.inline_keyboard for b in row if b.url]
+    assert urls == [("🆘 Открыть бот «Beta»", "https://t.me/beta_vpn_bot")], urls
+    assert [b.text for b in markup.inline_keyboard[-1]][0].startswith("⬅️"), "ссылка встала ниже «Назад»"
+
+
+async def test_after_a_new_code_without_the_peer_bot_there_is_no_link(services, paired, fake_bot, monkeypatch):
+    monkeypatch.setattr(ev, "_delete_later", lambda *a, **k: asyncio.sleep(0))
+    services.db.reserve_peer_update(bot_username="")
+    nav = _nav(fake_bot)
+    await card_h.new_code(_cb(nav, fake_bot), services)
+    markup = [s for s in nav.sent if s[0] == "edit_text"][-1][2]
+    assert not [b for row in markup.inline_keyboard for b in row if b.url], "ссылка на бот без его имени"

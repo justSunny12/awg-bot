@@ -9,6 +9,7 @@ from awgbot.bot.callbacks import GwCB
 from awgbot.bot.handlers import gateway as gh
 from awgbot.domain.gateway import GatewayServices, GwStatus
 from awgbot.infra.db import Database
+from tests.e2e import _gw_sections as gs
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 
@@ -61,9 +62,9 @@ async def test_bot_restart_is_confirmed_then_promised_and_kept(svc, fake_bot):
     несколько секунд» висит в чате навсегда)."""
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_confirm(cb, GwCB(action="botrestart"), svc)
+    await gs.press(cb, GwCB(action="botrestart"), svc)
     assert svc.bot_restarts == 0, "бот перезапущен без подтверждения"
-    await gh.gw_bot_restart(cb, svc)
+    await gs.press(cb, GwCB(action="botrestart!"), svc)
     assert svc.bot_restarts == 1
     assert svc.db.get_state("restart_wait") == f"{cfg.ADMIN_ID}:{msg.message_id}"
     # новый процесс: обещание исполнено и забыто
@@ -88,13 +89,13 @@ async def test_edit_flow_writes_value_and_returns_to_section(svc, fake_bot, monk
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
     state = FakeState()
-    await gh.gw_edit(cb, GwCB(action="edit", val="app.gateway.monitor_minutes"), svc, state)
+    await gs.press(cb, GwCB(action="edit", val="app.gateway.monitor_minutes"), svc, state)
     bad = FakeMessage(text="0", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_receive_value(bad, state, svc)
+    await gs.type_value(bad, state, svc)
     assert written == {}, "значение вне границ записано"
     assert await state.get_state() is not None, "переспрос закрыл ввод"
     good = FakeMessage(text="5", chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_receive_value(good, state, svc)
+    await gs.type_value(good, state, svc)
     assert written == {"app.gateway.monitor_minutes": 5}
     assert await state.get_state() is None, "ввод остался открытым после записи"
 
@@ -110,14 +111,14 @@ async def test_gateway_email_section_and_channel_offer(svc, fake_bot, monkeypatc
     monkeypatch.setattr(settings, "get_bool", lambda k, d=True: bool(store.get(k, d)))
     msg = FakeMessage(chat_id=cfg.ADMIN_ID, user_id=cfg.ADMIN_ID, bot=fake_bot)
     cb = FakeCallback(message=msg, user_id=cfg.ADMIN_ID, bot=fake_bot)
-    await gh.gw_section(cb, GwCB(action="email"), svc, FakeState())
+    await gs.press(cb, GwCB(action="email"), svc, FakeState())
     assert "бэкап" not in msg.sent[-1][1].lower(), msg.sent[-1][1]
-    await gh.gw_toggle(cb, GwCB(action="tgl", val="notifications.email_fallback"), svc)
+    await gs.press(cb, GwCB(action="tgl", val="notifications.email_fallback"), svc)
     assert "notifications.email_fallback" not in store, "аварии на e-mail включены без ящика"
     svc.email_save("box@icloud.com", "pw", "imap.mail.me.com", 993, "smtp.mail.me.com", 587)
     assert not await gh._shared(cb, GwCB(action="cyc", val="app.scheduler.backup_channel"), svc)
     assert "app.scheduler.backup_channel" not in store
-    await gh.gw_toggle(cb, GwCB(action="tgl", val="notifications.email_fallback"), svc)
+    await gs.press(cb, GwCB(action="tgl", val="notifications.email_fallback"), svc)
     assert store["notifications.email_fallback"] is True
 
 

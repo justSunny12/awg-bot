@@ -144,7 +144,8 @@ async def ask_here(cb: CallbackQuery, services, state, prompt: str, kind: str,
     кладётся экран-контекст (kind, ref): после ввода или отмены бот рисует его
     заново (back_to_context). Само приглашение — в служебные: убирается вместе
     с вводом человека."""
-    await state.update_data(ctx_kind=kind, ctx_ref=int(ref or 0), **data)
+    # ask_msg — сообщение с «✖️ Отмена»: многошаговый диалог снимает кнопку с прежнего шага (ask_next)
+    await state.update_data(ctx_kind=kind, ctx_ref=int(ref or 0), ask_msg=cb.message.message_id, **data)
     await edit(cb, prompt, kb.cancel_input(kind, ref))
     await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
 
@@ -288,15 +289,28 @@ async def edit_nav(cb: CallbackQuery, services, text, markup) -> None:
 # неё и со всех её подэкранов — на главную, откуда пришли. Пометка живёт до
 # возврата на главную: любой другой вход в карточку (список, раздел, карточка
 # устройства) начинается с главной, и выход снова обычный.
-_card_from_main: set[int] = set()
+# То же — карточка, открытая из «📱 Мои устройства»: «Назад» ведёт в список устройств.
+# Пометка одна на чат: новый вход в карточку её переставляет или снимает.
+_card_origin: dict[int | None, str] = {}
 
 
 def card_from_main(chat_id: int | None, yes: bool) -> None:
-    (_card_from_main.add if yes else _card_from_main.discard)(chat_id)
+    if yes:
+        _card_origin[chat_id] = "main"
+    else:
+        _card_origin.pop(chat_id, None)
 
 
 def card_is_from_main(chat_id: int | None) -> bool:
-    return chat_id in _card_from_main
+    return _card_origin.get(chat_id) == "main"
+
+
+def card_from_devices(chat_id: int | None) -> None:
+    _card_origin[chat_id] = "devices"
+
+
+def card_is_from_devices(chat_id: int | None) -> bool:
+    return _card_origin.get(chat_id) == "devices"
 
 
 async def admin_main_parts(services, chat_id: int):
@@ -479,3 +493,8 @@ async def drop_message(cb: CallbackQuery, services=None) -> None:
 __all__ = ["call", "edit", "drop_message", "send_link", "send_conf", "cleanup_content", "ask_tracked",
            "ask_here", "back_to_context", "show_screen", "role_of", "purge_menus", "dismiss_update_reports",
            "own_device", "held_device", "mine_or_held", "send_device_config"]
+
+
+# помощники многошагового ввода живут в asking.py (порог размера модуля); имена — здесь
+from awgbot.bot.handlers import asking as _asking  # noqa: E402
+ask_next, reask = _asking.ask_next, _asking.reask

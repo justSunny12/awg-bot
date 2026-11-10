@@ -1633,8 +1633,10 @@ DNS — <code>10.8.0.1</code> через <code>awg0</code>
 
 ### gw.lan.add.blank — пустой ввод — переспрос
 > text « »
+- markup off #1
 + send #3
 ⚠️ Пришли хотя бы один домен
+  [✖️ Отмена | x:set_lan:0]
 
 ### gw.lan.add.failed — скрипт отказал — «не добавлен: dnsmasq не перезапустился…»
 > text «example.org»
@@ -1993,8 +1995,10 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 
 ### gw.set.notify.edit.bad — вне границ — переспрос
 > text «150»
+- markup off #1
 + send #3
 ⚠️ Порог температуры — число от 40 до 100 °C, попробуй ещё раз
+  [✖️ Отмена | x:set_notify:0]
 
 ### gw.set.notify.edit.cancel — «✖️ Отмена» — раздел на месте приглашения
 > press x:set_notify:0
@@ -2058,6 +2062,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 
 ### gw.set.email.setup.known — мастер: провайдер знаком — сразу пароль
 > text «admin@gmail.com»
+- markup off #1
 + send #3
 ✉️ <b>Подключение ящика</b> · пароль
 
@@ -2068,6 +2073,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 
 ### gw.set.email.setup.unknown — мастер: провайдер незнаком — IMAP
 > text «admin@example.org»
+- markup off #1
 + send #3
 ✉️ <b>Подключение ящика</b> · IMAP
 
@@ -2076,8 +2082,10 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 
 ### gw.set.email.setup.bad — мастер: не адрес — переспрос
 > text «не адрес»
+- markup off #1
 + send #3
 ⚠️ Не похоже на адрес почты — пришли адрес вида <code>box@example.com</code>
+  [✖️ Отмена | x:set_email:0]
 
 ### gw.set.email.setup.cancel — мастер: отмена
 > press x:set_email:0
@@ -2090,6 +2098,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 
 ### gw.set.email.setup.imap — мастер: IMAP с портом — дальше SMTP
 > text «imap.example.org:993»
+- markup off #3
 + send #5
 ✉️ <b>Подключение ящика</b> · SMTP
 
@@ -2098,6 +2107,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 
 ### gw.set.email.setup.imap_port — мастер: IMAP без порта — порт отдельным шагом
 > text «imap.example.org»
+- markup off #3
 + send #5
 ✉️ <b>Подключение ящика</b> · порт IMAP
 
@@ -2106,11 +2116,14 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 
 ### gw.set.email.setup.bad_host — мастер: не сервер — переспрос
 > text «imap:99999»
+- markup off #3
 + send #5
 ⚠️ Порт — число от 1 до 65535. Пришли сервер и порт, например <code>imap.example.com:993</code>
+  [✖️ Отмена | x:set_email:0]
 
 ### gw.set.email.setup.smtp — мастер: SMTP — дальше пароль
 > text «smtp.example.org:587»
+- markup off #5
 + send #7
 ✉️ <b>Подключение ящика</b> · пароль
 
@@ -2727,8 +2740,10 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### gw.ssh.port.bad — не порт — переспрос
 > text «70000»
+- markup off #1
 + send #3
 ⚠️ Порт — число от 1 до 65535, попробуй ещё раз
+  [✖️ Отмена | x:set_ssh:0]
 
 ### gw.ssh.port.error — смена не прошла
 > text «2222»
@@ -2947,8 +2962,10 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### gw.ssh.add.bad — IPv6 — переспрос
 > text «2001:db8::1»
+- markup off #1
 + send #3
 ⚠️ <code>2001:db8::1</code> — IPv6, а фильтр на шлюзе только IPv4. Попробуй ещё раз
+  [✖️ Отмена | x:set_ssh:0]
 
 ### gw.ssh.add.cancel — «✖️ Отмена» — раздел на месте
 > press x:set_ssh:0
@@ -3019,8 +3036,10 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### gw.set.mon.edit.bad — порог линка вне 1–1440 — переспрос
 > text «0»
+- markup off #1
 + send #3
 ⚠️ Линк молчит дольше — число от 1 до 1440 мин, попробуй ещё раз
+  [✖️ Отмена | x:set_mon:0]
 
 ### gw.set.mon.minutes.ask — приглашение: частота опроса
 > press gw:edit:app.gateway.monitor_minutes
@@ -3033,8 +3052,10 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### gw.set.mon.minutes.bad — частота опроса вне границ — переспрос
 > text «0»
+- markup off #1
 + send #3
 ⚠️ Частота опроса — число от 1 до 1440 мин, попробуй ещё раз
+  [✖️ Отмена | x:set_mon:0]
 
 ### gw.set.mon.minutes.done — частота опроса: итог первой строкой раздела
 > text «5»

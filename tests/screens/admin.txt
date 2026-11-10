@@ -271,7 +271,7 @@
 + send #3
 ✅ Устройство «iPad» создано
   [🔗 Ссылка | d:gen_link:7] [🔳 QR | d:gen_qr:7] [📄 Файл | d:gen_file:7]
-  [❓ Как подключить | h:root] [⬅️ В меню | m:main]
+  [⬅️ В меню | m:main]
 
 ### adm.dev.own — карточка своего устройства
 > press d:open:1
@@ -1062,6 +1062,7 @@ https://www.ozon.ru/catalog
 
 ### adm.cl.period.start — период: дата окончания (начало — текстом «-»)
 > text «-»
+- markup off #1
 + send #3
 📅 <b>Окончание периода профиля Ксюша</b> · сейчас 15.09.27 12:00 (UTC+5)
 
@@ -2078,6 +2079,7 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.email.setup.known — мастер почты: известный провайдер — пароль
 > text «admin@gmail.com»
+- markup off #1
 + send #3
 ✉️ <b>Подключение ящика</b> · пароль
 
@@ -2088,6 +2090,7 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.email.setup.unknown — мастер почты: свой сервер — IMAP
 > text «admin@example.org»
+- markup off #1
 + send #3
 ✉️ <b>Подключение ящика</b> · IMAP
 
@@ -2342,8 +2345,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.subs.bonus.bad — бонус при исчерпании: непонятный ввод — переспрос
 > text «10 ГБ»
+- markup off #1
 + send #3
 ⚠️ Не понял. Пришли число ГБ (<code>50</code>), процент (<code>10%</code>) или оба (<code>10% 50</code>)
+  [✖️ Отмена | x:set_subs:0]
 
 ### adm.set.subs.bonus.done — бонус при исчерпании: итог
 > text «10% 50»
@@ -2562,6 +2567,7 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 ### adm.set.backup.enc_set.first — фраза: повтор
 > text «DUMMY-passphrase-1234»
 - delete #2
+- markup off #1
 + send #3
 Повтори ключевую фразу ещё раз — так исключим опечатку
   [✖️ Отмена | x:set_backup:0]
@@ -3576,7 +3582,7 @@ NASPi сейчас активный: трафик уйдёт на резерв, 
   [📡 Пинг | gws:ping:1:]
   [☑️ VPN-транзит | gws:lan_ask:1:] [🗺 Подсети | gws:lan_nets:1:]
   [✏️ Изменить | gws:edit:1:]
-  [⬅️ Назад | set:rt:open::]
+  [⬅️ Назад | m:devices]
 ~ (пустой ответ)
 
 ### adm.gw.edit — «✏️ Изменить» слота
@@ -4618,6 +4624,7 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### adm.set.email.smtp — мастер почты: SMTP-сервер
 > text «imap.example.org:993»
+- markup off #3
 + send #5
 ✉️ <b>Подключение ящика</b> · SMTP
 
@@ -4626,6 +4633,7 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### adm.set.email.password — мастер почты: пароль своего сервера
 > text «smtp.example.org:465»
+- markup off #5
 + send #7
 ✉️ <b>Подключение ящика</b> · пароль
 
@@ -4675,6 +4683,7 @@ IMAP и SMTP отвечают, вход выполнен
 ### adm.set.backup.enc_set.mismatch — фраза не совпала — заново
 > text «DUMMY-passphrase-9999»
 - delete #4
+- markup off #3
 + send #5
 ⚠️ Ключевые фразы не совпали — начнём заново: пришли ключевую фразу
   [✖️ Отмена | x:set_backup:0]
@@ -5441,8 +5450,10 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### adm.set.mig_prep.port.bad — свой порт: буквы — не порт
 > text «abc»
+- markup off #1
 + send #3
 ⚠️ Порт — число от 1 до 65535, попробуй ещё раз
+  [✖️ Отмена | x:set_mig_prep:0]
 
 ### adm.traffic.no_rf — трафик: РФ-итог 0 при живом трафике, профиль без трафика выпал
 > press m:traffic
@@ -5854,9 +5865,27 @@ IMAP и SMTP отвечают, вход выполнен
   [⬅️ Назад | set:root:open::]
 ~ (пустой ответ)
 
-### adm.set.fw.confirm — кнопка «оставить» под сообщением прежнего выпуска: подтверждение — только в терминале
-> press set:fw:do:confirm:
-~! Проверка входа подтверждается в терминале, где она начата: awg-bot firewall confirm
+### adm.set.fw.confirm — «✅ Подтвердить» под сообщением проверки входа: итог новым сообщением, проверка убрана
+> press set:fw:do:confirm:3
+~ Изменения подтверждены
++ send #2
+<b>Изменён список адресов, которым разрешён SSH-доступ к серверу (SSH, user: admin)</b>
+
+Доступ ограничен адресами:
+<code>203.0.113.5</code>
+<code>198.51.100.0/24</code>
+  [Скрыть | hd]
+- delete #1
+
+### adm.set.fw.confirm.expired — «✅ Подтвердить» после срока: изменения не применены
+> press set:fw:do:confirm:3
+~ Изменения не применены
++ send #2
+Изменения в списке адресов, которым разрешён SSH-доступ к серверу, <b>не применены</b> — не получено подтверждение
+
+Возвращён доступ со всех адресов
+  [Скрыть | hd]
+- delete #1
 
 ### adm.set.fw.rollback — «Откатить сейчас» под сообщением проверки входа: итог новым сообщением, проверка убрана
 > press set:fw:do:rollback:3
@@ -5887,8 +5916,10 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### adm.set.fw.add.bad — адрес: не адрес — отказ, ввод открыт
 > text «мусор»
+- markup off #1
 + send #3
 ⚠️ «мусор» не адрес, не подсеть и не имя
+  [✖️ Отмена | x:set_fw:0]
 
 ### adm.set.fw.del.stale — убрать адрес: список изменился — номер вне списка
 > press set:fw:do:del:5
@@ -6021,8 +6052,10 @@ IMAP и SMTP отвечают, вход выполнен
 
 ### adm.set.fw.port.range — порт SSH вне 1–65535 — переспрос
 > text «70000»
+- markup off #1
 + send #3
 ⚠️ Порт — число от 1 до 65535, попробуй ещё раз
+  [✖️ Отмена | x:set_fw:0]
 
 ### adm.set.fw.port.refused — порт SSH: sshd отказал — первой строкой раздела
 > text «2222»
@@ -6156,8 +6189,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.mon.edit.bad — частота опроса: 0 — переспрос
 > text «0»
+- markup off #1
 + send #3
 ⚠️ Частота опроса — число от 1 до 1440 мин, попробуй ещё раз
+  [✖️ Отмена | x:set_mon:0]
 
 ### adm.set.mon.quiet — мониторинг: простой AWG — по правилам тихих часов
 > press set:mon:open::
@@ -6191,11 +6226,14 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.email.bad_host — мастер почты: негодный порт в «сервер:порт» — переспрос
 > text «imap.corp.example:0»
+- markup off #3
 + send #5
 ⚠️ Порт — число от 1 до 65535. Пришли сервер и порт, например <code>imap.example.com:993</code>
+  [✖️ Отмена | x:set_email:0]
 
 ### adm.set.email.bare_host — мастер почты: голое имя сервера — шаг порта
 > text «imap.corp.example»
+- markup off #3
 + send #5
 ✉️ <b>Подключение ящика</b> · порт IMAP
 
@@ -6262,8 +6300,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.backup.when.bad — день и час: день за 28 — переспрос
 > text «31 12»
+- markup off #1
 + send #3
 ⚠️ Нужны два числа: день месяца 1–28 и час 0–23, например <code>1 12</code>
+  [✖️ Отмена | x:set_backup:0]
 
 ### adm.set.svc.awg.fail — AWG не перезапущен — первой строкой раздела
 > press set:svc:do:awg!:
@@ -6427,8 +6467,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.cl.name.empty — имя профиля: пустое — переспрос
 > text «  »
+- markup off #1
 + send #3
 ⚠️ Имя пустое — пришли ещё раз
+  [✖️ Отмена | x:edit:3]
 
 ### adm.cl.name.cancel — имя профиля: «✖️ Отмена» — «✏️ Изменить»
 > press x:edit:3
@@ -6443,13 +6485,19 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.cl.period.bad — период: не дата — переспрос
 > text «вчера»
+- markup off #1
 + send #3
 ⚠️ Не разобрал дату — формат <code>ДД.ММ.ГГГГ ЧЧ:ММ</code>, время можно опустить; попробуй ещё раз
+  [✅ Уведомить | c:ntf_period:3]
+  [➡️ Не менять | c:period_keep:3]
+  [✖️ Отмена | x:edit:3]
 
 ### adm.new.devs.bad — новый профиль: число устройств словом — переспрос
 > text «семь»
+- markup off #3
 + send #5
 ⚠️ Лимит — целое число (0 — без лимита), попробуй ещё раз
+  [✖️ Отмена | x:main:0]
 
 ### adm.new.stale — срок нового профиля без диалога — главная
 > press p:month:create:0:1
@@ -6720,8 +6768,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.cl.limit.other.bad — лимит устройств своим числом: не число — переспрос
 > text «много»
+- markup off #1
 + send #3
 ⚠️ Лимит — целое число (0 — без лимита), попробуй ещё раз
+  [✖️ Отмена | x:edit:3]
 
 ### adm.self.gen_qr — кнопка старого образца «QR»: выбор своего устройства
 > press as:gen_qr
@@ -6844,8 +6894,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.new.name.empty — новый профиль: пустое имя — переспрос
 > text «   »
+- markup off #1
 + send #3
 ⚠️ Имя пустое — пришли ещё раз
+  [✖️ Отмена | x:main:0]
 
 ### adm.cl.traffic.other — лимит трафика: «✏️ Другое» — приглашение
 > press ps:cli_traffic:3:-1
@@ -7025,6 +7077,7 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.email.setup.icloud — мастер почты: iCloud — пароль приложения
 > text «box@icloud.com»
+- markup off #1
 + send #3
 ✉️ <b>Подключение ящика</b> · пароль
 
@@ -7035,8 +7088,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 
 ### adm.set.email.port.bad — мастер почты: порт IMAP вне диапазона — переспрос
 > text «99999»
+- markup off #5
 + send #7
 ⚠️ Порт — число от 1 до 65535, попробуй ещё раз
+  [✖️ Отмена | x:set_email:0]
 
 ### adm.set.backup.now.email — копия сейчас — письмом на ящик
 > press set:backup:do:now:
@@ -7056,8 +7111,10 @@ awg0 · порт 43125 · <code>10.8.1.0/24</code>
 ### adm.set.backup.enc_set.short — фраза короче нужного — переспрос
 > text «abc»
 - delete #2
+- markup off #1
 + send #3
 ⚠️ Ключевая фраза короче 8 символов. Пришли другую
+  [✖️ Отмена | x:set_backup:0]
 
 ### adm.bc.partial — отмечены не все — «Выбрать все» остаётся ☑️
 > press bc:tgl:3
@@ -8997,6 +9054,7 @@ NASPi — 🟢 Активен
 ### adm.join.code.format — не тот формат — попытка не считается
 > text «K7F»
 - delete #4
+- markup off #3
 + send #5
 ⚠️ Код — 6 букв и цифр, например K7F-2QX. Попробуй ещё раз
   [✖️ Отмена | x:set_rt:0]
@@ -9004,6 +9062,7 @@ NASPi — 🟢 Активен
 ### adm.join.code.wrong — код не совпал
 > text «AAAAAA»
 - delete #4
+- markup off #3
 + send #5
 ⚠️ Код не совпал — сверь с экраном шлюза и пришли ещё раз. Осталось попыток: 2
   [✖️ Отмена | x:set_rt:0]
@@ -9679,7 +9738,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
   [📡 Пинг | gws:ping:1:]
   [☑️ VPN-транзит | gws:lan_ask:1:] [🗺 Подсети | gws:lan_nets:1:]
   [✏️ Изменить | gws:edit:1:]
-  [⬅️ Назад | set:rt:open::]
+  [⬅️ Назад | m:devices]
 ~ (пустой ответ)
 
 ### adm.link.gw.nav — карточка по ссылке — на место живого меню
@@ -10418,14 +10477,18 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.1.0/24 d
 ### adm.gtk.refused — токен бота сервера — сообщение удалено, переспрос, ввод открыт
 > text «1111111111:DUMMYSERVERDUMMYSERVERDU»
 - delete #2
+- markup off #1
 + send #3
 ⚠️ Токен не принят: это токен бота сервера AWG — шлюзу нужен свой бот. Пришли токен ещё раз или нажми «✖️ Отмена»
+  [✖️ Отмена | x:set_svc:0]
 
 ### adm.gtk.refused.taken — бот уже у другого шлюза — переспрос с его именем
 > text «2222222222:DUMMYTAKENDUMMYTAKENDUMMY»
 - delete #2
+- markup off #1
 + send #3
 ⚠️ Токен не принят: этот бот уже у шлюза Pi4 — нужен свой бот для каждого шлюза. Пришли токен ещё раз или нажми «✖️ Отмена»
+  [✖️ Отмена | x:set_svc:0]
 
 ### adm.gtk.done.newbot — новый бот, шлюз на связи — итог и строка «открой @бота и нажми «Старт»»
 > text «9876543210:DUMMYOTHERDUMMYOTHERDUMMY»
@@ -10893,6 +10956,7 @@ NASPi — 🟢 Активен
 
 ### adm.rsv.code.format — не тот формат кода
 > text «K7F»
+- markup off #3
 + send #5
 ⚠️ Код — 6 букв и цифр, например K7F-2QX. Попробуй ещё раз
   [✖️ Отмена | x:set_rsv:0]
@@ -10965,6 +11029,8 @@ NASPi — 🟢 Активен
 > text «AWGP1.AQQCAAChssPU5fYHGGqo-wARdnBuLWIuZXhhbXBsZS5uZXS3_QpjYgEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBQoyFB4oMgAAAGQAAADII8NGACPEzKBBkKsAQZIxoF9eEABfX5agAToIRkI»
 - delete #3
 - delete #2
+! правка удалённого #2
+- markup off #2
 + send #4
 🛟 <b>Стать резервом для удалённого сервера?</b>
 <code>vpn-b.example.net:47101</code> · v4.2.0
@@ -11012,6 +11078,8 @@ NASPi — 🟢 Активен
 > text «AWGP1.AQQDAAChssPU5fYHGGqo-wARdnBuLWIuZXhhbXBsZS5uZXS3_QpjYgEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBQoyFB4oMgAAAGQAAADII8NGACPEzKBBkKsAQZIxoF9eEABfX5agAb84WVs»
 - delete #3
 - delete #2
+! правка удалённого #2
+- markup off #2
 + send #4
 🛟 <b>Стать резервом для удалённого сервера?</b>
 <code>vpn-b.example.net:47101</code> · v4.3.0
@@ -11039,6 +11107,7 @@ NASPi — 🟢 Активен
 ### adm.rsv.accept.old — приглашение сервера ниже 4.2.0 — отказ до подключения
 > text «AWGP1.AQQBAQChssPU5fYHGGqo-wARdnBuLWIuZXhhbXBsZS5uZXS3_QpjYgEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBQoyFB4oMgAAAGQAAADII8NGACPEzKBBkKsAQZIxoF9eEABfX5agAVz9D30»
 - delete #3
+- markup off #2
 + send #4
 ⚠️ Удалённый сервер работает на v4.1.1. Для резервирования оба сервера должны использовать версию не ниже v4.2.0
   [✖️ Отмена | x:set_rsv:0]
@@ -11046,6 +11115,7 @@ NASPi — 🟢 Активен
 ### adm.rsv.accept.garbage — не приглашение — переспрос
 > text «привет»
 - delete #3
+- markup off #2
 + send #4
 ⚠️ Это не приглашение в резерв
   [✖️ Отмена | x:set_rsv:0]
@@ -11382,6 +11452,7 @@ NASPi — 🟢 Активен
 
 Показанный код удаляется из чата через 10 минут; последний показ — 12:00 (UTC+5)
   [🔑 Показать код | rsv:show_code:] [🔄 Сменить код | rsv:new_code:]
+  [🆘 Открыть бот «Beta» | https://t.me/beta_vpn_bot]
   [⬅️ Назад | set:rsv:open::]
 
 ### adm.rsv.guest.main — гость: главная с первой строкой

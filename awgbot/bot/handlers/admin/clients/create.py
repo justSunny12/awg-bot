@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.bot.callbacks import Menu, PeriodCB, PresetCB
 from awgbot.bot.inputs import TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.handlers.common import (
-    call, edit, ask_here, ask_tracked, cleanup_content, send_menu, drop_message)
+    call, edit, ask_here, cleanup_content, send_menu, drop_message, reask)
 from awgbot.domain.services import BYTES_PER_GB, ServiceError
 from awgbot.bot.states import CreateClient
 from awgbot.bot.handlers.admin.panel import _return_panel, _bot
@@ -33,7 +33,7 @@ async def add_client_name(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     await state.update_data(name=name)
     await state.set_state(CreateClient.limit)
@@ -71,7 +71,7 @@ async def add_client_limit(message: Message, services, state: FSMContext):
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     limit = parse_uint(raw)
     if limit is None:
-        await ask_tracked(message, services, texts.NUMBER_BAD_LIMIT)
+        await reask(message, services, state, texts.NUMBER_BAD_LIMIT)
         return
     name = (await state.get_data()).get("name") or ""
     await _devs_chosen(message, services, state, name, limit)
@@ -108,7 +108,7 @@ async def add_client_traffic(message: Message, services, state: FSMContext):
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
-        await ask_tracked(message, services, texts.NUMBER_BAD_TRAFFIC)
+        await reask(message, services, state, texts.NUMBER_BAD_TRAFFIC)
         return
     await _traffic_chosen(message, services, state, await state.get_data(), gb_value)
 

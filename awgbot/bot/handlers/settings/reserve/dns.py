@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import RsvCB
-from awgbot.bot.handlers.common import ask_tracked, call, cleanup_content, edit, send_menu
+from awgbot.bot.handlers.common import call, cleanup_content, edit, send_menu, ask_tracked, ask_next
 from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.states import ReserveDnsToken
 from awgbot.bot.texts.reserve import section as st_t
@@ -71,7 +71,7 @@ async def dns_token_received(message: Message, services, state: FSMContext):
     try:
         await call(services.reserve_dns_set_token, text)
     except ServiceError as e:
-        await ask_tracked(message, services, f"⚠️ {ui.toast_cap(e, html=getattr(e, "html", False))}", reply_markup=rkb.dns_token_prompt())
+        await ask_next(message, services, state, f"⚠️ {ui.toast_cap(e, html=getattr(e, "html", False))}", rkb.dns_token_prompt())
         return
     await state.clear()
     await cleanup_content(message.bot, services, message.chat.id)

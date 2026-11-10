@@ -12,8 +12,8 @@ from awgbot.bot.errors import error_line
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.inputs import TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.handlers.common import (
-    call, drop_message, edit, ask_here, ask_tracked, back_to_context, own_device, mine_or_held,
-    send_device_config, content_finisher)
+    call, drop_message, edit, ask_here, back_to_context, own_device, mine_or_held, send_device_config,
+    content_finisher, reask)
 from awgbot.domain.services import ServiceError
 from awgbot.infra.awg import AwgError
 from awgbot.bot.states import EditDeviceName, EditTrafficLimit
@@ -166,7 +166,7 @@ async def client_device_edit_name_apply(message: Message, client, services, stat
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     data = await state.get_data()
     await state.clear()
@@ -247,7 +247,7 @@ async def client_edit_traffic_apply(message: Message, client, services, state: F
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
-        await ask_tracked(message, services, texts.NUMBER_BAD)
+        await reask(message, services, state, texts.NUMBER_BAD)
         return
     data = await state.get_data()
     ref = data.get("dev_ref")
@@ -258,7 +258,7 @@ async def client_edit_traffic_apply(message: Message, client, services, state: F
         return
     note, ok = await devcore.apply_device_limit(services, dev, gb_value)
     if not ok:
-        await ask_tracked(message, services, note)
+        await reask(message, services, state, note)
         return
     await state.clear()
     await back_to_context(message, services, data, "client", client, note=note)

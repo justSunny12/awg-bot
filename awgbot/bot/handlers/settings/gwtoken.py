@@ -13,7 +13,7 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts, ui
 from awgbot.bot.callbacks import SetCB
-from awgbot.bot.handlers.common import ask_here, ask_tracked, back_to_context, call, edit
+from awgbot.bot.handlers.common import ask_here, back_to_context, call, edit, reask
 from awgbot.bot.states import GatewayBotToken
 from awgbot.domain.services.types import ServiceError
 
@@ -74,7 +74,7 @@ async def gwtoken_received(message: Message, state: FSMContext, services):
             return                                        # «✖️ Отмена», пока ждали Telegram, — не записываем
         await call(services.gateway_token_replace, slot, token)
     except ServiceError as e:
-        await ask_tracked(message, services, texts.gateway_token_refused(str(e)))
+        await reask(message, services, state, texts.gateway_token_refused(str(e)))
         return
     await state.clear()
     from awgbot.runtime import gwbotme, linkserver

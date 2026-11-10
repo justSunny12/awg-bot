@@ -142,7 +142,8 @@ def gateways_kb(states, *, enabled: bool = True, provisioned: bool = True, awake
     return ui.rows(*slot_rows, *body, *tail)
 
 
-def gateway_card(state, *, back_to_list: bool, back_main: bool = False) -> InlineKeyboardMarkup:
+def gateway_card(state, *, back_to_list: bool, back_main: bool = False,
+                 back_devices: bool = False) -> InlineKeyboardMarkup:
     """Карточка слота: у резервного — «▶️ Сделать активным» первым рядом;
     [📡 Пинг] / [✅ VPN-транзит] [🗺 Подсети] / [🛜 Роутер] [✏️ Изменить] /
     [⬅️ Назад]. Без VPN-транзита — без «🛜 Роутер». Конфигурацию слоту везёт
@@ -151,6 +152,8 @@ def gateway_card(state, *, back_to_list: bool, back_main: bool = False) -> Inlin
     gw = state["gateway"]
     if back_main:
         exit_row = ui.to_menu(Menu(action="main"))
+    elif back_devices:                                # открыта из «📱 Мои устройства» — туда и возвращаемся
+        exit_row = ui.back(Menu(action="devices"))
     else:
         exit_row = ui.back(GwSlotCB(action="list") if back_to_list else SetCB(sec="rt"))
     return ui.rows(

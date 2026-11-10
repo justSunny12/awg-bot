@@ -12,7 +12,7 @@ from awgbot.bot import ui
 from awgbot.bot import texts
 from awgbot.bot.states import BackupPassphrase
 from awgbot.bot.errors import error_html, error_line, spoken
-from awgbot.bot.handlers.common import call, ask_tracked, cleanup_content, send_menu
+from awgbot.bot.handlers.common import call, cleanup_content, send_menu, reask
 from awgbot.bot.inputs import PORT_MAX, parse_uint
 from awgbot.domain.services import ServiceError
 from .base import Hooks, ask, after_input
@@ -86,7 +86,7 @@ async def port_received(message: Message, state: FSMContext, services, hooks: Ho
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     port = parse_uint(raw, 1, PORT_MAX)
     if port is None or not sshd.valid_port(port):
-        await ask_tracked(message, services, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")
+        await reask(message, services, state, "⚠️ Порт — число от 1 до 65535, попробуй ещё раз")
         return
     st = await call(spec.screen)
     if st.get("owner"):
@@ -103,7 +103,7 @@ async def port_received(message: Message, state: FSMContext, services, hooks: Ho
     try:
         busy = await call(services.ssh_port_busy, port)
     except ServiceError as e:
-        await ask_tracked(message, services, error_line(e))
+        await reask(message, services, state, error_line(e))
         return
     if busy:
         await state.clear()

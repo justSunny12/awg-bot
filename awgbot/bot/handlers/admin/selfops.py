@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.bot.callbacks import AdminSelfCB, Menu
 from awgbot.bot.errors import error_line
-from awgbot.bot.handlers.common import call, edit, ask_here, ask_tracked, back_to_context, cleanup_content, send_menu
+from awgbot.bot.handlers.common import call, edit, ask_here, back_to_context, cleanup_content, send_menu, reask
 from awgbot.domain.services import LimitReached, ServiceError
 from awgbot.bot.states import AdminSelfAddDevice
 
@@ -68,7 +68,7 @@ async def self_add_name(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     await state.clear()
     ac = await _self(services)
@@ -78,4 +78,4 @@ async def self_add_name(message: Message, services, state: FSMContext):
         await back_to_context(message, services, {"ctx_kind": "devices"}, "admin", note=error_line(e))
         return
     await cleanup_content(message.bot, services, message.chat.id)
-    await send_menu(message, services, texts.device_created(name, 0), kb.device_created_kb(created.device_id))
+    await send_menu(message, services, texts.device_created(name, 0), kb.device_created_kb(created.device_id, help=False))

@@ -17,7 +17,7 @@ from awgbot.bot.filters import RoleFilter
 from awgbot.bot.inputs import parse_uint
 from awgbot.bot.notifier import notify_one, send_notifications
 from awgbot.bot.handlers.common import (
-    call, cleanup_content, edit, ask_here, ask_tracked, back_to_context, mine_or_held)
+    call, cleanup_content, edit, ask_here, back_to_context, mine_or_held, reask)
 from awgbot.bot.states import PauseDays
 from awgbot.agent.enums import PauseMode, PeriodKind
 from awgbot.bot.handlers import devcore
@@ -187,7 +187,7 @@ async def pause_other_apply(message: Message, client, services, state: FSMContex
     avail = await call(services.pause_available_days, client.id)
     days = parse_uint(raw, 1, avail)
     if days is None:
-        await ask_tracked(message, services, texts.pause_days_bad(avail))
+        await reask(message, services, state, texts.pause_days_bad(avail))
         return
     await state.clear()
     await _enter_pause(message, services, client, days, via_cb=None)

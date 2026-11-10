@@ -93,16 +93,33 @@ def test_the_section_has_a_human_name():
 # ── Т-РА1 ───────────────────────────────────────────────────────────────────
 
 def test_the_panel_line_by_state():
+    """Имя резерва в строке — `peer_name` (имя второго сервера); `name` — имя своего
+    сервера AWG, им подписана строка Telegram: в строке резерва оно назвало бы не тот сервер."""
     assert panel.reserve_panel_line({}) == "", "строка резерва без раздела"
-    ok = panel.reserve_panel_line({"name": "Beta", "seen": "ok", "share": True})
-    assert ok == "🛟 Резерв «Beta»: на связи · часть ключа есть"
-    assert "части ключа ещё нет" in panel.reserve_panel_line({"name": "Beta", "seen": "ok", "share": False})
-    down = panel.reserve_panel_line({"name": "Beta", "seen": "down", "since": "2026-10-21T13:58:00+03:00"})
-    assert down.startswith("⚠️ Резерв «Beta»: нет связи с ") and down.endswith("этот шлюз не голосует")
-    moved = panel.reserve_panel_line({"name": "Beta", "seen": "ok", "open": True, "rx": 5_000_000, "tx": 1_000_000,
+    ok = panel.reserve_panel_line({"name": "Alpha", "peer_name": "Beta", "seen": "ok", "share": True})
+    assert ok == "🛟 Резерв «Beta»: на связи · часть ключа есть", ok
+    assert "части ключа ещё нет" in panel.reserve_panel_line({"peer_name": "Beta", "seen": "ok", "share": False})
+    down = panel.reserve_panel_line({"name": "Alpha", "peer_name": "Beta", "seen": "down",
+                                     "since": "2026-10-21T13:58:00+03:00"})
+    assert down.startswith("⚠️ Резерв «Beta»: нет связи с ") and down.endswith("этот шлюз не голосует"), down
+    moved = panel.reserve_panel_line({"peer_name": "Beta", "seen": "ok", "open": True, "rx": 5_000_000, "tx": 1_000_000,
                                       "since_open": "2026-10-21T03:12:00+03:00"})
     assert moved.startswith("🛟 Резерв «Beta»: пользователи на нём с ") and "через резервный линк" in moved
-    assert "<" not in panel.reserve_panel_line({"name": "<b>x</b>", "seen": "ok"}), "имя резерва не экранировано"
+    assert "<" not in panel.reserve_panel_line({"peer_name": "<b>x</b>", "seen": "ok"}), "имя резерва не экранировано"
+
+
+@pytest.mark.parametrize("rsv, want", [
+    ({"name": "Alpha", "seen": "ok", "share": True}, "🛟 Резерв: на связи · часть ключа есть"),
+    ({"name": "Alpha", "seen": "down"}, "⚠️ Резерв: нет связи — при падении сервера AWG этот шлюз не голосует"),
+    ({"name": "Alpha", "open": True}, "🛟 Резерв: пользователи на нём"),
+    ({"peer_name": "", "seen": "ok", "share": False}, "🛟 Резерв: на связи · части ключа ещё нет"),
+], ids=["ok", "down", "open", "empty-peer"])
+def test_without_the_reserve_name_the_line_has_no_quotes_and_not_the_own_name(rsv, want):
+    """Имени второго сервера нет — «🛟 Резерв: …» без ёлочек; имя своего сервера
+    (`name`) в строку резерва не идёт."""
+    got = panel.reserve_panel_line(rsv)
+    assert got == want, got
+    assert "Alpha" not in got and "«" not in got
 
 
 # ── уведомления этапа без точки в конце ─────────────────────────────────────

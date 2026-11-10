@@ -8,7 +8,7 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from awgbot.bot.callbacks import BroadcastCB, PresetCB
-from awgbot.bot.handlers.common import edit, ask_tracked, cleanup_content, send_menu
+from awgbot.bot.handlers.common import edit, cleanup_content, send_menu, ask_next
 from awgbot.bot.inputs import parse_uint
 from awgbot.bot.states import Broadcast
 from awgbot.bot.handlers.admin import broadcast as pkg       # имена пакета — через него: их подменяют тесты
@@ -201,6 +201,6 @@ async def broadcast_days(message: Message, state: FSMContext, services):
     raw = (message.text or "").strip()
     days = parse_uint(raw, 1, 365)
     if days is None:
-        await ask_tracked(message, services, texts.BROADCAST_DAYS_BAD, reply_markup=kb.broadcast_cancel())
+        await ask_next(message, services, state, texts.BROADCAST_DAYS_BAD, kb.broadcast_cancel())
         return
     await _days_chosen(message, state, services, days)

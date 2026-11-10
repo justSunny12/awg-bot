@@ -18,9 +18,9 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.bot.callbacks import ClientCB, DelDeviceCB, DeviceCB, Menu, PresetCB, ReassignCB
 from awgbot.bot.errors import error_line
-from awgbot.bot.handlers.common import (call, edit, edit_nav, ask_here, ask_tracked, back_to_context,
-                                        cleanup_content, drop_message, remove_device_and_notify,
-                                        send_device_config)
+from awgbot.bot.handlers.common import (
+    call, edit, edit_nav, ask_here, back_to_context, cleanup_content, drop_message, remove_device_and_notify,
+    send_device_config, reask)
 from awgbot.bot.notifier import notify_one
 from awgbot.domain.services import LimitReached, ServiceError
 from awgbot.infra.awg import AwgError
@@ -123,7 +123,7 @@ async def admin_add_device_name(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     data = await state.get_data()
     await state.clear()
@@ -164,15 +164,19 @@ async def _back_target(services, dev) -> str:
     return ClientCB(action="open", client_id=dev.client_id).pack()
 
 
-async def device_card_parts(services, dev):
+async def device_card_parts(services, dev, chat_id: int | None = None):
     """(текст, клавиатура) карточки устройства для админа; шлюз — карточка
-    слота."""
+    слота. `chat_id` — карточку открыли из «📱 Мои устройства»: «Назад» с
+    карточки слота и её подэкранов ведёт туда же."""
     if dev.is_gateway:
         gw = await call(services.db.gateway_by_device, dev.id)
         slot = gw.id if gw is not None else 0
         if slot:
             from awgbot.bot.handlers.admin.panel import gateway_card_screen
-            return await gateway_card_screen(services, slot)
+            from awgbot.bot.handlers.common import card_from_devices
+            if chat_id is not None:
+                card_from_devices(chat_id)
+            return await gateway_card_screen(services, slot, chat_id)
         return texts.gateway_device_card(dev, None), kb.gateway_card_button(0)   # без слота — только «Назад»
     client = await call(services.db.get_client, dev.client_id)
     plimit = int(client.traffic_limit) if client else 0
@@ -190,7 +194,7 @@ async def admin_device_open(cb: CallbackQuery, callback_data: DeviceCB, services
     if dev is None:
         await cb.answer(ui.Toast.no_device, show_alert=True)
         return
-    await edit(cb, *await device_card_parts(services, dev))
+    await edit(cb, *await device_card_parts(services, dev, cb.message.chat.id))
     await cb.answer()
 
 
@@ -264,7 +268,7 @@ async def device_edit_name_apply(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     data = await state.get_data()
     await state.clear()
@@ -328,7 +332,7 @@ async def apply_device_limit_typed(message: Message, services, state: FSMContext
         return
     note, ok = await devcore.apply_device_limit(services, dev, gb_value)
     if not ok:
-        await ask_tracked(message, services, note)
+        await reask(message, services, state, note)
         return
     await state.clear()
     await back_to_context(message, services, data, "admin", note=note)

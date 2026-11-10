@@ -14,7 +14,7 @@ from awgbot.bot.callbacks import GwMarkCB, GwSlotCB
 from awgbot.bot.errors import error_line
 from awgbot.bot.states import GatewayLanSubnets, GatewayLabel
 from awgbot.domain.services import ServiceError
-from awgbot.bot.handlers.common import call, edit, send_menu, card_from_main, ask_here, ask_tracked, cleanup_content
+from awgbot.bot.handlers.common import call, edit, send_menu, card_from_main, ask_here, cleanup_content, reask
 
 log = logging.getLogger("awgbot.handlers.settings")
 from ._router import router
@@ -286,7 +286,7 @@ async def gateway_lan_received(message: Message, state: FSMContext, services):
         st = await call(services.gateway_screen_state, slot, lazy_ping=False)
     except ServiceError as e:
         from awgbot.util.textfmt import addr_codes
-        await ask_tracked(message, services, f"⚠️ {addr_codes(str(e))}")   # ввод открыт, «Отмена» на месте
+        await reask(message, services, state, f"⚠️ {addr_codes(str(e))}")   # ввод открыт, «Отмена» на месте
         return
     await state.clear()
     await cleanup_content(message.bot, services, message.chat.id)
@@ -363,7 +363,7 @@ async def gateway_label_received(message: Message, state: FSMContext, services):
         await call(services.gateway_set_label, slot, message.text or "")
         gw = await call(services.db.gateway, slot)
     except ServiceError as e:
-        await ask_tracked(message, services, error_line(e))
+        await reask(message, services, state, error_line(e))
         return
     await state.clear()
     await back_to_context(message, services, data, "admin",

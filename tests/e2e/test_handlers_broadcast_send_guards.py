@@ -36,7 +36,7 @@ pytestmark = pytest.mark.e2e
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     admin_h._last_broadcast_at.clear()
-    monkeypatch.setattr(_common, "_card_from_main", set())
+    monkeypatch.setattr(_common, "_card_origin", {})
 
 
 def _cb(fake_bot):

@@ -12,7 +12,7 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import RsvCB
-from awgbot.bot.handlers.common import ask_tracked, call, cleanup_content
+from awgbot.bot.handlers.common import call, cleanup_content, ask_next
 from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.states import ReserveInviteCode
 from awgbot.bot.texts.reserve import pairing as pt
@@ -51,8 +51,21 @@ async def invite(cb: CallbackQuery, services, state: FSMContext):
     await cb.answer()
 
 
+async def _foreign_invite(callback_data: RsvCB, services) -> bool:
+    """Кнопка несёт id приглашения (под сообщением приглашения): не совпал с идущим —
+    она от прежнего. Кнопка раздела («⬅️ Отменить приглашение») id не несёт — к идущему."""
+    pid = str(getattr(callback_data, "pid", "") or "")
+    if not pid:
+        return False
+    st = await call(services.reserve_invite)
+    return str(st.get("id") or "") != pid
+
+
 @router.callback_query(RsvCB.filter(F.action == "code"))
 async def code_ask(cb: CallbackQuery, callback_data: RsvCB, services, state: FSMContext):
+    if await _foreign_invite(callback_data, services):
+        await cb.answer(pt.CODE_GONE, show_alert=True)     # кнопка под сообщением прежнего приглашения
+        return
     res = await call(services.reserve_pair_wait)
     if res == "gone":
         await cb.answer(pt.CODE_GONE, show_alert=True)
@@ -62,7 +75,7 @@ async def code_ask(cb: CallbackQuery, callback_data: RsvCB, services, state: FSM
         return
     await state.set_state(ReserveInviteCode.value)
     await state.update_data(rsv_pid=callback_data.pid)
-    await ask_tracked(cb.message, services, pt.CODE_PROMPT, reply_markup=rkb.code_prompt())
+    await ask_next(cb.message, services, state, pt.CODE_PROMPT, rkb.code_prompt())
     await cb.answer()
 
 
@@ -72,7 +85,7 @@ async def code_received(message: Message, services, state: FSMContext):
     res = await call(services.reserve_pair_code, message.text or "")
     r = res.get("result")
     if r == "format":
-        await ask_tracked(message, services, pt.CODE_FORMAT, reply_markup=rkb.code_prompt())
+        await ask_next(message, services, state, pt.CODE_FORMAT, rkb.code_prompt())
         return
     await state.clear()
     await cleanup_content(message.bot, services, message.chat.id)
@@ -85,7 +98,7 @@ async def code_received(message: Message, services, state: FSMContext):
         await message.answer(pt.CODE_GONE if r == "gone" else pt.invite_expired(st))
     elif r == "wrong":
         await pairlink.pair_wrong(int(res.get("left") or 0))
-        await ask_tracked(message, services, pt.code_wrong(int(res.get("left") or 0)), reply_markup=rkb.code_prompt())
+        await ask_next(message, services, state, pt.code_wrong(int(res.get("left") or 0)), rkb.code_prompt())
         await state.set_state(ReserveInviteCode.value)
     elif r == "refused":
         await pairlink.pair_close("code")
@@ -97,8 +110,11 @@ async def code_received(message: Message, services, state: FSMContext):
 
 
 @router.callback_query(RsvCB.filter(F.action == "cancel"))
-async def cancel(cb: CallbackQuery, services, state: FSMContext):
+async def cancel(cb: CallbackQuery, callback_data: RsvCB, services, state: FSMContext):
     from awgbot.runtime import pairlink
+    if await _foreign_invite(callback_data, services):
+        await cb.answer(pt.CODE_GONE, show_alert=True)     # кнопка прежнего приглашения текущее не отменяет
+        return
     await state.clear()
     st = await call(services.reserve_invite)
     if not st.get("id"):

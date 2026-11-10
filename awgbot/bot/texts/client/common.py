@@ -17,7 +17,6 @@ TELEGRAM_RISK = "⚠️ Если Telegram у тебя открывается т�
 
 # payload deep-link'ов пользователя и гостя (/start <payload>): экран реестра
 SUB_PAYLOAD = "sub"
-RF_PAYLOAD_CLIENT = "rf"
 DEV_PAYLOAD = "dev"
 
 

@@ -10,7 +10,7 @@ from awgbot.bot.roles import GATEWAY
 from awgbot.bot.callbacks import GwCB
 from awgbot.bot.errors import error_line
 from awgbot.bot.handlers import settingscore as core
-from awgbot.bot.handlers.common import call, edit_nav, send_menu, ask_here, ask_tracked
+from awgbot.bot.handlers.common import call, edit_nav, send_menu, ask_here, reask
 from awgbot.bot.inputs import parse_uint
 from awgbot.bot.states import SshPort, GwSshAllow
 from awgbot.domain.services import ServiceError
@@ -99,7 +99,7 @@ async def gw_ssh_allow_received(message: Message, state: FSMContext, services):
         after = await call(services.ssh_allow_add, raw)
     except ServiceError as e:
         # html — деталь уже размечена и экранирована доменом (адрес моноширинным): error_html это учитывает
-        await ask_tracked(message, services, f"{error_line(e)}. Попробуй ещё раз")
+        await reask(message, services, state, f"{error_line(e)}. Попробуй ещё раз")
         return
     await state.clear()
     new = [x for x in after if x not in before]
@@ -178,9 +178,6 @@ async def gw_ssh_action(cb: CallbackQuery, callback_data: GwCB, services, state:
 # шлюза с панели и экрана здоровья.
 @router.callback_query(GwCB.filter(F.action == "reassert"))
 async def gw_confirm(cb: CallbackQuery, callback_data: GwCB, services):
-    if callback_data.action != "reassert":
-        await pkg._shared(cb, callback_data, services)
-        return
     back = callback_data.val if callback_data.val in ("panel", "health") else "panel"   # откуда пришли — туда и отмена
     await edit_nav(cb, services, texts.gw_confirm_reassert(await call(services.carries_traffic)),
                    kb.gateway_confirm_kb("reassert", back))
@@ -189,9 +186,6 @@ async def gw_confirm(cb: CallbackQuery, callback_data: GwCB, services):
 
 @router.callback_query(GwCB.filter(F.action == "reassert!"))
 async def gw_execute(cb: CallbackQuery, callback_data: GwCB, services):
-    if callback_data.action != "reassert!":
-        await pkg._shared(cb, callback_data, services)
-        return
     await cb.answer("Восстанавливаю…")
     ok, detail = await call(services.reassert)
     # снимок с новым состоянием — на ВПС сейчас, а не через тик

@@ -14,7 +14,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
 from awgbot.bot import texts
-from awgbot.bot.handlers.common import call, ask_tracked
+from awgbot.bot.handlers.common import call, ask_next
 from awgbot.bot.inputs import PORT_MAX, parse_uint
 from awgbot.bot.states import EmailSetup
 from awgbot.infra import mail
@@ -68,7 +68,7 @@ def register(router, *, cancel_kb, done) -> dict:
         await _track(message, services)
         addr = (message.text or "").strip()
         if not mail.is_address(addr):
-            await ask_tracked(message, services, texts.EMAIL_BAD_ADDRESS)
+            await ask_next(message, services, state, texts.EMAIL_BAD_ADDRESS, cancel_kb())
             return
         await state.update_data(email_address=addr)
         provider = mail.detect_provider(addr)
@@ -76,11 +76,11 @@ def register(router, *, cancel_kb, done) -> dict:
             imap, ip, smtp, sp = provider
             await state.update_data(imap_host=imap, imap_port=ip, smtp_host=smtp, smtp_port=sp)
             await state.set_state(EmailSetup.password)
-            await ask_tracked(message, services,
-                              texts.email_ask_password(addr, provider), reply_markup=cancel_kb())
+            await ask_next(message, services, state,
+                              texts.email_ask_password(addr, provider), cancel_kb())
             return
         await state.set_state(EmailSetup.imap_host)
-        await ask_tracked(message, services, texts.EMAIL_ASK_IMAP, reply_markup=cancel_kb())
+        await ask_next(message, services, state, texts.EMAIL_ASK_IMAP, cancel_kb())
 
     @router.message(EmailSetup.imap_host)
     async def imap_host(message: Message, state: FSMContext, services):
@@ -92,23 +92,23 @@ def register(router, *, cancel_kb, done) -> dict:
         if hp is not None:
             await state.update_data(imap_host=hp[0], imap_port=hp[1])
             await state.set_state(EmailSetup.smtp_host)
-            await ask_tracked(message, services, texts.EMAIL_ASK_SMTP, reply_markup=cancel_kb())
+            await ask_next(message, services, state, texts.EMAIL_ASK_SMTP, cancel_kb())
             return
         if ":" in v or not _host_ok(v):                  # «host:99999» — переспрос, не имя
-            await ask_tracked(message, services, texts.EMAIL_BAD_HOST); return
+            await ask_next(message, services, state, texts.EMAIL_BAD_HOST, cancel_kb()); return
         await state.update_data(imap_host=v)
         await state.set_state(EmailSetup.imap_port)
-        await ask_tracked(message, services, texts.EMAIL_ASK_IMAP_PORT, reply_markup=cancel_kb())
+        await ask_next(message, services, state, texts.EMAIL_ASK_IMAP_PORT, cancel_kb())
 
     @router.message(EmailSetup.imap_port)
     async def imap_port(message: Message, state: FSMContext, services):
         await _track(message, services)
         v = (message.text or "").strip()
         if not _port_ok(v):
-            await ask_tracked(message, services, texts.EMAIL_BAD_PORT); return
+            await ask_next(message, services, state, texts.EMAIL_BAD_PORT, cancel_kb()); return
         await state.update_data(imap_port=int(v))
         await state.set_state(EmailSetup.smtp_host)
-        await ask_tracked(message, services, texts.EMAIL_ASK_SMTP, reply_markup=cancel_kb())
+        await ask_next(message, services, state, texts.EMAIL_ASK_SMTP, cancel_kb())
 
     @router.message(EmailSetup.smtp_host)
     async def smtp_host(message: Message, state: FSMContext, services):
@@ -119,25 +119,24 @@ def register(router, *, cancel_kb, done) -> dict:
             await state.update_data(smtp_host=hp[0], smtp_port=hp[1])
             await state.set_state(EmailSetup.password)
             addr = (await state.get_data()).get("email_address", "")
-            await ask_tracked(message, services, texts.email_ask_password(addr), reply_markup=cancel_kb())
+            await ask_next(message, services, state, texts.email_ask_password(addr), cancel_kb())
             return
         if ":" in v or not _host_ok(v):
-            await ask_tracked(message, services, texts.EMAIL_BAD_HOST); return
+            await ask_next(message, services, state, texts.EMAIL_BAD_HOST, cancel_kb()); return
         await state.update_data(smtp_host=v)
         await state.set_state(EmailSetup.smtp_port)
-        await ask_tracked(message, services, texts.EMAIL_ASK_SMTP_PORT, reply_markup=cancel_kb())
+        await ask_next(message, services, state, texts.EMAIL_ASK_SMTP_PORT, cancel_kb())
 
     @router.message(EmailSetup.smtp_port)
     async def smtp_port(message: Message, state: FSMContext, services):
         await _track(message, services)
         v = (message.text or "").strip()
         if not _port_ok(v):
-            await ask_tracked(message, services, texts.EMAIL_BAD_PORT); return
+            await ask_next(message, services, state, texts.EMAIL_BAD_PORT, cancel_kb()); return
         await state.update_data(smtp_port=int(v))
         await state.set_state(EmailSetup.password)
         addr = (await state.get_data()).get("email_address", "")
-        await ask_tracked(message, services, texts.email_ask_password(addr),
-                          reply_markup=cancel_kb())
+        await ask_next(message, services, state, texts.email_ask_password(addr), cancel_kb())
 
     @router.message(EmailSetup.password)
     async def password(message: Message, state: FSMContext, services):
@@ -147,7 +146,7 @@ def register(router, *, cancel_kb, done) -> dict:
         except Exception:                                # noqa: BLE001
             pass
         if not pw:
-            await ask_tracked(message, services, "⚠️ Пароль пустой. Пришли пароль ещё раз")
+            await ask_next(message, services, state, "⚠️ Пароль пустой. Пришли пароль ещё раз", cancel_kb())
             return
         await _finish(message, state, services, pw)
 

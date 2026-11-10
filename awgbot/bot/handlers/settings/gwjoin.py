@@ -20,7 +20,7 @@ from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot.callbacks import GwJoinCB
 from awgbot.bot.errors import error_line
-from awgbot.bot.handlers.common import ask_tracked, call, cleanup_content
+from awgbot.bot.handlers.common import call, cleanup_content, ask_tracked, ask_next
 from awgbot.bot.states import GatewayJoinCode
 from awgbot.bot.texts.routing import join as jt
 from awgbot.domain.services import ServiceError
@@ -84,7 +84,7 @@ async def gwjoin_code_ask(cb: CallbackQuery, callback_data: GwJoinCB, services, 
     await cb.answer()
     await state.set_state(GatewayJoinCode.value)
     await state.update_data(gwjoin_slot=callback_data.slot, gwjoin_id=callback_data.jid)
-    await ask_tracked(cb.message, services, jt.JOIN_CODE_PROMPT, reply_markup=_CANCEL())
+    await ask_next(cb.message, services, state, jt.JOIN_CODE_PROMPT, _CANCEL())
 
 
 @router.message(GatewayJoinCode.value)
@@ -101,16 +101,16 @@ async def gwjoin_code_received(message: Message, state: FSMContext, services):
     except ServiceError as e:
         # ввод уже удалён — без ответа диалог выглядел бы повисшим; состояние
         # остаётся: отказ не окончательный (замок, база), код можно прислать снова
-        await ask_tracked(message, services, error_line(e), reply_markup=_CANCEL())
+        await ask_next(message, services, state, error_line(e), _CANCEL())
         return
     from awgbot.runtime import linkserver
     result = res.get("result")
     if result == "format":
-        await ask_tracked(message, services, jt.JOIN_CODE_FORMAT, reply_markup=_CANCEL())
+        await ask_next(message, services, state, jt.JOIN_CODE_FORMAT, _CANCEL())
         return
     if result == "wrong":
         await linkserver.join_wrong(slot, int(res.get("left") or 0))
-        await ask_tracked(message, services, jt.join_code_wrong(int(res.get("left") or 0)), reply_markup=_CANCEL())
+        await ask_next(message, services, state, jt.join_code_wrong(int(res.get("left") or 0)), _CANCEL())
         return
     await state.clear()
     await cleanup_content(message.bot, services, message.chat.id)   # приглашение и переспросы — прочь

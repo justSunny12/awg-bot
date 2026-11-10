@@ -6,7 +6,7 @@ from aiogram.types import Message
 from awgbot.bot import keyboards as kb
 from awgbot.bot import texts
 from awgbot.bot.states import BackupPassphrase, SettingsInput
-from awgbot.bot.handlers.common import call, ask_tracked
+from awgbot.bot.handlers.common import call, ask_next, reask
 from .base import Hooks, after_input
 from .values import receive_value
 from .actions import _take_secret_message
@@ -28,13 +28,12 @@ def register(router, hooks: Hooks, *, default_sec: str = "root") -> dict:
         from awgbot.domain.backup.crypto import MIN_PASSPHRASE_LEN
         phrase = await _take_secret_message(message)
         if len(phrase) < MIN_PASSPHRASE_LEN:
-            await ask_tracked(message, services,
-                              f"⚠️ Ключевая фраза короче {MIN_PASSPHRASE_LEN} символов. Пришли другую")
+            await reask(message, services, state,
+                        f"⚠️ Ключевая фраза короче {MIN_PASSPHRASE_LEN} символов. Пришли другую")
             return
         await state.update_data(passphrase=phrase)
         await state.set_state(BackupPassphrase.second)
-        await ask_tracked(message, services, texts.BACKUP_ASK_PASSPHRASE_AGAIN,
-                          reply_markup=kb.cancel_input("set_backup"))
+        await ask_next(message, services, state, texts.BACKUP_ASK_PASSPHRASE_AGAIN, kb.cancel_input("set_backup"))
 
     async def passphrase_second_h(message: Message, state: FSMContext, services):
         phrase = await _take_secret_message(message)
@@ -42,8 +41,7 @@ def register(router, hooks: Hooks, *, default_sec: str = "root") -> dict:
         if phrase != first:
             await state.set_state(BackupPassphrase.first)
             await state.update_data(passphrase="")
-            await ask_tracked(message, services, texts.BACKUP_PASSPHRASE_MISMATCH,
-                              reply_markup=kb.cancel_input("set_backup"))
+            await ask_next(message, services, state, texts.BACKUP_PASSPHRASE_MISMATCH, kb.cancel_input("set_backup"))
             return
         await state.clear()
         await call(services.backup_set_passphrase, phrase)

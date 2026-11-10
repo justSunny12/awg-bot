@@ -9,7 +9,7 @@ from awgbot.bot import texts
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.errors import error_line
 from awgbot.bot.states import SettingsInput
-from awgbot.bot.handlers.common import call, ask_tracked
+from awgbot.bot.handlers.common import call, reask
 from .base import Hooks, ask, after_input
 
 
@@ -30,7 +30,7 @@ async def start_edit(cb: CallbackQuery, services, hooks: Hooks, state: FSMContex
         from awgbot.bot.sections import email as email_sec
         from awgbot.bot.handlers.common import edit
         prompt = texts.email_ask_resume_address(await call(services.email_resume_address))
-        await state.update_data(ctx_kind=f"set_{email_sec.ID}", ctx_ref=0)
+        await state.update_data(ctx_kind=f"set_{email_sec.ID}", ctx_ref=0, ask_msg=cb.message.message_id)
         await edit(cb, prompt, email_sec.resume_prompt_kb(hooks.br))
         await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
         await cb.answer()
@@ -101,7 +101,7 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
     if key == "email.resume_address":
         from awgbot.infra import mail
         if not mail.is_address(raw):
-            await ask_tracked(message, services, texts.EMAIL_BAD_ADDRESS)
+            await reask(message, services, state, texts.EMAIL_BAD_ADDRESS)
             return
     elif key == "app.firewall.ssh_allow":
         # Вайтлист не «значение настройки», а список: пишет его сервис —
@@ -110,7 +110,7 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
         try:
             after = await call(services.firewall_allow_add, raw)
         except ServiceError as e:
-            await ask_tracked(message, services, error_line(e))
+            await reask(message, services, state, error_line(e))
             return
         await state.clear()
         added = [x for x in after if x not in before] or [raw]
@@ -123,7 +123,7 @@ async def _receive_text(message: Message, state: FSMContext, services, hooks: Ho
     else:
         ok, err = _validate_server_value(key, raw)
         if not ok:
-            await ask_tracked(message, services, f"⚠️ {texts._e(err)}")
+            await reask(message, services, state, f"⚠️ {texts._e(err)}")
             return
     old = str(settings.get(key, "") or "")
     shown_new = raw
@@ -171,7 +171,7 @@ async def _receive_backup_when(message: Message, state: FSMContext, services, ho
         if not (1 <= day <= 28 and 0 <= hour <= 23):
             raise ValueError
     except (ValueError, IndexError):
-        await ask_tracked(message, services, texts.BACKUP_WHEN_BAD)
+        await reask(message, services, state, texts.BACKUP_WHEN_BAD)
         return
     old = (settings.get_int("app.scheduler.backup_day", 1), settings.get_int("app.scheduler.backup_hour", 12))
     try:
@@ -192,7 +192,7 @@ async def _receive_bonus(message: Message, state: FSMContext, services, hooks: H
     try:
         spec = bonus.parse(message.text or "")
     except ValueError:
-        await ask_tracked(message, services, texts.BONUS_BAD)
+        await reask(message, services, state, texts.BONUS_BAD)
         return
     old = bonus.screen_text(bonus.current(settings))
     try:
@@ -233,7 +233,7 @@ async def receive_value(message: Message, state: FSMContext, services, hooks: Ho
         if not (lo <= val <= hi):
             raise ValueError
     except ValueError:
-        await ask_tracked(message, services, texts.settings_bad_value(key))
+        await reask(message, services, state, texts.settings_bad_value(key))
         return
     old = settings.get(key, sections.default(key))
     k = sections.scale(key)

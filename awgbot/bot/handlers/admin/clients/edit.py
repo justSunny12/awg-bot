@@ -16,7 +16,7 @@ from aiogram.types import CallbackQuery, Message
 from awgbot.bot.callbacks import ClientCB, PresetCB
 from awgbot.bot.errors import error_line
 from awgbot.bot.inputs import TRAFFIC_GB_MAX, parse_uint
-from awgbot.bot.handlers.common import call, edit, ask_here, ask_tracked, back_to_context
+from awgbot.bot.handlers.common import call, edit, ask_here, back_to_context, ask_next, reask
 from awgbot.bot.notifier import send_notifications
 from awgbot.domain.services import BYTES_PER_GB, ServiceError
 from awgbot.bot.states import EditLimit, EditName, EditPeriod, EditTrafficLimit
@@ -52,7 +52,7 @@ async def edit_name_apply(message: Message, services, state: FSMContext):
     name = (message.text or "").strip()
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     if not name:
-        await ask_tracked(message, services, texts.NAME_EMPTY)
+        await reask(message, services, state, texts.NAME_EMPTY)
         return
     data = await state.get_data()
     await state.clear()
@@ -118,7 +118,7 @@ async def edit_limit_apply(message: Message, services, state: FSMContext):
     await call(services.db.add_content_msg_id, message.chat.id, message.message_id)
     limit = parse_uint(raw)
     if limit is None:
-        await ask_tracked(message, services, texts.NUMBER_BAD_LIMIT)
+        await reask(message, services, state, texts.NUMBER_BAD_LIMIT)
         return
     data = await state.get_data()
     client = await call(services.db.get_client, data.get("client_id"))
@@ -184,8 +184,8 @@ async def edit_traffic_apply(message: Message, services, state: FSMContext):
     data = await state.get_data()
     gb_value = parse_uint(raw, 0, TRAFFIC_GB_MAX)
     if gb_value is None:
-        await ask_tracked(message, services,
-                          texts.NUMBER_BAD if data.get("target") == "device" else texts.NUMBER_BAD_TRAFFIC)
+        await reask(message, services, state,
+                    texts.NUMBER_BAD if data.get("target") == "device" else texts.NUMBER_BAD_TRAFFIC)
         return
     if data.get("target") == "device":
         from awgbot.bot.handlers.admin.devices import apply_device_limit_typed
@@ -210,7 +210,8 @@ async def edit_period_start(cb: CallbackQuery, callback_data: ClientCB, services
     if client is None:
         return
     await state.set_state(EditPeriod.start)
-    await state.update_data(ctx_kind="edit", ctx_ref=client.id, client_id=client.id, notify=True)
+    await state.update_data(ctx_kind="edit", ctx_ref=client.id, client_id=client.id, notify=True,
+                            ask_msg=cb.message.message_id)
     await edit(cb, texts.period_start_prompt(client), kb.period_input_kb(client.id, end=False))
     await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
     await cb.answer()
@@ -227,7 +228,7 @@ async def _period_start_chosen(message: Message, services, state: FSMContext, cl
     if via_cb is not None:
         await edit(via_cb, prompt, markup)
         return
-    await ask_tracked(message, services, prompt, reply_markup=markup)
+    await ask_next(message, services, state, prompt, markup)
 
 
 async def _period_end_chosen(message: Message, services, state: FSMContext, client, new_end) -> None:
@@ -267,13 +268,15 @@ async def edit_period_start_apply(message: Message, services, state: FSMContext)
     if raw == "-":
         new_start = client.period_start and timeutil.parse_iso(client.period_start)
         if new_start is None:
-            await ask_tracked(message, services, texts.PERIOD_NO_START)
+            await reask(message, services, state, texts.PERIOD_NO_START,
+                        kb.period_input_kb(client.id, end=False, notify=await notify_on(state)))
             return
     else:
         try:
             new_start = timeutil.parse_dt_sec(raw)
         except ValueError:
-            await ask_tracked(message, services, texts.PERIOD_BAD)
+            await reask(message, services, state, texts.PERIOD_BAD,
+                        kb.period_input_kb(client.id, end=False, notify=await notify_on(state)))
             return
     await _period_start_chosen(message, services, state, client, new_start)
 
@@ -295,7 +298,8 @@ async def edit_period_end_apply(message: Message, services, state: FSMContext):
         try:
             new_end = timeutil.parse_dt_sec(raw)
         except ValueError:
-            await ask_tracked(message, services, texts.PERIOD_BAD)
+            await reask(message, services, state, texts.PERIOD_BAD,
+                        kb.period_input_kb(client.id, end=True, notify=await notify_on(state)))
             return
     await _period_end_chosen(message, services, state, client, new_end)
 

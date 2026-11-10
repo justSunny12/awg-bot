@@ -11,7 +11,7 @@ from awgbot.common import settings
 from awgbot.bot import texts
 from awgbot.bot.roles import MAIN
 from awgbot.bot import keyboards as kb
-from awgbot.bot.handlers.common import call, edit, send_menu, card_is_from_main, edit_nav
+from awgbot.bot.handlers.common import call, edit, send_menu, card_is_from_main, card_is_from_devices, edit_nav
 
 log = logging.getLogger("awgbot.handlers.settings")
 
@@ -187,6 +187,7 @@ async def bundle_installed(bot, services, slot_id: int) -> None:
 
 def card_kb(st: dict, chat_id: int | None) -> InlineKeyboardMarkup:
     """Клавиатура карточки слота: выход на главную, если карточку открыли
-    ссылкой оттуда (common.card_from_main), иначе в список или раздел."""
+    ссылкой оттуда (common.card_from_main), в «📱 Мои устройства», если пришли из них
+    (card_from_devices), иначе в список или раздел."""
     return kb.gateway_card(st, back_to_list=len(st["states"]) > 1,
-                           back_main=card_is_from_main(chat_id))
+                           back_main=card_is_from_main(chat_id), back_devices=card_is_from_devices(chat_id))

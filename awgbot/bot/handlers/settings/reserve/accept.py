@@ -12,7 +12,7 @@ from aiogram.types import CallbackQuery, Message
 
 from awgbot.bot import ui
 from awgbot.bot.callbacks import RsvCB
-from awgbot.bot.handlers.common import ask_tracked, call, cleanup_content, edit
+from awgbot.bot.handlers.common import call, cleanup_content, edit, ask_next
 from awgbot.bot.keyboards import reserve as rkb
 from awgbot.bot.states import ReserveAcceptToken
 from awgbot.bot.texts.reserve import pairing as pt
@@ -26,7 +26,7 @@ log = logging.getLogger("awgbot.handlers.settings")
 @router.callback_query(RsvCB.filter(F.action == "accept"))
 async def accept_ask(cb: CallbackQuery, services, state: FSMContext):
     await state.set_state(ReserveAcceptToken.value)
-    await ask_tracked(cb.message, services, pt.ACCEPT_PROMPT, reply_markup=rkb.code_prompt())
+    await ask_next(cb.message, services, state, pt.ACCEPT_PROMPT, rkb.code_prompt())
     await cb.answer()
 
 
@@ -50,11 +50,11 @@ async def token_received(message: Message, services, state: FSMContext):
     try:
         text, markup = await _dialog(services, token, True)
     except ServiceError as e:
-        await ask_tracked(message, services, f"⚠️ {ui.toast_cap(e, html=getattr(e, "html", False))}", reply_markup=rkb.code_prompt())
+        await ask_next(message, services, state, f"⚠️ {ui.toast_cap(e, html=getattr(e, "html", False))}", rkb.code_prompt())
         return
     await state.update_data(token=token, rf=True)
     await cleanup_content(message.bot, services, message.chat.id)
-    await ask_tracked(message, services, text, reply_markup=markup)
+    await ask_next(message, services, state, text, markup)
 
 
 @router.callback_query(RsvCB.filter(F.action == "rf"))

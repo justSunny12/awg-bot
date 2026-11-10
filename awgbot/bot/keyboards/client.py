@@ -246,10 +246,12 @@ def add_device_kb(*, for_friend: bool, ctx_kind: str = "main") -> InlineKeyboard
         ("✖️ Отмена", CancelCB(kind=ctx_kind)))
 
 
-def device_created_kb(device_id: int) -> InlineKeyboardMarkup:
-    """После создания своего устройства: сразу выдача, помощь, в меню."""
+def device_created_kb(device_id: int, *, help: bool = True) -> InlineKeyboardMarkup:
+    """После создания своего устройства: сразу выдача, помощь, в меню. `help=False` — у
+    администратора: гайды подключения разбирают только роутеры пользователя и гостя, кнопка
+    у него отвечала «Кнопка устарела»."""
     return ui.rows(issue_row(DeviceCB, device_id),
-                   [("❓ Как подключить", HelpCB(platform="root")), ui.to_menu(Menu(action="main"))])
+                   [("❓ Как подключить", HelpCB(platform="root")) if help else None, ui.to_menu(Menu(action="main"))])
 
 
 def invite_kb(plain_text: str, link: str) -> InlineKeyboardMarkup:
@@ -303,8 +305,14 @@ def guide_nav(guide: str, step: int, last: int, *, next_guide: str = None,
         forward = [("📶 Подключение", GuideCB(guide=next_guide, step=0))]
     else:
         forward = []
+    # с первого шага «Назад» — к выбору платформы (иначе вернуться можно было только через меню);
+    # гайд про шторку открывается с последнего шага подключения — у него «Назад» с первого шага нет
+    first_back = None if guide == "toggle" else ui.back(FriendCB(action="help") if guest else HelpCB(platform="root"))
+    back = ui.back(GuideCB(guide=guide, step=step - 1)) if step > 0 else first_back
+    wide = len(forward) > 1                           # «✅ Установил» и «Нет Google Play ➡️» — третья в ряд не влезет
     return ui.rows(
-        [ui.back(GuideCB(guide=guide, step=step - 1)) if step > 0 else None, *forward],
+        forward if wide else [back, *forward],
+        back if wide else None,
         ("🎛 VPN в шторку", GuideCB(guide="toggle", step=0)) if apple_connect_end else None,
         _menu_button(guest))
 
@@ -337,7 +345,9 @@ def guide_connect_devices(devices, slots, guide: str = "connect", page: int = 0,
     return ui.rows(
         *ui.paged(issuable(devices), page, static=2 if can_add else 1, screen="guidedev", ref=0,
                   back=GuideCB(guide=guide, step=0).pack(),
-                  button=lambda _i, d: (f"{_dot(d)} {d.name}", DeviceCB(action="gen_guide", device_id=d.id))),
+                  # вариант гайда — в действии: с iPhone после выдачи предложим «VPN в шторку»
+                  button=lambda _i, d: (f"{_dot(d)} {d.name}", DeviceCB(
+                      action="gen_guide_a" if guide == "connect_apple" else "gen_guide", device_id=d.id))),
         ("➕ Устройство", GuideCB(guide=guide, step=-1)) if can_add else None,
         _menu_button(guest))
 

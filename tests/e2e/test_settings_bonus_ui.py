@@ -98,10 +98,13 @@ async def test_each_format_is_saved_and_shown(services, fake_bot, conf, typed, s
 
 @pytest.mark.parametrize("typed", ["abc", "10 ГБ", "101%", "10% 0", "100001", "", "50 10"])
 async def test_garbage_is_asked_again_and_nothing_is_written(services, fake_bot, conf, typed):
-    """Мусор — переспрос BONUS_BAD, ввод открыт, в conf прежнее."""
-    _, st = await _open_input(services, fake_bot)
+    """Мусор — переспрос BONUS_BAD с «✖️ Отмена» (кнопка переехала с приглашения
+    на место раздела), ввод открыт, в conf прежнее."""
+    nav, st = await _open_input(services, fake_bot)
     msg = await _type(services, fake_bot, st, typed)
-    assert ("answer", texts.BONUS_BAD, None) in msg.sent, msg.sent
+    (reask,) = [s for s in msg.sent if s[0] == "answer" and s[1] == texts.BONUS_BAD]
+    assert reask[2] is not None and [b.text for row in reask[2].inline_keyboard for b in row] == ["✖️ Отмена"], reask
+    assert ("edit_markup", ADMIN, nav.message_id) in fake_bot.records, "у приглашения кнопка отмены осталась"
     assert await st.get_state() == "SettingsInput:value", "ввод закрыт после переспроса"
     assert settings.get(KEY) == 100, "мусор записан в conf"
 
