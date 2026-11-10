@@ -58,6 +58,12 @@ class Host(Protocol):
         """Имена в каталоге; каталога нет — пусто."""
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
         """Каталог есть (один уровень: каталог над ним обязан быть). Уже есть — не трогается."""
+    def mode(self, path: str) -> int | None:
+        """Права файла (биты доступа) — чтобы подмена чужого конфига их сохранила; файла нет — `None`."""
+    def link(self, path: str) -> str | None:
+        """Куда ведёт символическая ссылка; её нет, это не ссылка или она не читается — `None`."""
+    def owner(self, path: str) -> int | None:
+        """uid владельца файла или каталога; пути нет или он не читается — `None`."""
 
 
 def tail(text: str) -> str:
@@ -206,6 +212,27 @@ class LinuxHost:
                 raise                                    # на месте каталога — файл или ссылка: писать туда нельзя
             return
         os.chmod(path, mode)                             # права — названные, umask не вмешивается
+
+    def mode(self, path: str) -> int | None:
+        absolute(path)
+        try:
+            return stat.S_IMODE(os.stat(path).st_mode)
+        except FileNotFoundError:
+            return None
+
+    def link(self, path: str) -> str | None:
+        absolute(path)
+        try:
+            return os.readlink(path)
+        except OSError:
+            return None
+
+    def owner(self, path: str) -> int | None:
+        absolute(path)
+        try:
+            return os.stat(path).st_uid
+        except OSError:
+            return None
 
 
 def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence[str],

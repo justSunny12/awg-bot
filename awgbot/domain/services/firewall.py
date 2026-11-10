@@ -24,18 +24,24 @@ class FirewallMixin:
     # только узнаёт — сообщением о начале и сообщением об исходе.
 
     def firewall_screen(self) -> dict:
-        from awgbot.infra import nftguard
+        from awgbot.infra import nftguard, sshd
         st = nftguard.status(self.db.admin_device_addresses(config.ADMIN_ID),
                              transit_links=self.gateway_transit_links())
         spec = st["spec"]
         drift = self.ssh_port_drift()
-        owner = self.ssh_owner()
+        try:
+            owner = self.ssh_owner()
+        except sshd.SshdError as e:
+            # экран рисуется и без владельца; смена порта читает его заново и на «не узнать» откажет
+            log.warning("firewall: владелец sshd_config не прочитан: %s", e)
+            owner = sshd.SshdOwner()
         return {"enabled": st["enabled"], "present": st["present"],
                 "trial": st["trial"], "ufw": st["ufw"], "firewalld": st.get("firewalld", False),
                 "listening": drift["listening"], "drift": drift["drift"],
                 "owner": owner.kind, "owner_where": owner.where, "owner_port": owner.port,
                 "owner_detail": owner.detail, "owner_files": list(owner.files),
-                "sshd_down": drift["listening"] is None,
+                # порты не прочитаны (служба хоста не ответила) — не «sshd не запущен»
+                "sshd_down": drift["known"] and drift["listening"] is None,
                 "ssh_port": spec.ssh_port, "allow": list(spec.ssh_allow4) + list(spec.ssh_allow6),
                 "raw_allow": list(settings.get("app.firewall.ssh_allow", []) or []),
                 "unresolved": list(spec.unresolved), "held": list(spec.ssh_held),
@@ -63,7 +69,8 @@ class FirewallMixin:
 
     def ssh_owner(self):
         """Кто владеет sshd_config на сервере (OMV здесь не бывает, но
-        cloud-образы и конфиг-менеджеры — да). Живьём: дёшево (чтение файлов)."""
+        cloud-образы и конфиг-менеджеры — да). Живьём: дёшево (чтение файлов).
+        Не узнать (служба хоста не ответила) — `SshdError`, а не «владельца нет»."""
         from awgbot.infra import sshd
         return sshd.owner()
 
@@ -76,7 +83,10 @@ class FirewallMixin:
         if not sshd.valid_port(port):
             raise ServiceError("порт — число от 1 до 65535")
         old = int(settings.get_int("app.network.ssh_port", config.SSH_PORT))
-        owner = sshd.owner()
+        try:
+            owner = sshd.owner()
+        except sshd.SshdError as e:                       # не узнать владельца — не менять: «нет владельца» не факт
+            raise ServiceError(str(e))
         if owner:
             from awgbot.domain.gwssh import SshOwnerRefusal
             try:
@@ -289,17 +299,20 @@ class FirewallMixin:
     _SSH_DRIFT_KEY = "ssh_port_drift_seen"
 
     def ssh_port_drift(self) -> dict:
-        """{'listening': int|None, 'conf': int, 'ports', 'drift'} — расхождения
-        нет, если sshd слушает порт из conf или не запущен."""
+        """{'listening': int|None, 'conf': int, 'ports', 'drift', 'known'} —
+        расхождения нет, если sshd слушает порт из conf или не запущен.
+        `known` ложь — порты не прочитаны (служба хоста не ответила): это не
+        «sshd не запущен», тик по такому ответу ничего не решает."""
         from awgbot.infra import sshd
         conf = int(settings.get_int("app.network.ssh_port", config.SSH_PORT))
+        known = True
         try:
             ports = sshd.listening_ports()
         except sshd.SshdError:
-            ports = []
+            ports, known = [], False
         listening = conf if conf in ports else (ports[0] if ports else None)
         return {"listening": listening, "conf": conf, "ports": ports,
-                "drift": listening is not None and listening != conf}
+                "drift": listening is not None and listening != conf, "known": known}
 
     def ssh_port_drift_notes(self) -> list:
         """Тик: порт sshd ≠ conf → при чужом владельце следовать (conf →
@@ -307,6 +320,8 @@ class FirewallMixin:
         from awgbot.domain.services import Notification
         from awgbot.infra import nftguard, sshd
         d = self.ssh_port_drift()
+        if not d["known"]:
+            return []                                     # не узнать — не «расхождения нет»: отметку не снимаем
         if not d["drift"] or not nftguard.enabled():
             # фильтр выключен — никакой порт не заперт, предупреждать не о чем
             if self.db.get_state(self._SSH_DRIFT_KEY):
@@ -315,8 +330,13 @@ class FirewallMixin:
         seen = self.db.get_state(self._SSH_DRIFT_KEY) or ""
         if seen == str(d["listening"]):
             return []
+        try:
+            owner = sshd.owner()
+        except sshd.SshdError as e:
+            # владелец решает, следовать или предупреждать: не узнали — скажем следующим тактом, отметку не ставим
+            log.warning("firewall: владелец sshd_config не прочитан: %s", e)
+            return []
         self.db.set_state(self._SSH_DRIFT_KEY, str(d["listening"]))
-        owner = sshd.owner()
         if owner:
             settings.set_value("app.network.ssh_port", int(d["listening"]))
             who = "OMV" if owner.kind == "omv" else "другой процесс"

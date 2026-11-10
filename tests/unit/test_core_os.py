@@ -575,12 +575,38 @@ def test_fake_host_matches_host_protocol_signatures():
     """Подставной хост — те же методы с теми же сигнатурами, что протокол:
     модуль, проверенный на нём, вызывает настоящий так же."""
     names = [n for n, v in vars(Host).items() if callable(v) and not n.startswith("_")]
-    assert set(names) == {"run", "read", "write", "remove", "exists", "names", "mkdir"}
+    assert set(names) == {"run", "read", "write", "remove", "exists", "names", "mkdir", "mode", "link", "owner"}
     for n in names:
         want = inspect.signature(getattr(Host, n))
         assert inspect.signature(getattr(FakeHost, n)) == want, n
         assert inspect.signature(getattr(LinuxHost, n)) == want, n
     _: Host = FakeHost()
+
+
+def test_mode_link_and_owner_answer_none_for_what_is_not_there(tmp_path):
+    """Права прежнего файла (подмена чужого конфига их сохраняет), цель ссылки и
+    владелец (чей бинарь у процесса, чей это процесс): нет пути — `None`, не отказ."""
+    h = LinuxHost()
+    f = tmp_path / "conf"
+    f.write_text("x")
+    f.chmod(0o640)
+    link = tmp_path / "exe"
+    link.symlink_to(f)
+    assert h.mode(str(f)) == 0o640 and h.mode(str(tmp_path / "нет")) is None
+    assert h.link(str(link)) == str(f) and h.link(str(f)) is None and h.link(str(tmp_path / "нет")) is None
+    assert h.owner(str(f)) == os.getuid() and h.owner(str(tmp_path / "нет")) is None
+    for call in (h.mode, h.link, h.owner):
+        with pytest.raises(ValueError):
+            call("relative/path")
+    fake = FakeHost()
+    fake.write("/etc/x", b"1", mode=0o640)
+    fake.links["/proc/1/exe"], fake.owners["/proc/1"] = "/sbin/init", 0
+    assert (fake.mode("/etc/x"), fake.mode("/etc/y")) == (0o640, None)
+    assert (fake.link("/proc/1/exe"), fake.link("/proc/2/exe")) == ("/sbin/init", None)
+    assert (fake.owner("/proc/1"), fake.owner("/proc/2")) == (0, None)
+    for call in (fake.mode, fake.link, fake.owner):
+        with pytest.raises(ValueError):
+            call("relative/path")
 
 
 def test_names_lists_a_directory_sorted_and_nothing_for_a_missing_one(host, tmp_path):
@@ -741,7 +767,8 @@ def test_programs_core_may_run_are_exactly_these():
     `dnsmasq` и `systemctl` — проверка конфига списков резолвера и его рестарт;
     `ping` — пинг шлюза по линку (ICMP требует прав); `dig` и `avahi-browse` —
     вопросы своему резолверу и обзор mDNS на шлюзе (агент процессов не запускает);
-    `apt-get` — только пакеты гостевой зоны резерва, заданием."""
+    `apt-get` — только пакеты гостевой зоны резерва, заданием; `ss`, `sshd` и
+    `omv-confdbadm` — порт sshd хоста: кто слушает, проверка конфига, база OMV."""
     from awgbot.core.os.programs import PROGRAMS
     assert PROGRAMS == frozenset({"apt-get", "awg", "awg-quick", "avahi-browse", "dig", "dnsmasq", "ip", "ipset", "iptables",
-                                  "nft", "ping", "systemctl"}), sorted(PROGRAMS)
+                                  "nft", "omv-confdbadm", "ping", "ss", "sshd", "systemctl"}), sorted(PROGRAMS)

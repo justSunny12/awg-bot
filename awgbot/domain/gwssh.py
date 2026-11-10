@@ -96,8 +96,14 @@ class GwSshMixin:
         c = self.__dict__.get("_ssh_static_cache")
         if c and time.monotonic() - c[0] < self._SSH_STATIC_TTL:
             return c[1], c[2], c[3]
-        owner = sshd.owner()
-        rules = sshd.omv_firewall_rules() if owner.kind == "omv" else 0
+        try:
+            owner = sshd.owner()
+            rules = sshd.omv_firewall_rules() if owner.kind == "omv" else 0
+        except sshd.SshdError as e:
+            # не узнать — не «владельца нет»: в кэш не кладём, следующий экран спросит снова;
+            # смена порта читает владельца живьём и на «не узнать» откажет
+            log.warning("gateway: владелец sshd_config не прочитан: %s", e)
+            return sshd.SshdOwner(), 0, nftguard.ufw_active()
         ufw = nftguard.ufw_active()
         self.__dict__["_ssh_static_cache"] = (time.monotonic(), owner, rules, ufw)
         return owner, rules, ufw
@@ -216,7 +222,10 @@ class GwSshMixin:
             raise ServiceError("порт — число от 1 до 65535")
         with self._ssh_lock:
             old, _ = self.ssh_port_fact()
-            owner = sshd.owner()                              # живьём, не из кэша
+            try:
+                owner = sshd.owner()                          # живьём, не из кэша
+            except sshd.SshdError as e:                       # не узнать владельца — не менять
+                raise ServiceError(str(e))
             self.invalidate_ssh_static()
             if owner:
                 raise SshOwnerRefusal(owner, old)
@@ -399,9 +408,13 @@ class GwSshMixin:
                         seen = self.db.get_state(self._SSH_PORT_SEEN_KEY) or ""
                         if cur and seen != str(port):
                             self.invalidate_ssh_static()  # порт сменил, возможно, новый владелец
-                            owner = sshd.owner()
-                            who = (f" (задал {'OMV' if owner.kind == 'omv' else 'другой процесс'})"
-                                   if owner else " — <code>sshd_config</code> правили мимо бота")
+                            try:
+                                owner = sshd.owner()
+                                who = (f" (задал {'OMV' if owner.kind == 'omv' else 'другой процесс'})"
+                                       if owner else " — <code>sshd_config</code> правили мимо бота")
+                            except sshd.SshdError as e:       # кто сменил — не узнать: не называем никого
+                                log.warning("gateway: владелец sshd_config не прочитан: %s", e)
+                                who = ""
                             tail = ("Фильтр переведён на новый порт: из туннеля, из локальной сети "
                                     "и снаружи" if ok else
                                     "Таблицу перевыставить не удалось — повторю через несколько минут; "

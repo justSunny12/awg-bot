@@ -22,7 +22,7 @@
 `DnsKernel` — таблица перехвата DNS и её
 генератор, `LanmapKernel` — таблица адресов в туннеле, `HostFacts` — сборка
 резолвера, юниты и пинг для самопроверки транзита, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
-программы `awg` и `awg-quick`), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), и `LocalCore` — core в том же процессе для
+программы `awg` и `awg-quick`), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), `SshdHost` — sshd хоста (конфиги, `ss`, `sshd`, `systemctl`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
 """
@@ -82,6 +82,8 @@ class FakeHost:
         self.events: list[Event] = []
         self.files: dict[str, File] = {}
         self.dirs: set[str] = set()
+        self.links: dict[str, str] = {}
+        self.owners: dict[str, int] = {}
 
     # ── настройка ответов ────────────────────────────────────────────────────
     def on(self, prefix: Sequence[str], answer: Answer) -> None:
@@ -160,6 +162,20 @@ class FakeHost:
             raise FileExistsError(errno.EEXIST, "File exists", path)
         self.events.append(Event("mkdir", path=path, mode=mode))
         self.dirs.add(path)
+
+    def mode(self, path: str) -> int | None:
+        absolute(path)
+        return self.files[path].mode if path in self.files else None
+
+    def link(self, path: str) -> str | None:
+        """Ссылки — в `links` (путь → куда ведёт): тест кладёт их сам."""
+        absolute(path)
+        return self.links.get(path)
+
+    def owner(self, path: str) -> int | None:
+        """Владельцы — в `owners` (путь → uid): тест кладёт их сам."""
+        absolute(path)
+        return self.owners.get(path)
 
 
 
@@ -1320,6 +1336,123 @@ class LanHelpers:
         except subprocess.TimeoutExpired:
             raise ApiError("failed", {"cmd": os.path.basename(argv[0]), "why": "timeout", "tail": ""}) from None
         return Done(proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace"))
+
+
+SSHD_MAIN = "/etc/ssh/sshd_config"
+SSHD_DROPINS = "/etc/ssh/sshd_config.d"
+SSHD_SOCKET_DROPIN = "/etc/systemd/system/ssh.socket.d/awg-bot.conf"
+SSHD_PID = 612
+
+
+class SshdHost:
+    """sshd за подставным хостом: конфиги — файлами хоста, программы `ss`,
+    `sshd`, `systemctl`, `omv-confdbadm` — ответами.
+
+    Модель — как у настоящего: `sshd -T` называет порты из строк `Port` всех
+    файлов конфига в порядке подключения (ни одной — 22), `effective` — назвать
+    своё; `sshd -t` отказывает при `check_ok=False`. Слушает демон то, что
+    прочитал при последнем перезапуске: `systemctl restart <служба>` ставит
+    `listening` по конфигу, `restart ssh.socket` (при `socket=True` слушает
+    systemd) — по `ListenStream` drop-in'а сокета; `silent=True` — после
+    перезапуска никто не слушает; `fail_restart` — столько ближайших
+    перезапусков отказывают. `busy` — порт → имя чужого процесса на нём
+    (пустое имя — сокет без имени). `omv` — ключ базы OMV → документ (None —
+    программы нет). Сокеты sshd держит процесс `SSHD_PID` (бинарь sshd, uid 0).
+    Отдельный ответ тест перекрывает своим `host.on` с тем же началом."""
+
+    def __init__(self, host, *, main="Include /etc/ssh/sshd_config.d/*.conf\nPort 22\n", socket=False,
+                 check_ok=True, effective=None, silent=False, units=("ssh.service",), omv=None):
+        self.host = host
+        self.socket, self.check_ok, self.effective, self.silent = socket, check_ok, effective, silent
+        self.units, self.omv = set(units), omv
+        self.busy: dict[int, str] = {}
+        self.fail_restart = 0
+        self.extra = ""                              # чужие строки вывода `ss -Hltnp`
+        if main is not None:
+            host.files[SSHD_MAIN] = File(main.encode(), 0o644)
+        self.listening: list[int] = [self.socket_port()] if socket else self.ports()
+        host.links[f"/proc/{SSHD_PID}/exe"] = "/usr/sbin/sshd"
+        host.owners[f"/proc/{SSHD_PID}"] = 0
+        host.on(("ss",), self._ss)
+        host.on(("sshd", "-t"), self._check)
+        host.on(("sshd", "-T"), self._dump)
+        host.on(("systemctl", "is-enabled", "--quiet", "ssh.socket"), lambda a, s: Done(0 if self.socket else 1, "", ""))
+        host.on(("systemctl", "list-unit-files", "--no-legend"), self._unit_files)
+        host.on(("systemctl", "daemon-reload"), lambda a, s: Done(0, "", ""))
+        host.on(("systemctl", "stop"), lambda a, s: Done(0, "", ""))
+        host.on(("systemctl", "restart"), self._restart)
+        host.on(("omv-confdbadm", "read"), self._omv)
+
+    def put(self, name, text, mode=0o644):
+        """Положить drop-in конфига `name`."""
+        self.host.files[f"{SSHD_DROPINS}/{name}"] = File(text.encode(), mode)
+
+    def text(self, path=SSHD_MAIN):
+        return self.host.files[path].data.decode("utf-8", "replace")
+
+    def configs(self):
+        return {p: f.data for p, f in self.host.files.items() if p == SSHD_MAIN or p.startswith(SSHD_DROPINS + "/")}
+
+    def ports(self):
+        """Порты, которые sshd применил бы из конфига (как `sshd -T`)."""
+        if self.effective is not None:
+            return list(self.effective)
+        import re
+        found = []
+        for path in sorted(self.configs(), key=lambda p: (p != SSHD_MAIN, p)):
+            found += [int(m.group(1)) for m in re.finditer(r"(?mi)^\s*Port\s+(\d+)", self.text(path))]
+        return list(dict.fromkeys(found)) or [22]
+
+    def socket_port(self):
+        import re
+        if SSHD_SOCKET_DROPIN not in self.host.files:
+            return 22
+        return int(re.findall(r"(?m)^ListenStream=(\d+)", self.text(SSHD_SOCKET_DROPIN))[-1])
+
+    def runs(self, *prefix):
+        """argv запусков, начинающихся с `prefix`, по порядку."""
+        return [c for c in self.host.commands() if c[:len(prefix)] == tuple(prefix)]
+
+    def _ss(self, argv, stdin):
+        if argv[-1].startswith("sport = :"):
+            port = int(argv[-1].rsplit(":", 1)[1])
+            if port in self.busy:
+                who = f' users:(("{self.busy[port]}",pid=1,fd=6))' if self.busy[port] else ""
+                return Done(0, f"udp UNCONN 0 0 0.0.0.0:{port} 0.0.0.0:*{who}\n", "")
+            if port in self.listening:
+                return Done(0, f'tcp LISTEN 0 128 0.0.0.0:{port} 0.0.0.0:* users:(("sshd",pid={SSHD_PID},fd=3))\n', "")
+            return Done(0, "", "")
+        who = '("systemd",pid=1,fd=40)' if self.socket else f'("sshd",pid={SSHD_PID},fd=3)'
+        return Done(0, "".join(f"LISTEN 0 128 0.0.0.0:{p} 0.0.0.0:* users:({who})\n" for p in self.listening)
+                    + self.extra, "")
+
+    def _check(self, argv, stdin):
+        return Done(0, "", "") if self.check_ok else Done(1, "", "Bad configuration option\n")
+
+    def _dump(self, argv, stdin):
+        return Done(0, "".join(f"port {p}\n" for p in self.ports()) + "permitrootlogin no\n", "")
+
+    def _unit_files(self, argv, stdin):
+        return Done(0, f"{argv[-1]} enabled enabled\n" if argv[-1] in self.units else "", "")
+
+    def _restart(self, argv, stdin):
+        if self.fail_restart > 0:
+            self.fail_restart -= 1
+            return Done(1, "", f"Job for {argv[-1]} failed.\n")
+        if self.silent:
+            self.listening = []
+        elif argv[-1] == "ssh.socket":
+            self.listening = [self.socket_port()]
+        else:
+            self.listening = self.ports()
+        return Done(0, "", "")
+
+    def _omv(self, argv, stdin):
+        if self.omv is None:
+            raise ApiError("unavailable", {"cmd": "omv-confdbadm"})
+        if argv[-1] not in self.omv:
+            return Done(1, "", "No such data model\n")
+        return Done(0, json.dumps(self.omv[argv[-1]]) + "\n", "")
 
 
 def wgkey(tag: str) -> str:

@@ -171,6 +171,66 @@ def test_port_change_table_first_then_sshd_and_rollback(svc, host, monkeypatch):
         svc.ssh_port_change(2200)
 
 
+# ── «не узнать» — не «нет»: служба хоста не ответила ─────────────────────────
+
+def _silent(what="служба хоста отказала (unavailable)"):
+    def read(*a):
+        raise sshd.SshdError(f"порты sshd: {what}")
+    return read
+
+
+def test_unknown_ports_change_neither_the_file_nor_the_table(svc, host, monkeypatch):
+    """Порты sshd не прочитаны: факта нет — SSH_PORT и таблица остаются, уведомлений нет."""
+    gwguard.write_env(SSH_PORT="2222", SSH_FILTER="1")
+    host.table_ports = {"tunnel_in": 2222, "input": 2222}
+    monkeypatch.setattr(sshd, "listening_ports", _silent())
+    assert svc.ssh_port_fact() == (None, [])
+    assert svc.ssh_reconcile(host.info()) == []
+    assert gwguard.read_env()["SSH_PORT"] == "2222" and ("reassert",) not in host.acts
+    assert host.table_ports == {"tunnel_in": 2222, "input": 2222}
+    with pytest.raises(ServiceError):
+        svc.ssh_port_change(2200)
+    assert not [a for a in host.acts if a[0] in ("reassert", "sshd")] and gwguard.read_env()["SSH_PORT"] == "2222"
+
+
+def test_an_unknown_owner_refuses_the_port_change_before_anything_moves(svc, host, monkeypatch):
+    """Владелец конфига не прочитан: «владельца нет» значило бы «порт можно менять» —
+    а OMV перепишет файл. Отказ словами службы хоста, файл и таблица не тронуты."""
+    gwguard.write_env(SSH_PORT="22")
+    monkeypatch.setattr(sshd, "owner", _silent("служба хоста занята (pool)"))
+    with pytest.raises(ServiceError, match=r"служба хоста занята \(pool\)"):
+        svc.ssh_port_change(2222)
+    assert not host.acts and gwguard.read_env()["SSH_PORT"] == "22"
+
+
+def test_an_unknown_owner_is_not_cached_as_no_owner(svc, host, monkeypatch):
+    """Экран рисуется и без владельца, но «не узнали» в кэш на десять минут не
+    ложится: следующий экран спрашивает снова и видит OMV и его правила."""
+    asked = []
+    monkeypatch.setattr(sshd, "owner", lambda: asked.append(1) or _silent()())
+    scr = svc.ssh_screen(host.info())
+    assert (scr["owner"], scr["omv_rules"]) == ("", 0)
+    host.owner = sshd.SshdOwner("omv", "OMV: Службы → SSH", 22)
+    monkeypatch.setattr(sshd, "owner", lambda: asked.append(1) or host.owner)
+    monkeypatch.setattr(sshd, "omv_firewall_rules", lambda: 2)
+    scr = svc.ssh_screen(host.info())
+    assert (scr["owner"], scr["omv_rules"], len(asked)) == ("omv", 2, 2)
+    svc.ssh_screen(host.info())
+    assert len(asked) == 2, "узнанный владелец — из кэша"
+    svc.invalidate_ssh_static()
+    monkeypatch.setattr(sshd, "omv_firewall_rules", _silent())
+    assert svc.ssh_screen(host.info())["owner"] == "" and "_ssh_static_cache" not in svc.__dict__
+
+
+def test_a_port_notice_names_nobody_when_the_owner_is_unknown(svc, host, monkeypatch):
+    gwguard.write_env(SSH_PORT="22")
+    host.listening = [2222]
+    monkeypatch.setattr(sshd, "owner", _silent())
+    notes = svc.ssh_reconcile(host.info())
+    assert len(notes) == 1 and "<code>22</code> → <code>2222</code>. Фильтр переведён" in notes[0].text
+    assert "OMV" not in notes[0].text and "мимо бота" not in notes[0].text and "другой процесс" not in notes[0].text
+
+
 # ── адреса снаружи и фильтр ──────────────────────────────────────────────────
 
 def test_allow_list_is_ipv4_only_and_feeds_the_live_set(svc, host):

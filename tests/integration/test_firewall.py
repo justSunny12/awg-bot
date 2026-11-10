@@ -291,6 +291,73 @@ def test_port_drift_is_followed_when_a_foreign_owner_sets_it(services, fw, sshd_
     assert notes[0].critical is False
 
 
+def _unknown(*_a):
+    from awgbot.infra import sshd
+    raise sshd.SshdError("порты sshd: служба хоста отказала (unavailable)")
+
+
+def test_unknown_ports_are_not_read_as_no_drift(services, fw, sshd_owner_fake, monkeypatch):
+    """Служба хоста не ответила про порты: это не «sshd не запущен» и не «расхождения
+    нет» — отметка о сказанном остаётся, после ответа тот же порт второй раз не называют."""
+    from awgbot.common import settings
+    from awgbot.infra import sshd
+    store, _ = fw
+    store["app.network.ssh_port"] = 22
+    store["app.firewall.enabled"] = True
+    monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
+    sshd_owner_fake["listening"] = [2222]
+    assert len(services.ssh_port_drift_notes()) == 1
+    answer = sshd.listening_ports
+    monkeypatch.setattr(sshd, "listening_ports", _unknown)
+    d = services.ssh_port_drift()
+    assert (d["known"], d["drift"], d["listening"]) == (False, False, None)
+    assert services.ssh_port_drift_notes() == []
+    assert services.db.get_state(services._SSH_DRIFT_KEY) == "2222", "отметка снята по «не узнать»"
+    monkeypatch.setattr(sshd, "listening_ports", answer)
+    assert services.ssh_port_drift_notes() == [], "повторное предупреждение о том же порте"
+    assert store["app.network.ssh_port"] == 22
+
+
+def test_an_unknown_owner_postpones_the_drift_decision(services, fw, sshd_owner_fake, monkeypatch):
+    """Владелец решает, следовать за портом или предупреждать: не узнали — ни того, ни
+    другого, и отметка не ставится — следующий такт скажет."""
+    from awgbot.common import settings
+    from awgbot.infra import sshd
+    store, _ = fw
+    store["app.network.ssh_port"] = 22
+    store["app.firewall.enabled"] = True
+    monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
+    sshd_owner_fake["listening"] = [2222]
+    known = sshd.owner
+    monkeypatch.setattr(sshd, "owner", _unknown)
+    assert services.ssh_port_drift_notes() == []
+    assert store["app.network.ssh_port"] == 22 and not services.db.get_state(services._SSH_DRIFT_KEY)
+    monkeypatch.setattr(sshd, "owner", known)
+    assert len(services.ssh_port_drift_notes()) == 1
+
+
+def test_an_unknown_owner_refuses_the_port_change_and_the_screen_still_draws(services, fw, sshd_fake, sshd_owner_fake,
+                                                                              monkeypatch):
+    from awgbot.common import settings
+    from awgbot.infra import sshd
+    store, _ = fw
+    store["app.network.ssh_port"] = 22
+    monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
+    monkeypatch.setattr(sshd, "owner", _unknown)
+    with pytest.raises(ServiceError, match="служба хоста отказала"):
+        services.ssh_port_change(2222)
+    assert store["app.network.ssh_port"] == 22 and not sshd_fake["set"]
+    from types import SimpleNamespace
+    spec = SimpleNamespace(ssh_port=22, ssh_allow4=[], ssh_allow6=[], unresolved=[], ssh_held=[], tunnel_admin4=[], nat=True)
+    monkeypatch.setattr(nftguard, "status", lambda ips, **_kw: {"enabled": False, "present": False, "trial": 0,
+                                                              "ufw": False, "spec": spec})
+    st = services.firewall_screen()
+    assert (st["owner"], st["sshd_down"], st["listening"]) == ("", False, 22)
+    monkeypatch.setattr(sshd, "listening_ports", _unknown)
+    st = services.firewall_screen()
+    assert (st["sshd_down"], st["drift"]) == (False, False), "«не узнать» показано как «sshd не запущен»"
+
+
 def test_own_firewall_changes_do_not_reapply_the_table_from_the_settings_hook(services, monkeypatch):
     """Кнопки раздела правят firewall.* через сервис, и он же применяет
     таблицу; хук планировщика на ту же правку применял её второй раз — два
