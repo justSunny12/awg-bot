@@ -23,7 +23,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from typing import Final, Sequence
+from typing import Callable, Final, Sequence
 
 from awgbot.core.os.host import Host
 from awgbot.proto.errors import ApiError
@@ -63,10 +63,15 @@ def learned(old: dict[str, list[str]], names: Sequence[str]) -> dict[str, list[s
     return out
 
 
-def old_sets(host: Host, timeout: float) -> dict[str, list[str]]:
+OLD_SETS_RESERVE_S: Final = 5.0                   # столько срока команды чтение прежних наборов оставляет постановке
+
+
+def old_sets(host: Host, timeout: float, left: Callable[[], float] | None = None) -> dict[str, list[str]]:
     """Прежние наборы назначений (`vpn_u<N>`) с адресами — только отдельные
     адреса IPv4. Нет программы или наборов — пусто. Набор не прочитался —
-    строка в журнал и отметка: ключ `""` с пустым списком («прочитаны не все»)."""
+    строка в журнал и отметка: ключ `""` с пустым списком («прочитаны не все»).
+    `left` — остаток срока команды, с: кончается — остальные наборы не
+    читаются, отметка та же."""
     try:
         listed = host.run(["ipset", "list", "-n"], timeout=timeout, ok=range(256))
     except ApiError as e:
@@ -79,6 +84,10 @@ def old_sets(host: Host, timeout: float) -> dict[str, list[str]]:
     for name in listed.out.split():
         if _OLD_DST.fullmatch(name) is None:
             continue
+        if left is not None and left() < timeout + OLD_SETS_RESERVE_S:
+            out[""] = []
+            log.warning("прежние наборы транзита прочитаны не все (срок команды) — общий набор научит резолвер")
+            break
         done = host.run(["ipset", "save", name], timeout=timeout, ok=range(256))
         if done.code != 0:
             out[""] = []
@@ -100,10 +109,13 @@ def _member(line: str, name: str) -> str | None:
         return None                               # подсеть или не адрес — в набор адресов не годится
 
 
-def unhook(host: Host, timeout: float) -> None:
+def unhook(host: Host, timeout: float, left: Callable[[], float] | None = None) -> None:
     """Снять только прежние переходы в `AWGBOT_RT`: прежняя маркировка перестаёт
     действовать, наборы и цепочка остаются (их уберёт `sweep`). Нет iptables —
-    снимать нечего."""
+    снимать нечего. `left` — остаток срока команды, с: кончился — отказ
+    `failed{why: timeout}`, недоснятое доберёт следующий вызов."""
+    if left is not None and left() < timeout:
+        raise ApiError("failed", {"cmd": "iptables", "why": "timeout"})     # на чтение цепочки срока уже нет
     try:
         hooks = host.run([*_IPT, "-S", "PREROUTING"], timeout=timeout, ok=(0, 1)).out
     except ApiError as e:
@@ -111,7 +123,7 @@ def unhook(host: Host, timeout: float) -> None:
             return
         raise
     for subnet in dict.fromkeys(_HOOK.findall(hooks)):
-        _delete(host, ["PREROUTING", "-s", subnet, "-j", CHAIN], timeout)
+        _delete(host, ["PREROUTING", "-s", subnet, "-j", CHAIN], timeout, left)
         log.info("прежний переход в маркировку iptables снят: %s", subnet)
 
 
@@ -150,7 +162,9 @@ def drop_sets(host: Host, timeout: float) -> None:
             host.run(["ipset", "destroy", name], timeout=timeout, ok=range(256))
 
 
-def _delete(host: Host, spec: list[str], timeout: float) -> None:
+def _delete(host: Host, spec: list[str], timeout: float, left: Callable[[], float] | None = None) -> None:
     for _ in range(MAX_DUPES):
+        if left is not None and left() < timeout:
+            raise ApiError("failed", {"cmd": "iptables", "why": "timeout"})
         if host.run([*_IPT, "-D", *spec], timeout=timeout, ok=range(256)).code != 0:
             return

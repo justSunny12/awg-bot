@@ -21,6 +21,7 @@ from typing import Any, Final
 from awgbot.common import timeouts
 from awgbot.core.iface import conf, dump
 from awgbot.core.iface.model import LINKS, OPT_VALUE, ConfPeer, Handshake, LinkAddrs, Opt, Params, Peer, PeerState
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, tail
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import SHAPES, IfAddr4, IfName, Net4, Port, WgKey
@@ -37,6 +38,8 @@ READ_S: Final = timeouts.LOCAL_READ - 1.0
 STRIP_S: Final = READ_S
 SYNC_S: Final = timeouts.LOCAL_APPLY / 5
 QUICK_S: Final = timeouts.LOCAL_SCRIPT / 2 - 5.0  # вниз и вверх — в класс «скрипт»
+LOCK_WAIT_S: Final = 15.0                         # правка пира ждёт замок интерфейса столько: ей самой — до 40 с (с откатом)
+RESTART_WAIT_S: Final = 5.0                       # перезапуск: вниз и вверх занимают класс «скрипт» почти целиком
 AWG_DIR: Final = "/etc/amnezia/amneziawg"
 _ANY: Final = frozenset(range(256))               # код возврата разбираем сами: вывод программы — с ключом
 
@@ -45,7 +48,7 @@ class Iface:
     def __init__(self, host: Host, awg_dir: str = AWG_DIR) -> None:
         self._host: Final = host
         self._dir: Final = awg_dir.rstrip("/")
-        self._locks: dict[str, threading.Lock] = {}
+        self._locks: dict[str, Gate] = {}
         self._guard: Final = threading.Lock()
 
     # ── чтение ───────────────────────────────────────────────────────────────
@@ -188,7 +191,7 @@ class Iface:
             return True
 
     def restart(self, iface: IfName) -> None:
-        with self._lock(iface):
+        with self._lock(iface).within(RESTART_WAIT_S):
             path = self._path(iface)
             self._read(iface)                                    # конфига нет — отказ раньше, чем интерфейс уйдёт вниз
             # вниз может честно не сработать (интерфейса нет) — это не повод не поднимать его
@@ -196,7 +199,7 @@ class Iface:
             self._secret(["awg-quick", "up", path], QUICK_S)
 
     # ── хост ─────────────────────────────────────────────────────────────────
-    def _lock(self, iface: str) -> threading.Lock:
+    def _lock(self, iface: str) -> Gate:
         """Замок интерфейса. Заводится только для интерфейса, чей конфиг есть:
         иначе команды с выдуманными именами копили бы замки без предела."""
         with self._guard:
@@ -204,7 +207,7 @@ class Iface:
             if held is None:
                 if not self._host.exists(self._path(iface)):
                     raise invalid("iface", "unknown")
-                held = self._locks[iface] = threading.Lock()
+                held = self._locks[iface] = Gate("iface", LOCK_WAIT_S)
             return held
 
     def _path(self, iface: str) -> str:

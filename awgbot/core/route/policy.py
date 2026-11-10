@@ -28,13 +28,14 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
 import time
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Final, Iterable
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
+from awgbot.core.os import gate
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 from awgbot.core.route.model import FAILED_LINE, SLOT_MAX, SLOT_MIN, TABLE_MAX, TABLE_MIN, PolicyResult, PolicyState, SlotState
 from awgbot.proto.errors import ApiError, clip, invalid
@@ -218,7 +219,7 @@ class PolicyOps:
         self._host: Final = host
         self._desired: Final = desired
         self._clock: Final = clock
-        self._lock: Final = threading.Lock()
+        self._lock: Final = Gate("policy")       # ожидание 20 с + постановка `APPLY_S` 20 с — в классе «применение»
         self._image: Image | None = None
         self._told: tuple[str, ...] = ()           # о чём такт уже написал в журнал: лежащий линк — не каждую минуту
 
@@ -266,7 +267,7 @@ class PolicyOps:
         return self._edit(lambda before: replace(self._based(before, table), rfpeer=peer4))
 
     def policy_state(self) -> PolicyState:
-        with self._lock:
+        with self._lock.within(gate.READ):
             image = self._accepted()
             if image.table == 0:
                 return PolicyState(False, None, (), None)
@@ -298,8 +299,10 @@ class PolicyOps:
     def check(self) -> None:
         """Такт: недостающее — поставить, своё лишнее — снять; что не встало —
         строкой в журнал, один раз на одинаковый список (линк слота может
-        лежать днями)."""
-        with self._lock:
+        лежать днями). Замок занят командой — такт пропускает круг."""
+        with self._lock.idle() as free:
+            if not free:
+                return
             image = self._accepted()
             if image.table == 0:
                 return

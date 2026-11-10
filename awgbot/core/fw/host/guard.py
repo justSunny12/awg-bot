@@ -42,6 +42,8 @@ from awgbot.common import timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.fw.host import render as table
 from awgbot.core.fw.model import TRY_MAX, TRY_MIN, Counted, HostPut, HostSpec, HostState, Relay, SetLive
+from awgbot.core.os import gate
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host, tail
 from awgbot.proto.errors import ApiError, invalid
 
@@ -57,6 +59,8 @@ MAIN_CONF: Final = "/etc/nftables.conf"
 APPLY_S: Final = timeouts.LOCAL_APPLY / 3
 ENABLE_S: Final = 10.0                                     # `systemctl enable` — короткий потолок, как у всех вызовов systemctl
 READ_S: Final = timeouts.LOCAL_READ - 1.0
+EXPIRE_WAIT_S: Final = timeouts.LOCAL_APPLY * 2            # таймер срока пробы ждёт идущую команду столько
+STOP_WAIT_S: Final = timeouts.LOCAL_APPLY / 2              # остановка core ждёт идущую команду столько
 READ_MAX: Final = 8 << 20
 
 
@@ -92,7 +96,8 @@ class Guard:
         self._dir: Final = str(Path(rules_file).parent)  # его и подключает общий конфиг: include "<каталог>/*.nft"
         self._conf: Final = main_conf
         self._timers: Final = timers
-        self._lock: Final = threading.RLock()
+        # постановка — до 50 с: ожиданию остаётся 8 с класса «применение»; такт замок не ждёт
+        self._lock: Final = Gate("fw", 8.0, again=True)
         self._trial: _Trial | None = None
 
     # ── команды ──────────────────────────────────────────────────────────────
@@ -145,7 +150,7 @@ class Guard:
             return True
 
     def state(self) -> HostState:
-        with self._lock:
+        with self._lock.within(gate.READ):
             held = self._desired.get(RESOURCE)
             doc = self._json(["list", "table", table.FAMILY, table.NAME])
             left = max(0, math.ceil(self._trial.until - self._clock())) if self._trial is not None else 0
@@ -211,8 +216,11 @@ class Guard:
 
     def check(self) -> None:
         """Такт: срок пробы (если таймер не сработал) и расхождение ядра или
-        файла с принятой таблицей. В окне пробы принятая не возвращается."""
-        with self._lock:
+        файла с принятой таблицей. В окне пробы принятая не возвращается.
+        Замок занят командой — такт пропускает круг (срок пробы стережёт таймер)."""
+        with self._lock.idle() as free:
+            if not free:
+                return
             self._orphan()                               # на старте не вышло — пробуем, пока не выйдет
             self._displaced()
             if self._trial is not None:
@@ -236,7 +244,7 @@ class Guard:
         """Остановка core: проба кончается здесь же — ядру принятая. Иначе пробная
         таблица стояла бы в ядре без срока всё время, пока core не поднимут снова
         (обновление, отказ запуска). Не вышло — отметка остаётся, старт вернёт."""
-        with self._lock:
+        with self._lock.within(STOP_WAIT_S):
             if self._trial is None:
                 return
             try:
@@ -248,7 +256,9 @@ class Guard:
 
     # ── проба ────────────────────────────────────────────────────────────────
     def _expire(self, trial: _Trial) -> None:
-        with self._lock:
+        # таймер срока пробы — не команда: отказ «занято» оставил бы пробную таблицу стоять. Ждём
+        # идущую команду, сколько она может идти; не дождались — срок доберёт такт
+        with self._lock.within(EXPIRE_WAIT_S):
             if self._trial is trial:
                 try:
                     self._back("срок пробы вышел")

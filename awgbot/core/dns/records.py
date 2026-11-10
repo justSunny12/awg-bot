@@ -18,12 +18,12 @@
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Any, Final
 
 from awgbot.common import smbdns, timeouts
 from awgbot.core.desired import Desired
 from awgbot.core.dns.model import SmbService
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host, tail
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Net4
@@ -80,7 +80,8 @@ class Records:
         self._conf: Final = conf
         self._records: Final = records
         self._unit: Final = unit
-        self._lock: Final = threading.Lock()
+        # постановка — до 82 с (проверка, рестарт и рестарт при откате): ожиданию остаётся 30 с класса «скрипт»
+        self._lock: Final = Gate("records", 30.0)
 
     # ── команда ──────────────────────────────────────────────────────────────
     def put(self, services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> bool:
@@ -100,8 +101,11 @@ class Records:
     # ── такт ─────────────────────────────────────────────────────────────────
     def check(self) -> None:
         """Файл записей разошёлся с принятым (правили руками, сняли) — вернуть;
-        экземпляра резолвера администратора нет — ничего."""
-        with self._lock:
+        экземпляра резолвера администратора нет — ничего. Замок занят командой —
+        такт пропускает круг."""
+        with self._lock.idle() as free:
+            if not free:
+                return
             held = self._desired.get(RESOURCE)
             if held is None or not self._host.exists(self._conf):
                 return

@@ -39,12 +39,13 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Iterable, Sequence
+from typing import Any, Callable, Final, Iterable, Iterator, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 from awgbot.core.route.model import LAN_SLOT_MAX, LanEntry, LanPrefix
 from awgbot.proto.errors import ApiError, invalid
@@ -213,7 +214,8 @@ class Lanmap:
     def __init__(self, host: Host, desired: Desired) -> None:
         self._host: Final = host
         self._desired: Final = desired
-        self._lock: Final = threading.Lock()
+        # постановка — до 44 с (чтение и две программы по `APPLY_S`): ожиданию остаётся 10 с класса «применение»
+        self._lock: Final = Gate("lanmap", 10.0)
         self._image: Image | None = None
         self._told = ""                            # о каком отказе возврата такт уже написал
 
@@ -248,14 +250,26 @@ class Lanmap:
     # ── старт, такт ──────────────────────────────────────────────────────────
     def restore(self) -> None:
         """Старт core: таблица образа — в ядро (файла загрузки у неё нет)."""
-        self._return("при старте")
+        self._return("при старте", wait=True)
 
     def check(self) -> None:
         """Такт: таблицу снесли — вернуть. Образ пустой — чужую не трогаем."""
-        self._return("тактом")
+        self._return("тактом", wait=False)
 
-    def _return(self, when: str) -> None:
-        with self._lock:
+    @contextmanager
+    def _held(self, wait: bool) -> Iterator[bool]:
+        """Замок: старту — с ожиданием, такту — если свободен (иначе `False`)."""
+        if wait:
+            with self._lock:
+                yield True
+        else:
+            with self._lock.idle() as free:
+                yield free
+
+    def _return(self, when: str, *, wait: bool) -> None:
+        with self._held(wait) as free:
+            if not free:
+                return                                  # такт: замок у команды — следующим кругом
             image = self._accepted()
             if not image.entries:
                 return

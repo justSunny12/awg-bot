@@ -17,13 +17,14 @@
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Final
 
 from awgbot.common import timeouts
 from awgbot.core.dns.local import Local
 from awgbot.core.dns.model import MdnsService, Qclass, Qtype, SmbService
 from awgbot.core.dns.records import Records
+from awgbot.core.os import gate
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 from awgbot.proto.types import Net4
 from awgbot.proto.errors import ApiError
@@ -47,7 +48,7 @@ class Dns:
         self._scripts: Final = scripts
         self._records: Final = records
         self._local: Final = Local(host)
-        self._lock: Final = threading.Lock()
+        self._lock: Final = Gate("dns", gate.SCRIPT)   # ожидание 40 с + генератор до 64 с — в классе «скрипт»
 
     def records_put(self, services: tuple[SmbService, ...], nets: tuple[Net4, ...], digest: str) -> bool:
         if self._records is None:
@@ -86,8 +87,8 @@ class Dns:
         резолвера администратора разошёлся с принятым — вернуть."""
         if self._records is not None:
             self._records.check()
-        with self._lock:
-            if not self._host.exists(UNIT) or self.intercept_present():
+        with self._lock.idle() as free:              # занят командой — она и ставит таблицу
+            if not free or not self._host.exists(UNIT) or self.intercept_present():
                 return
             log.warning("таблицы перехвата DNS в ядре нет — ставлю")
             self._generate()

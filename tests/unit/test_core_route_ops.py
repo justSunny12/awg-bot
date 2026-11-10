@@ -548,8 +548,12 @@ def test_check_without_an_image_touches_nothing(rt):
 
 
 def test_check_when_everything_matches_does_not_touch_the_kernel(rt):
+    """Сошедшаяся таблица: такт читает ядро один раз и ничего не ставит. Первый
+    такт после включения маркировки — свои разовые дела (уборка прежней
+    обвязки, её ведёт такт), поэтому мерится второй."""
     _built(rt)
     rt.kernel.learn("vpn_u2", "198.51.100.7")
+    rt.core.check()
     n = rt.mark()
     rt.core.check()
     assert [e.argv for e in _route_events(rt.since(n)) if e.kind == "run"] == [ROUTE_LIST], rt.since(n)
@@ -942,8 +946,12 @@ def test_old_wiring_stays_until_marking_is_switched_on(tmp_path):
 
 
 def test_switching_marking_on_sweeps_the_old_wiring_and_only_it(tmp_path):
+    """Включили маркировку — прежнюю обвязку снимает первый же такт (команда её
+    не трогает: уборка не ограничена числом вызовов, а у команды класс
+    «применение»), и снимает только её."""
     rt = _ready(_old(tmp_path))
     assert rt.api.hooks_put((NET,)) is True
+    rt.core.check()
     assert rt.kernel.prerouting == FOREIGN_PRE, f"переходы сняты не те: {rt.kernel.prerouting}"
     assert rt.kernel.rt_chain is None, "цепочка AWGBOT_RT осталась"
     assert rt.kernel.mangle_forward == FOREIGN_FWD, f"подрезки сняты не те: {rt.kernel.mangle_forward}"
@@ -956,6 +964,7 @@ def test_sweep_goes_after_the_table_by_the_event_log(tmp_path):
     rt = _ready(_old(tmp_path))
     n = rt.mark()
     rt.api.hooks_put((NET,))
+    rt.core.check()
     cmds = [e.argv for e in rt.since(n) if e.kind == "run"]
     first_load = cmds.index(NFT_LOAD)
     first_del = next(i for i, c in enumerate(cmds) if c[:6] == (*MANGLE, "-D"))
@@ -964,10 +973,11 @@ def test_sweep_goes_after_the_table_by_the_event_log(tmp_path):
 
 def test_sweep_order_hooks_then_chain_then_clamps_then_ipsets(tmp_path):
     rt = _ready(_old(tmp_path))
-    n = rt.mark()
     rt.api.hooks_put((NET,))
+    n = rt.mark()
+    rt.core.check()
     stages = []
-    for c in _legacy_cmds(rt, n):
+    for c in (c for c in _legacy_cmds(rt, n) if c != FW_IPT_LIST):     # чтение прежних блокировок — модуль fw
         if c[0] == "ipset":
             stage = "ipset"
         elif c[5:7] in (("-D", "PREROUTING"), ("-S", "PREROUTING")):
@@ -984,11 +994,14 @@ def test_sweep_order_hooks_then_chain_then_clamps_then_ipsets(tmp_path):
 def test_sweep_happens_once_per_process(tmp_path):
     rt = _ready(_old(tmp_path))
     rt.api.hooks_put((NET,))
+    rt.core.check()
     rt.kernel.prerouting.append(legacy_hook(NET))
     n = rt.mark()
     rt.api.hooks_put((NET, "10.9.0.0/24"))
     rt.api.hooks_put((NET,))
-    assert _legacy_cmds(rt, n) == [], _legacy_cmds(rt, n)
+    rt.core.check()
+    mine = [c for c in _legacy_cmds(rt, n) if c != FW_IPT_LIST]
+    assert mine == [], mine
 
 
 def test_sweep_after_restart_with_the_same_hooks(tmp_path):
@@ -1000,20 +1013,24 @@ def test_sweep_after_restart_with_the_same_hooks(tmp_path):
     rt.kernel.rt_chain = [RT_RULE]
     again = rt.again()
     assert again.api.hooks_put((NET,)) is False
+    again.core.check()
     assert rt.kernel.prerouting == [] and rt.kernel.rt_chain is None, rt.kernel.prerouting
 
 
-def test_sweep_failure_warns_and_retries_with_the_next_switch_on(tmp_path, caplog):
+def test_sweep_failure_warns_and_retries_with_the_next_tick(tmp_path, caplog):
+    """Уборка такта не прошла (замок xtables) — одна строка в журнал, маркировка
+    в новой таблице стоит, следующий такт пробует снова."""
     rt = _ready(_old(tmp_path))
     lock = Done(4, "", "Another app is currently holding the xtables lock")
     rt.host.on((*MANGLE, "-S", "PREROUTING"), lock)
+    assert rt.api.hooks_put((NET,)) is True
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
-        assert rt.api.hooks_put((NET,)) is True, "отказ снятия сорвал команду"
+        rt.core.check()
     warn = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warn) == 1 and "прежняя обвязка" in warn[0].getMessage(), caplog.text
     assert rt.kernel.rules("prerouting"), "маркировка не включена"
     rt.host.on((*MANGLE, "-S", "PREROUTING"), rt.kernel.iptables)
-    assert rt.api.hooks_put((NET,)) is False
+    rt.core.check()
     assert rt.kernel.rt_chain is None and rt.kernel.prerouting == FOREIGN_PRE, "повтор снятия не случился"
 
 
@@ -1040,7 +1057,8 @@ def test_failed_switch_on_does_not_sweep(tmp_path):
     rt.host.on(NFT_LOAD, Done(1, "", "Error: x"))
     with pytest.raises(RemoteError):
         rt.api.hooks_put((NET,))
-    assert _legacy_cmds(rt) == [], "маркировка не встала, а прежняя снята"
+    rt.core.check()                                              # и такт: маркировки в принятом нет
+    assert [c for c in _legacy_cmds(rt) if c != FW_IPT_LIST] == [], "маркировка не встала, а прежняя снята"
     assert rt.kernel.rt_chain == [RT_RULE]
 
 
@@ -1051,10 +1069,11 @@ def test_no_iptables_and_no_ipset_is_quiet(tmp_path, caplog):
         rt.host.on(prefix, ApiError("unavailable", {"cmd": prefix[0]}))
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
         assert rt.api.hooks_put((NET,)) is True
+        rt.core.check()                                          # уборку ведёт такт
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == [], caplog.text
     assert [c for c in rt.host.commands() if c[:2] == ("ipset", "destroy")] == [], \
         "ipset нет — а снятие всё равно пробует наборы"
-    assert [c for c in rt.host.commands() if c[0] == "iptables" and c[5] != "-S"] == [], \
+    assert [c for c in rt.host.commands() if c[0] == "iptables" and c != FW_IPT_LIST and c[5] != "-S"] == [], \
         "iptables нет — а снятие всё равно пробует цепочки"
 
 
@@ -1144,6 +1163,7 @@ def test_switch_off_after_the_sweep_does_not_call_iptables(tmp_path):
     зовёт (правила, поставленные позже руками, — чужие)."""
     rt = _ready(_old(tmp_path))
     rt.api.hooks_put((NET,))
+    rt.core.check()
     rt.kernel.prerouting.append(legacy_hook(NET))
     n = rt.mark()
     rt.api.hooks_put(())
@@ -1194,6 +1214,8 @@ def test_old_ipsets_are_not_read_after_the_sweep(tmp_path):
     """Прежняя обвязка снята — прежних наборов нет, и новый набор их не ищет."""
     rt = _ready(_old(tmp_path))
     rt.api.hooks_put((NET,))
+    rt.core.check()
+    assert rt.kernel.rt_chain is None, "такт не убрал прежнюю обвязку — тест ни о чём"
     n = rt.mark()
     rt.api.dst_ensure("vpn_u5")
     assert _ipset_reads(rt, n) == [], _ipset_reads(rt, n)

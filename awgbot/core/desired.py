@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Final, Iterator
 
+from awgbot.core.os.gate import Gate
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import INT_MAX, Applied
 
@@ -54,7 +55,7 @@ class Desired:
         self._root: Final = root
         self.root: Final = root                  # каталог образов; рядом с ним модули держат своё состояние
         self._guard: Final = threading.Lock()
-        self._locks: dict[str, threading.Lock] = {}
+        self._locks: dict[str, Gate] = {}
 
     def open(self) -> None:
         """Каталог образов: свой, закрытый для остальных."""
@@ -66,18 +67,20 @@ class Desired:
             except OSError:
                 pass
 
-    def _lock(self, resource: str) -> threading.Lock:
+    def _lock(self, resource: str) -> Gate:
         with self._guard:
-            return self._locks.setdefault(resource, threading.Lock())
+            return self._locks.setdefault(resource, Gate(resource))
 
     @contextlib.contextmanager
-    def hold(self, resource: str) -> Iterator[None]:
-        """Замок ресурса — тому, кто сверяет хост с принятым: пока он держит
-        замок, команда тому же ресурсу ждёт, и сверка не вернёт на хост образ,
-        который команда только что сменила. Внутри `put` не звать."""
+    def hold(self, resource: str) -> Iterator[bool]:
+        """Замок ресурса — такту, который сверяет хост с принятым: пока он держит
+        замок, команда тому же ресурсу ждёт (в счёт своего срока), и сверка не
+        вернёт на хост образ, который команда только что сменила. Замок занят
+        командой — в блок входит с `False`: такт обязан выйти, ничего не тронув.
+        Внутри `put` не звать."""
         self._path(resource)
-        with self._lock(resource):
-            yield
+        with self._lock(resource).idle() as free:
+            yield free
 
     def _path(self, resource: str) -> Path:
         if _NAME.fullmatch(resource) is None:

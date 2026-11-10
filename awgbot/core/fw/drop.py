@@ -141,7 +141,9 @@ class Drop:
         вернуть. Под замком ресурса: команда агента, пришедшая посреди сверки,
         ждёт её конца, а не получает поверх своего списка прежний."""
         self._adopt()                            # не удалось на старте — пробуем, пока не выйдет
-        with self._desired.hold(RESOURCE):
+        with self._desired.hold(RESOURCE) as free:
+            if not free:
+                return                           # ресурс у команды — сверка следующим кругом
             held = self._desired.get(RESOURCE)
             if held is None:
                 return

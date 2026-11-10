@@ -26,11 +26,11 @@ from __future__ import annotations
 import logging
 import os
 import re
-import threading
 from typing import Final, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host, tail
 from awgbot.core.route import table
 from awgbot.core.route.model import DOMAINS, DomainList
@@ -123,7 +123,8 @@ class Lists:
         self._desired: Final = desired
         self._conf: Final = conf
         self._unit: Final = unit
-        self._lock: Final = threading.Lock()
+        # постановка — до 90 с (проверка, рестарт, рестарт при откате): ожиданию остаётся 20 с класса «скрипт»
+        self._lock: Final = Gate("lists", 20.0)
 
     @property
     def unit(self) -> str:
@@ -148,8 +149,11 @@ class Lists:
     # ── такт ─────────────────────────────────────────────────────────────────
     def check(self) -> None:
         """Файл списков разошёлся с принятым (правили руками, сняли) — вернуть.
-        Только там, где обвязка транзита закреплена на хосте."""
-        with self._lock:
+        Только там, где обвязка транзита закреплена на хосте. Замок занят
+        командой — такт пропускает круг."""
+        with self._lock.idle() as free:
+            if not free:
+                return
             held = self._desired.get(RESOURCE)
             if held is None or not self._host.exists(PINNED):
                 return

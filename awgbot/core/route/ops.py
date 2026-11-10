@@ -23,6 +23,7 @@ from typing import Callable, Final, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
+from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
 from awgbot.core.route.gw import GwRoute
@@ -41,6 +42,8 @@ log = logging.getLogger("awgbot.core")
 RESOURCE: Final = "route.table"
 APPLY_S: Final = timeouts.LOCAL_APPLY / 3       # программе — меньше класса операции: отказ успевает уйти ответом
 READ_S: Final = timeouts.LOCAL_READ - 1.0
+WORK_S: Final = timeouts.LOCAL_APPLY * 2 / 3 - 2.0   # правке под замком — две трети класса: треть ушла на ожидание замка
+UNHOOK_S: Final = timeouts.LOCAL_APPLY / 4           # снятию прежних переходов при выключении маркировки
 LEARNED_EVERY_S: Final = 300.0                  # не чаще — снимок наученных адресов на диск
 LEARNED_MAX_AGE_S: Final = 7 * 86400.0          # снимок старше — не возвращается: адреса за это время сменили хозяев
 LEARNED_MAX: Final = 65536                      # адресов одного набора в снимке
@@ -61,7 +64,8 @@ class Route:
         self._desired: Final = desired
         self._learned: Final = state / "route-learned.json"
         self._clock: Final = clock
-        self._lock: Final = threading.Lock()        # образ правится и ставится одним шагом
+        self._lock: Final = Gate("route")           # образ правится и ставится одним шагом
+        self._sweeping: Final = threading.Lock()    # уборка прежней обвязки — свой замок: команды её не ждут
         self._image: Image | None = None            # принятый образ (читается с диска один раз)
         self._saved_at = 0.0
         self._legacy_done = False                   # прежняя обвязка iptables и ipset этой жизнью процесса снята
@@ -70,11 +74,8 @@ class Route:
     # ── команды ──────────────────────────────────────────────────────────────
     def dst_ensure(self, name: str) -> bool:
         _named(name)
-        changed = self._edit(lambda image: image.with_dst(name))
-        if changed:
-            with self._lock:
-                self._warm([name])                  # новый набор: наученное прежней обвязкой и снимком
-        return changed
+        # новый набор наполняется тем же шагом: наученное прежней обвязкой и снимком
+        return self._edit(lambda image: image.with_dst(name), fresh=(name,))
 
     def src_put(self, name: str, addrs: tuple[Addr4, ...]) -> bool:
         _named(name)
@@ -96,11 +97,11 @@ class Route:
         return self._edit(lambda image: image.with_rules([(r.src, r.dst) for r in rules], mark))
 
     def hooks_put(self, subnets: tuple[Net4, ...]) -> bool:
-        changed = self._edit(lambda image: image.with_hooks(subnets))
-        if subnets:
-            self._sweep_legacy()                    # маркировка встала в новой таблице — прежняя обвязка больше не нужна
-        else:
-            self._unhook_legacy()                   # выключение: прежние переходы тоже обязаны перестать метить
+        changed, until = self._edit_until(lambda image: image.with_hooks(subnets))
+        if not subnets:
+            self._unhook_legacy(until)              # выключение: прежние переходы тоже обязаны перестать метить
+        # включение: прежнюю обвязку снимает такт (`_check_table`), когда маркировка стоит в новой
+        # таблице, — её уборка не ограничена по числу вызовов, а у команды класс «применение»
         return changed
 
     def clamp_add(self, link: IfName) -> bool:
@@ -188,7 +189,9 @@ class Route:
         self._lanmap.check()
 
     def _check_table(self) -> None:
-        with self._lock:
+        with self._lock.idle() as free:
+            if not free:
+                return                              # таблица у команды — сверка следующим кругом
             image = self._accepted()
             if image == Image():
                 return
@@ -203,7 +206,7 @@ class Route:
             if self._clock() - self._saved_at >= LEARNED_EVERY_S:
                 self._save(image, view)
         if not self._legacy_done:
-            self._sweep_legacy()                    # уборка прежнего не удалась при включении — повтор не ждёт следующего
+            self._sweep_legacy()                    # маркировка стоит — прежняя обвязка больше не нужна
 
     def stop(self) -> None:
         """Остановка core: наученные адреса — на диск."""
@@ -224,12 +227,21 @@ class Route:
                 self._image = Image()
         return self._image
 
-    def _edit(self, change: Callable[[Image], Image]) -> bool:
+    def _edit(self, change: Callable[[Image], Image], fresh: Sequence[str] = ()) -> bool:
+        return self._edit_until(change, fresh)[0]
+
+    def _edit_until(self, change: Callable[[Image], Image], fresh: Sequence[str] = ()) -> tuple[bool, float]:
+        """Правка образа и его постановка одним шагом под замком. Работа делит
+        срок `WORK_S`: чтение таблицы, постановка, возврат наученного в наборы
+        (`fresh` — наборы, которые команда только что завела). Ответ — «менялось»
+        и конец этого срока: в него же обязано уложиться то, что команда делает
+        после правки (снятие прежних переходов при выключении)."""
         with self._lock:
+            deadline = self._clock() + WORK_S
             before = self._accepted()
             after = change(before)
             if after == before:
-                return False
+                return False, deadline
             why = after.problem()
             if why is not None:
                 raise invalid("rules", why)
@@ -243,9 +255,10 @@ class Route:
             # наборы назначений, которых в ядре не было, встали пустыми — наученное в них. Новый
             # набор (команда его только что завела) наполняет вызывающий: `dst_ensure`
             lost = [n for n in before.dst if n in after.dst and (view is None or n not in view.sets)]
-            if lost:
-                self._warm(lost)
-            return True
+            warm = [*lost, *(n for n in fresh if n not in lost)]
+            if warm:
+                self._warm(warm, deadline)
+            return True, deadline
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _view(self) -> View | None:
@@ -261,19 +274,27 @@ class Route:
         text = table.render(image, have=view.sets if view is not None else ())
         self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("ascii"))
 
-    def _warm(self, names: Sequence[str]) -> None:
+    def _warm(self, names: Sequence[str], deadline: float | None = None) -> None:
         """Вернуть в наборы назначений наученное: снимок с диска и состав
         прежних наборов ipset с теми же именами (пока они стоят). Не вышло —
-        строка в журнал: таблица на месте, наборы наполнит резолвер."""
+        строка в журнал: таблица на месте, наборы наполнит резолвер. `deadline` —
+        срок команды (старт и такт идут без него): прежние наборы читаются, пока
+        он позволяет, постановке остаётся остаток."""
+        def left() -> float:
+            return float("inf") if deadline is None else deadline - self._clock()
         try:
             found = self._load()
             if self._old is None and not self._legacy_done:
-                self._old = legacy.old_sets(self._host, READ_S)
+                self._old = legacy.old_sets(self._host, READ_S, left)
             for name, addrs in legacy.learned(self._old or {}, names).items():
                 found[name] = sorted({*found.get(name, ()), *addrs})
             text = "".join(table.render_add(name, found[name][:LEARNED_MAX]) for name in names if found.get(name))
             if text:
-                self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=text.encode("ascii"))
+                timeout = min(APPLY_S, left())
+                if timeout < 1.0:
+                    log.warning("наученные адреса транзита не возвращены: срок команды вышел — наборы научит резолвер")
+                    return
+                self._host.run(["nft", "-f", "-"], timeout=timeout, stdin=text.encode("ascii"))
                 log.info("наученные адреса транзита возвращены в наборы: %d",
                          sum(len(found[name]) for name in names if found.get(name)))
         except (ApiError, OSError, ValueError) as e:
@@ -308,40 +329,50 @@ class Route:
         except (OSError, ApiError) as e:
             log.warning("наученные адреса транзита не сохранены: %s", e)
 
-    def _unhook_legacy(self) -> None:
+    def _unhook_legacy(self, until: float) -> None:
         """Маркировку выключили (деградация: шлюз непроходим) — прежние переходы
         iptables тоже снимаются: иначе сразу после обновления они продолжали бы
         метить трафик в лежащий шлюз, а выключение для того и нужно, чтобы трафик
         пошёл обычным путём. Снять их безопасно всегда: маркировка выключена.
-        Пока прежняя обвязка не убрана целиком — на каждое выключение."""
-        with self._lock:
-            if self._legacy_done:
-                return
-            try:
-                legacy.unhook(self._host, READ_S)
-            except ApiError as e:
-                log.warning("прежние переходы маркировки не сняты: %s %r", e.name, e.data)
+        Пока прежняя обвязка не убрана целиком — на каждое выключение. Вне замка
+        таблицы (переходы iptables с ней не связаны) и в свой срок `UNHOOK_S`, но
+        не дольше срока работы команды (`until`: правка могла его съесть):
+        не уложились — строка в журнал, доберёт следующее выключение."""
+        if self._legacy_done:
+            return
+        deadline = min(self._clock() + UNHOOK_S, until)
+        try:
+            legacy.unhook(self._host, READ_S, lambda: deadline - self._clock())
+        except ApiError as e:
+            log.warning("прежние переходы маркировки не сняты: %s %r", e.name, e.data)
 
     def _sweep_legacy(self) -> None:
         """Прежняя обвязка транзита (iptables, ipset) — прочь, раз за жизнь
         процесса и только когда маркировка СТОИТ в новой таблице в ядре: образ
         с включённой маркировкой ещё не значит, что ядро его приняло (после
-        перезапуска старт мог не поставить таблицу — её вернёт такт)."""
-        with self._lock:
-            if self._legacy_done:
-                return
-            image = self._accepted()
-            if not image.hooks:
-                return                           # маркировку не включали — ядро читать незачем (это каждый такт)
-            try:
+        перезапуска старт мог не поставить таблицу — её вернёт такт). Ведёт её
+        такт: под замком таблицы — только сверка, сама уборка (на хосте с дублями
+        правил — минуты) идёт вне его под своим замком, команды её не ждут."""
+        if self._legacy_done or not self._sweeping.acquire(blocking=False):
+            return
+        try:
+            with self._lock.idle() as free:
+                if not free:
+                    return
+                image = self._accepted()
+                if not image.hooks:
+                    return                       # маркировку не включали — ядро читать незачем (это каждый такт)
                 view = self._view()
                 if view is None or set(image.hooks) - set(view.hooks) or view.rules < len(image.rules):
                     return
-                legacy.sweep(self._host, image.clamps, READ_S)
-                self._legacy_done = True
-                self._old = None
-            except ApiError as e:
-                log.warning("прежняя обвязка транзита не снята: %s %r", e.name, e.data)   # попробуем со следующим включением
+                clamps = image.clamps
+            legacy.sweep(self._host, clamps, READ_S)
+            self._legacy_done = True
+            self._old = None
+        except ApiError as e:
+            log.warning("прежняя обвязка транзита не снята: %s %r", e.name, e.data)   # попробуем следующим тактом
+        finally:
+            self._sweeping.release()
 
 
 def _named(name: str) -> None:
