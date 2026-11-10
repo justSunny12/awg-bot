@@ -345,7 +345,7 @@ awgbot/
     модули     admindns (резолвер администратора, «SMB в туннеле»), resolver (свой резолвер
                пользователей), rfacct (учёт РФ-трафика), sshd (порт sshd), awglock (манифест AmneziaWG и поколение хоста), mail
                и email_resume (почтовый канал, аварийный выход из паузы), tgsend
-               (сообщение администратору из процесса без бота), hostmetrics, nftjson, systemd,
+               (сообщение администратору из процесса без бота), hostmetrics, systemd,
                detach (запуск вне процесса бота), bootid
   domain/    бизнес-логика (склейка db + awg + configgen + routing):
     services/  Services — составной миксин по областям (blocks, clients, devices,

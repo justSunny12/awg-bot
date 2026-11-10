@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from awgbot.proto.types import Addr4, IfName, Max, Min, Port
+from awgbot.proto.types import Addr4, IfName, Max, Min, Net4, Port
 
 HOST_NETS = 4096                         # сетей или адресов в одном наборе таблицы хоста
 HOST_IFS = 64                            # интерфейсов в одном перечне
@@ -207,3 +207,43 @@ class EnvLine:
     """Строка `firewall.env`: ключ из закрытого перечня и значение по его форме."""
     key: Annotated[str, Max(32)]
     value: Annotated[str, Max(4096)]
+
+
+# ── учёт РФ-трафика ──────────────────────────────────────────────────────────
+
+ACCT_UP = "rf_up"                        # итог: из подсетей пользователей в линки шлюзов
+ACCT_DN = "rf_dn"                        #   и обратно
+ACCT_RFP_UP = "rfp_up"                   # РФ-доступ через второй сервер: с линка пары в линки слотов
+ACCT_RFP_DN = "rfp_dn"                   #   и обратно
+ACCT_RULES = 4                           # правил в цепочке: по паре на направление
+ACCT_PAIR_RULES = 2                      #   и ещё два транзитных при паре серверов
+ACCT_SUBNETS = 16                        # подсетей пользователей (основная и подсеть переезда — с запасом)
+ACCT_DEVICES = 4096                      # устройств со своими счётчиками
+ACCT_NAMES = 4 * ACCT_DEVICES            # счётчиков и элементов карты в ответе: с запасом на ушедших и чужие
+ACCT_NAME = 64                           # знаков в имени счётчика; длиннее — не наш, в ответ не идёт
+AcctName = Annotated[str, Max(ACCT_NAME)]
+
+
+@dataclass(frozen=True)
+class AcctDevice:
+    """Устройство со своими счётчиками `d<id>_up`/`d<id>_dn` и его адрес в туннеле."""
+    id: Annotated[int, Min(1), Max(2 ** 31 - 1)]
+    addr: Addr4
+
+
+@dataclass(frozen=True)
+class AcctImage:
+    """Таблица учёта `inet awg_bot_acct` со слов ядра, одним чтением. Словари, а
+    не наборы записей: на устройство приходится по два счётчика и по два
+    элемента карт, и ответ на тысячи устройств записями не уложился бы в
+    пределы провода."""
+    handle: int                                                    # handle таблицы — часть поколения показаний
+    rules: int                                                     # правил в цепочке
+    counters: Annotated[dict[str, int], Max(ACCT_NAMES)]           # имя счётчика → байты
+    up: Annotated[dict[str, AcctName], Max(ACCT_NAMES)]            # адрес → имя счётчика (карта ↑)
+    dn: Annotated[dict[str, AcctName], Max(ACCT_NAMES)]            # адрес → имя счётчика (карта ↓)
+
+
+AcctLinks = Annotated[tuple[IfName, ...], Max(HOST_IFS)]
+AcctSubnets = Annotated[tuple[Net4, ...], Max(ACCT_SUBNETS)]
+AcctDevices = Annotated[tuple[AcctDevice, ...], Max(ACCT_DEVICES)]

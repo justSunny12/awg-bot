@@ -5,12 +5,13 @@ from pathlib import Path
 from typing import Final
 
 from awgbot.core.desired import Desired
+from awgbot.core.fw.acct import Acct
 from awgbot.core.fw.drop import Drop
 from awgbot.core.fw.gw.env import FW_ENV, GwEnv
 from awgbot.core.fw.gw.tables import GwTables
 from awgbot.core.fw.host.guard import MAIN_CONF, RULES_FILE, Guard
-from awgbot.core.fw.model import (Counted, DropImage, EnvLine, Forward, GwLanTable, GwTable, HostPut, HostSpec, HostState,
-                                  Relay, SetLive)
+from awgbot.core.fw.model import (AcctDevices, AcctImage, AcctLinks, AcctSubnets, Counted, DropImage, EnvLine, Forward,
+                                  GwLanTable, GwTable, HostPut, HostSpec, HostState, Relay, SetLive)
 from awgbot.core.os.host import Host
 from awgbot.proto.types import Addr4, Applied
 
@@ -21,6 +22,7 @@ class Fw:
         self.drop: Final = Drop(host, desired)
         self.host: Final = Guard(host, desired, state if state is not None else desired.root.parent,
                                  rules_file=rules_file, main_conf=main_conf)
+        self._acct: Final = Acct(host)                             # учёт РФ-трафика: таблица счётчиков
         self._gw: Final = GwTables(host)                           # таблицы шлюза: чтения и наборы с динамикой
         self._env: Final = GwEnv(host, path=gw_env)                # локальное состояние файервола шлюза
 
@@ -50,6 +52,12 @@ class Fw:
 
     def drop_get(self) -> DropImage:
         return self.drop.get()
+
+    def acct_get(self) -> AcctImage | None:
+        return self._acct.get()
+
+    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, pair_peer4: Addr4 | None, devices: AcctDevices) -> bool:
+        return self._acct.put(links, subnets, pair_peer4, devices)
 
     def gw_table(self) -> GwTable:
         return self._gw.table()

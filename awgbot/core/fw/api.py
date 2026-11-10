@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.fw.model import (GW_ELEMS, GW_ENV_LINES, TRY_MAX, TRY_MIN, Counted, DropImage, EnvLine, Forward, GwElem,
-                                  GwLanTable, GwTable, HostPut, HostSpec, HostState, Relay, SetLive)
+from awgbot.core.fw.model import (GW_ELEMS, GW_ENV_LINES, TRY_MAX, TRY_MIN, AcctDevices, AcctImage, AcctLinks, AcctSubnets,
+                                  Counted, DropImage, EnvLine, Forward, GwElem, GwLanTable, GwTable, HostPut, HostSpec,
+                                  HostState, Relay, SetLive)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, Applied, Max, Min
 
@@ -63,6 +64,24 @@ class Api(Protocol):
     @read
     def host_relay(self) -> Relay:
         """Правило пересылки хвоста UDP и число пакетов, прошедших через него."""
+
+    # ── учёт РФ-трафика ──────────────────────────────────────────────────────
+    @read
+    def acct_get(self) -> AcctImage | None:
+        """Таблица учёта `inet awg_bot_acct` со слов ядра: её handle, показания
+        счётчиков, состав карт «адрес → счётчик», число правил. Таблицы нет —
+        `None`; не прочиталась (отказ nft, вывод не по форме) — `failed`: «не
+        узнать» — не «нет»."""
+
+    @act
+    def acct_put(self, links: AcctLinks, subnets: AcctSubnets, pair_peer4: Addr4 | None, devices: AcctDevices) -> bool:
+        """Состав учёта: линки шлюзов, подсети пользователей, адрес второго
+        сервера в линке пары (нет пары — `None`), устройства со своими
+        счётчиками. Текст таблицы рендерит core: правила — при смене состава,
+        счётчики и карты — по разнице с ядром; показания не сбрасываются.
+        `false` — писать было нечего (и когда линков нет: учёта нет, ядро не
+        трогается). Проверка `nft -c` отвергла текст — `failed{why: check}`,
+        таблица прежняя."""
 
     # ── сторона шлюза ────────────────────────────────────────────────────────
     @read

@@ -30,8 +30,8 @@ from .base import RoutingError, RoutingUnavailable
 from .backend import Outcome, PolicySeen, Seen, _outcome, _policy_seen, _refused
 
 
-class _ZoneHost:
-    """Хост для политики гостя: программы зоны запускает этот же процесс тем
+class ZoneHost:
+    """Хост для кода core у гостя (политика, учёт РФ-трафика): программы зоны запускает этот же процесс тем
     же путём, что и остальные команды слоя (`base._host`: перевод отсутствия
     программы и срока в ошибки слоя), а отвечает по договору `Host` core."""
     def run(self, argv, *, timeout: float, stdin: bytes | None = None, env=None, ok=(0,)) -> Done:
@@ -71,7 +71,7 @@ class InZone:
 
     def _ops(self) -> PolicyOps:
         if self._policy is None:
-            self._policy = PolicyOps(_ZoneHost(), _Memory())   # type: ignore[arg-type]
+            self._policy = PolicyOps(ZoneHost(), _Memory())   # type: ignore[arg-type]
         return self._policy
 
     def _own(self, what: str, fn: Callable[[], object]) -> object:

@@ -19,6 +19,7 @@ from __future__ import annotations
 import itertools
 import logging
 import subprocess
+import sys
 import threading
 import types
 from dataclasses import replace
@@ -150,7 +151,15 @@ def old_render():
     allow = types.ModuleType("_old_nftguard_allow")
     exec(compile(_git_show("awgbot/infra/nftguard/allow.py"), "old/allow.py", "exec"), allow.__dict__)
     mod = types.ModuleType("_old_nftguard_render")
-    exec(compile(_git_show("awgbot/infra/nftguard/render.py"), "old/render.py", "exec"), mod.__dict__)
+    # прежний сборщик брал литерал набора интерфейсов у `infra/nftjson`; модуля в дереве больше нет (последний
+    # его пользователь, учёт РФ-трафика, переехал в core) — он тоже из истории, на время сборки прежнего кода
+    nft = types.ModuleType("awgbot.infra.nftjson")
+    exec(compile(_git_show("awgbot/infra/nftjson.py"), "old/nftjson.py", "exec"), nft.__dict__)
+    sys.modules[nft.__name__] = nft
+    try:
+        exec(compile(_git_show("awgbot/infra/nftguard/render.py"), "old/render.py", "exec"), mod.__dict__)
+    finally:
+        del sys.modules[nft.__name__]
     pkg = types.SimpleNamespace(**{k: getattr(nftguard, k) for k in dir(nftguard) if not k.startswith("__")})
     pkg.host_lines, pkg.noverlap = allow.host_lines, allow.noverlap
     pkg._set_block, pkg._ports = mod._set_block, mod._ports

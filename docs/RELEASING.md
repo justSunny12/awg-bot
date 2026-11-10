@@ -181,7 +181,7 @@ GitHub `vX.Y.Z.P — …`.
   провод `proto/` с клиентом core `infra/coreclient.py`, `handlers/updates_flow.py` и
   `handlers/settingscore/` — шаги обновления и настроек у обеих ролей,
   `handlers/hide.py` — «Скрыть», `domain/evidence.py` — улики живости,
-  `infra/hostmetrics.py`, `infra/detach.py`, `infra/nftjson.py`,
+  `infra/hostmetrics.py`, `infra/detach.py`,
   `infra/systemd.py`, `infra/bootid.py`, вообще `util/…` (`util/kvfile.py`, `util/nets.py`,
   `util/lanspace.py` — адреса в туннеле: вычисляет сервер, показывает агент,
   и перевод с показом не должны разойтись; `util/jointoken.py` — токен
@@ -281,7 +281,7 @@ GitHub `vX.Y.Z.P — …`.
   `DATA_DIR/reserve/rfpeer.json`, правило `ip rule … pref 151`, `AllowedIPs`
   линка пары рантаймом), правила транзита в `infra/nftguard/` (их читают и
   `awg-bot firewall apply`, поэтому файл согласия — без базы), счётчики
-  `rfp_up`/`rfp_dn` в `infra/rfacct.py`, строки `rfpeer=`/`allowed=` в
+  `rfp_up`/`rfp_dn` в `core/fw/acct.py` и `infra/rfacct.py`, строки `rfpeer=`/`allowed=` в
   `awg-bot reserve status` (`awg-bot.sh` — общий скрипт поставки, но у агента
   пары нет). Туда же — журнал данных резерва (с 4.1.0):
   `domain/services/reserve/journal/` (эпоха, следование, доставка к резерву

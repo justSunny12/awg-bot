@@ -486,15 +486,9 @@ def test_the_facade_turns_core_refusals_into_layer_errors(host_core):
 
 @pytest.fixture
 def zone(monkeypatch, core_inproc):
-    """Зона гостя с таблицей адресов в туннеле в её ядре. Мимо запуска команд
-    зоны таблицу не поставить: прямой `nft` этого процесса — ошибка теста (на
-    машине с nft он ушёл бы в ядро машины, где идёт набор)."""
-    from awgbot.infra import nftjson
+    """Зона гостя с таблицей адресов в туннеле в её ядре: `nft` гостя идёт
+    запуском команд зоны, подменённым подставным хостом."""
     from tests.unit._routing_zone import Zone
-
-    def bypass(args, **kw):
-        raise AssertionError(f"гость зовёт nft мимо запуска команд зоны: nft {' '.join(args)}")
-    monkeypatch.setattr(nftjson, "run", bypass)
     real_which = shutil.which
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/sbin/nft" if name == "nft"
                         else real_which(name, *a, **k))

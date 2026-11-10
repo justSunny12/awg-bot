@@ -21,7 +21,7 @@
 транзита (ipset, mangle iptables), `GuardKernel` — таблица файервола хоста,
 `DnsKernel` — таблица перехвата DNS и её
 генератор, `LanmapKernel` — таблица адресов в туннеле, `HostFacts` — сборка
-резолвера, юниты и пинг для самопроверки транзита, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
+резолвера, юниты и пинг для самопроверки транзита, `AcctKernel` — таблица учёта РФ-трафика, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
 программы `awg` и `awg-quick`), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), `SshdHost` — sshd хоста (конфиги, `ss`, `sshd`, `systemctl`), и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
@@ -1043,6 +1043,184 @@ class LanmapKernel:
         return Done(0, "", "")
 
 
+# ── ядро хоста для таблицы учёта РФ-трафика ──────────────────────────────────
+ACCT_LIST = ("nft", "-j", "list", "table", "inet", "awg_bot_acct")
+ACCT_CHECK = ("nft", "-c", "-f", "-")
+_ACCT = "inet awg_bot_acct"
+
+
+class AcctKernel:
+    """Таблица учёта РФ-трафика `inet awg_bot_acct` за подставным хостом.
+
+    Исполняет текст постановки построчно, как настоящий nft — одной
+    транзакцией: строка не прошла (счётчика нет, элемент карты занят, счётчик
+    ещё в карте) — код 1, таблица прежняя. `nft -c -f -` — тот же разбор без
+    постановки. `nft -j list table` печатает счётчики, карты и правила той
+    формы, что настоящий; таблицы нет — код 1 со словами nft.
+
+    `present` — таблица стоит; `counters` — имя → байты; `maps` — карта →
+    адрес → счётчик; `sets` — набор → элементы; `rules` — тексты правил
+    цепочки; `handle` — handle таблицы (новая таблица — новый).
+    `checks`/`loads` — тексты по порядку (`loads` — только принятые);
+    `check_fail`/`load_fail`/`list_fail` — ответ вместо исполнения (`Done` или
+    исключение хоста). Руки снаружи: `count(имя, байты)` — счётчик насчитал,
+    `reboot()` — таблицы нет."""
+
+    def __init__(self, host=None):
+        self.present = False
+        self.handle = 0
+        self.counters: dict[str, int] = {}
+        self.maps: dict[str, dict[str, str]] = {}
+        self.sets: dict[str, list[str]] = {}
+        self.rules: list[str] = []
+        self.checks: list[str] = []
+        self.loads: list[str] = []
+        self.check_fail: Answer | None = None
+        self.load_fail: Answer | None = None
+        self.list_fail: Answer | None = None
+        if host is not None:
+            self.wire(host)
+
+    def wire(self, host):
+        host.on(ACCT_LIST, self.nft_list)
+        host.on(ACCT_CHECK, self.nft_check)
+        host.on(NFT_LOAD, self.nft_load)
+        return self
+
+    # ── руки снаружи ─────────────────────────────────────────────────────────
+    def count(self, name, add):
+        assert name in self.counters, f"счётчика {name} в таблице нет: {sorted(self.counters)}"
+        self.counters[name] += add
+
+    def reboot(self):
+        self._set((False, self.handle, {}, {}, {}, []))
+
+    # ── nft ──────────────────────────────────────────────────────────────────
+    @staticmethod
+    def ours(stdin):
+        return _ACCT.encode() in (stdin or b"")
+
+    @staticmethod
+    def _answer(answer, argv, stdin):
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer if isinstance(answer, Done) else answer(argv, stdin)
+
+    def _state(self):
+        import copy
+        return copy.deepcopy((self.present, self.handle, self.counters, self.maps, self.sets, self.rules))
+
+    def _set(self, state):
+        self.present, self.handle, self.counters, self.maps, self.sets, self.rules = state
+
+    def _run(self, text):
+        """Исполнить текст; отказ строки — `Done` с кодом 1 и состояние как было."""
+        saved = self._state()
+        for n, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            why = self._line(line)
+            if why:
+                self._set(saved)
+                return Done(1, "", f"/dev/stdin:{n}:1-{len(line)}: Error: {why}\n{line}\n")
+        return Done(0, "", "")
+
+    def _line(self, line):
+        import re
+        m = re.fullmatch(rf"(add|flush|delete) (table|set|map|counter|chain|element|rule) {_ACCT}(?: (.*))?", line)
+        assert m, f"строка, которой подставное ядро учёта не знает: {line!r}"
+        verb, what, rest = m.group(1), m.group(2), m.group(3) or ""
+        if what == "table":
+            assert verb == "add", line
+            if not self.present:
+                self.present, self.handle = True, self.handle + 1
+            return ""
+        if not self.present:
+            return "No such file or directory"
+        name = rest.split(" ", 1)[0]
+        if (verb, what) == ("add", "set"):
+            self.sets.setdefault(name, [])
+        elif (verb, what) == ("flush", "set"):
+            self.sets[name] = []
+        elif (verb, what) == ("add", "map"):
+            self.maps.setdefault(name, {})
+        elif (verb, what) == ("add", "counter"):
+            self.counters.setdefault(name, 0)            # `add` существующего — не ошибка и показаний не трогает
+        elif (verb, what) == ("delete", "counter"):
+            if name not in self.counters:
+                return "No such file or directory"
+            if any(name in held.values() for held in self.maps.values()):
+                return "Device or resource busy"
+            del self.counters[name]
+        elif (verb, what) == ("add", "chain"):
+            pass
+        elif (verb, what) == ("flush", "chain"):
+            self.rules = []
+        elif (verb, what) == ("add", "rule"):
+            self.rules.append(rest)
+        elif what == "element" and verb in ("add", "delete"):
+            body = rest[rest.index("{") + 1:rest.rindex("}")].strip()
+            if name in self.sets:
+                assert verb == "add", line
+                self.sets[name] += [e.strip() for e in body.split(",")]
+            elif verb == "add":
+                addr, _, counter = (x.strip().strip('"') for x in body.partition(":"))
+                if addr in self.maps[name]:
+                    return "File exists"
+                if counter not in self.counters:
+                    return "No such file or directory"
+                self.maps[name][addr] = counter
+            else:
+                if body not in self.maps[name]:
+                    return "No such file or directory"
+                del self.maps[name][body]
+        else:
+            raise AssertionError(f"строка, которой подставное ядро учёта не знает: {line!r}")
+        return ""
+
+    def nft_check(self, argv, stdin):
+        text = (stdin or b"").decode("ascii")
+        self.checks.append(text)
+        if self.check_fail is not None:
+            return self._answer(self.check_fail, argv, stdin)
+        saved = self._state()
+        done = self._run(text)
+        self._set(saved)
+        return done
+
+    def nft_load(self, argv, stdin):
+        text = (stdin or b"").decode("ascii")
+        if self.load_fail is not None:
+            return self._answer(self.load_fail, argv, stdin)
+        done = self._run(text)
+        if done.code == 0:
+            self.loads.append(text)
+        return done
+
+    def nft_list(self, argv, stdin):
+        import json
+        if self.list_fail is not None:
+            return self._answer(self.list_fail, argv, stdin)
+        if not self.present:
+            return Done(1, "", "Error: No such file or directory\nlist table inet awg_bot_acct\n"
+                               "                ^^^^^^^^^^^^\n")
+        base = {"family": "inet", "table": "awg_bot_acct"}
+        out: list[dict] = [{"metainfo": {"version": "1.0.9", "release_name": "Old Doc Yak #3", "json_schema_version": 1}},
+                           {"table": {"family": "inet", "name": "awg_bot_acct", "handle": self.handle}}]
+        for name, value in self.counters.items():
+            out.append({"counter": {**base, "name": name, "handle": 1, "packets": value // 1000, "bytes": value}})
+        for name, elems in self.maps.items():
+            item = {**base, "name": name, "type": "ipv4_addr", "handle": 2, "map": "counter"}
+            if elems:
+                item["elem"] = [[addr, counter] for addr, counter in elems.items()]
+            out.append({"map": item})
+        out.append({"chain": {**base, "name": "forward", "handle": 3, "type": "filter", "hook": "forward", "prio": 10,
+                              "policy": "accept"}})
+        for n, _rule in enumerate(self.rules):
+            out.append({"rule": {**base, "chain": "forward", "handle": 10 + n, "expr": []}})
+        return Done(0, json.dumps({"nftables": out}), "")
+
+
 def legacy_hook(net):
     """Прежний переход в маркировку так, как его печатает `iptables -S`."""
     return f"-A PREROUTING -s {net} -j AWGBOT_RT"
@@ -1505,7 +1683,8 @@ class LocalCore:
     (`GuardKernel`; из коробки её нет) и таблицей перехвата DNS `dns`
     (`DnsKernel`, генератор — в каталоге `SCRIPTS`; обвязка маршрутизации из
     коробки не закреплена — `dns.deploy()`), фактами хоста `facts`
-    (`HostFacts`: резолвер, его юнит, пинг), помощниками локальной сети шлюза `lan`
+    (`HostFacts`: резолвер, его юнит, пинг), таблицей учёта РФ-трафика `acct`
+    (`AcctKernel`; из коробки её нет), помощниками локальной сети шлюза `lan`
     (`LanHelpers`; из коробки их на диске нет — `lan.put()`); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
 
@@ -1522,6 +1701,9 @@ class LocalCore:
         self.guard = GuardKernel(self.host, stdin=False)   # таблица файервола хоста: из коробки её нет
         self.route = RouteKernel(self.host, other=self.kernel.nft_load)   # таблица транзита и её прежняя обвязка
         self.host.on(NFT_LOAD, self._load)         # `nft -f -`: таблица файервола — своему ядру, прочее — как было
+        self.acct = AcctKernel()                   # таблица учёта РФ-трафика: из коробки её нет
+        self.host.on(ACCT_LIST, self.acct.nft_list)
+        self.host.on(ACCT_CHECK, self._check)      # `nft -c -f -`: текст учёта — его ядру, прочее — таблице файервола
         self.dns = DnsKernel(self.host)            # таблица перехвата DNS: из коробки нет ни её, ни обвязки
         self.facts = HostFacts(self.host)          # резолвер со сборкой nftset и его юнит, пинг без ответов
         self.calls = []
@@ -1536,7 +1718,14 @@ class LocalCore:
         ядру, остальное — ядру транзита, а через него набору блокировок."""
         if b"table inet awg_bot_guard" in (stdin or b""):
             return self.guard.nft_stdin(argv, stdin)
+        if self.acct.ours(stdin):
+            return self.acct.nft_load(argv, stdin)
         return self.route.nft_load(argv, stdin)
+
+    def _check(self, argv, stdin):
+        if self.acct.ours(stdin):
+            return self.acct.nft_check(argv, stdin)
+        return self.guard.nft_check(argv, stdin)
 
     @property
     def via(self):
