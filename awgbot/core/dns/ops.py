@@ -21,12 +21,15 @@ from typing import Final
 
 from awgbot.common import timeouts
 from awgbot.core.dns.local import Local
-from awgbot.core.dns.model import MdnsService, Qclass, Qtype, SmbService
+from awgbot.core.dns.model import MdnsService, Qclass, Qtype, ResolverMode, SmbService
 from awgbot.core.dns.records import Records
+from awgbot.core.dns.setup import Setup
+from awgbot.core.job.model import Started
+from awgbot.core.link.model import Script
 from awgbot.core.os import gate
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
-from awgbot.proto.types import Net4
+from awgbot.proto.types import Addr4, Net4
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.core")
@@ -41,12 +44,15 @@ LOCK_WAIT_S: Final = SCRIPT_S / 3            # из срока генерато�
 
 
 class Dns:
-    def __init__(self, host: Host, scripts: str | None, records: Records | None = None) -> None:
+    def __init__(self, host: Host, scripts: str | None, records: Records | None = None,
+                 setup: Setup | None = None) -> None:
         """`scripts` — каталог скриптов поставки (с косой чертой на конце); нет —
-        генератора нет. `records` — файл записей резолвера администратора."""
+        генератора нет. `records` — файл записей резолвера администратора;
+        `setup` — резолверы хоста скриптами поставки."""
         self._host: Final = host
         self._scripts: Final = scripts
         self._records: Final = records
+        self._setup: Final = setup
         self._local: Final = Local(host)
         self._lock: Final = Gate("dns", gate.SCRIPT)   # ожидание 40 с + генератор до 64 с — в классе «скрипт»
 
@@ -54,6 +60,18 @@ class Dns:
         if self._records is None:
             raise ApiError("unavailable", {"why": "admin_dns"})
         return self._records.put(services, nets, digest)
+
+    # ── резолверы хоста скриптами поставки ───────────────────────────────────
+    def admin_ensure(self, upstream: Addr4, addr: Addr4) -> Script:
+        return self._setup_or_refuse().admin_ensure(upstream, addr)
+
+    def users_resolver(self, mode: ResolverMode, addr: Addr4 | None) -> Started:
+        return self._setup_or_refuse().users_resolver(mode, addr)
+
+    def _setup_or_refuse(self) -> Setup:
+        if self._setup is None:                       # собран без реестра заданий
+            raise ApiError("unavailable", {"why": "jobs"})
+        return self._setup
 
     # ── свой резолвер и локальная сеть ───────────────────────────────────────
     def query_local(self, name: str, qtype: Qtype, qclass: Qclass) -> tuple[str, ...]:

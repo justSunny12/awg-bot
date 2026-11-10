@@ -13,8 +13,10 @@ import pytest
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers import settings as sh
 from awgbot.common import config
+from awgbot.core.os.host import Done
 from awgbot.domain.services import ServiceError
 from tests.conftest import FakeCallback, FakeMessage
+from tests.corekit import SCRIPTS
 
 pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
@@ -85,74 +87,105 @@ async def test_provisioning_failure_shows_the_reason_and_does_not_restart(servic
     assert said and "РФ-доступ не развёрнут" in said[-1] and "dnsmasq" in said[-1]
 
 
-def test_provision_runs_the_scripts_in_order_and_stops_on_the_first_failure(services, monkeypatch, tmp_path):
-    """Полуразвёрнутая обвязка хуже отсутствующей: она выглядит рабочей."""
-    import subprocess
-    seen = []
-
-    class CP:
-        def __init__(self, rc): self.returncode, self.stdout, self.stderr = rc, b"ok", b""
-
-    def fake_run(argv, **kw):
-        seen.append(argv)
-        if argv[:2] == ["systemctl", "list-unit-files"]:
-            cp = CP(0); cp.stdout = b"dnsmasq.service enabled"; return cp
-        return CP(1 if "routing-link-setup.sh" in " ".join(argv) else 0)
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    monkeypatch.setattr(sh.settings, "set_value", lambda k, v: [k])
-    with pytest.raises(ServiceError, match="линк до шлюза"):
+def test_provision_runs_the_scripts_in_order_and_stops_on_the_first_failure(services, monkeypatch, core_inproc):
+    """Полуразвёрнутая обвязка хуже отсутствующей: она выглядит рабочей. Шаги
+    исполняет служба хоста (подставной хост `core_inproc`); отказ шага — ошибка
+    сервиса с его названием и хвостом вывода, настройки не тронуты."""
+    written = []
+    core_inproc.setup.fail["link"] = Done(1, "awg-quick: не поднялся\n", "СТОП: линк\n")
+    monkeypatch.setattr(sh.settings, "set_value", lambda k, v: written.append(k) or [k])
+    with pytest.raises(ServiceError, match="^линк до шлюза не отработал:\nawg-quick: не поднялся\nСТОП: линк$"):
         services.routing_provision()
-    ran = [" ".join(a) for a in seen if a[0] == "sh"]
+    ran = [" ".join(a) for a in core_inproc.host.commands() if a[0].startswith(SCRIPTS)]
     assert ran[0].endswith("--apply") and "routing-host-setup.sh" in ran[0]
     assert "--install-unit" in ran[1], "обвязка закрепляется от ребута"
-    assert "routing-link-setup.sh" in ran[2]
-    assert not any("apt-get" in " ".join(a) for a in seen), "dnsmasq уже стоял"
+    assert "routing-link-setup.sh" in ran[2] and len(ran) == 3
+    assert core_inproc.setup.steps == ["unit", "host", "pin", "link"], "dnsmasq уже стоял — пакет не ставится"
+    assert written == [], "после отказа шага интерфейс линка в настройки не пишется"
 
 
-def test_provision_installs_dnsmasq_when_only_the_binary_is_present(services, monkeypatch):
+def test_a_failing_host_step_stops_before_the_link(services, monkeypatch, core_inproc):
+    core_inproc.setup.fail["host"] = Done(1, "", "СТОП: нет юнита dnsmasq\n")
+    monkeypatch.setattr(sh.settings, "set_value", lambda k, v: [k])
+    with pytest.raises(ServiceError, match="^обвязка хоста не отработал:\nСТОП: нет юнита dnsmasq$"):
+        services.routing_provision()
+    assert core_inproc.setup.steps == ["unit", "host"]
+
+
+def test_provision_installs_dnsmasq_when_only_the_binary_is_present(services, monkeypatch, core_inproc):
     """Пакет dnsmasq-base даёт бинарь без юнита — обвязка на нём честно
     останавливается, и человек оставался с тупиком «СТОП» в выводе."""
-    import subprocess
-    seen = []
-
-    class CP:
-        def __init__(self, rc=0, out=b""): self.returncode, self.stdout, self.stderr = rc, out, b""
-
-    def fake_run(argv, **kw):
-        seen.append(" ".join(argv))
-        if argv[:2] == ["systemctl", "list-unit-files"]:
-            return CP(0, b"")
-        return CP(0)
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    core_inproc.facts.units.clear()
     monkeypatch.setattr(sh.settings, "set_value", lambda k, v: [k])
     services.routing_provision()
-    assert any(c.startswith("apt-get install -y --no-install-recommends dnsmasq") for c in seen)
+    assert ("apt-get", "install", "-y", "--no-install-recommends", "dnsmasq") in core_inproc.host.commands()
+    assert core_inproc.setup.steps == ["unit", "apt", "host", "pin", "link"]
 
 
-def test_provisioning_writes_the_interface_and_enables_the_feature(services, monkeypatch):
+def test_provisioning_writes_the_interface_and_enables_the_feature(services, monkeypatch, core_inproc):
     """Финальный эффект развёртывания: интерфейс линка в конфиге и включённая
     функция. Выпади запись — скрипты отработали, хост настроен, а раздел снова
     показывает «обвязка не развёрнута», и кнопки «Назначить шлюз», на которую
     отправляет итоговое сообщение, в нём нет."""
-    import subprocess
     from awgbot.infra import routing as infra_routing
     written: dict = {}
     invalidated = []
 
-    class CP:
-        def __init__(self, rc=0, out=b"dnsmasq.service enabled"):
-            self.returncode, self.stdout, self.stderr = rc, out, b""
-
-    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: CP())
     monkeypatch.setattr(sh.settings, "set_value", lambda k, v: written.__setitem__(k, v) or [k])
     monkeypatch.setattr(infra_routing.selfcheck, "invalidate_self_check",
                         lambda *a, **k: invalidated.append(1))
-    services.routing_provision()
+    assert services.routing_provision() == "link: awglink up", "итог — вывод шага линка"
     assert written["app.routing.gw_interface"] == services._RT_LINK_IF
     assert written["app.routing.enabled"] is True
     assert invalidated, "кэш вердикта не сброшен — функция считалась бы спящей ещё минуту"
+
+
+@pytest.mark.parametrize("why, words", [("connect", "служба хоста отказала (unavailable, connect)"),
+                                        ("absent", "служба хоста отказала (unavailable, absent)")])
+def test_an_unreachable_host_service_is_a_service_error_and_writes_nothing(services, monkeypatch, why, words):
+    """Служба хоста недоступна — та же ошибка сервиса, что у отказавшего шага:
+    экран показывает причину с кнопкой «назад», настройки не тронуты."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    written = []
+
+    def refuse(*a, **k):
+        raise RemoteError("unavailable", {"why": why}, via="core")
+    monkeypatch.setattr(coreclient, "route", lambda: type("X", (), {"provision": refuse})())
+    monkeypatch.setattr(sh.settings, "set_value", lambda k, v: written.append(k) or [k])
+    with pytest.raises(ServiceError) as ei:
+        services.routing_provision()
+    assert str(ei.value) == f"развёртывание обвязки: {words}" and written == []
+
+
+async def test_the_button_waits_for_the_job_and_shows_its_outcome(services, fake_bot, monkeypatch, core_inproc):
+    """Кнопка ведёт себя как прежде: обработчик ждёт итога всё время работы
+    шагов (сервис — в рабочем потоке) и сообщает его тем же сообщением — здесь
+    весь путь от колбэка до службы хоста, без подмены сервиса."""
+    from awgbot.infra import corejob
+    monkeypatch.setattr(corejob, "POLL_S", 0)
+    monkeypatch.setattr(sh.settings, "set_value", lambda k, v: [k])
+    cb, nav = _acb(fake_bot)
+    await sh.routing_action(cb, SetCB(sec="rt", act="do", key="provision"), services)
+    assert cb.answers == [("Разворачиваю…", False)]
+    done = [s for s in nav.sent if s[0] == "answer"]
+    assert done and done[-1][1].startswith("✅ РФ-доступ развёрнут на сервере") and "link: awglink up" in done[-1][1]
+    core_inproc.setup.fail["pin"] = Done(1, "", "systemctl enable: отказ\n")
+    cb, nav = _acb(fake_bot)
+    await sh.routing_action(cb, SetCB(sec="rt", act="do", key="provision"), services)
+    said = [s[1] for s in nav.sent if s[0] == "answer"]
+    assert said and "РФ-доступ не развёрнут" in said[-1] and "закрепление обвязки от ребута не отработал" in said[-1]
+    assert "systemctl enable: отказ" in said[-1]
+
+
+def test_the_guest_refuses_provisioning_before_the_host_service(services, monkeypatch, core_inproc):
+    from awgbot.domain.services.reserve import guest
+    assert "routing_provision" in guest.HOST_ONLY
+    monkeypatch.setattr(config, "GUEST", True)
+    assert services.guest_install_refusals() == []
+    with pytest.raises(ServiceError, match=guest.GUEST_REFUSED):
+        services.routing_provision()
+    assert core_inproc.calls == [] and core_inproc.host.events == []
 
 
 def test_provisioned_flag_reads_the_config(services, monkeypatch):

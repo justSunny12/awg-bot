@@ -16,6 +16,8 @@ MDNS_OUT = 64 << 10                      # знаков вывода обзор�
 Qtype = Literal["A", "PTR", "TXT", "SRV"]            # виды записей, которые спрашивают у своего резолвера
 Qclass = Literal["IN", "CH"]                         # CH — служебные записи самого резолвера (`servers.bind`)
 MdnsService = Literal["_smb._tcp"]                   # что ищут обзором mDNS в локальной сети
+# режимы скрипта резолвера пользователей: override юнита; слушать ещё адрес; поставить с адресом; снять адрес
+ResolverMode = Literal["dropin", "add", "install", "remove"]
 
 
 @dataclass(frozen=True)

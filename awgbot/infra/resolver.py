@@ -1,9 +1,10 @@
 """
 resolver.py — свой DNS-резолвер пользователей на сервере (dnsmasq на <подсеть>.1).
 
-Конфиг и демон ведёт install/awg-resolver-setup.sh; здесь — обёртка над ним
-(install/add/remove/status) и проба «отвечает ли адрес» без внешних утилит:
-монитор зовёт её на каждом тике, и тянуть ради этого dig незачем.
+Конфиг и демон ведёт install/awg-resolver-setup.sh, запускает его служба хоста
+(`dns.users_resolver`); здесь — просьба к ней (dropin/install/add/remove) и
+проба «отвечает ли адрес» без внешних утилит: монитор зовёт её на каждом тике,
+и тянуть ради этого dig незачем.
 
 Зачем адрес приватный — в шапке скрипта и docs/ROADMAP.md §3: публичный
 резолвер в поле DNS Chrome молча апгрейдит до DoH мимо любого перехвата, и
@@ -19,12 +20,17 @@ from pathlib import Path
 from typing import Optional
 
 from awgbot.common import config
-from awgbot.infra import scriptrun
 
 log = logging.getLogger(__name__)
 
 CONF_PATH = Path("/etc/dnsmasq.d/awgbot-resolver.conf")
 _ALIVE = ("active", "reloading")         # что `systemctl is-active` считает живым
+RUN_S = 240                              # срок скрипта у службы хоста (пакет, рестарт, проверка ответа на адресе)
+# идёт другой прогон скрипта (старт бота подтягивает override, переезд ставит адрес) — ждём его
+# целиком и только потом отвечаем «занята»: прежде два прогона шли рядом
+BUSY_WAIT_S = RUN_S + 10
+TAIL_LINES = 4                           # строк вывода скрипта в тексте отказа
+GUEST_REFUSED = "гостевой экземпляр резолвером пользователей не управляет"
 
 
 class ResolverError(RuntimeError):
@@ -65,16 +71,35 @@ def installed() -> bool:
     return bool(listen_addrs())
 
 
-def _script() -> Path:
-    return config.BASE_DIR / "install" / "awg-resolver-setup.sh"
-
-
 def run(mode: str, addr: str = "") -> str:
-    """install|add|remove|status — через скрипт. ResolverError при ненулевом коде
-    (кроме status: там код — состояние, не ошибка)."""
-    return scriptrun.run_script(["bash", str(_script()), mode] + ([addr] if addr else []), error=ResolverError,
-                                what="скрипт резолвера", timeout=240, env={"RESOLVER_CONF": str(CONF_PATH)},
-                                tail=4, check=mode != "status")
+    """dropin|install|add|remove — скриптом резолвера у службы хоста (`dns.users_resolver`,
+    заданием): здесь просьба, ожидание итога и слова для человека. Возвращает вывод
+    скрипта. ResolverError — скрипт ответил ненулевым кодом (текст — его последние
+    строки), не уложился в срок, служба хоста отказала, занята дольше `BUSY_WAIT_S`
+    или недоступна. Гостевой экземпляр к службе хоста не ходит — DNS зоны ведёт её
+    скрипт."""
+    if config.GUEST:
+        raise ResolverError(GUEST_REFUSED)
+    from awgbot.infra import coreclient, corejob, corewords
+    from awgbot.proto.errors import RemoteError
+    what = "резолвер пользователей"
+    try:
+        job = corejob.run(lambda: coreclient.dns().users_resolver(mode, addr or None),     # type: ignore[arg-type]
+                          limit=RUN_S, busy_wait=BUSY_WAIT_S)
+    except RemoteError as e:
+        raise ResolverError(corewords.refusal(what, e)) from None
+    except ValueError as e:                            # аргумент не по договору — до службы хоста не дошёл
+        raise ResolverError(f"{what}: {e}") from None
+    if job is None:                                    # задание опросом не снимается: исход неизвестен
+        raise ResolverError(f"{what}: служба хоста не закончила за {RUN_S + corejob.SLACK_S} с")
+    out, how = str(job.out).strip(), str(job.how)
+    if job.ok:
+        return out
+    if how.startswith("rc "):                          # скрипт отработал и отказал: слова — его
+        raise ResolverError("\n".join(out.splitlines()[-TAIL_LINES:]) or f"код {how[3:]}")
+    if how == "timeout":
+        raise ResolverError(f"скрипт резолвера не отработал за {RUN_S} с")
+    raise ResolverError(f"{what}: служба хоста отказала ({', '.join(w for w in (how, out) if w)})")
 
 
 def ensure_dropin() -> str:

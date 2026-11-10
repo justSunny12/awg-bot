@@ -576,6 +576,50 @@ def test_a_failed_install_on_start_does_not_break_the_start(services, two_slots,
     assert a.modes() == ["install"]
 
 
+@pytest.mark.parametrize("how", ["ok", "script", "busy", "unreachable"])
+def test_start_asks_the_host_service_and_its_refusal_is_a_warning(services, two_slots, monkeypatch, tmp_path,
+                                                                  core_inproc, caplog, how):
+    """Тот же старт без подмены `admindns.run`: скрипт резолвера администратора
+    запускает служба хоста (подставной хост). Отказ скрипта, «занята» и
+    «недоступна» — предупреждение в журнал, старт идёт дальше, файервол без
+    резолвера не перерисовывается."""
+    import logging
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    conf = tmp_path / "admin-dns.conf"
+    monkeypatch.setattr(admindns, "CONF_PATH", conf)
+    _client_resolver(monkeypatch, ["10.8.1.1"])
+    redraws = []
+    monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: redraws.append(1))
+    core_inproc.setup.on_admin = lambda upstream, env: conf.write_text(f"server={upstream}\n", encoding="utf-8")
+    words = ""
+    if how == "script":
+        core_inproc.setup.on_admin = None
+        core_inproc.setup.admin_answer = Done(1, "", "[admin-dns:ОШИБКА] нет dnsmasq\n")
+        words = "[admin-dns:ОШИБКА] нет dnsmasq"
+    elif how in ("busy", "unreachable"):
+        refusal = RemoteError("busy", {"why": "lock"}, via="core") if how == "busy" else \
+            RemoteError("unavailable", {"why": "connect"}, via="core")
+        real = coreclient.dns
+
+        class Refusing:
+            def __getattr__(self, attr):
+                return getattr(real(), attr)
+
+            def admin_ensure(self, upstream, addr):
+                raise refusal
+        monkeypatch.setattr(coreclient, "dns", lambda: Refusing())
+        words = "резолвер администратора: служба хоста " + ("занята (lock)" if how == "busy"
+                                                             else "отказала (unavailable, connect)")
+    with caplog.at_level(logging.WARNING):
+        services.admin_dns_ensure()
+    if how == "ok":
+        assert core_inproc.setup.admin == [("10.8.1.1", {"ADMIN_ADDR": admindns.addr(), "ADMIN_DIR": "/etc/awgbot-admin-dns"})]
+        assert redraws == [1] and "резолвер админа не поставлен" not in caplog.text
+    else:
+        assert f"резолвер админа не поставлен: {words}" in caplog.text and redraws == []
+
+
 # перехват DNS пользователей (с исключением адреса резолвера админа) — таблица
 # у core; core — в том же процессе (`core_inproc`), таблица — `DnsKernel`;
 # закреплена ли обвязка маршрутизации — файл её юнита на подставном хосте

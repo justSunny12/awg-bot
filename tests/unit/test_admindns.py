@@ -2,8 +2,9 @@
 infra/admindns.py — обёртка бота над скриптом резолвера админа: адрес из
 настроек, «поставлен ли», подтягивание к резолверу пользователей на старте,
 записи резолвера (их файл пишет core) и перехват DNS пользователей (таблица
-у core). Скрипт подменён (subprocess.run), core — в том же процессе над
-подставным хостом; настоящий хост не трогается.
+у core). Скрипт запускает core (`dns.admin_ensure`); core — в том же процессе
+над подставным хостом (`core_inproc.setup` — что скрипту передали и что он
+ответит); настоящий хост не трогается.
 
 Цена ошибки: кривой адрес из app.yaml в DNS конфига админа — устройство без
 DNS; install на каждом старте без нужды — рестарт экземпляра и окно без
@@ -12,30 +13,14 @@ DNS; install на каждом старте без нужды — рестарт
 """
 from __future__ import annotations
 
-import subprocess
-
 import pytest
 
 from awgbot.common import settings
+from awgbot.core.os.host import Done
 from awgbot.infra import admindns
+from awgbot.proto.errors import ApiError
 
 pytestmark = pytest.mark.unit
-
-
-class _Script:
-    """Подставной скрипт: что ему передали (режим, аргумент, окружение) и что
-    он ответит."""
-
-    def __init__(self, monkeypatch, rc=0, out=b""):
-        self.calls: list[tuple] = []
-        self.rc, self.out = rc, out
-        monkeypatch.setattr(subprocess, "run", self._run)
-
-    def _run(self, args, **kw):
-        mode = args[2]
-        arg = args[3] if len(args) > 3 else ""
-        self.calls.append((mode, arg, kw["env"]))
-        return subprocess.CompletedProcess(args, self.rc, self.out, b"")
 
 
 @pytest.fixture()
@@ -85,37 +70,64 @@ def test_installed_and_upstream_follow_the_config_file(conf):
 
 
 @pytest.mark.parametrize("state", ["absent", "moved", "dead", "in_place"])
-def test_ensure_always_runs_the_idempotent_install(conf, monkeypatch, state):
+def test_ensure_always_runs_the_idempotent_install(conf, monkeypatch, core_inproc, state):
     if state != "absent":
         conf.write_text("server=" + ("10.8.1.1" if state == "moved" else "10.9.1.1") + "\n", encoding="utf-8")
     monkeypatch.setattr(admindns, "service_active", lambda: state != "dead")
-    s = _Script(monkeypatch)
+    _addr_setting(monkeypatch, "10.255.9.9")
     assert admindns.ensure("10.9.1.1") is True
     # скрипт идемпотентен — зовётся всегда: подтягивает и адрес из настройки, и юнит поставки
-    assert [(m, a) for m, a, _ in s.calls] == [("install", "10.9.1.1")]
-    env = s.calls[0][2]
-    assert env["ADMIN_ADDR"] == admindns.addr() and env["ADMIN_DIR"] == str(admindns.ADMIN_DIR)
+    assert [up for up, _env in core_inproc.setup.admin] == ["10.9.1.1"]
+    env = core_inproc.setup.admin[0][1]
+    # адрес экземпляра — из настройки агента, каталог — константа службы хоста (та же, что у агента)
+    assert env == {"ADMIN_ADDR": "10.255.9.9", "ADMIN_DIR": str(admindns.ADMIN_DIR)}
+    assert core_inproc.calls == ["dns.admin_ensure"]
 
 
-def test_ensure_without_a_client_resolver_does_nothing(conf, monkeypatch):
-    s = _Script(monkeypatch)
-    assert admindns.ensure("") is False and s.calls == []
+def test_ensure_without_a_client_resolver_does_nothing(conf, core_inproc):
+    assert admindns.ensure("") is False and core_inproc.calls == [] and core_inproc.setup.admin == []
 
 
-def test_a_failing_script_raises_with_its_last_lines_but_status_does_not(monkeypatch):
-    _Script(monkeypatch, rc=1, out=b"one\ntwo\nthree\n[admin-dns:ERR] no dnsmasq\n")
+def test_a_failing_script_raises_with_its_three_last_lines(core_inproc):
+    core_inproc.setup.admin_answer = Done(1, "one\ntwo\nthree\n", "[admin-dns:ERR] no dnsmasq\n")
     with pytest.raises(admindns.AdminDnsError, match="no dnsmasq") as e:
         admindns.run("install", "10.9.1.1")
-    assert "one" not in str(e.value), "в ошибку — хвост, а не весь вывод"
-    assert admindns.run("status").endswith("no dnsmasq"), "код status — состояние, не отказ"
+    assert str(e.value).splitlines() == ["two", "three", "[admin-dns:ERR] no dnsmasq"], "в ошибку — хвост, а не весь вывод"
+    core_inproc.setup.admin_answer = Done(7, "", "")
+    with pytest.raises(admindns.AdminDnsError, match="^код 7$"):
+        admindns.run("install", "10.9.1.1")
 
 
-def test_a_script_that_does_not_start_is_an_admin_dns_error(monkeypatch):
-    def boom(*a, **k):
-        raise FileNotFoundError("bash")
-    monkeypatch.setattr(subprocess, "run", boom)
-    with pytest.raises(admindns.AdminDnsError, match="не запустился"):
-        admindns.run("status")
+def test_a_script_that_does_not_start_or_hangs_is_an_admin_dns_error(core_inproc):
+    """Скрипта нет на хосте, не уложился в срок — ошибка владельца словами, а не
+    исключение транспорта: старт бота пишет её предупреждением и идёт дальше."""
+    core_inproc.setup.admin_answer = ApiError("unavailable", {"cmd": "awg-admin-dns-setup.sh"})
+    with pytest.raises(admindns.AdminDnsError, match=r"^резолвер администратора: служба хоста отказала \(unavailable\)$"):
+        admindns.run("install", "10.9.1.1")
+    core_inproc.setup.admin_answer = ApiError("failed", {"cmd": "awg-admin-dns-setup.sh", "why": "timeout", "tail": ""})
+    with pytest.raises(admindns.AdminDnsError, match="^скрипт awg-admin-dns-setup.sh не отработал за 110 с$"):
+        admindns.run("install", "10.9.1.1")
+
+
+@pytest.mark.parametrize("mode, arg", [("status", ""), ("remove", ""), ("records", "/tmp/x"), ("install", ""),
+                                       ("install", "не адрес")])
+def test_only_install_with_an_address_reaches_the_script(core_inproc, mode, arg):
+    """Из бота зовётся только `install`: иной режим и адрес не по форме до
+    скрипта не доходят — отказ словами владельца."""
+    with pytest.raises(admindns.AdminDnsError, match="^резолвер администратора: "):
+        admindns.run(mode, arg)
+    assert core_inproc.setup.admin == []
+
+
+def test_a_busy_host_service_is_named_and_nothing_runs(core_inproc, monkeypatch):
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+
+    def refuse(*a, **k):
+        raise RemoteError("busy", {"why": "lock", "what": "dns.admin", "seconds": 5}, via="core")
+    monkeypatch.setattr(coreclient, "dns", lambda: type("X", (), {"admin_ensure": refuse})())
+    with pytest.raises(admindns.AdminDnsError, match=r"^резолвер администратора: служба хоста занята \(lock\)$"):
+        admindns.ensure("10.9.1.1")
 
 
 # ── записи резолвера администратора: файл пишет core ─────────────────────────

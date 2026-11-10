@@ -1,12 +1,12 @@
 """infra/systemd: start / stop / reset_failed, restart / enable / disable /
-daemon_reload / unit_file_listed и живость гостя резерва через is_active.
+daemon_reload и живость гостя резерва через is_active.
 
 restart, enable, disable и daemon-reload отдают итог целиком (код и вывод):
 вызывающие — перезапуск dnsmasq списков, включение nftables, снятие
 интерфейса после переезда, перезапуск агента командой подключения —
 показывают человеку хвост stderr и держат свои прежние потолки (юнит обвязки
-шлюза — перечитывание и реассерт — перешёл к core: tests/unit/test_core_unit.py). Наличие юнита dnsmasq при развёртывании РФ-доступа — тоже с
-потолком (раньше его не было). Сторож: прямых `systemctl restart|enable|
+шлюза — перечитывание и реассерт — перешёл к core: tests/unit/test_core_unit.py; наличие юнита dnsmasq при
+развёртывании РФ-доступа спрашивает тоже core: tests/unit/test_core_route_provision.py). Сторож: прямых `systemctl restart|enable|
 disable|daemon-reload` вне infra/systemd больше нет (кроме перечисленных ниже).
 
 Что стережём: каждый вызов systemctl — с потолком; start с ненулевым кодом —
@@ -93,7 +93,7 @@ def test_the_guest_unit_liveness(core_inproc, answer, want):
     assert runs == [(("systemctl", "is-active", "--quiet", rsvzone.GUEST_UNIT), 4.0)], runs
 
 
-# ── restart / enable / disable / daemon-reload / list-unit-files ────────────
+# ── restart / enable / disable / daemon-reload ──────────────────────────────
 
 def _host(monkeypatch, answers=None):
     """subprocess.run: запись (argv, timeout); answers — argv[:2] → (rc, stdout, stderr) или исключение."""
@@ -125,15 +125,6 @@ def test_restart_enable_disable_and_reload_give_the_whole_outcome_with_a_ceiling
                      systemd.daemon_reload):
             with pytest.raises((OSError, subprocess.SubprocessError)):
                 call()
-
-
-@pytest.mark.parametrize("rc, out, want", [(0, b"dnsmasq.service enabled enabled\n", True), (0, b"", False),
-                                           (1, b"dnsmasq.service enabled", False)],
-                         ids=["listed", "only-the-binary", "refused"])
-def test_a_unit_file_is_listed_only_with_its_name_in_the_output(monkeypatch, rc, out, want):
-    seen = _host(monkeypatch, {("systemctl", "list-unit-files"): (rc, out, b"")})
-    assert systemd.unit_file_listed("dnsmasq.service") is want
-    assert seen == [(["systemctl", "list-unit-files", "dnsmasq.service"], 30)]
 
 
 def test_the_lists_dnsmasq_restart_keeps_its_ceiling_and_its_reason(monkeypatch, tmp_path):

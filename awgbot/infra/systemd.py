@@ -1,6 +1,6 @@
 """systemctl одним способом: живость и автозагрузка юнита, остановка,
 перезапуск, включение и снятие с автозагрузки, сброс неудачи, перечитывание
-юнитов и наличие файла юнита. Пуска здесь нет: юниты гостя и процесса открытия
+юнитов. Пуска здесь нет: юниты гостя и процесса открытия
 машина резерва запускает сама (тесты наблюдают запуск подменой в её модулях).
 
 Остановка, перезапуск, enable/disable, reset-failed и daemon-reload
@@ -80,12 +80,5 @@ def daemon_reload(timeout: float = 30) -> subprocess.CompletedProcess:
     return _call(["daemon-reload"], timeout)
 
 
-def unit_file_listed(unit: str, timeout: float = 30) -> bool:
-    """Файл юнита известен systemd (`list-unit-files <юнит>`: код 0 и имя в
-    выводе); нет systemctl или завис — исключение как есть."""
-    proc = _call(["list-unit-files", unit], timeout)
-    return proc.returncode == 0 and unit.encode() in (proc.stdout or b"")
-
-
 __all__ = ["is_active", "enabled_state", "stop", "reset_failed", "restart", "enable", "disable",
-           "daemon_reload", "unit_file_listed"]
+           "daemon_reload"]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
+from awgbot.core.job.model import Started
 from awgbot.core.route.model import (DEFAULT_DEVS, LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
                                      LINK_ROUTES, PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DefaultRoute, DomainList, Facts, GwPolicy, LanEntry,
                                      LanPrefix, Mark, Members, PolicyResult, PolicyState, Probe, ProbeTarget, Rule, SetName, Slot,
@@ -160,3 +161,16 @@ class Api(Protocol):
     @read
     def members(self, names: Annotated[tuple[SetName, ...], Max(SETS)]) -> tuple[Members, ...]:
         """Состав названных наборов в ядре; набора нет — в ответе его нет."""
+
+    # ── развёртывание обвязки ────────────────────────────────────────────────
+    @act
+    def provision(self) -> Started:
+        """Развернуть обвязку условной маршрутизации на хосте и поднять линк до
+        шлюза — заданием `routeprov` (до сорока минут): юнит резолвера (нет —
+        пакет `dnsmasq`), обвязка хоста, её закрепление от перезагрузки, линк.
+        Шаги идут подряд; отказавший называет себя в итоге задания (`how`:
+        «unit|apt|host|pin|link» и «rc N», «timeout» либо имя отказа хоста) с
+        последними строками своего вывода, следующие не идут. Удалось — вывод
+        шага линка. Настройки скрипты читают сами: параметров у операции нет,
+        окружение вызывающего им не достаётся. Каталога скриптов поставки нет —
+        `unavailable{why: scripts}`; развёртывание уже идёт — `busy{why: job}`."""

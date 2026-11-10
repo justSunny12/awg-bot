@@ -1,11 +1,15 @@
-"""api.py — договор модуля dns: перехват DNS пользователей, записи резолвера администратора."""
+"""api.py — договор модуля dns: перехват DNS пользователей, записи резолвера администратора,
+резолверы хоста скриптами поставки."""
 from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.dns.model import ANSWER, DIGEST, MDNS_OUT, NETS, QNAME, SERVICES, MdnsService, Qclass, Qtype, SmbService
+from awgbot.core.dns.model import (ANSWER, DIGEST, MDNS_OUT, NETS, QNAME, SERVICES, MdnsService, Qclass, Qtype, ResolverMode,
+                                   SmbService)
+from awgbot.core.job.model import Started
+from awgbot.core.link.model import Script
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Max, Net4
+from awgbot.proto.types import Addr4, Max, Net4
 
 
 class Api(Protocol):
@@ -53,3 +57,27 @@ class Api(Protocol):
         программы построчно, разбор — у вызывающего. Запрос не покидает сегмент
         сети. Программы нет — `unavailable`; обзор не удался — `failed`; вывод
         длиннее предела — обрезан по строке."""
+
+    # ── резолверы хоста скриптами поставки ───────────────────────────────────
+    @act(time="script")
+    def admin_ensure(self, upstream: Addr4, addr: Addr4) -> Script:
+        """Поставить резолвер администратора или подтянуть его к текущему
+        (`awg-admin-dns-setup.sh install`): `upstream` — адрес резолвера
+        пользователей, которому экземпляр отдаёт всё, кроме своих записей;
+        `addr` — адрес самого экземпляра. Каталог экземпляра — константа core.
+        Скрипт идемпотентен: демон трогается только при изменении конфига или
+        юнита. Итог — как у скрипта: код не 0 — `ok=false`, `how` «rc N» и его
+        вывод; не уложился в срок (110 с) — `how` «timeout». Идёт другой такой
+        же вызов — `busy{why: lock}`; каталога скриптов поставки нет —
+        `unavailable{why: scripts}`."""
+
+    @act
+    def users_resolver(self, mode: ResolverMode, addr: Addr4 | None) -> Started:
+        """Резолвер пользователей (`awg-resolver-setup.sh <режим> [адрес]`) —
+        заданием `usersdns` (до 240 с): `dropin` — override юнита к версии из
+        поставки, демон не трогается; `install` — поставить и слушать `addr`;
+        `add` — слушать ещё и `addr`; `remove` — снять `addr`. Режимам с адресом
+        он обязателен, у `dropin` его нет — иначе `invalid`. Конфиг резолвера —
+        константа core. Итог задания: код не 0 — `how` «rc N» и вывод скрипта;
+        срок — «timeout». Идёт задание того же вида — `busy{why: job}`; каталога
+        скриптов поставки нет — `unavailable{why: scripts}`."""

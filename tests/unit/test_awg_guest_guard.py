@@ -404,7 +404,9 @@ def test_in_guest_mode_admindns_does_not_touch_core(monkeypatch):
     monkeypatch.setattr(config, "GUEST", True)
     asked = _guest_stub(monkeypatch)
     import inspect
-    examples = {"items": [{"n": "NAS", "h": "nas", "a": "10.240.1.10", "p": 445}], "nets": ["10.8.1.0/24"], "digest": "ab"}
+    examples = {"items": [{"n": "NAS", "h": "nas", "a": "10.240.1.10", "p": 445}], "nets": ["10.8.1.0/24"], "digest": "ab",
+                "mode": "install", "arg": "10.8.1.1", "client_resolver": "10.8.1.1"}
+    assert {"run", "ensure", "apply_records", "intercept_refresh"} <= set(public), public
     for name in public:
         fn = getattr(admindns, name)
         params = inspect.signature(fn).parameters

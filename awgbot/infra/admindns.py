@@ -2,8 +2,9 @@
 admindns.py — резолвер админа: второй экземпляр dnsmasq на собственном адресе
 (по умолчанию 10.255.53.53/32), только для устройств админа. Отдаёт записи
 SMB локальных сетей шлюзов под awg.internal («SMB в туннеле»), остальное —
-резолверу пользователей. Конфиг, юнит и файл записей ведёт
-install/awg-admin-dns-setup.sh; здесь — обёртка над ним и проба.
+резолверу пользователей. Конфиг и юнит ведёт install/awg-admin-dns-setup.sh,
+запускает его служба хоста (`dns.admin_ensure`), файл записей ставит она же
+(`dns.records_put`); здесь — просьбы к ней и проба.
 """
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import logging
 from pathlib import Path
 
 from awgbot.common import config, settings
-from awgbot.infra import scriptrun
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +23,8 @@ _RFC1918 = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12"
 ADMIN_DIR = Path("/etc/awgbot-admin-dns")
 CONF_PATH = ADMIN_DIR / "dnsmasq.conf"
 UNIT = "awgbot-admin-dns"
+TAIL_LINES = 3                           # строк вывода скрипта в тексте отказа
+GUEST_REFUSED = "гостевой экземпляр резолвером администратора не управляет"
 
 
 class AdminDnsError(RuntimeError):
@@ -62,16 +64,35 @@ def _in_client_nets(ip) -> bool:
     return False
 
 
-def _script() -> Path:
-    return config.BASE_DIR / "install" / "awg-admin-dns-setup.sh"
-
-
 def run(mode: str, arg: str = "") -> str:
-    """install|records|remove|status — через скрипт. AdminDnsError при
-    ненулевом коде (кроме status: там код — состояние)."""
-    return scriptrun.run_script(["bash", str(_script()), mode] + ([arg] if arg else []), error=AdminDnsError,
-                                what="скрипт резолвера администратора", timeout=120,
-                                env={"ADMIN_ADDR": addr(), "ADMIN_DIR": str(ADMIN_DIR)}, check=mode != "status")
+    """`install <адрес резолвера пользователей>` — скриптом резолвера администратора у
+    службы хоста (`dns.admin_ensure`); адрес экземпляра — из настройки (`addr()`),
+    каталог — её константа. Возвращает вывод скрипта. AdminDnsError — скрипт ответил
+    ненулевым кодом (текст — его последние строки), не уложился в срок, служба хоста
+    отказала, занята или недоступна. Иных режимов из бота нет: записи ставит
+    `apply_records`, снимает резолвер человек (`awg-bot resolver admin remove`).
+    Гостевой экземпляр к службе хоста не ходит — у него резолвера администратора нет."""
+    if config.GUEST:
+        raise AdminDnsError(GUEST_REFUSED)
+    if mode != "install":
+        raise AdminDnsError(f"резолвер администратора: режима «{mode}» у службы хоста нет")
+    from awgbot.infra import coreclient, corewords
+    from awgbot.proto.errors import RemoteError
+    what = "резолвер администратора"
+    try:
+        got = coreclient.dns().admin_ensure(arg, addr())      # type: ignore[arg-type]
+    except RemoteError as e:
+        raise AdminDnsError(corewords.refusal(what, e)) from None
+    except ValueError as e:                            # аргумент не по договору — до службы хоста не дошёл
+        raise AdminDnsError(f"{what}: {e}") from None
+    out, how = str(got.out).strip(), str(got.how)
+    if got.ok:
+        return out
+    if how.startswith("rc "):                          # скрипт отработал и отказал: слова — его
+        raise AdminDnsError("\n".join(out.splitlines()[-TAIL_LINES:]) or f"код {how[3:]}")
+    if how == "timeout":
+        raise AdminDnsError(out or "скрипт резолвера администратора не уложился в срок")
+    raise AdminDnsError(f"{what}: служба хоста отказала ({', '.join(w for w in (how, out) if w)})")
 
 
 def installed() -> bool:

@@ -294,3 +294,171 @@ def test_preflight_warns_when_the_private_address_is_silent(services, monkeypatc
     assert any("резолвер" in w for w in preflight._resolver_warnings(services))
     monkeypatch.setattr(resolver, "probe", lambda a, **k: True)
     assert preflight._resolver_warnings(services) == []
+
+
+# ── вызывающие поверх службы хоста: скрипт запускает core ────────────────────
+# Выше скрипт подменён на уровне `resolver.run`; здесь — весь путь до подставного
+# хоста core (`core_inproc.setup`): что бот просит у службы хоста и что делает
+# каждый вызывающий при её отказе, в том числе «занята» и «недоступна».
+
+@pytest.fixture()
+def core_resolver(monkeypatch, tmp_path, core_inproc):
+    """Скрипт резолвера — у подставного хоста core: адреса ведёт как в конфиге."""
+    from awgbot.infra import corejob
+    conf = tmp_path / "resolver.conf"
+
+    def script(mode, addr):
+        addrs = _read(conf)
+        if mode in ("install", "add") and addr not in addrs:
+            addrs.append(addr)
+        if mode == "remove":
+            addrs = [a for a in addrs if a != addr]
+        if mode != "dropin":
+            conf.write_text("bind-interfaces\n" + "".join(f"listen-address={a}\n" for a in addrs), encoding="utf-8")
+    core_inproc.setup.on_users = script
+    monkeypatch.setattr(resolver, "CONF_PATH", conf)
+    monkeypatch.setattr(resolver, "listen_addrs", lambda path=None: _read(conf))
+    monkeypatch.setattr(corejob, "POLL_S", 0)
+    core_inproc.conf = conf
+    return core_inproc
+
+
+def _refuse_users(monkeypatch, name, why):
+    """Служба хоста отказывает резолверу пользователей (занята, недоступна); прочее — как было."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    real = coreclient.dns
+
+    class Refusing:
+        def __getattr__(self, attr):
+            return getattr(real(), attr)
+
+        def users_resolver(self, mode, addr):
+            raise RemoteError(name, {"why": why}, via="core")
+    monkeypatch.setattr(coreclient, "dns", lambda: Refusing())
+
+
+def _asked(core):
+    return [(mode, addr) for mode, addr, _env in core.setup.users]
+
+
+def test_migration_start_asks_the_host_service_before_twins_are_born(
+        services, mig, make_active_client, core_resolver, monkeypatch):
+    _set_dns(monkeypatch, "1.1.1.1", "1.0.0.1")
+    written: dict = {}
+    monkeypatch.setattr(settings, "set_value", lambda k, v: written.__setitem__(k, v) or [k])
+    services.set_private_dns_decision("pending")
+    c = make_active_client(name="c", tg_id=7211)
+    services.add_device(c.id, "Тел")
+    res = services.migration_start()
+    assert res.started and res.born == 1
+    assert _asked(core_resolver) == [("install", "10.9.1.1")] and written["app.awg.migration_dns"] == "10.9.1.1"
+
+
+@pytest.mark.parametrize("how", ["script", "busy", "unreachable"])
+def test_a_refusal_on_migration_start_goes_up_and_no_twin_is_born(
+        services, mig, make_active_client, core_resolver, monkeypatch, how):
+    """Родить двойника с мёртвым DNS нельзя — и когда отказал скрипт, и когда
+    служба хоста занята или недоступна: отказ идёт наверх, словами причины."""
+    from awgbot.core.os.host import Done
+    from awgbot.domain.migration import ServiceErrorMigration
+    _set_dns(monkeypatch, "10.8.1.1", "10.8.1.1")
+    written: dict = {}
+    monkeypatch.setattr(settings, "set_value", lambda k, v: written.__setitem__(k, v) or [k])
+    if how == "script":
+        core_resolver.setup.users_answer = Done(1, "", "[resolver:ОШИБКА] dnsmasq не поднялся\n")
+        words = "dnsmasq не поднялся"
+    elif how == "busy":
+        monkeypatch.setattr(resolver, "BUSY_WAIT_S", 0)
+        _refuse_users(monkeypatch, "busy", "job")
+        words = r"резолвер пользователей: служба хоста занята \(job\)"
+    else:
+        _refuse_users(monkeypatch, "unavailable", "connect")
+        words = r"резолвер пользователей: служба хоста отказала \(unavailable, connect\)"
+    c = make_active_client(name="c", tg_id=7212)
+    services.add_device(c.id, "Тел")
+    with pytest.raises(ServiceErrorMigration, match="резолвер пользователей на новом интерфейсе не запущен: .*" + words):
+        services.migration_start()
+    assert services.db.twins_by_origin() == {} and not services.migration_running()
+    assert "app.awg.migration_dns" not in written, "адрес двойников записан без резолвера на нём"
+
+
+@pytest.mark.parametrize("how", ["script", "busy", "unreachable"])
+def test_a_refusal_on_promote_and_cancel_is_a_warning_and_the_exit_goes_on(
+        services, core_resolver, monkeypatch, caplog, how):
+    """Финал и отмена переезда: адрес с резолвера не снят — строка в журнал,
+    поля DNS переключены и ключ переезда очищен всё равно."""
+    from awgbot.core.os.host import Done
+    core_resolver.conf.write_text("listen-address=10.8.1.1\nlisten-address=10.9.1.1\n", encoding="utf-8")
+    written: dict = {"app.awg.migration_dns": "10.9.1.1"}
+    monkeypatch.setattr(settings, "set_value", lambda k, v: written.__setitem__(k, v) or [k])
+    real_get = settings.get
+    monkeypatch.setattr(settings, "get", lambda k, d=None: written.get(k, real_get(k, d)))
+    monkeypatch.setattr(services, "admin_dns_ensure", lambda: None)
+    if how == "script":
+        core_resolver.setup.users_answer = Done(1, "", "последний адрес не снимаю\n")
+        words = "последний адрес не снимаю"
+    elif how == "busy":
+        monkeypatch.setattr(resolver, "BUSY_WAIT_S", 0)
+        _refuse_users(monkeypatch, "busy", "job")
+        words = "резолвер пользователей: служба хоста занята (job)"
+    else:
+        _refuse_users(monkeypatch, "unavailable", "absent")
+        words = "резолвер пользователей: служба хоста отказала (unavailable, absent)"
+    with caplog.at_level("WARNING"):
+        assert services.private_dns_on_promote("10.8.1") == "10.9.1.1"
+    assert f"финал переезда: старый адрес резолвера 10.8.1.1 не снят: {words}" in caplog.text
+    assert written["app.client_config.dns1"] == written["app.client_config.dns2"] == "10.9.1.1"
+    assert written["app.awg.migration_dns"] == ""
+    caplog.clear()
+    written["app.awg.migration_dns"] = "10.9.1.1"
+    with caplog.at_level("WARNING"):
+        services.private_dns_on_cancel()
+    assert f"отмена переезда: адрес резолвера 10.9.1.1 не снят: {words}" in caplog.text
+    assert written["app.awg.migration_dns"] == ""
+
+
+def test_promote_and_cancel_take_the_address_off_through_the_host_service(services, core_resolver, monkeypatch):
+    core_resolver.conf.write_text("listen-address=10.8.1.1\nlisten-address=10.9.1.1\n", encoding="utf-8")
+    written: dict = {"app.awg.migration_dns": "10.9.1.1"}
+    monkeypatch.setattr(settings, "set_value", lambda k, v: written.__setitem__(k, v) or [k])
+    real_get = settings.get
+    monkeypatch.setattr(settings, "get", lambda k, d=None: written.get(k, real_get(k, d)))
+    monkeypatch.setattr(services, "admin_dns_ensure", lambda: None)
+    services.private_dns_on_promote("10.8.1")
+    assert _asked(core_resolver) == [("remove", "10.8.1.1")] and _read(core_resolver.conf) == ["10.9.1.1"]
+    written["app.awg.migration_dns"] = "10.9.1.1"
+    services.private_dns_on_cancel()
+    assert _asked(core_resolver)[-1] == ("remove", "10.9.1.1")
+    services.private_dns_on_cancel()
+    assert len(_asked(core_resolver)) == 2, "ключ переезда пуст — снимать нечего"
+
+
+@pytest.mark.parametrize("how", ["ok", "script", "busy", "unreachable", "absent"])
+def test_the_dropin_on_start_never_raises(services, core_resolver, monkeypatch, caplog, how):
+    """Старт бота: override юнита — к версии из поставки. Отказ скрипта и службы
+    хоста — предупреждение в журнал, старт идёт дальше; резолвера нет — не зовём."""
+    from awgbot.core.os.host import Done
+    if how != "absent":
+        core_resolver.conf.write_text("listen-address=10.8.1.1\n", encoding="utf-8")
+    if how == "ok":
+        core_resolver.setup.users_answer = Done(0, "[resolver] override юнита обновлён\n", "")
+    elif how == "script":
+        core_resolver.setup.users_answer = Done(1, "", "[resolver:ОШИБКА] нет прав\n")
+    elif how == "busy":
+        monkeypatch.setattr(resolver, "BUSY_WAIT_S", 0)
+        _refuse_users(monkeypatch, "busy", "job")
+    elif how == "unreachable":
+        _refuse_users(monkeypatch, "unavailable", "connect")
+    with caplog.at_level("INFO"):
+        services.resolver_ensure_dropin()
+    want = {"ok": "резолвер: [resolver] override юнита обновлён", "absent": "",
+            "script": "резолвер: override юнита не обновлён: [resolver:ОШИБКА] нет прав",
+            "busy": "резолвер: override юнита не обновлён: резолвер пользователей: служба хоста занята (job)",
+            "unreachable": "резолвер: override юнита не обновлён: резолвер пользователей: служба хоста отказала "
+                           "(unavailable, connect)"}[how]
+    assert want in caplog.text
+    if how == "absent":
+        assert _asked(core_resolver) == [] and "override" not in caplog.text
+    elif how in ("ok", "script"):
+        assert _asked(core_resolver) == [("dropin", "")]

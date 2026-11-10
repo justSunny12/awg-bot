@@ -290,6 +290,87 @@ class DnsKernel:
         return Done(0, "── Перехват DNS пользователей и отказ DoT (таблица nftables)\n", "")
 
 
+# ── скрипты поставки, которые core зовёт по просьбе ──────────────────────────
+ROUTE_HOST_SCRIPT = SCRIPTS + "routing-host-setup.sh"
+ROUTE_LINK_SCRIPT = SCRIPTS + "routing-link-setup.sh"
+ADMIN_DNS_SCRIPT = SCRIPTS + "awg-admin-dns-setup.sh"
+USERS_DNS_SCRIPT = SCRIPTS + "awg-resolver-setup.sh"
+PROVISION_STEPS = {("systemctl", "list-unit-files", "dnsmasq.service"): "unit",
+                   ("apt-get", "install", "-y", "--no-install-recommends", "dnsmasq"): "apt",
+                   (ROUTE_HOST_SCRIPT, "--apply"): "host", (ROUTE_HOST_SCRIPT, "--install-unit"): "pin",
+                   (ROUTE_LINK_SCRIPT, "--apply"): "link"}
+
+
+class SetupScripts:
+    """Развёртывание обвязки маршрутизации и скрипты резолверов за подставным хостом.
+
+    Развёртывание: пакет резолвера (`apt-get install … dnsmasq`) кладёт его юнит
+    в `facts` (`HostFacts`), закрепление обвязки (`--install-unit`) кладёт юнит
+    обвязки (`dns.deploy()`), прочие шаги отвечают кодом 0 и своим выводом
+    (`out[шаг]`). `fail[шаг]` — ответ шага вместо этого: `Done` с ненулевым кодом,
+    исключение (`ApiError` хоста — срок, нет программы) или функция `(argv, stdin)
+    -> Done`; шаги — `apt`, `host`, `pin`, `link` (вопрос о юните — правилом
+    `HostFacts`). `steps` — шаги развёртывания, дошедшие до хоста, по порядку.
+
+    Резолверы: `admin` — вызовы скрипта резолвера администратора (адрес резолвера
+    пользователей, окружение), `users` — скрипта резолвера пользователей (режим,
+    адрес или пусто, окружение). Ответ — `admin_answer` / `users_answer` (`Done`,
+    исключение, функция); до ответа зовётся `on_admin(upstream, env)` /
+    `on_users(mode, addr)` — тест кладёт там файлы, по которым судит агент."""
+
+    def __init__(self, host, *, dns=None, facts=None):
+        self.host = host
+        self._dns, self._facts = dns, facts
+        self.fail: dict[str, Answer] = {}
+        self.out = {"apt": "Setting up dnsmasq (2.90-4) ...\n", "host": "обвязка хоста: готово\n",
+                    "pin": "юнит awg-bot-routing.service включён\n", "link": "link: awglink up\n"}
+        self.admin: list[tuple[str, dict]] = []
+        self.users: list[tuple[str, str, dict]] = []
+        self.admin_answer: Answer = Done(0, "", "")
+        self.users_answer: Answer = Done(0, "", "")
+        self.on_admin = self.on_users = None
+        for argv, step in PROVISION_STEPS.items():
+            if step != "unit":
+                host.on(argv, lambda a, s, step=step: self._step(step, a, s))
+        host.on((ADMIN_DNS_SCRIPT,), self._admin)
+        host.on((USERS_DNS_SCRIPT,), self._users)
+
+    @property
+    def steps(self) -> list[str]:
+        return [PROVISION_STEPS[e.argv] for e in self.host.events if e.kind == "run" and e.argv in PROVISION_STEPS]
+
+    @staticmethod
+    def _give(answer, argv, stdin):
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer if isinstance(answer, Done) else answer(argv, stdin)
+
+    def _step(self, step, argv, stdin):
+        if step in self.fail:
+            return self._give(self.fail[step], argv, stdin)
+        if step == "apt" and self._facts is not None:
+            self._facts.units.add("dnsmasq.service")
+        if step == "pin" and self._dns is not None:
+            self._dns.deploy()
+        return Done(0, self.out[step], "")
+
+    def _admin(self, argv, stdin):
+        assert argv[1] == "install" and len(argv) == 3, f"скрипт резолвера администратора позван не так: {argv!r}"
+        env = dict(self.host.events[-1].env)
+        self.admin.append((argv[2], env))
+        if self.on_admin is not None:
+            self.on_admin(argv[2], env)
+        return self._give(self.admin_answer, argv, stdin)
+
+    def _users(self, argv, stdin):
+        assert len(argv) in (2, 3), f"скрипт резолвера пользователей позван не так: {argv!r}"
+        mode, addr = argv[1], argv[2] if len(argv) == 3 else ""
+        self.users.append((mode, addr, dict(self.host.events[-1].env)))
+        if self.on_users is not None:
+            self.on_users(mode, addr)
+        return self._give(self.users_answer, argv, stdin)
+
+
 # ── ядро хоста для таблицы файервола ─────────────────────────────────────────
 GUARD = ("inet", "awg_bot_guard")
 GUARD_CHECK = ("nft", "-c", "-f", "-")
@@ -1720,7 +1801,8 @@ class LocalCore:
     коробки не закреплена — `dns.deploy()`), фактами хоста `facts`
     (`HostFacts`: резолвер, его юнит, пинг), таблицей учёта РФ-трафика `acct`
     (`AcctKernel`; из коробки её нет), помощниками локальной сети шлюза `lan`
-    (`LanHelpers`; из коробки их на диске нет — `lan.put()`); клиент класса `agent`,
+    (`LanHelpers`; из коробки их на диске нет — `lan.put()`), развёртыванием обвязки
+    и скриптами резолверов `setup` (`SetupScripts`); клиент класса `agent`,
     как у прежнего процесса на хосте. `calls` — имена вызванных операций.
 
     Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
@@ -1741,6 +1823,7 @@ class LocalCore:
         self.host.on(ACCT_CHECK, self._check)      # `nft -c -f -`: текст учёта — его ядру, прочее — таблице файервола
         self.dns = DnsKernel(self.host)            # таблица перехвата DNS: из коробки нет ни её, ни обвязки
         self.facts = HostFacts(self.host)          # резолвер со сборкой nftset и его юнит, пинг без ответов
+        self.setup = SetupScripts(self.host, dns=self.dns, facts=self.facts)   # развёртывание обвязки, скрипты резолверов
         self.calls = []
         self._root = root
         self._awg = None

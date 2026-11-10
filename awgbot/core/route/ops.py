@@ -23,6 +23,7 @@ from typing import Callable, Final, Sequence
 
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired
+from awgbot.core.job.model import Started
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Host
 from awgbot.core.route import legacy, table
@@ -33,6 +34,7 @@ from awgbot.core.route.model import (SETS, DefaultRoute, DomainList, Facts, GwPo
                                      PolicyState, Probe, ProbeTarget, Rule, SetState, State)
 from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.probe import Probes
+from awgbot.core.route.provision import Provision
 from awgbot.core.route.table import Image, View
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfName, Net4
@@ -54,7 +56,9 @@ LEARNED_BYTES: Final = 8 << 20                  # предел чтения сн
 class Route:
     def __init__(self, host: Host, desired: Desired, state: Path, *,
                  clock: Callable[[], float] = time.time, lists: Lists | None = None,
-                 policy: PolicyOps | None = None, lanmap: Lanmap | None = None) -> None:
+                 policy: PolicyOps | None = None, lanmap: Lanmap | None = None,
+                 provision: Provision | None = None) -> None:
+        self._provision: Final = provision          # развёртывание обвязки заданием
         self._lists: Final = lists if lists is not None else Lists(host, desired)   # конфиг резолвера «домен → наборы»
         self._policy: Final = policy if policy is not None else PolicyOps(host, desired)   # правила и маршруты таблиц
         self._lanmap: Final = lanmap if lanmap is not None else Lanmap(host, desired)      # адреса в туннеле
@@ -171,6 +175,11 @@ class Route:
         if view is None:
             return ()
         return tuple(Members(name, tuple(Addr4(a) for a in view.sets[name])) for name in names if name in view.sets)
+
+    def provision(self) -> Started:
+        if self._provision is None:                 # собран без реестра заданий: развёртывать нечем
+            raise ApiError("unavailable", {"why": "jobs"})
+        return self._provision.start()
 
     # ── старт, такт, остановка ───────────────────────────────────────────────
     def restore(self) -> None:

@@ -23,6 +23,7 @@ from awgbot.core.desired import Desired
 from awgbot.core.dns import api as dns_api
 from awgbot.core.dns.ops import Dns
 from awgbot.core.dns.records import Records
+from awgbot.core.dns.setup import Setup as DnsSetup
 from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.host import guard as fw_guard
 from awgbot.core.fw.ops import Fw
@@ -32,6 +33,7 @@ from awgbot.core.os.host import Host
 from awgbot.core.route import api as route_api
 from awgbot.core.route import lists
 from awgbot.core.route.ops import Route
+from awgbot.core.route.provision import Provision
 from awgbot.core.unit import api as unit_api
 from awgbot.core.unit.ops import Units
 from awgbot.core.link import api as link_api
@@ -87,8 +89,10 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
-    route = Route(host, desired, state if state is not None else desired.root.parent, lists=names)
-    dns = Dns(host, scripts, Records(host, desired))
+    jobs = Jobs()
+    route = Route(host, desired, state if state is not None else desired.root.parent, lists=names,
+                  provision=Provision(host, jobs, scripts))   # развёртывание обвязки — заданием
+    dns = Dns(host, scripts, Records(host, desired), DnsSetup(host, jobs, scripts))
     out.add("iface", iface_api.Api, Iface(host, awg_dir))
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
@@ -96,7 +100,6 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     lock = ApplyLock(gw_lock)                                 # замок обвязки шлюза: правка юнита и транзакция аплинка
     units = Units(host, lock=lock)
     out.add("unit", unit_api.Api, units)
-    jobs = Jobs()
     gw_link = GwLink(host, units, lock, scripts=scripts, jobs=jobs,
                      state=state if state is not None else desired.root.parent)
     gw_link.sweep()                                           # временные конфиги прежнего процесса — прочь

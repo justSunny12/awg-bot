@@ -94,41 +94,21 @@ class RoutingAccessMixin:
         руками вписать интерфейс в app.yaml. Каждая — с ключами, которые легко
         перепутать, и ни одна не проверяла, что предыдущая отработала.
 
+        Шаги исполняет служба хоста одним заданием (юнит dnsmasq — пакет
+        dnsmasq-base даёт только бинарь, а обвязке нужен юнит, — обвязка хоста,
+        её закрепление от ребута, линк); здесь — ожидание итога и запись
+        настроек после удачи.
+
         Возвращает хвост вывода для показа админу. Бросает ServiceError, если
         какой-то шаг не отработал: полуразвёрнутая обвязка хуже отсутствующей —
         она выглядит рабочей.
         """
-        import subprocess
-        base = config.BASE_DIR / "install"
-        out: list[str] = []
-
-        def run(argv: list[str], what: str, timeout: int = 600) -> None:
-            try:
-                proc = subprocess.run(argv, capture_output=True, timeout=timeout)
-            except (OSError, subprocess.SubprocessError) as e:
-                raise ServiceError(f"{what}: не запустилось ({e})")
-            text = (proc.stdout + proc.stderr).decode(errors="replace").strip()
-            out.append(text)
-            if proc.returncode != 0:
-                tail = "\n".join(text.splitlines()[-6:])
-                raise ServiceError(f"{what} не отработал:\n{tail}")
-
-        # dnsmasq: пакет dnsmasq-base даёт только бинарь (его тянут libvirt и
-        # соседи), а обвязке нужен ЮНИТ — иначе routing-host-setup.sh честно
-        # остановится на полпути.
-        from awgbot.infra import systemd
+        from awgbot.infra import routeprov
         try:
-            dnsmasq_unit = systemd.unit_file_listed("dnsmasq.service", timeout=30)
-        except (OSError, subprocess.SubprocessError) as e:
-            # голое исключение уходило мимо обработчика — экран «Разворачиваю…» оставался без кнопок
-            raise ServiceError(f"проверка юнита dnsmasq не прошла: {e}")
-        if not dnsmasq_unit:
-            run(["apt-get", "install", "-y", "--no-install-recommends", "dnsmasq"],
-                "установка dnsmasq")
-        run(["sh", str(base / "routing-host-setup.sh"), "--apply"], "обвязка хоста")
-        run(["sh", str(base / "routing-host-setup.sh"), "--install-unit"],
-            "закрепление обвязки от ребута")
-        run(["sh", str(base / "routing-link-setup.sh"), "--apply"], "линк до шлюза")
+            tail = routeprov.provision()
+        except routeprov.ProvisionError as e:
+            # иное исключение ушло бы мимо обработчика — экран «Разворачиваю…» остался бы без кнопок
+            raise ServiceError(str(e))
         settings.set_value("app.routing.gw_interface", self._RT_LINK_IF)
         # Включаем и саму функцию: разворачивать обвязку и оставить тумблер
         # выключенным значило бы спрятать «🛰 Назначить шлюз» — кнопку, на
@@ -137,7 +117,7 @@ class RoutingAccessMixin:
         settings.set_value("app.routing.enabled", True)
         routing.invalidate_self_check()
         log.info("условная маршрутизация: обвязка развёрнута, линк %s", self._RT_LINK_IF)
-        return "\n".join(out[-1:])[-1500:]
+        return tail
 
     def routing_status(self) -> tuple[bool, str]:
         """(работоспособна ли фича, причина) — для preflight и админ-UI."""
