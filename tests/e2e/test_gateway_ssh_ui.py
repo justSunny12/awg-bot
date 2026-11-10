@@ -154,6 +154,9 @@ async def test_finisher_buttons_reopen_or_close_the_input(svc, fake_bot):
     st = FakeState()
     await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port_retry"), svc, st)
     assert await st.get_state() == SshPort.value.state
+    data = await st.get_data()
+    # новое приглашение запомнено: переспрос снимет «✖️ Отмена» с него, а не оставит две кнопки в чате
+    assert data.get("ctx_kind") == "set_ssh" and data.get("ask_msg"), data
     cb, nav = _cb(fake_bot)
     await gh.gw_ssh_port_back(cb, svc, st)
     assert await st.get_state() is None

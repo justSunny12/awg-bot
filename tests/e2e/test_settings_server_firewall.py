@@ -370,6 +370,9 @@ async def test_finisher_buttons_reopen_the_prompt_or_the_section(services, fake_
     st = FakeState()
     await sh.ssh_port_finisher_action(cb, SetCB(sec="fw", act="do", key="port_retry"), st, services)
     assert await st.get_state() == SshPort.value.state, "«Другой порт» не открыл ввод"
+    data = await st.get_data()
+    # новое приглашение запомнено: переспрос несёт «✖️ Отмена» и снимает её с этого сообщения
+    assert data.get("ctx_kind") == "set_fw" and data.get("ask_msg"), data
     cb, nav = _acb(fake_bot)
     st = FakeState()
     await sh.ssh_port_finisher_action(cb, SetCB(sec="fw", act="do", key="port_back"), st, services)

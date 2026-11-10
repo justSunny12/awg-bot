@@ -61,16 +61,16 @@ async def send_menu_to(bot, services, chat_id: int, text, markup) -> int:
     return sent.message_id
 
 
-async def send_menu(message: Message, services, text, markup, keep_id=None) -> None:
-    """Показать меню/нав-экран НОВЫМ сообщением, погасив предыдущее активное.
-    Единая точка показа — держит инвариант «одно живое меню в чате».
-    keep_id — активное сообщение, которое вызывающий уже превратил в след
-    (итог операции с одной «Скрыть» или без кнопок): гасить его повторно —
-    гарантированный «not modified»."""
+async def send_menu(message: Message, services, text, markup, keep_id=None) -> int:
+    """Показать меню/нав-экран НОВЫМ сообщением, погасив предыдущее активное; ответ — его id.
+    Единая точка показа — держит инвариант «одно живое меню в чате». keep_id — активное
+    сообщение, которое вызывающий уже превратил в след (итог операции с одной «Скрыть»
+    или без кнопок): гасить его повторно — гарантированный «not modified»."""
     chat_id = message.chat.id
     await _dismiss_previous_nav(message.bot, services, chat_id, keep_id=keep_id)
     sent = await message.answer(text, reply_markup=markup, link_preview_options=NO_PREVIEW)
     await call(services.db.nav_touch, chat_id, sent.message_id)
+    return sent.message_id
 
 
 async def delete_many(bot, chat_id: int, ids: list) -> None:

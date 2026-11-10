@@ -42,9 +42,10 @@ async def gw_ssh_port_ask(cb: CallbackQuery, callback_data: GwCB, services, stat
             await cb.message.edit_reply_markup(reply_markup=kb.hide_only())
         except Exception:                                 # noqa: BLE001
             pass
-        await state.update_data(ctx_kind="set_ssh", ctx_ref=0)
-        await send_menu(cb.message, services, texts.ssh_port_ask(st.get("port"), GATEWAY), kb.cancel_input("set_ssh"),
-                        keep_id=cb.message.message_id)         # финишер остаётся с одной «Скрыть»
+        sent = await send_menu(cb.message, services, texts.ssh_port_ask(st.get("port"), GATEWAY),
+                               kb.cancel_input("set_ssh"), keep_id=cb.message.message_id)   # финишер — с одной «Скрыть»
+        # ask_msg — сообщение с «✖️ Отмена»: переспрос снимет кнопку с него (как после ask_here)
+        await state.update_data(ctx_kind="set_ssh", ctx_ref=0, ask_msg=sent)
     else:
         await ask_here(cb, services, state, texts.ssh_port_ask(st.get("port"), GATEWAY), "set_ssh")
     await cb.answer()
