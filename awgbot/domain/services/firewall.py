@@ -180,12 +180,31 @@ class FirewallMixin:
             raise ServiceError(str(e))
         self._smb_tunnel_follow()
 
-    def firewall_confirm(self) -> bool:
-        """Идёт ли проверка входа. Подтверждают её в терминале, где она начата;
-        кнопки подтверждения в чате нет — эта функция отвечает на нажатие кнопки
-        под сообщением прежнего выпуска."""
+    def firewall_trial_confirm(self, trial_id: int = 0) -> dict:
+        """«✅ Подтвердить» под сообщением проверки входа — то же, что
+        `awg-bot firewall confirm`: настройки записаны, таблица принята. Ответ — как у
+        `firewall_trial_rollback`: `text` — итог, `toast`, `loud` — итог ещё не сообщался.
+        Кнопка без номера проверки (сообщение прежнего выпуска) или с номером не идущей
+        проверки ничего не подтверждает: чужая кнопка идущую проверку не трогает."""
         from awgbot.domain import fwtrial
-        return fwtrial.current(self.db) is not None
+        from awgbot.domain.notices import firewall as notes
+        from awgbot.infra import nftguard
+        cur = fwtrial.current(self.db)
+        if not trial_id or cur is None or int(cur.get("id") or 0) != int(trial_id):
+            done = fwtrial.last(self.db) if trial_id else None
+            mine = done if done is not None and int(done.get("id") or 0) == int(trial_id) else None
+            return {"confirmed": False, "loud": False, "toast": notes.confirm_toast(fwtrial.NONE),
+                    "text": notes.trial_outcome(str(mine.get("outcome") or fwtrial.NONE), mine) if mine else ""}
+        try:
+            with self._own_settings_change():
+                outcome, rec = fwtrial.confirm(self.db, self.db.admin_device_addresses(config.ADMIN_ID),
+                                               self.gateway_transit_links(), self.gwcfg_channel_ports()[1:])
+        except nftguard.GuardError as e:
+            raise ServiceError(str(e))               # проверка идёт дальше: подтверждение можно повторить
+        if outcome == fwtrial.CONFIRMED:
+            self._smb_tunnel_follow()
+        return {"confirmed": outcome == fwtrial.CONFIRMED, "loud": True, "toast": notes.confirm_toast(outcome),
+                "text": notes.trial_outcome(outcome, rec or {})}
 
     def firewall_trial_rollback(self, trial_id: int = 0) -> dict:
         """«↩️ Откатить сейчас» под сообщением проверки входа. В ответе: `rolled` —

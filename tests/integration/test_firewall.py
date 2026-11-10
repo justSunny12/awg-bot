@@ -110,16 +110,19 @@ def test_enable_rolls_the_flag_back_when_the_table_is_refused(services, fw, monk
     assert store["app.firewall.enabled"] is False
 
 
-def test_confirm_button_only_tells_whether_a_check_is_running_and_disable_keeps_nat(services, fw):
-    """Подтверждения из чата нет: `firewall_confirm` лишь говорит, идёт ли
-    проверка входа, и ничего не ставит; выключение фильтра без идущей
-    проверки — только снятие фильтра (форма с NAT), без снятия пробы."""
+def test_confirm_button_without_a_check_sets_nothing_and_disable_keeps_nat(services, fw):
+    """Проверки входа нет — кнопка «Подтвердить» (с номером или без) ничего не
+    ставит и не пишет; выключение фильтра без идущей проверки — только снятие
+    фильтра (форма с NAT), без снятия пробы."""
     store, acts = fw
     store["app.firewall.ssh_allow"] = ["203.0.113.7"]
     services.firewall_enable()
     acts.clear()
-    assert services.firewall_confirm() is False, "проверки входа нет"
-    assert acts == [], "кнопка подтверждения ничего не ставит"
+    for trial_id in (0, 1):
+        done = services.firewall_trial_confirm(trial_id)
+        assert done["confirmed"] is False and done["loud"] is False and done["text"] == "", done
+    assert acts == [], "кнопка подтверждения без проверки что-то поставила"
+    assert store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7"]}
     services.firewall_disable()
     assert [a[0] for a in acts] == ["remove"], "пробы нет — снимать нечего, остаётся NAT"
     assert store["app.firewall.enabled"] is False

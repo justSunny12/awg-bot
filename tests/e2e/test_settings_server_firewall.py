@@ -105,31 +105,109 @@ def _fw(**kw):
     return base
 
 
-async def test_enable_applies_at_once_and_the_old_confirm_button_changes_nothing(services, fake_bot, monkeypatch):
-    """Из чата — сразу, без проверки входа и без «подтверди». Кнопка «оставить»
-    под сообщением прежнего выпуска ничего не подтверждает: проверка входа
-    подтверждается только в терминале, где начата (снимок adm.set.fw.confirm)."""
+async def test_enable_applies_at_once_without_a_check(services, fake_bot, monkeypatch):
+    """Из чата — сразу, без проверки входа и без «подтверди»: чат от SSH не
+    зависит, и выключается фильтр той же кнопкой."""
     calls = []
     monkeypatch.setattr(services, "firewall_enable", lambda: calls.append("on"))
-    running = [True]
-    monkeypatch.setattr(services, "firewall_confirm", lambda: running[0])
-    monkeypatch.setattr(services, "firewall_disable", lambda: calls.append("off") or [])
-    monkeypatch.setattr(services, "firewall_trial_rollback", lambda trial_id=0: calls.append("rollback"))
+    monkeypatch.setattr(services, "firewall_trial_confirm", lambda trial_id=0: calls.append("confirm"))
     monkeypatch.setattr(services, "firewall_screen", lambda: _fw(enabled=True, raw_allow=["203.0.113.7"]))
     cb, nav = _acb(fake_bot)
     await sh.do_action(cb, SetCB(sec="fw", act="do", key="on"), services)
-    assert calls == ["on"], "фильтр не включён или включён дважды"
+    assert calls == ["on"], "фильтр не включён, включён дважды или включение что-то подтвердило"
+    assert cb.answers == [(texts.FIREWALL_ON_ALERT, True)], cb.answers
+
+
+# ── кнопки под сообщением проверки входа: «Подтвердить» и «Откатить сейчас» ─
+
+def _trial_act(monkeypatch, services, key, done):
+    """Подменить действие кнопки ответом сервиса; вернуть список номеров с кнопок."""
+    seen: list = []
+    name = "firewall_trial_confirm" if key == "confirm" else "firewall_trial_rollback"
+    monkeypatch.setattr(services, name, lambda trial_id=0: seen.append(trial_id) or dict(done))
+    monkeypatch.setattr(services, "firewall_screen", lambda: pytest.fail("сообщение проверки стало экраном раздела"))
+    return seen
+
+
+def _labels(markup):
+    return [b.text for row in markup.inline_keyboard for b in row]
+
+
+_OUTCOME = "<b>Изменён список адресов, которым разрешён SSH-доступ к серверу (SSH, user: admin)</b>"
+
+
+@pytest.mark.parametrize("key, toast", [("confirm", "Изменения подтверждены"), ("rollback", "Изменения отменены")])
+async def test_a_trial_button_with_a_fresh_outcome_sends_it_with_sound_and_drops_the_check(
+        services, fake_bot, monkeypatch, key, toast):
+    """Итог, о котором ещё не сообщали, — новым сообщением (правка в Telegram
+    беззвучна, и администратор не заметил бы, что фильтр включён или откатан);
+    сообщение проверки уходит — под ним не остаётся кнопок к тому, чего нет."""
+    seen = _trial_act(monkeypatch, services, key, {"loud": True, "toast": toast, "text": _OUTCOME})
     cb, nav = _acb(fake_bot)
-    await sh.do_action(cb, SetCB(sec="fw", act="do", key="confirm"), services)
-    assert calls == ["on"], "кнопка подтверждения из чата что-то поменяла"
-    assert len(cb.answers) == 1 and cb.answers[0][1] is True, cb.answers
-    assert cb.answers[0][0] == texts.FIREWALL_CONFIRM_IN_TERMINAL, "идёт проверка — подсказка про терминал"
-    assert nav.sent == [] and not nav.deleted, "сообщение под кнопкой не трогается"
-    running[0] = False
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key=key, val="3"), services)
+    assert seen == [3], "номер проверки с кнопки не дошёл до сервиса"
+    assert cb.answers == [(toast, False)], cb.answers
+    (kind, text, markup), = nav.sent
+    assert kind == "answer" and text == _OUTCOME, nav.sent
+    assert _labels(markup) == ["Скрыть"], "под итогом — только «Скрыть»"
+    assert nav.deleted, "сообщение проверки с кнопками осталось в чате"
+
+
+@pytest.mark.parametrize("key", ["confirm", "rollback"])
+async def test_a_trial_button_after_a_reported_end_quietly_edits_the_message(services, fake_bot, monkeypatch, key):
+    """Итог уже приходил (подтвердили или откатили в терминале): второй раз со
+    звуком — ложная тревога. Сообщение тихо правится итогом, ничего не шлётся."""
+    _trial_act(monkeypatch, services, key, {"loud": False, "toast": "Проверка входа уже завершена", "text": _OUTCOME})
     cb, nav = _acb(fake_bot)
-    await sh.do_action(cb, SetCB(sec="fw", act="do", key="confirm"), services)
-    assert calls == ["on"] and nav.sent == []
-    assert cb.answers == [(texts.FIREWALL_TRIAL_OVER, True)], "проверки нет — так и сказано, без подсказки про терминал"
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key=key, val="3"), services)
+    (kind, text, markup), = nav.sent
+    assert kind == "edit_text" and text == _OUTCOME and _labels(markup) == ["Скрыть"], nav.sent
+    assert not nav.deleted and cb.answers == [("Проверка входа уже завершена", False)]
+
+
+@pytest.mark.parametrize("key", ["confirm", "rollback"])
+async def test_a_trial_button_without_an_outcome_leaves_only_hide(services, fake_bot, monkeypatch, key):
+    """Кнопка под сообщением прежнего выпуска (без номера): действия за ней нет —
+    кнопки сменяются на «Скрыть», текст сообщения не трогается."""
+    seen = _trial_act(monkeypatch, services, key, {"loud": False, "toast": "Проверка входа уже завершена", "text": ""})
+    cb, nav = _acb(fake_bot)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key=key), services)
+    assert seen == [0], "кнопка без номера дошла до сервиса с номером"
+    assert nav.sent == [] and not nav.deleted, nav.sent
+    assert ("edit_reply_markup", ADMIN) in fake_bot.records, "кнопки прежнего выпуска остались под сообщением"
+
+
+async def test_a_check_message_that_cannot_be_deleted_becomes_the_outcome(services, fake_bot, monkeypatch):
+    """Сообщение старше двух суток Telegram удалить не даёт: хотя бы его кнопки
+    должны смениться итогом, иначе «Подтвердить» висит под закрытой проверкой."""
+    _trial_act(monkeypatch, services, "confirm", {"loud": True, "toast": "Изменения подтверждены", "text": _OUTCOME})
+    cb, nav = _acb(fake_bot)
+
+    async def no_delete():
+        raise RuntimeError("message can't be deleted")
+    nav.delete = no_delete
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="confirm", val="3"), services)
+    assert [s[0] for s in nav.sent] == ["answer", "edit_text"], nav.sent
+    assert nav.sent[1][1] == _OUTCOME and _labels(nav.sent[1][2]) == ["Скрыть"]
+
+
+async def test_a_refused_confirm_shows_the_reason_and_keeps_the_check_message(services, fake_bot, monkeypatch):
+    """Core не принял таблицу при подтверждении: проверка идёт дальше, и
+    подтверждение можно повторить. Человек должен увидеть причину, а сообщение
+    проверки — остаться с «Подтвердить» и «Откатить»: подмени его экран
+    раздела, повторить из чата было бы нечем, а итог такта по сроку убрал бы
+    уже экран раздела."""
+    from awgbot.domain.services import ServiceError
+
+    def refuse(trial_id=0):
+        raise ServiceError("таблица файервола: служба хоста не отвечает")
+    monkeypatch.setattr(services, "firewall_trial_confirm", refuse)
+    monkeypatch.setattr(services, "firewall_screen", lambda: _fw(enabled=False, trial=120))
+    cb, nav = _acb(fake_bot)
+    await sh.do_action(cb, SetCB(sec="fw", act="do", key="confirm", val="3"), services)
+    assert len(cb.answers) == 1 and cb.answers[0][1] is True and "не отвечает" in cb.answers[0][0], cb.answers
+    assert nav.sent == [] and not nav.deleted, \
+        f"сообщение проверки подменено экраном раздела — кнопок подтверждения больше нет: {nav.sent}"
 
 
 async def test_adding_a_bad_address_is_refused_without_writing(services, fake_bot, monkeypatch):

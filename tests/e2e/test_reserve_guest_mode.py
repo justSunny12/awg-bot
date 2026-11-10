@@ -127,6 +127,8 @@ HOST_ACTIONS = [
     SetCB(sec="svc", act="do", key="restart_awg"),
     RsvCB(action="invite"), RsvCB(action="accept"), RsvCB(action="unpair"), RsvCB(action="unpair_yes"),
     RsvCB(action="ready"), RsvCB(action="emerg"), RsvCB(action="new_code"), RsvCB(action="code"),
+    # переезд и «открыть» на резерве: своей ветки гостя у обработчиков больше нет — отказ у загородки
+    RsvCB(action="move"), RsvCB(action="move_yes"), RsvCB(action="open"),
     UpdateCB(action="install", tag="v9.9.9"), UpdateCB(action="go", tag="v9.9.9"),
     GwJoinCB(action="code"), GwMarkCB(action="new_ask"), GwMarkCB(action="mark_yes", device_id=1, slot=1),
     GwSlotCB(action="list"), GwSlotCB(action="remove_yes", slot=1), GwSlotCB(action="switch_yes", slot=1),
@@ -309,7 +311,7 @@ def test_the_refusals_leave_the_clients_services_working(services, make_active_c
 
 def test_firewall_calls_do_not_reach_the_host_in_guest_mode(services, fake_awg):
     services.guest_install_refusals()
-    for name in ("firewall_enable", "firewall_disable", "firewall_confirm"):
+    for name in ("firewall_enable", "firewall_disable", "firewall_trial_confirm", "firewall_trial_rollback"):
         with pytest.raises(ServiceError):
             getattr(services, name)()
     assert fake_awg.fw_calls == 0 and fake_awg.fw_applied == 0

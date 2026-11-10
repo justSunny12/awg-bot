@@ -81,7 +81,7 @@ from .client import (
     pause_limit_exhausted, pause_resumed_self, PAUSE_WARNING_LINE,
     add_device_prompt, device_created, device_limit_prompt, device_limit_other_prompt,
     device_limit_over, NUMBER_BAD, NAME_EMPTY, limit_note, name_note, device_name_prompt,
-    SUB_PAYLOAD, RF_PAYLOAD_CLIENT, DEV_PAYLOAD, device_link)
+    SUB_PAYLOAD, DEV_PAYLOAD, device_link)
 from .admin import (
     traffic_profiles_page, rf_traffic_line, client_devices_header, RF_PAYLOAD, TRAFFIC_PAYLOAD, UPD_PAYLOAD,
     UNASSIGNED_PAYLOAD, ONLINE_PAYLOAD, EXPIRING_PAYLOAD, REFRESH_PAYLOAD, month_label, refreshed_line,
@@ -114,7 +114,7 @@ from .settings import (
     BACKUP_ASK_PASSPHRASE, BACKUP_ASK_PASSPHRASE_AGAIN, BACKUP_PASSPHRASE_MISMATCH,
     BACKUP_PASSPHRASE_SET, backup_mailed, backup_not_sent, svc_confirm_awg, svc_confirm_bot, settings_svc_text, SETTINGS_BOUNDS, SETTINGS_TEXT, UPDATE_SCHEDULE_CYCLE, UPDATE_SCHEDULE_LABELS, PRIVATE_DNS_WHAT, private_dns_offer,
     PRIVATE_DNS_LATER, PRIVATE_DNS_DISMISSED, private_dns_blocked_toast, settings_server_text,
-    settings_firewall_text, FIREWALL_CONFIRM_IN_TERMINAL, FIREWALL_TRIAL_OVER,
+    settings_firewall_text, 
     ssh_port_busy, ssh_port_same, ssh_port_changed, ssh_owner_refusal,
     settings_prompt, settings_changed, settings_ssh_allow_added, settings_bad_value, bonus_prompt, BONUS_BAD, bonus_changed,
     settings_root_text, settings_notify_text, settings_subs_text, settings_mon_text,
@@ -184,7 +184,7 @@ __all__ = [
     "pause_other_prompt", "pause_days_bad", "pause_emergency_code", "pause_entered_summary", "pause_unavailable",
     "pause_limit_exhausted", "pause_resumed_self", "PAUSE_WARNING_LINE", "add_device_prompt", "device_created",
     "device_limit_prompt", "device_limit_other_prompt", "device_limit_over", "NUMBER_BAD", "NAME_EMPTY", "limit_note",
-    "name_note", "device_name_prompt", "SUB_PAYLOAD", "RF_PAYLOAD_CLIENT", "DEV_PAYLOAD", "device_link",
+    "name_note", "device_name_prompt", "SUB_PAYLOAD", "DEV_PAYLOAD", "device_link",
     "traffic_profiles_page", "rf_traffic_line", "client_devices_header", "RF_PAYLOAD", "TRAFFIC_PAYLOAD",
     "UPD_PAYLOAD", "UNASSIGNED_PAYLOAD", "ONLINE_PAYLOAD", "EXPIRING_PAYLOAD", "REFRESH_PAYLOAD", "month_label",
     "refreshed_line", "online_value", "online_devices_page",
@@ -219,7 +219,7 @@ __all__ = [
     "SETTINGS_BOUNDS", "SETTINGS_TEXT", "UPDATE_SCHEDULE_CYCLE", "UPDATE_SCHEDULE_LABELS",
     "PRIVATE_DNS_WHAT", "private_dns_offer", "PRIVATE_DNS_LATER",
     "PRIVATE_DNS_DISMISSED", "private_dns_blocked_toast", "settings_server_text", "settings_firewall_text",
-    "FIREWALL_CONFIRM_IN_TERMINAL", "FIREWALL_TRIAL_OVER", "settings_prompt",
+    "settings_prompt",
     "ssh_port_busy", "ssh_port_same", "ssh_port_changed", "ssh_owner_refusal",
     "settings_changed", "settings_ssh_allow_added", "settings_bad_value", "bonus_prompt", "BONUS_BAD", "bonus_changed",
     "settings_root_text", "settings_notify_text", "settings_subs_text", "settings_mon_text", "settings_backup_text",

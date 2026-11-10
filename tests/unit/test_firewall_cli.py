@@ -178,7 +178,8 @@ def test_setup_with_allow_and_yes_asks_nothing_and_changes_no_settings(cli):
 def test_the_check_message_says_what_changes_and_who_started_it(cli):
     """Администратор, увидевший сообщение в чате, должен понять, его ли это
     действие, не открывая терминал: канал, пользователь, что именно меняется и
-    сколько ждать. Под сообщением — откат с номером этой проверки и «Скрыть»."""
+    сколько ждать. Под сообщением — подтверждение и откат с номером этой
+    проверки и «Скрыть»: подтверждение первым — это то, ради чего проверка."""
     from awgbot.bot.callbacks import HideCB, SetCB
     assert fw.cmd_setup(["--allow", "203.0.113.7 198.51.100.0/24", "--yes"]) == 0
     (text, buttons), = cli.chat.posts
@@ -187,8 +188,38 @@ def test_the_check_message_says_what_changes_and_who_started_it(cli):
     assert "Доступ ограничен адресами:\n<code>203.0.113.7/32</code>\n<code>198.51.100.0/24</code>" in text, \
         "адреса — по одному на строку, моноширинным"
     assert "3 минуты" in text, "срок — в минутах"
-    assert buttons == [("↩️ Откатить сейчас", SetCB(sec="fw", act="do", key="rollback", val="1").pack()),
+    assert buttons == [("✅ Подтвердить", SetCB(sec="fw", act="do", key="confirm", val="1").pack()),
+                       ("↩️ Откатить сейчас", SetCB(sec="fw", act="do", key="rollback", val="1").pack()),
                        ("Скрыть", HideCB().pack())], buttons
+    assert "Проверь вход новым подключением и подтверди изменения" in text, text
+
+
+def test_the_buttons_of_the_second_check_carry_its_own_number(cli):
+    """Кнопки второй проверки — с её номером: с номером первой «Подтвердить»
+    второй ничего бы не подтвердил, а под сообщением висели бы кнопки к закрытой."""
+    from awgbot.bot.callbacks import SetCB
+    assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes"]) == 0
+    assert fw.cmd_rollback([]) == 0
+    assert fw.cmd_setup(["--allow", "198.51.100.9", "--yes"]) == 0
+    _text, buttons = cli.chat.posts[-1]
+    assert [b[1] for b in buttons[:2]] == [SetCB(sec="fw", act="do", key="confirm", val="2").pack(),
+                                           SetCB(sec="fw", act="do", key="rollback", val="2").pack()], buttons
+
+
+def test_the_terminal_points_to_the_chat_buttons_only_when_the_message_went(cli, monkeypatch, capsys):
+    """Подсказка «то же — кнопками в чате» верна, только если сообщение ушло;
+    не ушло — терминал говорит об этом, а не отсылает к кнопкам, которых нет."""
+    from awgbot.infra import tgsend
+    assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "То же — кнопками под сообщением в чате бота." in out and "не ушло" not in out, out
+    assert fw.cmd_rollback([]) == 0
+    monkeypatch.setattr(tgsend, "post", lambda text, buttons=None, chat_id=None: 0)
+    capsys.readouterr()
+    assert fw.cmd_setup(["--allow", "203.0.113.7", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "кнопками" not in out and "сообщение в чат не ушло" in out, out
+    assert "awg-bot firewall confirm" in out and "awg-bot firewall rollback" in out, "команды терминала пропали"
 
 
 def test_rollback_seconds_reaches_the_check(cli):

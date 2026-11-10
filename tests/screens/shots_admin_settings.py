@@ -320,6 +320,16 @@ def _trial_rollback(outcome: str):
                                "toast": notes.rollback_toast(outcome), "text": notes.trial_outcome(outcome, rec)}
 
 
+def _trial_confirm(outcome: str):
+    """Ответ сервиса на «✅ Подтвердить» под сообщением той же проверки №3."""
+    from awgbot.domain import fwtrial
+    from awgbot.domain.notices import firewall as notes
+    rec = {"id": 3, "allow": list(_FW_ALLOW["raw_allow"]), "was": None, "seconds": 180,
+           "by": {"channel": "SSH", "user": "admin"}, "msg": 0}
+    return lambda trial_id=0: {"confirmed": outcome == fwtrial.CONFIRMED, "loud": True,
+                               "toast": notes.confirm_toast(outcome), "text": notes.trial_outcome(outcome, rec)}
+
+
 def _fw_with(extra: dict | None = None, **over):
     """SSH-доступ (_FwHost) с подменами сверх него: extra — {метод сервиса:
     функция} (ответы CLI-таймера, отказы nft и sshd)."""
@@ -368,9 +378,14 @@ _PORT = [("press", SetCB(sec="fw", act="edit", key="port"))]
 SSH = [
     Shot("adm.set.fw.on.empty", role="admin", press=[SetCB(sec="fw")], data=_fw(enabled=True, present=True),
          title="SSH-доступ: фильтр включён, адресов нет — выключить можно"),
-    Shot("adm.set.fw.confirm", role="admin", press=[SetCB(sec="fw", act="do", key="confirm")],
-         data=_fw_with({"firewall_confirm": lambda: True}, enabled=True, present=True, trial=120, **_FW_ALLOW),
-         title="кнопка «оставить» под сообщением прежнего выпуска: подтверждение — только в терминале"),
+    Shot("adm.set.fw.confirm", role="admin", press=[SetCB(sec="fw", act="do", key="confirm", val="3")],
+         data=_fw_with({"firewall_trial_confirm": _trial_confirm("confirmed")}, enabled=True, present=True,
+                       trial=120, **_FW_ALLOW),
+         title="«✅ Подтвердить» под сообщением проверки входа: итог новым сообщением, проверка убрана"),
+    Shot("adm.set.fw.confirm.expired", role="admin", press=[SetCB(sec="fw", act="do", key="confirm", val="3")],
+         data=_fw_with({"firewall_trial_confirm": _trial_confirm("expired")}, enabled=False, present=True,
+                       **_FW_ALLOW),
+         title="«✅ Подтвердить» после срока: изменения не применены"),
     Shot("adm.set.fw.rollback", role="admin", press=[SetCB(sec="fw", act="do", key="rollback", val="3")],
          data=_fw_with({"firewall_trial_rollback": _trial_rollback("rolled")}, enabled=False, present=True,
                        trial=120, **_FW_ALLOW),

@@ -97,3 +97,24 @@ def test_toasts():
     assert notes.rollback_toast(fwtrial.ROLLED) == "Изменения отменены"
     for outcome in (fwtrial.CONFIRMED, fwtrial.EXPIRED, fwtrial.CUT, fwtrial.NONE):
         assert notes.rollback_toast(outcome) == "Проверка входа уже завершена"
+
+
+def test_the_check_message_asks_to_verify_the_login_and_confirm():
+    """Подтвердить теперь можно в любом канале — текст не должен отсылать «в
+    тот же канал», и обязан напомнить проверить вход новым подключением."""
+    text = notes.trial_started({"allow": ["203.0.113.7/32"], "was": None, "seconds": 180, "by": BY})
+    assert "Проверь вход новым подключением и подтверди изменения, или они будут отменены через 3 минуты" in text, text
+    assert "в том же канале" not in text
+    assert notes.CONFIRM_BUTTON == "✅ Подтвердить"
+
+
+def test_the_confirm_toast_names_what_happened():
+    """Всплывашка «Подтвердить»: «не применены» — только если проверка кончилась
+    без подтверждения (срок или чужая постановка), иначе человек решит, что
+    фильтр включён."""
+    assert notes.confirm_toast(fwtrial.CONFIRMED) == "Изменения подтверждены"
+    assert notes.confirm_toast(fwtrial.EXPIRED) == "Изменения не применены"
+    assert notes.confirm_toast(fwtrial.CUT) == "Изменения не применены"
+    assert notes.confirm_toast(fwtrial.NONE) == "Проверка входа уже завершена"
+    assert notes.confirm_toast(fwtrial.ROLLED) == "Проверка входа уже завершена", \
+        "откатанную проверку кнопка «Подтвердить» назвала бы иначе"

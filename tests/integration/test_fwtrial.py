@@ -426,8 +426,206 @@ def test_a_button_without_a_number_touches_nothing(svc, world):
     assert world.core.left > 0 and fwtrial.current(world.db) is not None
 
 
-def test_firewall_confirm_tells_whether_a_trial_runs(svc, world):
-    assert svc.firewall_confirm() is False
+# ── «✅ Подтвердить» из чата ──────────────────────────────────────────────────
+
+@pytest.fixture()
+def follow(svc, monkeypatch):
+    """Сколько раз «SMB в туннеле» подтянули за фильтром."""
+    calls: list = []
+    monkeypatch.setattr(svc, "_smb_tunnel_follow", lambda: calls.append(1))
+    return calls
+
+
+def test_the_confirm_button_while_the_trial_runs_writes_the_settings(svc, world, follow, monkeypatch):
+    """Кнопка в чате — то же, что `awg-bot firewall confirm`: настройки записаны,
+    принята та же таблица, что пробовали, запись закрыта. Не запишись настройки —
+    сверка бота следующим тактом вернула бы прежнее, и подтверждённое в чате
+    молча пропало бы."""
+    seen: list = []                 # (ключ, «правка чужая?») — в момент записи
+    from awgbot.common import settings
+    store = world.store
+    monkeypatch.setattr(settings, "set_value",
+                        lambda k, v: seen.append((k, svc.firewall_settings_changed_externally()))
+                        or store.__setitem__(k, v) or [k])
     _start(world)
-    assert svc.firewall_confirm() is True
-    assert world.store["app.firewall.enabled"] is False, "кнопка подтверждения ничего не подтверждает"
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is True and done["loud"] is True, done
+    assert done["toast"] == "Изменения подтверждены"
+    assert done["text"].startswith("<b>Изменён ") and "203.0.113.7/32" in done["text"], done["text"]
+    assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32"]}
+    (spec,) = world.core.applied
+    assert spec.filter is True and spec.ssh_allow4 == ["203.0.113.7/32"], "принята не та таблица, что пробовали"
+    assert world.core.left == 0 and fwtrial.current(world.db) is None
+    assert fwtrial.last(world.db)["outcome"] == fwtrial.CONFIRMED
+    assert follow == [1], "«SMB в туннеле» не подтянут за включённым фильтром"
+    assert seen and all(not ext for _k, ext in seen), \
+        f"правка настроек из подтверждения выглядит чужой — хук поставил бы таблицу второй раз: {seen}"
+
+
+@pytest.mark.parametrize("trial_id", [0, 9], ids=["no-number", "foreign-number"])
+def test_a_confirm_button_without_this_trials_number_confirms_nothing(svc, world, follow, trial_id):
+    """Кнопка без номера (сообщение прежнего выпуска) или с номером, которого
+    нет, не подтверждает идущую проверку: человек мог вести её из терминала и
+    ещё не проверить вход — подтверди её чужая кнопка, непроверенный фильтр
+    стал бы принятым."""
+    _start(world)
+    before = fwtrial.current(world.db)
+    done = svc.firewall_trial_confirm(trial_id)
+    assert done == {"confirmed": False, "loud": False, "toast": "Проверка входа уже завершена", "text": ""}, done
+    assert fwtrial.current(world.db) == before and world.core.left > 0, "идущую проверку тронули"
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
+    assert world.core.applied == [] and follow == []
+
+
+def test_the_confirm_button_without_any_trial_is_quiet(svc, world, follow):
+    done = svc.firewall_trial_confirm(1)
+    assert done == {"confirmed": False, "loud": False, "toast": "Проверка входа уже завершена", "text": ""}, done
+    assert world.core.applied == [] and world.store["app.firewall.enabled"] is False
+
+
+def test_the_confirm_button_of_a_finished_trial_tells_its_outcome_quietly(svc, world, follow):
+    """Проверку подтвердили в терминале, а под сообщением ещё висит кнопка: её
+    нажатие ничего не меняет и не шумит второй раз — сообщение тихо правится
+    тем, чем проверка кончилась."""
+    _start(world)
+    fwtrial.confirm(world.db, [])
+    applied = list(world.core.applied)
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is False and done["loud"] is False, done
+    assert done["toast"] == "Проверка входа уже завершена"
+    assert done["text"].startswith("<b>Изменён "), "итог прошлой проверки — не тот, каким она кончилась"
+    assert world.core.applied == applied and follow == [], "подтверждение повторилось"
+
+
+def test_the_confirm_button_of_a_previous_trial_does_not_touch_the_running_one(svc, world, follow):
+    """Кнопка первой проверки (откатанной), нажатая во время второй, говорит
+    итог первой и не подтверждает вторую."""
+    _start(world)
+    fwtrial.rollback(world.db, 1)
+    _start(world, allow=["198.51.100.9/32"])
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is False and done["loud"] is False, done
+    assert "<b>отменены</b>" in done["text"], done["text"]
+    assert fwtrial.current(world.db)["id"] == 2 and world.core.left > 0, "кнопка прошлой проверки задела новую"
+    assert world.store["app.firewall.enabled"] is False and world.core.applied == []
+
+
+@pytest.mark.parametrize("past, want, word", [(True, fwtrial.EXPIRED, "не получено подтверждение"),
+                                              (False, fwtrial.CUT, "прервано другим действием")],
+                         ids=["expired", "cut"])
+def test_the_confirm_button_after_the_end_applies_nothing_and_says_so(svc, world, follow, past, want, word):
+    """Срок вышел (или проверку сняла другая постановка), а такт ещё не сказал:
+    нажатие ничего не включает — таблицу никто не проверял, — и итог ещё не
+    сообщался, поэтому приходит со звуком."""
+    world.store.update({"app.firewall.enabled": True, "app.firewall.ssh_allow": ["198.51.100.9/32"]})
+    _start(world)
+    _age(world, past=past)
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is False and done["loud"] is True, done
+    assert done["toast"] == "Изменения не применены"
+    assert word in done["text"], done["text"]
+    assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["198.51.100.9/32"]}
+    assert world.core.applied == [] and fwtrial.last(world.db)["outcome"] == want
+    assert follow == []
+    assert svc.firewall_trial_tick() is None, "итог, отданный кнопкой, такт сообщил бы второй раз"
+
+
+def test_the_confirm_button_after_the_list_was_edited_is_cut(svc, world, follow):
+    """Адрес добавили из чата за время проверки: подтверждение записало бы
+    пробуемый список поверх этой правки. Проверка снимается, правка остаётся."""
+    _start(world)
+    world.store["app.firewall.ssh_allow"] = ["192.0.2.1/32"]
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is False and done["loud"] is True and done["toast"] == "Изменения не применены"
+    assert "прервано другим действием" in done["text"], done["text"]
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": ["192.0.2.1/32"]}
+    assert world.core.applied == [] and world.core.left == 0 and follow == []
+
+
+def test_a_refused_accept_from_the_chat_is_a_service_error_and_the_trial_goes_on(svc, world, follow, monkeypatch):
+    """Core не принял таблицу: человек должен увидеть отказ (ServiceError — текст
+    в всплывашке), а не «подтверждено»; настройки — прежние, проверка идёт
+    дальше, и повтор нажатия проходит."""
+    from awgbot.domain.services import ServiceError
+    _start(world)
+    before = fwtrial.current(world.db)
+    accept = nftguard.apply
+
+    def refuse(spec):
+        raise nftguard.GuardError("таблица файервола: служба хоста не отвечает")
+    monkeypatch.setattr(nftguard, "apply", refuse)
+    with pytest.raises(ServiceError, match="не отвечает"):
+        svc.firewall_trial_confirm(1)
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}, \
+        "настройки остались от непринятого подтверждения"
+    assert fwtrial.current(world.db) == before and world.core.left > 0, "отказ снял проверку"
+    assert fwtrial.last(world.db) is None and follow == []
+    monkeypatch.setattr(nftguard, "apply", accept)
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is True and done["loud"] is True
+    assert world.store["app.firewall.enabled"] is True and follow == [1]
+
+
+def test_the_confirm_button_is_closed_to_the_guest_instance(svc, world):
+    """Гостевой экземпляр файервол хоста не ведёт: подтверждение из его чата
+    поставило бы таблицу на хосте, которым он не владеет."""
+    from awgbot.domain.services import ServiceError
+    from awgbot.domain.services.reserve import guest as guest_svc
+    assert "firewall_trial_confirm" in guest_svc.HOST_ONLY
+    _start(world)
+    svc.guest_install_refusals()
+    with pytest.raises(ServiceError):
+        svc.firewall_trial_confirm(1)
+    assert world.core.applied == [] and world.store["app.firewall.enabled"] is False
+    assert fwtrial.current(world.db) is not None
+
+
+# ── чат и терминал: одна проверка — одно подтверждение ──────────────────────
+
+@pytest.fixture()
+def term(svc, world, tmp_path, monkeypatch, capsys):
+    """`awg-bot firewall …` над той же базой, что и бот; чат — подставной."""
+    from awgbot.common import config
+    from awgbot.infra import tgsend
+    from tools import firewall as fw
+    chat = types.SimpleNamespace(sends=[], retired=[])
+    monkeypatch.setattr(tgsend, "send", lambda text, buttons=None, chat_id=None: chat.sends.append(text) or True)
+    monkeypatch.setattr(tgsend, "retire", lambda mid, chat_id=None: chat.retired.append(int(mid)) or True)
+    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "bot.db"))
+    monkeypatch.setattr(fw, "_db_facts", lambda: (["10.8.1.2"], []))
+    monkeypatch.setattr(fw, "cmd_status", lambda args: 0)
+    monkeypatch.setattr(nftguard, "ufw_active", lambda: False)
+
+    def run(*argv):
+        capsys.readouterr()
+        rc = fw.main(list(argv))
+        return rc, capsys.readouterr().out
+    return types.SimpleNamespace(run=run, chat=chat)
+
+
+def test_confirm_from_the_chat_then_from_the_terminal(svc, world, term):
+    """Подтвердили кнопкой, потом по привычке командой: команда видит, что
+    проверки нет, ничего не ставит второй раз и не шлёт в чат второй итог."""
+    _start(world)
+    _msg(world)
+    assert svc.firewall_trial_confirm(1)["confirmed"] is True
+    rc, out = term.run("confirm")
+    assert "проверки входа нет — подтверждать нечего" in out, out
+    assert "НЕ применены" not in out, "подтверждённое из чата терминал назвал неприменённым"
+    assert rc == 0
+    assert len(world.core.applied) == 1, "таблица поставлена второй раз"
+    assert term.chat.sends == [] and term.chat.retired == [], "терминал прислал второй итог той же проверки"
+
+
+def test_confirm_from_the_terminal_then_from_the_chat(svc, world, term):
+    """Подтвердили командой — итог ушёл в чат, сообщение проверки убрано; кнопка
+    под ним (если успели нажать) ничего не повторяет и не шумит."""
+    _start(world)
+    _msg(world)
+    rc, out = term.run("confirm")
+    assert rc == 0 and "вход подтверждён" in out, out
+    assert len(term.chat.sends) == 1 and term.chat.retired == [555]
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is False and done["loud"] is False, done
+    assert done["toast"] == "Проверка входа уже завершена"
+    assert len(world.core.applied) == 1, "кнопка поставила таблицу второй раз"

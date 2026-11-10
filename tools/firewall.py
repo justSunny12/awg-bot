@@ -179,12 +179,15 @@ def _try(allow: list[str], seconds: int = fwtrial.SECONDS) -> int:
         # Сообщение в чат — сразу и само: правила могли отрезать именно этот SSH,
         # а Telegram от него не зависит — оттуда пробу можно откатить, не дожидаясь срока.
         from awgbot.infra import tgsend
-        msg = tgsend.post(notes.trial_started(rec), [(notes.ROLLBACK_BUTTON, _fw_cb("rollback", str(rec["id"]))),
+        msg = tgsend.post(notes.trial_started(rec), [(notes.CONFIRM_BUTTON, _fw_cb("confirm", str(rec["id"]))),
+                                                     (notes.ROLLBACK_BUTTON, _fw_cb("rollback", str(rec["id"]))),
                                                      (notes.HIDE_BUTTON, _hide_cb())])
         fwtrial.attach(db, rec, msg)
     print(f"\n⏱ Проверка входа: {notes.span(seconds)}. Проверь вход НОВЫМ подключением.")
     print(f"   Проходит — подтверди:  {notes.CONFIRM_COMMAND}")
-    print("   Откатить сейчас:      awg-bot firewall rollback" + ("  (или кнопкой в чате бота)" if msg else ""))
+    print("   Откатить сейчас:      awg-bot firewall rollback")
+    if msg:
+        print("   То же — кнопками под сообщением в чате бота.")
     if not msg:
         print("   (сообщение в чат не ушло — бот ещё не отвечает?)")
     print("Не подтвердишь — по сроку вернётся прежнее; в настройках до подтверждения ничего не меняется.")
