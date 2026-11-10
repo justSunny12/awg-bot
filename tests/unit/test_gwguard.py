@@ -18,7 +18,7 @@ from tests.corekit import NFT_LOAD
 # таблицы шлюза читает core (`fw.gw_*`): ответы ядра — у подставного хоста core
 GUARD_LIST = ("nft", "-j", "list", "table", "inet", "awg_gw_guard")
 FWD_LIST = ("nft", "-j", "list", "chain", "ip", "filter", "FORWARD")
-IPT_FWD = ("iptables", "-w", "-S", "FORWARD")
+IPT_FWD = ("iptables", "-w", "2", "-S", "FORWARD")
 FW_ENV = "/etc/awg-gw/firewall.env"
 
 
@@ -304,8 +304,18 @@ def test_forward_accepts_without_iptables_is_empty(core_inproc):
     assert gwguard.forward_accepts() == {"i:awglink"}, "подмена не дошла до core"
     core_inproc.host.on(IPT_FWD, ApiError("unavailable", {"cmd": "iptables"}))
     assert gwguard.forward_accepts() == set()
+
+
+def test_forward_accepts_that_could_not_be_read_are_unknown_not_empty(core_inproc):
+    """Цепочка FORWARD не прочиталась (iptables завис, замок xtables занят) —
+    None, а не пустой набор: пустой при чужом DROP — красная проверка «транзит
+    перекрыт», которой нет."""
+    core_inproc.host.on(IPT_FWD, Done(0, "-P FORWARD DROP\n-A FORWARD -i awglink -j ACCEPT\n", ""))
+    assert gwguard.forward_accepts() == {"i:awglink"}, "подмена не дошла до core"
     core_inproc.host.on(IPT_FWD, ApiError("failed", {"cmd": "iptables", "why": "timeout", "tail": ""}))
-    assert gwguard.forward_accepts() == set()
+    assert gwguard.forward_accepts() is None, "срок iptables прочитан как «разрешений нет»"
+    core_inproc.host.on(IPT_FWD, Done(4, "", "Another app is currently holding the xtables lock."))
+    assert gwguard.forward_accepts() is None, "занятый замок xtables прочитан как «разрешений нет»"
 
 
 @pytest.mark.parametrize("exc,msg", [

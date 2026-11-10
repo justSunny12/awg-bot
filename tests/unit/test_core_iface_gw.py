@@ -503,3 +503,19 @@ def test_the_guest_instance_never_reaches_core(gw, monkeypatch):
     assert gwguard.avahi_browse_available() is False and gwguard.avahi_browse() is None
     assert gwguard.avahi_active() is None and gwguard.dnsmasq_active() is None
     assert asked == [] and gw.calls == [] and gw.host.events == [], ("гость дошёл до core", asked, gw.calls)
+
+
+def test_handshake_with_both_its_programs_fits_in_its_time_class(env):
+    """Интерфейса нет — две программы по сроку чтения (рукопожатие и `ip link`):
+    в класс «чтение» (5 с) они не укладываются, класс операции — «применение».
+    Иначе медленный хост давал бы отказ по сроку вызова вместо «интерфейса нет»."""
+    from awgbot.common import timeouts
+    from awgbot.proto.ops import time_ms
+    env.host.on(_hs("awg9"), Done(1, "", "Unable to access interface: No such device"))
+    env.host.on(_link("awg9"), Done(1, "", 'Device "awg9" does not exist.'))
+    env.stub.handshake("awg9")
+    spent = sum(e.timeout for e in env.host.events if e.kind == "run")
+    ceiling = time_ms(ops_of(iface_api.Api, "iface")["handshake"])
+    assert ceiling == timeouts.CLASS_MS["apply"], ceiling
+    assert spent > timeouts.CLASS_MS["read"] / 1000, "две программы укладываются в чтение — проверка ни о чём"
+    assert spent < ceiling / 1000, f"сроки программ {spent} с — не меньше потолка операции"

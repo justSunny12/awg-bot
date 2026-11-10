@@ -189,18 +189,25 @@ class FirewallMixin:
         from awgbot.domain import fwtrial
         from awgbot.domain.notices import firewall as notes
         from awgbot.infra import nftguard
-        cur = fwtrial.current(self.db)
-        if not trial_id or cur is None or int(cur.get("id") or 0) != int(trial_id):
+        def not_mine() -> dict:
             done = fwtrial.last(self.db) if trial_id else None
             mine = done if done is not None and int(done.get("id") or 0) == int(trial_id) else None
             return {"confirmed": False, "loud": False, "toast": notes.confirm_toast(fwtrial.NONE),
                     "text": notes.trial_outcome(str(mine.get("outcome") or fwtrial.NONE), mine) if mine else ""}
+
+        cur = fwtrial.current(self.db)
+        if not trial_id or cur is None or int(cur.get("id") or 0) != int(trial_id):
+            return not_mine()
         try:
             with self._own_settings_change():
+                # номер — и в само подтверждение: проверка могла смениться, пока ждали замок
                 outcome, rec = fwtrial.confirm(self.db, self.db.admin_device_addresses(config.ADMIN_ID),
-                                               self.gateway_transit_links(), self.gwcfg_channel_ports()[1:])
+                                               self.gateway_transit_links(), self.gwcfg_channel_ports()[1:],
+                                               trial_id=int(trial_id))
         except nftguard.GuardError as e:
             raise ServiceError(str(e))               # проверка идёт дальше: подтверждение можно повторить
+        if outcome == fwtrial.NONE:
+            return not_mine()
         if outcome == fwtrial.CONFIRMED:
             self._smb_tunnel_follow()
         return {"confirmed": outcome == fwtrial.CONFIRMED, "loud": True, "toast": notes.confirm_toast(outcome),

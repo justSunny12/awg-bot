@@ -66,15 +66,19 @@ class LinkMixin:
                                   "" if not missing_chains else
                                   "нет: " + ", ".join(missing_chains)))
             pol = gwguard.iptables_forward_policy()
-            ok_fwd = pol in (None, "accept")
+            ok_fwd = pol == "accept"
             if not ok_fwd:
                 # чужая политика DROP; раздел 3a скрипта открывает транзит своим
                 # интерфейсам в той же цепочке. Есть наши ACCEPT для линка —
                 # транзит идёт, и красная проверка была бы ложной тревогой.
                 acc = gwguard.forward_accepts()
-                ok_fwd = {f"i:{config.GW_LINK_IF}", f"o:{config.GW_LINK_IF}"} <= acc
+                # политика и разрешения — один ответ core: не прочитался (None) — вердикта нет, какой бы
+                # ни вышла политика («цепочки нет» при отказе — не факт); красная или зелёная проверка
+                # без факта — ложный ответ. Цепочки нет (pol None при прочитанном ответе) — мешать нечему
+                ok_fwd = None if acc is None else (pol is None or {f"i:{config.GW_LINK_IF}", f"o:{config.GW_LINK_IF}"} <= acc)
             checks.append(GwCheck(gc.CHECK_FORWARD_POLICY, ok_fwd,
                                   "" if ok_fwd else
+                                  "не проверено: цепочка FORWARD не прочиталась" if ok_fwd is None else
                                   f"ip filter FORWARD: {pol} — drop чужой таблицы "
                                   "перекрывает транзит пользователей"))
         # Включённость юнита меняется только руками — статический ярус (45
@@ -217,8 +221,13 @@ class LinkMixin:
             return c[1]
         from awgbot.infra import gwguard
         # как код 0 у `systemctl is-enabled`: включён, в том числе статически или через другой юнит
-        enabled = gwguard.unit_state().get("UnitFileState") in ("enabled", "enabled-runtime", "static",
-                                                                 "indirect", "generated", "transient", "alias")
+        state = gwguard.unit_state()
+        if not state:
+            # core или systemctl не ответили: красную проверку на 45 минут в кэш не кладём —
+            # отвечаем прежним, без прежнего — «включён» (тревога без факта хуже)
+            return c[1] if c else True
+        enabled = state.get("UnitFileState") in ("enabled", "enabled-runtime", "static",
+                                                 "indirect", "generated", "transient", "alias")
         self.__dict__["_unit_enabled_cache"] = (time.monotonic(), enabled)
         return enabled
 

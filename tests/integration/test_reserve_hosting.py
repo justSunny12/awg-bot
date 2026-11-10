@@ -617,6 +617,23 @@ def test_a_failed_guest_restart_ends_the_hosting_and_does_not_mark_the_replica_a
     assert "replica_at" not in host.svc.rsv_get("rsv_in")
 
 
+def test_a_guest_that_did_not_stop_gets_no_replica_and_the_hosting_ends(host, monkeypatch):
+    """Гость не остановился (core занят, systemctl отказал) — реплику не
+    пишем: живой гость своим снимком раз в 30 с перезаписал бы финальную
+    реплику основы старым состоянием, и пользователи после переезда увидели бы
+    базу на полминуты-минуту старше. Срыв приёма с причиной, отметки «ставь
+    вебхук» нет, гость не запускался."""
+    _taking(host)
+    monkeypatch.setattr(rsvzone, "guest_stop", lambda: (False, "служба хоста занята"))
+    acts = host.svc.reserve_released_store(b"DUMMY-replica")
+    assert not host.zone.rep.exists(), "реплика записана при живом госте"
+    assert not host.zone.take.exists(), "отметка «ставь вебхук» поставлена при живом госте"
+    assert ["systemctl", "start", rsvzone.GUEST_UNIT] not in host.spawn.runs, host.spawn.runs
+    down = [a[2]["reason"] for a in acts if a[:2] == ("send", "down")]
+    assert down and "гость не остановлен: служба хоста занята" in down[0], acts
+    assert host.svc.reserve_in() == "idle" and "replica_at" not in host.svc.rsv_get("rsv_in")
+
+
 def test_tg_taken_from_the_guest_starts_serving_and_notifies_once(host):
     svc = host.svc
     _taking(host)

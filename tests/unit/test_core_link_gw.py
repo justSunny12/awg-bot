@@ -339,7 +339,7 @@ def test_the_outcome_is_the_last_link_line_and_a_nonzero_code_is_not_a_failure_o
 
 def test_a_long_output_is_cut_to_its_tail(tmp_path):
     g = _Gw(tmp_path)
-    g.answer = lambda run: (0, "x" * 5000 + "\nlink: syncconf\n")
+    g.answer = lambda run: (0, "x. " * 1667 + "\nlink: syncconf\n")   # не похоже на ключ: вывод чистят от ключей
     got = g.gw.link_apply(_conf(LINK), (), ())
     assert len(got.out) == 4000 and got.out.endswith("link: syncconf") and got.how == "syncconf"
 
@@ -954,3 +954,25 @@ def test_the_guest_instance_never_reaches_core(gw, monkeypatch, tmp_path):
     with pytest.raises(gwguard.GwGuardError, match="гостевой"):
         gwguard.uplink_begin(str(p), "awg0", {}, 0)
     assert asked == [] and gw.calls == [] and gw.runs == [], "гость дошёл до core"
+
+
+# ── вывод скрипта — без ключей ───────────────────────────────────────────────
+# `awg` при ошибке формата печатает строку конфига как есть — с закрытым ключом
+# или PSK линка. Вывод скрипта уходит агенту, в его журнал и в отказ серверу:
+# ключ линка в журнале шлюза — чужой с доступом к журналу поднимает линк вместо шлюза.
+SECRET = "B" * 43 + "="
+
+
+@pytest.mark.parametrize("code", [0, 1], ids=["ok", "refused"])
+def test_a_key_printed_by_the_script_does_not_leave_core(tmp_path, code):
+    g = _Gw(tmp_path)
+    g.answer = lambda run: (code, f"Line unrecognized: `PrivateKey={SECRET}'\n"
+                                  f"Configuration parsing error\nlink: syncconf\n" if code == 0 else
+                                  f"Line unrecognized: `PresharedKey={SECRET}'\nОШИБКА: конфиг линка не установлен\n")
+    got = g.gw.link_apply(_conf(LINK), (), ())
+    assert SECRET not in got.out and SECRET[:42] not in got.out, f"ключ ушёл агенту: {got.out!r}"
+    assert "<key>" in got.out, got.out
+    if code == 0:
+        assert got.ok is True and got.how == "syncconf", got
+    else:
+        assert got.ok is False and got.out.endswith("ОШИБКА: конфиг линка не установлен"), got

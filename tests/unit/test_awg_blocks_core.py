@@ -124,11 +124,13 @@ def test_unblock_of_a_legacy_address_before_core_adopted_it_frees_the_address(co
     не сделав (`было == стало == пусто`), — адрес оставался закрытым правилом,
     а потом его принимали в набор. Теперь команда идёт: core принимает прежние
     правила (`stale`), второй круг снимает адрес из принятого списка, и прежнее
-    правило уходит уборкой; чужие прежние адреса остаются заблокированными."""
+    правило уходит уборкой ближайшего такта core (команда уборку не ведёт);
+    чужие прежние адреса остаются заблокированными."""
     core_inproc.kernel.forward = [legacy_rule("10.8.0.9"), legacy_rule("10.8.0.5")]
     awg.unblock_ip("10.8.0.9")
     assert _image() == (2, ("10.8.0.5",)), _image()
     assert core_inproc.kernel.set == ["10.8.0.5"], core_inproc.kernel.set
+    core_inproc.core.check()
     assert core_inproc.kernel.forward == [], f"прежнее правило осталось держать адрес: {core_inproc.kernel.forward}"
     assert awg.is_blocked("10.8.0.9") is False and awg.is_blocked("10.8.0.5") is True
 
@@ -167,6 +169,7 @@ def test_first_block_after_update_keeps_every_legacy_address(core_inproc):
     assert core_inproc.calls == ["fw.drop_get", "fw.drop_put", "fw.drop_get", "fw.drop_put"], core_inproc.calls
     assert _image() == (2, ("10.8.0.5", "10.8.0.6", "10.8.0.9")), _image()
     assert core_inproc.kernel.set == ["10.8.0.5", "10.8.0.6", "10.8.0.9"], core_inproc.kernel.set
+    core_inproc.core.check()                                 # уборку ведёт такт core, не команда
     assert core_inproc.kernel.forward == [], "прежние правила не сняты"
 
 

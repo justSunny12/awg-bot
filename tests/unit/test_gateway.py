@@ -174,7 +174,7 @@ def _guard_json(sets: dict, chains=None, masq=("end0", "awg0")):
 
 GUARD_LIST = ("nft", "-j", "list", "table", "inet", "awg_gw_guard")
 FWD_LIST = ("nft", "-j", "list", "chain", "ip", "filter", "FORWARD")
-IPT_FWD = ("iptables", "-w", "-S", "FORWARD")
+IPT_FWD = ("iptables", "-w", "2", "-S", "FORWARD")
 
 
 def _guard_run(core, sets, chains=None, fwd_policy="accept", masq=("end0", "awg0"), iptables_s=""):
@@ -772,3 +772,98 @@ def test_module_label_is_the_built_tag_not_the_modinfo_version(svc, monkeypatch)
     assert svc.module_label("3.1.20260812") == "v3.1.20260812", "собирали не мы — тег манифеста"
     monkeypatch.setattr(awglock, "module_tag", lambda: "")
     assert svc.module_label("3.1.20260812") == "3.1.20260812"
+
+
+# ── «не узнать» — не красная проверка ────────────────────────────────────────
+# Проверка без факта — ложная тревога в панели шлюза: человек идёт чинить то,
+# что в порядке (сносить чужой файервол, включать включённый юнит).
+@pytest.mark.parametrize("answer", [
+    "timeout", "lock",
+])
+def test_an_unread_forward_chain_is_not_checked_rather_than_red(svc, monkeypatch, core_inproc, answer):
+    import subprocess as sp
+    from awgbot.core.os.host import Done
+    from awgbot.proto.errors import ApiError
+    monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
+    monkeypatch.setattr(config, "GW_LINK_IF", "awglink")
+    run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy="drop")
+    core_inproc.host.on(IPT_FWD, ApiError("failed", {"cmd": "iptables", "why": "timeout", "tail": ""})
+                        if answer == "timeout" else Done(4, "", "Another app is currently holding the xtables lock."))
+    monkeypatch.setattr(gw.base, "_run", run)
+    monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
+    monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
+    c = {c.name: c for c in svc.plumbing_checks()}[gc.CHECK_FORWARD_POLICY]
+    assert c.ok is None, f"цепочка не прочиталась, а вердикт есть: {c}"
+    assert c.detail == "не проверено: цепочка FORWARD не прочиталась", c.detail
+
+
+def _unit_host(svc, monkeypatch, core_inproc, answers):
+    """Проверки обвязки с ответами `systemctl show` юнита по очереди (последний — дальше)."""
+    import subprocess as sp
+    from awgbot.core.os.host import Done
+    from awgbot.infra import gwguard
+    monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
+    base = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
+    seen = []
+
+    def show(argv, stdin):
+        seen.append(1)
+        return Done(0, answers[min(len(seen), len(answers)) - 1], "")
+    core_inproc.host.on(("systemctl", "show", config.GW_UNIT), show)
+    monkeypatch.setattr(gw.base, "_run", base)
+    monkeypatch.setattr(sp, "run", lambda argv, **kw: base(argv))
+    monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
+    monkeypatch.setattr(gwguard, "uplink_interface", lambda: "")
+    return seen
+
+
+SILENT = "ActiveState=\nUnitFileState=\nResult=\n"
+
+
+def test_a_silent_unit_state_is_not_an_autostart_alarm_and_is_not_cached(svc, monkeypatch, core_inproc):
+    """systemctl промолчал — проверка автозапуска не краснеет и молчание не
+    ложится в кэш на 45 минут: следующий вызов спрашивает снова и видит факт."""
+    seen = _unit_host(svc, monkeypatch, core_inproc,
+                      [SILENT, "ActiveState=active\nUnitFileState=disabled\nResult=success\n"])
+    checks = {c.name: c for c in svc.plumbing_checks()}
+    assert checks[gc.CHECK_UNIT].ok is True, f"тревога без факта: {checks[gc.CHECK_UNIT]}"
+    checks = {c.name: c for c in svc.plumbing_checks()}
+    assert len(seen) == 2, "молчание systemctl закэшировано"
+    assert checks[gc.CHECK_UNIT].ok is False and "не включён" in checks[gc.CHECK_UNIT].detail, checks[gc.CHECK_UNIT]
+
+
+def test_a_silent_unit_state_after_the_cache_expired_keeps_the_previous_verdict(svc, monkeypatch, core_inproc):
+    """Кэш истёк, а systemctl промолчал — ответ прежний (здесь «выключен»), а
+    не «включён» по умолчанию: знание не теряется из-за одного молчания."""
+    import time as _time
+    seen = _unit_host(svc, monkeypatch, core_inproc,
+                      ["ActiveState=active\nUnitFileState=disabled\nResult=success\n", SILENT])
+    assert {c.name: c for c in svc.plumbing_checks()}[gc.CHECK_UNIT].ok is False
+    real = _time.monotonic
+    monkeypatch.setattr(_time, "monotonic", lambda: real() + svc._STATIC_TTL + 60)
+    assert {c.name: c for c in svc.plumbing_checks()}[gc.CHECK_UNIT].ok is False, "прежний вердикт потерян"
+    assert len(seen) == 2, "после истечения кэша юнит не спросили"
+
+
+def test_a_drop_policy_with_unread_accepts_is_not_checked(svc, monkeypatch, core_inproc):
+    """Политика прочиталась (drop), а разрешения — нет: вердикта нет, слово
+    «не проверено», не «перекрывает транзит»."""
+    from awgbot.infra import gwguard
+    monkeypatch.setattr(gwguard, "iptables_forward_policy", lambda: "drop")
+    monkeypatch.setattr(gwguard, "forward_accepts", lambda: None)
+    c = _forward(svc, monkeypatch, core_inproc, "")
+    assert c.ok is None and c.detail == "не проверено: цепочка FORWARD не прочиталась", c
+
+
+@pytest.mark.parametrize("accepts, want", [(set(), True), (None, None)], ids=["read", "unread"])
+def test_no_policy_word_is_green_only_when_the_chain_was_read(svc, monkeypatch, core_inproc, accepts, want):
+    """Политики нет: цепочки FORWARD нет (ответ прочитан) — проверять нечего,
+    зелёная; ответа нет вовсе — «не проверено», а не зелёная: «цепочки нет» и
+    «не прочиталось» — разные вещи."""
+    from awgbot.infra import gwguard
+    monkeypatch.setattr(gwguard, "iptables_forward_policy", lambda: None)
+    monkeypatch.setattr(gwguard, "forward_accepts", lambda: accepts)
+    c = _forward(svc, monkeypatch, core_inproc, "")
+    assert c.ok is want, c
+    if want is None:
+        assert c.detail == "не проверено: цепочка FORWARD не прочиталась", c.detail

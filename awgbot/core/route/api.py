@@ -109,7 +109,7 @@ class Api(Protocol):
              timeout: Annotated[int, Min(1), Max(PROBE_TIMEOUT_MAX)]) -> int | None:
         """Пинг адреса (шлюз в линке): медиана RTT в миллисекундах; не отвечает — None."""
 
-    @read
+    @read(time="apply")              # до десятка программ по сроку чтения
     def facts(self, link: IfName | None, subnets: Annotated[tuple[Net4, ...], Max(SUBNETS)]) -> Facts:
         """Обвязка транзита со слов хоста: `ip`, резолвер и его сборка, юнит
         резолвера, интерфейс линка, маршруты подсетей пользователей. Выводы —
@@ -131,7 +131,7 @@ class Api(Protocol):
         ядра — то, что генератор обвязки шлюза кладёт в набор `lan4`); без
         повторов, только IPv4 с длиной префикса. Интерфейса нет — пусто."""
 
-    @read
+    @read(time="apply")              # две программы по сроку чтения
     def gw_policy(self, table: Table, mark: Mark, uplink: IfName) -> GwPolicy:
         """Политика шлюза «метка → аплинк» со слов ядра: стоит ли правило по
         метке `mark` в таблицу `table` (маска метки любая: правило ставит

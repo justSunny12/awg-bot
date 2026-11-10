@@ -349,3 +349,18 @@ def test_the_facade_without_an_uplink_or_core_answers_nothing_quietly(gw):
     assert gwguard.uplink_policy("awg0") == {"rule": False, "route": False}
     assert gwguard.uplink_policy_ensure("awg0") == [], "политику не прочитать — ничего не ставить вслепую"
     assert not [c for c in gw.host.commands() if c[:3] == ("ip", "rule", "add")]
+
+
+def test_the_policy_read_with_both_its_programs_fits_in_its_time_class(env):
+    """`gw_policy` — две программы по сроку чтения (правила и маршрут таблицы):
+    класс операции — «применение», иначе срок вызова обрывал бы ответ ядра."""
+    from awgbot.common import timeouts
+    from awgbot.proto.ops import time_ms
+    env.kernel.ip_rules = [dict(GEN_RULE)]
+    env.kernel.ip_routes[TABLE] = [{"dst": "default", "dev": "awg0", "flags": []}]
+    env.stub.gw_policy(TABLE, MARK, "awg0")
+    spent = sum(e.timeout for e in env.host.events if e.kind == "run")
+    ceiling = time_ms(ops_of(route_api.Api, "route")["gw_policy"])
+    assert ceiling == timeouts.CLASS_MS["apply"], ceiling
+    assert spent > timeouts.CLASS_MS["read"] / 1000, "программы укладываются в чтение — проверка ни о чём"
+    assert spent < ceiling / 1000, f"сроки программ {spent} с — не меньше потолка операции"

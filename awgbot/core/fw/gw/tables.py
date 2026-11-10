@@ -181,14 +181,21 @@ class GwTables:
                 break
         accepts: list[str] = []
         try:
-            done = self._host.run(["iptables", "-w", "-S", "FORWARD"], timeout=READ_S, ok=range(256))
+            # `-w 2`: замок xtables ждём меньше срока программы — иначе «занят» приходил бы снятием по сроку
+            done = self._host.run(["iptables", "-w", "2", "-S", "FORWARD"], timeout=READ_S, ok=range(256))
             if done.code == 0:
                 for line in done.out.splitlines():
                     m = _ACCEPT.match(line.strip())
                     if m:
                         accepts.append(f"{m.group(1)}:{m.group(2)}")
-        except ApiError:
-            pass                                          # нет iptables — нет и прежних разрешений
+            elif "xtables lock" in done.err:
+                # не прочиталось — не «наших разрешений нет». Только по слову о замке: код 4 бывает и у
+                # отказа по существу (таблица не того вида) — тот остался бы «не проверено» навсегда
+                raise ApiError("busy", {"why": "xtables"})
+        except ApiError as e:
+            if e.name != "unavailable":
+                raise                                     # срок, замок — «не узнать»: красной проверки по ним не будет
+            # нет iptables — нет и прежних разрешений
         return Forward(policy, tuple(sorted(set(accepts))))
 
     # ── наборы с динамикой ───────────────────────────────────────────────────

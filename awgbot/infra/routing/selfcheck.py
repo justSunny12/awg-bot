@@ -118,11 +118,12 @@ def _check_subnet_plumbing(subnet: str, iface: str, route) -> None:
     # правила iptables прежней схемы генератор обвязки снимает. Спрашиваем не
     # «есть ли конкретное правило», а «выйдет ли трафик наружу».
     from awgbot.infra import nftguard
-    nat_ok = False
+    if config.GUEST:
+        return                                              # в зоне NAT держит хост резерва, не таблица гостя
     try:
         nat_ok = nftguard.nat_covers(subnet)
-    except Exception as e:                                  # noqa: BLE001
-        log.debug("nat_covers(%s): %s", subnet, e)
+    except nftguard.GuardError as e:
+        raise RoutingError(f"проверка не удалась: {e}") from None   # не узнать — не «MASQUERADE нет»
     if not nat_ok:
         raise RoutingUnavailable(
             f"на хосте нет MASQUERADE для {subnet} — трафик включённых устройств "

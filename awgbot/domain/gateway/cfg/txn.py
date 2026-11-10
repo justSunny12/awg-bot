@@ -71,7 +71,9 @@ class CfgTxnMixin:
                 try:
                     before_unit = gwguard.unit_set_env(env_changes)
                 except (OSError, gwguard.GwGuardError) as e:
-                    return {"ok": False, "changed": changed, "error": f"обвязка не переписана ({e})", "retry": False, "how": ""}
+                    # занята или core не запущен — ничего не тронуто: документ придёт снова
+                    return {"ok": False, "changed": changed, "error": f"обвязка не переписана ({e})",
+                            "retry": bool(getattr(e, "later", False)), "how": ""}
             how = "unchanged"
             prev_saved = False
             iface_nets = self._cfg_iface_nets()
@@ -94,8 +96,10 @@ class CfgTxnMixin:
                 if not ok:
                     log.warning("gateway: конфиг линка с сервера не применился: %s", out[-300:])
                     self._cfg_rollback(before_unit, prev_saved, iface_nets)
+                    # обвязка занята чужим прогоном (core не дождался замка) — ничего не тронуто: документ
+                    # придёт снова; прежде скрипт сам ждал соседа до пяти минут
                     return {"ok": False, "changed": changed, "error": "конфиг линка: " + (out.splitlines()[-1] if out else "скрипт отказал"),
-                            "retry": False, "how": ""}
+                            "retry": "обвязка занята" in out, "how": ""}
                 if how == "restarted":
                     # проба — сразу после перезапуска линка, до ожидания юнита: конфиг линка —
                     # не юнит, и его откат не «рестарт поверх идущего задания»
@@ -138,17 +142,25 @@ class CfgTxnMixin:
         прежний конфиг линка с окружением юнита — оно обязано быть прежним),
         затем прежний конфиг линка, затем реассерт."""
         from awgbot.infra import gwguard
-        try:
-            if before_unit is not None:
+        # каждый шаг — сам по себе: отказ первого (core занят) не должен оставить линк на новом,
+        # не поднявшемся конфиге
+        if before_unit is not None:
+            try:
                 gwguard.unit_restore(before_unit)
-            if link_prev:
+            except (OSError, gwguard.GwGuardError) as e:
+                log.warning("gateway: откат конфигурации: строки юнита не возвращены: %s", e)
+        if link_prev:
+            try:
                 ok, out = gwguard.link_apply(self.cfg_link_prev_path(), iface_nets=iface_nets)
                 if not ok:
                     log.warning("gateway: прежний конфиг линка не вернулся: %s", out[-200:])
-            if before_unit is not None or link_prev:
+            except (OSError, gwguard.GwGuardError) as e:
+                log.warning("gateway: откат конфигурации: прежний конфиг линка не возвращён: %s", e)
+        if before_unit is not None or link_prev:
+            try:
                 gwguard.reassert()
-        except (OSError, gwguard.GwGuardError) as e:
-            log.warning("gateway: откат конфигурации не удался: %s", e)
+            except (OSError, gwguard.GwGuardError) as e:
+                log.warning("gateway: откат конфигурации: обвязка не перевыставлена: %s", e)
         self._cfg_tidy()
 
     def _cfg_tidy(self) -> None:

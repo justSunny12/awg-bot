@@ -88,17 +88,19 @@ class Drop:
         self._host: Final = host
         self._desired: Final = desired
         self._swept = False                      # прежние правила iptables в этой жизни процесса уже сняты
+        self._standing = False                   # набор в ядре стоит: поставлен этим процессом или сверен тактом
         self._adopted = False                    # прежние правила приняты исходным списком (или принимать нечего)
         self._adopt_failed = 0                   # отказов чтения прежних правил подряд
         self._guard: Final = threading.Lock()
+        self._sweeping: Final = threading.Lock()  # уборка прежних правил — свой замок: команды её не ждут
 
     # ── команды ──────────────────────────────────────────────────────────────
     def put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
         body = canonical(addrs)
         self._adopt()
-        out = self._desired.put(RESOURCE, body, gen, lambda _held: self._apply(body))
-        self._sweep()
-        return out
+        # уборка прежних правил iptables — не здесь: на хосте с сотнями блокировок это минуты,
+        # а у команды класс «применение»; её ведут `settle` и такт
+        return self._desired.put(RESOURCE, body, gen, lambda _held: self._apply(body))
 
     def get(self) -> DropImage:
         held = self._desired.get(RESOURCE)
@@ -147,10 +149,13 @@ class Drop:
             if list(self.live()) != want:
                 log.warning("блокировки в ядре разошлись с принятыми — возвращаю")
                 self._apply(want)
+            self._standing = True                # сверено или возвращено; отказ выше сюда не доходит
+        self._sweep()                            # не доделана на старте (замок xtables был занят) — добираем
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _apply(self, addrs: Sequence[str]) -> None:
         self._host.run(["nft", "-f", "-"], timeout=APPLY_S, stdin=render(addrs).encode("ascii"))
+        self._standing = True
 
     def _legacy(self) -> list[str]:
         """Адреса прежних правил iptables. Нет iptables на хосте — нет и правил."""
@@ -168,6 +173,8 @@ class Drop:
         Раз за жизнь процесса; не прочитались правила — отказ, и следующая
         команда или такт пробуют снова: без исходного списка команды не идут.
         `ADOPT_TRIES` отказов подряд — принимать нечего."""
+        if self._adopted:                        # до замка: принятое давно принято — команда никого не ждёт
+            return
         with self._guard:
             if self._adopted:
                 return
@@ -190,8 +197,13 @@ class Drop:
 
     def _sweep(self) -> None:
         """Снять прежние правила iptables — раз за жизнь процесса и только после
-        того, как набор встал. Нет iptables на хосте — снимать нечего."""
-        with self._guard:
+        того, как набор встал (`_standing`: старт мог его не поставить — тогда
+        прежние правила единственное, что держит блокировки). Нет iptables на
+        хосте — снимать нечего. Под своим замком и без ожидания: уборка уже идёт
+        (старт) — такт её не дублирует."""
+        if self._swept or not self._standing or not self._sweeping.acquire(blocking=False):
+            return
+        try:
             if self._swept:
                 return
             try:
@@ -205,8 +217,10 @@ class Drop:
             except ApiError as e:
                 if e.name != "unavailable":
                     log.warning("прежние правила блокировок iptables не сняты: %s %r", e.name, e.data)
-                    return                       # попробуем после следующей команды
+                    return                       # попробуем следующим тактом
             self._swept = True
+        finally:
+            self._sweeping.release()
 
 
 def _is_addr(text: str) -> bool:

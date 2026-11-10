@@ -131,13 +131,14 @@ def lan_table_info() -> Optional[dict]:
             "lan_pkts": int(t.lan_pkts), "dns_pkts": int(t.dns_pkts)}
 
 
-def forward_accepts() -> set[str]:
+def forward_accepts() -> set[str] | None:
     """Интерфейсы, для которых в чужой ip filter FORWARD стоят наши ACCEPT
     (раздел 3a скрипта обвязки: с меткой `-m comment --comment awg-bot`, у
-    прежних выпусков — без неё). Пусто — не прочиталось или ничего нет."""
+    прежних выпусков — без неё). Пусто — ничего нет; None — не прочиталось
+    (core или iptables не ответили): «не узнать» — не «разрешений нет»."""
     if config.GUEST:
         return set()
     try:
         return set(_core("цепочка FORWARD", lambda: _fw().gw_forward()).accepts)
     except pkg.GwGuardError:
-        return set()
+        return None

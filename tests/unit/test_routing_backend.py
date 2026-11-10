@@ -676,3 +676,74 @@ def test_guest_domain_lists_pass_the_guest_writer_for_real(zone, monkeypatch, tm
     assert path.read_text(encoding="utf-8") == _lists_text(LISTS)
     assert [s[0] for s in seen] == ["dnsmasq", "restart"], seen
     assert routing.put_domain_lists(LISTS) is False and len(seen) == 2, seen
+
+
+# ── «не узнать» против «нет» ─────────────────────────────────────────────────
+# Перегрузка core (`busy`), срок вызова или программы — то же «не узнать», что
+# и недоступность: зонд РФ-доступа не вправе читать их как молчание шлюза. Иначе
+# минута перегрузки core засчитывалась бы в счёт к переключению на резервный
+# слот, и человек получал бы переключение, которого шлюз не заслужил.
+@pytest.mark.parametrize("refusal", [
+    RemoteError("busy", {"why": "pool"}, via="core"),
+    RemoteError("timeout", {}, via="core"),
+    RemoteError("failed", {"cmd": "nft", "why": "timeout", "tail": ""}, via="core"),
+], ids=["busy", "timeout", "program-timeout"])
+def test_an_overloaded_or_late_core_is_routing_unavailable_not_an_error(core, monkeypatch, refusal):
+    monkeypatch.setattr(core, "call", lambda *a, **k: (_ for _ in ()).throw(refusal))
+    with pytest.raises(routing.RoutingUnavailable) as ei:
+        routing.ensure_set("vpn_base", LEARNED)
+    assert "core отказал" in str(ei.value) and refusal.name in str(ei.value), str(ei.value)
+
+
+def test_a_program_failing_for_another_reason_stays_a_routing_error(core, monkeypatch):
+    """`failed` не по сроку — настоящий отказ операции, его прятать как «не
+    узнать» нельзя: сверка обязана его показать."""
+    monkeypatch.setattr(core, "call", lambda *a, **k: (_ for _ in ()).throw(
+        RemoteError("failed", {"cmd": "nft", "code": 1, "tail": "Error: syntax"}, via="core")))
+    with pytest.raises(routing.RoutingError) as ei:
+        routing.ensure_set("vpn_base", LEARNED)
+    assert not isinstance(ei.value, routing.RoutingUnavailable), "отказ ядра спрятан как «не узнать»"
+
+
+# ── самопроверка: маскарад ───────────────────────────────────────────────────
+def _route(iface):
+    import types
+    return types.SimpleNamespace(present=True, dev=iface, text=f"10.8.1.0/24 dev {iface}")
+
+
+def test_a_core_refusing_the_nat_question_is_a_failed_check_not_a_missing_masquerade(core, monkeypatch):
+    """Core не ответил о маскараде — самопроверка говорит «проверка не
+    удалась», а не «на хосте нет MASQUERADE»: ложная причина отправила бы
+    администратора чинить файервол, который в порядке."""
+    from awgbot.infra import nftguard
+    from awgbot.infra.routing import selfcheck
+
+    def refused(subnet):
+        raise nftguard.GuardError("состояние файервола: служба хоста не отвечает")
+
+    monkeypatch.setattr(nftguard, "nat_covers", refused)
+    with pytest.raises(routing.RoutingError) as ei:
+        selfcheck._check_subnet_plumbing(NET, "awg0", _route("awg0"))
+    assert not isinstance(ei.value, routing.RoutingUnavailable), "«не узнать» выдано за неработоспособность"
+    text = str(ei.value)
+    assert text.startswith("проверка не удалась") and "служба хоста не отвечает" in text, text
+    assert "MASQUERADE" not in text, text
+
+
+def test_a_host_without_the_masquerade_is_still_named(core, monkeypatch):
+    from awgbot.infra import nftguard
+    from awgbot.infra.routing import selfcheck
+    monkeypatch.setattr(nftguard, "nat_covers", lambda subnet: False)
+    with pytest.raises(routing.RoutingUnavailable, match="нет MASQUERADE для 10.8.1.0/24"):
+        selfcheck._check_subnet_plumbing(NET, "awg0", _route("awg0"))
+
+
+def test_the_guest_does_not_ask_the_host_table_about_the_masquerade(monkeypatch):
+    """У гостя маскарад держит зона (её таблица), а не таблица файервола хоста:
+    вопрос `nat_covers` у гостя всегда «нет», и самопроверка в зоне падала бы
+    «нет MASQUERADE» — сверка транзита и такт живости слотов в зоне не шли бы."""
+    from awgbot.infra import nftguard
+    from awgbot.infra.routing import selfcheck
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(nftguard, "nat_covers", lambda subnet: pytest.fail("гость спросил маскарад у таблицы хоста"))
+    selfcheck._check_subnet_plumbing(NET, "awg0", _route("awg0"))

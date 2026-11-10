@@ -530,3 +530,92 @@ def test_the_link_conf_reaches_the_script_through_core_with_the_interface_subnet
     assert "PEER_LAN_NETS" not in env, "пустая строка юнита ушла в окружение скрипта"
     assert runs[0].argv[2] not in host.host.files, "временный файл конфига линка остался у core"
     assert host.link_applies == ["link.next"]
+
+
+# ── «повторить позже» и откат по шагам ───────────────────────────────────────
+# Занятая обвязка (идёт прогон юнита, core не дождался замка) или core, ещё не
+# запущенный после обновления, — ничего не тронуто: серверу «повтори», и
+# документ придёт снова. Отказ без повтора здесь — настройка, молча не
+# доехавшая до шлюза до следующей правки на сервере.
+def test_a_busy_unit_rewrite_asks_the_server_to_repeat(svc, host, monkeypatch):
+    def later(changes):
+        raise gwguard.GwGuardLater("обвязка занята другим прогоном (lock)")
+
+    monkeypatch.setattr(gwguard, "unit_set_env", later)
+    res = svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_KA))
+    assert res["ack"].get("retry") is True, res["ack"]
+    assert res["note"] == "", "временный отказ ушёл человеку уведомлением"
+    assert host.link_runs == [] and host.text() == UNIT_TEXT and host.restarts == 0
+    assert not svc.db.get_state(svc._CFG_GEN_KEY)
+
+
+def test_a_unit_rewrite_refused_on_the_merits_is_not_repeated(svc, host, monkeypatch):
+    def refused(changes):
+        raise gwguard.GwGuardError("значение строки юнита не по форме")
+
+    monkeypatch.setattr(gwguard, "unit_set_env", refused)
+    res = svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}))
+    assert not res["ack"].get("retry"), f"отказ по существу повторялся бы без конца: {res['ack']}"
+    assert res["ack"]["failed"]["env"].startswith("обвязка не переписана"), res["ack"]
+
+
+def test_a_busy_link_script_asks_the_server_to_repeat_and_the_unit_is_back(svc, host, monkeypatch):
+    """Скрипт обвязки не дождался замка — конфиг линка не тронут: юнит
+    возвращается к прежнему тексту, серверу — «повтори»."""
+    real = gwguard.link_apply
+
+    def busy_next(path, **kw):
+        if path.endswith("link.next"):
+            return False, "конфиг линка: обвязка занята другим прогоном (lock)"
+        return real(path, **kw)
+
+    monkeypatch.setattr(gwguard, "link_apply", busy_next)
+    res = svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_KA))
+    assert res["ack"].get("retry") is True, res["ack"]
+    assert host.text() == UNIT_TEXT, "юнит остался с новыми строками при нетронутом линке"
+    assert host.installed_link_print() == gwcfg.link_print(LINK)
+
+
+def test_a_link_script_refusing_on_the_merits_is_not_repeated(svc, host):
+    host.link_rc = 1
+    res = svc.apply_cfg(_doc(link=LINK_NEW_KA))
+    assert not res["ack"].get("retry"), res["ack"]
+    assert "link" in res["ack"]["failed"]
+
+
+def test_a_rollback_whose_unit_step_fails_still_returns_the_link_and_reasserts(svc, host, monkeypatch):
+    """Откат: строки юнита не вернулись (core занят) — прежний конфиг линка всё
+    равно ставится и обвязка перевыставляется. Прежде первый отказ обрывал
+    откат целиком: линк оставался на новом, не поднявшемся конфиге — РФ-доступ
+    у всех лежал до визита к шлюзу."""
+    _Clock(monkeypatch)
+    host.how = "restarted"
+    host.handshake = 0
+
+    def busy_restore(before):
+        raise gwguard.GwGuardLater("обвязка занята другим прогоном (lock)")
+
+    monkeypatch.setattr(gwguard, "unit_restore", busy_restore)
+    svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_ENDPOINT))
+    assert host.link_applies == ["link.next", "link.prev"], host.link_applies
+    assert host.installed_link_print() == gwcfg.link_print(LINK), "прежний конфиг линка не вернулся"
+    assert host.restarts == 1, "обвязку после отката не перевыставили"
+    assert not (host.etc / "link.next").exists() and not (host.etc / "link.prev").exists(), \
+        "файлы транзакции с ключом линка остались"
+
+
+def test_a_rollback_whose_link_step_raises_still_reasserts(svc, host, monkeypatch):
+    _Clock(monkeypatch)
+    host.how = "restarted"
+    host.handshake = 0
+    real = gwguard.link_apply
+
+    def prev_raises(path, **kw):
+        if path.endswith("link.prev"):
+            raise gwguard.GwGuardError("конфиг линка не по форме")
+        return real(path, **kw)
+
+    monkeypatch.setattr(gwguard, "link_apply", prev_raises)
+    svc.apply_cfg(_doc(env={"ADMIN_IPS": "10.8.1.2 10.8.1.7"}, link=LINK_NEW_ENDPOINT))
+    assert host.text() == UNIT_TEXT, "строки юнита не вернулись"
+    assert host.restarts == 1, "отказ шага линка оборвал реассерт отката"

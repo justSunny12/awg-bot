@@ -1251,3 +1251,93 @@ def test_a_normal_gateway_keeps_the_token_first(svc, host, monkeypatch):
                                                                 {"state": "same", "error": ""})[1])
     svc.apply_cfg(_doc(uplink=_value(host), token={"value": "123456789:AA" + "D" * 33}))
     assert order == [0]
+
+
+# ── итог «принято»: повтор на «позже», откат на обрыве ──────────────────────
+# Журнал транзакции к итогу «принято» уже стёрт — такт итог не дозовёт. Ответ
+# «позже» (core перегружен, вызов оборвался) без повтора оставил бы замок
+# обвязки у core до предельного срока (15 минут без прогонов юнита) и копию
+# прежнего аплинка на диске.
+def _commit_answers(monkeypatch, answers):
+    """Итог «принято» отвечает по очереди из `answers` (`None` — настоящий core);
+    откат — всегда настоящий. Возвращает журнал вызовов итога «принято»."""
+    real = gwguard.uplink_end
+    calls = []
+
+    def end(iface, commit, *a, **kw):
+        if not commit:
+            return real(iface, commit, *a, **kw)
+        calls.append(1)
+        got = answers[min(len(calls), len(answers)) - 1]
+        return real(iface, commit, *a, **kw) if got is None else got
+    monkeypatch.setattr(gwguard, "uplink_end", end)
+    monkeypatch.setattr(txnmod, "COMMIT_RETRY_S", 0.0)
+    return calls
+
+
+LATER_END = ("later", "итог аплинка: core отказал (timeout)")
+
+
+def test_a_commit_answered_later_is_repeated_until_core_takes_it(svc, host, monkeypatch):
+    _Clock(monkeypatch)
+    calls = _commit_answers(monkeypatch, [LATER_END, LATER_END, None])
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
+    ans = svc.cfg_answer("uplink", True)
+    assert ans["ok"] and svc.cfg_answer_ack(ans)["applied"] == ["uplink"], ans
+    assert len(calls) == 3, f"итог «принято» позвали {len(calls)} раз"
+    assert host.finishes == ["commit"], host.finishes
+    assert not host.before.exists(), "копия прежнего аплинка осталась"
+    assert host._lock_is_held() is False, "замок обвязки остался у core"
+
+
+def test_three_later_answers_give_up_with_a_log_line_and_the_uplink_stays_applied(svc, host, monkeypatch, caplog):
+    import logging
+    _Clock(monkeypatch)
+    calls = _commit_answers(monkeypatch, [LATER_END])
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
+    with caplog.at_level(logging.WARNING):
+        ans = svc.cfg_answer("uplink", True)
+    assert len(calls) == txnmod.COMMIT_TRIES == 3, f"повторов больше или меньше обещанного: {len(calls)}"
+    assert ans["ok"] and svc.cfg_answer_ack(ans)["applied"] == ["uplink"], "аплинк, давший хендшейк, не принят"
+    assert any("копия прежнего аплинка не убрана" in r.getMessage() for r in caplog.records), caplog.text
+    assert host.uplink.read_text(encoding="utf-8") == _installed_as(host, _moved(host)), "новый аплинк не на месте"
+
+
+@pytest.mark.parametrize("answer", [("failed", "ОШИБКА: копия не убрана"), ("ok", "uplink: committed")],
+                         ids=["failed", "ok"])
+def test_a_commit_answered_ok_or_failed_is_not_repeated(svc, host, monkeypatch, answer):
+    _Clock(monkeypatch)
+    calls = _commit_answers(monkeypatch, [answer])
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
+    ans = svc.cfg_answer("uplink", True)
+    assert len(calls) == 1, f"итог «{answer[0]}» повторили: {len(calls)}"
+    assert ans["ok"], ans
+
+
+@pytest.mark.parametrize("refusal", [("timeout", {}), ("unavailable", {"why": "io"})], ids=["timeout", "io"])
+def test_a_revert_cut_by_a_timeout_is_deferred_and_the_tick_finishes_it(svc, host, monkeypatch, refusal):
+    """Откат не уложился в срок вызова или вызов оборвался посреди: исход
+    неизвестен, но откат идемпотентен — журнал цел с отметкой `pending`, такт
+    повторяет и говорит «Отложенный откат … выполнен». Прежде такой откат читался
+    отказом по существу: журнал стирался, прежний аплинк не возвращался никогда."""
+    import types
+    from awgbot.infra.gwguard import script as gwscript
+    from awgbot.proto.errors import RemoteError
+    _Clock(monkeypatch)
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
+    host.comes_up = False
+    real_link = gwscript._link
+
+    def cut_end(*a, **kw):
+        raise RemoteError(*refusal, via="core")
+    monkeypatch.setattr(gwscript, "_link", lambda: types.SimpleNamespace(
+        gw_uplink_begin=real_link().gw_uplink_begin, gw_uplink_end=cut_end))
+    res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
+    assert res["state"] == "revert_failed" and res["back_why"].startswith("откат отложен: "), res
+    journal = json.loads((host.etc / "uplink.txn").read_text(encoding="utf-8"))
+    assert journal.get("pending") is True, journal
+    monkeypatch.setattr(gwscript, "_link", real_link)
+    fresh = GatewayServices(svc.db)
+    assert fresh.cfg_uplink_tick()["notes"] == [DEFERRED_OK]
+    assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
+    assert not (host.etc / "uplink.txn").exists()

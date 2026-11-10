@@ -480,6 +480,44 @@ def test_unit_state_keeps_the_old_shape_and_drops_empty_fields(gw):
     assert gwguard.unit_state() == {}
 
 
+def test_unit_state_with_every_field_empty_is_not_known(gw):
+    """systemctl промолчал (все три поля пусты) — состояние не узнано: пустой
+    словарь, а не «юнит есть, автозапуск выключен». Иначе панель шлюза на 45
+    минут краснела бы «автозапуск обвязки не включён» без факта."""
+    gw.host.on(SHOW, Done(0, "ActiveState=\nUnitFileState=\nResult=\n", ""))
+    assert gwguard.unit_state() == {}
+    gw.host.on(SHOW, Done(0, "ActiveState=active\nUnitFileState=\nResult=\n", ""))
+    assert gwguard.unit_state() == {"ActiveState": "active"}, "одно непустое поле — уже ответ"
+
+
+def test_unit_env_known_tells_an_empty_line_from_an_unanswered_core(gw):
+    """Значение строки юнита — как есть (без краевых пробелов), строки нет —
+    пусто; core не ответил — None: «не узнать» — не «VPN-транзит выключен» и не
+    «адресов администратора нет» (по пустому домен снимает записи SMB и
+    переподнимает линк к резерву с пустым списком)."""
+    gw.host.files[PATH] = File(UNIT_TEXT.replace('"ADMIN_IPS=10.8.1.2"', '"ADMIN_IPS= 10.8.1.2 10.8.1.3 "').encode(),
+                               0o600)
+    assert gwguard.unit_env_known("ADMIN_IPS") == "10.8.1.2 10.8.1.3"
+    assert gwguard.unit_env_known("LAN_MODE") == "1"
+    assert gwguard.unit_env_known("NOPE") == "", "нет строки — пусто, а не «не узнать»"
+    del gw.host.files[PATH]
+    assert gwguard.unit_env_known("LAN_MODE") == "", "юнита нет — строк нет (core так отвечает), это не отказ"
+
+
+@pytest.mark.parametrize("refusal", [RemoteError("unavailable", {"why": "socket"}, via="core"),
+                                     RemoteError("busy", {"why": "pool"}, via="core"),
+                                     RemoteError("timeout", {}, via="core")], ids=["down", "busy", "timeout"])
+def test_unit_env_known_of_a_core_that_did_not_answer_is_none(gw, monkeypatch, refusal):
+    import types
+
+    def env(name):
+        raise refusal
+
+    monkeypatch.setattr(coreclient, "unit", lambda: types.SimpleNamespace(env=env))
+    assert gwguard.unit_env_known("LAN_MODE") is None, "отказ core прочитан как пустое значение"
+    assert gwguard.unit_env("LAN_MODE") == "", "прежний читатель — прежний ответ"
+
+
 def test_reassert_ok(gw):
     assert gwguard.reassert() == (True, "")
     assert gw.host.commands() == [RESTART]
@@ -519,6 +557,7 @@ GUEST_CALLS = [
     ("unit_env", ("LAN_MODE",), ""),
     ("unit_admin_ips", (), []),
     ("lan_mode", (), False),
+    ("unit_env_known", ("LAN_MODE",), ""),
 ]
 
 

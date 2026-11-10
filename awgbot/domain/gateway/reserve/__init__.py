@@ -5,6 +5,8 @@ reserve — резерв серверов на стороне агента шл�
   идёт на новый адрес сам (работает и без пары);
 - `store` — раздел `reserve` документа: файл reserve.json, линк `awgrsv`
   скриптом, решение о пересылке, поле `rsv` снимка;
+- `notes` — уведомления агента о резерве с доставкой: очередь в reserve.json,
+  повтор тактом, пока верны;
 - `watch` — связь с резервом (awgrsv, проба по гостевому каналу); взгляда на
   основу здесь нет — это зонд кворума;
 - `vote` — гостевой канал: hello/pong, входящие state/ping и слова кворума;
@@ -19,6 +21,7 @@ reserve — резерв серверов на стороне агента шл�
 from __future__ import annotations
 
 from . import record, uplink
+from .notes import ReserveNotesMixin
 from .quorum import GatewayQuorumMixin
 from .store import ReserveStoreMixin
 from .tgvia import ReserveTgViaMixin
@@ -26,7 +29,7 @@ from .vote import ReserveVoteMixin
 from .watch import ReserveWatchMixin
 
 
-class GatewayReserveMixin(ReserveStoreMixin, ReserveWatchMixin, ReserveVoteMixin, GatewayQuorumMixin, ReserveTgViaMixin):
+class GatewayReserveMixin(ReserveStoreMixin, ReserveNotesMixin, ReserveWatchMixin, ReserveVoteMixin, GatewayQuorumMixin, ReserveTgViaMixin):
     """Резерв у агента шлюза — одним миксином в GatewayServices."""
 
 

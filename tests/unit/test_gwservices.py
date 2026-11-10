@@ -278,6 +278,8 @@ class _Lan:
         self.browses = 0
         monkeypatch.setattr(gwguard, "unit_env", lambda k: self.env.get(k, ""))
         monkeypatch.setattr(gwguard, "lan_mode", lambda: self.env.get("LAN_MODE") == "1")
+        # строки юнита «как узнаны»: путь «не узнать» — свой тест
+        monkeypatch.setattr(gwguard, "unit_env_known", lambda k: self.env.get(k, "").strip())
         monkeypatch.setattr(gwguard, "avahi_browse", self._browse)
 
     def _browse(self, timeout=15):
@@ -407,6 +409,8 @@ class _Peer:
         self.reassert_ok = True
         monkeypatch.setattr(gwguard, "unit_env", lambda k: self.env.get(k, ""))
         monkeypatch.setattr(gwguard, "lan_mode", lambda: self.env.get("LAN_MODE") == "1")
+        # строки юнита «как узнаны»: путь «не узнать» — свой тест
+        monkeypatch.setattr(gwguard, "unit_env_known", lambda k: self.env.get(k, "").strip())
         monkeypatch.setattr(gwguard, "LAN_SERVICES_SCRIPT", str(self.helper))
         monkeypatch.setattr(gwguard, "PEER_SERVICES_CONF", str(self.conf))
         monkeypatch.setattr(gwguard, "PEER_SERVICES_NEW", str(tmp_path / "lib" / "peer-services.conf.new"))
@@ -644,3 +648,52 @@ def test_a_broken_pending_record_is_dropped_quietly(agent, peer, raw):
     assert agent.services_retry() is None
     assert _pending(agent) == "", "битая запись осталась — разбор на каждом тике"
     assert peer.runs == [], "из битой записи что-то применили"
+
+
+# ── строки юнита не прочитались: «не узнать», а не «выключено» ───────────────
+# Core не ответил о строках юнита (перезапуск при обновлении, перегрузка) —
+# режим неизвестен. Прочитать это как «VPN-транзит выключен» значило бы
+# отказать серверу ложной причиной и стереть отложенные записи SMB соседей:
+# имя сервера в соседней сети перестало бы разрешаться до следующей доставки.
+def _unknown(peer, monkeypatch):
+    monkeypatch.setattr(gwguard, "unit_env_known", lambda k: None)
+
+
+def test_an_unread_unit_is_told_as_such_and_dnsmasq_is_untouched(agent, peer, monkeypatch):
+    peer.appear()
+    assert agent.apply_peer_services(H_NAS, [NAS])["ok"] is True
+    before = peer.conf.read_text(encoding="utf-8")
+    runs = len(peer.runs)
+    _unknown(peer, monkeypatch)
+    res = agent.apply_peer_services(H_NAS, [])
+    assert res["ok"] is False and res["error"] == "строки юнита обвязки не прочитаны — повторю", res
+    assert "выключен" not in res["error"]
+    assert peer.conf.read_text(encoding="utf-8") == before, "записи соседей сняты по непрочитанному юниту"
+    assert len(peer.runs) == runs, "помощник звался при неизвестном режиме"
+    assert agent.services_applied_hash() == H_NAS, "применённое стёрто отказом «не узнать»"
+
+
+def test_an_unread_unit_leaves_the_pending_records_for_the_next_tick(agent, peer, monkeypatch):
+    """Повтор отложенного при неизвестном режиме — ничего не делает и очередь
+    не трогает; следующим тактом, когда core ответил, записи ставятся."""
+    _throttle(agent)
+    agent.apply_peer_services(H_NAS, [NAS])
+    assert json.loads(_pending(agent))["hash"] == H_NAS
+    with monkeypatch.context() as m:
+        m.setattr(gwguard, "unit_env_known", lambda k: None)
+        assert agent.services_retry() is None
+        assert json.loads(_pending(agent)) == {"hash": H_NAS, "items": [NAS]}, "«не узнать» съело отложенное"
+        assert peer.reasserts == 0, "при неизвестном режиме перевыставили обвязку"
+    peer.appear()
+    res = agent.services_retry()
+    assert res is not None and res["ok"] is True and res["hash"] == H_NAS, res
+
+
+def test_a_transit_really_off_still_drops_the_pending(agent, peer):
+    """Режим прочитан и выключен — отложенное снимается (помощника в этом режиме
+    не будет): граница с «не узнать» в обе стороны."""
+    _throttle(agent)
+    agent.apply_peer_services(H_NAS, [NAS])
+    peer.env["LAN_MODE"] = "0"
+    assert agent.services_retry() is None
+    assert _pending(agent) == "", "отложенное осталось при выключенном транзите"

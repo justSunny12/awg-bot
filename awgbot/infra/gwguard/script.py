@@ -33,7 +33,9 @@ def _core(what: str, call: Callable[[], T]) -> T:
             text += f" — {e.data.get('want')}"
         if e.name == "unavailable" and why in ("absent", "connect", "unsent"):
             raise pkg.GwGuardLater(text) from None   # core не запущен: вызов до него не дошёл
-        raise pkg.GwGuardError(text) from None
+        err = pkg.GwGuardError(text)
+        err.code, err.why = e.name, str(why or "")
+        raise err from None
     except ValueError as e:
         raise pkg.GwGuardError(f"{what}: {e}") from None
 
@@ -126,7 +128,9 @@ def uplink_end(uplink_if: str, commit: bool, restore: Mapping[str, str | None] |
     """Итог транзакции у core с возвратом прежних строк юнита под тем же замком
     (`restore` — {ключ: значение | None — строки не было}; при commit не нужны).
     Ответ — (исход, вывод): `ok`; `failed` — скрипт или юнит отказали по существу;
-    `later` — core занят или недоступен, ничего не исполнено: повторить позже."""
+    `later` — повторить позже: core занят или недоступен (ничего не исполнено) либо
+    вызов оборвался или не уложился в срок (исход неизвестен, но итог идемпотентен:
+    копии прежнего нет — «unchanged», строки юнита возвращаются теми же)."""
     from awgbot.core.unit.model import UnitEnvLine
     if config.GUEST:
         return "failed", GUEST_REFUSED
@@ -134,7 +138,8 @@ def uplink_end(uplink_if: str, commit: bool, restore: Mapping[str, str | None] |
     try:
         got = _core("итог аплинка", lambda: _link().gw_uplink_end(uplink_if, bool(commit), lines))
     except pkg.GwGuardError as e:
-        return ("later" if e.later else "failed"), str(e)
+        broken = e.code == "timeout" or (e.code == "unavailable" and e.why in ("io", "closed", "write"))
+        return ("later" if e.later or broken else "failed"), str(e)
     return ("ok" if got.ok else "failed"), str(got.out)
 
 

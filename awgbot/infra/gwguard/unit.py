@@ -156,6 +156,17 @@ def unit_env_strict() -> dict[str, str]:
     return {ln.key: ln.value for ln in _core("юнит обвязки", lambda: _units().env(config.GW_UNIT))}
 
 
+def unit_env_known(key: str) -> str | None:
+    """Значение строки юнита или None, если core не ответил: «не узнать» — не «пусто».
+    Для мест, где пустое значение ведёт к действию (снять записи, переподнять линк)."""
+    if config.GUEST:
+        return ""
+    try:
+        return unit_env_strict().get(key, "").strip()
+    except pkg.GwGuardError:
+        return None
+
+
 def unit_admin_ips() -> list[str]:
     """ADMIN_IPS из юнита — что приехало в бандле (устройства админа)."""
     text = pkg.unit_text()
@@ -175,6 +186,8 @@ def unit_state() -> dict:
         st = _core("юнит обвязки", lambda: _units().state(config.GW_UNIT))
     except pkg.GwGuardError:
         return {}
+    if not (st.active or st.file_state or st.result):
+        return {}                                 # systemctl не ответил: состояние не узнано
     out = {}
     for k, v in (("ActiveState", st.active), ("UnitFileState", st.file_state), ("Result", st.result)):
         if v:

@@ -24,9 +24,10 @@ from pathlib import Path
 import pytest
 
 from awgbot.common import config
-from awgbot.infra import coreclient, routing
+from awgbot.infra import routing
 from awgbot.infra.routing import backend, sets
 from tests.unit._routing_zone import Zone
+from tests.unit.test_awg_guest_guard import HELPERS, _bad_core_imports, _core_names, _guest_stub
 
 pytestmark = pytest.mark.unit
 
@@ -54,9 +55,16 @@ def test_only_the_host_executor_talks_to_core():
     дошла бы до него и из гостя."""
     for mod, text in _sources().items():
         tree = ast.parse(text)
-        uses = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "coreclient"]
+        mods, funcs = _core_names(tree)
+        uses = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Name) and (n.id in mods or n.id in funcs)]
+        # помощник соседнего модуля с клиентом core (`nft._fw()`) — тоже обращение мимо исполнителя
+        uses += [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, (ast.Attribute, ast.Name))
+                 and (n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id) in HELPERS]
+        bad_imports = _bad_core_imports(tree)
+        assert bad_imports == [], f"infra/routing/{mod}.py берёт клиента core не той формой: {bad_imports}"
         if mod != "backend":
-            assert uses == [], f"infra/routing/{mod}.py обращается к coreclient (строки {uses}) мимо исполнителя"
+            assert uses == [], f"infra/routing/{mod}.py обращается к core (строки {sorted(uses)}) мимо исполнителя"
             continue
         owners = {}
         for cls in (n for n in tree.body if isinstance(n, ast.ClassDef)):
@@ -67,6 +75,20 @@ def test_only_the_host_executor_talks_to_core():
                  if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "coreclient"]
         assert set(owners) == {"ViaCore"}, f"coreclient вне ViaCore: {owners}"
         assert sorted(owners["ViaCore"]) == sorted(calls), "обращение к coreclient вне методов ViaCore"
+
+
+@pytest.mark.parametrize("src", [
+    "from awgbot.infra import coreclient as cc\ndef f():\n    return cc.route().seen()\n",
+    "from awgbot.infra.coreclient import route\ndef f():\n    return route().seen()\n",
+    "from awgbot.infra.gwguard import nft\ndef f():\n    return nft._fw().gw_table()\n",
+], ids=["alias", "from-import", "neighbour-helper"])
+def test_the_host_executor_rule_sees_every_form(monkeypatch, src):
+    """Сторож умеет падать на каждой форме обращения к core мимо исполнителя."""
+    import sys
+    me = sys.modules[__name__]
+    monkeypatch.setattr(me, "_sources", lambda: {"marking": src})
+    with pytest.raises(AssertionError):
+        test_only_the_host_executor_talks_to_core()
 
 
 def survey(sources):
@@ -99,13 +121,12 @@ def test_survey_finds_the_table_functions_by_itself():
         assert name in reach, f"{name} не найдена среди доходящих до таблицы транзита: {reach}"
 
 
-def test_in_guest_mode_no_function_of_the_layer_takes_the_core_client(monkeypatch, core_inproc):
+def test_in_guest_mode_no_function_of_the_layer_takes_the_core_client(monkeypatch):
     zone = Zone(monkeypatch)
     monkeypatch.setattr(config, "ROUTING_GW_INTERFACE", "awglink")
-    asked = []
-    for client in ("route", "iface"):
-        monkeypatch.setattr(coreclient, client,
-                            lambda client=client: asked.append(client) or pytest.fail("гость взял клиента core"))
+    # одна точка для любого клиента core: отказ `denied` настоящего `_stub` слой
+    # перевёл бы в RoutingError, и тест, ловящий её, его бы не увидел
+    asked = _guest_stub(monkeypatch)
     # зонд гостя идёт в его процессе: сокет подменён, наружу не уходит ничего
     from awgbot.core.route import probe as core_probe
     probed = []
@@ -128,7 +149,7 @@ def test_in_guest_mode_no_function_of_the_layer_takes_the_core_client(monkeypatc
         except routing.RoutingError:
             pass                                   # исход прежних команд зоны здесь не предмет
         called.append(name)
-    assert asked == [] and core_inproc.calls == [], f"гость дошёл до core: {asked} {core_inproc.calls}"
+    assert asked == [], f"гость дошёл до core: {asked}"
     assert zone.loads(), "гость ничего не поставил в зоне — проверка ни о чём"
     assert {"ensure_set", "replace_members", "rebuild_chain", "set_marking_enabled", "destroy_set",
             "put_domain_lists"} <= set(called)

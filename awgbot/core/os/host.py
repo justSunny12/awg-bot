@@ -64,6 +64,16 @@ def tail(text: str) -> str:
     return clip(text.strip()[-TAIL:], TAIL)
 
 
+_SECRET: Final = re.compile(r"[A-Za-z0-9+/]{42,44}=?")     # ключ WireGuard (base64 от 32 байт), в том числе без хвоста
+
+
+def scrub(text: str) -> str:
+    """Вывод программы — без ключей: строка, которую программа не разобрала и
+    напечатала, может оказаться строкой конфига с ключом. Вычищать до обрезки
+    хвоста: кусок ключа уже не узнать."""
+    return _SECRET.sub("<key>", text)
+
+
 class LinuxHost:
     """Настоящий хост."""
 

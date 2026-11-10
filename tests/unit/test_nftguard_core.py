@@ -224,12 +224,14 @@ def test_core_refusals_are_told_in_words(fw, name, data, words):
     fw.refuse = RemoteError(name, data, via="core")
     for call in (lambda: nftguard.apply(_spec()), lambda: nftguard.try_apply(_spec(), 60), nftguard.try_end,
                  nftguard.try_left, nftguard.table_present, nftguard.accepted, lambda: nftguard.live_set("admin4"),
-                 lambda: nftguard.live_set_counters("tg_seen4"), nftguard.relay_packets):
+                 lambda: nftguard.live_set_counters("tg_seen4"), nftguard.relay_packets,
+                 lambda: nftguard.nat_covers("10.8.1.0/24")):
+        # и проверка маскарада: «не узнать» — отказ словами, а не «NAT нет» (самопроверка
+        # назвала бы ложную причину)
         with pytest.raises(nftguard.GuardError) as ei:
             call()
         assert words in str(ei.value), str(ei.value)
         assert "core отказал" not in str(ei.value)
-    assert nftguard.nat_covers("10.8.1.0/24") is False, "доктор не падает: нет ответа — не покрыто"
 
 
 def test_the_guest_instance_does_not_go_to_the_host_core(monkeypatch):

@@ -1801,7 +1801,8 @@ awg-bot — управление установленным ботом.
                              status | setup | confirm [--disable-ufw] | apply |
                              allow <ip…> | deny <ip…> | off | rollback
                              (setup и deny — проверкой входа: confirm подтверждает,
-                             rollback откатывает сейчас, по сроку — откат сам)
+                             rollback откатывает сейчас, по сроку — откат сам;
+                             то же — кнопками под сообщением в чате бота)
   awg-bot ssh <cmd>          шлюз: доступ по SSH (порт — факт от sshd, фильтр снаружи):
                              status | port <N> | allow <ip|cidr|имя…> | deny … | on | off
   awg-bot routing-doctor     где рвётся РФ-доступ (только чтение)

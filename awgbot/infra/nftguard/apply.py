@@ -149,12 +149,10 @@ def nat_covers(subnet: str) -> bool:
     «пользователи не выйдут наружу»."""
     if config.GUEST:
         return False
-    try:
-        if not _core("состояние файервола", lambda: coreclient.fw().host_state()).nat:
-            return False
-        live = pkg.live_set(pkg.SET_TUNNEL_NETS)
-    except pkg.GuardError:
+    # отказ core поднимается (`GuardError`): «не узнать» — не «NAT нет»
+    if not _core("состояние файервола", lambda: coreclient.fw().host_state()).nat:
         return False
+    live = pkg.live_set(pkg.SET_TUNNEL_NETS)
     return live is not None and subnet in live
 
 

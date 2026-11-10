@@ -246,9 +246,20 @@ def test_a_nonzero_code_is_ok_false_with_the_tail_and_not_a_failure_of_core(tmp_
 
 def test_a_long_output_is_cut_to_its_tail(tmp_path):
     g = _Gw(tmp_path)
-    g.answer = lambda run: (0, "x" * 5000 + "\nlink=up\n")
+    g.answer = lambda run: (0, "x- " * 1667 + "\nlink=up\n")    # не похоже на ключ: вывод чистят от ключей
     got = g.gw.rsv("status", "")
     assert len(got.out) == 4000 and got.out.endswith("link=up"), got.out[-20:]
+
+
+def test_a_key_printed_by_the_reserve_script_does_not_leave_core(tmp_path):
+    """`awg` при ошибке формата печатает строку конфига линка к резерву с
+    ключом — агенту и в его журнал уходит `<key>`, а не ключ."""
+    secret = "C" * 43 + "="
+    g = _Gw(tmp_path)
+    g.answer = lambda run: (1, f"Line unrecognized: `PresharedKey={secret}'\nОШИБКА: линк к резерву не поднялся\n")
+    got = g.gw.rsv("status", "")
+    assert secret not in got.out and secret[:42] not in got.out, f"ключ ушёл агенту: {got.out!r}"
+    assert "<key>" in got.out and got.out.endswith("ОШИБКА: линк к резерву не поднялся"), got.out
 
 
 def test_a_script_over_its_ceiling_is_named_in_words(tmp_path):

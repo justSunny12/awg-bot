@@ -84,7 +84,10 @@ def _refused(what: str, e: Exception) -> RoutingError:
     text = f"{what}: core отказал ({name}{', ' + str(why) if why else ''})"
     if cmd:
         text += f" — {cmd}" + (f": {tail}" if tail else "")
-    return (RoutingUnavailable if name == "unavailable" else RoutingError)(text)
+    # перегрузка и срок — «не узнать», как и недоступность: зонд не должен читать их как
+    # молчание шлюза и вести счёт к переключению на резервный слот
+    unknown = name in ("unavailable", "busy", "timeout") or (name == "failed" and why == "timeout")
+    return (RoutingUnavailable if unknown else RoutingError)(text)
 
 
 class ViaCore:

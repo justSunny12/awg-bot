@@ -178,7 +178,7 @@ def test_core_restore_and_check_reach_the_blocks(tmp_path):
     assert len(loads) == 1 and b"elements = { 10.8.1.7 }" in loads[0], host.commands()
     host.on(NFT_LIST, Done(1, "", "Error: No such file or directory"))   # таблицу снесли
     built.check()
-    assert host.commands()[-2:] == [NFT_LIST, NFT_LOAD], host.commands()
+    assert host.commands()[1:3] == [NFT_LIST, NFT_LOAD], host.commands()   # дальше — уборка прежних правил
 
 
 def test_core_restore_and_check_only_read_legacy_rules_without_accepted_state(tmp_path):
@@ -576,11 +576,11 @@ def test_restore_before_the_socket_neither_sweeps_nor_runs_the_generator_and_set
     assert dns.present and dns.runs == 1, "settle не поставил таблицу перехвата"
 
 
-def test_a_failed_sweep_after_the_socket_still_puts_the_dns_table_and_the_next_command_sweeps(tmp_path):
+def test_a_failed_sweep_after_the_socket_still_puts_the_dns_table_and_the_next_tick_sweeps(tmp_path):
     """Уборка прежних правил после сокета не прошла (замок xtables занят) —
-    таблица перехвата всё равно ставится, а прежние правила снимает следующая
-    команда блокировок: принятый список уже стоит набором, так что прежние
-    правила до тех пор ничего не решают."""
+    таблица перехвата всё равно ставится, а прежние правила снимает следующий
+    такт (не команда блокировок: та идёт классом «применение»): принятый
+    список уже стоит набором, так что прежние правила до тех пор ничего не решают."""
     from tests.corekit import IPT_LIST, SCRIPTS, DnsKernel, Kernel
     first = FakeHost()
     Kernel(first)
@@ -600,4 +600,9 @@ def test_a_failed_sweep_after_the_socket_still_puts_the_dns_table_and_the_next_c
     ip = InProc(built.dispatcher, client="agent", part="agent", via="core")
     ip.hello()
     ip.call("fw.drop_put", {"addrs": ["10.8.1.7", "10.8.1.8"], "gen": 2})
-    assert blocks.legacy() == [], "уборка не повторилась со следующей командой"
+    assert blocks.legacy() == ["10.8.1.7"], "команда блокировок взялась за уборку"
+    try:
+        built.check()
+    except Exception:                                   # noqa: BLE001 — прочие модули такта здесь не предмет
+        pass
+    assert blocks.legacy() == [], "уборка не повторилась следующим тактом"

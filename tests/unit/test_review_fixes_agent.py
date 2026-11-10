@@ -43,6 +43,7 @@ class _Plumbing:
         self.lan = lan
         self.reasserts: list[str] = []
         monkeypatch.setattr(gwguard, "lan_mode", lambda: self.lan)
+        monkeypatch.setattr(gwguard, "unit_env_known", lambda k: ("1" if self.lan else "0") if k == "LAN_MODE" else "")
         monkeypatch.setattr(gwguard, "lan_domain_has_sync", lambda: False)
         monkeypatch.setattr(gwguard, "LAN_SERVICES_SCRIPT", str(tmp_path / "нет-помощника.sh"))
         monkeypatch.setattr(agent, "reassert_guarded", lambda why: (self.reasserts.append(why), (True, ""))[1])

@@ -50,6 +50,7 @@ class _Host:
         self.slot_rx = 100
         self.fact = False
         self.ups: list[str] = []
+        self.up_admins: list[list[str]] = []           # адреса администратора каждого --up
         self.removed = 0
         self.fact_asks = 0
         monkeypatch.setattr(rsvlink, "present", lambda: self.link)
@@ -59,10 +60,12 @@ class _Host:
         monkeypatch.setattr(rsvlink, "counters", lambda: None if self.rsv_rx is None else (self.rsv_rx, 50))
         monkeypatch.setattr(recordmod, "points_to", self._points_to)
         monkeypatch.setattr(gwguard, "unit_env", lambda k: {"CLIENT_SUBNET": SUBNET, "ADMIN_IPS": "203.0.113.200"}.get(k, ""))
+        monkeypatch.setattr(gwguard, "unit_env_known", lambda k: {"CLIENT_SUBNET": SUBNET, "ADMIN_IPS": "203.0.113.200"}.get(k, ""))
 
     def _up(self, conf, admin_ips=None):
         self.link = True
         self.ups.append(conf)
+        self.up_admins.append(list(admin_ips or []))
         return "up: ok"
 
     def _remove(self):
@@ -385,12 +388,42 @@ def test_a_changed_channel_port_is_a_change_of_the_section_and_of_its_print(gw, 
 def test_changed_admin_addresses_raise_the_link_again_and_the_same_ones_do_not(gw, host, monkeypatch):
     env = {"CLIENT_SUBNET": SUBNET, "ADMIN_IPS": "203.0.113.200"}
     monkeypatch.setattr(gwguard, "unit_env", lambda k: env.get(k, ""))
+    monkeypatch.setattr(gwguard, "unit_env_known", lambda k: env.get(k, ""))
     gw.reserve_apply(_checked(gw.conf))
     assert len(host.ups) == 1, "те же адреса админов переподняли линк"
     env["ADMIN_IPS"] = "203.0.113.200,203.0.113.201"
     gw.reserve_apply(_checked(gw.conf))
     assert len(host.ups) == 2, "набор rsv_admin4 заполняет только --up: новые адреса админов не дошли бы"
     assert gw.reserve_section()["admins"] == ["203.0.113.200", "203.0.113.201"]
+
+
+def test_unread_admin_addresses_are_the_previous_ones_and_the_link_is_not_raised(gw, host, monkeypatch):
+    """Строки юнита не прочитались (core не ответил) — адреса администратора
+    считаются прежними: пустой список переподнял бы линк к резерву и опустошил
+    набор rsv_admin4 — администратор потерял бы вход через резерв."""
+    assert host.up_admins == [["203.0.113.200"]], host.up_admins
+    monkeypatch.setattr(gwguard, "unit_env_known", lambda k: None)
+    gw.reserve_apply(_checked(gw.conf))
+    assert len(host.ups) == 1, "непрочитанные адреса переподняли линк"
+    assert gw.reserve_section()["admins"] == ["203.0.113.200"], gw.reserve_section().get("admins")
+
+
+def test_new_keys_with_unread_admin_addresses_raise_the_link_with_the_previous_ones(gw, host, monkeypatch):
+    """Ключи сменились, а строки юнита не прочитались — линк переподнимается
+    (ключи важнее), но с прежними адресами администратора, а не с пустым списком."""
+    monkeypatch.setattr(gwguard, "unit_env_known", lambda k: None)
+    gw.conf = _conf()
+    gw.reserve_apply(_checked(gw.conf))
+    assert len(host.ups) == 2, "новые ключи не подняли линк"
+    assert host.up_admins[-1] == ["203.0.113.200"], f"линк поднят с пустым списком администратора: {host.up_admins}"
+
+
+def test_admin_addresses_read_as_empty_are_empty(gw, host, monkeypatch):
+    """Строка прочитана и пуста — это «адресов нет», и линк переподнимается с
+    пустым списком: граница с «не узнать»."""
+    monkeypatch.setattr(gwguard, "unit_env_known", lambda k: "")
+    gw.reserve_apply(_checked(gw.conf))
+    assert len(host.ups) == 2 and host.up_admins[-1] == [], host.up_admins
 
 
 # ── момент открытия пересылки ───────────────────────────────────────────────

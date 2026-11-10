@@ -464,32 +464,11 @@ def test_an_action_under_the_transaction_lock_does_not_block_its_neighbours(tmp_
     assert lock.release() is True and not _taken(tmp_path / "l")
 
 
-def test_release_waits_for_an_action_under_the_transaction_lock(tmp_path):
-    """Итог отпускает замок только после того, как короткое действие под ним
-    кончилось: иначе прогон юнита вклинился бы посреди правки."""
-    lock = ApplyLock(str(tmp_path / "l"))
-    lock.hold(0)
-    inside, go = threading.Event(), threading.Event()
-
-    def action():
-        with lock.brief(5):
-            inside.set()
-            go.wait(5)
-    t, _ = _in_thread(action)
-    assert inside.wait(5)
-    rt, box = _in_thread(lock.release)
-    rt.join(0.3)
-    assert rt.is_alive() and lock.held and _taken(tmp_path / "l"), "замок отпущен посреди короткого действия"
-    go.set()
-    rt.join(5)
-    t.join(5)
-    assert box == [("ok", True)] and not lock.held and not _taken(tmp_path / "l"), box
-
-
-def test_release_does_not_wait_for_a_stuck_action_forever(tmp_path, monkeypatch):
-    """Действие под замком зависло: `release` ждёт его не дольше
-    `BORROW_WAIT_S` и отпускает замок — транзакция не держит обвязку вечно."""
-    monkeypatch.setattr(applylock, "BORROW_WAIT_S", 0.2)
+def test_release_hands_the_lock_over_to_an_action_under_it(tmp_path):
+    """Итог транзакции короткое действие под её замком не ждёт (срок операции) и
+    flock под ним не снимает: транзакции уже нет (`held` — False), а файл
+    закрывает само действие, когда кончится, — прогон юнита посреди правки не
+    вклинится."""
     lock = ApplyLock(str(tmp_path / "l"))
     lock.hold(0)
     inside, go = threading.Event(), threading.Event()
@@ -503,11 +482,70 @@ def test_release_does_not_wait_for_a_stuck_action_forever(tmp_path, monkeypatch)
     t0 = time.monotonic()
     try:
         assert lock.release() is True
-        assert time.monotonic() - t0 < 2.0
-        assert not lock.held and not _taken(tmp_path / "l")
+        assert time.monotonic() - t0 < 1.0, "итог ждал короткое действие"
+        assert not lock.held and _taken(tmp_path / "l"), "flock снят посреди короткого действия"
+        assert lock.release() is False, "второй итог отпустил доживающий замок"
     finally:
         go.set()
         t.join(5)
+    assert not _taken(tmp_path / "l"), "последнее действие не закрыло доживающий замок"
+
+
+def test_a_new_transaction_waits_for_the_actions_the_lock_was_left_to(tmp_path):
+    """Замок прежней транзакции доживает у короткого действия: новое начало ждёт
+    его в счёт своего срока — не дождалось — `busy{why: ours}`, дождалось — берёт."""
+    lock = ApplyLock(str(tmp_path / "l"))
+    lock.hold(0)
+    inside, go = threading.Event(), threading.Event()
+
+    def action():
+        with lock.brief(5):
+            inside.set()
+            go.wait(5)
+    t, _ = _in_thread(action)
+    assert inside.wait(5)
+    assert lock.release() is True
+    try:
+        with pytest.raises(ApiError) as e:
+            lock.hold(0.2)
+        assert (e.value.name, e.value.data) == ("busy", {"why": "ours"})
+        t2, box = _in_thread(lambda: lock.hold(5))
+        t2.join(0.3)
+        assert t2.is_alive(), "новое начало не ждёт доживающий замок"
+    finally:
+        go.set()
+        t.join(5)
+    t2.join(5)
+    assert box == [("ok", None)] and lock.held and _taken(tmp_path / "l"), box
+    assert lock.release() is True and not _taken(tmp_path / "l")
+
+
+def test_an_action_joining_a_left_lock_keeps_it(tmp_path):
+    """Действие, пришедшее, пока замок доживает у другого, идёт под ним же: файл
+    закрывает последнее из них."""
+    lock = ApplyLock(str(tmp_path / "l"))
+    lock.hold(0)
+    in1, go1, in2, go2 = (threading.Event() for _ in range(4))
+
+    def action(inside, go):
+        with lock.brief(0):
+            inside.set()
+            go.wait(5)
+    t1, _ = _in_thread(lambda: action(in1, go1))
+    assert in1.wait(5)
+    assert lock.release() is True
+    t2, box2 = _in_thread(lambda: action(in2, go2))
+    try:
+        assert in2.wait(5), box2
+        go1.set()
+        t1.join(5)
+        assert _taken(tmp_path / "l"), "первое действие закрыло замок под вторым"
+    finally:
+        go1.set()
+        go2.set()
+        t1.join(5)
+        t2.join(5)
+    assert not _taken(tmp_path / "l")
 
 
 def test_a_nested_brief_of_the_same_thread_does_not_take_the_lock_twice(tmp_path):
@@ -572,3 +610,70 @@ def test_a_new_lock_file_is_root_only(tmp_path):
         pass
     assert stat.S_IMODE(os.stat(tmp_path / "new").st_mode) == 0o600
 
+
+
+# ── замок, доживающий у короткого действия: срок и уровень GwLink ───────────
+def test_the_hold_ceiling_wakes_a_waiting_begin_when_the_left_lock_is_stuck(tmp_path, monkeypatch):
+    """Короткое действие под доживающим замком застряло (скрипт завис): предельный
+    срок удержания отпускает замок с записью в журнал и будит ждущее начало —
+    оно берёт замок в счёт своего срока, а не стоит до конца застрявшего."""
+    monkeypatch.setattr(applylock, "HOLD_MAX_S", 0.3)
+    lock = ApplyLock(str(tmp_path / "l"))
+    lock.hold(0)
+    inside, go = threading.Event(), threading.Event()
+
+    def action():
+        with lock.brief(5):
+            inside.set()
+            go.wait(10)
+    t, _ = _in_thread(action)
+    assert inside.wait(5)
+    assert lock.release() is True
+    t0 = time.monotonic()
+    t2, box = _in_thread(lambda: lock.hold(5))
+    try:
+        t2.join(4)
+        assert box == [("ok", None)], f"ждущее начало не проснулось по сроку удержания: {box}"
+        assert time.monotonic() - t0 < 3, "начало дождалось застрявшего действия, а не срока"
+        assert lock.held and _taken(tmp_path / "l")
+    finally:
+        go.set()
+        t.join(5)
+    assert lock.held and _taken(tmp_path / "l"), "доживавшее действие, кончившись, сняло замок новой транзакции"
+    assert lock.release() is True and not _taken(tmp_path / "l")
+
+
+def test_the_end_does_not_wait_for_a_link_apply_under_the_transaction_lock(tmp_path):
+    """Конфиг линка ставится под замком идущей транзакции аплинка (скрипт ещё
+    работает) — итог транзакции отвечает сразу, не дожидаясь его: срок операции
+    итога короче прогона скрипта. Следующее начало ждёт доживающий замок в счёт
+    своего `wait`: мало — `busy{why: ours}`, хватает — начинается после конфига линка."""
+    g = _Gw(tmp_path)
+    assert g.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (), 0).ok
+    inside, go = _blocking(g, "--link-apply", "link: syncconf\n")
+    t, box = _in_thread(lambda: g.gw.link_apply(_conf(LINK), (), ()))
+    assert inside.wait(5), "конфиг линка не дошёл до скрипта"
+    t2 = None
+    try:
+        t0 = time.monotonic()
+        assert g.gw.uplink_end("awg0", True).ok
+        assert time.monotonic() - t0 < 2, "итог ждал конфиг линка под замком"
+        assert not g.lock.held and _taken(g.lock_path), "flock снят посреди конфига линка"
+        with pytest.raises(ApiError) as ei:
+            g.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (), 0)
+        assert (ei.value.name, ei.value.data) == ("busy", {"why": "ours"}), ei.value
+        t2, box2 = _in_thread(lambda: g.gw.uplink_begin(_conf(UPLINK, "uplink"), "awg0", (), 5))
+        t2.join(0.3)
+        assert t2.is_alive(), "новое начало не ждёт доживающий замок"
+        assert [r.argv[1] for r in g.runs].count("--uplink") == 1, "второе начало запустило скрипт под чужим замком"
+    finally:
+        go.set()
+        t.join(5)
+        if t2 is not None:
+            t2.join(5)
+    assert box and box[0][0] == "ok" and box[0][1].ok, box
+    assert box2 and box2[0][0] == "ok" and box2[0][1].ok, box2
+    modes = [r.argv[1] for r in g.runs]
+    assert modes.index("--link-apply") < len(modes) - 1 - modes[::-1].index("--uplink"), modes
+    assert g.lock.held
+    g.gw.uplink_end("awg0", True)

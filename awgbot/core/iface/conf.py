@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Final, Sequence
 
 from awgbot.core.iface.model import LINE_VALUE, ConfPeer, Peer
+from awgbot.core.os.host import scrub as host_scrub
 from awgbot.proto.types import Net4, WgKey
 
 # Параметры протокола, которые нужны конфигам устройств. Читаются все известные
@@ -29,7 +30,6 @@ OBF_KEYS: Final = (
 _KEY: Final = re.compile(r"[A-Za-z0-9+/]{43}=")
 _ADDRESS: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$", re.MULTILINE)
 _ADDRESS_LINE: Final = re.compile(r"^[ \t]*Address[ \t]*=[ \t]*(.*)$")
-_SECRET: Final = re.compile(r"[A-Za-z0-9+/]{42,44}=?")
 
 
 @dataclass
@@ -186,7 +186,4 @@ def is_key(text: str) -> bool:
     return _KEY.fullmatch(text) is not None
 
 
-def scrub(text: str) -> str:
-    """Вывод программы для отказа — без ключей: строка, которую программа не
-    разобрала и напечатала, может оказаться строкой с ключом."""
-    return _SECRET.sub("<key>", text)
+scrub = host_scrub      # вывод программы без ключей — общий для модулей core (`core/os/host.py`)

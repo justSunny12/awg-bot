@@ -369,6 +369,8 @@ class _Host:
         monkeypatch.setenv("AWG_LAN_DUMP", str(tmp_path / "dump"))
         monkeypatch.setattr(gwguard, "unit_env", lambda k: self.env.get(k, ""))
         monkeypatch.setattr(gwguard, "lan_mode", lambda: self.env.get("LAN_MODE") == "1")
+        # строки юнита «как узнаны»: путь «не узнать» — свой тест
+        monkeypatch.setattr(gwguard, "unit_env_known", lambda k: self.env.get(k, "").strip())
         monkeypatch.setattr(gwguard, "avahi_browse", lambda timeout=15: self.browse)
         monkeypatch.setattr(gwguard, "LAN_SERVICES_SCRIPT", str(helper))
         monkeypatch.setattr(gwguard, "PEER_SERVICES_CONF", str(self.conf))

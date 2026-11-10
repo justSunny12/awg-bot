@@ -85,7 +85,10 @@ class PeerServicesMixin:
         — без рестарта dnsmasq; пустой список — файл снимается."""
         from awgbot.infra import gwguard
         digest = gwlink.clean_hex(digest)
-        if not gwguard.lan_mode():
+        mode = gwguard.unit_env_known("LAN_MODE")
+        if mode is None:
+            return self._svc_store(digest, items, False, "строки юнита обвязки не прочитаны — повторю")
+        if mode != "1":
             return self._svc_store(digest, [], False, "VPN-транзит на шлюзе выключен")
         peers = gwguard.unit_env("PEER_LAN_NETS").split()
         clean_items = gwservices.clean(items, peers, gwservices.MAX_PEER) if peers else []
@@ -138,7 +141,10 @@ class PeerServicesMixin:
         raw = self.db.get_state(self._SVC_PENDING_KEY) or ""
         if not raw:
             return None
-        if not gwguard.lan_mode():
+        mode = gwguard.unit_env_known("LAN_MODE")
+        if mode is None:
+            return None                               # не узнать — отложенное не трогаем, следующим тактом
+        if mode != "1":
             # VPN-транзит выключили: помощника сервисов в выключенном режиме нет
             # и не будет — отложенное потеряло смысл (иначе перезапуск обвязки без конца)
             self.db.set_state(self._SVC_PENDING_KEY, "")

@@ -95,12 +95,13 @@ def attach(db: Any, rec: dict[str, Any], msg_id: int) -> None:
 
 
 def confirm(db: Any, admin_ips: Sequence[str], transit_links: Sequence[str] = (),
-            channel_extra: Sequence[int] = ()) -> tuple[str, dict[str, Any] | None]:
-    """Подтвердить идущую пробу. (исход, запись): `confirmed` — настройки
+            channel_extra: Sequence[int] = (), trial_id: int = 0) -> tuple[str, dict[str, Any] | None]:
+    """Подтвердить идущую пробу. `trial_id` — номер пробы с кнопки (0 — идущая,
+    какая есть: команда терминала). (исход, запись): `confirmed` — настройки
     записаны, таблица принята; `expired`/`cut` — проба уже кончилась, фильтр не
-    включён; `none` — пробы не было."""
+    включён; `none` — пробы не было или идёт уже другая, не с этим номером."""
     rec = current(db)
-    if rec is None:
+    if rec is None or (trial_id and int(rec.get("id") or 0) != int(trial_id)):
         return NONE, None
     if nftguard.try_left() <= 0:
         return _finish(db, rec, _ended(rec)), rec

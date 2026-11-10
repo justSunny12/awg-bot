@@ -98,6 +98,8 @@
 # --close просит у core только при смене решения, а открыта ли пересылка, читает из
 # RSV_STATE сам, не этим скриптом), не трогает аплинк.
 set -u
+# снятие по сроку приходит SIGTERM: выйти через exit, чтобы ловушка EXIT убрала копию конфига с ключами
+trap 'exit 143' TERM INT HUP
 
 RSV_IF="$(printf '%s' "${RSV_IF:-awgrsv}" | tr -cd 'A-Za-z0-9_.-' | cut -c1-15)"
 RSV_CONF_DIR="${RSV_CONF_DIR:-/etc/awg-gw}"

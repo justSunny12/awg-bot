@@ -629,3 +629,49 @@ def test_confirm_from_the_terminal_then_from_the_chat(svc, world, term):
     assert done["confirmed"] is False and done["loud"] is False, done
     assert done["toast"] == "Проверка входа уже завершена"
     assert len(world.core.applied) == 1, "кнопка поставила таблицу второй раз"
+
+
+# ── номер проверки — в самом подтверждении ───────────────────────────────────
+def test_confirm_with_another_trials_number_confirms_nothing(world):
+    """Номер с кнопки сверяется в самом подтверждении: идёт другая проверка —
+    `none`, ни настроек, ни принятой таблицы, идущая проверка цела. Иначе
+    кнопка, сверенная до смены проверки, подтвердила бы непроверенный фильтр."""
+    _start(world)
+    before = fwtrial.current(world.db)
+    assert fwtrial.confirm(world.db, ["10.8.1.2"], trial_id=7) == (fwtrial.NONE, None)
+    assert fwtrial.current(world.db) == before and world.core.left > 0, "идущую проверку тронули"
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
+    assert world.core.applied == [] and fwtrial.last(world.db) is None
+
+
+@pytest.mark.parametrize("trial_id", [0, 1], ids=["terminal", "own-number"])
+def test_confirm_with_its_own_number_or_from_the_terminal_goes_through(world, trial_id):
+    _start(world)
+    outcome, rec = fwtrial.confirm(world.db, ["10.8.1.2"], trial_id=trial_id)
+    assert outcome == fwtrial.CONFIRMED and rec["id"] == 1, outcome
+    assert world.store["app.firewall.enabled"] is True
+
+
+def test_a_trial_replaced_while_the_button_waited_for_the_lock_is_not_confirmed(svc, world, follow, monkeypatch):
+    """Кнопка проверки 1 сверила номер, а пока ждала замок правки настроек,
+    проверку 1 откатили и началась 2 (из терминала). Подтверждение под замком
+    видит чужую проверку: ответ — как у чужой кнопки, тихо; проверка 2 цела,
+    ничего не записано и не принято."""
+    import contextlib
+    _start(world)
+    real = svc._own_settings_change
+
+    @contextlib.contextmanager
+    def swap():
+        fwtrial.rollback(world.db, 1)
+        _start(world, allow=["198.51.100.9/32"])
+        with real():
+            yield
+    monkeypatch.setattr(svc, "_own_settings_change", swap)
+    done = svc.firewall_trial_confirm(1)
+    assert done["confirmed"] is False and done["loud"] is False, done
+    assert done["toast"] == "Проверка входа уже завершена", done
+    cur = fwtrial.current(world.db)
+    assert cur is not None and cur["id"] == 2 and world.core.left > 0, "смена проверки задела новую"
+    assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}, world.store
+    assert world.core.applied == [] and follow == []

@@ -12,8 +12,11 @@ CHAINS = ("input", "tunnel_in", "forward", "postrouting", "output")
 
 class GwGuardError(RuntimeError):
     """Отказ обвязки шлюза словами. `later` — отказ временный (core занят или
-    недоступен): действие не исполнено и исход известен — повторить позже."""
+    недоступен): действие не исполнено и исход известен — повторить позже.
+    `code`, `why` — имя и причина отказа core, если отказал он (иначе пусто)."""
     later = False
+    code = ""
+    why = ""
 
 
 class GwGuardLater(GwGuardError):

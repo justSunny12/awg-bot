@@ -14,6 +14,8 @@ from ..base import log
 UPLINK_PROBE_SECONDS = 60       # после нового конфига — ждём свежий хендшейк аплинка столько
 LOCK_WAIT_HUMAN = 20            # с — «Применить» ждёт замка обвязки не дольше, дальше «занято»
 UPLINK_FRESH_SECONDS = 60
+COMMIT_TRIES = 3                # итог «принято» при ответе «позже» зовём столько раз
+COMMIT_RETRY_S = 2.0            # с паузой
 EMERGENCY_RETRY_SECONDS = 600   # аварийная попытка не удалась — следующая не раньше
 
 
@@ -187,7 +189,13 @@ class CfgUplinkTxnMixin:
         # сначала журнал прочь, потом копию: сбой между ними оставит лишь
         # .before (её уберёт следующий --uplink), а не откат юнита при новом конфиге
         self._cfg_uplink_tidy()
-        done, out = gwguard.uplink_end(iface, commit=True)
+        for left in range(COMMIT_TRIES - 1, -1, -1):
+            # «позже» (core перегружен, вызов оборвался) — повторяем: журнала уже нет, такт итог не
+            # дозовёт, а замок обвязки без итога остался бы у core до предельного срока
+            done, out = gwguard.uplink_end(iface, commit=True)
+            if done != "later" or not left:
+                break
+            time.sleep(COMMIT_RETRY_S)
         if done != "ok":
             log.warning("gateway: копия прежнего аплинка не убрана: %s", _reason(out))
         self.__dict__["_uplink_dead_since"] = None

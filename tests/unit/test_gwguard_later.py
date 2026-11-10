@@ -156,13 +156,57 @@ def test_uplink_end_while_the_setup_is_held_by_a_foreign_run_is_later(gw, monkey
     assert gw.runs == [] and gwguard.unit_env("GATEWAY_PUBKEY") == "AAAAPUBKEY="
 
 
-@pytest.mark.parametrize("name, data, want", [("unavailable", {"why": "absent"}, "later"),
-                                              ("busy", {"why": "ours"}, "later"),
-                                              ("failed", {"why": "timeout"}, "failed")])
+@pytest.mark.parametrize("name, data, want", [
+    ("unavailable", {"why": "absent"}, "later"),
+    ("unavailable", {"why": "connect"}, "later"),
+    ("unavailable", {"why": "unsent"}, "later"),
+    ("busy", {"why": "ours"}, "later"),
+    ("busy", {"why": "script", "seconds": 45}, "later"),
+    # вызов оборвался посреди или не уложился в срок: исход неизвестен, но итог
+    # идемпотентен — повтор, а не стёртый журнал отката
+    ("timeout", {}, "later"),
+    ("timeout", {"why": "call"}, "later"),
+    ("unavailable", {"why": "io"}, "later"),
+    ("unavailable", {"why": "closed"}, "later"),
+    ("unavailable", {"why": "write"}, "later"),
+    # отказ по существу: повтор ничего не даст
+    ("unavailable", {"why": "scripts"}, "failed"),
+    ("failed", {"why": "timeout"}, "failed"),
+    ("failed", {"cmd": "routing-gw-setup.sh", "code": 1}, "failed"),
+    ("invalid", {"path": "uplink_if", "why": "shape"}, "failed"),
+    ("denied", {"why": "class"}, "failed"),
+], ids=lambda v: v if isinstance(v, str) else (v.get("why") or v.get("cmd") or "-"))
 def test_uplink_end_outcome_follows_the_refusal(name, data, want):
     coreclient.use(_Refusing(name, data))
     how, out = gwguard.uplink_end("awg0", False, restore={"GATEWAY_PUBKEY": KEY_B})
     assert how == want and out, (how, out)
+
+
+@pytest.mark.parametrize("name, data", [("timeout", {"why": "call"}), ("unavailable", {"why": "io"}),
+                                        ("failed", {"why": "timeout"}), ("invalid", {"path": "x", "why": "shape"})],
+                         ids=["timeout", "io", "failed", "invalid"])
+def test_a_core_refusal_carries_its_name_and_reason(tmp_path, name, data):
+    """Отказ core несёт имя и причину (`code`, `why`): по ним итог аплинка
+    отличает обрыв посреди вызова от отказа по существу, не разбирая текст."""
+    coreclient.use(_Refusing(name, data))
+    with pytest.raises(gwguard.GwGuardError) as ei:
+        gwguard.uplink_begin(_uplink_file(tmp_path), "awg0", {}, 0)
+    assert (ei.value.code, ei.value.why) == (name, data["why"]), (ei.value.code, ei.value.why)
+    assert ei.value.later is False, "обрыв посреди начала — не «позже»: исход начала неизвестен"
+
+
+@pytest.mark.parametrize("name, data", LATER, ids=lambda v: v if isinstance(v, str) else v.get("why"))
+def test_later_refusals_stay_later_whatever_their_fields(tmp_path, name, data):
+    coreclient.use(_Refusing(name, data))
+    with pytest.raises(gwguard.GwGuardLater) as ei:
+        gwguard.uplink_begin(_uplink_file(tmp_path), "awg0", {}, 0)
+    assert ei.value.later is True
+    assert gwguard.uplink_end("awg0", False)[0] == "later"
+
+
+def test_a_plain_error_has_no_core_fields():
+    e = gwguard.GwGuardError("x")
+    assert (e.code, e.why, e.later) == ("", "", False)
 
 
 def test_uplink_end_of_the_guest_does_not_reach_core(monkeypatch):

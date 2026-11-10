@@ -10,9 +10,11 @@
 посреди транзакции не оставляет замок навсегда — предельный срок удержания
 (`HOLD_MAX_S`) отпускает его с записью в журнал. Короткая правка юнита
 (`with lock.brief(wait)`) берёт замок на себя, если он не в руках идущей
-транзакции этого же core; идёт своя транзакция — действие идёт под её замком,
-и `release()` ждёт, пока такие действия кончатся. Файл замка — 0600: скрипт
-обвязки берёт тот же flock от root, чужому пользователю хоста он не открыт.
+транзакции этого же core; идёт своя транзакция — действие идёт под её замком.
+`release()` при идущих таких действиях их не ждёт (итог транзакции обязан
+уложиться в срок операции) и flock под ними не снимает: замок переходит к
+ним, файл закрывает последнее. Файл замка — 0600: скрипт обвязки берёт тот же
+flock от root, чужому пользователю хоста он не открыт.
 """
 from __future__ import annotations
 
@@ -30,7 +32,6 @@ log = logging.getLogger("awgbot.core")
 
 PATH: Final = "/run/awg-gw-apply.lock"
 HOLD_MAX_S: Final = 900.0                  # дольше транзакция аплинка не живёт: начало — до 2 минут, проба — минута, итог — до 90 с
-BORROW_WAIT_S: Final = 120.0               # release ждёт короткие действия под замком транзакции не дольше
 
 
 class ApplyLock:
@@ -40,6 +41,7 @@ class ApplyLock:
         self._guard: Final = threading.Lock()
         self._idle: Final = threading.Condition(self._guard)
         self._borrowed = 0                         # коротких действий под замком идущей транзакции
+        self._leaving = False                      # транзакция кончилась, замок доживает у коротких действий
         self._local: Final = threading.local()     # вложенный brief того же потока замок второй раз не берёт
         self._fd: int | None = None
         self._since = 0.0
@@ -47,26 +49,34 @@ class ApplyLock:
 
     @property
     def held(self) -> bool:
-        return self._fd is not None
+        """Замок в руках идущей транзакции (доживающий у коротких действий — уже нет)."""
+        return self._fd is not None and not self._leaving
 
     def hold(self, wait: float) -> None:
         """Взять замок на транзакцию; не дождались за `wait` с — `busy`;
-        транзакция уже идёт — `busy{why: ours}`."""
+        транзакция уже идёт — `busy{why: ours}`. Замок прежней транзакции
+        доживает у коротких действий — ждём их в счёт того же `wait`."""
+        deadline = self._clock() + max(0.0, wait)
         with self._guard:
-            if self._fd is not None:
+            if self._fd is not None and not self._leaving:
                 raise ApiError("busy", {"why": "ours"})
-            self._fd = self._take(wait)
+            if not self._idle.wait_for(lambda: self._fd is None, timeout=max(0.0, wait)):
+                raise ApiError("busy", {"why": "ours"})
+            self._fd = self._take(max(0.0, deadline - self._clock()))
             self._since = self._clock()
             self._timer = threading.Timer(HOLD_MAX_S, self._expire)
             self._timer.daemon = True
             self._timer.start()
 
     def release(self) -> bool:
-        """Отпустить замок транзакции; не держали — False."""
+        """Отпустить замок транзакции; не держали — False. Под замком ещё идут
+        короткие действия — он переходит к ним (см. шапку): файл закроет последнее."""
         with self._guard:
-            if self._fd is None:
+            if self._fd is None or self._leaving:
                 return False
-            self._idle.wait_for(lambda: self._borrowed == 0, timeout=BORROW_WAIT_S)
+            if self._borrowed > 0:
+                self._leaving = True
+                return True
             self._drop()
             return True
 
@@ -94,6 +104,8 @@ class ApplyLock:
             finally:
                 with self._guard:
                     self._borrowed -= 1
+                    if self._leaving and self._borrowed == 0:
+                        self._drop()               # транзакция кончилась раньше: замок доживал у нас
                     self._idle.notify_all()
             return
         fd = self._take(wait)
@@ -129,6 +141,7 @@ class ApplyLock:
         if self._fd is not None:
             os.close(self._fd)                     # закрытие снимает flock
             self._fd = None
+        self._leaving = False
 
     def _expire(self) -> None:
         with self._guard:
@@ -136,3 +149,4 @@ class ApplyLock:
                 return
             log.warning("замок обвязки шлюза держался %d с без конца транзакции — отпускаю", int(HOLD_MAX_S))
             self._drop()
+            self._idle.notify_all()

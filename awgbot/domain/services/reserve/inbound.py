@@ -322,7 +322,9 @@ class ReserveInboundMixin:
             return []
         try:
             # гость — стоп ДО записи реплики: его снимок раз в 30 с иначе мог бы перезаписать финальную
-            rsvzone.guest_stop()
+            stopped, why = rsvzone.guest_stop()
+            if not stopped:
+                raise OSError(f"гость не остановлен: {why}")
             rsvzone.write_private(rsvzone.REP_PATH, blob)
             rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
             # гость подхватит реплику на старте, а она несёт базу основы на момент передачи — больше

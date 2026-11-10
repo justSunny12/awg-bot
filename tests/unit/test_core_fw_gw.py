@@ -47,7 +47,7 @@ pytestmark = pytest.mark.unit
 GUARD_LIST = ("nft", "-j", "list", "table", "inet", "awg_gw_guard")
 LAN_LIST = ("nft", "-j", "-t", "list", "table", "inet", "awg_lan")
 FWD_LIST = ("nft", "-j", "list", "chain", "ip", "filter", "FORWARD")
-IPT_FWD = ("iptables", "-w", "-S", "FORWARD")
+IPT_FWD = ("iptables", "-w", "2", "-S", "FORWARD")
 NO_TABLE = Done(1, "", "Error: No such file or directory\nlist table inet awg_gw_guard\n")
 
 
@@ -326,16 +326,56 @@ def test_a_chain_without_a_policy_word_accepts_and_no_chain_is_none():
 
 @pytest.mark.parametrize("answer", [
     ApiError("unavailable", {"cmd": "iptables"}),
-    ApiError("failed", {"cmd": "iptables", "why": "timeout", "tail": ""}),
-    Done(4, "", "iptables v1.8.10 (nf_tables): table `filter' is incompatible, use 'nft' tool."),
-], ids=["no-iptables", "timeout", "refused"])
-def test_without_a_readable_iptables_there_are_no_accepts_and_the_policy_stays(answer):
-    """iptables нет, завис или отказал — разрешений «нет», политика при этом
-    прочитана: проверка остаётся красной при чужом DROP, а не падает."""
+    Done(1, "", "iptables v1.8.10 (nf_tables): table `filter' is incompatible, use 'nft' tool."),
+], ids=["no-iptables", "refused"])
+def test_without_iptables_or_with_a_refusing_one_there_are_no_accepts_and_the_policy_stays(answer):
+    """iptables нет или он отказал по существу — разрешений «нет», политика при
+    этом прочитана: проверка остаётся красной при чужом DROP, а не падает."""
     host = FakeHost()
     host.on(FWD_LIST, _fwd("drop"))
     host.on(IPT_FWD, answer)
     assert GwTables(host).forward() == Forward("drop", ())
+
+
+@pytest.mark.parametrize("answer", [
+    Done(4, "", "Another app is currently holding the xtables lock. Stopped waiting after 2s."),
+    Done(1, "", "Another app is currently holding the xtables lock; still 1s 0us time ahead to have a chance to grab the lock..."),
+], ids=["code-4", "words"])
+def test_a_held_xtables_lock_is_busy_not_an_empty_chain(answer):
+    """Замок xtables занят (докер, ufw, соседний прогон обвязки) — цепочка не
+    прочиталась, и это «занято», а не «наших разрешений нет»: иначе при чужом
+    DROP панель шлюза краснела бы ложной тревогой «транзит перекрыт» на каждой
+    чужой правке iptables."""
+    host = FakeHost()
+    host.on(FWD_LIST, _fwd("drop"))
+    host.on(IPT_FWD, answer)
+    with pytest.raises(ApiError) as ei:
+        GwTables(host).forward()
+    assert (ei.value.name, ei.value.data) == ("busy", {"why": "xtables"}), (ei.value.name, ei.value.data)
+
+
+def test_a_stuck_iptables_is_raised_not_read_as_no_accepts():
+    """iptables завис и снят по сроку — отказ наружу, а не пустой список
+    разрешений: «не узнать» красной проверки не даёт."""
+    host = FakeHost()
+    host.on(FWD_LIST, _fwd("drop"))
+    host.on(IPT_FWD, ApiError("failed", {"cmd": "iptables", "why": "timeout", "tail": ""}))
+    with pytest.raises(ApiError) as ei:
+        GwTables(host).forward()
+    assert ei.value.name == "failed" and ei.value.data.get("why") == "timeout", ei.value.data
+
+
+def test_the_xtables_lock_is_waited_less_than_the_program_deadline():
+    """`iptables -w 2`: ожидание замка короче срока программы — занятый замок
+    приходит словом «занят», а не снятием программы по сроку (без числа
+    `-w` ждёт бесконечно, и срок core обрывал бы его)."""
+    host = FakeHost()
+    host.on(FWD_LIST, _fwd("drop"))
+    host.on(IPT_FWD, Done(0, IPT_OURS, ""))
+    GwTables(host).forward()
+    ev = next(e for e in host.events if e.argv[:1] == ("iptables",))
+    assert ev.argv[:3] == ("iptables", "-w", "2"), ev.argv
+    assert 2 < ev.timeout, f"срок программы {ev.timeout} с не длиннее ожидания замка"
 
 
 # ── наборы с динамикой ───────────────────────────────────────────────────────
@@ -644,7 +684,7 @@ def test_the_facade_reads_the_lan_table_and_the_forward_chain(gw_core):
     assert gwguard.iptables_forward_policy() == "drop"
     assert gwguard.forward_accepts() == {"i:awg0", "i:awglink", "o:awglink"}
     gw_core.host.on(FWD_LIST, ApiError("unavailable", {"cmd": "nft"}))
-    assert gwguard.iptables_forward_policy() is None and gwguard.forward_accepts() == set(), (
+    assert gwguard.iptables_forward_policy() is None and gwguard.forward_accepts() is None, (
         "нечем прочитать — «не знаю», не исключение посреди тика")
 
 
@@ -746,3 +786,19 @@ def test_a_failed_env_write_rolls_the_keep_block_back(gw_core, tmp_path, monkeyp
         assert settings.get("quiet_hours.quiet_hours_start") == 23, "conf не откатился"
     finally:
         restore_settings()
+
+
+def test_the_forward_read_with_both_its_programs_fits_in_its_time_class():
+    """`fw.gw_forward` — две программы по сроку чтения (`nft` цепочки и
+    `iptables -S`): в класс «чтение» не укладываются, класс — «применение»."""
+    from awgbot.common import timeouts
+    from awgbot.proto.ops import time_ms
+    host = FakeHost()
+    host.on(FWD_LIST, _fwd("drop"))
+    host.on(IPT_FWD, Done(0, IPT_OURS, ""))
+    GwTables(host).forward()
+    spent = sum(e.timeout for e in host.events if e.kind == "run")
+    ceiling = time_ms(fw_api.Api.gw_forward)
+    assert ceiling == timeouts.CLASS_MS["apply"], ceiling
+    assert spent > timeouts.CLASS_MS["read"] / 1000, "программы укладываются в чтение — проверка ни о чём"
+    assert spent < ceiling / 1000, f"сроки программ {spent} с — не меньше потолка операции"

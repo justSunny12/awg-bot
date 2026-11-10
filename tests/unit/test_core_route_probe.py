@@ -399,11 +399,12 @@ def core(core_inproc, monkeypatch):
 def test_probe_and_ping_are_reads_with_the_time_of_an_apply():
     """Зонд и пинг ничего не меняют, но идут секундами: класс времени —
     применения (60 с), иначе срок чтения (5 с) обрывал бы зонд на пределе
-    договора; факты — обычное чтение."""
+    договора. Факты — тоже: до десятка программ по сроку чтения каждая, в класс
+    «чтение» не укладываются."""
     ops = ops_of(route_api.Api, "route")
     assert [kind_of(ops[n]) for n in ("probe", "ping", "facts")] == ["read"] * 3
     assert time_ms(ops["probe"]) == time_ms(ops["ping"]) == timeouts.CLASS_MS["apply"]
-    assert time_ms(ops["facts"]) == timeouts.CLASS_MS["read"]
+    assert time_ms(ops["facts"]) == timeouts.CLASS_MS["apply"]
     assert PROBE_TIMEOUT_MAX * 1000 < timeouts.CLASS_MS["apply"]
 
 
