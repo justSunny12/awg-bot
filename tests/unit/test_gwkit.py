@@ -242,3 +242,112 @@ def test_the_cli_refuses_before_building(monkeypatch, capsys):
     monkeypatch.setattr("sys.stdout.isatty", lambda: False, raising=False)
     assert gwkit.main(["--stdout"]) == 1
     assert "версия сервера AWG" in capsys.readouterr().err
+
+
+# ── кит из архива выпуска: подпись едет рядом с архивом ──────────────────────
+
+def _signed_release(tmp_path, monkeypatch, *, keys_in_install: bool = True, version: str = "3.4.0"):
+    """Установка-заглушка с ключами подписи и «архив выпуска» той же версии с
+    подписью рядом; установщик в архиве записывает, что лежит возле него."""
+    import base64
+    import shutil
+    from nacl.signing import SigningKey
+    from tools import release_sign
+    root, cache = _tree(tmp_path)
+    (root / "install" / "awg-bot-install.sh").write_text(
+        '#!/usr/bin/env bash\nd="$(cd "$(dirname "$0")/.." && pwd)"\n'
+        'printf "%s\\n" "$@" > "$KIT_ARGS"\n'
+        'cp "$d/awg-bot.tgz" "$KIT_SEEN/awg-bot.tgz" 2>/dev/null\n'
+        'cp "$d/awg-bot.tgz.sig" "$KIT_SEEN/awg-bot.tgz.sig" 2>/dev/null\nexit 0\n', encoding="utf-8")
+    key = SigningKey.generate()
+    keys = tmp_path / "keys"
+    keys.mkdir()
+    (keys / "main.pub").write_text(base64.b64encode(bytes(key.verify_key)).decode() + "\n", encoding="ascii")
+    src = tmp_path / "release-src"
+    shutil.copytree(root, src)
+    (src / "awgbot" / "__version__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
+    release = tmp_path / "dl" / "awg-bot.tgz"
+    release.parent.mkdir()
+    release.write_bytes(dist.archive(src))
+    monkeypatch.setenv(release_sign.SEED_ENV, base64.b64encode(bytes(key)).decode())
+    release.with_name("awg-bot.tgz.sig").write_bytes(release_sign.sign(release, "main", keys))
+    if keys_in_install:
+        shutil.copytree(keys, root / "awgbot" / "core" / "keys")
+    return root, cache, release
+
+
+def _run_built(tmp_path, kit: bytes, cache):
+    gw_cache = tmp_path / "gw-awg-src"
+    text = kit.decode("utf-8").replace(f'_cache="{cache}"', f'_cache="{gw_cache}"', 1)
+    text = text.replace('[ "$(id -u)" = "0" ] ||', "true ||", 1)
+    path = tmp_path / "awg-gw-kit.sh"
+    path.write_text(text, encoding="utf-8")
+    seen = tmp_path / "seen"
+    seen.mkdir()
+    r = subprocess.run(["sh", str(path), "--join", "AWGJ1.DUMMYTOKEN"], capture_output=True, text=True, timeout=60,
+                       env={"PATH": os.environ["PATH"], "KIT_ARGS": str(tmp_path / "args"),
+                            "KIT_SEEN": str(seen), "TMPDIR": str(tmp_path)})
+    return r, seen
+
+
+def test_the_kit_from_a_release_archive_puts_the_signature_next_to_the_archive(tmp_path, monkeypatch):
+    """Архив выпуска и `<архив>.sig` едут в ките как есть и на шлюзе лежат рядом
+    в момент запуска установщика: стоящий агент проверит подпись в `awg-bot
+    update`. Установщик зовётся с тем же `--skip-verify` — он снимает только
+    сверку sha256 с GitHub."""
+    root, cache, release = _signed_release(tmp_path, monkeypatch)
+    kit = gwkit.build(root, cache, release)
+    assert f"{gwkit.MARK}awg-bot.tgz.sig\n" in kit.decode("utf-8")
+    r = subprocess.run(["sh", "-n"], input=kit.decode("utf-8").split("exit 0\n", 1)[0], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    r, seen = _run_built(tmp_path, kit, cache)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (seen / "awg-bot.tgz").read_bytes() == release.read_bytes()
+    assert (seen / "awg-bot.tgz.sig").read_bytes() == release.with_name("awg-bot.tgz.sig").read_bytes()
+    assert (tmp_path / "args").read_text(encoding="utf-8").split() == ["--skip-verify", "--join"]
+
+
+def test_the_kit_from_the_install_carries_no_signature_and_no_archive_stays(tmp_path, monkeypatch):
+    """Код из установки — не архив выпуска: подписи к нему нет, архив после
+    распаковки убирается, как прежде."""
+    root, cache, _release = _signed_release(tmp_path, monkeypatch)
+    kit = gwkit.build(root, cache)
+    assert f"{gwkit.MARK}awg-bot.tgz.sig\n" not in kit.decode("utf-8")
+    r, seen = _run_built(tmp_path, kit, cache)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not list(seen.iterdir())
+
+
+def test_the_kit_refuses_a_release_signature_the_gateway_would_reject(tmp_path, monkeypatch):
+    root, cache, release = _signed_release(tmp_path, monkeypatch)
+    release.write_bytes(dist.archive(tmp_path / "opt"))          # другой архив под прежней подписью
+    with pytest.raises(gwkit.KitError, match="подпись выпуска не принята: .* шлюз такой архив не поставит"):
+        gwkit.build(root, cache, release)
+
+
+def test_the_kit_carries_the_signature_unchecked_while_the_install_has_no_keys(tmp_path, monkeypatch):
+    """Переходное состояние: ключей в установке сервера нет — сверить нечем,
+    подпись едет как есть (проверит тот, у кого ключи есть)."""
+    root, cache, release = _signed_release(tmp_path, monkeypatch, keys_in_install=False)
+    release.with_name("awg-bot.tgz.sig").write_bytes(b"DUMMY\n")
+    assert f"{gwkit.MARK}awg-bot.tgz.sig\n" in gwkit.build(root, cache, release).decode("utf-8")
+
+
+def test_the_kit_from_a_release_archive_without_a_signature_is_a_plain_kit(tmp_path, monkeypatch):
+    root, cache, release = _signed_release(tmp_path, monkeypatch)
+    release.with_name("awg-bot.tgz.sig").unlink()
+    kit = gwkit.build(root, cache, release).decode("utf-8")
+    assert f"{gwkit.MARK}awg-bot.tgz.sig\n" not in kit and 'rm -f "$_d/awg-bot.tgz"' in kit
+
+
+def test_the_kit_refuses_a_release_archive_of_another_version(tmp_path, monkeypatch):
+    root, cache, release = _signed_release(tmp_path, monkeypatch, version="3.4.1")
+    with pytest.raises(gwkit.KitError, match="архив выпуска — v3.4.1, а сервер AWG — v3.4.0"):
+        gwkit.build(root, cache, release)
+    with pytest.raises(gwkit.KitError, match="архив выпуска не читается"):
+        gwkit.build(root, cache, tmp_path / "no-such.tgz")
+
+
+def test_the_verb_passes_the_release_archive_to_the_tool():
+    assert 'bot_tool tools.gwkit --stdout "$2"' in flat()
+    assert gwkit.main(["--stdout", "a", "b"]) == 2

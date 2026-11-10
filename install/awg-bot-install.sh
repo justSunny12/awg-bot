@@ -74,6 +74,13 @@
 # сверяет, но выпуск знает. GitHub не ответил — ставим без сверки, файла нет;
 # своя сборка (--skip-verify без совпавшего sha256) — файла нет.
 #
+# ПОДПИСЬ ВЫПУСКА. Труба качает и ассет awg-bot.tgz.sig (тот же адрес с «.sig»)
+# и кладёт его рядом с архивом; нет ассета или не скачался — ставим без него.
+# Здесь подпись не проверяется: при первой установке ключей на хосте ещё нет.
+# Её проверяет `awg-bot update` стоящей установки, когда установщик отдаёт
+# архив ему (пункт «обновить», обновление шлюза перед подключением): подпись
+# едет рядом с архивом (tgz_out_of_src). --skip-verify подпись не снимает.
+#
 # Аргументы после `-s --`:
 #   … | sudo bash -s -- --join AWGJ1.<токен> [--yes]   # шлюз (ниже)
 #   … | sudo bash -s -- --role gateway                 # агент без команды — только поверх стоящего
@@ -322,6 +329,16 @@ if [[ "$PIPED" -eq 1 && -z "${1:-}" ]]; then
         || { rm -rf "$SRC_ROOT"; die "в архиве нет ожидаемого дерева — не та поставка?"; }
     TGZ="$SRC_ROOT/awg-bot.tgz"
     verify_archive "$TGZ" "$SRC_ROOT"
+    # Подпись выпуска (ассет awg-bot.tgz.sig) — рядом с архивом: её проверит
+    # `awg-bot update` уже стоящей установки, если дело дойдёт до обновления.
+    # Здесь она не проверяется: при первой установке ключей на хосте ещё нет.
+    # Ассета нет (выпуск до подписей) или не скачался — без неё, как прежде.
+    if curl -4 -fsSL --retry 2 --connect-timeout 5 --max-time 10 -o "$TGZ.sig" "$TGZ_URL.sig" 2>/dev/null && [[ -s "$TGZ.sig" ]]; then
+        log "подпись выпуска: скачана (awg-bot.tgz.sig)"
+    else
+        rm -f "$TGZ.sig"
+        log "подпись выпуска: у выпуска её нет или она не скачалась"
+    fi
     [[ -f "$SRC_ROOT/install/awg-bot-install.sh" ]] \
         || { rm -rf "$SRC_ROOT"; die "в поставке нет install/awg-bot-install.sh — не та поставка?"; }
     log "передаю управление установщику из поставки"
@@ -394,6 +411,11 @@ update_from_why() {   # update_from_why HAVE NEW — причина отказа
 }
 update_from_cmd() {   # update_from_cmd — команда человеку: скачать поставку выпуска-минимума и обновиться ею
     printf 'curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz https://github.com/%s/releases/download/v%s/awg-bot.tgz && sudo awg-bot update /tmp/awg-bot.tgz' "${REPO:-${AWG_BOT_REPO:-justSunny12/awg-bot}}" "$(src_update_from)"
+}
+tgz_out_of_src() {   # архив из временного каталога поставки — в свой каталог (тот сейчас уберут); подпись выпуска, если есть, — рядом
+    local sig="$TGZ.sig"
+    cp "$TGZ" "$(mktemp -d)/awg-bot.tgz"; TGZ="$_"
+    if [[ -f "$sig" ]]; then cp "$sig" "$TGZ.sig"; fi
 }
 wipe_previous() {
     # Снять прошлую установку целиком, вместе с данными и настройками — то же,
@@ -538,7 +560,7 @@ if [[ -n "${JOIN_TOKEN:-}" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
     fi
     case "${SRC_ROOT:-}" in
         /tmp/awg-bot-install.*)
-            case "$TGZ" in "$SRC_ROOT"/*) cp "$TGZ" "$(mktemp -d)/awg-bot.tgz"; TGZ="$_" ;; esac
+            case "$TGZ" in "$SRC_ROOT"/*) tgz_out_of_src ;; esac
             rm -rf "$SRC_ROOT" ;;
     esac
     cleanup=""
@@ -599,7 +621,7 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
             cleanup=""
             case "${SRC_ROOT:-}" in
                 /tmp/awg-bot-install.*)
-                    case "$TGZ" in "$SRC_ROOT"/*) cp "$TGZ" "$(mktemp -d)/awg-bot.tgz"; TGZ="$_" ;; esac
+                    case "$TGZ" in "$SRC_ROOT"/*) tgz_out_of_src ;; esac
                     rm -rf "$SRC_ROOT" ;;
             esac
             case "$TGZ" in /tmp/*) cleanup="$(dirname "$TGZ")" ;; esac

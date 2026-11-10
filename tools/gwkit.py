@@ -3,7 +3,8 @@
 tools/gwkit.py — `awg-bot gw-kit --stdout` на сервере AWG: поставка для
 шлюза без доступа к GitHub.
 
-    python -m tools.gwkit --stdout     кит одним sh-файлом — в stdout
+    python -m tools.gwkit --stdout                    кит одним sh-файлом — в stdout
+    python -m tools.gwkit --stdout <awg-bot.tgz>      то же, но код — архив выпуска с его подписью
 
 Внутри — код агента той же версии, что у сервера (util/dist: тот же состав,
 что у выпуска), и исходники AmneziaWG из кэша сервера
@@ -29,11 +30,23 @@ tools/gwkit.py — `awg-bot gw-kit --stdout` на сервере AWG: поста
 отказом установщик на шлюзе, если версия поставки не та, что в токене.
 Исходников AmneziaWG нет в кэше или sha256 не совпал — отказ с подсказкой
 `awg-bot awg install`. В терминал кит не пишется — только в трубу или файл.
+
+Подпись выпуска. Код, собранный из установки, — не архив выпуска (другой tar,
+другое время): подпись выпуска к нему не подходит, и агент с ключами подписи
+обновиться им не даст (`awg-bot update` на шлюзе откажет: подписи нет). Для
+такого шлюза кит собирается из архива выпуска: `--stdout <awg-bot.tgz>` — архив
+той же версии, что у сервера; файл `<awg-bot.tgz>.sig` рядом с ним кладётся в
+кит и на шлюзе ложится рядом с архивом — его и проверяет `awg-bot update`
+стоящего агента. Здесь подпись сверяется заранее ключами этой установки (если
+они в ней есть): кит с подписью, которую шлюз отвергнет, не собирается.
+`--skip-verify`, с которым кит зовёт установщик, снимает только сверку sha256 с
+GitHub, не подпись.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import sys
 from pathlib import Path
 
@@ -118,7 +131,7 @@ _d="$(mktemp -d /tmp/awg-bot-install.XXXXXX)"
 trap 'rm -rf "$_d"' EXIT
 _take awg-bot.tgz > "$_d/awg-bot.tgz"
 tar xzf "$_d/awg-bot.tgz" -C "$_d" --no-same-owner
-rm -f "$_d/awg-bot.tgz"
+{keep}
 [ -f "$_d/install/awg-bot-install.sh" ] || {{ echo "поставка повреждена: в ней нет установщика"; exit 1; }}
 set +e
 AWG_JOIN_TOKEN="$_token" bash "$_d/install/awg-bot-install.sh" --skip-verify $_yes --join
@@ -127,15 +140,51 @@ exit "$_rc"
 '''
 
 
-def build(root: Path | None = None, cache: Path = SRC_CACHE) -> bytes:
-    """Кит одним sh-файлом."""
+# Архив из установки шлюзу после распаковки не нужен. Архив выпуска с подписью
+# остаётся рядом с распакованным: установщик найдёт его там и, если агент уже
+# стоит, отдаст `awg-bot update` вместе с подписью.
+_KEEP_PLAIN = 'rm -f "$_d/awg-bot.tgz"'
+_KEEP_SIGNED = ('_take awg-bot.tgz.sig > "$_d/awg-bot.tgz.sig"\n'
+                '[ -s "$_d/awg-bot.tgz.sig" ] || { echo "поставка повреждена: подпись выпуска не распаковалась"; exit 1; }')
+
+
+def release_code(release: Path, root: Path, ver: str) -> tuple[bytes, bytes]:
+    """(архив выпуска, его подпись или b"") для кита: версия архива — версия
+    установки; подпись (`<архив>.sig` рядом) сверена ключами установки, если
+    они в ней есть."""
+    from awgbot.core import verify
+    try:
+        code = release.read_bytes()
+    except OSError as e:
+        raise KitError(f"архив выпуска не читается: {e.strerror or e}")
+    try:
+        got = verify.archive_version(io.BytesIO(code))
+    except verify.Refused as e:
+        raise KitError(f"{release}: {e.words()}")
+    if got != ver:
+        raise KitError(f"архив выпуска — v{got}, а сервер AWG — v{ver or '?'}: поставка для шлюза собирается "
+                       "из выпуска той же версии")
+    try:
+        sig = release.with_name(release.name + ".sig").read_bytes()
+    except FileNotFoundError:
+        return code, b""
+    except OSError as e:
+        raise KitError(f"подпись выпуска не читается: {e.strerror or e}")
+    keys = root / "awgbot" / "core" / "keys"
+    if (keys / "main.pub").is_file():
+        try:
+            verify.verify(io.BytesIO(code), sig, verify.trusted(keys))
+        except verify.Refused as e:
+            raise KitError(f"подпись выпуска не принята: {e.words()} — шлюз такой архив не поставит")
+    return code, sig
+
+
+def build(root: Path | None = None, cache: Path = SRC_CACHE, release: Path | None = None) -> bytes:
+    """Кит одним sh-файлом. `release` — архив выпуска вместо кода из установки
+    (с подписью `<архив>.sig`, если она рядом)."""
     from awgbot.util import dist
     root = (root or dist.install_root()).resolve()
     sources = awg_sources(root, cache)
-    try:
-        code = dist.archive(root)
-    except dist.DistError as e:
-        raise KitError(str(e))
     ver = ""
     try:
         import re
@@ -143,11 +192,22 @@ def build(root: Path | None = None, cache: Path = SRC_CACHE) -> bytes:
         ver = m.group(1) if m else ""
     except OSError:
         pass
+    sig = b""
+    if release is not None:
+        code, sig = release_code(release, root, ver)
+    else:
+        try:
+            code = dist.archive(root)
+        except dist.DistError as e:
+            raise KitError(str(e))
     head = HEAD.format(version=ver or "?", mark=MARK, end=END, cache=str(cache),
-                       sources=" ".join(name for name, _ in sources))
+                       sources=" ".join(name for name, _ in sources),
+                       keep=_KEEP_SIGNED if sig else _KEEP_PLAIN)
     body = [head, "exit 0\n"]
     body += [_payload(name, blob) for name, blob in sources]
     body.append(_payload("awg-bot.tgz", code))
+    if sig:
+        body.append(_payload("awg-bot.tgz.sig", sig))
     return "".join(body).encode("utf-8")
 
 
@@ -176,17 +236,18 @@ def check_version(kit: str, want: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if argv[:1] != ["--stdout"]:
-        print("usage: awg-bot gw-kit --stdout | ssh root@ШЛЮЗ 'cat > /root/awg-gw-kit.sh && "
-              "sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'", file=sys.stderr)
+    if argv[:1] != ["--stdout"] or len(argv) > 2:
+        print("usage: awg-bot gw-kit --stdout [<архив выпуска awg-bot.tgz>] | ssh root@ШЛЮЗ "
+              "'cat > /root/awg-gw-kit.sh && sh /root/awg-gw-kit.sh --join <токен AWGJ1…>'", file=sys.stderr)
         return 2
+    release = Path(argv[1]) if len(argv) == 2 else None
     if sys.stdout.isatty():
         print("[awg-bot:ОШИБКА] поставка — двоичный поток: направь её в ssh или в файл", file=sys.stderr)
         return 2
     try:
         from awgbot.common import config
         check_version(str(config.INSTALLED_VERSION).lstrip("v"), join_version())
-        blob = build()
+        blob = build(release=release)
     except KitError as e:
         print(f"[awg-bot:ОШИБКА] {e}", file=sys.stderr)
         return 1
