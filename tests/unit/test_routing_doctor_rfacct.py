@@ -92,7 +92,18 @@ def test_a_partial_chain_is_a_warning_not_a_failure(monkeypatch):
     [(mark, title, detail)] = doc._probe_rf_acct(pause=0)
     assert mark == doc._WARN, "неполная цепочка показана зелёной"
     assert title == f"Учёт РФ-трафика: 1 устройство, ↑ 1.00 МБ, ↓ 0.00 МБ {TAIL}", title
-    assert detail == "Правил в цепочке 2, ждём 4 — ближайший опрос перепишет.", detail
+    assert detail == "Правил в цепочке 2, ждём 4 (при паре серверов — 6) — ближайший опрос перепишет.", detail
+
+
+def test_the_chain_of_a_server_pair_is_whole(monkeypatch):
+    """При паре серверов правил шесть (транзит второго сервера): слой учёта зелёный,
+    а не «ждём 4» навсегда. Есть ли пара, диагностика не знает — годится любой из двух составов."""
+    _Kernel(monkeypatch, _acct(up=1_000_000, dn=0, devices=1, rules=6))
+    [(mark, _title, detail)] = doc._probe_rf_acct(pause=0)
+    assert (mark, detail) == (doc._OK, ""), (mark, detail)
+    _Kernel(monkeypatch, _acct(up=1_000_000, dn=0, devices=1, rules=5))
+    [(mark, _title, detail)] = doc._probe_rf_acct(pause=0)
+    assert mark == doc._WARN and "Правил в цепочке 5" in detail, (mark, detail)
 
 
 def test_growth_between_two_reads_is_reported(monkeypatch):
