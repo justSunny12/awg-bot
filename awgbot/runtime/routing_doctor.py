@@ -186,11 +186,15 @@ def _probe_rf_acct(pause: float = 3.0) -> list[tuple[str, str, str]]:
             grow = f"; за {pause:g} с итог " + (f"вырос на {_mb(d)}" if d > 0 else "не изменился")
     # неполная цепочка — не отказ тракта: трафик идёт, опрос перепишет правила
     from awgbot.bot.texts.fmt import plural_ru
-    return [(_OK if acct.rules == rfacct.RULES else _WARN,
+    # при паре серверов правил на два больше (транзит второго сервера): есть ли пара, диагностика не знает —
+    # полной считается цепочка любого из двух составов
+    plain, paired = rfacct.rules_count(), rfacct.rules_count("пара")
+    whole = acct.rules in (plain, paired)
+    return [(_OK if whole else _WARN,
              f"Учёт РФ-трафика: {n_dev} {plural_ru(n_dev, 'устройство', 'устройства', 'устройств')}, "
              f"↑ {_mb(up)}, ↓ {_mb(dn)} с перезагрузки сервера или пересоздания таблицы{grow}",
-             "" if acct.rules == rfacct.RULES else
-             f"Правил в цепочке {acct.rules}, ждём {rfacct.RULES} — ближайший опрос перепишет.")]
+             "" if whole else
+             f"Правил в цепочке {acct.rules}, ждём {plain} (при паре серверов — {paired}) — ближайший опрос перепишет.")]
 
 
 def main() -> int:
