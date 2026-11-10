@@ -62,7 +62,7 @@ _count() { tar tzf "$1" | grep -vc '/$'; }
 build_bot() {
     local s; s="$(mktemp -d)"
     for p in awgbot tools conf; do _stage_copy "$p" "$s"; done
-    rm -f "$s/tools/release_meta.py"                                 # инструмент выпуска — не поставка
+    rm -f "$s/tools/release_meta.py" "$s/tools/release_sign.py"      # инструменты выпуска — не поставка
     mkdir -p "$s/install"
     # ВСЕ скрипты install, включая бутстрап: поставка — ОДИН архив, установщик
     # едет внутри него (docs/ROADMAP.md, п.8). Именно все, а не перечисление по

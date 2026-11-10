@@ -320,9 +320,10 @@ RULES: dict[str, frozenset[str]] = {
     "agent": frozenset({"proto", "common", "render", "agent"}),
     "bot": frozenset({"proto", "common", "render", "bot"}),
 }
-# сторонние пакеты: в proto и core — ни одного, в common — только YAML
+# сторонние пакеты: в proto — ни одного, в common — только YAML, в core — только PyNaCl
+# (подпись выпусков проверяет core, а ed25519 в стандартной библиотеке нет)
 THIRD_PARTY: dict[str, frozenset[str] | None] = {
-    "proto": frozenset(), "core": frozenset(), "common": frozenset({"yaml", "ruamel"}),
+    "proto": frozenset(), "core": frozenset({"nacl"}), "common": frozenset({"yaml", "ruamel"}),
 }
 STDLIB = frozenset(sys.stdlib_module_names)
 # переходные модули common, которые при импорте читают окружение и YAML установки:
