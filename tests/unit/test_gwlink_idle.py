@@ -337,41 +337,49 @@ def test_the_channel_port_falls_back_to_the_default_on_junk(monkeypatch):
         assert linkclient.server_port() == linkclient.DEFAULT_PORT
 
 
-def test_the_server_address_is_taken_from_the_kernel_not_from_a_config(monkeypatch):
-    """Свой адрес в линке спрашиваем у ядра: конфиг могли и не применить. Из
-    /30 второй хост считается однозначно — адресов там ровно два."""
-    import subprocess
-
-    out = {"text": "2: awglink    inet 10.99.99.2/30 scope global awglink\\       valid_lft forever"}
-
-    def run(argv, **kw):
-        return subprocess.CompletedProcess(argv, 0, stdout=out["text"].encode(), stderr=b"")
-    monkeypatch.setattr(subprocess, "run", run)
+def test_the_server_address_is_taken_from_the_kernel_not_from_a_config(core_inproc):
+    """Свой адрес в линке спрашиваем у ядра (`iface.live_addrs` у core): конфиг
+    могли и не применить. Из /30 второй хост считается однозначно — адресов
+    там ровно два."""
+    core_inproc.route.addrs[config.GW_LINK_IF] = ["10.99.99.2/30"]
     assert linkclient.server_address() == "10.99.99.1"
-    out["text"] = "2: awglink    inet 10.99.99.6/30 scope global awglink"
+    core_inproc.route.addrs[config.GW_LINK_IF] = ["10.99.99.6/30"]
     assert linkclient.server_address() == "10.99.99.5", "второй слот линка"
+    assert core_inproc.calls == ["iface.live_addrs"] * 2, core_inproc.calls
+    assert ("ip", "-j", "-4", "addr", "show", "dev", config.GW_LINK_IF) in core_inproc.host.commands()
 
 
-@pytest.mark.parametrize("broken", ["", "2: awglink    inet 10.99.99.2/24 scope global awglink",
-                                    "2: awglink    inet6 fe80::1/64 scope link"])
-def test_an_unusable_link_address_yields_no_server_address(monkeypatch, broken):
-    """Линк не поднят или поднят не так — идти некуда. Пустая строка честнее
-    выдуманного адреса: клиент просто подождёт следующей попытки."""
-    import subprocess
-    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(
-        argv, 0, stdout=broken.encode(), stderr=b""))
+@pytest.mark.parametrize("broken", [None, [], ["10.99.99.2/24"]])
+def test_an_unusable_link_address_yields_no_server_address(core_inproc, broken):
+    """Линка в ядре нет, поднят без адреса IPv4 или поднят не так — идти
+    некуда. Пустая строка честнее выдуманного адреса: клиент просто подождёт
+    следующей попытки."""
+    if broken is None:
+        core_inproc.route.links.discard(config.GW_LINK_IF)
+    else:
+        core_inproc.route.addrs[config.GW_LINK_IF] = broken
     assert linkclient.server_address() == ""
+    assert core_inproc.calls == ["iface.live_addrs"], core_inproc.calls
 
 
-def test_a_missing_ip_binary_is_not_an_exception(monkeypatch):
-    """На шлюзе без iproute2 (и в среде теста) вызов просто не удаётся:
-    клиент обязан пережить это бэкоффом, а не падением задачи."""
-    import subprocess
-
-    def boom(*a, **k):
-        raise FileNotFoundError("ip")
-    monkeypatch.setattr(subprocess, "run", boom)
+@pytest.mark.parametrize("refusal", ["unavailable", "busy", "timeout"])
+def test_a_core_refusal_is_no_address_and_not_an_exception(core_inproc, refusal):
+    """Core отказал (программы нет, занят, срок) — адрес не узнан: клиент
+    обязан пережить это бэкоффом, а не падением задачи."""
+    from awgbot.proto.errors import ApiError
+    core_inproc.route.addrs[config.GW_LINK_IF] = ["10.99.99.2/30"]
+    core_inproc.host.on(("ip", "-j", "-4", "addr", "show", "dev"), ApiError(refusal, {"cmd": "ip"}))
     assert linkclient.server_address() == ""
+    assert core_inproc.calls == ["iface.live_addrs"], core_inproc.calls
+
+
+def test_the_guest_instance_does_not_ask_core_for_the_link_address(monkeypatch, core_inproc):
+    """Гостевой экземпляр к core хоста не ходит: клиент отказывает ему до
+    соединения, и адреса линка у него нет (канал шлюза — не его роль)."""
+    core_inproc.route.addrs[config.GW_LINK_IF] = ["10.99.99.2/30"]
+    monkeypatch.setattr(config, "GUEST", True)
+    assert linkclient.server_address() == ""
+    assert core_inproc.calls == [], core_inproc.calls
 
 
 def test_backoff_grows_to_five_minutes_and_is_always_jittered():

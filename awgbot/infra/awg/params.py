@@ -14,7 +14,7 @@ from awgbot.infra import awg as pkg       # имена пакета — чере
 from awgbot.infra import coreclient
 from awgbot.proto.errors import RemoteError
 
-from .common import AwgError, refused
+from .common import refused
 from .parsers import _OBFUSCATION_KEYS
 
 
@@ -168,14 +168,11 @@ def detect_topology() -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def gen_keypair() -> tuple[str, str]:
-    """Генерирует пару (private, public) ОДНИМ exec (пайп в sh).
-    Приватный ключ не касается диска и не светится в аргументах процесса."""
-    script = ("priv=$(awg genkey); pub=$(printf '%s' \"$priv\" | awg pubkey); "
-              "printf '%s\\n%s\\n' \"$priv\" \"$pub\"")
-    out = pkg._exec_sh(script).stdout.decode().strip().splitlines()
-    if len(out) != 2:
-        raise AwgError("Генерация ключей вернула неожиданный вывод")
-    priv, pub = out[0].strip(), out[1].strip()
+    """Пара (закрытый, открытый) — base64, как в конфигах. Считается в самом
+    процессе (`util/wgkeys`, та же Curve25519, что у `awg genkey`/`awg pubkey`):
+    закрытый ключ не касается диска и не уходит ни в какой другой процесс."""
+    from awgbot.util import wgkeys
+    priv, pub = wgkeys.keypair()
     pkg._validate_key(pub)
     return priv, pub
 

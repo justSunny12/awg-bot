@@ -73,7 +73,6 @@ import contextlib
 import ipaddress
 import logging
 import random          # noqa: F401 — пауза обновления по каналу (upd) — через пакет: её подменяют тесты
-import subprocess
 import time
 
 from awgbot.common import config
@@ -124,16 +123,21 @@ def server_port() -> int:
 
 
 def server_address() -> str:
-    """Адрес ВПС в /30 линка: наш адрес спрашиваем у ядра, второй считается
-    однозначно. Ядро достовернее конфига — его могли и не применить."""
-    try:
-        proc = subprocess.run(["ip", "-4", "-o", "addr", "show", "dev", config.GW_LINK_IF],
-                              capture_output=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
+    """Адрес ВПС в /30 линка: наш адрес спрашиваем у ядра (`iface.live_addrs`
+    у службы хоста), второй считается однозначно. Ядро достовернее конфига —
+    его могли и не применить. Служба хоста не ответила — адреса не узнали:
+    пусто, как и при неподнятом линке, клиент подождёт следующей попытки.
+    Гостевой экземпляр к службе хоста не ходит: канал шлюза — не его роль."""
+    if config.GUEST:
         return ""
-    for tok in proc.stdout.decode(errors="replace").split():
-        if "/" not in tok or tok.count(".") != 3:
-            continue
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    try:
+        addrs = coreclient.iface().live_addrs(config.GW_LINK_IF)
+    except (RemoteError, ValueError) as e:
+        log.debug("адрес линка %s не узнан: %s", config.GW_LINK_IF, e)
+        return ""
+    for tok in addrs:
         try:
             iface = ipaddress.ip_interface(tok)
         except ValueError:

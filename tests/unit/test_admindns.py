@@ -306,3 +306,63 @@ def test_intercept_refresh_in_guest_mode_never_reaches_core(monkeypatch, core_in
     monkeypatch.setattr(coreclient, "dns", lambda: pytest.fail("гость взял клиента core"))
     assert admindns.intercept_refresh() is False
     assert core_inproc.calls == [] and core_inproc.dns.runs == 0
+
+
+# ── живость юнитов резолверов: `unit.state` у core ───────────────────────────
+def _show(core_inproc, unit, answer):
+    core_inproc.host.on(("systemctl", "show", unit), answer)
+
+
+@pytest.mark.parametrize("active,want", [("active", True), ("reloading", True), ("inactive", False),
+                                         ("failed", False), ("activating", False), ("", None)])
+def test_unit_liveness_is_asked_from_core(core_inproc, active, want):
+    """Жив — то, что считал живым `systemctl is-active` (active, reloading);
+    systemd промолчал (поле пусто) — не узнать, а не «лежит»."""
+    from awgbot.core.os.host import Done
+    from awgbot.infra import resolver
+    for unit in ("awgbot-admin-dns.service", "dnsmasq.service"):
+        _show(core_inproc, unit, Done(0, f"ActiveState={active}\nUnitFileState=enabled\nResult=success\n", ""))
+    assert admindns.service_active() is want
+    assert resolver.service_active() is want
+    assert core_inproc.calls == ["unit.state"] * 2, core_inproc.calls
+    asked = [c[2] for c in core_inproc.host.commands() if c[:2] == ("systemctl", "show")]
+    assert asked == ["awgbot-admin-dns.service", "dnsmasq.service"], asked
+
+
+@pytest.mark.parametrize("refusal", ["unavailable", "busy", "timeout"])
+def test_a_core_refusal_about_a_unit_is_unknown_not_dead(core_inproc, conf, refusal):
+    """Отказ core (службы нет, занята, срок) — «не узнать»: None, как прежде
+    при недоступном systemctl. Адрес резолвера администратора при этом в
+    конфиги не идёт (жив — только по факту), но и «лежит» никто не слышит."""
+    from awgbot.infra import coreclient, resolver
+    from awgbot.proto.errors import RemoteError
+
+    class Refusing:
+        via = "core"
+
+        def call(self, method, params=None, **kw):
+            raise RemoteError(refusal, {"why": "test"}, via="core")
+    coreclient.use(Refusing())
+    conf.write_text("server=10.9.1.1\n", encoding="utf-8")
+    assert admindns.service_active() is None and resolver.service_active() is None
+    assert admindns.serving() is False
+
+
+def test_a_unit_outside_the_core_registry_is_unknown(core_inproc):
+    from awgbot.infra import resolver
+    assert resolver.service_active("чужой-юнит") is None
+    assert not [c for c in core_inproc.host.commands() if c[:1] == ("systemctl",)], core_inproc.host.commands()
+
+
+def test_the_guest_instance_does_not_ask_core_about_units(monkeypatch, core_inproc, conf):
+    """Гостевой экземпляр к core хоста не ходит: юниты хоста — не его, DNS
+    зоны ведёт её скрипт. «Не узнать» — и адрес резолвера администратора
+    хоста резерва в конфиги гостя не идёт."""
+    from awgbot.common import config
+    from awgbot.infra import coreclient, resolver
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(coreclient, "_stub", lambda module, api: pytest.fail(f"гость взял клиента core «{module}»"))
+    conf.write_text("server=10.9.1.1\n", encoding="utf-8")
+    assert admindns.service_active() is None and resolver.service_active() is None
+    assert admindns.serving() is False
+    assert core_inproc.calls == []

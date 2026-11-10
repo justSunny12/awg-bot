@@ -162,5 +162,7 @@ def probe(timeout: float = 2.0) -> bool:
 
 
 def service_active():
-    from awgbot.infra import systemd
-    return systemd.is_active(UNIT)
+    """Жив ли юнит резолвера администратора; None — не узнать (см.
+    `resolver.service_active`: отказ службы хоста — не «лежит»)."""
+    from awgbot.infra import resolver
+    return resolver.service_active(UNIT)

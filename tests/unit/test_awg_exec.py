@@ -52,16 +52,38 @@ def test_block_ip_rejects_bad_ip(monkeypatch):
 
 
 # ── ключи ────────────────────────────────────────────────────────────────────
-def test_gen_keypair(monkeypatch):
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, **k: _cp(f"PRIVKEY\n{_VALID_PUB}\n".encode()))
+def _no_process(monkeypatch):
+    def boom(*a, **k):
+        pytest.fail(f"генерация ключей запустила процесс: {a}")
+    for prim in ("_exec", "_exec_sh", "_exec_i", "_run"):
+        monkeypatch.setattr(awg, prim, boom)
+    monkeypatch.setattr(subprocess, "run", boom)
+
+
+def test_gen_keypair_is_a_real_pair_made_without_a_process(monkeypatch, core_inproc):
+    """Пара считается в самом процессе: ни `awg genkey`, ни core. Формат —
+    прежний: (закрытый, открытый), base64 от 32 байт, открытый выводится из
+    закрытого той же математикой, что `awg pubkey`."""
+    import base64
+
+    from awgbot.util import wgkeys
+    _no_process(monkeypatch)
     priv, pub = awg.gen_keypair()
-    assert priv == "PRIVKEY" and pub == _VALID_PUB
+    for key in (priv, pub):
+        assert awg._validate_key(key) == key and len(base64.b64decode(key, validate=True)) == 32
+    assert wgkeys.pubkey_of(priv) == pub != priv
+    assert awg.gen_keypair() != (priv, pub), "вторая пара — другая"
+    assert core_inproc.calls == [], core_inproc.calls
 
 
-def test_gen_keypair_bad_output(monkeypatch):
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, **k: _cp(b"only-one-line\n"))
-    with pytest.raises(awg.AwgError):
-        awg.gen_keypair()
+def test_gen_keypair_in_guest_mode_needs_neither_core_nor_a_process(monkeypatch, core_inproc):
+    """Гостевой экземпляр выдаёт ключи новых устройств так же, сам."""
+    from awgbot.util import wgkeys
+    monkeypatch.setattr(config, "GUEST", True)
+    _no_process(monkeypatch)
+    priv, pub = awg.gen_keypair()
+    assert wgkeys.pubkey_of(priv) == pub
+    assert core_inproc.calls == [], core_inproc.calls
 
 
 def test_pubkey_of(monkeypatch):

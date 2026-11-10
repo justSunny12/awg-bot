@@ -103,7 +103,8 @@ def collect_warnings_gateway(services=None) -> list[str]:
     if not os.path.exists(_c.GW_LINK_CONF):
         warns.append(f"нет конфига линка {_c.GW_LINK_CONF} — линк не поднимется; "
                      "шлюз подключается командой из бота сервера AWG: «🛰 Шлюзы» → «🛰 Подключить шлюз»")
-    if _unit_enabled(_c.GW_UNIT) != "enabled":
+    gw_unit = _gw_unit_enabled()
+    if gw_unit and gw_unit != "enabled":
         warns.append(f"автозапуск обвязки ({_c.GW_UNIT}) выключен — после перезагрузки обвязка "
                      f"шлюза не восстановится")
     # Спрашиваем gwguard, а не конфиг: подсеть пользователей приезжает в бандле и
@@ -331,6 +332,19 @@ def _unit_enabled(unit: str) -> str:
     systemctl недоступен."""
     from awgbot.infra import systemd
     return systemd.enabled_state(unit)
+
+
+def _gw_unit_enabled() -> str:
+    """Включён ли юнит обвязки шлюза (`UnitFileState` из `unit.state` у службы
+    хоста: enabled/disabled/masked/…); пусто — не узнать. Служба хоста на
+    старте может ещё не отвечать — это не «автозапуск выключен»: замечание
+    без факта не пишем."""
+    try:
+        from awgbot.infra import gwguard
+        return str(gwguard.unit_state().get("UnitFileState", ""))
+    except Exception as e:                       # noqa: BLE001
+        log.warning("preflight(gw): автозапуск обвязки: %s", e)
+        return ""
 
 
 def _service_autostart_warning() -> list[str]:

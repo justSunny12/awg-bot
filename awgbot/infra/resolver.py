@@ -24,6 +24,7 @@ from awgbot.infra import scriptrun
 log = logging.getLogger(__name__)
 
 CONF_PATH = Path("/etc/dnsmasq.d/awgbot-resolver.conf")
+_ALIVE = ("active", "reloading")         # что `systemctl is-active` считает живым
 
 
 class ResolverError(RuntimeError):
@@ -122,6 +123,20 @@ def _probe_once(addr: str, timeout: float, name: str, port: int) -> bool:
 
 
 def service_active(service: str = "dnsmasq") -> Optional[bool]:
-    """Жив ли юнит dnsmasq; None — systemctl недоступен (не тот хост)."""
-    from awgbot.infra import systemd
-    return systemd.is_active(service)
+    """Жив ли юнит dnsmasq (`unit.state` у службы хоста); None — не узнать:
+    служба хоста не ответила, systemd промолчал или юнит не из её реестра.
+    «Не узнать» — не «лежит»: по нему никто не тревожит и адрес не снимает.
+    Гостевой экземпляр к службе хоста не ходит — DNS зоны ведёт её скрипт."""
+    if config.GUEST:
+        return None
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+    unit = service if service.endswith(".service") else f"{service}.service"
+    try:
+        st = coreclient.unit().state(unit)
+    except (RemoteError, ValueError) as e:
+        log.debug("состояние юнита %s не узнано: %s", unit, e)
+        return None
+    if not st.active:
+        return None                                # systemd не ответил: состояние не узнано
+    return st.active in _ALIVE
