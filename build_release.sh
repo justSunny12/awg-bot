@@ -19,6 +19,12 @@
 #                        tools/release_meta.py (docs/RELEASING.md §4). Нет файла
 #                        у версии с 3.3.0 — сборка останавливается; локальной
 #                        сборке без выпуска — AWG_BUILD_LOCAL=1 (артефакта нет)
+#   awg-bot.tgz.sig      подпись поставки (третий ассет релиза): ed25519 над версией и
+#                        sha256 архива основным ключом из связки ключей сборщика
+#                        (tools/release_sign.py); проверяет установленная поставка
+#                        (awgbot/core/verify.py). Нет ключей в поставке
+#                        (awgbot/core/keys/main.pub) — подпись не собирается;
+#                        AWG_BUILD_UNSIGNED=1 — сборка без подписи по явному слову
 #   awg-bot-project.tgz  полный проект для разработки (с тестами; без .git,
 #                        данных и локальных окружений)
 #
@@ -91,6 +97,26 @@ build_bot() {
     log "awg-bot.tgz: $(_count "$OUT/awg-bot.tgz") файлов (установщик внутри: install/awg-bot-install.sh)"
 }
 
+# ── подпись поставки: третий ассет ──────────────────────────────────────────
+build_sig() {
+    local py
+    # ключей в поставке ещё нет — подписывать нечем и проверять некому: установленная поставка
+    # без ключей не примет ни один архив, с подписью или без
+    if [ ! -f "$ROOT/awgbot/core/keys/main.pub" ]; then
+        rm -f "$OUT/awg-bot.tgz.sig"              # подпись прошлой сборки в каталоге — не от этого архива
+        log "awg-bot.tgz.sig: ключей подписи в поставке нет (awgbot/core/keys/main.pub) — подпись не собрана"
+        return 0
+    fi
+    if [ "${AWG_BUILD_UNSIGNED:-0}" = "1" ]; then
+        rm -f "$OUT/awg-bot.tgz.sig"
+        log "awg-bot.tgz.sig: AWG_BUILD_UNSIGNED=1 — архив БЕЗ подписи: поставится только руками, с явным флагом"
+        return 0
+    fi
+    py="${PYTHON:-$ROOT/.venv/bin/python}"; [ -x "$py" ] || py=python3
+    # подпись основным ключом из связки ключей; инструмент сам проверяет её тем же модулем, что и поставка
+    ( cd "$ROOT" && "$py" -m tools.release_sign sign "$OUT/awg-bot.tgz" ) || exit 1
+}
+
 # ── метаданные релиза: второй ассет рядом с поставкой ───────────────────────
 build_meta() {
     local ver src py
@@ -122,6 +148,7 @@ build_project() {
 }
 
 build_bot
+build_sig
 build_meta
 build_project
 log "готово → $OUT"
