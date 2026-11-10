@@ -19,7 +19,7 @@ from typing import Callable, Protocol, Sequence
 
 from awgbot.common import config
 from awgbot.core.route.model import DomainList, Facts, LanEntry, LanPrefix, ProbeTarget, Rule
-from awgbot.infra import coreclient
+from awgbot.infra import coreclient, corewords
 from awgbot.proto.errors import RemoteError
 
 from .base import RoutingError, RoutingUnavailable
@@ -81,7 +81,7 @@ def _refused(what: str, e: Exception) -> RoutingError:
     name = getattr(e, "name", type(e).__name__)
     data = getattr(e, "data", {})
     why, cmd, tail = data.get("why"), data.get("cmd"), data.get("tail")
-    text = f"{what}: core отказал ({name}{', ' + str(why) if why else ''})"
+    text = corewords.refusal(what, e)
     if cmd:
         text += f" — {cmd}" + (f": {tail}" if tail else "")
     # перегрузка и срок — «не узнать», как и недоступность: зонд не должен читать их как

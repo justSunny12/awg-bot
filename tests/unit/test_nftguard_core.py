@@ -213,6 +213,7 @@ def test_reads_are_translated(fw):
 
 @pytest.mark.parametrize("name, data, words", [
     ("unavailable", {}, "служба хоста не отвечает"),
+    ("busy", {"retry": True, "why": "executor"}, "служба хоста занята"),
     ("invalid", {"why": "no_accepted"}, "принятой таблицы ещё нет"),
     ("invalid", {"why": "range"}, "срок проверки — от 30 до 900 секунд"),
     ("invalid", {"why": "shape"}, "не по форме"),

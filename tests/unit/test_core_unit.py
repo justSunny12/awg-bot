@@ -456,7 +456,7 @@ def test_restoring_nothing_does_not_ask_core(gw):
 
 def test_a_refusal_of_core_reaches_the_agent_as_gwguard_error(gw):
     del gw.host.files[PATH]
-    with pytest.raises(gwguard.GwGuardError, match=r"core отказал \(invalid, absent\)"):
+    with pytest.raises(gwguard.GwGuardError, match=r"служба хоста отказала \(invalid, absent\)"):
         gwguard.unit_set_env({"LAN_MODE": "1"})
 
 

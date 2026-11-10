@@ -60,11 +60,16 @@ JOIN_FINISH_S: Final = 900.0                          # полный прого�
 JOIN_LOCK_WAIT_S: Final = 300.0                       # задание ждёт замок, как прежде ждал сам скрипт
 SCRIPT_MIN_S: Final = 10.0                            # меньше этого скрипту не оставляем — отказ без запуска
 HOW_RE: Final = re.compile(r"^(link|uplink): (.+)$", re.M)
+_STAMP: Final = re.compile(r"[0-9]{1,32}")           # штамп — номер контракта линка (`wgconf.STAMP_RE`)
 
 
 def render(conf: Conf) -> str:
     """Текст конфига по строкам параметров; ключ вне белого списка, две секции
-    одного вида без номера, не те секции — `invalid`."""
+    одного вида без номера, не те секции — `invalid`. Штамп — только номер:
+    он ложится в текст первой строкой как есть, и перевод строки в нём дал бы
+    конфигу лишнюю строку мимо белого списка."""
+    if conf.stamp and _STAMP.fullmatch(conf.stamp) is None:
+        raise invalid("conf.stamp", "shape")
     out = wgconf.Conf()
     by_index: dict[tuple[str, int], list[tuple[str, str]]] = {}
     order: list[tuple[str, int]] = []

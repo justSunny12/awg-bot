@@ -95,7 +95,7 @@ class Policy:
 
     def _check_ip(self) -> None:
         if self.k.ip_broken:
-            raise base.RoutingError("правило линка пары: core отказал (timeout) — ip: срок вышел")
+            raise base.RoutingError("правило линка пары: служба хоста отказала (timeout) — ip: срок вышел")
 
     def rfpeer_put(self, table: int, peer4: str | None):
         self._check_ip()
@@ -141,7 +141,7 @@ class Policy:
             raise base.RoutingUnavailable(f"пиры {iface}: модель ядра их не описывает")
         self.reads += 1
         if self.k.link_down:
-            raise base.RoutingError("пиры awgpair: core отказал (failed) — awg: Unable to access interface: No such device")
+            raise base.RoutingError("пиры awgpair: служба хоста отказала (failed) — awg: Unable to access interface: No such device")
         ts = int(time.time() - self.k.hs_age) if self.k.hs_age is not None else None
         return [{"public_key": PEER_PUB, "endpoint": "203.0.113.20:47101" if ts else None,
                  "allowed_ips": ",".join(self.k.allowed), "last_handshake": ts, "rx": 0, "tx": 0}]
@@ -150,7 +150,7 @@ class Policy:
         assert iface == "awgpair" and pub == PEER_PUB, (iface, pub)
         self.k.calls.append(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)])
         if self.k.link_down:
-            raise base.RoutingError("AllowedIPs пира awgpair: core отказал (failed) — awg: No such device")
+            raise base.RoutingError("AllowedIPs пира awgpair: служба хоста отказала (failed) — awg: No such device")
         self.k.allowed = list(allowed)
 
     def _none(self, *a, **kw):

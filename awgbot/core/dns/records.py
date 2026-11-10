@@ -11,6 +11,8 @@
 — один рестарт на все записи. Не принят или не поднялся — прежний файл
 возвращён (и ещё один рестарт на нём), `failed`. Те же записи — файл не
 трогается: рестарт уронил бы кэш имён. Записей нет — файл снимается.
+Новый образ при уже совпавшем файле — рестарт без записи: прежняя постановка
+могла оборваться между файлом и рестартом, и экземпляр работал бы без записей.
 Экземпляра резолвера администратора на хосте нет — `unavailable{why: admin_dns}`.
 Такт возвращает файл, если его правили руками или сняли, — пока экземпляр
 стоит.
@@ -94,8 +96,12 @@ class Records:
             if held is not None and held.body == body:
                 self._apply(text)                    # файл могли править — приводится; тот же — не трогается
                 return False
+            # новый образ, а файл уже такой — файл положила постановка, которая до записи образа не дошла
+            # (core оборвался до рестарта): экземпляр этих записей не читал, перезапуск обязателен. Кроме
+            # первой команды «пусто» на хосте без файла: снимать нечего, а рестарт — окно без DNS у администратора
+            restart = held is not None or bool(text)
             self._desired.put(RESOURCE, body, (held.gen if held is not None else 0) + 1,
-                              lambda _held: self._apply(text))
+                              lambda _held: self._apply(text, restart=restart))
             return True
 
     # ── такт ─────────────────────────────────────────────────────────────────
@@ -130,9 +136,14 @@ class Records:
         except OSError:
             raise ApiError("failed", {"why": "read"}) from None
 
-    def _apply(self, text: str) -> None:
+    def _apply(self, text: str, *, restart: bool = False) -> None:
+        """Файл к `text` и рестарт экземпляра. Файл уже такой — ничего; с `restart` —
+        один рестарт (отказ — `failed`: образ не принят, команда повторится)."""
         old = self._read()
         if (old or "") == text:
+            if restart:
+                self._restart()
+                log.info("записи резолвера администратора: файл уже на месте — экземпляр перезапущен")
             return
         if text:
             self._host.mkdir(RECORDS_DIR if self._records == RECORDS else self._records.rsplit("/", 1)[0], mode=0o755)

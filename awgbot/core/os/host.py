@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
 import signal
@@ -64,14 +65,26 @@ def tail(text: str) -> str:
     return clip(text.strip()[-TAIL:], TAIL)
 
 
+def errno_word(e: OSError) -> str:
+    """Ошибка ОС для данных отказа — словом errno (`ENOSPC`): текст ОС несёт путь,
+    а путям в отказе не место; слово сосед переводит человеку сам. Кода нет — `EIO`."""
+    return errno.errorcode.get(e.errno or 0, "EIO")
+
+
 _SECRET: Final = re.compile(r"[A-Za-z0-9+/]{42,44}=?")     # ключ WireGuard (base64 от 32 байт), в том числе без хвоста
+# Ключ, обрезанный правкой руками, под `_SECRET` не подходит, а `awg` печатает его целиком. Короче
+# 42 знаков по одной форме его не узнать (так же выглядят пути и слова) — узнаём по месту: значение,
+# которое `awg` назвал негодным ключом, и всё, что стоит за именем ключа в напечатанной строке конфига
+_KEY_SAID: Final = re.compile(r"(Key is not the correct length or format: `)[^'\n]*")
+_KEY_LINE: Final = re.compile(r"((?:Private|Preshared)Key[ \t]*=[ \t]*)[A-Za-z0-9+/=]+", re.I)
 
 
 def scrub(text: str) -> str:
     """Вывод программы — без ключей: строка, которую программа не разобрала и
     напечатала, может оказаться строкой конфига с ключом. Вычищать до обрезки
     хвоста: кусок ключа уже не узнать."""
-    return _SECRET.sub("<key>", text)
+    text = _KEY_SAID.sub(r"\1<key>", text)
+    return _SECRET.sub("<key>", _KEY_LINE.sub(r"\1<key>", text))
 
 
 class LinuxHost:
@@ -99,7 +112,7 @@ class LinuxHost:
         except FileNotFoundError:
             raise ApiError("unavailable", {"cmd": name}) from None
         except OSError as e:
-            raise ApiError("failed", {"cmd": name, "why": "spawn", "os": clip(str(e), 120)}) from None
+            raise ApiError("failed", {"cmd": name, "why": "spawn", "os": errno_word(e)}) from None
         try:
             out, err = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:

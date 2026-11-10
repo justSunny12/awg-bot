@@ -390,6 +390,17 @@ def test_without_apt_get_install_tools_is_unavailable_with_the_word_apt(z):
     assert z.jobs._jobs == {}, "задание заведено без apt-get"
 
 
+@pytest.mark.parametrize("stuck, words", [(("apt-get", "-q", "update"), "apt-get update не отработал за 300 с"),
+                                          (("apt-get", "-q", "-y"), "apt-get install не отработал за 900 с")])
+def test_an_apt_step_out_of_time_names_its_own_deadline(z, stuck, words):
+    """Отказ по сроку называет ту программу, которую сняли, и её срок: у
+    обновления списков он втрое короче, чем у установки."""
+    z.host.on(("apt-get",), Done(0, "", ""))
+    z.host.on(stuck, ApiError("failed", {"cmd": "apt-get", "why": "timeout", "tail": ""}))
+    got = z.result(z.zone.install_tools(("conntrack",)))
+    assert not got.ok and got.how == "apt" and got.out == words, got
+
+
 def test_a_failed_lists_update_does_not_stop_the_install(z):
     z.host.on(("apt-get", "-q", "update"), Done(100, "", "E: списки не скачались"))
     assert z.result(z.zone.install_tools(("conntrack",))).ok
@@ -545,6 +556,22 @@ def test_the_facade_take_waits_for_the_job_by_polling(core, monkeypatch):
     assert core.calls[0] == "zone.take"
 
 
+def test_the_facade_stops_polling_a_job_that_never_ends(core, monkeypatch):
+    """У опроса общий предел: задание, которое не кончается, фасад ждёт не
+    вечно — `ZoneError` со сроком; каждый опрос занимает соединение с core."""
+    monkeypatch.setattr(rsvzone, "JOB_POLL_S", 0)
+    monkeypatch.setattr(rsvzone, "TAKE_TOTAL_S", 0)
+    go = threading.Event()
+    core.host.on((SCRIPT, "--take"), lambda argv, stdin: (go.wait(5), Done(0, "take: ok\n", ""))[1])
+    iface = {"name": "awg0", "addr": "10.8.1.1/24", "port": 51820, "priv": KEY1, "peers": []}
+    try:
+        with pytest.raises(rsvzone.ZoneError, match="задание не закончилось за 0 мин"):
+            rsvzone.take(rsvzone.clone_of(iface), dns=[], upstreams=[], admin=[])
+        assert core.calls.count("job.wait") == 1, core.calls
+    finally:
+        go.set()
+
+
 def test_the_facade_take_failure_is_a_zone_error_with_four_last_lines(core):
     core.host.on((SCRIPT, "--take"), Done(1, "1\n2\n3\n", "4\nОШИБКА: клон не создался\n"))
     iface = {"name": "awg0", "addr": "10.8.1.1/24", "port": 51820, "priv": KEY1, "peers": []}
@@ -560,8 +587,9 @@ def test_the_facade_take_busy_is_a_zone_error_without_a_second_run(core, monkeyp
     zone = coreclient.zone()
     first = zone.take(rsvzone._nets(), rsvzone.clone_of(iface), (), (), (), (), None, None, None, 0, 0)
     try:
-        with pytest.raises(rsvzone.ZoneError, match="busy"):
+        with pytest.raises(rsvzone.ZoneError, match=r"служба хоста занята \(job\)") as ei:
             rsvzone.take(rsvzone.clone_of(iface), dns=[], upstreams=[], admin=[])
+        assert (ei.value.code, ei.value.why) == ("busy", "job"), ei.value
     finally:
         go.set()
     assert coreclient.job().wait(first.job, 5).ok and len(_zone_runs(core)) == 1

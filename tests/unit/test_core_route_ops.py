@@ -41,7 +41,7 @@ pytestmark = pytest.mark.unit
 RESOURCE = "route.table"
 LINK = "awglink"
 NET = "10.8.1.0/24"
-FW_IPT_LIST = ("iptables", "-w", "5", "-S", "FORWARD")
+FW_IPT_LIST = ("iptables", "-w", "2", "-S", "FORWARD")
 RT_RULE = "-A AWGBOT_RT -m set --match-set rt_src_u2 src -m set --match-set vpn_u2 dst -j MARK --set-xmark 0x1/0x1"
 
 
@@ -1168,6 +1168,23 @@ def test_switch_off_after_the_sweep_does_not_call_iptables(tmp_path):
     n = rt.mark()
     rt.api.hooks_put(())
     assert _legacy_cmds(rt, n) == [], _legacy_cmds(rt, n)
+
+
+def test_a_lock_taken_in_the_middle_of_the_sweep_does_not_count_it_as_done(tmp_path, caplog):
+    """Замок xtables занят на снятии правила (`-D` принимает любой код: «правила
+    нет» — тоже ответ): занятый замок за «правила нет» не принимается — уборка не
+    считается сделанной, и такт её повторяет."""
+    rt = _ready(_old(tmp_path))
+    rt.host.on((*MANGLE, "-D"), _LOCK)
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        assert rt.api.hooks_put((NET,)) is True
+        rt.core.check()                                           # уборку ведёт такт
+    warn = [r for r in caplog.records if r.levelno == logging.WARNING and "обвязка транзита" in r.getMessage()]
+    assert len(warn) == 1 and "busy" in warn[0].getMessage(), caplog.text
+    assert rt.kernel.rt_chain == [RT_RULE] and legacy_hook(NET) in rt.kernel.prerouting
+    rt.host.on((*MANGLE, "-D"), rt.kernel.iptables)
+    rt.core.check()
+    assert rt.kernel.rt_chain is None and rt.kernel.prerouting == FOREIGN_PRE, "такт не повторил уборку"
 
 
 def test_a_locked_unhook_warns_and_the_next_switch_off_retries(tmp_path, caplog):

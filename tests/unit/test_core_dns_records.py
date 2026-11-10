@@ -179,13 +179,45 @@ def test_a_repeat_brings_a_hand_edited_file_back_and_answers_false(box, edit):
     assert box.held()[0] == 1
 
 
-def test_a_file_already_in_place_is_taken_without_a_restart(box):
-    """Файл на диске уже тот, что собрался бы (прежняя жизнь положила его
-    скриптом): образ принят, а резолвер не перезапускается — текст тот же."""
+def test_a_file_already_in_place_is_taken_with_one_restart_and_no_write(box):
+    """Файл на диске уже тот, что собрался бы, а образа нет: файл не пишется и
+    не проверяется (текст тот же), но экземпляр перезапускается — прочёл ли он
+    этот файл, неизвестно (см. следующий тест)."""
     box.host.files[RECORDS] = File(_text(TWO).encode(), 0o644)
     assert box.records.put(TWO, NETS2, DG) is True
-    assert box.host.events == [], box.host.events
+    assert [(e.kind, e.path or e.argv) for e in box.host.events] == [("run", RESTART), ("run", ACTIVE)], box.host.events
     assert box.held()[0] == 1
+
+
+def test_a_first_put_cut_off_before_the_restart_is_finished_by_its_repeat(box):
+    """Первая постановка оборвалась между записью файла и рестартом (core упал):
+    образа нет, файл уже новый. Повтор той же команды обязан перезапустить
+    экземпляр — иначе он работал бы без записей до своего следующего рестарта,
+    а образ считался бы принятым. Дальше — как обычно: тот же образ, ничего."""
+    def dies(argv, stdin):
+        raise KeyboardInterrupt
+    box.host.on(RESTART, dies)
+    with pytest.raises(KeyboardInterrupt):
+        box.records.put(TWO, NETS2, DG)
+    assert box.file() == _text(TWO).encode() and box.held() is None, "сцена не та: файл или образ"
+    after = box.again()
+    after.host.on(RESTART, Done(0, "", ""))
+    n = after.mark()
+    assert after.records.put(TWO, NETS2, DG) is True
+    assert after.runs(n) == [RESTART, ACTIVE], after.runs(n)
+    n = after.mark()
+    assert after.records.put(TWO, NETS2, DG) is False and after.since(n) == []
+
+
+def test_a_restart_refused_on_a_file_already_in_place_leaves_no_image(box):
+    """Рестарт при совпавшем файле не удался — отказ, образ не принят: команда
+    повторится и перезапустит снова."""
+    box.host.files[RECORDS] = File(_text(TWO).encode(), 0o644)
+    box.host.on(RESTART, Done(1, "", "Job for awgbot-admin-dns.service failed"))
+    with pytest.raises(ApiError) as ei:
+        box.records.put(TWO, NETS2, DG)
+    assert (ei.value.name, ei.value.data.get("why")) == ("failed", "restart"), ei.value
+    assert box.held() is None and box.file() == _text(TWO).encode()
 
 
 # ── пустые записи ────────────────────────────────────────────────────────────

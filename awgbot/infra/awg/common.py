@@ -59,10 +59,10 @@ class AwgError(Exception):
 
 def refused(what: str, e: Exception) -> AwgError:
     """Отказ core — прежним исключением слоя: имя отказа и его причина словом."""
-    name = getattr(e, "name", type(e).__name__)
+    from awgbot.infra import corewords
     data = getattr(e, "data", {})
-    why, cmd, tail = data.get("why"), data.get("cmd"), data.get("tail")
-    text = f"{what}: core отказал ({name}{', ' + str(why) if why else ''})"
+    cmd, tail = data.get("cmd"), data.get("tail")
+    text = corewords.refusal(what, e)
     if cmd:                                       # отказала программа хоста — её имя и хвост вывода
         text += f" — {cmd}" + (f": {tail}" if tail else "")
     return AwgError(text)

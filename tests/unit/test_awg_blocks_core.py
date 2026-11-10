@@ -263,7 +263,7 @@ def test_bad_address_is_refused_before_core(core_inproc, fn, bad):
     ("unavailable", {"why": "connect", "os": "No such file"}, ("unavailable", "connect")),
     ("timeout", {"op": "fw.drop_get"}, ("timeout",)),
     ("failed", {"cmd": "nft", "code": 1, "tail": "syntax"}, ("failed",)),
-    ("busy", {"why": "pool"}, ("busy", "pool")),
+    ("busy", {"why": "pool"}, ("служба хоста занята", "pool")),
 ])
 @pytest.mark.parametrize("fn, args", [("block_ip", ("10.8.0.9",)), ("unblock_ip", ("10.8.0.9",)),
                                       ("blocked_ip_counts", ()), ("blocked_ips", ()), ("is_blocked", ("10.8.0.9",))])

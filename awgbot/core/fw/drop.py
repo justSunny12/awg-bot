@@ -27,7 +27,8 @@
 исходного списка их исполнять нельзя. Но не вечно: iptables, который раз за
 разом не отдаёт цепочку (таблица несовместима с оболочкой над nftables, нет
 модуля ядра), не мог и поставить в неё правила — после нескольких отказов
-подряд принимать считается нечего, об этом строка в журнале.
+подряд принимать считается нечего, об этом строка в журнале. Занятый замок
+xtables (`busy`) в этот счёт не идёт: цепочка читается, просто не сейчас.
 """
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ from typing import Final, Sequence
 from awgbot.common import timeouts
 from awgbot.core.desired import Desired, Image
 from awgbot.core.fw.model import DropImage
+from awgbot.core.os import xtables
 from awgbot.core.os.host import Host
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, Applied
@@ -57,7 +59,6 @@ SWEEP_MAX: Final = 32                           # дублей одного пр
 ADOPT_TRIES: Final = 5                          # столько раз подряд прежние правила могут не прочитаться
 
 _LEGACY: Final = re.compile(r"-A FORWARD -s (\d{1,3}(?:\.\d{1,3}){3})/32 -j DROP")
-_IPT: Final = ("iptables", "-w", "5")
 
 
 def canonical(addrs: Sequence[str]) -> list[str]:
@@ -162,7 +163,7 @@ class Drop:
     def _legacy(self) -> list[str]:
         """Адреса прежних правил iptables. Нет iptables на хосте — нет и правил."""
         try:
-            rules = self._host.run([*_IPT, "-S", "FORWARD"], timeout=READ_S).out
+            rules = xtables.run(self._host, ["-S", "FORWARD"], timeout=READ_S).out
         except ApiError as e:
             if e.name == "unavailable":
                 return []
@@ -184,6 +185,11 @@ class Drop:
                 try:
                     found = [a for a in self._legacy() if _is_addr(a)]
                 except ApiError as e:
+                    # замок xtables занят — цепочка читается, просто не сейчас: в счёт «принимать нечего»
+                    # не идёт, иначе пять занятых замков подряд оставили бы исходный список пустым, а уборка
+                    # потом сняла бы прежние правила
+                    if e.name == "busy":
+                        raise
                     self._adopt_failed += 1
                     if self._adopt_failed < ADOPT_TRIES:
                         raise
@@ -211,8 +217,8 @@ class Drop:
             try:
                 for addr in self._legacy():
                     for _ in range(SWEEP_MAX):
-                        gone = self._host.run([*_IPT, "-D", "FORWARD", "-s", f"{addr}/32", "-j", "DROP"],
-                                              timeout=READ_S, ok=(0, 1))
+                        gone = xtables.run(self._host, ["-D", "FORWARD", "-s", f"{addr}/32", "-j", "DROP"],
+                                           timeout=READ_S, ok=(0, 1))
                         if gone.code != 0:
                             break
                     log.info("прежнее правило блокировки iptables снято: %s", addr)

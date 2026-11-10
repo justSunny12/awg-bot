@@ -228,13 +228,15 @@ class Zone:
         env = {"DEBIAN_FRONTEND": "noninteractive"}
 
         def work() -> Script:
+            step, limit = "update", APT_UPDATE_S         # что идёт сейчас: отказ по сроку называет срок этой программы
             try:
                 upd = self._host.run(["apt-get", "-q", "update"], timeout=APT_UPDATE_S, env=env, ok=range(256))
+                step, limit = "install", APT_S
                 done = self._host.run(["apt-get", "-q", "-y", "--no-install-recommends", "install", *want],
                                       timeout=APT_S, env=env, ok=range(256))
             except ApiError as e:
                 if e.name == "failed" and e.data.get("why") == "timeout":
-                    return Script(False, "apt", f"apt-get не отработал за {int(APT_S)} с")
+                    return Script(False, "apt", f"apt-get {step} не отработал за {int(limit)} с")
                 return Script(False, "apt", f"apt-get не запустился: {e.name} {e.data.get('os') or e.data.get('why') or ''}".strip())
             out = (done.out + done.err).strip()
             if done.code != 0:

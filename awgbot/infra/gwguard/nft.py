@@ -9,6 +9,7 @@ from typing import Callable, Optional, TypeVar
 
 from awgbot.common import config
 from awgbot.infra import gwguard as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.infra.gwguard.common import core_refused
 from awgbot.proto.errors import RemoteError
 
 # Гостевой экземпляр (резерв) к core хоста не ходит — у него нет и таблиц шлюза: эта
@@ -19,19 +20,13 @@ T = TypeVar("T")
 
 
 def _core(what: str, call: Callable[[], T]) -> T:
-    """Вызов core; отказ — `GwGuardError` словами кода."""
+    """Вызов core; отказ — `GwGuardError` словами, с именем и причиной отказа
+    (`code`, `why`) — см. `common.core_refused`."""
     try:
         return call()
     except RemoteError as e:
-        why = e.data.get("why")
-        if e.name == "busy":                       # замок обвязки у другого прогона: вызывающие узнают по слову
-            raise pkg.GwGuardLater(f"обвязка занята другим прогоном ({why or 'script'})") from None
-        text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
-        if e.data.get("tail"):
-            text += f" — {e.data.get('cmd')}: {e.data.get('tail')}"
-        if e.name == "unavailable" and why in ("absent", "connect", "unsent"):
-            raise pkg.GwGuardLater(text) from None  # core не запущен: вызов до него не дошёл
-        raise pkg.GwGuardError(text) from None
+        detail = f" — {e.data.get('cmd')}: {e.data.get('tail')}" if e.data.get("tail") else ""
+        raise core_refused(what, e, detail) from None
     except ValueError as e:                        # аргумент не по договору — до core не дошёл
         raise pkg.GwGuardError(f"{what}: {e}") from None
 
@@ -80,7 +75,7 @@ def set_sync(name: str, desired: set[str], info: dict | None = None) -> bool:
     try:
         return bool(_core(f"набор {name}", lambda: _fw().gw_set_put(name, tuple(sorted(str(e) for e in desired)))))
     except pkg.GwGuardError as e:
-        if "invalid, absent" in str(e):
+        if (e.code, e.why) == ("invalid", "absent"):
             return False
         raise
 

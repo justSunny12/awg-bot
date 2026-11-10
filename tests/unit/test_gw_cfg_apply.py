@@ -559,14 +559,17 @@ def test_a_unit_rewrite_refused_on_the_merits_is_not_repeated(svc, host, monkeyp
     assert res["ack"]["failed"]["env"].startswith("обвязка не переписана"), res["ack"]
 
 
-def test_a_busy_link_script_asks_the_server_to_repeat_and_the_unit_is_back(svc, host, monkeypatch):
-    """Скрипт обвязки не дождался замка — конфиг линка не тронут: юнит
-    возвращается к прежнему тексту, серверу — «повтори»."""
+@pytest.mark.parametrize("said", ["конфиг линка: обвязка занята другим прогоном (lock)",
+                                  "конфиг линка: служба хоста занята (pool)"], ids=["lock", "service"])
+def test_a_busy_link_script_asks_the_server_to_repeat_and_the_unit_is_back(svc, host, monkeypatch, said):
+    """Скрипт обвязки не дождался замка (или занята сама служба хоста: вызов до
+    скрипта не дошёл) — конфиг линка не тронут: юнит возвращается к прежнему
+    тексту, серверу — «повтори»."""
     real = gwguard.link_apply
 
     def busy_next(path, **kw):
         if path.endswith("link.next"):
-            return False, "конфиг линка: обвязка занята другим прогоном (lock)"
+            return False, said
         return real(path, **kw)
 
     monkeypatch.setattr(gwguard, "link_apply", busy_next)

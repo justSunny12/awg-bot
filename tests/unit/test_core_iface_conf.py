@@ -208,6 +208,23 @@ def test_scrub_hides_two_keys():
     assert all(k not in out for k in (K1, K2, PRIV))
 
 
+def test_scrub_hides_a_key_cut_short_where_awg_names_it():
+    """Ключ, обрезанный правкой руками, короче формы ключа — по форме его не
+    узнать. Вычищается по месту: значение, которое `awg` назвал негодным ключом,
+    и то, что стоит за именем ключа в напечатанной строке конфига."""
+    cut = PRIV[:30]
+    out = conf.scrub(f"Key is not the correct length or format: `{cut}'\nLine unrecognized: `PresharedKey={cut}'")
+    assert out == "Key is not the correct length or format: `<key>'\nLine unrecognized: `PresharedKey=<key>'", out
+
+
+def test_scrub_by_place_leaves_ordinary_words_and_paths_alone():
+    """Вычистка по месту не трогает ни пути, ни слова, ни прочие значения в
+    кавычках `awg`, ни имя ключа без значения."""
+    text = ("Unable to parse IP address: `10.8.1.300'\nInvalid endpoint: `vpn.example.org'\n"
+            "PrivateKey is missing in /etc/amnezia/amneziawg/awg0.conf\n/usr/local/sbin/awg-gw-setup")
+    assert conf.scrub(text) == text
+
+
 def test_scrub_leaves_a_line_without_keys_alone():
     text = "Warning: `/etc/amnezia/amneziawg/awg0.conf' is world accessible\nRTNETLINK answers: File exists"
     assert conf.scrub(text) == text

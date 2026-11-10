@@ -677,3 +677,13 @@ def test_the_end_does_not_wait_for_a_link_apply_under_the_transaction_lock(tmp_p
     assert modes.index("--link-apply") < len(modes) - 1 - modes[::-1].index("--uplink"), modes
     assert g.lock.held
     g.gw.uplink_end("awg0", True)
+
+
+def test_a_lock_file_that_cannot_be_opened_is_failed_with_the_errno_word(tmp_path):
+    """Файл замка не открылся (нет каталога) — `failed{why: lock}` со словом
+    errno: текст ОС с путём в данные отказа не идёт."""
+    lock = ApplyLock(str(tmp_path / "gone" / "l"))
+    with pytest.raises(ApiError) as ei:
+        lock.hold(0)
+    assert (ei.value.name, ei.value.data) == ("failed", {"why": "lock", "os": "ENOENT"}), ei.value
+    assert lock.held is False

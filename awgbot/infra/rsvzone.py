@@ -1,7 +1,9 @@
 """
-rsvzone.py — обёртка install/reserve-zone-setup.sh (гостевая зона резерва) и
-пути хранилища гостя: как infra/resolver.py — скрипт делает, модуль зовёт и
-читает состояние.
+rsvzone.py — гостевая зона резерва глазами агента и пути хранилища гостя.
+Скрипт зоны (install/reserve-zone-setup.sh) запускает core (`zone.*`): отсюда
+ему идут параметры (подсети, клон, адреса), а не команды и не окружение;
+долгое (подъём зоны, пакеты) идёт заданием core, итог ждём опросом. Модуль
+зовёт и читает состояние.
 
 Состояние зоны (`/run/awg-bot/rsv/state.json`, без секретов) пишет скрипт;
 бот читает его файервол хоста (порты клонов — `ports`, первый ещё и в `port`;
@@ -14,15 +16,15 @@ rsvzone.py — обёртка install/reserve-zone-setup.sh (гостевая з
 отметка «право отвечать в Telegram — у гостя».
 
 Пакеты зоны (`ZONE_TOOLS`: dnsmasq, conntrack) скрипт не ставит — их ставит
-`install_tools` (apt-get, без вопросов); нет apt-get — ZoneError с тем, что
-поставить руками.
+`install_tools` (apt-get у core, без вопросов); нет apt-get — ZoneError с тем,
+что поставить руками.
 
-Секретное в аргументы не кладётся никогда: конфиг клона — через stdin
-скрипта, ключи — только в файлах хранилища (0600).
+Секретное в аргументы не кладётся никогда: конфиг клона core отдаёт скрипту
+вводом, ключи — только в файлах хранилища (0600).
 
 Вывод режима при коде 0 никто не пересказывает (процесс открытия — тоже):
 строки «ВНИМАНИЕ» скрипта (NETMAP не встал, клон окна не поднялся, нет
-conntrack) идут в журнал бота предупреждением здесь, остальное — отладкой.
+conntrack) пишет в журнал предупреждением core, остальное — отладкой здесь.
 """
 from __future__ import annotations
 
@@ -170,11 +172,18 @@ ZONE_TOOLS = ("dnsmasq", "conntrack")            # пакеты, без кото
 DEFAULT_POOL = "169.254.96.0/19"                 # умолчание reserve.zone_pool — то же, что в conf/reserve.yaml и скрипте
 _pool_told: set[str] = set()                     # битые значения пула, о которых журнал уже сказал
 JOB_POLL_S = 25                                  # шаг опроса итога задания core (`job.wait`), с
+# Общий предел ожидания задания — сумма сроков его программ у core (`core/zone/ops.py`) с запасом:
+# опрос не идёт вечно, если задание зависло (каждый опрос занимает одно из немногих соединений с core)
+TAKE_TOTAL_S = 300                               # подъём зоны: скрипт до 240 с
+TOOLS_TOTAL_S = 1260                             # пакеты: apt-get update до 300 с и install до 900 с
 GUEST_REFUSED = "гостевой экземпляр зоной резерва не управляет"
 
 
 class ZoneError(RuntimeError):
-    """Скрипт зоны отказал; текст — его последние строки."""
+    """Скрипт зоны отказал; текст — его последние строки. `code`, `why` — имя и
+    причина отказа core, если отказал он (иначе пусто)."""
+    code = ""
+    why = ""
 
 
 def _zone():
@@ -218,15 +227,17 @@ def _nets():
 
 def _call(what: str, call):
     """Вызов core; отказ — `ZoneError` словами. Ветка гостя — у вызывающих, до обращения."""
+    from awgbot.infra import corewords
     from awgbot.proto.errors import RemoteError
     try:
         return call()
     except RemoteError as e:
-        why = e.data.get("why")
-        text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
+        text = corewords.refusal(what, e)
         if e.data.get("tail"):
             text += f" — {e.data.get('tail')}"
-        raise ZoneError(text) from None
+        err = ZoneError(text)
+        err.code, err.why = e.name, str(e.data.get("why") or "")
+        raise err from None
     except ValueError as e:
         raise ZoneError(f"{what}: {e}") from None
 
@@ -241,13 +252,18 @@ def _script_result(mode: str, got) -> str:
     return got.out
 
 
-def _job(what: str, started) -> str:
-    """Дождаться итога задания core опросом `job.wait` (факта `job.done` у агента пока нет)."""
+def _job(what: str, started, total_s: int) -> str:
+    """Дождаться итога задания core опросом `job.wait` (факта `job.done` у агента
+    пока нет); не дождались за `total_s` — `ZoneError` (задание core этим не снимается)."""
+    import time
     from awgbot.infra import coreclient
+    deadline = time.monotonic() + total_s
     while True:
         job = _call(what, lambda: coreclient.job().wait(started.job, JOB_POLL_S))
         if job.done:
             break
+        if time.monotonic() >= deadline:
+            raise ZoneError(f"{what}: задание не закончилось за {total_s // 60} мин")
     if not job.ok:
         raise ZoneError("\n".join(job.out.splitlines()[-4:]) or job.how or f"{what}: не удалось")
     return job.out
@@ -301,10 +317,10 @@ def install_tools(names: list[str]) -> str:
     try:
         started = _call("пакеты зоны", lambda: _zone().install_tools(tuple(want)))   # type: ignore[arg-type]
     except ZoneError as e:
-        if "unavailable, apt" in str(e):
+        if (e.code, e.why) == ("unavailable", "apt"):
             raise ZoneError("нет apt-get — поставь руками: " + " ".join(want)) from None
         raise
-    _job("пакеты зоны", started)
+    _job("пакеты зоны", started, TOOLS_TOTAL_S)
     return " ".join(want)
 
 
@@ -375,7 +391,7 @@ def take(clone, *, extras=(), dns: list[str], upstreams: list[str], admin: list[
     started = _call("зона", lambda: _zone().take(
         _nets(), clone, tuple(extras), tuple(dns), tuple(upstreams), tuple(admin),
         int(channel_port) or None, str(probe_addr) or None, int(probe_port) or None, int(memory_mb), int(store_size_mb)))
-    return _job("зона", started)
+    return _job("зона", started, TAKE_TOTAL_S)
 
 
 def serve(webhook_port: int) -> str:

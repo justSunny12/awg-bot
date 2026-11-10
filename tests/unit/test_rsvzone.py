@@ -204,8 +204,8 @@ def test_debug_lines_skip_blanks_and_keep_the_mode_name(core, caplog):
 
 
 @pytest.mark.parametrize("exc, words", [
-    (ApiError("unavailable", {"cmd": "reserve-zone-setup.sh"}), "core отказал (unavailable)"),
-    (ApiError("failed", {"cmd": "reserve-zone-setup.sh", "why": "spawn", "os": "нет bash"}), "core отказал (failed, spawn)"),
+    (ApiError("unavailable", {"cmd": "reserve-zone-setup.sh"}), "служба хоста отказала (unavailable)"),
+    (ApiError("failed", {"cmd": "reserve-zone-setup.sh", "why": "spawn", "os": "ENOENT"}), "служба хоста отказала (failed, spawn, ENOENT)"),
 ], ids=["no-script", "spawn"])
 def test_a_script_that_cannot_start_is_a_zone_error_in_words(core, exc, words):
     zone_answer(core, exc)

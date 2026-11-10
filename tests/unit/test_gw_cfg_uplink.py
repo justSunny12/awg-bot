@@ -706,8 +706,8 @@ DEFERRED_FAIL = ("🔴 Отложенный откат конфига аплин
                  "Загляни в «🩺 Здоровье»")
 
 
-@pytest.mark.parametrize("err, state", [(gwguard.GwGuardError("юнит обвязки: core отказал (failed, read)"), "refused"),
-                                        (gwguard.GwGuardLater("юнит обвязки: core отказал (unavailable, absent)"),
+@pytest.mark.parametrize("err, state", [(gwguard.GwGuardError("юнит обвязки: служба хоста отказала (failed, read)"), "refused"),
+                                        (gwguard.GwGuardLater("юнит обвязки: служба хоста отказала (unavailable, absent)"),
                                          "busy")], ids=["refused", "later"])
 def test_an_unreadable_unit_stops_the_transaction_before_any_change(svc, host, monkeypatch, err, state):
     """Строки юнита не прочитались — журнал не пишется «строк не было» (откат
@@ -734,7 +734,7 @@ def test_a_begin_refused_with_later_touches_nothing(svc, host, monkeypatch):
     svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
 
     def later(*a, **kw):
-        raise gwguard.GwGuardLater("конфиг аплинка: core отказал (unavailable, connect)")
+        raise gwguard.GwGuardLater("конфиг аплинка: служба хоста отказала (unavailable, connect)")
     monkeypatch.setattr(gwguard, "uplink_begin", later)
     res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
     assert res["state"] == "busy", res
@@ -754,7 +754,7 @@ def test_a_begin_with_an_unknown_outcome_is_rolled_back_in_full(svc, host, monke
 
     def lost(path, iface, *a, **kw):
         real(path, iface, *a, **kw)                      # core поставил конфиг и держит замок
-        raise gwguard.GwGuardError("конфиг аплинка: core отказал (failed, timeout)")
+        raise gwguard.GwGuardError("конфиг аплинка: служба хоста отказала (failed, timeout)")
     monkeypatch.setattr(gwguard, "uplink_begin", lost)
     res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
     assert res["state"] == "reverted" and res["ok"] is False, res
@@ -774,7 +774,7 @@ def _deferred(svc, host, monkeypatch):
     host.comes_up = False
     real = gwguard.uplink_end
     monkeypatch.setattr(gwguard, "uplink_end",
-                        lambda *a, **kw: ("later", "итог аплинка: core отказал (unavailable, absent)"))
+                        lambda *a, **kw: ("later", "итог аплинка: служба хоста отказала (unavailable, absent)"))
     res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
     return res, real, prev
 
@@ -1275,7 +1275,7 @@ def _commit_answers(monkeypatch, answers):
     return calls
 
 
-LATER_END = ("later", "итог аплинка: core отказал (timeout)")
+LATER_END = ("later", "итог аплинка: служба хоста отказала (timeout)")
 
 
 def test_a_commit_answered_later_is_repeated_until_core_takes_it(svc, host, monkeypatch):

@@ -456,7 +456,7 @@ def test_restart_refusal_is_awg_error_with_the_program(host, core_inproc):
     ("unavailable", {"why": "absent"}, ("unavailable", "absent")),
     ("timeout", {"op": "iface.peer_put"}, ("timeout",)),
     ("failed", {"cmd": "awg", "code": 1, "tail": "boom"}, ("failed", "awg", "boom")),
-    ("busy", {"why": "pool"}, ("busy", "pool")),
+    ("busy", {"why": "pool"}, ("служба хоста занята", "pool")),
     ("invalid", {"path": "iface", "why": "unknown"}, ("invalid", "unknown")),
 ])
 @pytest.mark.parametrize("fn, args", [
@@ -604,7 +604,7 @@ def test_second_address_writing_is_on_and_the_lock_held_during_the_core_call(hos
     ("unavailable", {"why": "absent"}, ("unavailable", "absent")),
     ("failed", {"cmd": "ip", "why": "timeout"}, ("failed", "ip", "timeout")),
     ("invalid", {"path": "iface", "why": "unknown"}, ("invalid", "unknown")),
-    ("busy", {"why": "pool"}, ("busy", "pool")),
+    ("busy", {"why": "pool"}, ("служба хоста занята", "pool")),
 ])
 @pytest.mark.parametrize("fn", ["ensure_second_address", "drop_second_address"])
 def test_second_address_refusal_is_awg_error_and_writing_is_off(fn, name, data, words):

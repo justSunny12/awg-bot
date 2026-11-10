@@ -182,6 +182,15 @@ def test_lines_in_any_order_render_to_the_canonical_text_with_the_stamp():
     assert render(Conf("link", conf.lines, "")).startswith("[Interface]\n"), "штамп без номера контракта"
 
 
+@pytest.mark.parametrize("stamp", ["1\nPostUp = id", "1 2", "v1", "１"])
+def test_a_stamp_that_is_not_a_number_is_invalid(stamp):
+    """Штамп ложится в текст первой строкой как есть: перевод строки в нём дал
+    бы конфигу строку мимо белого списка. Только номер контракта."""
+    with pytest.raises(ApiError) as ei:
+        render(Conf("link", _conf(LINK).lines, stamp))
+    assert (ei.value.name, ei.value.data.get("why")) == ("invalid", "shape"), ei.value
+
+
 def test_two_peers_are_refused_by_the_allow_list():
     """Конфиг интерфейса шлюза — ровно один [Peer]: второй пир по номеру
     секции — отказ белого списка (второй пир с AllowedIPs увёл бы трафик
@@ -872,7 +881,7 @@ def test_link_apply_refused_by_core_is_a_pair_not_an_exception(gw, tmp_path):
     p = tmp_path / "link.next"
     p.write_text(LINK, encoding="utf-8")
     ok, out = gwguard.link_apply(str(p), env_extra={"PATH": "/tmp"})
-    assert ok is False and "core отказал (invalid, unknown)" in out, out
+    assert ok is False and "служба хоста отказала (invalid, unknown)" in out, out
 
 
 def test_uplink_begin_turns_busy_into_the_word_busy(gw, tmp_path):

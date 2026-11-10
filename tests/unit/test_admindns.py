@@ -167,9 +167,9 @@ def test_empty_records_take_the_file_down(core_inproc):
 
 
 @pytest.mark.parametrize("fail, words", [
-    ("test", "core отказал (failed, test) — dnsmasq: dnsmasq: bad option"),
-    ("restart", "core отказал (failed, restart) — systemctl: Job for awgbot-admin-dns.service failed"),
-    ("absent", "core отказал (unavailable, admin_dns)"),
+    ("test", "служба хоста отказала (failed, test) — dnsmasq: dnsmasq: bad option"),
+    ("restart", "служба хоста отказала (failed, restart) — systemctl: Job for awgbot-admin-dns.service failed"),
+    ("absent", "служба хоста отказала (unavailable, admin_dns)"),
 ])
 def test_a_core_refusal_is_admin_dns_error_in_words(core_inproc, fail, words):
     """Отказ core — `AdminDnsError` словами кода с причиной и хвостом
@@ -241,9 +241,9 @@ def test_intercept_refresh_where_routing_is_not_deployed_is_a_quiet_false(core_i
 
 
 @pytest.mark.parametrize("fail, words", [
-    ("rejected", "core отказал (failed)"),
-    ("timeout", "core отказал (failed, timeout)"),
-    ("no-script", "core отказал (unavailable)"),
+    ("rejected", "служба хоста отказала (failed)"),
+    ("timeout", "служба хоста отказала (failed, timeout)"),
+    ("no-script", "служба хоста отказала (unavailable)"),
 ])
 def test_intercept_refresh_turns_a_generator_failure_into_admin_dns_error(core_inproc, fail, words):
     """Отказ генератора (nft отверг, срок вышел, скрипта нет на хосте) —

@@ -116,14 +116,13 @@ def apply_records(items, nets, digest: str) -> bool:
     if config.GUEST:
         raise AdminDnsError("гостевой экземпляр резолвером администратора не управляет")
     from awgbot.core.dns.model import SmbService
-    from awgbot.infra import coreclient
+    from awgbot.infra import coreclient, corewords
     from awgbot.proto.errors import RemoteError
     services = tuple(SmbService(str(r["n"]), str(r["h"]), str(r["a"]), int(r["p"])) for r in items)
     try:
         return bool(coreclient.dns().records_put(services, tuple(str(n) for n in nets), str(digest)))
     except RemoteError as e:
-        why = e.data.get("why")
-        raise AdminDnsError(f"записи резолвера администратора: core отказал ({e.name}{', ' + str(why) if why else ''})"
+        raise AdminDnsError(corewords.refusal("записи резолвера администратора", e)
                             + (f" — {e.data.get('cmd')}: {e.data.get('tail')}" if e.data.get("tail") else "")) from None
     except ValueError as e:                        # аргумент не по договору — до core не дошёл
         raise AdminDnsError(f"записи резолвера администратора: {e}") from None
@@ -144,7 +143,7 @@ def intercept_refresh() -> bool:
     Гостевой экземпляр к core хоста не ходит: DNS зоны ведёт её скрипт."""
     if config.GUEST:
         return False
-    from awgbot.infra import coreclient
+    from awgbot.infra import coreclient, corewords
     from awgbot.proto.errors import RemoteError
     try:
         coreclient.dns().intercept_apply()
@@ -153,7 +152,7 @@ def intercept_refresh() -> bool:
         why = e.data.get("why")
         if e.name == "unavailable" and why == "not_deployed":
             return False
-        raise AdminDnsError(f"перехват DNS: core отказал ({e.name}{', ' + str(why) if why else ''})") from None
+        raise AdminDnsError(corewords.refusal("перехват DNS", e)) from None
 
 
 def probe(timeout: float = 2.0) -> bool:

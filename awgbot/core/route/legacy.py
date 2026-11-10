@@ -23,9 +23,10 @@ from __future__ import annotations
 import ipaddress
 import logging
 import re
-from typing import Callable, Final, Sequence
+from typing import Callable, Collection, Final, Sequence
 
-from awgbot.core.os.host import Host
+from awgbot.core.os import xtables
+from awgbot.core.os.host import Done, Host
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.core")
@@ -33,7 +34,6 @@ log = logging.getLogger("awgbot.core")
 CHAIN: Final = "AWGBOT_RT"
 PROBE_SET: Final = "awgbot_rt_probe"
 MAX_DUPES: Final = 32                             # дублей одного прежнего правила больше не бывает
-_IPT: Final = ("iptables", "-w", "5", "-t", "mangle")
 _HOOK: Final = re.compile(rf"-A PREROUTING -s (\S+) -j {CHAIN}")
 _OLD_DST: Final = re.compile(r"vpn_u[0-9]{1,10}")
 _OLD_ANY: Final = re.compile(rf"(?:vpn_u|rt_src_u)[0-9]{{1,10}}(?:_tmp)?|{PROBE_SET}")
@@ -117,7 +117,7 @@ def unhook(host: Host, timeout: float, left: Callable[[], float] | None = None) 
     if left is not None and left() < timeout:
         raise ApiError("failed", {"cmd": "iptables", "why": "timeout"})     # на чтение цепочки срока уже нет
     try:
-        hooks = host.run([*_IPT, "-S", "PREROUTING"], timeout=timeout, ok=(0, 1)).out
+        hooks = _ipt(host, ["-S", "PREROUTING"], timeout, ok=(0, 1)).out
     except ApiError as e:
         if e.name == "unavailable":
             return
@@ -132,7 +132,7 @@ def sweep(host: Host, clamps: Sequence[str], timeout: float) -> None:
     TCPMSS на линках из `clamps`, прежние наборы ipset транзита. Нет
     iptables — правил нет; нет ipset — наборов нет."""
     try:
-        hooks = host.run([*_IPT, "-S", "PREROUTING"], timeout=timeout, ok=(0, 1)).out
+        hooks = _ipt(host, ["-S", "PREROUTING"], timeout, ok=(0, 1)).out
     except ApiError as e:
         if e.name != "unavailable":
             raise
@@ -141,8 +141,8 @@ def sweep(host: Host, clamps: Sequence[str], timeout: float) -> None:
         for subnet in dict.fromkeys(_HOOK.findall(hooks)):
             _delete(host, ["PREROUTING", "-s", subnet, "-j", CHAIN], timeout)
             log.info("прежний переход в маркировку iptables снят: %s", subnet)
-        host.run([*_IPT, "-F", CHAIN], timeout=timeout, ok=range(256))
-        host.run([*_IPT, "-X", CHAIN], timeout=timeout, ok=range(256))
+        _ipt(host, ["-F", CHAIN], timeout)
+        _ipt(host, ["-X", CHAIN], timeout)
         for link in clamps:
             _delete(host, ["FORWARD", "-o", link, *_CLAMP], timeout)
     drop_sets(host, timeout)
@@ -162,9 +162,16 @@ def drop_sets(host: Host, timeout: float) -> None:
             host.run(["ipset", "destroy", name], timeout=timeout, ok=range(256))
 
 
+def _ipt(host: Host, args: list[str], timeout: float, ok: Collection[int] = range(256)) -> Done:
+    """`iptables` по таблице mangle. Занятый замок xtables — отказ `busy`, а не код,
+    который здесь читается как «правила нет»: уборка, не снявшая правило из-за замка,
+    не должна считаться сделанной — её повторит следующее включение или такт."""
+    return xtables.run(host, ["-t", "mangle", *args], timeout=timeout, ok=ok)
+
+
 def _delete(host: Host, spec: list[str], timeout: float, left: Callable[[], float] | None = None) -> None:
     for _ in range(MAX_DUPES):
         if left is not None and left() < timeout:
             raise ApiError("failed", {"cmd": "iptables", "why": "timeout"})
-        if host.run([*_IPT, "-D", *spec], timeout=timeout, ok=range(256)).code != 0:
+        if _ipt(host, ["-D", *spec], timeout).code != 0:
             return

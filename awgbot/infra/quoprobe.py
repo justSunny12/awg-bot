@@ -1,13 +1,15 @@
 """
-quoprobe.py — обёртка install/quorum-probe-setup.sh: пространство `awg-quo` и
-интерфейсы зондов кворума резерва; обе роли (сервер AWG и агент шлюза).
+quoprobe.py — зонды кворума резерва: пространство `awg-quo` и интерфейсы
+зондов; обе роли (сервер AWG и шлюз).
 
-Скрипт запускает core (`zone.quo_up/down/wipe/status`, конфиг зонда —
-параметрами), модуль зовёт и читает состояние (как infra/rsvzone). Конфиги
-зондов лежат в каталоге роли (`QUO_CONF_DIR`), его и пространство core получает
-на каждый вызов; имена интерфейсов — `awgq<линия><цель>`. Сокет пробы процесс
-пока открывает в пространстве сам (`util/netns.listen_in`) — переедет к core
-вместе с `net.socket`.
+Скрипт зондов (install/quorum-probe-setup.sh) запускает core
+(`zone.quo_up/down/wipe/status`, конфиг зонда — параметрами), модуль зовёт и
+читает состояние (как infra/rsvzone). От агента core получает только сторону
+(сервер или шлюз) и порт ответчика (`QuoEnv`): каталог конфигов зондов и
+пространство он знает по стороне сам. `conf_dir()` здесь — тот же каталог для
+чтения состояния агентом. Имена интерфейсов — `awgq<линия><цель>`. Сокет пробы
+процесс пока открывает в пространстве сам (`util/netns.listen_in`) — переедет
+к core вместе с `net.socket`.
 """
 from __future__ import annotations
 
@@ -53,13 +55,12 @@ def _env():
 
 def _call(what: str, call):
     """Вызов core; отказ — `QuoError` словами. Ветка гостя — у вызывающих."""
-    from awgbot.infra import coreclient
+    from awgbot.infra import coreclient, corewords
     from awgbot.proto.errors import RemoteError
     try:
         return call(coreclient.zone())
     except RemoteError as e:
-        why = e.data.get("why")
-        text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
+        text = corewords.refusal(what, e)
         if e.data.get("tail"):
             text += f" — {e.data.get('tail')}"
         raise QuoError(text) from None

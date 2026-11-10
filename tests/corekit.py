@@ -512,8 +512,8 @@ def _guard_elems(text, name):
 # ── ядро хоста для блокировок ────────────────────────────────────────────────
 NFT_LOAD = ("nft", "-f", "-")
 NFT_LIST = ("nft", "-j", "list", "set", "inet", "awg_bot_drop", "blocked4")
-IPT_LIST = ("iptables", "-w", "5", "-S", "FORWARD")
-IPT_DEL = ("iptables", "-w", "5", "-D", "FORWARD")
+IPT_LIST = ("iptables", "-w", "2", "-S", "FORWARD")
+IPT_DEL = ("iptables", "-w", "2", "-D", "FORWARD")
 
 
 def legacy_rule(addr):
@@ -576,7 +576,7 @@ class Kernel:
 
 # ── ядро хоста для таблицы транзита ──────────────────────────────────────────
 ROUTE_LIST = ("nft", "-j", "list", "table", "inet", "awg_bot_route")
-MANGLE = ("iptables", "-w", "5", "-t", "mangle")
+MANGLE = ("iptables", "-w", "2", "-t", "mangle")
 _RT = "inet awg_bot_route"
 LEGACY_CLAMP = "-p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu"
 

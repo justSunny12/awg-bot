@@ -14,6 +14,7 @@ from typing import Callable, Mapping, Sequence, TypeVar
 
 from awgbot.common import config, wgconf
 from awgbot.infra import gwguard as pkg
+from awgbot.infra.gwguard.common import core_refused
 from awgbot.proto.errors import RemoteError
 
 T = TypeVar("T")
@@ -25,17 +26,7 @@ def _core(what: str, call: Callable[[], T]) -> T:
     try:
         return call()
     except RemoteError as e:
-        why = e.data.get("why")
-        if e.name == "busy":
-            raise pkg.GwGuardLater(f"обвязка занята другим прогоном ({why or 'script'})") from None
-        text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
-        if e.data.get("want"):
-            text += f" — {e.data.get('want')}"
-        if e.name == "unavailable" and why in ("absent", "connect", "unsent"):
-            raise pkg.GwGuardLater(text) from None   # core не запущен: вызов до него не дошёл
-        err = pkg.GwGuardError(text)
-        err.code, err.why = e.name, str(why or "")
-        raise err from None
+        raise core_refused(what, e, f" — {e.data.get('want')}" if e.data.get("want") else "") from None
     except ValueError as e:
         raise pkg.GwGuardError(f"{what}: {e}") from None
 
@@ -103,11 +94,16 @@ def uplink_begin(path: str, uplink_if: str, keys: Mapping[str, str], wait: float
     """Начать транзакцию аплинка у core: ключи признания — в юнит обвязки,
     конфиг из файла агента — скриптом `--uplink`; замок обвязки остаётся у
     core до `uplink_finish`. Занято дольше `wait` с — `GwGuardError` («занята»);
-    конфиг не по форме — `GwGuardError`. (ok, вывод): `uplink: unchanged|installed|refused`."""
+    конфиг не по форме или не прочитан — `GwGuardError`: core ещё не тронут.
+    (ok, вывод): `uplink: unchanged|installed|refused`."""
     from awgbot.core.unit.model import UnitEnvLine
     if config.GUEST:
         raise pkg.GwGuardError(GUEST_REFUSED)
-    conf = conf_lines(_read(path), "uplink")
+    try:
+        text = _read(path)
+    except OSError as e:
+        raise pkg.GwGuardError(f"конфиг аплинка не прочитан: {e}") from None
+    conf = conf_lines(text, "uplink")
     lines = tuple(UnitEnvLine(k, str(v), True) for k, v in keys.items())
     return _result(_core("конфиг аплинка", lambda: _link().gw_uplink_begin(conf, uplink_if, lines, int(max(0, wait)))))
 

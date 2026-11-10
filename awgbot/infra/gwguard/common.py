@@ -23,6 +23,28 @@ class GwGuardLater(GwGuardError):
     later = True
 
 
+LOCK_BUSY = ("script", "ours")       # причины `busy` о замке обвязки: скрипт юнита или своя транзакция аплинка
+
+
+def core_refused(what: str, e, detail: str = "") -> GwGuardError:
+    """Отказ core — ошибкой пакета с его именем и причиной (`code`, `why`): по ним,
+    а не по словам текста, вызывающие разбирают отказ. «Обвязка занята» — только
+    о замке обвязки (`LOCK_BUSY`); прочее `busy` (соединения, исполнитель) — «служба
+    хоста занята». Временный отказ (`later`) — любое `busy` и core, до которого
+    вызов не дошёл. Ошибка записи — словами `_OS_ERRORS`. `detail` — подробности фасада."""
+    from awgbot.infra import corewords
+    why = str(e.data.get("why") or "")
+    if e.name == "busy" and why in LOCK_BUSY:
+        err: GwGuardError = GwGuardLater(f"обвязка занята другим прогоном ({why})")
+    else:
+        said = _OS_ERRORS.get(corewords.os_word(e))
+        text = corewords.refusal(what, e) + (f" — {said}" if said else "") + detail
+        later = e.name == "busy" or (e.name == "unavailable" and why in ("absent", "connect", "unsent"))
+        err = (GwGuardLater if later else GwGuardError)(text)
+    err.code, err.why = e.name, why
+    return err
+
+
 # ── локальное состояние: /etc/awg-gw/firewall.env ───────────────────────────
 ENV_KEYS = ("ADMIN_IPS_EXTRA", "SSH_PORT", "SSH_FILTER", "SSH_ALLOW", "SSH_ALLOW_RESOLVED")
 _ENV_HEAD = ("# awg-bot (шлюз): локальное состояние файервола. Правится из чата агента и\n"

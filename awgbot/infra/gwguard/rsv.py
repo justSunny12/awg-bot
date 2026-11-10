@@ -16,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from awgbot.common import config
+from awgbot.infra import corewords
 from awgbot.util import kvfile
 
 RSV_IF = "awgrsv"
@@ -37,8 +38,7 @@ def _run(mode: str, arg: str = "") -> str:
     try:
         got = coreclient.link().gw_rsv(mode, arg)   # type: ignore[arg-type]
     except RemoteError as e:
-        why = e.data.get("why")
-        raise RsvError(f"скрипт линка к резерву: core отказал ({e.name}{', ' + str(why) if why else ''})") from None
+        raise RsvError(corewords.refusal("скрипт линка к резерву", e)) from None
     except ValueError as e:
         raise RsvError(f"скрипт линка к резерву: {e}") from None
     if not got.ok:
@@ -80,8 +80,7 @@ def up(conf_text: str, admin_ips: list[str] | None = None) -> str:
     try:
         got = coreclient.link().gw_rsv_up(conf, tuple(str(a) for a in (admin_ips or []) if a))
     except RemoteError as e:
-        why = e.data.get("why")
-        raise RsvError(f"линк к резерву: core отказал ({e.name}{', ' + str(why) if why else ''})") from None
+        raise RsvError(corewords.refusal("линк к резерву", e)) from None
     except ValueError as e:
         raise RsvError(f"линк к резерву: {e}") from None
     if not got.ok:

@@ -103,7 +103,55 @@ def test_other_refusals_are_not_later(tmp_path, name, data):
     with pytest.raises(gwguard.GwGuardError) as ei2:
         gwguard.unit_env_strict()
     assert ei2.value.later is False, (name, data)
-    assert f"core отказал ({name}" in str(ei2.value), str(ei2.value)
+    assert f"служба хоста отказала ({name}" in str(ei2.value), str(ei2.value)
+
+
+@pytest.mark.parametrize("why, words", [("script", "обвязка занята другим прогоном (script)"),
+                                        ("ours", "обвязка занята другим прогоном (ours)"),
+                                        ("pool", "юнит обвязки: служба хоста занята (pool)"),
+                                        ("executor", "юнит обвязки: служба хоста занята (executor)"),
+                                        ("in_flight", "юнит обвязки: служба хоста занята (in_flight)"),
+                                        ("", "юнит обвязки: служба хоста занята")])
+def test_only_the_plumbing_lock_is_called_busy_plumbing(why, words):
+    """«Обвязка занята» — только о замке обвязки (скрипт юнита, своя транзакция).
+    Занятые соединения и исполнитель core — «служба хоста занята»: человек не
+    ищет прогон обвязки, которого нет. Временным остаётся любой `busy`, а имя и
+    причина отказа лежат в `code`/`why`."""
+    coreclient.use(_Refusing("busy", {"why": why} if why else {"retry": True}))
+    with pytest.raises(gwguard.GwGuardError) as ei:
+        gwguard.unit_env_strict()
+    assert str(ei.value) == words, str(ei.value)
+    assert ei.value.later is True and (ei.value.code, ei.value.why) == ("busy", why), ei.value
+
+
+def test_set_sync_tells_a_missing_set_by_the_refusal_not_by_its_text():
+    """Набора или таблицы нет (`invalid{why: absent}`) — `set_sync` отвечает
+    False (прежняя обвязка); иной отказ той же операции — ошибка."""
+    coreclient.use(_Refusing("invalid", {"why": "absent"}))
+    assert gwguard.set_sync("peer_nets4", {"10.9.0.0/24"}) is False
+    coreclient.use(_Refusing("invalid", {"why": "shape"}))
+    with pytest.raises(gwguard.GwGuardError) as ei:
+        gwguard.set_sync("peer_nets4", {"10.9.0.0/24"})
+    assert (ei.value.code, ei.value.why) == ("invalid", "shape"), ei.value
+
+
+def test_a_write_error_of_the_host_reaches_the_person_in_words_without_a_path():
+    """Ошибка записи у core приходит словом errno — фасад переводит его
+    человеку; пути в отказе нет."""
+    coreclient.use(_Refusing("failed", {"why": "write", "os": "ENOSPC"}))
+    with pytest.raises(OSError) as ei:
+        gwguard.write_env(SSH_FILTER="1")
+    assert str(ei.value) == "firewall.env: служба хоста отказала (failed, write, ENOSPC) — нет места на диске", str(ei.value)
+
+
+def test_an_uplink_file_that_cannot_be_read_is_a_gwguard_error_before_core(tmp_path):
+    """Файл конфига аплинка не прочитался — `GwGuardError`, а не `OSError` мимо
+    вызывающего: тот ловит только ошибку пакета. До core дело не дошло."""
+    r = _Refusing("failed", {})
+    coreclient.use(r)
+    with pytest.raises(gwguard.GwGuardError, match="конфиг аплинка не прочитан") as ei:
+        gwguard.uplink_begin(str(tmp_path / "нет-такого"), "awg0", {}, 0)
+    assert ei.value.later is False and r.calls == [], r.calls
 
 
 def test_a_plain_error_is_not_later():

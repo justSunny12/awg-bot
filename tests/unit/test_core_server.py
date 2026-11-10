@@ -188,13 +188,13 @@ def test_core_restore_and_check_only_read_legacy_rules_without_accepted_state(tm
     built = core_over(host, str(tmp_path))
     built.restore()
     built.check()
-    assert host.commands() == [("iptables", "-w", "5", "-S", "FORWARD")], host.commands()
+    assert host.commands() == [("iptables", "-w", "2", "-S", "FORWARD")], host.commands()
     assert host.kinds() == ["run"], host.kinds()
 
 
 # ── модуль транзита и порядок шагов старта, такта, остановки ────────────────
 ROUTE_LIST = ("nft", "-j", "list", "table", "inet", "awg_bot_route")
-FW_IPT = ("iptables", "-w", "5", "-S", "FORWARD")
+FW_IPT = ("iptables", "-w", "2", "-S", "FORWARD")
 
 
 def test_build_carries_route_for_the_agent(tmp_path):
@@ -232,7 +232,7 @@ def test_restore_reaches_route_even_when_blocks_fail_and_raises_the_first_failur
     built = core_over(host, str(tmp_path / "desired"))
     with pytest.raises(Exception) as ei:
         built.restore()
-    assert getattr(ei.value, "data", {}).get("cmd") == "iptables", ei.value
+    assert (getattr(ei.value, "name", ""), getattr(ei.value, "data", {}).get("why")) == ("busy", "xtables"), ei.value
     assert kernel.table and "vpn_u2" in kernel.sets, "отказ блокировок отменил транзит"
 
 

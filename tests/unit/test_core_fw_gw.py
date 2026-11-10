@@ -499,6 +499,19 @@ def test_the_env_is_read_line_by_line_and_a_missing_file_is_empty():
     assert GwEnv(FakeHost()).get() == (), "файла нет — пусто, не отказ"
 
 
+def test_a_failed_env_write_is_failed_with_the_errno_word_and_no_path(monkeypatch):
+    """Текст ошибки ОС несёт путь временного файла — в данные отказа идёт
+    только слово errno: его переводит человеку фасад агента."""
+    host = _env_host()
+
+    def full(path, data, *, mode=0o600):
+        raise OSError(28, "No space left on device", "/etc/awg-gw/.firewall.env.7.tmp")
+    monkeypatch.setattr(host, "write", full)
+    with pytest.raises(ApiError) as ei:
+        GwEnv(host).put((EnvLine("SSH_FILTER", "1"),))
+    assert (ei.value.name, ei.value.data) == ("failed", {"why": "write", "os": "ENOSPC"}), ei.value
+
+
 def test_a_put_writes_the_keys_in_order_and_keeps_foreign_lines():
     """Файл читает и юнит, и sh: ключи — в порядке перечня, после шапки;
     чужие строки (руками, прежние выпуски) — как были, после наших."""

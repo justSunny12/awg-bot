@@ -26,12 +26,17 @@ import time
 from contextlib import contextmanager
 from typing import Callable, Final, Iterator
 
+from awgbot.core.os.host import errno_word
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.core")
 
 PATH: Final = "/run/awg-gw-apply.lock"
-HOLD_MAX_S: Final = 900.0                  # дольше транзакция аплинка не живёт: начало — до 2 минут, проба — минута, итог — до 90 с
+# Дольше транзакция аплинка не живёт. Её сроки — в `core/link/gw.py`: начало целиком (ожидание
+# замка до `WAIT_MAX`, строки юнита, скрипт до `UPLINK_S`) — в бюджете `BEGIN_S`, до 115 с; затем
+# проба рукопожатия у агента; итог — скрипт до `UPLINK_S` (90 с) и строки юнита. Это минуты, предел —
+# с кратным запасом: он для агента, оборвавшегося посреди транзакции, а не для медленной транзакции
+HOLD_MAX_S: Final = 900.0
 
 
 class ApplyLock:
@@ -118,7 +123,7 @@ class ApplyLock:
         try:
             fd = os.open(self._path, os.O_WRONLY | os.O_CREAT, 0o600)
         except OSError as e:
-            raise ApiError("failed", {"why": "lock", "os": str(e)[:120]}) from None
+            raise ApiError("failed", {"why": "lock", "os": errno_word(e)}) from None
         try:
             os.fchmod(fd, 0o600)                   # файл мог создать скрипт юнита с правами по умолчанию
         except OSError:

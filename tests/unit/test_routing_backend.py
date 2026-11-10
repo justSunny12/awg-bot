@@ -692,7 +692,8 @@ def test_an_overloaded_or_late_core_is_routing_unavailable_not_an_error(core, mo
     monkeypatch.setattr(core, "call", lambda *a, **k: (_ for _ in ()).throw(refusal))
     with pytest.raises(routing.RoutingUnavailable) as ei:
         routing.ensure_set("vpn_base", LEARNED)
-    assert "core отказал" in str(ei.value) and refusal.name in str(ei.value), str(ei.value)
+    said = "служба хоста занята (pool)" if refusal.name == "busy" else f"служба хоста отказала ({refusal.name}"
+    assert said in str(ei.value), str(ei.value)
 
 
 def test_a_program_failing_for_another_reason_stays_a_routing_error(core, monkeypatch):

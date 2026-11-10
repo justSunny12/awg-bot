@@ -30,11 +30,11 @@ pytestmark = pytest.mark.unit
 
 NFT_LOAD = ("nft", "-f", "-")
 NFT_LIST = ("nft", "-j", "list", "set", "inet", "awg_bot_drop", "blocked4")
-IPT_LIST = ("iptables", "-w", "5", "-S", "FORWARD")
+IPT_LIST = ("iptables", "-w", "2", "-S", "FORWARD")
 
 
 def _ipt_del(addr):
-    return ("iptables", "-w", "5", "-D", "FORWARD", "-s", f"{addr}/32", "-j", "DROP")
+    return ("iptables", "-w", "2", "-D", "FORWARD", "-s", f"{addr}/32", "-j", "DROP")
 
 
 def _text(*elements):
@@ -81,7 +81,7 @@ class _Kernel:
         host.on(NFT_LOAD, self._load)
         host.on(("nft", "-j", "list", "set"), self._list)
         host.on(IPT_LIST, self._ipt_list)
-        host.on(("iptables", "-w", "5", "-D", "FORWARD"), self._ipt_del)
+        host.on(("iptables", "-w", "2", "-D", "FORWARD"), self._ipt_del)
 
     def _load(self, argv, stdin):
         text = stdin.decode("ascii")
@@ -451,7 +451,7 @@ def test_sweep_gives_up_after_32_deletions_of_one_address(held):
     идёт дальше к следующему адресу."""
     host, kernel, built, stub = held
     kernel.forward = ["-A FORWARD -s 10.8.1.7/32 -j DROP", "-A FORWARD -s 10.8.1.8/32 -j DROP"]
-    host.on(("iptables", "-w", "5", "-D", "FORWARD", "-s", "10.8.1.7/32"), Done(0, "", ""))
+    host.on(("iptables", "-w", "2", "-D", "FORWARD", "-s", "10.8.1.7/32"), Done(0, "", ""))
     stub.drop_put(("10.8.1.20",), 2)
     built.check()
     dels = _ipt(host)[1:]
@@ -477,7 +477,7 @@ def test_missing_iptables_is_quiet_and_not_retried(fresh, caplog):
     """iptables нет: принимать нечего (чтение для принятия — одно), снимать
     нечего (чтение для уборки — одно), команды и такты идут, и больше его не зовут."""
     host, _, built, stub = fresh
-    for prefix in (IPT_LIST, ("iptables", "-w", "5", "-D", "FORWARD")):     # правила ядра длиннее — перекрыть их
+    for prefix in (IPT_LIST, ("iptables", "-w", "2", "-D", "FORWARD")):     # правила ядра длиннее — перекрыть их
         host.on(prefix, ApiError("unavailable", {"cmd": "iptables"}))
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
         assert stub.drop_put(("10.8.1.7",), 1) == Applied(True, 1)
@@ -786,7 +786,7 @@ def test_adoption_order_is_read_then_set_then_deletions(tmp_path):
     d.restore()
     d.settle()
     cmds = host.commands()
-    first_del = next(i for i, c in enumerate(cmds) if c[:4] == ("iptables", "-w", "5", "-D"))
+    first_del = next(i for i, c in enumerate(cmds) if c[:4] == ("iptables", "-w", "2", "-D"))
     assert cmds[0] == IPT_LIST and cmds[1] == NFT_LOAD, cmds
     assert cmds.index(NFT_LOAD) < first_del, f"удаления раньше набора: {cmds}"
     assert [c for c in cmds if c == NFT_LOAD] == [NFT_LOAD], cmds
@@ -862,16 +862,15 @@ def test_jump_to_a_chain_named_like_drop_is_not_adopted(tmp_path):
 
 
 def test_failed_iptables_read_refuses_the_command_and_the_next_one_adopts(core):
-    """Цепочка не прочиталась (замок xtables): без исходного списка команда не
-    идёт — отказ `failed` с именем программы, хост не тронут, принятого нет.
-    Следующая команда читает снова и принимает."""
+    """Цепочка не прочиталась (замок xtables занят): без исходного списка команда
+    не идёт — отказ `busy{why: xtables}` (не срок и не отказ по существу), хост не
+    тронут, принятого нет. Следующая команда читает снова и принимает."""
     host, kernel, _, stub = core
     kernel.forward = list(LEGACY)
     host.on(IPT_LIST, Done(4, "", "Another app is currently holding the xtables lock"))
     with pytest.raises(RemoteError) as ei:
         stub.drop_put(("10.8.1.20",), 1)
-    assert ei.value.name == "failed" and ei.value.data.get("cmd") == "iptables", ei.value
-    assert ei.value.data.get("code") == 4, ei.value.data
+    assert (ei.value.name, ei.value.data.get("why")) == ("busy", "xtables"), ei.value
     assert _loads(host) == [] and kernel.blocked is None, host.commands()
     assert stub.drop_get() == DropImage(0, ())
     assert kernel.forward == LEGACY
@@ -1076,6 +1075,36 @@ def test_four_failed_reads_refuse_and_the_fifth_gives_up_and_lets_the_command_th
     assert kernel.forward == LEGACY, "правила сняты, хотя цепочка не читалась"
 
 
+def test_a_busy_xtables_lock_never_counts_towards_giving_up(core, caplog):
+    """Занятый замок xtables — не «iptables цепочку не отдаёт»: сколько бы раз
+    подряд он ни был занят, принимать нечего core не решает — иначе исходный
+    список остался бы пустым, а уборка сняла бы прежние правила блокировок."""
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    host.on(IPT_LIST, Done(4, "", "Another app is currently holding the xtables lock. Perhaps you want to use the -w option?"))
+    with caplog.at_level(logging.INFO, logger="awgbot.core"):
+        for i in range(drop_mod.ADOPT_TRIES + 2):
+            with pytest.raises(RemoteError) as ei:
+                stub.drop_put(("10.8.1.20",), 1)
+            assert (ei.value.name, ei.value.data.get("why")) == ("busy", "xtables"), (i, ei.value)
+    assert _errors(caplog) == [] and kernel.blocked is None, caplog.text
+    host.on(IPT_LIST, kernel._ipt_list)
+    with pytest.raises(RemoteError) as ei:
+        stub.drop_put(("10.8.1.20",), 1)
+    assert ei.value.name == "stale", ei.value
+    assert stub.drop_get() == DropImage(1, ("10.8.1.7", "10.8.1.8")), "прежние правила не приняты исходным списком"
+
+
+def test_iptables_waits_for_the_xtables_lock_less_than_its_own_deadline(core):
+    """`-w` меньше срока программы: занятый замок приходит словами iptables, а
+    не снятием по сроку."""
+    host, kernel, _, stub = core
+    kernel.forward = list(LEGACY)
+    stub.drop_put(("10.8.1.7", "10.8.1.8"), 1)
+    runs = [e for e in host.events if e.kind == "run" and e.argv[0] == "iptables"]
+    assert runs and all(e.argv[1] == "-w" and float(e.argv[2]) < e.timeout for e in runs), runs
+
+
 def test_failures_count_across_start_tick_and_commands(tmp_path, caplog):
     """Отказы считаются по всем входам: старт, два такта и команда — четыре,
     следующая команда — пятый, и она проходит. Отдельный счёт на каждый вход
@@ -1165,7 +1194,7 @@ def test_a_block_command_passes_while_a_long_sweep_is_running(tmp_path):
         release.wait(10)
         return kernel._ipt_del(argv, stdin)
 
-    host.on(("iptables", "-w", "5", "-D", "FORWARD"), slow_del)
+    host.on(("iptables", "-w", "2", "-D", "FORWARD"), slow_del)
     tick = threading.Thread(target=d.check, daemon=True)
     tick.start()
     assert inside.wait(5), "уборка не началась"
@@ -1197,7 +1226,7 @@ def test_a_second_tick_during_a_running_sweep_does_not_start_another(tmp_path):
         release.wait(10)
         return kernel._ipt_del(argv, stdin)
 
-    host.on(("iptables", "-w", "5", "-D", "FORWARD"), slow_del)
+    host.on(("iptables", "-w", "2", "-D", "FORWARD"), slow_del)
     d.restore()                                                 # старт поставил набор: без него уборка не идёт
     first = threading.Thread(target=d.settle, daemon=True)
     first.start()

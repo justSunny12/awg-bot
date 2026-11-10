@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 ADMIN = config.ADMIN_ID
 # настоящие постановка и наличие (фасад к исполнителю) — до подмены фикстурой fake_routing
 _PUT, _PRESENT = routing.lanmap.put, routing.lanmap.present
-REFUSED = "таблица адресов в туннеле: core отказал (failed) — nft: Error: Could not process rule: No such file or directory"
+REFUSED = "таблица адресов в туннеле: служба хоста отказала (failed) — nft: Error: Could not process rule: No such file or directory"
 
 
 @pytest.fixture()
@@ -224,7 +224,7 @@ def test_no_executor_with_no_subnets_is_no_error_but_with_subnets_it_is_said(two
 
     def unavailable(entries, space, prefixes):
         puts.append(list(entries))
-        raise routing.RoutingUnavailable("таблица адресов в туннеле: core отказал (unavailable)")
+        raise routing.RoutingUnavailable("таблица адресов в туннеле: служба хоста отказала (unavailable)")
     monkeypatch.setattr(routing.lanmap, "put", unavailable)
     two.db.gateway_update(1, lan_subnets=[]); two.db.gateway_update(2, lan_subnets=[])
     assert two.lan_map_ensure() is True and not two.db.get_state("lanmap_error")

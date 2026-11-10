@@ -265,7 +265,7 @@ class CfgUplinkTxnMixin:
         pending = bool(journal.get("pending"))
         back = self._cfg_uplink_back(iface or self.cfg_uplink_if(), txn)
         if back == "later":
-            raise _Busy(self.__dict__.get("_uplink_back_why") or "core занят")   # журнал цел — следующим тактом
+            raise _Busy(self.__dict__.get("_uplink_back_why") or "служба хоста занята")   # журнал цел — следующим тактом
         ok = back == "ok"
         log.warning("gateway: %s — прежний %s", "отложенный откат конфига аплинка" if pending
                     else "применение конфига аплинка прервано перезапуском", "на месте" if ok else "не вернулся")

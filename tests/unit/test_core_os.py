@@ -358,6 +358,20 @@ def test_missing_program_is_unavailable(tmp_path):
     assert ei.value.name == "unavailable" and ei.value.data == {"cmd": "awg-test-no-such-program"}
 
 
+def test_a_script_that_cannot_be_started_is_failed_spawn_with_the_errno_word(tmp_path):
+    """Скрипт есть, а запустить нельзя (нет права исполнения): `failed{why:
+    spawn}` со словом errno — текст ОС называет путь, ему в отказе не место."""
+    if os.geteuid() == 0:
+        pytest.skip("root запускает и без права исполнения")
+    script = tmp_path / "plain.sh"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    script.chmod(0o644)
+    h = LinuxHost(scripts=(f"{tmp_path}/",), programs=())
+    with pytest.raises(ApiError) as ei:
+        h.run([str(script)], timeout=5)
+    assert (ei.value.name, ei.value.data) == ("failed", {"cmd": "plain.sh", "why": "spawn", "os": "EACCES"}), ei.value
+
+
 def test_missing_script_is_unavailable_and_wire_safe(tmp_path):
     """Имя скрипта попадает в отказ; непарный суррогат в нём не ломает строку
     провода (иначе вместо `unavailable` клиент получит `internal`)."""

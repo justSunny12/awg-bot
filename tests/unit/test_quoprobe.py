@@ -155,13 +155,13 @@ def test_a_failing_up_raises_and_still_removes_the_temporary_file(core):
 def test_a_conf_out_of_shape_does_not_reach_the_script(core):
     """Параметр протокола с чужим ключом — отказ core словами, скрипт не
     позван, файла с ключом нет."""
-    with pytest.raises(quoprobe.QuoError, match="core отказал \\(invalid"):
+    with pytest.raises(quoprobe.QuoError, match="служба хоста отказала \\(invalid"):
         quoprobe.up("awgqah", CONF.replace("Jc = 4", "PostUp = 4"))
     assert _runs(core) == [] and not any(e.kind == "write" for e in core.host.events)
 
 
 @pytest.mark.parametrize("answer, words", [
-    (ApiError("unavailable", {"cmd": "quorum-probe-setup.sh"}), "core отказал \\(unavailable"),
+    (ApiError("unavailable", {"cmd": "quorum-probe-setup.sh"}), "служба хоста отказала \\(unavailable"),
     (ApiError("failed", {"cmd": "quorum-probe-setup.sh", "why": "timeout", "tail": ""}), "скрипт зондов --down не отработал"),
 ], ids=["cannot-start", "hangs"])
 def test_a_script_that_cannot_start_or_hangs_is_a_quo_error(core, answer, words):

@@ -444,7 +444,7 @@ def test_up_refused_by_the_script_is_an_error_with_the_tail(rsv):
 
 def test_up_refused_by_core_is_an_error_in_words(rsv):
     rsv.host.on((RSV,), ApiError("unavailable", {"cmd": "reserve-gw-setup.sh", "why": "absent"}))
-    with pytest.raises(rsvlink.RsvError, match=r"core отказал \(unavailable"):
+    with pytest.raises(rsvlink.RsvError, match=r"служба хоста отказала \(unavailable"):
         rsvlink.up(CONF, [])
 
 
@@ -496,7 +496,7 @@ def test_a_failed_mode_is_an_error_with_the_tail(rsv):
 
 def test_a_mode_refused_by_core_is_an_error_without_the_script(rsv):
     """`tg` не `on`/`off` — отказ core словами, скрипт не запущен."""
-    with pytest.raises(rsvlink.RsvError, match=r"core отказал \(invalid, shape\)"):
+    with pytest.raises(rsvlink.RsvError, match=r"служба хоста отказала \(invalid, shape\)"):
         rsvlink.run("tg", "maybe")
     with pytest.raises(rsvlink.RsvError):
         rsvlink.run("join")
@@ -532,7 +532,7 @@ def test_the_guest_instance_never_reaches_core(rsv, monkeypatch):
 
 
 def test_the_kind_of_the_conf_is_fixed_by_the_facade():
-    """Фасад отдаёт вид `rsvlink`, а не `link`: иначе core отказал бы, а
+    """Фасад отдаёт вид `rsvlink`, а не `link`: иначе служба хоста отказала бы, а
     белый список линка не принял бы `Table`."""
     from awgbot.infra.gwguard import script
     conf = script.conf_lines(CONF, "rsvlink")

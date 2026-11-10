@@ -15,8 +15,8 @@ import re
 from typing import Final
 
 from awgbot.core.fw.model import EnvLine
-from awgbot.core.os.host import Host
-from awgbot.proto.errors import ApiError, clip, invalid
+from awgbot.core.os.host import Host, errno_word
+from awgbot.proto.errors import ApiError, invalid
 
 FW_ENV: Final = "/etc/awg-gw/firewall.env"
 ENV_KEYS: Final = ("ADMIN_IPS_EXTRA", "SSH_PORT", "SSH_FILTER", "SSH_ALLOW", "SSH_ALLOW_RESOLVED")
@@ -88,7 +88,7 @@ class GwEnv:
             self._host.mkdir(self._path.rsplit("/", 1)[0], mode=0o755)
             self._host.write(self._path, text.encode("utf-8"), mode=0o644)
         except OSError as e:
-            raise ApiError("failed", {"why": "write", "os": clip(str(e))}) from None
+            raise ApiError("failed", {"why": "write", "os": errno_word(e)}) from None
         return True
 
     def _text(self) -> str | None:
