@@ -5,7 +5,6 @@ import concurrent.futures as futures
 import ipaddress
 import re
 import socket
-import subprocess
 import time
 from pathlib import Path
 from awgbot.common import config, settings
@@ -393,22 +392,25 @@ _IFNAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 
 def wan_ifaces() -> list[str]:
     """Внешние интерфейсы хоста — устройства маршрутов по умолчанию основной
-    таблицы, кроме awg-интерфейсов и линков. В них частным адресам назначения
-    из туннеля не место (render: «частное — не в WAN»). Не прочиталось — пусто,
-    правила нет: таблица собирается и из CLI, и до подъёма сети."""
-    import json
+    таблицы (`route.default_devs` у службы хоста), кроме awg-интерфейсов и
+    линков. В них частным адресам из туннеля не место (render: «частное — не
+    в WAN»). Маршрутов нет (сеть не поднята) или программа их не прочитала —
+    пусто, правила нет, как и при своём запуске `ip`. Служба хоста не ответила
+    вовсе — отказ сборки: таблица, молча собранная без внешних интерфейсов,
+    заменила бы принятую, вернись служба к постановке. Гость её не спрашивает."""
+    if config.GUEST:
+        return []
+    from awgbot.infra import coreclient, corewords
+    from awgbot.proto.errors import RemoteError
     try:
-        out = subprocess.run(["ip", "-j", "route", "show", "default"], capture_output=True, timeout=5).stdout
-        routes = json.loads(out.decode(errors="replace") or "[]")
-    except (OSError, subprocess.SubprocessError, ValueError):
+        found = [str(d) for d in coreclient.route().default_devs()]
+    except RemoteError as e:
+        if e.name in ("unavailable", "timeout", "busy", "denied") and not e.data.get("cmd"):
+            raise pkg.GuardError(corewords.refusal("внешние интерфейсы хоста", e)) from None
+        pkg.log.warning("файервол: маршруты по умолчанию не прочитаны (%s %r) — внешних интерфейсов нет", e.name, e.data)
         return []
     skip = set(pkg._nat_exclude_ifs())
-    devs: list[str] = []
-    for r in routes if isinstance(routes, list) else []:
-        dev = str((r or {}).get("dev") or "")
-        if dev and dev not in skip and dev not in devs and _IFNAME_RE.fullmatch(dev):
-            devs.append(dev)
-    return devs
+    return [d for d in dict.fromkeys(found) if d not in skip and _IFNAME_RE.fullmatch(d)]
 
 
 def _tunnel_ifs() -> list[str]:

@@ -4,12 +4,11 @@ awg_gw_guard под скриптом обвязки. Вход — tools/firewall
 """
 from __future__ import annotations
 
-import subprocess
-
 from awgbot.common import config
 from tools.firewall import _parse_entries
 
-SYSTEMCTL_TIMEOUT = 10          # с: systemctl, повисший на D-Bus, не держит `awg-bot firewall status`
+# что `systemctl is-enabled` считает включённым (код 0)
+_ENABLED = frozenset({"enabled", "enabled-runtime", "linked", "linked-runtime", "alias", "static", "indirect", "generated"})
 
 
 # ── роль gateway: таблица awg_gw_guard под скриптом обвязки ──────────────────
@@ -29,15 +28,24 @@ GW_DOC = """awg-bot firewall (шлюз) — таблица awg_gw_guard став
 
 
 def _unit_enabled_word(unit: str) -> str:
-    """«включён» по коду `systemctl is-enabled` (0 — включён в любом виде:
-    enabled, static, indirect…); systemctl не ответил за потолок или его нет —
-    так и сказано, а не «НЕ включён»."""
+    """«включён» по состоянию файла юнита (`unit.state` у службы хоста) — в
+    любом виде, который `systemctl is-enabled` считает включённым (enabled,
+    static, indirect…). Служба хоста не ответила или systemd промолчал — так и
+    сказано, а не «НЕ включён»: команда терминала идёт и при неработающей
+    службе хоста, и статус на этом не обрывается."""
+    from awgbot.infra import coreclient, corewords
+    from awgbot.proto.errors import RemoteError
     try:
-        rc = subprocess.run(["systemctl", "is-enabled", unit], capture_output=True,
-                            timeout=SYSTEMCTL_TIMEOUT).returncode
-    except (OSError, subprocess.SubprocessError):
+        st = coreclient.unit().state(unit)
+    except RemoteError as e:
+        return corewords.refusal("состояние не снято", e)
+    except ValueError:
+        return "состояние не снято (имя юнита не по форме)"
+    if st.file_state in _ENABLED:
+        return "включён"
+    if not (st.active or st.file_state or st.result):
         return "состояние не снято (systemctl не ответил)"
-    return "включён" if rc == 0 else "НЕ включён"
+    return "НЕ включён"
 
 
 def gw_status(_args) -> int:

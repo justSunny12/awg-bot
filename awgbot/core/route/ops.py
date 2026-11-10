@@ -146,6 +146,9 @@ class Route:
     def default_route(self) -> DefaultRoute:
         return self._gw.default_route()
 
+    def default_devs(self) -> tuple[IfName, ...]:
+        return self._gw.default_devs()
+
     def link_routes(self, dev: IfName) -> tuple[Net4, ...]:
         return self._gw.link_routes(dev)
 

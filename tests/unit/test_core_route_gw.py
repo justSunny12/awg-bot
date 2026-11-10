@@ -84,8 +84,8 @@ def env():
 
 def test_the_reads_are_reads_and_the_put_is_an_act():
     ops = ops_of(route_api.Api, "route")
-    assert {n: kind_of(ops[n]) for n in ("default_route", "gw_policy", "gw_policy_put")} == {
-        "default_route": "read", "gw_policy": "read", "gw_policy_put": "act"}
+    assert {n: kind_of(ops[n]) for n in ("default_route", "default_devs", "gw_policy", "gw_policy_put")} == {
+        "default_route": "read", "default_devs": "read", "gw_policy": "read", "gw_policy_put": "act"}
 
 
 # ── маршруты scope link интерфейса ──────────────────────────────────────────
@@ -165,6 +165,64 @@ def test_a_route_that_cannot_be_read_is_a_refusal(env, answer, word, why):
     with pytest.raises(RemoteError) as ei:
         env.stub.default_route()
     assert ei.value.name == word and ei.value.data.get("why") == why, ei.value.data
+
+
+# ── устройства всех маршрутов по умолчанию ──────────────────────────────────
+
+def test_default_devs_are_the_devices_of_every_default_route(env):
+    """Не первый маршрут, а все: у хоста с двумя выходами (основной и запасной
+    с большей метрикой) внешних интерфейса два, и правило «частное — не в
+    WAN» обязано назвать оба."""
+    env.routes([{"dst": "default", "gateway": "203.0.113.1", "dev": "eth0"},
+                {"dst": "default", "gateway": "10.0.0.1", "dev": "wwan0", "metric": 700},
+                {"dst": "default", "dev": "eth0", "metric": 800}])
+    assert env.stub.default_devs() == ("eth0", "wwan0")
+    assert env.host.commands() == [DEFAULT], env.host.commands()
+
+
+def test_default_devs_of_a_multipath_route_are_its_next_hops(env):
+    env.routes([{"dst": "default", "nexthops": [{"gateway": "172.16.0.1", "dev": "eth0"},
+                                                 {"gateway": "172.16.1.1", "dev": "eth1"}]}])
+    assert env.stub.default_devs() == ("eth0", "eth1")
+
+
+def test_default_devs_skip_names_out_of_shape_and_garbage(env):
+    env.routes([{"dst": "default", "dev": "-x y"}, "мусор", {"dst": "default"}, {"dst": "default", "dev": 7},
+                {"dst": "default", "dev": "ppp0"}])
+    assert env.stub.default_devs() == ("ppp0",)
+
+
+def test_no_default_route_is_an_empty_answer_not_a_refusal(env):
+    env.routes([])
+    assert env.stub.default_devs() == ()
+
+
+def test_default_devs_stop_at_their_limit(env):
+    from awgbot.core.route.model import DEFAULT_DEVS
+    env.routes([{"dst": "default", "dev": f"eth{i}"} for i in range(DEFAULT_DEVS + 4)])
+    assert len(env.stub.default_devs()) == DEFAULT_DEVS
+
+
+@pytest.mark.parametrize("answer, word, why", [
+    (Done(0, "default via 192.168.1.1 dev eth0", ""), "failed", "output"),
+    (Done(1, "", "Cannot open netlink socket"), "failed", None),
+    (ApiError("failed", {"cmd": "ip", "why": "timeout", "tail": ""}), "failed", "timeout"),
+    (ApiError("unavailable", {"cmd": "ip"}), "unavailable", None),
+])
+def test_devices_that_cannot_be_read_are_a_refusal(env, answer, word, why):
+    """«Не прочиталось» — отказ с именем программы, а не «внешних интерфейсов
+    нет»: что делать с этим, решает вызывающий."""
+    env.host.on(DEFAULT, answer)
+    with pytest.raises(RemoteError) as ei:
+        env.stub.default_devs()
+    assert ei.value.name == word and ei.value.data.get("why") == why and ei.value.data.get("cmd") == "ip", ei.value.data
+
+
+def test_default_devs_take_no_arguments(env):
+    with pytest.raises(RemoteError) as ei:
+        env.ip.call("route.default_devs", {"table": 100})
+    assert ei.value.name == "invalid", ei.value
+    assert env.host.events == []
 
 
 # ── политика: чтение ─────────────────────────────────────────────────────────
@@ -279,7 +337,7 @@ def test_arguments_out_of_the_contract_never_reach_the_kernel(env, method, param
 
 
 @pytest.mark.parametrize("cls", ["guest", "cli", "open"])
-@pytest.mark.parametrize("method, params", [("route.default_route", {}),
+@pytest.mark.parametrize("method, params", [("route.default_route", {}), ("route.default_devs", {}),
                                             ("route.gw_policy", {"table": 100, "mark": 1, "uplink": "awg0"}),
                                             ("route.gw_policy_put", {"table": 100, "mark": 1, "uplink": "awg0"})])
 def test_other_classes_have_none_of_these_operations(env, cls, method, params):

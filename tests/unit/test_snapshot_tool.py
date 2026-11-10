@@ -37,7 +37,7 @@ def _host(tmp_path, monkeypatch, *, phrase: str = PHRASE):
     monkeypatch.setattr(cfg, "CONF_DIR", conf)
     monkeypatch.setattr(cfg, "ENV_PATH", env)
     from awgbot.infra import awg
-    monkeypatch.setattr(awg, "read_file", lambda p: "[Interface]\nPrivateKey = DUMMY\n")
+    monkeypatch.setattr(awg, "read_local", lambda p: "[Interface]\nPrivateKey = DUMMY\n")
 
 
 def test_backup_is_encrypted_with_the_current_phrase(tmp_path, monkeypatch):

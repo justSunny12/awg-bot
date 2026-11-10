@@ -39,7 +39,7 @@ def test_make_backup_without_secret_makes_no_file(services, monkeypatch, tmp_pat
     monkeypatch.setattr(cfg, "DB_PATH", tmp_path / "bot.db")
     (tmp_path / "bot.db").write_bytes(b"db")
     from awgbot.infra import awg
-    monkeypatch.setattr(awg, "read_file", lambda p: (_ for _ in ()).throw(awg.AwgError("no conf")))
+    monkeypatch.setattr(awg, "read_local", lambda p: (_ for _ in ()).throw(awg.AwgError("no conf")))
     with pytest.raises(BackupKeyMissing):
         services.make_backup()
     assert not list(tmp_path.glob("awg-bot-backup-*")), "без фразы файл копии появился"
@@ -171,7 +171,7 @@ def test_backup_extra_is_the_servers(services, make_active_client, monkeypatch, 
     """Один список «что сверх БД» на копию из чата, по почте и awg-bot backup:
     конфиг интерфейса и линки слотов; шлюзовой ветки состава больше нет."""
     from awgbot.infra import awg
-    monkeypatch.setattr(awg, "read_file", lambda p: "[Interface]\nPrivateKey = DUMMY\n")
+    monkeypatch.setattr(awg, "read_local", lambda p: "[Interface]\nPrivateKey = DUMMY\n")
     awgdir = tmp_path / "awg"; awgdir.mkdir()
     (awgdir / "awglink.conf").write_text("link", encoding="utf-8")
     monkeypatch.setattr(cfg, "AWG_DIR", str(awgdir))

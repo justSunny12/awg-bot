@@ -149,10 +149,10 @@ class ReservePackageMixin:
 
     def _pkg_ifaces(self) -> list[tuple[str, str]]:
         from awgbot.infra import awg
-        out = [(config.AWG_INTERFACE, awg.read_file(config.CONF_PATH))]
+        out = [(config.AWG_INTERFACE, awg.read_local(config.CONF_PATH))]
         if config.MIGRATION_INTERFACE:
             try:
-                out.append((config.MIGRATION_INTERFACE, awg.read_file(f"{config.AWG_DIR}/{config.MIGRATION_INTERFACE}.conf")))
+                out.append((config.MIGRATION_INTERFACE, awg.read_local(f"{config.AWG_DIR}/{config.MIGRATION_INTERFACE}.conf")))
             except Exception:                             # noqa: BLE001 — интерфейса переезда нет
                 pass
         return out

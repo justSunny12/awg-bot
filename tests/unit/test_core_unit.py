@@ -113,10 +113,46 @@ def test_a_unit_outside_the_registry_is_refused_by_every_operation(op, name):
 
 def test_every_registered_unit_can_be_asked_and_restarted():
     host, units = _units()
+    ours = sorted(U.UNITS - U.STATE_ONLY)
     for name in sorted(U.UNITS):
         units.state(name)
+    for name in ours:
         units.restart(name)
-    assert sorted(a[2] for a in host.commands() if a[1] == "restart") == sorted(U.UNITS)
+    assert sorted(a[2] for a in host.commands() if a[1] == "show") == sorted(U.UNITS)
+    assert sorted(a[2] for a in host.commands() if a[1] == "restart") == ours
+
+
+def test_a_foreign_service_is_only_asked_never_restarted_or_edited():
+    """firewalld — второй владелец правил файервола: core отвечает, жив ли он,
+    и только. Перезапуск поставил бы его правила поверх принятой таблицы, а
+    правка строк — чужой юнит."""
+    host, units = _units()
+    assert U.STATE_ONLY == {"firewalld.service"} and U.STATE_ONLY <= U.UNITS
+    host.on(("systemctl", "show", "firewalld.service"), Done(0, "ActiveState=active\nUnitFileState=enabled\nResult=success\n", ""))
+    assert units.state("firewalld.service") == UnitState("active", "enabled", "success")
+    n = len(host.events)
+    for call in (lambda: units.restart("firewalld.service"),
+                 lambda: units.env_put("firewalld.service", (UnitEnvLine("ADMIN_IPS", "10.8.1.2"),))):
+        with pytest.raises(ApiError) as ei:
+            call()
+        assert (ei.value.name, ei.value.data) == ("invalid", {"path": "name", "why": "readonly"}), ei.value
+    assert host.events[n:] == [], "чужой юнит тронут"
+
+
+def test_the_state_of_a_foreign_service_goes_by_the_wire_and_its_restart_does_not():
+    host = FakeHost()
+    core = core_over(host)
+    ip = InProc(core.dispatcher, client="agent", part="agent", via="core")
+    ip.hello()
+    stub = remote(unit_api.Api, "unit", ip)
+    host.on(("systemctl", "show", "firewalld.service"), Done(0, "ActiveState=inactive\nUnitFileState=disabled\nResult=success\n", ""))
+    assert stub.state("firewalld.service") == UnitState("inactive", "disabled", "success")
+    host.on(("systemctl", "show", "firewalld.service"), ApiError("unavailable", {"cmd": "systemctl"}))
+    assert stub.state("firewalld.service") == UnitState("", "", ""), "systemd не ответил — пусто, а не «не жив»"
+    with pytest.raises(RemoteError) as ei:
+        stub.restart("firewalld.service")
+    assert ei.value.name == "invalid" and ei.value.data.get("why") == "readonly", ei.value
+    assert not [c for c in host.commands() if c[1] == "restart"]
 
 
 # ── restart ──────────────────────────────────────────────────────────────────

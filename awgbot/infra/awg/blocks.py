@@ -23,12 +23,7 @@ from awgbot.proto.errors import RemoteError
 from . import blocks_zone as zone
 from .common import AwgError, refused
 
-# iptables остался только у снятия прежних ворот SSH (ниже). Каждый вызов — с
-# ожиданием замка xtables (-w): без него занятый замок — отказ вместо короткого
-# ожидания. 5 с — в пределах таймаутов наружу.
-_IPT = ["iptables", "-w", "5"]
 _LOCK = threading.Lock()                      # «прочитал список — поправил — отдал» — одним шагом на процесс
-_MAX_DUPES = 32                               # предел цикла снятия прежней цепочки
 _STALE_TRIES = 3                              # столько раз шаг повторяется, если список сдвинули между чтением и записью
 
 
@@ -105,6 +100,7 @@ def is_blocked(ip: str) -> bool:
 # (awgbot/infra/nftguard/). Здесь осталось только снятие старых ворот: цепочки
 # iptables AWGBOT_SSH с джампами и PostUp-стража в conf интерфейсов. Оба
 # слоя дублировали то, что таблица держит с загрузки, и мешали разбору отказов.
+# Само снятие исполняет core: процессов и правки файлов здесь нет.
 # ─────────────────────────────────────────────────────────────────────────────
 _LEGACY_SSH_CHAIN = "AWGBOT_SSH"
 
@@ -129,30 +125,30 @@ def gated_ifaces() -> list[str]:
 def remove_legacy_ssh_gate() -> bool:
     """Снести прежний пер-пирный фильтр: PostUp-строки с AWGBOT_SSH в conf
     каждого интерфейса и цепочку AWGBOT_SSH с её джампами из INPUT/FORWARD.
-    Идемпотентно; True — что-то действительно снято."""
+    Идемпотентно; True — что-то действительно снято.
+
+    Исполняет core, двумя командами: строки стража из конфига снимает модуль
+    интерфейсов (`iface.postup_drop`, прежний текст — рядом, `.bak`), цепочку
+    с переходами — модуль файервола (`fw.legacy_gate_drop`). Отказ любой из
+    них — `AwgError`: «не снято» — не «снимать нечего», вызывающий повторит
+    на следующем старте (занятый замок xtables — тоже отказ, а не «цепочки
+    нет»). Гостевому экземпляру файервол хоста не принадлежит."""
+    if config.GUEST:
+        raise AwgError("прежние ворота SSH: гостевой экземпляр файерволом хоста не управляет")
     changed = False
-    for iface in pkg.gated_ifaces():
-        path = f"{config.AWG_DIR}/{iface}.conf"
-        # Чтение и запись — под одним замком, тем же, что у правки пиров: файл один, и пир,
-        # добавленный между чтением и записью, иначе был бы затёрт прочитанным раньше текстом
-        with pkg.mutation_lock:
-            try:
-                conf = pkg.read_file(path)
-            except AwgError:
-                continue                          # интерфейса переезда может не быть
-            kept = [ln for ln in conf.splitlines(keepends=True)
-                    if not (ln.lstrip().startswith("PostUp") and _LEGACY_SSH_CHAIN in ln)]
-            if len(kept) != len(conf.splitlines()):
-                with pkg.writing():
-                    pkg._backup_conf(iface)
-                    pkg.write_file(path, "".join(kept))
-                changed = True
-    for hook in ("INPUT", "FORWARD"):
-        for _ in range(_MAX_DUPES):                # предел: iptables, «снимающий» без конца, не вешает поток
-            if pkg._exec([*_IPT, "-D", hook, "-j", _LEGACY_SSH_CHAIN], check=False).returncode != 0:
-                break
-            changed = True
-    if pkg._exec([*_IPT, "-F", _LEGACY_SSH_CHAIN], check=False).returncode == 0:
-        pkg._exec([*_IPT, "-X", _LEGACY_SSH_CHAIN], check=False)
-        changed = True
+    try:
+        for iface in pkg.gated_ifaces():
+            # для вотчдога это наша запись — под тем же замком, что правка пиров
+            with pkg.mutation_lock, pkg.writing():
+                try:
+                    changed = bool(coreclient.iface().postup_drop(iface, _LEGACY_SSH_CHAIN)) or changed
+                except RemoteError as e:
+                    if e.name == "invalid" and e.data.get("path") == "iface" and e.data.get("why") == "unknown":
+                        continue                  # интерфейса переезда может не быть
+                    raise
+        changed = bool(coreclient.fw().legacy_gate_drop()) or changed
+    except RemoteError as e:
+        raise refused("снятие прежних ворот SSH", e) from None
+    except ValueError as e:                       # имя интерфейса не по договору — до core не дошло
+        raise AwgError(f"снятие прежних ворот SSH: {e}") from None
     return changed

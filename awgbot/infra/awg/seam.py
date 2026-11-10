@@ -1,5 +1,9 @@
-"""seam.py — часть пакета awg (см. __init__): запуск команд на хосте
-(`_run`, `_exec*`), чтение и запись файлов сервера."""
+"""seam.py — часть пакета awg (см. __init__): запуск команд (`_run`, `_exec*`),
+чтение и запись файлов сервера.
+
+Запуском программ отсюда пользуется только гостевой экземпляр в своей зоне
+(`iface_zone.py`, `blocks_zone.py`, перезапуск клона): на хосте программы
+запускает служба хоста, а файлы хоста читаются без программы (`read_local`)."""
 from __future__ import annotations
 
 import subprocess
@@ -67,6 +71,18 @@ def _exec_sh(script: str, *args: str, **kw) -> subprocess.CompletedProcess:
 
 def read_file(path: str) -> str:
     return pkg._exec(["cat", path]).stdout.decode(errors="replace")
+
+
+def read_local(path: str) -> str:
+    """Файл хоста — чтением, без запуска программы: конфиг интерфейса и общий
+    ключ для резервной копии, пакета резерва и конфигов устройств. Не
+    прочитался — `AwgError`, как прежде отказ `cat`. Гостевой путь
+    (`iface_zone`) остаётся на `read_file`."""
+    try:
+        with open(path, "rb") as src:
+            return src.read().decode(errors="replace")
+    except OSError as e:
+        raise AwgError(f"Файл не читается: {path} ({e.strerror or type(e).__name__})") from None
 
 
 def write_file(path: str, content: str) -> None:

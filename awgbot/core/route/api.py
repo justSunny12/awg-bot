@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
-from awgbot.core.route.model import (LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
+from awgbot.core.route.model import (DEFAULT_DEVS, LAN_ENTRIES, LAN_SLOT_MAX, LISTS, MEMBERS, PING_COUNT_MAX, PROBE_TARGETS,
                                      LINK_ROUTES, PROBE_TIMEOUT_MAX, RULES, SETS, SUBNETS, DefaultRoute, DomainList, Facts, GwPolicy, LanEntry,
                                      LanPrefix, Mark, Members, PolicyResult, PolicyState, Probe, ProbeTarget, Rule, SetName, Slot,
                                      State, Table)
@@ -124,6 +124,13 @@ class Api(Protocol):
     def default_route(self) -> DefaultRoute:
         """Маршрут по умолчанию основной таблицы: есть ли, интерфейс, шлюз IPv4.
         Ядро не ответило — `failed`."""
+
+    @read
+    def default_devs(self) -> Annotated[tuple[IfName, ...], Max(DEFAULT_DEVS)]:
+        """Устройства всех маршрутов по умолчанию основной таблицы (и следующих
+        узлов составного маршрута), без повторов, в порядке ядра: внешние
+        интерфейсы хоста. Маршрутов нет — пусто; ядро не ответило — `failed`
+        («не прочиталось» — не «внешних интерфейсов нет»)."""
 
     @read
     def link_routes(self, dev: IfName) -> Annotated[tuple[Net4, ...], Max(LINK_ROUTES)]:

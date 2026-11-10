@@ -15,7 +15,7 @@ from typing import Any, Final
 
 from awgbot.common import timeouts
 from awgbot.core.os.host import Host
-from awgbot.core.route.model import LINK_ROUTES, DefaultRoute, GwPolicy
+from awgbot.core.route.model import DEFAULT_DEVS, LINK_ROUTES, DefaultRoute, GwPolicy
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4
 
@@ -54,6 +54,21 @@ def default_route_of(routes: list[Any]) -> DefaultRoute:
     return DefaultRoute(bool(dicts), IfName(dev) if dev else None, Addr4(via) if via else None)
 
 
+def default_devs_of(routes: list[Any]) -> tuple[IfName, ...]:
+    """Устройства всех записей маршрута по умолчанию, включая следующие узлы
+    составного маршрута (у него устройства названы только там); имя не по
+    форме — мимо, повторы — один раз."""
+    out: list[IfName] = []
+    for r in routes:
+        if not isinstance(r, dict):
+            continue
+        for hop in (r, *(h for h in (r.get("nexthops") or []) if isinstance(h, dict))):
+            dev = hop.get("dev")
+            if SHAPES[IfName](dev) and dev not in out:
+                out.append(IfName(str(dev)))
+    return tuple(out[:DEFAULT_DEVS])
+
+
 def fwmark_of(rule: dict[str, Any]) -> int:
     """Метка правила из `ip -j rule`: «0x1», с маской — «0x1/0xff»; нечитаемое — 0."""
     raw = str(rule.get("fwmark", "0")).split("/", 1)[0].strip()
@@ -69,6 +84,9 @@ class GwRoute:
 
     def default_route(self) -> DefaultRoute:
         return default_route_of(self._json(["route", "show", "default"], READ_S))
+
+    def default_devs(self) -> tuple[IfName, ...]:
+        return default_devs_of(self._json(["route", "show", "default"], READ_S))
 
     def link_routes(self, dev: IfName) -> tuple[Net4, ...]:
         out: list[Net4] = []

@@ -1,7 +1,7 @@
 """ops.py — исполнение команд модуля unit.
 
-Юниты — только из реестра core (`UNITS`): состояние и перезапуск — любого из
-них, правка строк окружения — только юнита обвязки шлюза: настройки,
+Юниты — только из реестра core (`UNITS`): состояние — любого из них,
+перезапуск — любого, кроме чужих служб (`STATE_ONLY`), правка строк окружения — только юнита обвязки шлюза: настройки,
 пришедшие каналом, лежат ПРЯМО В ЮНИТЕ, а не отдельным файлом рядом — юнит
 единственный источник, из которого скрипт обвязки стартует при загрузке, и
 он же переписывает юнит при каждом применении; файл рядом переживал бы
@@ -29,7 +29,11 @@ log = logging.getLogger("awgbot.core")
 
 UNIT_DIR: Final = "/etc/systemd/system"
 UNITS: Final = frozenset({GW_UNIT, "awg-bot-routing.service", "awgbot-admin-dns.service", "awg-pair.service",
-                          "awg-rsv-gw.service", "nftables.service", "dnsmasq.service", "avahi-daemon.service"})
+                          "awg-rsv-gw.service", "nftables.service", "dnsmasq.service", "avahi-daemon.service",
+                          "firewalld.service"})
+# Чужие службы, о которых core только отвечает: второй владелец правил файервола. Перезапускать
+# его не нам — им управляет человек, а перезапуск поставил бы его правила поверх принятой таблицы.
+STATE_ONLY: Final = frozenset({"firewalld.service"})
 _KEY: Final = re.compile(r"[A-Z][A-Z0-9_]{0,47}")
 _PUBKEY_KEYS: Final = frozenset({"GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY"})
 _PUBKEY: Final = re.compile(r"(?:[A-Za-z0-9+/]{43}=)?")
@@ -98,8 +102,10 @@ class Units:
         return UnitState(got.get("ActiveState", "")[:32], got.get("UnitFileState", "")[:32], got.get("Result", "")[:32])
 
     def restart(self, name: str) -> None:
+        if _unit(name) in STATE_ONLY:
+            raise invalid("name", "readonly")          # юнит только для чтения состояния
         try:
-            done = self._host.run(["systemctl", "restart", _unit(name)], timeout=RESTART_S, ok=range(256))
+            done = self._host.run(["systemctl", "restart", name], timeout=RESTART_S, ok=range(256))
         except ApiError as e:
             if e.name == "failed" and e.data.get("why") == "timeout":
                 # юнит ещё работает, а не отказал: вызывающий обязан ждать, а не откатывать поверх

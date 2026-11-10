@@ -202,7 +202,7 @@ def _backup_blob(services, monkeypatch, tmp_path) -> bytes:
     env = tmp_path / "env"; env.write_text(f"BOT_TOKEN=DUMMY\nADMIN_ID={cfg.ADMIN_ID}\n", encoding="utf-8")
     monkeypatch.setattr(cfg, "ENV_PATH", env)
     from awgbot.infra import awg
-    monkeypatch.setattr(awg, "read_file", lambda p: (_ for _ in ()).throw(awg.AwgError("нет")))
+    monkeypatch.setattr(awg, "read_local", lambda p: (_ for _ in ()).throw(awg.AwgError("нет")))
     services.backup_set_passphrase("correct horse battery")
     path = services.make_backup()[0]
     blob = open(path, "rb").read()

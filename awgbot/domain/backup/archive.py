@@ -119,7 +119,7 @@ class BackupArchiveMixin:
         # конфиг awg-интерфейса (единственная копия вне сервера)
         from awgbot.infra import awg
         try:
-            conf = awg.read_file(config.CONF_PATH)
+            conf = awg.read_local(config.CONF_PATH)
             extra.append((f"awg/{config.AWG_INTERFACE}.conf", conf.encode("utf-8")))
         except awg.AwgError:
             pass

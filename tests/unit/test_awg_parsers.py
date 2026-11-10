@@ -146,15 +146,17 @@ def test_validate_ip():
 
 
 # ── detect_topology: автодетект порта/подсети из живого конфига ──────────────
-def _mock_conf(monkeypatch, *, rc=0, conf=""):
-    import types
-    from awgbot.infra import awg as _awg
-    monkeypatch.setattr(_awg.subprocess, "run",
-                        lambda *a, **k: types.SimpleNamespace(returncode=rc, stdout=conf.encode()))
+def _mock_conf(monkeypatch, tmp_path, *, conf=None):
+    """Конфиг интерфейса — файлом (его читают без программы); `conf=None` — файла нет."""
+    from awgbot.common import config as _config
+    path = tmp_path / "awg0.conf"
+    if conf is not None:
+        path.write_text(conf, encoding="utf-8")
+    monkeypatch.setattr(_config, "CONF_PATH", str(path))
 
 
-def test_detect_topology_reads_port_and_subnet(monkeypatch):
-    _mock_conf(monkeypatch, conf=(
+def test_detect_topology_reads_port_and_subnet(monkeypatch, tmp_path):
+    _mock_conf(monkeypatch, tmp_path, conf=(
         "[Interface]\nPrivateKey = X\nAddress = 10.66.66.0/24\nListenPort = 51899\n\n"
         "[Peer]\nAllowedIPs = 10.66.66.7/32\n"))
     t = awg.detect_topology()
@@ -163,41 +165,53 @@ def test_detect_topology_reads_port_and_subnet(monkeypatch):
                  "subnet_cidr": "10.66.66.0/24"}
 
 
-def test_detect_topology_standard_values(monkeypatch):
-    _mock_conf(monkeypatch, conf="[Interface]\nAddress = 10.8.1.0/24\nListenPort = 43125\n")
+def test_detect_topology_standard_values(monkeypatch, tmp_path):
+    _mock_conf(monkeypatch, tmp_path, conf="[Interface]\nAddress = 10.8.1.0/24\nListenPort = 43125\n")
     t = awg.detect_topology()
     assert t["listen_port"] == 43125 and t["subnet_prefix"] == "10.8.1"
 
 
-def test_detect_topology_unreadable_conf_all_none(monkeypatch):
-    _mock_conf(monkeypatch, rc=1)
+def test_detect_topology_unreadable_conf_all_none(monkeypatch, tmp_path):
+    _mock_conf(monkeypatch, tmp_path)
     assert awg.detect_topology() == {
         "listen_port": None, "subnet_prefix": None, "subnet_cidr": None}
 
 
-def test_detect_topology_missing_keys(monkeypatch):
+def test_detect_topology_missing_keys(monkeypatch, tmp_path):
     # конфиг есть, но без ListenPort/Address (бот ставится до полной настройки)
-    _mock_conf(monkeypatch, conf="[Interface]\nPrivateKey = X\n")
+    _mock_conf(monkeypatch, tmp_path, conf="[Interface]\nPrivateKey = X\n")
     assert awg.detect_topology() == {
         "listen_port": None, "subnet_prefix": None, "subnet_cidr": None}
 
 
-def test_detect_topology_address_with_v6_list(monkeypatch):
+def test_detect_topology_address_with_v6_list(monkeypatch, tmp_path):
     # Address может быть списком "v4, v6" — берём первый (v4)
-    _mock_conf(monkeypatch, conf=(
+    _mock_conf(monkeypatch, tmp_path, conf=(
         "[Interface]\nAddress = 10.20.30.0/24, fd00::1/64\nListenPort = 40000\n"))
     t = awg.detect_topology()
     assert t["subnet_prefix"] == "10.20.30" and t["subnet_cidr"] == "10.20.30.0/24"
 
 
-def test_detect_topology_cat_missing(monkeypatch):
-    # команды нет → OSError внутри → мягкий None по всем полям
-    from awgbot.infra import awg as _awg
-    def _boom(*_a, **_k):
-        raise OSError("cat not found")
-    monkeypatch.setattr(_awg.subprocess, "run", _boom)
+def test_detect_topology_conf_that_cannot_be_read(monkeypatch, tmp_path):
+    # на месте файла — не файл (как и при закрытых правах): ошибка чтения → мягкий None по всем полям
+    from awgbot.common import config as _config
+    monkeypatch.setattr(_config, "CONF_PATH", str(tmp_path))
     assert awg.detect_topology() == {
         "listen_port": None, "subnet_prefix": None, "subnet_cidr": None}
+
+
+def test_detect_topology_starts_no_program(monkeypatch, tmp_path):
+    """Установщик зовёт это до запуска служб: ни программы, ни службы хоста."""
+    import subprocess
+    from awgbot.infra import coreclient
+
+    def boom(*_a, **_k):
+        raise AssertionError("детект топологии запустил программу или пошёл к службе хоста")
+    monkeypatch.setattr(subprocess, "run", boom)
+    monkeypatch.setattr(subprocess, "Popen", boom)
+    monkeypatch.setattr(coreclient, "caller", boom)
+    _mock_conf(monkeypatch, tmp_path, conf="[Interface]\nAddress = 10.8.1.0/24\nListenPort = 43125\n")
+    assert awg.detect_topology()["listen_port"] == 43125
 
 
 # Выпуск с кворумом добавляет интерфейсу второй адрес из блока зондов
@@ -210,18 +224,18 @@ def test_detect_topology_cat_missing(monkeypatch):
     "Address = 169.254.88.65/26, 10.8.1.1/24",
     "Address = 169.254.88.1/26 # кворум\nAddress = 10.8.1.1/24 # основной",
 ])
-def test_detect_topology_never_takes_the_probe_block_for_the_users_subnet(monkeypatch, address):
-    _mock_conf(monkeypatch, conf=f"[Interface]\nPrivateKey = X\n{address}\nListenPort = 43125\n")
+def test_detect_topology_never_takes_the_probe_block_for_the_users_subnet(monkeypatch, tmp_path, address):
+    _mock_conf(monkeypatch, tmp_path, conf=f"[Interface]\nPrivateKey = X\n{address}\nListenPort = 43125\n")
     t = awg.detect_topology()
     assert (t["subnet_prefix"], t["subnet_cidr"]) == ("10.8.1", "10.8.1.0/24"), \
         f"подсеть пользователей взята из блока зондов: {t}"
     assert t["listen_port"] == 43125
 
 
-def test_detect_topology_falls_back_to_a_block_address_when_it_is_the_only_one(monkeypatch):
+def test_detect_topology_falls_back_to_a_block_address_when_it_is_the_only_one(monkeypatch, tmp_path):
     """Подсеть пользователей 169.254.88.0/24 — экзотика, но законная: других
     адресов нет — берётся адрес блока, а не «не знаю» (установщик спросил бы
     заново и мог бы записать подсеть, не совпадающую с awg0)."""
-    _mock_conf(monkeypatch, conf="[Interface]\nAddress = 169.254.88.1/24\nListenPort = 43125\n")
+    _mock_conf(monkeypatch, tmp_path, conf="[Interface]\nAddress = 169.254.88.1/24\nListenPort = 43125\n")
     t = awg.detect_topology()
     assert (t["subnet_prefix"], t["subnet_cidr"]) == ("169.254.88", "169.254.88.0/24")

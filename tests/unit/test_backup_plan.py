@@ -129,7 +129,7 @@ def test_the_bot_plan_and_the_merge_plan_are_the_same(world, services, tmp_path,
     monkeypatch.setattr(config, "CONF_DIR", world.conf)
     monkeypatch.setattr(config, "ENV_PATH", world.env)
     monkeypatch.setattr(meta_mod, "ROOT_DIR", str(world.gwroot))
-    monkeypatch.setattr(awg, "read_file", lambda p: (_ for _ in ()).throw(awg.AwgError("нет")))
+    monkeypatch.setattr(awg, "read_local", lambda p: (_ for _ in ()).throw(awg.AwgError("нет")))
     services.backup_set_passphrase("correct horse battery")
     blob = open(services.make_backup()[0], "rb").read()
     world.link(1, "GWPUB1-NEW", "VPSPUB1-NEW")           # после бэкапа сменились ключи линка слота 1

@@ -10,6 +10,7 @@ from awgbot.core.fw.drop import Drop
 from awgbot.core.fw.gw.env import FW_ENV, GwEnv
 from awgbot.core.fw.gw.tables import GwTables
 from awgbot.core.fw.host.guard import MAIN_CONF, RULES_FILE, Guard
+from awgbot.core.fw.legacy import LegacyGate
 from awgbot.core.fw.model import (AcctDevices, AcctImage, AcctLinks, AcctSubnets, Counted, DropImage, EnvLine, Forward,
                                   GwLanTable, GwTable, HostPut, HostSpec, HostState, Relay, SetLive)
 from awgbot.core.os.host import Host
@@ -25,6 +26,7 @@ class Fw:
         self._acct: Final = Acct(host)                             # учёт РФ-трафика: таблица счётчиков
         self._gw: Final = GwTables(host)                           # таблицы шлюза: чтения и наборы с динамикой
         self._env: Final = GwEnv(host, path=gw_env)                # локальное состояние файервола шлюза
+        self._legacy_gate: Final = LegacyGate(host)                # прежние ворота SSH в iptables: только снять
 
     def host_put(self, spec: HostSpec) -> HostPut:
         return self.host.put(spec)
@@ -100,3 +102,7 @@ class Fw:
 
     def stop(self) -> None:
         self.host.stop()
+
+    # ── прежняя обвязка ──────────────────────────────────────────────────────
+    def legacy_gate_drop(self) -> bool:
+        return self._legacy_gate.drop()

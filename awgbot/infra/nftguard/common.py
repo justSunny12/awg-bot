@@ -14,6 +14,7 @@ TABLE = f"{TABLE_FAMILY} {TABLE_NAME}"
 RULES_DIR = "/etc/nftables.d"
 RULES_FILE = f"{RULES_DIR}/awg-bot-guard.nft"
 MAIN_CONF = "/etc/nftables.conf"
+UFW_CONF = "/etc/ufw/ufw.conf"                       # настройка ufw: `ENABLED=yes` — второй владелец правил включён
 ROLLBACK_SECONDS = 180                 # с — срок проверки входа по умолчанию (проба фильтра)
 
 SET_ALLOW4 = "ssh_allow4"

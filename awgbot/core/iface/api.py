@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.iface.model import (ALLOWED_LIVE, LINE_VALUE, LINKS, ConfPeer, Endpoint, Handshake, LinkAddrs, Params, Peer,
-                                     PeerState)
+                                     PeerState, PostUpMarker)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import IfAddr4, IfName, Max, Net4, WgKey
 
@@ -100,3 +100,12 @@ class Api(Protocol):
     @act(time="script")
     def restart(self, iface: IfName) -> None:
         """Интерфейс — вниз и вверх по его конфигу. Рвёт живые соединения."""
+
+    @act
+    def postup_drop(self, iface: IfName, marker: PostUpMarker) -> bool:
+        """Снять из конфига интерфейса строки `PostUp` прежней обвязки — те, в
+        которых стоит `marker` (закрытый перечень core; иное слово — `invalid`).
+        Прежний текст — рядом, `.bak`. Только файл: ядро и живой интерфейс не
+        трогаются (строка исполняется при подъёме, а что она поставила, снимает
+        владелец тех правил). `false` — таких строк нет; интерфейса с таким
+        конфигом нет — `invalid`."""

@@ -20,7 +20,7 @@ from typing import Any, Final
 
 from awgbot.common import timeouts
 from awgbot.core.iface import conf, dump
-from awgbot.core.iface.model import LINKS, OPT_VALUE, ConfPeer, Handshake, LinkAddrs, Opt, Params, Peer, PeerState
+from awgbot.core.iface.model import LINKS, OPT_VALUE, POSTUP_MARKERS, ConfPeer, Handshake, LinkAddrs, Opt, Params, Peer, PeerState
 from awgbot.core.os.gate import Gate
 from awgbot.core.os.host import Done, Host, tail
 from awgbot.proto.errors import ApiError, invalid
@@ -197,6 +197,19 @@ class Iface:
             # вниз может честно не сработать (интерфейса нет) — это не повод не поднимать его
             self._host.run(["awg-quick", "down", path], timeout=QUICK_S, ok=_ANY)
             self._secret(["awg-quick", "up", path], QUICK_S)
+
+    def postup_drop(self, iface: IfName, marker: str) -> bool:
+        if marker not in POSTUP_MARKERS:
+            raise invalid("marker", "unknown")
+        # под замком интерфейса, как правка пиров: файл один, и пир, записанный между чтением
+        # и записью, иначе был бы затёрт прочитанным раньше текстом
+        with self._lock(iface):
+            text = self._read(iface)
+            new, dropped = conf.without_postup(text, marker)
+            if dropped:
+                self._rewrite(iface, text, new)
+                log.info("интерфейс %s: строки PostUp прежней обвязки (%s) сняты из конфига", iface, marker)
+            return dropped
 
     # ── хост ─────────────────────────────────────────────────────────────────
     def _lock(self, iface: str) -> Gate:

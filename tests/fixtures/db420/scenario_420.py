@@ -373,7 +373,7 @@ def _pair(services, rsv, monkeypatch, tmp_path, peer_admin: int) -> None:
     # мир пары (как фикстура mv тега, без прямой строки пары): DNS и часы автоматов — подмены
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
-    monkeypatch.setattr(awg, "read_file", lambda path: LIVE, raising=False)
+    monkeypatch.setattr(awg, "read_local", lambda path: LIVE, raising=False)
     world = rm.DnsWorld()
     for name in ("read_authoritative", "read_system", "provider_for"):
         monkeypatch.setattr(dnsapi, name, getattr(world, name))

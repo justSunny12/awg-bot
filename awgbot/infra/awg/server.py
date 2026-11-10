@@ -2,6 +2,7 @@
 сервиса, каталог для вотчдога, перезапуск сервера."""
 from __future__ import annotations
 
+import os
 import re
 import time as _time
 from typing import Optional
@@ -13,7 +14,9 @@ from awgbot.infra import coreclient
 from awgbot.proto.errors import RemoteError
 
 from . import iface_zone as zone
-from .common import AwgError, log, refused
+from .common import log, refused
+
+SYS_NET = "/sys/class/net"            # интерфейсы ядра каталогами: наличие — без программы
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -51,13 +54,10 @@ def awg_responding() -> bool:
     except RemoteError as e:
         if e.name not in ("unavailable", "timeout", "busy") or e.data.get("cmd"):
             return False                          # core на месте, а интерфейс не отвечает
-    # core недоступен или занят — это не «сервер AWG лежит»: интерфейс спрашиваем сами, чтобы
-    # не поднимать ложную тревогу о простое при работающем VPN
+    # core недоступен или занят — это не «сервер AWG лежит»: есть ли интерфейс, смотрим сами
+    # (каталог ядра, без программы), чтобы не поднимать ложную тревогу о простое при работающем VPN
     log.warning("состояние AWG: core недоступен — проверяю интерфейс напрямую")
-    try:
-        return pkg._exec(["ip", "link", "show", config.AWG_INTERFACE], check=False).returncode == 0
-    except AwgError:
-        return False
+    return os.path.exists(f"{pkg.SYS_NET}/{config.AWG_INTERFACE}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

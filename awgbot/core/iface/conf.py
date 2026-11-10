@@ -174,6 +174,14 @@ def without_addr(text: str, cidr: str) -> tuple[str, bool]:
     return "\n".join(kept), dropped
 
 
+def without_postup(text: str, marker: str) -> tuple[str, bool]:
+    """Конфиг без строк `PostUp`, в которых стоит `marker`; остальное — байт в
+    байт (и концы строк). (текст, убрано ли)."""
+    lines = text.splitlines(keepends=True)
+    kept = [line for line in lines if not (line.lstrip().startswith("PostUp") and marker in line)]
+    return "".join(kept), len(kept) != len(lines)
+
+
 def _net4(text: str) -> Net4 | None:
     try:
         return Net4(str(ipaddress.IPv4Network(text, strict=False)))

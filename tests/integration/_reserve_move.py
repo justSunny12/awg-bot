@@ -125,7 +125,7 @@ def mv(services, rsv, tmp_path, monkeypatch):
     """Основа в паре, второй сервер на связи и готов; запись DNS и часы — подставные."""
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)          # bot.db временной базы лежит здесь же
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
-    monkeypatch.setattr(awg, "read_file", lambda path: LIVE, raising=False)
+    monkeypatch.setattr(awg, "read_local", lambda path: LIVE, raising=False)
     world = DnsWorld()
     for name in ("read_authoritative", "read_system", "provider_for"):
         monkeypatch.setattr(dnsapi, name, getattr(world, name))

@@ -27,6 +27,7 @@ PROBE_TIMEOUT_MAX = 10                   # с на одну попытку зо�
 PING_COUNT_MAX = 5
 FACT_LINE = 120                          # знаков в строке факта (версия резолвера, маршрут словами)
 LINK_ROUTES = 64                         # подсетей маршрутов scope link одного интерфейса
+DEFAULT_DEVS = 16                        # устройств маршрутов по умолчанию в одном ответе
 
 
 @dataclass(frozen=True)

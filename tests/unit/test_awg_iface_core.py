@@ -67,10 +67,10 @@ def host(core_inproc, monkeypatch):
     monkeypatch.setattr(config, "GUEST", False)
     a = core_inproc.awg().put("awg0", CONF)
 
-    def read_file(path):
+    def read_local(path):
         assert path == config.PSK_PATH, f"бот сам прочитал {path}: это делает core"
         return PSK + "\n"
-    monkeypatch.setattr(awg, "read_file", read_file)
+    monkeypatch.setattr(awg, "read_local", read_local)
     awg.invalidate_server_params()
     yield a
     awg.invalidate_server_params()
@@ -265,60 +265,73 @@ def test_awg_responding_is_false_when_the_kernel_refuses(core_inproc, answer):
 
 
 class _Link:
-    """`ip link show <интерфейс>` хоста бота: есть интерфейс или нет; журнал
-    вызовов. Любая другая команда — ошибка теста."""
+    """Интерфейс хоста бота глазами ядра — каталогом в подставном
+    `/sys/class/net`: есть интерфейс или нет. Программ бот для этого не
+    запускает: любой запуск — ошибка теста (`calls`)."""
 
-    def __init__(self, monkeypatch, *, up=True, missing=False):
+    def __init__(self, monkeypatch, tmp_path, *, up=True):
         self.calls = []
-        self.up = up
-        self.missing = missing
-        monkeypatch.setattr(awg, "_exec", self.exec)
+        net = tmp_path / "sys-net"
+        net.mkdir()
+        if up:
+            (net / config.AWG_INTERFACE).mkdir()
+        monkeypatch.setattr(awg, "SYS_NET", str(net))
+        monkeypatch.setattr(awg, "_run", self.run)
 
-    def exec(self, args, check=True, **kw):
+    def run(self, args, *a, **kw):
         self.calls.append(list(args))
-        assert list(args) == ["ip", "link", "show", config.AWG_INTERFACE], f"нежданная команда: {args}"
-        if self.missing:
-            raise awg.AwgError("Команда не найдена: ip")
-        return _cp(returncode=0 if self.up else 1)
+        raise AssertionError(f"бот запустил программу: {args}")
 
 
 @pytest.mark.parametrize("name, data", [("internal", {"why": "result_signature"}), ("denied", {"why": "part"}),
                                         ("failed", {"cmd": "awg", "code": 1, "tail": "No such device"}),
                                         ("unavailable", {"cmd": "awg"})])
-def test_awg_responding_is_false_when_core_answers_that_the_interface_does_not(monkeypatch, name, data):
+def test_awg_responding_is_false_when_core_answers_that_the_interface_does_not(monkeypatch, tmp_path, name, data):
     """Core на месте и ответил отказом об интерфейсе (или о программе `awg` на
     хосте — `unavailable` с именем программы) — AWG не отвечает, и обходной
     проверки нет: она сказала бы «жив» про интерфейс, который не отдаёт пиров."""
-    link = _Link(monkeypatch, up=True)
+    _Link(monkeypatch, tmp_path, up=True)                     # интерфейс в ядре есть — и это ничего не решает
     coreclient.use(_Refusing(name, data))
-    assert awg.awg_responding() is False
-    assert link.calls == [], f"при ответе core интерфейс проверялся мимо него: {link.calls}"
+    assert awg.awg_responding() is False, "при ответе core интерфейс проверялся мимо него"
 
 
 @pytest.mark.parametrize("name, data", [("unavailable", {"why": "absent"}),
                                         ("unavailable", {"why": "connect", "os": "Connection refused"}),
                                         ("timeout", {"op": "iface.show"}), ("busy", {"why": "pool"})])
 @pytest.mark.parametrize("up", [True, False], ids=["link-up", "no-link"])
-def test_awg_responding_without_core_asks_the_interface_directly(monkeypatch, caplog, name, data, up):
+def test_awg_responding_without_core_asks_the_interface_directly(monkeypatch, tmp_path, caplog, name, data, up):
     """Core недоступен (не поднялся, перезапускается, не ответил в срок, занят) —
     это не «сервер AWG лежит»: интерфейс спрашивается напрямую. Иначе монитор
     слал бы администратору «сервер не отвечает» и тревогу о простое, а люди в
     приветствии видели бы «🔴 Сервер не отвечает» при работающем VPN. Ответ —
-    по интерфейсу: есть — жив, нет — не жив; и строка в журнал, что core
-    недоступен."""
-    link = _Link(monkeypatch, up=up)
+    по интерфейсу в ядре (каталог `/sys/class/net`, без программы): есть — жив,
+    нет — не жив; и строка в журнал, что core недоступен."""
+    link = _Link(monkeypatch, tmp_path, up=up)
     coreclient.use(_Refusing(name, data))
     with caplog.at_level(logging.WARNING):
         assert awg.awg_responding() is up
-    assert len(link.calls) == 1, link.calls
+    assert link.calls == [], f"обход отказа core запустил программу: {link.calls}"
     assert any("core недоступен" in r.getMessage() for r in caplog.records), caplog.text
 
 
-def test_awg_responding_without_core_and_without_ip_is_false(monkeypatch):
-    """Ни core, ни программы `ip` — сказать «жив» не на чем: не отвечает."""
-    _Link(monkeypatch, missing=True)
+def test_awg_responding_without_core_and_without_sysfs_is_false(monkeypatch, tmp_path):
+    """Ни core, ни каталога интерфейсов ядра (не Linux, закрытая песочница) —
+    сказать «жив» не на чем: не отвечает."""
+    _Link(monkeypatch, tmp_path, up=False)
+    monkeypatch.setattr(awg, "SYS_NET", str(tmp_path / "нет-такого"))
     coreclient.use(_Refusing("unavailable", {"why": "absent"}))
     assert awg.awg_responding() is False
+
+
+def test_the_guest_asks_its_own_interface_not_the_core_and_not_sysfs(monkeypatch, tmp_path):
+    """Гостевой экземпляр: свой интерфейс в зоне он спрашивает сам (прежний
+    путь), службу хоста не трогает."""
+    from awgbot.infra.awg import iface_zone
+    _Link(monkeypatch, tmp_path, up=False)
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(coreclient, "caller", lambda: (_ for _ in ()).throw(AssertionError("гость пошёл к службе хоста")))
+    monkeypatch.setattr(iface_zone, "awg_responding", lambda: True)
+    assert awg.awg_responding() is True
 
 
 # ── правка пиров ─────────────────────────────────────────────────────────────

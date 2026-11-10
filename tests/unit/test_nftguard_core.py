@@ -263,6 +263,7 @@ _GUEST_ANSWERS = {
     "live_set": (lambda: nftguard.live_set("admin4"), None),
     "relay_packets": (lambda: nftguard.relay_packets(), None),
     "live_set_counters": (lambda: nftguard.live_set_counters("tg_seen4"), {}),
+    "firewalld_active": (lambda: nftguard.firewalld_active(), False),      # юниты хоста резерва — не гостя
 }
 
 
@@ -281,6 +282,7 @@ def test_in_guest_mode_no_function_of_apply_takes_the_core_client(monkeypatch, c
     assert public == sorted(_GUEST_ANSWERS), f"ответ гостю не закреплён для: {sorted(set(public) - set(_GUEST_ANSWERS))}"
     monkeypatch.setattr(config, "GUEST", True)
     monkeypatch.setattr(coreclient, "fw", lambda: pytest.fail("гость взял клиента core"))
+    monkeypatch.setattr(coreclient, "unit", lambda: pytest.fail("гость взял клиента core"))
     monkeypatch.setattr(nftguard, "build_spec", lambda admin, extra=(), transit_links=(), **kw: _spec(
         filter=kw.get("filter", True)))
     monkeypatch.setattr(nftguard, "enabled", lambda: True)

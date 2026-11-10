@@ -9,14 +9,13 @@
 """
 from __future__ import annotations
 
-import os
-import subprocess
+import re
 from pathlib import Path
 from typing import Callable, Optional, TypeVar
 
 from awgbot.common import config
 from awgbot.core.fw.model import TRY_MAX, TRY_MIN
-from awgbot.infra import coreclient, systemd
+from awgbot.infra import coreclient
 from awgbot.infra import nftguard as pkg       # имена пакета — через него: их подменяют тесты
 from awgbot.infra.nftguard.common import log
 from awgbot.proto.errors import RemoteError
@@ -96,9 +95,8 @@ def remove(transit_links=()) -> list[str]:
     Таблица остаётся в форме только с NAT: без маскарада пользователи потеряли
     бы интернет — «выключить файервол» этого не обещает."""
     done: list[str] = []
-    spec = pkg.build_spec([], transit_links=transit_links, filter=False)
     try:
-        pkg.apply(spec)
+        pkg.apply(pkg.build_spec([], transit_links=transit_links, filter=False))
         done.append("фильтр снят, выход пользователей в интернет (NAT) оставлен")
     except pkg.GuardError as e:
         done.append(f"NAT-only форма не применена: {e}")
@@ -182,19 +180,39 @@ def relay_packets() -> Optional[int]:
 
 # ── другие владельцы правил на хосте ─────────────────────────────────────────
 
+_UFW_ENABLED = re.compile(r"""^[ \t]*ENABLED[ \t]*=[ \t]*["']?([A-Za-z]+)""", re.M)
+_ALIVE = ("active", "reloading")         # что `systemctl is-active` считает живым
+
+
 def ufw_active() -> bool:
+    """Включён ли ufw — по его настройке (`ENABLED=yes` в `ufw.conf`: её пишут
+    `ufw enable`/`ufw disable`, и по ней он грузит правила при старте
+    системы), без запуска программы. Файла нет — ufw не установлен; файл не
+    читается — не узнать, и это, как прежде при отказе программы, «не
+    активен»: о втором владельце правил только предупреждают, действий по
+    этому ответу никто не делает."""
     try:
-        out = subprocess.run(["ufw", "status"], capture_output=True, timeout=10,
-                             env={**os.environ, "LC_ALL": "C"}).stdout        # «Status: active» без перевода
-    except (OSError, subprocess.SubprocessError):
+        text = Path(pkg.UFW_CONF).read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return False
-    return b"Status: active" in out
+    found = _UFW_ENABLED.findall(text)                 # файл читает sh: действует последнее присваивание
+    return bool(found) and found[-1].lower() == "yes"
 
 
 def firewalld_active() -> bool:
     """Второй владелец правил на RHEL-семействе; на apt-системах редко, но
-    ставится руками."""
-    return systemd.is_active("firewalld") is True
+    ставится руками. Состояние юнита — у службы хоста (`unit.state`); она не
+    ответила или systemd промолчал — не узнать, и это, как прежде, «не
+    активен» (только предупреждение на экране и при старте). Гостевой
+    экземпляр службу хоста не спрашивает: файервол хоста резерва — не его."""
+    if config.GUEST:
+        return False
+    try:
+        st = coreclient.unit().state("firewalld.service")
+    except (RemoteError, ValueError) as e:
+        log.debug("состояние firewalld не узнано: %s", e)
+        return False
+    return st.active in _ALIVE
 
 
 def status(admin_ips, transit_links=()) -> dict:

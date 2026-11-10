@@ -27,7 +27,7 @@ def _patch_sources(monkeypatch, tmp_path, *, db_bytes=b"SQLITE-DATA", with_db=Tr
             return '[{"clientId":"pub"}]'
         return ""
     from awgbot.infra import awg
-    monkeypatch.setattr(awg, "read_file", fake_read, raising=False)
+    monkeypatch.setattr(awg, "read_local", fake_read, raising=False)
 
 
 def _names(tgz_bytes):

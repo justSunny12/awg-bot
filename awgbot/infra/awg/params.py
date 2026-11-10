@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import threading
 import time as _time
 from typing import Optional
@@ -97,7 +96,7 @@ def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict
         "obfuscation": {k: opts.get(k, "") for k in _OBFUSCATION_KEYS},
         "listen_port": int(got.port or config.SERVER_PORT),
         "server_pubkey": got.pub,
-        "psk": pkg.read_file(config.PSK_PATH).strip(),
+        "psk": pkg.read_local(config.PSK_PATH).strip(),
     }
     with _params_lock:
         _params_cache[name] = dict(result)
@@ -137,13 +136,10 @@ def detect_topology() -> dict:
     """
     out: dict = {"listen_port": None, "subnet_prefix": None, "subnet_cidr": None}
     try:
-        # Не через _exec: установщик зовёт это ДО финализации конфига
-        cp = subprocess.run(
-            ["cat", config.CONF_PATH], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
-        if cp.returncode != 0:
-            return out
-        conf = cp.stdout.decode(errors="replace")
-    except (OSError, subprocess.SubprocessError):
+        # файл — чтением, без программы и без службы хоста: установщик зовёт это ДО запуска служб
+        with open(config.CONF_PATH, "rb") as src:
+            conf = src.read().decode(errors="replace")
+    except OSError:
         return out
 
     port = pkg._extract_param(conf, "ListenPort")

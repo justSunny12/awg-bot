@@ -3,7 +3,7 @@
 liveness.py — часть пакета reserve (см. __init__): живость линка пары —
 пропуски keepalive и проба по подозрению.
 
-Источник — счётчик `rx` линка пары (`awg show awgpair transfer`, локально,
+Источник — счётчик `rx` линка пары (со слов ядра, у службы хоста: `iface.show`,
 каждый такт в 5 с): keepalive второй стороны идёт в 25–35 с, и тишина
 ≥ `suspect_seconds` (40) — пропущен хотя бы один. Тогда проба: `ping` по
 каналу пары трижды через 5 с (любой ответ или пакет снимает подозрение);
@@ -17,7 +17,6 @@ liveness.py — часть пакета reserve (см. __init__): живость
 """
 from __future__ import annotations
 
-import subprocess
 import time
 
 from awgbot.common import config, settings
@@ -82,20 +81,21 @@ class ReserveLivenessMixin:
         return lv
 
     def _pair_rx(self) -> int | None:
-        """Счётчик rx линка пары; None — интерфейса нет или не прочитан."""
+        """Счётчик rx линка пары (`iface.show` у службы хоста — сумма по пирам);
+        None — интерфейса нет или не прочитан. Отказ службы хоста — тоже None:
+        «не прочитан» — не «тишина», по нему счёт подозрения не сбрасывается и
+        жизнью не считается. Гостевой экземпляр службу хоста не спрашивает:
+        линк пары — у хоста резерва, из зоны он и прежде не читался."""
+        if config.GUEST:
+            return None
+        from awgbot.infra import coreclient
+        from awgbot.proto.errors import RemoteError
         env = self._pair_env()
         try:
-            proc = subprocess.run(["awg", "show", env["PAIR_IF"], "transfer"], capture_output=True, timeout=5)
-        except (OSError, subprocess.SubprocessError):
+            peers = coreclient.iface().show(env["PAIR_IF"])
+        except (RemoteError, ValueError):
             return None
-        if proc.returncode != 0:
-            return None
-        total = 0
-        for line in proc.stdout.decode(errors="replace").splitlines():
-            parts = line.split()
-            if len(parts) >= 2 and parts[1].isdigit():
-                total += int(parts[1])
-        return total
+        return sum(int(p.rx) for p in peers)
 
     def reserve_liveness_tick(self, now: float | None = None) -> tuple[str, list[Notification]]:
         """Такт живости (5 с). Возвращает (действие для канала, уведомления):

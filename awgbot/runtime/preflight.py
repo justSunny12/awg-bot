@@ -256,7 +256,6 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
         log.warning("preflight: проверка диска не удалась: %s", e)
 
     # awg отвечает
-    from awgbot.infra import awg
     try:
         alive = server_ok if server_ok is not None else services.server_ok()
         if not alive:
@@ -266,10 +265,9 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
         log.warning("preflight: проверка awg не удалась: %s", e)
 
     # серверный awg0.conf читается (единственная копия вне сервера — в бэкапе)
-    try:
-        awg.read_file(config.CONF_PATH)
-    except Exception as e:                               # noqa: BLE001
-        warns.append(f"не читается {config.CONF_PATH} ({e}) — "
+    bad = _conf_unreadable()
+    if bad:
+        warns.append(f"не читается {config.CONF_PATH} ({bad}) — "
                      "выдача конфигов/реконсиляция могут не работать")
 
     # условная маршрутизация: инструменты на месте и namespace сходится.
@@ -332,6 +330,36 @@ def _unit_enabled(unit: str) -> str:
     systemctl недоступен."""
     from awgbot.infra import systemd
     return systemd.enabled_state(unit)
+
+
+def _conf_unreadable() -> str:
+    """Почему конфиг интерфейса не читается; пусто — читается или не узнать.
+    На хосте файл читает служба хоста (`iface.conf_peers` — тот же файл, без
+    ключей в ответе): её отказ по существу (файла нет, не прочитался) — причина
+    словами, а её молчание на старте (не на сокете, занята, не уложилась) — не
+    «конфиг не читается»: замечание без факта не пишем. Гостевой экземпляр
+    службу хоста не спрашивает — свой конфиг в зоне он читает сам."""
+    from awgbot.infra import awg
+    if config.GUEST:
+        try:
+            awg.read_local(config.CONF_PATH)
+        except awg.AwgError as e:
+            return str(e)
+        return ""
+    from awgbot.infra import coreclient, corewords
+    from awgbot.proto.errors import RemoteError
+    try:
+        coreclient.iface().conf_peers(config.AWG_INTERFACE)
+    except RemoteError as e:
+        if e.name in ("unavailable", "timeout", "busy", "denied"):
+            log.warning("preflight: конфиг интерфейса не проверен: %s", corewords.refusal("чтение", e))
+            return ""
+        if e.name == "invalid" and e.data.get("why") == "unknown":
+            return "файла нет"
+        return corewords.refusal("чтение", e)
+    except Exception as e:                       # noqa: BLE001 — проверка старт не роняет
+        log.warning("preflight: конфиг интерфейса не проверен: %s", e)
+    return ""
 
 
 def _gw_unit_enabled() -> str:

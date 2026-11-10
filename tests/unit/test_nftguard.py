@@ -1,5 +1,6 @@
 """nftguard — единственная точка файервола: рендер таблицы, сбор спецификации,
-сверка по тику, снятие старых ворот, CLI-разбор."""
+сверка по тику, другие владельцы правил, CLI-разбор. Снятие старых ворот —
+tests/unit/test_core_legacy_gate.py."""
 from __future__ import annotations
 
 import json
@@ -8,7 +9,7 @@ import subprocess
 import pytest
 
 from awgbot.common import config, settings
-from awgbot.infra import awg, nftguard
+from awgbot.infra import nftguard
 from tests.corekit import GUARD_FILE
 
 
@@ -233,103 +234,6 @@ def test_live_set_parses_prefix_elements(host_mode, monkeypatch, core_inproc):
     assert nftguard.live_set("ssh_allow4") == {"203.0.113.0/24", "198.51.100.7"}
     core_inproc.guard.reboot()
     assert nftguard.live_set("ssh_allow4") is None, "таблицы нет — None, а не пустой набор"
-
-
-# ── старые ворота снимаются ──────────────────────────────────────────────────
-
-def test_remove_legacy_ssh_gate_strips_postup_and_chain(monkeypatch):
-    monkeypatch.setattr(config, "AWG_INTERFACE", "awg1")
-    monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
-    conf = ("[Interface]\nAddress = 10.9.1.0/24\n"
-            "PostUp = iptables -N AWGBOT_SSH 2>/dev/null || true; iptables -A AWGBOT_SSH -j DROP; true\n"
-            "PostUp = iptables -A FORWARD -i awg1 -j ACCEPT\n\n[Peer]\nPublicKey = x\n")
-    written = {}
-    monkeypatch.setattr(awg, "read_file", lambda p: conf)
-    monkeypatch.setattr(awg, "write_file", lambda p, c: written.__setitem__(p, c))
-    monkeypatch.setattr(awg, "_backup_conf", lambda iface=None: None)
-    calls = []
-
-    def fake_exec(args, check=True, **kw):
-        if args[1:3] == ["-w", "5"]:                      # ожидание замка xtables — не часть правила
-            args = args[:1] + args[3:]
-        calls.append(args)
-        # первый -D в INPUT снимает джамп, второй уже нечего
-        if args[:2] == ["iptables", "-D"]:
-            rc = 0 if calls.count(args) == 1 and args[2] == "INPUT" else 1
-        elif args[:2] == ["iptables", "-F"]:
-            rc = 0
-        else:
-            rc = 0
-        return subprocess.CompletedProcess(args, rc, b"", b"")
-    monkeypatch.setattr(awg, "_exec", fake_exec)
-    assert awg.remove_legacy_ssh_gate() is True
-    body = next(iter(written.values()))
-    assert "AWGBOT_SSH" not in body
-    assert "PostUp = iptables -A FORWARD -i awg1 -j ACCEPT" in body, "чужой PostUp цел"
-    assert ["iptables", "-X", "AWGBOT_SSH"] in calls
-
-
-def test_remove_legacy_ssh_gate_stops_when_iptables_never_says_gone(monkeypatch):
-    """Снятие джампов — циклом «пока -D удаётся»: iptables, отвечающий успехом без
-    конца (сбой, обёртка), не вешает поток навсегда — предел _MAX_DUPES на хук."""
-    from awgbot.infra.awg import blocks
-    monkeypatch.setattr(config, "AWG_INTERFACE", "awg1")
-    monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
-    monkeypatch.setattr(awg, "read_file", lambda p: "[Interface]\nAddress = 10.9.1.0/24\n")
-    calls = []
-    monkeypatch.setattr(awg, "_exec", lambda args, check=True, **kw: calls.append(args)
-                        or subprocess.CompletedProcess(args, 0, b"", b""))
-    assert awg.remove_legacy_ssh_gate() is True
-    assert sum(1 for a in calls if "-D" in a) == 2 * blocks._MAX_DUPES
-
-
-def test_remove_legacy_ssh_gate_is_a_noop_when_clean(monkeypatch):
-    monkeypatch.setattr(config, "AWG_INTERFACE", "awg1")
-    monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
-    monkeypatch.setattr(awg, "read_file", lambda p: "[Interface]\nAddress = 10.9.1.0/24\n")
-    monkeypatch.setattr(awg, "write_file", lambda p, c: pytest.fail("нечего писать"))
-    monkeypatch.setattr(awg, "_exec", lambda a, check=True, **k: subprocess.CompletedProcess(a, 1, b"", b""))
-    assert awg.remove_legacy_ssh_gate() is False
-
-
-def test_remove_legacy_ssh_gate_loses_no_peer_added_meanwhile(monkeypatch):
-    """Снятие прежних ворот переписывает конфиг интерфейса целиком, а пиров в
-    тот же файл добавляет правка пиров (под общим замком правки). Пир,
-    добавленный между чтением конфига и записью, обязан уцелеть: иначе
-    устройство получило конфиг, а пира на сервере нет. Здесь правка пира идёт
-    своим потоком ровно в тот момент, когда снятие прочитало файл; честный
-    порядок — она ждёт замка, пока снятие не допишет, и пишет поверх."""
-    import threading
-    monkeypatch.setattr(config, "AWG_INTERFACE", "awg1")
-    monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
-    path = f"{config.AWG_DIR}/awg1.conf"
-    files = {path: ("[Interface]\nAddress = 10.9.1.0/24\n"
-                    "PostUp = iptables -N AWGBOT_SSH 2>/dev/null || true; iptables -A AWGBOT_SSH -j DROP; true\n"
-                    "\n[Peer]\nPublicKey = OLD\nAllowedIPs = 10.9.1.2/32\n")}
-    adder = []
-
-    def add_peer():                                   # правка пира — тем же замком, что у прежнего слоя
-        with awg.mutation_lock:
-            files[path] += "\n[Peer]\nPublicKey = NEW\nAllowedIPs = 10.9.1.3/32\n"
-
-    def read_file(p):
-        text = files[p]
-        if not adder:
-            t = threading.Thread(target=add_peer, daemon=True)
-            adder.append(t)
-            t.start()
-            t.join(0.3)                               # пустили правку; с замком она будет ждать снятия
-        return text
-
-    monkeypatch.setattr(awg, "read_file", read_file)
-    monkeypatch.setattr(awg, "write_file", lambda p, c: files.__setitem__(p, c))
-    monkeypatch.setattr(awg, "_backup_conf", lambda iface=None: None)
-    monkeypatch.setattr(awg, "_exec", lambda a, check=True, **k: subprocess.CompletedProcess(a, 1, b"", b""))
-    assert awg.remove_legacy_ssh_gate() is True
-    adder[0].join(5)
-    assert not adder[0].is_alive(), "правка пира повисла"
-    assert "AWGBOT_SSH" not in files[path], files[path]
-    assert "PublicKey = NEW" in files[path], f"пир, добавленный во время снятия ворот, потерян:\n{files[path]}"
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
@@ -559,16 +463,88 @@ def test_without_link_interfaces_the_channel_rule_is_not_widened(host_mode, monk
     assert "@link_peers4 tcp dport" not in text
 
 
-def test_ufw_status_is_asked_without_a_locale(monkeypatch):
-    """Бот без LANG, но ufw мог перевести «Status: active» — LC_ALL=C."""
-    seen = {}
+def _ufw(monkeypatch, tmp_path, text):
+    path = tmp_path / "ufw.conf"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(nftguard, "UFW_CONF", str(path))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"запущена программа: {a}"))
 
-    def run(argv, **kw):
-        seen["env"] = kw.get("env")
-        return subprocess.CompletedProcess(argv, 0, b"Status: active\n", b"")
-    monkeypatch.setattr(subprocess, "run", run)
-    assert nftguard.ufw_active() is True
-    assert seen["env"]["LC_ALL"] == "C"
+
+@pytest.mark.parametrize("text, active", [
+    ("# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n", True),
+    ("ENABLED=no\n", False),
+    ('ENABLED="yes"\n', True),
+    ("  ENABLED = YES\n", True),
+    ("ENABLED=no\nENABLED=yes\n", True),          # файл читает sh: действует последнее
+    ("ENABLED=yes\nENABLED=no\n", False),
+    ("#ENABLED=yes\nLOGLEVEL=low\n", False),
+    ("", False),
+])
+def test_ufw_is_read_from_its_setting_without_a_program(monkeypatch, tmp_path, text, active):
+    """Второй владелец правил узнаётся по настройке ufw (её пишут `ufw enable`
+    и `ufw disable`), а не запуском `ufw status`."""
+    _ufw(monkeypatch, tmp_path, text)
+    assert nftguard.ufw_active() is active
+
+
+def test_ufw_that_is_not_installed_is_not_active(monkeypatch, tmp_path):
+    _ufw(monkeypatch, tmp_path, None)
+    assert nftguard.ufw_active() is False
+
+
+def test_ufw_setting_that_cannot_be_read_is_not_active_as_before(monkeypatch, tmp_path):
+    """Не узнать (на месте файла каталог, как и при закрытых правах) — как
+    прежде при отказе программы: «не активен», предупреждения нет."""
+    monkeypatch.setattr(nftguard, "UFW_CONF", str(tmp_path))
+    assert nftguard.ufw_active() is False
+
+
+# ── firewalld: состояние юнита у службы хоста ───────────────────────────────
+
+FIREWALLD = ("systemctl", "show", "firewalld.service")
+
+
+@pytest.mark.parametrize("state, active", [("active", True), ("reloading", True), ("inactive", False),
+                                           ("failed", False), ("activating", False)])
+def test_firewalld_is_asked_from_the_host_service(core_inproc, monkeypatch, state, active):
+    from awgbot.core.os.host import Done
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"запущена программа: {a}"))
+    core_inproc.host.on(FIREWALLD, Done(0, f"ActiveState={state}\nUnitFileState=enabled\nResult=success\n", ""))
+    assert nftguard.firewalld_active() is active
+    assert core_inproc.calls == ["unit.state"], core_inproc.calls
+
+
+@pytest.mark.parametrize("name, data", [("unavailable", {"why": "absent"}), ("timeout", {"op": "unit.state"}),
+                                        ("busy", {"why": "pool"}), ("invalid", {"path": "name", "why": "unknown"})])
+def test_firewalld_not_known_is_not_active_as_before(monkeypatch, name, data):
+    """Служба хоста не ответила — не узнать; как прежде при молчащем systemctl,
+    это «не активен»: только предупреждение, которого без факта нет."""
+    from awgbot.infra import coreclient
+    from awgbot.proto.errors import RemoteError
+
+    class Refusing:
+        def call(self, *a, **k):
+            raise RemoteError(name, data, via="core")
+    coreclient.use(Refusing())
+    try:
+        assert nftguard.firewalld_active() is False
+    finally:
+        coreclient.use(None)
+
+
+def test_firewalld_with_a_silent_systemd_is_not_active(core_inproc):
+    from awgbot.proto.errors import ApiError
+    core_inproc.host.on(FIREWALLD, ApiError("failed", {"cmd": "systemctl", "why": "timeout"}))
+    assert nftguard.firewalld_active() is False
+
+
+def test_the_guest_asks_nobody_about_firewalld(monkeypatch):
+    from awgbot.infra import coreclient
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(coreclient, "caller", lambda: pytest.fail("гость пошёл к службе хоста"))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"запущена программа: {a}"))
+    assert nftguard.firewalld_active() is False
 
 
 # ── резолвер админа («SMB в туннеле») ───────────────────────────────────────
@@ -644,17 +620,75 @@ def test_private_destinations_never_leave_through_the_wan(host_mode, monkeypatch
     assert "ip daddr { 10.0.0.0/8" not in nftguard.render(nftguard.build_spec([])), "внешний не найден — правила нет"
 
 
-def test_the_wan_is_the_default_route_device_but_never_a_tunnel(monkeypatch):
-    """Внешний — устройство маршрута по умолчанию основной таблицы; awg и
-    линки внешними не бывают; мусор в имени и нечитаемый вывод — мимо."""
-    import subprocess as sp
+DEFAULT_ROUTES = ("ip", "-j", "route", "show", "default")
+
+
+def test_the_wan_is_the_default_route_device_but_never_a_tunnel(core_inproc, monkeypatch):
+    """Внешний — устройство маршрута по умолчанию основной таблицы (все
+    маршруты, а не первый; со слов службы хоста); awg и линки внешними не
+    бывают; мусор в имени — мимо. Своих программ бот не запускает."""
+    from awgbot.core.os.host import Done
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"запущена программа: {a}"))
     monkeypatch.setattr(nftguard, "_nat_exclude_ifs", lambda: ["awg1", "awglink"])
     out = json.dumps([{"dst": "default", "gateway": "203.0.113.1", "dev": "eth0"},
                       {"dst": "default", "dev": "awglink"}, {"dst": "default", "dev": "bad name;"},
-                      {"dst": "default", "dev": "eth0"}]).encode()
-    monkeypatch.setattr(sp, "run", lambda *a, **k: sp.CompletedProcess(a, 0, out, b""))
-    assert nftguard.wan_ifaces() == ["eth0"]
-    monkeypatch.setattr(sp, "run", lambda *a, **k: sp.CompletedProcess(a, 0, b"not json", b""))
+                      {"dst": "default", "dev": "eth0"}, {"dst": "default", "dev": "wwan0", "metric": 700}])
+    core_inproc.host.on(DEFAULT_ROUTES, Done(0, out, ""))
+    assert nftguard.wan_ifaces() == ["eth0", "wwan0"]
+    assert core_inproc.calls == ["route.default_devs"], core_inproc.calls
+    core_inproc.host.on(DEFAULT_ROUTES, Done(0, "[]", ""))
+    assert nftguard.wan_ifaces() == [], "маршрутов нет (сеть не поднята) — внешних нет, это ответ"
+
+
+@pytest.mark.parametrize("answer", ["not json", 1, "absent"], ids=["garbage", "ip-failed", "no-ip"])
+def test_routes_the_host_service_could_not_read_give_no_wan_as_before(core_inproc, answer):
+    """Служба хоста на месте, а программа маршруты не отдала — как прежде при
+    отказе своего `ip`: внешних нет, правила «частное — не в WAN» нет."""
+    from awgbot.core.os.host import Done
+    from awgbot.proto.errors import ApiError
+    core_inproc.host.on(DEFAULT_ROUTES, {"not json": Done(0, "not json", ""), 1: Done(1, "", "netlink"),
+                                         "absent": ApiError("unavailable", {"cmd": "ip"})}[answer])
+    assert nftguard.wan_ifaces() == []
+
+
+class _Refusing:
+    def __init__(self, name, data):
+        self.name, self.data = name, data
+
+    def call(self, *a, **k):
+        from awgbot.proto.errors import RemoteError
+        raise RemoteError(self.name, self.data, via="core")
+
+
+@pytest.mark.parametrize("name, data", [("unavailable", {"why": "absent"}), ("timeout", {"op": "route.default_devs"}),
+                                        ("busy", {"why": "pool"})])
+def test_a_silent_host_service_refuses_the_build_instead_of_dropping_the_wan_rule(host_mode, monkeypatch, name, data):
+    """Служба хоста не ответила о маршрутах — сборка таблицы отказывает. Молча
+    собранная без внешних интерфейсов таблица отличалась бы от принятой, и
+    вернись служба хоста к моменту постановки, она заменила бы принятую:
+    правило «частное — не в WAN» и выход зоны резерва наружу исчезли бы до
+    следующей сверки."""
+    from awgbot.infra import coreclient
+    from awgbot.infra.nftguard import collect
+    monkeypatch.setattr(nftguard, "wan_ifaces", collect.wan_ifaces)      # настоящая, а не подмена host_mode
+    _conf(monkeypatch)
+    coreclient.use(_Refusing(name, data))
+    try:
+        with pytest.raises(nftguard.GuardError) as ei:
+            nftguard.build_spec(["10.9.1.5"])
+        assert "служба хоста" in str(ei.value) and "core" not in str(ei.value)
+        with pytest.raises(nftguard.GuardError):
+            nftguard.reconcile(["10.9.1.5"])
+        assert nftguard.remove()[0].startswith("NAT-only форма не применена"), "снятие фильтра обязано ответить строкой"
+    finally:
+        coreclient.use(None)
+
+
+def test_the_guest_asks_nobody_about_routes(monkeypatch):
+    from awgbot.infra import coreclient
+    monkeypatch.setattr(config, "GUEST", True)
+    monkeypatch.setattr(coreclient, "caller", lambda: pytest.fail("гость пошёл к службе хоста"))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"запущена программа: {a}"))
     assert nftguard.wan_ifaces() == []
 
 

@@ -1357,6 +1357,7 @@ class Awg:
             self.host.write(path, content.encode("utf-8"), mode=mode)
 
         monkeypatch.setattr(pkg, "read_file", read_file)
+        monkeypatch.setattr(pkg, "read_local", read_file)        # чтение без программы (копия, пакет резерва) — тот же диск
         monkeypatch.setattr(pkg, "write_file", write_file)
         return self
 
@@ -1657,19 +1658,22 @@ def wg_form_keys(monkeypatch, state):
 
 
 def watch_conf_reads(monkeypatch):
-    """Чтения конфига интерфейса процессом бота (`awg.read_file` пути `*.conf`)
-    — в список, и отказом, как у нечитаемого файла; прочие пути — как были.
-    Тест утверждает, что список пуст: закрытый ключ интерфейса в бота не попал."""
+    """Чтения конфига интерфейса процессом бота (`awg.read_file` и чтение без
+    программы `awg.read_local`, пути `*.conf`) — в список, и отказом, как у
+    нечитаемого файла; прочие пути — как были. Тест утверждает, что список
+    пуст: закрытый ключ интерфейса в бота не попал."""
     from awgbot.infra import awg
     seen: list[str] = []
-    before = awg.read_file
 
-    def read_file(path):
-        if str(path).endswith(".conf"):
-            seen.append(str(path))
-            raise awg.AwgError(f"бот сам читает конфиг интерфейса: {path}")
-        return before(path)
-    monkeypatch.setattr(awg, "read_file", read_file, raising=False)
+    def watched(before):
+        def read(path):
+            if str(path).endswith(".conf"):
+                seen.append(str(path))
+                raise awg.AwgError(f"бот сам читает конфиг интерфейса: {path}")
+            return before(path)
+        return read
+    monkeypatch.setattr(awg, "read_file", watched(awg.read_file), raising=False)
+    monkeypatch.setattr(awg, "read_local", watched(awg.read_local), raising=False)
     return seen
 
 
