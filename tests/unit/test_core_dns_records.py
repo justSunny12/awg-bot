@@ -62,6 +62,10 @@ def _text(services, nets=NETS2, digest=DG) -> str:
     return smbdns.render(items, smbdns.zones_of(nets), OWNER, digest)
 
 
+STATE = "/var/lib/awgbot-core"                          # каталог состояния core на подставном хосте
+PENDING = STATE + "/dns-records.pending"                # отметка хода постановки
+
+
 class _Box:
     """Модуль над подставным хостом и своим хранилищем образов; экземпляр
     резолвера администратора на хосте стоит (его конфиг на месте)."""
@@ -73,7 +77,7 @@ class _Box:
         self.desired.open()
         if installed:
             self.host.files[ADMIN_CONF] = File(b"listen-address=10.255.53.53\n", 0o644)
-        self.records = Records(self.host, self.desired)
+        self.records = Records(self.host, self.desired, state=Path(STATE))
 
     def again(self):
         """Тот же хост и хранилище после перезапуска core."""
@@ -108,7 +112,7 @@ def test_first_put_writes_the_file_checks_it_restarts_and_asks_if_alive(box):
     сброса прав), проверка конфига экземпляра резолвером, рестарт и вопрос
     «поднялся ли» — ровно эти шаги в этом порядке."""
     assert box.records.put(TWO, NETS2, DG) is True
-    steps = [(e.kind, e.path or e.argv) for e in box.host.events]
+    steps = [(e.kind, e.path or e.argv) for e in box.host.events if e.path != PENDING]   # отметка хода — своим тестом
     assert steps == [("mkdir", RECORDS_DIR), ("write", RECORDS), ("run", TEST), ("run", RESTART),
                      ("run", ACTIVE)], steps
     assert box.host.files[RECORDS].mode == 0o644, oct(box.host.files[RECORDS].mode)
@@ -179,14 +183,14 @@ def test_a_repeat_brings_a_hand_edited_file_back_and_answers_false(box, edit):
     assert box.held()[0] == 1
 
 
-def test_a_file_already_in_place_is_taken_with_one_restart_and_no_write(box):
-    """Файл на диске уже тот, что собрался бы, а образа нет: файл не пишется и
-    не проверяется (текст тот же), но экземпляр перезапускается — прочёл ли он
-    этот файл, неизвестно (см. следующий тест)."""
+def test_a_file_already_in_place_is_taken_without_a_restart(box):
+    """Файл на диске уже тот, что собрался бы (прежняя жизнь положила его и сама
+    перезапустила резолвер — первая постановка после обновления), отметки
+    оборванной постановки нет: образ принят, резолвер не перезапускается."""
     box.host.files[RECORDS] = File(_text(TWO).encode(), 0o644)
     assert box.records.put(TWO, NETS2, DG) is True
-    assert [(e.kind, e.path or e.argv) for e in box.host.events] == [("run", RESTART), ("run", ACTIVE)], box.host.events
-    assert box.held()[0] == 1
+    assert box.runs() == [], box.runs()
+    assert box.held()[0] == 1 and PENDING not in box.host.files
 
 
 def test_a_first_put_cut_off_before_the_restart_is_finished_by_its_repeat(box):
@@ -200,24 +204,62 @@ def test_a_first_put_cut_off_before_the_restart_is_finished_by_its_repeat(box):
     with pytest.raises(KeyboardInterrupt):
         box.records.put(TWO, NETS2, DG)
     assert box.file() == _text(TWO).encode() and box.held() is None, "сцена не та: файл или образ"
+    assert PENDING in box.host.files, "оборванная постановка не оставила отметку"
     after = box.again()
     after.host.on(RESTART, Done(0, "", ""))
     n = after.mark()
     assert after.records.put(TWO, NETS2, DG) is True
     assert after.runs(n) == [RESTART, ACTIVE], after.runs(n)
+    assert PENDING not in after.host.files, "отметка осталась после доведённой постановки"
     n = after.mark()
     assert after.records.put(TWO, NETS2, DG) is False and after.since(n) == []
 
 
+def test_the_mark_stands_from_before_the_file_until_after_the_restart(box):
+    """Отметка хода ставится раньше файла и снимается после рестарта: обрыв в
+    любой точке между ними виден повтору."""
+    seen = {}
+
+    def at_test(argv, stdin):
+        seen["test"] = PENDING in box.host.files
+        return Done(0, "", "")
+
+    def at_restart(argv, stdin):
+        seen["restart"] = PENDING in box.host.files
+        return Done(0, "", "")
+    box.host.on(TEST, at_test)
+    box.host.on(RESTART, at_restart)
+    assert box.records.put(TWO, NETS2, DG) is True
+    assert seen == {"test": True, "restart": True}, seen
+    assert PENDING not in box.host.files
+    writes = [e.path for e in box.host.events if e.kind == "write"]
+    assert writes.index(PENDING) < writes.index(RECORDS), writes
+
+
+def test_the_tick_finishes_a_put_cut_off_after_the_image_file_matched(box):
+    """Отметка стоит, а файл совпадает с принятым (оборвали повторную постановку
+    того же текста после записи): такт перезапускает экземпляр и снимает отметку."""
+    assert box.records.put(TWO, NETS2, DG) is True
+    box.host.files[PENDING] = File(b"1\n", 0o600)
+    n = box.mark()
+    box.records.check()
+    assert box.runs(n) == [RESTART, ACTIVE], box.runs(n)
+    assert PENDING not in box.host.files
+    n = box.mark()
+    box.records.check()
+    assert box.runs(n) == [], "такт без отметки перезапустил резолвер"
+
+
 def test_a_restart_refused_on_a_file_already_in_place_leaves_no_image(box):
-    """Рестарт при совпавшем файле не удался — отказ, образ не принят: команда
-    повторится и перезапустит снова."""
+    """Рестарт при совпавшем файле и стоящей отметке не удался — отказ, образ не
+    принят, отметка остаётся: команда повторится и перезапустит снова."""
     box.host.files[RECORDS] = File(_text(TWO).encode(), 0o644)
+    box.host.files[PENDING] = File(b"1\n", 0o600)
     box.host.on(RESTART, Done(1, "", "Job for awgbot-admin-dns.service failed"))
     with pytest.raises(ApiError) as ei:
         box.records.put(TWO, NETS2, DG)
     assert (ei.value.name, ei.value.data.get("why")) == ("failed", "restart"), ei.value
-    assert box.held() is None and box.file() == _text(TWO).encode()
+    assert box.held() is None and box.file() == _text(TWO).encode() and PENDING in box.host.files
 
 
 # ── пустые записи ────────────────────────────────────────────────────────────
@@ -228,7 +270,7 @@ def test_empty_records_take_the_file_down_with_check_and_restart(box):
     n = box.mark()
     assert box.records.put((), (), "") is True
     assert box.file() is None, "записи сняты, а файл на месте"
-    steps = [(e.kind, e.path or e.argv) for e in box.since(n)]
+    steps = [(e.kind, e.path or e.argv) for e in box.since(n) if e.path != PENDING]
     assert steps == [("remove", RECORDS), ("run", TEST), ("run", RESTART), ("run", ACTIVE)], steps
 
 
@@ -333,7 +375,8 @@ def test_a_refused_check_without_a_previous_file_leaves_no_file(box):
     with pytest.raises(ApiError):
         box.records.put(TWO, NETS2, DG)
     assert box.file() is None, "новый файл остался после отказа проверки"
-    assert box.host.kinds() == ["mkdir", "write", "run", "remove"], box.host.events
+    assert [e.kind for e in box.host.events if e.path != PENDING] == ["mkdir", "write", "run", "remove"], box.host.events
+    assert PENDING not in box.host.files, "отказ проверки с возвращённым прежним оставил отметку"
 
 
 def test_after_a_refused_check_the_same_command_tries_again(box):

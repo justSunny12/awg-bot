@@ -11,8 +11,11 @@
 — один рестарт на все записи. Не принят или не поднялся — прежний файл
 возвращён (и ещё один рестарт на нём), `failed`. Те же записи — файл не
 трогается: рестарт уронил бы кэш имён. Записей нет — файл снимается.
-Новый образ при уже совпавшем файле — рестарт без записи: прежняя постановка
-могла оборваться между файлом и рестартом, и экземпляр работал бы без записей.
+Постановка ведёт отметку хода (`dns-records.pending` в каталоге состояния):
+ставится до записи файла, снимается после рестарта. Файл уже такой, а отметка
+стоит — прежнюю постановку оборвали между файлом и рестартом (экземпляр этих
+записей не читал): рестарт без записи. Отметки нет — файл прочитан экземпляром
+(его положила прежняя жизнь или уже законченная постановка): ничего.
 Экземпляра резолвера администратора на хосте нет — `unavailable{why: admin_dns}`.
 Такт возвращает файл, если его правили руками или сняли, — пока экземпляр
 стоит.
@@ -20,6 +23,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any, Final
 
 from awgbot.common import smbdns, timeouts
@@ -76,12 +80,13 @@ def render(body: Any) -> str:
 
 class Records:
     def __init__(self, host: Host, desired: Desired, *, conf: str = ADMIN_CONF, records: str = RECORDS,
-                 unit: str = ADMIN_UNIT) -> None:
+                 unit: str = ADMIN_UNIT, state: Path | None = None) -> None:
         self._host: Final = host
         self._desired: Final = desired
         self._conf: Final = conf
         self._records: Final = records
         self._unit: Final = unit
+        self._mark: Final = str((state if state is not None else desired.root.parent) / "dns-records.pending")
         # постановка — до 82 с (проверка, рестарт и рестарт при откате): ожиданию остаётся 30 с класса «скрипт»
         self._lock: Final = Gate("records", 30.0)
 
@@ -96,12 +101,8 @@ class Records:
             if held is not None and held.body == body:
                 self._apply(text)                    # файл могли править — приводится; тот же — не трогается
                 return False
-            # новый образ, а файл уже такой — файл положила постановка, которая до записи образа не дошла
-            # (core оборвался до рестарта): экземпляр этих записей не читал, перезапуск обязателен. Кроме
-            # первой команды «пусто» на хосте без файла: снимать нечего, а рестарт — окно без DNS у администратора
-            restart = held is not None or bool(text)
             self._desired.put(RESOURCE, body, (held.gen if held is not None else 0) + 1,
-                              lambda _held: self._apply(text, restart=restart))
+                              lambda _held: self._apply(text))
             return True
 
     # ── такт ─────────────────────────────────────────────────────────────────
@@ -120,8 +121,10 @@ class Records:
             except (ValueError, TypeError, KeyError):
                 log.error("принятые записи резолвера администратора не по форме — файл не трогаю")
                 return
-            if (self._read() or "") != text:
+            differs = (self._read() or "") != text
+            if differs:
                 log.warning("файл записей резолвера администратора разошёлся с принятым — возвращаю")
+            if differs or self._host.exists(self._mark):     # отметка при совпавшем файле — доводим оборванное
                 try:
                     self._apply(text)
                 except ApiError as e:
@@ -136,15 +139,18 @@ class Records:
         except OSError:
             raise ApiError("failed", {"why": "read"}) from None
 
-    def _apply(self, text: str, *, restart: bool = False) -> None:
-        """Файл к `text` и рестарт экземпляра. Файл уже такой — ничего; с `restart` —
-        один рестарт (отказ — `failed`: образ не принят, команда повторится)."""
+    def _apply(self, text: str) -> None:
+        """Файл к `text` и рестарт экземпляра. Файл уже такой — ничего; но стоит
+        отметка оборванной постановки — один рестарт (отказ — `failed`: отметка
+        остаётся, образ не принят, команда повторится)."""
         old = self._read()
         if (old or "") == text:
-            if restart:
+            if self._host.exists(self._mark):
                 self._restart()
-                log.info("записи резолвера администратора: файл уже на месте — экземпляр перезапущен")
+                self._host.remove(self._mark)
+                log.info("записи резолвера администратора: оборванная постановка доведена — экземпляр перезапущен")
             return
+        self._host.write(self._mark, b"1\n", mode=0o600)     # до файла: упади процесс после — повтор перезапустит
         if text:
             self._host.mkdir(RECORDS_DIR if self._records == RECORDS else self._records.rsplit("/", 1)[0], mode=0o755)
             self._host.write(self._records, text.encode("utf-8"), mode=0o644)
@@ -156,17 +162,21 @@ class Records:
                 raise ApiError("failed", {"cmd": "dnsmasq", "why": "test", "code": done.code,
                                           "tail": tail(done.err or done.out)})
         except ApiError:
-            self._back(old)
+            if self._back(old):
+                self._host.remove(self._mark)        # прежний файл на месте, экземпляр нового не читал
             raise
         try:
             self._restart()
         except ApiError:
-            self._back(old)
+            back = self._back(old)
             try:
                 self._restart()
+                if back:
+                    self._host.remove(self._mark)    # экземпляр — на прежнем файле; иначе отметка ждёт повтора
             except ApiError as e:
                 log.error("резолвер администратора на прежних записях не перезапущен: %s %r", e.name, e.data)
             raise
+        self._host.remove(self._mark)
         log.info("записи резолвера администратора: %s", "обновлены" if text else "сняты")
 
     def _restart(self) -> None:
@@ -178,11 +188,13 @@ class Records:
         if done.code != 0:
             raise ApiError("failed", {"cmd": "systemctl", "why": "inactive", "code": done.code})
 
-    def _back(self, old: str | None) -> None:
+    def _back(self, old: str | None) -> bool:
         try:
             if old is None:
                 self._host.remove(self._records)
             else:
                 self._host.write(self._records, old.encode("utf-8"), mode=0o644)
+            return True
         except (ApiError, OSError) as e:
             log.error("прежний файл записей резолвера администратора не возвращён: %s", e)
+            return False
