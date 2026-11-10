@@ -20,7 +20,8 @@ from pathlib import Path
 _ENTRIES = ("awgbot", "tools", "conf", "install", "awg-bot.sh", "run.sh",
             "requirements.txt", ".env.example", "README.md")
 _MUST = ("awgbot/__main__.py", "awg-bot.sh", "install/awg-bot-install.sh",
-         "install/routing-gw-setup.sh", "install/lib/update.sh", "install/lib/restore.sh")
+         "install/routing-gw-setup.sh", "install/lib/update.sh", "install/lib/rollback.sh",
+         "install/lib/restore.sh")
 
 _cache: dict[str, bytes] = {}
 

@@ -1,0 +1,369 @@
+# install/lib/rollback.sh — часть awg-bot.sh: снимок данных перед переходом
+# через версию совместимости, возврат на прежнюю версию (`rollback`,
+# `rollback --forget`), уборка снимка по сроку (`__prev_data_sweep`) и архив
+# последнего выпуска для набора шлюза.
+#
+# Не запускается сам: awg-bot.sh читает его при разборе вслед за update.sh —
+# пути, утилиты, замок установки, сторож и удержание набора — оттуда.
+#
+# Снимок. Обновление с версии ниже COMPAT_FLOOR нового кода данные назад не
+# отдаёт: новый код переписывает базу, настройки и юниты так, что прежний их не
+# прочтёт. Поэтому вторая половина обновления (она исполняется новым скриптом,
+# службы стоят) первым делом — до сборки окружения, юнитов и запуска — кладёт в
+# $INSTALL_DIR/.prev-data:
+#   db/     файлы базы из $DATA_DIR (*.db и *.db-*)
+#   etc/    $ETC_DIR целиком (conf, env, awg.state)
+#   units/  юниты, которые новая версия перепишет (prev_data_units)
+#   meta    PREV= (прежняя версия), VERSION= (новая), AT= (секунды эпохи),
+#           по строке «SHA=<sha256> <путь внутри снимка>» на каждый файл;
+#           после фиксации — ENV= (прежнее окружение) и DONE= (когда)
+#   code/   прежний код — после фиксации обновления (до неё он в .prev-code
+#           под сторожем или в .hold-code под удержанием набора)
+# Каталог 0700, файлы пишутся под umask 077 — снимок несёт секреты из env.
+# Места не хватает или копирование отказало — отказ (die): ловушка второй
+# половины возвращает прежние код и окружение и поднимает сервис; на хосте к
+# этому моменту ничего, кроме кода и ссылки venv, не менялось.
+#
+# Снимок с meta и без code/ — «ждёт фиксации»: его данные возвращают сторож
+# обновления и откат набора. С code/ — «зафиксирован»: хранится
+# PREV_DATA_DAYS дней от фиксации или до следующего обновления; возвращает
+# его только `awg-bot rollback`.
+
+PREV_DATA="$INSTALL_DIR/.prev-data"
+PREV_DATA_DAYS=7                                 # срок после фиксации обновления
+PREV_DATA_SPARE_KB=16384                         # сколько должно остаться свободным сверх снимка
+PREV_DATA_NEW=0                                  # снимок снят этим прогоном второй половины (ловушке)
+RELEASE_DIR="$INSTALL_DIR/.release"              # awg-bot.tgz, awg-bot.tgz.sig, version — пара последнего выпуска
+PD_CODE=""; PD_ENV=""; PD_BAD=""
+
+prev_data_get() { [[ -f "${PREV_DATA:-}/meta" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$PREV_DATA/meta" | head -n1 || true; }
+prev_data_now() { date +%s; }
+prev_data_when() {  # prev_data_when СЕКУНДЫ → «дд.мм.гг чч:мм»
+    date -d "@$1" '+%d.%m.%y %H:%M' 2>/dev/null || date -r "$1" '+%d.%m.%y %H:%M' 2>/dev/null || printf '%s' "$1"
+}
+prev_data_for() {  # prev_data_for ВЕРСИЯ — 0: целый снимок (meta записана последней) снят с этой версии
+    [[ -n "${1:-}" && -f "${PREV_DATA:-}/meta" && "$(prev_data_get PREV)" == "$1" ]]
+}
+prev_data_sealed() { [[ -f "${PREV_DATA:-}/meta" && -d "$PREV_DATA/code" ]]; }   # обновление зафиксировано
+prev_data_units() { printf '%s\n' "$UNIT_PATH" "$CORE_UNIT_PATH"; }             # юниты, которые пишет install_unit
+prev_data_db_files() {  # файлы базы в $DATA_DIR, по строке (тот же набор, что снимает wipe)
+    local f
+    for f in "$DATA_DIR"/*.db "$DATA_DIR"/*.db-*; do
+        if [[ -f "$f" ]]; then printf '%s\n' "$f"; fi
+    done
+}
+prev_data_expired() {  # 0 — зафиксированный снимок старше срока
+    prev_data_sealed || return 1
+    local done_at; done_at="$(prev_data_get DONE)"
+    # не число — не срок: по испорченной отметке путь назад не убираем (уберёт следующее обновление)
+    [[ "$done_at" =~ ^[0-9]{1,12}$ ]] || return 1
+    (( $(prev_data_now) - done_at >= PREV_DATA_DAYS * 86400 ))
+}
+prev_data_drop() {  # prev_data_drop ПРИЧИНА — снимок прочь (с прежним кодом в нём; его окружение снимет venv_prune)
+    [[ -d "${PREV_DATA:-}" ]] || return 0
+    local prev; prev="$(prev_data_get PREV)"
+    rm -rf "$PREV_DATA"
+    log "снимок данных v${prev:-?} убран: $1"
+}
+
+prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — не лёг (каталог убирает вызвавший)
+    # В подоболочке: umask только на время снимка. Проверка каждого шага —
+    # явная: функция зовётся под «if !», где set -e не действует.
+    (
+        umask 077
+        mkdir -p "$PREV_DATA/db" "$PREV_DATA/units" || exit 1
+        chmod 700 "$PREV_DATA" || exit 1
+        prev_data_db_files | while IFS= read -r f; do
+            cp -a "$f" "$PREV_DATA/db/" || exit 1
+        done || exit 1
+        # каталог настроек — копией самого каталога: его режим и владелец вернутся вместе с содержимым
+        if [[ -d "$ETC_DIR" ]]; then
+            cp -a "$ETC_DIR" "$PREV_DATA/etc" || exit 1
+        else
+            mkdir -p "$PREV_DATA/etc" || exit 1
+        fi
+        for u in $(prev_data_units); do
+            if [[ -f "$u" ]]; then cp -a "$u" "$PREV_DATA/units/" || exit 1; fi
+        done
+        sums="$(cd "$PREV_DATA" && find db etc units -type f | LC_ALL=C sort | while IFS= read -r f; do
+                    s="$(sha256sum "$f" | awk '{print $1}')"
+                    [[ "$s" =~ ^[0-9a-f]{64}$ ]] || exit 1
+                    printf 'SHA=%s %s\n' "$s" "$f"
+                done)" || exit 1
+        # meta — последней и переименованием: снимок без неё снимком не считается
+        { printf 'PREV=%s\nVERSION=%s\nAT=%s\n' "$1" "$2" "$(prev_data_now)"
+          if [[ -n "$sums" ]]; then printf '%s\n' "$sums"; fi; } > "$PREV_DATA/meta.part" || exit 1
+        mv "$PREV_DATA/meta.part" "$PREV_DATA/meta" || exit 1
+    )
+}
+
+prev_data_take() {  # снимок перед переходом через версию совместимости; отказ — die (ловушка вернёт прежнюю версию)
+    local prev new need avail
+    prev="$(tree_version "$AWG_UPDATE_PREV")"; new="$(tree_version "$INSTALL_DIR")"
+    warn "v$new несовместима назад с v$prev: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
+    command -v sha256sum >/dev/null 2>&1 \
+        || die "снимок данных не снять: нет sha256sum — обновление отменено, возвращаю прежнюю версию"
+    rm -rf "$PREV_DATA"
+    # Место — до копирования: база бывает в сотни мегабайт, а раздел с кодом мал.
+    # Первая половина (прежним скриптом) этого не проверяла — проверка здесь.
+    need="$( { du -sk "$ETC_DIR" 2>/dev/null || true
+               prev_data_db_files | while IFS= read -r f; do du -sk "$f" 2>/dev/null || true; done
+             } | awk '{ s += $1 } END { print s + 0 }')"
+    avail="$(df -Pk "$INSTALL_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')" || avail=""
+    [[ "$need" =~ ^[0-9]+$ && "$avail" =~ ^[0-9]+$ ]] \
+        || die "снимок данных не снять: свободное место в $INSTALL_DIR не определено — обновление отменено, возвращаю прежнюю версию"
+    if (( avail < need + PREV_DATA_SPARE_KB )); then
+        die "для снимка данных не хватает места в $INSTALL_DIR: нужно $(( (need + PREV_DATA_SPARE_KB + 1023) / 1024 )) МБ, свободно $(( avail / 1024 )) МБ — обновление отменено, возвращаю прежнюю версию"
+    fi
+    if ! prev_data_copy "$prev" "$new"; then
+        rm -rf "$PREV_DATA"
+        die "снимок данных не снят (копирование отказало) — обновление отменено, возвращаю прежнюю версию"
+    fi
+    PREV_DATA_NEW=1
+    ok "снимок данных v$prev сохранён: $PREV_DATA"
+}
+
+prev_data_begin() {  # prev_data_begin WIPE — первой строкой второй половины: прежний снимок прочь, новый — при переходе
+    local wipe="${1:-0}" cross=0
+    if update_crosses_floor; then cross=1; fi
+    if [[ -d "$PREV_DATA" ]]; then
+        # Следующая ступень того же набора: удержание держит самое первое прежнее,
+        # и снимок его данных остаётся при нём до фиксации или отката набора
+        if [[ "$wipe" -ne 1 && "$cross" -eq 0 && "$(hold_id)" != "0" && -f "$UPDATE_HOLD_FILE" && -d "$UPDATE_HOLD_CODE" \
+              && "$(hold_get RUN)" == "$(hold_id)" ]] && ! prev_data_sealed && prev_data_for "$(hold_get PREV)"; then
+            log "снимок данных v$(prev_data_get PREV) остаётся при удержании набора"
+        else
+            prev_data_drop "новое обновление"
+        fi
+    fi
+    # wipe — данные удаляются по запросу: их копия под кодом противоречила бы ему
+    if [[ "$cross" -eq 1 && "$wipe" -ne 1 ]]; then prev_data_take; fi
+    return 0
+}
+
+prev_data_verify() {  # 0 — файлы снимка на месте и сошлись с meta; 1 — нет, PD_BAD — на чём
+    PD_BAD=""
+    local line sum f got
+    if [[ ! -f "$PREV_DATA/meta" ]]; then PD_BAD="meta"; return 1; fi
+    while IFS= read -r line; do
+        case "$line" in SHA=*) ;; *) continue ;; esac
+        line="${line#SHA=}"; sum="${line%% *}"; f="${line#* }"
+        got="$(sha256sum "$PREV_DATA/$f" 2>/dev/null | awk '{print $1}')" || got=""
+        if [[ -z "$got" || "$got" != "$sum" ]]; then PD_BAD="$f"; return 1; fi
+    done < "$PREV_DATA/meta"
+    return 0
+}
+
+prev_data_restore() {  # данные и юниты из снимка — на место (службы стоят); 1 — легло не всё
+    local f u name rc=0 stage_db stage_etc
+    # Сначала всё прежнее ложится РЯДОМ, и только потом нынешнее уходит: отказ копирования
+    # (кончилось место) не должен оставить хост без базы и настроек — ни прежних, ни нынешних.
+    mkdir -p "$DATA_DIR" "$ETC_DIR"
+    stage_db="$DATA_DIR/.prev-data-in.$$"; stage_etc="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in.$$"
+    rm -rf "$stage_db" "$stage_etc"
+    if ! { mkdir -m 700 "$stage_db" && mkdir -m 700 "$stage_etc" \
+           && { [[ ! -d "$PREV_DATA/db" ]] || cp -a "$PREV_DATA/db"/. "$stage_db"/; } \
+           && cp -a "$PREV_DATA/etc"/. "$stage_etc"/; }; then
+        rm -rf "$stage_db" "$stage_etc"
+        return 1                                   # нынешнее не тронуто
+    fi
+    # база: нынешние файлы прочь (хвост -wal новой версии поверх прежней базы её испортил бы)
+    prev_data_db_files | while IFS= read -r f; do rm -f "$f"; done || true
+    for f in "$stage_db"/* "$stage_db"/.[!.]*; do
+        if [[ -e "$f" ]]; then mv -f "$f" "$DATA_DIR/" || rc=1; fi
+    done
+    rmdir "$stage_db" 2>/dev/null || true
+    # настройки — целиком: файлы, досеянные новой версией, прежней не нужны
+    find "$ETC_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+    for f in "$stage_etc"/* "$stage_etc"/.[!.]*; do
+        if [[ -e "$f" ]]; then mv -f "$f" "$ETC_DIR/" || rc=1; fi
+    done
+    rmdir "$stage_etc" 2>/dev/null || true
+    for u in $(prev_data_units); do
+        name="$(basename "$u")"
+        if [[ -f "$PREV_DATA/units/$name" ]]; then
+            cp -a "$PREV_DATA/units/$name" "$u" || rc=1
+        elif [[ -f "$u" ]]; then
+            # у прежней версии такого юнита не было: с автозагрузки и прочь —
+            # иначе он поднимался бы при загрузке над кодом, который его не знает
+            systemctl disable "$name" 2>/dev/null || true
+            rm -f "$u"
+        fi
+    done
+    systemctl daemon-reload 2>/dev/null || true
+    return "$rc"
+}
+
+prev_data_seal() {  # prev_data_seal КАТАЛОГ_КОДА [ОКРУЖЕНИЕ] — обновление зафиксировано: прежний код — в снимок, срок пошёл
+    local code="$1" env="${2:-}"
+    rm -rf "$PREV_DATA/code"
+    if ! mv "$code" "$PREV_DATA/code"; then
+        warn "прежний код не перенесён в снимок данных — снимок убран, awg-bot rollback недоступен"
+        rm -rf "$PREV_DATA" "$code"
+        return 0
+    fi
+    ( umask 077; printf 'ENV=%s\nDONE=%s\n' "$env" "$(prev_data_now)" >> "$PREV_DATA/meta" )
+    log "снимок данных v$(prev_data_get PREV) хранится $PREV_DATA_DAYS дней или до следующего обновления: вернуться — awg-bot rollback, убрать раньше — awg-bot rollback --forget"
+}
+
+prev_data_source() {  # прежний код и окружение под снимок → PD_CODE, PD_ENV; 1 — кода нет
+    PD_CODE=""; PD_ENV=""
+    local prev; prev="$(prev_data_get PREV)"
+    [[ -n "$prev" ]] || return 1
+    if [[ -d "$PREV_DATA/code" ]]; then
+        PD_CODE="$PREV_DATA/code"; PD_ENV="$(prev_data_get ENV)"
+    elif [[ -f "$UPDATE_HOLD_FILE" && -d "$UPDATE_HOLD_CODE" && "$(hold_get PREV)" == "$prev" ]]; then
+        PD_CODE="$UPDATE_HOLD_CODE"; PD_ENV="$(hold_get ENV)"
+    elif [[ -d "$INSTALL_DIR/.prev-code" && "$(tree_version "$INSTALL_DIR/.prev-code")" == "$prev" ]]; then
+        PD_CODE="$INSTALL_DIR/.prev-code"; PD_ENV="$(cat "$INSTALL_DIR/.venvs/.prev" 2>/dev/null || true)"
+    else
+        return 1
+    fi
+    return 0
+}
+
+# ── rollback: вернуться на версию до перехода через версию совместимости ──────
+cmd_rollback() {  # rollback [--forget]
+    require_root
+    case "${1:-}" in
+        "") ;;
+        --forget) cmd_rollback_forget; return 0 ;;
+        *) die "usage: awg-bot rollback [--forget]" ;;
+    esac
+    [[ -f "$PREV_DATA/meta" ]] \
+        || die "снимка данных прежней версии нет — возвращаться некуда. Снимок делает обновление через версию совместимости; хранится он $PREV_DATA_DAYS дней после обновления или до следующего обновления"
+    local prev at typed=""
+    prev="$(prev_data_get PREV)"; at="$(prev_data_get AT)"
+    if prev_data_expired; then
+        update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+        prev_data_drop "прошло $PREV_DATA_DAYS дней после обновления"
+        venv_prune
+        rm -f "$DATA_DIR/update-running"
+        die "снимок данных v$prev старше $PREV_DATA_DAYS дней — убран, вернуться на v$prev больше нельзя"
+    fi
+    prev_data_source \
+        || die "снимок данных v$prev есть, а прежнего кода нет — откат невозможен. Убрать снимок: awg-bot rollback --forget"
+    # Согласие — только человека за терминалом и только набранным словом: откат
+    # стирает всё, что случилось после обновления, и ответ по умолчанию (Enter,
+    # труба, сценарий от root) означал бы потерю данных без чьего-либо решения.
+    update_stdin_tty || die "откат — только из терминала: подтвердить некому (stdin не терминал). Ничего не менялось"
+    warn "возвращаю v$prev и данные на момент обновления ($(prev_data_when "$at")) — всё, что изменилось после (новые профили, сроки, трафик, настройки), пропадёт"
+    read -r -p "Для подтверждения набери rollback: " typed || typed=""
+    [[ "$typed" == "rollback" ]] || die "слово не совпало — откат отменён, ничего не менялось"
+    update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+    trap 'rm -f "$DATA_DIR/update-running"' EXIT
+    # под замком — заново: пока ждали слово, сторож или следующее обновление могли решить своё
+    [[ -f "$PREV_DATA/meta" && "$(prev_data_get PREV)" == "$prev" ]] && prev_data_source \
+        || die "снимок данных v$prev за это время убран — откат отменён, ничего не менялось"
+    prev_data_verify \
+        || die "снимок данных повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат отменён, ничего не менялось"
+    local code="$PD_CODE" env="$PD_ENV" rc=0
+    log "откат: v$(tree_version "$INSTALL_DIR") → v$prev"
+    update_guard_disarm                    # неподтверждённое обновление решать больше некому
+    systemctl stop "$SERVICE" 2>/dev/null || true
+    core_stop
+    if ! restore_prev_code "$code"; then
+        systemctl start "$SERVICE" 2>/dev/null || true
+        die "прежний код неполон — откат отменён, сервис поднят на текущей версии"
+    fi
+    rm -rf "$INSTALL_DIR/.prev-code" "$UPDATE_HOLD_CODE"     # источник перенесён — прочие копии прежнего прочь
+    rm -f "$UPDATE_HOLD_FILE" "$UPDATE_OK"
+    if [[ -n "$env" ]]; then
+        printf '%s\n' "$env" > "$INSTALL_DIR/.venvs/.prev"
+        venv_rollback
+    fi
+    prev_data_restore || rc=1
+    if [[ "$rc" -eq 0 ]]; then
+        rm -rf "$PREV_DATA"
+    else
+        warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
+    fi
+    venv_prune
+    systemctl start "$SERVICE" 2>/dev/null || true
+    if systemctl is-active --quiet "$SERVICE"; then
+        ok "готово: службы прежней версии v$prev запущены"
+    else
+        warn "v$prev возвращена, но $SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
+    fi
+}
+
+cmd_rollback_forget() {  # rollback --forget — снимок прочь: пути назад больше нет
+    [[ -d "$PREV_DATA" ]] || die "снимка данных прежней версии нет — убирать нечего"
+    local prev; prev="$(prev_data_get PREV)"
+    # до фиксации снимок — то, чем сторож и откат набора возвращают данные
+    if ! prev_data_sealed && [[ -f "$UPDATE_GUARD" || -f "$UPDATE_HOLD_FILE" ]]; then
+        die "обновление ещё не зафиксировано — снимок данных нужен для его отката; повтори после фиксации"
+    fi
+    update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+    rm -rf "$PREV_DATA"
+    venv_prune                             # прежнее окружение держал только снимок
+    rm -f "$DATA_DIR/update-running"
+    ok "снимок данных v${prev:-?} убран — вернуться на v${prev:-?} больше нельзя"
+}
+
+cmd_prev_data_sweep() {  # __prev_data_sweep — уборка по сроку; итог одной строкой в stdout, код 0
+    # Зовёт такт: none — снимка нет; pending ВЕРСИЯ — обновление не зафиксировано;
+    # kept ВЕРСИЯ ДО — хранится до секунды эпохи ДО; dropped ВЕРСИЯ — убран по
+    # сроку; busy — идёт обновление, фиксация или откат (в следующий раз).
+    require_root
+    if [[ ! -d "$PREV_DATA" ]]; then echo "none"; return 0; fi
+    local prev done_at; prev="$(prev_data_get PREV)"; done_at="$(prev_data_get DONE)"
+    if ! prev_data_sealed; then echo "pending ${prev:-?}"; return 0; fi
+    if ! prev_data_expired; then
+        [[ "$done_at" =~ ^[0-9]{1,12}$ ]] || done_at=0
+        echo "kept ${prev:-?} $(( done_at + PREV_DATA_DAYS * 86400 ))"
+        return 0
+    fi
+    if ! update_lock -n; then echo "busy"; return 0; fi
+    rm -rf "$PREV_DATA"
+    venv_prune
+    rm -f "$DATA_DIR/update-running"
+    echo "dropped ${prev:-?}"
+}
+
+# ── архив последнего выпуска — для набора шлюза ──────────────────────────────
+# Набор шлюза из кода установки — не архив выпуска (другой tar, другое время):
+# подпись выпуска к нему не подходит. Поэтому архив, которым ставилась версия,
+# и его подпись (если она была и принята) остаются в $RELEASE_DIR; tools/gwkit.py
+# берёт пару, когда версия архива — версия сервера. Прежняя пара заменяется.
+release_keep() {  # конец второй половины обновления; отказ сохранить — не помеха обновлению
+    local tgz="${AWG_UPDATE_TGZ:-}" sig="" out="" new="$RELEASE_DIR.new"
+    if is_gateway_role; then rm -rf "$RELEASE_DIR"; return 0; fi   # наборы собирает сервер AWG
+    if [[ -n "$tgz" ]]; then
+        if [[ "${AWG_UPDATE_SIG:-0}" == "1" && -f "$tgz.sig" ]]; then sig="$tgz.sig"; fi
+    else
+        # Первая половина шла прежним скриптом и пути не передала: архив — по
+        # тому, что просили убрать после обновления (файл либо каталог с ним).
+        # Подпись такого архива прежний скрипт не проверял — проверяется здесь.
+        if [[ -n "${AWG_UPDATE_CLEANUP:-}" && -f "$AWG_UPDATE_CLEANUP" ]]; then
+            tgz="$AWG_UPDATE_CLEANUP"
+        elif [[ -n "${AWG_UPDATE_CLEANUP:-}" && -f "$AWG_UPDATE_CLEANUP/awg-bot.tgz" ]]; then
+            tgz="$AWG_UPDATE_CLEANUP/awg-bot.tgz"
+        fi
+        if [[ -n "$tgz" && -f "$tgz.sig" && -f "$INSTALL_DIR/awgbot/core/keys/main.pub" \
+              && -f "$INSTALL_DIR/awgbot/core/verify.py" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
+            if out="$(release_verify_run "$tgz" "$tgz.sig")" && [[ "$out" =~ ^ok\ [0-9] ]]; then sig="$tgz.sig"; fi
+        fi
+    fi
+    if [[ -z "$tgz" || ! -f "$tgz" ]]; then
+        rm -rf "$RELEASE_DIR"              # архива этой версии нет — пара прежней версии набору не годится
+        return 0
+    fi
+    rm -rf "$new"
+    if ( umask 077
+         mkdir -p "$new" && chmod 700 "$new" && cp "$tgz" "$new/awg-bot.tgz" || exit 1
+         if [[ -n "$sig" ]]; then cp "$sig" "$new/awg-bot.tgz.sig" || exit 1; fi
+         printf '%s\n' "$(tree_version "$INSTALL_DIR")" > "$new/version" ); then
+        rm -rf "$RELEASE_DIR"
+        mv "$new" "$RELEASE_DIR"
+        if [[ -n "$sig" ]]; then
+            log "архив выпуска с подписью сохранён для набора шлюза: $RELEASE_DIR"
+        else
+            log "архив выпуска сохранён для набора шлюза без подписи: $RELEASE_DIR"
+        fi
+    else
+        rm -rf "$new"
+        warn "архив выпуска не сохранён в $RELEASE_DIR — набор шлюза соберётся из кода установки"
+    fi
+    return 0
+}

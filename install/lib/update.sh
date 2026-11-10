@@ -1,6 +1,8 @@
 # install/lib/update.sh — часть awg-bot.sh: обновление (`update`, вторая
 # половина `__post_update`), сторож обновления (`__update_guard`), удержание,
 # фиксация и откат набора обновлений (`__update_commit`, `__update_revert`).
+# Снимок данных при переходе через версию совместимости, `rollback` и архив
+# выпуска для набора шлюза — в соседней части rollback.sh.
 #
 # Не запускается сам: awg-bot.sh читает его при разборе
 # (`. "$SELF_DIR/install/lib/update.sh"`), и пути, утилиты (log, warn, die,
@@ -82,7 +84,7 @@ release_key_note() {  # release_key_note РОЛЬ → SIG_KEY (роль ключ
 }
 update_signature_gate() {  # update_signature_gate TGZ UNSIGNED(0|1) — принять архив или отказать (die); зовётся, когда ключи в установленной поставке есть
     local tgz="$1" unsigned="${2:-0}" out rc=0
-    SIG_VER=""; SIG_SHA=""; SIG_KEY=""
+    SIG_VER=""; SIG_SHA=""; SIG_KEY=""; SIG_KEPT=0
     case "$tgz" in /*) ;; *) tgz="$PWD/$tgz" ;; esac      # модуль запускается из каталога установки
     [[ -x "$INSTALL_DIR/venv/bin/python" ]] \
         || die "подпись не проверить: нет окружения Python установленной поставки ($INSTALL_DIR/venv) — код НЕ подменён, сервис не трогали"
@@ -94,6 +96,8 @@ update_signature_gate() {  # update_signature_gate TGZ UNSIGNED(0|1) — при�
         if [[ "$AWG_BOT_SIGNED" =~ ^(main|spare)$ && "${AWG_BOT_VERIFIED_SHA256:-}" == "$SIG_SHA" ]]; then
             release_key_note "$AWG_BOT_SIGNED"
             log "подпись выпуска v$SIG_VER проверена службой хоста: ключ $SIG_KEY"
+            # файл подписи рядом с архивом — тот, что она проверяла; набор шлюза сверит его ещё раз
+            if [[ -f "$tgz.sig" ]]; then SIG_KEPT=1; fi
             return 0
         fi
         warn "отметка службы хоста о подписи — не от этого архива: проверяю подпись здесь"
@@ -104,6 +108,7 @@ update_signature_gate() {  # update_signature_gate TGZ UNSIGNED(0|1) — при�
             SIG_VER="${BASH_REMATCH[1]}"; SIG_SHA="${BASH_REMATCH[2]}"
             release_key_note "${BASH_REMATCH[3]}"
             log "подпись выпуска v$SIG_VER верна: ключ $SIG_KEY"
+            SIG_KEPT=1                     # принятая подпись уедет в $RELEASE_DIR вместе с архивом
             return 0
         fi
         case "$out" in
@@ -144,6 +149,7 @@ cmd_update() {
     # Подпись выпуска — первой, до распаковки: архив, который не принят, не
     # читает даже tar. Ключей в установленной поставке нет (или нет самого
     # модуля проверки) — переходное состояние: проверять нечем, всё как прежде.
+    SIG_KEPT=0
     if [[ -f "$INSTALL_DIR/awgbot/core/keys/main.pub" && -f "$INSTALL_DIR/awgbot/core/verify.py" ]]; then
         update_signature_gate "$tgz" "$unsigned"
     else
@@ -165,13 +171,18 @@ cmd_update() {
     [[ -n "$main" ]] || { rm -rf "$tmp"; die "в архиве нет awgbot/ — не та поставка?"; }
     local src; src="$(dirname "$(dirname "$main")")"
     chown -R root:root "$src"
-    # Версия совместимости — граница, ниже которой этот код не возвращается:
-    # копии ниже неё не применяются, а откат — только чистой установкой.
+    # Версия совместимости — граница, ниже которой этот код архивом не
+    # возвращается: копии ниже неё не применяются, а данные, которые он уже
+    # переписал, прежняя версия не прочтёт. Назад — только вместе с данными на
+    # момент обновления: `awg-bot rollback` по снимку (install/lib/rollback.sh).
     local floor newver
     floor="$(compat_floor)"; newver="$(tree_version "$src")"
     if [[ -n "$floor" && -n "$newver" ]] && version_lt "$newver" "$floor"; then
         rm -rf "$tmp"
-        die "откат ниже $floor невозможен — только чистая установка"
+        if [[ -f "${PREV_DATA:-}/meta" ]]; then
+            die "откат ниже $floor невозможен: путь назад — awg-bot rollback (снимок данных v$(prev_data_get PREV) от $(prev_data_when "$(prev_data_get AT)"))"
+        fi
+        die "откат ниже $floor невозможен: путь назад — awg-bot rollback, а снимка данных прежней версии здесь нет — остаётся чистая установка"
     fi
     # Минимум обновления новой поставки (UPDATE_FROM там же): установка ниже
     # сначала идёт на него — шагов перехода с версий ниже в поставке нет, и
@@ -185,8 +196,12 @@ cmd_update() {
         local repo; repo="$(yaml_get "$CONF_DIR/updates.yaml" repo)"
         [[ -n "$repo" ]] || repo="$(yaml_get "$INSTALL_DIR/conf/updates.yaml" repo)"
         [[ -n "$repo" ]] || repo="justSunny12/awg-bot"
-        die "обновиться с v$have сразу до v$newver нельзя — сначала обнови до v$from:
-curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz https://github.com/${repo// /}/releases/download/v$from/awg-bot.tgz && sudo awg-bot update /tmp/awg-bot.tgz"
+        # Подпись выпуска — рядом с архивом: установка с ключами подписи без неё
+        # откажет. У выпуска без подписи файла нет — тогда прежний
+        # /tmp/awg-bot.tgz.sig прочь, чтобы он не лёг рядом с чужим архивом.
+        local rel="https://github.com/${repo// /}/releases/download/v$from"
+        die "обновиться с v$have сразу до v$newver нельзя — сначала обнови до v$from, архивом с подписью awg-bot.tgz.sig рядом:
+curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz $rel/awg-bot.tgz && { curl -4 -fsL --connect-timeout 5 --retry 3 --max-time 10 -o /tmp/awg-bot.tgz.sig $rel/awg-bot.tgz.sig || rm -f /tmp/awg-bot.tgz.sig; } && sudo awg-bot update /tmp/awg-bot.tgz"
     fi
     note_installed_digest "$tgz" "$newver"     # архив из выпуска — бэкапы будут знать выпуск
     if declare -F reserve_busy_guard >/dev/null 2>&1; then reserve_busy_guard "обновление"; fi
@@ -237,6 +252,7 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     rm -rf "$UPDATE_PREV"; mkdir -p "$UPDATE_PREV"
     trap update_rescue EXIT
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code \
+        ! -name .prev-data ! -name .release \
         -exec mv -t "$UPDATE_PREV" {} + \
         || die "прежний код не отодвинулся — обновление отменено"
     cp -a "$src"/. "$INSTALL_DIR"/ || die "новый код не лёг целиком — возвращаю прежний"
@@ -251,6 +267,9 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     # вернёт и его, и окружение (post_update_rescue)
     rm -rf "$tmp"
     export AWG_UPDATE_PREV="$UPDATE_PREV"
+    # архив и принятая подпись — второй половине: она сохранит пару для набора шлюза
+    case "$tgz" in /*) ;; *) tgz="$PWD/$tgz" ;; esac
+    export AWG_UPDATE_TGZ="$tgz" AWG_UPDATE_SIG="${SIG_KEPT:-0}"
 
     # Дальше — руками НОВОГО скрипта, а не этого.
     #
@@ -408,9 +427,15 @@ restore_prev_code() {  # restore_prev_code DIR — прежний код из DI
         _kernel=1
     fi
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code \
+        ! -name .prev-data ! -name .release \
         -exec rm -rf {} + 2>/dev/null || true
     ( shopt -s dotglob; mv "$prev"/* "$INSTALL_DIR"/ 2>/dev/null ) || true
     rm -rf "$prev"
+    # сохранённый архив выпуска — версии, которую только что сняли: набору шлюза он не годится
+    if [[ -f "$INSTALL_DIR/.release/version" \
+          && "$(head -n1 "$INSTALL_DIR/.release/version" 2>/dev/null)" != "$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$INSTALL_DIR/awgbot/__version__.py" 2>/dev/null | head -n1)" ]]; then
+        rm -rf "$INSTALL_DIR/.release"
+    fi
     [[ "$_kernel" -eq 1 ]] && warn "ядро AmneziaWG и утилиты awg не откатываются — остаются версии новой поставки"
     # Вернулась версия без core — то, что core держал в ядре, ей незнакомо
     [[ -f "$INSTALL_DIR/$CORE_MARK" ]] || core_state_to_legacy
@@ -459,7 +484,7 @@ post_update_rescue() {  # ловушка второй половины обно�
     # на диске и ОСТАНОВЛЕННЫЙ сервис, причём молча: апдейтер запущен из
     # systemd-run с выводом в /dev/null. Поэтому: поднять сервис на том, что
     # есть, и сказать админу в чат.
-    local rc=$? back=0
+    local rc=$? back=0 data=0
     [[ "$rc" -eq 0 ]] && return 0
     # Сбой мог случиться и после запуска сервиса (последние шаги второй половины): код под
     # работающими ботом и core не меняют — и состояние core не возвращают в прежний вид, пока
@@ -473,11 +498,22 @@ post_update_rescue() {  # ловушка второй половины обно�
     else
         warn "обновление прервалось (код $rc) — поднимаю сервис на прежнем состоянии"
     fi
+    # Переход через версию совместимости: этот прогон снял снимок, а шаги после
+    # него могли переписать юниты, досеять настройки и (после запуска) базу —
+    # прежнему коду возвращается всё, что было на момент снимка
+    if [[ "$back" -eq 1 && "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then
+        if prev_data_restore; then
+            data=1; rm -rf "$PREV_DATA"
+        else
+            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
+        fi
+    fi
     update_guard_disarm                    # сторож этого прогона, если успел встать: откат уже здесь
     rm -f "$DATA_DIR/update-running"
     systemctl start "$SERVICE" 2>/dev/null || true
     local what='Код уже подменён, но довести установку не удалось. Сервис поднят на том, что есть.'
     [[ "$back" -eq 1 ]] && what='Довести установку не удалось — вернул прежнюю версию: и код, и окружение. Сервис поднят.'
+    [[ "$data" -eq 1 ]] && what='Довести установку не удалось — вернул прежнюю версию: код, окружение, юниты и данные на момент обновления. Сервис поднят.'
     ( cd "$INSTALL_DIR" 2>/dev/null \
         && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" AWG_WHAT="$what" \
         && ./venv/bin/python -c "
@@ -490,7 +526,15 @@ tgsend.send('⚠️ <b>Обновление прервалось.</b>\n\n' + os.
 }
 update_done() {  # обновление доведено: прежние код и окружение больше не нужны
     rm -f "$DATA_DIR/update-running"       # апдейтер отработал — pid в файле больше ничего не значит
-    [[ -n "${AWG_UPDATE_PREV:-}" ]] && rm -rf "$AWG_UPDATE_PREV"
+    # Переход через версию совместимости со снимком данных: прежний код не
+    # снимается, а уходит в снимок вместе со своим окружением — с этого момента
+    # идёт срок хранения, назад — `awg-bot rollback`
+    if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] && declare -F prev_data_seal >/dev/null 2>&1 \
+       && ! prev_data_sealed && prev_data_for "$(tree_version "$AWG_UPDATE_PREV")"; then
+        prev_data_seal "$AWG_UPDATE_PREV" "$(cat "$INSTALL_DIR/.venvs/.prev" 2>/dev/null || true)"
+    elif [[ -n "${AWG_UPDATE_PREV:-}" ]]; then
+        rm -rf "$AWG_UPDATE_PREV"
+    fi
     venv_prune
 }
 
@@ -503,8 +547,9 @@ update_done() {  # обновление доведено: прежние код 
 # Отметка этой версии — фиксация (update_done, prune ядра); нет — откат в той
 # же установке: прежние код и окружение на место, перезапуск, метка отката
 # для прежнего процесса. Переход через COMPAT_FLOOR (прежняя версия ниже
-# версии совместимости нового кода) сторожем не прикрывается: откат ниже неё
-# запрещён тем же правилом, что `awg-bot update`.
+# версии совместимости нового кода) сторож прикрывает только со снимком данных
+# прежней версии (install/lib/rollback.sh): откат возвращает и данные с юнитами
+# из снимка; снимка нет — сторожа нет, прежнее снимается сразу после старта.
 UPDATE_GUARD="$DATA_DIR/update-guard"            # сторож взведён: VERSION= и PREV= (пишет post_update)
 UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет бот)
 UPDATE_ROLLED="$DATA_DIR/update-rolled-back"     # метка отката (JSON) — прочтёт прежний процесс
@@ -523,6 +568,15 @@ update_lock() {  # update_lock -n | -w СЕК — замок установки 
         flock "$@" 9 || return 1
     fi
     printf '%s\n' "$$" > "$DATA_DIR/update-running" 2>/dev/null || true
+    UPDATE_LOCK_MINE=1
+    return 0
+}
+UPDATE_LOCK_MINE=0                               # замок взят этим процессом: pid в update-running — его
+update_mark_clear() {  # отметку работающего установщика снимает только тот, кто её поставил
+    # Служебная команда, которая замка не брала (__update_revert --check, сторож
+    # без состояния, --start при занятом замке), чужую отметку не трогает: по
+    # ней бот видит, что установщик ещё жив.
+    if [[ "${UPDATE_LOCK_MINE:-0}" == "1" ]]; then rm -f "$DATA_DIR/update-running"; fi
     return 0
 }
 
@@ -534,7 +588,10 @@ update_guard_due() {  # 0 — обновление прикрыть сторож
     local prev floor
     prev="$(tree_version "$AWG_UPDATE_PREV")"; floor="$(compat_floor)"
     [[ -n "$prev" && -n "$floor" ]] || return 1
-    version_lt "$prev" "$floor" && return 1      # переход через COMPAT_FLOOR: назад дороги нет
+    if version_lt "$prev" "$floor"; then
+        # переход через COMPAT_FLOOR: назад — только вместе с данными из снимка
+        prev_data_for "$prev" || return 1
+    fi
     return 0
 }
 
@@ -577,9 +634,25 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     # работать: тогда код сменится и под ним — его останавливаем (это другой
     # юнит, ждать себя не придётся) и после отката поднимаем заново, если в
     # прежнем коде core есть.
-    local ver="$1" prev="$2" how="${3:-}" core_was=0
+    local ver="$1" prev="$2" how="${3:-}" core_was=0 with_data=0 was
     if [[ ! -d "$AWG_UPDATE_PREV" ]]; then
         warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут, но прежнего кода нет — откатывать некуда"
+        rm -f "$UPDATE_GUARD"
+        return 1
+    fi
+    # Переход через версию совместимости: прежний код без данных на момент
+    # обновления не возвращается — новый уже мог переписать базу и настройки.
+    # Снимок проверяется ДО остановки сервиса: не сошёлся — новая версия остаётся.
+    was="$(tree_version "$AWG_UPDATE_PREV")"
+    if prev_data_for "$was" && ! prev_data_sealed; then
+        with_data=1
+        if ! prev_data_verify; then
+            warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут, но снимок данных v$was повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"
+            rm -f "$UPDATE_GUARD"
+            return 1
+        fi
+    elif version_lt "$was" "$(compat_floor)"; then
+        warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут, но снимка данных v$was нет — откат ниже версии совместимости невозможен, новая версия оставлена"
         rm -f "$UPDATE_GUARD"
         return 1
     fi
@@ -601,6 +674,14 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     # удаления окружения дело может не дойти, а прежнему процессу она нужна
     ( umask 077; printf '{"version": %s, "prev": %s, "at": %s}\n' "$(json_str "$ver")" "$(json_str "$prev")" \
         "$(json_str "$(date -Iseconds)")" > "$UPDATE_ROLLED" ) || true
+    if [[ "$with_data" -eq 1 ]]; then
+        if prev_data_restore; then
+            log "данные и юниты v$was возвращены из снимка"
+            rm -rf "$PREV_DATA"
+        else
+            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
+        fi
+    fi
     rm -f "$UPDATE_GUARD" "$UPDATE_OK"
     # окружение новой версии — прочь; из ExecStartPre — потом (следующая уборка)
     if [[ "$how" == "nostart" ]]; then core_back "$core_was"; return 0; fi
@@ -684,7 +765,7 @@ hold_id() {  # id шага набора из AWG_UPDATE_HOLD; не шаг наб
     printf '%s' "$id"
 }
 
-update_hold_drop() {  # удержание набора прочь (ручной update, wipe, переход через COMPAT_FLOOR, другой ход)
+update_hold_drop() {  # удержание набора прочь (ручной update, wipe, переход через COMPAT_FLOOR — прежнее удержание, другой ход)
     [[ -f "$UPDATE_HOLD_FILE" || -d "$UPDATE_HOLD_CODE" ]] || return 0
     log "удержание прежней версии v$(hold_get PREV) снято"
     rm -rf "$UPDATE_HOLD_CODE"
@@ -724,18 +805,26 @@ cmd_update_commit() {  # __update_commit — набор зафиксирован
     [[ -f "$UPDATE_HOLD_FILE" ]] || return 0
     update_lock -w 120 || { warn "замок установки занят — фиксация набора не выполнена"; return 1; }
     [[ -f "$UPDATE_HOLD_FILE" ]] || return 0
-    log "набор зафиксирован — прежняя версия v$(hold_get PREV) больше не нужна"
-    rm -rf "$UPDATE_HOLD_CODE"
+    if [[ -d "$UPDATE_HOLD_CODE" ]] && ! prev_data_sealed && prev_data_for "$(hold_get PREV)"; then
+        # удержанное — версия до перехода через версию совместимости: код и
+        # окружение уходят в снимок данных, назад — `awg-bot rollback`
+        log "набор зафиксирован — прежняя версия v$(hold_get PREV) остаётся в снимке данных"
+        prev_data_seal "$UPDATE_HOLD_CODE" "$(hold_get ENV)"
+    else
+        log "набор зафиксирован — прежняя версия v$(hold_get PREV) больше не нужна"
+        rm -rf "$UPDATE_HOLD_CODE"
+    fi
     rm -f "$UPDATE_HOLD_FILE"
     prune_old_kernel_builds
     venv_prune
 }
 
-REV_SRC=""; REV_ENV=""; REV_PREV=""
-revert_source() {  # источник отката набора → REV_*; нет (или он ниже версии совместимости) — 1
+REV_SRC=""; REV_ENV=""; REV_PREV=""; REV_DATA=0
+revert_source() {  # источник отката набора → REV_*; нет (или он ниже версии совместимости без снимка данных) — 1
     # Удержанное шагом набора (.hold-code) или прежнее ещё не подтверждённого
-    # шага (.prev-code под сторожем). Ниже COMPAT_FLOOR назад нельзя — как у update.
-    REV_SRC=""; REV_ENV=""; REV_PREV=""
+    # шага (.prev-code под сторожем). Ниже COMPAT_FLOOR назад — только со
+    # снимком данных этой версии (REV_DATA=1: откат вернёт и данные с юнитами).
+    REV_SRC=""; REV_ENV=""; REV_PREV=""; REV_DATA=0
     if [[ -f "$UPDATE_HOLD_FILE" && -d "$UPDATE_HOLD_CODE" ]]; then
         REV_SRC="$UPDATE_HOLD_CODE"; REV_ENV="$(hold_get ENV)"; REV_PREV="$(hold_get PREV)"
     elif [[ -f "$UPDATE_GUARD" && -d "$INSTALL_DIR/.prev-code" ]]; then
@@ -745,7 +834,9 @@ revert_source() {  # источник отката набора → REV_*; не�
     [[ -n "$REV_SRC" ]] || return 1
     local ver floor
     ver="$(tree_version "$REV_SRC")"; floor="$(compat_floor)"
-    if [[ -n "$ver" && -n "$floor" ]] && version_lt "$ver" "$floor"; then
+    if prev_data_for "$ver" && ! prev_data_sealed; then
+        REV_DATA=1
+    elif [[ -n "$ver" && -n "$floor" ]] && version_lt "$ver" "$floor"; then
         REV_SRC=""
         return 1
     fi
@@ -772,7 +863,13 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
         systemctl start "$SERVICE" 2>/dev/null || true
         return 2
     fi
-    local src="$REV_SRC" env="$REV_ENV" prev="$REV_PREV"
+    local src="$REV_SRC" env="$REV_ENV" prev="$REV_PREV" data="$REV_DATA"
+    # снимок данных проверяется до подмены кода: прежний код без своих данных не возвращается
+    if [[ "$data" -eq 1 ]] && ! prev_data_verify; then
+        warn "снимок данных v${prev:-?} повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат набора не выполнен"
+        systemctl start "$SERVICE" 2>/dev/null || true
+        return 1
+    fi
     warn "откат набора — возвращаю v${prev:-?}"
     if ! restore_prev_code "$src"; then
         systemctl start "$SERVICE" 2>/dev/null || true
@@ -781,6 +878,14 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     rm -rf "$INSTALL_DIR/.prev-code" "$UPDATE_HOLD_CODE"     # источник перенесён — второй (если был) прочь
     [[ -n "$env" ]] && printf '%s\n' "$env" > "$INSTALL_DIR/.venvs/.prev"
     venv_rollback
+    if [[ "$data" -eq 1 ]]; then
+        if prev_data_restore; then
+            log "данные и юниты v${prev:-?} возвращены из снимка"
+            rm -rf "$PREV_DATA"
+        else
+            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
+        fi
+    fi
     rm -f "$UPDATE_HOLD_FILE"
     venv_prune
     rm -f "$UPDATE_GUARD" "$UPDATE_OK"
@@ -813,10 +918,18 @@ cmd_post_update() {
     trap post_update_rescue EXIT
     local wipe="${1:-0}"
     export AWG_IN_UPDATE=1                 # build_venv держит прежнее окружение до конца
+    # Снимок данных — первым делом: до него на хосте менялись только код и
+    # (позже) ссылка venv, и ловушка возвращает их без потерь. Всё ниже
+    # (юниты, досев настроек, запуск с переписью базы) прежняя версия сама
+    # назад не прочтёт — поэтому отказ снимка (нет места, копирование) отменяет
+    # обновление здесь. Прежний снимок следующее обновление снимает.
+    prev_data_begin "$wipe"
     update_env_steps
 
     # удержание прошлого хода набора: ручной update, wipe и переход через
-    # версию совместимости его снимают (откатываться туда больше нельзя или незачем)
+    # версию совместимости его снимают (откатываться туда больше нельзя или
+    # незачем); после перехода удержание складывается заново — из версии перед
+    # ним, и держится вместе со снимком её данных
     if [[ "$(hold_id)" == "0" || "$wipe" -eq 1 ]] || update_crosses_floor; then
         update_hold_drop
     fi
@@ -858,11 +971,15 @@ cmd_post_update() {
         # прежние код, окружение и сборка ядра ждут отметку жизни нового процесса
         ok "прежняя версия хранится, пока новая не выйдет на связь: сторож посмотрит через $UPDATE_GUARD_MIN минут"
     else
-        # без сторожа (переход через версию совместимости) назад дороги нет:
-        # новый код мог уже тронуть базу
+        # без сторожа прежнее не ждёт: снимается сразу; при переходе через версию
+        # совместимости оно уходит в снимок данных (update_done) — назад тогда
+        # только `awg-bot rollback`
         update_done
     fi
     trap - EXIT
+    # архив выпуска и подпись — для набора шлюза; после снятия ловушки: отказ
+    # сохранить пару — не повод откатывать состоявшееся обновление
+    release_keep || true
     ok "Обновление завершено."
     # временный каталог с архивом от установщика — только из /tmp, чужое не трогаем
     case "${AWG_UPDATE_CLEANUP:-}" in /tmp/*) rm -rf "$AWG_UPDATE_CLEANUP" ;; esac

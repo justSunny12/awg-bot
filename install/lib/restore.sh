@@ -436,6 +436,7 @@ restore_code_swap() {  # restore_code_swap SRC — код выпуска бэк�
     fi
     export RESTORE_VENV
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code \
+        ! -name .prev-data ! -name .release \
         -exec mv -t "$prev" {} + || restore_die "прежний код не отодвинулся"
     cp -a "$1"/. "$INSTALL_DIR"/ || restore_die "код выпуска v$RESTORE_TO не лёг целиком"
     chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true

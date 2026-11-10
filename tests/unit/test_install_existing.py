@@ -331,9 +331,10 @@ def test_an_install_below_the_update_from_of_the_delivery_is_refused_in_the_menu
     before = host.snapshot()
     r = host.run(["1"], **kw)
     assert r.returncode != 0, r.stderr
-    assert ("1) Обновиться с v3.4.1 сразу до v4.1.0 нельзя — сначала обнови до v4.0.0 (curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz "
+    assert ("1) Обновиться с v3.4.1 сразу до v4.1.0 нельзя — сначала обнови до v4.0.0, архивом с подписью awg-bot.tgz.sig рядом (curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz "
             "https://github.com/") in r.stderr, r.stderr
-    assert "/releases/download/v4.0.0/awg-bot.tgz && sudo awg-bot update /tmp/awg-bot.tgz)" in r.stderr, r.stderr
+    assert "/releases/download/v4.0.0/awg-bot.tgz && { curl -4 -fsL --connect-timeout 5 --retry 3 --max-time 10 -o /tmp/awg-bot.tgz.sig https://github.com/" in r.stderr, r.stderr
+    assert "/releases/download/v4.0.0/awg-bot.tgz.sig || rm -f /tmp/awg-bot.tgz.sig; } && sudo awg-bot update /tmp/awg-bot.tgz)" in r.stderr, r.stderr
     assert "[install:ОШИБКА] обновиться с v3.4.1 сразу до v4.1.0 нельзя" in r.stderr
     assert host.updates() == [] and host.snapshot() == before
     assert "CONTINUE_FRESH_INSTALL" not in r.stdout
@@ -666,7 +667,8 @@ class _PostUpdate:
             "require_root", "post_update_rescue", "ensure_python", "ensure_ping", "build_venv",
             "install_unit", "ensure_host_autostart", "ensure_awg_module_loaded",
             "ensure_awg_generation", "adopt_resolver", "seed_conf", "validate_config",
-            "prune_old_kernel_builds", "update_done", "sleep"))
+            "prune_old_kernel_builds", "update_done", "sleep",
+            "prev_data_begin", "release_keep"))            # снимок данных и пара выпуска — test_update_prev_data.py
         prog = (
             "set -euo pipefail\n"
             f'SELF_PATH="{self.self_path}"; SERVICE=awg-bot\n'

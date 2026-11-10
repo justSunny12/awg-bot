@@ -18,8 +18,9 @@
 #      не нужно». Зовёт `awg-bot update <архив>` с AWG_UPDATE_KEEP=1 (вопроса
 #      об удалении данных нет). Установка ниже минимума обновления поставки
 #      (UPDATE_FROM в awgbot/core/compat.py — src_update_from/update_from_why)
-#      видит «Обновиться с … сразу до … нельзя — сначала обнови до …» с командой
-#      (скачать поставку минимума и `awg-bot update` ею), выбор пункта — отказ
+#      видит «Обновиться с … сразу до … нельзя — сначала обнови до …, архивом с
+#      подписью awg-bot.tgz.sig рядом» с командой (скачать поставку минимума и её
+#      подпись, затем `awg-bot update` ею), выбор пункта — отказ
 #      той же причиной и командой; шлюз с командой подключения (--join) меню не
 #      видит — см. «ШЛЮЗ ОДНОЙ КОМАНДОЙ» ниже;
 #   2) удалить прошлую установку вместе с данными и настройками, затем чистая
@@ -406,11 +407,14 @@ src_update_from() {
 update_from_why() {   # update_from_why HAVE NEW — причина отказа, если установка HAVE ниже минимума поставки NEW; иначе пусто
     local from; from="$(src_update_from)"
     if [[ -n "$1" && -n "$from" ]] && ver_lt "$1" "$from"; then
-        printf 'с v%s сразу до v%s нельзя — сначала обнови до v%s' "$1" "$2" "$from"
+        printf 'с v%s сразу до v%s нельзя — сначала обнови до v%s, архивом с подписью awg-bot.tgz.sig рядом' "$1" "$2" "$from"
     fi
 }
-update_from_cmd() {   # update_from_cmd — команда человеку: скачать поставку выпуска-минимума и обновиться ею
-    printf 'curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz https://github.com/%s/releases/download/v%s/awg-bot.tgz && sudo awg-bot update /tmp/awg-bot.tgz' "${REPO:-${AWG_BOT_REPO:-justSunny12/awg-bot}}" "$(src_update_from)"
+update_from_cmd() {   # update_from_cmd — команда человеку: скачать поставку выпуска-минимума с подписью и обновиться ею
+    # Подпись — рядом с архивом: установка с ключами подписи без неё откажет. У выпуска без
+    # подписи файла нет — тогда прежний /tmp/awg-bot.tgz.sig прочь, чтобы он не лёг рядом с чужим архивом.
+    local rel; rel="https://github.com/${REPO:-${AWG_BOT_REPO:-justSunny12/awg-bot}}/releases/download/v$(src_update_from)"
+    printf 'curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o /tmp/awg-bot.tgz %s/awg-bot.tgz && { curl -4 -fsL --connect-timeout 5 --retry 3 --max-time 10 -o /tmp/awg-bot.tgz.sig %s/awg-bot.tgz.sig || rm -f /tmp/awg-bot.tgz.sig; } && sudo awg-bot update /tmp/awg-bot.tgz' "$rel" "$rel"
 }
 tgz_out_of_src() {   # архив из временного каталога поставки — в свой каталог (тот сейчас уберут); подпись выпуска, если есть, — рядом
     local sig="$TGZ.sig"

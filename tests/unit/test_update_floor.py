@@ -1,7 +1,7 @@
 """
 `awg-bot update`, версия совместимости и минимум обновления: поставка ниже
 COMPAT_FLOOR установленного кода — отказ до остановки сервиса («откат ниже
-3.4.0 невозможен — только чистая установка»); установка ниже UPDATE_FROM новой
+3.4.0 невозможен: путь назад — awg-bot rollback…»); установка ниже UPDATE_FROM новой
 поставки — отказ там же («обновиться с v3.4.1 сразу до v4.1.0 нельзя — сначала обнови до
 v4.0.0»): шагов перехода с версий ниже минимума в поставке нет, и прыжок
 оставил бы хост на conf и обвязке прежней раскладки без единой ошибки; выше
@@ -76,7 +76,8 @@ def _run(tmp_path, version: str, *, installed: str = "", update_from: str = "", 
 
 def test_an_archive_below_the_floor_is_refused_before_the_service_stops(tmp_path):
     r, calls = _run(tmp_path, "3.3.1")
-    assert r.returncode == 1 and "откат ниже 3.4.0 невозможен — только чистая установка" in r.stderr, r.stderr
+    assert r.returncode == 1 and ("откат ниже 3.4.0 невозможен: путь назад — awg-bot rollback, а снимка данных прежней версии здесь нет "
+                                  "— остаётся чистая установка") in r.stderr, r.stderr
     assert calls == [], "сервис тронут до отказа"
 
 
@@ -98,8 +99,11 @@ def test_an_install_below_the_update_from_of_the_delivery_is_refused_before_the_
     какой выпуск нужен сначала, и сервис не тронут — прежний код работает."""
     r, calls = _run(tmp_path, "4.1.0", installed="3.4.1", update_from="4.0.0")
     assert r.returncode == 1, r.stderr
-    assert "обновиться с v3.4.1 сразу до v4.1.0 нельзя — сначала обнови до v4.0.0:" in r.stderr, r.stderr
-    assert "/releases/download/v4.0.0/awg-bot.tgz && sudo awg-bot update /tmp/awg-bot.tgz" in r.stderr, r.stderr
+    assert "обновиться с v3.4.1 сразу до v4.1.0 нельзя — сначала обнови до v4.0.0, архивом с подписью awg-bot.tgz.sig рядом:" in r.stderr, r.stderr
+    # подпись выпуска — рядом с архивом (установка с ключами без неё откажет); у выпуска без подписи
+    # прежний файл подписи убирается, а не ложится рядом с чужим архивом
+    assert "/releases/download/v4.0.0/awg-bot.tgz && { curl -4 -fsL --connect-timeout 5 --retry 3 --max-time 10 -o /tmp/awg-bot.tgz.sig https://github.com/" in r.stderr, r.stderr
+    assert r.stderr.rstrip().endswith("/releases/download/v4.0.0/awg-bot.tgz.sig || rm -f /tmp/awg-bot.tgz.sig; } && sudo awg-bot update /tmp/awg-bot.tgz"), r.stderr
     assert calls == [], "сервис тронут до отказа"
 
 

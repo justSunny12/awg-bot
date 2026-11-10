@@ -499,7 +499,7 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     # post_update_rescue — ловушка второй половины обновления: сбой мог случиться уже после запуска
     # сервиса, а прежний код возвращается и под core
     assert callers == {"cmd_update", "update_guard_rollback", "cmd_update_revert", "cmd_restore",
-                       "post_update_rescue"}, callers
+                       "post_update_rescue", "cmd_rollback"}, callers
 
 
 # ── core_stop в путях смены кода ─────────────────────────────────────────────

@@ -228,7 +228,7 @@ def test_a_manual_update_drops_a_fleet_hold(box):
 def test_an_archive_below_the_compat_floor_is_refused_before_any_question(box):
     r = box.run("update", str(box.tgz("3.3.1", "older")), keep=False)
     assert r.returncode != 0
-    assert "откат ниже 3.4.0 невозможен — только чистая установка" in r.stdout + r.stderr
+    assert "откат ниже 3.4.0 невозможен: путь назад — awg-bot rollback" in r.stdout + r.stderr
     log = box.log()
     assert not [c for c in log if c.startswith("ASKED")], f"вопрос задан до отказа: {log}"
     assert "systemctl stop awg-bot" not in log and box.whose() == "old"

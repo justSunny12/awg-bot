@@ -37,7 +37,7 @@ def _tree(tmp_path: Path) -> tuple[Path, Path]:
     (root / "awg-bot.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     (root / "install" / "routing-gw-setup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     (root / "install" / "lib").mkdir()
-    for part in ("update.sh", "restore.sh"):               # части awg-bot.sh — без них он не разберётся
+    for part in ("update.sh", "rollback.sh", "restore.sh"):               # части awg-bot.sh — без них он не разберётся
         (root / "install" / "lib" / part).write_text("# part\n", encoding="utf-8")
     (root / "install" / "awg-bot-install.sh").write_text(
         '#!/usr/bin/env bash\nprintf "%s\\n" "$@" "TOK=${AWG_JOIN_TOKEN-}" > "$KIT_ARGS"\n', encoding="utf-8")
@@ -184,7 +184,7 @@ def test_dist_archive_matches_release_layout():
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
         names = tar.getnames()
     for must in ("./awgbot/__main__.py", "./awg-bot.sh", "./install/awg-bot-install.sh",
-                 "./install/lib/update.sh", "./install/lib/restore.sh",
+                 "./install/lib/update.sh", "./install/lib/rollback.sh", "./install/lib/restore.sh",
                  "./install/routing-gw-setup.sh", "./install/routing-link-setup.sh",
                  "./install/awg.lock", "./requirements.txt", "./conf/app.yaml"):
         assert must in names, must
@@ -351,3 +351,69 @@ def test_the_kit_refuses_a_release_archive_of_another_version(tmp_path, monkeypa
 def test_the_verb_passes_the_release_archive_to_the_tool():
     assert 'bot_tool tools.gwkit --stdout "$2"' in flat()
     assert gwkit.main(["--stdout", "a", "b"]) == 2
+
+
+# ── пара, сохранённая обновлением (<каталог установки>/.release) ─────────────
+
+def _saved(root, release, *, sig: bool = True):
+    """Архив выпуска и подпись — туда, куда их кладёт вторая половина `awg-bot update`."""
+    import shutil
+    folder = root / ".release"
+    folder.mkdir()
+    shutil.copy(release, folder / "awg-bot.tgz")
+    if sig:
+        shutil.copy(release.with_name("awg-bot.tgz.sig"), folder / "awg-bot.tgz.sig")
+    return folder
+
+
+def test_without_an_argument_the_kit_takes_the_pair_the_update_saved(tmp_path, monkeypatch):
+    """Сервер ставился подписанным архивом — кит без аргумента везёт его и
+    подпись как есть: агент шлюза с ключами обновится им."""
+    root, cache, release = _signed_release(tmp_path, monkeypatch)
+    _saved(root, release)
+    kit = gwkit.build(root, cache)
+    assert f"{gwkit.MARK}awg-bot.tgz.sig\n" in kit.decode("utf-8")
+    r, seen = _run_built(tmp_path, kit, cache)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (seen / "awg-bot.tgz").read_bytes() == release.read_bytes()
+    assert (seen / "awg-bot.tgz.sig").read_bytes() == release.with_name("awg-bot.tgz.sig").read_bytes()
+
+
+def test_an_explicit_archive_wins_over_the_saved_pair(tmp_path, monkeypatch):
+    root, cache, release = _signed_release(tmp_path, monkeypatch)
+    folder = _saved(root, release)
+    (folder / "awg-bot.tgz").write_bytes(b"DUMMY not an archive")
+    kit = gwkit.build(root, cache, release)
+    _r, seen = _run_built(tmp_path, kit, cache)
+    assert (seen / "awg-bot.tgz").read_bytes() == release.read_bytes()
+
+
+@pytest.mark.parametrize("why", ["version", "signature", "garbage"])
+def test_a_saved_pair_that_does_not_fit_falls_back_to_the_code_of_the_install(tmp_path, monkeypatch, capsys, why):
+    """Пара другой версии (откат кода, своя сборка поверх), с подписью, которую
+    шлюз отвергнет, или битая — не отказ кита: код собирается из установки, как
+    прежде, причина — строкой в stderr."""
+    root, cache, release = _signed_release(tmp_path, monkeypatch, version="3.4.1" if why == "version" else "3.4.0")
+    folder = _saved(root, release)
+    if why == "signature":
+        (folder / "awg-bot.tgz.sig").write_bytes(b"DUMMY\n")
+    if why == "garbage":
+        (folder / "awg-bot.tgz").write_bytes(b"DUMMY not an archive")
+    kit = gwkit.build(root, cache)
+    assert f"{gwkit.MARK}awg-bot.tgz.sig\n" not in kit.decode("utf-8")
+    assert "сохранённый архив выпуска не подошёл (" in capsys.readouterr().err
+    r, seen = _run_built(tmp_path, kit, cache)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not list(seen.iterdir()), "архив из установки остался рядом с распакованным"
+
+
+def test_the_saved_pair_and_the_data_snapshot_never_travel_in_the_code(tmp_path, monkeypatch):
+    """Кит из кода установки собирает dist по перечню поставки: ни пара выпуска,
+    ни снимок данных прежней версии (в нём секреты) в архив не попадают."""
+    root, cache, release = _signed_release(tmp_path, monkeypatch, version="3.4.1")
+    _saved(root, release)
+    (root / ".prev-data" / "etc").mkdir(parents=True)
+    (root / ".prev-data" / "etc" / "env").write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")
+    with tarfile.open(fileobj=io.BytesIO(dist.archive(root)), mode="r:gz") as tar:
+        names = tar.getnames()
+    assert not [n for n in names if ".release" in n or ".prev-data" in n], names

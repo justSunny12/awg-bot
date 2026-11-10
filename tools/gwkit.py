@@ -6,6 +6,11 @@ tools/gwkit.py — `awg-bot gw-kit --stdout` на сервере AWG: поста
     python -m tools.gwkit --stdout                    кит одним sh-файлом — в stdout
     python -m tools.gwkit --stdout <awg-bot.tgz>      то же, но код — архив выпуска с его подписью
 
+Без аргумента код — архив выпуска, которым ставилась эта версия сервера, если
+обновление его сохранило (`<каталог установки>/.release/awg-bot.tgz` и
+`awg-bot.tgz.sig` рядом); пары нет или она не подошла (другая версия, подпись
+не принята ключами установки) — код собирается из установки.
+
 Внутри — код агента той же версии, что у сервера (util/dist: тот же состав,
 что у выпуска), и исходники AmneziaWG из кэша сервера
 (/var/lib/awg-bot/awg-src, их туда кладёт awg-kernel-install.sh) — ровно те,
@@ -40,7 +45,8 @@ tools/gwkit.py — `awg-bot gw-kit --stdout` на сервере AWG: поста
 стоящего агента. Здесь подпись сверяется заранее ключами этой установки (если
 они в ней есть): кит с подписью, которую шлюз отвергнет, не собирается.
 `--skip-verify`, с которым кит зовёт установщик, снимает только сверку sha256 с
-GitHub, не подпись.
+GitHub, не подпись. Сохранённая обновлением пара (`.release`) идёт тем же путём
+и с теми же сверками, только её отказ — не отказ кита: код берётся из установки.
 """
 from __future__ import annotations
 
@@ -51,6 +57,7 @@ import sys
 from pathlib import Path
 
 SRC_CACHE = Path("/var/lib/awg-bot/awg-src")
+SAVED_RELEASE = Path(".release") / "awg-bot.tgz"       # относительно каталога установки; кладёт `awg-bot update`
 MARK = "#__AWG_KIT_FILE__ "
 END = "#__AWG_KIT_END__"
 
@@ -179,9 +186,25 @@ def release_code(release: Path, root: Path, ver: str) -> tuple[bytes, bytes]:
     return code, sig
 
 
+def saved_release(root: Path, ver: str) -> tuple[bytes, bytes] | None:
+    """(архив, подпись или b"") из пары, сохранённой обновлением, — если она есть
+    и годится: версия архива — версия установки, подпись принята её ключами.
+    Не годится — None со строкой причины в stderr: кит соберётся из кода."""
+    path = root / SAVED_RELEASE
+    if not path.is_file():
+        return None
+    try:
+        return release_code(path, root, ver)
+    except KitError as e:
+        print(f"[awg-bot] сохранённый архив выпуска не подошёл ({e}) — код поставки собирается из установки",
+              file=sys.stderr)
+        return None
+
+
 def build(root: Path | None = None, cache: Path = SRC_CACHE, release: Path | None = None) -> bytes:
     """Кит одним sh-файлом. `release` — архив выпуска вместо кода из установки
-    (с подписью `<архив>.sig`, если она рядом)."""
+    (с подписью `<архив>.sig`, если она рядом); без него — пара, сохранённая
+    обновлением, если годится (saved_release), иначе код установки."""
     from awgbot.util import dist
     root = (root or dist.install_root()).resolve()
     sources = awg_sources(root, cache)
@@ -193,8 +216,11 @@ def build(root: Path | None = None, cache: Path = SRC_CACHE, release: Path | Non
     except OSError:
         pass
     sig = b""
+    saved = saved_release(root, ver) if release is None else None
     if release is not None:
         code, sig = release_code(release, root, ver)
+    elif saved is not None:
+        code, sig = saved
     else:
         try:
             code = dist.archive(root)
