@@ -413,7 +413,10 @@ def test_the_facade_stops_polling_a_job_that_never_ends(core, monkeypatch):
         go.set()
 
 
-def test_the_facade_names_a_running_job_of_the_same_kind(core):
+def test_the_facade_names_a_running_job_of_the_same_kind(core, monkeypatch):
+    """Задание того же вида шло дольше, чем фасад его ждёт, — «занято» словами вида."""
+    monkeypatch.setattr(facade, "BUSY_WAIT_LISTS_S", 0)
+    monkeypatch.setattr(facade, "BUSY_WAIT_S", 0)
     go = threading.Event()
     for path in LAN_HELPERS:
         core.host.on((path,), lambda argv, stdin: (go.wait(5), Done(0, "", ""))[1])
@@ -429,6 +432,34 @@ def test_the_facade_names_a_running_job_of_the_same_kind(core):
     finally:
         go.set()
     assert all(coreclient.job().wait(s.job, 5).ok for s in held) and len(core.lan.runs) == 4
+
+
+def test_the_facade_waits_for_a_running_job_of_the_same_kind_as_the_helper_used_to(core, monkeypatch):
+    """Прежде помощник ждал соседа на своём замке (до минуты, списки — до двух) и
+    шёл следом; так же и теперь: идёт задание того же вида — фасад пробует снова
+    и применяет своё, когда то кончилось, а не отвечает «занято» сразу."""
+    monkeypatch.setattr(facade, "BUSY_STEP_S", 0.05)
+    go = threading.Event()
+    core.host.on((LAN_DOMAIN,), lambda argv, stdin: (go.wait(5), Done(0, "готово", ""))[1])
+    coreclient.lan().domain_edit("add", ("a.com",), True)
+    threading.Timer(0.3, go.set).start()
+    try:
+        assert gwguard.run_lan_domain("del", ["a.com"]) == (True, "готово")
+        assert core.calls.count("lan.domain_edit") >= 3, core.calls   # своё начало, отказы «занято», удавшееся начало
+    finally:
+        go.set()
+
+
+def test_filling_the_set_does_not_wait_for_another_fill(core):
+    """Пополнение набора идёт до получаса: второе его не ждёт — сразу «занято»."""
+    go = threading.Event()
+    core.host.on((LAN_DOMAIN,), lambda argv, stdin: (go.wait(5), Done(0, "", ""))[1])
+    coreclient.lan().domain_fill(("a.com",))
+    try:
+        assert gwguard.run_lan_domain("fill", ["b.org"]) == (False, "набор уже пополняется — повтори позже")
+        assert core.calls.count("lan.domain_fill") == 2, core.calls
+    finally:
+        go.set()
 
 
 def test_the_facade_returns_the_whole_output_of_a_long_edit(core):

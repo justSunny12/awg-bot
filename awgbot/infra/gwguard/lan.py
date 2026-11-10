@@ -116,6 +116,12 @@ def iface_for_subnet(net: str) -> Optional[tuple[str, str]]:
 
 JOB_POLL_S = 50                  # один опрос задания core (предел `job.wait`)
 JOB_SLACK_S = 60                 # запас к сроку программы у core: запись входного файла, снятие по сроку, шаг опроса
+# Идёт задание того же вида — ждём его, как прежде помощник ждал соседа на своём замке (списки — до
+# двух минут, свои списки и записи — до минуты), и только потом отвечаем «занято»: фиды, пришедшие
+# каналом посреди ручного обновления, и полный список посреди правки из чата применялись сами
+BUSY_WAIT_LISTS_S = 120
+BUSY_WAIT_S = 60
+BUSY_STEP_S = 3.0
 NO_LISTS_SCRIPT = "скрипта списков нет — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
 NO_SCRIPT = "отсутствует скрипт — «🚑 Восстановить»; не поможет — обнови агента шлюза: скрипты приезжают с ним"
 
@@ -125,12 +131,24 @@ def _lan():
     return coreclient.lan()
 
 
+def _start(start: Callable[[], Any], busy_wait: float) -> Any:
+    """Начать задание; идёт такое же (`busy{why: job}`) — пробовать снова, пока не выйдет `busy_wait`."""
+    deadline = time.monotonic() + busy_wait
+    while True:
+        try:
+            return start()
+        except RemoteError as e:
+            if (e.name, e.data.get("why")) != ("busy", "job") or time.monotonic() + BUSY_STEP_S > deadline:
+                raise
+        time.sleep(BUSY_STEP_S)
+
+
 def _job(what: str, start: Callable[[], Any], *, limit: int, missing: str, busy: str, late: str,
-         full: bool = False) -> tuple[bool, str]:
+         full: bool = False, busy_wait: float | None = None) -> tuple[bool, str]:
     """Задание помощника у core: начать (`start`) и дождаться итога опросом
     `job.wait` (факта `job.done` у агента пока нет) — не дольше срока программы
     `limit` с запасом. (ok, вывод). `missing` — помощника нет на диске, `busy` —
-    идёт задание того же вида, `late` — срок вышел (у core или у опроса; задание
+    задание того же вида шло дольше `busy_wait`, `late` — срок вышел (у core или у опроса; задание
     core опросом не снимается). `full` — вывод нужен целиком: у итога задания
     только хвост, длинный дочитывается `lan.output`. Входной файл помощника у
     core не записался — `OSError` с тем же errno: причину человеку называет
@@ -138,7 +156,7 @@ def _job(what: str, start: Callable[[], Any], *, limit: int, missing: str, busy:
     from awgbot.core.job.model import OUT_MAX
     from awgbot.infra import coreclient
     try:
-        started = start()
+        started = _start(start, BUSY_WAIT_S if busy_wait is None else busy_wait)
         deadline = time.monotonic() + limit + JOB_SLACK_S
         while True:
             job = coreclient.job().wait(started.job, JOB_POLL_S)
@@ -181,7 +199,8 @@ def run_lan_lists(timeout: int = LAN_LISTS_TIMEOUT, from_dir: str = "") -> tuple
     if config.GUEST:
         return False, GUEST_REFUSED
     return _tail(_job("списки", lambda: _lan().lists_refresh(bool(from_dir)), limit=LAN_LISTS_TIMEOUT,
-                      missing=NO_LISTS_SCRIPT, busy="обновление списков уже идёт", late="таймаут обновления списков"))
+                      missing=NO_LISTS_SCRIPT, busy="обновление списков уже идёт", late="таймаут обновления списков",
+                      busy_wait=BUSY_WAIT_LISTS_S))
 
 
 def avahi_browse_available() -> bool:
@@ -283,7 +302,8 @@ def run_lan_domain(cmd: str, domains: Sequence[str], timeout: int = LAN_SCRIPT_T
     if cmd == "fill":
         names = tuple(str(d) for d in domains)
         return _job("свои списки", lambda: _lan().domain_fill(names), limit=OWN_FILL_TIMEOUT, missing=NO_SCRIPT,
-                    busy="набор уже пополняется — повтори позже", late=f"скрипт не ответил за {OWN_FILL_TIMEOUT} с", full=True)
+                    busy="набор уже пополняется — повтори позже", late=f"скрипт не ответил за {OWN_FILL_TIMEOUT} с", full=True,
+                    busy_wait=0)
     if cmd not in ("add", "ru", "del"):
         return False, f"свои списки: команды {cmd!r} нет"
     if not os.path.exists(pkg.LAN_DOMAIN_SCRIPT):
