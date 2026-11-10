@@ -27,10 +27,12 @@ def _core(what: str, call: Callable[[], T]) -> T:
     except RemoteError as e:
         why = e.data.get("why")
         if e.name == "busy":
-            raise pkg.GwGuardError(f"обвязка занята другим прогоном ({why or 'script'})") from None
+            raise pkg.GwGuardLater(f"обвязка занята другим прогоном ({why or 'script'})") from None
         text = f"{what}: core отказал ({e.name}{', ' + str(why) if why else ''})"
         if e.data.get("want"):
             text += f" — {e.data.get('want')}"
+        if e.name == "unavailable" and why in ("absent", "connect", "unsent"):
+            raise pkg.GwGuardLater(text) from None   # core не запущен: вызов до него не дошёл
         raise pkg.GwGuardError(text) from None
     except ValueError as e:
         raise pkg.GwGuardError(f"{what}: {e}") from None
@@ -120,6 +122,26 @@ def uplink_finish(uplink_if: str, commit: bool, timeout: int = 0) -> tuple[bool,
         return False, str(e)
 
 
+def uplink_end(uplink_if: str, commit: bool, restore: Mapping[str, str | None] | None = None) -> tuple[str, str]:
+    """Итог транзакции у core с возвратом прежних строк юнита под тем же замком
+    (`restore` — {ключ: значение | None — строки не было}; при commit не нужны).
+    Ответ — (исход, вывод): `ok`; `failed` — скрипт или юнит отказали по существу;
+    `later` — core занят или недоступен, ничего не исполнено: повторить позже."""
+    from awgbot.core.unit.model import UnitEnvLine
+    if config.GUEST:
+        return "failed", GUEST_REFUSED
+    lines = tuple(UnitEnvLine(k, v or "", v is not None) for k, v in (restore or {}).items()) if not commit else ()
+    try:
+        got = _core("итог аплинка", lambda: _link().gw_uplink_end(uplink_if, bool(commit), lines))
+    except pkg.GwGuardError as e:
+        return ("later" if e.later else "failed"), str(e)
+    return ("ok" if got.ok else "failed"), str(got.out)
+
+
+JOIN_POLL_S = 50                 # один опрос задания core (предел `job.wait`)
+JOIN_FINISH_TOTAL_S = 1260       # замок до 300 с и прогон до 900 с у core, с запасом на опрос
+
+
 def join_link(conf_path: str, channel_port: int, script: str = "") -> tuple[bool, str]:
     """Линк по токену с карантином (`--join`) при подключении шлюза командой —
     у core. `script` — прежний параметр (путь скрипта поставки): скрипт теперь
@@ -139,8 +161,8 @@ def join_link(conf_path: str, channel_port: int, script: str = "") -> tuple[bool
 
 
 def join_finish(channel_port: int) -> tuple[bool, str]:
-    """Полная обвязка после сопряжения (`--apply` стоящего конфига линка) — у
-    core; юнита ещё нет: подсеть пользователей, соседи и резолвер — из конфига
+    """Полная обвязка после сопряжения (`--apply` стоящего конфига линка) — заданием
+    core (прогон с apt — минуты), итог ждём опросом; юнита ещё нет: подсеть пользователей, соседи и резолвер — из конфига
     линка, который поставила смена ключей после кода."""
     if config.GUEST:
         return False, GUEST_REFUSED
@@ -150,8 +172,17 @@ def join_finish(channel_port: int) -> tuple[bool, str]:
     except OSError:
         vals = {}
     extra = {k: v for k, v in vals.items() if k != "LINK_CHECK_KIND" and v}
+    import time
+    from awgbot.infra import coreclient
     try:
-        return _result(_core("обвязка после сопряжения",
-                             lambda: _link().gw_join_finish(int(channel_port) or None, _env_lines(extra))))
+        started = _core("обвязка после сопряжения",
+                        lambda: _link().gw_join_finish(int(channel_port) or None, _env_lines(extra)))
+        deadline = time.monotonic() + JOIN_FINISH_TOTAL_S
+        while True:                   # факта `job.done` у агента пока нет — ждём опросом
+            job = _core("обвязка после сопряжения", lambda: coreclient.job().wait(started.job, JOIN_POLL_S))
+            if job.done:
+                return bool(job.ok), str(job.out)
+            if time.monotonic() >= deadline:
+                return False, f"обвязка после сопряжения не закончилась за {JOIN_FINISH_TOTAL_S // 60} мин"
     except pkg.GwGuardError as e:
         return False, str(e)

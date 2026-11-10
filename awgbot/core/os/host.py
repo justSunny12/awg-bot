@@ -53,6 +53,8 @@ class Host(Protocol):
     def remove(self, path: str) -> bool:
         """Удалить файл; `False` — его и не было."""
     def exists(self, path: str) -> bool: ...
+    def names(self, path: str) -> tuple[str, ...]:
+        """Имена в каталоге; каталога нет — пусто."""
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
         """Каталог есть (один уровень: каталог над ним обязан быть). Уже есть — не трогается."""
 
@@ -91,8 +93,7 @@ class LinuxHost:
         try:
             out, err = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
-            _kill_group(proc)
-            out, err = proc.communicate()
+            out, err = _stop_group(proc)
             raise ApiError("failed", {"cmd": name, "why": "timeout", "tail": tail(_text(err) or _text(out))}) from None
         except BaseException:
             _kill_group(proc)
@@ -158,6 +159,13 @@ class LinuxHost:
         absolute(path)
         return os.path.lexists(path)
 
+    def names(self, path: str) -> tuple[str, ...]:
+        absolute(path)
+        try:
+            return tuple(sorted(os.listdir(path)))
+        except (FileNotFoundError, NotADirectoryError):
+            return ()
+
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
         absolute(path)
         try:
@@ -210,6 +218,23 @@ def checked_env(env: Mapping[str, str] | None) -> dict[str, str]:
 
 def _text(raw: bytes | None) -> str:
     return (raw or b"").decode("utf-8", "replace")
+
+
+TERM_GRACE_S: Final = 3.0                # между SIGTERM и SIGKILL снятой по сроку программе
+
+
+def _stop_group(proc: "subprocess.Popen[bytes]") -> tuple[bytes, bytes]:
+    """Снять программу по сроку: сначала SIGTERM всей группе (скрипт успевает
+    выйти сам и вернуть то, что держит ловушкой), через `TERM_GRACE_S` — SIGKILL."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        return proc.communicate(timeout=TERM_GRACE_S)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        return proc.communicate()
 
 
 def _kill_group(proc: "subprocess.Popen[bytes]") -> None:

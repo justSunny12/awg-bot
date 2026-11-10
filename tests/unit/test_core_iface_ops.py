@@ -282,9 +282,16 @@ def test_no_temporary_file_and_no_key_in_arguments(env):
     assert not any(_leaks(" ".join(e.argv)) for e in env.runs()), "закрытый ключ в аргументах программы"
 
 
+def _only_peer_reads(env) -> bool:
+    """На пути «без изменений» core только сверяет ядро с файлом (`awg show <имя> peers`):
+    ни записи файла, ни syncconf."""
+    return all(e.kind == "run" and e.argv[:2] == ("awg", "show") and e.argv[3:] == ("peers",)
+               for e in env.host.events)
+
+
 def test_peer_already_written_is_false_and_the_host_untouched(env):
     assert env.stub.peer_put("awg0", Peer(K2, PSK, ("10.8.1.99/32",))) is False
-    assert env.host.events == [] and env.awg.text() == CONF
+    assert _only_peer_reads(env) and env.awg.synced == [] and env.awg.text() == CONF, env.host.events
 
 
 def test_peer_del_removes_only_that_block(env):
@@ -296,15 +303,63 @@ def test_peer_del_removes_only_that_block(env):
 
 def test_peer_del_of_an_absent_peer_is_false_and_the_host_untouched(env):
     assert env.stub.peer_del("awg0", NEW) is False
-    assert env.host.events == []
+    assert _only_peer_reads(env) and env.awg.synced == [], env.host.events
 
 
 def test_peer_put_twice_changes_the_host_once(env):
     peer = Peer(NEW, PSK, ("10.8.1.9/32",))
     assert env.stub.peer_put("awg0", peer) is True
-    n = len(env.host.events)
+    n, synced = len(env.host.events), len(env.awg.synced)
     assert env.stub.peer_put("awg0", peer) is False
-    assert len(env.host.events) == n and env.awg.text().count(NEW) == 1
+    again = env.host.events[n:]
+    assert [e.argv for e in again] == [("awg", "show", "awg0", "peers")], again   # только сверка ядра
+    assert len(env.awg.synced) == synced and env.awg.text().count(NEW) == 1
+
+
+# ── путь «без изменений»: ядро сверяется с файлом ──────────────────────────
+# Прошлую правку мог оборвать перезапуск core между записью файла и syncconf:
+# файл уже такой, а ядро — нет. Повтор отвечает «не было» / «уже есть», и без
+# сверки отозванное устройство сохранило бы доступ, а выданное — не получило.
+
+def test_a_peer_left_in_the_kernel_after_its_removal_from_the_file_is_synced_away(env):
+    """Пир удалён из файла, а в ядре остался (обрыв до syncconf): повтор
+    удаления отвечает «не было», но ядро приведено к файлу — доступа нет."""
+    env.awg.kernel["awg0"][NEW] = ["10.8.1.9/32"]
+    assert env.stub.peer_del("awg0", NEW) is False
+    assert NEW not in env.awg.kernel["awg0"], "отозванный пир остался в ядре"
+    assert [name for name, _ in env.awg.synced] == ["awg0"], env.awg.synced
+    assert env.writes() == [] and env.awg.text() == CONF, "сверка ядра переписала файл"
+
+
+def test_a_peer_missing_from_the_kernel_after_its_write_to_the_file_is_synced_in(env):
+    """Пир уже в файле, а в ядре его нет: повтор выдачи отвечает «уже есть», но
+    ядро приведено к файлу — устройство подключается."""
+    del env.awg.kernel["awg0"][K2]
+    assert env.stub.peer_put("awg0", Peer(K2, PSK, ("10.8.1.3/32",))) is False
+    assert K2 in env.awg.kernel["awg0"], "выданный пир так и не попал в ядро"
+    assert [name for name, _ in env.awg.synced] == ["awg0"] and env.writes() == []
+
+
+def test_a_down_interface_is_not_synced_on_the_unchanged_path():
+    """Интерфейс не поднят (`awg show` с кодом ≠ 0): сверять не с чем — ни
+    syncconf, ни отказа; ответ прежний."""
+    e = Env()
+    e.awg.kernel.pop("awg0")
+    assert e.stub.peer_del("awg0", NEW) is False
+    assert e.stub.peer_put("awg0", Peer(K2, PSK, ("10.8.1.3/32",))) is False
+    assert e.awg.synced == [] and "awg0" not in e.awg.kernel
+    assert [x.argv for x in e.runs()] == [("awg", "show", "awg0", "peers")] * 2, e.runs()
+
+
+def test_a_failed_sync_on_the_unchanged_path_is_a_refusal(env):
+    """Ядро расходится с файлом, а syncconf отказал: отказ операции, а не «не
+    было» — повтор обязан сойтись, а не молча оставить пир в ядре."""
+    from awgbot.core.os.host import Done
+    env.awg.kernel["awg0"][NEW] = ["10.8.1.9/32"]
+    env.host.on(("awg", "syncconf"), Done(1, "", "Unable to modify interface: Operation not permitted\n"))
+    err = env.refusal(env.stub.peer_del, "awg0", NEW)
+    assert err.name == "failed", err
+    assert NEW in env.awg.kernel["awg0"]
 
 
 def test_peer_without_shared_key_gets_no_preshared_line(env):

@@ -11,7 +11,13 @@ CHAINS = ("input", "tunnel_in", "forward", "postrouting", "output")
 
 
 class GwGuardError(RuntimeError):
-    pass
+    """Отказ обвязки шлюза словами. `later` — отказ временный (core занят или
+    недоступен): действие не исполнено и исход известен — повторить позже."""
+    later = False
+
+
+class GwGuardLater(GwGuardError):
+    later = True
 
 
 # ── локальное состояние: /etc/awg-gw/firewall.env ───────────────────────────

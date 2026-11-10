@@ -697,6 +697,161 @@ def test_a_running_transaction_is_not_mistaken_for_an_interrupted_one(svc, host)
     assert (host.etc / "uplink.txn").exists() and host.text() == host.unit_before
 
 
+# ── отказы «повторить позже» и отложенный откат ─────────────────────────────
+# core занят или не запущен (`later`) — действие не исполнено и исход известен:
+# журнал отката остаётся, откат повторяет такт; отказ по существу — журнал прочь.
+
+DEFERRED_OK = "⚠️ Отложенный откат конфига аплинка выполнен — прежний на месте"
+DEFERRED_FAIL = ("🔴 Отложенный откат конфига аплинка не удался: прежний не вернулся. "
+                 "Загляни в «🩺 Здоровье»")
+
+
+@pytest.mark.parametrize("err, state", [(gwguard.GwGuardError("юнит обвязки: core отказал (failed, read)"), "refused"),
+                                        (gwguard.GwGuardLater("юнит обвязки: core отказал (unavailable, absent)"),
+                                         "busy")], ids=["refused", "later"])
+def test_an_unreadable_unit_stops_the_transaction_before_any_change(svc, host, monkeypatch, err, state):
+    """Строки юнита не прочитались — журнал не пишется «строк не было» (откат
+    снял бы ключи признания): отказ до первого изменения; core не запущен —
+    `busy`, человек нажмёт ещё раз. Ни скрипта, ни файлов транзакции."""
+    _Clock(monkeypatch)
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
+
+    def refuse():
+        raise err
+    monkeypatch.setattr(gwguard, "unit_env_strict", refuse)
+    res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
+    assert res["state"] == state and res["ok"] is False, res
+    assert host.uplink_runs == [] and host.finishes == [], (host.uplink_runs, host.finishes)
+    assert host.text() == host.unit_before and host.uplink.read_bytes() == host.uplink_bytes
+    assert sorted(n for n in ("uplink.next", "uplink.txn") if (host.etc / n).exists()) == []
+    assert host._lock_is_held() is False
+
+
+def test_a_begin_refused_with_later_touches_nothing(svc, host, monkeypatch):
+    """Начало транзакции не дошло до core (core не запущен): ничего не
+    тронуто — `busy`, откат не зовётся, файлы транзакции прочь."""
+    _Clock(monkeypatch)
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
+
+    def later(*a, **kw):
+        raise gwguard.GwGuardLater("конфиг аплинка: core отказал (unavailable, connect)")
+    monkeypatch.setattr(gwguard, "uplink_begin", later)
+    res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
+    assert res["state"] == "busy", res
+    assert host.finishes == [] and host.text() == host.unit_before
+    assert sorted(n for n in ("uplink.next", "uplink.txn") if (host.etc / n).exists()) == []
+
+
+def test_a_begin_with_an_unknown_outcome_is_rolled_back_in_full(svc, host, monkeypatch):
+    """Начало отказало не «позже» (ответ core потерян после того, как он
+    записал ключи в юнит и поставил конфиг): исход неизвестный — полный откат
+    тем же вызовом core: прежний конфиг байт в байт и прежние ключи признания,
+    замок отпущен, файлы транзакции прочь."""
+    _Clock(monkeypatch)
+    _, prev = keypair()
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=prev)))
+    real = gwguard.uplink_begin
+
+    def lost(path, iface, *a, **kw):
+        real(path, iface, *a, **kw)                      # core поставил конфиг и держит замок
+        raise gwguard.GwGuardError("конфиг аплинка: core отказал (failed, timeout)")
+    monkeypatch.setattr(gwguard, "uplink_begin", lost)
+    res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
+    assert res["state"] == "reverted" and res["ok"] is False, res
+    assert host.finishes == ["revert"], host.finishes
+    assert host.uplink.read_bytes() == host.uplink_bytes, "после неизвестного исхода остался новый конфиг"
+    assert host.unit_as_before(), "после неизвестного исхода остались новые ключи признания"
+    assert host._lock_is_held() is False
+    assert sorted(n for n in ("uplink.next", "uplink.txn") if (host.etc / n).exists()) == []
+
+
+def _deferred(svc, host, monkeypatch):
+    """Новый конфиг не поднялся, а откат core отложил (занят): журнал остаётся
+    с отметкой `pending`. Возвращает итог транзакции и прежний конец транзакции."""
+    _Clock(monkeypatch)
+    _, prev = keypair()
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=prev)))
+    host.comes_up = False
+    real = gwguard.uplink_end
+    monkeypatch.setattr(gwguard, "uplink_end",
+                        lambda *a, **kw: ("later", "итог аплинка: core отказал (unavailable, absent)"))
+    res = svc.cfg_uplink_apply(svc.cfg_pending()["uplink"])
+    return res, real, prev
+
+
+def test_a_deferred_revert_keeps_the_journal_and_says_it_is_deferred(svc, host, monkeypatch):
+    """Откат не исполнен (core недоступен): журнал с прежними строками цел и
+    помечен `pending`, итог — `revert_failed`, причина — «откат отложен», а не
+    «прежний вернуть не удалось» навсегда."""
+    res, _, _ = _deferred(svc, host, monkeypatch)
+    assert res["state"] == "revert_failed" and res["ok"] is False, res
+    assert res["back_why"].startswith("откат отложен: "), res
+    journal = json.loads((host.etc / "uplink.txn").read_text(encoding="utf-8"))
+    assert journal.get("pending") is True, journal
+    assert journal["unit"]["GATEWAY_PUBKEY"] == host.dev_pub, "в журнале не прежние строки"
+
+
+def test_the_tick_finishes_a_deferred_revert_and_says_so_once(svc, host, monkeypatch):
+    """Следующий такт, когда core снова отвечает: откат исполнен — прежний
+    конфиг и прежние ключи на месте, замок свободен, журнал прочь; человеку —
+    «отложенный откат выполнен», один раз."""
+    _, real, _ = _deferred(svc, host, monkeypatch)
+    monkeypatch.setattr(gwguard, "uplink_end", real)
+    fresh = GatewayServices(svc.db)
+    assert fresh.cfg_uplink_tick()["notes"] == [DEFERRED_OK]
+    assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
+    assert host._lock_is_held() is False
+    assert not (host.etc / "uplink.txn").exists()
+    assert fresh.cfg_uplink_tick()["notes"] == [], "об отложенном откате сказано дважды"
+
+
+def test_a_deferred_revert_that_fails_on_the_tick_says_the_old_one_is_not_back(svc, host, monkeypatch):
+    _, real, _ = _deferred(svc, host, monkeypatch)
+    monkeypatch.setattr(gwguard, "uplink_end", real)
+    host.revert_rc = 1
+    fresh = GatewayServices(svc.db)
+    assert fresh.cfg_uplink_tick()["notes"] == [DEFERRED_FAIL]
+    assert not (host.etc / "uplink.txn").exists(), "отказ по существу — журнал прочь: повтор ничего не даст"
+    assert fresh.cfg_uplink_tick()["notes"] == []
+
+
+def test_a_tick_while_core_is_still_unavailable_keeps_the_journal_and_is_silent(svc, host, monkeypatch):
+    """Такт, а core всё ещё недоступен: восстановление молчит, журнал цел с
+    отметкой — откат повторит следующий такт; ни одной заметки в чат."""
+    _deferred(svc, host, monkeypatch)
+    fresh = GatewayServices(svc.db)
+    assert fresh.cfg_uplink_tick()["notes"] == [], "недоступный core дал заметку в чат"
+    journal = json.loads((host.etc / "uplink.txn").read_text(encoding="utf-8"))
+    assert journal.get("pending") is True, journal
+
+
+def test_an_interrupted_transaction_with_core_unavailable_keeps_the_journal(svc, host, monkeypatch):
+    """Перезапуск агента посреди транзакции, а core на такте недоступен: журнал
+    не стирается (прежде стирался бы — и прежний аплинк не вернулся бы
+    никогда), отметки «отложен» нет до живой попытки; живой core — обычный
+    откат «прервал перезапуск»."""
+    _Clock(monkeypatch)
+    svc.apply_cfg(_doc(uplink=_value(host, text=_moved(host), prev=keypair()[1])))
+    real_begin = gwguard.uplink_begin
+
+    def install_then_die(path, iface, *a, **kw):
+        real_begin(path, iface, *a, **kw)
+        raise _Killed()
+    monkeypatch.setattr(gwguard, "uplink_begin", install_then_die)
+    with pytest.raises(_Killed):
+        svc.cfg_answer("uplink", True)
+    monkeypatch.setattr(gwguard, "uplink_begin", real_begin)
+    real_end = gwguard.uplink_end
+    monkeypatch.setattr(gwguard, "uplink_end", lambda *a, **kw: ("later", "обвязка занята другим прогоном (ours)"))
+    fresh = GatewayServices(svc.db)
+    assert fresh.cfg_uplink_tick()["notes"] == []
+    assert (host.etc / "uplink.txn").exists(), "журнал прерванной транзакции стёрт при недоступном core"
+    monkeypatch.setattr(gwguard, "uplink_end", real_end)
+    notes = fresh.cfg_uplink_tick()["notes"]
+    assert notes in ([RECOVERED], [DEFERRED_OK]), notes
+    assert host.uplink.read_bytes() == host.uplink_bytes and host.unit_as_before()
+
+
 # ── «аплинк мёртв» — только по наблюдению ────────────────────────────────────
 
 def test_the_first_dead_reading_is_not_an_emergency(svc, host, monkeypatch):

@@ -47,7 +47,7 @@ from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.ops import kind_of, ops_of, time_ms
 from awgbot.proto.transport.inproc import InProc
 from awgbot.util.rsvpkg import vpn as pkgvpn
-from tests.corekit import SCRIPTS, FakeHost, core_over
+from tests.corekit import SCRIPTS, FakeHost, File, core_over
 
 pytestmark = pytest.mark.unit
 
@@ -903,3 +903,30 @@ def test_the_opening_process_cannot_touch_the_probes(tmp_path):
             ip.call(f"zone.{op}", {})
         assert ei.value.name == "unknown_op", (op, ei.value)
     assert host.events == []
+
+
+# ── уборка конфигов зондов на старте core ───────────────────────────────────
+
+def test_sweep_removes_only_the_probe_confs_of_the_previous_process(z):
+    """Обрыв core посреди прогона зонда оставляет конфиг с закрытым ключом
+    (`probe-*.conf`) в каталоге core: старт убирает их, прочие файлы каталога
+    и файлы вне него — нет."""
+    tmp = "/var/lib/awg-core/zone"
+    for p in (f"{tmp}/probe-awgq1-ab12cd34.conf", f"{tmp}/probe-awgq2-00ff00ff.conf", f"{tmp}/probe-x.txt",
+              f"{tmp}/clone.conf", "/var/lib/awg-core/probe-awgq1-1.conf"):
+        z.host.files[p] = File(b"PrivateKey = DUMMY\n", 0o600)
+    z.zone.sweep()
+    assert sorted(p for p in z.host.files) == sorted([f"{tmp}/probe-x.txt", f"{tmp}/clone.conf",
+                                                      "/var/lib/awg-core/probe-awgq1-1.conf"]), sorted(z.host.files)
+
+
+def test_sweep_without_the_directory_or_with_a_failing_remove_is_quiet(z, monkeypatch):
+    """Каталога нет — ничего; удаление отказало — старт core не падает."""
+    z.zone.sweep()
+    assert z.host.events == []
+    z.host.files["/var/lib/awg-core/zone/probe-a-1.conf"] = File(b"", 0o600)
+
+    def broken(path):
+        raise OSError(30, "Read-only file system")
+    monkeypatch.setattr(z.host, "remove", broken)
+    z.zone.sweep()

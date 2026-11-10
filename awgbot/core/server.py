@@ -90,15 +90,18 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     lock = ApplyLock(gw_lock)                                 # замок обвязки шлюза: правка юнита и транзакция аплинка
     units = Units(host, lock=lock)
     out.add("unit", unit_api.Api, units)
-    out.add("link", link_api.Api, Link(GwLink(host, units, lock, scripts=scripts,
-                                              state=state if state is not None else desired.root.parent)))
     jobs = Jobs()
+    gw_link = GwLink(host, units, lock, scripts=scripts, jobs=jobs,
+                     state=state if state is not None else desired.root.parent)
+    gw_link.sweep()                                           # временные конфиги прежнего процесса — прочь
+    out.add("link", link_api.Api, Link(gw_link))
     agent_open = frozenset({"agent", "open"})
     out.add("job", job_api.Api, JobReads(jobs), clients={"job.wait": agent_open})
     # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону (гостя запускает сам `--take`)
-    out.add("zone", zone_api.Api, Zone(host, jobs, scripts=scripts, links_dir=links_dir,
-                                        state=state if state is not None else desired.root.parent),
-            clients={"zone.store_mount": agent_open, "zone.take": agent_open})
+    zone = Zone(host, jobs, scripts=scripts, links_dir=links_dir,
+                state=state if state is not None else desired.root.parent)
+    zone.sweep()
+    out.add("zone", zone_api.Api, zone, clients={"zone.store_mount": agent_open, "zone.take": agent_open})
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 

@@ -117,7 +117,7 @@ def test_no_nft_on_the_host_is_unavailable(tmp_path):
 @pytest.mark.parametrize("present", [False, True], ids=["no-table", "table-standing"])
 def test_apply_with_the_unit_always_runs_the_generator(tmp_path, present):
     """Обвязка закреплена — команда ровно генератор из каталога скриптов с
-    `--dns-table`, без ввода и своего окружения, со сроком меньше класса
+    `--dns-table`, без ввода, из окружения — только срок ожидания своего замка, со сроком меньше класса
     «скрипт»; и когда таблица уже стоит: её ставят заново по текущим
     настройкам (бот зовёт после смены адреса резолвера пользователей, и
     прежняя таблица называет прежний адрес). Чтения перед ним нет."""
@@ -126,7 +126,9 @@ def test_apply_with_the_unit_always_runs_the_generator(tmp_path, present):
     assert stub.intercept_apply() is None
     assert host.commands() == [DNS_SCRIPT], host.commands()
     ev = host.events[0]
-    assert ev.stdin is None and ev.env == {}, (ev.stdin, ev.env)
+    # окружение — только срок ожидания замка генератора (меньше срока самого прогона)
+    assert ev.stdin is None and ev.env == {"AWG_ROUTING_LOCK_WAIT": str(int(dns_ops.LOCK_WAIT_S))}, (ev.stdin, ev.env)
+    assert 0 < int(ev.env["AWG_ROUTING_LOCK_WAIT"]) < ev.timeout, "замок ждали бы дольше, чем core даёт прогону"
     assert 0 < ev.timeout < SCRIPT_MAX_S, f"срок генератора {ev.timeout} с — отказ не успеет уйти ответом"
     assert kernel.present and kernel.runs == 1
 

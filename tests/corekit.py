@@ -145,6 +145,11 @@ class FakeHost:
         absolute(path)
         return path in self.files
 
+    def names(self, path: str) -> tuple[str, ...]:
+        absolute(path)
+        prefix = path.rstrip("/") + "/"
+        return tuple(sorted({p[len(prefix):].split("/", 1)[0] for p in self.files if p.startswith(prefix)}))
+
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
         """Каталог — в `dirs` (повторно — ничего, но шаг журнала есть); на месте
         каталога файл — `FileExistsError`, как у настоящего."""

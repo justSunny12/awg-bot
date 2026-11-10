@@ -147,6 +147,15 @@ def unit_env_all() -> dict[str, str]:
         return {}
 
 
+def unit_env_strict() -> dict[str, str]:
+    """То же, что `unit_env_all`, но отказ core — `GwGuardError`, а не «пусто»:
+    журнал транзакции аплинка по этим строкам откатывает юнит, и «не прочиталось»
+    не должно стать «строк не было»."""
+    if config.GUEST:
+        raise pkg.GwGuardError("гостевой экземпляр юнитом обвязки шлюза не управляет")
+    return {ln.key: ln.value for ln in _core("юнит обвязки", lambda: _units().env(config.GW_UNIT))}
+
+
 def unit_admin_ips() -> list[str]:
     """ADMIN_IPS из юнита — что приехало в бандле (устройства админа)."""
     text = pkg.unit_text()

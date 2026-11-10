@@ -353,7 +353,9 @@ ROUTING_UNIT="/etc/systemd/system/awg-bot-routing.service"
 if [ "$MODE" = "dns" ] || [ "$MODE" = "rollback" ]; then
     if command -v flock >/dev/null 2>&1; then
         exec 9>"$ROUTING_LOCK"
-        flock -w 120 9 || { echo "routing-host-setup.sh: замок обвязки занят" >&2; exit 1; }
+        # AWG_ROUTING_LOCK_WAIT — срок ожидания от вызывающего (core даёт генератору меньше двух минут)
+        case "${AWG_ROUTING_LOCK_WAIT:-}" in ''|*[!0-9]*) _lock_wait=120 ;; *) _lock_wait="${AWG_ROUTING_LOCK_WAIT:-120}" ;; esac
+        flock -w "$_lock_wait" 9 || { echo "routing-host-setup.sh: замок обвязки занят" >&2; exit 1; }
     fi
 fi
 

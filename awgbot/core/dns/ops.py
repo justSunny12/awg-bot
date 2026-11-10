@@ -36,6 +36,7 @@ SCRIPT: Final = "routing-host-setup.sh"
 UNIT: Final = "/etc/systemd/system/awg-bot-routing.service"   # обвязка закреплена на хосте
 READ_S: Final = timeouts.LOCAL_READ - 1.0
 SCRIPT_S: Final = timeouts.LOCAL_SCRIPT / 2
+LOCK_WAIT_S: Final = SCRIPT_S / 3            # из срока генератора — на ожидание его замка
 
 
 class Dns:
@@ -95,4 +96,7 @@ class Dns:
     def _generate(self) -> None:
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
-        self._host.run([self._scripts + SCRIPT, "--dns-table"], timeout=SCRIPT_S)
+        # свой замок генератор ждёт не дольше, чем ему отведено здесь: иначе core снял бы его
+        # посреди ожидания чужого прогона, а чистый отказ «замок занят» не дошёл бы
+        self._host.run([self._scripts + SCRIPT, "--dns-table"], timeout=SCRIPT_S,
+                       env={"AWG_ROUTING_LOCK_WAIT": str(int(LOCK_WAIT_S))})

@@ -27,8 +27,12 @@ class CfgUplinkTxnMixin:
     прежние строки ключей признания), начало у core (ключи в юнит и конфиг
     режимом --uplink; копия прежнего — <аплинк>.conf.before), проба — свежий
     хендшейк за 60 с; вышло — итог commit, нет — revert (прежний байт в байт)
-    и прежние строки юнита. Журнал есть, а транзакции нет (агент
-    перезапустился посреди) — тот же откат на ближайшем тике."""
+    и прежние строки юнита (их возвращает core тем же вызовом, под тем же
+    замком). Журнал есть, а транзакции нет (агент перезапустился посреди) —
+    тот же откат на ближайшем тике. Журнал стирается, только когда откат
+    исполнен или отказал по существу: core занят или недоступен — журнал
+    остаётся, откат повторяет такт. Отказ начала, кроме «занята», — исход
+    неизвестный (core мог записать ключи в юнит и начать скрипт): откат полный."""
 
     def _cfg_uplink_paths(self) -> tuple[str, str]:
         from awgbot.infra import gwguard
@@ -63,8 +67,8 @@ class CfgUplinkTxnMixin:
 
     @staticmethod
     def _busy_if_locked(e: Exception) -> None:
-        """Отказ core «занята» — _Busy, прочее — как есть."""
-        if "занята" in str(e):
+        """Отказ «повторить позже» (обвязка занята, core не запущен) — _Busy, прочее — как есть."""
+        if getattr(e, "later", False) or "занята" in str(e):
             raise _Busy(str(e)) from None
 
     # ── ключи признания ──────────────────────────────────────────────────────
@@ -141,13 +145,16 @@ class CfgUplinkTxnMixin:
             # прежние строки ключей признания — из юнита (ответ core на ту же правку их несёт, но
             # журнал транзакции обязан встать ДО первого изменения: перезапуск агента дальше этой
             # строки откатит всё и уберёт файлы с ключом)
-            env_now = gwguard.unit_env_all()
+            env_now = gwguard.unit_env_strict()       # не прочиталось — отказ до любых изменений, а не «строк не было»
             unit_before = {k: env_now.get(k) for k in ("GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY")}
             self._cfg_write_private(txn, json.dumps({"iface": iface, "unit": unit_before, "at": time.time()},
                                                     ensure_ascii=False))
             self._cfg_write_private(nxt, wgconf.render(conf, "uplink"))
+        except gwguard.GwGuardError as e:
+            self._cfg_uplink_tidy()                    # до первого изменения: откатывать нечего
+            return {"ok": False, "error": f"конфиг аплинка не записан ({e})", "state": "busy" if e.later else "refused"}
         except (OSError, wgconf.WgConfError) as e:
-            self._cfg_uplink_back(iface, txn, finish=False)
+            self._cfg_uplink_tidy()
             return {"ok": False, "error": f"конфиг аплинка не записан ({e})", "state": "refused"}
         # начало транзакции у core: замок обвязки, ключи признания в юнит, `--uplink`; замок
         # остаётся у core до uplink_finish — поэтому после удавшегося начала итог зовётся всегда
@@ -155,59 +162,77 @@ class CfgUplinkTxnMixin:
         try:
             ok, out = gwguard.uplink_begin(nxt, iface, keys, float(self.__dict__.get("_uplink_flock_wait", 0)))
         except gwguard.GwGuardError as e:
-            self._cfg_uplink_back(iface, txn, finish=False, unit=False)   # ключи в юнит не писались — откатывать нечего
-            if "занята" in str(e):
+            if e.later:                                # занята или core не запущен: до core не дошло — ничего не тронуто
+                self._cfg_uplink_tidy()
                 return {"ok": False, "error": str(e), "state": "busy"}
-            return {"ok": False, "error": f"конфиг аплинка не записан ({e})", "state": "refused"}
+            # прочий отказ — исход неизвестный: core мог записать ключи в юнит и начать скрипт
+            # (обрыв core посреди `--uplink`). Полный откат; не вышел сейчас — журнал цел, повторит такт
+            back = self._cfg_uplink_back(iface, txn)
+            log.warning("gateway: начало транзакции аплинка оборвалось (%s) — откат: %s", e, back)
+            return {"ok": False, "error": f"конфиг аплинка не записан ({e})",
+                    "back_why": self.__dict__.get("_uplink_back_why", ""), "state": _back_state(back)}
         if not ok:
             reason = _reason(out)
             # отказ до установки скрипт называет итогом «uplink: refused» — на диске ничего, но замок
             # у core: итог (без копии — «unchanged») его отпускает
             refused = gwguard.uplink_applied_how(out) == "refused"
-            back_ok = self._cfg_uplink_back(iface, txn, finish=True)
+            back = self._cfg_uplink_back(iface, txn)
             log.warning("gateway: конфиг аплинка с сервера не применился: %s", reason)
             return {"ok": False, "error": reason, "back_why": self.__dict__.get("_uplink_back_why", ""),
-                    "state": "refused" if refused else ("reverted" if back_ok else "revert_failed")}
+                    "state": "refused" if refused and back == "ok" else _back_state(back)}
         if gwguard.uplink_applied_how(out) == "installed" and not self._cfg_uplink_probe(iface):
-            back_ok = self._cfg_uplink_back(iface, txn, finish=True)
+            back = self._cfg_uplink_back(iface, txn)
             return {"ok": False, "error": f"аплинк не поднялся за {UPLINK_PROBE_SECONDS} с",
-                    "back_why": self.__dict__.get("_uplink_back_why", ""),
-                    "state": "reverted" if back_ok else "revert_failed"}
+                    "back_why": self.__dict__.get("_uplink_back_why", ""), "state": _back_state(back)}
         # сначала журнал прочь, потом копию: сбой между ними оставит лишь
         # .before (её уберёт следующий --uplink), а не откат юнита при новом конфиге
         self._cfg_uplink_tidy()
-        done, out = gwguard.uplink_finish(iface, commit=True)
-        if not done:
+        done, out = gwguard.uplink_end(iface, commit=True)
+        if done != "ok":
             log.warning("gateway: копия прежнего аплинка не убрана: %s", _reason(out))
         self.__dict__["_uplink_dead_since"] = None
         self.invalidate_static()
         return {"ok": True, "error": "", "state": "applied"}
 
-    def _cfg_uplink_back(self, iface: str, txn: str, finish: bool, unit: bool = True) -> bool:
-        """Откат под замками: прежний конфиг (если скрипт успел поставить
-        новый), затем прежний юнит из журнала (`unit=False` — ключи в юнит ещё
-        не писались: начало транзакции отказало до них), файлы транзакции прочь.
-        True — прежнее на месте."""
+    def _cfg_uplink_back(self, iface: str, txn: str) -> str:
+        """Откат одним вызовом core под его замком: прежний конфиг (если скрипт
+        успел поставить новый) и прежние строки юнита из журнала. Исход: `ok` —
+        прежнее на месте, файлы транзакции прочь; `failed` — отказ по существу
+        (причина — в `_uplink_back_why`), файлы прочь: повтор ничего не даст;
+        `later` — core занят или недоступен: журнал остаётся, откат повторит такт."""
         from awgbot.infra import gwguard
-        ok = True
         self.__dict__["_uplink_back_why"] = ""
-        if finish and iface:
-            back_ok, out = gwguard.uplink_finish(iface, commit=False)
-            if not back_ok:
-                ok = False
-                # настоящая причина — в итог для человека, а не только в журнал
-                self.__dict__["_uplink_back_why"] = _reason(out)
-                log.warning("gateway: прежний конфиг аплинка не вернулся: %s", _reason(out))
-        unit_before = jsonfile.read_dict(txn).get("unit") if unit else None
-        if unit_before:
-            try:
-                gwguard.unit_restore(unit_before)
-            except (OSError, gwguard.GwGuardError) as e:
-                ok = False
-                self.__dict__["_uplink_back_why"] = self.__dict__.get("_uplink_back_why") or f"обвязка не переписана ({e})"
-                log.warning("gateway: обвязка после отказа аплинка не вернулась: %s", e)
+        unit_before = jsonfile.read_dict(txn).get("unit")
+        legacy = bool(unit_before) and not isinstance(unit_before, dict)   # журнал прежнего выпуска: текст юнита
+        how, out = gwguard.uplink_end(iface, commit=False, restore=unit_before if isinstance(unit_before, dict) else None)
+        if how == "later":
+            self.__dict__["_uplink_back_why"] = f"откат отложен: {out}"
+            self._cfg_uplink_mark_pending(txn)
+            log.warning("gateway: откат конфига аплинка отложен: %s", out)
+            return how
+        if how != "ok":
+            # настоящая причина — в итог для человека, а не только в журнал
+            self.__dict__["_uplink_back_why"] = _reason(out)
+            log.warning("gateway: прежний конфиг аплинка не вернулся: %s", _reason(out))
+        elif legacy:
+            # конфиг вернулся, а строки юнита (ключи признания) — нет: текстом юнит не откатывается
+            how = "failed"
+            self.__dict__["_uplink_back_why"] = "обвязка не переписана (журнал прежнего выпуска: строки юнита не возвращены)"
+            log.warning("gateway: строки юнита обвязки по журналу прежнего выпуска не возвращены")
         self._cfg_uplink_tidy()
-        return ok
+        return how
+
+    def _cfg_uplink_mark_pending(self, txn: str) -> None:
+        """Отметка в журнале: откат уже пробовали при живом агенте — такт скажет «отложенный
+        откат», а не «прервал перезапуск»."""
+        data = jsonfile.read_dict(txn)
+        if not data or data.get("pending"):
+            return
+        data["pending"] = True
+        try:
+            self._cfg_write_private(txn, json.dumps(data, ensure_ascii=False))
+        except OSError as e:
+            log.warning("gateway: отметка отложенного отката не записана: %s", e)
 
     def _cfg_uplink_probe(self, iface: str) -> bool:
         from awgbot.infra import gwguard
@@ -227,10 +252,18 @@ class CfgUplinkTxnMixin:
         nxt, txn = self._cfg_uplink_paths()
         if not os.path.exists(txn):
             return ""
-        iface = str(jsonfile.read_dict(txn).get("iface") or "")
-        ok = self._cfg_uplink_back(iface or self.cfg_uplink_if(), txn, finish=True)
-        log.warning("gateway: применение конфига аплинка прервано перезапуском — прежний %s",
-                    "на месте" if ok else "не вернулся")
+        journal = jsonfile.read_dict(txn)
+        iface = str(journal.get("iface") or "")
+        pending = bool(journal.get("pending"))
+        back = self._cfg_uplink_back(iface or self.cfg_uplink_if(), txn)
+        if back == "later":
+            raise _Busy(self.__dict__.get("_uplink_back_why") or "core занят")   # журнал цел — следующим тактом
+        ok = back == "ok"
+        log.warning("gateway: %s — прежний %s", "отложенный откат конфига аплинка" if pending
+                    else "применение конфига аплинка прервано перезапуском", "на месте" if ok else "не вернулся")
+        if pending:
+            return ("⚠️ Отложенный откат конфига аплинка выполнен — прежний на месте" if ok else
+                    "🔴 Отложенный откат конфига аплинка не удался: прежний не вернулся. Загляни в «🩺 Здоровье»")
         return ("⚠️ Применение конфига аплинка прервал перезапуск агента — вернул прежний" if ok else
                 "⚠️ Применение конфига аплинка прервал перезапуск агента, и прежний не вернулся")
 
@@ -326,6 +359,12 @@ class CfgUplinkTxnMixin:
 
 class _Busy(Exception):
     """Замок агента или обвязки занят — транзакция не начиналась."""
+
+
+def _back_state(back: str) -> str:
+    """Исход отката → состояние итога транзакции: отложенный откат — тоже «прежний не
+    вернулся» (пока): причина в `back_why` говорит, что его повторит такт."""
+    return "reverted" if back == "ok" else "revert_failed"
 
 
 def _reason(out: str) -> str:

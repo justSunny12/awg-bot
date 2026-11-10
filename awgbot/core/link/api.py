@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol
 
+from awgbot.core.job.model import Started
 from awgbot.core.link.model import ENV_LINES, RSV_ARG, Conf, EnvLine, RsvMode, Script, Transfer
 from awgbot.core.unit.model import UNIT_LINES, UnitEnvLine
 from awgbot.proto.ops import act, read
@@ -30,21 +31,26 @@ class Api(Protocol):
         предельного срока удержания. Итог `uplink: unchanged|installed|refused`."""
 
     @act(time="script")
-    def gw_uplink_end(self, uplink_if: IfName, commit: bool) -> Script:
+    def gw_uplink_end(self, uplink_if: IfName, commit: bool,
+                      restore: Annotated[tuple[UnitEnvLine, ...], Max(UNIT_LINES)] = ()) -> Script:
         """Закончить транзакцию: `--uplink-commit` (копию прежнего прочь) или
-        `--uplink-revert` (прежний назад и подъём); замок отпускается в любом
-        исходе. Без начатой транзакции (перезапуск посреди неё) — шаг под
-        коротким замком: откат по журналу агента; занято — `busy`."""
+        `--uplink-revert` (прежний назад и подъём); при откате `restore` —
+        прежние строки юнита обвязки: возвращаются под тем же замком (не
+        вернулись — `ok=False`); замок отпускается в любом исходе. Без начатой
+        транзакции (перезапуск посреди неё) — шаг под коротким замком: откат по
+        журналу агента; занято — `busy`; начало транзакции ещё идёт — `busy{why: ours}`."""
 
     @act(time="script")
     def gw_join(self, conf: Conf, channel_port: Port | None) -> Script:
         """Линк по токену с карантином (`--join`) при подключении шлюза командой."""
 
-    @act(time="script")
+    @act
     def gw_join_finish(self, channel_port: Port | None,
-                       env: Annotated[tuple[EnvLine, ...], Max(ENV_LINES)]) -> Script:
-        """Полная обвязка после сопряжения (`--apply` стоящего конфига линка):
-        юнита ещё нет — подсеть пользователей, соседи и резолвер — в `env`."""
+                       env: Annotated[tuple[EnvLine, ...], Max(ENV_LINES)]) -> Started:
+        """Полная обвязка после сопряжения (`--apply` стоящего конфига линка) —
+        заданием (на свежем хосте ставит пакеты, идёт минуты): ответ — номер
+        задания, итог — чтением `job.wait`; идёт такое же — `busy{why: job}`.
+        Юнита ещё нет — подсеть пользователей, соседи и резолвер — в `env`."""
 
     @act(time="script")
     def gw_rsv_up(self, conf: Conf, admin_ips: Annotated[tuple[Addr4, ...], Max(64)]) -> Script:

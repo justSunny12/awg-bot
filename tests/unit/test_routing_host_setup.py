@@ -1048,6 +1048,29 @@ def test_dns_table_and_rollback_take_the_routing_lock_before_anything(tmp_path, 
     assert box.lock.exists(), "файл замка не тот"
 
 
+@pytest.mark.parametrize("wait, want", [("20", "20"), ("0", "0"), ("", "120"), ("20s", "120"), ("-5", "120"),
+                                        ("1;reboot", "120")],
+                         ids=["core", "zero", "empty", "suffix", "negative", "injection"])
+def test_the_caller_names_how_long_to_wait_for_the_lock(tmp_path, wait, want):
+    """`AWG_ROUTING_LOCK_WAIT` — срок ожидания замка от вызывающего: core даёт
+    генератору меньше двух минут и ждёт его ответа сам; ждать 120 с значило бы,
+    что core снимет генератор посреди ожидания и чистый отказ «замок занят» не
+    дойдёт. Не число — прежние 120 с, а не пустой или чужой аргумент `flock`."""
+    box = _Box(tmp_path, pinned=True)
+    box.flock()
+    r = box.run("--dns-table", env={"AWG_ROUTING_LOCK_WAIT": wait})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [c for c in box.journal() if c.startswith("flock ")] == [f"flock -w {want} 9"], box.journal()
+
+
+def test_core_gives_the_generator_a_lock_wait_shorter_than_its_run():
+    """Срок ожидания замка, что core называет генератору, — целое число секунд
+    меньше срока самого прогона: иначе генератор ждал бы замок дольше, чем core
+    ждёт генератор."""
+    from awgbot.core.dns import ops as dns_ops
+    assert 0 < int(dns_ops.LOCK_WAIT_S) < dns_ops.SCRIPT_S, (dns_ops.LOCK_WAIT_S, dns_ops.SCRIPT_S)
+
+
 @pytest.mark.parametrize("mode", ["--apply", ""])
 def test_apply_and_the_plan_do_not_wait_for_the_lock(tmp_path, mode):
     box = _Box(tmp_path, pinned=True)

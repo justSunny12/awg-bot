@@ -334,7 +334,10 @@ def test_add_peer_twice_changes_the_host_once(host, core_inproc):
     awg.add_peer(NEW, PSK, "10.8.1.9")
     n = len(core_inproc.host.events)
     awg.add_peer(NEW, PSK, "10.8.1.9")
-    assert len(core_inproc.host.events) == n and host.text().count(NEW) == 1
+    again = core_inproc.host.events[n:]
+    # повтор — только сверка ядра с файлом (`awg show … peers`): ни записи, ни syncconf
+    assert [e.argv for e in again] == [("awg", "show", "awg0", "peers")], again
+    assert host.text().count(NEW) == 1
 
 
 def test_remove_peer_drops_the_block_and_is_idempotent(host, core_inproc):
@@ -342,7 +345,8 @@ def test_remove_peer_drops_the_block_and_is_idempotent(host, core_inproc):
     assert K2 not in host.text() and K1 in host.text() and K2 not in host.kernel["awg0"]
     n = len(core_inproc.host.events)
     awg.remove_peer(K2)
-    assert len(core_inproc.host.events) == n
+    again = core_inproc.host.events[n:]
+    assert [e.argv for e in again] == [("awg", "show", "awg0", "peers")], again
 
 
 def test_remove_peer_touches_only_the_named_interface(host):

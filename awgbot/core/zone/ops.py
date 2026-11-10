@@ -280,6 +280,20 @@ class Zone:
             except (ApiError, OSError):
                 pass
 
+    def sweep(self) -> None:
+        """Старт core: конфиги зондов прежнего процесса (обрыв посреди прогона —
+        в них закрытый ключ) — прочь."""
+        try:
+            names = self._host.names(str(self._tmp))
+        except (ApiError, OSError):
+            return
+        for name in names:
+            if name.startswith("probe-") and name.endswith(".conf"):
+                try:
+                    self._host.remove(f"{self._tmp}/{name}")
+                except (ApiError, OSError):
+                    pass
+
     def quo_down(self, env: QuoEnv, name: IfName) -> Script:
         return self._run_script(QUO_SCRIPT, ["--down", str(name)], self._quo_env(env), SCRIPT_S)
 

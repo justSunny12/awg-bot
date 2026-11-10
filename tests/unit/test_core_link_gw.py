@@ -30,6 +30,7 @@ from __future__ import annotations
 import fcntl
 import logging
 import os
+import re
 import time
 
 import pytest
@@ -41,7 +42,9 @@ from awgbot.core.link.gw import GwLink, render
 from awgbot.core.link.model import CONF_LINES, Conf, ConfLine, EnvLine, Script
 from awgbot.core.os import applylock
 from awgbot.core.os.applylock import ApplyLock
+from awgbot.core.job import api as job_api
 from awgbot.core.os.host import Done
+from awgbot.core.os.jobs import Jobs
 from awgbot.core.unit import ops as U
 from awgbot.core.unit.model import GW_UNIT, UnitEnvLine
 from awgbot.core.unit.ops import Units
@@ -128,7 +131,8 @@ class _Gw:
         self.lock = ApplyLock(str(self.lock_path), clock=clock) if clock else ApplyLock(str(self.lock_path))
         self.units = Units(self.host, lock=self.lock)
         self.state = tmp_path / "core"
-        self.gw = GwLink(self.host, self.units, self.lock, scripts=scripts, state=self.state)
+        self.jobs = Jobs()
+        self.gw = GwLink(self.host, self.units, self.lock, scripts=scripts, state=self.state, jobs=self.jobs)
         self.runs, self.modes, self.held = [], [], []
         self.answer = lambda run: (0, "")
         on_setup(self.host, self._script)
@@ -148,7 +152,18 @@ class _Gw:
         return [p for p in self.host.files if p.startswith(f"{self.state}/link/")]
 
     def tmp_path_of(self, kind: str) -> str:
-        return f"{self.state}/link/{kind}-{os.getpid()}.conf"
+        """Временный файл вида `kind` последнего прогона — из журнала записей хоста;
+        имя — на вызов: `<вид>-<pid>-<номер>.conf` в каталоге core."""
+        paths = [e.path for e in self.host.events if e.kind == "write" and e.path.startswith(f"{self.state}/link/{kind}-")]
+        assert paths, f"временного файла вида {kind} не было"
+        assert re.fullmatch(rf"{re.escape(str(self.state))}/link/{kind}-{os.getpid()}-\d+\.conf", paths[-1]), paths[-1]
+        return paths[-1]
+
+    def job(self, started) -> "object":
+        """Итог задания core (сопряжение — заданием): ждём не дольше 5 с."""
+        got = self.jobs.wait(started.job, 5)
+        assert got.done, f"задание {started.job} не закончилось за 5 с"
+        return got
 
 
 # ── render: конфиг по строкам и белому списку ────────────────────────────────
@@ -241,7 +256,7 @@ def test_link_apply_runs_the_script_with_the_core_file_and_the_unit_environment(
                        "GATEWAY_PUBKEY": "AAAAPUBKEY=", "LAN_MODE": "1", "LAN_SUBNETS": "192.168.68.0/24",
                        "RESOLVER": "10.9.1.1", "LINK_CHANNEL_PORT": "8787",
                        "HOST_CONF_DIR": "/etc/amnezia/amneziawg",
-                       "IFACE_NETS": "192.168.68.0/24 10.0.5.0/24"}, run.env
+                       "IFACE_NETS": "192.168.68.0/24 10.0.5.0/24", "AWG_GW_LOCK_HELD": "1"}, run.env
 
 
 def test_without_the_unit_the_environment_is_the_defaults_only(tmp_path):
@@ -249,7 +264,8 @@ def test_without_the_unit_the_environment_is_the_defaults_only(tmp_path):
     умолчания core, подсетей интерфейсов нет — пустая строка, а не отказ."""
     g = _Gw(tmp_path, unit=None)
     g.gw.link_apply(_conf(LINK), (), ())
-    assert g.runs[0].env == {"LINK_IF": "awglink", "HOST_CONF_DIR": "/etc/amnezia/amneziawg", "IFACE_NETS": ""}
+    assert g.runs[0].env == {"LINK_IF": "awglink", "HOST_CONF_DIR": "/etc/amnezia/amneziawg", "IFACE_NETS": "",
+                             "AWG_GW_LOCK_HELD": "1"}, g.runs[0].env
 
 
 def test_extra_lines_go_over_the_unit_lines(tmp_path):
@@ -594,7 +610,8 @@ def test_join_runs_the_token_link_with_the_channel_port_only(tmp_path):
     g.gw.join(_conf(LINK), 8787)
     (run,) = g.runs
     assert run.argv == [SETUP, "--join", g.tmp_path_of("link")] and run.text == LINK
-    assert run.env == {"LINK_IF": "awglink", "HOST_CONF_DIR": "/etc/amnezia/amneziawg", "LINK_CHANNEL_PORT": "8787"}
+    assert run.env == {"LINK_IF": "awglink", "HOST_CONF_DIR": "/etc/amnezia/amneziawg", "LINK_CHANNEL_PORT": "8787",
+                       "AWG_GW_LOCK_HELD": "1"}, run.env
     assert g.modes == [0o600] and g.leftovers() == []
     g.gw.join(_conf(LINK), None)
     assert "LINK_CHANNEL_PORT" not in g.runs[-1].env
@@ -604,16 +621,20 @@ def test_join_finish_applies_the_standing_link_with_the_mark_and_the_extras(tmp_
     """`--apply <каталог>/<линк>.conf` с `JOIN_FINISH=1` — карантин снимает
     только этот прогон; подсеть пользователей и соседи — добавками."""
     g = _Gw(tmp_path)
-    g.gw.join_finish(8787, (EnvLine("CLIENT_SUBNET", "10.8.1.0/24"), EnvLine("PEER_LAN_NETS", "10.241.0.0/16")))
+    g.answer = lambda run: (0, "link: restarted\n")
+    started = g.gw.join_finish(8787, (EnvLine("CLIENT_SUBNET", "10.8.1.0/24"), EnvLine("PEER_LAN_NETS", "10.241.0.0/16")))
+    job = g.job(started)
+    assert (job.ok, job.how, job.kind) == (True, "restarted", "gwjoin"), job
     (run,) = g.runs
     assert run.argv == [SETUP, "--apply", "/etc/amnezia/amneziawg/awglink.conf"], run.argv
     assert run.env == {"LINK_IF": "awglink", "HOST_CONF_DIR": "/etc/amnezia/amneziawg", "LINK_CHANNEL_PORT": "8787",
-                       "CLIENT_SUBNET": "10.8.1.0/24", "PEER_LAN_NETS": "10.241.0.0/16", "JOIN_FINISH": "1"}
+                       "CLIENT_SUBNET": "10.8.1.0/24", "PEER_LAN_NETS": "10.241.0.0/16", "JOIN_FINISH": "1",
+                       "AWG_GW_LOCK_HELD": "1"}, run.env
 
 
 def test_join_finish_mark_cannot_be_overridden_by_extras(tmp_path):
     g = _Gw(tmp_path)
-    g.gw.join_finish(8787, (EnvLine("JOIN_FINISH", "0"),))
+    g.job(g.gw.join_finish(8787, (EnvLine("JOIN_FINISH", "0"),)))
     assert g.runs[0].env["JOIN_FINISH"] == "1"
 
 
@@ -730,14 +751,18 @@ def _wire_conf(conf: Conf) -> dict:
 
 
 def test_operation_kinds_and_time_classes():
-    """Все операции — действия класса «скрипт» (до двух минут): прогон
-    обвязки длится до 90 с, в классе действия ответ его не дождался бы."""
+    """Операции со скриптом — действия класса «скрипт» (до двух минут): прогон
+    обвязки длится до 90 с, в классе действия ответ его не дождался бы.
+    Полная обвязка после сопряжения — заданием: ответ — номер сразу (класс
+    действия по умолчанию), прогон с apt идёт дольше любого класса."""
     ops = ops_of(link_api.Api, "link")
     assert set(ops) == {"gw_link_apply", "gw_uplink_begin", "gw_uplink_end", "gw_join", "gw_join_finish",
                         "gw_rsv_up", "gw_rsv", "gw_rsv_transfer"}
-    acts = {n: f for n, f in ops.items() if n != "gw_rsv_transfer"}   # счётчики линка к резерву — чтение
+    acts = {n: f for n, f in ops.items() if n not in ("gw_rsv_transfer", "gw_join_finish")}   # счётчики — чтение
     assert {kind_of(f) for f in acts.values()} == {"act"}
     assert {time_ms(f) for f in acts.values()} == {timeouts.CLASS_MS["script"]}
+    assert kind_of(ops["gw_join_finish"]) == "act" and time_ms(ops["gw_join_finish"]) == timeouts.CLASS_MS["apply"]
+    assert G.JOIN_FINISH_S > timeouts.LOCAL_SCRIPT, "полный прогон после сопряжения уложился бы в класс — задание лишнее"
     assert G.LINK_S < timeouts.LOCAL_SCRIPT and G.UPLINK_S < timeouts.LOCAL_SCRIPT
 
 
@@ -751,7 +776,9 @@ def test_the_operations_over_the_wire(tmp_path):
     assert api.gw_uplink_begin(_conf(UPLINK, "uplink"), "awg0", (UnitEnvLine("GATEWAY_PUBKEY", KEY_A),), 0).ok
     assert api.gw_uplink_end("awg0", True).ok
     assert api.gw_join(_conf(LINK), 8787).ok
-    assert api.gw_join_finish(None, (EnvLine("CLIENT_SUBNET", "10.8.1.0/24"),)).ok
+    started = api.gw_join_finish(None, (EnvLine("CLIENT_SUBNET", "10.8.1.0/24"),))
+    job = remote(job_api.Api, "job", _ip).wait(started.job, 5)
+    assert job.done and job.ok, job
     assert [r.mode for r in seen] == ["--link-apply", "--uplink", "--uplink-commit", "--join", "--apply"]
     assert seen[0].env["IFACE_NETS"] == "192.168.68.0/24"
     assert "LINK_CHANNEL_PORT" not in seen[-1].env and seen[-1].env["JOIN_FINISH"] == "1"

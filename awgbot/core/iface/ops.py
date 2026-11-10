@@ -159,6 +159,7 @@ class Iface:
                 raise invalid("peer", "ips")
             header, blocks = conf.split(text)
             if any(b.pub == peer.pub for b in blocks):
+                self._settle(iface, peer.pub, want=True)
                 return False
             self._swap(iface, text, conf.build(header, [*blocks, conf.block_of(peer)]))
             return True
@@ -181,6 +182,7 @@ class Iface:
             header, blocks = conf.split(text)
             kept = [b for b in blocks if b.pub != pub]
             if len(kept) == len(blocks):
+                self._settle(iface, pub, want=False)
                 return False
             self._swap(iface, text, conf.build(header, kept))
             return True
@@ -238,6 +240,19 @@ class Iface:
                 log.error("интерфейс %s: прежний конфиг возвращён в файл, но не в ядро (%s %r)",
                           iface, again.name, again.data)
             raise
+
+    def _settle(self, iface: str, pub: str, *, want: bool) -> None:
+        """Путь «без изменений»: файл уже такой, но прошлую правку мог оборвать
+        перезапуск core между записью файла и `syncconf` — тогда пир в ядре
+        остался (отозванное устройство с доступом) или не появился, а повтор
+        ответил бы «не было» / «уже есть». Ядро расходится с файлом по этому
+        пиру — привести (отказ — отказ операции: повтор обязан сойтись)."""
+        done = self._host.run(["awg", "show", iface, "peers"], timeout=READ_S, ok=_ANY)
+        if done.code != 0:
+            return                                               # интерфейс не поднят: сверять не с чем
+        if (pub in done.out.split()) != want:
+            log.warning("интерфейс %s: пир в ядре расходится с конфигом (оборванная правка) — привожу", iface)
+            self._sync(iface, self._path(iface))
 
     def _sync(self, iface: str, path: str) -> None:
         """Ядро — к конфигу, без перезапуска интерфейса. Разобранный конфиг (с

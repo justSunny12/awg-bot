@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 import pytest
 
@@ -105,7 +106,9 @@ def test_up_runs_the_script_with_the_core_file_and_the_admin_addresses(tmp_path)
     got = g.gw.rsv_up(_conf(CONF, "rsvlink"), ("10.8.1.2", "10.8.1.3"))
     assert got == Script(True, "", "── Линк к резерву\nподнят"), got
     (run,) = g.runs
-    assert run.argv == [RSV, "--up", f"{g.state}/link/rsvlink-{os.getpid()}.conf"], run.argv
+    assert run.argv[:2] == [RSV, "--up"] and len(run.argv) == 3, run.argv
+    # имя временного файла — на вызов: два прогона подряд не делят один файл
+    assert re.fullmatch(rf"{re.escape(str(g.state))}/link/rsvlink-{os.getpid()}-\d+\.conf", run.argv[2]), run.argv
     assert run.text == CONF_TEXT, "скрипту подан не тот текст конфига"
     assert "PrivateKey = DUMMY-RSV-PRIV=" in run.text and "Table = off" in run.text
     assert run.env == {"ADMIN_IPS": "10.8.1.2,10.8.1.3"}, run.env
@@ -125,7 +128,8 @@ def test_the_temporary_file_is_root_only_and_gone_after_the_run(tmp_path):
     его нет; порядок — каталог, файл, прогон, удаление."""
     g = _Gw(tmp_path)
     g.gw.rsv_up(_conf(CONF, "rsvlink"), ())
-    path = f"{g.state}/link/rsvlink-{os.getpid()}.conf"
+    path = g.runs[0].argv[2]
+    assert path.startswith(f"{g.state}/link/rsvlink-{os.getpid()}-") and path.endswith(".conf"), path
     assert [r.mode for r in g.runs] == [0o600]
     assert [(e.kind, e.path or e.argv[1]) for e in g.host.events] == [
         ("mkdir", f"{g.state}/link"), ("write", path), ("run", "--up"), ("remove", path)]

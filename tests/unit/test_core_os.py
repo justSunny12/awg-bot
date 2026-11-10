@@ -151,6 +151,36 @@ def test_timeout_failure_carries_output_tail(host):
     assert ei.value.data["tail"] == "progress", ei.value.data
 
 
+def test_timeout_gives_the_program_a_term_first_so_its_trap_runs(host, tmp_path):
+    """Снятие по сроку — сначала SIGTERM группе: скрипт обвязки успевает
+    ловушкой вернуть то, что держит (копию конфига с ключом, правило), и
+    выйти сам; сразу SIGKILL оставил бы это на хосте."""
+    f = tmp_path / "trap"
+    script = f"trap 'echo cleaned > {f}; echo bye >&2; exit 1' TERM; sleep 10"
+    with pytest.raises(ApiError) as ei:
+        host.run(["sh", "-c", script], timeout=0.5)
+    assert ei.value.data["why"] == "timeout", ei.value.data
+    assert f.exists() and f.read_text() == "cleaned\n", "ловушка TERM не отработала — программу сняли сразу KILL"
+    assert ei.value.data["tail"].endswith("bye"), f"вывод ловушки не дошёл в хвост отказа: {ei.value.data}"
+
+
+def test_a_program_that_ignores_term_is_killed_after_the_grace(host, tmp_path, monkeypatch):
+    """Программа TERM не слушает — через `TERM_GRACE_S` её снимает KILL:
+    вызов возвращается, а не висит до конца программы."""
+    monkeypatch.setattr(hostmod, "TERM_GRACE_S", 0.3)
+    f = tmp_path / "pids"
+    started = time.monotonic()
+    try:
+        with pytest.raises(ApiError) as ei:
+            host.run(["sh", "-c", f"trap '' TERM; echo $$ > {f}; sleep 10"], timeout=0.5)
+        took = time.monotonic() - started
+        assert ei.value.data["why"] == "timeout", ei.value.data
+        assert 0.75 <= took < 5, f"вызов шёл {took:.2f} с: ни ожидания после TERM, ни KILL"
+        assert _gone(_pids(f)[0]), "программа, глухая к TERM, пережила снятие"
+    finally:
+        _reap(*_pids(f))
+
+
 def test_interrupt_while_waiting_kills_program(host, tmp_path, monkeypatch):
     """Отмена ожидания (KeyboardInterrupt, отмена потока) снимает программу с
     потомками и пробрасывается: висящих процессов от root не остаётся."""
@@ -531,12 +561,25 @@ def test_fake_host_matches_host_protocol_signatures():
     """Подставной хост — те же методы с теми же сигнатурами, что протокол:
     модуль, проверенный на нём, вызывает настоящий так же."""
     names = [n for n, v in vars(Host).items() if callable(v) and not n.startswith("_")]
-    assert set(names) == {"run", "read", "write", "remove", "exists", "mkdir"}
+    assert set(names) == {"run", "read", "write", "remove", "exists", "names", "mkdir"}
     for n in names:
         want = inspect.signature(getattr(Host, n))
         assert inspect.signature(getattr(FakeHost, n)) == want, n
         assert inspect.signature(getattr(LinuxHost, n)) == want, n
     _: Host = FakeHost()
+
+
+def test_names_lists_a_directory_sorted_and_nothing_for_a_missing_one(host, tmp_path):
+    """Имена в каталоге (уборка временных файлов на старте core): по порядку;
+    каталога нет или на его месте файл — пусто, а не отказ."""
+    (tmp_path / "b.conf").write_bytes(b"")
+    (tmp_path / "a.conf").write_bytes(b"")
+    (tmp_path / "sub").mkdir()
+    assert host.names(str(tmp_path)) == ("a.conf", "b.conf", "sub")
+    assert host.names(str(tmp_path / "нет")) == ()
+    assert host.names(str(tmp_path / "a.conf")) == ()
+    with pytest.raises(ValueError):
+        host.names("relative/dir")
 
 
 def test_mkdir_makes_one_level_with_the_named_mode(tmp_path):

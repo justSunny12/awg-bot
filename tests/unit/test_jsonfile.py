@@ -264,20 +264,24 @@ def test_the_line_epoch_known_to_the_reserve(tmp_path):
 def test_an_uplink_txn_journal_that_is_not_an_object_is_rolled_back_without_a_crash(tmp_path, monkeypatch, raw):
     """Журнал транзакции аплинка списком (или строкой) ронял откат на `.get`:
     файлы транзакции с ключом устройства оставались, а такт восстановления
-    падал на каждом тике. Теперь — пустой журнал: юнит не трогается, файлы прочь."""
+    падал на каждом тике. Теперь — пустой журнал: строк юнита в откат не идёт, файлы прочь."""
     from awgbot.domain.gateway.cfg.uplinktxn import CfgUplinkTxnMixin
     from awgbot.infra import gwguard
     monkeypatch.setattr(gwguard, "GW_ETC", str(tmp_path))
-    restored = []
-    monkeypatch.setattr(gwguard, "unit_restore", lambda text: restored.append(text))
+    ended = []
+    # откат — одним вызовом core: прежний конфиг и строки юнита из журнала (`restore`)
+    monkeypatch.setattr(gwguard, "uplink_end",
+                        lambda iface, commit, restore=None: (ended.append((iface, commit, restore)), ("ok", ""))[1])
     me = type("_U", (CfgUplinkTxnMixin,), {})()
     nxt, txn = me._cfg_uplink_paths()
     (tmp_path / "uplink.txn").write_text(raw, encoding="utf-8")
     (tmp_path / "uplink.next").write_text("[Interface]\n", encoding="utf-8")
-    assert me._cfg_uplink_back("", txn, finish=False) is True
-    assert restored == [] and not os.path.exists(txn) and not os.path.exists(nxt)
-    (tmp_path / "uplink.txn").write_text('{"iface": "awgup", "unit": "[Unit]\\n"}', encoding="utf-8")
-    assert me._cfg_uplink_back("", txn, finish=False) is True and restored == ["[Unit]\n"]
+    assert me._cfg_uplink_back("", txn) == "ok"
+    assert ended == [("", False, None)], f"строки юнита из журнала не-объекта: {ended}"
+    assert not os.path.exists(txn) and not os.path.exists(nxt)
+    (tmp_path / "uplink.txn").write_text('{"iface": "awgup", "unit": {"GATEWAY_PUBKEY": "K="}}', encoding="utf-8")
+    assert me._cfg_uplink_back("awgup", txn) == "ok"
+    assert ended[-1] == ("awgup", False, {"GATEWAY_PUBKEY": "K="}), ended
 
 
 def test_the_join_command_writes_the_join_file_private_and_unescaped(tmp_path, monkeypatch):
