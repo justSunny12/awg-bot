@@ -9,8 +9,8 @@
 процессов core они были бы сняты вместе с ним на его же остановке. Окружение
 юнита — только названное здесь; значения — по форме (шаг набора — латиница и
 цифры, sha256 — hex, роль ключа — из перечня проверки подписи), путь архива —
-свой. Проверка «есть ли на что откатиться» ничего не останавливает и идёт
-обычным запуском с ожиданием кода.
+свой. Проверка «есть ли на что откатиться» и уборка снимка данных по сроку
+ничего не останавливают и идут обычным запуском с ожиданием итога.
 """
 from __future__ import annotations
 
@@ -22,9 +22,9 @@ from pathlib import Path
 from typing import Final, Mapping
 
 from awgbot.core import verify
-from awgbot.core.os.host import Host, errno_word
+from awgbot.core.os.host import Host, errno_word, tail
 from awgbot.core.os.programs import AWG_BOT
-from awgbot.core.update.model import ARCHIVE_MAX, NO_SIG, Accepted
+from awgbot.core.update.model import ARCHIVE_MAX, NO_SIG, Accepted, PrevData, PrevState
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import Fd
@@ -34,11 +34,17 @@ log = logging.getLogger("awgbot.core")
 TMP_DIR: Final = "/tmp"                  # установщик убирает архив только отсюда
 SPAWN_S: Final = 20.0                    # запуск временного юнита: работы установщика не ждёт
 CHECK_S: Final = 30.0                    # `__update_revert --check` — прежний срок программы
+SWEEP_S: Final = 30.0                    # `__prev_data_sweep`: снимок и прежнее окружение убираются на месте
 UNIT_APPLY: Final = "awg-bot-selfupdate"
 UNIT_COMMIT: Final = "awg-bot-update-commit"     # и фиксация набора, и фиксация по отметке жизни — как прежде
 UNIT_REVERT: Final = "awg-bot-update-revert"
 _HOLD: Final = re.compile(r"[0-9A-Za-z]{0,16}")
 _SHA: Final = re.compile(r"[0-9a-f]{64}")
+# итог `__prev_data_sweep` — одна строка; версия «?» — в снимке она не записана
+_SWEEP: Final = re.compile(r"(?P<state>none|busy)|(?P<state_v>pending|dropped) (?P<ver>\S{1,32})"
+                           r"|(?P<state_u>kept) (?P<ver_u>\S{1,32}) (?P<until>[0-9]{1,12})")
+_STATES: Final[Mapping[str, PrevState]] = {"none": "none", "pending": "pending", "kept": "kept",
+                                           "dropped": "dropped", "busy": "busy"}
 
 
 class Update:
@@ -150,6 +156,24 @@ class Update:
             log.warning("обновление: проверка отката не ответила (%s %r)", e.name, e.data)
             raise
         return done.code == 0
+
+    def prev_sweep(self) -> PrevData:
+        self._present()
+        try:
+            done = self._host.run([self._bin, "__prev_data_sweep"], timeout=SWEEP_S)
+        except ApiError as e:
+            log.warning("обновление: уборка снимка данных не ответила (%s %r)", e.name, e.data)
+            raise
+        m = _SWEEP.fullmatch(done.out.strip())
+        if m is None:
+            log.warning("обновление: уборка снимка данных ответила не по форме: %r", tail(done.out))
+            raise ApiError("failed", {"cmd": "awg-bot", "why": "output"})
+        version = m["ver"] or m["ver_u"] or ""
+        got = PrevData(_STATES[m["state"] or m["state_v"] or m["state_u"]], "" if version == "?" else version,
+                       int(m["until"] or 0))
+        if got.state == "dropped":
+            log.info("обновление: снимок данных v%s убран по сроку", got.version or "?")
+        return got
 
     # ── общее ────────────────────────────────────────────────────────────────
     def _present(self) -> None:

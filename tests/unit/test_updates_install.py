@@ -192,6 +192,7 @@ def test_an_absent_host_service_is_said_without_its_name(monkeypatch):
         "запуск обновления: служба хоста отказала (unavailable, absent)"
     for call, what in ((updates.alive, "фиксация обновления"), (updates.commit, "фиксация набора"),
                        (updates.revert, "откат набора"), (updates.revert_ready, "проверка отката"),
+                       (updates.prev_sweep, "уборка снимка данных"),
                        (updates.restart_service, "перезапуск бота")):
         assert _why(call) == f"{what}: служба хоста отказала (unavailable, absent)"
 
@@ -202,7 +203,7 @@ def test_the_guest_instance_is_refused_before_the_host_service(core_inproc, monk
     monkeypatch.setattr(config, "GUEST", True)
     data = release_tgz()
     for call in (lambda: updates.apply(data, sha256=_sha(data)), updates.alive, updates.commit, updates.revert,
-                 updates.revert_ready, updates.restart_service):
+                 updates.revert_ready, updates.prev_sweep, updates.restart_service):
         assert _why(call) == install.GUEST_REFUSED
     assert marks.revert_check() == 2
     assert core_inproc.calls == [] and core_inproc.host.events == []

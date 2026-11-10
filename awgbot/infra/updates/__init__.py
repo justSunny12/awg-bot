@@ -64,7 +64,7 @@ from .meta import MetaError, META_ONLY_FROM
 from .github import (
     _API, _TIMEOUT, _request, _digest_hex, list_releases, _strip_tag,
     download_asset, release_body)
-from .install import apply, alive, commit, revert, revert_ready, restart_service
+from .install import apply, alive, commit, revert, revert_ready, prev_sweep, restart_service
 from .pick import next_release, _is_release_build, pick_target, waiting_target, chain_need, skipped
 
 __all__ = [
@@ -73,5 +73,5 @@ __all__ = [
     "meta", "MetaError", "META_ONLY_FROM",
     "_API", "_TIMEOUT", "_request", "_digest_hex", "list_releases",
     "_strip_tag", "download_asset", "apply", "release_body",
-    "alive", "commit", "revert", "revert_ready", "restart_service",
+    "alive", "commit", "revert", "revert_ready", "prev_sweep", "restart_service",
     "next_release", "_is_release_build", "pick_target", "waiting_target", "chain_need", "skipped"]

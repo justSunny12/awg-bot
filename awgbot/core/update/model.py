@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Mapping
+from typing import Annotated, Final, Literal, Mapping
 
 from awgbot.core.verify import SIG_MAX
 from awgbot.core.verify import WORDS as _SIGN_WORDS
@@ -14,6 +14,7 @@ Hold = Annotated[str, Max(HOLD)]         # шаг набора: латиница
 Sha256 = Annotated[str, Min(64), Max(64)]    # sha256 строчными hex
 SigText = Annotated[str, Max(SIG_MAX)]   # текст файла подписи; пусто — подписи у выпуска нет
 Version = Annotated[str, Max(32)]
+PrevState = Literal["none", "pending", "kept", "dropped", "busy"]   # слово итога `__prev_data_sweep`
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,20 @@ class Accepted:
     version: Version
     sha256: Sha256
     signed: bool
+
+
+@dataclass(frozen=True)
+class PrevData:
+    """Снимок данных прежней версии после уборки по сроку: `none` — снимка
+    нет; `pending` — обновление ещё не зафиксировано; `kept` — хранится до
+    `until`; `dropped` — убран этим вызовом; `busy` — идёт обновление,
+    фиксация или откат (уборка — в следующий раз). `version` — версия, чьи
+    данные в снимке (пусто — снимка нет либо версия в нём не записана),
+    `until` — секунды эпохи, до которых снимок хранится (только у `kept`,
+    иначе 0)."""
+    state: PrevState
+    version: Version
+    until: Annotated[int, Min(0)]
 
 
 # причина отказа `denied` → слова для человека: коды проверки подписи и свои
@@ -44,5 +59,5 @@ def denial(data: Mapping[str, object]) -> str:
     return WORDS.get(why, why)
 
 
-__all__ = ["ARCHIVE_MAX", "HOLD", "SIG_MAX", "Hold", "Sha256", "SigText", "Version", "Accepted",
+__all__ = ["ARCHIVE_MAX", "HOLD", "SIG_MAX", "Hold", "Sha256", "SigText", "Version", "Accepted", "PrevState", "PrevData",
            "NO_SIG", "WORDS", "UNSIGNED_SHA", "denial"]

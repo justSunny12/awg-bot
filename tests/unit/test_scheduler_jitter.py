@@ -2,7 +2,8 @@
 Сторож планировщиков обеих ролей: у каждой задачи, которая ходит в сеть
 (зонд, списки, фиды, проверка обновлений, месячная копия сервера, имена
 аккаунтов), есть джиттер — строго периодический запрос выглядит маячком
-(правило проекта). Своих копий у агента нет — и заданий копии тоже.
+(правило проекта). То же у суточной хостовой задачи — уборки снимка данных
+прежней версии по сроку. Своих копий у агента нет — и заданий копии тоже.
 """
 from __future__ import annotations
 
@@ -14,8 +15,9 @@ from apscheduler.triggers.interval import IntervalTrigger
 pytestmark = pytest.mark.unit
 
 # задачи, которым в сеть ходить по расписанию — и потому обязателен джиттер
-NETWORK_JOBS_MAIN = ("monitor", "routing_liveness", "backup", "backup_event", "update_check", "tg_names")
-NETWORK_JOBS_GW = ("gw_monitor", "gw_lan_lists", "gw_lan_services")
+NETWORK_JOBS_MAIN = ("monitor", "routing_liveness", "backup", "backup_event", "update_check", "tg_names",
+                     "prev_data_sweep")
+NETWORK_JOBS_GW = ("gw_monitor", "gw_lan_lists", "gw_lan_services", "prev_data_sweep")
 
 
 def _jitter(trigger) -> int:

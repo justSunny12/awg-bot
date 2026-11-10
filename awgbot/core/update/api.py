@@ -3,7 +3,9 @@
 Установщик (`awg-bot update`, `__update_commit`, `__update_revert`,
 `__update_guard --alive`) останавливает агента и сам core, поэтому идёт
 временным юнитом systemd вне обоих; core его запускает и итога не ждёт —
-итог приходит метками на диске новому процессу агента. Агент процессов не
+итог приходит метками на диске новому процессу агента. Команды, которые
+ничего не останавливают (`__update_revert --check`, `__prev_data_sweep`),
+идут обычным запуском с ожиданием итога. Агент процессов не
 запускает: он приносит архив дескриптором и подпись текстом.
 
 Что ставить, решает проверка здесь, а не слово агента: в поставке есть ключи
@@ -15,7 +17,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from awgbot.core.update.model import Accepted, Hold, Sha256, SigText
+from awgbot.core.update.model import Accepted, Hold, PrevData, Sha256, SigText
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Fd
 
@@ -54,3 +56,10 @@ class Api(Protocol):
     def revert_ready(self) -> bool:
         """Есть ли на что откатиться (`__update_revert --check`: код 0 — да,
         2 — нет). Иной код, срок, установщика нет — отказ (`failed`), а не «нет»."""
+
+    @act
+    def prev_sweep(self) -> PrevData:
+        """Уборка снимка данных прежней версии по сроку (`__prev_data_sweep`):
+        срок хранения вышел — снимок убирается (`dropped`), иначе ответ говорит,
+        что с ним (`none`, `pending`, `kept` с моментом `until`, `busy`).
+        Ненулевой код, срок, итог не по форме, установщика нет — `failed`."""

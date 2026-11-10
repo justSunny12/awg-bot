@@ -117,10 +117,12 @@ def _refused(up, tmp_path, data: bytes, sig: str, *, hold: str = "", sha: str | 
 def test_operation_kinds_and_time_classes():
     """Чтение одно — «есть ли на что откатиться» (установщик отвечает до 30 с:
     класс «применение»); остальное — действия того же класса: запуск юнита и
-    проверка архива в него укладываются, работы установщика никто не ждёт."""
+    проверка архива в него укладываются, работы установщика никто не ждёт;
+    уборка снимка данных по сроку ждёт итога установщика (до 30 с)."""
     ops = ops_of(update_api.Api, "update")
     assert {n: kind_of(f) for n, f in ops.items()} == {"apply": "act", "alive": "act", "commit": "act",
-                                                        "revert": "act", "revert_ready": "read"}
+                                                        "revert": "act", "revert_ready": "read",
+                                                        "prev_sweep": "act"}
     assert {time_ms(f) for f in ops.values()} == {timeouts.CLASS_MS["apply"]}
     assert U.CHECK_S * 1000 < timeouts.CLASS_MS["apply"] and U.SPAWN_S * 1000 < timeouts.CLASS_MS["apply"]
     assert M.ARCHIVE_MAX == 256 << 20 and M.SIG_MAX == verify.SIG_MAX
@@ -474,7 +476,7 @@ def test_only_the_agent_of_the_host_may_install(tmp_path, client):
     fd = _fd(tmp_path, data)
     try:
         for call in (lambda: stub.apply(fd, "", "", _sha(data)), stub.alive, stub.commit, stub.revert,
-                     stub.revert_ready):
+                     stub.revert_ready, stub.prev_sweep):
             with pytest.raises(RemoteError) as ei:
                 call()
             assert ei.value.name == "unknown_op", ei.value

@@ -488,5 +488,5 @@ async def test_gateway_scheduler_registers_its_jobs(svc, fake_bot):
         ids = {j.id for j in s.get_jobs()}
     finally:
         s.shutdown(wait=False)
-    assert {"gw_monitor", "gw_lan_lists", "gw_lan_services"} <= ids, ids
+    assert {"gw_monitor", "gw_lan_lists", "gw_lan_services", "prev_data_sweep"} <= ids, ids
     assert not [j for j in ids if "backup" in j or "update" in j], ids

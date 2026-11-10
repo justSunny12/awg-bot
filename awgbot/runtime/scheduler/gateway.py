@@ -146,4 +146,6 @@ def setup_gateway_scheduler(services, bot):
     scheduler.start()
     from awgbot.runtime.scheduler.listsnap import add_listsnap_nightly
     add_listsnap_nightly(scheduler, services, bot)          # снимки списков и «Скрыть»: такт после полуночи
+    from awgbot.runtime.scheduler.prevdata import add_prev_sweep
+    add_prev_sweep(scheduler, bot)                          # снимок данных прежней версии: уборка по сроку раз в сутки
     return scheduler

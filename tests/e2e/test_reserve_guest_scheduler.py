@@ -30,7 +30,7 @@ ROUTING = {"guest_routing", "routing_liveness"}
 # снимки списков и «Скрыть» в базе зоны: такт после полуночи и догон на старте
 LISTSNAP = {"listsnap_nightly", "listsnap_startup"}
 HOST_JOBS = {"backup", "monitor", "fleet", "gwjoin", "migration_watch", "ssh_access", "hostmetrics", "gw_delivery",
-             "resource_alerts", "update_check"}
+             "resource_alerts", "update_check", "prev_data_sweep"}
 
 
 @pytest.fixture()

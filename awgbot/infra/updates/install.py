@@ -19,7 +19,7 @@ import tempfile
 from typing import Any, Callable, TypeVar
 
 from awgbot.common import config
-from awgbot.core.update.model import ARCHIVE_MAX, SIG_MAX, denial
+from awgbot.core.update.model import ARCHIVE_MAX, SIG_MAX, PrevData, denial
 from awgbot.proto.errors import RemoteError
 
 from .model import UpdateError
@@ -139,6 +139,16 @@ def revert_ready() -> bool:
     if config.GUEST:
         raise UpdateError(GUEST_REFUSED)
     return bool(_core("проверка отката", lambda: _update().revert_ready()))
+
+
+def prev_sweep() -> PrevData:
+    """Уборка снимка данных прежней версии по сроку (`awg-bot
+    __prev_data_sweep`): что со снимком теперь — `state` (`none`, `pending`,
+    `kept`, `dropped` — убран этим вызовом, `busy`), `version`, `until`.
+    Не узнать — `UpdateError`."""
+    if config.GUEST:
+        raise UpdateError(GUEST_REFUSED)
+    return _core("уборка снимка данных", lambda: _update().prev_sweep())
 
 
 def restart_service() -> None:

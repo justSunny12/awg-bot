@@ -72,6 +72,15 @@ def update_applied(tag: str, body: str) -> str:
     return header + _changelog_block(body, header, tag)
 
 
+def prev_data_dropped(version: str) -> str:
+    """Снимок данных прежней версии убран по сроку (суточный такт уборки):
+    возврата командой больше нет. `version` — чьи данные были в снимке;
+    пусто — в снимке она не записана, строка идёт без неё."""
+    ver = f" {_e(_ver(version))}" if str(version or "").strip() else ""
+    return (f"Снимок данных{ver} убран: прошло 7 дней после обновления — "
+            f"<code>awg-bot rollback</code> больше недоступен")
+
+
 def update_not_applied(tag: str, installed: str) -> str:
     return (f"⚠️ Обновление до {_e(_ver(tag))} не применилось, работает "
             f"{_e(_ver(installed))} — журнал: <code>journalctl -u awg-bot-selfupdate* -o short-iso</code>")
