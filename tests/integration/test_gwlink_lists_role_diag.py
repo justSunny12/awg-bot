@@ -28,7 +28,6 @@ import zlib
 import pytest
 
 from awgbot.common import config
-from awgbot.domain import gateway as gwmod
 from awgbot.domain import gwsnapshot
 from awgbot.domain.gateway import GatewayServices
 from awgbot.infra import gwguard, routing
@@ -295,9 +294,10 @@ class _Pi(GatewayServices):
 
 
 @pytest.fixture()
-async def pi(services, link, tmp_path, monkeypatch):
+async def pi(services, link, tmp_path, monkeypatch, core_inproc):
     """Шлюз: юнит совпадает с выдаваемым (настройки не едут), скрипт списков
-    записывает, откуда его попросили брать фиды, journalctl/nft подменены."""
+    записывает, откуда его попросили брать фиды; программы запускает только
+    служба хоста — `ran` отдаёт всё, что она запускала."""
     want = services.gwlink_issued_env(services.db.gateway(1))
     assert want["LAN_MODE"] == "1" and want["RESOLVER"] == "10.9.1.1"
     unit = _Unit(tmp_path, monkeypatch, text=UNIT_TEXT.replace(
@@ -309,9 +309,7 @@ async def pi(services, link, tmp_path, monkeypatch):
     lists_runs: list[str] = []
     monkeypatch.setattr(gwguard, "run_lan_lists",
                         lambda timeout=600, from_dir="": lists_runs.append(from_dir) or (True, ""))
-    ran: list[list[str]] = []
-    monkeypatch.setattr(gwmod.base, "_run", lambda a, timeout=10: ran.append(list(a)) or
-                        subprocess.CompletedProcess(a, 0, stdout=b"journal line\n", stderr=b""))
+    ran = core_inproc.host.commands
     conf = tmp_path / "awglink.conf"
     conf.write_text(f"[Interface]\nPrivateKey = {PRIV}\n", encoding="utf-8")
     monkeypatch.setattr(config, "GW_LINK_CONF", str(conf))
@@ -570,11 +568,14 @@ async def test_a_server_asking_for_a_diagnostic_gets_nothing_run_and_no_answer(s
     прислать «ask tail» — шлюз обязана ничего не запустить, ничего не
     прочесть и не оборвать сессию: неизвестная просьба пропускается."""
     await _up(services, pi)
-    before = list(pi["ran"])
+    before = pi["ran"]()
     for name in ("unit", "table", "../../etc/shadow"):
         assert await link.send(1, "ask", {"what": "tail", "name": name}), "сессия есть — отправка должна пройти"
     await asyncio.sleep(0.5)
-    assert pi["ran"] == before, f"по просьбе диагностики на шлюзе что-то запустилось: {pi['ran']}"
+    # служба хоста работает и сама (маршрут по умолчанию для тика) — диагностика узнаётся по тому,
+    # что она запускала прежде: хвост журнала юнита и текстовая выдача таблицы
+    asked = [a for a in pi["ran"]()[len(before):] if a[0] == "journalctl" or a[:2] == ("nft", "list")]
+    assert asked == [], f"по просьбе диагностики на шлюзе что-то запустилось: {asked}"
     assert pi["client"]._writer is not None and link.online(1), "просьба диагностики оборвала сессию"
 
 

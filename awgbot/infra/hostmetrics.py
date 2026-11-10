@@ -12,6 +12,10 @@ hostmetrics.py — локальные метрики железа co-located х�
 Питание (read_pi_throttled) — только на Raspberry Pi: модель из
 /proc/device-tree/model (is_raspberry_pi); на другом устройстве питания нет
 ни в строках, ни в алертах.
+
+Что читается файлом (/proc, sysfs, statvfs) — читается здесь. Вердикт SMART и
+слово питания у `vcgencmd` даёт только программа с правами: её запускает
+служба хоста (`infra/hostfacts`), процессов у этого модуля нет.
 """
 from __future__ import annotations
 
@@ -215,25 +219,16 @@ def _resolve_dev_root() -> str:
 
 def read_smart_health(dev: str | None = None) -> str | None:
     """Вердикт SMART корневого диска: "OK" / "FAIL" / None (нечем или не о чем:
-    SD-карты SMART не отдают, smartctl может не стоять). None — не «всё
-    хорошо», а «не смотрели», и панель такую строку не рисует."""
-    import shutil
-    import subprocess
+    SD-карты SMART не отдают, smartctl может не стоять; служба хоста не
+    ответила — тоже None). None — не «всё хорошо», а «не смотрели», и панель
+    такую строку не рисует. Вердикт служба хоста берёт по битам кода возврата
+    smartctl, не по слову «failed» в выводе: ошибка открытия устройства тоже
+    пишет «failed», и панель показывала SMART FAIL здоровому диску."""
     dev = dev or root_block_device()
-    if not dev or dev.startswith("/dev/mmcblk") or not shutil.which("smartctl"):
+    if not dev or dev.startswith("/dev/mmcblk"):
         return None
-    try:
-        proc = subprocess.run(["smartctl", "-H", dev], capture_output=True, timeout=15)
-    except Exception:                                  # noqa: BLE001
-        return None
-    # Вердикт — по битам кода возврата smartctl, не по слову «failed» в
-    # выводе: ошибка открытия устройства тоже пишет «failed», и панель
-    # показывала SMART FAIL здоровому диску. Биты 0–2: нечем смотреть;
-    # бит 3: диск сам сообщает FAILING; иначе — прошёл.
-    rc = int(proc.returncode)
-    if rc < 0 or rc & 0b111:
-        return None
-    return "FAIL" if rc & 0b1000 else "OK"
+    from awgbot.infra import hostfacts
+    return hostfacts.smart(dev)
 
 
 def read_disk_percent(path: str = "/") -> float | None:
@@ -255,8 +250,8 @@ _THROTTLED_SYSFS = "/sys/devices/platform/soc/soc:firmware/get_throttled"
 
 def _read_throttled_sysfs(path: str = _THROTTLED_SYSFS) -> int | None:
     """То же слово состояния из sysfs (Pi 4/5, прошивка отдаёт hex — с «0x»
-    или без): чтение файла вместо exec vcgencmd на каждый тик. None — файла
-    нет (не Pi или старая прошивка) — тогда vcgencmd."""
+    или без): чтение файла вместо запуска vcgencmd на каждый тик. None — файла
+    нет (не Pi или старая прошивка) — тогда vcgencmd у службы хоста."""
     try:
         raw = pathlib.Path(path).read_text(encoding="ascii").strip()
         return int(raw[2:] if raw.lower().startswith("0x") else raw, 16)
@@ -283,10 +278,12 @@ _is_pi: bool | None = None
 
 
 def read_pi_throttled() -> dict | None:
-    """Состояние питания/троттлинга Raspberry Pi через vcgencmd.
+    """Состояние питания/троттлинга Raspberry Pi: sysfs, без него — vcgencmd
+    у службы хоста.
 
-    None — не Pi или vcgencmd недоступен: отличать «всё хорошо» от «нечем
-    посмотреть» обязателен именно вызывающий, поэтому наружу не 0, а None.
+    None — не Pi, vcgencmd недоступен или служба хоста не ответила: отличать
+    «всё хорошо» от «нечем посмотреть» обязателен именно вызывающий, поэтому
+    наружу не 0, а None.
     Недонапряжение — классическая тихая смерть Pi: внешне работает, под
     нагрузкой виснет, и связать это с блоком питания неоткуда.
     """
@@ -294,12 +291,9 @@ def read_pi_throttled() -> dict | None:
         return None
     raw = _read_throttled_sysfs()
     if raw is None:
-        import subprocess
-        try:
-            out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True,
-                                 timeout=5).stdout.decode(errors="replace")
-            raw = int(out.split("=")[1].strip(), 16)
-        except Exception:                              # noqa: BLE001
+        from awgbot.infra import hostfacts
+        raw = hostfacts.throttled()
+        if raw is None:
             return None
     now = [t for bit, t in _THROTTLE_BITS_NOW.items() if raw & (1 << bit)]
     ever = [t for bit, t in _THROTTLE_BITS_EVER.items() if raw & (1 << bit)]

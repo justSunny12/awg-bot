@@ -247,14 +247,11 @@ class StatusMixin:
         экран обязан показывать то, что уедет в следующую выданную ссылку."""
         from awgbot.infra import awglock
         g = settings.get
-        import subprocess
-        kernel = ""
-        try:
-            cp = subprocess.run(["modinfo", "-F", "version", "amneziawg"],
-                                capture_output=True, timeout=10)
-            kernel = cp.stdout.decode(errors="replace").strip() if cp.returncode == 0 else ""
-        except (OSError, subprocess.SubprocessError):
-            kernel = ""
+        from awgbot.infra import hostfacts
+        # Версию модуля читает служба хоста; не ответила или экран рисует гостевой
+        # экземпляр (он службу хоста не зовёт) — «не узнать»: пустая строка, как
+        # прежде при отказе modinfo.
+        kernel = (hostfacts.awg_module() or ("", ""))[0]
         tag = awglock.built_module_tag() or awglock.module_tag()
         if tag:
             # Показываем ТЕГ, и только его: version.h апстрим бампает не на

@@ -111,7 +111,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     zone.sweep()
     out.add("zone", zone_api.Api, zone, clients={"zone.store_mount": agent_open, "zone.take": agent_open})
     out.add("lan", lan_api.Api, Lan(host, jobs))              # помощники локальной сети шлюза: списки, свои домены, записи соседей
-    out.add("host", host_api.Api, HostOps(host, jobs))        # сам хост: порт sshd
+    out.add("host", host_api.Api, HostOps(host, jobs, scripts=scripts))   # сам хост: порт sshd, факты, уборка сборок модуля ядра
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 

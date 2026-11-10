@@ -1,12 +1,11 @@
-"""base.py — общее для миксинов агента: замок применения, запуск команд с
-таймаутом, дата-классы проверки и сводки.
+"""base.py — общее для миксинов агента: замок применения, дата-классы
+проверки и сводки.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import subprocess
 from dataclasses import asdict, dataclass, field, fields
 
 from awgbot.util import timeutil
@@ -25,23 +24,6 @@ import threading  # noqa: E402
 # под этим замком без ожидания, отказ словами. Между процессами (ручной запуск,
 # юнит, systemd-run) прогоны разводит flock самого скрипта обвязки.
 _APPLY_LOCK = threading.Lock()
-
-
-TIMEOUT_MARK = "не уложилось в"
-
-
-def _run(argv: list[str], timeout: int = 10) -> subprocess.CompletedProcess:
-    """subprocess.run с таймаутом, который не бросает: отказ по времени — тот
-    же отказ (код 124, причина в stderr), иначе исключение из тика или хендлера
-    роняло бы их молча."""
-    try:
-        return subprocess.run(argv, capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(argv, 124, b"", f"{TIMEOUT_MARK} {timeout} с".encode())
-
-
-def _out(proc) -> str:
-    return proc.stdout.decode(errors="replace")
 
 
 @dataclass

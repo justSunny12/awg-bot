@@ -1,7 +1,8 @@
 """Unit: awgbot.infra.hostmetrics — локальное чтение метрик железа.
 
 Файлы /proc и statvfs подменяем, чтобы тест был детерминирован и не зависел
-от нагрузки песочницы.
+от нагрузки песочницы. Вердикт SMART и слово питания у `vcgencmd` даёт служба
+хоста — в тестах она в том же процессе над подставным хостом (`core_inproc`).
 """
 
 import pytest
@@ -150,38 +151,65 @@ def test_no_device_tree_means_not_a_pi_and_the_answer_is_kept(model):
     assert hm.is_raspberry_pi() is False, "ответ перечитан — кэша нет"
 
 
-def test_off_a_pi_power_is_not_read_at_all(model, monkeypatch):
+def test_off_a_pi_power_is_not_read_at_all(model, monkeypatch, core_inproc):
     """Не Pi — питание не смотрим вовсе: ни sysfs, ни vcgencmd. Иначе агент
     на обычном сервере рисовал бы «питание ОК», которое ничем не проверено,
     или алертил бы по случайному файлу."""
-    import subprocess
-
     def forbidden(*a, **k):
         raise AssertionError("не Pi, а питание всё равно читают")
     monkeypatch.setattr(hm, "_read_throttled_sysfs", forbidden)
-    monkeypatch.setattr(subprocess, "run", forbidden)
+    core_inproc.facts.throttled = "throttled=0x0\n"
     model.write_bytes(b"Generic x86 board\x00")
     assert hm.read_pi_throttled() is None
+    assert core_inproc.calls == [], "не Pi, а службу хоста про питание всё равно спросили"
 
 
-def test_on_a_pi_power_is_read_and_decoded(model, monkeypatch):
+def test_on_a_pi_power_is_read_and_decoded(model, monkeypatch, core_inproc):
     model.write_bytes(b"Raspberry Pi 4 Model B Rev 1.4\x00")
     monkeypatch.setattr(hm, "_read_throttled_sysfs", lambda: 0x50001)
     assert hm.read_pi_throttled() == {"raw": 0x50001, "now": ["недонапряжение"],
                                       "ever": ["недонапряжение случалось", "троттлинг случался"]}
+    assert core_inproc.calls == [], "слово есть в sysfs — программу на каждый тик не запускают"
 
 
-def test_on_a_pi_without_sysfs_a_failing_vcgencmd_means_unknown(model, monkeypatch):
-    """Pi без файла в sysfs и без vcgencmd (или vcgencmd упал) — «нечем
-    посмотреть» (None), а не «питание ОК»."""
-    import subprocess
-
-    def boom(*a, **k):
-        raise FileNotFoundError("vcgencmd")
+def test_on_a_pi_without_sysfs_the_word_comes_from_vcgencmd(model, monkeypatch, core_inproc):
+    """Старая прошивка: файла в sysfs нет — слово даёт `vcgencmd` у службы хоста."""
     model.write_bytes(b"Raspberry Pi 3 Model B\x00")
     monkeypatch.setattr(hm, "_read_throttled_sysfs", lambda: None)
-    monkeypatch.setattr(subprocess, "run", boom)
+    core_inproc.facts.throttled = "throttled=0x50005\n"
+    assert hm.read_pi_throttled() == {"raw": 0x50005, "now": ["недонапряжение", "троттлинг"],
+                                      "ever": ["недонапряжение случалось", "троттлинг случался"]}
+    assert core_inproc.host.commands() == [("vcgencmd", "get_throttled")]
+
+
+@pytest.mark.parametrize("answer", ["absent", "code", "timeout", "garbage", "spawn"])
+def test_on_a_pi_without_sysfs_a_failing_vcgencmd_means_unknown(model, monkeypatch, core_inproc, answer):
+    """Pi без файла в sysfs и без vcgencmd (или vcgencmd упал, не ответил в
+    срок, сказал не то) — «нечем посмотреть» (None), а не «питание ОК»."""
+    from awgbot.core.os.host import Done
+    from awgbot.proto.errors import ApiError
+    model.write_bytes(b"Raspberry Pi 3 Model B\x00")
+    monkeypatch.setattr(hm, "_read_throttled_sysfs", lambda: None)
+    if answer != "absent":                               # из коробки программы на подставном хосте нет
+        core_inproc.host.on(("vcgencmd", "get_throttled"), {
+            "code": Done(255, "", "VCHI initialization failed\n"),
+            "timeout": ApiError("failed", {"cmd": "vcgencmd", "why": "timeout", "tail": ""}),
+            "garbage": Done(0, "error=1 error_msg=\"Command not registered\"\n", ""),
+            "spawn": ApiError("failed", {"cmd": "vcgencmd", "why": "spawn", "os": "EACCES"})}[answer])
     assert hm.read_pi_throttled() is None
+    assert core_inproc.calls == ["host.throttled"]
+
+
+def test_the_guest_instance_reads_no_power_and_no_smart_through_the_host_service(model, monkeypatch, core_inproc):
+    """Гостевой экземпляр службу хоста не зовёт: оба чтения — «не узнать»."""
+    from awgbot.common import config
+    monkeypatch.setattr(config, "GUEST", True)
+    model.write_bytes(b"Raspberry Pi 3 Model B\x00")
+    monkeypatch.setattr(hm, "_read_throttled_sysfs", lambda: None)
+    monkeypatch.setattr(hm, "root_block_device", lambda: "/dev/sda")
+    core_inproc.facts.throttled, core_inproc.facts.smart = "throttled=0x0\n", 0
+    assert hm.read_pi_throttled() is None and hm.read_smart_health() is None
+    assert core_inproc.calls == [] and core_inproc.host.events == []
 
 
 def test_without_a_power_reading_the_gateway_screens_say_nothing_about_power():
@@ -197,17 +225,54 @@ def test_without_a_power_reading_the_gateway_screens_say_nothing_about_power():
     assert "питание ОК" in texts.gateway_panel(st), "на Pi строка питания есть"
 
 
-def test_smart_verdict_comes_from_the_exit_code_not_from_the_word_failed(monkeypatch):
+def test_smart_verdict_comes_from_the_exit_code_not_from_the_word_failed(monkeypatch, core_inproc):
     """Ошибка открытия устройства тоже печатает «failed» — здоровый диск
     показывался как SMART FAIL. Вердикт — по битам кода возврата smartctl."""
-    import shutil
-    import subprocess
+    from awgbot.core.os.host import Done
     monkeypatch.setattr(hm, "root_block_device", lambda: "/dev/sda")
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/sbin/smartctl")
     for rc, want in ((0, "OK"), (8, "FAIL"), (2, None), (1, None), (4, None), (32, "OK"), (40, "FAIL")):
-        monkeypatch.setattr(subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(
-            argv, rc, b"Smartctl open device: /dev/sda failed: Permission denied\n", b""))
+        core_inproc.host.on(("smartctl", "-H"), Done(
+            rc, "Smartctl open device: /dev/sda failed: Permission denied\n", ""))
         assert hm.read_smart_health() == want, rc
+    run = [e for e in core_inproc.host.events if e.kind == "run"][-1]
+    assert (run.argv, run.timeout) == (("smartctl", "-H", "/dev/sda"), 15.0), "диск и срок программы — прежние"
+
+
+@pytest.mark.parametrize("answer", ["absent", "timeout", "spawn", "signal"])
+def test_smart_not_answered_is_not_looked_at_rather_than_ok(monkeypatch, core_inproc, answer):
+    """smartctl не стоит, не ответил в срок, не запустился, снят сигналом —
+    «не смотрели» (None): панель строку SMART не рисует вовсе."""
+    from awgbot.proto.errors import ApiError
+    monkeypatch.setattr(hm, "root_block_device", lambda: "/dev/nvme0n1")
+    if answer != "absent":
+        core_inproc.host.on(("smartctl", "-H"), {
+            "timeout": ApiError("failed", {"cmd": "smartctl", "why": "timeout", "tail": ""}),
+            "spawn": ApiError("failed", {"cmd": "smartctl", "why": "spawn", "os": "ENOEXEC"}),
+            "signal": ApiError("failed", {"cmd": "smartctl", "code": -9, "tail": ""})}[answer])
+    assert hm.read_smart_health() is None
+    assert core_inproc.calls == ["host.smart"]
+
+
+@pytest.mark.parametrize("dev", ["/dev/mmcblk0", ""])
+def test_smart_is_not_asked_where_there_is_nothing_to_ask(monkeypatch, core_inproc, dev):
+    """SD-карта SMART не отдаёт, корень не найден — службу хоста не зовём."""
+    monkeypatch.setattr(hm, "root_block_device", lambda: dev)
+    core_inproc.facts.smart = 0
+    assert hm.read_smart_health() is None
+    assert core_inproc.calls == [] and core_inproc.host.events == []
+
+
+def test_a_root_on_a_mapped_volume_is_still_asked(monkeypatch, core_inproc):
+    """Корень на томе LVM (`/dev/mapper/…`): smartctl спрашивают, как прежде, — ответит он сам."""
+    monkeypatch.setattr(hm, "root_block_device", lambda: "/dev/mapper/vg-root")
+    core_inproc.facts.smart = 2
+    assert hm.read_smart_health() is None
+    assert core_inproc.host.commands() == [("smartctl", "-H", "/dev/mapper/vg-root")]
+
+
+def test_the_module_starts_no_programs_itself():
+    import pathlib
+    assert "subprocess" not in pathlib.Path(hm.__file__).read_text(encoding="utf-8")
 
 
 def test_dev_root_is_resolved_through_sysfs(monkeypatch, tmp_path):

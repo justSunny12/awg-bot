@@ -132,10 +132,56 @@ def test_one_good_measurement_resets_the_bad_streak(svc):
 
 # ── пробы ────────────────────────────────────────────────────────────────────
 
-def test_versions_parses_modinfo(svc, monkeypatch):
-    monkeypatch.setattr(gw.base, "_run", lambda a, timeout=10: _cp(0,
-        "filename: /x\nversion:        3.1.20260812\nsrcversion:     ABCDEF\n"))
+def test_versions_parses_modinfo(svc, core_inproc):
+    """Версию и srcversion модуля читает служба хоста (`modinfo amneziawg`, срок прежний)."""
+    core_inproc.facts.module = ("3.1.20260812", "ABCDEF")
     assert svc.versions() == ("3.1.20260812", "ABCDEF")
+    run = [e for e in core_inproc.host.events if e.kind == "run"][-1]
+    assert (run.argv, run.timeout) == (("modinfo", "amneziawg"), 10.0)
+    core_inproc.facts.module = None
+    assert svc.versions() == ("", ""), "модуля на диске нет — пустые строки, как прежде"
+
+
+@pytest.mark.parametrize("answer", ["failed", "timeout", "unavailable", "output"])
+def test_versions_not_read_are_empty_and_never_cached(svc, monkeypatch, core_inproc, answer):
+    """Служба хоста не ответила про модуль — «не узнать»: панель рисует пустые
+    строки, как прежде при отказе modinfo, но в кэш статики (45 минут) такой
+    ответ не идёт — следующий тик спрашивает снова."""
+    from awgbot.core.os.host import Done
+    from awgbot.infra import hostmetrics
+    from awgbot.proto.errors import ApiError
+    monkeypatch.setattr(svc, "kernel_coverage", lambda: ([], 1))
+    monkeypatch.setattr(hostmetrics, "read_smart_health", lambda: None)
+    core_inproc.host.on(("modinfo", "amneziawg"), {
+        "failed": ApiError("failed", {"cmd": "modinfo", "why": "spawn", "os": "EACCES"}),
+        "timeout": ApiError("failed", {"cmd": "modinfo", "why": "timeout", "tail": ""}),
+        "unavailable": ApiError("unavailable", {"cmd": "modinfo"}),
+        "output": Done(0, "что-то не про модуль\n", "")}[answer])
+    assert svc.versions() == ("", "")
+    assert svc._static()[0] == ("", "") and "_static_cache" not in svc.__dict__, "неузнанное легло в кэш"
+    core_inproc.facts.wire(core_inproc.host)
+    core_inproc.facts.module = ("3.1.20260812", "ABCDEF")
+    assert svc._static()[0] == ("3.1.20260812", "ABCDEF"), "после отказа спросили снова"
+    asked = core_inproc.calls.count("host.awg_module")
+    assert svc._static()[0] == ("3.1.20260812", "ABCDEF") and core_inproc.calls.count("host.awg_module") == asked, \
+        "узнанное — из кэша"
+
+
+def test_smart_not_read_is_never_cached(svc, monkeypatch, core_inproc):
+    """То же про SMART: отказ службы хоста — не «SMART спрашивать не о чем»."""
+    from awgbot.infra import hostmetrics
+    from awgbot.proto.errors import ApiError
+    monkeypatch.setattr(svc, "kernel_coverage", lambda: ([], 1))
+    monkeypatch.setattr(hostmetrics, "root_block_device", lambda: "/dev/sda")
+    core_inproc.facts.module = ("3.1.20260812", "ABCDEF")
+    core_inproc.host.on(("smartctl", "-H"), ApiError("failed", {"cmd": "smartctl", "why": "timeout", "tail": ""}))
+    assert svc._static()[2] is None and "_static_cache" not in svc.__dict__
+    core_inproc.facts.wire(core_inproc.host)
+    core_inproc.facts.smart = 8
+    assert svc._static()[2] == "FAIL" and "_static_cache" in svc.__dict__
+    core_inproc.facts.smart = None                       # smartctl на хосте нет: это ответ, а не отказ
+    svc.invalidate_static()
+    assert svc._static()[2] is None and "_static_cache" in svc.__dict__, "«нечем посмотреть» кэшируется"
 
 
 def test_link_status_reads_freshest_handshake(svc, monkeypatch, core_inproc):
@@ -180,7 +226,7 @@ IPT_FWD = ("iptables", "-w", "2", "-S", "FORWARD")
 def _guard_run(core, sets, chains=None, fwd_policy="accept", masq=("end0", "awg0"), iptables_s=""):
     """Таблицу awg_gw_guard и чужой FORWARD читает core: их ответы — у
     подставного хоста core (`sets=None` — таблицы нет, `iptables_s=None` —
-    iptables нет). Возвращает _run/subprocess-стаб для того, что агент пока
+    iptables нет). Возвращает subprocess-стаб для того, что прежний слой пока
     зовёт сам (systemctl, ip)."""
     import json
     from awgbot.core.os.host import Done
@@ -208,7 +254,6 @@ def test_plumbing_reads_the_guard_table(svc, monkeypatch, core_inproc):
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24", "10.99.99.0/30"],
                       "tg_nets4": list(GatewayServices.TG_RANGES)})
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     checks = {c.name: c for c in svc.plumbing_checks()}
@@ -225,7 +270,6 @@ def test_plumbing_flags_foreign_subnet_and_missing_table(svc, monkeypatch, core_
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.8.1.0/24"], "tg_nets4": []}, chains=("input",))
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     checks = {c.name: c for c in svc.plumbing_checks()}
@@ -233,7 +277,6 @@ def test_plumbing_flags_foreign_subnet_and_missing_table(svc, monkeypatch, core_
     assert checks[gc.CHECK_CHAINS].ok is False
     # таблицы нет вовсе
     run = _guard_run(core_inproc, None)
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     checks = {c.name: c for c in svc.plumbing_checks()}
     assert checks[gc.CHECK_GUARD].ok is False
@@ -245,7 +288,6 @@ def test_masquerade_check_disabled_without_subnet_is_unknown_not_ok(svc, monkeyp
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "")
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     checks = {c.name: c for c in svc.plumbing_checks()}
@@ -258,7 +300,6 @@ def test_foreign_drop_policy_on_forward_is_reported(svc, monkeypatch, core_inpro
     import subprocess as sp
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy="drop")
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     checks = {c.name: c for c in svc.plumbing_checks()}
@@ -376,7 +417,6 @@ def test_plumbing_reports_uplink_policy(svc, monkeypatch, core_inproc):
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     monkeypatch.setattr(gwguard, "uplink_interface", lambda: "awg0")
@@ -389,7 +429,6 @@ def test_plumbing_reports_uplink_policy(svc, monkeypatch, core_inproc):
     assert checks["маскарад в аплинк"].ok is True, "masquerade в awg0 стоит"
     # без маскарада в аплинк агент на чистой машине нем — проверка это видит
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, masq=("end0",))
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     checks = {c.name: c for c in svc.plumbing_checks()}
     assert checks["маскарад в аплинк"].ok is False and "«🚑 Восстановить»" in checks["маскарад в аплинк"].detail
@@ -408,7 +447,6 @@ def test_tick_reuses_uplink_probe_for_heal(svc, monkeypatch, core_inproc):
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     calls = {"iface": 0, "policy": 0, "ensure": []}
@@ -461,7 +499,6 @@ def test_unit_enabled_is_cached_until_invalidated(svc, monkeypatch, core_inproc)
         seen.append(1)
         return Done(0, f"ActiveState=active\nUnitFileState={state['file']}\nResult=success\n", "")
     core_inproc.host.on(("systemctl", "show", config.GW_UNIT), show)
-    monkeypatch.setattr(gw.base, "_run", base)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: base(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     monkeypatch.setattr(gwguard, "uplink_interface", lambda: "")
@@ -576,7 +613,6 @@ def _forward(svc, monkeypatch, core, iptables_s: str, policy: str = "drop"):
     monkeypatch.setattr(config, "GW_LINK_IF", "awglink")
     run = _guard_run(core, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy=policy,
                      iptables_s=iptables_s)
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     return {c.name: c for c in svc.plumbing_checks()}[gc.CHECK_FORWARD_POLICY]
@@ -687,16 +723,14 @@ def test_reassert_guarded_refuses_while_applying_and_while_the_unit_starts(svc, 
     assert svc.reassert() == (True, "") and calls == [1, 1], "кнопка ходит тем же путём"
 
 
-def test_run_turns_a_timeout_into_a_refusal_not_an_exception(monkeypatch):
-    """TimeoutExpired из тика или хендлера ронял их молча: теперь код 124 и
-    причина в stderr — вызывающий показывает отказ."""
-    import subprocess as sp
-
-    def slow(argv, capture_output=True, timeout=10):
-        raise sp.TimeoutExpired(argv, timeout)
-    monkeypatch.setattr(sp, "run", slow)
-    proc = gw._run(["sleep", "99"], timeout=7)
-    assert proc.returncode == 124 and gw.TIMEOUT_MARK in proc.stderr.decode() and "7 с" in proc.stderr.decode()
+def test_the_agent_of_the_gateway_starts_no_programs_itself():
+    """Запуск программ с таймаутом у агента шлюза снят вместе с последним
+    вызывающим (`modinfo`): всё, что требует программы, исполняет служба хоста."""
+    import pathlib
+    root = pathlib.Path(gw.__file__).parent
+    assert not hasattr(gw.base, "_run") and not hasattr(gw, "_run")
+    for path in sorted(root.rglob("*.py")):
+        assert "subprocess" not in path.read_text(encoding="utf-8"), path
 
 
 def test_masquerade_on_a_moved_default_route_is_flagged_and_reasserted(svc, monkeypatch, core_inproc):
@@ -707,7 +741,6 @@ def test_masquerade_on_a_moved_default_route_is_flagged_and_reasserted(svc, monk
     from awgbot.infra import gwguard
     monkeypatch.setattr(config, "GW_CLIENT_SUBNET", "10.9.1.0/24")
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []})
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     monkeypatch.setattr(gwguard, "uplink_interface", lambda: "awg0")
@@ -789,7 +822,6 @@ def test_an_unread_forward_chain_is_not_checked_rather_than_red(svc, monkeypatch
     run = _guard_run(core_inproc, {"tunnel_nets4": ["10.9.1.0/24"], "tg_nets4": []}, fwd_policy="drop")
     core_inproc.host.on(IPT_FWD, ApiError("failed", {"cmd": "iptables", "why": "timeout", "tail": ""})
                         if answer == "timeout" else Done(4, "", "Another app is currently holding the xtables lock."))
-    monkeypatch.setattr(gw.base, "_run", run)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: run(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     c = {c.name: c for c in svc.plumbing_checks()}[gc.CHECK_FORWARD_POLICY]
@@ -810,7 +842,6 @@ def _unit_host(svc, monkeypatch, core_inproc, answers):
         seen.append(1)
         return Done(0, answers[min(len(seen), len(answers)) - 1], "")
     core_inproc.host.on(("systemctl", "show", config.GW_UNIT), show)
-    monkeypatch.setattr(gw.base, "_run", base)
     monkeypatch.setattr(sp, "run", lambda argv, **kw: base(argv))
     monkeypatch.setattr(gw.base, "pathlib_read", lambda p: "1\n")
     monkeypatch.setattr(gwguard, "uplink_interface", lambda: "")

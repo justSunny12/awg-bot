@@ -135,8 +135,8 @@ def test_dropin_only_mutes_ports():
 def test_the_contract_has_exactly_these_operations_and_the_executor_knows_the_programs():
     ops = ops_of(host_api.Api, "host")
     assert set(ops) == {"port_busy", "sshd_effective", "sshd_listening", "sshd_owner", "omv_firewall_rules",
-                        "sshd_port_put"}
-    assert {n for n, fn in ops.items() if kind_of(fn) == "act"} == {"sshd_port_put"}
+                        "sshd_port_put", "smart", "throttled", "awg_module", "awg_prune"}
+    assert {n for n, fn in ops.items() if kind_of(fn) == "act"} == {"sshd_port_put", "awg_prune"}
     assert {"ss", "sshd", "systemctl", "omv-confdbadm"} <= PROGRAMS
     assert time_ms(ops["port_busy"]) > S.READ_S * 1000
     for name in ("sshd_effective", "sshd_owner", "omv_firewall_rules"):   # `sshd -T` и база OMV — секунды: класс «применение»

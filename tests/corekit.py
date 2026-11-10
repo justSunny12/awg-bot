@@ -1246,12 +1246,20 @@ class HostFacts:
     `unavailable`, как у настоящего хоста); `units` — юниты, которые знает
     `systemctl list-unit-files` (строка вывода, как у настоящего: имя и
     состояние); `rtt` — адрес → времена ответов в мс по порядку запросов
-    (адреса нет — все запросы потеряны: код 1 и ни одной строки `time=`)."""
+    (адреса нет — все запросы потеряны: код 1 и ни одной строки `time=`).
+
+    Железо и модуль ядра — как у хоста без них: `module` — (version, srcversion)
+    из `modinfo amneziawg` (None — модуля нет: код 1); `smart` — код возврата
+    `smartctl -H` (None — программы нет); `throttled` — что печатает `vcgencmd
+    get_throttled` (None — программы нет)."""
 
     def __init__(self, host=None, *, dnsmasq: str | None = DNSMASQ_NFTSET, units=("dnsmasq.service",)):
         self.dnsmasq = dnsmasq
         self.units: set[str] = set(units)
         self.rtt: dict[str, list[float]] = {}
+        self.module: tuple[str, str] | None = None
+        self.smart: int | None = None
+        self.throttled: str | None = None
         if host is not None:
             self.wire(host)
 
@@ -1259,7 +1267,30 @@ class HostFacts:
         host.on(("dnsmasq", "--version"), self._version)
         host.on(("systemctl", "list-unit-files"), self._units)
         host.on(("ping",), self._ping)
+        host.on(("modinfo", "amneziawg"), self._modinfo)
+        host.on(("smartctl", "-H"), self._smartctl)
+        host.on(("vcgencmd", "get_throttled"), self._vcgencmd)
         return self
+
+    def _modinfo(self, argv, stdin):
+        if self.module is None:
+            return Done(1, "", "modinfo: ERROR: Module amneziawg not found.\n")
+        version, src = self.module
+        return Done(0, "filename:       /lib/modules/6.12.0/updates/dkms/amneziawg.ko.xz\n"
+                       "license:        GPL v2\n"
+                    + (f"version:        {version}\n" if version else "")
+                    + (f"srcversion:     {src}\n" if src else "")
+                    + "depends:        udp_tunnel,ip6_udp_tunnel\nvermagic:       6.12.0 SMP preempt mod_unload aarch64\n", "")
+
+    def _smartctl(self, argv, stdin):
+        if self.smart is None:
+            raise ApiError("unavailable", {"cmd": "smartctl"})
+        return Done(self.smart, "SMART overall-health self-assessment test result: PASSED\n", "")
+
+    def _vcgencmd(self, argv, stdin):
+        if self.throttled is None:
+            raise ApiError("unavailable", {"cmd": "vcgencmd"})
+        return Done(0, self.throttled, "")
 
     def _version(self, argv, stdin):
         if self.dnsmasq is None:

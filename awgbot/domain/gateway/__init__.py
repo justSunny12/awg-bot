@@ -32,16 +32,15 @@ domain/ (установка обновления и итог после пере
 
 Чтения и правки хоста — через core (фасад infra/gwguard: таблицы, юнит обвязки,
 скрипт обвязки, линк к резерву, интерфейсы, маршруты, свой резолвер, mDNS,
-помощники локальной сети `awg-lan-*.sh` — заданиями core).
-Прямыми (subprocess, base._run) до шага host.* остались `modinfo amneziawg`,
-`/proc/sys/net/ipv4/ip_forward` и поиск модуля по каталогам ядра. Каждая проба
+помощники локальной сети `awg-lan-*.sh` — заданиями core; фасад infra/hostfacts:
+модуль ядра AWG, SMART, питание платы). Процессов агент не запускает; сам читает
+только файлы — `/proc/sys/net/ipv4/ip_forward` и модуль по каталогам ядра. Каждая проба
 возвращает данные, а не бросает: отказ core на тике — значение по умолчанию;
 панель обязана рисоваться и на полумёртвом шлюзе — именно тогда она нужнее всего.
 """
 
-from .base import (GwCheck, GwStatus, TIMEOUT_MARK, _APPLY_LOCK, _run, _out,
-                   pathlib_read, log)
-from . import base  # noqa: F401 — модуль хелперов: тесты подменяют base._run и base.pathlib_read
+from .base import GwCheck, GwStatus, _APPLY_LOCK, pathlib_read, log
+from . import base  # noqa: F401 — модуль хелперов: тесты подменяют base.pathlib_read
 from .link import LinkMixin
 from .monitor import MonitorMixin
 from .tgmark import TgMarkMixin
@@ -77,5 +76,4 @@ class GatewayServices(SelfUpdateMixin, MailMixin, GwSshMixin,
         self.channel = ChannelState()
 
 
-__all__ = ["GatewayServices", "GwCheck", "GwStatus", "TIMEOUT_MARK", "_APPLY_LOCK", "_run", "_out",
-           "pathlib_read", "log", "base"]
+__all__ = ["GatewayServices", "GwCheck", "GwStatus", "_APPLY_LOCK", "pathlib_read", "log", "base"]

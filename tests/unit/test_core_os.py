@@ -768,7 +768,10 @@ def test_programs_core_may_run_are_exactly_these():
     `ping` — пинг шлюза по линку (ICMP требует прав); `dig` и `avahi-browse` —
     вопросы своему резолверу и обзор mDNS на шлюзе (агент процессов не запускает);
     `apt-get` — только пакеты гостевой зоны резерва, заданием; `ss`, `sshd` и
-    `omv-confdbadm` — порт sshd хоста: кто слушает, проверка конфига, база OMV."""
+    `omv-confdbadm` — порт sshd хоста: кто слушает, проверка конфига, база OMV;
+    `smartctl`, `vcgencmd` и `modinfo` — факты о хосте: вердикт SMART, слово
+    питания платы, версия модуля ядра AWG."""
     from awgbot.core.os.programs import PROGRAMS
     assert PROGRAMS == frozenset({"apt-get", "awg", "awg-quick", "avahi-browse", "dig", "dnsmasq", "ip", "ipset", "iptables",
-                                  "nft", "omv-confdbadm", "ping", "ss", "sshd", "systemctl"}), sorted(PROGRAMS)
+                                  "modinfo", "nft", "omv-confdbadm", "ping", "smartctl", "ss", "sshd", "systemctl",
+                                  "vcgencmd"}), sorted(PROGRAMS)

@@ -197,12 +197,17 @@ class MonitorMixin:
         self.invalidate_ssh_static()
 
     def _static(self) -> tuple[tuple[str, str], tuple[list[str], int], str | None]:
-        from awgbot.infra import hostmetrics
+        from awgbot.infra import hostfacts, hostmetrics
         c = self.__dict__.get("_static_cache")
         if c and time.monotonic() - c[0] < self._STATIC_TTL:
             return c[1], c[2], c[3]
+        before = hostfacts.refusals()
         ver, cov, smart = self.versions(), self.kernel_coverage(), hostmetrics.read_smart_health()
-        self.__dict__["_static_cache"] = (time.monotonic(), ver, cov, smart)
+        # Модуль и SMART читает служба хоста. Не ответила (перезапуск при обновлении, занята) —
+        # это «не узнать», а не «модуля нет» и не «SMART не о чем спрашивать»: такой ответ
+        # в кэш не кладём, иначе пустая строка прожила бы в панели 45 минут. Следующий тик спросит снова.
+        if hostfacts.refusals() == before:
+            self.__dict__["_static_cache"] = (time.monotonic(), ver, cov, smart)
         return ver, cov, smart
 
     @staticmethod

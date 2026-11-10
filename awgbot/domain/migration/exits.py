@@ -2,8 +2,6 @@
 повышение второго интерфейса до основного."""
 from __future__ import annotations
 
-import os
-
 from awgbot.common import config
 from awgbot.agent.enums import FriendStatus
 from awgbot.infra import awg
@@ -305,20 +303,14 @@ class MigrationExitsMixin:
 
     @staticmethod
     def _prune_old_kernel_builds() -> None:
-        import subprocess
-        script = config.BASE_DIR / "install" / "awg-kernel-install.sh"
-        lock = config.BASE_DIR / "install" / "awg.lock"
-        try:
-            proc = subprocess.run(["bash", str(script), "prune"], capture_output=True,
-                                  timeout=120, env={**os.environ, "AWG_LOCK": str(lock)})
-        except (OSError, subprocess.SubprocessError) as e:
-            log.warning("prune: не запустилось: %s", e)
-            return
-        if proc.returncode != 0:
-            log.warning("prune: прежние сборки не убраны: %s",
-                        proc.stderr.decode(errors="replace").strip()[-200:])
+        """Скрипт уборки запускает служба хоста. Переезд к этому шагу уже
+        состоялся: отказ — предупреждение в журнал, финал идёт дальше."""
+        from awgbot.infra import hostfacts
+        ok, said = hostfacts.awg_prune()
+        if ok:
+            log.info("prune: %s", said)
         else:
-            log.info("prune: %s", proc.stdout.decode(errors="replace").strip().splitlines()[-1:])
+            log.warning("prune: прежние сборки не убраны: %s", said[-200:])
 
     @staticmethod
     def _retire_interface(name: str) -> None:

@@ -289,12 +289,8 @@ class LinkMixin:
 
     def versions(self) -> tuple[str, str]:
         """(version, srcversion) модуля. version у сборок AWG ВРЁТ (тег 0828 нёс
-        строку 0812) — различать сборки можно только по srcversion."""
-        out = base._out(base._run(["modinfo", "amneziawg"]))
-        ver = src = ""
-        for line in out.splitlines():
-            if line.startswith("version:"):
-                ver = line.split(":", 1)[1].strip()
-            elif line.startswith("srcversion:"):
-                src = line.split(":", 1)[1].strip()
-        return ver, src
+        строку 0812) — различать сборки можно только по srcversion. Читает
+        служба хоста; не ответила — пустые строки («не узнать» панель рисует
+        так же, как прежде отказ modinfo), а в кэш статики такой ответ не идёт."""
+        from awgbot.infra import hostfacts
+        return hostfacts.awg_module() or ("", "")
