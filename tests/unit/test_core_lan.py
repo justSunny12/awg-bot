@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import errno
 import threading
+import time
 
 import pytest
 
@@ -371,7 +372,15 @@ def test_the_facade_lists_keep_three_last_lines_and_pass_the_feed_flag(core):
 def test_the_facade_waits_for_the_job_by_polling(core):
     go = threading.Event()
     core.host.on((LAN_LISTS,), lambda argv, stdin: (go.wait(5), Done(0, "готово\n", ""))[1])
-    threading.Timer(0.3, go.set).start()
+
+    def release():
+        # помощник кончает работу, когда фасад опросил задание дважды: по таймеру тест падал бы
+        # на загруженной машине (поток теста мог не успеть опросить ни разу)
+        end = time.monotonic() + 5
+        while core.calls.count("job.wait") < 2 and time.monotonic() < end:
+            time.sleep(0.01)
+        go.set()
+    threading.Thread(target=release, daemon=True).start()
     assert gwguard.run_lan_lists() == (True, "готово")
     assert core.calls[0] == "lan.lists_refresh" and core.calls.count("job.wait") > 1, core.calls
 
