@@ -3,6 +3,11 @@
 # фиксация и откат набора обновлений (`__update_commit`, `__update_revert`).
 # Снимок данных при переходе через версию совместимости, `rollback` и архив
 # выпуска для набора шлюза — в соседней части rollback.sh.
+# Из бота эти глаголы запускает core (группа update, awgbot/core/update/):
+# `update` — после проверки подписи, временным юнитом awg-bot-selfupdate-*;
+# `__update_guard --alive` и `__update_commit` — юнитом awg-bot-update-commit-*,
+# `__update_revert` — awg-bot-update-revert-*, `__update_revert --check` —
+# обычным запуском. Сам бот процессов установки не запускает.
 #
 # Не запускается сам: awg-bot.sh читает его при разборе
 # (`. "$SELF_DIR/install/lib/update.sh"`), и пути, утилиты (log, warn, die,

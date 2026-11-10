@@ -60,6 +60,14 @@
 #   sudo sh routing-link-setup.sh --apply      # поднять
 #   sudo sh routing-link-setup.sh --rekey      # новые ключи линка (смена/снятие шлюза)
 #   sudo sh routing-link-setup.sh --rollback   # снять
+# КТО ЗАПУСКАЕТ. Режимы, которые зовёт бот (ниже: --adopt, --reassert, --rekey,
+# --rekey-*, --join-*, --rollback), запускает по его просьбе core (link.slot_run,
+# awgbot/core/link/slot.py) копией из каталога поставки: режим — из закрытого
+# перечня, окружение — только ключи этого скрипта и только по форме значения
+# (окружение бота не наследуется), CONF_DIR называет core; срок — 110 с вместе с
+# ожиданием замка линка (два прогона по одному линку разом не идут). --apply
+# при развёртывании — заданием core route.provision. Юнит awg-link@<if> и
+# человек запускают копию в /usr/local/sbin сами.
 # Два режима зовёт юнит awg-link@<if>, руками они не нужны:
 #   --reassert   довести обвязку и переподнять линк после загрузки (ExecStart)
 #   --down       опустить линк (ExecStop; через скрипт, а не путём к awg-quick)
