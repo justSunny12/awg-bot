@@ -179,7 +179,8 @@ def test_interleaved_server_steps_are_undone_by_one_server_revert(fleet):
     fleet.s.fleet_slot_set(1, {"id": "a1b2c3d4", "run": run["id"], "target": "v3.5.0", "prev": "v3.4.0",
                                "state": "done", "hold": True})
     fleet.server("3.5.0")
-    out = fleet.s._fleet_rollback_begin(fleet.run(), _fc.fleet_order.FleetOut(), 1, "сеть")
+    from awgbot.domain.fleet.order import FleetOut
+    out = fleet.s._fleet_rollback_begin(fleet.run(), FleetOut(), 1, "сеть")
     assert out.server == "revert" and fleet.run()["server"]["want"] == "v3.4.0"
     fleet.s.fleet_server_act(out)
     fleet.server("3.4.0")

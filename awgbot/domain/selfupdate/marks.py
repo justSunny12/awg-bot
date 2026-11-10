@@ -13,7 +13,8 @@
   слова сервера AWG в сессии канала. Раньше — нельзя: старт процесса ещё не
   значит, что он работает. Сторожа нет — отметка не нужна и не пишется.
   Поставив отметку, бот сразу зовёт фиксацию (`awg-bot __update_guard
-  --alive`, вне своего cgroup): живой код не ждёт окна сторожа.
+  --alive` — её запускает служба хоста вне его cgroup): живой код не ждёт
+  окна сторожа.
 - `update-rolled-back` — метка отката сторожем (JSON: version, prev, at):
   её читает прежний процесс на старте (pop_rolled_mark) — сервер уведомляет
   и снимает свой шаг набора, агент отвечает `rolled_back`.
@@ -85,13 +86,15 @@ def pop_rolled_mark(data_dir: Optional[str] = None) -> dict:
 
 
 def revert_check() -> int:
-    """`awg-bot __update_revert --check`: 0 — есть на что откатиться, 2 — нет."""
-    import subprocess
-    from awgbot.infra.updates import _AWG_BOT_BIN
+    """`awg-bot __update_revert --check` у службы хоста: 0 — есть на что
+    откатиться, 2 — нет. Не узнать (служба хоста не ответила, установщик
+    отказал) — тоже 2: откат на месте без уверенности не начинают, понижение
+    идёт с GitHub; причина — в журнале."""
+    from awgbot.infra import updates
     try:
-        return subprocess.run([_AWG_BOT_BIN, "__update_revert", "--check"],
-                              capture_output=True, timeout=30).returncode
-    except (OSError, subprocess.SubprocessError):
+        return 0 if updates.revert_ready() else 2
+    except updates.UpdateError as e:
+        log.warning("проверка отката не удалась — считаю, что откатиться не на что: %s", e)
         return 2
 
 
@@ -191,11 +194,11 @@ def mark_alive(reason: str, data_dir: Optional[str] = None) -> bool:
 
 
 def _commit_now() -> None:
-    """Фиксация сразу по отметке — вне cgroup бота (как апдейтер): прежние код
-    и окружение снимает `awg-bot.sh`, без отметки он ничего не делает."""
-    from awgbot.infra.detach import spawn_detached
-    from awgbot.infra.updates import _AWG_BOT_BIN
-    spawn_detached([_AWG_BOT_BIN, "__update_guard", "--alive"], unit_prefix="awg-bot-update-commit")
+    """Фиксация сразу по отметке — вне cgroup бота (как апдейтер; запускает
+    служба хоста): прежние код и окружение снимает `awg-bot.sh`, без отметки
+    он ничего не делает."""
+    from awgbot.infra import updates
+    updates.alive()
 
 
 def install_busy() -> bool:

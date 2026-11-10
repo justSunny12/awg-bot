@@ -31,6 +31,7 @@ from awgbot.core.job import api as job_api
 from awgbot.core.host import api as host_api
 from awgbot.core.lan import api as lan_api
 from awgbot.core.zone import api as zone_api
+from awgbot.core.update import api as update_api
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller
@@ -121,6 +122,11 @@ def lan() -> lan_api.Api:
 def host() -> host_api.Api:
     """Сам хост: порт sshd — кто слушает, чей конфиг, смена порта; SMART, питание платы, модуль ядра AWG."""
     return _stub("host", host_api.Api)
+
+
+def update() -> update_api.Api:
+    """Установка выпуска: архив дескриптором, фиксация и откат набора, отметка жизни."""
+    return _stub("update", update_api.Api)
 
 
 def job() -> job_api.Api:

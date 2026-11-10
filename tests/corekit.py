@@ -23,7 +23,8 @@
 генератор, `LanmapKernel` — таблица адресов в туннеле, `HostFacts` — сборка
 резолвера, юниты и пинг для самопроверки транзита, `AcctKernel` — таблица учёта РФ-трафика, `Awg` — интерфейсы AWG за ним (конфиги файлами хоста,
 программы `awg` и `awg-quick`), `ZoneNet` — пространство гостевой зоны резерва (счётчики
-интерфейсов внутри, снятие стороны линка), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), `SshdHost` — sshd хоста (конфиги, `ss`, `sshd`, `systemctl`), и `LocalCore` — core в том же процессе для
+интерфейсов внутри, снятие стороны линка), `LanHelpers` — помощники локальной сети шлюза (`awg-lan-*.sh`), `SshdHost` — sshd хоста (конфиги, `ss`, `sshd`, `systemctl`),
+`installer_units` / `installer_runs` / `release_tgz` — команды установщика поставки и архив для него, и `LocalCore` — core в том же процессе для
 прежнего кода (`awgbot.infra.coreclient`); его ставит каждому тесту
 `tests/conftest.py`.
 """
@@ -35,12 +36,13 @@ import json
 import shutil
 import tempfile
 from dataclasses import dataclass, field
-from typing import Callable, Collection, Mapping, Sequence, Union
+import io
+from typing import IO, Callable, Collection, Mapping, Sequence, Union
 
 from awgbot.core import server
 from awgbot.core.desired import Desired
-from awgbot.core.os.host import READ_MAX, Done, LinuxHost, absolute, program_of, tail
-from awgbot.core.os.programs import LAN_HELPERS, PROGRAMS
+from awgbot.core.os.host import READ_MAX, Done, LinuxHost, absolute, copy_fd, program_of, regular_size, tail
+from awgbot.core.os.programs import AWG_BOT, LAN_HELPERS, PROGRAMS
 from awgbot.proto.errors import ApiError
 
 Answer = Union[Done, BaseException, Callable[[tuple[str, ...], "bytes | None"], Done]]
@@ -178,6 +180,72 @@ class FakeHost:
         absolute(path)
         return self.owners.get(path)
 
+    def take(self, fd: int, path: str, *, limit: int, mode: int = 0o600) -> int:
+        """Дескриптор читается настоящий (те же проверки вида и предела, что у
+        настоящего хоста), файл ложится в память; шаг журнала — запись."""
+        absolute(path)
+        regular_size(fd, limit)
+        if path in self.files:
+            raise FileExistsError(errno.EEXIST, "File exists", path)
+        buf = bytearray()
+        copy_fd(fd, buf.extend, limit)
+        self.events.append(Event("write", path=path, data=bytes(buf), mode=mode))
+        self.files[path] = File(bytes(buf), mode)
+        return len(buf)
+
+    def open(self, path: str) -> IO[bytes]:
+        absolute(path)
+        if path not in self.files:
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", path)
+        return io.BytesIO(self.files[path].data)
+
+
+
+# ── установщик поставки за подставным хостом ────────────────────────────────
+@dataclass(frozen=True)
+class InstallerUnit:
+    """Команда установщика, ушедшая временным юнитом: имя юнита, окружение из
+    `--setenv` и аргументы после пути `awg-bot`."""
+    unit: str
+    env: Mapping[str, str]
+    args: tuple[str, ...]
+    timeout: float | None = None
+
+
+def installer_units(host) -> list[InstallerUnit]:
+    """Временные юниты установщика (`systemd-run … awg-bot …`) по порядку запусков."""
+    out = []
+    for e in host.events:
+        if e.kind != "run" or e.argv[:1] != ("systemd-run",) or AWG_BOT not in e.argv:
+            continue
+        at = e.argv.index(AWG_BOT)
+        flags = e.argv[1:at]
+        env = dict(f[len("--setenv="):].split("=", 1) for f in flags if f.startswith("--setenv="))
+        unit = next((f[len("--unit="):] for f in flags if f.startswith("--unit=")), "")
+        out.append(InstallerUnit(unit, env, tuple(e.argv[at + 1:]), e.timeout))
+    return out
+
+
+def installer_runs(host) -> list[list[str]]:
+    """Все команды установщика, которые core отдал хосту (временным юнитом и
+    обычным запуском): аргументы после пути `awg-bot` — `["__update_commit"]`,
+    `["update", <файл>]`."""
+    return [list(argv[argv.index(AWG_BOT) + 1:]) for argv in host.commands() if AWG_BOT in argv]
+
+
+def release_tgz(version: str = "5.0.1", *, extra: bytes = b"") -> bytes:
+    """Архив поставки с версией внутри (`awgbot/__version__.py`) — то, что core
+    читает при установке; `extra` — чтобы получить другой архив той же версии."""
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for path, data in (("./awg-bot.sh", b"#!/bin/bash\n" + extra),
+                           ("./awgbot/__version__.py", f'__version__ = "{version}"\n'.encode()),
+                           ("./awgbot/__init__.py", b"")):
+            info = tarfile.TarInfo(path)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
 
 
 def hostless_core_argv(python: str) -> list[str]:
@@ -196,11 +264,14 @@ def hostless_core_argv(python: str) -> list[str]:
     return [python, "-c", shim]
 
 
-def core_over(host, root=None, *, awg_dir=None, scripts=None):
+def core_over(host, root=None, *, awg_dir=None, scripts=None, update_keys=None):
     """Собранный core над подставным хостом: принятое состояние — во временном
     каталоге (свой на вызов, убирается при выходе) или в названном `root`;
     `awg_dir` — каталог конфигов AWG (не назван — умолчание core); `scripts` —
-    каталог скриптов поставки (не назван — его нет, как у core без генераторов)."""
+    каталог скриптов поставки (не назван — его нет, как у core без генераторов);
+    `update_keys` — каталог ключей подписи выпусков (не назван — пустой каталог
+    теста: ключей нет, как у поставки до их заведения, и что лежит в рабочей
+    копии, на тест не влияет)."""
     if root is None:
         root = tempfile.mkdtemp(prefix="awg-core-desired-")
         atexit.register(shutil.rmtree, root, True)
@@ -208,6 +279,7 @@ def core_over(host, root=None, *, awg_dir=None, scripts=None):
     desired = Desired(Path(root))
     desired.open()
     kw = {"gw_lock": str(Path(root) / "awg-gw-apply.lock")}   # замок обвязки шлюза — в каталоге теста, не /run
+    kw["update_keys"] = Path(update_keys) if update_keys is not None else Path(root) / "no-release-keys"
     if awg_dir is not None:
         kw["awg_dir"] = awg_dir
     if scripts is not None:
@@ -1899,7 +1971,9 @@ class LocalCore:
 
     def __init__(self, *, legacy=(), root=None):
         import threading
-        self.host = FakeHost(scripts=(SCRIPTS,), helpers=LAN_HELPERS)
+        self.host = FakeHost(scripts=(SCRIPTS,), helpers=(*LAN_HELPERS, AWG_BOT))
+        self.host.files[AWG_BOT] = File(b"", 0o755)   # установщик поставки на месте, как на установленном хосте
+        self.update_keys = None                    # каталог ключей подписи выпусков; не назван — ключей нет
         self.lan = LanHelpers(self.host)           # помощники локальной сети шлюза: из коробки их на диске нет
         self.kernel = Kernel(self.host, legacy=legacy)
         self.guard = GuardKernel(self.host, stdin=False)   # таблица файервола хоста: из коробки её нет
@@ -1918,6 +1992,10 @@ class LocalCore:
         self._built = None
         self._link = None
         self._lock = threading.Lock()
+
+    def installer(self):
+        """Команды установщика, которые core отдал хосту (`installer_runs`)."""
+        return installer_runs(self.host)
 
     def _load(self, argv, stdin):
         """`nft -f -`: таблица файервола хоста (её текст не только ASCII) — своему
@@ -1956,7 +2034,8 @@ class LocalCore:
         with self._lock:
             if self._link is None:
                 from awgbot.common import config
-                self._built = core_over(self.host, self._root, awg_dir=config.AWG_DIR, scripts=SCRIPTS)
+                self._built = core_over(self.host, self._root, awg_dir=config.AWG_DIR, scripts=SCRIPTS,
+                                        update_keys=self.update_keys)
                 link = InProc(self._built.dispatcher, client="agent", part="agent", via="core")
                 link.hello()
                 self._link = link

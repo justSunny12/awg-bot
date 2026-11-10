@@ -93,7 +93,7 @@ class SelfUpdateCacheMixin:
         self.db.set_state(self._RELEASES_KEY, json.dumps({
             "installed": config.INSTALLED_VERSION,
             "releases": [{"tag": r.tag, "title": r.title, "body": (r.body or "")[:_BODY_MAX],
-                          "asset_url": r.asset_url, "sha256": r.sha256,
+                          "asset_url": r.asset_url, "sha256": r.sha256, "sig_url": r.sig_url,
                           "meta": r.meta, "meta_bad": r.meta_bad, "withdrawn": r.withdrawn,
                           "prerelease": bool(r.prerelease)} for r in newer],
         }, ensure_ascii=False))
@@ -117,7 +117,8 @@ class SelfUpdateCacheMixin:
                                        title=str(r.get("title") or ""), meta=meta,
                                        meta_bad=str(r.get("meta_bad") or ""),
                                        withdrawn=str(r.get("withdrawn") or ""),
-                                       prerelease=bool(r.get("prerelease"))))
+                                       prerelease=bool(r.get("prerelease")),
+                                       sig_url=r.get("sig_url") or None))
         out.sort(key=lambda x: x.version)
         return out
 

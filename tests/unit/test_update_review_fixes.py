@@ -42,17 +42,21 @@ def test_the_confirm_names_the_agents_the_server_needs(fleet):
 
 
 
-def test_the_updater_gets_the_verified_sha256_and_the_hold_id(monkeypatch):
-    from awgbot.infra import detach
-    seen = []
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, unit_prefix, env=None: seen.append(env))
-    updates.apply(b"DUMMY", hold="a1b2c3d4", sha256="c" * 64)
-    assert seen[0]["AWG_UPDATE_HOLD"] == "a1b2c3d4" and seen[0]["AWG_BOT_VERIFIED_SHA256"] == "c" * 64
-    updates.apply(b"DUMMY")
-    assert "AWG_UPDATE_HOLD" not in seen[1] and "AWG_BOT_VERIFIED_SHA256" not in seen[1]
-    import os
-    for env in seen:
-        os.remove(env["AWG_UPDATE_CLEANUP"])
+def test_the_updater_gets_the_verified_sha256_and_the_hold_id(core_inproc):
+    """Установщик (его запускает служба хоста) получает sha256, сверенный с
+    выпуском, — второго запроса к GitHub не делает — и id шага набора; без шага
+    удержания нет. Без sha256 поставка не уходит вовсе."""
+    from tests.corekit import installer_units, release_tgz
+    blob = release_tgz("3.5.0")
+    sha = hashlib.sha256(blob).hexdigest()
+    updates.apply(blob, hold="a1b2c3d4", sha256=sha)
+    updates.apply(blob, sha256=sha)
+    first, second = installer_units(core_inproc.host)
+    assert first.env["AWG_UPDATE_HOLD"] == "a1b2c3d4" and first.env["AWG_BOT_VERIFIED_SHA256"] == sha
+    assert "AWG_UPDATE_HOLD" not in second.env and second.env["AWG_BOT_VERIFIED_SHA256"] == sha
+    with pytest.raises(updates.UpdateError, match="нет sha256"):
+        updates.apply(blob)
+    assert len(installer_units(core_inproc.host)) == 2
 
 
 def test_the_digest_of_each_version_survives_a_chain_and_its_rollback(services, monkeypatch, tmp_path):

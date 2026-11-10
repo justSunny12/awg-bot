@@ -53,8 +53,6 @@ def _fleet(*, target: str | None = V1, main: bool = True, gw: bool = True, needs
         mp.setattr(updates, "list_releases", lambda **_: list(releases))
         mp.setattr(awglock, "generation", lambda: 1)
         services.apply_update = lambda r, hold=False: None
-        from awgbot.domain.fleet import order as fleet_order
-        mp.setattr(fleet_order, "_spawn", lambda argv, unit: None)
         for i, (name, ver, online, label) in enumerate(gws, start=1):
             dev = services.add_device(ADM, name)
             services.db.gateway_add(dev.device_id, "awglink" if i == 1 else f"awglink{i}", 443 + i,

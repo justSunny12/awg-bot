@@ -175,7 +175,7 @@ def test_the_server_update_step_pauses_the_line_after_the_download_before_applyi
     monkeypatch.setattr(rsvactions, "run_threadsafe", lambda acts: order.append(("pause", [a[:2] for a in acts])))
     monkeypatch.setattr(lead.s, "update_block_reason", lambda release: "")
     monkeypatch.setattr(su.updates, "download_asset", lambda release: order.append("download") or b"DUMMY")
-    monkeypatch.setattr(su.updates, "apply", lambda blob, hold="", sha256="": order.append("apply"))
+    monkeypatch.setattr(su.updates, "apply", lambda blob, hold="", sha256="", sig=b"": order.append("apply"))
     out = FleetOut()
     out.server = "apply"
     out.step = types.SimpleNamespace(tag="v4.2.0", sha256="")

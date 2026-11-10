@@ -119,7 +119,28 @@ def test_every_registered_unit_can_be_asked_and_restarted():
     for name in ours:
         units.restart(name)
     assert sorted(a[2] for a in host.commands() if a[1] == "show") == sorted(U.UNITS)
-    assert sorted(a[2] for a in host.commands() if a[1] == "restart") == ours
+    restarts = [a for a in host.commands() if "restart" in a]
+    assert sorted(a[-1] for a in restarts) == ours
+    assert [a for a in restarts if a[1] != "restart"] == [("systemctl", "--no-block", "restart", "awg-bot.service")]
+
+
+def test_the_agents_own_service_is_restarted_without_waiting():
+    """Перезапуска своей службы просит сам агент: приказ ставится в очередь
+    systemd (`--no-block`) — ответ уходит раньше, чем агента остановят, и
+    срок короткий (работы systemd не ждём). Отказ systemd — отказ с хвостом."""
+    assert U.NO_WAIT == {"awg-bot.service"} and U.NO_WAIT <= U.UNITS - U.STATE_ONLY
+    host, units = _units()
+    assert units.restart("awg-bot.service") is None
+    (run,) = [e for e in host.events if e.kind == "run"]
+    assert run.argv == ("systemctl", "--no-block", "restart", "awg-bot.service") and run.timeout == U.QUEUE_S
+    assert U.QUEUE_S < timeouts.LOCAL_SCRIPT
+    host.on(("systemctl", "--no-block", "restart"), Done(1, "", "Failed to restart awg-bot.service: Unit not found.\n"))
+    with pytest.raises(ApiError) as ei:
+        units.restart("awg-bot.service")
+    assert ei.value.name == "failed" and ei.value.data["why"] == "restart" and "not found" in ei.value.data["tail"]
+    with pytest.raises(ApiError) as ei:
+        units.env_put("awg-bot.service", (UnitEnvLine("ADMIN_IPS", "10.8.1.2"),))
+    assert ei.value.name == "invalid", "строки окружения правятся только у юнита обвязки шлюза"
 
 
 def test_a_foreign_service_is_only_asked_never_restarted_or_edited():

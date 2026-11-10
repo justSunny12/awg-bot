@@ -17,7 +17,6 @@ from awgbot.domain.notices import fleet as notes_
 from awgbot.domain.selfupdate import marks
 from awgbot.infra import updates
 
-from . import order as _order
 from .order import FleetOut, _LOCK, _now_iso, _since
 from .state import ROLLING_BACK, RUNNING, new_id
 
@@ -82,12 +81,12 @@ class FleetServerMixin:
                 return self.fleet_server_failed(str(e))
             return FleetOut()
         if out.server == "commit":
-            _order._spawn([updates._AWG_BOT_BIN, "__update_commit"], "awg-bot-update-commit")
+            updates.commit()                              # `awg-bot __update_commit` — запускает служба хоста
             return FleetOut()
         if out.server == "revert":
             if marks.revert_check() != 0:
                 return self.fleet_server_revert_failed("прежней версии сервера AWG нет — откатывать некуда")
-            _order._spawn([updates._AWG_BOT_BIN, "__update_revert"], "awg-bot-update-revert")
+            updates.revert()                              # `awg-bot __update_revert` — запускает служба хоста
         return FleetOut()
 
     def fleet_server_failed(self, reason: str) -> FleetOut:

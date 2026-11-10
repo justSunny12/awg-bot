@@ -52,6 +52,18 @@ def test_settings_take_every_value_from_the_environment():
                                      dnsmasq_unit="dnsmasq@users.service", agent_uid=991, sock_gid=992), got
 
 
+def test_the_installer_path_has_a_default_and_comes_from_the_environment():
+    """Установщик поставки (`awg-bot`) core запускает помощником, полным путём:
+    по умолчанию — общая команда в каталоге программ администратора; путь не
+    полный — процесс не стартует."""
+    from awgbot.core.os.programs import AWG_BOT
+    assert core_main.settings({}).awg_bot == AWG_BOT == "/usr/local/bin/awg-bot"
+    assert core_main.settings({"AWG_CORE_AWG_BOT": "/opt/awg-bot/awg-bot.sh"}).awg_bot == "/opt/awg-bot/awg-bot.sh"
+    for bad in ("awg-bot", "/usr/local/bin/../bin/awg-bot", ""):
+        with pytest.raises(ValueError, match="AWG_CORE_AWG_BOT"):
+            core_main.settings({"AWG_CORE_AWG_BOT": bad})
+
+
 @pytest.mark.parametrize("value", ["", "-dnsmasq", ".dnsmasq", "dns masq", "dnsmasq;reboot", "dnsmasq\n",
                                    "dns/masq", "$(id)", "d" * 65, "днс"])
 def test_bad_resolver_unit_name_is_value_error(value):

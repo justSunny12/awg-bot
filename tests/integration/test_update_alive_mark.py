@@ -61,6 +61,7 @@ class _Session(BaseSession):
 
 
 _COMMITS: list = []          # вызовы фиксации сразу по отметке (`awg-bot __update_guard --alive`)
+_REAL_COMMIT = marks._commit_now     # настоящая фиксация: фикстура `data` её подменяет
 
 
 @pytest.fixture()
@@ -146,14 +147,37 @@ async def test_agent_marks_after_the_first_signed_word_of_the_server(data, vps, 
     assert _COMMITS == [1]
 
 
-def test_the_commit_runs_the_guard_outside_the_bot_cgroup(monkeypatch):
-    """Фиксация — `awg-bot __update_guard --alive` транзиентным юнитом, как апдейтер."""
-    from awgbot.infra import detach
-    got = []
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, **kw: got.append((argv, kw)))
+def test_the_commit_runs_the_guard_outside_the_bot_cgroup(core_inproc):
+    """Фиксация — `awg-bot __update_guard --alive` транзиентным юнитом, как
+    апдейтер; запускает его служба хоста."""
+    from tests.corekit import installer_units
     marks._commit_now()
-    assert got == [(["/usr/local/bin/awg-bot", "__update_guard", "--alive"],
-                    {"unit_prefix": "awg-bot-update-commit"})]
+    (unit,) = installer_units(core_inproc.host)
+    assert unit.args == ("__update_guard", "--alive") and unit.unit.startswith("awg-bot-update-commit-")
+    assert unit.env == {}
+    assert [a for a in core_inproc.host.commands() if a[0] == "systemd-run"][0][-3:] == (
+        "/usr/local/bin/awg-bot", "__update_guard", "--alive")
+
+
+def test_a_refused_commit_leaves_the_mark_and_the_decision_to_the_guard(data, core_inproc, caplog, monkeypatch):
+    """Служба хоста фиксацию не запустила — отметка жизни всё равно стоит:
+    решит сторож по таймеру; в журнале — причина словами."""
+    from awgbot.core.os.host import Done
+    monkeypatch.setattr(marks, "_commit_now", _REAL_COMMIT)
+    core_inproc.host.on(("systemd-run",), Done(1, "", "Failed to start transient service unit"))
+    with caplog.at_level("WARNING"):
+        assert marks.mark_alive("проверка") is True
+    assert _mark(data) is not None
+    assert "фиксация обновления не запущена" in caplog.text and "служба хоста отказала" in caplog.text
+
+
+def test_the_guest_instance_does_not_ask_the_host_to_commit(core_inproc, monkeypatch):
+    """Гостевой экземпляр обновлением хоста не управляет: отказ до службы хоста."""
+    from awgbot.infra import updates
+    monkeypatch.setattr(config, "GUEST", True)
+    with pytest.raises(updates.UpdateError, match="гостевой экземпляр"):
+        marks._commit_now()
+    assert core_inproc.calls == []
 
 
 @pytest.mark.parametrize("kind", ["hangs_up", "forged"])

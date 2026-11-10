@@ -52,6 +52,9 @@ from awgbot.core.lan import api as lan_api
 from awgbot.core.lan.ops import Lan
 from awgbot.core.zone import api as zone_api
 from awgbot.core.zone.ops import Zone
+from awgbot.core.os.programs import AWG_BOT
+from awgbot.core.update import api as update_api
+from awgbot.core.update.ops import Update
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.fds import Cred
@@ -76,7 +79,8 @@ class Core:
 def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path | None = None,
           scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT,
           fw_rules: str = fw_guard.RULES_FILE, fw_conf: str = fw_guard.MAIN_CONF,
-          gw_lock: str = applylock.PATH, links_dir: str | None = None) -> Core:
+          gw_lock: str = applylock.PATH, links_dir: str | None = None,
+          awg_bot: str = AWG_BOT, update_keys: Path | None = None) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
     core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
@@ -85,7 +89,9 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     доменов в конфиге резолвера пользователей и его служба; `fw_rules` и `fw_conf` —
     файл загрузки таблицы файервола хоста и общий конфиг nftables, куда он
     подключается; `gw_lock` — файл замка обвязки шлюза (тот же flock, что берёт
-    её скрипт); `links_dir` — каталог сторон постоянных линков шлюзов у зоны резерва."""
+    её скрипт); `links_dir` — каталог сторон постоянных линков шлюзов у зоны резерва;
+    `awg_bot` — установщик поставки (помощник хоста), `update_keys` — каталог ключей
+    подписи выпусков (не назван — ключи установленной поставки)."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
@@ -115,6 +121,9 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     out.add("zone", zone_api.Api, zone, clients={"zone.store_mount": agent_open, "zone.take": agent_open})
     out.add("lan", lan_api.Api, Lan(host, jobs))              # помощники локальной сети шлюза: списки, свои домены, записи соседей
     out.add("host", host_api.Api, HostOps(host, jobs, scripts=scripts))   # сам хост: порт sshd, факты, уборка сборок модуля ядра
+    # установка выпуска и её служебные команды: только агенту хоста (гость и открытие резерва не обновляют)
+    out.add("update", update_api.Api, Update(host, awg_bot=awg_bot) if update_keys is None
+            else Update(host, awg_bot=awg_bot, keys_dir=update_keys))
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
 

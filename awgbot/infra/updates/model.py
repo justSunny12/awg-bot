@@ -55,6 +55,8 @@ class Release:
     # предварительный выпуск (prerelease без «снят:»): тоже не цель кнопки и
     # не ступень — набор его не ставит; кто на нём, обновляется дальше
     prerelease: bool = False
+    # адрес ассета подписи архива (`awg-bot.tgz.sig`); нет — у выпуска подписи нет
+    sig_url: Optional[str] = None
 
     @property
     def not_target(self) -> bool:

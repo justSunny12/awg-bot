@@ -258,8 +258,7 @@ class GatewayUpdMixin:
             return False
         cmd["committed"] = True
         self._upd_save(cmd)
-        from awgbot.infra.detach import spawn_detached
-        spawn_detached([updates._AWG_BOT_BIN, "__update_commit"], unit_prefix="awg-bot-update-commit")
+        updates.commit()                                  # `awg-bot __update_commit` — запускает служба хоста
         return True
 
     def upd_revert(self, msg: dict) -> str:
@@ -280,8 +279,7 @@ class GatewayUpdMixin:
         self._upd_save({**cmd, "state": "reverting", "revert_to": _v(to), "revert_local": local,
                         "target": cmd.get("target"), "step": ""})
         if local:
-            from awgbot.infra.detach import spawn_detached
-            spawn_detached([updates._AWG_BOT_BIN, "__update_revert"], unit_prefix="awg-bot-update-revert")
+            updates.revert()                              # `awg-bot __update_revert` — запускает служба хоста
             return "local"
         return "remote"
 

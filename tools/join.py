@@ -21,18 +21,20 @@ tools/join.py — `awg-bot join <токен>` на шлюзе: подключе�
 
 Повтор той же команды (тот же id в файле сопряжения, ход уже идёт) линк и
 агента не трогает — только печатает ход. Токен с вышедшим сроком — отказ до
-первого действия. Агент не перезапустился — отказ сразу: без него кода не
-будет. Вызывают установщик (reconfigure --join, после update —
+первого действия. Агента перезапускает служба хоста (приказом в очередь
+systemd, без ожидания итога), встал ли он — по состоянию его юнита. Агент не
+перезапустился — отказ сразу: без него кода не будет. Вызывают установщик (reconfigure --join, после update —
 AWG_UPDATE_THEN_JOIN) и `awg-bot join` руками.
 """
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import time
 
 POLL_S = 1.0
+RESTART_WAIT_S = 120            # столько ждём, что перезапущенный агент встал (прежний срок перезапуска)
+RESTART_SETTLE_S = 5            # юнит «активен» с первого опроса: приказ ещё в очереди — столько ждём смены
 RULE = "─" * 42
 
 
@@ -132,10 +134,45 @@ def _follow(expires: int, *, once: bool = False) -> int:
         time.sleep(POLL_S)
 
 
+def _restart_agent() -> str:
+    """Перезапустить агента через службу хоста и дождаться, что он встал.
+    Приказ уходит в очередь systemd без ожидания, поэтому итог — по состоянию
+    юнита: «активен» после того, как он побывал не активным (или держится
+    активным дольше `RESTART_SETTLE_S` — перезапуск прошёл между опросами).
+    «Упал» с первого опроса — возможно, состояние ещё до приказа: отказом оно
+    становится, только если держится. Ответ — причина отказа; пусто — агент
+    работает."""
+    from awgbot.infra import coreclient, updates
+    try:
+        updates.restart_service()
+    except updates.UpdateError as e:
+        return str(e)
+    began = time.monotonic()
+    moved = False
+    while True:
+        try:
+            active = coreclient.unit().state(updates.install.SERVICE_UNIT).active
+        except Exception as e:                            # noqa: BLE001 — служба хоста не ответила: ждём дальше
+            active, last = "", str(e)
+        else:
+            last = f"состояние юнита — {active or 'не узнать'}"
+        waited = time.monotonic() - began
+        settled = moved or waited >= RESTART_SETTLE_S
+        if active == "active" and settled:
+            return ""
+        if active == "failed" and settled:
+            return last
+        if active and active != "active":
+            moved = True
+        if waited >= RESTART_WAIT_S:
+            return f"не встал за {RESTART_WAIT_S} с ({last})"
+        time.sleep(POLL_S)
+
+
 def cmd_join(text: str) -> int:
     from awgbot.common import config
     from awgbot.domain.gateway.join import JOIN_FILE, STATUS_FILE
-    from awgbot.infra import gwguard, systemd
+    from awgbot.infra import gwguard
     from awgbot.util import jointoken
     from awgbot.util import jsonfile
     from awgbot.util.fsatomic import write_private
@@ -180,13 +217,10 @@ def cmd_join(text: str) -> int:
                 pass
         _err("линк по команде подключения не поднялся: " + (out.splitlines()[-1] if out else "скрипт отказал"))
         return 1
-    try:
-        rc = systemd.restart("awg-bot", timeout=120).returncode
-    except (OSError, subprocess.SubprocessError) as e:
-        rc, out = 1, str(e)
-    if rc != 0:
+    why = _restart_agent()
+    if why:
         # агент не встал в режим сопряжения — ждать кода бессмысленно (flow-10)
-        _err("агент awg-bot не перезапустился — линк поднят, но сопряжения не будет; "
+        _err(f"агент awg-bot не перезапустился ({why}) — линк поднят, но сопряжения не будет; "
              "journalctl -u awg-bot -e -o short-iso")
         return 1
     _p("[awg-bot] линк до сервера AWG поднят по команде подключения — жду ответа…")

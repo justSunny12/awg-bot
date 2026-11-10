@@ -656,8 +656,9 @@ def test_headers_come_from_the_flavour_package_on_raspberry_pi(kernel):
 
 def test_kernel_updater_hands_the_archive_path_to_post_update_for_cleanup():
     from awgbot.infra import updates as up
-    src = (ROOT / "awgbot" / "infra" / "updates" / "github.py").read_text(encoding="utf-8")
-    assert 'env = {"AWG_UPDATE_CLEANUP": path}' in src and "spawn_detached(" in src
+    # установщик запускает служба хоста: архив — в её файле, путь — установщику на уборку
+    src = (ROOT / "awgbot" / "core" / "update" / "ops.py").read_text(encoding="utf-8")
+    assert 'env = {"AWG_UPDATE_CLEANUP": path}' in src and '"systemd-run"' in src
     assert 'env["AWG_UPDATE_HOLD"] = hold' in src, "шаг набора не держит прежнее до фиксации"
     assert up  # модуль импортируется
 

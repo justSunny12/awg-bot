@@ -14,6 +14,10 @@
 
 Файлы пишутся подменой: временный рядом, запись на диск, переименование —
 наполовину записанного файла не бывает.
+
+Двоичное от соседа приходит дескриптором (`take`): копия ложится новым файлом
+(занятое имя и ссылка на его месте — отказ), только из обычного файла и не
+длиннее названного предела.
 """
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ import signal
 import stat
 import subprocess
 from dataclasses import dataclass
-from typing import Collection, Final, Mapping, Protocol, Sequence
+from typing import IO, Callable, Collection, Final, Mapping, Protocol, Sequence
 
 from awgbot.core.os.programs import PATH_ENV, PROGRAMS
 from awgbot.proto.errors import ApiError, clip
@@ -64,6 +68,13 @@ class Host(Protocol):
         """Куда ведёт символическая ссылка; её нет, это не ссылка или она не читается — `None`."""
     def owner(self, path: str) -> int | None:
         """uid владельца файла или каталога; пути нет или он не читается — `None`."""
+    def take(self, fd: int, path: str, *, limit: int, mode: int = 0o600) -> int:
+        """Содержимое дескриптора соседа (обычный файл, с начала) — в новый файл
+        `path` с правами `mode`; ответ — число байт. Не обычный файл — `invalid`;
+        длиннее `limit` — `limit`, файла не остаётся; файл уже есть — `FileExistsError`.
+        Дескриптор не закрывается: им владеет вызывающий."""
+    def open(self, path: str) -> IO[bytes]:
+        """Файл на чтение потоком — большое в память целиком не берётся; закрывает вызывающий."""
 
 
 def tail(text: str) -> str:
@@ -234,6 +245,30 @@ class LinuxHost:
         except OSError:
             return None
 
+    def take(self, fd: int, path: str, *, limit: int, mode: int = 0o600) -> int:
+        absolute(path)
+        regular_size(fd, limit)
+        # новый файл и только новый: имя в общем каталоге (/tmp) могли занять ссылкой
+        out = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+        try:
+            try:
+                os.fchmod(out, mode)                             # права — названные, umask не вмешивается
+                done = copy_fd(fd, lambda chunk: _write_all(out, chunk), limit)
+                os.fsync(out)
+            finally:
+                os.close(out)
+        except BaseException:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            raise
+        return done
+
+    def open(self, path: str) -> IO[bytes]:
+        absolute(path)
+        return open(path, "rb")
+
 
 def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence[str],
                helpers: Collection[str] = ()) -> str:
@@ -251,6 +286,45 @@ def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence
     if os.path.normpath(head) != head or not (head in helpers or any(head.startswith(folder) for folder in scripts)):
         raise ValueError(f"скрипт {head!r} не из каталогов поставки")
     return os.path.basename(head)
+
+
+COPY_CHUNK: Final = 1 << 20              # байт за одно чтение дескриптора
+
+
+def regular_size(fd: int, limit: int) -> int:
+    """Размер файла за дескриптором соседа. Не обычный файл (канал, сокет,
+    устройство — чтение могло бы не кончиться) — `invalid`; больше `limit` —
+    отказ `limit` до первого чтения."""
+    try:
+        st = os.fstat(fd)
+    except OSError:
+        raise ApiError("invalid", {"path": "$", "why": "fd"}) from None
+    if not stat.S_ISREG(st.st_mode):
+        raise ApiError("invalid", {"path": "$", "why": "fd_kind"})
+    if st.st_size > limit:
+        raise ApiError("limit", {"why": "file", "max": limit})
+    return st.st_size
+
+
+def copy_fd(fd: int, put: Callable[[bytes], None], limit: int) -> int:
+    """Дескриптор с начала до конца — кусками в `put`; ответ — число байт. Читается
+    по смещению (`pread`): позиция у дескриптора общая с соседом, и на неё не
+    полагаемся. Файл вырос за `limit`, пока читался, — отказ `limit`."""
+    done = 0
+    while True:
+        chunk = os.pread(fd, COPY_CHUNK, done)
+        if not chunk:
+            return done
+        done += len(chunk)
+        if done > limit:
+            raise ApiError("limit", {"why": "file", "max": limit})
+        put(chunk)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
 
 
 def absolute(path: str) -> None:

@@ -245,23 +245,22 @@ def test_a_plain_update_still_asks_about_the_data(box):
 
 # ── honest-8: самообновление кнопкой идёт тем же путём ──────────────────────
 
-def test_the_self_update_spawns_the_same_update_verb_outside_the_cgroup(monkeypatch):
+def test_the_self_update_spawns_the_same_update_verb_outside_the_cgroup(core_inproc):
     """Кнопка «⬆️ Обновить» и шаг набора зовут тот же `awg-bot update <архив>`
-    (а он — сторожа) транзиентным юнитом; архив — в файле, шаг — в окружении."""
-    from awgbot.infra import detach
-    from awgbot.infra.updates import github
-    got = []
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, **kw: got.append((argv, kw)))
-    github.apply(b"DUMMY archive", hold="a1b2c3d4", sha256="c" * 64)
-    (argv, kw), = got
-    try:
-        assert argv[0] == github._AWG_BOT_BIN and argv[1] == "update"
-        assert Path(argv[2]).read_bytes() == b"DUMMY archive"
-        assert kw["unit_prefix"] == "awg-bot-selfupdate"
-        assert kw["env"] == {"AWG_UPDATE_CLEANUP": argv[2], "AWG_UPDATE_HOLD": "a1b2c3d4",
-                             "AWG_BOT_VERIFIED_SHA256": "c" * 64}
-    finally:
-        os.remove(argv[2])
+    (а он — сторожа) транзиентным юнитом — его запускает служба хоста; архив —
+    в её файле, шаг — в окружении."""
+    import hashlib
+    from awgbot.infra import updates
+    from tests.corekit import installer_units, release_tgz
+    blob = release_tgz("3.5.0")
+    sha = hashlib.sha256(blob).hexdigest()
+    updates.apply(blob, hold="a1b2c3d4", sha256=sha)
+    (unit,) = installer_units(core_inproc.host)
+    verb, path = unit.args
+    assert verb == "update" and core_inproc.host.files[path].data == blob
+    assert unit.unit.startswith("awg-bot-selfupdate-")
+    assert unit.env == {"AWG_UPDATE_CLEANUP": path, "AWG_UPDATE_HOLD": "a1b2c3d4",
+                        "AWG_BOT_VERIFIED_SHA256": sha}
 
 
 def test_a_failure_after_the_guard_is_armed_disarms_it_and_gives_the_old_one_back(tmp_path):

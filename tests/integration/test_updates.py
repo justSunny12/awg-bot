@@ -402,7 +402,7 @@ def test_apply_update_sets_pending(services, monkeypatch):
     rel = updates.Release("v9.9.9", (9, 9, 9), "", "u", "a" * 64)
     monkeypatch.setattr(updates, "download_asset", lambda r: b"blob")
     held = []
-    monkeypatch.setattr(updates, "apply", lambda blob, hold="", sha256="": held.append((hold, sha256)))
+    monkeypatch.setattr(updates, "apply", lambda blob, hold="", sha256="", sig=b"": held.append((hold, sha256)))
     services.apply_update(rel)
     assert services.db.get_state("update_pending") == "v9.9.9" and held == [("", "a" * 64)]
     services.apply_update(rel, hold="a1b2c3d4")
@@ -415,7 +415,7 @@ def test_apply_update_clears_pending_when_the_updater_refuses(services, monkeypa
     rel = updates.Release("v9.9.9", (9, 9, 9), "", "u", "a" * 64)
     monkeypatch.setattr(updates, "download_asset", lambda r: b"blob")
 
-    def refuse(blob, hold="", sha256=""):
+    def refuse(blob, hold="", sha256="", sig=b""):
         raise updates.UpdateError("юнит апдейтера не стартовал")
     monkeypatch.setattr(updates, "apply", refuse)
     with pytest.raises(updates.UpdateError):

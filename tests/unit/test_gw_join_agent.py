@@ -196,7 +196,11 @@ def test_status_before_the_first_answer_is_not_silent(monkeypatch, capsys):
 @pytest.fixture()
 def joinrun(tmp_path, monkeypatch):
     """cmd_join без хоста: файл сопряжения во временном каталоге, скрипт
-    обвязки и systemctl — подставные."""
+    обвязки — подставной; агента перезапускает служба хоста на подставном
+    хосте (`rc["restart"]` — код её `systemctl`, `rc["active"]` — состояние
+    юнита агента после приказа)."""
+    from awgbot.core.os.host import Done
+    from awgbot.infra import coreclient
     from awgbot.domain.gateway import join as jmod
     from awgbot.infra import gwguard
     from tools import join as tjoin
@@ -205,12 +209,20 @@ def joinrun(tmp_path, monkeypatch):
     monkeypatch.setattr(jmod, "STATUS_FILE", str(tmp_path / "join.status"))
     calls = []
     monkeypatch.setattr(gwguard, "join_link", lambda conf, port, script="": (calls.append("link"), (True, ""))[1])
-    rc = {"restart": 0}
+    rc = {"restart": 0, "active": ["active"]}
+    host = coreclient.caller().host
 
-    def run(argv, **kw):
+    def restart(argv, stdin):
         calls.append(" ".join(argv))
-        return type("P", (), {"returncode": rc["restart"], "stdout": b"", "stderr": b""})()
-    monkeypatch.setattr(tjoin.subprocess, "run", run)
+        return Done(rc["restart"], "", "Failed to restart awg-bot.service" if rc["restart"] else "")
+
+    def show(argv, stdin):
+        state = rc["active"].pop(0) if len(rc["active"]) > 1 else rc["active"][0]
+        return Done(0, f"ActiveState={state}\nUnitFileState=enabled\nResult=success\n", "")
+    host.on(("systemctl", "--no-block", "restart", "awg-bot.service"), restart)
+    host.on(("systemctl", "show", "awg-bot.service"), show)
+    monkeypatch.setattr(tjoin, "POLL_S", 0)
+    monkeypatch.setattr(tjoin, "RESTART_SETTLE_S", 0)
     monkeypatch.setattr(tjoin, "_follow", lambda expires, once=False: (calls.append("follow"), 0)[1])
     return tjoin, jf, calls, rc
 
@@ -221,6 +233,32 @@ def test_a_failed_agent_restart_is_said(joinrun, capsys):
     rc["restart"] = 1
     assert tjoin.cmd_join(_token(expires=int(time.time()) + 3600)) == 1
     assert "агент awg-bot не перезапустился" in capsys.readouterr().err and "follow" not in calls
+
+
+def test_an_agent_that_did_not_come_up_after_the_restart_is_said(joinrun, capsys):
+    """Приказ на перезапуск принят (служба хоста итога не ждёт), а юнит агента
+    упал: не «жду ответа» до конца срока команды, а отказ с состоянием юнита."""
+    tjoin, _jf, calls, rc = joinrun
+    rc["active"] = ["deactivating", "activating", "failed"]
+    assert tjoin.cmd_join(_token(expires=int(time.time()) + 3600)) == 1
+    err = capsys.readouterr().err
+    assert "агент awg-bot не перезапустился (состояние юнита — failed)" in err and "follow" not in calls
+
+
+def test_the_join_waits_for_the_restarted_agent_by_the_state_of_its_unit(joinrun, monkeypatch):
+    """Юнит «активен» с первого опроса — это ещё прежний процесс (приказ в
+    очереди): ждём, пока он побывает не активным и встанет снова; срок вышел —
+    отказ, а не вечное ожидание кода."""
+    tjoin, _jf, calls, rc = joinrun
+    monkeypatch.setattr(tjoin, "RESTART_SETTLE_S", 3600)
+    rc["active"] = ["active", "active", "deactivating", "activating", "active"]
+    assert tjoin.cmd_join(_token(expires=int(time.time()) + 3600)) == 0
+    assert rc["active"] == ["active"] and calls[-1] == "follow", "не дождались смены состояния юнита"
+    rc["active"] = ["failed", "activating", "active"]             # «упал» — ещё до приказа: не отказ
+    assert tjoin.cmd_join(_token(expires=int(time.time()) + 3600)) == 0
+    rc["active"] = ["activating"]
+    monkeypatch.setattr(tjoin, "RESTART_WAIT_S", 0)
+    assert tjoin.cmd_join(_token(expires=int(time.time()) + 3600)) == 1
 
 
 def test_the_same_command_again_only_follows(joinrun):
@@ -240,7 +278,7 @@ def test_the_same_command_again_only_follows(joinrun):
     jf.write_text(json.dumps({"id": "ffffffffffffffff", "state": "pairing"}), encoding="utf-8")
     calls.clear()
     assert tjoin.cmd_join(tok) == 0
-    assert calls[0] == "link" and "systemctl restart awg-bot" in calls
+    assert calls[0] == "link" and "systemctl --no-block restart awg-bot.service" in calls
 
 
 def test_the_channel_port_while_pairing_comes_from_the_token(tmp_path, monkeypatch):

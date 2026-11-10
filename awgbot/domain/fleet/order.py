@@ -317,12 +317,6 @@ class FleetOrderMixin:
             return out.merge(self.fleet_tick())
 
 
-def _spawn(argv: list, unit: str) -> None:
-    """Команда awg-bot.sh вне cgroup бота (она перезапускает сервис)."""
-    from awgbot.infra.detach import spawn_detached
-    spawn_detached(argv, unit_prefix=unit)
-
-
 def _v(ver: str) -> str:
     return ver if ver.startswith("v") else f"v{ver}"
 

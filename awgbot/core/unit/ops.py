@@ -1,7 +1,8 @@
 """ops.py — исполнение команд модуля unit.
 
 Юниты — только из реестра core (`UNITS`): состояние — любого из них,
-перезапуск — любого, кроме чужих служб (`STATE_ONLY`), правка строк окружения — только юнита обвязки шлюза: настройки,
+перезапуск — любого, кроме чужих служб (`STATE_ONLY`; службы агента — без
+ожидания итога, `NO_WAIT`), правка строк окружения — только юнита обвязки шлюза: настройки,
 пришедшие каналом, лежат ПРЯМО В ЮНИТЕ, а не отдельным файлом рядом — юнит
 единственный источник, из которого скрипт обвязки стартует при загрузке, и
 он же переписывает юнит при каждом применении; файл рядом переживал бы
@@ -30,10 +31,15 @@ log = logging.getLogger("awgbot.core")
 UNIT_DIR: Final = "/etc/systemd/system"
 UNITS: Final = frozenset({GW_UNIT, "awg-bot-routing.service", "awgbot-admin-dns.service", "awg-pair.service",
                           "awg-rsv-gw.service", "nftables.service", "dnsmasq.service", "avahi-daemon.service",
-                          "firewalld.service"})
+                          "firewalld.service", "awg-bot.service"})
 # Чужие службы, о которых core только отвечает: второй владелец правил файервола. Перезапускать
 # его не нам — им управляет человек, а перезапуск поставил бы его правила поверх принятой таблицы.
 STATE_ONLY: Final = frozenset({"firewalld.service"})
+# Служба самого агента: перезапуска просит он же — приказ ставится в очередь systemd
+# (`--no-block`), и ответ уходит раньше, чем агента остановят; ждать итога некому. Встал ли
+# он, видно по состоянию юнита и по тому, что новый процесс вышел на связь.
+NO_WAIT: Final = frozenset({"awg-bot.service"})
+QUEUE_S: Final = 20.0                              # постановка приказа в очередь: работы systemd не ждёт
 _KEY: Final = re.compile(r"[A-Z][A-Z0-9_]{0,47}")
 _PUBKEY_KEYS: Final = frozenset({"GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY"})
 _PUBKEY: Final = re.compile(r"(?:[A-Za-z0-9+/]{43}=)?")
@@ -104,6 +110,13 @@ class Units:
     def restart(self, name: str) -> None:
         if _unit(name) in STATE_ONLY:
             raise invalid("name", "readonly")          # юнит только для чтения состояния
+        if name in NO_WAIT:
+            done = self._host.run(["systemctl", "--no-block", "restart", name], timeout=QUEUE_S, ok=range(256))
+            if done.code != 0:
+                raise ApiError("failed", {"cmd": "systemctl", "why": "restart", "code": done.code,
+                                          "tail": tail(done.err or done.out)})
+            log.info("юнит %s: перезапуск поставлен в очередь", name)
+            return
         try:
             done = self._host.run(["systemctl", "restart", name], timeout=RESTART_S, ok=range(256))
         except ApiError as e:

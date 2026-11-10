@@ -5,8 +5,9 @@
 обновлений; сессия шлюза — тем же путём, каким её открывает канал
 (gwlink_session_opened). Сервер «обновляется» подменой установленной версии
 — так новый процесс видит себя после перезапуска; действия сервера над
-собой (апдейтер, __update_commit / __update_revert) записываются, а не
-исполняются.
+собой записываются, а не исполняются: апдейтер — подменой `apply_update`,
+`__update_commit` / `__update_revert` — подставным хостом службы хоста
+(`spawned` — что она отдала установщику).
 """
 from __future__ import annotations
 
@@ -19,7 +20,6 @@ import types
 import pytest
 
 from awgbot.common import config
-from awgbot.domain.fleet import order as fleet_order
 from awgbot.domain.fleet import server as fleet_server
 from awgbot.domain.selfupdate import marks
 from awgbot.infra import awglock, updates
@@ -53,7 +53,6 @@ class Fleet:
         self.mp = monkeypatch
         self.tmp = tmp_path
         self.applied: list[str] = []
-        self.spawned: list[list[str]] = []
         self.revert_rc = 0
         monkeypatch.setattr(config, "ROLE", "client")
         monkeypatch.setattr(config, "INSTALLED_VERSION", "3.4.0")
@@ -65,11 +64,17 @@ class Fleet:
             self.applied.append((r.tag, bool(hold)))
             self.hold_ids.append(hold if isinstance(hold, str) else "")
         monkeypatch.setattr(services, "apply_update", apply)
-        monkeypatch.setattr(fleet_order, "_spawn", lambda argv, unit: self.spawned.append(argv[1:]))
         monkeypatch.setattr(marks, "revert_check", lambda: self.revert_rc)
         self.admin = make_active_client(name="Админ", tg_id=config.ADMIN_ID, device_limit=0)
         self.names: dict[int, str] = {}
         self.drop: set[int] = set()        # слоты, которым отправка срывается (сессия падает на записи)
+
+    @property
+    def spawned(self) -> list[list[str]]:
+        """Команды установщика, которые служба хоста отдала хосту (подставному),
+        по порядку: `["__update_commit"]`, `["__update_revert"]`."""
+        from awgbot.infra import coreclient
+        return coreclient.caller().installer()
 
     # ── мир ─────────────────────────────────────────────────────────────────
 

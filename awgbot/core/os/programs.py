@@ -32,6 +32,7 @@ PROGRAMS: Final = frozenset({
     "ss",           # слушающие сокеты: кто держит порт, что слушает sshd
     "sshd",         # только проверка конфига (`-t`) и порты, которые он применит (`-T`)
     "systemctl",    # состояние и перезапуск юнитов из реестра core, sshd и его сокета
+    "systemd-run",  # только команды установщика временным юнитом: они останавливают и сам core
     "vcgencmd",     # только слово питания платы (`get_throttled`), когда его нет в sysfs
 })
 
@@ -42,3 +43,7 @@ LAN_LISTS: Final = "/usr/local/sbin/awg-lan-lists.sh"         # фиды спи�
 LAN_DOMAIN: Final = "/usr/local/sbin/awg-lan-domain.sh"       # свои списки доменов
 LAN_SERVICES: Final = "/usr/local/sbin/awg-lan-services.sh"   # записи сервисов соседних сетей
 LAN_HELPERS: Final = (LAN_LISTS, LAN_DOMAIN, LAN_SERVICES)
+
+# Установщик поставки: общая команда `awg-bot` в каталоге программ администратора. Запускается
+# ровно этот файл (помощником, полным путём) и только с командами обновления (`core/update`).
+AWG_BOT: Final = "/usr/local/bin/awg-bot"

@@ -8,6 +8,7 @@
     AWG_CORE_AWG_DIR    каталог конфигов AWG         /etc/amnezia/amneziawg
     AWG_CORE_DNSMASQ_CONF  файл списков доменов в конфиге резолвера  /etc/dnsmasq.d/awgbot-routing.conf
     AWG_CORE_DNSMASQ_UNIT  служба резолвера пользователей            dnsmasq
+    AWG_CORE_AWG_BOT    установщик поставки          /usr/local/bin/awg-bot
     AWG_CORE_AGENT_UID  пользователь агента          0 (пока прежний процесс работает от root)
     AWG_CORE_SOCK_GID   группа файла сокета          группа процесса
 
@@ -36,7 +37,7 @@ from awgbot.common import log as reqlog
 from awgbot.core import server, tick
 from awgbot.core.desired import Desired
 from awgbot.core.os.host import LinuxHost
-from awgbot.core.os.programs import LAN_HELPERS
+from awgbot.core.os.programs import AWG_BOT, LAN_HELPERS
 from awgbot.proto import hello
 from awgbot.proto.errors import ApiError
 from awgbot.proto.transport.local import UnixServer
@@ -55,6 +56,7 @@ class Settings:
     dnsmasq_unit: str
     agent_uid: int
     sock_gid: int | None
+    awg_bot: str = AWG_BOT
 
 
 def settings(env: Mapping[str, str]) -> Settings:
@@ -88,7 +90,8 @@ def settings(env: Mapping[str, str]) -> Settings:
                     awg_dir=path("AWG_CORE_AWG_DIR", "/etc/amnezia/amneziawg"),
                     dnsmasq_conf=path("AWG_CORE_DNSMASQ_CONF", "/etc/dnsmasq.d/awgbot-routing.conf"),
                     dnsmasq_unit=unit("AWG_CORE_DNSMASQ_UNIT", "dnsmasq"),
-                    agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID", None))
+                    agent_uid=uid, sock_gid=number("AWG_CORE_SOCK_GID", None),
+                    awg_bot=path("AWG_CORE_AWG_BOT", AWG_BOT).rstrip("/"))
 
 
 def trusted_dir(path: str) -> str:
@@ -134,7 +137,8 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     await asyncio.to_thread(hello.fingerprint)                   # до первого соединения и не в цикле событий
     desired = Desired(conf.state / "desired")
     desired.open()
-    core = server.build(LinuxHost(scripts=(conf.scripts,), helpers=LAN_HELPERS), desired, awg_dir=conf.awg_dir, state=conf.state,
+    core = server.build(LinuxHost(scripts=(conf.scripts,), helpers=(*LAN_HELPERS, conf.awg_bot)), desired,
+                        awg_dir=conf.awg_dir, state=conf.state, awg_bot=conf.awg_bot,
                         scripts=conf.scripts, dnsmasq_conf=conf.dnsmasq_conf, dnsmasq_unit=conf.dnsmasq_unit)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды

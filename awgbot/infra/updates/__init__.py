@@ -35,6 +35,9 @@
 Репо публичный → анонимный GET, никаких токенов. Целостность поставки — сверкой
 sha256 с полем `assets[].digest` (GitHub считает его сам при загрузке ассета;
 формат «sha256:<hex>»). Нет digest → обновление отклоняем (не «доверяем молча»).
+Подлинность — подписью выпуска (третий ассет `awg-bot.tgz.sig`): её проверяет
+служба хоста ключами установленной поставки; пока ключей в поставке нет,
+архив принимается по тому же sha256.
 
 Сеть — urllib (без requests). Ошибки заворачиваем в UpdateError; вызывающий
 (сервис) их гасит и логирует, фоновая задача от них не падает.
@@ -42,7 +45,9 @@ sha256 с полем `assets[].digest` (GitHub считает его сам пр
 Части: model — релиз и разбор версий; meta — метаданные релиза (схема,
 проверка, строки тела на время перехода); pick — выбор цели по списку
 релизов; github — запросы к GitHub (список релизов с метаданными и кэшем по
-тегу), скачивание и запуск апдейтера.
+тегу), скачивание поставки и её подписи; install — установка и её служебные
+команды через службу хоста (архив дескриптором, фиксация и откат набора,
+отметка жизни, перезапуск своей службы).
 Пакет переотдаёт имена частей: `from awgbot.infra import updates` работает
 как раньше. Сетевые вызовы частей идут через пакет — подмена имени пакета
 (`updates._request`, `updates.list_releases`) видна им всем.
@@ -57,14 +62,16 @@ from .model import (
 from . import meta
 from .meta import MetaError, META_ONLY_FROM
 from .github import (
-    _AWG_BOT_BIN, _API, _TIMEOUT, _request, _digest_hex, list_releases, _strip_tag,
-    download_asset, apply, release_body)
+    _API, _TIMEOUT, _request, _digest_hex, list_releases, _strip_tag,
+    download_asset, release_body)
+from .install import apply, alive, commit, revert, revert_ready, restart_service
 from .pick import next_release, _is_release_build, pick_target, waiting_target, chain_need, skipped
 
 __all__ = [
     "config", "UpdateError", "Release", "parse_version", "version_at_least",
     "_SEMVER_RE", "_REQUIRES_RE", "_AUDIENCE_RE", "_ROLE_KEY", "_ROLE_TAG", "_GENERATION_RE",
     "meta", "MetaError", "META_ONLY_FROM",
-    "_AWG_BOT_BIN", "_API", "_TIMEOUT", "_request", "_digest_hex", "list_releases",
+    "_API", "_TIMEOUT", "_request", "_digest_hex", "list_releases",
     "_strip_tag", "download_asset", "apply", "release_body",
+    "alive", "commit", "revert", "revert_ready", "restart_service",
     "next_release", "_is_release_build", "pick_target", "waiting_target", "chain_need", "skipped"]

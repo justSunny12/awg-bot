@@ -575,12 +575,98 @@ def test_fake_host_matches_host_protocol_signatures():
     """Подставной хост — те же методы с теми же сигнатурами, что протокол:
     модуль, проверенный на нём, вызывает настоящий так же."""
     names = [n for n, v in vars(Host).items() if callable(v) and not n.startswith("_")]
-    assert set(names) == {"run", "read", "write", "remove", "exists", "names", "mkdir", "mode", "link", "owner"}
+    assert set(names) == {"run", "read", "write", "remove", "exists", "names", "mkdir", "mode", "link", "owner",
+                          "take", "open"}
     for n in names:
         want = inspect.signature(getattr(Host, n))
         assert inspect.signature(getattr(FakeHost, n)) == want, n
         assert inspect.signature(getattr(LinuxHost, n)) == want, n
     _: Host = FakeHost()
+
+
+@pytest.mark.parametrize("make", [lambda tmp: (LinuxHost(), str(tmp / "taken.tgz")),
+                                  lambda tmp: (FakeHost(), "/tmp/taken.tgz")], ids=["linux", "fake"])
+def test_take_copies_a_neighbours_descriptor_into_a_new_private_file(tmp_path, make):
+    """Архив соседа приходит дескриптором: файл ложится новым, с названными
+    правами, целиком и с начала — где бы ни стояла позиция дескриптора (она у
+    него общая с соседом); сам дескриптор остаётся открытым — им владеет вызывающий."""
+    h, path = make(tmp_path)
+    data = os.urandom(3 * 1024 * 1024 + 17)
+    src = tmp_path / "src"
+    src.write_bytes(data)
+    fd = os.open(src, os.O_RDONLY)
+    try:
+        os.lseek(fd, 1000, os.SEEK_SET)
+        assert h.take(fd, path, limit=len(data), mode=0o600) == len(data)
+        with h.open(path) as f:
+            assert f.read() == data
+        assert h.mode(path) == 0o600
+        os.fstat(fd)                                     # не закрыт
+        with pytest.raises(FileExistsError):             # занятое имя не переписывается
+            h.take(fd, path, limit=len(data))
+        with h.open(path) as f:
+            assert f.read() == data
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.parametrize("make", [lambda tmp: (LinuxHost(), str(tmp / "taken.tgz")),
+                                  lambda tmp: (FakeHost(), "/tmp/taken.tgz")], ids=["linux", "fake"])
+def test_take_refuses_what_is_over_the_limit_or_not_a_file_and_leaves_nothing(tmp_path, make):
+    """Больше предела — отказ до первого чтения; канал вместо файла — отказ
+    (его чтение могло бы не кончиться); файла после отказа нет."""
+    h, path = make(tmp_path)
+    src = tmp_path / "src"
+    src.write_bytes(b"x" * 101)
+    fd = os.open(src, os.O_RDONLY)
+    r, w = os.pipe()
+    try:
+        with pytest.raises(ApiError) as ei:
+            h.take(fd, path, limit=100)
+        assert ei.value.name == "limit" and ei.value.data == {"why": "file", "max": 100}
+        with pytest.raises(ApiError) as ei:
+            h.take(r, path, limit=100)
+        assert ei.value.name == "invalid" and ei.value.data["why"] == "fd_kind"
+        assert not h.exists(path)
+        with pytest.raises(FileNotFoundError):
+            h.open(path)
+    finally:
+        for x in (fd, r, w):
+            os.close(x)
+
+
+def test_take_stops_at_the_limit_when_the_file_grows_while_it_is_read(tmp_path, monkeypatch):
+    """Размер сверен до чтения, а файл соседа вырос: копия обрывается на
+    пределе и не остаётся на диске."""
+    from awgbot.core.os import host as H
+    src = tmp_path / "src"
+    src.write_bytes(b"x" * 300)
+    monkeypatch.setattr(H, "regular_size", lambda fd, limit: 0)
+    monkeypatch.setattr(H, "COPY_CHUNK", 64)
+    fd = os.open(src, os.O_RDONLY)
+    try:
+        with pytest.raises(ApiError) as ei:
+            LinuxHost().take(fd, str(tmp_path / "out"), limit=100)
+        assert ei.value.name == "limit"
+        assert not (tmp_path / "out").exists()
+    finally:
+        os.close(fd)
+
+
+def test_take_does_not_follow_a_link_planted_at_its_name(tmp_path):
+    """Имя в общем каталоге заняли ссылкой на чужой файл: запись по ней не идёт."""
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"keep")
+    (tmp_path / "out").symlink_to(victim)
+    src = tmp_path / "src"
+    src.write_bytes(b"new")
+    fd = os.open(src, os.O_RDONLY)
+    try:
+        with pytest.raises(OSError):
+            LinuxHost().take(fd, str(tmp_path / "out"), limit=100)
+    finally:
+        os.close(fd)
+    assert victim.read_bytes() == b"keep"
 
 
 def test_mode_link_and_owner_answer_none_for_what_is_not_there(tmp_path):
@@ -770,8 +856,12 @@ def test_programs_core_may_run_are_exactly_these():
     `apt-get` — только пакеты гостевой зоны резерва, заданием; `ss`, `sshd` и
     `omv-confdbadm` — порт sshd хоста: кто слушает, проверка конфига, база OMV;
     `smartctl`, `vcgencmd` и `modinfo` — факты о хосте: вердикт SMART, слово
-    питания платы, версия модуля ядра AWG."""
+    питания платы, версия модуля ядра AWG. `systemd-run` — только команды
+    установщика временным юнитом (они останавливают и сам core). Установщик —
+    помощником, полным путём."""
     from awgbot.core.os.programs import PROGRAMS
     assert PROGRAMS == frozenset({"apt-get", "awg", "awg-quick", "avahi-browse", "dig", "dnsmasq", "ip", "ipset", "iptables",
                                   "modinfo", "nft", "omv-confdbadm", "ping", "smartctl", "ss", "sshd", "systemctl",
-                                  "vcgencmd"}), sorted(PROGRAMS)
+                                  "systemd-run", "vcgencmd"}), sorted(PROGRAMS)
+    from awgbot.core.os import programs
+    assert programs.AWG_BOT == "/usr/local/bin/awg-bot" and programs.AWG_BOT not in programs.LAN_HELPERS

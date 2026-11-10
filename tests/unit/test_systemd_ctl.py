@@ -175,7 +175,10 @@ def test_retiring_an_interface_downs_it_and_takes_it_off_autostart(core_inproc, 
     assert "promote: интерфейс awg1 не погашен" in caplog.text and "systemctl" in caplog.text
 
 
-def test_the_join_command_restarts_the_agent_with_its_ceiling(monkeypatch, tmp_path):
+def test_the_join_command_restarts_the_agent_through_the_host_service(monkeypatch, tmp_path, core_inproc):
+    """Перезапуск агента командой подключения — приказом службе хоста (сама
+    команда `systemctl` не зовёт); служба хоста отказала — отказ команды."""
+    from awgbot.core.os.host import Done
     import types
     from awgbot.domain.gateway import join
     from awgbot.infra import gwguard
@@ -188,16 +191,19 @@ def test_the_join_command_restarts_the_agent_with_its_ceiling(monkeypatch, tmp_p
         link_port=51820))
     monkeypatch.setattr(cli, "_link_conf", lambda t: "[Interface]\n")
     monkeypatch.setattr(gwguard, "join_link", lambda conf, port, script="": (True, ""))
-    seen = _host(monkeypatch, {("systemctl", "restart"): (1, b"", b"")})
+    seen = _host(monkeypatch)
+    core_inproc.host.on(("systemctl", "--no-block", "restart"), Done(1, "", "Failed to restart awg-bot.service"))
     assert cli.cmd_join("токен") == 1
-    assert seen == [(["systemctl", "restart", "awg-bot"], 120)]
+    assert seen == [], "команда подключения запустила процесс сама"
+    assert core_inproc.calls == ["unit.restart"]
+    assert ("systemctl", "--no-block", "restart", "awg-bot.service") in core_inproc.host.commands()
 
 
 # ── сторож: systemctl — одним способом ──────────────────────────────────────
 
-# машина резерва (её такты наблюдают тесты через подмену subprocess модулей),
-# отдельный перезапуск обновления (spawn_detached) и обвязка SSH — переводятся отдельно
-_CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/domain/selfupdate/core.py", "awgbot/infra/s" + "shd.py"}
+# машина резерва (её такты наблюдают тесты через подмену subprocess модулей)
+# и обвязка SSH — переводятся отдельно; перезапуск своей службы — приказом службе хоста
+_CTL_ALLOWED = {"awgbot/infra/systemd.py", "awgbot/infra/s" + "shd.py"}
 # core трогает хост только своим хостом (Host.run и перечень программ) и в infra не ходит:
 # рестарт резолвера после смены списков доменов делает он сам. Исключение — ровно этот
 # модуль и ровно `restart`; enable/disable/daemon-reload ему по-прежнему нельзя

@@ -285,9 +285,11 @@ class SelfUpdateCoreMixin:
         # sha256 ассета — апдейтеру: совпал с архивом — версия и digest в
         # installed-digest, бот на старте перенесёт их в базу (marks.py)
         try:
-            updates.apply(blob, hold=hold, sha256=str(getattr(release, "sha256", "") or ""))
+            # архив и его подпись — службе хоста: она проверяет и запускает апдейтер
+            updates.apply(blob, hold=hold, sha256=str(getattr(release, "sha256", "") or ""),
+                          sig=getattr(blob, "sig", b""))
         except BaseException:
-            # апдейтер не запустился (нет архива, sha256, отказ юнита) — флаг
+            # апдейтер не запустился (архив не принят, sha256, отказ юнита) — флаг
             # снять: иначе следующий перезапуск по любой причине принёс бы
             # админу ложное «не обновился до X»
             self.clear_update_pending()
@@ -345,13 +347,16 @@ class SelfUpdateCoreMixin:
             return None
 
     def restart_bot(self) -> None:
-        """Перезапустить сам сервис бота. Как и self-update, рестарт идёт
-        ОТДЕЛЬНО от нашего процесса (systemd-run вне cgroup), иначе `systemctl
-        restart` убьёт нас на середине команды; без systemd-run — та же
-        команда в новой сессии, best effort (юнит поднимет нас по
-        Restart=on-failure)."""
-        from awgbot.infra.detach import spawn_detached
-        spawn_detached(["systemctl", "restart", "awg-bot"], unit_prefix="awg-bot-restart")
+        """Перезапустить сам сервис бота. Приказ ставит в очередь служба хоста
+        (без ожидания итога): ответ приходит раньше, чем сервис остановят, а
+        `systemctl restart` из своего процесса убил бы нас на середине команды.
+        Служба хоста отказала — отказ словами для человека: сервис работает,
+        как работал."""
+        try:
+            updates.restart_service()
+        except updates.UpdateError as e:
+            from awgbot.domain.services import ServiceError
+            raise ServiceError(str(e)) from None
 
 
 def _notification(*args, **kwargs):

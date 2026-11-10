@@ -1,13 +1,11 @@
 """github.py — часть пакета updates (см. __init__): запросы к GitHub (список
 релизов с метаданными, тело релиза), скачивание поставки со сверкой sha256 и
-запуск апдейтера вне своего cgroup."""
+файла её подписи. Установку запускает служба хоста — `install.py`."""
 from __future__ import annotations
 
 import hashlib
 import http.client
 import json
-import os
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,8 +16,6 @@ from awgbot.util import net4
 
 from . import meta as _meta
 from .model import Release, UpdateError, parse_version
-
-_AWG_BOT_BIN = "/usr/local/bin/awg-bot"
 
 _API = "https://api.github.com"
 _TIMEOUT = 10                   # с — правило проекта: наружу не дольше 10 с; повторы ниже
@@ -34,6 +30,17 @@ def _up():
 
 _ATTEMPTS = 3                   # попыток на один запрос: аплинк может терять часть SYN
 _RETRY_PAUSE = 1.0              # с между попытками
+
+
+class Asset(bytes):
+    """Скачанная поставка и файл её подписи (`.sig`; пусто — у выпуска его
+    нет): байты для всех, кому нужен архив, подпись — установке."""
+    sig: bytes = b""
+
+
+def sig_asset_name() -> str:
+    """Имя ассета подписи: рядом с архивом поставки, с хвостом `.sig`."""
+    return f"{config.UPDATES_ASSET_NAME}.sig"
 
 
 class Body(bytes):
@@ -141,7 +148,7 @@ def list_releases(meta_cache: Optional[dict] = None, fetch_meta: bool = True,
         ver = parse_version(r.get("tag_name", ""))
         if ver is None:
             continue
-        asset_url = sha256 = None
+        asset_url = sha256 = sig_url = None
         meta_asset = None
         for a in r.get("assets", []):
             if a.get("name") == config.UPDATES_ASSET_NAME:
@@ -149,7 +156,9 @@ def list_releases(meta_cache: Optional[dict] = None, fetch_meta: bool = True,
                 sha256 = _digest_hex(a)
             elif a.get("name") == config.UPDATES_META_ASSET_NAME:
                 meta_asset = a
-        found.append((r, ver, asset_url, sha256, meta_asset))
+            elif a.get("name") == sig_asset_name():
+                sig_url = _asset_url(a)
+        found.append((r, ver, asset_url, sha256, meta_asset, sig_url))
     # метаданные — только релизной сборке: нерелизная не обновляется вовсе, и
     # ходить ей за ассетами незачем
     release_build = installed is not None and _up()._is_release_build(installed, [f[1] for f in found])
@@ -158,7 +167,7 @@ def list_releases(meta_cache: Optional[dict] = None, fetch_meta: bool = True,
     from awgbot.common.compat import COMPAT_FLOOR, version_key
     floor = version_key(COMPAT_FLOOR)
     out: list[Release] = []
-    for r, ver, asset_url, sha256, meta_asset in found:
+    for r, ver, asset_url, sha256, meta_asset, sig_url in found:
         meta = bad = None
         wanted = bool(meta_tag) and r["tag_name"].lstrip("v") == meta_tag.lstrip("v")
         if fetch_meta and meta_asset is not None and (
@@ -169,7 +178,7 @@ def list_releases(meta_cache: Optional[dict] = None, fetch_meta: bool = True,
                            body=(r.get("body") or "").strip(),
                            asset_url=asset_url, sha256=sha256, title=title,
                            meta=meta, meta_bad=bad or "", withdrawn=withdrawn_reason(r, title),
-                           prerelease=bool(r.get("prerelease"))))
+                           prerelease=bool(r.get("prerelease")), sig_url=sig_url))
     out.sort(key=lambda x: x.version)
     return out
 
@@ -252,7 +261,12 @@ def _strip_tag(name: str, tag: str) -> str:
 
 def download_asset(release: Release) -> bytes:
     """Скачать ассет-поставку релиза и проверить sha256 против assets[].digest.
-    Нет ассета/нет digest/несовпадение — UpdateError (обновление не применяем)."""
+    Нет ассета/нет digest/несовпадение — UpdateError (обновление не применяем).
+
+    Вместе с архивом — файл его подписи, если он есть у выпуска (`Asset.sig`);
+    нет ассета подписи — подписи нет, и это не отказ: принимать ли архив без
+    неё, решает служба хоста при установке. Сама подпись здесь не проверяется
+    и с digest не сверяется: её проверяют ключи установленной поставки."""
     if not release.asset_url:
         raise UpdateError(f"в релизе {release.tag} нет ассета "
                           f"{config.UPDATES_ASSET_NAME}")
@@ -264,44 +278,11 @@ def download_asset(release: Release) -> bytes:
     if actual != release.sha256:
         raise UpdateError(f"sha256 не совпал (ожидалось {release.sha256[:12]}…, "
                           f"получено {actual[:12]}…) — обновление отклонено")
-    return blob
-
-
-def apply(blob: bytes, *, hold="", sha256: str = "") -> None:
-    """Записать поставку во временный файл и запустить `awg-bot update <tgz>`
-    ОТДЕЛЬНО от нашего процесса, чтобы пережить `systemctl stop awg-bot` внутри
-    апдейтера.
-
-    Под systemd бот живёт в cgroup своего юнита; любой дочерний процесс,
-    оставленный в этом cgroup, будет убит вместе с сервисом на его остановке.
-    Поэтому запускаем апдейтер транзиентным юнитом через `systemd-run` — он
-    выходит из нашего cgroup и доживёт до конца. stdin апдейтера — /dev/null:
-    интерактивный `confirm` про wipe получит EOF и возьмёт дефолт «нет» (данные
-    не трогаем). Fallback без systemd-run — setsid+новая сессия (best effort).
-
-    Не бросает штатно (кроме записи файла): вызывающий уже сообщил пользователю
-    «обновляюсь», а сам процесс вот-вот будет заменён.
-    """
-    fd, path = tempfile.mkstemp(prefix="awg-bot-update-", suffix=".tgz")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(blob)
-    except OSError as e:
-        raise UpdateError(f"не удалось записать поставку: {e}")
-
-    # вне нашего cgroup (infra.detach); AWG_UPDATE_CLEANUP: post_update уберёт
-    # архив (только из /tmp) — иначе поставка на десятки мегабайт оставалась
-    # после каждого обновления
-    from awgbot.infra.detach import spawn_detached
-    # AWG_UPDATE_HOLD — шаг набора (id хода или команды): прежнее держится до
-    # фиксации или отката набора; AWG_BOT_VERIFIED_SHA256 — архив уже сверен с
-    # выпуском (download_asset), второго запроса к GitHub апдейтер не делает
-    env = {"AWG_UPDATE_CLEANUP": path}
-    if hold:
-        env["AWG_UPDATE_HOLD"] = hold if isinstance(hold, str) else "1"
-    if sha256:
-        env["AWG_BOT_VERIFIED_SHA256"] = sha256
-    spawn_detached([_AWG_BOT_BIN, "update", path], unit_prefix="awg-bot-selfupdate", env=env)
+    out = Asset(blob)
+    sig_url = getattr(release, "sig_url", None)
+    if sig_url:
+        out.sig = bytes(_up()._request(sig_url, "application/octet-stream"))
+    return out
 
 
 def release_body(tag: str) -> str:

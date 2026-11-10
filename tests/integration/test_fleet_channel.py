@@ -22,7 +22,6 @@ import pytest
 from awgbot.common import config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway import upd as gw_upd
-from awgbot.domain.selfupdate import marks
 from awgbot.infra import awglock, updates
 from awgbot.infra.db import Database
 from awgbot.runtime import linkclient
@@ -271,42 +270,51 @@ async def test_the_same_command_again_gets_the_current_answer(agent):
     assert sent[0]["state"] == "refused" and sent[0]["error"].startswith("занят: идёт обновление")
 
 
-async def test_revert_is_local_when_the_old_one_is_held(agent, monkeypatch):
+async def test_revert_is_local_when_the_old_one_is_held(agent, monkeypatch, core_inproc):
+    """Прежнее в удержании (служба хоста ответила на проверку «есть») — откат
+    на месте: `__update_revert` запускает она же, GitHub не спрашивают."""
     await _run(agent, _cmd("v4.0.1"))
     _restart(monkeypatch, "4.0.1")
     agent.upd_resume()
-    spawned: list = []
-    import awgbot.infra.detach as detach
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, **k: spawned.append(argv[1:]))
-    monkeypatch.setattr(marks, "revert_check", lambda: 0)
     calls = agent.github_calls
     sent = await _run(agent, {"t": "upd_revert", "id": "a1b2c3d4", "to": "v4.0.0"})
-    assert spawned == [["__update_revert"]] and sent == [] and agent.github_calls == calls, "откат пошёл на GitHub"
+    assert core_inproc.installer() == [["__update_revert", "--check"], ["__update_revert"]]
+    assert sent == [] and agent.github_calls == calls, "откат пошёл на GitHub"
     _restart(monkeypatch, "4.0.0")                                   # новый (прежний) процесс
     assert agent.upd_resume() == "reverted"
     assert agent.upd_ack_pending()["state"] == "reverted"
 
 
-async def test_revert_without_the_old_one_goes_down_from_github(agent, monkeypatch):
+@pytest.mark.parametrize("answer", ["none", "refused", "silent"])
+async def test_revert_without_the_old_one_goes_down_from_github(agent, monkeypatch, core_inproc, answer):
+    """Откатиться не на что (код 2 проверки) — понижение с GitHub. Так же — если
+    проверка не ответила или служба хоста отказала: откат на месте без
+    уверенности не начинают, и `__update_revert` не запускается."""
+    from awgbot.core.os.host import Done
+    from awgbot.core.os.programs import AWG_BOT
+    from awgbot.proto.errors import ApiError
     await _run(agent, _cmd("v4.0.1"))
     _restart(monkeypatch, "4.0.1")
     agent.upd_resume()
-    monkeypatch.setattr(marks, "revert_check", lambda: 2)
+    core_inproc.host.on((AWG_BOT, "__update_revert", "--check"), {
+        "none": Done(2, "", ""), "refused": Done(1, "", "замок установки занят"),
+        "silent": ApiError("failed", {"cmd": "awg-bot", "why": "timeout", "tail": ""})}[answer])
     sent = await _run(agent, {"t": "upd_revert", "id": "a1b2c3d4", "to": "v4.0.0"})
     assert agent.applied[-1] == ("v4.0.0", False) and sent == []
+    assert ["__update_revert"] not in core_inproc.installer()
     _restart(monkeypatch, "4.0.0")
     assert agent.upd_resume() == "reverted"
 
 
-async def test_commit_drops_the_held_old_one(agent, monkeypatch):
+async def test_commit_drops_the_held_old_one(agent, monkeypatch, core_inproc):
     await _run(agent, _cmd("v4.0.1"))
-    spawned: list = []
-    import awgbot.infra.detach as detach
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, **k: spawned.append(argv[1:]))
     await _run(agent, {"t": "upd_commit", "id": "ffffffff"})
-    assert spawned == [], "чужая фиксация исполнена"
+    assert core_inproc.installer() == [], "чужая фиксация исполнена"
     await _run(agent, {"t": "upd_commit", "id": "a1b2c3d4"})
-    assert spawned == [["__update_commit"]]
+    assert core_inproc.installer() == [["__update_commit"]]
+    from tests.corekit import installer_units
+    (unit,) = installer_units(core_inproc.host)
+    assert unit.unit.startswith("awg-bot-update-commit-") and unit.env == {}, "фиксация — временным юнитом, без окружения"
 
 
 async def test_a_reconnect_while_the_updater_works_is_not_a_rollback(agent, monkeypatch, tmp_path):
@@ -322,17 +330,13 @@ async def test_a_reconnect_while_the_updater_works_is_not_a_rollback(agent, monk
     assert agent.upd_ack_pending()["state"] == "failed"
 
 
-async def test_a_repeated_revert_does_not_start_a_second_one(agent, monkeypatch):
+async def test_a_repeated_revert_does_not_start_a_second_one(agent, monkeypatch, core_inproc):
     await _run(agent, _cmd("v4.0.1"))
     _restart(monkeypatch, "4.0.1")
     agent.upd_resume()
-    spawned: list = []
-    import awgbot.infra.detach as detach
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, **k: spawned.append(argv[1:]))
-    monkeypatch.setattr(marks, "revert_check", lambda: 0)
     await _run(agent, {"t": "upd_revert", "id": "a1b2c3d4", "to": "v4.0.0"})
     sent = await _run(agent, {"t": "upd_revert", "id": "a1b2c3d4", "to": "v4.0.0"})
-    assert spawned == [["__update_revert"]], "второй __update_revert тем же id"
+    assert core_inproc.installer().count(["__update_revert"]) == 1, "второй __update_revert тем же id"
     assert sent and sent[0]["t"] == "upd_ack"
 
 
