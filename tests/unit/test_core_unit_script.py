@@ -89,7 +89,8 @@ class _Units:
             f'INSTALL_DIR="{self.inst}"; ENV_FILE="/etc/awg-bot/env"; DATA_DIR="/var/lib/awg-bot"',
             'log() { :; }; warn() { echo "WARN $*" >&2; }; die() { echo "DIE $*" >&2; exit 1; }',
             f'systemctl() {{ echo "systemctl $*" >> "{self.log}"; {fail}return 0; }}',
-            _func(script, "yaml_get"), _func(script, "yaml_get_in"), _func(script, "install_unit"), "install_unit",
+            _func(script, "yaml_get"), _func(script, "yaml_get_in"), _func(script, "install_role"),
+            _func(script, "is_gateway_role"), _func(script, "install_unit"), "install_unit",
         ])
         self.run = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, errors="replace",
                                   timeout=30)

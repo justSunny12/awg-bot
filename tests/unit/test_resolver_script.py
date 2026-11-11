@@ -40,6 +40,7 @@ def host(tmp_path):
            "DNSMASQ_MAIN_CONF": str(tmp_path / "dnsmasq.conf"),
            "DNSMASQ_CONF_DIR": str(confd),
            "DROPIN_DIR": str(tmp_path / "dropin"),
+           "DNSMASQ_MARK": str(tmp_path / "etc-awg-bot" / "dnsmasq.installed"),
            "EUID": "0"}
     (tmp_path / "active").write_text("")            # демон «жив»
 

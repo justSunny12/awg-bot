@@ -72,7 +72,13 @@ PREV_DATA_NEW=0                                  # снимок снят эти�
 RELEASE_DIR="$INSTALL_DIR/.release"              # awg-bot.tgz, awg-bot.tgz.sig, version — пара последнего выпуска
 PD_CODE=""; PD_ENV=""; PD_BAD=""
 
-prev_data_get() { [[ -f "${PREV_DATA:-}/meta" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$PREV_DATA/meta" | head -n1 || true; }
+prev_data_get() {  # prev_data_get КЛЮЧ → первое значение ключа в meta снимка; нет — пусто
+    # первая строка — не конвейером в head: под pipefail ранний выход head роняет sed
+    local v
+    [[ -f "${PREV_DATA:-}/meta" ]] || return 0
+    v="$(sed -nE "s/^$1=(.*)$/\1/p" "$PREV_DATA/meta")" || v=""
+    [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
+}
 prev_data_now() { date +%s; }
 prev_data_when() {  # prev_data_when СЕКУНДЫ → «дд.мм чч:мм», год («дд.мм.гг чч:мм») — только не текущий
     local year now fmt='+%d.%m %H:%M'
@@ -114,9 +120,14 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         umask 077
         mkdir -p "$PREV_DATA/db" "$PREV_DATA/units" || exit 1
         chmod 700 "$PREV_DATA" || exit 1
-        prev_data_db_files | while IFS= read -r f; do
-            cp -a "$f" "$PREV_DATA/db/" || exit 1
-        done || exit 1
+        # списки — целиком до разбора: цикл выходит на первом отказе, а писатель в
+        # закрытый канал под systemd печатает «Broken pipe» (prevetc.sh, ph_entry)
+        dbf="$(prev_data_db_files)" || exit 1
+        if [[ -n "$dbf" ]]; then
+            while IFS= read -r f; do
+                cp -a "$f" "$PREV_DATA/db/" || exit 1
+            done <<< "$dbf"
+        fi
         # каталог настроек — копией самого каталога: его режим и владелец вернутся вместе с содержимым
         if [[ -d "$ETC_DIR" ]]; then
             cp -a "$ETC_DIR" "$PREV_DATA/etc" || exit 1
@@ -140,11 +151,13 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         ifaces="$(iface_unit_candidates "$awg" | iface_units_state)" || exit 1
         kernel="$(iface_kernel_state "$awg")" || exit 1
         hostm="$(prev_host_copy)" || exit 1
-        sums="$(cd "$PREV_DATA" && find db etc units awg gw host -type f | LC_ALL=C sort | while IFS= read -r f; do
+        snapf="$(cd "$PREV_DATA" && find db etc units awg gw host -type f | LC_ALL=C sort)" || exit 1
+        sums="$(cd "$PREV_DATA" && while IFS= read -r f; do
+                    [[ -n "$f" ]] || continue
                     s="$(sha256sum "$f" | awk '{print $1}')"
                     [[ "$s" =~ ^[0-9a-f]{64}$ ]] || exit 1
                     printf 'SHA=%s %s\n' "$s" "$f"
-                done)" || exit 1
+                done <<< "$snapf")" || exit 1
         # meta — последней и переименованием: снимок без неё снимком не считается
         { printf 'PREV=%s\nVERSION=%s\nAT=%s\nAWGDIR=%s\n' "$1" "$2" "$(prev_data_now)" "$awg"
           if [[ "$sides" -eq 1 ]]; then printf 'GWSIDES=1\n'; fi

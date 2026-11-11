@@ -438,7 +438,7 @@ wipe_previous() {
     # связь агента с Telegram — не трогается), у ВПС — линки, обвязка
     # маршрутизации, резолвер, интерфейсы awg с пирами, таблица файервола.
     # Чистое поле для установки ниже.
-    local role; role="$(installed_role)"
+    local role dns_ours=""; role="$(installed_role)"
     log "снимаю сервис, удаляю код, настройки и данные прошлой установки…"
     systemctl disable --now awg-bot 2>/dev/null || true
     # core — часть, которая трогает хост за бота: свой юнит, таблица блокировок
@@ -490,7 +490,22 @@ wipe_previous() {
         ip link del awgadmdns 2>/dev/null || true
         rm -rf /etc/awgbot-admin-dns
         systemctl daemon-reload 2>/dev/null || true
-        systemctl try-restart dnsmasq 2>/dev/null || true
+        # dnsmasq — как awg-bot uninstall: поставил его продукт (отметка) и чужих настроек
+        # в нём нет — выключить (с умолчаниями он занял бы порт 53 на всех адресах или
+        # падал бы на каждой загрузке, если новая установка не дойдёт до резолвера);
+        # иначе — перечитать без наших файлов
+        local dns_cf="" df
+        if [[ -f "$ETC_DIR/dnsmasq.installed" ]]; then dns_ours=1; fi
+        for df in /etc/dnsmasq.conf /etc/dnsmasq.d/*; do
+            [[ -f "$df" ]] || continue
+            case "${df##*/}" in awgbot-*|awg-gw-*|*.dpkg-dist|*.dpkg-old|*.dpkg-new|*~) continue ;; esac
+            if grep -qvE '^[[:space:]]*(#|$)' "$df" 2>/dev/null; then dns_cf="$df"; break; fi
+        done
+        if [[ -n "$dns_ours" && -z "$dns_cf" ]]; then
+            systemctl disable --now dnsmasq 2>/dev/null || true
+        else
+            systemctl try-restart dnsmasq 2>/dev/null || true
+        fi
         # взаимный резерв серверов: зона (клоны, CAKE, ip rule, юниты и журнал гостя,
         # хранилище с данными второй стороны), линк пары и его юнит — как awg-bot uninstall
         if [[ -f "$INSTALL_DIR/install/reserve-zone-setup.sh" ]]; then
@@ -522,6 +537,9 @@ wipe_previous() {
         rm -f /etc/nftables.d/awg-bot-guard.nft
     fi
     rm -rf "$INSTALL_DIR" "$ETC_DIR" "$DATA_DIR"
+    # отметка «dnsmasq поставил awg-bot» переходит в новую установку: пакет по-прежнему
+    # поставлен продуктом, а её резолвер найдёт его на месте и второй раз не поставит
+    if [[ -n "$dns_ours" ]]; then mkdir -p "$ETC_DIR" && touch "$ETC_DIR/dnsmasq.installed" || true; fi
 }
 if [[ -n "${JOIN_TOKEN:-}" ]]; then
     # поставка рядом (кит сервера, свой архив), а не скачанный выпуск токена:

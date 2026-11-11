@@ -255,6 +255,8 @@ restore_provision() {  # новый сервер, обвязка в бэкапе
     if ! grep -q dnsmasq.service <<<"$(systemctl list-unit-files dnsmasq.service 2>/dev/null || true)"; then
         apt-get install -y --no-install-recommends dnsmasq >/dev/null 2>&1 \
             || { warn "dnsmasq не поставился — обвязку РФ-доступа разверни из чата бота"; return 1; }
+        # пакет поставили мы: uninstall выключит его по этой отметке (как у awg-resolver-setup.sh)
+        touch "$ETC_DIR/dnsmasq.installed" 2>/dev/null || true
     fi
     sh "$base/routing-host-setup.sh" --apply >/dev/null \
         && sh "$base/routing-host-setup.sh" --install-unit >/dev/null \

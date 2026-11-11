@@ -167,6 +167,8 @@ def _render_unit(tmp_path, script: str, role: str = "client") -> str:
         "log() { :; }", "systemctl() { :; }",
         _extract_func(script, "yaml_get"),
         _extract_func(script, "yaml_get_in"),
+        _extract_func(script, "install_role"),
+        _extract_func(script, "is_gateway_role"),
         _extract_func(script, "install_unit"),
         "install_unit",
     ])
@@ -321,6 +323,8 @@ def _run_autostart(tmp_path, script: str, *, role: str,
         # реальный systemctl тут нечего делать: юниты этой ветки не трогаются
         "systemctl() { case \"$1\" in is-enabled) echo enabled ;; esac; return 0; }",
         _extract_func(script, "yaml_get"),
+        _extract_func(script, "install_role"),
+        _extract_func(script, "is_gateway_role"),
         body,
         "ensure_host_autostart",
     ])

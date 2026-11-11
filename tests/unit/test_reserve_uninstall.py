@@ -207,7 +207,7 @@ def _uninstall(tmp: Path, *, with_zone: bool) -> subprocess.CompletedProcess:
         f'UNIT_PATH="{tmp / "unit"}"; SELF_LINK="{tmp / "link"}"', core_globals(tmp),
         "require_root() { :; }; confirm() { return 0; }; systemctl() { :; }; update_guard_disarm() { :; }",
         'warn() { :; }; ok() { :; }; log() { :; }',
-        _func(CLI, "cmd_uninstall"), "cmd_uninstall"])
+        _func(CLI, "yaml_get"), _func(CLI, "install_role"), _func(CLI, "cmd_uninstall"), "cmd_uninstall"])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp)})
     r.seen = seen.read_text(encoding="utf-8") if seen.exists() else ""

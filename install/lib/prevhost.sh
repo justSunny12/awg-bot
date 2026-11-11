@@ -227,7 +227,9 @@ iface_of_unit() {  # iface_of_unit ЮНИТ → имя интерфейса, к�
         awg-quick@*.service|awg-link@*.service) n="${u#*@}"; n="${n%.service}" ;;
         *)
             f="$(dirname "$UNIT_PATH")/$u"
-            n="$(sed -nE 's/^Environment="?[A-Z_]*_IF=([A-Za-z0-9_.-]{1,15})"?[[:space:]]*$/\1/p' "$f" 2>/dev/null | head -n1)" || n=""
+            # первая строка — не конвейером в head: под pipefail ранний выход head роняет sed
+            n="$(sed -nE 's/^Environment="?[A-Z_]*_IF=([A-Za-z0-9_.-]{1,15})"?[[:space:]]*$/\1/p' "$f" 2>/dev/null)" || n=""
+            n="${n%%$'\n'*}"
             ;;
     esac
     if [[ "$n" =~ ^[A-Za-z0-9_.-]{1,15}$ ]]; then printf '%s' "$n"; fi
@@ -313,7 +315,8 @@ iface_kernel_drop_extra() {  # iface_kernel_drop_extra НЫНЕШНИЙ_КАТА
     if is_gateway_role; then return 0; fi
     local cur="$1" n
     iface_conf_names "$cur" | while IFS= read -r n; do
-        if [[ "$n" =~ ^awg(link|pair|rsv|q) ]] || grep -qx "IFUP=$n" "$PREV_DATA/meta" 2>/dev/null; then continue; fi
+        if [[ "$n" =~ ^awg(link|pair|rsv|q) ]]; then continue; fi
+        if grep -qx "IFUP=$n" "$PREV_DATA/meta" 2>/dev/null; then continue; fi
         ip link show "$n" >/dev/null 2>&1 || continue
         if systemctl is-active --quiet "awg-quick@$n.service" 2>/dev/null; then continue; fi
         if awg-quick down "$cur/$n.conf" >/dev/null 2>&1; then
@@ -421,8 +424,9 @@ prev_data_sshd_port() {  # после возврата данных: порт ss
         warn "порт sshd по факту не узнан — в возвращённых настройках остался порт $want: сверь его с sshd, прежде чем включать фильтр SSH-доступа"
         return 0
     fi
-    if printf '%s\n' "$ports" | grep -qx "$want"; then return 0; fi
-    fact="$(printf '%s\n' "$ports" | head -n1)"
+    # без конвейеров в grep -q и head: под pipefail их ранний выход роняет писателя
+    if grep -qx "$want" <<< "$ports"; then return 0; fi
+    fact="${ports%%$'\n'*}"
     # Портов несколько — пишется наименьший, а строка называет все: выбор сделан
     # за человека, и он должен видеть, из чего (22 рядом с портом администратора)
     local all="" p

@@ -98,7 +98,8 @@ def _autostart(tmp_path, iface: str) -> tuple[subprocess.CompletedProcess, list[
     prog = "\n".join([
         'ok(){ printf "[ok] %s\\n" "$*"; }', 'warn(){ printf "[warn] %s\\n" "$*"; }',
         f'CONF_DIR="{conf}"', 'SERVICE=awg-bot', "sbin_copies(){ :; }", "sbin_copy_sync(){ return 2; }",
-        _bot_func(script, "yaml_get"), _bot_func(script, "ensure_host_autostart"), "ensure_host_autostart",
+        _bot_func(script, "yaml_get"), _bot_func(script, "install_role"), _bot_func(script, "is_gateway_role"),
+        _bot_func(script, "ensure_host_autostart"), "ensure_host_autostart",
     ])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True,
                        env=dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}"))

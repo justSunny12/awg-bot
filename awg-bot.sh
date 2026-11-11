@@ -842,7 +842,7 @@ install_unit() {
     # Wants, а не Requires: не отработавшая обвязка не должна уносить агента —
     # через него её и чинят.
     local link_after="" link_want=""
-    if [[ "$(yaml_get "$CONF_DIR/app.yaml" role)" == "gateway" ]]; then
+    if is_gateway_role; then
         link_after=" awg-link-gw.service"; link_want=" awg-link-gw.service"
     fi
     # core. Живёт сам по себе: бот его только хочет (Wants — запуск бота
@@ -1377,7 +1377,7 @@ ensure_host_autostart() {
             3) ok "права копии /usr/local/sbin/$_n исправлены на 0755 (её выполняет юнит при загрузке)" ;;
         esac
     done
-    [[ "$(yaml_get "$CONF_DIR/app.yaml" role)" == "gateway" ]] && return 0
+    is_gateway_role && return 0
     local iface; iface="$(yaml_get "$CONF_DIR/app.yaml" interface)"
     # имя — из настроек, а юнит с ним включается на автозагрузку: только имя интерфейса
     [[ -z "$iface" || "$iface" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] \
@@ -1435,7 +1435,7 @@ ensure_awg_generation() {
     # админа начать переезд профилей. Сам переезд — в UI, не здесь.
     local app="$CONF_DIR/app.yaml"
     [[ -f "$AWG_LOCK_FILE" && -f "$app" ]] || return 0
-    [[ "$(yaml_get "$app" role)" != "gateway" ]] || return 0     # у шлюза пользователей нет
+    is_gateway_role && return 0                                  # у шлюза пользователей нет
     local want applied
     want="$(lock_get AWG_GENERATION)"; [[ "$want" =~ ^[0-9]+$ ]] || return 0
     applied="$(awg_state_get AWG_GENERATION_APPLIED)"
@@ -1507,8 +1507,18 @@ ensure_awg_generation() {
 }
 
 # ── роль установки и инструменты кодом установки (update, restore, join, gw-kit) ──
+install_role() {  # install_role [ФАЙЛ] → роль установки из app.yaml; файла нет или он не читается — код 1, пусто
+    # Ключа role у сервера AWG нет по устройству (в шаблоне он только комментарием):
+    # файл прочитан, ключа нет — это сервер (client), а не «роль не прочитана»
+    local f="${1:-$CONF_DIR/app.yaml}" rc=0 r
+    [[ -f "$f" ]] || return 1
+    grep -qE '^[[:space:]]*role:' "$f" 2>/dev/null || rc=$?
+    [[ "$rc" -le 1 ]] || return 1                       # код 2 — файл не читается
+    r="$(yaml_get "$f" role)"
+    printf '%s\n' "${r:-client}"
+}
 is_gateway_role() {  # роль установки — шлюз (role: gateway в app.yaml)
-    [[ "$(yaml_get "$CONF_DIR/app.yaml" role 2>/dev/null)" == "gateway" ]]
+    [[ "$(install_role 2>/dev/null)" == "gateway" ]]
 }
 
 bot_tool() {  # bot_tool MODULE ARGS… — python -m MODULE кодом установки, с путями этой установки
@@ -1523,11 +1533,10 @@ cmd_uninstall() {
     warn "Снятие сервиса awg-bot: будут удалены сервис, код и команда awg-bot."
     confirm "Точно снять awg-bot?" n || { log "отменено."; return 0; }
     # Роль — до того, как конфиг исчезнет: хвост снимает обвязку своей роли
-    # (app.yaml нет — пусто; под pipefail упавший sed иначе молча ронял бы снятие кодом 2)
+    # (app.yaml нет или не читается — пусто и строка об этом; ключа role нет — сервер AWG молча)
     local role=""
-    [[ -f "$ETC_DIR/conf/app.yaml" ]] \
-        && { role="$(sed -nE 's/^ *role: *"?([a-z]+)"?.*/\1/p' "$ETC_DIR/conf/app.yaml" 2>/dev/null || true)"; role="${role%%$'\n'*}"; }
-    [[ -n "$role" ]] || warn "роль установки не прочитана ($ETC_DIR/conf/app.yaml) — снимаю обвязку сервера AWG"
+    role="$(install_role "$ETC_DIR/conf/app.yaml")" \
+        || { role=""; warn "роль установки не прочитана ($ETC_DIR/conf/app.yaml) — снимаю обвязку сервера AWG"; }
     # ПОРЯДОК КРИТИЧЕН: сперва БЕЗУСЛОВНО и СИНХРОННО убираем
     # то, из-за чего установка считается установкой (код + симлинк), чтобы
     # прерывание на любом дальнейшем вопросе оставляло чистое поле, а не тупик.
@@ -1561,6 +1570,14 @@ cmd_uninstall() {
 # уходит; что было до него (аплинк шлюза, интерфейсы awg с пользователями на ВПС),
 # остаётся.
 cmd_post_uninstall() {
+    # Отметка «dnsmasq ставил awg-bot» — до вопроса о каталоге настроек: у сервера она в нём.
+    # dns_step — что стало с обвязкой роли, которой нужен dnsmasq: none (её нет), removed, kept
+    local dns_ours="" dns_step="none" dns_reload=""
+    if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
+        if [[ -f /etc/awg-gw/dnsmasq.installed ]]; then dns_ours=1; fi
+    elif [[ -f "$ETC_DIR/dnsmasq.installed" ]]; then
+        dns_ours=1
+    fi
     warn "ДАННЫЕ: в $DATA_DIR — БД с приватными ключами устройств; в $ETC_DIR — секреты."
     confirm "Удалить $ETC_DIR (секреты + конфиг)?" n && { rm -rf "$ETC_DIR"; ok "удалён $ETC_DIR"; }
     confirm "Удалить $DATA_DIR (БД + бэкапы — НЕОБРАТИМО)?" n && { rm -rf "$DATA_DIR"; ok "удалён $DATA_DIR"; }
@@ -1594,6 +1611,10 @@ cmd_post_uninstall() {
               || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service ]]; then
             warn "Найдена обвязка шлюза (линк до сервера AWG, линк к резерву, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
             if confirm "Снять её? (SSH-фильтр шлюза уйдёт вместе с таблицами — SSH снова станет открыт для всех адресов)" y; then
+                dns_step="removed"
+                # отметку dnsmasq — прочь до скрипта обвязки: он по ней выключил бы dnsmasq и при
+                # чужих настройках; решает общий шаг ниже (отметка прочитана в начале)
+                rm -f /etc/awg-gw/dnsmasq.installed
                 # постоянный линк к резерву (awgrsv, своя таблица и юнит) — раньше обвязки;
                 # каталог установки к этому моменту снят — копия скрипта в /usr/local/sbin
                 [[ -x /usr/local/sbin/reserve-gw-setup.sh ]] \
@@ -1615,6 +1636,7 @@ cmd_post_uninstall() {
                 systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка шлюза снята"
             else
+                dns_step="kept"
                 log "обвязка шлюза оставлена. Снять вручную: sh /usr/local/sbin/reserve-gw-setup.sh --remove (линк к резерву, если есть), затем sh /usr/local/sbin/routing-gw-setup.sh --rollback"
             fi
         fi
@@ -1628,6 +1650,7 @@ cmd_post_uninstall() {
               || -f /etc/systemd/system/awgbot-admin-dns.service || -f /etc/systemd/system/awg-bot-routing.service ]]; then
             warn "Найдена обвязка РФ-доступа (линки до шлюзов, таблицы маршрутизации, резолвер пользователей и резолвер админа)."
             if confirm "Снять её? (РФ-доступ у пользователей перестанет работать; интерфейсы awg с пользователями остаются)" y; then
+                dns_step="removed"; dns_reload=1
                 for f in /etc/amnezia/amneziawg/awglink*.conf; do
                     [[ -f "$f" ]] || continue
                     name="$(basename "$f" .conf)"
@@ -1656,11 +1679,46 @@ cmd_post_uninstall() {
                 ip link del awgadmdns 2>/dev/null || true
                 rm -rf /etc/awgbot-admin-dns
                 systemctl daemon-reload 2>/dev/null || true
-                systemctl try-restart dnsmasq 2>/dev/null || true
                 ok "обвязка РФ-доступа снята"
             else
+                dns_step="kept"
                 log "обвязка РФ-доступа оставлена. Снять вручную: sh /usr/local/sbin/routing-host-setup.sh --rollback"
             fi
+        fi
+    fi
+    # dnsmasq — после обвязки роли. Пакет, поставленный продуктом, без наших
+    # настроек остаётся с умолчаниями: слушает порт 53 на всех адресах хоста или,
+    # когда порт занят системным резолвером, падает на каждой загрузке. Выключается
+    # без вопроса, только если ставил его продукт (отметка) и чужих настроек в нём
+    # нет; чужие есть — служба не трогается. Отметки нет (установка прежних версий
+    # их не вела) — вопросом. Обвязку оставили — dnsmasq ей нужен, не трогаем.
+    if [[ "$dns_step" != "kept" ]]; then
+        local dns_cf="" df
+        for df in /etc/dnsmasq.conf /etc/dnsmasq.d/*; do
+            [[ -f "$df" ]] || continue
+            case "${df##*/}" in awgbot-*|awg-gw-*|*.dpkg-dist|*.dpkg-old|*.dpkg-new|*~) continue ;; esac
+            if grep -qvE '^[[:space:]]*(#|$)' "$df" 2>/dev/null; then dns_cf="$df"; break; fi
+        done
+        if [[ -n "$dns_cf" ]]; then
+            if [[ -n "$dns_reload" ]]; then systemctl try-restart dnsmasq 2>/dev/null || true; fi
+            if [[ -n "$dns_ours" || "$dns_step" == "removed" ]]; then
+                log "dnsmasq оставлен включённым: в нём есть настройки не от awg-bot ($dns_cf)"
+            fi
+        elif [[ -n "$dns_ours" ]]; then
+            systemctl disable --now dnsmasq 2>/dev/null || true
+            ok "dnsmasq выключен и снят с автозагрузки: его ставил awg-bot, других настроек в нём нет"
+        elif [[ "$dns_step" == "removed" && "${AWG_ROLE:-}" != "gateway" ]] \
+              && { systemctl is-enabled --quiet dnsmasq 2>/dev/null || systemctl is-active --quiet dnsmasq 2>/dev/null; }; then
+            warn "dnsmasq остаётся включённым с настройками по умолчанию: на загрузке он займёт порт 53 на всех адресах хоста или упадёт, если порт занят системным резолвером. Ставил ли его awg-bot, неизвестно: прежние версии этого не записывали"
+            if confirm "Остановить dnsmasq и снять его с автозагрузки? (если им пользуется что-то, кроме awg-bot, — нет)" n; then
+                systemctl disable --now dnsmasq 2>/dev/null || true
+                ok "dnsmasq выключен и снят с автозагрузки"
+            else
+                systemctl try-restart dnsmasq 2>/dev/null || true
+                log "dnsmasq оставлен включённым. Выключить вручную: systemctl disable --now dnsmasq"
+            fi
+        elif [[ -n "$dns_reload" ]]; then
+            systemctl try-restart dnsmasq 2>/dev/null || true
         fi
     fi
     # Взаимный резерв серверов: линк пары, гостевая зона с хранилищем в памяти

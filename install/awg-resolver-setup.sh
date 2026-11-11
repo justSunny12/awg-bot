@@ -53,7 +53,9 @@
 #                  запуска, а рестарт ради этого обрывает DNS у всех
 #
 # ОКРУЖЕНИЕ: RESOLVER_CONF, DNSMASQ_SERVICE, UPSTREAMS ("1.1.1.1 1.0.0.1"),
-# DROPIN_DIR (каталог override юнита), ROUTING_BASE_CONF.
+# DROPIN_DIR (каталог override юнита), ROUTING_BASE_CONF, DNSMASQ_MARK (отметка
+# «пакет поставил awg-bot», /etc/awg-bot/dnsmasq.installed: install кладёт её,
+# когда ставит пакет сам).
 # Идемпотентно. Коды: 0 — сделано, 1 — ошибка, 2 — неверный вызов.
 
 set -euo pipefail
@@ -68,6 +70,10 @@ DROPIN="$DROPIN_DIR/awgbot-resolver.conf"
 ROUTING_BASE_CONF="${ROUTING_BASE_CONF:-/etc/dnsmasq.d/awgbot-base.conf}"
 DNSMASQ_MAIN_CONF="${DNSMASQ_MAIN_CONF:-/etc/dnsmasq.conf}"
 DNSMASQ_CONF_DIR="${DNSMASQ_CONF_DIR:-/etc/dnsmasq.d}"
+# Отметка «пакет dnsmasq поставил awg-bot»: по ней `awg-bot uninstall` выключает
+# службу, у которой без наших настроек остаются умолчания (порт 53 на всех
+# адресах или падение на каждой загрузке). Чужой dnsmasq отметки не получает.
+DNSMASQ_MARK="${DNSMASQ_MARK:-/etc/awg-bot/dnsmasq.installed}"
 
 MODE="${1:-}"; ADDR="${2:-}"
 log()  { printf '[resolver] %s\n' "$*"; }
@@ -207,6 +213,8 @@ ensure_package() {
     log "ставлю пакет dnsmasq…"
     run "DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null" \
         || die "пакет dnsmasq не установился — apt-get install -y dnsmasq и повтори"
+    # отметка не легла — не повод ронять резолвер: снятие тогда спросит человека
+    run "mkdir -p '$(dirname "$DNSMASQ_MARK")' && touch '$DNSMASQ_MARK'" || true
 }
 
 # Drop-in пишется при КАЖДОМ запуске с правами root, а не только при install:

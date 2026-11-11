@@ -339,7 +339,7 @@ def test_generation_bump_raises_a_second_interface(bot_sh):
     """Растёт поколение — рядом со старым интерфейсом поднимается второй, на
     новых параметрах, и переезд ждёт админа в UI."""
     body = bot_sh.split("ensure_awg_generation() {", 1)[1].split("\n}\n", 1)[0]
-    assert 'yaml_get "$app" role' in body and "gateway" in body, "у шлюза пользователей нет"
+    assert "is_gateway_role && return 0" in body, "у шлюза пользователей нет"
     assert '(( want > applied )) || return 0' in body
     assert "awg-server-init.sh" in body
     assert 'yaml_set_soft "$app" migration_interface' in body
@@ -354,7 +354,7 @@ def test_generation_bump_raises_a_second_interface(bot_sh):
 
 
 _BOT_HELPERS = ("awg_state_get", "awg_state_set", "yaml_get", "yaml_set_soft",
-                "yaml_set", "lock_get")
+                "yaml_set", "lock_get", "install_role", "is_gateway_role")
 
 
 def _bot_func(script: str, name: str) -> str:

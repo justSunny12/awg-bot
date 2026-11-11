@@ -101,7 +101,7 @@ class _Bot:
                 f'INSTALL_DIR="{self.inst}"; ETC_DIR="{self.tmp / "etc"}"; CONF_DIR="{self.conf}"\n'
                 f'ENV_FILE="{self.tmp / "etc" / "env"}"; DATA_DIR="{self.tmp / "data"}"; SERVICE=awg-bot; GW_JOIN=""\n'
                 'die() { echo "DIE $*" >&2; exit 1; }\n' + stubs
-                + "\n".join(_func(src, n) for n in ("yaml_get", "is_gateway_role", "bot_tool", "cmd_reconfigure",
+                + "\n".join(_func(src, n) for n in ("yaml_get", "install_role", "is_gateway_role", "bot_tool", "cmd_reconfigure",
                                                      "cmd_join"))
                 + "\n" + body + "\n")
         env = {"PATH": "/usr/bin:/bin"}

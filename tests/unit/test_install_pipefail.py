@@ -29,9 +29,9 @@ KERNEL = ROOT / "install" / "awg-kernel-install.sh"
 INSTALLER = ROOT / "install" / "awg-bot-install.sh"
 # части awg-bot.sh (их он читает строками `. "$SELF_DIR/install/lib/…"`) — под его pipefail
 LIBS = sorted((ROOT / "install" / "lib").glob("*.sh"))
-# Ещё не переведены: их правит другая порция ветки (откат, прежний хост). Перечень
-# закрыт в обе стороны: файл, где таких конвейеров не осталось, отсюда снимается.
-PENDING = {"install/lib/rollback.sh", "install/lib/prevhost.sh"}
+# Не переведённых частей не осталось. Перечень закрыт в обе стороны: файл, где таких
+# конвейеров нет, сюда не вносится — новая часть с конвейером в head/grep -q провалит сторожа.
+PENDING: set[str] = set()
 EARLY_READER = re.compile(r"\|\s*(head\b|grep\s+-[A-Za-z]*q)")
 
 

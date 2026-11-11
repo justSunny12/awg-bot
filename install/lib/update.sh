@@ -738,7 +738,7 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
 # возврат прежних на откате. Скрипты списков шлюза (awg-lan-*) раскладывает
 # обвязка шлюза сама.
 sbin_copies() {  # имена копий этой роли (роль — из app.yaml), по строке
-    if [[ "$(yaml_get "$CONF_DIR/app.yaml" role)" == "gateway" ]]; then
+    if is_gateway_role; then
         printf '%s\n' routing-gw-setup.sh reserve-gw-setup.sh
     else
         printf '%s\n' routing-host-setup.sh routing-link-setup.sh reserve-pair-setup.sh

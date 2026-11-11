@@ -18,7 +18,8 @@
 # пользователей, резолвер администратора, параметры ядра применяются заново.
 # Таблицу файервола прежняя версия сверяет с файлом на старте сама (v4.2.0:
 # сверка доступа SSH на старте, runtime/main/client.py → nftguard.reconcile —
-# желаемый текст против файла, расходится — применяет).
+# желаемый текст против файла, расходится — применяет); что она вернулась
+# другой (а с ней — список адресов SSH-доступа), возврат говорит строкой.
 #
 # В meta снимка: «HOST=<ключ> <1|0>» на каждую строку перечня (0 — каталог
 # целиком, которого на момент снимка не было). Снимок без строк HOST= (снят до
@@ -49,11 +50,18 @@ PH_SERVICE_ADMIN="awgbot-admin-dns.service"         # резолвер адми�
 PH_STAGES=""                                         # каталоги «рядом» этого возврата, по строке
 PH_CHANGED=" "                                       # ключи, чьи файлы вернулись другими
 
+# Перечень (и список файлов) там, где цикл может выйти раньше конца, читается
+# целиком до разбора, а не процесс-подстановкой: писатель, чей читатель уже ушёл,
+# пишет в закрытый канал, а в юнитах systemd сигнал обрыва канала игнорируется —
+# и bash печатает в журнал «printf: write error: Broken pipe» (так было у возврата
+# из запуска юнита бота). Пустой перечень в цикл не идёт: «<<<» дал бы пустую строку.
 ph_entry() {  # ph_entry КЛЮЧ → строка перечня этой роли; 1 — ключа в перечне нет
-    local line
+    local line list
+    list="$(prev_host_files)"
+    [[ -n "$list" ]] || return 1
     while IFS= read -r line; do
         if [[ "${line%% *}" == "$1" ]]; then printf '%s' "$line"; return 0; fi
-    done < <(prev_host_files)
+    done <<< "$list"
     return 1
 }
 
@@ -100,9 +108,11 @@ prev_host_du() {  # «КБ путь» по строке: сколько мест
 }
 
 prev_host_copy() {  # файлы перечня → $PREV_DATA/host/<ключ>, строки HOST= для meta → stdout; 1 — не легли
-    local key dir rest f
+    local key dir rest f list files
     local -a pa
     mkdir -p "$PREV_DATA/host" || return 1
+    list="$(prev_host_files)"
+    [[ -n "$list" ]] || return 0
     while read -r key dir rest; do
         read -r -a pa <<< "$rest"
         if [[ "$rest" == "-" ]]; then
@@ -116,11 +126,14 @@ prev_host_copy() {  # файлы перечня → $PREV_DATA/host/<ключ>, 
             continue
         fi
         mkdir -p "$PREV_DATA/host/$key" || return 1
-        while IFS= read -r f; do
-            cp -a "$f" "$PREV_DATA/host/$key/" || return 1
-        done < <(ph_files "$dir" "${pa[@]}")
+        files="$(ph_files "$dir" "${pa[@]}")"
+        if [[ -n "$files" ]]; then
+            while IFS= read -r f; do
+                cp -a "$f" "$PREV_DATA/host/$key/" || return 1
+            done <<< "$files"
+        fi
         printf 'HOST=%s 1\n' "$key"
-    done < <(prev_host_files)
+    done <<< "$list"
     return 0
 }
 
@@ -166,8 +179,10 @@ prev_host_unstage() {  # каталоги «рядом» — прочь
 }
 
 prev_host_stage() {  # файлы снимка — рядом с местом; 1 — не легли (нынешнее не тронуто, каталоги «рядом» убирает prev_host_unstage)
-    local key had dir rest stage
+    local key had dir rest stage list
     PH_STAGES=""; PH_CHANGED=" "
+    list="$(ph_snapped)"
+    [[ -n "$list" ]] || return 0
     while read -r key had dir rest; do
         stage="$(ph_stage_of "$dir" "$rest")"
         if [[ "$rest" == "-" ]]; then
@@ -181,7 +196,7 @@ prev_host_stage() {  # файлы снимка — рядом с местом; 1
         rm -rf "$stage"
         PH_STAGES="$PH_STAGES$stage"$'\n'
         mkdir -p "$dir" && mkdir -m 700 "$stage" && cp -a "$PREV_DATA/host/$key"/. "$stage"/ || return 1
-    done < <(ph_snapped)
+    done <<< "$list"
     return 0
 }
 
@@ -254,6 +269,15 @@ prev_host_apply() {  # после возврата файлов и интерф�
                 warn "резолвер администратора не остановлен — на момент снимка его не было: systemctl disable --now ${PH_SERVICE_ADMIN%.service}"
             fi
         fi
+    fi
+    if ph_changed nft; then
+        # Сам файл не применяется: прежняя версия сверяет таблицу с ним на старте. Но адрес
+        # SSH-доступа, добавленный после обновления, из таблицы ушёл — администратор должен
+        # узнать об этом здесь, а не по закрытому входу
+        local prev who="прежняя версия"
+        prev="$(prev_data_get PREV)"
+        if [[ -n "$prev" ]]; then who="v$prev"; fi
+        warn "список адресов SSH-доступа и таблица файервола вернулись к виду на момент снимка — адреса, добавленные после обновления, потеряны; таблицу применит $who при запуске"
     fi
     if ph_changed sysctl; then
         # снятый файл значений из ядра не убирает — их прежняя версия ставит сама при надобности
