@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.server import Agent
+from awgbot.domain.services import agentports_subscription
 from awgbot.util import timeutil
 
 
@@ -38,4 +39,5 @@ def build(services) -> Agent:
     clock = Clock(now=lambda: timeutil.now(),
                   add_period=lambda at, kind, extra: timeutil.add_period(at, kind, extra_seconds=extra))
     return Agent(db._kernel, clock=clock, owners=_Owners(db),
-                 profiled=lambda participant: db.profiles_of_participant(participant)[:2] != (None, None))
+                 profiled=lambda participant: db.profiles_of_participant(participant)[:2] != (None, None),
+                 subscription=agentports_subscription.ports(services))
