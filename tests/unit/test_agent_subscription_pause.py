@@ -213,8 +213,9 @@ def test_overslept_thresholds_tell_once_and_mark_all(stand):
     stand.profile(1, "a", kind="year", days=0.5, start_days_ago=365)
     got = stand.sub.expiry_tick()
     left = 12 * 60
-    assert got.tell == [Tell(to="owner", what="expiring", profile=1, minutes=left, grace_offer=True),
-                        Tell(to="admin", what="expiring", profile=1, minutes=left)]
+    # достигнуты все четыре порога разом — в факте самый строгий (сутки), а осталось меньше него
+    assert got.tell == [Tell(to="owner", what="expiring", profile=1, minutes=left, threshold=1440, grace_offer=True),
+                        Tell(to="admin", what="expiring", profile=1, minutes=left, threshold=1440)]
     assert stand.row("client_subscription", 1)["notified_thresholds"] == "1440,10080,20160,43200"
     assert stand.sub.expiry_tick().tell == []
 
