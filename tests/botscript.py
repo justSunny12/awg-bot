@@ -29,6 +29,15 @@ def flat() -> str:
 # ни один тест не тронул настоящие /etc/systemd/system и /var/lib/awg-core.
 CORE_NAMES = ("CORE_SERVICE", "CORE_MARK", "CORE_DROP_TABLE", "CORE_ROUTE_TABLE", "CORE_DNS_TABLE")
 CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR")
+# Пути хоста вне каталогов установки, которые трогают снимок данных и возврат на
+# прежнюю версию (каталог конфигов AWG по умолчанию, стороны шлюзов, каталог
+# обвязки шлюза, /proc): под base/host — отдельно от каталога настроек теста
+# (он уходит в снимок целиком) и заведомо не настоящие /etc/amnezia, /root, /etc/awg-gw.
+HOST_PATHS = ("AWG_CONF_DEFAULT", "GW_SIDES_DIR", "GW_ETC_DIR", "PROC_DIR")
+
+
+def host_path(base, name: str) -> str:
+    return f"{base}/host{core_value(name)}"
 
 
 def core_value(name: str) -> str:
@@ -47,6 +56,7 @@ def core_globals(base) -> str:
             (base / core_value(name).lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
     out = [f'{n}="{core_value(n)}"' for n in CORE_NAMES]
     out += [f'{n}="{base}{core_value(n)}"' for n in CORE_PATHS]
+    out += [f'{n}="{host_path(base, n)}"' for n in HOST_PATHS]
     return "; ".join(out)
 
 
@@ -56,5 +66,8 @@ def core_paths_into(src: str, base: Path) -> str:
         val = base / core_value(name).lstrip("/")
         val.parent.mkdir(parents=True, exist_ok=True)
         src, n = re.subn(rf'^{name}="[^"]*"', f'{name}="{val}"', src, count=1, flags=re.M)
+        assert n == 1, name
+    for name in HOST_PATHS:
+        src, n = re.subn(rf'^{name}="[^"]*"', f'{name}="{host_path(base, name)}"', src, count=1, flags=re.M)
         assert n == 1, name
     return src
