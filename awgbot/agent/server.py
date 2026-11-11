@@ -19,6 +19,9 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.ops import Identity
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.notify.mail import ops as mail_ops
+from awgbot.agent.subscription import ops as subscription_ops
+from awgbot.agent.traffic import ops as traffic_ops
 
 
 class Agent:
@@ -26,13 +29,24 @@ class Agent:
 
     def __init__(self, kernel: Kernel, *, clock: Clock, owners: access_api.Owners,
                  profiled: Callable[[int], bool] | None = None,
-                 completes: Mapping[str, identity_api.Completes] | None = None) -> None:
+                 completes: Mapping[str, identity_api.Completes] | None = None,
+                 subscription: subscription_ops.Ports | None = None,
+                 mail: mail_ops.Ports | None = None,
+                 traffic: traffic_ops.Ports | None = None) -> None:
         """`owners` — кто чем владеет (профили и устройства): порт прежнего
         слоя, пока модули профилей и устройств не собраны здесь. `profiled` —
         есть ли у участника профиль. `completes` — достройщики кодов с целью
         (`profile`, `holder`); без достройщика такой код через `identity.claim`
-        не открывается."""
+        не открывается. `subscription` — порты модуля подписок (без них модуля нет).
+        `mail` — почтовый транспорт, настройки почты и тексты писем от сборки; без
+        них модуля почты нет. `traffic` — порты модуля трафика; не названы — модуля
+        трафика в сборке нет."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         self.identity: Final = Identity(kernel, clock=clock, completes=dict(completes or {}), profiled=profiled)
         self.access: Final = Access(identity=self.identity, owners=owners, snapshot=kernel.snapshot)
+        # роли актора — его же ответом `whoami`: модулю подписок их спрашивать только у вызова с провода
+        self.subscription: Final = (None if subscription is None else subscription_ops.Subscription(
+            kernel, clock=clock, ports=subscription, who=lambda: self.access.whoami().roles))
+        self.mail: Final = None if mail is None else mail_ops.Mail(kernel, clock=clock, ports=mail)
+        self.traffic: Final = None if traffic is None else traffic_ops.Traffic(kernel, clock=clock, ports=traffic)
