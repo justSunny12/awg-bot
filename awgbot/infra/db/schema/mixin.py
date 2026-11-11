@@ -36,8 +36,7 @@ class SchemaMixin:
         self._ensure_service_client()
         self._ensure_db_line()
         self._ensure_jrn_meta()
-        self.__dict__["_jrn_ready"] = True               # соединения других потоков, открытые раньше, — доустановят
-        self._jrn_triggers()                              # первый старт: таблиц до этого не было
+        self._jrn_triggers()                              # первый старт: таблиц до этого не было; соединения других потоков, открытые раньше, — доустановят
 
     TWIN_UNIQUE_INDEX = "idx_devices_twin_uniq"
 

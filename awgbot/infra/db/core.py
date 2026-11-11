@@ -1,5 +1,6 @@
-"""core.py — ядро доступа: соединение на поток, транзакции, key-value
-server_state и состояние переезда, от которого зависит видимость устройств.
+"""core.py — прежние имена доступа поверх ядра агента (соединение на поток и
+транзакции — в agent/kernel/db.py), key-value server_state и состояние
+переезда, от которого зависит видимость устройств.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from awgbot.agent import access_cache as _access_cache
+from awgbot.agent.kernel import db as _kernel
 from awgbot.common import config
 
 # Состояние переезда профилей. Константы живут ЗДЕСЬ, а domain/migration/ их
@@ -26,170 +28,79 @@ MIGRATION_RUNNING = "running"
 # ─────────────────────────────────────────────────────────────────────────────
 
 class DatabaseCore:
-    """Соединение и транзакции — основание, на котором стоят миксины Database."""
+    """Соединение и транзакции — основание, на котором стоят миксины Database.
+    Сами они — у ядра агента; здесь прежние имена и то, чего ядру знать нельзя:
+    триггеры журнала на соединение и кэши, которые сбрасывает коммит."""
 
     def __init__(self, path: str | Path):
         self.path = str(path)
-        self._local = threading.local()                # соединение на поток; close() подменяет хранилище целиком
-        self._txl = threading.local()                  # транзакция потока (глубина, вид, её соединение); close() не подменяет
+        self._kernel = _kernel.Kernel(self.path, on_connect=(self._jrn_install,))
+        # подписчики коммита — в прежнем порядке действий: горячие ключи, кэш доступа, крючок пакета
+        self._kernel.on_commit(lambda _kind: self._hot_state_drop())
+        self._kernel.on_commit(lambda _kind: _access_cache.invalidate_all())   # любая запись → middleware перечитает
+        self._kernel.on_commit(self._commit_relay)
         # Инициализируем соединение основного потока (для init_schema).
         self._connection()
 
     def _connection(self) -> sqlite3.Connection:
-        """Соединение, привязанное к текущему потоку. services вызываются через
-        asyncio.to_thread (пул потоков), поэтому соединение одно на все потоки
-        использовать нельзя — sqlite3 не потокобезопасен на одном connection.
-        WAL позволяет много читателей + одного писателя через РАЗНЫЕ соединения.
-        Внутри транзакции — её соединение, даже если close() уже подменил
-        хранилище: новое соединение того же потока ждало бы замок записи,
-        который держит его же транзакция (5 с и «database is locked»)."""
-        conn = getattr(self._txl, "conn", None)
-        if conn is not None:
-            return conn
-        conn = getattr(self._local, "conn", None)
-        if conn is not None and not getattr(self._local, "jrn_ok", False) and self.__dict__.get("_jrn_ready"):
-            self._jrn_triggers(conn)                    # соединение открыто до init_schema — триггеры теперь
-        if conn is None:
-            conn = sqlite3.connect(self.path, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA foreign_keys = ON")     # иначе каскады не работают
-            conn.execute("PRAGMA journal_mode = WAL")    # параллельное чтение
-            # Каноничная пара к WAL: fsync только на чекпоинте, а не на каждом
-            # commit. Целостность БД гарантирована при любом сбое; при потере
-            # питания может пропасть только последняя транзакция (для наших
-            # данных — одна 5-минутная выборка трафика, восполняется следующим
-            # опросом). На VPS с медленным диском это главная экономия I/O.
-            conn.execute("PRAGMA synchronous = NORMAL")
-            conn.execute("PRAGMA busy_timeout = 5000")   # мс: ждать до 5 с, а не падать на locked
-            conn.commit()
-            self._local.conn = conn
-            self._jrn_triggers(conn)
-        return conn
+        """Соединение, привязанное к текущему потоку; внутри транзакции — её
+        соединение (подробности — Kernel.conn)."""
+        return self._kernel.conn()
 
-    def _jrn_triggers(self, conn: sqlite3.Connection | None = None) -> None:
+    @property
+    def _txl(self) -> threading.local:
+        """Транзакция потока (глубина, её соединение) — у ядра."""
+        return self._kernel._txl
+
+    def _jrn_install(self, conn: sqlite3.Connection) -> bool:
         """Запрет записи решений не держателю эпохи — временными триггерами на
         соединение (util/rsvjrn): мимо них из процесса не пишет никто. До
-        init_schema таблиц нет — init_schema зовёт снова."""
+        init_schema таблиц нет (ответ «рано») — init_schema зовёт снова."""
         from awgbot.util.rsvjrn import triggers
-        conn = conn or self._connection()
         try:
-            self._local.jrn_ok = triggers.install(conn, guest=bool(getattr(config, "GUEST", False)))
+            return bool(triggers.install(conn, guest=bool(getattr(config, "GUEST", False))))
         except sqlite3.Error as e:                          # повреждённая схема — пусть падает запрос, а не соединение
-            self._local.jrn_ok = True                       # не повторять на каждом запросе
             import logging
             logging.getLogger("awgbot.db").error("журнал: триггеры запрета не поставлены: %s", e)
+            return True                                     # не повторять на каждом запросе
+
+    def _jrn_triggers(self, conn: sqlite3.Connection | None = None) -> None:
+        """Схема на месте: триггеры — на это соединение, а соединения других
+        потоков, открытые раньше, доустановят при следующем запросе."""
+        self._kernel.rehook(conn)
 
     def close(self) -> None:
-        """Закрыть соединение этого потока и отпустить соединения остальных.
-        services ходят в базу из пула потоков asyncio.to_thread: соединение
-        пула, оставшееся открытым, держит файлы базы, WAL и shm (в эталонах
-        экранов с базой на каждый снимок это упиралось в предел открытых
-        файлов). Закрывать чужое соединение из этого потока нельзя: поток пула
-        может быть внутри запроса на нём — CPython падает (Segmentation fault).
-        Поэтому хранилище соединений подменяется целиком: у прежнего не остаётся
-        ссылок, кроме как из потока, который сейчас им пользуется, и оно
-        закрывается по счётчику ссылок, как только тот закончит; следующий
-        запрос любого потока открывает новое соединение. Транзакцию потока
-        подмена не задевает: она доживает на своём соединении (оно у неё,
-        а не в хранилище), своё же соединение посреди транзакции закрывается
-        на выходе из неё."""
-        own = getattr(self._txl, "conn", None)
-        local, self._local = self._local, threading.local()
-        conn = getattr(local, "conn", None)
-        if conn is not None:
-            local.conn = None
-            if conn is own:
-                self._txl.close_after = True            # своя транзакция идёт — закроем на выходе из неё
-            else:
-                try:
-                    conn.close()
-                except sqlite3.Error:
-                    pass
-        del local
+        """Закрыть соединение этого потока и отпустить соединения остальных
+        (подменой хранилища — Kernel.close); своё соединение посреди
+        транзакции закрывается на выходе из неё."""
+        self._kernel.close()
 
     # ── вид транзакции и крючок коммита (пакет переезда резерву) ─────────────
-    # Любая запись в данные пользователей — повод обновить пакет переезда у резерва;
-    # запись счётчиков (трафик, рукопожатия, отметки опроса) — нет: её пишет
-    # каждый опрос, и пакет каждые 5 минут был бы маячком. Поэтому писатели
-    # счётчиков помечают транзакцию «counters», всё прочее — «data»; крючок
-    # коммита получает вид внешней транзакции. Внутри вложенных — старшинство
-    # у «data». Крючок — лёгкий: отметка в памяти, не запись в базу.
-    _TX_COUNTERS = "counters"
-    _TX_DATA = "data"
+    # Писатели счётчиков помечают транзакцию «counters», всё прочее — «data»
+    # (зачем — у ядра, рядом с константами); крючок коммита получает вид
+    # внешней транзакции.
+    _TX_COUNTERS = _kernel.COUNTERS
+    _TX_DATA = _kernel.DATA
 
     def _tx_note(self, kind: str) -> None:
-        """Писатели счётчиков зовут ПОСЛЕ своих записей: запоминаем счётчик
-        изменений соединения — всё, что запишут после, считается данными
-        (непомеченный писатель ничего не отмечает, но пишет)."""
-        if kind == self._TX_DATA or getattr(self._txl, "kind", None) is None:
-            self._txl.kind = kind
-        if kind == self._TX_COUNTERS:
-            self._txl.counters_changes = self._connection().total_changes
+        """Писатели счётчиков зовут ПОСЛЕ своих записей (Kernel.note)."""
+        self._kernel.note(kind)
 
     def set_commit_hook(self, fn) -> None:
         """fn(kind) — после каждого коммита внешней транзакции; None — снять."""
         self.__dict__["_commit_hook"] = fn
 
+    def _commit_relay(self, kind: str) -> None:
+        hook = self.__dict__.get("_commit_hook")
+        if hook is not None:
+            hook(kind)                                  # исключение крючка гасит ядро: крючок не роняет запись
+
     @contextmanager
     def _tx(self, immediate: bool = False) -> Iterator[sqlite3.Cursor]:
         """Транзакция с поддержкой вложенности: commit/rollback делает только
-        внешний уровень. Внутри db.transaction() все операции — один атомарный
-        commit (и один fsync вместо десятков). immediate — см. transaction()."""
-        conn = self._connection()
-        depth = getattr(self._txl, "depth", 0)
-        self._txl.depth = depth + 1
-        quiet = -1                                     # total_changes на BEGIN IMMEDIATE
-        if depth == 0:
-            self._txl.conn = conn
-            self._txl.kind = None
-            self._txl.counters_changes = -1
-            if immediate and not conn.in_transaction:
-                try:
-                    conn.execute("BEGIN IMMEDIATE")
-                except Exception:
-                    # замок не взят (database is locked после busy_timeout): глубина — назад, иначе
-                    # поток навсегда считал бы себя внутри транзакции — его записи не коммитили бы
-                    # никогда, а первая держала бы замок записи до перезапуска бота
-                    self._txl.depth = depth
-                    self._txl.conn = None
-                    raise
-                quiet = conn.total_changes
-        cur = conn.cursor()
-        try:
+        внешний уровень (Kernel.tx). immediate — см. transaction()."""
+        with self._kernel.tx(immediate=immediate) as cur:
             yield cur
-            if depth == 0 and conn.in_transaction and conn.total_changes == quiet:
-                conn.commit()                          # замок взят, писать не пришлось — только отпустить
-            # Коммитим только если что-то писали: пустая транзакция (тик без
-            # изменений) не должна стоить ни fsync, ни сброса кэша доступа.
-            elif depth == 0 and conn.in_transaction:
-                conn.commit()
-                self.__dict__["_commits"] = self.__dict__.get("_commits", 0) + 1
-                self._hot_state_drop()
-                _access_cache.invalidate_all()      # любая запись → middleware перечитает
-                hook = self.__dict__.get("_commit_hook")
-                if hook is not None:
-                    kind = getattr(self._txl, "kind", None) or self._TX_DATA
-                    if kind == self._TX_COUNTERS and conn.total_changes != getattr(self._txl, "counters_changes", -1):
-                        kind = self._TX_DATA           # после отметки счётчиков писали ещё — это данные
-                    try:
-                        hook(kind)
-                    except Exception:                  # noqa: BLE001 — крючок не роняет запись
-                        pass
-        except Exception:
-            if depth == 0:
-                conn.rollback()
-            raise
-        finally:
-            self._txl.depth = depth
-            cur.close()
-            if depth == 0:
-                self._txl.conn = None
-                if getattr(self._txl, "close_after", False):
-                    self._txl.close_after = False
-                    try:
-                        conn.close()
-                    except sqlite3.Error:
-                        pass
 
     @contextmanager
     def transaction(self, immediate: bool = False) -> Iterator[None]:
@@ -256,7 +167,7 @@ class DatabaseCore:
     def commits(self) -> int:
         """Сколько транзакций закоммичено этим экземпляром (для тестов и
         самопроверки: тик без изменений обязан стоить ноль коммитов)."""
-        return self.__dict__.get("_commits", 0)
+        return self._kernel.commits
 
     def set_state(self, key: str, value: str) -> bool:
         """Записать ключ состояния; то же значение — НЕ пишется и не

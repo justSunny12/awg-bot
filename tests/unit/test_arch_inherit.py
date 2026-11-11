@@ -1,0 +1,171 @@
+"""Сторож «наследование — только типы данных и исключения» в частях agent, core, bot.
+
+Поведение частей собирается композицией: зависимости приходят аргументами
+конструктора. Наследник чужого класса получает его внутренности мимо договора,
+а правка предка молча меняет всех наследников — так устроен прежний слой
+(`Services` из двух десятков предков), и переезд от этого уходит.
+
+Наследовать можно:
+- исключения (встроенные и свои, чьи предки — исключения);
+- типы данных: `Enum` и родня, `NamedTuple`, `TypedDict`, `Protocol`,
+  `Generic[...]`, запись (`dataclass`) и её наследники.
+Свой и импортированный из `awgbot` предок судится по определению, а не по
+названию. Метакласс — тоже попадание.
+
+Наследие — закрытый перечень `LEGACY` (файл → предки): каркас интерфейса
+Telegram, где наследования требует библиотека. Закрыт в обе стороны: новый
+файл или новый предок — провал; файл, где предка больше нет, — тоже провал.
+В перечне только модули, бывшие на начало переезда.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.archkit import PKG, ROOT, inherit_bases, inherit_problems, module_name, start_modules
+
+pytestmark = pytest.mark.unit
+
+PARTS = ("agent", "core", "bot")
+
+# файл → предки, которых требует библиотека интерфейса
+LEGACY: dict[str, frozenset[str]] = {
+    "awgbot/bot/callbacks.py": frozenset({"CallbackData"}),
+    "awgbot/bot/filters.py": frozenset({"BaseFilter"}),
+    "awgbot/bot/lists/msgs/watch.py": frozenset({"BaseRequestMiddleware"}),
+    "awgbot/bot/middleware.py": frozenset({"BaseMiddleware"}),
+    "awgbot/bot/roles.py": frozenset({"RoleCB"}),
+    "awgbot/bot/sections/__init__.py": frozenset({"Filter"}),
+    "awgbot/bot/states.py": frozenset({"StatesGroup"}),
+}
+
+
+def _files() -> list[Path]:
+    return sorted(p for part in PARTS for p in (PKG / part).rglob("*.py") if "__pycache__" not in p.parts)
+
+
+def _scan() -> dict[str, frozenset[str]]:
+    out: dict[str, frozenset[str]] = {}
+    for path in _files():
+        hits = inherit_problems(path)
+        if hits:
+            out[path.relative_to(ROOT).as_posix()] = inherit_bases(hits)
+    return out
+
+
+def problems(found: dict[str, frozenset[str]], legacy: dict[str, frozenset[str]]) -> list[str]:
+    return [f"{f}: {', '.join(sorted(bases - legacy.get(f, frozenset())))}"
+            for f, bases in sorted(found.items()) if bases - legacy.get(f, frozenset())]
+
+
+def stale(found: dict[str, frozenset[str]], legacy: dict[str, frozenset[str]]) -> list[str]:
+    return [f"{f}: {', '.join(sorted(bases - found.get(f, frozenset())))}"
+            for f, bases in sorted(legacy.items()) if bases - found.get(f, frozenset())]
+
+
+def test_parts_inherit_only_data_types_and_exceptions():
+    bad = problems(_scan(), LEGACY)
+    assert not bad, ("наследование поведения в частях — собери композицией (зависимость аргументом "
+                     "конструктора):\n" + "\n".join(bad))
+
+
+def test_the_legacy_list_only_shrinks():
+    old = stale(_scan(), LEGACY)
+    assert not old, "предка в файле больше нет — сними из перечня:\n" + "\n".join(old)
+
+
+def test_only_modules_from_the_start_are_in_the_legacy_list():
+    start = start_modules()
+    assert not [f for f in LEGACY if module_name(ROOT / f) not in start], \
+        "наследие положено только модулю, который был на начало переезда"
+    assert list(LEGACY) == sorted(LEGACY) and all(LEGACY.values())
+
+
+def test_the_scan_has_classes_to_judge_in_every_part():
+    """Сторож не зелёный по пустоте: в каждой части есть наследники, и
+    разрешённые он пропускает по определению, а не потому что не видит."""
+    import ast
+    for part in PARTS:
+        heirs = [p for p in (PKG / part).rglob("*.py")
+                 if any(isinstance(n, ast.ClassDef) and n.bases for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
+        assert heirs, f"в части {part} нет ни одного наследника — сторожу нечего проверять"
+    errors = PKG / "agent" / "kernel" / "errors.py"
+    assert inherit_problems(errors) == []
+    assert inherit_problems(errors, errors.read_text(encoding="utf-8") + "\nclass Zz(dict):\n    pass\n")
+
+
+_HEAD = '''
+from __future__ import annotations
+import enum
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Generic, NamedTuple, Protocol, TypedDict, TypeVar
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Page
+from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.errors import KernelError
+T = TypeVar("T")
+class Plain:
+    pass
+@dataclass(frozen=True)
+class Record:
+    x: int
+class Refused(Exception):
+    pass
+'''
+
+
+@pytest.mark.parametrize("line", [
+    "class A(Exception): pass",
+    "class A(ValueError): pass",
+    "class A(Refused): pass",
+    "class A(Refused, LookupError): pass",
+    "class A(ApiError): pass",
+    "class A(KernelError): pass",
+    "class A(StrEnum): X = 'x'",
+    "class A(enum.IntFlag): X = 1",
+    "class A(NamedTuple): x: int",
+    "class A(TypedDict): x: int",
+    "class A(Protocol): pass",
+    "class A(Protocol[T]): pass",
+    "class A(Generic[T]): pass",
+    "class A(Record): pass",
+    "@dataclass\nclass A(Record):\n    y: int = 0",
+    "class A(Page[int]): pass",
+    "class A: pass",
+    "class A(Refused):\n    class Inner(Exception): pass",
+])
+def test_data_types_and_exceptions_may_be_inherited(tmp_path, line):
+    assert inherit_problems(PKG / "agent" / "zz.py", _HEAD + line + "\n") == [], line
+
+
+@pytest.mark.parametrize("line, base", [
+    ("class A(Plain): pass", "Plain"),
+    ("class A(Kernel): pass", "Kernel"),
+    ("class A(Record, Plain): pass", "Plain"),
+    ("class A(dict): pass", "dict"),
+    ("class A(object): pass", "object"),
+    ("import threading\nclass A(threading.Thread): pass", "threading.Thread"),
+    ("from aiogram.filters import BaseFilter\nclass A(BaseFilter): pass", "BaseFilter"),
+    ("class Error: pass\nclass A(Error): pass", "Error"),
+    ("class StrEnum: pass\nclass A(StrEnum): pass", "StrEnum"),
+    ("from awgbot.agent.kernel.db import Kernel as ValueError\nclass A(ValueError): pass", "ValueError"),
+    ("class B(Plain): pass\nclass A(B): pass", "B"),
+    ("class A(make()): pass", "make()"),
+    ("def f():\n    class A(Plain): pass", "Plain"),
+    ("import abc\nclass A(metaclass=abc.ABCMeta): pass", "metaclass=abc.ABCMeta"),
+])
+def test_behaviour_is_not_inherited(line, base):
+    hits = inherit_problems(PKG / "agent" / "zz.py", _HEAD + line + "\n")
+    assert base in inherit_bases(hits), (line, hits)
+
+
+def test_the_list_guards_catch_newcomers_new_bases_and_stale_lines():
+    legacy = {"awgbot/bot/filters.py": frozenset({"BaseFilter"})}
+    found = {"awgbot/bot/filters.py": frozenset({"BaseFilter"})}
+    assert problems(found, legacy) == [] and stale(found, legacy) == []
+    assert problems({**found, "awgbot/agent/zz.py": frozenset({"Plain"})}, legacy)
+    assert problems({"awgbot/bot/filters.py": frozenset({"BaseFilter", "Plain"})}, legacy)
+    assert stale({}, legacy)
+    assert stale(found, {"awgbot/bot/filters.py": frozenset({"BaseFilter", "Filter"})})
