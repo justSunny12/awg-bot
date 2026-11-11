@@ -116,9 +116,9 @@ class DevicesMixin:
                 return DeviceCreated(device_id=twin_id, address=twin.address,
                                      vpn=cfg["vpn"], conf=cfg["conf"])
 
+        admin_dns, extra_nets = self.agent.configs.extras(client.id, False)
         cfg = configgen.generate(priv, pub, ip, server_params, iface=config.AWG_INTERFACE,
-                                 admin_dns=self._admin_dns_for(client.tg_id, False),
-                                 extra_nets=self._admin_extra_nets(client.tg_id, False))
+                                 admin_dns=admin_dns, extra_nets=extra_nets)
         # новое устройство админа → сразу открыть ему SSH-к-хосту (не ждать цикла)
         if client.tg_id == config.ADMIN_ID:
             self._admin_device_added()
@@ -171,63 +171,30 @@ class DevicesMixin:
         return friend_tg
 
     def generate_config(self, device_id: int, *, for_bundle: bool = False) -> dict:
-        """Перевыпуск конфига устройства. Только для устройств, созданных ботом:
-        приватный ключ есть лишь у них. Шлюзу ссылку не выдаём: его конфиг едет
-        только внутри конфигурации шлюза (for_bundle)."""
-        dev = self.db.get_device(device_id)
-        if dev is None:
-            raise ServiceError("Устройство не найдено")
-        if not for_bundle:
-            self._refuse_if_gateway(dev)
-        if not dev.private_key:
-            if config.GUEST:
-                # на резерве закрытых ключей выданных устройств нет (в реплику
-                # они не едут): конфигурацию покажет основа после возврата
+        """Перевыпуск конфига устройства (модуль агента configs). Только для
+        устройств, созданных ботом: приватный ключ есть лишь у них. Шлюзу ссылку
+        не выдаём: его конфиг едет только внутри конфигурации шлюза (for_bundle)."""
+        from awgbot.agent.configs import model as cm
+        from awgbot.proto.errors import ApiError
+        configs = self.agent.configs
+        try:
+            cfg = configs.of_gateway(device_id) if for_bundle else configs.of_device(device_id)
+        except ApiError as e:
+            why = e.data.get("why") if e.name == "failed" else None
+            if why == cm.NO_DEVICE:
+                raise ServiceError("Устройство не найдено") from None
+            if why == cm.GATEWAY:
+                raise ServiceError(self._TXT_GATEWAY_LOCKED) from None
+            if why == cm.LATER:
                 from awgbot.domain.services.reserve.guest import DEVICE_CONFIG_LATER
-                raise ServiceError(DEVICE_CONFIG_LATER)
-            raise ServiceError(
-                "Это устройство создавал не бот — приватного ключа у него нет, "
-                "выдать ссылку не из чего. Удали его и добавь новое через бота."
-            )
-        # Параметры берём у ТОГО интерфейса, где живёт пир. Общие отдали бы
-        # конфигу двойника старый порт, старый серверный ключ и старую
-        # обфускацию: превью выглядит нормально, а не подключается никто.
-        iface = awg.iface_of(dev.iface)
-        server_params = awg.read_server_params(iface=iface)
-        owner = self.db.get_client(dev.client_id)
-        tg = owner.tg_id if owner else None
-        return configgen.generate(dev.private_key, dev.public_key, dev.address,
-                                  server_params, iface=iface,
-                                  admin_dns=self._admin_dns_for(tg, dev.is_gateway),
-                                  extra_nets=self._admin_extra_nets(tg, dev.is_gateway))
-
-    @staticmethod
-    def _admin_dns_for(tg_id, is_gateway: bool) -> str:
-        """Адрес резолвера админа для конфига устройства: только устройствам
-        профиля админа, кроме шлюзовых (их DNS — апстрим dnsmasq шлюза), и
-        только если резолвер админа поставлен (режим host со своим резолвером).
-        Не тумблер «SMB в туннеле»: конфиг, выданный при выключенном, увидит
-        имена сразу после включения, без повторной выдачи. Лежит — адрес не
-        выдаём: устройство осталось бы без DNS."""
-        if is_gateway or not tg_id or int(tg_id) != int(config.ADMIN_ID or 0):
-            return ""
-        from awgbot.infra import admindns
-        return admindns.addr() if admindns.serving() else ""
-
-    def _admin_extra_nets(self, tg_id, is_gateway: bool) -> list[str]:
-        """Сети, которые устройство админа при раздельном туннеле ведёт в
-        туннель: пространство адресов в туннеле локальных сетей шлюзов
-        (10.240.0.0/12) — всегда, от слотов и резолвера админа не зависит:
-        конфиг на руках переживёт и новые шлюзы, и включение резолвера (он в
-        служебной /16 пространства). Шлюзу и чужому профилю — ничего;
-        пространство неисправно — тоже (адреса в туннеле выключены)."""
-        if is_gateway or not tg_id or int(tg_id) != int(config.ADMIN_ID or 0):
-            return []
-        problem, key = self.lan_off()
-        if problem and key == "routing.lan_space":
-            return []
-        from awgbot.util import lanspace
-        return [str(lanspace.space())]
+                raise ServiceError(DEVICE_CONFIG_LATER) from None
+            if why == cm.NO_KEY:
+                raise ServiceError(
+                    "Это устройство создавал не бот — приватного ключа у него нет, "
+                    "выдать ссылку не из чего. Удали его и добавь новое через бота."
+                ) from None
+            raise
+        return {"conf": cfg.conf, "vpn": cfg.vpn}
 
     def rename_device(self, device_id: int, new_name: str) -> None:
         """Переименование устройства. Имя живёт только в нашей БД: сервер про

@@ -1,6 +1,7 @@
 """
 awgconf.py — чистый разбор текста конфига AmneziaWG (без сервера и subprocess):
-ключи обфускации, параметр из [Interface], разбиение на заголовок и пиры.
+ключи обфускации, параметр из [Interface], разбиение на заголовок и пиры,
+форма конфига устройства для аплинка шлюза.
 Нижний слой: им пользуются и infra/awg (с подменой в тестах через pkg), и
 util/rsvpkg (часть VPN пакета переезда). Лежит в common, а не в util: модулям
 агента util недоступен, а здесь только стандартная библиотека. Прежнее имя
@@ -78,3 +79,18 @@ def split_conf(text: str) -> tuple[str, list[dict]]:
     if cur is not None:
         peers.append(cur)
     return header, peers
+
+
+def gateway_uplink_conf(conf: str) -> str:
+    """.conf устройства → форма для аплинка шлюза: без DNS (иначе
+    resolvconf уведёт DNS всей машины в туннель) и с Table = off — маршрутами
+    на шлюзе управляет политика по метке, а не awg-quick. PostUp с правилом и
+    маршрутом дописывает скрипт обвязки: метка и таблица известны ему."""
+    out = []
+    for line in conf.splitlines():
+        if re.match(r"^\s*DNS\s*=", line):
+            continue
+        out.append(line)
+        if line.strip() == "[Interface]":
+            out.append("Table = off")
+    return "\n".join(out) + ("\n" if conf.endswith("\n") else "")
