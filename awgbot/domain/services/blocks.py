@@ -22,6 +22,7 @@ from awgbot.agent.enums import PauseMode
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.domain.services.base import _e
 from awgbot.proto.errors import ApiError
+from awgbot.proto import events as ev
 
 _WORD = {bit: word for word, bit in BITS.items()}     # бит маски базы → слово договора
 
@@ -196,7 +197,11 @@ class BlocksMixin:
             else:
                 text = _friend_manual_blocked_text(dev.name, by_admin=by_admin) if blocked \
                     else _friend_manual_unblocked_text(dev.name)
-            notes.append(Notification(tg, text))
+            if blocked:
+                kind, variant = ev.evt_profile_blocked, f"device_by_{t.by}"
+            else:
+                kind, variant = ev.evt_profile_unblocked, "device_by_holder" if t.by == "holder" else "device"
+            notes.append(Notification(tg, text, kind=kind, variant=variant))
         return _skip_actor(notes, actor_tg)
 
     def block_device_manual(self, device_id: int, bit: DeviceBlock,
@@ -236,17 +241,20 @@ class BlocksMixin:
 
     def _profile_notes(self, tells: list[Tell], client, devs: dict, blocked: bool) -> list["Notification"]:
         notes: list[Notification] = []
+        kind, variant = ((ev.evt_profile_blocked, "profile_by_admin") if blocked
+                         else (ev.evt_profile_unblocked, "profile"))
         for t in tells:
             if t.side == "owner":
                 if client.tg_id:
                     notes.append(Notification(client.tg_id,
-                                 _manual_client_blocked() if blocked else _manual_client_unblocked()))
+                                 _manual_client_blocked() if blocked else _manual_client_unblocked(),
+                                 kind=kind, variant=variant))
                 continue
             dev = devs.get(t.device)
             if dev is not None and dev.friend_tg_id and dev.holder_client_id == t.to:
                 notes.append(Notification(dev.friend_tg_id,
                              _friend_manual_blocked_text(dev.name, by_admin=True) if blocked
-                             else _friend_unblocked_text(dev.name)))
+                             else _friend_unblocked_text(dev.name), kind=kind, variant=variant))
         return notes
 
     def block_client_manual(self, client_id: int, bit: ClientBlock,
