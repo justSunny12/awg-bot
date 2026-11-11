@@ -1,9 +1,16 @@
 # install/lib/update.sh — часть awg-bot.sh: обновление (`update`, вторая
 # половина `__post_update`), сторож обновления (`__update_guard`), удержание,
 # фиксация и откат набора обновлений (`__update_commit`, `__update_revert`).
-# Снимок данных при переходе через версию совместимости, `rollback` и архив
-# выпуска для набора шлюза — в соседней части rollback.sh; приведение хоста к
-# возвращённым данным — в prevhost.sh.
+# Снимок данных при переходе через версию совместимости и при шаге схемы базы,
+# `rollback` и архив выпуска для набора шлюза — в соседней части rollback.sh;
+# приведение хоста к возвращённым данным — в prevhost.sh.
+#
+# Номер схемы базы. Маяк awgbot/core/compat.py несёт номер схемы, к которому
+# приводит поставка (SCHEMA_STEP; строки нет — 0), у базы он в PRAGMA
+# user_version (db_schema_read: только на чтение, Python окружения установки).
+# Поставка с номером больше, чем у базы, — повод для снимка (вторая половина);
+# с номером меньше — отказ `update` до остановки сервиса тем же правилом, что
+# понижение ниже версии совместимости: назад — только `awg-bot rollback`.
 # Из бота эти глаголы запускает core (группа update, awgbot/core/update/):
 # `update` — после проверки подписи, временным юнитом awg-bot-selfupdate-*;
 # `__update_guard --alive` и `__update_commit` — юнитом awg-bot-update-commit-*,
@@ -225,14 +232,26 @@ cmd_update() {
     # возвращается: копии ниже неё не применяются, а данные, которые он уже
     # переписал, прежняя версия не прочтёт. Назад — только вместе с данными на
     # момент обновления: `awg-bot rollback` по снимку (install/lib/rollback.sh).
-    local floor newver
+    # То же правило — у шага схемы базы: поставка с номером схемы меньше, чем у
+    # базы, переделанную базу не прочтёт, какой бы ни была её версия. Обхода у
+    # правила нет ни для одного из двух условий.
+    local floor newver back=""
     floor="$(compat_floor)"; newver="$(tree_version "$src")"
     if [[ -n "$floor" && -n "$newver" ]] && version_lt "$newver" "$floor"; then
+        back="откат ниже $floor невозможен"
+    elif declare -F schema_back_why >/dev/null 2>&1; then
+        if ! schema_back_why "$src" "${newver:-?}"; then
+            rm -rf "$tmp"
+            die "схема базы $DATA_DIR/bot.db не прочитана ($DB_SCHEMA_WHY) — не узнать, прочтёт ли её v${newver:-?}: код НЕ подменён, сервис не трогали"
+        fi
+        back="$SCHEMA_BACK"
+    fi
+    if [[ -n "$back" ]]; then
         rm -rf "$tmp"
         if [[ -f "${PREV_DATA:-}/meta" ]]; then
-            die "откат ниже $floor невозможен: путь назад — awg-bot rollback (снимок данных v$(prev_data_get PREV) от $(prev_data_when "$(prev_data_get AT)"))"
+            die "$back: путь назад — awg-bot rollback (снимок данных v$(prev_data_get PREV) от $(prev_data_when "$(prev_data_get AT)"))"
         fi
-        die "откат ниже $floor невозможен: путь назад — awg-bot rollback, а снимка данных прежней версии здесь нет — остаётся чистая установка"
+        die "$back: путь назад — awg-bot rollback, а снимка данных прежней версии здесь нет — остаётся чистая установка"
     fi
     # Минимум обновления новой поставки (UPDATE_FROM там же): установка ниже
     # сначала идёт на него — шагов перехода с версий ниже в поставке нет, и
@@ -385,6 +404,57 @@ compat_floor() {  # compat_floor [DIR] — версия совместимост
 
 update_from() {  # update_from [DIR] — минимум обновления кода в DIR (UPDATE_FROM: с какой версии на него прыгают); пусто — не прочитан
     sed -n 's/^UPDATE_FROM *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null | head -n1
+}
+
+schema_step() {  # schema_step [DIR] — номер схемы базы, к которому приводит код в DIR (SCHEMA_STEP); строки нет — 0
+    # Поставка без строки — до первого шага схемы: её код базу не переделывает
+    local n
+    n="$(sed -n 's/^SCHEMA_STEP *= *\([0-9][0-9]*\) *$/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null | head -n1)" || n=""
+    [[ "$n" =~ ^[0-9]{1,9}$ ]] || n=0
+    printf '%s' "$((10#$n))"
+}
+
+DB_SCHEMA=0; DB_SCHEMA_WHY=""
+db_schema_read() {  # номер схемы базы (PRAGMA user_version) → DB_SCHEMA; файла нет — 0; 1 — не прочитан (причина в DB_SCHEMA_WHY)
+    # Только на чтение (mode=ro) и интерпретатором окружения установки: программы
+    # sqlite3 на хосте может не быть, а модуль sqlite3 есть у любого Python.
+    # Не прочитан — не «ноль»: по нему решается, нужен ли снимок данных и
+    # прочтёт ли базу понижение, а по догадке ни то, ни другое не решить.
+    local db="$DATA_DIR/bot.db" py out rc=0
+    DB_SCHEMA=0; DB_SCHEMA_WHY=""
+    [[ -f "$db" ]] || return 0
+    py="$(command -v python3 2>/dev/null || true)"
+    if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then py="$INSTALL_DIR/venv/bin/python"; fi
+    if [[ -z "$py" ]]; then DB_SCHEMA_WHY="нет Python"; return 1; fi
+    out="$("$py" -I -c 'import os, pathlib, sqlite3, sys
+try:
+    uri = pathlib.Path(os.path.abspath(sys.argv[1])).as_uri() + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True, timeout=5)
+    try:
+        print(int(con.execute("PRAGMA user_version").fetchone()[0]))
+    finally:
+        con.close()
+except Exception as e:
+    print(str(e).splitlines()[0] if str(e) else type(e).__name__)
+    sys.exit(3)' "$db" 2>/dev/null)" || rc=$?
+    if [[ "$rc" -eq 0 && "$out" =~ ^[0-9]{1,9}$ ]]; then DB_SCHEMA="$out"; return 0; fi
+    if [[ "$rc" -eq 3 && -n "$out" ]]; then DB_SCHEMA_WHY="$out"; else DB_SCHEMA_WHY="Python не ответил"; fi
+    return 1
+}
+
+SCHEMA_BACK=""
+schema_back_why() {  # schema_back_why DIR ВЕРСИЯ — поставка в DIR не прочтёт базу (её схема новее) → SCHEMA_BACK; база не прочитана — 1
+    # Половина правила понижения (вторая — версия совместимости, в cmd_update):
+    # шаги схемы односторонние, и код с меньшим номером переделанную базу не
+    # прочтёт — назад только вместе с данными на момент обновления.
+    local step
+    SCHEMA_BACK=""
+    db_schema_read || return 1
+    step="$(schema_step "$1")"
+    if (( step < DB_SCHEMA )); then
+        SCHEMA_BACK="откат на v$2 невозможен, база новее поставки (схема базы $DB_SCHEMA, поставка знает $step)"
+    fi
+    return 0
 }
 
 tree_version() {  # tree_version DIR — версия поставки в каталоге (awgbot/__version__.py); пусто — не прочитана
@@ -636,9 +706,9 @@ post_update_rescue() {  # ловушка второй половины обно�
     else
         warn "обновление прервалось (код $rc) — поднимаю сервис на прежнем состоянии"
     fi
-    # Переход через версию совместимости: этот прогон снял снимок, а шаги после
-    # него могли переписать юниты, досеять настройки и (после запуска) базу —
-    # прежнему коду возвращается всё, что было на момент снимка
+    # Переход через версию совместимости или шаг схемы базы: этот прогон снял
+    # снимок, а шаги после него могли переписать юниты, досеять настройки и
+    # (после запуска) базу — прежнему коду возвращается всё, что было на момент снимка
     if [[ "$back" -eq 1 && "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then
         if prev_data_restore; then
             data=1; rm -rf "$PREV_DATA"
@@ -664,9 +734,9 @@ tgsend.send('⚠️ <b>Обновление прервалось.</b>\n\n' + os.
 }
 update_done() {  # обновление доведено: прежние код и окружение больше не нужны
     rm -f "$DATA_DIR/update-running"       # апдейтер отработал — pid в файле больше ничего не значит
-    # Переход через версию совместимости со снимком данных: прежний код не
-    # снимается, а уходит в снимок вместе со своим окружением — с этого момента
-    # идёт срок хранения, назад — `awg-bot rollback`
+    # Обновление со снимком данных (переход через версию совместимости, шаг
+    # схемы базы): прежний код не снимается, а уходит в снимок вместе со своим
+    # окружением — с этого момента идёт срок хранения, назад — `awg-bot rollback`
     if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] && declare -F prev_data_seal >/dev/null 2>&1 \
        && ! prev_data_sealed && prev_data_for "$(tree_version "$AWG_UPDATE_PREV")"; then
         prev_data_seal "$AWG_UPDATE_PREV" "$(cat "$INSTALL_DIR/.venvs/.prev" 2>/dev/null || true)"
@@ -685,9 +755,10 @@ update_done() {  # обновление доведено: прежние код 
 # Отметка этой версии — фиксация (update_done, prune ядра); нет — откат в той
 # же установке: прежние код и окружение на место, перезапуск, метка отката
 # для прежнего процесса. Переход через COMPAT_FLOOR (прежняя версия ниже
-# версии совместимости нового кода) сторож прикрывает только со снимком данных
-# прежней версии (install/lib/rollback.sh): откат возвращает и данные с юнитами
-# из снимка; снимка нет — сторожа нет, прежнее снимается сразу после старта.
+# версии совместимости нового кода) и шаг схемы базы (номер схемы нового кода
+# больше, чем у базы) сторож прикрывает только со снимком данных прежней версии
+# (install/lib/rollback.sh): откат возвращает и данные с юнитами из снимка;
+# снимка нет — сторожа нет, прежнее снимается сразу после старта.
 UPDATE_GUARD="$DATA_DIR/update-guard"            # сторож взведён: VERSION= и PREV= (пишет post_update)
 UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет бот)
 UPDATE_ROLLED="$DATA_DIR/update-rolled-back"     # метка отката (JSON) — прочтёт прежний процесс
@@ -726,8 +797,9 @@ update_guard_due() {  # 0 — обновление прикрыть сторож
     local prev floor
     prev="$(tree_version "$AWG_UPDATE_PREV")"; floor="$(compat_floor)"
     [[ -n "$prev" && -n "$floor" ]] || return 1
-    if version_lt "$prev" "$floor"; then
-        # переход через COMPAT_FLOOR: назад — только вместе с данными из снимка
+    if version_lt "$prev" "$floor" || [[ "${UPDATE_DATA_WHY:-}" == "schema" ]]; then
+        # переход через COMPAT_FLOOR или шаг схемы базы (prev_data_why этого
+        # прогона): назад — только вместе с данными из снимка
         prev_data_for "$prev" || return 1
     fi
     return 0
@@ -778,8 +850,9 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         rm -f "$UPDATE_GUARD"
         return 1
     fi
-    # Переход через версию совместимости: прежний код без данных на момент
-    # обновления не возвращается — новый уже мог переписать базу и настройки.
+    # Переход через версию совместимости или шаг схемы базы: прежний код без
+    # данных на момент обновления не возвращается — новый уже мог переписать
+    # базу и настройки.
     # Снимок проверяется ДО остановки сервиса: не сошёлся — новая версия остаётся.
     was="$(tree_version "$AWG_UPDATE_PREV")"
     if prev_data_for "$was" && ! prev_data_sealed; then
@@ -946,7 +1019,7 @@ cmd_update_commit() {  # __update_commit — набор зафиксирован
     update_lock -w 120 || { warn "замок установки занят — фиксация набора не выполнена"; return 1; }
     [[ -f "$UPDATE_HOLD_FILE" ]] || return 0
     if [[ -d "$UPDATE_HOLD_CODE" ]] && ! prev_data_sealed && prev_data_for "$(hold_get PREV)"; then
-        # удержанное — версия до перехода через версию совместимости: код и
+        # удержанное — версия до обновления со снимком данных: код и
         # окружение уходят в снимок данных, назад — `awg-bot rollback`
         log "набор зафиксирован — прежняя версия v$(hold_get PREV) остаётся в снимке данных"
         prev_data_seal "$UPDATE_HOLD_CODE" "$(hold_get ENV)"
@@ -1054,6 +1127,43 @@ update_env_steps() {  # окружение новой версии: вторая
     ensure_host_autostart
 }
 
+# Копия раздела reserve в app.yaml — след выпуска 4.2.0: он перенёс раздел в
+# reserve.yaml, а в app.yaml оставил копию для отката на выпуск ниже (тот читал
+# только app.yaml). Код её больше не читает, а откат ниже версии совместимости
+# идёт только со снимком данных, снятым до этого шага, — снимок вернёт app.yaml
+# целиком. Сама копия с хостов не уйдёт: её снимает этот шаг — модулем настроек
+# нового кода (файл остаётся таким, каким его пишет он сам) вместе с
+# комментарием, который 4.2.0 поставил над разделом.
+conf_drop_moved_copy() {  # копия раздела reserve — прочь из живого app.yaml; отказ — предупреждение, обновление идёт дальше
+    local app="$CONF_DIR/app.yaml" out="" rc=0
+    { [[ -f "$app" ]] && grep -q '^reserve:' "$app" 2>/dev/null; } || return 0
+    out="$(prev_code_py -c 'import os, sys
+from pathlib import Path
+from awgbot.common import settings
+conf = Path(sys.argv[1])
+settings.init(conf)
+none = object()
+if settings.get("app.reserve", none) is none:
+    sys.exit(0)
+settings.drop_keys(["app.reserve"])
+if settings.get("app.reserve", none) is not none:
+    sys.exit(1)
+app = conf / "app.yaml"
+lines = app.read_text(encoding="utf-8").splitlines(keepends=True)
+keep = [ln for ln in lines if not ln.startswith(("# Этот раздел перенесён в reserve.yaml", "# Редактируй reserve.yaml:"))]
+if len(keep) != len(lines):
+    tmp = app.with_suffix(".yaml.tmp")
+    tmp.write_text("".join(keep), encoding="utf-8")
+    os.replace(tmp, app)
+print("dropped")' "$CONF_DIR" 2>/dev/null)" || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+        warn "копия раздела reserve в $app не убрана — она ни на что не влияет (настройки резерва читаются из reserve.yaml), убрать её можно руками"
+    elif [[ "$out" == "dropped" ]]; then
+        log "копия раздела reserve убрана из $app — настройки резерва читаются из reserve.yaml"
+    fi
+    return 0
+}
+
 cmd_post_update() {
     # Вторая половина обновления, исполняется УЖЕ НОВЫМ скриптом (см. cmd_update).
     require_root
@@ -1072,11 +1182,11 @@ cmd_post_update() {
     prev_data_begin "$wipe"
     update_env_steps
 
-    # удержание прошлого хода набора: ручной update, wipe и переход через
-    # версию совместимости его снимают (откатываться туда больше нельзя или
-    # незачем); после перехода удержание складывается заново — из версии перед
-    # ним, и держится вместе со снимком её данных
-    if [[ "$(hold_id)" == "0" || "$wipe" -eq 1 ]] || update_crosses_floor; then
+    # удержание прошлого хода набора: ручной update, wipe, переход через
+    # версию совместимости и шаг схемы базы его снимают (откатываться туда
+    # больше нельзя или незачем); после перехода удержание складывается заново —
+    # из версии перед ним, и держится вместе со снимком её данных
+    if [[ "$(hold_id)" == "0" || "$wipe" -eq 1 || -n "${UPDATE_DATA_WHY:-}" ]] || update_crosses_floor; then
         update_hold_drop
     fi
 
@@ -1090,6 +1200,7 @@ cmd_post_update() {
         trap - EXIT                            # это итог по запросу, не отказ: ловушке нечего спасать
         die "запусти: sudo awg-bot reconfigure"
     fi
+    conf_drop_moved_copy                   # после снимка: откат через него вернёт и копию
 
     # Сторож — до старта: отметка жизни прошлых запусков стирается, таймер
     # взведён раньше, чем новый процесс может её написать. Не взвёлся — как

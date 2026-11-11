@@ -669,7 +669,8 @@ class _PostUpdate:
             "ensure_awg_generation", "adopt_resolver", "seed_conf", "validate_config",
             "prune_old_kernel_builds", "update_done", "sleep",
             "prev_data_begin", "release_keep",             # снимок данных и пара выпуска — test_update_prev_data.py
-            "prev_units_save"))                            # юниты рядом с прежним кодом — test_update_units_back.py
+            "prev_units_save",                             # юниты рядом с прежним кодом — test_update_units_back.py
+            "conf_drop_moved_copy"))                       # копия раздела reserve — test_settings_move_section.py
         prog = (
             "set -euo pipefail\n"
             f'SELF_PATH="{self.self_path}"; SERVICE=awg-bot\n'

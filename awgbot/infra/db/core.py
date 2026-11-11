@@ -150,6 +150,19 @@ class DatabaseCore:
             self._hot_state[key] = value
         return value
 
+    def state_former(self) -> bool:
+        """База ещё прежней раскладки: состояние лежит одной общей таблицей, шаги
+        схемы впереди (их исполняет только старт службы). Шов такую таблицу не
+        читает — инструмент терминала, попавший в окно между подменой кода и
+        первым стартом, спрашивает об этом сам."""
+        names = (str(r[0]) for r in self._connection().execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"))
+        return _state.former(names)
+
+    def get_state_former(self, key: str) -> Optional[str]:
+        """Значение ключа из прежней общей таблицы — только чтение (см. state_former)."""
+        return _state.former_get(self._connection(), key)
+
     def get_state_json(self, key: str, default):
         """Ключ state как JSON того же типа, что default (dict или list);
         пусто, мусор или другой тип — default. Дефолт не разделяется между

@@ -240,14 +240,19 @@ def build(root: Path | None = None, cache: Path = SRC_CACHE, release: Path | Non
 def join_version() -> str:
     """Выпуск, который назовёт токен команды подключения: версия агента в
     выпуске набора, без набора — версия сервера; база не читается — пусто
-    (сверка остаётся установщику на шлюзе)."""
+    (сверка остаётся установщику на шлюзе). База прежней схемы (новый код до
+    первого старта службы) — тоже пусто: выпуск набора в ней не прочитать, а
+    «набора нет» по пустым таблицам владельцев было бы догадкой."""
     from awgbot.common import config
     if not Path(config.DB_PATH).exists():
         return ""
     try:
         from awgbot.domain.services import Services
         from awgbot.infra.db import Database
-        return Services(Database(config.DB_PATH))._gwjoin_version()
+        db = Database(config.DB_PATH)
+        if db.state_former():
+            return ""
+        return Services(db)._gwjoin_version()
     except Exception:                                     # noqa: BLE001
         return ""
 

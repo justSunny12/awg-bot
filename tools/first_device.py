@@ -68,6 +68,10 @@ def main(argv: list[str]) -> int:
     settings.init(config.CONF_DIR)
     db = Database(config.DB_PATH)
     try:
+        if db.state_former():
+            # состояние такой базы шов не читает, а шаги схемы исполняет только старт службы
+            print("База прежней схемы — сначала запусти сервис и повтори.", file=sys.stderr)
+            return 1
         services = Services(db)
         admin = services.admin_client()
         if admin is None:

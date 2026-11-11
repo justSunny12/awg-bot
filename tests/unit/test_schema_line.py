@@ -120,10 +120,11 @@ def _current_conf() -> dict[tuple[str, str], str]:
     return out
 
 
-# Разделы, переехавшие в свой файл (core/settings._MOVED_SECTIONS): ключ прежнего места
-# на месте, если он есть в новом файле. Код линии ниже читает прежнее место — его живым
-# установкам перенос оставляет копию раздела (метка `moved`), шаблону она не нужна.
-_MOVED = (("app.yaml", "reserve.", "reserve.yaml"),)
+# Разделы, переехавшие в свой файл (core/settings._MOVED_SECTIONS, пока перенос держат):
+# ключ прежнего места на месте, если он есть в новом файле. Код линии ниже читает прежнее
+# место — его живым установкам перенос оставляет копию раздела, шаблону она не нужна.
+# Сейчас переносов нет: раздел reserve (4.2.0) ниже линии 4.9.0 не живёт.
+_MOVED: tuple[tuple[str, str, str], ...] = ()
 
 
 def _moved(name: str, key: str) -> tuple[str, str]:
@@ -170,7 +171,8 @@ def test_the_moved_section_mapping_matches_settings():
     """Сторож и перенос знают одни и те же разделы: раздел, перенесённый без строки здесь,
     сторож счёл бы пропавшим; строка без переноса — пропустила бы настоящую пропажу."""
     from awgbot.common import settings
-    assert {(f"{a}.yaml", f"{b}.", f"{c}.yaml") for a, b, c in settings._MOVED_SECTIONS} == set(_MOVED)
+    moved = getattr(settings, "_MOVED_SECTIONS", ())
+    assert {(f"{a}.yaml", f"{b}.", f"{c}.yaml") for a, b, c in moved} == set(_MOVED)
 
 
 def test_the_guard_sees_a_dropped_column_and_a_changed_type():

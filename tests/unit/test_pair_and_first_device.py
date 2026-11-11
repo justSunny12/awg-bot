@@ -142,6 +142,8 @@ def test_first_device_prints_the_link_and_saves_the_conf(monkeypatch, tmp_path, 
     class _DB:
         def __init__(self, *a, **kw):
             pass
+        def state_former(self):
+            return False
         def list_devices(self, cid):
             return [_Dev()]
         def close(self):

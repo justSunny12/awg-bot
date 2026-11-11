@@ -413,7 +413,8 @@ def test_rollback_without_a_snapshot_says_so(tmp_path):
     r = host.run("rollback", typed="rollback")
     assert r.returncode == 1 and host.whose() == "new"
     assert ("снимка данных прежней версии нет — возвращаться некуда. Снимок делает обновление через версию "
-            "совместимости; хранится он 7 дней после обновления или до следующего обновления") in r.stderr
+            "совместимости или с переделкой базы данных; хранится он 7 дней после обновления или до следующего "
+            "обновления") in r.stderr
 
 
 def test_rollback_refuses_a_spoiled_snapshot_before_touching_the_service(tmp_path):

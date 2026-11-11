@@ -19,8 +19,10 @@ serving / releasing) — код в /opt меняется под работающ
 выпуск без этого пути их бы не принял (как отказ бота, journal/tail). Причина
 одна, в этом порядке: отъезд, гость, ожидание.
 
-Базы нет или таблицы пары нет (старая база) — свободен. База есть, а проверка
-хвоста упала не от старой схемы (замок, сбой диска) — занят («состояние
+Базы нет или таблицы пары нет (старая база) — свободен. База прежней схемы (новый
+код до первого старта службы — шаги схемы исполняет только он) — те же ключи
+читаются из прежней общей таблицы: ответ тот же, что дал бы прежний код. База
+есть, а проверка хвоста упала не от старой схемы (замок, сбой диска) — занят («состояние
 резерва не прочитано … — повтори через минуту»): пустить обновление поверх
 непрочитанного хвоста нельзя. AWG_RESERVE_IGNORE_WAIT=1 в окружении снимает
 только ожидание (хвост, правки после «вернуть без резерва», непрочитанное
@@ -35,6 +37,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import types
 
 
 ACTS = {"обновление": "обновить", "восстановление": "восстановить", "откат": "откатить"}
@@ -65,9 +68,16 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not paired:
             return 0
+        # База прежней схемы — окно между подменой кода и первым стартом службы
+        # (шаг схемы сорвался, и человек откатывает или обновляет заново): таблиц
+        # владельцев ещё нет, и их «пусто» значило бы «свободен» при живом
+        # переезде. Те же ключи — из прежней общей таблицы, только чтение.
+        src = db
+        if db.state_former():
+            src = types.SimpleNamespace(get_state=db.get_state_former, jrn_tail_rows=db.jrn_tail_rows)
 
         def st(key: str) -> dict:
-            raw = db.get_state(key) or ""
+            raw = src.get_state(key) or ""
             try:
                 data = json.loads(raw) if raw.startswith("{") else {}
             except ValueError:
@@ -82,10 +92,10 @@ def main(argv: list[str] | None = None) -> int:
             from awgbot.domain.services.reserve.journal.tail import (C9_WAIT_REFUSED, OWN_TAIL_REFUSED, c9_wait_raw,
                                                                      own_tail_blocks_raw)
             from awgbot.util.rsvjrn import schema_too_old
-            if own_tail_blocks_raw(db):                   # те же слова, что у отказа «⬆️ Обновить» в боте
+            if own_tail_blocks_raw(src):                   # те же слова, что у отказа «⬆️ Обновить» в боте
                 waiting = OWN_TAIL_REFUSED.format(name=name, what=what)
                 lose = "изменения могут быть потеряны"
-            elif c9_wait_raw(db):
+            elif c9_wait_raw(src):
                 waiting = C9_WAIT_REFUSED.format(name=name, what=what)
                 lose = "изменения с резерва могут быть потеряны"
         except Exception as e:                            # noqa: BLE001
