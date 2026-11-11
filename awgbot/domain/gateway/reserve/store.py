@@ -75,7 +75,9 @@ class ReserveStoreMixin:
         return bool(self.reserve_section().get("conf"))
 
     def reserve_print(self) -> str:
-        """Отпечаток стоящего раздела — в снимок (`cfg.reserve`)."""
+        """Отпечаток стоящего раздела — в снимок (`cfg.reserve`): все поля, которые сервер кладёт
+        в свой отпечаток, — и имя второго сервера (`peer_name`). Без него отпечаток не сходился с
+        серверным никогда: карточка шлюза держала «расходится с выданной … применятся сами»."""
         from awgbot.domain import gwcfg
         sec = self.reserve_section()
         if not sec.get("conf"):
@@ -84,7 +86,8 @@ class ReserveStoreMixin:
                                     "state": sec.get("state") or "idle", "move": int(sec.get("move") or 0),
                                     "self": sec.get("self") or "", "chan": int(sec.get("chan") or 0), "tg": bool(sec.get("tg")),
                                     "peer_host": sec.get("peer_host") or "", "record": sec.get("record") or "",
-                                    "name": sec.get("name") or "", "slot": int(sec.get("slot") or 0)})
+                                    "name": sec.get("name") or "", "slot": int(sec.get("slot") or 0),
+                                    "peer_name": sec.get("peer_name") or ""})
 
     # ── применение раздела ──────────────────────────────────────────────────
     def reserve_apply(self, checked: dict | None) -> dict:

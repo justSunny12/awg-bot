@@ -91,6 +91,33 @@ def test_the_reserve_carrying_my_clients_past_me_passes_the_epoch(mv):
     assert svc.reserve_out() == "away" and _following(svc), "переезд мимо меня — основа пишет решения"
 
 
+def test_a_fenced_leader_passes_the_epoch_when_the_reserve_carries_its_clients(mv):
+    """Лидер без кворума ограждён (держатель — он, роль — следующий), а резерв забрал
+    пользователей по кворуму: право записи уходит гостю так же, как у неограждённого.
+    Иначе события гостя пропускаются как «чужой эпохи», возврат ждёт их до срока и
+    идёт без них — правки с резерва теряются."""
+    svc = mv.svc
+    meta0 = svc.db.jrn_meta()
+    assert svc.db.jrn_fence(why="кворум: да 0 из 2") is not None
+    fenced = svc.db.jrn_meta()
+    assert (fenced["holder"], fenced["role"], fenced["epoch"]) == ("self", "follower", meta0["epoch"])
+    rm.st_in(svc, **{"in": "serving", "jrn_keep": {"guest_e": int(meta0["epoch"]) + 1}})
+    svc.reserve_out_tick()
+    meta = svc.db.jrn_meta()
+    assert svc.reserve_out() == "away"
+    assert (meta["holder"], meta["role"], meta["epoch"]) == ("peer", "follower", int(meta0["epoch"]) + 1), dict(meta)
+
+
+def test_a_fence_alone_is_not_following_the_guest(mv):
+    """Ограждение без переезда права записи никому не отдаёт: держатель — этот сервер."""
+    svc = mv.svc
+    svc.db.jrn_fence(why="кворум: да 0 из 2")
+    before = dict(svc.db.jrn_meta())
+    svc.reserve_epoch_sync()
+    assert dict(svc.db.jrn_meta()) == before
+    assert svc.reserve_following() and not svc._following_the_guest()
+
+
 def test_a_reserve_only_taking_does_not_pass_the_epoch(mv):
     rm.st_in(mv.svc, **{"in": "taking"})
     mv.svc.reserve_out_tick()

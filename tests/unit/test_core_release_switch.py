@@ -122,7 +122,7 @@ def _update(script, tmp_path, *, core: bool) -> tuple[subprocess.CompletedProces
         f'AWG_UPDATE_KEEP=1; SELF_DIR="{tmp_path}"; CORE_MARK="{MARK}"',
         'log() { :; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
-        "update_lock() { :; }; update_guard_disarm() { :; }; note_installed_digest() { :; }",
+        "update_lock() { :; }; update_mark_clear() { :; }; update_guard_disarm() { :; }; note_installed_digest() { :; }",
         # таймера отката файервола прежней версии нет: `is-active` — «не активен», вопрос в журнал не идёт
         f'systemctl() {{ [[ "$1" == is-active ]] && return 3; echo "systemctl $*" >> "{log}"; }}',
         f'core_stop() {{ echo "core_stop {whose}" >> "{log}"; }}',

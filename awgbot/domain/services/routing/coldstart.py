@@ -6,6 +6,7 @@ from typing import Optional
 from awgbot.infra import routing
 from awgbot.infra import bootid
 from awgbot.domain.notices.routing import routing_gateway_warning
+from awgbot.util.textfmt.base import Markup
 from .common import log
 
 
@@ -84,7 +85,12 @@ class RoutingColdStartMixin:
 
     def routing_startup_warnings(self) -> list[str]:
         """Замечания preflight по слотам: активный — прежний текст, резерв —
-        «резерва нет». Слотов нет — один замер линка обвязки."""
+        «резерва нет». Слотов нет — один замер линка обвязки. Замечания — готовой
+        разметкой (`Markup`): имена шлюзов экранированы, у активного — ссылка на
+        карточку; сборщик замечаний их второй раз не экранирует."""
+        return [Markup(w) for w in self._routing_startup_lines()]
+
+    def _routing_startup_lines(self) -> list[str]:
         slots = self.db.gateways()
         if not slots:
             warn = routing_gateway_warning(self.routing_probe(), at_start=True)

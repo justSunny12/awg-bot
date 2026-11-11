@@ -392,10 +392,24 @@ class CfgMixin:
                 continue
             if want == str(have.get(name) or ""):
                 continue
+            if name == "reserve" and str(have.get(name) or "") == self._gwcfg_reserve_print_v420(doc):
+                continue                                  # агент 4.2.0: отпечаток без имени второго сервера
             if held.get(name) == want or name in failed:
                 continue                                  # ждёт человека, отклонено или отвергнуто — тот же документ
             out.append(name)
         return out
+
+    @staticmethod
+    def _gwcfg_reserve_print_v420(doc: dict) -> str:
+        """Отпечаток раздела reserve так, как его считает агент 4.2.0: имя второго сервера
+        (`peer_name`) он хранит, но в свой отпечаток не кладёт. Сервер же кладёт — и раздел
+        считался расходящимся навсегда: документ того же отпечатка шлюз уже применил, а
+        карточка держала «расходится … применятся сами». Смена одного имени у такого агента
+        документ не тянет — имя доедет со следующей правкой раздела."""
+        sec = (doc.get("sections") or {}).get("reserve")
+        if not sec or not sec.get("peer_name"):
+            return ""
+        return gwcfg.reserve_print({**sec, "peer_name": ""})
 
     def gwcfg_card(self, gw, snap: dict) -> dict:
         """Что карточка слота знает о документе: поколение на шлюзе, что

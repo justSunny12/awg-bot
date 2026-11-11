@@ -186,11 +186,15 @@ def fleet_confirm(plan: dict) -> str:
 
 # ── живое сообщение хода ────────────────────────────────────────────────────
 
-def _live_gw_line(g: dict, run: dict, user: str) -> str:
+def _live_gw_line(g: dict, run: dict, user: str, expect: dict | None = None) -> str:
     st = g.get("upd_state") or {}
     name = _name(g, user)
     mine = st.get("run") == run.get("id")
     state = st.get("state") if mine else ""
+    expect = expect or {}
+    if run.get("state") == "running" and not state and int(g.get("slot") or 0) in (expect.get("slots") or []):
+        # сервер обновлён и перезапущен, ход ждёт, пока шлюз переподключится к новому процессу
+        return f"🟡 {name} — ждёт связи со шлюзом — до {_e(_clock(expect.get('until') or ''))}"
     prev = _e(_ver(st.get("prev") or run.get("prev") or ""))
     if state in ("failed", "rolled_back", "refused"):
         return f"⚠️ {name} — обновление не удалось, вернул {prev}: {_e(st.get('error') or state)}"
@@ -312,7 +316,7 @@ def fleet_live(plan: dict, *, bot_username: str = "") -> str:
     else:
         lines = [f"⏳ <b>Обновление до {tag}</b>"]
     server_line = _server_line(run, plan.get("server") or "", plan)
-    gw_lines = [ln for ln in (_live_gw_line(g, run, user) for g in gws) if ln]
+    gw_lines = [ln for ln in (_live_gw_line(g, run, user, plan.get("expect")) for g in gws) if ln]
     if state == "running":
         steps = run.get("steps") or []
         mains = [s for s in steps if s[0] == "main"]

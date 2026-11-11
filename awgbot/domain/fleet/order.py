@@ -182,7 +182,10 @@ class FleetOrderMixin:
             out.live = True
             log.info("набор: «%s» пропал посреди обновления — ход идёт дальше", g["name"])
         if self._fleet_expecting(run, gws):
-            self._fleet_wait_note(run, "шлюзы прежнего процесса ещё переподключаются")
+            # новый процесс сервера: живое сообщение — по фактам (сервер обновлён, шлюз ждёт связи),
+            # а не прежним «сервер обновляется» до конца ожидания
+            if self._fleet_wait_note(run, "шлюзы прежнего процесса ещё переподключаются"):
+                out.live = True
             return out
         self._fleet_wait_note(run, "")
         step, needs_gw = self.fleet_server_step(target)
@@ -217,15 +220,16 @@ class FleetOrderMixin:
                                               "серверу AWG нужны агенты шлюзов новее, чем в выпуске")
         return self._fleet_commit(run, out)
 
-    def _fleet_wait_note(self, run: dict, why: str) -> None:
+    def _fleet_wait_note(self, run: dict, why: str) -> bool:
         """Тихое ожидание хода — одной строкой в журнал при смене причины:
-        иначе зависший ход по журналу неотличим от ожидания."""
+        иначе зависший ход по журналу неотличим от ожидания. True — причина сменилась."""
         key = str(run.get("id") or "")
         if _WAIT_NOTED.get(key) == why:
-            return
+            return False
         _WAIT_NOTED[key] = why
         if why:
             log.info("набор: ход до %s ждёт: %s", run.get("tag") or "?", why)
+        return True
 
     def _fleet_expect(self, run: dict, gws: list) -> None:
         """Сервер перезапускается своим шагом: доступные сейчас участники
@@ -234,6 +238,25 @@ class FleetOrderMixin:
         и зафиксировал набор без них."""
         run["expect"] = [g["slot"] for g in gws if g["participant"]]
         run["expect_at"] = _now_iso()
+
+    @staticmethod
+    def fleet_expect_view(run: dict, gws: list) -> dict:
+        """Кого ход ждёт после перезапуска сервера и до какого момента (ISO): {slots, until};
+        не ждёт — пусто. Окно — то же, что у `_fleet_expecting`: от позднего из двух моментов
+        (планирование шага, запуск этого процесса) LOST_AFTER_S."""
+        expect = [int(x) for x in run.get("expect") or []]
+        online = {g["slot"] for g in gws if g["online"]}
+        left = [x for x in expect if x not in online and any(g["slot"] == x for g in gws)]
+        if not left:
+            return {}
+        try:
+            start = max(timeutil.parse_iso(str(run.get("expect_at") or "")), _STARTED)
+        except ValueError:
+            start = timeutil.now()                        # как `_since`: момент не разобран — окно только началось
+        until = timeutil.shift(start, LOST_AFTER_S)
+        if until <= timeutil.now():
+            return {}
+        return {"slots": left, "until": timeutil.to_iso(until)}
 
     def _fleet_expecting(self, run: dict, gws: list) -> bool:
         """Ждём ли ещё переподключения шлюзов после перезапуска сервера. Окно

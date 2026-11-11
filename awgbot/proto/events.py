@@ -213,6 +213,7 @@ evt_reserveQuorum_code_window_closed: Final = "evt_reserveQuorum_code_window_clo
 evt_reserveQuorum_code_wrong: Final = "evt_reserveQuorum_code_wrong"
 evt_reserveQuorum_enabled: Final = "evt_reserveQuorum_enabled"
 evt_reserveQuorum_fenced: Final = "evt_reserveQuorum_fenced"
+evt_reserveQuorum_take_blocked: Final = "evt_reserveQuorum_take_blocked"
 evt_reserveQuorum_tie: Final = "evt_reserveQuorum_tie"
 evt_reserveQuorum_tie_over: Final = "evt_reserveQuorum_tie_over"
 evt_reserveQuorum_unfenced: Final = "evt_reserveQuorum_unfenced"
@@ -403,6 +404,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reserveQuorum_code_wrong: (),
     evt_reserveQuorum_enabled: (),
     evt_reserveQuorum_fenced: (),
+    evt_reserveQuorum_take_blocked: ("manual_dns",),
     evt_reserveQuorum_tie: ("candidate", "leader"),
     evt_reserveQuorum_tie_over: ("moved", "stayed", "fenced"),
     evt_reserveQuorum_unfenced: (),

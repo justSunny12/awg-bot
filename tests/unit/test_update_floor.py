@@ -61,7 +61,7 @@ def _run(tmp_path, version: str, *, installed: str = "", update_from: str = "", 
         f'SELF_DIR="{tmp_path}"',
         'log() { echo "LOG $*"; }; die() { echo "DIE $*" >&2; exit 1; }; warn() { echo "WARN $*" >&2; }',
         "require_root() { :; }; require_installed() { :; }; ensure_python() { :; }; chown() { :; }",
-        "update_lock() { :; }",
+        "update_lock() { :; }; update_mark_clear() { :; }",
         f'systemctl() {{ if [[ "$1" == is-active ]]; then echo "$*" >> "{tmp_path}/asked"; '
         f'[[ {"1" if timer else "0"} == 1 && "$3" == awg-bot-fw-rollback.timer ]]; return; fi; '
         f'echo "systemctl $*" >> "{log}"; [[ "$1" == stop ]] && exit 0; }}',

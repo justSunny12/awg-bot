@@ -33,6 +33,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
 from awgbot.common import config
+from awgbot.common.log import url_origin
 from awgbot.runtime import main as pkg          # подменяемое тестами — через пакет
 
 from .common import log, shutdown_steps
@@ -317,7 +318,11 @@ async def _jrn_release(services, ctl, jrn_task) -> None:
 
 
 async def _primary_back_notice(bot, services, told: dict) -> None:
-    """Т-РУ6: основа снова в строю — «возвращаю» (рычаг «сразу») или «верни кнопкой»; один раз."""
+    """Т-РУ6: основа снова в строю и кнопка возврата у неё есть (`can_return`) — «верни
+    кнопкой»; один раз. Рычаг «сразу» без кнопки — молча: по `st` видно только «здорова
+    сейчас», а не «здорова положенный срок и интервал между переключениями вышел» — когда
+    возврат начнётся, отсюда не узнать; о начале скажет сам возврат. Пока возврат держит
+    интервал, основа ставит `can_return` и в режиме «сразу» — тогда тоже «верни кнопкой»."""
     st = services.guest_state()
     pr = st.get("primary") or {}
     # «Снова в строю» — только о сервере, который из строя выходил. При переезде кнопкой основа жива
@@ -328,13 +333,12 @@ async def _primary_back_notice(bot, services, told: dict) -> None:
         told["down"] = True
     if str(st.get("reason") or "") == "button" and not told.get("down"):
         return
-    key = "button" if pr.get("can_return") else ("auto" if pr.get("healthy") and st.get("return") == "immediate" else "")
-    if not key or told.get(key):
+    if not pr.get("can_return") or told.get("button"):
         return
-    told[key] = True
+    told["button"] = True
     from awgbot.bot.notifier import notify_one
     from awgbot.domain.notices import reserve as rn
-    await notify_one(bot, config.ADMIN_ID, rn.primary_back(auto=(key == "auto")))
+    await notify_one(bot, config.ADMIN_ID, rn.primary_back(auto=False))
 
 
 async def _watch(wh, bot, services, ctl) -> None:
@@ -348,7 +352,7 @@ async def _watch(wh, bot, services, ctl) -> None:
     if not res:
         return
     if res.get("foreign"):
-        log.warning("гость: вебхук указывает не сюда (%s) — право отвечать не у меня", res.get("url"))
+        log.warning("гость: вебхук указывает не сюда (%s) — право отвечать не у меня", url_origin(res.get("url")))
         await asyncio.to_thread(services.guest_webhook_foreign)
         await ctl.send("webhook", {"foreign": True, "url": str(res.get("url") or "")[:200]})
         return

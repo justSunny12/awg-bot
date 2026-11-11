@@ -25,6 +25,8 @@ quorum — кворум взаимного резерва серверов на 
                корреляция голосующих (Т-К15);
 - `pledges`  — снятие обязательства «нет» у снова видящего голосующего, когда
                кандидат (о второй линии или о своём клоне) ничего не решает;
+- `manual`   — решение кандидата, которому мешает DNS-запись второй стороны
+               «вручную»: уведомление администратору один раз на эпизод;
 - `screen`   — данные карточки «🛟 Резерв» и экрана роли;
 - `tick`     — такт кворума и план сокетов для runtime/quorum.
 
@@ -38,6 +40,7 @@ from .fence import ReserveQuorumFenceMixin
 from .inbound import ReserveQuorumInboundMixin
 from .keys import ReserveQuorumKeysMixin
 from .leader import ReserveQuorumLeaderMixin
+from .manual import ReserveQuorumManualMixin
 from .members import ReserveQuorumMembersMixin
 from .pledges import ReserveQuorumPledgesMixin
 from .probes import ReserveQuorumProbesMixin
@@ -51,7 +54,8 @@ from .voter import ReserveQuorumVoterMixin
 class ReserveQuorumMixin(ReserveQuorumMembersMixin, ReserveQuorumKeysMixin, ReserveQuorumProbesMixin, ReserveQuorumLeaderMixin,
                          ReserveQuorumVoterMixin, ReserveQuorumInboundMixin, ReserveQuorumScreenMixin,
                          ReserveQuorumCandidateMixin, ReserveQuorumFenceMixin, ReserveQuorumTieMixin,
-                         ReserveQuorumReturnsMixin, ReserveQuorumPledgesMixin, ReserveQuorumTickMixin):
+                         ReserveQuorumReturnsMixin, ReserveQuorumPledgesMixin, ReserveQuorumManualMixin,
+                         ReserveQuorumTickMixin):
     """Кворум резерва — одним миксином в ReserveMixin."""
 
 

@@ -40,6 +40,38 @@ class ReserveNotifyMixin:
                     ids.add(int(c.tg_id))
         return sorted(ids)
 
+    # ── отметка «переподключи VPN» после возврата (основа) ──────────────────
+    def reserve_move_notified_reset(self) -> None:
+        """Возврат кончился: «переподключи VPN» — заново на следующий переезд. Отметка —
+        решение, её пишет держатель эпохи; к концу возврата право записи может быть ещё
+        не здесь (лидер огражён без кворума — эпоху вернёт правило роли). Отказ базы тогда
+        не роняет итог возврата (иначе пропадало всё сообщение со сводкой — и строка о
+        недошедших правках оставалась только в журнале): сброс ждёт права записи
+        (`move_notified_due`), его повторяет такт дома (`reserve_move_notified_settle`)."""
+        from awgbot.util import rsvjrn
+        try:
+            self.db.set_state(MOVE_NOTIFIED_KEY, "")
+        except Exception as e:                                # noqa: BLE001 — отказ базы приходит IntegrityError
+            if not rsvjrn.is_refusal(e):
+                raise
+            if not self.rsv_get("rsv_out").get("move_notified_due"):
+                log.warning("резерв: отметка «переподключи VPN» не снята — право записи ещё не здесь, сниму, когда вернётся")
+            self.rsv_update("rsv_out", move_notified_due=True)
+            return
+        if self.rsv_get("rsv_out").get("move_notified_due"):
+            self.rsv_update("rsv_out", move_notified_due=False)
+
+    def reserve_move_notified_settle(self, out: dict) -> None:
+        """Такт дома: отложенный сброс отметки — как только право записи здесь."""
+        if not out.get("move_notified_due"):
+            return
+        try:
+            if self.db.jrn_meta()["role"] != "holder":
+                return
+        except Exception:                                     # noqa: BLE001 — схема без журнала: держатель всегда здесь
+            pass
+        self.reserve_move_notified_reset()
+
     # ── переезд (гость) ─────────────────────────────────────────────────────
     def guest_move_notify(self, rf: bool = False) -> list[Notification]:
         """Т-РК1 один раз: по `last_handshake` реплики, минус переехавшие."""

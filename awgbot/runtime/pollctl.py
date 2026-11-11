@@ -21,6 +21,7 @@ import logging
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.exceptions import TelegramConflictError
 from aiogram.methods import GetUpdates
+from awgbot.common import log as reqlog
 from awgbot.util import backoff
 
 log = logging.getLogger(__name__)
@@ -140,7 +141,7 @@ class PollControl:
             # run() снимает wake до проверки, а не перед ожиданием
             await self._pult_handed()
             await asyncio.to_thread(self.services.reserve_set_poll, "away", why="webhook_info", url=str(info.url)[:120])
-            log.warning("Telegram: вебхук стоит на %s — право отвечать не у меня", info.url)
+            log.warning("Telegram: вебхук стоит на %s — право отвечать не у меня", reqlog.url_origin(info.url))
             return False
         await asyncio.to_thread(self.services.reserve_set_poll, "mine")
         return True

@@ -57,6 +57,7 @@ class ReserveScreenMixin:
                 "rf_on": settings.get_bool("reserve.rf_via_mine", True), "has_gateway": bool(self.db.gateways()),
                 "ret_immediate": return_mode() == "immediate",
                 "healthy_s": settings.get_int("reserve.healthy_seconds", HEALTHY_S),   # срок «в строю» — словами карточки
+                "ret_hold": self._reserve_ret_hold_view(out),
                 "online": self.reserve_online(), "seen": self.reserve_peer_seen(), "down_since": self.reserve_down_since(),
                 "liveness_problem": _liveness_problem(),
                 "out": self.reserve_out(), "out_since": out.get("since") or "", "inn": self.reserve_in(),
@@ -85,6 +86,20 @@ class ReserveScreenMixin:
                 "quorum": self._quorum_card_safe(),
                 "pult": self.reserve_pult_view(),               # Telegram моего бота здесь, пользователи у резерва
                 "peer_pult": bool(self.reserve_hosting() and self.reserve_pult_hold_why())}   # …и наоборот
+
+    def _reserve_ret_hold_view(self, out: dict) -> dict:
+        """Рычаг «сразу», пользователи у резерва, основа здорова положенный срок, а возврат держит
+        только интервал между переключениями (кнопка возврата есть — `can_return`): до какого
+        момента и какой интервал; иначе пусто."""
+        if return_mode() != "immediate" or str(out.get("state") or "") != "away" or not out.get("can_return") \
+                or out.get("merge_blocked"):
+            return {}
+        until = self.reserve_return_hold_until(out)
+        if not until:
+            return {}
+        at = timeutil.parse_iso(until).astimezone(timeutil.TZ)
+        return {"until": until, "today": at.date() == timeutil.now().astimezone(timeutil.TZ).date(),   # сегодня — без даты
+                "minutes": settings.get_int("reserve.min_interval_minutes", 30)}
 
     def _reserve_pkg_mem_view(self) -> dict:
         """База второй стороны больше PKG_MEM_WARN_BYTES — объём и сколько памяти возьмёт переезд

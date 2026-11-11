@@ -2,7 +2,8 @@
 runtime/main/guest.py: _primary_back_notice) — один раз на вид сообщения.
 
 Цена ошибки: сообщение «сервер в строю» на каждом такте (раз в несколько
-секунд) — чат админа забит; «возвращаю пользователей» при рычаге «по кнопке» —
+секунд) — чат админа забит; «возвращаю пользователей», когда возврат не
+начнётся (рычаг «по кнопке», рычаг «сразу» под интервалом между переключениями), —
 админ ждёт возврата, которого не будет; «верни кнопкой» без кнопки — админ
 ищет то, чего нет; «снова в строю» о сервере, который из строя не выходил
 (пользователей перевели кнопкой), — неправда на первом же такте гостя.
@@ -33,11 +34,23 @@ async def _tick(services, said_list, told, **state):
     await guest_main._primary_back_notice(object(), services, told)
 
 
-async def test_the_immediate_lever_says_the_clients_are_being_returned_once(services, said):
+async def test_the_immediate_lever_without_the_button_says_nothing(services, said):
+    """По `st` видно только «здорова сейчас»: начнётся ли возврат на этом такте основы (здорова
+    положенный срок, интервал между переключениями вышел), гостю не узнать — «возвращаю» было
+    бы обещанием; о начале скажет сам возврат."""
     told: dict = {}
     for _ in range(3):
         await _tick(services, said, told, primary={"status": "alive", "healthy": True}, **{"return": "immediate"})
-    assert said == [(config.ADMIN_ID, "🟢 Сервер AWG снова в строю — возвращаю пользователей и бот")]
+    assert said == []
+
+
+async def test_the_immediate_lever_held_by_the_interval_says_to_press_the_button_once(services, said):
+    """Рычаг «сразу», а возврат держит интервал: основа ставит `can_return` — «верни кнопкой»."""
+    told: dict = {}
+    for _ in range(3):
+        await _tick(services, said, told, primary={"status": "alive", "healthy": True, "can_return": True},
+                    **{"return": "immediate"})
+    assert said == [(config.ADMIN_ID, "🟢 Сервер AWG снова в строю — верни пользователей кнопкой")]
 
 
 async def test_the_button_lever_says_to_press_the_button_once(services, said):
@@ -78,11 +91,13 @@ async def test_a_primary_that_went_down_after_a_button_move_is_announced_when_it
     await _tick(services, said, told, reason="button", primary={"status": "dead"}, **{"return": "immediate"})
     assert said == []
     for _ in range(2):
-        await _tick(services, said, told, reason="button", primary={"status": "alive", "healthy": True}, **{"return": "immediate"})
-    assert said == [(config.ADMIN_ID, "🟢 Сервер AWG снова в строю — возвращаю пользователей и бот")]
+        await _tick(services, said, told, reason="button", primary={"status": "alive", "healthy": True, "can_return": True},
+                    **{"return": "immediate"})
+    assert said == [(config.ADMIN_ID, "🟢 Сервер AWG снова в строю — верни пользователей кнопкой")]
 
 
 async def test_an_emergency_move_announces_the_primary_even_if_it_was_back_before_the_guest_looked(services, said):
     """Причина переезда — не кнопка: сервер из строя выходил, хотя гость мёртвым его уже не застал."""
-    await _tick(services, said, {}, reason="dead", primary={"status": "alive", "healthy": True}, **{"return": "immediate"})
+    await _tick(services, said, {}, reason="dead", primary={"status": "alive", "healthy": True, "can_return": True},
+                **{"return": "immediate"})
     assert len(said) == 1

@@ -39,6 +39,21 @@ def _healthy_span(seconds) -> str:
     return f"{n} {plural_ru(n, 'секунду', 'секунды', 'секунд')}"
 
 
+def _hold_at(hold: dict) -> str:
+    """Момент «не раньше …» автоматического возврата: сегодня — время, иначе с датой."""
+    iso = str(hold.get("until") or "")
+    return _when(iso) if hold.get("today") else _date(iso)
+
+
+def _interval(minutes) -> str:
+    """«не чаще раза в 30 минут» — интервал между переключениями из настройки."""
+    try:
+        n = max(1, int(minutes))
+    except (TypeError, ValueError):
+        n = 30
+    return f"не чаще раза в {n} {plural_ru(n, 'минуту', 'минуты', 'минут')}"
+
+
 def _move_step(step: str) -> str:
     return {"pkg": "обновляю данные для переезда", "eph": "передаю зашифрованный ключ переезда", "up": "жду подъёма профилей",
             "record": "жду смену DNS-записи", "release": "передаю бот", "released": "передаю бот"}.get(step, "идёт переезд")
@@ -166,6 +181,10 @@ def card_text(d: dict, bot_username: str = "") -> str:
             lines.append(f"└ {_n(name)} у меня: {_e(tr['in'])}")
     ret = f"сразу, как только этот сервер в строю {_healthy_span(d.get('healthy_s'))}" if d.get("ret_immediate") \
         else "по кнопке в боте"
+    hold = d.get("ret_hold") or {}
+    if d.get("ret_immediate") and hold.get("until"):
+        # у времени своя метка пояса в скобках — интервал не скобками, а через запятую
+        ret += f"; сейчас — кнопкой: автоматически не раньше {_e(_hold_at(hold))}, {_e(_interval(hold.get('minutes')))}"
     # Т-Ж8: каким путём идут данные для переезда
     path = (f"Данные для переезда уходят к {_n(name)} по мере изменений, раз в сутки — полный слепок контрольно"
             if d.get("jrn_on") else f"Данные для переезда уходят к {_n(name)} полным слепком после каждого изменения"
