@@ -259,6 +259,12 @@ class ReserveSessionMixin:
             self.reserve_pkg_zone_freed(peer["inn"])         # «зона занята» прошла — пакет без отступа
             self.reserve_pkg_resend_if_stale()               # у резерва не тот пакет (или никакого) — отметка заново
             jrn = body.get("jrn") if isinstance(body.get("jrn"), dict) else {}
+            peer_line = str((jrn.get("mine") or {}).get("line") or "") if isinstance(jrn.get("mine"), dict) else ""
+            if peer_line and peer_line == self.db.jrn_line() and not self.__dict__.get("_rsv_same_line_told"):
+                self.__dict__["_rsv_same_line_told"] = True   # пара сопряжена до сверки линий при сопряжении
+                log.error("резерв: линия базы у «%s» та же, что здесь (%s…) — один сервер поднят из копии другого; журнал "
+                          "данных пары стороны не различает, правки теряются: пару нужно пересобрать на чистой базе",
+                          peer["name"], peer_line[:8])
             keep = jrn.get("keep") if isinstance(jrn.get("keep"), dict) else None
             mine = jrn.get("mine") if isinstance(jrn.get("mine"), dict) else None
             quo = body.get("quo") if isinstance(body.get("quo"), dict) else {}

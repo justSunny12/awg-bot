@@ -92,6 +92,10 @@ def _from_ts(ts: int):
     return datetime.fromtimestamp(int(ts), timeutil.TZ)
 
 
+class PairSameLine(ServiceError):
+    """Базы серверов — копии одной: линия базы второго сервера совпала с моей."""
+
+
 class ReservePairingMixin:
     def _my_hello_fields(self) -> dict:
         """Что о себе говорит сторона в `hello`/`pair_eph`/`st`."""
@@ -222,7 +226,8 @@ class ReservePairingMixin:
     def reserve_accept_ok_in(self, msg: dict) -> dict:
         """`pair_ok` (под ключом сопряжения): PSK, новые ключи линка, `admin_id`
         пригласившего — проверить и отложить до `reserve_accept_commit`.
-        Возвращает тело `pair_admin` для ответа. Линк на новые ключи переводится
+        Возвращает тело `pair_admin` для ответа. Линия базы пригласившего совпала с моей —
+        `PairSameLine`: пары не будет. Линк на новые ключи переводится
         только ПОСЛЕ отправки `pair_admin`: пригласивший до него живёт на ключах
         приглашения, и сообщение, посланное в линк на новых ключах и новой
         обфускации, до него не дошло бы."""
@@ -234,6 +239,13 @@ class ReservePairingMixin:
             need = ("psk", "priv", "peer_pub", "admin_id", "obf", "self_host")
             if any(k not in data for k in need):
                 raise ServiceError("Секреты сопряжения не того вида")
+            line = str(data.get("line") or "")
+            if line and line == self.db.jrn_line():
+                # сервер поднят из снимка или резервной копии второго: журнал данных пары различает стороны
+                # по линии базы — события второй стороны считались бы своими, правки терялись бы молча
+                log.error("резерв: сопряжение отклонено — линия базы у обоих серверов одна (%s…): один поднят из копии другого",
+                          line[:8])
+                raise PairSameLine("Базы серверов — копии одной")
             env = {**self._pair_env(), **_pair_secrets_env(data)}
             reply = {"sealed": joinsas.seal(live["kp"], {"admin_id": int(config.ADMIN_ID),
                                                          "self_host": self._own_host_or_empty()})}
@@ -386,7 +398,8 @@ class ReservePairingMixin:
             obf = {k: kv[k] for k in ("JC", "JMIN", "JMAX", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4") if k in kv}
             return {"sealed": joinsas.seal(live["kp"], {
                 "psk": kv.get("PAIR_PSK", ""), "priv": kv.get("PAIR_PEER_PRIV", ""), "peer_pub": kv.get("PAIR_VPS_PUB", ""),
-                "obf": obf, "admin_id": int(config.ADMIN_ID), "self_host": self._own_host_or_empty()})}
+                "obf": obf, "admin_id": int(config.ADMIN_ID), "self_host": self._own_host_or_empty(),
+                "line": self.db.jrn_line()})}                 # линия базы: принявший сверяет со своей
 
     def reserve_pair_admin_in(self, msg: dict) -> None:
         """`pair_admin` принявшего: его `admin_id`; линк на новые ключи

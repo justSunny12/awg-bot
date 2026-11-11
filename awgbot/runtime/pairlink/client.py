@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 
+from awgbot.domain.services.reserve.pairing import PairSameLine
 from awgbot.util import backoff, gwlink, pairproto
 
 from .common import _Session, channel_key, close_session, log, send_line
@@ -161,7 +162,15 @@ class PairClient(InboundMixin):
                 self._dead = True
                 return
             elif kind == "pair_ok":
-                reply = await asyncio.to_thread(self.services.reserve_accept_ok_in, msg)
+                try:
+                    reply = await asyncio.to_thread(self.services.reserve_accept_ok_in, msg)
+                except PairSameLine:
+                    st = await asyncio.to_thread(self.services.reserve_invite)
+                    with contextlib.suppress(Exception):
+                        await asyncio.to_thread(self.services.reserve_accept_abort, "same_line")
+                    await self.event("refused", st, why="same_line")
+                    self._dead = True
+                    return
                 if not await send_line(sess, "pair_admin", reply):
                     # не дошло — пары нет: линк на новые ключи без ответа второй стороне был бы
                     # половиной пары (у него — приглашение, у меня — пара)

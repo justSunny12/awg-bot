@@ -10,7 +10,9 @@ pairing.py): приглашение, сессия сопряжения, код �
 перебор кода; ADMIN_ID второй стороны из сообщения до кода — роль в чужом
 боте любому держателю строки приглашения; приглашение, выданное без
 карантина в файерволе, — чужая машина с линка пары ходит по хосту; пара
-без ключей переезда — аварийного кода нет, а админу сказано, что есть.
+без ключей переезда — аварийного кода нет, а админу сказано, что есть;
+пара серверов с одной линией базы (один поднят из копии другого) — журнал
+данных принимает события второй стороны за свои, правки теряются молча.
 """
 from __future__ import annotations
 
@@ -24,10 +26,12 @@ from awgbot.domain.services.types import ServiceError
 from awgbot.util import joinsas, pairproto, pairtoken, timeutil
 
 from tests.integration import _reserve_common as rc
+from tests.integration import _reserve_move as rm
 from tests.integration._reserve_common import ADDR_B, ADDR_X, ADMIN, PEER_ADMIN, Acceptor, Inviter
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
+mv = rm.mv
 
 
 # ── приглашение (пригласивший) ───────────────────────────────────────────────
@@ -590,3 +594,54 @@ def test_a_fresh_pair_is_not_confirmed_until_the_first_session(services, rsv):
     services.reserve_accept_commit()
     ps = services.reserve_peer_state()
     assert ps.get("confirmed") is False and ps.get("linked_at"), ps
+
+
+# ── линия базы: сервер из копии второго ─────────────────────────────────────
+
+def test_pair_ok_tells_the_data_line_only_under_the_pairing_key(services, rsv):
+    _res, acc, _ = rc.invite_and_hello(services, rsv)
+    services.reserve_pair_code(acc.code)
+    ok = services.reserve_pair_ok_body()
+    assert joinsas.unseal(acc.kp, ok["sealed"])["line"] == services.db.jrn_line() != ""
+    hello = services.reserve_accept_hello_body() or services._my_hello_fields()
+    assert services.db.jrn_line() not in str(hello), "линия базы названа до кода"
+
+
+def test_a_server_raised_from_a_copy_of_the_other_one_is_not_paired(services, rsv):
+    from awgbot.domain.services.reserve.pairing import PairSameLine
+    inv = Inviter()
+    _acceptor_at_code(services, inv)
+    data = {**inv.ok_body()["_data"], "line": services.db.jrn_line()}
+    with pytest.raises(PairSameLine):
+        services.reserve_accept_ok_in({"sealed": joinsas.seal(inv.kp, data)})
+    assert not services.reserve_paired() and "--set-peer" not in rsv.modes, "пара с общей линией базы записана"
+    services.reserve_accept_abort("same_line")
+    assert not services.reserve_invite().get("id"), "приглашение после отказа осталось"
+
+
+@pytest.mark.parametrize("line", ["", None, "0123456789abcdef"])
+def test_another_line_or_a_side_that_does_not_tell_it_pairs_as_before(services, rsv, line):
+    inv = Inviter()
+    _acceptor_at_code(services, inv)
+    data = dict(inv.ok_body()["_data"])
+    if line is not None:
+        data["line"] = line
+    services.reserve_accept_ok_in({"sealed": joinsas.seal(inv.kp, data)})
+    services.reserve_accept_commit()
+    assert services.reserve_paired()
+
+
+def test_the_same_line_refusal_tells_the_admin_what_to_do():
+    from awgbot.bot.texts.reserve import notices
+    assert notices.refused_by_inviter("same_line") != notices.refused_by_inviter("")
+
+
+def test_a_paired_server_with_the_same_line_is_reported_in_the_log_once(mv, caplog):
+    import logging
+    svc = mv.svc
+    with caplog.at_level(logging.ERROR):
+        rm.st_in(svc, jrn={"mine": {"line": "0123456789abcdef", "e": 0, "holder": "self"}})
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR], "чужая линия сочтена своей"
+        for _ in range(2):
+            rm.st_in(svc, jrn={"mine": {"line": svc.db.jrn_line(), "e": 0, "holder": "self"}})
+    assert len([r for r in caplog.records if r.levelno >= logging.ERROR]) == 1, "общая линия базы пары не названа раз в журнале"
