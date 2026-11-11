@@ -9,6 +9,8 @@ import os
 from datetime import datetime
 from typing import Awaitable, Callable, Iterable, Mapping, Optional
 
+from awgbot.common.log import RedactingFormatter, redact
+
 FRESH_INSTALL_MARKER = ".fresh-install"   # кладёт установщик агента (awg-bot.sh), снимает первый запуск
 
 LOG_FORMAT = "%(levelname)s %(name)s: %(message)s"
@@ -28,7 +30,7 @@ def exit_line(e: BaseException) -> Optional[str]:
         return f"[awg-bot] {e}"
     if any(c.__name__ == "TelegramNetworkError" and c.__module__.startswith("aiogram.") for c in type(e).__mro__):
         why = " ".join(str(e).split())[:300] or type(e).__name__
-        return f"[awg-bot] Telegram недоступен ({why}) — выхожу, systemd перезапустит"
+        return redact(f"[awg-bot] Telegram недоступен ({why}) — выхожу, systemd перезапустит")
     return None
 
 
@@ -53,7 +55,7 @@ async def shutdown_steps(steps: Iterable[tuple[str, Callable[[], Awaitable]]], *
     return failed
 
 
-class ZonedFormatter(logging.Formatter):
+class ZonedFormatter(RedactingFormatter):
     """Время записи — ISO-8601 в поясе бота со смещением:
     «2026-10-17T08:08:14.123+05:00 INFO awgbot.main: …» — тот же пояс, что в
     чате, и смещение написано."""
@@ -83,7 +85,7 @@ def log_formatter(env: Optional[Mapping[str, str]] = None, fd: int = 2) -> loggi
     """Под journald — без времени в строке: его ставит journald
     (`journalctl -o short-iso` — со смещением); вне — ISO со смещением."""
     if under_journald(env, fd):
-        return logging.Formatter(LOG_FORMAT)
+        return RedactingFormatter(LOG_FORMAT)
     return ZonedFormatter("%(asctime)s " + LOG_FORMAT)
 
 

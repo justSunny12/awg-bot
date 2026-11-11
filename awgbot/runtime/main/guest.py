@@ -33,6 +33,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
 from awgbot.common import config
+from awgbot.common.log import url_origin
 from awgbot.runtime import main as pkg          # подменяемое тестами — через пакет
 
 from .common import log, shutdown_steps
@@ -348,7 +349,7 @@ async def _watch(wh, bot, services, ctl) -> None:
     if not res:
         return
     if res.get("foreign"):
-        log.warning("гость: вебхук указывает не сюда (%s) — право отвечать не у меня", res.get("url"))
+        log.warning("гость: вебхук указывает не сюда (%s) — право отвечать не у меня", url_origin(res.get("url")))
         await asyncio.to_thread(services.guest_webhook_foreign)
         await ctl.send("webhook", {"foreign": True, "url": str(res.get("url") or "")[:200]})
         return
