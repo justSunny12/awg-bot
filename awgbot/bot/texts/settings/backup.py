@@ -116,9 +116,10 @@ BACKUP_PASSPHRASE_SET = "✅ Ключевая фраза задана — сле
 
 
 def backup_when_prompt(day: int, hour: int) -> str:
-    """Текущее расписание — в форме ввода «день час», моноширинным: касание
-    копирует, правят одно число."""
-    return (ui.head("✏️ День и час автобэкапа", meta=[f"сейчас <code>{int(day)} {int(hour)}</code>"])
+    """Текущее расписание читается как на экране, вводимые числа — моноширинным:
+    «<code>1</code>-е, <code>12</code>:00 (UTC+5)»; через пробел они и есть ввод «день час»."""
+    return (ui.head("✏️ День и час автобэкапа",
+                    meta=[f"сейчас <code>{int(day)}</code>-е, <code>{int(hour):02d}</code>:00{timeutil.tz_tail()}"])
             + f"\n\nПришли день месяца (1–28) и час по {timeutil.tz_label()} (0–23) через пробел, например "
               f"<code>5 3</code> — 5-е число, {timeutil.fmt_hour_ui(3)}")
 

@@ -25,12 +25,16 @@ from awgbot.util import timeutil
 
 G = 1024 ** 3
 _NOW = re.compile(r"сейчас <code>(.*?)</code>", re.S)
+_CODE = re.compile(r"<code>(.*?)</code>", re.S)
 
 
 def _typed(text: str) -> str:
-    m = _NOW.search(text)
-    assert m, text
-    return html.unescape(m.group(1))
+    """То, что человек введёт, скопировав показанное: моноширинные части строки «сейчас …» через пробел
+    (у срока и списка — одна часть, у расписания и бонуса — две: «день час», «10% 50»)."""
+    line = next((ln for ln in text.split("\n") if "сейчас " in ln), "")
+    parts = _CODE.findall(line.split("сейчас ", 1)[-1])
+    assert parts, text
+    return html.unescape(" ".join(parts))
 
 
 # ── дата и время ─────────────────────────────────────────────────────────────
@@ -169,3 +173,26 @@ def test_the_whole_subnet_list_fits_in_one_message():
     prompt = texts.gateway_lan_text(st)
     assert _typed(prompt).split() == nets and "[+" not in prompt
     assert len(prompt) <= TEXT_MAX
+
+
+# ── вид на экране: читается как показ, моноширинным — только вводимое ─────────
+
+def test_the_shown_value_reads_like_the_screen_and_only_the_typed_parts_are_monospace():
+    """Решение владельца: значение в приглашении читается как на экранах (с единицей, «:00», меткой пояса),
+    а моноширинными остаются только части, которые вводят, — касание копирует их, остальное — подпись."""
+    tz = timeutil.tz_tail()
+    head = lambda text: text.split("\n")[0]                                     # noqa: E731
+    assert head(texts.settings_prompt("quiet_hours.quiet_hours_start", 20)).endswith(f"сейчас <code>20</code>:00{tz}")
+    assert head(texts.settings_prompt("quiet_hours.quiet_hours_start", 7)).endswith(f"сейчас <code>07</code>:00{tz}")
+    assert head(texts.backup_when_prompt(1, 12)).endswith(f"сейчас <code>1</code>-е, <code>12</code>:00{tz}")
+    assert head(texts.bonus_prompt("100")).endswith("сейчас <code>100</code> ГБ")
+    assert head(texts.bonus_prompt("10%")).endswith("сейчас <code>10%</code> лимита")
+    assert head(texts.bonus_prompt("10% 50")).endswith("сейчас <code>10%</code> лимита, не более <code>50</code> ГБ")
+
+
+def test_the_period_bound_carries_the_zone_label_outside_the_typed_part():
+    c = _client()
+    line = profiles.period_end_prompt(c).split("\n")[0]
+    typed = _typed(line)
+    assert line.endswith(f"сейчас <code>{typed}</code>{timeutil.tz_tail(timeutil.parse_iso(c.period_end))}"), line
+    assert "UTC" not in typed

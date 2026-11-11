@@ -33,7 +33,7 @@ from tests.conftest import FakeCallback, FakeMessage, FakeState, restore_setting
 pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
 G = 1024 ** 3
-_NOW = re.compile(r"сейчас <code>(.*?)</code>", re.S)
+_CODE = re.compile(r"<code>(.*?)</code>", re.S)
 
 
 def _acb(bot):
@@ -50,9 +50,10 @@ def _shown_value(*msgs) -> str:
     сообщений, как его скопирует касание (без разметки)."""
     texts = [str(s[1]) for m in msgs for s in m.sent if s[1] and "сейчас" in str(s[1])]
     assert texts, [m.sent for m in msgs]
-    m = _NOW.search(texts[-1])
-    assert m, f"текущее значение не моноширинным: {texts[-1]}"
-    return html.unescape(m.group(1))
+    line = next((ln for ln in texts[-1].split("\n") if "сейчас " in ln), "")
+    parts = _CODE.findall(line.split("сейчас ", 1)[-1])
+    assert parts, f"текущее значение не моноширинным: {texts[-1]}"
+    return html.unescape(" ".join(parts))        # вводимые части через пробел: «1 12», «10% 50»
 
 
 @pytest.fixture()
@@ -176,7 +177,7 @@ async def test_number_setting_shown_comes_back_unchanged(services, fake_bot, con
 async def test_backup_schedule_shown_as_day_and_hour_comes_back_unchanged(services, fake_bot, conf):
     settings.set_value("app.scheduler.backup_day", 5)
     settings.set_value("app.scheduler.backup_hour", 3)
-    assert await _settings_roundtrip(services, fake_bot, "backup", "backup_when") == "5 3"
+    assert await _settings_roundtrip(services, fake_bot, "backup", "backup_when") == "5 03"     # «5-е, 03:00»: вводимые части
     assert (settings.get_int("app.scheduler.backup_day"), settings.get_int("app.scheduler.backup_hour")) == (5, 3)
 
 

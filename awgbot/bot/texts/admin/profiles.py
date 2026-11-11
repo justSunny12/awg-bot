@@ -261,7 +261,10 @@ def _period_typed(iso) -> str:
     отправка обратно не сдвигает срок (секунды хранения — тоже в строке).
     Битая отметка в базе — «?», а не падение экрана."""
     typed = timeutil.iso_dt_input(iso)
-    return f"<code>{typed}</code>" if typed else "?"
+    if not typed:
+        return "?"
+    # метка пояса — рядом, обычным текстом: в ввод она не идёт, а без неё время на экране неоднозначно
+    return f"<code>{typed}</code>{timeutil.tz_tail(timeutil.parse_iso(iso))}"
 
 
 def period_start_prompt(client) -> str:

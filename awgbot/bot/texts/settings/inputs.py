@@ -66,6 +66,16 @@ def _typed_number(v) -> str:
     return f"<code>{_e(str(v))}</code>"
 
 
+def typed_hour(hour, *, label: bool = True) -> str:
+    """Час в приглашении к вводу: «<code>20</code>:00 (UTC+5)» — читается как на экранах, а касание копирует
+    ровно то, что вводят (номер часа); label=False — без метки пояса (её несёт соседний текст)."""
+    try:
+        h = int(hour)
+    except (TypeError, ValueError):
+        return _e(str(hour))
+    return f"<code>{h:02d}</code>:00" + (timeutil.tz_tail() if label else "")
+
+
 def settings_prompt(key: str, current=None) -> str:
     """Диалог ввода: «✏️ <b>Частота опроса</b> · сейчас <code>3</code> мин» ⏎⏎ «Пришли
     число от 1 до 1440 мин»; текстовые — со своей подсказкой. Текущее значение —
@@ -82,20 +92,35 @@ def settings_prompt(key: str, current=None) -> str:
         return ui.head(f"{icon} {_e(label)}", meta=[f"сейчас {shown}" if shown else ""]) + f"\n\n{_e(hint)}"
     lo, hi, label, unit = _bounds(key)
     if unit == HOUR:
-        # ввод — номер часа, не «20:00»: показ часов (hour_value) его не прошёл бы
-        return (ui.head(f"✏️ {_e(label)}", meta=[f"сейчас {_typed_number(current)}" if current is not None else ""])
+        # ввод — номер часа, не «20:00»: моноширинным — только он, «:00» и метка пояса — обычным текстом рядом
+        return (ui.head(f"✏️ {_e(label)}", meta=[f"сейчас {typed_hour(current)}" if current is not None else ""])
                 + f"\n\nПришли час от {lo} до {hi} по {timeutil.tz_label()}")
     u = unit_suffix(unit)
     return (ui.head(f"✏️ {_e(label)}", meta=[f"сейчас {_typed_number(current)}{u}" if current is not None else ""])
             + f"\n\nПришли число от {lo} до {hi}{u}")
 
 
+def _bonus_typed(typed) -> str:
+    """Текущий бонус словами экрана, вводимые части — моноширинным: «<code>100</code> ГБ»,
+    «<code>10%</code> лимита», «<code>10%</code> лимита, не более <code>50</code> ГБ»; нет бонуса — «выкл».
+    Моноширинные части через пробел — ровно то, что принимает ввод."""
+    parts = str(typed if typed is not None else "").split()
+    if not parts or parts == ["0"]:
+        return "выкл"
+    if len(parts) == 1 and not parts[0].endswith("%"):
+        return f"<code>{_e(parts[0])}</code> ГБ"
+    if len(parts) == 1:
+        return f"<code>{_e(parts[0])}</code> лимита"
+    if len(parts) == 2 and parts[0].endswith("%"):
+        return f"<code>{_e(parts[0])}</code> лимита, не более <code>{_e(parts[1])}</code> ГБ"
+    return f"<code>{_e(' '.join(parts))}</code>"          # вид, которого здесь не ждали, — как записан
+
+
 def bonus_prompt(typed: str) -> str:
     """Приглашение к вводу бонуса при исчерпании: три формата и выключение.
     typed — текущее значение в форме ввода («50», «10%», «10% 50»), моноширинным;
     «0» (бонуса нет) — словом «выкл»."""
-    cur = "выкл" if str(typed).strip() in ("", "0") else f"<code>{_e(str(typed))}</code>"
-    return (ui.head("✏️ Бонус при исчерпании", meta=[f"сейчас {cur}"]) + "\n\n"
+    return (ui.head("✏️ Бонус при исчерпании", meta=[f"сейчас {_bonus_typed(typed)}"]) + "\n\n"
             "Сколько добавить профилю разово, когда он упёрся в месячный лимит:\n"
             "• <code>50</code> — 50 ГБ\n"
             "• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита\n"

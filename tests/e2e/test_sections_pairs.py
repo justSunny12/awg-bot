@@ -149,7 +149,7 @@ async def test_backup_day_and_hour_in_one_input(main_env, fake_bot, store):
     assert sections.resolve(env.br, when) == ("backup", "edit", "backup_when", "")
     st = FakeState()
     cb, nav = await _press(env, fake_bot, when, st)
-    assert _last_edit(nav)[0] == ("✏️ <b>День и час автобэкапа</b> · сейчас <code>1 12</code>\n\n"
+    assert _last_edit(nav)[0] == ("✏️ <b>День и час автобэкапа</b> · сейчас <code>1</code>-е, <code>12</code>:00 (UTC+5)\n\n"
                                   "Пришли день месяца (1–28) и час по UTC+5 (0–23) через пробел, например "
                                   "<code>5 3</code> — 5-е число, 03:00 (UTC+5)")
     bad = await _type(env, fake_bot, "31 12", st)

@@ -9,6 +9,10 @@
 свой); метка не у времени и не у имени пояса («до 12.10 (UTC+5)») — ошибка.
 Не проверяются: <code> и <pre> (адреса, команды, примеры ввода), <blockquote>
 без expandable (текст релиза), кнопки (метку несёт текст того же сообщения).
+Исключение из исключения — текущее значение в приглашении к вводу: вводимая
+часть моноширинная, а метка стоит сразу за ней обычным текстом
+(«<code>15.09.2026 12:00</code> (UTC+5)», «<code>20</code>:00 (UTC+5)») — такой
+<code> читается как видимый текст, и время в нём проверяется как обычное.
 Исключения — строками по id снимка: текст, который пишет сам админ."""
 from __future__ import annotations
 
@@ -17,6 +21,8 @@ import re
 _TIME = re.compile(r"(?<![\d:.])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])")
 _LABEL = re.compile(r" \((UTC(?:[+-]\d{1,2}(?::\d{2})?)?)\)")
 _SKIP = re.compile(r"<code>.*?</code>|<pre>.*?</pre>|<blockquote>.*?</blockquote>", re.S)
+# вводимая часть значения с меткой пояса сразу за ней (через «:ММ» или без): не пример ввода, а показанное время
+_TYPED = re.compile(r"<code>([^<]*)</code>(?=(?::\d{2})? \(UTC)")
 _TAG = re.compile(r"<[^>]+>")
 _LINK = re.compile(r"^\s*(?:–|-|→)\s*(?:\d{1,2}-е,\s*)?$")          # связка к следующему времени группы
 _ZONE_NAME = re.compile(r"(?:[A-Za-z_]+/[A-Za-z_+-]+|UTC[+-]?[\d:]*)$")   # «Asia/Yekaterinburg (UTC+5)»
@@ -27,7 +33,7 @@ TAG_MARK = "\x01"
 def problems_in(text: str, expected: set[str]) -> list[str]:
     """Нарушения в тексте: строка и что с ней не так."""
     out = []
-    for raw in _SKIP.sub(" ", text or "").splitlines():
+    for raw in _SKIP.sub(" ", _TYPED.sub(r"\1", text or "")).splitlines():
         line = _TAG.sub(TAG_MARK, raw)                    # тег между временем и меткой — метка снаружи ссылки
         shown = line.replace(TAG_MARK, "").strip()
         labels = list(_LABEL.finditer(line))
