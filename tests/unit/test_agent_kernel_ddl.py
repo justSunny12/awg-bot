@@ -68,7 +68,7 @@ def test_the_tables_have_the_columns_of_the_design(con):
     assert _columns(con, "identities") == ["id", "participant_id", "provider", "subject", "label", "handle",
                                            "seen_at", "created_at"]
     assert _columns(con, "api_keys") == ["id", "sha256", "created_at", "last_used_at", "revoked_at"]
-    assert _columns(con, "claims") == ["code_sha256", "purpose", "target_id", "expires_at", "created_by",
+    assert _columns(con, "claims") == ["code_sha256", "purpose", "target_id", "mode", "expires_at", "created_by",
                                        "created_at"]
     assert _columns(con, "action_log") == ["id", "at", "actor", "op", "target", "outcome", "req"]
     assert _columns(con, "kernel_idem") == ["scope", "key", "print", "state", "boot", "outcome", "at", "expires"]

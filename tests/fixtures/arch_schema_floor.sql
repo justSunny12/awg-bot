@@ -31,7 +31,7 @@ CREATE INDEX idx_tm_dev_month ON traffic_monthly(device_id, month);
 CREATE INDEX kernel_idem_expires ON kernel_idem(expires);
 CREATE TABLE action_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, op TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL, req TEXT NOT NULL DEFAULT '');
 CREATE TABLE api_keys (id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT);
-CREATE TABLE claims (code_sha256 TEXT PRIMARY KEY, purpose TEXT NOT NULL CHECK (purpose IN ('profile', 'holder', 'admin')), target_id INTEGER, expires_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE claims (code_sha256 TEXT PRIMARY KEY, purpose TEXT NOT NULL CHECK (purpose IN ('profile', 'holder', 'admin')), target_id INTEGER, mode TEXT NOT NULL DEFAULT '' CHECK (mode IN ('', 'first', 'add', 'replace')), expires_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE client_block_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, block_reason INTEGER NOT NULL, archived_at TEXT NOT NULL, close_reason TEXT);
 CREATE TABLE client_grace (client_id INTEGER PRIMARY KEY, grace_used INTEGER NOT NULL DEFAULT 0, grace_pending_cut INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE);
 CREATE TABLE client_grace_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, grace_used INTEGER NOT NULL DEFAULT 0, grace_pending_cut INTEGER NOT NULL DEFAULT 0, archived_at TEXT NOT NULL, close_reason TEXT);

@@ -1,0 +1,45 @@
+"""clock.py — часы модуля агента: момент в поясе хранения.
+
+Модуль время сам не берёт — часы ему отдаёт сборка (как журналу действий и
+исходам действий ядра): в тестах модуля они стоят, в прежнем процессе идут
+поверх его же помощников времени, чтобы у обеих половин перехода был один
+«сейчас». Пояс хранения постоянный, UTC+3: моменты в базе сравниваются
+строками, и смена пояса показа не должна их сдвигать.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Final
+
+from awgbot.proto.types import Moment
+
+STORE_TZ: Final = timezone(timedelta(hours=3))
+
+
+def _now() -> datetime:
+    return datetime.now(STORE_TZ)
+
+
+@dataclass(frozen=True)
+class Clock:
+    """`now` — текущий момент (с поясом; хранится в поясе хранения)."""
+
+    now: Callable[[], datetime] = _now
+
+    def moment(self, at: datetime | None = None) -> Moment:
+        """Момент строкой хранения: ISO 8601 до секунд со смещением пояса хранения."""
+        value = self.now() if at is None else at
+        return Moment(value.astimezone(STORE_TZ).isoformat(timespec="seconds"))
+
+    def after(self, seconds: int) -> Moment:
+        """Момент через `seconds` секунд от «сейчас» — срок кода."""
+        return self.moment(self.now() + timedelta(seconds=seconds))
+
+    def passed(self, moment: str) -> bool:
+        """Момент хранения уже наступил. Не разбирается — считается наступившим:
+        срок, который нельзя прочитать, не продлевает жизнь тому, что он ограничивал."""
+        try:
+            return datetime.fromisoformat(moment) <= self.now()
+        except ValueError:
+            return True

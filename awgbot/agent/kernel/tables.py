@@ -65,6 +65,8 @@ CREATE TABLE claims (                            -- коды: приглашен
     code_sha256    TEXT PRIMARY KEY,
     purpose        TEXT NOT NULL CHECK (purpose IN ('profile', 'holder', 'admin')),
     target_id      INTEGER,                      -- профиль | устройство | NULL
+    mode           TEXT NOT NULL DEFAULT '' CHECK (mode IN ('', 'first', 'add', 'replace')),
+                                                 -- вид кода администратора; у кодов с целью пусто
     expires_at     TEXT,                         -- NULL — до использования (приглашения)
     created_by     TEXT NOT NULL,                -- актор
     created_at     TEXT NOT NULL
