@@ -52,9 +52,9 @@ set — одним `nft -j list set`.
 from __future__ import annotations
 
 from .common import log, TABLE_FAMILY, TABLE_NAME, TABLE, RULES_DIR, RULES_FILE, MAIN_CONF, UFW_CONF, ROLLBACK_SECONDS, SET_ALLOW4, SET_ALLOW6, SET_TUNNEL_NETS, SET_TUNNEL_ADMIN, SET_LINK_PEERS, SET_TG_POOL, SET_TG_SEEN, SET_TG_OUT, TG_OUT4, DEFAULT_TG_POOL, PRIVATE4, GuardError, GuardSpec, enabled
-from awgbot.core.fw.host.parts import noverlap
+from awgbot.common.nets import classify, noverlap
 from .allow import HOST_MARK, file_hosts, resolve_entries, ssh_allow
-from .collect import _resolve_cache, _RESOLVE_TTL, _RESOLVE_TIMEOUT, _getaddrinfo_timed, classify, _resolve, resolve_allow, _ports_from_conf, listen_ports, tunnel_nets, build_spec, _peer_link_ifs, _tunnel_ifs, wan_ifaces, link_ifaces, link_peer_addrs, link_channel_port, _nat_exclude_ifs, _is_v4, quarantine_ifaces, guest_zone, tg_pool
+from .collect import _resolve_cache, _RESOLVE_TTL, _RESOLVE_TIMEOUT, _getaddrinfo_timed, _resolve, resolve_allow, _ports_from_conf, listen_ports, tunnel_nets, build_spec, _peer_link_ifs, _tunnel_ifs, wan_ifaces, link_ifaces, link_peer_addrs, link_channel_port, _nat_exclude_ifs, _is_v4, quarantine_ifaces, guest_zone, tg_pool
 from .tocore import to_host
 from .render import render
 from .apply import read_file, accepting_trial, apply, reconcile, remove, try_apply, try_end, try_left, accepted, nat_covers, table_present, live_set, live_set_counters, relay_packets, ufw_active, firewalld_active, status

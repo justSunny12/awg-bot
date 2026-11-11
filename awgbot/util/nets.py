@@ -15,7 +15,7 @@ from __future__ import annotations
 import socket
 from concurrent import futures
 
-from awgbot.common.nets import is_ip, is_ipv4, normalize, overlap, parse  # noqa: F401
+from awgbot.common.nets import classify, is_ip, is_ipv4, normalize, noverlap, overlap, parse  # noqa: F401
 
 # Разрешение имён с потолком ожидания: у getaddrinfo своего таймаута нет, а
 # socket.setdefaulttimeout его не ограничивает и меняет умолчание всему

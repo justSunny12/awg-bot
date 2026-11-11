@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Any, Final, Sequence
+from typing import Final, Sequence
 
+from awgbot.common.nets import noverlap
 from awgbot.core.fw.model import HostSpec
 
 FAMILY: Final = "inet"
@@ -109,36 +110,6 @@ def check(spec: HostSpec) -> None:
 def ifs(names: Sequence[str]) -> str:
     """Список имён интерфейсов литералом набора: { "awg0", "awglink" }."""
     return "{ " + ", ".join(f'"{n}"' for n in names) + " }"
-
-
-def noverlap(elems: Sequence[str]) -> list[str]:
-    """Элементы набора `flags interval` без пересечений: nft отвергает всю
-    таблицу на «conflicting intervals» (подсеть и адрес в ней, имя DynDNS в
-    подсеть списка, анонс Telegram шире выученной сети) — таблица застывала
-    прежней, а сверка падала каждый такт. Пересечения схлопываются; без них —
-    как есть, порядок не трогаем (текст таблицы = её состояние)."""
-    items = list(elems)
-    nets: list[Any]
-    try:
-        nets = [ipaddress.ip_network(str(e), strict=False) for e in items]
-    except ValueError:
-        return items                                   # не адреса — не наш случай
-    overlap = False
-    for fam in (4, 6):
-        end = None
-        for n in sorted((n for n in nets if n.version == fam), key=lambda n: (n.network_address, -n.prefixlen)):
-            if end is not None and n.network_address <= end:
-                overlap = True
-                break
-            end = n.broadcast_address
-        if overlap:
-            break
-    if not overlap:
-        return items
-    out: list[str] = []
-    for fam in (4, 6):
-        out += [str(n) for n in ipaddress.collapse_addresses(n for n in nets if n.version == fam)]
-    return out
 
 
 def set_block(name: str, typ: str, elems: Sequence[str], interval: bool) -> str:

@@ -1,25 +1,20 @@
 """collect.py — часть пакета nftguard (см. __init__)."""
 from __future__ import annotations
 
-import concurrent.futures as futures
 import ipaddress
 import re
-import socket
-import time
 from pathlib import Path
+from awgbot.agent.firewall.spec import resolve as _spec_resolve
 from awgbot.common import config, settings
 from awgbot.infra import nftguard as pkg       # имена пакета — через него: их подменяют тесты
 
 
 # ── разбор вайтлиста: IP, CIDR, имя (DynDNS) ─────────────────────────────────
-_resolve_cache: dict[str, tuple[float, list[str]]] = {}
-_RESOLVE_TTL = 15 * 60
-# У getaddrinfo своего таймаута нет: при молчащем резолвере вызов уходит в
-# системный (обычно 5 с на каждый nameserver в resolv.conf), а зовут его и тик
-# агента, и отрисовка раздела SSH — экран с кнопками просто замирал. Ждём
-# ограниченно в отдельном потоке: не ответил вовремя — это ровно тот случай,
-# на который рассчитан возврат прошлого значения, «DNS молчит».
-_RESOLVE_TIMEOUT = 3.0
+# Кэш, срок и потолок ожидания — у резолва модуля агента: кэш один на процесс,
+# прежний путь и модуль видят одни ответы.
+_resolve_cache = _spec_resolve.CACHE
+_RESOLVE_TTL = _spec_resolve.TTL
+_RESOLVE_TIMEOUT = _spec_resolve.TIMEOUT
 
 
 def _getaddrinfo_timed(host: str):
@@ -28,38 +23,10 @@ def _getaddrinfo_timed(host: str):
     return getaddrinfo_timed(host, timeout=pkg._RESOLVE_TIMEOUT)
 
 
-def classify(entry: str) -> tuple[str, str]:
-    """('4'|'6'|'host', нормализованное значение). Некорректное → ValueError."""
-    e = str(entry).strip()
-    if not e:
-        raise ValueError("пустая запись")
-    if "%" in e:
-        # зона IPv6 (fe80::1%eth0): в ней допустимы любые знаки, и запись ушла бы в текст таблицы как есть
-        raise ValueError("адрес с зоной (%) не принимается")
-    try:
-        net = ipaddress.ip_network(e, strict=False)
-        return ("4" if net.version == 4 else "6"), str(net)
-    except ValueError:
-        pass
-    if re.fullmatch(r"[A-Za-z0-9.-]{1,253}", e) and "." in e and not e[0].isdigit():
-        return "host", e.lower()
-    raise ValueError(f"не IP, не CIDR и не имя хоста: {e!r}")
-
-
 def _resolve(host: str) -> list[str]:
-    now = time.monotonic()
-    hit = pkg._resolve_cache.get(host)
-    if hit and hit[0] > now:
-        return hit[1]
-    try:
-        infos = pkg._getaddrinfo_timed(host)
-        ips = sorted({i[4][0].split("%")[0] for i in infos})
-    except (socket.gaierror, OSError, futures.TimeoutError):
-        # DNS не ответил: держим прошлое значение, а не роняем вайтлист —
-        # иначе моргнувший резолвер запер бы админа снаружи
-        return hit[1] if hit else []
-    pkg._resolve_cache[host] = (now + pkg._RESOLVE_TTL, ips)
-    return ips
+    """Адреса имени с кэшем процесса (`agent/firewall/spec/resolve`); спрашивает
+    прежний `_getaddrinfo_timed` — его подменяют тесты."""
+    return _spec_resolve.resolve(host, via=pkg._getaddrinfo_timed)
 
 
 def resolve_allow(entries) -> tuple[list[str], list[str], list[str]]:
