@@ -148,6 +148,7 @@ class ReserveOutboundMixin:
         (`take_home`); факт «пользователи у резерва» мимо меня (переезд по взглядам, пока я
         лежал) — живой `in = serving` у резерва → away."""
         peer = self.reserve_peer_state()
+        self.reserve_move_notified_settle(out)                # сброс «переподключи VPN», отложенный возвратом
         if out.get("await_merge"):
             return self._tick_await_merge(out)
         if self.reserve_poll() == "away" and self._webhook_stuck(out, time.monotonic()):

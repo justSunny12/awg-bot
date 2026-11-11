@@ -1,0 +1,51 @@
+"""
+manual.py — часть пакета quorum (см. __init__): решение кандидата, которое не
+исполняется из-за DNS-записи второй стороны «вручную».
+
+Большинство сказало «нет» о сервере, а открыть зону без его ключа (по точкам или
+по коду) нечем: запись меняет процесс открытия, а конверта DNS в пакете нет.
+Решение снимается (`blocked`, `qrel`), как при любом другом предусловии, а
+администратору этого сервера — одно уведомление на эпизод: что сервер не
+отвечает большинству, что перевести его пользователей сюда нельзя и почему, что
+можно сделать. Эпизод кончается фактом «снова видят» (кто-то из голосующих
+видит, большинства «нет» нет) — без нового уведомления; отметка — в `rsv_view`,
+перезапуск эпизод не повторяет.
+"""
+from __future__ import annotations
+
+from awgbot.common import config
+from awgbot.util.quorum import members as qm
+from awgbot.util.quorum.candidate import Candidate
+
+from ...gateway_link.common import log
+from ...types import Notification
+
+
+class ReserveQuorumManualMixin:
+
+    def _quorum_take_blocked(self, c: Candidate, why: str) -> list[tuple]:
+        """«Забираю» не прошло предусловия открытия: строка журнала, а при записи «вручную» —
+        уведомление администратору (один раз на эпизод)."""
+        log.warning("кворум: «нет» о «%s» большинством, но открытие не идёт: %s", self.reserve_peer_name(), why)
+        if why != self.reserve_dns_manual_why():
+            return []
+        view = self.rsv_get("rsv_view")
+        if (view.get("quo_manual") or {}).get("told"):
+            return []
+        since = self._quorum_no_since(c)
+        self.rsv_update("rsv_view", quo_manual={"told": True, "since": since})
+        from awgbot.domain.notices import reserve_quorum as rq
+        text = rq.quorum_manual_dns(self.reserve_peer_name(), str(config.SERVER_NAME or ""), since,
+                                    len(c.no_nodes()), c.v)
+        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, force_sound=True)])]
+
+    def _quorum_manual_settle(self, c: Candidate) -> None:
+        """Отбой эпизода: сервер снова видят — отметка прочь, молча."""
+        if not (self.rsv_get("rsv_view").get("quo_manual") or {}).get("told"):
+            return
+        if c.see_nodes() and not qm.majority(len(c.no_nodes()), c.v):
+            self.rsv_update("rsv_view", quo_manual=None)
+            log.info("кворум: «%s» снова видят — эпизод «запись вручную» закрыт", self.reserve_peer_name())
+
+
+__all__ = ["ReserveQuorumManualMixin"]

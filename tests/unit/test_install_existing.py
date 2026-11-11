@@ -614,7 +614,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
         'INSTALL_DIR=/x; DATA_DIR=/x; ENV_FILE=/x/env\n'
         "log() { echo \"LOG $*\"; }\n"
         "die() { echo \"DIE $*\"; exit 1; }\n"
-        "require_root() { :; }; require_installed() { :; }; update_lock() { :; }\n"
+        "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }\n"
         'locate_tgz() { echo "$2"; }\n'
         # распаковка и проверка версии поставки идут ДО вопросов об удалении
         # данных (отказ «откат невозможен» — раньше вопросов): поставка подставная

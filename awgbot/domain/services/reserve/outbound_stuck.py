@@ -89,4 +89,25 @@ class ReserveStuckMixin:
         log.warning("резерв: пользователи возвращены без данных с «%s» — %s, когда он выйдет на связь%s", name,
                     "его изменения перенесутся" if journal else "изменения из его реплики применятся",
                     "; конфликтующие записи будут отброшены" if journal else "")
-        return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_home(name, journal))])]
+        fix = self._forced_record_fix(out)
+        return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_home(name, journal, fix))])]
+
+    def _forced_record_fix(self, out: dict) -> dict:
+        """«Вернуть без резерва» при записи «вручную»: запись меняет человек, а «запись на этом
+        сервере» — только по факту последней проверки (надзор вебхука в отъезде читает её у
+        авторитетного сервера), сделанной после переезда; указывает не сюда или такой проверки
+        нет — просьба сменить её тем же сообщением ({name, own, current}). Автоматическая запись
+        (рычаг сменил её через API, отказ — своим уведомлением) и записи нет — пусто."""
+        record = self.reserve_dns_name()
+        if not record or self.reserve_dns_automatic():
+            return {}
+        d = self.rsv_get("rsv_dns")
+        own = self.reserve_own_ip()
+        cur = str(d.get("current") or "")
+        try:
+            fresh = timeutil.parse_iso(str(d.get("checked_at") or "")) >= timeutil.parse_iso(str(out.get("since") or ""))
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh and own and list(d.get("addrs") or [cur]) == [own]:
+            return {}
+        return {"name": record, "own": own, "current": cur if fresh and cur != own else ""}

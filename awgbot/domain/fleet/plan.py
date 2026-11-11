@@ -225,6 +225,8 @@ class FleetPlanMixin:
         plan["server_settled"] = self.fleet_server_settled()
         from . import order as _order
         plan["wait"] = str(_order._WAIT_NOTED.get(str(run.get("id") or ""), "") or "")   # почему ход стоит
+        # после перезапуска сервера ход ждёт переподключения шлюзов — кого и до какого момента
+        plan["expect"] = self.fleet_expect_view(run, self.fleet_gateways()) if run.get("state") == "running" else {}
         return plan
 
     def fleet_progress(self):

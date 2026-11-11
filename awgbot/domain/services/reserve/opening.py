@@ -49,8 +49,12 @@ class ReserveOpeningMixin:
         if need_box and pkg_in.get("has_dns") is False:
             # запись меняет процесс открытия на резерве — без конверта DNS (провайдер «вручную») ему нечем;
             # карточка ставит строку под «автоматический аварийный переезд невозможен: …», уведомление — хвост
-            return f"DNS-запись у «{self.reserve_peer_name()}» настраивается вручную"
+            return self.reserve_dns_manual_why()
         return ""
+
+    def reserve_dns_manual_why(self) -> str:
+        """Причина отказа открытия без ключа основы, когда DNS-запись у неё «вручную»."""
+        return f"DNS-запись у «{self.reserve_peer_name()}» настраивается вручную"
 
     def reserve_auto_block(self) -> str:
         """Пусто — автоматический переезд (по кворуму) возможен; иначе причина (строка карточки)."""

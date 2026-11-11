@@ -474,7 +474,7 @@ class ReserveReturnMixin:
                              merge_report=dict(out.get("merge_report") or {}), go_sent=False, await_merge=False,
                              merged_fp="", merge_error="", merge_blocked="")
         self.db.set_state(MERGED_KEY, "")                   # отметка слитого эпизода — до следующего возврата
-        self.db.set_state("move_notified", "")              # «переподключи VPN» — заново на следующий переезд
+        self.reserve_move_notified_reset()                    # «переподключи VPN» — заново на следующий переезд
         tr = self._reserve_traffic_view().get("out") or ""
         notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.returned_home(name, dict(out.get("merge_report") or {}), tr))]
         notes += self.reserve_tail_notes()                    # Т-Ж4/Т-Ж5 — мой хвост после аварии, сразу за Т-РУ5б

@@ -217,6 +217,11 @@ def _not_ready(s: dict) -> str:
     return "здесь выключено «Готов быть резервом»" if s.get("me") else f"у «{s.get('name') or 'резерв'}» выключено «Готов быть резервом»"
 
 
+def _ver_at(s: dict) -> str:
+    """Версия стороны словами причины: своя — «здесь vX», вторая — «у «Имя» vX»."""
+    return f"здесь v{s.get('version')}" if s.get("me") else f"у «{s.get('name') or 'резерв'}» v{s.get('version')}"
+
+
 def direction_ready(src: dict, dst: dict, *, pkg_fresh: bool = True) -> tuple[bool, str]:
     """Готово ли направление «пользователи src → на dst». (True, "") или (False, причина
     для строки карточки)."""
@@ -241,8 +246,9 @@ def direction_ready(src: dict, dst: dict, *, pkg_fresh: bool = True) -> tuple[bo
     if not src.get("gw"):
         return False, "нужен хотя бы один шлюз с агентом новой линии"
     if vd[:3] < vs[:3]:
-        return False, (f"у «{dst.get('name') or 'резерв'}» v{dst.get('version')}, здесь v{src.get('version')} — "
-                       "нужен резерв не младше")
+        # «здесь» — только о своей стороне (`me`): причина направления к себе (src — вторая сторона)
+        # иначе называла бы «здесь» чужую версию
+        return False, f"{_ver_at(dst)}, {_ver_at(src)} — нужен резерв не младше"
     if side_line(src) != side_line(dst):
         return False, "у серверов разные линии совместимости"
     if src.get("gen") and dst.get("gen") and src["gen"] != dst["gen"]:

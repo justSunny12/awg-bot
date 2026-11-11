@@ -2,9 +2,9 @@
 outbound_health.py — часть пакета reserve (см. __init__): «мои пользователи» —
 away: здоровье основы и возврат сам (вынесено из outbound). Здорова ≥ HEALTHY_S
 (свой AWG, линк пары, шлюз, Telegram достижим с этого сервера; под кворумом —
-счёт Q2) → по рычагу «сразу» возврат сам (не чаще min_interval_minutes; после
-повторной той же ошибки слияния — `merge_blocked`), «по кнопке» — Т-РУ6 через
-гость. Сорванное «забираю» кворума (`_share_remainder`) и
+счёт Q2) → по рычагу «сразу» возврат сам (не чаще min_interval_minutes — пока
+интервал держит, кнопка возврата есть, как «по кнопке»; после повторной той же
+ошибки слияния — `merge_blocked`), «по кнопке» — Т-РУ6 через гость. Сорванное «забираю» кворума (`_share_remainder`) и
 остаток вебхука у живого резерва без моих — домой с прежними отметками home.
 """
 from __future__ import annotations
@@ -37,6 +37,22 @@ class ReserveOutHealthMixin:
         if self.reserve_has_gateway() and hasattr(self, "gwlink_session"):
             gw_ok = any(bool(self.gwlink_session(g.id)) for g in self.db.gateways())
         return bool(awg_ok and pair_ok and gw_ok and self._tg_reachable())
+
+    def reserve_return_hold_until(self, out: dict | None = None) -> str:
+        """Автоматический возврат не раньше `min_interval_minutes` от последнего переключения:
+        пока интервал держит — момент, когда он выйдет (ISO); не держит — пусто."""
+        out = self._out() if out is None else out
+        last = str(out.get("last_switch") or "")
+        if not last:
+            return ""
+        gap = settings.get_int("reserve.min_interval_minutes", 30) * 60
+        try:
+            at = timeutil.parse_iso(last)
+        except ValueError:
+            return ""
+        if timeutil.elapsed(at) >= gap:
+            return ""
+        return timeutil.to_iso(timeutil.shift(at, gap))
 
     def _quorum_adopted_hosting_seen(self) -> None:
         """Резерв после принятия эпохи несёт (нёс) моих пользователей — отметка в записи принятия:
@@ -125,10 +141,13 @@ class ReserveOutHealthMixin:
                 return []
             if self.reserve_return_mode() == "immediate" \
                     and not self.reserve_return_check():
-                last = str(out.get("last_switch") or "")
-                gap = settings.get_int("reserve.min_interval_minutes", 30) * 60
-                if not last or timeutil.elapsed(timeutil.parse_iso(last)) >= gap:
+                if not self.reserve_return_hold_until(out):
                     return self.reserve_return_start("auto")
+                # возврат держит только интервал между переключениями: сам он начнётся, когда интервал
+                # выйдет, а до того человек вернёт кнопкой — у основы и у гостя (как «по кнопке»)
+                if not out.get("can_return"):
+                    self.rsv_update("rsv_out", can_return=True)
+                    return [("live",)]
             elif not out.get("can_return"):
                 self.rsv_update("rsv_out", can_return=True)
                 return [("live",)]

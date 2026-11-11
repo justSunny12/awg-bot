@@ -198,6 +198,7 @@ class ReserveQuorumCandidateMixin:
             self.__dict__.pop("_quo_exec", None)
             return took
         self._quorum_candidate_feed(c, now)
+        self._quorum_manual_settle(c)
         if c.v < 2:
             # голосующий один (я): автоматического взятия, опроса и ничьей нет — только окно кода
             # по своему «не вижу» (Р4); исполнение прежнего состава снимается
@@ -333,7 +334,7 @@ class ReserveQuorumCandidateMixin:
     def _quorum_take(self, c: Candidate, now: float) -> list[tuple]:
         why = self.reserve_auto_block()
         if why:
-            log.warning("кворум: «нет» о «%s» большинством, но открытие не идёт: %s", self.reserve_peer_name(), why)
+            told = self._quorum_take_blocked(c, why)      # строка журнала; запись «вручную» — администратору (manual)
             self.rsv_update("rsv_view", auto_block=why)
             if c.own == "uns" and not self.reserve_open_block():
                 # мешают только паузы автоматического переезда (демпфер после срыва, интервал между
@@ -345,7 +346,7 @@ class ReserveQuorumCandidateMixin:
                     return self.reserve_code_window_set(True, since=since, n=len(c.no_nodes()), v=c.v, t=qm.threshold(c.v))
                 return []
             c.blocked()
-            return self._quorum_rel(c)
+            return told + self._quorum_rel(c)
         if self.rsv_get("rsv_view").get("auto_block"):
             self.rsv_update("rsv_view", auto_block="")
         e = self._quorum_known_e(c)
