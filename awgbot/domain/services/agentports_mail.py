@@ -6,8 +6,7 @@ agentports_mail.py — модуль почты агента над прежни�
 каждом вызове, поэтому подмены `infra.mail.*` и `infra.email_resume.*` в
 тестах доходят и до модуля агента. Серверы ящика и прочие настройки почты —
 в `conf/email.yaml` и `conf/notifications.yaml`, их читает и пишет порт
-настроек. Снятие приостановки кодом из письма — прежний слой подписок, пока
-модуль подписок не собран в агенте.
+настроек. Снятие приостановки кодом из письма — модуль подписок агента.
 
 Почта есть у обеих ролей. У сервера модуль собирается в агенте
 (`Services.agent.mail`), у шлюза агента нет — модуль почты собирается один над
@@ -123,8 +122,9 @@ class Letters:
 
 
 class Resumer:
-    """Снятие приостановки кодом из письма — прежним слоем подписок. Уведомления
-    о снятых приостановках копятся здесь, их забирает переходник такта (`drain`)."""
+    """Снятие приостановки кодом из письма — модулем подписок агента. Уведомления
+    о снятых приостановках (прежними текстами) копятся здесь, их забирает
+    переходник такта (`drain`)."""
 
     def __init__(self, services) -> None:
         self._s = services
@@ -132,18 +132,16 @@ class Resumer:
         self._lock = threading.Lock()
 
     def code_live(self) -> bool:
-        return bool(self._s.db.any_active_resume_code())
+        return bool(self._s.db.any_active_resume_code())     # то же условие, что у `subscription.code_live`
 
     def resume_by_code(self, code: str) -> Resumed | None:
-        profile = self._s.db.find_client_by_resume_code((code or "").strip())
-        ok, notes = self._s.resume_by_email_code(code)
-        if not ok or profile is None:
+        from awgbot.domain.services.subscription.notes import notes
+        got = self._s.agent.subscription.resume_by_code((code or "").strip())
+        if got is None:
             return None
         with self._lock:
-            self._notes.extend(notes)
-        # прежний слой числа дней и нового конца не отдаёт (они — в тексте его
-        # уведомления); модулю почты важно только, что приостановка снята
-        return Resumed(profile=int(profile), days=0, end=None, tell=[])
+            self._notes.extend(notes(self._s, got.tell))
+        return got
 
     def drain(self) -> list:
         with self._lock:

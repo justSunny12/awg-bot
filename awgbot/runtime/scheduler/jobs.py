@@ -105,30 +105,16 @@ def core_jobs(services, bot, db) -> dict:
 
     # ── опрос IMAP: аварийный email-выход из приостановки ────────────────────
     async def job_email_resume():
-        from awgbot.infra import email_resume
-
-        def on_code(code: str) -> bool:
-            # синхронно (мы уже в to_thread): найти пользователя по коду, снять паузу
-            ok, notes = services.resume_by_email_code(code)
-            if ok:
-                # уведомления шлём из loop — соберём и вернём через замыкание
-                _pending_notes.extend(notes)
-            return ok
-
-        _pending_notes: list = []
+        """Письма с кодом выхода из приостановки: читает ящик и снимает приостановку модуль почты
+        с модулем подписок; здесь — только рассылка уведомлений о снятых."""
         if await asyncio.to_thread(pkg.following, services):
             return                                   # ящик читает держатель: двоим один код не разделить
         try:
             if not await asyncio.to_thread(services.email_resume_enabled):
                 return
-            # Пока ни у кого нет активной паузы с кодом — читать письма незачем:
-            # TLS + LOGIN + семь папок каждую минуту ради пустоты.
-            if not await asyncio.to_thread(services.db.any_active_resume_code):
-                return
-            acc = await asyncio.to_thread(services.email_account)
-            await asyncio.to_thread(email_resume.poll_once, acc, on_code)
-            if _pending_notes:
-                await pkg.send_notifications(bot, _pending_notes)
+            notes = await asyncio.to_thread(services.email_resume_poll)
+            if notes:
+                await pkg.send_notifications(bot, notes)
         except Exception as e:                        # noqa: BLE001
             log.warning("email_resume poll: %s", e)
 
