@@ -179,6 +179,8 @@ def fleet_confirm(plan: dict) -> str:
     if any(not g.get("online") and g.get("version") and g.get("want") and _ver(g["version"]) != _ver(g["want"])
            for g in plan.get("gateways") or []):
         text += ". Шлюзы не на связи обновятся, когда выйдут на связь"
+    if plan.get("pair_after"):                            # пара серверов останется, а резерв работать не будет
+        text += "\n\n⚠️ " + _e(plan["pair_after"])
     return text
 
 

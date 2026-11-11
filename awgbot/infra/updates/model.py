@@ -86,6 +86,11 @@ class Release:
         m = _GENERATION_RE.search(self.body or "") if self._by_body() else None
         return int(m.group(1)) if m else 0
 
+    def compat_floor(self) -> str:
+        """Линия совместимости этой поставки («5.0.0»); пусто — метаданные её
+        не называют (выпуски до появления поля)."""
+        return _meta.compat_floor(self.meta) if self.meta is not None else ""
+
     def requirements(self) -> dict:
         """{'main': (2,10,0), 'gw': (2,10,0)} — роли, которым релиз адресован,
         с минимумом для прямого прыжка. Пусто — адресатов не названо."""

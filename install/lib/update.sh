@@ -44,18 +44,53 @@ locate_tgz() {  # locate_tgz DEFAULT_NAME EXPLICIT → печатает путь
     done
     return 0
 }
-reserve_busy_guard() {  # reserve_busy_guard ДЕЙСТВИЕ — отказ, пока свои пользователи у резерва, здесь пользователи резерва или ждём правки журнала (tools/rsvbusy.py: причины, AWG_RESERVE_IGNORE_WAIT)
+RSV_BUSY_KIND=""; RSV_BUSY_WHY=""
+reserve_busy_guard() {  # reserve_busy_guard ДЕЙСТВИЕ [ask] — отказ, пока свои пользователи у резерва, здесь пользователи резерва или ждём правки журнала (tools/rsvbusy.py: причины, AWG_RESERVE_IGNORE_WAIT)
+    # ask — не отказывать, а отдать вызвавшему вид причины и её слова
+    # (RSV_BUSY_KIND: away | guest | wait, RSV_BUSY_WHY; свободен — оба пусты): rollback решает сам
+    RSV_BUSY_KIND=""; RSV_BUSY_WHY=""
     declare -F bot_tool >/dev/null 2>&1 || return 0
     local why rc=0 err
     err="$(mktemp 2>/dev/null)" || err=""                     # временных файлов нет — сторож без его stderr
-    why="$(bot_tool tools.rsvbusy "$1" 2>"${err:-/dev/null}")" || rc=$?   # прочий код (нет инструмента, упал) — не помеха
+    if [[ "${2:-}" == "ask" ]]; then
+        why="$(bot_tool tools.rsvbusy "$1" --kind 2>"${err:-/dev/null}")" || rc=$?
+    else
+        why="$(bot_tool tools.rsvbusy "$1" 2>"${err:-/dev/null}")" || rc=$?   # прочий код (нет инструмента, упал) — не помеха
+    fi
     if [[ -n "$err" ]]; then
         # stderr сторожа — человеку: «база не прочитана — проверку резерва пропускаю», обход по AWG_RESERVE_IGNORE_WAIT
         if [[ $rc -eq 0 || $rc -eq 3 ]] && [[ -s "$err" ]]; then cat "$err" >&2; fi
         rm -f "$err"
     fi
+    if [[ $rc -eq 3 && "${2:-}" == "ask" ]]; then
+        RSV_BUSY_KIND="${why%%$'\n'*}"; RSV_BUSY_WHY="${why#*$'\n'}"
+        return 0
+    fi
     if [[ $rc -eq 3 ]]; then die "$1 сейчас невозможно: $why"; fi
     return 0
+}
+RSV_AFTER=""
+reserve_after_note() {  # reserve_after_note ВЕРСИЯ ЛИНИЯ → RSV_AFTER: что перестанет работать в паре серверов после смены выпуска (tools/rsvafter.py); пусто — ничего
+    # Пара после обновления или отката остаётся, а направления резерва могут
+    # выключиться (выпуск принимающего не младше, линия совместимости одна).
+    # Инструмента нет или упал — пусто: предупреждение действию не помеха.
+    RSV_AFTER=""
+    declare -F bot_tool >/dev/null 2>&1 || return 0
+    [[ -n "${1:-}" ]] || return 0
+    RSV_AFTER="$(bot_tool tools.rsvafter "$1" "${2:-}" 2>/dev/null)" || RSV_AFTER=""
+    return 0
+}
+reserve_after_gate() {  # reserve_after_gate ВЕРСИЯ ЛИНИЯ — предупредить о паре и спросить человека; 1 — он отказался
+    # Вопрос — только человеку за терминалом (как у --unsigned: stdin). Без
+    # терминала (обновление из чата службой хоста — там об этом сказал диалог;
+    # установщик из трубы) — строка в вывод и дальше.
+    reserve_after_note "$@"
+    [[ -n "$RSV_AFTER" ]] || return 0
+    warn "$RSV_AFTER"
+    update_stdin_tty || return 0
+    local a=""
+    read -r -p "Продолжить обновление? [y/N]: " a || a=""
+    [[ "$a" == [yY] ]]
 }
 
 # ── подпись выпуска ──────────────────────────────────────────────────────────
@@ -210,6 +245,11 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     fi
     note_installed_digest "$tgz" "$newver"     # архив из выпуска — бэкапы будут знать выпуск
     if declare -F reserve_busy_guard >/dev/null 2>&1; then reserve_busy_guard "обновление"; fi
+    # Пара серверов: после обновления она останется, а резерв может перестать работать
+    if declare -F reserve_after_gate >/dev/null 2>&1 && ! reserve_after_gate "$newver" "$(compat_floor "$src")"; then
+        log "обновление отменено: код не подменён, сервис не трогали"
+        exit 0                                  # распакованное убирает ловушка
+    fi
 
     local wipe=0
     # AWG_UPDATE_KEEP=1 — установщик уже выбрал «обновить, сохранив данные»:

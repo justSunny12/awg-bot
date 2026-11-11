@@ -191,6 +191,7 @@ class FleetPlanMixin:
         main_want = None
         needs_gw = False
         needs_ver = ""
+        pair_after = ""
         if target is not None:
             releases = self.fleet_releases() or []
             mt = role_target(releases, "main", target.version)
@@ -200,6 +201,11 @@ class FleetPlanMixin:
                 _step, needs_gw = self.fleet_server_step(target)
                 need = mt.needs("main") if needs_gw else None
                 needs_ver = "v" + ".".join(str(x) for x in need) if need else ""
+                # пара серверов после обновления останется, а направления могут выключиться
+                if hasattr(self, "reserve_after_version"):
+                    from awgbot.domain.services.reserve import compat_after
+                    shift = self.reserve_after_version(mt.tag, mt.compat_floor())
+                    pair_after = compat_after.text(shift) if shift else ""
         rows = []
         for g in sorted(self.fleet_gateways(), key=lambda r: r["slot"]):      # на экране — по номеру слота
             st = self.fleet_slot(g["slot"])
@@ -209,7 +215,8 @@ class FleetPlanMixin:
                 "body": getattr(target, "body", "") if target is not None else "",
                 "server": _tag(config.INSTALLED_VERSION), "server_want": main_want,
                 "gw_changes": gw_want is not None and (gw_now is None or gw_want.tag != gw_now.tag),
-                "needs_gw": needs_gw, "needs_gw_ver": needs_ver, "gateways": rows, "run": self.fleet_run()}
+                "needs_gw": needs_gw, "needs_gw_ver": needs_ver, "gateways": rows, "run": self.fleet_run(),
+                "pair_after": pair_after}
 
     def fleet_run_plan(self) -> dict:
         """План для живого сообщения хода: цель — тег хода."""

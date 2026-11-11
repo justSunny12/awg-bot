@@ -404,7 +404,7 @@ def test_rollback_without_the_word_of_a_human_changes_nothing(tmp_path, typed, w
 def test_rollback_takes_no_flag_instead_of_the_word(tmp_path):
     host = _Cross(tmp_path).sealed()
     r = host.run("rollback", "--yes", typed="rollback")
-    assert r.returncode == 1 and "usage: awg-bot rollback [--forget]" in r.stderr and host.whose() == "new"
+    assert r.returncode == 1 and "usage: awg-bot rollback [--force] | awg-bot rollback --forget" in r.stderr and host.whose() == "new"
 
 
 def test_rollback_without_a_snapshot_says_so(tmp_path):

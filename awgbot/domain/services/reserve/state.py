@@ -95,6 +95,17 @@ class ReserveStateMixin:
         """Последний `st` резерва о себе (версия, возможности, готовность, порты, голосующие)."""
         return self.rsv_get("rsv_peer_state")
 
+    def reserve_after_version(self, version: str, floor: str) -> dict:
+        """Что перестанет работать в паре, когда этот сервер перейдёт на выпуск
+        `version` с линией совместимости `floor` (пусто — неизвестна): см.
+        `compat_after.after_action`. Пусто — ничего или пары нет."""
+        from awgbot.common import config
+        from . import compat_after
+        if not self.reserve_paired():
+            return {}
+        peer = {**self.reserve_peer_state(), "name": self.reserve_peer_name()}
+        return compat_after.after_action(peer, version, floor, here_version=str(config.INSTALLED_VERSION))
+
     # ── направления ─────────────────────────────────────────────────────────
 
     def reserve_out(self) -> str:

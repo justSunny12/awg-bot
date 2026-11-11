@@ -1,13 +1,16 @@
 """
 rsvbusy.py — сторож для скриптов поставки: занят ли сервер резервом так, что
-обновление или восстановление сейчас невозможно. Код 0 — свободен; 3 — занят,
+обновление, восстановление или откат сейчас невозможны. Код 0 — свободен; 3 — занят,
 причина в stdout (одной строкой; при ожидании — теми же словами, что отказ
 «⬆️ Обновить» в боте, journal/tail OWN_TAIL_REFUSED / C9_WAIT_REFUSED, с хвостом
-«; <обновить|восстановить> немедленно — AWG_RESERVE_IGNORE_WAIT=1 перед командой
+«; <обновить|восстановить|откатить> немедленно — AWG_RESERVE_IGNORE_WAIT=1 перед командой
 (<что при этом теряется>)»). Читает только базу бота — ни сети, ни Telegram.
 
-    awg-bot update / restore зовут его до остановки сервиса (bot_tool tools.rsvbusy <обновление|восстановление>):
+    awg-bot update / restore / rollback зовут его до остановки сервиса
+    (bot_tool tools.rsvbusy <обновление|восстановление|откат> [--kind]):
     аргумент — действие словами отказа («обновление станет возможным…», «обновить немедленно»).
+    С --kind перед причиной отдельной строкой идёт её вид — away (отъезд), guest (гость),
+    wait (ожидание): по нему `awg-bot rollback --force` говорит, что сломает откат занятого сервера.
 
 Занят: мои пользователи у резерва или едут (leaving / away / returning) — код и
 данные уедут из-под гостя при возврате; у меня пользователи и бот резерва (taking /
@@ -34,13 +37,20 @@ import os
 import sys
 
 
-ACTS = {"обновление": "обновить", "восстановление": "восстановить"}
+ACTS = {"обновление": "обновить", "восстановление": "восстановить", "откат": "откатить"}
 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     what = (args[0] if args else "").strip() or "обновление"
     verb = ACTS.get(what, "продолжить")
+    with_kind = "--kind" in args[1:]
+
+    def busy(kind: str, why: str) -> int:
+        if with_kind:
+            print(kind)
+        print(why)
+        return 3
     try:
         from awgbot.common import config
         from awgbot.infra.db import Database
@@ -91,14 +101,11 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:                                 # noqa: BLE001
             pass
     if out in ("leaving", "away", "returning"):
-        print(f"пользователи этого сервера сейчас у резерва «{name}» ({out}) — сначала их возврат")
-        return 3
+        return busy("away", f"пользователи этого сервера сейчас у резерва «{name}» ({out}) — сначала их возврат")
     if inn in ("taking", "serving", "releasing"):             # state.HOSTING (импорт домена — только под try выше)
-        print(f"здесь сейчас пользователи и бот «{name}» ({inn}) — сначала их возврат к нему")
-        return 3
+        return busy("guest", f"здесь сейчас пользователи и бот «{name}» ({inn}) — сначала их возврат к нему")
     if waiting:
-        print(f"{waiting}; {verb} немедленно — AWG_RESERVE_IGNORE_WAIT=1 перед командой ({lose})")
-        return 3
+        return busy("wait", f"{waiting}; {verb} немедленно — AWG_RESERVE_IGNORE_WAIT=1 перед командой ({lose})")
     return 0
 
 

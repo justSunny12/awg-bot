@@ -4,6 +4,7 @@
 только для релизов моложе 3.3.2."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import subprocess
 import sys
@@ -80,10 +81,11 @@ def test_body_lines_only_before_the_metadata_only_step():
 def test_the_tool_builds_the_same_from_arguments_version_and_lock():
     ver, gen = tool.installed_version(), tool.awg_generation()
     meta = tool.build(ver, gen, main="3.2.0", gw="3.2.0")
-    assert meta == {"schema": 1, "version": ver, "awg_gen": gen,
+    floor = tool.compat_floor()                                # линия совместимости — из кода сборки
+    assert meta == {"schema": 1, "version": ver, "awg_gen": gen, "compat_floor": floor,
                     "roles": {"main": {"requires": "3.2.0"}, "gw": {"requires": "3.2.0"}}}
     meta = tool.build("3.3.1", 1, main="3.3.0", needs_gw="3.3.0", gw="3.3.0", needs_main="3.3.0")
-    assert meta == _meta()
+    assert meta == _meta(compat_floor=floor)
     with pytest.raises(ValueError, match="needs_gw"):         # схема грузится файлом: класс — свой
         tool.build("3.3.1", 1, gw="3.3.0", needs_gw="3.3.0")      # условие сервера без адресата main
 
@@ -123,6 +125,43 @@ def test_the_check_compares_the_generation_with_the_lock(tmp_path):
     path.write_text(json.dumps(_meta(ver, {"main": {"requires": "3.2.0"}}, awg_gen=gen + 1)), encoding="utf-8")
     bad = _run("--check", str(path), "--expect-version", ver)
     assert bad.returncode == 1 and "awg.lock" in bad.stderr
+
+
+def test_the_compat_line_is_optional_for_the_reader_and_never_a_condition():
+    """`compat_floor` — сведение для предупреждения о паре серверов, не условие
+    обновления: нет поля (выпуски до него) или в нём не версия — линия
+    неизвестна, а выпуск рассматривается как прежде."""
+    from awgbot.common import compat as code
+    from awgbot.infra import updates
+    assert m.compat_floor(m.check(_meta(), "v3.3.1")) == ""
+    assert m.compat_floor(m.check(_meta(compat_floor="5.0.0"), "v3.3.1")) == "5.0.0"
+    for bad in ("5.0", "5.0.0.1", "v5.0.0", 5, None, ["5.0.0"]):
+        meta = m.check(_meta(compat_floor=bad), "v3.3.1")
+        assert m.compat_floor(meta) == "", f"линия прочитана из {bad!r}"
+        assert m.requires(meta) == {"main": (3, 3, 0), "gw": (3, 3, 0)}
+    assert tool.compat_floor() == code.COMPAT_FLOOR
+    release = updates.Release(tag="v3.3.1", version=(3, 3, 1), body="", asset_url="u", sha256="b" * 64,
+                              meta=_meta(compat_floor="5.0.0"))
+    assert release.compat_floor() == "5.0.0"
+    assert dataclasses.replace(release, meta=None).compat_floor() == "", "без метаданных линия неизвестна"
+
+
+def test_the_check_compares_the_compat_line_with_the_code(tmp_path):
+    """Сборка: поле есть — обязано равняться COMPAT_FLOOR кода; файл без поля
+    (записан до его появления) проходит; не версия в поле — отказ выпуска."""
+    ver, gen, floor = tool.installed_version(), tool.awg_generation(), tool.compat_floor()
+    path = tmp_path / f"v{ver}.json"
+    roles = {"main": {"requires": "3.2.0"}}
+    path.write_text(json.dumps(_meta(ver, roles, awg_gen=gen, compat_floor=floor)), encoding="utf-8")
+    assert _run("--check", str(path), "--expect-version", ver).returncode == 0
+    path.write_text(json.dumps(_meta(ver, roles, awg_gen=gen)), encoding="utf-8")
+    assert _run("--check", str(path), "--expect-version", ver).returncode == 0
+    path.write_text(json.dumps(_meta(ver, roles, awg_gen=gen, compat_floor="99.0.0")), encoding="utf-8")
+    bad = _run("--check", str(path), "--expect-version", ver)
+    assert bad.returncode == 1 and "линия совместимости" in bad.stderr and floor in bad.stderr, bad.stderr
+    path.write_text(json.dumps(_meta(ver, roles, awg_gen=gen, compat_floor="5.0")), encoding="utf-8")
+    bad = _run("--check", str(path))
+    assert bad.returncode == 1 and "compat_floor" in bad.stderr, bad.stderr
 
 
 def test_the_tool_is_not_shipped():

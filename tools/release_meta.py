@@ -3,7 +3,8 @@
 release_meta.py — метаданные релиза (awg-bot-release.json) для выпуска.
 
 Инструмент выпуска (docs/RELEASING.md §2–§4), в поставку не идёт. Строит
-метаданные из `awgbot/__version__.py`, `install/awg.lock` (поколение ядра) и
+метаданные из `awgbot/__version__.py`, `install/awg.lock` (поколение ядра),
+`awgbot/core/compat.py` (линия совместимости — поле `compat_floor`) и
 аргументов — адресатов, минимумов и условий на другую роль, которые выпуск
 определяет по строкам коммитов; проверяет их той же схемой, что читают боты
 (awgbot/infra/updates/meta.py). Файл — docs/releases/vX.Y.Z[.P].json; его
@@ -17,8 +18,9 @@ build_release.sh кладёт вторым артефактом, выпуск з
 --main/--gw обязаны равняться UPDATE_FROM (awgbot/core/compat.py) — иначе код 1,
 «минимум … ≠ UPDATE_FROM»: сторож терминала и цепочка бота разошлись бы (сдвиг
 минимума ставит оба, docs/RELEASING.md §2). --check читает файл так же, как
-бот (предел 16 КБ, UTF-8, схема); с --expect-version сверяет ещё версию сборки
-и поколение ядра с install/awg.lock. --check и --hashtags — взаимоисключающие.
+бот (предел 16 КБ, UTF-8, схема); с --expect-version сверяет ещё версию сборки,
+поколение ядра с install/awg.lock и, если поле есть, `compat_floor` с
+COMPAT_FLOOR кода. --check и --hashtags — взаимоисключающие.
 
 --hashtags печатает машинные строки тела записи журнала — только для релизов
 моложе 3.3.2 (переход: их читают боты 3.2.x); перекрёстных условий в теле нет
@@ -75,9 +77,20 @@ def update_from() -> str:
     return mt.group(1)
 
 
+def compat_floor() -> str:
+    """COMPAT_FLOOR из awgbot/core/compat.py — той же строкой, что читает `compat_floor`
+    в install/lib/update.sh."""
+    src = (ROOT / "awgbot" / "core" / "compat.py").read_text(encoding="utf-8")
+    mt = re.search(r'^COMPAT_FLOOR\s*=\s*"(\d+\.\d+\.\d+)"', src, re.M)
+    if not mt:
+        raise ValueError("COMPAT_FLOOR не найден в awgbot/core/compat.py")
+    return mt.group(1)
+
+
 def build(version: str, gen: int, main: str | None = None, gw: str | None = None,
           needs_gw: str | None = None, needs_main: str | None = None) -> dict:
-    """Метаданные схемы 1 (проверенные). Адресаты — те роли, чей минимум задан."""
+    """Метаданные схемы 1 (проверенные). Адресаты — те роли, чей минимум задан;
+    линия совместимости — из кода, из которого собирается выпуск."""
     m = _schema()
     roles: dict = {}
     if main:
@@ -88,7 +101,7 @@ def build(version: str, gen: int, main: str | None = None, gw: str | None = None
         roles["gw"] = {"requires": gw, **({"needs_main": needs_main} if needs_main else {})}
     elif needs_main:
         raise m.MetaError("needs_main без --gw: условие ставится только адресату")
-    meta = {"schema": m.SCHEMA, "version": version, "awg_gen": gen, "roles": roles}
+    meta = {"schema": m.SCHEMA, "version": version, "awg_gen": gen, "compat_floor": compat_floor(), "roles": roles}
     return m.check(meta, version)
 
 
@@ -118,12 +131,18 @@ def main(argv: list[str]) -> int:
         if args.check or args.hashtags:
             path = Path(args.check or args.hashtags)
             meta = m.parse(path.read_bytes(), path.stem)  # как читает бот: предел, UTF-8, схема
+            if "compat_floor" in meta and not m.compat_floor(meta):   # бот такое поле молча пропустит — выпуск нет
+                raise m.MetaError("compat_floor — версия в три цифры")
             if args.expect_version:
                 if meta["version"] != args.expect_version:
                     raise m.MetaError(f"версия {meta['version']}, а собирается {args.expect_version}")
                 gen = awg_generation()
                 if meta["awg_gen"] != gen:
                     raise m.MetaError(f"поколение ядра {meta['awg_gen']}, а в install/awg.lock — {gen}")
+                # поля нет — файл записан до его появления: линия цели у бота останется неизвестной
+                if "compat_floor" in meta and meta["compat_floor"] != compat_floor():
+                    raise m.MetaError(f"линия совместимости {meta['compat_floor']!r}, а в awgbot/core/compat.py — "
+                                      f"{compat_floor()}")
             if args.hashtags:
                 for line in m.body_lines(meta):
                     print(line)
