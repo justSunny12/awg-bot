@@ -50,9 +50,17 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode) -> Claimed:
         raise rows.failed(NO_ADMIN)
     bound = store.owner("telegram", subject)
     if bound is not None:
-        if bound == admin:
-            return Claimed(purpose="admin", participant=bound, fresh=False, target=None, dropped=[])
-        raise rows.bound_elsewhere(bound)
+        if bound != admin:
+            raise rows.bound_elsewhere(bound)
+        # Аккаунт уже у администратора. «Добавить» ничего не меняет; «заменить» — это «оставить
+        # только этот»: прочие его привязки Telegram снимаются, как при коде с нового аккаунта.
+        gone: list[Binding] = []
+        if mode == "replace":
+            gone = [b for b in rows.bindings(store, bound) if b.provider == "telegram" and b.subject != subject]
+            for b in gone:
+                store.unbind(b.provider, b.subject)
+            log.info("администратор: кодом (%s) оставлена одна привязка Telegram, снято прежних — %d", mode, len(gone))
+        return Claimed(purpose="admin", participant=bound, fresh=False, target=None, dropped=gone)
     fresh = admin is None
     pid = _new_admin(store, clock) if admin is None else admin
     dropped: list[Binding] = []
@@ -111,6 +119,11 @@ def put(store: Store, clock: Clock, bindings: list[BindingRef]) -> Participant:
 def peer_put(store: Store, clock: Clock, bindings: list[BindingRef], profiled: Profiled | None) -> Participant | None:
     """Администратор второго сервера по слову пары."""
     refs = _refs(bindings)
+    for i, ref in enumerate(refs):
+        # Пара называет только аккаунты Telegram: терминал и ключи API — местные, и названный
+        # `cli:root` отдал бы роль администратора второго сервера здешнему root.
+        if ref.provider != "telegram":
+            raise invalid(f"$.bindings[{i}].provider", "not_listed")
     prev = store.holder("peer_admin")
     if not refs:
         if prev is not None:

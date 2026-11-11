@@ -54,6 +54,8 @@ CREATE TABLE identities (
 API_KEYS: Final = """
 CREATE TABLE api_keys (
     id             TEXT PRIMARY KEY,             -- = identities.subject, 8 знаков
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+                                                 -- чей ключ: привязка отозванного ключа снимается, а запись остаётся
     sha256         TEXT NOT NULL,                -- хэш секрета (32 случайных байта)
     created_at     TEXT NOT NULL,
     last_used_at   TEXT,

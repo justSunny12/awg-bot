@@ -67,7 +67,7 @@ def test_the_tables_have_the_columns_of_the_design(con):
     assert _columns(con, "participant_roles") == ["participant_id", "role"]
     assert _columns(con, "identities") == ["id", "participant_id", "provider", "subject", "label", "handle",
                                            "seen_at", "created_at"]
-    assert _columns(con, "api_keys") == ["id", "sha256", "created_at", "last_used_at", "revoked_at"]
+    assert _columns(con, "api_keys") == ["id", "participant_id", "sha256", "created_at", "last_used_at", "revoked_at"]
     assert _columns(con, "claims") == ["code_sha256", "purpose", "target_id", "mode", "expires_at", "created_by",
                                        "created_at"]
     assert _columns(con, "action_log") == ["id", "at", "actor", "op", "target", "outcome", "req"]
@@ -186,11 +186,25 @@ def test_one_living_code_per_profile_or_device(con):
 
 
 def test_an_api_key_is_known_by_its_id(con):
-    con.execute("INSERT INTO api_keys (id, sha256, created_at) VALUES ('k7f2aa01', 'h', ?)", (NOW,))
+    con.execute("INSERT INTO participants (id, created_at) VALUES (1, ?)", (NOW,))
+    put = "INSERT INTO api_keys (id, participant_id, sha256, created_at) VALUES (?, 1, ?, ?)"
+    con.execute(put, ("k7f2aa01", "h", NOW))
     with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
-        con.execute("INSERT INTO api_keys (id, sha256, created_at) VALUES ('k7f2aa01', 'h2', ?)", (NOW,))
+        con.execute(put, ("k7f2aa01", "h2", NOW))
     with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
-        con.execute("INSERT INTO api_keys (id, created_at) VALUES ('k7f2aa02', ?)", (NOW,))
+        con.execute("INSERT INTO api_keys (id, participant_id, created_at) VALUES ('k7f2aa02', 1, ?)", (NOW,))
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        con.execute("INSERT INTO api_keys (id, sha256, created_at) VALUES ('k7f2aa03', 'h', ?)", (NOW,))
+
+
+def test_the_keys_of_a_participant_leave_with_it(con):
+    """Ключ помнит участника сам: отозванный ключ без привязки уходит вместе с участником."""
+    con.execute("PRAGMA foreign_keys = ON")
+    con.execute("INSERT INTO participants (id, created_at) VALUES (1, ?)", (NOW,))
+    con.execute("INSERT INTO api_keys (id, participant_id, sha256, created_at, revoked_at) "
+                "VALUES ('k7f2aa01', 1, 'h', ?, ?)", (NOW, NOW))
+    con.execute("DELETE FROM participants WHERE id = 1")
+    assert con.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0] == 0
 
 
 # ── службы ядра ──────────────────────────────────────────────────────────────

@@ -158,18 +158,20 @@ class Identity:
             if self._store.participant(participant) is None:
                 raise rows.failed(NO_PARTICIPANT)
             kid = codes.new_key_id()
-            while self._store.key_taken(kid) or self._store.subject_taken("apikey", kid):
+            while self._store.key_taken(kid):             # и отозванные: номер ключа не выдаётся второй раз
                 kid = codes.new_key_id()
             secret = codes.new_secret()
             at = self._clock.moment()
             self._store.bind(participant, "apikey", kid, at)
-            self._store.key_put(kid, codes.digest(secret), at)
+            self._store.key_put(kid, participant, codes.digest(secret), at)
         log.info("ключ API %s выпущен участнику %d", kid, participant)
         return KeyIssued(id=kid, key=codes.key_text(kid, secret))
 
     def apikey_revoke(self, key: KeyId) -> bool:
         with self._store.tx(immediate=True):
             done = self._store.key_revoke(key, self._clock.moment())
+            if done:
+                self._store.unbind("apikey", key)         # актора с этим ключом больше нет; запись ключа остаётся
         if done:
             log.info("ключ API %s отозван", key)
         return done
@@ -184,7 +186,7 @@ class Identity:
         row = self._store.key(kid) if parsed is not None else None
         want = str(row["sha256"]) if row is not None else _NO_HASH
         same = hmac.compare_digest(codes.digest(secret).encode("ascii"), want.encode("ascii"))
-        if row is None or not same or row["revoked_at"] is not None or row["participant_id"] is None:
+        if row is None or not same or row["revoked_at"] is not None:
             raise ApiError("denied", {"why": KEY_UNKNOWN})
         if self._due(row["last_used_at"]):
             with self._store.tx():

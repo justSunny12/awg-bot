@@ -169,6 +169,38 @@ def test_admin_code_by_mode_admin_state_and_account(stand, mode, state, account)
     assert ("cli", "root") in _subjects(now)
 
 
+def test_replace_from_an_account_the_admin_already_has_leaves_only_that_account(stand):
+    """«Заменить» с уже привязанного аккаунта — «оставить только его»: прочие снимаются."""
+    admin = stand.ident.admin_put([tg(1, "Анна"), tg(2, "Анна, второй")]).id
+    stand.plant_admin_code(CODE, "replace")
+    stand.actor = "telegram:2"
+    got = stand.ident.claim(CODE)
+    assert got.participant == admin and got.fresh is False
+    assert [(b.subject, b.label) for b in got.dropped] == [("1", "Анна")]
+    now = stand.ident.admin()
+    assert [s for p, s in _subjects(now) if p == "telegram"] == ["2"] and ("cli", "root") in _subjects(now)
+
+
+def test_add_from_an_account_the_admin_already_has_changes_nothing(stand):
+    stand.ident.admin_put([tg(1), tg(2)])
+    stand.plant_admin_code(CODE, "add")
+    stand.actor = "telegram:2"
+    before = {k: v for k, v in stand.dump().items() if k != "claims"}
+    assert stand.ident.claim(CODE).dropped == []
+    assert {k: v for k, v in stand.dump().items() if k != "claims"} == before
+
+
+@pytest.mark.parametrize("provider, subject", [("cli", "root"), ("apikey", "k7f2aa01")])
+def test_the_peer_admin_is_named_by_telegram_accounts_only(stand, provider, subject):
+    """Названный `cli:root` отдал бы роль администратора второго сервера здешнему root."""
+    from awgbot.agent.identity.model import BindingRef
+    stand.ident.admin_put([tg(1)])
+    before = stand.dump()
+    with pytest.raises(ApiError) as e:
+        stand.ident.peer_admin_put([BindingRef(provider=provider, subject=subject, label="", handle="")])
+    assert e.value.name == "invalid" and stand.dump() == before
+
+
 def test_the_first_admin_takes_the_terminal_only_if_it_is_nobodys(stand):
     stand.user(700)
     with stand.kernel.tx():                                            # терминал уже у кого-то (данные со стороны)

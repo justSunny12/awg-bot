@@ -1,10 +1,8 @@
 """store.py — хранилище модуля identity: участники, роли, привязки, коды, ключи API.
 
-Отозванный ключ API. Строка `api_keys` не знает участника — его знает привязка
-`apikey:<id>`; поэтому строка привязки отозванного ключа остаётся в
-`identities` как запись «чей был ключ» (её видят перечень ключей и уборка
-участника), но привязкой больше не считается: каждое чтение привязок её
-пропускает (`_LIVE`). Номер такого ключа второй раз не выдаётся.
+Отозванный ключ API. Его привязка `apikey:<id>` снимается, а строка `api_keys`
+остаётся записью «чей был ключ и когда отозван» — участника она помнит сама.
+Номер такого ключа второй раз не выдаётся; с участником уходят и его ключи.
 """
 from __future__ import annotations
 
@@ -14,9 +12,6 @@ from typing import ContextManager, Final
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
 
-# привязка — строка `identities`, кроме привязки отозванного ключа
-_LIVE: Final = ("NOT (i.provider = 'apikey' AND i.subject IN "
-                "(SELECT k.id FROM api_keys k WHERE k.revoked_at IS NOT NULL))")
 _BINDING: Final = "i.provider, i.subject, i.label, i.handle, i.seen_at, i.created_at"
 
 Row = sqlite3.Row                                       # строка запроса: столбцы — по именам
@@ -54,10 +49,8 @@ class Store:
         return int(cur.lastrowid or 0)
 
     def participant_drop(self, pid: int) -> None:
-        """Участник уходит со всеми строками `identities` (каскад) и ключами API,
-        отозванными тоже."""
-        self._q("DELETE FROM api_keys WHERE id IN "
-                "(SELECT i.subject FROM identities i WHERE i.participant_id = ? AND i.provider = 'apikey')", (pid,))
+        """Участник уходит со своими привязками, ролями и ключами API, отозванными
+        тоже, — каскадом внешних ключей."""
         self._q("DELETE FROM participants WHERE id = ?", (pid,))
 
     # ── роли ─────────────────────────────────────────────────────────────────
@@ -87,12 +80,11 @@ class Store:
 
     def bindings(self, pid: int) -> list[Row]:
         """Привязки участника по порядку появления."""
-        return list(self._q(f"SELECT {_BINDING} FROM identities i WHERE i.participant_id = ? AND {_LIVE} "
-                            "ORDER BY i.id", (pid,)))
+        return list(self._q(f"SELECT {_BINDING} FROM identities i WHERE i.participant_id = ? ORDER BY i.id", (pid,)))
 
     def owner(self, provider: str, subject: str) -> int | None:
         """Участник привязки; `None` — привязки нет."""
-        row = self._q(f"SELECT i.participant_id FROM identities i WHERE i.provider = ? AND i.subject = ? AND {_LIVE}",
+        row = self._q("SELECT participant_id FROM identities WHERE provider = ? AND subject = ?",
                       (provider, subject)).fetchone()
         return None if row is None else int(row["participant_id"])
 
@@ -109,12 +101,12 @@ class Store:
         self._q("DELETE FROM identities WHERE provider = ? AND subject = ?", (provider, subject))
 
     def label(self, provider: str, subject: str, label: str, handle: str, at: str) -> bool:
-        cur = self._q(f"UPDATE identities AS i SET label = ?, handle = ?, seen_at = ? "
-                      f"WHERE i.provider = ? AND i.subject = ? AND {_LIVE}", (label, handle, at, provider, subject))
+        cur = self._q("UPDATE identities SET label = ?, handle = ?, seen_at = ? WHERE provider = ? AND subject = ?",
+                      (label, handle, at, provider, subject))
         return cur.rowcount > 0
 
     def subject_taken(self, provider: str, subject: str) -> bool:
-        """Строка с таким именем есть — привязка или запись отозванного ключа."""
+        """Привязка с таким именем у кого-то есть."""
         return self._q("SELECT 1 FROM identities WHERE provider = ? AND subject = ?",
                        (provider, subject)).fetchone() is not None
 
@@ -153,23 +145,21 @@ class Store:
 
     def key(self, kid: str) -> Row | None:
         row: Row | None = self._q(
-            "SELECT k.id, k.sha256, k.created_at, k.last_used_at, k.revoked_at, i.participant_id "
-            "FROM api_keys k LEFT JOIN identities i ON i.provider = 'apikey' AND i.subject = k.id "
-            "WHERE k.id = ?", (kid,)).fetchone()
+            "SELECT id, participant_id, sha256, created_at, last_used_at, revoked_at FROM api_keys WHERE id = ?",
+            (kid,)).fetchone()
         return row
 
     def keys(self) -> list[Row]:
-        """Все ключи, у которых известен участник, новые первыми."""
-        return list(self._q(
-            "SELECT k.id, k.created_at, k.last_used_at, k.revoked_at, i.participant_id "
-            "FROM api_keys k JOIN identities i ON i.provider = 'apikey' AND i.subject = k.id "
-            "ORDER BY k.created_at DESC, k.rowid DESC"))
+        """Все ключи, отозванные тоже, новые первыми."""
+        return list(self._q("SELECT id, participant_id, created_at, last_used_at, revoked_at FROM api_keys "
+                            "ORDER BY created_at DESC, rowid DESC"))
 
     def key_taken(self, kid: str) -> bool:
         return self._q("SELECT 1 FROM api_keys WHERE id = ?", (kid,)).fetchone() is not None
 
-    def key_put(self, kid: str, sha: str, at: str) -> None:
-        self._q("INSERT INTO api_keys (id, sha256, created_at) VALUES (?, ?, ?)", (kid, sha, at))
+    def key_put(self, kid: str, pid: int, sha: str, at: str) -> None:
+        self._q("INSERT INTO api_keys (id, participant_id, sha256, created_at) VALUES (?, ?, ?, ?)",
+                (kid, pid, sha, at))
 
     def key_used(self, kid: str, at: str) -> None:
         self._q("UPDATE api_keys SET last_used_at = ? WHERE id = ?", (at, kid))
