@@ -21,6 +21,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.notify.mail import ops as mail_ops
 from awgbot.agent.subscription import ops as subscription_ops
+from awgbot.agent.traffic import ops as traffic_ops
 
 
 class Agent:
@@ -30,14 +31,16 @@ class Agent:
                  profiled: Callable[[int], bool] | None = None,
                  completes: Mapping[str, identity_api.Completes] | None = None,
                  subscription: subscription_ops.Ports | None = None,
-                 mail: mail_ops.Ports | None = None) -> None:
+                 mail: mail_ops.Ports | None = None,
+                 traffic: traffic_ops.Ports | None = None) -> None:
         """`owners` — кто чем владеет (профили и устройства): порт прежнего
         слоя, пока модули профилей и устройств не собраны здесь. `profiled` —
         есть ли у участника профиль. `completes` — достройщики кодов с целью
         (`profile`, `holder`); без достройщика такой код через `identity.claim`
         не открывается. `subscription` — порты модуля подписок (без них модуля нет).
         `mail` — почтовый транспорт, настройки почты и тексты писем от сборки; без
-        них модуля почты нет."""
+        них модуля почты нет. `traffic` — порты модуля трафика; не названы — модуля
+        трафика в сборке нет."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         self.identity: Final = Identity(kernel, clock=clock, completes=dict(completes or {}), profiled=profiled)
@@ -46,3 +49,4 @@ class Agent:
         self.subscription: Final = (None if subscription is None else subscription_ops.Subscription(
             kernel, clock=clock, ports=subscription, who=lambda: self.access.whoami().roles))
         self.mail: Final = None if mail is None else mail_ops.Mail(kernel, clock=clock, ports=mail)
+        self.traffic: Final = None if traffic is None else traffic_ops.Traffic(kernel, clock=clock, ports=traffic)

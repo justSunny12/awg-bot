@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 
+from awgbot.agent.traffic import _bonus
+from awgbot.agent.traffic.model import Bonus
 from awgbot.domain.services.types import BYTES_PER_GB
 
 SETTING = "limits.traffic_bonus_gb"     # имя ключа — прежнее: «100» в conf читается как раньше
-DEFAULT = 100
-MAX_GB = 100000
-
-_RE = re.compile(r"^\s*(\d{1,6})\s*(%)?(?:\s+(\d{1,6}))?\s*$")
+DEFAULT = _bonus.DEFAULT_GB
+MAX_GB = _bonus.MAX_GB
 
 
 @dataclass(frozen=True)
@@ -35,51 +34,28 @@ class BonusSpec:
         return f"{self.pct}% {self.cap}"
 
 
+# Разбор и расчёт — у модуля трафика агента; здесь прежние имена и подписи экранов.
+
+def _spec(b: Bonus) -> BonusSpec:
+    return BonusSpec(b.kind, gb=b.gb, pct=b.pct, cap=b.cap)
+
+
 def parse(raw) -> BonusSpec:
     """Ввод или значение conf → BonusSpec. «50» — 50 ГБ, «10%» — процент,
     «10% 50» — процент не более 50 ГБ, «0» — выкл. Иное — ValueError."""
-    m = _RE.match(str(raw if raw is not None else ""))
-    if not m:
-        raise ValueError(raw)
-    n, pct, cap = int(m.group(1)), bool(m.group(2)), m.group(3)
-    if not pct:
-        if cap is not None or not 0 <= n <= MAX_GB:
-            raise ValueError(raw)
-        return BonusSpec("off") if n == 0 else BonusSpec("gb", gb=n)
-    if not 1 <= n <= 100:
-        raise ValueError(raw)
-    if cap is None:
-        return BonusSpec("pct", pct=n)
-    c = int(cap)
-    if not 1 <= c <= MAX_GB:
-        raise ValueError(raw)
-    return BonusSpec("pct_cap", pct=n, cap=c)
+    return _spec(_bonus.parse(raw))
 
 
 def current(settings) -> BonusSpec:
     """Из conf; испорченное значение — умолчание (100 ГБ), как прежде."""
-    raw = settings.get(SETTING, DEFAULT)
-    if isinstance(raw, float) and raw.is_integer():
-        raw = int(raw)                                    # «50.0», вписанное руками, — это 50
-    try:
-        return parse(raw)
-    except ValueError:
-        return BonusSpec("gb", gb=DEFAULT)
+    return _spec(_bonus.current(settings.get(SETTING, DEFAULT)))
 
 
 def bytes_for(spec: BonusSpec, limit_bytes: int) -> int:
     """Сколько байт выдать профилю с месячным лимитом limit_bytes. Лимита нет
     или бонус выключен — 0. Проценты — вверх до целых ГБ; «N%» — не более
     половины лимита, «N% M» — не более M ГБ."""
-    if spec.kind == "off" or limit_bytes <= 0:
-        return 0
-    if spec.kind == "gb":
-        return spec.gb * BYTES_PER_GB
-    raw = limit_bytes * spec.pct / 100
-    up = math.ceil(raw / BYTES_PER_GB) * BYTES_PER_GB
-    if spec.kind == "pct":
-        return int(min(up, limit_bytes // 2))
-    return int(min(up, spec.cap * BYTES_PER_GB))
+    return _bonus.bytes_for(Bonus(spec.kind, gb=spec.gb, pct=spec.pct, cap=spec.cap), limit_bytes)
 
 
 def gb_text(num_bytes: int) -> str:
