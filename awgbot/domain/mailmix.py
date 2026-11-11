@@ -1,10 +1,15 @@
 """
 mailmix.py — почтовый канал как часть сервисов: аккаунт, сохранение, проверка.
 
-Креды — в БД (server_state): БД и так хранит приватные ключи устройств, лежит
-под root с правами 600 и в бэкап уходит только шифрованной; отдельный ключ ради
-пароля ящика ничего бы не добавил. Серверы и параметры функций — в
-conf/email.yaml через settings (горячо, с комментариями).
+Переходник к модулю почты агента (`agent/notify/mail`): ящик, его проверка,
+отметка проверки и отправка — у модуля, здесь — прежние имена и прежние
+ответы для экранов, шлюза и планировщика, тексты писем и перевод отказов
+модуля в `MailError` с прежними словами. Общий для обеих ролей.
+
+Креды — в БД (состояние модуля почты): БД и так хранит приватные ключи
+устройств, лежит под root с правами 600 и в бэкап уходит только шифрованной;
+отдельный ключ ради пароля ящика ничего бы не добавил. Серверы и параметры
+функций — в conf/email.yaml через settings (горячо, с комментариями).
 
 Раньше креды жили в /etc/awg-bot/env: их читал только старт, и любая правка
 требовала SSH и рестарта.
@@ -12,32 +17,63 @@ conf/email.yaml через settings (горячо, с комментариями
 from __future__ import annotations
 
 import logging
+import re
 
-from awgbot.common import settings
+from awgbot.agent.notify.mail import store as mail_store
+from awgbot.agent.notify.mail.model import NO_BOX, Draft
 from awgbot.infra import mail
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Port
 from awgbot.util import timeutil
 
 log = logging.getLogger("awgbot.mail")
 
 
+def _stamp() -> str:
+    return timeutil.fmt_dt_ui(timeutil.now(), year=True)
+
+
+def probe_letter() -> tuple[str, str]:
+    """Тема и тело тестового письма."""
+    return "awg-bot: тестовое письмо", f"Почтовый канал бота работает. {_stamp()}"
+
+
+def reserve_code_letter(code: str) -> tuple[str, str]:
+    """Тема и тело письма с аварийным кодом резерва."""
+    return ("awg-bot: аварийный код резерва",
+            "Аварийный код резерва:\n\n" + code + "\n\n"
+            "Нужен, только если голосов для переезда не хватит: его вводит администратор основного сервера в боте "
+            "резерва. Код меняется после переезда по коду и по кнопке «🔄 Сменить код» — тогда это письмо "
+            f"устарело\n\n{_stamp()}")
+
+
+def alert_letter(text: str) -> tuple[str, str]:
+    """Тема и тело критичного сообщения письмом: разметка Telegram снята."""
+    plain = re.sub(r"<[^>]+>", "", text)
+    return "awg-bot: критичный алерт (Telegram недоступен)", plain + f"\n\n{_stamp()}"
+
+
+def _detail(e: ApiError) -> str:
+    return str(e.data.get("detail") or "")
+
+
 class MailMixin:
-    _MAIL_LOGIN_KEY = "email_login"
-    _MAIL_PASSWORD_KEY = "email_password"
-    _MAIL_CHECK_KEY = "email_check"          # "ok|<iso>" / "fail|<iso>|<текст>"
+    _MAIL_LOGIN_KEY = mail_store.LOGIN
+    _MAIL_PASSWORD_KEY = mail_store.PASSWORD
+    _MAIL_CHECK_KEY = mail_store.CHECK          # "ok|<iso>" / "fail|<iso>|<текст>"
+
+    @property
+    def _mail(self):
+        from awgbot.domain.services import agentports_mail
+        return agentports_mail.mail_of(self)
 
     # ── аккаунт ──────────────────────────────────────────────────────────────
 
     def email_account(self):
         """MailAccount или None, если чего-то не хватает."""
-        login = self.db.get_state(self._MAIL_LOGIN_KEY) or ""
-        password = self.db.get_state(self._MAIL_PASSWORD_KEY) or ""
-        acc = mail.MailAccount(
-            login=login, password=password,
-            imap_host=str(settings.get("email.imap_host", "") or ""),
-            imap_port=settings.get_int("email.imap_port", 993),
-            smtp_host=str(settings.get("email.smtp_host", "") or ""),
-            smtp_port=settings.get_int("email.smtp_port", 587))
-        return acc if acc.complete() else None
+        from awgbot.domain.services import agentports_mail
+        box = self._mail.draft()
+        return None if box is None else agentports_mail.account(box)
 
     def email_configured(self) -> bool:
         return self.email_account() is not None
@@ -46,90 +82,96 @@ class MailMixin:
                    smtp_host: str, smtp_port: int) -> None:
         """Сохранить ящик: креды — в БД, серверы — в email.yaml. Адрес для писем
         от пользователей по умолчанию — сам ящик, если раньше не задан."""
-        self.db.set_state(self._MAIL_LOGIN_KEY, login.strip())
-        self.db.set_state(self._MAIL_PASSWORD_KEY, password)
-        settings.set_value("email.imap_host", imap_host.strip())
-        settings.set_value("email.imap_port", int(imap_port))
-        settings.set_value("email.smtp_host", smtp_host.strip())
-        settings.set_value("email.smtp_port", int(smtp_port))
-        if not str(settings.get("email.resume_address", "") or "").strip():
-            settings.set_value("email.resume_address", login.strip())
-        self.db.set_state(self._MAIL_CHECK_KEY, "")
+        self._mail.put(Draft(login=login, password=password, imap_host=imap_host, imap_port=Port(int(imap_port)),
+                             smtp_host=smtp_host, smtp_port=Port(int(smtp_port))))
 
     def email_forget(self) -> None:
-        self.db.set_state(self._MAIL_LOGIN_KEY, "")
-        self.db.set_state(self._MAIL_PASSWORD_KEY, "")
-        self.db.set_state(self._MAIL_CHECK_KEY, "")
-        for key in ("email.imap_host", "email.smtp_host"):
-            try:
-                settings.set_value(key, "")
-            except settings.SettingsWriteError:
-                pass
+        self._mail.forget()
 
     # ── проверка и тест ──────────────────────────────────────────────────────
 
     def email_check(self, acc=None) -> tuple[bool, str]:
         """Вход по IMAP и SMTP. (ok, текст). Итог запоминается для экрана."""
-        acc = acc or self.email_account()
+        from awgbot.domain.services import agentports_mail
+        m = self._mail
         if acc is None:
-            return False, "ящик не настроен"
-        try:
-            mail.check_imap(acc)
-            mail.check_smtp(acc)
-        except mail.MailError as e:
-            self.db.set_state(self._MAIL_CHECK_KEY, f"fail|{timeutil.now_iso()}|{e}")
-            return False, str(e)
-        self.db.set_state(self._MAIL_CHECK_KEY, f"ok|{timeutil.now_iso()}")
+            try:
+                got = m.check()
+            except ApiError as e:
+                if e.data.get("why") == NO_BOX:
+                    return False, "ящик не настроен"
+                raise
+        else:
+            got = m.check(agentports_mail.draft_of(acc))
+            # прежний итог запоминается и у проверки ящика до записи (шаг мастера):
+            # экран раздела показывает последний ответ сервера, каким бы ящиком ни входили
+            m.mark(got.ok, got.detail)
+        if not got.ok:
+            return False, got.detail
         return True, "IMAP и SMTP отвечают, вход выполнен"
 
     def email_last_check(self) -> tuple[str, str, str]:
         """(ok|fail|"", iso, детали)."""
-        raw = self.db.get_state(self._MAIL_CHECK_KEY) or ""
-        parts = raw.split("|", 2)
-        if len(parts) < 2:
-            return "", "", ""
-        return parts[0], parts[1], (parts[2] if len(parts) > 2 else "")
+        got = self._mail.last_check()
+        return ("" if got.state == "none" else got.state), (got.at or ""), got.detail
+
+    def _email_deliver(self, acc, subject: str, body: str, *, remember_fail: bool = False) -> None:
+        """Письмо на сам ящик `acc` (учётная запись прежнего слоя): отметка проверки —
+        у модуля; не ушло — `MailError` с ответом сервера."""
+        from awgbot.domain.services import agentports_mail
+        try:
+            self._mail.deliver(agentports_mail.draft_of(acc), acc.login, subject, body, [],
+                               remember_fail=remember_fail)
+        except ApiError as e:
+            raise mail.MailError(_detail(e)) from None
 
     def email_send_test(self) -> None:
         acc = self.email_account()
         if acc is None:
             raise mail.MailError("ящик не настроен")
-        try:
-            mail.send_mail(acc, acc.login, "awg-bot: тестовое письмо",
-                           f"Почтовый канал бота работает. {timeutil.fmt_dt_ui(timeutil.now(), year=True)}")
-        except mail.MailError as e:
-            # отказ — тоже итог проверки: шапка раздела иначе осталась бы
-            # «ещё не проверялось» сразу под только что показанным отказом
-            self.db.set_state(self._MAIL_CHECK_KEY, f"fail|{timeutil.now_iso()}|{e}")
-            raise
-        self._email_mark_ok()
+        subject, body = probe_letter()
+        # отказ — тоже итог проверки: шапка раздела иначе осталась бы
+        # «ещё не проверялось» сразу под только что показанным отказом
+        self._email_deliver(acc, subject, body, remember_fail=True)
 
     def _email_mark_ok(self) -> None:
         """Письмо ушло — ящик рабочий: статус проверки обновляется и от
         отправки, не только от кнопки «Проверить» и автопроверки."""
-        self.db.set_state(self._MAIL_CHECK_KEY, f"ok|{timeutil.now_iso()}")
+        self._mail.mark(True)
 
     # ── функции на канале ────────────────────────────────────────────────────
 
     def email_resume_enabled(self) -> bool:
         """Аварийный выход из паузы: ящик настроен И рубильник включён."""
-        return (self.email_account() is not None
-                and settings.get_bool("email.resume_enabled", True))
+        return self._mail.resume_where().enabled
 
     def email_mailbox(self) -> str:
         """Логин ящика — он же адрес по умолчанию для кода из паузы."""
-        return self.db.get_state(self._MAIL_LOGIN_KEY) or ""
+        return self._mail.login()
 
     def email_resume_address(self) -> str:
         """Куда пользователь шлёт код: алиас из conf, иначе сам ящик."""
-        alias = str(settings.get("email.resume_address", "") or "").strip()
-        return alias or (self.db.get_state(self._MAIL_LOGIN_KEY) or "")
+        return self._mail.resume_where().address
+
+    def email_resume_poll(self) -> list:
+        """Такт писем с кодом выхода из паузы: уведомления о снятых паузах.
+        Ящик не прочитан — `MailError` с причиной (такт её только пишет в журнал);
+        что успели снять до обрыва, уже снято, уведомления о том не уходят —
+        как и прежде."""
+        from awgbot.domain.services import agentports_mail
+        resumer = agentports_mail.resumer_for(self)
+        resumer.drain()
+        try:
+            self._mail.resume_tick()
+        except ApiError as e:
+            resumer.drain()
+            raise mail.MailError(_detail(e) or e.name) from None
+        return resumer.drain()
 
     # ── запасной канал для алертов ───────────────────────────────────────────
 
     def email_alert_fallback_enabled(self) -> bool:
-        return (settings.get_bool("notifications.email_fallback", False)
-                and self.email_account() is not None)
+        return self._mail.fallback_on()
 
     def email_send_reserve_code(self, code: str) -> str:
         """Аварийный код резерва — письмом на сам ящик (кнопка под сообщением с кодом);
@@ -137,12 +179,7 @@ class MailMixin:
         acc = self.email_account()
         if acc is None:
             raise mail.MailError("ящик не подключён")
-        mail.send_mail(acc, acc.login, "awg-bot: аварийный код резерва",
-                       "Аварийный код резерва:\n\n" + code + "\n\n"
-                       "Нужен, только если голосов для переезда не хватит: его вводит администратор основного сервера в боте "
-                       "резерва. Код меняется после переезда по коду и по кнопке «🔄 Сменить код» — тогда это письмо "
-                       f"устарело\n\n{timeutil.fmt_dt_ui(timeutil.now(), year=True)}")
-        self._email_mark_ok()
+        self._email_deliver(acc, *reserve_code_letter(code))
         return acc.login
 
     def email_send_alert(self, text: str) -> None:
@@ -150,9 +187,4 @@ class MailMixin:
         acc = self.email_account()
         if acc is None:
             raise mail.MailError("ящик не настроен")
-        import re
-        plain = re.sub(r"<[^>]+>", "", text)
-        mail.send_mail(acc, acc.login, "awg-bot: критичный алерт (Telegram недоступен)",
-                       plain + f"\n\n{timeutil.fmt_dt_ui(timeutil.now(), year=True)}")
-        self._email_mark_ok()
-
+        self._email_deliver(acc, *alert_letter(text))
