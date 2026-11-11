@@ -22,6 +22,8 @@ from awgbot.runtime.linkserver import upd as ls_upd
 from awgbot.util import jsonfile
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
+from awgbot.proto import events as ev
+from tests import eventkit
 
 fleet = _fc.fleet
 pytestmark = pytest.mark.integration
@@ -48,7 +50,8 @@ def _rolled_run(fleet) -> None:
 def test_an_undelivered_notice_keeps_the_mark_and_the_run_is_handled_once(fleet):
     _rolled_run(fleet)
     out = fleet.s.fleet_on_start()
-    assert fleet.run()["state"] == "rolled_back" and [n.text for n in out.notes] == [TEXT]
+    assert fleet.run()["state"] == "rolled_back" and eventkit.names(out.notes) == [ev.evt_softwareUpdate_rolled_back]
+    assert "v3.5.0" in out.notes[0].text and "v3.4.0" in out.notes[0].text, out.notes[0].text
     kept = json.loads((fleet.tmp / "update-rolled-back").read_text(encoding="utf-8"))
     assert kept["taken"] is True and kept["tag"] == "v3.5.0" and kept["at"] == AT
     # Telegram не ответил (on_sent не звали); администратор тем временем начал новый ход
@@ -56,7 +59,8 @@ def test_an_undelivered_notice_keeps_the_mark_and_the_run_is_handled_once(fleet)
     before = fleet.run()
     assert before["state"] == "running"
     again = fleet.s.fleet_on_start()
-    assert [n.text for n in again.notes] == [TEXT], "повтор — другим текстом"
+    assert eventkit.names(again.notes) == [ev.evt_softwareUpdate_rolled_back], [n.text for n in again.notes]
+    assert again.notes[0].text == out.notes[0].text, "повтор — другим текстом"
     assert again.server == "" and fleet.run() == before, "повтор уведомления разобрал по метке новый ход"
     again.notes[0].on_sent()
     assert not (fleet.tmp / "update-rolled-back").exists()
@@ -88,7 +92,7 @@ def test_a_mark_that_cannot_be_marked_taken_is_dropped_as_before(fleet, monkeypa
         raise OSError(28, "No space left on device")
     monkeypatch.setattr(jsonfile, "write", refuse)
     out = fleet.s.fleet_on_start()
-    assert [n.text for n in out.notes] == [TEXT] and fleet.run()["state"] == "rolled_back"
+    assert eventkit.names(out.notes) == [ev.evt_softwareUpdate_rolled_back] and fleet.run()["state"] == "rolled_back"
     assert not (fleet.tmp / "update-rolled-back").exists()
 
 

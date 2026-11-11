@@ -28,6 +28,8 @@ from awgbot.domain.services import ServiceError
 from awgbot.infra import admindns, resolver
 from awgbot.util import timeutil
 from tests.corekit import File
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -507,8 +509,8 @@ def test_the_monitor_says_once_when_the_admin_resolver_dies_and_once_when_back(s
     assert services.db.get_state("admin_dns_failed_once") == "0"
     assert services.admin_dns_health_tick() == [], "после переустановки первый отказ — не тревога"
     notes = services.admin_dns_health_tick()
-    assert [n.text for n in notes] == [
-        f"🔴 Резолвер администратора <code>{ADDR}</code> не отвечает — у устройств администратора нет DNS и имён SMB в туннеле"]
+    assert eventkit.names(notes) == [ev.evt_dns_admin_resolver_down], [n.text for n in notes]
+    assert f"<code>{ADDR}</code>" in notes[0].text, notes[0].text
     assert notes[0].tg_id == ADMIN and not notes[0].critical and not notes[0].force_sound, \
         "ломает DNS только устройствам администратора — без звука, не авария для всех"
     assert len(services.admin_dns_health_tick()) == 1, "не доставленное уведомление потеряно"
@@ -516,7 +518,7 @@ def test_the_monitor_says_once_when_the_admin_resolver_dies_and_once_when_back(s
     assert services.admin_dns_health_tick() == [], "повторный отказ — повторное уведомление"
     adm.alive = True
     back = services.admin_dns_health_tick()
-    assert [n.text for n in back] == ["✅ Резолвер администратора снова отвечает"]
+    assert eventkit.names(back) == [ev.evt_dns_admin_resolver_restored], [n.text for n in back]
     _deliver(back)
     assert services.admin_dns_health_tick() == []
 

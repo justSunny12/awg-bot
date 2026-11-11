@@ -5,6 +5,8 @@
 проецируется наружу, а не как выглядит вывод ipset.
 """
 import pytest
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -199,10 +201,10 @@ def test_404_says_the_file_moved_not_that_we_failed_to_reach_it(services, monkey
 
     _fail_all_tries(services, url, "HTTP Error 404: Not Found", 404)
     notes = services.routing_source_alerts()
-    assert len(notes) == 1
+    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_lists_update_failed, "gone")], [n.text for n in notes]
     assert "404" in notes[0].text
     assert "lists_home_urls" in notes[0].text, "не сказано, где менять адрес"
-    assert "обычно проходят сами" not in notes[0].text, "404 сам не пройдёт"
+    assert not eventkit.of(notes, ev.evt_regionalRouting_lists_update_failed, "down"), "404 сам не пройдёт"
 
 
 def test_unreachable_source_is_not_blamed_for_moving(services, monkeypatch):
@@ -220,14 +222,14 @@ def test_unreachable_source_is_not_blamed_for_moving(services, monkeypatch):
 
     _fail_all_tries(services, url, "HTTP Error 429: Too Many Requests", 429)
     notes = services.routing_source_alerts()
-    assert len(notes) == 1
+    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_lists_update_failed, "down")], [n.text for n in notes]
     assert "429" in notes[0].text, "причина обязана быть в докладе, а не только в логе"
-    assert "не переехал ли файл" not in notes[0].text
+    assert not eventkit.of(notes, ev.evt_regionalRouting_lists_update_failed, "empty"), "недоступный источник назван переехавшим"
 
     # диагноз сменился — это новость, хотя источник плох и до, и после
     services._routing_note_source(url, 0)
     swap = services.routing_source_alerts()
-    assert len(swap) == 1 and "не переехал ли файл" in swap[0].text
+    assert eventkit.names(swap) == [ev.name(ev.evt_regionalRouting_lists_update_failed, "empty")], [n.text for n in swap]
 
 
 def test_recovery_is_reported_for_both_kinds(services, monkeypatch):
@@ -251,7 +253,8 @@ def test_recovery_is_reported_for_both_kinds(services, monkeypatch):
 
         services._routing_note_source(url, 39)
         ok = services.routing_source_alerts()
-        assert len(ok) == 1, f"после «{err or 'пусто'}» о восстановлении не сказали"
+        assert eventkit.names(ok) == [ev.evt_regionalRouting_lists_source_restored], \
+            f"после «{err or 'пусто'}» о восстановлении не сказали"
         assert "39" in ok[0].text
         assert services.routing_source_alerts() == [], "и это тоже однократно"
 

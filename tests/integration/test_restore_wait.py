@@ -16,6 +16,8 @@ import threading
 import pytest
 
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -35,8 +37,8 @@ def _late(services, minutes: int) -> None:
 def test_hello_after_a_restore_is_reported_once_without_sound(services):
     services.restore_wait_start(REPORT)
     notes = services.restore_wait_hello(2)
-    assert len(notes) == 1 and notes[0].silent
-    assert notes[0].text == "🟢 «Pi4» (дача) на связи после восстановления"
+    assert eventkit.names(notes) == [ev.evt_backup_gateway_back] and notes[0].silent
+    assert "«Pi4» (дача)" in notes[0].text, notes[0].text
     assert services.restore_wait_hello(2) == [], "второе «на связи»"
     assert services.restore_wait_hello(3) == [], "снятый после создания резервной копии слот ждали"
 
@@ -48,9 +50,8 @@ def test_after_fifteen_minutes_one_notice_per_silent_slot(services):
     assert services.restore_wait_tick() == [], "срок ещё не вышел"
     _late(services, 16)
     notes = services.restore_wait_tick()
-    assert [n.text for n in notes] == [
-        "⚠️ «Pi4» (дача) не вышел на связь за 15 минут после восстановления — связь с ним не менялась, "
-        "загляни в «🩺 Здоровье» в чате бота шлюза"]
+    assert eventkit.names(notes) == [ev.name(ev.evt_backup_gateway_not_back, "same_link")], [n.text for n in notes]
+    assert "«Pi4» (дача)" in notes[0].text, notes[0].text
     assert notes[0].silent and services.restore_wait_tick() == []
     assert services.restore_wait_hello(2) == [], "ожидание не снято"
 
@@ -60,10 +61,11 @@ def test_on_an_empty_server_the_notice_names_the_reconnect_path(services):
     один, «🔁 Настроить заново», без файлов и команд."""
     services.restore_wait_start({**REPORT, "empty": True})
     _late(services, 16)
-    texts = [n.text for n in services.restore_wait_tick()]
-    assert texts[1] == ("⚠️ «Pi4» (дача) не вышел на связь за 15 минут после восстановления. Если на шлюзе ключи "
-                        "линка новее резервной копии — подключи его заново: карточка шлюза → «✏️ Изменить» → «🔁 Заменить» "
-                        "→ «🔁 Настроить заново»")
+    notes = services.restore_wait_tick()
+    texts = [n.text for n in notes]
+    assert eventkit.names(notes) == [ev.name(ev.evt_backup_gateway_not_back, "empty_server")] * 2, texts
+    assert "«Pi4» (дача)" in texts[1] and texts[1].endswith("«✏️ Изменить» → «🔁 Заменить» → «🔁 Настроить заново»"), \
+        texts[1]
     assert all("gw-bundle" not in t and "awg-gw-bundle" not in t for t in texts), texts
 
 
@@ -74,7 +76,8 @@ def test_a_gateway_already_on_link_before_the_report_is_not_waited_for(services)
     не ставится, «на связи» уходит сразу, а через срок «не вышел» о нём не будет."""
     services.gwlink_session_opened(2, "3.5.0", 2, caps=["cfg1"])
     notes = services.restore_wait_start(REPORT)
-    assert [n.text for n in notes] == ["🟢 «Pi4» (дача) на связи после восстановления"] and notes[0].silent
+    assert eventkit.names(notes) == [ev.evt_backup_gateway_back] and "«Pi4» (дача)" in notes[0].text and notes[0].silent, \
+        [n.text for n in notes]
     assert services.restore_wait_hello(2) == [], "подключённый до отчёта слот всё же ждали"
     _late(services, 16)
     late = [n.text for n in services.restore_wait_tick()]

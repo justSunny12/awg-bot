@@ -17,16 +17,13 @@ import pytest
 from awgbot.domain.selfupdate import marks
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
+from awgbot.proto import events as ev
+from tests import eventkit
 
 fleet = _fc.fleet
 pytestmark = pytest.mark.integration
 
 AT = "2026-11-11T11:02:30+03:00"
-
-
-def _text(minutes: str) -> str:
-    return (f"⚠️ Обновление до v3.5.0 отменено: обновлённый сервер AWG не вышел на связь за {minutes} — вернул v3.4.0. "
-            "Журнал: <code>journalctl -u awg-bot -o short-iso</code>")
 
 
 def _rolled(fleet, **extra) -> None:
@@ -41,7 +38,8 @@ def _rolled(fleet, **extra) -> None:
 def test_the_notice_names_the_window_from_the_mark(fleet):
     _rolled(fleet, minutes=2)
     out = fleet.s.fleet_on_start()
-    assert [n.text for n in out.notes] == [_text("2 минуты")]
+    assert eventkit.names(out.notes) == [ev.evt_softwareUpdate_rolled_back] and "2 минуты" in out.notes[0].text, \
+        [n.text for n in out.notes]
     assert fleet.run()["reason"] == "обновлённый сервер AWG не вышел на связь за 2 минуты", fleet.run()
 
 
@@ -50,7 +48,9 @@ def test_a_repeat_after_an_undelivered_notice_keeps_the_window(fleet):
     fleet.s.fleet_on_start()
     kept = json.loads((fleet.tmp / "update-rolled-back").read_text(encoding="utf-8"))
     assert kept["minutes"] == 21 and kept["taken"] is True
-    assert [n.text for n in fleet.s.fleet_on_start().notes] == [_text("21 минуту")]
+    notes = fleet.s.fleet_on_start().notes
+    assert eventkit.names(notes) == [ev.evt_softwareUpdate_rolled_back] and "21 минуту" in notes[0].text, \
+        [n.text for n in notes]
 
 
 @pytest.mark.parametrize("extra", [{}, {"minutes": "2"}, {"minutes": 0}, {"minutes": 600}, {"minutes": True}],
@@ -58,7 +58,9 @@ def test_a_repeat_after_an_undelivered_notice_keeps_the_window(fleet):
 def test_a_mark_without_a_valid_window_names_the_own_setting(fleet, extra):
     """Метку писал прежний установщик (поля нет) или поле не по правилу окна — как прежде."""
     _rolled(fleet, **extra)
-    assert [n.text for n in fleet.s.fleet_on_start().notes] == [_text("10 минут")]
+    notes = fleet.s.fleet_on_start().notes
+    assert eventkit.names(notes) == [ev.evt_softwareUpdate_rolled_back] and "10 минут" in notes[0].text, \
+        [n.text for n in notes]
 
 
 @pytest.mark.parametrize("value, got", [(2, 2), (60, 60), (1, None), (61, None), ("5", None), (None, None)])

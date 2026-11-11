@@ -21,6 +21,8 @@ import pytest
 from awgbot.domain import gwcfg
 from awgbot.domain.services.types import ServiceError
 from tests.integration import test_gwcfg_delivery as _d
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -248,13 +250,14 @@ def test_a_refused_token_notifies_once_per_document(services, slot, env):
     повторно — тишина; новый документ с тем же отказом — снова одно."""
     _, notes = services.gwcfg_ack_take(1, _ack(services, {"token": "Telegram не принял <новый> токен"}))
     texts = [n.text for n in notes]
-    assert len(texts) == 1 and texts[0].startswith("⚠️ ") and "новый токен бота не применён" in texts[0], texts
+    assert eventkit.names(notes) == [ev.evt_gateway_token_apply_failed], texts
     assert "NASPi" in texts[0] and "&lt;новый&gt;" in texts[0], texts[0]
     _, again = services.gwcfg_ack_take(1, _ack(services, {"token": "Telegram не принял <новый> токен"}))
     assert again == [], "тот же отказ — второе уведомление"
     _, other = services.gwcfg_ack_take(1, _ack(services, {"token": "токен другого бота — не применяю"},
                                                  digest="cd" * 8))
-    assert len(other) == 1 and "другого бота" in other[0].text, [n.text for n in other]
+    assert eventkit.names(other) == [ev.evt_gateway_token_apply_failed] and "другого бота" in other[0].text, \
+        [n.text for n in other]
 
 
 def test_a_temporary_token_refusal_is_silent(services, slot, env):

@@ -32,6 +32,8 @@ from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices
 from tests.integration.test_reserve_hosting import host
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -73,7 +75,7 @@ def test_forced_home_with_an_empty_reserve_after_a_move_by_points_makes_a_new_ge
     assert svc.reserve_out() == "home"
     assert _gens(svc) == (m0 + 1, c0), f"резерв знал M, а поколение прежнее: {_gens(svc)}"
     assert svc.reserve_code() == code0 and not svc.reserve_code_notify_pending(), "по точкам код сменился"
-    assert any("Токен API DNS" in t for t in _texts(acts)), _texts(acts)
+    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed), _texts(acts)
     svc.reserve_out_tick()
     rm.st_in(svc, **{"in": "idle"})
     assert _gens(svc)[0] == m0 + 1, "поколение сменилось второй раз за тот же эпизод"

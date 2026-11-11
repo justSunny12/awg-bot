@@ -5,6 +5,8 @@ import pytest
 
 from awgbot.common import settings
 from awgbot.agent.blocks import DeviceBlock
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -67,7 +69,7 @@ def test_resource_alert_fires_after_streak_and_recovers(services, fake_awg):
         fired.append(services.check_resource_alerts(dict(hi)))
     # алерт ровно на достижении стрика, ни раньше, ни дважды
     assert all(n == [] for n in fired[:-1])
-    assert len(fired[-1]) == 1 and "CPU" in fired[-1][0].text
+    assert eventkit.names(fired[-1]) == [ev.name(ev.evt_health_resource_high, "cpu")] and "CPU" in fired[-1][0].text
     # не доставлено (Telegram лежит) — следующий тик скажет то же самое
     again = services.check_resource_alerts(dict(hi))
     assert len(again) == 1 and again[0].text == fired[-1][0].text
@@ -78,7 +80,7 @@ def test_resource_alert_fires_after_streak_and_recovers(services, fake_awg):
     lo = {"cpu": 10, "ram": 10, "disk": 10}
     rec = [services.check_resource_alerts(dict(lo)) for _ in range(streak)]
     assert all(n == [] for n in rec[:-1])
-    assert len(rec[-1]) == 1 and "норм" in rec[-1][0].text.lower()
+    assert eventkit.names(rec[-1]) == [ev.name(ev.evt_health_resource_recovered, "cpu")], [n.text for n in rec[-1]]
     rec[-1][0].on_sent()
     assert services.db.get_state("res_alert_cpu") == "0"
 

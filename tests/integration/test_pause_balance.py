@@ -7,6 +7,8 @@ import pytest
 from awgbot.common import settings
 from awgbot.agent.enums import PauseMode
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -112,9 +114,8 @@ def test_credit_reasons_and_notifications(services, make_active_client):
     from awgbot.bot import texts
     m = make_active_client("M", tg_id=7570, period_kind="month")
     r = services.extend_period(m.id, "month", keep_remainder=False)
-    own = [n.text for n in r.notifications if n.tg_id == 7570][0]
-    assert own.startswith("✅ Подписка продлена до ") and own.endswith(
-        "\n⏸️ Дней паузы +2 → 4")
+    own = [n.text for n in eventkit.of(r.notifications, ev.evt_subscription_extended, "dated") if n.tg_id == 7570][0]
+    assert own.endswith("\n⏸️ Дней паузы +2 → 4"), own
 
     services.db.set_pause_balance(m.id, 23)
     r = services.extend_period(m.id, "month", keep_remainder=False)
@@ -141,8 +142,8 @@ def test_credit_reasons_and_notifications(services, make_active_client):
     r = services.extend_period(y.id, "year", keep_remainder=False)
     assert texts.pause_credit_line(r.pause) == "⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума годовой подписки (56)"
     r = services.extend_period(y.id, "never", keep_remainder=False)
-    own = [n.text for n in r.notifications if n.tg_id == 7571][0]
-    assert own == "Подписка теперь бессрочная 🎉" and texts.pause_credit_line(r.pause) == ""
+    own = [n.text for n in eventkit.of(r.notifications, ev.evt_subscription_extended, "forever") if n.tg_id == 7571][0]
+    assert "\n" not in own and texts.pause_credit_line(r.pause) == "", own
     d = make_active_client("D", tg_id=7572, period_kind="day")
     r = services.extend_period(d.id, "week", keep_remainder=False)
     assert texts.pause_credit_line(r.pause) == ""

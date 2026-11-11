@@ -13,6 +13,8 @@ import pytest
 
 from awgbot.common import config, settings
 from awgbot.infra import resolver
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -253,11 +255,11 @@ def test_health_tick_alerts_once_and_reports_recovery(services, monkeypatch):
     monkeypatch.setattr(resolver, "service_active", lambda: False)
     assert services.resolver_health_tick() == [], "первый тик отказа — ждём второго"
     notes = services.resolver_health_tick()
-    assert len(notes) == 1 and "не отвечает" in notes[0].text and notes[0].critical
+    assert eventkit.names(notes) == [ev.name(ev.evt_dns_resolver_down, "unit_inactive")] and notes[0].critical
     assert services.resolver_health_tick() == [], "повторный отказ — не повторный алерт"
     alive["v"] = True
     notes = services.resolver_health_tick()
-    assert len(notes) == 1 and "снова отвечает" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_dns_resolver_restored], [n.text for n in notes]
     assert services.resolver_health_tick() == []
 
     _set_dns(monkeypatch, "1.1.1.1", "1.0.0.1")

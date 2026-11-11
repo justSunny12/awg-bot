@@ -7,6 +7,8 @@
 import pytest
 
 from tests.integration._services_routing_common import _device
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -42,8 +44,8 @@ def test_gateway_unreachable_disables_marking_and_alerts_admin_once(
 
     notes = _fail_until_announced(services, fake_routing)
     assert fake_routing.marking is False
-    assert len(notes) == 1 and notes[0].text.startswith("🔴 Шлюз"), notes[0].text
-    assert "не отвечает" in notes[0].text and not notes[0].action, "у «шлюз лёг» кнопки нет"
+    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "gateway_down")], notes[0].text
+    assert notes[0].critical and not notes[0].action, "у «шлюз лёг» кнопки нет"
     assert services.routing_liveness_tick() == []       # повтор — молчим
 
     _settle(services, fake_routing)
@@ -98,7 +100,7 @@ def test_tunnel_up_but_no_internet_behind_it_is_a_failure(services, fake_routing
     _settle(services, fake_routing)
     notes = _fail_until_announced(services, fake_routing, "path")
     assert fake_routing.marking is False
-    assert len(notes) == 1 and "интернета за ним нет" in notes[0].text
+    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "no_path")], [n.text for n in notes]
 
 
 def test_alert_names_the_place_to_fix(services, fake_routing):
@@ -157,7 +159,7 @@ def test_recovery_is_announced_only_after_a_real_alert(services, fake_routing):
     notes = []
     for _ in range(services._RT_UP_STREAK):
         notes += services.routing_liveness_tick()
-    assert len(notes) == 1 and "в строю" in notes[0].text
+    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_restored, "gateway_up")], [n.text for n in notes]
 
 
 # ── отказ применения не должен быть молчаливым ───────────────────────────────
@@ -179,7 +181,7 @@ def test_failed_reconcile_reaches_the_admin_once(services, fake_routing, monkeyp
     services.reconcile_routing()
 
     notes = services.routing_infra_alerts()
-    assert len(notes) == 1
+    assert eventkit.names(notes) == [ev.evt_regionalRouting_apply_failed], [n.text for n in notes]
     assert "dnsmasq" in notes[0].text
     assert services.routing_infra_alerts() == [], "доклад обязан быть однократным"
 
@@ -207,5 +209,5 @@ def test_recovered_reconcile_is_reported_too(services, fake_routing, monkeypatch
     broken["yes"] = False
     services.reconcile_routing()
     notes = services.routing_infra_alerts()
-    assert len(notes) == 1 and "🟢" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_regionalRouting_apply_restored], [n.text for n in notes]
     assert services.routing_infra_alerts() == []

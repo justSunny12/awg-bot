@@ -15,6 +15,8 @@ from awgbot.agent.blocks import DeviceBlock
 
 from awgbot.infra import routing
 from tests.integration._services_routing_common import _device, _routing_all, _srcset
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -195,10 +197,12 @@ def test_grant_and_revoke_notify_holders_too(services, make_active_client, fake_
     _lend(services, owner, 9704, "B")
     notes = services.set_routing_allowed(owner.id, True)
     assert [n.tg_id for n in notes] == [704, 9704]
-    assert notes[1].text.startswith('🇷🇺 К устройствам от профиля <a href="tg://user?id=704">Вася</a> добавлен')
+    assert eventkit.to(notes, ev.evt_regionalRouting_access_granted) == [704, 9704], [n.text for n in notes]
+    assert '<a href="tg://user?id=704">Вася</a>' in notes[1].text, notes[1].text
     notes = services.set_routing_allowed(owner.id, False)
     assert [n.tg_id for n in notes] == [704, 9704]
-    assert notes[1].text.startswith('🇷🇺 РФ-доступ для устройств от профиля <a href="tg://user?id=704">Вася</a> больше')
+    assert eventkit.to(notes, ev.evt_regionalRouting_access_revoked) == [704, 9704], [n.text for n in notes]
+    assert '<a href="tg://user?id=704">Вася</a>' in notes[1].text, notes[1].text
 
 
 def test_single_grant_is_the_bulk_path_and_a_repeat_changes_nothing(

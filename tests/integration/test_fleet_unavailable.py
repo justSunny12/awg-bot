@@ -15,6 +15,8 @@ from awgbot.bot.texts import fleet as ft
 from awgbot.util import timeutil
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
+from awgbot.proto import events as ev
+from tests import eventkit
 
 fleet = _fc.fleet
 pytestmark = pytest.mark.integration
@@ -43,7 +45,8 @@ def test_an_unavailable_gateway_is_skipped_and_catches_up_on_hello(fleet):
     sent = fleet.sent(out)
     assert [s for s, _ in sent] == [2] and sent[0][1]["why"] == "catchup" and sent[0][1]["hold"] is False
     out = fleet.gw_done(2, "3.4.1")
-    assert [n.text for n in out.notes] == ["✅ «Шлюз 2» вышел на связь и обновлён до v3.4.1"]
+    assert eventkit.names(out.notes) == [ev.evt_gateway_caught_up], [n.text for n in out.notes]
+    assert "«Шлюз 2»" in out.notes[0].text and "v3.4.1" in out.notes[0].text, out.notes[0].text
     assert out.notes[0].silent
 
 

@@ -11,6 +11,8 @@ import pytest
 from awgbot.infra import updates
 from awgbot.bot import texts
 import awgbot.common.config as cfg
+from awgbot.proto import events as ev
+from tests import eventkit
 
 
 def _release_json(tag, body="", asset=True, digest_hex=None, name=None, draft=False,
@@ -376,7 +378,7 @@ def test_confirm_applied_update_success(services, monkeypatch):
     services.db.set_state("update_pending", "v1.1.1")
     note = services.confirm_applied_update()
     assert note is not None
-    assert note.text.startswith("✅ Обновлено до v1.1.1\n"), note.text
+    assert eventkit.names([note]) == [ev.evt_softwareUpdate_applied] and "v1.1.1" in note.text.split("\n", 1)[0], note.text
     assert "<blockquote expandable>" in note.text          # changelog под катом
     assert note.keyboard == "update_done"                  # кнопка «В меню» — по имени
     from awgbot.bot import keyboards as kb

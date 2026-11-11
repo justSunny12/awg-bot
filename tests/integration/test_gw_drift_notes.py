@@ -19,7 +19,9 @@ import datetime
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.proto import events as ev
 from awgbot.util import gwlink, timeutil
+from tests import eventkit
 from tests.conftest import SH
 
 pytestmark = pytest.mark.integration
@@ -149,7 +151,7 @@ def test_a_refusal_of_the_current_set_is_notified_once(services, slot):
     _online(services)
     _refuse(services, "dnsmasq <b>не</b> поднялся & всё")
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1, [n.text for n in notes]
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
     note = notes[0]
     lines = note.text.splitlines()
     assert lines[0] == ('🛰 <a href="https://t.me/awgtestbot?start=gw-1">NASPi</a>: '
@@ -171,7 +173,7 @@ def test_a_new_set_of_differences_is_notified_again_once(services, slot):
     assert len(services.gw_bundle_drift_notes()) == 1
     _snap(services, _installed(services, lan_subnets="192.168.1.0/24", resolver="1.1.1.1"))
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1 and "резолвер" in notes[0].text, "новое расхождение прошло молча"
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift] and "резолвер" in notes[0].text, "новое расхождение прошло молча"
     assert services.gw_bundle_drift_notes() == []
 
 
@@ -184,7 +186,7 @@ def test_markup_from_the_gateway_does_not_reach_the_message(services, slot):
     _online(services)
     _refuse(services)
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift]
     assert "<b>x</b>" not in notes[0].text and "&lt;b&gt;x&lt;/b&gt;&amp;" in notes[0].text, notes[0].text
 
 
@@ -194,7 +196,7 @@ def _admin_note(services) -> str:
     _online(services)
     _refuse(services)
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1, [n.text for n in notes]
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
     assert notes[0].text.splitlines()[0].endswith("конфигурация неактуальна — устройства администратора"), notes[0].text
     return notes[0].text
 
@@ -283,7 +285,7 @@ def test_a_difference_that_went_away_gets_one_quiet_all_clear(services, slot):
     assert len(services.gw_bundle_drift_notes()) == 1
     _snap(services, _installed(services))
     notes = services.gw_bundle_drift_notes()
-    assert [n.text for n in notes] == ["✅ NASPi: конфигурация актуализирована"]
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift_cleared] and "NASPi" in notes[0].text, [n.text for n in notes]
     assert services.gw_bundle_drift_notes() == [], "отбой повторился"
 
 
@@ -435,7 +437,7 @@ def test_a_cfg1_refusal_of_the_current_document_is_notified_once(services, cfg1)
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24"), env="0" * 16)
     _cfg_refuse(services, {"env": "dnsmasq <b>не</b> поднялся", "link": "dnsmasq <b>не</b> поднялся"})
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1, [n.text for n in notes]
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
     lines = notes[0].text.splitlines()
     assert lines[0].endswith("конфигурация неактуальна — локальные подсети, конфиг линка"), lines[0]
     assert lines[1].startswith("Шлюз не применил: dnsmasq &lt;b&gt;не&lt;/b&gt; поднялся"), lines[1]
@@ -475,7 +477,7 @@ def test_a_refused_link_is_named_in_the_head_without_values(services, cfg1):
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24"), link="0" * 16)
     _cfg_refuse(services, {"link": "AllowedIPs: 172.16.0.0/12 шире /16"})
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1, [n.text for n in notes]
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], [n.text for n in notes]
     lines = notes[0].text.splitlines()
     assert lines[0].endswith("конфигурация неактуальна — конфиг линка"), lines[0]
     assert lines[1] == "Шлюз не применил: AllowedIPs: 172.16.0.0/12 шире /16", lines
@@ -488,7 +490,7 @@ def test_a_whole_document_refused_names_what_drifts(services, cfg1):
     _snap_cfg(services, _installed(services, resolver="1.1.1.1"), env="0" * 16)
     _cfg_refuse(services, {"*": "PEER_LAN_NETS: 172.16.0.0/12 — префикс вне /16–/30"})
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1 and "резолвер" in notes[0].text.splitlines()[0], [n.text for n in notes]
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift] and "резолвер" in notes[0].text.splitlines()[0], [n.text for n in notes]
     assert "Шлюз не применил: PEER_LAN_NETS" in notes[0].text
 
 
@@ -513,7 +515,7 @@ def test_a_cfg1_notification_carries_no_file_button(services, cfg1):
     _snap_cfg(services, _installed(services, lan_subnets="192.168.1.0/24"), env="0" * 16)
     _cfg_refuse(services, {"env": "exit 1"})
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift]
     assert not notes[0].action, f"кнопка файла под уведомлением: {notes[0].action}"
 
 
@@ -526,7 +528,7 @@ def test_a_refused_link_alone_is_notified_too(services, cfg1, monkeypatch):
     assert not services.gwlink_config_drift_items(cfg1), "сценарий — без расхождения окружения"
     _cfg_refuse(services, {"link": "проба линка не прошла — вернул прежний"})
     notes = services.gw_bundle_drift_notes()
-    assert len(notes) == 1, "отказ применить конфиг линка прошёл без уведомления"
+    assert eventkit.names(notes) == [ev.evt_gateway_config_drift], "отказ применить конфиг линка прошёл без уведомления"
     assert "Шлюз не применил: проба линка не прошла" in notes[0].text
 
 

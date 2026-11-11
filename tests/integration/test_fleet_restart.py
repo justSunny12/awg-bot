@@ -16,6 +16,8 @@ from tests.integration import test_gwlink_channel as _ch
 from tests.integration.test_gwlink_channel import _connect, _until
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
+from awgbot.proto import events as ev
+from tests import eventkit
 
 fleet = _fc.fleet
 link = _ch.link
@@ -69,7 +71,7 @@ async def test_the_wire_carries_the_command_and_the_answer(services, link, monke
     shown: list = []
 
     async def on_fleet(services_, out):
-        shown.extend(n.text for n in out.notes)
+        shown.extend(out.notes)
     monkeypatch.setattr(ls_upd, "_on_fleet", on_fleet)
     gw = await _connect(link)
     await gw.send("hello", {"proto": gwlink.PROTO, "agent": "4.0.0", "caps": ["cfg1", "upd1"]})
@@ -86,7 +88,8 @@ async def test_the_wire_carries_the_command_and_the_answer(services, link, monke
     await _until(lambda: services.fleet_slot(1).get("state") == "done")
     assert services.fleet_slot(1)["state"] == "done"
     await _until(lambda: shown)
-    assert shown == ["✅ «NASPi» вышел на связь и обновлён до v4.0.1"]
+    assert eventkit.names(shown) == [ev.evt_gateway_caught_up], [n.text for n in shown]
+    assert "«NASPi»" in shown[0].text and "v4.0.1" in shown[0].text, shown[0].text
     await gw.close()
 
 

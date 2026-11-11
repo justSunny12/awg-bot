@@ -7,8 +7,10 @@ import sqlite3
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.proto import events as ev
 from awgbot.infra import routing
 from awgbot.util import timeutil
+from tests import eventkit
 
 ADMIN = config.ADMIN_ID
 
@@ -104,7 +106,7 @@ def test_failover_switches_after_threshold_and_stays(two, services):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 2 and services.switched == ["awglink2"]
     assert services.db.get_state(services._RT_LINK_KEY) == "1", "маркировка не снималась ни на такт"
-    assert len(notes) == 1 and "переключён" in notes[0].text and "Pi2" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_regionalRouting_gateway_switched] and "Pi2" in notes[0].text
     assert not notes[0].critical, "переехали на резерв — люди с РФ-адресом, это не авария"
     # прежний ожил — остаётся в резерве, одно письмо
     services.probe[1] = "ok"
@@ -112,7 +114,7 @@ def test_failover_switches_after_threshold_and_stays(two, services):
     for _ in range(services._RT_UP_STREAK):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 2, "липкость: обратно не возвращаемся"
-    assert len(notes) == 1 and "остаётся в резерве" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_regionalRouting_standby_up]
     assert services.routing_liveness_tick() == []
 
 
@@ -125,7 +127,8 @@ def test_failover_needs_a_healthy_candidate_else_degrades(two, services):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 1 and services.switched == []
     assert services.db.get_state(services._RT_LINK_KEY) == "0", "гашение, как без резерва"
-    assert len(notes) == 1 and "тоже не отвечает" in notes[0].text and notes[0].critical
+    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "gateway_down")] and notes[0].critical
+    assert "тоже не отвечает" in notes[0].text, "резервный слот не назван лежащим"
     # резерв ожил — вытаскивает из деградации
     services.probe[2] = "ok"
     for _ in range(services._RT_UP_STREAK):
@@ -149,7 +152,7 @@ def test_second_switch_within_the_interval_is_refused(two, services):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 2, "второе переключение подряд не делаем"
     assert services.db.get_state(services._RT_LINK_KEY) == "0"
-    assert len(notes) == 1 and "Второе переключение" in notes[0].text
+    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_unavailable, "switch_refused")]
     # интервал прошёл — можно
     old = timeutil.to_iso(timeutil.now() - __import__("datetime").timedelta(minutes=30))
     services.db.set_state(services._RT_SWITCHED_KEY, old)
@@ -176,13 +179,13 @@ def test_standby_outage_is_announced_late_and_quietly(two, services):
     for _ in range(services._rt_window_size() * 2):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 1 and services.db.get_state(services._RT_LINK_KEY) == "1"
-    assert len(notes) == 1 and "Резервный" in notes[0].text and not notes[0].critical
+    assert eventkit.names(notes) == [ev.evt_regionalRouting_standby_down] and not notes[0].critical
     assert services.routing_liveness_tick() == []
     services.probe[2] = "ok"
     notes = []
     for _ in range(services._RT_UP_STREAK):
         notes += services.routing_liveness_tick()
-    assert len(notes) == 1 and "снова отвечает" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_regionalRouting_standby_up]
 
 
 def test_manual_switch_ignores_thresholds_and_the_interval(two, services):
@@ -253,7 +256,7 @@ def test_a_hand_switch_during_the_probes_is_not_overridden_by_the_tick(two, serv
     notes = services.routing_liveness_tick()
     assert services.active_gateway().id == 2 and services.switched == ["awglink2"], services.switched
     assert services.db.get_state(services._RT_SWITCHED_KEY) is None, "такт записал автоматическое переключение поверх ручного"
-    assert not [n for n in notes if "переключён" in n.text], [n.text for n in notes]
+    assert not eventkit.of(notes, ev.evt_regionalRouting_gateway_switched), [n.text for n in notes]
     services._probe_slot = lambda g, active=False: services.probe[g.id]
     _settle(services)
     assert services.active_gateway().id == 2, "следующие такты увели трафик с выбранного рукой слота"
@@ -738,7 +741,7 @@ def test_a_hand_changed_port_of_a_fresh_slot_asks_to_put_it_back(
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 443\n")
     notes = services.gateway_sync_link_ports()
     assert services.db.gateway(1).link_port == 47231 and refreshed == []
-    assert len(notes) == 1 and "ListenPort = 47231" in notes[0].text and "Перевыпусти" not in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_gateway_link_port_changed_outside] and "ListenPort = 47231" in notes[0].text and "Перевыпусти" not in notes[0].text
     assert not notes[0].action, "под уведомлением кнопка перевыпуска"
     assert services.gateway_sync_link_ports() == [], "второй раз — тишина"
 
@@ -773,7 +776,7 @@ def test_a_hand_changed_port_of_a_channel_managed_link_asks_to_put_it_back(
     assert services.gateway_sync_link_ports() == [], "второй раз — тишина"
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 8443\n")
     again = services.gateway_sync_link_ports()
-    assert len(again) == 1 and "изменён руками на <code>8443</code> (был <code>47231</code>)" in again[0].text, [n.text for n in again]
+    assert eventkit.names(again) == [ev.evt_gateway_link_port_changed_outside] and "изменён руками на <code>8443</code> (был <code>47231</code>)" in again[0].text, [n.text for n in again]
     assert services.db.gateway(1).link_port == 47231 and refreshed == []
 
 

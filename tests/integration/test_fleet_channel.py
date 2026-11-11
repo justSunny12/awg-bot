@@ -30,6 +30,8 @@ from awgbot.util import gwlink
 from tests.unit import _linkclient_session_common as _c
 from tests.unit._fleet_common import rel
 from tests.unit._linkclient_session_common import KEY, _Conn, _reply
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -351,7 +353,7 @@ def test_the_agent_tells_the_server_it_takes_the_command():
 def test_the_applied_note_of_the_agent_is_one_silent_line(agent):
     agent._upd_save({"id": "a1b2c3d4", "target": "v4.0.1", "state": "applying", "step": "v4.0.1"})
     note = agent.update_applied_note("v4.0.1", True)
-    assert note.text == "✅ Агент обновлён до v4.0.1 по команде сервера AWG" and note.silent
+    assert eventkit.names([note]) == [ev.evt_gateway_updated] and "v4.0.1" in note.text and note.silent, note.text
     agent._upd_save({"id": "a1b2c3d4", "target": "v4.1.0", "state": "applying", "step": "v4.0.1"})
     assert agent.update_applied_note("v4.0.1", True) is None, "промежуточная ступень сказала «обновлён»"
     agent._upd_save({})

@@ -419,7 +419,7 @@ def test_the_tick_reports_an_expired_trial_with_its_message(svc, world):
     assert svc.firewall_trial_tick() is None, "проба идёт — сообщать не о чем"
     _age(world, past=True)
     done = svc.firewall_trial_tick()
-    assert done["msg"] == 777 and "не получено подтверждение" in done["text"]
+    assert done["msg"] == 777 and done["variant"] == "expired", done
     assert svc.firewall_trial_tick() is None
 
 

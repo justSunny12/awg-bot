@@ -18,6 +18,8 @@ import pytest
 from awgbot.util import timeutil
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
+from awgbot.proto import events as ev
+from tests import eventkit
 
 fleet = _fc.fleet
 pytestmark = pytest.mark.integration
@@ -42,9 +44,9 @@ def _failed_catchup(fleet, monkeypatch):
 
 def test_a_failed_catch_up_note_offers_the_retry_for_that_slot(fleet, monkeypatch):
     out = _failed_catchup(fleet, monkeypatch)
-    assert len(out.notes) == 1, out.notes
+    assert eventkit.names(out.notes) == [ev.name(ev.evt_gateway_catchup_failed, "retry")], out.notes
     note = out.notes[0]
-    assert note.text.endswith("— повторю через 30 минут"), note.text
+    assert note.text.endswith("30 минут"), note.text
     assert note.action == ("gw_retry", 1), f"уведомление о неудачном догоне без «🔁 Повторить»: {note.action}"
     assert note.silent
 
@@ -59,7 +61,7 @@ def test_the_given_up_note_offers_the_retry_too(fleet, monkeypatch):
         assert [s for s, _ in fleet.sent(fleet.tick())] == [1]
         out = fleet.ack(1, "failed", error="GitHub не ответил")
     assert fleet.st(1)["final"] is True
-    assert "повторов больше не будет" in out.notes[0].text, out.notes[0].text
+    assert eventkit.names(out.notes) == [ev.name(ev.evt_gateway_catchup_failed, "final")], out.notes[0].text
     assert out.notes[0].action == ("gw_retry", 1), out.notes[0].action
 
 

@@ -24,8 +24,10 @@ import pytest
 
 from awgbot.common import config
 from awgbot.domain import fwtrial
+from awgbot.proto import events as ev
 from awgbot.runtime import scheduler
 from awgbot.runtime.scheduler import setup_scheduler
+from tests import eventkit
 from tests.integration import test_fwtrial as _ft
 from tests.integration.test_fwtrial import _age, _msg, _start
 
@@ -64,7 +66,7 @@ async def test_a_trial_cut_before_its_term_is_closed_on_the_next_tick_as_cut(tic
     world.core.left = 0                    # служба хоста перезапустилась: пробы в ядре нет, срок не вышел
     await tick.run()
     (note,) = tick.sent
-    assert "прервано другим действием" in note.text and "не получено подтверждение" not in note.text, note.text
+    assert eventkit.names([note]) == [ev.name(ev.evt_firewall_rolled_back, "cut")], note.text
     assert note.force_sound is True
     assert fwtrial.current(world.db) is None and fwtrial.last(world.db)["outcome"] == fwtrial.CUT
     assert _deleted(tick.bot) == [("delete_message", config.ADMIN_ID, 555)], "сообщение с кнопками не заменено итогом"
@@ -79,7 +81,7 @@ async def test_a_trial_whose_term_ran_out_is_expired_as_before(tick, world):
     _age(world, past=True)
     await tick.run()
     (note,) = tick.sent
-    assert "не получено подтверждение" in note.text, note.text
+    assert eventkit.names([note]) == [ev.name(ev.evt_firewall_rolled_back, "expired")], note.text
     assert fwtrial.last(world.db)["outcome"] == fwtrial.EXPIRED
     assert _deleted(tick.bot) == [("delete_message", config.ADMIN_ID, 777)]
 
