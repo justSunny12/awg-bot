@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from awgbot.agent.health.model import HealthNote, HostStatus, Metrics, ResourceNote
+from awgbot.agent.health.model import HealthNote, HostStatus, Metrics, Resource, ResourceNote, ResourceWhat
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Moment
 
@@ -45,7 +45,15 @@ class Api(Protocol):
     def resources(self, metrics: Metrics, warmup: bool = False) -> list[ResourceNote]:
         """Замер ресурсов от такта: серии превышений и нормы. `warmup` — первый
         замер процесса: серий не двигает. Тревоги по ресурсам выключены в
-        настройках — пусто."""
+        настройках — пусто. Слово о тревоге повторяется каждым замером, пока
+        не названо доставленным (`resource_told`)."""
+
+    @act
+    def resource_told(self, resource: Resource, what: ResourceWhat) -> None:
+        """Слово о ресурсе доставлено администратору: тревога взведена (`high`)
+        или снята (`recovered`). Отметка ставится по доставке, а не по замеру:
+        сеть падает вместе с бедой, и тревога, записанная до отправки, не ушла
+        бы, а первым и единственным словом пришёл бы отбой."""
 
     @act
     def started_put(self, mark: Moment) -> bool:

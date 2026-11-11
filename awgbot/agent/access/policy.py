@@ -207,6 +207,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "health.restart_awg": Rule(roles=ADMINS),
     "health.observe": _OWN,
     "health.resources": _OWN,
+    "health.resource_told": _OWN,
     "health.started_put": _OWN,
     # gw (роль шлюза): отвечает на вопросы и чинит обвязку только администратор шлюза — в чате
     # бота шлюза или с терминала шлюза; ключом API — нет: ответ на вопрос решает, кому верит шлюз

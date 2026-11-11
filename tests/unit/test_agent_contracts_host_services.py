@@ -27,7 +27,7 @@ MODULES = ("firewall", "sshaccess", "resolver", "health")
 OWN = ("firewall.enabled", "firewall.due", "firewall.trial_attach", "firewall.tick", "firewall.told",
        "firewall.legacy_gate_retire", "sshaccess.tick", "resolver.for_migration", "resolver.on_migration_start",
        "resolver.on_promote", "resolver.on_cancel", "resolver.ensure_dropin", "resolver.tick", "health.observe",
-       "health.resources", "health.started_put")
+       "health.resources", "health.resource_told", "health.started_put")
 
 
 def _ops() -> dict[str, typing.Callable[..., object]]:
