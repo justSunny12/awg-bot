@@ -128,7 +128,7 @@ class Agent:
         настройки установки); `sshaccess` — модуля порта входа (sshd,
         настройка порта, фильтр входа); `health` — модуля здоровья хоста
         (служба AWG, замер ресурсов, настройки). Порты не названы — модуля
-        в сборке нет: гостевой экземпляр резолвером и sshd хоста не управляет."""
+        в сборке нет: гостевой экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})

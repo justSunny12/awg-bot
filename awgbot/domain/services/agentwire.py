@@ -428,7 +428,9 @@ def build(services) -> Agent:
                  subscription=agentports_subscription.ports(services),
                  mail=agentports_mail.ports(resumer=agentports_mail.resumer_for(services)),
                  traffic=agentports_traffic.ports(services),
-                 # гостевой экземпляр службами хоста не управляет — модулей резолвера и порта входа у него нет
-                 resolver=None if config.GUEST else agentports_resolver.ports(),
+                 # резолвер пользователей собирается и у гостевого экземпляра: его чтения зовёт экран
+                 # сервера, а от управления гостя закрывает перечень отказов гостя, как прежде
+                 resolver=agentports_resolver.ports(),
+                 # sshd хоста гостевой экземпляр не трогает — модуля порта входа у него нет
                  sshaccess=None if config.GUEST else agentports_sshaccess.ports(),
                  health=agentports_health.ports(services))

@@ -29,7 +29,7 @@ class ReserveOutHealthMixin:
         if q is not None:
             return bool(q and self.reserve_online() and self.reserve_peer_seen() == "ok" and self._tg_reachable())
         try:
-            awg_ok = str(self.db.get_state("last_server_ok") or "") == "1"
+            awg_ok = self.agent.health.last_ok() is True
         except Exception:                                     # noqa: BLE001
             awg_ok = False
         pair_ok = self.reserve_online() and self.reserve_peer_seen() == "ok"

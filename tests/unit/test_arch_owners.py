@@ -135,9 +135,8 @@ DERIVED = {
 # которые через это место читаются и пишутся. Новое такое место без строки здесь — провал.
 UNSEEN = {
     "awgbot/infra/db/core.py::get_state_json": (),                       # само хранилище: ключ — вызывающего
-    "awgbot/domain/alerts.py::_mark": ("gwst_armed_*", "res_alert_*"),
-    "awgbot/domain/alerts.py::streak_alert": ("gwst_hi_*", "gwst_lo_*", "gwst_armed_*",
-                                              "res_hi_*", "res_lo_*", "res_alert_*"),
+    "awgbot/domain/alerts.py::_mark": ("gwst_armed_*",),
+    "awgbot/domain/alerts.py::streak_alert": ("gwst_hi_*", "gwst_lo_*", "gwst_armed_*"),
     "awgbot/domain/backup/meta.py::_state": ("gwlink_session_N", "gwlink_snap_N", "gwkeep_N", "gwlink_seen_N",
                                              "update_installed_digest", "db_line"),
     "awgbot/domain/fwtrial.py::_load": ("fw_trial", "fw_trial_last"),

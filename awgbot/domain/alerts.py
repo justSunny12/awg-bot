@@ -42,11 +42,13 @@ def streak_alert(db, keys: tuple[str, str, str], bad: bool | None, streak: int,
     counts, word = _streak.advance(was, bad, armed, streak)
     notes: list[Notification] = []
     if word == "high":
+        kind = kind_on
         notes.append(Notification(to, on_text, force_sound=loud, critical=critical,
-                                  on_sent=armer(db, armed_key, "1"), kind=kind_on, variant=variant))
+                                  on_sent=armer(db, armed_key, "1"), kind=kind, variant=variant))
     elif word == "recovered":
+        kind = kind_off
         notes.append(Notification(to, off_text, on_sent=armer(db, armed_key, "0"),
-                                  kind=kind_off, variant=variant if kind_off else ""))
+                                  kind=kind, variant=variant if kind else ""))
     db.set_state(hi_key, str(counts.hi))
     db.set_state(lo_key, str(counts.lo))
     return notes

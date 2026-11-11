@@ -10,6 +10,7 @@ import sqlite3
 
 from awgbot.common import config
 from awgbot.proto import events as ev
+from awgbot.proto.types import Moment
 from awgbot.infra import awg
 from awgbot.infra import routing
 from awgbot.util import probenet
@@ -183,12 +184,9 @@ class ReconcileMixin:
         current = awg.service_started_at()
         if not current:
             return False
-        stored = self.db.get_state("service_started_at")
-        if current != stored:
-            self.db.set_state("service_started_at", current)
-            if stored is not None:                        # не первый запуск
-                self.reconcile_blocks()
-                self.reconcile_ssh_access()               # SSH-фильтр тоже слетел
-                routing.invalidate_self_check()           # обвязка могла подняться/лечь
-                return True
+        if self.agent.health.started_put(Moment(current)):    # метка сменилась, и это не первый запуск
+            self.reconcile_blocks()
+            self.reconcile_ssh_access()                   # SSH-фильтр тоже слетел
+            routing.invalidate_self_check()               # обвязка могла подняться/лечь
+            return True
         return False

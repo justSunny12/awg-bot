@@ -132,24 +132,22 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                 from awgbot.bot import texts
                 from awgbot.infra import hostmetrics
                 notes = []
+                health = services.agent.health
                 with db.transaction():
-                    prev = db.get_state("last_server_ok")
-                    cur = "1" if ok else "0"
-                    # (1) скачок статуса 🔴/🟢 — обычное уведомление (тихое ночью)
-                    if prev is not None and prev != cur:
-                        kind = ev.evt_interface_service_up if ok else ev.evt_interface_service_down
-                        notes.append(Notification(
-                            config.ADMIN_ID, texts.HB_SERVER_UP if ok else texts.HB_SERVER_DOWN, kind=kind))
-                    if prev != cur:
-                        db.set_state("last_server_ok", cur)
-                    # показ в шапке («🔄 Обновить» пишет server_ok_view) — тоже за
-                    # монитором, иначе после первого нажатия шапка замерзала навсегда
-                    db.set_state("server_ok_view", cur)
+                    # (1) скачок статуса 🔴/🟢 — обычное уведомление (тихое ночью); отметки монитора и
+                    #     показа в шапке ведёт модуль здоровья;
                     # (2) устойчивый простой сервиса ≥ N минут → ГРОМКИЙ алерт (один раз)
-                    notes += services.service_failure_alerts(ok)
+                    for note in health.observe(ok):
+                        if note.what == "service_stayed_down":
+                            notes.append(services.service_stayed_down_alert(note))
+                            continue
+                        up = note.what == "service_up"
+                        kind = ev.evt_interface_service_up if up else ev.evt_interface_service_down
+                        notes.append(Notification(
+                            config.ADMIN_ID, texts.HB_SERVER_UP if up else texts.HB_SERVER_DOWN, kind=kind))
                     # (3) метрики железа: co-located — читаем локально (/proc, statvfs),
                     #     снимок в state (инфобокс) + гистерезис ресурс-алертов
-                    snap = hostmetrics.collect_and_store(db)
+                    snap = health.measure()
                     notes += services.check_resource_alerts(snap, warmup=hostmetrics.cpu_warmup())
                 return notes
 

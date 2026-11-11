@@ -26,7 +26,7 @@ class Metrics:
 @dataclass(frozen=True)
 class HostStatus:
     """Здоровье хоста из последнего такта: `ok` — служба AWG отвечает; `at` —
-    когда это проверяли; `started_at` — метка старта службы; `metrics` —
+    когда это проверяли (`None` — момент проверки не хранится); `started_at` — метка старта службы; `metrics` —
     последний замер ресурсов и когда он снят."""
     ok: bool
     at: Moment | None

@@ -68,9 +68,12 @@ def test_the_marks_of_the_tick_are_no_events(services, monkeypatch):
     assert jrnequiv.events_after(services.db._connection(), after) == []
 
 
-def test_the_guest_builds_no_resolver_module(services, monkeypatch):
+def test_the_guest_reads_the_resolver_state_as_before(services, monkeypatch):
+    """Экран сервера у гостевого экземпляра читает состояние резолвера; от управления его
+    закрывает перечень отказов гостя, а не отсутствие модуля."""
     monkeypatch.setattr(config, "GUEST", True)
-    assert agentwire.build(services).resolver is None
+    assert agentwire.build(services).resolver is not None
+    assert services.private_dns_info()["mode"] in ("private", "public")
 
 
 def test_without_the_module_reads_refuse_as_the_guest_and_exits_of_the_migration_do_nothing(services, monkeypatch):
