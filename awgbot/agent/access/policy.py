@@ -209,6 +209,38 @@ POLICY: Final[Mapping[str, Rule]] = {
     "health.resources": _OWN,
     "health.resource_told": _OWN,
     "health.started_put": _OWN,
+    # slots: слоты шлюзов ведёт администратор; вход канала операциями не становится
+    "slots.list": Rule(roles=ADMINS),
+    "slots.get": Rule(roles=ADMINS),
+    "slots.channel": Rule(roles=ADMINS),
+    "slots.remove": Rule(roles=ADMINS),
+    "slots.prefer": Rule(roles=ADMINS),
+    "slots.label": Rule(roles=ADMINS),
+    "slots.lan_put": Rule(roles=ADMINS),
+    "slots.rekey_state": Rule(roles=ADMINS),
+    "slots.rekey": Rule(roles=ADMINS),
+    "slots.rekey_cancel": Rule(roles=ADMINS),
+    "slots.join_issue": Rule(roles=ADMINS),
+    "slots.join_code": Rule(roles=ADMINS),
+    "slots.join_cancel": Rule(roles=ADMINS),
+    "slots.bot_put": Rule(roles=ADMINS),
+    "slots.bot_off": Rule(roles=ADMINS),
+    "slots.smb_tunnel_put": Rule(roles=ADMINS),
+    # routing: включение, разрешение профилям и переключение — администратор; переключатели
+    # устройств — владелец и держатель; личный список и счёт — владелец профиля
+    "routing.state": Rule(roles=ADMINS),
+    "routing.provision": Rule(roles=ADMINS),
+    "routing.switch": Rule(roles=ADMINS),
+    "routing.profiles_put": Rule(roles=ADMINS),
+    "routing.counts": Rule(roles=USERS, owning="profile", arg="profile"),
+    "routing.device_put": Rule(roles=HANDS, owning="device", arg="device"),
+    "routing.devices_put": _OWN,                         # пачка — прежнему слою в процессе: цель у неё не одна
+    "routing.health": Rule(roles=USERS, owning="profile", arg="profile"),
+    "routing.domains": Rule(roles=USERS, owning="profile", arg="profile"),
+    "routing.domains_add": Rule(roles=USERS, owning="profile", arg="profile"),
+    "routing.domain_remove": Rule(roles=USERS, owning="profile", arg="profile"),
+    "routing.domains_clear": Rule(roles=USERS, owning="profile", arg="profile"),
+    "routing.lists_refresh": _OWN,
     # gw (роль шлюза): отвечает на вопросы и чинит обвязку только администратор шлюза — в чате
     # бота шлюза или с терминала шлюза; ключом API — нет: ответ на вопрос решает, кому верит шлюз
     "gw.questions": Rule(roles=ADMINS, via=_ON_GATEWAY),
