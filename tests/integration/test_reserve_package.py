@@ -303,6 +303,7 @@ def test_the_timer_does_not_send_when_the_content_has_not_changed(paired, make_a
     assert paired.reserve_pkg_tick() is None
 
 
+@pytest.mark.jrn_raw("пишет сырым соединением нарочно: правка без события едет только таймерным пакетом")
 def test_the_timer_sends_when_the_content_has_changed_without_an_event(paired, make_active_client, clock):
     """Расход трафика и сроки «в пути» едут таймерным пакетом, хотя событием не были."""
     client = make_active_client(name="Профиль", tg_id=7001)

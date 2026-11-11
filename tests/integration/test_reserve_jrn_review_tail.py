@@ -196,6 +196,7 @@ def _power_loss_crash(duo) -> dict:
     return ids
 
 
+@pytest.mark.jrn_raw("пропажа питания подменяет файл базы прежним содержимым")
 def test_a_guest_fork_beyond_my_numbers_applies_from_what_the_base_has(duo):
     """Точка гостя дальше моих номеров: применённое — то, что база правда имеет (Анна в
     ней есть), а не подтверждённое резервом: иначе свои же события Анны пришли бы
@@ -229,6 +230,7 @@ def test_the_events_the_primary_lost_come_back_from_the_reserve_store_and_the_ba
     assert int(duo.a.db.jrn_meta()["applied"]) == duo.gdb.jrn_last_i()
 
 
+@pytest.mark.jrn_raw("пропажа питания подменяет файл базы прежним содержимым")
 def test_a_jneed_beyond_the_reserve_store_goes_to_the_guest_as_before(duo):
     """Хранилище резерва не начинается с просимого номера (разрыв не прикрывать) — просьба
     уходит гостю, как прежде."""

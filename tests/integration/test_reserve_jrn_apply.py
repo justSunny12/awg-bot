@@ -91,7 +91,12 @@ def pair(services, make_active_client, tmp_path):
     db.add_traffic_bulk([(dev.device_id, 1000, 500)])
     capture(db)
     with db._tx() as cur:
-        cur.execute("DELETE FROM jrn_counts")              # дельты до начала пары — не наши (сторож мог включить захват раньше)
+        # события и дельты до начала пары — не наши (сторож эквивалентности мог включить захват раньше):
+        # и их номера — события тестов пачек нумеруются с 1; без сторожа захват до этой строки
+        # выключен, и всё это пусто
+        cur.execute("DELETE FROM jrn_events")
+        cur.execute("DELETE FROM sqlite_sequence WHERE name = 'jrn_events'")
+        cur.execute("DELETE FROM jrn_counts")
     p = Pair(db, tmp_path)
     p.svc, p.cid, p.did = services, ivan.id, dev.device_id
     yield p

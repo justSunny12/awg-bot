@@ -247,27 +247,36 @@ def pytest_runtest_makereport(item, call):
 @pytest.fixture(autouse=True)
 def _jrn_equivalence(request, tmp_path_factory):
     """Сторож эквивалентности журнала (tests/jrnequiv.py): при AWG_JRN_EQUIV=1
-    на каждом интеграционном тесте с базой события держателя, применённые к
-    копии базы на начало теста, должны дать те же решения, маски и данные хоста,
-    что живая база. В обычном прогоне выключен."""
+    на каждом интеграционном тесте с базой копия базы на начало теста, догнанная
+    тем, что база получила за тест (события держателя; применённое, откаты хвоста
+    и записи без события по устройству журнала — образами строк), должна дать те
+    же решения, маски и данные хоста, что живая база. В обычном прогоне выключен;
+    что режим жив, сторожит tests/unit/test_jrn_equiv_mode.py."""
     from tests import jrnequiv
     if (not jrnequiv.enabled() or "db" not in request.fixturenames
             or "integration" not in request.node.path.parts or request.node.get_closest_marker("jrn_raw")):
         yield
         return
     database = request.getfixturevalue("db")
+    if not hasattr(database, "_connection"):            # «db» — параметр теста, а не база
+        yield
+        return
     # режим триггеров соединения базы — тот, что был при его открытии (гость или основа);
     # подмена config.GUEST посреди теста уже открытого соединения не меняет
     guest = bool(getattr(_config, "GUEST", False))
     copy = str(tmp_path_factory.mktemp("jrn-equiv") / "copy.db")
-    jrnequiv.start(database, copy)
+    jrnequiv.start(database, copy, guest)
     path = database.path
-    yield
-    if getattr(request.node, "_jrn_call_failed", True):
-        return                                          # тело упало или не дошло — сверять нечего
-    problems = jrnequiv.check(path, copy, guest)
+    try:
+        yield
+    finally:
+        try:
+            failed = getattr(request.node, "_jrn_call_failed", True)     # тело упало или не дошло — сверять нечего
+            problems = [] if failed else jrnequiv.check(path, copy, guest)
+        finally:
+            jrnequiv.stop()
     if problems:
-        pytest.fail("журнал: запись мимо событий — следующий получил бы другую базу:\n  " + "\n  ".join(problems),
+        pytest.fail(jrnequiv.FAIL_HEAD + " — следующий получил бы другую базу:\n  " + "\n  ".join(problems),
                     pytrace=False)
 
 

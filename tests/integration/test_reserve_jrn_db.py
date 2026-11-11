@@ -419,6 +419,7 @@ def test_the_refusal_rolls_back_the_whole_transaction_with_its_counters(world):
     assert _month(db, did) == (before[0] + 5, before[1] + 5)
 
 
+@pytest.mark.jrn_raw("пишет сырым соединением нарочно: оно триггеров не видит")
 def test_the_temporary_triggers_never_reach_the_base_file(world):
     """Триггеры — только в памяти соединения: в файле базы их нет (их не
     унесут ни реплика, ни бэкап), сырое соединение (слияние) их не видит и

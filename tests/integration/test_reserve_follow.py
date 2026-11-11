@@ -114,6 +114,7 @@ def _state(svc, w) -> dict:
 
 # ── воспроизведение: продление на резерве и основа в отъезде ────────────────
 
+@pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 async def test_an_extension_made_on_the_reserve_is_not_undone_by_the_primary_away(world, fake_bot, monkeypatch):
     """Основа в отъезде прогоняет сроки, лимиты и задания планировщика — ни
     `expired`, ни бита, ни уведомлений; после возврата со слиянием Иван активен
@@ -147,6 +148,7 @@ async def test_an_extension_made_on_the_reserve_is_not_undone_by_the_primary_awa
 
 # ── прежний путь возврата: эпоха до слияния ─────────────────────────────────
 
+@pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 def test_the_epoch_comes_back_with_the_return_replica_right_after_the_merge(world):
     """Реплика возврата пришла — бот на резерве остановлен. Пока слияние пишет живую
     базу сырым соединением (запрет его не касается), основа ещё следует: задания

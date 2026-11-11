@@ -52,6 +52,7 @@ def spy(merge_world, monkeypatch):
     return merge_world
 
 
+@pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 def test_the_same_episode_under_another_nonce_is_not_merged_twice(spy):
     w = spy
     edit = _traffic_edit(w)

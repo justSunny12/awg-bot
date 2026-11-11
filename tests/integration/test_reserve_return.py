@@ -254,6 +254,7 @@ def _reserve_edit(w, new_pub="DUMMY-pub-new"):
     return edit
 
 
+@pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 def test_a_device_created_on_the_reserve_reaches_the_config_before_the_peers_are_reconciled(merge_world):
     """Сверка блокировок и пиров после слияния не должна видеть устройство резерва «лишним»."""
     w = merge_world
@@ -268,6 +269,7 @@ def test_a_device_created_on_the_reserve_reaches_the_config_before_the_peers_are
     assert rep["clients"] == 1 and rep["devices"] == 1 and rep["peers_added"] == 1
 
 
+@pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 def test_a_device_removed_on_the_reserve_is_removed_from_the_config(merge_world):
     w = merge_world
     gone_pub = w.svc.db.get_device(w.gone.device_id).public_key

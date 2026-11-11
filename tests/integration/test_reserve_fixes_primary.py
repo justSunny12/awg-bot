@@ -323,6 +323,7 @@ def test_a_failed_merge_resets_the_health_and_marks_the_switch(merge_world):
     assert (out.get("healthy_mono"), out.get("healthy_since"), out.get("can_return")) == (0, "", False), out
 
 
+@pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 def test_a_telegram_account_changed_on_the_reserve_is_named_in_the_report(merge_world):
     w = merge_world
     anna = w.anna.id
@@ -341,6 +342,7 @@ def test_an_untouched_base_gives_no_warning_lines(merge_world):
     assert w.svc.rsv_get("rsv_out")["merge_report"]["lost"] == []
 
 
+@pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 def test_a_device_added_to_the_admin_profile_on_the_reserve_is_named_in_the_report(merge_world, make_active_client):
     w = merge_world
     # профиль админа — у основы до переезда (держатель на время подготовки здесь)

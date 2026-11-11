@@ -47,6 +47,12 @@ def _q(db, sql, args=()):
 
 
 @pytest.fixture()
+def paired(services, rsv):
+    """Строка пары — до хвоста и следования, как в продукте: сопряжение раньше отъезда."""
+    rc.pair_row(services)
+
+
+@pytest.fixture()
 def held(db):
     """Держатель с подтверждённым началом (Аня, Борис с устройствами) и хвостом
     после подтверждённого: правка имени Ани дважды, новый профиль Вера с
@@ -120,10 +126,9 @@ def test_applied_never_goes_back(db, held):
     assert db.jrn_meta()["applied"] == held["top"] + 5, "применённое ушло назад — события держателя применятся дважды"
 
 
-def test_the_service_skips_a_fork_outside_of_my_numbers(services, rsv, held):
+def test_the_service_skips_a_fork_outside_of_my_numbers(services, rsv, paired, held):
     """F ниже подтверждённого или дальше последнего номера хвоста — не моя точка: ничего
     не откатывать (сломанный резерв или чужое слово откатили бы подтверждённое)."""
-    rc.pair_row(services)
     db = services.db
     for bad in (held["acked"] - 1, held["top"] + 1):
         services.reserve_tail_finalize(bad)
@@ -134,9 +139,8 @@ def test_the_service_skips_a_fork_outside_of_my_numbers(services, rsv, held):
     assert not db.jrn_tail_held() and (t.get("e"), t.get("F")) == (db.jrn_tail_rows()[0].e, held["acked"]), t
 
 
-def test_undo_peers_follow_the_base(services, rsv, held, fake_awg):
+def test_undo_peers_follow_the_base(services, rsv, paired, held, fake_awg):
     """Пиры — за откатом: устройство хвоста — с интерфейса, удалённое хвостом — обратно."""
-    rc.pair_row(services)
     fake_awg.peers["DUMMY-pub-v"] = ("DUMMY-psk", "10.8.1.4")
     services.reserve_tail_finalize(held["acked"])
     assert "DUMMY-pub-v" not in fake_awg.peers, "пир откаченного устройства остался"
@@ -179,10 +183,9 @@ def test_an_undone_removal_brings_the_device_back_and_only_inserts_stash_keys(db
     assert "DUMMY-pub-b" not in stash, f"ключ удалённого устройства отложен как ключ вставки: {stash}"
 
 
-def test_unused_stashed_keys_are_cleared_after_the_return(services, rsv, held):
+def test_unused_stashed_keys_are_cleared_after_the_return(services, rsv, paired, held):
     """Отложенные ключи устройств, которые так и не вернулись, после возврата — прочь
     (закрытый ключ не лежит в служебной строке бессрочно)."""
-    rc.pair_row(services)
     services.db.jrn_tail_finalize(held["acked"])
     assert services.db.get_state("rsv_tail_keys"), "условие: ключ отложен"
     services.reserve_tail_keys_clear()

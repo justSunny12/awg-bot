@@ -240,13 +240,12 @@ def pair_as_inviter(services, rsv, **hello) -> Acceptor:
 
 
 def pair_row(services, *, listener: bool = True, admin: int = PEER_ADMIN) -> None:
-    """Строка пары напрямую (как после сопряжения) — для тестов после него. Мир теста
-    бывает уже в следовании (сопряжение в продукте идёт раньше любого отъезда): строка
-    пары с её администратором ложится мимо запрета — как запись этого хоста о паре."""
-    row = dict(name="Beta", host=HOST_B, pair_if="awgpair", pair_port=47101, peer_port=0, pair_cidr="10.99.98.0/30",
-               listener=listener, bot_username="beta_vpn_bot", peer_admin_id=admin)
-    if services.db.jrn_following():
-        with services.db.jrn_aside():
-            services.db.reserve_peer_set(**row)
-    else:
-        services.db.reserve_peer_set(**row)
+    """Строка пары напрямую (как после сопряжения) — для тестов после него. Сопряжение в
+    продукте идёт раньше любого отъезда: администратор второго сервера — участник и роль,
+    решения держателя, и событием журнала они уходят как всякое решение. Мир, который
+    уходит в следование, заводит пару раньше: запись в следовании мимо журнала дала бы
+    базу, которой у держателя нет."""
+    assert not services.db.jrn_following(), "условие теста: пара заводится до следования"
+    services.db.reserve_peer_set(name="Beta", host=HOST_B, pair_if="awgpair", pair_port=47101, peer_port=0,
+                                 pair_cidr="10.99.98.0/30", listener=listener, bot_username="beta_vpn_bot",
+                                 peer_admin_id=admin)
