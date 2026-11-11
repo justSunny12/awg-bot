@@ -34,6 +34,8 @@ from awgbot.domain.services.types import ServiceError
 from awgbot.runtime import linkserver
 from awgbot.runtime.linkserver import rekey as lsrekey
 from awgbot.util import gwlink, timeutil, wgconf
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -346,7 +348,7 @@ def test_declined_in_the_chat_drops_the_new_keys_and_tells_the_admin(services, s
     assert left["state"] == "declined" and left["error"] == "" and left["at"] and "id" not in left, left
     assert services.gateway_rekey_active(1) is False, "отказ держит слот «в переходе»"
     assert len(notes) == 1 and notes[0].tg_id == ADMIN and not notes[0].critical
-    assert "смену ключей линка отклонили в чате бота шлюза" in notes[0].text, notes[0].text
+    assert eventkit.names(notes) == [ev.evt_gateway_rekey_declined], _texts(notes)
     assert services.gateway_rekey_ack_in(1, {"id": st["id"], "state": "declined"}) == ("", []), "второе уведомление"
 
 
@@ -356,7 +358,8 @@ def test_a_gateway_refusal_names_the_reason_escaped(services, slot, vps):
     st = services.gateway_rekey_stage(1)
     _, notes = services.gateway_rekey_ack_in(1, {"id": st["id"], "state": "declined",
                                                  "error": "Endpoint другой <b>x</b>"})
-    assert "шлюз не принял новые ключи линка: Endpoint другой &lt;b&gt;x&lt;/b&gt;" in notes[0].text, notes[0].text
+    assert eventkit.names(notes) == ["evt_gateway_rekey_failed.refused"], _texts(notes)
+    assert "Endpoint другой &lt;b&gt;x&lt;/b&gt;" in notes[0].text, notes[0].text
     assert services.gateway_rekey(1)["error"] == "Endpoint другой <b>x</b>", "причина не сохранена для карточки"
     assert vps.extra_files() == set()
 
@@ -386,7 +389,7 @@ def test_a_failed_commit_keeps_the_old_keys_and_says_so(services, slot, vps):
     vps.fail["--rekey-commit"] = "awg-quick up: ошибка"
     switched, notes = services.gateway_rekey_commit(1)
     assert switched is False, "отказ коммита назван переключением — слушатель порвал бы сессию зря"
-    assert _texts(notes) and "новые ключи линка не поднялись — вернул прежние" in notes[0].text, _texts(notes)
+    assert eventkit.names(notes) == ["evt_gateway_rekey_failed.commit_failed"], _texts(notes)
     assert vps.modes[-2:] == ["--rekey-commit", "--rekey-revert"], vps.modes
     assert vps.extra_files() == set(), "новые ключи остались в .next после отказа коммита"
     assert services.policy_calls == 1, "после возврата политика слота не доведена"
@@ -399,7 +402,7 @@ def test_hello_with_the_new_key_fixes_the_transition_once(services, slot, vps):
     _switched(services, vps)
     res = services.gateway_rekey_hello(1)
     assert set(res) == {"notes", "hold"} and res["hold"] is False, res     # фиксация — пустое состояние смены
-    assert len(res["notes"]) == 1 and "ключи линка сменены" in res["notes"][0].text, _texts(res["notes"])
+    assert eventkit.names(res["notes"]) == [ev.evt_gateway_rekey_done], _texts(res["notes"])
     assert vps.modes[-1] == "--rekey-drop" and vps.extra_files() == set(), "прежние ключи остались на диске"
     assert services.gateway_rekey(1) == {} and vps.peer_pub() == vps.new["gw_pub"]
     assert services.gateway_rekey_hello(1) == {"notes": [], "hold": False}, (
@@ -430,7 +433,7 @@ def test_a_day_without_a_decision_cancels_the_transition(services, slot, vps, cl
     clock.at(24 * 3600 + 60)
     cancel, notes = services.gateway_rekey_tick()
     assert cancel == [(1, st["id"])]
-    assert len(notes) == 1 and "отменена — за сутки её не подтвердили" in notes[0].text, _texts(notes)
+    assert eventkit.names(notes) == [ev.evt_gateway_rekey_expired], _texts(notes)
     assert vps.modes[-1] == "--rekey-drop" and vps.extra_files() == set()
     assert services.gateway_rekey(1) == {}
     assert services.gateway_rekey_tick() == ([], []), "отмена повторилась на следующем такте"
@@ -447,7 +450,7 @@ def test_no_hello_within_three_minutes_after_link_go_reverts(services, slot, vps
     clock.at(rekeymod.SWITCH_SECONDS + 5)
     cancel, notes = services.gateway_rekey_tick()
     assert cancel == [] and len(notes) == 1
-    assert "не поднялись за 3 мин — вернул прежние" in notes[0].text, _texts(notes)
+    assert eventkit.names(notes) == ["evt_gateway_rekey_failed.timeout"], _texts(notes)
     assert vps.modes[-1] == "--rekey-revert" and vps.peer_pub() == vps.gw_pub, "ВПС не на прежних ключах"
     assert vps.extra_files() == set() and services.gateway_rekey(1) == {}
     assert services.policy_calls == 2, "после возврата политика слота не доведена"
@@ -459,7 +462,7 @@ def test_restart_in_the_middle_of_the_switch_puts_the_old_keys_back(services, sl
     прежние ключи на место до слушателей, админу — уведомление."""
     _switched(services, vps)
     notes = services.gateway_rekey_startup()
-    assert len(notes) == 1 and "перезапуск бота посреди смены ключей линка" in notes[0].text, _texts(notes)
+    assert eventkit.names(notes) == ["evt_gateway_rekey_failed.restart"], _texts(notes)
     assert vps.modes[-1] == "--rekey-revert" and vps.peer_pub() == vps.gw_pub
     assert services.gateway_rekey(1) == {}
     assert services.gateway_rekey_startup() == []
@@ -607,6 +610,7 @@ class _Wire:
         self.server = linkserver.LinkServer(services)
         self.sent: list[tuple[str, dict]] = []
         self.notes: list[str] = []
+        self.events: list[str] = []           # имена событий тех же уведомлений, по порядку
         self.open(caps)
 
         async def send(slot_id, kind, body=None, pad=gwlink.PAD_DELTA):
@@ -616,6 +620,7 @@ class _Wire:
 
         async def on_notes(notes):
             self.notes += [n.text for n in notes]
+            self.events += eventkit.names(notes)
         monkeypatch.setattr(linkserver, "_on_notes", on_notes)
         monkeypatch.setattr(lsrekey, "COMMIT_DELAY", 0)
 
@@ -668,14 +673,14 @@ async def test_ready_sends_link_go_and_switches_the_vps_after_the_delay(services
     assert await _settle(lambda: services.gateway_rekey(1).get("committed")), "ВПС не переключился"
     assert vps.peer_pub() == vps.new["gw_pub"] and wire.notes == []
     await wire.server.rekey_hello(1)
-    assert len(wire.notes) == 1 and "ключи линка сменены" in wire.notes[0], wire.notes
+    assert wire.events == [ev.evt_gateway_rekey_done], wire.notes
 
 
 async def test_declined_reaches_the_admin_without_link_go(services, slot, vps, monkeypatch):
     wire = _Wire(services, monkeypatch)
     st = _asked(services, vps)
     await wire.server.rekey_ack_in(1, {"t": "link_ack", "id": st["id"], "state": "declined"})
-    assert wire.sent == [] and len(wire.notes) == 1 and "отклонили" in wire.notes[0]
+    assert wire.sent == [] and wire.events == [ev.evt_gateway_rekey_declined], wire.notes
     assert vps.peer_pub() == vps.gw_pub
 
 
@@ -687,7 +692,7 @@ async def test_the_liveness_tick_cancels_an_expired_question_on_the_gateway(serv
     clock.at(24 * 3600 + 60)
     await wire.server.rekey_tick()
     assert wire.sent == [("link_cancel", {"id": st["id"]})]
-    assert len(wire.notes) == 1 and "за сутки" in wire.notes[0]
+    assert wire.events == [ev.evt_gateway_rekey_expired], wire.notes
     await wire.server.rekey_tick()
     assert len(wire.sent) == 1 and len(wire.notes) == 1, "отмена ушла дважды"
 
@@ -739,7 +744,7 @@ async def test_a_failed_switch_keeps_the_session(services, slot, vps, monkeypatc
     st = _asked(services, vps)
     await wire.server.rekey_ack_in(1, {"t": "link_ack", "id": st["id"], "state": "ready"})
     assert await _settle(lambda: wire.notes), "о неудаче переключения не сказали"
-    assert dropped == [] and "вернул прежние" in wire.notes[0]
+    assert dropped == [] and wire.events[0] == "evt_gateway_rekey_failed.commit_failed", wire.notes
 
 
 async def test_the_startup_return_is_reported_once_whoever_calls_first(services, slot, vps, monkeypatch):
@@ -750,7 +755,7 @@ async def test_the_startup_return_is_reported_once_whoever_calls_first(services,
     await wire.server.rekey_tick()
     await wire.server.rekey_boot()
     assert vps.modes.count("--rekey-revert") == 1, vps.modes
-    assert len(wire.notes) == 1 and "перезапуск бота посреди смены ключей линка" in wire.notes[0], wire.notes
+    assert wire.events == ["evt_gateway_rekey_failed.restart"], wire.notes
 
 
 def _hello_msg() -> dict:
@@ -795,7 +800,7 @@ async def test_hello_on_the_new_key_is_fixed_before_the_first_server_word(servic
     sess = wire.server._sessions[1] = _Session(None, new_key)
     await wire.server._handle(services.db.gateway(1), sess, _hello_msg())
     assert state_at_first_word == [{}], f"первое слово ушло до фиксации: {state_at_first_word}"
-    assert len(wire.notes) == 1 and "ключи линка сменены" in wire.notes[0], wire.notes
+    assert wire.events == [ev.evt_gateway_rekey_done], wire.notes
 
 
 

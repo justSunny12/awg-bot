@@ -32,6 +32,8 @@ from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from awgbot.infra.gwguard import rsv as rsvlink
 from awgbot.util import pairproto, wgkeys
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -310,7 +312,8 @@ def test_opening_while_the_probe_does_not_see_the_server_is_loud_and_mailed(gw, 
     told = _move(gw, host)
     assert host.open == OPEN and len(told) == 1, told
     n = told[0]
-    assert n.text.startswith("🔴 Сервер AWG не отвечает с ") and "переехали на резерв «Beta»" in n.text, n.text
+    assert eventkit.names(told) == ["evt_gateway_users_moved_to_reserve.dead"], n.text
+    assert "«Beta»" in n.text and "12:05" in n.text, f"в Т-РА3 нет резерва или момента из взгляда: {n.text}"
     assert n.force_sound and n.critical, "Т-РА3 «сервер не отвечает» без звука или без почты"
     assert RECORD in n.text and RESERVE_IP in n.text, "в Т-РА3 нет записи и адреса резерва"
 
@@ -323,7 +326,8 @@ def test_opening_while_the_probe_sees_the_server_is_quiet(gw, host, w):
     told = _move(gw, host)
     assert host.open == OPEN and len(told) == 1, told
     n = told[0]
-    assert n.text.startswith("🟡 Пользователи переехали на резерв «Beta»") and "отвечает" in n.text, n.text
+    assert eventkit.names(told) == ["evt_gateway_users_moved_to_reserve.seen"], n.text
+    assert "«Beta»" in n.text, n.text
     assert not n.force_sound and n.silent and not n.critical, f"Т-РА3б со звуком или почтой: {n}"
     assert not n.text.endswith("."), n.text
 
@@ -336,7 +340,7 @@ def test_the_move_is_told_once_per_move_number(gw, host):
         first[0].on_sent()                                  # доставлено — повтор отложенного не нужен
     again = [n for a in gw.reserve_guest_in("state", {"state": "serving", "move": 3}) if a[0] == "notify" for n in a[1]]
     again += [n for a in _watch(gw, 1000.0, 30) if a[0] == "notify" for n in a[1]]
-    assert not [n for n in again if "переехали" in n.text], "Т-РА3 повторился на тот же переезд"
+    assert not eventkit.of(again, ev.evt_gateway_users_moved_to_reserve), "Т-РА3 повторился на тот же переезд"
 
 
 @pytest.mark.parametrize("w", ["", "new", "sus"])
@@ -451,7 +455,8 @@ def test_a_silent_reserve_is_not_a_plumbing_alarm(gw, monkeypatch):
     notes = []
     for _ in range(6):
         notes += gw.monitor_tick()
-    assert not [n for n in notes if "Обвязка" in n.text], [n.text for n in notes]
+    assert not eventkit.of(notes, ev.evt_gateway_plumbing_broken), [n.text for n in notes]
+    assert not eventkit.of(notes, ev.evt_gateway_plumbing_restored), [n.text for n in notes]
 
 
 def test_the_snapshot_keeps_the_suspect_view_of_the_reserve():

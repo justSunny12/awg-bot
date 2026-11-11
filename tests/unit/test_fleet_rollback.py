@@ -16,6 +16,8 @@ from awgbot.bot.texts import fleet as ft
 from awgbot.infra import updates
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
+from awgbot.proto import events as ev
+from tests import eventkit
 
 fleet = _fc.fleet
 pytestmark = pytest.mark.unit
@@ -191,8 +193,8 @@ def test_the_server_guard_rolling_the_server_back_ends_the_run(fleet):
     run = fleet.run()
     assert run["state"] == "rolled_back" and run["failed_on"] == "main" and fleet.sent(out) == []
     assert out.notes and out.notes[0].silent
-    assert out.notes[0].text == ("⚠️ Обновление до v3.5.0 отменено: обновлённый сервер AWG не вышел на связь за "
-                                 "10 минут — вернул v3.4.0. Журнал: <code>journalctl -u awg-bot -o short-iso</code>")
+    assert eventkit.names(out.notes) == [ev.evt_softwareUpdate_rolled_back], [n.text for n in out.notes]
+    assert all(v in out.notes[0].text for v in ("v3.5.0", "10 минут", "v3.4.0", "<code>journalctl -u awg-bot -o short-iso</code>")), out.notes[0].text
     assert (fleet.tmp / "update-rolled-back").exists(), "метка снята до доставки уведомления"
     out.notes[0].on_sent()                                 # доставлено — теперь метки нет
     assert not (fleet.tmp / "update-rolled-back").exists()

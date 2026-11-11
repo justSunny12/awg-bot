@@ -49,6 +49,8 @@ from tests.unit import test_gw_cfg_apply as _apply
 from tests.unit._gw_unit_common import gw_lock
 from tests.unit.test_gw_cfg_apply import _Clock, _doc
 from tests.unit.test_gwlink_rekey import keypair
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -1168,8 +1170,8 @@ def test_a_refusal_in_the_gateway_chat_tells_the_admin_once_per_value(services, 
     doc = services.gwcfg_doc(uslot)
     fp = doc["prints"]["uplink"]
     _, notes = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": fp}))
-    assert [n.text for n in notes] == [
-        f"🔐 {services._gw_link(uslot)}: новый конфиг аплинка отклонили в чате бота шлюза"], notes
+    assert eventkit.names(notes) == [ev.evt_gateway_uplink_declined], notes
+    assert notes[0].text.startswith(f"🔐 {services._gw_link(uslot)}:"), notes[0].text
     _, again = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": fp}))
     assert again == [], "отказ от того же аплинка объявлен дважды"
     # ответ заменён временным отказом и ответом на другой документ — память о сказанном не теряется
@@ -1177,7 +1179,7 @@ def test_a_refusal_in_the_gateway_chat_tells_the_admin_once_per_value(services, 
     _, after_retry = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"] + 1, "ab" * 8, declined={"uplink": fp}))
     assert after_retry == [], "после retry отказ от того же аплинка объявлен снова"
     _, other = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": "f" * 16}))
-    assert len(other) == 1, other
+    assert eventkit.names(other) == [ev.evt_gateway_uplink_declined], other
     _, none = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], applied=["uplink"]))
     assert none == [], "уведомление без отказа"
 

@@ -15,6 +15,8 @@ import pytest
 from awgbot.common import config, settings
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.domain.services import BYTES_PER_GB as GB
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.e2e
 
@@ -44,6 +46,10 @@ def _over(services, make_active_client, limit_gb, used_gb, tg_id=700, name="Ва
 
 def _texts(notes, tg_id):
     return [n.text for n in notes if n.tg_id == tg_id]
+
+
+def _mine(notes, tg_id):
+    return [n for n in notes if n.tg_id == tg_id]
 
 
 def _blocked(services, c, dc, fake_awg):
@@ -92,7 +98,7 @@ def test_bonus_is_granted_by_the_rule_and_announced_once(services, fake_awg, mak
 
     again = services.check_traffic_limits()
     assert int(services.db.get_client(c.id).bonus_bytes) == given, "бонус выдан второй раз в месяце"
-    assert not [t for t in _texts(again, 700) + _texts(again, ADMIN) if t.startswith("📈")], \
+    assert not eventkit.of(again, ev.evt_traffic_bonus_granted), \
         f"повтор уведомления о бонусе: {again}"
 
 
@@ -174,7 +180,7 @@ def test_enabling_the_bonus_after_an_off_block_does_not_promise_traffic_to_a_blo
     services.check_traffic_limits()
     rule["v"] = "10%"
     notes = services.check_traffic_limits()
-    promised = any("Добавлено" in t for t in _texts(notes, 700))
+    promised = bool(eventkit.of(_mine(notes, 700), ev.evt_traffic_bonus_granted))
     blocked = _blocked(services, c, dc, fake_awg)
     assert not (promised and any(blocked)), (
         f"пользователю обещан бонус ({_texts(notes, 700)}), а доступ приостановлен: {blocked}")
@@ -207,8 +213,9 @@ def test_full_month_path_bonus_then_block(services, fake_awg, make_active_client
     first = services.check_traffic_limits()
     assert int(services.db.get_client(c.id).bonus_bytes) == GB
     assert _blocked(services, c, dc, fake_awg) == (False, False, False)
-    assert any("Добавлено 1 ГБ" in t for t in _texts(first, 700))
+    bonus = eventkit.of(_mine(first, 700), ev.evt_traffic_bonus_granted)
+    assert bonus and "1 ГБ" in bonus[0].text, _texts(first, 700)
     services.db.add_traffic_bulk([(dc.device_id, GB, 0)])           # 11,2 > 11
     second = services.check_traffic_limits()
     assert _blocked(services, c, dc, fake_awg) == (True, True, True)
-    assert [t[:33] for t in _texts(second, 700)] == ["🔴 Дополнительная квота исчерпана."], second
+    assert eventkit.names(_mine(second, 700)) == ["evt_traffic_quota_exceeded.profile"], second

@@ -23,6 +23,8 @@ import pytest
 from awgbot.domain.gateway.reserve import store as store_mod
 from tests.unit.test_gw_quorum_decision import Q_GEN, ag, clock
 from tests.unit.test_gw_reserve_agent import _checked, gw, host
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 __all__ = ["ag", "clock", "gw", "host"]
@@ -95,7 +97,7 @@ REASON = "зона: veth не поднялся"
 
 
 def _failed(acts) -> list:
-    return [n for a in acts if a[0] == "notify" for n in a[1] if "не состоялся" in n.text]
+    return eventkit.of(acts, ev.evt_gateway_reserve_move_failed)
 
 
 def _state(ag, state: str, move: int, reason: str = "") -> list[tuple]:

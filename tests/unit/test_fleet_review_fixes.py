@@ -23,6 +23,7 @@ import pytest
 from awgbot.domain.fleet import server as fleet_server
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
+from tests import eventkit
 
 fleet = _fc.fleet
 pytestmark = pytest.mark.unit
@@ -267,4 +268,5 @@ def test_a_server_updated_by_hand_is_followed_not_caught_up(fleet):
     sent = fleet.sent(fleet.tick())
     assert sent and sent[0][1]["why"] == "follow"
     out = fleet.gw_done(1, "3.4.1")
-    assert [n.text for n in out.notes] == ["✅ «Шлюз 1» обновлён до v3.4.1 вслед за сервером AWG"]
+    assert eventkit.names(out.notes) == ["evt_gateway_followed.up"], [n.text for n in out.notes]
+    assert "«Шлюз 1»" in out.notes[0].text and "v3.4.1" in out.notes[0].text, out.notes[0].text

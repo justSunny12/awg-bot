@@ -11,6 +11,8 @@ import awgbot.common.config as config
 from awgbot.domain import gateway as gw
 from awgbot.domain.gateway import GatewayServices, GwStatus, GwCheck
 from awgbot.infra.db import Database
+from awgbot.proto import events as ev
+from tests import eventkit
 
 
 @pytest.fixture()
@@ -336,7 +338,7 @@ def test_dead_link_alerts_after_two_ticks(svc, monkeypatch):
     monkeypatch.setattr(svc, "status", lambda: _quiet_status(handshake_age=9999.0))
     assert svc.monitor_tick() == []
     notes = svc.monitor_tick()
-    assert len(notes) == 1 and "Линк" in notes[0].text and notes[0].force_sound
+    assert eventkit.names(notes) == [ev.evt_gateway_link_down] and notes[0].force_sound
 
 
 def test_quiet_gateway_produces_no_notes_and_stores_snapshot(svc, monkeypatch):
@@ -408,7 +410,7 @@ def test_tick_heals_uplink_policy_and_reports_once(svc, monkeypatch):
     fixes = iter([["правило по метке", "маршрут в аплинк"], []])
     monkeypatch.setattr(svc, "uplink_policy_heal", lambda: next(fixes))
     notes = svc.monitor_tick()
-    assert len(notes) == 1 and "перевыставлена" in notes[0].text and not notes[0].critical
+    assert eventkit.names(notes) == [ev.evt_gateway_tg_route_healed] and not notes[0].critical
     assert svc.monitor_tick() == []
 
 
@@ -571,9 +573,9 @@ def test_egress_alert_has_its_own_short_streak(svc, monkeypatch):
     monkeypatch.setattr(svc, "status",
                         lambda: _quiet_status(egress_ok=False, egress_ms=None, egress_src="проба"))
     first = svc.monitor_tick()
-    assert not any("не выходит наружу" in n.text for n in first)
+    assert not eventkit.of(first, ev.evt_gateway_uplink_down)
     second = svc.monitor_tick()
-    assert any("не выходит наружу" in n.text for n in second)
+    assert eventkit.of(second, ev.evt_gateway_uplink_down)
 
 
 def test_peer_nets_check_exists_only_when_the_bundle_brought_subnets(svc, monkeypatch):
@@ -599,8 +601,9 @@ def test_lan_checks_alert_separately_and_quietly(svc, monkeypatch):
     notes = []
     for _ in range(5):
         notes += svc.monitor_tick()
-    assert len(notes) == 1 and "⚠️ VPN-транзит: трафик с роутера" in notes[0].text and not notes[0].critical
-    assert not any("Обвязка шлюза неисправна" in n.text for n in notes)
+    assert eventkit.names(notes) == [ev.evt_gateway_transit_broken] and not notes[0].critical
+    assert "трафик с роутера" in notes[0].text, "в тревоге нет имени проверки"
+    assert not eventkit.of(notes, ev.evt_gateway_plumbing_broken)
 
 
 # ── политика FORWARD: наши ACCEPT поверх чужого DROP ─────────────────────────

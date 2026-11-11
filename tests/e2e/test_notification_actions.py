@@ -25,6 +25,8 @@ from awgbot.common import config, settings
 from awgbot.domain.services import BYTES_PER_GB, Notification
 from awgbot.util import timeutil
 from tests.conftest import FakeCallback, FakeMessage, FakeState
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.e2e
 
@@ -203,11 +205,13 @@ def test_expiring_and_expired_notes_link_the_profile_and_offer_extend(services, 
     notes = services.check_expiry()
     admin = {n.action: n for n in notes if n.tg_id == ADMIN}
     exp = admin[("extend", soon.id)]
-    assert exp.text.startswith(f"⏳ Профиль {_link(f'cl-{soon.id}', 'Скоро')}: подписка истекает через "), exp.text
+    assert exp.kind == ev.evt_subscription_expires_soon, exp.text
+    assert f"Профиль {_link(f'cl-{soon.id}', 'Скоро')}:" in exp.text, exp.text
     dead = admin[("extend", gone.id)]
-    assert dead.text == f"🔴 Профиль {_link(f'cl-{gone.id}', 'Истёк')}: подписка истекла — доступ приостановлен", dead.text
+    assert dead.kind == ev.evt_subscription_expired, dead.text
+    assert f"Профиль {_link(f'cl-{gone.id}', 'Истёк')}:" in dead.text, dead.text
     client = [n for n in notes if n.tg_id == 5201]
-    assert len(client) == 1 and client[0].text.startswith("🟡 Подписка истекает через ")
+    assert [n.kind for n in client] == [ev.evt_subscription_expires_soon], [n.text for n in client]
     assert client[0].action == ("sub", 0)
     assert [n.action for n in notes if n.tg_id == 5202] == [("sub", 0)]
     assert [n for n in services.check_expiry() if n.tg_id in (ADMIN, 5201, 5202)] == [], "повтор на тот же порог"
@@ -219,7 +223,8 @@ def test_without_bot_name_profile_names_stay_plain_text(services, make_active_cl
     c = make_active_client("<Скоро>", tg_id=5203)
     _period(services, c, now - datetime.timedelta(days=25), now + datetime.timedelta(hours=20), "month")
     admin = [n for n in services.check_expiry() if n.tg_id == ADMIN]
-    assert admin and admin[0].text.startswith("⏳ Профиль &lt;Скоро&gt;: подписка истекает"), admin[0].text
+    assert admin and admin[0].kind == ev.evt_subscription_expires_soon, admin[0].text
+    assert "Профиль &lt;Скоро&gt;:" in admin[0].text, admin[0].text
 
 
 async def test_year_client_expiring_note_keeps_subscription_button_next_to_grace(
@@ -251,14 +256,15 @@ def test_device_limit_notes_link_the_device_without_a_button(services, make_acti
     warn = settings.get_int("limits.traffic_warn_percent", 80)
     services.db.add_traffic_bulk([(d.device_id, (warn + 1) * BYTES_PER_GB // 10, 0)])
     notes = [n for n in services.check_traffic_limits() if n.tg_id == 5301]
-    assert [n.text for n in notes] == [
-        f"⚠️ Устройство {_link(f'dev-{d.device_id}', '«iPhone»')}: израсходовано ~{warn}% месячного лимита"]
+    assert eventkit.names(notes) == ["evt_traffic_quota_warning.device"], [n.text for n in notes]
+    assert f"Устройство {_link(f'dev-{d.device_id}', '«iPhone»')}:" in notes[0].text and f"~{warn}%" in notes[0].text, \
+        notes[0].text
     assert notes[0].action == ()
     assert [n for n in services.check_traffic_limits() if n.tg_id == 5301] == [], "повтор 80%"
     services.db.add_traffic_bulk([(d.device_id, 5 * BYTES_PER_GB, 0)])
     over = [n for n in services.check_traffic_limits() if n.tg_id == 5301]
-    assert len(over) == 1 and over[0].text.startswith(
-        f"🔴 Устройство {_link(f'dev-{d.device_id}', '«iPhone»')}: месячный лимит исчерпан."), over
+    assert eventkit.names(over) == ["evt_traffic_quota_exceeded.device"] and \
+        f"Устройство {_link(f'dev-{d.device_id}', '«iPhone»')}:" in over[0].text, over
     assert over[0].action == ()
 
 
@@ -271,7 +277,7 @@ def test_unknown_peer_alarm_offers_the_quarantine(services, fake_awg, monkeypatc
     core_inproc.awg().put(config.AWG_INTERFACE, conf)
     monkeypatch.setattr(awg, "read_clients_table", lambda: [], raising=False)
     notes = [n for n in services.reconcile_peers() if n.tg_id == ADMIN]
-    assert len(notes) == 1 and notes[0].text.startswith("🚨 Чужой пир в конфиге сервера: <code>10.8.0.77</code>"), notes
+    assert eventkit.names(notes) == [ev.evt_interface_foreign_peer_found] and "<code>10.8.0.77</code>" in notes[0].text, notes
     assert notes[0].action == ("unassigned", 0) and notes[0].force_sound
 
 
@@ -309,8 +315,9 @@ def test_link_port_note_links_the_slot_and_offers_no_file(services, monkeypatch,
     (tmp_path / "awglink1.conf").write_text("[Interface]\nAddress = 10.99.91.1/30\nListenPort = 5555\n")
     notes = services.gateway_sync_link_ports()
     assert len(notes) == 1, notes
-    assert notes[0].text.startswith(f"🛰 {_link('gw-1', 'NASPi')}: порт линка изменён руками на <code>5555</code> "
-                                    f"(был <code>{g.link_port}</code>)"), notes[0].text
+    assert eventkit.names(notes) == [ev.evt_gateway_link_port_changed_outside], notes[0].text
+    assert notes[0].text.startswith(f"🛰 {_link('gw-1', 'NASPi')}:") and "<code>5555</code>" in notes[0].text \
+        and f"<code>{g.link_port}</code>" in notes[0].text, notes[0].text
     assert "gwcfg-" not in notes[0].text and "Перевыпусти" not in notes[0].text
     assert not notes[0].action
 
@@ -351,9 +358,8 @@ def test_admin_device_over_limit_is_a_notice_only_once(services, make_active_cli
     services.set_device_traffic_limit(d.device_id, 1 * BYTES_PER_GB)
     services.db.add_traffic_bulk([(d.device_id, 2 * BYTES_PER_GB, 0)])
     notes = [n for n in services.check_traffic_limits() if n.tg_id == ADMIN]
-    assert [n.text for n in notes] == [
-        f"🔴 Устройство {_link(f'dev-{d.device_id}', '«iPhone»')}: месячный лимит исчерпан "
-        "(уведомление, доступ не тронут)"], notes
+    assert eventkit.names(notes) == ["evt_traffic_quota_exceeded.admin_device"], notes
+    assert f"Устройство {_link(f'dev-{d.device_id}', '«iPhone»')}:" in notes[0].text, notes[0].text
     dev = services.db.get_device(d.device_id)
     assert not int(dev.block_reason) & int(DeviceBlock.TRAFFIC_USER), "устройство админа заблокировано"
     assert [n for n in services.check_traffic_limits() if n.tg_id == ADMIN] == [], "повтор уведомления"

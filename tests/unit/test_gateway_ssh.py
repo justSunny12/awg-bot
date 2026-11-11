@@ -10,6 +10,8 @@ from awgbot.domain.gwssh import SshOwnerRefusal
 from awgbot.domain.services import ServiceError
 from awgbot.infra import gwguard, nftguard, sshd
 from awgbot.infra.db import Database
+from awgbot.proto import events as ev
+from tests import eventkit
 
 
 @pytest.fixture()
@@ -227,7 +229,7 @@ def test_a_port_notice_names_nobody_when_the_owner_is_unknown(svc, host, monkeyp
     host.listening = [2222]
     monkeypatch.setattr(sshd, "owner", _silent())
     notes = svc.ssh_reconcile(host.info())
-    assert len(notes) == 1 and "<code>22</code> → <code>2222</code>. Фильтр переведён" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_firewall_ssh_port_followed] and "<code>22</code> → <code>2222</code>" in notes[0].text
     assert "OMV" not in notes[0].text and "мимо бота" not in notes[0].text and "другой процесс" not in notes[0].text
 
 
@@ -310,7 +312,7 @@ def test_failed_reassert_is_reported_and_retried(svc, host, monkeypatch):
     host.listening = [2222]
     monkeypatch.setattr(gwguard, "reassert", lambda: host.acts.append(("reassert",)) or (False, "timeout"))
     notes = svc.ssh_reconcile(host.info())
-    assert len(notes) == 1 and "не удалось" in notes[0].text and "переведён" not in notes[0].text
+    assert eventkit.names(notes) == ["evt_firewall_ssh_port_followed.reassert_failed"], [n.text for n in notes]
     assert gwguard.read_env()["SSH_PORT"] == "2222"
     host.acts.clear()
     svc.ssh_reconcile(host.info())                        # таблица всё ещё на 22

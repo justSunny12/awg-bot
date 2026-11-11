@@ -41,6 +41,8 @@ from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.e2e import test_gateway_slots_ui as _slots_ui
 from tests.e2e.test_gateway_slots_ui import _slot1, _slot2
 from tests.unit.test_wgconf_allowed import LINK
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.e2e
 ADMIN = config.ADMIN_ID
@@ -402,7 +404,7 @@ async def test_gateway_answers_move_the_card_and_a_refusal_notifies_once(
     assert services.gateway_rekey(1)["state"] == "asked"
     action, notes = services.gateway_rekey_ack_in(1, {"id": rid, "state": "declined", "error": ""})
     assert action == "" and len(notes) == 1, notes
-    assert "смену ключей линка отклонили в чате бота шлюза" in notes[0].text, notes[0].text
+    assert eventkit.names(notes) == [ev.evt_gateway_rekey_declined], notes[0].text
     assert notes[0].tg_id == ADMIN and not notes[0].force_sound and not notes[0].critical, \
         "отказ от ключей — уведомление админу без звука"
     assert stage.modes[-1] == "--rekey-drop", "отказ не убрал .next скриптом"
@@ -473,7 +475,7 @@ async def test_a_refused_uplink_notifies_once_per_fingerprint(services, slots, l
     await listener._handle(gw, sess, declined)
     assert len(got) == 1 and len(got[0]) == 1, got
     note = got[0][0]
-    assert "новый конфиг аплинка отклонили в чате бота шлюза" in note.text and "NASPi" in note.text, note.text
+    assert eventkit.names([note]) == [ev.evt_gateway_uplink_declined] and "NASPi" in note.text, note.text
     assert note.tg_id == ADMIN and not note.force_sound and not note.critical, "Н5 — без звука"
     await listener._handle(gw, sess, declined)
     await listener._handle(gw, sess, {"t": "cfg_ack", "gen": 4, "hash": "c0" * 8, "applied": ["mail"]})

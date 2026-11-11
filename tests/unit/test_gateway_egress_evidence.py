@@ -15,6 +15,8 @@ import pytest
 from awgbot.domain import gateway as gw
 from awgbot.domain.gateway import GatewayServices
 from awgbot.infra.db import Database
+from awgbot.proto import events as ev
+from tests import eventkit
 
 
 @pytest.fixture()
@@ -202,25 +204,25 @@ def test_egress_alert_fires_on_a_failed_probe_and_is_cleared_by_return_traffic(a
     и висящий алерт «шлюз не выходит наружу» врёт человеку про сломанный
     РФ-доступ, которого нет."""
     agent.probe_ms = None
-    assert not _texts(agent.svc.monitor_tick(), "не выходит наружу")
-    notes = [n for n in agent.svc.monitor_tick() if "не выходит наружу" in n.text]
+    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down)
+    notes = eventkit.of(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down)
     assert len(notes) == 1 and notes[0].force_sound, "алерт шлюза обязан быть громким"
     notes[0].on_sent()                            # рассылка доложила о доставке
-    assert not _texts(agent.svc.monitor_tick(), "не выходит наружу"), "алерт повторился"
+    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down), "алерт повторился"
 
     agent.forbidden = True                        # дальше живёт только улика
     agent.tx += _Agent.STEP
-    assert not _texts(agent.svc.monitor_tick(), "снова выходит наружу"), "отбой раньше стрика"
+    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_up), "отбой раньше стрика"
     agent.tx += _Agent.STEP
-    off = [n for n in agent.svc.monitor_tick() if "снова выходит наружу" in n.text]
+    off = eventkit.of(agent.svc.monitor_tick(), ev.evt_gateway_uplink_up)
     assert len(off) == 1, "улика не погасила алерт: человек остался с ложной тревогой"
     off[0].on_sent()
     agent.tx += _Agent.STEP
-    assert not _texts(agent.svc.monitor_tick(), "снова выходит наружу"), "отбой повторился"
+    assert not _texts(agent.svc.monitor_tick(), ev.evt_gateway_uplink_up), "отбой повторился"
 
 
-def _texts(notes, needle: str) -> list[str]:
-    return [n.text for n in notes if needle in n.text]
+def _texts(notes, kind: str) -> list[str]:
+    return [n.text for n in eventkit.of(notes, kind)]
 
 
 # ── байты канала линка — не улика ────────────────────────────────────────────
@@ -311,7 +313,7 @@ def test_the_egress_alert_mentions_rf_access_only_when_this_gateway_carries_it_a
     _tell_role(agent.svc, role, standby)
     agent.probe_ms = None
     agent.svc.monitor_tick()
-    notes = [n.text for n in agent.svc.monitor_tick() if "не выходит наружу" in n.text]
+    notes = [n.text for n in eventkit.of(agent.svc.monitor_tick(), ev.evt_gateway_uplink_down)]
     assert len(notes) == 1, f"алерт о выходе наружу не пришёл: {notes}"
     assert notes[0].startswith("⚠️ Шлюз не выходит наружу: канал не отвечает"), notes[0]
     assert ("РФ-доступ" in notes[0]) is rf, (
@@ -330,7 +332,7 @@ def test_the_dead_link_alert_mentions_rf_access_only_when_this_gateway_carries_i
     notes: list[str] = []
     for _ in range(4):
         for n in agent.svc.monitor_tick():
-            if "Линк до сервера AWG мёртв" in n.text:
+            if n.kind == ev.evt_gateway_link_down:
                 notes.append(n.text)
                 n.on_sent()                       # рассылка доложила о доставке
     assert len(notes) == 1, f"алерт о мёртвом линке должен прийти ровно один раз: {notes}"

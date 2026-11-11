@@ -15,6 +15,8 @@ from awgbot.domain.gateway import GatewayServices, GwStatus, GwCheck
 from awgbot.infra import gwguard
 from awgbot.infra.db import Database
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 
 
 @pytest.fixture()
@@ -192,7 +194,7 @@ def test_lists_job_warns_after_two_failures_only(svc, monkeypatch):
     monkeypatch.setattr(gwguard, "run_lan_lists", lambda timeout=600: (False, "фид не скачался"))
     assert svc.lan_lists_update() == []
     notes = svc.lan_lists_update()
-    assert len(notes) == 1 and "дважды подряд" in notes[0].text and not notes[0].critical
+    assert eventkit.names(notes) == [ev.evt_gateway_transit_lists_failed] and not notes[0].critical
     assert svc.lan_lists_update() == [], "третий провал — молчим, не спамим"
     monkeypatch.setattr(gwguard, "run_lan_lists", lambda timeout=600: (True, ""))
     assert svc.lan_lists_now() == (True, "") and svc.db.get_state(svc._LAN_FAILS_KEY) == "0", \
@@ -686,7 +688,8 @@ def test_a_diverged_router_masquerade_is_reasserted_at_most_every_ten_minutes(sv
     svc._last_reassert = float("-inf")   # «давно»: monotonic после перезагрузки меньше интервала
     notes = svc.monitor_tick()
     assert calls == [1], "разошлось — обвязка не перевыставлена"
-    assert not [n for n in notes if "роутер" in n.text], "проверка соседей не уведомляет"
+    assert not eventkit.of(notes, ev.evt_gateway_plumbing_broken), "проверка соседей не уведомляет"
+    assert not eventkit.of(notes, ev.evt_gateway_transit_broken), "проверка соседей не уведомляет"
     svc.monitor_tick()
     assert calls == [1], "второй реассерт раньше 10 минут"
     svc._last_reassert -= 10 * 60 + 1

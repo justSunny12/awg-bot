@@ -36,6 +36,8 @@ from tests.e2e.test_reserve_move_ui import _card, _edits, _kind, _labels, _toast
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.e2e
 rsv = rc.rsv
@@ -225,8 +227,7 @@ def test_the_reserve_admin_is_told_once_that_the_webhook_left_the_guest(services
     notes = [n for a in services.reserve_guest_webhook_in({"foreign": True, "stalled": False}) if a[0] == "notify"
              for n in a[1]]
     assert len(notes) == 1 and notes[0].force_sound, notes
-    assert notes[0].text == ("⚠️ Управление ботом «Beta» вернулось на основной сервер: гостевой экземпляр остановлен и больше не "
-                             "обрабатывает запросы"), notes[0].text
+    assert eventkit.names(notes) == [ev.evt_channel_foreign_owner] and "«Beta»" in notes[0].text, notes[0].text
     assert services.reserve_guest_webhook_in({"foreign": True, "stalled": False}) == [], "повтор на каждом надзоре"
 
 

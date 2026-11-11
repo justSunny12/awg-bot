@@ -18,6 +18,8 @@ from tests.unit import _link_txn_common as _c
 from tests.unit import test_gwlink_rekey as _vps
 from tests.unit._link_txn_common import BACK_NOTE, _Client, gwcfg_render
 from tests.unit.test_gwlink_rekey import gw_conf, keypair
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 
@@ -46,6 +48,7 @@ class _Pair:
         self.lost: set[str] = set()
         self.unsent: set[str] = set()
         self.server_notes: list[str] = []
+        self.server_events: list[str] = []        # имена событий тех же уведомлений, по порядку
         self.to_gateway: list[str] = []
         self.session_keys: tuple[str, str] = ("", "")
         self.drops = 0
@@ -80,6 +83,7 @@ class _Pair:
 
         async def on_notes(notes):
             self.server_notes += [n.text for n in notes]
+            self.server_events += eventkit.names(notes)
         monkeypatch.setattr(linkserver, "_on_notes", on_notes)
         monkeypatch.setattr(lsrekey, "COMMIT_DELAY", 0)
 
@@ -164,7 +168,7 @@ async def test_a_clean_transition_ends_on_new_keys_on_both_sides(services, slot,
     assert pair.on_same_keys(), "после link_go стороны на разных ключах"
     assert await pair.session()
     assert vps.peer_pub() != old_gw_pub and vps.extra_files() == set()
-    assert pair.server_notes == [pair.server_notes[0]] and "ключи линка сменены" in pair.server_notes[0]
+    assert pair.server_events == [ev.evt_gateway_rekey_done], pair.server_notes
     assert pair.c.notes == ["✅ Линк на новых ключах"]
     assert services.gateway_rekey(1) == {} and host.txn() == {} and host.etc_files() == {"issued_at"}
 
@@ -206,7 +210,7 @@ async def test_a_lost_link_go_ends_on_the_old_keys_on_both_sides(services, slot,
     assert pair.on_same_keys(), "ВПС не вернул прежние — линк мёртв"
     assert vps.peer_pub() == old_gw_pub and host.installed() == installed
     assert host.link_runs == [], f"шлюз переставлял линк: {host.link_applies}"
-    assert len(pair.server_notes) == 1 and "вернул прежние" in pair.server_notes[0], pair.server_notes
+    assert pair.server_events == ["evt_gateway_rekey_failed.timeout"], pair.server_notes
     assert pair.to_gateway.count("link_cancel") == 1, pair.to_gateway
     assert host.txn() == {} and host.etc_files() == set(), "согласие на шлюзе не снято отзывом"
     assert pair.c.notes == ["🔑 Новые ключи линка: запрос отозван сервером AWG"], f"агенту ушло: {pair.c.notes}"
@@ -256,7 +260,8 @@ async def test_a_gateway_that_cannot_raise_the_new_keys_brings_the_vps_back_at_o
     await _to_ready(pair)
     await asyncio.sleep(0.05)
     assert vps.peer_pub() == old_gw_pub and host.installed() == installed and pair.on_same_keys()
-    assert len(pair.server_notes) == 1 and "не прошёл проверку" in pair.server_notes[0], pair.server_notes
+    assert pair.server_events == ["evt_gateway_rekey_failed.refused"], pair.server_notes
+    assert "не прошёл проверку" in pair.server_notes[0], pair.server_notes
     assert pair.c.notes == [BACK_NOTE], pair.c.notes
     assert vps.extra_files() == set() and services.gateway_rekey(1).get("state") == "declined"
     assert host.etc_files() == {"link.txn"} and host.txn()["state"] == "declined"
@@ -273,7 +278,7 @@ async def test_a_lost_server_answer_is_found_by_the_search(services, slot, vps, 
     pair.session_keys = pair._keys()
     pair.server._sessions[1] = types.SimpleNamespace(hello=True, caps=["cfg1", "confirm1"], rekey_sent="")
     assert await pair.server.rekey_hello(1) is True
-    assert services.gateway_rekey(1) == {} and "ключи линка сменены" in pair.server_notes[-1]
+    assert services.gateway_rekey(1) == {} and pair.server_events[-1] == ev.evt_gateway_rekey_done, pair.server_notes
     new_gw_pub = vps.peer_pub()
     clock.at(gwrekey.SWITCH_SECONDS + 5)
     await pair.tick()

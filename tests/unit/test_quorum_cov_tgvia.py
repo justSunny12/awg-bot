@@ -35,6 +35,8 @@ from awgbot.infra.db import Database
 from awgbot.infra.gwguard import rsv as rsvlink
 from awgbot.util import backoff
 from tests.unit.test_gw_reserve_agent import PRIMARY_IP, RECORD, RESERVE_IP, _checked, gw, host
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.unit
 __all__ = ["gw", "host"]
@@ -158,7 +160,8 @@ def test_switching_on_marks_the_section_tells_the_admin_quietly_and_pushes_the_s
     assert sec["tg_via"] is True and sec["tg_since"], sec
     (note,) = _notes(acts)
     assert note.silent and not note.force_sound, "Т-К24 со звуком"
-    assert note.text.startswith("📨 Аплинк до «Alpha» молчит с ") and "через «Beta»" in note.text, note.text
+    assert eventkit.names([note]) == [ev.evt_gateway_tg_via_reserve], note.text
+    assert "«Alpha»" in note.text and "«Beta»" in note.text, note.text
     assert not note.text.endswith("."), "уведомление с точкой в конце"
     assert agent.reserve_tgvia_view() == {"via": True, "since": sec["tg_since"]}
 
