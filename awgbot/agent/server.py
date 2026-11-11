@@ -31,6 +31,7 @@ from awgbot.agent.notify.mail import ops as mail_ops
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers import ops as peers_ops
 from awgbot.agent.resolver import ops as resolver_ops
+from awgbot.agent.sshaccess import ops as sshaccess_ops
 from awgbot.agent.subscription import ops as subscription_ops
 from awgbot.agent.traffic import ops as traffic_ops
 from awgbot.agent.users import ops as users_ops
@@ -99,7 +100,8 @@ class Agent:
                  subscription: subscription_ops.Ports | None = None,
                  mail: mail_ops.Ports | None = None,
                  traffic: traffic_ops.Ports | None = None,
-                 resolver: resolver_ops.Ports | None = None) -> None:
+                 resolver: resolver_ops.Ports | None = None,
+                 sshaccess: sshaccess_ops.Ports | None = None) -> None:
         """`owners` — устройства участника и их владельцы (`held`, `device_owners`):
         порт прежнего слоя, пока модуль устройств не собран здесь; профили
         участника отдаёт модуль профилей. `profiles`, `user_devices` —
@@ -121,7 +123,9 @@ class Agent:
         `subscription`, `mail`, `traffic` — порты модулей подписок, почты и
         трафика (у почты — транспорт, настройки и тексты писем от сборки);
         `resolver` — модуля резолвера пользователей (резолвер на хосте и
-        настройки установки); порты не названы — модуля в сборке нет."""
+        настройки установки); `sshaccess` — модуля порта входа (sshd,
+        настройка порта, фильтр входа). Порты не названы — модуля в сборке
+        нет: гостевой экземпляр службами хоста не управляет."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
@@ -145,6 +149,7 @@ class Agent:
         self.mail: Final = None if mail is None else mail_ops.Mail(kernel, clock=clock, ports=mail)
         self.traffic: Final = None if traffic is None else traffic_ops.Traffic(kernel, clock=clock, ports=traffic)
         self.resolver: Final = None if resolver is None else resolver_ops.Resolver(kernel, ports=resolver)
+        self.sshaccess: Final = None if sshaccess is None else sshaccess_ops.SshAccess(kernel, ports=sshaccess)
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

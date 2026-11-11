@@ -32,7 +32,8 @@ from awgbot.agent.peers.ops import Refused
 from awgbot.agent.server import Agent
 from awgbot.agent.users.ops import mask_of, reasons_of
 from awgbot.common import config
-from awgbot.domain.services import agentports_mail, agentports_resolver, agentports_subscription, agentports_traffic
+from awgbot.domain.services import (agentports_mail, agentports_resolver, agentports_sshaccess,
+                                    agentports_subscription, agentports_traffic)
 from awgbot.infra import awg
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Actor
@@ -427,5 +428,6 @@ def build(services) -> Agent:
                  subscription=agentports_subscription.ports(services),
                  mail=agentports_mail.ports(resumer=agentports_mail.resumer_for(services)),
                  traffic=agentports_traffic.ports(services),
-                 # гостевой экземпляр резолвером пользователей не управляет — модуля у него нет
-                 resolver=None if config.GUEST else agentports_resolver.ports())
+                 # гостевой экземпляр службами хоста не управляет — модулей резолвера и порта входа у него нет
+                 resolver=None if config.GUEST else agentports_resolver.ports(),
+                 sshaccess=None if config.GUEST else agentports_sshaccess.ports())

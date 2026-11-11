@@ -40,6 +40,7 @@ from awgbot.domain.services.subscription import SubscriptionMixin
 from awgbot.domain.services.traffic import TrafficMixin
 from awgbot.domain.services.reconcile import ReconcileMixin
 from awgbot.domain.services.firewall import FirewallMixin
+from awgbot.domain.services.sshaccess import SshAccessMixin
 from awgbot.domain.services.gateway_link import GatewayLinkMixin
 from awgbot.domain.services.gwchannel import GwChannelMixin
 from awgbot.domain.services.routing import RoutingMixin
@@ -48,7 +49,7 @@ from awgbot.domain.services.reserve import ReserveMixin
 
 
 class Services(ServicesBase, StatusMixin, BackupsMixin, BlocksMixin, ClientsMixin, DevicesMixin,
-               SubscriptionMixin, TrafficMixin, ReconcileMixin, FirewallMixin,
+               SubscriptionMixin, TrafficMixin, ReconcileMixin, FirewallMixin, SshAccessMixin,
                GatewayLinkMixin, GwChannelMixin, RoutingMixin, GwJoinMixin,
                FleetMixin, SelfUpdateMixin, MailMixin, BackupMixin, MigrationMixin, PrivateDnsMixin,
                ReserveMixin):
