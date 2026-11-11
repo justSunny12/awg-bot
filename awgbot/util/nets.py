@@ -2,15 +2,20 @@
 nets.py — подсети: пересечение с учётом вложенности; адреса и имена.
 
 Одна функция на сервис и тексты: «одинаковые» подсети — частный случай,
-192.168.0.0/16 против 192.168.1.0/24 тоже пересечение. Здесь же — проверка
-IP-литерала и разрешение имени в IPv4 с потолком ожидания (одно место вместо
-копий по ролям).
+192.168.0.0/16 против 192.168.1.0/24 тоже пересечение. Здесь же — разрешение
+имени в IPv4 с потолком ожидания (одно место вместо копий по ролям).
+
+Пересечение, разбор подсетей и проверка IP-литерала переехали в
+`awgbot/common/nets.py` (их читают форматы канала в common); здесь те же объекты
+под прежними именами. Разрешение имени остаётся здесь: тесты подменяют пул,
+потолок и сам вызов на этом модуле, и подмена должна доходить до resolve4.
 """
 from __future__ import annotations
 
-import ipaddress
 import socket
 from concurrent import futures
+
+from awgbot.common.nets import is_ip, is_ipv4, normalize, overlap, parse  # noqa: F401
 
 # Разрешение имён с потолком ожидания: у getaddrinfo своего таймаута нет, а
 # socket.setdefaulttimeout его не ограничивает и меняет умолчание всему
@@ -44,62 +49,6 @@ def resolve4(host: str, timeout: float = RESOLVE_TIMEOUT) -> str:
         if is_ipv4(addr):
             return addr
     return ""
-
-
-def is_ip(host: str) -> bool:
-    """IP-литерал (IPv4 или IPv6), а не имя."""
-    try:
-        ipaddress.ip_address(str(host))
-        return True
-    except ValueError:
-        return False
-
-
-def is_ipv4(tok: str) -> bool:
-    """IPv4-литерал."""
-    try:
-        return ipaddress.ip_address(str(tok)).version == 4
-    except ValueError:
-        return False
-
-
-def normalize(nets) -> list[str]:
-    """Подсети строками в каноне («10.9.1.0/24»), без повторов; мусор — мимо."""
-    out: list[str] = []
-    for n in parse(nets):
-        s = str(n)
-        if s not in out:
-            out.append(s)
-    return out
-
-
-def parse(nets) -> list[ipaddress.IPv4Network]:
-    """Подсети объектами; нечитаемые — мимо (strict=False: адрес хоста → сеть)."""
-    out = []
-    for n in nets or []:
-        try:
-            out.append(ipaddress.IPv4Network(str(n).strip(), strict=False))
-        except ValueError:
-            continue
-    return out
-
-
-def overlap(a: list[str], b: list[str]) -> list[str]:
-    """Подсети из a, пересекающиеся с какой-либо из b; мусор пропускается."""
-    out = []
-    for x in a:
-        try:
-            nx = ipaddress.ip_network(x, strict=False)
-        except ValueError:
-            continue
-        for y in b:
-            try:
-                if nx.overlaps(ipaddress.ip_network(y, strict=False)):
-                    out.append(x)
-                    break
-            except ValueError:
-                continue
-    return out
 
 
 __all__ = ["overlap"]

@@ -69,7 +69,9 @@ OLD_NAMES_ALLOWED: dict = {}
 MAIN_FILES = (sorted((ROOT / "texts").rglob("*.py")) + sorted((ROOT / "keyboards").glob("*.py"))
               + sorted((ROOT / "sections").glob("*.py")) + [ROOT / "ui.py", ROOT / "roles.py"]
               + sorted((ROOT / "handlers").rglob("*.py"))
-              + [ROOT.parent / "domain" / n for n in ("gwssh.py", "gwchecks.py", "privatedns.py")]
+              + [ROOT.parent / "domain" / n for n in ("gwssh.py", "privatedns.py")]
+              # имена проверок агента шлюза — в общих форматах канала (на прежнем пути — реэкспорт без строк)
+              + [ROOT.parent / "common" / "gwchan" / "gwchecks.py"]
               + sorted((ROOT.parent / "domain" / "gateway").glob("*.py"))
               # сервисы: ServiceError — всплывашки, Notification — уведомления
               + sorted((ROOT.parent / "domain" / "services").rglob("*.py")) + SHARED)
@@ -166,6 +168,7 @@ def test_the_old_name_scan_reaches_the_agent_domain_strings(tmp_path):
     """Сторож: домен агента в скане — там детали проверок здоровья вида
     «(🚑 Восстановить)», которые человек читает на экране."""
     assert any(p.name == "gwssh.py" and p.parent.name == "domain" for p in MAIN_FILES)
+    assert any(p.name == "gwchecks.py" and p.parent.name == "gwchan" for p in MAIN_FILES)
     assert all(p.is_file() for p in MAIN_FILES), [p for p in MAIN_FILES if not p.is_file()]
     tmp = tmp_path / "probe.py"
     tmp.write_text('X = "реассерт не прошёл (🔧 Мастер восстановления)"\n', encoding="utf-8")
