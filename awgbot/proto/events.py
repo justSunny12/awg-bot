@@ -93,6 +93,7 @@ evt_gateway_link_i1_missing: Final = "evt_gateway_link_i1_missing"
 evt_gateway_link_port_changed_outside: Final = "evt_gateway_link_port_changed_outside"
 evt_gateway_link_up: Final = "evt_gateway_link_up"
 evt_gateway_plumbing_broken: Final = "evt_gateway_plumbing_broken"
+evt_gateway_plumbing_restored: Final = "evt_gateway_plumbing_restored"
 evt_gateway_question_pending: Final = "evt_gateway_question_pending"
 evt_gateway_rekey_declined: Final = "evt_gateway_rekey_declined"
 evt_gateway_rekey_done: Final = "evt_gateway_rekey_done"
@@ -104,6 +105,7 @@ evt_gateway_tg_route_healed: Final = "evt_gateway_tg_route_healed"
 evt_gateway_tg_via_reserve: Final = "evt_gateway_tg_via_reserve"
 evt_gateway_token_apply_failed: Final = "evt_gateway_token_apply_failed"
 evt_gateway_transit_broken: Final = "evt_gateway_transit_broken"
+evt_gateway_transit_restored: Final = "evt_gateway_transit_restored"
 evt_gateway_transit_lists_failed: Final = "evt_gateway_transit_lists_failed"
 evt_gateway_update_failed: Final = "evt_gateway_update_failed"
 evt_gateway_updated: Final = "evt_gateway_updated"
@@ -242,8 +244,11 @@ evt_channel_webhook_stalled: Final = "evt_channel_webhook_stalled"
 # ── health ────────────────────────────────────────────────────────────────────
 evt_health_host_rebooted: Final = "evt_health_host_rebooted"
 evt_health_kernel_module_missing: Final = "evt_health_kernel_module_missing"
+evt_health_kernel_module_restored: Final = "evt_health_kernel_module_restored"
 evt_health_overheat: Final = "evt_health_overheat"
+evt_health_overheat_cleared: Final = "evt_health_overheat_cleared"
 evt_health_power_low: Final = "evt_health_power_low"
+evt_health_power_restored: Final = "evt_health_power_restored"
 evt_health_resource_high: Final = "evt_health_resource_high"
 evt_health_resource_recovered: Final = "evt_health_resource_recovered"
 evt_health_startup_remarks: Final = "evt_health_startup_remarks"
@@ -281,7 +286,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_firewall_ssh_port_followed: ("reassert_failed",),
     evt_firewall_ssh_port_locked: (),
     evt_gateway_bot_token_switched: (),
-    evt_gateway_catchup_failed: (),
+    evt_gateway_catchup_failed: ("retry", "final"),
     evt_gateway_caught_up: (),
     evt_gateway_cfg_applied: (),
     evt_gateway_config_drift: (),
@@ -294,17 +299,19 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_link_port_changed_outside: (),
     evt_gateway_link_up: (),
     evt_gateway_plumbing_broken: (),
+    evt_gateway_plumbing_restored: (),
     evt_gateway_question_pending: (),
     evt_gateway_rekey_declined: (),
     evt_gateway_rekey_done: (),
     evt_gateway_rekey_expired: (),
-    evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart"),
+    evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart", "refused"),
     evt_gateway_reserve_move_failed: (),
     evt_gateway_reverted: (),
     evt_gateway_tg_route_healed: (),
     evt_gateway_tg_via_reserve: (),
     evt_gateway_token_apply_failed: (),
     evt_gateway_transit_broken: (),
+    evt_gateway_transit_restored: (),
     evt_gateway_transit_lists_failed: (),
     evt_gateway_update_failed: ("retry", "final", "refused"),
     evt_gateway_updated: (),
@@ -421,8 +428,11 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_channel_webhook_stalled: (),
     evt_health_host_rebooted: (),
     evt_health_kernel_module_missing: (),
+    evt_health_kernel_module_restored: (),
     evt_health_overheat: (),
+    evt_health_overheat_cleared: (),
     evt_health_power_low: (),
+    evt_health_power_restored: (),
     evt_health_resource_high: ("cpu", "ram", "disk"),
     evt_health_resource_recovered: ("cpu", "ram", "disk"),
     evt_health_startup_remarks: (),

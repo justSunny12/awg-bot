@@ -17,15 +17,14 @@ from awgbot.proto import events as ev
 
 # ключ стрика → (событие тревоги, событие отбоя, вариант). Ключ и есть то, что
 # измеряют, — имена берутся по нему, подпись _streak_alert при этом не растёт.
-# Пустое имя отбоя — у тревоги нет отдельного события «снова в порядке».
 _STREAK_EVENTS: dict[str, tuple[str, str, str]] = {
     "link": (ev.evt_gateway_link_down, ev.evt_gateway_link_up, ""),
     "egress": (ev.evt_gateway_uplink_down, ev.evt_gateway_uplink_up, ""),
-    "plumbing": (ev.evt_gateway_plumbing_broken, "", ""),
-    "lan": (ev.evt_gateway_transit_broken, "", ""),
-    "kernels": (ev.evt_health_kernel_module_missing, "", ""),
-    "power": (ev.evt_health_power_low, "", ""),
-    "temp": (ev.evt_health_overheat, "", ""),
+    "plumbing": (ev.evt_gateway_plumbing_broken, ev.evt_gateway_plumbing_restored, ""),
+    "lan": (ev.evt_gateway_transit_broken, ev.evt_gateway_transit_restored, ""),
+    "kernels": (ev.evt_health_kernel_module_missing, ev.evt_health_kernel_module_restored, ""),
+    "power": (ev.evt_health_power_low, ev.evt_health_power_restored, ""),
+    "temp": (ev.evt_health_overheat, ev.evt_health_overheat_cleared, ""),
     "cpu": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "cpu"),
     "ram": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "ram"),
     "disk": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "disk"),

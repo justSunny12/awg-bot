@@ -212,7 +212,8 @@ class FleetOutsideMixin:
                                                 bot_username=user)
             # «🔁 Повторить» над «Скрыть»: не ждать расписания повтора
             out.notes.append(Notification(config.ADMIN_ID, text, silent=True, action=("gw_retry", slot_id),
-                                          kind=ev.evt_gateway_catchup_failed))
+                                          kind=ev.evt_gateway_catchup_failed,
+                                          variant="final" if st.get("final") else "retry"))
             self.fleet_slot_set(slot_id, st)
         elif state in ("reverted", "revert_failed"):
             st["hold"] = False

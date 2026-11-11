@@ -244,7 +244,9 @@ class RekeyMixin:
                                            "auto": st.get("auto") or ""})
             text = (f"🔑 {self._gw_link(gw)}: смену ключей линка отклонили в чате бота шлюза" if not error else
                     f"⚠️ {self._gw_link(gw)}: шлюз не принял новые ключи линка: {_esc(error)}")
-            return "", self._rekey_notes(st, [Notification(config.ADMIN_ID, text, kind=ev.evt_gateway_rekey_declined)])
+            # отклонил человек в чате бота шлюза — решение; шлюз не принял ключи — сбой
+            kind, variant = (ev.evt_gateway_rekey_failed, "refused") if error else (ev.evt_gateway_rekey_declined, "")
+            return "", self._rekey_notes(st, [Notification(config.ADMIN_ID, text, kind=kind, variant=variant)])
 
     def gateway_rekey_go(self, slot_id: int) -> None:
         """link_go ушёл в сокет: дальше — переключение ВПС и срок 180 с."""

@@ -285,7 +285,8 @@ class BackupsMixin:
             if rec is None:
                 return []
             self._wait_save(w)
-        return [Notification(config.ADMIN_ID, nb.gateway_back(self._wait_ref(int(slot_id), rec)), silent=True)]
+        return [Notification(config.ADMIN_ID, nb.gateway_back(self._wait_ref(int(slot_id), rec)), silent=True,
+                             kind=ev.evt_backup_gateway_back)]
 
     def restore_wait_tick(self) -> list:
         """Такт канала: кто не вышел за RESTORE_WAIT_MIN — одно уведомление на

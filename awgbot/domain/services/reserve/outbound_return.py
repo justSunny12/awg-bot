@@ -312,8 +312,8 @@ class ReserveReturnMixin:
             if tries == 100 and not out.get("take_tg_told"):        # ~5 минут отказов deleteWebhook — Telegram недоступен
                 from awgbot.domain.notices import reserve as rn
                 self.rsv_update("rsv_out", take_tg_told=True)
-                return [("take_tg",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                               text=rn.take_tg_stuck(self.reserve_peer_name()))])]
+                text = rn.take_tg_stuck(self.reserve_peer_name())
+                return [("take_tg",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=text, kind=ev.evt_channel_take_stuck)])]
             return [("take_tg",)]
         if step == "record_back":
             if self._expired(out):
