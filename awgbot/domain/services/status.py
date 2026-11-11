@@ -1,6 +1,7 @@
 """
-status.py — снимки экранов, онлайн, статус сервера, обновление статуса и
-вьюхелперы: всё, что экраны читают у сервисов (бэкап — services/backups.py).
+status.py — снимки экранов, онлайн, потребление и вьюхелперы: всё, что экраны
+читают у сервисов (бэкап — services/backups.py; статус сервера, обновление
+статуса и перезапуск AWG — services/health.py).
 """
 from __future__ import annotations
 
@@ -12,8 +13,6 @@ from awgbot.common import config
 from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.infra import awg
-from awgbot.domain.services.types import Notification
-from awgbot.proto import events as ev
 
 
 log = logging.getLogger("awgbot.services")
@@ -308,37 +307,6 @@ class StatusMixin:
         c = self.db.get_client(client_id)
         return int(c.traffic_limit) if c else 0
 
-    def service_failure_alerts(self, ok: bool) -> list:
-        """Громкий алерт при НЕПРЕРЫВНОМ простое awg-сервиса ≥ N минут.
-        Состояние простоя держим в state-таблице (переживает рестарт бота):
-        service_down_since — ISO начала текущего простоя; service_alert_sent — «1»,
-        если за этот эпизод громкий алерт уже отправлен. Мигнул вверх → сброс.
-        Возвращает список Notification (0 или 1)."""
-        if ok:
-            if self.db.get_state("service_down_since"):
-                self.db.set_state("service_down_since", "")
-            if self.db.get_state("service_alert_sent"):
-                self.db.set_state("service_alert_sent", "")
-            return []
-        since = self.db.get_state("service_down_since")
-        if not since:
-            self.db.set_state("service_down_since", timeutil.to_iso(timeutil.now()))
-            return []
-        down_secs = timeutil.elapsed(timeutil.parse_iso(since))
-        if (down_secs >= settings.get_int("app.monitoring.service_failure_alert_minutes", 5) * 60
-                and self.db.get_state("service_alert_sent") != "1"):
-            self.db.set_state("service_alert_sent", "1")
-            # «Простой со звуком» управляет только звуком (как у агента): выключен —
-            # алерт всё равно приходит, но по правилам тихих часов
-            mins = settings.get_int("app.monitoring.service_failure_alert_minutes", 5)
-            return [Notification(
-                config.ADMIN_ID,
-                f"🚨 VPN-сервис не поднимается уже более {mins} мин. "
-                "Требуется вмешательство",
-                force_sound=settings.get_bool("app.monitoring.service_failure_alert_loud", True),
-                critical=True, kind=ev.evt_interface_service_stayed_down)]
-        return []
-
     def device_quota(self, client_id: int) -> tuple[int, int]:
         """(добавлено, лимит) — для подсветки «M из N»."""
         client = self.db.get_client(client_id)
@@ -357,140 +325,3 @@ class StatusMixin:
         if dev.client_id == self.db.get_service_client_id():
             return False
         return self.db.count_devices(dev.client_id) <= 1
-
-    # ── Статус сервера (мониторинг) ──────────────────────────────────────────
-
-    def check_resource_alerts(self, metrics: dict, warmup: bool = False) -> list["Notification"]:
-        """Гистерезис загрузки хоста по СТРИКАМ (замерам подряд). Вызывается на
-        каждом тике монитора с локальным снимком {cpu, ram, disk} (% или None).
-
-        На каждый ресурс держим два счётчика в state: подряд-превышений и
-        подряд-нормы. Значение ≥ порога двигает превышения (+1) и обнуляет норму;
-        < порога — наоборот. Алерт «высокая загрузка» — когда превышения достигают
-        RESOURCE_ALERT_STREAK и алерт ещё не активен; «отбой» — когда норма
-        достигает того же порога и алерт активен. Симметрично вверх/вниз.
-
-        При streak=5 и тике монитора 3 мин реакция ≤ 15 мин. Обычные Notification
-        (force_sound=False) → в тихие часы без звука. None-метрика не двигает
-        счётчики (нет данных ≠ норма); warmup (первый замер процесса) — тоже."""
-        if not settings.get_bool("resource_alerts.enabled", True):
-            return []
-        # Прогрев: замер первого такта процесса снят во время его же старта
-        # (hostmetrics.cpu_warmup) — в счёт не идёт ни один ресурс этого такта
-        if warmup:
-            return []
-        streak_n = settings.get_int("app.monitoring.alert_streak", 5)
-        thresholds = {
-            "cpu": (settings.get_int("resource_alerts.thresholds_percent.cpu", 80), "CPU", "🖥"),
-            "ram": (settings.get_int("resource_alerts.thresholds_percent.ram", 80), "RAM", "🧠"),
-            "disk": (settings.get_int("resource_alerts.thresholds_percent.disk", 80), "Диск", "💽"),
-        }
-        from awgbot.domain import alerts
-        notes: list[Notification] = []
-        # Одна транзакция на тик; гистерезис общий с агентом (domain/alerts):
-        # «взведён» ставится по факту доставки, иначе при недоступном Telegram
-        # алерт терялся, а потом приходил одинокий отбой.
-        with self.db.transaction():
-          for key, (threshold, label, icon) in thresholds.items():
-            value = metrics.get(key)
-            if value is None:
-                continue                       # нет данных — счётчики не трогаем
-            notes += alerts.streak_alert(
-                self.db, (f"res_hi_{key}", f"res_lo_{key}", f"res_alert_{key}"),
-                bad=value >= threshold, streak=streak_n,
-                on_text=(f"⚠️ {icon} Высокая загрузка: {label} {value:.0f}% "
-                         f"(порог {threshold}%, держится ≥{streak_n} замеров)"),
-                off_text=f"✅ {icon} {label} вернулся в норму: {value:.0f}% (ниже порога {threshold}%)",
-                critical=True, kind_on=ev.evt_health_resource_high,
-                kind_off=ev.evt_health_resource_recovered, variant=key)
-        return notes
-
-    def server_status_cached(self) -> dict:
-        """Статусный блок из state — ни одного exec. Живость awg пишет монитор,
-        started_at — детект рестарта, online_count — опросчик трафика, а метрики
-        железа (CPU/RAM/диск) монитор снимает ЛОКАЛЬНО (co-located) — hostmetrics. Возраст
-        метрик показываем в инфобоксе (обновляет монитор каждый тик, локально)."""
-        from awgbot.infra import hostmetrics
-        ok_raw = self.db.get_state("server_ok_view")
-        if ok_raw is None:
-            ok_raw = self.db.get_state("last_server_ok")
-        ok = None if ok_raw is None else (ok_raw == "1")
-        started = timeutil.parse_started_at(self.db.get_state("service_started_at") or "")
-        uptime = timeutil.fmt_uptime(started) if started else None
-        # онлайн — живьём на момент показа и из одного источника со списком по
-        # ссылке (online_devices): устройства и профили не расходятся («0 (7)»
-        # или «3 (0)» невозможны); профиль админа — такой же пользователь
-        rows = self.online_devices()
-        online = len(rows)
-        profiles = len({c.id for _d, c in rows if c is not None and not getattr(c, "is_service", 0)})
-        cpu = ram = disk = age_seconds = ram_free = ram_used = ram_total = None
-        disks: list = []
-        snap = hostmetrics.get_host_metrics(self.db)
-        if snap:
-            cpu, ram, disk = snap.get("cpu"), snap.get("ram"), snap.get("disk")
-            ram_free, disks = snap.get("ram_free_mb"), list(snap.get("disks") or [])
-            ram_used, ram_total = snap.get("ram_used_mb"), snap.get("ram_total_mb")
-            age_seconds = snap.get("age_seconds")
-        return {"ok": ok, "uptime": uptime, "online_count": online, "online_profiles": profiles,
-                "cpu": cpu, "ram": ram, "disk": disk, "ram_free_mb": ram_free, "disks": disks,
-                "ram_used_mb": ram_used, "ram_total_mb": ram_total,
-                "age_seconds": age_seconds}
-
-    def server_ok(self) -> bool:
-        """Живая проверка: awg отвечает — сервис жив (один exec). Между финалом
-        переезда и перезапуском бота проверка шла бы по погашенному интерфейсу
-        (config.AWG_INTERFACE прежний) — ложная тревога «сервер лежит»; в это
-        окно считаем сервер живым, перезапуск уже назначен."""
-        if hasattr(self, "migration_restart_pending") and self.migration_restart_pending():
-            return True
-        return awg.awg_responding()
-
-    def server_ok_cached(self) -> bool:
-        """Статус из state (пишет monitor-задача каждые MONITOR_MINUTES и старт).
-        Для приветствий/меню: ни одного exec, свежесть ≤3 мин — для строки
-        «сервер работает» более чем достаточно."""
-        cached = self.db.get_state("last_server_ok")
-        if cached is not None:
-            return cached == "1"
-        return self.server_ok()          # state ещё не прогрет (первый старт)
-
-    def refresh_status_now(self) -> list:
-        """Внеплановое обновление статусного блока по требованию (кнопка админа):
-        живой снимок awg-статуса, опрос пиров (счётчик онлайн и хендшейки — без
-        него цифра оставалась бы от прошлого тика) и локальные метрики железа
-        прямо в state, минуя ожидание следующего тика монитора. Блокирующий
-        (exec + /proc) — вызывать через asyncio.to_thread. Меню/инфобокс
-        потом читают из state как обычно (ни одного exec на показ). Возвращает
-        уведомления опроса (поздравления переезда) — отправить их обязан
-        вызывающий."""
-        from awgbot.infra import hostmetrics
-        ok = self.server_ok()
-        # Только показ: last_server_ok принадлежит монитору (по нему он видит
-        # скачок 🔴/🟢), а метку старта ведёт детект рестарта — прямая запись
-        # глушила и уведомление, и переналожение DROP после рестарта.
-        self.db.set_state("server_ok_view", "1" if ok else "0")
-        self.detect_and_handle_restart()
-        hostmetrics.collect_and_store(self.db)
-        return self.poll_traffic() if ok else []
-
-    def restart_awg(self) -> tuple[bool, str]:
-        """Перезапуск AWG — одним именем у обеих ролей (раздел «🔧 Сервис»):
-        (ок, причина отказа)."""
-        try:
-            self.restart_service()
-        except Exception as e:                            # noqa: BLE001
-            return False, str(e)
-        return True, ""
-
-    @staticmethod
-    def carries_traffic() -> bool:
-        """Сервер AWG трафик несёт всегда: перезапуск рвёт соединения пользователей."""
-        return True
-
-    def restart_service(self) -> None:
-        """Перезапуск AmneziaWG по кнопке админа: awg-quick down/up — метка
-        старта не меняется, блокировки не слетают, и reconcile_blocks ниже лишь
-        подтверждает картину."""
-        awg.restart_server()
-        self.detect_and_handle_restart()
-        self.reconcile_blocks()

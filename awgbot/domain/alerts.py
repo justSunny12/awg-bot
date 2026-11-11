@@ -1,5 +1,8 @@
 """
-alerts.py — гистерезис алертов по стрикам, общий для основного бота и агента.
+alerts.py — гистерезис алертов по стрикам для монитора шлюза и резолвера
+администратора: ключи состояния и уведомления прежнего слоя поверх общего
+правила серий (`agent/health/_streak.py` — по нему же считает тревоги
+ресурсов хоста модуль здоровья).
 
 Алерт — после N плохих замеров ПОДРЯД, отбой — после N хороших; счётчики с
 потолком (выше порога они ничего не решают, а без потолка каждый спокойный
@@ -10,6 +13,7 @@ alerts.py — гистерезис алертов по стрикам, общи�
 """
 from __future__ import annotations
 
+from awgbot.agent.health import _streak
 from awgbot.common import config
 from awgbot.domain.services.types import Notification
 
@@ -32,25 +36,19 @@ def streak_alert(db, keys: tuple[str, str, str], bad: bool | None, streak: int,
     if bad is None:
         return []
     hi_key, lo_key, armed_key = keys
-    hi = int(db.get_state(hi_key) or 0)
-    lo = int(db.get_state(lo_key) or 0)
+    was = _streak.Counts(hi=int(db.get_state(hi_key) or 0), lo=int(db.get_state(lo_key) or 0))
     armed = db.get_state(armed_key) == "1"
     to = config.ADMIN_ID if chat_id is None else chat_id
+    counts, word = _streak.advance(was, bad, armed, streak)
     notes: list[Notification] = []
-    if bad:
-        hi, lo = min(hi + 1, streak), 0
-        if hi >= streak and not armed:
-            kind = kind_on
-            notes.append(Notification(to, on_text, force_sound=loud, critical=critical,
-                                      on_sent=armer(db, armed_key, "1"), kind=kind, variant=variant))
-    else:
-        lo, hi = min(lo + 1, streak), 0
-        if lo >= streak and armed:
-            kind = kind_off
-            notes.append(Notification(to, off_text, on_sent=armer(db, armed_key, "0"),
-                                      kind=kind, variant=variant if kind else ""))
-    db.set_state(hi_key, str(hi))
-    db.set_state(lo_key, str(lo))
+    if word == "high":
+        notes.append(Notification(to, on_text, force_sound=loud, critical=critical,
+                                  on_sent=armer(db, armed_key, "1"), kind=kind_on, variant=variant))
+    elif word == "recovered":
+        notes.append(Notification(to, off_text, on_sent=armer(db, armed_key, "0"),
+                                  kind=kind_off, variant=variant if kind_off else ""))
+    db.set_state(hi_key, str(counts.hi))
+    db.set_state(lo_key, str(counts.lo))
     return notes
 
 

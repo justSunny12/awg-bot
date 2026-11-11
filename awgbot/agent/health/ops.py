@@ -1,0 +1,275 @@
+"""ops.py — исполнение договора модуля health: здоровье хоста.
+
+Модуль ведёт отметки здоровья в своём состоянии и решает, что сказать
+администратору; спрашивает хост и меряет он через порты сборки: живость и
+перезапуск службы AWG — `Service`, замер ресурсов — `Meter`, настройки — `Conf`
+(читаются при каждом вызове: правка из чата действует сразу).
+
+Текстов модуль не пишет: такт получает намерения (`HealthNote`,
+`ResourceNote`), слова и адресата им даёт вызывающий. Слово о тревоге ресурса
+повторяется каждым замером, пока вызывающий не назовёт его доставленным
+(`resource_told`).
+
+Метку старта модуль только сравнивает и записывает: что делать, когда она
+сменилась (переналожить блокировки, фильтр, обвязку), решает тот, кто
+спрашивал, по ответу `started_put`.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable, Final, Mapping, Protocol
+
+from awgbot.agent.health import _streak
+from awgbot.agent.health.model import (HealthNote, HostStatus, Metrics, Percent, Resource, ResourceNote,
+                                       ResourceWhat)
+from awgbot.agent.health.store import Store
+from awgbot.agent.kernel.clock import STORE_TZ, Clock
+from awgbot.agent.kernel.db import Kernel
+from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment
+
+RESOURCES: Final[tuple[Resource, ...]] = ("cpu", "ram", "disk")
+
+
+class Refused(Exception):
+    """Служба хоста не выполнила просьбу порта; текст — её ответ."""
+
+
+class Service(Protocol):
+    """Служба AWG — порт сборки над службой хоста."""
+
+    def responding(self) -> bool:
+        """Интерфейс отвечает. Служба хоста не ответила — порт смотрит на
+        интерфейс сам: её молчание — не «служба AWG лежит»."""
+
+    def restart_pending(self) -> bool:
+        """Переезд на новый интерфейс ждёт перезапуска процесса: прежний
+        интерфейс уже погашен, и проверка по нему — ложная тревога."""
+
+    def restart(self) -> None:
+        """Перезапустить службу AWG; отказ — `Refused` с ответом."""
+
+
+class Meter(Protocol):
+    """Замер ресурсов хоста — порт сборки."""
+
+    def collect(self) -> Mapping[str, object]:
+        """Снимок: `cpu`, `ram`, `disk` — проценты (`None` — не прочитано), и то,
+        что показывают строки панели (свободная и занятая память, диски)."""
+
+
+@dataclass(frozen=True)
+class Conf:
+    """Настройки здоровья: тревоги по ресурсам включены, длина серии, пороги
+    ресурсов в процентах, сколько минут простоя — повод для тревоги."""
+    alerts_on: bool = True
+    streak: int = 5
+    cpu: int = 80
+    ram: int = 80
+    disk: int = 80
+    down_minutes: int = 5
+
+    def threshold(self, resource: Resource) -> int:
+        return {"cpu": self.cpu, "ram": self.ram, "disk": self.disk}[resource]
+
+
+@dataclass(frozen=True)
+class Ports:
+    service: Service
+    metrics: Meter
+    conf: Callable[[], Conf]
+
+
+def percent(value: object) -> Percent | None:
+    """Процент замера целым — как его писал прежний текст (`{:.0f}`); не число — `None`."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    rounded: Percent = min(100, max(0, int(f"{value:.0f}")))
+    return rounded
+
+
+def _instant(raw: str) -> datetime | None:
+    """Метка старта или момент замера — датой с поясом. Служба хоста отдаёт
+    время загрузки с «Z», прежние записи бывали с долями секунды; пустая и
+    «0001-…» — «не запускалась»."""
+    text = raw.strip()
+    if not text or text.startswith("0001"):
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        value = datetime.fromisoformat(re.sub(r"\.\d+", "", text))
+    except ValueError:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=STORE_TZ)
+
+
+class Health:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+        self._store: Final = Store(kernel)
+        self._clock: Final = clock
+        self._service: Final = ports.service
+        self._meter: Final = ports.metrics
+        self._conf: Final = ports.conf
+
+    # ── чтения ───────────────────────────────────────────────────────────────
+    def status(self) -> HostStatus:
+        with self._store.snapshot():
+            ok = self._store.shown_ok()
+            started = self._store.started()
+            raw = self._store.metrics()
+        snap = self._decode(raw)
+        mark = _instant(started) if started else None
+        taken = snap.get("ts") if snap else None
+        at = _instant(taken) if isinstance(taken, str) else None
+        return HostStatus(ok=bool(ok), at=None, started_at=self._clock.moment(mark) if mark else None,
+                          metrics=Metrics(cpu=percent(snap.get("cpu")), ram=percent(snap.get("ram")),
+                                          disk=percent(snap.get("disk"))) if snap else Metrics(None, None, None),
+                          metrics_at=self._clock.moment(at) if at else None)
+
+    def server_ok(self, live: bool = False) -> bool:
+        if not live:
+            with self._store.snapshot():
+                cached = self._store.server_ok()
+            if cached is not None:
+                return cached
+        # спросить сейчас: просили живой ответ или отметки ещё нет (первый старт);
+        # переезд ждёт перезапуска — прежний интерфейс погашен, спрашивать его незачем
+        if self._service.restart_pending():
+            return True
+        return self._service.responding()
+
+    # ── действия администратора ──────────────────────────────────────────────
+    def refresh(self) -> HostStatus:
+        # Только показ: отметка монитора — его (по ней он видит скачок), метку
+        # старта ведёт тот, кто по её смене переналагает блокировки.
+        self.show(self.server_ok(live=True))
+        self.measure()
+        return self.status()
+
+    def restart_awg(self) -> None:
+        try:
+            self._service.restart()
+        except Refused as e:
+            raise ApiError("unavailable", {"via": "core", "detail": str(e)}) from e
+
+    # ── для тактов агента ────────────────────────────────────────────────────
+    def observe(self, ok: bool) -> list[HealthNote]:
+        notes: list[HealthNote] = []
+        with self._store.tx():
+            prev = self._store.server_ok()
+            if prev is not None and prev != ok:
+                notes.append(HealthNote(what="service_up" if ok else "service_down"))
+            self._store.server_ok_put(ok)
+            # показ — тоже за монитором, иначе после первого «обновить» шапка замерзала бы
+            self._store.shown_ok_put(ok)
+            down = self.downtime(ok)
+        if down is not None:
+            notes.append(down)
+        return notes
+
+    def resources(self, metrics: Metrics, warmup: bool = False) -> list[ResourceNote]:
+        conf = self._conf()
+        # прогрев: замер первого такта процесса снят во время его же старта — в счёт не идёт
+        if not conf.alerts_on or warmup:
+            return []
+        notes: list[ResourceNote] = []
+        with self._store.tx():                      # одна транзакция на замер
+            for resource in RESOURCES:
+                value: Percent | None = getattr(metrics, resource)
+                if value is None:
+                    continue                        # нет данных — серии не трогаем
+                threshold = conf.threshold(resource)
+                hi, lo, armed = self._store.streak(resource)
+                counts, word = _streak.advance(_streak.Counts(hi, lo), value >= threshold, armed, conf.streak)
+                self._store.streak_put(resource, counts.hi, counts.lo)
+                if word is not None:
+                    notes.append(ResourceNote(what=word, resource=resource, value=value,
+                                              threshold=threshold, streak=max(1, conf.streak)))
+        return notes
+
+    def resource_told(self, resource: Resource, what: ResourceWhat) -> None:
+        with self._store.tx():
+            self._store.armed_put(resource, what == "high")
+
+    def started_put(self, mark: Moment) -> bool:
+        if not mark:
+            return False
+        with self._store.tx():
+            stored = self._store.started()
+            if stored == mark:
+                return False
+            if stored is not None:
+                was, now = _instant(stored), _instant(mark)
+                if was is not None and was == now:
+                    return False                    # тот же момент другой записью — старта не было
+            self._store.started_put(mark)
+        return stored is not None                   # первая метка — не перезапуск
+
+    # ── прежнему слою в процессе (в договор не входит, на провод не идёт) ─────
+    def last_ok(self) -> bool | None:
+        """Отметка монитора; `None` — монитор ещё не мерил."""
+        with self._store.snapshot():
+            return self._store.server_ok()
+
+    def shown_ok(self) -> bool | None:
+        """Живость для показа: отметка показа, без неё — монитора; ни одной — `None`."""
+        with self._store.snapshot():
+            return self._store.shown_ok()
+
+    def show(self, ok: bool) -> None:
+        """Отметка показа — живость, замеренная по кнопке обновления."""
+        with self._store.tx():
+            self._store.shown_ok_put(ok)
+
+    def downtime(self, ok: bool) -> HealthNote | None:
+        """Простой службы: начало простоя — момент в состоянии (переживает
+        перезапуск процесса), тревога — раз за простой, когда он длится дольше
+        порога. Служба ожила — простой забыт."""
+        with self._store.tx():
+            if ok:
+                self._store.down_clear()
+                return None
+            since = self._store.down_since()
+            if not since:
+                self._store.down_since_put(self._clock.moment())
+                return None
+            minutes = self._conf().down_minutes
+            down = (self._clock.now() - self._clock.parse(since)).total_seconds()
+            if down >= minutes * 60 and not self._store.down_told():
+                self._store.down_told_put()
+                return HealthNote(what="service_stayed_down", minutes=max(0, minutes))
+        return None
+
+    def measure(self) -> Mapping[str, object]:
+        """Снять ресурсы хоста и записать замер с его моментом; ответ — сам снимок."""
+        snap = self._meter.collect()
+        with self._store.tx():
+            self._store.metrics_put(json.dumps({**snap, "ts": self._clock.moment()}))
+        return snap
+
+    def snapshot(self) -> dict[str, object] | None:
+        """Последний замер целиком и его возраст в секундах (`age_seconds`);
+        замера нет или он не читается — `None`."""
+        with self._store.snapshot():
+            raw = self._store.metrics()
+        snap = self._decode(raw)
+        if snap is None:
+            return None
+        ts = snap.get("ts")
+        snap["age_seconds"] = ((self._clock.now() - self._clock.parse(ts)).total_seconds()
+                               if isinstance(ts, str) and ts else None)
+        return snap
+
+    @staticmethod
+    def _decode(raw: str) -> dict[str, object] | None:
+        if not raw:
+            return None
+        try:
+            snap = json.loads(raw)
+        except ValueError:
+            return None
+        return snap if isinstance(snap, dict) else None

@@ -32,6 +32,7 @@ from awgbot.domain.services.types import (
 )
 from awgbot.domain.services.base import ServicesBase
 from awgbot.domain.services.status import StatusMixin
+from awgbot.domain.services.health import HealthMixin
 from awgbot.domain.services.backups import BackupsMixin
 from awgbot.domain.services.blocks import BlocksMixin
 from awgbot.domain.services.clients import ClientsMixin
@@ -48,7 +49,7 @@ from awgbot.domain.services.gwjoin import GwJoinMixin
 from awgbot.domain.services.reserve import ReserveMixin
 
 
-class Services(ServicesBase, StatusMixin, BackupsMixin, BlocksMixin, ClientsMixin, DevicesMixin,
+class Services(ServicesBase, StatusMixin, HealthMixin, BackupsMixin, BlocksMixin, ClientsMixin, DevicesMixin,
                SubscriptionMixin, TrafficMixin, ReconcileMixin, FirewallMixin, SshAccessMixin,
                GatewayLinkMixin, GwChannelMixin, RoutingMixin, GwJoinMixin,
                FleetMixin, SelfUpdateMixin, MailMixin, BackupMixin, MigrationMixin, PrivateDnsMixin,
