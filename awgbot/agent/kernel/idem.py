@@ -1,0 +1,187 @@
+"""idem.py — исходы действий под ключом идемпотентности, в базе.
+
+Тот же договор, что у хранилища в памяти (`proto.idem.IdemStore`), но исход
+переживает перезапуск: повторное нажатие после перезапуска агента не
+исполняет действие второй раз.
+
+Запись живёт в двух состояниях. «Исполняется» ставит `begin` — до вызова
+метода, своей транзакцией; исход пишет `finish` — после метода, отдельной
+транзакцией: действие несёт свои транзакции, и общей с ним у исхода нет. Окно
+между ними закрывает правило «исход неизвестен»: запись «исполняется»,
+оставшаяся от прежнего процесса, читается как отказ `failed{why: interrupted}`
+— действие могло исполниться, могло нет, и второй раз под тем же ключом его
+исполнять нельзя. Своя «исполняется» — `busy`, как и в памяти.
+
+Чей процесс занял ключ, говорит метка `boot`: у каждого объекта хранилища
+своя. Базу агента открывает один процесс агента; второй живой процесс на той
+же базе читал бы исполняющиеся записи первого как прерванные.
+
+Время — часы хоста, секунды эпохи: монотонные часы перезапуск не переживают.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import secrets
+import sqlite3
+import threading
+import time
+from typing import Callable, Final
+
+from awgbot.proto.errors import ApiError
+from awgbot.proto.idem import Outcome
+
+from .db import COUNTERS, Kernel
+
+log = logging.getLogger("awgbot.kernel")
+
+TTL_S: Final = 24 * 3600                # сколько помнится ключ
+SCOPE_MAX: Final = 50_000               # записей на класс клиента: все акторы класса делят потолок
+CHECK_EVERY: Final = 256                # потолок сверяется не каждым вызовом: счёт строк — обход индекса
+PURGE_BATCH: Final = 500                # строк за один DELETE уборки
+
+RUN: Final = "run"
+DONE: Final = "done"
+INTERRUPTED: Final = "interrupted"      # кодовое слово причины: исход действия прежнего процесса неизвестен
+
+
+class DbIdem:
+    """Хранилище исходов в таблице `kernel_idem`."""
+
+    def __init__(self, kernel: Kernel, *, clock: Callable[[], float] = time.time, ttl: int = TTL_S,
+                 limit: int = SCOPE_MAX, check_every: int = CHECK_EVERY) -> None:
+        self._kernel: Final = kernel
+        self._clock: Final = clock
+        self._ttl: Final = int(ttl)
+        self._limit: Final = int(limit)
+        self._check_every: Final = max(1, int(check_every))
+        self._boot: Final = secrets.token_hex(8)
+        self._lock: Final = threading.Lock()
+        self._since: dict[str, int] = {}             # область → занято ключей с последней сверки потолка
+
+    # ── договор диспетчера ───────────────────────────────────────────────────
+
+    def begin(self, scope: str, key: str, print_: str) -> Outcome | None:
+        now = int(self._clock())
+        # Замок записи с первой строки: «прочитал — решил — занял» двух потоков с одним
+        # ключом иначе занял бы ключ дважды.
+        with self._kernel.tx(immediate=True) as cur:
+            row = cur.execute("SELECT print, state, boot, outcome, expires FROM kernel_idem "
+                              "WHERE scope = ? AND key = ?", (scope, key)).fetchone()
+            mine = row is not None and row["state"] == RUN and row["boot"] == self._boot
+            if row is not None and (mine or row["expires"] > now):     # своя исполняющаяся не истекает
+                if row["print"] != print_:
+                    raise ApiError("conflict", {"why": "idem"})
+                if mine:
+                    raise ApiError("busy", {"retry": True})
+                if row["state"] == DONE:
+                    return _load(row["outcome"])
+                kept = Outcome(error=("failed", {"why": INTERRUPTED}))
+                # прерванная становится завершённой с этим исходом: следующий повтор читает уже её
+                cur.execute("UPDATE kernel_idem SET state = ?, outcome = ? WHERE scope = ? AND key = ?",
+                            (DONE, _dump(kept), scope, key))
+                self._kernel.note(COUNTERS)
+                return kept
+            self._room(cur, scope, now)
+            cur.execute("INSERT OR REPLACE INTO kernel_idem (scope, key, print, state, boot, outcome, at, expires) "
+                        "VALUES (?, ?, ?, ?, ?, NULL, ?, ?)",
+                        (scope, key, print_, RUN, self._boot, now, now + self._ttl))
+            # служебная запись: не повод считать данные пользователей изменившимися
+            self._kernel.note(COUNTERS)
+        return None
+
+    def finish(self, scope: str, key: str, outcome: Outcome) -> None:
+        with self._kernel.tx() as cur:
+            cur.execute("UPDATE kernel_idem SET state = ?, outcome = ? "
+                        "WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
+                        (DONE, _dump(outcome), scope, key, RUN, self._boot))
+            self._kernel.note(COUNTERS)
+
+    def drop(self, scope: str, key: str) -> None:
+        """Действие не исполнено — ключ свободен. Снимается только своя
+        исполняющаяся запись: завершённый исход отказ повтора не стирает."""
+        with self._kernel.tx() as cur:
+            cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
+                        (scope, key, RUN, self._boot))
+            self._kernel.note(COUNTERS)
+
+    # ── потолок области ──────────────────────────────────────────────────────
+
+    def _room(self, cur: sqlite3.Cursor, scope: str, now: int) -> None:
+        """Место под новый ключ в области. Сначала уходят истёкшие, затем
+        старейшие завершённые (перерост и восьмая часть потолка); исполняющиеся своего процесса не
+        вытесняются никогда — места нет, значит `busy`."""
+        with self._lock:
+            since = self._since.get(scope)
+            due = since is None or since + 1 >= self._check_every
+            if not due:
+                self._since[scope] = (since or 0) + 1
+                return
+        if self._count(cur, scope) >= self._limit:
+            cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND expires <= ? AND NOT (state = ? AND boot = ?)",
+                        (scope, now, RUN, self._boot))
+            over = self._count(cur, scope) - self._limit
+            if over >= 0:
+                # между сверками область перерастает потолок — уходит перерост и ещё восьмая часть потолка
+                cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key IN ("
+                            "SELECT key FROM kernel_idem WHERE scope = ? AND state = ? ORDER BY at LIMIT ?)",
+                            (scope, scope, DONE, over + max(1, self._limit // 8)))
+            if self._count(cur, scope) >= self._limit:
+                # счётчик не сбрасывается: следующий вызов сверит потолок снова
+                raise ApiError("busy", {"retry": True, "why": "in_flight"})
+        with self._lock:
+            self._since[scope] = 0
+
+    @staticmethod
+    def _count(cur: sqlite3.Cursor, scope: str) -> int:
+        return int(cur.execute("SELECT COUNT(*) FROM kernel_idem WHERE scope = ?", (scope,)).fetchone()[0])
+
+    # ── уборка ───────────────────────────────────────────────────────────────
+
+    def purge(self, *, batch: int = PURGE_BATCH) -> int:
+        """Убрать истёкшие записи пачками, каждая — своей транзакцией (замок
+        записи не держится на всю уборку). Исполняющиеся своего процесса
+        остаются. Возвращает, сколько убрано. Зовёт такт ядра."""
+        now = int(self._clock())
+        size = max(1, int(batch))
+        total = 0
+        while True:
+            with self._kernel.tx() as cur:
+                due = "expires <= ? AND NOT (state = ? AND boot = ?)"
+                removed = 0
+                # сначала чтение: оператор записи открыл бы транзакцию и коммит, даже не найдя строк
+                if cur.execute(f"SELECT 1 FROM kernel_idem WHERE {due} LIMIT 1", (now, RUN, self._boot)).fetchone():
+                    cur.execute("DELETE FROM kernel_idem WHERE (scope, key) IN ("
+                                f"SELECT scope, key FROM kernel_idem WHERE {due} LIMIT ?)",
+                                (now, RUN, self._boot, size))
+                    removed = int(cur.rowcount)
+                    self._kernel.note(COUNTERS)
+            total += removed
+            if removed < size:
+                return total
+
+
+def _dump(outcome: Outcome) -> str:
+    body: dict[str, object]
+    if outcome.error is not None:
+        body = {"error": [outcome.error[0], outcome.error[1]]}
+    else:
+        body = {"result": outcome.result}
+    try:
+        return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        # действие исполнено, а исход не записать: повтор обязан получить отказ, а не второе исполнение
+        log.error("исход действия не записывается в хранилище: %s", type(outcome.result).__name__)
+        return json.dumps({"error": ["internal", {"why": "idem_outcome"}]})
+
+
+def _load(text: object) -> Outcome:
+    try:
+        body = json.loads(str(text))
+        if "error" in body:
+            name, data = body["error"]
+            return Outcome(error=(str(name), dict(data)))
+        return Outcome(result=body["result"])
+    except (TypeError, ValueError, KeyError):
+        log.error("исход действия в хранилище не разобран")
+        return Outcome(error=("internal", {"why": "idem_outcome"}))

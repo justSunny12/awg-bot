@@ -147,6 +147,10 @@ DDL_FILES: dict[str, tuple[frozenset[str], str]] = {
     "awgbot/util/rsvjrn/triggers.py": (
         frozenset({"CREATE TEMP TRIGGER", "DROP TRIGGER"}),
         "временные триггеры журнала резерва на соединение: живут в sqlite_temp_master, не в схеме"),
+    "awgbot/agent/kernel/tables.py": (
+        frozenset({"CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"}),
+        "таблицы идентичности и служб ядра: их ставит шаг перехода (ensure_*), init_schema их пока не "
+        "создаёт — в пол они входят тем же коммитом, что и в шаг"),
 }
 
 

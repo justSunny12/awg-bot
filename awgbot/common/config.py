@@ -385,6 +385,7 @@ MISSING_SWEEPS_THRESHOLD = _app.get("missing_sweeps_threshold", 2)
 _hist = _app.get("history", {})
 HISTORY_RETENTION_YEARS = _hist.get("retention_years", 2)
 HISTORY_PURGE_BATCH_SIZE = _hist.get("purge_batch_size", 500)
+HISTORY_ACTION_LOG_DAYS = _hist.get("action_log_days", 730)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

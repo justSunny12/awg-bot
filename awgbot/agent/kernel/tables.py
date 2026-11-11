@@ -1,0 +1,154 @@
+"""tables.py — DDL таблиц, которые приходят с ядром: идентичность и службы ядра.
+
+Только схема: строк сюда никто не переносит и никто пока не читает. В общую
+схему базы таблицы включает шаг перехода — ему остаётся позвать `ensure_*` на
+соединении своей транзакции. Создание идёт по одному оператору и без
+`executescript`: тот коммитит перед собой, а шаг обязан остаться в одной
+транзакции с подъёмом номера схемы.
+
+Группы:
+- идентичность (`IDENTITY`) — участники, роли без профиля, привязки, ключи
+  API, коды приглашений и привязок; владелец — модуль идентичности;
+- службы ядра (`SERVICES`) — журнал действий и исходы действий под ключом
+  идемпотентности; владелец — ядро.
+"""
+from __future__ import annotations
+
+import re
+import sqlite3
+from typing import Final, Sequence
+
+# ── идентичность ─────────────────────────────────────────────────────────────
+
+PARTICIPANTS: Final = """
+CREATE TABLE participants (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL DEFAULT '',     -- подпись в текстах, если у профиля имени нет
+    created_at  TEXT    NOT NULL
+)"""
+
+PARTICIPANT_ROLES: Final = """
+CREATE TABLE participant_roles (
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    role           TEXT    NOT NULL CHECK (role IN ('admin', 'peer_admin')),
+    PRIMARY KEY (participant_id, role)
+)"""
+
+IDENTITIES: Final = """
+CREATE TABLE identities (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    provider       TEXT    NOT NULL,             -- перечень — реестр поставщиков в коде, без CHECK
+    subject        TEXT    NOT NULL,             -- '123456789' | 'root' | id ключа
+    label          TEXT    NOT NULL DEFAULT '',  -- имя у поставщика
+    handle         TEXT    NOT NULL DEFAULT '',  -- короткое имя у поставщика
+    seen_at        TEXT,                         -- когда имя сверяли в последний раз
+    created_at     TEXT    NOT NULL,
+    UNIQUE (provider, subject)
+)"""
+
+API_KEYS: Final = """
+CREATE TABLE api_keys (
+    id             TEXT PRIMARY KEY,             -- = identities.subject, 8 знаков
+    sha256         TEXT NOT NULL,                -- хэш секрета (32 случайных байта)
+    created_at     TEXT NOT NULL,
+    last_used_at   TEXT,
+    revoked_at     TEXT
+)"""
+
+CLAIMS: Final = """
+CREATE TABLE claims (                            -- коды: приглашения и привязки
+    code_sha256    TEXT PRIMARY KEY,
+    purpose        TEXT NOT NULL CHECK (purpose IN ('profile', 'holder', 'admin')),
+    target_id      INTEGER,                      -- профиль | устройство | NULL
+    expires_at     TEXT,                         -- NULL — до использования (приглашения)
+    created_by     TEXT NOT NULL,                -- актор
+    created_at     TEXT NOT NULL
+)"""
+
+# один живой код на профиль или устройство: перевыпуск заменяет
+CLAIMS_TARGET: Final = """
+CREATE UNIQUE INDEX claims_target ON claims(purpose, target_id) WHERE target_id IS NOT NULL"""
+
+IDENTITY: Final[tuple[str, ...]] = (PARTICIPANTS, PARTICIPANT_ROLES, IDENTITIES, API_KEYS, CLAIMS, CLAIMS_TARGET)
+
+# ── службы ядра ──────────────────────────────────────────────────────────────
+
+ACTION_LOG: Final = """
+CREATE TABLE action_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         TEXT NOT NULL,
+    actor      TEXT NOT NULL,                    -- telegram:123 | cli:root | apikey:k7f2; system:* не пишется
+    op         TEXT NOT NULL,                    -- devices.add
+    target     TEXT NOT NULL DEFAULT '',         -- profile:12 | device:40
+    outcome    TEXT NOT NULL,                    -- ok | <код ошибки>
+    req        TEXT NOT NULL DEFAULT ''          -- id запроса кадра
+)"""
+
+ACTION_LOG_AT: Final = """
+CREATE INDEX action_log_at    ON action_log(at)"""
+
+ACTION_LOG_ACTOR: Final = """
+CREATE INDEX action_log_actor ON action_log(actor, at)"""
+
+# Ключ — пара «область, ключ»: область — класс клиента (один класс не вытесняет
+# исходы другого), ключ — «актор|ключ клиента». Запись «исполняется» исхода не
+# имеет, завершённая — имеет: одно без другого не бывает (CHECK). `boot` —
+# метка процесса, занявшего ключ: по ней «исполняется» своего процесса
+# отличается от оставшейся после прежнего. Время — секунды эпохи по часам хоста:
+# срок обязан пережить перезапуск, а сравнивать его приходится в каждом вызове.
+KERNEL_IDEM: Final = """
+CREATE TABLE kernel_idem (
+    scope      TEXT    NOT NULL,                 -- класс клиента: bot | cli
+    key        TEXT    NOT NULL,                 -- актор|ключ клиента
+    print      TEXT    NOT NULL,                 -- отпечаток запроса: sha256 метода и аргументов
+    state      TEXT    NOT NULL CHECK (state IN ('run', 'done')),
+    boot       TEXT    NOT NULL,                 -- метка процесса, занявшего ключ
+    outcome    TEXT,                             -- JSON исхода: {"result": …} | {"error": [код, данные]}
+    at         INTEGER NOT NULL,                 -- когда ключ занят
+    expires    INTEGER NOT NULL,                 -- с этого момента записи нет
+    PRIMARY KEY (scope, key),
+    CHECK ((state = 'run') = (outcome IS NULL))
+) WITHOUT ROWID"""
+
+KERNEL_IDEM_EXPIRES: Final = """
+CREATE INDEX kernel_idem_expires ON kernel_idem(expires)"""
+
+SERVICES: Final[tuple[str, ...]] = (ACTION_LOG, ACTION_LOG_AT, ACTION_LOG_ACTOR, KERNEL_IDEM, KERNEL_IDEM_EXPIRES)
+
+# ── создание ─────────────────────────────────────────────────────────────────
+
+_NAME: Final = re.compile(r"\s*CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+([a-z_]+)")
+
+
+def name_of(statement: str) -> str:
+    """Имя таблицы или индекса, которые создаёт оператор."""
+    found = _NAME.match(statement)
+    if found is None:
+        raise ValueError(f"не оператор создания таблицы или индекса: {statement[:40]!r}")
+    return found.group(1)
+
+
+def _ensure(con: sqlite3.Connection, statements: Sequence[str]) -> tuple[str, ...]:
+    # По одному оператору и по имени, а не `IF NOT EXISTS` в тексте: текст DDL остаётся
+    # тем, что попадёт в sqlite_master и в снимок схемы, без служебных слов.
+    have = {str(r[0]) for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')")}
+    made = []
+    for statement in statements:
+        name = name_of(statement)
+        if name not in have:
+            con.execute(statement.strip())
+            made.append(name)
+    return tuple(made)
+
+
+def ensure_identity(con: sqlite3.Connection) -> tuple[str, ...]:
+    """Таблицы идентичности, которых в базе ещё нет; возвращает созданное.
+    Транзакцию не открывает и не закрывает — она у вызывающего."""
+    return _ensure(con, IDENTITY)
+
+
+def ensure_services(con: sqlite3.Connection) -> tuple[str, ...]:
+    """Таблицы служб ядра (журнал действий, исходы действий), которых в базе
+    ещё нет; возвращает созданное. Транзакция — у вызывающего."""
+    return _ensure(con, SERVICES)
