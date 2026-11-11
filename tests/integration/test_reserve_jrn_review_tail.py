@@ -47,6 +47,8 @@ from awgbot.domain.services.reserve.journal import tail as tailmod
 from awgbot.infra import awg
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests import jrnequiv
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
@@ -105,9 +107,8 @@ def test_after_force_home_and_an_empty_reserve_the_own_tail_is_moved_here(duo):
     assert duo.a.rsv_get("rsv_tail") == {}
     assert (duo.a.db.get_state("rsv_tail_keys") or "") == "", "отложенные ключи хвоста не сняты"
     assert _priv(duo.a.db, ids["vera_dev"]) == "DUMMY-priv-vera", "закрытый ключ устройства из хвоста не вернулся"
-    texts = [n.text for n in rm.notices(acts)]
-    tj5 = [t for t in texts if t.startswith("ℹ️ Изменения, сделанные здесь перед переездом на «Beta», перенесены после возврата: ")]
-    assert len(tj5) == 1, texts
+    tj5 = eventkit.of(rm.notices(acts), ev.evt_reserveJournal_tail_moved, "self")
+    assert len(tj5) == 1, eventkit.names(rm.notices(acts))
     assert rm.notices(duo.a.reserve_out_tick()) == [], "Т-Ж5 повторилось на следующем такте"
 
 
@@ -154,12 +155,12 @@ def test_a_failing_own_tail_move_is_retried_each_minute_and_told_once_after_five
         assert len(calls) == n + 1, f"перенос повторён не раз в минуту: {len(calls)} попыток за {n + 1} мин"
         assert duo.a.db.jrn_tail_rows(), "хвост снят при сбое переноса"
         duo.clock.advance(61)
-    failed = [t for t in (n.text for n in told) if t.startswith("⚠️ Изменения, сделанные здесь перед переездом на «Beta», пока не перенесены")]
-    assert len(failed) == 1 and "database is locked" in failed[0], [n.text for n in told]
+    failed = [n.text for n in eventkit.of(told, ev.evt_reserveJournal_tail_self_failed)]
+    assert len(failed) == 1 and "database is locked" in failed[0], eventkit.names(told)
     assert "journalctl -u awg-bot" in failed[0], failed[0]
     monkeypatch.setattr(duo.a.db, "jrn_rebase", real)
-    ok = [n.text for n in rm.notices(duo.a.reserve_out_tick())]
-    assert "Вера" in _names(duo.a.db) and any("перенесены после возврата" in t for t in ok), ok
+    ok = rm.notices(duo.a.reserve_out_tick())
+    assert "Вера" in _names(duo.a.db) and eventkit.of(ok, ev.evt_reserveJournal_tail_moved, "self"), eventkit.names(ok)
 
 
 # ── точка гостя дальше моих номеров — пропажа питания после отправки ────────
@@ -334,7 +335,7 @@ def test_the_own_tail_rebased_by_the_holder_is_not_counted_as_made_on_the_reserv
     notes = _return_to_done(duo)
     assert "Вера" in _names(duo.a.db), "перенесённая вставка не вернулась"
     head = notes[0].text
-    assert head.startswith("↩️ Пользователи и бот снова здесь") and "без новых профилей и устройств" in head, \
+    assert eventkit.names(notes[:1]) == [ev.evt_reserveSwitch_returned] and "без новых профилей и устройств" in head, \
         f"Т-РУ5б называет свой же хвост правками на резерве: {head}"
     assert "DUMMY-pub-vera" in duo.fake.peers, "пир перенесённого устройства не вернулся"
 
@@ -480,7 +481,7 @@ def test_an_open_gap_is_told_to_the_reserve_admin_once_and_goes_to_the_keep_view
     first = duo.b._tick_taking(duo.b._inn())              # такт «пользователи основы у меня», шаг taking
     told = [n.text for n in rm.notices(first)]
     name = duo.b.reserve_peer_name()
-    assert len(told) == 1 and told[0].startswith(f"⚠️ <b>База «{name}» развёрнута с частичной потерей журнала событий</b>"), told
+    assert eventkit.names(rm.notices(first)) == [ev.evt_reserveJournal_open_gap] and f"«{name}»" in told[0], told
     assert "не применено изменений — <b>1</b>" in told[0] and not told[0].endswith("."), told[0]
     assert ("send", "up", {}) in first, first
     assert rm.notices(duo.b._tick_taking(duo.b._inn())) == [], "о разрыве сказано второй раз"
@@ -626,7 +627,7 @@ def test_force_home_with_the_journal_speaks_of_the_tail_not_of_a_replica(duo):
     duo.a.reserve_force_home()
     acts = duo.a.reserve_stuck_home()
     (text,) = [n.text for n in rm.notices(acts)]
-    assert "перенесутся, когда он выйдет на связь; конфликтующие правки с «Beta» применены не будут" in text, text
+    assert eventkit.names(rm.notices(acts)) == [ev.name(ev.evt_reserveSwitch_forced_home, "journal")], text
     assert "вольётся" not in text and not text.endswith("."), text
 
 
@@ -637,8 +638,9 @@ def test_force_home_without_the_journal_keeps_the_merge_wording(mv):
     mv.svc.db.set_state("last_server_ok", "0")
     mv.svc.rsv_update("rsv_peer_state", session=False, down_since=_ago(11))
     mv.svc.reserve_force_home()
-    (text,) = [n.text for n in rm.notices(mv.svc.reserve_stuck_home())]
-    assert "изменения с него применятся, когда он выйдет на связь" in text, text
+    told = rm.notices(mv.svc.reserve_stuck_home())
+    (text,) = [n.text for n in told]
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveSwitch_forced_home, "replica")], text
 
 
 def test_the_guest_return_button_waits_for_my_tail(duo):

@@ -42,6 +42,8 @@ from awgbot.domain.services.reserve.pult import primary as pp
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import pairproto, timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices
@@ -211,7 +213,8 @@ def test_taking_marks_the_pult_tells_the_admin_loudly_and_keeps_following(away):
     acts = _take(svc)
     assert svc.reserve_pult_on() and svc.reserve_pult_view()["at"]
     notes = notices(acts)
-    assert len(notes) == 1 and notes[0].force_sound and notes[0].tg_id == int(config.ADMIN_ID), notes
+    assert eventkit.names(notes) == [ev.evt_channel_taken] and notes[0].force_sound \
+        and notes[0].tg_id == int(config.ADMIN_ID), notes
     assert notes[0].text == (
         "📍 Управление ботом возвращено на этот сервер\n"
         "Гостевой экземпляр на «Beta» не отвечал 5 минут, прямая связь с сервером отсутствует.\n\n"
@@ -289,6 +292,7 @@ def test_a_webhook_back_at_the_reserve_drops_the_mark_and_says_so(away):
     _take(svc)
     acts = svc.reserve_pult_webhook_back()
     assert not svc.reserve_pult_on()
+    assert eventkit.names(notices(acts)) == [ev.evt_channel_handed], eventkit.names(notices(acts))
     assert [n.text for n in notices(acts)] == ["📤 Управление ботом передано на «Beta»"]
     assert svc.reserve_pult_webhook_back() == [], "второе 409 — второе уведомление"
 
@@ -342,6 +346,7 @@ def test_the_pult_mark_of_the_primary_holds_the_guest_webhook_until_given_back(h
     notes = rm.st_in(svc, out="away", tg_pult=AT)
     assert svc.reserve_pult_hold_why(), "отметка в st основы не запретила гостю вебхук"
     assert svc.reserve_guest_state_view()["tg_hold"], "гость о запрете не узнает"
+    assert eventkit.names(notes) == [ev.evt_channel_at_primary], eventkit.names(notes)
     assert [n.text for n in notes] == ["⚠️ Управление ботом «Beta» перехвачено основным сервером.\nВходящие сообщения уходят на «Beta», но его пользователи продолжают обслуживаться здесь"]
     assert notes[0].force_sound
     assert rm.st_in(svc, out="away", tg_pult=AT) == [], "уведомление на каждый st"

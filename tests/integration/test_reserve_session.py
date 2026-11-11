@@ -21,6 +21,8 @@ from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import pairproto
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_common import ADMIN, PEER_ADMIN
 
@@ -57,10 +59,10 @@ def test_a_changed_admin_id_rebinds_the_role_and_notifies_once(services, paired)
     assert services.reserve_is_peer_admin(555) and not services.reserve_is_peer_admin(PEER_ADMIN), \
         "прежний аккаунт сохранил роль"
     assert access_cache.get(777) is None, "кэш доступа не сброшен — прежний аккаунт ещё 15 с с ролью"
-    changed = [n for n in notes if "сменился админ" in n.text]
+    changed = eventkit.of(notes, ev.evt_reservePair_admin_changed)
     assert len(changed) == 1 and changed[0].tg_id == ADMIN, notes
     again = services.reserve_st_in(_st(admin_id=555))
-    assert not [n for n in again if "сменился админ" in n.text], "уведомление о смене админа второй раз"
+    assert not eventkit.of(again, ev.evt_reservePair_admin_changed), "уведомление о смене админа второй раз"
 
 
 def test_the_first_admin_id_binds_quietly(services, rsv):
@@ -68,7 +70,7 @@ def test_the_first_admin_id_binds_quietly(services, rsv):
     rc.pair_row(services, admin=0)
     notes = services.reserve_st_in(_st(admin_id=PEER_ADMIN))
     assert services.reserve_peer_admin_id() == PEER_ADMIN
-    assert not [n for n in notes if "сменился админ" in n.text], notes
+    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed), notes
 
 
 def test_st_updates_the_name_and_the_address(services, paired):
@@ -105,7 +107,7 @@ def test_a_newer_peer_turns_its_direction_off_once(services, paired):
     этот сервер больше не примет — уведомление один раз на расхождение."""
     services.reserve_st_in(_st())
     notes = services.reserve_st_in(_st(version="4.1.0"))
-    off = [n for n in notes if n.text.startswith("⚠️ Резерв")]
+    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
     assert len(off) == 1, f"направление выключилось по версии молча: {notes}"
     assert not services.reserve_st_in(_st(version="4.1.0")), "то же расхождение — второе уведомление"
 
@@ -116,7 +118,7 @@ def test_a_peer_that_lost_a_capability_turns_my_direction_off_once(services, pai
     services.reserve_st_in(_st())
     caps = [c for c in compat.CAPS if c != "zone1"]
     notes = services.reserve_st_in(_st(caps=caps))
-    off = [n for n in notes if n.text.startswith("⚠️ Резерв")]
+    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
     assert len(off) == 1 and "принимать пользователей" in off[0].text, notes
     assert not services.reserve_st_in(_st(caps=caps))
 
@@ -131,11 +133,11 @@ def test_a_peer_without_quo1_makes_both_directions_not_ready_and_says_so_once(se
     notes = services.reserve_st_in(_st(caps=caps))
     dirs = services.reserve_directions()
     assert not dirs["out"][0], f"без quo1 у второй стороны мои пользователи к ней «переедут»: {dirs}"
-    off = [n for n in notes if n.text.startswith("⚠️ Резерв")]
+    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
     assert len(off) == 1, [n.text for n in notes]
     assert not services.reserve_st_in(_st(caps=caps)), "Т-РУ9 повторилось на тот же st"
     back = services.reserve_st_in(_st())
-    assert len([n for n in back if "снова совместим" in n.text]) == 1, [n.text for n in back]
+    assert len(eventkit.of(back, ev.evt_reservePair_direction_on)) == 1, [n.text for n in back]
 
 
 def _side(caps, **over) -> dict:
@@ -169,8 +171,8 @@ def test_compatibility_back_says_so_once(services, paired):
     caps = [c for c in compat.CAPS if c != "zone1"]
     services.reserve_st_in(_st(caps=caps))
     notes = services.reserve_st_in(_st())
-    assert len([n for n in notes if "снова совместим" in n.text]) == 1, notes
-    assert not [n for n in services.reserve_st_in(_st()) if "снова совместим" in n.text]
+    assert len(eventkit.of(notes, ev.evt_reservePair_direction_on)) == 1, notes
+    assert not eventkit.of(services.reserve_st_in(_st()), ev.evt_reservePair_direction_on)
 
 
 def test_a_changed_wording_of_the_same_reason_is_not_a_second_notification(services, paired):
@@ -178,12 +180,12 @@ def test_a_changed_wording_of_the_same_reason_is_not_a_second_notification(servi
     раз (v4.1.0 → v4.2.0) — причина та же, слова другие; текст в отметке обновляется тихо,
     «снова совместим» — когда расхождение ушло."""
     services.reserve_st_in(_st())
-    assert [n for n in services.reserve_st_in(_st(version="4.1.0")) if n.text.startswith("⚠️ Резерв")]
+    assert eventkit.of(services.reserve_st_in(_st(version="4.1.0")), ev.evt_reservePair_direction_off)
     again = services.reserve_st_in(_st(version="4.2.0"))
-    assert not [n for n in again if n.text.startswith("⚠️ Резерв")], f"смена слов причины — второе уведомление: {again}"
+    assert not eventkit.of(again, ev.evt_reservePair_direction_off), f"смена слов причины — второе уведомление: {again}"
     assert "4.2.0" in services.rsv_get("rsv_view")["compat"]["in"], "текст причины в отметке не обновился"
     back = services.reserve_st_in(_st())
-    assert len([n for n in back if "снова совместим" in n.text]) == 1, back
+    assert len(eventkit.of(back, ev.evt_reservePair_direction_on)) == 1, back
 
 
 def test_my_own_update_turns_my_direction_off_once(services, paired, monkeypatch):
@@ -193,7 +195,7 @@ def test_my_own_update_turns_my_direction_off_once(services, paired, monkeypatch
     services.reserve_st_in(_st())
     monkeypatch.setattr(config, "INSTALLED_VERSION", "4.1.0")
     notes = services.reserve_st_in(_st())
-    off = [n for n in notes if n.text.startswith("⚠️ Резерв")]
+    off = eventkit.of(notes, ev.evt_reservePair_direction_off)
     assert len(off) == 1, f"после своего обновления направление выключилось молча: {notes}"
 
 
@@ -232,7 +234,7 @@ def test_gone_from_the_peer_unpairs_even_while_moved(services, paired):
     services.reserve_set_out("away")
     notes = services.reserve_peer_gone()
     assert not services.reserve_paired()
-    assert len(notes) == 1 and "удалил пару" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_reservePair_unpaired], eventkit.names(notes)
 
 
 def test_unpair_without_a_pair_is_refused(services, rsv):
@@ -268,22 +270,23 @@ class _Rx:
         return out
 
 
-def _texts(acts, frag: str):
-    return [n for _, notes in acts for n in notes if frag in n.text]
+def _texts(acts, kind: str):
+    """Уведомления события `kind` из тактов живости (действие, [уведомления])."""
+    return eventkit.of([n for _, notes in acts for n in notes], kind)
 
 
 def test_down_and_back_notify_once_each(services, paired, monkeypatch):
     rx = _Rx(services, monkeypatch)
     acts = rx.ticks(services, 1000, 1200)
-    downs = _texts(acts, "Нет связи с резервом")
+    downs = _texts(acts, ev.evt_reservePair_peer_down)
     assert len(downs) == 1 and downs[0].tg_id == ADMIN, downs
     assert [a for a, _ in acts].count("ping") == 3
     assert [a for a, _ in acts].count("down") == 1, "такт не сказал каналу «down» — полуоткрытая сессия останется"
     assert services.reserve_peer_seen() == "down" and services.reserve_down_since()
     rx.alive = True
     back = rx.ticks(services, 1205, 1400)
-    assert len(_texts(back, "восстановлена")) == 1, back
-    assert not _texts(back, "Нет связи с резервом")
+    assert len(_texts(back, ev.evt_reservePair_peer_up)) == 1, back
+    assert not _texts(back, ev.evt_reservePair_peer_down)
     assert [a for a, _ in back].count("up") == 1, "такт не сказал каналу «up» — клиент досиживает отступ"
     assert services.reserve_peer_seen() == "ok" and services.reserve_down_since() == ""
 
@@ -300,7 +303,7 @@ def test_a_word_on_the_channel_after_down_still_says_back_once(services, paired,
     rx.clock = 1102
     services.reserve_session_opened({"caps": []})
     back = rx.ticks(services, 1105, 1105)                 # счётчик стоит: «снова на связи» — только по слову
-    assert len(_texts(back, "восстановлена")) == 1, f"после слова по каналу «снова на связи» не пришло: {back}"
+    assert len(_texts(back, ev.evt_reservePair_peer_up)) == 1, f"после слова по каналу «снова на связи» не пришло: {back}"
     assert services.reserve_down_since() == "", "в карточке «нет связи с …» при живой паре"
 
 

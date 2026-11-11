@@ -40,6 +40,8 @@ from awgbot.util import probenet, rsvkeys
 from awgbot.util.quorum.probe import Info, Probe
 from awgbot.util.quorum.voter import Voter
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_vote_common import box, notes
@@ -65,8 +67,9 @@ def _by_addr(ns) -> dict[int, list]:
     return out
 
 
-def _tie_notes(acts, word: str = "Ничья") -> dict[int, list]:
-    return _by_addr([n for n in notes(acts) if word in n.text])
+def _tie_notes(acts, kind: str = ev.evt_reserveQuorum_tie) -> dict[int, list]:
+    """Уведомления события `kind` (по умолчанию — тревога ничьей) по адресатам."""
+    return _by_addr(eventkit.of(notes(acts), kind))
 
 
 # ── кандидат ────────────────────────────────────────────────────────────────
@@ -194,7 +197,7 @@ def test_own_uns_at_a_tie_opens_the_code_window_quietly(c):
     acts += c.run(T_TIE + 5)
     cw = c.s.rsv_get("rsv_view").get("code") or {}
     assert cw.get("open") and cw.get("by") == "tie", f"ничья и свой «не вижу» — окно кода не открыто ничьей: {cw}"
-    other = [n.text for n in notes(acts) if "Ничья" not in n.text]
+    other = [n.text for n in notes(acts) if n.kind != ev.evt_reserveQuorum_tie]
     assert not other, f"при ничьей сверх тревоги ушло ещё: {other}"
 
 
@@ -219,16 +222,17 @@ def test_no_tie_for_tie_clear_s_tells_the_all_clear_to_the_same_admins_and_close
     c.run(T_TIE + 5)
     c.untie()
     acts = c.tick() + c.run(CLEAR - 10)
-    assert not _tie_notes(acts, "Ничьей"), "отбой раньше tie_clear_s"
+    assert not _tie_notes(acts, ev.evt_reserveQuorum_tie_over), "отбой раньше tie_clear_s"
     acts = c.run(15)
-    got = _tie_notes(acts, "Ничьей")
+    got = _tie_notes(acts, ev.evt_reserveQuorum_tie_over)
     assert set(got) == {config.ADMIN_ID, rc.PEER_ADMIN}, f"адресаты отбоя: {sorted(got)}"
     assert all(len(v) == 1 and v[0].force_sound for v in got.values()), "отбой — не одно громкое сообщение каждому"
-    assert "остались на «Beta»" in got[config.ADMIN_ID][0].text, got[config.ADMIN_ID][0].text
+    assert eventkit.names(got[config.ADMIN_ID]) == [ev.name(ev.evt_reserveQuorum_tie_over, "stayed")] \
+        and "«Beta»" in got[config.ADMIN_ID][0].text, got[config.ADMIN_ID][0].text
     assert not c.s.reserve_code_window()["open"], "ничьей нет — окно кода осталось открытым"
     assert (c.s.rsv_get("rsv_qlog").get("tie_cand") or {}).get("told") is False
     assert c.s.reserve_quorum_tie_view() == {}, "карточка показывает ничью после отбоя"
-    assert not _tie_notes(c.run(300), "Ничьей"), "отбой повторяется"
+    assert not _tie_notes(c.run(300), ev.evt_reserveQuorum_tie_over), "отбой повторяется"
 
 
 def test_a_tie_back_within_the_minute_is_the_same_episode(c):
@@ -238,7 +242,7 @@ def test_a_tie_back_within_the_minute_is_the_same_episode(c):
     c.tick()
     c.run(CLEAR - 20)
     acts = c.tie() + c.run(T_TIE + 30)
-    assert not _tie_notes(acts) and not _tie_notes(acts, "Ничьей"), "дребезг меньше минуты — новая тревога или отбой"
+    assert not _tie_notes(acts) and not _tie_notes(acts, ev.evt_reserveQuorum_tie_over), "дребезг меньше минуты — новая тревога или отбой"
 
 
 def test_a_new_episode_after_the_all_clear_is_told_again(c):
@@ -376,13 +380,13 @@ def test_the_leader_all_clear_after_tie_clear_s_once(ld):
     ld.yes = ["b", "a1", "a2"]
     ld.gw_view(2, "see")
     acts = ld.run(CLEAR - 10)
-    assert not _tie_notes(acts, "Ничьей"), "отбой Т-К6 раньше tie_clear_s"
+    assert not _tie_notes(acts, ev.evt_reserveQuorum_tie_over), "отбой Т-К6 раньше tie_clear_s"
     acts = ld.run(20)
-    got = _tie_notes(acts, "Ничьей")
+    got = _tie_notes(acts, ev.evt_reserveQuorum_tie_over)
     assert list(got) == [config.ADMIN_ID] and len(got[config.ADMIN_ID]) == 1, got
     assert got[config.ADMIN_ID][0].force_sound
     assert "видят 3 из 4" in got[config.ADMIN_ID][0].text, got[config.ADMIN_ID][0].text
-    assert not _tie_notes(ld.run(300), "Ничьей"), "Т-К6 повторяется"
+    assert not _tie_notes(ld.run(300), ev.evt_reserveQuorum_tie_over), "Т-К6 повторяется"
 
 
 def test_the_leader_tells_a_new_episode_again(ld):

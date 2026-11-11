@@ -38,6 +38,8 @@ from awgbot.domain.services.reserve import inbound, inbound_keep
 from awgbot.infra import rsvzone
 from awgbot.util import backoff, pairproto
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, notices, sent
@@ -95,8 +97,8 @@ def test_a_record_fact_timeout_keeps_the_zone_loudly(host):
     _no_teardown(host)
     assert "down" not in sent(acts), "основе — «не принял», а пользователи уже здесь"
     note = notices(acts)[0]
-    assert note.force_sound and "VPN работает" in note.text and "не подтвердилась" in note.text, note
-    assert "факт записи не подтвердился за 30 минут" in note.text and "проверяю запись раз в минуту" in note.text
+    assert note.force_sound and eventkit.names([note]) == [ev.name(ev.evt_reserveSwitch_kept, "record")], note
+    assert "факт записи не подтвердился за 30 минут" in note.text, note.text
     assert not host.zone.take.exists(), "отметка tg_take раньше факта записи — два бота на один токен"
     card = card_text(svc.reserve_card_data())
     assert "└ ⚠️ DNS-запись не подтвердилась: факт записи не подтвердился за 30 минут — проверяю раз в минуту" in card, card
@@ -217,7 +219,8 @@ def test_a_serve_failure_after_done_keeps_the_zone_and_retries_serve(host):
     acts = svc.reserve_in_tick()
     inn = svc.rsv_get("rsv_in")
     assert svc.reserve_in() == "serving" and inn.get("serve_due") and inn.get("keep_k") == "serve", inn
-    assert "порт вебхука занят" in notices(acts)[0].text and "трафик Telegram не доходит до гостевого экземпляра" in notices(acts)[0].text
+    assert "порт вебхука занят" in notices(acts)[0].text \
+        and eventkit.names(notices(acts))[:1] == [ev.name(ev.evt_reserveSwitch_kept, "serve")], eventkit.names(notices(acts))
     assert "└ ⚠️ Telegram не пропущен к гостевому экземпляру: зона не приняла режим serve: порт вебхука занят" in \
         card_text(svc.reserve_card_data())
     host.clock.advance(inbound_keep.KEEP_RETRY_S + 1)
@@ -271,7 +274,7 @@ def test_a_serve_refused_at_tg_taken_keeps_the_zone_and_is_retried(host):
     assert svc.reserve_in() == "serving" and inn.get("tg_taken"), "Telegram гость уже взял — слово не потерять"
     assert inn.get("serve_due") and not inn.get("served") and inn.get("keep_k") == "serve", inn
     assert "down" not in sent(acts) and "taken" in sent(acts)
-    assert "трафик Telegram не доходит до гостевого экземпляра" in notices(acts)[0].text
+    assert eventkit.names(notices(acts))[:1] == [ev.name(ev.evt_reserveSwitch_kept, "serve")], eventkit.names(notices(acts))
     _no_teardown(host)
     del host.zone.fail_on["serve"]
     host.clock.advance(inbound_keep.KEEP_RETRY_S + 1)
@@ -317,7 +320,8 @@ def test_a_bot_failure_after_done_is_the_same_rule_and_loud(host, monkeypatch):
     host.clock.advance(inbound.TAKEN_WAIT_S + 1)
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "serving" and svc.rsv_get("rsv_in").get("keep_k") == "tg"
-    assert notices(acts)[0].force_sound and "не отвечает в Telegram" in notices(acts)[0].text
+    assert notices(acts)[0].force_sound \
+        and eventkit.names(notices(acts))[:1] == [ev.evt_channel_guest_not_answering], eventkit.names(notices(acts))
     assert svc.reserve_st_body()["in_keep"]["k"] == "tg"
     _no_teardown(host)
 
@@ -386,7 +390,7 @@ def test_without_clones_the_opening_is_relaunched_with_the_same_input_once_a_min
     _no_teardown(host)
     assert "down" not in sent(acts)
     note = notices(acts)[0]
-    assert note.force_sound and "интерфейс резерва не запущен" in note.text and "перезапускаю открытие раз в минуту" in note.text, note
+    assert note.force_sound and eventkit.names([note]) == [ev.name(ev.evt_reserveSwitch_kept, "relaunch")], note
     assert "└ ⚠️ интерфейс резерва не поднят: зона: клон awg0 не поднялся — перезапускаю открытие раз в минуту" in card_text(svc.reserve_card_data())
     host.clock.advance(inbound_keep.KEEP_RETRY_S - 5)
     assert svc.reserve_in_tick() == [] and len(host.spawn.popen) == 1, "перезапуск раньше срока"
@@ -483,11 +487,12 @@ def test_the_primary_tells_its_admin_once_per_episode(mv):
     assert pairproto.check(pairproto.PAIR_PROTO, "st", rm.peer_st(**{"in": "serving", "in_keep": keep}),
                            pairproto.ACCEPTOR)["in_keep"] == keep
     notes = rm.st_in(mv.svc, **{"in": "serving", "in_keep": keep})
-    loud = [n for n in notes if "VPN работает" in n.text]
-    assert len(loud) == 1 and loud[0].force_sound and "30 минут" in loud[0].text and "«Beta» автоматически повторяет проверку" in loud[0].text
-    assert not [n for n in rm.st_in(mv.svc, **{"in": "serving", "in_keep": keep}) if "VPN работает" in n.text]
+    loud = eventkit.of(notes, ev.evt_reserveSwitch_peer_kept, "record")
+    assert len(loud) == 1 and loud[0].force_sound and "30 минут" in loud[0].text and "«Beta»" in loud[0].text, \
+        eventkit.names(notes)
+    assert not eventkit.of(rm.st_in(mv.svc, **{"in": "serving", "in_keep": keep}), ev.evt_reserveSwitch_peer_kept)
     notes = rm.st_in(mv.svc, **{"in": "taking", "in_keep": {**keep, "k": "relaunch", "at": "2026-11-01T10:05:00+03:00"}})
-    assert [n for n in notes if "интерфейс резерва там не запущен" in n.text], "новый эпизод не сказан"
+    assert eventkit.of(notes, ev.evt_reserveSwitch_peer_kept, "relaunch"), "новый эпизод не сказан"
 
 
 def _home_rec_back(mv, monkeypatch) -> None:
@@ -506,8 +511,8 @@ def test_down_with_rec_returns_the_record_on_a_live_st_after_it(mv, monkeypatch)
     rm.st_in(svc, **{"in": "idle"})
     acts = svc.reserve_out_tick()
     assert mv.dns.sets == [OWN_IP], mv.dns.sets
-    note = [n for n in notices(acts) if "↩️" in n.text][0]
-    assert note.force_sound and rc.HOST_A in note.text and OWN_IP in note.text and "«Beta» не смог принять" in note.text
+    note = eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_record_back)[0]
+    assert note.force_sound and rc.HOST_A in note.text and OWN_IP in note.text and "«Beta»" in note.text, note.text
     svc.reserve_out_tick()
     assert mv.dns.sets == [OWN_IP], "запись возвращена дважды"
 
@@ -537,7 +542,7 @@ def test_a_manual_record_is_asked_from_the_admin(mv, monkeypatch):
     svc.reserve_down_in("клон не поднят", rec=True)
     rm.st_in(svc, **{"in": "idle"})
     acts = svc.reserve_out_tick()
-    assert mv.dns.sets == [] and any("смени у провайдера" in n.text for n in notices(acts)), acts
+    assert mv.dns.sets == [] and eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_record_manual_needed, "back"), acts
 
 
 def test_down_with_rec_during_a_button_move_is_the_move_failure_as_before(mv):

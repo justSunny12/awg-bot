@@ -15,6 +15,8 @@ import pytest
 
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, PEER_IP, notices
@@ -41,9 +43,9 @@ def gone(mv):
 
 def _home_text(w) -> str:
     w.svc.reserve_force_home()
-    texts = [n.text for n in notices(w.svc.reserve_stuck_home())]
-    assert len(texts) == 1 and texts[0].startswith("↩️ Пользователи и бот снова здесь"), texts
-    return texts[0]
+    told = notices(w.svc.reserve_stuck_home())
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveSwitch_forced_home, "replica")], eventkit.names(told)
+    return told[0].text
 
 
 def test_a_manual_record_seen_on_the_reserve_is_asked_to_be_changed_in_the_same_message(gone):

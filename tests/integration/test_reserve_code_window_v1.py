@@ -30,6 +30,8 @@ import pytest
 
 from awgbot.common import settings
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import (ADMIN, LINE, PEER_ADMIN, T_UP, Cand, box, gw_sent, notes, sent)
 
@@ -140,7 +142,8 @@ def test_with_v_1_own_see_closes_the_window_and_tells_the_primary_admin(box):
     acts = _full_tick(c)
     assert not box.s.reserve_code_window()["open"], "v = 1: свой «вижу» — окно осталось"
     told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert len(told) == 1 and "переезд не нужен" in told[0].text, [n.text for n in notes(acts)]
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "seen")], \
+        eventkit.names(notes(acts))
     assert "Большинство" not in told[0].text, f"v = 1: «большинство» из одного голоса: {told[0].text}"
 
 
@@ -148,7 +151,7 @@ def test_with_v_1_there_is_no_tie_alarm(box):
     c = _solo(box)
     c.own("uns")
     acts = _full_tick(c) + _run(c, 600)
-    assert not [n for n in notes(acts) if "Ничья" in n.text], "ничья при одном голосующем"
+    assert not eventkit.of(notes(acts), ev.evt_reserveQuorum_tie), "ничья при одном голосующем"
 
 
 # ── переходы v ──────────────────────────────────────────────────────────────
@@ -253,8 +256,8 @@ def test_the_link_coming_back_closes_the_link_window_and_says_so(box):
     acts = _watch(box, 5)
     assert not box.s.reserve_code_window()["open"], "связь вернулась — окно по линку осталось"
     told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert len(told) == 1 and "снова на связи" in told[0].text and "переезд не нужен" in told[0].text, \
-        [n.text for n in notes(acts)]
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "link")], \
+        eventkit.names(notes(acts))
 
 
 def test_her_quorum_switching_on_hands_the_window_over_without_a_false_all_clear(box):
@@ -269,8 +272,9 @@ def test_her_quorum_switching_on_hands_the_window_over_without_a_false_all_clear
     c.own("uns")
     acts = _watch(box, 10)
     assert _code(box.s).get("by") != "link", "кворум включился — окно по линку не уступило кандидату"
-    told = [n.text for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert not [t for t in told if "снова на связи" in t], f"ложный отбой при живой аварии: {told}"
+    told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
+    assert not eventkit.of(told, ev.evt_reserveQuorum_code_window_closed, "link"), \
+        f"ложный отбой при живой аварии: {eventkit.names(told)}"
 
 
 def test_a_second_link_loss_is_a_new_episode_told_again(box):
@@ -281,7 +285,7 @@ def test_a_second_link_loss_is_a_new_episode_told_again(box):
     _watch(box, 10)
     _link_down(box)
     acts = _watch(box, T_UP + 5)
-    assert {n.tg_id for n in notes(acts) if "аварийн" in n.text} == {ADMIN, PEER_ADMIN}, \
+    assert set(eventkit.to(notes(acts), ev.evt_reserveQuorum_code_needed)) == {ADMIN, PEER_ADMIN}, \
         "второй обрыв связи — новый эпизод не сказан"
 
 

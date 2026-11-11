@@ -18,6 +18,8 @@ from awgbot.infra import awg, rsvzone
 from awgbot.util import timeutil
 from awgbot.util.rsvpkg import bot as pkgbot
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import PEER_IP
@@ -74,7 +76,7 @@ def test_only_devices_that_were_online_at_the_poll_get_the_move_notice(world):
     world.device("На границе", 7004, hs=NOW - 15 * 60)
     notes = svc.guest_move_notify()
     assert _tgs(notes) == [7001, 7004], "окно «на связи» — 15 минут к моменту опроса, граница включительно"
-    assert all("переехал" in n.text and "выключи и включи" in n.text for n in notes)
+    assert set(eventkit.names(notes)) == {ev.name(ev.evt_reserveSwitch_user_moved, "plain")}, eventkit.names(notes)
 
 
 def test_blocked_devices_and_the_admin_get_nothing(world):
@@ -140,7 +142,7 @@ def test_the_marker_of_the_notice_travels_in_the_replica_so_the_primary_does_not
 def test_the_rf_variant_names_the_reason(world):
     world.device("Один", 7001, hs=NOW - 10)
     notes = world.svc.guest_move_notify(rf=True)
-    assert "недоступен из РФ" in notes[0].text
+    assert eventkit.names(notes)[0] == ev.name(ev.evt_reserveSwitch_user_moved, "rf"), eventkit.names(notes)
     assert not notes[0].text.rstrip().endswith(".")
 
 
@@ -183,7 +185,7 @@ def test_only_devices_still_going_through_the_reserve_are_asked_to_reconnect(wor
     _home_after_return(world, minutes_ago=11)
     notes = svc.reserve_return_notify_tick()
     assert _tgs(notes) == [7001], "эндпоинт — адрес резерва и рукопожатие за 15 минут; больше никого"
-    assert "вернулся на основной" in notes[0].text and "запасной путь" in notes[0].text
+    assert eventkit.names(notes) == [ev.evt_reserveSwitch_user_returned], eventkit.names(notes)
     assert svc.reserve_return_notify_tick() == [], "Т-РК2 — один раз на возврат"
 
 
@@ -193,8 +195,9 @@ def test_the_return_notice_names_the_forwarding_date(world):
     world.dump = [_peer(pub, PEER_IP, NOW - 60)]
     until = timeutil.to_iso(timeutil.shift(timeutil.now(), 5 * 86400))
     _home_after_return(world, minutes_ago=11, relay_until=until)
-    text = svc.reserve_return_notify_tick()[0].text
-    assert "до " in text and "запасной путь" in text
+    notes = svc.reserve_return_notify_tick()
+    text = notes[0].text
+    assert "до " in text and eventkit.names(notes)[0] == ev.evt_reserveSwitch_user_returned, eventkit.names(notes)
 
 
 def test_nobody_on_the_reserve_means_no_notice_but_the_event_is_consumed(world):

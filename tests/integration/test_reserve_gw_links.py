@@ -26,6 +26,8 @@ from awgbot.domain import gwcfg
 from awgbot.infra import rsvzone
 from awgbot.infra.nftguard import collect
 from awgbot.util import netns, timeutil, wgconf, wgkeys
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 
 pytestmark = pytest.mark.integration
@@ -181,12 +183,13 @@ def test_a_gateway_off_the_reserve_for_10_minutes_is_told_once_and_its_return_to
     old = timeutil.to_iso(timeutil.now().replace(year=2025))
     snaps[2] = {"rsv": {"seen": "down", "since": old}}
     first = both.reserve_gw_links_tick()
-    assert len(first) == 1 and "не на связи с резервом" in first[0].text and "«GW2»" in first[0].text
+    assert eventkit.names(first) == [ev.evt_reservePair_gateway_link_down] and "«GW2»" in first[0].text, \
+        eventkit.names(first)
     assert not first[0].text.endswith(".")
     assert not both.reserve_gw_links_tick(), "Т-РУ18 повторилось"
     snaps[2] = {"rsv": {"seen": "ok"}}
     back = both.reserve_gw_links_tick()
-    assert len(back) == 1 and "снова на связи" in back[0].text
+    assert eventkit.names(back) == [ev.evt_reservePair_gateway_link_up], eventkit.names(back)
 
 
 def test_all_gateways_off_the_reserve_get_one_extra_line(both, monkeypatch):
@@ -194,7 +197,7 @@ def test_all_gateways_off_the_reserve_get_one_extra_line(both, monkeypatch):
     monkeypatch.setattr(both, "gwlink_snapshot", lambda slot: {"rsv": {"seen": "down", "since": old}})
     monkeypatch.setattr(both, "gwlink_session", lambda slot: {"since": "x", "caps": ["cfg1", "rsv1"] if slot != 3 else ["cfg1"]})
     got = both.reserve_gw_links_tick()
-    assert len(got) == 3 and "Ни один шлюз" in got[-1].text and "аварийному коду" in got[-1].text
+    assert len(got) == 3 and eventkit.names(got)[-1] == ev.evt_reservePair_gateways_all_down, eventkit.names(got)
     assert not both.reserve_gw_links_tick()
 
 

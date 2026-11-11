@@ -42,6 +42,8 @@ from awgbot.infra.nftguard import collect
 from awgbot.infra.routing import rfpeer as rfp
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _rfpeer_common as rp
 
 pytestmark = pytest.mark.integration
@@ -237,9 +239,10 @@ def test_leaving_the_peer_slot_for_an_alive_own_is_told_once(rf):
     notes = _gone(rf, "off")
     assert rf.active_gateway().id == 1
     assert rf.db.get_state(rf._rt_keys(1)[1]) == "0", "флаг объявления живого своего не сброшен"
-    texts = rp.texts(notes + rp.ticks(rf, 3))
+    told = notes + rp.ticks(rf, 3)
+    texts = rp.texts(told)
     assert texts.count(rn.rf_transit_back("Beta", "Pi4")) == 1, texts
-    again = [t for t in texts if "снова в строю" in t]
+    again = eventkit.names(eventkit.of(told, ev.evt_regionalRouting_restored))
     assert again == [], f"уход со слота 29 на живой свой — Т-РТ7 и ещё «снова в строю» о том же: {again}"
 
 
@@ -248,8 +251,9 @@ def test_leaving_the_peer_slot_with_own_dead_keeps_the_announcement(rf):
     flag = rf.db.get_state(rf._rt_keys(1)[1])
     _gone(rf, "off")
     assert rf.db.get_state(rf._rt_keys(1)[1]) == flag, "флаг объявления мёртвого своего тронут"
-    later = rp.crit(rp.ticks(rf, 5))
-    assert not [t for t in later if t.startswith("🔴 Шлюз")], f"повторное «🔴 Шлюз … не отвечает»: {later}"
+    later = [n for n in rp.ticks(rf, 5) if n.critical]
+    assert not eventkit.of(later, ev.evt_regionalRouting_unavailable), \
+        f"повторное «🔴 Шлюз … не отвечает»: {eventkit.names(later)}"
 
 
 # ── РФ-доступ выключен и причины словами ────────────────────────────────────

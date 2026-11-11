@@ -22,6 +22,8 @@ from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.infra import rsvzone
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration import test_reserve_actions as _actions
@@ -238,7 +240,7 @@ def test_a_failure_is_told_to_the_admin_once(services, host):
     assert services.reserve_tools_tick() == [], "уведомление раньше, чем установка закончилась"
     _join()
     notes = services.reserve_tools_tick()
-    assert len(notes) == 1 and notes[0].tg_id == int(config.ADMIN_ID), notes
+    assert eventkit.names(notes) == [ev.evt_reservePair_zone_tools_failed] and notes[0].tg_id == int(config.ADMIN_ID), notes
     assert "не поставились пакеты: apt-get: E: Unable to locate package &lt;dnsmasq&gt;" in notes[0].text, notes[0].text
     assert "<code>apt-get install dnsmasq conntrack</code>" in notes[0].text
     assert services.reserve_tools_tick() == [], "отказ сообщён второй раз"
@@ -265,7 +267,7 @@ def test_after_a_success_a_new_failure_is_told_again(services, host):
     services.reserve_tools_tick()
     _join()
     notes = services.reserve_tools_tick()
-    assert len(notes) == 1 and "второй отказ" in notes[0].text, notes
+    assert eventkit.names(notes) == [ev.evt_reservePair_zone_tools_failed] and "второй отказ" in notes[0].text, notes
 
 
 def test_the_tick_is_silent_and_installs_nothing_without_a_pair_and_without_readiness(services, host):
@@ -314,7 +316,7 @@ async def test_the_slow_tick_brings_the_tools_failure_to_the_admin_even_if_the_r
     wired.ran.clear()
     await wired.jobs["rsv_slow_tick"][0]()
     notes = [n for r in wired.ran for a in r if a[0] == "notify" for n in a[1]]
-    assert len(notes) == 1 and "не поставились пакеты: apt-get: E: сеть недоступна" in notes[0].text, wired.ran
+    assert eventkit.names(notes) == [ev.evt_reservePair_zone_tools_failed] and "apt-get: E: сеть недоступна" in notes[0].text, wired.ran
     wired.ran.clear()
     await wired.jobs["rsv_slow_tick"][0]()
     assert not [a for r in wired.ran for a in r if a[0] == "notify"], f"отказ сообщён второй раз: {wired.ran}"

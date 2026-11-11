@@ -28,6 +28,8 @@ from awgbot.infra import rsvzone
 from awgbot.runtime import pairlink
 from awgbot.runtime.scheduler import reserve as jobs
 from awgbot.util import rsvkeys
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.conftest import FakeBot
 
 from tests.integration import _reserve_common as rc
@@ -158,7 +160,8 @@ def test_a_zone_taken_down_outside_the_bot_ends_the_hosting_with_one_notice(host
     assert svc.reserve_in() == "idle" and svc.rsv_get("rsv_in").get("reason") == "зона снята"
     assert ("fw",) in acts and svc.rsv_get("rsv_pkg_in").get("gen") == 7, f"пакет стёрт — открыть снова нечем: {acts}"
     texts = [n.text for a in acts if a[0] == "notify" for n in a[1]]
-    assert len(texts) == 1 and "зона снята" in texts[0] and "Beta" in texts[0], texts
+    assert eventkit.names(acts) == [ev.name(ev.evt_reserveSwitch_hosting_failed, "zone_gone")] and "Beta" in texts[0], \
+        texts
     gw = [a for a in acts if a[:3] == ("gw", 1, "state")]
     assert seen == [True] and gw and gw[0][3]["state"] == "idle", f"шлюзы держат пересылку в снятую зону: {acts}"
     assert svc.reserve_in_tick() == [], "итог повторяется на каждом такте"
@@ -218,7 +221,7 @@ def test_the_code_is_refused_while_my_own_clients_are_at_the_other_server(hermet
     box.s.reserve_set_out("away")
     res = box.s.reserve_code_in(PEER_ADMIN, CODE)
     assert not res["ok"] and not box.launched, "код открыл пакет поверх отъезда моих пользователей"
-    assert any("не на этом сервере" in n.text for n in notes(res.get("actions"))), res
+    assert eventkit.of(notes(res.get("actions")), ev.evt_reserveSwitch_hosting_failed, "blocked"), res
 
 
 def test_the_opening_by_the_code_writes_launching_before_the_launch(hermetic):

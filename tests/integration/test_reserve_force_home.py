@@ -36,6 +36,8 @@ from awgbot.domain.services.reserve import outbound, outbound_return
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, notices, sent
@@ -114,8 +116,8 @@ def test_an_api_refusal_is_told_loudly_and_the_lever_still_goes(gone):
     acts = gone.svc.reserve_force_home()
     assert ("take_home",) in acts, "отказ API остановил возврат Telegram"
     told = notices(acts)
-    assert len(told) == 1 and told[0].force_sound and "403 токен отозван" in told[0].text and OWN_IP in told[0].text, \
-        [n.text for n in told]
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused")] \
+        and told[0].force_sound and "403 токен отозван" in told[0].text and OWN_IP in told[0].text, eventkit.names(told)
     assert not told[0].text.rstrip().endswith(".")
     assert gone.svc.rsv_get("rsv_out").get("await_merge") is True
 
@@ -142,8 +144,9 @@ def test_after_take_home_the_clients_are_home_waiting_for_the_replica_with_one_n
     assert out.get("await_merge") is True and out.get("kind") == "dead", f"вид переезда потерян: {out}"
     assert gone.svc.reserve_k() == k and not _pkg_due(gone.svc), "K сменён до слияния"
     texts = [n.text for n in notices(acts)]
-    assert len(texts) == 1 and "Пользователи и бот снова здесь" in texts[0] and "«Beta»" in texts[0], texts
-    assert "Управление ботом возвращено на этот сервер" not in texts[0], "сказано про зависший вебхук вместо рычага"
+    assert eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_forced_home, "replica")] \
+        and "«Beta»" in texts[0], texts
+    assert not eventkit.of(notices(acts), ev.evt_channel_reserve_hold_removed), "сказано про зависший вебхук вместо рычага"
     assert not texts[0].rstrip().endswith(".")
     assert ("live",) in acts
 
@@ -185,10 +188,10 @@ def test_the_reserve_back_without_my_guest_drops_the_mark_with_a_new_k_and_one_n
     assert gone.svc.reserve_k() != k and _pkg_due(gone.svc), "реплики не будет, а K прежний — резерв его знает"
     texts = [n.text for n in notices(acts)]
     # переезд был без моего K (вид dead, `go` не отдавал): кроме «не вольются» — просьба сменить токен DNS
-    lost = [t for t in texts if "не сохранились" in t]
+    lost = [n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_forced_without_merge)]
     assert len(lost) == 1 and "«Beta»" in lost[0], texts
     assert not lost[0].rstrip().endswith(".")
-    assert len(texts) == 2 and any("Токен API DNS" in t for t in texts), texts
+    assert len(texts) == 2 and eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed), texts
     assert gone.svc.reserve_out_tick() == [], "уведомление «не вольются» повторилось"
 
 
@@ -216,7 +219,7 @@ def test_a_stale_view_of_the_reserve_does_not_leave_the_return_hanging(gone):
     assert not out.get("await_merge") and gone.svc.reserve_k() != k and _pkg_due(gone.svc), \
         f"возврат без слияния не снял рычаг или оставил K, который знает резерв: {out}"
     texts = [n.text for n in notices(acts)]
-    assert len([t for t in texts if "не сохранились" in t]) == 1 and len(texts) == 2, texts   # и Т-РУ17 (токен DNS)
+    assert len(eventkit.of(notices(acts), ev.evt_reserveSwitch_forced_without_merge)) == 1 and len(texts) == 2, texts   # и Т-РУ17 (токен DNS)
 
 
 def test_the_end_of_the_return_drops_the_mark(gone):
@@ -231,7 +234,7 @@ def test_a_stuck_webhook_without_the_lever_still_renews_k(gone):
     k = gone.svc.reserve_k()
     acts = gone.svc.reserve_stuck_home()
     assert gone.svc.reserve_k() != k and not gone.svc.rsv_get("rsv_out").get("await_merge")
-    assert "Управление ботом возвращено на этот сервер" in " ".join(n.text for n in notices(acts))
+    assert eventkit.of(notices(acts), ev.evt_channel_reserve_hold_removed), eventkit.names(notices(acts))
 
 
 # ── 5в: снимок слияния — финальная реплика ──────────────────────────────────

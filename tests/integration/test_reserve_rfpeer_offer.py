@@ -30,6 +30,8 @@ from awgbot.infra.routing import rfpeer as rfp
 from awgbot.util import pairproto, timeutil
 from awgbot.util.textfmt.base import volume
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _rfpeer_common as rp
 
 pytestmark = pytest.mark.integration
@@ -242,6 +244,7 @@ def test_the_peer_using_my_gateways_is_told_once_without_sound(rf):
     since, notes = _episode_start(rf)
     assert [(n.text, n.silent, n.critical, n.tg_id) for n in notes] == \
         [(rn.rf_peer_use("Beta", since), True, False, config.ADMIN_ID)], notes
+    assert eventkit.names(notes) == [ev.evt_reserveSwitch_rf_peer_in_use], eventkit.names(notes)
     assert notes[0].text == ("🇷🇺 РФ-доступ пользователей «Beta» идёт через шлюзы этого сервера с 14:06 (UTC+5): "
                              "шлюзы «Beta» не отвечают\nИсходящий адрес у них — адрес твоего шлюза. "
                              "Выключить — «🛟 Резерв» → «✅ Шлюзы для резерва»")
@@ -261,6 +264,7 @@ def test_the_episode_end_tells_the_volume_through_my_gateways(rf):
     notes = rp.tick(rf)
     assert [(n.text, n.silent, n.critical) for n in notes] == \
         [(rn.rf_peer_done("Beta", 120 * MB, 1434 * MB), True, False)], notes
+    assert eventkit.names(notes) == [ev.evt_reserveSwitch_rf_peer_done], eventkit.names(notes)
     assert notes[0].text == (f"🇷🇺 РФ-доступ «Beta» снова идёт через его шлюзы — через твои прошло "
                              f"(↑ {volume(120 * MB)} | ↓ {volume(1434 * MB)})")
     assert "peer_use" not in rf.rsv_get("rsv_rfpeer") or not rf.rsv_get("rsv_rfpeer")["peer_use"]

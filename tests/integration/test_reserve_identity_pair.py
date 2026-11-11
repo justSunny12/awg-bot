@@ -20,6 +20,8 @@ from __future__ import annotations
 import pytest
 
 from awgbot.util.rsvjrn.apply import Event
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration import test_reserve_jrn_follow_pair as fp
@@ -134,11 +136,11 @@ def test_a_changed_peer_admin_waits_for_the_epoch_and_then_rebinds_once(duo):
     fp._ivan(duo)
     fp._away(duo)
     notes = duo.st_b(admin_id=555)
-    assert duo.a.reserve_peer_admin_id() == rc.PEER_ADMIN and not [n for n in notes if "сменился админ" in n.text]
+    assert duo.a.reserve_peer_admin_id() == rc.PEER_ADMIN and not eventkit.of(notes, ev.evt_reservePair_admin_changed)
     duo.a.db.jrn_pass(holder="self", role="holder", why="тест: эпоха вернулась")
     notes = duo.st_b(admin_id=555)
     assert duo.a.reserve_peer_admin_id() == 555 and duo.a.reserve_is_peer_admin(555)
-    assert len([n for n in notes if "сменился админ" in n.text]) == 1, notes
+    assert len(eventkit.of(notes, ev.evt_reservePair_admin_changed)) == 1, eventkit.names(notes)
     assert _one(duo.a.db, "SELECT COUNT(*) FROM participant_roles WHERE role = 'peer_admin'") == 1
 
 

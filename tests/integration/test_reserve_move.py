@@ -24,6 +24,8 @@ from awgbot.domain.services.types import ServiceError
 from awgbot.util import pairproto, timeutil
 from awgbot.util.rsvpkg import bot as pkgbot, seal
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, PEER_IP, actions_of, notices, sent
@@ -291,7 +293,8 @@ def test_a_failing_provider_during_a_move_aborts_it_and_releases_the_reserve(mv)
     assert svc.reserve_out() == "home"
     assert sent(acts) == ["back"], "резерв поднял клон — без back он останется у него"
     text = " ".join(n.text for n in notices(acts))
-    assert "Перевод не состоялся" in text and "токен отозван" in text and "отпустил профили" in text
+    assert eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_move_failed, "released")] \
+        and "токен отозван" in text, eventkit.names(notices(acts))
 
 
 def test_an_unreadable_authoritative_server_is_not_a_fact(mv):
@@ -317,8 +320,10 @@ def test_a_step_that_outlives_its_deadline_fails_the_move_and_releases_the_reser
     svc = mv.svc
     rm.to_step(svc, step, wait=limit)
     mv.clock.advance(limit - 1)
-    early = " ".join(n.text for n in notices(svc.reserve_out_tick()))      # на шаге записи — просьба сменить запись руками
-    assert reason not in early and "не состоялся" not in early and svc.reserve_out() == "leaving", "срок ещё не вышел"
+    early_notes = notices(svc.reserve_out_tick())      # на шаге записи — просьба сменить запись руками
+    early = " ".join(n.text for n in early_notes)
+    assert reason not in early and not eventkit.of(early_notes, ev.evt_reserveSwitch_move_failed) \
+        and svc.reserve_out() == "leaving", "срок ещё не вышел"
     mv.clock.advance(2)
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "home", "по сроку шаг обязан закончиться откатом"
@@ -444,7 +449,8 @@ def test_down_from_the_reserve_aborts_the_move_without_a_second_back(mv):
     acts = svc.reserve_down_in("порт занят")
     assert svc.reserve_out() == "home" and not sent(acts), "резерв сам снял зону: back ему не нужен"
     text = " ".join(n.text for n in notices(acts))
-    assert "порт занят" in text and "отпустил" not in text
+    assert "порт занят" in text and eventkit.names(notices(acts)) == [ev.evt_reserveSwitch_move_failed], \
+        eventkit.names(notices(acts))
     assert svc.reserve_down_in("ещё раз") == [], "дома down — просто шум"
 
 
@@ -528,7 +534,8 @@ def test_taken_makes_the_clients_away_and_tells_the_admin_once(mv):
     assert out["last_switch"] and out["taken_at"]
     texts = [n.text for n in notices(acts)]
     assert len(texts) == 1
-    assert "Beta" in texts[0] and "переподключи VPN" in texts[0]
+    assert "Beta" in texts[0] and eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_moved, "button")], \
+        eventkit.names(notices(acts))
     assert not texts[0].rstrip().endswith("."), "уведомления без точки в конце"
     assert svc.reserve_taken_in() == [], "второе taken не должно слать второе уведомление"
 

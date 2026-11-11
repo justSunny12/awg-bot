@@ -24,6 +24,8 @@ from awgbot.domain.services.reserve.journal import tail as tailmod
 from awgbot.domain.services.reserve.outbound import RELEASED_WAIT_S
 from awgbot.infra import awg
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import Duo
@@ -67,7 +69,7 @@ def test_the_lost_edits_reach_the_admin_in_the_return_report_once(duo, monkeypat
     notes = rm.notices(duo.a.reserve_wiped_in())
     want = rt.jrn_lost("Beta", applied + 1, int(body["last"]))
     texts = _admin_texts(notes)
-    home = [t for t in texts if t.startswith("↩️ Пользователи и бот снова здесь")]
+    home = _admin_texts(eventkit.of(notes, ev.evt_reserveSwitch_returned))
     assert len(home) == 1 and want in home[0], f"строки о недошедших правках нет в итоге возврата: {texts}"
     assert sum(want in t for t in texts) == 1, f"строка о потере пришла не одним сообщением: {texts}"
     again = rm.notices(duo.a.reserve_wiped_in())

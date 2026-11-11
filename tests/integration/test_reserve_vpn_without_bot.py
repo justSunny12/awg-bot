@@ -35,6 +35,8 @@ from awgbot.domain.services.reserve import inbound, inbound_tgwait, outbound, ou
 from awgbot.infra import rsvzone
 from awgbot.util import backoff, pairproto, timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -76,7 +78,7 @@ def test_a_bot_failure_after_the_record_moved_keeps_the_zone(host, monkeypatch, 
     assert not {"teardown", "wipe"} & set(host.zone.names()), f"рабочий клон снят из-за Telegram: {host.zone.calls}"
     assert "down" not in sent(acts), "основе — «не принял», а пользователи уже здесь"
     text = notices(acts)[0].text
-    assert "VPN работает" in text and why in text and "повторяю раз в минуту" in text, text
+    assert eventkit.names(notices(acts))[:1] == [ev.evt_channel_guest_not_answering] and why in text, text
     assert svc.reserve_st_body()["in_tg"] == "wait"
     card = card_text(svc.reserve_card_data())
     assert "└ ⚠️ гостевой экземпляр не отвечает в Telegram" in card and why in card, card
@@ -131,7 +133,9 @@ def test_a_late_takeover_by_the_guest_ends_the_wait_the_usual_way(host, monkeypa
     acts = svc.reserve_guest_tg_taken()
     inn = svc.rsv_get("rsv_in")
     assert svc.reserve_in() == "serving" and inn.get("tg_taken") and not inn.get("tg_wait"), inn
-    assert "taken" in sent(acts) and "у тебя" in notices(acts)[0].text
+    assert "taken" in sent(acts) \
+        and eventkit.names(notices(acts))[:1] == [ev.name(ev.evt_reserveSwitch_hosting_started, "dead")], \
+        eventkit.names(notices(acts))
     assert "in_tg" not in svc.reserve_st_body()
     assert "не отвечает в Telegram" not in card_text(svc.reserve_card_data())
 
@@ -224,7 +228,8 @@ def test_a_revived_primary_seeing_the_forced_takeover_goes_away_instead_of_faili
     assert svc.reserve_out() == "away" and svc.reserve_poll() == "away", svc.rsv_get("rsv_out")
     assert "back" not in sent(acts), "back снёс бы гостя-держателя"
     assert mv.dns.sets == [], "запись вернулась на основу, пока бот у гостя"
-    assert "на «Beta»" in notices(acts)[0].text
+    assert "«Beta»" in notices(acts)[0].text and notices(acts)[0].kind == ev.evt_reserveSwitch_moved, \
+        eventkit.names(notices(acts))
 
 
 def test_a_stale_st_after_a_restart_is_waited_for_then_the_move_fails_as_before(mv, monkeypatch):

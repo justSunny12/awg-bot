@@ -30,6 +30,8 @@ from awgbot.domain.gwcfg import check as gwcheck, prints as gwprints
 from awgbot.domain.notices import reserve as rn
 from awgbot.util import pairproto, rsvkeys, shamir, timeutil, wgkeys
 from awgbot.util.rsvpkg import seal
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_quorum import PEER_ADMIN, line, notes, setup_line
@@ -124,7 +126,7 @@ def test_enabling_tells_the_admin_silently_once_without_a_word_about_the_code(li
     line.ack_members()
     told = notes(line.sync_keys())
     mine = [n for n in told if n.tg_id == rc.ADMIN]
-    assert len(mine) == 1 and mine[0].silent and not mine[0].force_sound, f"Т-К12 админу основы — один раз и без звука: {told}"
+    assert eventkit.names(mine) == [ev.evt_reserveQuorum_enabled] and mine[0].silent and not mine[0].force_sound, f"Т-К12 админу основы — один раз и без звука: {told}"
     assert "«Beta»" in mine[0].text and "«Дача»" in mine[0].text, mine[0].text
     assert "код" not in mine[0].text.lower(), f"Т-К12 говорит о коде, а код прежний: {mine[0].text}"
     peer = [n for n in told if n.tg_id == PEER_ADMIN]

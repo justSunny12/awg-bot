@@ -41,6 +41,8 @@ from awgbot.runtime.main import guest as guest_main
 from awgbot.runtime.pairlink import guestctl
 from awgbot.runtime.pairlink.inbound import InboundMixin
 from awgbot.util import pairproto, timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.conftest import FakeBot
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
@@ -168,7 +170,8 @@ async def test_a_conflict_while_the_pult_is_here_drops_the_mark(lab, services):
     lab.webhook()                                            # гость поставил вебхук снова
     assert await lab.until(lambda: not services.reserve_pult_on()), "409 не снял отметку пульта"
     assert await lab.until(lambda: services.reserve_poll() == "away")
-    assert await lab.until(lambda: [n.text for n in lab.sent] == ["📤 Управление ботом передано на «Beta»"])
+    assert await lab.until(lambda: eventkit.names(lab.sent) == [ev.evt_channel_handed]), eventkit.names(lab.sent)
+    assert [n.text for n in lab.sent] == ["📤 Управление ботом передано на «Beta»"]
 
 
 async def test_a_webhook_found_at_the_start_drops_the_mark_too(lab, services):

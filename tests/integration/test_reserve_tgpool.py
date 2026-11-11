@@ -25,6 +25,8 @@ from awgbot.common import config, settings
 from awgbot.domain.services.reserve import tgpool
 from awgbot.infra import nftguard
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 
 pytestmark = pytest.mark.integration
@@ -194,11 +196,11 @@ def test_stale_announces_are_told_once_and_the_recovery_once(pool):
     _put(announced={str(AS_A): list(CORE)}, fetched_at=_days_ago(4), learned=[], pool=[])
     s.src.down()
     notes = _due_tick(s, 0.0)
-    assert len(notes) == 1 and "не обновлялись" in notes[0].text and notes[0].tg_id == config.ADMIN_ID, notes
+    assert eventkit.names(notes) == [ev.evt_channel_pool_stale] and notes[0].tg_id == config.ADMIN_ID, notes
     assert s.reserve_tg_pool_tick(10 * HOUR) == [] and s.reserve_tg_pool_tick(20 * HOUR) == [], "Т-РУ25 повторился"
     s.src.by_asn = {AS_A: list(CORE), AS_B: []}
     back = s.reserve_tg_pool_tick(30 * HOUR)
-    assert len(back) == 1 and "снова обновляются" in back[0].text, back
+    assert eventkit.names(back) == [ev.evt_channel_pool_ok], back
     assert s.reserve_tg_pool_tick(40 * HOUR) == [], "«снова обновляются» повторилось"
 
 

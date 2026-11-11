@@ -33,6 +33,8 @@ from awgbot.infra import mail
 from awgbot.runtime import pollctl, rsvactions
 from awgbot.runtime.scheduler import setup_scheduler
 from awgbot.util import rsvjrn, timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.conftest import restore_settings
 
 from tests.integration import _reserve_common as rc
@@ -253,7 +255,7 @@ def test_an_idle_st_from_before_the_cut_does_not_take_the_epoch_back_once_the_li
     svc = mv.svc
     link = _webhook_left_at_an_idle_reserve(mv, monkeypatch)
     link.alive = False
-    downs = [n for n in link.run(120) if "Нет связи" in n.text]
+    downs = eventkit.of(link.run(120), ev.evt_reservePair_peer_down)
     assert svc.reserve_peer_seen() == "down" and len(downs) == 1, (svc.reserve_peer_seen(), downs)
     assert svc.reserve_online(), "сценарий не о том: TCP-сеанс мёртвого линка ещё держится"
     assert _following(svc), "линк мёртв, Telegram говорит «вебхук у резерва» — а основа решает сама"
@@ -264,7 +266,7 @@ def test_an_idle_st_from_before_the_cut_does_not_take_the_epoch_back_once_the_li
         assert svc.reserve_ping_nonce(), "проба не ушла — pong не к чему привязать"
         svc.reserve_pong_in(svc.reserve_ping_nonce())
     link.alive = True
-    ups = [n for n in link.run(15) if "восстановлена" in n.text]
+    ups = eventkit.of(link.run(15), ev.evt_reservePair_peer_up)
     assert svc.reserve_peer_seen() == "ok" and len(ups) == 1, (how, svc.reserve_peer_seen(), ups)
     assert _following(svc), f"связь вернулась ({how}) без нового st — основа забрала эпоху по idle до разреза"
     assert _epoch(svc) == epoch, "эпоха мигнула на возврате связи"
@@ -288,7 +290,7 @@ def test_without_a_loss_of_the_link_a_webhook_left_at_an_idle_reserve_keeps_the_
     notes += link.run(300)
     assert not _following(svc), "живой резерв без гостя увёл эпоху"
     assert _epoch(svc) == epoch, f"эпоха мигала при живом линке: {epoch} → {_epoch(svc)}"
-    assert not [n for n in notes if "Нет связи" in n.text], [n.text for n in notes]
+    assert not eventkit.of(notes, ev.evt_reservePair_peer_down), eventkit.names(notes)
 
 
 # ── 3. отказ слияния ────────────────────────────────────────────────────────

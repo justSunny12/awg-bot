@@ -23,6 +23,8 @@ import pytest
 from awgbot.common import config, settings
 from awgbot.domain.services.reserve import rfzone
 from awgbot.infra import routing
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 ADMIN = config.ADMIN_ID
@@ -116,7 +118,8 @@ def test_both_main_slots_down_with_rf_via_moves_traffic_to_the_spare(two, monkey
     notes = _both_down(two)
     assert two.active_gateway().id == SPARE and two.switched == ["awggr-n"], two.switched
     assert two.db.get_state(two._RT_LINK_KEY) == "1", "маркировка снялась, хотя запасной жив"
-    assert any("шлюзы «Gamma»" in n.text for n in notes), [n.text for n in notes]
+    assert any("шлюзы «Gamma»" in n.text for n in eventkit.of(notes, ev.evt_regionalRouting_gateway_switched)), \
+        eventkit.names(notes)
 
 
 def test_one_main_slot_down_moves_to_the_other_main_slot_not_to_the_spare(two, monkeypatch):
@@ -163,7 +166,7 @@ def test_a_main_slot_coming_back_soon_after_the_switch_never_drops_rf_access(two
     for _ in range(two._RT_UP_STREAK + 2):
         notes += two.routing_liveness_tick()
         assert two.db.get_state(two._RT_LINK_KEY) == "1", "РФ-доступ снят, хотя запасной слот жив"
-    assert not [n for n in notes if "Второе переключение" in n.text], [n.text for n in notes]
+    assert not eventkit.of(notes, ev.evt_regionalRouting_unavailable, "switch_refused"), eventkit.names(notes)
 
 
 def test_the_permission_withdrawn_while_on_the_spare_leaves_the_spare(two, monkeypatch):

@@ -27,6 +27,8 @@ from awgbot.domain.services.reserve import outbound
 from awgbot.runtime import rsvactions
 from awgbot.util import backoff, timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, PEER_IP, notices, sent
@@ -209,7 +211,7 @@ def test_the_stuck_home_brings_the_clients_home_with_a_new_k_and_one_notice(stuc
     assert svc.reserve_poll() == "mine" and svc.reserve_out() == "home"
     assert svc.reserve_k() != k and _pkg_due(svc), "резерв держал бот основы — K прежний"
     texts = [n.text for n in notices(acts)]
-    assert len(texts) == 1 and "Управление ботом возвращено на этот сервер" in texts[0], texts
+    assert eventkit.names(notices(acts)) == [ev.evt_channel_reserve_hold_removed], texts
     assert not texts[0].rstrip().endswith("."), "уведомление с точкой в конце"
 
 

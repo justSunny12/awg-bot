@@ -24,6 +24,8 @@ from awgbot.domain.services.reserve import compat, inbound_back, inbound_tgwait
 from awgbot.infra import rsvzone
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -70,7 +72,7 @@ def test_the_reserve_restarts_the_guest_when_the_primary_is_away_after_released(
     assert svc.reserve_in() == "serving" and inn["tg_taken"] and not inn.get("released_at")
     assert ("fw",) in acts
     texts = [n.text for n in notices(acts)]
-    assert len(texts) == 1 and "отклонён" in texts[0] and "Beta" in texts[0] and not texts[0].endswith(".")
+    assert eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_return_resumed, "with_bot")] and "Beta" in texts[0] and not texts[0].endswith("."), texts
     assert "wipe" not in host.zone.names(), "хранилище гостя стёрто — возобновлять нечего"
     assert svc.reserve_in_tick() == [], "serving: повторных запусков нет"
 
@@ -128,7 +130,7 @@ def test_resume_from_the_primary_restarts_the_guest_at_once(host):
     _released(host)
     acts = svc.reserve_resume_in()
     assert host.spawn.runs == [START] and svc.reserve_in() == "serving"
-    assert notices(acts) and "отклонён" in notices(acts)[0].text
+    assert notices(acts) and eventkit.names(notices(acts))[0] == ev.name(ev.evt_reserveSwitch_return_resumed, "with_bot"), eventkit.names(notices(acts))
     assert svc.reserve_resume_in() == [], "повтор слова при serving — повторный запуск"
 
 
@@ -161,6 +163,8 @@ def test_resume_restores_the_vpn_without_the_bot_when_the_guest_did_not_hold_tel
     assert not inn.get("tg_taken"), "после возврата — «бот у меня», которого не было"
     assert "не взял право отвечать" in inn.get("tg_wait", "") and svc.reserve_st_body()["in_tg"] == "wait"
     text = notices(acts)[0].text
+    assert eventkit.names(notices(acts))[:1] == [ev.name(ev.evt_reserveSwitch_return_resumed, "vpn_only")], \
+        eventkit.names(notices(acts))
     assert text == ("⚠️ Возврат пользователей на «Beta» отклонён: ошибка слияния данных на основном сервере. "
                     "Пользователи остаются на этом сервере (VPN работает, опрос гостевого экземпляра повторяется каждую "
                     "минуту). Повторный возврат запускается администратором «Beta»"), text
@@ -209,7 +213,7 @@ def test_a_failed_merge_sends_resume_to_a_reserve_that_understands_it(merge_worl
     acts = w.svc.reserve_released_in(rm.snapshot_blob(w.svc))
     assert w.svc.reserve_out() == "away" and w.svc.rsv_get("rsv_out")["merge_error"]
     assert sent(acts) == ["resume"], acts
-    assert any("Возврат не состоялся" in n.text for n in notices(acts))
+    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_return_failed), eventkit.names(notices(acts))
 
 
 def test_no_resume_to_a_reserve_without_the_capability(merge_world, monkeypatch):

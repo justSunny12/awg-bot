@@ -21,6 +21,8 @@ import pytest
 
 from awgbot.common import config
 from awgbot.domain.services.reserve import compat
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -44,7 +46,8 @@ def test_down_while_the_bot_is_handed_over_wakes_the_poll(mv, step):
     assert svc.reserve_out() == "home", acts
     assert ("wake_poll",) in acts, "дома, а поллинг стоит — бот молчит до перепроверки"
     assert "back" not in sent(acts), "резерв зону снял сам — back ему не нужен"
-    assert any("не поднял профили — реплика не положена боту основы" in n.text for n in notices(acts))
+    assert any("реплика не положена боту основы" in n.text
+               for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_move_failed)), eventkit.names(notices(acts))
 
 
 @pytest.mark.parametrize("step", ["eph", "up", "record"])
@@ -102,6 +105,7 @@ def test_a_refusal_is_told_to_the_reserve_admin_silently_in_the_same_words(mv, c
     with caplog.at_level(logging.WARNING):
         acts = svc.reserve_refused_here("у серверов разные линии совместимости")
     (note,) = _notes(acts)
+    assert eventkit.names([note]) == [ev.evt_reserveSwitch_hosting_refused], eventkit.names([note])
     assert note.text == "Сервер «Beta» пытался перевести сюда своих пользователей — отказано: у серверов разные линии совместимости"
     assert note.silent and not note.force_sound and note.tg_id == int(config.ADMIN_ID)
     assert any("пытался перевести сюда своих пользователей — отказано: у серверов разные линии совместимости"

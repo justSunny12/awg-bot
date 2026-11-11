@@ -34,6 +34,8 @@ from awgbot.infra import routing
 from awgbot.infra.routing import rfpeer as rfp
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _rfpeer_common as rp
 
 pytestmark = pytest.mark.integration
@@ -107,9 +109,9 @@ def test_own_slots_down_and_the_peer_slot_ready_switch_in_the_same_tick(rf):
     assert rf.active_gateway().id == V and rf.switched == ["awgpair"], rf.switched
     assert rf.db.get_state(rf._RT_LINK_KEY) == "1", "рубильник снят, хотя слот второго сервера жив"
     assert rp.crit(notes) == [], f"критичное при живом запасном пути: {rp.crit(notes)}"
-    on = [n for n in notes if n.text.startswith("🔁 РФ-доступ — через шлюзы «Beta»")]
+    on = eventkit.of(notes, ev.evt_reserveSwitch_rf_transit_on)
     assert len(on) == 1 and on[0].silent, rp.texts(notes)
-    assert not [t for t in rp.texts(notes) if "Шлюз переключён" in t or "останусь" in t.lower()], rp.texts(notes)
+    assert not eventkit.of(notes, ev.evt_regionalRouting_gateway_switched), eventkit.names(notes)
     assert rf.reserve_rfp_st_part()["use"], "st.rfp.use не выставлен — «Beta» не узнает об эпизоде"
 
 
@@ -135,7 +137,8 @@ def test_own_down_and_no_offer_drop_the_switch_with_the_reason_tail(rf):
     notes = rp.ticks(rf, rf._rt_fail_need())
     assert rf.db.get_state(rf._RT_LINK_KEY) == "0"
     red = rp.crit(notes)
-    assert len(red) == 1 and red[0].startswith("🔴 Шлюз"), rp.texts(notes)
+    assert len(red) == 1 and eventkit.names([n for n in notes if n.critical]) == \
+        [ev.name(ev.evt_regionalRouting_unavailable, "gateway_down")], eventkit.names(notes)
     tail = red[0].rsplit("\n", 1)[-1]
     assert tail.startswith("Запасного РФ-доступа через шлюзы «Beta» нет: ") and len(tail) > 45, \
         f"«🔴» без хвоста Т-РТ9 — админ не знает, почему нет запасного пути: {red[0]}"
@@ -149,7 +152,7 @@ def test_own_down_and_the_peer_slot_not_answering_drop_the_switch(rf):
     notes = rp.ticks(rf, rf._rt_fail_need())
     assert rf.active_gateway().id == 1 and "awgpair" not in rf.switched
     assert rf.db.get_state(rf._RT_LINK_KEY) == "0" and len(rp.crit(notes)) == 1
-    assert not [t for t in rp.texts(notes) if "Резервный шлюз" in t and "Beta" in t], \
+    assert not [n for n in eventkit.of(notes, ev.evt_regionalRouting_standby_down) if "Beta" in n.text], \
         "письмо «резервный не отвечает» о слоте второго сервера — это строка карточки"
 
 
@@ -162,6 +165,7 @@ def test_back_to_the_own_slot_after_three_good_and_ten_minutes(rf):
     notes = rp.ticks(rf, 1)
     assert rf.active_gateway().id == 1 and rf.switched[-1] == "awglink"
     assert rp.texts(notes) == [rn.rf_transit_back("Beta", "Pi4")], rp.texts(notes)
+    assert eventkit.names(notes) == [ev.evt_reserveSwitch_rf_transit_back], eventkit.names(notes)
     assert rp.texts(notes)[0] == "🟢 РФ-доступ снова через свой шлюз «Pi4» — шлюзы «Beta» больше не нужны"
     assert rn.rf_transit_back("Beta", "Pi4", "дача") == "🟢 РФ-доступ снова через свой шлюз «Pi4» (дача) — шлюзы «Beta» больше не нужны"
     assert not rf.reserve_rfp_st_part()["use"], "st.rfp.use не снят — «Beta» считает эпизод идущим"
@@ -199,8 +203,9 @@ def test_the_peer_slot_gone_with_own_dead_is_told_once_as_critical(rf, cause, wh
     _to_peer(rf)
     notes = _gone(rf, cause)
     red = rp.crit(notes)
-    assert len(red) == 1 and red[0].startswith("🔴 РФ-доступ через шлюзы «Beta» прекратился"), rp.texts(notes)
-    assert not [t for t in rp.texts(notes) if t.startswith("🟢 РФ-доступ снова через свой шлюз")], \
+    assert len(red) == 1 and eventkit.names([n for n in notes if n.critical]) == [ev.evt_reserveSwitch_rf_transit_lost], \
+        eventkit.names(notes)
+    assert not eventkit.of(notes, ev.evt_reserveSwitch_rf_transit_back), \
         "«снова через свой шлюз» при мёртвых своих"
     assert not rp.crit(rp.ticks(rf, 5)), "Т-РТ8 повторилось"
 
@@ -240,7 +245,8 @@ def test_unpairing_in_an_episode_goes_home_and_tells_the_reason(rf):
     rf.reserve_unpair()
     notes = rp.ticks(rf, 2)
     assert rf.switched[n:][:1] == ["awglink"], f"после удаления пары трафик в снятом линке: {rf.switched}"
-    assert [t for t in rp.crit(notes) if "резерв удалён" in t], rp.texts(notes)
+    assert [n for n in eventkit.of(notes, ev.evt_reserveSwitch_rf_transit_lost) if n.critical and "резерв удалён" in n.text], \
+        eventkit.names(notes)
 
 
 def test_manual_hold_keeps_the_own_slot(rf):

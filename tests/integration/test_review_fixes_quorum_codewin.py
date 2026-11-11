@@ -26,6 +26,8 @@ import pytest
 from awgbot.infra import rsvzone
 from awgbot.util.quorum.voter import Voter
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, ADMIN, box, notes
 from tests.integration.test_reserve_emergency_code import CODE, h4
@@ -88,8 +90,9 @@ def test_an_open_window_is_closed_when_an_automatic_move_starts(h4):
     h4.advance(5)
     acts = h4.cand.tick()
     assert not h4.s.reserve_code_window()["open"], "в приёме окно кода осталось открытым"
-    told = [n.text for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert told and "код не нужен" in told[0], f"админу основы не сказано, что код не нужен: {told}"
+    told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
+    assert told and eventkit.names(told)[0] == ev.name(ev.evt_reserveQuorum_code_window_closed, "taken"), \
+        f"админу основы не сказано, что код не нужен: {eventkit.names(told)}"
 
 
 # ── попытки кода — на час ───────────────────────────────────────────────────

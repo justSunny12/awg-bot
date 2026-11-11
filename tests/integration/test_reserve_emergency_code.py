@@ -23,6 +23,8 @@ import pytest
 from awgbot.common import config
 from awgbot.infra import rsvzone
 from awgbot.util import rsvkeys
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import (ADMIN, PEER_ADMIN, QBOX, RSV_Y, Cand, box, code_window_outside,
                                                     notes)
@@ -133,7 +135,8 @@ def test_a_wrong_code_reported_by_the_process_counts_and_reopens_the_window(h4, 
     assert h4.s.reserve_in() == "idle"
     assert h4.s.reserve_code_window()["open"], "после «не подошёл» приём кода не открыт снова"
     told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert len(told) == 1 and "Код не подошёл" in told[0].text and "Осталось попыток: 2" in told[0].text, told
+    assert eventkit.names(told) == [ev.evt_reserveQuorum_code_wrong] and "Осталось попыток: 2" in told[0].text, \
+        eventkit.names(told)
     monkeypatch.setattr(rsvzone, "open_status", real_status)   # новое открытие пишет свой ход (launching)
     assert h4.s.reserve_code_in(PEER_ADMIN, CODE)["ok"], "после возврата окна верный по виду код не принят"
 
@@ -143,7 +146,7 @@ def test_a_process_failure_of_another_kind_reopens_the_window_without_a_try(h4, 
     monkeypatch.setattr(rsvzone, "open_status", lambda: {"step": "fail", "reason": "зона: veth не поднялся"})
     acts = h4.s.reserve_in_tick()
     told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert len(told) == 1 and "поднять не удалось" in told[0].text and "снова открыт" in told[0].text
+    assert eventkit.names(told) == [ev.evt_reserveQuorum_code_open_failed], eventkit.names(told)
     cw = h4.s.rsv_get("rsv_view")["code"]
     assert cw["open"] and not [t for t in cw.get("tries") or []], "сбой зоны засчитан как попытка кода"
 
@@ -184,7 +187,8 @@ def test_a_gateway_seeing_the_primary_again_closes_the_window_with_the_majority_
     acts = h4.cand.view(1, "see") + h4.cand.tick()
     assert not h4.s.reserve_code_window()["open"], "шлюз видит основу — окно кода осталось открытым"
     told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert len(told) == 1, [n.text for n in notes(acts)]
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "quorum")], \
+        eventkit.names(notes(acts))
     assert told[0].text == "ℹ️ Большинство снова видит «Beta» — переезд не нужен", told[0].text
     assert not notes(h4.cand.run(30)), "отбой окна повторился"
 
@@ -193,7 +197,7 @@ def test_own_see_back_closes_the_window(h4):
     h4.cand.own("see")
     told = [n for n in notes(h4.cand.tick()) if n.tg_id == PEER_ADMIN]
     assert not h4.s.reserve_code_window()["open"], "свой «вижу» — окно кода осталось открытым"
-    assert len(told) == 1 and "переезд не нужен" in told[0].text, [n.text for n in told]
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "quorum")], eventkit.names(told)
 
 
 def test_gateways_back_with_no_close_the_window_as_votes_enough_not_as_seen_again(h4):
@@ -207,6 +211,6 @@ def test_gateways_back_with_no_close_the_window_as_votes_enough_not_as_seen_agai
     acts = h4.cand.view(1, "uns") + h4.cand.view(2, "uns") + h4.cand.tick()
     assert not h4.s.reserve_code_window()["open"], "большинство «нет» — окно кода осталось открытым"
     told = [n for n in notes(acts) if n.tg_id == PEER_ADMIN]
-    assert len(told) == 1, [n.text for n in notes(acts)]
-    assert "снова видит" not in told[0].text and "код не нужен" in told[0].text, \
-        f"окно закрыто большинством «нет», а админу основы сказано другое: {told[0].text}"
+    assert len(told) == 1, eventkit.names(notes(acts))
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "taken")], \
+        f"окно закрыто большинством «нет», а админу основы сказано другое: {eventkit.names(told)}"

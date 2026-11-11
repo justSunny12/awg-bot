@@ -35,6 +35,8 @@ from awgbot.domain.services.types import ServiceError
 from awgbot.infra import awg
 from awgbot.runtime.scheduler import setup_scheduler
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.conftest import restore_settings
 
 from tests.integration import _reserve_common as rc
@@ -208,11 +210,11 @@ def test_a_return_without_a_replica_reaches_the_end_with_its_report(world, kind,
     acts = _finish_return(svc)
     assert svc.reserve_out() == "home", svc.rsv_get("rsv_out")
     texts = [n.text for n in notices(acts)]
-    report = [t for t in texts if t.startswith("↩️")]
+    report = [n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_returned)]
     assert len(report) == 1, f"итог возврата не ушёл админу: {texts}"
     assert "Гостевой экземпляр на «Beta» уже остановлен — несинхронизированные изменения могут быть утеряны" in report[0], report[0]
     assert "&lt;" not in report[0] and "&amp;" not in report[0], f"строка отчёта экранирована дважды: {report[0]}"
-    token = [t for t in texts if "Токен API DNS" in t]
+    token = eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed)
     gen_after = int(svc.rsv_get("rsv_keys").get("m_gen") or 0)
     if rotate:
         assert len(token) == 1, f"после аварийного переезда нет просьбы сменить токен DNS: {texts}"

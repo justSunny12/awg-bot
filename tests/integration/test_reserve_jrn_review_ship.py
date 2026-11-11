@@ -39,6 +39,8 @@ from awgbot.infra import awg
 from awgbot.util import timeutil
 from awgbot.util.rsvpkg import bot as pkgbot
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import JCAPS, Duo, sends
@@ -170,8 +172,8 @@ def test_the_lag_is_measured_by_what_the_holder_sent_not_by_a_frozen_st(duo):
     assert duo.a.reserve_follow_lag_tick() == [], "отставание сказано раньше минуты"
     duo.a.__dict__["_follow_lag_since"] = time.monotonic() - 61
     notes = rm.notices(duo.a.reserve_follow_lag_tick())
-    assert len(notes) == 1 and notes[0].text.startswith("⚠️ Данные здесь перестали догонять гостевой экземпляр на «Beta»"), \
-        f"Т-Ж6 не пришло при застывшем st: {[n.text for n in notes]}"
+    assert eventkit.names(notes) == [ev.evt_reserveJournal_follow_stalled] and "«Beta»" in notes[0].text, \
+        f"Т-Ж6 не пришло при застывшем st: {eventkit.names(notes)}"
 
 
 def test_the_lag_measure_is_cleared_with_the_follow_state(duo):
@@ -231,10 +233,11 @@ def test_no_space_at_the_reserve_gives_no_jack_keeps_the_session_and_tells_once(
     for _ in range(3):
         acts = duo.a_to_b(duo.a.reserve_jrn_tick())
         assert not sends(acts, "jack"), f"подтверждено то, что не записано: {acts}"
-        told += [n.text for n in rm.notices(acts)]
+        told += rm.notices(acts)
         duo.clock.advance(ship.RESEND_S + 1)
-    assert len(told) == 1 and "не пишется" in told[0] and "No space left on device" in told[0], told
-    assert not told[0].endswith("."), told[0]
+    assert eventkit.names(told) == [ev.name(ev.evt_reserveJournal_keep_write_failed, "no_space")] \
+        and "No space left on device" in told[0].text, eventkit.names(told)
+    assert not told[0].text.endswith("."), told[0].text
     monkeypatch.setattr(duo.b_keep, "append_events", real)
     ok = duo.a_to_b(duo.a.reserve_jrn_tick())
     assert sends(ok, "jack") and not rm.notices(ok), ok
@@ -260,8 +263,10 @@ def test_the_disk_advice_follows_the_errno(duo, monkeypatch, err, advice, not_ad
         raise OSError(err, "disk says no")
     monkeypatch.setattr(duo.b_keep, "append_events", broken)
     duo.edit("Пётр")
-    told = [n.text for n in rm.notices(duo.a_to_b(duo.a.reserve_jrn_tick()))]
-    assert len(told) == 1 and "не пишется" in told[0], told
+    notes = rm.notices(duo.a_to_b(duo.a.reserve_jrn_tick()))
+    told = [n.text for n in notes]
+    variant = "no_space" if err == errno.ENOSPC else "io"
+    assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_keep_write_failed, variant)], eventkit.names(notes)
     assert advice in told[0] and not_advice not in told[0], told[0]
 
 # ── копия базы только когда нужна ────────────────────────────────────────────

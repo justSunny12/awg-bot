@@ -28,6 +28,8 @@ import pytest
 
 from awgbot.infra import rsvzone
 from awgbot.util import pairproto
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import T_UP, Cand, box, gw_sent, notes
 from tests.unit.test_gw_quorum_decision import Q_GEN, ag, clock
@@ -124,7 +126,8 @@ def test_a_zone_removed_behind_the_bot_ends_without_the_pause_and_keeps_the_pack
     assert inn.get("state") == "idle" and inn.get("ended_auto") is False, inn
     pkg = serving.s.rsv_get("rsv_pkg_in")
     assert pkg.get("gen") and pkg.get("share"), "пакет и доля стёрты — открыть снова нечем"
-    assert [n for n in notes(acts) if "зона снята" in n.text], "админу резерва не сказано, что пользователи основы не здесь"
+    assert eventkit.of(notes(acts), ev.evt_reserveSwitch_hosting_failed, "zone_gone"), \
+        "админу резерва не сказано, что пользователи основы не здесь"
     assert gw_sent(acts, "state") and all(b["state"] == "idle" for _, b in gw_sent(acts, "state"))
     assert serving.s.reserve_auto_block() == "", f"матрица не вправе открыть снова: {serving.s.reserve_auto_block()}"
 
@@ -146,7 +149,7 @@ def test_a_zone_that_is_still_up_changes_nothing(serving):
 # ── шлюз: Т-РА5 ─────────────────────────────────────────────────────────────
 
 def _moved_failed(acts) -> list:
-    return [n for a in acts if a[0] == "notify" for n in a[1] if "не состоялся" in n.text]
+    return eventkit.of([a for a in acts if a[0] == "notify"], ev.evt_gateway_reserve_move_failed)
 
 
 SINCE = "2026-10-30T10:05:00+03:00"
@@ -170,7 +173,7 @@ def test_idle_with_a_reason_after_the_point_tells_the_gateway_admin_once(ag):
     acts = _state(ag.svc, reason=REASON)
     told = _moved_failed(acts)
     assert len(told) == 1, [n.text for a in acts if a[0] == "notify" for n in a[1]]
-    assert "Сервер AWG не отвечает с" in told[0].text and "«Alpha»" in told[0].text and REASON in told[0].text, told[0].text
+    assert "«Alpha»" in told[0].text and REASON in told[0].text, told[0].text
     assert not told[0].text.rstrip().endswith("."), "уведомление с точкой в конце"
     again = _state(ag.svc, reason=REASON)
     assert not _moved_failed(again), "Т-РА5 повторилось на тот же срыв"

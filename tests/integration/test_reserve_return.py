@@ -25,6 +25,8 @@ from awgbot.infra import awg
 from awgbot.util import timeutil
 from awgbot.util.rsvpkg import seal
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, notices, sent
@@ -301,8 +303,7 @@ def test_a_replica_under_another_key_is_refused_and_the_clients_stay_at_the_rese
     acts = w.svc.reserve_released_in(rm.snapshot_blob(w.svc, k=b"\x02" * 32))
     out = w.svc.rsv_get("rsv_out")
     assert out["state"] == "away" and out["merge_error"], "слияние сорвалось, а возврат продолжается"
-    text = " ".join(n.text for n in notices(acts))
-    assert "Возврат не состоялся" in text and "остаются на" in text
+    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_return_failed), eventkit.names(notices(acts))
     assert [n for n in notices(acts)][0].force_sound is True
     assert not [e for e in w.peers.events if e[0] in ("add", "remove")]
 
@@ -452,9 +453,9 @@ def test_wiped_ends_the_return_with_a_new_k_and_the_old_package_is_unreadable_fo
     assert seal.open_parts(blob, new_k)
     with pytest.raises(seal.PackageError):
         seal.open_parts(blob, old_k)
-    texts = [n.text for n in notices(acts)]
-    assert any("снова здесь" in t and "1 новый профиль" in t for t in texts)
-    token_notice = [t for t in texts if "Токен API DNS" in t]
+    assert any("1 новый профиль" in n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_returned)), \
+        eventkit.names(notices(acts))
+    token_notice = eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed)
     assert bool(token_notice) is (kind == "dead"), \
         "просьба сменить токен нужна только после аварийного переезда (токен был у резерва)"
 
@@ -478,7 +479,7 @@ def test_the_return_ends_by_itself_when_wiped_never_comes(away):
     away.clock.advance(outbound.RELAY_WAIT_S + 1)
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "home" and svc.reserve_k() != old_k
-    assert any("снова здесь" in n.text for n in notices(acts))
+    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_returned), eventkit.names(notices(acts))
 
 
 def test_the_return_notice_shows_the_traffic_through_the_reserve_and_no_final_period(away):
@@ -522,13 +523,13 @@ def test_the_generation_changes_after_a_return_only_when_the_package_was_opened_
     if go_sent is not None:
         fields["go_sent"] = go_sent
     svc.rsv_update("rsv_out", **fields)
-    texts = [n.text for n in notices(svc.reserve_wiped_in())]
+    told = notices(svc.reserve_wiped_in())
     tag = f"{kind}/go_sent={go_sent}"
     coded = regen and kind == "code"
     assert (int(svc.reserve_keys()["m_gen"]) == m_gen + 1) is regen, f"{tag}: поколение M"
     assert bool(svc.rsv_get("rsv_keys").get("code_notify_why")) is coded, f"{tag}: код админу"
     assert (svc.reserve_code() != code) is coded, f"{tag}: аварийный код"
-    assert bool([t for t in texts if "Токен API DNS" in t]) is regen, f"{tag}: просьба сменить токен"
+    assert bool(eventkit.of(told, ev.evt_reserveSwitch_dns_token_rotation_needed)) is regen, f"{tag}: просьба сменить токен"
 
 
 def test_a_manual_record_gets_a_new_generation_but_no_token_request_after_a_crash_return(away):
@@ -539,10 +540,10 @@ def test_a_manual_record_gets_a_new_generation_but_no_token_request_after_a_cras
     m_gen = int(svc.reserve_keys()["m_gen"])
     _at_step(away, "relay")
     svc.rsv_update("rsv_out", kind="dead", by="", go_sent=False, record_fact_at=timeutil.now_iso())
-    texts = [n.text for n in notices(svc.reserve_wiped_in())]
+    told = notices(svc.reserve_wiped_in())
     assert int(svc.reserve_keys()["m_gen"]) == m_gen + 1
     assert not svc.rsv_get("rsv_keys").get("code_notify_why"), "код админу после переезда по точкам"
-    assert not [t for t in texts if "Токен API DNS" in t], texts
+    assert not eventkit.of(told, ev.evt_reserveSwitch_dns_token_rotation_needed), eventkit.names(told)
 
 
 @pytest.mark.parametrize("in_by", ["k", "share", ""])
@@ -579,8 +580,9 @@ def test_the_return_without_a_journal_sends_the_report_as_before_and_keeps_no_sn
     lines = [svc._lost_line({"name": f"Планшет {i}", "owner": "Аня", "taken_by": "Ноутбук", "taken_owner": "Вера"})
              for i in range(9)]
     _at_step(away, "relay", merge_report={"lost": lines})
-    texts = [n.text for n in notices(svc.reserve_wiped_in())]
-    assert texts and "снова здесь" in texts[0] and "Планшет 8" in texts[0], texts
-    assert not [t for t in texts if t.startswith("⚠️ Не перенесен")], "Т-Ж4 на прежнем пути"
+    told = notices(svc.reserve_wiped_in())
+    texts = [n.text for n in told]
+    assert texts and eventkit.names(told)[0] == ev.evt_reserveSwitch_returned and "Планшет 8" in texts[0], texts
+    assert not eventkit.of(told, ev.evt_reserveJournal_tail_disputed), "Т-Ж4 на прежнем пути"
     left = statesql.count(svc.db._connection(), "list_snap:")
     assert left == 0, "на прежнем пути возврата лёг снимок списка"

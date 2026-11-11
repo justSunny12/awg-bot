@@ -25,6 +25,8 @@ from awgbot.runtime.pairlink import common as plc
 from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.util import gwlink, joinsas, pairtoken
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.conftest import FakeBot
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_common import ADDR_B, ADMIN, PEER_ADMIN, Acceptor, Inviter
@@ -286,7 +288,7 @@ async def test_st_from_the_peer_lands_and_its_notes_go_out(services, server, lin
                          "self": rc.HOST_B, "out": "home", "in": "idle", "pkg": {}, "voters": [],
                          "admin_id": 555, "admin_opened": True, "gw": True})
     assert await _until(lambda: services.reserve_peer_admin_id() == 555)
-    assert await _until(lambda: any("сменился администратор" in n.text for n in server.hooks.notes))
+    assert await _until(lambda: bool(eventkit.of(server.hooks.notes, ev.evt_reservePair_admin_changed)))
     await gw.close()
 
 

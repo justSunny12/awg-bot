@@ -30,6 +30,8 @@ from awgbot.infra.db import Database
 from awgbot.util import timeutil
 from awgbot.util.rsvpkg import bot as pkgbot, seal
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests import statesql
@@ -165,7 +167,8 @@ def test_the_twin_connecting_on_the_clone_is_greeted_once(world, first):
     one, other = ((gsvc.migration_watch, gsvc.poll_traffic) if first == "watch"
                   else (gsvc.poll_traffic, gsvc.migration_watch))
     notes = one()
-    assert len(notes) == 1 and notes[0].tg_id == ANNA_TG and "Ноут" in notes[0].text, notes
+    assert eventkit.names(notes) == [ev.evt_migration_device_moved] and notes[0].tg_id == ANNA_TG \
+        and "Ноут" in notes[0].text, notes
     assert one() == [], "поздравление повторилось тем же заданием"
     assert other() == [], "поздравление повторилось другим заданием"
 

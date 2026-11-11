@@ -31,6 +31,8 @@ from awgbot.domain.services.reserve.quorum import leader as leader_mod
 from awgbot.util import probenet, timeutil
 from awgbot.util.quorum.probe import Info, Probe, Reply
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 
@@ -92,8 +94,10 @@ class _Q:
             self.s.__dict__.pop(k, None)
 
 
-def _notes(actions, word: str = "") -> list:
-    return [n for a in actions or [] if a and a[0] == "notify" for n in a[1] if word in n.text]
+def _notes(actions, kind: str = "") -> list:
+    """Уведомления из действий; с `kind` — только этого события."""
+    told = [n for a in actions or [] if a and a[0] == "notify" for n in a[1]]
+    return eventkit.of(told, kind) if kind else told
 
 
 @pytest.fixture()
@@ -130,10 +134,10 @@ def test_a_start_without_a_majority_longer_than_the_yes_window_tells_t_k7_once(q
     acts = q.run(T_DOWN + 5)
     assert _notes(acts) == [], "Т-К7 через T_down после старта — ложная тревога на каждый перезапуск"
     acts = q.run(W - T_DOWN)
-    tk7 = _notes(acts, "без кворума")
+    tk7 = _notes(acts, ev.evt_reserveQuorum_fenced)
     assert len(tk7) == 1 and tk7[0].silent, f"старт без большинства дольше W — нет Т-К7: {acts}"
     assert "видят 0 из 3" in tk7[0].text and not tk7[0].text.endswith("."), tk7[0].text
-    assert _notes(q.run(600), "без кворума") == [], "Т-К7 стартового эпизода повторяется"
+    assert _notes(q.run(600), ev.evt_reserveQuorum_fenced) == [], "Т-К7 стартового эпизода повторяется"
     assert q.s.reserve_quorum_count()["fenced_since"], "карточка не знает, с какого момента без кворума"
 
 
@@ -143,7 +147,7 @@ def test_after_a_restart_the_told_start_episode_is_not_told_again(q):
     assert (q.s.rsv_get("rsv_qlog").get("fenced") or {}).get("told"), "подготовка: Т-К7 не отмечен на диске"
     q.restart()
     acts = q.tick() + q.run(T_DOWN + 30)
-    assert _notes(acts, "без кворума") == [], "после перезапуска тот же эпизод снова дал Т-К7"
+    assert _notes(acts, ev.evt_reserveQuorum_fenced) == [], "после перезапуска тот же эпизод снова дал Т-К7"
     assert q.meta()[:2] == ("self", "follower")
 
 
@@ -154,7 +158,7 @@ def test_the_first_majority_after_a_long_start_unfences_and_tells_t_k8(q):
     q.run(W + 5)
     acts = q.run(10, yes=("b", "a1"))
     assert q.meta()[:2] == ("self", "holder"), "большинство после долгого старта не вернуло запись"
-    assert len(_notes(acts, "Кворум вернулся")) == 1, acts
+    assert len(_notes(acts, ev.evt_reserveQuorum_unfenced)) == 1, acts
 
 
 # ── состав на лету ──────────────────────────────────────────────────────────
@@ -166,7 +170,7 @@ def test_a_composition_grown_while_leading_needs_the_new_majority(q):
     q.members(["a", "b", "a1", "a2", "a3", "a4"], g=2)
     acts = q.run(W + T_DOWN + 10, yes=("a1", "a2"))         # без «да» кандидата — короткий T_down
     assert q.meta()[:2] == ("self", "follower"), "два «да» из пяти держат лидера после смены состава"
-    assert len(_notes(acts, "без кворума")) == 1
+    assert len(_notes(acts, ev.evt_reserveQuorum_fenced)) == 1
     assert q.s.reserve_quorum_count()["v"] == 5
 
 
@@ -268,7 +272,7 @@ def test_a_follower_of_the_peer_is_not_told_it_lost_the_quorum(q):
     q.probe("a1", e=e + 1)
     assert q.meta()[0] == "peer"
     acts = q.run(W + T_DOWN + 30)
-    assert _notes(acts, "без кворума") == [], "следующий за второй стороной получил Т-К7"
+    assert _notes(acts, ev.evt_reserveQuorum_fenced) == [], "следующий за второй стороной получил Т-К7"
 
 
 # ── принятая эпоха → away ───────────────────────────────────────────────────

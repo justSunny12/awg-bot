@@ -25,6 +25,8 @@ import pytest
 
 from awgbot.common import config
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import box, gw_sent, notes, sent
 from tests.integration.test_reserve_quorum_candidate import ASK, LINE, MEMBERS, NEED2, RF, T_UP, _Cand
@@ -67,10 +69,12 @@ def test_own_uns_with_silent_gateways_opens_the_code_window_and_tells_both_admin
     by = {n.tg_id: n for n in ns}
     assert set(by) == {int(config.ADMIN_ID), rc.PEER_ADMIN}, ns
     mine = by[int(config.ADMIN_ID)]
-    assert mine.text.startswith("⚠️ «Beta» не отвечает с ") and "сбой фиксируют 1 из 3 узлов (требуется 2)" in mine.text, mine.text
+    assert eventkit.names([mine]) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve")] \
+        and "сбой фиксируют 1 из 3 узлов (требуется 2)" in mine.text, mine.text
     assert "уже отправил ему запрос" in mine.text
     peer = by[rc.PEER_ADMIN]
-    assert peer.keyboard == "peer_code" and peer.force_sound and peer.text.startswith("🆘 «Alpha» не видит «Beta»"), peer
+    assert peer.keyboard == "peer_code" and peer.force_sound \
+        and eventkit.names([peer]) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_primary")], peer
     assert notes(c.run(60)) == [], "Т-К21 повторяется на каждом такте"
 
 
@@ -108,6 +112,7 @@ def test_a_gateway_seeing_again_closes_the_quorum_code_window_and_tells_the_peer
     assert not cw.get("open") and cw.get("closed_why") == "quorum", cw
     ns = notes(acts)
     assert [n.tg_id for n in ns] == [rc.PEER_ADMIN], ns
+    assert eventkit.names(ns) == [ev.name(ev.evt_reserveQuorum_code_window_closed, "quorum")], eventkit.names(ns)
     assert ns[0].text == "ℹ️ Большинство снова видит «Beta» — переезд не нужен", ns[0].text
 
 

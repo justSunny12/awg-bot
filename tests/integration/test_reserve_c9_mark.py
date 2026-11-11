@@ -27,6 +27,8 @@ import pytest
 from awgbot.infra import awg
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import JCAPS, Duo, sends
@@ -259,5 +261,4 @@ def test_back_at_the_live_guest_after_a_failed_move_brings_its_edits_as_the_c9_t
     assert duo.a.rsv_get("rsv_c9") == {}, "отметка С9 стоит, хотя гостя у резерва больше нет"
     lines = [r.getMessage() for r in caplog.records if "отметка С9 снята (перенесено " in r.getMessage()]
     assert lines and "(перенесено 0)" not in lines[0], lines   # число — событий, не профилей (стенд ждёт эту строку)
-    texts = [n.text for n in rm.notices(notes)]
-    assert any("после потери связи перенесены сюда: " in t for t in texts), texts
+    assert eventkit.of(rm.notices(notes), ev.evt_reserveJournal_tail_moved, "c9"), eventkit.names(rm.notices(notes))

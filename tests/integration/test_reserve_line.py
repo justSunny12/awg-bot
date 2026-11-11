@@ -21,6 +21,8 @@ from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.util import pairproto
 from awgbot.util.gwlink import ProtocolError
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_common import PEER_ADMIN, Acceptor, Inviter
 
@@ -132,10 +134,11 @@ def test_the_other_server_on_a_new_line_closes_both_directions_and_says_so_once(
     assert _whys(paired) == ("", ""), f"подготовка: одна линия — оба направления готовы: {_whys(paired)}"
     notes = paired.reserve_st_in(_st(floor="5.0.0"))
     assert _whys(paired) == (LINES, LINES)
-    off = [n.text for n in notes if n.text.startswith("⚠️ Резерв")]
+    off = [n.text for n in eventkit.of(notes, ev.evt_reservePair_direction_off)]
     assert off == [f"⚠️ Резерв «Beta»: {LINES}"], f"линии разошлись молча или двумя словами: {off}"
     assert not paired.reserve_st_in(_st(floor="5.0.0")), "то же расхождение — второе уведомление"
     back = paired.reserve_st_in(_st())
+    assert eventkit.names(back) == [ev.evt_reservePair_direction_on], eventkit.names(back)
     assert [n.text for n in back] == ["🟢 Резерв «Beta» снова совместим"]
     assert _whys(paired) == ("", "")
 

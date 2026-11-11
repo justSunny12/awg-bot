@@ -14,6 +14,8 @@ import pytest
 
 from awgbot.common import config
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_vote_common import T_UP, Cand, box, gw_sent
@@ -38,7 +40,7 @@ def _majority_no(c: Cand) -> list[tuple]:
 
 
 def _told(acts) -> list:
-    return [n for n in rm.notices(acts) if "настраивается вручную" in n.text]
+    return eventkit.of(rm.notices(acts), ev.evt_reserveQuorum_take_blocked, "manual_dns")
 
 
 def test_a_manual_record_blocks_the_take_and_tells_the_admin_once_per_episode(box):
@@ -53,8 +55,8 @@ def test_a_manual_record_blocks_the_take_and_tells_the_admin_once_per_episode(bo
     n = told[0]
     assert int(n.tg_id) == int(config.ADMIN_ID) and n.force_sound, n
     name = box.s.reserve_peer_name()
-    assert n.text.startswith(f"⚠️ «{name}» не отвечает"), n.text
-    assert "сбой фиксируют 3 из 3 узлов" in n.text and "перевести его пользователей сюда этот сервер не может" in n.text
+    assert f"«{name}»" in n.text, n.text
+    assert "сбой фиксируют 3 из 3 узлов" in n.text, n.text
     assert f"«🔀 Переезд на «{config.SERVER_NAME}»»" in n.text and "«🌐 DNS-запись»" in n.text, n.text
     assert not n.text.endswith("."), "уведомление с точкой в конце"
     again = c.run(3 * T_UP)
