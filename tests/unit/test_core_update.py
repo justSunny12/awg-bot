@@ -146,12 +146,15 @@ def test_an_archive_signed_by_a_key_of_the_delivery_goes_to_the_installer(tmp_pa
     host, up = _box(tmp_path, keys.folder)
     data = release_tgz("5.0.1")
     fd = _fd(tmp_path, data)
-    got = up.apply(fd, keys.sig(data, key=getattr(keys, role)), "a1b2c3d4", _sha(data))
+    sig = keys.sig(data, key=getattr(keys, role))
+    got = up.apply(fd, sig, "a1b2c3d4", _sha(data))
     assert got == M.Accepted("5.0.1", _sha(data), True)
     assert _closed(fd), "дескриптор агента не закрыт"
     (unit,) = installer_units(host)
-    (path,) = _archives(host)
+    path, sig_path = sorted(_archives(host))
     assert unit.args == ("update", path) and host.files[path] == File(data, 0o600)
+    assert sig_path == path + ".sig" and host.files[sig_path] == File(sig.encode(), 0o600), \
+        "принятая подпись не легла рядом с архивом — набор шлюза повезёт архив без неё"
     assert path.startswith("/tmp/awg-bot-update-") and path.endswith(".tgz")
     assert unit.unit.startswith("awg-bot-selfupdate-") and unit.timeout == U.SPAWN_S
     assert unit.env == {"AWG_UPDATE_CLEANUP": path, "AWG_UPDATE_HOLD": "a1b2c3d4",
@@ -322,8 +325,8 @@ def test_a_unit_that_did_not_start_is_failed_and_the_archive_is_removed(tmp_path
     blob = release_tgz()
     e = _refused(up, tmp_path, blob, keys.sig(blob))
     assert e.name == "failed" and data.items() <= e.data.items(), e
-    assert _archives(host) == [], "установщик не запущен, а архив остался"
-    assert host.kinds() == ["write", "run", "remove"]
+    assert _archives(host) == [], "установщик не запущен, а архив или подпись остались"
+    assert host.kinds() == ["write", "write", "run", "remove", "remove"]
 
 
 def test_without_the_installer_nothing_is_taken_or_started(tmp_path):

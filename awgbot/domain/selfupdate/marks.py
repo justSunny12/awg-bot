@@ -16,8 +16,11 @@
   --alive` — её запускает служба хоста вне его cgroup): живой код не ждёт
   окна сторожа.
 - `update-rolled-back` — метка отката сторожем (JSON: version, prev, at):
-  её читает прежний процесс на старте (pop_rolled_mark) — сервер уведомляет
-  и снимает свой шаг набора, агент отвечает `rolled_back`.
+  её читает прежний процесс на старте. Сервер снимает свой шаг набора, дописывает
+  в метку `taken` и версию для текста и уведомляет; метка уходит только после
+  доставки (on_sent), а не доставленное повторяет такт набора — недоступный
+  Telegram и есть главная причина такого отката. Агент шлюза забирает её сразу
+  (pop_rolled_mark) и отвечает серверу `rolled_back`.
 - `update_installed_digest_prev` — digest прежних версий, до трёх строк
   «<версия> <sha256>», свежая первой: новая версия при первом старте
   переписывает `update_installed_digest`, и без копии прежняя после отката
@@ -70,8 +73,49 @@ def guard_armed(data_dir: Optional[str] = None) -> bool:
     return os.path.exists(data_path(UPDATE_GUARD_FILE, data_dir))
 
 
+def rolled_mark(data_dir: Optional[str] = None) -> dict:
+    """Метка отката сторожем — прочитать, не убирая; нет или не читается — пусто."""
+    from awgbot.util import jsonfile
+    return jsonfile.read_dict(data_path(ROLLED_MARK_FILE, data_dir))
+
+
+def rolled_mark_take(mark: dict, tag: str, data_dir: Optional[str] = None) -> bool:
+    """Ход набора по метке разобран: в метку — `taken` и версия для уведомления
+    (`tag`). Повтор уведомления (Telegram не ответил) хода больше не трогает и
+    шлёт тот же текст. False — не записано: тогда метку убирает вызывающий, как
+    прежде, — второй разбор хода хуже потерянного уведомления."""
+    from awgbot.util import jsonfile
+    try:
+        jsonfile.write(data_path(ROLLED_MARK_FILE, data_dir), {**mark, "taken": True, "tag": str(tag or "")})
+    except OSError as e:
+        log.warning("метка отката сторожем не дописана: %s", e)
+        return False
+    return True
+
+
+def drop_rolled_mark(at: str, data_dir: Optional[str] = None) -> None:
+    """Уведомление об откате доставлено — метку прочь. Только ту же (`at`):
+    метку следующего отката, легшую за время доставки, не трогаем."""
+    path = data_path(ROLLED_MARK_FILE, data_dir)
+    if str(rolled_mark(data_dir).get("at") or "") != str(at or ""):
+        return
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log.warning("метка отката сторожем не убрана: %s", e)
+
+
+def rolled_pending(data_dir: Optional[str] = None) -> bool:
+    """Метка отката сторожем ждёт доставки уведомления. Битая (не читается) —
+    не ждёт: разобрать её некому, а такт набора звал бы разбор каждый раз."""
+    return bool(rolled_mark(data_dir))
+
+
 def pop_rolled_mark(data_dir: Optional[str] = None) -> dict:
-    """Метка отката сторожем — прочитать и убрать; нет или не читается — пусто."""
+    """Метка отката сторожем — прочитать и убрать; нет или не читается — пусто
+    (шлюз: исход идёт серверу ответом канала, который хранится до доставки)."""
     from awgbot.util import jsonfile
     path = data_path(ROLLED_MARK_FILE, data_dir)
     try:

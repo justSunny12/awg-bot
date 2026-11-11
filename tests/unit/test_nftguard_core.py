@@ -173,6 +173,68 @@ def test_apply_says_whether_the_table_changed(fw, caplog):
     assert "проверка входа прервана" in caplog.text, "снятая постановкой проба — без следа в журнале"
 
 
+def test_accepting_a_trial_ends_it_without_the_interrupted_warning(fw, caplog):
+    """Подтверждение пробы ставит принятой ту же таблицу: проба кончается итогом,
+    а не обрывом, — «прервана» в журнал (и в терминал `firewall confirm`) не идёт.
+    Вне подтверждения та же постановка по-прежнему предупреждает."""
+    fw.put = HostPut(True, True)
+    with caplog.at_level(logging.WARNING):
+        with nftguard.accepting_trial():
+            assert nftguard.apply(_spec()) is True
+    assert "проверка входа прервана" not in caplog.text, caplog.text
+    with caplog.at_level(logging.WARNING):
+        nftguard.apply(_spec())
+    assert "проверка входа прервана" in caplog.text, "флаг подтверждения пережил свой блок"
+
+
+class _StateDb:
+    """Состояние базы для записи пробы: ключ → строка."""
+
+    def __init__(self):
+        self.state: dict = {}
+
+    def get_state(self, key):
+        return self.state.get(key)
+
+    def set_state(self, key, value):
+        self.state[key] = value
+
+
+def _trial_world(monkeypatch, fw):
+    """Идущая проба поверх настоящего `nftguard.apply`: настройки — в памяти."""
+    from awgbot.common import settings
+    store = {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
+    monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))
+    monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v) or [k])
+    monkeypatch.setattr(nftguard, "enabled", lambda: bool(store["app.firewall.enabled"]))
+    monkeypatch.setattr(nftguard, "build_spec", lambda *a, **kw: _spec())
+    monkeypatch.setattr(nftguard, "try_left", lambda: 120)
+    monkeypatch.setattr(nftguard, "try_end", lambda: False)
+    fw.put = HostPut(True, True)                           # принятая сменилась — проба снята этой постановкой
+    return store
+
+
+def test_confirm_of_a_running_trial_is_quiet_about_the_trial_end(fw, monkeypatch, caplog):
+    from awgbot.domain import fwtrial
+    db = _StateDb()
+    _trial_world(monkeypatch, fw)
+    monkeypatch.setattr(nftguard, "try_apply", lambda spec, seconds: None)
+    fwtrial.start(db, ["203.0.113.7/32"], 180, ["10.8.1.2"])
+    with caplog.at_level(logging.WARNING):
+        outcome, _rec = fwtrial.confirm(db, ["10.8.1.2"])
+    assert outcome == fwtrial.CONFIRMED
+    assert "проверка входа прервана" not in caplog.text, caplog.text
+
+
+def test_a_table_change_by_someone_else_during_a_trial_still_warns(fw, monkeypatch, caplog):
+    """Принятую таблицу сменило другое действие (сверка, порт линка слота) — это обрыв пробы."""
+    _trial_world(monkeypatch, fw)
+    monkeypatch.setattr(nftguard, "enabled", lambda: True)
+    with caplog.at_level(logging.WARNING):
+        assert nftguard.reconcile(["10.8.1.2"]) == "applied"
+    assert "проверка входа прервана" in caplog.text
+
+
 def test_reconcile_names_the_outcome(fw, monkeypatch):
     monkeypatch.setattr(nftguard, "build_spec", lambda admin, extra=(), links=(), **kw: _spec(
         filter=nftguard.enabled() if kw.get("filter") is None else kw["filter"]))

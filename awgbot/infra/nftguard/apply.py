@@ -10,8 +10,10 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Callable, Optional, TypeVar
+from typing import Callable, Iterator, Optional, TypeVar
 
 from awgbot.common import config
 from awgbot.core.fw.model import TRY_MAX, TRY_MIN
@@ -68,13 +70,30 @@ def read_file() -> str:
 
 # ── принятая таблица ─────────────────────────────────────────────────────────
 
+# Постановка внутри `accepting_trial()` — подтверждение пробы: принятой становится
+# пробуемая таблица, и конец пробы здесь — итог, а не обрыв. Флаг — контекстом, а не
+# аргументом `apply`: такой вызывающий один, остальные о нём знать не должны.
+_ACCEPTING: ContextVar[bool] = ContextVar("nftguard_accepting_trial", default=False)
+
+
+@contextmanager
+def accepting_trial() -> Iterator[None]:
+    """Постановки внутри — подтверждение идущей пробы: снятая ими проба — не
+    «прервана», предупреждения о ней нет."""
+    token = _ACCEPTING.set(True)
+    try:
+        yield
+    finally:
+        _ACCEPTING.reset(token)
+
+
 def apply(spec: pkg.GuardSpec) -> bool:
     """Таблица — принятая: в ядро и в файл загрузки. True — она изменилась
     (та же — core хост не трогает). Шла проба — такая постановка её снимает."""
     if config.GUEST:
         raise pkg.GuardError(GUEST_REFUSED)
     put = _core("таблица файервола", lambda: coreclient.fw().host_put(pkg.to_host(spec)))
-    if put.try_ended:
+    if put.try_ended and not _ACCEPTING.get():
         log.warning("файервол: проверка входа прервана — принятая таблица сменилась")
     return bool(put.changed)
 

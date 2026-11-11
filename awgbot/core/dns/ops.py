@@ -108,7 +108,8 @@ class Dns:
         with self._lock.idle() as free:              # занят командой — она и ставит таблицу
             if not free or not self._host.exists(UNIT) or self.intercept_present():
                 return
-            log.warning("таблицы перехвата DNS в ядре нет — ставлю")
+            # штатно на каждой загрузке (таблица в ядре не живёт между ними) — не предупреждение
+            log.info("таблицы перехвата DNS в ядре нет — ставлю")
             self._generate()
 
     # ── хост ─────────────────────────────────────────────────────────────────

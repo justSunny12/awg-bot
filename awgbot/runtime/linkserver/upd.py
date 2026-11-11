@@ -78,10 +78,14 @@ async def fleet_run_tick(services) -> None:
 async def fleet_job(services) -> None:
     """Такт набора по расписанию (своё задание, без условия маршрутизации:
     ход сервера без шлюзов тоже ждёт факта по такту). Без хода и без дел у
-    шлюзов — выход на первой проверке: вне хода всё решают hello и ответы."""
+    шлюзов — выход на первых проверках (метка отката и ход читаются с диска и
+    из базы, без сети): вне хода всё решают hello и ответы."""
     if not _fleet(services):
         return
     try:
+        # уведомление об откате сторожем, не дошедшее на старте (Telegram молчал), — сейчас
+        if await asyncio.to_thread(getattr(services, "fleet_rolled_pending", lambda: False)):
+            await _rolled(services)
         if not await asyncio.to_thread(services.fleet_needs_tick):
             return
     except Exception as e:                                # noqa: BLE001
@@ -117,10 +121,16 @@ async def on_start(services) -> None:
     продолжаются с записанного."""
     if not _fleet(services):
         return
+    await _rolled(services)
+    await fleet_run_tick(services)
+
+
+async def _rolled(services) -> None:
+    """Откат сервера сторожем: разбор хода (один раз) и уведомление — до доставки
+    метка остаётся, и не доставленное повторяет такт набора."""
     async with _LOCK:
         try:
             out = await asyncio.to_thread(services.fleet_on_start)
             await _run(services, out)
         except Exception as e:                            # noqa: BLE001
             log.warning("набор: старт: %s", e)
-    await fleet_run_tick(services)

@@ -38,7 +38,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 FUNCS = ("locate_tgz", "compat_floor", "update_from", "tree_version", "version_lt",
          "update_stdin_tty", "release_verify_run", "release_describe", "release_key_note",
-         "update_signature_gate", "cmd_update")
+         "update_signature_gate", "journal_line", "cmd_update")
 VERSION = "5.0.1"
 NO_KEYS = "LOG подпись выпуска не проверяется: в установленной поставке нет ключей"
 
@@ -78,6 +78,12 @@ class Stage:
         self.sha = _release(self.tgz)
         self.sig = tmp_path / "awg-bot.tgz.sig"
         self.calls = tmp_path / "calls"
+        # системный журнал — подставной: строка о снятой подписи уходит сюда, а не в журнал машины теста
+        self.logbin = tmp_path / "logbin"
+        self.logbin.mkdir()
+        self.journal = tmp_path / "journal"
+        (self.logbin / "logger").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{self.journal}"\n', encoding="utf-8")
+        (self.logbin / "logger").chmod(0o755)
 
     def write_keys(self, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
@@ -114,7 +120,7 @@ class Stage:
             *(_extract_func(script, f) for f in FUNCS),
             f"cmd_update {quoted}",
         ])
-        full = {**tmp_env(self.tmp), **(env or {})}
+        full = {**tmp_env(self.tmp, path=f"{self.logbin}:/usr/bin:/bin"), **(env or {})}
         if typed is None:
             return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=120,
                                   env=full, stdin=subprocess.DEVNULL)
@@ -280,6 +286,42 @@ def test_unsigned_with_the_version_typed_right_goes_on_and_leaves_a_journal_line
     assert f"LOG update: без подписи, root, {VERSION} {st.sha}" in r.stdout.splitlines(), r.stdout + r.stderr
     assert f"версия: {VERSION}" in r.stderr and f"sha256: {st.sha}" in r.stderr, r.stderr
     assert "WARN у архива нет подписи выпуска" in r.stderr
+
+
+def test_the_unsigned_journal_line_goes_to_the_system_journal(tmp_path):
+    """Строку о снятой подписи вывод из терминала в журнал не донёс бы: она уходит
+    и в системный журнал (`logger -t awg-bot`) — дословно той же."""
+    st = Stage(tmp_path)
+    r = st.run("--unsigned", typed=VERSION)
+    st.went_on(r)
+    assert st.journal.read_text(encoding="utf-8").splitlines() == [
+        f"-t awg-bot update: без подписи, root, {VERSION} {st.sha}"], "строки о снятой подписи нет в журнале"
+
+
+@pytest.mark.parametrize("args, typed", [((), None), (("--unsigned",), None), (("--unsigned",), "5.0.2")],
+                         ids=["no-signature", "no-terminal", "wrong-version"])
+def test_a_refused_unsigned_update_writes_nothing_to_the_journal(tmp_path, args, typed):
+    st = Stage(tmp_path)
+    r = st.run(*args, typed=typed)
+    st.untouched(r)
+    assert not st.journal.exists(), "в журнале строка о подписи, которую не снимали"
+
+
+@pytest.mark.parametrize("logger", [None, "#!/bin/sh\nexit 1\n"], ids=["absent", "failing"])
+def test_without_a_working_logger_the_line_stays_on_the_screen_only(tmp_path, logger):
+    """Нет `logger` (минимальный образ) или он отказал — строка остаётся на экране,
+    обновление не отказывает."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    if logger is not None:
+        (bin_dir / "logger").write_text(logger, encoding="utf-8")
+        (bin_dir / "logger").chmod(0o755)
+    prog = "\n".join(["set -euo pipefail", 'log() { echo "LOG $*"; }', _extract_func(flat(), "journal_line"),
+                      'journal_line "update: без подписи, root, 5.0.1 DUMMY"', 'echo "дальше"'])
+    r = subprocess.run(["/bin/bash", "-c", prog], capture_output=True, text=True, timeout=30,
+                       env={"PATH": str(bin_dir)}, stdin=subprocess.DEVNULL)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.splitlines() == ["LOG update: без подписи, root, 5.0.1 DUMMY", "дальше"], r.stdout + r.stderr
 
 
 @pytest.mark.parametrize("typed", ["5.0.2", "", "y", "v" + VERSION], ids=["other", "enter", "yes", "with-v"])

@@ -1042,6 +1042,7 @@ def _prev_code(tmp_path: Path, script: str, *, with_core: bool) -> list[str]:
     log = tmp_path / "calls"
     prog = "\n".join(["set -euo pipefail", f'INSTALL_DIR="{inst}"', core_globals(tmp_path),
                       'warn() { echo "WARN $*" >&2; }', "sbin_copies() { :; }",
+                      "prev_units_restore() { :; }",      # юниты рядом с кодом — test_update_units_back.py
                       f'core_state_to_legacy() {{ echo "legacy $(cat "$INSTALL_DIR/awg-bot.sh")" >> "{log}"; }}',
                       _func(script, "restore_prev_code"), f'restore_prev_code "{prev}"'])
     r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,

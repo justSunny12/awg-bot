@@ -139,7 +139,7 @@ update_signature_gate() {  # update_signature_gate TGZ UNSIGNED(0|1) — при�
         if [[ "$AWG_BOT_SIGNED" =~ ^(main|spare)$ && "${AWG_BOT_VERIFIED_SHA256:-}" == "$SIG_SHA" ]]; then
             release_key_note "$AWG_BOT_SIGNED"
             log "подпись выпуска v$SIG_VER проверена службой хоста: ключ $SIG_KEY"
-            # файл подписи рядом с архивом — тот, что она проверяла; набор шлюза сверит его ещё раз
+            # файл подписи рядом с архивом кладёт она же — тот, что проверяла; набор шлюза сверит его ещё раз
             if [[ -f "$tgz.sig" ]]; then SIG_KEPT=1; fi
             return 0
         fi
@@ -173,7 +173,14 @@ update_signature_gate() {  # update_signature_gate TGZ UNSIGNED(0|1) — при�
     local typed=""
     read -r -p "Поставить без подписи? Набери номер версии архива: " typed || typed=""
     [[ "$typed" == "$SIG_VER" ]] || die "номер версии не совпал — обновление отменено: код НЕ подменён, сервис не трогали"
-    log "update: без подписи, root, $SIG_VER $SIG_SHA"
+    journal_line "update: без подписи, root, $SIG_VER $SIG_SHA"
+}
+journal_line() {  # journal_line ТЕКСТ — строка на экран и в системный журнал (тег awg-bot); нет logger — только экран
+    # вывод установщика из терминала в журнал сам не попадает, а строка о
+    # снятой подписи должна остаться и после того, как терминал закрыли
+    log "$1"
+    if command -v logger >/dev/null 2>&1; then logger -t awg-bot "$1" 2>/dev/null || true; fi
+    return 0
 }
 
 cmd_update() {
@@ -537,15 +544,18 @@ UPLINK_TXN_PY
     return 0
 }
 
-restore_prev_code() {  # restore_prev_code DIR — прежний код из DIR на место нового (окружение не трогает); 1 — неполон
+restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний код из DIR на место нового (окружение не трогает); 1 — неполон
     # Единая точка всех откатов кода (ловушка второй половины, сторож, откат
-    # набора, несостоявшийся переход на выпуск копии)
+    # набора, несостоявшийся переход на выпуск копии). Юниты приложения,
+    # сохранённые рядом с прежним кодом (prev_units_save), возвращаются вместе с
+    # ним; nounits — их вернёт снимок данных, второй раз не нужно.
     local prev="$1" _rc=0 _kernel=0
     # текущий код удаляется только под полный прежний: иначе хост остался бы без кода
     if [[ ! -f "$prev/awg-bot.sh" || ! -f "$prev/awgbot/__main__.py" ]]; then
         warn "прежний код в $prev неполон — текущий оставлен на месте"
         return 1
     fi
+    prev_units_restore "$prev" "${2:-}"
     # Ядро AmneziaWG и утилиты awg собраны по поставке новой версии до подмены
     # кода, и откат их не трогает — об этом строкой, а не молча
     if [[ -f "$prev/install/awg.lock" && -f "$INSTALL_DIR/install/awg.lock" ]] \
@@ -620,7 +630,9 @@ post_update_rescue() {  # ловушка второй половины обно�
     venv_rollback
     if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then
         warn "обновление прервалось (код $rc) — возвращаю прежнюю версию и поднимаю сервис"
-        restore_prev_code "$AWG_UPDATE_PREV" && back=1
+        local units=""                     # снимок этого прогона вернёт юниты сам (ниже)
+        if [[ "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then units="nounits"; fi
+        restore_prev_code "$AWG_UPDATE_PREV" "$units" && back=1
     else
         warn "обновление прервалось (код $rc) — поднимаю сервис на прежнем состоянии"
     fi
@@ -789,7 +801,9 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         systemctl stop "$SERVICE" 2>/dev/null || true
         core_stop
     fi
-    if ! restore_prev_code "$AWG_UPDATE_PREV"; then
+    local units=""                         # со снимком юниты вернёт он (prev_data_restore ниже)
+    if [[ "$with_data" -eq 1 ]]; then units="nounits"; fi
+    if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
         rm -f "$UPDATE_GUARD"
         [[ "$how" == "nostart" ]] || systemctl start "$SERVICE" 2>/dev/null || true
         core_back "$core_was"
@@ -997,7 +1011,9 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
         return 1
     fi
     warn "откат набора — возвращаю v${prev:-?}"
-    if ! restore_prev_code "$src"; then
+    local units=""                         # со снимком юниты вернёт он (prev_data_restore ниже)
+    if [[ "$data" -eq 1 ]]; then units="nounits"; fi
+    if ! restore_prev_code "$src" "$units"; then
         systemctl start "$SERVICE" 2>/dev/null || true
         return 1
     fi
@@ -1049,6 +1065,10 @@ cmd_post_update() {
     # (юниты, досев настроек, запуск с переписью базы) прежняя версия сама
     # назад не прочтёт — поэтому отказ снимка (нет места, копирование) отменяет
     # обновление здесь. Прежний снимок следующее обновление снимает.
+    # Юниты прежней версии — рядом с её кодом при любом обновлении, до
+    # install_unit: откат кода без снимка данных (сторож, откат набора, эта
+    # ловушка) иначе оставил бы юниты новой версии над прежним кодом.
+    prev_units_save "${AWG_UPDATE_PREV:-}"
     prev_data_begin "$wipe"
     update_env_steps
 
@@ -1107,8 +1127,19 @@ cmd_post_update() {
     # сохранить пару — не повод откатывать состоявшееся обновление
     release_keep || true
     ok "Обновление завершено."
-    # временный каталог с архивом от установщика — только из /tmp, чужое не трогаем
-    case "${AWG_UPDATE_CLEANUP:-}" in /tmp/*) rm -rf "$AWG_UPDATE_CLEANUP" ;; esac
+    # временный каталог с архивом от установщика — только из /tmp, чужое не трогаем;
+    # архив файлом (самообновление из чата) — вместе с принятой подписью рядом
+    case "${AWG_UPDATE_CLEANUP:-}" in
+        /tmp/*) if [[ -f "$AWG_UPDATE_CLEANUP" ]]; then rm -f "$AWG_UPDATE_CLEANUP.sig"; fi
+                rm -rf "$AWG_UPDATE_CLEANUP" ;;
+    esac
+    # Отметку работающего установщика ставил этот процесс (замок взят первой
+    # половиной, exec сохранил pid): без сторожа её уже сняло update_done, под
+    # сторожем — снять здесь, установщик кончил работу. Повторно выданный pid
+    # иначе выглядел бы для бота идущей установкой до фиксации.
+    if [[ "$(head -n1 "$DATA_DIR/update-running" 2>/dev/null || true)" == "$$" ]]; then
+        rm -f "$DATA_DIR/update-running"
+    fi
     # Шлюз, подключаемый командой поверх стоящего агента другой версии
     # (установщик --join): подключение — теперь, новым кодом
     if [[ -n "${AWG_UPDATE_THEN_JOIN:-}" ]]; then

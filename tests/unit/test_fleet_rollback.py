@@ -161,6 +161,8 @@ def test_the_server_guard_rolling_the_server_back_ends_the_run(fleet):
     assert out.notes and out.notes[0].silent
     assert out.notes[0].text == ("⚠️ Обновление до v3.5.0 отменено: обновлённый сервер AWG не вышел на связь за "
                                  "10 минут — вернул v3.4.0. Журнал: <code>journalctl -u awg-bot -o short-iso</code>")
+    assert (fleet.tmp / "update-rolled-back").exists(), "метка снята до доставки уведомления"
+    out.notes[0].on_sent()                                 # доставлено — теперь метки нет
     assert not (fleet.tmp / "update-rolled-back").exists()
 
 

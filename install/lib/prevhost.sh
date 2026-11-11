@@ -81,6 +81,67 @@ prev_data_awg_dir() {  # каталог конфигов AWG этой устан
     printf '%s' "$d"
 }
 
+# ── юниты приложения рядом с прежним кодом ───────────────────────────────────
+# Снимок данных бывает только при переходе через версию совместимости, а юниты
+# приложения (prev_data_units) новая версия переписывает при любом обновлении.
+# Поэтому вторая половина каждого обновления кладёт их копию в каталог прежнего
+# кода ($PREV_UNITS): копия едет вместе с ним (.prev-code → .hold-code → code/
+# снимка), и откат кода без снимка возвращает её. Юнита, которого в копии нет,
+# у прежней версии не было: с автозагрузки и прочь, как при возврате снимка.
+# Каталога нет (код отодвигал скрипт без этого правила) — юниты не трогаются.
+PREV_UNITS=".prev-units"
+UNITS_CHANGED=0
+
+prev_units_put() {  # prev_units_put КАТАЛОГ — юниты приложения из КАТАЛОГА на место (которого там нет — с автозагрузки и прочь); UNITS_CHANGED=1 — что-то сменилось; 1 — легло не всё
+    local u name rc=0
+    UNITS_CHANGED=0
+    for u in $(prev_data_units); do
+        name="$(basename "$u")"
+        if [[ -f "$1/$name" ]]; then
+            if ! cmp -s "$1/$name" "$u"; then UNITS_CHANGED=1; fi
+            cp -a "$1/$name" "$u" || rc=1
+        elif [[ -f "$u" ]]; then
+            # у прежней версии такого юнита не было: с автозагрузки и прочь —
+            # иначе он поднимался бы при загрузке над кодом, который его не знает
+            UNITS_CHANGED=1
+            systemctl disable "$name" 2>/dev/null || true
+            rm -f "$u"
+        fi
+    done
+    return "$rc"
+}
+
+prev_units_save() {  # prev_units_save КАТАЛОГ_КОДА — копия юнитов приложения в каталог прежнего кода; не легла — откат юнитов не тронет
+    local code="$1" stage
+    [[ -n "$code" && -d "$code" ]] || return 0
+    stage="$code/$PREV_UNITS.part"
+    rm -rf "$stage" "${code:?}/$PREV_UNITS"
+    # частичная копия хуже никакой: юнит, не успевший лечь, откат счёл бы лишним
+    # и снял с автозагрузки — поэтому копия ложится целиком переименованием
+    if ( umask 077
+         mkdir -p "$stage" || exit 1
+         for u in $(prev_data_units); do
+             if [[ -f "$u" ]]; then cp -a "$u" "$stage/" || exit 1; fi
+         done ) && mv "$stage" "$code/$PREV_UNITS"; then
+        return 0
+    fi
+    rm -rf "$stage" "${code:?}/$PREV_UNITS"
+    warn "юниты прежней версии не сохранены рядом с её кодом — откат без снимка данных их не вернёт"
+    return 0
+}
+
+prev_units_restore() {  # prev_units_restore КАТАЛОГ_КОДА [nounits] — юниты из копии рядом с прежним кодом; копия — прочь в любом случае
+    local dir="$1/$PREV_UNITS"
+    [[ -d "$dir" ]] || return 0
+    if [[ "${2:-}" != "nounits" ]]; then
+        prev_units_put "$dir" || warn "юниты прежней версии вернулись не все — проверь $(dirname "$UNIT_PATH")"
+        if [[ "$UNITS_CHANGED" -eq 1 ]]; then systemctl daemon-reload 2>/dev/null || true; fi
+    fi
+    # копия — не код: в каталог установки вместе с кодом она не переезжает
+    rm -rf "$dir"
+    return 0
+}
+
 # ── юниты интерфейсов ────────────────────────────────────────────────────────
 iface_conf_names() {  # iface_conf_names КАТАЛОГ… — имена интерфейсов по файлам *.conf, по строке
     local d f n

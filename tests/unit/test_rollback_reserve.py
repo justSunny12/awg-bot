@@ -167,7 +167,8 @@ def test_force_on_a_free_server_changes_nothing_about_the_rollback(tmp_path):
 @pytest.mark.parametrize("args", [("--yes",), ("--force", "--forget"), ("--force", "--force"), ("--forget", "--force")])
 def test_rollback_takes_no_other_flags(tmp_path, args):
     p = _Paired(tmp_path)
-    r = p.run(*args, typed="rollback\nforce rollback", kind="guest", why=GUEST)
+    typed = "forget" if args[0] == "--forget" else "rollback\nforce rollback"   # --forget спрашивает своё слово
+    r = p.run(*args, typed=typed, kind="guest", why=GUEST)
     if args[0] == "--forget":                                  # прежнее поведение: --forget лишних слов не смотрит
         assert r.returncode == 0 and not p.host.snap.exists()
         return
