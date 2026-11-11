@@ -233,8 +233,8 @@ class GatewayUpdMixin:
                 cmd["state"] = "checking"
                 self._upd_save(cmd)
                 return "next"
-            from awgbot.domain.notices.fleet import AGENT_SILENT
-            self._upd_state("rolled_back", error=AGENT_SILENT if rolled else "обновление не применилось")
+            from awgbot.domain.notices.fleet import agent_silent
+            self._upd_state("rolled_back", error=agent_silent() if rolled else "обновление не применилось")
             return "rolled_back"
         if state == "reverting":
             to = updates.parse_version(str(cmd.get("revert_to") or ""))

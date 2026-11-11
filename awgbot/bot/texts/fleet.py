@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from awgbot.bot import ui
 from awgbot.domain.notices.backup import chat_ref, gw_ref
-from awgbot.domain.notices.fleet import JOURNAL, SERVER_SILENT
+from awgbot.domain.notices.fleet import JOURNAL, server_silent
 
 from .fmt import _e
 from .updates import _seen_date, _ver, changelog_details, update_skipped_lines
@@ -261,7 +261,7 @@ def _server_line(run: dict, server: str, plan: dict) -> str:
         if "main" in (run.get("revert_failed") or []):
             return f"⚠️ Сервер AWG — не вернулся на {prev}: {_e(run.get('reason_main') or 'откат не прошёл')}"
         if run.get("failed_on") == "main":
-            return f"⚠️ Сервер AWG — обновление не удалось, вернул {prev}: {_e(run.get('reason') or SERVER_SILENT)}"
+            return f"⚠️ Сервер AWG — обновление не удалось, вернул {prev}: {_e(run.get('reason') or server_silent())}"
         return f"↩️ Сервер AWG — вернул {prev}"
     if state == "running" and not did and plan.get("server_want"):
         if plan.get("wait"):

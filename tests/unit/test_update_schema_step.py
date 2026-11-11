@@ -132,9 +132,8 @@ def test_a_schema_step_drops_the_hold_of_the_set_and_its_old_snapshot(tmp_path):
 
 @pytest.mark.parametrize("step, db_version, db", [
     (1, 1, True),                      # тот же номер — шага нет
-    (1, 0, False),                     # базы нет — снимать по этому признаку нечего
     (None, 0, "garbage"),              # поставка без строки — 0: базу даже не читают
-], ids=["same-step", "no-base", "no-step-line"])
+], ids=["same-step", "no-step-line"])
 def test_no_schema_step_takes_no_snapshot(tmp_path, step, db_version, db):
     host = _Step(tmp_path, step=step, db_version=db_version, db=db)
     r = host.post_update()

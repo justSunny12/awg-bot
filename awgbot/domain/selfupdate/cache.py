@@ -98,6 +98,38 @@ class SelfUpdateCacheMixin:
                           "prerelease": bool(r.prerelease)} for r in newer],
         }, ensure_ascii=False))
 
+    # ── отметка последнего похода на GitHub: стартовая проверка не чаще расписания ──
+    # Бот без Telegram перезапускается каждые ~10 с, и стартовая проверка на
+    # каждом старте шла бы на GitHub — строго периодический запрос. Отметка —
+    # время похода (удачного или нет) и версия установки: после обновления
+    # стартовая проверка идёт сразу (следующая ступень видна, не дожидаясь утра).
+    _CHECKED_KEY = "update_checked_at"
+    _CHECK_INTERVAL_S = {"day": 86400, "week": 7 * 86400, "month": 28 * 86400}
+
+    def update_check_note(self) -> None:
+        """Проверка идёт в сеть — отметить время и версию (до запроса: оборванный
+        остановкой поход тоже в счёт)."""
+        import time
+        self.db.set_state(self._CHECKED_KEY, json.dumps(
+            {"version": config.INSTALLED_VERSION, "at": int(time.time())}))
+
+    def update_check_recent(self) -> bool:
+        """Прошлая проверка этой версии была меньше обычного интервала назад
+        (updates.poll_schedule: сутки, неделя, месяц — по 28 дней): стартовой
+        проверке в сеть не идти. Отметки нет, она другой версии, не разобрана
+        или из будущего (часы отступили) — идти."""
+        import time
+        from awgbot.common import settings
+        data = self.db.get_state_json(self._CHECKED_KEY, {})
+        if not isinstance(data, dict) or data.get("version") != config.INSTALLED_VERSION:
+            return False
+        at = data.get("at")
+        if not isinstance(at, int) or isinstance(at, bool):
+            return False
+        sch = str(settings.get("updates.poll_schedule", "day")).lower()
+        interval = self._CHECK_INTERVAL_S.get("month" if sch == "never" else sch, self._CHECK_INTERVAL_S["day"])
+        return 0 <= int(time.time()) - at < interval
+
     def _update_cached_releases(self, strict: bool = True):
         """Сохранённый список (Release по возрастанию) или None: проверки не
         было или (strict) она была на другой установленной версии. Набору

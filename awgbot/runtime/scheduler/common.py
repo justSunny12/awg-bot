@@ -166,20 +166,43 @@ def add_update_check(scheduler, services, bot, *, run_date, tag: str) -> None:
     с джиттером) и разово на старте (сразу после апдейта увидим следующую
     ступень, не дожидаясь утра); смена расписания из чата или руками в conf —
     перевешивание без рестарта. update_to_notify сам учитывает mute и «ровно
-    один раз на версию». tag — префикс записи журнала."""
+    один раз на версию». tag — префикс записи журнала.
+
+    Стартовая проверка в сеть не идёт, пока с прошлой проверки этой же версии не
+    прошёл обычный интервал расписания (services.update_check_recent): бот без
+    Telegram перезапускается каждые ~10 с, и запрос к GitHub на каждом старте
+    был бы строго периодическим. Отмена задания остановкой бота — не ошибка:
+    без трассировки в журнале."""
+    async def check() -> None:
+        await asyncio.to_thread(services.update_check_note)
+        found = await asyncio.to_thread(services.update_scan)   # шапка: «⬆️ Доступна vX»
+        nxt = await asyncio.to_thread(services.update_to_notify, found)
+        if nxt is not None:
+            await pkg.notify_update_available(bot, services, nxt)
+
     async def job_update_check():
         try:
-            found = await asyncio.to_thread(services.update_scan)   # шапка: «⬆️ Доступна vX»
-            nxt = await asyncio.to_thread(services.update_to_notify, found)
-            if nxt is not None:
-                await pkg.notify_update_available(bot, services, nxt)
+            await check()
+        except asyncio.CancelledError:
+            log.info("%s: прервана остановкой бота", tag)
+        except Exception as e:                        # noqa: BLE001
+            log.warning("%s: %s", tag, e)
+
+    async def job_update_check_startup():
+        try:
+            if await asyncio.to_thread(services.update_check_recent):
+                log.info("%s: на старте без запроса — прошлая проверка была недавно, следующая — по расписанию", tag)
+                return
+            await check()
+        except asyncio.CancelledError:
+            log.info("%s: прервана остановкой бота", tag)
         except Exception as e:                        # noqa: BLE001
             log.warning("%s: %s", tag, e)
 
     scheduler.add_job(job_update_check, pkg.update_check_trigger(),
                       id="update_check", max_instances=1, coalesce=True,
                       misfire_grace_time=config.MISFIRE_GRACE_CRON_SECONDS)
-    scheduler.add_job(job_update_check, "date", run_date=run_date, id="update_check_startup",
+    scheduler.add_job(job_update_check_startup, "date", run_date=run_date, id="update_check_startup",
                       max_instances=1, misfire_grace_time=config.MISFIRE_GRACE_CRON_SECONDS)
     hook = pkg.update_check_hook(scheduler)
     for key in ("updates.poll_schedule", "updates.poll_hour", "updates.poll_minute"):

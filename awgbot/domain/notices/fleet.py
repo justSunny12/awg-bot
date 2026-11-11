@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from awgbot.util.textfmt import _e
+from awgbot.util.textfmt.base import plural_ru
 
 from .backup import chat_ref, gw_ref
 from .updates import _ver
@@ -51,18 +52,35 @@ def gw_catchup_failed(name: str, label: str, tag: str, reason: str, tries: int, 
             f"до {_e(_ver(tag))}: {_e(reason)} — повторю через {when}")
 
 
-def server_rolled_back(tag: str, prev: str) -> str:
+def _guard_window(minutes: int | None) -> str:
+    """«за N минут» окна сторожа: названное вызывающим или из настроек
+    (updates.guard_minutes — то же значение, по которому решал сторож)."""
+    if minutes is None:
+        from awgbot.domain.selfupdate.marks import guard_minutes
+        minutes = guard_minutes()
+    return f"{int(minutes)} {plural_ru(int(minutes), 'минуту', 'минуты', 'минут')}"
+
+
+def server_rolled_back(tag: str, prev: str, minutes: int | None = None) -> str:
     """Сторож вернул прежнюю версию сервера AWG."""
     return (f"⚠️ Обновление до {_e(_ver(tag))} отменено: обновлённый сервер AWG не вышел на связь за "
-            f"10 минут — вернул {_e(_ver(prev))}. Журнал: {JOURNAL}")
+            f"{_guard_window(minutes)} — вернул {_e(_ver(prev))}. Журнал: {JOURNAL}")
 
 
-SERVER_SILENT = "обновлённый сервер AWG не вышел на связь за 10 минут"
+def server_silent(minutes: int | None = None) -> str:
+    """Причина отката набора: сторож вернул прежнюю версию сервера AWG."""
+    return f"обновлённый сервер AWG не вышел на связь за {_guard_window(minutes)}"
+
+
+def agent_silent(minutes: int | None = None) -> str:
+    """Причина отказа агента: сторож шлюза вернул прежнюю версию (окно — настройка шлюза)."""
+    return f"обновлённый агент не вышел на связь за {_guard_window(minutes)}"
+
+
 SERVER_STEP_NOT_APPLIED = "обновление сервера AWG не применилось — работает прежняя версия"
 SERVER_STEP_LATE = "обновление сервера AWG не закончилось за 20 минут"
 SERVER_NOT_BACK = "прежняя версия сервера AWG не вернулась"
 GW_NO_ANSWER = "шлюз на связи, но не ответил за 30 минут"
-AGENT_SILENT = "обновлённый агент не вышел на связь за 10 минут"
 
 
 # ── агент шлюза ──────────────────────────────────────────────────────────────

@@ -73,6 +73,27 @@ def guard_armed(data_dir: Optional[str] = None) -> bool:
     return os.path.exists(data_path(UPDATE_GUARD_FILE, data_dir))
 
 
+GUARD_MINUTES_KEY = "updates.guard_minutes"
+GUARD_MINUTES_DEFAULT = 10
+GUARD_MINUTES_RANGE = (2, 60)
+_DIGITS = re.compile(r"\d{1,3}")
+
+
+def guard_minutes() -> int:
+    """Окно сторожа обновления, минут — то же правило, что у awg-bot.sh
+    (update_guard_window): целое 2…60, иначе умолчание. Взводит и решает
+    сторожа скрипт — он и пишет строку о негодном значении; здесь окно нужно
+    текстам о сроке и ожиданию агентом снятия сторожа."""
+    from awgbot.common import settings
+    v = settings.get(GUARD_MINUTES_KEY)
+    if isinstance(v, str) and _DIGITS.fullmatch(v.strip()):
+        v = int(v.strip())
+    lo, hi = GUARD_MINUTES_RANGE
+    if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+        return v
+    return GUARD_MINUTES_DEFAULT
+
+
 def rolled_mark(data_dir: Optional[str] = None) -> dict:
     """Метка отката сторожем — прочитать, не убирая; нет или не читается — пусто."""
     from awgbot.util import jsonfile

@@ -20,8 +20,13 @@ botapi.py — макет Bot API Telegram для стенда: нескольк�
   `ok: true, result: true`.
 - Служебное (не Bot API): `POST /inject/<token>` — положить обновление боту
   (тело — объект обновления без `update_id`); `GET /journal/<token>` — журнал.
+- `--poll-max СЕК` (не Bot API): пустой ответ на `getUpdates` — не позже чем
+  через столько секунд, какой бы срок ни назвал бот; обновления отдаются сразу,
+  как и без него. Бот ставит отметку жизни после первого ответа на опрос, а
+  честный длинный опрос держит его десятки секунд — стенду обновления это
+  лишнее ожидание. Без параметра срок опроса — тот, что назвал бот.
 
-Запуск: `python -m tests.lab.botapi --listen 127.0.0.1:8081 --journal /tmp/botapi.jsonl`.
+Запуск: `python -m tests.lab.botapi --listen 127.0.0.1:8081 --journal /tmp/botapi.jsonl [--poll-max 2]`.
 """
 from __future__ import annotations
 
@@ -41,9 +46,10 @@ CONFLICT = ("Conflict: can't use getUpdates method while webhook is active; "
 
 
 class Bot:
-    def __init__(self, token: str, journal: str) -> None:
+    def __init__(self, token: str, journal: str, *, poll_max: float | None = None) -> None:
         self.token = token
         self.journal = journal
+        self.poll_max = poll_max                 # предел длинного опроса (--poll-max); None — срок бота
         self.updates: list[dict] = []
         self.next_id = 1
         self.msg_id = 1
@@ -72,9 +78,13 @@ class Bot:
     def ack_below(self, offset: int) -> None:
         self.updates = [u for u in self.updates if u["update_id"] >= offset]
 
+    def poll_wait(self, timeout: float) -> float:
+        """Сколько держать пустой опрос: срок бота, но не дольше poll_max."""
+        return timeout if self.poll_max is None else min(timeout, self.poll_max)
+
     async def poll(self, offset: int, timeout: float, limit: int) -> list[dict]:
         self.ack_below(offset)
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + self.poll_wait(timeout)
         while not self.updates and time.monotonic() < deadline:
             self.wake.clear()
             try:
@@ -159,13 +169,14 @@ class Bot:
 
 
 class Api:
-    def __init__(self, journal: str) -> None:
+    def __init__(self, journal: str, *, poll_max: float | None = None) -> None:
         self.journal = journal
+        self.poll_max = poll_max
         self.bots: dict[str, Bot] = {}
 
     def bot(self, token: str) -> Bot:
         if token not in self.bots:
-            self.bots[token] = Bot(token, self.journal)
+            self.bots[token] = Bot(token, self.journal, poll_max=self.poll_max)
         return self.bots[token]
 
     async def handle(self, request: web.Request) -> web.Response:
@@ -239,8 +250,8 @@ class Api:
 API_KEY = web.AppKey("api", Api)
 
 
-def make_app(journal: str) -> web.Application:
-    api = Api(journal)
+def make_app(journal: str, *, poll_max: float | None = None) -> web.Application:
+    api = Api(journal, poll_max=poll_max)
     app = web.Application(client_max_size=64 * 1024 * 1024)
     app[API_KEY] = api                                        # состояние ботов — для тестов макета
     app.router.add_route("*", "/bot{token}/{method}", api.handle)
@@ -253,9 +264,13 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--listen", default="127.0.0.1:8081")
     p.add_argument("--journal", default="/tmp/botapi.jsonl")
+    p.add_argument("--poll-max", type=float, default=None, metavar="СЕК",
+                   help="пустой ответ на getUpdates не позже чем через столько секунд (по умолчанию — срок бота)")
     a = p.parse_args()
+    if a.poll_max is not None and a.poll_max < 0:
+        p.error("--poll-max: не меньше нуля")
     host, _, port = a.listen.rpartition(":")
-    web.run_app(make_app(a.journal), host=host or "127.0.0.1", port=int(port))
+    web.run_app(make_app(a.journal, poll_max=a.poll_max), host=host or "127.0.0.1", port=int(port))
 
 
 if __name__ == "__main__":

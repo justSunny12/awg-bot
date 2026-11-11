@@ -218,3 +218,59 @@ async def test_get_me_and_unknown_methods_answer_ok(api):
     assert me["result"]["id"] == 123456789 and me["result"]["is_bot"] is True
     _, body = await _call(api, "setMyCommands", commands=[])
     assert body == {"ok": True, "result": True}
+
+
+# ── предел длинного опроса (--poll-max) ──────────────────────────────────────
+# Стенд обновления ждёт отметку жизни бота после первого ответа на опрос: макет
+# с пределом отвечает пустым ответом раньше срока бота, обновления — сразу.
+
+@pytest.fixture()
+async def quick_api(tmp_path):
+    """Макет с пределом опроса: бот просит 50 с, макет держит не дольше 0,2 с."""
+    client = TestClient(TestServer(botapi.make_app(str(tmp_path / "journal.jsonl"), poll_max=0.2)))
+    await client.start_server()
+    yield client
+    await client.close()
+
+
+def test_without_the_limit_the_poll_is_held_as_long_as_the_bot_asked(tmp_path):
+    """Без предела срок пустого опроса — тот, что назвал бот (стенды пары)."""
+    bot = botapi.Api(str(tmp_path / "j.jsonl")).bot(TOKEN)
+    assert bot.poll_wait(50) == 50 and bot.poll_wait(0) == 0
+
+
+def test_the_limit_shortens_only_a_longer_poll(tmp_path):
+    bot = botapi.Api(str(tmp_path / "j.jsonl"), poll_max=2).bot(TOKEN)
+    assert bot.poll_wait(50) == 2 and bot.poll_wait(1) == 1 and bot.poll_wait(0) == 0
+
+
+async def test_with_the_limit_an_empty_poll_answers_early(quick_api):
+    status, body = await asyncio.wait_for(_call(quick_api, "getUpdates", offset=0, timeout=50), 10)
+    assert status == 200 and body == {"ok": True, "result": []}
+
+
+async def test_with_the_limit_an_update_still_comes_at_once(tmp_path):
+    client = TestClient(TestServer(botapi.make_app(str(tmp_path / "journal.jsonl"), poll_max=30)))
+    await client.start_server()
+    try:
+        poll = asyncio.create_task(_call(client, "getUpdates", offset=0, timeout=50))
+        bot = client.server.app[botapi.API_KEY].bot(TOKEN)
+        # опрос дошёл до ожидания: очередь пуста, событие сброшено, ответа нет
+        assert await _until(lambda: not bot.wake.is_set() and not poll.done())
+        ids = await _inject(client, 1)
+        _, body = await asyncio.wait_for(poll, 5)
+        assert [u["update_id"] for u in body["result"]] == ids
+    finally:
+        await client.close()
+
+
+def test_the_command_line_takes_the_limit(monkeypatch, tmp_path):
+    got: dict = {}
+    monkeypatch.setattr(botapi.web, "run_app", lambda app, **kw: got.update(app=app, **kw))
+    monkeypatch.setattr("sys.argv", ["botapi", "--listen", "127.0.0.1:18081", "--journal", str(tmp_path / "j"),
+                                     "--poll-max", "2"])
+    botapi.main()
+    assert got["app"][botapi.API_KEY].poll_max == 2.0 and got["port"] == 18081
+    monkeypatch.setattr("sys.argv", ["botapi", "--journal", str(tmp_path / "j")])
+    botapi.main()
+    assert got["app"][botapi.API_KEY].poll_max is None, "без параметра предела нет"

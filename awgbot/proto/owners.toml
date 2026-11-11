@@ -364,8 +364,8 @@ backup = { restore_wait = "current", backup_event_due = "current", backup_passph
 # gwupd_N снимается с устройством слота — уборка через модуль обновлений
 [state.st_updates]
 owner = "agent.updates"
-keys = ["update_available_tag", "update_installed_digest", "update_installed_digest_prev", "update_meta",
-        "update_notified_tag", "update_pending", "update_releases", "update_report_msgs", "restart_wait",
+keys = ["update_available_tag", "update_checked_at", "update_installed_digest", "update_installed_digest_prev",
+        "update_meta", "update_notified_tag", "update_pending", "update_releases", "update_report_msgs", "restart_wait",
         "updates_muted", "fleet_target", "fleet_release", "gwupd_N"]
 backup = { updates_muted = "current", fleet_target = "current", fleet_release = "current" }
 

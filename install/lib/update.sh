@@ -42,6 +42,23 @@
 # awg-bot-fw-rollback.timer), update отказывает до остановки сервиса: сначала
 # awg-bot firewall confirm или дождаться отката. С 5.0.0 проверку входа держит
 # core, таймера нет — проверка снимается при UPDATE_FROM ≥ 5.0.0.
+#
+# Окно сторожа — настройка (conf/updates.yaml в каталоге настроек установки):
+# guard_minutes — за сколько минут новая версия должна выйти на связь (2…60,
+# по умолчанию 10), guard_boot_minutes — не меньше стольких минут после
+# перезагрузки в окне (1…30 и не больше guard_minutes, по умолчанию 5). Читает
+# их одна функция (update_guard_window) там, где сторожа взводят или решают:
+# вторая половина обновления и __update_guard (таймер, проверка на старте);
+# значение не по форме, пустое или ключа нет — умолчание и одна строка
+# предупреждения. Тексты о сроке называют прочитанное значение.
+#
+# Откат сторожем из ExecStartPre на загрузке ждёт конца запуска обвязки
+# маршрутизации (awg-bot-routing.service, не дольше ROUTING_WAIT_S): её скрипт
+# новой версии ставит таблицу перехвата DNS, и перевод состояния к прежнему
+# виду, сделанный раньше, её не застал бы. Упорядочить юнит службы хоста после
+# обвязки (After=) нельзя: oneshot с Restart=on-failure держит своё задание
+# запуска, пока перезапускается, — отказ обвязки (нет юнита dnsmasq) держал бы
+# службу хоста и бота без предела.
 
 # ── update ───────────────────────────────────────────────────────────────────
 locate_tgz() {  # locate_tgz DEFAULT_NAME EXPLICIT → печатает путь или пусто
@@ -618,14 +635,15 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
     # Единая точка всех откатов кода (ловушка второй половины, сторож, откат
     # набора, несостоявшийся переход на выпуск копии). Юниты приложения,
     # сохранённые рядом с прежним кодом (prev_units_save), возвращаются вместе с
-    # ним; nounits — их вернёт снимок данных, второй раз не нужно.
+    # ним — последним шагом, когда прежний код и обвязка уже на месте: юнит бота
+    # прежней версии после daemon-reload может запуститься сразу; nounits — их
+    # вернёт снимок данных, второй раз не нужно.
     local prev="$1" _rc=0 _kernel=0
     # текущий код удаляется только под полный прежний: иначе хост остался бы без кода
     if [[ ! -f "$prev/awg-bot.sh" || ! -f "$prev/awgbot/__main__.py" ]]; then
         warn "прежний код в $prev неполон — текущий оставлен на месте"
         return 1
     fi
-    prev_units_restore "$prev" "${2:-}"
     # Ядро AmneziaWG и утилиты awg собраны по поставке новой версии до подмены
     # кода, и откат их не трогает — об этом строкой, а не молча
     if [[ -f "$prev/install/awg.lock" && -f "$INSTALL_DIR/install/awg.lock" ]] \
@@ -653,6 +671,8 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
         _rc=0; sbin_copy_sync "$_n" || _rc=$?
         [[ "$_rc" -eq 1 ]] && warn "не удалось вернуть прежнюю копию /usr/local/sbin/$_n"
     done
+    # копия юнитов переехала вместе с кодом — отсюда на место (и прочь из каталога установки)
+    prev_units_restore "$INSTALL_DIR" "${2:-}"
     return 0
 }
 # Копии скриптов поставки в /usr/local/sbin, которые выполняют юниты при
@@ -749,7 +769,7 @@ update_done() {  # обновление доведено: прежние код 
 # ── сторож обновления: прежняя версия живёт, пока новая не вышла на связь ─────
 # После старта нового сервиса прежние код (.prev-code), окружение (.venvs/.prev)
 # и сборка ядра не снимаются сразу: сторож —
-# таймер systemd через UPDATE_GUARD_MIN минут — смотрит отметку жизни, которую
+# таймер systemd через окно (UPDATE_GUARD_MIN минут, update_guard_window) — смотрит отметку жизни, которую
 # пишет новый процесс бота (основной бот — первый ответ Telegram на getUpdates,
 # агент — он же или первое подписанное слово сервера AWG в сессии канала).
 # Отметка этой версии — фиксация (update_done, prune ядра); нет — откат в той
@@ -763,9 +783,53 @@ UPDATE_GUARD="$DATA_DIR/update-guard"            # сторож взведён: 
 UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет бот)
 UPDATE_ROLLED="$DATA_DIR/update-rolled-back"     # метка отката (JSON) — прочтёт прежний процесс
 UPDATE_GUARD_UNIT="awg-bot-update-guard"
-UPDATE_GUARD_MIN=10                             # окно сторожа, минут
-UPDATE_GUARD_BOOT_MIN=5                         # после загрузки в окне — не меньше стольких минут
+UPDATE_GUARD_MIN_DEF=10                         # окно сторожа по умолчанию, минут (guard_minutes)
+UPDATE_GUARD_BOOT_MIN_DEF=5                     # после загрузки в окне — не меньше (guard_boot_minutes)
+UPDATE_GUARD_MIN=$UPDATE_GUARD_MIN_DEF          # действующие значения — update_guard_window
+UPDATE_GUARD_BOOT_MIN=$UPDATE_GUARD_BOOT_MIN_DEF
 UPDATE_LOCK="$UPDATE_GUARD.lock"                 # update, сторож, фиксация и откат набора — по одному
+
+update_guard_window() {  # окно сторожа из $CONF_DIR/updates.yaml → UPDATE_GUARD_MIN, UPDATE_GUARD_BOOT_MIN; негодное — умолчание и одна строка предупреждения
+    # Единственное место чтения: таймер, остаток после загрузки и все тексты о
+    # сроке берут одно и то же. Цифру человека, которую не приняли, он должен
+    # увидеть — поэтому умолчание вместо его значения не молчит.
+    local f="$CONF_DIR/updates.yaml" v b bad=""
+    UPDATE_GUARD_MIN=$UPDATE_GUARD_MIN_DEF; UPDATE_GUARD_BOOT_MIN=$UPDATE_GUARD_BOOT_MIN_DEF
+    v="$(yaml_get "$f" guard_minutes)"; b="$(yaml_get "$f" guard_boot_minutes)"
+    if [[ -z "$v" ]]; then
+        bad="guard_minutes не задан"
+    elif [[ "$v" =~ ^[0-9]{1,3}$ ]] && (( 10#$v >= 2 && 10#$v <= 60 )); then
+        UPDATE_GUARD_MIN=$(( 10#$v ))
+    else
+        bad="guard_minutes «$v» — не целое от 2 до 60"
+    fi
+    if [[ -z "$b" ]]; then
+        bad="${bad:+$bad; }guard_boot_minutes не задан"
+    elif [[ "$b" =~ ^[0-9]{1,3}$ ]] && (( 10#$b >= 1 && 10#$b <= 30 )); then
+        if (( 10#$b <= UPDATE_GUARD_MIN )); then
+            UPDATE_GUARD_BOOT_MIN=$(( 10#$b ))
+        else
+            bad="${bad:+$bad; }guard_boot_minutes $(( 10#$b )) больше guard_minutes $UPDATE_GUARD_MIN"
+        fi
+    else
+        bad="${bad:+$bad; }guard_boot_minutes «$b» — не целое от 1 до 30"
+    fi
+    # остаток после загрузки и по умолчанию не длиннее самого окна (окно 2–4 минуты)
+    if (( UPDATE_GUARD_BOOT_MIN > UPDATE_GUARD_MIN )); then UPDATE_GUARD_BOOT_MIN=$UPDATE_GUARD_MIN; fi
+    if [[ -n "$bad" ]]; then
+        warn "окно сторожа обновления: $bad в $f — беру $UPDATE_GUARD_MIN мин, после перезагрузки в окне — не меньше $UPDATE_GUARD_BOOT_MIN мин"
+    fi
+    return 0
+}
+minutes_ru() {  # minutes_ru N → «N минуту | минуты | минут» (после «за», «через»)
+    local n="$1" w="минут"
+    if (( n % 10 == 1 && n % 100 != 11 )); then
+        w="минуту"
+    elif (( n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) )); then
+        w="минуты"
+    fi
+    printf '%s %s' "$n" "$w"
+}
 
 update_lock() {  # update_lock -n | -w СЕК — замок установки на fd 9 (живёт до конца процесса и через exec)
     # нет flock — без замка, как раньше; замок не взят — 1.
@@ -836,6 +900,34 @@ core_back() {  # core_back 0|1 — поднять core, остановленны
     systemctl start --no-block "$CORE_SERVICE" 2>/dev/null || true
 }
 
+ROUTING_UNIT="awg-bot-routing.service"          # обвязка маршрутизации сервера (routing-host-setup.sh)
+ROUTING_WAIT_S=30                               # откат на старте ждёт конца её запуска не дольше (срок старта юнита — 90 с)
+routing_starting() {  # 0 — запуск обвязки маршрутизации ещё идёт: юнит запускается (и перезапускается) или его запуск ждёт в очереди
+    local st
+    st="$(systemctl show -p ActiveState --value "$ROUTING_UNIT" 2>/dev/null)" || st=""
+    [[ "$st" == "activating" ]] && return 0
+    systemctl list-jobs --no-legend 2>/dev/null | awk -v u="$ROUTING_UNIT" '$2 == u { f = 1 } END { exit !f }'
+}
+routing_start_wait() {  # откат из ExecStartPre: дождаться конца запуска обвязки маршрутизации; предел вышел — дальше со строкой предупреждения
+    # На загрузке обвязка стартует параллельно с юнитами приложения, и её
+    # скрипт новой версии ставит таблицу перехвата DNS (inet awg_bot_dns):
+    # перевод к прежнему виду раньше неё таблицы не застал бы, и она осталась
+    # бы над версией, которая её не знает. Обвязка службу хоста не зовёт —
+    # ожидание взаимной блокировки не даёт. Нет её юнита — ждать нечего.
+    [[ -f "$(dirname "$UNIT_PATH")/$ROUTING_UNIT" ]] || return 0
+    local n=0
+    while routing_starting; do
+        if (( n >= ROUTING_WAIT_S )); then
+            warn "обвязка маршрутизации ($ROUTING_UNIT) не закончила запуск за $ROUTING_WAIT_S с — возвращаю прежнюю версию, не дождавшись: после запуска проверь nft list table $CORE_DNS_TABLE — у прежней версии этой таблицы быть не должно"
+            return 0
+        fi
+        if (( n == 0 )); then log "жду конца запуска обвязки маршрутизации ($ROUTING_UNIT): её таблицы возврат переводит к прежнему виду"; fi
+        sleep 1
+        n=$(( n + 1 ))
+    done
+    return 0
+}
+
 update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — новая не вышла на связь: прежняя на место
     # nostart — из ExecStartPre юнита: сервис ещё не запущен, а systemctl для
     # него из его же запуска ждал бы сам себя; запустится он сам, уже прежним кодом.
@@ -844,9 +936,14 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     # работать: тогда код сменится и под ним — его останавливаем (это другой
     # юнит, ждать себя не придётся) и после отката поднимаем заново, если в
     # прежнем коде core есть.
-    local ver="$1" prev="$2" how="${3:-}" core_was=0 with_data=0 was
+    # Из ExecStartPre юнит, которого у прежней версии не было, только снимается с
+    # автозагрузки (PREV_UNITS_KEEP): его файл убирать нельзя, пока сам юнит
+    # исполняет ExecStartPre, — systemd оставил бы его в failed («not-found»);
+    # запуск без его кода выходит сам (код 78).
+    local ver="$1" prev="$2" how="${3:-}" core_was=0 with_data=0 was silent
+    silent="v$ver не вышла на связь за $(minutes_ru "$UPDATE_GUARD_MIN")"
     if [[ ! -d "$AWG_UPDATE_PREV" ]]; then
-        warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут, но прежнего кода нет — откатывать некуда"
+        warn "$silent, но прежнего кода нет — откатывать некуда"
         rm -f "$UPDATE_GUARD"
         return 1
     fi
@@ -858,18 +955,20 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     if prev_data_for "$was" && ! prev_data_sealed; then
         with_data=1
         if ! prev_data_verify; then
-            warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут, но снимок данных v$was повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"
+            warn "$silent, но снимок данных v$was повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"
             rm -f "$UPDATE_GUARD"
             return 1
         fi
     elif version_lt "$was" "$(compat_floor)"; then
-        warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут, но снимка данных v$was нет — откат ниже версии совместимости невозможен, новая версия оставлена"
+        warn "$silent, но снимка данных v$was нет — откат ниже версии совместимости невозможен, новая версия оставлена"
         rm -f "$UPDATE_GUARD"
         return 1
     fi
-    warn "v$ver не вышла на связь за $UPDATE_GUARD_MIN минут — возвращаю v$prev"
+    warn "$silent — возвращаю v$prev"
     if [[ "$how" == "nostart" ]]; then
+        PREV_UNITS_KEEP=1
         if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
+        routing_start_wait                 # до перевода состояния к прежнему виду (restore_prev_code)
     else
         systemctl stop "$SERVICE" 2>/dev/null || true
         core_stop
@@ -907,9 +1006,12 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
     # без ключа — таймер сторожа: отметка этой версии — фиксация, нет — откат;
     # --alive — бот, поставив отметку: фиксация сразу, без отметки — ничего
     #   (решает таймер);
-    # --start — ExecStartPre юнита, перед каждым стартом сервиса: таймера нет
-    #   (перезагрузка в окне) — окно не истекло — сторож заново на остаток, истекло
-    #   без отметки — откат до старта; таймер есть или сторожа нет — ничего.
+    # --start — ExecStartPre юнита, перед каждым стартом сервиса: таймер есть
+    #   или сторожа нет — ничего; таймера нет (перезагрузка в окне) — сторож
+    #   взводится заново на остаток окна, но не меньше чем на guard_boot_minutes
+    #   (окно по стенным часам включает простой хоста), и истёкшее окно тоже даёт
+    #   эти минуты; откат прямо на старте — только когда таймер взвести нечем
+    #   (systemd-run отказал).
     require_root
     local mode="${1:-}"
     [[ -f "$UPDATE_GUARD" ]] || return 0
@@ -942,6 +1044,8 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
         update_done
         return 0
     fi
+    # окно — только тем путям, которые сторожа взводят или решают (--alive не решает)
+    if [[ "$mode" != "--alive" ]]; then update_guard_window; fi
     case "$mode" in
         --alive) return 0 ;;
         --start)
@@ -1207,6 +1311,7 @@ cmd_post_update() {
     # раньше: прежняя версия снимается сразу после старта.
     local guarded=0
     if update_guard_due; then
+        update_guard_window                # окно из настроек — до таймера и до строки о сроке
         update_guard_disarm                # сторож прошлого обновления, если ещё стоит
         update_guard_write
         if update_guard_arm; then
@@ -1226,7 +1331,7 @@ cmd_post_update() {
     fi
     if [[ "$guarded" -eq 1 ]]; then
         # прежние код, окружение и сборка ядра ждут отметку жизни нового процесса
-        ok "прежняя версия хранится, пока новая не выйдет на связь: сторож посмотрит через $UPDATE_GUARD_MIN минут"
+        ok "прежняя версия хранится, пока новая не выйдет на связь: сторож посмотрит через $(minutes_ru "$UPDATE_GUARD_MIN")"
     else
         # без сторожа прежнее не ждёт: снимается сразу; при переходе через версию
         # совместимости оно уходит в снимок данных (update_done) — назад тогда

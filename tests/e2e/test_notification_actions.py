@@ -377,7 +377,8 @@ async def test_update_check_job_records_the_tag_with_notifications_muted_and_ask
     monkeypatch.setattr(config, "INSTALLED_VERSION", "3.1.0")    # цель новее установленной
     services.mute_updates()
     bot = RecordingBot()
-    job = setup_scheduler(services, bot, services.db).get_job("update_check_startup").func
+    scheduler = setup_scheduler(services, bot, services.db)
+    job = scheduler.get_job("update_check_startup").func
     await job()
     assert services.update_available_tag() == "v3.2.0"
     assert bot.calls == [], "уведомления выключены, а уведомление ушло"
@@ -385,7 +386,9 @@ async def test_update_check_job_records_the_tag_with_notifications_muted_and_ask
     asked.clear()
     monkeypatch.setattr("awgbot.runtime.scheduler.notify_update_available",
                         lambda *a, **k: _noop())
-    await job()
+    # второй проход — плановой проверкой: стартовая сразу после первой в сеть не идёт
+    # (tests/unit/test_update_check_startup.py)
+    await scheduler.get_job("update_check").func()
     assert len(asked) == 1, f"за один проход проверки — {len(asked)} запроса к списку релизов"
 
 

@@ -5,7 +5,8 @@
 занят — ждём факта не дольше 10 минут; принято — случайная пауза 20–120 с
 (шлюзы одного сервера не стартуют синхронно), затем апдейтер. Новый процесс
 доводит команду по первому слову сервера (`_upd_resume`): ответ «done» —
-только после того, как сторож обновления снят (удержание прежнего на месте).
+только после того, как сторож обновления снят (удержание прежнего на месте);
+ждём этого не дольше окна сторожа шлюза и минуты сверху (settle_max_s).
 Ответ, не ушедший по каналу, ждёт следующей сессии.
 """
 from __future__ import annotations
@@ -20,7 +21,13 @@ from .common import log
 BUSY_POLL_S = 15
 PAUSE_S = (20, 120)
 SETTLE_POLL_S = 5
-SETTLE_MAX_S = 11 * 60          # сторож — 10 минут: дольше ждать нечего
+
+
+def settle_max_s() -> int:
+    """Сколько ждать снятия сторожа: его окно (updates.guard_minutes шлюза) и
+    минута сверху — дольше ждать нечего, сторож уже решил."""
+    from awgbot.domain.selfupdate.marks import guard_minutes
+    return guard_minutes() * 60 + 60
 
 
 class UpdMixin:
@@ -126,8 +133,8 @@ class UpdMixin:
         svc = self.services
         cmd = await asyncio.to_thread(svc.upd_cmd)
         if cmd.get("state") == "applying":
-            waited = 0
-            while not await asyncio.to_thread(svc.upd_settled) and waited < SETTLE_MAX_S:
+            waited, limit = 0, settle_max_s()
+            while not await asyncio.to_thread(svc.upd_settled) and waited < limit:
                 await asyncio.sleep(SETTLE_POLL_S)        # ждём факта: сторож снят — удержание на месте
                 waited += SETTLE_POLL_S
         res = await asyncio.to_thread(svc.upd_resume)

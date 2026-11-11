@@ -284,7 +284,9 @@ def test_rollback_brings_the_configs_the_sides_and_the_units_back(tmp_path):
     assert (host.sd / "kernel" / "awg0").read_text(encoding="utf-8") == AWG0.replace("Address = 192.0.2.1/24\n", "")
     assert not [c for c in did if c.startswith(("systemctl restart awg-quick@", "systemctl stop awg-quick@"))], did
     # линк: изменился раздел [Interface] — перезапуск его юнита, после замены файлов и до запуска бота
-    assert did.index("systemctl daemon-reload") < did.index(f"systemctl restart {LINK_UNIT}") < did.index("systemctl start awg-bot")
+    # (юниты приложения и daemon-reload — последним шагом возврата, уже после него)
+    assert did.index("systemctl disable --now awg-link@awglink2.service") < did.index(f"systemctl restart {LINK_UNIT}") \
+        < did.index("systemctl daemon-reload") < did.index("systemctl start awg-bot")
     assert "awg syncconf awglink" not in did
     assert host.unit_state(QUICK) == (True, True) and host.unit_state(LINK_UNIT) == (True, True)
     assert not list(host.awg.glob(".strip.*")), "срез конфига с ключом остался на диске"
@@ -315,8 +317,8 @@ def test_a_unit_that_ran_at_the_snapshot_is_enabled_and_started_again(tmp_path):
     r = host.rollback()
     assert r.returncode == 0 and host.state() == host.before, r.stdout + r.stderr
     did = host.did()
-    assert did.index("systemctl daemon-reload") < did.index(f"systemctl enable {LINK_UNIT}") \
-        < did.index(f"systemctl start {LINK_UNIT}") < did.index("systemctl start awg-bot"), did
+    assert did.index(f"systemctl enable {LINK_UNIT}") < did.index(f"systemctl start {LINK_UNIT}") \
+        < did.index("systemctl daemon-reload") < did.index("systemctl start awg-bot"), did
     assert host.unit_state(LINK_UNIT) == (True, True) and f"systemctl restart {LINK_UNIT}" not in did
     assert f"юнит {LINK_UNIT} запущен: на момент снимка он работал" in r.stdout
 

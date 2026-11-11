@@ -153,7 +153,7 @@ class FleetServerMixin:
                         steps.pop()                       # ступень, которую вернул сторож; прежние — в удержании
                     run.pop("server", None)
                     run["undo"] = len(steps)
-                    out.merge(self._fleet_rollback_begin(run, FleetOut(), "main", notes_.SERVER_SILENT))
+                    out.merge(self._fleet_rollback_begin(run, FleetOut(), "main", notes_.server_silent()))
             at = str(mark.get("at") or "")
             out.notes.insert(0, Notification(config.ADMIN_ID, notes_.server_rolled_back(tag or ver, prev), silent=True,
                                              on_sent=lambda: marks.drop_rolled_mark(at)))
