@@ -56,6 +56,11 @@ if not os.environ.get("PYTEST_DEBUG_TEMPROOT"):
 from tests import netguard as _netguard             # noqa: E402
 _netguard.install()
 
+# Ключ подписи выпусков тестам не положен: сборка внутри теста идёт без подписи, а инструмент подписи
+# без явного тестового семени (AWG_RELEASE_SEED) связку ключей сборщика не читает — отказывает.
+os.environ["AWG_RELEASE_NO_KEYCHAIN"] = "1"
+os.environ.setdefault("AWG_BUILD_UNSIGNED", "1")
+
 # Секреты, которые config.validate() требует всегда (чтобы импорт config и часть
 # тестов не спотыкались о них). Реальные значения тестам не нужны.
 os.environ.setdefault("BOT_TOKEN", "12345:test-token")

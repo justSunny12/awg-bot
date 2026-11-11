@@ -15,6 +15,8 @@ release_sign.py — подпись выпуска (awg-bot.tgz.sig) и ключ�
 Откуда семя: переменная окружения `AWG_RELEASE_SEED` (base64) — для запасного
 ключа и проверок; иначе связка ключей macOS, запись `awg-bot-release-signing`
 (`security add-generic-password -s awg-bot-release-signing -a awg-bot -w '<семя>'`).
+`AWG_RELEASE_NO_KEYCHAIN=1` закрывает связку ключей: без `AWG_RELEASE_SEED` — отказ
+(так идут тесты и сборки стенда — настоящий ключ выпусков им не положен).
 `keygen` ничего не сохраняет: семя основного кладёт в связку владелец, семя
 запасного хранится вне сборочной машины.
 
@@ -44,6 +46,7 @@ from awgbot.core import verify  # noqa: E402
 
 KEYCHAIN_SERVICE = "awg-bot-release-signing"
 SEED_ENV = "AWG_RELEASE_SEED"
+NO_KEYCHAIN_ENV = "AWG_RELEASE_NO_KEYCHAIN"     # 1 — связку ключей не читать (тесты, стенд)
 
 
 class SignError(Exception):
@@ -53,6 +56,9 @@ class SignError(Exception):
 def _seed() -> bytes:
     text = os.environ.get(SEED_ENV, "").strip()
     if not text:
+        if os.environ.get(NO_KEYCHAIN_ENV, "") == "1":
+            # прогон тестов и сборки стенда: настоящий ключ выпусков им не положен — ни молча, ни по ошибке
+            raise SignError(f"связка ключей закрыта ({NO_KEYCHAIN_ENV}=1), а {SEED_ENV} не задана")
         try:
             got = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
                                  capture_output=True, text=True, timeout=30)

@@ -269,3 +269,16 @@ def test_the_file_runs_isolated_without_the_package_on_the_path(tmp_path):
                          capture_output=True, text=True, cwd=tmp_path, timeout=60)
     assert got.returncode == 0, got.stderr
     assert got.stdout.split() == ["5.0.1", verify.sha256_of(io.BytesIO(archive.read_bytes()))]
+
+
+def test_the_test_run_never_reaches_the_release_keychain(monkeypatch):
+    """Прогон тестов закрывает связку ключей сборщика: без тестового семени
+    инструмент подписи отказывает, а не идёт за настоящим ключом выпусков."""
+    import os
+
+    from tools import release_sign
+    assert os.environ.get(release_sign.NO_KEYCHAIN_ENV) == "1" and os.environ.get("AWG_BUILD_UNSIGNED") == "1"
+    monkeypatch.delenv(release_sign.SEED_ENV, raising=False)
+    monkeypatch.setattr(release_sign.subprocess, "run", lambda *a, **k: pytest.fail("связка ключей тронута"))
+    with pytest.raises(release_sign.SignError):
+        release_sign._seed()
