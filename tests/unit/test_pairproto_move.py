@@ -153,7 +153,9 @@ def test_the_optional_fields_are_only_the_listed_ones_of_st_and_state():
                                             "jrn", "quo", "rfp", "exposed",   # exposed — ключ основы известен без её K
                                             "in_tg",   # in_tg — бот второй стороны у меня: forced | wait
                                             "in_keep",   # in_keep — приём сорвался после смены записи
-                                            "tg_pult"}),   # tg_pult — Telegram моего бота у меня, пользователи у второй (пульт)
+                                            "tg_pult",   # tg_pult — Telegram моего бота у меня, пользователи у второй (пульт)
+                                            "floor"}),   # floor — линия совместимости стороны; 4.2.0 её не называет
+                           "pair_eph": frozenset({"floor"}),
                            "down": frozenset({"rec"}),   # rec — запись на резерве, основе вернуть её себе
                            "ask": frozenset({"kind"}),
                            # ret1: к какому открытию слово — у стороны прежнего выпуска поля нет
@@ -174,6 +176,8 @@ def test_the_optional_fields_are_only_the_listed_ones_of_st_and_state():
                            "qpause": frozenset({"dur"}),
                            "hello": frozenset({"pair", "eph", "name", "version", "caps", "gen", "ports", "seen",
                                                "bot", "gw"})}
+    # линия в `hello` сопряжения — необязательна только в канале пары: у гостевого канала свой `hello`
+    assert pp.PAIR_OPTIONAL == {"hello": frozenset({"floor"})}
     body = _st()
     del body["admin_id"]
     with pytest.raises(ProtocolError):

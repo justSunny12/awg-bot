@@ -1051,7 +1051,7 @@ class Wire:
 
     PAIR_STABLE = ("hello", "ping", "pong", "slots", "slots_ok", "qmem", "qmem_ok", "qprobe", "qkeys",
                    "qkeys_ok", "qview", "qstate", "qpause")
-    PAIR_HELLO_IDENTITY = ("pair", "eph", "name", "version", "caps", "gen", "ports", "bot", "gw")
+    PAIR_HELLO_IDENTITY = ("pair", "eph", "name", "version", "caps", "gen", "ports", "bot", "gw", "floor")
 
     def _spec(self, kinds: dict, names, *, drop=()) -> dict:
         pp = self.pairproto

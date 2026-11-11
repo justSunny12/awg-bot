@@ -84,9 +84,11 @@ PAIR_KINDS: dict[str, tuple[str, dict]] = {
     # сопряжение — до кода
     "hello":        (ACCEPTOR, {"pair": (_S, 16), "eph": (_S, 64), "name": (_S, MAX_NAME), "version": (_S, 24),
                                 "caps": (_L, 16), "gen": (_I, None), "ports": (_L, 4), "seen": (_S, MAX_HOST),
-                                "bot": (_S, MAX_NAME), "gw": (_B, None), "nonce": (_S, 32)}),
+                                "bot": (_S, MAX_NAME), "gw": (_B, None), "nonce": (_S, 32),
+                                "floor": (_S, 24)}),          # линия совместимости стороны (как в `st`)
     "pair_eph":     (INVITER, {"eph": (_S, 64), "name": (_S, MAX_NAME), "version": (_S, 24), "caps": (_L, 16),
-                               "gen": (_I, None), "ports": (_L, 4), "bot": (_S, MAX_NAME), "gw": (_B, None)}),
+                               "gen": (_I, None), "ports": (_L, 4), "bot": (_S, MAX_NAME), "gw": (_B, None),
+                               "floor": (_S, 24)}),
     "pair_wrong":   (INVITER, {"left": (_I, None)}),
     "pair_refused": (INVITER, {"reason": (_S, MAX_REASON)}),
     "pair_ok":      (INVITER, {"sealed": (_S, 4096)}),
@@ -101,7 +103,10 @@ PAIR_KINDS: dict[str, tuple[str, dict]] = {
                             "in_keep": (_D, None),   # {k, why, at}: приём сорвался после смены записи её процессом открытия
                             "zone": (_S, 120), "jrn": (_D, None), "quo": (_D, None), "rfp": (_D, None),
                             "exposed": (_D, None),     # {share|code: m_gen} — ключ основы мне известен без её K
-                            "tg_pult": (_S, 32)}),     # Telegram моего бота у меня, пользователи у тебя (пульт): с какого момента
+                            "tg_pult": (_S, 32),       # Telegram моего бота у меня, пользователи у тебя (пульт): с какого момента
+                            # линия совместимости стороны: матрица направлений сверяет её с настоящей линией
+                            # второго сервера; прежняя сторона поля не шлёт и незнакомое поле пропускает
+                            "floor": (_S, 24)}),
     "ping":         (BOTH, {"n": (_S, 32)}),
     "pong":         (BOTH, {"n": (_S, 32)}),
     "slots":        (BOTH, {"slots": (_L, MAX_LIST)}),
@@ -211,7 +216,8 @@ def kinds_for(proto: str) -> dict[str, tuple[str, dict]]:
 # поля, которых может не быть (добавлены внутри линии; отсутствие — ложь/пусто)
 OPTIONAL: dict[str, frozenset] = {"st": frozenset({"healthy", "can_return", "in_kind", "mem_free", "online", "in_by", "zone",
                                                      "jrn", "quo", "rfp", "exposed", "in_tg", "in_keep",
-                                                     "tg_pult"}),
+                                                     "tg_pult", "floor"}),
+                                   "pair_eph": frozenset({"floor"}),
                                    "down": frozenset({"rec"}),
                                    "ask": frozenset({"kind"}), "up": frozenset({"oid"}), "taken": frozenset({"oid"}),
                                   "state": frozenset({"reason", "e"}), "qview": frozenset({"i"}),
@@ -224,6 +230,10 @@ OPTIONAL: dict[str, frozenset] = {"st": frozenset({"healthy", "can_return", "in_
                                   "jstale": frozenset({"F"}), "qpause": frozenset({"dur"}),
                                   # hello обычной сессии несёт только nonce (и seen); поля сопряжения — у hello с pair
                                   "hello": frozenset({"pair", "eph", "name", "version", "caps", "gen", "ports", "seen", "bot", "gw"})}
+
+# необязательное только в канале пары: вид `hello` есть и у гостевого канала, а OPTIONAL делят оба —
+# поле пары, названное там, меняло бы словарь гостевого канала, который шлюзы 4.2.x знают как есть
+PAIR_OPTIONAL: dict[str, frozenset] = {"hello": frozenset({"floor"})}
 
 
 class UnknownKind(ProtocolError):
@@ -256,7 +266,7 @@ def check(proto: str, kind: str, body: dict, sender: str) -> dict:
     out = {}
     for name, (typ, cap) in fields.items():
         if name not in body:
-            if name in OPTIONAL.get(kind, ()):
+            if name in OPTIONAL.get(kind, ()) or (proto == PAIR_PROTO and name in PAIR_OPTIONAL.get(kind, ())):
                 continue                                   # поле появилось позже первого выпуска линии
             raise ProtocolError(f"в {kind!r} нет поля {name!r}")
         val = body[name]

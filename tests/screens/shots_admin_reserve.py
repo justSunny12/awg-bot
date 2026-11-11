@@ -107,7 +107,8 @@ def _pair(services):
                                  pair_cidr="10.99.98.0/30", listener=True, bot_username="beta_vpn_bot",
                                  peer_admin_id=PEER_ADMIN)
     services.rsv_put("rsv_peer_state", {**compat.side(name="Beta", version="1.2.3", caps=list(compat.CAPS), gen=1,
-                                                      ports=[45871], ready=True, has_gateway=True),
+                                                      ports=[45871], ready=True, has_gateway=True,
+                                                      floor=compat.LEGACY_FLOOR),
                                         "session": True, "at": _iso(NOW)})
     services.rsv_put("rsv_peer_admin", {"admin_id": PEER_ADMIN, "opened": False, "bound_at": _iso(NOW)})
     services.rsv_put("rsv_keys", dict(KEYS))

@@ -190,13 +190,14 @@ def test_the_zone_plan_is_cached_for_ten_minutes(plan, monkeypatch):
 
 def test_a_zone_that_lacks_something_closes_the_direction_towards_it():
     src = compat.side(name="Alpha", version="4.0.0", caps=list(compat.CAPS), gen=0, ports=[45871], ready=True,
-                      has_gateway=True)
+                      has_gateway=True, floor=compat.COMPAT_FLOOR)
     dst = compat.side(name="Beta", version="4.0.0", caps=list(compat.CAPS), gen=0, ports=[45872], ready=True,
-                      has_gateway=True, zone="на сервере нет dnsmasq — резолвер зоны не поднимется")
+                      has_gateway=True, floor=compat.COMPAT_FLOOR, zone="на сервере нет dnsmasq — резолвер зоны не поднимется")
     ok, why = compat.direction_ready(src, dst)
     assert ok is False and "dnsmasq" in why and "Beta" in why, why
     assert compat.direction_ready(src, compat.side(**{**dict(name="Beta", version="4.0.0", caps=list(compat.CAPS),
-                                                              gen=0, ports=[45872], ready=True, has_gateway=True)}))[0]
+                                                              gen=0, ports=[45872], ready=True, has_gateway=True,
+                                                              floor=compat.COMPAT_FLOOR)}))[0]
 
 
 # ── пакет при занятой зоне ──────────────────────────────────────────────────
