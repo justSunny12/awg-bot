@@ -37,6 +37,11 @@ def hosting_failed(primary: str, reason: str) -> str:
     return f"⚠️ Пользователей {_n(primary)} принять не удалось: {_e(reason)}"
 
 
+def hosting_refused(primary: str, reason: str) -> str:
+    """Этот сервер отказал второму в приёме его пользователей — причиной, которую получил второй."""
+    return f"Сервер {_n(primary)} пытался перевести сюда своих пользователей — отказано: {_e(reason)}"
+
+
 def hosting_without_bot(primary: str, reason: str) -> str:
     """Запись DNS уже на мне, клон несёт пользователей, а бот основы здесь Telegram не взял:
     зона остаётся (VPN работает), захват повторяется."""

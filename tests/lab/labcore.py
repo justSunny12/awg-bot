@@ -32,7 +32,6 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
     from awgbot.core.desired import Desired
     from awgbot.core.tick import PERIOD_S
     from awgbot.infra import coreclient
-    from awgbot.proto.transport.inproc import InProc
 
     root = state if state is not None else Path(config.DATA_DIR) / "core"
     desired = Desired(root / "desired")
@@ -50,7 +49,7 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
         core.restore()
     except Exception as e:                                   # noqa: BLE001 — как у процесса core: вернёт такт
         log.warning("принятое состояние на узел не встало: %s", e)
-    link = InProc(core.dispatcher, client="agent", part="agent", via="core")
+    link = own_link(core.dispatcher)
     link.hello()
     coreclient.use(link)
     atexit.register(_quiet, core.stop)
@@ -62,6 +61,24 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
                 _quiet(core.check)
         threading.Thread(target=loop, name="lab-core-tick", daemon=True).start()
         atexit.register(stop.set)
+
+
+def own_link(dispatcher):
+    """Связь этого процесса с core в процессе — с теми же классом и частью, что на хосте
+    через сокет: класс — по юниту и uid процесса (`server.classify`), часть — та, что
+    назвал бы клиент прежнего кода (`coreclient.own_part`). Процесс открытия резерва на
+    стенде идёт в том же юните, что на хосте, — он класс `open` со своими командами, а не
+    агент со всеми: расхождение части с классом здесь — тот же отказ привета, что на хосте."""
+    import os
+    from awgbot.core import server
+    from awgbot.infra import coreclient
+    from awgbot.proto.transport.fds import Cred
+    from awgbot.proto.transport.inproc import InProc
+    # пользователь узла — тот, под кем узел запущен: класс решают юнит (как на хосте) и он
+    client = server.classify(agent_uid=os.getuid())(Cred(os.getuid(), os.getgid(), os.getpid()))
+    if client is None:
+        raise RuntimeError("процессу этого юнита core класса не выдаёт")
+    return InProc(dispatcher, client=client, part=coreclient.own_part(), via="core")
 
 
 def _lab_host():

@@ -1961,8 +1961,10 @@ class LocalCore:
     (`AcctKernel`; из коробки её нет), помощниками локальной сети шлюза `lan`
     (`LanHelpers`; из коробки их на диске нет — `lan.put()`), развёртыванием обвязки
     и скриптами резолверов `setup` (`SetupScripts`), пространством зоны резерва `zonenet`
-    (`ZoneNet`: клоны и стороны линков слотов); клиент класса `agent`,
-    как у прежнего процесса на хосте. `calls` — имена вызванных операций.
+    (`ZoneNet`: клоны и стороны линков слотов); клиент класса `client`
+    (`agent`, как у прежнего процесса на хосте; до первого вызова тест может
+    назвать другой — процесс открытия резерва), а часть привета называет сам
+    клиент прежнего кода (`coreclient.own_part`). `calls` — имена вызванных операций.
 
     Каталог конфигов AWG у core — `config.AWG_DIR` на момент сборки, как у
     юнита core на хосте (тот же каталог, что у бота). Конфигов интерфейсов из
@@ -1986,6 +1988,7 @@ class LocalCore:
         self.facts = HostFacts(self.host)          # резолвер со сборкой nftset и его юнит, пинг без ответов
         self.setup = SetupScripts(self.host, dns=self.dns, facts=self.facts)   # развёртывание обвязки, скрипты резолверов
         self.zonenet = ZoneNet(self.host)          # пространство зоны резерва: из коробки в нём ни клонов, ни линков
+        self.client = "agent"                      # класс клиента у core — как у прежнего процесса на хосте
         self.calls = []
         self._root = root
         self._awg = None
@@ -2036,7 +2039,11 @@ class LocalCore:
                 from awgbot.common import config
                 self._built = core_over(self.host, self._root, awg_dir=config.AWG_DIR, scripts=SCRIPTS,
                                         update_keys=self.update_keys)
-                link = InProc(self._built.dispatcher, client="agent", part="agent", via="core")
+                # класс — тот, что core выдал бы процессу (`client`), часть — та, что назвал бы
+                # сам клиент прежнего кода (`coreclient.own_part`): подменять её здесь — значит не
+                # увидеть, что клиент назвался не той частью (процесс открытия резерва)
+                from awgbot.infra import coreclient
+                link = InProc(self._built.dispatcher, client=self.client, part=coreclient.own_part(), via="core")
                 link.hello()
                 self._link = link
             return self._link

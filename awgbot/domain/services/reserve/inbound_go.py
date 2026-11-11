@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import time
 
+from awgbot.common import config
 from awgbot.util import timeutil
 
-from ..types import ServiceError
+from ..types import Notification, ServiceError
 from ..gateway_link.common import log
 from .inbound import OPEN_WAIT_S
 from .inbound_keep import KEEP_RESET
 from .state import _LOCK
+
+REFUSED_QUIET_S = 3600           # та же причина отказа от того же сервера — уведомление не чаще
 
 
 class ReserveInboundGoMixin:
@@ -54,6 +57,32 @@ class ReserveInboundGoMixin:
         if sealed and str(inn.get("state") or "") == "taking" and inn.get("sealed") and not inn.get("k_passed"):
             return self._take_fail(why)
         return [("send", "down", {"reason": why[:120]})]
+
+    def reserve_refused_here(self, why: str) -> list[tuple]:
+        """Этот сервер отказал второму в приёме его пользователей (`go_req`): строка в
+        журнал всегда, администратору — уведомление без звука теми же словами, что ушли второму
+        серверу в `down`. Та же причина от того же сервера чаще раза в час — только журнал:
+        переезд по кворуму и повторы кнопки не должны засыпать чат."""
+        from awgbot.domain.notices import reserve as rn
+        name = self.reserve_peer_name()
+        log.warning("резерв: «%s» пытался перевести сюда своих пользователей — отказано: %s", name, why)
+        told = self.__dict__.setdefault("_rsv_refused_told", {})
+        now = time.monotonic()
+        key = (name, str(why))
+        if key in told and now - told[key] < REFUSED_QUIET_S:
+            return []
+        told[key] = now
+        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_refused(name, why), silent=True)])]
+
+    def _launch_leftovers_drop(self) -> None:
+        """Процесс открытия не запустился, а хранилище гостя бот уже смонтировал (`_rsvopen_launch`
+        монтирует его до запуска): снять, как снимает срыв приёма (`_take_fail_do`) — резерв
+        свободен, следующая попытка смонтирует заново. Отказ — строка в журнал."""
+        from awgbot.infra import rsvzone
+        try:
+            rsvzone.wipe()
+        except rsvzone.ZoneError as e:
+            log.warning("резерв: хранилище гостя после отказа запуска не снято: %s", e)
 
     def _go_sealed(self, gen: int, sealed: str, oid: str) -> str:
         from awgbot.infra import rsvzone
@@ -118,6 +147,7 @@ class ReserveInboundGoMixin:
             self._rsvopen_launch(payload, keep_stdin=not k_hex)
         except ServiceError as e:
             self.reserve_set_in("idle", step="", reason=str(e))
+            self._launch_leftovers_drop()
             self._relay_restore()                             # пересылка хвоста, уступившая открытию, — обратно
             return str(e)
         log.info("резерв: процесс открытия запущен (%s, пакет %s%s)", kind, gen, ", ключ — конвертом" if not k_hex else "")

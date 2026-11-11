@@ -41,7 +41,8 @@ def test_the_open_process_ceiling_grows_with_the_package_but_not_below_the_old_o
     assert rsvzone.open_memory_mb(size) == want
 
 
-@pytest.mark.parametrize("size, want", [(0, 160), (10 * MB, 160), (20 * MB, 192), (40 * MB, 272), (300 * MB, 1312)])
+# вес процесса 288 + база + хранилище, с четвертью сверху, не меньше 400
+@pytest.mark.parametrize("size, want", [(0, 400), (10 * MB, 430), (20 * MB, 480), (40 * MB, 580), (300 * MB, 1880)])
 def test_the_guest_ceiling_grows_with_the_base_but_not_below_the_old_one(size, want):
     assert rsvzone.guest_memory_mb(size) == want
 
@@ -50,7 +51,7 @@ def test_the_guest_ceiling_grows_with_the_base_but_not_below_the_old_one(size, w
 def test_the_guest_ceiling_covers_its_whole_store_plus_the_process(size):
     """Хранилище — tmpfs без свопа: записанное туда гостем входит в MemoryMax его юнита
     и не вытесняется, поэтому процессу остаётся потолок за вычетом хранилища."""
-    assert rsvzone.guest_memory_mb(size) - rsvzone.store_mb(size) >= 96 + -(-size // MB)
+    assert rsvzone.guest_memory_mb(size) - rsvzone.store_mb(size) >= rsvzone.GUEST_PROC_MB + -(-size // MB)
 
 
 def _unit_mem(text: str) -> tuple[str, str]:
@@ -61,13 +62,13 @@ def _unit_mem(text: str) -> tuple[str, str]:
 def test_the_guest_unit_takes_its_ceiling_from_the_open_process(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    assert _unit_mem(_unit_text(tmp_path / "a")) == ("160M", "128M"), "без значения — прежний потолок"
-    assert _unit_mem(_unit_text(tmp_path / "b", GUEST_MEMORY_MB="696")) == ("696M", "664M")
+    assert _unit_mem(_unit_text(tmp_path / "a")) == ("400M", "320M"), "без значения — потолок без базы"
+    assert _unit_mem(_unit_text(tmp_path / "b", GUEST_MEMORY_MB="696")) == ("696M", "556M")
 
 
-@pytest.mark.parametrize("bad", ["много", "12", "-5", "160M"])
+@pytest.mark.parametrize("bad", ["много", "12", "-5", "160M", "160"])
 def test_garbage_or_a_too_small_value_gives_the_old_ceiling(tmp_path, bad):
-    assert _unit_mem(_unit_text(tmp_path, GUEST_MEMORY_MB=bad)) == ("160M", "128M"), bad
+    assert _unit_mem(_unit_text(tmp_path, GUEST_MEMORY_MB=bad)) == ("400M", "320M"), bad
 
 
 def test_take_passes_the_guest_ceiling_to_the_script(core_inproc):
@@ -96,5 +97,5 @@ def test_a_package_over_64_mb_is_a_warning_on_the_reserve_card(services, rsv):
     assert "памяти" not in card_text(services.reserve_card_data()), "64 МБ ровно — ещё без строки"
     services.rsv_put("rsv_pkg_in", {"gen": 7, "fp": "DUMMY-fp", "size": 100 * MB})
     d = services.reserve_card_data()
-    assert d["pkg_mem"] == {"size": "0,1 ГБ", "need": "1,02 ГБ"}, d["pkg_mem"]
-    assert "└ ⚠️ данные для переезда «" in card_text(d) and "понадобится около 1,02 ГБ RAM" in card_text(d), card_text(d)
+    assert d["pkg_mem"] == {"size": "0,1 ГБ", "need": "1,38 ГБ"}, d["pkg_mem"]
+    assert "└ ⚠️ данные для переезда «" in card_text(d) and "понадобится около 1,38 ГБ RAM" in card_text(d), card_text(d)

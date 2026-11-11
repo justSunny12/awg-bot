@@ -148,15 +148,39 @@ def side(name: str, version: str, caps: list[str], gen: int, ports: list[int], r
             "floor": str(floor or ""), "zone": str(zone or "")[:120]}
 
 
-def zone_why() -> str:
-    """Чего не хватает гостевой зоне на этом сервере — по плану скрипта зоны;
-    пусто — всё есть. Кэш на 10 минут: план — вызов скрипта."""
+def mem_available_mb() -> int | None:
+    """Доступная память хоста (MemAvailable, без свопа), МБ; не прочитать — None."""
+    from awgbot.infra import hostmetrics
+    ram = hostmetrics.read_ram()
+    return None if ram is None else int(ram[1])
+
+
+def mem_why(db_bytes: int | None, free_mb: int | None) -> str:
+    """Не хватает памяти гостевому экземпляру с базой `db_bytes` (вес гостя с хранилищем —
+    `rsvzone.guest_need_mb`) — причина словами; хватает, память не прочитана или проверять
+    нечего (`db_bytes` None: зона занята — гость уже здесь, его память уже занята) — пусто:
+    «не узнать» не значит «не хватает»."""
+    from awgbot.infra import rsvzone
+    if db_bytes is None:
+        return ""
+    need = rsvzone.guest_need_mb(int(db_bytes or 0))
+    if free_mb is None or free_mb >= need:
+        return ""
+    return f"на сервере не хватает памяти для гостевого экземпляра: нужно {need} МБ, доступно {free_mb} МБ"
+
+
+def zone_why(db_bytes: int | None = 0) -> str:
+    """Чего не хватает гостевой зоне на этом сервере — по плану скрипта зоны и
+    доступной памяти (под базу второй стороны `db_bytes`, 0 — не известна; None —
+    память не проверять, зона занята);
+    пусто — всё есть. Кэш на 10 минут: план — вызов скрипта; память читается
+    вместе с ним, чтобы причина не мигала на каждом `st` у порога."""
     import time
     from awgbot.infra import rsvzone
     cache = zone_why.__dict__
     now = time.monotonic()
     if cache.get("at") and now - cache["at"] < 600:
-        return str(cache.get("why") or "")
+        return str(cache.get("why") or "") or mem_why(db_bytes, cache.get("free"))
     plan = rsvzone.plan()
     why = ""
     if plan.get("error"):
@@ -167,18 +191,19 @@ def zone_why() -> str:
         why = "на сервере нет python для состояния зоны"
     elif str(plan.get("webhook_port") or "") in ("", "none"):
         why = "нет свободного порта для вебхука (443, 80, 88, 8443 заняты)"
-    cache.update(at=now, why=why)
-    return why
+    free = mem_available_mb()
+    cache.update(at=now, why=why, free=free)
+    return why or mem_why(db_bytes, free)
 
 
-def my_side(ready: bool, has_gateway: bool, ports: list[int]) -> dict:
+def my_side(ready: bool, has_gateway: bool, ports: list[int], db_bytes: int | None = 0) -> dict:
     from awgbot.infra import awglock
     try:
         gen = int(awglock.generation())
     except Exception:                                     # noqa: BLE001 — манифеста нет (стенд без модуля)
         gen = 0
     try:
-        zone = zone_why() if ready else ""
+        zone = zone_why(db_bytes) if ready else ""       # db_bytes — база второй стороны: её гость понесёт здесь
     except Exception:                                     # noqa: BLE001 — план недоступен
         zone = ""
     return {**side(name=str(config.SERVER_NAME or ""), version=str(config.INSTALLED_VERSION).lstrip("v"),

@@ -34,6 +34,10 @@ from pathlib import Path
 
 from awgbot.common import config
 from awgbot.util import fsatomic, jsonfile
+from awgbot.infra.rsvsize import (  # noqa: F401 — размеры зоны: имена модуля для вызывающих
+    DB_SIZE_CEIL, GUEST_MEM_FLOOR_MB, GUEST_PROC_MB, OPEN_MEM_FLOOR_MB, PKG_MEM_WARN_BYTES, STORE_CEIL_MB,
+    STORE_FLOOR_MB, db_size_of, guest_memory_mb, guest_need_mb, open_memory_mb, store_mb)
+from awgbot.infra.rsvsize import mb_up as _mb_up
 
 log = logging.getLogger(__name__)
 
@@ -59,67 +63,6 @@ def links_dir(data_dir=None) -> Path:
     return Path(os.environ.get("RSV_LINKS_DIR") or (Path(data_dir or config.DATA_DIR) / "reserve" / "links"))
 GUEST_UNIT = "awg-bot-guest.service"
 PHASES = ("idle", "taking", "serving", "relay")
-
-_MB = 1024 * 1024
-OPEN_MEM_FLOOR_MB = 192          # процесс открытия: прежний потолок — нижняя граница
-GUEST_MEM_FLOOR_MB = 160         # гость: прежний потолок — нижняя граница (скрипт зоны ниже не ставит)
-STORE_FLOOR_MB = 32              # хранилище гостя: прежний размер tmpfs — нижняя граница (скрипт зоны ниже не ставит)
-STORE_CEIL_MB = 4096             # и верх: больше — заведомо мусор (база бота столько не весит)
-PKG_MEM_WARN_BYTES = 64 * _MB    # база основы (без её размера — пакет) больше — карточка резерва предупреждает о памяти
-
-
-def _mb_up(n: int) -> int:
-    return -(-max(0, int(n)) // _MB)
-
-
-def open_memory_mb(pkg_bytes: int, db_bytes: int = 0, rep_bytes: int = 0) -> int:
-    """Потолок памяти процесса открытия (tools/rsvopen.py), не меньше прежних 192 МБ:
-    128 МБ + 4 × (пакет + снимок `rep.bin`) + 2 × база.
-
-    База — двоичная часть пакета (util/rsvpkg/seal, формат 2) и база снимка: в памяти
-    она только сжатой, распаковка идёт потоком прямо в хранилище. Одновременно в памяти:
-    файл пакета (и снимка) целиком, срез шифротекста двоичной части и её расшифровка
-    (у NaCl — две копии) — до четырёх копий сжатого (пакет ≤ 16 МБ); база в хранилище
-    (tmpfs числится в cgroup записавшего, 1 ×) и журнал SQLite поверх неё, когда
-    процесс применяет журнал правок (до 1 ×). 128 МБ — интерпретатор с библиотеками,
-    кэш SQLite журнала, части-JSON и прочее. `db_bytes` — размер базы основы (поле
-    `db_size` слова `pkg`; снимок `rep.bin` новее пакета — больший из двух), 0 — не
-    известен; `rep_bytes` — размер файла `rep.bin` (0 — снимка нет)."""
-    return max(OPEN_MEM_FLOOR_MB, 128 + 4 * (_mb_up(pkg_bytes) + _mb_up(rep_bytes)) + 2 * _mb_up(db_bytes))
-
-
-DB_SIZE_CEIL = STORE_CEIL_MB * _MB   # размер базы из слова `pkg` больше — заведомо мусор: не известен
-
-
-def db_size_of(v) -> int:
-    """Размер базы основы (несжатой) — из слова `pkg` или записи о пакете `rsv_pkg_in`;
-    0 — не известен (пакет прежней основы, мусор)."""
-    if isinstance(v, bool):
-        return 0
-    try:
-        n = int(v or 0)
-    except (TypeError, ValueError):
-        return 0
-    return n if 0 < n <= DB_SIZE_CEIL else 0
-
-
-def store_mb(db_bytes: int) -> int:
-    """Размер хранилища гостя (tmpfs `RUN_DIR`): до трёх копий базы сразу — `bot.db`,
-    `bot.db.prev` (база, подменённая снимком `rep.bin` на старте гостя, остаётся рядом) и
-    временная (`rsv-snap-*.db` — копия для снимка `rep.bin`; `.tmp` записи при подмене базы),
-    плюс 16 МБ на WAL, списки РФ-доступа, конфиги и сертификат вебхука — 16 МБ + 3 × размер
-    базы, не меньше прежних 32 и не больше 4096. `rep.bin` и журнал данных гостя — на диске
-    (`VAR_DIR`), в хранилище их нет."""
-    return min(STORE_CEIL_MB, max(STORE_FLOOR_MB, 16 + 3 * _mb_up(db_bytes)))
-
-
-def guest_memory_mb(db_bytes: int) -> int:
-    """Потолок памяти гостя: процесс — 96 МБ и копия базы в памяти, плюс
-    хранилище гостя целиком (`store_mb`): страницы tmpfs числятся в memory cgroup того, кто
-    их записал, — всё, что гость пишет в хранилище (подмена базы, `.prev`, копия снимка, WAL),
-    входит в MemoryMax его юнита и без свопа не вытесняется. 96 МБ + размер базы +
-    `store_mb`, не меньше прежних 160."""
-    return max(GUEST_MEM_FLOOR_MB, 96 + _mb_up(db_bytes) + store_mb(db_bytes))
 
 
 def rep_sizes(path: Path | None = None) -> tuple[int, int]:

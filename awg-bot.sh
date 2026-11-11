@@ -584,7 +584,10 @@ yaml_set() {  # yaml_set FILE KEY VALUE
 }
 yaml_get() {  # yaml_get FILE KEY → печатает значение (снимает кавычки и хвостовой # коммент)
     local file="$1" key="$2" line
-    line="$(grep -E "^[[:space:]]*${key}:" "$file" 2>/dev/null | head -n1)" || return 0
+    # первая строка — не конвейером в head: под pipefail head, вышедший на первой строке, роняет
+    # писателя SIGPIPE (141), и конвейер «падает», когда строк больше одной (так и во всём файле)
+    line="$(grep -E "^[[:space:]]*${key}:" "$file" 2>/dev/null)" || return 0
+    line="${line%%$'\n'*}"
     line="${line#*:}"                       # после ключа
     line="${line%%#*}"                       # срезать хвостовой комментарий
     line="${line#"${line%%[![:space:]]*}"}"  # ltrim
@@ -602,7 +605,7 @@ yaml_get_in() {  # yaml_get_in FILE SECTION KEY → значение ключа 
             gsub(/^["\047]|["\047]$/, ""); printf "%s", $0; exit
         }' "$1" 2>/dev/null || true
 }
-env_get() { [[ -f "$ENV_FILE" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$ENV_FILE" | head -n1 || true; }
+env_get() { local v=""; [[ -f "$ENV_FILE" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$ENV_FILE")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
 env_set() {  # env_set KEY VALUE (сохраняет прочие строки/комментарии)
     local key="$1" val="$2" tmp; mkdir -p "$ETC_DIR"; touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
     tmp="$(mktemp)"; local seen=0
@@ -642,7 +645,7 @@ ensure_ping() {
 # самопроверки уже после установки или обновления. dnsmasq стоит — спрашиваем
 # его сборку; не стоит — судим по системе (apt поставит сборку дистрибутива).
 ensure_resolver_sets() {
-    local opts id ver
+    local opts id ver low
     if command -v dnsmasq >/dev/null 2>&1; then
         opts=" $(dnsmasq --version 2>/dev/null | sed -n 's/^Compile time options: //p') "
         case "$opts" in
@@ -655,7 +658,7 @@ ensure_resolver_sets() {
     id="$(. /etc/os-release 2>/dev/null; printf '%s' "${ID:-}")"
     ver="$(. /etc/os-release 2>/dev/null; printf '%s' "${VERSION_ID:-}")"
     case "$id" in
-        ubuntu) [[ "$(printf '%s\n' 24.04 "$ver" | sort -V | head -n1)" == "24.04" ]] \
+        ubuntu) low="$(printf '%s\n' 24.04 "$ver" | sort -V)"; [[ "${low%%$'\n'*}" == "24.04" ]] \
                     || die "Ubuntu $ver: её dnsmasq собран без поддержки nftset — VPN-транзит не поднимется. Нужна Ubuntu 24.04+ или Debian 12+" ;;
         debian) [[ "${ver%%.*}" =~ ^[0-9]+$ && "${ver%%.*}" -ge 12 ]] \
                     || die "Debian $ver: её dnsmasq собран без поддержки nftset — VPN-транзит не поднимется. Нужен Debian 12+ или Ubuntu 24.04+" ;;
@@ -1040,7 +1043,7 @@ pair_admin() {  # pair_admin TOKEN → печатает id админа или �
     # пришлёт код в чат, тот и админ.
     local out id
     out="$( cd "$INSTALL_DIR" && BOT_TOKEN="$1" ./venv/bin/python -m tools.pair --timeout 600 )" || return 1
-    id="$(sed -nE 's/^ADMIN_ID=([0-9]+)$/\1/p' <<<"$out" | head -n1)"
+    id="$(sed -nE 's/^ADMIN_ID=([0-9]+)$/\1/p' <<<"$out")"; id="${id%%$'\n'*}"
     [[ -n "$id" ]] || return 1
     printf '%s' "$id"
 }
@@ -1083,7 +1086,7 @@ optional_steps() {
     # Debian, ни в Ubuntu), а установка документирована как `curl | sudo bash`.
     # Поэтому второй источник — utmp: `who am i` печатает адрес в скобках.
     here="$(awk '{print $1}' <<<"${SSH_CONNECTION:-}")"
-    [[ -n "$here" ]] || here="$(who am i 2>/dev/null | sed -nE 's/.*\(([0-9a-fA-F.:]+)\).*/\1/p' | head -n1)"
+    [[ -n "$here" ]] || { here="$(who am i 2>/dev/null | sed -nE 's/.*\(([0-9a-fA-F.:]+)\).*/\1/p')"; here="${here%%$'\n'*}"; }
     [[ -n "$here" ]] || here="$(awk '{print $1}' <<<"${SSH_CLIENT:-}")"
     local prompt="Ограничить доступ по SSH"
     [[ -n "$here" ]] && prompt="$prompt адресом, с которого вы сейчас подключены ($here)"
@@ -1333,7 +1336,7 @@ ensure_host_autostart() {
     # имя — из настроек, а юнит с ним включается на автозагрузку: только имя интерфейса
     [[ -z "$iface" || "$iface" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] \
         || { warn "имя интерфейса AWG в настройках не по форме — автозагрузка не тронута"; return 0; }
-    if [[ -n "$iface" ]] && systemctl list-unit-files 'awg-quick@.service' 2>/dev/null | grep -q awg-quick; then
+    if [[ -n "$iface" ]] && grep -q awg-quick <<<"$(systemctl list-unit-files 'awg-quick@.service' 2>/dev/null || true)"; then
         if [[ "$(systemctl is-enabled "awg-quick@$iface" 2>/dev/null)" != "enabled" ]]; then
             systemctl enable "awg-quick@$iface" >/dev/null 2>&1 \
                 && ok "awg-quick@$iface включён на автозагрузку." \
@@ -1345,7 +1348,8 @@ ensure_host_autostart() {
 
 awg_state_get() {  # awg_state_get KEY → значение из /etc/awg-bot/awg.state
     [[ -f "$AWG_STATE" ]] || return 0
-    sed -nE "s/^$1=(.*)$/\1/p" "$AWG_STATE" | head -n1
+    local v; v="$(sed -nE "s/^$1=(.*)$/\1/p" "$AWG_STATE")" || return
+    [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
 }
 awg_state_set() {  # awg_state_set KEY VALUE (создаёт файл, сохраняет прочие строки)
     mkdir -p "$(dirname "$AWG_STATE")"
@@ -1358,7 +1362,7 @@ awg_state_set() {  # awg_state_set KEY VALUE (создаёт файл, сохр�
         printf '%s=%s\n' "$1" "$2" >> "$AWG_STATE"
     fi
 }
-lock_get() { [[ -f "$AWG_LOCK_FILE" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$AWG_LOCK_FILE" | head -n1 || true; }
+lock_get() { local v=""; [[ -f "$AWG_LOCK_FILE" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$AWG_LOCK_FILE")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
 
 ensure_awg_module_loaded() {
     # Собранный модуль начинает работать только после подмены работающего:
@@ -1370,7 +1374,7 @@ ensure_awg_module_loaded() {
     # заметило бы подмены вовсе.
     [[ -f "$AWG_LOCK_FILE" ]] || return 0
     local want have
-    want="$(modinfo -F srcversion amneziawg 2>/dev/null | head -n1 || true)"
+    want="$(modinfo -F srcversion amneziawg 2>/dev/null || true)"; want="${want%%$'\n'*}"
     have="$(cat /sys/module/amneziawg/srcversion 2>/dev/null || true)"
     [[ -n "$want" && -n "$have" && "$have" != "$want" ]] || return 0
     log "ядро AmneziaWG: работает модуль прежних исходников — подменяю (интерфейсы лягут на секунды)…"
@@ -1476,7 +1480,7 @@ cmd_uninstall() {
     # (app.yaml нет — пусто; под pipefail упавший sed иначе молча ронял бы снятие кодом 2)
     local role=""
     [[ -f "$ETC_DIR/conf/app.yaml" ]] \
-        && role="$(sed -nE 's/^ *role: *"?([a-z]+)"?.*/\1/p' "$ETC_DIR/conf/app.yaml" 2>/dev/null | head -n1 || true)"
+        && { role="$(sed -nE 's/^ *role: *"?([a-z]+)"?.*/\1/p' "$ETC_DIR/conf/app.yaml" 2>/dev/null || true)"; role="${role%%$'\n'*}"; }
     [[ -n "$role" ]] || warn "роль установки не прочитана ($ETC_DIR/conf/app.yaml) — снимаю обвязку сервера AWG"
     # ПОРЯДОК КРИТИЧЕН: сперва БЕЗУСЛОВНО и СИНХРОННО убираем
     # то, из-за чего установка считается установкой (код + симлинк), чтобы
@@ -1931,7 +1935,11 @@ cmd_join() {  # join <команда подключения> | --status — шл
 
 cmd_status() {
     echo "Пути: код=$INSTALL_DIR conf=$CONF_DIR env=$ENV_FILE data=$DATA_DIR"
-    systemctl status "$SERVICE" --no-pager -l -o short-iso 2>/dev/null | head -n 12 || warn "юнит $SERVICE не найден"
+    # двенадцать строк статуса — без конвейера в head (под pipefail длинный статус ронял бы systemctl SIGPIPE)
+    local st rc=0 n=0 line
+    st="$(systemctl status "$SERVICE" --no-pager -l -o short-iso 2>/dev/null)" || rc=$?
+    [[ -z "$st" ]] || while [[ $n -lt 12 ]] && IFS= read -r line; do printf '%s\n' "$line"; n=$((n + 1)); done <<<"$st"
+    [[ $rc -eq 0 ]] || warn "юнит $SERVICE не найден"
     if [[ -f "$CORE_UNIT_PATH" ]]; then
         echo "core: $(systemctl is-active "$CORE_SERVICE" 2>/dev/null || true) — journalctl -u $CORE_SERVICE -e -o short-iso"
     fi

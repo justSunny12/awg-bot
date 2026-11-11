@@ -47,8 +47,9 @@
 # окна переезда профилей, их конфиги процесс открытия уже положил в
 # $RUN/awg/<имя>.conf), GUEST_CHANNEL_PORT (гостевой канал с линков шлюзов в
 # зону, 8787; бот передаёт его и при --shell — routing.link_channel_port
-# резерва), GUEST_MEMORY_MB (потолок памяти юнита гостя, МБ, не меньше 160:
-# MemoryMax, MemoryHigh — на 32 меньше; процесс открытия считает его от размера
+# резерва), GUEST_MEMORY_MB (потолок памяти юнита гостя, МБ, не меньше 400:
+# MemoryMax, MemoryHigh — 4/5 его: вес гостя в работе, выше которого ядро его
+# тормозит, а до MemoryMax остаётся четверть; процесс открытия считает его от размера
 # базы основы, бот резерва при --guest-mem — от базы гостя перед своим стартом
 # гостя), GUEST_STORE_MB (и при --store: размер tmpfs хранилища гостя, МБ, от
 # 32 до 4096 — мусор или меньше 32 даёт 32, больше 4096 — 4096; бот резерва считает
@@ -66,6 +67,9 @@
 # сторон линков и из state.json) не по форме пропускаются — в таблицу зоны и в
 # команды идут только адреса, подсети и имена.
 #
+# Порог привилегированных портов в зоне (net.ipv4.ip_unprivileged_port_start,
+# --shell и --take) — наименьший из портов вебхука WEBHOOK_PORTS: гость слушает
+# вебхук без права CAP_NET_BIND_SERVICE, порты ниже порога (53 резолвера) ему закрыты.
 # Песочница юнитов зоны: гость и резолвер зоны не видят /run/awg-core (сокет
 # core хоста — гость к нему не ходит, у него своё пространство) и не пишут в
 # контрольные группы (ProtectControlGroups). Блокировки гостя — таблица
@@ -498,11 +502,24 @@ link_sides_up() {   # стороны постоянных линков шлюз�
     done
 }
 
+zone_port_floor() {   # порог привилегированных портов в зоне — наименьший из WEBHOOK_PORTS
+    # Гость слушает вебхук внутри зоны на порту из WEBHOOK_PORTS (DNAT хоста ведёт туда тот же порт),
+    # а у его юнита права на порт ниже 1024 нет (CapabilityBoundingSet без CAP_NET_BIND_SERVICE). Порог
+    # задаётся на сетевое пространство, а не на хост: в зоне без права можно занять порт от наименьшего
+    # порта вебхука и выше, ниже (53 резолвера зоны и прочее) — по-прежнему только с правом. Право у
+    # юнита дало бы процессу, который принимает запросы из сети, любой порт ниже 1024 в зоне — и 53
+    local p floor=""
+    for p in $WEBHOOK_PORTS; do if [ -z "$floor" ] || [ "$p" -lt "$floor" ]; then floor="$p"; fi; done
+    nsx sysctl -qw "net.ipv4.ip_unprivileged_port_start=$floor" 2>/dev/null \
+        || say "ВНИМАНИЕ: порог привилегированных портов в зоне не выставлен — гостевой экземпляр не сможет слушать вебхук на порту ниже 1024"
+}
+
 cmd_shell() {
     need_root
     [ -e "$NS" ] || ip netns add "$ZONE" || die "пространство $ZONE не создалось"
     nsx ip link set lo up
     nsx sysctl -qw net.ipv4.ip_forward=1 2>/dev/null || true
+    zone_port_floor
     mkdir -p "$LINKS_DIR"; chmod 0700 "$LINKS_DIR"
     link_sides_up
     tg_path_up
@@ -552,15 +569,19 @@ RuntimeMaxUse=16M
 EOF
 }
 
-guest_mem_mb() {   # потолок памяти гостя (МБ) из GUEST_MEMORY_MB: не число или меньше 160 — 160
-    local mem="${GUEST_MEMORY_MB:-160}"
-    case "$mem" in ''|*[!0-9]*) mem=160 ;; esac
-    [ "${#mem}" -le 6 ] || mem=160                  # длиннее шести цифр — мусор (и без переполнения в [ ])
-    [ "$mem" -ge 160 ] 2>/dev/null || mem=160
+guest_mem_mb() {   # потолок памяти гостя (МБ) из GUEST_MEMORY_MB: не число или меньше 400 — 400
+    # 400 — потолок без базы (rsvzone.GUEST_MEM_FLOOR_MB): полный процесс бота весит около 210 МБ
+    local mem="${GUEST_MEMORY_MB:-400}"
+    case "$mem" in ''|*[!0-9]*) mem=400 ;; esac
+    [ "${#mem}" -le 6 ] || mem=400                  # длиннее шести цифр — мусор (и без переполнения в [ ])
+    [ "$mem" -ge 400 ] 2>/dev/null || mem=400
     printf '%s' "$mem"
 }
 
 write_units() {   # write_units GUEST_IF
+    # MemoryHigh — 4/5 потолка: вес гостя в работе (rsvzone.guest_need_mb), выше которого ядро тормозит
+    # процесс, возвращая память; до MemoryMax — четверть. Прежний порог «на 32 ниже потолка» стоял ниже веса
+    # процесса — гость замирал в ожидании возврата памяти
     # потолок памяти гостя (МБ) — от размера базы (её копия в tmpfs и в памяти бота): GUEST_MEMORY_MB
     # считает процесс открытия при --take, бот резерва — при своём старте гостя (--guest-mem)
     local mem; mem="$(guest_mem_mb)"
@@ -610,7 +631,7 @@ CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 LogNamespace=$ZONE
 MemorySwapMax=0
-MemoryHigh=$(( mem - 32 ))M
+MemoryHigh=$(( mem * 4 / 5 ))M
 MemoryMax=${mem}M
 LimitCORE=0
 
@@ -625,7 +646,7 @@ cmd_guest_mem() {   # потолок памяти гостя заново: ба�
     [ -f "$UNIT" ] || die "юнита гостя нет — зона не поднята"
     local mem; mem="$(guest_mem_mb)"
     # через временный файл, не sed -i: одна запись на любой sed, юнит не остаётся наполовину
-    sed -e "s/^MemoryHigh=.*/MemoryHigh=$(( mem - 32 ))M/" -e "s/^MemoryMax=.*/MemoryMax=${mem}M/" "$UNIT" > "$UNIT.tmp" \
+    sed -e "s/^MemoryHigh=.*/MemoryHigh=$(( mem * 4 / 5 ))M/" -e "s/^MemoryMax=.*/MemoryMax=${mem}M/" "$UNIT" > "$UNIT.tmp" \
         && mv -f "$UNIT.tmp" "$UNIT" || { rm -f "$UNIT.tmp"; die "потолок памяти гостя не записан"; }
     systemctl daemon-reload
     say "guest-mem: ${mem}M"
@@ -724,6 +745,7 @@ cmd_take() {
     is_cidr4 "$addr" || die "адрес клона не по форме (GUEST_ADDR)"
     [ -z "${GUEST_PROBE_ADDR:-}" ] || is_cidr4 "${GUEST_PROBE_ADDR:-}" || is_addr4 "${GUEST_PROBE_ADDR:-}" || die "адрес ответчика не по форме (GUEST_PROBE_ADDR)"
     [ -z "${GUEST_PROBE_NET:-}" ] || is_cidr4 "${GUEST_PROBE_NET:-}" || die "подсеть зондов не по форме (GUEST_PROBE_NET)"
+    zone_port_floor                                  # оболочка прежнего выпуска порога не ставила
     store_mount
     # конфиг клона — только из stdin в хранилище в памяти; конфиги дополнительных
     # интерфейсов (окно переезда профилей — второй интерфейс основы) процесс

@@ -96,6 +96,9 @@
 # ВАЖНОЕ СЛЕДСТВИЕ: при запуске из трубы stdin занят самим скриптом, поэтому
 # ВСЕ вопросы задаются в /dev/tty (здесь и дальше, в awg-bot.sh). Иначе визард
 # «прочитал» бы собственный текст вместо ответа и молча ушёл по умолчаниям.
+# Терминала нет вовсе (повтор кита без него) — меню над рабочей установкой не
+# задаётся: отказ словами; остаток прерванной установки (каталог кода без venv)
+# убирается без вопроса — его ответ по умолчанию и так «да», данных он не трогает.
 #
 # Прочие способы (когда архив уже скачан):
 #   sudo bash install/awg-bot-install.sh   (из распакованной поставки)
@@ -147,7 +150,7 @@ log() { printf '%s[install]%s %s\n' "$c_info" "$c_off" "$*"; }
 
 JOIN_TOKEN=""; JOIN_SLOT=""; JOIN_VER=""; JOIN_HOST=""; JOIN_ID=""
 JOIN_STATE_FILE="/etc/awg-gw/join.json"           # файл сопряжения агента (domain/gateway/join.py)
-ASSUME_YES=0                                       # --yes: «подключить заново?» без вопроса
+ASSUME_YES=0                                       # --yes: «подключить заново?» и «убрать остаток прерванной установки?» без вопроса
 join_sum_ok() {  # join_sum_ok БАЙТ… — контрольная сумма токена (BLAKE2b, 4 байта); нет b2sum — не сверяем
     command -v b2sum >/dev/null 2>&1 || return 0
     local -a b=("$@")
@@ -208,7 +211,8 @@ verify_archive() {  # verify_archive TGZ SRC_ROOT — сверить sha256 с �
     # он не повторяет, но выпуск знает. Своя сборка (--skip-verify) — пусто.
     local tgz="$1" root="$2" ver repo want have
     INSTALLED_DIGEST=""
-    ver="$(sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' "$root/awgbot/__version__.py" 2>/dev/null | head -n1)" || ver=""
+    ver="$(sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' "$root/awgbot/__version__.py" 2>/dev/null)" || ver=""
+    ver="${ver%%$'\n'*}"
     if [[ "$SKIP_VERIFY" == "1" ]]; then
         have=""
         if [[ -n "${AWG_BOT_VERIFIED_SHA256:-}" && -n "$ver" && -f "$tgz" ]] && command -v sha256sum >/dev/null 2>&1; then
@@ -380,29 +384,35 @@ else
 fi
 
 # ── прошлая установка: обновить, снести и поставить заново, отмена ───────────
-ver_of() { sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' "$1" 2>/dev/null | head -n1; }
+# Первая строка вывода — не конвейером в head: под pipefail head, вышедший на первой строке,
+# роняет писателя SIGPIPE (141), и конвейер «падает», когда строк больше одной
+ver_of() { local v; v="$(sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' "$1" 2>/dev/null)" || return; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
 installed_role() {   # роль прошлой установки из app.yaml; файла нет — пусто и строка об этом
     # проверка до конвейера: под pipefail упавший sed молча ронял установщик кодом 2
     if [[ ! -f "$ETC_DIR/conf/app.yaml" ]]; then
         log "роль прошлой установки не прочитана: нет $ETC_DIR/conf/app.yaml — считаю её сервером AWG" >&2
         return 0
     fi
-    sed -nE 's/^ *role: *"?([a-z]+)"?.*/\1/p' "$ETC_DIR/conf/app.yaml" 2>/dev/null | head -n1 || true
+    local r; r="$(sed -nE 's/^ *role: *"?([a-z]+)"?.*/\1/p' "$ETC_DIR/conf/app.yaml" 2>/dev/null)" || r=""
+    [[ -z "$r" ]] || printf '%s\n' "${r%%$'\n'*}"
 }
 ver_lt() {   # $1 < $2 по X.Y.Z.P
-    [[ -n "$1" && -n "$2" && "$1" != "$2" ]] \
-        && [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" == "$1" ]]
+    local low
+    [[ -n "$1" && -n "$2" && "$1" != "$2" ]] && low="$(printf '%s\n%s\n' "$1" "$2" | sort -V)" \
+        && [[ "${low%%$'\n'*}" == "$1" ]]
 }
 # Минимум обновления поставки (UPDATE_FROM в awgbot/core/compat.py, читается так же, как её
 # версия): установка ниже сначала обновляется на него — шагов перехода с версий ниже в
 # поставке нет. Тот же отказ даст и `awg-bot update`; здесь он раньше, в меню.
 src_update_from() {
+    local from
     if [[ -n "${SRC_ROOT:-}" ]]; then
-        sed -nE 's/^UPDATE_FROM *= *"([0-9][0-9.]*)".*/\1/p' "$SRC_ROOT/awgbot/core/compat.py" 2>/dev/null | head -n1
+        from="$(sed -nE 's/^UPDATE_FROM *= *"([0-9][0-9.]*)".*/\1/p' "$SRC_ROOT/awgbot/core/compat.py" 2>/dev/null)" || return
     else
-        tar -xzOf "$TGZ" --wildcards '*awgbot/core/compat.py' 2>/dev/null \
-            | sed -nE 's/^UPDATE_FROM *= *"([0-9][0-9.]*)".*/\1/p' | head -n1
+        from="$(tar -xzOf "$TGZ" --wildcards '*awgbot/core/compat.py' 2>/dev/null \
+            | sed -nE 's/^UPDATE_FROM *= *"([0-9][0-9.]*)".*/\1/p')" || return
     fi
+    [[ -z "$from" ]] || printf '%s\n' "${from%%$'\n'*}"
 }
 update_from_why() {   # update_from_why HAVE NEW — причина отказа, если установка HAVE ниже минимума поставки NEW; иначе пусто
     local from; from="$(src_update_from)"
@@ -520,7 +530,8 @@ if [[ -n "${JOIN_TOKEN:-}" ]]; then
         src_ver="$(ver_of "$SRC_ROOT/awgbot/__version__.py")"
     else
         src_ver="$(tar -xzOf "$TGZ" --wildcards '*awgbot/__version__.py' 2>/dev/null \
-                   | sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' | head -n1)" || src_ver=""
+                   | sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p')" || src_ver=""
+        src_ver="${src_ver%%$'\n'*}"
     fi
     [[ -z "$src_ver" || "$src_ver" == "$JOIN_VER" ]] \
         || die "поставка — v$src_ver, а команда подключения ставит агента v$JOIN_VER (версия сервера AWG) —
@@ -589,7 +600,8 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
         new_ver="$(ver_of "$SRC_ROOT/awgbot/__version__.py")"
     else
         new_ver="$(tar -xzOf "$TGZ" --wildcards '*awgbot/__version__.py' 2>/dev/null \
-                   | sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p' | head -n1)"
+                   | sed -nE 's/^__version__ *= *"([^"]+)".*/\1/p')"
+        new_ver="${new_ver%%$'\n'*}"
     fi
     newer=0; ver_lt "$have_ver" "$new_ver" && newer=1
     # установка ниже минимума поставки — пункт 1 говорит, какой выпуск нужен сначала
@@ -605,6 +617,9 @@ if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
     fi
     printf '  2) Удалить прошлую установку вместе с данными и настройками, затем чистая установка\n' >&2
     printf '  3) Отмена\n' >&2
+    # без терминала (труба кита, ssh без -t) выбрать некому: отказ словами, а не «/dev/tty: No such device»
+    { : < /dev/tty; } 2>/dev/null \
+        || die "спросить негде (нет терминала): awg-bot уже установлен в $INSTALL_DIR — обновить: sudo awg-bot update; снести и поставить заново — этот же установщик в терминале"
     read -r -p "Выбор [1-3]: " __ch < /dev/tty
     case "${__ch:-3}" in
         1)
@@ -663,7 +678,15 @@ fi
 # Не тупикуем: предлагаем дочистить и продолжить с нуля.
 if [[ -e "$INSTALL_DIR" ]]; then
     printf '%s[install:!]%s найден остаток прошлой установки в %s (без рабочего venv).\n' "$c_err" "$c_off" "$INSTALL_DIR" >&2
-    read -r -p "Удалить его и установить с нуля? [Y/n]: " __a < /dev/tty; __a="${__a:-y}"
+    # Вопрос с ответом «да» по умолчанию, и данные он не трогает (каталоги настроек и данных
+    # остаются): без терминала (повтор кита после прерванной установки) или с --yes — тот же «да»
+    if [[ "$ASSUME_YES" == "1" ]]; then
+        log "остаток прошлой установки в $INSTALL_DIR убираю и ставлю с нуля (--yes)"; __a=y
+    elif ! { : < /dev/tty; } 2>/dev/null; then
+        log "терминала нет — остаток прошлой установки в $INSTALL_DIR убираю и ставлю с нуля"; __a=y
+    else
+        read -r -p "Удалить его и установить с нуля? [Y/n]: " __a < /dev/tty; __a="${__a:-y}"
+    fi
     [[ "${__a,,}" == "y" ]] || die "прервано — уберите $INSTALL_DIR вручную и повторите"
     rm -rf "$INSTALL_DIR"; rm -f "$SELF_LINK"
 fi
@@ -691,7 +714,7 @@ else
     chown -R root:root "$INSTALL_DIR"      # архив несёт uid машины, где собран
     # архив может содержать один верхний каталог — нормализуем
     if [[ ! -f "$INSTALL_DIR/awgbot/__main__.py" ]]; then
-        sub="$(ls -d "$INSTALL_DIR"/*/ 2>/dev/null | head -n1 || true)"
+        sub="$(ls -d "$INSTALL_DIR"/*/ 2>/dev/null || true)"; sub="${sub%%$'\n'*}"
         [[ -n "$sub" && -f "$sub/awgbot/__main__.py" ]] || die "в архиве нет awgbot/ — не та поставка?"
         ( shopt -s dotglob; mv "$sub"* "$INSTALL_DIR"/ ) && rmdir "$sub" 2>/dev/null || true
     fi

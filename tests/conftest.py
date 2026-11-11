@@ -822,10 +822,12 @@ def _reserve_zone_has_everything(monkeypatch):
     """Чего не хватает гостевой зоне (reserve/compat.zone_why) — по плану
     настоящего скрипта зоны машины прогона: на машине без dnsmasq (и без
     пространств имён) направление «ко мне» закрылось бы в каждом тесте пары.
-    Здесь зоне всего хватает; причины проверяет tests/unit/test_reserve_zone_why.py
+    Здесь зоне всего хватает — и памяти тоже (машина прогона не обязана держать
+    гостевой экземпляр); причины проверяет tests/unit/test_reserve_zone_why.py
     настоящей функцией (её ссылка взята при импорте, до подмены)."""
     from awgbot.domain.services.reserve import compat as _compat
-    monkeypatch.setattr(_compat, "zone_why", lambda: "")
+    monkeypatch.setattr(_compat, "zone_why", lambda db_bytes=0: "")
+    monkeypatch.setattr(_compat, "mem_available_mb", lambda: None)
 
 
 @pytest.fixture(autouse=True)

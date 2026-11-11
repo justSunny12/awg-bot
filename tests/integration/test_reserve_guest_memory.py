@@ -96,7 +96,7 @@ def test_the_guest_base_is_the_biggest_of_the_store_the_snapshot_and_the_replica
 def test_the_fit_remounts_the_store_and_rewrites_the_unit_ceiling_by_that_base(script):
     rsvzone.REP_PATH.parent.mkdir(parents=True, exist_ok=True)
     rsvzone.REP_PATH.write_bytes(_replica(120 * MB))
-    assert rsvzone.guest_fit() == rsvzone.guest_memory_mb(120 * MB) == 96 + 120 + 16 + 360
+    assert rsvzone.guest_fit() == rsvzone.guest_memory_mb(120 * MB) == -(-(288 + 120 + 16 + 360) * 5 // 4)
     assert script.calls == [("--store", {"GUEST_STORE_MB": str(rsvzone.store_mb(120 * MB))}),
                             ("--guest-mem", {"GUEST_MEMORY_MB": str(rsvzone.guest_memory_mb(120 * MB))})], script.calls
 
@@ -192,12 +192,13 @@ def _guest_mem(tmp_path: Path, unit_text: str | None, **env: str) -> subprocess.
 UNIT = "[Service]\nMemorySwapMax=0\nMemoryHigh=128M\nMemoryMax=160M\nLimitCORE=0\n"
 
 
-@pytest.mark.parametrize("mb, want", [("700", 700), ("", 160), ("90", 160), ("много", 160), ("99999999999", 160)])
+@pytest.mark.parametrize("mb, want", [("700", 700), ("", 400), ("90", 400), ("160", 400), ("много", 400),
+                                      ("99999999999", 400)])
 def test_the_script_rewrites_only_the_memory_lines_of_the_guest_unit(tmp_path, mb, want):
     r = _guest_mem(tmp_path, UNIT, GUEST_MEMORY_MB=mb)
     assert r.returncode == 0, r.stderr
     text = (tmp_path / "guest.service").read_text()
-    assert text == UNIT.replace("MemoryHigh=128M", f"MemoryHigh={want - 32}M").replace("MemoryMax=160M", f"MemoryMax={want}M")
+    assert text == UNIT.replace("MemoryHigh=128M", f"MemoryHigh={want * 4 // 5}M").replace("MemoryMax=160M", f"MemoryMax={want}M")
     assert (tmp_path / "systemctl.log").read_text().split() == ["daemon-reload"], "юнит переписан без daemon-reload"
     assert not (tmp_path / "guest.service.tmp").exists()
 

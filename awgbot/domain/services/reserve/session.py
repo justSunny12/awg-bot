@@ -322,8 +322,14 @@ class ReserveSessionMixin:
         return notes
 
     def _my_side(self) -> dict:
+        # память гостю — под базу второй стороны из её пакета (0 — размер не известен), и только пока
+        # зона свободна: гость, который уже здесь, свою память уже занял
+        db = None
+        if self.reserve_zone_free():
+            from awgbot.infra import rsvzone
+            db = rsvzone.db_size_of(self.rsv_get("rsv_pkg_in").get("db_size"))
         return compat.my_side(ready=settings.get_bool("reserve.ready", False),
-                              has_gateway=self.reserve_has_gateway(), ports=self._client_ports())
+                              has_gateway=self.reserve_has_gateway(), ports=self._client_ports(), db_bytes=db)
 
     def reserve_directions(self) -> dict:
         """{"out": (готово, причина), "in": (готово, причина)} по последнему st."""

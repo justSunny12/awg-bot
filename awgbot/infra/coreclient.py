@@ -8,6 +8,14 @@
 Где сокет, говорит то же окружение, что и самому core (`AWG_CORE_SOCK`), по
 умолчанию — путь из его юнита.
 
+Частью в привете процесс называет ту, что core разрешит его классу, а класс core
+выдаёт по юниту процесса (`core/callers.py`, одно правило на обе стороны):
+процесс открытия резерва (юнит `awg-bot-rsvopen…`) — `open`, остальные — `agent`.
+Права это не даёт и не отнимает: класс core считает сам, по юниту, который
+назвало ядро; часть не по классу — отказ `denied`. Так процесс открытия
+резерва, запущенный ботом временным юнитом, получает команды зоны, а тот же
+код из терминала (`awg-bot reserve open`, root вне юнита) — свои, как агент.
+
 Гостевой экземпляр (`config.GUEST`) к core хоста не ходит: он работает от
 того же пользователя, и core принял бы его за бота хоста — команды гостя
 легли бы в состояние самого хоста. Любой вызов оттуда — отказ `denied`
@@ -21,6 +29,7 @@ import threading
 from typing import Any, Final, TypeVar, cast
 
 from awgbot.common import config
+from awgbot.core import callers
 from awgbot.core.dns import api as dns_api
 from awgbot.core.fw import api as fw_api
 from awgbot.core.iface import api as iface_api
@@ -44,19 +53,30 @@ T = TypeVar("T")
 SOCK_ENV: Final = "AWG_CORE_SOCK"
 SOCK_DEFAULT: Final = "/run/awg-core/core.sock"
 CONNECTIONS: Final = 4                   # меньше доли класса `agent` у core: место остаётся терминалу и повторам
+OWN_PARTS: Final = frozenset({"open"})   # классы core по юниту, которые здороваются своей частью (остальные — `agent`)
 
 _lock = threading.Lock()
 _caller: Caller | None = None
 _stubs: dict[str, Any] = {}
 
 
+def own_part(pid: int | None = None) -> str:
+    """Часть, которой процесс `pid` (по умолчанию — этот) здоровается с core: класс,
+    который core выдаст ему по юниту (`callers.unit_class`), если это класс со своей
+    частью (`open`), иначе — `agent`."""
+    got = callers.unit_class(callers.unit_of(os.getpid() if pid is None else pid))
+    return got if got in OWN_PARTS else "agent"
+
+
 def caller() -> Caller:
-    """Вызывающая сторона к core — одна на процесс, собирается при первом вызове."""
+    """Вызывающая сторона к core — одна на процесс, собирается при первом вызове;
+    часть привета — по юниту процесса (`own_part`)."""
     global _caller
     with _lock:
         if _caller is None:
             path = os.environ.get(SOCK_ENV, SOCK_DEFAULT)
-            _caller = Patient(Pool(lambda: SyncClient(path, part="agent", via="core"), CONNECTIONS, via="core"))
+            part = own_part()
+            _caller = Patient(Pool(lambda: SyncClient(path, part=part, via="core"), CONNECTIONS, via="core"))
         return _caller
 
 

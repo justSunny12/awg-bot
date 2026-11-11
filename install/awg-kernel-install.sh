@@ -99,9 +99,13 @@ AWG_STATE="${AWG_STATE:-/etc/awg-bot/awg.state}"
 _KEY_MODULE_TAG="AWG_MODULE_TAG_BUILT"
 _KEY_TOOLS_TAG="AWG_TOOLS_TAG_BUILT"
 
+# Первая строка — без конвейера в head и проверка вывода — без `| grep -q`: под pipefail
+# читатель, вышедший на первой строке, роняет писателя SIGPIPE, и конвейер «падает»
+# (141) ровно тогда, когда строк больше одной (dkms status модуля под двумя ядрами)
+first_line() { local l=""; IFS= read -r l <<<"${1:-}" || true; [[ -z "${1:-}" ]] || printf '%s\n' "$l"; }
 state_get() {  # state_get KEY → значение или пусто
     [[ -f "$AWG_STATE" ]] || return 0
-    sed -nE "s/^$1=(.*)$/\1/p" "$AWG_STATE" | head -n1
+    first_line "$(sed -nE "s/^$1=(.*)$/\1/p" "$AWG_STATE")"
 }
 state_set() {  # state_set KEY VALUE
     mkdir -p "$(dirname "$AWG_STATE")"
@@ -116,13 +120,13 @@ state_set() {  # state_set KEY VALUE
 }
 
 installed_module() {   # версия модуля, доступного ТЕКУЩЕМУ ядру (на диске)
-    modinfo -F version "$MODULE" 2>/dev/null | head -n1 || true
+    first_line "$(modinfo -F version "$MODULE" 2>/dev/null || true)"
 }
 loaded_module() {      # версия работающего модуля (пусто — не загружен)
     cat "/sys/module/$MODULE/version" 2>/dev/null || true
 }
 installed_src() {      # srcversion модуля на диске — хеш ИСХОДНИКОВ
-    modinfo -F srcversion "$MODULE" 2>/dev/null | head -n1 || true
+    first_line "$(modinfo -F srcversion "$MODULE" 2>/dev/null || true)"
 }
 loaded_src() {         # srcversion работающего модуля
     cat "/sys/module/$MODULE/srcversion" 2>/dev/null || true
@@ -132,7 +136,7 @@ built_tag() {          # тег, из которого собран модуль
 }
 installed_tools() {    # "amneziawg-tools v3.1.20260812 - …" → 3.1.20260812
     command -v awg >/dev/null 2>&1 || { printf ''; return 0; }
-    awg --version 2>/dev/null | sed -nE 's/^amneziawg-tools v?([^ ]+).*/\1/p' | head -n1
+    first_line "$(awg --version 2>/dev/null | sed -nE 's/^amneziawg-tools v?([^ ]+).*/\1/p' || true)"
 }
 kernels_with_headers() {  # все установленные ядра, у которых есть каталог сборки
     local d
@@ -340,7 +344,7 @@ step_module() {
         grep -q "^PACKAGE_VERSION=\"$mtag\"" "$tree/dkms.conf" || die "dkms.conf: версия не выставлена"
     fi
     run rm -rf "$tmp"
-    if ! dkms status -m "$MODULE" -v "$mtag" 2>/dev/null | grep -q .; then
+    if [[ -z "$(dkms status -m "$MODULE" -v "$mtag" 2>/dev/null || true)" ]]; then
         run dkms add -m "$MODULE" -v "$mtag"
     fi
     local built=0

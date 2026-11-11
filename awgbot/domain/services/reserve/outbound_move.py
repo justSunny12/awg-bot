@@ -163,7 +163,12 @@ class ReserveMoveMixin:
         (outbound_keep)."""
         out = self._out()
         if out.get("state") == "leaving":
-            return self._move_fail(f"«{self.reserve_peer_name()}» не поднял профили — {reason}")
+            acts = self._move_fail(f"«{self.reserve_peer_name()}» не поднял профили — {reason}")
+            if acts and str(out.get("step") or "") in ("release", "released"):
+                # бот уже передавался: поллинг остановлен (`release`, rsv_poll = away) — дома право
+                # отвечать снова решает Telegram, разбудить сразу, а не ждать перепроверки (до 7 мин)
+                acts.append(("wake_poll",))
+            return acts
         if rec and str(out.get("state") or "home") in ("home", "away"):
             return self.reserve_rec_back_mark(reason)
         return []

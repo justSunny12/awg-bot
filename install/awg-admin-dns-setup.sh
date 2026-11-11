@@ -199,7 +199,8 @@ case "$MODE" in
         ;;
     status)
         active=0; systemctl is-active --quiet "$ADMIN_UNIT" 2>/dev/null && active=1
-        up=""; [[ -f "$CONF" ]] && up="$(sed -nE 's/^server=([0-9.]+)$/\1/p' "$CONF" | head -n 1)"
+        # первая строка — не конвейером в head: под pipefail head роняет sed SIGPIPE, когда строк больше
+        up=""; [[ -f "$CONF" ]] && up="$(sed -nE 's/^server=([0-9.]+)$/\1/p' "$CONF")" && up="${up%%$'\n'*}"
         rec=0; [[ -s "$RECORDS" ]] && rec=1
         printf 'ADDR=%s\nACTIVE=%s\nUPSTREAM=%s\nRECORDS=%s\n' "$ADMIN_ADDR" "$active" "$up" "$rec"
         [[ -f "$CONF" && "$active" -eq 1 ]]

@@ -117,6 +117,8 @@ class InboundMixin:
                                       int(body.get("ttl") or 0))
         if why:
             await send_line(sess, "down", {"reason": why[:pairproto.MAX_REASON]})
+            # отказ виден и здесь: журнал и уведомление моему администратору теми же словами
+            await self._actions(await asyncio.to_thread(self.services.reserve_refused_here, why[:pairproto.MAX_REASON]))
 
     async def _in_open_eph(self, sess: _Session, body: dict) -> None:
         await self._actions(await asyncio.to_thread(self.services.reserve_open_eph_in, int(body["gen"]),

@@ -251,7 +251,8 @@ restore_blocks() {  # DROP заблокированным из итога сли
 
 restore_provision() {  # новый сервер, обвязка в бэкапе развёрнута, на хосте — нет: развернуть до линков
     local base="$INSTALL_DIR/install"
-    if ! systemctl list-unit-files dnsmasq.service 2>/dev/null | grep -q dnsmasq.service; then
+    # без конвейера в grep -q: под pipefail ранний выход grep роняет systemctl SIGPIPE
+    if ! grep -q dnsmasq.service <<<"$(systemctl list-unit-files dnsmasq.service 2>/dev/null || true)"; then
         apt-get install -y --no-install-recommends dnsmasq >/dev/null 2>&1 \
             || { warn "dnsmasq не поставился — обвязку РФ-доступа разверни из чата бота"; return 1; }
     fi
@@ -279,7 +280,7 @@ cmd_restore() {
         [[ -f "$src" ]] || die "не найден: $src"
     else
         [[ -d "$BACKUP_DIR" ]] || die "нет каталога бэкапов $BACKUP_DIR — укажи путь: awg-bot restore <файл>"
-        src="$(ls -1t "$BACKUP_DIR"/awg-bot-backup-*.tgz.enc 2>/dev/null | head -n1 || true)"
+        src="$(ls -1t "$BACKUP_DIR"/awg-bot-backup-*.tgz.enc 2>/dev/null || true)"; src="${src%%$'\n'*}"
         [[ -n "$src" ]] || die "бэкапов не найдено в $BACKUP_DIR — укажи путь: awg-bot restore <файл>"
     fi
     RESTORE_TARGETS=(); RESTORE_DONE_T=(); RESTORE_HAD_OLD=(); RESTORE_PHASE=""; RESTORE_FAIL=""
@@ -322,10 +323,11 @@ cmd_restore() {
     rel_out="$(bot_tool tools.restore_release --meta "$copy/state/backup-meta.json" --out "$tmp/release.tgz" \
                ${release:+--archive "$release"} 2>"$tmp/release.err")" \
         || restore_die "$(cat "$tmp/release.err" 2>/dev/null || echo "выпуск бэкапа не проверен")"
-    local rel_first rel_lines=""; rel_first="$(printf '%s\n' "$rel_out" | head -n1)"
+    local rel_first rel_lines=""; rel_first="${rel_out%%$'\n'*}"
     if [[ -n "$rel_first" && "$rel_first" != "same" ]]; then
         RESTORE_TO="$rel_first"
-        RESTORE_DIGEST="$(sed -n 's/.*"digest": *"sha256:\([0-9a-f]*\)".*/\1/p' "$copy/state/backup-meta.json" | head -n1)"
+        RESTORE_DIGEST="$(sed -n 's/.*"digest": *"sha256:\([0-9a-f]*\)".*/\1/p' "$copy/state/backup-meta.json")"
+        RESTORE_DIGEST="${RESTORE_DIGEST%%$'\n'*}"
         relsrc="$(restore_release_tree "$tmp/release.tgz" "$tmp/release")" || restore_die "${relsrc:-архив выпуска не распаковался}"
         # повышение через версию совместимости выпуска: его код данных этой
         # версии не принимает — сначала обычное обновление по цепочке минимумов
@@ -341,7 +343,7 @@ cmd_restore() {
     [[ -n "$RESTORE_PLAN_FILE" && -f "$RESTORE_PLAN_FILE" ]] && cp "$RESTORE_PLAN_FILE" "$expect"
     if [[ -n "$rel_lines" ]]; then
         # как в вопросе бота: заголовок плана, строка версии, остальное
-        printf '%s\n%s\n' "$(printf '%s\n' "$plan" | head -n1)" "$rel_lines"
+        printf '%s\n%s\n' "${plan%%$'\n'*}" "$rel_lines"
         printf '%s\n\n' "$(printf '%s\n' "$plan" | tail -n +2)"
     else
         printf '%s\n\n' "$plan"
@@ -406,7 +408,7 @@ cmd_restore() {
 restore_release_tree() {  # restore_release_tree TGZ DIR → печатает каталог поставки (или причину, код 1)
     mkdir -p "$2"
     tar xzf "$1" -C "$2" --no-same-owner 2>/dev/null || { echo "архив выпуска не распаковался"; return 1; }
-    local main; main="$(find "$2" -maxdepth 3 -type f -path '*/awgbot/__main__.py' | head -n1)"
+    local main; main="$(find "$2" -maxdepth 3 -type f -path '*/awgbot/__main__.py')"; main="${main%%$'\n'*}"
     [[ -n "$main" ]] || { echo "в архиве выпуска нет awgbot/ — не та поставка"; return 1; }
     local src; src="$(dirname "$(dirname "$main")")"
     [[ "$(tree_version "$src")" == "$RESTORE_TO" ]] \

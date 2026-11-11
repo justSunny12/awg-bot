@@ -52,13 +52,14 @@ emit() {  # KEY=VALUE для установщика — на stdout, всё пр
 }
 
 if [[ -f "$CONF" ]]; then
-    port="$(sed -nE 's/^ListenPort *= *([0-9]+).*/\1/p' "$CONF" | head -n1)"
+    # первая строка — не конвейером в head: под pipefail head роняет писателя SIGPIPE, когда строк больше
+    port="$(sed -nE 's/^ListenPort *= *([0-9]+).*/\1/p' "$CONF")"; port="${port%%$'\n'*}"
     # адреса всех строк Address, в строке — через запятую (как util/probenet.iface_addrs);
     # первый не из блока пиров-зондов кворума резерва (169.254.88.0/24 — не подсеть пользователей)
     addrs="$(sed -nE 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*//p' "$CONF" | sed 's/#.*//' | tr ',' '\n' \
              | sed -nE 's/^[[:space:]]*([0-9.]+)\/.*/\1/p')"
-    addr="$(printf '%s\n' "$addrs" | { grep -v '^169\.254\.88\.' || true; } | { grep . || true; } | head -n1)"
-    [[ -n "$addr" ]] || addr="$(printf '%s\n' "$addrs" | { grep . || true; } | head -n1)"
+    addr="$(printf '%s\n' "$addrs" | { grep -v '^169\.254\.88\.' || true; } | { grep . || true; })"; addr="${addr%%$'\n'*}"
+    [[ -n "$addr" ]] || { addr="$(printf '%s\n' "$addrs" | { grep . || true; })"; addr="${addr%%$'\n'*}"; }
     if [[ -n "$addr" ]]; then
         SUBNET_PREFIX="${addr%.*}"
         # Адрес сервера берём КАК ЕСТЬ: у прежней раскладки он .0, и объявить

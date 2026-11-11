@@ -196,7 +196,9 @@ adopt_routing_conf() {  # adopt_routing_conf ADDR… — конфиг обвяз
 }
 
 ensure_package() {
-    if systemctl list-unit-files 2>/dev/null | grep -q "^${DNSMASQ_SERVICE}\.service"; then
+    # без конвейера в grep -q: под pipefail grep, вышедший на первом совпадении, роняет systemctl
+    # SIGPIPE (список юнитов длинный) — и «пакет стоит» читалось бы как «нет»
+    if grep -q "^${DNSMASQ_SERVICE}\.service" <<<"$(systemctl list-unit-files 2>/dev/null || true)"; then
         return 0
     fi
     # Конфиг уже лежит — полный пакет при установке стартует сервис, и с нашим
