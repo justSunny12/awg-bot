@@ -63,6 +63,17 @@ class ReserveEpochMixin:
             log.warning("резерв: роль не прочитана (%s) — на этот такт считаю следование", e)
             return True                                       # безопаснее не писать, чем писать не держателем
 
+    def _following_the_guest(self) -> bool:
+        """Право записи — у бота на резерве (держатель — он, здесь следование). Ограждение
+        кворума сюда не входит: при нём держатель — этот сервер."""
+        try:
+            meta = self.db.jrn_meta()
+        except Exception as e:                                # noqa: BLE001
+            if schema_too_old(e):
+                return False
+            return self.reserve_following()                   # роль не прочитана — как у общего правила: не писать
+        return meta["holder"] == "peer" and meta["role"] != "holder"
+
     def _follow_wanted(self) -> tuple[bool, str]:
         """(следовать ли, почему) — по состоянию пары, переезда и права отвечать."""
         if not self.reserve_paired():
@@ -169,7 +180,14 @@ class ReserveEpochMixin:
     def _epoch_sync_locked(self) -> int:
         """Переход эпохи по правилу; число — точка гостя, по которой готовить хвост (0 — нечего)."""
         want, why = self._follow_wanted()
-        if want == self.reserve_following():
+        # «Уже так» — по тому, за кем право записи, а не по одному слову роли: ограждённый
+        # лидер без кворума тоже не пишет (держатель — я, роль — следующий), но это не
+        # следование за ботом на резерве. Принятый за него, он так и не отдавал право записи
+        # гостю, который забрал пользователей по кворуму: события гостя пропускались как
+        # «чужой эпохи», возврат ждал их до срока и шёл без них — правки терялись.
+        if want and self._following_the_guest():
+            return 0
+        if not want and not self.reserve_following():
             return 0
         if want:
             # эпоха и точка расхождения бота на резерве, если он открылся сам (авария), — его, а не
