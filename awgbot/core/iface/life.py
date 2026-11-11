@@ -7,11 +7,16 @@
 здесь: имя, префикс подсети и порт по форме, каталог конфигов — константа
 core; окружение агента скрипту не достаётся. Вывод — без ключей.
 
-`retire` — интерфейс вниз и с автозагрузки. Конфиг остаётся: он единственный
-след прежних параметров. Какой интерфейс у сервера основной, core не знает
-(это настройка агента) — стережёт то, что видно с хоста: интерфейс обязан
-иметь конфиг в каталоге AWG и не быть линком (слота, пары, к резерву) — те
-снимают свои скрипты, вместе с маршрутами и правилами.
+`retire` — интерфейс вниз и с автозагрузки. Вниз — остановкой его юнита
+`awg-quick@<интерфейс>`, а не `awg-quick down` мимо systemd: иначе oneshot-юнит
+остаётся «active» без интерфейса в ядре, и всё, что судит по юниту (возврат на
+прежнюю версию, перезагрузка), считает интерфейс поднятым. Интерфейс, который
+держит не юнит (поднят руками или юнит уже числится остановленным), после
+остановки всё ещё в ядре — его снимает `awg-quick down` по конфигу. Конфиг
+остаётся: он единственный след прежних параметров. Какой интерфейс у сервера
+основной, core не знает (это настройка агента) — стережёт то, что видно с
+хоста: интерфейс обязан иметь конфиг в каталоге AWG и не быть линком (слота,
+пары, к резерву) — те снимают свои скрипты, вместе с маршрутами и правилами.
 """
 from __future__ import annotations
 
@@ -34,11 +39,14 @@ SCRIPT: Final = "awg-server-init.sh"
 JOB: Final = "ifdefine"                               # вид задания: второй `define` разом не идёт
 DEFINE_S: Final = 180.0                               # скрипту: модуль ядра, ключи, `systemctl enable --now`
 READ_S: Final = timeouts.LOCAL_READ - 1.0
-# Снятие — в класс «применение» (60 с): замок до 5 с, вниз до 20, проверка ядра до 4, с автозагрузки
-# до 15, и по три секунды на добивание программы, снятой по сроку, — ответ успевает уйти
+# Снятие — в класс «применение» (60 с): замок до 5 с, взгляд в ядро до 4, остановка юнита до 15,
+# снова ядро до 4, `awg-quick down` мимо юнита до 10 и ядро после него до 4, с автозагрузки до 10, и по
+# три секунды на добивание программы, снятой по сроку (зависшая проверка ядра или остановка обрывает
+# путь вниз), — ответ успевает уйти
 RETIRE_WAIT_S: Final = 5.0
-DOWN_S: Final = 20.0
-DISABLE_S: Final = 15.0
+STOP_S: Final = 15.0
+DOWN_S: Final = 10.0
+DISABLE_S: Final = 10.0
 _ANY: Final = frozenset(range(256))
 _PREFIX: Final = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 # линки: слота (`awglink`, `awglink2`…), пары серверов, к резерву, зонды кворума — не интерфейсы сервера
@@ -115,7 +123,7 @@ class Life:
             first: ApiError | None = None
             was_up = True
             try:
-                was_up = self._down(iface, path)
+                was_up = self._down(iface, path, unit)
             except ApiError as e:
                 first = e
             try:
@@ -130,15 +138,34 @@ class Life:
             log.info("интерфейс %s: %s, снят с автозагрузки", iface, "опущен" if was_up else "в ядре его не было")
             return was_up
 
-    def _down(self, iface: str, path: str) -> bool:
+    def _up(self, iface: str) -> bool:
+        """Интерфейс AWG в ядре. Спрашивается сама программа AWG и одно поле (порт): ключей в
+        выводе нет, а «нет такого интерфейса» у неё — ненулевой код."""
+        return self._host.run(["awg", "show", iface, "listen-port"], timeout=READ_S, ok=_ANY).code == 0
+
+    def _down(self, iface: str, path: str, unit: str) -> bool:
         """Интерфейс вниз. `False` — в ядре его и не было (не отказ: снимать нечего)."""
+        was = self._up(iface)
+        # Юнит останавливается и без интерфейса в ядре: «active» без интерфейса — та самая
+        # ложь, которую оставлял `awg-quick down` мимо systemd (его ExecStop тогда отказывает,
+        # и юнит уходит в «не работает» — правду о нём говорит именно это)
+        try:
+            stop = self._host.run(["systemctl", "stop", unit], timeout=STOP_S, ok=_ANY)
+        except ApiError as e:
+            # остановка ещё идёт у systemd: `awg-quick down` рядом с его ExecStop — гонка за интерфейс
+            raise ApiError(e.name, {k: v for k, v in e.data.items() if k != "tail"}) from None
+        if not was:
+            return False
+        if not self._up(iface):
+            return True
+        if stop.code != 0:
+            log.warning("интерфейс %s: юнит %s не остановился (код %d) — снимаю awg-quick down", iface, unit, stop.code)
+        # интерфейс держит не юнит (его юнит уже числился остановленным) — снять по конфигу
         try:
             done = self._host.run(["awg-quick", "down", path], timeout=DOWN_S, ok=_ANY)
         except ApiError as e:
             # хвост хоста (срок) может нести строки хуков конфига — в отказ не идёт
             raise ApiError(e.name, {k: v for k, v in e.data.items() if k != "tail"}) from None
-        if done.code == 0:
+        if done.code == 0 or not self._up(iface):
             return True
-        if self._host.run(["ip", "link", "show", "dev", iface], timeout=READ_S, ok=_ANY).code != 0:
-            return False
         raise ApiError("failed", {"cmd": "awg-quick", "why": "down", "code": done.code, "tail": tail(scrub(done.err))})

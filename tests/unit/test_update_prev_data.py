@@ -370,7 +370,7 @@ def test_rollback_with_the_typed_word_brings_everything_back(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert host.state() == host.before, "после rollback состояние не прежнее"
     assert not host.snap.exists() and not host.env_new.exists() and not (host.inst / ".prev-code").exists()
-    assert re.search(rf"возвращаю v{re.escape(OLD)} и данные на момент обновления \(\d\d\.\d\d\.\d\d \d\d:\d\d\) — всё, что "
+    assert re.search(rf"возвращаю v{re.escape(OLD)} и данные на момент обновления \(\d\d\.\d\d(?:\.\d\d)? \d\d:\d\d\) — всё, что "
                      r"изменилось после \(новые профили, сроки, трафик, настройки\), пропадёт", r.stderr), r.stderr
     assert f"готово: службы прежней версии v{OLD} запущены" in r.stdout
     log = host.log()
@@ -508,7 +508,7 @@ def test_an_archive_below_the_floor_points_to_rollback(tmp_path, snapshot):
     assert r.returncode == 1, r.stdout + r.stderr
     if snapshot:
         assert re.search(rf"откат ниже {re.escape(NEW)} невозможен: путь назад — awg-bot rollback "
-                         rf"\(снимок данных v{re.escape(OLD)} от \d\d\.\d\d\.\d\d \d\d:\d\d\)", r.stderr), r.stderr
+                         rf"\(снимок данных v{re.escape(OLD)} от \d\d\.\d\d(?:\.\d\d)? \d\d:\d\d\)", r.stderr), r.stderr
     else:
         assert (f"откат ниже {NEW} невозможен: путь назад — awg-bot rollback, а снимка данных прежней версии здесь "
                 "нет — остаётся чистая установка") in r.stderr, r.stderr

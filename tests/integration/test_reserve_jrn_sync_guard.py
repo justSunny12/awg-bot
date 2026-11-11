@@ -355,11 +355,15 @@ def test_the_bypass_lets_the_c9_wait_go_and_says_so_on_stderr(mv, capsys, monkey
     assert err == f"резерв: ожидание снято по AWG_RESERVE_IGNORE_WAIT=1 — {_LOSE_C9}", err
 
 
-def test_an_unreadable_base_lets_the_command_go_and_says_the_check_was_skipped(capsys, monkeypatch):
+def test_an_unreadable_base_lets_the_command_go_and_says_the_check_was_skipped(capsys, monkeypatch, tmp_path):
     """База бота не открылась — сторож не держит (код 0, stdout пуст), а в stderr
     человеку — что проверка резерва пропущена: «считаю свободным» без подлежащего
-    читалось как «сервер свободен», хотя про резерв никто ничего не узнал."""
+    читалось как «сервер свободен», хотя про резерв никто ничего не узнал. Файл базы
+    есть: без файла сторож базу не открывает вовсе (её нет — свободен молча)."""
+    from awgbot.common import config
     from awgbot.infra import db as dbmod
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    (tmp_path / "bot.db").write_bytes(b"")
 
     def broken(path):
         raise OSError("unable to open database file")

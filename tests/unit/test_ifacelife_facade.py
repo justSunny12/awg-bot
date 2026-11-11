@@ -118,7 +118,8 @@ def test_retire_says_whether_the_interface_was_up(core_inproc):
     assert ifacelife.retire("awg1") is True and ifacelife.retire("awg2") is False
     assert "awg1" not in awg.kernel
     assert [c for c in core_inproc.host.commands() if c[0] == "systemctl"] == [
-        ("systemctl", "disable", "awg-quick@awg1"), ("systemctl", "disable", "awg-quick@awg2")]
+        ("systemctl", "stop", "awg-quick@awg1"), ("systemctl", "disable", "awg-quick@awg1"),
+        ("systemctl", "stop", "awg-quick@awg2"), ("systemctl", "disable", "awg-quick@awg2")]
 
 
 def test_a_failed_step_names_the_program_and_its_words(core_inproc):

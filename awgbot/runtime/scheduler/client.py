@@ -14,7 +14,7 @@ from awgbot.util import timeutil
 from awgbot.domain.services import Notification
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
-from .common import MANDATORY, log
+from .common import MANDATORY, JobScheduler, log
 
 FW_TRIAL_TICK_S = 10                    # такт пробы фильтра входа: 10–15 с с джиттером
 FW_TRIAL_JITTER_S = 5
@@ -22,7 +22,7 @@ FW_TRIAL_JITTER_S = 5
 
 def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
     """Собирает и возвращает планировщик (не запущенный — start() в main)."""
-    scheduler = AsyncIOScheduler(timezone=config.TZ)
+    scheduler = JobScheduler(timezone=config.TZ)        # задания — под quiet_cancel (common)
 
     # задания данных пользователей — общие с гостевым режимом (jobs.py): опрос
     # трафика, сроки и паузы, месячный сброс с догоном, очистка истории,

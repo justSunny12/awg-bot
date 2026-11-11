@@ -432,14 +432,16 @@ schema_step() {  # schema_step [DIR] — номер схемы базы, к ко
     printf '%s' "$((10#$n))"
 }
 
-DB_SCHEMA=0; DB_SCHEMA_WHY=""
-db_schema_read() {  # номер схемы базы (PRAGMA user_version) → DB_SCHEMA; файла нет — 0; 1 — не прочитан (причина в DB_SCHEMA_WHY)
+DB_SCHEMA=0; DB_SCHEMA_WHY=""; DB_TABLES=0
+db_schema_read() {  # номер схемы базы (PRAGMA user_version) → DB_SCHEMA, число таблиц → DB_TABLES; файла нет — 0 и 0; 1 — не прочитан (причина в DB_SCHEMA_WHY)
     # Только на чтение (mode=ro) и интерпретатором окружения установки: программы
     # sqlite3 на хосте может не быть, а модуль sqlite3 есть у любого Python.
     # Не прочитан — не «ноль»: по нему решается, нужен ли снимок данных и
     # прочтёт ли базу понижение, а по догадке ни то, ни другое не решить.
+    # Файл без единой таблицы — та же «базы нет» (такой оставляет открытие базы
+    # слоем, который создаёт файл): решает вызывающий по DB_TABLES.
     local db="$DATA_DIR/bot.db" py out rc=0
-    DB_SCHEMA=0; DB_SCHEMA_WHY=""
+    DB_SCHEMA=0; DB_SCHEMA_WHY=""; DB_TABLES=0
     [[ -f "$db" ]] || return 0
     py="$(command -v python3 2>/dev/null || true)"
     if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then py="$INSTALL_DIR/venv/bin/python"; fi
@@ -449,13 +451,17 @@ try:
     uri = pathlib.Path(os.path.abspath(sys.argv[1])).as_uri() + "?mode=ro"
     con = sqlite3.connect(uri, uri=True, timeout=5)
     try:
-        print(int(con.execute("PRAGMA user_version").fetchone()[0]))
+        ver = int(con.execute("PRAGMA user_version").fetchone()[0])
+        print(ver, int(con.execute("SELECT count(*) FROM sqlite_master WHERE type = ?", ("table",)).fetchone()[0]))
     finally:
         con.close()
 except Exception as e:
     print(str(e).splitlines()[0] if str(e) else type(e).__name__)
     sys.exit(3)' "$db" 2>/dev/null)" || rc=$?
-    if [[ "$rc" -eq 0 && "$out" =~ ^[0-9]{1,9}$ ]]; then DB_SCHEMA="$out"; return 0; fi
+    if [[ "$rc" -eq 0 && "$out" =~ ^([0-9]{1,9})\ ([0-9]{1,9})$ ]]; then
+        DB_SCHEMA="${BASH_REMATCH[1]}"; DB_TABLES="${BASH_REMATCH[2]}"
+        return 0
+    fi
     if [[ "$rc" -eq 3 && -n "$out" ]]; then DB_SCHEMA_WHY="$out"; else DB_SCHEMA_WHY="Python не ответил"; fi
     return 1
 }
@@ -986,9 +992,11 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     fi
     venv_rollback
     # Метка отката — сразу за кодом: из ExecStartPre (таймаут 90 с) до
-    # удаления окружения дело может не дойти, а прежнему процессу она нужна
-    ( umask 077; printf '{"version": %s, "prev": %s, "at": %s}\n' "$(json_str "$ver")" "$(json_str "$prev")" \
-        "$(json_str "$(date -Iseconds)")" > "$UPDATE_ROLLED" ) || true
+    # удаления окружения дело может не дойти, а прежнему процессу она нужна. Окно, за
+    # которое новая версия не вышла на связь, — в метке: уведомление пишет вернувшийся
+    # код, и своё умолчание он назвал бы вместо настроенного окна
+    ( umask 077; printf '{"version": %s, "prev": %s, "at": %s, "minutes": %d}\n' "$(json_str "$ver")" "$(json_str "$prev")" \
+        "$(json_str "$(date -Iseconds)")" "$UPDATE_GUARD_MIN" > "$UPDATE_ROLLED" ) || true
     if [[ "$with_data" -eq 1 ]]; then
         if prev_data_restore; then
             log "данные и юниты v$was возвращены из снимка"

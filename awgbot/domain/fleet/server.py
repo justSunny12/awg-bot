@@ -139,6 +139,7 @@ class FleetServerMixin:
             if not mark:
                 return out
             ver, prev = str(mark.get("version") or ""), str(mark.get("prev") or config.INSTALLED_VERSION)
+            minutes = marks.rolled_minutes(mark)          # окно, по которому решал установщик; нет — своё
             from awgbot.domain.services import Notification
             if mark.get("taken"):
                 tag = str(mark.get("tag") or "")
@@ -153,9 +154,10 @@ class FleetServerMixin:
                         steps.pop()                       # ступень, которую вернул сторож; прежние — в удержании
                     run.pop("server", None)
                     run["undo"] = len(steps)
-                    out.merge(self._fleet_rollback_begin(run, FleetOut(), "main", notes_.server_silent()))
+                    out.merge(self._fleet_rollback_begin(run, FleetOut(), "main", notes_.server_silent(minutes)))
             at = str(mark.get("at") or "")
-            out.notes.insert(0, Notification(config.ADMIN_ID, notes_.server_rolled_back(tag or ver, prev), silent=True,
+            out.notes.insert(0, Notification(config.ADMIN_ID, notes_.server_rolled_back(tag or ver, prev, minutes),
+                                             silent=True,
                                              on_sent=lambda: marks.drop_rolled_mark(at)))
             return out
 

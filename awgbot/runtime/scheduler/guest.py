@@ -22,7 +22,7 @@ from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
-from .common import MANDATORY, log
+from .common import MANDATORY, JobScheduler, log
 
 SNAPSHOT_TICK_SECONDS = 30
 CTL_TICK_SECONDS = 5
@@ -35,7 +35,7 @@ GUEST_JOBS: tuple[str, ...] = ("poll", "expiry", "monthly", "monthly_catchup", "
 def setup_guest_scheduler(services, bot, db, on_ctl_tick=None) -> AsyncIOScheduler:
     """Собирает планировщик гостя (не запущенный — start() в main).
     on_ctl_tick — корутина такта локального канала (runtime/main/guest.py)."""
-    scheduler = AsyncIOScheduler(timezone=config.TZ)
+    scheduler = JobScheduler(timezone=config.TZ)        # задания — под quiet_cancel (common)
     now = timeutil.now()
     _TZ = config.TZ
     core = pkg.core_jobs(services, bot, db)

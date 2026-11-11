@@ -29,7 +29,9 @@
 # rollback.sh — снимок данных перед переходом через версию совместимости,
 # `rollback`, уборка снимка по сроку и архив выпуска для набора шлюза — и
 # prevhost.sh: что возврат приводит в соответствие с возвращёнными данными
-# (конфиги AWG, юниты интерфейсов, порт sshd в настройках, отметки пары серверов).
+# (конфиги AWG, юниты интерфейсов, порт sshd в настройках, отметки пары серверов),
+# prevetc.sh — файлы настроек хоста, которыми владеет продукт (резолверы,
+# пересылка пакетов, таблица файервола), в снимке и при возврате.
 #
 # Глаголы:
 #   reconfigure [--first-run] [--role client|gateway] [--port N] [--subnet X.Y.Z]
@@ -189,9 +191,14 @@
 #                          $DATA_DIR/*.db и *.db-*, etc/ — /etc/awg-bot целиком,
 #                          units/ — юниты бота и core, awg/ — каталог конфигов
 #                          AWG целиком, gw/ — на сервере выданные стороны линков
-#                          шлюзов (/root/gw-*.conf*), meta — PREV, VERSION, AT,
+#                          шлюзов (/root/gw-*.conf*), host/ — на сервере файлы
+#                          настроек хоста продукта (/etc/dnsmasq.d/awgbot-*.conf,
+#                          его дополнения к юниту dnsmasq, /etc/awgbot-admin-dns,
+#                          /etc/sysctl.d/*awg*, /etc/nftables.d/awg-bot-guard.nft),
+#                          meta — PREV, VERSION, AT,
 #                          AWGDIR, GWSIDES, «UNIT=<юнит> <включён> <активен>» на
-#                          юниты интерфейсов и «SHA=<sha256> <путь>» на каждый
+#                          юниты интерфейсов, IFUP — интерфейсы в ядре, HOST —
+#                          разделы host/, «SHA=<sha256> <путь>» на каждый
 #                          файл. awg.conf_dir не по форме — отказ. Места в
 #                          каталоге установки меньше размера снимка + 16 МБ или
 #                          копирование отказало — обновление отменено: ловушка
@@ -239,10 +246,14 @@
 #                          стороны шлюзов из снимка (лишние — прочь), юниты
 #                          интерфейсов — к перечню снимка (которого не было —
 #                          стоп и с автозагрузки, бывший включённым и активным
-#                          — включить и запустить), интерфейс с изменившимся
+#                          — включить и запустить; работавший, а интерфейса в
+#                          ядре нет, — перезапустить; интерфейс сервера, поднятый
+#                          мимо юнита после снимка, — вниз), интерфейс с изменившимся
 #                          конфигом — awg syncconf (только пиры интерфейса с
 #                          пользователями) или перезапуск его юнита; на сервере
-#                          в возвращённые настройки пишется порт, который sshd
+#                          файлы настроек хоста продукта (install/lib/prevetc.sh)
+#                          — из снимка, службы с вернувшимися настройками —
+#                          перезапуск, в возвращённые настройки пишется порт, который sshd
 #                          слушает по факту (sshd не трогается), из
 #                          возвращённой базы вычищаются отметки пары серверов.
 #                          То же делает возврат сторожем и откат набора. Всё, что
@@ -478,6 +489,13 @@ AWG_CONF_DEFAULT="/etc/amnezia/amneziawg"   # каталог конфигов AW
 GW_SIDES_DIR="/root"                    # выданные стороны линков шлюзов на сервере: gw-<линк>.conf*
 GW_ETC_DIR="/etc/awg-gw"                # шлюз: журнал транзакции аплинка, временные копии конфигов
 PROC_DIR="/proc"                        # чей сокет: исполняемый файл процесса-держателя
+# каталоги файлов настроек хоста, которыми владеет продукт на сервере (перечень снимка —
+# prev_host_files в install/lib/prevetc.sh)
+DNSMASQ_D_DIR="/etc/dnsmasq.d"                          # конфиги резолвера пользователей и обвязки
+DNSMASQ_DROPIN_DIR="/etc/systemd/system/dnsmasq.service.d"   # дополнения продукта к юниту dnsmasq
+ADMIN_DNS_DIR="/etc/awgbot-admin-dns"                  # резолвер администратора
+SYSCTL_D_DIR="/etc/sysctl.d"                            # параметры ядра
+NFT_D_DIR="/etc/nftables.d"                             # таблица файервола хоста
 SELF_LINK="/usr/local/bin/awg-bot"
 
 ADVANCED="${AWG_BOT_ADVANCED:-0}"       # 1 — спрашивать всё, как раньше
@@ -808,6 +826,9 @@ install_unit() {
         || die "routing.dnsmasq_service в $CONF_DIR/app.yaml не по форме — ожидается имя службы systemd"
     local core_unit_was=""
     [[ -f "$CORE_UNIT_PATH" ]] && core_unit_was="$(cat "$CORE_UNIT_PATH" 2>/dev/null || true)"
+    # Без core в коде (откат на версию без него) запуск выходит кодом 78 и убирает
+    # пустой каталог состояния: systemd создаёт его (StateDirectory) перед каждым
+    # запуском, и после возврата из ExecStartPre — уже после того, как возврат его снял
     cat > "$CORE_UNIT_PATH" <<EOF
 [Unit]
 Description=AmneziaWG bot: host core
@@ -830,7 +851,7 @@ StateDirectory=$CORE_SERVICE
 StateDirectoryMode=0700
 LimitNOFILE=4096
 ExecStartPre=-$INSTALL_DIR/awg-bot.sh __update_guard --start
-ExecStart=/bin/sh -c '[ -f "$INSTALL_DIR/$CORE_MARK" ] || exit 78; exec "$INSTALL_DIR/venv/bin/python" -m awgbot core'
+ExecStart=/bin/sh -c '[ -f "$INSTALL_DIR/$CORE_MARK" ] || { rmdir "$CORE_STATE_DIR" 2>/dev/null; exit 78; }; exec "$INSTALL_DIR/venv/bin/python" -m awgbot core'
 SuccessExitStatus=78
 RestartPreventExitStatus=78
 Restart=always
@@ -1273,6 +1294,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/update.sh"
 . "$SELF_DIR/install/lib/rollback.sh"
 . "$SELF_DIR/install/lib/prevhost.sh"
+. "$SELF_DIR/install/lib/prevetc.sh"
 . "$SELF_DIR/install/lib/restore.sh"
 
 # ── host-режим: интерфейс на автозагрузке, мусор прежних версий — долой ───────

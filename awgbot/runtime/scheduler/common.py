@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import functools
 import logging
 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from awgbot.common import config
@@ -15,6 +17,33 @@ from awgbot.util import timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
 log = logging.getLogger("awgbot.scheduler")
+
+
+def quiet_cancel(func):
+    """Задание-корутина, отменённое остановкой бота, — одна строка в журнал, а не
+    ошибка: планировщик при остановке снимает идущие задания, и исполнитель
+    apscheduler печатал бы на каждое трассировку CancelledError («Job … raised an
+    exception») — без Telegram это каждые несколько секунд, на каждом перезапуске.
+    Прочие исключения идут как прежде. Не корутина — без обёртки."""
+    if not asyncio.iscoroutinefunction(func):
+        return func
+
+    @functools.wraps(func)
+    async def job(*args, **kwargs):
+        try:
+            return await func(*args, **kwargs)
+        except asyncio.CancelledError:
+            log.info("задание %s прервано остановкой бота", getattr(func, "__name__", "?"))
+            return None
+    return job
+
+
+class JobScheduler(AsyncIOScheduler):
+    """Планировщик ролей: каждое задание — под quiet_cancel, общим правилом, а не
+    заданием за заданием (в том числе добавленное потом: повтор копии, перевешивание)."""
+
+    def add_job(self, func, *args, **kwargs):
+        return super().add_job(quiet_cancel(func), *args, **kwargs)
 
 
 async def firewall_trial_done(bot, done: dict) -> None:

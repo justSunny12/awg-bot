@@ -344,14 +344,17 @@ def test_a_refused_syncconf_falls_back_to_the_restart_of_the_unit(tmp_path):
     assert f"интерфейс awg0 приведён к вернувшемуся конфигу перезапуском {QUICK}" in r.stdout
 
 
-def test_an_interface_that_is_down_is_left_to_its_unit(tmp_path):
+def test_an_interface_that_is_down_under_a_running_unit_is_brought_up_by_its_restart(tmp_path):
+    """Юнит «active», а интерфейса в ядре нет (опущен мимо юнита): syncconf ставить
+    некуда — перезапуск юнита поднимает интерфейс уже с вернувшимся конфигом."""
     host = _Net(tmp_path).updated()
     host.live()
     host.conf_put("awg0", AWG0_MORE)
     (host.sd / "links" / "awg0").unlink()
     r = host.rollback()
     assert r.returncode == 0 and host.state() == host.before, r.stdout + r.stderr
-    assert not [c for c in host.did() if c.startswith(("awg ", "systemctl restart awg-"))], host.did()
+    did = host.did()
+    assert [c for c in did if c.startswith(("awg ", "systemctl restart awg-quick@"))] == [f"systemctl restart {QUICK}"], did
 
 
 def test_the_guard_brings_the_configs_back_the_same_way(tmp_path):

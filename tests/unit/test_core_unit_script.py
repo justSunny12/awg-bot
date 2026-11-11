@@ -71,7 +71,7 @@ class _Units:
     журнал (enable можно уронить)."""
 
     def __init__(self, tmp: Path, script: str, *, role: str = "client", enable_fails: bool = False,
-                 inst: Path | None = None, app: str | None = None):
+                 inst: Path | None = None, app: str | None = None, state: Path | None = None):
         self.tmp = tmp
         conf = tmp / "conf"; conf.mkdir(exist_ok=True)
         (conf / "app.yaml").write_text(app if app is not None else f'role: "{role}"\nawg:\n  interface: "awg0"\n',
@@ -83,8 +83,9 @@ class _Units:
         harness = "\n".join([
             "set -euo pipefail",
             f'CONF_DIR="{conf}"; UNIT_PATH="{self.bot}"', core_globals(tmp),
-            # каталог состояния install_unit только называет в юните — имя настоящее, на диск не пишется
-            f'CORE_STATE_DIR="{core_value("CORE_STATE_DIR")}"',
+            # каталог состояния install_unit только называет в юните — имя настоящее, на диск не пишется;
+            # строке запуска, которую тест исполняет (она убирает пустой каталог), — каталог теста
+            f'CORE_STATE_DIR="{state or core_value("CORE_STATE_DIR")}"',
             f'INSTALL_DIR="{self.inst}"; ENV_FILE="/etc/awg-bot/env"; DATA_DIR="/var/lib/awg-bot"',
             'log() { :; }; warn() { echo "WARN $*" >&2; }; die() { echo "DIE $*" >&2; exit 1; }',
             f'systemctl() {{ echo "systemctl $*" >> "{self.log}"; {fail}return 0; }}',
@@ -418,7 +419,7 @@ def _exec_start(tmp_path: Path, script: str, *, mark: bool) -> tuple[subprocess.
     if mark:
         (inst / core_value("CORE_MARK")).parent.mkdir(parents=True)
         (inst / core_value("CORE_MARK")).write_text("# core\n", encoding="utf-8")
-    u = _Units(tmp_path, script, inst=inst)
+    u = _Units(tmp_path, script, inst=inst, state=tmp_path / "state")
     assert u.run.returncode == 0, u.run.stderr
     line = u.values("core", "ExecStart")
     assert len(line) == 1, line

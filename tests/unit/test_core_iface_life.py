@@ -13,6 +13,10 @@
 - ключ из вывода скрипта ушёл агенту — он в журнале и в чате администратора;
 - `retire` по имени линка или без конфига — снят не интерфейс сервера, а
   линк шлюза или пары (со своими маршрутами и правилами);
+- интерфейс опущен мимо его юнита — юнит остаётся «active» без интерфейса в
+  ядре, и возврат на прежнюю версию считает интерфейс поднятым: пользователи
+  без VPN; юнит остановлен, а интерфейс, поднятый мимо него, остался в ядре —
+  снятый интерфейс держит порт;
 - не опустился — и с автозагрузки не снят: после перезагрузки старый
   интерфейс поднимется пустым и займёт порт; «не было в ядре» принято за
   отказ — откат подготовки шумит на пустом месте;
@@ -45,7 +49,6 @@ KEY = wgkey("PRIV")                                   # ключ по форме
 CONF = f"[Interface]\nPrivateKey = {KEY}\nAddress = 10.8.2.1/24\nListenPort = 443\n"
 OUT = ("AWG_IF=awg1\nCONF=/etc/amnezia/amneziawg/awg1.conf\nLISTEN_PORT=443\nSUBNET_PREFIX=10.8.2\n"
        "SUBNET_CIDR=10.8.2.0/24\nSERVER_ADDR=10.8.2.1\nCREATED=1\n")
-LINK_SHOW = ("ip", "link", "show", "dev")
 HOST_TIMEOUT = ApiError("failed", {"cmd": "x", "why": "timeout", "tail": f"PrivateKey = {KEY}"})
 
 
@@ -55,11 +58,23 @@ class Env:
     def __init__(self, *, scripts=SCRIPTS):
         self.host = FakeHost(scripts=(SCRIPTS,))
         self.awg = Awg(self.host)
+        # systemd — как настоящий: остановка работающего юнита исполняет его ExecStop
+        # (`awg-quick down`), неработающего — ничего; ядро видно `awg show` (Awg)
+        self.active: set[str] = set()
+        self.host.on(("systemctl", "stop"), self._stop)
         self.core = core_over(self.host, scripts=scripts) if scripts else core_over(self.host)
         ip = InProc(self.core.dispatcher, client="agent", part="agent", via="core")
         ip.hello()
         self.iface = remote(iface_api.Api, "iface", ip)
         self.job = remote(job_api.Api, "job", ip)
+
+    def _stop(self, argv, stdin):
+        unit = argv[2]
+        if unit in self.active:
+            self.active.discard(unit)
+            if self.awg.kernel.pop(unit.split("@", 1)[1], None) is None:
+                return Done(0, "", "")              # ExecStop отказал (интерфейса нет) — юнит всё равно остановлен
+        return Done(0, "", "")
 
     def runs(self, head=None):
         return [e for e in self.host.events if e.kind == "run" and (head is None or e.argv[0] == head)]
@@ -91,9 +106,11 @@ def test_both_are_actions_of_the_apply_class_and_the_script_runs_as_a_job():
 
 
 def test_the_retire_deadlines_fit_inside_the_operation_class():
-    """Худший путь снятия: замок, зависший `down`, проверка ядра, зависший
-    `disable` — и каждую зависшую программу хост ещё добивает."""
-    worst = L.RETIRE_WAIT_S + L.DOWN_S + L.READ_S + L.DISABLE_S + 2 * H.TERM_GRACE_S
+    """Худший путь снятия: замок, взгляд в ядро, остановка юнита на пределе, снова
+    ядро, `down` мимо юнита на пределе, зависшая проверка ядра после него, зависший
+    `disable` — и каждую зависшую программу хост ещё добивает (зависшая остановка
+    или проверка ядра обрывает путь вниз)."""
+    worst = L.RETIRE_WAIT_S + 3 * L.READ_S + L.STOP_S + L.DOWN_S + L.DISABLE_S + 2 * H.TERM_GRACE_S
     assert worst < timeouts.CLASS_MS["apply"] / 1000, worst
 
 
@@ -196,34 +213,59 @@ def test_define_without_the_scripts_directory_is_unavailable():
 
 
 # ── retire ───────────────────────────────────────────────────────────────────
+QUICK = "awg-quick@awg1"
 
-def test_retire_downs_the_interface_and_takes_it_off_autostart(env):
+
+def test_retire_stops_the_unit_and_takes_it_off_autostart(env):
+    """Вниз — остановкой юнита: systemd после этого честно говорит «не работает»."""
+    env.awg.put("awg1", CONF)
+    env.active.add(QUICK)
+    assert env.iface.retire("awg1") is True
+    look, stop, again, disable = env.runs()
+    assert (look.argv, again.argv) == (("awg", "show", "awg1", "listen-port"),) * 2
+    assert (stop.argv, stop.timeout) == (("systemctl", "stop", QUICK), L.STOP_S)
+    assert (disable.argv, disable.timeout) == (("systemctl", "disable", QUICK), L.DISABLE_S)
+    assert "awg1" not in env.awg.kernel and QUICK not in env.active
+    assert env.awg.text("awg1") == CONF, "конфиг — единственный след прежних параметров: остаётся"
+
+
+def test_a_unit_active_without_its_interface_is_stopped_all_the_same(env):
+    """Интерфейс опустили мимо юнита (так снимали прежние выпуски): юнит «active»,
+    в ядре пусто. Остановка всё равно идёт — после неё юнит не числится работающим."""
+    env.awg.put("awg1", CONF, up=False)
+    env.active.add(QUICK)
+    assert env.iface.retire("awg1") is False
+    assert [e.argv[:2] for e in env.runs()] == [("awg", "show"), ("systemctl", "stop"), ("systemctl", "disable")]
+    assert QUICK not in env.active
+
+
+def test_an_interface_held_outside_its_unit_is_taken_down_by_its_config(env):
+    """Юнит числится остановленным, а интерфейс в ядре (поднят мимо него): остановка
+    ничего не делает — интерфейс снимает `awg-quick down` по конфигу."""
     env.awg.put("awg1", CONF)
     assert env.iface.retire("awg1") is True
-    down, disable = env.runs()
-    assert (down.argv, down.timeout) == (("awg-quick", "down", env.awg.path("awg1")), L.DOWN_S)
-    assert (disable.argv, disable.timeout) == (("systemctl", "disable", "awg-quick@awg1"), L.DISABLE_S)
+    runs = env.runs()
+    assert [e.argv[:2] for e in runs] == [("awg", "show"), ("systemctl", "stop"), ("awg", "show"), ("awg-quick", "down"),
+                                          ("systemctl", "disable")]
+    assert (runs[3].argv, runs[3].timeout) == (("awg-quick", "down", env.awg.path("awg1")), L.DOWN_S)
     assert "awg1" not in env.awg.kernel
-    assert env.awg.text("awg1") == CONF, "конфиг — единственный след прежних параметров: остаётся"
 
 
 def test_an_interface_that_was_not_up_is_not_a_refusal(env):
     """Откат подготовки и повтор финала: в ядре интерфейса уже нет — снимать
     нечего, с автозагрузки он снимается всё равно."""
     env.awg.put("awg1", CONF, up=False)
-    env.host.on(LINK_SHOW, Done(1, "", 'Device "awg1" does not exist.'))
     assert env.iface.retire("awg1") is False
-    assert [e.argv[:2] for e in env.runs()] == [("awg-quick", "down"), ("ip", "link"), ("systemctl", "disable")]
+    assert [e.argv[:2] for e in env.runs()] == [("awg", "show"), ("systemctl", "stop"), ("systemctl", "disable")]
 
 
 def test_a_down_that_fails_on_a_live_interface_is_refused_after_disable(env):
     env.awg.put("awg1", CONF)
     env.host.on(("awg-quick", "down"), Done(1, "", f"awg-quick: PostDown failed\nPrivateKey = {KEY}\n"))
-    env.host.on(LINK_SHOW, Done(0, "7: awg1: <UP>\n", ""))
     e = env.refusal(env.iface.retire, "awg1")
     assert (e.name, e.data.get("cmd"), e.data.get("why"), e.data.get("code")) == ("failed", "awg-quick", "down", 1)
     assert "PostDown failed" in e.data["tail"]
-    assert env.runs()[-1].argv == ("systemctl", "disable", "awg-quick@awg1"), "не опустился — с автозагрузки всё равно снят"
+    assert env.runs()[-1].argv == ("systemctl", "disable", QUICK), "не опустился — с автозагрузки всё равно снят"
 
 
 def test_a_down_past_its_deadline_is_refused_without_the_host_tail(env):
@@ -234,12 +276,24 @@ def test_a_down_past_its_deadline_is_refused_without_the_host_tail(env):
     assert env.runs()[-1].argv[:2] == ("systemctl", "disable")
 
 
+def test_a_stop_past_its_deadline_is_not_raced_by_a_down(env):
+    """Остановка не уложилась в срок — у systemd она ещё идёт: `awg-quick down`
+    рядом с её ExecStop не запускается; с автозагрузки — всё равно."""
+    env.awg.put("awg1", CONF)
+    env.active.add(QUICK)
+    env.host.on(("systemctl", "stop"), HOST_TIMEOUT)
+    e = env.refusal(env.iface.retire, "awg1")
+    assert (e.name, e.data.get("why")) == ("failed", "timeout") and "tail" not in e.data
+    assert [e.argv[:2] for e in env.runs()] == [("awg", "show"), ("systemctl", "stop"), ("systemctl", "disable")]
+
+
 @pytest.mark.parametrize("answer, name, why", [
     (Done(1, "", "Failed to disable unit: Access denied\n"), "failed", "disable"),
     (ApiError("failed", {"cmd": "systemctl", "why": "timeout", "tail": ""}), "failed", "timeout"),
     (ApiError("unavailable", {"cmd": "systemctl"}), "unavailable", None)], ids=["code", "hang", "no-systemctl"])
 def test_a_disable_that_fails_is_refused_with_the_interface_already_down(env, answer, name, why):
     env.awg.put("awg1", CONF)
+    env.active.add(QUICK)
     env.host.on(("systemctl", "disable"), answer)
     e = env.refusal(env.iface.retire, "awg1")
     assert (e.name, e.data.get("cmd"), e.data.get("why")) == (name, "systemctl", why), e.data
@@ -249,7 +303,6 @@ def test_a_disable_that_fails_is_refused_with_the_interface_already_down(env, an
 def test_the_first_failure_is_the_one_reported(env):
     env.awg.put("awg1", CONF)
     env.host.on(("awg-quick", "down"), Done(1, "", "down failed\n"))
-    env.host.on(LINK_SHOW, Done(0, "", ""))
     env.host.on(("systemctl", "disable"), Done(1, "", "disable failed\n"))
     e = env.refusal(env.iface.retire, "awg1")
     assert (e.data.get("cmd"), e.data.get("why")) == ("awg-quick", "down")
@@ -261,7 +314,7 @@ def test_retire_without_a_config_is_refused_before_any_program(env):
 
 
 def test_retire_waits_for_the_interface_lock_and_gives_up_as_busy(env, monkeypatch):
-    """Пока интерфейс правят (здесь — второй `retire` посреди `down`), снятие
+    """Пока интерфейс правят (здесь — второй `retire` посреди остановки юнита), снятие
     не идёт рядом: не дождалось замка — `busy`, ничего не тронуто."""
     env.awg.put("awg1", CONF)
     monkeypatch.setattr(L, "RETIRE_WAIT_S", 0.0)         # замок занят — отказ сразу, без ожидания по часам
@@ -271,15 +324,16 @@ def test_retire_waits_for_the_interface_lock_and_gives_up_as_busy(env, monkeypat
         entered.set()
         assert release.wait(60), "тест не отпустил программу"
         return Done(0, "", "")
-    env.host.on(("awg-quick", "down"), slow)
+    env.host.on(("systemctl", "stop"), slow)
     got: list = []
     worker = threading.Thread(target=lambda: got.append(env.iface.retire("awg1")), daemon=True)
     worker.start()
     try:
         assert entered.wait(60)
+        before = len(env.runs())
         e = env.refusal(env.iface.retire, "awg1")
         assert (e.name, e.data.get("why"), e.data.get("what")) == ("busy", "lock", "iface")
-        assert len(env.runs()) == 1, "занятый замок — ни одной программы от второго вызова"
+        assert len(env.runs()) == before, "занятый замок — ни одной программы от второго вызова"
     finally:
         release.set()
     worker.join(60)

@@ -56,8 +56,13 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     try:
         from awgbot.common import config
+        path = config.DATA_DIR / "bot.db"
+        # Базы нет — свободен, и файла не создаём: слой базы завёл бы пустой файл ещё до
+        # снимка данных, и обновление уже не отличило бы «базы нет» от базы прежнего кода
+        if not path.is_file():
+            return 0
         from awgbot.infra.db import Database
-        db = Database(str(config.DATA_DIR / "bot.db"))
+        db = Database(str(path))
     except Exception as e:                                # noqa: BLE001 — базы нет: не занят
         print(f"резерв: база не прочитана ({e}) — проверку резерва пропускаю", file=sys.stderr)
         return 0

@@ -169,9 +169,12 @@ def test_retiring_an_interface_downs_it_and_takes_it_off_autostart(core_inproc, 
     with caplog.at_level("WARNING"):
         MigrationExitsMixin._retire_interface("awg1")
     runs = [(e.argv, e.timeout) for e in core_inproc.host.events if e.kind == "run"]
-    assert runs == [(("awg-quick", "down", awg.path("awg1")), life.DOWN_S),
+    # вниз — остановкой юнита; подставной systemd интерфейс не опускает, его снимает `awg-quick down`
+    look = (("awg", "show", "awg1", "listen-port"), life.READ_S)
+    assert runs == [look, (("systemctl", "stop", "awg-quick@awg1"), life.STOP_S), look,
+                    (("awg-quick", "down", awg.path("awg1")), life.DOWN_S),
                     (("systemctl", "disable", "awg-quick@awg1"), life.DISABLE_S)]
-    assert life.DOWN_S <= 30 and life.DISABLE_S <= 30, "потолки не длиннее прежних 30 с"
+    assert life.STOP_S <= 30 and life.DOWN_S <= 30 and life.DISABLE_S <= 30, "потолки не длиннее прежних 30 с"
     assert "promote: интерфейс awg1 не погашен" in caplog.text and "systemctl" in caplog.text
 
 

@@ -323,7 +323,7 @@ class MigrationExitsMixin:
         try:
             ifacelife.retire(name)
         except ifacelife.IfaceLifeError as e:
-            log.warning("promote: интерфейс %s не погашен (awg-quick down, systemctl disable awg-quick@%s): %s",
+            log.warning("promote: интерфейс %s не погашен (systemctl stop и disable awg-quick@%s): %s",
                         name, name, e)
 
     def pop_promoted_iface(self) -> str:

@@ -12,8 +12,8 @@
 #   - с номером схемы базы у нового кода (SCHEMA_STEP маяка awgbot/core/compat.py)
 #     больше, чем у базы (PRAGMA user_version), — какой бы ни была версия: первый
 #     старт агента переделает базу односторонним шагом. Номер схемы читается при
-#     остановленных службах, только на чтение; файла базы нет — снимок всё равно
-#     снимается (раздел базы пуст): базу создаст новая версия её схемой, и
+#     остановленных службах, только на чтение; файла базы нет (или в нём ни
+#     одной таблицы) — снимок всё равно снимается: базу создаст новая версия её схемой, и
 #     возврат её уберёт; база не читается — обновление отменяется (ловушка
 #     второй половины возвращает прежнюю версию), а не идёт без снимка.
 # Вторая половина обновления (она исполняется новым скриптом, службы стоят)
@@ -25,10 +25,13 @@
 #   awg/    каталог конфигов AWG целиком (prev_data_awg_dir: интерфейсы с
 #           пользователями, линки шлюзов и пары, на шлюзе — аплинк и линк)
 #   gw/     сервер: выданные стороны линков шлюзов ($GW_SIDES_DIR/gw-*.conf*)
+#   host/   файлы настроек хоста, которыми владеет продукт (prev_host_files в
+#           prevetc.sh: резолверы, пересылка пакетов, таблица файервола)
 #   meta    PREV= (прежняя версия), VERSION= (новая), AT= (секунды эпохи),
 #           AWGDIR= (каталог конфигов AWG), GWSIDES=1 (стороны шлюзов сняты),
 #           по строке «UNIT=<юнит> <включён> <активен>» на каждый включённый
-#           или активный юнит интерфейса,
+#           или активный юнит интерфейса, IFUPS=1 и «IFUP=<имя>» на интерфейсы
+#           каталога в ядре, «HOST=<раздел> <1|0>» на разделы host/,
 #           по строке «SHA=<sha256> <путь внутри снимка>» на каждый файл;
 #           после фиксации — ENV= (прежнее окружение) и DONE= (когда)
 #   code/   прежний код — после фиксации обновления (до неё он в .prev-code
@@ -42,10 +45,13 @@
 # набора и ловушка второй половины) приводит хост в согласованное состояние, а
 # не только кладёт файлы: сначала всё прежнее ложится рядом (отказ копирования
 # ничего не трогает), затем юниты интерфейсов, которых на момент снимка не было,
-# останавливаются и снимаются с автозагрузки, файлы заменяются (лишние конфиги
-# AWG и стороны шлюзов — прочь), бывшие включёнными и активными юниты
-# включаются и запускаются, интерфейсы с изменившимся конфигом приводятся к нему
-# (syncconf или перезапуск юнита), в возвращённые настройки сервера пишется
+# останавливаются и снимаются с автозагрузки (интерфейсы сервера, стоящие в ядре
+# мимо юнита, — вниз), файлы заменяются (лишние конфиги AWG, стороны шлюзов и
+# файлы настроек хоста по шаблонам перечня — прочь), бывшие включёнными и
+# активными юниты включаются и запускаются (работавший без интерфейса —
+# перезапускается), интерфейсы с изменившимся конфигом приводятся к нему
+# (syncconf или перезапуск юнита), службы с вернувшимися настройками хоста
+# перезапускаются, в возвращённые настройки сервера пишется
 # фактический порт sshd, из возвращённой базы вычищаются отметки пары серверов;
 # юниты приложения и daemon-reload — последним шагом (иначе ждавший запуска бот
 # прежней версии стартовал бы посреди возврата).
@@ -67,8 +73,13 @@ PD_CODE=""; PD_ENV=""; PD_BAD=""
 
 prev_data_get() { [[ -f "${PREV_DATA:-}/meta" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$PREV_DATA/meta" | head -n1 || true; }
 prev_data_now() { date +%s; }
-prev_data_when() {  # prev_data_when СЕКУНДЫ → «дд.мм.гг чч:мм»
-    date -d "@$1" '+%d.%m.%y %H:%M' 2>/dev/null || date -r "$1" '+%d.%m.%y %H:%M' 2>/dev/null || printf '%s' "$1"
+prev_data_when() {  # prev_data_when СЕКУНДЫ → «дд.мм чч:мм», год («дд.мм.гг чч:мм») — только не текущий
+    local year now fmt='+%d.%m %H:%M'
+    year="$(date -d "@$1" '+%Y' 2>/dev/null || date -r "$1" '+%Y' 2>/dev/null)" || year=""
+    now="$(prev_data_now)"
+    now="$(date -d "@$now" '+%Y' 2>/dev/null || date -r "$now" '+%Y' 2>/dev/null)" || now=""
+    if [[ -z "$year" || "$year" != "$now" ]]; then fmt='+%d.%m.%y %H:%M'; fi
+    date -d "@$1" "$fmt" 2>/dev/null || date -r "$1" "$fmt" 2>/dev/null || printf '%s' "$1"
 }
 prev_data_for() {  # prev_data_for ВЕРСИЯ — 0: целый снимок (meta записана последней) снят с этой версии
     [[ -n "${1:-}" && -f "${PREV_DATA:-}/meta" && "$(prev_data_get PREV)" == "$1" ]]
@@ -126,7 +137,9 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
             done
         fi
         ifaces="$(iface_unit_candidates "$awg" | iface_units_state)" || exit 1
-        sums="$(cd "$PREV_DATA" && find db etc units awg gw -type f | LC_ALL=C sort | while IFS= read -r f; do
+        kernel="$(iface_kernel_state "$awg")" || exit 1
+        hostm="$(prev_host_copy)" || exit 1
+        sums="$(cd "$PREV_DATA" && find db etc units awg gw host -type f | LC_ALL=C sort | while IFS= read -r f; do
                     s="$(sha256sum "$f" | awk '{print $1}')"
                     [[ "$s" =~ ^[0-9a-f]{64}$ ]] || exit 1
                     printf 'SHA=%s %s\n' "$s" "$f"
@@ -135,19 +148,22 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         { printf 'PREV=%s\nVERSION=%s\nAT=%s\nAWGDIR=%s\n' "$1" "$2" "$(prev_data_now)" "$awg"
           if [[ "$sides" -eq 1 ]]; then printf 'GWSIDES=1\n'; fi
           if [[ -n "$ifaces" ]]; then printf '%s\n' "$ifaces"; fi
+          if [[ -n "$kernel" ]]; then printf '%s\n' "$kernel"; fi
+          if [[ -n "$hostm" ]]; then printf '%s\n' "$hostm"; fi
           if [[ -n "$sums" ]]; then printf '%s\n' "$sums"; fi; } > "$PREV_DATA/meta.part" || exit 1
         mv "$PREV_DATA/meta.part" "$PREV_DATA/meta" || exit 1
     )
 }
 
 UPDATE_DATA_WHY=""                               # почему этот прогон снимает снимок: floor | schema; пусто — не снимает
-prev_data_why() {  # prev_data_why WIPE → UPDATE_DATA_WHY; схема базы не прочитана — die (ловушка вернёт прежнюю версию)
+UPDATE_DATA_NODB=0                               # 1 — при шаге схемы базы нет (или в файле ни одной таблицы)
+prev_data_why() {  # prev_data_why WIPE → UPDATE_DATA_WHY, UPDATE_DATA_NODB; схема базы не прочитана — die (ловушка вернёт прежнюю версию)
     # floor — прежняя версия ниже версии совместимости нового кода; schema —
     # номер схемы базы у нового кода больше, чем у базы: первый старт переделает
     # её одним шагом без пути назад, и прежний код её уже не прочтёт. Службы
     # стоят — номер схемы до старта никто не сдвинет.
     local step
-    UPDATE_DATA_WHY=""
+    UPDATE_DATA_WHY=""; UPDATE_DATA_NODB=0
     if update_crosses_floor; then UPDATE_DATA_WHY=floor; return 0; fi
     # wipe: данных после обновления не будет — шаг схемы не повод их снимать
     [[ "${1:-0}" -ne 1 ]] || return 0
@@ -157,9 +173,11 @@ prev_data_why() {  # prev_data_why WIPE → UPDATE_DATA_WHY; схема базы
     # Базы нет — первый старт создаст её сразу новой схемы, и прежний код её уже
     # не прочтёт: снимок нужен и тут (раздел базы в нём пуст) — возврат уберёт
     # созданную базу, и прежний код стартует с чистого листа, как без обновления
-    if [[ ! -f "$DATA_DIR/bot.db" ]]; then UPDATE_DATA_WHY=schema; return 0; fi
+    if [[ ! -f "$DATA_DIR/bot.db" ]]; then UPDATE_DATA_WHY=schema; UPDATE_DATA_NODB=1; return 0; fi
     db_schema_read \
         || die "схема базы $DATA_DIR/bot.db не прочитана ($DB_SCHEMA_WHY) — не узнать, нужен ли снимок данных: обновление отменено, возвращаю прежнюю версию"
+    # файл без единой таблицы — та же «базы нет»: его оставило открытие, а не прежний код
+    if (( DB_TABLES == 0 )); then UPDATE_DATA_WHY=schema; UPDATE_DATA_NODB=1; return 0; fi
     if (( step > DB_SCHEMA )); then UPDATE_DATA_WHY=schema; fi
     return 0
 }
@@ -167,7 +185,7 @@ prev_data_why() {  # prev_data_why WIPE → UPDATE_DATA_WHY; схема базы
 prev_data_take() {  # снимок перед переходом через версию совместимости или шагом схемы базы; отказ — die (ловушка вернёт прежнюю версию)
     local prev new need avail awg f
     prev="$(tree_version "$AWG_UPDATE_PREV")"; new="$(tree_version "$INSTALL_DIR")"
-    if [[ "$UPDATE_DATA_WHY" == "schema" && ! -f "$DATA_DIR/bot.db" ]]; then
+    if [[ "$UPDATE_DATA_WHY" == "schema" && "$UPDATE_DATA_NODB" == "1" ]]; then
         warn "базы данных ещё нет, а v$new создаст её такой, что v$prev её не прочтёт: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, база, созданная после обновления, при откате убирается"
     elif [[ "$UPDATE_DATA_WHY" == "schema" ]]; then
         warn "v$new переделает базу данных так, что v$prev её больше не прочтёт: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
@@ -189,6 +207,7 @@ prev_data_take() {  # снимок перед переходом через ве
                    done
                fi
                prev_data_db_files | while IFS= read -r f; do du -sk "$f" 2>/dev/null || true; done
+               prev_host_du
              } | awk '{ s += $1 } END { print s + 0 }')"
     avail="$(df -Pk "$INSTALL_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')" || avail=""
     [[ "$need" =~ ^[0-9]+$ && "$avail" =~ ^[0-9]+$ ]] \
@@ -239,7 +258,7 @@ prev_data_verify() {  # 0 — файлы снимка на месте и сош�
     # назвавший каталог и потерявший свою копию, оставил бы хост без конфигов
     if [[ -n "$(prev_data_get AWGDIR)" && ! -d "$PREV_DATA/awg" ]]; then PD_BAD="awg"; return 1; fi
     if [[ "$(prev_data_get GWSIDES)" == "1" && ! -d "$PREV_DATA/gw" ]]; then PD_BAD="gw"; return 1; fi
-    return 0
+    prev_host_verify
 }
 
 prev_data_restore() {  # данные, конфиги AWG и юниты из снимка — на место, хост — к ним (службы стоят); 1 — легло не всё
@@ -265,11 +284,17 @@ prev_data_restore() {  # данные, конфиги AWG и юниты из с�
         rm -rf "$stage_db" "$stage_etc" ${stage_awg:+"$stage_awg"} ${stage_gw:+"$stage_gw"}
         return 1                                   # нынешнее не тронуто
     fi
+    if ! prev_host_stage; then
+        prev_host_unstage
+        rm -rf "$stage_db" "$stage_etc" ${stage_awg:+"$stage_awg"} ${stage_gw:+"$stage_gw"}
+        return 1
+    fi
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
     # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё
     if [[ -n "$stage_awg" ]]; then
         changed="$(iface_conf_changed "$awg" "$stage_awg")" || changed=""
         iface_units_drop_extra "$awg" "$stage_awg"
+        iface_kernel_drop_extra "$awg"
     fi
     # база: нынешние файлы прочь (хвост -wal новой версии поверх прежней базы её испортил бы)
     prev_data_db_files | while IFS= read -r f; do rm -f "$f"; done || true
@@ -301,8 +326,11 @@ prev_data_restore() {  # данные, конфиги AWG и юниты из с�
         done
         rm -rf "$stage_gw"
     fi
-    # хост — к возвращённому: юниты интерфейсов и ядро, порт sshd в настройках, отметки пары в базе
+    prev_host_put || rc=1                               # файлы настроек хоста: резолверы, sysctl, файервол
+    # хост — к возвращённому: юниты интерфейсов и ядро, службы настроек хоста (после интерфейсов:
+    # резолвер слушает их адреса), порт sshd в настройках, отметки пары в базе
     if [[ -n "$awg" ]]; then iface_units_settle "$awg" "$changed"; fi
+    prev_host_apply
     prev_data_sshd_port
     prev_data_pair_strip
     # Юниты приложения и daemon-reload — последним шагом: подменённый юнит бота

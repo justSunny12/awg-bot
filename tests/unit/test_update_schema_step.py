@@ -186,7 +186,8 @@ def test_an_archive_that_cannot_read_the_base_points_to_rollback(tmp_path, snaps
     assert r.returncode == 1, r.stdout + r.stderr
     head = r"откат на v5\.0\.0\.1 невозможен, база новее поставки \(схема базы 1, поставка знает 0\): путь назад — awg-bot rollback"
     if snapshot:
-        assert re.search(head + rf" \(снимок данных v{re.escape(OLD)} от \d\d\.\d\d\.\d\d \d\d:\d\d\)", r.stderr), r.stderr
+        # год — только если не текущий
+        assert re.search(head + rf" \(снимок данных v{re.escape(OLD)} от \d\d\.\d\d(?:\.\d\d)? \d\d:\d\d\)", r.stderr), r.stderr
     else:
         assert re.search(head + ", а снимка данных прежней версии здесь нет — остаётся чистая установка", r.stderr), r.stderr
     assert host.whose() == "new" and not [c for c in host.log() if c.startswith("systemctl stop")]

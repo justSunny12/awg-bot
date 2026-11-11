@@ -15,7 +15,9 @@
   Поставив отметку, бот сразу зовёт фиксацию (`awg-bot __update_guard
   --alive` — её запускает служба хоста вне его cgroup): живой код не ждёт
   окна сторожа.
-- `update-rolled-back` — метка отката сторожем (JSON: version, prev, at):
+- `update-rolled-back` — метка отката сторожем (JSON: version, prev, at и
+  minutes — окно сторожа, за которое новая версия не вышла на связь; меток
+  прежних установщиков без него — окно из своих настроек, rolled_minutes):
   её читает прежний процесс на старте. Сервер снимает свой шаг набора, дописывает
   в метку `taken` и версию для текста и уведомляет; метка уходит только после
   доставки (on_sent), а не доставленное повторяет такт набора — недоступный
@@ -92,6 +94,17 @@ def guard_minutes() -> int:
     if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
         return v
     return GUARD_MINUTES_DEFAULT
+
+
+def rolled_minutes(mark: dict) -> Optional[int]:
+    """Окно сторожа из метки отката — то, по которому решал установщик; поля нет
+    (метку писал прежний установщик) или оно не по правилу окна — None: текст
+    назовёт окно из своих настроек, как прежде."""
+    v = mark.get("minutes")
+    lo, hi = GUARD_MINUTES_RANGE
+    if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+        return v
+    return None
 
 
 def rolled_mark(data_dir: Optional[str] = None) -> dict:

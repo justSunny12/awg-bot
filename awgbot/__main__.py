@@ -23,6 +23,25 @@ def _part(argv: list[str]) -> str | None:
     return argv[1] if len(argv) > 1 and argv[1] in PARTS else None
 
 
+def run_default() -> None:
+    """Прежний старт до выхода. Фатальное, рассчитанное на человека, — одной
+    строкой без трассировки, с ненулевым кодом (systemd видит сбой, Restart и
+    StartLimit отработают): PreflightError и недоступный Telegram. Без Telegram бот
+    выходит на каждом старте (опрос не начался), и полная трассировка сети на
+    каждом перезапуске забивала журнал, ничего не добавляя к причине."""
+    try:
+        asyncio.run(main())
+    except (KeyboardInterrupt, SystemExit):
+        pass
+    except Exception as e:
+        from awgbot.runtime.main.common import exit_line
+        line = exit_line(e)
+        if line is not None:
+            print(line, file=sys.stderr)
+            sys.exit(1)
+        raise
+
+
 if __name__ == "__main__":
     part = _part(sys.argv)
     if part == "core":
@@ -31,16 +50,4 @@ if __name__ == "__main__":
     if part is not None:
         print(f"[awg-bot] часть {part} отдельным процессом в этой версии не запускается", file=sys.stderr)
         sys.exit(2)
-    try:
-        asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
-        pass
-    except Exception as e:
-        # PreflightError и прочие фатальные — печатаем ЧИСТО (без трейсбека):
-        # сообщение рассчитано на чтение человеком в `journalctl -u awg-bot`.
-        # Ненулевой код → systemd видит сбой (Restart/StartLimit отработают).
-        from awgbot.runtime.preflight import PreflightError
-        if isinstance(e, PreflightError):
-            print(f"[awg-bot] {e}", file=sys.stderr)
-            sys.exit(1)
-        raise
+    run_default()

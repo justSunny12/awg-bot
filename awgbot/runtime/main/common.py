@@ -17,6 +17,21 @@ SHUTDOWN_STEP_S = 5                       # с — на остановку од�
 log = logging.getLogger("awgbot.main")
 
 
+def exit_line(e: BaseException) -> Optional[str]:
+    """Строка для человека вместо трассировки, когда процесс выходит с ошибкой, у
+    которой причина одна и известна: PreflightError — её текст; недоступный Telegram
+    (опрос не начался) — «Telegram недоступен (причина)». Иное — None: трассировка
+    нужна. Зовёт точка входа (awgbot/__main__.py). Класс сети Telegram узнаётся по
+    имени в родословной исключения: aiogram импортирует только часть бота."""
+    from awgbot.runtime.preflight import PreflightError
+    if isinstance(e, PreflightError):
+        return f"[awg-bot] {e}"
+    if any(c.__name__ == "TelegramNetworkError" and c.__module__.startswith("aiogram.") for c in type(e).__mro__):
+        why = " ".join(str(e).split())[:300] or type(e).__name__
+        return f"[awg-bot] Telegram недоступен ({why}) — выхожу, systemd перезапустит"
+    return None
+
+
 async def shutdown_steps(steps: Iterable[tuple[str, Callable[[], Awaitable]]], *,
                          timeout: float | None = None) -> list[str]:
     """Остановка каналов и задач при завершении процесса — по порядку, каждая

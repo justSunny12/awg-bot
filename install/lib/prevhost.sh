@@ -19,10 +19,22 @@
 #                   кладёт их на место, лишнее убирает.
 #   юниты           снимок помнит, какие юниты интерфейсов были включены и
 #                   активны (awg-quick@<имя>, awg-link@<имя> по конфигам каталога;
-#                   awg-link-gw, awg-pair, awg-rsv-gw — если юнит стоит). Возврат:
+#                   awg-link-gw, awg-pair, awg-rsv-gw — если юнит стоит), и какие
+#                   интерфейсы каталога стояли в ядре. Возврат:
 #                   юнит, которого в перечне нет, — остановить и снять с
 #                   автозагрузки (до замены файлов: остановке нужен его конфиг);
 #                   бывший включённым — включить, бывший активным — запустить.
+#                   Состояние юнита по systemd бывает ложью: интерфейс, опущенный
+#                   `awg-quick down` мимо юнита (так гасил отслуживший интерфейс
+#                   финал переезда до этих правил), оставляет oneshot-юнит
+#                   «active» без интерфейса в ядре. Поэтому юнит, который по
+#                   перечню работал, а его интерфейса в ядре нет, —
+#                   перезапускается, каким бы ни было его состояние, и после
+#                   запуска интерфейс проверяется. Обратное: интерфейс сервера
+#                   в ядре, его юнит не работает, а на момент снимка в ядре его
+#                   не было, — снимается `awg-quick down` по нынешнему конфигу,
+#                   до замены файлов (остановка неработающего юнита ничего не
+#                   делает, а хукам PostDown нужен конфиг, с которым он поднят).
 #   ядро            интерфейс, чей конфиг вернулся другим: изменились только пиры
 #                   интерфейса с пользователями (юнит awg-quick@) — `awg syncconf`
 #                   среза `awg-quick strip`, как это делает само приложение:
@@ -49,8 +61,12 @@
 #
 # В meta снимка: AWGDIR=<каталог конфигов AWG>, GWSIDES=1 (стороны шлюзов сняты),
 # по строке «UNIT=<юнит> <включён 0|1> <активен 0|1>» на каждый включённый или
-# активный юнит. Снимок без AWGDIR (снят до этих правил) возвращает только базу,
-# настройки и юниты приложения — конфиги AWG и юниты интерфейсов не трогаются.
+# активный юнит, IFUPS=1 (ядро спрошено) и по строке «IFUP=<имя>» на каждый
+# интерфейс каталога, стоявший в ядре. Снимок без AWGDIR (снят до этих правил)
+# возвращает только базу, настройки и юниты приложения — конфиги AWG и юниты
+# интерфейсов не трогаются; снимок без IFUPS — без снятия интерфейсов по ядру, а
+# юнит, работавший без интерфейса, перезапускается, только если он был включён
+# (отслуживший интерфейс снят с автозагрузки — поднимать его нельзя).
 
 IFACE_FIXED_UNITS="awg-link-gw.service awg-pair.service awg-rsv-gw.service"   # юниты линков с именем интерфейса внутри
 
@@ -202,6 +218,36 @@ iface_unit_of() {  # iface_unit_of ИМЯ → активный юнит, кот�
     return 0
 }
 
+iface_of_unit() {  # iface_of_unit ЮНИТ → имя интерфейса, который он держит; пусто — не узнать
+    local u="$1" n f
+    case "$u" in
+        awg-quick@*.service|awg-link@*.service) n="${u#*@}"; n="${n%.service}" ;;
+        *)
+            f="$(dirname "$UNIT_PATH")/$u"
+            n="$(sed -nE 's/^Environment="?[A-Z_]*_IF=([A-Za-z0-9_.-]{1,15})"?[[:space:]]*$/\1/p' "$f" 2>/dev/null | head -n1)" || n=""
+            ;;
+    esac
+    if [[ "$n" =~ ^[A-Za-z0-9_.-]{1,15}$ ]]; then printf '%s' "$n"; fi
+}
+
+iface_kernel_state() {  # iface_kernel_state КАТАЛОГ → «IFUPS=1» и «IFUP=<имя>» на интерфейсы каталога в ядре; ip нет — пусто
+    local n
+    command -v ip >/dev/null 2>&1 || return 0
+    printf 'IFUPS=1\n'
+    iface_conf_names "$1" | while IFS= read -r n; do
+        if ip link show "$n" >/dev/null 2>&1; then printf 'IFUP=%s\n' "$n"; fi
+    done
+}
+
+iface_was_up() {  # iface_was_up ИМЯ ВКЛЮЧЁН — 0: по снимку интерфейс должен стоять в ядре
+    # Ядро на момент снимка спрошено — по нему; нет — по автозагрузке юнита
+    if grep -qx 'IFUPS=1' "$PREV_DATA/meta" 2>/dev/null; then
+        grep -qx "IFUP=$1" "$PREV_DATA/meta" 2>/dev/null
+    else
+        [[ "$2" == "1" ]]
+    fi
+}
+
 # ── конфиг и ядро ────────────────────────────────────────────────────────────
 iface_conf_head() {  # раздел [Interface] конфига (всё до первого пира), без хвостовых пробелов
     awk '/^[[:space:]]*\[Peer\]/ { exit } { sub(/[[:space:]]+$/, ""); print }' "$1" 2>/dev/null || true
@@ -255,6 +301,32 @@ iface_units_drop_extra() {  # iface_units_drop_extra НЫНЕШНИЙ_КАТАЛ
     return 0
 }
 
+iface_kernel_drop_extra() {  # iface_kernel_drop_extra НЫНЕШНИЙ_КАТАЛОГ — интерфейсы сервера в ядре мимо юнита, которых на момент снимка там не было: вниз
+    # После iface_units_drop_extra и до замены файлов: хукам PostDown нужен
+    # нынешний конфиг. Только интерфейсы сервера (юнит awg-quick@): линки снимают
+    # их юниты и скрипты вместе с маршрутами. Ядро на момент снимка не спрошено —
+    # не знаем, что там стояло: ничего не снимаем.
+    grep -qx 'IFUPS=1' "$PREV_DATA/meta" 2>/dev/null || return 0
+    if is_gateway_role; then return 0; fi
+    local cur="$1" n
+    iface_conf_names "$cur" | while IFS= read -r n; do
+        if [[ "$n" =~ ^awg(link|pair|rsv|q) ]] || grep -qx "IFUP=$n" "$PREV_DATA/meta" 2>/dev/null; then continue; fi
+        ip link show "$n" >/dev/null 2>&1 || continue
+        if systemctl is-active --quiet "awg-quick@$n.service" 2>/dev/null; then continue; fi
+        if awg-quick down "$cur/$n.conf" >/dev/null 2>&1; then
+            log "интерфейс $n снят: на момент снимка его в ядре не было, а юнит awg-quick@$n.service не работает"
+        else
+            warn "интерфейс $n не снят — на момент снимка его в ядре не было: awg-quick down $n"
+        fi
+    done
+    return 0
+}
+
+iface_up_check() {  # iface_up_check ЮНИТ ИМЯ — после запуска юнита: интерфейс в ядре или предупреждение
+    if [[ -z "$2" ]] || ip link show "$2" >/dev/null 2>&1; then return 0; fi
+    warn "интерфейс $2 не поднялся после запуска $1 — подними его руками: systemctl restart $1, проверка — ip link show $2, причина — journalctl -u $1 -e -o short-iso"
+}
+
 iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫЕ» — после замены файлов: юниты к перечню снимка, ядро — к вернувшимся конфигам
     local dir="$1" changed="$2" line u en ac started=" " n how owner
     while IFS= read -r line; do
@@ -265,12 +337,26 @@ iface_units_settle() {  # iface_units_settle КАТАЛОГ «ИЗМЕНЁННЫ
         if [[ "$en" == "1" ]] && ! systemctl is-enabled --quiet "$u" 2>/dev/null; then
             systemctl enable "$u" >/dev/null 2>&1 || warn "юнит $u не включён в автозагрузку: systemctl enable $u"
         fi
-        if [[ "$ac" == "1" ]] && ! systemctl is-active --quiet "$u" 2>/dev/null; then
+        [[ "$ac" == "1" ]] || continue
+        # интерфейс юнита — только с конфигом в каталоге: о чужом в ядре не судим
+        n="$(iface_of_unit "$u")"
+        if [[ -n "$n" && ! -f "$dir/$n.conf" ]]; then n=""; fi
+        if ! systemctl is-active --quiet "$u" 2>/dev/null; then
             if systemctl start "$u" >/dev/null 2>&1; then
                 started="$started$u "
                 log "юнит $u запущен: на момент снимка он работал"
+                iface_up_check "$u" "$n"
             else
                 warn "юнит $u не запустился — journalctl -u $u -e -o short-iso"
+            fi
+        elif [[ -n "$n" ]] && ! ip link show "$n" >/dev/null 2>&1 && iface_was_up "$n" "$en"; then
+            # «active» без интерфейса: опущен мимо юнита — запуск не поднимет, только перезапуск
+            if systemctl restart "$u" >/dev/null 2>&1; then
+                started="$started$u "
+                log "юнит $u перезапущен: на момент снимка он работал, а интерфейса $n в ядре нет"
+                iface_up_check "$u" "$n"
+            else
+                warn "юнит $u не перезапустился — интерфейса $n в ядре нет: journalctl -u $u -e -o short-iso"
             fi
         fi
     done < "$PREV_DATA/meta"

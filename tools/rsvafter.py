@@ -27,8 +27,11 @@ def main(argv: list[str] | None = None) -> int:
     version, floor = (args + ["", ""])[:2]
     try:
         from awgbot.common import config
+        path = config.DATA_DIR / "bot.db"
+        if not path.is_file():                            # базы нет: пары нет, и файла не создаём (как rsvbusy)
+            return 0
         from awgbot.infra.db import Database
-        db = Database(str(config.DATA_DIR / "bot.db"))
+        db = Database(str(path))
     except Exception:                                     # noqa: BLE001 — базы нет: пары нет
         return 0
     try:

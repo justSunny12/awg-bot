@@ -5,14 +5,13 @@ from __future__ import annotations
 import asyncio
 import random
 
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.util import timeutil
 
-from .common import log
+from .common import JobScheduler, log
 
 
 def setup_gateway_scheduler(services, bot):
@@ -26,7 +25,7 @@ def setup_gateway_scheduler(services, bot):
     """
     from awgbot.bot.notifier import send_notifications
 
-    scheduler = AsyncIOScheduler(timezone=config.TZ)
+    scheduler = JobScheduler(timezone=config.TZ)        # задания — под quiet_cancel (common)
 
     async def job_gw_monitor():
         try:

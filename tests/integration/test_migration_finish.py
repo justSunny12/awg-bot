@@ -208,11 +208,20 @@ def test_partial_config_write_during_promotion_is_reported(services, mig,
 def test_retire_interface_lowers_and_disables(core_inproc):
     """Старый интерфейс гасится и снимается с автозагрузки (оба шага — у службы
     хоста, одной операцией) — иначе он поднимется после ребута пустым и будет
-    держать порт. Конфиг остаётся."""
+    держать порт. Вниз — остановкой юнита (systemd и ядро здесь подставные:
+    остановка юнита исполняет его ExecStop). Конфиг остаётся."""
+    from awgbot.core.os.host import Done
     from awgbot.domain.migration import MigrationMixin
     awg = core_inproc.awg().put("awg0", "[Interface]\nAddress = 10.8.1.1/24\n")
+
+    def stop(argv, stdin):
+        awg.kernel.pop("awg0", None)
+        return Done(0, "", "")
+    core_inproc.host.on(("systemctl", "stop", "awg-quick@awg0"), stop)
     MigrationMixin._retire_interface("awg0")
-    assert core_inproc.host.commands() == [("awg-quick", "down", awg.path("awg0")),
+    assert core_inproc.host.commands() == [("awg", "show", "awg0", "listen-port"),
+                                           ("systemctl", "stop", "awg-quick@awg0"),
+                                           ("awg", "show", "awg0", "listen-port"),
                                            ("systemctl", "disable", "awg-quick@awg0")]
     assert "awg0" not in awg.kernel and awg.path("awg0") in core_inproc.host.files
 
