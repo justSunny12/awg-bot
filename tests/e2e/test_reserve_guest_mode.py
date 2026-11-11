@@ -231,12 +231,23 @@ def test_the_admin_main_keyboard_has_no_gateways_button_on_the_reserve():
 
 async def test_the_admin_main_screen_opens_with_the_reserve_line(services, guest_mode):
     from awgbot.bot.handlers.admin import panel
+    services.guest_install_refusals()                    # как у настоящего гостя: без отказов экран открывался и раньше
     services.guest_state_in({"name": "Бета", "since": "2026-10-21T03:12:00+05:00", "reason": "dead",
                              "primary": {"status": "dead"}, "own_name": "Альфа"})
     parts = await panel._panel_parts(services)
     text = parts[0] if isinstance(parts, tuple) else parts
     assert text.startswith("🛟 Работаю на резерве"), text[:80]
     assert "Бета" in text and "сервер AWG не отвечает" in text
+
+
+def test_the_main_screen_snapshot_does_not_read_what_the_guest_is_refused(services, guest_mode):
+    """Сбор главной не зовёт ни одного метода из HOST_ONLY: отказ любого из них
+    ронял весь экран («На резерве это недоступно» на /start и «В меню»). Ход
+    набора в базе основы гостю не показывается: набор ведёт основа."""
+    services.guest_install_refusals()
+    services.fleet_run_set({"state": "running", "tag": "v9.9.9", "steps": []})
+    snap = services.admin_panel_snapshot()
+    assert snap["update_run"] is None
 
 
 def test_the_main_line_tells_where_the_return_lever_is_only_when_the_primary_is_alive_and_the_lever_is_a_button():

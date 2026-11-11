@@ -11,6 +11,7 @@ from awgbot.common import config, settings
 from awgbot.util import timeutil
 
 from .away import return_mode
+from .outbound import HEALTHY_S
 
 
 def _liveness_problem() -> str:
@@ -55,6 +56,7 @@ class ReserveScreenMixin:
         return {"peer": peer, "peer_state": ps, "ready": settings.get_bool("reserve.ready", False),
                 "rf_on": settings.get_bool("reserve.rf_via_mine", True), "has_gateway": bool(self.db.gateways()),
                 "ret_immediate": return_mode() == "immediate",
+                "healthy_s": settings.get_int("reserve.healthy_seconds", HEALTHY_S),   # срок «в строю» — словами карточки
                 "online": self.reserve_online(), "seen": self.reserve_peer_seen(), "down_since": self.reserve_down_since(),
                 "liveness_problem": _liveness_problem(),
                 "out": self.reserve_out(), "out_since": out.get("since") or "", "inn": self.reserve_in(),

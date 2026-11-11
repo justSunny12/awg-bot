@@ -46,8 +46,11 @@ def _guest_app_yaml(bot_conf: dict, app_guest: dict, iface: str, tz: str, extra:
             app["awg"].update({"migration_interface": str(x["name"]), "migration_subnet_prefix": prefix})
     app.setdefault("routing", {})
     if isinstance(app["routing"], dict):
+        # имя службы — без «.service», как у умолчания («dnsmasq»): проверка юнита в зоне и её слова
+        # дописывают суффикс сами — с ним выходило «awg-bot-guest-dns.service.service», юнит не
+        # находился, и РФ-доступ у гостя не поднимался
         app["routing"].update({"dnsmasq_conf": str(rsvzone.RUN_DIR / "dnsmasq-rf.conf"),
-                               "dnsmasq_service": "awg-bot-guest-dns.service"})
+                               "dnsmasq_service": "awg-bot-guest-dns"})
     if tz:
         app["timezone"] = tz
     return _yaml_dump(app)

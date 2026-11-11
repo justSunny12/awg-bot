@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import yaml
 
 import pytest
@@ -61,7 +63,10 @@ def test_paths_and_forbidden_keys_inside_allowed_sections_are_dropped():
                             "enabled": True, "deep": {"conf_dir": "/x", "keep": 1}},
                 "client_config": {"dns1": "/etc/shadow", "dns2": "10.8.1.1"}})
     assert got["routing"]["dnsmasq_conf"] == str(rsvzone.RUN_DIR / "dnsmasq-rf.conf"), got["routing"]
-    assert got["routing"]["dnsmasq_service"] == "awg-bot-guest-dns.service", got["routing"]
+    # без суффикса: проверка юнита в зоне дописывает «.service» сама — и выходит имя юнита из скрипта зоны
+    assert got["routing"]["dnsmasq_service"] == "awg-bot-guest-dns", got["routing"]
+    script = (Path(rsvzone.__file__).resolve().parents[2] / "install" / "reserve-zone-setup.sh").read_text(encoding="utf-8")
+    assert f'DNS_UNIT="/etc/systemd/system/{got["routing"]["dnsmasq_service"]}.service"' in script
     assert "lists_url" not in got["routing"] and got["routing"]["enabled"] is True, got["routing"]
     assert got["routing"]["deep"] == {"keep": 1}, got["routing"]
     assert got["client_config"] == {"dns2": "10.8.1.1"}, got["client_config"]

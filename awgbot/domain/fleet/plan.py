@@ -230,6 +230,12 @@ class FleetPlanMixin:
     def fleet_progress(self):
         """{"tag", "n", "total"} — строка главной, пока идёт ход; иначе None."""
         from .state import ACTIVE_RUN
+        # Гостевой экземпляр набор не ведёт (ход — дело основы на её хосте), а база у него — основы:
+        # строка хода на его главной была бы чужой и неживой. Чтение хода гостю к тому же закрыто
+        # (reserve/guest.py, HOST_ONLY) — без этой ветки главная администратора на резерве не
+        # открывалась вовсе: отказ чтения ронял сбор всего экрана.
+        if config.GUEST:
+            return None
         run = self.fleet_run()
         if run.get("state") not in ACTIVE_RUN:
             return None

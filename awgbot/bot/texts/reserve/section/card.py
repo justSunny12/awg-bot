@@ -7,7 +7,7 @@ WHY_MAX), шлюзы без связи с резервом — первые GW_D
 голосующие — votes.VOTERS_SHOWN и « [+N]»; сторож — tests/unit/test_reserve_card_length."""
 from __future__ import annotations
 
-from awgbot.util.textfmt.base import details
+from awgbot.util.textfmt.base import details, plural_ru
 
 from ...fmt import _e
 from ..c9wait import card_line as c9_card_line
@@ -23,6 +23,20 @@ GW_DOWN_SHOWN = 3                    # шлюзов «не на связи с р
 _KEEP_LINES = {"record": ("DNS-запись не подтвердилась", "проверяю раз в минуту"),
                "serve": ("Telegram не пропущен к гостевому экземпляру", "повторяю раз в минуту"),
                "relaunch": ("интерфейс резерва не поднят", "перезапускаю открытие раз в минуту")}
+
+
+def _healthy_span(seconds) -> str:
+    """Срок «в строю» перед возвратом «сразу» — из настройки (`reserve.healthy_seconds`), а не
+    словом в тексте: при другом значении карточка обещала бы не тот срок. Целые минуты — минутами."""
+    try:
+        n = int(seconds)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        n = 300
+    if n % 60 == 0:
+        return f"{n // 60} {plural_ru(n // 60, 'минуту', 'минуты', 'минут')}"
+    return f"{n} {plural_ru(n, 'секунду', 'секунды', 'секунд')}"
 
 
 def _move_step(step: str) -> str:
@@ -150,7 +164,8 @@ def card_text(d: dict, bot_username: str = "") -> str:
             lines.append(f"└ мои у {_n(name)}: {_e(tr['out'])}")
         if tr.get("in"):
             lines.append(f"└ {_n(name)} у меня: {_e(tr['in'])}")
-    ret = "сразу, как только этот сервер в строю пять минут" if d.get("ret_immediate") else "по кнопке в боте"
+    ret = f"сразу, как только этот сервер в строю {_healthy_span(d.get('healthy_s'))}" if d.get("ret_immediate") \
+        else "по кнопке в боте"
     # Т-Ж8: каким путём идут данные для переезда
     path = (f"Данные для переезда уходят к {_n(name)} по мере изменений, раз в сутки — полный слепок контрольно"
             if d.get("jrn_on") else f"Данные для переезда уходят к {_n(name)} полным слепком после каждого изменения"

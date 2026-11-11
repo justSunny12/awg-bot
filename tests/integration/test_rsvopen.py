@@ -340,7 +340,7 @@ def test_the_store_gets_env_conf_base_key_webhook_and_pool_with_private_rights(b
     assert app["awg"]["interface"] == "awg0" and app["awg"]["conf_dir"] == str(run / "awg") and app["awg"]["protocol_id"] == 2
     assert app["network"]["server_host"] == "203.0.113.7" and app["network"]["server_port"] == 51820, "адрес основы для ссылок пользователей — из пакета"
     assert app["client_config"]["server_name"] == "Альфа"
-    assert app["routing"]["dnsmasq_conf"] == str(run / "dnsmasq-rf.conf") and app["routing"]["dnsmasq_service"] == "awg-bot-guest-dns.service"
+    assert app["routing"]["dnsmasq_conf"] == str(run / "dnsmasq-rf.conf") and app["routing"]["dnsmasq_service"] == "awg-bot-guest-dns"
     assert app["timezone"] == "Asia/Yekaterinburg"
     assert yaml.safe_load((run / "conf" / "limits.yaml").read_text()) == {"limits": {"default_days": 5}}
     wh = json.loads(rsvzone.WEBHOOK_FILE.read_text())

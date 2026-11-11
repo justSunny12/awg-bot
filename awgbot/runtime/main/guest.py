@@ -320,6 +320,14 @@ async def _primary_back_notice(bot, services, told: dict) -> None:
     """Т-РУ6: основа снова в строю — «возвращаю» (рычаг «сразу») или «верни кнопкой»; один раз."""
     st = services.guest_state()
     pr = st.get("primary") or {}
+    # «Снова в строю» — только о сервере, который из строя выходил. При переезде кнопкой основа жива
+    # всё время: сообщение на первом же такте гостя было бы неправдой, а «возвращаю» — ещё и обещанием
+    # возврата, которого в эту минуту не будет. Основа упала уже при госте — её возврат в строй
+    # сообщается, как при аварийном переезде.
+    if str(pr.get("status") or "") == "dead":
+        told["down"] = True
+    if str(st.get("reason") or "") == "button" and not told.get("down"):
+        return
     key = "button" if pr.get("can_return") else ("auto" if pr.get("healthy") and st.get("return") == "immediate" else "")
     if not key or told.get(key):
         return

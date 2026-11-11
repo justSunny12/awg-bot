@@ -4,7 +4,8 @@ runtime/main/guest.py: _primary_back_notice) — один раз на вид с�
 Цена ошибки: сообщение «сервер в строю» на каждом такте (раз в несколько
 секунд) — чат админа забит; «возвращаю пользователей» при рычаге «по кнопке» —
 админ ждёт возврата, которого не будет; «верни кнопкой» без кнопки — админ
-ищет то, чего нет.
+ищет то, чего нет; «снова в строю» о сервере, который из строя не выходил
+(пользователей перевели кнопкой), — неправда на первом же такте гостя.
 """
 from __future__ import annotations
 
@@ -57,3 +58,31 @@ async def test_the_button_lever_says_to_press_the_button_once(services, said):
 async def test_nothing_is_said_while_the_primary_is_not_ready_for_the_return(services, said, state):
     await _tick(services, said, {}, **state)
     assert said == [], "сообщение о возврате, пока возвращать рано или кнопки нет"
+
+
+@pytest.mark.parametrize("state", [
+    {"primary": {"status": "alive", "healthy": True}, "return": "immediate"},
+    {"primary": {"status": "alive", "healthy": True, "can_return": True}, "return": "button"},
+])
+async def test_a_move_by_the_button_is_not_a_server_back_in_service(services, said, state):
+    """Пользователей перевели кнопкой — основа жива всё время: «снова в строю» не о ней."""
+    told: dict = {}
+    for _ in range(3):
+        await _tick(services, said, told, reason="button", **state)
+    assert said == []
+
+
+async def test_a_primary_that_went_down_after_a_button_move_is_announced_when_it_is_back(services, said):
+    told: dict = {}
+    await _tick(services, said, told, reason="button", primary={"status": "alive", "healthy": True}, **{"return": "immediate"})
+    await _tick(services, said, told, reason="button", primary={"status": "dead"}, **{"return": "immediate"})
+    assert said == []
+    for _ in range(2):
+        await _tick(services, said, told, reason="button", primary={"status": "alive", "healthy": True}, **{"return": "immediate"})
+    assert said == [(config.ADMIN_ID, "🟢 Сервер AWG снова в строю — возвращаю пользователей и бот")]
+
+
+async def test_an_emergency_move_announces_the_primary_even_if_it_was_back_before_the_guest_looked(services, said):
+    """Причина переезда — не кнопка: сервер из строя выходил, хотя гость мёртвым его уже не застал."""
+    await _tick(services, said, {}, reason="dead", primary={"status": "alive", "healthy": True}, **{"return": "immediate"})
+    assert len(said) == 1
