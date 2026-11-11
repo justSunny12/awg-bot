@@ -572,11 +572,13 @@ def test_a_replica_of_a_newer_version_merges_by_the_common_columns(trio):
 
 def test_a_replica_of_an_older_version_merges_by_the_common_columns(trio):
     t = trio()
-    t.sql("rep", "ALTER TABLE clients DROP COLUMN routing_allowed")
+    # колонка не последняя в описании таблицы: SQLite 3.46 (Debian 13) на снятии последней колонки,
+    # за которой в тексте описания стоит комментарий, отвечает «incomplete input»
+    t.sql("rep", "ALTER TABLE clients DROP COLUMN device_limit")
     t.sql("rep", "UPDATE clients SET name = 'Аня (резерв)' WHERE id = ?", (t.seeded["a"],))
-    t.sql("cur", "UPDATE clients SET routing_allowed = 1 WHERE id = ?", (t.seeded["a"],))
+    t.sql("cur", "UPDATE clients SET device_limit = 7 WHERE id = ?", (t.seeded["a"],))
     t.merge()
-    assert t.result("SELECT name, routing_allowed FROM clients WHERE id = ?", (t.seeded["a"],)) == [("Аня (резерв)", 1)]
+    assert t.result("SELECT name, device_limit FROM clients WHERE id = ?", (t.seeded["a"],)) == [("Аня (резерв)", 7)]
 
 
 # ── общее ────────────────────────────────────────────────────────────────────
