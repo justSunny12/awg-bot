@@ -37,6 +37,12 @@ class Allowed:
     held: list[str]
 
 
+def _order(net: str) -> tuple[int, int, int]:
+    """Порядок сетей имени в пометке: IPv4 раньше IPv6, внутри семейства — по адресу и длине."""
+    n = ipaddress.ip_network(net)
+    return n.version, int(n.network_address), n.prefixlen
+
+
 def split(entries: Iterable[object], resolve: Resolve) -> Split:
     """Записи списка по родам; запись не по форме — мимо, строкой в журнал."""
     v4: list[str] = []
@@ -64,7 +70,8 @@ def split(entries: Iterable[object], resolve: Resolve) -> Split:
                 except ValueError:
                     continue
             if nets:
-                hosts[val] = sorted(set(nets), key=ipaddress.ip_network)
+                # имя с адресами обоих семейств (A и AAAA): сети разных семейств между собой не сравниваются
+                hosts[val] = sorted(set(nets), key=_order)
             for net in nets:
                 (v4 if ":" not in net else v6).append(net)
     return Split(v4, v6, bad, hosts)

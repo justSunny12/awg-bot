@@ -248,3 +248,13 @@ def test_the_cache_is_one_per_process(fresh_cache, monkeypatch):
     resolve.resolve("other.example.org", via=lambda h: _answer("198.51.100.4"))
     monkeypatch.setattr(nftguard, "_getaddrinfo_timed", never)
     assert nftguard._resolve("other.example.org") == ["198.51.100.4"]
+
+
+def test_a_name_with_addresses_of_both_families_builds_the_sets():
+    """Имя DynDNS с записями A и AAAA: сети разных семейств не сравниваются между собой —
+    сортировка пометки имени роняла сборку таблицы на каждом такте."""
+    from awgbot.agent.firewall.spec import allow
+    got = allow.allowed(["dyn.example.org"], lambda name: ["2001:db8::7", "203.0.113.9", "203.0.113.8"], dict)
+    assert got.v4 == ["203.0.113.8/32", "203.0.113.9/32"] and got.v6 == ["2001:db8::7/128"]
+    assert got.hosts == {"dyn.example.org": ["203.0.113.8/32", "203.0.113.9/32", "2001:db8::7/128"]}
+    assert got.bad == [] and got.held == []
