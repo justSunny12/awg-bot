@@ -43,6 +43,7 @@ STAFF: Final[frozenset[RoleName]] = frozenset({"admin", "peer_admin"})
 USERS: Final[frozenset[RoleName]] = frozenset({"admin", "user"})             # администратор и владелец профиля
 HANDS: Final[frozenset[RoleName]] = frozenset({"admin", "user", "holder"})   # и держатель переданного устройства
 
+_REMOTE: Final[frozenset[Via]] = frozenset({"cli", "apikey"})                   # терминал сервера и ключ API
 _OWN: Final = Rule()                                     # только модули агента в своём процессе
 _TERMINAL: Final = Rule(roles=ADMINS, via=frozenset({"cli"}))   # администратор с терминала сервера
 
@@ -162,4 +163,48 @@ POLICY: Final[Mapping[str, Rule]] = {
     "notify.mail.fallback_on": _OWN,
     "notify.mail.send": _OWN,
     "notify.mail.resume_tick": _OWN,
+    # firewall: фильтром входа распоряжается администратор. Сразу, без пробы, фильтр включается
+    # только из чата (чат от входа по SSH не зависит); с терминала и по ключу API — пробой
+    "firewall.state": Rule(roles=ADMINS),
+    "firewall.preview": Rule(roles=ADMINS, via=_REMOTE),
+    "firewall.trial": Rule(roles=ADMINS),
+    "firewall.last": Rule(roles=ADMINS),
+    "firewall.enabled": _OWN,
+    "firewall.due": _OWN,
+    "firewall.sync": Rule(roles=ADMINS, via=frozenset({"cli"})),
+    "firewall.enable": Rule(roles=ADMINS, via=frozenset({"telegram"})),
+    "firewall.disable": Rule(roles=ADMINS),
+    "firewall.allow_add": Rule(roles=ADMINS),
+    "firewall.allow_remove": Rule(roles=ADMINS),
+    "firewall.trial_start": Rule(roles=ADMINS, via=_REMOTE),
+    "firewall.trial_attach": _OWN,
+    "firewall.confirm": Rule(roles=ADMINS),              # любым каналом: проверяет вход тот, кто вошёл
+    "firewall.rollback": Rule(roles=ADMINS),
+    "firewall.tick": _OWN,
+    "firewall.told": _OWN,
+    "firewall.legacy_gate_retire": _OWN,
+    # sshaccess: порт входа меняет администратор
+    "sshaccess.port": Rule(roles=ADMINS),
+    "sshaccess.owner": Rule(roles=ADMINS),
+    "sshaccess.port_busy": Rule(roles=ADMINS),
+    "sshaccess.port_change": Rule(roles=ADMINS),
+    "sshaccess.tick": _OWN,
+    # resolver: переход на свой резолвер решает администратор; шаги переезда — у модуля переезда
+    "resolver.info": Rule(roles=ADMINS),
+    "resolver.decision_put": Rule(roles=ADMINS),
+    "resolver.offer_due": Rule(roles=ADMINS),
+    "resolver.for_migration": _OWN,
+    "resolver.on_migration_start": _OWN,
+    "resolver.on_promote": _OWN,
+    "resolver.on_cancel": _OWN,
+    "resolver.ensure_dropin": _OWN,
+    "resolver.tick": _OWN,
+    # health: работает ли сервер, видят все, у кого есть доступ; остальное — администратору
+    "health.status": Rule(roles=ADMINS),
+    "health.server_ok": Rule(roles=HANDS),
+    "health.refresh": Rule(roles=ADMINS),
+    "health.restart_awg": Rule(roles=ADMINS),
+    "health.observe": _OWN,
+    "health.resources": _OWN,
+    "health.started_put": _OWN,
 }

@@ -1,0 +1,132 @@
+"""model.py — типы договора модуля firewall.
+
+Фильтр входа хоста: кому снаружи открыт SSH. Список входа — адреса, сети и
+имена хостов; имена резолвятся при постановке таблицы. Таблицу ставит и
+держит служба хоста; что в ней должно быть, решает этот модуль.
+
+Проба — способ включить фильтр или сузить список так, чтобы ошибка в адресах
+не заперла сервер: пробная таблица стоит срок, настройки при этом не
+меняются. Исходов четыре: подтверждена, отменена человеком, срок вышел,
+оборвана другой постановкой таблицы.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, Final, Literal
+
+from awgbot.proto.types import Addr4, Max, Min, Moment, Port
+
+# срок пробы, с — те же пределы, что принимает служба хоста (сверяет тест договора)
+TRY_MIN: Final = 30
+TRY_MAX: Final = 900
+
+Entry = Annotated[str, Min(1), Max(253)]                 # адрес, сеть или имя хоста
+Entries = Annotated[list[Entry], Max(64)]
+UserName = Annotated[str, Max(32)]                       # кто под sudo в терминале — только для слов итога
+TrialSeconds = Annotated[int, Min(TRY_MIN), Max(TRY_MAX)]
+TrialId = Annotated[int, Min(0)]                         # 0 — идущая, какая есть
+TableText = Annotated[str, Max(262_144)]
+
+Channel = Literal["terminal", "chat", "api"]             # откуда действие: по актору вызова
+Outcome = Literal["confirmed", "rolled", "expired", "cut"]
+TrialKind = Literal["on", "list"]                        # проба включает фильтр / меняет список при включённом
+Synced = Literal["ok", "applied", "nat"]                 # сверка: совпало / таблица переставлена / переставлен только NAT
+
+
+@dataclass(frozen=True)
+class By:
+    channel: Channel
+    user: UserName
+
+
+@dataclass(frozen=True)
+class FwState:
+    enabled: bool                                        # фильтр включён в настройках
+    present: bool                                        # таблица стоит в ядре
+    in_file: bool                                        # файл таблицы совпадает с тем, что должно стоять
+    allow: list[Entry]                                   # список входа из настроек
+    allow4: list[str]                                    # что из него встало: адреса и сети IPv4
+    allow6: list[str]
+    unresolved: list[Entry]                              # имена, которые не резолвятся
+    held: list[Entry]                                    # прежние адреса имён, удержанные до резолва
+    ssh_port: Port
+    admin_addrs: list[Addr4]                             # устройства администратора: вход из туннеля
+    nat: bool                                            # таблица держит NAT пользователей
+    trial_left_s: Annotated[int, Min(0)]                 # сколько осталось идущей пробе; 0 — пробы нет
+    ufw: bool                                            # рядом стоит второй владелец правил
+    firewalld: bool
+
+
+@dataclass(frozen=True)
+class Preview:
+    """Что встанет, если применить: итог по спискам и текст таблицы."""
+    allow4: list[str]
+    allow6: list[str]
+    unresolved: list[Entry]
+    filter: bool
+    table: TableText
+
+
+@dataclass(frozen=True)
+class Trial:
+    """Идущая проба. `was` — список до пробы (`None` — фильтра не было, вход был
+    открыт всем); `msg` — сообщение о начале пробы у клиента (0 — не названо)."""
+    id: Annotated[int, Min(1)]
+    kind: TrialKind
+    allow: list[Entry]
+    was: list[Entry] | None
+    seconds: TrialSeconds
+    until: Moment
+    by: By
+    msg: Annotated[int, Min(0)]
+
+
+@dataclass(frozen=True)
+class TrialEnd:
+    """Кончившаяся проба. `now` — что действует по настройкам на её конец (`None` —
+    фильтр выключен): итог говорит «вернулось» по факту. `ended_by` — кто снял
+    её своим действием; `told` — итог уже сообщён."""
+    id: Annotated[int, Min(1)]
+    outcome: Outcome
+    kind: TrialKind
+    allow: list[Entry]
+    was: list[Entry] | None
+    now: list[Entry] | None
+    by: By
+    ended_by: By | None
+    msg: Annotated[int, Min(0)]
+    told: bool
+
+
+@dataclass(frozen=True)
+class RolledBack:
+    """Ответ «откатить сейчас». `fresh` — проба кончилась этим вызовом (итог ещё
+    никому не сообщён); иначе `end` — её прежний итог, и ничего не откатывалось."""
+    end: TrialEnd
+    fresh: bool
+
+
+@dataclass(frozen=True)
+class Off:
+    """Фильтр снят. `trial` — проба, снятая вместе с ним."""
+    trial: TrialEnd | None
+
+
+@dataclass(frozen=True)
+class Removed:
+    """Адреса убраны из списка: `allow` — что осталось; `trial` — убраны пробой
+    (терминал и ключ API при включённом фильтре), настройки изменятся при
+    подтверждении."""
+    allow: list[Entry]
+    trial: Trial | None
+
+
+# причины отказов `failed{why}`
+GUEST: Final = "guest"                                   # гостевой экземпляр файерволом хоста не управляет
+NO_ADDRESS: Final = "no_address"                         # включить нельзя: список пуст — фильтр открыл бы вход всем
+LAST_ADDRESS: Final = "last_address"                     # убрать нельзя: это последний адрес при включённом фильтре
+ABSENT: Final = "absent"                                 # убирать нечего: таких записей в списке нет
+ENTRY: Final = "entry"                                   # запись не адрес, не сеть и не имя (`data.entry`)
+TRIAL_RUNNING: Final = "trial_running"                   # проба уже идёт
+TRIAL_GONE: Final = "trial_gone"                         # пробы с этим номером нет (`data.outcome` — чем кончилась, если была)
+NOT_ACCEPTED: Final = "not_accepted"                     # служба хоста таблицу не приняла: проба идёт дальше

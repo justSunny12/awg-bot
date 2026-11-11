@@ -1,0 +1,59 @@
+"""model.py — типы договора модуля health: здоровье хоста.
+
+Живость службы AWG, простой, перезапуск хоста и загрузка ресурсов. Тревога о
+ресурсе — по сериям замеров: столько-то превышений подряд — тревога, столько
+же замеров нормы подряд — отбой. Замер без данных серий не двигает.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+from awgbot.proto.types import Max, Min, Moment
+
+Percent = Annotated[int, Min(0), Max(100)]
+Resource = Literal["cpu", "ram", "disk"]
+
+
+@dataclass(frozen=True)
+class Metrics:
+    """Замер ресурсов хоста, проценты; `None` — данных нет."""
+    cpu: Percent | None
+    ram: Percent | None
+    disk: Percent | None
+
+
+@dataclass(frozen=True)
+class HostStatus:
+    """Здоровье хоста из последнего такта: `ok` — служба AWG отвечает; `at` —
+    когда это проверяли; `started_at` — метка старта службы; `metrics` —
+    последний замер ресурсов и когда он снят."""
+    ok: bool
+    at: Moment | None
+    started_at: Moment | None
+    metrics: Metrics
+    metrics_at: Moment | None
+
+
+HealthWhat = Literal["service_down", "service_up", "service_stayed_down"]
+
+
+@dataclass(frozen=True)
+class HealthNote:
+    """Что сказать администратору о службе: упала, поднялась, не поднимается
+    дольше порога (`minutes` — порог из настроек)."""
+    what: HealthWhat
+    minutes: Annotated[int, Min(0)] = 0
+
+
+ResourceWhat = Literal["high", "recovered"]
+
+
+@dataclass(frozen=True)
+class ResourceNote:
+    """Что сказать о ресурсе: держится выше порога или вернулся в норму."""
+    what: ResourceWhat
+    resource: Resource
+    value: Percent
+    threshold: Percent
+    streak: Annotated[int, Min(1)]
