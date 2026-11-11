@@ -142,10 +142,7 @@ class Devices:
             return [self._device(r, slots) for r in self._store.held(holder, self._p.migration.visible())]
 
     def count(self, profile: ProfileId) -> int:
-        with self._store.snapshot():
-            slots = self._p.gateways.devices()
-            return sum(1 for r in self._store.visible(profile, self._p.migration.visible())
-                       if not self._in_slot(r, slots))
+        return self.seats(profile)
 
     def owners(self, device: DeviceId) -> Owners:
         row = self._store.get(device)

@@ -73,13 +73,13 @@ def test_list_pages_by_number_and_the_window_shows_one_record_per_device(st):
     assert [d.id for d in st.devices.list(vera).items] == ids                          # видна старая
 
 
-def test_count_leaves_out_gateway_slots_and_twins(st):
+def test_count_takes_a_pair_for_one_seat_and_a_gateway_slot_for_a_seat(st):
     dev = st.devices.add(st.admin_profile, "Шлюз")
     other = st.devices.add(st.admin_profile, "Ноутбук")
     st.migration.window = True
     st.migration.twin(other.id)
     st.gateways.slots.add(dev.id)
-    assert st.devices.count(st.admin_profile) == 1
+    assert st.devices.count(st.admin_profile) == 2       # шлюз — место, двойник — нет: как считает предел
     assert st.devices.get(dev.id).gateway
 
 

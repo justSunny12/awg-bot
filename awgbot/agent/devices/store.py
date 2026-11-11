@@ -74,11 +74,6 @@ class Store:
         return list(self._q(f"SELECT {_COLS} FROM devices d WHERE d.client_id = ? AND {_visible(running)} "
                             "AND d.id > ? ORDER BY d.id LIMIT ?", (profile, after, limit)))
 
-    def visible(self, profile: int, running: bool) -> list[Row]:
-        """Все записи владельца по одной на устройство."""
-        return list(self._q(f"SELECT {_COLS} FROM devices d WHERE d.client_id = ? AND {_visible(running)} "
-                            "ORDER BY d.id", (profile,)))
-
     def held(self, holder: int, running: bool) -> list[Row]:
         """Переданные профилю-держателю — по одной записи на устройство, в порядке передачи."""
         return list(self._q(f"SELECT {_COLS} FROM devices d WHERE d.holder_client_id = ? AND {_visible(running)} "
