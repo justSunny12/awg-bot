@@ -72,7 +72,7 @@
 #                   (пары нет); копия в SELF_PATH остаётся. Зовут core по
 #                   решению агента (раздела reserve больше нет) и awg-bot uninstall
 #   --tg on|off     выход агента в Telegram через awgrsv при мёртвом аплинке
-#                   (концепт «кворум» §4.11): цепочка output (type route,
+#                   (через зону второго сервера): цепочка output (type route,
 #                   приоритет mangle + 1 — после метки 0x1 обвязки) ставит
 #                   метку TG_MARK (0x53) пакетам процесса awg-bot.service
 #                   (socket cgroupv2) к набору tg_nets4; ip rule fwmark 0x53
