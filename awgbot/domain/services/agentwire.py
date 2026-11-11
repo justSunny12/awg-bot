@@ -35,5 +35,7 @@ def build(services) -> Agent:
     (один «сейчас» у обеих половин перехода); помощник времени берётся при каждом
     обращении, а не при сборке: подмена `timeutil.now` действует и на модули агента."""
     db = services.db
-    return Agent(db._kernel, clock=Clock(now=lambda: timeutil.now()), owners=_Owners(db),
+    clock = Clock(now=lambda: timeutil.now(),
+                  add_period=lambda at, kind, extra: timeutil.add_period(at, kind, extra_seconds=extra))
+    return Agent(db._kernel, clock=clock, owners=_Owners(db),
                  profiled=lambda participant: db.profiles_of_participant(participant)[:2] != (None, None))

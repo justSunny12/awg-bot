@@ -388,7 +388,7 @@ backup = { service_started_at = "current" }
 # итог проверки ящика пишут запасной канал критичных уведомлений и предстартовая
 # проверка — на каждом хосте свои: у следующего он остаётся своим
 [state.st_mail]
-owner = "agent.mail"
+owner = "agent.notify.mail"
 keys = ["email_check", "email_login", "email_password"]
 jrn = { email_check = "местное", "*" = "решение" }
 backup = { email_check = "reset", "*" = "copy" }
