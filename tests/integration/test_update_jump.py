@@ -142,8 +142,9 @@ def test_floor_updater_will_find_the_current_delivery(tmp_path):
     уровней и передаёт управление новому скрипту. Пока раскладка архива это
     держит, прыжок с floor'а возможен."""
     dist = tmp_path / "dist"
+    # без подписи: тесту нужна раскладка архива, а ключ подписи выпусков сборка тестов не трогает
     r = subprocess.run(["bash", str(ROOT / "build_release.sh"), str(dist)], cwd=ROOT,
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env={**os.environ, "AWG_BUILD_UNSIGNED": "1"})
     assert r.returncode == 0, r.stdout[-2000:]
     names = subprocess.run(["tar", "-tzf", str(dist / "awg-bot.tgz")],
                            capture_output=True, text=True, check=True).stdout.split()
