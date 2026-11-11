@@ -25,6 +25,7 @@ from awgbot.util import timeutil
 from ...gateway_link.common import log
 from ...types import Notification, ServiceError
 from ..state import HOSTING
+from awgbot.proto import events as ev
 
 C9_WAIT_S = 360                   # отметка С9 без рычага и последняя часть старше — в карточке «не ждать?»; и срок быстрых повторов резерва
 C9_PROGRESS_S = 60                # часть журнала бота на резерве перенесена не раньше — журнал идёт, «не ждать» нет
@@ -121,7 +122,7 @@ class ReserveC9WaitMixin:
         log.warning("резерв: правки бота на «%s» эпохи %s после %s больше не жду — отметка С9 снята админом "
                     "(перенесено %s)", name, c9.get("e"), c9.get("upto"), int(c9.get("moved") or 0))
         from awgbot.domain.notices import reserve_tail as rt
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rt.c9_dropped(name))]
+        return [Notification(tg_id=int(config.ADMIN_ID), text=rt.c9_dropped(name), kind=ev.evt_reserveJournal_wait_dropped)]
 
 
 __all__ = ["C9_PROGRESS_S", "C9_WAIT_S", "ReserveC9WaitMixin"]

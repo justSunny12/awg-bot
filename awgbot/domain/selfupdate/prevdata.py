@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 
 from awgbot.common import config
+from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.selfupdate")
 
@@ -32,4 +33,5 @@ def sweep_notes() -> list:
     if got.state != "dropped":
         return []
     log.info("снимок данных прежней версии %s убран по сроку", got.version or "(версия не записана)")
-    return [Notification(config.ADMIN_ID, prev_data_dropped(got.version), silent=True)]
+    return [Notification(config.ADMIN_ID, prev_data_dropped(got.version), silent=True,
+                         kind=ev.evt_softwareUpdate_prev_data_dropped)]

@@ -34,6 +34,7 @@ from ...types import Notification, ServiceError
 from .. import compat
 from ..outbound_return import FORCE_HOOK_ERR_S
 from ..state import HOSTING, _LOCK
+from awgbot.proto import events as ev
 
 PULT_AFTER_S = 5 * 60            # столько подряд бот на резерве не отвечает в Telegram, а линк молчит — пульт сюда
 PULT_PROBE_S = 60                # getWebhookInfo в такте away — не чаще (с разбросом вверх до 40 %)
@@ -149,7 +150,8 @@ class ReservePultPrimaryMixin:
         if by == "cli":
             return [("live",)]
         return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                    text=rp.pult_taken(name, PULT_AFTER_S // 60))])]
+                                                    text=rp.pult_taken(name, PULT_AFTER_S // 60),
+                                                    kind=ev.evt_channel_taken)])]
 
     def reserve_pult_webhook_back(self) -> list[tuple]:
         """Поллинг здесь получил 409 (или getWebhookInfo показал вебхук): Telegram снова у бота
@@ -166,7 +168,8 @@ class ReservePultPrimaryMixin:
             return []
         name = self.reserve_peer_name()
         log.warning("резерв: вебхук снова у «%s» — Telegram отдан, пульт снят", name)
-        return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rp.pult_handed(name))])]
+        return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rp.pult_handed(name),
+                                                    kind=ev.evt_channel_handed)])]
 
     # ── отдача ──────────────────────────────────────────────────────────────
     def _pult_giving(self, out: dict) -> bool:

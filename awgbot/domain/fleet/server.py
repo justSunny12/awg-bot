@@ -16,6 +16,7 @@ from awgbot.common import config
 from awgbot.domain.notices import fleet as notes_
 from awgbot.domain.selfupdate import marks
 from awgbot.infra import updates
+from awgbot.proto import events as ev
 
 from .order import FleetOut, _LOCK, _now_iso, _since
 from .state import ROLLING_BACK, RUNNING, new_id
@@ -179,7 +180,8 @@ class FleetServerMixin:
             at = str(mark.get("at") or "")
             out.notes.insert(0, Notification(config.ADMIN_ID, notes_.server_rolled_back(tag or ver, prev, minutes),
                                              silent=True,
-                                             on_sent=lambda: marks.drop_rolled_mark(at)))
+                                             on_sent=lambda: marks.drop_rolled_mark(at),
+                                             kind=ev.evt_softwareUpdate_rolled_back))
             return out
 
     def fleet_rolled_pending(self) -> bool:

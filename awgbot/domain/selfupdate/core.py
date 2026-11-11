@@ -7,6 +7,7 @@ import logging
 
 from awgbot.common import config
 from awgbot.infra import updates
+from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.selfupdate")
 
@@ -319,9 +320,9 @@ class SelfUpdateCoreMixin:
         if want is not None and want == have:
             body = updates.release_body(pending)
             return _notification(config.ADMIN_ID, update_applied(pending, body),
-                                keyboard="update_done")
+                                keyboard="update_done", kind=ev.evt_softwareUpdate_applied)
         return _notification(config.ADMIN_ID, update_not_applied(
-            pending, config.INSTALLED_VERSION), keyboard="update_done")
+            pending, config.INSTALLED_VERSION), keyboard="update_done", kind=ev.evt_softwareUpdate_not_applied)
 
     # ── перезапуск бота: обещание «вернётся через несколько секунд» и его
     # исполнение новым процессом — одинаково у обеих ролей ──────────────
@@ -359,8 +360,9 @@ class SelfUpdateCoreMixin:
             raise ServiceError(str(e)) from None
 
 
-def _notification(*args, **kwargs):
+def _notification(*args, kind: str = "", variant: str = "", **kwargs):
     """Ленивый импорт: Notification живёт в services, а services подмешивает
-    этот модуль — прямой импорт замкнул бы цикл на уровне модулей."""
+    этот модуль — прямой импорт замкнул бы цикл на уровне модулей. kind и
+    variant — событие из каталога: его знает вызывающий."""
     from awgbot.domain.services import Notification
-    return Notification(*args, **kwargs)
+    return Notification(*args, kind=kind, variant=variant, **kwargs)

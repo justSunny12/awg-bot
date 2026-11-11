@@ -16,6 +16,7 @@ from awgbot.common import config
 from ...gateway_link.common import log
 from ...types import Notification
 from ..state import HOSTING
+from awgbot.proto import events as ev
 
 
 class ReservePultPeerMixin:
@@ -58,4 +59,5 @@ class ReservePultPeerMixin:
         self.rsv_update("rsv_in", pult_told=at)
         name = self.reserve_peer_name()
         log.warning("резерв: Telegram бота «%s» у неё (пульт), её пользователи у меня — гостю вебхук не ставлю", name)
-        return [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rp.pult_at_primary(name))]
+        return [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rp.pult_at_primary(name),
+                             kind=ev.evt_channel_at_primary)]

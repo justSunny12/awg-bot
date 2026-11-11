@@ -28,6 +28,7 @@ from awgbot.common import config
 from awgbot.domain.selfupdate import marks
 from awgbot.infra import updates
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.gateway")
 
@@ -313,7 +314,7 @@ class GatewayUpdMixin:
         if ok and cmd.get("state") == "applying" and _v(pending) == _v(cmd.get("target")):
             from awgbot.domain.notices.fleet import agent_updated
             from awgbot.domain.selfupdate import _notification
-            return _notification(config.ADMIN_ID, agent_updated(pending), silent=True)
+            return _notification(config.ADMIN_ID, agent_updated(pending), silent=True, kind=ev.evt_gateway_updated)
         return None
 
 

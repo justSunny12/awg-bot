@@ -27,6 +27,7 @@ from ..types import Notification
 
 from ..types import ServiceError
 from ..gateway_link.common import log
+from awgbot.proto import events as ev
 
 SNAPSHOT_BATCH_SECONDS = 30
 GUEST_REFUSED = "На резерве это недоступно — вернётся вместе с пользователями"
@@ -239,7 +240,8 @@ class ReserveGuestMixin:
             name = self.reserve_peer_name()
             log.warning("резерв: вебхук бота «%s» не у гостя — Telegram у основы, гость решений не пишет", name)
             return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                             text=rn.webhook_foreign_reserve(name))])]
+                                             text=rn.webhook_foreign_reserve(name),
+                                             kind=ev.evt_channel_foreign_owner)])]
         stalled = bool(body.get("stalled"))
         if stalled == bool(cur.get("webhook_stalled")):
             return []
@@ -253,7 +255,8 @@ class ReserveGuestMixin:
             text = rn.webhook_stalled_reserve(name, str(body.get("since") or ""), str(body.get("error") or ""), port)
         else:
             text = rn.webhook_restored_reserve(name)
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True)])]
+        kind = ev.evt_channel_webhook_stalled if stalled else ev.evt_channel_webhook_restored
+        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=kind)])]
 
     def guest_webhook_foreign(self) -> None:
         """Гость: вебхук указывает не сюда (основа забрала Telegram) — решений больше не пишу:

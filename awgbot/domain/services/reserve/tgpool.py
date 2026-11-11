@@ -27,6 +27,7 @@ from awgbot.util import backoff, jsonfile, timeutil
 
 from ..types import Notification
 from ..gateway_link.common import log
+from awgbot.proto import events as ev
 
 LEARNED_MIN_PREFIX = 12               # шире /12 не учим
 FETCH_TIMEOUT = 10              # с — правило проекта: наружу не дольше 10 с
@@ -200,12 +201,14 @@ class ReserveTgPoolMixin:
             data["pool"] = [x["prefix"] for x in kept]
             if lost and told.get("core") != ",".join(lost):
                 told["core"] = ",".join(lost)
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_core_lost(lost[0]), silent=True))
+                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_core_lost(lost[0]), silent=True,
+                                          kind=ev.evt_channel_pool_core_lost))
             elif not lost and told.get("core"):
                 told["core"] = ""
             if told.get("stale"):
                 told["stale"] = ""
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_ok(), silent=True))
+                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_ok(), silent=True,
+                                          kind=ev.evt_channel_pool_ok))
         else:
             # ни одна AS не ответила: пул прежний; застой считается от последнего удачного
             # обновления, а до первого — от первой неудачи (свежая пара — не «давно»)
@@ -217,7 +220,8 @@ class ReserveTgPoolMixin:
                 age = 0.0
             if age >= cfg["stale_days"] * 86400 and not told.get("stale"):
                 told["stale"] = timeutil.now_iso()
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_stale(str(data.get("fetched_at") or "")), silent=True))
+                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_stale(str(data.get("fetched_at") or "")), silent=True,
+                                          kind=ev.evt_channel_pool_stale))
             log.warning("пул Telegram: анонсы не обновлены (%s) — пул прежний", data["error"])
         if fetched_any:
             data.pop("first_fail_at", None)

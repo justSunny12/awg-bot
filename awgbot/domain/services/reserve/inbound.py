@@ -73,6 +73,7 @@ from ..gateway_link.common import log
 from .inbound_keep import KEEP_RESET
 from .inbound_recwait import REC_GRACE_S, REC_STEPS
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 OPEN_WAIT_S = 35 * 60            # процесс открытия: факт записи ≤ 30 мин
 EPH_RESEND_S = 10                # `open_eph` основе — повтор, пока процесс ждёт конверт
@@ -171,7 +172,8 @@ class ReserveInboundMixin:
                             jgap, jlost)
                 self.rsv_update("rsv_in", jgap=jgap, jlost=jlost)
                 actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID),
-                                                        text=rt.open_gap(self.reserve_peer_name(), jgap, jlost))]))
+                                                        text=rt.open_gap(self.reserve_peer_name(), jgap, jlost),
+                                                        kind=ev.evt_reserveJournal_open_gap)]))
             zst = rsvzone.state()
             if zst.get("ifaces") and not zst.get("netmap"):
                 # вывод --take процесс открытия не пересказывает — факт и причина из состояния зоны
@@ -309,7 +311,8 @@ class ReserveInboundMixin:
         self._relay_restore()                                 # пересылка хвоста, уступившая открытию, — обратно
         gw_word = self.reserve_gw_state_actions(force=True, reason=reason) if hasattr(self, "reserve_gw_state_actions") else []
         return [("send", "down", {"reason": reason[:120], **({"rec": True} if rec_back else {})}), ("fw",),
-                ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_failed(name, reason))])] + extra + gw_word
+                ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_failed(name, reason),
+                                         kind=ev.evt_reserveSwitch_hosting_failed)])] + extra + gw_word
 
     # ── реплика и право отвечать (переезд кнопкой) ──────────────────────────
     def reserve_released_store(self, blob: bytes) -> list[tuple]:
@@ -371,10 +374,12 @@ class ReserveInboundMixin:
         self._open_secret_drop()
         name = self.reserve_peer_name()
         log.info("резерв: пользователи и бот «%s» у меня", name)
+        how = str(inn.get("kind") or "button")
         return pre + [("send", "taken", self._word_oid(inn)), ("fw",),
                 ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_started(
-                    name, str(inn.get("kind") or "button"), str(inn.get("dead_since") or inn.get("open_started") or ""),
-                    str(inn.get("extra") or "")))])]
+                    name, how, str(inn.get("dead_since") or inn.get("open_started") or ""),
+                    str(inn.get("extra") or "")), kind=ev.evt_reserveSwitch_hosting_started,
+                    variant=how if how in ("button", "rf", "code") else "dead")])]
 
     def _tg_taken_serve(self) -> list[tuple]:
         """Режим serve зоны до перехода в serving по `tg_taken` (такт его ещё не включил)."""
@@ -405,7 +410,9 @@ class ReserveInboundMixin:
         # снова (по точкам или по коду), процесс возьмёт `rep.bin`, если он новее пакета
         with _LOCK:
             self.reserve_set_in("idle", step="", reason="зона снята", ended_auto=False)   # кворум откроет снова без паузы
-        actions: list[tuple] = [("fw",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_failed(name, "зона снята"))])]
+        actions: list[tuple] = [("fw",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_failed(name, "зона снята"),
+                                                                     kind=ev.evt_reserveSwitch_hosting_failed,
+                                                                     variant="zone_gone")])]
         if hasattr(self, "reserve_gw_state_actions"):
             actions += self.reserve_gw_state_actions(force=True)
         return actions

@@ -16,6 +16,7 @@ import logging
 
 from awgbot.common import config, settings
 from awgbot.infra import resolver
+from awgbot.proto import events as ev
 
 log = logging.getLogger(__name__)
 
@@ -165,7 +166,8 @@ class PrivateDnsMixin:
         shown = ", ".join(f"<code>{a}</code>" for a in addrs)
         if alive and said:
             self.db.set_state(_ALERT_KEY, "0")
-            return [Notification(config.ADMIN_ID, f"🟢 Резолвер пользователей снова отвечает ({shown})")]
+            return [Notification(config.ADMIN_ID, f"🟢 Резолвер пользователей снова отвечает ({shown})",
+                                 kind=ev.evt_dns_resolver_restored)]
         if not alive and not said:
             self.db.set_state(_ALERT_KEY, "1")
             active = resolver.service_active()
@@ -173,5 +175,6 @@ class PrivateDnsMixin:
                     if active is False else "юнит жив, но на адресе не отвечает — <code>awg-bot resolver status</code>")
             return [Notification(config.ADMIN_ID,
                                  f"🔴 <b>Резолвер пользователей не отвечает</b> ({shown}): у людей нет DNS. {hint}",
-                                 force_sound=True, critical=True)]
+                                 force_sound=True, critical=True, kind=ev.evt_dns_resolver_down,
+                                 variant="unit_inactive" if active is False else "no_answer")]
         return []

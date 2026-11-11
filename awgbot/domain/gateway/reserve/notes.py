@@ -20,11 +20,12 @@ from .store import NOTE_RETRY_S, NOTE_TTL_S, STORE_LOCK, _write
 class ReserveNotesMixin:
     # ── уведомления с доставкой ─────────────────────────────────────────────
     def reserve_note(self, cur: dict, text: str, *, sound: bool = False, silent: bool = False, cond: dict | None = None,
-                     critical: bool = False):
+                     critical: bool = False, kind: str = "", variant: str = ""):
         """Уведомление админу шлюза, которое не теряется: Telegram агента идёт по
         аплинку, а в момент события (основа мертва) аплинк как раз мёртв. Запись
         в очередь, Notification с on_sent — доставлено, снято; такт повторяет
-        недоставленные, пока условие (`cond`) верно и не вышли сутки."""
+        недоставленные, пока условие (`cond`) верно и не вышли сутки. kind и
+        variant — событие из каталога: его знает вызывающий."""
         import secrets as _s
         import time as _t
         from awgbot.common import config
@@ -37,7 +38,7 @@ class ReserveNotesMixin:
                       "cond": dict(cond or {}), "at": timeutil.now_iso(), "tried": _t.monotonic()})
         cur["pending_notes"] = notes[-32:]
         return Notification(tg_id=int(config.ADMIN_ID), text=text, force_sound=sound, silent=silent, critical=critical,
-                            on_sent=lambda nid=nid: self.reserve_note_sent(nid))
+                            on_sent=lambda nid=nid: self.reserve_note_sent(nid), kind=kind, variant=variant)
 
     def reserve_note_sent(self, nid: str) -> None:
         with STORE_LOCK:

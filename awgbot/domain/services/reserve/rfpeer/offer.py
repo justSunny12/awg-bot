@@ -8,6 +8,7 @@ from awgbot.util import timeutil
 from ...gateway_link.common import log
 from ...types import Notification
 from ..state import _LOCK
+from awgbot.proto import events as ev
 
 def why_words(peer: str) -> dict:
     """Причины отсутствия согласия словами (Т-РТ2/Т-РТ9), имя второго сервера — в кавычках."""
@@ -142,14 +143,16 @@ class ReserveRfOfferMixin:
             base = self.reserve_rf_peer_counters()
             self.rsv_update("rsv_rfpeer", peer_use={"since": use_since, "told": True, "base": base})
             log.warning("транзит: «%s» ходит через мои шлюзы с %s", name, use_since)
-            return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_use(name, use_since))]
+            return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_use(name, use_since),
+                                 kind=ev.evt_reserveSwitch_rf_peer_in_use)]
         if use_since and ep and int(self.__dict__.get("_rf_offer_tick", 0)) % 10 == 0:
             self._rf_peer_episode_advance(ep)                 # объём эпизода копится дельтами (перезагрузка не обнуляет)
         if not use_since and ep:
             up, dn = self._rf_peer_episode_bytes(ep)
             self.rsv_update("rsv_rfpeer", peer_use=None)
             log.info("транзит: «%s» снова ходит своими шлюзами (через мои прошло ↑%d ↓%d)", name, up, dn)
-            return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_done(name, up, dn))]
+            return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_done(name, up, dn),
+                                 kind=ev.evt_reserveSwitch_rf_peer_done)]
         return []
 
     def reserve_rf_peer_counters(self) -> dict:

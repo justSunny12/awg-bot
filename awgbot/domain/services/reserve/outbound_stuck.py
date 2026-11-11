@@ -21,6 +21,7 @@ from awgbot.util import backoff, livestep, timeutil
 from ..types import Notification
 from ..gateway_link.common import log
 from .outbound import STUCK_IDLE_S, STUCK_PAIR_S
+from awgbot.proto import events as ev
 
 
 class ReserveStuckMixin:
@@ -80,7 +81,8 @@ class ReserveStuckMixin:
             self.reserve_new_k()
             self.reserve_pkg_mark()
             log.warning("резерв: вебхук «%s» снят — запись на мне, пользователей он не нёс; поллю сам", name)
-            notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.webhook_stuck_removed(name))]
+            notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.webhook_stuck_removed(name),
+                                  kind=ev.evt_channel_reserve_hold_removed)]
             # из away без моего `go` пакет открывали без моего K; из home — только по отметке compromised
             notes += self.reserve_keys_after_foreign_open(out, by_out=str(out.get("state") or "") == "away",
                                                           why="возврат после аварийного переезда")
@@ -89,4 +91,6 @@ class ReserveStuckMixin:
         log.warning("резерв: пользователи возвращены без данных с «%s» — %s, когда он выйдет на связь%s", name,
                     "его изменения перенесутся" if journal else "изменения из его реплики применятся",
                     "; конфликтующие записи будут отброшены" if journal else "")
-        return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_home(name, journal))])]
+        return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_home(name, journal),
+                                                    kind=ev.evt_reserveSwitch_forced_home,
+                                                    variant="journal" if journal else "replica")])]

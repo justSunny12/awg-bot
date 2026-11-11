@@ -19,6 +19,7 @@ from awgbot.util import backoff, dnsapi, livestep, timeutil
 from ..types import Notification, ServiceError
 from ..gateway_link.common import log
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 PROVIDERS: tuple[str, ...] = ("manual", "cloudflare", "duckdns", "dyndns2", "digitalplat")
 PROVIDER_LABELS = {"manual": "вручную", "cloudflare": "Cloudflare", "duckdns": "DuckDNS", "dyndns2": "DynDNS2",
@@ -266,7 +267,8 @@ class ReserveDnsMixin:
                 return []
             self.rsv_update("rsv_record_watch", told="missing", told_at=timeutil.now_iso())
             log.warning("резерв: записи %s у авторитетного сервера нет", name)
-            return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_missing(name), force_sound=True)]
+            return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_missing(name), force_sound=True,
+                                 kind=ev.evt_reserveSwitch_dns_record_anomaly, variant="missing")]
         if addrs == [own]:
             if w.get("told"):
                 self.rsv_update("rsv_record_watch", told="")
@@ -277,13 +279,15 @@ class ReserveDnsMixin:
                 return []
             self.rsv_update("rsv_record_watch", told=key, told_at=timeutil.now_iso())
             log.warning("резерв: у записи %s несколько адресов: %s", name, ", ".join(addrs))
-            return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_multi(name, addrs), force_sound=True)]
+            return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_multi(name, addrs), force_sound=True,
+                                 kind=ev.evt_reserveSwitch_dns_record_anomaly, variant="multiple")]
         if w.get("told") == addrs[0]:
             return []
         self.rsv_update("rsv_record_watch", told=addrs[0], told_at=timeutil.now_iso())
         log.warning("резерв: запись %s указывает на %s, а не сюда — переезда не было", name, addrs[0])
         return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_foreign(name, addrs[0]),
-                             force_sound=True, action=("rsv_record_back", 0))]
+                             force_sound=True, action=("rsv_record_back", 0),
+                             kind=ev.evt_reserveSwitch_dns_record_anomaly, variant="foreign")]
 
     def reserve_record_return(self) -> str:
         """«↩️ Вернуть запись»: на свой адрес; пусто — ок, иначе причина. Лишённый

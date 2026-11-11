@@ -42,6 +42,7 @@ import time
 
 from awgbot.agent.kernel import state as _state
 from awgbot.common import config
+from awgbot.proto import events      # не «ev»: здесь так зовут событие журнала
 from awgbot.util import pairproto, timeutil, livestep
 from awgbot.util.rsvjrn import schema_too_old
 
@@ -245,7 +246,8 @@ class ReserveTailMixin:
             self.__dict__["_tail_self_fails"] = fails
             log.error("резерв: свои изменения не перенесены (%d): %s", fails, ex)
             if fails == TAIL_SELF_TELL:                        # один раз на эпизод: дальше — строки журнала
-                return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_self_failed(self.reserve_peer_name(), str(ex)))]
+                return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_self_failed(self.reserve_peer_name(), str(ex)),
+                                     kind=events.evt_reserveJournal_tail_self_failed)]
             return []
         self.__dict__.pop("_tail_self_fails", None)
         self._tail_side_effects(before)

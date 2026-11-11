@@ -13,6 +13,7 @@ from awgbot.domain.services.types import Notification
 from awgbot.domain.services.base import _e
 from ..common import log, _TXT_RT_SRC_STALE, _TXT_RT_SRC_DOWN, _TXT_RT_SRC_GONE, _TXT_RT_SRC_OK
 from awgbot.util import backoff
+from awgbot.proto import events as ev
 
 
 class RoutingSourcesMixin:
@@ -106,17 +107,22 @@ class RoutingSourcesMixin:
             self.db.set_state(self._RT_SRC_SAID + k, state)
             n = self.db.get_state(self._RT_SRC_N + k) or "?"
             err = _e(self.db.get_state(self._RT_SRC_ERR + k) or "?")
+            kind = ev.evt_regionalRouting_lists_update_failed
             if not state:
                 text = _TXT_RT_SRC_OK.format(url=_e(url), n=n)
+                kind, variant = ev.evt_regionalRouting_lists_source_restored, ""
             elif state == "down":
                 text = _TXT_RT_SRC_DOWN.format(url=_e(url), err=err,
                                                tries=self._RT_SRC_TRIES)
+                variant = "down"
             elif state == "gone":
                 text = _TXT_RT_SRC_GONE.format(url=_e(url), err=err,
                                                tries=self._RT_SRC_TRIES)
+                variant = "gone"
             else:
                 text = _TXT_RT_SRC_STALE.format(url=_e(url), n=n)
-            notes.append(Notification(config.ADMIN_ID, text))
+                variant = "empty"
+            notes.append(Notification(config.ADMIN_ID, text, kind=kind, variant=variant))
         return notes
 
     def routing_update_lists(self, force: bool = False) -> int:

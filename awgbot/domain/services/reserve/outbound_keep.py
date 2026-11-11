@@ -23,6 +23,7 @@ from awgbot.common import config
 from ..types import Notification, ServiceError
 from ..gateway_link.common import log
 from .state import HOSTING
+from awgbot.proto import events as ev
 
 
 class ReserveOutKeepMixin:
@@ -40,7 +41,8 @@ class ReserveOutKeepMixin:
         log.warning("резерв: у «%s» приём моих пользователей сорвался после смены записи (%s): %s",
                     self.reserve_peer_name(), kind, why)
         return [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                             text=rk.peer_kept(self.reserve_peer_name(), kind, why))]
+                             text=rk.peer_kept(self.reserve_peer_name(), kind, why), kind=ev.evt_reserveSwitch_peer_kept,
+                             variant=kind if kind in ("relaunch", "record", "serve", "tg") else "")]
 
     def reserve_rec_back_mark(self, reason: str) -> list[tuple]:
         """`down{rec}` резерва: запись на нём, а моих он больше не примет — вернуть запись на
@@ -80,13 +82,17 @@ class ReserveOutKeepMixin:
             return [("notify", [self._own_unknown_note()])]
         if not self.reserve_dns_automatic():
             return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                             text=rn.record_manual_needed(record, own, back=True))])]
+                                             text=rn.record_manual_needed(record, own, back=True),
+                                             kind=ev.evt_reserveSwitch_dns_record_manual_needed, variant="back")])]
         try:
             self.reserve_dns_switch(own)
         except ServiceError as e:
             return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                             text=rn.record_not_changed(record, str(e), own))])]
+                                             text=rn.record_not_changed(record, str(e), own),
+                                             kind=ev.evt_reserveSwitch_dns_record_change_failed,
+                                             variant="provider_refused")])]
         log.warning("резерв: запись %s возвращена на себя (%s) — «%s» моих не принял: %s", record, own,
                     self.reserve_peer_name(), why)
         return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                         text=rk.record_back(self.reserve_peer_name(), record, own, why))])]
+                                         text=rk.record_back(self.reserve_peer_name(), record, own, why),
+                                         kind=ev.evt_reserveSwitch_dns_record_back)])]

@@ -15,6 +15,7 @@ from awgbot.domain.services import Notification
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
 from .common import MANDATORY, JobScheduler, log
+from awgbot.proto import events as ev
 
 FW_TRIAL_TICK_S = 10                    # такт пробы фильтра входа: 10–15 с с джиттером
 FW_TRIAL_JITTER_S = 5
@@ -136,8 +137,9 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                     cur = "1" if ok else "0"
                     # (1) скачок статуса 🔴/🟢 — обычное уведомление (тихое ночью)
                     if prev is not None and prev != cur:
+                        kind = ev.evt_interface_service_up if ok else ev.evt_interface_service_down
                         notes.append(Notification(
-                            config.ADMIN_ID, texts.HB_SERVER_UP if ok else texts.HB_SERVER_DOWN))
+                            config.ADMIN_ID, texts.HB_SERVER_UP if ok else texts.HB_SERVER_DOWN, kind=kind))
                     if prev != cur:
                         db.set_state("last_server_ok", cur)
                     # показ в шапке («🔄 Обновить» пишет server_ok_view) — тоже за

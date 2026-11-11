@@ -29,6 +29,7 @@ from ...types import Notification
 
 from ...gateway_link.common import log
 from ..package import reserve_dir
+from awgbot.proto import events as ev
 
 
 class ReserveKeepMixin:
@@ -236,8 +237,10 @@ class ReserveKeepMixin:
             return []
         self.__dict__["_keep_oserr_told"] = True
         import errno
-        text = rt.keep_write_failed(self.reserve_peer_name(), str(e), no_space=e.errno == errno.ENOSPC)
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text)])]
+        no_space = e.errno == errno.ENOSPC
+        text = rt.keep_write_failed(self.reserve_peer_name(), str(e), no_space=no_space)
+        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, kind=ev.evt_reserveJournal_keep_write_failed,
+                                         variant="no_space" if no_space else "io")])]
 
     def _keep_jcnt_in(self, body: dict) -> list[tuple]:
         from awgbot.util.rsvjrn import event

@@ -29,6 +29,7 @@ from awgbot.util import pairtoken, timeutil
 
 from ..gateway_link.common import log
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 INVITE_TTL = 3600
 MAX_SESSIONS = 10
@@ -180,7 +181,8 @@ class ReserveInviteMixin:
         if view.get("tools_fail") and not view.get("tools_told"):
             self.rsv_update("rsv_view", tools_told=True)
             from ..types import Notification
-            return [Notification(tg_id=int(config.ADMIN_ID), text=rn.zone_tools_failed(str(view["tools_fail"])))]
+            return [Notification(tg_id=int(config.ADMIN_ID), text=rn.zone_tools_failed(str(view["tools_fail"])),
+                                 kind=ev.evt_reservePair_zone_tools_failed)]
         return []
 
     def reserve_require_zone_tools(self) -> None:

@@ -25,6 +25,7 @@ from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.util import backoff, timeutil
 
 from .common import log
+from awgbot.proto import events as ev
 
 WINDOW_S = (30 * 60, 6 * 3600)     # первая попытка — в случайный момент окна
 RETRY_S = 24 * 3600                # повтор после неудачи
@@ -160,7 +161,7 @@ class RekeyI1Mixin:
         if told or not bare:
             return []
         self.db.set_state(NONE_TOLD_KEY, "1")
-        return [Notification(config.ADMIN_ID, T_L2, silent=True)]
+        return [Notification(config.ADMIN_ID, T_L2, silent=True, kind=ev.evt_gateway_link_i1_missing)]
 
     def gateway_i1_line(self, slot_id: int) -> Optional[str]:
         """Строка карточки слота: «не встало трижды»; иначе None. Без сети.

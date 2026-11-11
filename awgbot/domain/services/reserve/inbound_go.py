@@ -20,6 +20,7 @@ from ..gateway_link.common import log
 from .inbound import OPEN_WAIT_S
 from .inbound_keep import KEEP_RESET
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 REFUSED_QUIET_S = 3600           # та же причина отказа от того же сервера — уведомление не чаще
 
@@ -72,7 +73,8 @@ class ReserveInboundGoMixin:
         if key in told and now - told[key] < REFUSED_QUIET_S:
             return []
         told[key] = now
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_refused(name, why), silent=True)])]
+        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_refused(name, why), silent=True,
+                                         kind=ev.evt_reserveSwitch_hosting_refused)])]
 
     def _launch_leftovers_drop(self) -> None:
         """Процесс открытия не запустился, а хранилище гостя бот уже смонтировал (`_rsvopen_launch`

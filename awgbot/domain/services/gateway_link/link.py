@@ -10,6 +10,7 @@ from awgbot.common import settings
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain.services.types import Notification, ServiceError
 from .common import log
+from awgbot.proto import events as ev
 
 _LINK_IF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}")     # имя интерфейса линка — как его принимает скрипт
 
@@ -100,7 +101,8 @@ class LinkScriptMixin:
                 f"🛰 {self._gw_link(g)}: порт линка изменён руками на <code>{port}</code> "
                 f"(был <code>{g.link_port}</code>) — шлюз о нём не узнает, линк не поднимется. "
                 "Конфиг линка ведёт бот, ручная правка не поддерживается: "
-                f"верни <code>ListenPort = {g.link_port}</code> в <code>{g.link_if}.conf</code>"))
+                f"верни <code>ListenPort = {g.link_port}</code> в <code>{g.link_if}.conf</code>",
+                kind=ev.evt_gateway_link_port_changed_outside))
         return notes
 
     def _gw_firewall_refresh(self, strict: bool = False) -> None:

@@ -22,6 +22,7 @@ from awgbot.util import timeutil
 
 from ..types import Notification
 from ..gateway_link.common import log
+from awgbot.proto import events as ev
 
 FORCED_ST_WAIT_S = 60             # срок шага вышел, а st резерва прежний — ждать свежий не дольше
 
@@ -54,6 +55,8 @@ class ReserveForcedTakeMixin:
         self.reserve_set_poll("away")
         log.warning("резерв: срок шага %s вышел, а бот у «%s» по принудительному захвату (я не отдал released и "
                     "пропал) — away, возврат обычным путём", step, self.reserve_peer_name())
+        how = str(out.get("kind") or "button")
         return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.moved_to_reserve(
-            self.reserve_peer_name(), str(out.get("kind") or "button"), timeutil.now_iso(),
-            dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")))])]
+            self.reserve_peer_name(), how, timeutil.now_iso(),
+            dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")),
+            kind=ev.evt_reserveSwitch_moved, variant=how if how in ("button", "rf", "code") else "dead")])]

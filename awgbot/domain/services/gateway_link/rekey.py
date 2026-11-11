@@ -12,6 +12,7 @@ from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.util import timeutil, wgconf
 
 from .common import log
+from awgbot.proto import events as ev
 
 ASK_HOURS = 24          # без решения человека дольше — переход снимается
 SWITCH_SECONDS = 180    # после link_go — ждём hello новым ключом столько, иначе прежние
@@ -235,13 +236,17 @@ class RekeyMixin:
                 if committed:
                     self._rekey_restarted(slot_id)
                 text = f"⚠️ {self._gw_link(gw)}: шлюз не поднял новые ключи линка" + (f": {_esc(error)}" if error else "")
-                return "", self._rekey_notes(st, [Notification(config.ADMIN_ID, text + " — вернул прежние")])
+                return "", self._rekey_notes(st, [Notification(config.ADMIN_ID, text + " — вернул прежние",
+                                                                       kind=ev.evt_gateway_rekey_failed,
+                                                                       variant="not_raised")])
             self._rekey_run(gw, "--rekey-drop")
             self._rekey_save(slot_id, {"state": "declined", "at": timeutil.to_iso(timeutil.now()), "error": error,
                                            "auto": st.get("auto") or ""})
             text = (f"🔑 {self._gw_link(gw)}: смену ключей линка отклонили в чате бота шлюза" if not error else
                     f"⚠️ {self._gw_link(gw)}: шлюз не принял новые ключи линка: {_esc(error)}")
-            return "", self._rekey_notes(st, [Notification(config.ADMIN_ID, text)])
+            # отклонил человек в чате бота шлюза — решение; шлюз не принял ключи — сбой
+            kind, variant = (ev.evt_gateway_rekey_failed, "refused") if error else (ev.evt_gateway_rekey_declined, "")
+            return "", self._rekey_notes(st, [Notification(config.ADMIN_ID, text, kind=kind, variant=variant)])
 
     def gateway_rekey_go(self, slot_id: int) -> None:
         """link_go ушёл в сокет: дальше — переключение ВПС и срок 180 с."""
@@ -269,7 +274,8 @@ class RekeyMixin:
                 self._rekey_cancel_queue(slot_id, str(st.get("id") or ""))
                 self._rekey_restarted(slot_id)
                 return False, self._rekey_notes(st, [Notification(
-                    config.ADMIN_ID, f"⚠️ {self._gw_link(gw)}: новые ключи линка не поднялись — вернул прежние")])
+                    config.ADMIN_ID, f"⚠️ {self._gw_link(gw)}: новые ключи линка не поднялись — вернул прежние",
+                    kind=ev.evt_gateway_rekey_failed, variant="commit_failed")])
             st["committed"] = True
             self._rekey_save(slot_id, st)
             self._rekey_restarted(slot_id)
@@ -314,7 +320,8 @@ class RekeyMixin:
             self.gwjoin_linked(slot_id)                   # сопряжение: карантин снят, .join-prev прочь
             # итог — сообщением подключения («код верный» → «шлюз подключён»), не «ключи сменены»
             return {"notes": [], "hold": False}
-        notes = [Notification(config.ADMIN_ID, f"🔑 {self._gw_link(gw)}: ключи линка сменены")]
+        notes = [Notification(config.ADMIN_ID, f"🔑 {self._gw_link(gw)}: ключи линка сменены",
+                              kind=ev.evt_gateway_rekey_done)]
         return {"notes": self._rekey_notes(st, notes, done=True), "hold": False}
 
     def gateway_rekey_done_in(self, slot_id: int, body: dict) -> None:
@@ -346,14 +353,16 @@ class RekeyMixin:
                     cancel.append((gw.id, str(st.get("id") or "")))
                     self._rekey_cancel_queue(gw.id, str(st.get("id") or ""))   # нет сессии — уйдёт при подключении
                     notes += self._rekey_notes(st, [Notification(
-                        config.ADMIN_ID, f"🔑 {self._gw_link(gw)}: смена ключей линка отменена — за сутки её не подтвердили")])
+                        config.ADMIN_ID, f"🔑 {self._gw_link(gw)}: смена ключей линка отменена — за сутки её не подтвердили",
+                        kind=ev.evt_gateway_rekey_expired)])
                 elif state == "switched" and _age(now, st.get("go_at", ""), SWITCH_SECONDS + 1) > SWITCH_SECONDS:
                     self._rekey_run(gw, "--rekey-revert")
                     self._rekey_save(gw.id, {})
                     self._rekey_cancel_queue(gw.id, str(st.get("id") or ""))
                     self._rekey_restarted(gw.id)
                     notes += self._rekey_notes(st, [Notification(
-                        config.ADMIN_ID, f"⚠️ {self._gw_link(gw)}: новые ключи линка не поднялись за 3 мин — вернул прежние")])
+                        config.ADMIN_ID, f"⚠️ {self._gw_link(gw)}: новые ключи линка не поднялись за 3 мин — вернул прежние",
+                        kind=ev.evt_gateway_rekey_failed, variant="timeout")])
         return cancel, notes
 
     def gateway_rekey_startup(self) -> list[Notification]:
@@ -373,7 +382,8 @@ class RekeyMixin:
                     self._rekey_cancel_queue(gw.id, str(st.get("id") or ""))
                     self._rekey_restarted(gw.id)
                     notes += self._rekey_notes(st, [Notification(
-                        config.ADMIN_ID, f"⚠️ {self._gw_link(gw)}: перезапуск бота посреди смены ключей линка — вернул прежние")])
+                        config.ADMIN_ID, f"⚠️ {self._gw_link(gw)}: перезапуск бота посреди смены ключей линка — вернул прежние",
+                        kind=ev.evt_gateway_rekey_failed, variant="restart")])
         return notes
 
     def gateway_rekey_slots(self) -> list[tuple[int, str]]:

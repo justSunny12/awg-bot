@@ -15,6 +15,7 @@ from awgbot.util import timeutil
 
 from ..types import Notification
 from ..gateway_link.common import log
+from awgbot.proto import events as ev
 
 MOVE_NOTIFIED_KEY = "move_notified"          # server_state гостя (едет в реплике — GUEST_STATE)
 RETURN_NOTIFY_DELAY_S = 600
@@ -76,7 +77,8 @@ class ReserveNotifyMixin:
             targets.append(d.id)
         self.db.set_state(MOVE_NOTIFIED_KEY, timeutil.now_iso())
         text = rn.client_moved(rf=rf)
-        notes = [Notification(tg_id=tg, text=text) for tg in self._recipients(targets)]
+        notes = [Notification(tg_id=tg, text=text, kind=ev.evt_reserveSwitch_user_moved, variant="rf" if rf else "plain")
+                 for tg in self._recipients(targets)]
         log.info("гость: «переподключи VPN» — %d адресатов из %d устройств на связи", len(notes), len(targets))
         return notes
 
@@ -120,6 +122,7 @@ class ReserveNotifyMixin:
             if d is not None and not getattr(d, "block_reason", 0) and not getattr(d, "is_gateway", 0):
                 targets.append(d.id)
         text = rn.client_returned(str(out.get("relay_until") or ""))
-        notes = [Notification(tg_id=tg, text=text) for tg in self._recipients(targets)]
+        notes = [Notification(tg_id=tg, text=text, kind=ev.evt_reserveSwitch_user_returned)
+                 for tg in self._recipients(targets)]
         log.info("резерв: «сервер вернулся» — %d адресатов", len(notes))
         return notes

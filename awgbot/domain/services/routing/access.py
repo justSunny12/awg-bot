@@ -12,6 +12,7 @@ from awgbot.domain.services.types import Notification, RoutingAddResult, Service
 from awgbot.domain.notices.routing import (ROUTING_GRANTED_NOTICE, ROUTING_REVOKED_NOTICE,
                                            routing_granted_holder_notice, routing_revoked_holder_notice)
 from .common import log
+from awgbot.proto import events as ev
 
 
 class RoutingAccessMixin:
@@ -238,10 +239,11 @@ class RoutingAccessMixin:
                 changed_clients.append(client)
         if changed_clients:
             self.reconcile_routing()
+        kind = ev.evt_regionalRouting_access_granted if allowed else ev.evt_regionalRouting_access_revoked
         for client in changed_clients:
             if client.tg_id:
                 notes.append(Notification(client.tg_id, ROUTING_GRANTED_NOTICE if allowed
-                                          else ROUTING_REVOKED_NOTICE))
+                                          else ROUTING_REVOKED_NOTICE, kind=kind))
             seen: set[int] = set()
             for dev in self.db.list_lent_out_devices(client.id):
                 if dev.holder_tg_id and dev.holder_tg_id not in seen:
@@ -249,7 +251,7 @@ class RoutingAccessMixin:
                     notes.append(Notification(
                         dev.holder_tg_id,
                         routing_granted_holder_notice(client) if allowed
-                        else routing_revoked_holder_notice(client)))
+                        else routing_revoked_holder_notice(client), kind=kind))
         return notes
 
     def set_routing_device(self, device_id: int, on: bool) -> None:

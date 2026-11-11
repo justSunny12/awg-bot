@@ -8,6 +8,7 @@ from awgbot.common import config
 from awgbot.domain.services.gwchannel.common import _cut
 from awgbot.domain.services.types import Notification
 from awgbot.util import listlink, nets
+from awgbot.proto import events as ev
 
 
 class DriftMixin:
@@ -53,7 +54,8 @@ class DriftMixin:
         if not pending:
             if not items and told:
                 self.db.set_state(key, "")
-                return Notification(config.ADMIN_ID, f"✅ {self._gw_link(g)}: конфигурация актуализирована")
+                return Notification(config.ADMIN_ID, f"✅ {self._gw_link(g)}: конфигурация актуализирована",
+                                    kind=ev.evt_gateway_config_drift_cleared)
             return None
         # подпись — по полным значениям обеих сторон и итогу отказа: строки
         # расхождения обрезаны и слились бы у длинных списков
@@ -66,7 +68,7 @@ class DriftMixin:
         if told == sig:
             return None
         self.db.set_state(key, sig)
-        return Notification(config.ADMIN_ID, self._gw_drift_text(g, pending, full))
+        return Notification(config.ADMIN_ID, self._gw_drift_text(g, pending, full), kind=ev.evt_gateway_config_drift)
 
     def _gw_drift_text(self, g, pending: list, full: list) -> str:
         """Текст уведомления: что разошлось — именами; отказ шлюза — второй
