@@ -131,14 +131,14 @@ def test_what_is_named_as_switched_off_is_exactly_what_the_matrix_switches_off(p
 
 def test_the_words_for_both_directions_on_an_update():
     assert compat_after.text(_after(OLD, OLD, NEW)) == (
-        "Пара с сервером «Beta» останется, но резерв работать не будет: у серверов будут разные линии "
-        "совместимости (здесь v5.0.0, там v4.0.0). Заработает, когда «Beta» обновится до v5.0.0")
+        "Пара с сервером «Beta» останется, но резерв работать не будет: выпуски серверов окажутся "
+        "несовместимы (здесь v5.0.0, там v4.2.0). Заработает, когда «Beta» обновится до v5.0.0")
 
 
 def test_the_words_for_both_directions_on_a_rollback_are_mirrored():
     assert compat_after.text(_after(NEW, NEW, OLD)) == (
-        "Пара с сервером «Beta» останется, но резерв работать не будет: у серверов будут разные линии "
-        "совместимости (здесь v4.0.0, там v5.0.0). Заработает, когда этот сервер снова обновится до v5.0.0")
+        "Пара с сервером «Beta» останется, но резерв работать не будет: выпуски серверов окажутся "
+        "несовместимы (здесь v4.2.0, там v5.0.0). Заработает, когда этот сервер снова обновится до v5.0.0")
 
 
 def test_the_words_for_one_direction_name_it_and_the_one_that_stays():
