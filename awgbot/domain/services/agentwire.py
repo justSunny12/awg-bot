@@ -22,20 +22,15 @@ from typing import Iterator
 
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks.model import Tell
-from awgbot.agent.blocks.ops import Look
-from awgbot.agent.configs.model import NO_DEVICE
-from awgbot.agent.devices.model import CORE, GATEWAY, Removed, Secret, Wire
 from awgbot.agent.enums import FriendStatus, PauseMode, SubStatus
 from awgbot.agent.identity.ops import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.peers.ops import Refused
 from awgbot.agent.server import Agent
-from awgbot.agent.users.ops import mask_of, reasons_of
 from awgbot.common import config
-from awgbot.domain.services import (agentports_health, agentports_mail, agentports_resolver, agentports_sshaccess,
-                                    agentports_subscription, agentports_traffic)
+from awgbot.domain.services import (agentports_devices, agentports_health, agentports_mail, agentports_resolver,
+                                    agentports_sshaccess, agentports_subscription, agentports_traffic)
 from awgbot.infra import awg
-from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Actor
 from awgbot.util import timeutil
 
@@ -82,20 +77,6 @@ class _Who:
         return who
 
 
-class _Owners:
-    """Чьи устройства — по базе прежнего слоя (порт модуля прав)."""
-
-    def __init__(self, db) -> None:
-        self._db = db
-
-    def held(self, holder: int) -> list[int]:
-        return [d.id for d in self._db.list_held_devices(holder)]
-
-    def device_owners(self, device: int) -> tuple[int | None, int | None]:
-        dev = self._db.get_device(device)
-        return (None, None) if dev is None else (dev.client_id, dev.holder_client_id)
-
-
 class _Profiles:
     """Строки подписки, квоты, списка адресов и истории вокруг строки профиля (порт
     модуля профилей)."""
@@ -115,64 +96,6 @@ class _Profiles:
 
     def routing_move(self, source: int, target: int) -> None:
         self._db.move_routing_domains(source, target)
-
-
-class _UserDevices:
-    """Устройства профиля (порт модуля профилей) — методами прежнего слоя."""
-
-    def __init__(self, services) -> None:
-        self._services = services
-
-    def of_profile(self, profile: int) -> list[int]:
-        return [int(d.id) for d in self._services.db.list_devices(profile)]
-
-    def held(self, holder: int) -> list[int]:
-        return [int(d.id) for d in self._services.db.list_held_devices(holder)]
-
-    def remove(self, device: int) -> Removed:
-        from awgbot.domain.services.types import ServiceError
-        dev = self._services.db.get_device(device)
-        try:
-            self._services.remove_device(device)
-        except ServiceError as e:
-            raise ApiError("failed", {"why": GATEWAY if dev is not None and dev.is_gateway else CORE}) from e
-        if dev is None:
-            return Removed(device=device, name="", profile=0, holder=None)
-        return Removed(device=device, name=dev.name, profile=int(dev.client_id), holder=dev.holder_client_id)
-
-    def rehome(self, device: int, profile: int) -> None:
-        dev = self._services.db.get_device(device)
-        if dev is None:
-            return
-        for peer in self._services._device_pair(dev):
-            self._services.db.update_device_fields(peer.id, client_id=profile, holder_client_id=None)
-
-
-class _BlockDevices:
-    """Устройства глазами модуля блокировок — по базе прежнего слоя."""
-
-    def __init__(self, services) -> None:
-        self._services = services
-
-    @staticmethod
-    def _look(dev) -> Look:
-        return Look(device=int(dev.id), owner=int(dev.client_id), holder=dev.holder_client_id,
-                    gateway=bool(dev.is_gateway), reasons=tuple(reasons_of(int(dev.block_reason))),
-                    address=str(dev.address))
-
-    def look(self, device: int) -> Look | None:
-        dev = self._services.db.get_device(device)
-        return None if dev is None else self._look(dev)
-
-    def pair(self, device: int) -> list[Look]:
-        dev = self._services.db.get_device(device)
-        return [] if dev is None else [self._look(p) for p in self._services._device_pair(dev)]
-
-    def of_profile(self, profile: int) -> list[int]:
-        return [int(d.id) for d in self._services.db.list_devices(profile)]
-
-    def mask_put(self, device: int, add: list, drop: list) -> list:
-        return reasons_of(self._services.db.device_mask_apply(device, or_bits=mask_of(add), and_bits=~mask_of(drop)))
 
 
 class _Gate:
@@ -242,56 +165,50 @@ class _Pauses:
 
 # ── конфиги и сверка пиров ──────────────────────────────────────────────────
 
-class _Devices:
-    """Ключи и пиры устройств — по базе прежнего слоя (порт конфигов и сверки
-    пиров). Интерфейс пира — разрешённым именем (`awg.iface_of`): пустое в базе
-    значит основной интерфейс, а он может смениться."""
-
-    def __init__(self, services) -> None:
-        self._svc = services
-
-    def secret(self, device: int) -> Secret:
-        dev = self._svc.db.get_device(device)
-        if dev is None:
-            raise ApiError("failed", {"why": NO_DEVICE})
-        return Secret(device=dev.id, private_key=dev.private_key or None, public_key=dev.public_key,
-                      preshared_key=dev.preshared_key, address=dev.address, iface=awg.iface_of(dev.iface),
-                      profile=dev.client_id, gateway=bool(dev.is_gateway))
-
-    def wire(self) -> list[Wire]:
-        return [Wire(device=d.id, profile=d.client_id, name=d.name, public_key=d.public_key, address=d.address,
-                     iface=awg.iface_of(d.iface), blocked=int(d.block_reason) != 0, gateway=bool(d.is_gateway))
-                for d in self._svc.db.list_all_devices()]
-
-    def lost(self, device: int) -> Removed:
-        db = self._svc.db
-        dev = db.get_device(device)
-        if dev is None:
-            raise ApiError("failed", {"why": NO_DEVICE})
-        db.delete_device(dev.id)
-        return Removed(device=dev.id, name=dev.name, profile=dev.client_id, holder=dev.holder_client_id)
-
-    def quarantine(self, public_key: str, preshared_key: str, address: str, iface: str) -> int | None:
-        return self._svc._peer_quarantine(public_key, preshared_key, address, iface)
-
-
 class _Misses:
-    """Счёт пропаж пира — колонка счётчиков устройства прежнего слоя. Пир на
-    месте и счёт уже нулевой — записи нет: сверка не пишет в базу без нужды."""
+    """Счёт пропаж пира — колонка счётчиков устройства прежнего слоя. Сверка
+    читает счёт одним запросом на проход (`sweeping`), а не запросом на
+    устройство; вне прохода — по устройству. Пир на месте и счёт уже нулевой —
+    записи нет: сверка не пишет в базу без нужды."""
 
     def __init__(self, db) -> None:
         self._db = db
 
-    def bump(self, device: int) -> int:
+    def _count(self, device: int) -> int:
+        counts = _sweep_counts.get()
+        if counts is not None:
+            return counts.get(device, 0)
         dev = self._db.get_device(device)
-        count = (dev.missing_count if dev is not None else 0) + 1
+        return dev.missing_count if dev is not None else 0
+
+    def bump(self, device: int) -> int:
+        count = self._count(device) + 1
         self._db.update_device_fields(device, missing_count=count)
+        counts = _sweep_counts.get()
+        if counts is not None:
+            counts[device] = count
         return count
 
     def reset(self, device: int) -> None:
-        dev = self._db.get_device(device)
-        if dev is not None and dev.missing_count:
+        if self._count(device):
             self._db.update_device_fields(device, missing_count=0)
+            counts = _sweep_counts.get()
+            if counts is not None:
+                counts[device] = 0
+
+
+_sweep_counts: contextvars.ContextVar[dict[int, int] | None] = contextvars.ContextVar("awgbot_sweep_counts",
+                                                                                      default=None)
+
+
+@contextlib.contextmanager
+def sweeping(db) -> Iterator[None]:
+    """Проход сверки пиров: счёт пропаж всех устройств — одним запросом на входе."""
+    token = _sweep_counts.set(db.missing_counts())
+    try:
+        yield
+    finally:
+        _sweep_counts.reset(token)
 
 
 class _Following:
@@ -418,10 +335,10 @@ def build(services) -> Agent:
     db = services.db
     clock = Clock(now=lambda: timeutil.now(),
                   add_period=lambda at, kind, extra: timeutil.add_period(at, kind, extra_seconds=extra))
-    return Agent(db._kernel, clock=clock, owners=_Owners(db),
-                 profiles=_Profiles(db), user_devices=_UserDevices(services), block_devices=_BlockDevices(services),
+    return Agent(db._kernel, clock=clock,
+                 profiles=_Profiles(db),
                  gate=_Gate(), pauses=_Pauses(services), standing=_Standing(db), who=_Who(services), actor=actor,
-                 devices=_Devices(services), site=lambda: configgen.site(), guest=bool(config.GUEST),
+                 devices=agentports_devices.ports(services), site=lambda: configgen.site(), guest=bool(config.GUEST),
                  params=_Params(), admin_dns=_AdminDns(), lan=_Lan(services), admin_profile=_AdminProfile(db),
                  misses=_Misses(db), following=_Following(services), ifaces=_Ifaces(services), peers_gate=_PeersGate(),
                  missing_threshold=int(config.MISSING_SWEEPS_THRESHOLD),

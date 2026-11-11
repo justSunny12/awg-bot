@@ -11,17 +11,19 @@
 """
 from __future__ import annotations
 
-from typing import Callable, Final, Mapping, Protocol
+from typing import Callable, Final, Mapping
 
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.access.ops import Access
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks import ops as blocks_ops
-from awgbot.agent.blocks.model import Reason
+from awgbot.agent.blocks.model import Reason, Reasons
 from awgbot.agent.blocks.ops import Blocks
 from awgbot.agent.configs import build as configs_build
 from awgbot.agent.configs import ops as configs_ops
-from awgbot.agent.devices.model import Removed, Secret, Wires
+from awgbot.agent.devices import ops as devices_ops
+from awgbot.agent.devices.model import NO_DEVICE, Device, Removed
+from awgbot.agent.devices.ops import Devices
 from awgbot.agent.health import ops as health_ops
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Claimed
@@ -37,39 +39,14 @@ from awgbot.agent.subscription import ops as subscription_ops
 from awgbot.agent.traffic import ops as traffic_ops
 from awgbot.agent.users import ops as users_ops
 from awgbot.agent.users.ops import Users
-from awgbot.proto.types import Addr4, IfName, WgKey
-
-
-class Holdings(Protocol):
-    """Чьи устройства — порт прежнего слоя, пока модуль устройств не собран здесь."""
-
-    def held(self, holder: ProfileId) -> list[DeviceId]:
-        """Устройства, переданные профилю-держателю."""
-
-    def device_owners(self, device: DeviceId) -> tuple[ProfileId | None, ProfileId | None]:
-        """(профиль-владелец, профиль-держатель) устройства; устройства нет — (`None`, `None`)."""
-
-
-class DevicesPort(Protocol):
-    """Что от устройств нужно конфигам (`configs_ops.Devices`) и сверке пиров
-    (`peers_ops.Devices`) — порт прежнего слоя, пока модуль устройств не собран
-    здесь; методы — подмножество договора устройств."""
-
-    def secret(self, device: DeviceId) -> Secret: ...
-
-    def wire(self) -> Wires: ...
-
-    def lost(self, device: DeviceId) -> Removed: ...
-
-    def quarantine(self, public_key: WgKey, preshared_key: WgKey, address: Addr4,
-                   iface: IfName) -> DeviceId | None: ...
+from awgbot.proto.errors import ApiError
 
 
 class _Owners:
     """Владение для модуля прав: профили участника — у модуля профилей, устройства —
-    у порта прежнего слоя, пока модуль устройств не собран здесь."""
+    у модуля устройств."""
 
-    def __init__(self, users: Users, devices: Holdings) -> None:
+    def __init__(self, users: Users, devices: Callable[[], Devices]) -> None:
         self._users: Final = users
         self._devices: Final = devices
 
@@ -78,22 +55,94 @@ class _Owners:
         return owned.own, owned.holder, owned.name
 
     def held(self, holder: ProfileId) -> list[DeviceId]:
-        return self._devices.held(holder)
+        return [d.id for d in self._devices().held(holder)]
 
     def device_owners(self, device: DeviceId) -> tuple[ProfileId | None, ProfileId | None]:
-        return self._devices.device_owners(device)
+        found = self._devices().owners(device)
+        return found.owner, found.holder
+
+
+_PAGE: Final = 200
+
+
+def _of_profile(devices: Devices, profile: ProfileId) -> list[DeviceId]:
+    """Устройства владельца по одному на устройство — в порядке его списка:
+    устройства в слотах шлюзов первыми, дальше по времени заведения."""
+    out: list[Device] = []
+    after = 0
+    while True:
+        page = devices.list(profile, after, _PAGE)
+        out.extend(page.items)
+        if page.next is None:
+            break
+        after = page.next
+    return [d.id for d in sorted(out, key=lambda d: (not d.gateway, d.created_at))]
+
+
+class _UserDevices:
+    """Устройства глазами модуля профилей — модулем устройств."""
+
+    def __init__(self, devices: Callable[[], Devices]) -> None:
+        self._devices: Final = devices
+
+    def of_profile(self, profile: ProfileId) -> list[DeviceId]:
+        return _of_profile(self._devices(), profile)
+
+    def held(self, holder: ProfileId) -> list[DeviceId]:
+        return [d.id for d in self._devices().held(holder)]
+
+    def remove(self, device: DeviceId) -> Removed:
+        try:
+            return self._devices().remove(device)
+        except ApiError as e:
+            if e.name != "failed" or e.data.get("why") != NO_DEVICE:
+                raise
+            # уже снято — удалению профиля оно не помеха
+            return Removed(device=device, name="", profile=0, holder=None)
+
+    def rehome(self, device: DeviceId, profile: ProfileId) -> None:
+        self._devices().rehome(device, profile)
+
+
+class _BlockDevices:
+    """Устройства глазами модуля блокировок — модулем устройств."""
+
+    def __init__(self, devices: Callable[[], Devices]) -> None:
+        self._devices: Final = devices
+
+    @staticmethod
+    def _look(d: Device) -> blocks_ops.Look:
+        return blocks_ops.Look(device=d.id, owner=d.profile, holder=d.holder, gateway=d.gateway,
+                               reasons=tuple(d.blocked), address=d.address)
+
+    def look(self, device: DeviceId) -> blocks_ops.Look | None:
+        try:
+            return self._look(self._devices().get(device))
+        except ApiError as e:
+            if e.name != "failed" or e.data.get("why") != NO_DEVICE:
+                raise
+            return None
+
+    def pair(self, device: DeviceId) -> list[blocks_ops.Look]:
+        return [self._look(d) for d in self._devices().pair(device)]
+
+    def of_profile(self, profile: ProfileId) -> list[DeviceId]:
+        return _of_profile(self._devices(), profile)
+
+    def mask_put(self, device: DeviceId, add: Reasons, drop: Reasons) -> Reasons:
+        return self._devices().mask_put(device, add, drop)
 
 
 class Agent:
     """Модули агента одной установки."""
 
-    def __init__(self, kernel: Kernel, *, clock: Clock, owners: Holdings,
-                 profiles: users_ops.Profiles, user_devices: users_ops.Devices,
-                 block_devices: blocks_ops.Devices, gate: blocks_ops.Gate, pauses: blocks_api.Pauses,
+    def __init__(self, kernel: Kernel, *, clock: Clock,
+                 profiles: users_ops.Profiles,
+                 gate: blocks_ops.Gate, pauses: blocks_api.Pauses,
                  standing: blocks_ops.Standing, who: Callable[[], Who] | None = None,
                  actor: Callable[[], str | None] = call_actor,
                  completes: Mapping[str, identity_api.Completes] | None = None,
-                 devices: DevicesPort, site: Callable[[], configs_build.Site], guest: bool,
+                 devices: devices_ops.Ports, site: Callable[[], configs_build.Site], guest: bool,
                  params: configs_ops.Params, admin_dns: configs_ops.AdminDns, lan: configs_ops.Lan,
                  admin_profile: configs_ops.AdminProfile, misses: peers_api.Misses,
                  following: peers_api.Following, ifaces: peers_ops.Ifaces, peers_gate: peers_ops.Gate,
@@ -104,17 +153,16 @@ class Agent:
                  resolver: resolver_ops.Ports | None = None,
                  sshaccess: sshaccess_ops.Ports | None = None,
                  health: health_ops.Ports | None = None) -> None:
-        """`owners` — устройства участника и их владельцы (`held`, `device_owners`):
-        порт прежнего слоя, пока модуль устройств не собран здесь; профили
-        участника отдаёт модуль профилей. `profiles`, `user_devices` —
-        порты модуля профилей; `block_devices`, `gate`, `pauses`, `standing` —
-        модуля блокировок. `who` — кто действует, для блокировок (не названо —
+        """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
+        модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
+        отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
+        которые ещё не переехали). `who` — кто действует, для блокировок (не названо —
         `access.whoami`). `actor` — актор текущего вызова у всех модулей.
-        `completes` — достройщики кодов с целью сверх кода профиля (его
-        достраивает модуль профилей); без достройщика код через
-        `identity.claim` не открывается.
+        `completes` — достройщики кодов с целью сверх кодов профиля и передачи
+        устройства (их достраивают модули профилей и устройств); без
+        достройщика код через `identity.claim` не открывается.
 
-        Конфигам и сверке пиров: `devices` — ключи и пиры устройств; `site` —
+        Конфигам и сверке пиров: `site` —
         настройки установки при каждой выдаче; `guest` — это гостевой экземпляр;
         `params`, `admin_dns`, `ifaces`, `peers_gate` — служба хоста (параметры и
         конфиги интерфейсов, резолвер администратора, блокировки для сверки);
@@ -133,18 +181,24 @@ class Agent:
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
         done["profile"] = lambda claimed: self._complete_profile(claimed)
+        done["holder"] = lambda claimed: self._complete_holder(claimed)
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes=done,
                                         profiled=lambda participant: self._profiled(participant))
-        self.users: Final = Users(kernel, clock=clock, identity=self.identity, devices=user_devices,
+        late_devices: Callable[[], Devices] = lambda: self.devices
+        self.users: Final = Users(kernel, clock=clock, identity=self.identity, devices=_UserDevices(late_devices),
                                   blocks=_Late(lambda: self.blocks), profiles=profiles, actor=actor)
-        self.access: Final = Access(identity=self.identity, owners=_Owners(self.users, owners), actor=actor,
+        self.access: Final = Access(identity=self.identity, owners=_Owners(self.users, late_devices), actor=actor,
                                     snapshot=kernel.snapshot)
-        self.blocks: Final = Blocks(kernel, clock=clock, users=self.users, devices=block_devices, gate=gate,
-                                    pauses=pauses, standing=standing, who=who or self.access.whoami, actor=actor)
-        self.configs: Final = configs_ops.Configs(devices=devices, params=params, site=site, admin_dns=admin_dns,
-                                                  lan=lan, admin_profile=admin_profile, guest=guest)
-        self.peers: Final = peers_ops.Peers(devices=devices, misses=misses, following=following, ifaces=ifaces,
-                                            gate=peers_gate, threshold=missing_threshold)
+        self.blocks: Final = Blocks(kernel, clock=clock, users=self.users, devices=_BlockDevices(late_devices),
+                                    gate=gate, pauses=pauses, standing=standing, who=who or self.access.whoami,
+                                    actor=actor)
+        self.devices: Final = Devices(kernel, clock=clock, identity=self.identity, users=self.users,
+                                      blocks=self.blocks, ports=devices, actor=actor)
+        self.configs: Final = configs_ops.Configs(devices=self.devices, params=params, site=site,
+                                                  admin_dns=admin_dns, lan=lan, admin_profile=admin_profile,
+                                                  guest=guest)
+        self.peers: Final = peers_ops.Peers(devices=self.devices, misses=misses, following=following,
+                                            ifaces=ifaces, gate=peers_gate, threshold=missing_threshold)
         # роли актора — тем же ответом «кто действует», что у блокировок: вызов прежнего слоя от
         # имени нажавшего получает его роли, вызов с провода — ответ `whoami`
         self.subscription: Final = (None if subscription is None else subscription_ops.Subscription(
@@ -157,6 +211,9 @@ class Agent:
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)
+
+    def _complete_holder(self, claimed: Claimed) -> None:
+        self.devices.claimed(claimed)
 
     def _profiled(self, participant: int) -> bool:
         owned = self.users.of_participant(participant)

@@ -14,6 +14,15 @@ from .schema import _CLIENTS_V, _DEVICE_SELECT, _device_from_row, _gateway_from_
 
 class DevicesMixin:
 
+    @property
+    def _devices(self):
+        """Хранилище модуля устройств агента: записи `devices` и их истории пишет оно."""
+        store = self.__dict__.get("_devices_store")
+        if store is None:
+            from awgbot.agent.devices.store import Store
+            store = self.__dict__["_devices_store"] = Store(self._kernel)
+        return store
+
     # ── Устройства ───────────────────────────────────────────────────────────
 
     def create_device(
@@ -39,15 +48,8 @@ class DevicesMixin:
         """
         self.__dict__.pop("_ifaces_cache", None)
         with self._tx() as cur:
-            cur.execute(
-                """INSERT INTO devices
-                   (client_id, name, private_key, public_key,
-                    preshared_key, address, block_reason, iface, twin_of, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (client_id, name, private_key, public_key,
-                 preshared_key, address, int(block_reason), iface or "", twin_of,
-                 _now_iso()))
-            did = cur.lastrowid
+            did = self._devices.insert(client_id, name, private_key, public_key, preshared_key, address,
+                                       int(block_reason), iface or "", twin_of, _now_iso())
             cur.execute(
                 "INSERT INTO device_traffic (device_id, traffic_limit) VALUES (?, ?)",
                 (did, traffic_limit))
@@ -99,9 +101,8 @@ class DevicesMixin:
     def set_device_holder(self, device_id: int, holder_client_id: Optional[int]) -> None:
         """Назначить держателя (None — устройство снова своё у владельца).
         Ожидающее приглашение при этом снимается: оно исполнено или отменено."""
-        with self._tx() as cur:
-            cur.execute("UPDATE devices SET holder_client_id = ? WHERE id = ?",
-                        (holder_client_id, device_id))
+        with self._tx():
+            self._devices.put(int(device_id), {"holder_client_id": holder_client_id})
             self._code_put("holder", device_id, None)
 
     def set_device_friend(self, device_id: int, *, friend_code=None, friend_status=None) -> None:
@@ -180,8 +181,7 @@ class DevicesMixin:
     def twins_by_origin(self) -> dict[int, int]:
         """twin_of → id двойника. Одним запросом вместо обхода: пара нужна и
         прогрессу, и слиянию истории, и парным операциям."""
-        return {int(r["twin_of"]): int(r["id"]) for r in self._connection().execute(
-            "SELECT id, twin_of FROM devices WHERE twin_of IS NOT NULL")}
+        return self._devices.twins()
 
     def normalize_default_iface(self, default: str) -> int:
         """Схлопнуть явное значение iface, равное дефолтному, в пустую строку.
@@ -192,9 +192,8 @@ class DevicesMixin:
         который здесь уже стрелял. Зовётся на старте; вне эндшпиля — ноль строк,
         холостой UPDATE.
         """
-        with self._tx() as cur:
-            cur.execute("UPDATE devices SET iface = '' WHERE iface = ?", (default,))
-            return cur.rowcount
+        with self._tx():
+            return self._devices.iface_normalize(default)
 
     def distinct_ifaces(self) -> list[str]:
         """Сырые значения devices.iface, встречающиеся в базе. Пустая строка в
@@ -204,19 +203,9 @@ class DevicesMixin:
         cached = getattr(self, "_ifaces_cache", None)
         if cached and _t.monotonic() - cached[0] < 60:
             return list(cached[1])
-        out = [r["iface"] for r in self._connection().execute(
-            "SELECT DISTINCT iface FROM devices ORDER BY iface").fetchall()]
+        out = self._devices.ifaces()
         self._ifaces_cache = (_t.monotonic(), out)
         return list(out)
-
-    def _visible_where(self, all_rows: bool = False) -> str:
-        """Предикат видимости строк устройства — тот же, что в list_devices."""
-        if all_rows:
-            return "WHERE d.client_id = ?"
-        if self.migration_visibility_running():
-            return ("WHERE d.client_id = ? AND d.id NOT IN "
-                    "(SELECT twin_of FROM devices WHERE twin_of IS NOT NULL)")
-        return f"WHERE d.client_id = ? AND {self._TWIN_DANGLING_OK}"
 
     def count_devices(self, client_id: int) -> int:
         """Столько устройств у человека с его точки зрения — по видимым строкам.
@@ -228,24 +217,17 @@ class DevicesMixin:
         только устройство админа, а его профиль безлимитный — прятать одну
         строку ради лимита, которого нет, незачем.
         """
-        row = self._connection().execute(
-            f"SELECT COUNT(*) AS n FROM devices d {self._visible_where()}",
-            (client_id,)).fetchone()
-        return int(row["n"])
+        return self._devices.count(int(client_id), self.migration_visibility_running())
 
     def device_mask_apply(self, device_id: int, or_bits: int = 0, and_bits: int = -1) -> int:
         """block_reason = (block_reason | or_bits) & and_bits — одним UPDATE:
         чтение-изменение-запись из двух потоков теряло бит. Возвращает новую маску."""
-        with self._tx() as cur:
-            cur.execute("UPDATE devices SET block_reason = (block_reason | ?) & ? WHERE id = ?",
-                        (int(or_bits), int(and_bits), int(device_id)))
-            row = cur.execute("SELECT block_reason FROM devices WHERE id = ?", (int(device_id),)).fetchone()
-        return int(row["block_reason"]) if row else 0
+        mask = self._devices.mask(int(device_id), int(or_bits), int(and_bits))
+        return 0 if mask is None else mask
 
     def blocked_addresses(self) -> list[str]:
         """Адреса устройств с любой причиной блокировки — для реконсиляции DROP."""
-        return [r["address"] for r in self._connection().execute(
-            "SELECT address FROM devices WHERE block_reason != 0")]
+        return self._devices.blocked_addresses()
 
     def pending_twins(self) -> list:
         """Двойники переезда без единого хендшейка — те, кого ждёт окно."""
@@ -266,12 +248,7 @@ class DevicesMixin:
 
     def device_names_by_address(self, addresses) -> dict[str, str]:
         """{адрес: имя} живых устройств по списку адресов (как в ADMIN_IPS)."""
-        addrs = [str(a) for a in addresses][:64]
-        if not addrs:
-            return {}
-        rows = self._connection().execute(
-            f"SELECT address, name FROM devices WHERE address IN ({','.join('?' * len(addrs))})", addrs).fetchall()
-        return {r["address"]: r["name"] or "" for r in rows}
+        return self._devices.names_by_address([str(a) for a in addresses][:64])
 
     _DEVICE_FIELD_TABLE = {
         "name": "devices", "private_key": "devices",
@@ -301,6 +278,9 @@ class DevicesMixin:
             return
         with self._tx() as cur:
             for table, cols in by_table.items():
+                if table == "devices":
+                    self._devices.put(device_id, cols)
+                    continue
                 key = self._DEVICE_KEY[table]
                 assignments = ", ".join(f"{c} = ?" for c in cols)
                 values = list(cols.values()) + [device_id]
@@ -330,6 +310,11 @@ class DevicesMixin:
             if won:
                 self._jrn_counts(cur, [(device_id, 0, 0, 0, 0, _hs_int(value))])
             return won
+
+    def missing_counts(self) -> dict[int, int]:
+        """Счёт пропаж пира по устройствам, одним запросом — на проход сверки пиров."""
+        return {int(r["device_id"]): int(r["missing_count"]) for r in self._connection().execute(
+            "SELECT device_id, missing_count FROM device_traffic")}
 
     # ── слоты шлюзов условной маршрутизации ───────
     # Порядок везде один: предпочтительный первым, затем по номеру слота. Он же
@@ -413,7 +398,7 @@ class DevicesMixin:
             if archive_reason:
                 self.archive_friend(device_id, archive_reason, cur)
                 self.archive_device_snapshot(device_id, archive_reason, cur)
-            cur.execute("DELETE FROM devices WHERE id = ?", (device_id,))
+            self._devices.delete(int(device_id))
 
     def reassign_device(self, device_id: int, new_client_id: int) -> None:
         """Привязка устройства без профиля к реальному пользователю."""
@@ -437,9 +422,7 @@ class DevicesMixin:
 
         start_host=1 — у прежней раскладки сервер занимает .0, пользователи — с .1.
         """
-        occupied: set[str] = {
-            r["address"] for r in self._connection().execute("SELECT address FROM devices")
-        }
+        occupied: set[str] = self._devices.addresses()
         if occupied_extra:
             occupied |= occupied_extra
         for n in range(start_host, end_host + 1):

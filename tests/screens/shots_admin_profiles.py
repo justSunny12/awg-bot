@@ -204,16 +204,19 @@ DIALOGS = [
 # ── шаг 5: построители клавиатур без снимка ─────────────────────────────────
 
 def _delete_partial(services):
-    """Сервер не снял пир «Ноутбука»: профиль не удаляется, удалось — частично."""
-    from awgbot.domain.services import ServiceError
+    """Сервер не снял пир «Ноутбука»: профиль не удаляется, удалось — частично.
+    Пир снимает модуль устройств агента — отказ подставляется в его порт службы хоста."""
+    from awgbot.agent.devices.ops import Refused
     who = _people(services)
-    real = services.remove_device
+    host = services.agent.devices._p.host
+    real = host.peer_remove
+    laptop = services.db.get_device(LAPTOP).public_key
 
-    def remove(device_id):
-        if device_id == LAPTOP:
-            raise ServiceError("awg: пир не снят")
-        return real(device_id)
-    services.remove_device = remove
+    def remove(public_key, iface):
+        if public_key == laptop:
+            raise Refused("awg: пир не снят")
+        return real(public_key, iface)
+    host.peer_remove = remove
     return who
 
 

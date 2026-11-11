@@ -58,8 +58,7 @@ OPERATORS: dict[str, str] = {
 BORROWERS: dict[str, str] = {
     "awgbot/bot/middleware.py": "класс ошибки: отказ записи журнала резерва",
     "awgbot/domain/migration/start.py": "класс ошибки: отказ уникальности двойника",
-    "awgbot/domain/services/devices.py": "класс ошибки: отказ уникальности",
-    "awgbot/domain/services/reconcile.py": "класс ошибки: отказ уникальности",
+    "awgbot/domain/services/agentports_devices.py": "класс ошибки: запись устройства не принята базой",
     # журнал резерва работает на соединении, которое ему дали
     "awgbot/util/rsvjrn/__init__.py": "класс ошибки: «нет такой таблицы или функции»",
     "awgbot/util/rsvjrn/admit.py": "тип соединения",

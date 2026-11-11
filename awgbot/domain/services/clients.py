@@ -72,15 +72,6 @@ class ClientsMixin:
         failed = [by_id[k].name for k in res.kept if k in by_id]
         return {"failed": failed, "removed": removed, "n": len(devices)}
 
-    def _gen_code(self, prefix: str) -> str:
-        """Код с префиксом (C — пользователя, F — друга), уникальный среди всех
-        неиспользованных кодов обоих видов."""
-        while True:
-            code = prefix + self._gen_code_body()
-            if self.db.get_client_by_invite(code) is None \
-               and self.db.get_device_by_friend_code(code) is None:
-                return code
-
     def create_client(self, name: str, device_limit: int, period_kind: str,
                       traffic_limit: int = 0) -> ClientCreated:
         if period_kind not in config.PERIOD_CHOICES:

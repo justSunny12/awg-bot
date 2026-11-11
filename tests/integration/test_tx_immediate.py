@@ -164,12 +164,17 @@ def test_enter_and_exit_pause_keep_a_bit_set_after_the_read(services, make_activ
 # ── перепривязка: лимит получателя под замком ───────────────────────────────
 
 def test_reassign_reads_the_recipients_limit_under_the_lock(services, make_active_client, fake_awg):
-    from awgbot.domain.services.types import LimitReached
+    # шаг перевода под замком — у модуля устройств агента; прочитанный до него предел — аргументом
+    from awgbot.agent.devices import _rekey
+    from awgbot.agent.devices.model import NO_SEAT
+    from awgbot.proto.errors import ApiError
     donor = make_active_client(name="d", tg_id=7004, device_limit=3)
     rcpt = make_active_client(name="r", tg_id=7005, device_limit=3)
     dev = services.db.get_device(services.add_device(donor.id, "Телефон").device_id)
     stale_rcpt = services.db.get_client(rcpt.id)                  # кнопка показана при лимите 3
     services.db.update_client_fields(rcpt.id, device_limit=1)
     services.add_device(rcpt.id, "Ноутбук")                       # слот занят
-    with pytest.raises(LimitReached):
-        services._reassign_tx(dev, stale_rcpt, rcpt.id, add_slot=False)
+    devices = services.agent.devices
+    with pytest.raises(ApiError) as refused:
+        _rekey._move_tx(devices, devices._store.get(dev.id), rcpt.id, False, None, stale_rcpt.device_limit)
+    assert refused.value.data["why"] == NO_SEAT

@@ -138,6 +138,7 @@ class HistoryMixin:
             who, status = f"telegram:{int(owner['holder_tg'])}", "active"    # держатель — эпизод дружбы
         else:
             return
+        # эпизод передачи пишет слой базы: состояние кода передачи — колонка идентичности
         cur.execute(
             """INSERT INTO device_friend_histories
                (device_id, client_id, who, friend_status, archived_at, close_reason)
@@ -190,25 +191,12 @@ class HistoryMixin:
             (device_id,)).fetchone()
         if row is None:
             return
-        cur.execute(
-            """INSERT INTO devices_histories
-               (device_id, client_id, name, public_key, address,
-                block_reason, traffic_limit, created_at, archived_at, close_reason)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (row["id"], row["client_id"], row["name"],
-             row["public_key"], row["address"], row["block_reason"],
-             row["t_limit"], row["created_at"], _now_iso(), reason))
+        self._devices.archive(row, row["t_limit"], _now_iso(), reason)
 
     def archived_device_names_by_address(self, addresses) -> dict[str, str]:
         """{адрес: имя} удалённых устройств по адресу — последняя запись истории
         на адрес; адрес без записи в ответ не попадает."""
-        addrs = [str(a) for a in addresses][:64]
-        if not addrs:
-            return {}
-        rows = self._connection().execute(
-            f"SELECT address, name FROM devices_histories WHERE address IN ({','.join('?' * len(addrs))}) "
-            "ORDER BY archived_at, id", addrs).fetchall()
-        return {r["address"]: r["name"] or "" for r in rows if r["name"]}
+        return self._devices.archived_names_by_address([str(a) for a in addresses][:64])
 
     def snapshot_monthly_traffic(self, month: str, cur=None) -> None:
         """Снять помесячный снимок потребления ВСЕХ устройств (перед сбросом 1-го

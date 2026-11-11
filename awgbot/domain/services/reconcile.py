@@ -6,7 +6,6 @@ SSH-фильтра после рестарта, детект рестарта с
 from __future__ import annotations
 
 import logging
-import sqlite3
 
 from awgbot.common import config
 from awgbot.proto import events as ev
@@ -100,7 +99,9 @@ class ReconcileMixin:
         устройстве — админу (кроме служебного профиля) и держателю, о чужом
         пире — админу со звуком.
         """
-        swept = self.agent.peers.sweep()
+        from awgbot.domain.services.agentwire import sweeping
+        with sweeping(self.db):                       # счёт пропаж — одним запросом на проход
+            swept = self.agent.peers.sweep()
         notifications: list[Notification] = []
         for gone in swept.gone:
             client = self.db.get_client(gone.profile)
@@ -120,24 +121,6 @@ class ReconcileMixin:
                 config.ADMIN_ID, _TXT_UNKNOWN_PEER.format(ip=unknown.address), force_sound=True,
                 action=("unassigned", 0), kind=ev.evt_interface_foreign_peer_found))
         return notifications
-
-    def _peer_quarantine(self, public_key: str, preshared_key: str, address: str, iface: str) -> int | None:
-        """Чужой пир — запись на служебном профиле без закрытого ключа (порт
-        устройств сверки пиров). Имя записи — «Неизвестный пир <адрес>»: его
-        видит админ в списке устройств без профиля. None — запись не принята."""
-        name = f"Неизвестный пир {address}"
-        try:
-            return self.db.create_device(self.db.get_service_client_id(), name, public_key, preshared_key,
-                                         address, private_key=None, iface=iface)
-        except sqlite3.IntegrityError as e:
-            if self.reserve_refusal(e) if hasattr(self, "reserve_refusal") else None:
-                log.info("reconcile_peers: следование — пир %s (%s) не заводится", name, address)
-                return None
-            # Адрес ещё за уходящей записью (порог MISSING_SWEEPS_THRESHOLD
-            # не выбран). Пропускаем ЭТОТ пир, а не всю сверку: он попадёт в
-            # карантин на сверке, где прежний владелец адреса удалится.
-            log.warning("reconcile_peers: пир %s (%s) пока не в карантине: %s", name, address, e)
-            return None
 
     # ── Реконсиляция блокировок после перезагрузки хоста ─────────────────────
 
