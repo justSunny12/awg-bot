@@ -44,6 +44,7 @@ USERS: Final[frozenset[RoleName]] = frozenset({"admin", "user"})             # �
 HANDS: Final[frozenset[RoleName]] = frozenset({"admin", "user", "holder"})   # и держатель переданного устройства
 
 _REMOTE: Final[frozenset[Via]] = frozenset({"cli", "apikey"})                   # терминал сервера и ключ API
+_ON_GATEWAY: Final[frozenset[Via]] = frozenset({"telegram", "cli"})           # чат бота шлюза и терминал шлюза
 _OWN: Final = Rule()                                     # только модули агента в своём процессе
 _TERMINAL: Final = Rule(roles=ADMINS, via=frozenset({"cli"}))   # администратор с терминала сервера
 
@@ -207,4 +208,10 @@ POLICY: Final[Mapping[str, Rule]] = {
     "health.observe": _OWN,
     "health.resources": _OWN,
     "health.started_put": _OWN,
+    # gw (роль шлюза): отвечает на вопросы и чинит обвязку только администратор шлюза — в чате
+    # бота шлюза или с терминала шлюза; ключом API — нет: ответ на вопрос решает, кому верит шлюз
+    "gw.questions": Rule(roles=ADMINS, via=_ON_GATEWAY),
+    "gw.answer": Rule(roles=ADMINS, via=_ON_GATEWAY),
+    "gw.repair": Rule(roles=ADMINS, via=_ON_GATEWAY),
+    "gw.health": Rule(roles=ADMINS, via=_ON_GATEWAY),
 }

@@ -190,3 +190,27 @@ def test_the_join_answer_carries_the_administrator_the_adapters_the_slot_and_the
 def test_a_join_answer_out_of_form_is_refused(box):
     with pytest.raises(CfgError):
         id1.check_join_box(box)
+
+
+# ── договор модуля шлюза ─────────────────────────────────────────────────────
+
+def test_the_gateway_operations_go_over_the_wire_and_are_answered_on_the_gateway_only():
+    """Вопросы и ответы — чату бота шлюза и терминалу шлюза; ключом API ответа нет."""
+    import importlib
+
+    from awgbot.agent.access.policy import POLICY
+    from awgbot.proto.codec import MethodCodec
+    from awgbot.proto.ops import ops_of
+    ops = ops_of(importlib.import_module("awgbot.agent.gw.api").Api, "gw")
+    assert sorted(ops) == ["answer", "health", "questions", "repair"]
+    for name, fn in ops.items():
+        MethodCodec(fn, owner="gw")
+        rule = POLICY[f"gw.{name}"]
+        assert rule.roles == frozenset({"admin"}) and rule.via == frozenset({"telegram", "cli"}), name
+
+
+def test_the_answer_names_the_server_value_it_answers():
+    import inspect
+
+    from awgbot.agent.gw.api import Api
+    assert list(inspect.signature(Api.answer).parameters)[1:] == ["section", "server_print", "accept"]
