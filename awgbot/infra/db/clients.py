@@ -19,6 +19,15 @@ _IDENTITY_FIELDS = ("tg_id", "invite_code", "tg_name", "tg_name_at", "tg_usernam
 
 class ClientsMixin:
 
+    @property
+    def _users(self):
+        """Хранилище модуля профилей агента: строки `clients` пишет оно (один писатель формы строки)."""
+        store = self.__dict__.get("_users_store")
+        if store is None:
+            from awgbot.agent.users.store import Store
+            store = self.__dict__["_users_store"] = Store(self._kernel)
+        return store
+
     # ── Пользователи ─────────────────────────────────────────────────────────
 
     def create_client(
@@ -34,12 +43,7 @@ class ClientsMixin:
         """Создаёт пользователя в статусе pending (ждёт активации инвайта). tg_id пока NULL.
         Заводит сопутствующие 1:1 подписку и квоту. Возвращает id нового пользователя."""
         with self._tx() as cur:
-            cur.execute(
-                """INSERT INTO clients
-                   (name, device_limit, activation_status, is_service, created_at)
-                   VALUES (?, ?, 'pending', 0, ?)""",
-                (name, device_limit, _now_iso()))
-            cid = cur.lastrowid
+            cid = self._users.insert(name, device_limit, _now_iso())
             self._code_put("profile", cid, invite_code)
             cur.execute(
                 "INSERT INTO client_subscription (client_id, period_start, period_end, "
@@ -102,7 +106,7 @@ class ClientsMixin:
         """Привязывает tg_id к пользователю и гасит инвайт-код (одноразовость)."""
         with self._tx(immediate=True) as cur:
             self._profile_bind(cur, client_id, tg_id)
-            cur.execute("UPDATE clients SET activation_status = 'active' WHERE id = ?", (client_id,))
+            self._users.state_put(client_id, "active")
             self._code_put("profile", client_id, None)
 
     # ── идентичность профиля: участник, привязка Telegram, код ────────────────
@@ -148,7 +152,7 @@ class ClientsMixin:
                 new = self._ident.participant_new(at)
                 self._ident.bind(new, "telegram", str(int(tg_id)), at)
         if new != old:
-            cur.execute("UPDATE clients SET participant_id = ? WHERE id = ?", (new, client_id))
+            self._users.participant_put(client_id, new)
             self._participant_gc(cur, old)
 
     def admin_sync(self, tg_id: int) -> bool:
@@ -262,11 +266,8 @@ class ClientsMixin:
     def client_mask_apply(self, client_id: int, or_bits: int = 0, and_bits: int = -1) -> int:
         """block_reason пользователя = (block_reason | or_bits) & and_bits одним UPDATE;
         возвращает новую маску."""
-        with self._tx() as cur:
-            cur.execute("UPDATE clients SET block_reason = (block_reason | ?) & ? WHERE id = ?",
-                        (int(or_bits), int(and_bits), int(client_id)))
-            row = cur.execute("SELECT block_reason FROM clients WHERE id = ?", (int(client_id),)).fetchone()
-        return int(row["block_reason"]) if row else 0
+        mask = self._users.mask(int(client_id), int(or_bits), int(and_bits))
+        return 0 if mask is None else mask
 
     def update_client_fields(self, client_id: int, **fields) -> None:
         """Точечное обновление полей пользователя с маршрутизацией по нормализованным
@@ -308,11 +309,13 @@ class ClientsMixin:
                 values = list(cols.values()) + [client_id]
                 cur.execute(f"UPDATE {table} SET {assignments} WHERE {key} = ?", values)
 
-    def delete_client(self, client_id: int, archive_reason: str = "deleted") -> None:
+    def delete_client(self, client_id: int, archive_reason: str = "deleted", *, keep_participant: bool = False) -> None:
         """Удаляет пользователя. Устройства уносятся каскадом (ON DELETE CASCADE).
         Служебного пользователя удалять нельзя. Перед удалением — снимки в историю
         (пользователь + все его устройства + их friend-эпизоды), если archive_reason
-        задан (None у технических откатов)."""
+        задан (None у технических откатов). `keep_participant` — участник профиля
+        остаётся, даже оставшись ни с чем: им распоряжается вызывающий (держатель,
+        ставший владельцем, активирует им другой профиль)."""
         row = self.get_client(client_id)
         if row and row.is_service:
             raise ValueError("Нельзя удалить служебного пользователя")
@@ -334,7 +337,7 @@ class ClientsMixin:
             for dr in cur.execute("SELECT id FROM devices WHERE client_id = ?", (client_id,)).fetchall():
                 self._ident.claim_drop_target("holder", int(dr["id"]))    # коды передачи устройств уходят с ними
             cur.execute("DELETE FROM clients WHERE id = ?", (client_id,))
-            if owner is not None:
+            if owner is not None and not keep_participant:
                 self._participant_gc(cur, owner["participant_id"])
 
     # ── Пороги уведомлений (запечатаны: наружу — множество int) ───────────────
@@ -414,12 +417,10 @@ class ClientsMixin:
     def get_service_client_id(self) -> int:
         if self._service_client_id is not None:
             return self._service_client_id
-        row = self._connection().execute(
-            "SELECT id FROM clients WHERE is_service = 1 LIMIT 1"
-        ).fetchone()
-        if row is None:
+        found = self._users.service()
+        if found is None:
             raise RuntimeError("Служебный клиент не инициализирован — вызовите init_schema()")
-        self._service_client_id = int(row["id"])
+        self._service_client_id = found
         return self._service_client_id
 
     def find_client_by_resume_code(self, code: str) -> "Optional[int]":
@@ -458,6 +459,11 @@ class ClientsMixin:
         cur.execute("INSERT INTO client_subscription (client_id, status) VALUES (?, 'active')", (cid,))
         cur.execute("INSERT INTO client_quota (client_id) VALUES (?)", (cid,))
         return cid
+
+    def create_guest_profile(self, name: str) -> int:
+        """Гостевой профиль без участника — его даёт вызывающий в той же транзакции."""
+        with self._tx(immediate=True) as cur:
+            return self._insert_guest(cur, None, name)
 
     def create_guest_client(self, tg_id: int, name: str) -> int:
         """Гостевой профиль: без подписки и лимита, сразу

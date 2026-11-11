@@ -1,6 +1,12 @@
 """
 clients.py — инвайты и пользователи: создание, активация, апгрейд гостя,
 запись админа как пользователя.
+
+Профили исполняет модуль профилей агента (`self.agent.users`), приглашение
+предъявляется у идентичности (`self.agent.identity.claim`); здесь — прежние
+сигнатуры, прежние типы ответа и прежние слова отказов. Срок подписки и предел
+трафика нового профиля — у прежнего слоя (их модули ещё не переехали), той же
+транзакцией, что и сам профиль.
 """
 from __future__ import annotations
 
@@ -10,11 +16,17 @@ from typing import Optional
 
 from awgbot.common import config
 from awgbot.util import timeutil
-from awgbot.agent.blocks import DeviceBlock
-from awgbot.agent.enums import SubStatus, ActivationStatus, PeriodKind
+from awgbot.agent.enums import FriendStatus, PeriodKind
+from awgbot.agent.identity.model import PREFIX
+from awgbot.agent.users.model import ACTIVE, HAS_ACCESS, NO_PROFILE, SERVICE
 from awgbot.domain.services.types import (
     ActivationResult, ClientCreated, DeviceCreated, GuestUpgrade, ServiceError,
 )
+from awgbot.proto.errors import ApiError
+
+
+def _why(e: ApiError) -> object:
+    return e.data.get("why")
 
 
 class ClientsMixin:
@@ -32,26 +44,32 @@ class ClientsMixin:
         """Лимит устройств профиля; возвращает занятые места — для итога и
         уведомления, которые остаются за обработчиком."""
         used = self.db.count_devices(client_id)
-        self.db.update_client_fields(client_id, device_limit=int(new_limit))
+        try:
+            self.agent.users.limit_put(client_id, int(new_limit))
+        except ApiError as e:
+            if _why(e) != NO_PROFILE:                   # профиля нет — записывать некуда, как прежде
+                raise
         return used
 
     def delete_client_with_devices(self, client_id: int) -> dict:
         """Удалить профиль вместе с устройствами: {failed: имена устройств,
         чей пир не снялся, removed: [(tg держателя | None, устройство)], n}.
         Пир не снялся с сервера — профиль НЕ удаляем: доступ работал бы, а
-        записи, по которой его найти, не стало бы."""
+        записи, по которой его найти, не стало бы. Устройства читаются до
+        удаления: о снятых ещё нужно сказать их держателям."""
         devices = self.db.list_devices(client_id)
-        failed: list[str] = []
-        removed: list[tuple] = []
-        for d in devices:
-            try:
-                holder_tg = self.remove_device(d.id)
-            except ServiceError:
-                failed.append(d.name)
-                continue
-            removed.append((holder_tg, d))
-        if not failed:
-            self.db.delete_client(client_id)
+        try:
+            res = self.agent.users.remove(client_id)
+        except ApiError as e:
+            if _why(e) == NO_PROFILE:
+                return {"failed": [], "removed": [], "n": len(devices)}
+            if _why(e) == SERVICE:
+                raise ValueError("Нельзя удалить служебного пользователя") from e
+            raise
+        by_id = {d.id: d for d in devices}
+        removed = [(d.friend_tg_id if d.friend_status == FriendStatus.ACTIVE else None, d)
+                   for d in (by_id.get(r.device) for r in res.gone) if d is not None]
+        failed = [by_id[k].name for k in res.kept if k in by_id]
         return {"failed": failed, "removed": removed, "n": len(devices)}
 
     def _gen_code(self, prefix: str) -> str:
@@ -69,79 +87,59 @@ class ClientsMixin:
             raise ServiceError(f"Неизвестный период: {period_kind}")
         now = timeutil.now()
         end = None if period_kind == PeriodKind.NEVER else timeutil.add_period(now, period_kind)
-        invite = self._gen_code("C")
-        cid = self.db.create_client(
-            name, device_limit, timeutil.to_iso(now),
-            timeutil.to_iso(end) if end else None, invite,
-            traffic_limit=traffic_limit, period_kind=period_kind,
-        )
+        with self.db.transaction(immediate=True):
+            created = self.agent.users.create(name, device_limit)
+            cid = int(created.profile.id)
+            self.db.update_client_fields(cid, period_start=timeutil.to_iso(now),
+                                         period_end=timeutil.to_iso(end) if end else None,
+                                         period_kind=period_kind, traffic_limit=traffic_limit)
         credit = self._pause_credit(None, period_kind).after   # первый оплаченный период
         if credit:
             self.db.set_pause_balance(cid, credit)
-        return ClientCreated(client_id=cid, invite_code=invite, period_end=end)
+        return ClientCreated(client_id=cid, invite_code=created.invite.code, period_end=end)
 
     def activate_client(self, invite_code: str, tg_id: int) -> ActivationResult:
+        """Предъявить приглашение от аккаунта `tg_id`. Держатель переданных
+        устройств становится владельцем (`upgrade`): что переедет и от кого,
+        читается до предъявления той же транзакцией — достройщик профиля ответа
+        не несёт. Отказ откатывает всё, что предъявление успело записать: отказ
+        выходит из транзакции, а не ловится внутри неё."""
+        from awgbot.domain.services.agentwire import acting
         existing = self.db.get_client_by_tg(tg_id)
         if existing is not None and not existing.is_service and not existing.is_guest:
             return ActivationResult(ok=False, reason="already_has_access", client=existing)
-        row = self.db.get_client_by_invite(invite_code)
-        if row is None:
+        if not str(invite_code or "").startswith(PREFIX["profile"]):
+            return ActivationResult(ok=False, reason="invalid")   # код передачи устройства — не приглашение
+        guest = existing if existing is not None and existing.is_guest else None
+        try:
+            with self.db.transaction(immediate=True):
+                held = self.db.list_held_devices(guest.id) if guest is not None else []
+                donor = self.db.get_client(held[0].client_id) if held else None
+                with acting(f"telegram:{int(tg_id)}"):
+                    claimed = self.agent.identity.claim(invite_code)
+        except ApiError as e:
+            if e.name != "failed":
+                raise
+            if _why(e) == HAS_ACCESS:
+                return ActivationResult(ok=False, reason="already_has_access",
+                                        client=self.db.get_client_by_tg(tg_id))
             return ActivationResult(ok=False, reason="invalid")
-        upgrade = None
-        # Переход гостя и активация — один коммит: гостевой профиль удаляется
-        # раньше (tg_id занят), и упасть между этим и активацией значило бы
-        # оставить человека без профиля, а устройства — у никого.
-        with self.db.transaction():
-            if existing is not None and existing.is_guest:
-                upgrade = self._upgrade_guest(existing, row.id)
-            self.db.activate_client(row.id, tg_id)
+        upgrade = GuestUpgrade(donor=donor, moved=held) if guest is not None else None
         if upgrade is not None and upgrade.moved:
             self.reconcile_routing()                  # наборы — после коммита
-        return ActivationResult(ok=True, reason="ok", client=self.db.get_client(row.id),
+        return ActivationResult(ok=True, reason="ok", client=self.db.get_client(claimed.target),
                                 upgrade=upgrade)
-
-    def _upgrade_guest(self, guest, new_client_id: int) -> "GuestUpgrade":
-        """Гость становится владельцем: ВСЕ переданные ему
-        устройства переходят в новый профиль независимо от лимита («3 из 2»
-        честно), слоты дарителю возвращаются, управлять ими он больше не может.
-        Пиры не трогаются. Личный список адресов едет с гостем. Гостевой
-        профиль закрывается — иначе tg_id занят и активация не пройдёт.
-        Только БД: вызывается внутри транзакции activate_client."""
-        held = self.db.list_held_devices(guest.id)
-        donor = self.db.get_client(held[0].client_id) if held else None
-        for dev in held:
-            for peer in self._device_pair(dev):
-                self.db.update_device_fields(peer.id, client_id=new_client_id,
-                                             holder_client_id=None)
-            self._recompute_device_blocks(dev.id, new_client_id)
-        self.db.move_routing_domains(guest.id, new_client_id)
-        self.db.delete_client(guest.id, archive_reason="upgraded")
-        return GuestUpgrade(donor=donor, moved=held)
-
-    def _recompute_device_blocks(self, device_id: int, client_id: int) -> None:
-        """Каскадные биты прежнего владельца (истечение, пауза) с устройства
-        снять и наложить по новому: устройство переехало вместе с записью, а
-        бит — это состояние подписки, которая осталась у прежнего."""
-        client = self.db.get_client(client_id)
-        if client is None or self.db.get_device(device_id) is None:
-            return
-        for bit, want in ((DeviceBlock.EXPIRY, client.status == SubStatus.EXPIRED),
-                          (DeviceBlock.PAUSED, client.is_paused)):
-            if want:
-                self._device_set_block(device_id, bit)
-            else:
-                self._device_clear_block(device_id, bit)
 
     def regenerate_invite(self, client_id: int) -> str:
         """Перевыпуск инвайта для pending-пользователя (потерял ссылку до активации)."""
-        client = self.db.get_client(client_id)
-        if client is None:
-            raise ServiceError("Пользователь не найден")
-        if client.activation_status != ActivationStatus.PENDING:
-            raise ServiceError("Пользователь уже активирован — инвайт не нужен")
-        code = self._gen_code("C")
-        self.db.update_client_fields(client_id, invite_code=code)
-        return code
+        try:
+            return self.agent.users.invite(client_id).code
+        except ApiError as e:
+            if _why(e) == NO_PROFILE:
+                raise ServiceError("Пользователь не найден") from e
+            if _why(e) == ACTIVE:
+                raise ServiceError("Пользователь уже активирован — инвайт не нужен") from e
+            raise
 
     # ── запись админа как пользователя ───────────────────────────────────────
 
@@ -149,21 +147,16 @@ class ClientsMixin:
         """Гарантирует существование записи админа как пользователя (он тоже юзер VPN).
         Бессрочная (period_end NULL), безлимит (device_limit 0), сразу active,
         привязана к ADMIN_ID. Опознаётся по tg_id == ADMIN_ID (без новой колонки),
-        скрыта из списка пользователей. Идемпотентно — зовётся при старте."""
+        скрыта из списка пользователей. Идемпотентно — зовётся при старте.
+        Профиля нет — сначала роль администратора участнику этого аккаунта, затем
+        профиль ему заводит модуль профилей (без приглашения: профиль сразу активен)."""
         admin = config.ADMIN_ID
         existing = self.db.get_client_by_tg(admin)
         if existing is not None:
             self._admin_role_sync(admin)
             return existing.id
-        now = timeutil.now()
-        cid = self.db.create_client(
-            "Администратор", 0, timeutil.to_iso(now), None, self._gen_code("C"),
-        )
-        self.db.update_client_fields(
-            cid, tg_id=admin, activation_status=ActivationStatus.ACTIVE, status=SubStatus.ACTIVE,
-        )
         self._admin_role_sync(admin)
-        return cid
+        return int(self.agent.users.admin_ensure().id)
 
     def _admin_role_sync(self, admin: int) -> None:
         """Роль администратора и привязка терминала — участнику из окружения установки

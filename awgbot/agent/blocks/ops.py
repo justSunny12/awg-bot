@@ -1,0 +1,281 @@
+"""ops.py — исполнение договора модуля blocks: причины блокировки и доступ в ядре.
+
+Доступ в ядре идёт за итоговой маской: закрывается с первой причиной, открывается
+только когда сняты все. Маску пишет её владелец одной записью с побитовой
+операцией (порты `mask_put`) — поэтому две причины, поставленные из двух потоков,
+не затирают друг друга, а решение «открыть» принимается по маске после записи.
+
+Обращение к службе хоста (закрыть или открыть адрес) — вне транзакции базы:
+замок записи на всё время её ответа держал бы базу. Отказ службы хоста при
+записанной причине — не отказ операции: расхождение маски и ядра вернёт сверка
+блокировок.
+
+В окне переезда у устройства две записи и два пира: причина ставится и
+снимается на обоих — заблокировать один, оставив второй, значит подарить доступ.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Final, Protocol
+
+from awgbot.agent.access.model import OWNER, DeviceId, ProfileId, Who
+from awgbot.agent.blocks.api import Pauses
+from awgbot.agent.blocks.model import (ADMIN_PROFILE, BITS, GATEWAY, NO_DEVICE, NO_PROFILE, REASON, Blocked, By,
+                                       ManualDevice, ManualProfile, PauseDays, Reason, Reasons, Tell, What)
+from awgbot.agent.blocks.store import Store
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.users.model import Profile
+from awgbot.proto.errors import ApiError
+
+UNBLOCKED: Final = "unblocked"                           # причина архива: снята последняя причина профиля
+# ручные причины профиля, которые устройство получает от владельца и с переездом не теряет:
+# на устройстве их не отличить от поставленных на нём самом
+_PROFILE_MANUAL: Final[tuple[Reason, ...]] = ("admin_silent", "admin_notified")
+
+
+def call_actor() -> str | None:
+    """Актор вызова диспетчера; вне вызова — никого."""
+    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
+    try:
+        return current_call().actor
+    except RuntimeError:
+        return None
+
+
+def mask_of(reasons: Reasons) -> int:
+    return sum(BITS[r] for r in set(reasons))
+
+
+def _failed(why: str) -> ApiError:
+    return ApiError("failed", {"why": why})
+
+
+def _denied(why: str) -> ApiError:
+    return ApiError("denied", {"why": why})
+
+
+@dataclass(frozen=True)
+class Look:
+    """Устройство глазами модуля блокировок: чьё, у кого, в слоте ли шлюза, какие
+    на нём причины, какой адрес закрывать в ядре."""
+    device: DeviceId
+    owner: ProfileId
+    holder: ProfileId | None
+    gateway: bool
+    reasons: tuple[Reason, ...]
+    address: str
+
+
+class Devices(Protocol):
+    """Устройства — порт к модулю устройств, отдаёт сборка."""
+
+    def look(self, device: DeviceId) -> Look | None:
+        """Устройство; нет его — `None`."""
+
+    def pair(self, device: DeviceId) -> list[Look]:
+        """Устройство и его двойник переезда — в порядке «сам, второй»; вне окна переезда — одно."""
+
+    def of_profile(self, profile: ProfileId) -> list[DeviceId]:
+        """Устройства владельца, по одному на устройство."""
+
+    def mask_put(self, device: DeviceId, add: Reasons, drop: Reasons) -> Reasons:
+        """Маска причин устройства одной записью; ответ — причины после неё."""
+
+
+class Users(Protocol):
+    """Профили — порт к модулю профилей."""
+
+    def get(self, profile: ProfileId) -> Profile:
+        """Профиль; нет — `failed{why: no_profile}`."""
+
+    def mask_put(self, profile: ProfileId, add: Reasons, drop: Reasons) -> Reasons:
+        """Маска причин профиля одной записью; ответ — причины после неё."""
+
+
+class Gate(Protocol):
+    """Доступ адреса в ядре — служба хоста. `False` — служба хоста отказала
+    (почему — в журнале исполнителя порта)."""
+
+    def close(self, address: str) -> bool:
+        """Закрыть адрес (повтор — без изменений)."""
+
+    def open(self, address: str) -> bool:
+        """Открыть адрес (повтор — без изменений)."""
+
+
+class Standing(Protocol):
+    """Состояние подписки профиля — порт к модулю подписок."""
+
+    def expired(self, profile: ProfileId) -> bool:
+        """Срок подписки вышел."""
+
+    def paused(self, profile: ProfileId) -> bool:
+        """Подписка приостановлена сейчас."""
+
+
+class Blocks:
+    def __init__(self, kernel: Kernel, *, clock: Clock, users: Users, devices: Devices, gate: Gate, pauses: Pauses,
+                 standing: Standing, who: Callable[[], Who], actor: Callable[[], str | None] = call_actor) -> None:
+        """`who` — кто действует в этом вызове (модуль прав): по нему решается,
+        кто закрыл (`By`) и кому о своём же действии не говорить. Остальное —
+        порты соседей (их описание — у классов портов выше)."""
+        self._store: Final = Store(kernel)
+        self._clock: Final = clock
+        self._users: Final = users
+        self._devices: Final = devices
+        self._gate: Final = gate
+        self._pauses: Final = pauses
+        self._standing: Final = standing
+        self._who: Final = who
+        self._actor: Final = actor
+
+    # ── общее ────────────────────────────────────────────────────────────────
+    def _look(self, device: DeviceId) -> Look:
+        look = self._devices.look(device)
+        if look is None:
+            raise _failed(NO_DEVICE)
+        return look
+
+    def _reasons(self, device: DeviceId) -> list[Reason]:
+        look = self._devices.look(device)
+        return [] if look is None else list(look.reasons)
+
+    @staticmethod
+    def _by(who: Who, look: Look, reason: ManualDevice) -> By:
+        """Кто действует на устройстве. Своё устройство — владелец, даже у
+        администратора: о блокировке своего устройства «администратором» ему не
+        скажешь. Ни своё, ни переданное, и не администратор — цель чужая."""
+        if who.profile is not None and who.profile == look.owner:
+            by: By = "owner"
+        elif who.holder is not None and who.holder == look.holder:
+            by = "holder"
+        elif "admin" in who.roles:
+            by = "admin"
+        else:
+            raise _denied(OWNER)
+        if reason != "user" and "admin" not in who.roles:
+            raise _denied(REASON)
+        return by
+
+    @staticmethod
+    def _skip(who: Who, tell: list[Tell]) -> list[Tell]:
+        """Тому, кто действует, о его же действии не говорят: итог он видит сам."""
+        mine = {p for p in (who.profile, who.holder) if p is not None}
+        return [t for t in tell if t.to not in mine]
+
+    @staticmethod
+    def _sides(look: Look, what: What, by: By) -> list[Tell]:
+        out = [Tell(to=look.owner, side="owner", what=what, by=by, device=look.device)]
+        if look.holder is not None:
+            out.append(Tell(to=look.holder, side="holder", what=what, by=by, device=look.device))
+        return out
+
+    # ── вручную ──────────────────────────────────────────────────────────────
+    def device_block(self, device: DeviceId, reason: ManualDevice, notify: bool = True) -> Blocked:
+        look = self._look(device)
+        if look.gateway:
+            raise _failed(GATEWAY)
+        who = self._who()
+        by = self._by(who, look, reason)
+        changed = self.device_put(device, reason, True)
+        tell = self._sides(look, "device_blocked", by) if notify else []
+        return Blocked(reasons=self._reasons(device), changed=changed, tell=self._skip(who, tell))
+
+    def device_unblock(self, device: DeviceId, reason: ManualDevice, notify: bool = True) -> Blocked:
+        look = self._look(device)
+        who = self._who()
+        by = self._by(who, look, reason)
+        changed = self.device_put(device, reason, False)
+        after = self._reasons(device)
+        tell = self._sides(look, "device_unblocked", by) if notify and not after else []
+        return Blocked(reasons=after, changed=changed, tell=self._skip(who, tell))
+
+    def profile_block(self, profile: ProfileId, reason: ManualProfile, notify: bool = True,
+                      pause: PauseDays | None = None) -> Blocked:
+        before = self._users.get(profile)
+        if before.service or before.admin:
+            raise _failed(ADMIN_PROFILE)
+        who = self._who()
+        self.profile_put(profile, reason, True)
+        if pause is not None:
+            # приостановка — до разноса по устройствам: причина `paused` ложится туда же тем же проходом
+            self._pauses.enter(profile, pause)
+            self.profile_put(profile, "paused", True)
+        tell: list[Tell] = []
+        for device in self._devices.of_profile(profile):
+            look = self._devices.look(device)
+            self.device_put(device, reason, True)
+            if pause is not None:
+                self.device_put(device, "paused", True)
+            if notify and look is not None and look.holder is not None:
+                tell.append(Tell(to=look.holder, side="holder", what="device_blocked", by="admin", device=device))
+        if notify:
+            tell.append(Tell(to=profile, side="owner", what="profile_blocked", by="admin", device=None))
+        after = self._users.get(profile).blocked
+        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=self._skip(who, tell))
+
+    def profile_unblock(self, profile: ProfileId, reason: ManualProfile, notify: bool = True) -> Blocked:
+        before = self._users.get(profile)
+        who = self._who()
+        tell = list(self._pauses.leave(profile))        # о закрытой приостановке говорят всегда
+        self.profile_put(profile, reason, False)
+        for device in self._devices.of_profile(profile):
+            look = self._devices.look(device)
+            self.device_put(device, reason, False)
+            if notify and look is not None and look.holder is not None and not self._reasons(device):
+                tell.append(Tell(to=look.holder, side="holder", what="device_unblocked", by="admin", device=device))
+        after = self._users.get(profile).blocked
+        if notify and not after:
+            tell.append(Tell(to=profile, side="owner", what="profile_unblocked", by="admin", device=None))
+        return Blocked(reasons=after, changed=set(after) != set(before.blocked), tell=self._skip(who, tell))
+
+    # ── следствия подписки и трафика ─────────────────────────────────────────
+    def device_put(self, device: DeviceId, reason: Reason, on: bool) -> bool:
+        look = self._devices.look(device)
+        if look is None or (on and look.gateway):
+            return False                                 # шлюз не блокируется ни одной причиной
+        if (reason in look.reasons) == on:
+            return False
+        for peer in self._devices.pair(device):
+            if on:
+                self._devices.mask_put(peer.device, [reason], [])
+                self._gate.close(peer.address)
+            elif not self._devices.mask_put(peer.device, [], [reason]):
+                self._gate.open(peer.address)            # снята последняя причина этого пира
+        return True
+
+    def profile_put(self, profile: ProfileId, reason: Reason, on: bool) -> bool:
+        try:
+            before = self._users.get(profile).blocked
+        except ApiError as e:
+            if e.data.get("why") != NO_PROFILE:
+                raise
+            return False
+        if on:
+            self._users.mask_put(profile, [reason], [])
+            return reason not in before
+        after = self._users.mask_put(profile, [], [reason])
+        if before and not after:
+            self._store.archive(profile, mask_of(before), UNBLOCKED, self._clock.moment())
+        return reason in before
+
+    def device_inherit(self, device: DeviceId) -> list[Reason]:
+        look = self._devices.look(device)
+        if look is None:
+            return []
+        try:
+            owner = self._users.get(look.owner)
+        except ApiError as e:
+            if e.data.get("why") != NO_PROFILE:
+                raise
+            return list(look.reasons)
+        if owner.service:
+            return list(look.reasons)                    # служебный профиль причин не раздаёт
+        for reason in _PROFILE_MANUAL:
+            if reason in owner.blocked:
+                self.device_put(device, reason, True)
+        self.device_put(device, "traffic_profile", "traffic_profile" in owner.blocked)
+        self.device_put(device, "expiry", self._standing.expired(owner.id))
+        self.device_put(device, "paused", self._standing.paused(owner.id))
+        return self._reasons(device)

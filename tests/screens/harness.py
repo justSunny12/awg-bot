@@ -513,6 +513,12 @@ async def take(shot: base.Shot, tmp: pathlib.Path, fakes=()) -> Record:
         try:
             services = _services(shot.role, db, mp)
             services.bot_username = BOT_USERNAME
+            # Код приглашения выпускает идентичность агента; тело кода построители снимков
+            # задают счётчиком на services._gen_code_body — тем же, что у кодов передачи
+            # устройств, поэтому и приглашение берёт тело оттуда: ссылка попадает в эталон.
+            from awgbot.agent.identity import codes as idcodes
+            from awgbot.agent.identity.model import PREFIX
+            mp.setattr(idcodes, "new_code", lambda purpose: PREFIX[purpose] + services._gen_code_body())
             uid, name = run_builder(shot, services, mp)
             access_cache.invalidate_all()
             # гость: снимок включает config.GUEST шагом данных — диспетчер роли guest

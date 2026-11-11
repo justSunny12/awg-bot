@@ -1,19 +1,34 @@
 """
 blocks.py — блокировки: биты причин, ручные блокировки (админ/пользователь),
 изменение лимитов потребления с авто-разблокировкой.
+
+Причины блокировки и доступ в ядре исполняет модуль блокировок агента
+(`self.agent.blocks`); здесь — прежние сигнатуры (биты масок), прежние тексты
+уведомлений и прежние отказы. Кому сказать, модуль отвечает фактами (`Tell`):
+адрес — аккаунт Telegram профиля-адресата, текст — отсюда. Пределы трафика —
+у прежнего слоя: их модуль ещё не переехал.
 """
 from __future__ import annotations
 
+import contextlib
 from typing import Optional
 
 import logging
 
 from awgbot.common import config
-from awgbot.infra import awg
 from awgbot.agent.blocks import DeviceBlock, ClientBlock
-from awgbot.agent.enums import PauseMode, FriendStatus
+from awgbot.agent.blocks.model import BITS, GATEWAY, Tell
+from awgbot.agent.enums import PauseMode
 from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.domain.services.base import _e
+from awgbot.proto.errors import ApiError
+
+_WORD = {bit: word for word, bit in BITS.items()}     # бит маски базы → слово договора
+
+
+def _words(bits) -> list:
+    """Биты маски базы — словами договора, по порядку битов."""
+    return [word for word, bit in BITS.items() if int(bits) & bit]
 
 
 def _friend_blocked_text(device_name: str, owner_link: str = "") -> str:
@@ -65,11 +80,6 @@ def _holder_unblocked_owner_text(dev) -> str:
     return f"🔓 Профиль {holder_link(dev)} разблокировал устройство «{_e(dev.name)}»"
 
 
-def _by_holder(dev, actor_tg) -> bool:
-    """Нажал держатель переданного устройства (не владелец и не админ)."""
-    return bool(actor_tg) and dev.friend_status == FriendStatus.ACTIVE and actor_tg == dev.friend_tg_id
-
-
 # Пользователю сообщаем о его же блокировке — имя не подставляем (адресат и есть
 # субъект), поэтому текст без параметров.
 def _manual_client_blocked() -> str:
@@ -88,6 +98,10 @@ def month_used(rows) -> int:
     Одна функция у проверки лимита и у снятия блока при смене лимита:
     разъедутся — блок снимется при превышении по паре или не снимется при недобое."""
     return sum(int(d.traffic_rx_month) + int(d.traffic_tx_month) for d in rows if not d.is_gateway)
+
+
+def _failed_why(e: ApiError) -> object:
+    return e.data.get("why") if e.name == "failed" else None
 
 
 class BlocksMixin:
@@ -117,55 +131,30 @@ class BlocksMixin:
                 pair.append(other)
         return pair
 
+    # Причина ставится и снимается модулем блокировок: маска одной записью, DROP по
+    # итоговой маске, пара переезда целиком. `twins` — прежняя заготовка карты пар для
+    # циклов; пару модуль находит сам. Бит может прийти сложенным из нескольких — тогда
+    # каждая причина по очереди.
     def _device_set_block(self, device_id: int, bit: DeviceBlock, twins: Optional[dict] = None) -> None:
-        """Установить причину блокировки устройства (бит) и наложить DROP.
-        twins — заранее снятая карта пар: в циклах избавляет от скана devices
-        на каждое устройство."""
-        dev = self.db.get_device(device_id)
-        if dev is None or dev.is_gateway:
-            return                                # шлюз не блокируется ни одной причиной
-        if int(dev.block_reason) & int(bit):
-            return
-        for peer in self._device_pair(dev, twins):
-            # атомарно: check_expiry и продление из двух потоков теряли бит
-            self.db.device_mask_apply(peer.id, or_bits=int(bit))
-            try:
-                awg.block_ip(peer.address)      # идемпотентно
-            except awg.AwgError as e:
-                # DROP не встал при записанном бите — доложит сверка в тике
-                log.warning("block: DROP %s не наложен: %s", peer.address, e)
+        """Установить причину блокировки устройства (бит) и наложить DROP."""
+        for word in _words(bit):
+            self.agent.blocks.device_put(device_id, word, True)
 
     def _device_clear_block(self, device_id: int, bit: DeviceBlock, twins: Optional[dict] = None) -> None:
         """Снять причину (бит). Если не осталось причин — снять DROP."""
-        dev = self.db.get_device(device_id)
-        if dev is None:
-            return
-        if not int(dev.block_reason) & int(bit):
-            return
-        for peer in self._device_pair(dev, twins):
-            new_mask = self.db.device_mask_apply(peer.id, and_bits=~int(bit))
-            if new_mask == 0:
-                try:
-                    awg.unblock_ip(peer.address)   # идемпотентно
-                except awg.AwgError as e:
-                    log.warning("unblock: DROP %s не снят: %s", peer.address, e)
+        for word in _words(bit):
+            self.agent.blocks.device_put(device_id, word, False)
 
     def _client_set_block(self, client_id: int, bit: ClientBlock) -> None:
         """Установить причину блокировки пользователя (только маска пользователя; физически
         трафик режется по устройствам — этим занимается вызывающий код)."""
-        if self.db.get_client(client_id) is None:
-            return
-        self.db.client_mask_apply(client_id, or_bits=int(bit))
+        for word in _words(bit):
+            self.agent.blocks.profile_put(client_id, word, True)
 
     def _client_clear_block(self, client_id: int, bit: ClientBlock) -> None:
-        c = self.db.get_client(client_id)
-        if c is None:
-            return
-        old_mask = int(c.block_reason)
-        new_mask = self.db.client_mask_apply(client_id, and_bits=~int(bit))
-        # эпизод бана завершён (пользователь полностью разблокирован) → в аудит
-        if old_mask and new_mask == 0:
-            self.db.archive_block(client_id, old_mask, "unblocked")
+        """Снять причину; снята последняя — эпизод блокировки уходит в историю."""
+        for word in _words(bit):
+            self.agent.blocks.profile_put(client_id, word, False)
 
     # ── Ручные блокировки (админ / пользователь) ─────────────────────────────
 
@@ -177,6 +166,39 @@ class BlocksMixin:
         if dev is not None and dev.is_gateway:
             raise ServiceError(self._TXT_GATEWAY_LOCKED)
 
+    def _acting_as(self, actor_tg):
+        """Вызов модуля от имени нажавшего; не назван — от прежнего слоя."""
+        from awgbot.domain.services.agentwire import acting
+        return acting(f"telegram:{int(actor_tg)}") if actor_tg else contextlib.nullcontext()
+
+    @staticmethod
+    def _tg_of(tell: Tell, dev) -> Optional[int]:
+        """Аккаунт адресата слова об устройстве — из устройства, прочитанного до
+        действия (так же его брал прежний текст)."""
+        if tell.side == "holder":
+            return dev.friend_tg_id if dev.holder_client_id == tell.to else None
+        return dev.owner_tg_id if dev.client_id == tell.to else None
+
+    def _device_notes(self, tells: list[Tell], dev, actor_tg, blocked: bool) -> list["Notification"]:
+        notes: list[Notification] = []
+        for t in tells:
+            tg = self._tg_of(t, dev)
+            if not tg:
+                continue
+            # «администратором» — только когда нажал администратор, и не на своём устройстве
+            by_admin = t.by == "admin" and bool(actor_tg)
+            if t.side == "owner" and blocked:
+                text = _holder_blocked_owner_text(dev) if t.by == "holder" \
+                    else _manual_device_blocked_client(dev.name, by_admin=by_admin)
+            elif t.side == "owner":
+                text = _holder_unblocked_owner_text(dev) if t.by == "holder" \
+                    else _manual_device_unblocked_client(dev.name)
+            else:
+                text = _friend_manual_blocked_text(dev.name, by_admin=by_admin) if blocked \
+                    else _friend_manual_unblocked_text(dev.name)
+            notes.append(Notification(tg, text))
+        return _skip_actor(notes, actor_tg)
+
     def block_device_manual(self, device_id: int, bit: DeviceBlock,
                             notify: bool, actor_tg: int | None = None) -> list["Notification"]:
         """Ручной блок устройства заданным битом (ADMIN_SILENT/NOTIFIED/USER).
@@ -185,20 +207,16 @@ class BlocksMixin:
         dev = self.db.get_device(device_id)
         if dev is None:
             return []
-        self._refuse_if_gateway(dev)
-        self._device_set_block(device_id, bit)
-        notes: list[Notification] = []
-        if notify:
-            owner = self.db.get_client(dev.client_id)
-            by_admin = bool(actor_tg) and actor_tg == config.ADMIN_ID and actor_tg != (owner.tg_id if owner else None)
-            if owner and owner.tg_id:
-                notes.append(Notification(owner.tg_id,
-                             _holder_blocked_owner_text(dev) if _by_holder(dev, actor_tg)
-                             else _manual_device_blocked_client(dev.name, by_admin=by_admin)))
-            if dev.friend_status == FriendStatus.ACTIVE and dev.friend_tg_id:
-                notes.append(Notification(dev.friend_tg_id,
-                             _friend_manual_blocked_text(dev.name, by_admin=by_admin)))
-        return _skip_actor(notes, actor_tg)
+        try:
+            with self._acting_as(actor_tg):
+                res = self.agent.blocks.device_block(device_id, _WORD[int(bit)], notify)
+        except ApiError as e:
+            if _failed_why(e) == GATEWAY:
+                raise ServiceError(self._TXT_GATEWAY_LOCKED) from e
+            if _failed_why(e) is not None:
+                return []                              # устройства уже нет
+            raise
+        return self._device_notes(res.tell, dev, actor_tg, blocked=True)
 
     def unblock_device_manual(self, device_id: int, bit: DeviceBlock,
                               notify: bool, actor_tg: int | None = None) -> list["Notification"]:
@@ -207,20 +225,29 @@ class BlocksMixin:
         dev = self.db.get_device(device_id)
         if dev is None:
             return []
-        self._device_clear_block(device_id, bit)
-        fresh = self.db.get_device(device_id)
-        fully_free = int(fresh.block_reason) == 0
+        try:
+            with self._acting_as(actor_tg):
+                res = self.agent.blocks.device_unblock(device_id, _WORD[int(bit)], notify)
+        except ApiError as e:
+            if _failed_why(e) is not None:
+                return []
+            raise
+        return self._device_notes(res.tell, dev, actor_tg, blocked=False)
+
+    def _profile_notes(self, tells: list[Tell], client, devs: dict, blocked: bool) -> list["Notification"]:
         notes: list[Notification] = []
-        if notify and fully_free:
-            owner = self.db.get_client(dev.client_id)
-            if owner and owner.tg_id:
-                notes.append(Notification(owner.tg_id,
-                             _holder_unblocked_owner_text(dev) if _by_holder(dev, actor_tg)
-                             else _manual_device_unblocked_client(dev.name)))
-            if dev.friend_status == FriendStatus.ACTIVE and dev.friend_tg_id:
+        for t in tells:
+            if t.side == "owner":
+                if client.tg_id:
+                    notes.append(Notification(client.tg_id,
+                                 _manual_client_blocked() if blocked else _manual_client_unblocked()))
+                continue
+            dev = devs.get(t.device)
+            if dev is not None and dev.friend_tg_id and dev.holder_client_id == t.to:
                 notes.append(Notification(dev.friend_tg_id,
-                             _friend_manual_unblocked_text(dev.name)))
-        return _skip_actor(notes, actor_tg)
+                             _friend_manual_blocked_text(dev.name, by_admin=True) if blocked
+                             else _friend_unblocked_text(dev.name)))
+        return notes
 
     def block_client_manual(self, client_id: int, bit: ClientBlock,
                            notify: bool, pause_days=None) -> list["Notification"]:
@@ -234,24 +261,14 @@ class BlocksMixin:
             return []
         if client.tg_id == config.ADMIN_ID:
             return []                    # пользователь админа не блокируется (defense-in-depth)
-        self._client_set_block(client_id, bit)
-        # приостановка подписки (если запрошена) — до каскада, чтобы PAUSED тоже лёг
-        if pause_days is not None:
-            self.enter_admin_pause(client_id, pause_days)
-            self._client_set_block(client_id, ClientBlock.PAUSED)
-        dev_bit = DeviceBlock(int(bit))
-        notes: list[Notification] = []
-        for dev in self.db.list_devices(client_id):
-            self._device_set_block(dev.id, dev_bit)
-            if pause_days is not None:
-                self._device_set_block(dev.id, DeviceBlock.PAUSED)
-            if notify and dev.friend_status == FriendStatus.ACTIVE and dev.friend_tg_id:
-                notes.append(Notification(dev.friend_tg_id,
-                             _friend_manual_blocked_text(dev.name, by_admin=True)))
-        if notify and client.tg_id:
-            notes.append(Notification(client.tg_id,
-                         _manual_client_blocked()))
-        return notes
+        devs = {d.id: d for d in self.db.list_devices(client_id)}
+        try:
+            res = self.agent.blocks.profile_block(client_id, _WORD[int(bit)], notify, pause=pause_days)
+        except ApiError as e:
+            if _failed_why(e) is not None:
+                return []                # профиля нет или он администратора
+            raise
+        return self._profile_notes(res.tell, client, devs, blocked=True)
 
     def unblock_client_manual(self, client_id: int, bit: ClientBlock,
                              notify: bool) -> list["Notification"]:
@@ -265,23 +282,18 @@ class BlocksMixin:
         had_admin_pause = (client.pause_active_since
                            and client.pause_mode in (PauseMode.ADMIN_FIXED, PauseMode.ADMIN_OPEN))
         if had_admin_pause:
+            # приостановку закрываем здесь, а не модулем: держателям о ней — свой текст
+            # («снова активен» после паузы), а слово модуля его от снятия блокировки не отличает
             _, _, _, pause_notes = self.exit_pause(client_id, auto=False)
             notes += pause_notes           # друзьям — о снятии паузы (из exit_pause)
-        self._client_clear_block(client_id, bit)
-        dev_bit = DeviceBlock(int(bit))
-        for dev in self.db.list_devices(client_id):
-            self._device_clear_block(dev.id, dev_bit)
-            fresh = self.db.get_device(dev.id)
-            if (notify and int(fresh.block_reason) == 0
-                    and dev.friend_status == FriendStatus.ACTIVE and dev.friend_tg_id):
-                notes.append(Notification(dev.friend_tg_id,
-                             _friend_unblocked_text(dev.name)))
-        # пользователю — одно уведомление о снятии, если полностью разблокирован и notify
-        fresh_c = self.db.get_client(client_id)
-        if notify and int(fresh_c.block_reason) == 0 and client.tg_id:
-            notes.append(Notification(client.tg_id,
-                         _manual_client_unblocked()))
-        return notes
+        devs = {d.id: d for d in self.db.list_devices(client_id)}
+        try:
+            res = self.agent.blocks.profile_unblock(client_id, _WORD[int(bit)], notify)
+        except ApiError as e:
+            if _failed_why(e) is not None:
+                return notes
+            raise
+        return notes + self._profile_notes(res.tell, client, devs, blocked=False)
 
     # ── Изменение лимитов потребления (с авто-разблокировкой) ────────────────
 

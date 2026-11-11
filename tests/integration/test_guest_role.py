@@ -121,9 +121,10 @@ def test_guest_upgrade_is_atomic_with_activation(services, make_active_client, m
     services.routing_add_domains(guest.id, "bank.ru")
     created = services.create_client("Артём", 2, "year", 0)
 
-    def fail(client_id, tg_id):
+    def fail(client_id, participant):
         raise RuntimeError("диск кончился")
-    monkeypatch.setattr(services.db, "activate_client", fail)
+    # запись активации — у хранилища модуля профилей (достройщик кода приглашения)
+    monkeypatch.setattr(services.agent.users._store, "activate", fail)
     with _pt.raises(RuntimeError):
         services.activate_client(created.invite_code, 9915)
     assert services.db.get_client(guest.id) is not None, "гость пропал вместе с откатом"
