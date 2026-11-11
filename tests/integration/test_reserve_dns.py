@@ -372,3 +372,24 @@ def test_the_watch_speaks_again_once_the_fence_is_lifted(watch):
     watch.svc.__dict__["_quo_fenced"] = False
     notes = _tick(watch)
     assert len(notes) == 1 and notes[0].action == ("rsv_record_back", 0), notes
+
+
+# ── конверт DNS в пакете резерву ────────────────────────────────────────────
+
+def test_the_package_carries_the_dns_envelope_only_when_the_bot_changes_the_record(mv):
+    """Резерв по конверту судит, сможет ли сменить запись (`has_dns` пакета): с конвертом при
+    записи «вручную» он забирал бы пользователей по голосам и срывался на первом шаге открытия,
+    раз за разом; «вручную» кнопкой — та же настройка, что и невыбранный провайдер."""
+    svc = mv.svc
+    assert svc.reserve_dns_name(), "подготовка: у сервера нет доменного имени"
+    assert svc._pkg_dns_envelope() is None, "конверт без выбранного провайдера"
+    svc.reserve_dns_set_provider("manual")
+    assert svc.rsv_get("rsv_dns").get("provider") == "manual", "подготовка: «вручную» кнопкой не записано"
+    assert svc._pkg_dns_envelope() is None, "конверт при записи «вручную», выбранной кнопкой"
+    svc.reserve_dns_set_provider("cloudflare")
+    assert svc._pkg_dns_envelope() is None, "конверт без токена: запись бот не сменит"
+    svc.reserve_dns_set_token("DUMMY-token")
+    env = svc._pkg_dns_envelope()
+    assert env and env["provider"] == "cloudflare" and env["name"] == svc.reserve_dns_name()
+    svc.reserve_dns_set_provider("manual")
+    assert svc._pkg_dns_envelope() is None, "конверт остался после возврата к «вручную»"

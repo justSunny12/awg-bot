@@ -275,9 +275,13 @@ class ReservePackageMixin:
         return os.path.join(str(config.DATA_DIR), "bot.db")
 
     def _pkg_dns_envelope(self) -> dict | None:
+        """Конверт DNS для резерва — только когда запись меняет бот (провайдер не «вручную» и токен
+        задан). «Вручную» кнопкой — тоже без конверта, как и невыбранный провайдер: с конвертом
+        резерв считал бы, что запись сменить может, забирал бы пользователей по голосам и срывался
+        на первом же шаге открытия."""
         dns = self.rsv_get("rsv_dns")
         name = self.reserve_dns_name()                        # имя записи — её меняет резерв
-        if not dns.get("provider") or not name:
+        if not self.reserve_dns_automatic() or not name:
             return None
         return {**dns, "name": name, "self_host": self._own_host_or_empty()}
 
