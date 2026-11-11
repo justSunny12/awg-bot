@@ -274,7 +274,9 @@ cmd_update() {
     log "распаковываю новый код…"
     # --no-same-owner: архив несёт uid машины, где его собрали; код в /opt — только root
     tar xzf "$tgz" -C "$tmp" --no-same-owner || { rm -rf "$tmp"; die "архив не распаковался: $tgz"; }
-    local main; main="$(find "$tmp" -maxdepth 3 -type f -path '*/awgbot/__main__.py' | head -n1)"
+    # первая строка — не конвейером в head: под pipefail head, вышедший на первой строке, роняет
+    # писателя SIGPIPE (141), и конвейер «падает», когда строк больше одной (так и во всём файле)
+    local main; main="$(find "$tmp" -maxdepth 3 -type f -path '*/awgbot/__main__.py')"; main="${main%%$'\n'*}"
     [[ -n "$main" ]] || { rm -rf "$tmp"; die "в архиве нет awgbot/ — не та поставка?"; }
     local src; src="$(dirname "$(dirname "$main")")"
     chown -R root:root "$src"
@@ -451,17 +453,24 @@ note_installed_digest() {  # note_installed_digest TGZ VER — архив сов
 }
 
 compat_floor() {  # compat_floor [DIR] — версия совместимости кода в DIR (по умолчанию — установленного); пусто — не прочитана
-    sed -n 's/^COMPAT_FLOOR *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null | head -n1
+    local v rc=0                           # код — как у sed (файла нет — не ноль), строка — первая
+    v="$(sed -n 's/^COMPAT_FLOOR *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null)" || rc=$?
+    [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
+    return "$rc"
 }
 
 update_from() {  # update_from [DIR] — минимум обновления кода в DIR (UPDATE_FROM: с какой версии на него прыгают); пусто — не прочитан
-    sed -n 's/^UPDATE_FROM *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null | head -n1
+    local v rc=0                           # код — как у sed (файла нет — не ноль), строка — первая
+    v="$(sed -n 's/^UPDATE_FROM *= *"\([0-9][0-9.]*\)".*/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null)" || rc=$?
+    [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
+    return "$rc"
 }
 
 schema_step() {  # schema_step [DIR] — номер схемы базы, к которому приводит код в DIR (SCHEMA_STEP); строки нет — 0
     # Поставка без строки — до первого шага схемы: её код базу не переделывает
     local n
-    n="$(sed -n 's/^SCHEMA_STEP *= *\([0-9][0-9]*\) *$/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null | head -n1)" || n=""
+    n="$(sed -n 's/^SCHEMA_STEP *= *\([0-9][0-9]*\) *$/\1/p' "${1:-$INSTALL_DIR}/awgbot/core/compat.py" 2>/dev/null)" || n=""
+    n="${n%%$'\n'*}"
     [[ "$n" =~ ^[0-9]{1,9}$ ]] || n=0
     printf '%s' "$((10#$n))"
 }
@@ -516,12 +525,16 @@ schema_back_why() {  # schema_back_why DIR ВЕРСИЯ — поставка в 
 }
 
 tree_version() {  # tree_version DIR — версия поставки в каталоге (awgbot/__version__.py); пусто — не прочитана
-    sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$1/awgbot/__version__.py" 2>/dev/null | head -n1
+    local v rc=0                           # код — как у sed (файла нет — не ноль), строка — первая
+    v="$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$1/awgbot/__version__.py" 2>/dev/null)" || rc=$?
+    [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"
+    return "$rc"
 }
 
 version_lt() {  # version_lt A B — A строго старше B (X.Y.Z или X.Y.Z.P)
-    [[ -n "$1" && -n "$2" && "$1" != "$2" ]] \
-        && [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" == "$1" ]]
+    [[ -n "$1" && -n "$2" && "$1" != "$2" ]] || return 1
+    local low; low="$(printf '%s\n%s\n' "$1" "$2" | sort -V)"
+    [[ "${low%%$'\n'*}" == "$1" ]]
 }
 
 update_rescue() {  # ловушка первой половины обновления: прежний код назад, сервис вверх
@@ -568,9 +581,9 @@ core_state_to_legacy() {  # откат на версию без core: её со�
     if command -v nft >/dev/null 2>&1 && nft list table $CORE_DNS_TABLE >/dev/null 2>&1; then
         local dns_text net adm to p
         dns_text="$(nft list table $CORE_DNS_TABLE 2>/dev/null || true)"
-        net="$(printf '%s\n' "$dns_text" | sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\1/p' | head -n1)"
-        to="$(printf '%s\n' "$dns_text" | sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\2/p' | head -n1)"
-        adm="$(printf '%s\n' "$dns_text" | sed -nE 's/^[[:space:]]*ip saddr [0-9./]+ ip daddr ([0-9.]+) return.*$/\1/p' | head -n1)"
+        net="$(sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\1/p' <<<"$dns_text")"; net="${net%%$'\n'*}"
+        to="$(sed -nE 's/^[[:space:]]*ip saddr ([0-9./]+) .* dnat ip to ([0-9.]+):53.*$/\2/p' <<<"$dns_text")"; to="${to%%$'\n'*}"
+        adm="$(sed -nE 's/^[[:space:]]*ip saddr [0-9./]+ ip daddr ([0-9.]+) return.*$/\1/p' <<<"$dns_text")"; adm="${adm%%$'\n'*}"
         if [[ "$net" =~ ^[0-9.]+/[0-9]+$ && "$to" =~ ^[0-9.]+$ ]]; then
             for p in udp tcp; do
                 iptables -w 5 -t nat -C PREROUTING -s "$net" -p "$p" --dport 53 -j DNAT --to-destination "$to:53" 2>/dev/null \
@@ -697,8 +710,10 @@ restore_prev_code() {  # restore_prev_code DIR [nounits] — прежний ко
     ( shopt -s dotglob; mv "$prev"/* "$INSTALL_DIR"/ 2>/dev/null ) || true
     rm -rf "$prev"
     # сохранённый архив выпуска — версии, которую только что сняли: набору шлюза он не годится
+    local back_ver
+    back_ver="$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$INSTALL_DIR/awgbot/__version__.py" 2>/dev/null)" || back_ver=""
     if [[ -f "$INSTALL_DIR/.release/version" \
-          && "$(head -n1 "$INSTALL_DIR/.release/version" 2>/dev/null)" != "$(sed -n 's/^__version__ *= *"\([0-9][0-9.]*\)".*/\1/p' "$INSTALL_DIR/awgbot/__version__.py" 2>/dev/null | head -n1)" ]]; then
+          && "$(head -n1 "$INSTALL_DIR/.release/version" 2>/dev/null)" != "${back_ver%%$'\n'*}" ]]; then
         rm -rf "$INSTALL_DIR/.release"
     fi
     [[ "$_kernel" -eq 1 ]] && warn "ядро AmneziaWG и утилиты awg не откатываются — остаются версии новой поставки"
@@ -823,10 +838,13 @@ update_done() {  # обновление доведено: прежние код 
 # больше, чем у базы) сторож прикрывает только со снимком данных прежней версии
 # (install/lib/rollback.sh): откат возвращает и данные с юнитами из снимка;
 # снимка нет — сторожа нет, прежнее снимается сразу после старта.
+# Сервер, занятый резервом, сторож не откатывает: взводится заново, пока резерв
+# не освободится (update_guard_held); откат набора в том же случае отказывает.
 UPDATE_GUARD="$DATA_DIR/update-guard"            # сторож взведён: VERSION= и PREV= (пишет post_update)
 UPDATE_OK="$DATA_DIR/update-ok"                  # отметка жизни «<версия> <время>» (пишет бот)
 UPDATE_ROLLED="$DATA_DIR/update-rolled-back"     # метка отката (JSON) — прочтёт прежний процесс
 UPDATE_GUARD_UNIT="awg-bot-update-guard"
+UPDATE_GUARD_UNIT_AGAIN="awg-bot-update-guard-again"   # второе имя таймера: перевзвод из самого сторожа (update_guard_arm)
 UPDATE_GUARD_MIN_DEF=10                         # окно сторожа по умолчанию, минут (guard_minutes)
 UPDATE_GUARD_BOOT_MIN_DEF=5                     # после загрузки в окне — не меньше (guard_boot_minutes)
 UPDATE_GUARD_MIN=$UPDATE_GUARD_MIN_DEF          # действующие значения — update_guard_window
@@ -899,7 +917,7 @@ update_mark_clear() {  # отметку работающего установщ�
     return 0
 }
 
-guard_get() { [[ -f "$UPDATE_GUARD" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_GUARD" | head -n1 || true; }
+guard_get() { local v=""; [[ -f "$UPDATE_GUARD" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_GUARD")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
 
 update_guard_due() {  # 0 — обновление прикрыть сторожем: прежний код на месте и в линии совместимости
     [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 1
@@ -928,17 +946,82 @@ update_guard_write() {  # update_guard_write — до старта сервис�
 
 update_guard_arm() {  # update_guard_arm [МИНУТ] — таймер сторожа; отказ systemd-run — 1
     # RemainAfterElapse=no и --collect: отработавший таймер и его служба
-    # выгружаются — следующее обновление взводит сторожа под тем же именем
-    systemd-run --quiet --collect --unit="$UPDATE_GUARD_UNIT" --on-active="${1:-$UPDATE_GUARD_MIN}min" \
-        --timer-property=AccuracySec=10s --timer-property=RemainAfterElapse=no \
-        --description="awg-bot: сторож обновления" \
-        "$INSTALL_DIR/awg-bot.sh" __update_guard >/dev/null 2>&1
+    # выгружаются — следующее обновление взводит сторожа под тем же именем.
+    # Второе имя — для перевзвода из самого сторожа (сервер занят резервом,
+    # update_guard_held): пока его служба исполняется, юнит с её именем занят и
+    # systemd-run под ним отказывает; следующий перевзвод вернётся к первому.
+    local u
+    for u in "$UPDATE_GUARD_UNIT" "$UPDATE_GUARD_UNIT_AGAIN"; do
+        if systemd-run --quiet --collect --unit="$u" --on-active="${1:-$UPDATE_GUARD_MIN}min" \
+            --timer-property=AccuracySec=10s --timer-property=RemainAfterElapse=no \
+            --description="awg-bot: сторож обновления" \
+            "$INSTALL_DIR/awg-bot.sh" __update_guard >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+update_guard_timer_active() {  # 0 — таймер сторожа взведён (под любым из двух имён)
+    systemctl is-active --quiet "$UPDATE_GUARD_UNIT.timer" 2>/dev/null \
+        || systemctl is-active --quiet "$UPDATE_GUARD_UNIT_AGAIN.timer" 2>/dev/null
+}
+
+update_guard_timer_stop() {  # таймер сторожа прочь (оба имени); состояние не трогает
+    systemctl stop "$UPDATE_GUARD_UNIT.timer" 2>/dev/null || true
+    systemctl stop "$UPDATE_GUARD_UNIT_AGAIN.timer" 2>/dev/null || true
 }
 
 update_guard_disarm() {  # снять сторожа: таймер и его состояние
-    systemctl stop "$UPDATE_GUARD_UNIT.timer" 2>/dev/null || true
-    systemctl reset-failed "$UPDATE_GUARD_UNIT.timer" "$UPDATE_GUARD_UNIT.service" 2>/dev/null || true
+    update_guard_timer_stop
+    systemctl reset-failed "$UPDATE_GUARD_UNIT.timer" "$UPDATE_GUARD_UNIT.service" \
+        "$UPDATE_GUARD_UNIT_AGAIN.timer" "$UPDATE_GUARD_UNIT_AGAIN.service" 2>/dev/null || true
     rm -f "$UPDATE_GUARD"
+}
+
+update_guard_held() {  # update_guard_held VERSION [nostart] — 0: сервер занят резервом, возврат отложен; 1 — свободен, решать как обычно
+    # Автоматический возврат занятого резервом сервера никто не решал: со
+    # снимком данных он снял бы гостевой экземпляр и зону (пользователи второго
+    # сервера остались бы без связи), без снимка — подменил бы код под
+    # работающим гостем; при своих пользователях у второго сервера возвращённая
+    # база считала бы их здешними. Человеку `awg-bot rollback` в этих случаях
+    # отказывает без --force и отдельной фразы — сторож за него не решает, а
+    # ждёт: перевзводится на следующее окно, пока резерв не освободится, и тогда
+    # решает как обычно (отметка жизни — фиксация, нет — откат). Ожидание правок
+    # журнала (wait) возврату не мешает: оно про обновление вперёд.
+    # Уведомления нет: доставить его мог бы только бот, который и молчит.
+    # Сторож не ответил (нет инструмента, упал) — свободен: версия, на которой
+    # не исполняется и он, гостя не обслуживает.
+    local ver="$1" how="${2:-}" n hint line
+    reserve_busy_guard "откат" ask
+    [[ "$RSV_BUSY_KIND" == "away" || "$RSV_BUSY_KIND" == "guest" ]] || return 1
+    n="$(guard_get DEFER)"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    n=$(( n + 1 ))
+    # счёт отложенных решений — в состоянии сторожа: переживает перезагрузку
+    ( umask 077
+      { grep -v '^DEFER=' "$UPDATE_GUARD" || true; printf 'DEFER=%s\n' "$n"; } > "$UPDATE_GUARD.tmp" ) \
+        && mv -f "$UPDATE_GUARD.tmp" "$UPDATE_GUARD" || rm -f "$UPDATE_GUARD.tmp"
+    if [[ -f "$PREV_DATA/meta" ]]; then
+        hint="вернуть прежнюю версию, не дожидаясь, — awg-bot rollback --force (скажет, что при этом сломается)"
+    else
+        hint="прежняя версия вернётся сама, когда резерв освободится"
+    fi
+    line="v$ver не вышла на связь за $(minutes_ru "$UPDATE_GUARD_MIN"), но сервер занят резервом: $RSV_BUSY_WHY. Откат отложен (раз подряд: $n)"
+    if [[ "$how" == "nostart" ]]; then
+        # таймер взвести нечем (поэтому решали на старте): состояние сторожа
+        # остаётся — проверит следующий старт службы
+        warn "$line — сторож проверит снова при следующем старте службы; $hint"
+        return 0
+    fi
+    if update_guard_arm; then
+        line="$line — сторож проверит снова через $(minutes_ru "$UPDATE_GUARD_MIN"); $hint"
+    else
+        line="$line, а таймер сторожа не взведён заново (systemd-run) — проверит следующий старт службы; $hint"
+        n=0                                # без таймера — всегда предупреждением
+    fi
+    # каждое пятое подряд — предупреждением: сервер давно на версии, которая молчит
+    if (( n % 5 == 0 )); then warn "$line"; else log "$line"; fi
+    return 0
 }
 
 core_back() {  # core_back 0|1 — поднять core, остановленный откатом до старта бота (если он в коде есть); не ждём
@@ -1081,7 +1164,7 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
     AWG_UPDATE_PREV="$INSTALL_DIR/.prev-code"
     mark="$(awk 'NR == 1 { print $1 }' "$UPDATE_OK" 2>/dev/null || true)"
     if [[ "$mark" == "$ver" ]]; then
-        systemctl stop "$UPDATE_GUARD_UNIT.timer" 2>/dev/null || true
+        update_guard_timer_stop
         local hold; hold="$(guard_get HOLD)"
         if [[ -n "$hold" && "$hold" != "0" ]]; then
             # шаг набора: прежнее ждёт фиксации или отката всего набора
@@ -1101,7 +1184,7 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
     case "$mode" in
         --alive) return 0 ;;
         --start)
-            systemctl is-active --quiet "$UPDATE_GUARD_UNIT.timer" && return 0
+            update_guard_timer_active && return 0
             [[ "$at" =~ ^[0-9]+$ ]] || at=0
             left=$(( at + UPDATE_GUARD_MIN * 60 - $(date +%s) ))
             # окно по стенным часам включает простой хоста: после загрузки новой
@@ -1110,9 +1193,11 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
             log "сторож обновления потерян (перезагрузка) — взвожу заново на $(( (left + 59) / 60 )) мин"
             update_guard_arm $(( (left + 59) / 60 )) && return 0
             warn "сторож обновления не взведён заново (systemd-run) — решаю сейчас"
+            update_guard_held "$ver" nostart && return 0
             update_guard_rollback "$ver" "$prev" nostart || true
             return 0 ;;
     esac
+    update_guard_held "$ver" && return 0
     update_guard_rollback "$ver" "$prev"
 }
 
@@ -1126,7 +1211,7 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
 UPDATE_HOLD_FILE="$DATA_DIR/update-hold"         # PREV= (версия), ENV= (окружение), AT=, RUN= (id хода/команды)
 UPDATE_HOLD_CODE="$INSTALL_DIR/.hold-code"
 
-hold_get() { [[ -f "${UPDATE_HOLD_FILE:-}" ]] && sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_HOLD_FILE" | head -n1 || true; }
+hold_get() { local v=""; [[ -f "${UPDATE_HOLD_FILE:-}" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_HOLD_FILE")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
 
 hold_id() {  # id шага набора из AWG_UPDATE_HOLD; не шаг набора — 0
     local id="${AWG_UPDATE_HOLD:-0}"
@@ -1224,7 +1309,17 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     fi
     [[ "${1:-}" == "--check" ]] && return 0
     update_lock -w 120 || { warn "замок установки занят — откат набора не выполнен"; return 1; }
-    systemctl stop "$UPDATE_GUARD_UNIT.timer" 2>/dev/null || true
+    # Сервер занят резервом — отказ до остановки сервиса, по той же причине, что
+    # у сторожа (update_guard_held): откат набора никто из людей на этом сервере
+    # не подтверждал фразой. Бот отказывает раньше и называет причину в итоге
+    # набора (fleet_server_act) — здесь второй рубеж на случай, если состояние
+    # пары сменилось, пока команда шла.
+    reserve_busy_guard "откат" ask
+    if [[ "$RSV_BUSY_KIND" == "away" || "$RSV_BUSY_KIND" == "guest" ]]; then
+        warn "откат набора не выполнен — сервер занят резервом: $RSV_BUSY_WHY. Ничего не менялось"
+        return 3
+    fi
+    update_guard_timer_stop
     systemctl stop "$SERVICE" 2>/dev/null || true
     core_stop
     if ! revert_source; then

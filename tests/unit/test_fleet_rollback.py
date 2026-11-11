@@ -145,6 +145,38 @@ def test_the_server_without_its_old_version_is_a_failed_revert_too(fleet):
     assert "__update_revert" not in [a[0] for a in fleet.spawned]
 
 
+@pytest.mark.parametrize("key,state,word", [
+    ("rsv_in", "serving", "здесь сейчас пользователи и бот «резерв» — откат сервера AWG после их возврата к нему"),
+    ("rsv_in", "taking", "здесь сейчас пользователи и бот"),
+    ("rsv_out", "away", "пользователи этого сервера сейчас у резерва «резерв» — откат сервера AWG после их возврата"),
+    ("rsv_out", "returning", "пользователи этого сервера сейчас у резерва"),
+])
+def test_a_server_busy_with_the_reserve_is_not_reverted_by_the_fleet(fleet, key, state, word):
+    """Откат набора на сервере, занятом резервом, снял бы гостевой экземпляр и
+    зону или вернул базу, по которой уехавшие — здешние: набор за человека не
+    решает — сервер остаётся на новой версии с причиной, установщик не зовётся."""
+    _three(fleet)
+    fleet.s.rsv_put(key, {"state": state})
+    out = fleet.ack(2, "failed", error="сеть")
+    assert out.server == "revert"
+    fleet.s.fleet_server_act(out)
+    run = fleet.run()
+    assert run["state"] == "rollback_failed" and run["revert_failed"] == ["main"]
+    assert word in run["reason_main"]
+    assert "__update_revert" not in [a[0] for a in fleet.spawned]
+    text = ft.fleet_live(fleet.s.fleet_run_plan())
+    assert f"сервер AWG остался на v3.5.0 — {word}" in text
+
+
+def test_a_free_reserve_does_not_hold_the_fleet_revert(fleet):
+    _three(fleet)
+    fleet.s.rsv_put("rsv_in", {"state": "idle"})
+    fleet.s.rsv_put("rsv_out", {"state": "home"})
+    out = fleet.ack(2, "failed", error="сеть")
+    fleet.s.fleet_server_act(out)
+    assert "__update_revert" in [a[0] for a in fleet.spawned]
+
+
 def test_the_server_guard_rolling_the_server_back_ends_the_run(fleet):
     """Обновлённый сервер не вышел на связь — сторож вернул прежний; шлюзам в
     обычном ходе команд ещё не было: набор rolled_back, уведомление без звука."""

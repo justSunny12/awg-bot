@@ -84,10 +84,31 @@ class FleetServerMixin:
             updates.commit()                              # `awg-bot __update_commit` — запускает служба хоста
             return FleetOut()
         if out.server == "revert":
+            held = self._fleet_reserve_held()
+            if held:
+                return self.fleet_server_revert_failed(held)
             if marks.revert_check() != 0:
                 return self.fleet_server_revert_failed("прежней версии сервера AWG нет — откатывать некуда")
             updates.revert()                              # `awg-bot __update_revert` — запускает служба хоста
         return FleetOut()
+
+    def _fleet_reserve_held(self) -> str:
+        """Сервер занят резервом — причина словами; пусто — свободен.
+
+        Откат набора вернул бы код, а со снимком данных и базу на момент
+        обновления: гостевой экземпляр и зона сняты, пользователи второго
+        сервера без связи; свои пользователи у второго сервера стали бы по
+        возвращённой базе здешними. Человеку `awg-bot rollback` в этих случаях
+        отказывает без `--force` и отдельной фразы — набор за него не решает:
+        сервер остаётся на новой версии (`revert_failed` с причиной), шлюзы
+        откатываются своим порядком. Установщик отказывает тем же правилом."""
+        if not hasattr(self, "reserve_hosting"):
+            return ""
+        if self.reserve_away():
+            return notes_.SERVER_HELD_AWAY.format(name=self.reserve_peer_name())
+        if self.reserve_hosting():
+            return notes_.SERVER_HELD_GUEST.format(name=self.reserve_peer_name())
+        return ""
 
     def fleet_server_failed(self, reason: str) -> FleetOut:
         """Ступень сервера не запустилась (сеть GitHub, sha256, место) — сервер
