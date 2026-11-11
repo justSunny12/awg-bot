@@ -3,7 +3,8 @@ compat.py — часть пакета reserve (см. __init__): возможно
 направлений.
 
 Возможности уходят в `hello`/`st`: по ним сторона понимает, что умеет вторая,
-без разбора номеров версий. Направление «мои пользователи → к резерву» готово, когда
+без разбора номеров версий. Туда же сторона кладёт свою линию совместимости
+(`floor`): матрица сверяет линии, которые стороны назвали сами. Направление «мои пользователи → к резерву» готово, когда
 резерв умеет прочитать мой пакет (старший общий формат `pkg*`), поднять зону,
 бот основы и голосование, его выпуск не младше моего и линия совместимости
 одна, поколение AWG одно, порты пользователей не пересекаются, у меня есть шлюз с
@@ -13,8 +14,12 @@ compat.py — часть пакета reserve (см. __init__): возможно
 """
 from __future__ import annotations
 
+import logging
+
 from awgbot.common import config
 from awgbot.common.compat import COMPAT_FLOOR, version_key
+
+log = logging.getLogger(__name__)
 
 # возможности основного бота в паре (контракт канала, не версия)
 # seal1 — ключ пакета при переезде кнопкой принимается только конвертом к разовому ключу
@@ -87,6 +92,41 @@ def below_pair_floor(version: str) -> bool:
     return have is None or have[:3] < version_key(PAIR_FLOOR)[:3]
 
 
+# линия совместимости стороны, которая её не назвала: поле `floor` не шлют только выпуски до его
+# появления, а все они — от минимума пары (PAIR_FLOOR, 4.2.0) до последнего без поля — стоят на
+# линии 4.0.0. Своя линия сюда не годится: она сдвинется, а молчащая сторона останется на прежней
+LEGACY_FLOOR = "4.0.0"
+
+_BAD_FLOOR: dict = {}
+
+
+def _line(raw) -> tuple | None:
+    key = version_key(str(raw or "").strip().lstrip("v"))
+    return tuple(key[:3]) if key else None                # линии сравниваются по X.Y.Z, как выпуски
+
+
+def peer_floor(raw) -> str:
+    """Линия совместимости второго сервера из его `floor` (`hello`, `pair_eph`, `st`):
+    поля нет — LEGACY_FLOOR; значение не по форме версии — как отсутствующее, со
+    строкой в журнал (раз на значение: `st` приходит с каждой сменой)."""
+    if raw is None or raw == "":
+        return LEGACY_FLOOR
+    key = _line(raw) if isinstance(raw, str) else None
+    if key is None:
+        if _BAD_FLOOR.get("last") != repr(raw):
+            _BAD_FLOOR["last"] = repr(raw)
+            log.warning("резерв: линия совместимости второго сервера не читается (%.40r) — считаю v%s",
+                        raw, LEGACY_FLOOR)
+        return LEGACY_FLOOR
+    return ".".join(str(x) for x in key)
+
+
+def side_line(s: dict) -> tuple | None:
+    """Линия совместимости стороны для сравнения. Сторона без неё — запись прежнего
+    вида — на LEGACY_FLOOR, как и сторона, не приславшая поле."""
+    return _line((s or {}).get("floor") or LEGACY_FLOOR)
+
+
 _NEEDED_TO_HOST: tuple[str, ...] = ("zone1", "guest1", "quo1")   # quo1 — переезд решает кворум: без него направления не готовы
 
 
@@ -97,10 +137,12 @@ def pkg_format(mine: list[str], theirs: list[str]) -> str:
 
 
 def side(name: str, version: str, caps: list[str], gen: int, ports: list[int], ready: bool,
-         has_gateway: bool, floor: str = COMPAT_FLOOR, zone: str = "") -> dict:
-    """Описание стороны для матрицы — одно и то же для своей и чужой. `zone` —
-    почему сторона не может принять пользователей (нет порта вебхука, dnsmasq…);
-    пусто — может."""
+         has_gateway: bool, *, floor: str, zone: str = "") -> dict:
+    """Описание стороны для матрицы — одно и то же для своей и чужой. `floor` —
+    линия совместимости ЭТОЙ стороны, умолчания нет: своя — COMPAT_FLOOR, второго
+    сервера — `peer_floor(его поле)`; подставленная в чужую сторону своя линия
+    делала проверку линии всегда «равны». `zone` — почему сторона не может
+    принять пользователей (нет порта вебхука, dnsmasq…); пусто — может."""
     return {"name": name, "version": str(version or ""), "caps": list(caps or []), "gen": int(gen or 0),
             "ports": [int(p) for p in (ports or [])], "ready": bool(ready), "gw": bool(has_gateway),
             "floor": str(floor or ""), "zone": str(zone or "")[:120]}
@@ -140,7 +182,8 @@ def my_side(ready: bool, has_gateway: bool, ports: list[int]) -> dict:
     except Exception:                                     # noqa: BLE001 — план недоступен
         zone = ""
     return {**side(name=str(config.SERVER_NAME or ""), version=str(config.INSTALLED_VERSION).lstrip("v"),
-                   caps=caps(), gen=gen, ports=ports, ready=ready, has_gateway=has_gateway, zone=zone), "me": True}
+                   caps=caps(), gen=gen, ports=ports, ready=ready, has_gateway=has_gateway,
+                   floor=COMPAT_FLOOR, zone=zone), "me": True}
 
 
 def _not_ready(s: dict) -> str:
@@ -175,7 +218,7 @@ def direction_ready(src: dict, dst: dict, *, pkg_fresh: bool = True) -> tuple[bo
     if vd[:3] < vs[:3]:
         return False, (f"у «{dst.get('name') or 'резерв'}» v{dst.get('version')}, здесь v{src.get('version')} — "
                        "нужен резерв не младше")
-    if src.get("floor") != dst.get("floor"):
+    if side_line(src) != side_line(dst):
         return False, "у серверов разные линии совместимости"
     if src.get("gen") and dst.get("gen") and src["gen"] != dst["gen"]:
         return False, "у серверов разные поколения AmneziaWG"

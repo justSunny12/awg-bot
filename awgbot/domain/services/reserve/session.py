@@ -30,7 +30,7 @@ PAIR_CONFIRM_S = 10 * 60          # пара без первой сессии н
 
 def _compat_reason(why: str) -> bool:
     """Причина про версию или возможности, а не про готовность, шлюз или пакет."""
-    return any(w in why for w in ("верси", "выпуск", "младше", "обнов", "не умеет", "возможност"))
+    return any(w in why for w in ("верси", "выпуск", "младше", "обнов", "не умеет", "возможност", "линии совместимости"))
 
 
 class ReserveSessionMixin:
@@ -109,7 +109,8 @@ class ReserveSessionMixin:
         pkg_in = self.rsv_get("rsv_pkg_in")
         me = self._my_hello_fields()
         return {"ready": settings.get_bool("reserve.ready", False), "name": me["name"], "version": me["version"],
-                "caps": me["caps"], "gen": me["gen"], "ports": me["ports"], "self": self._own_host_or_empty(),
+                "caps": me["caps"], "gen": me["gen"], "ports": me["ports"], "floor": me["floor"],
+                "self": self._own_host_or_empty(),
                 "out": self.reserve_out(), "in": self.reserve_in(), "gw": self.reserve_has_gateway(),
                 "healthy": bool(self.reserve_away() and self._healthy_safe()), "can_return": bool(self._can_return_safe()),
                 "pkg": {"gen": int(pkg_in.get("gen") or 0), "fp": str(pkg_in.get("fp") or "")},
@@ -243,7 +244,7 @@ class ReserveSessionMixin:
                                ports=[int(p) for p in body.get("ports") or [] if isinstance(p, int)],
                                ready=bool(body.get("ready")),
                                has_gateway=bool(body.get("gw")) if "gw" in body else bool(prev.get("gw")),
-                               zone=str(body.get("zone") or ""))
+                               floor=compat.peer_floor(body.get("floor")), zone=str(body.get("zone") or ""))
             peer.update(out=str(body.get("out") or ""), inn=str(body.get("in") or ""), self_host=str(body.get("self") or ""),
                         pkg=dict(body.get("pkg") or {}),
                         admin_opened=bool(body.get("admin_opened")), at=timeutil.now_iso(), at_ts=time.time(),

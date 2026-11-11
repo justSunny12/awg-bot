@@ -112,7 +112,7 @@ def test_my_side_carries_the_own_flag(monkeypatch):
     me = compat.my_side(ready=True, has_gateway=True, ports=[51820])
     assert me.get("me") is True
     assert not compat.side(name="Beta", version="4.0.0", caps=[], gen=0, ports=[], ready=True,
-                           has_gateway=False).get("me"), "чужая сторона помечена своей"
+                           has_gateway=False, floor="4.0.0").get("me"), "чужая сторона помечена своей"
 
 
 # ── «новый принимает старого» и мелочи версий ───────────────────────────────
@@ -168,7 +168,85 @@ def test_the_package_format_is_the_newest_common_one_or_empty():
 
 def test_side_normalises_what_came_over_the_channel():
     """`side` из полей `hello`/`st`: None и строки не роняют матрицу."""
-    s = compat.side(name="Beta", version=None, caps=None, gen=None, ports=None, ready=1, has_gateway=0)
+    s = compat.side(name="Beta", version=None, caps=None, gen=None, ports=None, ready=1, has_gateway=0,
+                    floor="5.0.0")
     assert s == {"name": "Beta", "version": "", "caps": [], "gen": 0, "ports": [], "ready": True, "gw": False,
-                 "floor": compat.COMPAT_FLOOR, "zone": ""}
+                 "floor": "5.0.0", "zone": ""}
     assert compat.direction_ready(s, _side())[0] is False, "сторона без версии оказалась готовой"
+
+
+# ── линия совместимости стороны ─────────────────────────────────────────────
+
+def test_a_side_is_not_built_without_its_line():
+    """Умолчания нет: подставленная в чужую сторону своя линия делала проверку
+    линии всегда «равны»."""
+    with pytest.raises(TypeError):
+        compat.side(name="Beta", version="4.2.0", caps=[], gen=0, ports=[], ready=True, has_gateway=True)
+
+
+def test_the_line_of_a_side_that_did_not_name_it_is_the_line_of_the_pair_minimum():
+    """Поле не шлют только выпуски до его появления — от минимума пары до
+    последнего без поля, и все они на одной линии. Своя линия сюда не годится:
+    она сдвинется, а молчащая сторона останется на прежней."""
+    assert compat.LEGACY_FLOOR == "4.0.0"
+    assert compat.side_line({"floor": compat.LEGACY_FLOOR}) <= compat.side_line({"floor": compat.PAIR_FLOOR}), \
+        "линия молчащей стороны старше минимума пары — такого выпуска в паре быть не может"
+    for absent in (None, ""):
+        assert compat.peer_floor(absent) == "4.0.0"
+
+
+@pytest.mark.parametrize("raw, want", [("5.0.0", "5.0.0"), ("v5.0.0", "5.0.0"), (" 5.1.0 ", "5.1.0"),
+                                       ("5.0.0.2", "5.0.0")])
+def test_a_named_line_is_kept_as_x_y_z(raw, want, caplog):
+    with caplog.at_level("WARNING"):
+        assert compat.peer_floor(raw) == want
+    assert not caplog.records, "верное значение — без строки в журнале"
+
+
+@pytest.mark.parametrize("raw", ["мусор", "5.x.0", 5, 5.5, ["5.0.0"], {"v": 1}, True],
+                         ids=["word", "letter", "int", "float", "list", "dict", "bool"])
+def test_a_line_that_is_not_a_version_counts_as_absent_and_is_logged_once(raw, caplog, monkeypatch):
+    monkeypatch.setattr(compat, "_BAD_FLOOR", {})
+    with caplog.at_level("WARNING"):
+        assert compat.peer_floor(raw) == compat.LEGACY_FLOOR
+        assert compat.peer_floor(raw) == compat.LEGACY_FLOOR
+    said = [r for r in caplog.records if "линия совместимости" in r.getMessage()]
+    assert len(said) == 1, "то же значение приходит с каждым st — строка одна"
+
+
+def test_a_stored_side_without_a_line_is_on_the_legacy_line():
+    """Запись прежнего вида (или обрезанная) — как сторона, не приславшая поле."""
+    bare = {k: v for k, v in _side(name="Beta", ports=[443]).items() if k != "floor"}
+    assert compat.direction_ready(_side(floor=compat.LEGACY_FLOOR), bare) == (True, "")
+    assert compat.direction_ready(bare, _side(floor="5.0.0"))[1] == "у серверов разные линии совместимости"
+
+
+def test_lines_are_compared_as_versions_not_as_strings():
+    a, b = _side(floor="4.0.0"), _side(name="Beta", ports=[443], floor="v4.0.0.1")
+    assert compat.direction_ready(a, b) == (True, ""), "та же линия, записанная иначе, разошлась"
+
+
+@pytest.mark.parametrize("new_is_me", [True, False], ids=["the-new-server-counts", "the-old-server-counts"])
+def test_one_server_on_a_new_line_closes_both_directions_from_either_point_of_view(new_is_me):
+    """Один сервер перешёл на новую линию, второй остался: резерва нет в обе
+    стороны, кто бы ни считал. Версии равны, чтобы причину назвала именно линия
+    (правило «не младше» стоит раньше)."""
+    new = _side(name="Alpha", version="5.0.0", floor="5.0.0")
+    old = _side(name="Beta", version="5.0.0", ports=[443], floor="4.0.0")
+    if new_is_me:
+        new = {**new, "me": True}
+    else:
+        old = {**old, "me": True}
+    assert compat.direction_ready(new, old) == (False, "у серверов разные линии совместимости")
+    assert compat.direction_ready(old, new) == (False, "у серверов разные линии совместимости")
+
+
+def test_a_new_line_next_to_4_2_0_leaves_no_direction_whatever_the_first_reason():
+    """Живой случай: выпуск новой линии и 4.2.0. Одно направление закрывает
+    «не младше», второе — только линия: без неё пользователи 4.2.0 «переезжали»
+    бы на сервер, чьи данные их серверу не вернуть."""
+    new = {**_side(name="Alpha", version="5.0.0", floor="5.0.0"), "me": True}
+    old = _side(name="Beta", version="4.2.0", ports=[443], floor=compat.peer_floor(None))
+    out, inn = compat.direction_ready(new, old), compat.direction_ready(old, new)
+    assert out[0] is False and "не младше" in out[1], out
+    assert inn == (False, "у серверов разные линии совместимости")

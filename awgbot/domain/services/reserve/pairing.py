@@ -97,7 +97,8 @@ class ReservePairingMixin:
         """Что о себе говорит сторона в `hello`/`pair_eph`/`st`."""
         return {"name": str(config.SERVER_NAME or ""), "version": str(config.INSTALLED_VERSION).lstrip("v"),
                 "caps": compat.caps(), "gen": self._awg_generation(), "ports": self._client_ports(),
-                "bot": getattr(self, "bot_username", "") or "", "gw": self.reserve_has_gateway()}
+                "bot": getattr(self, "bot_username", "") or "", "gw": self.reserve_has_gateway(),
+                "floor": compat.COMPAT_FLOOR}
 
     def _client_ports(self) -> list[int]:
         ports = [int(config.SERVER_PORT or 0)]
@@ -211,7 +212,8 @@ class ReservePairingMixin:
             live.update(code=code, kp=joinsas.pair_key(st["id"], k, tag=joinsas.PAIR_KEY_TAG),
                         peer=compat.side(name=str(msg.get("name") or ""), version=str(msg.get("version") or ""),
                                          caps=list(msg.get("caps") or []), gen=int(msg.get("gen") or 0),
-                                         ports=list(msg.get("ports") or []), ready=True, has_gateway=bool(msg.get("gw"))))
+                                         ports=list(msg.get("ports") or []), ready=True, has_gateway=bool(msg.get("gw")),
+                                         floor=compat.peer_floor(msg.get("floor"))))
             _live_set(live)
             st.update(state="connected", peer_name=live["peer"]["name"], peer_bot=str(msg.get("bot") or ""))
             self.rsv_put("rsv_invite", st)
@@ -308,7 +310,8 @@ class ReservePairingMixin:
             sid = secrets.token_hex(4)
             peer = compat.side(name=str(msg.get("name") or ""), version=str(msg.get("version") or ""),
                                caps=list(msg.get("caps") or []), gen=int(msg.get("gen") or 0),
-                               ports=list(msg.get("ports") or []), ready=True, has_gateway=bool(msg.get("gw")))
+                               ports=list(msg.get("ports") or []), ready=True, has_gateway=bool(msg.get("gw")),
+                               floor=compat.peer_floor(msg.get("floor")))
             _live_set({"id": st["id"], "sid": sid, "eph": hashlib.sha256(a_eph).hexdigest(),
                        "kp": joinsas.pair_key(st["id"], k, tag=joinsas.PAIR_KEY_TAG),
                        "code": joinsas.code(st["id"], None, a_eph, i_pub, k, tag=joinsas.PAIR_SAS_TAG),

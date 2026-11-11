@@ -738,6 +738,7 @@ class _Legacy:
         (self.state / "route-learned.json").write_text('{"at": 1, "sets": {}}', encoding="utf-8")
         prog = "\n".join(["set -euo pipefail", core_globals(tmp),
                           'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }',
+                          _func(script, "uplink_txn_to_legacy"),
                           _func(script, "core_state_to_legacy"), "core_state_to_legacy", 'echo "rc=$?"'])
         self.r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                                 env={"PATH": f"{self.bin}:/usr/bin:/bin", "CALLS": str(self.calls)})
@@ -768,7 +769,8 @@ def test_set_addresses_become_rules_and_only_then_the_table_goes(tmp_path, scrip
     assert max(ins) < log.index(f"nft delete table {TABLE}"), f"таблица снята раньше правил: {log}"
     assert sorted(h.rules()) == ["10.8.1.5", "10.8.1.7"] and not h.table()
     assert not (h.state / "desired").exists(), "принятое состояние core осталось"
-    assert (h.state / "other").read_text(encoding="utf-8") == "keep", "снято больше принятого состояния"
+    # каталог состояния уходит целиком, как при uninstall, — и только он
+    assert not h.state.exists() and h.state.parent.is_dir(), "каталог состояния core остался или снято больше него"
 
 
 def test_an_address_whose_rule_already_stands_is_not_inserted_twice(tmp_path, script):
@@ -846,7 +848,8 @@ def test_the_transit_table_goes_down_after_the_blocks_moved_to_rules(tmp_path, s
         f"порядок блокировок сломан или транзит снят раньше них: {log}"
     assert sorted(h.rules()) == ["10.8.1.5"] and not h.table()
     assert not (h.state / "route-learned.json").exists(), "снимок наученных адресов core пережил откат"
-    assert (h.state / "other").read_text(encoding="utf-8") == "keep", "снято больше принятого состояния"
+    # каталог состояния уходит целиком, как при uninstall, — и только он
+    assert not h.state.exists() and h.state.parent.is_dir(), "каталог состояния core остался или снято больше него"
 
 
 def test_the_transit_table_goes_down_even_without_the_drop_table(tmp_path, script):
@@ -928,6 +931,7 @@ class _DnsLegacy:
         (self.state / "desired").mkdir(parents=True)
         prog = "\n".join(["set -euo pipefail", core_globals(tmp),
                           'log() { echo "LOG $*"; }; warn() { echo "WARN $*" >&2; }',
+                          _func(script, "uplink_txn_to_legacy"),
                           _func(script, "core_state_to_legacy"), "core_state_to_legacy", 'echo "rc=$?"'])
         self.r = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30,
                                 env={"PATH": f"{self.bin}:/usr/bin:/bin", "CALLS": str(self.calls)})

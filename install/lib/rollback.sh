@@ -14,7 +14,13 @@
 #   db/     файлы базы из $DATA_DIR (*.db и *.db-*)
 #   etc/    $ETC_DIR целиком (conf, env, awg.state)
 #   units/  юниты, которые новая версия перепишет (prev_data_units)
+#   awg/    каталог конфигов AWG целиком (prev_data_awg_dir: интерфейсы с
+#           пользователями, линки шлюзов и пары, на шлюзе — аплинк и линк)
+#   gw/     сервер: выданные стороны линков шлюзов ($GW_SIDES_DIR/gw-*.conf*)
 #   meta    PREV= (прежняя версия), VERSION= (новая), AT= (секунды эпохи),
+#           AWGDIR= (каталог конфигов AWG), GWSIDES=1 (стороны шлюзов сняты),
+#           по строке «UNIT=<юнит> <включён> <активен>» на каждый включённый
+#           или активный юнит интерфейса,
 #           по строке «SHA=<sha256> <путь внутри снимка>» на каждый файл;
 #           после фиксации — ENV= (прежнее окружение) и DONE= (когда)
 #   code/   прежний код — после фиксации обновления (до неё он в .prev-code
@@ -23,6 +29,19 @@
 # Места не хватает или копирование отказало — отказ (die): ловушка второй
 # половины возвращает прежние код и окружение и поднимает сервис; на хосте к
 # этому моменту ничего, кроме кода и ссылки venv, не менялось.
+#
+# Возврат (prev_data_restore; его зовут `rollback`, сторож обновления, откат
+# набора и ловушка второй половины) приводит хост в согласованное состояние, а
+# не только кладёт файлы: сначала всё прежнее ложится рядом (отказ копирования
+# ничего не трогает), затем юниты интерфейсов, которых на момент снимка не было,
+# останавливаются и снимаются с автозагрузки, файлы заменяются (лишние конфиги
+# AWG и стороны шлюзов — прочь), бывшие включёнными и активными юниты
+# включаются и запускаются, интерфейсы с изменившимся конфигом приводятся к нему
+# (syncconf или перезапуск юнита), в возвращённые настройки сервера пишется
+# фактический порт sshd, из возвращённой базы вычищаются отметки пары серверов.
+# Подробности и доводы — в соседней части prevhost.sh. Перевод остального
+# состояния к виду версии без службы хоста (таблицы, журнал транзакции аплинка
+# шлюза, каталог состояния службы хоста) — core_state_to_legacy в update.sh.
 #
 # Снимок с meta и без code/ — «ждёт фиксации»: его данные возвращают сторож
 # обновления и откат набора. С code/ — «зафиксирован»: хранится
@@ -85,28 +104,50 @@ prev_data_copy() {  # prev_data_copy PREV NEW — сам снимок; 1 — н�
         for u in $(prev_data_units); do
             if [[ -f "$u" ]]; then cp -a "$u" "$PREV_DATA/units/" || exit 1; fi
         done
-        sums="$(cd "$PREV_DATA" && find db etc units -type f | LC_ALL=C sort | while IFS= read -r f; do
+        # конфиги AWG и стороны шлюзов: без них возвращённая база разойдётся с хостом (prevhost.sh)
+        awg="$(prev_data_awg_dir)" || exit 1
+        mkdir -p "$PREV_DATA/awg" "$PREV_DATA/gw" || exit 1
+        if [[ -d "$awg" ]]; then cp -a "$awg"/. "$PREV_DATA/awg"/ || exit 1; fi
+        sides=0
+        if ! is_gateway_role; then
+            sides=1
+            for f in "$GW_SIDES_DIR"/gw-*.conf*; do
+                if [[ -f "$f" ]]; then cp -a "$f" "$PREV_DATA/gw/" || exit 1; fi
+            done
+        fi
+        ifaces="$(iface_unit_candidates "$awg" | iface_units_state)" || exit 1
+        sums="$(cd "$PREV_DATA" && find db etc units awg gw -type f | LC_ALL=C sort | while IFS= read -r f; do
                     s="$(sha256sum "$f" | awk '{print $1}')"
                     [[ "$s" =~ ^[0-9a-f]{64}$ ]] || exit 1
                     printf 'SHA=%s %s\n' "$s" "$f"
                 done)" || exit 1
         # meta — последней и переименованием: снимок без неё снимком не считается
-        { printf 'PREV=%s\nVERSION=%s\nAT=%s\n' "$1" "$2" "$(prev_data_now)"
+        { printf 'PREV=%s\nVERSION=%s\nAT=%s\nAWGDIR=%s\n' "$1" "$2" "$(prev_data_now)" "$awg"
+          if [[ "$sides" -eq 1 ]]; then printf 'GWSIDES=1\n'; fi
+          if [[ -n "$ifaces" ]]; then printf '%s\n' "$ifaces"; fi
           if [[ -n "$sums" ]]; then printf '%s\n' "$sums"; fi; } > "$PREV_DATA/meta.part" || exit 1
         mv "$PREV_DATA/meta.part" "$PREV_DATA/meta" || exit 1
     )
 }
 
 prev_data_take() {  # снимок перед переходом через версию совместимости; отказ — die (ловушка вернёт прежнюю версию)
-    local prev new need avail
+    local prev new need avail awg f
     prev="$(tree_version "$AWG_UPDATE_PREV")"; new="$(tree_version "$INSTALL_DIR")"
     warn "v$new несовместима назад с v$prev: сохраняю снимок данных в $PREV_DATA — откат только командой awg-bot rollback, изменения после обновления при откате теряются"
     command -v sha256sum >/dev/null 2>&1 \
         || die "снимок данных не снять: нет sha256sum — обновление отменено, возвращаю прежнюю версию"
+    awg="$(prev_data_awg_dir)" \
+        || die "снимок данных не снять: awg.conf_dir в $CONF_DIR/app.yaml не по форме — обновление отменено, возвращаю прежнюю версию"
     rm -rf "$PREV_DATA"
     # Место — до копирования: база бывает в сотни мегабайт, а раздел с кодом мал.
     # Первая половина (прежним скриптом) этого не проверяла — проверка здесь.
     need="$( { du -sk "$ETC_DIR" 2>/dev/null || true
+               du -sk "$awg" 2>/dev/null || true
+               if ! is_gateway_role; then
+                   for f in "$GW_SIDES_DIR"/gw-*.conf*; do
+                       if [[ -f "$f" ]]; then du -sk "$f" 2>/dev/null || true; fi
+                   done
+               fi
                prev_data_db_files | while IFS= read -r f; do du -sk "$f" 2>/dev/null || true; done
              } | awk '{ s += $1 } END { print s + 0 }')"
     avail="$(df -Pk "$INSTALL_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')" || avail=""
@@ -151,21 +192,41 @@ prev_data_verify() {  # 0 — файлы снимка на месте и сош�
         got="$(sha256sum "$PREV_DATA/$f" 2>/dev/null | awk '{print $1}')" || got=""
         if [[ -z "$got" || "$got" != "$sum" ]]; then PD_BAD="$f"; return 1; fi
     done < "$PREV_DATA/meta"
+    # Возврат убирает из каталога конфигов AWG всё, чего нет в снимке: снимок,
+    # назвавший каталог и потерявший свою копию, оставил бы хост без конфигов
+    if [[ -n "$(prev_data_get AWGDIR)" && ! -d "$PREV_DATA/awg" ]]; then PD_BAD="awg"; return 1; fi
+    if [[ "$(prev_data_get GWSIDES)" == "1" && ! -d "$PREV_DATA/gw" ]]; then PD_BAD="gw"; return 1; fi
     return 0
 }
 
-prev_data_restore() {  # данные и юниты из снимка — на место (службы стоят); 1 — легло не всё
-    local f u name rc=0 stage_db stage_etc
+prev_data_restore() {  # данные, конфиги AWG и юниты из снимка — на место, хост — к ним (службы стоят); 1 — легло не всё
+    local f u name rc=0 stage_db stage_etc awg sides stage_awg="" stage_gw="" changed=""
+    awg="$(prev_data_get AWGDIR)"; sides="$(prev_data_get GWSIDES)"
+    # Каталог назван в meta, а sha256 её не покрывает: не по форме — конфиги AWG не трогаем вовсе
+    if [[ -n "$awg" ]] && ! prev_data_dir_ok "$awg"; then
+        warn "каталог конфигов AWG в снимке данных не по форме ($awg) — конфиги AWG не возвращены"
+        awg=""; rc=1
+    fi
     # Сначала всё прежнее ложится РЯДОМ, и только потом нынешнее уходит: отказ копирования
     # (кончилось место) не должен оставить хост без базы и настроек — ни прежних, ни нынешних.
     mkdir -p "$DATA_DIR" "$ETC_DIR"
     stage_db="$DATA_DIR/.prev-data-in.$$"; stage_etc="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in.$$"
-    rm -rf "$stage_db" "$stage_etc"
+    if [[ -n "$awg" ]]; then stage_awg="$(dirname "$awg")/.$(basename "$awg").prev-data-in.$$"; fi
+    if [[ "$sides" == "1" ]]; then stage_gw="$GW_SIDES_DIR/.gw-prev-data-in.$$"; fi
+    rm -rf "$stage_db" "$stage_etc" ${stage_awg:+"$stage_awg"} ${stage_gw:+"$stage_gw"}
     if ! { mkdir -m 700 "$stage_db" && mkdir -m 700 "$stage_etc" \
            && { [[ ! -d "$PREV_DATA/db" ]] || cp -a "$PREV_DATA/db"/. "$stage_db"/; } \
-           && cp -a "$PREV_DATA/etc"/. "$stage_etc"/; }; then
-        rm -rf "$stage_db" "$stage_etc"
+           && cp -a "$PREV_DATA/etc"/. "$stage_etc"/ \
+           && { [[ -z "$stage_awg" ]] || { mkdir -p "$awg" && mkdir -m 700 "$stage_awg" && cp -a "$PREV_DATA/awg"/. "$stage_awg"/; }; } \
+           && { [[ -z "$stage_gw" ]] || { mkdir -p "$GW_SIDES_DIR" && mkdir -m 700 "$stage_gw" && cp -a "$PREV_DATA/gw"/. "$stage_gw"/; }; }; }; then
+        rm -rf "$stage_db" "$stage_etc" ${stage_awg:+"$stage_awg"} ${stage_gw:+"$stage_gw"}
         return 1                                   # нынешнее не тронуто
+    fi
+    # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
+    # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё
+    if [[ -n "$stage_awg" ]]; then
+        changed="$(iface_conf_changed "$awg" "$stage_awg")" || changed=""
+        iface_units_drop_extra "$awg" "$stage_awg"
     fi
     # база: нынешние файлы прочь (хвост -wal новой версии поверх прежней базы её испортил бы)
     prev_data_db_files | while IFS= read -r f; do rm -f "$f"; done || true
@@ -179,6 +240,24 @@ prev_data_restore() {  # данные и юниты из снимка — на �
         if [[ -e "$f" ]]; then mv -f "$f" "$ETC_DIR/" || rc=1; fi
     done
     rmdir "$stage_etc" 2>/dev/null || true
+    # конфиги AWG — целиком: интерфейс, заведённый после обновления, возвращённой базе незнаком
+    if [[ -n "$stage_awg" ]]; then
+        find "$awg" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+        for f in "$stage_awg"/* "$stage_awg"/.[!.]*; do
+            if [[ -e "$f" || -L "$f" ]]; then mv -f "$f" "$awg/" || rc=1; fi
+        done
+        rmdir "$stage_awg" 2>/dev/null || true
+    fi
+    # выданные стороны шлюзов: ключи линка в них — пара к конфигам линков из снимка
+    if [[ -n "$stage_gw" ]]; then
+        for f in "$GW_SIDES_DIR"/gw-*.conf*; do
+            if [[ -f "$f" || -L "$f" ]]; then rm -f "$f"; fi
+        done
+        for f in "$stage_gw"/gw-*.conf*; do
+            if [[ -e "$f" ]]; then mv -f "$f" "$GW_SIDES_DIR/" || rc=1; fi
+        done
+        rm -rf "$stage_gw"
+    fi
     for u in $(prev_data_units); do
         name="$(basename "$u")"
         if [[ -f "$PREV_DATA/units/$name" ]]; then
@@ -191,6 +270,10 @@ prev_data_restore() {  # данные и юниты из снимка — на �
         fi
     done
     systemctl daemon-reload 2>/dev/null || true
+    # хост — к возвращённому: юниты интерфейсов и ядро, порт sshd в настройках, отметки пары в базе
+    if [[ -n "$awg" ]]; then iface_units_settle "$awg" "$changed"; fi
+    prev_data_sshd_port
+    prev_data_pair_strip
     return "$rc"
 }
 

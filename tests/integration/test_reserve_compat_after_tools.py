@@ -25,8 +25,8 @@ from tests.unit._fleet_common import rel
 fleet = _fc.fleet
 pytestmark = pytest.mark.integration
 
-BOTH = ("Пара с сервером «Beta» останется, но резерв работать не будет: у серверов будут разные линии "
-        "совместимости (здесь v5.0.0, там v4.0.0). Заработает, когда «Beta» обновится до v5.0.0")
+BOTH = ("Пара с сервером «Beta» останется, но резерв работать не будет: выпуски серверов окажутся "
+        "несовместимы (здесь v5.0.0, там v4.2.0). Заработает, когда «Beta» обновится до v5.0.0")
 
 
 @pytest.fixture()
@@ -55,7 +55,7 @@ def test_the_tool_says_the_same_words_in_one_line(paired, capsys):
 def test_the_tool_is_silent_when_the_action_changes_nothing(paired, capsys):
     from tools import rsvafter
     assert _tool(rsvafter, capsys, "4.2.0.1", "4.0.0") == (0, "", "")
-    paired.rsv_put("rsv_peer_state", {"version": "5.0.0", "name": "Beta"})
+    paired.rsv_put("rsv_peer_state", {"version": "5.0.0", "name": "Beta", "floor": "5.0.0"})
     assert _tool(rsvafter, capsys, "5.0.0", "5.0.0") == (0, "", ""), "догоняю второй сервер — предупреждать не о чем"
 
 
@@ -150,10 +150,10 @@ def _dialog(fleet, target_release) -> str:
     return ft.fleet_confirm(fleet.s.fleet_plan(target))
 
 
-def _pair(fleet, name: str = "Beta", version: str = "4.2.0") -> None:
+def _pair(fleet, name: str = "Beta", version: str = "4.2.0", floor: str = "4.0.0") -> None:
     rc.pair_row(fleet.s)
     fleet.s.db.reserve_peer_update(name=name)
-    fleet.s.rsv_put("rsv_peer_state", {"version": version, "name": name})
+    fleet.s.rsv_put("rsv_peer_state", {"version": version, "name": name, "floor": floor})
 
 
 def test_the_dialog_warns_when_the_target_takes_the_server_to_another_line(fleet):
@@ -182,6 +182,6 @@ def test_the_dialog_escapes_the_name_of_the_other_server(fleet):
 @pytest.mark.parametrize("pair", [None, "5.0.0"], ids=["no-pair", "the-other-server-is-already-there"])
 def test_the_dialog_stays_as_it_was_when_nothing_breaks(fleet, pair):
     if pair:
-        _pair(fleet, version=pair)
+        _pair(fleet, version=pair, floor=pair)
     text = _dialog(fleet, _with_floor(rel("v5.0.0", both=True), "5.0.0"))
     assert "⚠️" not in text and "Пара" not in text, text

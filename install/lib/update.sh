@@ -2,7 +2,8 @@
 # половина `__post_update`), сторож обновления (`__update_guard`), удержание,
 # фиксация и откат набора обновлений (`__update_commit`, `__update_revert`).
 # Снимок данных при переходе через версию совместимости, `rollback` и архив
-# выпуска для набора шлюза — в соседней части rollback.sh.
+# выпуска для набора шлюза — в соседней части rollback.sh; приведение хоста к
+# возвращённым данным — в prevhost.sh.
 # Из бота эти глаголы запускает core (группа update, awgbot/core/update/):
 # `update` — после проверки подписи, временным юнитом awg-bot-selfupdate-*;
 # `__update_guard --alive` и `__update_commit` — юнитом awg-bot-update-commit-*,
@@ -26,7 +27,9 @@
 # DoT из inet awg_bot_dns — правилами iptables, таблица VPN-транзита
 # inet awg_bot_route снимается (прежняя версия ставит свою маркировку при
 # сверке, наученные адреса набираются заново); таблицы — только после того, как
-# правила встали; принятое состояние core (desired/, route-learned.json) — прочь.
+# правила встали; каталог состояния core — прочь целиком (как при uninstall);
+# на шлюзе журнал транзакции аплинка переписывается в вид прежней версии
+# (uplink_txn_to_legacy), временные копии конфигов обвязки убираются.
 #
 # Пока идёт проверка входа файервола прежнего выпуска (его таймер отката
 # awg-bot-fw-rollback.timer), update отказывает до остановки сервиса: сначала
@@ -453,7 +456,85 @@ core_state_to_legacy() {  # откат на версию без core: её со�
         fi
         nft delete table $CORE_DNS_TABLE 2>/dev/null || true
     fi
-    rm -rf "$CORE_STATE_DIR/desired" "$CORE_STATE_DIR/route-learned.json"
+    # Каталог состояния — целиком, как при uninstall: прежняя версия его не знает, а к
+    # следующему обновлению всё в нём (принятое состояние, наученные адреса, задания) устареет
+    rm -rf "$CORE_STATE_DIR"
+    # Шлюз: журнал транзакции аплинка — в вид прежней версии; временные копии конфигов
+    # обвязки (в них ключи) убирала служба хоста при старте — больше некому
+    uplink_txn_to_legacy
+    rm -f "$GW_ETC_DIR"/.conf-in.* 2>/dev/null || true
+}
+
+uplink_txn_to_legacy() {  # журнал транзакции аплинка шлюза — в вид версии без службы хоста; не разобран — прочь
+    # Новая версия пишет в поле unit журнала прежние значения двух строк юнита
+    # обвязки (словарь; строки не было — null), прежняя ждёт там текст юнита и
+    # возвращает его целиком: на словаре она падала бы каждый такт. Поэтому в
+    # журнал кладётся текст юнита, каким он был бы до транзакции: нынешний текст
+    # с прежними значениями этих строк (строки не было — её нет). Прежняя версия
+    # на старте сама доведёт откат транзакции. Сломанный журнал хуже
+    # отсутствующего: не разобран — убирается.
+    local txn="$GW_ETC_DIR/uplink.txn" name unit py rc=0
+    [[ -f "$txn" ]] || return 0
+    name="$(yaml_get_in "$CONF_DIR/app.yaml" gateway unit)"
+    [[ "$name" =~ ^[A-Za-z0-9@_.-]+\.service$ ]] || name="awg-link-gw.service"
+    unit="$(dirname "$UNIT_PATH")/$name"
+    # только стандартная библиотека: годится Python любого окружения установки
+    py="$(command -v python3 2>/dev/null || true)"
+    if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then py="$INSTALL_DIR/venv/bin/python"; fi
+    if [[ -z "$py" ]]; then
+        rc=1
+    else
+        "$py" -I - "$txn" "$unit" <<'UPLINK_TXN_PY' || rc=$?
+import json, os, re, sys
+
+txn, unit = sys.argv[1], sys.argv[2]
+try:
+    with open(txn, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("journal")
+    before = data.get("unit")
+    if isinstance(before, str):
+        sys.exit(3)                                   # уже вид прежней версии
+    if not isinstance(before, dict):
+        raise ValueError("unit")
+    with open(unit, encoding="utf-8") as f:
+        text = f.read()
+    for key in ("GATEWAY_PUBKEY", "GATEWAY_PREV_PUBKEY"):
+        if key not in before:
+            continue
+        val = before[key]
+        line_re = re.compile(r'^Environment="?%s=[^\n]*(\n|$)' % key, re.M)
+        if val is None:
+            text = line_re.sub("", text)
+            continue
+        if not isinstance(val, str) or not re.fullmatch(r"(?:[A-Za-z0-9+/]{43}=)?", val):
+            raise ValueError(key)
+        line = 'Environment="%s=%s"\n' % (key, val)
+        if line_re.search(text):
+            text = line_re.sub(lambda m: line, text, count=1)
+        else:
+            anchor = re.search(r"^(EnvironmentFile=|ExecStart=)", text, re.M)
+            if anchor is None:
+                raise ValueError("anchor")
+            text = text[:anchor.start()] + line + text[anchor.start():]
+    out = {"iface": str(data.get("iface") or ""), "unit": text, "at": data.get("at")}
+    tmp = txn + ".legacy"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    os.replace(tmp, txn)
+except (OSError, ValueError):
+    sys.exit(1)
+UPLINK_TXN_PY
+    fi
+    case "$rc" in
+        0) log "журнал транзакции аплинка переписан в вид прежней версии — она доведёт откат транзакции на старте" ;;
+        3) ;;
+        *) rm -f "$txn" "$txn.legacy"
+           warn "журнал транзакции аплинка не разобран — убран: проверь после запуска, что аплинк шлюза поднят" ;;
+    esac
+    return 0
 }
 
 restore_prev_code() {  # restore_prev_code DIR — прежний код из DIR на место нового (окружение не трогает); 1 — неполон
