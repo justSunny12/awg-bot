@@ -5,8 +5,10 @@
 Правило: инструмент, по ответу которого скрипт решает, пускать ли действие, на такой
 базе не отвечает «свободен» по пустым таблицам владельцев. `tools/rsvbusy.py` нужен,
 чтобы пропустить законный откат, — он читает прежнюю общую таблицу теми же ключами и
-отвечает то же, что ответил бы прежний код. Справочные — молчат и не падают:
-`tools/rsvafter.py` (предупреждение о паре), `tools.gwkit.join_version` (выпуск для
+отвечает то же, что ответил бы прежний код. `tools/rsvafter.py` (предупреждение о паре)
+нужен второй половине обновления с версии, которая его не знала, — он тоже читает
+сторону второго сервера из прежней таблицы. Справочные — молчат и не падают:
+`tools.gwkit.join_version` (выпуск для
 сверки поставки — пусто, как «база не читается»), `tools.restore_release` (есть ли
 digest выпуска — нет). `tools/first_device.py` отказывает словами «сначала запусти
 сервис». База — дамп установки 4.2.0 из tests/fixtures/db420/.
@@ -58,8 +60,8 @@ def _busy(capsys, *args: str) -> tuple[int, str, str]:
 
 
 @pytest.mark.parametrize("key, value, kind, why", [
-    ("rsv_out", '{"state": "away"}', "away", "пользователи этого сервера сейчас у резерва «Beta» (away) — сначала их возврат"),
-    ("rsv_in", '{"state": "serving"}', "guest", "здесь сейчас пользователи и бот «Beta» (serving) — сначала их возврат к нему"),
+    ("rsv_out", '{"state": "away"}', "away", "пользователи этого сервера сейчас у резерва «Beta» — сначала их возврат"),
+    ("rsv_in", '{"state": "serving"}', "guest", "здесь сейчас пользователи и бот «Beta» — сначала их возврат к нему"),
 ], ids=["away", "guest"])
 def test_the_busy_guard_reads_the_former_table(former, capsys, key, value, kind, why):
     _set(former, key, value)
@@ -94,9 +96,16 @@ def test_the_former_table_is_read_only(former, capsys):
     assert _content(former) == was, "сторож тронул базу прежней схемы"
 
 
-def test_the_after_note_is_silent_on_the_former_base(former, capsys):
+def test_the_after_note_reads_the_second_server_from_the_former_table(former, capsys):
+    """Вторая половина обновления 4.2.0 → 4.9.0: «откуда» — прежняя версия и её линия,
+    выпуск и линия «Beta» (4.2.0, 4.0.0) — из прежней таблицы, ответ по существу."""
     from tools import rsvafter
-    assert rsvafter.main(["5.0.0", "5.0.0"]) == 0
+    assert rsvafter.main(["4.9.0", "4.9.0", "4.2.0", "4.0.0"]) == 0
+    assert capsys.readouterr() == (
+        "Пара с сервером «Beta» останется, но резерв работать не будет: выпуски серверов окажутся "
+        "несовместимы (здесь v4.9.0, там v4.2.0). Заработает, когда «Beta» обновится до v4.9.0\n", "")
+    # тот же вызов «откуда — установленный код» (4.9.0): линии уже разные, действие ничего не меняет
+    assert rsvafter.main(["4.9.0", "4.9.0"]) == 0
     assert capsys.readouterr() == ("", "")
 
 

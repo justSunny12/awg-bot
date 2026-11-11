@@ -58,9 +58,9 @@ def test_the_bypass_warning_reaches_the_terminal_and_the_update_goes_on(tmp_path
 def test_the_refusal_keeps_the_tools_stderr_next_to_the_reason(tmp_path):
     """Код 3: отказ с причиной из stdout, а stderr сторожа — тоже человеку."""
     r = _guard(tmp_path, 'echo "резерв: база не прочитана (замок) — проверку резерва пропускаю" >&2; '
-                         'echo "пользователи этого сервера сейчас у резерва «Beta» (away)"; return 3')
+                         'echo "пользователи этого сервера сейчас у резерва «Beta»"; return 3')
     assert r.returncode != 0 and "continued" not in r.stdout, "обновление пошло при коде 3"
-    assert "DIE: обновление сейчас невозможно: пользователи этого сервера сейчас у резерва «Beta» (away)" in r.stdout, \
+    assert "DIE: обновление сейчас невозможно: пользователи этого сервера сейчас у резерва «Beta»" in r.stdout, \
         r.stdout
     assert "резерв: база не прочитана (замок) — проверку резерва пропускаю" in r.stderr, \
         f"stderr сторожа пропал: {r.stderr!r}"
@@ -110,10 +110,10 @@ def test_without_a_temporary_file_a_free_server_still_updates(tmp_path):
 
 def test_without_a_temporary_file_a_busy_server_is_refused_with_its_reason(tmp_path):
     """Занят — отказ с причиной, как и с файлом: без неё админ не знает, что ждать возврата."""
-    r = _guard(tmp_path, 'echo "пользователи этого сервера сейчас у резерва «Beta» (away)"; return 3',
+    r = _guard(tmp_path, 'echo "пользователи этого сервера сейчас у резерва «Beta»"; return 3',
                mktemp=_NO_MKTEMP)
     assert r.returncode != 0 and "continued" not in r.stdout, "обновление пошло при коде 3"
-    assert "DIE: обновление сейчас невозможно: пользователи этого сервера сейчас у резерва «Beta» (away)" in r.stdout, \
+    assert "DIE: обновление сейчас невозможно: пользователи этого сервера сейчас у резерва «Beta»" in r.stdout, \
         f"отказ без причины: {r.stdout!r} {r.stderr!r}"
 
 

@@ -29,7 +29,7 @@ def keep_received(groups: list[str], at_iso: str) -> str:
     """Переустановка того же устройства: настройки шлюза из копии на сервере
     AWG применены молча — что именно и на какую дату."""
     from awgbot.util import timeutil
-    when = timeutil.iso_dt(at_iso, "?", year=True)
+    when = timeutil.iso_dt(at_iso, "?")                     # год — только не текущий
     what = ", ".join(groups) if groups else "настройки бота шлюза"
     return f"💾 Настройки шлюза получены с сервера AWG: {_e(what)} — как на {when}"
 

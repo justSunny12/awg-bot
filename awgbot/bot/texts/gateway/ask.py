@@ -34,7 +34,7 @@ def _fp(fp: str) -> str:
 
 def _date(iso: str) -> str:
     from awgbot.util import timeutil
-    return timeutil.iso_date_yy(iso, "?")
+    return timeutil.iso_date_ui(iso, "?")                  # год — только не текущий
 
 
 def keep_question_text(q: dict) -> str:

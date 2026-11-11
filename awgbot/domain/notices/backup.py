@@ -43,11 +43,17 @@ def plain(text: str) -> str:
 
 
 def _date(iso: str) -> str:
+    """Дата на экране: год — только не текущий («15.11», «15.11.25»)."""
+    return timeutil.iso_date_ui(iso, "?")
+
+
+def _date_yy(iso: str) -> str:
+    """Дата в подписи копии — с годом всегда: подпись же — тело письма, а письмо лежит годами."""
     return timeutil.iso_date_yy(iso, "?")
 
 
 def _when(iso: str) -> str:
-    return timeutil.iso_dt(iso, "?", year=True)
+    return timeutil.iso_dt(iso, "?")
 
 
 # ── раздел «💾 Бэкапы» ───────────────────────────────────────────────────────
@@ -150,7 +156,7 @@ def backup_caption(created: str, refs: list[str], offline: list[tuple[str, str, 
     least = _refs_line(refs, 0) if refs else ""
     off: list[str] = []
     for i, (ref, seen, keep_at) in enumerate(offline):
-        line = f"🟡 {ref} не на связи с {_date(seen)} — его настройки в резервной копии на {_date(keep_at)}"
+        line = f"🟡 {ref} не на связи с {_date_yy(seen)} — его настройки в резервной копии на {_date_yy(keep_at)}"
         rest = len(offline) - i - 1
         if size(least, off + [line] + ([_offline_more(rest)] if rest else [])) <= limit:
             off.append(line)

@@ -120,6 +120,26 @@ reserve_after_gate() {  # reserve_after_gate ВЕРСИЯ ЛИНИЯ — пре�
     read -r -p "Продолжить обновление? [y/N]: " a || a=""
     [[ "$a" == [yY] ]]
 }
+RSV_AFTER_LATE=""
+reserve_after_late() {  # вторая половина: первая (версией без предупреждения о паре) его не дала — строкой → RSV_AFTER_LATE
+    # Первая половина этой версии отмечает себя для второй (AWG_UPDATE_PAIR_SAID=1):
+    # предупреждение уже прозвучало до остановки сервиса, второй раз — нет. Отметки нет —
+    # первую исполнил прежний установленный код, а он о паре не говорил. Спрашивать уже
+    # поздно (служба стоит, код подменён) — только строка сейчас и в конце вывода.
+    # «Откуда» — прежняя версия, а не установленная: установлен уже новый код.
+    RSV_AFTER_LATE=""
+    [[ "${AWG_UPDATE_PAIR_SAID:-0}" != "1" ]] || return 0
+    [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 0
+    declare -F bot_tool >/dev/null 2>&1 || return 0
+    if is_gateway_role; then return 0; fi             # пара — у серверов AWG
+    local new prev
+    new="$(tree_version "$INSTALL_DIR")"; prev="$(tree_version "$AWG_UPDATE_PREV")"
+    [[ -n "$new" && -n "$prev" ]] || return 0
+    RSV_AFTER_LATE="$(bot_tool tools.rsvafter "$new" "$(compat_floor)" "$prev" "$(compat_floor "$AWG_UPDATE_PREV")" 2>/dev/null)" \
+        || RSV_AFTER_LATE=""
+    if [[ -n "$RSV_AFTER_LATE" ]]; then warn "$RSV_AFTER_LATE"; fi
+    return 0
+}
 
 # ── подпись выпуска ──────────────────────────────────────────────────────────
 # Архив принимает код УСТАНОВЛЕННОЙ поставки (awgbot/core/verify.py и ключи
@@ -362,6 +382,8 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
     # архив и принятая подпись — второй половине: она сохранит пару для набора шлюза
     case "$tgz" in /*) ;; *) tgz="$PWD/$tgz" ;; esac
     export AWG_UPDATE_TGZ="$tgz" AWG_UPDATE_SIG="${SIG_KEPT:-0}"
+    # предупреждение о паре прозвучало здесь (reserve_after_gate): второй половине его не повторять
+    export AWG_UPDATE_PAIR_SAID=1
 
     # Дальше — руками НОВОГО скрипта, а не этого.
     #
@@ -728,7 +750,10 @@ post_update_rescue() {  # ловушка второй половины обно�
     if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then
         warn "обновление прервалось (код $rc) — возвращаю прежнюю версию и поднимаю сервис"
         local units=""                     # снимок этого прогона вернёт юниты сам (ниже)
-        if [[ "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then units="nounits"; fi
+        if [[ "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then
+            units="nounits"
+            prev_zone_drop "$AWG_UPDATE_PREV"   # данные вернутся на момент обновления — без гостя
+        fi
         restore_prev_code "$AWG_UPDATE_PREV" "$units" && back=1
     else
         warn "обновление прервалось (код $rc) — поднимаю сервис на прежнем состоянии"
@@ -974,12 +999,16 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         return 1
     fi
     warn "$silent — возвращаю v$prev"
+    # Со снимком данных база вернётся на момент обновления, гостей в ней нет —
+    # гость и зона резерва снимаются до подмены кода, пока служба хоста жива
     if [[ "$how" == "nostart" ]]; then
         PREV_UNITS_KEEP=1
+        if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
         if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
         routing_start_wait                 # до перевода состояния к прежнему виду (restore_prev_code)
     else
         systemctl stop "$SERVICE" 2>/dev/null || true
+        if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
         core_stop
     fi
     local units=""                         # со снимком юниты вернёт он (prev_data_restore ниже)
@@ -1200,7 +1229,10 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     fi
     warn "откат набора — возвращаю v${prev:-?}"
     local units=""                         # со снимком юниты вернёт он (prev_data_restore ниже)
-    if [[ "$data" -eq 1 ]]; then units="nounits"; fi
+    if [[ "$data" -eq 1 ]]; then
+        units="nounits"
+        prev_zone_drop "$src"              # служба хоста уже стоит — скриптом зоны
+    fi
     if ! restore_prev_code "$src" "$units"; then
         systemctl start "$SERVICE" 2>/dev/null || true
         return 1
@@ -1316,6 +1348,8 @@ cmd_post_update() {
         die "запусти: sudo awg-bot reconfigure"
     fi
     conf_drop_moved_copy                   # после снимка: откат через него вернёт и копию
+    # окружение уже новое, служба ещё не стартовала: база — прежней схемы, инструмент читает её
+    if declare -F reserve_after_late >/dev/null 2>&1; then reserve_after_late; fi
 
     # Сторож — до старта: отметка жизни прошлых запусков стирается, таймер
     # взведён раньше, чем новый процесс может её написать. Не взвёлся — как
@@ -1354,6 +1388,8 @@ cmd_post_update() {
     # сохранить пару — не повод откатывать состоявшееся обновление
     release_keep || true
     ok "Обновление завершено."
+    # итог, который человек видит последним: предупреждение второй половины — ещё раз
+    if [[ -n "${RSV_AFTER_LATE:-}" ]]; then warn "$RSV_AFTER_LATE"; fi
     # временный каталог с архивом от установщика — только из /tmp, чужое не трогаем;
     # архив файлом (самообновление из чата) — вместе с принятой подписью рядом
     case "${AWG_UPDATE_CLEANUP:-}" in

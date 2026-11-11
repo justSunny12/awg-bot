@@ -31,7 +31,9 @@
 # prevhost.sh: что возврат приводит в соответствие с возвращёнными данными
 # (конфиги AWG, юниты интерфейсов, порт sshd в настройках, отметки пары серверов),
 # prevetc.sh — файлы настроек хоста, которыми владеет продукт (резолверы,
-# пересылка пакетов, таблица файервола), в снимке и при возврате.
+# пересылка пакетов, таблица файервола), в снимке и при возврате, и
+# prevzone.sh — гостевой экземпляр и зона резерва, которые возврат снимает
+# перед подменой кода.
 #
 # Глаголы:
 #   reconfigure [--first-run] [--role client|gateway] [--port N] [--subnet X.Y.Z]
@@ -255,7 +257,10 @@
 #                          — из снимка, службы с вернувшимися настройками —
 #                          перезапуск, в возвращённые настройки пишется порт, который sshd
 #                          слушает по факту (sshd не трогается), из
-#                          возвращённой базы вычищаются отметки пары серверов.
+#                          возвращённой базы вычищаются отметки пары серверов;
+#                          до подмены кода — гостевой экземпляр и зона резерва
+#                          прочь, если они есть (install/lib/prevzone.sh: службой
+#                          хоста, пока она работает, иначе скриптом зоны).
 #                          То же делает возврат сторожем и откат набора. Всё, что
 #                          изменилось после обновления (новые профили, сроки,
 #                          трафик, настройки), пропадает — команда говорит это
@@ -496,6 +501,15 @@ DNSMASQ_DROPIN_DIR="/etc/systemd/system/dnsmasq.service.d"   # дополнен�
 ADMIN_DNS_DIR="/etc/awgbot-admin-dns"                  # резолвер администратора
 SYSCTL_D_DIR="/etc/sysctl.d"                            # параметры ядра
 NFT_D_DIR="/etc/nftables.d"                             # таблица файервола хоста
+# гостевая зона резерва на сервере: возврат на прежнюю версию снимает её перед подменой кода
+# (install/lib/prevzone.sh); имена — те же, что у скрипта зоны install/reserve-zone-setup.sh
+ZONE_NETNS="/run/netns/awg-guest"                       # пространство зоны (имя — последнее звено)
+GUEST_UNIT_PATH="/etc/systemd/system/awg-bot-guest.service"           # юнит гостевого экземпляра
+GUEST_DNS_UNIT_PATH="/etc/systemd/system/awg-bot-guest-dns.service"   # юнит резолвера зоны
+GUEST_JOURNAL_CONF="/etc/systemd/journald@awg-guest.conf"             # журнал гостя
+GUEST_RUN_DIR="/run/awg-bot-guest"                      # хранилище гостя в памяти
+GUEST_VAR_DIR="/var/lib/awg-bot-guest"                  # шифротексты гостя на диске
+GUEST_STATE_DIR="/run/awg-bot/rsv"                      # состояние зоны (state.json) и сокет гостя
 SELF_LINK="/usr/local/bin/awg-bot"
 
 ADVANCED="${AWG_BOT_ADVANCED:-0}"       # 1 — спрашивать всё, как раньше
@@ -1298,6 +1312,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/rollback.sh"
 . "$SELF_DIR/install/lib/prevhost.sh"
 . "$SELF_DIR/install/lib/prevetc.sh"
+. "$SELF_DIR/install/lib/prevzone.sh"
 . "$SELF_DIR/install/lib/restore.sh"
 
 # ── host-режим: интерфейс на автозагрузке, мусор прежних версий — долой ───────
@@ -1544,7 +1559,8 @@ cmd_post_uninstall() {
         # реассерта, таблицы (в них же SSH-фильтр шлюза), /etc/awg-gw,
         # /var/lib/awg-gw, скрипты списков; /opt/awg-gw — остаток прежних
         # выпусков. Аплинк — связь с сервером AWG, поднятая до бота, — не трогается.
-        if [[ -x /usr/local/sbin/routing-gw-setup.sh || -d /etc/awg-gw || -d /var/lib/awg-gw ]]; then
+        if [[ -x /usr/local/sbin/routing-gw-setup.sh || -d /etc/awg-gw || -d /var/lib/awg-gw \
+              || -f /etc/systemd/system/awg-link-gw.service || -f /etc/systemd/system/awg-rsv-gw.service ]]; then
             warn "Найдена обвязка шлюза (линк до сервера AWG, линк к резерву, юниты и таблицы, /etc/awg-gw, /var/lib/awg-gw)."
             if confirm "Снять её? (SSH-фильтр шлюза уйдёт вместе с таблицами — SSH снова станет открыт для всех адресов)" y; then
                 # постоянный линк к резерву (awgrsv, своя таблица и юнит) — раньше обвязки;
@@ -1557,6 +1573,15 @@ cmd_post_uninstall() {
                 rm -rf /etc/awg-gw /var/lib/awg-gw /opt/awg-gw
                 rm -f /usr/local/sbin/routing-gw-setup.sh /usr/local/sbin/awg-lan-lists.sh \
                       /usr/local/sbin/awg-lan-domain.sh /usr/local/sbin/awg-lan-services.sh
+                # юниты обвязки — и мимо её скриптов (копии нет или она отказала): иначе
+                # файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту
+                local name
+                for name in awg-link-gw.service awg-rsv-gw.service; do
+                    [[ -f "/etc/systemd/system/$name" ]] || continue
+                    systemctl disable --now "$name" 2>/dev/null || true
+                    rm -f "/etc/systemd/system/$name"
+                done
+                systemctl daemon-reload 2>/dev/null || true
                 ok "обвязка шлюза снята"
             else
                 log "обвязка шлюза оставлена. Снять вручную: sh /usr/local/sbin/reserve-gw-setup.sh --remove (линк к резерву, если есть), затем sh /usr/local/sbin/routing-gw-setup.sh --rollback"
@@ -1569,7 +1594,7 @@ cmd_post_uninstall() {
         local f name had=""
         for f in /etc/amnezia/amneziawg/awglink*.conf; do [[ -f "$f" ]] && had=1; done
         if [[ -n "$had" || -x /usr/local/sbin/routing-host-setup.sh || -f /etc/dnsmasq.d/awgbot-resolver.conf \
-              || -f /etc/systemd/system/awgbot-admin-dns.service ]]; then
+              || -f /etc/systemd/system/awgbot-admin-dns.service || -f /etc/systemd/system/awg-bot-routing.service ]]; then
             warn "Найдена обвязка РФ-доступа (линки до шлюзов, таблицы маршрутизации, резолвер пользователей и резолвер админа)."
             if confirm "Снять её? (РФ-доступ у пользователей перестанет работать; интерфейсы awg с пользователями остаются)" y; then
                 for f in /etc/amnezia/amneziawg/awglink*.conf; do
@@ -1581,6 +1606,17 @@ cmd_post_uninstall() {
                 [[ -x /usr/local/sbin/routing-host-setup.sh ]] \
                     && sh /usr/local/sbin/routing-host-setup.sh --rollback >/dev/null 2>&1 || true
                 rm -f /usr/local/sbin/routing-link-setup.sh /usr/local/sbin/routing-host-setup.sh
+                # юниты обвязки — и мимо её скриптов (копии нет или она отказала): иначе
+                # файл юнита и ссылка автозагрузки остаются, и на загрузке юнит зовёт пустоту;
+                # у шаблона линков — каждый включённый экземпляр
+                for f in /etc/systemd/system/*.wants/awg-link@*.service; do
+                    if [[ -e "$f" || -L "$f" ]]; then systemctl disable --now "$(basename "$f")" 2>/dev/null || true; fi
+                done
+                for name in awg-bot-routing.service awg-link.service awg-link@.service; do
+                    [[ -f "/etc/systemd/system/$name" ]] || continue
+                    systemctl disable --now "$name" 2>/dev/null || true
+                    rm -f "/etc/systemd/system/$name"
+                done
                 rm -f /etc/dnsmasq.d/awgbot-resolver.conf /etc/systemd/system/dnsmasq.service.d/awgbot-resolver.conf
                 # резолвер админа — здесь же, без скрипта поставки: каталог
                 # приложения к этому моменту может быть уже снят

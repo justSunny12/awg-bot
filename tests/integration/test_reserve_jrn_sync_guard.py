@@ -120,7 +120,7 @@ def test_the_moving_clients_reason_comes_before_await_merge(mv, capsys):
     mv.svc.rsv_update("rsv_out", await_merge=True)
     mv.svc.reserve_set_out("away")
     code, text = _busy(capsys)
-    assert code == 3 and "(away)" in text, f"прежняя причина не первой: {text!r}"
+    assert code == 3 and "сейчас у резерва «" in text, f"прежняя причина не первой: {text!r}"
     assert "вернуть без резерва" not in text, f"две причины в одной строке или не та: {text!r}"
 
 
@@ -172,7 +172,8 @@ def test_the_hosted_clients_reason_comes_before_the_own_tail(duo, wall, capsys):
     duo.a.rsv_update("rsv_tail", at=wall.iso())
     duo.a.reserve_set_in("serving")
     code, text = _busy(capsys)
-    assert code == 3 and "(serving)" in text and "хвост" not in text, f"не прежняя причина первой: {text!r}"
+    assert code == 3 and "здесь сейчас пользователи и бот «" in text and "хвост" not in text, \
+        f"не прежняя причина первой: {text!r}"
 
 
 # ── сторож терминала: база старше журнала ───────────────────────────────────
@@ -380,7 +381,7 @@ def test_the_bypass_does_not_lift_clients_away_and_is_silent_when_nothing_waits(
     assert _busy_err(capsys) == (0, "", ""), "свободный сервер с обходом пишет лишнее"
     mv.svc.reserve_set_out("away")
     code, out, err = _busy_err(capsys)
-    assert code == 3 and "(away)" in out and err == "", f"обход снял отъезд пользователей: {code} {out!r} {err!r}"
+    assert code == 3 and "сейчас у резерва «" in out and err == "", f"обход снял отъезд пользователей: {code} {out!r} {err!r}"
 
 
 # ── карточка: «данные для переезда у … от …» ────────────────────────────────

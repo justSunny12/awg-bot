@@ -183,9 +183,9 @@ def _guard(tool: str | None) -> subprocess.CompletedProcess:
 
 
 def test_the_guard_stops_the_update_when_the_server_is_busy():
-    r = _guard('echo "пользователи этого сервера сейчас у резерва «Beta» (away)"; return 3')
+    r = _guard('echo "пользователи этого сервера сейчас у резерва «Beta»"; return 3')
     assert r.returncode != 0 and "continued" not in r.stdout, "обновление пошло посреди переезда"
-    assert "DIE: обновление сейчас невозможно: пользователи этого сервера сейчас у резерва «Beta» (away)" in r.stdout, \
+    assert "DIE: обновление сейчас невозможно: пользователи этого сервера сейчас у резерва «Beta»" in r.stdout, \
         r.stdout
 
 

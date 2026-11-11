@@ -148,7 +148,7 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                     # (3) метрики железа: co-located — читаем локально (/proc, statvfs),
                     #     снимок в state (инфобокс) + гистерезис ресурс-алертов
                     snap = hostmetrics.collect_and_store(db)
-                    notes += services.check_resource_alerts(snap)
+                    notes += services.check_resource_alerts(snap, warmup=hostmetrics.cpu_warmup())
                 return notes
 
             alert_notes = await asyncio.to_thread(_monitor_state)

@@ -47,8 +47,9 @@ def test_texts_take_the_moment_through_the_shared_helpers():
     from awgbot.domain.services.reserve import away
     assert common._when(LATE) == reserve_fmt._when(LATE) == away._when(LATE) == "00:30 (UTC+5)"
     assert common._date(LATE) == away._date(LATE) == "16.11 00:30 (UTC+5)"
-    assert backup._when(LATE) == "16.11.26 00:30 (UTC+5)"
-    assert backup._date(LATE) == ask._date(LATE) == reserve_tail._date_yy(LATE) == "16.11.26"
+    assert backup._when(LATE) == "16.11 00:30 (UTC+5)"
+    assert backup._date(LATE) == ask._date(LATE) == "16.11"                 # экран: год — только не текущий
+    assert backup._date_yy(LATE) == reserve_tail._date_yy(LATE) == "16.11.26"  # подпись копии — письмо, год всегда
     assert common._when("") == reserve_fmt._when(None) == "" and away._when("") == away._date("x") == "?"
     assert backup._date("") == backup._when("") == ask._date(None) == "?"
     assert reserve_tail._date_yy("2026-11-15") == "15.11.26" and reserve_tail._date_yy("Х") == "Х"
@@ -108,7 +109,7 @@ def test_gateway_and_routing_texts_show_the_moment_or_drop_it():
     assert transit._lists_updated_short("x") == "обн. ?"
     assert card.cfg_more_lines({"gen": 3, "applied_at": LATE}) == ["конфигурация №3 применена 16.11 00:30 (UTC+5)"]
     assert card.cfg_more_lines({"gen": 3, "applied_at": "x"}) == card.cfg_more_lines({"applied_at": LATE}) == []
-    assert card.keep_line({"state": "saved", "at": LATE}) == "💾 Настройки бота шлюза в резервной копии: на 16.11.26 00:30 (UTC+5)"
+    assert card.keep_line({"state": "saved", "at": LATE}) == "💾 Настройки бота шлюза в резервной копии: на 16.11 00:30 (UTC+5)"
     assert card.keep_line({"state": "saved"}) == card.keep_line({"state": "saved", "at": "x"}) == ""
     head = card.channel_lines({"ever": True, "online": False, "seen": LATE}, True)[0]
     assert head.endswith("🔴 нет связи с 16.11 00:30 (UTC+5)")
@@ -118,7 +119,7 @@ def test_gateway_and_routing_texts_show_the_moment_or_drop_it():
            "device": SimpleNamespace(name=f"Pi{i}"), "active": i == 1, "link_ok": True} for i in (1, 2)]
     assert "Переключение: 16.11 00:30 (UTC+5), авто" in slots.gateways_text(st, switched_at=LATE)
     assert "Переключение" not in slots.gateways_text(st, switched_at="x")
-    assert gn.keep_received([], LATE).endswith("как на 16.11.26 00:30 (UTC+5)")
+    assert gn.keep_received([], LATE).endswith("как на 16.11 00:30 (UTC+5)")
     assert gn.keep_received([], "x").endswith("как на ?")
 
 

@@ -41,6 +41,19 @@ import types
 
 
 ACTS = {"обновление": "обновить", "восстановление": "восстановить", "откат": "откатить"}
+# Состояние пары — словами экрана «🛟 Резерв» (bot/texts/reserve/section/card.py: «переезжают на»,
+# «на «…»», «возвращаются с», «здесь — принимаю», «здесь», «здесь — возвращаю»), а не внутренним
+# именем: человеку в терминале «(leaving)» ничего не говорит
+AWAY_WORDS = {
+    "leaving": "пользователи этого сервера сейчас переезжают на резерв «{name}» — сначала их возврат",
+    "away": "пользователи этого сервера сейчас у резерва «{name}» — сначала их возврат",
+    "returning": "пользователи этого сервера сейчас возвращаются с резерва «{name}» — дождись конца возврата",
+}
+GUEST_WORDS = {
+    "taking": "сюда сейчас переезжают пользователи и бот «{name}» — сначала их возврат к нему",
+    "serving": "здесь сейчас пользователи и бот «{name}» — сначала их возврат к нему",
+    "releasing": "пользователи и бот «{name}» сейчас возвращаются отсюда к нему — дождись конца возврата",
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -115,10 +128,10 @@ def main(argv: list[str] | None = None) -> int:
             db.close()
         except Exception:                                 # noqa: BLE001
             pass
-    if out in ("leaving", "away", "returning"):
-        return busy("away", f"пользователи этого сервера сейчас у резерва «{name}» ({out}) — сначала их возврат")
-    if inn in ("taking", "serving", "releasing"):             # state.HOSTING (импорт домена — только под try выше)
-        return busy("guest", f"здесь сейчас пользователи и бот «{name}» ({inn}) — сначала их возврат к нему")
+    if out in AWAY_WORDS:
+        return busy("away", AWAY_WORDS[out].format(name=name))
+    if inn in GUEST_WORDS:                                 # state.HOSTING (импорт домена — только под try выше)
+        return busy("guest", GUEST_WORDS[inn].format(name=name))
     if waiting:
         return busy("wait", f"{waiting}; {verb} немедленно — AWG_RESERVE_IGNORE_WAIT=1 перед командой ({lose})")
     return 0

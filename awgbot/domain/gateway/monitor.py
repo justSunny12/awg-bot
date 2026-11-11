@@ -143,8 +143,10 @@ class MonitorMixin:
             f"🌡 Процессор {st.temp:.0f} °C — перегрев" if st.temp is not None else "",
             "✅ Температура процессора в норме")
 
-        # алерты хоста — общим тумблером и порогами с основным ботом
-        if settings.get_bool("resource_alerts.enabled", True):
+        # алерты хоста — общим тумблером и порогами с основным ботом; первый замер процесса
+        # снят во время его же старта (hostmetrics.read_cpu) — в счёт не идёт ни один ресурс такта
+        warmup = bool(self.__dict__.pop("_cpu_warmup", False))
+        if settings.get_bool("resource_alerts.enabled", True) and not warmup:
             for name, val, label, unit in (("cpu", st.cpu, "CPU", "%"), ("ram", st.ram, "RAM", "%"),
                                            ("disk", st.disk, "Диск", "%")):
                 bad = None if val is None else \
@@ -311,7 +313,9 @@ class MonitorMixin:
         st.checks = checks
         st.temp = hostmetrics.read_soc_temp()
         st.throttled = hostmetrics.read_pi_throttled()
-        st.cpu = hostmetrics.read_cpu_percent()
+        # прогрев (первый замер процесса) — мимо снимка: он уходит в state целиком, а прежняя
+        # версия, вернувшаяся откатом, лишнего поля снимка не прочтёт
+        st.cpu, self.__dict__["_cpu_warmup"] = hostmetrics.read_cpu()
         ram = hostmetrics.read_ram()
         if ram is not None:
             st.ram, st.ram_free_mb = ram

@@ -96,8 +96,8 @@ def test_without_a_base_the_tool_is_silent(tmp_path, monkeypatch, capsys):
 # ── tools/rsvbusy.py: откат ─────────────────────────────────────────────────
 
 @pytest.mark.parametrize("key, state, kind, why", [
-    ("rsv_out", "away", "away", "пользователи этого сервера сейчас у резерва «Beta» (away) — сначала их возврат"),
-    ("rsv_in", "serving", "guest", "здесь сейчас пользователи и бот «Beta» (serving) — сначала их возврат к нему"),
+    ("rsv_out", "away", "away", "пользователи этого сервера сейчас у резерва «Beta» — сначала их возврат"),
+    ("rsv_in", "serving", "guest", "здесь сейчас пользователи и бот «Beta» — сначала их возврат к нему"),
 ])
 def test_the_guard_names_the_kind_of_the_reason_on_request(paired, capsys, key, state, kind, why):
     from tools import rsvbusy

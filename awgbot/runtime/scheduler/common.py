@@ -8,6 +8,7 @@ import datetime
 import functools
 import logging
 
+from apscheduler.events import EVENT_JOB_SUBMITTED
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -15,6 +16,7 @@ from awgbot.common import config
 from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
+from awgbot.runtime.scheduler.skiplog import SkipLog
 
 log = logging.getLogger("awgbot.scheduler")
 
@@ -40,7 +42,14 @@ def quiet_cancel(func):
 
 class JobScheduler(AsyncIOScheduler):
     """Планировщик ролей: каждое задание — под quiet_cancel, общим правилом, а не
-    заданием за заданием (в том числе добавленное потом: повтор копии, перевешивание)."""
+    заданием за заданием (в том числе добавленное потом: повтор копии, перевешивание);
+    пропуск запуска, пока прошлый идёт, — сводкой раз в минуту на задание (skiplog)."""
+
+    def __init__(self, *args, **kwargs):
+        self.skips = SkipLog(logging.getLogger("apscheduler.scheduler"))
+        kwargs.setdefault("logger", self.skips)
+        super().__init__(*args, **kwargs)
+        self.add_listener(self.skips.submitted, EVENT_JOB_SUBMITTED)
 
     def add_job(self, func, *args, **kwargs):
         return super().add_job(quiet_cancel(func), *args, **kwargs)

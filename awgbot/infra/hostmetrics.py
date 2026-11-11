@@ -51,19 +51,23 @@ def _read_proc_stat() -> tuple[int, int] | None:
 
 
 _last_cpu_stat: tuple[int, int] | None = None
+_cpu_probe = False                            # read_cpu: замер этого вызова — проба первого вызова процесса
+_cpu_warm = False                             # итог последнего read_cpu (cpu_warmup)
 
 
 def read_cpu_percent() -> float | None:
     """Загрузка CPU, %: дельта busy/total к ПРЕДЫДУЩЕМУ чтению /proc/stat —
     среднее за интервал между вызовами (у тика это 3 минуты), без sleep.
     Раньше замер спал 0.25 с и показывал, что попало в эти четверть секунды.
-    Первый вызов после старта — короткая проба с паузой, базы ещё нет."""
-    global _last_cpu_stat
+    Первый вызов после старта — короткая проба с паузой, базы ещё нет
+    (прогрев — см. read_cpu)."""
+    global _last_cpu_stat, _cpu_probe
     a = _last_cpu_stat
     if a is None:
         a = _read_proc_stat()
         if a is None:
             return None
+        _cpu_probe = True
         time.sleep(_CPU_SAMPLE_SECONDS)
     b = _read_proc_stat()
     if b is None:
@@ -73,6 +77,25 @@ def read_cpu_percent() -> float | None:
     if dtotal <= 0:
         return None
     return round(100.0 * dbusy / dtotal, 1)
+
+
+def read_cpu() -> tuple[float | None, bool]:
+    """(загрузка CPU, прогрев): прогрев — замер этого вызова был пробой первого
+    вызова процесса — четверть секунды во время его же старта (импорты, база,
+    сверки), заведомо выше обычного. Такой замер показывают, но в счёт тревог
+    не берут — прогрев одного такта: при частых перезапусках из одних таких
+    замеров складывались тревога и её отбой. Отметка — этого вызова, а не
+    прошлых: read_cpu_percent, подменённый в тестах, прогрева не даёт."""
+    global _cpu_probe, _cpu_warm
+    _cpu_probe = False
+    cpu = read_cpu_percent()
+    _cpu_warm = _cpu_probe and cpu is not None           # замера нет — нечего и прогревать
+    return cpu, _cpu_warm
+
+
+def cpu_warmup() -> bool:
+    """Прогрев по последнему read_cpu (его зовёт и collect): тревогам этого такта — мимо."""
+    return _cpu_warm
 
 
 def read_ram_percent() -> float | None:
@@ -316,7 +339,8 @@ def collect() -> dict:
     Блокирующий (CPU-замер) — через asyncio.to_thread."""
     ram = read_ram()
     ram_mb = read_ram_mb()
-    return {"cpu": read_cpu_percent(),
+    cpu, _warm = read_cpu()                    # прогрев — cpu_warmup(), мимо снимка: снимок идёт в БД и канал
+    return {"cpu": cpu,
             "ram": ram[0] if ram else None,
             "ram_free_mb": ram[1] if ram else None,
             "ram_used_mb": ram_mb[0] if ram_mb else None,
@@ -352,4 +376,4 @@ def get_host_metrics(db) -> dict | None:
 __all__ = ["collect", "collect_and_store", "get_host_metrics", "STATE_METRICS",
            "read_pi_throttled", "read_soc_temp", "read_ram", "read_ram_mb", "read_disk", "read_disks",
            "read_uptime_seconds", "root_block_device", "read_smart_health",
-           "read_cpu_percent", "read_ram_percent", "read_disk_percent"]
+           "read_cpu_percent", "read_cpu", "cpu_warmup", "read_ram_percent", "read_disk_percent"]

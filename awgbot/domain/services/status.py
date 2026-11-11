@@ -359,7 +359,7 @@ class StatusMixin:
 
     # ── Статус сервера (мониторинг) ──────────────────────────────────────────
 
-    def check_resource_alerts(self, metrics: dict) -> list["Notification"]:
+    def check_resource_alerts(self, metrics: dict, warmup: bool = False) -> list["Notification"]:
         """Гистерезис загрузки хоста по СТРИКАМ (замерам подряд). Вызывается на
         каждом тике монитора с локальным снимком {cpu, ram, disk} (% или None).
 
@@ -371,8 +371,12 @@ class StatusMixin:
 
         При streak=5 и тике монитора 3 мин реакция ≤ 15 мин. Обычные Notification
         (force_sound=False) → в тихие часы без звука. None-метрика не двигает
-        счётчики (нет данных ≠ норма)."""
+        счётчики (нет данных ≠ норма); warmup (первый замер процесса) — тоже."""
         if not settings.get_bool("resource_alerts.enabled", True):
+            return []
+        # Прогрев: замер первого такта процесса снят во время его же старта
+        # (hostmetrics.cpu_warmup) — в счёт не идёт ни один ресурс этого такта
+        if warmup:
             return []
         streak_n = settings.get_int("app.monitoring.alert_streak", 5)
         thresholds = {

@@ -363,11 +363,11 @@ async def test_an_up_to_date_cfg1_card_has_no_file_button(services, cfg1, fake_b
 
 async def test_a_cfg1_drift_on_a_live_channel_goes_by_itself(services, cfg1, fake_bot):
     """Шлюз на связи, документ расходится — уходит каналом (К6): число
-    пунктов, без хвоста про перевыпуск и без галочки «актуален»."""
+    пунктов и какие, без хвоста про перевыпуск и без галочки «актуален»."""
     _cfg_snap(services, env="0" * 16, server="0" * 16)
     text, _ = await _card(services, fake_bot)
-    assert ("🟡 Конфигурация на шлюзе расходится с выданной (2 пункта) — изменения уходят по каналу "
-            "конфигурации и применятся сами") in text.splitlines(), text
+    assert ("🟡 Конфигурация на шлюзе расходится с выданной (2 пункта: имя сервера, настройки обвязки) — "
+            "изменения уходят по каналу конфигурации и применятся сами") in text.splitlines(), text
     assert "актуальн" not in text and "перевыпусти" not in text, text
 
 

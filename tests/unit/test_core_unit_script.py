@@ -483,6 +483,9 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
                "cmd_status": ["is-active"], "update_guard_rollback": ["is-active"], "core_back": ["start"],
                "core_start": ["start"],
+               # возврат со снимком снимает гостевую зону до подмены кода — службой хоста, если она
+               # работает (спрашивает is-active), иначе скриптом зоны; сам core не трогает
+               "prev_zone_drop": ["is-active"],
                # восстановление после перехода на выпуск копии: блокировки бот накладывает через core,
                # а он остановлен вместе со сменой кода — поднимается перед наложением (если он в коде есть)
                "restore_blocks": ["start"]}

@@ -31,11 +31,14 @@ CORE_NAMES = ("CORE_SERVICE", "CORE_MARK", "CORE_DROP_TABLE", "CORE_ROUTE_TABLE"
 CORE_PATHS = ("CORE_UNIT_PATH", "CORE_STATE_DIR")
 # Пути хоста вне каталогов установки, которые трогают снимок данных и возврат на
 # прежнюю версию (каталог конфигов AWG по умолчанию, стороны шлюзов, каталог
-# обвязки шлюза, /proc, каталоги файлов настроек хоста продукта): под base/host —
-# отдельно от каталога настроек теста (он уходит в снимок целиком) и заведомо не
-# настоящие /etc/amnezia, /root, /etc/awg-gw, /etc/dnsmasq.d и прочие.
+# обвязки шлюза, /proc, каталоги файлов настроек хоста продукта, гостевая зона
+# резерва): под base/host — отдельно от каталога настроек теста (он уходит в
+# снимок целиком) и заведомо не настоящие /etc/amnezia, /root, /etc/awg-gw,
+# /etc/dnsmasq.d, /run/netns и прочие.
 HOST_PATHS = ("AWG_CONF_DEFAULT", "GW_SIDES_DIR", "GW_ETC_DIR", "PROC_DIR",
-              "DNSMASQ_D_DIR", "DNSMASQ_DROPIN_DIR", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR")
+              "DNSMASQ_D_DIR", "DNSMASQ_DROPIN_DIR", "ADMIN_DNS_DIR", "SYSCTL_D_DIR", "NFT_D_DIR",
+              "ZONE_NETNS", "GUEST_UNIT_PATH", "GUEST_DNS_UNIT_PATH", "GUEST_JOURNAL_CONF",
+              "GUEST_RUN_DIR", "GUEST_VAR_DIR", "GUEST_STATE_DIR")
 
 
 def host_path(base, name: str) -> str:

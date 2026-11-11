@@ -104,7 +104,10 @@ def _cfg_lines(cfg: dict, ch: dict) -> list[str]:
         n = len(due)
         n_items = f"{n} " + plural_ru(n, "пункт", "пункта", "пунктов")
         if ch.get("online"):
-            warns.append(f"🟡 Конфигурация на шлюзе расходится с выданной ({n_items}) — "
+            # какие пункты — и на связи: «1 пункт» без имени не сказать, что расходится
+            # (после обновления шлюза — его новый код считает раздел заново)
+            what = ", ".join(_e(gwcfg.human(s)) for s in due)
+            warns.append(f"🟡 Конфигурация на шлюзе расходится с выданной ({n_items}: {what}) — "
                          "изменения уходят по каналу конфигурации и применятся сами")
         else:
             items = "\n".join(f"   • {_e(gwcfg.human(s))}" for s in due)
@@ -267,7 +270,7 @@ def keep_line(keep: dict | None, agent_bot: dict | None = None) -> str:
         from awgbot.domain.notices.backup import chat_ref
         return f"{what} ждут решения в чате {chat_ref(agent_bot)}"
     if keep.get("state") == "saved":
-        when = timeutil.iso_dt(keep.get("at"), year=True)
+        when = timeutil.iso_dt(keep.get("at"))                 # год — только не текущий
         return f"💾 Настройки бота шлюза в резервной копии: на {when}" if when else ""
     return ""
 
