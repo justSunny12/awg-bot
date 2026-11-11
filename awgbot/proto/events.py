@@ -1,0 +1,445 @@
+"""events.py — имена событий: что случилось, одним написанием везде.
+
+Событие называют парой из закрытых списков: имя (`evt_<область>_<объект>_<факт>`)
+и вариант — уточнение из перечня этого имени (у события без вариантов — пусто).
+В журнале и тестах пара пишется через точку: `evt_gateway_update_failed.final`.
+Имя — константа с тем же написанием: опечатка в месте выпуска падает при
+импорте, а не теряется в строке.
+
+Текста здесь нет: слова для человека рисует тот, кто событие показывает.
+"""
+from __future__ import annotations
+
+from typing import Final, Mapping
+
+# области — первый сегмент имени после `evt_`
+AREAS: Final[tuple[str, ...]] = (
+    "subscription",
+    "traffic",
+    "profile",
+    "device",
+    "interface",
+    "firewall",
+    "gateway",
+    "regionalRouting",
+    "lan",
+    "dns",
+    "softwareUpdate",
+    "backup",
+    "migration",
+    "reservePair",
+    "reserveSwitch",
+    "reserveQuorum",
+    "reserveJournal",
+    "channel",
+    "health",
+    "service",
+)
+
+# ── subscription ──────────────────────────────────────────────────────────────
+evt_subscription_expired: Final = "evt_subscription_expired"
+evt_subscription_expires_soon: Final = "evt_subscription_expires_soon"
+evt_subscription_extended: Final = "evt_subscription_extended"
+evt_subscription_grace_taken: Final = "evt_subscription_grace_taken"
+evt_subscription_paused: Final = "evt_subscription_paused"
+evt_subscription_resumed: Final = "evt_subscription_resumed"
+
+# ── traffic ───────────────────────────────────────────────────────────────────
+evt_traffic_bonus_granted: Final = "evt_traffic_bonus_granted"
+evt_traffic_month_reset: Final = "evt_traffic_month_reset"
+evt_traffic_quota_exceeded: Final = "evt_traffic_quota_exceeded"
+evt_traffic_quota_warning: Final = "evt_traffic_quota_warning"
+
+# ── profile ───────────────────────────────────────────────────────────────────
+evt_profile_blocked: Final = "evt_profile_blocked"
+evt_profile_guest_upgraded: Final = "evt_profile_guest_upgraded"
+evt_profile_invite_activated: Final = "evt_profile_invite_activated"
+evt_profile_terms_changed: Final = "evt_profile_terms_changed"
+evt_profile_unblocked: Final = "evt_profile_unblocked"
+
+# ── device ────────────────────────────────────────────────────────────────────
+evt_device_added: Final = "evt_device_added"
+evt_device_admin_bootstrap: Final = "evt_device_admin_bootstrap"
+evt_device_handed_over: Final = "evt_device_handed_over"
+evt_device_reassigned: Final = "evt_device_reassigned"
+evt_device_removed: Final = "evt_device_removed"
+
+# ── interface ─────────────────────────────────────────────────────────────────
+evt_interface_config_changed_outside: Final = "evt_interface_config_changed_outside"
+evt_interface_foreign_peer_found: Final = "evt_interface_foreign_peer_found"
+evt_interface_service_down: Final = "evt_interface_service_down"
+evt_interface_service_stayed_down: Final = "evt_interface_service_stayed_down"
+evt_interface_service_up: Final = "evt_interface_service_up"
+
+# ── firewall ──────────────────────────────────────────────────────────────────
+evt_firewall_applied_unconfirmed: Final = "evt_firewall_applied_unconfirmed"
+evt_firewall_rolled_back: Final = "evt_firewall_rolled_back"
+evt_firewall_ssh_open_to_all: Final = "evt_firewall_ssh_open_to_all"
+evt_firewall_ssh_port_followed: Final = "evt_firewall_ssh_port_followed"
+evt_firewall_ssh_port_locked: Final = "evt_firewall_ssh_port_locked"
+
+# ── gateway ───────────────────────────────────────────────────────────────────
+evt_gateway_bot_token_switched: Final = "evt_gateway_bot_token_switched"
+evt_gateway_catchup_failed: Final = "evt_gateway_catchup_failed"
+evt_gateway_caught_up: Final = "evt_gateway_caught_up"
+evt_gateway_cfg_applied: Final = "evt_gateway_cfg_applied"
+evt_gateway_config_drift: Final = "evt_gateway_config_drift"
+evt_gateway_config_drift_cleared: Final = "evt_gateway_config_drift_cleared"
+evt_gateway_followed: Final = "evt_gateway_followed"
+evt_gateway_installed: Final = "evt_gateway_installed"
+evt_gateway_join_failed: Final = "evt_gateway_join_failed"
+evt_gateway_link_down: Final = "evt_gateway_link_down"
+evt_gateway_link_i1_missing: Final = "evt_gateway_link_i1_missing"
+evt_gateway_link_port_changed_outside: Final = "evt_gateway_link_port_changed_outside"
+evt_gateway_link_up: Final = "evt_gateway_link_up"
+evt_gateway_plumbing_broken: Final = "evt_gateway_plumbing_broken"
+evt_gateway_question_pending: Final = "evt_gateway_question_pending"
+evt_gateway_rekey_declined: Final = "evt_gateway_rekey_declined"
+evt_gateway_rekey_done: Final = "evt_gateway_rekey_done"
+evt_gateway_rekey_expired: Final = "evt_gateway_rekey_expired"
+evt_gateway_rekey_failed: Final = "evt_gateway_rekey_failed"
+evt_gateway_reserve_move_failed: Final = "evt_gateway_reserve_move_failed"
+evt_gateway_reverted: Final = "evt_gateway_reverted"
+evt_gateway_tg_route_healed: Final = "evt_gateway_tg_route_healed"
+evt_gateway_tg_via_reserve: Final = "evt_gateway_tg_via_reserve"
+evt_gateway_token_apply_failed: Final = "evt_gateway_token_apply_failed"
+evt_gateway_transit_broken: Final = "evt_gateway_transit_broken"
+evt_gateway_transit_lists_failed: Final = "evt_gateway_transit_lists_failed"
+evt_gateway_update_failed: Final = "evt_gateway_update_failed"
+evt_gateway_updated: Final = "evt_gateway_updated"
+evt_gateway_uplink_apply_failed: Final = "evt_gateway_uplink_apply_failed"
+evt_gateway_uplink_declined: Final = "evt_gateway_uplink_declined"
+evt_gateway_uplink_down: Final = "evt_gateway_uplink_down"
+evt_gateway_uplink_up: Final = "evt_gateway_uplink_up"
+evt_gateway_users_moved_to_reserve: Final = "evt_gateway_users_moved_to_reserve"
+
+# ── regionalRouting ───────────────────────────────────────────────────────────
+evt_regionalRouting_access_granted: Final = "evt_regionalRouting_access_granted"
+evt_regionalRouting_access_revoked: Final = "evt_regionalRouting_access_revoked"
+evt_regionalRouting_apply_failed: Final = "evt_regionalRouting_apply_failed"
+evt_regionalRouting_apply_restored: Final = "evt_regionalRouting_apply_restored"
+evt_regionalRouting_gateway_switched: Final = "evt_regionalRouting_gateway_switched"
+evt_regionalRouting_lists_source_restored: Final = "evt_regionalRouting_lists_source_restored"
+evt_regionalRouting_lists_update_failed: Final = "evt_regionalRouting_lists_update_failed"
+evt_regionalRouting_restored: Final = "evt_regionalRouting_restored"
+evt_regionalRouting_standby_down: Final = "evt_regionalRouting_standby_down"
+evt_regionalRouting_standby_up: Final = "evt_regionalRouting_standby_up"
+evt_regionalRouting_unavailable: Final = "evt_regionalRouting_unavailable"
+
+# ── dns ───────────────────────────────────────────────────────────────────────
+evt_dns_admin_resolver_down: Final = "evt_dns_admin_resolver_down"
+evt_dns_admin_resolver_restored: Final = "evt_dns_admin_resolver_restored"
+evt_dns_private_offered: Final = "evt_dns_private_offered"
+evt_dns_resolver_down: Final = "evt_dns_resolver_down"
+evt_dns_resolver_restored: Final = "evt_dns_resolver_restored"
+
+# ── softwareUpdate ────────────────────────────────────────────────────────────
+evt_softwareUpdate_applied: Final = "evt_softwareUpdate_applied"
+evt_softwareUpdate_available: Final = "evt_softwareUpdate_available"
+evt_softwareUpdate_install_aborted: Final = "evt_softwareUpdate_install_aborted"
+evt_softwareUpdate_not_applied: Final = "evt_softwareUpdate_not_applied"
+evt_softwareUpdate_prev_data_dropped: Final = "evt_softwareUpdate_prev_data_dropped"
+evt_softwareUpdate_rolled_back: Final = "evt_softwareUpdate_rolled_back"
+
+# ── backup ────────────────────────────────────────────────────────────────────
+evt_backup_done: Final = "evt_backup_done"
+evt_backup_gateway_back: Final = "evt_backup_gateway_back"
+evt_backup_gateway_not_back: Final = "evt_backup_gateway_not_back"
+evt_backup_gateway_settings_not_returned: Final = "evt_backup_gateway_settings_not_returned"
+evt_backup_gateway_settings_returned: Final = "evt_backup_gateway_settings_returned"
+evt_backup_missed: Final = "evt_backup_missed"
+evt_backup_partial: Final = "evt_backup_partial"
+evt_backup_refused: Final = "evt_backup_refused"
+evt_backup_restore_done: Final = "evt_backup_restore_done"
+evt_backup_restore_failed: Final = "evt_backup_restore_failed"
+evt_backup_restore_rows_lost: Final = "evt_backup_restore_rows_lost"
+
+# ── migration ─────────────────────────────────────────────────────────────────
+evt_migration_device_moved: Final = "evt_migration_device_moved"
+evt_migration_needed: Final = "evt_migration_needed"
+evt_migration_ready: Final = "evt_migration_ready"
+
+# ── reservePair ───────────────────────────────────────────────────────────────
+evt_reservePair_admin_changed: Final = "evt_reservePair_admin_changed"
+evt_reservePair_direction_off: Final = "evt_reservePair_direction_off"
+evt_reservePair_direction_on: Final = "evt_reservePair_direction_on"
+evt_reservePair_gateway_link_down: Final = "evt_reservePair_gateway_link_down"
+evt_reservePair_gateway_link_up: Final = "evt_reservePair_gateway_link_up"
+evt_reservePair_gateways_all_down: Final = "evt_reservePair_gateways_all_down"
+evt_reservePair_paired: Final = "evt_reservePair_paired"
+evt_reservePair_peer_down: Final = "evt_reservePair_peer_down"
+evt_reservePair_peer_up: Final = "evt_reservePair_peer_up"
+evt_reservePair_unconfirmed: Final = "evt_reservePair_unconfirmed"
+evt_reservePair_unpaired: Final = "evt_reservePair_unpaired"
+evt_reservePair_zone_tools_failed: Final = "evt_reservePair_zone_tools_failed"
+
+# ── reserveSwitch ─────────────────────────────────────────────────────────────
+evt_reserveSwitch_dns_record_anomaly: Final = "evt_reserveSwitch_dns_record_anomaly"
+evt_reserveSwitch_dns_record_back: Final = "evt_reserveSwitch_dns_record_back"
+evt_reserveSwitch_dns_record_change_failed: Final = "evt_reserveSwitch_dns_record_change_failed"
+evt_reserveSwitch_dns_record_confirmed: Final = "evt_reserveSwitch_dns_record_confirmed"
+evt_reserveSwitch_dns_record_manual_needed: Final = "evt_reserveSwitch_dns_record_manual_needed"
+evt_reserveSwitch_dns_record_unconfirmed: Final = "evt_reserveSwitch_dns_record_unconfirmed"
+evt_reserveSwitch_dns_token_rotation_needed: Final = "evt_reserveSwitch_dns_token_rotation_needed"
+evt_reserveSwitch_forced_home: Final = "evt_reserveSwitch_forced_home"
+evt_reserveSwitch_forced_without_merge: Final = "evt_reserveSwitch_forced_without_merge"
+evt_reserveSwitch_hosting_ended: Final = "evt_reserveSwitch_hosting_ended"
+evt_reserveSwitch_hosting_failed: Final = "evt_reserveSwitch_hosting_failed"
+evt_reserveSwitch_hosting_refused: Final = "evt_reserveSwitch_hosting_refused"
+evt_reserveSwitch_hosting_started: Final = "evt_reserveSwitch_hosting_started"
+evt_reserveSwitch_kept: Final = "evt_reserveSwitch_kept"
+evt_reserveSwitch_move_failed: Final = "evt_reserveSwitch_move_failed"
+evt_reserveSwitch_moved: Final = "evt_reserveSwitch_moved"
+evt_reserveSwitch_peer_kept: Final = "evt_reserveSwitch_peer_kept"
+evt_reserveSwitch_primary_back: Final = "evt_reserveSwitch_primary_back"
+evt_reserveSwitch_return_failed: Final = "evt_reserveSwitch_return_failed"
+evt_reserveSwitch_return_resumed: Final = "evt_reserveSwitch_return_resumed"
+evt_reserveSwitch_returned: Final = "evt_reserveSwitch_returned"
+evt_reserveSwitch_rf_peer_done: Final = "evt_reserveSwitch_rf_peer_done"
+evt_reserveSwitch_rf_peer_in_use: Final = "evt_reserveSwitch_rf_peer_in_use"
+evt_reserveSwitch_rf_transit_back: Final = "evt_reserveSwitch_rf_transit_back"
+evt_reserveSwitch_rf_transit_lost: Final = "evt_reserveSwitch_rf_transit_lost"
+evt_reserveSwitch_rf_transit_on: Final = "evt_reserveSwitch_rf_transit_on"
+evt_reserveSwitch_user_moved: Final = "evt_reserveSwitch_user_moved"
+evt_reserveSwitch_user_returned: Final = "evt_reserveSwitch_user_returned"
+
+# ── reserveQuorum ─────────────────────────────────────────────────────────────
+evt_reserveQuorum_code_issued: Final = "evt_reserveQuorum_code_issued"
+evt_reserveQuorum_code_needed: Final = "evt_reserveQuorum_code_needed"
+evt_reserveQuorum_code_open_failed: Final = "evt_reserveQuorum_code_open_failed"
+evt_reserveQuorum_code_window_closed: Final = "evt_reserveQuorum_code_window_closed"
+evt_reserveQuorum_code_wrong: Final = "evt_reserveQuorum_code_wrong"
+evt_reserveQuorum_enabled: Final = "evt_reserveQuorum_enabled"
+evt_reserveQuorum_fenced: Final = "evt_reserveQuorum_fenced"
+evt_reserveQuorum_tie: Final = "evt_reserveQuorum_tie"
+evt_reserveQuorum_tie_over: Final = "evt_reserveQuorum_tie_over"
+evt_reserveQuorum_unfenced: Final = "evt_reserveQuorum_unfenced"
+
+# ── reserveJournal ────────────────────────────────────────────────────────────
+evt_reserveJournal_follow_ok: Final = "evt_reserveJournal_follow_ok"
+evt_reserveJournal_follow_stalled: Final = "evt_reserveJournal_follow_stalled"
+evt_reserveJournal_keep_write_failed: Final = "evt_reserveJournal_keep_write_failed"
+evt_reserveJournal_open_gap: Final = "evt_reserveJournal_open_gap"
+evt_reserveJournal_tail_disputed: Final = "evt_reserveJournal_tail_disputed"
+evt_reserveJournal_tail_moved: Final = "evt_reserveJournal_tail_moved"
+evt_reserveJournal_tail_self_failed: Final = "evt_reserveJournal_tail_self_failed"
+evt_reserveJournal_wait_dropped: Final = "evt_reserveJournal_wait_dropped"
+
+# ── channel ───────────────────────────────────────────────────────────────────
+evt_channel_at_primary: Final = "evt_channel_at_primary"
+evt_channel_foreign_owner: Final = "evt_channel_foreign_owner"
+evt_channel_guest_not_answering: Final = "evt_channel_guest_not_answering"
+evt_channel_handed: Final = "evt_channel_handed"
+evt_channel_pool_core_lost: Final = "evt_channel_pool_core_lost"
+evt_channel_pool_ok: Final = "evt_channel_pool_ok"
+evt_channel_pool_stale: Final = "evt_channel_pool_stale"
+evt_channel_reserve_hold_removed: Final = "evt_channel_reserve_hold_removed"
+evt_channel_take_stuck: Final = "evt_channel_take_stuck"
+evt_channel_taken: Final = "evt_channel_taken"
+evt_channel_webhook_restored: Final = "evt_channel_webhook_restored"
+evt_channel_webhook_stalled: Final = "evt_channel_webhook_stalled"
+
+# ── health ────────────────────────────────────────────────────────────────────
+evt_health_host_rebooted: Final = "evt_health_host_rebooted"
+evt_health_kernel_module_missing: Final = "evt_health_kernel_module_missing"
+evt_health_overheat: Final = "evt_health_overheat"
+evt_health_power_low: Final = "evt_health_power_low"
+evt_health_resource_high: Final = "evt_health_resource_high"
+evt_health_resource_recovered: Final = "evt_health_resource_recovered"
+evt_health_startup_remarks: Final = "evt_health_startup_remarks"
+
+# имя → его варианты (пусто — вариантов нет)
+CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
+    evt_subscription_expired: (),
+    evt_subscription_expires_soon: ("plain", "grace_offer"),
+    evt_subscription_extended: ("dated", "forever"),
+    evt_subscription_grace_taken: (),
+    evt_subscription_paused: (),
+    evt_subscription_resumed: ("auto", "email_code", "by_admin"),
+    evt_traffic_bonus_granted: (),
+    evt_traffic_month_reset: (),
+    evt_traffic_quota_exceeded: ("admin_device", "device", "handed_device", "admin_profile", "profile", "profile_no_bonus"),
+    evt_traffic_quota_warning: ("device", "profile"),
+    evt_profile_blocked: ("device_by_admin", "device_by_owner", "device_by_holder", "profile_by_admin"),
+    evt_profile_guest_upgraded: (),
+    evt_profile_invite_activated: ("guest_upgraded",),
+    evt_profile_terms_changed: ("device_limit", "traffic_limit", "period"),
+    evt_profile_unblocked: ("device_by_holder", "device", "profile"),
+    evt_device_added: ("by_admin",),
+    evt_device_admin_bootstrap: (),
+    evt_device_handed_over: (),
+    evt_device_reassigned: ("to", "to_with_slot", "from", "holder"),
+    evt_device_removed: ("by_holder", "by_admin", "profile_deleted", "by_owner"),
+    evt_interface_config_changed_outside: ("peer_gone",),
+    evt_interface_foreign_peer_found: (),
+    evt_interface_service_down: (),
+    evt_interface_service_stayed_down: (),
+    evt_interface_service_up: (),
+    evt_firewall_applied_unconfirmed: (),
+    evt_firewall_rolled_back: ("expired", "cut", "cancelled"),
+    evt_firewall_ssh_open_to_all: (),
+    evt_firewall_ssh_port_followed: ("reassert_failed",),
+    evt_firewall_ssh_port_locked: (),
+    evt_gateway_bot_token_switched: (),
+    evt_gateway_catchup_failed: (),
+    evt_gateway_caught_up: (),
+    evt_gateway_cfg_applied: (),
+    evt_gateway_config_drift: (),
+    evt_gateway_config_drift_cleared: (),
+    evt_gateway_followed: ("up", "down"),
+    evt_gateway_installed: (),
+    evt_gateway_join_failed: ("expired", "stuck", "stale", "revert_failed"),
+    evt_gateway_link_down: (),
+    evt_gateway_link_i1_missing: (),
+    evt_gateway_link_port_changed_outside: (),
+    evt_gateway_link_up: (),
+    evt_gateway_plumbing_broken: (),
+    evt_gateway_question_pending: (),
+    evt_gateway_rekey_declined: (),
+    evt_gateway_rekey_done: (),
+    evt_gateway_rekey_expired: (),
+    evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart"),
+    evt_gateway_reserve_move_failed: (),
+    evt_gateway_reverted: (),
+    evt_gateway_tg_route_healed: (),
+    evt_gateway_tg_via_reserve: (),
+    evt_gateway_token_apply_failed: (),
+    evt_gateway_transit_broken: (),
+    evt_gateway_transit_lists_failed: (),
+    evt_gateway_update_failed: ("retry", "final", "refused"),
+    evt_gateway_updated: (),
+    evt_gateway_uplink_apply_failed: (),
+    evt_gateway_uplink_declined: (),
+    evt_gateway_uplink_down: (),
+    evt_gateway_uplink_up: (),
+    evt_gateway_users_moved_to_reserve: ("dead", "seen"),
+    evt_regionalRouting_access_granted: (),
+    evt_regionalRouting_access_revoked: (),
+    evt_regionalRouting_apply_failed: (),
+    evt_regionalRouting_apply_restored: (),
+    evt_regionalRouting_gateway_switched: (),
+    evt_regionalRouting_lists_source_restored: (),
+    evt_regionalRouting_lists_update_failed: ("down", "gone", "empty"),
+    evt_regionalRouting_restored: ("gateway_up",),
+    evt_regionalRouting_standby_down: (),
+    evt_regionalRouting_standby_up: (),
+    evt_regionalRouting_unavailable: ("switch_refused", "no_path", "gateway_down"),
+    evt_dns_admin_resolver_down: (),
+    evt_dns_admin_resolver_restored: (),
+    evt_dns_private_offered: (),
+    evt_dns_resolver_down: ("unit_inactive", "no_answer"),
+    evt_dns_resolver_restored: (),
+    evt_softwareUpdate_applied: (),
+    evt_softwareUpdate_available: (),
+    evt_softwareUpdate_install_aborted: ("partial", "reverted", "reverted_with_data"),
+    evt_softwareUpdate_not_applied: (),
+    evt_softwareUpdate_prev_data_dropped: (),
+    evt_softwareUpdate_rolled_back: (),
+    evt_backup_done: (),
+    evt_backup_gateway_back: (),
+    evt_backup_gateway_not_back: ("empty_server", "same_link"),
+    evt_backup_gateway_settings_not_returned: (),
+    evt_backup_gateway_settings_returned: (),
+    evt_backup_missed: (),
+    evt_backup_partial: (),
+    evt_backup_refused: (),
+    evt_backup_restore_done: (),
+    evt_backup_restore_failed: ("version_switch", "plain"),
+    evt_backup_restore_rows_lost: (),
+    evt_migration_device_moved: (),
+    evt_migration_needed: ("interface_pending", "ready"),
+    evt_migration_ready: (),
+    evt_reservePair_admin_changed: (),
+    evt_reservePair_direction_off: (),
+    evt_reservePair_direction_on: (),
+    evt_reservePair_gateway_link_down: (),
+    evt_reservePair_gateway_link_up: (),
+    evt_reservePair_gateways_all_down: (),
+    evt_reservePair_paired: (),
+    evt_reservePair_peer_down: (),
+    evt_reservePair_peer_up: (),
+    evt_reservePair_unconfirmed: (),
+    evt_reservePair_unpaired: (),
+    evt_reservePair_zone_tools_failed: (),
+    evt_reserveSwitch_dns_record_anomaly: ("missing", "multiple", "foreign"),
+    evt_reserveSwitch_dns_record_back: (),
+    evt_reserveSwitch_dns_record_change_failed: ("provider_refused", "own_address_unknown", "fact_timeout"),
+    evt_reserveSwitch_dns_record_confirmed: (),
+    evt_reserveSwitch_dns_record_manual_needed: ("back", "move"),
+    evt_reserveSwitch_dns_record_unconfirmed: (),
+    evt_reserveSwitch_dns_token_rotation_needed: (),
+    evt_reserveSwitch_forced_home: ("journal", "replica"),
+    evt_reserveSwitch_forced_without_merge: (),
+    evt_reserveSwitch_hosting_ended: (),
+    evt_reserveSwitch_hosting_failed: ("zone_gone", "blocked", "launch_failed"),
+    evt_reserveSwitch_hosting_refused: (),
+    evt_reserveSwitch_hosting_started: ("button", "rf", "code", "dead"),
+    evt_reserveSwitch_kept: ("tg", "relaunch", "record", "serve"),
+    evt_reserveSwitch_move_failed: ("released",),
+    evt_reserveSwitch_moved: ("button", "rf", "code", "dead"),
+    evt_reserveSwitch_peer_kept: ("relaunch", "record", "serve", "tg"),
+    evt_reserveSwitch_primary_back: ("auto", "manual"),
+    evt_reserveSwitch_return_failed: ("retry", "final"),
+    evt_reserveSwitch_return_resumed: ("with_bot", "vpn_only"),
+    evt_reserveSwitch_returned: (),
+    evt_reserveSwitch_rf_peer_done: (),
+    evt_reserveSwitch_rf_peer_in_use: (),
+    evt_reserveSwitch_rf_transit_back: (),
+    evt_reserveSwitch_rf_transit_lost: (),
+    evt_reserveSwitch_rf_transit_on: (),
+    evt_reserveSwitch_user_moved: ("rf", "plain"),
+    evt_reserveSwitch_user_returned: (),
+    evt_reserveQuorum_code_issued: (),
+    evt_reserveQuorum_code_needed: ("at_primary", "at_reserve"),
+    evt_reserveQuorum_code_open_failed: (),
+    evt_reserveQuorum_code_window_closed: ("taken", "link", "seen", "quorum"),
+    evt_reserveQuorum_code_wrong: (),
+    evt_reserveQuorum_enabled: (),
+    evt_reserveQuorum_fenced: (),
+    evt_reserveQuorum_tie: ("candidate", "leader"),
+    evt_reserveQuorum_tie_over: ("moved", "stayed", "fenced"),
+    evt_reserveQuorum_unfenced: (),
+    evt_reserveJournal_follow_ok: (),
+    evt_reserveJournal_follow_stalled: (),
+    evt_reserveJournal_keep_write_failed: ("no_space", "io"),
+    evt_reserveJournal_open_gap: (),
+    evt_reserveJournal_tail_disputed: ("crash", "c9", "self"),
+    evt_reserveJournal_tail_moved: ("crash", "c9", "self"),
+    evt_reserveJournal_tail_self_failed: (),
+    evt_reserveJournal_wait_dropped: (),
+    evt_channel_at_primary: (),
+    evt_channel_foreign_owner: (),
+    evt_channel_guest_not_answering: (),
+    evt_channel_handed: (),
+    evt_channel_pool_core_lost: (),
+    evt_channel_pool_ok: (),
+    evt_channel_pool_stale: (),
+    evt_channel_reserve_hold_removed: (),
+    evt_channel_take_stuck: (),
+    evt_channel_taken: (),
+    evt_channel_webhook_restored: (),
+    evt_channel_webhook_stalled: (),
+    evt_health_host_rebooted: (),
+    evt_health_kernel_module_missing: (),
+    evt_health_overheat: (),
+    evt_health_power_low: (),
+    evt_health_resource_high: ("cpu", "ram", "disk"),
+    evt_health_resource_recovered: ("cpu", "ram", "disk"),
+    evt_health_startup_remarks: (),
+}
+
+
+def problem(kind: str, variant: str = "") -> str | None:
+    """Чем пара не из каталога: `kind` — имени нет, `variant` — у имени нет такого
+    варианта; `None` — пара из каталога."""
+    variants = CATALOG.get(kind)
+    if variants is None:
+        return "kind"
+    if variant and variant not in variants:
+        return "variant"
+    return None
+
+
+def name(kind: str, variant: str = "") -> str:
+    """Запись пары для журнала и тестов: `kind` или `kind.variant`."""
+    return f"{kind}.{variant}" if variant else kind
