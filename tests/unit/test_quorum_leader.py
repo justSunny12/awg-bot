@@ -6,7 +6,9 @@
 который лишается кворума при «да» ≥ v/2, — бот основы глохнет на ровном месте;
 «да» под чужой эпохой, прежним поколением после окна или со взглядом `held` в
 счёте — возврат к записи при живом новом держателе; старт с правом записи —
-то же после перезапуска.
+то же после перезапуска; эпоха по решению о переезде, ограждённая до первых
+голосов, — гость без права записи и без бота ровно тогда, когда голосующие
+молчат (открытие по аварийному коду).
 """
 from __future__ import annotations
 
@@ -299,3 +301,45 @@ def test_reply_carries_role_count_generation_and_epoch():
     ld.tick(T0)
     r = ld.reply_for(p, T0)
     assert (r.r, r.y) == ("lead", 2)
+
+
+# ── эпоха по решению: счёт «нет» — с первого большинства «да» ───────────────
+
+def _unarmed(v: int) -> Leader:
+    ld = _leader(v)
+    ld.unarmed, ld.fenced, ld.starting = True, False, False
+    return ld
+
+
+@pytest.mark.parametrize("v", [2, 3, 4])
+def test_an_epoch_given_by_a_decision_is_not_fenced_while_no_majority_has_been_seen(v):
+    ld = _unarmed(v)
+    for dt in (0, T.down_s, T.down_rf_s + T.yes_window_s, 3600):
+        assert ld.tick(T0 + dt) == "" and not ld.fenced, f"без голосов ограждён через {dt} с"
+    assert ld.unarmed and ld.role() == "lead"
+
+
+def test_less_than_half_of_yes_neither_arms_nor_fences_such_an_epoch():
+    ld = _unarmed(3)
+    _probe(ld, "a1", "see", T0)
+    assert ld.tick(T0) == "" and ld.unarmed, "одно «да» из трёх привело правило в силу"
+    assert ld.tick(T0 + T.down_s + 1) == "" and not ld.fenced
+
+
+def test_the_first_majority_arms_the_rule_and_then_the_loss_of_it_fences():
+    ld = _unarmed(2)
+    _probe(ld, "a1", "see", T0)
+    assert ld.tick(T0) == "" and not ld.unarmed and not ld.fenced, "первое большинство не привело правило в силу"
+    lost = T0 + T.yes_window_s + 1
+    assert ld.tick(lost) == "", "лишение раньше T_down"
+    assert ld.tick(lost + T.down_s) == "fence" and ld.fenced, "после первого большинства потеря голосов не ограждает"
+
+
+def test_a_fenced_epoch_by_decision_returns_by_the_usual_window_and_is_armed():
+    ld = _unarmed(2)
+    ld.fence_now(T0)                                          # журнал без права записи (вебхук не здесь)
+    assert ld.unarmed, "ограждение извне сочло большинство увиденным"
+    _probe(ld, "a1", "see", T0)
+    assert ld.tick(T0) == "" and not ld.unarmed, "«да» большинства под ограждением не отмечено"
+    _probe(ld, "a1", "see", T0 + T.unfence_s)
+    assert ld.tick(T0 + T.unfence_s) == "unfence"

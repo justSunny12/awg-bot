@@ -84,6 +84,10 @@ class ReserveQuorumLeaderMixin:
                 # начатого лишённой кворума основой (журнал self/follower), или при чужой эпохе (holder
                 # peer) — ограждена, снимет большинство «да» за окно U (не «старт»: без Т-К7)
                 ld.fenced, ld.starting = self._quorum_jrn_wants_fence(), False
+            if self._quorum_guest_unarmed() and not self._quorum_jrn_wants_fence():
+                # эпоха у гостя по решению о переезде: право записи без ожидания голосов, старта без права нет
+                ld.unarmed, ld.fenced, ld.starting = True, False, False
+                self.__dict__["_quo_start_pending"] = False
             self.__dict__["_quo_ld_at"] = now
         else:
             if tuple(ld.voters) != tuple(voters) or ld.gen.g != g:
@@ -208,8 +212,11 @@ class ReserveQuorumLeaderMixin:
         if self.__dict__.pop("_quo_qstate_due", False) and self.reserve_online():
             meta = self.db.jrn_meta()                         # принял чужую эпоху: второй стороне qstate — ответом придёт её свежий st
             actions.append(("send", "qstate", {"l": ld.l, "e": int(meta["epoch"]), "holder": str(meta["holder"]), "r": str(meta["role"])}))
+        unarmed = ld.unarmed
         act = ld.tick(now)
         y = ld.yes_count(now)
+        if unarmed and not ld.unarmed:
+            self._quorum_guest_armed(y, ld.v)
         if act == "fence":
             log.warning("кворум: «%s» без кворума — да %d из %d (%s)", self._quorum_my_name(), y, ld.v, self._quorum_views_brief(ld, now))
             self.__dict__["_quo_fenced_since"] = timeutil.now_iso()
@@ -247,12 +254,15 @@ class ReserveQuorumLeaderMixin:
         рычагом) — она подстраивается под журнал, иначе «да» большинства не сняли бы
         ограждение никогда (правило выдаёт `unfence` только из fenced) или сняли бы его
         при чужой эпохе."""
+        if getattr(self, "guest", False):
+            ld.unarmed = self._quorum_guest_unarmed()         # эпоху гостю могли передать уже при машине (переезд кнопкой)
         want = self._quorum_jrn_wants_fence()
         if want and not ld.fenced:
             ld.fence_now(now)
             log.info("кворум: журнал без права записи, машина лидера — ограждена")
-        elif not want and ld.fenced and not ld.starting:
-            ld.fenced, ld.high_since, ld.low_since = False, None, None   # счёт «нет» — заново: T_down от этого момента
+        elif not want and ld.fenced and (ld.unarmed or not ld.starting):
+            # счёт «нет» — заново: T_down от этого момента (у эпохи по решению — от первого большинства «да»)
+            ld.fenced, ld.starting, ld.high_since, ld.low_since = False, False, None, None
             log.info("кворум: право записи в журнале здесь — машина лидера без ограждения")
         try:
             meta = self.db.jrn_meta()
@@ -299,12 +309,41 @@ class ReserveQuorumLeaderMixin:
             return ""
         return "ready" if self.__dict__.get("_guest_quorum") else "waiting"
 
+    def _quorum_guest_unarmed(self) -> bool:
+        """Гость держит эпоху по решению о переезде (открытие по точкам или коду, передача бота,
+        «основа не передала бота»), а большинства «да» под ней ещё не было. Право записи даёт решение:
+        голосующие о госте — основа и её шлюзы, при открытии по аварийному коду они молчат по определению,
+        и ждать их «да» значило бы оставить основу без бота ровно в том случае, для которого код нужен.
+        Отметка первого большинства — номером эпохи (`rsv_qlog.armed`): перезапуск гостя после неё — старт
+        без права записи, как у лидера дома; новая передача эпохи начинает заново."""
+        if not getattr(self, "guest", False):
+            return False
+        try:
+            meta = self.db.jrn_meta()
+        except Exception:                                     # noqa: BLE001
+            return False
+        if meta["holder"] != "self" or int(meta["epoch"]) < 1:
+            return False
+        return int((self.rsv_get("rsv_qlog").get("armed") or {}).get("e") or 0) != int(meta["epoch"])
+
+    def _quorum_guest_armed(self, y: int, v: int) -> None:
+        """Первое большинство «да» под эпохой гостя: дальше — правило лидера как дома."""
+        e = int(self.db.jrn_meta()["epoch"])
+        self.rsv_update("rsv_qlog", armed={"e": e, "at": timeutil.now_iso()})
+        log.info("кворум: «%s» — да %d из %d под эпохой %s, правило лидера в силе", self._quorum_my_name(), y, v, e)
+
     def reserve_quorum_guest_start(self) -> None:
         """Старт гостя: состав приходит от бота резерва по локальному каналу
         первым словом сессии, а до него гость не знает, не возвращает ли основа пользователей
         прямо сейчас (аварийный возврат по Q1) — без права записи, пока состав не пришёл и правило
-        лидера не набрало большинство «да». Состояние `waiting` снимает только состав."""
+        лидера не набрало большинство «да». Состояние `waiting` снимает только состав. Эпоха по
+        решению о переезде, под которой большинства ещё не было (`_quorum_guest_unarmed`), права
+        записи на старте не теряет."""
         if self.reserve_quorum_guest_phase() != "waiting":
+            return
+        if self._quorum_guest_unarmed() and not self._quorum_jrn_fenced():
+            log.info("кворум: эпоха у гостя по решению о переезде, большинства «да» под ней ещё не было — "
+                     "право записи здесь, правило лидера — с первого большинства")
             return
         meta = self.db.jrn_fence(why="кворум: старт гостя — жду состав")
         if meta is None and not self._quorum_jrn_fenced():

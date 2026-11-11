@@ -10,6 +10,10 @@ T_down_rf. Возврат (`unfence`): Y ≥ v/2 дольше U, все «да»
 (взгляд `held` не считается). На старте лидер без права записи: первое
 большинство «да» снимает ограждение без окна U. Проба с эпохой больше моей —
 `adopt`: эпоху держит другая сторона, решает вызывающий (`jrn_adopt`).
+Эпоха у лидера по решению о переезде, а большинства «да» под ней ещё не было
+(`unarmed`, гость): право записи есть, счёт «нет» не идёт — правило вступает
+в силу с первого большинства «да»; голосующие о госте — основа и её шлюзы, и
+при открытии по аварийному коду они молчат по определению.
 В отъезде (`q2`) ответчик дома считает «да» для возврата «сразу» (Q2):
 роль в ответе `follow`, эпоха пробы не сверяется, ограждения нет.
 
@@ -49,6 +53,7 @@ class Leader:
     high_since: float | None = None
     fenced_at: float = 0.0
     q2: bool = False                               # отъезд: счёт «да» для возврата «сразу», роль follow
+    unarmed: bool = False                          # эпоха по решению, большинства «да» под ней ещё не было — не ограждает
 
     # ── вход ────────────────────────────────────────────────────────────────
     def probe_in(self, p: Probe, now: float) -> str:
@@ -99,6 +104,7 @@ class Leader:
         yes = self.yes_nodes(now)
         if half_or_more(len(yes), self.v):
             self.low_since = None
+            self.unarmed = False
             if not self.fenced:
                 return ""
             if self.high_since is None:
@@ -108,7 +114,7 @@ class Leader:
                 return "unfence"
             return ""
         self.high_since = None
-        if self.fenced:
+        if self.fenced or self.unarmed:
             return ""
         if self.low_since is None:
             self.low_since = now

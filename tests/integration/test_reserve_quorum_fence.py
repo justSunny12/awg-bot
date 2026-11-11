@@ -18,7 +18,9 @@ fence.py): старт без права записи до
 вернувшийся к записи, — бот молчит пользователям, хотя его все видят; Т-К7 на
 каждый такт — шум у админа, Т-К8 после старта — ложная тревога «кворум
 вернулся», хотя его не теряли; принятая по пробе чужая эпоха, которую тут же
-снимает страховка такта, — два писателя под разными эпохами.
+снимает страховка такта, — два писателя под разными эпохами; гость, которому
+эпоху дали решением о переезде, ждёт «да» основы и её шлюзов — после открытия
+по аварийному коду у основы нет ни записи, ни бота, пока её шлюзы молчат.
 """
 from __future__ import annotations
 
@@ -452,3 +454,114 @@ def test_the_guest_starts_without_write_until_the_composition_arrives(services, 
     q.probe("a")
     q.tick()
     assert q.meta()[:2] == ("self", "holder"), "гость с большинством «да» не вернулся к записи"
+
+
+# ── гость: эпоха по решению о переезде ──────────────────────────────────────
+
+def _guest_with_epoch(services, monkeypatch) -> _Q:
+    """Гость, которому эпоху передали (открытие по точкам или коду, передача бота)."""
+    monkeypatch.setattr(config, "GUEST", True)
+    q = _Q(services, monkeypatch)
+    services.db.jrn_pass(holder="peer", role="follower", why="подготовка")
+    services.db.jrn_pass(holder="self", role="holder", why="подготовка: открытие")
+    assert q.meta()[:2] == ("self", "holder") and q.meta()[2] >= 1
+    return q
+
+
+def _restart(services) -> None:
+    """Перезапуск процесса гостя: память кворума с нуля, база та же."""
+    for k in [k for k in services.__dict__ if k.startswith(("_quo", "_rsv_q", "_guest_q")) and k != "_quorum_info"]:
+        services.__dict__.pop(k)
+
+
+def _armed(q) -> dict:
+    return dict(q.s.rsv_get("rsv_qlog").get("armed") or {})
+
+
+def test_a_guest_opened_by_a_decision_keeps_the_write_while_the_voters_are_silent(services, monkeypatch):
+    """Открытие по аварийному коду: голосующие о госте — основа и её шлюзы — молчат по
+    определению. Право записи (и с ним вебхук) даёт решение, а не их «да»."""
+    q = _guest_with_epoch(services, monkeypatch)
+    services.reserve_quorum_guest_start()
+    assert q.meta()[:2] == ("self", "holder"), "старт гостя отнял право записи у эпохи по решению"
+    assert services.guest_can_take_tg(), "вебхук гостю после открытия не положен"
+    assert not services.reserve_quorum_fenced() and not q.fenced_mark()
+    services.reserve_quorum_guest_in({"l": "a", "g": 1, "members": MEMBERS, "port": 8789})
+    acts = []
+    for _ in range(6):
+        acts += q.tick()
+        q.advance(W)
+    assert q.meta()[:2] == ("self", "holder"), "правило лидера оградило гостя до первого большинства"
+    assert _notes(acts) == [] and not q.fenced_mark(), "без голосов после открытия — Т-К7"
+    assert services.reserve_quorum_count()["role"] == "lead" and not _armed(q)
+
+
+def test_the_first_majority_puts_the_rule_in_force_for_the_guest(services, monkeypatch):
+    q = _guest_with_epoch(services, monkeypatch)
+    services.reserve_quorum_guest_start()
+    services.reserve_quorum_guest_in({"l": "a", "g": 1, "members": MEMBERS, "port": 8789})
+    q.tick()
+    q.probe("a1")
+    q.tick()
+    assert not _armed(q), "одно «да» из трёх отмечено большинством"
+    q.probe("a1")
+    q.probe("a2")
+    assert _notes(q.tick()) == [], "первое большинство после открытия — не Т-К8: кворума не теряли"
+    assert _armed(q).get("e") == q.meta()[2], "первое большинство под эпохой не отмечено"
+    acts = _fence(q)
+    assert q.meta()[:2] == ("self", "follower") and len(_notes(acts)) == 1, "после первого большинства потеря голосов не ограждает"
+
+
+def test_a_restart_before_the_first_majority_keeps_the_write_and_after_it_does_not(services, monkeypatch):
+    q = _guest_with_epoch(services, monkeypatch)
+    services.reserve_quorum_guest_start()
+    services.reserve_quorum_guest_in({"l": "a", "g": 1, "members": MEMBERS, "port": 8789})
+    q.tick()
+    _restart(services)
+    services.reserve_quorum_guest_start()
+    assert q.meta()[:2] == ("self", "holder"), "перезапуск до первого большинства отнял право записи"
+    services.reserve_quorum_guest_in({"l": "a", "g": 1, "members": MEMBERS, "port": 8789})
+    q.tick()
+    q.probe("a")
+    q.probe("a1")
+    q.tick()
+    assert _armed(q)
+    _restart(services)
+    services.reserve_quorum_guest_start()                     # большинство уже было: основа могла забрать пользователей, пока гостя не было
+    assert q.meta()[:2] == ("self", "follower"), "перезапуск после первого большинства оставил право записи"
+    services.reserve_quorum_guest_in({"l": "a", "g": 1, "members": MEMBERS, "port": 8789})
+    q.tick()
+    assert q.meta()[:2] == ("self", "follower")
+    q.probe("a")
+    q.probe("a1")
+    q.tick()
+    assert q.meta()[:2] == ("self", "holder"), "первое большинство после перезапуска не вернуло запись"
+
+
+def test_an_epoch_handed_over_to_a_running_guest_needs_no_votes(services, monkeypatch):
+    """Переезд кнопкой: гость стартует следующим, машина лидера уже есть, эпоху ему передают позже."""
+    monkeypatch.setattr(config, "GUEST", True)
+    q = _Q(services, monkeypatch)
+    services.db.jrn_pass(holder="peer", role="follower", why="подготовка: следую за основой")
+    services.reserve_quorum_guest_start()
+    services.reserve_quorum_guest_in({"l": "a", "g": 1, "members": MEMBERS, "port": 8789})
+    q.tick()
+    assert q.meta()[:2] == ("peer", "follower")
+    services.db.jrn_pass(holder="self", role="holder", why="передача бота")
+    for _ in range(4):
+        q.tick()
+        q.advance(W)
+    assert q.meta()[:2] == ("self", "holder"), "эпоха, переданная гостю, ограждена до голосов"
+    assert services.reserve_quorum_count()["role"] == "lead"
+
+
+def test_an_epoch_taken_back_by_the_base_leaves_the_guest_without_the_write(services, monkeypatch):
+    q = _guest_with_epoch(services, monkeypatch)
+    services.reserve_quorum_guest_start()
+    services.reserve_quorum_guest_in({"l": "a", "g": 1, "members": MEMBERS, "port": 8789})
+    q.tick()
+    e = q.meta()[2]
+    q.probe("a", e=e + 1)                                     # основа забрала пользователей: проба с эпохой больше
+    q.tick()
+    assert q.meta() == ("peer", "follower", e + 1), "эпоха основы больше не принята гостем без первого большинства"
+    assert services.reserve_quorum_count()["role"] == "fenced"

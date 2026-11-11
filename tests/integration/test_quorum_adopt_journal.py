@@ -4,9 +4,11 @@ infra/db/jrn.py): точка расхождения при принятии эп
 - основа принимает эпоху гостя по пробе голосующего: точка расхождения —
   подтверждённое резервом (её неподтверждённые решения — в хвост, не затираются),
   события гостя после неё применяются, а не теряются;
-- гость после перезапуска стартует огороженным («жду состав», self/follower):
-  `takeover` от бота резерва эпоху не поднимает и вебхук не даёт — ограждение
-  снимают состав и голоса, иначе эпоха + 1 и вебхук на каждый hello;
+- гость, под эпохой которого большинство «да» уже было, после перезапуска стартует
+  огороженным («жду состав», self/follower): `takeover` от бота резерва эпоху не
+  поднимает и вебхук не даёт — ограждение снимают состав и голоса, иначе эпоха + 1
+  и вебхук на каждый hello; до первого большинства право записи даёт решение о
+  переезде — перезапуск его не отнимает, `takeover` эпоху тоже не поднимает;
 - возврат по кнопке при огороженном госте: он отдаёт эпоху основе (holder peer), а не
   остаётся self/follower под прежней e — иначе пробы голосующих сняли бы ограждение,
   и он снова писал бы под той же эпохой, что основа.
@@ -16,7 +18,8 @@ infra/db/jrn.py): точка расхождения при принятии эп
 (util/rsvjrn/opener), ключи — заглушки.
 
 Цена ошибки: решения, принятые гостем за время аварии, молча исчезают у основы
-(базы расходятся); два писателя под одной эпохой; вебхук у гостя без большинства «да».
+(базы расходятся); два писателя под одной эпохой; вебхук у перезапущенного гостя, чью
+эпоху основа могла забрать, без большинства «да».
 """
 from __future__ import annotations
 
@@ -88,8 +91,29 @@ def test_adopting_the_guests_epoch_keeps_my_unconfirmed_decisions_in_the_tail_an
 
 # ── огороженный гость ───────────────────────────────────────────────────────
 
+def _majority_seen(duo) -> None:
+    """Под эпохой гостя большинство «да» уже было — правило лидера в силе."""
+    with duo.as_guest():
+        duo.g.rsv_update("rsv_qlog", armed={"e": int(duo.gdb.jrn_meta()["epoch"])})
+
+
+def test_takeover_does_not_bump_the_epoch_of_a_guest_that_keeps_the_write_by_the_decision(duo):
+    _opened(duo)
+    with duo.as_guest():
+        m0 = duo.gdb.jrn_meta()
+    _restart_guest(duo)
+    with duo.as_guest():
+        duo.g.reserve_quorum_guest_start()
+        assert duo.g.guest_can_take_tg(), "перезапуск до первого большинства отнял право на вебхук"
+        for _ in range(3):
+            duo.g.guest_jrn_in("takeover", {})
+        m1 = duo.gdb.jrn_meta()
+        assert (m1["holder"], m1["role"], m1["epoch"]) == ("self", "holder", m0["epoch"]), "takeover поднял эпоху держателя"
+
+
 def test_takeover_does_not_bump_the_epoch_of_a_fenced_guest(duo):
     _opened(duo)
+    _majority_seen(duo)
     with duo.as_guest():
         m0 = duo.gdb.jrn_meta()
     _restart_guest(duo)
@@ -107,10 +131,12 @@ def test_takeover_does_not_bump_the_epoch_of_a_fenced_guest(duo):
 
 def test_a_fenced_guest_hands_the_epoch_over_on_release(duo):
     _opened(duo)
+    _majority_seen(duo)
     _restart_guest(duo)
     with duo.as_guest():
         duo.g.reserve_quorum_guest_start()
         e = duo.gdb.jrn_meta()["epoch"]
+        assert duo.gdb.jrn_meta()["role"] == "follower", "подготовка: гость не огорожен"
         body = duo.g.guest_jrn_release()
         m = duo.gdb.jrn_meta()
         assert (m["holder"], m["role"]) == ("peer", "follower"), f"огороженный гость не отдал эпоху: {m['holder']}/{m['role']}"
