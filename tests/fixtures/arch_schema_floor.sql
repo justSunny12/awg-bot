@@ -3,11 +3,9 @@
 -- python -m tests.unit.test_arch_schema_floor
 CREATE INDEX action_log_actor ON action_log(actor, at);
 CREATE INDEX action_log_at ON action_log(at);
-CREATE INDEX idx_clients_invite ON clients(invite_code);
+CREATE INDEX identities_participant ON identities(participant_id, provider);
 CREATE INDEX idx_devices_client ON devices(client_id);
 CREATE INDEX idx_devices_holder ON devices(holder_client_id) WHERE holder_client_id IS NOT NULL;
-CREATE INDEX idx_friend_code ON device_friend(friend_code);
-CREATE INDEX idx_friend_tg ON device_friend(friend_tg_id);
 CREATE INDEX idx_h_block_at ON client_block_histories(archived_at);
 CREATE INDEX idx_h_block_cli ON client_block_histories(client_id);
 CREATE INDEX idx_h_clients_at ON clients_histories(archived_at);
@@ -42,10 +40,9 @@ CREATE TABLE client_quota_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, clien
 CREATE TABLE client_routing_domains (client_id INTEGER NOT NULL, domain TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (client_id, domain), FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE);
 CREATE TABLE client_subscription (client_id INTEGER PRIMARY KEY, period_start TEXT, period_end TEXT, period_kind TEXT, status TEXT NOT NULL DEFAULT 'active', notified_thresholds TEXT NOT NULL DEFAULT '', FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE);
 CREATE TABLE client_subscription_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, period_start TEXT, period_end TEXT, period_kind TEXT, status TEXT, archived_at TEXT NOT NULL, close_reason TEXT);
-CREATE TABLE clients (id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER UNIQUE, name TEXT NOT NULL, device_limit INTEGER NOT NULL DEFAULT 1, block_reason INTEGER NOT NULL DEFAULT 0, activation_status TEXT NOT NULL DEFAULT 'pending', invite_code TEXT, is_service INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'owner', tg_name TEXT NOT NULL DEFAULT '', tg_name_at TEXT, tg_username TEXT NOT NULL DEFAULT '', routing_allowed INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE clients_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, tg_id INTEGER, name TEXT, device_limit INTEGER, block_reason INTEGER, is_service INTEGER, created_at TEXT, archived_at TEXT NOT NULL, close_reason TEXT);
-CREATE TABLE device_friend (device_id INTEGER PRIMARY KEY, friend_tg_id INTEGER, friend_code TEXT, friend_status TEXT, FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE);
-CREATE TABLE device_friend_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id INTEGER NOT NULL, client_id INTEGER, friend_tg_id INTEGER, friend_code TEXT, friend_status TEXT, archived_at TEXT NOT NULL, close_reason TEXT);
+CREATE TABLE clients (id INTEGER PRIMARY KEY AUTOINCREMENT, participant_id INTEGER UNIQUE REFERENCES participants(id) ON DELETE SET NULL, name TEXT NOT NULL, device_limit INTEGER NOT NULL DEFAULT 1, block_reason INTEGER NOT NULL DEFAULT 0, activation_status TEXT NOT NULL DEFAULT 'pending', is_service INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'owner', routing_allowed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE clients_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, who TEXT, name TEXT, device_limit INTEGER, block_reason INTEGER, is_service INTEGER, created_at TEXT, archived_at TEXT NOT NULL, close_reason TEXT);
+CREATE TABLE device_friend_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id INTEGER NOT NULL, client_id INTEGER, who TEXT, friend_status TEXT, archived_at TEXT NOT NULL, close_reason TEXT);
 CREATE TABLE device_quota_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id INTEGER NOT NULL, client_id INTEGER, traffic_limit INTEGER NOT NULL DEFAULT 0, archived_at TEXT NOT NULL, close_reason TEXT);
 CREATE TABLE device_traffic (device_id INTEGER PRIMARY KEY, traffic_limit INTEGER NOT NULL DEFAULT 0, traffic_rx_month INTEGER NOT NULL DEFAULT 0, traffic_tx_month INTEGER NOT NULL DEFAULT 0, traffic_rx_period INTEGER NOT NULL DEFAULT 0, traffic_tx_period INTEGER NOT NULL DEFAULT 0, rf_rx_month INTEGER NOT NULL DEFAULT 0, rf_tx_month INTEGER NOT NULL DEFAULT 0, last_handshake INTEGER, missing_count INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE);
 CREATE TABLE devices (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, name TEXT NOT NULL, private_key TEXT, public_key TEXT NOT NULL UNIQUE, preshared_key TEXT NOT NULL, address TEXT NOT NULL UNIQUE, block_reason INTEGER NOT NULL DEFAULT 0, routing_on INTEGER NOT NULL DEFAULT 0, iface TEXT NOT NULL DEFAULT '', is_gateway INTEGER NOT NULL DEFAULT 0, twin_of INTEGER, created_at TEXT NOT NULL, holder_client_id INTEGER, FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE, FOREIGN KEY (holder_client_id) REFERENCES clients(id) ON DELETE SET NULL);
@@ -61,7 +58,7 @@ CREATE TABLE kernel_idem (scope TEXT NOT NULL, key TEXT NOT NULL, print TEXT NOT
 CREATE TABLE migration_cohort (device_id INTEGER PRIMARY KEY, FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE);
 CREATE TABLE participant_roles (participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('admin', 'peer_admin')), PRIMARY KEY (participant_id, role));
 CREATE TABLE participants (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
-CREATE TABLE reserve_peer (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', host TEXT NOT NULL, pair_if TEXT NOT NULL, pair_port INTEGER NOT NULL, peer_port INTEGER NOT NULL, pair_cidr TEXT NOT NULL, listener INTEGER NOT NULL DEFAULT 0, bot_username TEXT NOT NULL DEFAULT '', peer_admin_id INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE reserve_peer (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', host TEXT NOT NULL, pair_if TEXT NOT NULL, pair_port INTEGER NOT NULL, peer_port INTEGER NOT NULL, pair_cidr TEXT NOT NULL, listener INTEGER NOT NULL DEFAULT 0, bot_username TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
 CREATE TABLE reserve_traffic_monthly (id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL, dir TEXT NOT NULL, rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0, archived_at TEXT NOT NULL);
 CREATE TABLE rf_samples (device_id INTEGER PRIMARY KEY, last_up INTEGER NOT NULL, last_dn INTEGER NOT NULL, last_update TEXT NOT NULL, FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE);
 CREATE TABLE server_traffic_monthly (id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL, rf_rx INTEGER NOT NULL DEFAULT 0, rf_tx INTEGER NOT NULL DEFAULT 0, archived_at TEXT NOT NULL);

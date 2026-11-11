@@ -9,7 +9,7 @@ from typing import Optional
 
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
-from .schema import _DEVICE_SELECT, _device_from_row, _gateway_from_row
+from .schema import _CLIENTS_V, _DEVICE_SELECT, _device_from_row, _gateway_from_row
 
 
 class DevicesMixin:
@@ -59,7 +59,8 @@ class DevicesMixin:
 
     def get_device_by_friend_code(self, code: str):
         return _device_from_row(self._connection().execute(
-            _DEVICE_SELECT + " WHERE f.friend_code = ?", (code,)).fetchone())
+            _DEVICE_SELECT + " WHERE d.id = (SELECT k.target_id FROM claims k WHERE k.code_sha256 = ? "
+            "AND k.purpose = 'holder')", (self._code_sha(code),)).fetchone())
 
     def _friend_visible_where(self) -> str:
         """Гостевые выборки живут по ТОМУ ЖЕ правилу видимости, что и список
@@ -86,21 +87,28 @@ class DevicesMixin:
         with self._tx() as cur:
             cur.execute("UPDATE devices SET holder_client_id = ? WHERE id = ?",
                         (holder_client_id, device_id))
-            cur.execute("DELETE FROM device_friend WHERE device_id = ?", (device_id,))
+            self._code_put("holder", device_id, None)
 
     def set_device_friend(self, device_id: int, *, friend_code=None, friend_status=None) -> None:
         """Ожидающее приглашение на устройстве. Ленивая 1:1: оба поля пусты —
         строку удаляем (приглашения нет); иначе upsert."""
-        with self._tx() as cur:
-            if friend_code is None and friend_status is None:
-                cur.execute("DELETE FROM device_friend WHERE device_id = ?", (device_id,))
-            else:
-                cur.execute(
-                    "INSERT INTO device_friend (device_id, friend_code, friend_status) "
-                    "VALUES (?, ?, ?) "
-                    "ON CONFLICT(device_id) DO UPDATE SET "
-                    "friend_code=excluded.friend_code, friend_status=excluded.friend_status",
-                    (device_id, friend_code, friend_status))
+        with self._tx():
+            # ожидающее приглашение — живой код передачи у идентичности; без кода его нет
+            self._code_put("holder", device_id, friend_code if friend_status is not None else None)
+
+    def move_device_friend(self, source_id: int, target_id: int) -> bool:
+        """Ожидающее приглашение устройства `source_id` теперь ведёт на `target_id`
+        (двойник переезда и обратно): ссылка у человека прежняя. Код из базы не
+        прочитать — в ней хэш, — поэтому переносится сама запись кода. Приглашение
+        у `target_id` уже было — гаснет оно. False — у `source_id` приглашения нет."""
+        with self._tx(immediate=True):
+            row = self._ident.claim_of("holder", int(source_id))
+            if row is None:
+                return False
+            if int(source_id) != int(target_id):
+                self._ident.claim_drop_target("holder", int(target_id))
+                self._ident.claim_retarget(str(row["code_sha256"]), int(target_id))
+            return True
 
     def list_devices(self, client_id: int, all_rows: bool = False) -> list:
         """Устройства профиля — ПО ОДНОЙ строке на устройство.
@@ -237,7 +245,7 @@ class DevicesMixin:
         нет tg_id, но SSH-вайтлист не должен зависеть от этого неявно."""
         rows = self._connection().execute(
             "SELECT d.address FROM devices d "
-            "JOIN clients c ON c.id = d.client_id "
+            f"JOIN {_CLIENTS_V} c ON c.id = d.client_id "
             "WHERE c.tg_id = ? AND c.is_service = 0", (admin_tg_id,)).fetchall()
         return [r["address"] for r in rows]
 

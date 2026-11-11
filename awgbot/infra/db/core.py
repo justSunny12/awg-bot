@@ -37,6 +37,10 @@ class DatabaseCore:
     def __init__(self, path: str | Path):
         self.path = str(path)
         self._kernel = _kernel.Kernel(self.path, on_connect=(self._jrn_install,))
+        # Участники, привязки, роли и коды — таблицы модуля идентичности агента: прежний слой
+        # пишет в них его же хранилищем, а не своим SQL (один писатель формы строк).
+        from awgbot.agent.identity.store import Store as _IdentityStore
+        self._ident = _IdentityStore(self._kernel)
         # подписчики коммита — в прежнем порядке действий: горячие ключи, кэш доступа, крючок пакета
         self._kernel.on_commit(lambda _kind: self._hot_state_drop())
         self._kernel.on_commit(lambda _kind: _access_cache.invalidate_all())   # любая запись → middleware перечитает

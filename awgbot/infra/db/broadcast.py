@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from .schema import _CLIENTS_V
+
 
 class BroadcastMixin:
 
@@ -21,7 +23,7 @@ class BroadcastMixin:
             return False
         ph = ",".join("?" * len(ids_list))
         row = self._connection().execute(
-            f"SELECT h.tg_id FROM devices d JOIN clients h ON h.id = d.holder_client_id "
+            f"SELECT h.tg_id FROM devices d JOIN {_CLIENTS_V} h ON h.id = d.holder_client_id "
             f" WHERE d.client_id IN ({ph}) AND h.tg_id IS NOT NULL AND h.tg_id != ? "
             f" LIMIT 1", (*ids_list, exclude_tg_id)).fetchone()
         return row is not None
@@ -43,12 +45,12 @@ class BroadcastMixin:
         if not ids_list:
             return []
         ph = ",".join("?" * len(ids_list))
-        q = (f"SELECT tg_id FROM clients "
-             f" WHERE id IN ({ph}) AND tg_id IS NOT NULL AND is_service = 0 ")
+        q = (f"SELECT c.tg_id FROM {_CLIENTS_V} c "
+             f" WHERE c.id IN ({ph}) AND c.tg_id IS NOT NULL AND c.is_service = 0 ")
         params: list = list(ids_list)
         if not owners_only:          # объявление с продлением — только владельцам
             q += (f"UNION "
-                  f"SELECT h.tg_id FROM devices d JOIN clients h ON h.id = d.holder_client_id "
+                  f"SELECT h.tg_id FROM devices d JOIN {_CLIENTS_V} h ON h.id = d.holder_client_id "
                   f" WHERE d.client_id IN ({ph}) AND h.tg_id IS NOT NULL")
             params += ids_list
         rows = self._connection().execute(q, params).fetchall()

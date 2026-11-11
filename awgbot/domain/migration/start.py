@@ -269,6 +269,4 @@ class MigrationStartMixin:
             # приглашение, а у двойника его и нет
             self.db.set_device_holder(new_id, dev.holder_client_id)
             return
-        self.db.set_device_friend(new_id, friend_code=dev.friend_code,
-                                  friend_status=dev.friend_status)
-        self.db.set_device_friend(dev.id)                 # снять код со старого
+        self.db.move_device_friend(dev.id, new_id)        # приглашение — двойнику, со старого снято

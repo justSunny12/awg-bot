@@ -51,6 +51,10 @@ CREATE TABLE identities (
     UNIQUE (provider, subject)
 )"""
 
+# основная привязка участника и все его привязки ищутся по участнику — на каждой строке профиля
+IDENTITIES_PARTICIPANT: Final = """
+CREATE INDEX identities_participant ON identities(participant_id, provider)"""
+
 API_KEYS: Final = """
 CREATE TABLE api_keys (
     id             TEXT PRIMARY KEY,             -- = identities.subject, 8 знаков
@@ -78,7 +82,8 @@ CREATE TABLE claims (                            -- коды: приглашен
 CLAIMS_TARGET: Final = """
 CREATE UNIQUE INDEX claims_target ON claims(purpose, target_id) WHERE target_id IS NOT NULL"""
 
-IDENTITY: Final[tuple[str, ...]] = (PARTICIPANTS, PARTICIPANT_ROLES, IDENTITIES, API_KEYS, CLAIMS, CLAIMS_TARGET)
+IDENTITY: Final[tuple[str, ...]] = (PARTICIPANTS, PARTICIPANT_ROLES, IDENTITIES, IDENTITIES_PARTICIPANT, API_KEYS,
+                                    CLAIMS, CLAIMS_TARGET)
 
 # ── службы ядра ──────────────────────────────────────────────────────────────
 

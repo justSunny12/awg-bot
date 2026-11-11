@@ -46,11 +46,8 @@ class MigrationExitsMixin:
             # отмене переносим обратно: двойник прячется, и активация ссылки
             # включила бы невидимую строку, а владелец видел бы устройство
             # не-гостевым.
-            if d.friend_code and d.friend_status != FriendStatus.ACTIVE \
-                    and d.twin_of in devices:
-                self.db.set_device_friend(d.twin_of, friend_code=d.friend_code,
-                                          friend_status=d.friend_status)
-                self.db.set_device_friend(d.id)
+            if d.friend_status == FriendStatus.PENDING and d.twin_of in devices:
+                self.db.move_device_friend(d.id, d.twin_of)
         self.db.set_state(_STATE_KEY, STATE_OFF)
         self.db.cohort_clear()
         self.private_dns_on_cancel()

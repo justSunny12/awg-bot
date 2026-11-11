@@ -15,8 +15,8 @@ SchemaMixin с init_schema (схема пустой базы) и migrate_schema 
 from __future__ import annotations
 
 from .rows import _client_from_row, _device_from_row, _link_conf_params, _gateway_from_row
-from .selects import SERVICE_CLIENT_NAME, HISTORY_TABLES, _CLIENT_SELECT, _DEVICE_SELECT
+from .selects import SERVICE_CLIENT_NAME, HISTORY_TABLES, _CLIENT_SELECT, _CLIENTS_V, _DEVICE_SELECT
 from .ddl import SCHEMA
 from .mixin import SchemaMixin
 
-__all__ = ["_client_from_row", "_device_from_row", "_link_conf_params", "_gateway_from_row", "SERVICE_CLIENT_NAME", "HISTORY_TABLES", "_CLIENT_SELECT", "_DEVICE_SELECT", "SCHEMA", "SchemaMixin"]
+__all__ = ["_client_from_row", "_device_from_row", "_link_conf_params", "_gateway_from_row", "SERVICE_CLIENT_NAME", "HISTORY_TABLES", "_CLIENT_SELECT", "_CLIENTS_V", "_DEVICE_SELECT", "SCHEMA", "SchemaMixin"]

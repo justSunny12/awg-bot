@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
-from .schema import HISTORY_TABLES
+from .schema import _CLIENTS_V, HISTORY_TABLES
 
 
 class HistoryMixin:
@@ -120,32 +120,30 @@ class HistoryMixin:
             (device_id, row["client_id"], row["traffic_limit"], _now_iso(), reason))
 
     def archive_friend(self, device_id: int, reason: str, cur=None) -> None:
-        """Закрыть гостевой доступ: перенести строку device_friend → историю.
-        client_id владельца берём из devices для сшивки."""
+        """Закрыть гостевой доступ: эпизод — в историю, ожидающий код гаснет.
+        client_id владельца берём из devices для сшивки. Кому передавали —
+        привязкой словом (`telegram:<id>`); сам код в историю не идёт: его в
+        базе нет, там хэш."""
         if cur is None:
             with self._tx() as c:
                 return self.archive_friend(device_id, reason, c)
 
         owner = cur.execute(
             "SELECT d.client_id, h.tg_id AS holder_tg FROM devices d "
-            "LEFT JOIN clients h ON h.id = d.holder_client_id WHERE d.id = ?",
+            f"LEFT JOIN {_CLIENTS_V} h ON h.id = d.holder_client_id WHERE d.id = ?",
             (device_id,)).fetchone()
-        row = cur.execute("SELECT * FROM device_friend WHERE device_id = ?",
-                          (device_id,)).fetchone()
-        if row is not None:
-            tg, code, status = None, row["friend_code"], row["friend_status"]
+        if self._ident.claim_of("holder", int(device_id)) is not None:
+            who, status = None, "pending"
         elif owner is not None and owner["holder_tg"] is not None:
-            tg, code, status = owner["holder_tg"], None, "active"    # держатель — эпизод дружбы
+            who, status = f"telegram:{int(owner['holder_tg'])}", "active"    # держатель — эпизод дружбы
         else:
             return
         cur.execute(
             """INSERT INTO device_friend_histories
-               (device_id, client_id, friend_tg_id, friend_code, friend_status,
-                archived_at, close_reason)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (device_id, owner["client_id"] if owner else None, tg, code, status,
-             _now_iso(), reason))
-        cur.execute("DELETE FROM device_friend WHERE device_id = ?", (device_id,))
+               (device_id, client_id, who, friend_status, archived_at, close_reason)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (device_id, owner["client_id"] if owner else None, who, status, _now_iso(), reason))
+        self._ident.claim_drop_target("holder", int(device_id))
 
     def archive_block(self, client_id: int, mask: int, reason: str, cur=None) -> None:
         """Записать снятый эпизод блокировки пользователя (какая маска была снята)."""
@@ -167,15 +165,16 @@ class HistoryMixin:
             with self._tx() as c:
                 return self.archive_client_snapshot(client_id, reason, c)
 
-        row = cur.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
+        row = cur.execute(f"SELECT c.* FROM {_CLIENTS_V} c WHERE c.id = ?", (client_id,)).fetchone()
         if row is None:
             return
+        who = None if row["tg_id"] is None else f"telegram:{int(row['tg_id'])}"
         cur.execute(
             """INSERT INTO clients_histories
-               (client_id, tg_id, name, device_limit, block_reason, is_service,
+               (client_id, who, name, device_limit, block_reason, is_service,
                 created_at, archived_at, close_reason)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (row["id"], row["tg_id"], row["name"], row["device_limit"],
+            (row["id"], who, row["name"], row["device_limit"],
              row["block_reason"], row["is_service"], row["created_at"],
              _now_iso(), reason))
 

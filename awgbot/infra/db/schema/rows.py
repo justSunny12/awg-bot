@@ -42,7 +42,7 @@ def _client_from_row(row) -> Optional["models.Client"]:
         block_reason=int(row["block_reason"]),
         is_service=int(row["is_service"]),
         activation_status=row["activation_status"],
-        invite_code=row["invite_code"],
+        invite_code=None,                # код приглашения в базе — только хэшем: его знает лишь ответ выпуска
         created_at=row["created_at"],
         kind=(row["kind"] if "kind" in keys else "owner"),
         tg_name=(row["tg_name"] if "tg_name" in keys else "") or "",
@@ -69,7 +69,7 @@ def _device_from_row(row) -> Optional["models.Device"]:
         return None
     friend = None
     if row["friend_status"]:
-        friend = models.Friend(code=row["friend_code"], status=row["friend_status"])
+        friend = models.Friend(code=None, status=row["friend_status"])   # код передачи — хэшем у идентичности
     return models.Device(
         id=int(row["id"]),
         client_id=int(row["client_id"]),

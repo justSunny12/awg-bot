@@ -140,9 +140,8 @@ class SchemaMixin:
             with self._tx() as cur:
                 cur.execute(
                     """INSERT INTO clients
-                       (tg_id, name, device_limit, activation_status, invite_code,
-                        is_service, created_at)
-                       VALUES (NULL, ?, 0, 'active', NULL, 1, ?)""",
+                       (name, device_limit, activation_status, is_service, created_at)
+                       VALUES (?, 0, 'active', 1, ?)""",
                     (SERVICE_CLIENT_NAME, _now_iso()),
                 )
                 cid = cur.lastrowid

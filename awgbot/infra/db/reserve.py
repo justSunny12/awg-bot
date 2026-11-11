@@ -12,33 +12,41 @@ class ReserveMixin:
     # ── пара ─────────────────────────────────────────────────────────────────
 
     _PEER_COLS = ("id", "name", "host", "pair_if", "pair_port", "peer_port", "pair_cidr", "listener",
-                  "bot_username", "peer_admin_id", "created_at")
+                  "bot_username", "created_at")
 
     def reserve_peer(self) -> Optional[dict]:
-        """Пара (в первой версии — одна строка) или None."""
+        """Пара (в первой версии — одна строка) или None. `peer_admin_id` в ответе —
+        аккаунт Telegram администратора второго сервера (участник с ролью
+        `peer_admin` у идентичности), как раньше поле строки."""
         row = self._connection().execute("SELECT " + ", ".join(self._PEER_COLS) + " FROM reserve_peer LIMIT 1").fetchone()
-        return dict(zip(self._PEER_COLS, row)) if row else None
+        if not row:
+            return None
+        out = dict(zip(self._PEER_COLS, row))
+        out["peer_admin_id"] = self.reserve_peer_admin_id()
+        return out
 
     def reserve_peer_set(self, *, name: str, host: str, pair_if: str, pair_port: int, peer_port: int,
                          pair_cidr: str, listener: bool, bot_username: str = "", peer_admin_id: int = 0) -> int:
         """Создать или заменить строку пары (одна на сервер)."""
-        with self._tx() as c:
+        with self._tx(immediate=True) as c:
             c.execute("DELETE FROM reserve_peer")
             cur = c.execute(
                 "INSERT INTO reserve_peer (name, host, pair_if, pair_port, peer_port, pair_cidr, listener, "
-                "bot_username, peer_admin_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "bot_username, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (name, host, pair_if, int(pair_port), int(peer_port), pair_cidr, 1 if listener else 0,
-                 bot_username, int(peer_admin_id), _now_iso()))
+                 bot_username, _now_iso()))
+            self._peer_admin_put(int(peer_admin_id))
             return int(cur.lastrowid)
 
     def reserve_peer_update(self, **fields) -> None:
         """Точечно: имя, адрес, @бот, admin_id другой стороны."""
-        allowed = {k: v for k, v in fields.items() if k in ("name", "host", "bot_username", "peer_admin_id", "peer_port")}
-        if not allowed:
-            return
-        sets = ", ".join(f"{k} = ?" for k in allowed)
-        with self._tx() as c:
-            c.execute(f"UPDATE reserve_peer SET {sets}", tuple(allowed.values()))
+        allowed = {k: v for k, v in fields.items() if k in ("name", "host", "bot_username", "peer_port")}
+        with self._tx(immediate=True) as c:
+            if allowed:
+                sets = ", ".join(f"{k} = ?" for k in allowed)
+                c.execute(f"UPDATE reserve_peer SET {sets}", tuple(allowed.values()))
+            if "peer_admin_id" in fields:
+                self.reserve_peer_admin_set(int(fields["peer_admin_id"] or 0))
 
     # Администратор второго сервера вне слоя базы читается и меняется этой парой
     # (и аргументом создания пары): где он хранится — забота слоя базы, вызывающим
@@ -46,17 +54,43 @@ class ReserveMixin:
 
     def reserve_peer_admin_id(self) -> int:
         """Telegram-аккаунт администратора второго сервера пары (0 — пары нет или он не назван)."""
-        row = self._connection().execute("SELECT peer_admin_id FROM reserve_peer LIMIT 1").fetchone()
-        return int(row[0] or 0) if row else 0
+        row = self._connection().execute(
+            "SELECT i.subject FROM participant_roles r JOIN identities i ON i.participant_id = r.participant_id "
+            "AND i.provider = 'telegram' WHERE r.role = 'peer_admin' ORDER BY i.id LIMIT 1").fetchone()
+        if row is None or self._connection().execute("SELECT 1 FROM reserve_peer LIMIT 1").fetchone() is None:
+            return 0
+        return int(row[0])
 
     def reserve_peer_admin_set(self, tg_id: int) -> None:
         """Назначить администратора второго сервера (строки пары нет — записывать некуда)."""
-        with self._tx() as c:
-            c.execute("UPDATE reserve_peer SET peer_admin_id = ?", (int(tg_id),))
+        with self._tx(immediate=True) as c:
+            if c.execute("SELECT 1 FROM reserve_peer LIMIT 1").fetchone() is None:
+                return
+            self._peer_admin_put(int(tg_id))
+
+    def _peer_admin_put(self, tg_id: int) -> None:
+        """Роль `peer_admin` — участнику с этим аккаунтом Telegram (0 — никому). Аккаунт
+        уже у участника (пользователь или администратор этого сервера) — роль
+        получает он; иначе участник заводится. Прежний носитель роли, оставшийся
+        без профиля и без ролей, убирается. Зовётся в транзакции."""
+        cur = self._connection()
+        prev = self._ident.holder("peer_admin")
+        new = None
+        if tg_id:
+            new = self._ident.owner("telegram", str(int(tg_id)))
+            if new is None:
+                at = _now_iso()
+                new = self._ident.participant_new(at)
+                self._ident.bind(new, "telegram", str(int(tg_id)), at)
+            self._ident.grant(new, "peer_admin")
+        if prev is not None and prev != new:
+            self._ident.ungrant(prev, "peer_admin")
+            self._participant_gc(cur, prev)
 
     def reserve_peer_delete(self) -> None:
-        with self._tx() as c:
+        with self._tx(immediate=True) as c:
             c.execute("DELETE FROM reserve_peer")
+            self._peer_admin_put(0)                       # пары нет — нет и её администратора
 
     # ── месячный итог трафика через резерв ───────────────────────────────────
 

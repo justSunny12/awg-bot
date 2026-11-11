@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
-from .schema import _DEVICE_SELECT, _device_from_row
+from .schema import _CLIENTS_V, _DEVICE_SELECT, _device_from_row
 
 
 class RoutingMixin:
@@ -81,13 +81,13 @@ class RoutingMixin:
         который нельзя дёргать часто: его применение стоит рестарта резолвера.
         """
         rows = self._connection().execute(
-            "SELECT id FROM clients "
-            " WHERE is_service = 0 AND (routing_allowed = 1 OR tg_id = ?) "
+            f"SELECT c.id AS id FROM {_CLIENTS_V} c "
+            " WHERE c.is_service = 0 AND (c.routing_allowed = 1 OR c.tg_id = ?) "
             "UNION "
             # держатели чужих устройств от разрешённого владельца — свой набор
             # у каждого субъекта
             "SELECT DISTINCT d.holder_client_id FROM devices d "
-            "  JOIN clients oc ON oc.id = d.client_id "
+            f"  JOIN {_CLIENTS_V} oc ON oc.id = d.client_id "
             " WHERE d.holder_client_id IS NOT NULL "
             "   AND (oc.routing_allowed = 1 OR oc.tg_id = ?)",
             (admin_tg_id, admin_tg_id)).fetchall()
@@ -112,7 +112,7 @@ class RoutingMixin:
         for r in self._connection().execute(
                 """SELECT COALESCE(d.holder_client_id, d.client_id) AS subject, d.address
                      FROM devices d
-                     JOIN clients c ON c.id = d.client_id
+                     JOIN """ + _CLIENTS_V + """ c ON c.id = d.client_id
                     WHERE d.routing_on = 1
                       AND (c.routing_allowed = 1 OR c.tg_id = ?)
                       AND """ + self._NOT_GATEWAY + """
@@ -155,7 +155,7 @@ class RoutingMixin:
     def _subject_visible_where(self, admin_tg_id: int) -> str:
         """Видимые устройства субъекта, у которых РФ-доступ РАЗРЕШЁН владельцем
         (свои — по своему разрешению, удерживаемые — по разрешению дарителя)."""
-        elig = ("EXISTS (SELECT 1 FROM clients oc WHERE oc.id = d.client_id "
+        elig = (f"EXISTS (SELECT 1 FROM {_CLIENTS_V} oc WHERE oc.id = d.client_id "
                 "AND (oc.routing_allowed = 1 OR oc.tg_id = ?))")
         if self.migration_visibility_running():
             vis = "d.id NOT IN (SELECT twin_of FROM devices WHERE twin_of IS NOT NULL)"
