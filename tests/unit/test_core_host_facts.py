@@ -42,7 +42,7 @@ PRUNE = (SCRIPTS + "awg-kernel-install.sh", "prune")
 MODINFO_OUT = ("filename:       /lib/modules/6.12.47/updates/dkms/amneziawg.ko.xz\n"
                "alias:          rtnl-link-amneziawg\n"
                "version:        3.1.20260812\n"
-               "author:         Jason A. Donenfeld <Jason@zx2c4.com>\n"
+               "author:         Module Author <author@example.org>\n"
                "description:    WireGuard secure network tunnel\n"
                "srcversion:     0A1B2C3D4E5F60718293A4B5\n"
                "depends:        udp_tunnel,ip6_udp_tunnel\n"
