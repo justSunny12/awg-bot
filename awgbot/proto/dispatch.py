@@ -61,6 +61,7 @@ class Session:
         self.part: str = ""               # что клиент назвал в привете
         self.role: str = ""
         self.adapter: str = ""
+        self.key_actor: str = ""          # актор ключа API, предъявленного в привете; пусто — сессия без ключа
         self.greeted: bool = False
         self.lock: Final = threading.Lock()         # привет — один, даже если пришли два разом
         self.counter: Final = itertools.count(1)    # номера извещений в журнале
@@ -111,31 +112,38 @@ class Op:
 
 
 Authorize = Callable[[Session, str | None, Op], None]
+AuthorizeArgs = Callable[[Session, str | None, Op, Mapping[str, Any]], None]
 OnAct = Callable[[Call, Mapping[str, Any], Outcome], None]
 
 
 class Dispatcher:
     def __init__(self, *, classes: frozenset[str], primary: frozenset[str], greeter: Greeter | None = None,
                  actor_rules: Mapping[str, tuple[str, ...]] | None = None,
-                 authorize: Authorize | None = None, idem: IdemStore | None = None,
+                 authorize: Authorize | None = None, authorize_args: AuthorizeArgs | None = None,
+                 idem: IdemStore | None = None,
                  on_act: OnAct | None = None,
                  read_scope: Callable[[], ContextManager[None]] | None = None) -> None:
         """`classes` — классы клиентов исполнителя; `primary` — те из них, кому
         открыта операция без записи в реестре (остальным — только названное
         явно). `actor_rules` — кто какого актора вправе назвать
         (`{"bot": ("telegram:",), "cli": ("cli:root",)}`); `None` — акторов нет
-        вовсе (core). `authorize` — права актора на операцию. `read_scope` —
+        вовсе (core). `authorize` — права актора на операцию: зовётся до разбора
+        аргументов, чтобы тот, кому операция закрыта, не узнавал, годятся ли его
+        аргументы. `authorize_args` — права на цель операции («свой профиль»,
+        «своё устройство»): им нужны аргументы, поэтому после разбора и только
+        для тех, кого пропустило первое. `read_scope` —
         одна читающая транзакция на пачку чтений. `greeter=None` — только для
         исполнителя без соединений (вызов в процессе в тестах)."""
         if not primary <= classes:
             raise TypeError(f"основные классы {sorted(primary - classes)} не из классов исполнителя")
         if any(p.startswith("apikey") for rule in (actor_rules or {}).values() for p in rule):
-            raise TypeError("актор apikey появится вместе с проверкой ключа в привете — до тех пор его нет")
+            raise TypeError("актора apikey правилом класса не назвать: его даёт только ключ, предъявленный в привете")
         self._classes: Final = classes
         self._primary: Final = primary
         self._greeter: Final = greeter
         self._actor_rules: Final = actor_rules
         self._authorize: Final = authorize
+        self._authorize_args: Final = authorize_args
         self._idem: Final[IdemStore] = idem if idem is not None else MemoryIdem()
         self._on_act: Final = on_act
         self._read_scope: Final = read_scope
@@ -306,6 +314,8 @@ class Dispatcher:
         if len(fds) != req.meta.fds:
             raise ApiError("frame", {"why": "fds"})
         kwargs = op.codec.decode_params(req.params)
+        if self._authorize_args is not None:
+            self._authorize_args(session, actor, op, kwargs)
         used: set[int] = set()
         for name in op.codec.fd_params:
             index = kwargs[name]
@@ -392,6 +402,12 @@ class Dispatcher:
             return None
         if actor is None or not SHAPES[Actor](actor) or actor.startswith("system:"):
             raise ApiError("denied", {"why": "actor"})           # system:* — только внутри процесса, не с провода
+        if session.key_actor:
+            # Сессия с ключом действует только его актором: ключ сужает соединение до своего
+            # участника, что бы ни позволял класс клиента.
+            if actor != session.key_actor:
+                raise ApiError("denied", {"why": "actor"})
+            return actor
         prefixes = self._actor_rules.get(session.client, ())
         if not any(actor == p or (p.endswith(":") and actor.startswith(p)) for p in prefixes):
             raise ApiError("denied", {"why": "actor"})
