@@ -75,8 +75,10 @@ WAS_JRN_TABLES = {
     "traffic_monthly": "история", "server_traffic_monthly": "история",
     # службы ядра и идентичность: пришли со схемой владельцев
     "action_log": "местное", "kernel_idem": "местное",
-    "participants": "решение", "participant_roles": "местное", "identities": "решение",
-    "api_keys": "местное", "claims": "местное",
+    # роли и коды — решения: роль администратора второго сервера и приглашение, выпущенное или
+    # принятое на гостевом экземпляре, обязаны доехать журналом; ключи API — только своего хоста
+    "participants": "решение", "participant_roles": "решение", "identities": "решение",
+    "api_keys": "местное", "claims": "решение",
 }
 # таблицы состояния владельцев — на месте прежней общей: класс таблицы тот же, решения — по ключам
 STATE_TABLES = ("st_slots", "st_gw", "st_channel_telegram", "st_backups", "st_updates", "st_kernel", "st_health",
@@ -103,7 +105,7 @@ WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
 WAS_PHRASE_KEYS = ("backup_passphrase", "backup_key")
 WAS_TABLE_CUR = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
                  "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen",
-                 "action_log", "kernel_idem", "participants", "participant_roles", "identities", "api_keys", "claims")
+                 "action_log", "kernel_idem", "api_keys")   # идентичность, кроме ключей API, сливается по строкам
 WAS_TABLE_REP = ("ui_state",)
 WAS_TABLE_APPEND = (
     "client_pause_histories", "client_grace_histories", "client_subscription_histories", "client_quota_histories",

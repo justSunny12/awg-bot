@@ -65,10 +65,6 @@ EXCEPTIONS = {
     ("tests/integration/test_migrate_420_identity.py", "friend_code"): _BEFORE_STEP,
     ("tests/integration/test_migrate_420_identity.py", "friend_status"): _BEFORE_STEP,
     ("tests/integration/test_migrate_420_identity.py", "peer_admin_id"): _BEFORE_STEP,
-    ("tests/integration/test_reserve_merge.py", "tg_username"):
-        "слияние по общим колонкам с репликой прежнего выпуска: колонка без пары и есть предмет проверки",
-    ("tests/integration/test_reserve_jrn_rebase.py", "invite_code"):
-        "спор журнала по секретной колонке кода приглашения: имя колонки — предмет проверки",
 }
 
 
