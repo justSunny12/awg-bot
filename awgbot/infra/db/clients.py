@@ -116,9 +116,13 @@ class ClientsMixin:
 
     def _code_put(self, purpose: str, target: int, code) -> None:
         """Живой код цели: прежний гаснет, новый (если назван) встаёт хэшем. Зовётся в транзакции."""
-        self._ident.claim_drop_target(purpose, int(target))
+        try:
+            target = int(target)
+        except (TypeError, ValueError):
+            return                                       # не номер — такой цели нет, как у прежнего `WHERE id = ?`
+        self._ident.claim_drop_target(purpose, target)
         if code:
-            self._ident.claim_put(self._code_sha(code), purpose, int(target), "", None, "", _now_iso())
+            self._ident.claim_put(self._code_sha(code), purpose, target, "", None, "", _now_iso())
 
     def _participant_gc(self, cur, pid) -> None:
         """Участник, оставшийся без профиля и без ролей, уходит со своими привязками."""
