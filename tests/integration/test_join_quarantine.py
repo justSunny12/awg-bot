@@ -112,7 +112,7 @@ async def test_the_right_code_sends_the_secrets_and_the_new_keys(services, join,
     assert ok["t"] == "join_ok" and joinsas.unseal(side.kp, ok["box"])["admin_id"] == jc.ADMIN
     nxt = await gw.recv()
     assert nxt["t"] == "link_next" and nxt.get("auto") == "join"
-    # sec-1: конфиг новых ключей — только под ключом сопряжения Kp, не ключом
+    # конфиг новых ключей — только под ключом сопряжения Kp, не ключом
     # канала (его выводит и держатель токена)
     assert "conf" not in nxt and nxt.get("box")
     with pytest.raises(ValueError):
@@ -141,7 +141,7 @@ Q = dict(quarantine_ifs=["awglink"], quarantine_pairs=[("awglink", "10.99.99.1",
 def test_the_firewall_quarantines_a_stamped_link():
     """Линк сопряжения в таблице ВПС: из линка и в линк — drop раньше любых
     разрешений пересылки; на входе с него — только канал своей паре (шлюз
-    этого линка → адрес ВПС этого линка, quar-5), прочее — drop; без линков
+    этого линка → адрес ВПС этого линка), прочее — drop; без линков
     сопряжения правил нет."""
     from awgbot.infra import nftguard
     text = nftguard.render(_spec(**Q))
@@ -160,7 +160,7 @@ def test_the_firewall_quarantines_a_stamped_link():
 
 
 def test_the_quarantine_stands_without_the_filter_too():
-    """quar-2: файервол выключен (по умолчанию) — таблица в форме NAT-only, и
+    """Файервол выключен (по умолчанию) — таблица в форме NAT-only, и
     карантин в ней тоже: пересылки с линка сопряжения нет, на ВПС — только
     канал своей паре."""
     from awgbot.infra import nftguard
@@ -185,7 +185,7 @@ def test_the_pairs_come_from_the_vps_side_address(tmp_path, monkeypatch):
 
 
 def test_the_command_is_refused_and_unstaged_when_the_firewall_fails(services, vps, monkeypatch):
-    """quar-6: таблица не перерисовалась — команда не выдаётся, линк под токен
+    """Таблица не перерисовалась — команда не выдаётся, линк под токен
     снимается сразу, записи нет."""
     from awgbot.domain.services.types import ServiceError
     from awgbot.infra import nftguard
@@ -200,7 +200,7 @@ def test_the_command_is_refused_and_unstaged_when_the_firewall_fails(services, v
 
 
 def test_a_failed_stage_is_unstaged(services, vps):
-    """quar-4: --join-stage отказал на полпути — линк назад, как при отмене."""
+    """--join-stage отказал на полпути — линк назад, как при отмене."""
     from awgbot.domain.services.types import ServiceError
     from tests.integration._join_common import slot_with_device
     slot_with_device(services, vps, 1)
@@ -210,7 +210,7 @@ def test_a_failed_stage_is_unstaged(services, vps):
     assert vps.modes[-1] == "--join-revert" and services.gwjoin(1) == {}
 
 
-# ── слот в замене и «Настроить заново» (pair-1) ──────────────────────────────
+# ── слот в замене и «Настроить заново» ───────────────────────────────────────
 
 @pytest.fixture()
 async def replacing(services, vps, monkeypatch):
@@ -286,7 +286,7 @@ def test_a_stamp_without_a_record_bars_the_session_too(services, vps):
 
 
 async def test_a_join_hello_on_the_permanent_keys_is_a_plain_session(services, replacing, vps):
-    """join-1: агент после кода приходит hello с join, пока не знает, что ВПС
+    """Агент после кода приходит hello с join, пока не знает, что ВПС
     переключился. На постоянных ключах (ВПС зафиксировал) такой hello — обычная
     сессия: роль, и фиксация смены ключей (запись — linked); на ключах токена
     до фиксации — сессия сопряжения, как прежде."""

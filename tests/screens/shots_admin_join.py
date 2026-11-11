@@ -82,7 +82,7 @@ def _done(slot: int):
 
 
 def _only(slot: int, event: str, **extra):
-    """Событие хода как есть, состояние записи не трогается (ui-6, такт)."""
+    """Событие хода как есть, состояние записи не трогается (такт)."""
     async def step(services, bot):
         from awgbot.bot.handlers.settings import on_join_event
         await on_join_event(bot, services, event, services.gwjoin(slot), extra)

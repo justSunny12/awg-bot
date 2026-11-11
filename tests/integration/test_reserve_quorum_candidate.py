@@ -1,6 +1,6 @@
 """Правило кандидата кворума и исполнение решения на стороне резерва
-(domain/services/reserve/quorum/candidate.py; концепт «кворум» §3.5, §3.6,
-§3.7.2, §3.7.4): кандидат о линии второй стороны — свой взгляд из зонда к её
+(domain/services/reserve/quorum/candidate.py):
+кандидат о линии второй стороны — свой взгляд из зонда к её
 AWG, взгляды её шлюзов — `qview` по живому гостевому каналу; опрос `qask`,
 снятие `qrel`, решение — `qtake` всем «не видящим», затем просьба `ask{q}`
 лидеру, без ответа — точки `qneed` → `qshare` и процесс открытия по ящику
@@ -69,7 +69,7 @@ def test_own_uns_and_one_gateway_uns_asks_the_other_gateway(c):
 
 
 def test_own_uns_without_any_gateway_no_does_not_ask(c):
-    """Концепт «кворум» §3.5.1: свой «не вижу» без единого «нет» шлюзов — чаще
+    """Свой «не вижу» без единого «нет» шлюзов — чаще
     всего сеть самого кандидата; опрос лишний."""
     c.own("uns")
     acts = c.tick() + c.run(T_UP + 10)
@@ -295,8 +295,8 @@ def test_own_see_back_drops_the_majority_and_releases_who_said_no(c):
 
 
 def test_a_gateway_that_said_no_and_now_sees_still_gets_qrel(c):
-    """Концепт «кворум» §3.5.1: «если до этого ушёл qask, кандидат шлёт qrel
-    всем, кто сказал «нет»». Шлюз, сказавший «нет» и снова видящий лидера,
+    """Если до этого ушёл qask, кандидат шлёт qrel всем, кто сказал «нет».
+    Шлюз, сказавший «нет» и снова видящий лидера,
     держит обязательство: без qrel его пробы лидеру идут `held` до 10 минут."""
     _majority(c, both=False)
     c.view(1, "see")
@@ -366,8 +366,8 @@ def test_without_her_quorum_there_is_no_candidate(c):
 # ── случай 3 ────────────────────────────────────────────────────────────────
 
 def test_case_3_takes_only_after_rf_block_and_opens_by_gateway_points_only(c):
-    """Концепт «кворум» §3.5.2: свой «вижу», шлюзы не видят — ждём T_up_rf;
-    своя точка в сбор не идёт (§3.6)."""
+    """Свой «вижу», шлюзы не видят — ждём T_up_rf;
+    своя точка в сбор не идёт."""
     c.view(1, "uns")
     c.view(2, "uns")
     acts = c.tick() + c.run(RF - 10)

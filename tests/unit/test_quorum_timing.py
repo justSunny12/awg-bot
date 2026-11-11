@@ -1,4 +1,4 @@
-"""Цифры времени кворума и их связка (util/quorum/timing.py; концепт «кворум» §2.8).
+"""Цифры времени кворума и их связка (util/quorum/timing.py).
 
 Цена ошибки: связка, пропустившая неверные цифры, ломает главное свойство
 «лидер останавливается раньше, чем кандидат начинает» — два писателя одной
@@ -84,7 +84,7 @@ def test_a_key_below_the_tick_is_named_with_the_tick():
 
 
 def test_the_edges_of_the_link_are_inclusive_where_the_concept_says_so():
-    """up = W + T_down + 20 и W = 1,4·P + 15 — ещё сходятся (знак «≥» концепта)."""
+    """up = W + T_down + 20 и W = 1,4·P + 15 — ещё сходятся (нестрогий знак «≥»)."""
     assert replace(Timing(), up_s=80, tie_s=180).check() == ""
     assert replace(Timing(), yes_window_s=36, up_s=100).check() == ""
     assert replace(Timing(), rf_block_s=101).check() == ""

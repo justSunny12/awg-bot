@@ -1,7 +1,7 @@
 """Ответчик кворума гостя — второй адрес клона в гостевой зоне
 (install/reserve-zone-setup.sh `--take` с GUEST_PROBE_ADDR, таблица зоны
 `inet awg_guest`, состояние `probe_*`, `--teardown`) и обёртка
-(infra/rsvzone.take, tools/rsvopen.py) — концепт «кворум» §3.1, §2.6.
+(infra/rsvzone.take, tools/rsvopen.py).
 
 Функции скрипта гоняются тем же хостом-моделью, что и NETMAP зоны
 (tests/unit/test_reserve_zone_netmap.py): `ip`, `nft` и прочие подменены,

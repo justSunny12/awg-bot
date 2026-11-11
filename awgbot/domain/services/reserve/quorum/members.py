@@ -208,7 +208,7 @@ class ReserveQuorumMembersMixin:
         keys_ok = self.reserve_quorum_keys_ok(m) if hasattr(self, "reserve_quorum_keys_ok") else True
         if hasattr(self, "reserve_quorum_keys_confirmed"):
             # смена поколения (порог, новое M, возврат по точкам, «🔄 Сменить код») линию не выключает:
-            # до подтверждения новых ключей у всех действует прежнее — ответчик отвечает, счёт идёт (§3.7.10);
+            # до подтверждения новых ключей у всех действует прежнее — ответчик отвечает, счёт идёт;
             # первое включение ждёт подтверждения
             keys_ok = self.reserve_quorum_keys_confirmed(keys_ok)
         return qm.off_reasons(m if m is not None else proposed, acked=m is not None,

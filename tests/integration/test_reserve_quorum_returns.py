@@ -1,6 +1,5 @@
 """Возвраты по кворуму на стороне основы (domain/services/reserve/quorum/returns.py,
-outbound.reserve_healthy, outbound_return.reserve_force_home; концепт «кворум»
-§3.7.8, §7.2 Т-К19).
+outbound.reserve_healthy, outbound_return.reserve_force_home; Т-К19).
 
 «Сразу» — Q2: пока пользователи у резерва, ответчик дома считает «да»
 голосующих (роль `follow`, эпоха не сверяется); «здорова» — «да» строго
@@ -258,7 +257,7 @@ def test_own_see_back_releases_the_gateways_that_said_no(aw):
 
 
 def test_a_gateway_that_said_no_and_now_sees_the_clone_still_gets_qrel(aw):
-    """Как у кандидата о второй линии (концепт «кворум» §3.5.1): шлюз, сказавший
+    """Как у кандидата о второй линии: шлюз, сказавший
     «нет» о клоне на опрос, держит обязательство; без `qrel` его пробы клону идут
     `held` до 10 минут, и живой клон лишается голоса."""
     _majority(aw)

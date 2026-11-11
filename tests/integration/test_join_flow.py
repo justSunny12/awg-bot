@@ -216,7 +216,7 @@ def test_the_join_ok_is_repeated_only_to_the_gateway_whose_code_was_entered(serv
     """Сессия оборвалась после верного кода — новая сессия ТОГО ЖЕ шлюза (тот
     же эфемерный ключ, агент держит пару до join_ok) получает «accepted» и
     тот же путь: join_ok и смену ключей. Чужой hello с тем же токеном и своим
-    эфемерным ключом — отказ (quar-1): ни секретов, ни постоянных ключей."""
+    эфемерным ключом — отказ: ни секретов, ни постоянных ключей."""
     res, gwside = _issue(services)
     connect(services, gwside, 1)
     services.gwjoin_code(1, res["state"]["id"], gwside.code)

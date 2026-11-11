@@ -347,7 +347,7 @@ class ReserveQuorumKeysMixin:
 
     def reserve_quorum_peer_keys(self) -> dict:
         """Точки и ящики второй линии у меня (сторона резерва): пусто — нет. Пакет у меня ещё
-        прежнего поколения `M`, а ключи уже нового — отдаю прежние (keys-2: окно между `qkeys` и
+        прежнего поколения `M`, а ключи уже нового — отдаю прежние (окно между `qkeys` и
         пакетом не оставляет резерв без ящиков)."""
         q = self.reserve_qkeys()
         peer, prev = dict(q.get("peer") or {}), dict(q.get("peer_prev") or {})

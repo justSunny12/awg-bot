@@ -269,7 +269,7 @@ async def test_with_the_pult_already_here_the_lever_goes_without_a_second_pult(g
 @pytest.mark.parametrize("prep, bot, word", [
     (lambda s: s.reserve_set_out("home"), _Bot(), "не у резерва"),
     (lambda s: s.rsv_update("rsv_peer_state", down_since=_ago(5)), _Bot(), "меньше 10 мин"),
-    (lambda s: None, _Bot(pending=1), "отвечает в Telegram"),        # Q4-09: бот на резерве жив
+    (lambda s: None, _Bot(pending=1), "отвечает в Telegram"),        # бот на резерве жив
 ], ids=["not-away", "too-early", "reserve-answers"])
 async def test_the_bot_refuses_with_the_lever_reasons(gone, ctx, prep, bot, word):
     svc = gone.svc

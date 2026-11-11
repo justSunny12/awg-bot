@@ -62,7 +62,7 @@ def journal_capable() -> bool:
 
 def tg_path_capable() -> bool:
     """Оболочка зоны с veth `awggx` стоит (state.json: tg=up) — агенты шлюзов
-    основы могут выходить в Telegram через мою зону (`rsvtg1`, концепт «кворум» §4.11)."""
+    основы могут выходить в Telegram через мою зону (`rsvtg1`)."""
     try:
         from awgbot.infra import rsvzone
         return str(rsvzone.state().get("tg") or "") == "up"

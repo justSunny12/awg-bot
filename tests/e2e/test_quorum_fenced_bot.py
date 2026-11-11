@@ -1,5 +1,5 @@
 """Загородка бота лишённого кворума лидера (bot/middleware.py, bot/handlers/
-fenced.py, bot/routers.py; концепт «кворум» §6.3, §7.2): пользователям, гостям
+fenced.py, bot/routers.py): пользователям, гостям
 и новым по приглашению — Т-К9 (кнопка — всплывашка, сообщение — ответ не
 чаще раза в минуту на человека), админу — только «🛟 Резерв» и его действия,
 прочее — всплывашка Т-К10; админ второго сервера — как прежде; без ограждения
@@ -221,7 +221,7 @@ async def test_the_reserve_card_buttons_pass_the_fence(world):
 @pytest.mark.parametrize("cb", [SetCB(sec="svc"), SetCB(sec="backup"), SetCB(sec="notify"),
                                 UpdateCB(action="install")])
 async def test_the_shared_sections_are_fenced_too(world, cb):
-    """Концепт «кворум» §6.3: админу лишённого кворума — только «🛟 Резерв»;
+    """Админу лишённого кворума — только «🛟 Резерв»;
     «🔧 Сервис» (перезапуск, ключи линка), «💾 Бэкапы», «⬆️ Обновления» —
     действия на хосте и в базе, их тоже закрывает Т-К10. Общие разделы стоят
     в диспетчере раньше загородки."""
@@ -307,7 +307,7 @@ async def test_a_broken_fence_predicate_lets_people_in(world):
 # ── гость ───────────────────────────────────────────────────
 
 async def test_the_fenced_guest_leader_refuses_users_with_t_k9(world, monkeypatch):
-    """Концепт «кворум» §6.3 — лишённый кворума лидер-гость (бот «Alpha» на
+    """Лишённый кворума лидер-гость (бот «Alpha» на
     «Beta») тоже лидер своей линии: его пользователям — Т-К9, как у основы."""
     monkeypatch.setattr(config, "GUEST", True)
     _fence(world)

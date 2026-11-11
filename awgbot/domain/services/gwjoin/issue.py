@@ -78,7 +78,7 @@ class GwJoinIssueMixin:
         return str(config.INSTALLED_VERSION).lstrip("v")
 
     def _gwjoin_kit(self) -> bool:
-        """Выпуска токена на GitHub нет (flow-12): сервер не на сборке из
+        """Выпуска токена на GitHub нет: сервер не на сборке из
         выпуска (своя сборка будущего выпуска) — шлюз ставится только китом.
         Выпуски не проверялись — неизвестно: как обычно."""
         try:
@@ -147,7 +147,7 @@ class GwJoinIssueMixin:
             try:
                 self._run_link_script("--join-stage", env)
             except ServiceError:
-                # скрипт отказал на полпути — линк назад, как при отмене (quar-4)
+                # скрипт отказал на полпути — линк назад, как при отмене
                 self._gwjoin_unstage(kind, slot)
                 raise
             now = timeutil.now()
@@ -164,7 +164,7 @@ class GwJoinIssueMixin:
         try:
             self._gw_firewall_refresh(strict=True)        # карантин линка и порт канала — сразу
         except ServiceError as e:
-            # без карантина команду не выдаём (quar-6): интерфейс под токен — прочь
+            # без карантина команду не выдаём: интерфейс под токен — прочь
             self.gwjoin_revert(n, "firewall")
             raise ServiceError(f"Команда не выдана — {e}") from None
         if kind != "new":

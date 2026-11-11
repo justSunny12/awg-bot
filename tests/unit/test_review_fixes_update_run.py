@@ -162,7 +162,7 @@ def box(tmp_path):
     return _Box(tmp_path)
 
 
-# ── honest-1: ручное обновление целиком ─────────────────────────────────────
+# ── ручное обновление целиком ───────────────────────────────────────────────
 
 def test_a_manual_update_execs_the_new_script_and_arms_the_guard(box):
     """Первая половина: ядро поставки — до остановки, прежний сторож снят
@@ -223,7 +223,7 @@ def test_a_manual_update_drops_a_fleet_hold(box):
     assert box.whose(box.inst / ".prev-code") == "mid"
 
 
-# ── upd-5: отказ «откат невозможен» — до вопросов ───────────────────────────
+# ── отказ «откат невозможен» — до вопросов ──────────────────────────────────
 
 def test_an_archive_below_the_compat_floor_is_refused_before_any_question(box):
     r = box.run("update", str(box.tgz("3.3.1", "older")), keep=False)
@@ -243,7 +243,7 @@ def test_a_plain_update_still_asks_about_the_data(box):
         f"ASKED Удалить пользовательские данные (БД в {box.data} + секреты {box.etc}/env + конфиг)?"]
 
 
-# ── honest-8: самообновление кнопкой идёт тем же путём ──────────────────────
+# ── самообновление кнопкой идёт тем же путём ────────────────────────────────
 
 def test_the_self_update_spawns_the_same_update_verb_outside_the_cgroup(core_inproc):
     """Кнопка «⬆️ Обновить» и шаг набора зовут тот же `awg-bot update <архив>`

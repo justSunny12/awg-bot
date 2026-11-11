@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parents[2]
 AWG_BOT = (ROOT / "awg-bot.sh").read_text(encoding="utf-8")
 
 
-# ── nftguard: tg-блок зоны через пакет (net-1) ──────────────────────────────
+# ── nftguard: tg-блок зоны через пакет ──────────────────────────────────────
 
 def test_the_package_exports_the_telegram_set_and_ranges():
     from awgbot.infra import nftguard
@@ -82,7 +82,7 @@ def test_zone_tg_without_the_veth_gives_nothing(monkeypatch, st):
     assert collect.zone_tg() == {}
 
 
-# ── зонды: порты всех стоящих (net-3, скрипт) ───────────────────────────────
+# ── зонды: порты всех стоящих (скрипт) ──────────────────────────────────────────
 
 @pytest.fixture()
 def host(tmp_path):
@@ -130,7 +130,7 @@ def test_wipe_takes_every_port_file(host):
     assert not list(host.d.glob("quorum/*.port")), "после --wipe файлы портов остались"
 
 
-# ── отпечатки разделов (net-4) ──────────────────────────────────────────────
+# ── отпечатки разделов ──────────────────────────────────────────────────────
 
 QSEC = {"l": "a", "g": 2, "members": ["a", "b", "a1"], "t": 2, "port": 8789, "probes": {},
         "point": {"x": 2, "y": "ab" * 16, "q_gen": 3}, "e": 5}
@@ -176,7 +176,7 @@ def test_the_reserve_print_without_peer_name_is_unchanged():
     assert prints.reserve_print({**RSEC, "peer_name": ""}) == prints.reserve_print(RSEC)
 
 
-# ── зона: правило к Telegram не копится (net-7) ─────────────────────────────
+# ── зона: правило к Telegram не копится ─────────────────────────────────────
 
 LINK = "[Interface]\nPrivateKey = DUMMY\nAddress = {addr}\n"
 
@@ -212,7 +212,7 @@ def test_tg_path_up_twice_keeps_one_rule_per_source(zone):
         f"правило зоны к Telegram копится на каждый --shell: {lines}"
 
 
-# ── awg-bot.sh: reserve status и снятие (net-8, net-9) ──────────────────────
+# ── awg-bot.sh: reserve status и снятие ─────────────────────────────────────
 
 def _func(text: str, name: str) -> str:
     m = re.search(rf"^{re.escape(name)}\(\) \{{.*?^\}}$", text, re.S | re.M)
@@ -255,7 +255,7 @@ def test_uninstall_takes_the_transit_rule_151_away():
         "правило 151 снимается не все копии"
 
 
-# ── проба аплинка агента — к DNS конфига (net-10) ───────────────────────────
+# ── проба аплинка агента — к DNS конфига ────────────────────────────────────
 
 @pytest.fixture()
 def probe(monkeypatch, tmp_path):

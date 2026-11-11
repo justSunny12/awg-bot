@@ -1,5 +1,5 @@
 """Смена ключей после верного кода сопряжения на шлюзе — сквозь настоящие
-функции (FIXES-uupd-3, flow-1): стоящий конфиг линка — по токену
+функции: стоящий конфиг линка — по токену
 (tools/join._link_conf: AllowedIPs только /30), новый — как его собирает
 сервер (подсеть пользователей, /30, префиксы соседей); агент — настоящий
 GatewayServices (rekey_next_in → rekey_go), проверка — настоящая
@@ -232,7 +232,7 @@ def test_the_full_apply_after_pairing_gets_the_client_subnet(joined):
 
 
 def test_the_resolver_is_not_guessed_from_allowed_ips():
-    """join-3: в AllowedIPs линка резолвера нет (gw_allowed_ips скрипта линка:
+    """В AllowedIPs линка резолвера нет (gw_allowed_ips скрипта линка:
     подсеть пользователей, /30, префиксы соседей) — /32 не принимается за него;
     резолвер довезёт документ."""
     env = gwcfg.join_link_env(_server_next("10.241.0.0/16, 10.242.0.7/32"))
@@ -241,7 +241,7 @@ def test_the_resolver_is_not_guessed_from_allowed_ips():
 
 
 def test_the_keys_under_the_pairing_key_reach_the_link_and_a_stranger_cannot_read_them(joined, tmp_path):
-    """sec-1: в сессии сопряжения сервер шлёт конфиг новых ключей только под
+    """В сессии сопряжения сервер шлёт конфиг новых ключей только под
     ключом сопряжения (box). Агент со своим Kp открывает его и переходит;
     чужой ключ (держатель токена, перетянувший endpoint) — отказ, линк на
     месте."""

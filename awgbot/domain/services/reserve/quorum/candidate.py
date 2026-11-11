@@ -1,7 +1,6 @@
 """
 candidate.py — часть пакета quorum (см. __init__): правило кандидата о
-линии второй стороны — правило `util/quorum/candidate` и исполнение решения
-(концепт «кворум» §3.5, §3.6).
+линии второй стороны — правило `util/quorum/candidate` и исполнение решения.
 
 Я — кандидат о линии второй стороны, пока её пользователи у неё (её лидер —
 она сама), а у меня зона свободна. Свой взгляд — мой зонд к её интерфейсу
@@ -271,7 +270,7 @@ class ReserveQuorumCandidateMixin:
 
     def _quorum_code_watch(self, c: Candidate) -> list[tuple]:
         """Окно кода вне решения: свой взгляд «не вижу», никто из голосующих не видит
-        (молчат или не видят), большинства «нет» нет — голосов не хватает (§3.6, Т-К21);
+        (молчат или не видят), большинства «нет» нет — голосов не хватает (Т-К21);
         свой «вижу» или чей-то «вижу» — окно закрывается. Окно решения (`_quo_exec`)
         и ничьей ведут свои правила."""
         if self.__dict__.get("_quo_exec") or c.tie_told:
@@ -352,7 +351,7 @@ class ReserveQuorumCandidateMixin:
         e = self._quorum_known_e(c)
         actions: list[tuple] = []
         sent = []
-        for node in c.voters:                                 # qtake{e} — всем голосующим с живым каналом (§3.6)
+        for node in c.voters:                                 # qtake{e} — всем голосующим с живым каналом
             vt = c.votes.get(node)
             if vt is not None and vt.alive:
                 actions += self._quorum_to_gw(node, "qtake", {"l": c.l, "e": e})
@@ -503,7 +502,7 @@ class ReserveQuorumCandidateMixin:
                 return self._quorum_need(c, str(ex.get("since") or ""))
         if stage == "ask" and now - float(ex.get("at") or now) >= ask_s:
             if 0 < int(ex.get("busy") or 0) < 3 and self._quorum_peer_reachable():
-                # лидер ответил «занят» (плановая пауза) — повторить просьбу (§3.6), не сразу по точкам
+                # лидер ответил «занят» (плановая пауза) — повторить просьбу, не сразу по точкам
                 ex["at"] = now
                 log.info("кворум: «%s» был занят — прошу снова (%d)", self.reserve_peer_name(), int(ex["busy"]))
                 return [("send", "ask", {"case": "q", "since": str(ex.get("since") or ""), "kind": self._quorum_kind(c)})]

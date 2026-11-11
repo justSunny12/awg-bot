@@ -1,6 +1,6 @@
 """Строки и уведомления кворума этапа ничьей и возвратов (bot/texts/reserve/section.py,
-peeradmin.py, guest.py; domain/notices/reserve.py; концепт «кворум» §6.1, §6.4,
-§6.6, §7.1–7.3): Т-К3, Т-К3б, Т-К4, Т-К15 (карточка), Т-К18 (диалог переезда),
+peeradmin.py, guest.py; domain/notices/reserve.py):
+Т-К3, Т-К3б, Т-К4, Т-К15 (карточка), Т-К18 (диалог переезда),
 Т-К19 (диалог С9), Т-К22 (экран роли), Т-К1 (карточка гостя), Т-К5…Т-К6.
 
 Цена ошибки: имя без экранирования — Telegram отвергает сообщение целиком, и
@@ -67,7 +67,7 @@ def test_t_k3_without_a_deadline_promises_nothing():
 
 
 def test_t_k3b_case_3_gateways_do_not_see_but_this_server_does():
-    """Концепт «кворум» §7.1 Т-К3б: шлюзы «Beta» не видят её, а этот сервер видит —
+    """Т-К3б: шлюзы «Beta» не видят её, а этот сервер видит —
     случай 3, переезд через T_up_rf; админу нужен срок."""
     q = _peer(my_w="see", y=1, yv=3, gw_views=[{"node": "b1", "name": "шлюз 1 «Beta»", "w": "uns", "since": SINCE},
                                                  {"node": "b2", "name": "шлюз 2 «Beta»", "w": "uns", "since": SINCE}])
@@ -85,7 +85,7 @@ def test_t_k3a_all_good_counts_who_sees():
 
 
 def test_t_k4_is_also_shown_for_a_tie_about_the_other_server():
-    """Концепт «кворум» §6.1: ничья (Т-К4) — состояние и блока «📥» (я —
+    """Ничья (Т-К4) — состояние и блока «📥» (я —
     кандидат): у кандидата тоже нет решения, и админ должен видеть почему."""
     q = _peer(gw_views=[{"node": "b1", "name": "шлюз 1 «Beta»", "w": "uns", "since": SINCE},
                         {"node": "b2", "name": "шлюз 2 «Beta»", "w": "see", "since": ""},
@@ -225,7 +225,7 @@ def test_t_k5b_traffic_note_says_whose_words_or_that_there_is_none():
 
 
 def test_t_k5b_gateway_names_of_the_other_side_are_not_quoted_twice():
-    """Концепт «кворум» §7.3: «Видят: шлюз 3 «Alpha»» — имя шлюза второй стороны
+    """«Видят: шлюз 3 «Alpha»» — имя шлюза второй стороны
     уже несёт кавычки сервера; ещё одни вокруг — «шлюз 3 «Alpha»»."""
     text = rn.quorum_tie_candidate("Alpha", SINCE, ["шлюз 3 «Alpha»"], ["шлюз 1 «Alpha»"], INFO, "шлюз 3 «Alpha»", True)
     assert "«шлюз" not in text, f"двойные кавычки у имени шлюза: {text}"

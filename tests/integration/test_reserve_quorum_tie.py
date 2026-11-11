@@ -1,5 +1,5 @@
-"""Ничья кворума (domain/services/reserve/quorum/tie.py; концепт «кворум» §3.7.5,
-§6.4, §7.3): v чётно, «да» = «нет» = v/2 без молчащих дольше T_tie.
+"""Ничья кворума (domain/services/reserve/quorum/tie.py):
+v чётно, «да» = «нет» = v/2 без молчащих дольше T_tie.
 
 Кандидат — Т-К5б своему админу (звук), Т-К5в админу спорного сервера в его
 роли (звук, кнопка аварийного кода) — только если тот открывал бота; окно
@@ -255,7 +255,7 @@ def test_a_new_episode_after_the_all_clear_is_told_again(c):
 
 
 def test_the_admins_get_only_the_alarm_and_the_all_clear_for_one_episode(c):
-    """Концепт «кворум» §3.7.5, §6.4: одно сообщение на эпизод каждому и отбой —
+    """Одно сообщение на эпизод каждому и отбой —
     тем же адресатам. Окно кода, открытое ничьей, не должно добавлять своих
     уведомлений (Т-РУ7 «голосов не хватает», «приём кода закрыт»): кнопка кода
     уже в Т-К5в, а второй текст о той же аварии противоречит первому."""
@@ -359,7 +359,7 @@ def test_the_leader_at_a_tie_tells_its_admin_by_name_once_after_t_tie(ld):
 
 
 def test_the_leader_tie_alarm_has_the_move_and_reserve_buttons(ld):
-    """Концепт «кворум» §6.4: Т-К5 — кнопки «🔀 Переезд на «Beta»» и «🛟 Резерв»:
+    """Т-К5 — кнопки «🔀 Переезд на «Beta»» и «🛟 Резерв»:
     админ, у которого VPN не доходит до пользователей, переводит их из тревоги."""
     from awgbot.bot import notifier
     ld.tie()
@@ -491,7 +491,7 @@ def test_an_adopted_epoch_with_the_majority_back_comes_home_with_a_new_epoch(q3,
 
 def test_a_holder_peer_not_adopted_by_the_quorum_is_not_taken_back(q3):
     """Держатель `peer` по возврату кнопкой (`released`) — не принятая по кворуму
-    эпоха: «да» его к записи не возвращают (стенд quo-4, сценарий з)."""
+    эпоха: «да» его к записи не возвращают."""
     e = q3.s.reserve_quorum_epoch()
     q3.s.db.jrn_adopt(e + 1, why="тест: возврат кнопкой")
     for _ in range(40):

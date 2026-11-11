@@ -1,5 +1,5 @@
 """Подключение шлюза командой — сквозь обе стороны, от команды до join_done
-(FIXES-uupd-4: блокер «токен бота не едет», join-1).
+(блокер «токен бота не едет»).
 
 Сервер — настоящие Services поверх модели скрипта линка (_join_common.JoinVps):
 выпуск команды, hello сопряжения, код, join_ok, смена ключей `auto=join`,
@@ -255,7 +255,7 @@ def test_a_reinstalled_gateway_with_another_bot_gets_the_new_token(server, vps, 
 
 @pytest.mark.parametrize("dropped", [False, True], ids=["stage-kept", "stage-dropped"])
 def test_a_server_restart_between_join_ok_and_link_go_still_gets_through(server, vps, pi, monkeypatch, dropped):
-    """join-1: обрыв (перезапуск сервера) после join_ok, до link_go. Агент
+    """Обрыв (перезапуск сервера) после join_ok, до link_go. Агент
     приходит снова hello с join и тем же эфемерным ключом — сервер повторяет
     join_ok и link_next (стадии нет — заводит заново), подключение доходит."""
     pi.join(server.gwjoin_issue()["command"])

@@ -67,7 +67,7 @@ class GatewayJoinMixin:
     def join_pairing(self) -> bool:
         """hello несёт join: код не введён, или код верный, а линк ещё на ключах
         токена (обрыв между join_ok и link_go — сервер в такой сессии повторит
-        join_ok и link_next тому же эфемерному ключу, join-1)."""
+        join_ok и link_next тому же эфемерному ключу)."""
         st = self.join_state()
         if st.get("state") == "pairing":
             return True
@@ -172,7 +172,7 @@ class GatewayJoinMixin:
         kp = self.__dict__.get("_join_kp")
         st = self.join_state()
         if st.get("state") == "accepted":
-            return True                                   # повтор после обрыва (join-1): секреты уже записаны
+            return True                                   # повтор после обрыва: секреты уже записаны
         if not kp or st.get("state") != "pairing":
             return False
         try:

@@ -52,7 +52,7 @@ def _state(path: str, key: str):
     return statesql.of_file(path).get(key)
 
 
-# ── cross-6: выпуск набора и заявки сопряжения — этого сервера ──────────────
+# ── выпуск набора и заявки сопряжения — этого сервера ───────────────────────
 
 @pytest.mark.parametrize("line", ["same", "other"])
 def test_the_fleet_release_and_join_requests_stay_those_of_this_server(world, fresh, tmp_path, line):
@@ -71,7 +71,7 @@ def test_the_fleet_release_and_join_requests_stay_those_of_this_server(world, fr
     assert json.loads(_state(res, "gw_join_3"))["slot"] == 3, "заявка сопряжения этого хоста потеряна"
 
 
-# ── honest-5: lan_space ─────────────────────────────────────────────────────
+# ── lan_space ───────────────────────────────────────────────────────────────
 
 def _lan_space(copy) -> str:
     app = yaml.safe_load((copy / "state" / "conf" / "app.yaml").read_text(encoding="utf-8"))
@@ -94,7 +94,7 @@ def test_the_tunnel_address_space_comes_from_the_copy_on_another_line(world, fre
     assert _lan_space(copy) == "10.224.0.0/12", "новый сервер не взял пространство адресов из бэкапа"
 
 
-# ── honest-5: документ конфигурации по восстановленной базе ─────────────────
+# ── документ конфигурации по восстановленной базе ───────────────────────────
 
 def _root_reads(monkeypatch, root) -> None:
     real_open = open

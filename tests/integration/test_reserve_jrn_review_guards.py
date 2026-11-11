@@ -77,7 +77,7 @@ def duo(mv, tmp_path, monkeypatch, fake_awg):
     d.close()
 
 
-# ── A1: ошибка базы — наружу, «нет таблиц» — прежний путь ───────────────────
+# ── ошибка базы — наружу, «нет таблиц» — прежний путь ───────────────────────
 
 def test_a_locked_base_is_not_taken_for_no_own_tail(mv, monkeypatch):
     """Замок базы — не «хвоста нет»: иначе гость считается осушенным при живом хвосте,
@@ -220,7 +220,7 @@ def test_the_terminal_guard_bypass_is_only_the_exact_one(mv, monkeypatch, capsys
     assert _busy(capsys)[0] == 3, f"обход сработал на «{value}»"
 
 
-# ── A2: «резерв несёт моих» — одно правило для роли и для такта ─────────────
+# ── «резерв несёт моих» — одно правило для роли и для такта ─────────────────
 
 def _following(svc) -> bool:
     return svc.db.jrn_following()
@@ -291,7 +291,7 @@ def test_a_stuck_webhook_over_a_dead_link_waits_for_the_link_timeout_not_for_the
     assert ("take_home",) in svc.reserve_out_tick(), "резерв не на связи 31 мин — вебхук не снят"
 
 
-# ── A14: аварийное открытие при записи «вручную» ────────────────────────────
+# ── аварийное открытие при записи «вручную» ─────────────────────────────────
 
 def _code_box_of_the_package(s) -> None:
     """У резерва ящик кода того же поколения `M`, что и пакет (qkeys основы принят):
@@ -369,7 +369,7 @@ def test_the_opening_process_by_k_without_dns_still_opens(open_box):
     assert rsvzone.open_status().get("record") == "skipped"
 
 
-# ── A15: время события — с поясом ───────────────────────────────────────────
+# ── время события — с поясом ────────────────────────────────────────────────
 
 @pytest.mark.parametrize("tz", ["Asia/Yekaterinburg", "America/New_York", "UTC"])
 def test_the_event_time_has_a_zone_and_reads_right_on_a_host_outside_utc_plus_3(duo, monkeypatch, tz):
@@ -396,7 +396,7 @@ def test_the_event_time_has_a_zone_and_reads_right_on_a_host_outside_utc_plus_3(
         assert lag < 120, f"время события {at!r} на хосте {tz} читается со сдвигом {lag:.0f} с"
 
 
-# ── A20: ограждение кворума ─────────────────────────────────────────────────
+# ── ограждение кворума ──────────────────────────────────────────────────────
 
 def test_the_epoch_tick_does_not_lift_the_quorum_fence(mv):
     """Держатель здесь без права писать (jrn_fence): такт эпохи и автомата его не снимают
@@ -418,7 +418,7 @@ def test_the_epoch_tick_does_not_lift_the_quorum_fence(mv):
     assert svc.db.jrn_meta()["role"] == "holder"
 
 
-# ── F1-8: смена номера эпохи в следовании — с FULL ──────────────────────────
+# ── смена номера эпохи в следовании — с FULL ────────────────────────────────
 
 def test_the_follower_epoch_change_is_written_with_full_sync(mv):
     """Номер эпохи держателя в следовании — переход эпохи, как остальные: с synchronous =

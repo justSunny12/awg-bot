@@ -1,6 +1,5 @@
 """Агент шлюза — голосующий кворума на этапе решения
-(domain/gateway/reserve/quorum.py, runtime/linkclient/dispatch.py; концепт
-«кворум» §3.4.3, §3.5.1, §3.6, §3.7.12): обязательство «нет» (отдал
+(domain/gateway/reserve/quorum.py, runtime/linkclient/dispatch.py): обязательство «нет» (отдал
 `qview{uns}` — пробы основе идут `held`; держится в quorum.json и переживает
 перезапуск; снимают `qrel{e}`, `qtake{e}` и срок), опрос `qask` (взгляд сразу
 или после свежих проб), `qneed` → `qshare` только при своём «не вижу» и том же

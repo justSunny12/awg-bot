@@ -120,7 +120,7 @@ class ReserveGwSideMixin:
                 lines.append(f"{k} = {zone['obf'][k]}")
         from awgbot.infra import nftguard
         allowed = [f"{zone_addr}/32"] + [n for n in nftguard.tunnel_nets() if n]     # РФ-трафик пользователей основы
-        # выход агента в Telegram через зону второго сервера при мёртвом аплинке — только если умеют оба (§4.11)
+        # выход агента в Telegram через зону второго сервера при мёртвом аплинке — только если умеют оба
         caps = self.gwlink_agent_caps(gw.id) if hasattr(self, "gwlink_agent_caps") else []
         tg = "rsvtg1" in (caps or []) and "rsvtg1" in (self.reserve_peer_state().get("caps") or [])
         if tg:

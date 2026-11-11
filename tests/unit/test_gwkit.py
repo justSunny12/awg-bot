@@ -102,7 +102,7 @@ def test_the_kit_unpacks_the_sources_and_hands_the_token_to_the_installer(tmp_pa
     `--skip-verify --join <токен>`; временный каталог убран."""
     r, out, gw_cache = _run_kit(tmp_path, "--join", "AWGJ1.DUMMYTOKEN")
     assert r.returncode == 0, r.stdout + r.stderr
-    # sec-2: токен — установщику окружением, не в argv
+    # токен — установщику окружением, не в argv
     assert out.read_text(encoding="utf-8").split() == ["--skip-verify", "--join", "TOK=AWGJ1.DUMMYTOKEN"]
     assert (gw_cache / "amneziawg-tools-3.1.20260812.tar.gz").read_bytes() == TOOLS
     assert (gw_cache / "amneziawg-linux-kernel-module-3.1.20260906.tar.gz").read_bytes() == MODULE
@@ -136,7 +136,7 @@ def test_the_kit_without_a_token_says_what_it_needs(tmp_path):
 
 
 def test_the_kit_passes_yes_to_the_installer(tmp_path):
-    """flow-6: у трубы кита терминала нет — «подключить заново?» снимает
+    """У трубы кита терминала нет — «подключить заново?» снимает
     только --yes; кит передаёт его установщику."""
     r, out, _ = _run_kit(tmp_path, "--join", "AWGJ1.DUMMYTOKEN", "--yes")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -144,7 +144,7 @@ def test_the_kit_passes_yes_to_the_installer(tmp_path):
 
 
 def test_the_kit_is_refused_when_the_set_names_another_agent_version():
-    """flow-5: кит везёт код сервера; команда подключения назовёт версию
+    """Кит везёт код сервера; команда подключения назовёт версию
     агента в выпуске набора — другая: отказ до сборки; та же или неизвестна
     (база не читается — сверит установщик на шлюзе) — собирается."""
     with pytest.raises(gwkit.KitError, match="ставит агента v3.4.0 .* кода сервера v3.4.1"):
@@ -154,7 +154,7 @@ def test_the_kit_is_refused_when_the_set_names_another_agent_version():
 
 
 def test_the_hints_name_the_token_not_the_whole_command():
-    """flow-6: вся строка из бота с `| sudo bash` в кавычках не сработает —
+    """Вся строка из бота с `| sudo bash` в кавычках не сработает —
     подсказки зовут только токен."""
     for text in (flat(), (ROOT / "tools" / "gwkit.py").read_text(encoding="utf-8")):
         assert "<команда из бота" not in text

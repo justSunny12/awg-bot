@@ -1,5 +1,5 @@
-"""Состав линии кворума на стороне основы и второго сервера (quorum/members.py,
-концепт «кворум» §2.2, §3.3, §3.7.10): предложение по фактам (пара, шлюзы с
+"""Состав линии кворума на стороне основы и второго сервера (quorum/members.py):
+предложение по фактам (пара, шлюзы с
 `quo1`), `qmem` второму серверу с повтором не чаще 30 с, `qmem_ok` — состав
 действует, поколение выше моего (основа восстановлена из копии) — новое
 предложение поверх, Т-К14 в карточке, пока подтверждения нет; в отъезде и в
@@ -40,7 +40,7 @@ def _sent(actions, kind: str) -> list[dict]:
 
 def test_the_line_is_proposed_from_the_pair_and_the_gateways_that_announced_quo1(line):
     """Состав — оба сервера и свои шлюзы с `quo1`; шлюз без `quo1` (4.1.x) в
-    ансамбль не входит: ни голоса, ни точки (§3.7.11)."""
+    ансамбль не входит: ни голоса, ни точки."""
     line.add_gw(1)
     line.add_gw(2, quo=False)
     line.add_gw(3)
@@ -166,7 +166,7 @@ def test_a_qmem_ok_above_my_generation_raises_the_proposal_over_it(line):
 def test_while_the_peer_is_silent_the_previous_line_acts_and_the_card_says_so(line):
     """Шлюз 2 подключился и объявил quo1, «Beta» молчит: действует прежний
     состав — голосующие о «Alpha» те же «Beta» и шлюз 1, шлюз 2 не голосует;
-    в карточке — Т-К14 «жду подтверждения «Beta»» (§3.7.10)."""
+    в карточке — Т-К14 «жду подтверждения «Beta»»."""
     line.add_gw(1)
     line.enable()
     line.add_gw(2)
@@ -220,7 +220,7 @@ def test_the_change_held_back_by_the_move_is_proposed_once_the_users_are_back(li
 
 
 def test_an_update_batch_of_the_gateways_makes_one_change_of_the_line(line):
-    """Концепт «кворум» §5.1, §8.1, план quo-3: набор обновлений ведёт шлюзы по
+    """Набор обновлений ведёт шлюзы по
     одному, каждый получает quo1 — смены копятся до конца хода и уходят одной
     (иначе поколение росло бы на каждый шлюз, а qmem и новые ключи шли бы
     второму серверу на каждом шаге набора)."""

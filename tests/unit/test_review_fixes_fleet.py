@@ -44,7 +44,7 @@ def _two_running(fleet):
     fleet.gw_done(2, "3.5.0")
 
 
-# ── cross-1: откат не ждёт без срока шлюз на связи ──────────────────────────
+# ── откат не ждёт без срока шлюз на связи ───────────────────────────────────
 
 def test_a_gateway_online_that_never_answers_the_revert_fails_it_after_half_an_hour(fleet):
     """Шлюз 2 на связи получил upd_revert и молчит (устройство слота сменили
@@ -68,7 +68,7 @@ def test_a_gateway_online_that_never_answers_the_revert_fails_it_after_half_an_h
     assert run["state"] == "rollback_failed" and run["revert_failed"] == [2], run
 
 
-# ── cross-1: команда набора — с устройством слота ───────────────────────────
+# ── команда набора — с устройством слота ────────────────────────────────────
 
 def test_replacing_the_device_forgets_the_fleet_command_of_that_slot_only(fleet):
     """gwlink_forget (замена устройства, «Настроить заново») снимает команду
@@ -85,7 +85,7 @@ def test_replacing_the_device_forgets_the_fleet_command_of_that_slot_only(fleet)
     assert fleet.st(2) == old, "забыта команда соседнего слота"
 
 
-# ── cross-1: подключение и замена во время хода ─────────────────────────────
+# ── подключение и замена во время хода ──────────────────────────────────────
 
 def test_no_join_command_is_issued_while_the_fleet_runs(fleet):
     """Ход идёт (или откатывается) — команда подключения и замены не выдаётся
@@ -105,7 +105,7 @@ def test_no_join_command_is_issued_while_the_fleet_runs(fleet):
     assert fleet.s.gwjoin_peek_slot() == 2, "после итога хода подключение по-прежнему закрыто"
 
 
-# ── вне оси: ход ждёт смену ключей и сопряжение ─────────────────────────────
+# ── ход ждёт смену ключей и сопряжение ──────────────────────────────────────
 
 @pytest.mark.parametrize("busy", ["rekey", "join", "closing"])
 def test_the_fleet_does_not_start_during_a_link_rekey_or_a_pairing(fleet, busy):
@@ -145,7 +145,7 @@ async def test_the_button_says_why_the_fleet_waits(fleet, fake_bot, monkeypatch)
     assert fleet.run() == {}
 
 
-# ── cross-3: повторы догона — о своей цели ──────────────────────────────────
+# ── повторы догона — о своей цели ───────────────────────────────────────────
 
 def test_exhausted_retries_do_not_stop_the_gateway_from_following_a_new_target(fleet):
     """Три неудачных догона до v3.4.1 — повторов больше нет; сервер перешёл на

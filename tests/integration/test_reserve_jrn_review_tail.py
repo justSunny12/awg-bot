@@ -80,7 +80,7 @@ def _priv(db, dev_id: int) -> str:
     return str(db._connection().execute("SELECT private_key FROM devices WHERE id = ?", (dev_id,)).fetchone()[0] or "")
 
 
-# ── A3: свой хвост при держателе дома — переносится тактом ──────────────────
+# ── свой хвост при держателе дома — переносится тактом ──────────────────────
 
 def _tail_left_behind(duo) -> dict:
     """Авария: основа завела Веру (до резерва не дошла), бот на резерве открылся, основа
@@ -162,7 +162,7 @@ def test_a_failing_own_tail_move_is_retried_each_minute_and_told_once_after_five
     assert "Вера" in _names(duo.a.db) and any("перенесены после возврата" in t for t in ok), ok
 
 
-# ── A4: точка гостя дальше моих номеров — пропажа питания после отправки ────
+# ── точка гостя дальше моих номеров — пропажа питания после отправки ────────
 
 def _power_loss_crash(duo) -> dict:
     """Основа завела Анну (до сброса WAL — переживёт, подтверждения ещё нет), затем
@@ -263,7 +263,7 @@ def test_a_return_that_catches_up_has_no_lost_line(duo, monkeypatch):
     assert not [t for t in lost if "до возврата" in t], lost
 
 
-# ── A9: пересчёт сроков после перебазирования ───────────────────────────────
+# ── пересчёт сроков после перебазирования ───────────────────────────────────
 
 _PAST = "2026-01-02T00:00:00+03:00"
 
@@ -319,7 +319,7 @@ def test_a_tail_without_an_extension_keeps_an_expired_subscription_expired(duo):
     assert cl.status == "expired" and cmask & int(ClientBlock.EXPIRY), f"истёкшая подписка ожила без продления: {cl.status}"
 
 
-# ── A12: мой хвост в сводке — не «сделан на резерве»; С9 и продления ────────
+# ── мой хвост в сводке — не «сделан на резерве»; С9 и продления ─────────────
 
 def test_the_own_tail_rebased_by_the_holder_is_not_counted_as_made_on_the_reserve(duo):
     """Вера — моя правка перед аварией: перебазированная гостем, она возвращается его
@@ -395,7 +395,7 @@ def test_c9_edits_of_the_reserve_go_to_the_report_with_the_check_lines(duo):
         f"нет строки «проверь глазами» о смене Telegram в С9: {rep.get('lost')}"
 
 
-# ── A16: возврат без реплики на журнальном пути ─────────────────────────────
+# ── возврат без реплики на журнальном пути ──────────────────────────────────
 
 def _returning_without_a_guest(duo) -> None:
     """Возврат начат (одним шагом, как reserve_return_start), гость на stop молчит —
@@ -440,7 +440,7 @@ def test_a_return_without_a_replica_says_the_last_guest_edits_may_be_missing(duo
     assert lost.count(rn.returned_without_guest_tail("Beta")) == 1, lost
 
 
-# ── A22: разрыв журнала при открытии гостя ──────────────────────────────────
+# ── разрыв журнала при открытии гостя ───────────────────────────────────────
 
 def _drop_records(store, numbers: set[int]) -> None:
     from awgbot.util.rsvjrn import event
@@ -558,7 +558,7 @@ def test_without_a_gap_mark_a_fork_before_the_acked_is_refused_as_before(duo):
     assert duo.a.rsv_get("rsv_out").get("jrn_lost_mine") is None
 
 
-# ── F4-6: эпоха взята без released — правки гостя одним путём С9 ────────────
+# ── эпоха взята без released — правки гостя одним путём С9 ──────────────────
 
 def test_taking_the_epoch_from_a_live_guest_without_released_starts_c9_and_its_edits_are_rebased(duo):
     """Зависший вебхук снят (reserve_stuck_home без «вернуть без резерва»; линк мёртв

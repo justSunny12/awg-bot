@@ -252,10 +252,10 @@ def test_another_generation_is_refused_before_github(services, github, monkeypat
     assert github["calls"] == 0
 
 
-# ── правки по ревью (FIXES-uupd-2: restore-1…12 и вне оси) ───────────────────
+# ── правки по ревью ──────────────────────────────────────────────────────────
 
 def test_a_plan_from_another_version_is_read_tolerantly():
-    """restore-1: вторую половину перехода исполняет код другой версии — план с
+    """Вторую половину перехода исполняет код другой версии — план с
     полями, которых этот код не знает (и без полей, которые знает), читается:
     чужое отброшено, недостающее — по умолчанию; подпись — та же."""
     from awgbot.domain.backup.plan import Plan
@@ -268,7 +268,7 @@ def test_a_plan_from_another_version_is_read_tolerantly():
 
 
 def test_an_upgrade_below_the_release_minimum_is_refused(github):
-    """restore-2: повышение на выпуск, который ставится только с минимума выше
+    """Повышение на выпуск, который ставится только с минимума выше
     текущей версии, — отказ словами, без прыжка через минимум."""
     github["releases"] = [_rel("v4.0.1"), _rel("v4.0.2"),
                           _rel("v4.2.0", meta={"awg_gen": 1, "roles": {"main": {"requires": "4.1.0"}}})]
@@ -280,7 +280,7 @@ def test_an_upgrade_below_the_release_minimum_is_refused(github):
 
 
 def test_a_release_of_another_awg_generation_is_refused(github, monkeypatch):
-    """restore-12: поколение AmneziaWG выпуска бэкапа сверяется с хостом."""
+    """Поколение AmneziaWG выпуска бэкапа сверяется с хостом."""
     from awgbot.infra import awglock
     monkeypatch.setattr(awglock, "generation", lambda: 1)
     github["releases"] = [_rel("v4.0.1", meta={"awg_gen": 2, "roles": {"main": {"requires": "4.0.0"}}}),
@@ -290,7 +290,7 @@ def test_a_release_of_another_awg_generation_is_refused(github, monkeypatch):
 
 
 def test_the_backup_release_metadata_is_read_even_on_a_prerelease_build(github, monkeypatch):
-    """restore-7: на предрелизной сборке метаданные выпусков не читаются — а
+    """На предрелизной сборке метаданные выпусков не читаются — а
     метаданные выпуска бэкапа нужны: plan_release просит их по тегу."""
     seen = []
     real = updates.list_releases
@@ -324,7 +324,7 @@ def test_list_releases_reads_the_named_tag_on_a_non_release_build(monkeypatch):
 
 
 def test_a_finished_run_of_the_same_release_does_not_hold_the_gateways(services):
-    """restore-6: после перехода остаётся только ИДУЩИЙ ход на ту же версию;
+    """После перехода остаётся только ИДУЩИЙ ход на ту же версию;
     законченный (rollback_failed) держал бы следование шлюзов."""
     services.fleet_run_set({"id": "a1", "tag": "v4.0.1", "state": "rollback_failed", "steps": []})
     services.fleet_after_restore("4.0.1")
@@ -335,7 +335,7 @@ def test_a_finished_run_of_the_same_release_does_not_hold_the_gateways(services)
 
 
 def test_the_terminal_downloads_into_its_own_place(github, tmp_path, monkeypatch, capsys):
-    """restore-9: терминал качает выпуск сразу в свой --out — файл бота в
+    """Терминал качает выпуск сразу в свой --out — файл бота в
     каталоге бэкапов не трогает; архив от бота не читается — отказ словами, без
     трейсбека."""
     from tools import restore_release as tool
@@ -355,7 +355,7 @@ def test_the_terminal_downloads_into_its_own_place(github, tmp_path, monkeypatch
 
 
 async def test_a_busy_install_lock_answers_in_the_chat_and_launches_nothing(services, monkeypatch):
-    """restore-8: замок установки занят — restore отказал бы сам и перезапустил
+    """Замок установки занят — restore отказал бы сам и перезапустил
     бота ради отчёта; бот отвечает сразу, вопрос остаётся живым."""
     from awgbot.bot import texts
     from awgbot.bot.handlers import restore as rs
@@ -378,7 +378,7 @@ async def test_a_busy_install_lock_answers_in_the_chat_and_launches_nothing(serv
 
 
 async def test_a_downloaded_release_is_removed_when_the_launch_fails(services, monkeypatch, tmp_path):
-    """restore-9: выпуск скачан, а запуск не удался — файл выпуска прочь."""
+    """Выпуск скачан, а запуск не удался — файл выпуска прочь."""
     from awgbot.bot.handlers import restore as rs
     from awgbot.domain.selfupdate import marks
     from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState

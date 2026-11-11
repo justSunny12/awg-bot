@@ -1,6 +1,6 @@
 """Плановая пауза лидера кворума (domain/services/reserve/quorum/fence.py,
-runtime/rsvactions.py, bot/sections/svc.py, domain/fleet/server.py;
-концепт «кворум» §3.7.12): перед перезапуском бота из «🔧 Сервис» и перед
+runtime/rsvactions.py, bot/sections/svc.py, domain/fleet/server.py):
+перед перезапуском бота из «🔧 Сервис» и перед
 ступенью обновления сервера лидер шлёт `qpause{l, until}` (≤ 5 мин) второму
 серверу — по каналу пары, если тот знает `quo1` и на связи, — и каждому шлюзу
 своего состава по каналу конфигурации (действие `gwlink`).

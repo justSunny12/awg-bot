@@ -163,7 +163,7 @@ def test_no_attempt_while_the_fleet_runs(server, clock, monkeypatch):
     assert server.gateway_i1_tick()[0] == [] and server.gateway_rekey(1) == {}
 
 
-# ── правки по ревью (FIXES-uupd-2: i1-1…i1-4 и вне оси) ──────────────────────
+# ── правки по ревью ──────────────────────────────────────────────────────────
 
 def _switched(server, vps):
     """Попытка ради I1 дошла до переключения ВПС: шлюзовая сторона уже с I1."""
@@ -179,7 +179,7 @@ def _switched(server, vps):
 
 
 def test_a_failure_after_the_switch_counts_as_a_try(server, vps, clock):
-    """i1-1: в окне switched (до hello новым ключом) у шлюзовой стороны уже
+    """В окне switched (до hello новым ключом) у шлюзовой стороны уже
     новый I1 — такт не сравнивает и план не стирает; возврат через 180 с —
     неудача: tries=1, повтор через сутки."""
     _due(server, clock)
@@ -212,7 +212,7 @@ def test_the_slot_is_on_i1_only_after_the_hello(server, vps, clock, caplog):
 
 
 def test_a_refused_stage_is_a_failure_too(server, clock, monkeypatch):
-    """i1-2: стадия отказала — неудача в счёт (иначе строка карточки не появится никогда)."""
+    """Стадия отказала — неудача в счёт (иначе строка карточки не появится никогда)."""
     from awgbot.domain.services.types import ServiceError
     _due(server, clock)
 
@@ -228,7 +228,7 @@ def test_a_refused_stage_is_a_failure_too(server, clock, monkeypatch):
 
 
 def test_the_plan_goes_with_the_device(server):
-    """i1-3: план I1 — ключ устройства: замена устройства слота неудач прежнего
+    """План I1 — ключ устройства: замена устройства слота неудач прежнего
     не наследует."""
     from awgbot.domain.services.gateway_link import slotkeys
     assert slotkeys.KEYS["gwlink_i1"].when == slotkeys.DEVICE
@@ -238,7 +238,7 @@ def test_the_plan_goes_with_the_device(server):
 
 
 def test_no_attempt_while_an_update_command_is_in_flight(server, clock):
-    """i1-4: команда обновления шлюзу вне хода ещё в пути — тоже не начинаем."""
+    """Команда обновления шлюзу вне хода ещё в пути — тоже не начинаем."""
     server.gateway_i1_tick()
     clock.at(7 * HOUR)
     server.fleet_slot_set(1, {"state": "sent", "tag": "v3.4.1"})

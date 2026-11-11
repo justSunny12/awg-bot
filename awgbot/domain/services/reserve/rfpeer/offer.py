@@ -179,7 +179,7 @@ class ReserveRfOfferMixin:
         return out[0], out[1]
 
     def _rf_peer_episode_advance(self, ep: dict) -> dict:
-        """Накопить дельту в `acc`, базу — на текущее: объём до и после перезагрузки «Beta» вместе (§11.3)."""
+        """Накопить дельту в `acc`, базу — на текущее: объём до и после перезагрузки «Beta» вместе."""
         now = self.reserve_rf_peer_counters()
         up, dn = self._rf_peer_episode_sum(ep, now)
         ep = {**ep, "base": now, "acc": {"up": up, "dn": dn}}

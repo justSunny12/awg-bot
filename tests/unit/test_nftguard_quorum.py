@@ -1,5 +1,5 @@
 """Файервол хоста и ответчик кворума резерва (infra/nftguard: collect.quorum_probe,
-render._probe_input/_probe_forward; концепт «кворум» §3.1, таблица «Файервол»).
+render._probe_input/_probe_forward).
 
 Ответчик — второй адрес интерфейса AWG из блока зондов 169.254.88.0/24,
 отдельной строкой `Address`. На хост с интерфейса — только udp на порт

@@ -1,7 +1,7 @@
 """
 tgvia.py — часть пакета reserve агента (см. __init__): выход агента в Telegram
-через линк к резерву `awgrsv`, когда аплинк молчит (концепт «кворум» §4.11),
-и немедленный перерезолв аплинка по записи у авторитетного сервера (§4.12).
+через линк к резерву `awgrsv`, когда аплинк молчит,
+и немедленный перерезолв аплинка по записи у авторитетного сервера.
 
 Обход — метка 0x53 на сокеты Bot API процесса агента (`reserve-gw-setup.sh
 --tg on`): они уходят в `awgrsv`, зона второго сервера пересылает только
@@ -184,7 +184,7 @@ class ReserveTgViaMixin:
                     out.append(str(host))
         return out
 
-    # ── перерезолв сразу (§4.12): повтор, пока запись не дала адрес ─────────
+    # ── перерезолв сразу: повтор, пока запись не дала адрес ─────────
     def _reresolve_tick(self, cur: dict, now: float) -> list[tuple]:
         pending = cur.get("reresolve_pending")
         if not isinstance(pending, dict) or not pending.get("expect"):

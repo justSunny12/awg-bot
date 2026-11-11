@@ -229,11 +229,11 @@ class GwJoinPairingMixin:
                 closed.append({**st, "event": st.get("why") or "expired"})
             elif st.get("state") == "accepted" and _older(st.get("accepted_at") or st.get("expires"), JOIN_TTL):
                 # код верный, а смена ключей так и не встала за час — откат, как
-                # при отмене (quar-3): штамп и .join-prev не остаются навсегда
+                # при отмене: штамп и .join-prev не остаются навсегда
                 if self._gwjoin_close_same(st, "stuck"):
                     closed.append({**st, "event": "stuck"})
             elif st.get("state") == "linked" and _older(st.get("linked_at") or st.get("expires"), STALE_LINKED_S):
-                # линк на постоянных ключах, а агент так и не доложил конец (quar-7):
+                # линк на постоянных ключах, а агент так и не доложил конец:
                 # запись снимается, человеку — одно уведомление
                 if self._gwjoin_close_same(st, None):
                     closed.append({**st, "event": "stale"})
@@ -242,7 +242,7 @@ class GwJoinPairingMixin:
     def _gwjoin_close_same(self, st: dict, why) -> bool:
         """Под замком: запись та же, что видел такт (id и состояние), — помечена
         «closing» с причиной why (None — снята вовсе). False — код ввели,
-        отменили или итог агента пришёл, пока такт шёл (join-2)."""
+        отменили или итог агента пришёл, пока такт шёл."""
         slot = int(st["slot"])
         with _LOCK:
             cur = self.gwjoin(slot)

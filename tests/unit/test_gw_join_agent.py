@@ -96,7 +96,7 @@ def test_the_secrets_after_the_code_write_only_the_admin_id(agent):
     lines = agent.env.read_text(encoding="utf-8").splitlines()
     assert lines.count("ADMIN_ID=777000111") == 1 and "ADMIN_ID=1" not in lines and "GW_BOT_TOKEN=x" in lines
     assert agent.join_state()["state"] == "accepted" and agent.status()["state"] == "accepted"
-    # join-1: пока линк на ключах токена, hello — с join и тем же эфемерным
+    # пока линк на ключах токена, hello — с join и тем же эфемерным
     # ключом (сервер повторит join_ok и link_next); повтор join_ok — не отказ
     again = agent.join_hello()
     assert again.get("join") == JID and again["eph"] == hello["eph"], again
@@ -182,7 +182,7 @@ def test_the_terminal_follows_the_pairing(tmp_path, monkeypatch, capsys):
 
 
 def test_status_before_the_first_answer_is_not_silent(monkeypatch, capsys):
-    """flow-7: `join --status` до ответа сервера и без хода вовсе — строкой."""
+    """`join --status` до ответа сервера и без хода вовсе — строкой."""
     from tools import join as tjoin
     monkeypatch.setattr(tjoin, "_status", lambda: {"state": "waiting"})
     assert tjoin._follow(int(time.time()) + 3600, once=True) == 0
@@ -228,7 +228,7 @@ def joinrun(tmp_path, monkeypatch):
 
 
 def test_a_failed_agent_restart_is_said(joinrun, capsys):
-    """flow-10: агент не перезапустился — не «жду ответа» вечно, а отказ."""
+    """Агент не перезапустился — не «жду ответа» вечно, а отказ."""
     tjoin, _jf, calls, rc = joinrun
     rc["restart"] = 1
     assert tjoin.cmd_join(_token(expires=int(time.time()) + 3600)) == 1
@@ -262,7 +262,7 @@ def test_the_join_waits_for_the_restarted_agent_by_the_state_of_its_unit(joinrun
 
 
 def test_the_same_command_again_only_follows(joinrun):
-    """flow-11: та же команда ещё идёт (код на экране, или уже после кода) —
+    """Та же команда ещё идёт (код на экране, или уже после кода) —
     линк и агент не трогаются, только ход; новая — заново."""
     tjoin, jf, calls, _rc = joinrun
     tok = _token(expires=int(time.time()) + 3600)
@@ -282,7 +282,7 @@ def test_the_same_command_again_only_follows(joinrun):
 
 
 def test_the_channel_port_while_pairing_comes_from_the_token(tmp_path, monkeypatch):
-    """flow-9: у шлюза, подключённого раньше, юнит обвязки ещё прежний — порт
+    """У шлюза, подключённого раньше, юнит обвязки ещё прежний — порт
     канала сопряжения из файла сопряжения (токена), не из юнита."""
     from awgbot.domain.gateway import join as jmod
     from awgbot.infra import gwguard
@@ -292,7 +292,7 @@ def test_the_channel_port_while_pairing_comes_from_the_token(tmp_path, monkeypat
     monkeypatch.setattr(gwguard, "unit_env", lambda key: "9999")
     jf.write_text(json.dumps({"id": JID, "channel_port": 8787, "state": "pairing"}), encoding="utf-8")
     assert linkclient.server_port() == 8787
-    # join-4: файл закрытого сопряжения — не про порт
+    # файл закрытого сопряжения — не про порт
     jf.write_text(json.dumps({"id": JID, "channel_port": 8787, "state": "refused"}), encoding="utf-8")
     assert linkclient.server_port() == 9999
     jf.unlink()
@@ -300,7 +300,7 @@ def test_the_channel_port_while_pairing_comes_from_the_token(tmp_path, monkeypat
 
 
 def test_the_status_file_with_the_code_is_private(agent):
-    """Вне оси (axis-pairing): файл хода с кодом — 0600, не 0644."""
+    """Файл хода с кодом — 0600, не 0644."""
     import os
     agent.join_status(state="code", code="K7F-2QX")
     assert os.stat(agent._join_status_file).st_mode & 0o777 == 0o600
@@ -308,7 +308,7 @@ def test_the_status_file_with_the_code_is_private(agent):
 
 @pytest.mark.parametrize("token, finished", [("", False), ("123456789:AA-token-of-the-gateway-bot", True)])
 def test_linked_drops_the_pair_and_a_full_agent_finishes_at_once(agent, monkeypatch, token, finished):
-    """join-1: эфемерная пара живёт до линка на постоянных ключах. Блокер
+    """Эфемерная пара живёт до линка на постоянных ключах. Блокер
     fix4: агент, стоявший раньше (токен бота уже есть), заканчивает
     сопряжение сразу — раздела token с тем же ботом нет (отпечатки равны), и
     ждать его значило бы join_stale через сутки; агент в режиме сопряжения
@@ -342,7 +342,7 @@ def test_a_link_that_did_not_come_up_leaves_no_pairing_file(joinrun, monkeypatch
 
 
 def test_the_keys_after_the_code_open_only_with_the_pairing_key(agent, monkeypatch):
-    """sec-1: link_next сессии сопряжения несёт конфиг под ключом сопряжения;
+    """link_next сессии сопряжения несёт конфиг под ключом сопряжения;
     агент расшифровывает своим Kp, чужой или отсутствующий — отказ без
     перехода; после join_refused ключей сопряжения у агента нет."""
     hello = agent.join_hello()

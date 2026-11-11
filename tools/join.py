@@ -108,7 +108,7 @@ def _follow(expires: int, *, once: bool = False) -> int:
             seen = key
             name = st.get("name") or "шлюз"
             if state in ("", "waiting") and once:
-                # --status до первого ответа сервера — не молчим (flow-7)
+                # --status до первого ответа сервера — не молчим
                 _p(f"[awg-bot] линк до сервера AWG поднят по команде подключения — жду ответа до {until}")
             elif state == "code":
                 _frame(st.get("code", ""), until)
@@ -188,7 +188,7 @@ def cmd_join(text: str) -> int:
     if st.get("id") == tok.join_id and (st.get("state") in ("accepted", "linked", "done")
                                         or (st.get("state") == "pairing" and _status().get("state"))):
         # повтор той же команды (терминал закрыли): идёт — только ход и код,
-        # линк и агент не трогаются (flow-11)
+        # линк и агент не трогаются
         return _follow(tok.expires)
     os.makedirs(os.path.dirname(JOIN_FILE), exist_ok=True)
     conf_path = os.path.join(os.path.dirname(JOIN_FILE), "join.conf")
@@ -219,7 +219,7 @@ def cmd_join(text: str) -> int:
         return 1
     why = _restart_agent()
     if why:
-        # агент не встал в режим сопряжения — ждать кода бессмысленно (flow-10)
+        # агент не встал в режим сопряжения — ждать кода бессмысленно
         _err(f"агент awg-bot не перезапустился ({why}) — линк поднят, но сопряжения не будет; "
              "journalctl -u awg-bot -e -o short-iso")
         return 1

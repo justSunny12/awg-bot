@@ -398,7 +398,7 @@ tg_path_up() {   # постоянный veth awggx и маршруты к наб
     state_write tg=up zone_tg_cidr="$ZONE_TG_CIDR"
 }
 
-zone_nft_load() {   # таблица зоны: вход — только канал с линков, DNS и ICMP с клона, вебхук с veth; пересылка — см. §3.2
+zone_nft_load() {   # таблица зоны: вход — только канал с линков, DNS и ICMP с клона, вебхук с veth; пересылка — цепочка forward ниже
     local chan="${GUEST_CHANNEL_PORT:-8787}" ifaces="${1:-}" iface="${1%% *}" nm="${2:-}" whp pair
     # выход агентов в Telegram: только пока veth стоит и есть линки — источники одним набором
     local tgsrc=""; if nsx ip link show "$XN" >/dev/null 2>&1; then set -- $(link_nets); [ $# -gt 0 ] && tgsrc="{ $(printf '%s, ' "$@" | sed 's/, $//') }"; fi

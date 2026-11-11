@@ -43,7 +43,7 @@ class ReserveGwGuestMixin:
         actions = [("gw", int(slot), "state", self._state_body())]
         qs = self._quorum_qstate_body()
         if qs is not None:
-            actions.append(("gw", int(slot), "qstate", qs))   # эпоха линии первым словом новой сессии (§3.3)
+            actions.append(("gw", int(slot), "qstate", qs))   # эпоха линии первым словом новой сессии
         actions += self._quorum_retake_on_hello(int(slot))
         actions += self._quorum_gw_view_forget(int(slot), rec.get("caps") or [])
         return actions

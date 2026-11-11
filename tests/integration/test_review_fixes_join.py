@@ -41,7 +41,7 @@ def _accepted_new(services):
     return side
 
 
-# ── sec-1: новые ключи — под ключом сопряжения ──────────────────────────────
+# ── новые ключи — под ключом сопряжения ─────────────────────────────────────
 
 def test_the_new_keys_after_the_code_travel_only_under_the_pairing_key(services, vps):
     side = _accepted_new(services)
@@ -64,7 +64,7 @@ def test_without_a_live_pairing_session_no_keys_are_sent(services, vps):
     assert services.gateway_rekey(1).get("state") == "staged"
 
 
-# ── cross-2: копия ждёт сопряжения ──────────────────────────────────────────
+# ── копия ждёт сопряжения ───────────────────────────────────────────────────
 
 def test_a_copy_waits_for_a_new_slot_being_joined(services, vps, monkeypatch):
     """Новый слот: строки в gateways ещё нет, линк со штампом уже стоит —
@@ -114,7 +114,7 @@ async def test_the_backup_button_says_the_gateway_is_being_joined(services, vps,
     assert made == [], "копия снята посреди сопряжения"
 
 
-# ── cross-5: смена ради I1, снятая сопряжением, — не неудача ────────────────
+# ── смена ради I1, снятая сопряжением, — не неудача ─────────────────────────
 
 def test_a_rekey_for_i1_taken_away_by_the_pairing_is_not_a_failure(services, vps, monkeypatch):
     from awgbot.util import gwlink
@@ -134,7 +134,7 @@ def test_a_rekey_for_i1_taken_away_by_the_pairing_is_not_a_failure(services, vps
     assert services.gateway_i1_line(1) is None, "ложная строка «не встало» в карточке"
 
 
-# ── honest-3: возврат после отмены замены — политика и соседи ───────────────
+# ── возврат после отмены замены — политика и соседи ─────────────────────────
 
 @pytest.mark.parametrize("how", ["cancel", "expired", "code"])
 def test_giving_the_link_back_restores_the_slot_policy_and_the_neighbours(services, vps, monkeypatch, how):

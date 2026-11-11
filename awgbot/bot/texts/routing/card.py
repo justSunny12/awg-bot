@@ -285,7 +285,7 @@ def gateway_card_text(state: dict, states: list) -> str:
     head = ui.head(f"{'⭐' if state.get('preferred') and two else '🛰'} {slot_name(state)}")
     if state.get("join"):
         # замена устройства идёт: статус слота — она, а не «🟢 Активен»
-        # линка, который уже на ключах команды (ui-7)
+        # линка, который уже на ключах команды
         from .join import join_card_line
         lines = [f"{head} — {join_card_line(state['join'])}"]
     else:

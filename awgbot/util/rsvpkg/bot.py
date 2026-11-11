@@ -258,7 +258,7 @@ def _strip(con) -> None:
     if _state.present(have):
         _state.keep_only(con, GUEST_STATE)
     if "ui_state" in have:
-        pass                                             # меню пользователей — едет (§2.4)
+        pass                                             # меню пользователей — едет
 
 
 def assert_clean(db_bytes: bytes) -> None:

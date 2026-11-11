@@ -2,8 +2,8 @@
 (quorum/leader), пробы и взгляд голосующего (quorum/voter), слова каналов
 (quorum/inbound), такт и план сокетов (quorum/tick), гость
 (ответчик на клоне, `quorum` и `qcount` локального канала), карточка
-(quorum/screen и bot/texts/reserve/section) — концепт «кворум» §3.2, §3.3,
-§6.1, §6.2. Решения лидера проверены здесь только на старте и при выключенных
+(quorum/screen и bot/texts/reserve/section).
+Решения лидера проверены здесь только на старте и при выключенных
 `act`; полностью — в test_reserve_quorum_fence.
 
 Хост — подмены `_reserve_quorum_common`; модельные часы — monotonic модулей

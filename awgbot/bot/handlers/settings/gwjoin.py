@@ -116,7 +116,7 @@ async def gwjoin_code_received(message: Message, state: FSMContext, services):
     await cleanup_content(message.bot, services, message.chat.id)   # приглашение и переспросы — прочь
     st = await _with_ref(services, res.get("st") or {})
     if result == "ok":
-        # «⬅️ В меню» — сообщение не тупик (ui-1); итог «шлюз подключён» заменит его сам
+        # «⬅️ В меню» — сообщение не тупик; итог «шлюз подключён» заменит его сам
         await _edit_msg(message.bot, st, jt.join_accepted(st), kb.gwjoin_final())
         await linkserver.join_accepted(slot)
         return
@@ -169,7 +169,7 @@ async def gwjoin_cancel(cb: CallbackQuery, callback_data: GwJoinCB, services, st
         return
     if st.get("kind") in ("replace", "same"):
         await cb.answer()
-        # подтверждение — на самом сообщении подключения (ui-2): вопрос «отменить замену?» и
+        # подтверждение — на самом сообщении подключения: вопрос «отменить замену?» и
         # «⬅️ Отмена» · «↩️ Отменить замену»; «⬅️ Отмена» вернёт сообщение
         st = await _with_ref(services, st)
         await _edit_msg(cb.bot, st, jt.join_cancel_ask(st), kb.gwjoin_cancel_confirm(st["slot"], st["id"]))
@@ -198,12 +198,12 @@ async def gwjoin_cancel_no(cb: CallbackQuery, callback_data: GwJoinCB, services)
 async def _cancel(cb: CallbackQuery, services, callback_data: GwJoinCB, state: FSMContext) -> None:
     st = await call(services.gwjoin_cancel, callback_data.slot, callback_data.jid)
     if not st:
-        await cb.answer(ui.toast(jt.JOIN_GONE), show_alert=True)      # не молчим (ui-2)
+        await cb.answer(ui.toast(jt.JOIN_GONE), show_alert=True)      # не молчим
         return
     await cb.answer()
     data = await state.get_data()
     if str(data.get("gwjoin_id") or "") == st["id"]:
-        # ввод кода к этой заявке был открыт — сброшен вместе с ней (ui-5)
+        # ввод кода к этой заявке был открыт — сброшен вместе с ней
         await state.clear()
         await cleanup_content(cb.bot, services, cb.message.chat.id)
     from awgbot.runtime import linkserver
@@ -214,7 +214,7 @@ async def _cancel(cb: CallbackQuery, services, callback_data: GwJoinCB, state: F
     text = jt.join_revert_failed(st, err) if err else jt.join_cancelled(st)
     await _edit_msg(cb.bot, st, text, kb.gwjoin_final())
     if not _on_join_message(cb, st):
-        # отменили с экрана «Шлюзы» (ui-3): экран — заново, уже без строки
+        # отменили с экрана «Шлюзы»: экран — заново, уже без строки
         from .render import gateways_screen
         from awgbot.bot.handlers.common import edit
         await edit(cb, *await gateways_screen(services))
@@ -229,7 +229,7 @@ async def on_join_event(bot, services, event: str, st: dict, extra: dict) -> Non
     if event in ("connected", "reconnected", "two"):
         if st.get("state") == "accepted":
             # код уже верный (перезапуск сервера, сессия заново) — сообщение не
-            # откатывается к команде (ui-6)
+            # откатывается к команде
             await _edit_msg(bot, st, jt.join_accepted(st), kb.gwjoin_final())
             return
         # токена в записи нет — команда собирается заново из конфигов линка

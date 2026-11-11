@@ -1,7 +1,7 @@
 """
 timing.py — часть пакета quorum: цифры времени кворума и их связка.
 
-Умолчания — концепт «кворум» §2.8; ключи `reserve.quorum.*`
+Умолчания — поля `Timing`; ключи `reserve.quorum.*`
 (`probe_seconds`, `no_seconds`, `yes_window_seconds`, `down_seconds`,
 `up_seconds`, `unfence_seconds`, `ask_repeat_seconds`, `grace_seconds`,
 `pause_seconds`, `tie_clear_seconds`, `pledge_minutes`, `tie_minutes`, `port`)
@@ -76,7 +76,7 @@ class Timing:
             # голосующий успевает пробу под новым поколением, пока голос прежнего ещё засчитан
             return f"grace_seconds {self.grace_s} < 1,4·probe_seconds + {self.reply_s} = {need_g:g}"
         if self.pledge_s < 60:
-            # обязательство «нет» снималось бы на следующем такте голосующего — защита §3.4.3 молча выключена
+            # обязательство «нет» снималось бы на следующем такте голосующего — защита обязательства молча выключена
             return f"pledge_minutes {self.pledge_s // 60} < 1"
         for key, v in (("unfence_seconds", self.unfence_s), ("ask_repeat_seconds", self.ask_repeat_s),
                        ("pause_seconds", self.pause_s), ("tie_clear_seconds", self.tie_clear_s)):

@@ -81,7 +81,7 @@ def _back_on_peer(s) -> list:
     return notes
 
 
-# ── Т-РТ8 на каждый эпизод (rfp-1) ──────────────────────────────────────────
+# ── Т-РТ8 на каждый эпизод ──────────────────────────────────────────────────
 
 def test_a_second_episode_with_the_same_reason_is_told_again(rf):
     _to_peer(rf)
@@ -101,7 +101,7 @@ def test_within_one_episode_the_lost_notice_is_still_once(rf):
     assert not rp.crit(rp.ticks(rf, 5)), "Т-РТ8 повторилось в том же эпизоде"
 
 
-# ── уход на первый живой свой (rfp-2) ───────────────────────────────────────
+# ── уход на первый живой свой ───────────────────────────────────────────────
 
 def test_the_gone_peer_slot_hands_traffic_to_the_first_alive_own_slot(rf):
     _to_peer(rf)
@@ -124,7 +124,7 @@ def test_with_all_own_dead_the_traffic_goes_to_the_preferred(rf):
     assert rf.active_gateway().id == 1 and rf.switched[n:][:1] == ["awglink"], rf.switched[n:]
 
 
-# ── политика слота и штамп линка (rfp-3) ────────────────────────────────────
+# ── политика слота и штамп линка ────────────────────────────────────────────
 
 @pytest.fixture()
 def policy(rf, monkeypatch):
@@ -194,7 +194,7 @@ def test_a_recreated_pair_interface_with_an_own_active_slot_leaves_the_route(rf,
     assert policy and rf.switched[n:] == [], f"активный свой — маршрут уведён в линк пары: {rf.switched[n:]}"
 
 
-# ── awg show раз в 10 тактов (rfp-5) ────────────────────────────────────────
+# ── awg show раз в 10 тактов ────────────────────────────────────────────────
 
 @pytest.fixture()
 def counted(rf, monkeypatch):
@@ -228,7 +228,7 @@ def test_the_handshake_is_read_once_per_tick(rf, counted):
         f"рукопожатие линка пары читается {_shows(counted, 'latest-handshakes')} раз за такт"
 
 
-# ── флаг объявления своего (rfp-6) ──────────────────────────────────────────
+# ── флаг объявления своего ──────────────────────────────────────────────────
 
 def test_leaving_the_peer_slot_for_an_alive_own_is_told_once(rf):
     _to_peer(rf)
@@ -252,7 +252,7 @@ def test_leaving_the_peer_slot_with_own_dead_keeps_the_announcement(rf):
     assert not [t for t in later if t.startswith("🔴 Шлюз")], f"повторное «🔴 Шлюз … не отвечает»: {later}"
 
 
-# ── РФ-доступ выключен и причины словами (rfp-7) ────────────────────────────
+# ── РФ-доступ выключен и причины словами ────────────────────────────────────
 
 def test_a_gone_peer_slot_says_nothing_when_rf_access_is_switched_off(rf, fake_routing):
     _to_peer(rf)
@@ -270,7 +270,7 @@ def test_the_peer_refusal_codes_are_told_in_words(rf, code):
         f"причина {code} не своими словами: {red}"
 
 
-# ── сужение до файервола (rfp-9) ────────────────────────────────────────────
+# ── сужение до файервола ────────────────────────────────────────────────────
 
 def test_allowed_ips_are_narrowed_before_the_firewall_is_redrawn(rf, monkeypatch):
     _ready(rf)
@@ -299,7 +299,7 @@ def test_already_narrow_allowed_ips_are_not_set_again(rf):
     assert len(rf.k.awg_sets()) == n, "страховочное сужение — awg set при уже узких AllowedIPs"
 
 
-# ── объём эпизода второй стороны (rfp-4) ────────────────────────────────────
+# ── объём эпизода второй стороны ────────────────────────────────────────────
 
 @pytest.fixture()
 def boot(monkeypatch):
@@ -347,7 +347,7 @@ def test_without_a_generation_change_the_volume_is_the_plain_difference(rf, boot
     assert (ep["up"], ep["dn"]) == (3 * GB, 3 * GB), ep
 
 
-# ── тумблер из обработчика (rfp-8) ──────────────────────────────────────────
+# ── тумблер из обработчика ──────────────────────────────────────────────────
 
 def test_offer_now_without_a_pair_does_nothing(rf):
     rf.db.reserve_peer_delete()

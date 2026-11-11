@@ -163,7 +163,7 @@ def test_qtake_with_an_older_epoch_keeps_the_known_one_and_lifts_the_pledge(gw, 
 
 
 def test_the_epoch_taken_by_qtake_survives_an_agent_restart(gw, clock):
-    """Концепт «кворум» §2.5: известная эпоха — в quorum.json. Кандидат сказал
+    """Известная эпоха — в quorum.json. Кандидат сказал
     «забираю» под 13: после перезапуска агента пробы прежнему лидеру должны идти
     с 13, иначе он снова наберёт «да» под 12 при живом новом держателе (обязательство
     `qtake` уже снял — защищает только эпоха)."""

@@ -47,7 +47,7 @@ def _keys_on(s) -> bool:
     return "keys" not in s.reserve_quorum_off_reasons()
 
 
-# ── новая сессия пары (keys-1) ──────────────────────────────────────────────
+# ── новая сессия пары ───────────────────────────────────────────────────────
 
 def test_a_new_pair_session_resends_even_confirmed_qkeys(on):
     """Ключи подтверждены, повторов нет; новая сессия пары (резерв мог прийти из копии) —
@@ -81,7 +81,7 @@ def test_the_ack_after_a_new_session_closes_the_resend(on):
     assert on.s.reserve_qkeys_body() is None, "после подтверждения в новой сессии qkeys шлются снова"
 
 
-# ── ящики прежнего поколения у резерва (keys-2) ─────────────────────────────
+# ── ящики прежнего поколения у резерва ──────────────────────────────────────
 
 def _qkeys(m_gen: int) -> dict:
     return {"l": LINE, "m_gen": m_gen, "q_gen": Q_GEN, "thr": 2, "x": rsvkeys.RESERVE_X, "y": RSV_Y, "qbox": QBOX,
@@ -124,7 +124,7 @@ def test_a_package_of_neither_generation_is_no_data_for_the_move(held):
         "ящики чужого поколения сочтены годными для пакета"
 
 
-# ── подтверждение хоть раз (quorum-2) ───────────────────────────────────────
+# ── подтверждение хоть раз ──────────────────────────────────────────────────
 
 def test_the_first_ack_marks_the_keys_confirmed(on):
     assert on.s.reserve_qkeys().get("confirmed") is True, "после первого подтверждения отметки confirmed нет"

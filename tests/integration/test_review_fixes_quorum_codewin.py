@@ -41,7 +41,7 @@ def _window(s) -> dict:
     return dict(s.rsv_get("rsv_view").get("code") or {})
 
 
-# ── ввод кода и такт кандидата (Q1-05) ──────────────────────────────────────
+# ── ввод кода и такт кандидата ──────────────────────────────────────────────
 
 def test_a_tick_between_closing_the_window_and_taking_does_not_reopen_it(h4, monkeypatch):
     real = h4.s.reserve_zone_shell_ensure
@@ -92,7 +92,7 @@ def test_an_open_window_is_closed_when_an_automatic_move_starts(h4):
     assert told and "код не нужен" in told[0], f"админу основы не сказано, что код не нужен: {told}"
 
 
-# ── попытки кода — на час (Q1-16) ───────────────────────────────────────────
+# ── попытки кода — на час ───────────────────────────────────────────────────
 
 def test_the_tries_survive_closing_and_reopening_the_window(h4, monkeypatch):
     real_status = rsvzone.open_status
@@ -122,7 +122,7 @@ def test_the_tries_survive_closing_and_reopening_the_window(h4, monkeypatch):
     assert not res["ok"] and res["why"] == "limit", f"четвёртая попытка в час: {res}"
 
 
-# ── перезапуск бота резерва посреди эпизода (Q1-06) ─────────────────────────
+# ── перезапуск бота резерва посреди эпизода ─────────────────────────────────
 
 def _restart(h4) -> Voter:
     """Перезапуск процесса резерва: память кандидата, голосующих, гостевого канала и живости — заново."""

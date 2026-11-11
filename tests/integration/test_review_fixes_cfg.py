@@ -50,7 +50,7 @@ def _stored_by_the_old_server(services, held: str) -> None:
         "failed": {}, "retry": False, held: {"backup": "cd" * 8}, "at": "2026-10-17T10:00:00+05:00"}))
 
 
-# ── upd-3: ответ следует за документом без расхождения ──────────────────────
+# ── ответ следует за документом без расхождения ─────────────────────────────
 
 def test_an_answer_to_the_previous_document_follows_it_when_nothing_differs(services, slot):
     gw = _gw(services)
@@ -93,7 +93,7 @@ def test_a_temporary_refusal_or_a_real_drift_is_not_rewritten(services, slot):
     assert services.gwcfg_card(gw, services.gwlink_snapshot(1))["applied_at"] == ""
 
 
-# ── upd-3 / live-2: досылка агенту прежнего выпуска ─────────────────────────
+# ── досылка агенту прежнего выпуска ─────────────────────────────────────────
 
 @pytest.mark.parametrize("held", ["wait", "declined"])
 def test_an_old_agent_holding_the_phrase_question_gets_the_document_once(services, slot, host, held):
@@ -125,7 +125,7 @@ def test_no_extra_document_without_a_hanging_phrase_question(services, slot, cas
     assert services.gwcfg_due(gw) is None
 
 
-# ── вне оси: фиды — по смене документа, не по каждому ответу ────────────────
+# ── фиды — по смене документа, не по каждому ответу ─────────────────────────
 
 async def test_a_repeated_answer_to_the_same_document_does_not_wake_the_feeds(services, srv, monkeypatch):
     woke: list[str] = []
@@ -152,7 +152,7 @@ async def test_a_repeated_answer_to_the_same_document_does_not_wake_the_feeds(se
     await gw.close()
 
 
-# ── upd-2: первый блок настроек слота — не событие бэкапа ───────────────────
+# ── первый блок настроек слота — не событие бэкапа ──────────────────────────
 
 def _keep_event(services) -> list:
     raw = services.db.get_state_json("backup_event_due", {}) or {}

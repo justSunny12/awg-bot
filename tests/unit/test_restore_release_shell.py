@@ -271,14 +271,14 @@ def test_restore_takes_the_install_lock_and_refuses_while_it_is_held(script, tmp
     assert r.returncode == 0, r.stderr
 
 
-# ── правки по ревью (FIXES-uupd-2) ───────────────────────────────────────────
+# ── правки по ревью ──────────────────────────────────────────────────────────
 
 def _failed(h) -> dict:
     return json.loads((h.data / "restore-failed.json").read_text(encoding="utf-8"))
 
 
 def test_a_jump_through_the_release_compat_floor_is_refused_before_the_stop(script, tmp_path):
-    """restore-2: версия совместимости выпуска бэкапа выше установленной — его
+    """Версия совместимости выпуска бэкапа выше установленной — его
     код данных этой версии не примет: отказ до остановки, причина в маркере."""
     h = Host(tmp_path)
     rel = Release(script, h, compat="3.4.5")
@@ -293,7 +293,7 @@ def test_a_jump_through_the_release_compat_floor_is_refused_before_the_stop(scri
 
 
 def test_a_refusal_returns_the_venv_link_of_the_old_code_not_a_stale_one(script, tmp_path):
-    """restore-3: .venvs/.prev остался от прежнего обновления (окружение vB);
+    """.venvs/.prev остался от прежнего обновления (окружение vB);
     отказ после смены кода возвращает ссылку venv на окружение vC — то, с
     которым работал прежний код."""
     h = Host(tmp_path)
@@ -311,7 +311,7 @@ def test_a_refusal_returns_the_venv_link_of_the_old_code_not_a_stale_one(script,
 
 
 def test_a_failed_exec_of_the_release_script_goes_through_the_trap(script):
-    """restore-4: неудачный exec не обрывает процесс мимо ловушки: execfail,
+    """Неудачный exec не обрывает процесс мимо ловушки: execfail,
     затем restore_die — прежние код, окружение и ядро назад."""
     body = _extract_func(script, "cmd_restore")
     tail = body.split("shopt -s execfail", 1)[1]
@@ -330,7 +330,7 @@ def _kernel_files(rel) -> None:
 
 
 def test_a_refusal_after_the_kernel_build_gives_the_old_kernel_back(script, tmp_path):
-    """restore-5: ядро выпуска бэкапа собирается до остановки; отказ дальше —
+    """Ядро выпуска бэкапа собирается до остановки; отказ дальше —
     ядро прежней версии ставится обратно (тулзы и модуль — под код vC)."""
     h = Host(tmp_path)
     rel = Release(script, h, env_fails=True, kernel=True)
@@ -351,7 +351,7 @@ def test_a_successful_transition_keeps_the_kernel_of_the_backup(script, tmp_path
 
 
 def test_the_old_code_stays_when_the_service_does_not_come_up(script, tmp_path):
-    """restore-10: прежние код и сборки ядра снимаются только после того, как
+    """Прежние код и сборки ядра снимаются только после того, как
     сервис на выпуске бэкапа поднялся; не поднялся — прежний код оставлен."""
     h = Host(tmp_path)
     rel = Release(script, h, start_fails=True)
@@ -363,7 +363,7 @@ def test_the_old_code_stays_when_the_service_does_not_come_up(script, tmp_path):
 
 
 def test_the_second_half_takes_the_same_steps_as_an_update(script, tmp_path):
-    """restore-11: вторая половина — та же функция шагов, что у update (ping,
+    """Вторая половина — та же функция шагов, что у update (ping,
     резолвер, проверка conf)."""
     after = _extract_func(script, "cmd_restore_after_update")
     assert re.search(r"^\s*update_env_steps\s*(#.*)?$", after, re.M), \

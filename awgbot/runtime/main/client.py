@@ -327,7 +327,7 @@ async def main() -> None:
             scheduler.start()
         except Exception as e:                           # noqa: BLE001
             log.warning("планировщик не запущен: %s", e)
-        # rt-18: очередь общего пула потоков в первые минуты — строкой в журнал
+        # очередь общего пула потоков в первые минуты — строкой в журнал
         from awgbot.runtime import poolprobe
         asyncio.create_task(poolprobe.run())
         try:
@@ -391,7 +391,7 @@ async def main() -> None:
         if t.cancelled():
             return
         exc = t.exception()
-        if exc is not None:                              # rlogic-15: не глотать молча
+        if exc is not None:                              # не глотать молча
             log.warning("стартовые фоновые задачи прервались: %r", exc)
     after_start.add_done_callback(_after_start_done)
 

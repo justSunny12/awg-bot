@@ -1,5 +1,5 @@
-"""Откаты подключения шлюза командой (FIXES-uupd-3, axis-pairing quar-3/4/7,
-ui-7/8): код верный, а смена ключей не встала за час — откат как при отмене,
+"""Откаты подключения шлюза командой: код верный,
+а смена ключей не встала за час — откат как при отмене,
 строка нового слота и устройство, заведённые кодом, прочь; возврат не удался —
 запись остаётся «closing», такт повторяет, человеку сказано один раз; linked
 без итога агента — снимается по сроку; номер слота после кода не занимается
@@ -61,7 +61,7 @@ def _names(services) -> set[str]:
 
 
 async def test_accepted_too_long_rolls_a_new_slot_back(services, vps, server):
-    """quar-3: новый слот — строка и устройство «Шлюз», заведённые кодом, прочь,
+    """Новый слот — строка и устройство «Шлюз», заведённые кодом, прочь,
     линк первого слота — на случайные ключи без штампа, событие stuck."""
     _coded(services)
     assert services.db.gateway(1) is not None and "Шлюз" in _names(services)
@@ -75,7 +75,7 @@ async def test_accepted_too_long_rolls_a_new_slot_back(services, vps, server):
 
 
 async def test_accepted_too_long_gives_a_replaced_slot_its_old_device_back(services, vps, server):
-    """quar-3 у замены: прежние ключи и прежнее устройство на место,
+    """То же у замены: прежние ключи и прежнее устройство на место,
     заведённое кодом «Шлюз» — прочь."""
     slot_with_device(services, vps, 1)
     old_peer = vps.peer_pub("awglink")
@@ -92,7 +92,7 @@ async def test_accepted_too_long_gives_a_replaced_slot_its_old_device_back(servi
 
 
 async def test_a_failed_revert_keeps_closing_says_it_once_and_the_tick_retries(services, vps, server):
-    """quar-4: возврат упал — запись «closing», ответ — причина; такт повторяет
+    """Возврат упал — запись «closing», ответ — причина; такт повторяет
     каждую минуту, а сказано — один раз; удалось — событие по причине (cancel)."""
     slot_with_device(services, vps, 1)
     services.gwjoin_issue(slot_id=1)
@@ -124,7 +124,7 @@ def test_the_cancel_button_marks_it_told(services, vps):
 
 
 async def test_linked_without_the_agents_word_goes_stale(services, vps, server):
-    """quar-7: на постоянных ключах, а «установлен» не пришёл за сутки — запись
+    """На постоянных ключах, а «установлен» не пришёл за сутки — запись
     снимается, событие stale; линк не трогается."""
     side = _coded(services)
     accept_rest(services, vps, side)
@@ -148,7 +148,7 @@ def accept_rest(services, vps, side):
 
 
 def test_the_join_rekey_says_no_keys_changed(services, vps):
-    """ui-7: итог смены ключей сопряжения — сообщением подключения, без
+    """Итог смены ключей сопряжения — сообщением подключения, без
     «🔑 ключи линка сменены»."""
     res = services.gwjoin_issue()
     side = Gateway(res["command"])
@@ -161,7 +161,7 @@ def test_the_join_rekey_says_no_keys_changed(services, vps):
 
 
 def test_a_manual_rekey_of_a_pairing_slot_is_refused(services, vps):
-    """ui-8: «🔑 Сменить» у слота в замене — отказ, ключи ведёт сопряжение."""
+    """«🔑 Сменить» у слота в замене — отказ, ключи ведёт сопряжение."""
     from awgbot.domain.services.types import ServiceError
     slot_with_device(services, vps, 1)
     services.gwjoin_issue(slot_id=1)
@@ -189,7 +189,7 @@ def test_the_device_made_by_the_code_is_a_plain_client_peer(services, vps):
 
 
 async def test_cancel_drops_the_open_code_input_of_this_join(services, vps):
-    """ui-5: ввод кода к этой заявке был открыт — отмена сбрасывает его (иначе
+    """Ввод кода к этой заявке был открыт — отмена сбрасывает его (иначе
     следующий текст ушёл бы кодом в закрытую заявку); к другой — не трогает."""
     import types
     from aiogram.fsm.context import FSMContext
@@ -233,7 +233,7 @@ async def test_cancel_drops_the_open_code_input_of_this_join(services, vps):
 
 
 async def test_a_double_press_issues_one_command(services, vps, monkeypatch):
-    """ui-4: второе «Подключить шлюз» под тем же сообщением, пришедшее раньше,
+    """Второе «Подключить шлюз» под тем же сообщением, пришедшее раньше,
     чем экран сменился, — всплывашка, вторая команда (и второй слот) не
     выпускается; под другим сообщением — своё нажатие."""
     import types
@@ -272,7 +272,7 @@ async def test_a_double_press_issues_one_command(services, vps, monkeypatch):
 ])
 def test_a_server_not_from_a_release_sends_the_gateway_to_the_kit(services, vps, monkeypatch, installed, releases,
                                                                   kit):
-    """flow-12: версия в токене — та, что есть на GitHub, или сообщение подключения ведёт к киту
+    """Версия в токене — та, что есть на GitHub, или сообщение подключения ведёт к киту
     сервера (его код и есть эта версия)."""
     from awgbot.bot.texts.routing.join import join_message
     from awgbot.infra import updates
@@ -292,7 +292,7 @@ def test_a_server_not_from_a_release_sends_the_gateway_to_the_kit(services, vps,
 @pytest.mark.parametrize("seen, now_state", [("connected", "accepted"), ("accepted", "linked"),
                                              ("linked", "closing")])
 def test_the_tick_checks_the_state_under_the_lock(services, vps, monkeypatch, seen, now_state):
-    """join-2: такт читает записи без замка; пока он шёл, код ввели (или
+    """Такт читает записи без замка; пока он шёл, код ввели (или
     сопряжение довели, или отменили) — под замком сверяется и состояние, и
     свежая запись не закрывается по устаревшему виду."""
     services.gwjoin_issue()

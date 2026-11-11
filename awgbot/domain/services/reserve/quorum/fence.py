@@ -2,8 +2,7 @@
 fence.py — часть пакета quorum (см. __init__): решения лидера — лишение
 кворума и возврат к лидерству через журнал (`jrn_fence`/`jrn_unfence`),
 старт без права записи, принятие чужой эпохи по пробе (`jrn_adopt`),
-плановая пауза (`qpause`), загородка бота (концепт «кворум» §3.4, §3.7.12,
-§5.2, §6.3).
+плановая пауза (`qpause`), загородка бота.
 
 Лишённый кворума лидер — держатель `self` с ролью `follower`: запрет решений
 в базе и выключенные задания — те же, что у следования; Telegram
@@ -77,7 +76,7 @@ class ReserveQuorumFenceMixin:
             if meta_now["holder"] == "peer" and adopted:
                 # эпоху принял по пробе (кандидат забирал). «Да» большинства — не доказательство, что
                 # пользователей не взяли (это обычное Q2): к записи — только по факту живой второй
-                # стороны, сказавшей после принятия, что моих пользователей у неё нет (§3.4.2)
+                # стороны, сказавшей после принятия, что моих пользователей у неё нет
                 if not self._quorum_adopted_idle_fact(adopted):
                     if not self.__dict__.get("_quo_adopt_wait_told"):
                         self.__dict__["_quo_adopt_wait_told"] = True
@@ -170,7 +169,7 @@ class ReserveQuorumFenceMixin:
         self.__dict__["_quo_qstate_due"] = True               # второй стороне — qstate: пусть скажет свежий st
         ld = self.__dict__.get("_rsv_qleader")
         if ld is not None and not ld.q2:
-            ld.fence_now(time.monotonic())                    # «да» большинства одного не вернут запись (§3.4.2)
+            ld.fence_now(time.monotonic())                    # «да» большинства одного не вернут запись
         peer_fork = int((self.reserve_peer_state().get("jrn_keep") or {}).get("guest_fork") or 0)
         if peer_fork and hasattr(self, "reserve_tail_finalize"):
             self.reserve_tail_finalize(peer_fork)             # точка гостя уже известна — хвост готовить сразу

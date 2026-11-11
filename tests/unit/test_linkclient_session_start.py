@@ -164,7 +164,7 @@ async def test_hello_names_the_agents_capabilities_as_a_list(vps):
 
 
 async def test_after_the_code_the_hello_carries_no_settings_copy(vps):
-    """flow-2: после верного кода, до полного старта агента — hello без копии
+    """После верного кода, до полного старта агента — hello без копии
     настроек и без keep1: установка ещё не «новая» (отметки первого старта
     нет), и умолчания затёрли бы блок слота на сервере. Полный агент — как
     обычно."""
@@ -192,7 +192,7 @@ async def test_after_the_code_the_hello_carries_no_settings_copy(vps):
 
 
 async def test_a_join_hello_answered_by_a_plain_session_goes_on_as_usual(vps):
-    """join-1: после кода hello несёт join, пока агент не на новых ключах; ВПС
+    """После кода hello несёт join, пока агент не на новых ключах; ВПС
     уже переключился и ответил обычной сессией (ролью) — клиент не сидит в
     цикле сопряжения, а ведёт сессию как обычно: снимок уходит."""
     class _Accepted(_Agent):

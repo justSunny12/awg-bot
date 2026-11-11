@@ -1229,7 +1229,7 @@ def test_a_gateway_joined_by_command_takes_its_first_uplink_without_asking(svc, 
 
 
 def test_a_joined_gateway_takes_the_uplink_before_the_token_and_reasserts(svc, host, monkeypatch):
-    """flow-4: в первом документе шлюза, подключённого командой, аплинка нет —
+    """В первом документе шлюза, подключённого командой, аплинка нет —
     getMe нового токена идёт через аплинк: токен — после аплинка; обвязку,
     вставшую без аплинка и ключей признания, — заново полным прогоном."""
     host.uplink.write_text("", encoding="utf-8")

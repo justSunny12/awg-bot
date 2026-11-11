@@ -2,17 +2,17 @@
 
 - шаг сервера отмечен до апдейтера: такт, пришедший, пока апдейтер собирает
   ядро, второго `awg-bot update` не зовёт; факт — новый процесс с ожидаемой
-  версией; апдейтер умер или 20 минут — откат набора (logic-2);
-- такт по расписанию — только когда есть дело (logic-1, «вне оси»);
-- шлюз на связи без ответа полчаса — неудача шага (logic-3);
-- откат сторожем снимает только последнюю ступень сервера (logic-4);
+  версией; апдейтер умер или 20 минут — откат набора;
+- такт по расписанию — только когда есть дело;
+- шлюз на связи без ответа полчаса — неудача шага;
+- откат сторожем снимает только последнюю ступень сервера;
 - ступени сервера, перемежённые шлюзами, откатываются одним откатом сервера
-  на версию до хода (logic-5);
+  на версию до хода;
 - команда вне хода у шлюза на связи держит ход; не начатая — снимается, ход
-  даст свою (logic-7);
+  даст свою;
 - удержание сменившегося хода снимается `upd_commit` по id его команды;
-  вернувшийся посреди шага — «done» только по `upd_ack` (logic-8, logic-13);
-- ручное обновление сервера — «follow», а не догон (вне оси).
+  вернувшийся посреди шага — «done» только по `upd_ack`;
+- ручное обновление сервера — «follow», а не догон.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _two(fleet):
     assert fleet.start() == ""
 
 
-# ── logic-2: шаг сервера и его факт ─────────────────────────────────────────
+# ── шаг сервера и его факт ──────────────────────────────────────────────────
 
 def test_a_tick_while_the_updater_works_does_not_start_a_second_one(fleet):
     _two(fleet)
@@ -90,7 +90,7 @@ def test_the_fact_is_a_new_process_with_the_expected_version(fleet):
     assert fleet.run()["failed_on"] == "main", "сервер на прежней версии признан обновлённым"
 
 
-# ── logic-1: такт по расписанию — только по делу ─────────────────────────────
+# ── такт по расписанию — только по делу ──────────────────────────────────────
 
 def test_the_scheduled_tick_runs_only_when_there_is_something_to_do(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
@@ -119,7 +119,7 @@ async def test_the_fleet_job_skips_without_work(fleet, monkeypatch):
     assert ticks == [1]
 
 
-# ── logic-3: шлюз на связи без ответа ────────────────────────────────────────
+# ── шлюз на связи без ответа ─────────────────────────────────────────────────
 
 def test_a_gateway_online_without_an_answer_for_half_an_hour_fails_the_step(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH))
@@ -136,7 +136,7 @@ def test_a_gateway_online_without_an_answer_for_half_an_hour_fails_the_step(flee
     assert run["reason"] == "шлюз на связи, но не ответил за 30 минут"
 
 
-# ── logic-4, logic-5: откат ступеней сервера ─────────────────────────────────
+# ── откат ступеней сервера ───────────────────────────────────────────────────
 
 def _chain(fleet):
     """Сервер прошёл две ступени: v3.4.1 (прежняя в удержании), затем v3.5.0."""
@@ -191,7 +191,7 @@ def test_interleaved_server_steps_are_undone_by_one_server_revert(fleet):
     assert fleet.spawned.count(["__update_revert"]) == 1
 
 
-# ── logic-7: команды вне хода и ход ──────────────────────────────────────────
+# ── команды вне хода и ход ───────────────────────────────────────────────────
 
 def test_a_catch_up_in_flight_holds_the_run_and_an_unstarted_one_yields(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH))
@@ -211,7 +211,7 @@ def test_a_catch_up_in_flight_holds_the_run_and_an_unstarted_one_yields(fleet):
     assert fleet.st(1)["state"] == ""
 
 
-# ── logic-8, logic-13: удержание и вернувшийся ───────────────────────────────
+# ── удержание и вернувшийся ──────────────────────────────────────────────────
 
 def test_the_hold_of_a_superseded_run_is_committed_by_its_command_id(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw=BOTH))
@@ -258,7 +258,7 @@ def test_a_gateway_lost_before_it_took_the_command_gets_it_again_by_the_same_id(
     assert fleet.sent(out) == [(1, {**sent[0][1]})] and fleet.sent(out)[0][1]["id"] == rid
 
 
-# ── вне оси: ручное обновление сервера — следование ─────────────────────────
+# ── ручное обновление сервера — следование ──────────────────────────────────
 
 def test_a_server_updated_by_hand_is_followed_not_caught_up(fleet):
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", both=True))

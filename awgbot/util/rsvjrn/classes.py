@@ -58,7 +58,7 @@ def _of_class(kind: str) -> dict[str, tuple[str, ...]]:
 
 MASK_COLUMNS: dict[str, tuple[str, ...]] = _of_class(MASK)       # маски — побитно при перебазировании
 # секреты основы (закрытый ключ устройства): у бота на резерве их нет — пусто в событии значит
-# «не трогать» (концепт §2.8), а не «стереть»
+# «не трогать», а не «стереть»
 SECRET_COLUMNS: dict[str, tuple[str, ...]] = _of_class(SECRET)
 
 

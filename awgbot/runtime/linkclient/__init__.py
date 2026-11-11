@@ -101,7 +101,7 @@ def enabled() -> bool:
 
 def server_port() -> int:
     """Порт канала: идёт сопряжение — из файла сопряжения (токен этого
-    сервера: у шлюза, подключённого раньше, юнит обвязки ещё прежний, flow-9);
+    сервера: у шлюза, подключённого раньше, юнит обвязки ещё прежний);
     иначе — из юнита обвязки."""
     from awgbot.infra import gwguard
     from awgbot.domain.gateway.join import JOIN_FILE
@@ -109,7 +109,7 @@ def server_port() -> int:
     st = jsonfile.read_dict(JOIN_FILE)
     try:
         # только живое сопряжение (или доведённое, до join_done_ok): файл
-        # закрытого (refused) — не про порт этого сервера (join-4)
+        # закрытого (refused) — не про порт этого сервера
         port = int(st.get("channel_port") or 0) if st.get("state") in ("pairing", "accepted", "linked",
                                                                          "done") else 0
         if 0 < port < 65536:

@@ -226,7 +226,7 @@ def test_the_agent_finishes_with_the_mark(tmp_path, monkeypatch, core_inproc):
 
 
 def test_no_text_sends_the_human_to_a_configuration_file(monkeypatch, tmp_path):
-    """flow-8: файла первого применения больше нет — ни подсказка старта, ни
+    """Файла первого применения больше нет — ни подсказка старта, ни
     диалоги, ни терминал не отправляют к нему; новое устройство — командой."""
     from awgbot.bot.texts.routing.dialogs import GATEWAY_KEYS_PICK
     from awgbot.common import config

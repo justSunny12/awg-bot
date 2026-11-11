@@ -135,7 +135,7 @@ def reresolve_now(name: str, expect: str, why: str = "", move: int = 0, iface: s
     """Endpoint аплинка — по записи `name` у авторитетного сервера, если она даёт
     `expect` (адрес второго сервера при переезде, основы при возврате); не по
     кэшу резолвера (TTL до 300 с). Условия: Endpoint в конфиге — имя и совпадает
-    с `name`. `set` | `same` | `skip:<почему>` (концепт «кворум» §4.12)."""
+    с `name`. `set` | `same` | `skip:<почему>`."""
     from awgbot.util import dnsapi
     iface = iface or gwguard.uplink_interface()
     if not iface:
@@ -173,7 +173,7 @@ def reresolve_now(name: str, expect: str, why: str = "", move: int = 0, iface: s
 
 
 def _ip_told(iface: str, host: str) -> None:
-    """Endpoint — адрес: строка журнала один раз за запуск (§4.12)."""
+    """Endpoint — адрес: строка журнала один раз за запуск."""
     if iface in _IP_TOLD:
         return
     _IP_TOLD.add(iface)

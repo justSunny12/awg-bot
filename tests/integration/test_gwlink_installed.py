@@ -248,7 +248,7 @@ def test_the_report_is_pending_only_within_the_hour_and_until_done(agent):
     assert pi.installed_report_pending() is False
 
 
-# ── конец сопряжения своим словом (flow-3) ───────────────────────────────────
+# ── конец сопряжения своим словом ────────────────────────────────────────────
 
 async def test_join_done_finishes_the_pairing_even_on_an_old_install(link, services, agent, monkeypatch):
     """Агент, стоявший раньше (подключён заново): отметка первого старта у него давняя, и

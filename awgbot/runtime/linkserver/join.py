@@ -171,7 +171,7 @@ class JoinMixin:
                 continue
             err = await self.join_close(int(st["slot"]), event)
             if err:
-                # возврат не удался — такт повторит; человеку — один раз (quar-4)
+                # возврат не удался — такт повторит; человеку — один раз
                 if await asyncio.to_thread(self.services.gwjoin_revert_told, int(st["slot"]), str(st.get("id") or "")):
                     await self._join_event("revert_failed", st, err=err)
                 continue

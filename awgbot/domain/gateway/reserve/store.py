@@ -131,7 +131,7 @@ class ReserveStoreMixin:
                     new[k] = cur[k]
             changed = any(cur.get(k) != new[k] for k in ("conf", "state", "move", "self", "chan", "tg"))
             # слово возврата: основа вернула пользователей (idle, номер не меньше номера резерва) — аплинк
-            # на адрес основы по записи сразу, не через 180 с рукопожатия (концепт «кворум» §4.12, решение 17)
+            # на адрес основы по записи сразу, не через 180 с рукопожатия
             done = dict(new.get("reresolved") or {})
             if new["state"] == "idle" and cur.get("state") == "away" and new["move"] >= int(new["reserve_move"] or 0) \
                     and new.get("self") and int(done.get("back") or 0) < new["move"]:
@@ -249,7 +249,7 @@ class ReserveStoreMixin:
             actions += self._share_mark_state(cur, state, int(move), reason)
         done = dict(cur.get("reresolved") or {})
         if state == "serving" and int(move) > int(done.get("away") or 0) and cur.get("peer_host") and cur.get("record"):
-            # переезд: аплинк — на адрес второго сервера по записи сразу (§4.12); серия попыток на номер переезда —
+            # переезд: аплинк — на адрес второго сервера по записи сразу; серия попыток на номер переезда —
             # слово приходит на taking, запись меняется позже, повтор ведёт tgvia
             cur["reresolve_pending"] = {"name": str(cur["record"]), "expect": str(cur["peer_host"]), "why": "переезд", "move": int(move)}
             cur["reresolved"] = {**done, "away": int(move)}

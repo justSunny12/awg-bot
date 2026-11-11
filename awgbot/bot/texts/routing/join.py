@@ -41,7 +41,7 @@ def join_message(st: dict, command: str, *, event: str = "", addr: str = "") -> 
     подключился, заново, с двух адресов."""
     ver = _e(str(st.get("version") or ""))
     if st.get("kit"):
-        # своя сборка сервера: выпуска на GitHub нет — только кит (flow-12)
+        # своя сборка сервера: выпуска на GitHub нет — только кит
         body = (f"Сервер AWG стоит не из выпуска — агента v{ver} на GitHub нет, шлюз (Debian или Raspberry Pi "
                 "OS, часы синхронизированы) ставится скриптом сервера: <code>sudo awg-bot gw-kit --stdout</code> на "
                 "сервере, как передать его шлюзу — <code>awg-bot help</code>. Скрипту нужен токен "

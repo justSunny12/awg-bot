@@ -76,7 +76,7 @@ def _to_points(c) -> list[tuple]:
     return acts
 
 
-# ── relay — зона свободна (Q1-03/Q1-04) ─────────────────────────────────────
+# ── relay — зона свободна ───────────────────────────────────────────────────
 
 def test_in_relay_a_dead_primary_is_taken_by_points(c):
     _relay(c)
@@ -118,7 +118,7 @@ def test_in_relay_the_damper_after_a_failed_opening_still_holds(c):
     assert "пауза две минуты" in c.s.reserve_auto_block(), "в relay демпфер после срыва не действует"
 
 
-# ── стадия opened без открытия (TQ-1) ───────────────────────────────────────
+# ── стадия opened без открытия ──────────────────────────────────────────────
 
 def test_a_failure_before_the_next_tick_drops_the_opened_stage_and_retakes(c):
     _to_points(c)
@@ -176,7 +176,7 @@ def test_a_launch_error_after_the_points_tells_the_gateways_state_idle_with_the_
     assert refusals and "пауза две минуты" in refusals[0][1]["reason"], acts
 
 
-# ── qrel после отданного qtake (TQ-2, сторона кандидата) ────────────────────
+# ── qrel после отданного qtake (сторона кандидата) ──────────────────────────────
 
 def test_own_see_after_qtake_sends_qrel_to_the_same_nodes(c):
     acts = _majority(c) + c.run(T_UP)
@@ -210,7 +210,7 @@ def test_a_successful_move_keeps_the_raised_epoch(c):
     assert not gw_sent(acts, "qrel"), f"переезд состоялся, а шлюзам ушёл откат эпохи: {gw_sent(acts, 'qrel')}"
 
 
-# ── окно кода вне решения — только когда код что-то откроет (Q1-10) ─────────
+# ── окно кода вне решения — только когда код что-то откроет ─────────────────
 
 @pytest.mark.parametrize("what", ["ready_off", "no_pkg", "no_box"])
 def test_the_code_window_outside_a_decision_needs_the_open_preconditions(c, what):
@@ -244,7 +244,7 @@ def test_the_code_window_outside_a_decision_opens_once_the_block_is_gone(c):
     assert c.s.reserve_code_window()["open"], "готовность включили — окно кода не открылось"
 
 
-# ── отметка автоматического переезда (Q5-04) ────────────────────────────────
+# ── отметка автоматического переезда ────────────────────────────────────────
 
 def test_a_launch_error_of_an_opening_by_points_leaves_the_damper_not_the_interval(c):
     _to_points(c)
@@ -276,7 +276,7 @@ def test_a_move_by_the_emergency_code_is_not_automatic(c):
     assert inn.get("ended_auto") is False, "переезд по коду помечен автоматическим — интервал 30 мин закроет точки"
 
 
-# ── причина переезда гостю (Q5-10) ──────────────────────────────────────────
+# ── причина переезда гостю ──────────────────────────────────────────────────
 
 @pytest.mark.parametrize("kind,case,word", [("dead", "q", "не отвечает"), ("rf", "q", "недоступен из РФ"),
                                             ("code", "H4", "по твоему аварийному коду")])
@@ -295,7 +295,7 @@ def test_the_guest_gets_the_kind_of_the_move_as_its_reason(c, kind, case, word):
     assert word in gt.main_line(v), f"главная строка гостя без причины: {gt.main_line(v)!r}"
 
 
-# ── просьба кандидата лидеру с большинством «да» (Q8-5) ─────────────────────
+# ── просьба кандидата лидеру с большинством «да» ────────────────────────────
 
 SINCE = "2026-10-30T10:05:00+03:00"
 
@@ -355,7 +355,7 @@ def test_the_candidate_refused_with_quorum_goes_by_points_at_once(c):
     assert not sent(acts, "ask")
 
 
-# ── цифры кворума лидера и кандидата (Q8-6) ─────────────────────────────────
+# ── цифры кворума лидера и кандидата ────────────────────────────────────────
 
 def _peer_digits(c, **over) -> None:
     tm = {**c.s.reserve_quorum_timing_digits(), **over}
@@ -425,7 +425,7 @@ def test_diverging_digits_switch_the_candidate_off_and_leave_the_link_signal(c):
     assert any("конфигурация параметров резервирования не синхронизирована" in t for t in texts), f"в Т-К21д нет причины: {texts}"
 
 
-# ── согласие лидера на просьбу — по st.out (Q8-7) ───────────────────────────
+# ── согласие лидера на просьбу — по st.out ──────────────────────────────────
 
 def test_a_leader_leaving_after_the_ask_is_an_agreement_and_the_candidate_waits(c):
     from awgbot.domain.services.reserve.outbound import EPH_WAIT_S, PKG_WAIT_S

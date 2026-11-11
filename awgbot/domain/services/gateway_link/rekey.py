@@ -147,7 +147,7 @@ class RekeyMixin:
         joining = getattr(self, "gwjoin", None)
         if auto != "join" and callable(joining) and joining(gw.id).get("state") in ("waiting", "connected",
                                                                                      "accepted", "closing"):
-            # слот в сопряжении (замена, «Настроить заново»): ключи линка ведёт оно (ui-8)
+            # слот в сопряжении (замена, «Настроить заново»): ключи линка ведёт оно
             raise ServiceError("Идёт подключение шлюза командой — дождись итога или отмени его")
         for other in self.db.gateways():
             # сопряжение (join) — новый линк, трафика ещё не несёт: чужая смена ему не помеха
@@ -312,7 +312,7 @@ class RekeyMixin:
         self._backup_event(gw.id, "rekey")                # бэкап со старыми ключами больше не годится
         if st.get("auto") == "join" and hasattr(self, "gwjoin_linked"):
             self.gwjoin_linked(slot_id)                   # сопряжение: карантин снят, .join-prev прочь
-            # итог — сообщением подключения («код верный» → «шлюз подключён»), не «ключи сменены» (ui-7)
+            # итог — сообщением подключения («код верный» → «шлюз подключён»), не «ключи сменены»
             return {"notes": [], "hold": False}
         notes = [Notification(config.ADMIN_ID, f"🔑 {self._gw_link(gw)}: ключи линка сменены")]
         return {"notes": self._rekey_notes(st, notes, done=True), "hold": False}

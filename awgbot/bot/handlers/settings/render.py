@@ -117,7 +117,7 @@ async def gateways_screen(services, chat_id: int = 0):
                                peer_info=peer, lists=lists, joins=joins)
     # тумблер — только при слотах (снятие последнего его выключает)
     smb = (await call(services.smb_tunnel_on)) if states else None
-    # живая команда подключения занимает номер слота — и в «➕ Резерв» тоже (ui-3)
+    # живая команда подключения занимает номер слота — и в «➕ Резерв» тоже
     from awgbot.bot import paging
     return text, kb.gateways_kb(states, can_add=len(states) + len(joins) < config.ROUTING_GATEWAYS_MAX,
                                 failover_on=auto, smb_on=smb, joins=joins,

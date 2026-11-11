@@ -74,7 +74,7 @@ def test_the_shell_reads_the_token_like_python(kw):
 
 
 def test_the_shell_checks_the_sum_like_python(b2sum):
-    """quar-9: испорченный байт при той же длине — отказ здесь («повреждена»), а не
+    """Испорченный байт при той же длине — отказ здесь («повреждена»), а не
     404 выпуска и ложное «нужен доступ к GitHub»."""
     import base64
     token = _token(version="3.4.0.2")
@@ -281,7 +281,7 @@ def test_a_server_is_not_turned_into_a_gateway(tmp_path):
 
 
 def test_the_same_command_still_running_is_not_asked_again(tmp_path):
-    """flow-11: та же команда ещё идёт (id в файле сопряжения) — без вопроса,
+    """Та же команда ещё идёт (id в файле сопряжения) — без вопроса,
     сразу `awg-bot join` (покажет код и ход)."""
     r, calls = _existing(tmp_path, "3.4.0", "3.4.0", "n",
                          state='{"id": "0123456789abcdef", "state": "pairing"}')
@@ -295,7 +295,7 @@ def test_the_same_command_still_running_is_not_asked_again(tmp_path):
 
 
 def test_without_a_terminal_it_asks_for_yes(tmp_path):
-    """flow-6: трубой кита терминала нет — не молчаливое «нет» и не падение
+    """Трубой кита терминала нет — не молчаливое «нет» и не падение
     read, а внятный отказ; с --yes — подключение без вопроса."""
     r, calls = _existing(tmp_path, "3.4.0", "3.4.0", "y", tty=False)
     assert r.returncode != 0 and calls == []
@@ -323,7 +323,7 @@ def _local(tmp_path, ver: str, token: str) -> subprocess.CompletedProcess:
 
 
 def test_a_kit_of_another_version_is_refused(tmp_path):
-    """flow-5: кит везёт код сервера v3.4.1, а команда ставит агента v3.4.0
+    """Кит везёт код сервера v3.4.1, а команда ставит агента v3.4.0
     (выпуск набора) — отказ до установки."""
     r = _local(tmp_path, "3.4.1", _token(version="3.4.0"))
     assert r.returncode != 0

@@ -52,7 +52,7 @@ def test_the_target_stops_at_a_skipped_release_and_the_generation_ceiling(fleet,
 
 
 def test_the_fleet_release_is_the_server_version_and_a_gw_only_run_moves_it(fleet):
-    """Выпуск набора поверх сервера пишет только фиксация (logic-6): неудачный
+    """Выпуск набора поверх сервера пишет только фиксация: неудачный
     следующий ход его не трогает — шлюзы не тянутся ниже зафиксированного."""
     fleet.releases(rel("v3.4.0", both=True), rel("v3.4.1", gw={"requires": "3.4.0"}),
                    rel("v3.4.2", gw={"requires": "3.4.0"}))

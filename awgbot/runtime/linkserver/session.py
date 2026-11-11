@@ -238,7 +238,7 @@ class SessionMixin:
             if msg.get("join") and join and barred:
                 # сессия сопряжения — своя ветка: ни роли, ни доставок (linkserver/join.py).
                 # ВПС уже на постоянных ключах (не barred) — hello с join идёт
-                # обычной сессией: она и фиксирует смену ключей (join-1)
+                # обычной сессией: она и фиксирует смену ключей
                 await self._serve_join(reader, int(join["slot"]), sess, msg, last_seq)
                 return
             if barred:

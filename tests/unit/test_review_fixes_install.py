@@ -34,7 +34,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 
 
-# ── upd-1: digest установки из списка выпусков ──────────────────────────────
+# ── digest установки из списка выпусков ─────────────────────────────────────
 
 @pytest.fixture()
 def installed(services, monkeypatch, tmp_path):
@@ -84,7 +84,7 @@ def test_a_broken_asset_digest_is_not_written(installed):
     assert not installed.db.get_state(marks.DIGEST_KEY)
 
 
-# ── sec-3: расшифрованный вручную бэкап — только владельцу ──────────────────
+# ── расшифрованный вручную бэкап — только владельцу ─────────────────────────
 
 @pytest.mark.parametrize("existing", [False, True])
 def test_the_decrypted_backup_is_readable_only_by_its_owner(tmp_path, existing):

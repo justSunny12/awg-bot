@@ -64,7 +64,7 @@ def _ago(minutes: float) -> str:
     return timeutil.to_iso(timeutil.shift(timeutil.now(), -minutes * 60))
 
 
-# ── A6: эпоха линии ниже известной резерву ──────────────────────────────────
+# ── эпоха линии ниже известной резерву ──────────────────────────────────────
 
 def _restored_from_a_copy(duo) -> int:
     """Пара с историей передач: эпоха линии 3, резерв её знает; база основы восстановлена
@@ -142,7 +142,7 @@ def test_a_reset_snapshot_does_not_lower_the_epoch_the_reserve_knows(duo):
     assert meta == {"line": duo.line, "e": known}, meta
 
 
-# ── A7: отставание следования — по присланному ──────────────────────────────
+# ── отставание следования — по присланному ──────────────────────────────────
 
 def _following(duo) -> None:
     duo.journal_on()
@@ -187,7 +187,7 @@ def test_the_lag_measure_is_cleared_with_the_follow_state(duo):
     assert not lag and last <= int(duo.a.db.jrn_meta()["applied"]), "мерка прошлого отъезда осталась"
 
 
-# ── A10: новая сессия в следовании с хвостом ────────────────────────────────
+# ── новая сессия в следовании с хвостом ─────────────────────────────────────
 
 def test_a_new_session_while_following_with_a_tail_does_not_hold_and_the_tail_goes(duo):
     """Основа ушла в следование с неподтверждёнными правками (они в хвосте), гость ещё
@@ -214,7 +214,7 @@ def test_the_tail_and_the_lag_go_even_while_the_session_holds(duo):
     assert sends(duo.a.reserve_jrn_tick(), "jtail"), "хвост ждёт снятия hold"
 
 
-# ── A13: нет места на диске у резерва ───────────────────────────────────────
+# ── нет места на диске у резерва ────────────────────────────────────────────
 
 def test_no_space_at_the_reserve_gives_no_jack_keeps_the_session_and_tells_once(duo, monkeypatch):
     """ENOSPC при дописке журнала основы: подтверждения нет (основа повторит), исключение
@@ -264,7 +264,7 @@ def test_the_disk_advice_follows_the_errno(duo, monkeypatch, err, advice, not_ad
     assert len(told) == 1 and "не пишется" in told[0], told
     assert advice in told[0] and not_advice not in told[0], told[0]
 
-# ── A19, F4-7: копия базы только когда нужна ─────────────────────────────────
+# ── копия базы только когда нужна ────────────────────────────────────────────
 
 @pytest.fixture()
 def copies(monkeypatch):
@@ -323,7 +323,7 @@ def test_a_button_move_waits_while_events_are_unacked(duo, copies):
     assert sends(duo.a.reserve_out_tick(), "go_req"), "после подтверждения go_req не ушёл"
 
 
-# ── F4-2: такт журнала в простое ────────────────────────────────────────────
+# ── такт журнала в простое ──────────────────────────────────────────────────
 
 def _sql(db) -> list[str]:
     seen: list[str] = []
@@ -362,7 +362,7 @@ def test_an_idle_journal_tick_reads_neither_events_nor_counts_and_checks_fully_e
     assert sends(acts, "jev"), f"правка не ушла на ближайшем такте: {acts}"
 
 
-# ── F4-4: тело st резерва без чтения диска ──────────────────────────────────
+# ── тело st резерва без чтения диска ────────────────────────────────────────
 
 def test_the_keep_view_reads_the_store_files_only_when_they_change(duo, monkeypatch):
     duo.journal_on()

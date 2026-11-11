@@ -139,7 +139,7 @@ def test_enabling_tells_the_admin_silently_once_without_a_word_about_the_code(li
 
 
 def test_voting_is_not_announced_before_the_second_server_confirmed_the_line(line):
-    """Концепт §2.2: кворум включён, только когда поколение состава подтверждено
+    """Кворум включён, только когда поколение состава подтверждено
     вторым сервером; «Beta» не ответила qmem_ok ни разу — Т-К12 «голосование
     включено» и смена кода были бы неправдой: голосования нет и, пока «Beta»
     молчит, не будет."""
@@ -258,7 +258,7 @@ def test_waiting_for_the_peer_does_not_churn_the_polynomial(on):
 
 
 def test_a_removed_gateway_gets_new_m_k_and_polynomial_but_the_code_stays(on):
-    """Снятие шлюза (§2.7): у него осталась точка прежнего многочлена — M, K и
+    """Снятие шлюза: у него осталась точка прежнего многочлена — M, K и
     многочлен новые; прямая кода со шлюзом не связана — код прежний, Т-РУ14 нет."""
     k0, q0, code0 = _keys(on.s), dict(on.s.reserve_qkeys()), on.s.reserve_code()
     on.s._reserve_after_gateway_change("после снятия шлюза")
@@ -296,7 +296,7 @@ def test_after_a_new_m_the_second_server_gets_qkeys_again(on):
     body = on.s.reserve_qkeys_body()
     assert body is not None and body["m_gen"] == int(_keys(on.s)["m_gen"]), "новое поколение M не ушло второму серверу"
     assert not on.s.reserve_quorum_keys_ok(on.s.reserve_quorum_mine()), "новые ключи сочтены подтверждёнными до qkeys_ok"
-    # смена поколения линию не выключает: до подтверждения действует прежнее (§3.7.10) — ответчик и счёт идут
+    # смена поколения линию не выключает: до подтверждения действует прежнее — ответчик и счёт идут
     assert "keys" not in on.s.reserve_quorum_off_reasons(), "смена M выключила голосование до подтверждения новых ключей"
 
 

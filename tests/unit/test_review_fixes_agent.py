@@ -58,7 +58,7 @@ def _defer(agent) -> None:
     agent.db.set_state(agent._SVC_PENDING_KEY, json.dumps({"hash": "ab" * 8, "items": [{"n": "nas"}]}))
 
 
-# ── live-1: отложенное при выключенном VPN-транзите ─────────────────────────
+# ── отложенное при выключенном VPN-транзите ─────────────────────────────────
 
 def test_deferred_lists_and_records_are_dropped_when_the_transit_is_off(agent, monkeypatch, tmp_path):
     p = _Plumbing(agent, monkeypatch, tmp_path, lan=False)
@@ -84,7 +84,7 @@ def test_with_the_transit_on_the_deferred_still_waits_for_the_script(agent, monk
     assert agent.db.get_state(agent._OWN_DEFER_KEY) and agent.db.get_state(agent._SVC_PENDING_KEY)
 
 
-# ── live-4: вопросы канала под одним замком ─────────────────────────────────
+# ── вопросы канала под одним замком ─────────────────────────────────────────
 
 def test_a_question_hung_by_the_channel_and_an_answer_at_once_lose_nothing(agent, monkeypatch):
     """Поток экрана отвечает «оставить своё» на вопрос о почте, в тот же миг
@@ -129,7 +129,7 @@ def test_a_question_hung_by_the_channel_and_an_answer_at_once_lose_nothing(agent
     assert lost == [], f"одна запись затёрла другую (сдвиг, pending, wait, keep): {lost}"
 
 
-# ── вне оси: остаток прерванной записи юнита ────────────────────────────────
+# ── остаток прерванной записи юнита ─────────────────────────────────────────
 
 @pytest.mark.parametrize("change", [True, False])
 def test_a_leftover_of_an_interrupted_unit_write_is_cleaned_up(tmp_path, monkeypatch, change):

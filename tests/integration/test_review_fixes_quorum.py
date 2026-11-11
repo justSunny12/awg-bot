@@ -88,7 +88,7 @@ def _failed_open(c, monkeypatch) -> None:
     assert c.s.reserve_in() == "idle" and c.s.rsv_get("rsv_in").get("fail_at"), "подготовка: срыв не записан"
 
 
-# ── эпоха по фактам (quorum-1) ──────────────────────────────────────────────
+# ── эпоха по фактам ─────────────────────────────────────────────────────────
 
 def test_after_the_take_the_gateways_get_the_epoch_of_the_facts_not_the_raised_one(c):
     """После «забираю» своя проба идёт под e + 1, но `state{e}` и `qstate{e}` шлюзам —
@@ -123,7 +123,7 @@ def test_a_retake_after_a_failed_opening_goes_under_the_same_epoch(c, monkeypatc
     assert set(epochs) == {7}, f"повторное «забираю» после срыва — под эпохой {epochs}, а не 7"
 
 
-# ── паузы автоматического переезда (quorum-3) ───────────────────────────────
+# ── паузы автоматического переезда ──────────────────────────────────────────
 
 def test_the_damper_pause_opens_the_code_window_at_once_and_sends_no_qrel(c, monkeypatch):
     """Решение созрело в паузе после срыва открытия: код от паузы не зависит — окно кода
@@ -191,7 +191,7 @@ def test_a_real_open_block_with_own_unseen_still_refuses_with_qrel(c):
     assert not gw_sent(c.run(DAMPER + 30), "qtake"), "при выключенной готовности «забираю» ушло позже"
 
 
-# ── вид переезда (quorum-4) ─────────────────────────────────────────────────
+# ── вид переезда ────────────────────────────────────────────────────────────
 
 def test_case_3_asks_the_leader_with_kind_rf_and_opens_by_points_as_rf(c):
     c.view(1, "uns")
@@ -263,7 +263,7 @@ async def test_the_pair_channel_hands_the_kind_of_ask_to_the_leader(body, want):
     assert got == [("q", SINCE, want)], f"канал пары потерял вид переезда: {got}"
 
 
-# ── гость: включена ли линия основы (quorum-5) ──────────────────────────────
+# ── гость: включена ли линия основы ─────────────────────────────────────────
 
 GUEST_LINE = {"l": "a", "g": 3, "members": ["a", "b", "a1", "a2"], "port": 8789}
 
@@ -304,7 +304,7 @@ def test_a_guest_of_an_active_line_or_without_the_field_has_the_leader(guest, ex
     assert guest.reserve_quorum_responder_addr() == ("169.254.88.2", 8789)
 
 
-# ── ничья: свои записи кандидата и лидера (quorum-6) ────────────────────────
+# ── ничья: свои записи кандидата и лидера ───────────────────────────────────
 
 LEAD_TIE = {"episode": "2026-10-30T09:00:00+03:00", "told": True, "side": "lead", "l": "a"}
 CAND_TIE = {"episode": "2026-10-30T09:30:00+03:00", "told": True, "side": "cand", "l": "b"}
@@ -368,7 +368,7 @@ def test_after_a_restart_the_leader_takes_its_tie_mark_from_its_own_record(tl):
     assert not [n for n in notes(acts) if "Ничья" in n.text], "Т-К5 того же эпизода повторился после перезапуска"
 
 
-# ── v = 1 не держит «решено» (quorum-7) ─────────────────────────────────────
+# ── v = 1 не держит «решено» ────────────────────────────────────────────────
 
 def test_with_one_voter_the_candidate_never_holds_decided(box):
     c = _Cand(box, members=["b", "a"])
@@ -379,7 +379,7 @@ def test_with_one_voter_the_candidate_never_holds_decided(box):
     assert c.s._qcand.decided is False, "при v = 1 кандидат держит «решено» — переход на v = 2 не даст «забираю»"
 
 
-# ── вне оси ─────────────────────────────────────────────────────────────────
+# ── прочее ──────────────────────────────────────────────────────────────────
 
 def test_the_gateway_channel_is_alive_only_with_an_open_session_and_not_down(c):
     from awgbot.util import livestep
