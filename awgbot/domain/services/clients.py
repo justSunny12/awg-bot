@@ -15,8 +15,7 @@ import string
 from typing import Optional
 
 from awgbot.common import config
-from awgbot.util import timeutil
-from awgbot.agent.enums import FriendStatus, PeriodKind
+from awgbot.agent.enums import FriendStatus
 from awgbot.agent.identity.model import PREFIX
 from awgbot.agent.users.model import ACTIVE, HAS_ACCESS, NO_PROFILE, SERVICE
 from awgbot.domain.services.types import (
@@ -76,18 +75,15 @@ class ClientsMixin:
                       traffic_limit: int = 0) -> ClientCreated:
         if period_kind not in config.PERIOD_CHOICES:
             raise ServiceError(f"Неизвестный период: {period_kind}")
-        now = timeutil.now()
-        end = None if period_kind == PeriodKind.NEVER else timeutil.add_period(now, period_kind)
+        from awgbot.domain.services.subscription.notes import end_of
         with self.db.transaction(immediate=True):
             created = self.agent.users.create(name, device_limit)
             cid = int(created.profile.id)
-            self.db.update_client_fields(cid, period_start=timeutil.to_iso(now),
-                                         period_end=timeutil.to_iso(end) if end else None,
-                                         period_kind=period_kind, traffic_limit=traffic_limit)
-        credit = self._pause_credit(None, period_kind).after   # первый оплаченный период
-        if credit:
-            self.db.set_pause_balance(cid, credit)
-        return ClientCreated(client_id=cid, invite_code=created.invite.code, period_end=end)
+            # первый период и счёт приостановки по первой оплате — модуль подписок
+            started = self.agent.subscription.start(cid, period_kind)
+            if traffic_limit:
+                self.db.update_client_fields(cid, traffic_limit=traffic_limit)
+        return ClientCreated(client_id=cid, invite_code=created.invite.code, period_end=end_of(started.end))
 
     def activate_client(self, invite_code: str, tg_id: int) -> ActivationResult:
         """Предъявить приглашение от аккаунта `tg_id`. Держатель переданных
