@@ -12,7 +12,6 @@ from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.infra import routing
 from awgbot.util import probenet
-from awgbot.agent.enums import FriendStatus
 from awgbot.domain.services.base import _e
 from awgbot.domain.services.types import Notification
 
@@ -84,9 +83,9 @@ class ReconcileMixin:
         return result
 
     def reconcile_peers(self) -> list[Notification]:
-        """Сверка живого конфига с БД. Пропавшие пиры → грациозный детект
-        удаления (MISSING_SWEEPS_THRESHOLD сверок подряд). Неизвестные →
-        карантин на служебном профиле + ТРЕВОГА админу.
+        """Сверка живого конфига с БД (модуль агента peers, `sweep`). Пропавшие
+        пиры → грациозный детект удаления (MISSING_SWEEPS_THRESHOLD сверок
+        подряд). Неизвестные → карантин на служебном профиле + ТРЕВОГА админу.
 
         Раньше неизвестный пир считался находкой: приложение Amnezia могло
         завести его в обход бота, и сверка молча его усыновляла. Приложение с
@@ -94,161 +93,59 @@ class ReconcileMixin:
         значит пир, которого нет в базе, это ручная правка конфига или чужое
         вмешательство. Принять его молча означало бы узаконить чужой доступ.
 
-        ПОРЯДОК ПРОХОДОВ ЗНАЧИМ. Пропавшие разбираем ПЕРВЫМИ, неизвестных
-        заводим после: devices.address UNIQUE, а «первый свободный» адрес любой
-        сторонний инструмент выдаст по тому же правилу, что и мы. Сняли пир,
-        следом завели новый — он получит освободившийся адрес, которым в нашей
-        БД ещё владеет уходящая запись. В обратном порядке заведение падало бы
-        на UNIQUE ДО прохода по пропавшим, то есть запись-держатель адреса не
-        удалялась бы никогда: сверка встаёт колом насовсем.
-
-        СВЕРКА ИДЁТ ПО СВОЕМУ ИНТЕРФЕЙСУ У КАЖДОГО УСТРОЙСТВА. Пока интерфейс
-        был один, хватало одного конфига; с двумя одиночное чтение объявило бы
-        «пропавшими» ВСЕХ, кто живёт на соседнем, и через MISSING_SWEEPS_THRESHOLD
-        сверок бот удалил бы их сам — молча и необратимо.
-
-        Нечитаемый конфиг (интерфейс задан, но лежит; файл ещё не создан)
-        пропускаем ЦЕЛИКОМ, не трогая missing_count: отсутствие конфига — это
-        «не знаю», а не «пиров нет», и накапливать по нему пропажи значит
-        готовить то же самое удаление, только медленнее.
+        Порядок проходов, сверка по своему интерфейсу у каждого устройства и
+        пропуск нечитаемого конфига — у модуля. Здесь — уведомления: о снятом
+        устройстве — админу (кроме служебного профиля) и держателю, о чужом
+        пире — админу со звуком.
         """
-        if getattr(self, "reserve_following", None) and self.reserve_following():
-            # следование: устройства решает гость — пропавший пир не удаляет
-            # устройство, неизвестный не заводится (это решения; база их и не примет)
-            return []
-        db_devices = {d.public_key: d for d in self.db.list_all_devices()}
-        service_id = self.db.get_service_client_id()
+        swept = self.agent.peers.sweep()
         notifications: list[Notification] = []
-
-        # conf каждого задействованного интерфейса + тех, что заданы конфигом.
-        # Интерфейс запоминаем ВМЕСТЕ с пиром: карантинная запись обязана знать,
-        # где её пир живёт, иначе снимать его пойдут не с того конфига.
-        live: dict[str, tuple[str, str]] = {}             # pub → (ip, iface)
-        readable: set[str] = set()                        # интерфейсы, чей conf прочли
-        for raw in self._migration_ifaces():
-            name = awg.iface_of(raw)
-            try:
-                addrs, peers = awg.conf_view(name)
-            except awg.AwgError as e:
-                log.warning("reconcile_peers: конфиг %s не прочитан, пропускаю: %s", name, e)
-                continue
-            readable.add(name)
-            for pub, ip in self._peers_with_ip(addrs, peers).items():
-                live[pub] = (ip, name)
-        try:
-            psk = awg.read_server_params()["psk"]
-        except awg.AwgError:
-            psk = ""
-
-        # пропавшие пиры
-        for pub, dev in db_devices.items():
-            if awg.iface_of(dev.iface) not in readable:
-                continue                                  # конфиг не прочли — не судим
-            if pub in live:
-                if dev.missing_count:
-                    self.db.update_device_fields(dev.id, missing_count=0)
-                continue
-            mc = dev.missing_count + 1
-            if mc >= config.MISSING_SWEEPS_THRESHOLD:
-                client = self.db.get_client(dev.client_id)
-                # снять осиротевший DROP: iptables-правило без пира заблокирует
-                # БУДУЩЕГО владельца этого IP (аллокатор переиспользует адреса)
-                if int(dev.block_reason) != 0:
-                    try:
-                        awg.unblock_ip(dev.address)
-                    except awg.AwgError:
-                        pass
-                friend_tg = (dev.friend_tg_id
-                             if dev.friend_status == FriendStatus.ACTIVE else None)
-                self.db.delete_device(dev.id)
-                if client and not client.is_service:
-                    notifications.append(Notification(
-                        config.ADMIN_ID,
-                        _TXT_PEER_GONE.format(name=_e(dev.name), client=self.cl_link(client))))
-                if friend_tg:
-                    notifications.append(Notification(friend_tg, _TXT_FRIEND_DEVICE_GONE))
-            else:
-                self.db.update_device_fields(dev.id, missing_count=mc)
-
-        # неизвестные пиры → карантин + тревога
-        for pub, (ip, iface) in live.items():
-            if pub in db_devices:
-                continue
-            name = f"Неизвестный пир {ip}"
-            try:
-                self.db.create_device(service_id, name, pub, psk, ip, private_key=None,
-                                      iface=iface)
-            except sqlite3.IntegrityError as e:
-                if self.reserve_refusal(e) if hasattr(self, "reserve_refusal") else None:
-                    log.info("reconcile_peers: следование — пир %s (%s) не заводится", name, ip)
-                    continue
-                # Адрес ещё за уходящей записью (порог MISSING_SWEEPS_THRESHOLD
-                # не выбран). Пропускаем ЭТОТ пир, а не всю сверку: он попадёт в
-                # карантин на сверке, где прежний владелец адреса удалится.
-                log.warning("reconcile_peers: пир %s (%s) пока не в карантине: %s",
-                            name, ip, e)
-                continue
+        for gone in swept.gone:
+            client = self.db.get_client(gone.profile)
+            if client and not client.is_service:
+                notifications.append(Notification(
+                    config.ADMIN_ID,
+                    _TXT_PEER_GONE.format(name=_e(gone.name), client=self.cl_link(client))))
+            holder = self.db.get_client(gone.holder) if gone.holder is not None else None
+            if holder is not None and holder.tg_id:
+                notifications.append(Notification(holder.tg_id, _TXT_FRIEND_DEVICE_GONE))
+        for unknown in swept.unknown:
             # force_sound: это событие безопасности, а не информационная строка.
             # Тихие часы для него — не та цена, которую стоит платить за сон.
             notifications.append(Notification(
-                config.ADMIN_ID, _TXT_UNKNOWN_PEER.format(ip=ip), force_sound=True,
+                config.ADMIN_ID, _TXT_UNKNOWN_PEER.format(ip=unknown.address), force_sound=True,
                 action=("unassigned", 0)))
         return notifications
+
+    def _peer_quarantine(self, public_key: str, preshared_key: str, address: str, iface: str) -> int | None:
+        """Чужой пир — запись на служебном профиле без закрытого ключа (порт
+        устройств сверки пиров). Имя записи — «Неизвестный пир <адрес>»: его
+        видит админ в списке устройств без профиля. None — запись не принята."""
+        name = f"Неизвестный пир {address}"
+        try:
+            return self.db.create_device(self.db.get_service_client_id(), name, public_key, preshared_key,
+                                         address, private_key=None, iface=iface)
+        except sqlite3.IntegrityError as e:
+            if self.reserve_refusal(e) if hasattr(self, "reserve_refusal") else None:
+                log.info("reconcile_peers: следование — пир %s (%s) не заводится", name, address)
+                return None
+            # Адрес ещё за уходящей записью (порог MISSING_SWEEPS_THRESHOLD
+            # не выбран). Пропускаем ЭТОТ пир, а не всю сверку: он попадёт в
+            # карантин на сверке, где прежний владелец адреса удалится.
+            log.warning("reconcile_peers: пир %s (%s) пока не в карантине: %s", name, address, e)
+            return None
 
     # ── Реконсиляция блокировок после перезагрузки хоста ─────────────────────
 
     def reconcile_blocks(self, prune: bool = False) -> int:
-        """Блокировки в ядре сверяются с базой: заблокирован каждый, у кого
-        block_reason != 0 (любая причина). Ядро читается одним вызовом;
-        block_ip сам идемпотентен. С prune — и обратно: блокировка у
-        устройства без причины снимается (разовый отказ при разблокировке
-        иначе держал бы продлённого до рестарта). Блокировки исполняет core
-        набором адресов: дублей в нём не бывает (ветка сведения дублей
-        осталась от правил iptables и не срабатывает), а расхождение ядра с
-        принятым списком core возвращает сам. Блокировки не наших адресов
-        (карантин неизвестных пиров) не трогаем. Возвращает число
+        """Блокировки в ядре сверяются с базой (модуль агента peers,
+        `blocks_sync`): заблокирован каждый, у кого block_reason != 0 (любая
+        причина); в следовании — адреса держателя данных. С prune — и обратно:
+        блокировка у устройства без причины снимается (разовый отказ при
+        разблокировке иначе держал бы продлённого до рестарта). Блокировки не
+        наших адресов (карантин неизвестных пиров) не трогаем. Возвращает число
         исправлений."""
-        try:
-            present = awg.blocked_ips()
-        except awg.AwgError:
-            present = set()
-            prune = False                          # не с чем сверять — только наложить
-        try:
-            counts = awg.blocked_ip_counts()
-        except awg.AwgError:
-            counts = {}
-        fixed = 0
-        holder = self.reserve_holder_blocks() if hasattr(self, "reserve_holder_blocks") else None
-        # в следовании — блокировки держателя (гость), а не устаревшей базы
-        wanted = list(holder) if holder is not None else list(self.db.blocked_addresses())
-        for address in wanted:
-            if counts.get(address, 0) > 1:
-                try:                               # снять все экземпляры и наложить один
-                    awg.unblock_ip(address)
-                    awg.block_ip(address)
-                    fixed += 1
-                    log.warning("reconcile_blocks: дубли DROP %s (%d) сведены к одному", address, counts[address])
-                except awg.AwgError as e:
-                    log.warning("reconcile_blocks: дубли DROP %s не сведены: %s", address, e)
-                continue
-            if address in present:
-                continue
-            try:
-                awg.block_ip(address)
-                fixed += 1
-            except awg.AwgError as e:
-                log.warning("reconcile_blocks: DROP %s не наложен: %s", address, e)
-        if prune:
-            blocked = set(wanted)
-            for dev in self.db.list_all_devices():
-                if dev.address in present and dev.address not in blocked and not dev.is_gateway:
-                    try:
-                        awg.unblock_ip(dev.address)
-                        fixed += 1
-                        log.warning("reconcile_blocks: лишний DROP %s снят", dev.address)
-                    except awg.AwgError as e:
-                        log.warning("reconcile_blocks: лишний DROP %s не снят: %s", dev.address, e)
-        return fixed
+        return self.agent.peers.blocks_sync(prune)
 
     def reconcile_ssh_access(self) -> None:
         """SSH-к-хосту из туннеля — только устройствам админа. Единственная

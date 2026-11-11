@@ -1,164 +1,27 @@
 """
-configgen.py — генерация конфигов устройств и разбор vpn://.
+configgen.py — прежние имена сборки конфигов устройств и разбора vpn://.
 
-Формат vpn:// доказан живым подключением телефона на Этапе 1:
-    vpn:// + urlsafe_b64( [4 байта big-endian длины несжатого JSON] + zlib(JSON) )
-
-Встроенный в vpn:// конфиг воспроизводит эталон приложения точно (без строки MTU —
-приложение берёт mtu из JSON-поля). Отдельный .conf (файловый импорт) включает
-MTU = 1376, т.к. там JSON-поля нет.
+Сборка живёт в модуле агента (`awgbot/agent/configs/build.py`); здесь — те же
+функции с прежними сигнатурами для прежнего слоя и тестов: каждый вызов
+собирает снимок настроек установки `Site` из config и settings в момент
+выдачи и зовёт сборщик. Подмены `config.*` и `settings.get` в тестах поэтому
+действуют, как прежде.
 
 Обфускация/pubkey/psk/порт приходят ЖИВЫМИ из awg.read_server_params().
 """
 
 from __future__ import annotations
 
-import base64
-import json
-import re
-import zlib
-
+from awgbot.agent.configs import build
 from awgbot.common import config
+from awgbot.common.awgconf import gateway_uplink_conf
 
-# Порядок обфускейт-параметров, как в [Interface] конфига устройства (эталон приложения).
-# Тот же набор из 16 ключей извлекается из сервера в awg._OBFUSCATION_KEYS — при
-# правке синхронизировать оба (общего источника нет намеренно: здесь важен ПОРЯДОК
-# вывода в конфиг, там — множество извлекаемых из сервера ключей).
-# Порядок и написание сверены с ИСХОДНИКАМИ приложения 5.0.1.5 —
-# client/core/utils/constants/configKeys.h, функция awgProtocolKeys(). Не с
-# образцом конфига: образец показывает один случай, а список в коде — все.
-_OBF_ORDER = ["Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4",
-              "H1", "H2", "H3", "H4", "I1", "I2", "I3", "I4", "I5",
-              "HeaderProtectionKey", "ContentPaddingAddition",
-              "RekeyAfterTime", "RekeyTimeout", "RejectAfterTime",
-              "KeepaliveTimeout", "MaxHandshakeAttempts",
-              "RandomTrailers", "DisableCookies"]
+# порядок и необязательные ключи обфускации — у сборщика; прежние имена для тестов
+_OBF_ORDER = build.OBF_ORDER
+_OBF_OPTIONAL = build.OBF_OPTIONAL
 
-# Ключи, которых у прежнего сервера нет вовсе. Приложение печатает их ТОЛЬКО
-# непустыми (AwgClientConfig::toJson — `if (!x.isEmpty())` на каждом), и мы
-# делаем так же: пустое значит «сервер их не задаёт».
-#
-# Отсюда главное свойство правки — инертность: пока серверный конфиг прежний,
-# выдача побайтово та же, что была, и выкатывать её можно задолго до переезда.
-# Появится ключ на сервере — поедет обеим формам сразу. Разъехаться им нельзя:
-# половина людей импортирует ссылкой, половина файлом.
-#
-# DisableCookies сюда ВХОДИТ, хотя он односторонний и клиенту сам по себе не
-# нужен. Довод не в пользе, а в точности: приложение кладёт его в конфиг
-# устройства, а формат обязан воспроизводить эталон. Вреда от него нет — клиент
-# cookie-ответы и так почти не шлёт.
-#
-# I2–I5 остаются в списке обязательных: наш образец печатал их пустыми, и мы
-# печатаем. Приложение 5.0.1.5 их при пустоте опускает, но читатель
-# (fromJson → toString) отсутствующий ключ отдаёт пустой строкой, так что обе
-# формы для него тождественны, и менять выдачу ради косметики незачем.
-_OBF_OPTIONAL = {"HeaderProtectionKey", "ContentPaddingAddition",
-                 "RekeyAfterTime", "RekeyTimeout", "RejectAfterTime",
-                 "KeepaliveTimeout", "MaxHandshakeAttempts",
-                 "RandomTrailers", "DisableCookies"}
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Построение .conf устройства
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _conf_text(
-    private_key: str,
-    address: str,
-    obf: dict,
-    server_pubkey: str,
-    psk: str,
-    host: str,
-    port: int,
-    include_mtu: bool,
-    iface: str = "",
-    admin_dns: str = "",
-    extra_nets=(),
-) -> str:
-    """Текст конфига устройства. admin_dns — адрес резолвера админа: устройству
-    админа он идёт в оба поля DNS и, при раздельном туннеле, в AllowedIPs;
-    extra_nets — пространство адресов в туннеле, тоже в AllowedIPs при
-    раздельном туннеле (allowed_ips_for).
-
-    include_mtu выбирает ВАРИАНТ, а не одну строку: True — отдельный .conf для
-    файлового импорта, False — встроенный в vpn:// (точный эталон приложения).
-    Отсюда два отличия, и оба следуют из варианта: строка MTU и обращение с
-    пустыми обфускейт-полями.
-
-    ПУСТЫЕ ОБФУСКЕЙТ-ПОЛЯ печатаются только во встроенный конфиг. Эталон
-    приложения содержит `I2 = ` … `I5 = ` пустыми, телефон это глотает — а
-    `awg setconf` на любом линуксовом клиенте падает с «Line unrecognized» и не
-    поднимает интерфейс вовсе. То есть выданный ботом .conf не годился ни для
-    роутера, ни для второго сервера, ни для шлюза. Отсутствие ключа и пустое
-    значение для awg значат одно и то же, поэтому пропуск ничего не меняет по
-    смыслу. Во встроенный конфиг они по-прежнему идут: формат vpn:// заморожен
-    и обязан воспроизводить эталон байт в байт.
-    """
-    dns1, dns2 = (admin_dns, admin_dns) if admin_dns else dns_for(iface)
-    lines = [
-        "[Interface]",
-        f"Address = {address}/32",
-        f"DNS = {dns1}, {dns2}",
-        f"PrivateKey = {private_key}",
-    ]
-    if include_mtu:
-        lines.append(f'MTU = {_live("app.client_config.mtu", config.MTU)}')
-    for k in _OBF_ORDER:
-        v = obf.get(k, "")
-        empty = not str(v).strip()
-        if empty and (include_mtu or k in _OBF_OPTIONAL):
-            continue
-        lines.append(f"{k} = {v}")
-    lines += [
-        "",
-        "[Peer]",
-        f"PublicKey = {server_pubkey}",
-        f"PresharedKey = {psk}",
-        f"AllowedIPs = {allowed_ips_for(admin_dns, extra_nets)}",
-        f"Endpoint = {host}:{port}",
-        f'PersistentKeepalive = {_live("app.client_config.keepalive_seconds", config.KEEPALIVE_SECONDS)}',
-        "",
-    ]
-    return "\n".join(lines)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Построение JSON и кодирование vpn://
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _obf_fields(obf: dict) -> dict:
-    """Обфускейт-поля для JSON-структуры vpn://.
-
-    Ключи 3.1 с пустым значением ПРОПУСКАЕМ. Структура заморожена и обязана
-    воспроизводить эталон приложения: пока сервер их не задаёт, лишняя пара
-    `"RandomTrailers": ""` меняла бы ссылку у всех, ничего при этом не давая.
-    Прочие пустые (I2–I5) эталон печатает, и их мы печатаем тоже.
-    """
-    return {k: obf.get(k, "") for k in _OBF_ORDER
-            if not (k in _OBF_OPTIONAL and not str(obf.get(k, "")).strip())}
-
-
-def _build_last_config(
-    private_key: str, public_key: str, address: str,
-    obf: dict, server_pubkey: str, psk: str, host: str, port: int,
-    embedded_conf: str,
-) -> str:
-    lc = {
-        **_obf_fields(obf),
-        "allowed_ips": ["0.0.0.0/0", "::/0"],
-        "clientId": public_key,
-        "client_ip": address,
-        "client_priv_key": private_key,
-        "client_pub_key": public_key,
-        "config": embedded_conf,
-        "hostName": host,
-        "mtu": str(_live("app.client_config.mtu", config.MTU)),
-        "persistent_keep_alive": str(_live("app.client_config.keepalive_seconds", config.KEEPALIVE_SECONDS)),
-        "port": port,                       # int (как в эталоне)
-        "psk_key": psk,
-        "server_pub_key": server_pubkey,
-    }
-    return json.dumps(lc, indent=4, ensure_ascii=False)
+encode_vpn = build.encode_vpn
+decode_vpn = build.decode_vpn
 
 
 def _live(key: str, default):
@@ -175,178 +38,63 @@ def _live(key: str, default):
     return default if val in (None, "") else val
 
 
-def _subnet_of(address: str) -> str:
-    """«10.9.1.2» → «10.9.1.0» — адрес СЕТИ устройства (не сервера: у новых
-    установок сервер занимает .1, у прежней раскладки — .0)."""
-    return address.rsplit(".", 1)[0] + ".0"
+def site() -> build.Site:
+    """Настройки установки для сборщика — в момент вызова. Значения адреса
+    сервера и имени в ссылке передаются как заданы: они уходят в JSON ссылки
+    своим типом. Идентификатор протокола интерфейса переезда читается из
+    манифеста поставки, только пока переезд задан."""
+    mig_iface = config.MIGRATION_INTERFACE or ""
+    mig_proto = ""
+    if mig_iface:
+        from awgbot.infra import awglock
+        mig_proto = awglock.protocol_id() or ""
+    return build.Site(
+        host=_live("app.network.server_host", config.SERVER_HOST),
+        server_name=_live("app.client_config.server_name", config.SERVER_NAME),
+        dns1=str(_live("app.client_config.dns1", config.DNS1)),
+        dns2=str(_live("app.client_config.dns2", config.DNS2)),
+        mtu=str(_live("app.client_config.mtu", config.MTU)),
+        keepalive=str(_live("app.client_config.keepalive_seconds", config.KEEPALIVE_SECONDS)),
+        allowed_ips=str(config.CLIENT_ALLOWED_IPS),
+        protocol_id=config.PROTOCOL_ID,
+        migration_iface=mig_iface,
+        migration_dns=str(_live("app.awg.migration_dns", config.MIGRATION_DNS) or "").strip() if mig_iface else "",
+        migration_protocol_id=mig_proto,
+    )
+
+
+def iface_params(server_params: dict) -> build.Iface:
+    """Ответ awg.read_server_params() → параметры интерфейса для сборщика:
+    {obfuscation: {...}, listen_port: int, server_pubkey: str, psk: str}."""
+    return build.Iface(obfuscation=server_params["obfuscation"], port=server_params["listen_port"],
+                       server_pubkey=server_params["server_pubkey"], psk=server_params["psk"])
 
 
 def split_tunnel() -> bool:
     """Конфиги сервера с раздельным туннелем: client_config.allowed_ips не
-    покрывает весь IPv4 одной строкой (0.0.0.0/0). Полный туннель адреса в
-    туннеле и резолвер админа покрывает и так."""
-    _toks, nets = _base_v4()
-    return not any(n.prefixlen == 0 for n in nets)
-
-
-def _base_v4() -> tuple[list[str], list]:
-    """(записи client_config.allowed_ips к одному виду, их сети IPv4)."""
-    import ipaddress
-    toks = [t.strip() for t in str(config.CLIENT_ALLOWED_IPS).split(",") if t.strip()]
-    nets = []
-    for tok in toks:
-        try:
-            net = ipaddress.ip_network(tok, strict=False)
-        except ValueError:
-            continue
-        if net.version == 4:
-            nets.append(net)
-    return toks, nets
+    покрывает весь IPv4 одной строкой (0.0.0.0/0)."""
+    return build.split_tunnel(str(config.CLIENT_ALLOWED_IPS))
 
 
 def extra_needed(extra_nets) -> list[str]:
-    """Какие из extra_nets база client_config.allowed_ips не покрывает — их
-    allowed_ips_for и допишет. Пусто — конфиг устройства админа от них не
-    меняется (полный туннель)."""
-    import ipaddress
-    _toks, nets = _base_v4()
-    out: list[str] = []
-    for raw in extra_nets or ():
-        try:
-            net = ipaddress.IPv4Network(str(raw), strict=False)
-        except ValueError:
-            continue
-        if not any(net.subnet_of(n) for n in nets):
-            out.append(str(net))
-            nets.append(net)
-    return out
+    """Какие из extra_nets база client_config.allowed_ips не покрывает."""
+    return build.extra_needed(str(config.CLIENT_ALLOWED_IPS), extra_nets)
 
 
 def allowed_ips_for(admin_dns: str = "", extra_nets=()) -> str:
-    """Строка AllowedIPs конфига устройства. Устройству админа при раздельном
-    туннеле дописываются extra_nets (пространство адресов в туннеле локальных
-    сетей шлюзов, 10.240.0.0/12) и /32 резолвера админа, если их не покрывает
-    база (с extra_nets): иначе запросы к ним не ушли бы в туннель — адреса
-    лежат вне подсети пользователей. Резолвер админа в служебной /16 пространства —
-    /32 не нужен. Ничего не дописано и резолвера админа нет — строка из
-    настройки как есть, байт в байт (полный туннель покрывает всё)."""
-    import ipaddress
-    base = str(config.CLIENT_ALLOWED_IPS)
-    added = extra_needed(extra_nets)
-    if not admin_dns and not added:
-        return base
-    toks, nets = _base_v4()                      # «a, » и «a,b» — к одному виду
-    toks += added
-    nets += [ipaddress.IPv4Network(n) for n in added]
-    if admin_dns:
-        try:
-            ip = ipaddress.IPv4Address(admin_dns)
-        except ValueError:
-            ip = None
-        if ip is not None and not any(ip in n for n in nets):
-            toks.append(f"{ip}/32")
-    return ", ".join(toks)
+    """Строка AllowedIPs конфига устройства (build.allowed_ips_for)."""
+    return build.allowed_ips_for(str(config.CLIENT_ALLOWED_IPS), admin_dns, extra_nets)
 
 
 def dns_for(iface: str = "") -> tuple[str, str]:
-    """DNS конфига устройства — по ИНТЕРФЕЙСУ пира, как и протокол.
-
-    В окне переезда у двойников свой резолвер на новом интерфейсе
-    (<новая подсеть>.1, ключ app.awg.migration_dns): старый адрес умрёт
-    вместе со старым интерфейсом, а конфиг двойника переживёт финал. Оба поля
-    на один адрес — публичный вторым номером возвращает утечку DoH."""
-    if iface and config.MIGRATION_INTERFACE and iface == config.MIGRATION_INTERFACE:
-        mig = str(_live("app.awg.migration_dns", config.MIGRATION_DNS) or "").strip()
-        if mig:
-            return mig, mig
-    return (str(_live("app.client_config.dns1", config.DNS1)),
-            str(_live("app.client_config.dns2", config.DNS2)))
+    """DNS конфига устройства — по ИНТЕРФЕЙСУ пира (build.dns_for)."""
+    return build.dns_for(site(), iface)
 
 
 def protocol_id_for(iface: str = "") -> str:
-    """Идентификатор протокола для приложения — по ИНТЕРФЕЙСУ, на котором
-    живёт пир.
+    """Идентификатор протокола для приложения — по ИНТЕРФЕЙСУ пира (build.protocol_id_for)."""
+    return build.protocol_id_for(site(), iface)
 
-    В окне смены поколения интерфейсов два, и у них разные протоколы: старые
-    ссылки обязаны остаться со старым идентификатором (иначе приложение
-    перестанет опознавать уже импортированные профили), новые — получить
-    новый. Значение вморожено в каждую выданную ссылку навсегда, поэтому
-    «просто взять из манифеста» для всех нельзя.
-    """
-    if iface and config.MIGRATION_INTERFACE and iface == config.MIGRATION_INTERFACE:
-        from awgbot.infra import awglock
-        return awglock.protocol_id() or config.PROTOCOL_ID
-    return config.PROTOCOL_ID
-
-
-def _build_vpn_json(
-    private_key: str, public_key: str, address: str,
-    obf: dict, server_pubkey: str, psk: str, host: str, port: int,
-    iface: str = "", admin_dns: str = "", extra_nets=(),
-) -> dict:
-    embedded_conf = _conf_text(
-        private_key, address, obf, server_pubkey, psk, host, port,
-        include_mtu=False, iface=iface, admin_dns=admin_dns, extra_nets=extra_nets,
-    )
-    last_config = _build_last_config(
-        private_key, public_key, address, obf, server_pubkey, psk,
-        host, port, embedded_conf,
-    )
-    awg_block = {
-        **_obf_fields(obf),
-        "last_config": last_config,
-        "port": str(port),
-        "protocol_version": "2",
-        # Подсеть берётся ИЗ АДРЕСА устройства, а не из глобальной настройки:
-        # интерфейсов может быть два, и у второго своя подсеть. Глобальное
-        # значение назвало бы переехавшему устройству чужую сеть — и назвало бы
-        # навсегда, поле вморожено в выданную ссылку. Для старой подсети выдача
-        # при этом побайтово прежняя: адрес оттуда даёт ровно её.
-        "subnet_address": _subnet_of(address),
-        "transport_proto": "udp",
-    }
-    # Поля containers / container / defaultContainer — формат импорта
-    # приложения AmneziaVPN; значение — идентификатор протокола, зашитый в
-    # выданные ссылки: поменяй его — приложение перестанет опознавать профили у
-    # всех разом. В окне смены поколения у второго интерфейса он свой.
-    protocol_id = protocol_id_for(iface)
-    dns1, dns2 = (admin_dns, admin_dns) if admin_dns else dns_for(iface)
-    return {
-        "containers": [{"awg": awg_block, "container": protocol_id}],
-        "defaultContainer": protocol_id,
-        "description": _live("app.client_config.server_name", config.SERVER_NAME),
-        "dns1": dns1,
-        "dns2": dns2,
-        "hostName": host,
-    }
-
-
-def encode_vpn(obj: dict) -> str:
-    """dict → строка vpn:// (Qt qCompress формат: 4 байта длины + zlib)."""
-    payload = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-    # Уровень 8: для декодирования на стороне приложения уровень не важен (zlib
-    # самоописателен), фиксируем компактный уровень ради стабильного размера.
-    compressed = zlib.compress(payload, 8)
-    blob = len(payload).to_bytes(4, "big") + compressed
-    return "vpn://" + base64.urlsafe_b64encode(blob).decode().rstrip("=")
-
-
-def decode_vpn(link: str) -> dict:
-    """Строка vpn:// → dict. Поднимает ValueError на мусоре."""
-    link = link.strip()
-    if not link.startswith("vpn://"):
-        raise ValueError("Строка не начинается с vpn://")
-    s = link[len("vpn://"):]
-    try:
-        raw = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
-        return json.loads(zlib.decompress(raw[4:]))
-    except Exception as e:
-        raise ValueError(f"Не удалось разобрать vpn://: {e}")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Главная точка: генерация обоих деливераблов
-# ─────────────────────────────────────────────────────────────────────────────
 
 def generate(
     private_key: str,
@@ -357,49 +105,16 @@ def generate(
     admin_dns: str = "",
     extra_nets=(),
 ) -> dict:
-    """Собирает конфиг устройства.
+    """Собирает конфиг устройства (build.generate).
 
-    address — IP без маски (например «10.8.1.4»).
-    iface — интерфейс пира: от него зависит идентификатор протокола в vpn://
-    (в окне смены поколения интерфейсов два, и протокол у них разный).
-    admin_dns — адрес резолвера админа для устройства админа (не шлюзового):
-    DNS в оба поля и /32 в AllowedIPs при раздельном туннеле; пусто — как всем.
-    extra_nets — сети, которые устройство админа при раздельном туннеле
-    обязано вести в туннель (пространство адресов в туннеле); пусто — как всем.
     server_params — из awg.read_server_params():
         {obfuscation: {...}, listen_port: int, server_pubkey: str, psk: str}
 
     Возвращает {"conf": <.conf текст с MTU>, "vpn": <vpn:// строка>}.
     """
-    obf = server_params["obfuscation"]
-    port = server_params["listen_port"]
-    spub = server_params["server_pubkey"]
-    psk = server_params["psk"]
-    host = _live("app.network.server_host", config.SERVER_HOST)
-
-    conf_standalone = _conf_text(
-        private_key, address, obf, spub, psk, host, port, include_mtu=True, iface=iface,
-        admin_dns=admin_dns, extra_nets=extra_nets,
-    )
-    vpn_obj = _build_vpn_json(
-        private_key, public_key, address, obf, spub, psk, host, port, iface, admin_dns, extra_nets,
-    )
-    return {"conf": conf_standalone, "vpn": encode_vpn(vpn_obj)}
-
-
-def gateway_uplink_conf(conf: str) -> str:
-    """.conf устройства → форма для аплинка шлюза: без DNS (иначе
-    resolvconf уведёт DNS всей машины в туннель) и с Table = off — маршрутами
-    на шлюзе управляет политика по метке, а не awg-quick. PostUp с правилом и
-    маршрутом дописывает скрипт обвязки: метка и таблица известны ему."""
-    out = []
-    for line in conf.splitlines():
-        if re.match(r"^\s*DNS\s*=", line):
-            continue
-        out.append(line)
-        if line.strip() == "[Interface]":
-            out.append("Table = off")
-    return "\n".join(out) + ("\n" if conf.endswith("\n") else "")
+    params = iface_params(server_params)
+    return build.generate(site(), private_key, public_key, address, params, iface=iface,
+                          admin_dns=admin_dns, extra_nets=extra_nets)
 
 
 __all__ = [
