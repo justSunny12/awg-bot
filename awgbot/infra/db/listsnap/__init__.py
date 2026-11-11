@@ -37,7 +37,7 @@ HIDE_KEEP_S — такт после полуночи её снимает), ит�
 сообщения он же: ссылка умершего снимка — текстом, «Скрыть» старше суток —
 прочь. Уборка снимков — при создании (только своего чата: чужие тела не
 разбираются), при открытии и тактом после полуночи (runtime/scheduler/listsnap). Запись не роняет вызывающего: сбой — строкой
-журнала. В бэкап ничего из этого не идёт (domain/backup/archive, по WHERE), в
+журнала. В бэкап ничего из этого не идёт (domain/backup/archive, по началу ключа), в
 реплику резерва — тоже (белый список состояния)."""
 from __future__ import annotations
 
@@ -63,7 +63,6 @@ LOG_ROW_CHARS = 200
 TAIL_IN_LOG = "полный список в журнале бота"
 TAIL_LEFT_OUT = "в снимок не вошли"
 _ALPHABET = string.ascii_lowercase + string.digits
-WHERE = f"substr(key, 1, {len(PREFIX)}) = '{PREFIX}'"   # снимки, отметки и записи; не LIKE: «_» там — подстановка (и бэкапу)
 
 log = logging.getLogger("awgbot.db")
 
@@ -91,5 +90,5 @@ class ListSnapMixin(_SnapsPart, _MsgsPart):
 
 
 __all__ = ["PREFIX", "MSG_PREFIX", "TTL_S", "TOMB_TTL_S", "PER_CHAT", "TOMBS_PER_CHAT", "MAX_ROWS", "MAX_BYTES",
-           "LOG_TAIL_ROWS", "LOG_ROW_CHARS", "TAIL_IN_LOG", "TAIL_LEFT_OUT", "HIDE_KEEP_S", "WHERE",
+           "LOG_TAIL_ROWS", "LOG_ROW_CHARS", "TAIL_IN_LOG", "TAIL_LEFT_OUT", "HIDE_KEEP_S",
            "new_key", "snap_param", "ListSnapMixin", "expires_at", "is_due", "hide_due", "hide_hopeless", "kb_has_hide", "kb_has_action"]

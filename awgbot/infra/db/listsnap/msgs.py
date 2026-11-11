@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util import timeutil
 
 from . import expiry
@@ -64,22 +65,20 @@ class _MsgsPart:
 
     def _msg_write(self, rec: dict) -> None:
         with self._tx() as c:
-            c.execute("INSERT OR REPLACE INTO server_state (key, value) VALUES (?, ?)",
-                      (self._msg_key(rec["chat"], rec["mid"]), json.dumps(rec, ensure_ascii=False)))
+            _state.put(c, self._msg_key(rec["chat"], rec["mid"]), json.dumps(rec, ensure_ascii=False))
             self._tx_note(self._TX_COUNTERS)
 
     def _msg_delete(self, chat: int, mid: int) -> None:
         with self._tx() as c:
-            c.execute("DELETE FROM server_state WHERE key = ?", (self._msg_key(chat, mid),))
+            _state.delete(c, self._msg_key(chat, mid))
             self._tx_note(self._TX_COUNTERS)
 
     def list_msg_get(self, chat: int, mid: int) -> dict | None:
-        row = self._connection().execute("SELECT value FROM server_state WHERE key = ?",
-                                         (self._msg_key(chat, mid),)).fetchone()
-        if row is None:
+        raw = _state.get(self._connection(), self._msg_key(chat, mid))
+        if raw is None:
             return None
         try:
-            data = json.loads(row[0] or "{}")
+            data = json.loads(raw or "{}")
         except ValueError:
             return None
         return data if isinstance(data, dict) and data.get("mid") else None
@@ -91,10 +90,9 @@ class _MsgsPart:
         p = _pkg()
         head = p.MSG_PREFIX if chat is None else f"{p.MSG_PREFIX}{int(chat)}:"
         out = []
-        for row in self._connection().execute(
-                f"SELECT value FROM server_state WHERE substr(key, 1, {len(head)}) = ?", (head,)).fetchall():
+        for _key, raw in _state.select(self._connection(), prefix=head):
             try:
-                data = json.loads(row[0] or "{}")
+                data = json.loads(raw or "{}")
             except ValueError:
                 continue
             if isinstance(data, dict) and data.get("mid"):
@@ -154,9 +152,9 @@ class _MsgsPart:
             return []
         keys = [str(k) for k in (rec.get("keys") or [])]
         with self._tx() as c:
-            c.execute("DELETE FROM server_state WHERE key = ?", (self._msg_key(chat, mid),))
+            _state.delete(c, self._msg_key(chat, mid))
             if drop_snaps and keys:
-                c.executemany("DELETE FROM server_state WHERE key = ?", [(p.PREFIX + k,) for k in keys])
+                _state.delete_many(c, [p.PREFIX + k for k in keys])
             self._tx_note(self._TX_COUNTERS)
         if not drop_snaps:
             for k in keys:
@@ -218,8 +216,7 @@ class _MsgsPart:
                 gone.append(rec)
         if gone:
             with self._tx() as c:
-                c.executemany("DELETE FROM server_state WHERE key = ?",
-                              [(self._msg_key(rec["chat"], rec["mid"]),) for rec in gone])
+                _state.delete_many(c, [self._msg_key(rec["chat"], rec["mid"]) for rec in gone])
                 self._tx_note(self._TX_COUNTERS)
         return len(gone)
 
@@ -229,7 +226,6 @@ class _MsgsPart:
         gone = [rec for rec in self.list_msg_all() if kb_has_action(rec.get("kb"))]
         if gone:
             with self._tx() as c:
-                c.executemany("DELETE FROM server_state WHERE key = ?",
-                              [(self._msg_key(rec["chat"], rec["mid"]),) for rec in gone])
+                _state.delete_many(c, [self._msg_key(rec["chat"], rec["mid"]) for rec in gone])
                 self._tx_note(self._TX_COUNTERS)
         return len(gone)

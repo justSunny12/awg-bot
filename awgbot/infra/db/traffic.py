@@ -4,6 +4,7 @@ traffic_samples как база для дельт опросчика.
 
 from __future__ import annotations
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
 
@@ -41,8 +42,7 @@ class TrafficMixin:
             from awgbot.util import timeutil
             ym = month or timeutil.now().strftime("%Y-%m")
             self._jrn_op(cur, "month", {"month": ym})
-            cur.execute("INSERT INTO server_state (key, value) VALUES ('last_monthly_reset', ?) "
-                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (ym,))
+            _state.put(cur, "last_monthly_reset", ym)
             cur.execute(
                 "UPDATE device_traffic SET traffic_rx_month = 0, traffic_tx_month = 0, "
                 "rf_rx_month = 0, rf_tx_month = 0"

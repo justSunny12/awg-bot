@@ -16,6 +16,7 @@ import json
 import os
 import sqlite3
 
+from awgbot.agent.kernel import state as _state
 from awgbot.common import config
 from awgbot.domain.services.gateway_link import slotkeys
 from awgbot.proto import owners
@@ -58,16 +59,14 @@ def _common(cur, con, table: str, skip=()) -> list[str]:
 
 
 def _state_get(con, key: str, schema: str = "main"):
-    row = con.execute(f"SELECT value FROM {schema}.server_state WHERE key = ?", (key,)).fetchone()
-    return None if row is None else row[0]
+    return _state.get(con, key, schema=schema)
 
 
 def _state_put(con, key: str, value) -> None:
     if value is None:
-        con.execute("DELETE FROM server_state WHERE key = ?", (key,))
+        _state.delete(con, key)
     else:
-        con.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+        _state.put(con, key, value)
 
 
 def snapshot(src: str, dst: str) -> None:
@@ -262,8 +261,7 @@ def _transplant(con, cur, slot: int, admin: int, lost: list[dict], dead: set[str
                 [id_map[int(g['device_id'])] if c == "device_id" else g[c] for c in gc])
     for name in slotkeys.names(merge=slotkeys.CURRENT):
         key = slotkeys.key(name, slot)
-        row = cur.execute("SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
-        _state_put(con, key, row[0] if row is not None else None)
+        _state_put(con, key, _state.get(cur, key))
     return moved
 
 
@@ -299,15 +297,13 @@ def merge_other(result: str, copy_db: str, cur_db: str | None, p, out: dict | No
                 for n in live:
                     out["moved"].update(_transplant(con, cur, n, admin, lost, out["dead"]))
             for key in STATE_ALWAYS_CURRENT:
-                row = cur.execute("SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
-                _state_put(con, key, row[0] if row is not None else None)
-            if cur.execute("SELECT value FROM server_state WHERE key = 'backup_passphrase' AND value != ''").fetchone():
+                _state_put(con, key, _state.get(cur, key))
+            if _state.get(cur, "backup_passphrase"):
                 for key in PHRASE_KEYS:                   # фраза задана сейчас — она и остаётся
-                    row = cur.execute("SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
-                    _state_put(con, key, row[0] if row is not None else None)
+                    _state_put(con, key, _state.get(cur, key))
             for x in STATE_ALWAYS_CURRENT_PREFIX:
-                con.execute("DELETE FROM server_state WHERE key GLOB ?", (f"{x}*",))
-                for k, v in cur.execute("SELECT key, value FROM server_state WHERE key GLOB ?", (f"{x}*",)):
+                _state.delete_prefix(con, x)
+                for k, v in _state.select(cur, prefix=x):
                     _state_put(con, k, v)
             con.commit()
             con.execute("ATTACH DATABASE ? AS cur", (cur_db,))

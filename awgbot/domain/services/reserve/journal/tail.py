@@ -40,6 +40,7 @@ from __future__ import annotations
 import json
 import time
 
+from awgbot.agent.kernel import state as _state
 from awgbot.common import config
 from awgbot.util import pairproto, timeutil, livestep
 from awgbot.util.rsvjrn import schema_too_old
@@ -344,8 +345,7 @@ class ReserveTailMixin:
                 "range": [before + 1, last_i] if last_i > before else []}
         if guest:
             done["disputed"] = rpt.disputed[:DISPUTED_MAX]     # основе — полным списком под K
-        conn.execute("INSERT INTO server_state (key, value) VALUES ('rsv_tail_done', ?) "
-                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(done, ensure_ascii=False),))
+        _state.put(conn, "rsv_tail_done", json.dumps(done, ensure_ascii=False))
 
     def _tail_reply(self, done: dict) -> list[tuple]:
         from awgbot.util.rsvjrn import event

@@ -19,6 +19,8 @@ import json
 import sqlite3
 from dataclasses import dataclass, field
 
+from awgbot.agent.kernel import state as _state
+
 from . import admit as _admit, qname as _q
 from .classes import NOT_TAIL, SECRET_COLUMNS
 
@@ -71,32 +73,38 @@ def _drop_null_secrets(table: str, vals: dict) -> dict:
     return {c: v for c, v in vals.items() if not (c in sec and v is None)}
 
 
+def _table(ev: Event) -> str:
+    """Таблица базы события: у события состояния имя на проводе — не имя таблицы (шов)."""
+    return _state.event_table(ev.t, ev.k)
+
+
 def _row(conn, ev: Event, cols: list[str]) -> None:
     have = set(cols)
+    table = _q(_table(ev))
     k = {c: v for c, v in ev.k.items() if c in have}
     if ev.op == "I":
         vals = {**{c: v for c, v in (ev.c or {}).items() if c in have}, **k}
         where, args = _where(k)
-        if k and conn.execute(f"SELECT 1 FROM main.{_q(ev.t)}{where}", args).fetchone():
+        if k and conn.execute(f"SELECT 1 FROM main.{table}{where}", args).fetchone():
             vals = _drop_null_secrets(ev.t, vals)
             if vals:                                       # строка уже есть (снимок её нёс) — значения события
                 sets = ", ".join(f"{_q(c)} = ?" for c in vals)
-                conn.execute(f"UPDATE main.{_q(ev.t)} SET {sets}{where}", list(vals.values()) + args)
+                conn.execute(f"UPDATE main.{table} SET {sets}{where}", list(vals.values()) + args)
             return
         names = ", ".join(_q(c) for c in vals)
         marks = ", ".join("?" for _ in vals)
-        conn.execute(f"INSERT INTO main.{_q(ev.t)} ({names}) VALUES ({marks})", list(vals.values()))
+        conn.execute(f"INSERT INTO main.{table} ({names}) VALUES ({marks})", list(vals.values()))
     elif ev.op == "U":
         vals = _drop_null_secrets(ev.t, {c: v for c, v in (ev.c or {}).items() if c in have})
         if not vals:
             return
         where, args = _where(k)
         sets = ", ".join(f"{_q(c)} = ?" for c in vals)
-        conn.execute(f"UPDATE main.{_q(ev.t)} SET {sets}{where}", list(vals.values()) + args)
+        conn.execute(f"UPDATE main.{table} SET {sets}{where}", list(vals.values()) + args)
     elif ev.op == "D":
         where, args = _where(k)
         if where:
-            conn.execute(f"DELETE FROM main.{_q(ev.t)}{where}", args)
+            conn.execute(f"DELETE FROM main.{table}{where}", args)
 
 
 def _counter_op(conn, ev: Event) -> None:
@@ -105,8 +113,7 @@ def _counter_op(conn, ev: Event) -> None:
         conn.execute("UPDATE device_traffic SET traffic_rx_month = 0, traffic_tx_month = 0, "
                      "rf_rx_month = 0, rf_tx_month = 0")
         if ev.k.get("month"):                              # метка дельт счётчиков — по сбросу держателя
-            conn.execute("INSERT INTO server_state (key, value) VALUES ('last_monthly_reset', ?) "
-                         "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(ev.k["month"]),))
+            _state.put(conn, "last_monthly_reset", str(ev.k["month"]))
     elif ev.op == "period":
         conn.execute("UPDATE device_traffic SET traffic_rx_period = 0, traffic_tx_period = 0 "
                      "WHERE device_id IN (SELECT id FROM devices WHERE client_id = ?)", (int(ev.k["client_id"]),))
@@ -153,14 +160,14 @@ def apply(conn: sqlite3.Connection, events: list[Event], *, sender: "_admit.Send
                 ev = got
             if ev.op in COUNTER_OPS:
                 _counter_op(conn, ev)
-            elif ev.t not in tables:
+            elif _table(ev) not in tables:
                 out.lost.append((ev, "таблицы нет"))
             else:
-                if ev.t not in cols_cache:
-                    cols_cache[ev.t] = _columns(conn, ev.t)
+                if _table(ev) not in cols_cache:
+                    cols_cache[_table(ev)] = _columns(conn, _table(ev))
                 try:
                     conn.execute("SAVEPOINT jrn_ev")
-                    _row(conn, ev, cols_cache[ev.t])
+                    _row(conn, ev, cols_cache[_table(ev)])
                     conn.execute("RELEASE jrn_ev")
                 except sqlite3.IntegrityError as e:          # уникальность или связь — не встало, остальное идёт
                     conn.execute("ROLLBACK TO jrn_ev")
@@ -190,9 +197,10 @@ def undo(conn: sqlite3.Connection, events: list[Event]) -> list[tuple[Event, str
     for ev in sorted(events, key=lambda x: x.i, reverse=True):
         if ev.op in COUNTER_OPS or ev.t in NOT_TAIL:
             continue                                     # данные хоста держатель не вернёт — не откатывать
-        if ev.t not in cols_cache:
-            cols_cache[ev.t] = _columns(conn, ev.t)
-        have = set(cols_cache[ev.t])
+        table = _q(_table(ev))
+        if _table(ev) not in cols_cache:
+            cols_cache[_table(ev)] = _columns(conn, _table(ev))
+        have = set(cols_cache[_table(ev)])
         if not have:
             continue
         k = {c: v for c, v in ev.k.items() if c in have}
@@ -204,14 +212,14 @@ def undo(conn: sqlite3.Connection, events: list[Event]) -> list[tuple[Event, str
                         and (ev.c or {}).get(c) != v}
                 if back:
                     sets = ", ".join(f"{_q(c)} = ?" for c in back)
-                    conn.execute(f"UPDATE main.{_q(ev.t)} SET {sets}{where}", list(back.values()) + args)
+                    conn.execute(f"UPDATE main.{table} SET {sets}{where}", list(back.values()) + args)
             elif ev.op == "I" and where:
-                conn.execute(f"DELETE FROM main.{_q(ev.t)}{where}", args)
+                conn.execute(f"DELETE FROM main.{table}{where}", args)
             elif ev.op == "D":
                 vals = {**{c: v for c, v in (ev.o or {}).items() if c in have}, **k}
-                if vals and not (where and conn.execute(f"SELECT 1 FROM main.{_q(ev.t)}{where}", args).fetchone()):
+                if vals and not (where and conn.execute(f"SELECT 1 FROM main.{table}{where}", args).fetchone()):
                     names = ", ".join(_q(c) for c in vals)
-                    conn.execute(f"INSERT INTO main.{_q(ev.t)} ({names}) VALUES ({', '.join('?' for _ in vals)})",
+                    conn.execute(f"INSERT INTO main.{table} ({names}) VALUES ({', '.join('?' for _ in vals)})",
                                  list(vals.values()))
             conn.execute("RELEASE jrn_undo")
         except sqlite3.Error as e:

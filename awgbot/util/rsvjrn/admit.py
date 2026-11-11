@@ -19,7 +19,7 @@ admit.py — часть пакета rsvjrn (см. __init__): что из соб
   колонки        чужие колонки из образа убираются (значения и прежние)
   ключ строки    только колонки первичного ключа; правка и удаление без
                  ключа не принимаются (без него они легли бы на все строки)
-  server_state   только ключи-решения (`STATE_DECISION`) и только значение
+  состояние      только ключи-решения (`STATE_DECISION`) и только значение
   счётчики       `month`, `period`, `tmerge` — как есть: числа и метка месяца
 
 Отвергнутое событие номер не теряет: применитель записывает его без образа
@@ -30,6 +30,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import replace
 from typing import TYPE_CHECKING, Callable
+
+from awgbot.agent.kernel import state as _state
 
 from . import qname as _q
 from .classes import STATE_DECISION, TABLES, captured_columns, history_captured
@@ -70,7 +72,7 @@ def admit(ev: "Event", guest: bool, schema: Schema) -> tuple["Event | None", str
         return None, "образ строки не по форме"
     if ev.t not in TABLES:
         return None, "таблица не из журнала"
-    if ev.t == "server_state":
+    if ev.t == _state.WIRE:
         if set(ev.k) != {"key"} or ev.k["key"] not in STATE_DECISION:
             return None, "ключ состояния не из решений"
         return replace(ev, c=_only(ev.c, {"value"}), o=_only(ev.o, {"value"})), ""

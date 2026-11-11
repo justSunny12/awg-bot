@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util import timeutil
 
 from ...gateway_link.common import log
@@ -177,9 +178,9 @@ class ReserveC9Mixin:
         now_ts = timeutil.now().timestamp()
 
         def mark(conn, rpt) -> None:
-            row = conn.execute("SELECT value FROM server_state WHERE key = 'rsv_c9'").fetchone()
+            raw = _state.get(conn, "rsv_c9")
             try:
-                cur = json.loads(row[0]) if row and row[0] else {}
+                cur = json.loads(raw) if raw else {}
             except ValueError:
                 cur = {}
             if not cur:
@@ -189,8 +190,7 @@ class ReserveC9Mixin:
             cur.update(upto=max(int(cur.get("upto") or 0), evs[-1].i), moved=int(cur.get("moved") or 0) + rpt.moved,
                        total=int(cur.get("total") or 0) + len(rpt.disputed),
                        disputed=(list(cur.get("disputed") or []) + rpt.disputed)[:DISPUTED_MAX])
-            conn.execute("INSERT INTO server_state (key, value) VALUES ('rsv_c9', ?) "
-                         "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(cur, ensure_ascii=False),))
+            _state.put(conn, "rsv_c9", json.dumps(cur, ensure_ascii=False))
         try:
             rpt = self.db.jrn_rebase(evs, before_commit=mark, sender=not getattr(self, "guest", False))   # правки второй стороны
         except Exception as ex:                                # noqa: BLE001

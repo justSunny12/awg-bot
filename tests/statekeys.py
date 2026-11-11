@@ -1,4 +1,4 @@
-"""Разбор кода для сторожа реестра владения: какие ключи `server_state` называет продукт.
+"""Разбор кода для сторожа реестра владения: какие ключи состояния называет продукт.
 
 Ключ виден разбору, когда первый аргумент `get_state` / `get_state_json` /
 `set_state` — литерал, константа (модуля или атрибут миксина), f-строка с
@@ -6,11 +6,15 @@
 местная переменная, которой присвоено одно из перечисленного. Всё остальное
 (ключ пришёл параметром) возвращается как «невидимое место» — их перечень с
 формами держит сам сторож.
+
+Кроме методов базы ключ называют обращения к шву состояния
+(`awgbot/agent/kernel/state.py`) — туда сведён весь SQL по состоянию:
+`sql_keys()` собирает ключи, которые разбор видит в них. Невидимые там ключи
+ловит строгий режим шва на прогоне всего набора.
 """
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
@@ -20,8 +24,9 @@ CALLS = frozenset({"get_state", "get_state_json", "set_state"})
 FSM = frozenset({"state", "fsm"})
 # помощники слотового ключа: (имя, номер слота) → «имя_N» или шаблон с номером внутри
 SLOT_HELPERS = frozenset({"key", "_gwlink_key", "_gw_slot_key"})
-_SQL_KEY = re.compile(r"server_state\b[^;]*?\bkey\s*=\s*'([a-z][a-z0-9_:]*)'"
-                      r"|INTO\s+server_state\s*\(key,\s*value\)\s*VALUES\s*\('([a-z][a-z0-9_:]*)'", re.I | re.S)
+SEAM = "awgbot.agent.kernel"
+# операции шва по одному ключу → место ключа среди аргументов
+SEAM_KEY_ARG = {"get": 1, "has": 1, "put": 1, "add": 1, "change": 1, "delete": 1, "value_sql": 0}
 
 
 class Use(NamedTuple):
@@ -133,12 +138,29 @@ class Scan:
                           tuple(sorted(keys or ())), ast.unparse(arg))
 
     def sql_keys(self) -> set[str]:
-        """Ключи, названные литералом в SQL по `server_state`."""
+        """Ключи, названные в обращениях к шву состояния (прежде — литералом в SQL)."""
         out: set[str] = set()
-        for tree in self.trees.values():
+        for path, tree in self.trees.items():
+            names = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == SEAM
+                     for a in n.names if a.name == "state"}
+            if not names:
+                continue
+            funcs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
             for node in ast.walk(tree):
-                if isinstance(node, ast.Constant) and isinstance(node.value, str) and "server_state" in node.value:
-                    out.update(a or b for a, b in _SQL_KEY.findall(node.value))
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                        and isinstance(node.func.value, ast.Name) and node.func.value.id in names):
+                    continue
+                at = SEAM_KEY_ARG.get(node.func.attr)
+                if at is None or len(node.args) <= at:
+                    continue
+                arg = node.args[at]
+                # атрибут чужого объекта (`p.PREFIX`) разбор знает только по имени: одноимённые константы
+                # других модулей дали бы ключи, которых нет
+                named = [n.attr for n in ast.walk(arg) if isinstance(n, ast.Attribute)]
+                if any(len(self._const(path, name) or ()) != 1 for name in named):
+                    continue
+                inside = [f for f in funcs if f.lineno <= node.lineno <= (f.end_lineno or f.lineno)]
+                out.update(self.resolve(path, arg, max(inside, key=lambda f: f.lineno) if inside else None) or ())
         return out
 
 

@@ -109,6 +109,41 @@ _REPO_CONF = pathlib.Path(_config.CONF_DIR).resolve()
 # Path.stat/os.readlink, и его monkeypatch к этому моменту ещё не откатан
 _REPO_CONF_NAMES = {os.path.abspath(str(_config.CONF_DIR)), str(_REPO_CONF)}
 
+# ── ключи состояния: у каждого, что трогает продукт, есть владелец ───────────
+# Шов состояния (agent/kernel/state.py) в строгом режиме отказывает на ключе без
+# записи в реестре владения: весь набор — сторож «новый ключ записан у владельца».
+# Допуск ниже — ключи, которые кладут САМИ ТЕСТЫ (произвольное имя, чтобы
+# проверить хранилище, кэш, слияние), продукт их не знает. Перечень задаётся
+# только здесь и только сужается: ключ продукта сюда не идёт — его место в
+# awgbot/proto/owners.toml у того, кто его пишет.
+from awgbot.agent.kernel import state as _kstate    # noqa: E402
+TEST_STATE_KEYS: tuple[str, ...] = (
+    # хранилище и транзакции: произвольный ключ ради самой записи
+    "k", "missing", "probe_json", "probe_missing",              # integration/test_db.py
+    "t_a", "t_b", "t_c", "t_d",                                 # integration/test_db_core_tx.py
+    "x", "o2", "after",                                         # integration/test_tx_immediate.py
+    "probe_k",                                                  # unit/test_state_writes.py
+    "perf_probe",                                               # unit/test_perf_batch.py
+    # реплика пакета: выдуманные ключи, которые ехать не должны
+    "updates_seen", "restore_pending", "reserve_new_feature_4_1", "gw_join",
+    "GW_BOT_TOKEN", "GW_BOT_TOKEN_2",                           # integration/test_rsvpkg_bot.py
+    "gwcfg_mail_hint",                                          # unit/test_gw_cfg_decide.py: ключ, которого у решения нет
+)
+_kstate.set_strict(True, TEST_STATE_KEYS)
+
+
+@pytest.fixture(autouse=True)
+def _state_keys_have_owners():
+    """Отказ шва мог быть проглочен (`except Exception` в такте, в обработчике):
+    тест прошёл бы, а ключ остался без владельца. Шов помнит отказы — после
+    теста их быть не должно."""
+    _kstate.refused.clear()
+    yield
+    left = sorted(set(_kstate.refused))
+    _kstate.refused.clear()
+    assert not left, (f"ключи состояния без владельца: {left} — запиши форму в awgbot/proto/owners.toml "
+                      "у того, кто ключ пишет (ключ самого теста — в TEST_STATE_KEYS)")
+
 
 def pytest_addoption(parser):
     """--update-screens: эталоны экранов (tests/screens/*.txt) перезаписываются

@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import time
 
+from awgbot.agent.kernel import state as _state
 from awgbot.common import config
 from awgbot.util import timeutil
 
@@ -45,14 +46,14 @@ def _strip_foreign_share(con) -> None:
     for key in ("rsv_pkg_in", "rsv_guest_links", "rsv_jrn_in", "rsv_jrn_out", "rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_qlog",
                 "rsv_rfpeer"):
         try:
-            con.execute("DELETE FROM server_state WHERE key = ?", (key,))
+            _state.delete(con, key)
             con.commit()
-        except Exception:                                      # noqa: BLE001 — схема без server_state
+        except Exception:                                      # noqa: BLE001 — схема без таблиц состояния
             return
     try:
-        con.execute(f"DELETE FROM server_state WHERE {listsnap.WHERE}")
+        _state.delete_prefix(con, listsnap.PREFIX)
         con.commit()
-    except Exception:                                          # noqa: BLE001 — схема без server_state
+    except Exception:                                          # noqa: BLE001 — схема без таблиц состояния
         pass
     for table in ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen"):
         try:

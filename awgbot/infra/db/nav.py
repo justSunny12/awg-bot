@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from awgbot.agent.kernel import state as _state
+
 
 class NavMixin:
 
@@ -30,13 +32,11 @@ class NavMixin:
                     "ON CONFLICT(chat_id) DO UPDATE SET nav_message_id = excluded.nav_message_id",
                     (chat_id, message_id))
             key = f"nav_history:{chat_id}"
-            hrow = cur.execute("SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
-            ids = json.loads(hrow["value"]) if hrow and hrow["value"] else []
+            was = _state.get(cur, key)
+            ids = json.loads(was) if was else []
             if message_id not in ids:
                 ids = (ids + [message_id])[-self._NAV_HISTORY_CAP:]
-                cur.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
-                            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                            (key, json.dumps(ids)))
+                _state.put(cur, key, json.dumps(ids))
         return prev
 
     def set_nav_message_id(self, chat_id: int, message_id) -> None:

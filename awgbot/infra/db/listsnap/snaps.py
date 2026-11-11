@@ -1,4 +1,4 @@
-"""snaps.py — часть пакета listsnap: снимки и отметки в server_state.
+"""snaps.py — часть пакета listsnap: снимки и отметки в состоянии.
 
 Запись (`list_snap_keep`): тело v2 с `exp` и `msg` = 0; перед записью — уборка
 своего чата (`_snap_sweep`: протухшие — в отметки, живых не больше PER_CHAT − 1,
@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util import timeutil
 
 from . import expiry
@@ -43,13 +44,13 @@ class _SnapsPart:
         этого чата: отбор строкой в SQL (тело пишет json.dumps — «"chat": N,» в
         нём дословно, кавычки внутри строк экранированы), проверка — после разбора."""
         p = _pkg()
-        sql = f"SELECT key, value FROM server_state WHERE {p.WHERE} AND instr(substr(key, {len(p.PREFIX) + 1}), ':') = 0"
+        where = f"instr(substr(key, {len(p.PREFIX) + 1}), ':') = 0"
         args: tuple = ()
         if chat is not None:
-            sql += " AND instr(value, ?) > 0"
+            where += " AND instr(value, ?) > 0"
             args = (f'"chat": {int(chat)},',)
         out = []
-        for row in self._connection().execute(sql, args).fetchall():
+        for row in _state.select(self._connection(), prefix=p.PREFIX, where=where, args=args):
             key = str(row[0])[len(p.PREFIX):]
             try:
                 data = json.loads(row[1] or "{}")
@@ -108,9 +109,8 @@ class _SnapsPart:
         p = _pkg()
         if tomb or drop:
             with self._tx() as c:
-                c.executemany("UPDATE server_state SET value = ? WHERE key = ?",
-                              [(self._tomb(d, why), p.PREFIX + k) for k, d, why in tomb])
-                c.executemany("DELETE FROM server_state WHERE key = ?", [(p.PREFIX + k,) for k in drop])
+                _state.change_many(c, [(p.PREFIX + k, self._tomb(d, why)) for k, d, why in tomb])
+                _state.delete_many(c, [p.PREFIX + k for k in drop])
                 self._tx_note(self._TX_COUNTERS)
 
     def list_snap_keep(self, chat: int, role: str, title: str, rows: list[str], back: str = "",
@@ -156,8 +156,7 @@ class _SnapsPart:
             keep = max(1, keep - max(1, keep // 10))          # не влезло по объёму — короче на десятую
         self._snap_sweep(snaps, int(chat))
         key = p.new_key()
-        while self._connection().execute("SELECT 1 FROM server_state WHERE key = ?",
-                                         (p.PREFIX + key,)).fetchone() is not None:
+        while _state.has(self._connection(), p.PREFIX + key):
             key = p.new_key()                                 # занят — снимком или отметкой любого чата
         if keep < len(rows):
             # ключ выбран до строк журнала: по нему снимок сопоставим со ссылкой, когда
@@ -169,19 +168,18 @@ class _SnapsPart:
                 log.info("lists: снимок %s — не вошли (строки %d–%d из %d): %s", key, start + 1,
                          start + len(cut), len(rows), cut)
         with self._tx() as c:
-            c.execute("INSERT INTO server_state (key, value) VALUES (?, ?)", (p.PREFIX + key, raw))
+            _state.add(c, p.PREFIX + key, raw)
             self._tx_note(self._TX_COUNTERS)
         return key
 
     def _snap_raw(self, key: str) -> dict | None:
         """Тело снимка или отметки по ключу; нет или нечитаемо — None."""
         p = _pkg()
-        row = self._connection().execute("SELECT value FROM server_state WHERE key = ?",
-                                         (p.PREFIX + str(key),)).fetchone()
-        if row is None:
+        raw = _state.get(self._connection(), p.PREFIX + str(key))
+        if raw is None:
             return None
         try:
-            data = json.loads(row[0] or "{}")
+            data = json.loads(raw or "{}")
         except ValueError:
             return None
         return data if isinstance(data, dict) else None
@@ -196,8 +194,7 @@ class _SnapsPart:
             return None
         data = self._snap_raw(key)
         if data is None:
-            row = self._connection().execute("SELECT 1 FROM server_state WHERE key = ?",
-                                             (p.PREFIX + str(key),)).fetchone()
+            row = _state.has(self._connection(), p.PREFIX + str(key))
             log.info("lists: снимок %s %s (чат %d)", key, "— запись не читается" if row else "не найден", int(chat))
             return None
         if int(data.get("chat") or 0) != int(chat):
@@ -238,8 +235,7 @@ class _SnapsPart:
             return True                                   # уже этого сообщения (запись терялась)
         data["msg"] = int(mid)
         with self._tx() as c:
-            c.execute("UPDATE server_state SET value = ? WHERE key = ?",
-                      (json.dumps(data, ensure_ascii=False), p.PREFIX + str(key)))
+            _state.change(c, p.PREFIX + str(key), json.dumps(data, ensure_ascii=False))
             self._tx_note(self._TX_COUNTERS)
         return True
 
@@ -251,8 +247,7 @@ class _SnapsPart:
             return
         data["msg"] = 0
         with self._tx() as c:
-            c.execute("UPDATE server_state SET value = ? WHERE key = ?",
-                      (json.dumps(data, ensure_ascii=False), p.PREFIX + str(key)))
+            _state.change(c, p.PREFIX + str(key), json.dumps(data, ensure_ascii=False))
             self._tx_note(self._TX_COUNTERS)
 
     def _snap_dead(self, key: str, now=None) -> bool:

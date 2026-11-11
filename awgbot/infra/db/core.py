@@ -1,5 +1,6 @@
 """core.py — прежние имена доступа поверх ядра агента (соединение на поток и
-транзакции — в agent/kernel/db.py), key-value server_state и состояние
+транзакции — в agent/kernel/db.py), состояние «ключ → строка» (сам SQL — у шва
+agent/kernel/state.py) и состояние
 переезда, от которого зависит видимость устройств.
 """
 
@@ -13,6 +14,7 @@ from typing import Iterator, Optional
 
 from awgbot.agent import access_cache as _access_cache
 from awgbot.agent.kernel import db as _kernel
+from awgbot.agent.kernel import state as _state
 from awgbot.common import config
 
 # Состояние переезда профилей. Константы живут ЗДЕСЬ, а domain/migration/ их
@@ -118,7 +120,7 @@ class DatabaseCore:
             yield
 
 
-    # ── server_state: key-value ──────────────────────────────────────────────
+    # ── состояние: ключ → строка ──────────────────────────────────────────────
 
     # Состояние переезда читает каждый list_devices/count_devices (видимость пар):
     # держим в памяти, инвалидация — на каждом коммите (_tx и сырые коммиты
@@ -143,12 +145,10 @@ class DatabaseCore:
         if key in self._HOT_STATE_KEYS and key in self._hot_state:
             return self._hot_state[key]
         gen = self.__dict__.get("_hot_gen", 0)
-        row = self._connection().execute(
-            "SELECT value FROM server_state WHERE key = ?", (key,)
-        ).fetchone()
+        value = _state.get(self._connection(), key)
         if key in self._HOT_STATE_KEYS and gen == self.__dict__.get("_hot_gen", 0):
-            self._hot_state[key] = row["value"] if row else None
-        return row["value"] if row else None
+            self._hot_state[key] = value
+        return value
 
     def get_state_json(self, key: str, default):
         """Ключ state как JSON того же типа, что default (dict или list);
@@ -174,9 +174,8 @@ class DatabaseCore:
         коммитится. Стрики, флаги и метки живости пишутся каждый тик, и до
         этого каждый вызов был транзакцией с fsync — ~10 000 записей в сутки на
         хост впустую, на шлюзе это ресурс SD-карты. Возвращает, была ли запись."""
-        row = self._connection().execute(
-            "SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
-        if row is not None and row["value"] == value:
+        was = _state.get(self._connection(), key)
+        if was is not None and was == value:
             if key in self._HOT_STATE_KEYS:
                 self._hot_state[key] = value
             return False
@@ -184,11 +183,7 @@ class DatabaseCore:
             # состояние — данные пользователей только для ключей белого списка пакета
             # (почта выхода из паузы и подобное); стрики, отметки и ключи резерва — счётчики
             from awgbot.util.rsvpkg.bot import GUEST_STATE
-            cur.execute(
-                """INSERT INTO server_state (key, value) VALUES (?, ?)
-                   ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
-                (key, value),
-            )
+            _state.put(cur, key, value)
             self._tx_note(self._TX_DATA if key in GUEST_STATE else self._TX_COUNTERS)   # отметка — ПОСЛЕ записи
         if key in self._HOT_STATE_KEYS:
             # ПОСЛЕ записи: сброс до неё давал другому потоку положить в кэш

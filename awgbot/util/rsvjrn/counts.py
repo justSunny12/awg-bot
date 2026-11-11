@@ -19,6 +19,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
+from awgbot.agent.kernel import state as _state
+
 
 @dataclass
 class Batch:
@@ -67,8 +69,8 @@ def drop_sent(conn: sqlite3.Connection, upto: int) -> None:
 def current_month(conn: sqlite3.Connection) -> str:
     """Месяц счётчиков получателя — его последний сброс (как метит дельты отправитель)."""
     from awgbot.util import timeutil
-    row = conn.execute("SELECT value FROM main.server_state WHERE key = 'last_monthly_reset'").fetchone()
-    return str(row[0]) if row and row[0] else timeutil.now().strftime("%Y-%m")
+    month = _state.get(conn, "last_monthly_reset", schema="main")
+    return str(month) if month else timeutil.now().strftime("%Y-%m")
 
 
 def apply(conn: sqlite3.Connection, batch: Batch, month: str = "") -> bool | None:

@@ -28,6 +28,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util import timeutil
 from awgbot.util.rsvpkg.bot import GUEST_STATE
 
@@ -117,7 +118,7 @@ def merge(cur_db: str, base_db: str, rep_db: str, *, no_delete: bool = False,
             for table in P.TABLE_APPEND:
                 _append_table(con, table, rpt, id_map)
             if mark is not None:
-                con.execute("INSERT OR REPLACE INTO server_state (key, value) VALUES (?, ?)", (str(mark[0]), str(mark[1])))
+                _state.put(con, str(mark[0]), str(mark[1]))
             # страховка: под foreign_keys = OFF сирота (строка без родителя) прошла бы молча — откат
             orphans = _fk_violations(con) - fk_before
             if orphans:
@@ -329,17 +330,14 @@ def _merge_state(con, rpt: Report) -> None:
     """`server_state`: только ключи белого списка пакета — значение реплики, если
     оно отличается от снимка."""
     for key in GUEST_STATE:
-        b = con.execute("SELECT value FROM base.server_state WHERE key = ?", (key,)).fetchone()
-        r = con.execute("SELECT value FROM rep.server_state WHERE key = ?", (key,)).fetchone()
-        bv, rv = (b[0] if b else None), (r[0] if r else None)
+        bv, rv = _state.get(con, key, schema="base"), _state.get(con, key, schema="rep")
         if rv == bv:
             continue
         if rv is None:
-            con.execute("DELETE FROM server_state WHERE key = ?", (key,))
+            _state.delete(con, key)
         else:
-            con.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
-                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, rv))
-        rpt.updated["server_state"] = rpt.updated.get("server_state", 0) + 1
+            _state.put(con, key, rv)
+        rpt.updated[_state.WIRE] = rpt.updated.get(_state.WIRE, 0) + 1   # строка отчёта — прежним именем
 
 
 def _replace_table(con, table: str, rpt: Report) -> None:

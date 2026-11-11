@@ -49,13 +49,13 @@ def _db_secret() -> dict:
     """Секрет из базы установки (фраза важнее ключа) — как его держит бот:
     копию из чата бот уже расшифровал этой же фразой. Только root: база
     закрыта правами."""
+    from awgbot.agent.kernel import state as _state
     from awgbot.common import config
     import sqlite3
     con = sqlite3.connect(f"file:{config.DB_PATH}?mode=ro", uri=True)
     try:
         def get(key: str) -> str:
-            row = con.execute("SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
-            return str(row[0]) if row is not None and row[0] else ""
+            return str(_state.get(con, key) or "")
         phrase = get("backup_passphrase")
     finally:
         con.close()

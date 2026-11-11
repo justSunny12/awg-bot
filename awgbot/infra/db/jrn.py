@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util.timeutil import now_iso as _now_iso
 
 _COLS = ("epoch", "holder", "role", "changed_at", "why", "capture", "applied", "acked", "fork_i")
@@ -134,9 +135,9 @@ class JrnMixin:
     def _tail_keys_load(c) -> dict:
         """Отложенные закрытые ключи устройств хвоста (`rsv_tail_keys`): открытый → закрытый."""
         import json
-        row = c.execute("SELECT value FROM server_state WHERE key = 'rsv_tail_keys'").fetchone()
+        raw = _state.get(c, "rsv_tail_keys")
         try:
-            keys = json.loads(row[0]) if row and row[0] else {}
+            keys = json.loads(raw) if raw else {}
         except ValueError:
             keys = {}
         return keys if isinstance(keys, dict) else {}
@@ -153,8 +154,7 @@ class JrnMixin:
                     keys[str(row[0])] = str(row[1])
         if not keys:
             return
-        c.execute("INSERT INTO server_state (key, value) VALUES ('rsv_tail_keys', ?) "
-                  "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps({**self._tail_keys_load(c), **keys}),))
+        _state.put(c, "rsv_tail_keys", json.dumps({**self._tail_keys_load(c), **keys}))
 
     def jrn_keys_restore(self) -> int:
         """Устройства из отложенных ключей вернулись событиями держателя без закрытого ключа —
@@ -175,8 +175,7 @@ class JrnMixin:
                         keys.pop(pub)
             finally:
                 c.execute("UPDATE jrn_meta SET applying = 0 WHERE id = 1")
-            c.execute("INSERT INTO server_state (key, value) VALUES ('rsv_tail_keys', ?) "
-                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(keys) if keys else "",))
+            _state.put(c, "rsv_tail_keys", json.dumps(keys) if keys else "")
             self._tx_note(self._TX_COUNTERS)
         return n
 
@@ -405,7 +404,7 @@ class JrnMixin:
         from awgbot.util.rsvjrn import triggers
         month = timeutil.now().strftime("%Y-%m")
         cur.executemany("INSERT INTO jrn_counts (month, device_id, rx, tx, rf_rx, rf_tx, hs) "
-                        "SELECT COALESCE((SELECT value FROM server_state WHERE key = 'last_monthly_reset'), ?), "
+                        f"SELECT COALESCE({_state.value_sql('last_monthly_reset')}, ?), "
                         f"?, ?, ?, ?, ?, ? {triggers.CAPTURE_FROM}", [(month, *r) for r in rows])
 
     # ── хвост старой эпохи ────────────────────────────────────────────────────

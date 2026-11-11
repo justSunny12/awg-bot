@@ -27,6 +27,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 
+from awgbot.agent.kernel import state as _state
+
 from . import REFUSAL_PREFIX, json_ok
 from . import qname as _q
 from .classes import STATE_DECISION, TABLES, captured_columns, denied_columns, history_captured
@@ -70,7 +72,7 @@ def deny_statements(schema: dict[str, list[tuple[str, int]]]) -> list[str]:
         return out                                    # схема старше эпохи — запрещать не по чему
     body = f"SELECT RAISE(ABORT, {_lit(REFUSAL_MSG)}) WHERE {_GUARD};"
     for table, spec in schema.items():
-        if table not in TABLES or table == "server_state":
+        if table not in TABLES or table in _state.table_names():
             continue
         cols = [c for c, _pk in spec]
         deny = denied_columns(table, cols)
@@ -83,13 +85,25 @@ def deny_statements(schema: dict[str, list[tuple[str, int]]]) -> list[str]:
         changed = " OR ".join(f"OLD.{_q(c)} IS NOT NEW.{_q(c)}" for c in deny)
         of = ", ".join(_q(c) for c in deny)
         out.append(_trig(f"jrn_deny_{table}_u", f"AFTER UPDATE OF {of} ON main.{t} WHEN {changed}", body))
-    if "server_state" in schema and STATE_DECISION:
-        keys = ", ".join(_lit(k) for k in STATE_DECISION)
-        out.append(_trig("jrn_deny_state_i", f"AFTER INSERT ON main.server_state WHEN NEW.key IN ({keys})", body))
-        out.append(_trig("jrn_deny_state_u", f"AFTER UPDATE ON main.server_state WHEN (NEW.key IN ({keys}) OR "
-                                             f"OLD.key IN ({keys})) AND (OLD.value IS NOT NEW.value OR "
-                                             f"OLD.key IS NOT NEW.key)", body))
-        out.append(_trig("jrn_deny_state_d", f"AFTER DELETE ON main.server_state WHEN OLD.key IN ({keys})", body))
+    for st, keys in _state_tables(schema):
+        on = f"ON main.{st.name}"
+        out.append(_trig(f"jrn_deny_{st.tag}_i", f"AFTER INSERT {on} WHEN NEW.key IN ({keys})", body))
+        out.append(_trig(f"jrn_deny_{st.tag}_u", f"AFTER UPDATE {on} WHEN (NEW.key IN ({keys}) OR "
+                                                 f"OLD.key IN ({keys})) AND (OLD.value IS NOT NEW.value OR "
+                                                 f"OLD.key IS NOT NEW.key)", body))
+        out.append(_trig(f"jrn_deny_{st.tag}_d", f"AFTER DELETE {on} WHEN OLD.key IN ({keys})", body))
+    return out
+
+
+def _state_tables(schema: dict[str, list[tuple[str, int]]]) -> list[tuple[_state.StateTable, str]]:
+    """Таблицы состояния базы, где лежат ключи-решения: (таблица, её ключи-решения
+    литералами SQL). Перечень таблиц — у шва состояния: триггер стоит на таблице,
+    а событие несёт имя состояния на проводе (`_state.WIRE`) — оно от таблицы не зависит."""
+    out = []
+    for st in _state.tables():
+        keys = st.keys_of(STATE_DECISION)
+        if st.name in schema and keys:
+            out.append((st, ", ".join(_lit(k) for k in keys)))
     return out
 
 
@@ -99,7 +113,7 @@ def capture_statements(schema: dict[str, list[tuple[str, int]]], guest: bool = F
     if "jrn_meta" not in schema or "jrn_events" not in schema:
         return out
     for table, spec in schema.items():
-        if table not in TABLES or table == "server_state":
+        if table not in TABLES or table in _state.table_names():
             continue
         cols = [c for c, _pk in spec]
         keys = [c for c, pk in sorted(spec, key=lambda x: x[1]) if pk]
@@ -120,16 +134,16 @@ def capture_statements(schema: dict[str, list[tuple[str, int]]], guest: bool = F
         of = ", ".join(_q(c) for c in cap)
         out.append(_trig(f"jrn_cap_{table}_u", f"AFTER UPDATE OF {of} ON main.{t} WHEN {changed}",
                          _event(table, "U", keys, "OLD", cap, "NEW", cap, "OLD")))
-    if "server_state" in schema and STATE_DECISION:
-        keys = ", ".join(_lit(k) for k in STATE_DECISION)
-        out.append(_trig("jrn_cap_state_i", f"AFTER INSERT ON main.server_state WHEN NEW.key IN ({keys})",
-                         _event("server_state", "I", ["key"], "NEW", ["value"], "NEW", [], None)))
-        out.append(_trig("jrn_cap_state_u", f"AFTER UPDATE ON main.server_state WHEN (NEW.key IN ({keys}) OR "
-                                            f"OLD.key IN ({keys})) AND (OLD.value IS NOT NEW.value OR "
-                                            f"OLD.key IS NOT NEW.key)",
-                         _event("server_state", "U", ["key"], "NEW", ["value"], "NEW", ["value"], "OLD")))
-        out.append(_trig("jrn_cap_state_d", f"AFTER DELETE ON main.server_state WHEN OLD.key IN ({keys})",
-                         _event("server_state", "D", ["key"], "OLD", [], None, ["value"], "OLD")))
+    for st, keys in _state_tables(schema):
+        on = f"ON main.{st.name}"
+        out.append(_trig(f"jrn_cap_{st.tag}_i", f"AFTER INSERT {on} WHEN NEW.key IN ({keys})",
+                         _event(_state.WIRE, "I", ["key"], "NEW", ["value"], "NEW", [], None)))
+        out.append(_trig(f"jrn_cap_{st.tag}_u", f"AFTER UPDATE {on} WHEN (NEW.key IN ({keys}) OR "
+                                                f"OLD.key IN ({keys})) AND (OLD.value IS NOT NEW.value OR "
+                                                f"OLD.key IS NOT NEW.key)",
+                         _event(_state.WIRE, "U", ["key"], "NEW", ["value"], "NEW", ["value"], "OLD")))
+        out.append(_trig(f"jrn_cap_{st.tag}_d", f"AFTER DELETE {on} WHEN OLD.key IN ({keys})",
+                         _event(_state.WIRE, "D", ["key"], "OLD", [], None, ["value"], "OLD")))
     return out
 
 

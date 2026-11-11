@@ -26,6 +26,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util import jsonfile
 
 from . import apply as _apply, counts, event
@@ -87,8 +88,7 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
         con.execute("UPDATE jrn_meta SET applied = ?, applying = 0 WHERE id = 1", (snap_i,))
         for key, val in (("db_line", line), ("last_monthly_reset", str(marks.get("month") or ""))):
             if val:
-                con.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
-                            "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, val))
+                _state.put(con, key, val)
         con.commit()
         # события основы (до точки расхождения) и свои, гостя (после): приём — по стороне каждого
         done = _apply.apply(con, base_ev + guest_ev, sender=lambda ev: ev.i > fork)

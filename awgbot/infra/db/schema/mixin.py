@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import secrets
 
+from awgbot.agent.kernel import state as _state
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
 from .ddl import SCHEMA
@@ -96,13 +97,9 @@ class SchemaMixin:
         """Линия базы — случайная метка, которую база получает один раз и
         уносит с собой при восстановлении: по ней восстановление отличает
         «тот же сервер или его продолжение» от нового сервера и чужой копии."""
-        cur = self._connection().execute(
-            "SELECT value FROM server_state WHERE key = ?", (self.DB_LINE_KEY,)).fetchone()
-        if cur is None or not cur[0]:
+        if not _state.get(self._connection(), self.DB_LINE_KEY):
             with self._tx() as c:
-                c.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
-                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                          (self.DB_LINE_KEY, secrets.token_hex(8)))
+                _state.put(c, self.DB_LINE_KEY, secrets.token_hex(8))
 
     def _ensure_service_client(self) -> None:
         """Служебный пользователь «Устройства без пользователя» — ровно один, создаётся один раз.

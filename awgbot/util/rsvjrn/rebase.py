@@ -33,8 +33,11 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
+from awgbot.agent.kernel import state as _state
+
 from . import admit as _admit, qname as _q
 from .apply import Event, _columns, _counter_op, _drop_null_secrets
+from .apply import _table as _tb
 from .classes import MASK_COLUMNS, NOT_TAIL, SECRET_COLUMNS
 
 # уникальные значения, за которые спорят строки хвоста и держателя
@@ -57,7 +60,7 @@ QUIET: dict[str, tuple[str, ...]] = {
 # (пустой секрет основы — «не трогать»): здесь только то, что нельзя показывать
 HIDDEN_VALUE_COLS: dict[str, tuple[str, ...]] = {
     "devices": ("private_key", "preshared_key"), "clients": ("invite_code",), "client_pause": ("resume_code",),
-    "device_friend": ("friend_code",), "server_state": ("value",),
+    "device_friend": ("friend_code",), _state.WIRE: ("value",),
 }
 
 
@@ -237,7 +240,7 @@ def _one(conn, ev: Event, id_map: dict, tables: set, rpt: Report) -> bool:
             return False
         _counter_op(conn, Event(i=ev.i, e=ev.e, t=ev.t, op="tmerge", k={"src": src, "dst": dst}))
         return True
-    if ev.t not in tables:
+    if _tb(ev) not in tables:
         rpt.skipped += 1
         return False
     k = _remap(ev.t, dict(ev.k), id_map)
@@ -252,7 +255,7 @@ def _one(conn, ev: Event, id_map: dict, tables: set, rpt: Report) -> bool:
 
 
 def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
-    cols = set(_columns(conn, ev.t))
+    cols = set(_columns(conn, _tb(ev)))
     vals = _drop_null_secrets(ev.t, {c: v for c, v in _remap(ev.t, {**(ev.c or {}), **k}, id_map).items() if c in cols})
     if ev.t in REMAPPED and vals.get("id") is not None and \
             conn.execute(f"SELECT 1 FROM main.{_q(ev.t)} WHERE id = ?", (vals["id"],)).fetchone():
@@ -261,10 +264,10 @@ def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
         _ins(conn, ev.t, vals)
         id_map[ev.t][old] = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
         return True
-    if ev.t not in REMAPPED and k and _row(conn, ev.t, k) is not None:
+    if ev.t not in REMAPPED and k and _row(conn, _tb(ev), k) is not None:
         # строка с этим ключом у держателя уже есть (профиль один, подписка одна) — как правка
         return _update(conn, Event(i=ev.i, e=ev.e, t=ev.t, op="U", k=ev.k, c=ev.c, o={}), k, id_map, rpt)
-    _ins(conn, ev.t, vals)
+    _ins(conn, _tb(ev), vals)
     return True
 
 
@@ -275,7 +278,7 @@ def _ins(conn, table: str, vals: dict) -> None:
 
 
 def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
-    row = _row(conn, ev.t, k)
+    row = _row(conn, _tb(ev), k)
     # секрет основы у бота на резерве пустой: не сравнивать; пустое — «не трогать» (apply)
     c = _drop_null_secrets(ev.t, _remap(ev.t, dict(ev.c or {}), id_map))
     o = _drop_null_secrets(ev.t, _remap(ev.t, dict(ev.o or {}), id_map))
@@ -314,13 +317,13 @@ def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
     if not sets:
         return False
     where, args = _where(k)
-    conn.execute(f"UPDATE main.{_q(ev.t)} SET {', '.join(f'{_q(x)} = ?' for x in sets)} WHERE {where}",
+    conn.execute(f"UPDATE main.{_q(_tb(ev))} SET {', '.join(f'{_q(x)} = ?' for x in sets)} WHERE {where}",
                  list(sets.values()) + args)
     return True
 
 
 def _delete(conn, ev: Event, k: dict, rpt: Report) -> bool:
-    row = _row(conn, ev.t, k)
+    row = _row(conn, _tb(ev), k)
     if row is None:
         return False
     secret = SECRET_COLUMNS.get(ev.t, ())
@@ -333,7 +336,7 @@ def _delete(conn, ev: Event, k: dict, rpt: Report) -> bool:
                              "name": row["name"] if "name" in row.keys() else ""})
         return False
     where, args = _where(k)
-    conn.execute(f"DELETE FROM main.{_q(ev.t)} WHERE {where}", args)
+    conn.execute(f"DELETE FROM main.{_q(_tb(ev))} WHERE {where}", args)
     return True
 
 

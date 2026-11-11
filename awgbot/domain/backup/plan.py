@@ -20,6 +20,7 @@ import os
 import sqlite3
 from dataclasses import asdict, dataclass, field
 
+from awgbot.agent.kernel import state as _kstate
 from awgbot.common import config
 from awgbot.util import timeutil
 
@@ -115,13 +116,13 @@ def _ro(path: str) -> sqlite3.Connection:
         raise sqlite3.OperationalError("нет файла базы")
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
-    con.execute("SELECT 1 FROM server_state LIMIT 1").fetchall()   # не база или чужая схема — DatabaseError
+    _kstate.probe(con)                                             # не база или чужая схема — DatabaseError
     return con
 
 
 def _state(con, key: str) -> str:
-    row = con.execute("SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
-    return str(row[0]) if row is not None and row[0] is not None else ""
+    value = _kstate.get(con, key)
+    return str(value) if value is not None else ""
 
 
 def removed_journal(con) -> list[dict]:

@@ -22,6 +22,7 @@ import os
 import sqlite3
 import tempfile
 
+from awgbot.agent.kernel import state as _state
 from awgbot.proto import owners
 from awgbot.util.dbnames import HISTORY_TABLES, HOST_TRIMMED
 
@@ -182,11 +183,17 @@ def _jrn_marks(con) -> dict:
         except sqlite3.OperationalError:
             return None
         return row[0] if row else None
-    return {"line": str(one("SELECT value FROM server_state WHERE key = 'db_line'") or ""),
+
+    def state(key: str) -> object:
+        try:
+            return _state.get(con, key)
+        except sqlite3.OperationalError:
+            return None
+    return {"line": str(state("db_line") or ""),
             "e": int(one("SELECT epoch FROM jrn_meta WHERE id = 1") or 0),
             "i": int(one("SELECT seq FROM sqlite_sequence WHERE name = 'jrn_events'") or 0),
             "cs": int(one("SELECT seq FROM sqlite_sequence WHERE name = 'jrn_counts'") or 0),
-            "month": str(one("SELECT value FROM server_state WHERE key = 'last_monthly_reset'") or "")}
+            "month": str(state("last_monthly_reset") or "")}
 
 
 def replica_marked(db_path: str) -> tuple[bytes, dict]:
@@ -243,9 +250,8 @@ def _strip(con) -> None:
             con.execute(sql, args)
         except sqlite3.OperationalError:
             pass
-    if "server_state" in have:
-        marks = ",".join("?" * len(GUEST_STATE))
-        con.execute(f"DELETE FROM server_state WHERE key NOT IN ({marks})", GUEST_STATE)
+    if _state.present(have):
+        _state.keep_only(con, GUEST_STATE)
     if "ui_state" in have:
         pass                                             # меню пользователей — едет (§2.4)
 
@@ -267,8 +273,8 @@ def assert_clean(db_bytes: bytes) -> None:
             if "devices" in have and con.execute(
                     "SELECT COUNT(*) FROM devices WHERE private_key IS NOT NULL AND private_key != ''").fetchone()[0]:
                 raise BotPartError("в реплике остались закрытые ключи устройств")
-            if "server_state" in have:
-                for (key,) in con.execute("SELECT key FROM server_state"):
+            if _state.present(have):
+                for key in _state.all_keys(con):
                     if key not in GUEST_STATE or key.startswith(FORBIDDEN_STATE):
                         raise BotPartError(f"в реплике лишний ключ состояния: {key}")
         finally:
