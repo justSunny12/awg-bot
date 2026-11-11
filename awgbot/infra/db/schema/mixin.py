@@ -27,7 +27,8 @@ class SchemaMixin:
         старт службы, до `init_schema` и до любого чтения данных: перед стартом
         обновление берёт снимок данных, по которому шаг откатывают. Провал шага —
         исключение, база остаётся как была."""
-        return _migrate.run(self._kernel)
+        from awgbot.common import config
+        return _migrate.run(self._kernel, admin_id=config.ADMIN_ID, schema=tuple(_statements()))
 
     def init_schema(self) -> None:
         """Создаёт схему пустой базы (сразу последнюю, одной транзакцией),

@@ -1,6 +1,6 @@
-"""s001.py — шаг 1: состояние из общей таблицы — по таблицам владельцев.
+"""state.py — часть шага 1: состояние из общей таблицы — по таблицам владельцев.
 
-Что делает, одной транзакцией с подъёмом номера схемы:
+Что делает:
 - создаёт таблицы состояния владельцев, идентичности и служб ядра — по тем же
   описаниям, что и свежая база (`kernel/tables.py`);
 - раскладывает строки прежней общей таблицы по реестру владения: ключ и
@@ -13,8 +13,6 @@
   резервной копии: события прежней раскладки новой не читаются, пара после
   старта сверится и пришлёт снимок;
 - удаляет прежнюю общую таблицу.
-
-Остальные таблицы шаг не трогает.
 """
 from __future__ import annotations
 
@@ -24,11 +22,11 @@ from typing import Final
 
 from awgbot.proto import owners
 
-from .. import tables
-from ..errors import StepUnownedError
-from ..migrate import Counts, Ctx, Tally
+from ... import tables
+from ...errors import StepUnownedError
+from ...migrate import Counts, Ctx, Tally
 
-TITLE: Final = "состояние по таблицам владельцев"
+TITLE: Final = "состояние по таблицам владельцев"      # имя части — в строках об отказе по ключу без владельца
 FORMER: Final = "server_state"                          # общая таблица состояния прежней раскладки
 JOURNAL: Final = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen")
 PLACED: Final = "разложено"

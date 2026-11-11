@@ -74,6 +74,8 @@ class Ctx:
 
     number: int
     log: logging.Logger
+    admin_id: int = 0                                   # администратор установки по её окружению; 0 — не назван
+    schema: tuple[str, ...] = ()                        # операторы свежей схемы — шагу, который перестраивает таблицы
 
 
 # Шаг работает на соединении открытой транзакции и сам её не закрывает: ни
@@ -97,7 +99,7 @@ class Step:
 from .steps import s001 as _s001  # noqa: E402
 
 STEPS: Final[tuple[Step, ...]] = (
-    Step(1, "5.0.0", _s001.TITLE, _s001.run),
+    Step(1, "5.0.0", _s001.TITLE, _s001.run, fk_off=True, rev=1),
 )
 
 
@@ -250,7 +252,7 @@ def _fk_broken(con: sqlite3.Connection) -> tuple[str, ...]:
     return tuple(f"{t} (строк {n})" for t, n in sorted(seen.items()))
 
 
-def _one(kernel: Kernel, step: Step) -> StepDone:
+def _one(kernel: Kernel, step: Step, admin_id: int = 0, schema: tuple[str, ...] = ()) -> StepDone:
     if step.fk_off:
         _fk_off(kernel, step)
     try:
@@ -262,7 +264,7 @@ def _one(kernel: Kernel, step: Step) -> StepDone:
             if user_version(con) != step.number - 1:
                 raise StepFailedError(step.number, step.title, "номер схемы базы изменился под шагом")
             try:
-                counts = step.run(con, Ctx(number=step.number, log=log))
+                counts = step.run(con, Ctx(number=step.number, log=log, admin_id=admin_id, schema=schema))
             except MigrateError:
                 raise
             except Exception as e:                      # noqa: BLE001 — любая причина шага — отказ перехода с её именем
@@ -285,12 +287,14 @@ def _one(kernel: Kernel, step: Step) -> StepDone:
     return StepDone(number=step.number, title=step.title, counts=dict(counts))
 
 
-def run(kernel: Kernel, *, steps: Sequence[Step] = STEPS) -> Report:
+def run(kernel: Kernel, *, steps: Sequence[Step] = STEPS, admin_id: int = 0,
+        schema: Sequence[str] = ()) -> Report:
     """Довести базу до схемы кода. Каждый шаг — одна транзакция вместе с
     подъёмом номера и сверкой счётчиков до коммита; провал — откат шага и
     исключение `MigrateError` (кодовое слово причины — `why`), пройденные до
     него шаги остаются. Повторный запуск на базе с последним номером ничего
-    не делает."""
+    не делает. `admin_id` — администратор установки по её окружению, `schema` —
+    операторы свежей схемы: их получают шаги через `Ctx`."""
     check_table(steps)
     con = kernel.conn()
     have, last = user_version(con), len(steps)
@@ -308,7 +312,7 @@ def run(kernel: Kernel, *, steps: Sequence[Step] = STEPS) -> Report:
     done = []
     for step in steps[have:]:
         try:
-            done.append(_one(kernel, step))
+            done.append(_one(kernel, step, int(admin_id or 0), tuple(schema)))
         except MigrateError as e:
             log.error("схема: %s", e)
             raise

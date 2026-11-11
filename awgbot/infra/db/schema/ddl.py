@@ -14,22 +14,18 @@ SCHEMA = """
 -- ── Клиент: identity + маска блокировки (горячее ядро) ──────────────────────
 CREATE TABLE IF NOT EXISTS clients (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    tg_id               INTEGER UNIQUE,               -- nullable: до активации инвайта NULL
+    -- Чей профиль: участник (agent/kernel/tables.py). NULL — профиль ждёт активации
+    -- или служебный; аккаунты человека, его имя у поставщика — у привязок участника.
+    participant_id      INTEGER UNIQUE REFERENCES participants(id) ON DELETE SET NULL,
     name                TEXT    NOT NULL,
     device_limit        INTEGER NOT NULL DEFAULT 1,
     block_reason        INTEGER NOT NULL DEFAULT 0,   -- маска ClientBlock; 0 = не заблокирован
-    activation_status   TEXT    NOT NULL DEFAULT 'pending',  -- pending | active
-    invite_code         TEXT,                         -- гасится (NULL) после активации
+    activation_status   TEXT    NOT NULL DEFAULT 'pending',  -- pending | active (код приглашения — у идентичности, хэшем)
     is_service          INTEGER NOT NULL DEFAULT 0,   -- 1 = служебный «Устройства без пользователя»
     created_at          TEXT    NOT NULL,
     -- Тип профиля: owner — со своей подпиской; guest —
     -- гость без подписки, держит переданные ему устройства одного владельца.
     kind                TEXT    NOT NULL DEFAULT 'owner',
-    -- Имя Telegram-аккаунта (first + last name) — для ссылок на человека в
-    -- текстах; обновляет middleware по каждому сообщению, пусто — ещё не писал.
-    tg_name             TEXT    NOT NULL DEFAULT '',
-    tg_name_at          TEXT,                         -- когда имя обновлялось; NULL — никогда
-    tg_username         TEXT    NOT NULL DEFAULT '',  -- публичный @username, если есть: ссылка t.me/ работает у всех
     -- Условная маршрутизация. Здесь только
     -- РАЗРЕШЕНИЕ админа; само «включено» живёт пер-девайсно (devices.routing_on),
     -- а состояние профиля выводится из него. Снятие разрешения гасит эффект, но
@@ -126,18 +122,9 @@ CREATE TABLE IF NOT EXISTS device_traffic (
     FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 );
 
--- ── Приглашение на устройство (1:1, ЛЕНИВАЯ: строки нет ⇔ приглашения нет) ──
--- Только ОЖИДАЮЩИЙ код: после активации устройство получает держателя
--- (devices.holder_client_id), а строка удаляется. friend_tg_id остался от
--- прежней модели «друг = tg_id на устройстве», не используется.
-CREATE TABLE IF NOT EXISTS device_friend (
-    device_id           INTEGER PRIMARY KEY,
-    friend_tg_id        INTEGER,
-    friend_code         TEXT,                            -- инвайт-код
-    friend_status       TEXT,                            -- pending
-    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
-);
-
+-- Приглашение на устройство (ожидающий код передачи) — у идентичности: код `holder`
+-- в таблице кодов, хэшем; после активации устройство получает держателя
+-- (devices.holder_client_id).
 -- ── Личный список доменов условной маршрутизации (1:N, ЛЕНИВАЯ) ─────────────
 -- Строк нет ⇔ список пуст. Базовую часть (национальные зоны) сюда НЕ пишем:
 -- она статична, живёт в conf и добавляется генератором dnsmasq-конфига поверх.
@@ -197,8 +184,7 @@ CREATE TABLE IF NOT EXISTS ui_state (
 
 CREATE INDEX IF NOT EXISTS idx_devices_client   ON devices(client_id);
 CREATE INDEX IF NOT EXISTS idx_devices_holder   ON devices(holder_client_id) WHERE holder_client_id IS NOT NULL;
--- public_key и tg_id уже UNIQUE — у них есть автоиндекс, отдельные дублировали бы его
-CREATE INDEX IF NOT EXISTS idx_clients_invite   ON clients(invite_code);
+-- public_key и participant_id уже UNIQUE — у них есть автоиндекс, отдельные дублировали бы его
 -- пары переезда: twins_by_origin и подзапрос видимости ходят по twin_of;
 -- частичный УНИКАЛЬНЫЙ индекс idx_devices_twin_uniq (один двойник на исходное)
 -- ставит SchemaMixin.ensure_twin_unique: на базе с дублями прежних выпусков
@@ -236,7 +222,6 @@ CREATE TABLE IF NOT EXISTS reserve_peer (
     pair_cidr     TEXT    NOT NULL,                      -- 10.99.98.0/30
     listener      INTEGER NOT NULL DEFAULT 0,            -- 1: канал пары слушаю я (пригласивший)
     bot_username  TEXT    NOT NULL DEFAULT '',           -- @бот резерва: ссылка в мою роль у него
-    peer_admin_id INTEGER NOT NULL DEFAULT 0,            -- ADMIN_ID другой стороны: его роль в моём боте
     created_at    TEXT    NOT NULL
 );
 -- месячный итог трафика через резерв: out — мои пользователи у резерва, in — его у меня
@@ -313,8 +298,6 @@ CREATE TABLE IF NOT EXISTS jrn_seen (
 );
 -- истечение: предфильтр «активные с конечным периодом до границы»
 CREATE INDEX IF NOT EXISTS idx_sub_end          ON client_subscription(status, period_end);
-CREATE INDEX IF NOT EXISTS idx_friend_tg        ON device_friend(friend_tg_id);
-CREATE INDEX IF NOT EXISTS idx_friend_code      ON device_friend(friend_code);
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Исторические таблицы (аудит): закрытые эпизоды бизнес-процессов и удалённые
@@ -371,8 +354,7 @@ CREATE TABLE IF NOT EXISTS device_friend_histories (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id           INTEGER NOT NULL,
     client_id           INTEGER,                      -- владелец на момент архивации (для сшивки)
-    friend_tg_id        INTEGER,
-    friend_code         TEXT,
+    who                 TEXT,                         -- кому передавали: привязка словом (`telegram:<id>`), если была известна
     friend_status       TEXT,
     archived_at         TEXT    NOT NULL,
     close_reason        TEXT
@@ -389,7 +371,7 @@ CREATE TABLE IF NOT EXISTS client_block_histories (
 CREATE TABLE IF NOT EXISTS clients_histories (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id           INTEGER NOT NULL,             -- исходный id (снимок на момент удаления)
-    tg_id               INTEGER,
+    who                 TEXT,                         -- чей был профиль: основная привязка словом (`telegram:<id>`)
     name                TEXT,
     device_limit        INTEGER,
     block_reason        INTEGER,
