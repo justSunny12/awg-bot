@@ -159,3 +159,5 @@ KIND: Final = "kind"                                     # такого вида
 NO_OFFER: Final = "no_offer"                             # отсрочка не положена: истекла, уже брали, не годовая
 NO_PAUSE: Final = "no_pause"                             # приостановку не взять: уже идёт, счёт пуст, срока нет
 NOT_PAUSED: Final = "not_paused"                         # приостановки нет
+# причина отказа `denied{why}`
+ADMIN_PAUSE: Final = "admin_pause"                       # приостановку администратора владелец не снимает
