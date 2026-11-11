@@ -26,8 +26,9 @@ import yaml
 
 from awgbot.common import config
 from awgbot.domain.services.gwchannel import cfg as cfgmod
-from tests.integration._restore_merge_common import _one, make_fresh, make_world
+from tests.integration._restore_merge_common import make_fresh, make_world
 from tests.unit.test_wgconf_allowed import LINK
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -48,7 +49,7 @@ def fresh(tmp_path):
 
 
 def _state(path: str, key: str):
-    return _one(path, "SELECT value FROM server_state WHERE key = ?", key)
+    return statesql.of_file(path).get(key)
 
 
 # ── cross-6: выпуск набора и заявки сопряжения — этого сервера ──────────────

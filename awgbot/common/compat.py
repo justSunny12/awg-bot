@@ -22,8 +22,8 @@ from __future__ import annotations
 
 from awgbot.common import version as _version
 
-COMPAT_FLOOR = "4.0.0"
-UPDATE_FROM = "4.1.0"
+COMPAT_FLOOR = "4.9.0"
+UPDATE_FROM = "4.2.0"
 
 
 def version_key(raw: str) -> tuple | None:

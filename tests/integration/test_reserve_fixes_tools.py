@@ -42,6 +42,7 @@ from tests.integration.test_reserve_tgpool import pool
 from tests.integration.test_rsvopen import TOKEN
 from tests.integration.test_rsvopen import box as opener
 from tests.integration.test_rsvpkg_bot import _open, live
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -102,15 +103,15 @@ LINKS = {"1": {"cidr": "10.99.97.0/30", "pub": "DUMMY-pub", "priv": "DUMMY-priv"
 
 def _state(pkg_in):
     con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE server_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-    con.execute("INSERT INTO server_state VALUES ('rsv_guest_links', ?)", (json.dumps(LINKS),))
+    statesql.create(con)
+    statesql.insert(con, "rsv_guest_links", json.dumps(LINKS))
     if pkg_in is not None:
-        con.execute("INSERT INTO server_state VALUES ('rsv_pkg_in', ?)", (pkg_in,))
+        statesql.insert(con, "rsv_pkg_in", pkg_in)
     return con
 
 
 def _row(con, key: str):
-    return con.execute("SELECT value FROM server_state WHERE key = ?", (key,)).fetchone()
+    return statesql.row(con, key)
 
 
 @pytest.mark.parametrize("pkg_in", [json.dumps({"gen": 4, "m_gen": 2}), json.dumps({"gen": 4}), "", None],
@@ -120,7 +121,7 @@ def test_the_keys_of_the_zone_sides_do_not_go_into_the_backup(pkg_in):
     целиком — что бы ни было с пакетом: после восстановления новая сессия
     переиздаёт их обменом slots; сторона без ключа выглядела бы «доставленной»."""
     con = _state(pkg_in)
-    con.execute("INSERT INTO server_state VALUES ('rsv_out', '{}')")
+    statesql.insert(con, "rsv_out", "{}")
     archive._strip_foreign_share(con)
     assert _row(con, "rsv_guest_links") is None, f"стороны зоны в бэкапе (rsv_pkg_in={pkg_in!r})"
     assert _row(con, "rsv_pkg_in") is None

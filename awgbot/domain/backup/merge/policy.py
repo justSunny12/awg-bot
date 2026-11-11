@@ -22,7 +22,7 @@ policy.py — реестр правил слияния при возврате �
 Таблицы без правил по колонкам: `TABLE_CUR` — целиком основы (слоты, пара,
 базы счётчиков), `TABLE_REP` — целиком реплики, `TABLE_APPEND` — строки
 реплики дописываются (история: в снимок она не ехала, всё в реплике — новое),
-`TABLE_STATE` — `server_state`: только ключи белого списка пакета из реплики.
+`TABLE_STATE` — таблицы состояния: только ключи белого списка пакета из реплики.
 """
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ _OWNERS = owners.load()
 TABLE_CUR: tuple[str, ...] = _OWNERS.tables("replica", "cur", "merge")
 TABLE_REP: tuple[str, ...] = _OWNERS.tables("replica", "rep", "merge")
 TABLE_APPEND: tuple[str, ...] = _OWNERS.tables("replica", "append", "merge")
-TABLE_STATE: tuple[str, ...] = _OWNERS.tables("replica", "keys", "merge")
+TABLE_STATE: tuple[str, ...] = tuple(rec.name for rec in _OWNERS.of_kind("state"))
 
 # уникальные значения, за которые спорят строка резерва и строка, созданная основой после снимка
 UNIQUE: dict[str, tuple[str, ...]] = {"devices": ("address", "public_key"), "clients": ("tg_id", "invite_code")}

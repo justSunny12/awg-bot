@@ -36,6 +36,7 @@ async def run_gateway() -> None:
     marker = os.path.join(os.path.dirname(config.DB_PATH), pkg.FRESH_INSTALL_MARKER)
     fresh = not os.path.exists(config.DB_PATH) or os.path.exists(marker)
     db = pkg.Database(config.DB_PATH)
+    db.migrate_schema()                     # шаги схемы — только здесь, до первого чтения данных
     db.init_schema()
     services = GatewayServices(db)
     services.first_start_note(fresh)        # «установлен» серверу — только в первый час

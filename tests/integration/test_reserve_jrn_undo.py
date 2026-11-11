@@ -27,6 +27,7 @@ import pytest
 from awgbot.util.rsvjrn import apply as japply
 
 from tests.integration import _reserve_common as rc
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -146,7 +147,7 @@ def test_the_private_key_of_an_undone_insert_waits_and_comes_back_with_the_holde
     """Откат удаляет устройство Веры с её ключом; держатель возвращает его событием без
     ключа (у бота на резерве ключей основы нет) — ключ ставится на место."""
     db.jrn_tail_finalize(held["acked"])
-    stash = json.loads(_q(db, "SELECT value FROM server_state WHERE key = 'rsv_tail_keys'")[0][0])
+    stash = json.loads(statesql.get(db._connection(), "rsv_tail_keys"))
     assert stash == {"DUMMY-pub-v": "DUMMY-priv-v"}, stash
     i = db.jrn_meta()["applied"]
     e = db.jrn_meta()["epoch"]
@@ -163,7 +164,7 @@ def test_the_private_key_of_an_undone_insert_waits_and_comes_back_with_the_holde
     assert db.jrn_keys_restore() == 1
     assert _q(db, "SELECT private_key FROM devices WHERE id = ?", (held["dv"],)) == [("DUMMY-priv-v",)], \
         "ключ вернувшегося устройства не восстановлен"
-    assert _q(db, "SELECT value FROM server_state WHERE key = 'rsv_tail_keys'") == [("",)], "ключ остался в запасе"
+    assert statesql.get(db._connection(), "rsv_tail_keys") == "", "ключ остался в запасе"
     assert db.jrn_keys_restore() == 0
 
 
@@ -174,7 +175,7 @@ def test_an_undone_removal_brings_the_device_back_and_only_inserts_stash_keys(db
     устройство уйдёт и здесь; спорное удаление Т-Ж4 просит выдать конфигурацию заново."""
     db.jrn_tail_finalize(held["acked"])
     assert _q(db, "SELECT name, address FROM devices WHERE id = ?", (held["db"],)) == [("Ноутбук", "10.8.1.3")]
-    stash = json.loads(_q(db, "SELECT value FROM server_state WHERE key = 'rsv_tail_keys'")[0][0])
+    stash = json.loads(statesql.get(db._connection(), "rsv_tail_keys"))
     assert "DUMMY-pub-b" not in stash, f"ключ удалённого устройства отложен как ключ вставки: {stash}"
 
 

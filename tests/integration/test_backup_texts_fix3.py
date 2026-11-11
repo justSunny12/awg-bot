@@ -15,6 +15,7 @@ import pytest
 from awgbot.bot import texts
 from awgbot.bot.roles import MAIN
 from awgbot.common import config
+from awgbot.common.compat import COMPAT_FLOOR
 from awgbot.domain.notices import backup as nb
 from tests.conftest import FakeBot, FakeMessage, FakeState
 
@@ -49,7 +50,7 @@ def test_the_plan_and_refusals_are_word_for_word():
     u = Plan.from_dict({**p.to_dict(), "line": "unreadable"})
     assert "⚠️ Текущая база не читается — сопоставлять не с чем: всё возьму из резервной копии" in nb.restore_plan(u)
     assert "из резервной копии." not in nb.restore_plan(u), "точка в конце строки без слотов"
-    assert meta.check({"schema": 1, "role": "main"}) == "резервная копия снята версией до 4.0.0 — восстановиться из неё не получится"
+    assert meta.check({"schema": 1, "role": "main"}) == f"резервная копия снята версией до {COMPAT_FLOOR} — восстановиться из неё не получится"
     assert texts.restore_failed("x") == "⚠️ Восстановление из резервной копии не удалось: x"
     assert nb.backup_refused_notice("r").startswith("⚠️ Резервная копия сервера AWG не отправлена: r — попробуй вручную в ")
 

@@ -21,13 +21,13 @@ import pytest
 
 from awgbot.common import config
 from awgbot.infra.db.core import MIGRATION_RUNNING, MIGRATION_STATE_KEY
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
 
 def _put(cur, key: str, value: str) -> None:
-    cur.execute("INSERT INTO server_state (key, value) VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+    statesql.put(cur, key, value)
 
 
 # ── close() посреди транзакции ───────────────────────────────────────────────
@@ -85,7 +85,7 @@ def test_raw_write_in_a_transaction_refreshes_migration_visibility(db, mig_cfg):
         _put(c, MIGRATION_STATE_KEY, MIGRATION_RUNNING)
     assert db.migration_visibility_running() is True
     with db._tx() as c:
-        c.execute("DELETE FROM server_state WHERE key = ?", (MIGRATION_STATE_KEY,))
+        statesql.delete(c, MIGRATION_STATE_KEY)
     assert db.migration_visibility_running() is False
 
 

@@ -21,6 +21,7 @@ from awgbot.common import config
 from awgbot.infra.db import listsnap
 from awgbot.util import timeutil
 from tests.screens import harness
+from tests import statesql
 
 CHAT, OTHER = 5550001, 5550002
 T0 = _dt.datetime(2026, 10, 27, 14, 5, 0, tzinfo=config.TZ)
@@ -164,8 +165,7 @@ class Rig:
         return f'<a href="https://t.me/{harness.BOT_USERNAME}?start=list-snap-{key}{"-n" if new else ""}">{label}</a>'
 
     def raw(self, key: str) -> dict | None:
-        row = self.db._connection().execute("SELECT value FROM server_state WHERE key = ?",
-                                            (listsnap.PREFIX + key,)).fetchone()
+        row = statesql.row(self.db._connection(), listsnap.PREFIX + key)
         return None if row is None else json.loads(row[0])
 
     def rec(self, mid: int, chat: int = CHAT) -> dict | None:

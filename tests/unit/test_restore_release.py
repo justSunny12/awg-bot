@@ -49,6 +49,9 @@ def github(monkeypatch):
     monkeypatch.setattr(updates, "list_releases", releases)
     monkeypatch.setattr(updates, "download_asset", download)
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "4.0.2")
+    # версии сценариев названы от линии 4.0.0: выбор выпуска под копию от значения линии не зависит
+    from awgbot.common import compat
+    monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     return state
 
 
@@ -426,7 +429,9 @@ def test_a_preliminary_release_is_not_a_button_target(services, monkeypatch):
     assert services.fleet_pick((4, 0, 2), rels, None).tag == "v4.1.0"
 
 
-def test_the_preliminary_flag_survives_the_saved_list(services):
+def test_the_preliminary_flag_survives_the_saved_list(services, monkeypatch):
+    from awgbot.common import compat
+    monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")       # выпуск сценария — в линии 4.0.0
     meta = {"awg_gen": 1, "roles": {"main": {"requires": "4.0.0"}}}
     rel = updates.Release(tag="v4.1.0", version=(4, 1, 0), body="", asset_url="DUMMY", sha256=HEX, meta=meta,
                           prerelease=True)

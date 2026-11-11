@@ -42,21 +42,35 @@ JRN_DRAIN_S = 20                  # возврат: подтверждения �
 JRN_AFTER_S = 600                 # после released — досылать неподтверждённое, пока основа не возьмёт всё
 
 
+def _open_replica():
+    """База гостя — реплика основы. Шагов схемы гость не исполняет: реплику
+    собрал второй сервер, и её схема — его выпуска; старше кода — отказ старта
+    со словами причины (нужен тот же выпуск на обоих серверах)."""
+    from awgbot.agent.kernel import state as kstate
+    from awgbot.agent.kernel.errors import SchemaBehindError
+    db = pkg.Database(config.DB_PATH)
+    try:
+        db.init_schema()
+    except SchemaBehindError as e:
+        log.critical("гость: %s (%s)", kstate.PEER_FORMER, e)
+        db.close()
+        raise
+    return db
+
+
 async def run_guest() -> None:
     from awgbot.infra import rsvzone
     from awgbot.runtime import webhook
     from awgbot.runtime.pairlink.guestctl import GuestCtlClient
     from awgbot.runtime.scheduler import setup_guest_scheduler
-    db = pkg.Database(config.DB_PATH)
-    db.init_schema()
+    db = _open_replica()
     services = pkg.Services(db)
     # Тяжёлое на старте — в потоке, как всё тяжёлое в корутинах runtime: слияние
     # снимка и записи базы зоны не держат цикл событий
     if await asyncio.to_thread(services.guest_adopt_snapshot):
         # база подменена под открытым соединением — открыть заново
         db.close()
-        db = pkg.Database(config.DB_PATH)
-        db.init_schema()
+        db = _open_replica()
         services = pkg.Services(db)
     missing = services.guest_install_refusals()
     if missing:

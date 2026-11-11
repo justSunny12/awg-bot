@@ -1,6 +1,10 @@
 """ddl.py — часть пакета schema (см. __init__): DDL базы (SCHEMA) — таблицы,
-индексы и исторические таблицы одной строкой, порядок выражений дословный."""
+индексы и исторические таблицы одной строкой, порядок выражений дословный.
+Таблиц состояния, идентичности и служб ядра здесь нет: их описания — у ядра
+агента (agent/kernel/tables.py), одни для свежей базы и для шага перехода."""
 from __future__ import annotations
+
+import sqlite3
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Схема
@@ -183,11 +187,6 @@ CREATE TABLE IF NOT EXISTS server_traffic_monthly (
     rf_rx               INTEGER NOT NULL DEFAULT 0,
     rf_tx               INTEGER NOT NULL DEFAULT 0,
     archived_at         TEXT    NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS server_state (
-    key                 TEXT PRIMARY KEY,
-    value               TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS ui_state (
@@ -457,3 +456,19 @@ CREATE INDEX IF NOT EXISTS idx_tm_at        ON traffic_monthly(archived_at);
 CREATE INDEX IF NOT EXISTS idx_tm_dev_month ON traffic_monthly(device_id, month);
 CREATE INDEX IF NOT EXISTS idx_tm_cli       ON traffic_monthly(client_id);
 """
+
+
+def statements(script: str = SCHEMA) -> tuple[str, ...]:
+    """Операторы скрипта по одному — чтобы исполнить их внутри открытой
+    транзакции (`executescript` коммитит перед собой). Границу оператора
+    определяет сам SQLite: «;» в комментарии оператора не делит."""
+    out: list[str] = []
+    buf = ""
+    for line in script.splitlines(keepends=True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            out.append(buf.strip())
+            buf = ""
+    if buf.strip():
+        raise ValueError("скрипт схемы обрывается посреди оператора")
+    return tuple(out)

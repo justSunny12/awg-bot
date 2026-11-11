@@ -54,9 +54,10 @@ def start(db, copy_path: str) -> None:
 def _compared(conn, guest: bool) -> dict[str, tuple[list[str], list[str]]]:
     """Таблица → (ключ, сравниваемые колонки) по реестру и живой схеме."""
     from awgbot.util.rsvjrn import classes, triggers
+    from tests import statesql
     out: dict[str, tuple[list[str], list[str]]] = {}
     for table, spec in triggers.schema_of(conn).items():
-        if table not in classes.TABLES or table == "server_state":
+        if table not in classes.TABLES or table in statesql.names():
             continue
         cols = [c for c, _ in spec]
         keys = [c for c, pk in sorted(spec, key=lambda x: x[1]) if pk]
@@ -78,9 +79,8 @@ def _rows(conn, table: str, keys: list[str], cols: list[str]) -> list[tuple]:
 
 def _state(conn) -> list[tuple]:
     from awgbot.util.rsvjrn import classes
-    marks = ", ".join("?" for _ in classes.STATE_DECISION)
-    return [tuple(r) for r in conn.execute(
-        f"SELECT key, value FROM main.server_state WHERE key IN ({marks}) ORDER BY key", classes.STATE_DECISION)]
+    from tests import statesql
+    return sorted((k, v) for k, v in statesql.items(conn, "main").items() if k in classes.STATE_DECISION)
 
 
 def check(live_path: str, copy_path: str, guest: bool) -> list[str]:
@@ -109,5 +109,5 @@ def diff(live, copy, guest: bool = False) -> list[str]:
                             f"только у держателя {only_live}, только у следующего {only_copy} ({cols})")
     a, b = _state(live), _state(copy)
     if a != b:
-        problems.append(f"server_state: у держателя {a}, у следующего {b}")
+        problems.append(f"состояние: у держателя {a}, у следующего {b}")
     return problems

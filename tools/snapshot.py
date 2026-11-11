@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         from awgbot.infra.db import Database
         db = Database(config.DB_PATH)
-        db.init_schema()              # база прежней версии до первого старта сервиса — довести
+        db.init_schema()              # база прежней схемы — отказ: шаги схемы исполняет только старт службы
         snap = _Snapshot(db)
         kw = snap.backup_enc_kwargs()
         if kw is None:

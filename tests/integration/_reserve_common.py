@@ -16,6 +16,7 @@ import os
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.common.compat import COMPAT_FLOOR
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.domain.services.types import ServiceError
@@ -136,7 +137,7 @@ class Acceptor:
     def hello(self, *, addr: str = ADDR_B, gw: bool = True, **over) -> dict:
         body = {"pair": self.pair_id, "eph": b64u(self.pub), "name": "Beta", "version": "4.2.0",
                 "caps": list(compat.CAPS), "gen": 0, "ports": [45871], "seen": "", "bot": "beta_vpn_bot",
-                "gw": gw, "nonce": "", "_peer_addr": addr}
+                "gw": gw, "nonce": "", "_peer_addr": addr, "floor": COMPAT_FLOOR}
         body.update(over)
         return body
 
@@ -176,7 +177,7 @@ class Inviter:
         self.code = joinsas.code(self.pair_id, None, a_eph, self.pub, k, tag=joinsas.PAIR_SAS_TAG)
         self.kp = joinsas.pair_key(self.pair_id, k, tag=joinsas.PAIR_KEY_TAG)
         body = {"eph": b64u(self.pub), "name": "Beta", "version": "4.2.0", "caps": list(compat.CAPS), "gen": 0,
-                "ports": [45871], "bot": "beta_vpn_bot", "gw": True}
+                "ports": [45871], "bot": "beta_vpn_bot", "gw": True, "floor": COMPAT_FLOOR}
         body.update(over)
         return body
 

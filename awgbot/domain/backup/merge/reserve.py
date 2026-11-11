@@ -92,7 +92,7 @@ def merge(cur_db: str, base_db: str, rep_db: str, *, no_delete: bool = False,
     """Слить реплику в живую базу основы на месте. Бот основы — остановлен.
     `no_delete` — база не настоящий снимок (его нет: основа восстановлена из
     копии), удалённое на резерве не выводится, строки только добавляются и
-    обновляются. `mark` — (ключ, значение) `server_state`, которые ложатся той же
+    обновляются. `mark` — (ключ, значение) состояния, которые ложатся той же
     транзакцией, что и слияние: отметка «эпизод слит» не может отстать от COMMIT
     (крах между ними сливал бы реплику дважды — счётчики и архивы удваивались)."""
     rpt = Report()
@@ -138,7 +138,10 @@ def _fk_violations(con) -> set[tuple[str, int]]:
 
 
 def _check_schema(con) -> None:
-    """У таблиц данных пользователей в живой базе нет колонок без правила."""
+    """У таблиц данных пользователей в живой базе нет колонок без правила;
+    снимок и реплика — той же раскладки состояния, что живая база."""
+    if not (_state.laid_out(con, schema="base") and _state.laid_out(con, schema="rep")):
+        raise MergeError(_state.PEER_FORMER)
     for table, rules in P.TABLES.items():
         have = set(_cols(con, table))
         missing = have - set(P.columns(table))
@@ -327,7 +330,7 @@ def _archive_prev_month(con, device_id: int, deltas: dict, rpt: Report) -> None:
 
 
 def _merge_state(con, rpt: Report) -> None:
-    """`server_state`: только ключи белого списка пакета — значение реплики, если
+    """Состояние: только ключи белого списка пакета — значение реплики, если
     оно отличается от снимка."""
     for key in GUEST_STATE:
         bv, rv = _state.get(con, key, schema="base"), _state.get(con, key, schema="rep")

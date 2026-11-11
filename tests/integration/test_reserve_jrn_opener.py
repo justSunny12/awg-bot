@@ -34,6 +34,7 @@ from awgbot.util.rsvjrn import event, opener
 from awgbot.util.rsvjrn.segments import Store
 from awgbot.util.rsvpkg import bot as pkgbot
 from tests import jrnequiv
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -199,7 +200,7 @@ def test_snapshot_events_and_counts_give_the_base_of_the_primary(w):
         con.close()
     assert res.events == w.db.jrn_last_i() - marks["i"] and res.gap == 0 and res.lost == 0, res
     assert res.fork == w.db.jrn_last_i() and res.counts == 1, res
-    assert _one(path, "SELECT value FROM server_state WHERE key = 'db_line'") == w.line, "линия гостя — не основы"
+    assert statesql.of_file(path).get("db_line") == w.line, "линия гостя — не основы"
 
 
 def test_counts_already_in_the_snapshot_are_not_added_twice(w):

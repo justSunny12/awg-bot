@@ -16,6 +16,7 @@ import pytest
 
 from awgbot.agent import access_cache
 from awgbot.common import config
+from awgbot.common.compat import COMPAT_FLOOR
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import pairproto
@@ -30,7 +31,7 @@ rsv = rc.rsv
 def _st(**over) -> dict:
     body = {"ready": True, "name": "Beta", "version": "4.0.0", "caps": list(compat.CAPS), "gen": 0, "ports": [45871],
             "self": rc.HOST_B, "out": "home", "in": "idle", "pkg": {"gen": 0, "fp": ""},
-            "admin_id": PEER_ADMIN, "admin_opened": False, "gw": True}
+            "admin_id": PEER_ADMIN, "admin_opened": False, "gw": True, "floor": COMPAT_FLOOR}
     body.update(over)
     return body
 

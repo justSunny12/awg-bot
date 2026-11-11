@@ -17,6 +17,7 @@ import pytest
 
 from awgbot.bot.texts import fleet as ft
 from awgbot.common import config
+from awgbot.common.compat import COMPAT_FLOOR
 from awgbot.infra.db import Database
 from tests.integration import _reserve_common as rc
 from tests.unit import _fleet_common as _fc
@@ -31,11 +32,11 @@ BOTH = ("Пара с сервером «Beta» останется, но резе
 
 @pytest.fixture()
 def paired(services, tmp_path, monkeypatch):
-    """Сервер 4.2.0 в паре; второй сервер назвал выпуск 4.2.0."""
+    """Сервер 4.2.0 в паре; второй сервер назвал выпуск 4.2.0 и ту же линию, что у этого."""
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)          # bot.db временной базы лежит здесь же
     monkeypatch.setattr(config, "INSTALLED_VERSION", "4.2.0")
     rc.pair_row(services)
-    services.rsv_put("rsv_peer_state", {"version": "4.2.0", "name": "Beta", "floor": "4.0.0"})
+    services.rsv_put("rsv_peer_state", {"version": "4.2.0", "name": "Beta", "floor": COMPAT_FLOOR})
     return services
 
 
@@ -54,7 +55,7 @@ def test_the_tool_says_the_same_words_in_one_line(paired, capsys):
 
 def test_the_tool_is_silent_when_the_action_changes_nothing(paired, capsys):
     from tools import rsvafter
-    assert _tool(rsvafter, capsys, "4.2.0.1", "4.0.0") == (0, "", "")
+    assert _tool(rsvafter, capsys, "4.2.0.1", COMPAT_FLOOR) == (0, "", "")
     paired.rsv_put("rsv_peer_state", {"version": "5.0.0", "name": "Beta", "floor": "5.0.0"})
     assert _tool(rsvafter, capsys, "5.0.0", "5.0.0") == (0, "", ""), "догоняю второй сервер — предупреждать не о чем"
 
@@ -130,7 +131,7 @@ def test_the_service_answers_by_the_installed_version_and_the_pair(paired):
     shift = paired.reserve_after_version("v5.0.0", "5.0.0")
     assert (shift["out"], shift["in"], shift["line"], shift["name"]) == (True, True, True, "Beta")
     assert paired.reserve_after_version("v5.0.0", "")["line"] is False, "линия цели неизвестна — только по номеру"
-    assert paired.reserve_after_version("4.2.0", "4.0.0") == {}
+    assert paired.reserve_after_version("4.2.0", COMPAT_FLOOR) == {}
 
 
 def test_the_service_without_a_pair_says_nothing(services, monkeypatch):
@@ -150,7 +151,7 @@ def _dialog(fleet, target_release) -> str:
     return ft.fleet_confirm(fleet.s.fleet_plan(target))
 
 
-def _pair(fleet, name: str = "Beta", version: str = "4.2.0", floor: str = "4.0.0") -> None:
+def _pair(fleet, name: str = "Beta", version: str = "4.2.0", floor: str = COMPAT_FLOOR) -> None:
     rc.pair_row(fleet.s)
     fleet.s.db.reserve_peer_update(name=name)
     fleet.s.rsv_put("rsv_peer_state", {"version": version, "name": name, "floor": floor})

@@ -108,7 +108,7 @@ def _pair(services):
                                  peer_admin_id=PEER_ADMIN)
     services.rsv_put("rsv_peer_state", {**compat.side(name="Beta", version="1.2.3", caps=list(compat.CAPS), gen=1,
                                                       ports=[45871], ready=True, has_gateway=True,
-                                                      floor=compat.LEGACY_FLOOR),
+                                                      floor=compat.COMPAT_FLOOR),      # на той же линии, что этот сервер
                                         "session": True, "at": _iso(NOW)})
     services.rsv_put("rsv_peer_admin", {"admin_id": PEER_ADMIN, "opened": False, "bound_at": _iso(NOW)})
     services.rsv_put("rsv_keys", dict(KEYS))

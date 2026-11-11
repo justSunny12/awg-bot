@@ -267,6 +267,12 @@ def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
     if ev.t not in REMAPPED and k and _row(conn, _tb(ev), k) is not None:
         # строка с этим ключом у держателя уже есть (профиль один, подписка одна) — как правка
         return _update(conn, Event(i=ev.i, e=ev.e, t=ev.t, op="U", k=ev.k, c=ev.c, o={}), k, id_map, rpt)
+    if ev.t == _state.WIRE:
+        # запись состояния — операцией шва (время записи ставит он); без ключа или значения — отказ, как у вставки
+        if not isinstance(vals.get("key"), str):
+            raise sqlite3.IntegrityError("событие состояния без ключа")
+        _state.add(conn, vals["key"], vals.get("value"), schema="main")
+        return True
     _ins(conn, _tb(ev), vals)
     return True
 
@@ -316,6 +322,10 @@ def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
             rpt.disputed.append(_dispute(conn, ev, k, c, col, mine, cur))
     if not sets:
         return False
+    if ev.t == _state.WIRE:
+        if "value" in sets:
+            _state.change(conn, str(k["key"]), sets["value"], schema="main")
+        return True
     where, args = _where(k)
     conn.execute(f"UPDATE main.{_q(_tb(ev))} SET {', '.join(f'{_q(x)} = ?' for x in sets)} WHERE {where}",
                  list(sets.values()) + args)

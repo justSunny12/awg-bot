@@ -26,7 +26,7 @@ from awgbot.agent.kernel import state as _state
 from awgbot.proto import owners
 from awgbot.util.dbnames import HISTORY_TABLES, HOST_TRIMMED
 
-# ключи server_state, которые едут в реплику (остальные — нет): поле replica ключа в реестре
+# ключи состояния, которые едут в реплику (остальные — нет): поле replica ключа в реестре
 # владения — ящик и код выхода из паузы, решение о резолвере, активный слот и ручной выбор,
 # отметка «переподключи VPN», окно переезда профилей
 GUEST_STATE: tuple[str, ...] = owners.load().state_forms(replica="in")
@@ -245,11 +245,16 @@ def _strip(con) -> None:
              for t, cols in HOST_TRIMMED.items()]
     for sql, args in trims + [(s, ()) for s in (
             "DELETE FROM reserve_peer", "DELETE FROM jrn_meta", "DELETE FROM jrn_events", "DELETE FROM jrn_tail",
-            "DELETE FROM jrn_counts", "DELETE FROM jrn_seen")]:
+            "DELETE FROM jrn_counts", "DELETE FROM jrn_seen",
+            # журнал действий и исходы действий — о процессе этого хоста
+            "DELETE FROM action_log", "DELETE FROM kernel_idem")]:
         try:
             con.execute(sql, args)
         except sqlite3.OperationalError:
             pass
+    if _state.former(have):
+        # состояние лежит общей таблицей прежней раскладки: белый список к ней не применить
+        raise BotPartError(_state.OWN_FORMER)
     if _state.present(have):
         _state.keep_only(con, GUEST_STATE)
     if "ui_state" in have:
@@ -267,16 +272,19 @@ def assert_clean(db_bytes: bytes) -> None:
         con = sqlite3.connect(tmp)
         try:
             have = _tables(con)
+            some = [t for t in _state.table_names() if t in have]
+            if _state.former(have) or (some and not _state.present(have)):
+                # состояние прежней раскладки или не все его таблицы: белый список не проверить
+                raise BotPartError(_state.OWN_FORMER)
             for t in HISTORY_TABLES:
                 if t in have and con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]:
                     raise BotPartError(f"в реплике осталась история: {t}")
             if "devices" in have and con.execute(
                     "SELECT COUNT(*) FROM devices WHERE private_key IS NOT NULL AND private_key != ''").fetchone()[0]:
                 raise BotPartError("в реплике остались закрытые ключи устройств")
-            if _state.present(have):
-                for key in _state.all_keys(con):
-                    if key not in GUEST_STATE or key.startswith(FORBIDDEN_STATE):
-                        raise BotPartError(f"в реплике лишний ключ состояния: {key}")
+            for key in (_state.all_keys(con) if some else ()):
+                if key not in GUEST_STATE or key.startswith(FORBIDDEN_STATE):
+                    raise BotPartError(f"в реплике лишний ключ состояния: {key}")
         finally:
             con.close()
     finally:

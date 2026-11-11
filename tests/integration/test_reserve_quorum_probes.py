@@ -31,6 +31,7 @@ from awgbot.util import probenet, wgkeys
 from awgbot.util.rsvpkg import vpn
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_quorum_common as qc
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -456,12 +457,12 @@ def test_the_quorum_keys_never_go_into_a_backup():
     import json
     from awgbot.domain.backup import archive
     con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE server_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    statesql.create(con)
     for k in ("rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_qlog"):
-        con.execute("INSERT INTO server_state VALUES (?, ?)", (k, json.dumps({"priv": "DUMMY"})))
-    con.execute("INSERT INTO server_state VALUES ('rsv_out', '{}')")
+        statesql.insert(con, k, json.dumps({"priv": "DUMMY"}))
+    statesql.insert(con, "rsv_out", "{}")
     archive._strip_foreign_share(con)
-    assert dict(con.execute("SELECT key, value FROM server_state").fetchall()) == {"rsv_out": "{}"}, \
+    assert statesql.items(con) == {"rsv_out": "{}"}, \
         "ключи кворума доехали в копию"
 
 

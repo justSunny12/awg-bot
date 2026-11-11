@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 import secrets
 
+from awgbot.agent.kernel import migrate as _migrate
 from awgbot.agent.kernel import state as _state
+from awgbot.agent.kernel import tables as _tables
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
-from .ddl import SCHEMA
+from .ddl import statements as _statements
 from .selects import LEGACY_SERVICE_CLIENT_NAME, SERVICE_CLIENT_NAME
 
 log = logging.getLogger("awgbot.db")
@@ -20,19 +22,41 @@ class SchemaMixin:
 
     # ── Инициализация ────────────────────────────────────────────────────────
 
+    def migrate_schema(self) -> _migrate.Report:
+        """Довести живую базу до схемы кода односторонними шагами. Зовёт только
+        старт службы, до `init_schema` и до любого чтения данных: перед стартом
+        обновление берёт снимок данных, по которому шаг откатывают. Провал шага —
+        исключение, база остаётся как была."""
+        return _migrate.run(self._kernel)
+
     def init_schema(self) -> None:
-        """Создаёт таблицы (идемпотентно), гарантирует служебного пользователя и
-        линию базы.
+        """Создаёт схему пустой базы (сразу последнюю, одной транзакцией),
+        гарантирует служебного пользователя и линию базы.
 
         Схема нормализована (identity/подписка/квота/grace/pause разведены по
-        таблицам). Боевую БД не пересоздаём. Миграций нет — минимальная
-        поддерживаемая версия 3.3.0 (README-bot §9a), её схема полная, всё,
-        что доводило БД версий старше, снято: хост старше проходит через
-        3.3.0. Копии ниже версии совместимости (core/compat) не применяются
-        вовсе — схему копии сторожит её версия, а не колонки.
+        таблицам). Боевую БД не пересоздаём и шагов схемы здесь не исполняем:
+        база со схемой старше кода — отказ «сначала запусти сервис» (шаги
+        исполняет старт службы — `migrate_schema`), новее кода и созданная не
+        до конца — тоже отказ. На базе своей схемы — только идемпотентное
+        досоздание. Копии ниже версии совместимости (core/compat) не
+        применяются вовсе — схему копии сторожит её версия, а не колонки.
         """
-        with self._tx() as cur:
-            cur.executescript(SCHEMA)
+        conn = self._connection()
+        _migrate.require_current(conn)
+        fresh = _migrate.shape(conn) == "empty"
+        # Свежая база — одной транзакцией вместе с номером схемы и с замком записи с первой
+        # строки: оборванное создание не оставляет половину таблиц, которую следующий старт
+        # принял бы за живую базу прежней схемы. На живой базе операторы ничего не пишут —
+        # замок записи ей не нужен (инструмент терминала не ждёт работающую службу).
+        with (self._tx(immediate=True) if fresh else self._tx()) as cur:
+            for statement in _statements():
+                cur.execute(statement)
+            conn = self._connection()
+            _tables.ensure_state(conn)
+            _tables.ensure_identity(conn)
+            _tables.ensure_services(conn)
+            if fresh:
+                _migrate.set_user_version(conn, len(_migrate.STEPS))
         self.ensure_twin_unique()
         self._ensure_service_client()
         self._ensure_db_line()

@@ -19,7 +19,7 @@ import json
 
 import pytest
 
-from awgbot.common import config
+from awgbot.common import compat, config
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.gateway import upd as gw_upd
 from awgbot.infra import awglock, updates
@@ -75,6 +75,9 @@ def agent(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ROLE", "gateway")
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "gw.db")
     monkeypatch.setattr(config, "INSTALLED_VERSION", "4.0.0")
+    # версии сценариев названы от линии 4.0.0: что агент делает с целью ниже линии, в линии и
+    # за пропущенным выпуском, от значения самой линии не зависит
+    monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     monkeypatch.setattr(awglock, "generation", lambda: 1)
     d = Database(str(tmp_path / "gw.db"))
     d.init_schema()

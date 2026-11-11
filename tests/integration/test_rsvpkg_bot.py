@@ -23,6 +23,7 @@ import pytest
 from awgbot.common import config
 from awgbot.infra.db.schema.selects import HISTORY_TABLES
 from awgbot.util.rsvpkg import bot
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -99,7 +100,7 @@ def test_the_live_base_really_has_what_must_not_travel(live):
     assert con.execute("SELECT COUNT(*) FROM devices WHERE private_key IS NOT NULL AND private_key != ''").fetchone()[0] >= 3
     for t in HISTORY_TABLES:
         assert con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] >= 1, t
-    keys = {r[0] for r in con.execute("SELECT key FROM server_state")}
+    keys = set(statesql.keys(con))
     assert set(SECRET_STATE) <= keys
 
 
@@ -111,7 +112,7 @@ def test_the_replica_has_no_history_no_device_keys_and_only_whitelisted_state(li
         assert con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0, f"история {t} доехала до резерва"
     keys = [r[0] for r in con.execute("SELECT private_key FROM devices")]
     assert keys and all(k is None for k in keys), "закрытые ключи устройств доехали до резерва"
-    state = dict(con.execute("SELECT key, value FROM server_state"))
+    state = statesql.items(con)
     leaked = sorted(set(state) & set(SECRET_STATE))
     assert not leaked, f"в реплике: {leaked}"
     assert set(state) <= set(bot.GUEST_STATE), f"ключи вне белого списка: {sorted(set(state) - set(bot.GUEST_STATE))}"
@@ -131,16 +132,16 @@ def test_what_the_base_bot_needs_travels(live, tmp_path):
 
 
 def test_the_replica_does_not_touch_the_live_base(live):
-    before = sqlite3.connect(_db_path(live)).execute("SELECT COUNT(*) FROM server_state").fetchone()[0]
+    before = len(statesql.of_file(_db_path(live)))
     bot.replica(_db_path(live))
     con = sqlite3.connect(_db_path(live))
-    assert con.execute("SELECT COUNT(*) FROM server_state").fetchone()[0] == before
+    assert statesql.count(con) == before
     assert con.execute("SELECT COUNT(*) FROM devices WHERE private_key IS NOT NULL").fetchone()[0] >= 3
 
 
 @pytest.mark.parametrize("dirt", [
-    "INSERT INTO server_state (key, value) VALUES ('backup_passphrase', 'DUMMY')",
-    "INSERT INTO server_state (key, value) VALUES ('something_new', '1')",
+    ("backup_passphrase", "DUMMY"),
+    ("something_new", "1"),
     "UPDATE devices SET private_key = 'DUMMY'",
     "history",
 ])
@@ -150,6 +151,8 @@ def test_the_guard_refuses_a_dirty_replica(live, tmp_path, dirt):
     con = _open(bot.replica(_db_path(live)), tmp_path)
     if dirt == "history":
         _fill_history(con)
+    elif isinstance(dirt, tuple):
+        statesql.insert(con, *dirt)
     else:
         con.execute(dirt)
     con.commit()

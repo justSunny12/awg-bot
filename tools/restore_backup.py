@@ -54,6 +54,9 @@ def _db_secret() -> dict:
     import sqlite3
     con = sqlite3.connect(f"file:{config.DB_PATH}?mode=ro", uri=True)
     try:
+        if not _state.laid_out(con):
+            raise ValueError(_state.OWN_FORMER)
+
         def get(key: str) -> str:
             return str(_state.get(con, key) or "")
         phrase = get("backup_passphrase")

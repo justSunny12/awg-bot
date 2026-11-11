@@ -28,7 +28,7 @@
 #   (РФ-доступ узлов для s08_rf_transit — rtlab.sh: LAB_RT и LAB_RF_SET идут узлам окружением;
 #    LAB_CONST — сжатые сроки резерва узлам и гостю, LAB_OPEN_RECORD=1 — запись при
 #    аварийном открытии меняет процесс открытия миром DNS стенда; оба — до pl_start, см. pairnode)
-#   pl_rsv <узел> <ключ> [выражение над v]   ключ резерва из базы узла (server_state, только чтение)
+#   pl_rsv <узел> <ключ> [выражение над v]   ключ резерва из базы узла (состояние, только чтение)
 #   pl_quo_trace <узел>           отметки кворума и окна кода узла одной строкой: rsv_view.code, rsv_qlog.tie_cand,
 #                                 rsv_in из базы, кандидат и t из status.json, выборка node.log (ничья, окно кода, линк)
 #   pl_cleanup                    всё снять (trap EXIT сценария); провал — каталог пары и quo-<узел>.txt в lab-fail
@@ -364,10 +364,11 @@ pl_codewin_check() {
 }
 
 pl_rsv() {   # pl_rsv <узел> <ключ резерва> [выражение над v] — из базы узла, только чтение (узел может быть снят)
-    "$PY" -c 'import json,sqlite3,sys
+    PYTHONPATH="$PL_ROOT" "$PY" -c 'import json,sqlite3,sys
 try:
+    from tests import statesql
     c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
-    row = c.execute("SELECT value FROM server_state WHERE key = ?", (sys.argv[2],)).fetchone()
+    row = statesql.row(c, sys.argv[2])
     v = json.loads(row[0]) if row and str(row[0]).startswith("{") else {}
 except Exception as e:
     v = {"нет базы": f"{type(e).__name__}: {e}"}

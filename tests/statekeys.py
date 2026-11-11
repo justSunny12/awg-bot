@@ -171,6 +171,10 @@ def live_forms(path: Path) -> list[str]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        form = line.split()[0]
-        out.append(form.replace("rt_src_badN", "rt_src_bad2").replace("N", "1").replace("<h>", "0a1b2c"))
+        out.append(live_key(line.split()[0]))
     return out
+
+
+def live_key(form: str) -> str:
+    """Форма съёмки живого хоста — настоящим ключом-образцом."""
+    return form.replace("rt_src_badN", "rt_src_bad2").replace("N", "1").replace("<h>", "0a1b2c")

@@ -18,6 +18,7 @@ import time
 
 from awgbot.agent.kernel import state as _state
 from awgbot.common import config
+from awgbot.proto import owners
 from awgbot.util import timeutil
 
 from .crypto import BackupKeyMissing
@@ -55,7 +56,8 @@ def _strip_foreign_share(con) -> None:
         con.commit()
     except Exception:                                          # noqa: BLE001 — схема без таблиц состояния
         pass
-    for table in ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen"):
+    # и таблицы, которых в копии нет по реестру владения (backup = "out")
+    for table in ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", *owners.load().tables("backup", "out")):
         try:
             con.execute(f"DELETE FROM {table}")
             con.commit()

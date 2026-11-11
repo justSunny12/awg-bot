@@ -140,7 +140,7 @@ _DDL = re.compile(r"\b(CREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:UNIQUE\s+)?(?:VIRTUAL\s
 DDL_FILES: dict[str, tuple[frozenset[str], str]] = {
     "awgbot/infra/db/schema/ddl.py": (
         frozenset({"CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"}),
-        "SCHEMA — DDL свежей базы, его исполняет init_schema; он и есть пол"),
+        "SCHEMA — DDL свежей базы, его исполняет init_schema; вместе с таблицами ядра он и есть пол"),
     "awgbot/infra/db/schema/mixin.py": (
         frozenset({"CREATE UNIQUE INDEX", "DROP INDEX"}),
         "ensure_twin_unique: уникальный индекс двойников ставится отдельно (база с дублями) — тоже в полу"),
@@ -149,8 +149,11 @@ DDL_FILES: dict[str, tuple[frozenset[str], str]] = {
         "временные триггеры журнала резерва на соединение: живут в sqlite_temp_master, не в схеме"),
     "awgbot/agent/kernel/tables.py": (
         frozenset({"CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"}),
-        "таблицы идентичности и служб ядра: их ставит шаг перехода (ensure_*), init_schema их пока не "
-        "создаёт — в пол они входят тем же коммитом, что и в шаг"),
+        "таблицы состояния владельцев, идентичности и служб ядра: одни описания для свежей базы "
+        "(init_schema) и для шага перехода (ensure_*)"),
+    "awgbot/agent/kernel/steps/s001.py": (
+        frozenset({"DROP TABLE"}),
+        "шаг схемы 1: прежняя общая таблица состояния удаляется после раскладки по таблицам владельцев"),
 }
 
 

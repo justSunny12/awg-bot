@@ -47,6 +47,7 @@ from awgbot.util.rsvjrn import event
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_jrn_duo import JCAPS, Duo, checked, sends, to_guest
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -636,8 +637,7 @@ def test_tj6_is_silent_without_a_lag(duo):
 # ── Т-Ж4 на 9 спорных: снимок всего списка в базе основы ────────────────────
 
 def _snap_keys(db) -> list[str]:
-    return [r[0][len("list_snap:"):] for r in db._connection().execute(
-        "SELECT key FROM server_state WHERE substr(key, 1, 10) = 'list_snap:'").fetchall()]
+    return [k[len("list_snap:"):] for k in statesql.keys(db._connection(), "list_snap:")]
 
 
 def _tj4_link(text: str) -> str:

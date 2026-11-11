@@ -5,11 +5,14 @@
 `STEPS`. Шаг, вошедший в выпущенную сборку, больше не правится: следующая
 правка схемы — новый шаг, иначе хост на той сборке на следующую не перейдёт.
 
-Где зовётся `run`. Только на старте службы — четыре входа (сервер, шлюз,
-сопряжение шлюза, гостевой экземпляр), до первого обращения к данным и до
-`init_schema`. Инструменты терминала шаги не исполняют: шаг односторонний, а
-снимок данных для отката берёт обновление службы — инструмент, заставший базу
-с прежним номером (`pending` > 0), отказывает словами «сначала запусти сервис».
+Где зовётся `run`. Только на старте службы — входы сервера, шлюза и
+сопряжения шлюза, до первого обращения к данным и до `init_schema`. Четвёртый
+вход службы, гостевой экземпляр, шагов не исполняет: его база — реплика,
+собранная вторым сервером, и схема старше кода значит, что серверы на разных
+выпусках, — отказ. Инструменты терминала шаги тоже не исполняют: шаг
+односторонний, а снимок данных для отката берёт обновление службы —
+инструмент, заставший базу с прежним номером (`require_current`), отказывает
+словами «сначала запусти сервис».
 
 Три вида базы на входе:
 - пустая (таблиц нет) — не переход: схему целиком создаёт `init_schema`, она
@@ -28,8 +31,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Final, Literal, Mapping, Sequence
 
 from .db import Kernel
-from .errors import (MigrateError, SchemaAheadError, SchemaPartialError, StepFailedError, StepTableError,
-                     StepUnbalancedError)
+from .errors import (MigrateError, SchemaAheadError, SchemaBehindError, SchemaPartialError, StepFailedError,
+                     StepTableError, StepUnbalancedError)
 
 log = logging.getLogger("awgbot.kernel")
 
@@ -71,8 +74,13 @@ class Step:
     run: StepFn
 
 
-# Шаги — модулями `steps/sNNN.py`; номера подряд от единицы.
-STEPS: Final[tuple[Step, ...]] = ()
+# Шаги — модулями `steps/sNNN.py`; номера подряд от единицы. Импорт здесь, а не
+# в шапке: модулю шага нужны типы, объявленные выше.
+from .steps import s001 as _s001  # noqa: E402
+
+STEPS: Final[tuple[Step, ...]] = (
+    Step(1, "5.0.0", _s001.TITLE, _s001.run),
+)
 
 
 @dataclass(frozen=True)
@@ -132,6 +140,14 @@ def pending(con: sqlite3.Connection, steps: Sequence[Step] = STEPS) -> int:
     if kind == "partial":
         raise SchemaPartialError(_tables(con))
     return 0 if kind == "empty" else last - have
+
+
+def require_current(con: sqlite3.Connection, steps: Sequence[Step] = STEPS) -> None:
+    """Для входов, которые шаги не исполняют: база на схеме кода — иначе отказ
+    (старше — `SchemaBehindError`, новее и недосозданная — как у `run`)."""
+    behind = pending(con, steps)
+    if behind:
+        raise SchemaBehindError(len(steps) - behind, len(steps))
 
 
 def _tables(con: sqlite3.Connection) -> int:

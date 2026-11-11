@@ -84,6 +84,8 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
     guest_ev, _gap = _events(mine, k, line, fork)              # пустое хранилище — пусто и без разрыва
     con = sqlite3.connect(str(db_path))
     try:
+        if not _state.laid_out(con):
+            raise sqlite3.DatabaseError(_state.PEER_FORMER)
         con.execute("INSERT OR IGNORE INTO jrn_meta (id) VALUES (1)")
         con.execute("UPDATE jrn_meta SET applied = ?, applying = 0 WHERE id = 1", (snap_i,))
         for key, val in (("db_line", line), ("last_monthly_reset", str(marks.get("month") or ""))):

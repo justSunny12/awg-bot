@@ -4,8 +4,7 @@
 Формат проверяется при загрузке целиком: неизвестный вид, лишнее поле, имя
 владельца не по форме — `OwnersError` с местом.
 
-Ключи состояния (`server_state`) записаны видом `state`: будущая таблица
-владельца и формы её ключей. Форма — имя ключа; `N` в ней — номер (цифры),
+Ключи состояния записаны видом `state`: таблица владельца и формы её ключей. Форма — имя ключа; `N` в ней — номер (цифры),
 `*` в конце — любой хвост. Поля `jrn`, `backup`, `replica` — строкой на все
 ключи записи или таблицей «форма = значение» с умолчанием `"*"`; уточнение
 стоит только у точного имени: по нему пишутся условия SQL.
@@ -86,7 +85,7 @@ class Record:
 class StateKey:
     """Форма ключа состояния: чья и что с ней делают журнал, копия и реплика."""
     form: str
-    table: str                                              # будущая таблица владельца; у снятого — ""
+    table: str                                              # таблица владельца; у снятого — ""
     owner: str                                              # у снятого — ""
     jrn: str
     backup: str
@@ -165,7 +164,7 @@ def _record(kind: str, name: str, body: object) -> Record:
         if any(cls not in JRN for cls in (jrn.values() if isinstance(jrn, dict) else (jrn,))):
             raise OwnersError(f"{where}.jrn: класс — один из {', '.join(JRN)}")
     if kind == "state" and _ST_TABLE.fullmatch(name) is None:
-        raise OwnersError(f"{where}: имя — будущая таблица состояния (st_reserve)")
+        raise OwnersError(f"{where}: имя — таблица состояния (st_reserve)")
     return Record(kind, name, owner, reads, clients, grants, data)
 
 

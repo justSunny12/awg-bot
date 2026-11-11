@@ -149,13 +149,10 @@ def test_the_dump_restores_into_sqlite_without_errors(name, restored):
 
 
 @pytest.mark.parametrize("name", SETS)
-def test_the_restored_schema_equals_the_fresh_schema_of_the_current_code(name, restored, db):
-    """Пока миграций нет, текущий код открывает базу 4.2.0 как есть — значит, схема
-    фикстуры обязана совпадать со схемой свежей базы текущего кода."""
-    assert _schema(restored(name)) == _schema(db.path), (
-        f"{name}: схема базы 4.2.0 разошлась со свежей схемой текущего кода. Пока миграций нет, это "
-        "значит, что схему поменяли без шага миграции. Когда шаги миграции появятся, эту проверку "
-        "заменяет другая: миграция приводит фикстуру к полу схемы, а не схема фикстуры равна свежей")
+def test_the_restored_schema_is_the_same_in_every_set(name, restored):
+    """Наборы сняты одним кодом: схема у них одна. К схеме текущего кода базу 4.2.0
+    приводит шаг миграции — это сверяет tests/integration/test_migrate_420.py."""
+    assert _schema(restored(name)) == _schema(restored(SETS[0])), f"{name}: схема отличается от набора {SETS[0]}"
 
 
 # ── манифест сходится с содержимым ───────────────────────────────────────────

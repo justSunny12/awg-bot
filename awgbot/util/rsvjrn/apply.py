@@ -78,7 +78,30 @@ def _table(ev: Event) -> str:
     return _state.event_table(ev.t, ev.k)
 
 
+def _state_row(conn, ev: Event) -> None:
+    """Событие состояния — операциями шва: таблицу ключа и время записи знает он.
+    Исходы те же, что у общего пути: вставка поверх существующей строки — её
+    значение, событие без значения существующую строку не трогает."""
+    key = ev.k.get("key")
+    if not isinstance(key, str):
+        if ev.op == "I":
+            raise sqlite3.IntegrityError("событие состояния без ключа")
+        return
+    has_value = "value" in (ev.c or {})
+    value = (ev.c or {}).get("value")
+    if ev.op == "I":
+        if not has_value and _state.has(conn, key, schema="main"):
+            return
+        _state.put(conn, key, value, schema="main")          # значения нет — отказ NOT NULL, как у общего пути
+    elif ev.op == "U" and has_value:
+        _state.change(conn, key, value, schema="main")
+    elif ev.op == "D":
+        _state.delete(conn, key, schema="main")
+
+
 def _row(conn, ev: Event, cols: list[str]) -> None:
+    if ev.t == _state.WIRE:
+        return _state_row(conn, ev)
     have = set(cols)
     table = _q(_table(ev))
     k = {c: v for c, v in ev.k.items() if c in have}
@@ -123,6 +146,30 @@ def _counter_op(conn, ev: Event) -> None:
                 "rf_rx_month", "rf_tx_month")
         sets = ", ".join(f"{c} = {c} + COALESCE((SELECT {c} FROM device_traffic WHERE device_id = ?), 0)" for c in cols)
         conn.execute(f"UPDATE device_traffic SET {sets} WHERE device_id = ?", [src] * len(cols) + [dst])
+
+
+def _state_undo(conn, ev: Event) -> str:
+    """Откат своего события состояния по прежнему значению — операциями шва;
+    возвращает причину, если не откатилось."""
+    key = ev.k.get("key")
+    if not isinstance(key, str):
+        return ""
+    try:
+        conn.execute("SAVEPOINT jrn_undo")
+        if ev.op == "U":
+            back = (ev.o or {}).get("value")
+            if "value" in (ev.o or {}) and (ev.c or {}).get("value") != back:
+                _state.change(conn, key, back, schema="main")
+        elif ev.op == "I":
+            _state.delete(conn, key, schema="main")
+        elif ev.op == "D" and not _state.has(conn, key, schema="main"):
+            _state.add(conn, key, (ev.o or {}).get("value"), schema="main")
+        conn.execute("RELEASE jrn_undo")
+    except sqlite3.Error as e:
+        conn.execute("ROLLBACK TO jrn_undo")
+        conn.execute("RELEASE jrn_undo")
+        return str(e)
+    return ""
 
 
 COUNTER_OPS = _admit.COUNTER_OPS
@@ -197,6 +244,11 @@ def undo(conn: sqlite3.Connection, events: list[Event]) -> list[tuple[Event, str
     for ev in sorted(events, key=lambda x: x.i, reverse=True):
         if ev.op in COUNTER_OPS or ev.t in NOT_TAIL:
             continue                                     # данные хоста держатель не вернёт — не откатывать
+        if ev.t == _state.WIRE:
+            bad = _state_undo(conn, ev)
+            if bad:
+                lost.append((ev, bad))
+            continue
         table = _q(_table(ev))
         if _table(ev) not in cols_cache:
             cols_cache[_table(ev)] = _columns(conn, _table(ev))

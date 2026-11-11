@@ -26,6 +26,7 @@ from awgbot.util import rsvkeys
 from tests.integration import _reserve_common as rc
 from tests.integration._reserve_vote_common import (ADMIN, PEER_ADMIN, QBOX, RSV_Y, Cand, box, code_window_outside,
                                                     notes)
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -61,8 +62,8 @@ def test_the_code_is_kept_nowhere_on_the_reserve(h4):
     SQLite байтами), ни в каталоге данных резерва."""
     h4.s.reserve_code_in(PEER_ADMIN, CODE)
     raw = CODE.replace("-", "")
-    rows = h4.s.db._connection().execute("SELECT key, value FROM server_state").fetchall()
-    leaked = [r["key"] for r in rows if raw in str(r["value"]) or CODE in str(r["value"])]
+    rows = statesql.items(h4.s.db._connection())
+    leaked = [key for key, value in rows.items() if raw in str(value) or CODE in str(value)]
     assert not leaked, f"аварийный код записан у резерва: {leaked}"
     for p in [Path(h4.s.db.path), *Path(h4.s.db.path).parent.glob(Path(h4.s.db.path).name + "-*"),
               *[f for f in Path(config.DATA_DIR).rglob("*") if f.is_file()]]:

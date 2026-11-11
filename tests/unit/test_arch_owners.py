@@ -2,11 +2,12 @@
 
 Что проверяется:
 - у каждой таблицы схемы есть запись `db` с владельцем, классом журнала и
-  правилами копии и реплики; записи без таблицы нет;
+  правилами копии и реплики (у таблицы состояния — запись `state`: класс, копия
+  и реплика у неё по ключам); записи без таблицы нет;
 - перечни, которые раньше были литералами (классы журнала, ключи-решения, ключи
   реплики и запрет начал, списки слияния копий и возврата с резерва), выводятся
   из реестра и РАВНЫ прежним литералам — эталоны ниже сняты в момент перевода;
-- каждый ключ `server_state` находит запись `state` или стоит в снятых: формы
+- каждый ключ состояния находит запись `state` или стоит в снятых: формы
   с живых хостов, ключи наборов `db420`, слотовые ключи, ключи резерва, каждый
   ключ, который разбор видит в коде; место, где ключ приходит параметром, —
   в перечне UNSEEN с формами, которые оно трогает;
@@ -59,7 +60,6 @@ WAS_JRN_TABLES = {
     "migration_cohort": "решение",
     "traffic_samples": "местное",
     "rf_samples": "местное",
-    "server_state": "местное",
     "ui_state": "местное",
     "gateways": "хост",
     "reserve_peer": "местное",
@@ -74,7 +74,16 @@ WAS_JRN_TABLES = {
     "device_friend_histories": "история", "client_block_histories": "история",
     "clients_histories": "история", "devices_histories": "история", "device_quota_histories": "история",
     "traffic_monthly": "история", "server_traffic_monthly": "история",
+    # службы ядра и идентичность: пришли со схемой владельцев
+    "action_log": "местное", "kernel_idem": "местное",
+    "participants": "решение", "participant_roles": "местное", "identities": "решение",
+    "api_keys": "местное", "claims": "местное",
 }
+# таблицы состояния владельцев — на месте прежней общей: класс таблицы тот же, решения — по ключам
+STATE_TABLES = ("st_slots", "st_gw", "st_channel_telegram", "st_backups", "st_updates", "st_kernel", "st_health",
+                "st_mail", "st_resolver", "st_routing", "st_reserve", "st_migration", "st_traffic", "st_users",
+                "st_sshaccess", "st_firewall", "st_ui")
+WAS_JRN_TABLES.update({name: "местное" for name in STATE_TABLES})
 WAS_GUEST_STATE = (
     "email_check", "email_login", "email_password",
     "private_dns_decision",
@@ -94,14 +103,15 @@ WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "bot_identity", "restore_wait", "backu
 WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
 WAS_PHRASE_KEYS = ("backup_passphrase", "backup_key")
 WAS_TABLE_CUR = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
-                 "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen")
+                 "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen",
+                 "action_log", "kernel_idem", "participants", "participant_roles", "identities", "api_keys", "claims")
 WAS_TABLE_REP = ("ui_state",)
 WAS_TABLE_APPEND = (
     "client_pause_histories", "client_grace_histories", "client_subscription_histories", "client_quota_histories",
     "device_friend_histories", "client_block_histories", "clients_histories", "devices_histories",
     "device_quota_histories", "traffic_monthly", "server_traffic_monthly",
 )
-WAS_TABLE_STATE = ("server_state",)
+WAS_TABLE_STATE = STATE_TABLES
 
 DERIVED = {
     "rsvjrn.classes.TABLES": (lambda: classes.TABLES, WAS_JRN_TABLES),
@@ -191,26 +201,33 @@ def _schema_tables(tmp: Path) -> set[str]:
 
 def test_every_table_of_the_schema_has_an_owner_and_no_record_is_left_without_a_table(reg, tmp_path):
     tables = _schema_tables(tmp_path)
+    state_tables = {r.name for r in reg.of_kind("state")}
     recorded = {r.name for r in reg.of_kind("db")}
-    assert tables - recorded == set(), f"таблицы без записи [db.*] в owners.toml: {sorted(tables - recorded)}"
-    assert recorded - tables == set(), f"записи [db.*] без таблицы в схеме: {sorted(recorded - tables)}"
+    assert not recorded & state_tables, f"таблица записана и как db, и как state: {sorted(recorded & state_tables)}"
+    assert state_tables == set(STATE_TABLES)
+    recorded |= state_tables
+    assert tables - recorded == set(), f"таблицы без записи [db.*] или [state.*] в owners.toml: {sorted(tables - recorded)}"
+    assert recorded - tables == set(), f"записи [db.*] и [state.*] без таблицы в схеме: {sorted(recorded - tables)}"
 
 
 def test_every_table_record_says_journal_class_backup_and_replica(reg):
     bad = []
     for rec in reg.of_kind("db"):
         replica = rec.data.get("replica")
-        if "jrn" not in rec.data or rec.data.get("backup") != "in" or not isinstance(replica, dict) \
-                or replica.get("pkg") not in ("in", "out", "keys") \
-                or replica.get("merge") not in ("rows", "cur", "rep", "append", "keys") or set(replica) != {"pkg", "merge"}:
+        if "jrn" not in rec.data or rec.data.get("backup") not in ("in", "out") or not isinstance(replica, dict) \
+                or replica.get("pkg") not in ("in", "out") \
+                or replica.get("merge") not in ("rows", "cur", "rep", "append") or set(replica) != {"pkg", "merge"}:
             bad.append(rec.name)
-    assert not bad, f"записи таблиц без jrn, backup = \"in\" или replica {{pkg, merge}}: {bad}"
+    assert not bad, f"записи таблиц без jrn, backup или replica {{pkg, merge}}: {bad}"
+    # вне копии — только то, что живёт не дольше процесса; такая таблица не едет и в реплику
+    assert reg.tables("backup", "out") == ("kernel_idem",)
+    assert set(reg.tables("backup", "out")) <= set(reg.tables("replica", "out", "pkg"))
 
 
 def test_tables_merged_by_columns_are_exactly_those_with_column_rules(reg):
     assert set(reg.tables("replica", "rows", "merge")) == set(policy.TABLES), \
         "replica.merge = \"rows\" и правила колонок policy.TABLES разошлись"
-    assert policy.all_tables() == {r.name for r in reg.of_kind("db")}
+    assert policy.all_tables() == {r.name for r in (*reg.of_kind("db"), *reg.of_kind("state"))}
 
 
 def test_history_tables_are_those_of_the_history_class(reg):
@@ -222,7 +239,9 @@ def test_tables_out_of_the_replica_are_those_the_package_empties(reg):
     src = (ROOT / "awgbot" / "util" / "rsvpkg" / "bot.py").read_text(encoding="utf-8")
     emptied = set(re.findall(r'"DELETE FROM ([a-z_]+)"', src)) | set(dbnames.HISTORY_TABLES)
     assert set(reg.tables("replica", "out", "pkg")) == emptied
-    assert reg.tables("replica", "keys", "pkg") == ("server_state",)
+    # состояние в реплике — по ключам: таблицы состояния записаны видом state, а не db
+    assert "keep_only(con, GUEST_STATE)" in src
+    assert not [r.name for r in reg.of_kind("db") if r.name.startswith("st_")]
 
 
 # ── до и после: перечни из реестра равны прежним литералам ───────────────────

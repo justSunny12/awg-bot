@@ -22,6 +22,7 @@ import pytest
 
 from awgbot.agent.blocks import ClientBlock
 from awgbot.util import timeutil
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -35,8 +36,8 @@ def test_immediate_takes_the_write_lock_before_any_write(db):
         with db.transaction(immediate=True):
             db.get_state("x")                               # только чтение
             with pytest.raises(sqlite3.OperationalError, match="locked"):
-                other.execute("INSERT INTO server_state (key, value) VALUES ('o', '1')")
-        other.execute("INSERT INTO server_state (key, value) VALUES ('o', '1')")   # отпущен
+                statesql.insert(other, "o", "1")
+        statesql.insert(other, "o", "1")   # отпущен
         other.commit()
     finally:
         other.close()
@@ -62,9 +63,9 @@ def test_a_refused_immediate_begin_leaves_the_thread_able_to_commit(db):
             db.set_state("after", "1")
         third = sqlite3.connect(db.path, timeout=0)
         try:
-            row = third.execute("SELECT value FROM server_state WHERE key = 'after'").fetchone()
+            row = statesql.row(third, "after")
             assert row and row[0] == "1", "запись после отказа не закоммичена"
-            third.execute("INSERT INTO server_state (key, value) VALUES ('o3', '1')")   # замок отпущен
+            statesql.insert(third, "o3", "1")   # замок отпущен
             third.commit()
         finally:
             third.close()
@@ -92,7 +93,7 @@ def test_deferred_stays_the_default(db):
     try:
         with db.transaction():
             db.get_state("x")
-            other.execute("INSERT INTO server_state (key, value) VALUES ('o2', '1')")
+            statesql.insert(other, "o2", "1")
             other.commit()
     finally:
         other.close()

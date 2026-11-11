@@ -21,8 +21,13 @@ from awgbot.common import config
 def _svc():
     from awgbot.domain.gateway import GatewayServices
     from awgbot.infra.db import Database
+    from awgbot.agent.kernel.errors import MigrateError
     db = Database(config.DB_PATH)
-    db.init_schema()
+    try:
+        db.init_schema()
+    except MigrateError as e:                 # база прежней схемы: шаги исполняет только старт службы
+        db.close()
+        raise SystemExit(f"[!] {e}") from None
     return GatewayServices(db)
 
 

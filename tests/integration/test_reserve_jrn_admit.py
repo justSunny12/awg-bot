@@ -30,6 +30,7 @@ from awgbot.util.rsvjrn import admit, triggers
 from awgbot.util.rsvjrn import rebase as rb
 from awgbot.util.rsvjrn.apply import Event
 from awgbot.util.rsvjrn.classes import STATE_DECISION
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -136,7 +137,7 @@ def test_gateways_go_from_the_base_to_the_guest_but_without_trimmed_columns(w):
 def test_state_keys_outside_the_decisions_are_refused(w, key):
     res = w.db.jrn_apply([w.ev("server_state", "I", {"key": key}, {"value": "DUMMY"})], sender=True)
     assert _lost(res) == [("server_state", "I", "ключ состояния не из решений")], res.lost
-    assert w.one("SELECT value FROM server_state WHERE key = ?", (key,)) != "DUMMY"
+    assert statesql.get(w.db._connection(), key) != "DUMMY"
 
 
 def test_a_decision_key_cannot_be_renamed_through_the_image(w):
@@ -146,8 +147,9 @@ def test_a_decision_key_cannot_be_renamed_through_the_image(w):
               {"key": "email_login", "value": "a@example.org"})
     res = w.db.jrn_apply([ev], sender=True)
     assert res.lost == [], res.lost
-    assert w.one("SELECT value FROM server_state WHERE key = 'email_login'") == "c@example.org"
-    assert w.one("SELECT value FROM server_state WHERE key = 'gwcfg_1'") is None, "ключ-решение переименован"
+    assert statesql.get(w.db._connection(), "email_login") == "c@example.org"
+    assert statesql.get(w.db._connection(), "gwcfg_1") is None, "ключ-решение переименован"
+    assert "gwcfg_1" not in statesql.items(w.db._connection()), "ключ-решение переименован"
 
 
 # ── колонки и ключ строки ────────────────────────────────────────────────────
@@ -225,7 +227,7 @@ def test_counter_operations_pass(w):
     ev = Event(w.n + 1, w.db.jrn_meta()["epoch"], "", "month", {"month": "2026-11"})
     res = w.db.jrn_apply([ev], sender=True)
     assert res.lost == [] and [e.op for e in res.done] == ["month"], res
-    assert w.one("SELECT value FROM server_state WHERE key = 'last_monthly_reset'") == "2026-11"
+    assert statesql.get(w.db._connection(), "last_monthly_reset") == "2026-11"
 
 
 def test_without_sender_own_events_still_go_as_they_are(w):

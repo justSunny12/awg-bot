@@ -337,7 +337,7 @@ def test_retired_keys_have_no_owner_and_are_found():
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["A_b"]\n', "список имён"),
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_*_b"]\n', "список имён"),
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b", "a_b"]\n', "повтор"),
-    ('[state.slots]\nowner = "agent.x"\nkeys = ["a_b"]\n', "будущая таблица"),
+    ('[state.slots]\nowner = "agent.x"\nkeys = ["a_b"]\n', "таблица состояния"),
     ('[state.st_x]\nkeys = ["a_b"]\n', "owner"),
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\nreads = ["bot"]\n', "лишнее поле"),
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\njrn = "маска"\n', "jrn"),

@@ -33,6 +33,8 @@ from awgbot.infra.db import Database
 from awgbot.util import rsvjrn, timeutil
 from awgbot.util.rsvjrn import classes, triggers
 
+from awgbot.agent.kernel import state as kstate  # noqa: E402
+
 pytestmark = pytest.mark.integration
 
 
@@ -68,6 +70,10 @@ def world(services, make_active_client):
     db.set_pause_balance(ivan.id, 5)
     with db._tx() as cur:
         cur.execute("INSERT OR IGNORE INTO client_grace (client_id, grace_used) VALUES (?, 0)", (ivan.id,))
+        # участник и его привязка: таблицы-решения, которые продукт пока не пишет
+        cur.execute("INSERT INTO participants (name, created_at) VALUES ('Иван', '2026-11-01T10:00:00+03:00')")
+        cur.execute("INSERT INTO identities (participant_id, provider, subject, created_at) "
+                    "VALUES (last_insert_rowid(), 'telegram', '7100', '2026-11-01T10:00:00+03:00')")
     follow(db)
     return type("W", (), {"svc": services, "db": db, "cid": ivan.id, "did": dev.device_id})
 
@@ -244,7 +250,7 @@ def test_every_other_recorded_state_key_is_written_by_the_follower(world):
 
 
 @pytest.mark.parametrize("table", sorted(t for t, spec in classes.TABLES.items()
-                                         if t != "server_state"
+                                         if t not in kstate.table_names()
                                          and any(classes.class_of(t, c) in classes.DENIED
                                                  for c in (["*"] if isinstance(spec, str) else list(spec)))))
 def test_every_decision_column_of_the_live_schema_is_refused(world, table):

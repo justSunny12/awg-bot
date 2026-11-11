@@ -19,7 +19,6 @@ device_traffic.last_handshake (MAX), и основа не поздравляет
 from __future__ import annotations
 
 import os
-import sqlite3
 
 import pytest
 import yaml
@@ -33,6 +32,7 @@ from awgbot.util.rsvpkg import bot as pkgbot, seal
 
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -127,7 +127,7 @@ def test_the_migration_window_travels_in_the_replica_and_passes_the_guard(world,
     pkgbot.assert_clean(raw)                          # сторож запретного: ключи окна — не «rsv_», «update_»…
     p = tmp_path / "rep.db"
     p.write_bytes(raw)
-    state = dict(sqlite3.connect(p).execute("SELECT key, value FROM server_state"))
+    state = statesql.of_file(p)
     assert state.get("migration_state") == "running", f"окно переезда не доехало до резерва: {state}"
     assert state.get("migration_ready_announced") == "1", "отметка «готово уже сказано» не доехала"
 

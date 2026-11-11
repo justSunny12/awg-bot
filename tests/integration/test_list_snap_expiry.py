@@ -30,6 +30,7 @@ from awgbot.common import config
 from awgbot.infra.db import listsnap
 from awgbot.infra.db.listsnap import expiry
 from awgbot.util import timeutil
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -68,8 +69,7 @@ def _rows(n: int, tag: str = "r") -> list[str]:
 
 
 def _raw(db, key: str) -> dict | None:
-    row = db._connection().execute("SELECT value FROM server_state WHERE key = ?",
-                                   (listsnap.PREFIX + key,)).fetchone()
+    row = statesql.row(db._connection(), listsnap.PREFIX + key)
     return None if row is None else json.loads(row[0])
 
 

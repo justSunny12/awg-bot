@@ -25,6 +25,7 @@ from awgbot.domain.services.reserve import package
 from awgbot.infra import awg
 from awgbot.util import pairproto, rsvkeys
 from awgbot.util.rsvpkg import seal
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -641,31 +642,30 @@ def test_the_record_of_the_other_servers_package_does_not_go_into_a_backup_of_th
     import json
     from awgbot.domain.backup import archive
     con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE server_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-    con.execute("INSERT INTO server_state VALUES ('rsv_pkg_in', ?)",
-                (json.dumps({"gen": 4, "fp": "ab", "m_gen": 2}),))
-    con.execute("INSERT INTO server_state VALUES ('rsv_out', '{\"state\": \"home\"}')")
-    con.execute("INSERT INTO server_state VALUES ('rsv_pkg_sent', '{\"gen\": 9}')")
+    statesql.create(con)
+    statesql.insert(con, "rsv_pkg_in", json.dumps({"gen": 4, "fp": "ab", "m_gen": 2}))
+    statesql.insert(con, "rsv_out", "{\"state\": \"home\"}")
+    statesql.insert(con, "rsv_pkg_sent", "{\"gen\": 9}")
     archive._strip_foreign_share(con)
-    assert con.execute("SELECT value FROM server_state WHERE key = 'rsv_pkg_in'").fetchone() is None, \
+    assert statesql.row(con, "rsv_pkg_in") is None, \
         "запись о чужом пакете доехала в копию"
-    assert dict(con.execute("SELECT key, value FROM server_state").fetchall()) == {
+    assert statesql.items(con) == {
         "rsv_out": '{"state": "home"}', "rsv_pkg_sent": '{"gen": 9}'}, "вычищены свои записи"
     archive._strip_foreign_share(con)                  # повтор ничего не портит
-    assert con.execute("SELECT COUNT(*) FROM server_state").fetchone()[0] == 2
+    assert statesql.count(con) == 2
 
 
 @pytest.mark.parametrize("value", [None, "", "not json", "[1]", "{}"])
 def test_stripping_the_share_tolerates_a_missing_empty_or_foreign_value(value):
     con = sqlite3.connect(":memory:")
     from awgbot.domain.backup import archive
-    con.execute("CREATE TABLE server_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-    con.execute("INSERT INTO server_state VALUES ('own', 'DUMMY')")
+    statesql.create(con)
+    statesql.insert(con, "own", "DUMMY")
     if value is not None:
-        con.execute("INSERT INTO server_state VALUES ('rsv_pkg_in', ?)", (value,))
+        statesql.insert(con, "rsv_pkg_in", value)
     archive._strip_foreign_share(con)
-    assert con.execute("SELECT value FROM server_state WHERE key = 'rsv_pkg_in'").fetchone() is None
-    assert con.execute("SELECT value FROM server_state WHERE key = 'own'").fetchone() == ("DUMMY",)
+    assert statesql.row(con, "rsv_pkg_in") is None
+    assert statesql.row(con, "own") == ("DUMMY",)
 
 
 def test_stripping_the_share_tolerates_a_base_without_server_state():

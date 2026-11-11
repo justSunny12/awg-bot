@@ -1,6 +1,33 @@
--- COMPAT_FLOOR 4.0.0
+-- COMPAT_FLOOR 4.9.0
 -- Снимок на версию совместимости (tests/unit/test_schema_line.py): переснимается
 -- только вместе со сдвигом COMPAT_FLOOR — python -m tests.unit.test_schema_line
+
+CREATE TABLE action_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         TEXT NOT NULL,
+    actor      TEXT NOT NULL,                    -- telegram:123 | cli:root | apikey:k7f2; system:* не пишется
+    op         TEXT NOT NULL,                    -- devices.add
+    target     TEXT NOT NULL DEFAULT '',         -- profile:12 | device:40
+    outcome    TEXT NOT NULL,                    -- ok | <код ошибки>
+    req        TEXT NOT NULL DEFAULT ''          -- id запроса кадра
+);
+
+CREATE TABLE api_keys (
+    id             TEXT PRIMARY KEY,             -- = identities.subject, 8 знаков
+    sha256         TEXT NOT NULL,                -- хэш секрета (32 случайных байта)
+    created_at     TEXT NOT NULL,
+    last_used_at   TEXT,
+    revoked_at     TEXT
+);
+
+CREATE TABLE claims (                            -- коды: приглашения и привязки
+    code_sha256    TEXT PRIMARY KEY,
+    purpose        TEXT NOT NULL CHECK (purpose IN ('profile', 'holder', 'admin')),
+    target_id      INTEGER,                      -- профиль | устройство | NULL
+    expires_at     TEXT,                         -- NULL — до использования (приглашения)
+    created_by     TEXT NOT NULL,                -- актор
+    created_at     TEXT NOT NULL
+);
 
 CREATE TABLE client_block_histories (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -110,7 +137,7 @@ CREATE TABLE clients (
     block_reason        INTEGER NOT NULL DEFAULT 0,   -- маска ClientBlock; 0 = не заблокирован
     activation_status   TEXT    NOT NULL DEFAULT 'pending',  -- pending | active
     invite_code         TEXT,                         -- гасится (NULL) после активации
-    is_service          INTEGER NOT NULL DEFAULT 0,   -- 1 = служебный «Устройства без клиента»
+    is_service          INTEGER NOT NULL DEFAULT 0,   -- 1 = служебный «Устройства без пользователя»
     created_at          TEXT    NOT NULL,
     -- Тип профиля: owner — со своей подпиской; guest —
     -- гость без подписки, держит переданные ему устройства одного владельца.
@@ -238,9 +265,104 @@ CREATE TABLE gateways (
     FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 );
 
+CREATE TABLE identities (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    provider       TEXT    NOT NULL,             -- перечень — реестр поставщиков в коде, без CHECK
+    subject        TEXT    NOT NULL,             -- '123456789' | 'root' | id ключа
+    label          TEXT    NOT NULL DEFAULT '',  -- имя у поставщика
+    handle         TEXT    NOT NULL DEFAULT '',  -- короткое имя у поставщика
+    seen_at        TEXT,                         -- когда имя сверяли в последний раз
+    created_at     TEXT    NOT NULL,
+    UNIQUE (provider, subject)
+);
+
+CREATE TABLE jrn_counts (
+    s             INTEGER PRIMARY KEY AUTOINCREMENT,     -- номер пачки у получателя (jrn_seen) — только растёт
+    month         TEXT    NOT NULL,                      -- 'YYYY-MM' по поясу бота
+    device_id     INTEGER NOT NULL,
+    rx            INTEGER NOT NULL DEFAULT 0,
+    tx            INTEGER NOT NULL DEFAULT 0,
+    rf_rx         INTEGER NOT NULL DEFAULT 0,
+    rf_tx         INTEGER NOT NULL DEFAULT 0,
+    hs            INTEGER                                -- последнее рукопожатие (unix), максимум
+);
+
+CREATE TABLE jrn_events (
+    i             INTEGER PRIMARY KEY AUTOINCREMENT,     -- сквозной номер линии: не переиспользуется и после удаления
+    e             INTEGER NOT NULL,                      -- эпоха
+    t             TEXT    NOT NULL,                      -- таблица
+    op            TEXT    NOT NULL,                      -- I | U | D | month | period | tmerge
+    k             TEXT    NOT NULL,                      -- JSON ключа строки (или аргументов операции)
+    c             TEXT,                                  -- JSON: колонки решений → новые значения
+    o             TEXT,                                  -- JSON: прежние значения тех же колонок
+    at            TEXT    NOT NULL
+);
+
+CREATE TABLE jrn_meta (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    epoch         INTEGER NOT NULL DEFAULT 0,            -- номер права записи; растёт на каждой передаче
+    holder        TEXT    NOT NULL DEFAULT 'self',       -- self | peer (гость)
+    role          TEXT    NOT NULL DEFAULT 'holder',     -- holder | follower: пишет ли решения этот процесс
+    capture       INTEGER NOT NULL DEFAULT 0,            -- 1 — пара с журналом: решения пишутся событиями
+    applying      INTEGER NOT NULL DEFAULT 0,
+    applied       INTEGER NOT NULL DEFAULT 0,            -- последний применённый номер чужого события
+    acked         INTEGER NOT NULL DEFAULT 0,            -- последний номер, подтверждённый резервом
+    snap_i        INTEGER NOT NULL DEFAULT 0,            -- не используется (снимок — rsv_jrn_out.snap_i); снять при следующей правке схемы
+    fork_i        INTEGER NOT NULL DEFAULT 0,            -- точка расхождения последней передачи
+    cnt_bn        INTEGER NOT NULL DEFAULT 0,            -- пачки счётчиков этого хоста: последний выданный номер,
+    cnt_ack       INTEGER NOT NULL DEFAULT 0,            --   последний подтверждённый,
+    cnt_s0        INTEGER NOT NULL DEFAULT 0,            --   строки последней пачки (s0, s1]
+    cnt_s1        INTEGER NOT NULL DEFAULT 0,
+    changed_at    TEXT    NOT NULL DEFAULT '',           -- момент последней передачи (для диагностики: sqlite3)
+    why           TEXT    NOT NULL DEFAULT ''            -- факт передачи (для диагностики: sqlite3)
+);
+
+CREATE TABLE jrn_seen (
+    host          TEXT    PRIMARY KEY,
+    s             INTEGER NOT NULL
+);
+
+CREATE TABLE jrn_tail (
+    i             INTEGER PRIMARY KEY,
+    e             INTEGER NOT NULL,
+    t             TEXT    NOT NULL,
+    op            TEXT    NOT NULL,
+    k             TEXT    NOT NULL,
+    c             TEXT,
+    o             TEXT,
+    at            TEXT    NOT NULL,
+    state         TEXT    NOT NULL DEFAULT 'wait'        -- hold (отложен до точки расхождения) | wait (откачен, к отправке)
+);
+
+CREATE TABLE kernel_idem (
+    scope      TEXT    NOT NULL,                 -- класс вызывающего: bot | cli
+    key        TEXT    NOT NULL,                 -- актор|ключ вызывающего
+    print      TEXT    NOT NULL,                 -- отпечаток запроса: sha256 метода и аргументов
+    state      TEXT    NOT NULL CHECK (state IN ('run', 'done')),
+    boot       TEXT    NOT NULL,                 -- метка процесса, занявшего ключ
+    outcome    TEXT,                             -- JSON исхода: {"result": …} | {"error": [код, данные]}
+    at         INTEGER NOT NULL,                 -- когда ключ занят
+    expires    INTEGER NOT NULL,                 -- с этого момента записи нет
+    PRIMARY KEY (scope, key),
+    CHECK ((state = 'run') = (outcome IS NULL))
+) WITHOUT ROWID;
+
 CREATE TABLE migration_cohort (
     device_id           INTEGER PRIMARY KEY,             -- id СТАРОГО устройства
     FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+);
+
+CREATE TABLE participant_roles (
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    role           TEXT    NOT NULL CHECK (role IN ('admin', 'peer_admin')),
+    PRIMARY KEY (participant_id, role)
+);
+
+CREATE TABLE participants (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL DEFAULT '',     -- подпись в текстах, если у профиля имени нет
+    created_at  TEXT    NOT NULL
 );
 
 CREATE TABLE reserve_peer (
@@ -274,17 +396,114 @@ CREATE TABLE rf_samples (
     FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 );
 
-CREATE TABLE server_state (
-    key                 TEXT PRIMARY KEY,
-    value               TEXT NOT NULL
-);
-
 CREATE TABLE server_traffic_monthly (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     month               TEXT    NOT NULL,
     rf_rx               INTEGER NOT NULL DEFAULT 0,
     rf_tx               INTEGER NOT NULL DEFAULT 0,
     archived_at         TEXT    NOT NULL
+);
+
+CREATE TABLE st_backups (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_channel_telegram (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_firewall (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_gw (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_health (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_kernel (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_mail (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_migration (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_reserve (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_resolver (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_routing (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_slots (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_sshaccess (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_traffic (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_ui (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_updates (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE st_users (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE traffic_monthly (

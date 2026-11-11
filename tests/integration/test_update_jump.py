@@ -1,10 +1,10 @@
 """
-Прыжок с минимума: хост на минимальной поддерживаемой версии (v3.3.0)
-обновляется на текущую одним шагом. Миграций ниже минимума в коде нет — схема
-3.3.0 обязана открываться как есть, conf досеивается,
-отсутствующие ключи закрыты дефолтами, поколение усыновляется как первое.
+Прыжок с минимума: хост на минимальной поддерживаемой версии (минимум
+обновления, v4.2.0) обновляется на текущую одним шагом. Схему его базы к схеме
+кода приводят шаги схемы на старте службы, conf досеивается, отсутствующие
+ключи закрыты дефолтами, поколение усыновляется как первое.
 
-Данные образца v3.3.0 создаются КОДОМ v3.3.0 (git archive во временный
+Данные образца создаются КОДОМ минимума (git archive во временный
 каталог, отдельный интерпретатор), а не рукописной схемой: рукописная копия
 разошлась бы с реальностью первой же правкой.
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-FLOOR_TAG = "v3.3.0"
+FLOOR_TAG = "v4.2.0"                                   # UPDATE_FROM: ниже него на эту поставку не прыгают
 
 
 def _have_tag() -> bool:
@@ -93,11 +93,18 @@ def current_on_floor_host(floor_host, monkeypatch):
     restore_settings()      # во временную копию conf, не в conf/ репозитория
 
 
-def test_current_code_opens_the_floor_database_without_migrations(current_on_floor_host):
+def test_the_floor_tag_is_the_minimum_of_the_update():
+    from awgbot.common.compat import UPDATE_FROM
+    assert FLOOR_TAG == f"v{UPDATE_FROM}", "минимум обновления сдвинут — образец снимается с его тега"
+
+
+def test_current_code_opens_the_floor_database_through_the_schema_steps(current_on_floor_host):
     cfg, conf, data = current_on_floor_host
     from awgbot.infra.db import Database
     db = Database(cfg.DB_PATH)
-    db.init_schema()                                  # идемпотентно, повторно — тоже
+    db.migrate_schema()                               # как старт службы: шаги схемы, затем схема
+    db.init_schema()
+    db.migrate_schema()                               # идемпотентно, повторно — тоже
     db.init_schema()
     clients = db.list_clients()
     assert [c.name for c in clients] == ["Старый клиент"]
@@ -118,7 +125,7 @@ def test_current_code_validates_the_floor_conf_and_serves_screens(current_on_flo
     from awgbot.domain.services import Services
     cfg.validate()
     assert settings.get("app.network.subnet_prefix") == "10.8.1"
-    db = Database(cfg.DB_PATH); db.init_schema()
+    db = Database(cfg.DB_PATH); db.migrate_schema(); db.init_schema()
     services = Services(db)
     screen = services.server_screen()
     assert screen["subnet"] == "10.8.1.0/24" and screen["iface"] == cfg.AWG_INTERFACE
@@ -137,6 +144,15 @@ def test_floor_host_without_state_file_is_generation_one(current_on_floor_host):
     assert awglock.needs_migration() is (awglock.generation() > 1)
 
 
+def _local_build() -> dict[str, str]:
+    """Дерево между выпусками несёт версию, у которой метаданных выпуска ещё нет:
+    сборка тогда — локальная, без второго ассета (он этим тестам не нужен)."""
+    ns: dict = {}
+    exec((ROOT / "awgbot" / "__version__.py").read_text(encoding="utf-8"), ns)
+    released = (ROOT / "docs" / "releases" / f"v{ns['__version__']}.json").exists()
+    return {} if released else {"AWG_BUILD_LOCAL": "1"}
+
+
 def test_floor_updater_will_find_the_current_delivery(tmp_path):
     """Апдейтер минимума ищет в архиве `*/awgbot/__main__.py` не глубже трёх
     уровней и передаёт управление новому скрипту. Пока раскладка архива это
@@ -144,7 +160,8 @@ def test_floor_updater_will_find_the_current_delivery(tmp_path):
     dist = tmp_path / "dist"
     # без подписи: тесту нужна раскладка архива, а ключ подписи выпусков сборка тестов не трогает
     r = subprocess.run(["bash", str(ROOT / "build_release.sh"), str(dist)], cwd=ROOT,
-                       capture_output=True, text=True, env={**os.environ, "AWG_BUILD_UNSIGNED": "1"})
+                       capture_output=True, text=True,
+                       env={**os.environ, "AWG_BUILD_UNSIGNED": "1", **_local_build()})
     assert r.returncode == 0, r.stdout[-2000:]
     names = subprocess.run(["tar", "-tzf", str(dist / "awg-bot.tgz")],
                            capture_output=True, text=True, check=True).stdout.split()

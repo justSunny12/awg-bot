@@ -34,6 +34,7 @@ from awgbot.common import config
 from awgbot.infra.db import listsnap
 from awgbot.util import timeutil
 from tests.integration._services_routing_common import _routing_all
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -64,14 +65,12 @@ def _rows(n: int, tag: str = "r") -> list[str]:
 
 
 def _raw(db, key: str) -> dict | None:
-    row = db._connection().execute("SELECT value FROM server_state WHERE key = ?",
-                                   (listsnap.PREFIX + key,)).fetchone()
+    row = statesql.row(db._connection(), listsnap.PREFIX + key)
     return None if row is None else json.loads(row[0])
 
 
 def _snap_keys(db) -> list[str]:
-    return [r[0] for r in db._connection().execute(
-        "SELECT key FROM server_state WHERE substr(key, 1, 10) = 'list_snap:'").fetchall()]
+    return statesql.keys(db._connection(), "list_snap:")
 
 
 def _buttons(markup) -> list[tuple[str, str]]:
@@ -332,8 +331,7 @@ def test_the_log_line_of_a_cut_row_is_limited_in_length(db, clock, caplog):
 def test_a_snapshot_never_grows_over_256_kb_and_says_how_many_are_left_out(db, clock):
     src = [f"<code>{i:04d}</code> " + "ж" * 500 for i in range(400)]      # ≈ 400 КБ в UTF-8
     key = db.list_snap_keep(CHAT, "admin", "x", src)
-    stored = db._connection().execute("SELECT value FROM server_state WHERE key = ?",
-                                      (listsnap.PREFIX + key,)).fetchone()[0]
+    stored = statesql.row(db._connection(), listsnap.PREFIX + key)[0]
     assert len(stored.encode()) <= 256 * 1024, f"снимок {len(stored.encode())} байт"
     rows = db.list_snap_get(key, CHAT)["rows"]
     m = re.fullmatch(r"… и ещё (\d+) — полный список в журнале бота", rows[-1])
@@ -392,8 +390,7 @@ def test_the_producer_helper_writes_nothing_without_a_bot_username(db, clock):
 
 
 def test_a_broken_snapshot_record_is_read_as_no_snapshot(db, clock):
-    db._connection().execute("INSERT INTO server_state (key, value) VALUES (?, ?)",
-                             (listsnap.PREFIX + "brokenkey1", "{не json"))
+    statesql.insert(db._connection(), listsnap.PREFIX + "brokenkey1", "{не json")
     db._connection().commit()
     assert db.list_snap_get("brokenkey1", CHAT) is None
     key = db.list_snap_keep(CHAT, "admin", "x", _rows(1))                  # уборка битую запись переживает
@@ -546,7 +543,7 @@ def test_the_backup_copy_of_the_base_has_no_snapshots_but_keeps_the_rest(service
     with open(p, "wb") as f:
         f.write(raw)
     con = sqlite3.connect(p)
-    keys = {r[0] for r in con.execute("SELECT key FROM server_state")}
+    keys = set(statesql.keys(con))
     con.close()
     assert not [k for k in keys if k.startswith("list_snap:")], f"снимки в копии: {sorted(keys)}"
     assert "email_login" in keys, "вырезание снимков задело остальное состояние"
@@ -568,7 +565,7 @@ def test_the_backup_file_has_no_snapshots(services, db, clock, monkeypatch, tmp_
     p = tmp_path / "restored.db"
     p.write_bytes(raw)
     con = sqlite3.connect(p)
-    left = con.execute("SELECT COUNT(*) FROM server_state WHERE substr(key, 1, 10) = 'list_snap:'").fetchone()[0]
+    left = statesql.count(con, "list_snap:")
     con.close()
     assert left == 0, f"в файле бэкапа {left} снимков и записей сообщений"
 
@@ -581,7 +578,7 @@ def test_the_reserve_package_carries_no_snapshots(db, clock, tmp_path):
     p = tmp_path / "replica.db"
     p.write_bytes(raw)
     con = sqlite3.connect(p)
-    keys = [r[0] for r in con.execute("SELECT key FROM server_state")]
+    keys = statesql.keys(con)
     con.close()
     assert not [k for k in keys if k.startswith("list_snap:")], keys
 
@@ -594,7 +591,7 @@ def test_the_package_guard_refuses_a_replica_with_a_snapshot(db, clock, tmp_path
     p = tmp_path / "replica.db"
     p.write_bytes(bot.replica(db.path))
     con = sqlite3.connect(p)
-    con.execute("INSERT INTO server_state (key, value) VALUES (?, '{}')", (key,))
+    statesql.insert(con, key, "{}")
     con.commit()
     con.close()
     with pytest.raises(bot.BotPartError):

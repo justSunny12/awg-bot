@@ -90,6 +90,9 @@ def _restore_ready(services, mp):
     from awgbot.common import config
     who = _people(services)
     mp.setattr(config, "INSTALLED_VERSION", "4.0.0")
+    # версии копий в снимках названы от линии 4.0.0: тексты отказов от значения линии не зависят
+    from awgbot.common import compat
+    mp.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     services.backup_set_passphrase(_PHRASE_TEXT)
     services.prepare_restore = lambda blob, plan=None: "/nonexistent/DUMMY-restore-pending.tgz.enc"
     services.launch_restore = lambda path, release="": None

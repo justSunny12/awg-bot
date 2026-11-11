@@ -1,12 +1,14 @@
-"""tables.py — DDL таблиц, которые приходят с ядром: идентичность и службы ядра.
+"""tables.py — DDL таблиц, которые приходят с ядром: состояние владельцев,
+идентичность и службы ядра.
 
-Только схема: строк сюда никто не переносит и никто пока не читает. В общую
-схему базы таблицы включает шаг перехода — ему остаётся позвать `ensure_*` на
-соединении своей транзакции. Создание идёт по одному оператору и без
-`executescript`: тот коммитит перед собой, а шаг обязан остаться в одной
-транзакции с подъёмом номера схемы.
+Одни и те же описания исполняют оба пути к схеме: создание свежей базы и шаг
+перехода живой — им остаётся позвать `ensure_*` на соединении своей транзакции.
+Создание идёт по одному оператору и без `executescript`: тот коммитит перед
+собой, а шаг обязан остаться в одной транзакции с подъёмом номера схемы.
 
 Группы:
+- состояние (`state_statements`) — таблицы «ключ → строка» владельцев, по
+  записям `state` реестра владения: таблица на запись, столбцы у всех одни;
 - идентичность (`IDENTITY`) — участники, роли без профиля, привязки, ключи
   API, коды приглашений и привязок; владелец — модуль идентичности;
 - службы ядра (`SERVICES`) — журнал действий и исходы действий под ключом
@@ -17,6 +19,8 @@ from __future__ import annotations
 import re
 import sqlite3
 from typing import Final, Sequence
+
+from awgbot.proto import owners
 
 # ── идентичность ─────────────────────────────────────────────────────────────
 
@@ -91,16 +95,16 @@ CREATE INDEX action_log_at    ON action_log(at)"""
 ACTION_LOG_ACTOR: Final = """
 CREATE INDEX action_log_actor ON action_log(actor, at)"""
 
-# Ключ — пара «область, ключ»: область — класс клиента (один класс не вытесняет
-# исходы другого), ключ — «актор|ключ клиента». Запись «исполняется» исхода не
+# Ключ — пара «область, ключ»: область — класс вызывающего (один класс не вытесняет
+# исходы другого), ключ — «актор|ключ вызывающего». Запись «исполняется» исхода не
 # имеет, завершённая — имеет: одно без другого не бывает (CHECK). `boot` —
 # метка процесса, занявшего ключ: по ней «исполняется» своего процесса
 # отличается от оставшейся после прежнего. Время — секунды эпохи по часам хоста:
 # срок обязан пережить перезапуск, а сравнивать его приходится в каждом вызове.
 KERNEL_IDEM: Final = """
 CREATE TABLE kernel_idem (
-    scope      TEXT    NOT NULL,                 -- класс клиента: bot | cli
-    key        TEXT    NOT NULL,                 -- актор|ключ клиента
+    scope      TEXT    NOT NULL,                 -- класс вызывающего: bot | cli
+    key        TEXT    NOT NULL,                 -- актор|ключ вызывающего
     print      TEXT    NOT NULL,                 -- отпечаток запроса: sha256 метода и аргументов
     state      TEXT    NOT NULL CHECK (state IN ('run', 'done')),
     boot       TEXT    NOT NULL,                 -- метка процесса, занявшего ключ
@@ -116,9 +120,26 @@ CREATE INDEX kernel_idem_expires ON kernel_idem(expires)"""
 
 SERVICES: Final[tuple[str, ...]] = (ACTION_LOG, ACTION_LOG_AT, ACTION_LOG_ACTOR, KERNEL_IDEM, KERNEL_IDEM_EXPIRES)
 
+# ── состояние владельцев ─────────────────────────────────────────────────────
+
+# Значение — строка, как её пишет владелец (пустая — тоже значение); `updated_at`
+# ставит шов состояния при каждой записи.
+_STATE: Final = """
+CREATE TABLE {name} (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)"""
+
+
+def state_statements() -> tuple[str, ...]:
+    """DDL таблиц состояния — по записям реестра, в порядке записи."""
+    return tuple(_STATE.format(name=rec.name) for rec in owners.load().of_kind("state"))
+
+
 # ── создание ─────────────────────────────────────────────────────────────────
 
-_NAME: Final = re.compile(r"\s*CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+([a-z_]+)")
+_NAME: Final = re.compile(r"\s*CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+([a-z][a-z0-9_]*)")
 
 
 def name_of(statement: str) -> str:
@@ -140,6 +161,12 @@ def _ensure(con: sqlite3.Connection, statements: Sequence[str]) -> tuple[str, ..
             con.execute(statement.strip())
             made.append(name)
     return tuple(made)
+
+
+def ensure_state(con: sqlite3.Connection) -> tuple[str, ...]:
+    """Таблицы состояния владельцев, которых в базе ещё нет; возвращает созданное.
+    Транзакция — у вызывающего."""
+    return _ensure(con, state_statements())
 
 
 def ensure_identity(con: sqlite3.Connection) -> tuple[str, ...]:

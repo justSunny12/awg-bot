@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -28,6 +27,7 @@ from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.util import timeutil
 
 from tests.integration._restore_merge_common import ADMIN, APP, _copy_files, _one, _sql, make_fresh, make_world
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -69,8 +69,8 @@ def test_same_line_keeps_the_connectivity_of_live_slots_byte_for_byte(world, tmp
     assert _one(res, "SELECT * FROM gateways WHERE id = 1") == gw_row
     assert _one(res, "SELECT public_key, preshared_key, address FROM devices WHERE id = ?", world.phone) == \
         ("PHONE-NEW-PUB", "PHONE-NEW-PSK", world.db.get_device(world.phone).address)
-    assert _one(res, "SELECT value FROM server_state WHERE key = 'gwlink_seen_1'") == "2026-10-17T10:00:00+03:00"
-    assert _one(res, "SELECT value FROM server_state WHERE key = 'gwcfg_hash_1'") == "cur-hash"
+    assert statesql.of_file(res).get("gwlink_seen_1") == "2026-10-17T10:00:00+03:00"
+    assert statesql.of_file(res).get("gwcfg_hash_1") == "cur-hash"
     import yaml
     app = yaml.safe_load((copy / "state" / "conf" / "app.yaml").read_text(encoding="utf-8"))
     assert app["routing"]["link_channel_port"] == 9797, "порт канала — текущий на той же линии"
@@ -119,7 +119,7 @@ def test_same_line_time_stays_current_and_settings_come_from_the_copy(world, tmp
     assert _one(res, "SELECT traffic_rx_month FROM device_traffic WHERE device_id = ?", world.phone) == 999
     assert _one(res, "SELECT domain FROM client_routing_domains WHERE client_id = ?", world.ivan.id) == "ozon.ru"
     assert _one(res, "SELECT last_rx FROM traffic_samples WHERE device_id = ?", world.phone) == 7
-    state = dict(sqlite3.connect(res).execute("SELECT key, value FROM server_state").fetchall())
+    state = statesql.of_file(res)
     assert (state["last_monthly_reset"], state["gw_claim_nonces"], state["update_pending"],
             state["backup_passphrase"], state["res_alert_cpu"]) == ("2026-10", "n1 n2", "v3.4.1", "current-phrase", "1")
     assert state["private_dns_decision"] == "copy-decision" and state["email_login"] == "box@example.org"
@@ -175,7 +175,7 @@ def test_the_settings_copy_of_a_live_slot_comes_with_an_offer_and_current_traffi
     copy = world.take_copy(tmp_path / "copy")
     world.db.set_state("gwkeep_1", json.dumps({"v": 1, "at": "B", "hash": "cur", "traffic": {"rx": 9}}))
     world.run(copy)
-    keep = json.loads(_one(str(copy / "state" / "bot.db"), "SELECT value FROM server_state WHERE key = 'gwkeep_1'"))
+    keep = json.loads(statesql.of_file(str(copy / "state" / "bot.db")).get("gwkeep_1"))
     assert keep["hash"] == "copy" and keep["offer"] == "restore" and keep["traffic"] == {"rx": 9}
 
 
@@ -199,7 +199,7 @@ def test_a_new_server_takes_everything_from_the_copy_but_host_facts(world, fresh
     assert "BOT_TOKEN=DUMMY-BOT-NEW" in env and f"ADMIN_ID={ADMIN}" in env and "GW_BOT_TOKEN=DUMMY-GWBOT-1" in env
     res = str(copy / "state" / "bot.db")
     assert _one(res, "SELECT device_id FROM gateways WHERE id = 1") == world.gw1
-    assert _one(res, "SELECT value FROM server_state WHERE key = 'db_line'") == world.db.get_state("db_line")
+    assert statesql.of_file(res).get("db_line") == world.db.get_state("db_line")
     assert {s["case"] for s in report["slots"]} == {"restored"}
 
 

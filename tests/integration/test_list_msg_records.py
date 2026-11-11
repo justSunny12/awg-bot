@@ -32,6 +32,7 @@ from awgbot.common import config
 from awgbot.infra.db import listsnap
 from awgbot.infra.db.listsnap import expiry
 from awgbot.util import timeutil
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -83,14 +84,12 @@ def _html(*keys: str) -> str:
 
 
 def _raw(db, key: str) -> dict | None:
-    row = db._connection().execute("SELECT value FROM server_state WHERE key = ?",
-                                   (listsnap.PREFIX + key,)).fetchone()
+    row = statesql.row(db._connection(), listsnap.PREFIX + key)
     return None if row is None else json.loads(row[0])
 
 
 def _msg_keys(db) -> list[str]:
-    return [r[0] for r in db._connection().execute(
-        "SELECT key FROM server_state WHERE substr(key, 1, 12) = 'list_snap:m:'").fetchall()]
+    return statesql.keys(db._connection(), "list_snap:m:")
 
 
 def _sent(at: _dt.datetime | None = None) -> str:
@@ -354,7 +353,7 @@ def test_due_names_dead_keys_and_old_hide_and_skips_the_healthy(db, clock):
     gone = _snap(db)
     db.list_msg_put(CHAT, 41, _sent(), _html(gone), MENU_KB, [gone], None)
     with db._tx() as c:                                        # снимка нет совсем (база восстановлена и т. п.)
-        c.execute("DELETE FROM server_state WHERE key = ?", (listsnap.PREFIX + gone,))
+        statesql.delete(c, listsnap.PREFIX + gone)
         db._tx_note(db._TX_COUNTERS)
     healthy = _snap(db)
     db.list_msg_put(CHAT, 42, _sent(), _html(healthy), MENU_KB, [healthy], None)
@@ -470,7 +469,7 @@ def test_a_snapshot_already_bound_to_this_message_binds_again_when_the_record_wa
     key = _snap(db)
     assert db.list_msg_put(CHAT, 30, _sent(), _html(key), HIDE_KB, [key], None) is True
     with db._tx() as c:
-        c.execute("DELETE FROM server_state WHERE key = ?", (f"{listsnap.MSG_PREFIX}{CHAT}:30",))
+        statesql.delete(c, f"{listsnap.MSG_PREFIX}{CHAT}:30")
         db._tx_note(db._TX_COUNTERS)
     assert db.list_msg_get(CHAT, 30) is None and _raw(db, key)["msg"] == 30
     assert db.list_msg_put(CHAT, 30, _sent(), _html(key), None, [key], None) is True, \

@@ -25,6 +25,7 @@ from awgbot.infra.db import Database
 from awgbot.util.rsvjrn import apply as japply
 from awgbot.util.rsvjrn import counts as jcounts
 from tests import jrnequiv
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -307,8 +308,7 @@ def test_a_batch_adds_to_the_counters_once(pair):
     старший номер — отказ, другая сторона — своя нумерация."""
     f = pair.fork()
     conn, did = f._connection(), pair.did
-    conn.execute("INSERT INTO server_state (key, value) VALUES ('last_monthly_reset', '2026-11') "
-                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    statesql.put(conn, "last_monthly_reset", "2026-11")
     conn.commit()
     start = traffic(f, did)
     assert jcounts.apply(conn, _batch("2026-11", did, 100, 50, 10, 5, s=5)) is True
@@ -362,8 +362,7 @@ def test_a_delta_from_before_the_reset_goes_to_the_archive_of_its_month(pair):
 def test_a_delta_of_an_archived_month_adds_to_its_archive_row(pair):
     f = pair.fork()
     conn, did = f._connection(), pair.did
-    conn.execute("INSERT INTO server_state (key, value) VALUES ('last_monthly_reset', '2026-11') "
-                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    statesql.put(conn, "last_monthly_reset", "2026-11")
     conn.execute("INSERT INTO traffic_monthly (device_id, client_id, month, rx, tx, rf_rx, rf_tx, archived_at) "
                  "VALUES (?, ?, '2026-10', 1000, 500, 0, 0, '2026-11-01T00:00:00+05:00')", (did, pair.cid))
     conn.commit()
@@ -421,9 +420,9 @@ def test_the_receivers_month_is_its_last_reset_or_the_calendar(pair):
     from awgbot.util import timeutil
     f = pair.fork()
     conn = f._connection()
-    conn.execute("DELETE FROM server_state WHERE key = 'last_monthly_reset'")
+    statesql.delete(conn, "last_monthly_reset")
     conn.commit()
     assert jcounts.current_month(conn) == timeutil.now().strftime("%Y-%m")
-    conn.execute("INSERT INTO server_state (key, value) VALUES ('last_monthly_reset', '2026-07')")
+    statesql.insert(conn, "last_monthly_reset", "2026-07")
     conn.commit()
     assert jcounts.current_month(conn) == "2026-07"

@@ -17,6 +17,7 @@ from awgbot.agent.blocks import DeviceBlock
 from awgbot.util import timeutil
 
 from tests.integration._restore_merge_common import ADMIN, _one, _sql, make_fresh, make_world
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -78,14 +79,14 @@ def test_other_line_keeps_host_facts_and_takes_the_phrase_only_if_there_is_none(
     fresh.db.set_state("host_boot_id", "new-boot"); fresh.db.set_state("service_started_at", "new")
     fresh.run(copy)
     res = str(copy / "state" / "bot.db")
-    state = dict(sqlite3.connect(res).execute("SELECT key, value FROM server_state").fetchall())
+    state = statesql.of_file(res)
     assert (state["host_boot_id"], state["service_started_at"]) == ("new-boot", "new"), "ложное «хост перезагружен»"
     assert state["backup_passphrase"] == "copy phrase 1", "на новом сервере без фразы функция бэкапов пропала"
     assert "updates_muted" not in state, "«не уведомлять» — факт текущей установки"
     copy2 = world.take_copy(tmp_path / "copy2")
     fresh.db.set_state("backup_passphrase", "current phrase")
     fresh.run(copy2)
-    assert _one(str(copy2 / "state" / "bot.db"), "SELECT value FROM server_state WHERE key = 'backup_passphrase'") \
+    assert statesql.of_file(str(copy2 / "state" / "bot.db")).get("backup_passphrase") \
         == "current phrase"
 
 
@@ -95,7 +96,7 @@ def test_traffic_of_a_live_slot_without_a_current_block_does_not_come_from_the_c
     copy = world.take_copy(tmp_path / "copy")
     world.db.set_state("gwkeep_1", "")
     world.run(copy)
-    keep = json.loads(_one(str(copy / "state" / "bot.db"), "SELECT value FROM server_state WHERE key = 'gwkeep_1'"))
+    keep = json.loads(statesql.of_file(str(copy / "state" / "bot.db")).get("gwkeep_1"))
     assert keep["offer"] == "restore" and "traffic" not in keep
 
 
@@ -186,7 +187,7 @@ def test_a_slot_removed_and_reassigned_after_the_copy_gets_no_offer_of_the_remov
     live = world.files()
     report = world.run(copy)
     assert [(s["slot"], s["case"]) for s in report["slots"]] == [(1, "removed"), (1, "added")]
-    keep = json.loads(_one(str(copy / "state" / "bot.db"), "SELECT value FROM server_state WHERE key = 'gwkeep_1'"))
+    keep = json.loads(statesql.of_file(str(copy / "state" / "bot.db")).get("gwkeep_1"))
     assert keep["hash"] == "new-device" and "offer" not in keep, "настройки снятого предложены новому"
     assert (copy / "awg" / "awglink.conf").read_bytes() == live["awg/awglink.conf"]
 

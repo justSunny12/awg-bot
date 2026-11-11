@@ -76,6 +76,10 @@ def _meta(**kw) -> dict:
 
 @pytest.fixture()
 def v400(monkeypatch):
+    # версии сценариев названы от линии 4.0.0: что осмотр делает с копией ниже линии, в линии
+    # и новее кода, от значения самой линии не зависит
+    from awgbot.common import compat
+    monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     monkeypatch.setattr(cfg, "INSTALLED_VERSION", "4.0.0")
     monkeypatch.setattr(cfg, "ROLE", "client")
 

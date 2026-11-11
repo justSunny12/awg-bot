@@ -430,7 +430,7 @@ def test_the_capture_triggers_live_only_in_the_connection(world):
     (реплика, бэкап) их не видит и событий не пишет."""
     conn = world.db._connection()
     temp = {r[0] for r in conn.execute("SELECT name FROM sqlite_temp_master WHERE type = 'trigger'")}
-    assert {"jrn_cap_clients_u", "jrn_cap_devices_i", "jrn_cap_gateways_d", "jrn_cap_state_u", "jrn_deny_clients_u"} <= temp, sorted(temp)
+    assert {"jrn_cap_clients_u", "jrn_cap_devices_i", "jrn_cap_gateways_d", "jrn_cap_st_mail_u", "jrn_deny_clients_u"} <= temp, sorted(temp)
     before = top(world.db)
     raw = sqlite3.connect(world.db.path)
     try:

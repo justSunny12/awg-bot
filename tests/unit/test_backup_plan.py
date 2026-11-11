@@ -11,6 +11,7 @@ import json
 import pytest
 
 from awgbot.common import config
+from awgbot.common.compat import COMPAT_FLOOR
 from tests.integration._restore_merge_common import World, _sql
 
 pytestmark = pytest.mark.unit
@@ -20,7 +21,7 @@ ADMIN = config.ADMIN_ID
 
 @pytest.fixture()
 def world(services, make_active_client, monkeypatch, tmp_path, fake_awg):
-    monkeypatch.setattr(config, "INSTALLED_VERSION", "4.0.0")
+    monkeypatch.setattr(config, "INSTALLED_VERSION", COMPAT_FLOOR)     # копии этой версии код принимает
     w = World(services, tmp_path / "live")
     monkeypatch.setattr(config, "AWG_DIR", str(w.awg))
     w.admin = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)

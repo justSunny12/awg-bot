@@ -170,24 +170,26 @@ def test_a_base_with_tables_but_without_the_main_one_is_refused(kernel):
         migrate.pending(kernel.conn(), (S1,))
 
 
-def test_with_no_steps_the_schema_start_of_the_product_is_unchanged(tmp_path):
-    """Пока шагов нет, `run` перед `init_schema` и после неё не меняет ни байта
-    схемы и не трогает номер: пол схемы остаётся прежним."""
+def test_on_a_fresh_base_the_start_runs_no_step_and_leaves_the_schema_of_init_schema(tmp_path):
+    """Свежая база — не переход: `run` перед `init_schema` и после неё не меняет
+    ни байта схемы, шагов не исполняет, а номер у базы сразу последний."""
     from awgbot.infra.db import Database
 
     def schema(db) -> list[tuple[str, str]]:
         return [(r[0], r[1]) for r in db._connection().execute(
             "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")]
 
+    last = len(migrate.STEPS)
     plain = Database(tmp_path / "plain.db")
     plain.init_schema()
     db = Database(tmp_path / "run.db")
     try:
-        assert migrate.run(db._kernel, steps=()).fresh
+        assert migrate.run(db._kernel).fresh
         db.init_schema()
-        report = migrate.run(db._kernel, steps=())
-        assert (report.before, report.after, report.fresh, report.steps) == (0, 0, False, ())
-        assert schema(db) == schema(plain) and migrate.user_version(db._connection()) == 0
+        report = migrate.run(db._kernel)
+        assert (report.before, report.after, report.fresh, report.steps) == (last, last, False, ())
+        assert schema(db) == schema(plain)
+        assert migrate.user_version(db._connection()) == migrate.user_version(plain._connection()) == last
     finally:
         db.close()
         plain.close()

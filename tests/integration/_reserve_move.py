@@ -19,6 +19,7 @@ import types
 import pytest
 
 from awgbot.common import config
+from awgbot.common.compat import COMPAT_FLOOR
 from awgbot.domain.services.reserve import compat, dns as dnsmod, inbound, inbound_back, inbound_go, inbound_keep, \
     inbound_recwait, inbound_tgwait, outbound, outbound_forced, outbound_health, outbound_keep, outbound_return, package
 from awgbot.domain.services.reserve.pult import primary as pult_primary
@@ -107,7 +108,7 @@ class DnsWorld:
 def peer_st(**over) -> dict:
     body = {"ready": True, "name": "Beta", "version": "4.0.0", "caps": list(compat.CAPS), "gen": 0, "ports": [45871],
             "self": PEER_IP, "out": "home", "in": "idle", "pkg": {"gen": 0, "fp": ""}, "voters": [],
-            "admin_id": rc.PEER_ADMIN, "admin_opened": False, "gw": True}
+            "admin_id": rc.PEER_ADMIN, "admin_opened": False, "gw": True, "floor": COMPAT_FLOOR}
     body.update(over)
     return body
 

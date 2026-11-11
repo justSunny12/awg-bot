@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import tarfile
 from pathlib import Path
@@ -30,7 +31,12 @@ def test_built_package_contains_every_install_script(tmp_path):
     if not BUILD.exists():
         pytest.skip("build_release.sh отсутствует")
     out = tmp_path / "dist"
-    proc = subprocess.run(["bash", str(BUILD), str(out)], cwd=ROOT,
+    # дерево между выпусками несёт версию без метаданных выпуска: сборка тогда локальная,
+    # без второго ассета (состав архива от этого не зависит)
+    ns: dict = {}
+    exec((ROOT / "awgbot" / "__version__.py").read_text(encoding="utf-8"), ns)
+    local = {} if (ROOT / "docs" / "releases" / f"v{ns['__version__']}.json").exists() else {"AWG_BUILD_LOCAL": "1"}
+    proc = subprocess.run(["bash", str(BUILD), str(out)], cwd=ROOT, env={**os.environ, **local},
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert proc.returncode == 0, proc.stdout.decode(errors="replace")[-2000:]
 

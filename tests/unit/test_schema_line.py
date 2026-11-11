@@ -246,6 +246,11 @@ def test_the_schema_and_conf_are_a_superset_of_the_last_released_tag(tmp_path):
     snap = _tag_snapshot(tag, tmp_path)
     if snap is None:
         pytest.skip(f"нет git или тега {tag} — снимок тега не снять")
+    from awgbot.common.compat import below_floor
+    if below_floor(tag[1:]):
+        # линия начинается с COMPAT_FLOOR: на выпуск ниже него не откатываются и его копий не
+        # принимают — сравнивать с ним нечего, пока в линии не вышел первый выпуск
+        pytest.skip(f"последний выпуск {tag} ниже COMPAT_FLOOR {_floor()} — он вне линии совместимости")
     tagged, cur = _columns(";\n".join(snap["ddl"]) + ";"), _columns(";\n".join(_current_ddl(tmp_path)) + ";")
     assert tagged, f"снимок тега {tag} пуст"
     gone = sorted(set(tagged) - set(cur))

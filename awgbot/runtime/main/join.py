@@ -36,6 +36,7 @@ async def run_join() -> None:
     from awgbot.runtime import linkclient
     os.makedirs(os.path.dirname(config.DB_PATH), exist_ok=True)
     db = pkg.Database(config.DB_PATH)
+    db.migrate_schema()                     # шаги схемы — только здесь, до первого чтения данных
     db.init_schema()
     services = GatewayServices(db)
     st = services.join_state()

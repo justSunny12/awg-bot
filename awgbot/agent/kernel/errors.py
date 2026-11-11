@@ -32,6 +32,18 @@ class SchemaAheadError(MigrateError):
         self.latest = latest
 
 
+class SchemaBehindError(MigrateError):
+    """Схема базы старше кода, а шаги здесь не исполняются: их исполняет только
+    старт службы — перед ним обновление берёт снимок данных для отката."""
+
+    why = "schema_behind"
+
+    def __init__(self, have: int, latest: int) -> None:
+        super().__init__(f"база прежней схемы — сначала запусти сервис (схема базы {have}, код ждёт {latest})")
+        self.have = have
+        self.latest = latest
+
+
 class SchemaPartialError(MigrateError):
     """Таблицы есть, а главной нет: первый старт оборвался посреди создания схемы."""
 
@@ -58,6 +70,18 @@ class StepFailedError(MigrateError):
         super().__init__(f"шаг схемы {number} ({title}) не прошёл: {cause}")
         self.number = number
         self.cause = cause
+
+
+class StepUnownedError(MigrateError):
+    """В базе ключи состояния, которых нет в реестре владения: раскладывать их некуда."""
+
+    why = "state_unowned"
+
+    def __init__(self, number: int, title: str, keys: tuple[str, ...]) -> None:
+        shown = ", ".join(keys[:20]) + (f" и ещё {len(keys) - 20}" if len(keys) > 20 else "")
+        super().__init__(f"шаг схемы {number} ({title}) не прошёл: ключи состояния без владельца — {shown}")
+        self.number = number
+        self.keys = keys
 
 
 class StepUnbalancedError(MigrateError):

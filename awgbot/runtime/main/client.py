@@ -47,6 +47,7 @@ async def main() -> None:
         return
 
     db = pkg.Database(config.DB_PATH)
+    db.migrate_schema()                     # шаги схемы — только здесь, до первого чтения данных
     db.init_schema()
     services = pkg.Services(db)
     services.ensure_admin_client()          # админ — тоже пользователь VPN

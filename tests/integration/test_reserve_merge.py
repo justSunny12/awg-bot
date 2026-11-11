@@ -22,6 +22,7 @@ from awgbot.domain.backup.merge import policy as P
 from awgbot.domain.backup.merge import reserve as M
 from awgbot.infra.db import Database
 from awgbot.util import timeutil
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 
@@ -397,18 +398,24 @@ def test_the_menu_state_is_taken_from_the_replica(trio):
     assert t.result("SELECT chat_id, nav_message_id FROM ui_state ORDER BY chat_id") == [(2001, 999), (2002, 5)]
 
 
-def test_only_whitelisted_server_state_keys_changed_on_the_reserve_come_back(trio):
+def _state_put(t, which: str, key: str, value: str) -> None:
+    """Строка состояния сырым SQL — в таблицу, где лежит ключ."""
+    t.sql(which, f"INSERT INTO {statesql.table(key)} (key, value, updated_at) VALUES (?, ?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value, statesql.STAMP))
+
+
+def test_only_whitelisted_state_keys_changed_on_the_reserve_come_back(trio):
     t = trio()
-    t.sql("base", "INSERT INTO server_state VALUES ('email_login', 'old@example.org')")
-    t.sql("cur", "INSERT INTO server_state VALUES ('email_login', 'old@example.org')")
-    t.sql("rep", "INSERT INTO server_state VALUES ('email_login', 'old@example.org')")
-    t.sql("rep", "UPDATE server_state SET value = 'new@example.org' WHERE key = 'email_login'")
-    t.sql("cur", "INSERT INTO server_state VALUES ('backup_passphrase', 'DUMMY-main')")
-    t.sql("rep", "INSERT INTO server_state VALUES ('backup_passphrase', 'DUMMY-reserve')")
-    t.sql("rep", "INSERT INTO server_state VALUES ('rsv_in', '{\"state\": \"serving\"}')")
-    t.sql("rep", "INSERT INTO server_state VALUES ('email_check', '1')")
+    _state_put(t, "base", "email_login", "old@example.org")
+    _state_put(t, "cur", "email_login", "old@example.org")
+    _state_put(t, "rep", "email_login", "old@example.org")
+    _state_put(t, "rep", "email_login", "new@example.org")
+    _state_put(t, "cur", "backup_passphrase", "DUMMY-main")
+    _state_put(t, "rep", "backup_passphrase", "DUMMY-reserve")
+    _state_put(t, "rep", "rsv_in", '{"state": "serving"}')
+    _state_put(t, "rep", "email_check", "1")
     t.merge()
-    state = dict(t.result("SELECT key, value FROM server_state"))
+    state = statesql.of_file(t.paths["cur"])
     assert state["email_login"] == "new@example.org"
     assert state["email_check"] == "1", "ключ белого списка, заведённый на резерве"
     assert state["backup_passphrase"] == "DUMMY-main", "ключ вне белого списка реплика не перетирает"
@@ -418,10 +425,10 @@ def test_only_whitelisted_server_state_keys_changed_on_the_reserve_come_back(tri
 def test_a_whitelisted_key_removed_on_the_reserve_is_removed(trio):
     t = trio()
     for w in ("base", "cur", "rep"):
-        t.sql(w, "INSERT INTO server_state VALUES ('email_password', 'DUMMY')")
-    t.sql("rep", "DELETE FROM server_state WHERE key = 'email_password'")
+        _state_put(t, w, "email_password", "DUMMY")
+    t.sql("rep", f"DELETE FROM {statesql.table('email_password')} WHERE key = 'email_password'")
     t.merge()
-    assert t.result("SELECT COUNT(*) FROM server_state WHERE key = 'email_password'") == [(0,)]
+    assert "email_password" not in statesql.of_file(t.paths["cur"])
 
 
 # ── конфликты уникальных значений ────────────────────────────────────────────

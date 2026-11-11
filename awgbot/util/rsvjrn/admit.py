@@ -70,7 +70,8 @@ def admit(ev: "Event", guest: bool, schema: Schema) -> tuple["Event | None", str
         return None, "операция не из журнала"
     if not all(isinstance(v, (dict, type(None))) for v in (ev.c, ev.o)):
         return None, "образ строки не по форме"
-    if ev.t not in TABLES:
+    # состояние на проводе — одним прежним именем; таблицы состояния базы на провод не выходят
+    if ev.t != _state.WIRE and (ev.t not in TABLES or ev.t in _state.table_names()):
         return None, "таблица не из журнала"
     if ev.t == _state.WIRE:
         if set(ev.k) != {"key"} or ev.k["key"] not in STATE_DECISION:

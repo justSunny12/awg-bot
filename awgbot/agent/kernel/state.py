@@ -7,15 +7,25 @@
 смена хранилища — правка их всех разом. Здесь они сведены в один набор
 операций по соединению и ключу: хранилище меняется правкой этого файла.
 
+Где ключ лежит. У каждого владельца своя таблица `st_<модуль>` (перечень и формы
+ключей — записи `state` реестра владения), строка — ключ, значение и время
+последней записи (`updated_at` ставит шов; в журнал резерва оно не идёт — там
+по-прежнему ключ и значение). Ключ и значение — дословно те, что называет
+вызывающий. Операции по началу ключа и «все ключи» обходят все таблицы, где
+такие ключи могут лежать.
+
 Чего шов не делает: соединения не открывает, транзакций не ведёт и ничего не
 коммитит — всё это у вызывающего (ядро, оператор всей базы). Соединение —
 любое: рабочее, сырое, присоединённая база (`schema`).
 
 Владелец ключа. Каждое обращение по ключу сверяется с реестром владения: у
 ключа должна быть запись `state` (или он записан снятым). Ключ без записи вне
-строгого режима работает как раньше и один раз попадает в журнал; в строгом —
+строгого режима читается и пишется в таблице ядра и один раз попадает в журнал
+ошибкой: хост из-за пропущенной формы не падает, а пропажа видна. В строгом —
 отказ с именем ключа: строгий режим включает прогон тестов, и весь набор
-стережёт «у ключа, который трогает продукт, есть владелец».
+стережёт «у ключа, который трогает продукт, есть владелец». В таблице ядра
+лежат и снятые ключи (писателя у них нет, но прежние значения ещё читают), и
+ключи, допущенные прогону.
 """
 from __future__ import annotations
 
@@ -24,6 +34,7 @@ import logging
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Final, Iterable, Sequence
 
 from awgbot.proto import owners
@@ -32,13 +43,15 @@ from .errors import KernelError
 
 log = logging.getLogger("awgbot.db")
 
-# Таблица базы, где состояние лежит сегодня. Имя встречается только здесь, в DDL
-# схемы и в тексте триггеров журнала, который строится по `tables()`.
-TABLE: Final = "server_state"
 # Имя состояния в ФОРМАТАХ: поле `t` события журнала резерва на проводе и строка
-# отчёта слияния. С именем таблицы совпадает исторически и от него не зависит:
-# смена хранилища провода не меняет — вторая сторона пары читает прежнее слово.
+# отчёта слияния. Это имя прежней общей таблицы состояния; от таблиц базы оно не
+# зависит: смена хранилища провода не меняет — вторая сторона пары читает прежнее слово.
 WIRE: Final = "server_state"
+# Таблица ключей без своей: ключ без записи реестра (вне строгого режима), снятый,
+# допущенный прогону.
+FALLBACK: Final = "st_kernel"
+# Пояс хранения — постоянный UTC+3, как у остальных моментов базы.
+_STORE_TZ: Final = timezone(timedelta(hours=3))
 
 Con = sqlite3.Connection | sqlite3.Cursor
 
@@ -62,13 +75,10 @@ class StateTable:
     а не один ключ."""
     name: str                                   # таблица базы
     tag: str                                    # её имя в именах триггеров журнала (`jrn_deny_<tag>_i`)
-    forms: tuple[str, ...] | None = None        # формы ключей реестра; None — все ключи
+    forms: tuple[str, ...] = ()                 # формы ключей реестра
 
     def holds(self, key: str) -> bool:
-        if self.forms is None:
-            return True
-        rec = _find(key)
-        return rec is not None and rec.form in self.forms
+        return _home(key) == self.name
 
     def keys_of(self, keys: Iterable[str]) -> tuple[str, ...]:
         """Ключи перечня, которые лежат в этой таблице, — в порядке перечня."""
@@ -78,52 +88,95 @@ class StateTable:
         return f"{schema}.{self.name}" if schema else self.name
 
 
+@functools.lru_cache(maxsize=1)
 def tables() -> tuple[StateTable, ...]:
-    """Таблицы состояния базы. Сегодня одна — в ней все ключи."""
-    return (StateTable(TABLE, "state"),)
+    """Таблицы состояния базы — записи `state` реестра владения, по порядку записи."""
+    reg = owners.load()
+    out = tuple(StateTable(rec.name, rec.name, reg.state_forms(table=rec.name)) for rec in reg.of_kind("state"))
+    if FALLBACK not in {t.name for t in out}:
+        raise owners.OwnersError(f"в реестре нет записи [state.{FALLBACK}] — ключам без своей таблицы некуда лечь")
+    return out
 
 
+@functools.lru_cache(maxsize=1)
 def table_names() -> frozenset[str]:
     return frozenset(t.name for t in tables())
 
 
+@functools.lru_cache(maxsize=1)
+def _by_name() -> dict[str, StateTable]:
+    return {t.name: t for t in tables()}
+
+
+def _home(key: str) -> str:
+    """Имя таблицы ключа: по записи реестра; без записи и у снятого — таблица ядра."""
+    rec = _find(key)
+    return rec.table if rec is not None and rec.table else FALLBACK
+
+
 def _table(key: str) -> StateTable:
     """Таблица ключа."""
-    for t in tables():
-        if t.holds(key):
-            return t
-    raise UnownedKeyError(key)
+    return _by_name()[_home(key)]
 
 
+def _head(form: str) -> tuple[str, bool]:
+    """Постоянное начало формы и признак «дальше — переменная часть»."""
+    cut = min((i for i in (form.find("N"), form.find("*")) if i >= 0), default=-1)
+    return (form, False) if cut < 0 else (form[:cut], True)
+
+
+@functools.lru_cache(maxsize=1024)
 def _tables_of_prefix(prefix: str) -> tuple[StateTable, ...]:
-    """Таблицы, где могут лежать ключи с таким началом."""
-    return tuple(t for t in tables() if t.forms is None or t.holds(prefix + "x")
-                 or any(_form(f).sample().startswith(prefix) for f in t.forms))
+    """Таблицы, где могут лежать ключи с таким началом: у формы с таким началом
+    и у формы, чьё постоянное начало короче (остаток — её переменная часть).
+    Таблица ядра — всегда: в ней ключи без формы."""
+    def may(form: str) -> bool:
+        head, open_end = _head(form)
+        return head.startswith(prefix) or (open_end and prefix.startswith(head))
+    return tuple(t for t in tables() if t.name == FALLBACK or any(may(f) for f in t.forms))
 
 
-def _form(form: str) -> owners.StateKey:
-    """Форма ключа без записи реестра — ради её образца и шаблона."""
-    return owners.StateKey(form, "", "", "", "", "")
+def _now() -> str:
+    """Момент записи строкой базы: до секунд, в поясе хранения."""
+    return datetime.now(_STORE_TZ).isoformat(timespec="seconds")
 
 
 def event_table(wire_table: str, row_key: dict[str, object]) -> str:
     """Таблица базы для события журнала резерва: у события состояния (`t` равно
     `WIRE`) — таблица его ключа, у прочих — та, что названа в событии. Применитель
-    журнала кладёт образ строки общим SQL по имени таблицы; столбцы у таблиц
-    состояния одни — `key`, `value`."""
+    журнала читает строку общим SQL по имени таблицы (столбцы у таблиц состояния
+    одни — `key`, `value`), а пишет операциями шва: время записи ставит он."""
     if wire_table != WIRE:
         return wire_table
     key = row_key.get("key")
-    for t in tables():
-        if t.forms is None or (isinstance(key, str) and t.holds(key)):
-            return t.name
-    return TABLE
+    return _home(key) if isinstance(key, str) else FALLBACK
 
 
 def present(names: Iterable[str]) -> bool:
-    """Есть ли среди таблиц базы таблицы состояния."""
+    """Есть ли среди таблиц базы таблицы состояния (все: раскладка либо эта, либо не эта)."""
     have = set(names)
-    return any(t.name in have for t in tables())
+    return all(t.name in have for t in tables())
+
+
+def former(names: Iterable[str]) -> bool:
+    """Среди таблиц базы — общая таблица состояния прежней раскладки (её имя — то же
+    слово, что на проводе журнала): здесь её никто не читает."""
+    return WIRE in set(names)
+
+
+def laid_out(con: Con, *, schema: str = "") -> bool:
+    """База этой раскладки: все таблицы состояния на месте. Чужой файл (реплика и
+    снимок второго сервера, база под инструментом) прежней раскладки состояние
+    держит одной общей таблицей, которой шов не читает, — такой файл вызывающий
+    отвергает словами причины до первого обращения по ключу."""
+    master = f"{schema}.sqlite_master" if schema else "sqlite_master"
+    return present(str(r[0]) for r in con.execute(f"SELECT name FROM {master} WHERE type = 'table'"))
+
+
+# слова отказа для данных второй стороны пары — одни у пакета, реплики и слияния
+PEER_FORMER: Final = "данные второго сервера прежней схемы — нужен тот же выпуск на обоих серверах"
+# и для своей базы под инструментом, который шагов схемы не исполняет
+OWN_FORMER: Final = "база прежней схемы — сначала запусти сервис"
 
 
 def probe(con: Con, *, schema: str = "") -> None:
@@ -154,6 +207,7 @@ def set_strict(on: bool, test_forms: Iterable[str] = ()) -> None:
     _test_heads = tuple(f[:-1] for f in forms if f.endswith("*"))
     _known.cache_clear()
     _find.cache_clear()
+    _tables_of_prefix.cache_clear()
     _warned.clear()
     refused.clear()
 
@@ -182,7 +236,7 @@ def _unowned(key: str) -> None:
         raise UnownedKeyError(key)
     if key not in _warned and len(_warned) < _WARNED_MAX:
         _warned.add(key)
-        log.warning("состояние: ключ %r без владельца в реестре — работает как раньше", key)
+        log.error("состояние: ключ %r без владельца в реестре — лежит в таблице ядра %s", key, FALLBACK)
 
 
 def check(key: str) -> None:
@@ -223,21 +277,23 @@ def put(con: Con, key: str, value: str, *, schema: str = "", skip_same: bool = F
         row = con.execute(f"SELECT value FROM {ref} WHERE key = ?", (key,)).fetchone()
         if row is not None and row[0] == value:
             return False
-    con.execute(f"INSERT INTO {ref} (key, value) VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+    con.execute(f"INSERT INTO {ref} (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) "
+                "DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", (key, value, _now()))
     return True
 
 
 def add(con: Con, key: str, value: str, *, schema: str = "") -> None:
     """Новый ключ; занят — `sqlite3.IntegrityError` (чужое значение не затирается)."""
     check(key)
-    con.execute(f"INSERT INTO {_table(key).ref(schema)} (key, value) VALUES (?, ?)", (key, value))
+    con.execute(f"INSERT INTO {_table(key).ref(schema)} (key, value, updated_at) VALUES (?, ?, ?)",
+                (key, value, _now()))
 
 
 def change(con: Con, key: str, value: str, *, schema: str = "") -> bool:
     """Заменить значение существующего ключа; ключа нет — ничего и False."""
     check(key)
-    cur = con.execute(f"UPDATE {_table(key).ref(schema)} SET value = ? WHERE key = ?", (value, key))
+    cur = con.execute(f"UPDATE {_table(key).ref(schema)} SET value = ?, updated_at = ? WHERE key = ?",
+                      (value, _now(), key))
     return bool(cur.rowcount)
 
 
@@ -269,8 +325,10 @@ def _by_table(keys: Iterable[str]) -> list[tuple[StateTable, list[str]]]:
 def change_many(con: Con, pairs: Sequence[tuple[str, str]], *, schema: str = "") -> None:
     """Заменить значения существующих ключей: [(ключ, значение)]."""
     by_key = dict(pairs)
+    now = _now()
     for t, keys in _by_table(by_key):
-        con.executemany(f"UPDATE {t.ref(schema)} SET value = ? WHERE key = ?", [(by_key[k], k) for k in keys])
+        con.executemany(f"UPDATE {t.ref(schema)} SET value = ?, updated_at = ? WHERE key = ?",
+                        [(by_key[k], now, k) for k in keys])
 
 
 def delete_many(con: Con, keys: Iterable[str], *, schema: str = "") -> None:

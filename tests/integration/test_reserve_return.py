@@ -28,6 +28,7 @@ from awgbot.util.rsvpkg import seal
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, notices, sent
+from tests import statesql
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
@@ -579,6 +580,5 @@ def test_the_return_without_a_journal_sends_the_report_as_before_and_keeps_no_sn
     texts = [n.text for n in notices(svc.reserve_wiped_in())]
     assert texts and "снова здесь" in texts[0] and "Планшет 8" in texts[0], texts
     assert not [t for t in texts if t.startswith("⚠️ Не перенесен")], "Т-Ж4 на прежнем пути"
-    left = svc.db._connection().execute(
-        "SELECT COUNT(*) FROM server_state WHERE substr(key, 1, 10) = 'list_snap:'").fetchone()[0]
+    left = statesql.count(svc.db._connection(), "list_snap:")
     assert left == 0, "на прежнем пути возврата лёг снимок списка"

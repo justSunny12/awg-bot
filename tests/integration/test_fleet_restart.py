@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.common import config
+from awgbot.common import compat, config
 from awgbot.infra import awglock
 from awgbot.runtime.linkserver import upd as ls_upd
 from awgbot.util import gwlink
@@ -61,6 +61,8 @@ async def test_the_wire_carries_the_command_and_the_answer(services, link, monke
     """hello шлюза, отставшего от выпуска набора, — upd той же сессией (догон);
     upd_ack done — итог в базе, уведомление крючком main."""
     monkeypatch.setattr(config, "INSTALLED_VERSION", "4.0.1")
+    # версии сценария названы от линии 4.0.0: догон отставшего шлюза от значения линии не зависит
+    monkeypatch.setattr(compat, "COMPAT_FLOOR", "4.0.0")
     monkeypatch.setattr(awglock, "generation", lambda: 1)
     services._update_store([rel("v4.0.0", both=True), rel("v4.0.1", both=True)], {})
     services.fleet_run_set({"id": "a1b2c3d4", "tag": "v4.0.1", "state": "done", "steps": [], "prev": "v4.0.0"})

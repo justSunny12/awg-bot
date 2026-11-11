@@ -41,7 +41,10 @@ def _st(**over) -> dict:
 
 @pytest.fixture()
 def paired(services, rsv, monkeypatch):
-    rc.pair_as_inviter(services, rsv)
+    # сценарии — про сторону, которая линию не называет: она стоит на линии до появления поля;
+    # этот сервер в них — на той же линии, пока тест сам не поставит ему другую
+    monkeypatch.setattr(compat, "COMPAT_FLOOR", compat.LEGACY_FLOOR)
+    rc.pair_as_inviter(services, rsv, floor=compat.LEGACY_FLOOR)
     monkeypatch.setattr(services, "reserve_pkg_in_present", lambda: True)   # пакет второй стороны на месте
     return services
 
@@ -151,7 +154,7 @@ def test_a_side_stored_by_the_previous_code_is_corrected_by_the_first_st(paired)
     первый же `st` ставит настоящую линию."""
     paired.reserve_st_in(_st())
     stale = dict(paired.reserve_peer_state())
-    assert stale["floor"] == line.COMPAT_FLOOR
+    assert stale["floor"] == compat.COMPAT_FLOOR
     paired.rsv_put("rsv_peer_state", stale)
     assert _whys(paired) == ("", ""), "до первого st запись прежнего вида сломала расчёт"
     paired.reserve_st_in(_st(floor="5.0.0"))
@@ -167,12 +170,20 @@ def test_a_stored_side_without_the_line_at_all_does_not_break_the_card(paired):
 
 # ── приём: сопряжение ───────────────────────────────────────────────────────
 
+def _as_sent(body: dict, sent: dict) -> dict:
+    """Слово сопряжения ровно с той линией, что названа в `sent`: общий помощник
+    называет линию этого кода, а сторона 4.2.0 поля не шлёт вовсе."""
+    if "floor" not in sent:
+        body.pop("floor", None)
+    return body
+
+
 @pytest.mark.parametrize("sent, want", [({"floor": "5.0.0"}, "5.0.0"), ({}, "4.0.0"), ({"floor": "мусор"}, "4.0.0")],
                          ids=["named", "absent-as-4.2.0", "garbage"])
 def test_the_inviter_takes_the_line_of_the_acceptor_from_its_hello(services, rsv, monkeypatch, sent, want):
     monkeypatch.setattr(compat, "COMPAT_FLOOR", "5.1.0")       # своя линия ни в один исход попасть не должна
     res = services.reserve_invite_issue()
-    assert services.reserve_pair_hello(Acceptor(res["state"]["id"]).hello(**sent))["ok"]
+    assert services.reserve_pair_hello(_as_sent(Acceptor(res["state"]["id"]).hello(**sent), sent))["ok"]
     assert invitemod._live()["peer"]["floor"] == want
 
 
@@ -182,7 +193,7 @@ def test_the_acceptor_takes_the_line_of_the_inviter_from_pair_eph(services, rsv,
     monkeypatch.setattr(compat, "COMPAT_FLOOR", "5.1.0")
     inv = Inviter()
     services.reserve_accept_go(inv.token, True)
-    res = services.reserve_accept_eph_in(inv.eph_reply(services.reserve_accept_hello_body(), **sent))
+    res = services.reserve_accept_eph_in(_as_sent(inv.eph_reply(services.reserve_accept_hello_body(), **sent), sent))
     assert res["peer"]["floor"] == want
 
 

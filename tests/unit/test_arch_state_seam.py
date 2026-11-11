@@ -1,13 +1,19 @@
 """Сторож шва состояния (`awgbot/agent/kernel/state.py`).
 
 Что проверяется:
-- имя таблицы состояния строкой кода стоит только в закрытом перечне файлов
-  (шов и DDL схемы); перечень закрыт в обе стороны — новый файл с именем
-  таблицы и файл перечня, переставший его называть, одинаково провал;
-  константу имени таблицы из шва никто наружу не берёт;
+- имя таблицы состояния строкой кода стоит только в закрытом перечне файлов:
+  прежней общей таблицы — в шве (оно же имя на проводе журнала) и в шаге схемы,
+  который её раскладывает; таблиц владельцев — в шве и в реестре; перечень
+  закрыт в обе стороны — новый файл с именем таблицы и файл перечня,
+  переставший его называть, одинаково провал; константу имени таблицы из шва
+  никто наружу не берёт;
 - текст триггеров журнала, построенный по описанию таблиц состояния, равен
-  прежнему (эталоны `tests/fixtures/jrn_triggers_*.sql` сняты до перевода);
-- операции шва: один ключ, перечень, начало ключа, присоединённая база;
+  эталону (`tests/fixtures/jrn_triggers_*.sql`): тройка запрета и тройка захвата
+  на каждой таблице, где лежат ключи-решения;
+- ключ лежит в таблице своего владельца по реестру; ключ без формы, снятый и
+  допущенный прогону — в таблице ядра; время записи ставит шов;
+- операции шва: один ключ, перечень, начало ключа (по всем таблицам, где такие
+  ключи могут лежать), присоединённая база;
 - владелец ключа: строгий режим отказывает на ключе без записи реестра, вне
   его — одно предупреждение на ключ; строгий режим и допуск ключей тестов
   задаёт только `tests/conftest.py`, и допуск не накрывает ключи продукта.
@@ -21,12 +27,13 @@ from __future__ import annotations
 
 import ast
 import logging
+import re
 import sqlite3
 from pathlib import Path
 
 import pytest
 
-from awgbot.agent.kernel import state
+from awgbot.agent.kernel import state, tables
 from awgbot.proto import owners
 from awgbot.util.rsvjrn import admit, classes, triggers
 from awgbot.util.rsvjrn.apply import Event
@@ -38,11 +45,14 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures"
 SEAM = "awgbot/agent/kernel/state.py"
 
+FORMER = "server_state"                 # общая таблица состояния прежней раскладки; оно же имя на проводе
 # файл → почему имя таблицы состояния стоит в нём строкой
 NAMED_IN: dict[str, str] = {
-    SEAM: "шов: имя таблицы и имя состояния на проводе журнала",
-    "awgbot/infra/db/schema/ddl.py": "DDL схемы: создание таблицы",
+    SEAM: "шов: имя состояния на проводе журнала и таблица ключей без своей",
+    "awgbot/agent/kernel/steps/s001.py": "шаг схемы: раскладывает прежнюю общую таблицу и удаляет её",
+    "awgbot/proto/owners.py": "реестр: пример имени таблицы в тексте отказа загрузчика",
 }
+_OWNER_TABLE = re.compile(r"\b(" + "|".join(sorted(state.table_names())) + r")\b")
 
 
 def _code_strings(src: str) -> list[tuple[int, str]]:
@@ -56,17 +66,17 @@ def _code_strings(src: str) -> list[tuple[int, str]]:
 
 
 def names_the_table(src: str) -> list[int]:
-    return [line for line, value in _code_strings(src) if state.TABLE in value]
+    return [line for line, value in _code_strings(src) if FORMER in value or _OWNER_TABLE.search(value)]
 
 
 def takes_the_table_name(src: str) -> list[int]:
-    """Строки, где из шва берут константу имени таблицы (`state.TABLE`, `from … import TABLE`)."""
+    """Строки, где из шва берут константу имени таблицы (`state.FALLBACK`, `from … import FALLBACK`)."""
     tree = ast.parse(src)
     aliases = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
                and n.module == "awgbot.agent.kernel" for a in n.names if a.name == "state"}
     out = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
-           and n.module == "awgbot.agent.kernel.state" and any(a.name == "TABLE" for a in n.names)]
-    out += [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "TABLE"
+           and n.module == "awgbot.agent.kernel.state" and any(a.name == "FALLBACK" for a in n.names)]
+    out += [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "FALLBACK"
             and (ast.unparse(n.value) in aliases or ast.unparse(n.value).endswith("kernel.state"))]
     return sorted(out)
 
@@ -98,16 +108,19 @@ def test_nobody_takes_the_table_name_out_of_the_seam():
     ('sql = f"DELETE FROM {schema}.server_state"\n', True, False),
     ('"""В server_state лежит отметка."""\nx = 1  # server_state\n', False, False),
     ('def f():\n    """server_state."""\n    return "state"\n', False, False),
-    ('from awgbot.agent.kernel import state as _s\ncon.execute(f"SELECT 1 FROM {_s.TABLE}")\n', False, True),
-    ('from awgbot.agent.kernel.state import TABLE\n', False, True),
-    ('import awgbot.agent.kernel.state\nawgbot.agent.kernel.state.TABLE\n', False, True),
+    ('con.execute("SELECT value FROM st_reserve WHERE key = ?")\n', True, False),
+    ('sql = f"DELETE FROM {schema}.st_ui"\n', True, False),
+    ('x = "st_reserved"; y = "first_kernel"  # st_kernel\n', False, False),
+    ('from awgbot.agent.kernel import state as _s\ncon.execute(f"SELECT 1 FROM {_s.FALLBACK}")\n', False, True),
+    ('from awgbot.agent.kernel.state import FALLBACK\n', False, True),
+    ('import awgbot.agent.kernel.state\nawgbot.agent.kernel.state.FALLBACK\n', False, True),
     ('from awgbot.agent.kernel import state as _s\n_s.get(con, "db_line")\nev.t == _s.WIRE\n', False, False),
 ])
 def test_the_scan_sees_the_name_in_code_and_not_in_prose(code, named, taken):
     assert (bool(names_the_table(code)), bool(takes_the_table_name(code))) == (named, taken), code
 
 
-# ── триггеры журнала: текст прежний ─────────────────────────────────────────
+# ── триггеры журнала: текст равен эталону ───────────────────────────────────
 
 def _schema(tmp_path) -> dict:
     from awgbot.infra.db import Database
@@ -120,7 +133,7 @@ def _schema(tmp_path) -> dict:
 
 
 @pytest.mark.parametrize("name, guest", [("main", False), ("guest", True)])
-def test_the_journal_triggers_are_the_same_text_as_before(tmp_path, name, guest):
+def test_the_journal_triggers_are_the_same_text_as_the_reference(tmp_path, name, guest):
     was = (FIXTURES / f"jrn_triggers_{name}.sql").read_text(encoding="utf-8")
     got = "\n".join(triggers.statements(_schema(tmp_path), guest)) + "\n"
     assert got == was, "текст триггеров журнала изменился — запрет и захват решений стоят иначе"
@@ -129,13 +142,24 @@ def test_the_journal_triggers_are_the_same_text_as_before(tmp_path, name, guest)
 def test_state_triggers_stand_on_every_state_table_with_decisions(tmp_path):
     """По описанию таблиц: тройка запрета и тройка захвата на таблицу, событие — именем провода."""
     text = triggers.statements(_schema(tmp_path), guest=False)
+    with_decisions = [st for st in state.tables() if st.keys_of(classes.STATE_DECISION)]
+    assert len(with_decisions) >= 2, "решения лежат меньше чем в двух таблицах состояния — сторож пуст"
+    covered: list[str] = []
     for st in state.tables():
-        assert st.keys_of(classes.STATE_DECISION), "в единственной таблице состояния нет решений — сторож пуст"
         mine = [s for s in text if f" ON main.{st.name} " in s]
+        keys = st.keys_of(classes.STATE_DECISION)
+        if not keys:
+            assert mine == [], f"{st.name}: решений в таблице нет, а триггеры стоят"
+            continue
         assert len(mine) == 6, mine
         assert sorted(s.split()[6] for s in mine) == sorted(
             f"jrn_{kind}_{st.tag}_{op}" for kind in ("deny", "cap") for op in "iud")
         assert all(f"'{state.WIRE}'" in s for s in mine if "jrn_cap_" in s)
+        # в условии триггера — ровно решения этой таблицы: чужой ключ в неё не ляжет, свой не пропущен
+        for s in mine:
+            assert set(re.findall(r"'([a-z_]+)'", s.split(" BEGIN ")[0])) == set(keys), s
+        covered += keys
+    assert sorted(covered) == sorted(classes.STATE_DECISION), "ключ-решение остался без триггеров"
 
 
 def test_the_wire_name_of_state_events_is_the_former_one():
@@ -147,8 +171,14 @@ def test_the_wire_name_of_state_events_is_the_former_one():
     assert why == "" and got is not None and got.c == {"value": "1"}
     assert admit.admit(Event(i=1, e=1, t=state.WIRE, op="U", k={"key": "db_line"}, c={"value": "1"}), False,
                        admit.Schema(sqlite3.connect(":memory:")))[0] is None
-    assert state.event_table(state.WIRE, {"key": key}) in state.table_names()
+    table = owners.load().find_state(key).table
+    assert state.event_table(state.WIRE, {"key": key}) == table
     assert state.event_table("devices", {"id": 1}) == "devices"
+    # таблица состояния базы на провод не выходит: событие с её именем — чужое
+    con = sqlite3.connect(":memory:")
+    tables.ensure_state(con)
+    got, why = admit.admit(Event(i=1, e=1, t=table, op="U", k={"key": key}, c={"value": "1"}), False, admit.Schema(con))
+    assert got is None and why == "таблица не из журнала"
 
 
 # ── операции шва ────────────────────────────────────────────────────────────
@@ -156,10 +186,80 @@ def test_the_wire_name_of_state_events_is_the_former_one():
 @pytest.fixture
 def con():
     c = sqlite3.connect(":memory:")
-    for st in state.tables():
-        c.execute(f"CREATE TABLE {st.name} (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    tables.ensure_state(c)
     yield c
     c.close()
+
+
+def _raw(c, key: str, value: str) -> None:
+    """Строка мимо шва — в таблицу, куда шов кладёт такой ключ."""
+    table = state.event_table(state.WIRE, {"key": key})
+    c.execute(f"INSERT INTO {table} (key, value, updated_at) VALUES (?, ?, '')", (key, value))
+
+
+def _where(c, key: str) -> list[str]:
+    return [st.name for st in state.tables()
+            if c.execute(f"SELECT 1 FROM {st.name} WHERE key = ?", (key,)).fetchone()]
+
+
+# ── раскладка: ключ лежит у владельца ────────────────────────────────────────
+
+def test_every_form_of_the_registry_is_kept_in_the_table_of_its_owner(con):
+    reg = owners.load()
+    for rec in reg.state:
+        if rec.retired:
+            continue
+        key = rec.sample()
+        state.put(con, key, "v")
+        assert _where(con, key) == [rec.table], f"{key}: лежит в {_where(con, key)}, владелец — {rec.table}"
+        assert state.get(con, key) == "v" and state.has(con, key)
+    assert sorted(state.all_keys(con)) == sorted(k.sample() for k in reg.state if not k.retired)
+    assert {st.name for st in state.tables()} == {r.name for r in reg.of_kind("state")}
+
+
+def test_keys_without_a_table_of_their_own_are_kept_in_the_kernel_table(con, loose):
+    retired = owners.load().state_forms(retired=True)[0].replace("N", "4").replace("*", "x")
+    for key in (retired, "zz_nobody", conftest.TEST_STATE_KEYS[0]):
+        state.put(con, key, "1")
+        assert _where(con, key) == [state.FALLBACK], key
+    assert state.FALLBACK in state.table_names()
+
+
+def test_the_seam_stamps_the_time_of_every_write(con, monkeypatch):
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+03:00", state._now()), "момент — не в поясе хранения"
+    stamps = iter(f"2026-11-11T10:00:0{n}+03:00" for n in range(9))
+    monkeypatch.setattr(state, "_now", lambda: next(stamps))
+
+    def at(key):
+        return con.execute(f"SELECT updated_at FROM {_where(con, key)[0]} WHERE key = ?", (key,)).fetchone()[0]
+    state.put(con, "db_line", "a")
+    assert at("db_line") == "2026-11-11T10:00:00+03:00"
+    state.put(con, "db_line", "b")
+    assert at("db_line") == "2026-11-11T10:00:01+03:00"
+    state.change(con, "db_line", "c")
+    assert at("db_line") == "2026-11-11T10:00:02+03:00"
+    state.add(con, "list_snap:abc", "1")
+    assert at("list_snap:abc") == "2026-11-11T10:00:03+03:00"
+    state.change_many(con, [("db_line", "d"), ("list_snap:abc", "2")])
+    assert at("db_line") == at("list_snap:abc") == "2026-11-11T10:00:04+03:00"
+    assert state.put(con, "db_line", "d", skip_same=True) is False            # то же значение — и время прежнее
+    assert at("db_line") == "2026-11-11T10:00:04+03:00"
+    assert sorted(state.select(con)) == [("db_line", "d"), ("list_snap:abc", "2")]   # наружу — ключ и значение
+
+
+def test_a_key_prefix_spans_every_table_that_may_hold_such_keys(con):
+    rows = {"gw_join_1": "st_slots", "gw_keep_ask": "st_gw", "gwupd_3": "st_updates", "gwcfg_gen": "st_gw",
+            "gwcfg_gen_2": "st_slots", "routing_gw_ping_1": "st_slots", "routing_link_ok": "st_routing"}
+    for key in rows:
+        state.put(con, key, key)
+    assert {k: _where(con, k)[0] for k in rows} == rows
+    assert sorted(k for k, _v in state.select(con, prefix="gw")) == sorted(k for k in rows if k.startswith("gw"))
+    assert sorted(k for k, _v in state.select(con, prefix="gwcfg_gen")) == ["gwcfg_gen", "gwcfg_gen_2"]
+    assert sorted(k for k, _v in state.select(con, prefix="routing_")) == ["routing_gw_ping_1", "routing_link_ok"]
+    state.delete_prefix(con, "gw")
+    assert sorted(state.all_keys(con)) == ["routing_gw_ping_1", "routing_link_ok"]
+    state.keep_only(con, ["routing_link_ok", "db_line"])
+    assert state.all_keys(con) == ["routing_link_ok"]
 
 
 def test_one_key_is_read_written_changed_and_deleted(con):
@@ -195,26 +295,27 @@ def test_a_new_key_does_not_overwrite_a_taken_one(con):
 def test_many_keys_by_list_and_by_prefix(con):
     for key, value in (("gw_join_1", "a"), ("gw_join_22", "b"), ("gwXjoin_3", "c"), ("db_line", "d"),
                        ("list_snap:k1", '{"chat": 5, "x": 1}'), ("list_snap:m:5:7", "{}")):
-        con.execute(f"INSERT INTO {state.tables()[0].name} (key, value) VALUES (?, ?)", (key, value))
+        _raw(con, key, value)
+    con.execute("INSERT INTO st_slots (key, value, updated_at) VALUES ('gwXjoin_4', 'c', '')")   # рядом с gw_join_*
     assert sorted(state.select(con, keys=["db_line", "gw_join_1", "last_backup"])) == [("db_line", "d"), ("gw_join_1", "a")]
     # начало — дословно: «_» не подстановка (LIKE взял бы и gwXjoin_3)
     assert sorted(state.select(con, prefix="gw_join_")) == [("gw_join_1", "a"), ("gw_join_22", "b")]
     assert state.select(con, prefix="list_snap:", where="instr(substr(key, 11), ':') = 0 AND instr(value, ?) > 0",
                         args=('"chat": 5,',)) == [("list_snap:k1", '{"chat": 5, "x": 1}')]
-    assert len(state.select(con)) == 6 and sorted(state.all_keys(con))[0] == "db_line"
+    assert len(state.select(con)) == 7 and sorted(state.all_keys(con))[0] == "db_line"
     state.change_many(con, [("gw_join_1", "A"), ("gw_join_9", "нет такого")])
     assert state.get(con, "gw_join_1") == "A" and state.get(con, "gw_join_9") is None
     state.delete_many(con, ["gw_join_1", "gw_join_9"])
     state.delete_prefix(con, "list_snap:")
-    assert sorted(state.all_keys(con)) == ["db_line", "gwXjoin_3", "gw_join_22"]
+    assert sorted(state.all_keys(con)) == ["db_line", "gwXjoin_3", "gwXjoin_4", "gw_join_22"]
     state.keep_only(con, ["db_line", "last_backup"])
     assert state.all_keys(con) == ["db_line"]
 
 
 def test_an_attached_base_is_named_by_its_schema(con, tmp_path):
     con.execute("ATTACH DATABASE ? AS rep", (str(tmp_path / "rep.db"),))
-    for st in state.tables():
-        con.execute(f"CREATE TABLE rep.{st.name} (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    for statement in tables.state_statements():
+        con.execute(statement.replace("CREATE TABLE ", "CREATE TABLE rep.", 1))
     state.put(con, "db_line", "main")
     state.put(con, "db_line", "rep", schema="rep")
     assert (state.get(con, "db_line"), state.get(con, "db_line", schema="main"),
@@ -283,8 +384,10 @@ def test_outside_strict_mode_an_unknown_key_works_and_is_logged_once(con, loose,
         assert state.get(con, "zz_nobody") == "1"
         state.put(con, "zz_other", "2")
         state.delete(con, "zz_nobody")
-    lines = [r.getMessage() for r in caplog.records if "без владельца" in r.getMessage()]
+    said = [r for r in caplog.records if "без владельца" in r.getMessage()]
+    lines = [r.getMessage() for r in said]
     assert len(lines) == 2 and "zz_nobody" in lines[0] and "zz_other" in lines[1]
+    assert all(r.levelno == logging.ERROR for r in said), "пропущенная форма ключа — ошибка в журнале, а не замечание"
     assert state.refused == [] and state.all_keys(con) == ["zz_other"]
 
 
