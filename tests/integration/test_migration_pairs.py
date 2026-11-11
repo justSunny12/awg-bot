@@ -10,7 +10,9 @@ import pytest
 from awgbot.common import config
 from awgbot.agent.blocks import DeviceBlock
 from awgbot.infra import awg as infra_awg
+from awgbot.proto import events as ev
 
+from tests import eventkit
 from tests.integration._migration_common import _seen, _twin
 
 pytestmark = pytest.mark.integration
@@ -159,7 +161,7 @@ def test_ready_is_announced_once_per_migration(services, mig, make_active_client
 
     _seen(services, _twin(services, dc.device_id).id, ago_days=0)
     notes = services.migration_ready_alerts()
-    assert len(notes) == 1 and "переехали" in notes[0].text
+    assert len(notes) == 1 and eventkit.names(notes) == [ev.evt_migration_ready], notes
     assert services.migration_ready_alerts() == [], "доклад повторился"
 
     services.migration_cancel()

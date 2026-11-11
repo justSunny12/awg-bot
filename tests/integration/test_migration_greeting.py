@@ -4,7 +4,9 @@
 import pytest
 
 from awgbot.infra import awg as infra_awg
+from awgbot.proto import events as ev
 
+from tests import eventkit
 from tests.integration._migration_common import _twin
 
 pytestmark = pytest.mark.integration
@@ -46,7 +48,7 @@ def test_user_is_greeted_the_moment_the_device_connects(services, mig, monkeypat
 
     notes = _connect(services, monkeypatch, twin)
     assert len(notes) == 1 and notes[0].tg_id == 7070
-    assert "Ноут" in notes[0].text and "Всё получилось" in notes[0].text
+    assert "Ноут" in notes[0].text and eventkit.names(notes) == [ev.evt_migration_device_moved], notes
 
     assert _connect(services, monkeypatch, twin) == [], "поздравление повторилось"
 
