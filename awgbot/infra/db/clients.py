@@ -151,6 +151,40 @@ class ClientsMixin:
             cur.execute("UPDATE clients SET participant_id = ? WHERE id = ?", (new, client_id))
             self._participant_gc(cur, old)
 
+    def admin_sync(self, tg_id: int) -> bool:
+        """Администратор установки — участник с этим аккаунтом Telegram: роль `admin` и
+        привязка терминала сервера (`cli:root`) — у него. Пока администратора называет
+        окружение установки, роль идёт за ним: свежая установка (шаг схемы на ней не
+        исполнялся), смена администратора перенастройкой. Аккаунта у участника ещё нет —
+        участник заводится. True — что-то изменилось. Отказ записи (решения этой базы
+        сейчас пишет вторая сторона) пробрасывается: решает вызывающий."""
+        if not tg_id:
+            return False
+        changed = False
+        with self._tx(immediate=True) as cur:
+            subject = str(int(tg_id))
+            pid = self._ident.owner("telegram", subject)
+            at = _now_iso()
+            if pid is None:
+                pid = self._ident.participant_new(at)
+                self._ident.bind(pid, "telegram", subject, at)
+                changed = True
+            prev = self._ident.holder("admin")
+            if prev != pid:
+                if prev is not None:
+                    self._ident.ungrant(prev, "admin")
+                self._ident.grant(pid, "admin")
+                changed = True
+            root = self._ident.owner("cli", "root")
+            if root != pid:
+                if root is not None:
+                    self._ident.unbind("cli", "root")
+                self._ident.bind(pid, "cli", "root", at)
+                changed = True
+            if prev is not None and prev != pid:
+                self._participant_gc(cur, prev)
+        return changed
+
     def _profile_label(self, cur, client_id: int, fields: dict) -> None:
         """Имя, короткое имя и отметка сверки — у основной привязки Telegram участника профиля."""
         row = cur.execute(

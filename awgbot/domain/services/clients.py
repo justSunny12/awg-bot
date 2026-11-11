@@ -150,17 +150,32 @@ class ClientsMixin:
         Бессрочная (period_end NULL), безлимит (device_limit 0), сразу active,
         привязана к ADMIN_ID. Опознаётся по tg_id == ADMIN_ID (без новой колонки),
         скрыта из списка пользователей. Идемпотентно — зовётся при старте."""
-        existing = self.db.get_client_by_tg(config.ADMIN_ID)
+        admin = config.ADMIN_ID
+        existing = self.db.get_client_by_tg(admin)
         if existing is not None:
+            self._admin_role_sync(admin)
             return existing.id
         now = timeutil.now()
         cid = self.db.create_client(
             "Администратор", 0, timeutil.to_iso(now), None, self._gen_code("C"),
         )
         self.db.update_client_fields(
-            cid, tg_id=config.ADMIN_ID, activation_status=ActivationStatus.ACTIVE, status=SubStatus.ACTIVE,
+            cid, tg_id=admin, activation_status=ActivationStatus.ACTIVE, status=SubStatus.ACTIVE,
         )
+        self._admin_role_sync(admin)
         return cid
+
+    def _admin_role_sync(self, admin: int) -> None:
+        """Роль администратора и привязка терминала — участнику из окружения установки
+        (свежая база, смена администратора перенастройкой). Решения этой базы сейчас пишет
+        вторая сторона (пользователи у резерва, гостевой экземпляр) — не трогаю: роль
+        приехала вместе с данными, а разойдётся с окружением — поправит старт после возврата."""
+        from awgbot.util import rsvjrn
+        try:
+            self.db.admin_sync(admin)
+        except Exception as e:                            # noqa: BLE001 — отказ базы приходит IntegrityError
+            if not rsvjrn.is_refusal(e):
+                raise
 
     _ADMIN_BOOTSTRAP_KEY = "admin_bootstrap_device"
 
