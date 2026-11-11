@@ -49,8 +49,9 @@
 # перезагрузки в окне (1…30 и не больше guard_minutes, по умолчанию 5). Читает
 # их одна функция (update_guard_window) там, где сторожа взводят или решают:
 # вторая половина обновления и __update_guard (таймер, проверка на старте);
-# значение не по форме, пустое или ключа нет — умолчание и одна строка
-# предупреждения. Тексты о сроке называют прочитанное значение.
+# ключа нет или он пуст — умолчание молча; значение не по форме или вне
+# пределов — умолчание и одна строка предупреждения. Тексты о сроке называют
+# прочитанное значение.
 #
 # Откат сторожем из ExecStartPre на загрузке ждёт конца запуска обвязки
 # маршрутизации (awg-bot-routing.service, не дольше ROUTING_WAIT_S): её скрипт
@@ -789,22 +790,24 @@ UPDATE_GUARD_MIN=$UPDATE_GUARD_MIN_DEF          # действующие зна�
 UPDATE_GUARD_BOOT_MIN=$UPDATE_GUARD_BOOT_MIN_DEF
 UPDATE_LOCK="$UPDATE_GUARD.lock"                 # update, сторож, фиксация и откат набора — по одному
 
-update_guard_window() {  # окно сторожа из $CONF_DIR/updates.yaml → UPDATE_GUARD_MIN, UPDATE_GUARD_BOOT_MIN; негодное — умолчание и одна строка предупреждения
+update_guard_window() {  # окно сторожа из $CONF_DIR/updates.yaml → UPDATE_GUARD_MIN, UPDATE_GUARD_BOOT_MIN; ключа нет — умолчание молча; негодное значение — умолчание и одна строка предупреждения
     # Единственное место чтения: таймер, остаток после загрузки и все тексты о
     # сроке берут одно и то же. Цифру человека, которую не приняли, он должен
     # увидеть — поэтому умолчание вместо его значения не молчит.
     local f="$CONF_DIR/updates.yaml" v b bad=""
     UPDATE_GUARD_MIN=$UPDATE_GUARD_MIN_DEF; UPDATE_GUARD_BOOT_MIN=$UPDATE_GUARD_BOOT_MIN_DEF
     v="$(yaml_get "$f" guard_minutes)"; b="$(yaml_get "$f" guard_boot_minutes)"
+    # ключа нет (файл настроек старше ключа — у каждого обновлённого хоста) или он пуст — умолчание молча:
+    # это обычное состояние, а не отвергнутая цифра человека
     if [[ -z "$v" ]]; then
-        bad="guard_minutes не задан"
+        :
     elif [[ "$v" =~ ^[0-9]{1,3}$ ]] && (( 10#$v >= 2 && 10#$v <= 60 )); then
         UPDATE_GUARD_MIN=$(( 10#$v ))
     else
         bad="guard_minutes «$v» — не целое от 2 до 60"
     fi
     if [[ -z "$b" ]]; then
-        bad="${bad:+$bad; }guard_boot_minutes не задан"
+        :
     elif [[ "$b" =~ ^[0-9]{1,3}$ ]] && (( 10#$b >= 1 && 10#$b <= 30 )); then
         if (( 10#$b <= UPDATE_GUARD_MIN )); then
             UPDATE_GUARD_BOOT_MIN=$(( 10#$b ))

@@ -47,16 +47,24 @@ def _warns(r) -> list[str]:
 
 # ── умолчания ────────────────────────────────────────────────────────────────
 
-def test_without_the_keys_the_window_is_ten_minutes_and_one_line_says_so(tmp_path):
+def test_without_the_keys_the_window_is_ten_minutes_and_nothing_is_said(tmp_path):
+    """Файл настроек старше ключей — у каждого хоста, обновлённого с прежних версий: умолчание — обычное
+    состояние, и предупреждение о нём на каждом обновлении и каждой загрузке было бы шумом."""
     host = _Host(tmp_path)
     _conf(host, None)
     r = host.post_update()
     assert _armed_for(host) == ["10"], host.log()
     assert "сторож посмотрит через 10 минут" in r.stdout
-    warns = _warns(r)
-    assert len(warns) == 1, warns
-    assert ("guard_minutes не задан; guard_boot_minutes не задан в "
-            f"{host.conf}/updates.yaml — беру 10 мин, после перезагрузки в окне — не меньше 5 мин") in warns[0]
+    assert _warns(r) == [], _warns(r)
+
+
+@pytest.mark.parametrize("text", ["guard_minutes:\nguard_boot_minutes: 5\n", "guard_minutes: 10\nguard_boot_minutes:\n"],
+                         ids=["window-empty", "boot-empty"])
+def test_an_empty_key_reads_as_absent(tmp_path, text):
+    host = _Host(tmp_path)
+    _conf(host, text)
+    r = host.post_update()
+    assert _armed_for(host) == ["10"] and _warns(r) == [], r.stdout + r.stderr
 
 
 def test_the_shipped_template_carries_the_defaults_and_reads_without_a_warning(tmp_path):
@@ -103,14 +111,13 @@ def test_a_window_with_a_rollback_refused_names_the_same_minutes(tmp_path):
 # ── негодные значения ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value, said", [
-    ("", "guard_minutes не задан"),
     ("abc", "guard_minutes «abc» — не целое от 2 до 60"),
     ("1", "guard_minutes «1» — не целое от 2 до 60"),
     ("61", "guard_minutes «61» — не целое от 2 до 60"),
     ("5.5", "guard_minutes «5.5» — не целое от 2 до 60"),
     ("-5", "guard_minutes «-5» — не целое от 2 до 60"),
     ("1000", "guard_minutes «1000» — не целое от 2 до 60"),
-], ids=["empty", "word", "below", "above", "fraction", "negative", "long"])
+], ids=["word", "below", "above", "fraction", "negative", "long"])
 def test_a_bad_window_takes_the_default_and_says_it_once(tmp_path, value, said):
     host = _Host(tmp_path)
     _conf(host, f"guard_minutes: {value}\nguard_boot_minutes: 5\n")
@@ -121,11 +128,10 @@ def test_a_bad_window_takes_the_default_and_says_it_once(tmp_path, value, said):
 
 
 @pytest.mark.parametrize("value, said", [
-    ("", "guard_boot_minutes не задан"),
     ("0", "guard_boot_minutes «0» — не целое от 1 до 30"),
     ("31", "guard_boot_minutes «31» — не целое от 1 до 30"),
     ("x", "guard_boot_minutes «x» — не целое от 1 до 30"),
-], ids=["empty", "zero", "above", "word"])
+], ids=["zero", "above", "word"])
 def test_a_bad_boot_minimum_takes_the_default_and_says_it_once(tmp_path, value, said):
     host = _Host(tmp_path)
     _conf(host, f"guard_minutes: 20\nguard_boot_minutes: {value}\n")
