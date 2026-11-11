@@ -1,7 +1,9 @@
-# Формы ключей server_state на живых хостах, 05.11.2026 (awg-srv — main; pi5, pi4 — gateway).
+# Формы ключей server_state на живых хостах: снято 05.11.2026, сверено 11.11.2026 на версии 4.2.0 (awg-srv — main; pi5, pi4 — gateway).
 # Цифры в именах — N; хвост ключей rt_src_*:<h> — фрагмент хеша адреса списка, свёрнут.
 # rt_src_badN:<h> — это rt_src_bad2:<h> (цифра 2 заменена обёрткой на N).
+# Перечень — объединение всех съёмок: ключ со сроком жизни (list_snap:*), которого на хостах сейчас нет, остаётся.
 admin_bootstrap_device  (main)
+admin_dns_alert  (main)
 admin_dns_failed_once  (main)
 admin_reissue_announced  (main)
 backup_event_due  (main)
