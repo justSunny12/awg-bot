@@ -10,6 +10,7 @@
 хосте; доли потоков не по классам — сервер сокета не поднимается вовсе.
 """
 import asyncio
+import base64
 import os
 import sys
 
@@ -27,7 +28,7 @@ from tests.protokit import sock_dir
 
 pytestmark = pytest.mark.unit
 
-KEY = "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s="
+KEY = base64.b64encode(b"\xab" * 32).decode()          # заглушка по форме ключа, не ключ
 PEER = "\t".join([KEY, "(none)", "(none)", "10.8.1.2/32", "off"])
 DUMP = "IFACE\tPUB\t51820\toff\n" + PEER + "\n"
 

@@ -72,7 +72,7 @@ class _Net:
     AF_INET, SOCK_STREAM, SOL_SOCKET = socket.AF_INET, socket.SOCK_STREAM, socket.SOL_SOCKET
 
     def __init__(self):
-        self.names: dict[str, str] = {"77.88.8.8": "77.88.8.8", "8.8.8.8": "8.8.8.8", "ya.ru": "5.255.255.242"}
+        self.names: dict[str, str] = {"77.88.8.8": "77.88.8.8", "8.8.8.8": "8.8.8.8", "ya.ru": "203.0.113.42"}
         self.refuse: set[str] = set()
         self.no_mark = False
         self.log: list[list] = []
@@ -138,7 +138,7 @@ def test_the_name_is_resolved_to_ipv4_only(net):
     assert core_probe.tcp_probe("ya.ru", 443, 2.0, 1) is not None
     assert net.asked == [("ya.ru", 443, socket.AF_INET, socket.SOCK_STREAM)], net.asked
     assert net.log[0][0] == ("socket", socket.AF_INET, socket.SOCK_STREAM)
-    assert ("connect", ("5.255.255.242", 443)) in net.log[0]
+    assert ("connect", ("203.0.113.42", 443)) in net.log[0]
 
 
 def test_a_refused_or_timed_out_connection_is_none_and_the_socket_is_closed(net):
