@@ -9,6 +9,7 @@ import logging
 import sqlite3
 
 from awgbot.common import config
+from awgbot.proto import events as ev
 from awgbot.infra import awg
 from awgbot.infra import routing
 from awgbot.util import probenet
@@ -105,16 +106,18 @@ class ReconcileMixin:
             if client and not client.is_service:
                 notifications.append(Notification(
                     config.ADMIN_ID,
-                    _TXT_PEER_GONE.format(name=_e(gone.name), client=self.cl_link(client))))
+                    _TXT_PEER_GONE.format(name=_e(gone.name), client=self.cl_link(client)),
+                    kind=ev.evt_interface_config_changed_outside, variant="peer_gone"))
             holder = self.db.get_client(gone.holder) if gone.holder is not None else None
             if holder is not None and holder.tg_id:
-                notifications.append(Notification(holder.tg_id, _TXT_FRIEND_DEVICE_GONE))
+                notifications.append(Notification(holder.tg_id, _TXT_FRIEND_DEVICE_GONE,
+                                                  kind=ev.evt_interface_config_changed_outside, variant="peer_gone"))
         for unknown in swept.unknown:
             # force_sound: это событие безопасности, а не информационная строка.
             # Тихие часы для него — не та цена, которую стоит платить за сон.
             notifications.append(Notification(
                 config.ADMIN_ID, _TXT_UNKNOWN_PEER.format(ip=unknown.address), force_sound=True,
-                action=("unassigned", 0)))
+                action=("unassigned", 0), kind=ev.evt_interface_foreign_peer_found))
         return notifications
 
     def _peer_quarantine(self, public_key: str, preshared_key: str, address: str, iface: str) -> int | None:

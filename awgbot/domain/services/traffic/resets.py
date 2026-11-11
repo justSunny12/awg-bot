@@ -6,6 +6,7 @@ import html as _html
 
 from awgbot.util import timeutil
 from awgbot.domain.services.types import Notification
+from awgbot.proto import events as ev
 
 from awgbot.domain.notices.traffic import _gb_limit, _reset_client_text, _reset_friend_text
 
@@ -34,7 +35,8 @@ class ResetsMixin:
             if t.to == "owner":
                 client = self.db.get_client(t.profile)
                 if client is not None and client.tg_id:
-                    notes.append(Notification(client.tg_id, _reset_client_text(int(t.limit or 0), lines)))
+                    notes.append(Notification(client.tg_id, _reset_client_text(int(t.limit or 0), lines),
+                                              kind=ev.evt_traffic_month_reset))
             elif devs:
-                notes.append(Notification(devs[0].friend_tg_id, _reset_friend_text(lines)))
+                notes.append(Notification(devs[0].friend_tg_id, _reset_friend_text(lines), kind=ev.evt_traffic_month_reset))
         return notes

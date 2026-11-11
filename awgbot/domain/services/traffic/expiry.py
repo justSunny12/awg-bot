@@ -11,6 +11,7 @@ from awgbot.agent.blocks import DeviceBlock, ClientBlock
 from awgbot.agent.enums import FriendStatus
 from awgbot.agent.subscription import _expiry
 from awgbot.domain.services.types import Notification
+from awgbot.proto import events as ev
 from awgbot.domain.services.blocks import _friend_blocked_text
 from awgbot.domain.services.subscription.notes import notes
 
@@ -31,8 +32,8 @@ class ExpiryMixin:
         for dev in self.db.list_devices(client.id):
             self._device_set_block(dev.id, DeviceBlock.EXPIRY, twins)
             if dev.friend_status == FriendStatus.ACTIVE and dev.friend_tg_id:
-                notes_.append(Notification(dev.friend_tg_id,
-                              _friend_blocked_text(dev.name, self.cl_link(client))))
+                notes_.append(Notification(dev.friend_tg_id, _friend_blocked_text(dev.name, self.cl_link(client)),
+                                           kind=ev.evt_subscription_expired))
         return notes_
 
     # ── истекающие подписки (панель админа) ──────────────────────────────────
