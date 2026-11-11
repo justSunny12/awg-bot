@@ -54,7 +54,7 @@ def test_each_part_package_exists_and_says_what_it_is(name):
 # Здесь — модули агента, которых ещё нет; опечатка в имени владельца в перечень не попадёт.
 AHEAD = frozenset({
     "agent.users", "agent.subscription", "agent.traffic", "agent.devices", "agent.routing", "agent.migration",
-    "agent.kernel", "agent.slots", "agent.gw", "agent.reserve", "agent.reserve.pair", "agent.reserve.journal",
+    "agent.slots", "agent.gw", "agent.reserve", "agent.reserve.pair", "agent.reserve.journal",
     "agent.channels.telegram", "agent.backups", "agent.updates", "agent.health", "agent.mail", "agent.resolver",
     "agent.sshaccess", "agent.firewall",
 })
