@@ -67,7 +67,8 @@ Side = Literal["owner", "holder", "admin"]
 What = Literal[
     "extended",              # подписка продлена: `end` (`None` — без срока), `credit`
     "expired",               # подписка истекла
-    "expiring",              # скоро истечёт: `minutes` — сколько осталось, `grace_offer` — предложить отсрочку
+    "expiring",              # скоро истечёт: `minutes` — сколько осталось, `threshold` — достигнутый порог,
+                             # `grace_offer` — предложить отсрочку
     "access_back",           # держателю: доступ устройства вернулся
     "access_stopped",        # держателю: доступ устройства закрыт — подписка владельца истекла
     "pause_started",         # держателю: владелец приостановил подписку
@@ -88,6 +89,7 @@ class Tell:
     end: Moment | None = None
     days: int | None = None
     minutes: int | None = None
+    threshold: int | None = None                         # самый строгий из достигнутых порогов, минут до конца
     grace_offer: bool = False
     credit: Credit | None = None
 

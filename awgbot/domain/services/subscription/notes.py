@@ -55,11 +55,13 @@ def end_of(moment):
     return timeutil.parse_iso(moment) if moment else None
 
 
-def _label(minutes: int) -> str:
-    """Сколько осталось — подписью порога, если ровно на нём, иначе словами (как прежде)."""
-    for th, label in config.NOTIFY_THRESHOLDS_MINUTES:
-        if int(th) == int(minutes):
-            return label
+def _label(minutes: int, threshold: int | None) -> str:
+    """Сколько осталось — подписью достигнутого порога, если ровно на нём; проспали
+    порог (осталось меньше) — словами по остатку."""
+    if threshold is not None and int(minutes) >= int(threshold):
+        for th, label in config.NOTIFY_THRESHOLDS_MINUTES:
+            if int(th) == int(threshold):
+                return label
     return _left_label(int(minutes))
 
 
@@ -93,7 +95,7 @@ def notes(services, tells) -> list[Notification]:
         if t.to == "admin":
             link = services.cl_link(c)
             text = (_TXT_EXPIRED_ADMIN.format(name=link) if t.what == "expired"
-                    else _TXT_EXPIRING_ADMIN.format(name=link, label=_label(t.minutes or 0)))
+                    else _TXT_EXPIRING_ADMIN.format(name=link, label=_label(t.minutes or 0, t.threshold)))
             out.append(Notification(config.ADMIN_ID, text, action=("extend", int(t.profile))))
         elif t.to == "holder":
             d = device(t.device) if t.device is not None else None
@@ -116,7 +118,7 @@ def notes(services, tells) -> list[Notification]:
             elif t.what == "expired":
                 out.append(Notification(c.tg_id, _TXT_EXPIRED_CLIENT, action=("sub", 0)))
             elif t.what == "expiring":
-                label = _label(t.minutes or 0)
+                label = _label(t.minutes or 0, t.threshold)
                 text = (_TXT_EXPIRING_CLIENT_GRACE.format(label=label, days=_days(settings.get_int("grace.grace_days", 14)))
                         if t.grace_offer else _TXT_EXPIRING_CLIENT.format(label=label))
                 out.append(Notification(c.tg_id, text, grace_offer_client_id=int(t.profile) if t.grace_offer else 0,

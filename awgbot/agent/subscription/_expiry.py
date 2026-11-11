@@ -83,7 +83,9 @@ def tick(s: "Subscription") -> ExpiryReport:
                 continue
             # отсрочку предлагают владельцу годовой подписки — раз за период
             offer = st.kind == "year" and not st.grace_used
-            tell += [Tell(to="owner", what="expiring", profile=pid, minutes=mins_left, grace_offer=offer),
-                     Tell(to="admin", what="expiring", profile=pid, minutes=mins_left)]
+            tightest = min(crossed)
+            tell += [Tell(to="owner", what="expiring", profile=pid, minutes=mins_left, threshold=tightest,
+                          grace_offer=offer),
+                     Tell(to="admin", what="expiring", profile=pid, minutes=mins_left, threshold=tightest)]
             s.store.notified_put(pid, st.notified | crossed)     # все пересечённые, и пропущенные крупные
     return ExpiryReport(expired=expired, tell=tell)
