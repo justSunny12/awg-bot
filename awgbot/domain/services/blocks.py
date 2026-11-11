@@ -23,6 +23,7 @@ from awgbot.domain.services.types import Notification, ServiceError
 from awgbot.domain.services.base import _e
 from awgbot.proto.errors import ApiError
 from awgbot.proto import events as ev
+from awgbot.proto.types import Bytes
 
 _WORD = {bit: word for word, bit in BITS.items()}     # бит маски базы → слово договора
 
@@ -91,14 +92,6 @@ def _manual_client_unblocked() -> str:
     return "🔓 Твой доступ восстановлен"
 
 log = logging.getLogger("awgbot.services")
-
-
-def month_used(rows) -> int:
-    """Расход месяца по строкам — устройству и его двойнику в окне переезда
-    (лимит пары — против суммы), или по всем строкам профиля без шлюзов.
-    Одна функция у проверки лимита и у снятия блока при смене лимита:
-    разъедутся — блок снимется при превышении по паре или не снимется при недобое."""
-    return sum(int(d.traffic_rx_month) + int(d.traffic_tx_month) for d in rows if not d.is_gateway)
 
 
 def _failed_why(e: ApiError) -> object:
@@ -306,61 +299,25 @@ class BlocksMixin:
     # ── Изменение лимитов потребления (с авто-разблокировкой) ────────────────
 
     def set_device_traffic_limit(self, device_id: int, limit_bytes: int) -> None:
-        """Задать/изменить лимит устройства. Если новый лимит выше текущего
-        расхода (или снят в безлимит) — снять причину TRAFFIC_USER (свой лимит
-        устройства). Каскад пользователя (TRAFFIC_CLIENT) НЕ трогаем."""
-        prev = self.db.get_device(device_id)
-        if prev is not None and int(prev.traffic_limit) != int(limit_bytes):
-            # аудит: снимок старого лимита перед изменением
-            self.db.archive_device_quota(device_id, "limit_changed")
-        if prev is not None:
-            # Парно: проверка лимита считает СУММУ по паре против лимита пары,
-            # и разъехавшиеся лимиты строк сделали бы её бессмысленной.
-            for peer in self._device_pair(prev):
-                self.db.update_device_fields(peer.id, traffic_limit=limit_bytes)
-        else:
-            self.db.update_device_fields(device_id, traffic_limit=limit_bytes)
-        dev = self.db.get_device(device_id)
-        if dev is None:
-            return
-        used = month_used(self._device_pair(dev))         # пара — как в check_traffic_limits
-        if (limit_bytes == 0 or used < limit_bytes) and \
-                (int(dev.block_reason) & int(DeviceBlock.TRAFFIC_USER)):
-            self._device_clear_block(device_id, DeviceBlock.TRAFFIC_USER)
-        # снятая метка «over» — чтобы уведомление могло прийти повторно при
-        # новом исчерпании после поднятия лимита
-        self._forget_traffic_marker(dev.client_id, f"dev_over:{device_id}")
-        self._forget_traffic_marker(dev.client_id, f"dev80:{device_id}")
+        """Задать/изменить лимит устройства (модуль трафика агента): на обеих
+        записях пары переезда; расход ниже нового лимита или лимит снят —
+        причина своего лимита устройства снимается, каскад профиля не трогается;
+        отметки уведомлений об устройстве сбрасываются. Устройства нет — ничего."""
+        from awgbot.agent.traffic import model as tm
+        try:
+            self.agent.traffic.limit_device_put(int(device_id), Bytes(int(limit_bytes)))
+        except ApiError as e:
+            if _failed_why(e) != tm.NO_DEVICE:
+                raise
 
     def set_client_traffic_limit(self, client_id: int, limit_bytes: int) -> None:
-        """Задать/изменить тотал-лимит пользователя. Если новый лимит выше текущего
-        расхода — снять КАСКАДНУЮ причину (TRAFFIC_CLIENT) с пользователя и устройств.
-        Собственный лимит устройства (DeviceBlock.TRAFFIC_USER) НЕ трогаем — его
-        снимет только поднятие лимита самого устройства."""
-        prev = self.db.get_client(client_id)
-        if prev is not None and prev.tg_id == config.ADMIN_ID:
-            return                       # пользователь админа не ограничивается (defense-in-depth)
-        if prev is not None and int(prev.traffic_limit) != int(limit_bytes):
-            # аудит: снимок старой квоты перед изменением
-            self.db.archive_quota(client_id, "limit_changed")
-        self.db.update_client_fields(client_id, traffic_limit=limit_bytes)
-        client = self.db.get_client(client_id)
-        if client is None:
-            return
-        # ОБЕ строки пары и без шлюза — как в check_traffic_limits
-        devices = self.db.list_devices(client_id, all_rows=True)
-        total = month_used(devices)
-        effective = limit_bytes + int(client.bonus_bytes)
-        if limit_bytes == 0 or total < effective:
-            if int(client.block_reason) & int(ClientBlock.TRAFFIC_CLIENT):
-                self._client_clear_block(client_id, ClientBlock.TRAFFIC_CLIENT)
-            for dev in devices:
-                if int(dev.block_reason) & int(DeviceBlock.TRAFFIC_CLIENT):
-                    self._device_clear_block(dev.id, DeviceBlock.TRAFFIC_CLIENT)
-            self._forget_traffic_marker(client_id, "cli_over")
-            self._forget_traffic_marker(client_id, "cli80")
-
-    def _forget_traffic_marker(self, client_id: int, marker: str) -> None:
-        """Снять одну метку трафик-уведомления (чтобы уведомление могло прийти
-        снова после поднятия лимита и повторного исчерпания)."""
-        self.db.remove_traffic_notified(client_id, marker)
+        """Задать/изменить тотал-лимит пользователя (модуль трафика агента):
+        расход ниже лимита с добавкой или лимит снят — каскадная причина
+        снимается с профиля и устройств, собственный лимит устройства не
+        трогается. Профиль администратора не ограничивается; профиля нет — ничего."""
+        from awgbot.agent.traffic import model as tm
+        try:
+            self.agent.traffic.limit_profile_put(int(client_id), Bytes(int(limit_bytes)))
+        except ApiError as e:
+            if _failed_why(e) not in (tm.NO_PROFILE, tm.ADMIN_PROFILE):
+                raise

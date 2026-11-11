@@ -51,40 +51,31 @@ class _Devices:
 
 
 class _Blocks:
-    """Причины — прежними методами блокировок: пара переезда, DROP в ядре и
-    эпизод блокировки — их забота."""
+    """Причины — модулем блокировок агента: пара переезда, доступ в ядре и
+    эпизод блокировки — его забота. Причина приостановки на профиле — одним
+    битом у модуля профилей, без эпизода: она живёт внутри записи приостановки."""
 
     def __init__(self, services) -> None:
         self._s = services
 
-    def profile_put(self, profile: int, reason: str, on: bool) -> None:
-        bit = BITS[reason]
-        if on:
-            self._s._client_set_block(profile, bit)
-        else:
-            self._s._client_clear_block(profile, bit)
+    def profile_put(self, profile: int, reason: str, on: bool) -> bool:
+        return self._s.agent.blocks.profile_put(profile, reason, on)
 
     def profile_mark(self, profile: int, reason: str, on: bool) -> None:
-        bit = BITS[reason]
-        if on:
-            self._s.db.client_mask_apply(profile, or_bits=bit)
-        else:
-            self._s.db.client_mask_apply(profile, and_bits=~bit)
+        self._s.agent.users.mask_put(profile, [reason] if on else [], [] if on else [reason])
 
-    def device_put(self, device: int, reason: str, on: bool) -> None:
-        bit = BITS[reason]
-        if on:
-            self._s._device_set_block(device, bit)
-        else:
-            self._s._device_clear_block(device, bit)
+    def device_put(self, device: int, reason: str, on: bool) -> bool:
+        return self._s.agent.blocks.device_put(device, reason, on)
 
 
 class _Traffic:
+    """Счётчики периода — модулем трафика агента."""
+
     def __init__(self, services) -> None:
-        self._db = services.db
+        self._s = services
 
     def period_reset(self, profile: int) -> None:
-        self._db.reset_period_traffic(profile)
+        self._s.agent.traffic.period_reset(profile)
 
 
 class _Codes:

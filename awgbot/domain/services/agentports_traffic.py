@@ -164,26 +164,17 @@ class _Profiles:
 
 
 class _Blocks:
-    """Причины — прежними битами, с двойником переезда; доступ в ядре — по итогу маски."""
+    """Следствия трафика — модулем блокировок агента: пара переезда и доступ в
+    ядре — его забота; ответ — изменилось ли что-то."""
 
     def __init__(self, services) -> None:
         self._s = services
 
     def device_put(self, device: int, reason: str, on: bool) -> bool:
-        bit = _DEVICE_BITS[reason]
-        dev = self._s.db.get_device(device)
-        if dev is None or bool(int(dev.block_reason) & int(bit)) == on or (on and dev.is_gateway):
-            return False
-        (self._s._device_set_block if on else self._s._device_clear_block)(device, bit)
-        return True
+        return self._s.agent.blocks.device_put(device, reason, on)
 
     def profile_put(self, profile: int, reason: str, on: bool) -> bool:
-        bit = _PROFILE_BITS[reason]
-        c = self._s.db.get_client(profile)
-        if c is None or bool(int(c.block_reason) & int(bit)) == on:
-            return False
-        (self._s._client_set_block if on else self._s._client_clear_block)(profile, bit)
-        return True
+        return self._s.agent.blocks.profile_put(profile, reason, on)
 
 
 def ports(services) -> Ports:
