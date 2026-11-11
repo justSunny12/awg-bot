@@ -19,6 +19,10 @@ admit.py — часть пакета rsvjrn (см. __init__): что из соб
   колонки        чужие колонки из образа убираются (значения и прежние)
   ключ строки    только колонки первичного ключа; правка и удаление без
                  ключа не принимаются (без него они легли бы на все строки)
+  строка         общая для пары (dbnames.ROWS): образ, назвавший строку этого
+                 хоста (привязку не Telegram, код администратора), не принимается;
+                 до существующей местной строки событие не дотянется и так —
+                 применитель ставит то же условие в `WHERE`
   состояние      только ключи-решения (`STATE_DECISION`) и только значение
   счётчики       `month`, `period`, `tmerge` — как есть: числа и метка месяца
 
@@ -32,6 +36,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Callable
 
 from awgbot.agent.kernel import state as _state
+from awgbot.util.dbnames import rows_ok
 
 from . import qname as _q
 from .classes import STATE_DECISION, TABLES, captured_columns, history_captured
@@ -92,6 +97,9 @@ def admit(ev: "Event", guest: bool, schema: Schema) -> tuple["Event | None", str
         return None, "ключ строки не из первичного ключа"
     if ev.op in ("U", "D") and not ev.k:
         return None, "правка без ключа строки"
+    # вставка обязана назвать общую строку целиком; правка и удаление — не назвать местную
+    if not rows_ok(ev.t, ev.c, partial=ev.op != "I") or not rows_ok(ev.t, ev.o, partial=True):
+        return None, "строка не из общих"
     return replace(ev, c=_only(ev.c, cap), o=_only(ev.o, cap)), ""
 
 

@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from awgbot.common import config
+from awgbot.infra.db import Database
 from awgbot.infra.db.schema.selects import HISTORY_TABLES
 from awgbot.util.rsvpkg import bot
 from tests import statesql
@@ -78,6 +79,23 @@ def live(services, db, make_active_client, fake_awg):
     db.set_nav_message_id(555001, 4242)
     for k, v in {**SECRET_STATE, **GUEST_STATE}.items():
         db.set_state(k, v)
+    # идентичность этого хоста рядом с общей: привязки root и ключа API, сам ключ, код администратора;
+    # общая — приглашение ждущего профиля и код передачи устройства
+    owner = db._connection().execute("SELECT participant_id FROM clients WHERE id = ?", (admin.id,)).fetchone()[0]
+    at = "2026-11-01T00:00:00+03:00"
+    db.create_client("Ждёт", 1, at, "2099-01-01T00:00:00+03:00", "INV-DUMMY-wait")
+    db.set_device_friend(pi.device_id, friend_code="DUMMY-handover", friend_status="pending")
+    with db.transaction():
+        con = db._connection()
+        con.execute("INSERT INTO participant_roles (participant_id, role) VALUES (?, 'admin')", (owner,))
+        con.execute("INSERT INTO identities (participant_id, provider, subject, created_at) VALUES (?, 'cli', 'root', ?)",
+                    (owner, at))
+        con.execute("INSERT INTO identities (participant_id, provider, subject, created_at) "
+                    "VALUES (?, 'apikey', 'k7f2a9c1', ?)", (owner, at))
+        con.execute("INSERT INTO api_keys (id, participant_id, sha256, created_at) VALUES ('k7f2a9c1', ?, 'DUMMY', ?)",
+                    (owner, at))
+        con.execute("INSERT INTO claims (code_sha256, purpose, mode, expires_at, created_by, created_at) "
+                    "VALUES ('DUMMY-admin-sha', 'admin', 'add', ?, 'cli:root', ?)", (at, at))
     with sqlite3.connect(db.path) as con:
         _fill_history(con)
     return db
@@ -124,11 +142,31 @@ def test_what_the_base_bot_needs_travels(live, tmp_path):
     меню пользователей — без них гость не обслужит никого."""
     src = sqlite3.connect(_db_path(live))
     con = _open(bot.replica(_db_path(live)), tmp_path)
-    for table, cols in (("clients", "id, tg_id, name"), ("devices", "id, public_key, address, preshared_key"),
-                        ("gateways", "id, link_if, link_port, link_cidr"), ("ui_state", "chat_id, nav_message_id")):
+    for table, cols in (("clients", "id, participant_id, name"), ("devices", "id, public_key, address, preshared_key"),
+                        ("gateways", "id, link_if, link_port, link_cidr"), ("ui_state", "chat_id, nav_message_id"),
+                        ("participants", "id, name"), ("participant_roles", "participant_id, role"),
+                        ("identities WHERE provider = 'telegram'", "id, participant_id, subject, label, handle"),
+                        ("claims WHERE purpose IN ('profile', 'holder')", "code_sha256, purpose, target_id")):
         want = src.execute(f"SELECT {cols} FROM {table} ORDER BY 1").fetchall()
         assert want, f"в исходной базе пусто: {table}"
         assert con.execute(f"SELECT {cols} FROM {table} ORDER BY 1").fetchall() == want, f"{table} не доехала"
+    assert Database.client_tgs(con) == Database.client_tgs(src), "гость не узнает людей по их Telegram"
+
+
+def test_host_identities_api_keys_and_the_admin_code_stay_at_home(live, tmp_path):
+    """`cli:root` на втором сервере — его root, а не администратор этого; ключ API основы
+    у гостя не действует; код администратора живёт минуты и только на своём сервере."""
+    src = sqlite3.connect(_db_path(live))
+    assert sorted(r[0] for r in src.execute("SELECT DISTINCT provider FROM identities")) == ["apikey", "cli", "telegram"]
+    assert src.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0] == 1
+    assert sorted(r[0] for r in src.execute("SELECT purpose FROM claims")) == ["admin", "holder", "profile"]
+    con = _open(bot.replica(_db_path(live)), tmp_path)
+    assert [r[0] for r in con.execute("SELECT DISTINCT provider FROM identities")] == ["telegram"]
+    assert con.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0] == 0, "ключи API основы уехали гостю"
+    assert sorted(r[0] for r in con.execute("SELECT purpose FROM claims")) == ["holder", "profile"], \
+        "код администратора уехал гостю (или приглашение не доехало)"
+    roles = con.execute("SELECT COUNT(*) FROM participant_roles WHERE role = 'admin'").fetchone()[0]
+    assert roles == src.execute("SELECT COUNT(*) FROM participant_roles WHERE role = 'admin'").fetchone()[0]
 
 
 def test_the_replica_does_not_touch_the_live_base(live):
@@ -144,6 +182,9 @@ def test_the_replica_does_not_touch_the_live_base(live):
     ("something_new", "1"),
     "UPDATE devices SET private_key = 'DUMMY'",
     "history",
+    "INSERT INTO identities (participant_id, provider, subject, created_at) VALUES (1, 'cli', 'root', '2026-11-01')",
+    "INSERT INTO api_keys (id, participant_id, sha256, created_at) VALUES ('k7f2a9c1', 1, 'DUMMY', '2026-11-01')",
+    "INSERT INTO claims (code_sha256, purpose, created_by, created_at) VALUES ('DUMMY', 'admin', 'cli:root', '2026-11-01')",
 ])
 def test_the_guard_refuses_a_dirty_replica(live, tmp_path, dirt):
     """Сторож — последний рубеж: если очистка когда-нибудь пропустит лишнее,

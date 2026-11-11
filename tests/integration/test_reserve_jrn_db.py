@@ -70,12 +70,12 @@ def world(services, make_active_client):
     db.set_pause_balance(ivan.id, 5)
     with db._tx() as cur:
         cur.execute("INSERT OR IGNORE INTO client_grace (client_id, grace_used) VALUES (?, 0)", (ivan.id,))
-        # участник и его привязка: таблицы-решения, которые продукт пока не пишет
-        cur.execute("INSERT INTO participants (name, created_at) VALUES ('Иван', '2026-11-01T10:00:00+03:00')")
-        cur.execute("INSERT INTO identities (participant_id, provider, subject, created_at) "
-                    "VALUES (last_insert_rowid(), 'telegram', '7100', '2026-11-01T10:00:00+03:00')")
+    wait = db.create_client("Ждёт", 1, "2026-01-01T00:00:00+03:00", "2099-01-01T00:00:00+03:00", "INV-DUMMY-wait")
+    pid = db._connection().execute("SELECT participant_id FROM clients WHERE id = ?", (ivan.id,)).fetchone()[0]
+    with db._tx() as cur:
+        cur.execute("INSERT INTO participant_roles (participant_id, role) VALUES (?, 'admin')", (pid,))
     follow(db)
-    return type("W", (), {"svc": services, "db": db, "cid": ivan.id, "did": dev.device_id})
+    return type("W", (), {"svc": services, "db": db, "cid": ivan.id, "did": dev.device_id, "wait": wait, "pid": pid})
 
 
 def _month(db, did) -> tuple[int, int]:
@@ -175,6 +175,13 @@ DECISIONS = {
     "period_end": lambda w: w.db.update_client_fields(w.cid, period_end=_FUTURE),
     "status": lambda w: w.db.update_client_fields(w.cid, status="expired"),
     "tg_identity": lambda w: w.db.set_tg_identity(w.cid, "Иван Петров", "ivan_p"),
+    "activation": lambda w: w.db.activate_client(w.wait, 7200),
+    "invite": lambda w: w.db.update_client_fields(w.wait, invite_code="INV-DUMMY-again"),
+    "telegram_binding": lambda w: _sql(w, "INSERT INTO identities (participant_id, provider, subject, created_at) "
+                                          "VALUES (?, 'telegram', '7300', '2026-11-01')", (w.pid,)),
+    "role": lambda w: _sql(w, "INSERT OR REPLACE INTO participant_roles (participant_id, role) "
+                              "VALUES (?, 'peer_admin')", (w.pid,)),
+    "participant_name": lambda w: _sql(w, "UPDATE participants SET name = name || '!' WHERE id = ?", (w.pid,)),
     "client_mask": lambda w: w.db.client_mask_apply(w.cid, or_bits=1),
     "pause_balance": lambda w: w.db.set_pause_balance(w.cid, 9),
     "expiry_threshold_mark": lambda w: w.db.add_notified(w.cid, 60),
@@ -189,6 +196,47 @@ DECISIONS = {
     "routing_domain": lambda w: w.db.add_routing_domain(w.cid, "example.net"),
     "migration_cohort": lambda w: w.db.cohort_clear(),
 }
+
+
+def _sql(w, sql: str, args=()) -> None:
+    with w.db._tx() as cur:
+        cur.execute(sql, args)
+
+
+# Идентичность этого хоста: вторая сторона её не держит и не видит — следующий пишет её сам
+HOST_ROWS = {
+    "cli_binding": ("INSERT INTO identities (participant_id, provider, subject, created_at) "
+                    "VALUES (?, 'cli', 'root', '2026-11-01')", "SELECT COUNT(*) FROM identities WHERE provider = 'cli'"),
+    "apikey_binding": ("INSERT INTO identities (participant_id, provider, subject, created_at) "
+                       "VALUES (?, 'apikey', 'k7f2a9c1', '2026-11-01')",
+                       "SELECT COUNT(*) FROM identities WHERE provider = 'apikey'"),
+    "api_key": ("INSERT INTO api_keys (id, participant_id, sha256, created_at) VALUES ('k7f2a9c1', ?, 'DUMMY', '2026-11-01')",
+                "SELECT COUNT(*) FROM api_keys"),
+    "admin_code": ("INSERT INTO claims (code_sha256, purpose, mode, created_by, created_at) "
+                   "VALUES ('DUMMY-sha' || ?, 'admin', 'add', 'cli:root', '2026-11-01')",
+                   "SELECT COUNT(*) FROM claims WHERE purpose = 'admin'"),
+}
+
+
+@pytest.mark.parametrize("what", sorted(HOST_ROWS))
+def test_host_rows_of_the_identity_are_written_by_the_follower_and_never_become_events(world, what):
+    """`cli:root`, ключ API и код администратора — этого хоста: запрет следующему на них не стоит
+    (иначе сервер в отъезде не выпустит ключ и не сменит администратора с терминала), и держатель
+    событием их не шлёт (иначе root основы стал бы администратором на втором сервере)."""
+    insert, count = HOST_ROWS[what]
+    one = lambda sql: world.db._connection().execute(sql).fetchone()[0]
+    assert not refused(lambda: _sql(world, insert, (world.pid,))), f"{what}: следующему отказано в записи своего"
+    assert one(count) == 1
+    table = insert.split()[2]
+    assert not refused(lambda: _sql(world, f"UPDATE {table} SET created_at = '2026-11-02' WHERE created_at = '2026-11-01'"))
+    assert not refused(lambda: _sql(world, f"DELETE FROM {table} WHERE created_at = '2026-11-02'")) and one(count) == 0
+    hold(world.db)
+    world.db.jrn_capture_set(True)
+    top = world.db.jrn_last_i()
+    _sql(world, insert, (world.pid,))
+    _sql(world, f"UPDATE {table} SET created_at = '2026-11-02' WHERE created_at = '2026-11-01'")
+    _sql(world, f"DELETE FROM {table} WHERE created_at = '2026-11-02'")
+    assert world.db.jrn_events_after(top) == [], f"{what}: строка этого хоста ушла событием"
 
 
 @pytest.mark.parametrize("what", sorted(DECISIONS))
@@ -279,6 +327,12 @@ def test_every_decision_column_of_the_live_schema_is_refused(world, table):
             with world.db._tx() as c2:
                 c2.execute(f'UPDATE "{table}" SET "{name}" = ? WHERE rowid = ?', (new, rowid))
         denied = classes.class_of(table, name) in classes.DENIED
+        try:
+            refused(write)
+        except sqlite3.IntegrityError as e:
+            if "CHECK constraint" not in str(e):
+                raise
+            continue                                      # значение из закрытого перечня: иное не ляжет ни у кого
         assert refused(write) is denied, \
             f"{table}.{name}: {'решение записано следующим' if denied else 'счётчик или местное получили отказ'}"
         checked += 1

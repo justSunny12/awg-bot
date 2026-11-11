@@ -12,6 +12,14 @@ apply.py — часть пакета rsvjrn (см. __init__): применени
 отбрасываются; таблица, которой нет, — в отчёт «не встало». Операции над
 счётчиками (`month`, `period`, `tmerge`) повторяются той же SQL, что у
 держателя (infra/db/traffic).
+
+Таблица, где общие для пары не все строки (dbnames.ROWS), несёт рядом свои
+строки применителя — привязку `cli:root`, ключи API, код администратора. Событие
+до них не дотягивается: условие общей строки стоит в каждом `WHERE`. Номер,
+который событие несёт своей строке, такая местная строка могла занять (следующий
+пишет их сам, из той же последовательности) — тогда она уступает номер: на номера
+привязок никто не ссылается, а строка держателя обязана лечь под своим, иначе её
+следующие правки и удаление не найдут её.
 """
 from __future__ import annotations
 
@@ -20,6 +28,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from awgbot.agent.kernel import state as _state
+from awgbot.util.dbnames import OWN_ID, rows_sql
 
 from . import admit as _admit, qname as _q
 from .classes import NOT_TAIL, SECRET_COLUMNS
@@ -61,10 +70,26 @@ def _columns(conn, table: str) -> list[str]:
     return [r[1] for r in conn.execute(f"PRAGMA main.table_info({_q(table)})")]
 
 
-def _where(k: dict) -> tuple[str, list]:
+def _where(k: dict, table: str = "") -> tuple[str, list]:
+    """Условие по ключу строки; у таблицы с местными строками — ещё и «строка общая»:
+    событие не правит и не удаляет строку этого хоста, даже назвав её ключ."""
     if not k:
         return "", []
-    return " WHERE " + " AND ".join(f"{_q(c)} IS ?" for c in k), list(k.values())
+    shared = rows_sql(table)
+    return (" WHERE " + " AND ".join(f"{_q(c)} IS ?" for c in k) + (f" AND {shared}" if shared else ""),
+            list(k.values()))
+
+
+def _make_room(conn, table: str, k: dict) -> None:
+    """Номер строки события занят местной строкой применителя — она уходит на свободный
+    номер. Только у таблиц со своим номером и условием общих строк; занято общей строкой —
+    не трогать (вставка поверх неё — её значения)."""
+    shared = rows_sql(table)
+    if not shared or table not in OWN_ID or k.get("id") is None:
+        return
+    t = _q(table)
+    if conn.execute(f"SELECT 1 FROM main.{t} WHERE id = ? AND NOT ({shared})", (k["id"],)).fetchone():
+        conn.execute(f"UPDATE main.{t} SET id = (SELECT MAX(id) + 1 FROM main.{t}) WHERE id = ?", (k["id"],))
 
 
 def _drop_null_secrets(table: str, vals: dict) -> dict:
@@ -107,7 +132,8 @@ def _row(conn, ev: Event, cols: list[str]) -> None:
     k = {c: v for c, v in ev.k.items() if c in have}
     if ev.op == "I":
         vals = {**{c: v for c, v in (ev.c or {}).items() if c in have}, **k}
-        where, args = _where(k)
+        _make_room(conn, ev.t, k)
+        where, args = _where(k, ev.t)
         if k and conn.execute(f"SELECT 1 FROM main.{table}{where}", args).fetchone():
             vals = _drop_null_secrets(ev.t, vals)
             if vals:                                       # строка уже есть (снимок её нёс) — значения события
@@ -121,11 +147,11 @@ def _row(conn, ev: Event, cols: list[str]) -> None:
         vals = _drop_null_secrets(ev.t, {c: v for c, v in (ev.c or {}).items() if c in have})
         if not vals:
             return
-        where, args = _where(k)
+        where, args = _where(k, ev.t)
         sets = ", ".join(f"{_q(c)} = ?" for c in vals)
         conn.execute(f"UPDATE main.{table} SET {sets}{where}", list(vals.values()) + args)
     elif ev.op == "D":
-        where, args = _where(k)
+        where, args = _where(k, ev.t)
         if where:
             conn.execute(f"DELETE FROM main.{table}{where}", args)
 
@@ -256,7 +282,7 @@ def undo(conn: sqlite3.Connection, events: list[Event]) -> list[tuple[Event, str
         if not have:
             continue
         k = {c: v for c, v in ev.k.items() if c in have}
-        where, args = _where(k)
+        where, args = _where(k, ev.t)
         try:
             conn.execute("SAVEPOINT jrn_undo")
             if ev.op == "U" and where:
@@ -269,6 +295,7 @@ def undo(conn: sqlite3.Connection, events: list[Event]) -> list[tuple[Event, str
                 conn.execute(f"DELETE FROM main.{table}{where}", args)
             elif ev.op == "D":
                 vals = {**{c: v for c, v in (ev.o or {}).items() if c in have}, **k}
+                _make_room(conn, ev.t, k)
                 if vals and not (where and conn.execute(f"SELECT 1 FROM main.{table}{where}", args).fetchone()):
                     names = ", ".join(_q(c) for c in vals)
                     conn.execute(f"INSERT INTO main.{table} ({names}) VALUES ({', '.join('?' for _ in vals)})",

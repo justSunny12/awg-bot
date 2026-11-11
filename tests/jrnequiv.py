@@ -72,9 +72,14 @@ def _compared(conn, guest: bool) -> dict[str, tuple[list[str], list[str]]]:
 
 
 def _rows(conn, table: str, keys: list[str], cols: list[str]) -> list[tuple]:
+    """Строки, общие для пары: строки этого хоста (привязка root, ключ API, код администратора)
+    событием не идут и у следующего свои — в сравнение не входят."""
+    from awgbot.util.dbnames import rows_sql
     sel = ", ".join(_q(c) for c in cols)
     order = ", ".join(_q(c) for c in (keys or cols))
-    return [tuple(r) for r in conn.execute(f"SELECT {sel} FROM main.{_q(table)} ORDER BY {order}")]
+    shared = rows_sql(table)
+    return [tuple(r) for r in conn.execute(f"SELECT {sel} FROM main.{_q(table)}"
+                                           + (f" WHERE {shared}" if shared else "") + f" ORDER BY {order}")]
 
 
 def _state(conn) -> list[tuple]:

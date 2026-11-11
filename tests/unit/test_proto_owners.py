@@ -388,6 +388,32 @@ def test_db_journal_class_is_a_known_word():
     assert reg.tables("replica", "cur") == (), "поле-таблица сравнилось со строкой"
 
 
+def test_db_rows_name_the_shared_rows_by_column_values():
+    """Условие общих строк идёт в текст SQL литералами — поэтому форма строгая:
+    имя колонки и значения только из строчных букв, цифр и подчёркивания."""
+    reg = _p('[db.t]\nowner = "agent.a"\nrows = { provider = ["telegram"], kind = ["a_1", "b"] }\n'
+             '[db.u]\nowner = "agent.a"\n')
+    assert reg.rows("t") == {"provider": ("telegram",), "kind": ("a_1", "b")}
+    assert reg.rows("u") == {} and reg.rows("нет такой") == {}, "без записи общие все строки"
+    _bad('[db.t]\nowner = "agent.a"\nrows = "provider"\n', "rows")
+    _bad('[db.t]\nowner = "agent.a"\nrows = { provider = [] }\n', "rows")
+    _bad('[db.t]\nowner = "agent.a"\nrows = { provider = "telegram" }\n', "rows")
+    _bad('[db.t]\nowner = "agent.a"\nrows = { provider = ["x OR 1"] }\n', "rows")
+    _bad('[db.t]\nowner = "agent.a"\nrows = { provider = ["it\'s"] }\n', "rows")
+    _bad('[db.t]\nowner = "agent.a"\nrows = { "a b" = ["x"] }\n', "rows")
+    _bad('[db.t]\nowner = "agent.a"\nrows = { provider = ["a", "a"] }\n', "повтор")
+    _bad('[file."/x"]\nowner = "core.a"\nrows = { a = ["b"] }\n', "лишнее поле")
+
+
+def test_shipped_rows_keep_host_identities_and_admin_codes_at_home():
+    owners.load.cache_clear()
+    reg = owners.load()
+    assert reg.rows("identities") == {"provider": ("telegram",)}
+    assert reg.rows("claims") == {"purpose": ("profile", "holder")}
+    assert reg.rows("participants") == {} and reg.rows("participant_roles") == {}
+    assert "api_keys" in reg.tables("replica", "out", "pkg") and reg.find("db", "api_keys").data["jrn"] == "местное"
+
+
 def test_shipped_registry_has_state_and_tables():
     owners.load.cache_clear()
     reg = owners.load()

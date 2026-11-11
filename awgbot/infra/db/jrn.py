@@ -127,6 +127,20 @@ class JrnMixin:
             return None
         return self._jrn_meta_set(why, role="holder")
 
+    @contextlib.contextmanager
+    def jrn_aside(self):
+        """Запись этого хоста о самой паре, пока решения пишет вторая сторона (удаление
+        пары снимает роль администратора второго сервера — строки участника и роли, а
+        они решения). Одной транзакцией под отметкой применения: запрет молчит и событием
+        запись не уходит — пары больше нет, слать её некому. Отметку другие соединения
+        не видят; отказ внутри откатывает и её."""
+        with self._tx(immediate=True) as c:
+            c.execute("UPDATE jrn_meta SET applying = 1 WHERE id = 1")
+            try:
+                yield
+            finally:
+                c.execute("UPDATE jrn_meta SET applying = 0 WHERE id = 1")
+
     def jrn_tail_held(self) -> bool:
         """Хвост отложен: точка расхождения ещё не известна."""
         return bool(self._connection().execute("SELECT 1 FROM jrn_tail WHERE state = 'hold' LIMIT 1").fetchone())

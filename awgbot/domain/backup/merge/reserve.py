@@ -14,10 +14,17 @@ reserve.py — трёхстороннее слияние при возврате
 строкой, созданной основой после снимка, — новый id с переносом ссылок);
 есть в снимке, нет в реплике — удалена на резерве: удалить с каскадом; есть в
 обеих — поля по правилам. Конфликт уникальности (адрес, ключ устройства,
-tg_id, инвайт) между строкой резерва и строкой, созданной основой после
-снимка, — строка резерва остаётся (ею пользовались), строка основы — в отчёт
-`lost`. Счётчик на резерве меньше снимка (сброс месяца на резерве) — значение
-реплики, а дельта основы за прошлый месяц — в `traffic_monthly`.
+аккаунт Telegram, код той же цели) между строкой резерва и строкой, созданной
+основой после снимка, — строка резерва остаётся (ею пользовались), строка
+основы уступает: устройство и профиль — в отчёт `lost`; привязка аккаунта уходит
+вместе с профилем основы, заведённым после снимка под этот аккаунт; код основы
+гаснет молча. Счётчик на резерве меньше снимка (сброс месяца на резерве) —
+значение реплики, а дельта основы за прошлый месяц — в `traffic_monthly`.
+
+Участники, их роли, привязки Telegram и коды приглашений и передачи сливаются
+теми же правилами строк; привязки `cli:root` и ключей API, ключи API и код
+администратора — этого хоста: их нет ни в снимке, ни в реплике, слияние их не
+читает и трогает только вместе с удалённым участником.
 
 Вход — пути трёх файлов SQLite, выход — итог в `cur` (на месте, под
 остановленным ботом) и отчёт. Вызывающий (возврат, этап 4) затем сверяет пиры
@@ -30,6 +37,7 @@ from dataclasses import dataclass, field
 
 from awgbot.agent.kernel import state as _state
 from awgbot.util import timeutil
+from awgbot.util.dbnames import ref_holds, refs_from, rows_sql
 from awgbot.util.rsvpkg.bot import GUEST_STATE
 
 from . import policy as P
@@ -56,8 +64,11 @@ def _row_key(row: sqlite3.Row, key: tuple[str, ...]) -> tuple:
 
 
 def _rows(con: sqlite3.Connection, schema: str, table: str, cols: list[str], key: tuple[str, ...]) -> dict[tuple, sqlite3.Row]:
+    """Общие строки таблицы в одной из трёх баз. Строки этого хоста (dbnames.ROWS) не
+    читаются нигде: снимок без снимка — копия живой базы — их несёт, реплика нет."""
+    shared = rows_sql(table)
     try:
-        rows = con.execute(f"SELECT {','.join(cols)} FROM {schema}.{table}").fetchall()
+        rows = con.execute(f"SELECT {','.join(cols)} FROM {schema}.{table}" + (f" WHERE {shared}" if shared else "")).fetchall()
     except sqlite3.OperationalError:
         return {}
     return {_row_key(r, key): r for r in rows}
@@ -106,12 +117,9 @@ def merge(cur_db: str, base_db: str, rep_db: str, *, no_delete: bool = False,
         fk_before = _fk_violations(con)                    # что было до слияния — не на его счёт
         con.execute("BEGIN")
         try:
-            id_map: dict[str, dict[int, int]] = {"clients": {}, "devices": {}}
-            for table in ("clients", "devices"):
+            id_map: dict[str, dict[int, int]] = {t: {} for t in P.OWN_ID}
+            for table in P.order():
                 _merge_table(con, table, rpt, id_map, no_delete)
-            for table in P.TABLES:
-                if table not in ("clients", "devices"):
-                    _merge_table(con, table, rpt, id_map, no_delete)
             _merge_state(con, rpt)
             for table in P.TABLE_REP:
                 _replace_table(con, table, rpt)
@@ -164,23 +172,33 @@ def _merge_table(con, table: str, rpt: Report, id_map: dict, no_delete: bool = F
     rep_rows = _rows(con, "rep", table, cols, key)
     cur_rows = _rows(con, "main", table, cols, key)
     parent = P.TABLES[table].get("_parent")
+    place = P.TABLES[table].get("_place")
     # сначала удалённое на резерве: освобождённые им уникальные значения
-    # (адрес, tg_id) могли занять новые строки резерва — они вставляются ниже
-    for k in base_rows:
+    # (адрес, аккаунт) могли занять новые строки резерва — они вставляются ниже
+    for k, brow in base_rows.items():
         if no_delete:
             break                                         # база — не снимок: «удалено на резерве» не выводится
-        if k not in rep_rows and k in cur_rows:
+        if k in rep_rows:
+            continue
+        if k in cur_rows:
             _delete_row(con, table, key, k, rpt)
             cur_rows.pop(k, None)
+        elif place and not any(all(r[c] == brow[c] for c in place) for r in rep_rows.values()):
+            # резерв место освободил (код принят или отозван), а основа после снимка положила
+            # туда свою строку (перевыпустила код): решение резерва позже — место пусто и здесь
+            for ck in [ck for ck, crow in cur_rows.items()
+                       if ck not in base_rows and all(crow[c] == brow[c] for c in place)]:
+                _delete_row(con, table, key, ck, rpt)
+                cur_rows.pop(ck, None)
     for k, rrow in rep_rows.items():
-        rk = _remap_key(table, k, parent, id_map)
+        rk = _remap_key(table, k, rrow, id_map)
         if k in base_rows:
             brow = base_rows[k]
             crow = cur_rows.get(rk)
             if crow is None:
                 continue                                  # основа удалила строку после снимка — её решение
             _update_row(con, table, rules, cols, key, rk, brow, crow, rrow, rpt, id_map)
-        elif rk in cur_rows and table not in ("clients", "devices"):
+        elif rk in cur_rows and table not in P.OWN_ID:
             # ленивая строка 1:1 (отсрочка, пауза), заведённая с обеих сторон после
             # снимка: снимка нет — значение резерва главнее, счётчики складываются
             # (у таблиц со своим id совпадение ключа — две разные строки, см. _insert_row)
@@ -189,24 +207,19 @@ def _merge_table(con, table: str, rpt: Report, id_map: dict, no_delete: bool = F
             _insert_row(con, table, rules, cols, key, rk, rrow, rpt, id_map, parent)
 
 
-def _remap_key(table: str, k: tuple, parent, id_map: dict) -> tuple:
-    """Ключ строки реплики в координатах основы: родительский id мог переехать."""
-    if parent and parent[0] in id_map:
-        pk = P.key_of(table)
-        out = list(k)
-        for i, name in enumerate(pk):
-            if name == parent[1] and k[i] in id_map[parent[0]]:
-                out[i] = id_map[parent[0]][k[i]]
-        return tuple(out)
-    return k
+def _remap_key(table: str, k: tuple, rrow, id_map: dict) -> tuple:
+    """Ключ строки реплики в координатах основы: id, на который ключ ссылается, мог переехать."""
+    return tuple(_ref_value(table, name, k[i], id_map, rrow) for i, name in enumerate(P.key_of(table)))
 
 
-def _ref_value(table: str, col: str, value, id_map: dict):
-    """Значение ссылочной колонки реплики — через карту id."""
-    for parent, refs in P.REFS.items():
-        for t, c in refs:
-            if t == table and c == col and value is not None and int(value) in id_map.get(parent, {}):
-                return id_map[parent][int(value)]
+def _ref_value(table: str, col: str, value, id_map: dict, row):
+    """Значение ссылочной колонки реплики — через карту id. Ссылка с условием (цель
+    кода — профиль или устройство) судится по той же строке реплики."""
+    if value is None:
+        return value
+    for parent, c, cond in refs_from(table):
+        if c == col and (cond is None or row[cond[0]] == cond[1]) and int(value) in id_map.get(parent, {}):
+            return id_map[parent][int(value)]
     return value
 
 
@@ -222,7 +235,7 @@ def _update_row(con, table, rules, cols, key, rk, brow, crow, rrow, rpt, id_map)
             if delta is not None:
                 archive[c] = delta
         else:
-            r = _ref_value(table, c, rrow[c], id_map)
+            r = _ref_value(table, c, rrow[c], id_map, rrow)
             v = _merge_value(rule, b, crow[c], r)
         if v != crow[c]:
             sets.append(f"{c} = ?")
@@ -236,10 +249,10 @@ def _update_row(con, table, rules, cols, key, rk, brow, crow, rrow, rpt, id_map)
 
 
 def _insert_row(con, table, rules, cols, key, rk, rrow, rpt, id_map, parent) -> None:
-    values = {c: _ref_value(table, c, rrow[c], id_map) for c in cols}
+    values = {c: _ref_value(table, c, rrow[c], id_map, rrow) for c in cols}
     for i, name in enumerate(key):
         values[name] = rk[i]
-    if parent is not None and not _parent_present(con, parent, values.get(parent[1])):
+    if not _parents_present(con, table, parent, values):
         # родителя в основе нет (профиль удалён здесь после снимка — её решение): дочерняя строка
         # не вставляется — под foreign_keys = OFF она встала бы сиротой; устройство — в отчёт
         if table == "devices":
@@ -247,8 +260,9 @@ def _insert_row(con, table, rules, cols, key, rk, rrow, rpt, id_map, parent) -> 
             rpt.lost.append({"table": table, "kind": "orphan", "id": int(rrow["id"]), "name": rrow["name"],
                              "owner": str(owner["name"]) if owner is not None else "?"})
         return
-    if table in ("clients", "devices"):
-        _resolve_unique(con, table, values, rpt)
+    own = table in P.OWN_ID
+    _resolve_unique(con, table, values, rpt)
+    if own:
         old_id = int(values["id"])
         taken = con.execute(f"SELECT 1 FROM {table} WHERE id = ?", (old_id,)).fetchone()
         if taken is not None:
@@ -256,12 +270,20 @@ def _insert_row(con, table, rules, cols, key, rk, rrow, rpt, id_map, parent) -> 
     names = list(values)
     con.execute(f"INSERT OR IGNORE INTO {table} ({','.join(names)}) VALUES ({','.join('?' * len(names))})",
                 [values[n] for n in names])
-    if table in ("clients", "devices"):
+    if own:
         new_id = int(con.execute("SELECT last_insert_rowid()").fetchone()[0]) if "id" not in values else int(values["id"])
         if "id" not in values:
             id_map[table][int(rrow["id"])] = new_id
             rpt.remapped[table] = rpt.remapped.get(table, 0) + 1
     rpt.inserted[table] = rpt.inserted.get(table, 0) + 1
+
+
+def _parents_present(con, table: str, parent: tuple[str, str] | None, values: dict) -> bool:
+    """Строки, на которые новая строка обязана ссылаться, есть в основе: родитель
+    таблицы и цель по ссылке с условием (у кода — его профиль или устройство)."""
+    needs = ([parent] if parent is not None else []) + \
+        [(p, col) for p, col, cond in refs_from(table) if cond is not None and ref_holds(cond, values)]
+    return all(_parent_present(con, n, values.get(n[1])) for n in needs)
 
 
 def _parent_present(con, parent: tuple[str, str], pid) -> bool:
@@ -272,40 +294,82 @@ def _parent_present(con, parent: tuple[str, str], pid) -> bool:
 
 def _resolve_unique(con, table: str, values: dict, rpt: Report) -> None:
     """Строка основы, созданная после снимка и занявшая уникальное значение
-    строки резерва, уступает: в отчёт и прочь (с каскадом)."""
-    for col in P.UNIQUE.get(table, ()):
-        v = values.get(col)
-        if v is None:
+    строки резерва (колонку или несколько вместе), уступает."""
+    key = P.key_of(table)
+    for cols in P.UNIQUE.get(table, ()):
+        if any(values.get(c) is None for c in cols):
             continue
-        row = con.execute(f"SELECT id, name FROM {table} WHERE {col} = ?", (v,)).fetchone()
+        row = con.execute(f"SELECT * FROM {table} WHERE " + " AND ".join(f"{c} = ?" for c in cols),
+                          [values[c] for c in cols]).fetchone()
         if row is None:
             continue
-        in_base = con.execute(f"SELECT 1 FROM base.{table} WHERE id = ?", (row["id"],)).fetchone()
-        if in_base is not None:
+        k = tuple(row[c] for c in key)
+        if _in_base(con, table, key, k):
             continue                                      # строка была в снимке — реплика про неё знает (обновление)
-        rpt.lost.append({"table": table, "id": int(row["id"]), "name": row["name"], "column": col, "value": v})
-        _delete_row(con, table, ("id",), (int(row["id"]),), rpt, count=False)
+        _give_way(con, table, key, k, row, cols[-1], rpt)
+
+
+def _in_base(con, table: str, key: tuple[str, ...], k: tuple) -> bool:
+    where = " AND ".join(f"{c} = ?" for c in key)
+    return con.execute(f"SELECT 1 FROM base.{table} WHERE {where}", list(k)).fetchone() is not None
+
+
+def _give_way(con, table: str, key: tuple[str, ...], k: tuple, row, col: str, rpt: Report) -> None:
+    """Строка основы уступает строке резерва. Устройство и профиль — в отчёт и прочь с
+    каскадом. Привязка аккаунта: прочь, а с ней — профиль основы, заведённый после
+    снимка под этот аккаунт (в отчёт, как прежде профиль с занятым аккаунтом), и его
+    участник, если он остался ни с чем. Код: прочь молча — действует код резерва."""
+    if "name" in row.keys():
+        rpt.lost.append({"table": table, "id": int(row["id"]), "name": row["name"], "column": col, "value": row[col]})
+        _delete_row(con, table, key, k, rpt, count=False)
+        return
+    _delete_row(con, table, key, k, rpt, count=False)
+    if table != "identities":
+        return
+    pid = row["participant_id"]
+    for c in con.execute("SELECT id, name FROM clients WHERE participant_id = ?", (pid,)).fetchall():
+        if not _in_base(con, "clients", ("id",), (c["id"],)):
+            rpt.lost.append({"table": "clients", "id": int(c["id"]), "name": c["name"], "column": col,
+                             "value": row[col]})
+            _delete_row(con, "clients", ("id",), (int(c["id"]),), rpt, count=False)
+    idle = not _in_base(con, "participants", ("id",), (pid,)) and all(
+        con.execute(f"SELECT 1 FROM {t} WHERE participant_id = ?", (pid,)).fetchone() is None
+        for t in ("clients", "participant_roles"))
+    if idle:
+        _delete_row(con, "participants", ("id",), (pid,), rpt, count=False)
 
 
 def _delete_row(con, table: str, key: tuple[str, ...], k: tuple, rpt: Report, count: bool = True) -> None:
     where = " AND ".join(f"{c} = ?" for c in key)
     cascade = P.TABLES.get(table, {}).get("_cascade")
     if cascade == "device":
-        for t, c in P.REFS["devices"]:
+        for t, c, cond in P.REFS["devices"]:
             if t == "devices":
                 con.execute("UPDATE devices SET twin_of = NULL WHERE twin_of = ?", (k[0],))
             else:
-                con.execute(f"DELETE FROM {t} WHERE {c} = ?", (k[0],))
+                _delete_refs(con, t, c, cond, k[0])
     elif cascade == "client":
         for d in con.execute("SELECT id FROM devices WHERE client_id = ?", (k[0],)).fetchall():
             _delete_row(con, "devices", ("id",), (int(d[0]),), rpt, count=False)
-        for t, c in P.REFS["clients"]:
+        for t, c, cond in P.REFS["clients"]:
             if t != "devices":
-                con.execute(f"DELETE FROM {t} WHERE {c} = ?", (k[0],))
+                _delete_refs(con, t, c, cond, k[0])
         con.execute("UPDATE devices SET holder_client_id = NULL WHERE holder_client_id = ?", (k[0],))
+    elif cascade == "participant":
+        # то же, что сделали бы внешние ключи (здесь они выключены): профиль остаётся без
+        # участника, привязки (и местные), роли и ключи API участника уходят с ним
+        con.execute("UPDATE clients SET participant_id = NULL WHERE participant_id = ?", (k[0],))
+        for t in ("identities", "participant_roles", "api_keys"):
+            con.execute(f"DELETE FROM {t} WHERE participant_id = ?", (k[0],))
     con.execute(f"DELETE FROM {table} WHERE {where}", list(k))
     if count:
         rpt.deleted[table] = rpt.deleted.get(table, 0) + 1
+
+
+def _delete_refs(con, table: str, col: str, cond, value) -> None:
+    """Строки, ссылающиеся на удаляемую; у ссылки с условием — только те, где оно выполнено."""
+    extra, args = (f" AND {cond[0]} = ?", [cond[1]]) if cond is not None else ("", [])
+    con.execute(f"DELETE FROM {table} WHERE {col} = ?{extra}", [value] + args)
 
 
 def _archive_prev_month(con, device_id: int, deltas: dict, rpt: Report) -> None:

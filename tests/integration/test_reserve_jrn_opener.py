@@ -292,7 +292,8 @@ def _guest_edits(path: str, monkeypatch, n: int = 1) -> list:
         g.init_schema()
         before = g.jrn_last_i()
         for j in range(n):
-            g.create_client(f"Гость {j}", 1, "2026-01-01T00:00:00+03:00", _FUTURE, f"INV-DUMMY-G{j}")
+            # код — свой у каждого захода: один и тот же код дважды база не примет
+            g.create_client(f"Гость {j}", 1, "2026-01-01T00:00:00+03:00", _FUTURE, f"INV-DUMMY-G{before}-{j}")
         return g.jrn_events_after(before, 1000)
     finally:
         g.close()

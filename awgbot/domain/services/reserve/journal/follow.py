@@ -154,7 +154,7 @@ class ReserveFollowMixin:
         if e_body != int(meta["epoch"]):
             self.db.jrn_adopt_epoch(e_body)                   # держатель один — номер его эпохи и здесь
         if evs:
-            before = self._follow_watch()
+            before = self._follow_watch(evs)
             # события второй стороны: гость шлёт основе, основа — гостю
             res = self.db.jrn_apply(evs, sender=not getattr(self, "guest", False))
             self._follow_after(res.done, before)
@@ -190,9 +190,25 @@ class ReserveFollowMixin:
                 log.info("резерв: расход через резерв не учтён: %s", e)
         return [("send", "jcack", {"line": line, "side": "b", "s": batch.bn})]
 
-    def _follow_watch(self) -> dict:
+    def _follow_watch(self, evs=()) -> dict:
+        """Что запомнить до применения: профиль администратора и аккаунты Telegram профилей,
+        которым пачка меняет участника (после применения прежний аккаунт уже не прочесть)."""
         admin = self.db.get_client_by_tg(int(config.ADMIN_ID))
-        return {"admin": int(admin.id) if admin is not None else 0}
+        tg = {}
+        for ev in evs:
+            if self._rebound(ev):
+                cl = self.db.get_client(int(ev.k.get("id") or 0))
+                if cl is not None and cl.tg_id:
+                    tg.setdefault(int(cl.id), int(cl.tg_id))
+        return {"admin": int(admin.id) if admin is not None else 0, "tg": tg}
+
+    @staticmethod
+    def _rebound(ev) -> bool:
+        """Правка профиля, сменившая непустого участника: аккаунт Telegram профиля — у привязок
+        участника, смена аккаунта видна сменой участника (первая привязка — активация, не смена)."""
+        old, c = (ev.o or {}).get("participant_id"), ev.c or {}
+        return ev.t == "clients" and ev.op == "U" and bool(old) and "participant_id" in c \
+            and c.get("participant_id") != old
 
     def _follow_after(self, done: list, before: dict) -> None:
         """Пиры и блокировки по применённому; сводка эпохи для Т-РУ5б."""
@@ -205,6 +221,13 @@ class ReserveFollowMixin:
         skip = [int(x) for x in (out.get("tail_skip") or [])][:2]   # мой хвост, перебазированный держателем, — не «с резерва»
         blocks = False
         name = self.reserve_peer_name()
+        # прежний аккаунт профиля: запомнен до применения; у событий, уже лёгших в базу (С9), —
+        # из удалённой привязки прежнего участника (участник без профиля уходит со своими привязками)
+        gone = {}
+        for ev in done:
+            o = ev.o or {}
+            if ev.t == "identities" and ev.op == "D" and o.get("provider") == "telegram" and o.get("participant_id"):
+                gone.setdefault(int(o["participant_id"]), o.get("subject"))
         for ev in done:
             if len(skip) == 2 and skip[0] <= ev.i <= skip[1]:
                 if ev.t == "devices":
@@ -215,13 +238,15 @@ class ReserveFollowMixin:
             if ev.t == "clients":
                 if ev.op == "I":
                     rep["clients"] += 1
-                old_tg = (ev.o or {}).get("tg_id")
-                new_tg = (ev.c or {}).get("tg_id")
-                if ev.op == "U" and old_tg and "tg_id" in (ev.c or {}) and new_tg != old_tg:
-                    cl = self.db.get_client(int(ev.k.get("id") or 0))
-                    cname = cl.name if cl is not None else f"#{ev.k.get('id')}"
-                    lost.append(f"⚠️ У профиля «{_e(cname)}» на «{_e(name)}» сменён Telegram-аккаунт "
-                                f"({old_tg} → {new_tg}) — проверь, что это сделал ты")
+                if self._rebound(ev):
+                    cid = int(ev.k.get("id") or 0)
+                    cl = self.db.get_client(cid)
+                    old_tg = (before.get("tg") or {}).get(cid) or gone.get(int(ev.o["participant_id"]))
+                    new_tg = cl.tg_id if cl is not None else None
+                    if old_tg and str(new_tg) != str(old_tg):
+                        cname = cl.name if cl is not None else f"#{ev.k.get('id')}"
+                        lost.append(f"⚠️ У профиля «{_e(cname)}» на «{_e(name)}» сменён Telegram-аккаунт "
+                                    f"({old_tg} → {new_tg}) — проверь, что это сделал ты")
                 blocks = blocks or "block_reason" in (ev.c or {})
             elif ev.t == "client_subscription" and ev.op == "U":
                 # продление — срок вырос (напоминания и истечение пишут ту же строку), по профилю один раз

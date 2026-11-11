@@ -44,7 +44,7 @@ STATE_ALWAYS_CURRENT_PREFIX = _OWNERS.state_prefixes(backup="current")
 PHRASE_KEYS = _OWNERS.state_forms(backup="phrase")
 
 # таблицы, которые держат device_id (удаление устройства бэкапа при конфликте адреса)
-_DEVICE_TABLES = ("device_traffic", "device_friend", "traffic_samples", "rf_samples", "migration_cohort")
+_DEVICE_TABLES = ("device_traffic", "traffic_samples", "rf_samples", "migration_cohort")
 
 
 def _cols(con, table: str, schema: str = "main") -> list[str]:
@@ -177,17 +177,46 @@ def merge_same(result: str, copy_db: str, cur_db: str, p) -> None:
 
 # ── другая линия ─────────────────────────────────────────────────────────────
 
-def _admin_client(con, cur) -> int:
-    """Профиль админа в базе бэкапа; нет — переносится текущий."""
-    row = con.execute("SELECT id FROM clients WHERE tg_id = ?", (config.ADMIN_ID,)).fetchone()
+def _profile_of_admin(db) -> int | None:
+    """Профиль, привязанный к Telegram-аккаунту администратора, в этой базе (чей аккаунт у
+    профиля — знает слой базы: чтением по соединению)."""
+    from awgbot.infra.db import Database
+    return next((cid for cid, (tg, _name) in Database.client_tgs(db).items() if tg == int(config.ADMIN_ID)), None)
+
+
+def _admin_participant(con, cur) -> int:
+    """Участник администратора в базе бэкапа — по его аккаунту Telegram; нет — заводится с
+    привязкой (имя аккаунта и момент — из текущей базы). Роль ему ставит старт бота, как
+    на свежей установке."""
+    subject = str(int(config.ADMIN_ID))
+    row = con.execute("SELECT participant_id FROM identities WHERE provider = 'telegram' AND subject = ?",
+                      (subject,)).fetchone()
     if row is not None:
         return int(row[0])
-    cols = _common(cur, con, "clients", skip=("id",))
-    src = cur.execute(f"SELECT id, {','.join(cols)} FROM clients WHERE tg_id = ?", (config.ADMIN_ID,)).fetchone()
+    src = cur.execute("SELECT label, handle, seen_at, created_at FROM identities "
+                      "WHERE provider = 'telegram' AND subject = ?", (subject,)).fetchone()
+    con.execute("INSERT INTO participants (name, created_at) VALUES ('', ?)", (src["created_at"],))
+    pid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
+    con.execute("INSERT INTO identities (participant_id, provider, subject, label, handle, seen_at, created_at) "
+                "VALUES (?, 'telegram', ?, ?, ?, ?, ?)",
+                (pid, subject, src["label"], src["handle"], src["seen_at"], src["created_at"]))
+    return pid
+
+
+def _admin_client(con, cur) -> int:
+    """Профиль админа в базе бэкапа; нет — переносится текущий. Номер участника у
+    каждой базы свой: строка профиля едет без него, участник — из базы бэкапа."""
+    found = _profile_of_admin(con)
+    if found is not None:
+        return found
+    cols = _common(cur, con, "clients", skip=("id", "participant_id"))
+    admin_cur = _profile_of_admin(cur)
+    src = cur.execute(f"SELECT id, {','.join(cols)} FROM clients WHERE id = ?", (admin_cur,)).fetchone() \
+        if admin_cur is not None else None
     if src is None:
         raise RuntimeError("профиля администратора нет ни в резервной копии, ни в текущей базе")
-    con.execute(f"INSERT INTO clients ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
-                [src[c] for c in cols])
+    con.execute(f"INSERT INTO clients ({','.join(cols)}, participant_id) VALUES ({','.join('?' * len(cols))}, ?)",
+                [src[c] for c in cols] + [_admin_participant(con, cur)])
     cid = int(con.execute("SELECT last_insert_rowid()").fetchone()[0])
     for table in ("client_subscription", "client_quota"):
         tc = _common(cur, con, table)
@@ -201,6 +230,7 @@ def _admin_client(con, cur) -> int:
 def _drop_device(con, dev_id: int) -> None:
     for table in _DEVICE_TABLES:
         con.execute(f"DELETE FROM {table} WHERE device_id = ?", (dev_id,))
+    con.execute("DELETE FROM claims WHERE purpose = 'holder' AND target_id = ?", (dev_id,))   # код передачи — с устройством
     con.execute("UPDATE devices SET twin_of = NULL WHERE twin_of = ?", (dev_id,))
     con.execute("DELETE FROM devices WHERE id = ?", (dev_id,))
 
@@ -215,19 +245,21 @@ def _transplant(con, cur, slot: int, admin: int, lost: list[dict], dead: set[str
     copy_devs = set(_slot_devices(con, slot))
     con.execute("DELETE FROM gateways WHERE id = ?", (slot,))
     dcols = _common(cur, con, "devices", skip=("id", "client_id", "twin_of", "holder_client_id"))
-    admin_cur = cur.execute("SELECT id FROM clients WHERE tg_id = ?", (config.ADMIN_ID,)).fetchone()
+    admin_cur = _profile_of_admin(cur)
+    from awgbot.infra.db import Database
+    tgs = Database.client_tgs(con)                            # Telegram владельцев — для ссылки в отчёте
     id_map: dict[int, int] = {}
     moved: dict[str, str] = {}
     cur_devs = _slot_devices(cur, slot)
     for dev_id in cur_devs:
         d = cur.execute(f"SELECT {','.join(dcols)}, holder_client_id FROM devices WHERE id = ?", (dev_id,)).fetchone()
-        holder = admin if admin_cur is not None and d["holder_client_id"] == admin_cur[0] else None
-        for c in con.execute("SELECT d.id, d.name, d.address, c.name, d.public_key, c.id, c.tg_id FROM devices d "
+        holder = admin if admin_cur is not None and d["holder_client_id"] == admin_cur else None
+        for c in con.execute("SELECT d.id, d.name, d.address, c.name, d.public_key, c.id FROM devices d "
                              "JOIN clients c ON c.id = d.client_id "
                              "WHERE d.address = ? AND d.public_key != ?", (d["address"], d["public_key"])).fetchall():
             # id профиля — в итоговой базе (она и станет живой): ссылка в отчёте
             lost.append({"device": c[1], "client": c[3], "address": c[2], "pub": c[4],
-                         "client_id": int(c[5]), "client_tg": int(c[6] or 0)})
+                         "client_id": int(c[5]), "client_tg": int(tgs.get(int(c[5]), (None, ""))[0] or 0)})
             _drop_device(con, int(c[0]))
         same = con.execute("SELECT id FROM devices WHERE public_key = ?", (d["public_key"],)).fetchone()
         if same is not None:

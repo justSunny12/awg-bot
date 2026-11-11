@@ -5,7 +5,13 @@ bot.py — часть бота пакета: реплика БД (едет дв�
 Реплика — согласованный снимок базы (backup API) без таблиц истории и без
 того, что резерву не нужно никогда: закрытых ключей устройств, фразы и ключа
 бэкапов, ключей слотов и заявок сопряжения, состояния обновлений и самого
-резерва, токенов ботов шлюзов. Из `server_state` едут только ключи белого
+резерва, токенов ботов шлюзов. Идентичность едет не вся: участники, их роли,
+привязки Telegram и коды приглашений и передачи устройств — да; привязки
+`cli:root` и ключей API, сами ключи API и код администратора — нет (на втором
+сервере `cli:root` — его root, ключи основы там не действуют, код администратора
+живёт минуты и только на своём сервере). Какие строки общие — условие строки
+таблицы в реестре (`util/dbnames.ROWS`), одно с журналом и слиянием. Из
+`server_state` едут только ключи белого
 списка `GUEST_STATE` (пометка `replica` ключа в реестре владения,
 `proto/owners.toml`); новый ключ без неё в пакет не попадает — сторож в
 тестах это проверяет по реальной базе.
@@ -24,7 +30,7 @@ import tempfile
 
 from awgbot.agent.kernel import state as _state
 from awgbot.proto import owners
-from awgbot.util.dbnames import HISTORY_TABLES, HOST_TRIMMED
+from awgbot.util.dbnames import HISTORY_TABLES, HOST_TRIMMED, ROWS, rows_sql
 
 # ключи состояния, которые едут в реплику (остальные — нет): поле replica ключа в реестре
 # владения — ящик и код выхода из паузы, решение о резолвере, активный слот и ручной выбор,
@@ -238,7 +244,8 @@ def _strip(con) -> None:
     if "devices" in have and any(r[1] == "private_key" for r in con.execute("PRAGMA table_info(devices)")):
         con.execute("UPDATE devices SET private_key = NULL")
     # локальные сети и подписи шлюзов основы (dbnames.HOST_TRIMMED — те же колонки журнал не
-    # захватывает), строка пары (с админом резерва) — не резерву
+    # захватывает), строка пары — не резерву (её администратор — участник с ролью и едет со всеми
+    # участниками, но без строки пары гостю он никто)
     # эпоха — своя у каждой базы: гость стартует держателем (init_schema заведёт строку)
     # журнал — местный у каждой базы (события, хвост, дельты, принятые пачки)
     trims = [(f"UPDATE {t} SET " + ", ".join(f"{c} = ?" for c in cols), tuple(cols.values()))
@@ -247,7 +254,11 @@ def _strip(con) -> None:
             "DELETE FROM reserve_peer", "DELETE FROM jrn_meta", "DELETE FROM jrn_events", "DELETE FROM jrn_tail",
             "DELETE FROM jrn_counts", "DELETE FROM jrn_seen",
             # журнал действий и исходы действий — о процессе этого хоста
-            "DELETE FROM action_log", "DELETE FROM kernel_idem")]:
+            "DELETE FROM action_log", "DELETE FROM kernel_idem",
+            # ключи API основы у гостя не действуют
+            "DELETE FROM api_keys")] + [
+            # строки этого хоста в таблицах, где общие не все (привязки не Telegram, код администратора)
+            (f"DELETE FROM {t} WHERE NOT ({rows_sql(t)})", ()) for t in ROWS]:
         try:
             con.execute(sql, args)
         except sqlite3.OperationalError:
@@ -282,6 +293,11 @@ def assert_clean(db_bytes: bytes) -> None:
             if "devices" in have and con.execute(
                     "SELECT COUNT(*) FROM devices WHERE private_key IS NOT NULL AND private_key != ''").fetchone()[0]:
                 raise BotPartError("в реплике остались закрытые ключи устройств")
+            if "api_keys" in have and con.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0]:
+                raise BotPartError("в реплике остались ключи API")
+            for t in ROWS:
+                if t in have and con.execute(f"SELECT COUNT(*) FROM {t} WHERE NOT ({rows_sql(t)})").fetchone()[0]:
+                    raise BotPartError(f"в реплике остались строки этого хоста: {t}")
             for key in (_state.all_keys(con) if some else ()):
                 if key not in GUEST_STATE or key.startswith(FORBIDDEN_STATE):
                     raise BotPartError(f"в реплике лишний ключ состояния: {key}")

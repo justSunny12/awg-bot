@@ -83,7 +83,14 @@ class ReserveUnpairMixin:
                 shutil.rmtree(str(_cfg.DATA_DIR / "reserve" / "out"), ignore_errors=True)   # снимки base-*
             except Exception as e:                            # noqa: BLE001
                 log.warning("резерв: снимки слияния не сняты: %s", e)
-            self.db.reserve_peer_delete()
+            if self.reserve_following():
+                # пара снята словом второй стороны при моих пользователях у неё: роль её администратора —
+                # решение, которое здесь писать нельзя; но пары больше нет, и держателя у этой записи
+                # нет тоже — она ложится мимо запрета и мимо журнала
+                with self.db.jrn_aside():
+                    self.db.reserve_peer_delete()
+            else:
+                self.db.reserve_peer_delete()
             self.rsv_clear_all()
             self.reserve_epoch_sync()                         # пары нет — держатель здесь
             try:

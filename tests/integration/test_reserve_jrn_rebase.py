@@ -31,7 +31,7 @@ from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.util.rsvjrn import apply as japply
 from awgbot.util.rsvjrn import rebase as jrebase
-from tests import identkit, jrnequiv
+from tests import jrnequiv
 
 pytestmark = pytest.mark.integration
 
@@ -175,8 +175,8 @@ def test_a_quiet_column_is_never_disputed(fork):
     f.tail.update_client_fields(f.seeded["b"], tg_name="Boris T")
     rpt = f.rebase()
     assert rpt.disputed == [], rpt.disputed
-    assert identkit.tg_label_of(f.holder, f.seeded["a"]) == "Anna R"
-    assert identkit.tg_label_of(f.holder, f.seeded["b"]) == "Boris T", \
+    assert f.holder.get_client(f.seeded["a"]).tg_name == "Anna R"
+    assert f.holder.get_client(f.seeded["b"]).tg_name == "Boris T", \
         "служебная колонка, которую держатель не трогал, не перенесена"
 
 
@@ -221,7 +221,7 @@ def test_a_profile_and_a_device_created_in_the_tail_arrive_with_their_own_rows(f
     rpt = f.rebase()
     assert f.q("SELECT c.id, d.id, d.address FROM clients c JOIN devices d ON d.client_id = c.id "
                "WHERE c.name = 'Вера'") == [(cid, did, "10.8.1.4")], "id свободны — переносятся как есть"
-    assert identkit.tg_of(f.holder, cid) == 2003, "Telegram профиля хвоста не перенесён"
+    assert f.holder.get_client(cid).tg_id == 2003, "Telegram профиля хвоста не перенесён"
     for table, col, key in (("device_traffic", "device_id", did), ("client_subscription", "client_id", cid),
                             ("client_quota", "client_id", cid)):
         assert f.q(f"SELECT COUNT(*) FROM {table} WHERE {col} = ?", (key,)) == [(1,)], f"нет строки {table}"
@@ -331,12 +331,18 @@ def test_a_telegram_id_taken_by_the_holder_keeps_the_holders_profile(fork):
     mk_client(f.holder, "Вера на резерве", 2300)
     mk_client(f.tail, "Вера здесь", 2300)
     rpt = f.rebase()
-    assert f.q("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(f.holder, 2300),)) == \
-        [("Вера на резерве",)]
+    assert f.holder.get_client_by_tg(2300).name == "Вера на резерве"
     u = [d for d in rpt.disputed if d["kind"] == "unique"]
     assert len(u) == 1, rpt.disputed
-    assert u[0]["taken_by"] and u[0]["taken_by"].get("name") == "Вера на резерве" and u[0]["col"] == "tg_id", \
-        f"спорное по Telegram без «кем занято»: {u[0]}"
+    assert u[0]["taken_by"] and u[0]["taken_by"].get("name") == "Вера на резерве" and \
+        (u[0]["table"], u[0]["col"]) == ("identities", "subject"), f"спорное по Telegram без «кем занято»: {u[0]}"
+    here = f.holder.get_client(f.q("SELECT id FROM clients WHERE name = 'Вера здесь'")[0][0])
+    assert here.tg_id is None and here.activation_status == "pending", \
+        "профиль хвоста, чей аккаунт занят, стал активным без аккаунта"
+    assert f.holder.get_client_by_invite("INV-DUMMY-Вера здесь").id == here.id, \
+        "приглашение профиля, который принять не удалось, погашено — человеку нечем войти"
+    assert f.q("SELECT COUNT(*) FROM participants WHERE id NOT IN (SELECT participant_id FROM identities)") == [(0,)], \
+        "участник хвоста без привязки остался в базе держателя"
     assert f.q("SELECT COUNT(*) FROM client_subscription WHERE client_id NOT IN (SELECT id FROM clients)") == [(0,)]
     assert f.q("SELECT COUNT(*) FROM client_quota WHERE client_id NOT IN (SELECT id FROM clients)") == [(0,)]
 
@@ -357,7 +363,7 @@ def test_a_telegram_id_freed_and_reused_in_the_tail_does_not_lose_the_new_profil
     f.tail.delete_client(f.seeded["a"])
     mk_client(f.tail, "Аня снова", 2001)
     f.rebase()
-    assert f.q("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(f.holder, 2001),)) == [("Аня снова",)]
+    assert f.holder.get_client_by_tg(2001).name == "Аня снова"
     assert f.q("SELECT COUNT(*) FROM client_subscription WHERE client_id NOT IN (SELECT id FROM clients)") == [(0,)]
 
 
@@ -522,22 +528,28 @@ def test_a_new_device_of_the_guest_tail_keeps_its_own_key(fork):
 
 def test_a_disputed_key_or_code_never_carries_its_values(fork):
     """PSK и код приглашения сменили обе стороны: спорное — без значений (ни в отчёт,
-    ни в журнал, ни в Т-Ж4)."""
+    ни в журнал, ни в Т-Ж4). Код лежит хэшем, и хэш — тоже значение: по нему короткий
+    код подбирают."""
+    import hashlib
     f = fork()
     conn_h, conn_t = f.holder._connection(), f.tail._connection()
     conn_h.execute("UPDATE devices SET preshared_key = 'DUMMY-psk-holder' WHERE id = ?", (f.seeded["da"],))
-    conn_h.execute("UPDATE clients SET invite_code = 'DUMMY-inv-holder' WHERE id = ?", (f.seeded["b"],))
     conn_h.commit()
+    f.holder.update_client_fields(f.seeded["b"], invite_code="DUMMY-inv-holder")
     conn_t.execute("UPDATE devices SET preshared_key = 'DUMMY-psk-tail' WHERE id = ?", (f.seeded["da"],))
-    conn_t.execute("UPDATE clients SET invite_code = 'DUMMY-inv-tail' WHERE id = ?", (f.seeded["b"],))
     conn_t.commit()
+    f.tail.update_client_fields(f.seeded["b"], invite_code="DUMMY-inv-tail")
     rpt = f.rebase()
-    cols = sorted(d["col"] for d in rpt.disputed)
-    assert cols == ["invite_code", "preshared_key"], rpt.disputed
+    cols = sorted((d["table"], d["col"]) for d in rpt.disputed)
+    assert cols == [("claims", "target_id"), ("devices", "preshared_key")], rpt.disputed
     assert all(d.get("secret") and d["tail"] is None and d["kept"] is None for d in rpt.disputed), rpt.disputed
     dump = json.dumps(rpt.disputed, ensure_ascii=False)
-    for v in ("DUMMY-psk-holder", "DUMMY-psk-tail", "DUMMY-inv-holder", "DUMMY-inv-tail"):
+    hashes = [hashlib.sha256(c.encode()).hexdigest() for c in ("DUMMY-inv-holder", "DUMMY-inv-tail")]
+    for v in ("DUMMY-psk-holder", "DUMMY-psk-tail", "DUMMY-inv-holder", "DUMMY-inv-tail", *hashes):
         assert v not in dump, f"значение секрета в отчёте: {v}"
+    assert f.holder.get_client_by_invite("DUMMY-inv-holder") is None, "условие теста: профиль активен, код не ищется"
+    assert f.q("SELECT code_sha256 FROM claims WHERE purpose = 'profile' AND target_id = ?", (f.seeded["b"],)) == \
+        [(hashes[0],)], "код держателя заменён кодом хвоста"
     assert f.q("SELECT preshared_key FROM devices WHERE id = ?", (f.seeded["da"],)) == [("DUMMY-psk-holder",)]
 
 

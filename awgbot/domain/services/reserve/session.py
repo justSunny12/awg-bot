@@ -276,6 +276,11 @@ class ReserveSessionMixin:
             new_admin = int(body.get("admin_id") or 0)
             old_admin = self.db.reserve_peer_admin_id()
             admin_changed = bool(new_admin) and new_admin != old_admin
+            if admin_changed and self.reserve_following():
+                # администратор второго сервера — участник с ролью и привязкой: решения, а их сейчас
+                # пишет не эта база (мои пользователи у резерва или право записи снято кворумом).
+                # Запишу, когда эпоха вернётся: st несёт admin_id каждый раз, смена не теряется
+                admin_changed = False
             if admin_changed:
                 self.rsv_update("rsv_peer_admin", admin_id=new_admin, opened=False, bound_at=timeutil.now_iso())
                 try:

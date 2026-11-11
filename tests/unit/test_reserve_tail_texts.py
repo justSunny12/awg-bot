@@ -92,8 +92,24 @@ def test_keys_are_named_without_values_and_ask_for_a_new_config(c):
 
 
 def test_a_code_is_named_without_its_value():
-    d = {"kind": "column", "table": "clients", "col": "invite_code", "tail": None, "kept": None, "secret": True}
+    """Код той же цели выпустили обе стороны: спор по уникальности цели кода, значений нет."""
+    d = {"kind": "unique", "table": "claims", "col": "target_id", "tail": None, "kept": None, "secret": True,
+         "key": {"code_sha256": None}}
     assert line(d) == "профиль Иван: код поменяли и там, и здесь — на «Beta» остался свой"
+    d = {"kind": "column", "table": "claims", "col": "expires_at", "tail": None, "kept": None, "secret": True}
+    assert line(d) == "профиль Иван: код поменяли и там, и здесь — на «Beta» остался свой"
+
+
+@pytest.mark.parametrize("table, c", [("identities", "subject"), ("clients", "participant_id")])
+def test_a_taken_telegram_account_is_named_by_either_carrier(table, c):
+    d = {"kind": "unique", "table": table, "col": c, "tail": {}, "kept": None}
+    assert line(d) == "профиль Иван: изменения не применены — этот Telegram-аккаунт уже у другого профиля"
+
+
+def test_an_account_changed_on_both_sides_is_named_without_participant_numbers():
+    d = {"kind": "column", "table": "clients", "col": "participant_id", "tail": 7, "kept": 8}
+    got = line(d)
+    assert got == "профиль Иван: Telegram-аккаунт поменяли и там, и здесь — на «Beta» остался свой", got
 
 
 # ── строки по виду спорного ─────────────────────────────────────────────────

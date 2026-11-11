@@ -8,6 +8,11 @@
 `*` в конце — любой хвост. Поля `jrn`, `backup`, `replica` — строкой на все
 ключи записи или таблицей «форма = значение» с умолчанием `"*"`; уточнение
 стоит только у точного имени: по нему пишутся условия SQL.
+
+Поле `rows` таблицы базы — какие её строки общие для пары серверов: «колонка =
+[значения]». Из него строят условие строки и SQL (триггеры журнала, очистка
+реплики), и разбор образа события — поэтому имя колонки и значения проверяются
+по форме здесь: в текст запроса они идут литералами.
 """
 from __future__ import annotations
 
@@ -24,7 +29,7 @@ PATH: Final[Path] = Path(__file__).with_name("owners.toml")
 PARTS: Final = ("core", "agent", "bot")
 # вид ресурса → допустимые поля записи
 KINDS: Final[dict[str, frozenset[str]]] = {
-    "db": frozenset({"owner", "reads", "jrn", "backup", "replica"}),
+    "db": frozenset({"owner", "reads", "jrn", "backup", "replica", "rows"}),
     "file": frozenset({"owner", "reads"}),
     "unit": frozenset({"owner", "reads"}),
     "nft": frozenset({"owner", "reads"}),
@@ -60,6 +65,8 @@ _OP = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}")
 _ST_TABLE = re.compile(r"st_[a-z][a-z0-9_]*")
 _FORM = re.compile(r"[a-z][a-z0-9_:N]*\*?")
 _PREFIX = re.compile(r"[a-z][a-z0-9_:]*")
+_COLUMN = re.compile(r"[a-z][a-z0-9_]*")
+_ROW_VALUE = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class OwnersError(ValueError):
@@ -75,6 +82,7 @@ class Record:
     clients: frozenset[str] = frozenset()                   # op: классы клиентов
     grants: Mapping[str, tuple[str, ...]] = field(default_factory=dict)   # iface: класс → команды core
     data: Mapping[str, Any] = field(default_factory=dict)   # db, state: jrn, backup, replica — как записаны
+    rows: Mapping[str, tuple[str, ...]] = field(default_factory=dict)     # db: колонка → значения общих строк
 
     @property
     def part(self) -> str:
@@ -165,7 +173,21 @@ def _record(kind: str, name: str, body: object) -> Record:
             raise OwnersError(f"{where}.jrn: класс — один из {', '.join(JRN)}")
     if kind == "state" and _ST_TABLE.fullmatch(name) is None:
         raise OwnersError(f"{where}: имя — таблица состояния (st_reserve)")
-    return Record(kind, name, owner, reads, clients, grants, data)
+    return Record(kind, name, owner, reads, clients, grants, data, _rows(body.get("rows", {}), where))
+
+
+def _rows(value: object, where: str) -> dict[str, tuple[str, ...]]:
+    """Условие общих строк таблицы: колонка → непустой перечень значений."""
+    if not isinstance(value, dict):
+        raise OwnersError(f"{where}.rows: таблица «колонка = [значения]»")
+    out: dict[str, tuple[str, ...]] = {}
+    for column, values in value.items():
+        if _COLUMN.fullmatch(column) is None:
+            raise OwnersError(f"{where}.rows: имя колонки {column!r}")
+        if not isinstance(values, list) or not values:
+            raise OwnersError(f"{where}.rows.{column}: нужен непустой список значений")
+        out[column] = _names(values, f"{where}.rows.{column}", _ROW_VALUE)
+    return out
 
 
 def _by_form(body: Mapping[str, object], fld: str, forms: tuple[str, ...], where: str) -> dict[str, str]:
@@ -293,6 +315,11 @@ class Registry:
         """Начала ключей состояния с правилом на семейство, по порядку записи."""
         return tuple(p.name for p in self.prefixes
                      if (backup is None or p.backup == backup) and (replica is None or p.replica == replica))
+
+    def rows(self, table: str) -> Mapping[str, tuple[str, ...]]:
+        """Условие общих строк таблицы базы: колонка → значения; пусто — общие все строки."""
+        rec = self._index.get(("db", table))
+        return rec.rows if rec is not None else {}
 
     def tables(self, fld: str, value: str, part: str | None = None) -> tuple[str, ...]:
         """Таблицы базы, у которых поле (при `part` — часть поля-таблицы) равно `value`, по порядку записи."""

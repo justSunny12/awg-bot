@@ -19,6 +19,16 @@ policy.py — реестр правил слияния при возврате �
 - `rep`      — реплики (меню пользователей);
 - `key`      — ключ строки: не сливается.
 
+Служебные поля таблицы: `_key` — ключ строки; `_parent` — (таблица-родитель,
+колонка): строка без родителя в основе не вставляется; `_cascade` — что уходит
+вместе с удалённой строкой; `_place` — место, которое строка занимает (код —
+место «цель кода»): место, освобождённое резервом, освобождается и у основы,
+даже если она успела положить туда другую строку.
+
+Общие для пары строки — не все (util/dbnames.ROWS: привязки только Telegram,
+коды без кода администратора): местные строки слияние не читает ни в одной из
+трёх баз — в реплике их нет, и «нет в реплике» для них не значит «удалено».
+
 Таблицы без правил по колонкам: `TABLE_CUR` — целиком основы (слоты, пара,
 базы счётчиков), `TABLE_REP` — целиком реплики, `TABLE_APPEND` — строки
 реплики дописываются (история: в снимок она не ехала, всё в реплике — новое),
@@ -27,17 +37,22 @@ policy.py — реестр правил слияния при возврате �
 from __future__ import annotations
 
 from awgbot.proto import owners
+from awgbot.util.dbnames import OWN_ID, REFS, UNIQUE  # noqa: F401 — общие с журналом пары: ссылки, уникальность, свой id
 
 CHANGED, MASK, COUNTER, MAX, CUR, REP, KEY = "changed", "mask", "counter", "max", "cur", "rep", "key"
 
 # таблицы данных пользователей: ключ строки → правила колонок
 TABLES: dict[str, dict] = {
+    # участник — раньше профиля: профиль ссылается на его номер
+    "participants": {
+        "_key": ("id",), "_cascade": "participant",
+        "id": KEY, "name": CHANGED, "created_at": CUR,
+    },
     "clients": {
         "_key": ("id",), "_cascade": "client",
-        "id": KEY, "tg_id": CHANGED, "name": CHANGED, "device_limit": CHANGED, "block_reason": MASK,
-        "activation_status": CHANGED, "invite_code": CHANGED, "is_service": CUR, "created_at": CUR,
-        "kind": CHANGED, "tg_name": CHANGED, "tg_name_at": CHANGED, "tg_username": CHANGED,
-        "routing_allowed": CHANGED,
+        "id": KEY, "participant_id": CHANGED, "name": CHANGED, "device_limit": CHANGED, "block_reason": MASK,
+        "activation_status": CHANGED, "is_service": CUR, "created_at": CUR,
+        "kind": CHANGED, "routing_allowed": CHANGED,
     },
     "client_subscription": {
         "_key": ("client_id",), "_parent": ("clients", "client_id"),
@@ -70,9 +85,20 @@ TABLES: dict[str, dict] = {
         "traffic_rx_period": COUNTER, "traffic_tx_period": COUNTER, "rf_rx_month": COUNTER, "rf_tx_month": COUNTER,
         "last_handshake": MAX, "missing_count": CUR,
     },
-    "device_friend": {
-        "_key": ("device_id",), "_parent": ("devices", "device_id"),
-        "device_id": KEY, "friend_tg_id": CHANGED, "friend_code": CHANGED, "friend_status": CHANGED,
+    "identities": {
+        "_key": ("id",), "_parent": ("participants", "participant_id"),
+        "id": KEY, "participant_id": CHANGED, "provider": CHANGED, "subject": CHANGED, "label": CHANGED,
+        "handle": CHANGED, "seen_at": CHANGED, "created_at": CUR,
+    },
+    "participant_roles": {
+        "_key": ("participant_id", "role"), "_parent": ("participants", "participant_id"),
+        "participant_id": KEY, "role": KEY,
+    },
+    # цель кода — профиль или устройство (REFS с условием): без цели в основе код не вставляется
+    "claims": {
+        "_key": ("code_sha256",), "_place": ("purpose", "target_id"),
+        "code_sha256": KEY, "purpose": CHANGED, "target_id": CHANGED, "mode": CHANGED, "expires_at": CHANGED,
+        "created_by": CHANGED, "created_at": CUR,
     },
     "client_routing_domains": {
         "_key": ("client_id", "domain"), "_parent": ("clients", "client_id"),
@@ -92,16 +118,9 @@ TABLE_REP: tuple[str, ...] = _OWNERS.tables("replica", "rep", "merge")
 TABLE_APPEND: tuple[str, ...] = _OWNERS.tables("replica", "append", "merge")
 TABLE_STATE: tuple[str, ...] = tuple(rec.name for rec in _OWNERS.of_kind("state"))
 
-# уникальные значения, за которые спорят строка резерва и строка, созданная основой после снимка
-UNIQUE: dict[str, tuple[str, ...]] = {"devices": ("address", "public_key"), "clients": ("tg_id", "invite_code")}
-# ссылки на id при переносе строк под новый id
-REFS: dict[str, list[tuple[str, str]]] = {
-    "clients": [("devices", "client_id"), ("devices", "holder_client_id"), ("client_subscription", "client_id"),
-                ("client_quota", "client_id"), ("client_grace", "client_id"), ("client_pause", "client_id"),
-                ("client_routing_domains", "client_id")],
-    "devices": [("device_traffic", "device_id"), ("device_friend", "device_id"), ("migration_cohort", "device_id"),
-                ("devices", "twin_of")],
-}
+# Уникальные значения, за которые спорят строка резерва и строка, созданная основой после
+# снимка (UNIQUE), ссылки на id при переносе строк под новый id (REFS) и таблицы со своим id
+# (OWN_ID) — из util/dbnames: те же, что у перебазирования хвоста журнала.
 # месячный архив при сбросе месяца на резерве: колонки счётчиков → колонки архива
 MONTH_ARCHIVE = {"traffic_rx_month": "rx", "traffic_tx_month": "tx", "rf_rx_month": "rf_rx", "rf_tx_month": "rf_tx"}
 
@@ -112,6 +131,12 @@ def columns(table: str) -> dict[str, str]:
 
 def key_of(table: str) -> tuple[str, ...]:
     return tuple(TABLES[table]["_key"])
+
+
+def order() -> list[str]:
+    """Порядок слияния: сначала таблицы со своим id (родитель раньше ссылающегося) —
+    их новые номера нужны остальным."""
+    return [t for t in OWN_ID if t in TABLES] + [t for t in TABLES if t not in OWN_ID]
 
 
 def all_tables() -> set[str]:

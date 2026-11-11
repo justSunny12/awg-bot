@@ -22,7 +22,8 @@ from awgbot.domain.backup.merge import policy as P
 from awgbot.domain.backup.merge import reserve as M
 from awgbot.infra.db import Database
 from awgbot.util import timeutil
-from tests import identkit, statesql
+from tests import statesql
+from tests.integration._identfile import profile_of_tg, tg_of
 
 pytestmark = pytest.mark.integration
 
@@ -113,12 +114,13 @@ def test_a_profile_and_a_device_created_on_the_reserve_arrive_with_their_own_row
     row = t.result("SELECT c.id, d.id, d.address, d.client_id FROM clients c JOIN devices d ON d.client_id = c.id "
                    "WHERE c.name = 'Вера'")
     assert row == [(cid, did, "10.8.1.4", cid)], "ids свободны — переносятся как есть"
-    assert identkit.tg_of(t.paths["cur"], cid) == 2003, "Telegram профиля резерва не доехал"
+    assert tg_of(t.paths["cur"], cid) == 2003, "Telegram профиля резерва не доехал"
     assert t.result("SELECT COUNT(*) FROM device_traffic WHERE device_id = ?", (did,)) == [(1,)]
     assert t.result("SELECT COUNT(*) FROM client_subscription WHERE client_id = ?", (cid,)) == [(1,)]
     assert t.result("SELECT COUNT(*) FROM client_quota WHERE client_id = ?", (cid,)) == [(1,)]
     assert t.result("SELECT domain FROM client_routing_domains WHERE client_id = ?", (cid,)) == [("example.org",)]
     assert rpt.inserted["clients"] == 1 and rpt.inserted["devices"] == 1 and not rpt.remapped and not rpt.lost
+    assert rpt.inserted["participants"] == 1 and rpt.inserted["identities"] == 1, "участник и его аккаунт — тоже строки резерва"
 
 
 def test_rows_created_on_both_sides_with_the_same_id_get_a_new_id_for_the_reserves_one_with_all_references(trio):
@@ -146,7 +148,10 @@ def test_rows_created_on_both_sides_with_the_same_id_get_a_new_id_for_the_reserv
     assert t.result("SELECT COUNT(*) FROM device_traffic WHERE device_id = ?", (cd,)) == [(1,)], "счётчики устройства основы затёрты"
     assert t.result("SELECT domain FROM client_routing_domains WHERE client_id = ?", (new_c,)) == [("example.org",)]
     assert t.result("SELECT COUNT(*) FROM client_subscription WHERE client_id = ?", (new_c,)) == [(1,)]
-    assert rpt.remapped == {"clients": 1, "devices": 1}
+    assert rpt.remapped == {"participants": 1, "clients": 1, "devices": 1, "identities": 1}, \
+        "участник и его аккаунт Telegram — строки с тем же id с обеих сторон: резервные переезжают с профилем"
+    assert (tg_of(t.paths["cur"], cc), tg_of(t.paths["cur"], new_c)) == (2100, 2200), \
+        "после переноса участника под новый номер профиль получил чужой аккаунт"
 
 
 def test_a_device_removed_on_the_reserve_is_removed_with_its_rows(trio):
@@ -462,9 +467,13 @@ def test_a_telegram_id_taken_by_both_sides_keeps_the_reserves_profile(trio):
     mk_client(t.cur(), "Основа-Вера", 2300)
     mk_client(t.rep(), "Резерв-Вера", 2300)
     rpt = t.merge()
-    assert t.result("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(t.paths["cur"], 2300),)) == \
+    assert t.result("SELECT name FROM clients WHERE id = ?", (profile_of_tg(t.paths["cur"], 2300),)) == \
         [("Резерв-Вера",)]
-    assert [r["name"] for r in rpt.lost] == ["Основа-Вера"] and rpt.lost[0]["column"] == "tg_id"
+    assert [r["name"] for r in rpt.lost] == ["Основа-Вера"] and rpt.lost[0]["column"] == "subject"
+    assert t.result("SELECT COUNT(*) FROM clients WHERE name = 'Основа-Вера'") == [(0,)]
+    assert t.result("SELECT COUNT(*) FROM identities WHERE provider = 'telegram' AND subject = '2300'") == [(1,)]
+    assert t.result("SELECT COUNT(*) FROM participants WHERE id NOT IN (SELECT participant_id FROM identities)") == \
+        [(0,)], "участник уступившего профиля основы остался без привязки"
 
 
 def test_an_address_freed_and_reused_on_the_reserve_does_not_lose_the_new_device(trio):
@@ -487,7 +496,7 @@ def test_a_telegram_id_freed_and_reused_on_the_reserve_does_not_lose_the_new_pro
     rep.delete_client(t.seeded["a"])
     mk_client(rep, "Аня снова", 2001)
     t.merge()
-    assert t.result("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(t.paths["cur"], 2001),)) == \
+    assert t.result("SELECT name FROM clients WHERE id = ?", (profile_of_tg(t.paths["cur"], 2001),)) == \
         [("Аня снова",)], \
         "профиль, заведённый заново на то же имя в Telegram, пропал при слиянии"
     assert t.result("SELECT COUNT(*) FROM client_subscription WHERE client_id NOT IN (SELECT id FROM clients)") == [(0,)]
@@ -563,11 +572,11 @@ def test_a_replica_of_a_newer_version_merges_by_the_common_columns(trio):
 
 def test_a_replica_of_an_older_version_merges_by_the_common_columns(trio):
     t = trio()
-    t.sql("rep", "ALTER TABLE clients DROP COLUMN tg_username")
+    t.sql("rep", "ALTER TABLE clients DROP COLUMN routing_allowed")
     t.sql("rep", "UPDATE clients SET name = 'Аня (резерв)' WHERE id = ?", (t.seeded["a"],))
-    t.sql("cur", "UPDATE clients SET tg_username = 'anya' WHERE id = ?", (t.seeded["a"],))
+    t.sql("cur", "UPDATE clients SET routing_allowed = 1 WHERE id = ?", (t.seeded["a"],))
     t.merge()
-    assert t.result("SELECT name, tg_username FROM clients WHERE id = ?", (t.seeded["a"],)) == [("Аня (резерв)", "anya")]
+    assert t.result("SELECT name, routing_allowed FROM clients WHERE id = ?", (t.seeded["a"],)) == [("Аня (резерв)", 1)]
 
 
 # ── общее ────────────────────────────────────────────────────────────────────

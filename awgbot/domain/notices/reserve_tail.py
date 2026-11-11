@@ -16,7 +16,7 @@ TAIL_LINES_MAX = 5
 
 # (таблица, колонка) → как назвать правку в строке Т-Ж4 (по схеме); остальные — общей строкой без значений
 _TAIL_FIELDS = {
-    ("clients", "name"): "имя", ("clients", "tg_id"): "Telegram-аккаунт", ("clients", "device_limit"): "устройств не больше",
+    ("clients", "name"): "имя", ("clients", "device_limit"): "устройств не больше",
     ("clients", "activation_status"): "вход", ("clients", "routing_allowed"): "РФ-доступ",
     ("client_subscription", "period_end"): "срок до", ("client_subscription", "period_start"): "период с",
     ("client_subscription", "status"): "подписка", ("client_quota", "traffic_limit"): "квота",
@@ -24,8 +24,13 @@ _TAIL_FIELDS = {
     ("device_traffic", "traffic_limit"): "лимит трафика",
 }
 _TAIL_DATES = ("period_end", "period_start")
-_TAIL_TAKEN = {"tg_id": "этот Telegram-аккаунт уже у другого профиля", "invite_code": "такой код приглашения уже есть",
+# аккаунт Telegram профиля — привязка его участника: занятый аккаунт называет и привязка (`subject`),
+# и профиль, которому достался бы чужой участник (`participant_id`)
+_TAIL_TAKEN = {"subject": "этот Telegram-аккаунт уже у другого профиля",
+               "participant_id": "этот Telegram-аккаунт уже у другого профиля",
                "public_key": "такой ключ уже у другого устройства"}
+# спор по аккаунту профиля — без значений: в колонках номера участников, человеку они ничего не говорят
+_TAIL_ACCOUNT = {("clients", "participant_id"), ("identities", "participant_id"), ("identities", "subject")}
 _TAIL_BYTES = ("traffic_limit", "bonus_bytes")
 _TAIL_FLAGS = ("routing_allowed", "routing_on")
 _TAIL_WORDS = {"activation_status": {"pending": "не выполнен", "active": "выполнен"},
@@ -149,6 +154,9 @@ def tail_line(d: dict, profile: str, device: str, taken_by: str, reserve: str, v
         subject = f"устройство «{device}»" + (f" профиля {profile}" if profile and profile != device else "")
     else:
         subject = f"профиль {profile or '?'}"
+    if kind == "unique" and table == "claims":
+        # код той же цели (приглашение профиля, передача устройства) выпустили обе стороны
+        return f"{subject}: код поменяли и там, и здесь — {where} остался свой"
     if kind == "unique":
         made = f"заведённый на {_n(reserve)}" if variant != "c9" else "заведённый здесь"
         return (f"{subject} — его адрес занял {taken_by}, {made}. Выдай «{device}» конфигурацию заново"
@@ -166,6 +174,8 @@ def tail_line(d: dict, profile: str, device: str, taken_by: str, reserve: str, v
         return f"{subject}: код поменяли и там, и здесь — {where} остался свой"
     if col == "block_reason":
         return f"{subject}: блокировка изменена с обеих сторон — {where} осталась своя"
+    if (table, col) in _TAIL_ACCOUNT:
+        return f"{subject}: Telegram-аккаунт поменяли и там, и здесь — {where} остался свой"
     field = _TAIL_FIELDS.get((table, col))
     if field is None:
         return f"{subject}: изменение внесено с обеих сторон — {where} осталось своё"

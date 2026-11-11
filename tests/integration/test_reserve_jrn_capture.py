@@ -402,8 +402,8 @@ def test_the_registry_names_no_table_or_column_that_is_not_in_the_schema(db):
 # здесь молча станет решением (clients, devices) или счётчиком (device_traffic) —
 # сторож требует посмотреть на неё глазами и дописать сюда или в реестр.
 _DEFAULTED = {
-    "clients": {"id", "tg_id", "name", "device_limit", "activation_status", "invite_code", "is_service",
-                "created_at", "kind", "tg_name", "tg_name_at", "tg_username", "routing_allowed"},
+    "clients": {"id", "participant_id", "name", "device_limit", "activation_status", "is_service",
+                "created_at", "kind", "routing_allowed"},
     "devices": {"id", "client_id", "name", "public_key", "preshared_key", "address", "routing_on", "iface",
                 "is_gateway", "twin_of", "created_at", "holder_client_id"},
     "device_traffic": {"device_id", "traffic_rx_month", "traffic_tx_month", "traffic_rx_period",

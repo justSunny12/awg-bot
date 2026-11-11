@@ -6,7 +6,7 @@
 # состояния отсюда.
 #
 # Запись — таблица `[вид."имя"]`. Виды:
-#   db     таблица базы            owner, reads, jrn, backup, replica
+#   db     таблица базы            owner, reads, jrn, backup, replica, rows
 #   file   файл на хосте           owner, reads
 #   unit   юнит systemd            owner, reads
 #   nft    таблица nftables        owner, reads
@@ -35,6 +35,10 @@
 #            domain/backup/merge/policy), "cur" (целиком основы), "rep"
 #            (целиком реплики), "append" (строки реплики дописываются),
 #            "keys" (по ключам).
+#   rows     какие строки таблицы общие для пары: «колонка = [значения]». Строку
+#            с другим значением журнал не захватывает и следующему не запрещает,
+#            в реплику она не едет, слияние её не трогает — она этого хоста.
+#            Не записано — общие все строки.
 #
 # Вид state — таблицы состояния «ключ → строка» владельцев: имя записи —
 # таблица базы, `keys` — формы её ключей. Отдельной записи `db` у такой таблицы
@@ -276,31 +280,38 @@ replica = { pkg = "out", merge = "cur" }
 owner = "agent.identity"
 jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
+replica = { pkg = "in", merge = "rows" }
 
+# роль администратора второго сервера меняет пара — у следующего её пишет держатель
 [db.participant_roles]
 owner = "agent.identity"
-jrn = "местное"
+jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
+replica = { pkg = "in", merge = "rows" }
 
+# гостю едут только привязки Telegram: `cli:root` на втором сервере — его root, а не
+# администратор этого, ключи API основы у гостя не действуют
 [db.identities]
 owner = "agent.identity"
 jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
+replica = { pkg = "in", merge = "rows" }
+rows = { provider = ["telegram"] }
 
 [db.api_keys]
 owner = "agent.identity"
 jrn = "местное"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
+replica = { pkg = "out", merge = "cur" }
 
+# приглашение, выпущенное или принятое у гостя, обязано дойти до основы; код
+# администратора живёт десять минут и только на своём сервере
 [db.claims]
 owner = "agent.identity"
-jrn = "местное"
+jrn = "решение"
 backup = "in"
-replica = { pkg = "in", merge = "cur" }
+replica = { pkg = "in", merge = "rows" }
+rows = { purpose = ["profile", "holder"] }
 
 # ── ключи состояния ─────────────────────────────────────────────────────────
 

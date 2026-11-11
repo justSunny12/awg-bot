@@ -21,6 +21,12 @@ triggers.py — часть пакета rsvjrn (см. __init__): временн�
 Что захватывается, решает реестр классов (classes): решения и маски — всегда,
 секреты и история — только у гостя (guest), хост основы —
 только у основы.
+
+У таблицы, где общие для пары не все строки (dbnames.ROWS: привязки — только
+Telegram, коды — без кода администратора), условие строки стоит в `WHEN` и
+запрета, и захвата: строку этого хоста следующий пишет сам, и событием она не
+уходит. Правка судится по обеим сторонам (`OLD` или `NEW`): строка, вошедшая в
+общие или вышедшая из них, — тоже решение.
 """
 from __future__ import annotations
 
@@ -28,6 +34,7 @@ import logging
 import sqlite3
 
 from awgbot.agent.kernel import state as _state
+from awgbot.util.dbnames import rows_sql
 
 from . import REFUSAL_PREFIX, json_ok
 from . import qname as _q
@@ -65,6 +72,21 @@ def _trig(name: str, when: str, body: str) -> str:
     return f"CREATE TEMP TRIGGER IF NOT EXISTS {name} {when} BEGIN {body} END"
 
 
+def _shared(table: str, *sides: str) -> str:
+    """Условие «строка общая для пары» для `WHEN`; пусто — общие все строки таблицы."""
+    parts = [rows_sql(table, side) for side in sides]
+    if not parts[0]:
+        return ""
+    return parts[0] if len(parts) == 1 else "(" + " OR ".join(f"({p})" for p in parts) + ")"
+
+
+def _on(table: str, event: str, *sides: str, changed: str = "") -> str:
+    """`AFTER <событие> ON main.<таблица> [WHEN …]`: условие правки и условие строки."""
+    shared = _shared(table, *sides)
+    when = f"({changed}) AND {shared}" if changed and shared else changed or shared
+    return f"AFTER {event} ON main.{_q(table)}" + (f" WHEN {when}" if when else "")
+
+
 def deny_statements(schema: dict[str, list[tuple[str, int]]]) -> list[str]:
     """Триггеры запрета: таблица → [(колонка, позиция в ключе или 0)] по порядку схемы."""
     out: list[str] = []
@@ -78,13 +100,12 @@ def deny_statements(schema: dict[str, list[tuple[str, int]]]) -> list[str]:
         deny = denied_columns(table, cols)
         if not deny:
             continue
-        t = _q(table)
         if len(deny) == len(cols):                    # строка целиком — решение: и вставка, и удаление
-            out.append(_trig(f"jrn_deny_{table}_i", f"AFTER INSERT ON main.{t}", body))
-            out.append(_trig(f"jrn_deny_{table}_d", f"AFTER DELETE ON main.{t}", body))
+            out.append(_trig(f"jrn_deny_{table}_i", _on(table, "INSERT", "NEW"), body))
+            out.append(_trig(f"jrn_deny_{table}_d", _on(table, "DELETE", "OLD"), body))
         changed = " OR ".join(f"OLD.{_q(c)} IS NOT NEW.{_q(c)}" for c in deny)
         of = ", ".join(_q(c) for c in deny)
-        out.append(_trig(f"jrn_deny_{table}_u", f"AFTER UPDATE OF {of} ON main.{t} WHEN {changed}", body))
+        out.append(_trig(f"jrn_deny_{table}_u", _on(table, f"UPDATE OF {of}", "OLD", "NEW", changed=changed), body))
     for st, keys in _state_tables(schema):
         on = f"ON main.{st.name}"
         out.append(_trig(f"jrn_deny_{st.tag}_i", f"AFTER INSERT {on} WHEN NEW.key IN ({keys})", body))
@@ -117,22 +138,21 @@ def capture_statements(schema: dict[str, list[tuple[str, int]]], guest: bool = F
             continue
         cols = [c for c, _pk in spec]
         keys = [c for c, pk in sorted(spec, key=lambda x: x[1]) if pk]
-        t = _q(table)
         if history_captured(table, guest):
             # история: дописка вместе с решением на резерве — основе (чистка по сроку — своя у каждой)
             body = _event(table, "I", [], "NEW", [c for c in cols if c not in keys], "NEW", [], None)
-            out.append(_trig(f"jrn_cap_{table}_i", f"AFTER INSERT ON main.{t}", body))
+            out.append(_trig(f"jrn_cap_{table}_i", _on(table, "INSERT", "NEW"), body))
             continue
         cap = captured_columns(table, cols, guest)
         if not cap:
             continue
-        out.append(_trig(f"jrn_cap_{table}_i", f"AFTER INSERT ON main.{t}",
+        out.append(_trig(f"jrn_cap_{table}_i", _on(table, "INSERT", "NEW"),
                          _event(table, "I", keys, "NEW", cap, "NEW", [], None)))
-        out.append(_trig(f"jrn_cap_{table}_d", f"AFTER DELETE ON main.{t}",
+        out.append(_trig(f"jrn_cap_{table}_d", _on(table, "DELETE", "OLD"),
                          _event(table, "D", keys, "OLD", [], None, cap, "OLD")))
         changed = " OR ".join(f"OLD.{_q(c)} IS NOT NEW.{_q(c)}" for c in cap)
         of = ", ".join(_q(c) for c in cap)
-        out.append(_trig(f"jrn_cap_{table}_u", f"AFTER UPDATE OF {of} ON main.{t} WHEN {changed}",
+        out.append(_trig(f"jrn_cap_{table}_u", _on(table, f"UPDATE OF {of}", "OLD", "NEW", changed=changed),
                          _event(table, "U", keys, "OLD", cap, "NEW", cap, "OLD")))
     for st, keys in _state_tables(schema):
         on = f"ON main.{st.name}"

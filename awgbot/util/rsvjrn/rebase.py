@@ -16,8 +16,11 @@ rebase.py — часть пакета rsvjrn (см. __init__): перебази�
 - маска блокировок — побитно: бит, поставленный или снятый хвостом, ставится,
   если держатель этот бит не менял (менял так же — тоже не спор);
 - вставка — как есть; `id` занят — новый `id` и перенос ссылок в следующих
-  событиях хвоста; конфликт уникальности (адрес, ключ, `tg_id`, приглашение)
-  — спорное;
+  событиях хвоста (номер участника — в его привязках, ролях и профиле; номер
+  профиля и устройства — ещё и в цели кода); конфликт уникальности (адрес, ключ,
+  аккаунт Telegram, код той же цели) — спорное; привязка не встала — не встаёт и
+  участник, заведённый хвостом ради неё: профиль хвоста остаётся ждать, а не
+  становится активным без аккаунта, и его приглашение не гасится;
 - удаление — если строка у держателя та же, что была; иначе спорное;
 - правка строки, которой у держателя уже нет, — спорное;
 - `month`, `period` — пропуск: сбросы по времени держатель делает сам;
@@ -34,33 +37,34 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from awgbot.agent.kernel import state as _state
+from awgbot.util.dbnames import OWN_ID, REFS, UNIQUE, ref_holds, refs_from, rows_sql
 
 from . import admit as _admit, qname as _q
 from .apply import Event, _columns, _counter_op, _drop_null_secrets
 from .apply import _table as _tb
 from .classes import MASK_COLUMNS, NOT_TAIL, SECRET_COLUMNS
 
-# уникальные значения, за которые спорят строки хвоста и держателя
-UNIQUE: dict[str, tuple[str, ...]] = {"devices": ("address", "public_key"), "clients": ("tg_id", "invite_code")}
-# ссылки на id: при вставке под новым id — перенос в следующих событиях хвоста
-REFS: dict[str, list[tuple[str, str]]] = {
-    "clients": [("devices", "client_id"), ("devices", "holder_client_id"), ("client_subscription", "client_id"),
-                ("client_quota", "client_id"), ("client_grace", "client_id"), ("client_pause", "client_id"),
-                ("client_routing_domains", "client_id")],
-    "devices": [("device_traffic", "device_id"), ("device_friend", "device_id"), ("migration_cohort", "device_id"),
-                ("devices", "twin_of")],
-}
-REMAPPED = ("clients", "devices")
-# служебные колонки: спор по ним — не спор (держатель прав, админу это шум)
+# Уникальные значения, за которые спорят строки хвоста и держателя, ссылки на id (при
+# вставке под новым id — перенос в следующих событиях хвоста) и таблицы со своим id —
+# общие со слиянием при возврате (util/dbnames): UNIQUE, REFS, OWN_ID
+REMAPPED = OWN_ID
+# колонка истории, которой она называет строку родителя (ссылки истории — по имени колонки)
+_PARENT_COL = {"clients": "client_id", "devices": "device_id", "participants": "participant_id"}
+# строка, ради которой хвост завёл её родителя: не встала она — не встаёт и он
+# (участник без единственной привязки — профиль без аккаунта)
+SOLE_CHILD: dict[str, tuple[str, str]] = {"identities": ("participants", "participant_id")}
+# служебные колонки: спор по ним — не спор (держатель прав, админу это шум); имя аккаунта
+# у поставщика пишет тот, кто видел сообщение человека последним
 QUIET: dict[str, tuple[str, ...]] = {
-    "clients": ("tg_name", "tg_name_at", "tg_username"), "client_subscription": ("notified_thresholds",),
+    "identities": ("label", "handle", "seen_at"), "client_subscription": ("notified_thresholds",),
     "client_quota": ("traffic_notified", "bonus_granted_month"), "client_grace": ("grace_pending_cut",),
 }
 # значения, которые в отчёт (и в Т-Ж4, и в журнал) не идут — не путать с SECRET_COLUMNS реестра
-# (пустой секрет основы — «не трогать»): здесь только то, что нельзя показывать
+# (пустой секрет основы — «не трогать»): здесь только то, что нельзя показывать. Хэш кода —
+# тоже: код короткий, по хэшу его подбирают
 HIDDEN_VALUE_COLS: dict[str, tuple[str, ...]] = {
-    "devices": ("private_key", "preshared_key"), "clients": ("invite_code",), "client_pause": ("resume_code",),
-    "device_friend": ("friend_code",), _state.WIRE: ("value",),
+    "devices": ("private_key", "preshared_key"), "claims": ("code_sha256",), "client_pause": ("resume_code",),
+    _state.WIRE: ("value",),
 }
 
 
@@ -76,25 +80,30 @@ def _where(k: dict) -> tuple[str, list]:
 
 
 def _remap(table: str, values: dict, id_map: dict) -> dict:
+    """Значения строки хвоста в номерах держателя. Ссылка с условием (цель кода) судится
+    по той же строке — образ события несёт её целиком."""
     out = dict(values)
-    history = table.endswith("_histories")                    # история — ссылки по имени колонки
-    for parent, refs in REFS.items():
-        cols = [c for t, c in refs if t == table]
-        if history:
-            cols += ["client_id"] if parent == "clients" else ["device_id"]
-        for c in cols:
-            if _int(out.get(c)) is not None:
-                out[c] = id_map[parent].get(_int(out[c]), out[c])
+    refs = [(parent, col) for parent, col, cond in refs_from(table) if ref_holds(cond, out)]
+    if table.endswith("_histories"):                          # история — ссылки по имени колонки
+        refs += [(parent, col) for parent, col in _PARENT_COL.items() if parent in ("clients", "devices")]
+    for parent, col in refs:
+        if _int(out.get(col)) is not None:
+            out[col] = id_map[parent].get(_int(out[col]), out[col])
     if table in REMAPPED and _int(out.get("id")) is not None:
         out["id"] = id_map[table].get(_int(out["id"]), out["id"])
     return out
 
 
-def _row(conn, table: str, k: dict):
+def _row(conn, table: str, k: dict, *, any_row: bool = False):
+    """Строка держателя по ключу. Правке и удалению хвоста видна только общая строка
+    (dbnames.ROWS): до привязки `cli:root` и кода администратора хвост не дотягивается;
+    `any_row` — кто занял уникальное значение, спрашивают у всех строк."""
     where, args = _where(k)
+    shared = "" if any_row else rows_sql(table)
     prev, conn.row_factory = conn.row_factory, sqlite3.Row
     try:
-        return conn.execute(f"SELECT * FROM main.{_q(table)} WHERE {where}", args).fetchone()
+        return conn.execute(f"SELECT * FROM main.{_q(table)} WHERE {where}" + (f" AND {shared}" if shared else ""),
+                            args).fetchone()
     finally:
         conn.row_factory = prev                              # соединение держателя — дальше всему процессу
 
@@ -107,11 +116,23 @@ def _client_of(conn, table: str, k: dict, vals: dict) -> int | None:
         return _int(vals["client_id"])
     if k.get("client_id") is not None:
         return _int(k["client_id"])
+    if table == "claims":                                     # код — профиля или устройства, смотря чей
+        target = _int(vals.get("target_id"))
+        if vals.get("purpose") == "profile" or target is None:
+            return target
+        return _one(conn, "SELECT client_id FROM main.devices WHERE id = ?", target)
+    who = k.get("id") if table == "participants" else vals.get("participant_id", k.get("participant_id"))
+    if who is not None and table in ("participants", "identities", "participant_roles"):
+        return _one(conn, "SELECT id FROM main.clients WHERE participant_id = ?", who)
     dev = vals.get("device_id", k.get("device_id")) if table != "devices" else k.get("id")
     if dev is not None:
-        row = conn.execute("SELECT client_id FROM main.devices WHERE id = ?", (dev,)).fetchone()
-        return _int(row[0]) if row else None
+        return _one(conn, "SELECT client_id FROM main.devices WHERE id = ?", dev)
     return None
+
+
+def _one(conn, sql: str, arg) -> int | None:
+    row = conn.execute(sql, (arg,)).fetchone()
+    return _int(row[0]) if row else None
 
 
 def _int(v) -> int | None:
@@ -122,16 +143,26 @@ def _int(v) -> int | None:
 
 
 def _taken_by(conn, table: str, vals: dict) -> dict | None:
-    """Чья строка держателя заняла уникальное значение вставки хвоста."""
-    for col in UNIQUE.get(table, ()):
-        v = vals.get(col)
-        if v is None:
+    """Чья строка держателя заняла уникальное значение вставки хвоста: её имя и профиль.
+    У привязки имени нет — называется профиль её участника; у кода — профиль или
+    устройство, чей это код."""
+    for cols in UNIQUE.get(table, ()):
+        if any(vals.get(c) is None for c in cols):
             continue
-        row = _row(conn, table, {col: v})
-        if row is not None:
-            keys = row.keys()
-            return {"col": col, "id": row["id"], "name": row["name"] if "name" in keys else "",
-                    "client_id": row["client_id"] if "client_id" in keys else row["id"]}
+        row = _row(conn, table, {c: vals[c] for c in cols}, any_row=True)
+        if row is None:
+            continue
+        keys = row.keys()
+        got = dict(row)
+        client = row["client_id"] if "client_id" in keys else _client_of(conn, table, got, got)
+        name = row["name"] if "name" in keys else ""
+        if table == "claims" and row["purpose"] == "holder":
+            dev = _row(conn, "devices", {"id": row["target_id"]})
+            name = dev["name"] if dev is not None else ""
+        elif "name" not in keys and client is not None:
+            owner = _row(conn, "clients", {"id": client})
+            name = owner["name"] if owner is not None else ""
+        return {"col": cols[-1], "id": row["id"] if "id" in keys else None, "name": name, "client_id": client}
     return None
 
 
@@ -165,11 +196,18 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
         events = kept
     id_map: dict[str, dict[int, int]] = {t: {} for t in REMAPPED}
     failed: dict[str, set] = {t: set() for t in REMAPPED}     # вставки, не вставшие по уникальности
+    born: dict[str, dict[int, int]] = {t: {} for t in REMAPPED}   # вставленное этим хвостом: его id → id у держателя
+    unbound: set[int] = set()                                 # профили хвоста, чей участник не встал: их приглашения живы
     tables = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_master WHERE type = 'table'")}
     conn.execute("BEGIN IMMEDIATE")
     try:
         for ev in sorted(events, key=lambda x: x.i):
+            if _code_kept(ev, unbound):
+                rpt.skipped += 1                             # следствие уже названного спора — не отдельная строка
+                continue
             if _orphan(ev, failed):
+                if ev.t == "clients" and ev.op == "U" and _int(ev.k.get("id")) is not None:
+                    unbound.add(int(ev.k["id"]))
                 # строка хвоста не встала — её дальнейшие правки не должны лечь на чужую строку держателя
                 rpt.disputed.append({"kind": "gone", "table": ev.t, "key": dict(ev.k), "op": ev.op,
                                      "client_id": None, "col": "", "tail": None, "kept": None, "taken_by": None,
@@ -178,7 +216,7 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
                 continue
             conn.execute("SAVEPOINT jrn_rb")
             try:
-                n = _one(conn, ev, id_map, tables, rpt)
+                n = _event(conn, ev, id_map, tables, rpt, born)
                 conn.execute("RELEASE jrn_rb")
             except sqlite3.IntegrityError as e:
                 conn.execute("ROLLBACK TO jrn_rb")
@@ -188,17 +226,22 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
                 kind = "unique" if "UNIQUE" in str(e).upper() else "failed"
                 if ev.op == "I" and ev.t in REMAPPED and ev.k.get("id") is not None:
                     failed[ev.t].add(int(ev.k["id"]))
+                    _fail_parent(conn, ev, failed, born)
                 rpt.disputed.append({"kind": kind, "table": ev.t, "key": dict(ev.k), "op": ev.op,
                                      "client_id": _client_of(conn, ev.t, ev.k, vals), "col": tb["col"] if tb else "",
-                                     "tail": {k: vals.get(k) for k in ("name", "address", "tg_id")
+                                     "tail": {k: vals.get(k) for k in ("name", "address", "subject")
                                               if vals.get(k) is not None}, "kept": None,
                                      "taken_by": tb, "why": str(e)[:160], "i": ev.i})
                 continue
             if n:
                 rpt.moved += 1
         for d in rpt.disputed:
-            if d.get("col") in HIDDEN_VALUE_COLS.get(str(d.get("table")), ()):
+            hidden = HIDDEN_VALUE_COLS.get(str(d.get("table")), ())
+            if d.get("col") in hidden:
                 d.update(tail=None, kept=None, secret=True)    # значения ключей и кодов — никуда
+            if any(c in hidden for c in d.get("key") or {}):   # ключ строки кода — его хэш: тоже никуда
+                d.update(key={c: None if c in hidden else v for c, v in d["key"].items()},
+                         tail=None, kept=None, secret=True)
         if before_commit is not None:
             before_commit(conn, rpt)
         conn.execute("COMMIT")
@@ -216,13 +259,34 @@ def _orphan(ev: Event, failed: dict) -> bool:
             continue
         if ev.t == parent and _int(vals.get("id")) in ids:
             return True
-        cols = [c for t, c in REFS[parent] if t == ev.t] + (["client_id"] if parent == "clients" else ["device_id"])
+        cols = [c for t, c, cond in REFS.get(parent, ()) if t == ev.t and ref_holds(cond, vals)]
+        if parent in _PARENT_COL:
+            cols.append(_PARENT_COL[parent])
         if any(_int(vals.get(c)) in ids for c in cols if vals.get(c) is not None):
             return True
     return False
 
 
-def _one(conn, ev: Event, id_map: dict, tables: set, rpt: Report) -> bool:
+def _code_kept(ev: Event, unbound: set) -> bool:
+    """Гашение приглашения профиля, чья привязка не встала: принять его человек не смог —
+    код остаётся, профиль ждёт (прежде активация была одной правкой и не вставала целиком)."""
+    o = ev.o or {}
+    return ev.t == "claims" and ev.op == "D" and o.get("purpose") == "profile" and _int(o.get("target_id")) in unbound
+
+
+def _fail_parent(conn, ev: Event, failed: dict, born: dict) -> None:
+    """Не встала строка, ради которой хвост завёл её родителя (SOLE_CHILD): родитель
+    снимается и считается не вставшим — правки хвоста, которые на него ссылаются
+    (профиль получает участника, становится активным), уйдут в спорное, а не лягут."""
+    link = SOLE_CHILD.get(ev.t)
+    old = _int((ev.c or {}).get(link[1])) if link else None
+    if link is None or old is None or old not in born[link[0]]:
+        return
+    conn.execute(f"DELETE FROM main.{_q(link[0])} WHERE id = ?", (born[link[0]].pop(old),))
+    failed[link[0]].add(old)
+
+
+def _event(conn, ev: Event, id_map: dict, tables: set, rpt: Report, born: dict) -> bool:
     """Одно событие хвоста; True — что-то применено."""
     if ev.t in NOT_TAIL:
         rpt.skipped += 1
@@ -245,24 +309,27 @@ def _one(conn, ev: Event, id_map: dict, tables: set, rpt: Report) -> bool:
         return False
     k = _remap(ev.t, dict(ev.k), id_map)
     if ev.op == "I":
-        return _insert(conn, ev, k, id_map, rpt)
+        return _insert(conn, ev, k, id_map, rpt, born)
     if ev.op == "U":
         return _update(conn, ev, k, id_map, rpt)
     if ev.op == "D":
-        return _delete(conn, ev, k, rpt)
+        return _delete(conn, ev, k, id_map, rpt)
     rpt.skipped += 1
     return False
 
 
-def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
+def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report, born: dict) -> bool:
     cols = set(_columns(conn, _tb(ev)))
     vals = _drop_null_secrets(ev.t, {c: v for c, v in _remap(ev.t, {**(ev.c or {}), **k}, id_map).items() if c in cols})
-    if ev.t in REMAPPED and vals.get("id") is not None and \
-            conn.execute(f"SELECT 1 FROM main.{_q(ev.t)} WHERE id = ?", (vals["id"],)).fetchone():
+    if ev.t in REMAPPED and vals.get("id") is not None:
         old = int(ev.k.get("id"))
-        vals.pop("id")                                       # id занят строкой держателя — новый
-        _ins(conn, ev.t, vals)
-        id_map[ev.t][old] = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+        if conn.execute(f"SELECT 1 FROM main.{_q(ev.t)} WHERE id = ?", (vals["id"],)).fetchone():
+            vals.pop("id")                                   # id занят строкой держателя — новый
+            _ins(conn, ev.t, vals)
+            id_map[ev.t][old] = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+        else:
+            _ins(conn, ev.t, vals)
+        born[ev.t][old] = id_map[ev.t].get(old, old)
         return True
     if ev.t not in REMAPPED and k and _row(conn, _tb(ev), k) is not None:
         # строка с этим ключом у держателя уже есть (профиль один, подписка одна) — как правка
@@ -332,13 +399,17 @@ def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
     return True
 
 
-def _delete(conn, ev: Event, k: dict, rpt: Report) -> bool:
+def _delete(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
     row = _row(conn, _tb(ev), k)
     if row is None:
         return False
     secret = SECRET_COLUMNS.get(ev.t, ())
-    o = {x: v for x, v in dict(ev.o or {}).items() if x not in secret}
-    changed = [col for col, v in o.items() if col in row.keys() and row[col] != v and col not in k]
+    # прежние значения — в номерах держателя: ссылка на строку, которую этот же хвост завёл
+    # под новым id, иначе выглядела бы правкой держателя
+    o = {x: v for x, v in _remap(ev.t, dict(ev.o or {}), id_map).items() if x not in secret}
+    # служебную колонку держатель мог обновить сам (имя аккаунта у поставщика) — не повод не удалять
+    changed = [col for col, v in o.items() if col in row.keys() and row[col] != v and col not in k
+               and col not in QUIET.get(ev.t, ())]
     if changed:
         rpt.disputed.append({"kind": "delete", "table": ev.t, "key": dict(ev.k), "op": "D",
                              "client_id": _client_of(conn, ev.t, k, dict(row)), "col": changed[0],

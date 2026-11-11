@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from awgbot.util import dbnames
 from awgbot.util.rsvjrn import admit, triggers
 from awgbot.util.rsvjrn import rebase as rb
 from awgbot.util.rsvjrn.apply import Event
@@ -287,8 +288,9 @@ def test_everything_the_triggers_capture_is_admitted_without_loss(db, guest):
     for t, op, kcols, ccols, ocols in seen:
         keys = [{"key": k} for k in STATE_DECISION] if t == "server_state" else [{c: 1 for c in kcols}]
         for k in keys:
-            ev = Event(1, 1, t, op, k, {c: "v" for c in ccols} if ccols or op != "D" else None,
-                       {c: "v" for c in ocols} if ocols else None)
+            shared = {c: allowed[0] for c, allowed in dbnames.ROWS.get(t, {}).items()}   # образ — общей строки
+            ev = Event(1, 1, t, op, k, {c: shared.get(c, "v") for c in ccols} if ccols or op != "D" else None,
+                       {c: shared.get(c, "v") for c in ocols} if ocols else None)
             if op == "D" and not ccols:
                 ev.c = None
             got, why = admit.admit(ev, guest, schema)
