@@ -3,6 +3,8 @@
 Тексты, подписи и колбэки этих экранов — в эталоне tests/screens/client.txt;
 здесь — что записано в БД и в память диалога и что убрано из чата.
 """
+import re
+
 import pytest
 
 from awgbot.bot.handlers import client as client_h
@@ -21,14 +23,18 @@ def _cb_with_nav(bot, uid, data=""):
 # ── передача другу (make friendly → инвайт-код) ──────────────────────────────
 async def test_device_transfer_makes_friendly(services, make_active_client, fake_bot):
     """«Другу» заводит код и ставит устройство в ожидание друга: без кода
-    приглашение вести некуда."""
+    приглашение вести некуда. Код из базы не прочитать (там хэш) — его несёт
+    приглашение в чате, и он открывает именно это устройство."""
     client = make_active_client(tg_id=63)
     dc = services.add_device(client.id, "ДляДруга")
     cb, nav = _cb_with_nav(fake_bot, 63)
     await client_h.device_transfer_do(cb, DeviceCB(action="transfer_yes", device_id=dc.device_id),
                                       client, services)
     dev = services.db.get_device(dc.device_id)
-    assert dev.friend_code and dev.friend_status == FriendStatus.PENDING
+    assert dev.friend_status == FriendStatus.PENDING
+    codes = [m.group(1) for _kind, text, _kb in nav.sent if (m := re.search(r"/code ([A-Za-z0-9]+)</code>", text or ""))]
+    assert len(codes) == 1, nav.sent
+    assert services.db.get_device_by_friend_code(codes[0]).id == dc.device_id, "код приглашения не ведёт к устройству"
 
 
 # ── добавление устройства себе: одно поле — имя, затем экран с выдачей ─────

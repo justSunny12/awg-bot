@@ -43,9 +43,12 @@ ZONES = {
     "awgbot/util/rsvjrn/": "журнал пары: события строк таблиц целиком, правила колонок при споре",
     "awgbot/domain/backup/merge/": "слияние копий: таблицы целиком и правила колонок",
     "awgbot/util/rsvpkg/": "пакет реплики: копия базы и её очистка целиком",
+    "awgbot/agent/kernel/steps/s001/": "шаг схемы 1: читает прежние колонки базы 4.2 и переносит их в идентичность",
     "tests/identkit.py": "помощник тестов — тот же слой для тестов",
     SELF: "сам сторож: образцы находок",
 }
+
+_BEFORE_STEP = "правит базу 4.2.0 до шага схемы — случаи сверх наборов, колонки там прежние"
 
 # (файл, колонка) → почему литерал с ней здесь оставлен
 EXCEPTIONS = {
@@ -57,6 +60,11 @@ EXCEPTIONS = {
     ("tests/unit/test_db420_fixtures.py", "invite_code"): "сверяет базы 4.2.0 с манифестами — схема их прежняя",
     ("tests/unit/test_db420_fixtures.py", "friend_code"): "сверяет базы 4.2.0 с манифестами — схема их прежняя",
     ("tests/unit/test_db420_fixtures.py", "peer_admin_id"): "сверяет базы 4.2.0 с манифестами — схема их прежняя",
+    ("tests/integration/test_migrate_420_identity.py", "tg_id"): _BEFORE_STEP,
+    ("tests/integration/test_migrate_420_identity.py", "invite_code"): _BEFORE_STEP,
+    ("tests/integration/test_migrate_420_identity.py", "friend_code"): _BEFORE_STEP,
+    ("tests/integration/test_migrate_420_identity.py", "friend_status"): _BEFORE_STEP,
+    ("tests/integration/test_migrate_420_identity.py", "peer_admin_id"): _BEFORE_STEP,
     ("tests/integration/test_reserve_merge.py", "tg_username"):
         "слияние по общим колонкам с репликой прежнего выпуска: колонка без пары и есть предмет проверки",
     ("tests/integration/test_reserve_jrn_rebase.py", "invite_code"):

@@ -6,6 +6,7 @@
 устройстве) — в эталоне tests/screens/client.txt; здесь — БД и память
 диалога.
 """
+import re
 import types
 
 import pytest
@@ -60,7 +61,11 @@ async def test_device_add_friend_creates_device_only_after_limit(
     await ch.device_add_limit_preset(cb2, PresetCB(kind="devlimit", ref=0, val=50), cl, services, st)
     dev = services.db.list_devices(client.id)[0]
     assert dev.name == "Планшет" and dev.traffic_limit == 50 * G and dev.friend_status == "pending"
-    assert dev.friend_code, "приглашению нечего нести — кода друга нет"
+    # код из базы не прочитать (там хэш) — его несёт приглашение в чате
+    codes = [m.group(1) for rec in fake_bot.records if rec[0] == "answer"
+             and (m := re.search(r"/code ([A-Za-z0-9]+)</code>", str(rec[2] or "")))]
+    assert codes, "приглашению нечего нести — кода друга нет"
+    assert services.db.get_device_by_friend_code(codes[-1]).id == dev.id, "код приглашения не ведёт к устройству"
 
 
 async def test_a_repeated_limit_preset_creates_one_device(services, fake_bot, make_active_client, monkeypatch):

@@ -49,7 +49,8 @@ def test_pending_code_is_still_a_friend_row(services, make_active_client):
     dc = services.add_device(owner.id, "Телефон")
     code = services.make_device_friendly(dc.device_id)
     dev = services.db.get_device(dc.device_id)
-    assert dev.friend_status == "pending" and dev.friend_code == code and not dev.is_lent
+    assert dev.friend_status == "pending" and not dev.is_lent
+    assert services.db.get_device_by_friend_code(code).id == dc.device_id
 
 
 def test_guest_profile_survives_without_devices_and_takes_a_new_donor(services, make_active_client):

@@ -92,21 +92,34 @@ def test_bind_on_a_file_and_on_a_connection(tmp_path, services, make_active_clie
     assert services.db.get_client(c.id).tg_id == 7100, "запись в копию задела рабочую базу"
 
 
-def test_invite_of_a_waiting_profile_and_after_acceptance(services):
+def test_invite_of_a_waiting_profile_opens_it_and_dies_on_acceptance(services):
     created = services.create_client("Ждёт", 1, "year", 0)
-    assert identkit.invite_of(services, created.client_id) == created.invite_code
+    other = services.create_client("Другой", 1, "year", 0)
+    assert identkit.invite_live(services, created.client_id)
+    assert identkit.invite_opens(services, created.invite_code, created.client_id)
+    assert identkit.invite_opens(services.db.path, created.invite_code, created.client_id), "по файлу код не открыл"
+    assert not identkit.invite_opens(services.db, created.invite_code, other.client_id), "код открыл чужой профиль"
+    assert not identkit.invite_opens(services.db.path, other.invite_code, created.client_id)
     assert services.activate_client(created.invite_code, 7600).ok
-    assert identkit.invite_of(services.db.path, created.client_id) is None, "принятый код остался"
+    assert not identkit.invite_live(services.db.path, created.client_id), "принятый код остался"
+    assert not identkit.invite_opens(services, created.invite_code, created.client_id)
+    assert not identkit.invite_opens(services.db.path, created.invite_code, created.client_id)
+    assert identkit.invite_live(services.db.path, other.client_id), "чужой код погас вместе с принятым"
 
 
-def test_handover_of_a_device_is_its_waiting_code(services, make_active_client):
+def test_handover_of_a_device_opens_it_and_dies_on_acceptance(services, make_active_client):
     owner = make_active_client(name="Вера", tg_id=7100)
     dc = services.add_device(owner.id, "Телефон")
-    assert identkit.handover_of(services, dc.device_id) is None
+    second = services.add_device(owner.id, "Планшет")
+    assert not identkit.handover_live(services, dc.device_id)
     code = services.make_device_friendly(dc.device_id)
-    assert identkit.handover_of(services.db, dc.device_id) == code
+    assert identkit.handover_live(services.db, dc.device_id) and not identkit.handover_live(services, second.device_id)
+    assert identkit.handover_opens(services.db, code, dc.device_id)
+    assert identkit.handover_opens(services.db.path, code, dc.device_id), "по файлу код не открыл"
+    assert not identkit.handover_opens(services, code, second.device_id), "код открыл чужое устройство"
     assert services.activate_friend(code, tg_id=7700).ok
-    assert identkit.handover_of(services.db.path, dc.device_id) is None, "код принятой передачи остался"
+    assert not identkit.handover_live(services.db.path, dc.device_id), "код принятой передачи остался"
+    assert not identkit.handover_opens(services.db.path, code, dc.device_id)
 
 
 def test_a_target_that_is_not_a_base_is_refused():

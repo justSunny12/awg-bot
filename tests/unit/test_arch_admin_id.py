@@ -20,7 +20,10 @@ import pytest
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
-CEILING = 252                                           # обращений `config.ADMIN_ID` в awgbot/ — только вниз
+# Обращений `config.ADMIN_ID` в awgbot/ — только вниз. Одно место добавилось законно:
+# шаг перехода схемы (`SchemaMixin.migrate_schema`) делает администратора установки
+# участником с ролью — до шага другого источника, кроме окружения, у установки нет.
+CEILING = 253
 USE = re.compile(r"\bconfig\.ADMIN_ID\b")
 
 

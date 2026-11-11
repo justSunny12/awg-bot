@@ -145,6 +145,8 @@ subscription.yaml	period_labels.never	str
 subscription.yaml	period_labels.week	str
 subscription.yaml	period_labels.year	str
 updates.yaml	asset_name	str
+updates.yaml	guard_boot_minutes	int
+updates.yaml	guard_minutes	int
 updates.yaml	meta_asset_name	str
 updates.yaml	poll_hour	int
 updates.yaml	poll_minute	int

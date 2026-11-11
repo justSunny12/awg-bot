@@ -8,7 +8,9 @@
 - каждая строка прежней общей таблицы учтена: лежит в таблице своего владельца
   с тем же значением и больше нигде, снятая — удалена и названа в журнале;
   счётчики шага сходятся с числом строк набора;
-- остальные таблицы шаг не трогает (кроме журнала данных резерва — он сброшен);
+- остальные таблицы шаг не трогает (кроме журнала данных резерва — он сброшен, и
+  таблиц, из которых уходят столбцы идентичности: их переносит и сверяет
+  `test_migrate_420_identity.py`);
 - повтор на базе своей схемы ничего не меняет;
 - ключ без владельца — отказ с его именем, база остаётся как была;
 - шаги исполняет только старт службы: `init_schema`, инструменты и гостевой
@@ -46,6 +48,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / "tests" / "fixtures" / "db420"
 SETS = sorted(p.parent.name for p in FIX.glob("*/manifest.json"))
 JOURNAL = set(s001.JOURNAL)
+# таблицы, из которых шаг снимает столбцы идентичности (и снятая таблица передачи устройств)
+IDENTITY_MOVED = {"clients", "reserve_peer", "clients_histories", "device_friend_histories", "device_friend"}
 
 
 # ── помощники ───────────────────────────────────────────────────────────────
@@ -183,7 +187,7 @@ def test_the_step_lays_every_state_row_out_and_leaves_the_rest(name, tmp_path, f
     manifest = json.loads((FIX / name / "manifest.json").read_text(encoding="utf-8"))
     was = _former_rows(path)
     assert len(was) == manifest["server_state"]["count"] and sorted(was) == manifest["server_state"]["keys"]
-    before = _content(path, JOURNAL | {s001.FORMER})
+    before = _content(path, JOURNAL | IDENTITY_MOVED | {s001.FORMER})
     db, report = _migrated(path)
     try:
         assert (report.before, report.after, report.fresh) == (0, len(migrate.STEPS), False)
@@ -198,7 +202,7 @@ def test_the_step_lays_every_state_row_out_and_leaves_the_rest(name, tmp_path, f
     finally:
         db.close()
     new_tables = state.table_names() | {tables.name_of(s) for s in (*tables.IDENTITY, *tables.SERVICES)}
-    after = _content(path, JOURNAL | new_tables)
+    after = _content(path, JOURNAL | IDENTITY_MOVED | new_tables)
     assert after == before, f"{name}: шаг тронул таблицы: {sorted(t for t in before if after.get(t) != before[t])}"
 
 

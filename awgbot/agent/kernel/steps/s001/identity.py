@@ -99,12 +99,14 @@ def run(con: sqlite3.Connection, ctx: Ctx) -> Moved:
     # 2. администратор установки
     admin_id = int(ctx.admin_id or 0)
     if admin_id:
-        pid = out.by_tg.get(admin_id)
-        if pid is None:
+        known = out.by_tg.get(admin_id)
+        if known is None:
             pid = _participant(con, now, ADMIN_NAME)
             _bind(con, pid, "telegram", str(admin_id), now)
             out.by_tg[admin_id] = pid
             out.telegram += 1
+        else:
+            pid = known
         con.execute("INSERT INTO participant_roles (participant_id, role) VALUES (?, 'admin')", (pid,))
         _bind(con, pid, "cli", "root", now)
         out.admin = pid
@@ -121,14 +123,15 @@ def run(con: sqlite3.Connection, ctx: Ctx) -> Moved:
         if not peer_admin:
             none += 1
             continue
-        pid = out.by_tg.get(peer_admin)
-        if pid is None:
+        known = out.by_tg.get(peer_admin)
+        if known is None:
             pid = _participant(con, now)
             _bind(con, pid, "telegram", str(peer_admin), now)
             out.by_tg[peer_admin] = pid
             out.telegram += 1
             fresh += 1
         else:
+            pid = known
             given += 1
         con.execute("INSERT OR IGNORE INTO participant_roles (participant_id, role) VALUES (?, 'peer_admin')", (pid,))
     out.counts["reserve_peer"] = Tally(before=len(peers), accounted={ROLE_GIVEN: given, ROLE_NEW: fresh,

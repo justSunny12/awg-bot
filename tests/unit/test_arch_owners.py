@@ -55,7 +55,6 @@ WAS_JRN_TABLES = {
     "client_pause": "решение",
     "devices": {"block_reason": "маска", "private_key": "секрет", "*": "решение"},
     "device_traffic": {"traffic_limit": "решение", "missing_count": "местное", "*": "счётчик"},
-    "device_friend": "решение",
     "client_routing_domains": "решение",
     "migration_cohort": "решение",
     "traffic_samples": "местное",

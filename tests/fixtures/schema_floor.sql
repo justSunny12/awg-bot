@@ -14,6 +14,8 @@ CREATE TABLE action_log (
 
 CREATE TABLE api_keys (
     id             TEXT PRIMARY KEY,             -- = identities.subject, 8 знаков
+    participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+                                                 -- чей ключ: привязка отозванного ключа снимается, а запись остаётся
     sha256         TEXT NOT NULL,                -- хэш секрета (32 случайных байта)
     created_at     TEXT NOT NULL,
     last_used_at   TEXT,
@@ -24,6 +26,8 @@ CREATE TABLE claims (                            -- коды: приглашен
     code_sha256    TEXT PRIMARY KEY,
     purpose        TEXT NOT NULL CHECK (purpose IN ('profile', 'holder', 'admin')),
     target_id      INTEGER,                      -- профиль | устройство | NULL
+    mode           TEXT NOT NULL DEFAULT '' CHECK (mode IN ('', 'first', 'add', 'replace')),
+                                                 -- вид кода администратора; у кодов с целью пусто
     expires_at     TEXT,                         -- NULL — до использования (приглашения)
     created_by     TEXT NOT NULL,                -- актор
     created_at     TEXT NOT NULL
@@ -131,22 +135,18 @@ CREATE TABLE client_subscription_histories (
 
 CREATE TABLE clients (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    tg_id               INTEGER UNIQUE,               -- nullable: до активации инвайта NULL
+    -- Чей профиль: участник (agent/kernel/tables.py). NULL — профиль ждёт активации
+    -- или служебный; аккаунты человека, его имя у поставщика — у привязок участника.
+    participant_id      INTEGER UNIQUE REFERENCES participants(id) ON DELETE SET NULL,
     name                TEXT    NOT NULL,
     device_limit        INTEGER NOT NULL DEFAULT 1,
     block_reason        INTEGER NOT NULL DEFAULT 0,   -- маска ClientBlock; 0 = не заблокирован
-    activation_status   TEXT    NOT NULL DEFAULT 'pending',  -- pending | active
-    invite_code         TEXT,                         -- гасится (NULL) после активации
+    activation_status   TEXT    NOT NULL DEFAULT 'pending',  -- pending | active (код приглашения — у идентичности, хэшем)
     is_service          INTEGER NOT NULL DEFAULT 0,   -- 1 = служебный «Устройства без пользователя»
     created_at          TEXT    NOT NULL,
     -- Тип профиля: owner — со своей подпиской; guest —
     -- гость без подписки, держит переданные ему устройства одного владельца.
     kind                TEXT    NOT NULL DEFAULT 'owner',
-    -- Имя Telegram-аккаунта (first + last name) — для ссылок на человека в
-    -- текстах; обновляет middleware по каждому сообщению, пусто — ещё не писал.
-    tg_name             TEXT    NOT NULL DEFAULT '',
-    tg_name_at          TEXT,                         -- когда имя обновлялось; NULL — никогда
-    tg_username         TEXT    NOT NULL DEFAULT '',  -- публичный @username, если есть: ссылка t.me/ работает у всех
     -- Условная маршрутизация. Здесь только
     -- РАЗРЕШЕНИЕ админа; само «включено» живёт пер-девайсно (devices.routing_on),
     -- а состояние профиля выводится из него. Снятие разрешения гасит эффект, но
@@ -157,7 +157,7 @@ CREATE TABLE clients (
 CREATE TABLE clients_histories (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id           INTEGER NOT NULL,             -- исходный id (снимок на момент удаления)
-    tg_id               INTEGER,
+    who                 TEXT,                         -- чей был профиль: основная привязка словом (`telegram:<id>`)
     name                TEXT,
     device_limit        INTEGER,
     block_reason        INTEGER,
@@ -167,20 +167,11 @@ CREATE TABLE clients_histories (
     close_reason        TEXT
 );
 
-CREATE TABLE device_friend (
-    device_id           INTEGER PRIMARY KEY,
-    friend_tg_id        INTEGER,
-    friend_code         TEXT,                            -- инвайт-код
-    friend_status       TEXT,                            -- pending
-    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
-);
-
 CREATE TABLE device_friend_histories (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id           INTEGER NOT NULL,
     client_id           INTEGER,                      -- владелец на момент архивации (для сшивки)
-    friend_tg_id        INTEGER,
-    friend_code         TEXT,
+    who                 TEXT,                         -- кому передавали: привязка словом (`telegram:<id>`), если была известна
     friend_status       TEXT,
     archived_at         TEXT    NOT NULL,
     close_reason        TEXT
@@ -375,7 +366,6 @@ CREATE TABLE reserve_peer (
     pair_cidr     TEXT    NOT NULL,                      -- 10.99.98.0/30
     listener      INTEGER NOT NULL DEFAULT 0,            -- 1: канал пары слушаю я (пригласивший)
     bot_username  TEXT    NOT NULL DEFAULT '',           -- @бот резерва: ссылка в мою роль у него
-    peer_admin_id INTEGER NOT NULL DEFAULT 0,            -- ADMIN_ID другой стороны: его роль в моём боте
     created_at    TEXT    NOT NULL
 );
 

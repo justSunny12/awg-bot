@@ -200,7 +200,7 @@ def test_active_friend_is_copied_pending_code_is_moved(services, mig, make_activ
     assert services.db.get_device(shared.device_id).friend_tg_id == 7099
 
     twin_invited = _twin(services, invited.device_id)
-    assert twin_invited.friend_code == pending_code
-    assert services.db.get_device(invited.device_id).friend_code is None, \
+    assert twin_invited.friend_status == FriendStatus.PENDING
+    assert services.db.get_device(invited.device_id).friend_status is None, \
         "код остался на обеих строках — активация попадёт в случайную"
     assert services.db.get_device_by_friend_code(pending_code).id == twin_invited.id

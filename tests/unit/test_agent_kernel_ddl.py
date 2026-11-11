@@ -20,7 +20,8 @@ pytestmark = pytest.mark.unit
 
 NOW = "2026-11-05T14:05:00+03:00"
 
-IDENTITY_NAMES = ("participants", "participant_roles", "identities", "api_keys", "claims", "claims_target")
+IDENTITY_NAMES = ("participants", "participant_roles", "identities", "identities_participant", "api_keys", "claims",
+                  "claims_target")
 SERVICE_NAMES = ("action_log", "action_log_at", "action_log_actor", "kernel_idem", "kernel_idem_expires")
 
 

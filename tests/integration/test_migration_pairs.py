@@ -357,10 +357,12 @@ def test_cancel_returns_pending_invite_to_the_old_row(services, mig,
     dc = services.add_device(c.id, "Тел")
     code = services.make_device_friendly(dc.device_id)
     services.migration_start()
-    assert services.db.get_device(dc.device_id).friend_code is None  # переносился
+    assert services.db.get_device(dc.device_id).friend_status is None  # переносился
+    moved = services.db.get_device_by_friend_code(code)
+    assert moved is not None and moved.twin_of == dc.device_id, "код не ведёт к двойнику"
 
     services.migration_cancel()
-    assert services.db.get_device(dc.device_id).friend_code == code
+    assert services.db.get_device(dc.device_id).friend_status == "pending"
     assert services.db.get_device_by_friend_code(code).id == dc.device_id
 
 

@@ -321,11 +321,15 @@ def test_a_step_table_out_of_order_is_refused_before_anything_runs(live, numbers
 
 
 def test_the_step_table_of_the_product_is_in_order_and_names_every_step_file():
-    """Номера подряд от единицы, у каждого шага — выпуск и название; файл шага
-    `steps/sNNN.py`, которого нет в таблице, — шаг, который никогда не исполнится."""
+    """Номера подряд от единицы, у каждого шага — выпуск и название; шаг —
+    файл `steps/sNNN.py` или пакет `steps/sNNN/` (шаг из нескольких частей), и
+    шаг, которого нет в таблице, никогда не исполнится."""
     migrate.check_table(migrate.STEPS)
     assert all(s.since and s.title for s in migrate.STEPS)
-    files = sorted(p.stem for p in (Path(migrate.__file__).parent / "steps").glob("*.py") if p.stem != "__init__")
+    root = Path(migrate.__file__).parent / "steps"
+    files = sorted([p.stem for p in root.glob("*.py") if p.stem != "__init__"]
+                   + [p.name for p in root.iterdir() if p.is_dir() and (p / "__init__.py").is_file()])
+    assert len(files) == len(set(files)), f"шаг и файлом, и пакетом: {files}"
     assert all(re.fullmatch(r"s\d{3}", f) for f in files), files
     assert files == [f"s{s.number:03d}" for s in migrate.STEPS]
     assert [s.run.__module__.rsplit(".", 1)[-1] for s in migrate.STEPS] == files

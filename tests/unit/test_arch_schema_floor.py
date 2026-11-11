@@ -151,9 +151,13 @@ DDL_FILES: dict[str, tuple[frozenset[str], str]] = {
         frozenset({"CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"}),
         "таблицы состояния владельцев, идентичности и служб ядра: одни описания для свежей базы "
         "(init_schema) и для шага перехода (ensure_*)"),
-    "awgbot/agent/kernel/steps/s001.py": (
+    "awgbot/agent/kernel/steps/s001/state.py": (
         frozenset({"DROP TABLE"}),
         "шаг схемы 1: прежняя общая таблица состояния удаляется после раскладки по таблицам владельцев"),
+    "awgbot/agent/kernel/steps/s001/rebuild.py": (
+        frozenset({"DROP TABLE", "ALTER TABLE"}),
+        "шаг схемы 1: таблица собирается заново по описанию свежей схемы (его операторы приходят из ddl.py "
+        "и tables.py, не литералами), прежняя удаляется, новая встаёт на её имя; снятая таблица удаляется"),
 }
 
 

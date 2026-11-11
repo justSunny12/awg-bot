@@ -21,7 +21,7 @@ def test_make_friendly_sets_pending_and_returns_code(services, make_active_clien
     assert code.startswith("F")
     dev = services.db.get_device(dc.device_id)
     assert dev.friend_status == FriendStatus.PENDING
-    assert dev.friend_code == code
+    assert services.db.get_device_by_friend_code(code).id == dc.device_id   # код открывает это устройство
     assert dev.friend_tg_id is None
 
 
@@ -72,7 +72,7 @@ def test_activate_friend_happy(services, make_active_client):
     dev = services.db.get_device(dc.device_id)
     assert dev.friend_status == FriendStatus.ACTIVE
     assert dev.friend_tg_id == 90805
-    assert dev.friend_code is None                          # код погашен
+    assert services.db.get_device_by_friend_code(code) is None   # код погашен
     holder = services.db.get_client_by_tg(90805)
     assert holder.is_guest and services.db.list_held_devices(holder.id)[0].id == dc.device_id
 

@@ -105,12 +105,6 @@ jrn = { traffic_limit = "решение", missing_count = "местное", "*" 
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 
-[db.device_friend]
-owner = "agent.devices"
-jrn = "решение"
-backup = "in"
-replica = { pkg = "in", merge = "rows" }
-
 [db.client_routing_domains]
 owner = "agent.routing"
 jrn = "решение"
@@ -277,7 +271,6 @@ backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
 # ── идентичность ────────────────────────────────────────────────────────────
-# пока только схема: строк никто не пишет
 
 [db.participants]
 owner = "agent.identity"

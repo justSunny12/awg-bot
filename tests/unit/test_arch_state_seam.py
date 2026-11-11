@@ -49,7 +49,7 @@ FORMER = "server_state"                 # общая таблица состоя
 # файл → почему имя таблицы состояния стоит в нём строкой
 NAMED_IN: dict[str, str] = {
     SEAM: "шов: имя состояния на проводе журнала и таблица ключей без своей",
-    "awgbot/agent/kernel/steps/s001.py": "шаг схемы: раскладывает прежнюю общую таблицу и удаляет её",
+    "awgbot/agent/kernel/steps/s001/state.py": "шаг схемы: раскладывает прежнюю общую таблицу и удаляет её",
     "awgbot/proto/owners.py": "реестр: пример имени таблицы в тексте отказа загрузчика",
 }
 _OWNER_TABLE = re.compile(r"\b(" + "|".join(sorted(state.table_names())) + r")\b")
