@@ -16,8 +16,8 @@ def fmt_dt_ui(dt: datetime, ref: Optional[datetime] = None, *, seconds: bool = F
               label: bool = True, year: bool = False) -> str:
     """Дата и время для экранов: «12.10 18:00 (UTC+5)». Год — двумя цифрами и
     только когда он не текущий: «12.10.27 18:00 (UTC+5)»; year=True — всегда
-    (письма: лежат в ящике годами). Секунды — только по просьбе (правка периода
-    админом) и только когда не :00. Метка пояса — этого момента (label=False —
+    (письма: лежат в ящике годами). Секунды — только по просьбе и только когда
+    не :00. Метка пояса — этого момента (label=False —
     без неё)."""
     dt = dt.astimezone(pkg.TZ)
     date = dt.strftime("%d.%m.%y") if year else fmt_date_ui(dt, ref)
@@ -81,6 +81,15 @@ def iso_dt(iso, fallback: str = "", **kw) -> str:
     пусто или не разобрать — fallback."""
     try:
         return fmt_dt_ui(pkg.parse_iso(iso), **kw)
+    except (ValueError, TypeError):
+        return fallback
+
+
+def iso_dt_input(iso, fallback: str = "") -> str:
+    """fmt_dt_input по ISO-строке: «12.11.2026 18:00» — текущее значение в
+    приглашении к вводу даты; пусто или не разобрать — fallback."""
+    try:
+        return pkg.fmt_dt_input(pkg.parse_iso(iso))
     except (ValueError, TypeError):
         return fallback
 

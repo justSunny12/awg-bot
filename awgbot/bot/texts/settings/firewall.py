@@ -118,7 +118,7 @@ def ssh_owner_refusal(st: dict, listening: int | None, br, pressed: bool = False
 
 
 def ssh_port_ask(current: int | None, br) -> str:
-    return (ui.head("🅿️ Порт SSH", meta=[f"сейчас {current}" if current else ""]) + "\n\n"
+    return (ui.head("🅿️ Порт SSH", meta=[f"сейчас <code>{_e(str(current))}</code>" if current else ""]) + "\n\n"
             "Пришли номер порта 1–65535. Занятый порт не возьму; текущие сеансы не рвутся — "
             f"проверь вход новым подключением{br.ssh_port_tail}")
 

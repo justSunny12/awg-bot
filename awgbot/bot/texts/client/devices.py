@@ -6,7 +6,7 @@ from awgbot.util import timeutil
 from awgbot.bot import ui
 from awgbot.agent.enums import FriendStatus
 from ..fmt import (
-    device_state, _e, used_of_limit, gb, volume, holder_link, owner_link, owner_name)
+    device_state, _e, used_of_limit, gb, gb_typed, volume, holder_link, owner_link, owner_name)
 from .common import TELEGRAM_RISK
 
 
@@ -194,8 +194,8 @@ def device_limit_other_prompt(profile_limit_bytes: int, name: str = "",
     head = ui.head('✏️ Лимит трафика')
     if name:
         head += f" устройства «{_e(name)}»"
-    if current_bytes is not None:
-        head += f" · сейчас {volume(current_bytes) if current_bytes else '∞'}"
+    if current_bytes is not None:                          # числом ГБ, как его вводят
+        head += f" · сейчас {gb_typed(current_bytes) if current_bytes else '∞'}"
     if profile_limit_bytes:
         return (f"{head} · не больше {gb(profile_limit_bytes)} ГБ (лимит профиля)\n\n"
                 "Пришли число ГБ; 0 — как у профиля")

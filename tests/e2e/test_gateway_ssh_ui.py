@@ -114,6 +114,22 @@ async def test_same_and_busy_ports_change_nothing(svc, fake_bot):
     assert ("change", 8443) not in svc.calls
 
 
+async def test_the_port_shown_in_the_prompt_comes_back_as_the_same_port(svc, fake_bot):
+    """Текущий порт в приглашении — моноширинным числом, как его вводят:
+    отправленный обратно, он тот же порт — ни проверки, ни смены."""
+    import re
+    svc.screen["port"] = 2222
+    cb, nav = _cb(fake_bot)
+    st = FakeState()
+    await gh.gw_ssh_port_ask(cb, GwCB(action="ssh_port"), svc, st)
+    prompt = next(s[1] for s in reversed(nav.sent) if s[0] == "edit_text")
+    m = re.search(r"сейчас <code>(\d+)</code>", prompt)
+    assert m, prompt
+    msg = FakeMessage(text=m.group(1), chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
+    await gh.gw_ssh_port_received(msg, st, svc)
+    assert await st.get_state() is None and not svc.calls, svc.calls
+
+
 async def test_port_change_reaches_the_service_and_a_bad_port_keeps_the_input_open(svc, fake_bot):
     """Ввод порта доходит до смены; «70000» — переспрос, ввод открыт: иначе
     следующее сообщение человека ушло бы в никуда."""

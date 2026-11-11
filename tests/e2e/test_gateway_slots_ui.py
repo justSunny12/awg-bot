@@ -740,6 +740,27 @@ async def test_subnets_the_tunnel_cannot_carry_are_refused_at_input(services, sl
             assert why in _shown(msg, fake_bot), _shown(msg, fake_bot)
 
 
+async def test_the_lan_prompt_shows_the_whole_list_in_its_input_form(services, slots, fake_bot):
+    """Список заменяется целиком — приглашение показывает его весь, одним
+    моноширинным куском через пробел (без «[+N]»): отправленный обратно, он
+    даёт тот же список в том же порядке."""
+    import html
+    import re
+    _, pi, _ = slots
+    _slot1(services, pi)
+    nets = [f"172.16.{i}.0/24" for i in range(20)] + ["192.168.100.0/24"]
+    services.db.gateway_update(1, lan_subnets=nets)
+    st = FakeState()
+    cb, nav = _acb(fake_bot)
+    await sh.gw_slot_lan(cb, GwSlotCB(action="lan_nets", slot=1), services, st)
+    prompt, _ = _screen(nav)
+    m = re.search(r"сейчас <code>(.*?)</code>", prompt)
+    assert m and "[+" not in prompt, prompt
+    msg = _amsg(fake_bot, html.unescape(m.group(1)))
+    await sh.gateway_lan_received(msg, st, services)
+    assert services.db.gateway(1).lan_subnets == nets
+
+
 async def test_new_subnets_of_a_slot_go_to_nobody_else(services, slots, fake_bot, monkeypatch):
     """Подсети соседям больше не едут: снаружи шлюза сеть видна по префиксу его
     слота в туннеле. Итог правки не зовёт перевыпускать остальные шлюзы, их

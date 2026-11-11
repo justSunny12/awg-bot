@@ -55,29 +55,47 @@ def _setting_value(key: str, value) -> str:
     return _e(", ".join(items))
 
 
+# Настройки, чьё значение вводится одной строкой из нескольких частей («a, b»):
+# в приглашении — целиком одним моноширинным куском, как его вводят (касание
+# копирует всё значение, а не один адрес).
+_TYPED_WHOLE_KEYS = {"app.client_config.dns1"}
+
+
+def _typed_number(v) -> str:
+    """Текущее число в приглашении — моноширинным, как его вводят: «<code>3</code>»."""
+    return f"<code>{_e(str(v))}</code>"
+
+
 def settings_prompt(key: str, current=None) -> str:
-    """Диалог ввода: «✏️ <b>Частота опроса</b> · сейчас 3 мин» ⏎⏎ «Пришли число от
-    1 до 1440 мин»; текстовые — со своей подсказкой."""
+    """Диалог ввода: «✏️ <b>Частота опроса</b> · сейчас <code>3</code> мин» ⏎⏎ «Пришли
+    число от 1 до 1440 мин»; текстовые — со своей подсказкой. Текущее значение —
+    в формате ввода и моноширинным: его копируют касанием и правят."""
     if key in SETTINGS_TEXT:
         label, hint = SETTINGS_TEXT[key]
         if isinstance(current, (list, tuple)):
             shown = _setting_value(key, list(current)[:5]) + (f" [+{len(current) - 5}]" if len(current) > 5 else "")
+        elif key in _TYPED_WHOLE_KEYS and current not in (None, ""):
+            shown = f"<code>{_e(str(current))}</code>"
         else:
             shown = _setting_value(key, current) if current not in (None, "", []) else ""
         icon = "➕" if key == "app.firewall.ssh_allow" else "✏️"      # эмодзи кнопки «➕ Адрес»
         return ui.head(f"{icon} {_e(label)}", meta=[f"сейчас {shown}" if shown else ""]) + f"\n\n{_e(hint)}"
     lo, hi, label, unit = _bounds(key)
     if unit == HOUR:
-        return (ui.head(f"✏️ {_e(label)}", meta=[f"сейчас {hour_value(current)}" if current is not None else ""])
+        # ввод — номер часа, не «20:00»: показ часов (hour_value) его не прошёл бы
+        return (ui.head(f"✏️ {_e(label)}", meta=[f"сейчас {_typed_number(current)}" if current is not None else ""])
                 + f"\n\nПришли час от {lo} до {hi} по {timeutil.tz_label()}")
     u = unit_suffix(unit)
-    return (ui.head(f"✏️ {_e(label)}", meta=[f"сейчас {current}{u}" if current is not None else ""])
+    return (ui.head(f"✏️ {_e(label)}", meta=[f"сейчас {_typed_number(current)}{u}" if current is not None else ""])
             + f"\n\nПришли число от {lo} до {hi}{u}")
 
 
-def bonus_prompt(current: str) -> str:
-    """Приглашение к вводу бонуса при исчерпании: три формата и выключение."""
-    return (ui.head("✏️ Бонус при исчерпании", meta=[f"сейчас {_e(current)}"]) + "\n\n"
+def bonus_prompt(typed: str) -> str:
+    """Приглашение к вводу бонуса при исчерпании: три формата и выключение.
+    typed — текущее значение в форме ввода («50», «10%», «10% 50»), моноширинным;
+    «0» (бонуса нет) — словом «выкл»."""
+    cur = "выкл" if str(typed).strip() in ("", "0") else f"<code>{_e(str(typed))}</code>"
+    return (ui.head("✏️ Бонус при исчерпании", meta=[f"сейчас {cur}"]) + "\n\n"
             "Сколько добавить профилю разово, когда он упёрся в месячный лимит:\n"
             "• <code>50</code> — 50 ГБ\n"
             "• <code>10%</code> — 10% лимита профиля, с округлением вверх до целых ГБ, но не больше половины лимита\n"

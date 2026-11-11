@@ -422,6 +422,27 @@ async def test_same_port_is_a_finisher_not_a_refusal(services, fake_bot, monkeyp
     assert await st.get_state() is None, "ввод остался открытым"
 
 
+async def test_the_port_shown_in_the_prompt_comes_back_as_the_same_port(services, fake_bot, monkeypatch):
+    """Текущий порт в приглашении — моноширинным числом, как его вводят:
+    отправленный обратно, он разбирается в тот же порт (финишер «тот же», sshd
+    не тронут)."""
+    import re
+    touched = []
+    monkeypatch.setattr(services, "ssh_port_busy", lambda p: touched.append(("busy", p)) or "sshd")
+    monkeypatch.setattr(services, "ssh_port_change", lambda p: touched.append(("change", p)) or 2222)
+    monkeypatch.setattr(services, "firewall_screen", lambda: _fw(ssh_port=2222))
+    cb, nav = _acb(fake_bot)
+    st = FakeState()
+    await sh.ssh_port_ask(cb, st, services)
+    prompt = next(s[1] for s in reversed(nav.sent) if s[0] == "edit_text")
+    m = re.search(r"сейчас <code>(\d+)</code>", prompt)
+    assert m, prompt
+    msg = FakeMessage(text=m.group(1), chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
+    await sh.ssh_port_received(msg, st, services)
+    assert not touched and await st.get_state() is None, touched
+    assert any(texts.ssh_port_same(2222) in str(s[1]) for s in msg.sent), msg.sent
+
+
 async def test_foreign_owner_refuses_the_port_input(services, fake_bot, monkeypatch):
     """Конфигом sshd владеет другая программа — ввод не открывается (отказ —
     снимок adm.set.fw.port.owner; предупреждения раздела о чужом владельце, о

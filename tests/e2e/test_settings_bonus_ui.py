@@ -68,7 +68,7 @@ async def test_edit_button_opens_the_bonus_prompt_not_a_stale_alert(services, fa
     nav, st = await _open_input(services, fake_bot)
     assert await st.get_state() == "SettingsInput:value", "ввод не открыт"
     shown = [s for s in nav.sent if s[0] == "edit_text"]
-    assert shown and "Бонус при исчерпании" in shown[-1][1] and "сейчас 100 ГБ" in shown[-1][1], nav.sent
+    assert shown and "Бонус при исчерпании" in shown[-1][1] and "сейчас <code>100</code>" in shown[-1][1], nav.sent
 
 
 @pytest.mark.parametrize("typed, stored, screen, button, note", [

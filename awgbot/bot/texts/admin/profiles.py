@@ -7,7 +7,7 @@ from awgbot.util import timeutil
 from awgbot.bot import ui
 from awgbot.agent.enums import ActivationStatus, SubStatus
 from ..fmt import (
-    _e, volume, gb, _limit_devices_str, rf_line, updown_brief, profile_link,
+    _e, volume, gb, gb_typed, _limit_devices_str, rf_line, updown_brief, profile_link,
     access_status_line, holder_link, _n_devices, plural_ru)
 
 
@@ -161,8 +161,9 @@ def devs_limit_prompt(client, used: int) -> str:
 
 
 def devs_limit_other_prompt(client) -> str:
-    """«✏️ Другое» у лимита устройств: тот же заголовок, пустая строка, что прислать."""
-    cur = _limit_devices_str(client.device_limit)
+    """«✏️ Другое» у лимита устройств: тот же заголовок, пустая строка, что прислать;
+    текущее число — моноширинным, как его вводят («∞» — словом: ввод — «0»)."""
+    cur = f"<code>{int(client.device_limit)}</code>" if client.device_limit else "∞"
     return (ui.head(f"✏️ Лимит устройств профиля {_e(client.name)}", meta=[f"сейчас {cur}"])
             + "\n\nПришли число; 0 — без лимита")
 
@@ -184,8 +185,9 @@ def traffic_limit_prompt(client) -> str:
 
 
 def traffic_limit_other_prompt(client) -> str:
-    """«✏️ Другое» у лимита трафика профиля."""
-    return (ui.head(f"✏️ Лимит трафика профиля {_e(client.name)}", meta=[f"сейчас {_traffic_cur(client)} в месяц"])
+    """«✏️ Другое» у лимита трафика профиля: текущее — числом ГБ, как его вводят."""
+    cur = gb_typed(client.traffic_limit) if client.traffic_limit else "∞"
+    return (ui.head(f"✏️ Лимит трафика профиля {_e(client.name)}", meta=[f"сейчас {cur} в месяц"])
             + "\n\nПришли число ГБ; 0 — без лимита")
 
 
@@ -254,13 +256,21 @@ def _period_hint() -> str:
             "без времени — начало суток")
 
 
+def _period_typed(iso) -> str:
+    """Текущая граница периода в формате ввода, моноширинным: касание копирует,
+    отправка обратно не сдвигает срок (секунды хранения — тоже в строке).
+    Битая отметка в базе — «?», а не падение экрана."""
+    typed = timeutil.iso_dt_input(iso)
+    return f"<code>{typed}</code>" if typed else "?"
+
+
 def period_start_prompt(client) -> str:
-    cur = timeutil.iso_dt(client.period_start, "?", seconds=True) if client.period_start else "—"
+    cur = _period_typed(client.period_start) if client.period_start else "—"
     return ui.head(f"📅 Начало периода профиля {_e(client.name)}", meta=[f"сейчас {cur}"]) + f"\n\n{_period_hint()}"
 
 
 def period_end_prompt(client) -> str:
-    cur = timeutil.iso_dt(client.period_end, "?", seconds=True) if client.period_end else "бессрочно"
+    cur = _period_typed(client.period_end) if client.period_end else "бессрочно"
     return ui.head(f"📅 Окончание периода профиля {_e(client.name)}", meta=[f"сейчас {cur}"]) + f"\n\n{_period_hint()}"
 
 

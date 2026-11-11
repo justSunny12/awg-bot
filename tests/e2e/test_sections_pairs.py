@@ -149,7 +149,7 @@ async def test_backup_day_and_hour_in_one_input(main_env, fake_bot, store):
     assert sections.resolve(env.br, when) == ("backup", "edit", "backup_when", "")
     st = FakeState()
     cb, nav = await _press(env, fake_bot, when, st)
-    assert _last_edit(nav)[0] == ("✏️ <b>День и час автобэкапа</b> · сейчас 1-е, 12:00 (UTC+5)\n\n"
+    assert _last_edit(nav)[0] == ("✏️ <b>День и час автобэкапа</b> · сейчас <code>1 12</code>\n\n"
                                   "Пришли день месяца (1–28) и час по UTC+5 (0–23) через пробел, например "
                                   "<code>5 3</code> — 5-е число, 03:00 (UTC+5)")
     bad = await _type(env, fake_bot, "31 12", st)
@@ -287,7 +287,7 @@ async def test_the_outage_threshold_is_minutes_on_screen_and_the_role_scale_in_t
     label = sections.bounds(br.keys.outage)[2]
     st = FakeState()
     cb, nav = await _press(env, fake_bot, btn, st)
-    assert _last_edit(nav)[0] == f"✏️ <b>{label}</b> · сейчас 5 мин\n\nПришли число от 1 до 1440 мин", _last_edit(nav)[0]
+    assert _last_edit(nav)[0] == f"✏️ <b>{label}</b> · сейчас <code>5</code> мин\n\nПришли число от 1 до 1440 мин", _last_edit(nav)[0]
     msg = await _type(env, fake_bot, "7", st)
     assert store[br.keys.outage] == 7 * k, store[br.keys.outage]
     answers = [s for s in msg.sent if s[0] == "answer"]

@@ -36,7 +36,7 @@ async def start_edit(cb: CallbackQuery, services, hooks: Hooks, state: FSMContex
         await cb.answer()
         return True
     elif key == bonus.SETTING:
-        prompt = texts.bonus_prompt(bonus.screen_text(bonus.current(settings)))
+        prompt = texts.bonus_prompt(str(bonus.current(settings).stored()))     # форма ввода: «10% 50»
     elif key == "backup_when":
         prompt = texts.backup_when_prompt(settings.get_int("app.scheduler.backup_day", 1),
                                           settings.get_int("app.scheduler.backup_hour", 12))

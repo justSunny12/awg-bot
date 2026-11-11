@@ -57,6 +57,16 @@ def disk_lines(disks) -> list[str]:
     return [DISK_INDENT + " · ".join(items[i:i + 2]) for i in range(0, len(items), 2)]
 
 
+def gb_typed(num_bytes: int) -> str:
+    """Лимит трафика в приглашении к вводу числа ГБ: «<code>1024</code> ГБ» — число
+    в формате ввода (целые ГБ, без разрядов и без перевода в ТБ), касание его
+    копирует. Не целое число ГБ ввод не примет — тогда объём, как на экранах."""
+    n = int(num_bytes or 0)
+    if n % _BYTES_PER_GB:
+        return volume(n)
+    return f"<code>{n // _BYTES_PER_GB}</code> ГБ"
+
+
 def rf_line(rx: int, tx: int, label: str = "", *, arrows: bool = True) -> str:
     """Вложенная строка РФ-части под строкой трафика (карточки, главная):
     «└ 🇷🇺 РФ-доступ: 7.1 ГБ (↑0.7 ↓6.4)». label — готовая подпись вместо
@@ -71,4 +81,4 @@ __all__ = [
     "used_of_limit", "_updown", "rf_value", "updown_brief", "_BYTES_PER_GB",
     "_limit_devices_str", "device_state", "details", "plain_ip", "tg_link",
     "client_link", "owner_name", "holder_name", "owner_link", "holder_link", "_n_devices", "num",
-    "more", "unlimited", "plural_ru", "_days_word", "_days", "rf_line"]
+    "more", "unlimited", "plural_ru", "_days_word", "_days", "gb_typed", "rf_line"]
