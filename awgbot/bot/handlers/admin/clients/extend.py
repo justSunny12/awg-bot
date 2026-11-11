@@ -12,6 +12,7 @@ from awgbot.bot.callbacks import ClientCB, Menu, PeriodCB
 from awgbot.bot.handlers.common import call, edit, send_menu
 from awgbot.bot.notifier import send_notifications
 from awgbot.domain.services import ServiceError
+from awgbot.proto import events as ev
 from awgbot.bot.handlers.admin.panel import expiring_screen, _panel_parts, _bot
 from .card import router, client_card_parts, _show_client_card
 from .edit import _client_or_alert
@@ -147,7 +148,8 @@ async def admin_resume_pause_yes(cb: CallbackQuery, callback_data: ClientCB, ser
         await cb.answer(ui.Toast.not_paused, show_alert=True)
         await _show_client_card(cb, services, client.id, answer=False)
         return
-    await send_notifications(cb.bot, client_notes(client, notify, texts.pause_lifted_notice(new_end), notes))
+    await send_notifications(cb.bot, client_notes(client, notify, texts.pause_lifted_notice(new_end), notes,
+                                                  kind=ev.evt_subscription_resumed, variant="by_admin"))
     await cb.answer(ui.Toast.pause_lifted)
     await edit(cb, texts.resumed_note(client, actual, new_end, _bot(services)), None)
     parts = await client_card_parts(services, client.id)

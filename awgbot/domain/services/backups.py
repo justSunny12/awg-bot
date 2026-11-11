@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from awgbot.common import settings
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.services")
 
@@ -232,7 +233,8 @@ class BackupsMixin:
             slot = int(s["slot"])
             rec = {"name": s.get("name", ""), "label": s.get("label", ""), "link_if": s.get("link_if", "")}
             if hasattr(self, "gwlink_session") and self.gwlink_session(slot):
-                notes.append(Notification(config.ADMIN_ID, nb.gateway_back(self._wait_ref(slot, rec)), silent=True))
+                notes.append(Notification(config.ADMIN_ID, nb.gateway_back(self._wait_ref(slot, rec)), silent=True,
+                                          kind=ev.evt_backup_gateway_back))
                 continue
             slots[str(slot)] = rec
         if not slots:
@@ -307,5 +309,7 @@ class BackupsMixin:
         return [Notification(config.ADMIN_ID,
                              nb.gateway_not_back(self._wait_ref(int(n), rec), empty=bool(w.get("empty")),
                                                  link_if=str(rec.get("link_if") or ""),
-                                                 bot=self._wait_bot(int(n))), silent=True)
+                                                 bot=self._wait_bot(int(n))), silent=True,
+                             kind=ev.evt_backup_gateway_not_back,
+                             variant="empty_server" if w.get("empty") else "same_link")
                 for n, rec in sorted((w.get("slots") or {}).items(), key=lambda x: int(x[0]))]

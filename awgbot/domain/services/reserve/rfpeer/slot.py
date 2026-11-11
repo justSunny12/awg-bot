@@ -12,6 +12,7 @@ from awgbot.util import timeutil
 
 from ...gateway_link.common import log
 from ...types import Notification
+from awgbot.proto import events as ev
 
 RF_PEER_ID = 29                   # 1 << 29 — метка зонда; таблица ROUTING_TABLE + 29 (у гостя запасной — 30)
 RF_PEER_IF = rfp.PAIR_IF
@@ -128,7 +129,8 @@ class ReserveRfSlotMixin:
                 self.reserve_st_sent_reset()
             log.warning("транзит: РФ-доступ через шлюзы «%s» — свои не отвечают", name)
             notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                      text=rn.rf_transit_on(name, since, self._rf_min_interval_until())))
+                                      text=rn.rf_transit_on(name, since, self._rf_min_interval_until()),
+                                      kind=ev.evt_reserveSwitch_rf_transit_on))
         elif not using and use:
             self.rsv_update("rsv_rfpeer", use=None)
             if hasattr(self, "reserve_st_sent_reset"):
@@ -136,7 +138,8 @@ class ReserveRfSlotMixin:
             own = self.active_gateway()
             if own is not None and not self.rt_is_peer_slot(own) and self._rf_own_alive(own):
                 log.info("транзит: свой слот %s ожил — РФ-доступ обратно", own.id)
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_transit_back(name, *self._rf_gw_title(own))))
+                notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_transit_back(name, *self._rf_gw_title(own)),
+                                          kind=ev.evt_reserveSwitch_rf_transit_back))
         return notes
 
     def _rf_allowed_narrow(self, quiet: bool = False) -> None:
@@ -210,13 +213,15 @@ class ReserveRfSlotMixin:
             why_code = code if code in ("off", "down", "no_gw", "rt_off", "peer") else \
                 ("unpaired" if not self.reserve_paired() else "link")
         if not own_dead:
-            return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_transit_back(name, *self._rf_gw_title(first)))]
+            return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_transit_back(name, *self._rf_gw_title(first)),
+                                 kind=ev.evt_reserveSwitch_rf_transit_back)]
         why = lost_why(why_code, name)
         lost = dict(cur.get("lost") or {})
         if lost.get("why") == why and lost.get("told"):
             return []
         self.rsv_update("rsv_rfpeer", lost={"at": timeutil.now_iso(), "why": why, "told": True})
-        return [Notification(tg_id=int(config.ADMIN_ID), critical=True, text=rn.rf_transit_lost(name, why))]
+        return [Notification(tg_id=int(config.ADMIN_ID), critical=True, text=rn.rf_transit_lost(name, why),
+                             kind=ev.evt_reserveSwitch_rf_transit_lost)]
 
     # ── для текстов ─────────────────────────────────────────────────────────
     def _rf_gw_title(self, g) -> tuple[str, str]:

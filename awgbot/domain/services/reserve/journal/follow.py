@@ -19,6 +19,7 @@ from __future__ import annotations
 import html
 
 from awgbot.common import config
+from awgbot.proto import events      # не «ev»: здесь так зовут событие журнала
 from awgbot.util import timeutil
 
 from ...gateway_link.common import log
@@ -363,11 +364,13 @@ class ReserveFollowMixin:
             at = timeutil.iso_clock(view.get("at") or "")
             why = f"данные по {at}" if at else "отстают"
             return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                             text=rt.follow_stalled(self.reserve_peer_name(), why))])]
+                                             text=rt.follow_stalled(self.reserve_peer_name(), why),
+                                             kind=events.evt_reserveJournal_follow_stalled)])]
         if told and not lag and last <= applied:
             self.rsv_update("rsv_follow", lag_told=False)
             return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                             text=rt.follow_ok(self.reserve_peer_name()))])]
+                                             text=rt.follow_ok(self.reserve_peer_name()),
+                                             kind=events.evt_reserveJournal_follow_ok)])]
         return []
 
     # ── отказ базы ──────────────────────────────────────────────────────────

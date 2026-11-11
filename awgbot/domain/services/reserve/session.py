@@ -24,6 +24,7 @@ from awgbot.domain.notices import reserve as rn
 
 from . import compat
 from .state import _LOCK, PAIR_SENT_MEM, PAIR_SENT_NOT_SESSION, PAIR_SENT_VIEW
+from awgbot.proto import events as ev
 
 PAIR_CONFIRM_S = 10 * 60          # пара без первой сессии на новых ключах дольше — снимается
 
@@ -290,7 +291,7 @@ class ReserveSessionMixin:
                     pass
                 if old_admin:
                     notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.peer_admin_changed(peer["name"] or row.get("name") or "резерв"),
-                                              silent=True))
+                                              silent=True, kind=ev.evt_reservePair_admin_changed))
             if fields or admin_changed:
                 with self.db.transaction():                  # строка пары — одной записью, как прежде
                     if fields:
@@ -326,9 +327,11 @@ class ReserveSessionMixin:
         for key in ("out", "in"):
             if now[key] and not marks.get(key) and now[key] not in said:
                 said.add(now[key])                            # одна причина на оба направления — одно слово
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.direction_off(name, now[key])))
+                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.direction_off(name, now[key]),
+                                          kind=ev.evt_reservePair_direction_off))
         if "out" in marks and (marks.get("out") or marks.get("in")) and not (now["out"] or now["in"]):
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.direction_on(name)))
+            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.direction_on(name),
+                                      kind=ev.evt_reservePair_direction_on))
         return notes
 
     def _my_side(self) -> dict:
@@ -390,7 +393,7 @@ class ReserveSessionMixin:
         except Exception as e:                                # noqa: BLE001
             log.warning("резерв: неподтверждённая пара не снята: %s", e)
             return []
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.pair_unconfirmed(name))]
+        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.pair_unconfirmed(name), kind=ev.evt_reservePair_unconfirmed)]
 
     def reserve_pair_sent_reset(self) -> None:
         """Новая сессия пары: отметки «отправлено» всех сессионных слов (перечень — state.py)
@@ -451,5 +454,5 @@ class ReserveSessionMixin:
         except Exception as e:                            # noqa: BLE001
             log.warning("резерв: пара не снята по слову второй стороны: %s", e)
             return []
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.peer_unpaired(name))]
+        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.peer_unpaired(name), kind=ev.evt_reservePair_unpaired)]
 

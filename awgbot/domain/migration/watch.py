@@ -7,6 +7,7 @@ from awgbot.agent.enums import FriendStatus
 from awgbot.infra import awg
 
 from .common import log
+from awgbot.proto import events as ev
 
 
 class MigrationWatchMixin:
@@ -42,7 +43,7 @@ class MigrationWatchMixin:
             target = client.tg_id if client else None
         if not target:
             return None                       # профиль без Telegram — некому
-        return Notification(target, migration_hello(dev.name))
+        return Notification(target, migration_hello(dev.name), kind=ev.evt_migration_device_moved)
 
     def migration_watch(self) -> list:
         """Частый тик: кто из двойников подключился впервые прямо сейчас.
@@ -112,4 +113,4 @@ class MigrationWatchMixin:
         if self.db.get_state(self._READY_ANNOUNCED) == "1":
             return []
         self.db.set_state(self._READY_ANNOUNCED, "1")
-        return [Notification(config.ADMIN_ID, migration_ready(p))]
+        return [Notification(config.ADMIN_ID, migration_ready(p), kind=ev.evt_migration_ready)]

@@ -30,6 +30,7 @@ import struct
 import time
 
 from awgbot.common import config
+from awgbot.proto import events as ev
 from awgbot.util import backoff, timeutil
 
 from ..base import log
@@ -99,7 +100,7 @@ class ReserveTgViaMixin:
             # отправка не дошла (такт повторит недоставленное из pending_notes); повтор — только пока
             # длится этот эпизод обхода: выключен или начался новый — прежнее не слать
             note = self.reserve_note(fresh, rn.gateway_tg_via(str(fresh.get("name") or ""), str(fresh.get("peer_name") or ""), since),
-                                     silent=True, cond={"tg_via": since})
+                                     silent=True, cond={"tg_via": since}, kind=ev.evt_gateway_tg_via_reserve)
             _write(fresh, self._RSV_STORE)
         cur.update(tg_via=True, tg_since=since)
         st = self.__dict__.setdefault("_tgvia", {})

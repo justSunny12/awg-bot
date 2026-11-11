@@ -8,6 +8,7 @@ quorum.py). Взгляд шлюза на сервер AWG — только зо�
 """
 from __future__ import annotations
 
+from awgbot.proto import events as ev
 from awgbot.util import timeutil
 
 from ..base import log
@@ -80,7 +81,8 @@ class ReserveVoteMixin:
         cur["open_at"] = cur.get("open_at") or timeutil.now_iso()
         # со звуком — и с почтой как запасным каналом (critical): Telegram агента идёт по аплинку,
         # который в этот момент может быть мёртв
-        note = self.reserve_note(cur, text, sound=not sees, silent=sees, cond={"open": True}, critical=not sees)
+        note = self.reserve_note(cur, text, sound=not sees, silent=sees, cond={"open": True}, critical=not sees,
+                                 kind=ev.evt_gateway_users_moved_to_reserve, variant=case)
         from .store import _write
         _write(cur, self._RSV_STORE)
         log.info("reserve: пользователи переехали на резерв (взгляд зонда: %s)", w or "нет")

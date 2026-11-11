@@ -39,6 +39,7 @@ from ..gateway_link.common import log
 from .merge_ops import MERGED_KEY, ReplicaMerged
 from .outbound import FORCE_OFFLINE_S, RECORD_WAIT_S, RELAY_WAIT_S, RELEASED_WAIT_S
 from .state import HOSTING, _LOCK
+from awgbot.proto import events as ev
 
 FORCE_TAKE_RETRY_S = 60          # возврат без резерва: повтор deleteWebhook
 FORCE_TAKE_TELL_S = 5 * 60       # столько отказов — админу
@@ -136,7 +137,9 @@ class ReserveReturnMixin:
                 self.reserve_dns_switch(own)
             except ServiceError as e:
                 actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                        text=rn.record_not_changed(self.reserve_dns_name(), str(e), own))]))
+                                                        text=rn.record_not_changed(self.reserve_dns_name(), str(e), own),
+                                                        kind=ev.evt_reserveSwitch_dns_record_change_failed,
+                                                        variant="provider_refused")]))
         self.rsv_update("rsv_out", await_merge=True, force_at=timeutil.now_iso(), take_home_at=time.monotonic(),
                         take_home_told=False)
         # решения — снова здесь (await_merge): бот на резерве отрезан, его правки вольются при встрече
@@ -165,7 +168,8 @@ class ReserveReturnMixin:
             self.rsv_update("rsv_out", take_home_told=True)
             log.warning("резерв: deleteWebhook не проходит %d мин — бот не отвечает", FORCE_TAKE_TELL_S // 60)
             actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                    text=rn.take_tg_stuck(self.reserve_peer_name()))]))
+                                                    text=rn.take_tg_stuck(self.reserve_peer_name()),
+                                                    kind=ev.evt_channel_take_stuck)]))
         return actions
 
     def _tick_await_merge(self, out: dict) -> list[tuple]:
@@ -243,7 +247,8 @@ class ReserveReturnMixin:
         self.reserve_new_k()
         self.reserve_pkg_mark()
         log.warning("резерв: «%s» на связи без моего гостя — реплики не будет", self.reserve_peer_name())
-        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_no_merge(self.reserve_peer_name()))]
+        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_no_merge(self.reserve_peer_name()),
+                              kind=ev.evt_reserveSwitch_forced_without_merge)]
         notes += self.reserve_keys_after_foreign_open(out, by_out=True, why="возврат после аварийного переезда")
         return [("live",), ("notify", notes)]
 
@@ -318,7 +323,8 @@ class ReserveReturnMixin:
                 own = self.reserve_own_ip()
                 self._out_step("relay", RELAY_WAIT_S, back_at=timeutil.now_iso(), record_timeout=True, back_resent=time.monotonic())
                 note = (Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                     text=rn.record_not_changed(self.reserve_dns_name(), "факт записи не наступил за 30 минут", own))
+                                     text=rn.record_not_changed(self.reserve_dns_name(), "факт записи не наступил за 30 минут", own),
+                                     kind=ev.evt_reserveSwitch_dns_record_change_failed, variant="fact_timeout")
                         if own else None if out.get("record_noip_told") else self._own_unknown_note())   # без адреса — уже сказано
                 return [("send", "back", {}), ("live",)] + ([("notify", [note])] if note else [])
             return self._tick_record(out, self.reserve_own_ip(), "back")
@@ -420,7 +426,9 @@ class ReserveReturnMixin:
             resume = [("send", "resume", {})] if compat.peer_can(self.reserve_peer_state(), "ret1") else []
             # повтор той же причины — молча (громко один раз), автоматический возврат дальше не идёт
             return resume + [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=not same, silent=same,
-                                                      text=rn.return_failed(self.reserve_peer_name(), reason, final=same))])]
+                                                      text=rn.return_failed(self.reserve_peer_name(), reason, final=same),
+                                                      kind=ev.evt_reserveSwitch_return_failed,
+                                                      variant="final" if same else "retry")])]
         self.rsv_update("rsv_out", merge_report=report, merged_fp=fp, merge_error="", merge_blocked="")
         self.reserve_monthly_settle()
         self._out_step("restart", restart_at=0)
@@ -476,7 +484,8 @@ class ReserveReturnMixin:
         self.db.set_state(MERGED_KEY, "")                   # отметка слитого эпизода — до следующего возврата
         self.db.set_state("move_notified", "")              # «переподключи VPN» — заново на следующий переезд
         tr = self._reserve_traffic_view().get("out") or ""
-        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.returned_home(name, dict(out.get("merge_report") or {}), tr))]
+        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.returned_home(name, dict(out.get("merge_report") or {}), tr),
+                              kind=ev.evt_reserveSwitch_returned)]
         notes += self.reserve_tail_notes()                    # Т-Ж4/Т-Ж5 — мой хвост после аварии, сразу за Т-РУ5б
         notes += self.reserve_tail_self()                     # хвост, который бот на резерве так и не принял
         self.reserve_tail_keys_clear()

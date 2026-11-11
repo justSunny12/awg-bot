@@ -41,6 +41,7 @@ from awgbot.util import backoff, livestep, timeutil
 from ..types import Notification, ServiceError
 from ..gateway_link.common import log
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 KEEP_RETRY_S = 60                 # повтор не доделанного после смены записи (± 40 %)
 KEEP_KINDS = ("record", "serve", "relaunch", "tg")
@@ -149,7 +150,8 @@ class ReserveInboundKeepMixin:
             return []
         self.rsv_update("rsv_in", keep_told=kind)
         return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                         text=rk.kept(self.reserve_peer_name(), kind, reason))])]
+                                         text=rk.kept(self.reserve_peer_name(), kind, reason),
+                                         kind=ev.evt_reserveSwitch_kept, variant=kind)])]
 
     # ── такт: перезапуск открытия (клонов нет) ──────────────────────────────
     def _tick_relaunch(self, inn: dict) -> list[tuple]:

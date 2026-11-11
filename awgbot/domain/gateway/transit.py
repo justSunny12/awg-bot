@@ -13,6 +13,7 @@ from awgbot.domain import gwownlists
 from awgbot.domain.gateway import base
 from awgbot.domain.gateway.base import GwCheck, GwStatus, log
 from awgbot.domain import gwchecks as gc
+from awgbot.proto import events as ev
 
 
 class TransitMixin:
@@ -374,5 +375,5 @@ class TransitMixin:
                                  "⚠️ Списки локальной сети не обновились дважды подряд: "
                                  + (html.escape(tail, quote=False) or "без подробностей")
                                  + "\nФиды — через аплинк; проверь "
-                                 "🩺 Здоровье", critical=False)]
+                                 "🩺 Здоровье", critical=False, kind=ev.evt_gateway_transit_lists_failed)]
         return []

@@ -23,9 +23,12 @@ def armer(db, armed_key: str, value: str):
 
 def streak_alert(db, keys: tuple[str, str, str], bad: bool | None, streak: int,
                  on_text: str, off_text: str, *, loud: bool = True, critical: bool = True,
-                 chat_id: int | None = None) -> list[Notification]:
+                 chat_id: int | None = None, kind_on: str = "", kind_off: str = "",
+                 variant: str = "") -> list[Notification]:
     """keys — (счётчик плохих, счётчик хороших, «взведён»). None не двигает
-    счётчики: «не смог посмотреть» — не норма и не отказ."""
+    счётчики: «не смог посмотреть» — не норма и не отказ. kind_on и kind_off —
+    события тревоги и отбоя из каталога, variant — общий у обоих (какой ресурс):
+    что измеряют, знает вызывающий."""
     if bad is None:
         return []
     hi_key, lo_key, armed_key = keys
@@ -37,12 +40,15 @@ def streak_alert(db, keys: tuple[str, str, str], bad: bool | None, streak: int,
     if bad:
         hi, lo = min(hi + 1, streak), 0
         if hi >= streak and not armed:
+            kind = kind_on
             notes.append(Notification(to, on_text, force_sound=loud, critical=critical,
-                                      on_sent=armer(db, armed_key, "1")))
+                                      on_sent=armer(db, armed_key, "1"), kind=kind, variant=variant))
     else:
         lo, hi = min(lo + 1, streak), 0
         if lo >= streak and armed:
-            notes.append(Notification(to, off_text, on_sent=armer(db, armed_key, "0")))
+            kind = kind_off
+            notes.append(Notification(to, off_text, on_sent=armer(db, armed_key, "0"),
+                                      kind=kind, variant=variant if kind else ""))
     db.set_state(hi_key, str(hi))
     db.set_state(lo_key, str(lo))
     return notes

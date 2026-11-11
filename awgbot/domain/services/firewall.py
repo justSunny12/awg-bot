@@ -11,6 +11,7 @@ from awgbot.common import config
 from awgbot.common import settings
 from awgbot.infra import awg
 from awgbot.domain.services.types import ServiceError
+from awgbot.proto import events as ev
 
 
 log = logging.getLogger("awgbot.services")
@@ -243,7 +244,8 @@ class FirewallMixin:
     def firewall_trial_tick(self) -> dict | None:
         """Такт: проверка входа кончилась без участия человека (срок вышел или её
         сняла другая постановка таблицы). В ответе: `text` — итог для чата, `msg` —
-        номер сообщения о её начале (его пора убрать); иначе None."""
+        номер сообщения о её начале (его пора убрать), `variant` — чем кончилась
+        (вариант события отката из каталога); иначе None."""
         from awgbot.domain import fwtrial
         from awgbot.domain.notices import firewall as notes
         from awgbot.infra import nftguard
@@ -260,7 +262,8 @@ class FirewallMixin:
         if got is None:
             return None
         outcome, rec = got
-        return {"text": notes.trial_outcome(outcome, rec), "msg": int(rec.get("msg") or 0)}
+        return {"text": notes.trial_outcome(outcome, rec), "msg": int(rec.get("msg") or 0),
+                "variant": {fwtrial.EXPIRED: "expired", fwtrial.CUT: "cut"}.get(outcome, "")}
 
     def firewall_disable(self) -> list[str]:
         """Снять фильтр. NAT пользователей таблица держит дальше: «выключить
@@ -273,7 +276,7 @@ class FirewallMixin:
             # её сообщение в чате уберёт ближайший такт, он же пришлёт итог
             from awgbot.domain.notices import firewall as notes
             self.__dict__.setdefault("_fw_trial_pending", []).append(
-                {"text": notes.off_outcome(ended[1]), "msg": int(ended[1].get("msg") or 0)})
+                {"text": notes.off_outcome(ended[1]), "msg": int(ended[1].get("msg") or 0), "variant": "cancelled"})
         done = nftguard.remove(transit_links=self.gateway_transit_links())
         with self._own_settings_change():
             settings.set_value("app.firewall.enabled", False)
@@ -344,11 +347,13 @@ class FirewallMixin:
             return [Notification(config.ADMIN_ID,
                                  f"🛡 Порт SSH на сервере изменился: <code>{d['conf']}</code> → <code>{d['listening']}</code> "
                                  f"(задал {who}). Фильтр переведён на новый порт. Если снаружи стоит "
-                                 "файервол провайдера — открой в нём новый порт", critical=False)]
+                                 "файервол провайдера — открой в нём новый порт", critical=False,
+                                 kind=ev.evt_firewall_ssh_port_followed)]
         return [Notification(config.ADMIN_ID,
                              f"⚠️ <code>sshd</code> слушает порт <code>{d['listening']}</code>, а фильтр держит "
                              f"<code>{d['conf']}</code> — вход снаружи и из туннеля закрыт. Нажми «🅿️ Изменить порт» → "
-                             f"<code>{d['listening']}</code> или верни <code>sshd</code> на <code>{d['conf']}</code>", critical=True)]
+                             f"<code>{d['listening']}</code> или верни <code>sshd</code> на <code>{d['conf']}</code>", critical=True,
+                             kind=ev.evt_firewall_ssh_port_locked)]
 
     _SSH_OPEN_KEY = "ssh_open_unresolved_seen"
 
@@ -382,7 +387,7 @@ class FirewallMixin:
                              f"⚠️ Фильтр снаружи: доменные имена из списка адресов не резолвятся ({names}), сохранённых "
                              "IP-адресов нет.\nSSH-доступ временно открыт для любых адресов (вход только по ключам). "
                              "Проверь DNS сервера или добавь адрес: ⚙️ Настройки → 🛡 SSH-доступ → «➕ Адрес»",
-                             critical=False)]
+                             critical=False, kind=ev.evt_firewall_ssh_open_to_all)]
 
     def retire_legacy_ssh_gate(self) -> None:
         """Разово снять прежние ворота (цепочка AWGBOT_SSH + PostUp-страж) —

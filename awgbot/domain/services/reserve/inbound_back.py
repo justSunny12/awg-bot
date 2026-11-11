@@ -35,6 +35,7 @@ from ..gateway_link.common import log
 from .inbound import REPLICA_WAIT_S, UP_STEPS
 from .outbound import RELEASED_WAIT_S
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 RESUME_AFTER_S = RELEASED_WAIT_S + 60   # released отдан, back нет, основа в away — слияние у неё сорвалось
 RESUME_RETRY_S = 60                     # юнит гостя не поднялся — повтор не чаще
@@ -195,7 +196,9 @@ class ReserveInboundBackMixin:
                                 **({} if had_tg else {"tg_retry_mono": now}))
         log.warning("резерв: возврат «%s» не состоялся (%s) — %s", name, why,
                     "бот основы снова у меня" if had_tg else "пользователи снова у меня, бот основы Telegram не держит")
-        return [("fw",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.return_resumed(name, bot=had_tg))])]
+        return [("fw",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.return_resumed(name, bot=had_tg),
+                                                  kind=ev.evt_reserveSwitch_return_resumed,
+                                                  variant="with_bot" if had_tg else "vpn_only")])]
 
     def reserve_back_in(self) -> list[tuple]:
         """`back` основы: пересылка хвоста, учёт, `relay{until}`, снятие, `wiped`, Т-РУ5. Бот основы
@@ -273,7 +276,8 @@ class ReserveInboundBackMixin:
                                 relay_at=timeutil.now_iso(), step="")
         actions.append(("send", "wiped", {}))
         tr = self._reserve_traffic_view().get("in") or ""
-        actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_ended(name, tr))]))
+        actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_ended(name, tr),
+                                                 kind=ev.evt_reserveSwitch_hosting_ended)]))
         log.info("резерв: пользователи и бот «%s» вернулись к нему; пересылка хвоста до %s", name, until)
         return actions
 

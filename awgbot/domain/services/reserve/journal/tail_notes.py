@@ -14,6 +14,7 @@ from __future__ import annotations
 from awgbot.common import config
 
 from ...types import Notification
+from awgbot.proto import events as ev
 
 
 class ReserveTailNotesMixin:
@@ -24,7 +25,8 @@ class ReserveTailNotesMixin:
         if not disputed and not total:
             if not moved:
                 return []
-            return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_moved(variant, name, moved), silent=True)]
+            return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_moved(variant, name, moved), silent=True,
+                                 kind=ev.evt_reserveJournal_tail_moved, variant=variant)]
         total = max(total, len(disputed))
         rows = [self._tail_line(d, variant) for d in disputed]
         lines = rows[:rt.TAIL_LINES_MAX]
@@ -42,7 +44,7 @@ class ReserveTailNotesMixin:
             if param:
                 more = more_line(total - len(lines), bot, param)
         return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_disputed(variant, name, lines, total, more),
-                             silent=True)]
+                             silent=True, kind=ev.evt_reserveJournal_tail_disputed, variant=variant)]
 
     def _tail_line(self, d: dict, variant: str) -> str:
         from awgbot.domain.notices import reserve_tail as rt

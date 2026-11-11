@@ -17,6 +17,7 @@ from ..types import Notification
 from ..gateway_link.common import log
 from .inbound_keep import KEEP_RESET
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 NEED_RETRY_S = 30                 # точка не пришла — qneed следующему «не вижу»
 CODE_TRIES = 3                    # попыток кода в час
@@ -87,7 +88,8 @@ class ReserveOpeningMixin:
         if why:
             log.warning("резерв: процесс открытия (%s) не запущен: %s", kind, why)
             return [("notify", [Notification(tg_id=int(config.ADMIN_ID),
-                                             text=_fail_text(self.reserve_peer_name(), f"{why} — аварийный переезд невозможен"))])] \
+                                             text=_fail_text(self.reserve_peer_name(), f"{why} — аварийный переезд невозможен"),
+                                             kind=ev.evt_reserveSwitch_hosting_failed, variant="blocked")])] \
                 + self._gw_refusal_word(why)
         pkg_in = self.rsv_get("rsv_pkg_in")
         self.reserve_zone_shell_ensure()
@@ -115,7 +117,8 @@ class ReserveOpeningMixin:
             # срыв открытия: отметка автоматического переезда прочь, пауза — короткий демпфер (fail_at)
             self.reserve_set_in("idle", step="", reason=str(e), ended_auto=False, fail_at=timeutil.now_iso())
             self._relay_restore()                             # пересылка хвоста, уступившая открытию, — обратно
-            return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=_fail_text(self.reserve_peer_name(), str(e)))])] \
+            return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=_fail_text(self.reserve_peer_name(), str(e)),
+                                             kind=ev.evt_reserveSwitch_hosting_failed, variant="launch_failed")])] \
                 + self._gw_refusal_word(str(e))
         # вход — только в памяти бота, не в базе: запись сменит процесс, а клон потом пропадёт —
         # перезапуск тем же входом (inbound_keep); ключ основы мне и так известен (st.exposed)

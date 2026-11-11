@@ -13,6 +13,23 @@ from awgbot.domain.services import Notification
 from awgbot.domain.gwchecks import CHECK_GROUPS_SOFT
 from awgbot.domain import gwchecks as gc
 from awgbot.domain.gateway.base import GwCheck, GwStatus, log
+from awgbot.proto import events as ev
+
+# ключ стрика → (событие тревоги, событие отбоя, вариант). Ключ и есть то, что
+# измеряют, — имена берутся по нему, подпись _streak_alert при этом не растёт.
+# Пустое имя отбоя — у тревоги нет отдельного события «снова в порядке».
+_STREAK_EVENTS: dict[str, tuple[str, str, str]] = {
+    "link": (ev.evt_gateway_link_down, ev.evt_gateway_link_up, ""),
+    "egress": (ev.evt_gateway_uplink_down, ev.evt_gateway_uplink_up, ""),
+    "plumbing": (ev.evt_gateway_plumbing_broken, "", ""),
+    "lan": (ev.evt_gateway_transit_broken, "", ""),
+    "kernels": (ev.evt_health_kernel_module_missing, "", ""),
+    "power": (ev.evt_health_power_low, "", ""),
+    "temp": (ev.evt_health_overheat, "", ""),
+    "cpu": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "cpu"),
+    "ram": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "ram"),
+    "disk": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "disk"),
+}
 
 
 class MonitorMixin:
@@ -26,8 +43,10 @@ class MonitorMixin:
         алерт после N плохих замеров подряд, отбой после N хороших, «взведён»
         — по факту доставки."""
         from awgbot.domain import alerts
+        kind_on, kind_off, variant = _STREAK_EVENTS.get(key, ("", "", ""))
         return alerts.streak_alert(self.db, (f"gwst_hi_{key}", f"gwst_lo_{key}", f"gwst_armed_{key}"),
-                                   bad, streak, on_text, off_text, loud=loud, critical=critical)
+                                   bad, streak, on_text, off_text, loud=loud, critical=critical,
+                                   kind_on=kind_on, kind_off=kind_off, variant=variant)
 
 
     # ── тик монитора ─────────────────────────────────────────────────────────
@@ -80,7 +99,7 @@ class MonitorMixin:
                 + ", ".join(fixed) + ". Обычно так делает перезапуск "
                 "<code>systemd-networkd</code> — установщик шлюза запрещает ему трогать "
                 "чужие правила; повторится — «🚑 Восстановить»",
-                critical=False))
+                critical=False, kind=ev.evt_gateway_tg_route_healed))
 
         return [n for n in notes if n.text]
 

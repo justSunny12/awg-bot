@@ -42,6 +42,7 @@ from awgbot.util import backoff, livestep
 from ..types import Notification
 from ..gateway_link.common import log
 from .inbound_keep import KEEP_RETRY_S
+from awgbot.proto import events as ev
 
 REC_GRACE_S = 60                  # итога процесса нет дольше предела и этого — ожидание ведёт бот
 REC_STEPS = ("record_try", "record_wait")
@@ -90,12 +91,14 @@ class ReserveInboundRecWaitMixin:
             self.rsv_update("rsv_in", rec_told="wait")
             text = rk.record_unknown(self.reserve_peer_name(), name, ip, max(1, int(inn.get("rec_limit") or 0) // 60),
                                      str(inn.get("rec_why") or ""))
+            kind = ev.evt_reserveSwitch_dns_record_unconfirmed
         elif told == "wait" and inn.get("rec_moved"):
             self.rsv_update("rsv_in", rec_told="ok")
             text = rk.record_confirmed(self.reserve_peer_name(), name, ip)
+            kind = ev.evt_reserveSwitch_dns_record_confirmed
         else:
             return []
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text)])]
+        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, kind=kind)])]
 
     # ── процесса нет: ожидание факта веду я ─────────────────────────────────
     def _take_rec_wait(self, reason: str) -> list[tuple]:

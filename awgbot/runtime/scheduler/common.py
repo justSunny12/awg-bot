@@ -17,6 +17,7 @@ from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 from awgbot.runtime.scheduler.skiplog import SkipLog
+from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.scheduler")
 
@@ -61,7 +62,9 @@ async def firewall_trial_done(bot, done: dict) -> None:
     проверки убирается: под ним не остаётся кнопки отката. Удалить не вышло —
     с него хотя бы снимаются кнопки."""
     from awgbot.domain.services import Notification
-    await pkg.send_notifications(bot, [Notification(config.ADMIN_ID, str(done["text"]), force_sound=True)])
+    await pkg.send_notifications(bot, [Notification(config.ADMIN_ID, str(done["text"]), force_sound=True,
+                                                    kind=ev.evt_firewall_rolled_back,
+                                                    variant=str(done.get("variant") or ""))])
     msg = int(done.get("msg") or 0)
     if not msg:
         return
@@ -93,7 +96,7 @@ async def notify_update_available(bot, services, nxt) -> None:
                  if hasattr(services, "fleet_release") else None)
     await send_notifications(bot, [Notification(
         config.ADMIN_ID, texts.update_available(nxt.tag, nxt.body, installed=installed),
-        reply_markup=kb.update_notify(nxt.tag))])
+        reply_markup=kb.update_notify(nxt.tag), kind=ev.evt_softwareUpdate_available)])
 
 
 # Задания решений над данными пользователей: у основы в следовании (её пользователи и

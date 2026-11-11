@@ -8,6 +8,7 @@ from awgbot.infra import routing
 from awgbot.util import timeutil
 from awgbot.domain.services.types import Notification
 from .common import log
+from awgbot.proto import events as ev
 
 
 class RoutingLivenessMixin:
@@ -318,7 +319,8 @@ class RoutingLivenessMixin:
             peer_slot = hasattr(self, "rt_is_peer_slot") and (self.rt_is_peer_slot(switched_to) or prev_akey == self._RT_PEER_SLOT)
             if not peer_slot:
                 notes.append(Notification(config.ADMIN_ID,
-                                          self._txt_rt_switched(prev, switched_to, results.get(prev.id) if prev else verdict)))
+                                          self._txt_rt_switched(prev, switched_to, results.get(prev.id) if prev else verdict),
+                                          kind=ev.evt_regionalRouting_gateway_switched))
         elif ok:
             if announced:
                 self.db.set_state(a_ann_k, "0")
@@ -327,18 +329,22 @@ class RoutingLivenessMixin:
                 peer_gone = hasattr(self, "_RT_PEER_SLOT") and raw_active == str(self._RT_PEER_SLOT) \
                     and (active is None or active.id != self._RT_PEER_SLOT)
                 if not peer_gone:
-                    notes.append(Notification(config.ADMIN_ID, self._txt_rt_gw_up(active)))
+                    notes.append(Notification(config.ADMIN_ID, self._txt_rt_gw_up(active),
+                                              kind=ev.evt_regionalRouting_restored, variant="gateway_up"))
         elif not announced and self._rt_unavailable(akey):
             self.db.set_state(a_ann_k, "1")
             if refused:
-                text = self._txt_rt_switch_refused(active)
+                text, why = self._txt_rt_switch_refused(active), "switch_refused"
             else:
                 # Разные причины — разный ремонт: «шлюз молчит» чинят на линке,
                 # «за шлюзом нет интернета» — на самом шлюзе.
                 dead = [g for g in others if self._rt_unavailable(g.id)]
-                text = (self._txt_rt_gw_no_path(active, dead) if verdict == routing.PROBE_NO_PATH
+                no_path = verdict == routing.PROBE_NO_PATH
+                text = (self._txt_rt_gw_no_path(active, dead) if no_path
                         else self._txt_rt_gw_down(active, dead))
-            notes.append(Notification(config.ADMIN_ID, text, critical=True))
+                why = "no_path" if no_path else "gateway_down"
+            notes.append(Notification(config.ADMIN_ID, text, critical=True,
+                                      kind=ev.evt_regionalRouting_unavailable, variant=why))
         # резерв: молчит всё окно — письмо без звука; ожил — «остаётся в резерве»
         for g in others:
             if hasattr(self, "rt_is_peer_slot") and self.rt_is_peer_slot(g):
@@ -349,9 +355,11 @@ class RoutingLivenessMixin:
                 if akey == self._RT_PEER_SLOT:
                     continue                                  # на шлюзах второго сервера: свой ожил — ждём интервал молча (Т-РТ7 скажет)
                 self.db.set_state(ann_k, "0")
-                notes.append(Notification(config.ADMIN_ID, self._txt_rt_standby_up(g, active)))
+                notes.append(Notification(config.ADMIN_ID, self._txt_rt_standby_up(g, active),
+                                          kind=ev.evt_regionalRouting_standby_up))
             elif not g_ann and self._rt_dead(g.id):
                 self.db.set_state(ann_k, "1")
                 notes.append(Notification(config.ADMIN_ID,
-                                          self._txt_rt_standby_down(g, active, self._rt_window_size())))
+                                          self._txt_rt_standby_down(g, active, self._rt_window_size()),
+                                          kind=ev.evt_regionalRouting_standby_down))
         return notes

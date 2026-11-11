@@ -14,6 +14,7 @@ from awgbot.domain.services.types import Notification
 from awgbot.util import gwlink, timeutil, wgconf
 
 from .common import log
+from awgbot.proto import events as ev
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -309,7 +310,8 @@ class CfgMixin:
             gw = self.db.gateway(slot_id)
             if gw is not None:
                 notes.append(Notification(config.ADMIN_ID,
-                                          f"🔐 {self._gw_link(gw)}: новый конфиг аплинка отклонили в чате бота шлюза"))
+                                          f"🔐 {self._gw_link(gw)}: новый конфиг аплинка отклонили в чате бота шлюза",
+                                          kind=ev.evt_gateway_uplink_declined))
         failed_token = (ack.get("failed") or {}).get("token")
         tok_key = self._gwlink_key("gwcfg_token_failed_told", slot_id)
         if failed_token and not ack.get("retry") and (self.db.get_state(tok_key) or "") != ack["hash"]:
@@ -317,7 +319,8 @@ class CfgMixin:
             gw = self.db.gateway(slot_id)
             if gw is not None:
                 notes.append(Notification(config.ADMIN_ID, f"⚠️ {self._gw_link(gw)}: новый токен бота не применён: "
-                                                            f"{html.escape(str(failed_token), quote=False)}"))
+                                                            f"{html.escape(str(failed_token), quote=False)}",
+                                          kind=ev.evt_gateway_token_apply_failed))
         return ack, notes
 
     def gwcfg_due(self, gw) -> dict | None:

@@ -33,10 +33,12 @@ async def reset_notify(state: FSMContext) -> None:
     await state.update_data(notify=True)
 
 
-def client_notes(client, notify: bool, text: str = "", notes=()) -> list:
+def client_notes(client, notify: bool, text: str = "", notes=(), *, kind: str = "",
+                 variant: str = "") -> list:
     """Уведомления пользователю о правке: при выключенном тумблере — ничего ему (чужие
     в списке остаются: держатели его устройств); при включённом — notes и,
-    если среди них нет адресованного пользователю, text с кнопкой «💳 Подписка»."""
+    если среди них нет адресованного пользователю, text с кнопкой «💳 Подписка».
+    kind и variant — событие правки из каталога: его знает экран, а не этот помощник."""
     tg = int(getattr(client, "tg_id", 0) or 0)
     from awgbot.common import config
     if not tg or tg == config.ADMIN_ID:
@@ -45,7 +47,7 @@ def client_notes(client, notify: bool, text: str = "", notes=()) -> list:
         return [n for n in notes if n.tg_id != tg]
     out = list(notes)
     if text and not any(n.tg_id == tg for n in out):
-        out.append(Notification(tg, text, action=("sub", 0)))
+        out.append(Notification(tg, text, action=("sub", 0), kind=kind, variant=variant))
     return out
 
 

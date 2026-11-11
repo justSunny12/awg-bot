@@ -16,6 +16,7 @@ from ..types import Notification, ServiceError
 from ..gateway_link.common import log
 from .outbound import PKG_WAIT_S, UP_WAIT_S
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 
 class ReserveMoveMixin:
@@ -92,7 +93,7 @@ class ReserveMoveMixin:
             # сносит прежний пакет, досылка — по отметке)
             self.reserve_new_k()
             self.reserve_pkg_mark()
-        record_back, own_unknown = "", False
+        record_back, own_unknown, refused = "", False, False
         if out.get("record_set_at") and self.reserve_dns_automatic():
             own = self.reserve_own_ip()
             try:
@@ -101,16 +102,19 @@ class ReserveMoveMixin:
                 else:
                     own_unknown = True                        # запись на резерве, а свой адрес не определился
             except ServiceError as e:
-                record_back = str(e)
+                record_back, refused = str(e), True
         elif out.get("record_set_at"):
             record_back = "переезд не состоялся, запись меняется вручную"   # Т-РУ11: вернуть её — дело человека
         log.warning("резерв: переезд на «%s» не состоялся: %s", name, reason)
-        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.move_failed(name, reason, released=released))]
+        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.move_failed(name, reason, released=released),
+                              kind=ev.evt_reserveSwitch_move_failed, variant="released" if released else "")]
         if own_unknown or (record_back and not self.reserve_own_ip()):
             notes.append(self._own_unknown_note())
         elif record_back:
             notes.append(Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                      text=rn.record_not_changed(self.reserve_dns_name(), record_back, self.reserve_own_ip())))
+                                      text=rn.record_not_changed(self.reserve_dns_name(), record_back, self.reserve_own_ip()),
+                                      kind=ev.evt_reserveSwitch_dns_record_change_failed,
+                                      variant="provider_refused" if refused else ""))
         actions: list[tuple] = [("live",), ("notify", notes)]
         if released:
             # передача могла остановить поллинг (`release`, rsv_poll = away): право отвечать снова
@@ -193,9 +197,11 @@ class ReserveMoveMixin:
                                  last_switch=timeutil.now_iso(), healthy_since="")
             self.reserve_set_poll("away")
         log.info("резерв: пользователи и бот — на «%s»", self.reserve_peer_name())
+        how = str(out.get("kind") or "button")
         return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.moved_to_reserve(
-            self.reserve_peer_name(), str(out.get("kind") or "button"), timeutil.now_iso(),
-            dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")))])]
+            self.reserve_peer_name(), how, timeutil.now_iso(),
+            dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")),
+            kind=ev.evt_reserveSwitch_moved, variant=how if how in ("button", "rf", "code") else "dead")])]
 
     # ── живое сообщение хода ────────────────────────────────────────────────
     def reserve_move_live(self) -> dict:

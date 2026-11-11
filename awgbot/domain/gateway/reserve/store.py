@@ -37,6 +37,7 @@ import threading
 from pathlib import Path
 
 from awgbot.infra.gwguard import rsv as rsvlink
+from awgbot.proto import events as ev
 from awgbot.util import jsonfile, livestep, timeutil
 
 from ..base import log
@@ -278,7 +279,8 @@ class ReserveStoreMixin:
             from awgbot.domain.notices import reserve as rn
             _w, since = self.quorum_own_view() if hasattr(self, "quorum_own_view") else ("", "")
             out.append(("notify", [self.reserve_note(cur, rn.gateway_move_failed(
-                str(cur.get("name") or ""), since or str(cur.get("share_given_at") or ""), reason), sound=True)]))
+                str(cur.get("name") or ""), since or str(cur.get("share_given_at") or ""), reason), sound=True,
+                kind=ev.evt_gateway_reserve_move_failed)]))
         cur["share_given_at"], cur["share_move"] = "", None
         return out
 

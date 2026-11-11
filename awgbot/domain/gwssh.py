@@ -35,6 +35,7 @@ from awgbot.common import config
 from awgbot.infra import gwguard
 from awgbot.domain.services import Notification, ServiceError
 from awgbot.domain import gwchecks as gc
+from awgbot.proto import events as ev
 
 log = logging.getLogger("awgbot.gateway")
 
@@ -422,7 +423,8 @@ class GwSshMixin:
                             notes.append(Notification(
                                 config.ADMIN_ID,
                                 f"🛡 Порт SSH на шлюзе изменился: <code>{cur}</code> → <code>{port}</code>{who}. {tail}",
-                                critical=False))
+                                critical=False, kind=ev.evt_firewall_ssh_port_followed,
+                                variant="" if ok else "reassert_failed"))
                         self.db.set_state(self._SSH_PORT_SEEN_KEY, str(port))
                 else:
                     held = (info or {}).get("ssh_ports", {}).get("tunnel_in") if info else None

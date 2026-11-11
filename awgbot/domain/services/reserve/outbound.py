@@ -65,6 +65,7 @@ from awgbot.util.rsvpkg import bot as pkgbot, seal
 from ..types import Notification, ServiceError
 from ..gateway_link.common import log
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 PKG_WAIT_S = 120          # свежий пакет до `go_req`
 EPH_WAIT_S = 60           # разовый ключ процесса открытия (`open_eph`) после `go_req`
@@ -262,9 +263,11 @@ class ReserveOutboundMixin:
                                      taken_at=timeutil.now_iso(), last_switch=timeutil.now_iso(), healthy_since=""):
                     return []
                 log.info("резерв: `taken` не пришёл, но вебхук у «%s» стоит — away", self.reserve_peer_name())
+                how = str(out.get("kind") or "button")
                 return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.moved_to_reserve(
-                    self.reserve_peer_name(), str(out.get("kind") or "button"), timeutil.now_iso(),
-                    dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")))])]
+                    self.reserve_peer_name(), how, timeutil.now_iso(),
+                    dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")),
+                    kind=ev.evt_reserveSwitch_moved, variant=how if how in ("button", "rf", "code") else "dead")])]
             if fresh and poll.get("state") == "mine":           # Telegram: вебхука нет — переезд не состоялся
                 return self._move_fail("резерв не взял право отвечать — вебхук не поставлен", released=True, steps=("released",))
             if not self._expired(out):
@@ -292,13 +295,18 @@ class ReserveOutboundMixin:
                         return self._move_fail(f"запись не изменена — {e}", released=True)
                     self.rsv_update("rsv_out", record_error=str(e))
                     actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                            text=rn.record_not_changed(self.reserve_dns_name(), str(e), target))]))
+                                                            text=rn.record_not_changed(self.reserve_dns_name(), str(e), target),
+                                                            kind=ev.evt_reserveSwitch_dns_record_change_failed,
+                                                            variant="provider_refused")]))
             elif not (out.get("state") == "leaving" and out.get("msg")):
                 # запись меняет человек, а живого сообщения хода с просьбой нет (возврат; переезд по
                 # просьбе резерва) — просьба отдельным уведомлением, со звуком
+                back = out.get("state") == "returning"
                 actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
                                                         text=rn.record_manual_needed(self.reserve_dns_name(), target,
-                                                                                     back=out.get("state") == "returning"))]))
+                                                                                     back=back),
+                                                        kind=ev.evt_reserveSwitch_dns_record_manual_needed,
+                                                        variant="back" if back else "move")]))
             self.rsv_update("rsv_out", record_set_at=timeutil.now_iso())
             actions.append(("live",))
         if not livestep.mono_due(out.get("record_probe"), time.monotonic(), 20):
@@ -335,7 +343,8 @@ class ReserveOutboundMixin:
         from awgbot.domain.notices import reserve as rn
         from ..selfhost import own_host
         return Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                            text=rn.record_own_unknown(self.reserve_dns_name(), own_host()))
+                            text=rn.record_own_unknown(self.reserve_dns_name(), own_host()),
+                            kind=ev.evt_reserveSwitch_dns_record_change_failed, variant="own_address_unknown")
 
     # ── события канала (переезд; прочие — outbound_move) ────────────────────
     def reserve_up_in(self, oid: str = "") -> list[tuple]:

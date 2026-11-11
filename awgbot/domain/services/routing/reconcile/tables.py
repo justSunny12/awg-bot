@@ -10,6 +10,7 @@ from awgbot.domain import routing as domain_routing
 from awgbot.domain.services.types import Notification
 from awgbot.domain.services.base import _e
 from ..common import log, _TXT_RT_INFRA_BAD
+from awgbot.proto import events as ev
 
 
 class RoutingTablesMixin:
@@ -229,8 +230,9 @@ class RoutingTablesMixin:
                 return []
             self.db.set_state(self._RT_INFRA_ANNOUNCED, "0")
             return [Notification(config.ADMIN_ID,
-                                 "🟢 РФ-доступ снова работает")]
+                                 "🟢 РФ-доступ снова работает", kind=ev.evt_regionalRouting_apply_restored)]
         if announced:
             return []
         self.db.set_state(self._RT_INFRA_ANNOUNCED, "1")
-        return [Notification(config.ADMIN_ID, _TXT_RT_INFRA_BAD.format(err=_e(err)), critical=True)]
+        return [Notification(config.ADMIN_ID, _TXT_RT_INFRA_BAD.format(err=_e(err)), critical=True,
+                             kind=ev.evt_regionalRouting_apply_failed)]

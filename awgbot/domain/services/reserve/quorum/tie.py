@@ -16,6 +16,7 @@ from awgbot.common import config
 from awgbot.util import timeutil
 
 from ...gateway_link.common import log
+from awgbot.proto import events as ev
 
 
 class ReserveQuorumTieMixin:
@@ -34,10 +35,12 @@ class ReserveQuorumTieMixin:
         opened = bool(self.rsv_get("rsv_peer_admin").get("opened"))
         pid = self.reserve_peer_admin_id() if hasattr(self, "reserve_peer_admin_id") else 0
         notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, keyboard="quorum_tie_cand",
-                              text=rn.quorum_tie_candidate(name, since, see, no, info, said, bool(pid and opened)))]
+                              text=rn.quorum_tie_candidate(name, since, see, no, info, said, bool(pid and opened)),
+                              kind=ev.evt_reserveQuorum_tie, variant="candidate")]
         if pid and opened:
             notes.append(Notification(tg_id=pid, force_sound=True, keyboard="peer_code",
-                                      text=rn.quorum_tie_peer(name, since, see, no, info, said)))
+                                      text=rn.quorum_tie_peer(name, since, see, no, info, said),
+                                      kind=ev.evt_reserveQuorum_tie, variant="candidate"))
         actions: list[tuple] = [("notify", notes)]
         if c.own == "uns" and not self.reserve_code_window()["open"]:
             actions += self.reserve_code_window_quiet(True)   # окно кода — пока свой взгляд «не вижу» и ничья длится
@@ -55,9 +58,11 @@ class ReserveQuorumTieMixin:
         y, v = len(c.see_nodes()), c.v
         self.rsv_update("rsv_qlog", tie_cand={**tie, "told": False, "over": timeutil.now_iso()})
         pid = self.reserve_peer_admin_id() if hasattr(self, "reserve_peer_admin_id") else 0
-        notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome))]
+        notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
+                              kind=ev.evt_reserveQuorum_tie_over, variant=outcome)]
         if pid and bool(self.rsv_get("rsv_peer_admin").get("opened")):
-            notes.append(Notification(tg_id=pid, force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome)))
+            notes.append(Notification(tg_id=pid, force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
+                                      kind=ev.evt_reserveQuorum_tie_over, variant=outcome))
         actions: list[tuple] = [("notify", notes)]
         if self.reserve_code_window()["open"] and not self.__dict__.get("_quo_exec"):
             actions += self.reserve_code_window_quiet(False)
@@ -113,7 +118,8 @@ class ReserveQuorumTieMixin:
                 log.warning("кворум: ничья о «%s» — видят %s, не видят %s", name, see_n, no_n)
                 return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, keyboard="quorum_tie",
                                                  keyboard_arg=self.reserve_peer_name(),
-                                                 text=rn.quorum_tie_leader(name, self.reserve_peer_name(), since, see_n, no_n, info))])]
+                                                 text=rn.quorum_tie_leader(name, self.reserve_peer_name(), since, see_n, no_n, info),
+                                                 kind=ev.evt_reserveQuorum_tie, variant="leader")])]
             return []
         if st["told"]:
             if st["gone"] is None:
@@ -125,7 +131,8 @@ class ReserveQuorumTieMixin:
                     self.rsv_update("rsv_qlog", tie_lead={**tie, "told": False, "over": timeutil.now_iso()})
                 outcome = "fenced" if ld.fenced else "stayed"
                 return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                 text=rn.quorum_tie_over(name, len(yes), ld.v, outcome, mine=True))])]
+                                                 text=rn.quorum_tie_over(name, len(yes), ld.v, outcome, mine=True),
+                                                 kind=ev.evt_reserveQuorum_tie_over, variant=outcome)])]
         else:
             st["since"] = None
         return []

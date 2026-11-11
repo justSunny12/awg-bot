@@ -41,6 +41,7 @@ from awgbot.util.quorum import members as qm
 
 from ...gateway_link.common import log
 from ..state import _LOCK
+from awgbot.proto import events as ev
 
 RESEND_S = 60
 _HEX32 = 32
@@ -219,10 +220,12 @@ class ReserveQuorumKeysMixin:
         from awgbot.domain.notices import reserve as rn
         from ...types import Notification
         names = [self._quorum_node_name(n, m.l) for n in m.gateways] if hasattr(self, "_quorum_node_name") else list(m.gateways)
-        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.quorum_enabled(self.reserve_peer_name(), names, str(config.SERVER_NAME or "")), silent=True)]
+        notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.quorum_enabled(self.reserve_peer_name(), names, str(config.SERVER_NAME or "")), silent=True,
+                              kind=ev.evt_reserveQuorum_enabled)]
         pid = self.reserve_peer_admin_id() if hasattr(self, "reserve_peer_admin_id") else 0
         if pid and bool(self.rsv_get("rsv_peer_admin").get("opened")):
-            notes.append(Notification(tg_id=pid, text=rn.quorum_enabled_peer(str(config.SERVER_NAME or "")), silent=True))
+            notes.append(Notification(tg_id=pid, text=rn.quorum_enabled_peer(str(config.SERVER_NAME or "")), silent=True,
+                                      kind=ev.evt_reserveQuorum_enabled))
         return [("notify", notes)]
 
     # ── точки и ящики ───────────────────────────────────────────────────────

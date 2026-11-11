@@ -23,6 +23,7 @@ from ..types import Notification
 from ..gateway_link.common import log
 from . import codewait
 from .opening import CODE_TRIES, CODE_WINDOW_S
+from awgbot.proto import events as ev
 
 
 class ReserveCodeWindowMixin:
@@ -54,13 +55,16 @@ class ReserveCodeWindowMixin:
                 self.rsv_update("rsv_view", code=cw)
                 if cw.get("told") and pid:
                     return [("notify", [Notification(tg_id=pid, silent=True, keyboard="peer_code",
-                                                     text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why))])]
+                                                     text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
+                                                     kind=ev.evt_reserveQuorum_code_needed, variant="at_primary")])]
                 return []
             opened = bool(self.rsv_get("rsv_peer_admin").get("opened"))
-            notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.quorum_code_needed_reserve(primary, since, n, v, t, opened, off_mine))]
+            notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.quorum_code_needed_reserve(primary, since, n, v, t, opened, off_mine),
+                                  kind=ev.evt_reserveQuorum_code_needed, variant="at_reserve")]
             if pid and opened:
                 notes.append(Notification(tg_id=pid, force_sound=True, keyboard="peer_code",
-                                          text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why)))
+                                          text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
+                                          kind=ev.evt_reserveQuorum_code_needed, variant="at_primary"))
             self.rsv_update("rsv_view", code={"open": True, "since": since, "told": bool(pid and opened), "tries": self._code_tries(cw),
                                               "episode": since, "by": by})
             log.warning("кворум: «%s» не вижу, голосов для переезда не хватает (не видят %d из %d, нужно %d) — приём кода открыт",
@@ -74,7 +78,9 @@ class ReserveCodeWindowMixin:
         log.info("кворум: приём аварийного кода закрыт (%s)", by)
         pid = self.reserve_peer_admin_id()
         if cw.get("told") and pid and not quiet:
-            return [("notify", [Notification(tg_id=pid, text=rn.code_window_closed(primary, by, str(config.SERVER_NAME or "")))])]
+            return [("notify", [Notification(tg_id=pid, text=rn.code_window_closed(primary, by, str(config.SERVER_NAME or "")),
+                                             kind=ev.evt_reserveQuorum_code_window_closed,
+                                             variant=by if by in ("taken", "link", "seen") else "quorum")])]
         return []
 
     def reserve_code_link_watch(self) -> list[tuple]:
@@ -234,10 +240,12 @@ class ReserveCodeWindowMixin:
             cw.update(open=True, pending=False)
             self.rsv_update("rsv_view", code=cw)
             text = self._rn().code_wrong(int(res.get("left") or 0))
+            kind = ev.evt_reserveQuorum_code_wrong
         else:
             self.rsv_update("rsv_view", code=cw)
             text = self._rn().code_open_failed(self.reserve_peer_name(), reason)
-        return [("notify", [Notification(tg_id=pid, text=text)])] if pid else []
+            kind = ev.evt_reserveQuorum_code_open_failed
+        return [("notify", [Notification(tg_id=pid, text=text, kind=kind)])] if pid else []
 
     def _rn(self):
         from awgbot.domain.notices import reserve as rn

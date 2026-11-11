@@ -20,6 +20,7 @@ from awgbot.common import config
 from awgbot.util import timeutil
 
 from ...gateway_link.common import log
+from awgbot.proto import events as ev
 
 
 class ReserveQuorumFenceMixin:
@@ -65,7 +66,8 @@ class ReserveQuorumFenceMixin:
                 fenced["told"] = True
                 self.rsv_update("rsv_qlog", fenced=fenced)
                 return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                                 text=rn.quorum_fenced(name, y, v, fenced["since"]))])]
+                                                 text=rn.quorum_fenced(name, y, v, fenced["since"]),
+                                                 kind=ev.evt_reserveQuorum_fenced)])]
             return []
         if act == "unfence":
             if self.__dict__.get("_guest_hook_foreign"):
@@ -99,7 +101,8 @@ class ReserveQuorumFenceMixin:
             if fenced:
                 self.rsv_update("rsv_qlog", fenced={**fenced, "on": False, "until": timeutil.now_iso()})
             if meta is not None and told:
-                return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.quorum_unfenced(name, y, v))])]
+                return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.quorum_unfenced(name, y, v),
+                                                 kind=ev.evt_reserveQuorum_unfenced)])]
             return []
         return []
 

@@ -20,6 +20,7 @@ from awgbot.util import backoff, timeutil
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
 from .common import MANDATORY, log
+from awgbot.proto import events as ev
 
 BACKUP_JITTER = 1800           # до получаса позже к месячной копии (джиттер APScheduler — только вперёд)
 EVENT_MINUTES = 5              # такт копии по событию; джиттер 40 %
@@ -71,7 +72,8 @@ async def _refused_notice(bot, reason: str) -> None:
     from awgbot.domain.services import Notification
     from awgbot.domain.notices import backup as nb
     try:
-        await send_notifications(bot, [Notification(config.ADMIN_ID, nb.backup_refused_notice(reason))])
+        await send_notifications(bot, [Notification(config.ADMIN_ID, nb.backup_refused_notice(reason),
+                                                    kind=ev.evt_backup_refused)])
     except Exception as e:                   # noqa: BLE001
         log.warning("уведомление об отвергнутом бэкапе не ушло: %s", e)
 
@@ -150,7 +152,7 @@ async def _backup_key_missing_notice(services, bot, db, ym: str, log_tag: str) -
         return
     from awgbot.domain.notices import backup as nb
     text = nb.missed_backup_notice(bool(await asyncio.to_thread(db.gateways)))
-    await send_notifications(bot, [Notification(config.ADMIN_ID, text)])
+    await send_notifications(bot, [Notification(config.ADMIN_ID, text, kind=ev.evt_backup_missed)])
     await asyncio.to_thread(db.set_state, BACKUP_NO_KEY_NOTICED_KEY, ym)
 
 

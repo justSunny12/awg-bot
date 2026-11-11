@@ -13,6 +13,7 @@ from awgbot.common import settings
 from awgbot.util import timeutil
 from awgbot.infra import awg
 from awgbot.domain.services.types import Notification
+from awgbot.proto import events as ev
 
 
 log = logging.getLogger("awgbot.services")
@@ -335,7 +336,7 @@ class StatusMixin:
                 f"🚨 VPN-сервис не поднимается уже более {mins} мин. "
                 "Требуется вмешательство",
                 force_sound=settings.get_bool("app.monitoring.service_failure_alert_loud", True),
-                critical=True)]
+                critical=True, kind=ev.evt_interface_service_stayed_down)]
         return []
 
     def device_quota(self, client_id: int) -> tuple[int, int]:
@@ -400,7 +401,8 @@ class StatusMixin:
                 on_text=(f"⚠️ {icon} Высокая загрузка: {label} {value:.0f}% "
                          f"(порог {threshold}%, держится ≥{streak_n} замеров)"),
                 off_text=f"✅ {icon} {label} вернулся в норму: {value:.0f}% (ниже порога {threshold}%)",
-                critical=True)
+                critical=True, kind_on=ev.evt_health_resource_high,
+                kind_off=ev.evt_health_resource_recovered, variant=key)
         return notes
 
     def server_status_cached(self) -> dict:

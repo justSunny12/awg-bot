@@ -22,6 +22,7 @@ import logging
 from awgbot.common import config
 from awgbot.domain.notices import fleet as notes_
 from awgbot.infra import updates
+from awgbot.proto import events as ev
 from awgbot.util import backoff, timeutil
 
 from .order import GW_STEP_MAX_S, FleetOut, _LOCK, _now_iso, _since, _upd_body
@@ -190,11 +191,13 @@ class FleetOutsideMixin:
             self.fleet_slot_set(slot_id, st)
             if st.get("why") == "catchup":
                 text = notes_.gw_caught_up(name, label, st["target"], slot=slot_id, bot_username=user)
+                kind, variant = ev.evt_gateway_caught_up, ""
             else:
                 up = (updates.parse_version(st.get("target") or "") or ()) > (updates.parse_version(st.get("prev") or "") or ())
                 text = (notes_.gw_followed_up if up else notes_.gw_followed_down)(
                     name, label, st["target"], slot=slot_id, bot_username=user)
-            out.notes.append(Notification(config.ADMIN_ID, text, silent=True))
+                kind, variant = ev.evt_gateway_followed, "up" if up else "down"
+            out.notes.append(Notification(config.ADMIN_ID, text, silent=True, kind=kind, variant=variant))
         elif state in ("failed", "rolled_back", "refused"):
             tries = int(st.get("tries") or 0) + 1
             st["tries"], st["state"] = tries, state
@@ -208,7 +211,8 @@ class FleetOutsideMixin:
                 text = notes_.gw_catchup_failed(name, label, st["target"], reason, tries, slot=slot_id,
                                                 bot_username=user)
             # «🔁 Повторить» над «Скрыть»: не ждать расписания повтора
-            out.notes.append(Notification(config.ADMIN_ID, text, silent=True, action=("gw_retry", slot_id)))
+            out.notes.append(Notification(config.ADMIN_ID, text, silent=True, action=("gw_retry", slot_id),
+                                          kind=ev.evt_gateway_catchup_failed))
             self.fleet_slot_set(slot_id, st)
         elif state in ("reverted", "revert_failed"):
             st["hold"] = False

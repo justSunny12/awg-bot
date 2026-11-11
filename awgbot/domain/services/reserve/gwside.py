@@ -18,6 +18,7 @@ from awgbot.util import timeutil, wgkeys
 from ..types import Notification
 from ..gateway_link.common import log
 from .state import _LOCK
+from awgbot.proto import events as ev
 
 GW_LINK_IF = "awgrsv"
 RSV_NOTIFY_MINUTES = 10
@@ -185,13 +186,16 @@ class ReserveGwSideMixin:
                     long_enough = False
             if down and long_enough and not marks.get(key):
                 marks[key] = since or timeutil.now_iso()
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateway_reserve_down(v["name"], name, since)))
+                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateway_reserve_down(v["name"], name, since),
+                                          kind=ev.evt_reservePair_gateway_link_down))
             elif not down and marks.get(key):
                 marks.pop(key, None)
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateway_reserve_up(v["name"], name)))
+                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateway_reserve_up(v["name"], name),
+                                          kind=ev.evt_reservePair_gateway_link_up))
         if views and all(str(v["slot"]) in marks for v in views) and not self.rsv_get("rsv_view").get("gw_all_down"):
             self.rsv_update("rsv_view", gw_all_down=True)
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateways_reserve_all_down(name, min(marks.values()))))
+            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateways_reserve_all_down(name, min(marks.values())),
+                                      kind=ev.evt_reservePair_gateways_all_down))
         elif self.rsv_get("rsv_view").get("gw_all_down") and not all(str(v["slot"]) in marks for v in views):
             self.rsv_update("rsv_view", gw_all_down=False)
         self.rsv_update("rsv_view", gw_down=marks)

@@ -9,6 +9,7 @@ from awgbot.domain import gwservices
 from awgbot.domain.services.types import Notification, ServiceError
 
 from .common import log
+from awgbot.proto import events as ev
 
 SETTING = "app.routing.smb_tunnel"
 _APPLIED_KEY = "smb_tunnel_applied"        # отпечаток поставленного файла записей
@@ -181,9 +182,9 @@ class SmbTunnelMixin:
             return []
         if alive and said:
             return [Notification(config.ADMIN_ID, "✅ Резолвер администратора снова отвечает",
-                                 on_sent=armer(self.db, _ALERT_KEY, "0"))]
+                                 on_sent=armer(self.db, _ALERT_KEY, "0"), kind=ev.evt_dns_admin_resolver_restored)]
         if not alive and not said:
             return [Notification(config.ADMIN_ID, f"🔴 Резолвер администратора <code>{admindns.addr()}</code> не отвечает — "
                                                   "у устройств администратора нет DNS и имён SMB в туннеле",
-                                 on_sent=armer(self.db, _ALERT_KEY, "1"))]
+                                 on_sent=armer(self.db, _ALERT_KEY, "1"), kind=ev.evt_dns_admin_resolver_down)]
         return []
