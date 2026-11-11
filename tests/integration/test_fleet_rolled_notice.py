@@ -1,0 +1,132 @@
+"""Откат сервера сторожем: уведомление не теряется, если Telegram молчит.
+
+Метку `update-rolled-back` пишет сторож обновления; прежний процесс на старте
+разбирает по ней ход набора и шлёт уведомление. Метка уходит только после
+доставки (`on_sent`); не дошло — повтор следующим стартом или тактом набора,
+тем же текстом, а ход второй раз не трогается (метка помечена `taken`).
+
+Цена ошибки: недоступный Telegram — главная причина такого отката, и метка,
+снятая до отправки, оставляла администратора без единого слова о том, что
+обновление отменено; повтор, разбирающий ход заново, снял бы ступень нового
+хода, начатого после; повтор уже доставленного — дубль в чате.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from awgbot.bot import notifier
+from awgbot.domain.selfupdate import marks
+from awgbot.runtime.linkserver import upd as ls_upd
+from awgbot.util import jsonfile
+from tests.unit import _fleet_common as _fc
+from tests.unit._fleet_common import rel
+
+fleet = _fc.fleet
+pytestmark = pytest.mark.integration
+
+TEXT = ("⚠️ Обновление до v3.5.0 отменено: обновлённый сервер AWG не вышел на связь за 10 минут — вернул v3.4.0. "
+        "Журнал: <code>journalctl -u awg-bot -o short-iso</code>")
+AT = "2026-11-11T11:02:30+03:00"
+
+
+def _mark(fleet, at: str = AT) -> None:
+    (fleet.tmp / "update-rolled-back").write_text(json.dumps({"version": "3.5.0", "prev": "3.4.0", "at": at}),
+                                                  encoding="utf-8")
+
+
+def _rolled_run(fleet) -> None:
+    """Ход до v3.5.0: ступень сервера ушла апдейтеру, сторож вернул прежнюю."""
+    fleet.releases(rel("v3.4.0", both=True), rel("v3.5.0", both=True))
+    fleet.slot(1)
+    fleet.start()
+    fleet.s.fleet_server_act(fleet.tick())
+    _mark(fleet)
+
+
+def test_an_undelivered_notice_keeps_the_mark_and_the_run_is_handled_once(fleet):
+    _rolled_run(fleet)
+    out = fleet.s.fleet_on_start()
+    assert fleet.run()["state"] == "rolled_back" and [n.text for n in out.notes] == [TEXT]
+    kept = json.loads((fleet.tmp / "update-rolled-back").read_text(encoding="utf-8"))
+    assert kept["taken"] is True and kept["tag"] == "v3.5.0" and kept["at"] == AT
+    # Telegram не ответил (on_sent не звали); администратор тем временем начал новый ход
+    fleet.start()
+    before = fleet.run()
+    assert before["state"] == "running"
+    again = fleet.s.fleet_on_start()
+    assert [n.text for n in again.notes] == [TEXT], "повтор — другим текстом"
+    assert again.server == "" and fleet.run() == before, "повтор уведомления разобрал по метке новый ход"
+    again.notes[0].on_sent()
+    assert not (fleet.tmp / "update-rolled-back").exists()
+    assert fleet.s.fleet_on_start().notes == [], "доставленное уведомление пришло второй раз"
+
+
+def test_a_delivered_notice_drops_the_mark(fleet):
+    _rolled_run(fleet)
+    out = fleet.s.fleet_on_start()
+    out.notes[0].on_sent()
+    assert not (fleet.tmp / "update-rolled-back").exists() and not fleet.s.fleet_rolled_pending()
+
+
+def test_delivery_does_not_drop_the_mark_of_a_later_rollback(fleet):
+    """За время доставки сторож отката положил новую метку — её уведомление ещё впереди."""
+    _rolled_run(fleet)
+    out = fleet.s.fleet_on_start()
+    _mark(fleet, at="2026-11-11T12:00:00+03:00")
+    out.notes[0].on_sent()
+    assert marks.rolled_mark(str(fleet.tmp))["at"] == "2026-11-11T12:00:00+03:00"
+
+
+def test_a_mark_that_cannot_be_marked_taken_is_dropped_as_before(fleet, monkeypatch):
+    """Дописать `taken` не вышло — метка уходит сразу, как прежде: второй разбор хода
+    хуже потерянного уведомления."""
+    _rolled_run(fleet)
+
+    def refuse(*a, **kw):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(jsonfile, "write", refuse)
+    out = fleet.s.fleet_on_start()
+    assert [n.text for n in out.notes] == [TEXT] and fleet.run()["state"] == "rolled_back"
+    assert not (fleet.tmp / "update-rolled-back").exists()
+
+
+def test_a_broken_mark_is_not_pending(fleet):
+    (fleet.tmp / "update-rolled-back").write_text("{", encoding="utf-8")
+    assert not fleet.s.fleet_rolled_pending() and fleet.s.fleet_on_start().notes == []
+    assert (fleet.tmp / "update-rolled-back").exists(), "битую метку не трогаем — как и прежде"
+
+
+class _Bot:
+    """Telegram, который сначала не отвечает (сеть), потом отвечает."""
+
+    def __init__(self) -> None:
+        self.down = True
+        self.tries = 0
+        self.sent: list[str] = []
+
+    async def send_message(self, chat_id, text, **kw):
+        self.tries += 1
+        if self.down:
+            raise OSError(101, "Network is unreachable")
+        self.sent.append(text)
+        return object()
+
+
+async def test_the_fleet_tick_delivers_the_notice_once_telegram_is_back(fleet, monkeypatch):
+    """Старт — Telegram молчит: метка цела. Такт набора после возврата связи
+    доставляет уведомление один раз; следующий такт молчит."""
+    _rolled_run(fleet)
+    bot = _Bot()
+
+    async def on_fleet(services_, out):
+        await notifier.send_notifications(bot, list(out.notes))
+    monkeypatch.setattr(ls_upd, "_on_fleet", on_fleet)
+    await ls_upd.on_start(fleet.s)
+    assert bot.tries == 1 and bot.sent == [] and fleet.s.fleet_rolled_pending()
+    bot.down = False
+    await ls_upd.fleet_job(fleet.s)
+    assert bot.sent == [TEXT] and not fleet.s.fleet_rolled_pending()
+    await ls_upd.fleet_job(fleet.s)
+    assert bot.sent == [TEXT] and bot.tries == 2, "уведомление пришло второй раз"

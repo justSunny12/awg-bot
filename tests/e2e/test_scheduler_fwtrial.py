@@ -57,11 +57,11 @@ async def test_without_a_message_number_nothing_is_deleted(fake_bot, sent):
     assert not [r for r in fake_bot.records if r[0] in ("delete_message", "edit_markup")]
 
 
-def _monitor(services, bot):
-    return setup_scheduler(services, bot, services.db).get_job("monitor").func
+def _job(services, bot, job_id="fw_trial"):
+    return setup_scheduler(services, bot, services.db).get_job(job_id)
 
 
-async def test_the_monitor_tick_hands_the_outcome_to_the_chat_once(services, fake_bot, monkeypatch):
+async def test_the_trial_tick_hands_the_outcome_to_the_chat_once(services, fake_bot, monkeypatch):
     outcomes = [{"text": "итог", "msg": 7}, None]
     monkeypatch.setattr(services, "firewall_trial_tick", lambda: outcomes.pop(0))
     done: list = []
@@ -69,17 +69,36 @@ async def test_the_monitor_tick_hands_the_outcome_to_the_chat_once(services, fak
     async def trial_done(bot, d):
         done.append(d)
     monkeypatch.setattr(scheduler, "firewall_trial_done", trial_done)
-    job = _monitor(services, fake_bot)
+    job = _job(services, fake_bot).func
     await job()
     await job()
     assert done == [{"text": "итог", "msg": 7}], "такт без исхода что-то прислал, или исход не дошёл"
 
 
-async def test_a_failing_tick_does_not_stop_the_monitor(services, fake_bot, monkeypatch):
+async def test_a_failing_tick_is_not_a_crash(services, fake_bot, monkeypatch):
     def boom():
         raise RuntimeError("core молчит")
     monkeypatch.setattr(services, "firewall_trial_tick", boom)
+    done: list = []
+
+    async def trial_done(bot, d):
+        done.append(d)
+    monkeypatch.setattr(scheduler, "firewall_trial_done", trial_done)
+    await _job(services, fake_bot).func()
+    assert done == []
+
+
+def test_the_trial_tick_is_frequent_and_jittered(services, fake_bot):
+    """Оборванная проба (перезапуск службы хоста) закрывается ближайшим тактом, а не
+    у срока: такт — 10–15 с, а не такт монитора в минуты."""
+    trig = _job(services, fake_bot).trigger
+    assert trig.interval.total_seconds() == 10 and trig.jitter == 5
+
+
+async def test_the_monitor_no_longer_asks_about_the_trial(services, fake_bot, monkeypatch):
+    """Исход пробы узнаёт один такт: два параллельных опроса прислали бы итог дважды."""
+    monkeypatch.setattr(services, "firewall_trial_tick", lambda: pytest.fail("монитор опросил пробу"))
     seen: list = []
     monkeypatch.setattr(services, "firewall_open_notes", lambda: seen.append("open") or [])
-    await _monitor(services, fake_bot)()
-    assert seen == ["open"], "после отказа такта проверки входа монитор не дошёл до следующих шагов"
+    await _job(services, fake_bot, "monitor").func()
+    assert seen == ["open"]

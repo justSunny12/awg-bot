@@ -4,6 +4,9 @@
 установщик читает его уже после того, как агент и core остановлены, и сам
 убирает по окончании (`AWG_UPDATE_CLEANUP` — только из `/tmp`). До запуска
 установщика файл проверен здесь; не принят или юнит не запустился — удалён.
+Принятая подпись ложится рядом файлом `<архив>.sig` (0600) и живёт с архивом:
+установщик сохраняет пару для набора шлюза (`.release`), а без файла подписи
+набор повёз бы шлюзу архив, который тот с ключами подписи не поставит.
 
 Команды установщика идут временным юнитом (`systemd-run --collect`): в группе
 процессов core они были бы сняты вместе с ним на его же остановке. Окружение
@@ -38,6 +41,7 @@ SWEEP_S: Final = 30.0                    # `__prev_data_sweep`: снимок и 
 UNIT_APPLY: Final = "awg-bot-selfupdate"
 UNIT_COMMIT: Final = "awg-bot-update-commit"     # и фиксация набора, и фиксация по отметке жизни — как прежде
 UNIT_REVERT: Final = "awg-bot-update-revert"
+SIG_SUFFIX: Final = ".sig"               # принятая подпись — `<архив>.sig`: там её ищет установщик
 _HOLD: Final = re.compile(r"[0-9A-Za-z]{0,16}")
 _SHA: Final = re.compile(r"[0-9a-f]{64}")
 # итог `__prev_data_sweep` — одна строка; версия «?» — в снимке она не записана
@@ -45,6 +49,19 @@ _SWEEP: Final = re.compile(r"(?P<state>none|busy)|(?P<state_v>pending|dropped) (
                            r"|(?P<state_u>kept) (?P<ver_u>\S{1,32}) (?P<until>[0-9]{1,12})")
 _STATES: Final[Mapping[str, PrevState]] = {"none": "none", "pending": "pending", "kept": "kept",
                                            "dropped": "dropped", "busy": "busy"}
+
+
+def _denied(why: str, sig: str, **more: object) -> ApiError:
+    """Отказ проверки — с причиной и в журнал: агенту приходит только код, и без
+    строки здесь на хосте не видно, почему выпуск не встал. Версия — та, что
+    названа в подписи (подписи нет или она не разбирается — «?»); ни подписи,
+    ни путей к файлам в строке нет."""
+    try:
+        version = verify.parse(sig.encode("utf-8", "replace")).version if sig else "?"
+    except verify.Refused:
+        version = "?"
+    log.warning("обновление отклонено: %s (v%s по подписи)", why, version)
+    return ApiError("denied", {"why": why, **more})
 
 
 class Update:
@@ -83,6 +100,8 @@ class Update:
             raise ApiError("failed", {"why": "store", "os": errno_word(e)}) from None
         try:
             got, role = self._checked(path, sig, sha256)
+            if role:
+                self._keep_sig(path, sig, got.version)
             env = {"AWG_UPDATE_CLEANUP": path}
             if hold:
                 env["AWG_UPDATE_HOLD"] = hold
@@ -106,10 +125,10 @@ class Update:
             keys = verify.trusted(self._keys)
         except verify.Refused as e:
             if e.why != "no_keys":
-                raise ApiError("denied", {"why": e.why}) from None
+                raise _denied(e.why, sig) from None
             keys = None
         if keys is not None and not sig:
-            raise ApiError("denied", {"why": NO_SIG})
+            raise _denied(NO_SIG, sig)
         try:
             with self._host.open(path) as f:
                 if keys is not None:
@@ -117,11 +136,11 @@ class Update:
                     return Accepted(seen.version, seen.sha256, True), seen.role
                 have = verify.sha256_of(f)
                 if have != sha256:
-                    raise ApiError("denied", {"why": "sha_mismatch", "signed": False})
+                    raise _denied("sha_mismatch", sig, signed=False)
                 f.seek(0)
                 version = verify.archive_version(f)
         except verify.Refused as e:
-            raise ApiError("denied", {"why": e.why}) from None
+            raise _denied(e.why, sig) from None
         except OSError as e:
             raise ApiError("failed", {"why": "read", "os": errno_word(e)}) from None
         # переходное состояние: ключей подписи в установленной поставке ещё нет
@@ -129,11 +148,25 @@ class Update:
                     version, have[:12])
         return Accepted(version, have, False), ""
 
+    def _keep_sig(self, path: str, sig: str, version: str) -> None:
+        """Принятая подпись — файлом рядом с архивом. Не легла — обновление идёт:
+        пара сохранится без подписи, как прежде, набор шлюза соберётся из кода."""
+        try:
+            self._host.write(path + SIG_SUFFIX, sig.encode("utf-8"), mode=0o600)
+        except (ApiError, OSError) as e:
+            log.warning("обновление: подпись v%s рядом с архивом не легла (%s) — пара для набора шлюза будет "
+                        "без подписи", version, e)
+
     def _drop(self, path: str) -> None:
         try:
             self._host.remove(path)
         except (ApiError, OSError) as e:
             log.warning("обновление: архив в %s не убран (%s)", self._tmp, e)
+        try:
+            if self._host.exists(path + SIG_SUFFIX):
+                self._host.remove(path + SIG_SUFFIX)
+        except (ApiError, OSError) as e:
+            log.warning("обновление: подпись в %s не убрана (%s)", self._tmp, e)
 
     # ── служебные команды установщика ────────────────────────────────────────
     def alive(self) -> None:

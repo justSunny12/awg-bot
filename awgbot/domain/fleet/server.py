@@ -129,23 +129,36 @@ class FleetServerMixin:
     def fleet_on_start(self) -> FleetOut:
         """Сторож вернул прежнюю версию сервера (метка awg-bot.sh): уведомление; в ходе
         — снимается только последний шаг сервера (сторож вернул одну ступень),
-        остальное откатывается обратным ходом."""
+        остальное откатывается обратным ходом. Ход разбирается один раз (метка
+        помечается `taken`), метка уходит, когда уведомление доставлено: не дошло
+        (Telegram недоступен — частая причина самого отката) — повторит следующий
+        старт или такт набора, тем же текстом."""
         with _LOCK:
             out = FleetOut()
-            mark = marks.pop_rolled_mark()
+            mark = marks.rolled_mark()
             if not mark:
                 return out
             ver, prev = str(mark.get("version") or ""), str(mark.get("prev") or config.INSTALLED_VERSION)
             from awgbot.domain.services import Notification
-            run = self.fleet_run()
-            tag = run.get("tag") if run.get("state") == RUNNING else ver
-            out.notes.append(Notification(config.ADMIN_ID, notes_.server_rolled_back(tag or ver, prev),
-                                          silent=True))
-            if run.get("state") == RUNNING:
-                steps = run.get("steps") or []
-                if steps and steps[-1][0] == "main":
-                    steps.pop()                           # ступень, которую вернул сторож; прежние — в удержании
-                run.pop("server", None)
-                run["undo"] = len(steps)
-                out.merge(self._fleet_rollback_begin(run, FleetOut(), "main", notes_.SERVER_SILENT))
+            if mark.get("taken"):
+                tag = str(mark.get("tag") or "")
+            else:
+                run = self.fleet_run()
+                tag = (run.get("tag") if run.get("state") == RUNNING else ver) or ver
+                if not marks.rolled_mark_take(mark, tag):
+                    marks.drop_rolled_mark(str(mark.get("at") or ""))   # как прежде: уведомление — одна попытка
+                if run.get("state") == RUNNING:
+                    steps = run.get("steps") or []
+                    if steps and steps[-1][0] == "main":
+                        steps.pop()                       # ступень, которую вернул сторож; прежние — в удержании
+                    run.pop("server", None)
+                    run["undo"] = len(steps)
+                    out.merge(self._fleet_rollback_begin(run, FleetOut(), "main", notes_.SERVER_SILENT))
+            at = str(mark.get("at") or "")
+            out.notes.insert(0, Notification(config.ADMIN_ID, notes_.server_rolled_back(tag or ver, prev), silent=True,
+                                             on_sent=lambda: marks.drop_rolled_mark(at)))
             return out
+
+    def fleet_rolled_pending(self) -> bool:
+        """Уведомление об откате сторожем ещё не доставлено (такт набора повторит)."""
+        return marks.rolled_pending()

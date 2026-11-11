@@ -200,7 +200,7 @@ prev_data_verify() {  # 0 — файлы снимка на месте и сош�
 }
 
 prev_data_restore() {  # данные, конфиги AWG и юниты из снимка — на место, хост — к ним (службы стоят); 1 — легло не всё
-    local f u name rc=0 stage_db stage_etc awg sides stage_awg="" stage_gw="" changed=""
+    local f rc=0 stage_db stage_etc awg sides stage_awg="" stage_gw="" changed=""
     awg="$(prev_data_get AWGDIR)"; sides="$(prev_data_get GWSIDES)"
     # Каталог назван в meta, а sha256 её не покрывает: не по форме — конфиги AWG не трогаем вовсе
     if [[ -n "$awg" ]] && ! prev_data_dir_ok "$awg"; then
@@ -258,17 +258,7 @@ prev_data_restore() {  # данные, конфиги AWG и юниты из с�
         done
         rm -rf "$stage_gw"
     fi
-    for u in $(prev_data_units); do
-        name="$(basename "$u")"
-        if [[ -f "$PREV_DATA/units/$name" ]]; then
-            cp -a "$PREV_DATA/units/$name" "$u" || rc=1
-        elif [[ -f "$u" ]]; then
-            # у прежней версии такого юнита не было: с автозагрузки и прочь —
-            # иначе он поднимался бы при загрузке над кодом, который его не знает
-            systemctl disable "$name" 2>/dev/null || true
-            rm -f "$u"
-        fi
-    done
+    prev_units_put "$PREV_DATA/units" || rc=1           # юнита, которого в снимке нет, у прежней версии не было
     systemctl daemon-reload 2>/dev/null || true
     # хост — к возвращённому: юниты интерфейсов и ядро, порт sshd в настройках, отметки пары в базе
     if [[ -n "$awg" ]]; then iface_units_settle "$awg" "$changed"; fi
@@ -379,7 +369,7 @@ cmd_rollback() {  # rollback [--force] | rollback --forget
     update_guard_disarm                    # неподтверждённое обновление решать больше некому
     systemctl stop "$SERVICE" 2>/dev/null || true
     core_stop
-    if ! restore_prev_code "$code"; then
+    if ! restore_prev_code "$code" nounits; then        # юниты вернёт снимок (prev_data_restore ниже)
         systemctl start "$SERVICE" 2>/dev/null || true
         die "прежний код неполон — откат отменён, сервис поднят на текущей версии"
     fi
@@ -411,7 +401,20 @@ cmd_rollback_forget() {  # rollback --forget — снимок прочь: пут
     if ! prev_data_sealed && [[ -f "$UPDATE_GUARD" || -f "$UPDATE_HOLD_FILE" ]]; then
         die "обновление ещё не зафиксировано — снимок данных нужен для его отката; повтори после фиксации"
     fi
+    # Необратимо — как и откат, только человеку за терминалом и только набранным
+    # словом: сценарий от root или Enter по привычке не должны снимать путь назад
+    update_stdin_tty || die "убрать снимок данных — только из терминала: подтвердить некому (stdin не терминал). Ничего не менялось"
+    warn "убираю снимок данных v${prev:-?} — вернуться на v${prev:-?} после этого будет нельзя"
+    local typed=""
+    read -r -p "Для подтверждения набери forget: " typed || typed=""
+    [[ "$typed" == "forget" ]] || die "слово не совпало — снимок не убран, ничего не менялось"
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
+    trap 'rm -f "$DATA_DIR/update-running"' EXIT
+    # под замком — заново: пока ждали слово, следующее обновление могло снять свой снимок
+    if [[ ! -d "$PREV_DATA" || "$(prev_data_get PREV)" != "$prev" ]] \
+       || { ! prev_data_sealed && [[ -f "$UPDATE_GUARD" || -f "$UPDATE_HOLD_FILE" ]]; }; then
+        die "снимок данных за это время сменился — ничего не менялось"
+    fi
     rm -rf "$PREV_DATA"
     venv_prune                             # прежнее окружение держал только снимок
     rm -f "$DATA_DIR/update-running"

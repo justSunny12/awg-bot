@@ -427,7 +427,7 @@ def test_rollback_refuses_a_spoiled_snapshot_before_touching_the_service(tmp_pat
 
 def test_forget_removes_the_snapshot_and_the_way_back(tmp_path):
     host = _Cross(tmp_path).sealed()
-    r = host.run("rollback", "--forget")
+    r = host.run("rollback", "--forget", typed="forget")
     assert r.returncode == 0 and f"снимок данных v{OLD} убран — вернуться на v{OLD} больше нельзя" in r.stdout
     assert not host.snap.exists() and not host.env_old.exists(), "прежнее окружение осталось без снимка"
     assert host.whose() == "new" and host.venv() == host.env_new
@@ -501,7 +501,7 @@ def _archive(path: Path, version: str) -> Path:
 def test_an_archive_below_the_floor_points_to_rollback(tmp_path, snapshot):
     host = _Cross(tmp_path).sealed()
     if not snapshot:
-        assert host.run("rollback", "--forget").returncode == 0
+        assert host.run("rollback", "--forget", typed="forget").returncode == 0
     host.calls.write_text("", encoding="utf-8")
     r = host.run("update", str(_archive(tmp_path / "old.tgz", OLD)), env={"AWG_UPDATE_KEEP": "1", "TMPDIR": str(tmp_path)})
     assert r.returncode == 1, r.stdout + r.stderr

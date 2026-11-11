@@ -117,7 +117,9 @@ def confirm(db: Any, admin_ips: Sequence[str], transit_links: Sequence[str] = ()
     settings.set_value("app.firewall.ssh_allow", list(rec.get("allow") or []))
     settings.set_value("app.firewall.enabled", True)
     try:
-        nftguard.apply(nftguard.build_spec(admin_ips, channel_extra, transit_links))   # другая таблица — проба снята
+        # другая таблица — проба снята, и это итог подтверждения, а не обрыв
+        with nftguard.accepting_trial():
+            nftguard.apply(nftguard.build_spec(admin_ips, channel_extra, transit_links))
     except nftguard.GuardError:
         # принятой таблица не стала — и настройки не должны говорить, что стала; проба идёт
         # дальше (срок у core): подтверждение можно повторить, не выйдет — вернётся прежнее

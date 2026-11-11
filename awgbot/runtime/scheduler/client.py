@@ -16,6 +16,9 @@ from awgbot.runtime import scheduler as pkg          # подменяемое т
 
 from .common import MANDATORY, log
 
+FW_TRIAL_TICK_S = 10                    # такт пробы фильтра входа: 10–15 с с джиттером
+FW_TRIAL_JITTER_S = 5
+
 
 def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
     """Собирает и возвращает планировщик (не запущенный — start() в main)."""
@@ -58,14 +61,6 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                     await pkg.send_notifications(bot, drift_notes)
             except Exception as e:                       # noqa: BLE001
                 log.warning("ssh_port_drift_notes: %s", e)
-            # проба фильтра входа: кончилась без человека (срок вышел или её сняла другая
-            # постановка таблицы) — итог приходит новым сообщением, сообщение о её начале убирается
-            try:
-                done = await asyncio.to_thread(services.firewall_trial_tick)
-                if done is not None:
-                    await pkg.firewall_trial_done(bot, done)
-            except Exception as e:                       # noqa: BLE001
-                log.warning("firewall_trial_tick: %s", e)
             # список адресов из одних имён, DNS молчит, прежних адресов нет —
             # фильтр открыл SSH снаружи всем: сказать админу, не молчать
             try:
@@ -305,6 +300,22 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                           id="routing_liveness", max_instances=1, coalesce=True,
                           next_run_time=now,
                           misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)
+    async def job_fw_trial():
+        """Проба фильтра входа кончилась без человека (срок вышел или её сняла другая
+        постановка таблицы, перезапуск службы хоста) — итог приходит новым сообщением,
+        сообщение о её начале с кнопками убирается. Такт частый: «✅ Подтвердить» под
+        оборванной пробой ничего не подтверждает, и висеть ей до срока (минуты) нельзя.
+        Без идущей пробы такт читает только запись в базе — у службы хоста не спрашивает."""
+        try:
+            done = await asyncio.to_thread(services.firewall_trial_tick)
+            if done is not None:
+                await pkg.firewall_trial_done(bot, done)
+        except Exception as e:                       # noqa: BLE001
+            log.warning("firewall_trial_tick: %s", e)
+
+    scheduler.add_job(job_fw_trial, IntervalTrigger(seconds=FW_TRIAL_TICK_S, jitter=FW_TRIAL_JITTER_S, timezone=_TZ),
+                      id="fw_trial", max_instances=1, coalesce=True,
+                      misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)
     # набор обновлений — своим тиком, без условия маршрутизации: ход сервера
     # без шлюзов тоже ждёт факта (сторож снят) по такту; без дел — выход сразу
     async def job_fleet():

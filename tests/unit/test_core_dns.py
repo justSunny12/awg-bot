@@ -243,18 +243,18 @@ def test_with_the_unit_and_the_table_only_reads(step):
 
 
 @pytest.mark.parametrize("step", ["settle", "check"])
-def test_with_the_unit_and_no_table_the_generator_puts_it_back_with_one_warning(step, caplog):
-    """Перезагрузка или таблицу снесли — core ставит её сам (строка WARNING в
-    журнал: кто-то её снял), не дожидаясь бота; следующий такт уже только
-    читает."""
+def test_with_the_unit_and_no_table_the_generator_puts_it_back_with_one_line(step, caplog):
+    """Перезагрузка или таблицу снесли — core ставит её сам (одна строка INFO в
+    журнал: на каждой загрузке это штатно, не предупреждение), не дожидаясь бота;
+    следующий такт уже только читает."""
     host, kernel = _host()
     dns = _dns(host)
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
         getattr(dns, step)()
     assert host.commands() == [DNS_LIST, DNS_SCRIPT], host.commands()
     assert kernel.present
-    warned = [r for r in caplog.records if r.levelno == logging.WARNING and "перехвата DNS" in r.getMessage()]
-    assert len(warned) == 1, caplog.text
+    said = [r for r in caplog.records if "перехвата DNS" in r.getMessage()]
+    assert [r.levelno for r in said] == [logging.INFO], caplog.text
     before = len(host.commands())
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="awgbot.core"):
