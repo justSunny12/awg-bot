@@ -84,7 +84,9 @@ def world(db, monkeypatch):
     return types.SimpleNamespace(db=db, store=store, core=core)
 
 
-BY = {"channel": "SSH", "user": "admin"}
+BY = {"channel": "ssh", "user": "admin"}
+BOT_HEAD = ("Изменения в списке адресов, которым разрешён SSH-доступ к серверу, <b>не применены</b> — "
+            "отмена из бота\n\n")
 
 
 def _start(w, allow=("203.0.113.7/32",), seconds=180):
@@ -257,6 +259,34 @@ def test_rollback_ends_the_trial_and_changes_no_settings(world):
     assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
     assert not fwtrial.announced(rec), "проба кончилась этим вызовом — её итог ещё не сообщён"
     assert fwtrial.last(world.db)["outcome"] == fwtrial.ROLLED and fwtrial.last(world.db)["now"] is None
+    assert "ended_by" not in fwtrial.last(world.db), "кто отменил, не назван — в записи его нет"
+
+
+@pytest.mark.parametrize("by", [{"channel": "bot"}, {"channel": "ssh", "user": "admin"}], ids=["bot", "terminal"])
+def test_rollback_keeps_who_cancelled_in_the_outcome_record(world, by):
+    _start(world)
+    outcome, rec = fwtrial.rollback(world.db, 1, by=by)
+    assert outcome == fwtrial.ROLLED and rec["ended_by"] == by
+    assert fwtrial.last(world.db)["ended_by"] == by and fwtrial.last(world.db)["by"] == BY, "начавший — прежний"
+    by["channel"] = "other"
+    assert fwtrial.last(world.db)["ended_by"]["channel"] != "other"
+
+
+def test_a_late_rollback_does_not_rename_who_ended_the_trial(world):
+    """Проба уже кончилась: повторная кнопка с другим каналом её запись не трогает."""
+    _start(world)
+    fwtrial.rollback(world.db, 1, by={"channel": "ssh", "user": "admin"})
+    outcome, rec = fwtrial.rollback(world.db, 1, by={"channel": "bot"})
+    assert outcome == fwtrial.ROLLED and fwtrial.announced(rec)
+    assert rec["ended_by"] == {"channel": "ssh", "user": "admin"} == fwtrial.last(world.db)["ended_by"]
+
+
+def test_rollback_after_the_term_is_not_a_cancellation(world):
+    """Срок вышел раньше нажатия: исход — «не получено подтверждение», отменившего в записи нет."""
+    _start(world)
+    _age(world, past=True)
+    outcome, rec = fwtrial.rollback(world.db, 1, by={"channel": "bot"})
+    assert outcome == fwtrial.EXPIRED and "ended_by" not in rec and "ended_by" not in fwtrial.last(world.db)
 
 
 def test_the_button_of_a_previous_trial_does_not_touch_the_running_one(world):
@@ -303,6 +333,25 @@ def test_cancel_ends_only_a_running_trial(world):
     _start(world)
     outcome, rec = fwtrial.cancel(world.db)
     assert outcome == fwtrial.ROLLED and rec["id"] == 2 and fwtrial.current(world.db) is None
+    assert "ended_by" not in rec and world.core.ends == 2
+
+
+@pytest.mark.parametrize("by", [{"channel": "bot"}, {"channel": "ssh", "user": "admin"}], ids=["bot", "terminal"])
+def test_cancel_keeps_who_switched_the_filter_off(world, by):
+    _start(world)
+    outcome, rec = fwtrial.cancel(world.db, by=by)
+    assert outcome == fwtrial.ROLLED and world.core.left == 0
+    assert rec["ended_by"] == by == fwtrial.last(world.db)["ended_by"]
+
+
+def test_cancel_after_the_term_still_names_who_switched_the_filter_off(world):
+    """Срок вышел, такт ещё не сказал: исход по факту, а сообщение о выключении
+    фильтра называет выключившего."""
+    _start(world)
+    _age(world, past=True)
+    outcome, rec = fwtrial.cancel(world.db, by={"channel": "bot"})
+    assert outcome == fwtrial.EXPIRED and world.core.ends == 0
+    assert rec["ended_by"] == {"channel": "bot"} and fwtrial.current(world.db) is None
 
 
 # ── такт ─────────────────────────────────────────────────────────────────────
@@ -345,7 +394,7 @@ def test_disabling_during_a_trial_reports_it_on_the_next_tick_once(svc, world):
     assert world.core.left == 0 and world.store["app.firewall.enabled"] is False
     done = svc.firewall_trial_tick()
     assert done["msg"] == 555
-    assert "<b>отменены</b>" in done["text"] and "Возвращён доступ со всех адресов" in done["text"], done["text"]
+    assert done["text"] == BOT_HEAD + "Возвращён доступ со всех адресов", done["text"]
     assert "Возвращён список адресов" not in done["text"], "фильтр выключен — не «прежний список»"
     assert svc.firewall_trial_tick() is None
 
@@ -399,7 +448,8 @@ def test_the_rollback_button_while_the_trial_runs(svc, world):
     _start(world)
     done = svc.firewall_trial_rollback(1)
     assert done["rolled"] is True and done["loud"] is True and done["toast"] == "Изменения отменены"
-    assert "<b>отменены</b>" in done["text"] and world.core.left == 0
+    assert done["text"] == BOT_HEAD + "Возвращён доступ со всех адресов" and world.core.left == 0
+    assert fwtrial.last(world.db)["ended_by"] == {"channel": "bot"}
 
 
 def test_the_rollback_button_after_confirm_is_quiet(svc, world):
@@ -505,7 +555,7 @@ def test_the_confirm_button_of_a_previous_trial_does_not_touch_the_running_one(s
     _start(world, allow=["198.51.100.9/32"])
     done = svc.firewall_trial_confirm(1)
     assert done["confirmed"] is False and done["loud"] is False, done
-    assert "<b>отменены</b>" in done["text"], done["text"]
+    assert "<b>не применены</b> — отмена\n" in done["text"], done["text"]
     assert fwtrial.current(world.db)["id"] == 2 and world.core.left > 0, "кнопка прошлой проверки задела новую"
     assert world.store["app.firewall.enabled"] is False and world.core.applied == []
 

@@ -24,6 +24,19 @@ CONFIRM_COMMAND = "awg-bot firewall confirm"
 _WHAT = "список адресов, которым разрешён SSH-доступ к серверу"
 _WHAT_IN = "списке адресов, которым разрешён SSH-доступ к серверу"
 
+# Канал действия словами: ключ → (именительный — «(SSH, user: …)», родительный — «отмена из …»).
+# Единственное место, где канал превращается в слово; новый канал — одна строка.
+CHANNELS: dict[str, tuple[str, str]] = {
+    fwtrial.SSH: ("SSH", "SSH"),
+    fwtrial.BOT: ("бот", "бота"),
+}
+
+
+def _channel(by: dict | None) -> tuple[str, str] | None:
+    """Слова канала из `by` записи. Ключ ищется без учёта регистра: в записях
+    прежних выпусков канал терминала написан как «SSH». Канала нет в таблице — None."""
+    return CHANNELS.get(str((by or {}).get("channel") or "").strip().lower())
+
 
 def _plural(n: int, one: str, few: str, many: str) -> str:
     if n % 10 == 1 and n % 100 != 11:
@@ -50,7 +63,9 @@ def off_outcome(rec: dict) -> str:
 def _by(rec: dict) -> str:
     """Кто начал: «(SSH, user: root)»."""
     by = rec.get("by") or {}
-    channel, user = str(by.get("channel") or ""), str(by.get("user") or "")
+    words = _channel(by)
+    # канал не из таблицы — как записан: заголовок не теряет, кто начал
+    channel, user = words[0] if words else str(by.get("channel") or ""), str(by.get("user") or "")
     inside = ", ".join(x for x in (_e(channel), f"user: {_e(user)}" if user else "") if x)
     return f" ({inside})" if inside else ""
 
@@ -84,6 +99,13 @@ def _returned(rec: dict) -> str:
     return "Возвращён список адресов:\n" + _lines(was)
 
 
+def _cancelled(rec: dict) -> str:
+    """Откуда пришла отмена: «отмена из бота». Кто отменил, в записи не назван
+    (итог записан прежним выпуском) или канал не из таблицы — просто «отмена»."""
+    words = _channel(rec.get("ended_by"))
+    return f"отмена из {words[1]}" if words else "отмена"
+
+
 def trial_started(rec: dict) -> str:
     """Сообщение о начале проверки входа: под ним — «Подтвердить», «Откатить сейчас» и «Скрыть»."""
     return (f"<b>Внесены изменения в {_WHAT}{_by(rec)}</b>\n"
@@ -97,7 +119,7 @@ def trial_outcome(outcome: str, rec: dict) -> str:
     if outcome == fwtrial.CONFIRMED:
         return f"<b>Изменён {_WHAT}{_by(rec)}</b>\n\n{_changes(rec)}"
     if outcome == fwtrial.ROLLED:
-        return f"Изменения в {_WHAT_IN}, <b>отменены</b>\n\n{_returned(rec)}"
+        return f"Изменения в {_WHAT_IN}, <b>не применены</b> — {_cancelled(rec)}\n\n{_returned(rec)}"
     if outcome == fwtrial.EXPIRED:
         return (f"Изменения в {_WHAT_IN}, <b>не применены</b> — не получено подтверждение\n\n"
                 f"{_returned(rec)}")

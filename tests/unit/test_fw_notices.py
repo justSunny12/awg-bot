@@ -15,7 +15,9 @@ from awgbot.domain.notices import firewall as notes
 
 pytestmark = pytest.mark.unit
 
-BY = {"channel": "SSH", "user": "admin"}
+BY = {"channel": "ssh", "user": "admin"}
+OLD_BY = {"channel": "SSH", "user": "admin"}         # так канал терминала писали записи прежних выпусков
+HEAD = "Изменения в списке адресов, которым разрешён SSH-доступ к серверу, <b>не применены</b> — "
 
 
 @pytest.mark.parametrize("seconds, want", [(180, "3 минуты"), (60, "1 минуту"), (900, "15 минут"),
@@ -71,26 +73,73 @@ def test_the_outcome_tells_what_is_in_force_at_the_end_not_before_the_trial():
     assert "Возвращён доступ со всех адресов" in notes.trial_outcome(fwtrial.CUT, {**rec, "now": None})
 
 
-def test_the_outcome_of_switching_the_filter_off_is_access_from_everywhere():
-    text = notes.off_outcome({"allow": ["203.0.113.7/32"], "was": ["198.51.100.9/32"],
-                              "now": ["198.51.100.9/32"], "seconds": 180, "by": BY})
-    assert "<b>отменены</b>" in text and "Возвращён доступ со всех адресов" in text
-    assert "не применены" not in text and "не получено подтверждение" not in text
-    assert "198.51.100.9" not in text
+@pytest.mark.parametrize("ended_by, tail", [
+    ({"channel": "bot"}, "отмена из бота"),
+    ({"channel": "ssh", "user": "admin"}, "отмена из SSH"),
+    ({"channel": "SSH", "user": "admin"}, "отмена из SSH"),
+    (None, "отмена"),
+    ({}, "отмена"),
+    ({"channel": "pigeon"}, "отмена"),
+], ids=["bot", "terminal", "terminal-old-spelling", "no-ended-by", "empty", "unknown-channel"])
+def test_the_outcome_of_switching_the_filter_off_names_the_channel_and_access_from_everywhere(ended_by, tail):
+    rec = {"allow": ["203.0.113.7/32"], "was": ["198.51.100.9/32"], "now": ["198.51.100.9/32"],
+           "seconds": 180, "by": BY}
+    if ended_by is not None:
+        rec["ended_by"] = ended_by
+    assert notes.off_outcome(rec) == HEAD + tail + "\n\nВозвращён доступ со всех адресов"
 
 
-def test_an_explicit_rollback_says_cancelled_not_unconfirmed():
+@pytest.mark.parametrize("ended_by, tail", [
+    ({"channel": "bot"}, "отмена из бота"),
+    ({"channel": "ssh", "user": "admin"}, "отмена из SSH"),
+    ({"channel": "SSH", "user": "admin"}, "отмена из SSH"),
+    (None, "отмена"),
+    ({}, "отмена"),
+    ({"channel": "pigeon"}, "отмена"),
+], ids=["bot", "terminal", "terminal-old-spelling", "no-ended-by", "empty", "unknown-channel"])
+def test_an_explicit_rollback_names_the_channel_it_came_from(ended_by, tail):
+    """Кто отменил, в записи не назван (итог записан прежним выпуском) или
+    канал не из таблицы — «отмена» без «из …»: канал не выдумывается."""
     rec = {"allow": ["203.0.113.7/32"], "was": ["198.51.100.9/32"], "seconds": 180, "by": BY}
+    if ended_by is not None:
+        rec["ended_by"] = ended_by
     text = notes.trial_outcome(fwtrial.ROLLED, rec)
-    assert "<b>отменены</b>" in text
-    assert "не получено подтверждение" not in text and "не применены" not in text
+    assert text == HEAD + tail + "\n\nВозвращён список адресов:\n<code>198.51.100.9/32</code>"
+    assert "не получено подтверждение" not in text and "отменены" not in text
+
+
+def test_the_canceller_is_not_the_starter():
+    """Начали из терминала, отменили кнопкой: в итоге — канал отменившего."""
+    rec = {"allow": ["203.0.113.7/32"], "was": None, "seconds": 180, "by": BY, "ended_by": {"channel": "bot"}}
+    assert notes.trial_outcome(fwtrial.ROLLED, rec) == HEAD + "отмена из бота\n\nВозвращён доступ со всех адресов"
+
+
+@pytest.mark.parametrize("by, want", [(BY, "(SSH, user: admin)"), (OLD_BY, "(SSH, user: admin)"),
+                                      ({"channel": "bot"}, "(бот)"), ({"channel": "x<y", "user": "u"}, "(x&lt;y, user: u)"),
+                                      ({}, "")],
+                         ids=["key", "old-spelling", "bot", "unknown-as-written", "nobody"])
+def test_the_header_names_the_channel_by_the_table(by, want):
+    """Ключ канала и прежнее написание дают один заголовок; канал не из
+    таблицы остаётся как записан."""
+    rec = {"allow": ["203.0.113.7/32"], "was": None, "seconds": 180, "by": by}
+    head = notes.trial_started(rec).split("\n")[0]
+    assert head == f"<b>Внесены изменения в список адресов, которым разрешён SSH-доступ к серверу{' ' + want if want else ''}</b>"
+    done = notes.trial_outcome(fwtrial.CONFIRMED, rec).split("\n")[0]
+    assert done == f"<b>Изменён список адресов, которым разрешён SSH-доступ к серверу{' ' + want if want else ''}</b>"
+
+
+def test_the_channel_table_has_both_cases_for_every_channel():
+    assert notes.CHANNELS == {"ssh": ("SSH", "SSH"), "bot": ("бот", "бота")}
+    assert set(notes.CHANNELS) == {fwtrial.SSH, fwtrial.BOT}
 
 
 def test_an_expired_trial_says_not_applied_without_confirmation():
     rec = {"allow": ["203.0.113.7/32"], "was": ["198.51.100.9/32"], "seconds": 180, "by": BY}
     text = notes.trial_outcome(fwtrial.EXPIRED, rec)
     assert "<b>не применены</b> — не получено подтверждение" in text
-    assert "отменены" not in text
+    assert "отменены" not in text and "отмена" not in text
+    assert notes.trial_outcome(fwtrial.EXPIRED, {**rec, "ended_by": {"channel": "bot"}}) == text, \
+        "истёкшая проверка — не отмена, кто бы ни закрыл её запись"
 
 
 def test_toasts():

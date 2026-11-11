@@ -8,7 +8,8 @@
 
   confirmed  человек подтвердил, пока проба шла: настройки записаны, таблица
              стала принятой
-  rolled     человек сказал «откатить сейчас»: проба снята, настройки прежние
+  rolled     человек сказал «откатить сейчас»: проба снята, настройки прежние;
+             в записи итога — кто отменил (`ended_by`: канал и пользователь)
   expired    срок вышел без подтверждения: core вернул принятую сам
   cut        принятая таблица сменилась по другой причине (переезд резерва,
              подключение шлюза и подобное), и проба снята вместе с этим:
@@ -33,6 +34,7 @@ KEY = "fw_trial"                 # идущая проба
 LAST = "fw_trial_last"           # чем кончилась последняя: по ней отвечают запоздавшей кнопке
 SECONDS = nftguard.ROLLBACK_SECONDS
 CONFIRMED, ROLLED, EXPIRED, CUT, NONE = "confirmed", "rolled", "expired", "cut", "none"
+SSH, BOT = "ssh", "bot"          # каналы действия (`by["channel"]`); слова для человека — notices.firewall.CHANNELS
 
 
 class TrialBusy(Exception):
@@ -63,7 +65,7 @@ def start(db: Any, allow: Sequence[str], seconds: int, admin_ips: Sequence[str],
           by: dict[str, str] | None = None) -> dict[str, Any]:
     """Начать пробу: таблица с фильтром и вайтлистом `allow` — в ядро на `seconds`
     секунд. Настройки не трогаются. Проба уже идёт — `TrialBusy`. `by` — кто
-    начал: канал и пользователь (`{"channel": "SSH", "user": "root"}`); в записи
+    начал: канал и пользователь (`{"channel": "ssh", "user": "root"}`); в записи
     остаётся и прежний список (`was`; None — фильтра не было, вход был открыт
     всем) — из них собираются сообщения о пробе и её итоге; `base` — список в
     настройках на начало пробы, каким бы ни был фильтр: по нему подтверждение
@@ -126,10 +128,12 @@ def confirm(db: Any, admin_ips: Sequence[str], transit_links: Sequence[str] = ()
     return _finish(db, rec, CONFIRMED), rec
 
 
-def rollback(db: Any, trial_id: int = 0) -> tuple[str, dict[str, Any] | None]:
+def rollback(db: Any, trial_id: int = 0, *,
+             by: dict[str, str] | None = None) -> tuple[str, dict[str, Any] | None]:
     """«Откатить сейчас». `trial_id` — номер пробы с кнопки (0 — идущая, какая
-    есть). Проба с этим номером уже кончилась — её исход и её запись: ничего не
-    откатывается. (исход, запись)."""
+    есть). `by` — кто отменил, той же формы, что у `start`: остаётся в записи
+    итога (`ended_by`), если проба снята этим вызовом. Проба с этим номером уже
+    кончилась — её исход и её запись: ничего не откатывается. (исход, запись)."""
     rec = current(db)
     if rec is None or (trial_id and int(rec.get("id") or 0) != int(trial_id)):
         done = last(db)
@@ -139,7 +143,7 @@ def rollback(db: Any, trial_id: int = 0) -> tuple[str, dict[str, Any] | None]:
     if nftguard.try_left() <= 0:
         return _finish(db, rec, _ended(rec)), rec
     nftguard.try_end()
-    return _finish(db, rec, ROLLED), rec
+    return _finish(db, rec, ROLLED, by), rec
 
 
 def announced(rec: dict[str, Any] | None) -> bool:
@@ -148,12 +152,19 @@ def announced(rec: dict[str, Any] | None) -> bool:
     return rec is None or "outcome" in rec
 
 
-def cancel(db: Any) -> tuple[str, dict[str, Any]] | None:
-    """Снять идущую пробу, потому что фильтр выключают целиком. (исход, запись)
-    или None, если пробы не было — прошлую, в отличие от `rollback`, не вспоминает."""
-    if current(db) is None:
+def cancel(db: Any, *, by: dict[str, str] | None = None) -> tuple[str, dict[str, Any]] | None:
+    """Снять идущую пробу, потому что фильтр выключают целиком. `by` — кто
+    выключает (как у `rollback`). (исход, запись) или None, если пробы не было —
+    прошлую, в отличие от `rollback`, не вспоминает."""
+    rec = current(db)
+    if rec is None:
         return None
-    return rollback(db)
+    if nftguard.try_left() <= 0:
+        # срок уже вышел, такт об этом ещё не сказал: исход — по факту, но сообщение о выключении
+        # фильтра всё равно называет того, кто выключил
+        return _finish(db, rec, _ended(rec), by), rec
+    nftguard.try_end()
+    return _finish(db, rec, ROLLED, by), rec
 
 
 def poll(db: Any) -> tuple[str, dict[str, Any]] | None:
@@ -170,10 +181,13 @@ def _ended(rec: dict[str, Any]) -> str:
     return EXPIRED if time.time() >= float(rec.get("until") or 0) - 2 else CUT
 
 
-def _finish(db: Any, rec: dict[str, Any], outcome: str) -> str:
+def _finish(db: Any, rec: dict[str, Any], outcome: str, by: dict[str, str] | None = None) -> str:
     """Закрыть запись. `now` — что действует по настройкам на этот момент (список
     адресов; None — фильтр выключен): итог говорит «возвращено» по факту, а не по
-    тому, что было до пробы, — пробу могло снять действие, само сменившее фильтр."""
+    тому, что было до пробы, — пробу могло снять действие, само сменившее фильтр.
+    `by` — кто снял пробу своим действием (`ended_by`); не назван — поля нет."""
+    if by:
+        rec["ended_by"] = dict(by)
     rec["now"] = list(settings.get("app.firewall.ssh_allow", []) or []) if nftguard.enabled() else None
     db.set_state(LAST, json.dumps({**rec, "outcome": outcome}, ensure_ascii=False))
     db.set_state(KEY, "")

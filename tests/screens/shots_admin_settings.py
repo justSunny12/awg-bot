@@ -315,7 +315,9 @@ def _trial_rollback(outcome: str):
     from awgbot.domain import fwtrial
     from awgbot.domain.notices import firewall as notes
     rec = {"id": 3, "allow": list(_FW_ALLOW["raw_allow"]), "was": None, "seconds": 180,
-           "by": {"channel": "SSH", "user": "admin"}, "msg": 0}
+           "by": {"channel": fwtrial.SSH, "user": "admin"}, "msg": 0}
+    if outcome == fwtrial.ROLLED:
+        rec["ended_by"] = {"channel": fwtrial.BOT}       # откат — этим нажатием кнопки
     return lambda trial_id=0: {"rolled": outcome == fwtrial.ROLLED, "loud": outcome == fwtrial.ROLLED,
                                "toast": notes.rollback_toast(outcome), "text": notes.trial_outcome(outcome, rec)}
 
@@ -325,7 +327,7 @@ def _trial_confirm(outcome: str):
     from awgbot.domain import fwtrial
     from awgbot.domain.notices import firewall as notes
     rec = {"id": 3, "allow": list(_FW_ALLOW["raw_allow"]), "was": None, "seconds": 180,
-           "by": {"channel": "SSH", "user": "admin"}, "msg": 0}
+           "by": {"channel": fwtrial.SSH, "user": "admin"}, "msg": 0}
     return lambda trial_id=0: {"confirmed": outcome == fwtrial.CONFIRMED, "loud": True,
                                "toast": notes.confirm_toast(outcome), "text": notes.trial_outcome(outcome, rec)}
 

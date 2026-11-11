@@ -236,7 +236,7 @@ class FirewallMixin:
         from awgbot.domain.notices import firewall as notes
         if not trial_id:
             return {"rolled": False, "loud": False, "toast": notes.rollback_toast(fwtrial.NONE), "text": ""}
-        outcome, rec = fwtrial.rollback(self.db, int(trial_id))
+        outcome, rec = fwtrial.rollback(self.db, int(trial_id), by={"channel": fwtrial.BOT})
         return {"rolled": outcome == fwtrial.ROLLED, "loud": not fwtrial.announced(rec),
                 "toast": notes.rollback_toast(outcome), "text": notes.trial_outcome(outcome, rec or {})}
 
@@ -267,7 +267,8 @@ class FirewallMixin:
         файервол» не обещает «оставить пользователей без интернета»."""
         from awgbot.domain import fwtrial
         from awgbot.infra import nftguard
-        ended = fwtrial.cancel(self.db)                # шла проверка входа — она снята: выключают то, что пробовали
+        # шла проверка входа — она снята: выключают то, что пробовали
+        ended = fwtrial.cancel(self.db, by={"channel": fwtrial.BOT})
         if ended is not None:
             # её сообщение в чате уберёт ближайший такт, он же пришлёт итог
             from awgbot.domain.notices import firewall as notes

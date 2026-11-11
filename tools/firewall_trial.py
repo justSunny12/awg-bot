@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from awgbot.common import config
+from awgbot.domain import fwtrial
 from awgbot.domain.notices import firewall as notes
 from awgbot.infra import nftguard
 
@@ -17,12 +18,13 @@ READY_WAIT = 30          # сколько секунд ждать базу бо�
 
 
 def who() -> dict[str, str]:
-    """Кто начал проверку входа: канал — терминал по SSH, пользователь — тот,
-    кто вошёл (под sudo — его имя, а не root)."""
+    """Кто действует из терминала (начал проверку входа, откатил её, выключил
+    фильтр): канал — терминал по SSH, пользователь — тот, кто вошёл (под sudo —
+    его имя, а не root)."""
     import getpass
     import os
     user = os.environ.get("SUDO_USER") or getpass.getuser()
-    return {"channel": "SSH", "user": user}
+    return {"channel": fwtrial.SSH, "user": user}
 
 
 def _hide_cb() -> str:

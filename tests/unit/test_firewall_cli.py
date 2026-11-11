@@ -142,6 +142,17 @@ def _trial(cli):
         db.close()
 
 
+def _last(cli):
+    """Запись последней закончившейся проверки входа."""
+    from awgbot.domain import fwtrial
+    from awgbot.infra.db import Database
+    db = Database(str(cli.db_path))
+    try:
+        return fwtrial.last(db)
+    finally:
+        db.close()
+
+
 def _expire(cli, *, past: bool):
     """Проверка кончилась без нас: в core её нет; `past` — и срок записи вышел."""
     import json
@@ -401,7 +412,9 @@ def test_rollback_now_ends_the_check_and_tells_the_admin(cli, capsys):
     assert cli.core.ends == 1 and cli.core.left == 0
     assert cli.store["app.firewall.enabled"] is False and cli.store["app.firewall.ssh_allow"] == []
     (text, _b), = cli.chat.sends
-    assert "<b>отменены</b>" in text and "не получено подтверждение" not in text
+    assert text == ("Изменения в списке адресов, которым разрешён SSH-доступ к серверу, <b>не применены</b> — "
+                    "отмена из SSH\n\nВозвращён доступ со всех адресов"), text
+    assert _last(cli)["ended_by"] == {"channel": "ssh", "user": "admin"}
     assert cli.chat.retired == [cli.chat.next_id]
     assert "ОТКАТ" in capsys.readouterr().out
 
@@ -441,6 +454,9 @@ def test_off_during_a_check_ends_it_and_removes_the_filter(cli):
     assert cli.core.ends == 1, "идущая проверка не снята"
     assert cli.core.removed == 1 and cli.store["app.firewall.enabled"] is False
     assert len(cli.chat.sends) == 1 and cli.chat.retired == [cli.chat.next_id], "сообщение проверки осталось в чате"
+    assert cli.chat.sends[0][0] == ("Изменения в списке адресов, которым разрешён SSH-доступ к серверу, "
+                                    "<b>не применены</b> — отмена из SSH\n\nВозвращён доступ со всех адресов")
+    assert _last(cli)["ended_by"] == {"channel": "ssh", "user": "admin"}
     assert _trial(cli) is None
 
 

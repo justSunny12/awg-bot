@@ -423,7 +423,7 @@ def cmd_deny(args) -> int:
 
 def cmd_off(_args) -> int:
     with _db() as db:
-        ended = fwtrial.cancel(db) if db is not None else None
+        ended = fwtrial.cancel(db, by=_who()) if db is not None else None
     if ended is not None:                            # шла проверка входа — она снята вместе с фильтром
         firewall_trial.off_to_chat(ended[1])
         print("проверка входа снята")
@@ -437,7 +437,7 @@ def cmd_off(_args) -> int:
 
 def cmd_rollback(_args) -> int:
     with _db() as db:
-        outcome, rec = fwtrial.rollback(db) if db is not None else (fwtrial.NONE, None)
+        outcome, rec = fwtrial.rollback(db, by=_who()) if db is not None else (fwtrial.NONE, None)
     if fwtrial.announced(rec):
         print("проверки входа нет — откатывать нечего")
         return 0
