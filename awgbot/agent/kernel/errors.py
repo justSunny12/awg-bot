@@ -44,6 +44,22 @@ class SchemaBehindError(MigrateError):
         self.latest = latest
 
 
+class SchemaRevError(MigrateError):
+    """Номер схемы базы — последний, а редакция последнего шага не та, что у кода:
+    шаг до выпуска дописывался, и базу переделала сборка с другой его редакцией.
+    Доделать её нечем — шаг исполняется целиком и один раз."""
+
+    why = "schema_rev"
+
+    def __init__(self, number: int, have: int, want: int) -> None:
+        super().__init__(f"база переделана другой сборкой шага схемы {number} (редакция базы {have}, код ждёт {want}) — "
+                         "верни установку к прежнему выпуску: `awg-bot rollback` (снимок данных) или восстановление "
+                         "из резервной копии")
+        self.number = number
+        self.have = have
+        self.want = want
+
+
 class SchemaPartialError(MigrateError):
     """Таблицы есть, а главной нет: первый старт оборвался посреди создания схемы."""
 

@@ -640,6 +640,22 @@ def test_string_imports_resolve_against_the_named_package():
     ("awgbot.bot.screens.devices", "awgbot.agent.zzdev.jobs.api", True),
     ("awgbot.bot.screens.devices", "awgbot.agent.zzdev.events.api", True),
     ("awgbot.bot.screens.devices", "awgbot.agent.models.api", True),
+    # агент из core — тот же договор: он клиент core, исполнение core ему не нужно
+    ("awgbot.agent.zzdev.ops", "awgbot.core.zziface.api", False),
+    ("awgbot.agent.kernel.zzclient", "awgbot.core.zziface.model", False),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.zzfw.host.api", False),       # вложенный модуль
+    ("awgbot.agent.zzdev.ops", "awgbot.core.zziface.ops", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.zziface", True),              # пакет модуля целиком
+    ("awgbot.agent.zzdev.ops", "awgbot.core.zziface.store.model", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.zziface.api._x", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.os", True),                   # общий слой core — не модуль с договором
+    ("awgbot.agent.zzdev.ops", "awgbot.core.os.api", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core.server", True),               # плоский файл части
+    ("awgbot.agent.zzdev.ops", "awgbot.core.compat", True),
+    ("awgbot.agent.zzdev.ops", "awgbot.core._x.api", True),
+    ("awgbot.bot.screens.devices", "awgbot.core.zziface.api", True),      # боту core не виден и договором
+    ("awgbot.core.zzfw.ops", "awgbot.agent.zzdev.api", True),             # обратно — нельзя: core агента не знает
+    ("awgbot.render.zzx", "awgbot.core.zziface.api", True),
     # сборка части (ASSEMBLY): плоский файл прямо в пакете части берёт исполнение своих модулей
     ("awgbot.core.server", "awgbot.core.zziface.ops", False),
     ("awgbot.core.main", "awgbot.core.zziface.ops", False),
@@ -658,6 +674,16 @@ def test_string_imports_resolve_against_the_named_package():
 def test_the_rules_follow_the_table(source, target, bad):
     """Таблица правил — по шапке файла: часть, цель, сторонний пакет, договор агента."""
     assert (breaks(source, target) is not None) is bad, (source, target, breaks(source, target))
+
+
+def test_an_agent_contract_itself_does_not_take_core_contracts():
+    """Агенту договоры core можно, а его собственным договорам (`api.py`, `model.py`) — нет: их
+    импортирует бот, и core доехал бы до него следом."""
+    path = PKG / "agent" / "zzdev" / "api.py"
+    src = "from awgbot.core.zziface import api as iface_api\nfrom awgbot.core.zziface.model import Peer\n"
+    hits = [h.split(": ")[1] for h in contract_imports(path, src)]
+    assert len(hits) == 2 and hits[0] == "awgbot.core.zziface.api" and hits[1].startswith("awgbot.core.zziface.model"), hits
+    assert breaks("awgbot.agent.zzdev.api", "awgbot.core.zziface.api") is None, "направление частей это позволяет"
 
 
 def test_assembly_does_not_lift_the_direction_between_parts():

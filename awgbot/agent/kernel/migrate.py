@@ -22,6 +22,22 @@
 - живая — шаги старше её номера, по одному.
 
 База с номером больше числа шагов кода — отказ: её оставил более новый код.
+
+Редакция шага. Пока шаг не вошёл в выпущенную сборку, его дописывают, и база,
+которую переделала сборка с прежней редакцией, новой редакции уже не получит:
+шаг исполняется целиком и один раз. Чтобы такая база не сошла за готовую,
+рядом с номером схемы лежит редакция последнего пройденного шага (`PRAGMA
+application_id` — второе число заголовка базы, пишется той же транзакцией):
+номер последний, а редакция не та, что у кода, — отказ `SchemaRevError`.
+С выпуском шаг замерзает вместе с редакцией, и сторож молчит.
+
+Шаг без внешних ключей (`Step.fk_off`). Перестройка таблицы-родителя (новая
+таблица, перенос строк, удаление прежней, переименование) при включённых ключах
+каскадом стёрла бы строки детей, а внутри транзакции SQLite ключи не
+переключает. Такой шаг идёт так: ключи выключаются на соединении ДО транзакции,
+перед коммитом — `PRAGMA foreign_key_check` (нарушение — провал шага с именами
+таблиц, база как была), после транзакции ключи включаются обратно; соединение,
+на котором они не включились, закрывается — следующее откроется с ними.
 """
 from __future__ import annotations
 
@@ -31,8 +47,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Final, Literal, Mapping, Sequence
 
 from .db import Kernel
-from .errors import (MigrateError, SchemaAheadError, SchemaBehindError, SchemaPartialError, StepFailedError,
-                     StepTableError, StepUnbalancedError)
+from .errors import (MigrateError, SchemaAheadError, SchemaBehindError, SchemaPartialError, SchemaRevError,
+                     StepFailedError, StepTableError, StepUnbalancedError)
 
 log = logging.getLogger("awgbot.kernel")
 
@@ -72,6 +88,8 @@ class Step:
     since: str                                          # выпуск, с которым шаг пришёл
     title: str
     run: StepFn
+    fk_off: bool = False                                # шаг перестраивает таблицы-родители: без внешних ключей
+    rev: int = 0                                        # редакция шага до выпуска; с выпуском замерзает
 
 
 # Шаги — модулями `steps/sNNN.py`; номера подряд от единицы. Импорт здесь, а не
@@ -113,6 +131,31 @@ def set_user_version(con: sqlite3.Connection, number: int) -> None:
     con.execute(f"PRAGMA user_version = {int(number)}")
 
 
+def revision(con: sqlite3.Connection) -> int:
+    return int(con.execute("PRAGMA application_id").fetchone()[0])
+
+
+def set_revision(con: sqlite3.Connection, rev: int) -> None:
+    """Редакция последнего пройденного шага — в заголовок базы, той же
+    транзакцией, что номер схемы и данные шага."""
+    con.execute(f"PRAGMA application_id = {int(rev)}")
+
+
+def stamp(con: sqlite3.Connection, steps: Sequence[Step] = STEPS) -> None:
+    """Отметки базы, созданной сразу последней схемой: номер и редакция
+    последнего шага — как у базы, которая этот шаг прошла."""
+    set_user_version(con, len(steps))
+    set_revision(con, steps[-1].rev if steps else 0)
+
+
+def _check_rev(con: sqlite3.Connection, steps: Sequence[Step], have: int) -> None:
+    """База на последнем номере — и редакция последнего шага должна быть та же.
+    Базам ниже последнего номера проверять нечего: пройденные ими шаги — прежние,
+    выпущенные, а последний они пройдут редакцией кода."""
+    if steps and have == len(steps) and revision(con) != steps[-1].rev:
+        raise SchemaRevError(have, revision(con), steps[-1].rev)
+
+
 def shape(con: sqlite3.Connection) -> Literal["empty", "partial", "live"]:
     names = {str(r[0]) for r in con.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
@@ -139,7 +182,10 @@ def pending(con: sqlite3.Connection, steps: Sequence[Step] = STEPS) -> int:
     kind = shape(con)
     if kind == "partial":
         raise SchemaPartialError(_tables(con))
-    return 0 if kind == "empty" else last - have
+    if kind == "empty":
+        return 0
+    _check_rev(con, steps, have)
+    return last - have
 
 
 def require_current(con: sqlite3.Connection, steps: Sequence[Step] = STEPS) -> None:
@@ -169,26 +215,73 @@ def unbalanced(counts: Counts) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _one(kernel: Kernel, step: Step) -> StepDone:
-    # Замок записи с первой строки, и не только ради «прочитал — записал»: без явного
-    # BEGIN правка схемы и номер в заголовке базы шли бы каждая своим коммитом, и
-    # упавший посреди шаг оставлял бы базу между номерами.
-    with kernel.tx(immediate=True):
+def _fk_off(kernel: Kernel, step: Step) -> None:
+    """Выключить внешние ключи на соединении потока — до транзакции шага: внутри
+    транзакции SQLite эту прагму молча не исполняет."""
+    con = kernel.conn()
+    if con.in_transaction:
+        raise StepFailedError(step.number, step.title, "шаг без внешних ключей начат внутри транзакции")
+    con.execute("PRAGMA foreign_keys = OFF")
+    if int(con.execute("PRAGMA foreign_keys").fetchone()[0]) != 0:
+        raise StepFailedError(step.number, step.title, "внешние ключи не выключились")
+
+
+def _fk_on(kernel: Kernel) -> None:
+    """Вернуть внешние ключи после транзакции шага, прошёл он или упал. Не
+    вернулись (транзакция не закрылась, соединение сломано) — соединение прочь:
+    жить без ключей ему нельзя, каскады удаления молча перестали бы работать, а
+    следующее соединение потока откроется с ключами."""
+    try:
         con = kernel.conn()
-        if user_version(con) != step.number - 1:
-            raise StepFailedError(step.number, step.title, "номер схемы базы изменился под шагом")
-        try:
-            counts = step.run(con, Ctx(number=step.number, log=log))
-        except MigrateError:
-            raise
-        except Exception as e:                          # noqa: BLE001 — любая причина шага — отказ перехода с её именем
-            raise StepFailedError(step.number, step.title, f"{type(e).__name__}: {e}") from e
-        if not con.in_transaction:
-            raise StepFailedError(step.number, step.title, "шаг закрыл транзакцию сам")
-        bad = unbalanced(counts)
-        if bad:
-            raise StepUnbalancedError(step.number, step.title, bad)
-        set_user_version(con, step.number)
+        con.execute("PRAGMA foreign_keys = ON")
+        ok = int(con.execute("PRAGMA foreign_keys").fetchone()[0]) == 1
+    except sqlite3.Error:
+        ok = False
+    if not ok:
+        log.warning("схема: внешние ключи на соединении не включились после шага — соединение закрыто")
+        kernel.close()
+
+
+def _fk_broken(con: sqlite3.Connection) -> tuple[str, ...]:
+    """«таблица (строк N)» по нарушениям внешних ключей во всей базе."""
+    seen: dict[str, int] = {}
+    for row in con.execute("PRAGMA foreign_key_check"):
+        seen[str(row[0])] = seen.get(str(row[0]), 0) + 1
+    return tuple(f"{t} (строк {n})" for t, n in sorted(seen.items()))
+
+
+def _one(kernel: Kernel, step: Step) -> StepDone:
+    if step.fk_off:
+        _fk_off(kernel, step)
+    try:
+        # Замок записи с первой строки, и не только ради «прочитал — записал»: без явного
+        # BEGIN правка схемы и номер в заголовке базы шли бы каждая своим коммитом, и
+        # упавший посреди шаг оставлял бы базу между номерами.
+        with kernel.tx(immediate=True):
+            con = kernel.conn()
+            if user_version(con) != step.number - 1:
+                raise StepFailedError(step.number, step.title, "номер схемы базы изменился под шагом")
+            try:
+                counts = step.run(con, Ctx(number=step.number, log=log))
+            except MigrateError:
+                raise
+            except Exception as e:                      # noqa: BLE001 — любая причина шага — отказ перехода с её именем
+                raise StepFailedError(step.number, step.title, f"{type(e).__name__}: {e}") from e
+            if not con.in_transaction:
+                raise StepFailedError(step.number, step.title, "шаг закрыл транзакцию сам")
+            bad = unbalanced(counts)
+            if bad:
+                raise StepUnbalancedError(step.number, step.title, bad)
+            if step.fk_off:
+                broken = _fk_broken(con)
+                if broken:
+                    raise StepFailedError(step.number, step.title,
+                                          "внешние ключи после шага не сходятся — " + ", ".join(broken))
+            set_user_version(con, step.number)
+            set_revision(con, step.rev)
+    finally:
+        if step.fk_off:
+            _fk_on(kernel)
     return StepDone(number=step.number, title=step.title, counts=dict(counts))
 
 
@@ -207,10 +300,11 @@ def run(kernel: Kernel, *, steps: Sequence[Step] = STEPS) -> Report:
     if kind == "partial":
         raise SchemaPartialError(_tables(con))
     if kind == "empty":
-        if have != last:
+        if have != last or (steps and revision(con) != steps[-1].rev):
             with kernel.tx(immediate=True):
-                set_user_version(kernel.conn(), last)
+                stamp(kernel.conn(), steps)
         return Report(before=have, after=last, fresh=True)
+    _check_rev(con, steps, have)
     done = []
     for step in steps[have:]:
         try:

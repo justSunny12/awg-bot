@@ -56,7 +56,7 @@ class SchemaMixin:
             _tables.ensure_identity(conn)
             _tables.ensure_services(conn)
             if fresh:
-                _migrate.set_user_version(conn, len(_migrate.STEPS))
+                _migrate.stamp(conn)
         self.ensure_twin_unique()
         self._ensure_service_client()
         self._ensure_db_line()

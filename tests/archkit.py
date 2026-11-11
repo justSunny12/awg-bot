@@ -8,7 +8,8 @@
   модуля;
 - обращения к механике загрузки и исполнения кода — запрет по упоминанию в
   новых частях (`importlib`, `__import__`, `exec`, `sys.modules`, …);
-- правила направления импортов между частями, чужого модуля и договора модулей агента;
+- правила направления импортов между частями, чужого модуля и договора модулей агента
+  (бот берёт у агента, а агент у core — только договоры модулей: `api` и `model`);
 - перечень модулей на начало переезда (кому положено наследие);
 - кто берёт `sqlite3` и кто сам открывает базу; наследование не от типа данных
   и не от исключения;
@@ -143,9 +144,11 @@ def _node_imports(node: ast.AST, pkg: str, root: Path) -> list[Imp]:
 
 def _forbidden_path(source: str, full: str) -> bool:
     """Путь цепочки или импортированного имени упирается в запретное: у чужого
-    модуля своей части — не договор; из бота в агент — не договор."""
+    модуля своей части — не договор; из бота в агент и из агента в core — не договор."""
     if foreign_private(source, full, tail=True) is not None:
         return True
+    if part_of(source) == "agent" and full.startswith("awgbot.core."):
+        return not is_core_contract(full, tail=True)
     return (part_of(source) == "bot" and full.startswith("awgbot.agent.")
             and not is_agent_contract(full, tail=True))
 
@@ -379,6 +382,19 @@ def is_agent_contract(target: str, prefix: str = "awgbot", tail: bool = False) -
     return contract_problem(bits[3:], tail) is None
 
 
+def is_core_contract(target: str, prefix: str = "awgbot", tail: bool = False) -> bool:
+    """`<prefix>.core.<модуль>(.<вложенный>)*.{api,model}`: модуль — не общий слой
+    core (`os`, `templates`, `keys`), не плоский файл части (`server`, `compat`, …)
+    и не закрытый; путь — по `contract_problem`. Агент — клиент core: сигнатуры
+    операций и типы ему нужны, чтобы звать core и держать его ответы, исполнение — нет."""
+    bits = target.split(".")
+    if len(bits) < 4 or bits[0] != prefix or bits[1] != "core":
+        return False
+    if bits[2] in NOT_MODULES["core"] or _private(bits[2]) or (PKG / "core" / f"{bits[2]}.py").is_file():
+        return False
+    return contract_problem(bits[3:], tail) is None
+
+
 # переходные плоские файлы агента: не пакеты модулей, правило чужого модуля к ним не относится
 AGENT_FLAT = frozenset({"models", "enums", "blocks", "access_cache"})
 OWN_PACKAGES = frozenset({"agent", "core", "bot"})
@@ -460,6 +476,8 @@ def breaks(source: str, target: str) -> str | None:
         bits = target.split(".")
         if part == "bot" and is_agent_contract(target):
             return None                                   # типы и сигнатуры операций агента — боту можно
+        if part == "agent" and is_core_contract(target):
+            return None                                   # типы и сигнатуры операций core — агенту, его клиенту, можно
         dest = bits[1] if len(bits) > 1 else ""
         if dest not in RULES[part]:
             return f"{part} → {dest or 'awgbot'}: можно только {', '.join(sorted(RULES[part]))}"
