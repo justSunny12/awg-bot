@@ -1,0 +1,38 @@
+"""server.py — сборка агента: модули получают ядро, часы и соседей.
+
+Модуль соседей не ищет: исполнение чужого договора ему отдаёт сборка. Пока
+часть областей живёт в прежнем слое, то, что модулям от них нужно, приходит
+портами — их отдаёт прежний слой, когда собирает агента над своей базой.
+Область переехала — порт здесь заменяется договором её модуля; прежний слой
+этот порт отдавать перестаёт.
+
+Собранный агент один на базу: у модулей общее ядро, а значит — одна
+транзакция потока и один порядок записи.
+"""
+from __future__ import annotations
+
+from typing import Callable, Final, Mapping
+
+from awgbot.agent.access import api as access_api
+from awgbot.agent.access.ops import Access
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.identity.ops import Identity
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.db import Kernel
+
+
+class Agent:
+    """Модули агента одной установки."""
+
+    def __init__(self, kernel: Kernel, *, clock: Clock, owners: access_api.Owners,
+                 profiled: Callable[[int], bool] | None = None,
+                 completes: Mapping[str, identity_api.Completes] | None = None) -> None:
+        """`owners` — кто чем владеет (профили и устройства): порт прежнего
+        слоя, пока модули профилей и устройств не собраны здесь. `profiled` —
+        есть ли у участника профиль. `completes` — достройщики кодов с целью
+        (`profile`, `holder`); без достройщика такой код через `identity.claim`
+        не открывается."""
+        self.kernel: Final = kernel
+        self.clock: Final = clock
+        self.identity: Final = Identity(kernel, clock=clock, completes=dict(completes or {}), profiled=profiled)
+        self.access: Final = Access(identity=self.identity, owners=owners, snapshot=kernel.snapshot)

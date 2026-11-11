@@ -1,0 +1,93 @@
+"""api.py — договор модуля users: профили.
+
+Приглашение профиля — код модуля идентичности: этот модуль решает, что код
+профилю положен, и просит его выпустить; предъявляет код человек у
+идентичности (`identity.claim`), а та зовёт достройщика этого модуля
+(`claimed`) — профиль получает участника и становится активным.
+
+Срок подписки и пределы трафика нового профиля задают их модули — в той же
+пачке действий клиента.
+"""
+from __future__ import annotations
+
+from typing import Protocol
+
+from awgbot.agent.access.model import ProfileId
+from awgbot.agent.blocks.model import Reasons
+from awgbot.agent.identity.model import Claimed, Issued, ParticipantId
+from awgbot.agent.users.model import Created, DeviceLimit, Name, Owned, Profile, Removed
+from awgbot.proto.ops import act, read
+from awgbot.proto.types import Page
+
+
+class Api(Protocol):
+    # ── чтение ───────────────────────────────────────────────────────────────
+    @read
+    def get(self, profile: ProfileId) -> Profile:
+        """Профиль по номеру; нет — `failed{why: no_profile}`."""
+
+    @read
+    def list(self, after: int = 0, limit: int = 50) -> Page[Profile]:
+        """Профили по возрастанию номера, начиная за `after`: обычные и
+        держатели; служебного в перечне нет."""
+
+    @read
+    def admin(self) -> Profile | None:
+        """Профиль администратора; `None` — ещё не заведён."""
+
+    @read
+    def of_participant(self, participant: ParticipantId) -> Owned:
+        """Что принадлежит участнику — для проверки прав и `whoami`."""
+
+    @read
+    def service(self) -> ProfileId:
+        """Служебный профиль (он есть всегда)."""
+
+    # ── действия администратора ──────────────────────────────────────────────
+    @act
+    def create(self, name: Name, device_limit: DeviceLimit) -> Created:
+        """Завести профиль, ждущий приглашения, и выпустить ему код."""
+
+    @act
+    def invite(self, profile: ProfileId) -> Issued:
+        """Выпустить приглашение заново (ссылка потеряна): прежний код гаснет.
+        Приглашение уже предъявлено — `failed{why: active}`."""
+
+    @act
+    def limit_put(self, profile: ProfileId, device_limit: DeviceLimit) -> Profile:
+        """Число мест под устройства; меньше занятого — можно: лишние
+        устройства остаются, новые не добавить."""
+
+    @act
+    def remove(self, profile: ProfileId) -> Removed:
+        """Удалить профиль вместе с устройствами. Пир устройства не снялся в
+        ядре — устройство и профиль остаются: доступ работал бы, а записи, по
+        которой его найти, не стало бы. Удалён — его участник без ролей
+        убирается у идентичности, живое приглашение гаснет. Служебный профиль и
+        профиль администратора — `failed{why: service}`."""
+
+    # ── для модулей агента ───────────────────────────────────────────────────
+    @act
+    def admin_ensure(self) -> Profile:
+        """Профиль администратора есть: без срока и без предела мест, активный,
+        у участника с ролью `admin`. Зовётся на старте; повтор ничего не меняет."""
+
+    @act
+    def holder_ensure(self, participant: ParticipantId, name: Name) -> Profile:
+        """Профиль-держатель участника: есть — он, нет — заводится с этим
+        именем. У участника свой профиль — он и держит (заводить нечего)."""
+
+    @act
+    def mask_put(self, profile: ProfileId, add: Reasons, drop: Reasons) -> Reasons:
+        """Изменить маску причин профиля одной записью — только модулю
+        блокировок. Ответ — причины после записи; профиля нет — пусто."""
+
+    @act
+    def claimed(self, claimed: Claimed) -> None:
+        """Достройщик кода `profile` — в транзакции `identity.claim`: профиль
+        `claimed.target` получает участника и становится активным. У участника
+        уже есть свой профиль — `failed{why: has_access}`; профиля нет —
+        `failed{why: target_gone}`. Участник держал чужие устройства
+        (профиль-держатель): все они переходят в новый профиль насовсем, сколько
+        бы мест в нём ни было, причины прежнего владельца с них снимаются и
+        ложатся причины нового, профиль-держатель закрывается."""

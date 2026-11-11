@@ -81,6 +81,21 @@ class DevicesMixin:
             f" AND {self._friend_visible_where()} ORDER BY d.created_at, d.id",
             (client_id,)).fetchall()]
 
+    def profiles_of_participant(self, participant: int) -> tuple[Optional[int], Optional[int], str]:
+        """Что принадлежит участнику: (свой профиль, профиль-держатель, имя профиля). Профиль у
+        участника один. Обычный — свой; он же и держатель, если профилю передавали устройства.
+        Профиль вида «гость» — только держатель. Служебный никому не принадлежит."""
+        con = self._connection()
+        r = con.execute("SELECT id, kind, name FROM clients WHERE participant_id = ? AND is_service = 0",
+                        (int(participant),)).fetchone()
+        if r is None:
+            return None, None, ""
+        pid, name = int(r["id"]), str(r["name"] or "")
+        if r["kind"] == "guest":
+            return None, pid, name
+        holds = con.execute("SELECT 1 FROM devices WHERE holder_client_id = ? LIMIT 1", (pid,)).fetchone()
+        return pid, (pid if holds is not None else None), name
+
     def set_device_holder(self, device_id: int, holder_client_id: Optional[int]) -> None:
         """Назначить держателя (None — устройство снова своё у владельца).
         Ожидающее приглашение при этом снимается: оно исполнено или отменено."""

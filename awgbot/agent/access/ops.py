@@ -181,6 +181,9 @@ class Access:
                 owner, holder = self._owners.device_owners(target)
                 mine = ((seen.profile is not None and owner == seen.profile)
                         or (seen.holder is not None and holder == seen.holder))
+            elif rule.owning == "owned":
+                owner, _holder = self._owners.device_owners(target)
+                mine = seen.profile is not None and owner == seen.profile
             else:
                 mine = False                             # правило, которого исполнитель не знает, не пропускает
         if not mine:

@@ -27,6 +27,7 @@ ANYONE_WITH_A_PROFILE = frozenset({"user", "holder", "admin", "peer_admin"})
 POLICY = {
     "t.profile": Rule(roles=ANYONE_WITH_A_PROFILE, owning="profile", arg="profile", target="profile"),
     "t.device": Rule(roles=ANYONE_WITH_A_PROFILE, owning="device", arg="device", target="device"),
+    "t.owned": Rule(roles=ANYONE_WITH_A_PROFILE, owning="owned", arg="device", target="device"),
     "t.free": Rule(roles=frozenset({"user"})),
     "t.unnamed": Rule(roles=ANYONE_WITH_A_PROFILE, owning="profile"),
 }
@@ -97,6 +98,28 @@ def test_a_device_target_is_own_or_handed_over(stand, kind, target, want):
 @pytest.mark.parametrize("target", [OWN_DEVICE, HELD_DEVICE, FOREIGN_DEVICE, NOWHERE])
 def test_administrators_pass_the_device_rule_on_any_device(stand, kind, target):
     assert check(stand, kind, "t.device", {"device": target}) is None
+
+
+@pytest.mark.parametrize("kind, target, want", [
+    ("user", OWN_DEVICE, None),
+    ("key_user", OWN_DEVICE, None),
+    ("holder", HELD_DEVICE, OWNER),              # переданным распоряжается хозяин, не держатель
+    ("user", HELD_DEVICE, OWNER),
+    ("user", FOREIGN_DEVICE, OWNER),
+    ("holder", OWN_DEVICE, OWNER),
+    ("user", NOWHERE, OWNER),
+    ("stranger", OWN_DEVICE, OWNER),
+])
+def test_an_owned_target_is_a_device_of_the_actors_own_profile_only(stand, kind, target, want):
+    """Удалить устройство или передать его дальше вправе хозяин: держатель, принятый за
+    хозяина, удалил бы чужое устройство или отдал бы его третьему."""
+    assert check(stand, kind, "t.owned", {"device": target}) == want
+
+
+@pytest.mark.parametrize("kind", STAFF_KINDS)
+@pytest.mark.parametrize("target", [OWN_DEVICE, HELD_DEVICE, FOREIGN_DEVICE, NOWHERE])
+def test_administrators_pass_the_owned_rule_on_any_device(stand, kind, target):
+    assert check(stand, kind, "t.owned", {"device": target}) is None
 
 
 def test_the_device_of_the_holders_owner_is_not_handed_over_by_the_profile(stand):

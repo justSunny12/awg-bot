@@ -4,6 +4,8 @@ base.py — основание Services: конструктор, общие ат
 """
 from __future__ import annotations
 
+import functools
+
 
 def _e(s: str) -> str:
     return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
@@ -52,6 +54,13 @@ class ServicesBase:
         if dev is None:
             return "?"
         return self._link(f"dev-{int(dev.id)}", f"«{dev.name}»")
+
+    @functools.cached_property
+    def agent(self):
+        """Модули агента над этой же базой (идентичность, права, переезжающие области):
+        собираются при первом обращении, один раз на экземпляр."""
+        from awgbot.domain.services import agentwire
+        return agentwire.build(self)
 
     def __init__(self, db):
         self.db = db

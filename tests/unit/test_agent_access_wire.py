@@ -203,7 +203,9 @@ def test_an_operation_for_the_agent_itself_is_closed_to_every_class(agent):
     keyed, error = agent.session("cli", key=admin_key)
     assert error is None
     sessions.append((keyed, keyed.key_actor))
-    own = sorted(name for name, rule in POLICY.items() if not rule.roles and not rule.anyone)
+    # стенд несёт исполнение identity и access: операции прочих модулей ему неизвестны
+    own = sorted(name for name, rule in POLICY.items()
+                 if not rule.roles and not rule.anyone and name.startswith(("identity.", "access.")))
     assert own, "в политике есть операции для своих"
     for name in own:
         for s, actor in sessions:

@@ -396,7 +396,7 @@ def is_core_contract(target: str, prefix: str = "awgbot", tail: bool = False) ->
 
 
 # переходные плоские файлы агента: не пакеты модулей, правило чужого модуля к ним не относится
-AGENT_FLAT = frozenset({"models", "enums", "blocks", "access_cache"})
+AGENT_FLAT = frozenset({"models", "enums", "access_cache"})
 OWN_PACKAGES = frozenset({"agent", "core", "bot"})
 
 

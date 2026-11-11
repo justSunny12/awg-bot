@@ -40,6 +40,9 @@ class Rule:
 ADMINS: Final[frozenset[RoleName]] = frozenset({"admin"})
 STAFF: Final[frozenset[RoleName]] = frozenset({"admin", "peer_admin"})
 
+USERS: Final[frozenset[RoleName]] = frozenset({"admin", "user"})             # администратор и владелец профиля
+HANDS: Final[frozenset[RoleName]] = frozenset({"admin", "user", "holder"})   # и держатель переданного устройства
+
 _OWN: Final = Rule()                                     # только модули агента в своём процессе
 _TERMINAL: Final = Rule(roles=ADMINS, via=frozenset({"cli"}))   # администратор с терминала сервера
 
@@ -65,4 +68,51 @@ POLICY: Final[Mapping[str, Rule]] = {
     "identity.apikey_revoke": _TERMINAL,
     "identity.apikey_list": _TERMINAL,
     "identity.apikey_verify": _OWN,                      # ключ сверяет привет сессии, не клиент
+    # users: профилями распоряжается администратор; пользователь видит только свой
+    "users.get": Rule(roles=USERS, owning="profile", arg="profile"),
+    "users.list": Rule(roles=ADMINS),
+    "users.admin": Rule(roles=ADMINS),
+    "users.of_participant": _OWN,
+    "users.service": _OWN,
+    "users.create": Rule(roles=ADMINS),
+    "users.invite": Rule(roles=ADMINS, arg="profile", target="profile"),
+    "users.limit_put": Rule(roles=ADMINS, arg="profile", target="profile"),
+    "users.remove": Rule(roles=ADMINS, arg="profile", target="profile"),
+    "users.admin_ensure": _OWN,
+    "users.holder_ensure": _OWN,
+    "users.mask_put": _OWN,
+    "users.claimed": _OWN,                               # достройщика зовёт identity.claim, не клиент
+    # devices: своими устройствами распоряжается владелец; держателю — смотреть и получать конфиг
+    # (его переданные устройства называет whoami)
+    "devices.get": Rule(roles=HANDS, owning="device", arg="device"),
+    "devices.list": Rule(roles=USERS, owning="profile", arg="profile"),
+    "devices.held": Rule(roles=ADMINS),
+    "devices.count": Rule(roles=USERS, owning="profile", arg="profile"),
+    "devices.owners": _OWN,
+    "devices.wire": _OWN,
+    "devices.secret": _OWN,                              # ключи — только сборке конфига
+    "devices.add": Rule(roles=USERS, owning="profile", arg="profile", target="profile"),
+    "devices.remove": Rule(roles=USERS, owning="owned", arg="device", target="device"),
+    "devices.rename": Rule(roles=USERS, owning="owned", arg="device", target="device"),
+    "devices.rekey": Rule(roles=ADMINS, arg="device", target="device"),
+    "devices.move": Rule(roles=ADMINS, arg="device", target="device"),
+    "devices.handover": Rule(roles=USERS, owning="owned", arg="device", target="device"),
+    "devices.mask_put": _OWN,
+    "devices.lost": _OWN,
+    "devices.quarantine": _OWN,
+    "devices.claimed": _OWN,
+    # blocks: устройство закрывает владелец, держатель и администратор (кому какая причина —
+    # решает операция); профиль — только администратор
+    "blocks.device_block": Rule(roles=HANDS, owning="device", arg="device", target="device"),
+    "blocks.device_unblock": Rule(roles=HANDS, owning="device", arg="device", target="device"),
+    "blocks.profile_block": Rule(roles=ADMINS, arg="profile", target="profile"),
+    "blocks.profile_unblock": Rule(roles=ADMINS, arg="profile", target="profile"),
+    "blocks.device_put": _OWN,
+    "blocks.profile_put": _OWN,
+    "blocks.device_inherit": _OWN,
+    "configs.of_device": Rule(roles=HANDS, owning="device", arg="device"),
+    "configs.of_gateway": _OWN,                          # конфиг шлюза — только набору шлюза
+    # peers: сверки зовут такты агента
+    "peers.sweep": _OWN,
+    "peers.blocks_sync": _OWN,
 }
