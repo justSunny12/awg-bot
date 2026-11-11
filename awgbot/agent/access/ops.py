@@ -152,7 +152,10 @@ class Access:
                 raise _denied(ROLE)                      # для своих: с провода — никому, роли не смотрим
             with self._scope():
                 roles = self._look(actor).roles
-            if not roles & rule.roles:
+                # Установка без администратора: назначить его вправе root этого сервера — у его
+                # привязки участника ещё нет, а значит и роли; кроме терминала так не входит никто.
+                first = rule.unclaimed and actor == "cli:root" and self._identity.admin() is None
+            if not roles & rule.roles and not first:
                 raise _denied(ROLE)
         if rule.via and actor.partition(":")[0] not in rule.via:
             raise _denied(VIA)

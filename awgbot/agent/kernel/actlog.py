@@ -7,8 +7,10 @@
 
 Не пишутся: чтения (их диспетчер сюда не приводит), действия самого агента
 (`system:*` — такты и автоматы: журнал отвечает на вопрос «кто из людей и
-клиентов это сделал») и повтор действия под уже исполненным ключом
-идемпотентности (второй раз оно не исполнялось).
+клиентов это сделал»), действия гостевого экземпляра второго сервера
+(`guest:*` — их журнал ведёт он сам, в своей базе) и повтор действия под уже
+исполненным ключом идемпотентности (второй раз оно не исполнялось). Пишутся
+только акторы-люди и их клиенты: `telegram:*`, `cli:*`, `apikey:*`.
 
 Срок хранения — настройка в днях, её читает сборка и передаёт уборке; потолок
 числа строк — константа: журнал растёт от действий клиентов, и без потолка
@@ -44,6 +46,7 @@ EVT_TRIMMED: Final = "evt_service_action_log_trimmed"
 STORE_TZ: Final = timezone(timedelta(hours=3))
 
 SYSTEM_PREFIX: Final = "system:"
+LOGGED: Final = ("telegram:", "cli:", "apikey:")       # чьи действия идут в журнал
 
 # (операция, аргументы) → цель: «profile:12», «device:40»; пусто — цели нет
 TargetOf = Callable[[str, Mapping[str, Any]], str]
@@ -90,7 +93,7 @@ class ActionLog:
     def write(self, actor: str, op: str, *, target: str = "", outcome: str = "ok", req: str = "") -> None:
         """Строка журнала. Действие агента (`system:*`) не пишется и здесь —
         правило одно, каким бы путём строка ни пришла."""
-        if actor.startswith(SYSTEM_PREFIX):
+        if not actor.startswith(LOGGED):
             return
         with self._kernel.tx() as cur:
             cur.execute("INSERT INTO action_log (at, actor, op, target, outcome, req) VALUES (?, ?, ?, ?, ?, ?)",

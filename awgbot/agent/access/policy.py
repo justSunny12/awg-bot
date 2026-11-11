@@ -24,9 +24,13 @@ class Rule:
     проходят правило владения всегда: цель им не нужно доказывать. `owning` и
     `arg` — правило владения и имя аргумента с целью; `via` — через каких
     поставщиков операция доступна (пусто — через любого). `target` — вид цели
-    для журнала действий (`profile`, `device`; пусто — цели нет)."""
+    для журнала действий (`profile`, `device`; пусто — цели нет). `unclaimed` —
+    операция открыта терминалу сервера (`cli:root`), пока роли `admin` нет ни
+    у кого: на установке без администратора root и есть тот, кто вправе его
+    назначить, а участника у его привязки ещё нет."""
     roles: frozenset[RoleName] = frozenset()
     anyone: bool = False
+    unclaimed: bool = False
     owning: Owning = "none"
     arg: str = ""
     via: frozenset[Via] = frozenset()
@@ -52,7 +56,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "identity.code_drop": _OWN,
     "identity.code_retarget": _OWN,
     "identity.code_live": _OWN,
-    "identity.admin_code": _TERMINAL,
+    "identity.admin_code": Rule(roles=ADMINS, via=frozenset({"cli"}), unclaimed=True),
     "identity.admin_put": _OWN,
     "identity.peer_admin_put": _OWN,
     "identity.label_put": _OWN,

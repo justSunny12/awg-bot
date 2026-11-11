@@ -249,10 +249,18 @@ def test_an_action_without_an_actor_is_not_written(journal, kernel, api):
     assert _lines(kernel) == []
 
 
-@pytest.mark.parametrize("actor", ["telegram:123", "cli:root", "apikey:k7f2aa01", "guest:rsv"])
+@pytest.mark.parametrize("actor", ["telegram:123", "cli:root", "apikey:k7f2aa01"])
 def test_every_outside_actor_is_written(journal, kernel, actor):
     journal.on_act(Call(Session("bot"), "things.add", actor, "b1", None), {}, Outcome(result=1))
     assert [line[0] for line in _lines(kernel)] == [actor]
+
+
+@pytest.mark.parametrize("actor", ["guest:rsv", "system:tick", "link:gw1"])
+def test_only_people_and_their_clients_are_written(journal, kernel, actor):
+    """Гостевой экземпляр второго сервера ведёт свой журнал в своей базе; агент — не человек."""
+    journal.on_act(Call(Session("guest"), "things.add", actor, "b1", None), {}, Outcome(result=1))
+    journal.write(actor, "things.add")
+    assert _lines(kernel) == []
 
 
 # ── срок ─────────────────────────────────────────────────────────────────────
