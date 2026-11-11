@@ -1,0 +1,37 @@
+"""_put.py — постановка принятой таблицы: одна на все случаи.
+
+Правка списка, включение, сверка, смена состава сети другими модулями — все
+идут сюда; `host_put` службы хоста больше ниоткуда не зовётся. Постановка,
+заставшая в ядре идущую пробу, снимает её — и здесь же закрывает её запись:
+«подтверждена», если шло подтверждение, иначе «оборвана». Закрывает тот, кто
+узнал: такту закрытую запись остаётся только сообщить.
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from awgbot.agent.firewall import _trial
+from awgbot.agent.firewall._ports import Refused
+from awgbot.core.fw.model import HostPut, HostSpec
+
+if TYPE_CHECKING:
+    from awgbot.agent.firewall.ops import Firewall
+
+
+def put(fw: "Firewall", spec: HostSpec) -> HostPut:
+    """Поставить таблицу принятой. Отказ службы хоста — `Refused`."""
+    got = fw.p.core.host_put(spec)
+    if got.try_ended:
+        with fw.store.tx(immediate=True):
+            rec = fw.store.trial()
+            if rec is not None:
+                _trial.close(fw, rec, _trial.CONFIRMED if rec.get("phase") == _trial.CONFIRMING else _trial.CUT)
+    return got
+
+
+def put_or_refuse(fw: "Firewall", spec: HostSpec) -> HostPut:
+    """То же; отказ службы хоста — отказом модуля."""
+    try:
+        return put(fw, spec)
+    except Refused as e:
+        raise fw.refusal(e) from None

@@ -1,0 +1,79 @@
+"""_ports.py — что модулю firewall нужно от службы хоста и прежнего слоя."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Final, Protocol, Sequence
+
+from awgbot.agent.firewall.spec.sources import Sources
+from awgbot.core.fw.model import HostPut, HostSpec, HostState
+
+
+class Refused(Exception):
+    """Служба хоста не ответила или отказала. `name` — вид её отказа
+    (`unavailable`, `busy`, `invalid`, `failed`), `why` — причина, если названа,
+    `detail` — её слова (команда и хвост вывода)."""
+
+    def __init__(self, name: str, why: str = "", detail: str = "") -> None:
+        super().__init__(f"{name}{': ' + why if why else ''}{' — ' + detail if detail else ''}")
+        self.name: Final = name
+        self.why: Final = why
+        self.detail: Final = detail
+
+
+class Core(Protocol):
+    """Таблица файервола у службы хоста; любой её отказ — `Refused`."""
+
+    def host_put(self, spec: HostSpec) -> HostPut: ...
+
+    def host_try(self, spec: HostSpec, seconds: int) -> None: ...
+
+    def host_try_end(self) -> bool: ...
+
+    def host_state(self) -> HostState: ...
+
+
+class Settings(Protocol):
+    """Настройки файервола установки — пишет прежний слой (модулю они закрыты)."""
+
+    def allow(self) -> list[str]:
+        """Список входа, как записан."""
+
+    def enabled(self) -> bool: ...
+
+    def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None) -> None:
+        """Записать названное. Запись этого модуля наблюдатель настроек второй
+        постановкой не сопровождает — таблицу ставит сам модуль."""
+
+
+class Host(Protocol):
+    """Прочее о хосте: текст таблицы, файл загрузки, вторые владельцы правил, прежние ворота."""
+
+    def table(self, spec: HostSpec) -> str:
+        """Текст таблицы по спецификации — как его поставит служба хоста."""
+
+    def in_file(self, spec: HostSpec) -> bool:
+        """Файл загрузки совпадает с текстом этой спецификации."""
+
+    def ufw(self) -> bool: ...
+
+    def firewalld(self) -> bool: ...
+
+    def gate_retire(self) -> bool:
+        """Снять прежние ворота входа из туннеля; `True` — что-то снято. Отказ — `Refused`."""
+
+
+@dataclass(frozen=True)
+class Conf:
+    trial_seconds: int = 180                             # срок пробы, если вызывающий не назвал
+
+
+@dataclass(frozen=True)
+class Ports:
+    """`resolve` — чем разрешать имена списка входа (не названо — резолв модуля
+    с кэшем процесса)."""
+    core: Core
+    sources: Sources
+    settings: Settings
+    host: Host
+    conf: Callable[[], Conf]
+    resolve: Callable[[str], Sequence[str]] | None = None
