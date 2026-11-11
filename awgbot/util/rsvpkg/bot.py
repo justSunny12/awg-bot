@@ -6,8 +6,9 @@ bot.py — часть бота пакета: реплика БД (едет дв�
 того, что резерву не нужно никогда: закрытых ключей устройств, фразы и ключа
 бэкапов, ключей слотов и заявок сопряжения, состояния обновлений и самого
 резерва, токенов ботов шлюзов. Из `server_state` едут только ключи белого
-списка `GUEST_STATE`; новый ключ, не названный здесь, в пакет не попадает —
-сторож в тестах это проверяет по реальной базе.
+списка `GUEST_STATE` (пометка `replica` ключа в реестре владения,
+`proto/owners.toml`); новый ключ без неё в пакет не попадает — сторож в
+тестах это проверяет по реальной базе.
 
 Настройки — значения из `conf/*.yaml` по белому списку файлов; строки,
 похожие на пути, отбрасываются: файловые ключи резерв ставит сам. Из
@@ -21,19 +22,16 @@ import os
 import sqlite3
 import tempfile
 
+from awgbot.proto import owners
 from awgbot.util.dbnames import HISTORY_TABLES, HOST_TRIMMED
 
-# ключи server_state, которые едут в реплику (остальные — нет)
-GUEST_STATE: tuple[str, ...] = (
-    "email_check", "email_login", "email_password",       # ящик и код выхода из паузы
-    "private_dns_decision",                               # решение админа о резолвере
-    "routing_active_gateway", "routing_manual_hold",      # активный слот и ручной выбор
-    "move_notified",                                      # «переподключи VPN» уже ушло (один раз на переезд)
-    "migration_state", "migration_ready_announced",       # окно переезда профилей: двойники ждут рукопожатия и на клоне
-)
-# что не едет никогда — сторож: ключ с таким началом в реплике — ошибка сборки
-FORBIDDEN_STATE: tuple[str, ...] = ("backup_", "gw_", "gwcfg_", "gwlink_", "gwupd", "update_", "updates_",
-                                    "fleet_", "rsv_", "restore_", "host_boot_id", "admin_bootstrap_device")
+# ключи server_state, которые едут в реплику (остальные — нет): поле replica ключа в реестре
+# владения — ящик и код выхода из паузы, решение о резолвере, активный слот и ручной выбор,
+# отметка «переподключи VPN», окно переезда профилей
+GUEST_STATE: tuple[str, ...] = owners.load().state_forms(replica="in")
+# что не едет никогда — сторож: ключ с таким началом в реплике — ошибка сборки. Начала
+# записаны в реестре отдельно от ключей: второй взгляд на случай ключа, записанного едущим по ошибке
+FORBIDDEN_STATE: tuple[str, ...] = owners.load().state_prefixes(replica="never")
 # файлы настроек, значения которых едут (`conf/<имя>.yaml`)
 CONF_FILES: tuple[str, ...] = ("subscription", "grace", "limits", "pause", "quiet_hours", "notifications",
                                "email", "resource_alerts")

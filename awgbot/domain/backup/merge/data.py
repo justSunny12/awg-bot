@@ -18,27 +18,29 @@ import sqlite3
 
 from awgbot.common import config
 from awgbot.domain.services.gateway_link import slotkeys
+from awgbot.proto import owners
 
 from .. import plan as _plan
 
 # настройки сущностей, которые есть в обеих базах, — из бэкапа (та же линия)
 CLIENT_FROM_COPY = ("name", "device_limit", "kind", "routing_allowed")
 DEVICE_FROM_COPY = ("name", "routing_on")
+# Что восстановление делает с ключом server_state, записано у ключа в реестре
+# владения (поле backup); перечни ниже — выборки из него.
+_OWNERS = owners.load()
 # ключи server_state из бэкапа на той же линии; прочие — текущие
-STATE_FROM_COPY = ("gwlink_own_lists", "email_login", "email_password", "private_dns_decision")
-STATE_RESET = ("email_check",)            # почта из бэкапа проверится заново
-# ключи server_state, текущие на любой линии: журнал снятых слотов, факты
-# бота, кода и хоста (загрузка, старт сервиса — иначе ложное «хост
-# перезагружен»)
-STATE_ALWAYS_CURRENT = (_plan.REMOVED_KEY, "bot_identity", "restore_wait", "backup_event_due", "updates_muted",
-                        "fleet_target", "fleet_release",      # выпуск набора — версия ЭТОГО сервера, не чужого
-                        "host_boot_id", "service_started_at", "routing_host_boot_id", "routing_host_boot_at")
+STATE_FROM_COPY = _OWNERS.state_forms(backup="copy")
+STATE_RESET = _OWNERS.state_forms(backup="reset")            # почта из бэкапа проверится заново
+# ключи server_state, текущие на любой линии: журнал снятых слотов
+# (_plan.REMOVED_KEY), факты бота, кода и хоста (загрузка, старт сервиса —
+# иначе ложное «хост перезагружен»), выпуск набора — версия ЭТОГО сервера
+STATE_ALWAYS_CURRENT = _OWNERS.state_forms(backup="current")
 # GLOB: «_» — буква, а не любой знак. gw_join_<n> — заявки сопряжения всех
 # номеров слотов: линк на ключах токена стоит на этом хосте, запись о нём —
 # тоже этого хоста (иначе штамп без записи — карантин без возврата)
-STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
+STATE_ALWAYS_CURRENT_PREFIX = _OWNERS.state_prefixes(backup="current")
 # фраза — та, что человек знает сейчас; на другой линии без текущей — из бэкапа
-PHRASE_KEYS = ("backup_passphrase", "backup_key")
+PHRASE_KEYS = _OWNERS.state_forms(backup="phrase")
 
 # таблицы, которые держат device_id (удаление устройства бэкапа при конфликте адреса)
 _DEVICE_TABLES = ("device_traffic", "device_friend", "traffic_samples", "rf_samples", "migration_cohort")

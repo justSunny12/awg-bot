@@ -49,11 +49,26 @@ def test_each_part_package_exists_and_says_what_it_is(name):
 
 # ── реестр владения ─────────────────────────────────────────────────────────
 
-def missing_owners(registry, pkg: Path = PKG) -> list[str]:
-    """Записи реестра, чей владелец не существующий пакет или модуль своей части."""
+# Таблицы базы и ключи состояния записаны в реестр все сразу — раньше, чем их владельцы
+# переехали: по реестру раскладывается состояние и выводятся перечни журнала, реплики и копий.
+# Здесь — модули агента, которых ещё нет; опечатка в имени владельца в перечень не попадёт.
+AHEAD = frozenset({
+    "agent.users", "agent.subscription", "agent.traffic", "agent.devices", "agent.routing", "agent.migration",
+    "agent.kernel", "agent.slots", "agent.gw", "agent.reserve", "agent.reserve.pair", "agent.reserve.journal",
+    "agent.channels.telegram", "agent.backups", "agent.updates", "agent.health", "agent.mail", "agent.resolver",
+    "agent.sshaccess", "agent.firewall",
+})
+AHEAD_KINDS = frozenset({"db", "state"})
+
+
+def missing_owners(registry, pkg: Path = PKG, ahead: frozenset = frozenset()) -> list[str]:
+    """Записи реестра, чей владелец не существующий пакет или модуль своей части; владелец
+    таблицы или ключей состояния из `ahead` — модуль, который ещё переедет."""
     out = []
     for rec in registry.records:
         path = pkg.joinpath(*rec.owner.split("."))
+        if rec.kind in AHEAD_KINDS and rec.owner in ahead:
+            continue
         if not (path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()):
             out.append(f'[{rec.kind}."{rec.name}"]: владелец {rec.owner} — нет awgbot/{rec.owner.replace(".", "/")}')
     return out
@@ -63,13 +78,24 @@ def test_the_owners_registry_loads_and_every_owner_exists():
     from awgbot.proto import owners
     owners.load.cache_clear()
     registry = owners.load()
-    bad = missing_owners(registry)
-    assert not bad, "в owners.toml владелец указывает в пустоту — поправь запись или перенеси модуль:\n" + "\n".join(bad)
+    bad = missing_owners(registry, ahead=AHEAD)
+    assert not bad, ("в owners.toml владелец указывает в пустоту — поправь запись или перенеси модуль "
+                     "(будущий владелец таблицы или ключей состояния — в AHEAD):\n" + "\n".join(bad))
+    unused = AHEAD - {rec.owner for rec in registry.records if rec.kind in AHEAD_KINDS}
+    assert not unused, f"в AHEAD модули, которыми реестр не владеет ничем: {sorted(unused)}"
+
+
+def test_an_owner_ahead_of_its_move_is_let_through_only_for_tables_and_state():
+    from awgbot.proto import owners
+    reg = owners.parse('[db."users"]\nowner = "agent.nosuchmodule"\n'
+                       '[state."st_x"]\nowner = "agent.nosuchmodule"\nkeys = ["x_key"]\n'
+                       '[sock."x"]\nowner = "agent.nosuchmodule"\n')
+    bad = missing_owners(reg, ahead=frozenset({"agent.nosuchmodule"}))
+    assert len(bad) == 1 and bad[0].startswith('[sock."x"]'), bad
 
 
 def test_the_owner_check_sees_a_dead_owner():
-    """Сторож сторожа: запись на несуществующий модуль ловится, на существующий —
-    нет (сегодня в реестре записей нет — проверка обязана работать, когда появятся)."""
+    """Сторож сторожа: запись на несуществующий модуль ловится, на существующий — нет."""
     from awgbot.proto import owners
     reg = owners.parse('[db."clients"]\nowner = "agent"\n'
                        '[db."users"]\nowner = "agent.nosuchmodule"\n'

@@ -26,6 +26,8 @@ policy.py — реестр правил слияния при возврате �
 """
 from __future__ import annotations
 
+from awgbot.proto import owners
+
 CHANGED, MASK, COUNTER, MAX, CUR, REP, KEY = "changed", "mask", "counter", "max", "cur", "rep", "key"
 
 # таблицы данных пользователей: ключ строки → правила колонок
@@ -82,15 +84,13 @@ TABLES: dict[str, dict] = {
     },
 }
 
-TABLE_CUR: tuple[str, ...] = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
-                               "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen")
-TABLE_REP: tuple[str, ...] = ("ui_state",)
-TABLE_APPEND: tuple[str, ...] = (
-    "client_pause_histories", "client_grace_histories", "client_subscription_histories", "client_quota_histories",
-    "device_friend_histories", "client_block_histories", "clients_histories", "devices_histories",
-    "device_quota_histories", "traffic_monthly", "server_traffic_monthly",
-)
-TABLE_STATE: tuple[str, ...] = ("server_state",)
+# таблицы без правил по колонкам — из реестра владения: что слияние берёт у таблицы
+# целиком, записано у неё (replica.merge), рядом с владельцем и классом журнала
+_OWNERS = owners.load()
+TABLE_CUR: tuple[str, ...] = _OWNERS.tables("replica", "cur", "merge")
+TABLE_REP: tuple[str, ...] = _OWNERS.tables("replica", "rep", "merge")
+TABLE_APPEND: tuple[str, ...] = _OWNERS.tables("replica", "append", "merge")
+TABLE_STATE: tuple[str, ...] = _OWNERS.tables("replica", "keys", "merge")
 
 # уникальные значения, за которые спорят строка резерва и строка, созданная основой после снимка
 UNIQUE: dict[str, tuple[str, ...]] = {"devices": ("address", "public_key"), "clients": ("tg_id", "invite_code")}

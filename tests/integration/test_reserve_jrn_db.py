@@ -203,6 +203,46 @@ def test_the_decision_keys_of_the_server_state_are_refused_too(world, key):
     assert world.db.get_state(key) != "DUMMY-value"
 
 
+# Перечень ключей-решений выводится из реестра владения (поле jrn ключа). Здесь он записан
+# руками: ключ, выпавший из реестра, проверку выше молча укоротил бы, а эту — уронит.
+DECISION_KEYS = ("email_login", "email_password", "private_dns_decision", "move_notified",
+                 "migration_state", "migration_ready_announced")
+REPLICA_NOT_DECISION = ("routing_active_gateway", "routing_manual_hold", "email_check")
+
+
+@pytest.mark.parametrize("key", DECISION_KEYS)
+def test_each_decision_key_is_refused_for_the_follower_and_written_by_the_holder(world, key):
+    assert key in classes.STATE_DECISION, f"{key} перестал быть решением"
+    assert refused(lambda: world.db.set_state(key, "DUMMY-value")), f"ключ {key} записан следующим"
+    assert world.db.get_state(key) != "DUMMY-value"
+    hold(world.db)
+    assert not refused(lambda: world.db.set_state(key, "DUMMY-value")), f"ключ {key} не пишет и держатель"
+    assert world.db.get_state(key) == "DUMMY-value"
+
+
+def test_the_decision_keys_are_exactly_the_listed_ones():
+    assert tuple(classes.STATE_DECISION) == DECISION_KEYS
+
+
+@pytest.mark.parametrize("key", REPLICA_NOT_DECISION)
+def test_replica_keys_that_stay_local_are_written_by_the_follower(world, key):
+    """Выбор слота шлюзов и итог проверки ящика едут в реплику, но у следующего свои."""
+    assert not refused(lambda: world.db.set_state(key, "DUMMY-value")), f"следующему запрещён свой ключ {key}"
+    assert world.db.get_state(key) == "DUMMY-value"
+
+
+def test_every_other_recorded_state_key_is_written_by_the_follower(world):
+    """Запрет стоит только на решениях: каждый прочий ключ реестра (образцом своей формы)
+    следующий пишет — иначе опрос, монитор и резерв у основы в отъезде падают."""
+    from awgbot.proto import owners
+    reg = owners.load()
+    keys = [k.sample() for k in reg.state if k.form not in DECISION_KEYS]
+    assert len(keys) > 200, "реестр ключей состояния опустел"
+    stuck = [key for key in keys if refused(lambda key=key: world.db.set_state(key, "DUMMY-value"))]
+    assert stuck == [], f"следующему запрещены местные ключи: {stuck}"
+    assert all(world.db.get_state(key) == "DUMMY-value" for key in keys)
+
+
 @pytest.mark.parametrize("table", sorted(t for t, spec in classes.TABLES.items()
                                          if t != "server_state"
                                          and any(classes.class_of(t, c) in classes.DENIED

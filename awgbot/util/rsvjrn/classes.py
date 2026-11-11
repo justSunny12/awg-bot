@@ -20,8 +20,8 @@ classes.py — часть пакета rsvjrn (см. __init__): реестр к�
 """
 from __future__ import annotations
 
-from awgbot.util.dbnames import HISTORY_TABLES, HOST_TRIMMED
-from awgbot.util.rsvpkg.bot import GUEST_STATE
+from awgbot.proto import owners
+from awgbot.util.dbnames import HOST_TRIMMED
 
 DECISION = "решение"
 MASK = "маска"
@@ -33,43 +33,18 @@ LOCAL = "местное"
 
 DENIED = (DECISION, MASK, SECRET)
 
-# таблица → класс всех колонок; у смешанных — {колонка: класс}
+# таблица → класс всех колонок; у смешанных — {колонка: класс}. Записан в реестре владения
+# (поле jrn таблицы): класс стоит рядом с владельцем, а не отдельным перечнем
 TABLES: dict[str, str | dict[str, str]] = {
-    "clients": {"block_reason": MASK, "*": DECISION},
-    "client_subscription": DECISION,
-    "client_quota": DECISION,
-    "client_grace": DECISION,
-    "client_pause": DECISION,
-    "devices": {"block_reason": MASK, "private_key": SECRET, "*": DECISION},
-    "device_traffic": {"traffic_limit": DECISION, "missing_count": LOCAL, "*": COUNTER},
-    "device_friend": DECISION,
-    "client_routing_domains": DECISION,
-    "migration_cohort": DECISION,
-    "traffic_samples": LOCAL,
-    "rf_samples": LOCAL,
-    "server_state": LOCAL,                  # кроме ключей STATE_DECISION — см. ниже
-    # меню чатов: учёт сообщений того, кто шлёт в Telegram; основа в следовании шлёт
-    # админу уведомления о резерве напрямую — её учёт запретом не ломать
-    "ui_state": LOCAL,
-    "gateways": HOST,
-    "reserve_peer": LOCAL,
-    "reserve_traffic_monthly": LOCAL,
-    "jrn_meta": LOCAL,
-    "jrn_events": LOCAL,
-    "jrn_tail": LOCAL,
-    "jrn_counts": LOCAL,
-    "jrn_seen": LOCAL,
-    **{t: HISTORY for t in HISTORY_TABLES},
+    rec.name: dict(rec.data["jrn"]) if isinstance(rec.data["jrn"], dict) else str(rec.data["jrn"])
+    for rec in owners.load().of_kind("db") if "jrn" in rec.data
 }
 
-# ключи server_state — решения (белый список реплики), кроме выбора слота шлюзов
-# (его меняет живость шлюзов самого хоста, routing/liveness) и итога проверки ящика
-# (email_check пишет запасной канал критичных алертов и предстартовая проверка — на
-# каждом хосте свои; концепт §2.2 называет только два ключа маршрутизации — третий
-# добавлен по коду): у следующего они остаются своими
-_HOST_KEYS = ("routing_active_gateway", "routing_manual_hold", "email_check")
-STATE_DECISION: tuple[str, ...] = tuple(k for k in GUEST_STATE if k not in _HOST_KEYS)
-
+# ключи server_state — решения: поле jrn ключа в реестре. Из белого списка реплики решениями
+# не названы выбор слота шлюзов (его меняет живость шлюзов самого хоста, routing/liveness) и
+# итог проверки ящика (email_check пишет запасной канал критичных алертов и предстартовая
+# проверка — на каждом хосте свои): у следующего они остаются своими
+STATE_DECISION: tuple[str, ...] = owners.load().state_forms(jrn=DECISION)
 
 
 def _of_class(kind: str) -> dict[str, tuple[str, ...]]:

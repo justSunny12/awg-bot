@@ -1,7 +1,9 @@
 # Реестр владения: у каждого ресурса один владелец — модуль, который его пишет.
 # Читают сторожа (литерал имени ресурса встречается только у владельца и у
-# названных в `reads`), core (какому классу клиента какая команда разрешена) и
-# диспетчер агента (классы клиентов операции).
+# названных в `reads`), core (какому классу клиента какая команда разрешена),
+# диспетчер агента (классы клиентов операции) и операторы всей базы: журнал
+# данных резерва, реплика пакета и слияние копий берут перечни таблиц и ключей
+# состояния отсюда.
 #
 # Запись — таблица `[вид."имя"]`. Виды:
 #   db     таблица базы            owner, reads, jrn, backup, replica
@@ -15,12 +17,462 @@
 #   job    такт планировщика       owner
 #   op     операция API            owner, clients = [классы клиентов]
 #   tool   инструмент tools/       part
+#   state  ключи состояния         owner, keys, jrn, backup, replica
 #
 # `owner` и элементы `reads` — имя модуля с частью впереди: `core.fw.host`,
 # `agent.reserve`, `bot`. В имени ресурса `*` заменяет любой хвост
-# (`"awg-guest:*"`). Поля `jrn`, `backup`, `replica` таблиц базы — класс данных
-# для журнала резерва, вхождение в резервную копию и в реплику пакета: строкой
-# или таблицей с уточнением.
+# (`"awg-guest:*"`).
 #
-# Записи появляются вместе с переездом ресурса к владельцу; ресурс без записи
-# у переехавшего модуля — провал сторожа.
+# Поля таблиц базы:
+#   jrn      класс данных для журнала резерва: строкой на всю таблицу или
+#            таблицей «колонка = класс» с умолчанием "*". Классы: решение,
+#            маска, секрет, счётчик, история, хост, местное.
+#   backup   "in" — таблица входит в резервную копию.
+#   replica  pkg — едет ли в реплику пакета: "in", "out" (строки стираются),
+#            "keys" (по ключам — см. вид state); merge — что берёт слияние при
+#            возврате с резерва: "rows" (по колонкам, правила в
+#            domain/backup/merge/policy), "cur" (целиком основы), "rep"
+#            (целиком реплики), "append" (строки реплики дописываются),
+#            "keys" (по ключам).
+#
+# Вид state — ключи `server_state` по будущим таблицам владельцев: имя записи —
+# таблица, `keys` — формы её ключей. `N` в форме — номер (слота, чата), `*` в
+# конце — любой хвост. Поля — строкой на все ключи записи или таблицей
+# «ключ = значение» с умолчанием "*"; не записано — первое значение:
+#   jrn      "местное" | "решение" | "хост"
+#   backup   что делает восстановление копии: "line" (на той же линии базы —
+#            текущий, на другой — из копии), "copy" (из копии и на той же
+#            линии), "reset" (сбрасывается), "current" (текущий на любой
+#            линии), "phrase" (фраза копий: заданная сейчас остаётся)
+#   replica  "out" | "in" — едет ли ключ в реплику пакета
+#
+# `[stateprefix."начало"]` — правило на всё семейство ключей с таким началом,
+# включая ещё не заведённые: `replica = "never"` (ключ с таким началом в
+# реплике — ошибка сборки пакета), `backup = "current"`.
+# `[retired.state]` — ключи без писателя: лежат только в базах прежних версий.
+#
+# ПОРЯДОК записей state и ключей в них значим: перечни, которые из него
+# выводятся (ключи реплики, ключи-решения, списки слияния копий), идут в
+# порядке записи — сторож сверяет их с эталоном.
+#
+# Ресурс без записи у переехавшего модуля — провал сторожа. Таблицы базы и
+# ключи состояния записаны все: владелец — модуль, к которому они переедут.
+
+# ── таблицы базы ────────────────────────────────────────────────────────────
+
+[db.clients]
+owner = "agent.users"
+jrn = { block_reason = "маска", "*" = "решение" }
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.client_subscription]
+owner = "agent.subscription"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.client_quota]
+owner = "agent.traffic"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.client_grace]
+owner = "agent.subscription"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.client_pause]
+owner = "agent.subscription"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+# закрытый ключ устройства от основы к резерву не едет: в реплике он пуст
+[db.devices]
+owner = "agent.devices"
+jrn = { block_reason = "маска", private_key = "секрет", "*" = "решение" }
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.device_traffic]
+owner = "agent.traffic"
+jrn = { traffic_limit = "решение", missing_count = "местное", "*" = "счётчик" }
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.device_friend]
+owner = "agent.devices"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.client_routing_domains]
+owner = "agent.routing"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.migration_cohort]
+owner = "agent.migration"
+jrn = "решение"
+backup = "in"
+replica = { pkg = "in", merge = "rows" }
+
+[db.traffic_samples]
+owner = "agent.traffic"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "in", merge = "cur" }
+
+[db.rf_samples]
+owner = "agent.traffic"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "in", merge = "cur" }
+
+# класс таблицы — у ключей, не названных решением; владельцы ключей — вид state
+[db.server_state]
+owner = "agent.kernel"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "keys", merge = "keys" }
+
+# меню чатов: учёт сообщений того, кто шлёт в Telegram; основа в следовании шлёт
+# администратору уведомления о резерве напрямую — её учёт запретом не ломать
+[db.ui_state]
+owner = "bot"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "in", merge = "rep" }
+
+# локальные сети и подписи шлюзов основы в реплике обрезаны (util/dbnames.HOST_TRIMMED)
+[db.gateways]
+owner = "agent.slots"
+jrn = "хост"
+backup = "in"
+replica = { pkg = "in", merge = "cur" }
+
+[db.reserve_peer]
+owner = "agent.reserve.pair"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+
+[db.reserve_traffic_monthly]
+owner = "agent.reserve.pair"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "in", merge = "cur" }
+
+[db.jrn_meta]
+owner = "agent.reserve.journal"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+
+[db.jrn_events]
+owner = "agent.reserve.journal"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+
+[db.jrn_tail]
+owner = "agent.reserve.journal"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+
+[db.jrn_counts]
+owner = "agent.reserve.journal"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+
+[db.jrn_seen]
+owner = "agent.reserve.journal"
+jrn = "местное"
+backup = "in"
+replica = { pkg = "out", merge = "cur" }
+
+# истории: в реплику не едут, с резерва возвращаются дописками
+
+[db.client_pause_histories]
+owner = "agent.subscription"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.client_grace_histories]
+owner = "agent.subscription"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.client_subscription_histories]
+owner = "agent.subscription"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.client_quota_histories]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.device_friend_histories]
+owner = "agent.devices"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.client_block_histories]
+owner = "agent.blocks"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.clients_histories]
+owner = "agent.users"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.devices_histories]
+owner = "agent.devices"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.device_quota_histories]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.traffic_monthly]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+[db.server_traffic_monthly]
+owner = "agent.traffic"
+jrn = "история"
+backup = "in"
+replica = { pkg = "out", merge = "append" }
+
+# ── ключи состояния ─────────────────────────────────────────────────────────
+
+# слоты шлюзов на сервере: ключ слота несёт его номер
+[state.st_slots]
+owner = "agent.slots"
+keys = [
+    "gw_removed", "gw_chport_cur", "gw_chport_prev", "gw_claim_nonces", "gw_i1_none_told",
+    "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N", "gwcfg_backup_q_nudged_N", "gwcfg_link_err_N",
+    "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwcfg_uplink_declined_told_N", "gwcfg_token_failed_told_N",
+    "gwlink_session_N", "gwlink_seen_N", "gwlink_snap_N", "gwlink_snap_rev_N", "gwlink_snap_at_N",
+    "gwlink_snap_ts_N", "gwlink_error_N", "gwlink_caps_N", "gwlink_lists_N", "gwlink_svc_N",
+    "gwlink_peer_svc_N", "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_own_cap_N",
+    "gwlink_rekey_N", "gwlink_rekey_cancel_N", "gwlink_i1_N",
+    "gw_drift_notified_N", "gw_bot_me_N", "gw_token_push_N", "gw_link_port_hand_N", "gw_join_N", "gwkeep_N",
+    # живость слота: начало имени — маршрутизации, но ключи снимаются со слотом
+    "routing_gw_ping_N", "routing_gw_N_up_streak", "routing_gw_N_announced", "routing_gw_N_down_since",
+    "gwlink_own_lists", "gwlink_lan_feeds_at", "gwlink_lan_feeds_checked", "gwlink_lan_feeds_miss",
+    "lanmap_text", "lanmap_error",
+    # записи локальных служб и резолвер администратора — модуль слотов
+    "smb_tunnel_applied", "admin_dns_alert", "admin_dns_failed_once",
+]
+backup = { gw_removed = "current", gwlink_own_lists = "copy" }
+
+# состояние самого шлюза (роль gateway)
+[state.st_gw]
+owner = "agent.gw"
+keys = [
+    "agent_first_start_at", "cfg_token_note", "gw_first_panel_sent", "gw_bundle_issued_at",
+    "gw_keep_acked", "gw_keep_answered", "gw_keep_ask", "gw_keep_base", "gw_keep_fw_pending", "gw_keep_msg",
+    "gw_keep_synced", "gw_keep_traffic", "gw_keep_traffic_got",
+    "gw_own_base", "gw_own_defer", "gw_own_err", "gw_own_fp", "gw_own_nudge", "gw_own_pending", "gw_own_rej",
+    "gw_peer_svc", "gw_peer_svc_err", "gw_peer_svc_nudge", "gw_peer_svc_pending", "gw_svc_local",
+    "gw_lan_counters", "gw_lan_lists_fails", "gw_status", "gw_traffic", "gw_server_name", "gw_ssh_port_seen",
+    "gw_upd", "gw_upd_ack",
+    "gwcfg_gen", "gwcfg_hash", "gwcfg_ack_pending", "gwcfg_keep", "gwcfg_pending", "gwcfg_wait",
+    "gwlink_role", "gwlink_standby", "gwlink_slot_name", "gwlink_server_bot", "gwlink_server_caps",
+    "gwlink_server_version", "gwlink_lan_virtual", "gwlink_lists_at", "gwlink_lists_confirmed",
+    "gwlink_lists_hash", "gwlink_installed_sent",
+    "gwst_hi_*", "gwst_lo_*", "gwst_armed_*",
+]
+
+[state.st_channel_telegram]
+owner = "agent.channels.telegram"
+keys = ["bot_identity"]
+backup = "current"
+
+[state.st_backups]
+owner = "agent.backups"
+keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphrase", "backup_key",
+        "last_backup", "backup_nokey_noticed"]
+backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_key = "phrase" }
+
+# gwupd_N снимается с устройством слота — уборка через модуль обновлений
+[state.st_updates]
+owner = "agent.updates"
+keys = ["update_available_tag", "update_installed_digest", "update_installed_digest_prev", "update_meta",
+        "update_notified_tag", "update_pending", "update_releases", "update_report_msgs", "restart_wait",
+        "updates_muted", "fleet_target", "fleet_release", "gwupd_N"]
+backup = { updates_muted = "current", fleet_target = "current", fleet_release = "current" }
+
+[state.st_kernel]
+owner = "agent.kernel"
+keys = ["db_line", "host_boot_id"]
+backup = { host_boot_id = "current" }
+
+# service_* пишет мониторинг, а не ядро
+[state.st_health]
+owner = "agent.health"
+keys = ["service_started_at", "service_down_since", "service_alert_sent", "last_server_ok", "server_ok_view",
+        "host_metrics", "res_hi_*", "res_lo_*", "res_alert_*"]
+backup = { service_started_at = "current" }
+
+# итог проверки ящика пишут запасной канал критичных уведомлений и предстартовая
+# проверка — на каждом хосте свои: у следующего он остаётся своим
+[state.st_mail]
+owner = "agent.mail"
+keys = ["email_check", "email_login", "email_password"]
+jrn = { email_check = "местное", "*" = "решение" }
+backup = { email_check = "reset", "*" = "copy" }
+replica = "in"
+
+[state.st_resolver]
+owner = "agent.resolver"
+keys = ["private_dns_decision", "resolver_alerted", "resolver_failed_once"]
+jrn = { private_dns_decision = "решение" }
+backup = { private_dns_decision = "copy" }
+replica = { private_dns_decision = "in" }
+
+# выбор слота шлюзов меняет живость шлюзов самого хоста: в реплику он едет,
+# но у следующего остаётся своим — не решение
+[state.st_routing]
+owner = "agent.routing"
+keys = [
+    "routing_active_gateway", "routing_manual_hold", "routing_switched_at",
+    "routing_link_ok", "routing_link_up_streak", "routing_link_announced",
+    "routing_lists_next", "routing_lists_updated_at", "routing_host_boot_id",
+    "rt_infra_bad", "rt_infra_announced",
+    # по источнику списка: хвост — отпечаток его адреса
+    "rt_src_n:*", "rt_src_bad2:*", "rt_src_err:*", "rt_src_fails:*", "rt_src_said:*",
+]
+backup = { routing_host_boot_id = "current" }
+replica = { routing_active_gateway = "in", routing_manual_hold = "in" }
+
+# move_notified — «переподключи VPN» уже ушло (один раз на переезд): единственный
+# ключ резерва, который едет гостю
+[state.st_reserve]
+owner = "agent.reserve"
+keys = [
+    "move_notified",
+    "rsv_invite", "rsv_peer_state", "rsv_out", "rsv_in", "rsv_poll", "rsv_keys", "rsv_view",
+    "rsv_pkg_due", "rsv_pkg_sent", "rsv_pkg_in", "rsv_peer_admin", "rsv_guest_links",
+    "rsv_gw_links", "rsv_traffic", "rsv_dns", "rsv_record_watch", "rsv_follow", "rsv_jrn_out", "rsv_jrn_in",
+    "rsv_tail", "rsv_tail_done", "rsv_c9",
+    "rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_qlog", "rsv_rfpeer",
+    "rsv_tail_keys", "rsv_merged_gen",
+]
+jrn = { move_notified = "решение" }
+replica = { move_notified = "in" }
+
+# окно переезда профилей: двойники ждут рукопожатия и на клоне
+[state.st_migration]
+owner = "agent.migration"
+keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed"]
+jrn = { migration_state = "решение", migration_ready_announced = "решение" }
+replica = { migration_state = "in", migration_ready_announced = "in" }
+
+# учёт трафика и онлайна пишет опрос трафика
+[state.st_traffic]
+owner = "agent.traffic"
+keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_sample",
+        "online_count", "online_polled_at", "last_monthly_reset"]
+
+[state.st_users]
+owner = "agent.users"
+keys = ["admin_bootstrap_device"]
+
+[state.st_sshaccess]
+owner = "agent.sshaccess"
+keys = ["ssh_port_drift_seen", "ssh_open_unresolved_seen"]
+
+[state.st_firewall]
+owner = "agent.firewall"
+keys = ["legacy_ssh_gate_removed", "fw_trial", "fw_trial_last"]
+
+# следы интерфейса: до переезда в хранилище бота лежат в общей базе
+[state.st_ui]
+owner = "bot"
+keys = ["list_snap:*", "nav_history:*"]
+
+# ── семейства ключей ────────────────────────────────────────────────────────
+
+[stateprefix."backup_"]
+replica = "never"
+
+[stateprefix."gw_"]
+replica = "never"
+
+[stateprefix."gwcfg_"]
+replica = "never"
+
+[stateprefix."gwlink_"]
+replica = "never"
+
+[stateprefix."gwupd"]
+replica = "never"
+
+# состояние обновлений — версия ЭТОГО сервера, не того, с которого копия
+[stateprefix."update_"]
+replica = "never"
+backup = "current"
+
+[stateprefix."updates_"]
+replica = "never"
+
+[stateprefix."fleet_"]
+replica = "never"
+
+[stateprefix."rsv_"]
+replica = "never"
+
+[stateprefix."restore_"]
+replica = "never"
+
+[stateprefix."host_boot_id"]
+replica = "never"
+
+[stateprefix."admin_bootstrap_device"]
+replica = "never"
+
+# заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом
+# хосте, запись о нём — тоже этого хоста
+[stateprefix."gw_join_"]
+backup = "current"
+
+# ── снятые ключи состояния ──────────────────────────────────────────────────
+
+# routing_host_boot_at код ещё читает (один раз, при переходе на отпечаток
+# загрузки) и восстановление держит текущим — до снятия этого чтения
+[retired.state]
+keys = [
+    "routing_host_boot_at",
+    "admin_reissue_announced", "container_started_at", "pause_balance_migrated",
+    "gw_bundle_deps_N", "gw_bundle_deps_notified_N", "gw_bundle_issued_at_N",
+    "gw_bundle_ssh_allow_N", "gw_bundle_ssh_allow_notified_N",
+    "gwlink_svc_at_N", "gwlink_ack_N", "gwlink_applied_N", "gwlink_bundle_msg_N",
+    "lan_peers_announced", "lan_space_announced",
+    "rf_acct_since", "routing_link_down_streak", "rt_link_avail", "rt_src_bad:*",
+    "update_wait", "update_waiting",
+    "gw_mark_status", "gwlink_applied_pending",
+]
+backup = { routing_host_boot_at = "current" }
