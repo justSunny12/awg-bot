@@ -29,7 +29,9 @@ import pytest
 
 from tests.botscript import SCRIPT, core_globals, flat
 from tests.unit.test_reserve_uninstall import CLI, INSTALLER, _func, _Host, _rooted
-from tests.unit.test_resolver_script import host  # noqa: F401 — фикстура скрипта резолвера
+from tests.unit import test_resolver_script as _resolver
+
+host = _resolver.host                      # фикстура скрипта резолвера — под своим именем в этом модуле
 
 pytestmark = pytest.mark.unit
 
@@ -234,13 +236,13 @@ def test_the_wiping_install_leaves_a_foreign_or_unmarked_dnsmasq_running(tmp_pat
 
 # ── отметка там, где продукт ставит пакет ────────────────────────────────────
 
-def test_the_resolver_marks_the_package_it_installed(host):  # noqa: F811
+def test_the_resolver_marks_the_package_it_installed(host):
     r = host.run("install", "10.8.1.1")
     assert r.returncode == 0, r.stdout + r.stderr
     assert (host.dir / "etc-awg-bot" / "dnsmasq.installed").is_file()
 
 
-def test_the_resolver_does_not_mark_a_package_that_was_there(host):  # noqa: F811
+def test_the_resolver_does_not_mark_a_package_that_was_there(host):
     (host.dir / "units").write_text("dnsmasq.service enabled\n", encoding="utf-8")
     assert host.run("install", "10.8.1.1").returncode == 0
     assert host.run("plan", "10.8.1.1").returncode == 0
