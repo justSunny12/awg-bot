@@ -353,6 +353,23 @@ class ClientsMixin:
         with self._tx() as cur:
             return self._insert_guest(cur, tg_id, name)
 
+    # ── Чтения по соединению с файлом базы (копия, снимок, база рядом) ────────
+    # Планировщику восстановления и сверке слияния нужна другая база, а не эта:
+    # Database над ней не открывают (ядро поставило бы на соединение триггеры
+    # журнала и крючки коммита этого процесса), но где у профиля
+    # Telegram-аккаунт — знает только слой базы.
+
+    @staticmethod
+    def profiles_besides_tg(con, tg_id: int) -> int:
+        """Профили (кроме служебного), не привязанные к этому Telegram-аккаунту."""
+        return int(con.execute("SELECT COUNT(*) FROM clients WHERE is_service = 0 "
+                               "AND (tg_id IS NULL OR tg_id != ?)", (tg_id,)).fetchone()[0])
+
+    @staticmethod
+    def client_tgs(con) -> dict[int, tuple]:
+        """{id профиля: (Telegram-аккаунт или None, имя профиля)} — все профили."""
+        return {int(r[0]): (r[1], r[2]) for r in con.execute("SELECT id, tg_id, name FROM clients")}
+
     def any_active_resume_code(self) -> bool:
         """Есть ли кому присылать код: активная пауза с resume_code. Пока нет —
         опрашивать почту незачем."""

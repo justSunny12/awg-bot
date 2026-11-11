@@ -31,7 +31,7 @@ from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.util.rsvjrn import apply as japply
 from awgbot.util.rsvjrn import rebase as jrebase
-from tests import jrnequiv
+from tests import identkit, jrnequiv
 
 pytestmark = pytest.mark.integration
 
@@ -175,8 +175,8 @@ def test_a_quiet_column_is_never_disputed(fork):
     f.tail.update_client_fields(f.seeded["b"], tg_name="Boris T")
     rpt = f.rebase()
     assert rpt.disputed == [], rpt.disputed
-    assert f.q("SELECT tg_name FROM clients WHERE id = ?", (f.seeded["a"],)) == [("Anna R",)]
-    assert f.q("SELECT tg_name FROM clients WHERE id = ?", (f.seeded["b"],)) == [("Boris T",)], \
+    assert identkit.tg_label_of(f.holder, f.seeded["a"]) == "Anna R"
+    assert identkit.tg_label_of(f.holder, f.seeded["b"]) == "Boris T", \
         "служебная колонка, которую держатель не трогал, не перенесена"
 
 
@@ -219,8 +219,9 @@ def test_a_profile_and_a_device_created_in_the_tail_arrive_with_their_own_rows(f
     did = mk_dev(f.tail, cid, "Планшет", "10.8.1.4")
     f.tail.add_routing_domain(cid, "example.org")
     rpt = f.rebase()
-    assert f.q("SELECT c.id, c.tg_id, d.id, d.address FROM clients c JOIN devices d ON d.client_id = c.id "
-               "WHERE c.name = 'Вера'") == [(cid, 2003, did, "10.8.1.4")], "id свободны — переносятся как есть"
+    assert f.q("SELECT c.id, d.id, d.address FROM clients c JOIN devices d ON d.client_id = c.id "
+               "WHERE c.name = 'Вера'") == [(cid, did, "10.8.1.4")], "id свободны — переносятся как есть"
+    assert identkit.tg_of(f.holder, cid) == 2003, "Telegram профиля хвоста не перенесён"
     for table, col, key in (("device_traffic", "device_id", did), ("client_subscription", "client_id", cid),
                             ("client_quota", "client_id", cid)):
         assert f.q(f"SELECT COUNT(*) FROM {table} WHERE {col} = ?", (key,)) == [(1,)], f"нет строки {table}"
@@ -330,7 +331,8 @@ def test_a_telegram_id_taken_by_the_holder_keeps_the_holders_profile(fork):
     mk_client(f.holder, "Вера на резерве", 2300)
     mk_client(f.tail, "Вера здесь", 2300)
     rpt = f.rebase()
-    assert f.q("SELECT name FROM clients WHERE tg_id = 2300") == [("Вера на резерве",)]
+    assert f.q("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(f.holder, 2300),)) == \
+        [("Вера на резерве",)]
     u = [d for d in rpt.disputed if d["kind"] == "unique"]
     assert len(u) == 1, rpt.disputed
     assert u[0]["taken_by"] and u[0]["taken_by"].get("name") == "Вера на резерве" and u[0]["col"] == "tg_id", \
@@ -355,7 +357,7 @@ def test_a_telegram_id_freed_and_reused_in_the_tail_does_not_lose_the_new_profil
     f.tail.delete_client(f.seeded["a"])
     mk_client(f.tail, "Аня снова", 2001)
     f.rebase()
-    assert f.q("SELECT name FROM clients WHERE tg_id = 2001") == [("Аня снова",)]
+    assert f.q("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(f.holder, 2001),)) == [("Аня снова",)]
     assert f.q("SELECT COUNT(*) FROM client_subscription WHERE client_id NOT IN (SELECT id FROM clients)") == [(0,)]
 
 

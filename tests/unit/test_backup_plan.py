@@ -12,6 +12,7 @@ import pytest
 
 from awgbot.common import config
 from awgbot.common.compat import COMPAT_FLOOR
+from tests import identkit
 from tests.integration._restore_merge_common import World, _sql
 
 pytestmark = pytest.mark.unit
@@ -110,7 +111,7 @@ def test_the_kind_of_line(world, services, tmp_path, make_active_client):
     assert p.line == "foreign" and p.replaced == (1, 1), p.replaced   # Иван и его телефон; шлюз — текущий
     broken = tmp_path / "broken.db"; broken.write_bytes(b"junk")
     assert _plan(world, copy, cur_db=str(broken)).line == "unreadable"
-    _sql(services.db, "DELETE FROM clients WHERE tg_id = 2001")
+    _sql(services.db, "DELETE FROM clients WHERE id = ?", identkit.profile_of_tg(services, 2001))
     p = _plan(world, copy)
     assert p.line == "clean" and p.replaced == (0, 0), "у чистого сервера пропадать нечему"
 

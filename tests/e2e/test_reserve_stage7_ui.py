@@ -147,13 +147,13 @@ async def test_the_role_screen_marks_old_announces(services, rsv, fake_bot, monk
 async def test_the_card_offers_the_role_screen_only_to_the_admin_of_both_servers(ui):
     _text, labels = await _card(ui)
     assert not [x for x in labels if x.startswith("🛰 Для")], "кнопка роли у админа, который не админ второго"
-    ui.svc.db.reserve_peer_update(peer_admin_id=ADMIN)
+    ui.svc.db.reserve_peer_admin_set(ADMIN)
     _text, labels = await _card(ui)
     assert "🛰 Для «Beta»" in labels, labels
 
 
 async def test_the_role_screen_opens_inside_the_card_with_back_instead_of_hide(ui, monkeypatch):
-    ui.svc.db.reserve_peer_update(peer_admin_id=ADMIN)
+    ui.svc.db.reserve_peer_admin_set(ADMIN)
     monkeypatch.setattr(ui.svc, "server_ok", lambda: True)
     e = _edits(await ui.run.press(RsvCB(action="role")))
     assert e, "экран роли из карточки не открылся"
@@ -164,7 +164,7 @@ async def test_the_role_screen_opens_inside_the_card_with_back_instead_of_hide(u
 
 
 async def test_the_refresh_of_the_role_screen_works_for_the_admin_of_both(ui, monkeypatch):
-    ui.svc.db.reserve_peer_update(peer_admin_id=ADMIN)
+    ui.svc.db.reserve_peer_admin_set(ADMIN)
     monkeypatch.setattr(ui.svc, "server_ok", lambda: True)
     calls = await ui.run.press(PeerCB(action="refresh"))
     e = _edits(calls)

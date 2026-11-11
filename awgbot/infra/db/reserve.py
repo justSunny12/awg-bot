@@ -40,6 +40,20 @@ class ReserveMixin:
         with self._tx() as c:
             c.execute(f"UPDATE reserve_peer SET {sets}", tuple(allowed.values()))
 
+    # Администратор второго сервера вне слоя базы читается и меняется этой парой
+    # (и аргументом создания пары): где он хранится — забота слоя базы, вызывающим
+    # нужен лишь его Telegram-аккаунт, а не поле строки пары.
+
+    def reserve_peer_admin_id(self) -> int:
+        """Telegram-аккаунт администратора второго сервера пары (0 — пары нет или он не назван)."""
+        row = self._connection().execute("SELECT peer_admin_id FROM reserve_peer LIMIT 1").fetchone()
+        return int(row[0] or 0) if row else 0
+
+    def reserve_peer_admin_set(self, tg_id: int) -> None:
+        """Назначить администратора второго сервера (строки пары нет — записывать некуда)."""
+        with self._tx() as c:
+            c.execute("UPDATE reserve_peer SET peer_admin_id = ?", (int(tg_id),))
+
     def reserve_peer_delete(self) -> None:
         with self._tx() as c:
             c.execute("DELETE FROM reserve_peer")

@@ -53,7 +53,7 @@ def test_my_st_passes_the_dictionary_and_says_who_my_admin_is(services, paired):
 def test_a_changed_admin_id_rebinds_the_role_and_notifies_once(services, paired):
     access_cache.put(777, "client", None)
     notes = services.reserve_st_in(_st(admin_id=555))
-    assert services.reserve_peer()["peer_admin_id"] == 555
+    assert services.reserve_peer_admin_id() == 555
     assert services.reserve_is_peer_admin(555) and not services.reserve_is_peer_admin(PEER_ADMIN), \
         "прежний аккаунт сохранил роль"
     assert access_cache.get(777) is None, "кэш доступа не сброшен — прежний аккаунт ещё 15 с с ролью"
@@ -67,7 +67,7 @@ def test_the_first_admin_id_binds_quietly(services, rsv):
     """Строка пары без admin_id (0): первое значение — привязка, не «смена»."""
     rc.pair_row(services, admin=0)
     notes = services.reserve_st_in(_st(admin_id=PEER_ADMIN))
-    assert services.reserve_peer()["peer_admin_id"] == PEER_ADMIN
+    assert services.reserve_peer_admin_id() == PEER_ADMIN
     assert not [n for n in notes if "сменился админ" in n.text], notes
 
 
@@ -75,6 +75,29 @@ def test_st_updates_the_name_and_the_address(services, paired):
     services.reserve_st_in(_st(name="Beta-2", self="203.0.113.70"))
     peer = services.reserve_peer()
     assert (peer["name"], peer["host"]) == ("Beta-2", "203.0.113.70")
+
+
+def test_st_with_a_new_name_and_a_new_admin_writes_the_pair_row_at_once(services, paired, monkeypatch):
+    """Имя, адрес и администратор второго сервера из одного `st` — одной записью:
+    сорвалась запись администратора — имя и адрес прежние, а не наполовину новые."""
+    real, broken = services.db.reserve_peer_admin_set, [True]
+
+    def flaky(tg_id):
+        if broken:
+            broken.clear()
+            raise RuntimeError("DUMMY: запись не прошла")
+        real(tg_id)
+    monkeypatch.setattr(services.db, "reserve_peer_admin_set", flaky)
+    before = services.reserve_peer()
+    with pytest.raises(RuntimeError):
+        services.reserve_st_in(_st(name="Beta-2", self="203.0.113.70", admin_id=555))
+    peer = services.reserve_peer()
+    assert (peer["name"], peer["host"], services.reserve_peer_admin_id()) == \
+        (before["name"], before["host"], PEER_ADMIN), "строка пары записана наполовину"
+    assert (before["name"], before["host"]) != ("Beta-2", "203.0.113.70")
+    services.reserve_st_in(_st(name="Beta-2", self="203.0.113.70", admin_id=555))
+    peer = services.reserve_peer()
+    assert (peer["name"], peer["host"], services.reserve_peer_admin_id()) == ("Beta-2", "203.0.113.70", 555)
 
 
 def test_a_newer_peer_turns_its_direction_off_once(services, paired):

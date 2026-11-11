@@ -28,6 +28,7 @@ from awgbot.bot.handlers import common as _common
 from awgbot.bot.handlers.admin import broadcast as admin_h
 from awgbot.bot.handlers.admin import panel
 from awgbot.common import config as cfg
+from tests import identkit
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.e2e
@@ -60,7 +61,7 @@ async def test_a_refused_send_keeps_the_draft(services, make_active_client, fake
 
 async def test_nobody_to_send_edits_in_place_and_registers_one_menu(services, make_active_client, fake_bot):
     c = make_active_client(name="Ксюша", tg_id=7302)
-    services.db.update_client_fields(c.id, tg_id=None)      # профиль без Telegram: получателей нет
+    identkit.unbind_telegram(services, c.id)                # профиль без Telegram: получателей нет
     state = FakeState()
     await state.update_data(targets=[c.id], text="Плановые работы")
     cb, msg = _cb(fake_bot)

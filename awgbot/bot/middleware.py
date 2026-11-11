@@ -91,10 +91,9 @@ class AccessMiddleware(BaseMiddleware):
         if hit is not None:
             return int(hit[1] or 0)
         try:
-            peer = self.db.reserve_peer()
+            pid = int(self.db.reserve_peer_admin_id())
         except Exception:                                 # noqa: BLE001 — таблицы нет (агент)
-            peer = None
-        pid = int((peer or {}).get("peer_admin_id") or 0)
+            pid = 0
         access_cache.put(_PEER_ADMIN_SLOT, "peer_admin", pid)
         return pid
 

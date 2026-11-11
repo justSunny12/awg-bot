@@ -27,7 +27,7 @@ from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.util import timeutil
 
 from tests.integration._restore_merge_common import ADMIN, APP, _copy_files, _one, _sql, make_fresh, make_world
-from tests import statesql
+from tests import identkit, statesql
 
 pytestmark = pytest.mark.integration
 
@@ -146,7 +146,8 @@ def test_an_invite_accepted_after_the_copy_stays_accepted(world, services, tmp_p
     assert services.activate_client(created.invite_code, 3003).ok
     world.run(copy)
     res = str(copy / "state" / "bot.db")
-    assert _one(res, "SELECT tg_id, activation_status, invite_code FROM clients WHERE id = ?", created.client_id) == \
+    status = _one(res, "SELECT activation_status FROM clients WHERE id = ?", created.client_id)
+    assert (identkit.tg_of(res, created.client_id), status, identkit.invite_of(res, created.client_id)) == \
         (3003, "active", None), "погашенный код ожил"
 
 
@@ -263,7 +264,7 @@ def test_a_foreign_copy_keeps_the_live_slots_and_names_what_disappears(world, fr
     piotr = s.create_client("Пётр", 2, "year", 0)
     assert s.activate_client(piotr.invite_code, 4004).ok
     s.add_device(piotr.client_id, "Пётр-телефон")
-    admin_id = _one(fresh.db.path, "SELECT id FROM clients WHERE tg_id = ?", ADMIN)
+    admin_id = identkit.profile_of_tg(fresh.db.path, ADMIN)
     pi = s.add_device(admin_id, "Pi-сейчас").device_id
     _sql(fresh.db, "UPDATE devices SET address = ? WHERE id = ?", world.db.get_device(world.phone).address, pi)
     fresh.slot(1, pi, "GW-FRESH", "VPS-FRESH")

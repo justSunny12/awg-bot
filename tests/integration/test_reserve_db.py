@@ -29,9 +29,10 @@ def test_the_pair_row_reads_back_with_defaults(db):
     _set(db)
     p = db.reserve_peer()
     assert {k: p[k] for k in ("name", "host", "pair_if", "pair_port", "peer_port", "pair_cidr", "listener",
-                              "bot_username", "peer_admin_id")} == {
+                              "bot_username")} == {
         "name": "Сервер 2", "host": "srv-b.example.net", "pair_if": "awgpair", "pair_port": 51830,
-        "peer_port": 51831, "pair_cidr": "10.99.98.0/30", "listener": 1, "bot_username": "", "peer_admin_id": 0}
+        "peer_port": 51831, "pair_cidr": "10.99.98.0/30", "listener": 1, "bot_username": ""}
+    assert db.reserve_peer_admin_id() == 0, "администратор второго сервера без сопряжения"
     assert p["created_at"], "время создания пары не записано"
 
 
@@ -41,7 +42,7 @@ def test_setting_the_pair_again_replaces_the_row_and_does_not_add_one(db):
     rows = db._connection().execute("SELECT COUNT(*) FROM reserve_peer").fetchone()[0]
     assert rows == 1, "в первой версии пара одна"
     p = db.reserve_peer()
-    assert (p["host"], p["listener"], p["bot_username"], p["peer_admin_id"]) == ("198.51.100.7", 0, "srv_b_bot", 777)
+    assert (p["host"], p["listener"], p["bot_username"], db.reserve_peer_admin_id()) == ("198.51.100.7", 0, "srv_b_bot", 777)
 
 
 def test_a_point_update_touches_only_what_it_may(db):
@@ -54,6 +55,24 @@ def test_a_point_update_touches_only_what_it_may(db):
         "свой порт, подсеть и сторона канала меняются только пересозданием пары"
     db.reserve_peer_update(unknown=1)                         # ничего разрешённого — ничего не делает
     assert db.reserve_peer()["name"] == "Сервер Б"
+
+
+def test_the_peer_admin_reads_zero_without_a_pair_and_is_set_only_on_the_pair_row(db):
+    assert db.reserve_peer_admin_id() == 0, "без пары администратора второго сервера нет"
+    db.reserve_peer_admin_set(555)                            # строки пары нет — записывать некуда
+    assert db.reserve_peer_admin_id() == 0 and db.reserve_peer() is None, "запись создала строку пары"
+    _set(db, peer_admin_id=777)
+    db.reserve_peer_admin_set(555)
+    assert db.reserve_peer_admin_id() == 555
+    p = db.reserve_peer()
+    assert (p["name"], p["host"], p["listener"]) == ("Сервер 2", "srv-b.example.net", 1), \
+        "назначение администратора тронуло остальную строку пары"
+
+
+def test_the_peer_admin_survives_a_point_update_of_the_pair(db):
+    _set(db, peer_admin_id=777)
+    db.reserve_peer_update(name="Сервер Б")
+    assert db.reserve_peer_admin_id() == 777
 
 
 def test_deleting_the_pair_leaves_nothing(db):

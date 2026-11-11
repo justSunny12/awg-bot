@@ -337,7 +337,7 @@ def test_pair_admin_commits_the_keys_and_writes_the_pair(services, rsv):
     assert rsv.modes[-3:] == ["--rekey-stage", "--rekey-commit", "--rekey-drop"], rsv.modes
     assert not rsv.stamped(), "после кода штамп карантина остался"
     peer = services.reserve_peer()
-    assert (peer["name"], peer["host"], peer["listener"], peer["peer_admin_id"], peer["bot_username"]) == \
+    assert (peer["name"], peer["host"], peer["listener"], services.reserve_peer_admin_id(), peer["bot_username"]) == \
         ("Beta", ADDR_B, 1, PEER_ADMIN, "beta_vpn_bot")
     assert services.reserve_invite() == {} and invitemod._live() == {}, "приглашение пережило сопряжение"
     keys = services.reserve_keys()
@@ -484,7 +484,7 @@ def test_pair_ok_puts_the_new_keys_writes_the_pair_and_answers_with_the_admin_id
     back = joinsas.unseal(inv.kp, reply["sealed"])
     assert back["admin_id"] == ADMIN and set(reply) == {"sealed"}, "pair_admin несёт что-то открытым текстом"
     peer = services.reserve_peer()
-    assert (peer["listener"], peer["peer_admin_id"], peer["host"]) == (0, PEER_ADMIN, ADDR_B)
+    assert (peer["listener"], services.reserve_peer_admin_id(), peer["host"]) == (0, PEER_ADMIN, ADDR_B)
     assert services.reserve_link_role() == "acceptor" and services.reserve_keys()["m_gen"] == 1
     assert services.reserve_channel_secret() == data["psk"]
 

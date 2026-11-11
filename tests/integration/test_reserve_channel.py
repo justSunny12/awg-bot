@@ -220,7 +220,7 @@ async def test_the_right_code_finishes_the_pairing_over_the_channel(services, se
     assert secrets_["admin_id"] == ADMIN and secrets_["psk"] == rsv.out["--rekey-stage"]["PAIR_PSK"]
     await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin_id": PEER_ADMIN, "self_host": ADDR_B})})
     assert await _until(lambda: services.reserve_paired()), "пара не записана по pair_admin"
-    assert services.reserve_peer()["peer_admin_id"] == PEER_ADMIN
+    assert services.reserve_peer_admin_id() == PEER_ADMIN
     assert await _closed(gw), "сессия сопряжения не закрылась после pair_admin"
     assert await _until(lambda: "linked" in server.hooks.names())
 
@@ -285,7 +285,7 @@ async def test_st_from_the_peer_lands_and_its_notes_go_out(services, server, lin
     await gw.send("st", {"ready": True, "name": "Beta", "version": "4.0.0", "caps": [], "gen": 0, "ports": [45871],
                          "self": rc.HOST_B, "out": "home", "in": "idle", "pkg": {}, "voters": [],
                          "admin_id": 555, "admin_opened": True, "gw": True})
-    assert await _until(lambda: services.reserve_peer()["peer_admin_id"] == 555)
+    assert await _until(lambda: services.reserve_peer_admin_id() == 555)
     assert await _until(lambda: any("сменился администратор" in n.text for n in server.hooks.notes))
     await gw.close()
 
@@ -294,7 +294,7 @@ async def test_a_bad_st_breaks_the_session_without_writing(services, server, lin
     gw, _ = await _session(server, linked)
     await gw.send("st", {"ready": True})
     assert await _closed(gw), "st без обязательных полей принят"
-    assert services.reserve_peer()["peer_admin_id"] == PEER_ADMIN
+    assert services.reserve_peer_admin_id() == PEER_ADMIN
 
 
 # ── код в чате после сопряжения ─────────────────────────────────────────────
@@ -479,7 +479,7 @@ async def test_pair_ok_answers_with_pair_admin_and_writes_the_pair(services, acc
     assert reply["t"] == "pair_admin" and joinsas.unseal(acceptor.inv.kp, reply["sealed"])["admin_id"] == ADMIN
     assert await _until(lambda: services.reserve_paired())
     peer = services.reserve_peer()
-    assert (peer["listener"], peer["peer_admin_id"]) == (0, PEER_ADMIN)
+    assert (peer["listener"], services.reserve_peer_admin_id()) == (0, PEER_ADMIN)
     # пара пишется раньше перевода линка (оба — в reserve_accept_commit, в потоке): ждём и его
     assert await _until(lambda: "--set-peer" in rsv.modes), "линк на новые ключи не переведён"
     assert rsv.env("--set-peer")["PAIR_PSK"] == ok["_data"]["psk"]

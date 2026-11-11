@@ -17,8 +17,7 @@ from awgbot.util import timeutil
 class ReservePeerAdminMixin:
 
     def reserve_peer_admin_id(self) -> int:
-        peer = self.reserve_peer()
-        return int((peer or {}).get("peer_admin_id") or 0)
+        return int(self.db.reserve_peer_admin_id())
 
     def reserve_is_peer_admin(self, uid: int) -> bool:
         """Этот аккаунт — админ второго сервера (и не админ этого: совпавший

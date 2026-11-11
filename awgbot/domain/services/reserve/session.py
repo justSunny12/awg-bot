@@ -274,19 +274,24 @@ class ReserveSessionMixin:
             if peer["self_host"] and peer["self_host"] != row.get("host"):
                 fields["host"] = peer["self_host"]
             new_admin = int(body.get("admin_id") or 0)
-            if new_admin and new_admin != int(row.get("peer_admin_id") or 0):
-                fields["peer_admin_id"] = new_admin
+            old_admin = self.db.reserve_peer_admin_id()
+            admin_changed = bool(new_admin) and new_admin != old_admin
+            if admin_changed:
                 self.rsv_update("rsv_peer_admin", admin_id=new_admin, opened=False, bound_at=timeutil.now_iso())
                 try:
                     from awgbot.agent import access_cache
                     access_cache.invalidate_all()
                 except Exception:                         # noqa: BLE001
                     pass
-                if row.get("peer_admin_id"):
+                if old_admin:
                     notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.peer_admin_changed(peer["name"] or row.get("name") or "резерв"),
                                               silent=True))
-            if fields:
-                self.db.reserve_peer_update(**fields)
+            if fields or admin_changed:
+                with self.db.transaction():                  # строка пары — одной записью, как прежде
+                    if fields:
+                        self.db.reserve_peer_update(**fields)
+                    if admin_changed:
+                        self.db.reserve_peer_admin_set(new_admin)
             notes.extend(self._reserve_compat_notes(peer))
         # мой ключ мог стать известен второму серверу без моего K (точки, код) — поколение сменить
         notes.extend(self.reserve_exposed_in(body.get("exposed")))

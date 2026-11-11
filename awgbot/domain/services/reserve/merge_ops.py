@@ -136,9 +136,10 @@ class ReserveMergeOpsMixin:
         """Что в снимке стоило отдельного взгляда: Telegram у профилей, устройства
         профиля админа — правки этого с резерва не должны пройти незаметно."""
         import sqlite3
+        from awgbot.infra.db import Database
         con = sqlite3.connect(base)
         try:
-            tg = {int(r[0]): (r[1], r[2]) for r in con.execute("SELECT id, tg_id, name FROM clients")}
+            tg = Database.client_tgs(con)
             dev = {int(r[0]) for r in con.execute("SELECT id FROM devices")}
         except sqlite3.Error:
             return {}

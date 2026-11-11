@@ -22,7 +22,7 @@ from awgbot.domain.backup.merge import policy as P
 from awgbot.domain.backup.merge import reserve as M
 from awgbot.infra.db import Database
 from awgbot.util import timeutil
-from tests import statesql
+from tests import identkit, statesql
 
 pytestmark = pytest.mark.integration
 
@@ -110,9 +110,10 @@ def test_a_profile_and_a_device_created_on_the_reserve_arrive_with_their_own_row
     did = mk_dev(rep, cid, "Планшет", "10.8.1.4")
     rep.add_routing_domain(cid, "example.org")
     rpt = t.merge()
-    row = t.result("SELECT c.id, c.tg_id, d.id, d.address, d.client_id FROM clients c JOIN devices d ON d.client_id = c.id "
+    row = t.result("SELECT c.id, d.id, d.address, d.client_id FROM clients c JOIN devices d ON d.client_id = c.id "
                    "WHERE c.name = 'Вера'")
-    assert row == [(cid, 2003, did, "10.8.1.4", cid)], "ids свободны — переносятся как есть"
+    assert row == [(cid, did, "10.8.1.4", cid)], "ids свободны — переносятся как есть"
+    assert identkit.tg_of(t.paths["cur"], cid) == 2003, "Telegram профиля резерва не доехал"
     assert t.result("SELECT COUNT(*) FROM device_traffic WHERE device_id = ?", (did,)) == [(1,)]
     assert t.result("SELECT COUNT(*) FROM client_subscription WHERE client_id = ?", (cid,)) == [(1,)]
     assert t.result("SELECT COUNT(*) FROM client_quota WHERE client_id = ?", (cid,)) == [(1,)]
@@ -461,7 +462,8 @@ def test_a_telegram_id_taken_by_both_sides_keeps_the_reserves_profile(trio):
     mk_client(t.cur(), "Основа-Вера", 2300)
     mk_client(t.rep(), "Резерв-Вера", 2300)
     rpt = t.merge()
-    assert t.result("SELECT name FROM clients WHERE tg_id = 2300") == [("Резерв-Вера",)]
+    assert t.result("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(t.paths["cur"], 2300),)) == \
+        [("Резерв-Вера",)]
     assert [r["name"] for r in rpt.lost] == ["Основа-Вера"] and rpt.lost[0]["column"] == "tg_id"
 
 
@@ -485,7 +487,8 @@ def test_a_telegram_id_freed_and_reused_on_the_reserve_does_not_lose_the_new_pro
     rep.delete_client(t.seeded["a"])
     mk_client(rep, "Аня снова", 2001)
     t.merge()
-    assert t.result("SELECT name FROM clients WHERE tg_id = 2001") == [("Аня снова",)], \
+    assert t.result("SELECT name FROM clients WHERE id = ?", (identkit.profile_of_tg(t.paths["cur"], 2001),)) == \
+        [("Аня снова",)], \
         "профиль, заведённый заново на то же имя в Telegram, пропал при слиянии"
     assert t.result("SELECT COUNT(*) FROM client_subscription WHERE client_id NOT IN (SELECT id FROM clients)") == [(0,)]
 

@@ -9,6 +9,7 @@ import pytest
 
 from awgbot.bot import texts
 from awgbot.util import timeutil
+from tests import identkit
 
 pytestmark = pytest.mark.integration
 
@@ -18,9 +19,9 @@ def test_stale_and_empty_names_are_candidates(services, make_active_client):
     stale = make_active_client(tg_id=3101, name="Старый")
     empty = make_active_client(tg_id=3102, name="Пустой")
     now = timeutil.now()
-    services.db.update_client_fields(fresh.id, tg_name="F", tg_name_at=timeutil.to_iso(now))
-    services.db.update_client_fields(stale.id, tg_name="S",
-                                     tg_name_at=timeutil.to_iso(now - datetime.timedelta(days=9)))
+    identkit.bind_telegram(services, fresh.id, fresh.tg_id, name="F", seen_at=timeutil.to_iso(now))
+    identkit.bind_telegram(services, stale.id, stale.tg_id, name="S",
+                           seen_at=timeutil.to_iso(now - datetime.timedelta(days=9)))
     cutoff = timeutil.to_iso(now - datetime.timedelta(days=7))
     ids = [c.id for c in services.db.clients_needing_tg_name(cutoff)]
     assert stale.id in ids and empty.id in ids and fresh.id not in ids
@@ -85,8 +86,8 @@ def test_links_prefer_account_name_and_fall_back_to_profile(services, make_activ
     res = services.activate_friend(services.make_device_friendly(dc.device_id), tg_id=93130)
     dev = services.db.get_device(dc.device_id)
     assert 'от профиля <a href="tg://user?id=3130">Тестовый клиент</a>' in texts.device_card_held(dev, 0)
-    services.db.update_client_fields(owner.id, tg_name="Вася Пупкин", tg_username="vasya")
-    services.db.update_client_fields(res.holder.id, tg_name="Артём")
+    identkit.bind_telegram(services, owner.id, owner.tg_id, name="Вася Пупкин", username="vasya")
+    identkit.bind_telegram(services, res.holder.id, res.holder.tg_id, name="Артём")
     dev = services.db.get_device(dc.device_id)
     assert 'от профиля <a href="https://t.me/vasya">Вася Пупкин</a>' in texts.device_card_held(dev, 0)
     donor = services.db.get_client(owner.id)

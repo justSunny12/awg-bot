@@ -154,8 +154,8 @@ def _slots(con, awg_dir: str, root_dir: str) -> dict[int, dict]:
 
 
 def _profiles_besides_admin(con) -> int:
-    return int(con.execute("SELECT COUNT(*) FROM clients WHERE is_service = 0 "
-                           "AND (tg_id IS NULL OR tg_id != ?)", (config.ADMIN_ID,)).fetchone()[0])
+    from awgbot.infra.db import Database
+    return Database.profiles_besides_tg(con, config.ADMIN_ID)
 
 
 def _expired_now(con, now) -> int:

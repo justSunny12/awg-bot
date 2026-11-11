@@ -17,7 +17,7 @@ from awgbot.agent.blocks import DeviceBlock
 from awgbot.util import timeutil
 
 from tests.integration._restore_merge_common import ADMIN, _one, _sql, make_fresh, make_world
-from tests import statesql
+from tests import identkit, statesql
 
 pytestmark = pytest.mark.integration
 
@@ -116,7 +116,7 @@ def test_same_line_matches_entities_by_id_and_creation_time(world, tmp_path):
 def test_other_line_copies_only_columns_both_schemas_have(world, fresh, tmp_path, monkeypatch):
     copy = world.take_copy(tmp_path / "copy")
     s = fresh.s
-    pi = s.add_device(_one(fresh.db.path, "SELECT id FROM clients WHERE tg_id = ?", ADMIN), "Pi").device_id
+    pi = s.add_device(identkit.profile_of_tg(fresh.db.path, ADMIN), "Pi").device_id
     fresh.slot(1, pi, "GW-F", "VPS-F")
     fresh.write_client_conf()
     _sql(fresh.db, "ALTER TABLE devices ADD COLUMN extra_future TEXT DEFAULT 'x'")
@@ -132,7 +132,7 @@ def _renumber_admin(db: Path, new_id: int) -> int:
     """Админ копии — под другим id, чем на новом сервере (у разных установок id расходятся)."""
     con = sqlite3.connect(str(db))
     try:
-        old = con.execute("SELECT id FROM clients WHERE tg_id = ?", (ADMIN,)).fetchone()[0]
+        old = identkit.profile_of_tg(con, ADMIN)
         for (table,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
             for col in [r[1] for r in con.execute(f"PRAGMA table_info({table})")]:
                 if col in ("client_id", "holder_client_id"):
@@ -150,7 +150,7 @@ def test_other_line_drops_the_dead_slot_device_and_puts_a_twin_into_its_interfac
     old_gw_pub = world.db.get_device(world.gw1).public_key
     s = fresh.s
     copy_admin = _renumber_admin(copy / "state" / "bot.db", 77)
-    admin = _one(fresh.db.path, "SELECT id FROM clients WHERE tg_id = ?", ADMIN)
+    admin = identkit.profile_of_tg(fresh.db.path, ADMIN)
     pi = s.add_device(admin, "Pi").device_id
     twin = s.add_device(admin, "Pi-двойник").device_id
     _sql(fresh.db, "UPDATE devices SET twin_of = ?, iface = 'awg1' WHERE id = ?", pi, twin)
