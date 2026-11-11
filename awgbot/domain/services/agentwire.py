@@ -23,7 +23,7 @@ from typing import Iterator
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks.model import Tell
 from awgbot.agent.enums import FriendStatus, PauseMode, SubStatus
-from awgbot.agent.identity.ops import call_actor
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.peers.ops import Refused
 from awgbot.agent.server import Agent

@@ -21,11 +21,12 @@ import logging
 from typing import Callable, Final, Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import BITS, Reason, Reasons
+from awgbot.agent.blocks.model import BITS, Reason, Reasons, mask_of, reasons_of
 from awgbot.agent.devices.model import Removed as DeviceRemoved
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import NO_ADMIN, TARGET_GONE, Claimed, Issued, ParticipantId
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_PROFILE, SERVICE, Created, DeviceLimit, Kind, Name,
                                       Owned, Profile, Removed, State)
@@ -42,22 +43,8 @@ UPGRADED: Final = "upgraded"                             # причина арх
 _ALL: Final = sum(BITS.values())
 
 
-def call_actor() -> str | None:
-    """Актор вызова диспетчера; вне вызова — никого."""
-    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
-    try:
-        return current_call().actor
-    except RuntimeError:
-        return None
 
 
-def reasons_of(mask: int) -> list[Reason]:
-    """Маска базы — словами договора, в порядке битов."""
-    return [word for word, bit in BITS.items() if mask & bit]
-
-
-def mask_of(reasons: Reasons) -> int:
-    return sum(BITS[r] for r in set(reasons))
 
 
 def _failed(why: str) -> ApiError:

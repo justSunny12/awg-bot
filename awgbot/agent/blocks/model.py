@@ -27,6 +27,17 @@ BITS: Final[Mapping[Reason, int]] = {
 ManualDevice = Literal["admin_silent", "admin_notified", "user"]
 ManualProfile = Literal["admin_silent", "admin_notified"]
 Reasons = list[Reason]                                       # перечень причин — именем: в договорах с операцией `list`
+
+
+def reasons_of(mask: int) -> list[Reason]:
+    """Маска базы — словами договора, в порядке битов."""
+    return [word for word, bit in BITS.items() if mask & bit]
+
+
+def mask_of(reasons: Reasons) -> int:
+    """Слова договора — маской базы."""
+    return sum(BITS[r] for r in set(reasons))
+
 HIDDEN: Final[frozenset[Reason]] = frozenset({"admin_silent"})   # пользователю и держателю не показываются
 
 PauseDays = Annotated[int, Min(0), Max(3650)]                # приостановка вместе с блокировкой: 0 — без срока

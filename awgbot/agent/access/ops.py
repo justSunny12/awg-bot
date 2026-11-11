@@ -28,6 +28,7 @@ from awgbot.agent.access.model import NO_RULE, OWNER, ROLE, VIA, ProfileId, Role
 from awgbot.agent.access.policy import POLICY, STAFF, Rule
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant, Provider
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Actor
 
@@ -39,13 +40,6 @@ _ROLE_ORDER: Final[tuple[RoleName, ...]] = ("admin", "peer_admin", "user", "hold
 _NAME_MAX: Final = 128                                   # как поле `Who.name`
 
 
-def call_actor() -> str | None:
-    """Актор вызова диспетчера; вне вызова — никого."""
-    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
-    try:
-        return current_call().actor
-    except RuntimeError:
-        return None
 
 
 def binding_of(actor: str | None) -> tuple[Provider, str] | None:

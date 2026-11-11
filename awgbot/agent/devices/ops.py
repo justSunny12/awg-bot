@@ -21,7 +21,7 @@ import logging
 from typing import Callable, Final
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.blocks.model import BITS, Reason, Reasons
+from awgbot.agent.blocks.model import Reasons, mask_of, reasons_of
 from awgbot.agent.devices import _handover, _rekey
 from awgbot.agent.devices._ports import (Blocks, Gateways, Host, Migration, Mutations, Pool, Ports, Refused, Routing,
                                          Rows, Taken, Users)
@@ -31,6 +31,7 @@ from awgbot.agent.devices.store import Row, Store
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Claimed, Issued
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Moment, Page, WgKey
@@ -43,22 +44,8 @@ log = logging.getLogger("awgbot.agent")
 DELETED: Final = "deleted"                               # причина архива: устройство удалено
 
 
-def call_actor() -> str | None:
-    """Актор вызова диспетчера; вне вызова — никого."""
-    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
-    try:
-        return current_call().actor
-    except RuntimeError:
-        return None
 
 
-def reasons_of(mask: int) -> list[Reason]:
-    """Маска базы — словами договора, в порядке битов."""
-    return [word for word, bit in BITS.items() if mask & bit]
-
-
-def mask_of(reasons: Reasons) -> int:
-    return sum(BITS[r] for r in set(reasons))
 
 
 def failed(why: str, **data: object) -> ApiError:

@@ -26,6 +26,7 @@ from awgbot.agent.firewall.spec import build
 from awgbot.agent.firewall.spec.sources import Facts, Sources
 from awgbot.agent.firewall.store import Store
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.common.nets import classify
 from awgbot.proto.errors import ApiError
@@ -38,13 +39,6 @@ DUE_SLACK_S: Final = 2                                   # будильник т
 _CHANNELS: Final[Mapping[str, Channel]] = {"telegram": "chat", "cli": "terminal", "apikey": "api"}
 
 
-def call_actor() -> str | None:
-    """Актор вызова диспетчера; вне вызова — никого."""
-    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
-    try:
-        return current_call().actor
-    except RuntimeError:
-        return None
 
 
 def failed(why: str, **data: object) -> ApiError:

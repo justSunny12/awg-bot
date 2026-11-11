@@ -25,6 +25,7 @@ from awgbot.agent.identity.model import (ADMIN_CODE_S, ADMIN_EXISTS, KEY_UNKNOWN
                                          Purpose, Subject, TargetId, TargetPurpose)
 from awgbot.agent.identity.store import Store
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Actor
@@ -38,13 +39,6 @@ KEY_USED_S: Final = 60
 _NO_HASH: Final = "0" * 64
 
 
-def call_actor() -> str | None:
-    """Актор вызова диспетчера; вне вызова — никого."""
-    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
-    try:
-        return current_call().actor
-    except RuntimeError:
-        return None
 
 
 class Identity:

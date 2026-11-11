@@ -27,7 +27,8 @@ from awgbot.agent.devices.ops import Devices
 from awgbot.agent.health import ops as health_ops
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Claimed
-from awgbot.agent.identity.ops import Identity, call_actor
+from awgbot.agent.identity.ops import Identity
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.notify.mail import ops as mail_ops

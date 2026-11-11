@@ -15,7 +15,8 @@ import logging
 import pytest
 
 from awgbot.agent.identity.api import Api
-from awgbot.agent.identity.ops import Identity, call_actor
+from awgbot.agent.identity.ops import Identity
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.proto import hello
 from awgbot.proto.codec import MethodCodec

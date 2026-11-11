@@ -28,6 +28,7 @@ from typing import Callable, Final, Iterable, Protocol
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.blocks.model import Reason
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.subscription import _credit, _expiry, _pause, _period
 from awgbot.agent.subscription.model import (NO_PROFILE, AdminDays, Credit, DatesSet, Days, DaysAdded, DaysPlan,
@@ -39,13 +40,6 @@ from awgbot.agent.subscription.store import Store
 from awgbot.proto.types import Moment
 
 
-def call_actor() -> str | None:
-    """Актор вызова диспетчера; вне вызова (свой процесс) — никого."""
-    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
-    try:
-        return current_call().actor
-    except RuntimeError:
-        return None
 
 
 # ── порты ────────────────────────────────────────────────────────────────────

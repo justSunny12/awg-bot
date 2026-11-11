@@ -20,10 +20,11 @@ from typing import Callable, Final, Protocol
 
 from awgbot.agent.access.model import OWNER, DeviceId, ProfileId, Who
 from awgbot.agent.blocks.api import Pauses
-from awgbot.agent.blocks.model import (ADMIN_PROFILE, BITS, GATEWAY, NO_DEVICE, NO_PROFILE, REASON, Blocked, By,
-                                       ManualDevice, ManualProfile, PauseDays, Reason, Reasons, Tell, What)
+from awgbot.agent.blocks.model import (ADMIN_PROFILE, GATEWAY, NO_DEVICE, NO_PROFILE, REASON, Blocked, By,
+                                       ManualDevice, ManualProfile, PauseDays, Reason, Reasons, Tell, What, mask_of)
 from awgbot.agent.blocks.store import Store
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.users.model import Profile
 from awgbot.proto.errors import ApiError
@@ -34,17 +35,7 @@ UNBLOCKED: Final = "unblocked"                           # причина арх
 _PROFILE_MANUAL: Final[tuple[Reason, ...]] = ("admin_silent", "admin_notified")
 
 
-def call_actor() -> str | None:
-    """Актор вызова диспетчера; вне вызова — никого."""
-    from awgbot.proto.dispatch import current_call      # диспетчер тянет транспорт — модулю он нужен только здесь
-    try:
-        return current_call().actor
-    except RuntimeError:
-        return None
 
-
-def mask_of(reasons: Reasons) -> int:
-    return sum(BITS[r] for r in set(reasons))
 
 
 def _failed(why: str) -> ApiError:
