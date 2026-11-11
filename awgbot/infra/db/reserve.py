@@ -54,10 +54,20 @@ class ReserveMixin:
 
     def reserve_peer_admin_id(self) -> int:
         """Telegram-аккаунт администратора второго сервера пары (0 — пары нет или он не назван)."""
-        row = self._connection().execute(
+        con = self._connection()
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'participant_roles'").fetchone() is None:
+            # База прежней схемы (инструмент терминала до первого старта службы — шаги схемы исполняет
+            # только она): администратор пары ещё в строке пары. Отказ здесь читался бы как «пары нет» —
+            # и сторож занятости резерва ответил бы «свободен» при живом переезде.
+            cols = {str(r[1]) for r in con.execute("PRAGMA table_info(reserve_peer)")}
+            if "peer_admin_id" not in cols:
+                return 0
+            former = con.execute("SELECT peer_admin_id FROM reserve_peer LIMIT 1").fetchone()
+            return int(former[0] or 0) if former else 0
+        row = con.execute(
             "SELECT i.subject FROM participant_roles r JOIN identities i ON i.participant_id = r.participant_id "
             "AND i.provider = 'telegram' WHERE r.role = 'peer_admin' ORDER BY i.id LIMIT 1").fetchone()
-        if row is None or self._connection().execute("SELECT 1 FROM reserve_peer LIMIT 1").fetchone() is None:
+        if row is None or con.execute("SELECT 1 FROM reserve_peer LIMIT 1").fetchone() is None:
             return 0
         return int(row[0])
 
