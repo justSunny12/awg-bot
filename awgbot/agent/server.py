@@ -24,6 +24,7 @@ from awgbot.agent.configs import ops as configs_ops
 from awgbot.agent.devices import ops as devices_ops
 from awgbot.agent.devices.model import NO_DEVICE, Device, Removed
 from awgbot.agent.devices.ops import Devices
+from awgbot.agent.firewall import ops as firewall_ops
 from awgbot.agent.health import ops as health_ops
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Claimed
@@ -153,7 +154,8 @@ class Agent:
                  traffic: traffic_ops.Ports | None = None,
                  resolver: resolver_ops.Ports | None = None,
                  sshaccess: sshaccess_ops.Ports | None = None,
-                 health: health_ops.Ports | None = None) -> None:
+                 health: health_ops.Ports | None = None,
+                 firewall: firewall_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -176,7 +178,8 @@ class Agent:
         `resolver` — модуля резолвера пользователей (резолвер на хосте и
         настройки установки); `sshaccess` — модуля порта входа (sshd,
         настройка порта, фильтр входа); `health` — модуля здоровья хоста
-        (служба AWG, замер ресурсов, настройки). Порты не названы — модуля
+        (служба AWG, замер ресурсов, настройки); `firewall` — модуля фильтра входа
+        (служба хоста, факты сборки таблицы, настройки). Порты не названы — модуля
         в сборке нет: гостевой экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
@@ -209,6 +212,8 @@ class Agent:
         self.resolver: Final = None if resolver is None else resolver_ops.Resolver(kernel, ports=resolver)
         self.sshaccess: Final = None if sshaccess is None else sshaccess_ops.SshAccess(kernel, ports=sshaccess)
         self.health: Final = None if health is None else health_ops.Health(kernel, clock=clock, ports=health)
+        self.firewall: Final = None if firewall is None else firewall_ops.Firewall(
+            kernel, clock=clock, ports=firewall, actor=actor)
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

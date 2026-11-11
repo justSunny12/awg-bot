@@ -28,7 +28,8 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.peers.ops import Refused
 from awgbot.agent.server import Agent
 from awgbot.common import config
-from awgbot.domain.services import (agentports_devices, agentports_health, agentports_mail, agentports_resolver,
+from awgbot.domain.services import (agentports_devices, agentports_firewall, agentports_health, agentports_mail,
+                                    agentports_resolver,
                                     agentports_sshaccess, agentports_subscription, agentports_traffic)
 from awgbot.infra import awg
 from awgbot.proto.types import Actor
@@ -350,4 +351,6 @@ def build(services) -> Agent:
                  resolver=agentports_resolver.ports(),
                  # sshd хоста гостевой экземпляр не трогает — модуля порта входа у него нет
                  sshaccess=None if config.GUEST else agentports_sshaccess.ports(),
-                 health=agentports_health.ports(services))
+                 health=agentports_health.ports(services),
+                 # файервол хоста — не дело гостевого экземпляра
+                 firewall=None if config.GUEST else agentports_firewall.ports(services))
