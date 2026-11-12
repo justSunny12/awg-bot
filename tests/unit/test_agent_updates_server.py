@@ -246,7 +246,8 @@ def test_a_step_that_did_not_start_rolls_back_with_its_words_and_cancels_the_pau
     monkeypatch.setattr(fleet.s, "apply_update", boom)
     fleet.s.fleet_server_act(fleet.tick())
     # отказ не договора — код `internal`, как его отдал бы провод; слова исключения — в журнале шага
-    assert order == ["apply", "pause"] and fleet.run()["reason"] == {"why": "server_apply_failed", "detail": "internal"}
+    assert order == ["apply", "pause"] and fleet.run()["reason"] == {
+        "why": "server_apply_failed", "detail": "internal", "data": {"said": "DUMMY-NET"}}
     assert fleet.run()["state"] == "rolled_back" and "server" not in fleet.run()
 
 

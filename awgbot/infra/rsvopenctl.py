@@ -25,9 +25,7 @@ def _zone():
     return coreclient.zone()
 
 
-def _here() -> None:
-    if config.GUEST:
-        raise ZoneError(GUEST_REFUSED)
+def _not_gateway() -> None:
     if config.ROLE == "gateway":
         raise ZoneError(GW_REFUSED)
 
@@ -56,7 +54,9 @@ def start(payload: dict, *, await_k: bool, pkg_bytes: int, db_bytes: int, rep_by
     """Запустить процесс открытия: вход — `payload` (JSON одной строкой), `await_k` —
     процесс ждёт вторую строку (`send`). Отказ — `ZoneError` «процесс открытия не
     запустился: …» (каталог зоны не создан — «каталог … не создан: …»)."""
-    _here()
+    if config.GUEST:
+        raise ZoneError(GUEST_REFUSED)
+    _not_gateway()
     data = json.dumps(payload)
     _call("процесс открытия не запустился",
           lambda: _zone().open_start(data, bool(await_k), int(pkg_bytes), int(db_bytes), int(rep_bytes)))
@@ -65,19 +65,25 @@ def start(payload: dict, *, await_k: bool, pkg_bytes: int, db_bytes: int, rep_by
 def send(line: dict) -> None:
     """Вторая строка процессу открытия. Отказ — `ZoneError`: `why` `not_waiting`
     (не ждёт) или `not_running` (не работает) — слова у вызывающего."""
-    _here()
+    if config.GUEST:
+        raise ZoneError(GUEST_REFUSED)
+    _not_gateway()
     _call("ключ процессу открытия", lambda: _zone().open_send(json.dumps(line)))
 
 
 def state():
     """Юнит процесса открытия со слов systemd (`OpenState`); не узнать — `ZoneError`."""
-    _here()
+    if config.GUEST:
+        raise ZoneError(GUEST_REFUSED)
+    _not_gateway()
     return _call("процесс открытия", lambda: _zone().open_state())
 
 
 def stop() -> None:
     """Остановить юнит процесса открытия; отказ — `ZoneError`."""
-    _here()
+    if config.GUEST:
+        raise ZoneError(GUEST_REFUSED)
+    _not_gateway()
     _call("юнит процесса открытия", lambda: _zone().open_stop())
 
 
@@ -87,6 +93,8 @@ def webhook_cert(host: str) -> tuple[str, str]:
     не создался: …» (хвост `openssl` — как прежде, до 200 знаков)."""
     from awgbot.infra import corewords
     from awgbot.proto.errors import RemoteError
+    if config.GUEST:                                   # сертификат делает процесс открытия, не гость
+        raise ZoneError(GUEST_REFUSED)
     try:
         got = _zone().webhook_cert(host)
     except RemoteError as e:
