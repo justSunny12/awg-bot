@@ -100,16 +100,39 @@ class TrialEnd:
 
 @dataclass(frozen=True)
 class RolledBack:
-    """Ответ «откатить сейчас». `fresh` — проба кончилась этим вызовом (итог ещё
-    никому не сообщён); иначе `end` — её прежний итог, и ничего не откатывалось."""
+    """Ответ «откатить сейчас». `fresh` — итог ещё никто не получил, и сообщить его
+    должен вызывающий: проба кончилась этим вызовом либо кончилась раньше без
+    свидетелей (её сняла постановка таблицы, такт не успел). Иначе `end` — прежний
+    итог, уже сообщённый, и ничего не откатывалось."""
     end: TrialEnd
     fresh: bool
 
 
 @dataclass(frozen=True)
+class HostRefusal:
+    """Отказ службы хоста: какая её операция (`op`), вид отказа (`code`),
+    причина (`why`) и её слова (`detail` — команда и хвост вывода)."""
+    op: Annotated[str, Max(32)]
+    code: Annotated[str, Max(32)]
+    why: Annotated[str, Max(64)]
+    detail: Annotated[str, Max(1000)]
+
+
+@dataclass(frozen=True)
 class Off:
-    """Фильтр снят. `trial` — проба, снятая вместе с ним."""
+    """Фильтр выключен в настройках. `trial` — проба, снятая вместе с ним (её итог
+    сообщает вызывающий); `refused` — служба хоста таблицу без фильтра не
+    поставила: форму доставит сверка."""
     trial: TrialEnd | None
+    refused: HostRefusal | None = None
+
+
+@dataclass(frozen=True)
+class Added:
+    """Записи добавлены в список: `entries` — что добавлено; `refused` — служба
+    хоста таблицу не поставила (настройка записана, таблицу доставит сверка)."""
+    entries: list[Entry]
+    refused: HostRefusal | None = None
 
 
 @dataclass(frozen=True)
@@ -122,7 +145,6 @@ class Removed:
 
 
 # причины отказов `failed{why}`
-GUEST: Final = "guest"                                   # гостевой экземпляр файерволом хоста не управляет
 NO_ADDRESS: Final = "no_address"                         # включить нельзя: список пуст — фильтр открыл бы вход всем
 LAST_ADDRESS: Final = "last_address"                     # убрать нельзя: это последний адрес при включённом фильтре
 ABSENT: Final = "absent"                                 # убирать нечего: таких записей в списке нет

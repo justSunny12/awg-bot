@@ -9,15 +9,18 @@ from awgbot.core.fw.model import HostPut, HostSpec, HostState
 
 
 class Refused(Exception):
-    """Служба хоста не ответила или отказала. `name` — вид её отказа
-    (`unavailable`, `busy`, `invalid`, `failed`), `why` — причина, если названа,
-    `detail` — её слова (команда и хвост вывода)."""
+    """Служба хоста не ответила или отказала. `code` — вид её отказа
+    (`unavailable`, `busy`, `invalid`, `failed`); `why` — причина, если названа
+    (`argument` — просьба не по договору, до службы хоста не дошла); `detail` —
+    её слова (команда и хвост вывода); `op` — какая её операция отказала
+    (`host_put`, `host_try`, `host_try_end`, `host_state`, `gate`)."""
 
-    def __init__(self, name: str, why: str = "", detail: str = "") -> None:
-        super().__init__(f"{name}{': ' + why if why else ''}{' — ' + detail if detail else ''}")
-        self.name: Final = name
+    def __init__(self, code: str, why: str = "", detail: str = "", op: str = "") -> None:
+        super().__init__(f"{op or 'core'}: {code}{' (' + why + ')' if why else ''}{' — ' + detail if detail else ''}")
+        self.code: Final = code
         self.why: Final = why
         self.detail: Final = detail
+        self.op: Final = op
 
 
 class Core(Protocol):

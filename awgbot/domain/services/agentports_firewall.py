@@ -29,43 +29,43 @@ _ALLOW = "app.firewall.ssh_allow"
 _ENABLED = "app.firewall.enabled"
 
 
-def _call(fn: Callable[[], T]) -> T:
+def _call(op: str, fn: Callable[[], T]) -> T:
     try:
         return fn()
     except RemoteError as e:
         data = getattr(e, "data", {}) or {}
         cmd, tail = data.get("cmd"), data.get("tail")
         detail = (str(cmd) + (f": {tail}" if tail else "")) if cmd else ""
-        raise Refused(e.name, str(data.get("why") or ""), detail) from None
+        raise Refused(e.name, str(data.get("why") or ""), detail, op) from None
     except ValueError as e:                              # аргумент не по договору — до службы хоста не дошёл
-        raise Refused("invalid", "shape", str(e)) from None
+        raise Refused("invalid", "argument", str(e), op) from None
 
 
-def _guest() -> Refused:
+def _guest(op: str) -> Refused:
     """Гостевой экземпляр службу хоста о файерволе не спрашивает (его сборка модуль и не собирает)."""
-    return Refused("unavailable", "guest")
+    return Refused("unavailable", "guest", "", op)
 
 
 class _Core:
     def host_put(self, spec: HostSpec) -> HostPut:
         if config.GUEST:
-            raise _guest()
-        return _call(lambda: coreclient.fw().host_put(spec))
+            raise _guest("host_put")
+        return _call("host_put", lambda: coreclient.fw().host_put(spec))
 
     def host_try(self, spec: HostSpec, seconds: int) -> None:
         if config.GUEST:
-            raise _guest()
-        _call(lambda: coreclient.fw().host_try(spec, int(seconds)))
+            raise _guest("host_try")
+        _call("host_try", lambda: coreclient.fw().host_try(spec, int(seconds)))
 
     def host_try_end(self) -> bool:
         if config.GUEST:
-            raise _guest()
-        return bool(_call(lambda: coreclient.fw().host_try_end()))
+            raise _guest("host_try_end")
+        return bool(_call("host_try_end", lambda: coreclient.fw().host_try_end()))
 
     def host_state(self) -> HostState:
         if config.GUEST:
-            raise _guest()
-        return _call(lambda: coreclient.fw().host_state())
+            raise _guest("host_state")
+        return _call("host_state", lambda: coreclient.fw().host_state())
 
 
 class _Settings:
@@ -106,7 +106,7 @@ class _Host:
         try:
             return bool(awg.remove_legacy_ssh_gate())
         except awg.AwgError as e:
-            raise Refused("failed", "", str(e)) from None
+            raise Refused("failed", "", str(e), "gate") from None
 
 
 def conf() -> Conf:

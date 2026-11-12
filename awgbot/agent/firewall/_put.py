@@ -3,7 +3,8 @@
 Правка списка, включение, сверка, смена состава сети другими модулями — все
 идут сюда; `host_put` службы хоста больше ниоткуда не зовётся. Постановка,
 заставшая в ядре идущую пробу, снимает её — и здесь же закрывает её запись:
-«подтверждена», если шло подтверждение, иначе «оборвана». Закрывает тот, кто
+«подтверждена», если шло подтверждение, иначе «оборвана» (или «срок вышел»,
+если он уже вышел, а служба хоста пробу снять не успела). Закрывает тот, кто
 узнал: такту закрытую запись остаётся только сообщить.
 """
 from __future__ import annotations
@@ -25,7 +26,9 @@ def put(fw: "Firewall", spec: HostSpec) -> HostPut:
         with fw.store.tx(immediate=True):
             rec = fw.store.trial()
             if rec is not None:
-                _trial.close(fw, rec, _trial.CONFIRMED if rec.get("phase") == _trial.CONFIRMING else _trial.CUT)
+                # срок мог выйти, а служба хоста пробу ещё не сняла: тогда это «срок вышел», а не «оборвана»
+                confirming = rec.get("phase") == _trial.CONFIRMING
+                _trial.close(fw, rec, _trial.CONFIRMED if confirming else _trial.by_term(fw, rec))
     return got
 
 

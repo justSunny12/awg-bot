@@ -70,7 +70,8 @@ def test_an_entry_out_of_shape_starts_nothing(st):
 def test_confirm_writes_the_settings_and_accepts_the_table(st):
     trial = st.fw.trial_start([A], 60)
     end = st.fw.confirm(trial.id)
-    assert (end.outcome, end.now, end.told) == ("confirmed", [A], False)
+    assert (end.outcome, end.now, end.told) == ("confirmed", [A], True), "итог в ответе сообщает вызывающий"
+    assert st.fw.tick() == [], "такт повторил итог, уже отданный в ответе"
     assert (st.settings.list, st.settings.on) == ([A], True)
     assert st.core.accepted.filter and st.core.live() == st.core.accepted and st.fw.trial() is None
 
@@ -147,7 +148,7 @@ def test_the_settings_watcher_placing_the_table_in_the_window_of_a_confirm_does_
     end = st.fw.confirm(trial.id)
     assert "applied" in seen, "подготовка: наблюдатель не поставил таблицу в окне"
     assert end.outcome == "confirmed" and st.fw.last().outcome == "confirmed"
-    assert [e.outcome for e in st.fw.tick()] == ["confirmed"], "итог один и тот же у ответа и у такта"
+    assert st.fw.tick() == [], "запись закрыл наблюдатель, итог ушёл в ответе — такт его повторил"
 
 
 def test_a_crash_between_the_settings_and_the_placement_ends_confirmed_by_the_next_sync(st):
@@ -250,7 +251,8 @@ def test_enabling_without_addresses_is_refused_and_a_refused_placement_takes_the
     with pytest.raises(ApiError) as e:
         st.fw.enable()
     assert e.value.name == "unavailable" and st.settings.on is False
-    assert st.fw.enable().enabled and st.core.accepted.filter
+    st.fw.enable()
+    assert st.settings.on and st.core.accepted.filter
 
 
 def test_without_the_filter_the_admin_devices_are_not_in_the_table(st):

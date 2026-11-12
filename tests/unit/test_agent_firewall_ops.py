@@ -107,7 +107,7 @@ def test_a_refused_host_state_is_unavailable_not_an_absent_table(st):
     with pytest.raises(ApiError) as e:
         st.fw.state()
     assert e.value.name == "unavailable", "отказ чтения превратился в ответ"
-    assert e.value.data == {"via": "core", "name": "busy", "why": "", "detail": "DUMMY-detail"}
+    assert e.value.data == {"via": "core", "op": "", "code": "busy", "why": "", "detail": "DUMMY-detail"}
 
 
 # ── preview ──────────────────────────────────────────────────────────────────
@@ -184,26 +184,40 @@ def test_adding_applies_at_once_and_answers_only_the_new_entries(st):
     _on(st, A)
     st.core.calls.clear()
     got = st.fw.allow_add([A, B, B, C])
-    assert got == [B, C], "в ответе — уже бывшая запись или повтор"
+    assert got.entries == [B, C] and got.refused is None, "в ответе — уже бывшая запись или повтор"
     assert st.settings.list == [A, B, C]
     assert list(st.core.accepted.ssh_allow4) == ["192.0.2.1/32", "198.51.100.0/24", "203.0.113.7/32"]
     assert "host_try" not in st.core.calls, "добавление пошло пробой"
     assert st.fw.trial() is None
 
 
-def test_adding_only_known_entries_changes_nothing(st):
+def test_adding_only_known_entries_writes_nothing_but_places_the_table_again(st):
+    """Повтор после отказа службы хоста должен доставить таблицу: при включённом фильтре она
+    ставится и тогда, когда добавлять нечего (та же таблица — хост не трогается)."""
     _on(st, A, B)
     st.core.calls.clear()
     puts = len(st.settings.puts)
-    assert st.fw.allow_add([B, A]) == []
-    assert st.core.calls == [] and len(st.settings.puts) == puts
+    assert st.fw.allow_add([B, A]).entries == []
+    assert st.core.calls == ["host_put"] and len(st.settings.puts) == puts
+
+
+def test_a_refused_placement_at_adding_keeps_the_setting_and_says_so(st):
+    _on(st, A)
+    st.core.refuse["host_put"] = Refused("busy", "", "DUMMY-busy", "host_put")
+    got = st.fw.allow_add([B])
+    assert got.entries == [B] and st.settings.list == [A, B]
+    assert got.refused is not None and (got.refused.op, got.refused.code, got.refused.detail) == \
+        ("host_put", "busy", "DUMMY-busy")
+    again = st.fw.allow_add([B])
+    assert again.entries == [] and again.refused is None
+    assert list(st.core.accepted.ssh_allow4) == ["198.51.100.0/24", "203.0.113.7/32"], "повтор таблицу не доставил"
 
 
 def test_adding_with_the_filter_off_writes_the_list_and_places_no_table(st):
     st.settings.list = [A]
     st.fw.sync()
     st.core.calls.clear()
-    assert st.fw.allow_add([B]) == [B] and st.settings.list == [A, B]
+    assert st.fw.allow_add([B]).entries == [B] and st.settings.list == [A, B]
     assert st.core.calls == [], "при выключенном фильтре таблица поставлена"
 
 
@@ -277,8 +291,8 @@ def test_rolling_back_an_ended_unclosed_trial_closes_it_and_the_tick_tells_it_on
     got = st.fw.rollback(trial.id)
     assert got.fresh and (got.end.id, got.end.outcome, got.end.ended_by) == (trial.id, "expired", None)
     assert st.fw.trial() is None and st.fw.last().outcome == "expired"
-    assert [(e.id, e.outcome) for e in st.fw.tick()] == [(trial.id, "expired")], "итог не один"
-    assert st.fw.told(trial.id) and st.fw.tick() == [] and st.fw.tick() == [], "такт повторил сообщённый итог"
+    assert got.end.told and st.fw.tick() == [] and st.fw.tick() == [], "итог ушёл в ответе — такт его повторил"
+    assert not st.fw.told(trial.id)
 
 
 def test_a_placement_by_another_process_in_the_window_cuts_the_trial_once(st, other):
@@ -307,8 +321,11 @@ def test_a_trial_lost_early_ends_cut_whoever_learns_it(st, tmp_path):
             stand.tick(30)
             _cut_early(stand)
             if how == "confirm":
-                assert stand.fw.confirm(trial.id).outcome == "cut"
+                end = stand.fw.confirm(trial.id)         # итог — в ответе: такт его не повторяет
                 assert stand.settings.list == [A, B], "подтверждение кончившейся пробы записало настройки"
+                assert end.told and stand.fw.tick() == []
+                outcomes[how] = end.outcome
+                continue
             elif how == "start":
                 stand.fw.trial_start([B], 60)
             elif how == "placement":
@@ -394,7 +411,7 @@ def test_a_refused_trial_start_leaves_no_record(st, op):
     st.core.refuse[op] = Refused("unavailable", "", "DUMMY-down")
     with pytest.raises(ApiError) as e:
         st.fw.trial_start([A], 60)
-    assert e.value.name == "unavailable" and e.value.data["via"] == "core" and e.value.data["name"] == "unavailable"
+    assert e.value.name == "unavailable" and e.value.data["via"] == "core" and e.value.data["code"] == "unavailable"
     assert st.fw.trial() is None and not st.key(TRIAL), "запись о пробе без пробы в ядре"
     assert st.core.live() == st.core.accepted and st.settings.list == [A, B]
     assert st.fw.trial_start([A], 60).id == 1, "после отказа номер пробы сдвинулся"
@@ -405,7 +422,7 @@ def test_a_refused_end_at_rollback_keeps_the_trial(st):
     st.core.refuse["host_try_end"] = Refused("busy")
     with pytest.raises(ApiError) as e:
         st.fw.rollback(trial.id)
-    assert e.value.name == "unavailable" and e.value.data["name"] == "busy"
+    assert e.value.name == "unavailable" and e.value.data["code"] == "busy"
     assert st.fw.trial() == trial and st.fw.last() is None and st.core.live().filter, "проба закрыта без отката"
     assert st.fw.rollback(trial.id).end.outcome == "rolled"
 
@@ -432,10 +449,10 @@ def test_a_refused_state_at_the_tick_decides_nothing_and_the_next_tick_decides(s
 
 def test_a_refused_placement_at_disable_still_switches_the_setting_off(st):
     _on(st, A)
-    st.core.refuse["host_put"] = Refused("unavailable", "", "DUMMY-down")
-    with pytest.raises(ApiError) as e:
-        st.fw.disable()
-    assert e.value.name == "unavailable" and e.value.data["detail"] == "DUMMY-down"
+    st.core.refuse["host_put"] = Refused("unavailable", "", "DUMMY-down", "host_put")
+    off = st.fw.disable()
+    assert off.refused is not None and (off.refused.op, off.refused.code, off.refused.detail) == \
+        ("host_put", "unavailable", "DUMMY-down")
     assert st.settings.on is False, "решение человека выключить фильтр потеряно"
     assert st.fw.sync() == "nat" and not st.core.accepted.filter, "форму без фильтра сверка не доставила"
 
@@ -446,7 +463,8 @@ def test_a_refused_placement_at_disable_still_switches_the_setting_off(st):
     ("cli:root", m.By("terminal", "ivan"), {"channel": "ssh", "user": "ivan"}),
     ("telegram:7", m.By("chat", ""), {"channel": "bot"}),
     ("apikey:k1", m.By("api", ""), {"channel": "api"}),
-    (None, m.By("chat", ""), {"channel": "bot"}),
+    (None, m.By("terminal", "ivan"), {"channel": "ssh", "user": "ivan"}),   # актор не назван — безопасная ветка
+    ("system:legacy", m.By("terminal", "ivan"), {"channel": "ssh", "user": "ivan"}),
 ])
 def test_the_channel_is_by_the_actor_and_the_name_only_from_the_terminal(st, actor, by, stored):
     st.actor = actor
@@ -485,7 +503,8 @@ def test_the_trial_record_is_counters_and_the_same_value_costs_no_commit(st):
 
 def test_after_a_refused_write_lock_the_thread_commits_as_before(st, other):
     trial = st.fw.trial_start([A], 60)
-    st.fw.rollback(trial.id)
+    st.tick(61)
+    assert st.fw.tick(), "подготовка: такт не закрыл пробу по сроку"
     holder = Kernel(st.path, busy_timeout_ms=50)
     try:
         with holder.tx(immediate=True):
@@ -550,7 +569,10 @@ def test_every_operation_answers_over_the_wire(st):
     assert got["trial_start"][0]["by"] == {"channel": "terminal", "user": "ivan"}, "актор вызова не дошёл до модуля"
     assert got["trial"][0]["id"] == 1 and got["due"] == [st.clock.moment(T0 + timedelta(seconds=62))]
     assert got["trial_attach"] == [True] and got["confirm"][0]["outcome"] == "confirmed"
-    assert got["last"][0]["msg"] == 9 and [e["id"] for e in got["tick"][0]] == [1] and got["told"] == [True]
+    # итог подтверждения ушёл в его ответе — такт его не повторяет, отмечать доставку нечего
+    assert got["confirm"][0]["told"] is True and got["last"][0]["msg"] == 9
+    assert got["tick"] == [[]] and got["told"] == [False]
+    assert got["allow_add"][0] == {"entries": [A, B], "refused": None} and got["enable"] == [None]
     assert got["allow_remove"][0]["trial"]["id"] == 2 and got["rollback"][0]["fresh"] is True
     assert got["rollback"][0]["end"]["ended_by"] == {"channel": "chat", "user": ""}
     assert got["legacy_gate_retire"] == [True] and got["disable"][0]["trial"] is None

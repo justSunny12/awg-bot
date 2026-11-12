@@ -13,15 +13,19 @@
 зависит, и ошибку исправляют там же. С терминала и по ключу API сужение идёт
 пробой: кроме этого входа другого у вызывающего может не быть.
 
-Гостевой экземпляр файерволом хоста не управляет: его операции здесь —
-`failed{why: guest}`.
+Гостевой экземпляр файерволом хоста не управляет: его сборка этот модуль не
+собирает.
+
+Итог пробы сообщает тот, кто его получил: подтверждение, откат и выключение
+отдают итог в ответе; итог, который узнала постановка таблицы или такт,
+отдаёт `tick`, пока его не назовут доставленным (`told`).
 """
 from __future__ import annotations
 
 from typing import Protocol
 
-from awgbot.agent.firewall.model import (Entries, FwState, Off, Preview, Removed, RolledBack, Synced, Trial, TrialEnd,
-                                         TrialId, TrialSeconds, UserName)
+from awgbot.agent.firewall.model import (Added, Entries, FwState, Off, Preview, Removed, RolledBack, Synced, Trial,
+                                         TrialEnd, TrialId, TrialSeconds, UserName)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Moment
 
@@ -60,18 +64,22 @@ class Api(Protocol):
         """Сверить таблицу с тем, что должно стоять, и переставить при расхождении."""
 
     @act
-    def enable(self) -> FwState:
-        """Включить фильтр сразу, без пробы. Список пуст — `failed{why: no_address}`."""
+    def enable(self) -> None:
+        """Включить фильтр сразу, без пробы. Список пуст — `failed{why: no_address}`.
+        Служба хоста таблицу не поставила — настройка возвращена, `unavailable`."""
 
     @act
     def disable(self, user: UserName = "") -> Off:
         """Снять фильтр; NAT пользователей таблица держит дальше. Идущая проба
-        снимается первой — выключают то, что пробовали."""
+        снимается первой — выключают то, что пробовали. Настройка выключается и
+        тогда, когда служба хоста таблицу без фильтра не поставила: отказ — в ответе."""
 
     @act
-    def allow_add(self, entries: Entries) -> Entries:
+    def allow_add(self, entries: Entries) -> Added:
         """Добавить записи в список: добавление запереть не может — применяется
-        сразу. Ответ — что добавлено (уже бывшие в списке пропущены)."""
+        сразу. Ответ — что добавлено (уже бывшие в списке пропущены). При
+        включённом фильтре таблица ставится и тогда, когда добавлять нечего;
+        служба хоста её не поставила — настройка остаётся, отказ — в ответе."""
 
     @act
     def allow_remove(self, entries: Entries, seconds: TrialSeconds | None = None, user: UserName = "") -> Removed:

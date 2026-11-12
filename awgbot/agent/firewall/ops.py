@@ -20,8 +20,8 @@ from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.firewall import _put, _trial
 from awgbot.agent.firewall._ports import Conf, Core, Host, Ports, Refused, Settings
-from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, By, Channel, Entries, FwState, Off,
-                                         Preview, Removed, RolledBack, Synced, Trial, TrialEnd)
+from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, Added, By, Channel, Entries, FwState,
+                                         HostRefusal, Off, Preview, Removed, RolledBack, Synced, Trial, TrialEnd)
 from awgbot.agent.firewall.spec import build
 from awgbot.agent.firewall.spec.sources import Facts, Sources
 from awgbot.agent.firewall.store import Store
@@ -78,12 +78,18 @@ class Firewall:
     # ── общее ────────────────────────────────────────────────────────────────
     def refusal(self, e: Refused) -> ApiError:
         """Отказ службы хоста — отказом модуля: она не ответила или не приняла просьбу."""
-        return ApiError("unavailable", {"via": "core", "name": e.name, "why": e.why, "detail": e.detail})
+        return ApiError("unavailable", {"via": "core", "op": e.op, "code": e.code, "why": e.why, "detail": e.detail})
+
+    @staticmethod
+    def _refused(e: Refused) -> HostRefusal:
+        return HostRefusal(op=e.op[:32], code=e.code[:32], why=e.why[:64], detail=e.detail[:1000])
 
     def by(self, user: str = "") -> By:
-        """Кто действует: канал — по актору вызова; имя — только с терминала и только для слов итога."""
+        """Кто действует: канал — по актору вызова; имя — только с терминала и только для слов итога.
+        Актор не назван или не из известных — терминал: от канала зависит, сузится ли список сразу
+        или пробой, и безопасная ветка — проба."""
         kind = (self._actor() or "").partition(":")[0]
-        channel = _CHANNELS.get(kind, "chat")
+        channel = _CHANNELS.get(kind, "terminal")
         return By(channel=channel, user=user[:32] if channel == "terminal" else "")
 
     def spec(self, allow: Sequence[str] | None = None, filter: bool | None = None) -> build.Spec:
@@ -155,7 +161,7 @@ class Firewall:
             return "ok"
         return "applied" if host.filter else "nat"
 
-    def enable(self) -> FwState:
+    def enable(self) -> None:
         settings = self.p.settings
         if not settings.allow():
             raise failed(NO_ADDRESS)
@@ -165,32 +171,34 @@ class Firewall:
         except Refused as e:
             settings.put(enabled=False)                  # таблица не встала — и настройки этого не говорят
             raise self.refusal(e) from None
-        return self.state()
 
     def disable(self, user: str = "") -> Off:
         # шла проба — она снята первой: выключают то, что пробовали
         ended = _trial.cancel(self, self.by(user))
-        refused: Refused | None = None
+        refused: HostRefusal | None = None
         try:
             _put.put(self, self.spec(filter=False).host)   # NAT пользователей таблица держит дальше
         except Refused as e:
-            refused = e
+            refused = self._refused(e)
         # настройка — и при отказе постановки: фильтр выключен по решению человека, форму
         # без фильтра доставит сверка
         self.p.settings.put(enabled=False)
-        if refused is not None:
-            raise self.refusal(refused)
-        return Off(trial=ended)
+        return Off(trial=ended, refused=refused)
 
-    def allow_add(self, entries: Entries) -> Entries:
+    def allow_add(self, entries: Entries) -> Added:
         settings = self.p.settings
         cur = settings.allow()
         new = [e for e in self._checked(entries) if e not in cur]
         if new:
             settings.put(allow=cur + new)
-            if settings.enabled():
-                _put.put_or_refuse(self, self.spec().host)
-        return new
+        refused: HostRefusal | None = None
+        if settings.enabled():
+            # и когда добавлять нечего: повтор после отказа службы хоста доставляет таблицу
+            try:
+                _put.put(self, self.spec().host)
+            except Refused as e:
+                refused = self._refused(e)
+        return Added(entries=new, refused=refused)
 
     def allow_remove(self, entries: Entries, seconds: int | None = None, user: str = "") -> Removed:
         settings = self.p.settings
