@@ -316,6 +316,9 @@ def test_after_a_host_service_restart_the_second_line_is_refused_with_a_reason()
     host.files[AWG_BOT] = File(b"", 0o755)
     OpenUnit(host)
     zone.open_start('{"await_k": true}', True, 0, 0, 0)
+    runtime = os.path.dirname(O.OPEN_DIR) + "/"           # каталог времени работы службы при её остановке — заново пустым
+    for path in [p for p in host.files if p.startswith(runtime)]:
+        del host.files[path]
     _host, after = _zone(host)                            # новый процесс службы хоста, юнит открытия жив
     with pytest.raises(ApiError) as ei:
         after.open_send('{"sealed": "ab"}')

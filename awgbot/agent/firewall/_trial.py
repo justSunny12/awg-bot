@@ -169,10 +169,17 @@ def close(fw: "Firewall", rec: Rec, outcome: str, by: By | None = None, *, told:
 
 
 def _left(fw: "Firewall") -> int:
+    """Секунд до конца пробы. Срок вышел, а принятая таблица в ядро не вернулась, —
+    сначала она: каждый, кто по нулю закрывает запись, говорит «возвращено прежнее»,
+    и это должно быть правдой. Не вернулась — отказ службы хоста, запись живёт."""
     try:
-        return int(fw.p.core.host_state().try_left)
+        st = fw.p.core.host_state()
     except Refused as e:
         raise fw.refusal(e) from None
+    left = int(st.try_left)
+    if left <= 0 and st.try_over:
+        _try_end(fw)
+    return left
 
 
 def _try_end(fw: "Firewall") -> None:

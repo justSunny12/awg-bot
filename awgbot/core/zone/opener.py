@@ -8,7 +8,12 @@
 - вход — файлом 0600 в своём каталоге в памяти (`/run/awg-core/rsvopen`), имя
   случайное; процесс читает его и удаляет — на постоянный диск секреты не ложатся,
   в аргументы и журнал не идут; вторая строка (конверт с ключом пакета) — файлом
-  рядом, процесс ждёт его появления;
+  рядом, процесс ждёт его появления; путь к нему, пока процесс ждёт, core держит
+  и записью в своём каталоге времени работы, рядом с каталогом входа: перезапуск
+  core, переживший этот каталог, путь не теряет, а пересозданный каталог уносит
+  и запись — тогда передача отказывает с причиной, как прежде (в новом каталоге
+  входа процесс строку не ждёт); запись уходит вместе с ожиданием (передача,
+  остановка, новый запуск);
 - юнит — без `--collect` и с `--remain-after-exit`: завершившийся процесс (и с
   кодом 0) остаётся в systemd до следующего запуска — код завершения читается
   его свойствами и после перезапуска агента; перед запуском прежний юнит
@@ -50,6 +55,7 @@ log = logging.getLogger("awgbot.core")
 OPEN_UNIT: Final = "awg-bot-rsvopen"          # имя юнита: по нему core узнаёт процесс и даёт ему класс `open`
 OPEN_SERVICE: Final = f"{OPEN_UNIT}.service"
 OPEN_DIR: Final = "/run/awg-core/rsvopen"     # вход и вторая строка процесса, временные файлы сертификата
+OPEN_WAIT_NOTE: Final = "rsvopen.wait"        # запись пути второй строки — в каталоге времени работы core
 # каталоги приложения — те же имена и переопределения, что у прежней обёртки и у скрипта поставки
 APP_CONF_DIR: Final = os.environ.get("AWG_BOT_CONF_DIR", "/etc/awg-bot/conf")
 APP_DATA_DIR: Final = os.environ.get("AWG_BOT_DATA_DIR", "/var/lib/awg-bot")
@@ -65,6 +71,7 @@ STOP_S: Final = 30.0                          # остановка по прос
 CERT_S: Final = 60.0                          # openssl — прежний срок
 _ACTIVE: Final = frozenset({"active", "activating", "deactivating", "reloading"})
 _HOST_NAME: Final = re.compile(r"[A-Za-z0-9.-]{1,253}")   # та же форма, что у собственного адреса резерва
+_LINE_NAME: Final = re.compile(r"in-[0-9a-f]{16}\.line")  # имя файла второй строки — как его даёт запуск
 _SHOW: Final = ("LoadState", "ActiveState", "SubState", "Result", "ExecMainStatus")
 # systemd хоста — юнитам зоны закрыт: личный сокет менеджера, его varlink, системная шина и initctl дали бы
 # запуск любого юнита и любой команды мимо песочницы (под другим именем юнита — и другой класс у core).
@@ -129,8 +136,9 @@ class Opener:
                  conf_dir: str = APP_CONF_DIR, env_file: str = APP_ENV_FILE) -> None:
         """`scripts` — каталог скриптов поставки (его родитель — каталог установки,
         рабочий каталог процесса); `awg_bot` — установщик поставки, через который
-        идёт команда `reserve open`; `open_dir` — каталог core в памяти для входа;
-        `ids` — uid и gid пользователя гостевого экземпляра."""
+        идёт команда `reserve open`; `open_dir` — каталог core в памяти для входа
+        (его родитель — каталог времени работы core: там же запись пути второй
+        строки); `ids` — uid и gid пользователя гостевого экземпляра."""
         self._host: Final = host
         self._ids: Final = ids
         self._scripts: Final = scripts
@@ -144,6 +152,9 @@ class Opener:
         self._env: Final = env_file
         self._lock: Final = threading.Lock()
         self._line: str | None = None             # куда ляжет вторая строка, пока процесс её ждёт
+        # запись пути второй строки — рядом с каталогом входа, но не в нём: процессу открытия каталог
+        # времени работы core только на чтение, и путь, куда core положит ключ, он не подменит
+        self._note_path: Final = posixpath.join(posixpath.dirname(open_dir.rstrip("/")), OPEN_WAIT_NOTE)
 
     # ── запуск ───────────────────────────────────────────────────────────────
     def start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int,
@@ -164,6 +175,7 @@ class Opener:
         with self._lock:
             guard()
             self._line = None
+            self._unnote()
             self._clear()
             before()
             for folder in (self._var, self._state, self._open):
@@ -197,12 +209,17 @@ class Opener:
                 self._drop(entry)
                 raise ApiError("failed", {"cmd": "systemd-run", "code": done.code, "tail": tail(done.err or done.out)})
             self._line = line
+            if line is not None:
+                self._note(line)
         log.info("процесс открытия: юнит %s поставлен (потолок памяти %d МБ%s)", OPEN_UNIT, memory,
                  ", ждёт вторую строку" if await_k else "")
 
     def send(self, line: str) -> None:
         with self._lock:
-            path, self._line = self._line, None
+            # после перезапуска core памяти о пути нет — он в записи; запись снимается до передачи:
+            # вторая строка ложится один раз
+            path, self._line = self._line or self._noted(), None
+            self._unnote()
             if path is None:
                 raise ApiError("denied", {"why": NOT_WAITING})
             if self._read().run != "running":
@@ -216,6 +233,7 @@ class Opener:
     def stop(self) -> None:
         with self._lock:
             self._line = None
+            self._unnote()
             self._host.run(["systemctl", "stop", OPEN_SERVICE], timeout=STOP_S, ok=range(256))
             self._sweep()
 
@@ -297,6 +315,31 @@ class Opener:
             # `--remain-after-exit`: успешно завершившийся юнит «активен» — его снимает только остановка
             self._host.run(["systemctl", "stop", OPEN_SERVICE], timeout=PREP_STOP_S, ok=range(256))
         self._sweep()
+
+    def _note(self, line: str) -> None:
+        """Путь второй строки — в запись: core, перезапущенный посреди ожидания
+        (падение, правка юнита), отвечает на передачу ключа, пока процесс жив.
+        Запись — над каталогом входа, не в нём: путь, который мог бы править
+        процесс открытия, стал бы для core адресом записи от root. Каталог над
+        ним к этому моменту есть (каталог входа создан до запуска). Не
+        записалась — строка в журнал: путь в памяти, до перезапуска core."""
+        try:
+            self._host.write(self._note_path, line.encode("utf-8"), mode=0o600)
+        except (OSError, ApiError) as e:
+            log.warning("процесс открытия: путь второй строки не записан (%s) — перезапуск core его потеряет",
+                        errno_word(e) if isinstance(e, OSError) else e.name)
+
+    def _noted(self) -> str | None:
+        """Путь из записи — только той формы, какую даёт запуск: файл в каталоге входа."""
+        try:
+            raw = self._host.read(self._note_path, limit=4096).decode("utf-8", "replace").strip()
+        except (OSError, ApiError):
+            return None
+        folder, name = posixpath.split(raw)
+        return raw if folder == self._open and _LINE_NAME.fullmatch(name) else None
+
+    def _unnote(self) -> None:
+        self._drop(self._note_path)
 
     def _sweep(self) -> None:
         for name in self._host.names(self._open):
