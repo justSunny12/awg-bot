@@ -158,9 +158,11 @@ def _peer_alive(self, peer: dict) -> bool:
 def _peer_serving_after_home(self, out: dict, peer: dict) -> bool:
     """Резерв несёт моих пользователей — факт, сказанный живым `st` строго после моего
     перехода домой (переезд по взглядам, пока я лежал; `taking` — ещё не факт: клон может
-    не встать); после «вернуть без резерва» — нет. Одно правило и для роли
+    не встать); пока после «вернуть без резерва» ждётся слияние — нет (решения здесь, его реплика
+    вольётся). Причина возврата дома без ожидания слияния ничего не значит: резерв, принявший
+    моих заново после такого возврата, — тот же факт. Одно правило и для роли
     (`_follow_wanted`), и для автомата (`_tick_home` → away)."""
-    if out.get("await_merge") or str(out.get("return_why") or "") == "force":
+    if out.get("await_merge"):
         return False
     if not self._peer_alive(peer) or str(peer.get("inn") or "idle") != "serving":
         return False
@@ -204,6 +206,7 @@ def _epoch_sync_locked(self) -> int:
             guest_e = 0
         last_i = self.db.jrn_last_i()
         halt: tuple[int, int] | None = None
+        lost_mine = False                                 # разрыв гостя в этом начале следования
         if fork and fork > max(last_i, int(meta_now["acked"])) + 1:
             # у гостя есть мои события, которых здесь уже нет (пропажа питания после отправки):
             # применяю с того, что база правда имеет, недостающее попрошу — резерв отдаст из хранилища
@@ -217,6 +220,7 @@ def _epoch_sync_locked(self) -> int:
                 # гость открылся с разрывом журнала (резерв сказал): его точка раньше моего подтверждённого —
                 # мои решения между ними он не видел, его — поверх; админу об этом строкой в Т-РУ5б
                 self.rsv_update("rsv_out", jrn_lost_mine=[fork + 1, int(meta_now["acked"])])
+                lost_mine = True
                 log.warning("резерв: гость открылся с разрывом — точка %s раньше подтверждённого %s, мои решения "
                             "между ними — под его", fork, meta_now["acked"])
             elif guest_e >= int(meta_now["epoch"]):
@@ -235,7 +239,9 @@ def _epoch_sync_locked(self) -> int:
         if meta is not None and halt:
             self.reserve_follow_halt(*halt)
         if meta is not None:
-            self.rsv_update("rsv_out", jrn_report=None)   # сводка эпохи для Т-РУ5б — с начала следования
+            # сводка эпохи для Т-РУ5б — с начала следования; без разрыва отметка «мои решения под
+            # гостем» — прошлого эпизода, не этого
+            self.rsv_update("rsv_out", jrn_report=None, **({} if lost_mine else {"jrn_lost_mine": None}))
             self.db.jrn_seen_reset(f"{self.db.jrn_line()}:b")   # новый гость — счёт его пачек заново
             log.warning("резерв: эпоха %s у «%s» — здесь следование (%s)", meta["epoch"],
                         self.reserve_peer_name(), why)

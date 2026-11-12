@@ -19,6 +19,7 @@ from awgbot.common import config
 from awgbot.common import backoff, livestep
 
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.agent.reserve.move.outbound import STUCK_IDLE_S, STUCK_PAIR_S
 from awgbot.proto import events as ev
 import logging
@@ -75,8 +76,10 @@ def reserve_stuck_home(self) -> list[tuple]:
     out = self._out()
     forced = bool(out.get("await_merge"))
     self.reserve_set_poll("mine")
+    # по рычагу возврат ещё идёт (реплику ждут): его причина и ошибка слияния остаются до его конца
     self.reserve_set_out("home", step="", kind=str(out.get("kind") or "") if forced else "",
-                         await_merge=forced, last_switch=timeutil.now_iso())
+                         await_merge=forced, last_switch=timeutil.now_iso(), **episode.HOME,
+                         **({} if forced else episode.RETURN_END))
     if self.reserve_quorum_adopted():
         # эпоха принята по кворуму, а пользователи и запись здесь, резерв моих не несёт — отметка
         # принятия снята: роль дома вернёт эпоху сюда (иначе — следование бессрочно, Q8)

@@ -231,6 +231,9 @@ def _state_keywords(tree: ast.AST) -> list[tuple[int, str, ast.AST | None]]:
         for kw in node.keywords:
             if kw.arg:
                 out.append((node.lineno, kw.arg, kw.value))
+            elif isinstance(kw.value, ast.Dict):          # `**{**перечень_сброса, "поле": значение}`
+                out += [(node.lineno, k.value, v) for k, v in zip(kw.value.keys, kw.value.values)
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str)]
         for arg in node.args:
             if isinstance(arg, ast.Dict):
                 out += [(node.lineno, k.value, v) for k, v in zip(arg.keys, arg.values)

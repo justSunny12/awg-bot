@@ -62,6 +62,7 @@ from awgbot.common import config
 from awgbot.common import livestep
 
 from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -182,11 +183,11 @@ def _tick_home(self, out: dict) -> list[tuple]:
         # было): по долям или по коду; слово резерва (in_by) здесь не слушаем — поколение после
         # возврата сменится. `by = webhook` — только слово Telegram: живой резерв, сказавший потом,
         # что моих не несёт, вернёт домой (остаток вебхука, _tick_away)
-        self.reserve_set_out("away", kind=str(peer.get("in_kind") or "dead"), step="", taken_at=timeutil.now_iso(),
-                             by="share" if fact else "webhook", go_sent=False, gen=int((peer.get("pkg") or {}).get("gen") or 0),
-                             home_since=str(out.get("since") or ""), home_at_ts=out.get("at_ts"),
-                             guest_stopped=False, await_merge=False,
-                             last_switch=timeutil.now_iso(), healthy_mono=0, healthy_since="", can_return=False)
+        self.reserve_set_out("away", **{**episode.AWAY_ENTRY, "kind": str(peer.get("in_kind") or "dead"), "step": "",
+                                        "taken_at": timeutil.now_iso(), "by": "share" if fact else "webhook",
+                                        "go_sent": False, "gen": int((peer.get("pkg") or {}).get("gen") or 0),
+                                        "home_since": str(out.get("since") or ""), "home_at_ts": out.get("at_ts"),
+                                        "guest_stopped": False, "await_merge": False, "last_switch": timeutil.now_iso()})
         self.reserve_set_poll("away")
         log.warning("резерв: «%s» несёт моих пользователей — я в состоянии away", self.reserve_peer_name())
         return [("live",)]
@@ -222,8 +223,9 @@ def _webhook_away_past_me(self, out: dict, peer: dict) -> bool:
     """Поллинг дома получил 409 — вебхук у резерва: его ставит только гость после открытия, значит
     мои пользователи у него (взятие по коду или по кворуму, чьё слово до меня не дошло). Остаток
     вебхука у живого резерва без гостя — нет (его снимет зависший вебхук, outbound_stuck). Из away
-    работают возвраты: «сразу» по Q2, аварийный по Q1, рычаг «⚠️ Вернуть без …»."""
-    if out.get("await_merge") or str(out.get("return_why") or "") == "force":
+    работают возвраты: «сразу» по Q2, аварийный по Q1, рычаг «⚠️ Вернуть без …». Пока после «вернуть
+    без резерва» ждётся слияние — нет: ответы бота и решения здесь, вебхук у резерва — его остаток."""
+    if out.get("await_merge"):
         return False
     return self._webhook_says_away(out) and not self._webhook_remainder(out, peer) and not self._webhook_word_spent(out)
 
@@ -276,7 +278,7 @@ def _tick_leaving(self, out: dict) -> list[tuple]:
             # под замком и только с шага released: `taken` из потока канала мог уже увести в away —
             # второй переход был бы вторым уведомлением о переезде
             if not self._out_cas("leaving", ("released",), to="away", kind=str(out.get("kind") or "button"), step="",
-                                 taken_at=timeutil.now_iso(), last_switch=timeutil.now_iso(), healthy_since=""):
+                                 taken_at=timeutil.now_iso(), last_switch=timeutil.now_iso(), **episode.AWAY_ENTRY):
                 return []
             log.info("резерв: `taken` не пришёл, но вебхук у «%s» стоит — away", self.reserve_peer_name())
             how = str(out.get("kind") or "button")

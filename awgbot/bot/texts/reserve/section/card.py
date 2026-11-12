@@ -12,7 +12,7 @@ from awgbot.util.textfmt.base import details, plural_ru
 from ...fmt import _e
 from ..c9wait import card_line as c9_card_line
 from ..pult import card_lines as pult_card_lines, peer_card_line as pult_peer_line
-from ..common import _date, _n, _when, _why
+from ..common import _ahead, _date, _n, _when, _why
 from .rf import rfpeer_mine_lines, rfpeer_peer_lines
 from .votes import quorum_mine_lines, quorum_peer_lines
 
@@ -134,7 +134,7 @@ def card_text(d: dict, bot_username: str = "") -> str:
         lines += rfpeer_mine_lines(d.get("rfpeer") or {}, name)
         if d.get("move_why") and out_ok:
             lines.append("└ ручной переезд недоступен: " + _why(d["move_why"]))
-        if d.get("out_relay_until"):
+        if _ahead(d.get("out_relay_until") or ""):            # только пока пересылка идёт — срок прошлого возврата не строка
             lines.append(f"└ пересылка хвоста у {_n(name)} до {_e(_date(d['out_relay_until']))}")
     if inn in ("taking", "serving", "releasing"):
         since = d.get("in_since") or ""

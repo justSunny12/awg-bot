@@ -11,6 +11,7 @@ from __future__ import annotations
 from awgbot.common import config, settings
 
 from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.agent.reserve.move.outbound import PKG_WAIT_S, UP_WAIT_S
 from awgbot.proto import events as ev
 import logging
@@ -67,12 +68,11 @@ def reserve_move_start(self, chat_id: int = 0, message_id: int = 0, kind: str = 
         raise ServiceError(why)
     target_ip = self.reserve_peer_ip()                  # резолв имени — до замка
     with _LOCK:
-        out = self.reserve_set_out("leaving", kind=str(kind or "button"), dead_since=str(dead_since or ""), started_at=timeutil.now_iso(),
-                                   msg=[int(chat_id), int(message_id)] if chat_id else [],
-                                   target_ip=target_ip, record=self.reserve_dns_name(), go_sent=False,
-                                   pkg_at="", up_at="", record_set_at="", record_fact_at="", released_at="",
-                                   taken_at="", reason="", gen=0, guest_stopped=False, await_merge=False,
-                                   release_error="")
+        # поля прошлого эпизода — заново (outbound_episode), свои значения старта — поверх
+        out = self.reserve_set_out("leaving", **{**episode.MOVE_START, "kind": str(kind or "button"),
+                                                 "dead_since": str(dead_since or ""), "started_at": timeutil.now_iso(),
+                                                 "msg": [int(chat_id), int(message_id)] if chat_id else [],
+                                                 "target_ip": target_ip, "record": self.reserve_dns_name()})
         self._out_step("pkg", PKG_WAIT_S, pkg_unchanged=False)
         self.reserve_pkg_mark()                           # журнал: такт соберёт снимок, только если изменилось вне базы
     log.info("резерв: переезд кнопкой на «%s» начат", self.reserve_peer_name())
@@ -91,7 +91,8 @@ def _move_fail(self, reason: str, released: bool = False, steps=()) -> list[tupl
             log.info("резерв: срыв переезда (%s) опоздал — автомат уже %s/%s", reason,
                      out.get("state") or "home", out.get("step") or "")
             return []
-        self.reserve_set_out("home", reason=reason, failed_at=timeutil.now_iso(), step="")
+        self.reserve_set_out("home", reason=reason, failed_at=timeutil.now_iso(), step="", **episode.HOME,
+                             **episode.RETURN_END)
     if out.get("go_sent"):
         # K ушёл резерву — он его знает: новый K и свежий пакет под ним (после `back` резерв
         # сносит прежний пакет, досылка — по отметке)
@@ -196,7 +197,7 @@ def reserve_taken_in(self, oid: str = "") -> list[tuple]:
         if self._word_foreign(out, "taken", oid):
             return []
         self.reserve_set_out("away", kind=str(out.get("kind") or "button"), step="", taken_at=timeutil.now_iso(),
-                             last_switch=timeutil.now_iso(), healthy_since="")
+                             last_switch=timeutil.now_iso(), **episode.AWAY_ENTRY)
         self.reserve_set_poll("away")
     log.info("резерв: пользователи и бот — на «%s»", self.reserve_peer_name())
     how = str(out.get("kind") or "button")

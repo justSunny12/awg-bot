@@ -29,7 +29,7 @@ import logging
 from typing import Any
 
 from awgbot.agent.reserve.journal.ship import EPOCH_MAX
-from awgbot.common import pairid1
+from awgbot.common import livestep, pairid1
 
 log = logging.getLogger("awgbot.services")
 
@@ -164,14 +164,14 @@ def reserve_released_jrn_in(self, epoch: int, last: int, unmoved: object = None)
             c9 = {}
         if c9 and int(c9.get("upto") or 0) < int(last):
             self.rsv_update("rsv_out", jrn_back={"epoch": int(epoch), "last": int(last), "mono": time.monotonic(),
-                                                 "need": time.monotonic(), "c9": True})
+                                                 "need": time.monotonic(), "boot": self._host_boot(), "c9": True})
             return [("send", "jneed", {"line": self.db.jrn_line(), "from": int(c9.get("upto") or 0) + 1})]
         return self._jrn_back_take(int(epoch), int(last))
     applied = int(self.db.jrn_meta()["applied"])
     if applied < int(last):
         # не догнала: эпоху не беру, пока правки бота на резерве не применены (он ждёт и досылает)
         self.rsv_update("rsv_out", jrn_back={"epoch": int(epoch), "last": int(last), "mono": time.monotonic(),
-                                             "need": time.monotonic()})
+                                             "need": time.monotonic(), "boot": self._host_boot()})
         log.info("резерв: бот на «%s» передал право записи по %s, применено по %s — догоняю",
                  self.reserve_peer_name(), last, applied)
         return [("send", "jneed", {"line": self.db.jrn_line(), "from": applied + 1})]
@@ -213,20 +213,22 @@ def _jrn_back_caught_up(self) -> list[tuple]:
 def reserve_jrn_back_tick(self, out: dict) -> list[tuple]:
     """Возврат ждёт догона: просьба досылки раз в JRN_NEED_S; не догнала за срок шага —
     эпоха сюда всё равно (номера — после последнего у бота на резерве), недостающее —
-    строкой журнала."""
+    строкой журнала. Отметки — на монотонных часах с признаком загрузки хоста: записанные
+    до перезагрузки (признак другой или отметка впереди часов) — срок вышел, просить пора."""
     jb = dict(out.get("jrn_back") or {})
     now = time.monotonic()
+    rebooted = livestep.mono_boot_lost(jb.get("boot"), self._host_boot())
     applied = int(self.rsv_get("rsv_c9").get("upto") or 0) if jb.get("c9") else int(self.db.jrn_meta()["applied"])
     if applied >= int(jb.get("last") or 0):
         return self._jrn_back_take(int(jb.get("epoch") or 0), int(jb.get("last") or 0))
-    if now - float(jb.get("mono") or 0) > RELEASED_WAIT_S:
+    if rebooted or livestep.mono_since(jb.get("mono"), now) > RELEASED_WAIT_S:
         log.error("резерв: правки бота на «%s» с %s по %s не пришли — возврат без них",
                   self.reserve_peer_name(), applied + 1, jb.get("last"))
         if not jb.get("c9"):
             self.db.jrn_bump(int(jb.get("last") or 0))
         self.rsv_update("rsv_out", jrn_lost=[applied + 1, int(jb.get("last") or 0)])   # в Т-РУ5б — строкой
         return self._jrn_back_take(int(jb.get("epoch") or 0), int(jb.get("last") or 0))
-    if now - float(jb.get("need") or 0) > JRN_NEED_S:
+    if rebooted or livestep.mono_since(jb.get("need"), now) > JRN_NEED_S:
         self.rsv_update("rsv_out", jrn_back={**jb, "need": now})
         return [("send", "jneed", {"line": self.db.jrn_line(), "from": applied + 1})]
     return []

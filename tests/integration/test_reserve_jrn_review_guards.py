@@ -256,13 +256,14 @@ def test_a_serving_st_over_a_live_link_moves_the_automaton_away(mv):
 
 
 def test_a_serving_st_after_force_home_does_not_move_the_automaton_away(mv):
-    """После «вернуть без резерва» (return_why = force) serving не уводит: решения здесь."""
+    """После «вернуть без резерва», пока ждётся слияние (await_merge), serving не уводит в away:
+    решения здесь, вернувшийся резерв отдаёт реплику (возврат с back_req)."""
     svc = mv.svc
-    svc.reserve_set_out("home", step="", return_why="force")
+    svc.reserve_set_out("home", step="", return_why="force", await_merge=True)
     rm.st_in(svc, **{"in": "serving"})
     svc._lv.state = "ok"
     svc.reserve_out_tick()
-    assert svc.reserve_out() == "home" and not _following(svc)
+    assert svc.reserve_out() != "away" and not _following(svc)
 
 
 def _ago(minutes: float) -> str:

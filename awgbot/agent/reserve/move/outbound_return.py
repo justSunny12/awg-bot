@@ -35,6 +35,7 @@ from awgbot.common import config
 from awgbot.common import livestep
 
 from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.agent.reserve.move.outbound import FORCE_OFFLINE_S, RECORD_WAIT_S, RELAY_WAIT_S, RELEASED_WAIT_S
 from awgbot.proto import events as ev
 import logging
@@ -185,7 +186,7 @@ def _tick_await_merge(self, out: dict) -> list[tuple]:
         return self._forced_no_merge()
     with _LOCK:
         self.reserve_set_out("returning", kind=str(out.get("kind") or ""), return_why="force",
-                             return_started_at=timeutil.now_iso(), await_merge=False, step="back_req")
+                             return_started_at=timeutil.now_iso(), await_merge=False, step="back_req", **episode.RETURN_START)
         self._out_step("back_req", RELEASED_WAIT_S)
     log.info("резерв: «%s» снова на связи — сливаю его реплику", self.reserve_peer_name())
     return [("send", "back_req", {}), ("live",)]
@@ -242,7 +243,7 @@ def _forced_no_merge(self) -> list[tuple]:
     self.rsv_update("rsv_out", guest_stopped=True)
     self.rsv_put("rsv_c9", None)                          # правок бота на резерве не будет — ждать нечего
     self.reserve_set_out("home", step="", kind="", await_merge=False, last_switch=timeutil.now_iso(),
-                         returned_at=str(out.get("returned_at") or timeutil.now_iso()))
+                         returned_at=str(out.get("returned_at") or timeutil.now_iso()), **episode.HOME, **episode.RETURN_END)
     self.reserve_new_k()
     self.reserve_pkg_mark()
     log.warning("резерв: «%s» на связи без моего гостя — реплики не будет", self.reserve_peer_name())
@@ -259,7 +260,7 @@ def reserve_return_start(self, why: str) -> list[tuple]:
     with _LOCK:
         # шаг — сразу с состоянием: иначе роль на миг сверилась бы с «returning» без шага
         self.reserve_set_out("returning", kind=str(self._out().get("kind") or ""), return_why=why,
-                             return_started_at=timeutil.now_iso(), step="back_req")
+                             return_started_at=timeutil.now_iso(), step="back_req", **episode.RETURN_START)
         self._out_step("back_req", RELEASED_WAIT_S)
     log.info("резерв: возврат пользователей с «%s» начат (%s)", self.reserve_peer_name(), why)
     return [("send", "back_req", {}), ("live",)]
@@ -280,7 +281,7 @@ def _tick_returning(self, out: dict) -> list[tuple]:
     if step == "back_req" and str(out.get("return_why") or "") == "force" and not self._peer_reachable():
         # возврат без резерва: он снова пропал до реплики — назад к ожиданию дома (пользователи и
         # Telegram здесь, запись на мне); в back_req шлюзы держали бы пересылку, а пути назад нет
-        self.reserve_set_out("home", step="", await_merge=True)
+        self.reserve_set_out("home", step="", await_merge=True, **episode.HOME)
         log.warning("резерв: «%s» снова не на связи до реплики — жду его дома", self.reserve_peer_name())
         return [("live",)]
     if step == "back_req":
@@ -354,7 +355,8 @@ def _return_without_replica(self) -> list[tuple]:
         report.pop("extended", None)
     else:
         report = {"lost": [rn.returned_without_replica(name)]}   # отчёт — тот же вид, что у слияния: «lost» — строки Т-РУ5б
-    self.rsv_update("rsv_out", guest_stopped=True, merge_report=report, jrn_report=None)
+    # отметка «мои решения под гостем» сказана в его открытии или уже не о чем — не в следующий эпизод
+    self.rsv_update("rsv_out", guest_stopped=True, merge_report=report, jrn_report=None, jrn_lost_mine=None)
     self._out_step("take_tg", take_tg_tries=0, take_tg_told=False)
     return [("take_tg",), ("live",)]
 
@@ -466,7 +468,7 @@ def _return_done(self, actions: list[tuple]) -> list[tuple]:
                          returned_at=timeutil.now_iso(), last_switch=timeutil.now_iso(),
                          back_fact_at=str(out.get("record_fact_at") or timeutil.now_iso()), notified=False,
                          merge_report=dict(out.get("merge_report") or {}), go_sent=False, await_merge=False,
-                         merged_fp="", merge_error="", merge_blocked="")
+                         merged_fp="", **episode.HOME, **episode.RETURN_END)
     self._merged_clear()                                  # отметка слитого эпизода — до следующего возврата
     self.reserve_move_notified_reset()                    # «переподключи VPN» — заново на следующий переезд
     tr = self._reserve_traffic_view().get("out") or ""

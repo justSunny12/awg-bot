@@ -69,12 +69,17 @@ KEEP_RESET = {"rec_moved": False, "rec_name": "", "rec_ip": "", "rec_fact": Fals
 # режим serve новому гостю не ставился, срок ожидания гостя считался от «done» прошлого эпизода (второй
 # приём срывался через секунды: «гость не поднялся»), возврат не ждал реплики, st нёс прошлый разрыв журнала.
 # Сбрасывается в начале каждого приёма и при срыве; между эпизодами живут только пересылка хвоста
-# (`relay_*`), демпфер после срыва (`fail_at`, `reason`) и отметки ключей (`exposed`).
+# (`relay_*`), демпфер после срыва (`fail_at`, `reason`) и отметки ключей (`exposed`). Поле, которое
+# ставит не каждое начало приёма, — здесь; начало, которое его ставит, кладёт своё значение поверх.
 EPISODE_RESET = {**KEEP_RESET,
                  "served": False, "done_mono": 0, "clone_at": "", "up_resent": 0, "taken_at": "", "k_passed_at": "",
                  "tg_retry_mono": 0, "jgap": 0, "jlost": 0,
                  # возврат и возобновление приёма (inbound_back, journal/handover)
-                 "released_at": "", "replica_at": "", "resume_mono": None, "back_pending": False, "jrn_back": None}
+                 "released_at": "", "replica_at": "", "resume_mono": None, "back_pending": False, "jrn_back": None,
+                 # конверт ключа — только приём по K основы (inbound_go): id открытия уходит основе в `up` и `taken`
+                 "sealed": False, "k_passed": False, "oid": "", "eph_sent": 0,
+                 # случай и момент недоступности основы — только открытие по точкам или коду (opening)
+                 "case": "", "extra": "", "dead_since": ""}
 
 
 def _in_by_k(inn: dict) -> bool:

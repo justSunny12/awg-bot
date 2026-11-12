@@ -31,7 +31,10 @@ __all__ = ["host"]
 STALE = {"served": True, "done_mono": 12345.0, "clone_at": "DUMMY", "up_resent": 12345.0, "taken_at": "DUMMY",
          "k_passed_at": "DUMMY", "tg_retry_mono": 12345.0, "jgap": 3, "jlost": 2, "released_at": "DUMMY",
          "replica_at": "DUMMY", "resume_mono": 12345.0, "back_pending": True, "jrn_back": {"e": 1},
-         "rec_moved": True, "rec_fact": True, "keep_k": "serve", "serve_due": True, "rec_done": True}
+         "rec_moved": True, "rec_fact": True, "keep_k": "serve", "serve_due": True, "rec_done": True,
+         "dead_since": "DUMMY", "case": "DUMMY", "extra": "DUMMY", "oid": "DUMMY", "eph_sent": 12345.0}
+# конверт ключа прошлого приёма по K основы: аварийное открытие (по точкам или коду) его не ставит
+ENVELOPE = {"sealed": True, "k_passed": True, "oid": "DUMMY", "eph_sent": 12345.0}
 
 
 @pytest.fixture(autouse=True)
@@ -99,30 +102,45 @@ def test_a_failed_hosting_leaves_no_episode_fields_behind(host):
     assert {k: inn.get(k) for k in STALE if inn.get(k) == STALE[k]} == {}
 
 
+@pytest.mark.parametrize("how", ["points", "code"])
+def test_an_emergency_open_does_not_inherit_the_key_envelope_of_a_previous_hosting(host, monkeypatch, how):
+    """Прошлый приём шёл по K основы конвертом (ключ передан процессу, id открытия): открытие по точкам
+    или коду их не ставит, а id открытия уходит основе в `up` и `taken`."""
+    host.svc.rsv_update("rsv_in", **ENVELOPE)
+    _emergency(host, monkeypatch, how)
+    inn = host.svc.rsv_get("rsv_in")
+    assert {k: inn.get(k) for k in ENVELOPE if inn.get(k) == ENVELOPE[k]} == {}
+
+
+def test_a_hosting_by_the_primary_key_names_its_own_moment(host, monkeypatch):
+    """Момент «основа недоступна с» прошлого открытия по коду — не о приёме по K основы (просьба
+    кворума): уведомление о приёме называет момент этого приёма."""
+    from awgbot.domain.notices import reserve as rn
+    svc = host.svc
+    svc.rsv_update("rsv_in", dead_since="2026-01-02T03:04:00+00:00")
+    _taking(host, kind="rf")
+    said: list[str] = []
+    real = rn.hosting_started
+    monkeypatch.setattr(rn, "hosting_started", lambda primary, kind, since, extra="": said.append(since) or
+                        real(primary, kind, since, extra))
+    svc.reserve_guest_tg_taken()
+    assert said == [svc.rsv_get("rsv_in").get("open_started")], f"момент приёма — прошлого открытия: {said}"
+
+
 def test_the_reset_list_covers_the_fields_the_hosting_writes_about_its_episode():
     """Поле хода, которое приём пишет, а начало нового приёма не называет, — в перечне сброса.
     Между эпизодами живут только пересылка хвоста, демпфер после срыва и отметки ключей."""
-    import ast
     from pathlib import Path
+    from tests.integration._episode_fields import written as fields_written
 
     root = Path(inbound.__file__).resolve().parents[3] / "agent"
-    written: dict[str, str] = {}
-    for path in sorted(list((root / "reserve").rglob("*.py")) + list((root / "channels").rglob("*.py"))):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call):
-                continue
-            fn = node.func
-            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
-            first = node.args[0].value if node.args and isinstance(node.args[0], ast.Constant) else None
-            if name == "reserve_set_in" or (name == "rsv_update" and first == "rsv_in"):
-                for kw in node.keywords:
-                    if kw.arg:
-                        written.setdefault(kw.arg, f"{path.name}:{node.lineno}")
-    # что каждое начало приёма ставит само (opening.py, inbound_go.py) или что о приёме в целом
-    named_by_start = {"kind", "gen", "why", "case", "extra", "by", "open_started", "deadline", "deadline_boot", "up_sent",
+    paths = list((root / "reserve").rglob("*.py")) + list((root / "channels").rglob("*.py"))
+    written = fields_written(paths, "rsv_in", ("reserve_set_in",), root)
+    # что ставит каждое начало приёма само — и по K основы (inbound_go.py), и по точкам или коду (opening.py)
+    named_by_start = {"kind", "gen", "why", "by", "open_started", "deadline", "deadline_boot", "up_sent",
                       "tg_taken", "tg_take_forced", "tg_wait", "webhook_foreign", "webhook_stalled", "peer_tg_taken",
-                      "jrn_released", "pult_back", "pult_retaken", "pult_told", "sealed", "k_passed", "oid", "eph_sent",
-                      "ended_auto", "dead_since", "guest_ro", "rearm_ask", "rearm_tg", "step", "step_at", "state", "since"}
+                      "jrn_released", "pult_back", "pult_retaken", "pult_told",
+                      "ended_auto", "guest_ro", "rearm_ask", "rearm_tg", "step", "step_at", "state", "since"}
     between = {"relay_at", "relay_flush_due", "relay_last_traffic", "relay_pkts", "relay_prev", "relay_redraw", "relay_to",
                "relay_until", "fail_at", "failing", "reason", "exposed"}
     loose = {k: at for k, at in written.items()

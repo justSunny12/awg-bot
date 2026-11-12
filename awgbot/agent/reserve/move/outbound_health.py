@@ -13,6 +13,7 @@ import time
 
 from awgbot.common import settings
 
+from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.agent.reserve.move.outbound import HEALTHY_S
 import logging
 from typing import Any
@@ -94,7 +95,8 @@ def _tick_away(self, out: dict) -> list[tuple]:
         # сторона, вернёт правило лидера — факт «моих у неё нет» запоминается в отметке принятия
         with _LOCK:
             cur = dict(self.rsv_get("rsv_out"))
-            cur.update(state="home", kind="", step="", by="", await_merge=False, since=str(cur.get("home_since") or ""))
+            cur.update(state="home", kind="", step="", by="", await_merge=False, since=str(cur.get("home_since") or ""),
+                       **episode.RETURN_END)
             cur.pop("at_ts", None)
             if cur.get("home_at_ts") is not None:
                 cur["at_ts"] = cur["home_at_ts"]
@@ -117,7 +119,8 @@ def _tick_away(self, out: dict) -> list[tuple]:
         with _LOCK:
             cur = dict(self.rsv_get("rsv_out"))
             cur.update(state="home", kind="", step="", by="", await_merge=False, since=str(cur.get("home_since") or ""),
-                       webhook_rem_ts=self.rsv_get("rsv_poll").get("at_ts"))   # это слово Telegram — остаток, второй раз не ведёт
+                       webhook_rem_ts=self.rsv_get("rsv_poll").get("at_ts"),   # это слово Telegram — остаток, второй раз не ведёт
+                       **episode.RETURN_END)
             cur.pop("at_ts", None)
             if cur.get("home_at_ts") is not None:
                 cur["at_ts"] = cur["home_at_ts"]

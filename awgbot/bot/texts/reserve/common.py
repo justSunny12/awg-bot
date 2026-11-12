@@ -35,3 +35,11 @@ def _when(iso: str) -> str:
 def _date(iso: str) -> str:
     """Дата и время «12.10 18:00 (UTC+5)»; пусто или не разобрать — пусто."""
     return timeutil.iso_dt(iso)
+
+
+def _ahead(iso: str) -> bool:
+    """Момент ещё впереди; пусто или не разобрать — нет."""
+    try:
+        return bool(iso) and timeutil.parse_iso(str(iso)) > timeutil.now()
+    except ValueError:
+        return False

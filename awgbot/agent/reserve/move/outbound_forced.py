@@ -20,6 +20,7 @@ import time
 from awgbot.common import config
 
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -54,7 +55,7 @@ def _leaving_forced(self, out: dict, step: str) -> list[tuple] | None:
 def _leaving_to_away_forced(self, out: dict, step: str) -> list[tuple]:
     # под замком и только с того же шага: слово канала за это время могло увести автомат
     if not self._out_cas("leaving", (step,), to="away", kind=str(out.get("kind") or "button"), step="",
-                         taken_at=timeutil.now_iso(), last_switch=timeutil.now_iso(), healthy_since=""):
+                         taken_at=timeutil.now_iso(), last_switch=timeutil.now_iso(), **episode.AWAY_ENTRY):
         return []
     self.reserve_set_poll("away")
     log.warning("резерв: срок шага %s вышел, а бот у «%s» по принудительному захвату (я не отдал released и "

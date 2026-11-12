@@ -142,10 +142,9 @@ def _go_launch(self, gen: int, kind: str, ttl: int, k_hex: str) -> str:
         self.reserve_set_in("taking", kind=str(kind or "button"), gen=int(gen), why=str(kind or "button"), by="k",
                             open_started=timeutil.now_iso(), deadline=time.monotonic() + OPEN_WAIT_S,
                             deadline_boot=self._host_boot(),   # срок — на часах этой загрузки хоста
-                            up_sent=False, tg_taken=False, tg_take_forced=False, tg_wait="", **EPISODE_RESET,
+                            up_sent=False, tg_taken=False, tg_take_forced=False, tg_wait="", **{**EPISODE_RESET, "sealed": not k_hex},
                             webhook_foreign=False, webhook_stalled=False, peer_tg_taken="", jrn_released=None, pult_back="", pult_retaken="",
                             pult_told="",   # о прошлом эпизоде, не об этом
-                            sealed=not k_hex, k_passed=False, oid="", eph_sent=0,
                             ended_auto=str(kind or "button") != "button")   # по просьбе кворума (dead | rf) — автоматический
         self._in_step("open")
     try:
