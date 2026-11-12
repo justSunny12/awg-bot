@@ -28,6 +28,7 @@ REPO = Path(__file__).resolve().parents[2]
 SERVICES = REPO / "awgbot" / "domain" / "services"
 SCANNED = ("gwchannel", "gateway_link", "routing", "gwjoin")
 FLEET = REPO / "awgbot" / "domain" / "fleet"        # набор обновлений: gwupd_<слот>
+SLOTS = REPO / "awgbot" / "agent" / "slots"         # модули слотов агента: тела зовут ключ по имени константы
 
 # в реестре, но в коде пакетов не встречаются: ключи доставки, снятой в 3.3.1, и
 # место файла первого применения в чате (не пишется с 3.4.0) — лежат у слотов,
@@ -48,14 +49,14 @@ def _str_consts() -> dict[str, set[str]]:
     """Строковые константы сервисного слоя: NAME = "…" на уровне модуля и
     класса — по ним разрешается self._X_KEY."""
     out: dict[str, set[str]] = {}
-    for path in _py_files(SERVICES) + _py_files(FLEET):
+    for path in _py_files(SERVICES) + _py_files(FLEET) + _py_files(SLOTS):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         bodies = [tree.body] + [n.body for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
         for body in bodies:
             for node in body:
-                if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) \
+                if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant) \
                         and isinstance(node.value.value, str):
-                    for t in node.targets:
+                    for t in (node.targets if isinstance(node, ast.Assign) else [node.target]):
                         if isinstance(t, ast.Name):
                             out.setdefault(t.id, set()).add(node.value.value)
     return out
@@ -78,6 +79,8 @@ def _key_values(node, consts) -> set[str]:
     """Значения имени ключа: литерал, self._X_KEY, getattr(self, "_X", "запас")."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return {node.value}
+    if isinstance(node, ast.Name) and node.id.lstrip("_").isupper():
+        return set(consts.get(node.id, ()))
     if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
         return set(consts.get(node.attr, ()))
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr" \
@@ -119,15 +122,19 @@ def scan_slot_keys() -> set[str]:
     _gwcfg_error_set, _gw_cached…), и f-строки с номером слота."""
     consts = _str_consts()
     found: set[str] = set()
-    for root in [SERVICES / pkg for pkg in SCANNED] + [FLEET]:
+    for root in [SERVICES / pkg for pkg in SCANNED] + [FLEET, SLOTS]:
         for path in _py_files(root):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
-                if isinstance(node, ast.Call) and len(node.args) >= 2 and _slotish(node.args[1]):
+                if isinstance(node, ast.Call) and len(node.args) >= 2:
                     fn = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
                     if fn in _STATE_CALLS:
                         continue
-                    found.update(v for v in _key_values(node.args[0], consts) if _KEY_RE.match(v))
+                    # (имя, слот, …) и тело модуля агента (исполнитель, имя, слот, …)
+                    shift = isinstance(node.args[0], ast.Name) and node.args[0].id == "c"
+                    for at in ((0, 1) if shift else (0,)):
+                        if len(node.args) > at + 1 and _slotish(node.args[at + 1]):
+                            found.update(v for v in _key_values(node.args[at], consts) if _KEY_RE.match(v))
                 elif isinstance(node, ast.JoinedStr):
                     found.update(_registry_name(t) for t in _fstring_templates(node, consts))
     return found

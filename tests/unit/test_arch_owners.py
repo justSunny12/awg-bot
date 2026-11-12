@@ -137,6 +137,10 @@ DERIVED = {
 UNSEEN = {
     "awgbot/infra/db/core.py::get_state_json": (),                       # само хранилище: ключ — вызывающего
     "awgbot/domain/alerts.py::_mark": ("gwst_armed_*",),
+    # хранилище модуля канала слотов над заглушкой базы объекта без агента: ключ — модуля
+    "awgbot/domain/services/agentports_slots_chan.py::get": (),
+    "awgbot/domain/services/agentports_slots_chan.py::put": (),
+    "awgbot/domain/services/agentports_slots_chan.py::json": (),
     "awgbot/domain/alerts.py::streak_alert": ("gwst_hi_*", "gwst_lo_*", "gwst_armed_*"),
     "awgbot/domain/backup/meta.py::_state": ("gwlink_session_N", "gwlink_snap_N", "gwkeep_N", "gwlink_seen_N",
                                              "update_installed_digest", "db_line"),
@@ -147,10 +151,6 @@ UNSEEN = {
     "awgbot/domain/gateway/ownlists.py::_nudge_note": ("gw_own_nudge", "gw_peer_svc_nudge"),
     "awgbot/domain/services/gateway_link/slotkeys.py::forget": (),       # ключи реестра слотов — сверены отдельно
     "awgbot/domain/services/gateway_link/slots.py::_gw_cached": ("routing_gw_ping_N",),
-    "awgbot/domain/services/gwchannel/cfg.py::_gwcfg_error_set": ("gwcfg_link_err_N", "gwcfg_uplink_err_N",
-                                                                  "gwcfg_env_err_N"),
-    "awgbot/domain/services/gwchannel/own.py::_gwlink_ack_get": ("gwlink_lists_N", "gwlink_own_ack_N"),
-    "awgbot/domain/services/gwchannel/own.py::_gwlink_ack_put": ("gwlink_lists_N", "gwlink_own_ack_N"),
     "awgbot/domain/services/reserve/rfpeer/slot.py::_rf_slot_gone": ("routing_gw_N_announced",),
     "awgbot/domain/services/reserve/state.py::rsv_get": (),              # reserve.state.KEYS — сверены отдельно
     "awgbot/domain/services/reserve/state.py::rsv_put": (),
@@ -314,7 +314,7 @@ def test_the_scan_sees_keys_and_blind_spots():
     а ключ-параметр называет невидимым — иначе проверки выше проходят на пустом месте."""
     s = statekeys.Scan()
     seen = {k for u in s.uses() for k in u.keys}
-    for key in ("legacy_ssh_gate_removed", "migration_state", "routing_gw_1_up_streak", "gwlink_session_1",
+    for key in ("legacy_ssh_gate_removed", "migration_state", "routing_gw_1_up_streak", "gwlink_seen_1",
                 "rt_src_bad2:x", "gw_first_panel_sent", "last_backup", "nav_history:1"):
         assert key in seen, f"разбор не увидел {key}"
     assert any(not u.keys for u in s.uses())

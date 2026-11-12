@@ -31,7 +31,7 @@ pytestmark = pytest.mark.unit
 REPO = pathlib.Path(__file__).resolve().parents[2]
 RUNTIME = REPO / "awgbot" / "runtime"
 BASES = {"services", "svc", "self.services", "self._services", "_services"}
-MARKERS = ("self.db.", "rsv_update", "rsv_put", "self.rsv_get", "subprocess", "settings.", "open(")
+MARKERS = ("self.db.", "rsv_update", "rsv_put", "self.rsv_get", "subprocess", "settings.", "open(", "chan(self)")
 
 # (файл относительно awgbot/runtime, async-функция, метод) → почему вызов прямой.
 # Остался только старт основного бота до создания Bot: в цикле событий ещё нет
