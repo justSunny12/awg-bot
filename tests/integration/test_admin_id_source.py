@@ -6,11 +6,14 @@
   без перезапуска (кэш сбрасывает любая запись в базу);
 - второй аккаунт администратора (код «добавить») основную привязку не меняет и переживает
   старт: окружение называет аккаунт, который у администратора уже есть;
-- смена аккаунта (код «заменить»): зеркало переписывает строку `ADMIN_ID` файла окружения,
-  остальные строки и права файла целы; файл не записался — отметка в базе остаётся, и старт
-  с отметкой не возвращает прежнего администратора из устаревшего окружения;
-- старт без отметки при изменённом окружении (перенастройка) — администратор идёт за
-  окружением, как прежде.
+- смена аккаунта (код «заменить»): зеркало переписывает строки `ADMIN_ID` файла окружения,
+  остальные строки и права файла целы;
+- кто прав на старте — по отметке «каким было окружение при последнем сведении»: окружение не
+  меняли (смена на ходу не дошла до файла: служба упала раньше такта, файл не записался) —
+  идентичность, прежний администратор из устаревшего окружения не возвращается; окружение
+  правил человек (перенастройка, в том числе поверх несостоявшегося зеркала) — администратор
+  идёт за окружением, как прежде; названный в окружении второй аккаунт того же администратора
+  ничего не меняет, файл сводится к основной привязке.
 
 Цена ошибки: прежний аккаунт остаётся администратором после смены (во всех местах, где
 «это администратор» решает число) или возвращается им после перезапуска; новый администратор
@@ -49,6 +52,7 @@ def world(services, monkeypatch, tmp_path):
     adminid.start(services)
     yield services, env
     adminid.stop()
+    monkeypatch.setenv("ADMIN_ID", str(OLD))                     # зеркало пишет окружение процесса мимо подмен
 
 
 def _replace(services, tg: int) -> None:
@@ -131,7 +135,7 @@ def test_the_mirror_rewrites_only_the_admin_line_and_keeps_the_mode(world):
     assert env.read_text(encoding="utf-8") == f"BOT_TOKEN=DUMMY\nADMIN_ID={NEW}\nOTHER=1\n"
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     assert config.admin_env() == NEW and os.environ["ADMIN_ID"] == str(NEW)
-    assert not services.db.get_state(adminid.PENDING_KEY)
+    assert services.db.get_state(adminid.MIRRORED_KEY) == str(NEW)
     assert adminid.mirror(services), "повтор зеркала — отказ"
 
 
@@ -142,28 +146,70 @@ def test_a_file_without_the_line_gets_it(world):
     assert adminid.mirror(services) and env.read_text(encoding="utf-8") == f"BOT_TOKEN=DUMMY\nADMIN_ID={NEW}\n"
 
 
-def test_a_failed_write_keeps_the_mark_and_the_start_does_not_bring_the_old_admin_back(world, monkeypatch):
-    services, env = world
-    _replace(services, NEW)
+def _refuse_writes(monkeypatch) -> None:
     from awgbot.util import fsatomic
 
     def refuse(*a, **kw):
         raise OSError("DUMMY: read-only")
     monkeypatch.setattr(fsatomic, "write_atomic", refuse)
-    assert not adminid.mirror(services)
-    assert services.db.get_state(adminid.PENDING_KEY) == str(NEW) and f"ADMIN_ID={OLD}" in env.read_text()
-    monkeypatch.undo()                                           # файл снова пишется; дальше — перезапуск
-    monkeypatch.delitem(vars(config), "ADMIN_ID", raising=False)
-    monkeypatch.setattr(config, "ENV_PATH", env)
-    monkeypatch.setattr(config, "_ENV_ADMIN_ID", OLD)            # окружение процесса — из устаревшего файла
-    adminid.stop()
-    adminid.start(services)
-    try:
-        assert adminid.primary(services) == NEW, "старт вернул прежнего администратора из устаревшего окружения"
-        assert config.ADMIN_ID == NEW and f"ADMIN_ID={NEW}" in env.read_text(), "зеркало на старте не дописано"
-        assert not services.db.get_state(adminid.PENDING_KEY)
-    finally:
-        adminid.stop()
+
+
+def test_a_failed_write_does_not_let_the_start_bring_the_old_admin_back(world, monkeypatch):
+    services, env = world
+    _replace(services, NEW)
+    with monkeypatch.context() as m:
+        _refuse_writes(m)
+        assert not adminid.mirror(services)
+    assert services.db.get_state(adminid.MIRRORED_KEY) == str(OLD) and f"ADMIN_ID={OLD}" in env.read_text()
+    _restart(services, monkeypatch)                              # окружение процесса — из устаревшего файла
+    assert adminid.primary(services) == NEW, "старт вернул прежнего администратора из устаревшего окружения"
+    assert config.ADMIN_ID == NEW and f"ADMIN_ID={NEW}" in env.read_text(), "зеркало на старте не дописано"
+    assert services.db.get_state(adminid.MIRRORED_KEY) == str(NEW)
+
+
+def test_a_change_the_service_never_mirrored_survives_a_restart(world, monkeypatch):
+    """Смена аккаунта на ходу, а служба перезапущена раньше, чем свела файл: окружение не меняли —
+    истина идентичность."""
+    services, env = world
+    _replace(services, NEW)
+    assert adminid.due(services), "расхождение идентичности и окружения такту не видно"
+    _restart(services, monkeypatch)
+    assert adminid.primary(services) == NEW == config.ADMIN_ID, "перезапуск вернул прежнего администратора"
+    assert f"ADMIN_ID={NEW}" in env.read_text() and not adminid.due(services)
+    assert services.db.get_client_by_tg(OLD) is None or adminid.primary(services) == NEW
+
+
+def test_a_reconfigure_over_a_failed_mirror_wins(world, monkeypatch):
+    """Зеркало не записалось, а человек тем временем назвал администратора заново: окружение правили —
+    старт идёт за ним, а не переписывает его номером из идентичности."""
+    services, env = world
+    _replace(services, NEW)
+    with monkeypatch.context() as m:
+        _refuse_writes(m)
+        assert not adminid.mirror(services)
+    env.write_text(f"BOT_TOKEN=DUMMY\nADMIN_ID={SECOND}\n", encoding="utf-8")
+    _restart(services, monkeypatch)
+    assert adminid.primary(services) == SECOND == config.ADMIN_ID, "перенастройка потеряна"
+    assert f"ADMIN_ID={SECOND}" in env.read_text()
+
+
+def test_the_environment_naming_a_second_account_of_the_admin_is_brought_to_the_primary(world, monkeypatch):
+    services, env = world
+    _add(services, SECOND)
+    assert adminid.mirror(services)
+    env.write_text(f"BOT_TOKEN=DUMMY\nADMIN_ID={SECOND}\n", encoding="utf-8")
+    _restart(services, monkeypatch)
+    assert adminid.primary(services) == OLD == config.ADMIN_ID == config.admin_env(), \
+        "служба и команды терминала видят разных администраторов"
+    assert f"ADMIN_ID={OLD}" in env.read_text()
+
+
+def test_every_admin_line_of_the_file_is_rewritten_and_blank_lines_stay(world):
+    services, env = world
+    env.write_text(f"BOT_TOKEN=DUMMY\n\n# admin\n\nADMIN_ID={OLD}\nOTHER=1\nADMIN_ID={OLD}\n", encoding="utf-8")
+    _replace(services, NEW)
+    assert adminid.mirror(services)
+    assert env.read_text(encoding="utf-8") == f"BOT_TOKEN=DUMMY\n\n# admin\n\nADMIN_ID={NEW}\nOTHER=1\nADMIN_ID={NEW}\n"
 
 
 def test_a_start_with_a_changed_environment_follows_it_as_before(world, monkeypatch):

@@ -20,6 +20,7 @@ from awgbot.proto import events as ev
 FW_TRIAL_TICK_S = 10                    # такт пробы фильтра входа: 10–15 с с джиттером
 FW_TRIAL_JITTER_S = 5
 FW_TRIAL_ALARM = "fw_trial_alarm"       # разовое задание такта пробы на её срок
+ADMIN_ENV_TICK_S = 30                   # такт сведения файла окружения с идентичностью (местный, без сети)
 
 
 def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
@@ -334,6 +335,19 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
         scheduler.add_job(job_fw_trial, "date", run_date=due, id=FW_TRIAL_ALARM, replace_existing=True,
                           max_instances=1, misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)
 
+    async def job_admin_env():
+        """Основная привязка администратора сменилась на ходу — свести с ней файл окружения (его читают
+        команды терминала и установщик). Без расхождения такт ничего не читает с диска и не пишет."""
+        from awgbot.domain import adminid
+        try:
+            if await asyncio.to_thread(adminid.due, services):
+                await asyncio.to_thread(adminid.mirror, services)
+        except Exception as e:                       # noqa: BLE001
+            log.warning("admin_env: %s", e)
+
+    scheduler.add_job(job_admin_env, IntervalTrigger(seconds=ADMIN_ENV_TICK_S, timezone=_TZ),
+                      id="admin_env", max_instances=1, coalesce=True,
+                      misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)
     scheduler.add_job(job_fw_trial, IntervalTrigger(seconds=FW_TRIAL_TICK_S, jitter=FW_TRIAL_JITTER_S, timezone=_TZ),
                       id="fw_trial", max_instances=1, coalesce=True,
                       misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)

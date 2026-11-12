@@ -6,11 +6,19 @@
 действуют сразу, без перезапуска.
 
 Окружение установки (`ADMIN_ID` в файле окружения) остаётся тем, что читают команды
-терминала, установщик, сверка резервной копии и пакет резерву, и тем, что задаёт
-администратора на старте: свежая установка, смена администратора перенастройкой.
-Поэтому смену основной привязки на ходу служба отражает в файле окружения
-(`mirror`). Между сменой и записью файла стоит отметка в базе: старт с отметкой не
-возвращает администратора из устаревшего окружения, а дописывает зеркало.
+терминала, установщик, сверка резервной копии и пакет резерву, и тем, чем человек
+называет администратора заново (свежая установка, перенастройка). Поэтому служба
+сводит файл с идентичностью (`mirror`): после смены основной привязки на ходу — тактом
+и сразу после принятого кода администратора.
+
+Кто прав на старте, решает отметка в базе — каким был номер в окружении при последнем
+сведении (`admin_env_mirrored`):
+- окружение с тех пор не менялось — истина идентичность: смена на ходу могла не дойти до
+  файла (служба упала раньше такта, файл не записался), и старт не возвращает прежнего
+  администратора из устаревшего окружения, а дописывает зеркало;
+- окружение другое (или отметки ещё нет) — его правил человек: роль и привязка терминала
+  идут участнику из окружения, как прежде; затем файл сводится к основной привязке
+  (названный аккаунт мог быть вторым аккаунтом того же администратора).
 """
 from __future__ import annotations
 
@@ -24,9 +32,9 @@ from awgbot.common import config
 
 log = logging.getLogger("awgbot.services")
 
-PENDING_KEY = "admin_env_pending"          # номер, который должен встать в файл окружения
+MIRRORED_KEY = "admin_env_mirrored"        # номер в окружении при последнем сведении с идентичностью
 _SLOT = -2                                 # ключ кэша ролей: не tg_id, отрицательный не встречается
-_LINE = re.compile(r"^\s*ADMIN_ID\s*=.*$", re.M)
+_LINE = re.compile(r"^[ \t]*ADMIN_ID[ \t]*=.*$", re.M)
 _busy = threading.local()
 
 
@@ -62,8 +70,9 @@ def source(services) -> Callable[[], int]:
 
 
 def _write_env(tg_id: int) -> bool:
-    """Строка `ADMIN_ID=` файла окружения — атомарно, права прежние. Файла нет (окружение
-    задано иначе) — писать некуда: True, зеркало — только окружение процесса."""
+    """Строки `ADMIN_ID=` файла окружения — атомарно, права прежние: все вхождения (читатели берут кто
+    первое, кто последнее), нет ни одного — в конец. Файла нет (окружение задано иначе) — писать
+    некуда: True, зеркало — только окружение процесса."""
     from awgbot.util import fsatomic
     path = config.ENV_PATH
     if path is None:
@@ -71,41 +80,48 @@ def _write_env(tg_id: int) -> bool:
     try:
         text = path.read_text(encoding="utf-8")
         line = f"ADMIN_ID={int(tg_id)}"
-        new = _LINE.sub(line, text, count=1) if _LINE.search(text) else text.rstrip("\n") + ("\n" if text else "") + line + "\n"
+        new = _LINE.sub(line, text) if _LINE.search(text) else text.rstrip("\n") + ("\n" if text else "") + line + "\n"
         if new != text:
             fsatomic.write_atomic(path, new)
     except OSError as e:
-        log.error("администратор: файл окружения %s не обновлён (%s) — повторю на следующем такте и на старте", path, e)
+        log.error("администратор: файл окружения %s не обновлён (%s) — повторю тактом и на старте", path, e)
         return False
     return True
+
+
+def _mark(services) -> None:
+    """Отметка сведения: номер, который сейчас в окружении."""
+    now = str(config.admin_env())
+    if services.db.get_state(MIRRORED_KEY) != now:
+        services.db.set_state(MIRRORED_KEY, now)
 
 
 def mirror(services) -> bool:
-    """Привести окружение к основной привязке администратора. True — окружение и идентичность
-    согласны (после записи или изначально). Отметка в базе ставится до записи файла и снимается
-    после: оборванная запись не возвращает прежнего администратора на следующем старте."""
+    """Свести окружение с основной привязкой администратора. True — согласны (после записи или
+    изначально). Файл не записался — отметка сведения остаётся прежней: следующий старт увидит,
+    что окружение не меняли, и прежнего администратора из него не вернёт."""
     want = primary(services)
     if not want:
         return True
-    db = services.db
-    if want == config.admin_env() and not db.get_state(PENDING_KEY):
-        return True
-    db.set_state(PENDING_KEY, str(want))
-    if not _write_env(want):
-        return False
-    config.admin_env_put(want)
-    db.set_state(PENDING_KEY, "")
-    log.warning("администратор: основной аккаунт Telegram теперь %s — файл окружения обновлён", want)
+    if want != config.admin_env():
+        if not _write_env(want):
+            return False
+        config.admin_env_put(want)
+        log.warning("администратор: основной аккаунт Telegram теперь %s — файл окружения обновлён", want)
+    _mark(services)
     return True
 
 
+def due(services) -> bool:
+    """Такту: идентичность и окружение разошлись (смена основной привязки на ходу) — пора сводить."""
+    want = source(services)()                            # тем же кэшем, что у поставщика: без расхождения — без запросов
+    return bool(want) and want != config.admin_env()
+
+
 def start(services) -> None:
-    """Старт службы. Обычно администратора задаёт окружение (`ensure_admin_client` — роль и
-    привязка терминала участнику из окружения, как прежде), затем включается поставщик. Отметка
-    незаписанного зеркала — наоборот: сначала поставщик (истина — идентичность), зеркало, и только
-    потом профиль администратора."""
-    pending = bool(services.db.get_state(PENDING_KEY))
-    if pending:
+    """Старт службы: кто прав — окружение или идентичность — по отметке сведения (см. шапку)."""
+    mirrored = str(services.db.get_state(MIRRORED_KEY) or "")
+    if mirrored and mirrored == str(config.admin_env()):
         _ = services.agent                               # поставщику нужен собранный агент
         config.admin_source_set(source(services))
         mirror(services)
@@ -114,6 +130,7 @@ def start(services) -> None:
     services.ensure_admin_client()
     _ = services.agent
     config.admin_source_set(source(services))
+    mirror(services)
 
 
 def stop() -> None:

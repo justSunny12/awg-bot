@@ -110,6 +110,21 @@ def admin_env_put(tg_id: int) -> None:
     os.environ["ADMIN_ID"] = str(int(tg_id))
 
 
+_admin_failed_at = 0.0
+
+
+def _admin_source_failed(e: Exception) -> None:
+    """Поставщик номера администратора отказал — в журнал, не чаще раза в минуту."""
+    global _admin_failed_at
+    import logging
+    import time
+    now = time.monotonic()
+    if now - _admin_failed_at >= 60 or not _admin_failed_at:
+        _admin_failed_at = now
+        logging.getLogger("awgbot.config").warning(
+            "номер администратора из идентичности не прочитан (%s: %s) — беру из окружения", type(e).__name__, e)
+
+
 def __getattr__(name: str) -> int:
     if name != "ADMIN_ID":
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -117,8 +132,9 @@ def __getattr__(name: str) -> int:
     if source is not None:
         try:
             got = int(source() or 0)
-        except Exception:               # noqa: BLE001 — поставщик не ответил: значение окружения, как без него
+        except Exception as e:          # noqa: BLE001 — поставщик не ответил: значение окружения, как без него
             got = 0
+            _admin_source_failed(e)
         if got:
             return got
     return _ENV_ADMIN_ID

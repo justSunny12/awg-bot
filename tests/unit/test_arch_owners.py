@@ -96,13 +96,13 @@ WAS_HOST_KEYS = ("routing_active_gateway", "routing_manual_hold", "email_check")
 WAS_STATE_DECISION = tuple(k for k in WAS_GUEST_STATE if k not in WAS_HOST_KEYS)
 WAS_FORBIDDEN_STATE = ("backup_", "gw_", "gwcfg_", "gwlink_", "gwupd", "update_", "updates_",
                        "fleet_", "rsv_", "restore_", "host_boot_id", "admin_bootstrap_device",
-                       "admin_env_pending")              # отметка незаписанного зеркала окружения — этого хоста
+                       "admin_env_mirrored")             # отметка сведения окружения с идентичностью — этого хоста
 WAS_STATE_FROM_COPY = ("gwlink_own_lists", "email_login", "email_password", "private_dns_decision")
 WAS_STATE_RESET = ("email_check",)
 WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "bot_identity", "restore_wait", "backup_event_due", "updates_muted",
                             "fleet_target", "fleet_release",
                             "host_boot_id", "service_started_at", "routing_host_boot_id", "routing_host_boot_at")
-WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
+WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "admin_env_mirrored", "gw_join_")   # отметка сведения окружения — этого хоста
 WAS_PHRASE_KEYS = ("backup_passphrase", "backup_key")
 WAS_TABLE_CUR = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
                  "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen",

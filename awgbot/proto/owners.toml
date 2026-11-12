@@ -447,7 +447,7 @@ keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_
 
 [state.st_users]
 owner = "agent.users"
-keys = ["admin_bootstrap_device", "admin_env_pending"]
+keys = ["admin_bootstrap_device", "admin_env_mirrored"]
 
 [state.st_sshaccess]
 owner = "agent.sshaccess"
@@ -502,9 +502,11 @@ replica = "never"
 [stateprefix."admin_bootstrap_device"]
 replica = "never"
 
-# смена аккаунта администратора на ходу, которую файл окружения этого хоста ещё не отразил
-[stateprefix."admin_env_pending"]
+# каким был номер администратора в файле окружения этого хоста, когда служба последний раз сводила
+# его с идентичностью: сам файл — этого хоста, отметка о нём — тоже
+[stateprefix."admin_env_mirrored"]
 replica = "never"
+backup = "current"
 
 # заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом
 # хосте, запись о нём — тоже этого хоста
