@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 from awgbot.agent.gw.host.keys import log
 from awgbot.agent.gw.mon._ports import Status
 from awgbot.agent.kernel.transit import Notification
-from awgbot.common.gwchan.gwchecks import CHECK_GROUPS_SOFT
+from awgbot.common.gwchan.gwchecks import CHECK_EGRESS, CHECK_GROUPS_SOFT
 from awgbot.proto import events as ev
 
 if TYPE_CHECKING:
@@ -118,7 +118,11 @@ def tick_alerts(m: "Mon", st: Status, streak: int) -> list[Notification]:
         + h._rf_note(". РФ-доступ через шлюз не работает"),
         f"✅ Шлюз {host} снова выходит наружу")
 
-    broken = [c for c in st.checks if c.ok is False and c.group not in CHECK_GROUPS_SOFT]
+    # выход наружу — своя тревога строкой выше (и свой, короткий стрик): в перечень неисправностей
+    # обвязки его проверка не идёт, иначе одна беда приходит двумя сообщениями (у шлюза без бота —
+    # двумя письмами)
+    broken = [c for c in st.checks
+              if c.ok is False and c.group not in CHECK_GROUPS_SOFT and c.name != CHECK_EGRESS]
     notes += h._streak_alert(
         "plumbing", bool(broken), streak,
         "⚠️ Обвязка шлюза неисправна: "
