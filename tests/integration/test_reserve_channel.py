@@ -227,6 +227,33 @@ async def test_the_right_code_finishes_the_pairing_over_the_channel(services, se
     assert await _until(lambda: "linked" in server.hooks.names())
 
 
+async def test_the_acceptor_refusing_after_the_code_closes_the_invitation_with_the_reason(services, server, rsv):
+    """Принявший после кода узнал, что базы — копии одной, и отказался: пригласивший закрывает
+    приглашение и говорит своему админу причину, а не ждёт срока в тишине."""
+    res, key = await _invite(services, server)
+    gw, acc, _ = await _pair_hello(server, res, key)
+    assert services.reserve_pair_code(acc.code)["result"] == "ok"
+    await server.pair_accepted()
+    assert (await gw.recv())["t"] == "pair_ok"
+    await gw.send("pair_refused", {"reason": "same_line"})
+    assert await _until(lambda: "same_line" in server.hooks.names()), server.hooks.names()
+    assert services.reserve_invite() == {} and rsv.modes[-1] == "--rollback", "приглашение после отказа принявшего живо"
+    assert not services.reserve_paired()
+    assert await _until(lambda: not server._bound), "слушатель остался на адресе закрытого приглашения"
+
+
+async def test_an_unknown_refusal_of_the_acceptor_only_drops_the_session(services, server, rsv):
+    res, key = await _invite(services, server)
+    gw, acc, _ = await _pair_hello(server, res, key)
+    assert services.reserve_pair_code(acc.code)["result"] == "ok"
+    await server.pair_accepted()
+    assert (await gw.recv())["t"] == "pair_ok"
+    await gw.send("pair_refused", {"reason": "DUMMY"})
+    assert await _closed(gw), "сессия сопряжения не закрылась"
+    assert services.reserve_invite().get("id") == res["state"]["id"], "незнакомая причина закрыла приглашение"
+    assert "DUMMY" not in server.hooks.names()
+
+
 # ── обычная сессия после сопряжения ─────────────────────────────────────────
 
 @pytest.fixture()

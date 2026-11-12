@@ -11,6 +11,9 @@ from awgbot.util import gwlink, pairproto
 from .common import HELLO_TIMEOUT, _Session, channel_key, close_session, log, send_line
 from .inbound import InboundMixin
 
+# причины, по которым принявший приглашение сам отказывается от пары после кода
+ACCEPTOR_REFUSALS = ("same_line",)
+
 
 class PairServer(InboundMixin):
     def __init__(self, services):
@@ -140,6 +143,12 @@ class PairServer(InboundMixin):
                 await asyncio.to_thread(self.services.reserve_pair_admin_in, msg)
                 await self.event("linked", await asyncio.to_thread(self.services.reserve_peer),
                                  msg=await asyncio.to_thread(self.services.reserve_linked_msg))
+                break
+            if msg.get("t") == "pair_refused" and str(msg.get("reason") or "") in ACCEPTOR_REFUSALS:
+                # принявший после кода отказался сам: приглашение закрыто, админу — причина
+                why = str(msg["reason"])
+                log.warning("канал пары: принявший приглашение отказался от сопряжения (%s) — приглашение закрыто", why)
+                await self.pair_close(why, notify=True)
                 break
             log.warning("канал пары: сессия сопряжения прислала «%s» — разрыв", str(msg.get("t"))[:32])
             break

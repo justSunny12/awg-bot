@@ -6,6 +6,11 @@
 вебхук только по слову бота резерва (`tg{go}` — `ctl.tg_go`), а при отметке «вебхук не
 здесь» в хранилище гостя — только по явному (`tg{go, foreign}`).
 
+Вебхук, который прошлый запуск гостя уже ставил (отметка `hook_set` в хранилище), перед
+новой постановкой сверяется с Telegram: не здесь (пуст или чужой) — основа забрала бота,
+пока гость лежал, а бот резерва мог об этом не знать (линка с основой нет); гость не ставит,
+говорит боту резерва и ждёт явного слова. Узнать не удалось — не ставит, спросит снова.
+
 Окружение — заглушки всего, что собирает run_guest (как в test_guest_sigterm), слушатель
 вебхука подставной; решение — настоящий `guest_tg_may_take` поверх отметки в хранилище
 (пути зоны — временные, conftest).
@@ -18,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+import types
 
 import pytest
 
@@ -36,6 +42,16 @@ class _Services(base._Services):
     guest_hook_foreign_load = ReserveGuestMixin.guest_hook_foreign_load
     guest_hook_foreign = ReserveGuestMixin.guest_hook_foreign
     guest_tg_may_take = ReserveGuestMixin.guest_tg_may_take
+    guest_hook_set_mark = ReserveGuestMixin.guest_hook_set_mark
+    guest_hook_was_set = ReserveGuestMixin.guest_hook_was_set
+    _guest_hook_mark_write = ReserveGuestMixin._guest_hook_mark_write
+
+    def guest_webhook_foreign(self):
+        self.__dict__["_guest_hook_foreign"] = True
+        self._guest_hook_mark_write()
+
+    def guest_hook_watch_fast(self):
+        return False
 
     def guest_can_take_tg(self):
         return True
@@ -44,9 +60,20 @@ class _Services(base._Services):
         return {}
 
 
+HOOK = "https://203.0.113.9:8443/DUMMY"
+
+
 class _Wh:
+    conf = types.SimpleNamespace(url=HOOK)
+    url_at: str | None = ""                              # что Telegram ответит на getWebhookInfo
+
     def __init__(self, *a, **k):
         self.set_calls = 0
+        self.asked = 0
+
+    async def url_now(self, bot):
+        self.asked += 1
+        return type(self).url_at
 
     def refresh_pool(self):
         return 0
@@ -134,5 +161,87 @@ async def test_the_foreign_mark_of_the_last_run_needs_the_explicit_word(gw):
         gw.ctl.tg_foreign_ack = True
         await gw.tick()
         assert gw.wh.set_calls == 1
+    finally:
+        await _end(gw, task)
+
+
+# ── вебхук прошлого запуска ─────────────────────────────────────────────────
+
+@pytest.fixture()
+def hook(monkeypatch):
+    """Ответ Telegram на getWebhookInfo: `hook(url)`; None — узнать не удалось."""
+    def put(url):
+        monkeypatch.setattr(_Wh, "url_at", url)
+    return put
+
+
+async def _first_run_sets(gw) -> None:
+    task = await _run(gw)
+    try:
+        gw.ctl.tg_go = True
+        await gw.tick()
+        assert gw.wh.set_calls == 1 and gw.wh.asked == 0, "первая постановка спросила Telegram или не встала"
+        assert rsvzone.HOOK_SET_FILE.exists(), "отметка «вебхук ставил» не записана"
+    finally:
+        await _end(gw, task)
+
+
+async def test_the_webhook_still_here_is_set_again_after_a_restart(gw, hook):
+    await _first_run_sets(gw)
+    hook(HOOK)
+    task = await _run(gw)
+    try:
+        gw.ctl.tg_go = True
+        await gw.tick()
+        assert (gw.wh.asked, gw.wh.set_calls) == (1, 1), "вебхук на месте, а гость его не поставил снова"
+        assert not gw.services.guest_hook_foreign()
+    finally:
+        await _end(gw, task)
+
+
+@pytest.mark.parametrize("url", ["", "https://198.51.100.7:8443/DUMMY"])
+async def test_the_webhook_taken_away_while_the_guest_was_down_is_not_set_again(gw, hook, url):
+    await _first_run_sets(gw)
+    hook(url)
+    task = await _run(gw)
+    try:
+        gw.ctl.tg_go = True
+        await gw.tick()
+        assert gw.wh.set_calls == 0, "гость поставил вебхук поверх основы, забравшей бота"
+        assert gw.services.guest_hook_foreign() and rsvzone.HOOK_FOREIGN_FILE.exists()
+        assert "webhook" in gw.ctl.sent, "боту резерва не сказано, что вебхук не здесь"
+        await gw.tick()
+        assert (gw.wh.asked, gw.wh.set_calls) == (1, 0), "по обычному слову — снова вопрос или постановка"
+        gw.ctl.tg_foreign_ack = True                         # бот резерва знает и отдаёт бота сюда
+        await gw.tick()
+        assert (gw.wh.asked, gw.wh.set_calls) == (1, 1)
+    finally:
+        await _end(gw, task)
+
+
+async def test_an_unknown_place_of_the_webhook_waits_for_the_next_tick(gw, hook):
+    await _first_run_sets(gw)
+    hook(None)
+    task = await _run(gw)
+    try:
+        gw.ctl.tg_go = True
+        await gw.tick()
+        assert (gw.wh.asked, gw.wh.set_calls) == (1, 0), "Telegram не ответил, а вебхук поставлен"
+        assert not gw.services.guest_hook_foreign(), "молчание Telegram принято за «вебхук не здесь»"
+        hook(HOOK)
+        await gw.tick()
+        assert (gw.wh.asked, gw.wh.set_calls) == (2, 1)
+    finally:
+        await _end(gw, task)
+
+
+async def test_the_explicit_word_sets_the_webhook_without_asking(gw, hook):
+    await _first_run_sets(gw)
+    hook("")
+    task = await _run(gw)
+    try:
+        gw.ctl.tg_go = gw.ctl.tg_foreign_ack = True
+        await gw.tick()
+        assert (gw.wh.asked, gw.wh.set_calls) == (0, 1), "явное слово бота резерва перепроверено у Telegram"
     finally:
         await _end(gw, task)

@@ -165,6 +165,10 @@ class PairClient(InboundMixin):
                 try:
                     reply = await asyncio.to_thread(self.services.reserve_accept_ok_in, msg)
                 except PairSameLine:
+                    # пригласившему — причина: без неё его приглашение висело бы до срока без объяснения
+                    # (сторона прежнего выпуска слово не знает — рвёт сессию, как на молчание)
+                    with contextlib.suppress(Exception):
+                        await send_line(sess, "pair_refused", {"reason": "same_line"})
                     st = await asyncio.to_thread(self.services.reserve_invite)
                     with contextlib.suppress(Exception):
                         await asyncio.to_thread(self.services.reserve_accept_abort, "same_line")

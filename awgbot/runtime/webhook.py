@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 WEBHOOK_PORTS = (443, 80, 88, 8443)
 MAX_CONNECTIONS = 4                    # одно ядро на резерве
 WATCH_SECONDS = 600
+WATCH_FAST_SECONDS = 45                # надзор, пока о возврате бота основой, кроме Telegram, сказать некому
 STALL_FRESH_SECONDS = 15 * 60          # ошибка доставки свежее — считаем застоем
 
 
@@ -178,6 +179,15 @@ class WebhookServer:
             log.info("гость: вебхук поставлен — право отвечать в Telegram у гостя")
         return bool(ok)
 
+    async def url_now(self, bot) -> str | None:
+        """Адрес вебхука у Telegram сейчас (пусто — вебхука нет); None — узнать не удалось."""
+        try:
+            info = await bot.get_webhook_info()
+        except Exception as e:                               # noqa: BLE001
+            log.warning("гость: getWebhookInfo: %s", e)
+            return None
+        return str(info.url or "")
+
     async def watch(self, bot) -> dict | None:
         """Один тик надзора: {"stalled": bool, "since": iso, "error": str,
         "restored": bool} — только по смене; None — без изменений."""
@@ -204,8 +214,8 @@ class WebhookServer:
         return None
 
 
-def watch_delay() -> float:
+def watch_delay(fast: bool = False) -> float:
     from awgbot.util import backoff
-    return backoff.jitter(WATCH_SECONDS)
+    return backoff.jitter(WATCH_FAST_SECONDS if fast else WATCH_SECONDS)
 
 

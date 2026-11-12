@@ -341,7 +341,9 @@ class ReserveQuorumLeaderMixin:
         записи на старте не теряет."""
         if self.reserve_quorum_guest_phase() != "waiting":
             return
-        if self._quorum_guest_unarmed() and not self._quorum_jrn_fenced():
+        if self._quorum_guest_unarmed() and not self._quorum_jrn_fenced() and not self.guest_hook_foreign():
+            # отметка «вебхук не здесь» прошлого запуска (Telegram у основы) — старт без права записи,
+            # и тогда, когда ограждение за отметкой лечь не успело
             log.info("кворум: эпоха у гостя по решению о переезде, большинства «да» под ней ещё не было — "
                      "право записи здесь, правило лидера — с первого большинства")
             return

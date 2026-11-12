@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import time
 
+from awgbot.util import timeutil
 from awgbot.util.rsvjrn import schema_too_old
 
 from ...gateway_link.common import log
@@ -140,6 +141,7 @@ class ReserveGuestJournalMixin:
             if got is not None:
                 log.info("гость: эпоха %s здесь — пишу решения (передача бота по %s)", got["epoch"], rel["last"])
                 self.__dict__["_gj_take_tg"] = True
+                self._gj_yielded_put(0)                       # основа передала бота своей рукой — прошлое «отдал» не в счёт
             return []
         if rel and now - float(s["need_at"]) > JRN_NEED_S:
             s["need_at"] = now
@@ -177,6 +179,8 @@ class ReserveGuestJournalMixin:
                 meta_now = self.db.jrn_meta()
                 if meta_now["role"] == "holder" and epoch_sane(e, int(meta_now["epoch"])):
                     meta = self.db.jrn_adopt(e, why="основа взяла эпоху", fork_i=int(meta_now["acked"]))
+                    if meta is not None:
+                        self._gj_yielded_put(int(meta["epoch"]))
                     if meta is not None and body.get("F") is not None:
                         self.reserve_tail_finalize(int(body["F"]))   # точка расхождения — у основы
                         log.warning("гость: эпоха %s у основы — здесь следование, мои правки после — хвост", meta["epoch"])
@@ -212,6 +216,15 @@ class ReserveGuestJournalMixin:
             # «да») — ограждение снимают состав и голоса, а не повтор takeover на каждый hello (иначе
             # эпоха + 1 и вебхук до первого большинства)
             return []
+        e = self._gj_yielded()
+        if e:
+            # эпоху после меня взяла основа (её `jstale` или проба кворума с большей эпохой): слово бота
+            # резерва повторяется на каждый hello гостя, пока идёт принудительный захват, и перекрыло бы
+            # её эпоху — два писателя. Новая эпоха гостю — только новым решением (передача бота, переезд)
+            if self.__dict__.get("_gj_yield_told") != e:
+                self.__dict__["_gj_yield_told"] = e
+                log.warning("гость: эпоху %s после меня взяла основа — «основа не передала бота» её не перекрывает", e)
+            return []
         got = self.db.jrn_pass(holder="self", role="holder", why="основа не передала бота",
                                fork_i=int(meta["applied"]))
         if got is not None:
@@ -219,6 +232,23 @@ class ReserveGuestJournalMixin:
             self._gj()["released"] = None
             self.__dict__["_gj_take_tg"] = True
         return []
+
+    def _gj_yielded(self) -> int:
+        """Эпоха, которую основа взяла после того, как её держал гость (0 — не брала). Отметка — в базе
+        гостя (`rsv_qlog`: `yielded` — по `jstale`, `adopted` — по пробе кворума), переживает перезапуск
+        юнита и уходит с хранилищем зоны."""
+        qlog = self.rsv_get("rsv_qlog")
+        for key in ("yielded", "adopted"):
+            e = int((qlog.get(key) or {}).get("e") or 0)
+            if e:
+                return e
+        return 0
+
+    def _gj_yielded_put(self, e: int) -> None:
+        if e:
+            self.rsv_update("rsv_qlog", yielded={"e": int(e), "at": timeutil.now_iso()})
+        elif self.rsv_get("rsv_qlog").get("yielded"):
+            self.rsv_update("rsv_qlog", yielded=None)
 
     # ── возврат ─────────────────────────────────────────────────────────────
     def guest_jrn_drained(self) -> bool:
@@ -242,4 +272,5 @@ class ReserveGuestJournalMixin:
             # пока основа не подтвердит (не хвост: она их ждёт и применит)
             self.db.jrn_pass(holder="peer", role="follower", why="возврат: право записи — основе", fork_i=last,
                              epoch=epoch, keep_own=True)
+            self._gj_yielded_put(int(self.db.jrn_meta()["epoch"]))   # отдал своей рукой — `takeover` не перекроет
         return {"line": self.db.jrn_line(), "epoch": epoch, "last": last}

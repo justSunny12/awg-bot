@@ -106,7 +106,8 @@ class Box:
                           ("OPEN_STATUS", self.state_dir / "open.status"), ("REP_PATH", self.var_dir / "rep.bin"),
                           ("K_FILE", self.run_dir / "k"), ("WEBHOOK_FILE", self.run_dir / "webhook.json"),
                           ("TG_POOL_FILE", self.run_dir / "tg_pool.json"), ("TG_TAKE_FILE", self.run_dir / "tg_take"),
-                          ("HOOK_FOREIGN_FILE", self.run_dir / "hook_foreign")):
+                          ("HOOK_FOREIGN_FILE", self.run_dir / "hook_foreign"),
+                          ("HOOK_SET_FILE", self.run_dir / "hook_set")):
             mp.setattr(rsvzone, name, val)
         mp.setattr(rsvzone, "store", self._store)
         mp.setattr(rsvzone, "take", self._take)
@@ -417,6 +418,15 @@ def test_a_foreign_webhook_mark_of_an_earlier_episode_is_removed_with_the_new_st
     rsvzone.HOOK_FOREIGN_FILE.write_text("2026-11-01T10:00:00+05:00")
     box.open(**box.points(1), set_record=False)
     assert not rsvzone.HOOK_FOREIGN_FILE.exists()
+
+
+def test_the_webhook_was_set_mark_of_an_earlier_episode_is_removed_with_the_new_storage(box):
+    """Отметка «вебхук ставил» прошлого эпизода: новый гость спросил бы Telegram, увидел вебхук
+    не у себя (он у основы — переезд только начат) и не взял бы бота вовсе."""
+    box.run_dir.mkdir(parents=True)
+    rsvzone.HOOK_SET_FILE.write_text("2026-11-01T10:00:00+05:00")
+    box.open(**box.points(1), set_record=False)
+    assert not rsvzone.HOOK_SET_FILE.exists()
 
 
 # ── ничего открытого наружу ──────────────────────────────────────────────────

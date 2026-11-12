@@ -90,7 +90,7 @@ PAIR_KINDS: dict[str, tuple[str, dict]] = {
                                "gen": (_I, None), "ports": (_L, 4), "bot": (_S, MAX_NAME), "gw": (_B, None),
                                "floor": (_S, 24)}),
     "pair_wrong":   (INVITER, {"left": (_I, None)}),
-    "pair_refused": (INVITER, {"reason": (_S, MAX_REASON)}),
+    "pair_refused": (BOTH, {"reason": (_S, MAX_REASON)}),     # принявший — после кода: причина, по которой пары не будет
     "pair_ok":      (INVITER, {"sealed": (_S, 4096)}),
     "pair_admin":   (ACCEPTOR, {"sealed": (_S, 4096)}),
     # обычная сессия

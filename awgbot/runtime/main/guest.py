@@ -137,11 +137,13 @@ async def run_guest() -> None:
                 log.info("гость: пул вебхука не перечитан: %s", e)
         again = _retake_begin(ctl, tg_set)                # основа отдала Telegram (пульт): вебхук снова
         if not tg_set.is_set() and wh is not None and (ctl.take_tg.is_set() or rsvzone.TG_TAKE_FILE.exists()) \
-                and await asyncio.to_thread(services.guest_tg_may_take, ctl.tg_go, ctl.tg_foreign_ack):
+                and await asyncio.to_thread(services.guest_tg_may_take, ctl.tg_go, ctl.tg_foreign_ack) \
+                and not (not again and await _hook_taken_away(wh, bot, services, ctl)):
             # слово бота резерва (не при пульте у основы); с журналом — только держателем
             if await wh.set_webhook(bot, dp):
                 tg_set.set()
-                watch_due = asyncio.get_running_loop().time() + webhook.watch_delay()
+                await asyncio.to_thread(services.guest_hook_set_mark)
+                watch_due = asyncio.get_running_loop().time() + await _watch_delay(services)
                 if again:
                     await _retake_done(ctl, services)
                 else:
@@ -160,7 +162,7 @@ async def run_guest() -> None:
                 log.warning("гость: «переподключи VPN» не разослано: %s", e)
         await _primary_back_notice(bot, services, told)
         if tg_set.is_set() and wh is not None and asyncio.get_running_loop().time() >= watch_due:
-            watch_due = asyncio.get_running_loop().time() + webhook.watch_delay()
+            watch_due = asyncio.get_running_loop().time() + await _watch_delay(services)
             await _watch(wh, bot, services, ctl)
 
     async def jrn_loop() -> None:
@@ -252,6 +254,34 @@ def _retake_begin(ctl, tg_set: asyncio.Event) -> bool:
     if tg_set.is_set():
         tg_set.clear()
         log.info("гость: основа отдала Telegram — ставлю вебхук снова")
+    return True
+
+
+async def _watch_delay(services) -> float:
+    """Срок до следующего надзора вебхука: частый, пока гость пишет по решению о переезде без
+    первого большинства «да» — тогда о возврате бота основой скажет только Telegram."""
+    from awgbot.runtime import webhook
+    return webhook.watch_delay(fast=await asyncio.to_thread(services.guest_hook_watch_fast))
+
+
+async def _hook_taken_away(wh, bot, services, ctl) -> bool:
+    """Перед постановкой вебхука после перезапуска гостя: прошлый запуск вебхук уже ставил — где он
+    сейчас? Не здесь (пуст или чужой) — основа забрала бота, пока гость лежал: ставить нельзя,
+    дальше как у надзора (`guest_webhook_foreign`, слово боту резерва), вебхук — только по явному
+    слову бота резерва. Узнать не удалось — тоже не ставлю, следующий такт спросит снова. True —
+    не ставить. Явное слово бота резерва (`tg{foreign}`) проверку снимает: он знает, что вебхук
+    был не здесь, и отдаёт бота сюда."""
+    if ctl.tg_foreign_ack or not await asyncio.to_thread(services.guest_hook_was_set):
+        return False
+    url = await wh.url_now(bot)
+    if url is None:
+        return True
+    if url == wh.conf.url:
+        return False
+    log.warning("гость: вебхук прошлого запуска теперь не здесь (%s) — право отвечать не у меня, не ставлю",
+                url_origin(url) if url else "снят")
+    await asyncio.to_thread(services.guest_webhook_foreign)
+    await ctl.send("webhook", {"foreign": True, "url": url[:200]})
     return True
 
 

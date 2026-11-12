@@ -9,6 +9,12 @@ infra/db/jrn.py): точка расхождения при принятии эп
   поднимает и вебхук не даёт — ограждение снимают состав и голоса, иначе эпоха + 1
   и вебхук на каждый hello; до первого большинства право записи даёт решение о
   переезде — перезапуск его не отнимает, `takeover` эпоху тоже не поднимает;
+- эпоху, которую после гостя взяла основа (её `jstale`, проба кворума, возврат рукой гостя),
+  `takeover` не перекрывает — слово повторяется на каждый hello, пока идёт принудительный
+  захват; гость, следующий с начала переезда, по `takeover` эпоху берёт, как прежде; передача
+  бота рукой основы отметку «отдал» снимает;
+- отметка «вебхук не здесь» прошлого запуска — старт без права записи и под эпохой по
+  решению о переезде;
 - возврат по кнопке при огороженном госте: он отдаёт эпоху основе (holder peer), а не
   остаётся self/follower под прежней e — иначе пробы голосующих сняли бы ограждение,
   и он снова писал бы под той же эпохой, что основа.
@@ -142,3 +148,101 @@ def test_a_fenced_guest_hands_the_epoch_over_on_release(duo):
         assert (m["holder"], m["role"]) == ("peer", "follower"), f"огороженный гость не отдал эпоху: {m['holder']}/{m['role']}"
         assert body["epoch"] == e and m["epoch"] == e + 1, "released несёт не ту эпоху или эпоха основе не + 1"
         assert not duo.g.guest_can_take_tg()
+
+
+# ── эпоха, которую после гостя взяла основа ────────────────────────────────
+
+def _takeover(duo, times: int = 3) -> dict:
+    for _ in range(times):
+        duo.g.guest_jrn_in("takeover", {})                    # бот резерва на каждый hello при tg_take_forced
+    return duo.gdb.jrn_meta()
+
+
+def test_a_takeover_does_not_override_the_epoch_the_primary_took_by_jstale(duo):
+    _opened(duo)
+    with duo.as_guest():
+        e = duo.gdb.jrn_meta()["epoch"]
+        duo.g.guest_jrn_in("jstale", {"line": duo.line, "e": e + 1})
+        assert duo.gdb.jrn_meta()["holder"] == "peer", "подготовка: гость эпоху основы не принял"
+        m = _takeover(duo)
+        assert (m["holder"], m["role"], m["epoch"]) == ("peer", "follower", e + 1), f"takeover перекрыл эпоху основы: {m}"
+        assert not duo.g.guest_jrn_take_tg() and not duo.g.guest_can_take_tg()
+    _restart_guest(duo)
+    with duo.as_guest():
+        m = _takeover(duo)
+        assert (m["holder"], m["epoch"]) == ("peer", e + 1), "после перезапуска гостя takeover перекрыл эпоху основы"
+
+
+def test_a_takeover_does_not_override_the_epoch_adopted_by_a_probe(duo):
+    _opened(duo)
+    with duo.as_guest():
+        e = duo.gdb.jrn_meta()["epoch"]
+        duo.g.reserve_quorum_adopt(e + 1, "DUMMY-voter")
+        assert duo.gdb.jrn_meta()["holder"] == "peer", "подготовка: эпоха по пробе не принята"
+        m = _takeover(duo)
+        assert (m["holder"], m["epoch"]) == ("peer", e + 1), f"takeover перекрыл принятую эпоху: {m}"
+
+
+def test_a_takeover_does_not_take_back_the_epoch_the_guest_released(duo):
+    _opened(duo)
+    with duo.as_guest():
+        duo.g.guest_jrn_release()
+        was = duo.gdb.jrn_meta()
+        assert was["holder"] == "peer"
+        m = _takeover(duo)
+        assert (m["holder"], m["epoch"]) == ("peer", was["epoch"]), "после возврата takeover вернул эпоху гостю"
+
+
+def test_a_guest_following_from_the_start_takes_the_epoch_by_a_takeover(duo):
+    duo.journal_on()
+    duo.edit("Иван")
+    duo.tick()
+    duo.open_guest(button=True)                               # переезд кнопкой: гость следует до передачи бота
+    with duo.as_guest():
+        was = duo.gdb.jrn_meta()
+        assert was["holder"] == "peer", "подготовка: гость не следует"
+        m = _takeover(duo, 1)
+        assert (m["holder"], m["role"], m["epoch"]) == ("self", "holder", was["epoch"] + 1), m
+        assert duo.g.guest_jrn_take_tg(), "эпоха взята, а вебхук не заказан"
+        assert _takeover(duo)["epoch"] == was["epoch"] + 1, "повтор takeover поднял эпоху"
+
+
+def test_a_handover_by_the_primary_lifts_the_yielded_mark(duo):
+    _opened(duo)
+    with duo.as_guest():
+        e = duo.gdb.jrn_meta()["epoch"]
+        duo.g.guest_jrn_in("jstale", {"line": duo.line, "e": e + 1})
+        assert duo.g._gj_yielded() == e + 1
+        last = int(duo.gdb.jrn_meta()["applied"])
+        duo.g.guest_jrn_in("released", {"line": duo.line, "epoch": e + 2, "last": last})
+        m = duo.gdb.jrn_meta()
+        assert (m["holder"], m["role"]) == ("self", "holder") and m["epoch"] >= e + 2, m
+        assert duo.g._gj_yielded() == 0, "передача бота рукой основы отметку «отдал» не сняла"
+
+
+# ── отметка «вебхук не здесь» на старте ─────────────────────────────────────
+
+def test_the_foreign_mark_of_the_last_run_starts_the_guest_without_the_write_even_before_the_first_majority(duo):
+    _opened(duo)
+    _restart_guest(duo)
+    with duo.as_guest():
+        duo.g.__dict__["_guest_hook_foreign"] = True          # отметка прошлого запуска; ограждение за ней лечь не успело
+        assert duo.gdb.jrn_meta()["role"] == "holder", "подготовка: ограждение уже стоит"
+        duo.g.reserve_quorum_guest_start()
+        m = duo.gdb.jrn_meta()
+        assert (m["holder"], m["role"]) == ("self", "follower"), "право записи при Telegram у основы"
+        assert not duo.g.guest_can_take_tg()
+
+
+def test_the_webhook_watch_is_fast_only_until_the_first_majority(duo):
+    from awgbot.runtime import webhook
+    _opened(duo)
+    with duo.as_guest():
+        assert duo.g.guest_hook_watch_fast(), "до первого большинства надзор не частый"
+    _majority_seen(duo)
+    with duo.as_guest():
+        assert not duo.g.guest_hook_watch_fast()
+    fast = [webhook.watch_delay(fast=True) for _ in range(50)]
+    slow = [webhook.watch_delay() for _ in range(50)]
+    assert max(fast) <= 90 and min(fast) >= 20 and len(set(fast)) > 1, "частый надзор — вне 20–90 с или без разброса"
+    assert min(slow) >= 300, "обычный надзор стал частым"

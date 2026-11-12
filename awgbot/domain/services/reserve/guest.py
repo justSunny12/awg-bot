@@ -317,6 +317,28 @@ class ReserveGuestMixin:
     def guest_hook_foreign(self) -> bool:
         return bool(self.__dict__.get("_guest_hook_foreign"))
 
+    def guest_hook_set_mark(self) -> None:
+        """Вебхук поставлен — отметка в хранилище гостя (tmpfs зоны, уходит с ним на возврате).
+        Перезапуск гостя с отметкой перед новой постановкой спрашивает Telegram, где вебхук сейчас
+        (`guest_hook_was_set`): основа могла забрать бота, пока линка с ней нет и бот резерва о том
+        не знает. Не записалась — следующий старт ставит не спрашивая, как первый."""
+        from awgbot.infra import rsvzone
+        try:
+            rsvzone.write_private(rsvzone.HOOK_SET_FILE, timeutil.now_iso())
+        except OSError as e:
+            log.warning("гость: отметка «вебхук ставил» не записана в хранилище: %s", e)
+
+    def guest_hook_was_set(self) -> bool:
+        """Вебхук в этом переезде уже ставился (прошлым запуском гостя)."""
+        from awgbot.infra import rsvzone
+        return rsvzone.HOOK_SET_FILE.exists()
+
+    def guest_hook_watch_fast(self) -> bool:
+        """Надзору вебхука — частый такт: право записи у гостя по решению о переезде, большинства
+        «да» под эпохой ещё не было — о том, что основа забрала бота, кроме Telegram сказать некому."""
+        fn = getattr(self, "_quorum_guest_unarmed", None)
+        return bool(fn and fn())
+
     def guest_tg_may_take(self, go: bool, foreign_ack: bool = False) -> bool:
         """Ставить ли вебхук сейчас. Главное правило — слово бота резерва по локальному каналу
         (`tg{go}`): пользователи ещё у него, основа Telegram не забирала. Отметка «вебхук не
