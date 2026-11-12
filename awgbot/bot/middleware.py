@@ -27,8 +27,10 @@ _PEER_ADMIN_SLOT = -1        # ключ кэша для ADMIN_ID второго 
 
 
 class AccessMiddleware(BaseMiddleware):
-    def __init__(self, db, fenced=None, pult=None):
+    def __init__(self, db, fenced=None, pult=None, admins=None, admin_code=None):
         self.db = db
+        self._admins = admins                              # аккаунты Telegram администратора (все привязки)
+        self._admin_code = admin_code                      # текст — по форме кода администратора
         self._fenced = fenced                              # кворум: «лишён кворума» (сервисы) — Т-К9 не админу
         self._pult = pult                                  # пульт у основы (сервисы): «бот на техработах» не админу
         self._fenced_told: dict[int, float] = {}
@@ -84,6 +86,18 @@ class AccessMiddleware(BaseMiddleware):
             return self.db.get_client(client.id)
         return client
 
+    def _second_admin(self, uid: int) -> bool:
+        """Не основной аккаунт администратора: по кэшу ролей, иначе — по его привязкам."""
+        hit = access_cache.get(uid)
+        if hit is not None:
+            return hit[0] == "admin"
+        if self._admins is None:
+            return False
+        try:
+            return uid in self._admins()
+        except Exception:                                 # noqa: BLE001 — привязки не прочитались: не администратор
+            return False
+
     def _peer_admin_id(self) -> int:
         """ADMIN_ID второго сервера пары (0 — пары нет); читается с коротким
         кэшем, как остальные роли, чтобы не ходить в БД на каждый апдейт."""
@@ -114,7 +128,9 @@ class AccessMiddleware(BaseMiddleware):
 
         # 1) Админ — полный доступ. Имя его Telegram-аккаунта тоже нужно (он
         #    бывает дарителем) — обновляем не чаще TTL кэша, как у остальных.
-        if uid == config.ADMIN_ID:
+        #    Аккаунтов у администратора может быть несколько: основной — число установки,
+        #    остальные — его привязки в идентичности.
+        if uid == config.ADMIN_ID or self._second_admin(uid):
             data["role"] = "admin"
             data["client"] = None
             if access_cache.get(uid) is None:
@@ -180,6 +196,12 @@ class AccessMiddleware(BaseMiddleware):
             cmd = event.text.split(maxsplit=1)[0]
             cmd = cmd.split("@", 1)[0]        # /start@BotName → /start (нек. клиенты)
             if cmd in ("/start", "/code"):
+                data["role"] = "activation"
+                data["client"] = None
+                return await handler(event, data)
+            # код администратора (выпущен на сервере) — и от незнакомого: первому администратору
+            # не с чего начать, кроме него
+            if self._admin_code is not None and self._ask(lambda: self._admin_code(event.text)):
                 data["role"] = "activation"
                 data["client"] = None
                 return await handler(event, data)

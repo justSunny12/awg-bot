@@ -59,9 +59,10 @@ def routers_for(role: str) -> list[Router]:
     # «🛟 Резерв», за ней (её обработчики — только роли admin, админ второго сервера
     # проходит); сообщений она не берёт, кроме файла вне ввода, — reply-«✖️ Отмена» по-прежнему
     # раньше FSM; действует только пока сервисы говорят «лишён кворума»
-    from awgbot.bot.handlers import fenced
-    return head + [fenced.router, reply_commands.router, shared, peercode.router, peeradmin.router, admin.router, settings.router,
-                   guide.router, friend.router, routing.router, client.router, stale.make_router(show_main_menu)]
+    from awgbot.bot.handlers import admincode, fenced
+    # admincode — код администратора сообщением: вне ввода, раньше роутеров ролей (у них широкие фильтры текста)
+    return head + [fenced.router, reply_commands.router, admincode.router, shared, peercode.router, peeradmin.router, admin.router,
+                   settings.router, guide.router, friend.router, routing.router, client.router, stale.make_router(show_main_menu)]
 
 
 def make_dispatcher(role: str, services, db, *, reattach: bool = False) -> Dispatcher:
@@ -73,7 +74,10 @@ def make_dispatcher(role: str, services, db, *, reattach: bool = False) -> Dispa
     dp = Dispatcher(storage=MemoryStorage())
     dp["services"] = services
     access = AccessMiddleware(db, fenced=getattr(services, "reserve_quorum_fenced", None) if role in ("client", "guest") else None,
-                              pult=getattr(services, "reserve_pult_on", None) if role == "client" else None)   # пульт — у основы
+                              pult=getattr(services, "reserve_pult_on", None) if role == "client" else None,   # пульт — у основы
+                              # второй аккаунт администратора и код администратора — только у бота сервера
+                              admins=getattr(services, "admin_accounts", None) if role == "client" else None,
+                              admin_code=getattr(services, "admin_code_shaped", None) if role == "client" else None)
     dp.message.outer_middleware(access)
     dp.callback_query.outer_middleware(access)
     # упавший обработчик — всплывашка или строка «⚠️ …» человеку и трасса в журнал,

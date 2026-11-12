@@ -254,6 +254,9 @@ evt_health_resource_high: Final = "evt_health_resource_high"
 evt_health_resource_recovered: Final = "evt_health_resource_recovered"
 evt_health_startup_remarks: Final = "evt_health_startup_remarks"
 
+# ── service ─────────────────────────────────────────────────────────────────
+evt_service_admin_access_changed: Final = "evt_service_admin_access_changed"
+
 # имя → его варианты (пусто — вариантов нет)
 CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_subscription_expired: (),
@@ -438,6 +441,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_health_resource_high: ("cpu", "ram", "disk"),
     evt_health_resource_recovered: ("cpu", "ram", "disk"),
     evt_health_startup_remarks: (),
+    evt_service_admin_access_changed: ("first", "added", "replaced", "dropped"),
 }
 
 

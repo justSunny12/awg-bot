@@ -73,8 +73,11 @@ def test_routers_for_lists_both_roles_in_the_documented_order():
     gw_names = [r.name for r in routers_for("gateway")]
     # fenced — загородка лишённого кворума лидера: раньше кнопок уведомлений (reply_commands —
     # «🔁 Повторить» и «↩️ Вернуть запись» действуют на шлюзы и запись DNS) и общих разделов
-    assert main_names[:7] == ["paging", "lists", "hide", "cancel", "fenced", "reply_commands", "sections"] and main_names[-1] == "stale", main_names
+    # admincode — код администратора сообщением: вне ввода, раньше общих разделов и роутеров ролей
+    assert main_names[:8] == ["paging", "lists", "hide", "cancel", "fenced", "reply_commands", "admincode", "sections"] \
+        and main_names[-1] == "stale", main_names
     guest_names = [r.name for r in routers_for("guest")]
+    assert "admincode" not in guest_names and "admincode" not in gw_names, "код администратора принимает только бот сервера"
     assert guest_names.index("fenced") < guest_names.index("reply_commands") < guest_names.index("sections"), guest_names
     assert gw_names[:5] == ["paging", "lists", "hide", "cancel", "sections"] and gw_names[-1] == "stale", gw_names
     assert main_names.index("sections") < main_names.index("settings"), "общие разделы — раньше настроек роли"

@@ -133,6 +133,15 @@ _kstate.set_strict(True, TEST_STATE_KEYS)
 
 
 @pytest.fixture(autouse=True)
+def _no_real_env_file(monkeypatch):
+    """Файл окружения установки тестам не положен: служба сводит его с идентичностью (номер
+    администратора), и на машине, где он есть (стенд, хост разработки), тест переписал бы настоящий.
+    Кому файл нужен — подставляет свой во временном каталоге."""
+    from awgbot.common import config as _config
+    monkeypatch.setattr(_config, "ENV_PATH", None)
+
+
+@pytest.fixture(autouse=True)
 def _state_keys_have_owners():
     """Отказ шва мог быть проглочен (`except Exception` в такте, в обработчике):
     тест прошёл бы, а ключ остался без владельца. Шов помнит отказы — после

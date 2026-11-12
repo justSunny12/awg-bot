@@ -46,6 +46,7 @@ from awgbot.domain.services.gateway_link import GatewayLinkMixin
 from awgbot.domain.services.gwchannel import GwChannelMixin
 from awgbot.domain.services.routing import RoutingMixin
 from awgbot.domain.services.gwjoin import GwJoinMixin
+from awgbot.domain.services.adminaccess import AdminAccessMixin
 from awgbot.domain.services.reserve import ReserveMixin
 
 
@@ -53,7 +54,7 @@ class Services(ServicesBase, StatusMixin, HealthMixin, BackupsMixin, BlocksMixin
                SubscriptionMixin, TrafficMixin, ReconcileMixin, FirewallMixin, SshAccessMixin,
                GatewayLinkMixin, GwChannelMixin, RoutingMixin, GwJoinMixin,
                FleetMixin, SelfUpdateMixin, MailMixin, BackupMixin, MigrationMixin, PrivateDnsMixin,
-               ReserveMixin):
+               ReserveMixin, AdminAccessMixin):
     """Сборка из миксинов по областям: каждый — свой модуль пакета, тела
     методов те же, что были в одном файле. Порядок баз — порядок разделов
     прежнего services.py."""

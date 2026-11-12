@@ -1,0 +1,95 @@
+"""adminaccess.py — аккаунты администратора и код администратора из чата.
+
+Администратор — участник с ролью и привязками Telegram (их может быть несколько).
+Код администратора выпускает терминал сервера, предъявляют его боту сообщением:
+здесь — предъявление от имени приславшего аккаунта, сведение файла окружения с
+новой основной привязкой и уведомления остальным аккаунтам (и письмом, если
+почта настроена): о смене доступа должны узнать все, кто его имел.
+"""
+from __future__ import annotations
+
+import logging
+
+from awgbot.agent import access_cache
+from awgbot.domain import adminid
+from awgbot.domain.notices import adminaccess as texts
+from awgbot.domain.services.types import Notification
+from awgbot.proto import events as ev
+
+log = logging.getLogger("awgbot.services")
+
+_ACCOUNTS_SLOT = -3                      # ключ кэша ролей: не tg_id, отрицательный не встречается
+
+
+def _telegram(bindings) -> list[int]:
+    return [int(b.subject) for b in bindings if b.provider == "telegram" and str(b.subject).isdigit()]
+
+
+class AdminAccessMixin:
+
+    def admin_accounts(self) -> frozenset[int]:
+        """Аккаунты Telegram администратора (все его привязки) — с коротким кэшем, который
+        сбрасывает любая запись в базу; администратора нет — пусто."""
+        hit = access_cache.get(_ACCOUNTS_SLOT)
+        if hit is not None:
+            return hit[1]
+        admin = self.agent.identity.admin()
+        got = frozenset(_telegram(admin.bindings)) if admin is not None else frozenset()
+        access_cache.put(_ACCOUNTS_SLOT, "admin_accounts", got)
+        return got
+
+    @staticmethod
+    def admin_code_shaped(text: str) -> bool:
+        """Текст по форме кода администратора (назначение видно по коду до базы)."""
+        from awgbot.agent.identity import codes
+        return codes.purpose_of(str(text or "").strip()) == "admin"
+
+    def admin_code_claim(self, tg_id: int, code: str, *, name: str = "", handle: str = "") -> dict:
+        """Код администратора от аккаунта `tg_id`. {"ok", "text": ответ приславшему, "why": причина
+        отказа, "variant": first | added | replaced, "notes": уведомления остальным аккаунтам}."""
+        from awgbot.agent.identity.model import BOUND_ELSEWHERE, TELEGRAM_MAX
+        from awgbot.domain.services import agentwire
+        from awgbot.proto.errors import ApiError
+        before = set(self.admin_accounts())
+        try:
+            with agentwire.acting(f"telegram:{int(tg_id)}"):
+                got = self.agent.identity.claim(str(code).strip())
+        except ApiError as e:
+            if e.name != "failed":
+                raise
+            why = str(e.data.get("why") or "")
+            profile = ""
+            if why == BOUND_ELSEWHERE:
+                own = self.db.get_client_by_tg(int(tg_id))
+                profile = str(getattr(own, "name", "") or "")
+            log.warning("администратор: код от аккаунта %s не принят (%s)", int(tg_id), why or "failed")
+            return {"ok": False, "why": why, "text": texts.refused(why, profile, TELEGRAM_MAX), "notes": []}
+        access_cache.invalidate_all()
+        dropped = [x for x in _telegram(got.dropped) if x != int(tg_id)]
+        variant = "replaced" if dropped else ("added" if before else "first")
+        try:
+            adminid.mirror(self)                             # основная привязка могла смениться — файл окружения за ней
+        except Exception as e:                               # noqa: BLE001 — сведёт такт и старт
+            log.warning("администратор: файл окружения не сведён сразу: %s", e)
+        log.warning("администратор: код принят от аккаунта %s (%s)%s", int(tg_id), variant,
+                    f", отвязаны: {', '.join(str(x) for x in dropped)}" if dropped else "")
+        who = texts.account(int(tg_id), name, handle)
+        notes = [Notification(x, texts.changed(variant, who), force_sound=True,
+                              kind=ev.evt_service_admin_access_changed, variant=variant)
+                 for x in sorted(set(self.admin_accounts()) - {int(tg_id)})]
+        notes += [Notification(x, texts.changed(variant, who, dropped=True), force_sound=True,
+                               kind=ev.evt_service_admin_access_changed, variant="dropped") for x in sorted(dropped)]
+        if variant != "first":
+            self._admin_access_mail(texts.changed(variant, who))
+        return {"ok": True, "why": "", "variant": variant, "text": texts.claimed(variant), "notes": notes}
+
+    def _admin_access_mail(self, text: str) -> None:
+        """О смене доступа — и письмом, если почта настроена: прежний аккаунт могли потерять."""
+        send = getattr(self, "email_send_alert", None)
+        if send is None or not getattr(self, "email_configured", lambda: False)():
+            return
+        try:
+            from awgbot.domain.notices.backup import plain
+            send(plain(text))
+        except Exception as e:                               # noqa: BLE001 — письмо — вторая линия, отказ не отменяет смену
+            log.warning("администратор: письмо о смене доступа не ушло: %s", e)
