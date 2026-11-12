@@ -183,7 +183,8 @@ def _tick_relaunch(self, inn: dict) -> list[tuple]:
         self._rsvopen_forget()                            # и код прежнего процесса — за его итог
         # up_sent — заново: на clone_up нового процесса такт перерисует файервол хоста под его клоны
         # rec_done — итог прошлого процесса, который доделал я (inbound_recwait), — не этому
-        self.rsv_update("rsv_in", relaunch=False, relaunch_n=n, deadline=now + OPEN_WAIT_S, served=False,
+        self.rsv_update("rsv_in", relaunch=False, relaunch_n=n, deadline=now + OPEN_WAIT_S, deadline_boot=self._host_boot(),
+                        served=False,
                         done_mono=0, up_sent=False, rec_done=False, step="open", step_at=timeutil.now_iso())
     try:
         self._rsvopen_launch(dict(payload))

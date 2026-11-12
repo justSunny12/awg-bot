@@ -936,7 +936,7 @@ def test_the_clone_config_has_only_keys_that_awg_setconf_accepts_or_the_script_s
     take = script[script.index("cmd_take() {"):script.index("cmd_restart_clone() {")]
     # снятие — в общей функции write_setconf (её зовут take и restart-clone)
     setconf = script[script.index("write_setconf() {"):script.index("cmd_take() {")] if "write_setconf \"$iface\"" in take else ""
-    strips = any(w in body for body in (take, setconf) for w in ("awg-quick strip", "grep -v", "sed "))
+    strips = any(w in body for body in (take, setconf) for w in ("awg-quick strip", "grep -v", "sed ", "quick_strip"))
     assert not present or strips, f"в конфиге клона {present}, а перед `awg setconf` скрипт зоны их не снимает"
 
 

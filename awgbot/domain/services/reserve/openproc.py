@@ -13,6 +13,7 @@ from awgbot.agent.reserve.move import openproc as _m
 from awgbot.domain.services.reserve import _wire
 
 _wire.late(_m, {
+    'bootid': ('awgbot.infra', 'bootid'),
     'nftguard': ('awgbot.infra', 'nftguard'),
     'own_host': ('awgbot.domain.services.selfhost', 'own_host'),
     'quoprobe': ('awgbot.infra', 'quoprobe'),
@@ -22,9 +23,10 @@ _wire.late(_m, {
 _m.ReserveOpenProcMixin = _wire.mixin('ReserveOpenProcMixin', _m, '',
     methods=(
         '_open_payload', '_rsvopen_launch', '_rsvopen_forget', '_rsvopen_send', '_rsvopen_exit',
+        '_rsvopen_gone',
     ),
     statics=(
-        '_rsvopen_stop',
+        '_rsvopen_stop', '_host_boot',
     ),
 )
 sys.modules[__name__] = _m

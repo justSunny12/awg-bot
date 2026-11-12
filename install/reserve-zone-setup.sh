@@ -146,8 +146,8 @@
 #                 код 0 — обе гипотезы подтверждены, строки RESULT_*
 #   --shell       зона-оболочка: пространство, lo, таблица nft зоны, стороны
 #                 постоянных линков шлюзов основы из $LINKS_DIR/<имя>.conf
-#                 (интерфейс создаётся у хоста, awg setconf без строк
-#                 Address/MTU/DNS/Table — их setconf не знает, — перенос в
+#                 (интерфейс создаётся у хоста, awg setconf без расширений
+#                 awg-quick — их setconf не знает (quick_strip), — перенос в
 #                 зону, имя awglink<N>, адрес из Address; уже стоящей стороне —
 #                 тот же срез через awg syncconf (новые ключи шлюза основы без
 #                 пересоздания), адрес — ip addr replace); постоянный veth awggx (ZONE_TG_CIDR) и правила
@@ -205,7 +205,8 @@
 #                 нет свободного блока или подсети не влезают, bad_pool — пул
 #                 не разобран), netmap_miss — клоны без блока при частичном
 #                 плане (ВНИМАНИЕ; CAKE тогда dual-dsthost)
-#                 Без оболочки отказывает («сначала --shell»); GUEST_ADMIN —
+#                 Оболочки нет — ставит её сам шагом --shell (стороны линков —
+#                 какие есть, нет — без них); GUEST_ADMIN —
 #                 адреса устройств админа основы: в state.json (admin), из
 #                 него — в набор admin4 при каждой перерисовке таблицы зоны
 #   --serve       обслуживание: состояние serving (порт гостя для файервола
@@ -240,10 +241,13 @@
 #                 той, по которой юнит писался при --take; без юнита — отказ
 #   --teardown    остановить гостя и dnsmasq зоны, снять клоны, veth и
 #                 правило iif awggr-h (без
-#                 пересылки) — состояние idle; хранилище, rep.bin и jrn/ остаются
+#                 пересылки) — состояние idle; хранилище, rep.bin и jrn/ остаются;
+#                 экземпляр журнала гостя (systemd-journald@<зона>) остановлен, если
+#                 гость не работает; отказ юнитов зоны в systemd сброшен (reset-failed)
 #   --wipe        хранилище гостя, $VAR целиком (rep.bin, журнал данных гостя
 #                 jrn/), конфиг, списки и отметка резолвера зоны и resolv.conf
-#                 гостя в $STATE_DIR, журнал гостя в journald — прочь; CAKE —
+#                 гостя в $STATE_DIR, журнал гостя в journald — прочь, отказ юнитов
+#                 зоны сброшен (экземпляр журнала гостя остаётся — его снимает --teardown); CAKE —
 #                 прежняя дисциплина; зона остаётся оболочкой. В фазе relay
 #                 фаза и адрес основы остаются (пересылка хвоста живёт до
 #                 конца relay), сбрасывается только порт вебхука
@@ -643,15 +647,15 @@ link_sides_up() {   # стороны постоянных линков шлюз�
     for f in "$LINKS_DIR"/*.conf; do
         [ -f "$f" ] || continue
         name="$(basename "$f" .conf)"
-        # awg setconf/syncconf не знают расширений awg-quick (Address и др.) — снять их; срез
+        # awg setconf/syncconf не знают расширений awg-quick (Address и др.) — снять их (quick_strip); срез
         # рядом с конфигом (тот же закрытый каталог), живёт только на время setconf
         sc="$LINKS_DIR/.$name.setconf"
         addr="$(awk -F'[ =]+' '/^Address/{print $2; exit}' "$f")"
         if nsx ip link show "$name" >/dev/null 2>&1; then
             # сторона уже стоит: конфиг мог смениться (новые ключи шлюза основы) — syncconf
             # меняет ключи и пиры на месте, живые сессии с неизменными пирами не рвутся
-            grep -v -E '^[[:space:]]*(Address|MTU|DNS|Table)[[:space:]]*=' "$f" > "$sc"; chmod 0600 "$sc"
-            nsx awg syncconf "$name" "$sc" || say "ВНИМАНИЕ: новый конфиг стороны линка $name не принят — осталась прежняя"
+            ( umask 077; quick_strip < "$f" > "$sc" ) && nsx awg syncconf "$name" "$sc" \
+                || say "ВНИМАНИЕ: новый конфиг стороны линка $name не принят — осталась прежняя"
             rm -f "$sc"
             [ -n "$addr" ] && nsx ip addr replace "$addr" dev "$name" 2>/dev/null
             nsx ip link set "$name" up
@@ -659,8 +663,7 @@ link_sides_up() {   # стороны постоянных линков шлюз�
         fi
         tmp="awgz$$"
         ip link add "$tmp" type amneziawg || { say "ВНИМАНИЕ: сторона линка $name не создалась"; continue; }
-        grep -v -E '^[[:space:]]*(Address|MTU|DNS|Table)[[:space:]]*=' "$f" > "$sc"; chmod 0600 "$sc"
-        awg setconf "$tmp" "$sc" \
+        { ( umask 077; quick_strip < "$f" > "$sc" ) && awg setconf "$tmp" "$sc"; } \
             || { rm -f "$sc"; ip link del "$tmp"; say "ВНИМАНИЕ: конфиг стороны линка $name не принят"; continue; }
         rm -f "$sc"
         ip link set "$tmp" netns "$ZONE"
@@ -684,6 +687,10 @@ zone_port_floor() {   # порог привилегированных порто
 
 cmd_shell() {
     need_root
+    shell_up
+    say "shell: ok"
+}
+shell_up() {   # оболочка зоны (--shell; --take, когда её нет): стороны линков — какие есть в $LINKS_DIR, нет — без них
     [ -e "$NS" ] || ip netns add "$ZONE" || die "пространство $ZONE не создалось"
     nsx ip link set lo up
     nsx sysctl -qw net.ipv4.ip_forward=1 2>/dev/null || true
@@ -693,7 +700,6 @@ cmd_shell() {
     tg_path_up
     zone_nft "$(state_ifaces)" || die "nft отверг таблицу зоны"   # после сторон линков: их /30 — источники пути к Telegram
     state_write zone=present
-    say "shell: ok"
 }
 
 # ── хранилище гостя в памяти ────────────────────────────────────────────────
@@ -972,13 +978,47 @@ print(" ".join(f"{n}={b}" for n, b in out))
 PYEOF
 }
 
-write_setconf() {   # write_setconf IFACE — конфиг для awg setconf: без расширений awg-quick (Address, MTU, DNS, Table)
+write_setconf() {   # write_setconf IFACE — конфиг для awg setconf: без расширений awg-quick (quick_strip)
     local text; text="$(clone_setconf "$1")" || return 1
     printf '%s\n' "$text" | guest_put "$RUN/awg" "$1.setconf" 600
 }
+# Срез расширений awg-quick для awg setconf/syncconf — то же правило, что у гостевого экземпляра
+# (awgbot/infra/awg/quickstrip.py, strip_quick) и у разбора awg-quick: строка — без пробелов и табуляций
+# по краям, ключ — до «=» без комментария; в [Interface] (имя секции и ключи — без учёта регистра)
+# уходят Address, MTU, DNS, Table, PreUp, PostUp, PreDown, PostDown и SaveConfig — их setconf не знает
+QUICK_PY='
+import sys
+QUICK = {"address", "mtu", "dns", "table", "preup", "predown", "postup", "postdown", "saveconfig"}
+def strip_quick(text):
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    out, interface = [], False
+    for raw in lines:
+        line = raw.strip(" \t\n")
+        key = line.split("#", 1)[0].split("=", 1)[0].strip(" \t\n\r\v\f")
+        if key.startswith("["):
+            interface = False
+        if key.lower() == "[interface]":
+            interface = True
+        if interface and key.lower() in QUICK:
+            continue
+        out.append(line + "\n")
+    return "".join(out) + "\n"
+'
+quick_strip() {   # quick_strip < конфиг > срез для awg setconf/syncconf; не утф-8 или нет python — код не 0
+    [ -n "$PY" ] || return 1
+    "$PY" -I -c "$QUICK_PY"'
+try:
+    text = sys.stdin.buffer.read().decode("utf-8")
+except UnicodeDecodeError:
+    sys.exit(1)
+sys.stdout.buffer.write(strip_quick(text).encode("utf-8"))
+'
+}
 # строка конфига клона: секция, комментарий, пусто или «Ключ = значение»; закрытый ключ — обязателен
-CLONE_PY='
-import re, sys
+CLONE_PY="$QUICK_PY"'
+import re
 FORM = re.compile(r"[ \t]*(\[[A-Za-z]+\]|#.*|[A-Za-z0-9]+[ \t]*=.*)?[ \t\r]*")
 try:
     text = sys.stdin.buffer.read().decode("utf-8")
@@ -989,11 +1029,11 @@ if not all(FORM.fullmatch(line) for line in lines):
     sys.exit(1)
 if not any(line.split("=", 1)[0].strip().lower() == "privatekey" for line in lines):
     sys.exit(1)
-sys.stdout.write(text)
+sys.stdout.buffer.write(strip_quick(text).encode("utf-8"))
 '
-clone_setconf() {   # clone_setconf IFACE — конфиг клона из хранилища как данные, по форме, без Address, MTU, DNS, Table
-    guest_get "$RUN/awg" "$1.conf" "$CLONE_CONF_MAX" | "$PY" -I -c "$CLONE_PY" \
-        | grep -v -E '^[[:space:]]*(Address|MTU|DNS|Table)[[:space:]]*='
+clone_setconf() {   # clone_setconf IFACE — конфиг клона из хранилища как данные, по форме, срезом quick_strip
+    [ -n "$PY" ] || return 1
+    guest_get "$RUN/awg" "$1.conf" "$CLONE_CONF_MAX" | "$PY" -I -c "$CLONE_PY"
 }
 
 # ── --take ──────────────────────────────────────────────────────────────────
@@ -1001,7 +1041,6 @@ cmd_take() {
     need_root
     # каталоги гостю раздаются последним шагом (guest_hand): при живом госте он подменял бы звенья путей
     guest_busy && die "гостевой экземпляр работает — хранилище не тронуто"
-    [ -e "$NS" ] || die "зоны-оболочки нет — сначала --shell"
     local iface="${GUEST_IF:-awg0}" addr="${GUEST_ADDR:-}" dns="${GUEST_DNS:-}" ups="${GUEST_UPSTREAMS:-}"
     [ -n "$addr" ] || die "нет GUEST_ADDR"
     # имя клона — часть пути и имя интерфейса, адрес — аргумент ip: по форме, до хранилища
@@ -1009,6 +1048,11 @@ cmd_take() {
     is_cidr4 "$addr" || die "адрес клона не по форме (GUEST_ADDR)"
     [ -z "${GUEST_PROBE_ADDR:-}" ] || is_cidr4 "${GUEST_PROBE_ADDR:-}" || is_addr4 "${GUEST_PROBE_ADDR:-}" || die "адрес ответчика не по форме (GUEST_PROBE_ADDR)"
     [ -z "${GUEST_PROBE_NET:-}" ] || is_cidr4 "${GUEST_PROBE_NET:-}" || die "подсеть зондов не по форме (GUEST_PROBE_NET)"
+    # оболочку ставит --shell, а бот резерва зовёт его, только пока есть стороны линков шлюзов основы:
+    # у пары без шлюзов основы (и после перезагрузки хоста до такта бота) её нет — подъём ставит её сам
+    # тем же шагом (повтор безвреден), стороны линков — какие есть, нет — без них
+    [ -e "$NS" ] || shell_up
+    [ -e "$NS" ] || die "зоны-оболочки нет — сначала --shell"
     zone_port_floor                                  # оболочка прежнего выпуска порога не ставила
     store_mount
     # конфиг клона — только из stdin в хранилище в памяти; конфиги дополнительных
@@ -1018,7 +1062,7 @@ cmd_take() {
     # гость ещё не запускался: чтения конфигов по пути ниже — до передачи хранилища ему
     guest_put "$RUN/awg" "$iface.conf" 600
     grep -q '^PrivateKey' "$RUN/awg/$iface.conf" || die "в конфиге клона нет ключа"
-    # для awg setconf — без расширений awg-quick (Address, MTU, DNS, Table): их setconf не знает
+    # для awg setconf — без расширений awg-quick (quick_strip): их setconf не знает
     write_setconf "$iface" || die "конфиг клона $iface не по форме"
     # veth: гость и пользователи наружу (NAT хоста) и РФ-трафик к шлюзам резерва
     ip link show "$VH" >/dev/null 2>&1 || { ip link add "$VH" type veth peer name "$VN"; ip link set "$VN" netns "$ZONE"; }
@@ -1169,9 +1213,26 @@ cmd_relay() {
     state_write phase=relay relay_to="${RELAY_TO:-}" relay_at="$(date -Iseconds)" iface= ifaces= netmap= netmap_why= netmap_miss=
     say "relay: ok"
 }
+units_reset() {   # отказ своих юнитов зоны (разовый перезапуск резолвера по спискам и прочие) — прочь из systemd
+    # отказавший юнит остаётся в systemd «failed» и после остановки и удаления файла: хост числится degraded,
+    # каждый отказ списков гостя — ещё одна такая строка у мониторинга; сбрасываются только имена зоны
+    local u
+    for u in "$DNS_RELOAD_UNIT" "$DNS_PATH_UNIT" "$DNS_UNIT" "$UNIT"; do
+        systemctl reset-failed "$(basename "$u")" 2>/dev/null || true
+    done
+}
+journal_stop() {   # экземпляр журнала гостя (пространство $ZONE) — прочь, если гость не работает
+    # юнит гостя с LogNamespace поднимает его сам при следующем старте; при живом госте (остановка не
+    # прошла) журнал ему ещё нужен
+    systemctl is-active --quiet awg-bot-guest.service && return 0
+    systemctl stop "systemd-journald@$ZONE.socket" "systemd-journald-varlink@$ZONE.socket" \
+        "systemd-journald@$ZONE.service" 2>/dev/null || true
+}
 cmd_teardown() {
     need_root
     guest_stop
+    journal_stop
+    units_reset
     state_write phase=idle iface= ifaces= ports= port= relay_to= webhook_port= netmap= netmap_why= netmap_miss= probe_addr= probe_net=
     say "teardown: ok"
 }
@@ -1183,6 +1244,7 @@ cmd_wipe() {
     rm -f "$STATE_DIR/dnsmasq.conf" "$STATE_DIR/dnsmasq-rf.conf" "$STATE_DIR/dnsmasq-rf.applied" "$STATE_DIR/resolv.conf"
     rm -rf /run/log/journal/*."$ZONE" /var/log/journal/*."$ZONE" 2>/dev/null
     rm -f "$UNIT" "$DNS_UNIT" "$DNS_PATH_UNIT" "$DNS_RELOAD_UNIT"; systemctl daemon-reload 2>/dev/null || true
+    units_reset                                      # экземпляр журнала гостя стирание оставляет: его снимает снятие зоны
     cake_off
     if [ "$(state_get phase)" = "relay" ]; then
         # пересылка хвоста идёт на хосте по state.json: фаза и адрес основы остаются до конца relay

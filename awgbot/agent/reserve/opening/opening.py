@@ -117,6 +117,7 @@ def reserve_open_by_points(self, secret: dict, kind: str, case: str) -> list[tup
         self.reserve_set_in("taking", kind=kind, gen=int(pkg_in.get("gen") or 0), why=kind, case=case, extra="",   # why — гостю причина
                             by="code" if "code" in secret else "share",
                             open_started=timeutil.now_iso(), deadline=time.monotonic() + self._open_wait_s(),
+                            deadline_boot=self._host_boot(),   # срок — на часах этой загрузки хоста
                             up_sent=False, tg_taken=False, tg_take_forced=False, tg_wait="", **KEEP_RESET,
                             webhook_foreign=False, webhook_stalled=False, peer_tg_taken="", jrn_released=None, pult_back="", pult_retaken="",
                             pult_told="",   # о прошлом эпизоде, не об этом

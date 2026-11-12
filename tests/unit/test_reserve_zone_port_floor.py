@@ -89,7 +89,7 @@ def test_a_threshold_that_did_not_stick_is_a_warning_not_a_stop(tmp_path):
                                 "не сможет слушать вебхук на порту ниже 1024")
 
 
-@pytest.mark.parametrize("mode", ["cmd_shell", "cmd_take"])
+@pytest.mark.parametrize("mode", ["shell_up", "cmd_take"])
 def test_the_shell_and_the_take_set_the_threshold_before_the_guest_starts(mode):
     """Оболочка ставит порог при создании пространства; --take — ещё раз до юнитов гостя:
     оболочка, поднятая прежним выпуском, его не ставила."""

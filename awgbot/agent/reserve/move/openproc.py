@@ -23,7 +23,8 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-nftguard: Any = None                                # awgbot.infra.nftguard — в момент вызова
+bootid: Any = None                                  # awgbot.infra.bootid — в момент вызова
+nftguard: Any = None                               # awgbot.infra.nftguard — в момент вызова
 own_host: Any = None                                # awgbot.domain.services.selfhost.own_host — в момент вызова
 quoprobe: Any = None                                # awgbot.infra.quoprobe — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
@@ -123,6 +124,32 @@ def _rsvopen_exit(self) -> tuple[int | None, str]:
         return None, ""
     self.__dict__[_WATCH] = False
     return int(got.code), str(got.tail)
+
+def _rsvopen_gone(self) -> bool:
+    """Юнита процесса открытия нет — со слов службы хоста (systemd его не знает:
+    хост перезагрузился, `/run` пуст). Служба хоста не ответила — не «нет», а «не
+    узнать». Этот процесс агента только готовит запуск (`_rsvopen_forget`, юнит
+    ещё не поставлен) — тоже не «нет»."""
+    if self.__dict__.get(_WATCH) is False:
+        return False
+    try:
+        got = rsvopenctl.state()
+    except rsvzone.ZoneError as e:
+        log.debug("резерв: состояние процесса открытия не прочитано: %s", e)
+        return False
+    return got.run == "none"
+
+def _host_boot() -> str:
+    """Признак этой загрузки хоста для отметок срока на монотонных часах (их начало —
+    загрузка ядра); гостевой экземпляр процессом открытия не управляет — пусто, как
+    и не прочитанный признак: отметка тогда читается по одним часам, как прежде."""
+    if config.GUEST:
+        return ""
+    try:
+        return str(bootid.read_boot_id() or "")[:64]
+    except Exception as e:                                # noqa: BLE001 — признака нет, а не срыв такта
+        log.debug("резерв: признак загрузки хоста не прочитан: %s", e)
+        return ""
 
 def _rsvopen_stop() -> None:
     """Остановить временный юнит процесса открытия (срыв, `back` на шаге up);

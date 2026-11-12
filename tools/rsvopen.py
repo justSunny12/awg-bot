@@ -318,7 +318,7 @@ def fill_store(data: dict, k: bytes, parts: dict, db, iface: str, extra: list | 
                "host": str(data.get("self_host") or "")}
     rsvzone.write_private(rsvzone.WEBHOOK_FILE, json.dumps(webhook))
     pool = [str(p) for p in (data.get("tg_pool") or _host_pool())]
-    rsvzone.write_private(rsvzone.TG_POOL_FILE, json.dumps({"pool": pool}))
+    rsvzone.write_private(rsvzone.TG_POOL_FILE, json.dumps({"pool": pool}), 0o644)   # секретов нет — как кладёт служба хоста
     for mark in (rsvzone.TG_TAKE_FILE, rsvzone.HOOK_FOREIGN_FILE, rsvzone.HOOK_SET_FILE):   # отметки прошлого эпизода — не этому
         try:
             mark.unlink()

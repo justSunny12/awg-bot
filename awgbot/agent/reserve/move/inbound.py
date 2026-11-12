@@ -32,7 +32,9 @@ conntrack сбрасывает такт на `clone_up` — `relay_flush`),
 за ней: `released{epoch, last}` уходит ему без перезапуска (handover), он
 догоняет и ставит вебхук сам; основа с `released` опоздала — `takeover`.
 Такт проверяет код завершения процесса: кончился без `done`/`fail` — срыв
-сразу, хвост stderr (rsvopen.err) — в причину. После `done` у taking есть
+сразу, хвост stderr (rsvopen.err) — в причину; ни юнита, ни хода (хост
+перезагрузился) или срок открытия записан в другой загрузке хоста — срыв
+сразу, причина — перезапуск резерва. После `done` у taking есть
 срок: аварийный путь ждёт `tg_taken` TAKEN_WAIT_S (не дождался, а запись уже
 сменил процесс — зона остаётся, serving без бота, захват повторяется:
 inbound_tgwait), путь с K основы (кнопка и
@@ -100,6 +102,8 @@ M_STEPS = frozenset({"m", "k", "parts", "journal", "store", "clone_up", "record_
 # шаги после подъёма клона: основе — `up` (повтор раз в 30 с), пользователи могли прийти на клон
 UP_STEPS = ("clone_up", "record_try", "record_wait", "record_set", "record_fact", "done")
 CODE_PRE_M = ("аварийный код", "пакета нет", "пакет:", "нет ни точек", "точка не того вида")
+# причина срыва приёма, когда процесс открытия прервала перезагрузка этого сервера
+REBOOT_REASON = "прервано перезапуском резерва"
 
 
 def open_fail_pre_m(st: dict) -> bool | None:
@@ -159,6 +163,11 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
                                                  pre_m=open_fail_pre_m(st))
             if step != "done":
                 return actions + self._take_fail(f"процесс открытия завершился без итога (код {rc})" + (f": {tail}" if tail else ""))
+        elif not st.get("step") and self._rsvopen_gone():
+            # ни хода процесса (open.status — в /run), ни юнита у службы хоста: хост перезагрузился посреди
+            # приёма — процесса нет и не будет, ждать срок незачем. Запуск этим процессом агента всегда
+            # начинается записью «launching», так что пустой ход до запуска сюда не попадает
+            return actions + self._take_fail(REBOOT_REASON)
     now = time.monotonic()
     if step in REC_STEPS and self._rec_unknown(inn) and inn.get("rec_until") and \
             livestep.mono_expired(float(inn.get("rec_until") or 0) + REC_GRACE_S, now):
@@ -228,7 +237,11 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
             self.reserve_tg_pool_refresh_soon(5)         # свежие анонсы — до первого вебхука
     if step == "done":
         return actions + self._tick_done_wait(inn, now)
-    if livestep.mono_expired(inn.get("deadline"), now):
+    boot = self._host_boot()
+    if livestep.mono_expired(inn.get("deadline"), now, boot=boot, mark_boot=inn.get("deadline_boot")):
+        # срок записан в другой загрузке хоста — процесс прервала перезагрузка, а не 35 минут
+        if livestep.mono_boot_lost(inn.get("deadline_boot"), boot):
+            return self._take_fail(REBOOT_REASON)
         return self._take_fail("процесс открытия не завершился за 35 минут")
     return actions
 

@@ -144,7 +144,8 @@ def test_take_raises_both_clones_and_writes_both_into_the_state(zone):
 def test_the_configs_given_to_setconf_have_no_awg_quick_keys_for_both_clones(zone):
     """`awg setconf` отвечает «Line unrecognized» на Address/MTU/DNS/Table —
     клон с таким конфигом не поднимается."""
-    zone.take(extra="awg1=10.8.2.1/24", extra_confs={"awg1": _conf(45878, 2) + "DNS = 10.8.2.1\nTable = off\n"})
+    zone.take(extra="awg1=10.8.2.1/24",
+              extra_confs={"awg1": _conf(45878, 2).replace("MTU = 1376\n", "MTU = 1376\nDNS = 10.8.2.1\nTable = off\n")})
     for name in ("awg0", "awg1"):
         text = (zone.setconfs / f"{name}.setconf").read_text(encoding="utf-8")
         keys = {ln.split("=")[0].strip() for ln in text.splitlines() if "=" in ln}
