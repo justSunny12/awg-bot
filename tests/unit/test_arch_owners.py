@@ -249,7 +249,7 @@ def test_history_tables_are_those_of_the_history_class(reg):
 
 def test_tables_out_of_the_replica_are_those_the_package_empties(reg):
     """`pkg = "out"` — ровно то, что сборка реплики стирает: истории и названные в `_strip`."""
-    src = (ROOT / "awgbot" / "util" / "rsvpkg" / "bot.py").read_text(encoding="utf-8")
+    src = (ROOT / "awgbot" / "agent" / "reserve" / "package" / "bot.py").read_text(encoding="utf-8")
     emptied = set(re.findall(r'"DELETE FROM ([a-z_]+)"', src)) | set(dbnames.HISTORY_TABLES)
     assert set(reg.tables("replica", "out", "pkg")) == emptied
     # состояние в реплике — по ключам: таблицы состояния записаны видом state, а не db

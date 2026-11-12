@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # снятие K/M и разбор частей пакета — единственный потребитель tools/rsvopen.py
 # сборка M из точек и ящика (по точкам кворума, по коду) и сам ящик — тоже снятие M
 OPENERS = {"open_k", "open_dns", "open_parts", "open_blob", "recover_m_quorum", "recover_m_code", "open_box"}
-OPENER_HOMES = {"awgbot/util/rsvpkg/seal.py", "awgbot/util/rsvkeys.py", "awgbot/agent/kernel/rsvkeys.py", "tools/rsvopen.py"}
+OPENER_HOMES = {"awgbot/agent/reserve/package/seal.py", "awgbot/util/rsvkeys.py", "awgbot/agent/kernel/rsvkeys.py", "tools/rsvopen.py"}
 
 # модули гостя и обёртки зоны: всё, что работает в гостевом режиме
 GUEST_SIDE = (

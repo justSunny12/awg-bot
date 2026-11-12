@@ -49,7 +49,7 @@ OPERATORS: dict[str, str] = {
     "awgbot/agent/reserve/pair/compat.py": "проба схемы в базе в памяти — сверка пары (тело переехало как есть)",
     "awgbot/agent/reserve/guest/guest.py": "снимок базы гостя для возврата основе (тело переехало как есть)",
     "awgbot/agent/reserve/package/merge_ops.py": "слияние базы гостя с базой основы — над файлами (тело переехало как есть)",
-    "awgbot/util/rsvpkg/bot.py": "пакет переезда: копия базы и её очистка в отдельном файле",
+    "awgbot/agent/reserve/package/bot.py": "пакет переезда: копия базы и её очистка в отдельном файле (тело переехало как есть)",
     # старт
     "awgbot/runtime/preflight.py": "самопроверка на старте: база открывается и цела — до слоя базы",
 }

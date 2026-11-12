@@ -41,7 +41,7 @@ _SQL = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|JOIN|VALUES|SET|OR
 ZONES = {
     "awgbot/infra/db/": "слой базы — единственный, кто знает, где лежит идентичность",
     "awgbot/agent/backups/merge/": "слияние копий: таблицы целиком и правила колонок",
-    "awgbot/util/rsvpkg/": "пакет реплики: копия базы и её очистка целиком",
+    "awgbot/agent/reserve/package/bot.py": "пакет реплики: копия базы и её очистка целиком",
     "awgbot/agent/kernel/steps/s001/": "шаг схемы 1: читает прежние колонки базы 4.2 и переносит их в идентичность",
     "tests/identkit.py": "помощник тестов — тот же слой для тестов",
     SELF: "сам сторож: образцы находок",

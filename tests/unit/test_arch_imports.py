@@ -1080,6 +1080,7 @@ HOST_MEANS_MOVED: dict[str, tuple[str, str]] = {
     "awgbot/agent/reserve/pair/compat.py": ("sqlite3", "проба JSON-функций в базе в памяти — сверка пары"),
     "awgbot/agent/reserve/guest/guest.py": ("sqlite3", "снимок базы гостя для возврата основе"),
     "awgbot/agent/reserve/package/merge_ops.py": ("sqlite3", "слияние базы гостя с базой основы — над файлами"),
+    "awgbot/agent/reserve/package/bot.py": ("sqlite3", "пакет переезда: копия базы и её очистка в отдельном файле"),
     "awgbot/agent/backups/_archive.py": ("sqlite3", "снимок базы в архив копии: backup API в отдельный файл и вырезка в нём"),
     "awgbot/agent/backups/plan.py": ("sqlite3", "план восстановления: база копии и рабочая база только на чтение"),
     "awgbot/agent/backups/merge/__init__.py": ("sqlite3", "слияние копии с текущей базой — над файлом результата"),
