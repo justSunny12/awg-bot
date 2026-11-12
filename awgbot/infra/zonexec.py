@@ -81,12 +81,17 @@ class Errors:
     failed: Callable[[list[str], str], Exception]
 
 
+def _prog(args: list[str]) -> str:
+    """Имя программы для строки отказа (перечня аргументов нет — «—»)."""
+    return str(args[0]) if args else "—"
+
+
 def _admit(args: list[str]) -> None:
     if not config.GUEST:
-        raise Refused(f"команды зоны исполняет только гостевой экземпляр: {args[:1]}")
+        raise Refused(f"команды зоны исполняет только гостевой экземпляр: {_prog(args)}")
     entry = PROGRAMS.get(args[0]) if args else None
     if entry is None:
-        raise Refused(f"программы нет в перечне зоны: {args[:1]}")
+        raise Refused(f"программы нет в перечне зоны: {_prog(args)}")
     if not entry[1](args[1:]):
         raise Refused(f"{args[0]}: аргументы вне перечня зоны")
 

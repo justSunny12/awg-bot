@@ -61,6 +61,14 @@ class BackupRestoreMixin:
         Backups.launch(Host(), path, release)
 
     @staticmethod
+    def restore_declined(error: BaseException) -> str | None:
+        """Слова отказа, если запуск восстановления не принят службой хоста
+        (`launch_restore` ответил `UpdateError`: ничего не запущено, сервис
+        работает как прежде); иной сбой — `None`: исход неизвестен."""
+        from awgbot.infra.updates import UpdateError
+        return str(error) if isinstance(error, UpdateError) else None
+
+    @staticmethod
     def restore_done_pending() -> bool:
         """Этот старт — первый после восстановления или после отката прерванного."""
         from awgbot.common import config

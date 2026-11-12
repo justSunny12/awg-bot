@@ -167,18 +167,35 @@ async def _launch(cb: CallbackQuery, services, state, fp: str, stash: dict) -> b
         except Exception:                              # noqa: BLE001
             pass
         await cb.message.answer(texts.RESTORE_STARTED)
-        await call(services.launch_restore, path, release)
+        try:
+            await call(services.launch_restore, path, release)
+        except Exception as e:                         # noqa: BLE001
+            why = services.restore_declined(e)
+            if why is None:
+                raise
+            # служба хоста запуск не приняла: «восстанавливаю» уже сказано — следом сказать, что не запущено
+            from awgbot.domain.notices import fleet as nf
+            await cb.message.answer(nf.restore_not_launched(why))
+            await call(services.restore_unstash, fp)   # вопрос закрыт: файл с ключами на диске не задерживается
+            _drop_release(release)
+            return False
         await call(services.restore_unstash, fp)
         return True
     except Exception:
-        if release:
-            import os
-            for left in (release, release + ".sig"):  # скачанный выпуск и его подпись без запуска — прочь
-                try:
-                    os.remove(left)
-                except OSError:
-                    pass
+        _drop_release(release)
         raise
+
+
+def _drop_release(release: str) -> None:
+    """Скачанный выпуск копии и его подпись без запуска — прочь."""
+    if not release:
+        return
+    import os
+    for left in (release, release + ".sig"):
+        try:
+            os.remove(left)
+        except OSError:
+            pass
 
 
 async def drop_restore(cb: CallbackQuery, services, state, hooks) -> None:

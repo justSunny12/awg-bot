@@ -42,9 +42,13 @@ def _errors():
                                   ["busctl", "list"], ["/usr/bin/ip", "link"], [""], []])
 def test_a_program_off_the_list_is_refused_before_any_launch(monkeypatch, argv):
     zone = ZoneRuns(monkeypatch)
-    with pytest.raises(zonexec.Refused):
+    with pytest.raises(zonexec.Refused) as refused:
         zonexec.run(argv, timeout=5)
     assert zone.runs == []
+    # программа названа именем, а не перечнем аргументов в скобках и кавычках
+    said = str(refused.value)
+    assert "[" not in said and "'" not in said, said
+    assert said.endswith(argv[0]) if argv and argv[0] else True, said
 
 
 @pytest.mark.parametrize("argv", [["awg", "genkey"], ["awg-quick", "up", "awg0"], ["dnsmasq", "-k"],

@@ -121,3 +121,44 @@ async def test_the_stash_is_private_short_lived_and_dropped_with_the_question(wo
     cb, _ = _cb()
     await rs.drop_restore(cb, services, state, _Hooks())
     assert services.restore_stashed(FP) is None and await state.get_data() == {}
+
+
+async def test_a_launch_the_host_service_declined_is_said_after_the_started_message(world, tmp_path):
+    """Сообщение о начале уходит до запуска (после запуска бот остановят); служба хоста запуск не приняла —
+    следом человеку сказано, что восстановление не запущено, файл вопроса и скачанный выпуск убраны, кнопка
+    отпущена. Иначе в чате остаётся обещание перезапуска, которого не будет."""
+    from awgbot.domain.notices import fleet as nf
+    from awgbot.infra.updates import UpdateError
+    services, launched = world
+    rel = tmp_path / "DUMMY-release.tgz"
+    rel.write_bytes(b"DUMMY")
+    (tmp_path / "DUMMY-release.tgz.sig").write_bytes(b"DUMMY")
+    services.prepare_restore_release = lambda plan: str(rel)
+
+    def declined(path, release=""):
+        raise UpdateError("DUMMY-why")
+    services.launch_restore = declined
+    state = FakeState()
+    await state.update_data(restore_fp=FP)
+    cb, msg = _cb()
+    await rs.run_restore(cb, services, state, FP)
+    said = [s[1] for s in msg.sent if s[0] == "answer"]
+    assert said == [texts.RESTORE_STARTED, nf.restore_not_launched("DUMMY-why")], said
+    assert not services._restore_running and services.restore_stashed(FP) is None
+    assert not rel.exists() and not (tmp_path / "DUMMY-release.tgz.sig").exists()
+
+
+async def test_a_launch_that_failed_otherwise_is_not_called_declined(world):
+    """Сбой запуска не отказом службы хоста (исход неизвестен) словами «не запущено» не называется."""
+    services, _ = world
+
+    def broke(path, release=""):
+        raise RuntimeError("DUMMY")
+    services.launch_restore = broke
+    state = FakeState()
+    await state.update_data(restore_fp=FP)
+    cb, msg = _cb()
+    with pytest.raises(RuntimeError):
+        await rs.run_restore(cb, services, state, FP)
+    assert [s[1] for s in msg.sent if s[0] == "answer"] == [texts.RESTORE_STARTED]
+    assert not services._restore_running
