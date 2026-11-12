@@ -30,6 +30,7 @@ from awgbot.common import backoff
 
 from awgbot.agent.reserve.journal.c9wait import C9_WAIT_S
 from awgbot.agent.reserve.journal.ship import EV_BYTES
+from awgbot.agent.reserve.journal.store import foreign as _foreign
 import logging
 from typing import Any
 
@@ -121,12 +122,19 @@ def reserve_c9_deliver_need(self, frm: int) -> list[tuple] | None:
 
 def _c9d_records(self, line: str, e: int, after: int) -> list[bytes] | None:
     """Записи журнала гостя на диске линии `line` эпохи `e` с номером больше `after`;
-    None — каталог есть, а не читается (не «журнала нет»)."""
+    None — каталог есть, а не читается (не «журнала нет»). Каталог принадлежит пользователю
+    гостевого экземпляра: смотрю его так же, как его читает хранилище в режиме «чужой каталог»
+    (без следования ссылке) — по имени пути ссылка на не-каталог давала бы вечное «не читается»,
+    а хранилище читает её пустой."""
     store = self.guest_jrn_store()
     try:
-        os.listdir(store.path)
-    except FileNotFoundError:
-        return []                                         # каталога нет — журнала гостя нет
+        fd = _foreign.open_dir(store.path)
+        if fd is None:
+            return []                                     # каталога нет (или он ссылка) — журнала гостя нет
+        try:
+            _foreign.names(fd)
+        finally:
+            os.close(fd)
     except OSError as ex:
         if self.__dict__.get("_c9d_oserr") != str(ex):
             self.__dict__["_c9d_oserr"] = str(ex)

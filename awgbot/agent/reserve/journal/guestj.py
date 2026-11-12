@@ -228,7 +228,11 @@ def guest_jrn_in(self, kind: str, body: dict) -> list[tuple[str, dict]]:
                 return []                                 # хвост из открытия сначала — уступка ждёт (guestj_yield)
             meta_now = self.db.jrn_meta()
             if meta_now["role"] == "holder" and epoch_sane(e, int(meta_now["epoch"])):
-                meta = self.db.jrn_adopt(e, why="основа взяла эпоху", fork_i=int(meta_now["acked"]))
+                try:
+                    meta = self.db.jrn_adopt(e, why="основа взяла эпоху", fork_i=int(meta_now["acked"]))
+                except ValueError as ex:                  # свой хвост к отправке под теми же номерами — сначала он
+                    log.warning("гость: эпоха %s у основы — уступка ждёт переноса своего хвоста: %s", e, ex)
+                    return []
                 if meta is not None:
                     self._gj_yielded_put(int(meta["epoch"]))
                 if meta is not None and body.get("F") is not None:

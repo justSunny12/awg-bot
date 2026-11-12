@@ -61,8 +61,8 @@ KEEP_RESET = {"rec_moved": False, "rec_name": "", "rec_ip": "", "rec_fact": Fals
               "keep_at": "", "keep_at_ts": 0, "keep_told": "", "keep_mono": 0, "serve_due": False, "relaunch": False,
               "relaunch_n": 0,
               # исход смены записи неизвестен (inbound_recwait)
-              "rec_try": False, "rec_limit": 0, "rec_until": 0, "rec_wait": False, "rec_poll_mono": 0, "rec_why": "",
-              "rec_told": "", "rec_done": False}
+              "rec_try": False, "rec_limit": 0, "rec_until": 0, "rec_boot": "", "rec_wait": False, "rec_poll_mono": 0,
+              "rec_why": "", "rec_told": "", "rec_done": False}
 
 
 def _in_by_k(inn: dict) -> bool:

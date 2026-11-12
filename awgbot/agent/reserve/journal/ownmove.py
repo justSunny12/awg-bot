@@ -9,15 +9,15 @@ ownmove.py — часть пакета journal (см. __init__): свой пер
 перенесённых записей хвоста — по их состоянию и номерам: хвост другого
 состояния, положенный рядом (уступка, хвост из открытия), цел — и с отметкой
 «перенесено» (`rsv_tail_moved`): с какого по какой номер события переноса (по
-ним — пиры, сроки, отложенные ключи) и итог для сводки администратору (числа и
-всё спорное — то, из чего сводка собирается). Повтор переноса того же хвоста —
-это дубли профилей с живым кодом приглашения и вторая сводка с ложными спорами,
-поэтому после фиксации всё делается по отметке: побочные действия
-(`_own_moved_finish`, повтор безвреден) → сводка (у основы — сразу,
-`_own_moved_notes`; у гостя — тактом журнала до подтверждения доставки,
-`guest_jrn_notes`) → отметка снимается последней. Такт, заставший отметку,
-доделывает начатое, а не переносит заново; отметка в базе переживает гибель
-процесса — сводка гостя с ней не теряется.
+ним — пиры, сроки, отложенные ключи) и итог для сводки администратору (числа —
+по всему спорному, сам список — в пределе ответа держателя `DISPUTED_MAX`).
+Повтор переноса того же хвоста — это дубли профилей с живым кодом приглашения и
+вторая сводка с ложными спорами, поэтому после фиксации всё делается по отметке:
+побочные действия (`_own_moved_finish`, повтор безвреден) → сводка (у основы —
+её отдаёт возврат и такт дома, `_own_moved_notes`; у гостя — такт журнала,
+`guest_jrn_notes`) → отметка снимается последней, подтверждением доставки сводки.
+Такт, заставший отметку, доделывает начатое, а не переносит заново; отметка в
+базе переживает гибель процесса — сводка с ней не теряется.
 
 Перенос своего хвоста и снятие хвоста — под одним замком процесса (`LOCK`):
 такт журнала гостя и разбор слов канала идут разными нитями. Замок состояния
@@ -35,6 +35,7 @@ from typing import Any
 
 from awgbot.agent.kernel import state as _state
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.reserve.journal import tail
 from awgbot.agent.reserve.journal.tail_notes import replaced
 from awgbot.common import config
 from awgbot.proto import events
@@ -91,9 +92,11 @@ def _own_moved_write(self, conn, variant: str, state: str, evs: list, rpt, befor
     except (ValueError, AttributeError):
         moves = []
     lost = replaced(rpt.disputed)                         # то же число, что в заголовке сводки (tail_notes)
+    # список спорного — в пределе ответа держателя (tail.DISPUTED_MAX): отметка пишется в состояние
+    # несколько раз за перенос; числа — по полному списку, сводка берёт их из отметки
     moves.append({"id": secrets.token_hex(4), "variant": variant, "range": [before + 1, last] if last > before else [],
-                  "moved": rpt.moved, "disputed": rpt.disputed, "total": len(rpt.disputed), "lost": lost,
-                  "fx": False, "at": timeutil.now_iso()})
+                  "moved": rpt.moved, "disputed": rpt.disputed[:tail.DISPUTED_MAX], "total": len(rpt.disputed),
+                  "lost": lost, "fx": False, "at": timeutil.now_iso()})
     _state.put(conn, KEY, json.dumps({"moves": moves}, ensure_ascii=False))
 
 
@@ -145,20 +148,21 @@ def _own_moved_done(self, mid: str) -> None:
 
 
 def _own_moved_note(self, m: dict) -> list[Notification]:
-    """Сводка одного переноса — из его отметки (одна на перенос)."""
+    """Сводка одного переноса — из его отметки (одна на перенос); число заменённого — отметки:
+    оно посчитано по полному списку, а в отметке список спорного может быть обрезан."""
+    lost = m.get("lost")
     return self._tail_notes(str(m.get("variant") or ""), int(m.get("moved") or 0),
-                            [d for d in m.get("disputed") or [] if isinstance(d, dict)], int(m.get("total") or 0))
+                            [d for d in m.get("disputed") or [] if isinstance(d, dict)], int(m.get("total") or 0),
+                            lost=int(lost) if isinstance(lost, int) and not isinstance(lost, bool) else None)
 
 
 def _own_moved_notes(self) -> list[Notification]:
-    """Основа: переносы доделаны — их сводки (отметка снимается, затем сводка уходит зовущему)."""
-    notes: list[Notification] = []
+    """Основа: переносы доделаны — их сводки тем же правилом, что у гостя (`guest_jrn_notes`):
+    отметка снимается подтверждением доставки, не доставленная сводка отдаётся снова не чаще
+    раза в NOTE_RESEND_S (её отдаёт и следующий такт дома — `reserve_tail_settle`, пока отметка
+    на месте). Отказ сборки слов — наружу, отметка на месте: повторит такт."""
     with LOCK:
-        for m in self._own_moved_finish():
-            got = self._own_moved_note(m)
-            self._own_moved_done(str(m["id"]))
-            notes += got
-    return notes
+        return self._own_moved_out([m for m in self._own_moved_finish() if m.get("fx")], catch=False)
 
 
 def guest_jrn_notes(self) -> list:
@@ -168,7 +172,12 @@ def guest_jrn_notes(self) -> list:
     чаще раза в NOTE_RESEND_S — сбой отправки её не теряет. Собранная сводка живёт в памяти
     процесса до доставки: повтор — тот же объект (весь список спорного снимком пишется один раз
     на процесс)."""
-    moves = [m for m in self._own_moved_finish() if m.get("fx")]
+    return self._own_moved_out([m for m in self._own_moved_finish() if m.get("fx")], catch=True)
+
+
+def _own_moved_out(self, moves: list[dict], *, catch: bool) -> list:
+    """Сводки отметок `moves` к доставке (общее правило основы и гостя, `guest_jrn_notes`).
+    `catch` — отказ сборки слов не держит отметку (гость: строкой журнала, отметка прочь)."""
     if not moves:
         return []
     now = time.monotonic()
@@ -186,6 +195,9 @@ def guest_jrn_notes(self) -> list:
             try:
                 notes = self._own_moved_note(m)
             except Exception as ex:                       # noqa: BLE001 — слова не держат право записи
+                if not catch:
+                    self.__dict__.pop("_gj_notes_next", None)   # отметка на месте — повтор с ближайшего такта
+                    raise
                 log.warning("гость: уведомление о переносе своего хвоста не собрано: %s", ex)
                 notes = []
             cache[mid] = notes

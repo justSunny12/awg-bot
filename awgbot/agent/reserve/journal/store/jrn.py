@@ -194,13 +194,21 @@ class JrnMixin:
         """Переход эпохи одной транзакцией с synchronous = FULL. Уход в следование от
         чужого держателя: свои события, которых резерв не подтвердил, — в хвост старой
         эпохи (jrn_tail): события держателя ложатся под теми же номерами и затёрли бы их;
-        keep_own — оставить их в базе (возврат: основа их ждёт и применит, не хвост)."""
+        keep_own — оставить их в базе (возврат: основа их ждёт и применит, не хвост).
+        Хвост к отправке (`wait`) под теми же номерами, что свои события, — гость после возврата
+        ему права записи (номера с точки) ещё не перенёс его: запись уступки заменила бы его
+        строки — ValueError, ничего не меняется (хвост из открытия лежит под своими ключами)."""
         to_follow = fields.get("holder") == "peer" and fields.get("role") == "follower" and not keep_own
         with self._full_sync() as c:
             c.execute("INSERT OR IGNORE INTO jrn_meta (id) VALUES (1)")
             if to_follow and "fork_i" in fields:
                 # события держателя пойдут с fork_i + 1: применённое — по точку расхождения
                 fields["applied"] = int(fields["fork_i"])
+            if to_follow and c.execute(
+                    "SELECT 1 FROM jrn_tail WHERE state = 'wait' AND i IN (SELECT i FROM jrn_events "
+                    "WHERE i > (SELECT acked FROM jrn_meta WHERE id = 1) "
+                    "AND e = (SELECT epoch FROM jrn_meta WHERE id = 1)) LIMIT 1").fetchone():
+                raise ValueError("уступка эпохи затёрла бы неперенесённый хвост к отправке")
             if to_follow:
                 # хвост — отложен (hold): откат и отправка — когда известна точка расхождения
                 c.execute("INSERT OR REPLACE INTO jrn_tail (i, e, t, op, k, c, o, at, state) "

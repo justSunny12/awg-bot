@@ -144,11 +144,12 @@ def _gj_own_fence(self, on: bool) -> None:
     переноса хвоста из открытия, guestj_yield): `on` — перенос отказал, решений не пишу (база
     огорожена, эпоха та же); иначе — своё ограждение прочь перед повтором. Ограждение,
     поставленное другим (кворум, «вебхук не здесь»), не трогается; снятое другим — снова, тактом
-    (`_gj_own_refence`)."""
+    (`_gj_own_refence`). Отметка «своё нужно» пишется и тогда, когда база уже огорожена другим:
+    иначе после снятия чужого ограждения гость писал бы при неперенесённом хвосте."""
     meta = self.db.jrn_meta()
     mine = bool(self.rsv_get("rsv_qlog").get("own_fence"))
     if on:
-        if meta["holder"] == "self" and meta["role"] == "holder" and self.db.jrn_fence(why=OWN_FENCE_WHY) is not None:
+        if meta["holder"] == "self" and (meta["role"] != "holder" or self.db.jrn_fence(why=OWN_FENCE_WHY) is not None):
             self.rsv_update("rsv_qlog", own_fence={"at": timeutil.now_iso()})
             if not mine:
                 log.warning("гость: свой хвост после возврата права записи не перенесён — решений не пишу до повтора")

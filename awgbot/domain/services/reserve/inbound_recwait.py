@@ -21,7 +21,7 @@ _wire.late(_m, {
 _m.ReserveInboundRecWaitMixin = _wire.mixin('ReserveInboundRecWaitMixin', _m, '',
     methods=(
         '_rec_try_observe', '_rec_unknown', '_rec_wait_notes', '_take_rec_wait',
-        '_tick_rec_unknown', '_rec_confirm',
+        '_tick_rec_unknown', '_rec_confirm', '_rec_rebooted', '_rec_reboot_fail',
     ),
     statics=(
         '_rec_auth',

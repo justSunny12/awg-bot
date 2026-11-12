@@ -116,8 +116,10 @@ def _relay_host_ip(host: str) -> str:
 def _tick_releasing(self, inn: dict) -> list[tuple]:
     if inn.get("released_at"):
         return self._tick_released_wait(inn)
-    if livestep.mono_expired(inn.get("deadline"), time.monotonic()):
-        # гость не ответил — отдать последний снимок с диска
+    if livestep.mono_expired(inn.get("deadline"), time.monotonic(), boot=self._host_boot(),
+                             mark_boot=inn.get("deadline_boot")):
+        # гость не ответил (или срок записан в другой загрузке хоста: после перезагрузки гостя нет) —
+        # отдать последний снимок с диска
         try:
             blob = rsvzone.guest_read(rsvzone.REP_PATH)
         except OSError:
@@ -361,7 +363,8 @@ def reserve_back_req_in(self) -> list[tuple]:
         return [("send_released", {"gen": gen, "blob": blob.hex()})]
     with _LOCK:
         self.reserve_set_in("releasing", kind=str(inn.get("kind") or ""), gen=int(inn.get("gen") or 0),
-                            deadline=time.monotonic() + REPLICA_WAIT_S, taken_at=str(inn.get("taken_at") or ""))
+                            deadline=time.monotonic() + REPLICA_WAIT_S, deadline_boot=self._host_boot(),
+                            taken_at=str(inn.get("taken_at") or ""))
     if str(inn.get("state") or "") == "taking":
         try:
             self._rsvopen_stop()                          # открытие ещё шло — юнит прочь

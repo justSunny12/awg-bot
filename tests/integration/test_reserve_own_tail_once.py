@@ -173,6 +173,9 @@ def test_the_primarys_own_tail_is_moved_once_after_a_break_past_the_commit(duo, 
         for act in duo.a.reserve_tail_settle():
             if act[0] == "notify":
                 notes += act[1]
+                for n in act[1]:                                  # доставлено — подтверждение, как у отправителя
+                    if n.on_sent is not None:
+                        n.on_sent()
     assert _count(duo.a.db, "Вера") == {"Вера": 1}, names(duo.a.db)
     assert orphans(duo.a.db) == []
     assert duo.a.db.jrn_tail_rows(("wait", "hold")) == [] and duo.a.rsv_get("rsv_tail") == {}

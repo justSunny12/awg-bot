@@ -59,7 +59,10 @@ def _tail_names(self) -> tuple[str, str]:
     return self.reserve_peer_name(), ""
 
 
-def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int) -> list[Notification]:
+def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int,
+                lost: int | None = None) -> list[Notification]:
+    """`lost` — сколько заменено, если оно уже посчитано по полному списку (отметка своего
+    переноса хранит список обрезанным); не названо — считается по списку и `total`."""
     name, _own = self._tail_names()
     if not disputed and not total:
         if not moved:
@@ -80,7 +83,8 @@ def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int
                                 rows, new=True, n=total, missing=total - len(rows), tail_note=note)
         if param:
             more = more_line(total - len(lines), bot, param)
-    text = rt.tail_replaced(variant, name, moved, lines, total, more, replaced=replaced(disputed, total))
+    text = rt.tail_replaced(variant, name, moved, lines, total, more,
+                            replaced=replaced(disputed, total) if lost is None else int(lost))
     return [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
                          variant=variant)]
 

@@ -229,13 +229,13 @@ def test_an_unreadable_journal_directory_is_not_no_journal(duo, monkeypatch):
     _c9_world(duo)
     _a_st_to_b(duo)
     import os as _os
-    real = _os.listdir
+    real = _os.open
 
-    def denied(path):
+    def denied(path, *a, **k):                            # каталог открывается без следования ссылке — os.open
         if str(path) == str(rsvzone.VAR_DIR / "jrn"):
             raise PermissionError(13, "нет доступа")
-        return real(path)
-    monkeypatch.setattr(c9deliver.os, "listdir", denied)
+        return real(path, *a, **k)
+    monkeypatch.setattr(c9deliver.os, "open", denied)
     assert duo.b.reserve_c9_deliver_tick() == [], "нечитаемый каталог сошёл за «журнала нет»"
     assert duo.a.rsv_get("rsv_c9").get("e")
 

@@ -171,7 +171,8 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
             return actions + self._take_fail(REBOOT_REASON)
     now = time.monotonic()
     if step in REC_STEPS and self._rec_unknown(inn) and inn.get("rec_until") and \
-            livestep.mono_expired(float(inn.get("rec_until") or 0) + REC_GRACE_S, now):
+            livestep.mono_expired(float(inn.get("rec_until") or 0) + REC_GRACE_S, now, boot=self._host_boot(),
+                                  mark_boot=inn.get("rec_boot")):
         # процесс жив, а итога смены записи нет дольше предела — ожидание факта веду я
         return actions + self._take_fail(f"таймаут инициализации: сервис не подтвердил смену DNS-записи за "
                                          f"{max(1, int(inn.get('rec_limit') or 0) // 60)} мин")

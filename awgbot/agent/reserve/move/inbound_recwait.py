@@ -27,6 +27,12 @@ why}`, клоны стоят, чтение раз в минуту ± 40 % до `
 основе, шлюзам `state{idle}`, админу — «⚠️ Пользователей … принять не удалось:
 DNS-запись не подтвердилась за N мин: …»).
 
+Предел `rec_until` — на монотонных часах, с признаком загрузки хоста (`rec_boot`,
+livestep): записан в другой загрузке — вышел. Хост перезагрузился посреди
+ожидания (тот признак или факт: ни хода процесса, ни его юнита у службы хоста) —
+зоны и клонов больше нет: прежний срыв с причиной перезапуска, до чтения факта
+(подтверждённая запись повела бы такт по зоне, которой нет).
+
 Админу резерва — одно уведомление на вход в ожидание (шаг `record_wait` процесса
 или ожидание бота; подтверждение первым же чтением — без него) и одно на исход
 («подтвердилась» или срыв). Путь с K основы запись не меняет — правило не
@@ -74,7 +80,8 @@ def _rec_try_observe(self, inn: dict, st: dict) -> dict:
     upd: dict = {}
     if not inn.get("rec_try"):
         limit = _limit_of(st.get("limit"))
-        upd.update(rec_try=True, rec_limit=limit, rec_until=time.monotonic() + limit)
+        # предел — на монотонных часах этой загрузки хоста: признак загрузки рядом (livestep)
+        upd.update(rec_try=True, rec_limit=limit, rec_until=time.monotonic() + limit, rec_boot=self._host_boot())
         log.info("резерв: процесс открытия меняет запись DNS %s → %s — исход до факта неизвестен (предел %d с)",
                  st.get("name") or "?", st.get("ip") or "?", limit)
     for k, v in (("rec_name", str(st.get("name") or "")), ("rec_ip", str(st.get("ip") or ""))):
@@ -109,7 +116,10 @@ def _rec_wait_notes(self, inn: dict, step: str = "") -> list[tuple]:
 # ── процесса нет: ожидание факта веду я ─────────────────────────────────
 def _take_rec_wait(self, reason: str) -> list[tuple]:
     """Вместо срыва (под отметкой `_take_fail`): процесс открытия погиб или отказал посреди
-    неизвестного исхода смены записи — зона и клоны стоят, факт читаю сам, первый раз — сразу."""
+    неизвестного исхода смены записи — зона и клоны стоят, факт читаю сам, первый раз — сразу.
+    Хост перезагрузился (`_rec_rebooted`) — ни зоны, ни клонов нет: прежний срыв сразу."""
+    if self._rec_rebooted(self._inn()):
+        return self._rec_reboot_fail(first=True)
     try:
         self._rsvopen_stop()                              # завис (срок) — дальше жду я
     except Exception as e:                                # noqa: BLE001
@@ -124,9 +134,13 @@ def _take_rec_wait(self, reason: str) -> list[tuple]:
 
 def _tick_rec_unknown(self, inn: dict, first: bool = False) -> list[tuple]:
     """Такт ожидания факта (taking, `rec_wait`): чтение раз в KEEP_RETRY_S ± 40 %, последнее — на
-    пределе; `first` — изнутри `_take_fail` (срыв по пределу — сразу `_take_fail_do`)."""
+    пределе; `first` — изнутри `_take_fail` (срыв по пределу — сразу `_take_fail_do`). Перезагрузка
+    хоста проверяется до чтения факта: подтверждённая запись повела бы такт по зоне, которой нет."""
+    if not first and self._rec_rebooted(inn):
+        return self._rec_reboot_fail(first=False)
     now = time.monotonic()
-    expired = livestep.mono_expired(inn.get("rec_until"), now) or not inn.get("rec_until")
+    expired = livestep.mono_expired(inn.get("rec_until"), now, boot=self._host_boot(),
+                                    mark_boot=inn.get("rec_boot")) or not inn.get("rec_until")
     if not (first or expired or livestep.mono_due(inn.get("rec_poll_mono"), now, backoff.jitter(KEEP_RETRY_S))):
         return []
     self.rsv_update("rsv_in", rec_poll_mono=now)
@@ -141,6 +155,26 @@ def _tick_rec_unknown(self, inn: dict, first: bool = False) -> list[tuple]:
     if first:
         return self._take_fail_do(reason)
     return self._take_fail(reason, keep=False)
+
+def _rec_rebooted(self, inn: dict) -> bool:
+    """Хост перезагрузился после намерения сменить запись: предел записан в другой его загрузке
+    (`rec_boot`) — или, признака нет, фактом: ни хода процесса открытия (open.status в /run), ни его
+    юнита у службы хоста (служба хоста не ответила — «не узнать», не перезагрузка; openproc)."""
+    if livestep.mono_boot_lost(inn.get("rec_boot"), self._host_boot()):
+        return True
+    return not rsvzone.open_status().get("step") and self._rsvopen_gone()
+
+def _rec_reboot_fail(self, first: bool) -> list[tuple]:
+    """Срыв приёма после перезагрузки посреди неизвестного исхода смены записи: процесса и зоны
+    нет, ждать факта не для чего — прежний срыв (зона снята, `down` основе) с причиной перезапуска;
+    `first` — изнутри `_take_fail` (под его отметкой)."""
+    from awgbot.agent.reserve.move.inbound import REBOOT_REASON
+    inn = self._inn()
+    log.warning("резерв: хост перезагрузился, пока исход смены записи %s → %s был неизвестен — процесса "
+                "открытия и зоны нет, приём срываю", inn.get("rec_name") or "?", inn.get("rec_ip") or "?")
+    if first:
+        return self._take_fail_do(REBOOT_REASON)
+    return self._take_fail(REBOOT_REASON, keep=False)
 
 def _rec_auth(name: str, ip: str) -> bool:
     if not name or not ip:
