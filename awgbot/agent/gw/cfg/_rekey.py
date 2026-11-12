@@ -31,6 +31,7 @@ import time
 from typing import TYPE_CHECKING, Any, Final
 
 from awgbot.agent.gw._kit import Rec, log
+from awgbot.agent.gw.cfg._apply import ack_pending_drop
 from awgbot.agent.kernel.keys import pubkey_or_empty
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
@@ -39,6 +40,12 @@ if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
 
 AUTO: Final = ("i1", "join")           # link_next без вопроса человеку (возможность rekey2)
+# Состояния прошлой смены, которые новое подключение командой вытесняет: переход
+# дошёл до переключения, а его сервера на тех ключах для нового подключения нет —
+# ответ, снимающий запись, не придёт никогда, а поиск на мёртвом линке не кончается.
+# Висящий вопрос (asked) и согласие (ready) сюда не входят: их вытесняет любой
+# более новый запрос с правкой сообщения приглашения, как прежде.
+JOIN_DISPLACES: Final = ("switched", "back")
 
 RK_LOCK: Final = threading.RLock()
 
@@ -61,7 +68,9 @@ def next_in(c: "Cfg", msg: Rec) -> Rec:
     спрашиваем, отвечаем своим состоянием; тот же id после отказа — отказ.
     `auto` (возможность rekey2): «i1» — переход линка на I1 пользователей
     сервера, «join» — согласие дано кодом сопряжения; человека не
-    спрашиваем — сразу ready (проверки ключей те же)."""
+    спрашиваем — сразу ready (проверки ключей те же). Другая смена посреди
+    переключения или поиска — отказ; кроме ключей подключения командой: они
+    вытесняют её (`JOIN_DISPLACES`) и снимают очередь ответов прошлому серверу."""
     s = c.p.svc
     rid = "".join(ch for ch in str(msg.get("id") or "") if ch.isalnum())[:32]
     out: Rec = {"reply": None, "ask": False, "replaced": None}
@@ -79,7 +88,9 @@ def next_in(c: "Cfg", msg: Rec) -> Rec:
             return {**out, "reply": {"id": rid, "state": "declined", "error": ""}}
         if state in ("asked", "ready", "switched"):
             return {**out, "reply": {"id": rid, "state": "asked" if state == "asked" else "ready", "error": ""}}
-    if st.get("state") in ("switched", "back"):
+    auto = str(msg.get("auto") or "")
+    displace = auto == "join" and st.get("state") in JOIN_DISPLACES
+    if st.get("state") in ("switched", "back") and not displace:
         return {**out, "reply": {"id": rid, "state": "declined", "error": "идёт другая смена ключей"}}
     try:
         conf = c.p.host.check_link_rekey(str(msg.get("conf") or ""), s.link_text())
@@ -88,12 +99,18 @@ def next_in(c: "Cfg", msg: Rec) -> Rec:
         return {**out, "reply": {"id": rid, "state": "declined", "error": str(e)[:300]}}
     if st.get("state") in ("asked", "ready") and st.get("msg"):
         out["replaced"] = st["msg"]                    # прежнее приглашение — «заменён более новым»
+    if displace:
+        s.rk_drop_files()                              # конфиги прошлой смены — не о новом подключении
     fp = gwcfg.key_fp(pubkey_or_empty(conf.get("Interface", "PrivateKey")), conf.get("Peer", "PublicKey"))
     s.write_private(s.rk_path("rekey.next"), wgconf.render(conf, "link", stamp=conf.stamp or gwcfg.LINK_CONTRACT))
-    auto = str(msg.get("auto") or "")
     if auto in AUTO:
         s.rk_save({"id": rid, "state": "ready", "fp": fp, "at": time.time(), "ready_at": time.time(), "auto": auto})
         log.info("gateway: новые ключи линка без вопроса (%s)", auto)
+        if auto == "join":
+            # первые ключи нового подключения: ответы на документы, не ушедшие
+            # прошлому серверу, новому не о чем — иначе первая обычная сессия
+            # отдала бы их ему первыми словами
+            ack_pending_drop(c)
         return {**out, "reply": {"id": rid, "state": "ready", "error": ""}}
     s.rk_save({"id": rid, "state": "asked", "fp": fp, "at": time.time()})
     return {**out, "reply": {"id": rid, "state": "asked", "error": ""}, "ask": True}

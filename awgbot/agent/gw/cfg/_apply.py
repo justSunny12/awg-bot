@@ -323,6 +323,14 @@ def ack_pending_clear(c: "Cfg") -> None:
     c.p.db().set_state(GWCFG_ACK_PENDING_KEY, json.dumps(queue, ensure_ascii=False) if queue else "")
 
 
+def ack_pending_drop(c: "Cfg") -> None:
+    """Вся очередь — прочь: новое подключение командой, ответы были прошлому
+    серверу. Сервер ответ на чужой документ не отсеивает — отказ аплинка из
+    него стал бы уведомлением новому."""
+    if ack_queue(c):
+        c.p.db().set_state(GWCFG_ACK_PENDING_KEY, "")
+
+
 def answer_ack(answer: Rec) -> Rec | None:
     """Ответ серверу после решения человека: раздел — в applied или
     declined с отпечатком, поколение и отпечаток — документа, который спросил."""

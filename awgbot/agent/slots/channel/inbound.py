@@ -90,6 +90,11 @@ class InboundMixin:
         if not sess.hello:
             return                                        # не бывает: отсеяно при разборе
         if kind in ("snap", "delta"):
+            if await asyncio.to_thread(self.services.db.gateway, gw.id) is None:
+                # слот сняли при живой сессии: его снимок и сессию уже забыли, а
+                # линк уходит позже — снимок прежнего устройства без сессии
+                # достался бы новому подключению в тот же номер
+                return
             patch = gwsnapshot.sanitize(msg)
             rev = int(msg.get("rev") or 0)
             ok = await asyncio.to_thread(self.services.gwlink_snapshot_in, gw.id, patch,

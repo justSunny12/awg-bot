@@ -21,7 +21,8 @@ tools/join.py — `awg-bot join <токен>` на шлюзе: подключе�
 говорит, код 1).
 
 Повтор той же команды (тот же id в файле сопряжения, ход уже идёт) линк и
-агента не трогает — только печатает ход. Токен с вышедшим сроком — отказ до
+агента не трогает — только печатает ход. Новая команда, чей линк встал,
+снимает смену ключей прошлого подключения, дошедшую до переключения. Токен с вышедшим сроком — отказ до
 первого действия. Агента перезапускает служба хоста (приказом в очередь
 systemd, без ожидания итога), встал ли он — по состоянию его юнита. Агент не
 перезапустился — отказ сразу: без него кода не будет. Вызывают установщик (reconfigure --join, после update —
@@ -176,6 +177,26 @@ def _restart_agent() -> str:
         time.sleep(POLL_S)
 
 
+def _drop_abandoned_rekey() -> None:
+    """Смена ключей прошлого подключения, дошедшая до переключения (жду сервера,
+    ищу рабочий конфиг), — прочь вместе с её конфигами: её сервера на тех ключах
+    для нового подключения нет, а поиск на мёртвом линке перекладывал бы свои
+    конфиги поверх линка по токену. Только после того, как линк по токену встал:
+    команда, чей линк не поднялся, ничего не меняет. Висящий вопрос человеку
+    не трогается — его заменят ключи подключения с правкой приглашения."""
+    from awgbot.agent.gw.cfg._rekey import JOIN_DISPLACES
+    from awgbot.domain.gateway.cfg.rekey import CfgRekeyMixin
+    from awgbot.util import jsonfile
+    path = CfgRekeyMixin._rk_path
+    if jsonfile.read_dict(path("link.txn")).get("state") not in JOIN_DISPLACES:
+        return
+    for name in ("link.txn", "rekey.next", "rekey.prev"):
+        try:
+            os.remove(path(name))
+        except OSError:
+            pass
+
+
 def cmd_join(text: str) -> int:
     from awgbot.common import config
     from awgbot.domain.gateway.join import JOIN_FILE, STATUS_FILE
@@ -224,6 +245,7 @@ def cmd_join(text: str) -> int:
                 pass
         _err("линк по команде подключения не поднялся: " + (out.splitlines()[-1] if out else "скрипт отказал"))
         return 1
+    _drop_abandoned_rekey()
     why = _restart_agent()
     if why:
         # агент не встал в режим сопряжения — ждать кода бессмысленно
