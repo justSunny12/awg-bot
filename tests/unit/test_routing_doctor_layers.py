@@ -124,9 +124,9 @@ def test_liveness_tick_toggles_marking_under_the_lock():
     значит метить не тем набором и не для тех профилей.
     """
     import inspect
-    from awgbot.domain import services
+    from awgbot.agent.routing import _tick
 
-    src = inspect.getsource(services.Services.routing_liveness_tick)
+    src = inspect.getsource(_tick.routing_liveness_tick)
     call = src.index("routing.set_marking_enabled")
     lock = src.rindex("with routing.mutation_lock", 0, call)
     assert lock < call, "рубильник дёргается вне замка"
@@ -138,9 +138,9 @@ def test_probe_stays_outside_the_lock():
     Держать на это время реконсиляцию значило бы менять один отказ на другой.
     """
     import inspect
-    from awgbot.domain import services
+    from awgbot.agent.routing import _tick
 
-    src = inspect.getsource(services.Services.routing_liveness_tick)
+    src = inspect.getsource(_tick.routing_liveness_tick)
     probe = src.index("self.routing_probe()")
     lock = src.index("with routing.mutation_lock")
     assert probe < lock, "зонд не должен держать замок"
@@ -158,9 +158,9 @@ def test_list_download_happens_outside_the_mutation_lock():
     там, где реакция нужна.
     """
     import inspect
-    from awgbot.domain import services
+    from awgbot.agent.routing import _sources
 
-    src = inspect.getsource(services.Services.routing_update_lists)
+    src = inspect.getsource(_sources.routing_update_lists)
     lock = src.rindex("with routing.mutation_lock")
     assert src.index("routing.fetch") < lock, "скачивание не должно держать замок"
     # запись результата — наоборот, под замком

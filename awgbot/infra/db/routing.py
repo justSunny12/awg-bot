@@ -1,15 +1,41 @@
 """routing.py — условная маршрутизация: личные списки доменов, наборы адресов
 для ipset, устройства и счётчики субъекта.
+
+Личные списки — таблица модуля маршрутизации агента: строки пишет и читает его
+хранилище (`agent/routing/store.py`), здесь — прежние имена над ним. Выборки по
+устройствам и профилям — таблицы чужих модулей, они остаются здесь.
+
+Администратор в выборках — либо его профиль (`admin_profile`, так спрашивает
+модуль маршрутизации: кто администратор — отвечает идентичность), либо, как
+прежде, номер его аккаунта Telegram (`admin_tg_id`).
 """
 
 from __future__ import annotations
+
+from typing import Optional
 
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
 from .schema import _CLIENTS_V, _DEVICE_SELECT, _device_from_row
 
 
+def _admin_is(alias: str, admin_tg_id: int, admin_profile: Optional[int]) -> tuple[str, int]:
+    """Условие «профиль `alias` — администратора» и его значение."""
+    if admin_profile is not None:
+        return f"{alias}.id = ?", int(admin_profile)
+    return f"{alias}.tg_id = ?", admin_tg_id
+
+
 class RoutingMixin:
+
+    @property
+    def _routing(self):
+        """Хранилище модуля маршрутизации агента: строки личных списков пишет оно."""
+        store = self.__dict__.get("_routing_store")
+        if store is None:
+            from awgbot.agent.routing.store import Store
+            store = self.__dict__["_routing_store"] = Store(self._kernel)
+        return store
 
     # ── Условная маршрутизация ───────────────────────────────────────────────
     # Личные списки доменов и выборка адресов для реконсиляции наборов ipset.
@@ -24,54 +50,31 @@ class RoutingMixin:
     def move_routing_domains(self, src_client_id: int, dst_client_id: int) -> None:
         """Личный список адресов — с профиля на профиль (гость стал владельцем).
         Дубли у получателя не задваиваются (PK (client_id, domain))."""
-        with self._tx() as cur:
-            cur.execute("INSERT OR IGNORE INTO client_routing_domains (client_id, domain, added_at) "
-                        "SELECT ?, domain, added_at FROM client_routing_domains WHERE client_id = ?",
-                        (dst_client_id, src_client_id))
-            cur.execute("DELETE FROM client_routing_domains WHERE client_id = ?", (src_client_id,))
+        self._routing.move(src_client_id, dst_client_id)
 
     def list_routing_domains(self, client_id: int) -> list[str]:
         """Личный список пользователя, в порядке добавления."""
-        return [r["domain"] for r in self._connection().execute(
-            "SELECT domain FROM client_routing_domains WHERE client_id = ? "
-            "ORDER BY added_at, domain", (client_id,)).fetchall()]
+        return self._routing.domains(client_id)
 
     def add_routing_domain(self, client_id: int, domain: str) -> bool:
-        """True — добавлен, False — уже был. Дедуп даёт PK, отдельной проверки
-        (с гонкой между SELECT и INSERT) не требуется."""
-        with self._tx() as cur:
-            cur.execute(
-                "INSERT OR IGNORE INTO client_routing_domains "
-                "(client_id, domain, added_at) VALUES (?, ?, ?)",
-                (client_id, domain, _now_iso()))
-            return cur.rowcount > 0
+        """True — добавлен, False — уже был."""
+        return self._routing.add(client_id, domain, _now_iso())
 
     def remove_routing_domain(self, client_id: int, domain: str) -> bool:
         """True — удалён, False — такого и не было."""
-        with self._tx() as cur:
-            cur.execute(
-                "DELETE FROM client_routing_domains "
-                "WHERE client_id = ? AND domain = ?", (client_id, domain))
-            return cur.rowcount > 0
+        return self._routing.remove(client_id, domain)
 
     def clear_routing_domains(self, client_id: int) -> int:
         """Очистить список целиком. Возвращает число удалённых записей."""
-        with self._tx() as cur:
-            cur.execute("DELETE FROM client_routing_domains WHERE client_id = ?",
-                        (client_id,))
-            return cur.rowcount
+        return self._routing.clear(client_id)
 
     def routing_domains_by_client(self) -> dict[int, list[str]]:
         """{client_id: [домены]} по ВСЕМ пользователям — для генерации dnsmasq-конфига.
         Пользователи без личных доменов в результат не попадают."""
-        out: dict[int, list[str]] = {}
-        for r in self._connection().execute(
-                "SELECT client_id, domain FROM client_routing_domains "
-                "ORDER BY client_id, added_at, domain").fetchall():
-            out.setdefault(int(r["client_id"]), []).append(r["domain"])
-        return out
+        return self._routing.by_profile()
 
-    def routing_allowed_client_ids(self, admin_tg_id: int = 0) -> list[int]:
+    def routing_allowed_client_ids(self, admin_tg_id: int = 0, *,
+                                   admin_profile: Optional[int] = None) -> list[int]:
         """Профили, которым РФ-доступ РАЗРЕШЁН, независимо от их тумблера.
 
         Отдельно от routing_active_addresses намеренно. Тот отвечает «чей трафик
@@ -80,20 +83,23 @@ class RoutingMixin:
         На первом держится состав ipset-правил, на втором — конфиг dnsmasq,
         который нельзя дёргать часто: его применение стоит рестарта резолвера.
         """
+        own, arg = _admin_is("c", admin_tg_id, admin_profile)
+        donor, _ = _admin_is("oc", admin_tg_id, admin_profile)
         rows = self._connection().execute(
             f"SELECT c.id AS id FROM {_CLIENTS_V} c "
-            " WHERE c.is_service = 0 AND (c.routing_allowed = 1 OR c.tg_id = ?) "
+            f" WHERE c.is_service = 0 AND (c.routing_allowed = 1 OR {own}) "
             "UNION "
             # держатели чужих устройств от разрешённого владельца — свой набор
             # у каждого субъекта
             "SELECT DISTINCT d.holder_client_id FROM devices d "
             f"  JOIN {_CLIENTS_V} oc ON oc.id = d.client_id "
             " WHERE d.holder_client_id IS NOT NULL "
-            "   AND (oc.routing_allowed = 1 OR oc.tg_id = ?)",
-            (admin_tg_id, admin_tg_id)).fetchall()
+            f"   AND (oc.routing_allowed = 1 OR {donor})",
+            (arg, arg)).fetchall()
         return sorted(int(r["id"]) for r in rows)
 
-    def routing_active_addresses(self, admin_tg_id: int = 0) -> dict[int, list[str]]:
+    def routing_active_addresses(self, admin_tg_id: int = 0, *,
+                                 admin_profile: Optional[int] = None) -> dict[int, list[str]]:
         """{client_id: [адреса]} устройств с ВКЛЮЧЁННЫМ режимом.
         Источник истины для src-наборов ipset.
 
@@ -108,16 +114,17 @@ class RoutingMixin:
         """
         # Субъект — ДЕРЖАТЕЛЬ: переданное устройство идёт
         # в набор того, кто им управляет; разрешение — владельца устройства.
+        own, arg = _admin_is("c", admin_tg_id, admin_profile)
         out: dict[int, list[str]] = {}
         for r in self._connection().execute(
                 """SELECT COALESCE(d.holder_client_id, d.client_id) AS subject, d.address
                      FROM devices d
                      JOIN """ + _CLIENTS_V + """ c ON c.id = d.client_id
                     WHERE d.routing_on = 1
-                      AND (c.routing_allowed = 1 OR c.tg_id = ?)
+                      AND (c.routing_allowed = 1 OR """ + own + """)
                       AND """ + self._NOT_GATEWAY + """
                     ORDER BY subject, d.address""",
-                (admin_tg_id,)).fetchall():
+                (arg,)).fetchall():
             out.setdefault(int(r["subject"]), []).append(r["address"])
         return out
 
@@ -133,7 +140,8 @@ class RoutingMixin:
     _NOT_GATEWAY = ("NOT EXISTS (SELECT 1 FROM gateways g WHERE g.device_id = d.id "
                     "OR (d.twin_of IS NOT NULL AND g.device_id = d.twin_of))")
 
-    def routing_device_counts(self, client_id: int, admin_tg_id: int = 0) -> tuple[int, int]:
+    def routing_device_counts(self, client_id: int, admin_tg_id: int = 0, *,
+                              admin_profile: Optional[int] = None) -> tuple[int, int]:
         """(включено, всего) по устройствам СУБЪЕКТА с разрешённым РФ-доступом.
 
         Состояние профиля ВЫВОДИТСЯ отсюда, отдельной колонки под него нет:
@@ -146,30 +154,34 @@ class RoutingMixin:
         устройствах. Флаг у пары синхронный (сеттер парный), поэтому счёт по
         видимой половине точен.
         """
+        where, arg = self._subject_visible_where(admin_tg_id, admin_profile)
         row = self._connection().execute(
-            f"SELECT COALESCE(SUM(d.routing_on), 0) AS on_, COUNT(*) AS n FROM devices d "
-            f"{self._subject_visible_where(admin_tg_id)}",
-            (client_id, client_id, admin_tg_id)).fetchone()
+            f"SELECT COALESCE(SUM(d.routing_on), 0) AS on_, COUNT(*) AS n FROM devices d {where}",
+            (client_id, client_id, arg)).fetchone()
         return int(row["on_"]), int(row["n"])
 
-    def _subject_visible_where(self, admin_tg_id: int) -> str:
+    def _subject_visible_where(self, admin_tg_id: int, admin_profile: Optional[int] = None) -> tuple[str, int]:
         """Видимые устройства субъекта, у которых РФ-доступ РАЗРЕШЁН владельцем
-        (свои — по своему разрешению, удерживаемые — по разрешению дарителя)."""
+        (свои — по своему разрешению, удерживаемые — по разрешению дарителя);
+        второе — значение условия «владелец — администратор»."""
+        donor, arg = _admin_is("oc", admin_tg_id, admin_profile)
         elig = (f"EXISTS (SELECT 1 FROM {_CLIENTS_V} oc WHERE oc.id = d.client_id "
-                "AND (oc.routing_allowed = 1 OR oc.tg_id = ?))")
+                f"AND (oc.routing_allowed = 1 OR {donor}))")
         if self.migration_visibility_running():
             vis = "d.id NOT IN (SELECT twin_of FROM devices WHERE twin_of IS NOT NULL)"
         else:
             vis = self._TWIN_DANGLING_OK
-        return f"WHERE {self._SUBJECT_WHERE} AND {elig} AND {vis} AND {self._NOT_GATEWAY}"
+        return f"WHERE {self._SUBJECT_WHERE} AND {elig} AND {vis} AND {self._NOT_GATEWAY}", arg
 
-    def list_routing_devices(self, client_id: int, admin_tg_id: int = 0) -> list:
+    def list_routing_devices(self, client_id: int, admin_tg_id: int = 0, *,
+                             admin_profile: Optional[int] = None) -> list:
         """Устройства субъекта для экрана переключателей: свои непереданные,
         затем удерживаемые; только те, чей владелец разрешил РФ-доступ."""
+        where, arg = self._subject_visible_where(admin_tg_id, admin_profile)
         return [_device_from_row(r) for r in self._connection().execute(
-            _DEVICE_SELECT + f" {self._subject_visible_where(admin_tg_id)} "
+            _DEVICE_SELECT + f" {where} "
             "ORDER BY (d.holder_client_id IS NOT NULL), is_gateway_eff DESC, d.created_at",
-            (client_id, client_id, admin_tg_id)).fetchall()]
+            (client_id, client_id, arg)).fetchall()]
 
     def list_lent_out_devices(self, client_id: int) -> list:
         """Свои устройства профиля, переданные другим (управляет держатель)."""

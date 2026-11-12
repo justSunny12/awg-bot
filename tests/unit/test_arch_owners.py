@@ -154,9 +154,9 @@ UNSEEN = {
     "awgbot/domain/services/reserve/rfpeer/slot.py::_rf_slot_gone": ("routing_gw_N_announced",),
     "awgbot/domain/services/reserve/state.py::rsv_get": (),              # reserve.state.KEYS — сверены отдельно
     "awgbot/domain/services/reserve/state.py::rsv_put": (),
-    "awgbot/domain/services/routing/liveness.py::_rt_announce": ("routing_gw_N_announced", "routing_link_announced"),
-    "awgbot/domain/services/routing/liveness.py::_rt_decide": ("routing_gw_N_up_streak", "routing_gw_N_announced",
-                                                               "routing_link_up_streak", "routing_link_announced"),
+    "awgbot/agent/routing/_announce.py::_rt_announce": ("routing_gw_N_announced", "routing_link_announced"),
+    "awgbot/agent/routing/_tick.py::_rt_decide": ("routing_gw_N_up_streak", "routing_gw_N_announced",
+                                                  "routing_link_up_streak", "routing_link_announced"),
     "tools/rsvbusy.py::st": ("rsv_out", "rsv_in"),
 }
 

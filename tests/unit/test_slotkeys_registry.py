@@ -29,6 +29,7 @@ SERVICES = REPO / "awgbot" / "domain" / "services"
 SCANNED = ("gwchannel", "gateway_link", "routing", "gwjoin")
 FLEET = REPO / "awgbot" / "domain" / "fleet"        # набор обновлений: gwupd_<слот>
 SLOTS = REPO / "awgbot" / "agent" / "slots"         # модули слотов агента: тела зовут ключ по имени константы
+ROUTING = REPO / "awgbot" / "agent" / "routing"     # маршрутизация агента: routing_gw_<слот>_*
 
 # в реестре, но в коде пакетов не встречаются: ключи доставки, снятой в 3.3.1, и
 # место файла первого применения в чате (не пишется с 3.4.0) — лежат у слотов,
@@ -49,7 +50,7 @@ def _str_consts() -> dict[str, set[str]]:
     """Строковые константы сервисного слоя: NAME = "…" на уровне модуля и
     класса — по ним разрешается self._X_KEY."""
     out: dict[str, set[str]] = {}
-    for path in _py_files(SERVICES) + _py_files(FLEET) + _py_files(SLOTS):
+    for path in _py_files(SERVICES) + _py_files(FLEET) + _py_files(SLOTS) + _py_files(ROUTING):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         bodies = [tree.body] + [n.body for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
         for body in bodies:
@@ -122,7 +123,7 @@ def scan_slot_keys() -> set[str]:
     _gwcfg_error_set, _gw_cached…), и f-строки с номером слота."""
     consts = _str_consts()
     found: set[str] = set()
-    for root in [SERVICES / pkg for pkg in SCANNED] + [FLEET, SLOTS]:
+    for root in [SERVICES / pkg for pkg in SCANNED] + [FLEET, SLOTS, ROUTING]:
         for path in _py_files(root):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
