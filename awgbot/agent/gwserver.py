@@ -17,6 +17,11 @@ from awgbot.agent.gw.join import ops as join_ops
 from awgbot.agent.gw.keep import ops as keep_ops
 from awgbot.agent.gw.report import ops as report_ops
 from awgbot.agent.gw.upd import ops as upd_ops
+from awgbot.agent.gw.host import ops as host_ops
+from awgbot.agent.gw.lan import ops as lan_ops
+from awgbot.agent.gw.mon import ops as mon_ops
+from awgbot.agent.gw.own import ops as own_ops
+from awgbot.agent.gw.svc import ops as svc_ops
 from awgbot.agent.identity.ops import Identity
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
@@ -42,12 +47,18 @@ class GwAgent:
     def __init__(self, kernel: Kernel, *, clock: Clock, actor: Callable[[], str | None] = call_actor,
                  cfg: cfg_ops.Ports | None = None, join: join_ops.Ports | None = None,
                  keep: keep_ops.Ports | None = None, upd: upd_ops.Ports | None = None,
-                 report: report_ops.Ports | None = None) -> None:
+                 report: report_ops.Ports | None = None,
+                 host: host_ops.Ports | None = None, mon: mon_ops.Ports | None = None,
+                 lan: lan_ops.Ports | None = None, own: own_ops.Ports | None = None,
+                 svc: svc_ops.Ports | None = None) -> None:
         """`actor` — актор текущего вызова у всех модулей. `cfg` — документа
         конфигурации с сервера (аплинк и смена ключей линка — его части), `join` —
         сопряжения, `keep` — копии настроек на сервере, `upd` — команды
         обновления, `report` — доклада серверу: порты над прежним агентом (соседи,
-        хост, база прежнего слоя). Порт не назван — модуля в сборке нет."""
+        хост, база прежнего слоя). `host`, `mon`, `lan`, `own`, `svc` — порты
+        модулей хоста шлюза (линк и обвязка, монитор, VPN-транзит, свои списки,
+        сервисы соседних сетей): фасады хоста, база и шаги прежнего слоя. Порт не
+        назван — модуля в сборке нет."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
@@ -58,3 +69,8 @@ class GwAgent:
         self.keep: Final = None if keep is None else keep_ops.Keep(clock=clock, ports=keep)
         self.upd: Final = None if upd is None else upd_ops.Upd(clock=clock, ports=upd)
         self.report: Final = None if report is None else report_ops.Report(clock=clock, ports=report)
+        self.host: Final = None if host is None else host_ops.Host(clock=clock, ports=host)
+        self.mon: Final = None if mon is None else mon_ops.Mon(clock=clock, ports=mon)
+        self.lan: Final = None if lan is None else lan_ops.Lan(clock=clock, ports=lan)
+        self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
+        self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)

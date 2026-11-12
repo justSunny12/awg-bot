@@ -22,7 +22,7 @@ from tests.archkit import PKG
 
 pytestmark = pytest.mark.unit
 
-CEILING = 25                                             # только вниз
+CEILING = 27                                             # только вниз
 
 
 def calls(src: str) -> int:

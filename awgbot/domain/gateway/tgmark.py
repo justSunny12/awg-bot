@@ -1,9 +1,12 @@
-"""tgmark.py — путь к Telegram и GitHub: маркировка диапазонов, подсети соседей."""
+"""tgmark.py — путь к Telegram и GitHub: маркировка диапазонов, подсети соседей.
+
+Тела — у модуля хоста шлюза агента (`agent/gw/host/_marks.py`); здесь прежние
+имена методов и наборы диапазонов (модуль берёт их у объекта сервисов).
+"""
 
 from __future__ import annotations
 
-from awgbot.domain.gateway.base import GwCheck
-from awgbot.domain import gwchecks as gc
+from awgbot.domain.gateway.agentports_host import module
 
 
 class TgMarkMixin:
@@ -23,64 +26,28 @@ class TgMarkMixin:
     # шлюза он без туннеля недоступен. Список — как в routing-gw-setup.sh.
     GH_RANGES = ("140.82.112.0/20", "143.55.64.0/20", "185.199.108.0/22", "192.30.252.0/22")
 
+    # память процесса, которую ведёт модуль хоста: разбор таблицы последнего тика
+    # и отметка последнего реассерта (monotonic: 0.0 на свежезагруженном шлюзе
+    # откладывал бы первый реассерт)
     _guard_info: dict | None = None
-    _REASSERT_MIN_INTERVAL = 10 * 60
-    _last_reassert: float = float("-inf")   # monotonic: 0.0 на свежезагруженном шлюзе откладывал бы первый реассерт
+    _last_reassert: float = float("-inf")
 
     def tg_mark_missing(self, info: dict | None = None) -> list[str]:
-        """Диапазоны Telegram, которых нет в set tg_nets4 таблицы. Таблица —
-        одно целое: пропали диапазоны — значит пропала (или устарела) вся она."""
-        if info is None:
-            from awgbot.infra import gwguard
-            try:
-                info = gwguard.table_info()
-            except gwguard.GwGuardError:
-                info = None
-        if info is None:
-            return list(self.TG_RANGES)
-        present = info["sets"].get("tg_nets4", set())
-        return [n for n in self.TG_RANGES if n not in present]
+        """Диапазоны Telegram, которых нет в set tg_nets4 таблицы."""
+        return module(self, "host").tg_mark_missing(info)
 
-    def gh_route_check(self, info: dict | None) -> GwCheck:
-        """Отдельно от Telegram: набор gh_nets4 ставит скрипт обвязки — его
-        копию кладёт обновление агента, а «🚑 Восстановить» прогоняет её."""
-        present = (info or {}).get("sets", {}).get("gh_nets4", set())
-        missing = [n for n in self.GH_RANGES if n not in present]
-        return GwCheck(gc.CHECK_GH_ROUTE, not missing,
-                       "" if not missing else
-                       "обвязка без маршрута GitHub в аплинк — агент не сможет обновляться; «🚑 Восстановить»")
+    def gh_route_check(self, info: dict | None):
+        """Набор gh_nets4 — отдельной проверкой от Telegram."""
+        return module(self, "host").gh_route_check(info)
 
-    @staticmethod
-    def peer_nets_missing(info: dict | None) -> list[str] | None:
-        """Чего из PEER_LAN_NETS нет в наборе peer_nets4. None — переменная
-        пуста, функции на этом шлюзе нет. Отдельно от проверки, потому что тот
-        же ответ нужен снимку для канала — но строкой для человека, собранной
-        здесь, там делать нечего."""
-        from awgbot.infra import gwguard
-        want = gwguard.unit_env("PEER_LAN_NETS").split()
-        if not want:
-            return None
-        present = (info or {}).get("sets", {}).get("peer_nets4", set())
-        return [n for n in want if n not in present]
+    def peer_nets_missing(self, info: dict | None) -> list[str] | None:
+        """Чего из PEER_LAN_NETS нет в наборе peer_nets4; None — функции на этом шлюзе нет."""
+        return module(self, "host").peer_nets_missing(info)
 
-    def peer_nets_check(self, info: dict | None) -> GwCheck | None:
-        """Подсети за другими шлюзами: набор
-        peer_nets4 против PEER_LAN_NETS из юнита. Переменная пустая — проверки
-        нет: функции на этом шлюзе нет."""
-        missing = self.peer_nets_missing(info)
-        if missing is None:
-            return None
-        return GwCheck(gc.CHECK_PEER_NETS, not missing,
-                       "" if not missing else
-                       f"в таблице нет {', '.join(missing)}; «🚑 Восстановить»")
+    def peer_nets_check(self, info: dict | None):
+        """Подсети за другими шлюзами: набор peer_nets4 против PEER_LAN_NETS из юнита."""
+        return module(self, "host").peer_nets_check(info)
 
     def tg_mark_ensure(self, missing: list[str] | None = None) -> int:
-        """Таблицу правит только скрипт: недостающее восстанавливаем рестартом
-        юнита (скрипт идемпотентен, линк без нужды не трогает). Не чаще раза в
-        10 минут — иначе устаревший бандл дёргал бы юнит каждый тик."""
-        if missing is None:
-            missing = self.tg_mark_missing()
-        if not missing:
-            return 0
-        ok = self._reassert_throttled(f"не хватало {len(missing)} диапазонов Telegram")
-        return len(missing) if ok else 0
+        """Недостающее в таблице — рестартом юнита, не чаще раза в 10 минут."""
+        return module(self, "host").tg_mark_ensure(missing)

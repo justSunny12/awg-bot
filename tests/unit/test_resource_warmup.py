@@ -93,8 +93,9 @@ def test_the_gateway_warmup_tick_counts_no_host_resource():
 
 
 def test_the_gateway_status_takes_the_warmup_of_its_own_reading():
-    src = inspect.getsource(MonitorMixin.status)          # снимок такта (snapshot) зовёт status
-    assert 'st.cpu, self.__dict__["_cpu_warmup"] = hostmetrics.read_cpu()' in src
+    from awgbot.agent.gw.mon import _status                 # тело status — у модуля монитора шлюза
+    src = inspect.getsource(_status.status)                 # снимок такта (snapshot) зовёт status
+    assert 'st.cpu, warmup = facts.read_cpu()\n    mem.put("_cpu_warmup", warmup)' in src
 
 
 # ── сервер AWG ──────────────────────────────────────────────────────────────

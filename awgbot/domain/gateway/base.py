@@ -1,5 +1,9 @@
 """base.py — общее для миксинов агента: замок применения, дата-классы
-проверки и сводки.
+проверки и сводки, чтение файла хоста.
+
+Замок применения — у модуля хоста шлюза (`agent/gw/host/_reassert.py`): здесь
+тот же объект под прежним именем. `pathlib_read` — функция порта файлов
+модулей хоста: тесты подменяют её здесь, и подмена доходит до модулей.
 """
 
 from __future__ import annotations
@@ -8,22 +12,12 @@ import json
 import logging
 from dataclasses import asdict, dataclass, field, fields
 
+from awgbot.agent.gw.host._reassert import _APPLY_LOCK  # noqa: F401 — прежнее имя замка применения
 from awgbot.util import timeutil
 
 log = logging.getLogger("awgbot.gateway")
 
 # Notification переиспользуем из основного бота: notifier один на обе роли.
-
-
-import threading  # noqa: E402
-
-# Документ конфигурации из канала (транзакции env+link и аплинка) применяется
-# тем же скриптом через тот же юнит — вперемешку прогоны переписывали бы юнит
-# друг другу посреди прогона.
-# Прочие рестарты юнита (тик, «Восстановить», SSH) идут через reassert_guarded:
-# под этим замком без ожидания, отказ словами. Между процессами (ручной запуск,
-# юнит, systemd-run) прогоны разводит flock самого скрипта обвязки.
-_APPLY_LOCK = threading.Lock()
 
 
 @dataclass
@@ -92,9 +86,6 @@ class GwStatus:
         if not self.ts:
             return None
         return max(0.0, timeutil.elapsed(timeutil.parse_iso(self.ts)))
-
-
-
 
 
 def pathlib_read(path: str) -> str:

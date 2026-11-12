@@ -146,9 +146,9 @@ UNSEEN = {
                                              "update_installed_digest", "db_line"),
     "awgbot/domain/gateway/cfg/decide.py::_cfg_json": ("gwcfg_keep", "gwcfg_wait", "gwcfg_pending"),
     "awgbot/domain/gateway/cfg/decide.py::_cfg_json_set": ("gwcfg_keep", "gwcfg_wait", "gwcfg_pending"),
-    "awgbot/domain/gateway/ownlists.py::_defer_for_reassert": ("gw_own_defer", "gw_peer_svc_pending"),
-    "awgbot/domain/gateway/ownlists.py::_nudge_due": ("gw_own_nudge", "gw_peer_svc_nudge"),
-    "awgbot/domain/gateway/ownlists.py::_nudge_note": ("gw_own_nudge", "gw_peer_svc_nudge"),
+    "awgbot/agent/gw/own/_nudge.py::defer_for_reassert": ("gw_own_defer", "gw_peer_svc_pending"),
+    "awgbot/agent/gw/own/_nudge.py::nudge_due": ("gw_own_nudge", "gw_peer_svc_nudge"),
+    "awgbot/agent/gw/own/_nudge.py::nudge_note": ("gw_own_nudge", "gw_peer_svc_nudge"),
     "awgbot/domain/services/gateway_link/slotkeys.py::forget": (),       # ключи реестра слотов — сверены отдельно
     "awgbot/domain/services/reserve/rfpeer/slot.py::_rf_slot_gone": ("routing_gw_N_announced",),
     "awgbot/domain/services/reserve/state.py::rsv_get": (),              # reserve.state.KEYS — сверены отдельно
