@@ -477,3 +477,24 @@ def test_a_new_slot_does_not_inherit_the_no_bot_decision_of_its_number(services,
     _res, gwside = _join(services)
     _code(services, gwside)
     assert not services.gateway_bot_is_off(1)
+
+
+# ── конец сессии прежнего устройства ─────────────────────────────────────────
+
+def test_a_session_closing_after_the_slot_was_forgotten_leaves_no_last_seen(services, slot):
+    """Слот сняли (или заменили устройство) при живом шлюзе, его сокет закрылся позже: конец той
+    сессии не делает слот «выходившим на связь без возможностей» — иначе следующее подключение в
+    этот номер сочли бы агентом прежних выпусков и смена ключей после кода не началась бы."""
+    _caps(services, NEW)
+    services.gwlink_forget(1)
+    services.gwlink_session_closed(1)
+    assert not services.db.get_state("gwlink_seen_1")
+    assert not services.gwlink_agent_outdated(1)
+
+
+def test_an_ordinary_end_of_a_session_still_says_when_the_gateway_was_last_seen(services, slot):
+    _caps(services, PRIOR)
+    services.db.set_state("gwlink_seen_1", "")
+    services.gwlink_session_closed(1)
+    assert services.db.get_state("gwlink_seen_1") and services.gwlink_session(1) == {}
+    assert not services.gwlink_agent_outdated(1), "возможности последнего hello помнятся и после разрыва"
