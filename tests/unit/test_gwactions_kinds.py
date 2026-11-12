@@ -1,5 +1,6 @@
-"""Виды действий агента шлюза о резерве и кворуме: домен (awgbot/domain/gateway/reserve)
-отдаёт строковые кортежи (`("guest", вид, тело)`, `("push",)`, `("tg", "on")`, …),
+"""Виды действий агента шлюза о резерве и кворуме: тела (awgbot/agent/gw/reserve и
+awgbot/agent/channels/telegram/gwvia)
+отдают строковые кортежи (`("guest", вид, тело)`, `("push",)`, `("tg", "on")`, …),
 исполнитель — runtime/guestlink.run_actions (`_one`), пробы кворума до него снимает
 runtime/quorum. Сторож сверяет первые элементы кортежей в списках, генераторах списков
 и `.append(...)` с ветками исполнителя; неизвестный вид исполнитель пропускает с
@@ -21,17 +22,17 @@ from awgbot.runtime import guestlink
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
-GW_RESERVE = ROOT / "awgbot" / "domain" / "gateway" / "reserve"
+GW_RESERVE = (ROOT / "awgbot" / "agent" / "gw" / "reserve", ROOT / "awgbot" / "agent" / "channels" / "telegram" / "gwvia")
 # Не действия этого исполнителя: пробы голосующего (их шлёт runtime/quorum до передачи остального
 # сюда) и проба основы по каналу конфигурации (её исполняет такт наблюдателей сам).
 NOT_ACTIONS = {"probe", "gw_ping"}
 
 
-def action_kinds(root: Path) -> dict[str, set[str]]:
+def action_kinds(roots: tuple[Path, ...]) -> dict[str, set[str]]:
     """Вид действия → файлы: кортежи с первым строковым элементом в списках, генераторах
     списков (`[("gw", s, …) for …]`) и `.append(...)`."""
     out: dict[str, set[str]] = {}
-    for path in sorted(root.rglob("*.py")):
+    for path in sorted(p for root in roots for p in root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for n in ast.walk(tree):
             cands = []
