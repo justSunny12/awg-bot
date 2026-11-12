@@ -39,6 +39,12 @@ from awgbot.agent.resolver import ops as resolver_ops
 from awgbot.agent.slots.chan import ops as chan_ops
 from awgbot.agent.routing import ops as routing_ops
 from awgbot.agent.slots.join import ops as join_ops
+from awgbot.agent.slots.lanmap.ops import LanMap
+from awgbot.agent.slots.link import ops as link_ops
+from awgbot.agent.slots.mark.ops import Mark
+from awgbot.agent.slots.peers.ops import Peers as GwPeers
+from awgbot.agent.slots.rekey.ops import Rekey
+from awgbot.agent.slots.token.ops import Token
 from awgbot.agent.sshaccess import ops as sshaccess_ops
 from awgbot.agent.subscription import ops as subscription_ops
 from awgbot.agent.traffic import ops as traffic_ops
@@ -161,7 +167,8 @@ class Agent:
                  firewall: firewall_ops.Ports | None = None,
                  join: join_ops.Ports | None = None,
                  chan: chan_ops.Ports | None = None,
-                 routing: routing_ops.Ports | None = None) -> None:
+                 routing: routing_ops.Ports | None = None,
+                 link: link_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -189,8 +196,10 @@ class Agent:
         (строки слотов, устройства, скрипт линка, набор обновлений — соседи в
         прежнем слое); `chan` — канала конфигурации слотов (строки слотов, почта,
         резерв, хост, настройки — соседи в прежнем слое); `routing` — маршрутизации
-        (фасады хоста, слоты, резерв, устройства — соседи в прежнем слое). Порты не
-        названы — модуля в сборке нет: гостевой экземпляр sshd хоста не трогает."""
+        (фасады хоста, слоты, резерв, устройства — соседи в прежнем слое); `link` —
+        общие порты слотов сервера: линк, пометка, смена ключей, адреса в туннеле,
+        VPN-транзит, бот шлюза. Порты не названы — модуля в сборке нет: гостевой
+        экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
@@ -227,6 +236,12 @@ class Agent:
         self.join: Final = None if join is None else join_ops.Join(kernel, clock=clock, ports=join)
         self.chan: Final = None if chan is None else chan_ops.Chan(kernel, clock=clock, ports=chan)
         self.routing: Final = None if routing is None else routing_ops.Routing(kernel, clock=clock, ports=routing)
+        self.link: Final = None if link is None else link_ops.Link(kernel, clock=clock, ports=link)
+        self.mark: Final = None if link is None else Mark(kernel, clock=clock, ports=link)
+        self.rekey: Final = None if link is None else Rekey(kernel, clock=clock, ports=link)
+        self.lanmap: Final = None if link is None else LanMap(kernel, clock=clock, ports=link)
+        self.gwpeers: Final = None if link is None else GwPeers(kernel, clock=clock, ports=link)
+        self.token: Final = None if link is None else Token(kernel, clock=clock, ports=link)
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

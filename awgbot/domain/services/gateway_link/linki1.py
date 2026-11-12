@@ -5,16 +5,15 @@
 конфигов берёт его и из закомментированной строки (`infra/awg/parsers.py`).
 Линк берёт значение тем же разбором и только на шлюзовую сторону
 (`LINK_I1` в `--rekey-stage`). Строки нет или она пустая — линк без I1.
+
+Чтение I1 интерфейса — у модуля слотов агента (`agent/slots/rekey/_i1.py`);
+здесь прежние имена и чтение файла шлюзовой стороны линка для порта модуля
+(тесты подменяют `open` этого модуля).
 """
 from __future__ import annotations
 
-import time
-
+from awgbot.agent.slots.rekey._i1 import READ_FAIL_BACKOFF_S  # noqa: F401  — прежнее имя
 from awgbot.infra import awg
-
-from .common import log
-
-READ_FAIL_BACKOFF_S = 600      # не прочитался — такт не зовёт exec снова раньше
 
 
 class LinkI1Mixin:
@@ -23,21 +22,8 @@ class LinkI1Mixin:
     def gateway_client_i1(self, cached: bool = False) -> tuple[bool, str]:
         """(прочитано, значение) I1 интерфейса AWG сервера; пусто — строки нет
         или она пустая. Не прочитано (интерфейс не отвечает) — (False, "").
-        cached (такт живости) — после неудачи чтения READ_FAIL_BACKOFF_S
-        секунд без exec: интерфейс, который не отвечает, такт иначе дёргал бы
-        каждые 30 с."""
-        failed = self.__dict__.get("_client_i1_failed_at")
-        if cached and failed is not None and time.monotonic() - failed < READ_FAIL_BACKOFF_S:
-            return False, ""
-        try:
-            params = awg.read_server_params()
-        except Exception as e:                            # noqa: BLE001 — нет интерфейса, exec, права
-            if failed is None or time.monotonic() - failed >= READ_FAIL_BACKOFF_S:
-                log.info("I1 интерфейса AWG сервера не прочитан: %s", e)
-            self.__dict__["_client_i1_failed_at"] = time.monotonic()
-            return False, ""
-        self.__dict__.pop("_client_i1_failed_at", None)
-        return True, str((params.get("obfuscation") or {}).get("I1") or "").strip()
+        cached (такт живости) — после неудачи чтения без exec какое-то время."""
+        return self.agent.rekey.client_i1(cached)
 
     def _gw_link_conf_path(self, gw) -> str:
         return f"/root/gw-{gw.link_if}.conf"

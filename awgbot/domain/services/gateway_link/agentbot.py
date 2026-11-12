@@ -1,4 +1,8 @@
-"""agentbot.py — токен и имя бота агента по слотам."""
+"""agentbot.py — токен и имя бота агента по слотам.
+
+Токен лежит в файле окружения установки — его читает и пишет этот пакет (порт
+модуля слотов агента); кто такой бот слота — у модуля (`agent/slots/token/ops.py`).
+"""
 
 from __future__ import annotations
 
@@ -32,46 +36,21 @@ class AgentBotMixin:
         """Токен бота шлюза слота из env. Пусто — ещё не спрашивали."""
         return kvfile.get_line(self._env_path(), self._gw_token_env(slot_id))
 
-
     # ── кто такой бот шлюза: username и имя из getMe по токену слота ───────
     _GW_BOT_ME_KEY = "gw_bot_me"
 
-    def _gw_token_id(self, slot_id: Optional[int]) -> str:
-        import hashlib
-        token = self.gw_bot_token(slot_id)
-        return hashlib.sha256(token.encode()).hexdigest()[:12] if token else ""
-
     def gw_bot_identity(self, slot_id: Optional[int]) -> dict:
         """{'username', 'name'} бота шлюза слота: из кэша getMe по токену, а без
-        него — из снимка канала (агент знает своего бота сам). Слот, заведённый
-        до того, как токен стал спрашиваться на сервере, иначе остался бы без
-        ссылки: токен задаётся при настройке, а меняется только аварийно («🔧 Сервис → 🤖 Токен бота»).
-        Пусто — не спрашивали, токен сменился или канал ещё не поднимался."""
-        me = self._gw_bot_identity_cached(slot_id)
-        if me.get("username"):
-            return me
-        snap = self.gwlink_snapshot(int(slot_id or 1)).get("agent_bot")
-        if isinstance(snap, dict) and snap.get("username"):
-            return {"username": str(snap["username"]), "name": str(snap.get("name") or "")}
-        return {}
-
-    def _gw_bot_identity_cached(self, slot_id: Optional[int]) -> dict:
-        data = self.db.get_state_json(self._gw_slot_key(self._GW_BOT_ME_KEY, int(slot_id or 1)), {})
-        if data.get("token_id") != self._gw_token_id(slot_id):
-            return {}
-        return {"username": str(data.get("username") or ""), "name": str(data.get("name") or "")}
+        него — из снимка канала. Пусто — не спрашивали, токен сменился или канал
+        ещё не поднимался."""
+        return self.agent.token.identity(slot_id)
 
     def set_gw_bot_identity(self, slot_id: Optional[int], username: str, name: str) -> None:
-        import json
-        self.db.set_state(self._gw_slot_key(self._GW_BOT_ME_KEY, int(slot_id or 1)),
-                          json.dumps({"username": username, "name": name[:64],
-                                      "token_id": self._gw_token_id(slot_id)}, ensure_ascii=False))
+        self.agent.token.set_identity(slot_id, username, name)
 
     def gw_bot_identity_missing(self) -> list[int]:
-        """Слоты, у которых токен есть, а ответа Telegram ещё нет (снимок
-        канала не в счёт: ответ по токену точнее и переживает смену агента)."""
-        return [g.id for g in self.db.gateways()
-                if self.gw_bot_token(g.id) and not self._gw_bot_identity_cached(g.id)]
+        """Слоты, у которых токен есть, а ответа Telegram ещё нет."""
+        return self.agent.token.identity_missing()
 
     def forget_gw_bot_token(self, slot_id: Optional[int] = None) -> None:
         """Убрать токен бота слота из env (снятие слота) и память getMe."""
