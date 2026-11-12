@@ -36,6 +36,7 @@ from awgbot.agent.backups.model import Month as MonthYM
 from awgbot.agent.backups.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.types import Fd, Moment
 
@@ -83,7 +84,12 @@ class Backups:
 
     # ── копия из чата: осмотр, вопрос, запуск ────────────────────────────────
     def _inspect_dict(self, blob: bytes, filename: str = "") -> dict[str, Any]:
-        """Прежнему слою: {ok, created_at, plan, error} — отказ словами."""
+        """Прежнему слою: {ok, created_at, plan, error} — отказ словами; пара
+        занята пользователями — отказ словами резерва до расшифровки."""
+        try:
+            _restore.refuse_busy(self)
+        except ServiceError as e:
+            return {"ok": False, "error": str(e)}
         return _inspect.inspect(self, blob, filename)
 
     def stash(self, fp: str, blob: bytes, plan: dict[str, Any] | None, created_at: str) -> None:
@@ -99,8 +105,10 @@ class Backups:
         return _restore.prepare_file(self, blob, plan)
 
     def prepare_release(self, plan: dict[str, Any] | None) -> str:
+        """Прежнему слою — первый шаг подготовки после «♻️ Восстановить»: пара
+        занята пользователями — `ServiceError` словами резерва, до скачивания."""
+        _restore.refuse_busy(self)
         return _restore.prepare_release(self, plan)
-
 
     # ── почта, месячная копия, копия по событию ──────────────────────────────
     def channel(self) -> str:

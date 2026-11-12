@@ -40,3 +40,20 @@ def gateway_change(words: str):
         if said == words:
             return code
     raise ValueError(f"причина смены шлюза не из договора: {words!r}")
+
+
+def waiting(services, what: str) -> tuple[str, str] | None:
+    """Ждём правки журнала — (`tail` | `journal`, отказ словами действия `what`): условия
+    и их порядок решает отказчик обновления (`reserve_refuse_update_if_waiting`), слова —
+    те же шаблоны, что у сторожа терминала (tools/rsvbusy); не ждём — `None`."""
+    if not hasattr(services, "reserve_refuse_update_if_waiting"):
+        return None
+    try:
+        services.reserve_refuse_update_if_waiting()
+    except ServiceError:
+        from awgbot.domain.services.reserve.journal.tail import C9_WAIT_REFUSED, OWN_TAIL_REFUSED
+        name = services.reserve_peer_name()
+        if services.reserve_tail_blocks():
+            return "tail", OWN_TAIL_REFUSED.format(name=name, what=what)
+        return "journal", C9_WAIT_REFUSED.format(name=name, what=what)
+    return None

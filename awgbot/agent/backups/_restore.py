@@ -83,6 +83,26 @@ def drop(m: Backups, fp: str) -> None:
             pass
 
 
+def refuse_busy(m: Backups) -> None:
+    """Пара занята пользователями — восстановление из чата не начинается: мои
+    пользователи у второго сервера, его — у меня или ждём правки журнала. Отказ
+    словами резерва (`ServiceError`) — до осмотра копии и до подготовки, а не
+    после остановки службы: сторож `awg-bot restore` проверяет то же последним
+    перед остановкой, но это уже после «восстанавливаю» в чате."""
+    m.p.reserve.refuse_if_away()
+    m.p.reserve.refuse_if_waiting()
+
+
+def unprepare(m: Backups, path: str) -> None:
+    """Подготовленное, но не запущенное — прочь: файл с ключами на месте
+    восстановления и план рядом с ним (их кладёт `prepare_file`)."""
+    for p in (Path(path), m.p.setup.backup_dir() / RESTORE_PLAN):
+        try:
+            m.p.files.unlink(p)
+        except OSError:
+            pass
+
+
 def prepare_file(m: Backups, blob: bytes, plan: dict[str, Any] | None = None) -> str:
     """Шифрованный файл из чата — на диск, откуда его возьмёт awg-bot
     restore, и рядом — план из вопроса: после остановки сервиса слияние

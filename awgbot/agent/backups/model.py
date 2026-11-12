@@ -282,14 +282,15 @@ class RestoreFailed:
 # копии не проверен), release_signature (подпись выпуска), release_archive (архив выпуска не тот),
 # release_floor (выпуск ставится только с минимума), release_schema (выпуск не прочтёт базу), plan
 # (план не построен), kernel (ядро AmneziaWG выпуска не собралось), awg_dir (каталог конфигов AWG не по
-# форме), stop (служба не остановилась); после остановки — release_script (скрипт выпуска не
+# форме), reserve_busy (сервер занят парой: свои пользователи у второго сервера, его — здесь или ждём
+# правки журнала), stop (служба не остановилась); после остановки — release_script (скрипт выпуска не
 # запустился), release_env (окружение выпуска не собралось), code_swap (код выпуска не лёг), copy_lost
 # (распакованная копия потерялась), merge (слияние), prepare (подготовка файлов), blocks (блокировки не
 # наложены), swap (замена файлов); aborted — операция прервана без названной причины
 RestoreCode = Literal["", "install_busy", "open", "decrypt", "unpack", "not_backup", "label", "step_failed",
                       "release", "release_signature", "release_archive", "release_floor", "release_schema",
-                      "plan", "kernel", "awg_dir", "stop", "release_script", "release_env", "code_swap",
-                      "copy_lost", "merge", "prepare", "blocks", "swap", "aborted"]
+                      "plan", "kernel", "awg_dir", "reserve_busy", "stop", "release_script", "release_env",
+                      "code_swap", "copy_lost", "merge", "prepare", "blocks", "swap", "aborted"]
 
 
 @dataclass(frozen=True)
@@ -368,6 +369,9 @@ class MergeReport:
 GUEST: Final = "guest"                                   # гостевой экземпляр: действие над хостом недоступно
 AWAY: Final = "reserve_away"                             # пользователи у второго сервера пары (`data.peer`)
 HOSTING: Final = "reserve_hosting"                       # у сервера пользователи второго (`data.peer`)
+# ждём правки журнала (`data.peer`): `data.wait` — tail (мои правки ещё переносятся ко второму серверу) или
+# journal (жду его журнал после потери связи)
+WAITING: Final = "reserve_waiting"
 NO_PHRASE: Final = "no_phrase"                           # ключевая фраза не задана: копий нет
 SHORT: Final = "short"                                   # фраза короче PHRASE_MIN
 NO_FILE: Final = "no_file"                               # файла нет, срок отложенного вышел или имя не копии

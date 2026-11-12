@@ -37,10 +37,13 @@ import os
 from pathlib import Path
 
 from awgbot.agent.backups.live import Live
-from awgbot.agent.backups.model import AWAY, HOSTING
+from awgbot.agent.backups.model import AWAY, HOSTING, WAITING
 from awgbot.agent.backups.ops import Backups, Ports
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.common import config
 from awgbot.domain.services import agentports_reserve
+
+_RESTORE_WHAT = "восстановление"         # действие в отказе ожидания — то же слово, что у сторожа терминала
 
 # письмо с копией по расписанию уходит из такта копий, а строку об отказе почты
 # прежде писал планировщик — тем же журналом и словами
@@ -109,6 +112,16 @@ class _Reserve:
         if verdict.why is None:
             return None
         return {"why": AWAY if verdict.why == "away" else HOSTING, "peer": verdict.peer}
+
+    def refuse_if_waiting(self) -> None:
+        got = agentports_reserve.waiting(self._s, _RESTORE_WHAT)
+        if got is not None:
+            raise ServiceError(got[1])
+
+    def waiting(self):
+        """Тот же отказ, что у `refuse_if_waiting`, — кодом договора."""
+        got = agentports_reserve.waiting(self._s, _RESTORE_WHAT)
+        return None if got is None else {"why": WAITING, "wait": got[0], "peer": self._s.reserve_peer_name()}
 
 
 class _Mail:

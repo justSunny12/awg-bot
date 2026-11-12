@@ -36,7 +36,9 @@
 # Маркер отказа восстановления из чата (restore-failed.json) несёт рядом со
 # словами код причины («code»: закрытый перечень — у каждого restore_die свой,
 # вторым аргументом; голый die или errexit — aborted): следующий старт отдаёт
-# его договором, слова для человека — прежние.
+# его договором, слова для человека — прежние. Отметку работающего установщика
+# (update-running), которую ставит замок, ловушка снимает при любом исходе — свою,
+# по pid (restore_mark_clear); после отказа — до того, как поднимает сервис.
 
 # ── backup / restore: бэкап сервера AWG — один шифрованный архив ─────────────
 GW_NO_BACKUPS="на шлюзе бэкапов нет: настройки шлюза — в бэкапе сервера AWG. Новое устройство подключается командой из бота сервера AWG, остальное довезёт канал конфигурации"
@@ -218,6 +220,17 @@ restore_kernel_back() {  # ядро выпуска бэкапа поставле
     fi
 }
 
+restore_mark_clear() {  # отметку работающего установщика (pid в update-running) — прочь, если она этого процесса
+    # Ставит её update_lock в первой половине, exec второй сохраняет pid — своя по pid в
+    # обеих; чужую (замок не взят — его держит другой установщик) не трогаем: по ней бот
+    # видит, что тот ещё жив. Оставленная своя пережила бы процесс, и повторно выданный
+    # pid выглядел бы идущей установкой: обновление и восстановление отказывали бы
+    if [[ "$(head -n1 "$DATA_DIR/update-running" 2>/dev/null || true)" == "$$" ]]; then
+        rm -f "$DATA_DIR/update-running"
+    fi
+    return 0
+}
+
 restore_exit() {  # ловушка операции: по фазе — откат, сервис вверх, временное прочь
     local rc=$?
     # голый die или errexit после «RESTORE_FAIL=» — причина для маркера всё равно есть
@@ -231,6 +244,7 @@ restore_exit() {  # ловушка операции: по фазе — отка�
             restore_kernel_back
             restore_prune_mark
             restore_fail_marker
+            restore_mark_clear
             systemctl start "$SERVICE" 2>/dev/null || true ;;
         swapping)
             restore_rollback
@@ -238,8 +252,10 @@ restore_exit() {  # ловушка операции: по фазе — отка�
             restore_kernel_back
             restore_prune_mark
             restore_fail_marker
+            restore_mark_clear
             systemctl start "$SERVICE" 2>/dev/null || true ;;
         done)
+            restore_mark_clear
             systemctl is-active --quiet "$SERVICE" 2>/dev/null || systemctl start "$SERVICE" 2>/dev/null || true ;;
         *)
             # сервис не останавливали: бот работает и об отказе не знает —
@@ -247,9 +263,11 @@ restore_exit() {  # ловушка операции: по фазе — отка�
             [[ "$rc" -ne 0 ]] && restore_kernel_back
             if [[ "$rc" -ne 0 && "$RESTORE_YES" -eq 1 && -n "$RESTORE_FAIL" ]]; then
                 restore_fail_marker
+                restore_mark_clear
                 systemctl restart "$SERVICE" 2>/dev/null || true
             fi ;;
     esac
+    restore_mark_clear                    # любой исход; где ловушка поднимает сервис — уже снята выше
     RESTORE_PHASE=""
     [[ -n "$RESTORE_TMP" ]] && rm -rf -- "$RESTORE_TMP"
     [[ -n "$RESTORE_PENDING" ]] && rm -f -- "$RESTORE_PENDING"
@@ -412,7 +430,13 @@ cmd_restore() {
     grep -qE '^timezone:' "$CONF_DIR/app.yaml" 2>/dev/null && tz_had=1
 
     [[ -n "$RESTORE_TO" ]] && update_guard_disarm       # сторож прежнего обновления — код сменится
-    if declare -F reserve_busy_guard >/dev/null 2>&1; then reserve_busy_guard "восстановление"; fi
+    # Сторож пары — последняя черта (чат отказывает раньше, до «восстанавливаю»): причину
+    # он отдаёт сюда (ask), отказ — restore_die со своим кодом; голый die сторожа уводил
+    # причину только в stderr юнита, а в маркер — «операция прервана»
+    if declare -F reserve_busy_guard >/dev/null 2>&1; then
+        reserve_busy_guard "восстановление" ask
+        [[ -z "$RSV_BUSY_WHY" ]] || restore_die "восстановление сейчас невозможно: $RSV_BUSY_WHY" reserve_busy
+    fi
     log "останавливаю ${SERVICE}…"; systemctl stop "$SERVICE" 2>/dev/null || true
     if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
         restore_die "$SERVICE не остановился — ничего не изменилось" stop
