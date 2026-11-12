@@ -18,11 +18,11 @@ from awgbot.agent.kernel.events import Event, Events
 from awgbot.agent.kernel.events.queue import AfterAck
 
 if TYPE_CHECKING:
-    from awgbot.agent.gwserver import GwServer
-    from awgbot.agent.server import Server
+    from awgbot.agent.gwserver import GwAgent
+    from awgbot.agent.server import Agent
 
 
-def server(agent: "Server") -> dict[str, AfterAck]:
+def server(agent: "Agent") -> dict[str, AfterAck]:
     """Действия сборки сервера AWG."""
     table: dict[str, AfterAck] = {}
     backups = agent.backups
@@ -33,7 +33,7 @@ def server(agent: "Server") -> dict[str, AfterAck]:
     return table
 
 
-def gateway(agent: "GwServer") -> dict[str, AfterAck]:
+def gateway(agent: "GwAgent") -> dict[str, AfterAck]:
     """Действия сборки шлюза."""
     return {}
 

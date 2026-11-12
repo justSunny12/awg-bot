@@ -10,7 +10,8 @@
 
 Очередь. Строка на адресата ждёт подтверждения подписчика или срока жизни.
 Событие нити вытесняет более ранние ждущие события той же нити у того же
-адресата; срочное вытесняется только отбоем своей нити. Событие с ключом
+адресата; срочное вытесняется только отбоем своей нити — и тем же событием
+(имя и вариант) посвежее: его отметка письма переходит новому. Событие с ключом
 «один раз», которое этому адресату уже выпускалось, не выпускается.
 
 Доставка. Подписчик (интерфейс) берёт ждущие события по порядку (`pull`) и
@@ -156,13 +157,22 @@ class Events:
                 if not rcpt:
                     return ()
             self._dirty = True                        # до записи: коммит этой транзакции разбудит подписчиков
+            mailed: dict[To, str] = {}
             if thread:
                 for one in rcpt:
+                    # то же событие в своей нити — свежим вместо ждущего (и срочного): тревога, которую
+                    # такт повторяет, пока она не дошла, не копится десятками за время простоя канала
+                    mark = self._outbox.supersede(thread, kind, variant, one)
+                    if mark:
+                        mailed[one] = mark
                     self._outbox.replace(thread, one, critical_too=resolved.clears)
             seqs = self._outbox.put(at=self._clock.moment(now), kind=kind, variant=variant, urgency=urgency,
                                     fields=json.dumps(data, ensure_ascii=False, sort_keys=True),
                                     thread=thread, dedup=dedup, until=self._until(resolved, data, now), flaw="",
                                     to=rcpt, actions=tuple(actions) if actions is not None else resolved.actions)
+            for one, seq in zip(rcpt, seqs):
+                if one in mailed:
+                    self._outbox.mailed_put(seq, mailed[one])   # письмо о том же уже ушло — второго не будет
         log.info("событие %s → %s (поля: %s)", resolved.name, ", ".join(sorted({o.role for o in rcpt})),
                  ", ".join(sorted(data)) or "нет")
         return seqs
@@ -241,9 +251,10 @@ class Events:
         """Ждущие события как есть (команде терминала): без сводки и без снятия по сроку."""
         return self._outbox.waiting(0, 0, roles)
 
-    def recent(self, last: int = 20, area: str = "") -> list[Event]:
-        """Последние события с исходами; `area` — только этой области."""
-        return self._outbox.recent(last, f"evt_{area}_" if area else "")
+    def recent(self, last: int = 20, area: str = "", before: int = 0) -> list[Event]:
+        """Последние события с исходами; `area` — только этой области; `before` — только с номером
+        меньше (страница вглубь)."""
+        return self._outbox.recent(last, f"evt_{area}_" if area else "", before)
 
     # ── подтверждение ────────────────────────────────────────────────────────
 
@@ -290,6 +301,8 @@ class Events:
         """Ждущие события администратору с эскалацией, чей срок без подтверждения вышел, —
         почтальону; ответ — сколько писем ушло. Зовёт такт."""
         now = self._clock.now()
+        # срок жизни ждущих снимает и этот такт: у установки без интерфейса забирать их некому
+        self._outbox.expire(str(self._clock.moment(now)))
         sent = 0
         for ev in self._outbox.waiting(0, 0, (ADMIN,)):
             resolved = self._known(ev)

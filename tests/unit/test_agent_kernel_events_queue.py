@@ -245,6 +245,38 @@ def test_an_urgent_event_is_replaced_only_by_the_all_clear_of_its_thread(w):
     assert w.state(alarm) == "replaced" and [e.seq for e in w.ev.pull(TG, digest=False).events] == [up]
 
 
+def test_the_same_urgent_event_of_a_thread_replaces_the_waiting_one_and_keeps_its_mail_mark(w):
+    """Тревогу такт повторяет, пока она не дошла: за простой канала их не копится — ждёт последняя;
+    письмо о ней уже ушло — второго не будет."""
+    w.ev.mail_by(lambda ev: True)
+    first, = w.ev.emit("evt_health_alarm", "", {"n": 1})
+    assert w.ev.ack(TG, first, FAILED_NETWORK) and w.ev.pending()[0].mailed, "письмо «сразу» не ушло"
+    second, = w.ev.emit("evt_health_alarm", "", {"n": 1})
+    third, = w.ev.emit("evt_health_alarm", "", {"n": 1})
+    assert (w.state(first), w.state(second), w.state(third)) == ("replaced", "replaced", "new")
+    assert [e.seq for e in w.ev.pending()] == [third] and w.ev.pending()[0].mailed
+    w.later(minutes=20)
+    assert w.ev.escalate() == 0, "второе письмо о той же тревоге"
+    other, = w.ev.emit("evt_health_alarm", "", {"n": 2})
+    assert w.state(third) == "new" and w.state(other) == "new", "тревога другой нити вытеснила чужую"
+
+
+def test_the_escalation_tick_takes_off_the_waiting_ones_whose_term_is_over(w):
+    """У установки без интерфейса забирать события некому: срок жизни снимает такт писем."""
+    kept, = w.ev.emit("evt_health_note", "", {"n": 1})
+    timed, = w.ev.emit("evt_health_short")
+    w.later(hours=3)
+    w.ev.escalate()
+    assert (w.state(kept), w.state(timed)) == ("new", "expired")
+
+
+def test_recent_pages_back_by_the_number(w):
+    seqs = [w.ev.emit("evt_health_note", "", {"n": i})[0] for i in range(5)]
+    assert [e.seq for e in w.ev.recent(2)] == seqs[-2:]
+    assert [e.seq for e in w.ev.recent(2, before=seqs[-2])] == seqs[1:3]
+    assert w.ev.recent(2, before=seqs[0]) == []
+
+
 def test_a_delivered_event_is_not_touched_by_its_thread(w):
     a, = w.ev.emit("evt_health_down", "", {"n": 1})
     assert w.ev.ack(TG, a)

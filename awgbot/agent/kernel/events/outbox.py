@@ -74,6 +74,25 @@ class Outbox:
                             "AND urgency != ?", (REPLACED, NEW, thread, to.role, int(to.pid), CRITICAL))
             return int(cur.rowcount)
 
+    def supersede(self, thread: str, kind: str, variant: str, to: To) -> str:
+        """Ждущие события нити с тем же именем и вариантом у адресата — вытеснены, и срочные тоже:
+        новое говорит то же самое свежее. Ответ — отметка письма вытесненного (пусто — письма не
+        было): её получает новое событие, и второе письмо о том же не уходит."""
+        with self._kernel.tx() as cur:
+            rows = cur.execute("SELECT seq, mailed FROM ev_outbox WHERE state = ? AND thread = ? AND kind = ? "
+                               "AND variant = ? AND role = ? AND pid = ? ORDER BY seq",
+                               (NEW, thread, kind, variant, to.role, int(to.pid))).fetchall()
+            if not rows:
+                return ""
+            cur.execute("UPDATE ev_outbox SET state = ? WHERE state = ? AND thread = ? AND kind = ? AND variant = ? "
+                        "AND role = ? AND pid = ?", (REPLACED, NEW, thread, kind, variant, to.role, int(to.pid)))
+            return next((str(r[1]) for r in reversed(rows) if r[1]), "")
+
+    def mailed_put(self, seq: int, mailed: str) -> None:
+        """Отметка письма — строке, сменившей вытесненную."""
+        with self._kernel.tx() as cur:
+            cur.execute("UPDATE ev_outbox SET mailed = ? WHERE seq = ?", (mailed, int(seq)))
+
     def expire(self, now: str) -> int:
         """Ждущие события, чей срок вышел, — сняты."""
         with self._kernel.tx() as cur:
@@ -138,12 +157,17 @@ class Outbox:
             row = cur.execute(f"SELECT {_COLS} FROM ev_outbox WHERE seq = ?", (int(seq),)).fetchone()
             return None if row is None else _event(row)
 
-    def recent(self, last: int, prefix: str = "") -> list[Event]:
-        """Последние `last` строк в порядке выпуска; `prefix` — начало имени события (область)."""
+    def recent(self, last: int, prefix: str = "", before: int = 0) -> list[Event]:
+        """Последние `last` строк в порядке выпуска; `prefix` — начало имени события (область);
+        `before` — только строки с номером меньше (страница вглубь; 0 — с конца)."""
         like = prefix.replace("\\", "").replace("%", "").replace("_", "\\_") + "%"
+        sql = f"SELECT {_COLS} FROM ev_outbox WHERE kind LIKE ? ESCAPE '\\'"
+        args: list[object] = [like]
+        if before > 0:
+            sql += " AND seq < ?"
+            args.append(int(before))
         with self._kernel.tx() as cur:
-            rows = cur.execute(f"SELECT {_COLS} FROM ev_outbox WHERE kind LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?",
-                               (like, max(0, int(last)))).fetchall()
+            rows = cur.execute(sql + " ORDER BY seq DESC LIMIT ?", (*args, max(0, int(last)))).fetchall()
         return [_event(r) for r in reversed(rows)]
 
     # ── уборка ───────────────────────────────────────────────────────────────

@@ -30,7 +30,6 @@ log = logging.getLogger("awgbot.agent.eventq")
 
 CHANNEL: Final = "cli"
 ADMIN: Final = "admin"
-DEEPER: Final = 4                                 # во сколько раз шире следующая выборка, когда страница вглубь не набралась
 
 
 def _prefix(area: str) -> str:
@@ -72,18 +71,8 @@ class EventQ:
         return [ev for ev in self._events.pending((ADMIN,)) if not _lapsed(ev, now)]
 
     def _older(self, last: int, area: str, before: int) -> list[Event]:
-        """Последние `last` строк области с номером меньше `before`. Очередь отдаёт последние
-        строки без предела по номеру: выборка шире, пока страница не набралась или строки
-        не кончились."""
-        if before <= 0:
-            return self._events.recent(last, area)
-        span = last
-        while True:
-            got = self._events.recent(span, area)
-            older = [ev for ev in got if ev.seq < before]
-            if len(older) >= last or len(got) < span:
-                return older[-last:] if older else []
-            span *= DEEPER
+        """Последние `last` строк области с номером меньше `before` (0 — с конца)."""
+        return self._events.recent(last, area, before)
 
     # ── строка наружу ────────────────────────────────────────────────────────
 
