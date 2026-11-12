@@ -78,18 +78,14 @@ async def deliver(bot, paths, log_tag: str, caption: str = "") -> tuple[str, str
     return (REFUSED, refused) if refused else (RETRY, "")
 
 
-async def _refused_notice(bot, reason: str) -> None:
+async def _refused_notice(services, reason: str) -> None:
     """Telegram отверг файл копии — сказать админу (один раз: месяц закрыт,
     событие снято). Канал — тот же Telegram: он работает, отверг он запрос,
     а почтой копия не ушла раньше — дубля нет."""
-    from awgbot.bot.notifier import send_notifications
-    from awgbot.domain.services import Notification
-    from awgbot.domain.notices import backup as nb
     try:
-        await send_notifications(bot, [Notification(config.ADMIN_ID, nb.backup_refused_notice(reason),
-                                                    kind=ev.evt_backup_refused)])
+        await asyncio.to_thread(services.agent.events.emit, ev.evt_backup_refused, "", {"reason": reason})
     except Exception as e:                   # noqa: BLE001
-        log.warning("уведомление об отвергнутом бэкапе не ушло: %s", e)
+        log.warning("уведомление об отвергнутом бэкапе не выпущено: %s", e)
 
 
 async def monthly_backup(services, bot, log_tag: str, *, catchup: bool = False,
@@ -118,7 +114,7 @@ async def monthly_backup(services, bot, log_tag: str, *, catchup: bool = False,
             if fact.kind == "missed":
                 # без фразы копий нет: молчать нельзя — человек ждёт копию по
                 # расписанию; уведомление один раз за месяц
-                await _backup_key_missing_notice(services, bot, fact, log_tag)
+                await _backup_key_missing_notice(services, fact, log_tag)
             elif fact.kind == "made":
                 await _deliver_monthly(services, bot, fact, log_tag, on_undelivered)
         except Exception as e:                   # noqa: BLE001
@@ -139,7 +135,7 @@ async def _deliver_monthly(services, bot, fact, log_tag: str, on_undelivered) ->
         # месяц закрыт, причина в журнале (выше)
         log.error("%s: копия %s не доставлена и повторяться не будет — причина выше", log_tag, ym)
         await asyncio.to_thread(bk.copy_delivered, fact.copy.made_at, None, True)
-        await _refused_notice(bot, why)
+        await _refused_notice(services, why)
     else:
         # архив собран, наружу не ушёл (Telegram через лежащий линк):
         # «сделан» не ставим — повтор через час, пока не уйдёт
@@ -148,16 +144,14 @@ async def _deliver_monthly(services, bot, fact, log_tag: str, on_undelivered) ->
             on_undelivered()
 
 
-async def _backup_key_missing_notice(services, bot, fact, log_tag: str) -> None:
-    from awgbot.bot.notifier import send_notifications
-    from awgbot.domain.services import Notification
+async def _backup_key_missing_notice(services, fact, log_tag: str) -> None:
+    """Копия месяца не сделана — фразы нет. Событие — одно на месяц; «сказано» ставит его
+    доставка (действие после доставки), не выпуск: не дошло — событие ждёт в очереди."""
     log.warning("%s: копия %s не сделана — ключевая фраза не задана", log_tag, fact.month)
     if fact.told:
         return
-    from awgbot.domain.notices import backup as nb
-    text = nb.missed_backup_notice(fact.has_slots)
-    await send_notifications(bot, [Notification(config.ADMIN_ID, text, kind=ev.evt_backup_missed)])
-    await asyncio.to_thread(services.agent.backups.missed_told, fact.month)
+    await asyncio.to_thread(services.agent.events.emit, ev.evt_backup_missed, "",
+                            {"month": fact.month, "has_gateways": bool(fact.has_slots)})
 
 
 async def event_backup(services, bot) -> bool:
@@ -176,7 +170,7 @@ async def event_backup(services, bot) -> bool:
         if res == REFUSED:
             log.error("backup event: копия по событию не доставлена и повторяться не будет — причина выше")
             await asyncio.to_thread(bk.copy_delivered, fact.copy.made_at, fact.event_at, True)
-            await _refused_notice(bot, why)
+            await _refused_notice(services, why)
             return False
         if res != SENT:
             log.warning("backup event: копия по событию собрана, но не доставлена — повторю тактом")

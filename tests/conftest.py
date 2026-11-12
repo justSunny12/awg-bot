@@ -131,6 +131,10 @@ TEST_STATE_KEYS: tuple[str, ...] = (
 )
 _kstate.set_strict(True, TEST_STATE_KEYS)
 
+# событие не по каталогу — отказ на месте выпуска, а не запасной шаблон администратору
+from awgbot.agent.kernel import events as _kevents  # noqa: E402
+_kevents.strict_by_default(True)
+
 
 @pytest.fixture(autouse=True)
 def _no_real_env_file(monkeypatch):

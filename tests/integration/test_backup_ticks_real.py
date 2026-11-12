@@ -22,8 +22,10 @@ from awgbot.agent import serve
 from awgbot.agent.backups import _events
 from awgbot.common import config
 from awgbot.proto.dispatch import Session
+from awgbot.proto import events as ev
 from awgbot.proto.frame import Meta, Request
 from awgbot.util import timeutil
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -85,32 +87,32 @@ def test_a_monthly_copy_the_mail_did_not_take_goes_to_the_chat_with_the_same_log
     assert rec.levelno == logging.WARNING and rec.args[0] == "backup"
 
 
-def test_a_missed_monthly_copy_is_told_once_a_month(services, frozen, monkeypatch):
-    from awgbot.bot import notifier
+def test_a_missed_monthly_copy_is_told_once_a_month(services, frozen):
+    """Событие — одно на месяц; «сказано» ставит доставка, а не выпуск."""
     from awgbot.runtime import scheduler as sch
-    sent = []
-
-    async def capture(bot, notes):
-        sent.extend(notes)
-    monkeypatch.setattr(notifier, "send_notifications", capture)
     services.db.set_state("last_backup", "2000-01")
     asyncio.run(sch.monthly_backup(services, None, "backup"))
-    assert len(sent) == 1 and services.db.get_state(_events.NOKEY_KEY) == NOW.strftime("%Y-%m")
     asyncio.run(sch.monthly_backup(services, None, "backup"))
-    assert len(sent) == 1
-
-
-def test_a_missed_copy_whose_notice_did_not_go_is_told_again(services, frozen, monkeypatch):
-    """Уведомление не ушло — «сказано» не ставится: следующий запуск скажет снова."""
-    from awgbot.bot import notifier
-    from awgbot.runtime import scheduler as sch
-
-    async def down(bot, notes):
-        raise RuntimeError("DUMMY-telegram")
-    monkeypatch.setattr(notifier, "send_notifications", down)
-    services.db.set_state("last_backup", "2000-01")
-    asyncio.run(sch.monthly_backup(services, None, "backup"))
+    [missed] = eventkit.queued(services)
+    assert (missed.kind, missed.role, missed.fields["month"]) == (ev.evt_backup_missed, "admin", NOW.strftime("%Y-%m"))
     assert not services.db.get_state(_events.NOKEY_KEY)
+    assert eventkit.ack(services, missed)
+    assert services.db.get_state(_events.NOKEY_KEY) == NOW.strftime("%Y-%m")
+    asyncio.run(sch.monthly_backup(services, None, "backup"))
+    assert eventkit.queued(services) == []
+
+
+def test_a_missed_copy_whose_notice_did_not_go_is_told_again(services, frozen):
+    """Уведомление не ушло — «сказано» не ставится: событие ждёт в очереди и уйдёт следующим тактом
+    интерфейса, второго за месяц не появляется."""
+    from awgbot.runtime import scheduler as sch
+    services.db.set_state("last_backup", "2000-01")
+    asyncio.run(sch.monthly_backup(services, None, "backup"))
+    [missed] = eventkit.queued(services, ev.evt_backup_missed)
+    assert eventkit.ack(services, missed, "failed_network")
+    assert not services.db.get_state(_events.NOKEY_KEY)
+    asyncio.run(sch.monthly_backup(services, None, "backup"))
+    assert eventkit.queued(services) == [missed]
 
 
 # ── сокет агента ─────────────────────────────────────────────────────────────

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Callable, Final
 
+from awgbot.agent import acks
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.access.ops import Access
 from awgbot.agent.gw import ops as gw_ops
@@ -91,3 +92,4 @@ class GwAgent:
         self.gw: Final = (None if self.cfg is None or self.host is None or self.mon is None else
                           gw_ops.Gw(clock=clock, cfg=self.cfg, keep=self.keep, host=self.host, mon=self.mon,
                                     relay=relay))
+        acks.wire(self.events, acks.gateway(self))

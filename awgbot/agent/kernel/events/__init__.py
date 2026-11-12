@@ -11,8 +11,8 @@ from __future__ import annotations
 from .log import KIND_MAX, Emitted, Emitter, LogEmitter, shape_problem
 from .items import (ACKED, DELIVERED, EXPIRED, FAILED, FAILED_NETWORK, FAILED_OTHER, NEW, OUTCOMES, REPLACED, Batch,
                     Digest, Event, To)
-from .queue import EmitError, Events
+from .queue import EmitError, Events, strict_by_default
 
 __all__ = ["ACKED", "DELIVERED", "EXPIRED", "FAILED", "FAILED_NETWORK", "FAILED_OTHER", "KIND_MAX", "NEW", "OUTCOMES",
            "REPLACED", "Batch", "Digest", "EmitError", "Emitted", "Emitter", "Event", "Events", "LogEmitter", "To",
-           "shape_problem"]
+           "shape_problem", "strict_by_default"]

@@ -50,3 +50,71 @@ def of(items: Iterable[object], kind: str, variant: str | None = None) -> list[o
 def to(items: Iterable[object], kind: str, variant: str | None = None) -> list[int]:
     """Кому ушло событие `kind` — адресаты по порядку."""
     return [int(getattr(n, "tg_id")) for n in of(items, kind, variant)]
+
+
+# ── события в очереди агента ─────────────────────────────────────────────────
+# Место выпуска, переведённое на очередь, уведомлений не возвращает: событие лежит в
+# очереди сборки (`services.agent.events` или сама очередь) и ждёт интерфейс. Тест
+# читает очередь: что выпущено, кому (роль и участник), с какими полями; доставку
+# («дошло» / «канал не ответил») называет сам — `ack`.
+
+def _queue(src: object):
+    """Очередь событий: сама очередь, сборка агента или прежний слой над ней."""
+    for hop in ("agent", "events"):
+        src = getattr(src, hop, src)
+    assert hasattr(src, "pending") and hasattr(src, "ack"), f"очереди событий здесь нет: {src!r}"
+    return src
+
+
+def queued(src: object, kind: str | None = None, variant: str | None = None) -> list:
+    """Ждущие события очереди по порядку выпуска — строки `Event` (поля `kind`, `variant`,
+    `role`, `pid`, `urgency`, `fields`, `actions`); `kind`, `variant` — только этого события."""
+    rows = _queue(src).pending()
+    return [e for e in rows if (kind is None or e.kind == kind) and (variant is None or e.variant == variant)]
+
+
+def said(src: object) -> list[tuple[str, str, str, int]]:
+    """(имя события, вариант, роль, участник) каждого ждущего события — по порядку."""
+    return [(e.kind, e.variant, e.role, e.pid) for e in queued(src)]
+
+
+def said_names(src: object, role: str | None = None) -> list[str]:
+    """Записи ждущих событий по порядку: `kind` или `kind.variant`; `role` — только этой роли."""
+    return [e.name for e in queued(src) if role is None or e.role == role]
+
+
+def ack(src: object, event: object, outcome: str = "delivered", channel: str = "test") -> bool:
+    """Назвать очереди исход доставки события: `delivered` (исполнится действие «после
+    доставки»), `failed_network`, `failed_other`."""
+    return bool(_queue(src).ack(channel, int(getattr(event, "seq")), outcome))
+
+
+def ack_all(src: object, outcome: str = "delivered", channel: str = "test") -> list:
+    """Тот же исход всем ждущим; ответ — события, чей исход очередь приняла."""
+    return [e for e in queued(src) if ack(src, e, outcome, channel)]
+
+
+async def deliver(services: object, bot: object, *, tz=None) -> list:
+    """Такт интерфейса Telegram над очередью: ждущие события — в `bot` текстом шаблона, исход —
+    очереди. Для тестов сквозного пути, где важно само сообщение в чате; ответ — события, что
+    ждали до такта."""
+    import asyncio
+    from datetime import timezone
+
+    from awgbot.bot import notifier
+    from awgbot.bot.events.adapter import Adapter
+
+    before = queued(services)
+    pace = notifier._BATCH_PACING_SECONDS
+    notifier._BATCH_PACING_SECONDS = 0
+    try:
+        adapter = Adapter(bot, services, tz=lambda: tz or timezone.utc)
+        await adapter.tick()
+        for _ in range(500):
+            if not adapter._inflight:
+                break
+            await asyncio.sleep(0.01)
+        assert not adapter._inflight, "интерфейс не назвал исход доставки"
+    finally:
+        notifier._BATCH_PACING_SECONDS = pace
+    return before

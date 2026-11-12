@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Callable, Final, Mapping
 
+from awgbot.agent import acks
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.access.ops import Access
 from awgbot.agent.backups import ops as backups_ops
@@ -298,6 +299,7 @@ class Agent:
                                else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))
         self.reserve: Final = None if reserve is None else reserve_ops.Reserve(reserve, clock=clock)
+        acks.wire(self.events, acks.server(self))
 
     def _server_step(self) -> updates_server_ops.ServerStep:
         step = self.updates_server

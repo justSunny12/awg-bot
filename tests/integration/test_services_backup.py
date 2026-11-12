@@ -3,6 +3,8 @@ import base64
 import pytest
 
 from awgbot.common import config
+from awgbot.proto import events as ev
+from tests import eventkit
 from awgbot.util import secrets_util
 
 pytestmark = pytest.mark.integration
@@ -153,18 +155,13 @@ def test_without_a_phrase_there_is_no_backup_anywhere(services, slot, fake_bot, 
         services.make_backup()
     services.backup_event_mark("rekey", 1)
     assert not services.db.get_state("backup_event_due"), "событие без фразы отмечено"
-    sent = []
-    from awgbot.bot import notifier
-    async def capture(bot, notes):
-        sent.extend(notes)
-    monkeypatch.setattr(notifier, "send_notifications", capture)
     services.db.set_state("last_backup", "2000-01")
     import asyncio
     asyncio.run(sch.monthly_backup(services, fake_bot, "backup"))
     assert not (tmp_path / "backups").exists() or not list((tmp_path / "backups").glob("*"))
-    assert [n.text for n in sent] == [
-        "⚠️ Плановая резервная копия сервера AWG не сделана: ключевая фраза шифрования не задана, а в резервной копии ключи линков "
-        "шлюзов. Задай ключевую фразу в «💾 Бэкапы» → «🔐 Шифрование»"]
+    # слова события — у его шаблона; здесь — что сказано и о чём (в копии — ключи линков шлюзов)
+    [missed] = eventkit.queued(services)
+    assert (missed.kind, missed.role, missed.fields["has_gateways"]) == (ev.evt_backup_missed, "admin", True)
     assert services.db.get_state("last_backup") == "2000-01"
 
 

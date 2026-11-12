@@ -22,6 +22,8 @@ from awgbot.bot import texts
 from awgbot.common import config
 from awgbot.domain.backup import inspect as ins
 from awgbot.domain.notices import backup as nb
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.conftest import FakeBot, FakeCallback, FakeMessage, FakeState
 
 pytestmark = pytest.mark.integration
@@ -96,12 +98,14 @@ async def test_a_refused_file_is_logged_and_not_retried_every_hour(services, tmp
     ym = __import__("awgbot.util.timeutil", fromlist=["now"]).now().strftime("%Y-%m")
     assert bool(again) is retried
     assert (services.db.get_state("last_backup") == ym) is (not retried)
+    await eventkit.deliver(services, bot)
     notes = [r[2] for r in bot.records if r[0] == "send_message"]
     if not retried:
         assert "повторяться не будет" in caplog.text
         assert notes == ["⚠️ Резервная копия сервера AWG не отправлена: message caption is too long — попробуй вручную в "
                          "«⚙️ Настройки → 💾 Бэкапы» или забери из терминала: <code>sudo awg-bot backup</code>"], notes
         await sch.monthly_backup(services, bot, "backup", on_undelivered=lambda: again.append(1))
+        await eventkit.deliver(services, bot)
         assert len([r for r in bot.records if r[0] == "send_message"]) == 1, "уведомление повторилось за месяц"
     else:
         assert notes == [], "сеть, а не отказ — уведомление лишнее"
@@ -121,6 +125,8 @@ async def test_a_refused_event_copy_tells_once_and_mail_does_not_duplicate(servi
             raise TelegramBadRequest(method=SendMessage(chat_id=1, text="x"), message="file is too big")
     bot = Bot()
     assert await sch.event_backup(services, bot) is False
+    assert eventkit.said(services) == [(ev.evt_backup_refused, "", "admin", 0)]
+    await eventkit.deliver(services, bot)
     notes = [r[2] for r in bot.records if r[0] == "send_message"]
     assert len(notes) == 1 and notes[0].startswith("⚠️ Резервная копия сервера AWG не отправлена: file is too big — ")
     assert done == ["2026-10-17T10:00:00+05:00"] and not notes[0].endswith(".")

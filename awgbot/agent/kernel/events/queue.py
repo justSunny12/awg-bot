@@ -59,6 +59,15 @@ FLAW_ACTIONS: Final = "actions"
 AfterAck = Callable[[Event], None]
 Mailer = Callable[[Event], bool]
 
+_strict_default = False
+
+
+def strict_by_default(on: bool) -> None:
+    """Строгий режим по умолчанию для очередей, собранных без явного `strict`: событие не по
+    каталогу — отказ на месте выпуска. Включает прогон тестов; в работе — выключен."""
+    global _strict_default
+    _strict_default = bool(on)
+
 
 class EmitError(ValueError):
     """Событие не сошлось с каталогом (только в режиме `strict`)."""
@@ -67,12 +76,12 @@ class EmitError(ValueError):
 class Events:
     """Очередь событий агента: выпуск, подписка, подтверждение."""
 
-    def __init__(self, kernel: Kernel, *, clock: Clock | None = None, strict: bool = False,
+    def __init__(self, kernel: Kernel, *, clock: Clock | None = None, strict: bool | None = None,
                  catalog: Mapping[str, events_load.Record] | None = None) -> None:
         self._outbox: Final = Outbox(kernel)
         self._kernel: Final = kernel
         self._clock: Final = clock if clock is not None else Clock()
-        self._strict: Final = strict
+        self._strict: Final = _strict_default if strict is None else strict
         self._catalog: Final = catalog
         self._after: dict[str, AfterAck] = {}
         self._mailer: Mailer | None = None
