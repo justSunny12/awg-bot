@@ -39,6 +39,8 @@ domain/ (установка обновления и итог после пере
 панель обязана рисоваться и на полумёртвом шлюзе — именно тогда она нужнее всего.
 """
 
+import functools
+
 from .base import GwCheck, GwStatus, _APPLY_LOCK, pathlib_read, log
 from . import base  # noqa: F401 — модуль хелперов: тесты подменяют base.pathlib_read
 from .link import LinkMixin
@@ -67,6 +69,13 @@ class GatewayServices(SelfUpdateMixin, MailMixin, GwSshMixin,
     """Механика агента. db — обычная Database: нужен только state (гистерезис,
     снимки); таблицы пользователей просто пустуют, и городить отдельную схему ради
     их отсутствия — усложнение без выгоды."""
+
+    @functools.cached_property
+    def agent(self):
+        """Модули агента шлюза над этой же базой (идентичность, права, переезжающие области):
+        собираются при первом обращении, один раз на экземпляр."""
+        from awgbot.domain.gateway import agentwire
+        return agentwire.build(self)
 
     def __init__(self, db):
         self.db = db

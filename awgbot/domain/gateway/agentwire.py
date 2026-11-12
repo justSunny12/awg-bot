@@ -1,0 +1,20 @@
+"""agentwire.py — сборка агента шлюза над базой прежнего слоя и его порты.
+
+Агент шлюза (`awgbot.agent.gwserver.GwAgent`) собирается при первом обращении
+`GatewayServices.agent`, один раз на экземпляр. Часы — те же, что у прежнего слоя:
+помощник времени берётся при каждом обращении, подмена `timeutil.now` действует и
+на модули агента. Порты модулей шлюза над прежними методами — по мере переноса.
+"""
+from __future__ import annotations
+
+from awgbot.agent.gwserver import GwAgent
+from awgbot.agent.kernel.clock import Clock
+from awgbot.domain.services.agentwire import actor
+from awgbot.util import timeutil
+
+
+def build(services) -> GwAgent:
+    """Агент шлюза над базой `services`."""
+    clock = Clock(now=lambda: timeutil.now(),
+                  add_period=lambda at, kind, extra: timeutil.add_period(at, kind, extra_seconds=extra))
+    return GwAgent(services.db._kernel, clock=clock, actor=actor)

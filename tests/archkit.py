@@ -409,7 +409,7 @@ OWN_PACKAGES = frozenset({"agent", "core", "bot"})
 MODULE_PARTS = frozenset({"agent", "core"})
 # сборка части — плоские файлы прямо в её пакете, где договоры модулей получают исполнителей
 # (`core/server.py`, точка входа `main.py`): им исполнение модулей своей части импортировать можно
-ASSEMBLY = frozenset({"server", "main"})
+ASSEMBLY = frozenset({"server", "main", "gwserver"})      # gwserver — сборка агента на шлюзе
 NOT_MODULES: dict[str, frozenset[str]] = {
     "agent": frozenset({"kernel"}),
     "core": frozenset({"os", "templates", "keys"}),
