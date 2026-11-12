@@ -233,7 +233,7 @@ def test_the_address_set_by_the_record_is_not_reverted_by_the_stale_cache(moved,
     assert uplink.reresolve_now("vpn.example.net", "203.0.113.5", move=1) == "set"
     assert moved.sets[-1][-1] == "203.0.113.5:51820"
     moved.handshake_age = 600                           # рукопожатие с новым адресом ещё не освежилось
-    with caplog.at_level("INFO", logger=uplink.__name__):
+    with caplog.at_level("INFO", logger=uplink.log.name):
         assert uplink.reresolve() == "skip:pinned"
         moved.clock.t += 60
         assert uplink.reresolve() == "skip:pinned"

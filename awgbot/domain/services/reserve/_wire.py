@@ -57,8 +57,9 @@ def late(module: ModuleType, names: dict[str, tuple[str, str | None]]) -> None:
 
 def mixin(name: str, module: ModuleType, doc: str = "", *, methods: tuple[str, ...] = (),
           statics: tuple[str, ...] = (), classmethods: tuple[str, ...] = (), props: tuple[str, ...] = (),
-          consts: tuple[str, ...] = ()) -> type:
-    """Прежний класс-примесь из функций и констант модуля агента."""
+          consts: tuple[str, ...] = (), bases: tuple[type, ...] = ()) -> type:
+    """Прежний класс-примесь из функций и констант модуля агента. `bases` — части, которые
+    прежний класс наследовал (в том же порядке): голая примесь получает их, как прежде."""
     ns: dict[str, Any] = {"__doc__": doc or None, "__module__": module.__name__}
     for n in methods:
         ns[n] = getattr(module, n)
@@ -70,4 +71,4 @@ def mixin(name: str, module: ModuleType, doc: str = "", *, methods: tuple[str, .
         ns[n] = property(getattr(module, n))
     for n in consts:
         ns[n] = getattr(module, n)
-    return type(name, (), ns)
+    return type(name, bases, ns)

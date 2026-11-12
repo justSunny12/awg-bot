@@ -46,7 +46,8 @@ def test_the_number_of_admin_id_uses_does_not_grow():
 
 # Тела резерва переезжают в агент текстом как есть: число администратора они пока спрашивают, как
 # спрашивали. Потолок по каталогу — только вниз; уйдёт, когда пара назовёт администратора описателем.
-TRANSFERRED = {"awgbot/agent/reserve/": 85, "awgbot/agent/channels/telegram/": 7}
+TRANSFERRED = {"awgbot/agent/reserve/": 85, "awgbot/agent/channels/telegram/": 7,
+               "awgbot/agent/gw/reserve/": 2}
 
 
 def test_the_new_parts_do_not_read_the_admin_id_at_all():

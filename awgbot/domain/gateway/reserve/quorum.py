@@ -31,7 +31,7 @@ _wire.inject(_m, {
 _wire.late(_m, {
     'quoprobe': ('awgbot.infra', 'quoprobe'),
 })
-_own = _wire.mixin('GatewayQuorumMixin', _m, 'Кворум на шлюзе: раздел документа и зонды (quorum_doc), эпоха, обязательства и точка на',
+_m.GatewayQuorumMixin = _wire.mixin('GatewayQuorumMixin', _m, 'Кворум на шлюзе: раздел документа и зонды (quorum_doc), эпоха, обязательства и точка на',
     methods=(
         'quorum_probes_apply', 'quorum_tick', 'quorum_reply_in', 'quorum_probe_unsent',
         '_quorum_view_changed', 'quorum_guest_in', '_quorum_asked', '_quorum_qview_now',
@@ -42,10 +42,7 @@ _own = _wire.mixin('GatewayQuorumMixin', _m, 'Кворум на шлюзе: ра
     consts=(
         '_QUO_STORE',
     ),
+    # прежний класс наследовал свои части (раздел документа, диск, взгляд) — тот же порядок баз
+    bases=(GatewayQuorumDocMixin, GatewayQuorumDiskMixin, GatewayQuorumViewMixin),
 )
-# Прежний класс наследовал свои части (раздел документа, диск, взгляд): тот же порядок баз и те же
-# имена в его собственном словаре — голая примесь в тестах и на стенде получает части, как прежде.
-_m.GatewayQuorumMixin = type('GatewayQuorumMixin', (GatewayQuorumDocMixin, GatewayQuorumDiskMixin, GatewayQuorumViewMixin),
-                             {k: v for k, v in vars(_own).items() if k not in ('__dict__', '__weakref__')})
-del _own
 sys.modules[__name__] = _m
