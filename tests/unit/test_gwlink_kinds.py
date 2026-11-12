@@ -1,7 +1,7 @@
 """
 Виды сообщений канала ВПС ↔ шлюз: полнота и эталоны.
 
-Канал — две стороны в разных пакетах (runtime/linkserver, runtime/linkclient),
+Канал — две стороны в разных пакетах (agent/slots/channel, runtime/linkclient),
 и ничто, кроме этого набора, не держит их словари вместе: вид, который одна
 сторона шлёт, а другая не разбирает, молча падает в «неизвестное — игнорирую».
 Списки снимаются с кода разбором AST, не руками: новый вид без пары здесь
@@ -25,7 +25,7 @@ import pytest
 from awgbot.util import gwlink
 
 ROOT = Path(__file__).resolve().parents[2] / "awgbot" / "runtime"
-SERVER = ROOT / "linkserver"
+SERVER = ROOT.parent / "agent" / "slots" / "channel"      # части слушателя сервера
 CLIENT = ROOT / "linkclient"
 
 # Ключ линка — заглушка: 32 байта, ни одного настоящего секрета.
