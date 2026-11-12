@@ -188,6 +188,10 @@ def _ch(bundle: dict | None = None, *, online: bool = True, closed: bool = False
         if online:
             services.gwlink_session_opened(1, snap["agent_version"], 2, list(caps))
         if closed:
+            if not online:
+                # «был на связи и пропал» — как в жизни: сессия открылась и закрылась; возможностей шлюз
+                # не называл (так выглядит и агент прежних выпусков)
+                services.gwlink_session_opened(1, snap["agent_version"], 2, [])
             services.gwlink_session_closed(1)
     return step
 
