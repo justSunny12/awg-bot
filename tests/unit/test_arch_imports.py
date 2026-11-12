@@ -1073,14 +1073,39 @@ def test_the_side_effect_probe_catches_each_action(side_tree, line, event):
 
 # ── опасные средства хоста в новых модулях ─────────────────────────────────
 
+# Тела, переехавшие в агент текстом как есть вместе со своим исключением: файл → (средство, зачем).
+# Перечень закрыт и только сокращается: те же файлы названы в перечнях сторожей процессов и sqlite3,
+# новое средство в том же файле или новый файл — отказ.
+HOST_MEANS_MOVED: dict[str, tuple[str, str]] = {
+    "awgbot/agent/reserve/move/openproc.py": ("subprocess", "запуск и остановка процесса открытия резерва"),
+    "awgbot/agent/reserve/pair/compat.py": ("sqlite3", "проба JSON-функций в базе в памяти — сверка пары"),
+}
+
+
+def _host_hits() -> dict[str, list[str]]:
+    return {str(p.relative_to(ROOT)): host_problems(module_name(p), p.read_text(encoding="utf-8"))
+            for p in _new_structured()}
+
+
 def test_new_modules_use_no_dangerous_host_means():
     """Процесс, запущенный не из core/os, обходит единственное место, где
     проверяются аргументы и права; база вне хранилищ — второй владелец данных;
     pickle и ctypes исполняют чужое; правка sys.path подменяет импорт; `import *`
     прячет, откуда имя, — и правило направления его не видит."""
-    bad = [f"{p.relative_to(ROOT)}:{hit}" for p in _new_structured()
-           for hit in host_problems(module_name(p), p.read_text(encoding="utf-8"))]
+    bad = []
+    for path, hits in _host_hits().items():
+        means = HOST_MEANS_MOVED.get(path, ("", ""))[0]
+        bad += [f"{path}:{hit}" for hit in hits if not (means and hit.split(": ", 1)[1].startswith(means + " "))]
     assert not bad, "опасное средство хоста в новом модуле:\n" + "\n".join(bad)
+
+
+def test_the_moved_host_means_list_only_shrinks():
+    """Строка перечня, которой средство уже не нужно, — готовое разрешение следующему."""
+    found = _host_hits()
+    stale = [path for path, (means, _why) in HOST_MEANS_MOVED.items()
+             if not any(hit.split(": ", 1)[1].startswith(means + " ") for hit in found.get(path, []))]
+    assert not stale, "средство больше не берётся — сними строку: " + ", ".join(stale)
+    assert len(HOST_MEANS_MOVED) <= 2, "перечень перенесённых исключений только сокращается"
 
 
 @pytest.mark.parametrize("module, line", [

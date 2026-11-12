@@ -161,9 +161,9 @@ UNSEEN = {
     "awgbot/agent/gw/own/_nudge.py::nudge_due": ("gw_own_nudge", "gw_peer_svc_nudge"),
     "awgbot/agent/gw/own/_nudge.py::nudge_note": ("gw_own_nudge", "gw_peer_svc_nudge"),
     "awgbot/domain/services/gateway_link/slotkeys.py::forget": (),       # ключи реестра слотов — сверены отдельно
-    "awgbot/domain/services/reserve/rfpeer/slot.py::_rf_slot_gone": ("routing_gw_N_announced",),
-    "awgbot/domain/services/reserve/state.py::rsv_get": (),              # reserve.state.KEYS — сверены отдельно
-    "awgbot/domain/services/reserve/state.py::rsv_put": (),
+    "awgbot/agent/reserve/rfpeer/slot.py::_rf_slot_gone": ("routing_gw_N_announced",),
+    "awgbot/agent/reserve/pair/state.py::rsv_get": (),           # reserve.state.KEYS — сверены отдельно
+    "awgbot/agent/reserve/pair/state.py::rsv_put": (),
     "awgbot/agent/routing/_announce.py::_rt_announce": ("routing_gw_N_announced", "routing_link_announced"),
     "awgbot/agent/routing/_tick.py::_rt_decide": ("routing_gw_N_up_streak", "routing_gw_N_announced",
                                                   "routing_link_up_streak", "routing_link_announced"),

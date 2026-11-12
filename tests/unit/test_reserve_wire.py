@@ -139,15 +139,39 @@ def test_no_neighbour_name_is_left_a_stub(old, new):
     assert left == [], f"{new}: имена соседей остались заглушками"
 
 
+def _unwrapped(value):
+    """Функция под обёрткой класса: свойство, статический метод и метод класса — их тело."""
+    if isinstance(value, property):
+        return value.fget
+    if isinstance(value, (staticmethod, classmethod)):
+        return value.__func__
+    return value
+
+
+def _built(module) -> list[type]:
+    """Прежние классы-примеси, собранные из функций модуля (сборка кладёт их в сам модуль)."""
+    return [v for v in vars(module).values() if isinstance(v, type) and v.__module__ == module.__name__
+            and any(_unwrapped(x) is getattr(module, k, None) for k, x in vars(v).items() if callable(_unwrapped(x)))]
+
+
 @pytest.mark.parametrize("old,new", MOVED)
-def test_every_function_of_the_part_taking_self_is_on_the_previous_class(old, new):
+def test_every_function_of_the_part_taking_self_is_on_the_previous_class(old, new, monkeypatch):
+    # сверка — по самому прежнему классу, а не по собранным сервисам: одно имя у двух примесей закрывает
+    # порядок наследования. Общие фикстуры подменяют отдельные методы прежних классов на время теста —
+    # здесь смотрим сборку как есть, их подмены снимаются
     from awgbot.domain.services import Services
+    monkeypatch.undo()
     module = importlib.import_module(new)
     tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
     own = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
            and n.args.args and n.args.args[0].arg == "self"]
-    missing = [name for name in own if getattr(Services, name, None) is not getattr(module, name)]
-    assert missing == [], f"{new}: функции с первым аргументом self не стали методами сервисов"
+    classes = _built(module)
+    assert classes or not own, f"{new}: прежний класс не собран"
+    missing = [name for name in own
+               if not any(_unwrapped(vars(c).get(name)) is getattr(module, name) for c in classes)]
+    assert missing == [], f"{new}: функции с первым аргументом self не стали методами прежнего класса"
+    stray = [c.__name__ for c in classes if not issubclass(Services, c)]
+    assert stray == [], f"{new}: прежний класс не входит в сервисы"
 
 
 @pytest.mark.parametrize("old,new", MOVED)

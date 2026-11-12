@@ -28,6 +28,11 @@ CEILING = 1
 # Снимок списка на начало ветки: путь — только из него, число — не больше записанного там.
 START = ROOT / "tests" / "fixtures" / "arch_size_legacy_start.txt"
 START_PIN = ("78f0469aa56b7abbb281f613dc56ab7666dcc2dfb3feae81919ec0587b86d3e3", 1)
+# Файл списка, переехавший телом как есть: новый путь → (путь из снимка, строк по приезде — прежние плюс
+# заглушки имён соседей). Перечень закрыт: новый длинный файл сюда не вписывается, число — только вниз.
+MOVED_AS_IS: dict[str, tuple[str, int]] = {
+    "awgbot/agent/reserve/quorum/candidate.py": ("awgbot/domain/services/reserve/quorum/candidate.py", 542),
+}
 # пути от корня репозитория: каталог — всё внутри, файл — он сам
 NEW = ("awgbot/proto/", "awgbot/render/", "awgbot/core/", "awgbot/agent/__init__.py",
        "awgbot/common/log.py", "awgbot/common/timeouts.py")
@@ -105,7 +110,7 @@ def ceiling_problem(count: int, ceiling: int) -> str | None:
 
 def newcomers(paths: list[str], start: frozenset[str]) -> list[str]:
     """Пути списка, которых не было на начало переезда."""
-    return [p for p in paths if module_name(ROOT / p) not in start]
+    return [p for p in paths if module_name(ROOT / MOVED_AS_IS.get(p, (p, 0))[0]) not in start]
 
 
 def test_the_size_list_is_exactly_at_its_ceiling():
@@ -133,11 +138,19 @@ def above_snapshot(legacy: dict[str, int], snapshot: dict[str, int]) -> list[str
     """Строки, которых не было в снимке, и числа больше снимка."""
     out = []
     for path, n in sorted(legacy.items()):
-        if path not in snapshot:
+        was, moved = MOVED_AS_IS.get(path, (path, 0))
+        if was not in snapshot:
             out.append(f"{path}: нет в снимке на начало ветки")
-        elif n > snapshot[path]:
-            out.append(f"{path}: {n} > {snapshot[path]} из снимка — число только уменьшается")
+        elif n > (moved or snapshot[was]):
+            out.append(f"{path}: {n} > {moved or snapshot[was]} из снимка — число только уменьшается")
     return out
+
+
+def test_the_list_of_files_moved_as_is_is_closed():
+    """Перечень — не лазейка: в нём только файл из снимка, и он один."""
+    snapshot = _legacy(START)
+    assert len(MOVED_AS_IS) <= 1, "перечень переехавших как есть только сокращается"
+    assert all(was in snapshot and new in _legacy() for new, (was, _n) in MOVED_AS_IS.items()), MOVED_AS_IS
 
 
 def test_the_size_snapshot_is_pinned():
