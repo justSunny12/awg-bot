@@ -28,6 +28,9 @@ import time
 import logging
 from typing import Any
 
+from awgbot.agent.reserve.journal.ship import EPOCH_MAX
+from awgbot.common import pairid1
+
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
@@ -42,6 +45,14 @@ ReserveHandoverMixin: Any = None                    # прежний класс-
 
 
 JRN_NEED_S = 10                   # возврат и догон гостя: просьба досылки `jneed` — не чаще
+UNMOVED_MAX = EPOCH_MAX           # непереданных записей хвоста — в пределе номеров журнала, как эпоха
+
+
+def unmoved_count(raw: object) -> int:
+    """Поле `unmoved` слова `released` (сколько записей хвоста из открытия гость так и не перенёс):
+    целое от 1 до предела; не по форме (не целое, логическое, отрицательное, сверх предела) — как без
+    поля, 0."""
+    return raw if type(raw) is int and 0 < raw < UNMOVED_MAX else 0
 
 
 def _release_jrn(self, out: dict) -> dict | None:
@@ -109,7 +120,9 @@ def reserve_guest_journal_release(self) -> list[tuple]:
     return acts
 
 def reserve_guest_released_jrn(self, body: dict) -> list[tuple]:
-    """Возврат с журналом: гость передал право записи (`released{epoch, last}`) — основе."""
+    """Возврат с журналом: гость передал право записи (`released{epoch, last}`) — основе. Число
+    непереданных записей его хвоста из открытия (`unmoved`) — основе как есть, если она говорит новой
+    формой канала: сторона прежнего выпуска поля не знает (повтор на `back_req` берёт тот же `jrn_back`)."""
     inn = self._inn()
     if str(inn.get("state") or "") != "releasing":
         return []
@@ -117,18 +130,28 @@ def reserve_guest_released_jrn(self, body: dict) -> list[tuple]:
         log.warning("резерв: гость передал право записи не той линии — пропущено")
         return []
     rel = {"epoch": int(body.get("epoch") or 0), "last": int(body.get("last") or 0)}
+    unmoved = unmoved_count(body.get("unmoved"))
+    if unmoved and pairid1.speaks(self.reserve_peer_state().get("caps")) is True:
+        rel["unmoved"] = unmoved
     self.rsv_update("rsv_in", released_at=timeutil.now_iso(), jrn_back=rel)
     # `back` основы ждал остановки гостя (inbound_back `_back_after_released`) — доделать снятие зоны
     return self._back_after_released([("send_released", {"gen": int(inn.get("gen") or 0), "blob": "", **rel})])
 
-def reserve_released_jrn_in(self, epoch: int, last: int) -> list[tuple]:
+def reserve_released_jrn_in(self, epoch: int, last: int, unmoved: object = None) -> list[tuple]:
     """Возврат с журналом: бот на резерве передал право записи по `last`. Слияния и
     перезапуска нет — база здесь уже несёт его правки (следование); эпоха — сюда
-    (шаг take_tg), отчёт Т-РУ5б — сводка эпохи."""
+    (шаг take_tg), отчёт Т-РУ5б — сводка эпохи. `unmoved` — сколько записей хвоста из
+    открытия гость не перенёс (сюда они не придут): в отчёт строкой о неприменённых
+    правках; не по форме — как без поля."""
     out = self._out()
     if out.get("state") != "returning" or out.get("step") != "back_req":
         log.info("резерв: released вне возврата — пропущен")
         return []
+    n = unmoved_count(unmoved)
+    if n or out.get("jrn_unmoved"):
+        # в Т-РУ5б — строкой при взятии эпохи; число — последнего released (прежнее, оставшееся от
+        # сорвавшегося возврата, не переживает новое слово без поля)
+        self.rsv_update("rsv_out", jrn_unmoved=n or None)
     if self.db.jrn_meta()["role"] == "holder":
         # «вернуть без резерва» (С9): эпоха и так здесь, правки бота на резерве — хвостом при
         # получении; не всё перенесено — ждать (jneed), по сроку — без недостающего
@@ -190,13 +213,17 @@ def _jrn_back_take(self, epoch: int, last: int) -> list[tuple]:
     lost = list(out.get("jrn_lost") or [])
     if len(lost) == 2 and int(lost[1]) >= int(lost[0]):
         report["lost"].append(rt.jrn_lost(self.reserve_peer_name(), int(lost[0]), int(lost[1])))
+    unmoved = unmoved_count(out.get("jrn_unmoved"))
+    if unmoved:
+        # хвост из открытия, который гость не перенёс, — те же неприменённые правки гостевого экземпляра
+        report["lost"].append(rt.jrn_lost(self.reserve_peer_name(), 1, unmoved))
     mine = list(out.get("jrn_lost_mine") or [])
     if len(mine) == 2 and int(mine[1]) >= int(mine[0]):
         report["lost"].append(rt.jrn_mine_lost(self.reserve_peer_name(), int(mine[0]), int(mine[1])))
     report.pop("extended", None)
     log.info("резерв: сводка эпохи %s: %s", epoch, json.dumps(report, ensure_ascii=False))
     self.rsv_update("rsv_out", guest_stopped=True, merge_report=report, jrn_report=None, jrn_back=None, jrn_lost=None,
-                    jrn_lost_mine=None, tail_skip=None)
+                    jrn_lost_mine=None, tail_skip=None, **({"jrn_unmoved": None} if "jrn_unmoved" in out else {}))
     self.reserve_monthly_settle()
     self._out_step("take_tg", take_tg_tries=0, take_tg_told=False)   # эпоха — здесь (reserve_epoch_sync)
     return [("take_tg",), ("live",)]

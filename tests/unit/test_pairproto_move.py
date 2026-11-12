@@ -166,7 +166,9 @@ def test_the_optional_fields_are_only_the_listed_ones_of_st_and_state():
                            "go": frozenset({"ttl", "k", "sealed", "oid"}), "go_req": frozenset({"ttl"}),
                            # отпечаток M (mf) рядом с номером поколения и размер базы (db_size) — у
                            # прежней стороны их нет
-                           "pkg": frozenset({"jrn", "mf", "db_size"}), "released": frozenset({"epoch", "last"}),
+                           "pkg": frozenset({"jrn", "mf", "db_size"}),
+                           # unmoved — непереданные записи хвоста из открытия гостя; стороне прежнего выпуска не идёт
+                           "released": frozenset({"epoch", "last", "unmoved"}),
                            # часть многочлена в qkeys — пока кворум линии решает (с сопряжения — только ящик кода)
                            # qf — отпечаток многочлена рядом с q_gen (после копии основы номера не уникальны)
                            "qkeys": frozenset({"q_gen", "thr", "y", "qbox", "mf", "qf"}),

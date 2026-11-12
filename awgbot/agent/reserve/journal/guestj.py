@@ -472,7 +472,7 @@ def guest_jrn_drained(self) -> bool:
 def guest_jrn_release(self) -> dict:
     """Возврат: решений больше не пишу (следование), основе — до какого номера моё. Хвост из открытия
     держатель переносит до передачи права (guestj_tail); не вышло или держатель не я — строка журнала:
-    основе он не уйдёт, а зона снимется."""
+    основе он не уйдёт, а зона снимется; сколько его записей — полем `unmoved` (итог возврата у основы)."""
     if self.db.jrn_meta()["holder"] == "self" and self.db.jrn_tail_rows(("open",)):
         self._gj_open_tail_do()
     left = len(self.db.jrn_tail_rows(("open",)))
@@ -491,4 +491,4 @@ def guest_jrn_release(self) -> dict:
         self.db.jrn_pass(holder="peer", role="follower", why="возврат: право записи — основе", fork_i=last,
                          epoch=epoch, keep_own=True)
         self._gj_yielded_put(int(self.db.jrn_meta()["epoch"]))   # отдал своей рукой — `takeover` не перекроет
-    return {"line": self.db.jrn_line(), "epoch": epoch, "last": last}
+    return {"line": self.db.jrn_line(), "epoch": epoch, "last": last, **({"unmoved": left} if left else {})}

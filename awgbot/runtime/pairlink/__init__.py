@@ -141,10 +141,11 @@ async def send_package(built: dict) -> bool:
 
 
 async def send_released(built: dict) -> bool:
-    """Реплика при передаче бота частями: released{gen, i, n, blob}; пустой blob — одна часть."""
+    """Реплика при передаче бота частями: released{gen, i, n, blob}; пустой blob — одна часть.
+    С журналом — `epoch`, `last` и, если сборщик его назвал, `unmoved` (решает, класть ли, он)."""
     from awgbot.util import pairproto
     parts = pairproto.chunks(str(built.get("blob") or "")) or [""]
-    jrn = {k: int(built[k]) for k in ("epoch", "last") if built.get(k) is not None}   # журнал: без реплики
+    jrn = {k: int(built[k]) for k in ("epoch", "last", "unmoved") if built.get(k) is not None}   # журнал: без реплики
     for i, blob in enumerate(parts):
         if not await send("released", {"gen": int(built.get("gen") or 0), "i": i, "n": len(parts), "blob": blob, **jrn}):
             return False

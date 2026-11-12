@@ -28,7 +28,7 @@ Telegram её бота у неё); tg_retake — основа отдала Teleg
 Журнал (jrn1, services/reserve/journal): гость → резерв — свои записи `jev`,
 `jcnt` (уходят основе как есть), `jneed` (событий основы не хватает —
 резерв досылает из хранилища), хвост `jtail` (С9) и ответ на хвост основы
-`jtail_ok`, `released{line, epoch, last}` на возврат вместо реплики; в
+`jtail_ok`, `released{line, epoch, last, unmoved?}` на возврат вместо реплики; в
 hello/online — `jrn` (эпоха и номера). Резерв → гость — записи основы
 (`jev`, `jcnt`), её ответы на записи гостя (`jack`, `jneed`, `jstale`,
 `jcack`, `jtail_ok`), её хвост после аварии `jtail`, передача бота
@@ -215,7 +215,7 @@ class GuestCtlServer:
             from awgbot.runtime import rsvactions
             await rsvactions.run(await asyncio.to_thread(self.services.reserve_guest_jrn_word, kind, msg))
         elif kind == "released":
-            self._words.append(("released_jrn", {k: msg.get(k) for k in ("line", "epoch", "last")}))
+            self._words.append(("released_jrn", {k: msg.get(k) for k in ("line", "epoch", "last", "unmoved")}))
         elif kind == "jro" and msg.get("rearm") is True and hasattr(self.services, "reserve_guest_rearm_done"):
             # ответ на `takeover{rearm}`: гость снова пишет — теперь Telegram (если основа его забирала):
             # сперва слово «ставь» (`tg{go, foreign}`), затем `tg_retake`; ждущей кнопке — итог

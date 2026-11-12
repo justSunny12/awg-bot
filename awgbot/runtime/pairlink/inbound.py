@@ -226,7 +226,7 @@ class InboundMixin:
         if body.get("epoch") is not None:
             if await asyncio.to_thread(self.services.reserve_out) == "returning":
                 await self._actions(await asyncio.to_thread(self.services.reserve_released_jrn_in, int(body["epoch"]),
-                                                            int(body.get("last") or 0)))
+                                                            int(body.get("last") or 0), body.get("unmoved")))
             else:
                 await self._actions(await asyncio.to_thread(self.services.reserve_released_jrn_store, int(body["epoch"]),
                                                             int(body.get("last") or 0)))

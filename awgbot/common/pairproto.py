@@ -122,7 +122,11 @@ PAIR_KINDS: dict[str, tuple[str, dict[str, tuple[type, int | None]]]] = {
     "up":           (BOTH, {"oid": (_S, 16)}),              # oid (ret1) — к какому открытию слово
     "down":         (BOTH, {"reason": (_S, MAX_REASON), "rec": (_B, None)}),   # rec — запись на мне, верни её себе
     "released":     (BOTH, {"gen": (_I, None), "i": (_I, None), "n": (_I, None), "blob": (_S, MAX_BLOB),
-                            "epoch": (_I, None), "last": (_I, None)}),
+                            "epoch": (_I, None), "last": (_I, None),
+                            # unmoved — сколько записей хвоста из открытия гость так и не перенёс (возврат с
+                            # журналом). Форму проверяет приём (не по форме — как без поля, сессия цела),
+                            # поэтому вид здесь любой; стороне без новой формы канала поле не кладётся
+                            "unmoved": (object, None)}),
     "taken":        (BOTH, {"oid": (_S, 16)}),
     "blocks":       (BOTH, {"addrs": (_L, 4096)}),
     "back_req":     (BOTH, {}),
@@ -215,7 +219,7 @@ OPTIONAL: dict[str, frozenset[str]] = {"st": frozenset({"healthy", "can_return",
                                    "ask": frozenset({"kind"}), "up": frozenset({"oid"}), "taken": frozenset({"oid"}),
                                   "state": frozenset({"reason", "e"}), "qview": frozenset({"i"}),
                                   "go": frozenset({"ttl", "k", "sealed", "oid"}), "go_req": frozenset({"ttl"}),
-                                  "pkg": frozenset({"jrn", "mf", "db_size"}), "released": frozenset({"epoch", "last"}),
+                                  "pkg": frozenset({"jrn", "mf", "db_size"}), "released": frozenset({"epoch", "last", "unmoved"}),
                                   "qkeys": frozenset({"q_gen", "thr", "y", "qbox", "mf", "qf"}),   # многочлен — пока кворум линии решает
                                   "qkeys_ok": frozenset({"mf", "qf"}),
                                   # qf — отпечаток многочлена рядом с q_gen; шлюз прежней версии его не шлёт
