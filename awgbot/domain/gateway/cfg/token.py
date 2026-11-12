@@ -1,36 +1,34 @@
-"""token.py — токен бота шлюза с сервера AWG: getMe новым токеном (токен живой), запись в env, перезапуск агента после ответа серверу."""
+"""token.py — токен бота шлюза с сервера AWG: getMe новым токеном (токен живой), запись в env, перезапуск агента после ответа серверу.
+
+Тела — у модуля документа агента шлюза (`agent/gw/cfg/_token.py`); здесь прежние
+имена методов и то, что для модуля ходит наружу и пишет файл: getMe новым
+токеном (через аплинк, как вся связь агента с Telegram) и строка BOT_TOKEN в
+env агента.
+"""
 from __future__ import annotations
 
 import json
 import os
 import urllib.error
-import urllib.request
 
-from awgbot.common import config
+from awgbot.agent.gw.cfg._token import CFG_TOKEN_NOTE_KEY as _NOTE_KEY  # noqa: F401 — прежнее имя
+from awgbot.domain.gateway.agentmods import gw
 from awgbot.util import net4
-from awgbot.domain import gwcfg
-
-from ..base import log
 
 GETME_TIMEOUT = 10          # с — getMe новым токеном (через аплинк, как вся связь агента с Telegram)
-_NOTE_KEY = "cfg_token_note"   # после перезапуска — сказать в чат, что бот на новом токене
 
 
 class CfgTokenMixin:
-    """Токен меняют аварийно: утёк — отозвали в BotFather, вписали новый на
-    сервере AWG («⚙️ Настройки → 🔧 Сервис → 🤖 Токен бота»). Старый
-    токен к этому моменту мёртв, бот шлюза из Telegram пропал — новый может
-    довезти только канал. Бот может быть и другим: что он не сервера AWG и не
-    чужого шлюза, проверил сервер; агент проверяет, что токен живой (getMe
-    назвал тот же id, что в токене). Записали — ответ серверу, затем
-    перезапуск агента вне своего cgroup."""
+    """Токен меняют аварийно: старый к этому моменту мёртв, новый может довезти
+    только канал. Агент проверяет, что токен живой (getMe назвал тот же id, что
+    в токене); записали — ответ серверу, затем перезапуск агента вне своего cgroup."""
 
     @staticmethod
     def _cfg_env_path() -> str:
         return os.environ.get("AWG_BOT_ENV", "/etc/awg-bot/env")
 
     def cfg_token_print(self) -> str:
-        return gwcfg.token_print(config.BOT_TOKEN) if config.BOT_TOKEN else ""
+        return gw(self).cfg.token_print()
 
     @staticmethod
     def _cfg_token_getme(token: str) -> tuple[str, int]:
@@ -50,36 +48,11 @@ class CfgTokenMixin:
         except (TypeError, ValueError):
             return "bad", 0
 
-    def _token_join_waits(self) -> bool:
-        """Сопряжение после кода ждёт полного старта агента (accepted / linked)."""
-        state = getattr(self, "join_state", None)
-        return callable(state) and state().get("state") in ("accepted", "linked")
-
     def cfg_token_apply(self, value: dict) -> dict:
         """{"state": same | applied | failed | retry, "error"}. applied — env
         переписан, нужен перезапуск агента (его делает клиент канала после
         ответа серверу)."""
-        new = str(value.get("value") or "").strip()
-        cur = config.BOT_TOKEN
-        if new and new == cur and self._token_join_waits():
-            # агент, стоявший раньше (подключён заново), с тем же ботом: токен тот же, но
-            # конец сопряжения наступает только на старте полного агента
-            log.info("gateway: токен бота тот же — перезапуск, чтобы довести подключение командой")
-            return {"state": "applied", "error": ""}
-        if not new or new == cur:
-            return {"state": "same", "error": ""}
-        how, bot_id = self._cfg_token_getme(new)
-        if how == "net":
-            return {"state": "retry", "error": "Telegram не ответил на проверку нового токена"}
-        if how == "bad" or str(bot_id) != new.split(":", 1)[0]:
-            return {"state": "failed", "error": "Telegram не принял новый токен"}
-        try:
-            self._cfg_token_write(new)
-        except OSError as e:
-            return {"state": "failed", "error": f"файл настроек агента не переписан ({e})"}
-        self.db.set_state(_NOTE_KEY, "1")
-        log.info("gateway: токен бота сменён с сервера AWG — агент перезапустится")
-        return {"state": "applied", "error": ""}
+        return gw(self).cfg.token_apply(value)
 
     def _cfg_token_write(self, token: str) -> None:
         """BOT_TOKEN в env агента — атомарно, прочие строки как были."""
@@ -88,8 +61,8 @@ class CfgTokenMixin:
 
     def cfg_token_note_pending(self) -> bool:
         """После перезапуска: бот поднялся на токене с сервера — надо сказать."""
-        return bool(self.db.get_state(_NOTE_KEY))
+        return gw(self).cfg.token_note_pending()
 
     def cfg_token_note_clear(self) -> None:
         """Сказали — метку прочь (не дошло — останется до следующего старта)."""
-        self.db.set_state(_NOTE_KEY, "")
+        gw(self).cfg.token_note_clear()

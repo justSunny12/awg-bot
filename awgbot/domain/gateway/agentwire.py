@@ -17,4 +17,5 @@ def build(services) -> GwAgent:
     """Агент шлюза над базой `services`."""
     clock = Clock(now=lambda: timeutil.now(),
                   add_period=lambda at, kind, extra: timeutil.add_period(at, kind, extra_seconds=extra))
-    return GwAgent(services.db._kernel, clock=clock, actor=actor)
+    from awgbot.domain.gateway import agentmods
+    return GwAgent(services.db._kernel, clock=clock, actor=actor, **agentmods.ports(services))
