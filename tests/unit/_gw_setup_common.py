@@ -29,6 +29,6 @@ def script() -> str:
 
 
 def _helpers(script: str) -> str:
-    """say и run — как в скрипте: run печатает и исполняет через sh -c."""
+    """say, step, show, run_t и run — как в скрипте: run печатает и исполняет команду по аргументам."""
     start = script.index("\nsay()  {") + 1
     return script[start:script.index("\n}\n", script.index("\nrun()  {", start)) + 3]

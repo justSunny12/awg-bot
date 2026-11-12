@@ -209,7 +209,7 @@ def test_previous_guard_table_is_loaded_before_the_link_comes_up(script):
     """Между awg-quick up и nft -f свежей таблицы пользователи сервера AWG доходили
     бы до самого устройства; прежняя таблица держит окно закрытым."""
     step1 = script.split('step "1. Конфиг и подъём $LINK_IF"', 1)[1].split('step "1a.', 1)[0]
-    assert step1.index('nft -f $GUARD_FILE') < step1.index('run "$AWG_QUICK up $LINK_IF"')
+    assert step1.index('nft -f "$GUARD_FILE"') < step1.index('run "$AWG_QUICK" up "$LINK_IF"')
     assert 'if [ -f "$GUARD_FILE" ]' in step1
 
 
@@ -245,7 +245,7 @@ def test_lan_mode_takes_the_lists_lock_and_marks_dnsmasq_only_when_it_installed_
     assert "lists.lock" in apply_wrap and "_lan_apply_locked" in apply_wrap
     body = script.split("_lan_apply_locked() {", 1)[1].split('# ── sysctl: rp_filter loose на LAN', 1)[0]
     assert '_had_dnsmasq=0; command -v dnsmasq >/dev/null 2>&1 && _had_dnsmasq=1' in body
-    assert '[ "$_had_dnsmasq" = "1" ] || run "touch $DNSMASQ_MARK"' in body
+    assert '[ "$_had_dnsmasq" = "1" ] || run touch "$DNSMASQ_MARK"' in body
 
 
 def test_endpoint_names_resolve_through_the_router_not_the_tunnel(script):
@@ -301,7 +301,7 @@ def test_the_link_unit_has_a_start_timeout_and_a_calmer_restart(script):
     assert "TimeoutStartSec=15min" in unit and "RestartSec=60" in unit
     assert '_unit_old="$(cat "$UNIT" 2>/dev/null || true)"' in script
     assert 'if [ "$_unit_old" = "$(cat "$UNIT")" ]; then' in script, "daemon-reload на каждом прогоне"
-    assert 'systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run "systemctl enable awg-link-gw.service"' in script
+    assert 'systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run systemctl enable awg-link-gw.service' in script
 
 
 def test_rollback_clears_our_accepts_by_the_tag_not_every_interface(script):
@@ -309,7 +309,7 @@ def test_rollback_clears_our_accepts_by_the_tag_not_every_interface(script):
     находит по метке, а не перебором всех интерфейсов хоста: тот снимал и чужие."""
     rb = script.split('MODE" = "rollback"', 1)[1].split("exit 0", 1)[0]
     assert "grep -v '^lo$'" not in rb and "fwd_rollback " in rb
-    assert "--comment $FWD_TAG -j ACCEPT" in script.split("fwd_rollback() {", 1)[1].split("\n}\n", 1)[0]
+    assert '--comment "$FWD_TAG" -j ACCEPT' in script.split("fwd_rollback() {", 1)[1].split("\n}\n", 1)[0]
 
 
 def test_bundle_values_are_taken_by_form(script):

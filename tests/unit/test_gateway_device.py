@@ -130,7 +130,7 @@ def test_link_script_rekey_mode_regenerates_keys():
     text = (ROOT / "install" / "routing-link-setup.sh").read_text(encoding="utf-8")
     assert re.search(r"--rekey\)\s+MODE=\"apply\"; REKEY=1", text)
     block = text.split('if [ "$REKEY" = "1" ] && [ -f "$CONF" ]; then', 1)[1].split("fi", 1)[0]
-    assert "awg-quick down $LINK_IF" in block and "rm -f $CONF" in block
+    assert 'awg-quick down "$LINK_IF"' in block and 'rm -f "$CONF"' in block
     assert text.index('if [ "$REKEY" = "1" ]') < text.index('if [ -f "$CONF" ] && [ "$MODE" = "apply" ]'), \
         "снятие конфига — раньше проверки «уже настроено», иначе rekey выходит ни с чем"
 
@@ -195,8 +195,8 @@ def test_script_keeps_link_down_for_a_foreign_gateway(script):
     link = script.split('# ── 1. конфиг и подъём', 1)[1].split("# ── 1a.", 1)[0]
     assert 'if [ "$GW_FOREIGN" = "1" ]' in link
     foreign = link.split('if [ "$GW_FOREIGN" = "1" ]', 1)[1].split("fi", 1)[0]
-    assert "down $LINK_IF" in foreign and "exit 0" in foreign
-    assert script.index('if [ "$GW_FOREIGN" = "1" ]') < script.index('run "$AWG_QUICK up $LINK_IF"')
+    assert 'down "$LINK_IF"' in foreign and "exit 0" in foreign
+    assert script.index('if [ "$GW_FOREIGN" = "1" ]') < script.index('run "$AWG_QUICK" up "$LINK_IF"')
 
 
 def test_unit_carries_gateway_env(script):

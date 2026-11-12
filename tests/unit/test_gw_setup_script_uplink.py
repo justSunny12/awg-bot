@@ -84,14 +84,14 @@ def test_foreign_machine_does_not_switch_its_own_unit_off(script):
     идемпотентен и перепроверяет пометку при каждом старте."""
     assert "systemctl disable awg-link-gw" not in script
     foreign = script.split('if [ "$GW_FOREIGN" = "1" ]; then', 1)[1].split("\nfi\n", 1)[0]
-    assert "down $LINK_IF" in foreign and "exit 0" in foreign
+    assert 'down "$LINK_IF"' in foreign and "exit 0" in foreign
 
 
 def test_unresolved_uplink_leaves_the_link_alone(script):
     """Аплинка не видно вовсе — сказать «шлюз чужой» не по чему: линк не трогаем
     (раньше эта ветка сливалась с чужим шлюзом и линк ложился)."""
     unconf = script.split('if [ "$GW_UNCONFIRMED" = "1" ]; then', 1)[1].split("\nfi\n", 1)[0]
-    assert "down $LINK_IF" not in unconf and 'write_status "unconfirmed"' in unconf
+    assert 'down "$LINK_IF"' not in unconf and "down $LINK_IF" not in unconf and 'write_status "unconfirmed"' in unconf
     step0 = script.split('step "0. Шлюзовое устройство"', 1)[1].split("# ── 1. конфиг", 1)[0]
     assert 'GW_STATUS="unconfirmed"' in step0 and 'elif [ -n "$_others" ]' in step0
 

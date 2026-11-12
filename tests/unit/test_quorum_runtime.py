@@ -2,9 +2,10 @@
 голосующего по плану домена.
 
 Настоящие UDP-сокеты на 127.0.0.1 и петля asyncio; домен — `_Svc` (план,
-такт, ответ на пробу, разбор ответа — моделью); вход в пространство `awg-quo`
-(`netns.listen_in`) подменён вызовом `make()` на месте — сокет зонда
-создаётся тем же путём, что в бою, только без setns.
+такт, ответ на пробу, разбор ответа — моделью); сокет зонда открывает
+служба хоста в том же процессе (`core_inproc`), её вход в пространство
+`awg-quo` (`core/os/netns.listen_in`) подменён вызовом `make()` на месте —
+сокет зонда создаётся тем же путём, что в бою, только без setns.
 
 Цена ошибки: ответчик не на адресе плана — пробы уходят в пустоту, лидер
 лишается кворума при живой сети; ответчик, не закрытый при смене плана, —
@@ -20,9 +21,8 @@ import socket
 
 import pytest
 
-from awgbot.infra import quoprobe
 from awgbot.runtime import quorum as rq
-from awgbot.util import netns
+from awgbot.core.os import netns
 
 pytestmark = pytest.mark.unit
 
@@ -68,7 +68,6 @@ def made(monkeypatch):
         paths.append(path)
         return make()
     monkeypatch.setattr(netns, "listen_in", listen_in)
-    monkeypatch.setattr(quoprobe, "ns_path", lambda: "/run/netns/awg-quo")
     return paths
 
 
@@ -212,9 +211,8 @@ async def test_a_failed_probe_socket_is_retried_not_sooner_than_30_seconds(monke
 
     def listen_in(path, make):
         calls.append(path)
-        raise netns.NetnsError("пространства ещё нет")
+        raise netns.NetnsError("no_ns")
     monkeypatch.setattr(netns, "listen_in", listen_in)
-    monkeypatch.setattr(quoprobe, "ns_path", lambda: "/run/netns/awg-quo")
     svc = _Svc()
     svc.plan = {"responder": None, "probes": {"awgqah": {"node_addr": "127.0.0.1", "resp": "127.0.0.1", "port": 9}}}
     rt = rq.QuorumRuntime(svc, lambda a: asyncio.sleep(0))

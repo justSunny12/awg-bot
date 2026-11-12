@@ -4,8 +4,9 @@ guest.py — гостевой канал на стороне резерва: с�
 `awglink<N>` приходят шлюзы основы. Конверт — `util/gwlink` с ключом из PSK
 стороны зоны (`pairproto.guest_key`), словарь — `pairproto.GUEST_KINDS`.
 
-Сокет создаётся в пространстве зоны (`netns.listen_in`), сам процесс бота
-остаётся в пространстве хоста. Одна сессия на слот: новая вытесняет старую.
+Сокет создаётся в пространстве зоны службой хоста и приходит дескриптором
+(`infra/netsock`), сам процесс бота остаётся в пространстве хоста и в зону не
+входит. Одна сессия на слот: новая вытесняет старую.
 Нонсы — как у канала шлюзов: `hello` несёт нонс шлюза, первое сообщение
 резерва — его нонс. В простое ни байта: `view` и `state` — по смене.
 """
@@ -14,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import socket
 
 from awgbot.util import gwlink, pairproto
 
@@ -51,21 +51,12 @@ class GuestChannelServer:
     async def ensure(self) -> None:
         if self._server is not None:
             return
-        from awgbot.infra import rsvzone
+        from awgbot.infra import netsock, rsvzone
         from awgbot.util import netns
-        path = netns.path_of(rsvzone.ZONE)
-        if not netns.exists(path):
-            return
-
-        def make() -> socket.socket:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            s.bind(("0.0.0.0", self.port))
-            s.listen(16)
-            s.setblocking(False)
-            return s
-
-        sock = await asyncio.to_thread(netns.listen_in, path, make)
+        if not netns.exists(netns.path_of(rsvzone.ZONE)):
+            return                                        # зоны нет — слушать негде, и это не отказ
+        sock = await asyncio.to_thread(netsock.guest_channel, self.port)
+        sock.setblocking(False)
         self._server = await asyncio.start_server(self._serve, sock=sock, limit=gwlink.MAX_LINE)
         log.info("гостевой канал: слушаю в зоне %s порт %s", rsvzone.ZONE, self.port)
 

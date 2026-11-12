@@ -145,5 +145,5 @@ def test_rollback_passes_the_link_the_uplink_and_the_reserve_link(script):
     assert "grep -v '^lo$'" not in rollback, "откат снова перебирает все интерфейсы хоста"
     assert "s/^UPLINK_IF=//p" in rollback and '"$GW_STATUS_FILE"' in rollback
     assert 'fwd_rollback "$LINK_IF" "$_up_if"' in rollback and "awgrsv" in rollback
-    assert rollback.index("fwd_rollback") < rollback.index("rm -f $GUARD_FILE $GW_STATUS_FILE"), \
+    assert rollback.index("fwd_rollback") < rollback.index('rm -f "$GUARD_FILE" "$GW_STATUS_FILE"'), \
         "аплинк читается из статуса после его удаления"

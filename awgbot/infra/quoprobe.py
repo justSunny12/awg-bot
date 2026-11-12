@@ -8,8 +8,8 @@ quoprobe.py — зонды кворума резерва: пространств
 (сервер или шлюз) и порт ответчика (`QuoEnv`): каталог конфигов зондов и
 пространство он знает по стороне сам. `conf_dir()` здесь — тот же каталог для
 чтения состояния агентом. Имена интерфейсов — `awgq<линия><цель>`. Сокет пробы
-процесс пока открывает в пространстве сам (`util/netns.listen_in`) — переедет
-к core вместе с `net.socket`.
+в пространстве зондов открывает тоже core (`net.socket`, `infra/netsock`): имя
+пространства процессу не нужно.
 """
 from __future__ import annotations
 
@@ -17,8 +17,6 @@ import os
 from pathlib import Path
 
 from awgbot.common import config
-
-NS = os.environ.get("QUO_NS", "awg-quo")
 
 
 class QuoError(RuntimeError):
@@ -129,11 +127,6 @@ def wipe() -> str:
     if config.GUEST:
         raise QuoError(GUEST_REFUSED)
     return _result(_call("зонды", lambda z: z.quo_wipe(_env())))
-
-
-def ns_path() -> str:
-    from awgbot.util import netns
-    return netns.path_of(NS)
 
 
 def present(name: str) -> bool:

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import SH
+from tests.unit._gw_setup_common import _helpers
 
 pytestmark = pytest.mark.unit
 
@@ -33,7 +34,8 @@ def _lan_lists_loop() -> str:
 def _enable(tmp_path: Path) -> tuple[subprocess.CompletedProcess, Path, Path]:
     dnsmasq = tmp_path / "dnsmasq.d"; dnsmasq.mkdir(exist_ok=True)
     dump = tmp_path / "var-lib-awg-gw"
-    prog = ('set -e\nrun(){ sh -c "$*"; }\n'
+    script = (ROOT / "install" / "routing-gw-setup.sh").read_text(encoding="utf-8")
+    prog = ('set -e\n' + _helpers(script) + 'MODE=apply\n'
             f'DNSMASQ_D="{dnsmasq}"\nLAN_DUMP="{dump}"\n_dn_changed=0\n'
             + _lan_lists_loop() + 'echo "changed=$_dn_changed"\n')
     r = subprocess.run([SH, "-c", prog], capture_output=True, text=True, timeout=30,

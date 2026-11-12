@@ -39,6 +39,7 @@ from awgbot.core.link import api as link_api
 from awgbot.core.job import api as job_api
 from awgbot.core.host import api as host_api
 from awgbot.core.lan import api as lan_api
+from awgbot.core.net import api as net_api
 from awgbot.core.zone import api as zone_api
 from awgbot.core.update import api as update_api
 from awgbot.proto.client import remote
@@ -147,6 +148,11 @@ def host() -> host_api.Api:
 def update() -> update_api.Api:
     """Установка выпуска: архив дескриптором, фиксация и откат набора, отметка жизни."""
     return _stub("update", update_api.Api)
+
+
+def net() -> net_api.Api:
+    """Сокеты в пространствах зондов кворума и гостевой зоны и привязанные к интерфейсу AWG — дескриптором."""
+    return _stub("net", net_api.Api)
 
 
 def job() -> job_api.Api:

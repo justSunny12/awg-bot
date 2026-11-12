@@ -109,7 +109,7 @@ def test_plumbing_is_one_nft_table(script):
     """MASQUERADE, изоляция, метки Telegram и защита машины — в одной таблице,
     атомарно (объявить → удалить → создать), с проверкой синтаксиса до записи."""
     assert "table $GUARD_TABLE\ndelete table $GUARD_TABLE\ntable $GUARD_TABLE {" in script
-    assert "nft -c -f" in script and 'run "nft -f $GUARD_FILE"' in script
+    assert "nft -c -f" in script and 'run nft -f "$GUARD_FILE"' in script
     body = script.split("GUARDEOF", 1)[1]
     assert 'iifname "$LINK_IF" ip daddr @private4 drop' in body
     assert 'iifname "$LINK_IF" accept' in body
@@ -153,8 +153,8 @@ def test_legacy_iptables_is_removed_on_apply_and_rollback(script):
     rb = script.split('step "Снятие"', 1)[1].split("exit 0", 1)[0]
     assert "legacy_cleanup" in rb and "nft delete table $GUARD_TABLE" in rb
     cleanup = script.split("legacy_cleanup() {", 1)[1].split("\n}\n", 1)[0]
-    for frag in ("-D FORWARD -i $LINK_IF -j $FWD_CHAIN", "-t nat -D POSTROUTING -s $CLIENT_SUBNET",
-                 "iptables -X $FWD_CHAIN", "-t mangle -D OUTPUT -d $n -j MARK"):
+    for frag in ('-D FORWARD -i "$LINK_IF" -j "$FWD_CHAIN"', '-t nat -D POSTROUTING -s "$CLIENT_SUBNET"',
+                 'iptables -X "$FWD_CHAIN"', '-t mangle -D OUTPUT -d "$n" -j MARK'):
         assert frag in cleanup, frag
     assert 'if [ "$MODE" = "plan" ]' in cleanup, "в режиме показа циклы -C/-D не сходятся"
 
@@ -166,8 +166,8 @@ def test_networkd_is_told_to_keep_foreign_rules_and_policy_is_reasserted(script)
     part = script.split('step "1b.', 1)[1].split('step "2.', 1)[0]
     assert "ManageForeignRoutes=no" in part and "ManageForeignRoutingPolicyRules=no" in part
     assert "/etc/systemd/networkd.conf.d/awg-gw.conf" in part
-    assert 'ip rule add fwmark $TG_MARK lookup $UPLINK_TABLE' in part
-    assert 'ip route replace default dev $UPLINK_IF table $UPLINK_TABLE' in part
+    assert 'ip rule add fwmark "$TG_MARK" lookup "$UPLINK_TABLE"' in part
+    assert 'ip route replace default dev "$UPLINK_IF" table "$UPLINK_TABLE"' in part
     rollback = script.split('MODE" = "rollback"', 1)[1].split("exit 0", 1)[0]
     assert "networkd.conf.d/awg-gw.conf" in rollback
 
@@ -325,8 +325,8 @@ def test_rollback_keeps_the_local_firewall_env(script):
     """Адреса и порт в firewall.env — данные человека: --rollback откладывает
     файл в .bak, а не удаляет вместе с обвязкой."""
     rollback = script.split('MODE" = "rollback"', 1)[1].split("exit 0", 1)[0]
-    assert 'mv -f $FW_ENV $FW_ENV.bak' in rollback
-    assert "$FW_ENV $GW_STATUS_FILE" not in rollback
+    assert 'mv -f "$FW_ENV" "$FW_ENV.bak"' in rollback
+    assert '"$FW_ENV" "$GW_STATUS_FILE"' not in rollback
 
 
 def test_unit_gets_no_new_environment_lines_for_ssh(script):

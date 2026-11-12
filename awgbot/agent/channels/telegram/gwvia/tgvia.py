@@ -44,6 +44,7 @@ rn: Any = None                                      # awgbot.domain.notices.rese
 rsvlink: Any = None                                 # awgbot.infra.gwguard.rsv — в момент вызова
 uplink: Any = None                                  # awgbot.domain.gateway.reserve.uplink — в момент вызова
 uplinktxn: Any = None                               # awgbot.infra.gwguard.uplinktxn — в момент вызова
+netsock: Any = None                                 # awgbot.infra.netsock — в момент вызова
 ReserveTgViaMixin: Any = None                       # прежний класс-примесь: собирает прежний путь
 
 
@@ -242,18 +243,26 @@ __all__ = ["ReserveTgViaMixin"]
 
 
 UPLINK_PROBE_TIMEOUT = 2.0
+UNBOUND_SAY_EVERY_S = 600     # «проба без привязки» — в журнал не чаще, на интерфейс
+_unbound_said: dict[str, float] = {}
 
 
 def _dns_probe(resolver: str, iface: str, timeout: float = UPLINK_PROBE_TIMEOUT) -> bool:
-    """Один DNS-запрос (A «.») к резолверу через интерфейс; любой ответ — жизнь."""
+    """Один DNS-запрос (A «.») к резолверу через интерфейс; любой ответ — жизнь.
+    Сокет, привязанный к интерфейсу, открывает служба хоста. Её отказ пробу не
+    отменяет: запрос уходит без привязки, как уходил при отказе привязки и прежде,
+    но причина — в журнале."""
     qid = int(time.time()) & 0xFFFF
     msg = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + b"\x00" + struct.pack(">HH", 2, 1)
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        try:
-            s.setsockopt(socket.SOL_SOCKET, 25, iface.encode() + b"\x00")   # SO_BINDTODEVICE
-        except OSError:
-            pass
+        s = netsock.uplink_dns(iface)
+    except OSError as e:
+        now = time.monotonic()
+        if now - _unbound_said.get(iface, -UNBOUND_SAY_EVERY_S) >= UNBOUND_SAY_EVERY_S:
+            _unbound_said[iface] = now
+            log.info("обход: проба аплинка %s — без привязки к интерфейсу: %s", iface, e)
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
         s.settimeout(timeout)
         s.sendto(msg, (resolver, 53))
         data, _ = s.recvfrom(512)

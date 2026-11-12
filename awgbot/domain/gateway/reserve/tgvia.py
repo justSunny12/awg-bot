@@ -25,6 +25,7 @@ _wire.late(_m, {
     'rsvlink': ('awgbot.infra.gwguard', 'rsv'),
     'uplink': ('awgbot.domain.gateway.reserve', 'uplink'),
     'uplinktxn': ('awgbot.infra.gwguard', 'uplinktxn'),
+    'netsock': ('awgbot.infra', 'netsock'),
 })
 _m.ReserveTgViaMixin = _wire.mixin('ReserveTgViaMixin', _m, '',
     methods=(
