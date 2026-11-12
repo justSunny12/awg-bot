@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from awgbot.agent.gw.host._link import _STATIC_TTL as _TTL
-from awgbot.agent.gw.mon._alerts import _STREAK_EVENTS  # noqa: F401 — прежнее имя
+from awgbot.agent.gw.mon.streaks import STREAK_EVENTS as _STREAK_EVENTS  # noqa: F401 — прежнее имя
 from awgbot.domain.gateway.agentports_host import module
 from awgbot.domain.gateway.base import GwStatus  # noqa: F401 — прежнее имя снимка
 

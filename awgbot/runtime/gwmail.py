@@ -51,7 +51,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
-from awgbot.agent.gw.mon._alerts import _STREAK_EVENTS
+from awgbot.agent.gw.mon.streaks import STREAK_EVENTS
 from awgbot.common.alertmail import WHY_GW_NOBOT, by_mail
 from awgbot.util import timeutil
 
@@ -64,7 +64,7 @@ MAX_AGE_S = 72 * 3600                  # запись очереди старш�
 QUEUE_KEY = "gw_mail_queue"            # очередь неушедших писем в состоянии шлюза
 _TAG = re.compile(r"<[^>]+>")
 # тревоги серий монитора: пока беда длится, он строит их каждый такт сам
-_MONITOR_KINDS = frozenset(on for on, _off, _variant in _STREAK_EVENTS.values())
+_MONITOR_KINDS = frozenset(on for on, _off, _variant in STREAK_EVENTS.values())
 
 
 def _monitor(kind: str) -> bool:

@@ -3,31 +3,17 @@ from __future__ import annotations
 
 import html
 import socket
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from awgbot.agent.gw.host.keys import log
 from awgbot.agent.gw.mon._ports import Status
+from awgbot.agent.gw.mon.streaks import STREAK_EVENTS
 from awgbot.agent.kernel.transit import Notification
 from awgbot.common.gwchan.gwchecks import CHECK_EGRESS, CHECK_GROUPS_SOFT
 from awgbot.proto import events as ev
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.mon.ops import Mon
-
-# ключ стрика → (событие тревоги, событие отбоя, вариант). Ключ и есть то, что
-# измеряют, — имена берутся по нему, подпись _streak_alert при этом не растёт.
-_STREAK_EVENTS: Final[dict[str, tuple[str, str, str]]] = {
-    "link": (ev.evt_gateway_link_down, ev.evt_gateway_link_up, ""),
-    "egress": (ev.evt_gateway_uplink_down, ev.evt_gateway_uplink_up, ""),
-    "plumbing": (ev.evt_gateway_plumbing_broken, ev.evt_gateway_plumbing_restored, ""),
-    "lan": (ev.evt_gateway_transit_broken, ev.evt_gateway_transit_restored, ""),
-    "kernels": (ev.evt_health_kernel_module_missing, ev.evt_health_kernel_module_restored, ""),
-    "power": (ev.evt_health_power_low, ev.evt_health_power_restored, ""),
-    "temp": (ev.evt_health_overheat, ev.evt_health_overheat_cleared, ""),
-    "cpu": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "cpu"),
-    "ram": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "ram"),
-    "disk": (ev.evt_health_resource_high, ev.evt_health_resource_recovered, "disk"),
-}
 
 
 def streak_alert(m: "Mon", key: str, bad: bool | None, streak: int,
@@ -36,7 +22,7 @@ def streak_alert(m: "Mon", key: str, bad: bool | None, streak: int,
     """Гистерезис по стрикам — общий с основным ботом (domain/alerts):
     алерт после N плохих замеров подряд, отбой после N хороших, «взведён»
     — по факту доставки."""
-    kind_on, kind_off, variant = _STREAK_EVENTS.get(key, ("", "", ""))
+    kind_on, kind_off, variant = STREAK_EVENTS.get(key, ("", "", ""))
     return m.p.alerts.streak((f"gwst_hi_{key}", f"gwst_lo_{key}", f"gwst_armed_{key}"),
                              bad, streak, on_text, off_text, loud=loud, critical=critical,
                              kind_on=kind_on, kind_off=kind_off, variant=variant)

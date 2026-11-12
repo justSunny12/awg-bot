@@ -1,6 +1,6 @@
 """Тревоги монитора в очереди писем шлюза без бота (runtime/gwmail.py).
 
-Тревоги серий монитора (виды тревог `_STREAK_EVENTS`) он пересобирает сам каждый
+Тревоги серий монитора (виды тревог `STREAK_EVENTS`) он пересобирает сам каждый
 такт, пока беда длится. Поэтому после перезапуска такие записи из сохранённой
 очереди не поднимаются (снимаются строкой журнала с числом), а прочие письма
 переживают перезапуск, как прежде. Пока тревога ждёт в очереди, новый такт
@@ -22,7 +22,7 @@ import logging
 
 import pytest
 
-from awgbot.agent.gw.mon._alerts import _STREAK_EVENTS
+from awgbot.agent.gw.mon.streaks import STREAK_EVENTS
 from awgbot.common import config
 from awgbot.domain import alerts
 from awgbot.runtime import gwmail
@@ -32,7 +32,7 @@ from tests.unit.test_gwmail import ADMIN, _note, _Svc
 pytestmark = pytest.mark.unit
 
 KEY = "egress"
-ON, OFF, _VARIANT = _STREAK_EVENTS[KEY]
+ON, OFF, _VARIANT = STREAK_EVENTS[KEY]
 KEYS = (f"gwst_hi_{KEY}", f"gwst_lo_{KEY}", f"gwst_armed_{KEY}")
 STREAK = 2
 
@@ -118,7 +118,7 @@ async def test_a_lasting_trouble_is_mailed_once_the_monitor_rebuilds_it(svc):
     assert svc.sent == ["DUMMY-egress-down"], "показанная тревога ушла второй раз"
 
 
-@pytest.mark.parametrize("kind", sorted({f"{on}.{v}" if v else on for on, _off, v in _STREAK_EVENTS.values()}))
+@pytest.mark.parametrize("kind", sorted({f"{on}.{v}" if v else on for on, _off, v in STREAK_EVENTS.values()}))
 def test_every_monitor_alarm_kind_is_dropped_on_load(svc, kind):
     svc.db.kv[gwmail.QUEUE_KEY] = json.dumps([{"text": "DUMMY-alarm", "kind": kind, "at": timeutil.now_iso()}])
     assert gwmail.Mailbox(svc).pending() == 0
