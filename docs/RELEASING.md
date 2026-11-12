@@ -139,7 +139,11 @@ GitHub `vX.Y.Z.P — …`.
   `#requires_gw_…` — агенту шлюза. **Строка ставится только той роли, чей
   код релиз меняет.** Только основной бот (механика пользователей, резолвер
   пользователей, резолвер администратора — `install/awg-admin-dns-setup.sh` и
-  `infra/admindns.py`, переезд, файервол ВПС — `infra/nftguard/`, пакеты
+  `infra/admindns.py`, переезд, файервол ВПС — `infra/nftguard/` и команда
+  терминала поверх агента: `tools/firewall_trial.py`, аварийный `off`
+  `tools/firewall_lever.py`, исполнитель для терминала в процессе бота
+  `runtime/fwterm.py` (сам `tools/firewall.py` развилкой зовёт и
+  `tools/firewall_gw.py` шлюза — его правка адресуется обеим ролям), пакеты
   сервисного слоя `domain/services/gateway_link/` (слоты, линк, смена ключей
   линка и токена бота шлюза) и `domain/services/traffic/` (опрос трафика,
   лимиты, бонус), резервная копия — модуль агента `agent/backups/` (секрет
@@ -294,13 +298,17 @@ GitHub `vX.Y.Z.P — …`.
   `inbound_tgwait`), `openproc`, `notify`, `traffic`, `away` —
   `agent/reserve/move/`; `dns` — `agent/reserve/record/`; `rfzone`,
   `zonelinks` — `agent/reserve/zone/`; `compat`, `compat_after`, `invite`,
-  `keys`, `pairing`, `peeradmin`, `screen`, `state`, `unpair` —
-  `agent/reserve/pair/`; `session`, `liveness`, `gwside`, `gwguest` —
+  `keys`, `pairing`, `peeradmin`, `screen`, `state`, `unpair`, `floor` (вторая
+  сторона без новой формы канала) — `agent/reserve/pair/`, форма канала и пол
+  пары — `common/pairid1.py`; договор резерва — `agent/reserve/ops.py` и
+  `agent/reserve/_main.py`; `session`, `liveness`, `gwside`, `gwguest` —
   `agent/reserve/session/`; `rfpeer/` — `agent/reserve/rfpeer/`; `package`,
   `merge_ops` — `agent/reserve/package/`; `guest` — `agent/reserve/guest/`;
   `journal/` — `agent/reserve/journal/`; `tgpool` —
   `agent/channels/telegram/pool/`, `pult/` — `agent/channels/telegram/pult/`,
-  `inbound_tgwait` — `agent/channels/telegram/tgwait/` (всё это — строка
+  `inbound_tgwait` — `agent/channels/telegram/tgwait/`, передать и забрать канал
+  Telegram пары — `agent/channels/telegram/ops.py`, `right.py` и мост к поллингу
+  `runtime/tgexec.py` (всё это — строка
   `main`); сторона шлюза `domain/gateway/reserve/` — `agent/gw/reserve/`, её
   `tgvia` — `agent/channels/telegram/gwvia/` (обе роли, как прежний путь).
   Только основной бот —
@@ -311,7 +319,9 @@ GitHub `vX.Y.Z.P — …`.
   `keyboards/reserve.py`, слияние `domain/backup/merge/reserve.py`,
   `domain/services/selfhost.py` (собственный адрес сервера для линков
   шлюзов и токена подключения), пакет переезда `util/rsvpkg/`, приглашение в
-  пару `util/pairtoken.py`, API провайдеров DNS `util/dnsapi/`, сетевые
+  пару `util/pairtoken.py`, API провайдеров DNS `util/dnsapi/` (тела — в
+  `agent/reserve/record/dnsapi/`), хранилище пары `agent/reserve/pair/store.py`
+  (прежний путь — `infra/db/reserve.py`), сетевые
   пространства `util/netns.py` и скрипты зоны и пары
   (`install/reserve-zone-setup.sh`, `install/reserve-pair-setup.sh`): их не зовёт ни один агент, и общее
   правило «`util/…` — обе» к ним не относится. Туда же — пакет переезда
@@ -355,9 +365,11 @@ GitHub `vX.Y.Z.P — …`.
   и хранение у него, передача права записи, хвост старой эпохи, журнал
   гостя), возможности `jrn1`/`pkg3` в `domain/services/reserve/compat.py`,
   снимок журнала в пакете (`util/rsvpkg/bot.py`) и открытие по журналу в
-  `tools/rsvopen.py`. А нижний слой журнала — `util/rsvjrn/` (классы данных,
+  `tools/rsvopen.py`. А нижний слой журнала — `util/rsvjrn/` (тела с 5.0.0 — в
+  `agent/reserve/journal/store/`, прежний путь отдаёт тот же модуль; классы данных,
   временные триггеры, записи, сегменты, применение, перебазирование) и
-  `infra/db/jrn.py` с таблицами `jrn_*` — общий код базы: триггеры запрета
+  `infra/db/jrn.py` и `infra/db/jrntail.py` (тела там же, в
+  `agent/reserve/journal/store/`) с таблицами `jrn_*` — общий код базы: триггеры запрета
   ставятся на каждое соединение `infra/db` и у агента, поэтому их правка, как
   всякий `db/*`, адресуется обеим ролям. Правка `jobs.py` задевает и обычный основной бот (те же
   задания), но не агента. `bot/middleware.py` и `agent/access_cache.py` (роль
@@ -848,7 +860,7 @@ release edit vX.Y.Z.P --prerelease --title "vX.Y.Z.P — снят: <причин
 | Уборка копии раздела `reserve` из `app.yaml` (след шима переноса 4.2.0): вторая половина обновления после снимка данных снимает раздел из живого `app.yaml` вместе с комментарием 4.2.0 над ним; восстановление резервной копии 4.x снимает его тем же правилом из `app.yaml` копии (только раздел с меткой переноса) — там же, где её база проходит шаг схемы | `awgbot/common/movedconf.py` (правило); `install/lib/update.sh` (`conf_drop_moved_copy` и его вызов в `cmd_post_update`); `awgbot/agent/backups/legacy42.py` (`drop_moved_conf` в шаге схемы копии) | Обновление — `UPDATE_FROM` не ниже первого выпуска, несущего шаг (хост ниже него ещё может нести копию); восстановление — вместе с приёмом копий 4.x через шаг схемы (`BACKUP_FLOOR`): копии линии раздела не несут |
 | Прежнее имя служебного пользователя «Устройства без клиента» (до 4.0.2 включительно): переименование на старте | `awgbot/infra/db/schema/selects.py` (`LEGACY_SERVICE_CLIENT_NAME`), `SchemaMixin._ensure_service_client` | `UPDATE_FROM ≥ 4.1.0` **и** `COMPAT_FLOOR ≥ 4.1.0`: копия 4.0.x несёт прежнее имя. **Границы выполнены** (`UPDATE_FROM` 4.2.0, `COMPAT_FLOOR` 4.9.0) — снять на приборке |
 | Снимок списка v1 (4.1.0, без `exp` и `msg`): читается как есть, срок — из `at` | `awgbot/infra/db/listsnap` (`__init__`, `expiry`) | `UPDATE_FROM ≥ 4.1.1` **и** `COMPAT_FLOOR ≥ 4.1.1`: хост 4.1.0 и копия 4.1.0 несут v1 в базе. **Границы выполнены** — снять на приборке |
-| Ключ пакета переезда открытым — `go{k}` от основы без `seal1` (до 4.2.0; с 4.2.0 — только конвертом `go{sealed, oid}`) | `awgbot/agent/reserve/move/inbound_go.py` (`reserve_go_in`, ветка `k_hex`), `outbound_move.py` (проверка `seal1`), поле `k` слова `go` в `awgbot/util/pairproto.py` | **Границы выполнены** с 4.2.0: пара ниже `PAIR_FLOOR = "4.2.0"` (`agent/reserve/pair/compat.py`) не создаётся, у откатившейся стороны направления «не готовы» — снять на приборке |
+| Ключ пакета переезда открытым — `go{k}` от основы без `seal1` (до 4.2.0; с 4.2.0 — только конвертом `go{sealed, oid}`) | `awgbot/agent/reserve/move/inbound_go.py` (`reserve_go_in`, ветка `k_hex`), `outbound_move.py` (проверка `seal1`), поле `k` слова `go` в `awgbot/util/pairproto.py` | **Границы выполнены** с 4.2.0: пара ниже `PAIR_FLOOR` (`common/pairid1.py`, сейчас `"4.9.0"`; до 5.0.0 — `"4.2.0"`) не создаётся, у откатившейся стороны направления «не готовы» — снять на приборке |
 | Остаток прерванной записи юнита обвязки прежних выпусков на шлюзе (`<юнит>.tmp` рядом; запись с 4.2.0 — своим временным файлом, с 5.0.0 строки юнита пишет core): снимается при правке строк юнита | `awgbot/core/unit/ops.py` (`_env_put`, `legacy_tmp`) | `UPDATE_FROM ≥ 4.2.0` для роли gw: шлюз 4.1.x ещё мог оставить хвост; копий это не касается. **Граница выполнена** — снять на приборке |
 | Колонка `snap_i` таблицы журнала данных резерва — не используется (снимок — `rsv_jrn_out.snap_i`) | `awgbot/infra/db/schema/ddl.py` | При следующей правке схемы, поднимающей `COMPAT_FLOOR` (§2): копия с колонкой на код без неё не вернётся. **Граница выполнена** (`COMPAT_FLOOR` 4.9.0 вместе с шагом схемы 1) — снять следующим шагом схемы |
 | Приём прежней обвязки хоста при первом старте core (5.0.0): блокировки устройств правилами iptables → набор, маркировка VPN-транзита на ipset и iptables → таблица `awg_bot_route` (с переносом наученных адресов), перехват DNS и отказ DoT правилами iptables → таблица `awg_bot_dns`; у гостевого экземпляра — то же для блокировок | `awgbot/core/fw/drop.py` (`_adopt`, `_sweep`), `awgbot/core/route/legacy.py`, `install/routing-host-setup.sh` (`drop_old_intercept`), `awgbot/infra/awg/blocks_zone.py` (`_move_legacy`) | `UPDATE_FROM ≥ 5.0.0`: хост 4.2.x ещё несёт прежние правила; копий это не касается (правил ядра в них нет) |
@@ -863,6 +875,7 @@ release edit vX.Y.Z.P --prerelease --title "vX.Y.Z.P — снят: <причин
 | Откат кода без копии прежних юнитов (`.prev-units` в каталоге прежнего кода нет — его отодвигал скрипт до 5.0.0): юниты приложения не трогаются | `install/lib/prevhost.sh` (`prev_units_restore`, ветка без каталога) | `UPDATE_FROM ≥ 5.0.0`: прежний код всегда отодвигает скрипт, который копию кладёт. Копий не касается |
 | Сопряжение с пригласившим, который не называет линию базы (поле `line` в `pair_ok`; до 5.0.0 его нет): пара создаётся без сверки линий, а слово отказа принявшего `pair_refused{same_line}` такой пригласивший не знает и просто теряет сессию | `awgbot/agent/reserve/pair/pairing.py` (`line` пусто — без сверки), `awgbot/runtime/pairlink/client.py` (отказ пригласившему) | `PAIR_FLOOR` не ниже первого выпуска, шлющего `line` (5.0.0): пара с выпуском без поля не создаётся. Копий не касается |
 | Отпечаток раздела `reserve` у агента 4.2.0 — без имени второго сервера: сервер считает его совпадением со своим (иначе карточка шлюза держала бы «расходится» навсегда) | `awgbot/domain/services/gwchannel/cfg.py` (`_gwcfg_reserve_print_v420` и его вызов) | `UPDATE_FROM ≥ 5.0.0` для роли gw: агент 4.2.x на связи больше не встречается. Копий не касается |
+| Вторая сторона пары без новой формы канала (`id1`; сервер 4.2.x, сопряжённый до обновления этого): урезанное `st` (возможности прежнего перечня, `ready` выключен, без полей новой схемы и описателя администратора, ход переезда без эпизода — как у сервера, который никого не несёт), число `admin_id` в каждом `st`, молчание пакета, журнала, голосования и переезда кнопкой и отказ на них (`released` — только в идущем возврате), её пакет без записи на диск с подтверждением `pkg_ok`, снятие ограждения кворума, приём администратора второго сервера одним номером и запись `rsv_peer_admin` прежнего вида (только номер) | `awgbot/agent/reserve/pair/floor.py` (`st_below_floor`, `reserve_pkg_in_bare`, `reserve_pkg_in_named`), `awgbot/common/pairid1.py` (`BELOW_FLOOR*`, `CAPS_PRIOR`, `prior_caps`), `compat.peer_below_floor` и `_below_floor_why` в `awgbot/agent/reserve/pair/compat.py`, точки отправки и разбора канала пары (`awgbot/runtime/pairlink/common.py`, `inbound.py`), ветки «вторая сторона без `id1`» в такте кворума и его ограждении (`awgbot/agent/reserve/quorum/tick.py`, `fence.py`), в сборке пакета (`awgbot/agent/reserve/package/package.py`) и в сессии (`awgbot/agent/reserve/session/session.py`), прежний путь по числу в `awgbot/agent/reserve/pair/peeradmin.py` | Пара со стороной без `id1` больше невозможна: сопряжённая с 4.2.x пара сама не распадается, поэтому снимать — только вместе с правилом, которое такую пару снимает или отказывает ей (решение — строкой «минимум пары → …» в коммите); `UPDATE_FROM` и `COMPAT_FLOOR` этой стороны не касаются — это другой хост. Копий не касается |
 | Порог привилегированных портов зоны при `--take` поверх оболочки, поднятой прежним выпуском (тот порога не ставил) | `install/reserve-zone-setup.sh` (вызов `zone_port_floor` в `cmd_take`) | `UPDATE_FROM ≥ 5.0.0` **и** `COMPAT_FLOOR ≥ 5.0.0`: оболочку, пережившую обновление до перезагрузки, ставил выпуск не ниже 5.0.0 |
 | Причина хода набора прежнего вида — словами, а не кодом (до 5.0.0): поля `reason`, `reason_main` хода и `error` шлюза в наборе, записанные строкой, показываются как есть, а договору отдаются кодом по тем же словам (ход переживает обновление самого сервера — сервер шаг своего же хода) | `awgbot/agent/updates/fleet/_contract.py` (`reason`, ветка строки), `awgbot/domain/fleet/words.py` (`legacy`, `reason_of`, `stored` — ветка строки), `awgbot/domain/fleet/server.py` (`_code`: слова прежних вызывающих) | `UPDATE_FROM` не ниже первого выпуска с кодами в полях хода (≥ 5.0.0) **и** `BACKUP_FLOOR` не ниже него: бэкап 4.x несёт ход прежнего вида, а идущий ход той же версии восстановление не забывает |
 | Приём бэкапов выпусков 4.x (метка схемы 2, база без шагов схемы) через шаг схемы во временном каталоге; нижняя граница копий `BACKUP_FLOOR` 4.2.0 | `awgbot/common/compat.py` (`BACKUP_FLOOR`), `awgbot/agent/backups/legacy42.py` (`former`, `migrate_copy`) и его вызов в `_inspect.py`, ветки базы без шагов и метки 2 в `awgbot/agent/backups/_accept.py` (`SCHEMA_42`), `tools/restore_merge.py` (`--migrate`), `tools/restore_release.py` (ответ `same` для 4.x), `install/lib/restore.sh` (печать `step1` сторожа метки и вызов `--migrate`) | Сдвиг `COMPAT_FLOOR`, после которого бэкапы 4.x больше не применяются (решение о конце их приёма — тем же коммитом, строкой «минимум совместимости → …»): до него бэкап 4.2.x возвращает базу без шагов схемы |
