@@ -87,9 +87,10 @@ async def test_the_wire_carries_the_command_and_the_answer(services, link, monke
     await gw.send("upd_ack", {"id": got["id"], "state": "done", "step": "v4.0.1", "version": "4.0.1", "error": ""})
     await _until(lambda: services.fleet_slot(1).get("state") == "done")
     assert services.fleet_slot(1)["state"] == "done"
-    await _until(lambda: shown)
-    assert eventkit.names(shown) == [ev.evt_gateway_caught_up], [n.text for n in shown]
-    assert "«NASPi»" in shown[0].text and "v4.0.1" in shown[0].text, shown[0].text
+    await _until(lambda: eventkit.queued(services, ev.evt_gateway_caught_up))
+    [caught] = eventkit.queued(services, ev.evt_gateway_caught_up)
+    assert caught.fields["slot"] == {"id": 1, "name": "NASPi"} and caught.fields["version"] == "4.0.1", caught.fields
+    assert shown == [], "о догоне сказано и прежним уведомлением"
     await gw.close()
 
 

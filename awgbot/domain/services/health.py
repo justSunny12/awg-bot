@@ -3,7 +3,9 @@ health.py — здоровье хоста: живость службы AWG, пр
 обновление статуса по кнопке, перезапуск AWG.
 
 Решает и хранит модуль здоровья агента (`self.agent.health`); здесь — прежние
-имена `Services` поверх него: прежние тексты, адресат и признаки уведомлений.
+имена `Services` поверх него: простой службы — событием очереди, тревоги ресурсов —
+прежними текстами, адресатом и признаками уведомлений (те же события выпускает и
+монитор шлюза прежним путём).
 Живость здесь меряется прежним `self.server_ok()` — подмена метода на
 экземпляре действует и на кнопку обновления, и на отметку без прогрева.
 """
@@ -18,7 +20,7 @@ from awgbot.common import settings
 from awgbot.domain.services.types import Notification
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.render import health as _health_words, interface as _iface_words
+from awgbot.render import health as _health_words
 from awgbot.util import timeutil
 
 
@@ -39,19 +41,19 @@ class HealthMixin:
         """Громкий алерт при НЕПРЕРЫВНОМ простое awg-сервиса ≥ N минут.
         Начало простоя и «алерт за этот эпизод отправлен» держит модуль
         здоровья в своём состоянии (переживает рестарт бота). Мигнул вверх →
-        сброс. Возвращает список Notification (0 или 1)."""
+        сброс. Алерт — событием в очередь; уведомлений не возвращает."""
         note = self.agent.health.downtime(ok)
-        return [] if note is None else [self.service_stayed_down_alert(note)]
+        if note is not None:
+            self.service_stayed_down_alert(note)
+        return []
 
-    def service_stayed_down_alert(self, note: HealthNote) -> Notification:
-        """Уведомление «служба не поднимается дольше порога». «Простой со
-        звуком» управляет только звуком (как у агента): выключен — алерт всё
-        равно приходит, но по правилам тихих часов."""
-        return Notification(
-            _admin(),
-            _iface_words.service_stayed_down(note.minutes),
-            force_sound=settings.get_bool("app.monitoring.service_failure_alert_loud", True),
-            critical=True, kind=ev.evt_interface_service_stayed_down)
+    def service_stayed_down_alert(self, note: HealthNote) -> None:
+        """Событие «служба не поднимается дольше порога» (письмо — сразу). «Простой
+        со звуком» управляет только звуком (как у агента): выключен — алерт всё
+        равно приходит, но по правилам тихих часов (вариант `calm`)."""
+        loud = settings.get_bool("app.monitoring.service_failure_alert_loud", True)
+        self.agent.events.emit(ev.evt_interface_service_stayed_down, "loud" if loud else "calm",
+                               {"minutes": int(note.minutes)})
 
     # ── Статус сервера (мониторинг) ──────────────────────────────────────────
 

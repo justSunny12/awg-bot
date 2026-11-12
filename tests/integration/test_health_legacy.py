@@ -15,8 +15,9 @@ import datetime
 import pytest
 
 from awgbot.common import settings
-from awgbot.proto import events as ev
+from awgbot.proto import events as ev, events_load
 from awgbot.util import timeutil
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -57,8 +58,10 @@ def test_the_downtime_alert_carries_its_event(services):
     minutes = settings.get_int("app.monitoring.service_failure_alert_minutes", 5)
     services.db.set_state("service_down_since",
                           timeutil.to_iso(timeutil.now() - datetime.timedelta(minutes=minutes + 1)))
-    notes = services.service_failure_alerts(False)
-    assert [(n.kind, n.critical) for n in notes] == [(ev.evt_interface_service_stayed_down, True)]
+    assert services.service_failure_alerts(False) == [], "алерт — событием, не уведомлением"
+    [alert] = eventkit.queued(services, ev.evt_interface_service_stayed_down)
+    assert (alert.variant, alert.urgency, alert.fields) == ("loud", "critical", {"minutes": minutes}), alert
+    assert events_load.catalog()[alert.kind].resolved(alert.variant).mail_now, "письмо сразу — как прежде"
 
 
 def test_a_refused_restart_answers_with_the_host_service_reply(services, monkeypatch):

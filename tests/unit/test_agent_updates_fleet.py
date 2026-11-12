@@ -12,7 +12,7 @@
   до тела;
 - операции договора отвечают типами договора: команды шлюзам, факты вместо
   уведомлений, причины кодами, отказы — `failed{why}`;
-- уведомление из факта — тот же текст и те же признаки, что строил прежний код.
+- событие из факта — тот же текст (шаблоном) и те же признаки, что строил прежний код.
 """
 from __future__ import annotations
 
@@ -37,6 +37,7 @@ from awgbot.domain.services import Services, agentwire
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.util import timeutil
+from tests import eventkit
 from tests.unit import _fleet_common as _fc
 from tests.unit._fleet_common import rel
 
@@ -242,30 +243,53 @@ def test_a_silent_gateway_is_the_no_answer_code_and_its_words_are_stored(fleet, 
     assert Words().stored(fleet.st(1)["error"]) == notes_.GW_NO_ANSWER, "на экране — другие слова причины"
 
 
-def test_the_prior_note_is_built_from_the_fact_with_the_same_text_and_marks(fleet):
+def test_the_event_is_built_from_the_fact_with_the_same_text_and_marks(fleet):
+    """Событие из факта: администратору, без звука, с «🔁 Повторить» слота; текст шаблона по
+    полям события — тот же, что у прежней функции текста."""
+    from datetime import timezone
+
+    from awgbot.bot import notifier
+    from awgbot.bot.events import href, markup
+    from awgbot.render import events as render
     _behind(fleet)
     fleet.hello(1, "3.4.0")
+    eventkit.take(fleet.s)
     out = fleet.ack(1, "failed", error="E-NET")
-    assert out.facts == [] and len(out.notes) == 1
-    note = out.notes[0]
+    assert out.facts == [] and out.notes == []
+    [note] = eventkit.take(fleet.s)
     gw = fleet.s.db.gateway(1)
+    bot = getattr(fleet.s, "bot_username", "") or ""
     want = notes_.gw_catchup_failed(fleet.s._gw_name(gw), gw.label or "", "v3.4.1", "E-NET", 1, slot=1,
-                                    bot_username=getattr(fleet.s, "bot_username", "") or "")
-    assert (note.tg_id, note.text, note.silent, note.action) == (config.ADMIN_ID, want, True, ("gw_retry", 1))
+                                    bot_username=bot)
+    shown = render.resolve_refs(render.find(note.kind, note.variant, "admin").marked(note.fields, timezone.utc),
+                                href.of(fleet.s))
+    assert (note.role, note.urgency, shown) == ("admin", "silent", want)
+    assert markup.of(note.actions, note.fields) == notifier.action_markup(("gw_retry", 1))
     assert (note.kind, note.variant) == (ev.evt_gateway_catchup_failed, "retry")
 
 
-def test_a_caught_up_gateway_is_a_fact_and_the_prior_note(fleet):
+def test_a_caught_up_gateway_is_a_fact_and_an_event(fleet):
     _behind(fleet)
     fleet.hello(1, "3.4.0")
     fleet.ack(1, "accepted")
     fleet.online(1, "3.4.1")
+    eventkit.take(fleet.s)
     st = fleet.st(1)
     out = fleet.s.agent.fleet.ack(1, {"id": st["id"], "state": "done", "step": "v3.4.1", "error": ""})
     assert [(f.kind, f.slot, f.version) for f in out.facts] == [("gw_caught_up", 1, "v3.4.1")]
     from awgbot.domain.fleet.notes import told
     told(fleet.s, out)
-    assert out.facts == [] and [(n.kind, n.variant) for n in out.notes] == [(ev.evt_gateway_caught_up, "")]
+    assert out.facts == [] and out.notes == []
+    assert eventkit.said(fleet.s) == [(ev.evt_gateway_caught_up, "", "admin", 0)]
+
+
+def test_a_fact_about_a_removed_slot_says_nothing(fleet):
+    """Строки слота нет (снят, пока шла команда) — нет и события, факт из итога уходит."""
+    from awgbot.domain.fleet.notes import told
+    out = _common.Out()
+    out.facts.append(FleetFact(kind="gw_caught_up", slot=9, version="v3.4.1"))
+    told(fleet.s, out)
+    assert out.facts == [] and eventkit.queued(fleet.s) == []
 
 
 def test_plan_card_progress_delivered_message_and_slot_drop(fleet):

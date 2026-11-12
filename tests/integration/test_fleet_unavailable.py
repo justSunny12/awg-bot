@@ -44,10 +44,12 @@ def test_an_unavailable_gateway_is_skipped_and_catches_up_on_hello(fleet):
     out = fleet.hello(2, "3.4.0")
     sent = fleet.sent(out)
     assert [s for s, _ in sent] == [2] and sent[0][1]["why"] == "catchup" and sent[0][1]["hold"] is False
+    eventkit.take(fleet.s)
     out = fleet.gw_done(2, "3.4.1")
-    assert eventkit.names(out.notes) == [ev.evt_gateway_caught_up], [n.text for n in out.notes]
-    assert "«Шлюз 2»" in out.notes[0].text and "v3.4.1" in out.notes[0].text, out.notes[0].text
-    assert out.notes[0].silent
+    assert out.notes == []
+    [caught] = eventkit.take(fleet.s)
+    assert (caught.name, caught.urgency) == (ev.evt_gateway_caught_up, "silent"), caught
+    assert caught.fields == {"slot": {"id": 2, "name": "Шлюз 2"}, "label": "", "version": "3.4.1"}, caught.fields
 
 
 def test_the_catch_up_starts_on_the_server_start_too(fleet):
@@ -69,6 +71,7 @@ def test_a_failed_catch_up_does_not_roll_back_and_retries_with_jitter(fleet, mon
     assert fleet.tick().send == [] and fleet.run()["state"] == "done"
     monkeypatch.setattr(random, "uniform", lambda lo, hi: hi)       # крайний джиттер +40 %
     out = fleet.hello(1, "3.4.0")
+    eventkit.take(fleet.s)
     delays = []
     for tries, want in ((1, 30 * 60), (2, 2 * 3600), (3, 6 * 3600)):
         before = timeutil.now()
@@ -77,9 +80,10 @@ def test_a_failed_catch_up_does_not_roll_back_and_retries_with_jitter(fleet, mon
         st = fleet.st(1)
         at = timeutil.parse_iso(st["next_at"])
         delays.append(round((at - before).total_seconds() / want, 1))
-        assert out.notes[0].text.endswith(
-            "вышел на связь, но не обновился до v3.4.1: GitHub не ответил — повторю через "
-            + {1: "30 минут", 2: "2 часа", 3: "6 часов"}[tries])
+        [failed] = eventkit.take(fleet.s)
+        assert failed.name == ev.name(ev.evt_gateway_catchup_failed, "retry"), failed
+        assert {k: failed.fields[k] for k in ("version", "reason", "tries")} == {
+            "version": "3.4.1", "reason": "GitHub не ответил", "tries": tries}, failed.fields
         assert fleet.tick().send == [], "повтор раньше срока"
         monkeypatch.setattr(timeutil, "now", lambda at=at: at + datetime.timedelta(seconds=1))
         out = fleet.tick()
@@ -88,9 +92,10 @@ def test_a_failed_catch_up_does_not_roll_back_and_retries_with_jitter(fleet, mon
     out = fleet.ack(1, "failed", error="GitHub не ответил")
     st = fleet.st(1)
     assert st["final"] is True
-    assert [n.text for n in out.notes] == [
-        "⚠️ «Шлюз 1» не обновился до v3.4.1: GitHub не ответил — повторов больше не будет, «🔁 Повторить» — "
-        "в разделе обновлений"], "последняя неудача без строки «повторов больше нет»"
+    assert out.notes == []
+    assert [(e.name, e.fields["reason"]) for e in eventkit.take(fleet.s)] == [
+        (ev.name(ev.evt_gateway_catchup_failed, "final"), "GitHub не ответил")], \
+        "последняя неудача без строки «повторов больше нет»"
     monkeypatch.setattr(timeutil, "now", lambda: datetime.datetime(2030, 1, 1, tzinfo=datetime.timezone.utc))
     assert fleet.tick().send == [], "после третьей неудачи повторы не прекратились"
     plan = fleet.s.fleet_plan(None)

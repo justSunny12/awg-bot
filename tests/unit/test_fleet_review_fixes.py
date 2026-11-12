@@ -267,6 +267,9 @@ def test_a_server_updated_by_hand_is_followed_not_caught_up(fleet):
     fleet.server("3.4.1")                                 # `awg-bot update` руками, хода не было
     sent = fleet.sent(fleet.tick())
     assert sent and sent[0][1]["why"] == "follow"
+    eventkit.take(fleet.s)
     out = fleet.gw_done(1, "3.4.1")
-    assert eventkit.names(out.notes) == ["evt_gateway_followed.up"], [n.text for n in out.notes]
-    assert "«Шлюз 1»" in out.notes[0].text and "v3.4.1" in out.notes[0].text, out.notes[0].text
+    assert out.notes == []
+    [followed] = eventkit.take(fleet.s)
+    assert followed.name == "evt_gateway_followed.up", followed
+    assert followed.fields == {"slot": {"id": 1, "name": "Шлюз 1"}, "label": "", "version": "3.4.1"}, followed.fields

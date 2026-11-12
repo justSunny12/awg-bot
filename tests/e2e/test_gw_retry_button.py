@@ -75,8 +75,12 @@ async def _press(services, fake_bot, ref, *, role="admin", client=None, chat=ADM
 
 
 async def test_admin_press_strips_the_note_and_sends_the_command_at_once(fleet, fake_bot, link, monkeypatch):
-    out = _failed_catchup(fleet, monkeypatch)
-    assert out.notes[0].action == ("gw_retry", 1)
+    from awgbot.bot.events import markup
+    from awgbot.proto import events as ev
+    from tests import eventkit
+    _failed_catchup(fleet, monkeypatch)
+    [failed] = eventkit.queued(fleet.s, ev.evt_gateway_catchup_failed)
+    assert _rows(markup.of(failed.actions, failed.fields)) == _rows(notifier.action_markup(("gw_retry", 1)))
     assert fleet.st(1)["next_at"], "догон не ждёт повтора — нечего проверять"
     cb, note = await _press(fleet.s, fake_bot, 1)
     assert cb.answers == [("Повторяю обновление шлюза", False)], cb.answers

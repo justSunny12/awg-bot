@@ -42,27 +42,39 @@ def _failed_catchup(fleet, monkeypatch):
 
 # ── уведомление несёт действие ───────────────────────────────────────────────
 
+def _retry_markup(event):
+    """Клавиатура, которую интерфейс соберёт под событием, и клавиатура прежнего «🔁 Повторить» слота 1."""
+    from awgbot.bot import notifier
+    from awgbot.bot.events import markup
+    return markup.of(event.actions, event.fields), notifier.action_markup(("gw_retry", 1))
+
+
 def test_a_failed_catch_up_note_offers_the_retry_for_that_slot(fleet, monkeypatch):
     out = _failed_catchup(fleet, monkeypatch)
-    assert eventkit.names(out.notes) == [ev.name(ev.evt_gateway_catchup_failed, "retry")], out.notes
-    note = out.notes[0]
-    assert note.text.endswith("30 минут"), note.text
-    assert note.action == ("gw_retry", 1), f"уведомление о неудачном догоне без «🔁 Повторить»: {note.action}"
-    assert note.silent
+    assert out.notes == [], out.notes
+    [note] = eventkit.take(fleet.s)
+    assert (note.name, note.urgency) == (ev.name(ev.evt_gateway_catchup_failed, "retry"), "silent"), note
+    assert note.fields["tries"] == 1 and note.fields["slot"]["id"] == 1, note.fields   # «повторю через 30 минут»
+    got, was = _retry_markup(note)
+    assert got == was, f"событие о неудачном догоне без «🔁 Повторить» слота: {got}"
 
 
 def test_the_given_up_note_offers_the_retry_too(fleet, monkeypatch):
     """После третьей неудачи повторов по расписанию нет — кнопка тем более
     нужна: иначе остаётся только раздел обновлений."""
     _failed_catchup(fleet, monkeypatch)
+    eventkit.take(fleet.s)
     for _ in range(3):
         at = timeutil.parse_iso(fleet.st(1)["next_at"])
         monkeypatch.setattr(timeutil, "now", lambda at=at: at + datetime.timedelta(seconds=1))
         assert [s for s, _ in fleet.sent(fleet.tick())] == [1]
         out = fleet.ack(1, "failed", error="GitHub не ответил")
+        assert out.notes == []
+        said = eventkit.take(fleet.s)
     assert fleet.st(1)["final"] is True
-    assert eventkit.names(out.notes) == [ev.name(ev.evt_gateway_catchup_failed, "final")], out.notes[0].text
-    assert out.notes[0].action == ("gw_retry", 1), out.notes[0].action
+    assert [e.name for e in said] == [ev.name(ev.evt_gateway_catchup_failed, "final")], said
+    got, was = _retry_markup(said[0])
+    assert got == was, got
 
 
 # ── fleet_gw_retry ───────────────────────────────────────────────────────────

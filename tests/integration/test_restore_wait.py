@@ -1,9 +1,10 @@
 """
 После восстановления — ожидание факта: шлюз вышел на связь (hello слота) —
-одно уведомление без звука; не вышел за 15 минут — одно уведомление на слот,
-свой текст для пустого и непустого сервера, дальше ожидание снято. Снятый
+одно событие без звука; не вышел за 15 минут — одно событие на слот,
+свой вариант для пустого и непустого сервера, дальше ожидание снято. Снятый
 после бэкапа слот не ждём. Ожидание читается и пишется под одним замком:
-hello двух слотов и hello против такта из разных потоков.
+hello двух слотов и hello против такта из разных потоков. События — в очереди
+(настоящей, строгой): имя, вариант, срочность и поля шлюза.
 
 Цена ошибки: два hello разом (потоки приёма) затирали друг другу снятое — через
 15 минут админ получал «не вышел на связь» о шлюзе, который вышел; hello посреди
@@ -34,39 +35,50 @@ def _late(services, minutes: int) -> None:
     services.db.set_state("restore_wait", json.dumps(w))
 
 
+def _step(services, call) -> list:
+    """Что выпустил именно этот шаг: ответ шага пуст, события — из очереди."""
+    assert call() == [], "место выпуска вернуло уведомления вместо событий"
+    return eventkit.take(services)
+
+
+def _slot(e) -> int:
+    return int(e.fields["slot"]["id"])
+
+
 def test_hello_after_a_restore_is_reported_once_without_sound(services):
     services.restore_wait_start(REPORT)
-    notes = services.restore_wait_hello(2)
-    assert eventkit.names(notes) == [ev.evt_backup_gateway_back] and notes[0].silent
-    assert "«Pi4» (дача)" in notes[0].text, notes[0].text
-    assert services.restore_wait_hello(2) == [], "второе «на связи»"
-    assert services.restore_wait_hello(3) == [], "снятый после создания резервной копии слот ждали"
+    [back] = _step(services, lambda: services.restore_wait_hello(2))
+    assert (back.name, back.role, back.urgency) == (ev.evt_backup_gateway_back, "admin", "silent")
+    # слота в базе нет (снят после копии) — имя и подпись из отчёта, без ссылки на карточку
+    assert back.fields == {"slot": {"id": 2, "name": "Pi4"}, "label": "дача", "removed": True}, back.fields
+    assert _step(services, lambda: services.restore_wait_hello(2)) == [], "второе «на связи»"
+    assert _step(services, lambda: services.restore_wait_hello(3)) == [], \
+        "снятый после создания резервной копии слот ждали"
 
 
 def test_after_fifteen_minutes_one_notice_per_silent_slot(services):
     services.restore_wait_start(REPORT)
-    services.restore_wait_hello(1)
+    _step(services, lambda: services.restore_wait_hello(1))
     _late(services, 14)
-    assert services.restore_wait_tick() == [], "срок ещё не вышел"
+    assert _step(services, services.restore_wait_tick) == [], "срок ещё не вышел"
     _late(services, 16)
-    notes = services.restore_wait_tick()
-    assert eventkit.names(notes) == [ev.name(ev.evt_backup_gateway_not_back, "same_link")], [n.text for n in notes]
-    assert "«Pi4» (дача)" in notes[0].text, notes[0].text
-    assert notes[0].silent and services.restore_wait_tick() == []
-    assert services.restore_wait_hello(2) == [], "ожидание не снято"
+    [late] = _step(services, services.restore_wait_tick)
+    assert (late.name, late.urgency) == (ev.name(ev.evt_backup_gateway_not_back, "same_link"), "silent"), late
+    assert late.fields == {"slot": {"id": 2, "name": "Pi4"}, "label": "дача", "removed": True,
+                           "iface": "awglink2", "no_bot": False}, late.fields
+    assert _step(services, services.restore_wait_tick) == []
+    assert _step(services, lambda: services.restore_wait_hello(2)) == [], "ожидание не снято"
 
 
 def test_on_an_empty_server_the_notice_names_the_reconnect_path(services):
     """Пустой сервер: ключи линка на шлюзе могут быть новее бэкапа — путь
-    один, «🔁 Настроить заново», без файлов и команд."""
+    один, «🔁 Настроить заново», без файлов и команд (вариант события)."""
     services.restore_wait_start({**REPORT, "empty": True})
     _late(services, 16)
-    notes = services.restore_wait_tick()
-    texts = [n.text for n in notes]
-    assert eventkit.names(notes) == [ev.name(ev.evt_backup_gateway_not_back, "empty_server")] * 2, texts
-    assert "«Pi4» (дача)" in texts[1] and texts[1].endswith("«✏️ Изменить» → «🔁 Заменить» → «🔁 Настроить заново»"), \
-        texts[1]
-    assert all("gw-bundle" not in t and "awg-gw-bundle" not in t for t in texts), texts
+    late = _step(services, services.restore_wait_tick)
+    assert [e.name for e in late] == [ev.name(ev.evt_backup_gateway_not_back, "empty_server")] * 2, late
+    assert [_slot(e) for e in late] == [1, 2] and late[1].fields["label"] == "дача"
+    assert all("no_bot" not in e.fields for e in late), "строки без бота у пустого сервера нет"
 
 
 def test_a_gateway_already_on_link_before_the_report_is_not_waited_for(services):
@@ -75,25 +87,27 @@ def test_a_gateway_already_on_link_before_the_report_is_not_waited_for(services)
     (запись hello; на старте её снимает gwlink_sessions_reset) — ожидание на него
     не ставится, «на связи» уходит сразу, а через срок «не вышел» о нём не будет."""
     services.gwlink_session_opened(2, "3.5.0", 2, caps=["cfg1"])
-    notes = services.restore_wait_start(REPORT)
-    assert eventkit.names(notes) == [ev.evt_backup_gateway_back] and "«Pi4» (дача)" in notes[0].text and notes[0].silent, \
-        [n.text for n in notes]
-    assert services.restore_wait_hello(2) == [], "подключённый до отчёта слот всё же ждали"
+    [back] = _step(services, lambda: services.restore_wait_start(REPORT))
+    assert (back.name, back.urgency, _slot(back)) == (ev.evt_backup_gateway_back, "silent", 2), back
+    assert _step(services, lambda: services.restore_wait_hello(2)) == [], "подключённый до отчёта слот всё же ждали"
     _late(services, 16)
-    late = [n.text for n in services.restore_wait_tick()]
-    assert len(late) == 1 and "NASPi" in late[0] and "Pi4" not in late[0], late
+    late = _step(services, services.restore_wait_tick)
+    assert [_slot(e) for e in late] == [1] and late[0].fields["slot"]["name"] == "NASPi", late
 
 
 def test_a_slot_with_a_session_from_the_previous_process_is_still_waited_for(services, make_active_client):
     """Запись сессии прежнего процесса — не факт: старт её снимает (gwlink_sessions_reset),
-    и слот ждёт hello как обычно."""
+    и слот ждёт hello как обычно. Слот заведён — имя и подпись по его строке, со ссылкой."""
     admin = make_active_client(name="Админ", tg_id=1, device_limit=0)
     pi = services.add_device(admin.id, "Pi4")
     services.db.gateway_add(pi.device_id, "awglink2", 8443, "10.99.99.4/30", slot_id=2)
     services.gwlink_session_opened(2, "3.5.0", 2, caps=["cfg1"])
     services.gwlink_sessions_reset()
-    assert services.restore_wait_start(REPORT) == []
-    assert len(services.restore_wait_hello(2)) == 1
+    assert _step(services, lambda: services.restore_wait_start(REPORT)) == []
+    [back] = _step(services, lambda: services.restore_wait_hello(2))
+    gw = services.db.gateway(2)
+    assert back.fields == {"slot": {"id": 2, "name": services._gw_name(gw)}, "label": gw.label or "",
+                           "removed": False}, back.fields
 
 
 def _interleave(services, monkeypatch, first, second):
@@ -124,42 +138,46 @@ def _interleave(services, monkeypatch, first, second):
 
 def test_two_hellos_at_once_both_leave_the_wait(services, monkeypatch):
     services.restore_wait_start(REPORT)
-    n1, n2 = _interleave(services, monkeypatch,
-                         lambda: services.restore_wait_hello(1), lambda: services.restore_wait_hello(2))
-    assert len(n1) == 1 and len(n2) == 1, (n1, n2)
+    eventkit.take(services)
+    assert _interleave(services, monkeypatch,
+                       lambda: services.restore_wait_hello(1), lambda: services.restore_wait_hello(2)) == ([], [])
+    back = eventkit.take(services)
+    assert sorted((e.kind, _slot(e)) for e in back) == [(ev.evt_backup_gateway_back, 1),
+                                                         (ev.evt_backup_gateway_back, 2)], back
     assert not services.db.get_state("restore_wait"), \
         f"hello одного слота затёрло снятие другого: {services.db.get_state('restore_wait')}"
-    assert services.restore_wait_tick() == []
+    assert _step(services, services.restore_wait_tick) == []
 
 
 def test_a_hello_during_the_tick_is_not_reported_as_both_back_and_not_back(services, monkeypatch):
     services.restore_wait_start(REPORT)
+    eventkit.take(services)
     _late(services, 16)
-    tick, hello = _interleave(services, monkeypatch,
-                              lambda: services.restore_wait_tick(), lambda: services.restore_wait_hello(1))
-    back = [n.text for n in hello]
-    not_back = [n.text for n in tick if "NASPi" in n.text]
-    assert not (back and not_back), f"о «NASPi» сказано и «на связи», и «не вышел»: {back + not_back}"
+    _interleave(services, monkeypatch, lambda: services.restore_wait_tick(), lambda: services.restore_wait_hello(1))
+    said = {e.kind for e in eventkit.take(services) if _slot(e) == 1}
+    assert said and len(said) == 1, f"о «NASPi» сказано и «на связи», и «не вышел»: {said}"
     assert not services.db.get_state("restore_wait")
 
 
 def test_nothing_to_wait_for_when_no_slot_got_the_copy(services):
     services.restore_wait_start({"slots": [{"slot": 3, "case": "removed", "name": "Pi3"}]})
-    assert not services.db.get_state("restore_wait") and services.restore_wait_tick() == []
+    assert not services.db.get_state("restore_wait") and _step(services, services.restore_wait_tick) == []
 
 
 def test_a_gateway_without_a_bot_is_sent_to_the_command_on_it_not_to_a_chat(services, monkeypatch):
     """У шлюза нет своего бота: «загляни в чат бота шлюза» вело бы в чат, которого нет, —
-    строка называет команду здоровья на самом шлюзе. Шлюз с ботом — прежняя строка."""
+    строка называет команду здоровья на самом шлюзе (поле `no_bot` события). Шлюз с ботом —
+    прежняя строка."""
     from awgbot.domain.notices import backup as nb
     services.restore_wait_start(REPORT)
     services.restore_wait_hello(1)
+    eventkit.take(services)
     _late(services, 16)
     assert services._wait_no_bot(99) is False, "слота нет — строка как у шлюза с ботом"
     monkeypatch.setattr(services, "_wait_no_bot", lambda slot: slot == 2)
-    notes = services.restore_wait_tick()
+    [late] = _step(services, services.restore_wait_tick)
     with_bot = nb.gateway_not_back("DUMMY", empty=False, bot={})
     without = nb.gateway_not_back("DUMMY", empty=False, bot={}, no_bot=True)
     assert with_bot != without and "awg-bot call gw.health" in without and "t.me/" not in without
-    assert len(notes) == 1 and "awg-bot call gw.health" in notes[0].text, [n.text for n in notes]
+    assert late.variant == "same_link" and late.fields["no_bot"] is True, late
     assert nb.gateway_not_back("DUMMY", empty=True, bot={}, no_bot=True) == nb.gateway_not_back("DUMMY", empty=True)

@@ -12,7 +12,9 @@ import pytest
 from awgbot.runtime.scheduler import setup_scheduler
 from awgbot.common import settings
 from awgbot.infra import awg
+from awgbot.proto import events as ev, events_load
 from awgbot.util import timeutil
+from tests import eventkit
 
 pytestmark = pytest.mark.e2e
 
@@ -118,10 +120,12 @@ def test_service_failure_alert_after_sustained_downtime(services):
     # перематываем начало простоя за порог
     past = timeutil.now() - datetime.timedelta(minutes=settings.get_int("app.monitoring.service_failure_alert_minutes", 5) + 1)
     db.set_state("service_down_since", timeutil.to_iso(past))
-    alerts = services.service_failure_alerts(ok=False)
-    assert len(alerts) == 1 and alerts[0].force_sound is True
+    assert services.service_failure_alerts(ok=False) == []       # алерт — событием в очередь
+    [alert] = eventkit.take(services)
+    assert (alert.kind, alert.variant, alert.urgency) == (ev.evt_interface_service_stayed_down, "loud", "critical")
     assert services.service_failure_alerts(ok=False) == []       # уже отправляли — не спамим
     assert services.service_failure_alerts(ok=True) == []        # восстановление — сброс состояния
+    assert eventkit.queued(services) == []
     assert db.get_state("service_alert_sent") == ""
 
 
@@ -132,8 +136,11 @@ def test_service_failure_alert_without_sound_still_arrives(services):
     settings.set_value("app.monitoring.service_failure_alert_loud", False)
     past = timeutil.now() - datetime.timedelta(minutes=settings.get_int("app.monitoring.service_failure_alert_minutes", 5) + 1)
     db.set_state("service_down_since", timeutil.to_iso(past))
-    alerts = services.service_failure_alerts(ok=False)
-    assert len(alerts) == 1 and alerts[0].force_sound is False and alerts[0].critical is True
+    assert services.service_failure_alerts(ok=False) == []
+    [alert] = eventkit.queued(services, ev.evt_interface_service_stayed_down)
+    # без звука поверх тихих часов, но письмо сразу — как прежде
+    assert (alert.variant, alert.urgency) == ("calm", "normal"), alert
+    assert events_load.catalog()[alert.kind].resolved(alert.variant).mail_now
 
 
 async def test_job_monitor_refreshes_the_view_key_written_by_the_refresh_button(services, fake_bot, monkeypatch):
@@ -144,6 +151,22 @@ async def test_job_monitor_refreshes_the_view_key_written_by_the_refresh_button(
     monkeypatch.setattr(services, "server_ok", lambda: False)
     await _jobs(services, fake_bot)["monitor"]()
     assert services.server_status_cached()["ok"] is False, "шапка показывает прошлое нажатие «Обновить»"
+
+
+async def test_job_monitor_says_the_sustained_downtime_once_through_the_queue(services, fake_bot, monkeypatch):
+    """Такт монитора: простой дольше порога — одно событие в очереди (той же транзакцией, что
+    отметки монитора), следующий такт того же простоя второго не выпускает."""
+    services.db.set_state("last_server_ok", "1")
+    monkeypatch.setattr(services, "server_ok", lambda: False)
+    jobs = _jobs(services, fake_bot)
+    await jobs["monitor"]()
+    assert eventkit.queued(services, ev.evt_interface_service_stayed_down) == []
+    past = timeutil.now() - datetime.timedelta(
+        minutes=settings.get_int("app.monitoring.service_failure_alert_minutes", 5) + 1)
+    services.db.set_state("service_down_since", timeutil.to_iso(past))
+    await jobs["monitor"]()
+    await jobs["monitor"]()
+    assert [e.variant for e in eventkit.queued(services, ev.evt_interface_service_stayed_down)] == ["loud"]
 
 
 # ── обязательные задания: месячный сброс и копия ─────────────────────────────

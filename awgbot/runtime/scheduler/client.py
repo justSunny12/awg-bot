@@ -136,10 +136,11 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                 with db.transaction():
                     # (1) скачок статуса 🔴/🟢 — обычное событие (тихое ночью) той же транзакцией, что
                     #     отметки монитора и показа в шапке (их ведёт модуль здоровья);
-                    # (2) устойчивый простой сервиса ≥ N минут → ГРОМКИЙ алерт (один раз)
+                    # (2) устойчивый простой сервиса ≥ N минут → ГРОМКИЙ алерт (один раз) — событием
+                    #     той же транзакцией
                     for note in health.observe(ok):
                         if note.what == "service_stayed_down":
-                            notes.append(services.service_stayed_down_alert(note))
+                            services.service_stayed_down_alert(note)
                             continue
                         services.agent.events.emit(ev.evt_interface_service_up if note.what == "service_up"
                                                    else ev.evt_interface_service_down)

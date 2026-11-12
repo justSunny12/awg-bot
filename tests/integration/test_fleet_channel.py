@@ -413,8 +413,11 @@ def test_the_server_went_down_and_the_gateways_follow_one_at_a_time(fleet, how):
     first, body = sent[0]
     assert body["target"] == "v3.4.1" and body["why"] == "follow" and body["hold"] is False
     assert fleet.sent(fleet.tick()) == [], "второй шлюз пошёл, пока первый посреди команды"
+    eventkit.take(fleet.s)
     out = fleet.gw_done(first, "3.4.1")
-    assert [n.text for n in out.notes] and all(n.silent for n in out.notes)
+    said = eventkit.take(fleet.s)
+    assert out.notes == [] and said and all(e.urgency == "silent" for e in said), said
+    assert [e.name for e in said] == [ev.name(ev.evt_gateway_followed, "down")], said
     second = fleet.sent(out) + fleet.sent(fleet.tick())     # ответ первого — такт: следующий сразу
     assert [s for s, _ in second] == [3 - first] and second[0][1]["target"] == "v3.4.1"
 
