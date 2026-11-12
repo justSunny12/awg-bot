@@ -4,6 +4,7 @@
 10 минут."""
 from __future__ import annotations
 
+from html import escape
 import asyncio
 import logging
 
@@ -82,7 +83,11 @@ async def on_event(bot, services, event: str, st: dict, extra: dict) -> None:
         await _edit(bot, st, pt.no_answer(str(extra.get("host") or ""), int(extra.get("port") or 0)), rkb.accept_message())
         return
     if event == "refused":
-        await _edit(bot, st, notices.refused_by_inviter(str(extra.get("why") or "")), rkb.final())
+        said = str(extra.get("text") or "")
+        # отказ со своими словами (пригласившего нужно обновить): слова причины, а не общие по коду —
+        # по коду `old` они говорили бы о версии ЭТОГО сервера
+        text = f"⛔ {escape(said)}" if said else notices.refused_by_inviter(str(extra.get("why") or ""))
+        await _edit(bot, st, text, rkb.final())
         return
     if event == "expired":
         text = pt.invite_expired(st) if role == "inviter" else notices.refused_by_inviter("expired")

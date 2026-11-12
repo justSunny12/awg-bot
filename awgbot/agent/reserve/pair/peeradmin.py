@@ -2,7 +2,7 @@
 peeradmin.py — часть пакета reserve (см. __init__): роль админа второго
 сервера в этом боте.
 
-Участник с ролью `peer_admin` и его аккаунты Telegram. Вторая сторона новой формы
+Участник с ролью `peer_admin` и его аккаунты. Вторая сторона новой формы
 (возможность `id1`) называет своего администратора описателем идентичности — до
 четырёх привязок — в конвертах сопряжения и полем `admin` слова `st`; сторона
 прежнего выпуска — одним номером `st.admin_id`. Пока решения этой базы пишет вторая
@@ -43,7 +43,7 @@ def reserve_peer_admin_id(self) -> int:
     return int(self.db.reserve_peer_admin_id())
 
 def reserve_peer_admin_ids(self) -> frozenset[int]:
-    """Все аккаунты Telegram администратора второго сервера (пусто — пары нет)."""
+    """Все аккаунты администратора второго сервера (пусто — пары нет)."""
     return frozenset(int(x) for x in self.db.reserve_peer_admin_ids())
 
 def reserve_is_peer_admin(self, uid: int) -> bool:
@@ -140,7 +140,7 @@ def reserve_code_prompt_data(self) -> dict:
 # ── описатель администратора: свой — второй стороне, её — сюда ───────────
 
 def reserve_own_admin_descriptor(self) -> list[dict] | None:
-    """Свой администратор описателем — привязки Telegram, как их называет идентичность,
+    """Свой администратор описателем — его привязки, как их называет идентичность,
     основная первой, не больше предела описателя (источник тот же, что у раздела
     администратора шлюзам); None — администратора ещё нет. Короткое имя — подсказка:
     не по форме описателя — запись едет без него, номер остаётся."""
@@ -187,7 +187,7 @@ def _peer_admin_said(self, body: dict, peer: dict) -> list | None:
         return None
 
 def _refs(descriptor: list) -> list[BindingRef]:
-    return [BindingRef(provider="telegram", subject=str(e["s"]), label="", handle=str(e.get("h") or ""))
+    return [BindingRef(provider=idwire.PROVIDER, subject=str(e["s"]), label="", handle=str(e.get("h") or ""))
             for e in descriptor]
 
 def reserve_peer_admin_refs(self) -> list[BindingRef]:

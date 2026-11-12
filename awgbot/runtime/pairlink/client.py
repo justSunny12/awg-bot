@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 
-from awgbot.domain.services.reserve.pairing import PairSameLine
+from awgbot.domain.services.reserve.pairing import PairPeerOld, PairSameLine
 from awgbot.util import backoff, gwlink, pairproto
 
 from .common import _Session, caps_in, channel_key, close_session, log, send_line
@@ -148,7 +148,21 @@ class PairClient(InboundMixin):
             kind = str(msg.get("t") or "")
             if kind == "pair_eph":
                 body = pairproto.check(pairproto.PAIR_PROTO, kind, msg, pairproto.INVITER)
-                res = await asyncio.to_thread(self.services.reserve_accept_eph_in, body)
+                try:
+                    res = await asyncio.to_thread(self.services.reserve_accept_eph_in, body)
+                except PairPeerOld as e:
+                    # пригласивший без новой формы канала пары: пары с ним не будет, пока его не обновят —
+                    # попытка закрывается сразу и со словами причины (без этого исключение уводило в
+                    # переподключения, и через три попытки принявший видел ложное «не отвечает»);
+                    # пригласившему — слово отказа, которое прежний выпуск знает
+                    with contextlib.suppress(Exception):
+                        await send_line(sess, "pair_refused", {"reason": e.reason})
+                    st = await asyncio.to_thread(self.services.reserve_invite)
+                    with contextlib.suppress(Exception):
+                        await asyncio.to_thread(self.services.reserve_accept_abort, e.reason)
+                    await self.event("refused", st, why=e.reason, text=str(e))
+                    self._dead = True
+                    return
                 await self.event("code", await asyncio.to_thread(self.services.reserve_invite), code=res["code"])
             elif kind == "pair_wrong":
                 await self.event("wrong", await asyncio.to_thread(self.services.reserve_invite),

@@ -48,14 +48,16 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # и живут, пока пара не говорит с адаптером через событие.
 WORD_CEILINGS = {
     "access": 12, "backups": 21, "devices": 2, "firewall": 4, "gw": 40, "kernel": 23, "migration": 3,
-    "models.py": 1, "notify": 4, "reserve": 167, "routing": 2, "slots": 13, "updates": 6, "users": 1,
+    "models.py": 1, "notify": 4, "reserve": 166, "routing": 2, "slots": 13, "updates": 6, "users": 1,
 }
+# reserve 90 → 91: новое уведомление администратору — привязки администратора второго сервера оказались
+# здесь у разных людей (пара называет администратора описателем идентичности); уйдёт событием каталога.
 TG_ID_CEILINGS = {
     "access_cache.py": 1, "backups": 1, "channels": 7, "gw": 2, "kernel": 9, "migration": 1, "models.py": 1,
-    "reserve": 90, "routing": 2,
+    "reserve": 91, "routing": 2,
 }
 ADMIN_ID_CEILINGS = {
-    "backups": 13, "channels": 7, "gw": 11, "kernel": 12, "reserve": 101, "routing": 5, "slots": 18,
+    "backups": 13, "channels": 7, "gw": 11, "kernel": 12, "reserve": 99, "routing": 5, "slots": 18,
 }
 
 KINDS = {
