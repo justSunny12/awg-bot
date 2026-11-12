@@ -22,7 +22,7 @@ import logging
 import re
 
 from awgbot.common.gwchan.gwsnapshot import (BUNDLE_FIELDS, FACT_FIELDS, FACT_FIELDS_ID1, FIELDS,  # noqa: F401
-                                             FIELDS_ID1, apply_delta, bot_of, delta, sanitize)
+                                             FIELDS_ID1, apply_delta, bot_of, delta, sanitize, without_bot)
 from awgbot.common.gwchan.gwsnapshot import (_ADAPTERS_MAX, _CFG_SECTIONS, _CFG_SECTIONS_ID1,  # noqa: F401
                                              _LAN_ADDR_RE, _MAX_LIST, _MAX_STR, _PROVIDER, _USERNAME_RE,
                                              _adapters, _clean_str, _print16)

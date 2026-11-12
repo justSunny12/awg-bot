@@ -1637,7 +1637,7 @@ cmd_post_uninstall() {
     # Аплинк шлюза — имя из статуса обвязки, пока она на месте; конфиг — там, где его читает awg-quick
     local up_if="" up_conf="" drop_uplink=""
     if [[ "${AWG_ROLE:-}" == "gateway" && -f /etc/awg-gw/gateway.status ]]; then
-        up_if="$(sed -n 's/^UPLINK_IF=//p' /etc/awg-gw/gateway.status 2>/dev/null | head -n1 | tr -cd 'A-Za-z0-9_.-')"
+        up_if="$(sed -n '/^UPLINK_IF=/{s///p;q;}' /etc/awg-gw/gateway.status 2>/dev/null | tr -cd 'A-Za-z0-9_.-')"
         [[ -n "$up_if" && -f "/etc/amnezia/amneziawg/$up_if.conf" ]] && up_conf="/etc/amnezia/amneziawg/$up_if.conf"
     fi
     warn "ДАННЫЕ: в $DATA_DIR — БД с приватными ключами устройств; в $ETC_DIR — секреты."
