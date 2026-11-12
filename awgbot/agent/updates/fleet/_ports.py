@@ -3,9 +3,10 @@
 Слоты и сессии канала (`Slots`), установка (`Setup`), своя установка — список
 выпусков, потолок поколения, условие на шлюзы (`SelfUpdate`), резерв (`Reserve`),
 слова прежнего слоя, которыми записаны причины и ожидания (`Words`), память
-процесса набора (`Memory`) и шаги набора, которые живут в прежнем слое или
+процесса набора (`Memory`), метка отката сервера сторожем (`Marks`: функции
+меток прежнего пути в момент вызова) и шаги, которые живут в прежнем слое или
 подменяются тестами на его экземпляре (`Hooks`: ход и его чтение у гостевого
-экземпляра, шаг сервера над собой, откат, повторы).
+экземпляра, шаг сервера над собой, старт хода для «🔁 Повторить»).
 
 Каждая операция — ровно то, что зовёт тело; настройки, подмены и память читаются
 в момент вызова. Строки слотов и выпуски — прежние объекты. Ход и состояние шлюза —
@@ -101,6 +102,9 @@ class Reserve(Protocol):
     def after(self, tag: str, floor: str) -> Rec:
         """То же данными (`out`, `in`, `line`, `back`, `name`, версии); пусто — ничего."""
 
+    def barred(self) -> bool:
+        """Сервер лишён кворума: решений не исполняет; кворума нет — `False`."""
+
 
 class Words(Protocol):
     """Слова прежнего слоя, которыми набор записывает причины и ожидания: ход и
@@ -127,6 +131,24 @@ class Memory(Protocol):
     def wait_noted(self) -> dict[str, str]: ...
 
 
+class Marks(Protocol):
+    """Метка отката сервера сторожем в каталоге данных (`update-rolled-back`)."""
+
+    def rolled_mark(self) -> Rec:
+        """Прочитать, не убирая; нет или не читается — пусто."""
+
+    def rolled_minutes(self, mark: Rec) -> int | None:
+        """Окно сторожа из метки; нет или не по правилу — `None`."""
+
+    def rolled_mark_take(self, mark: Rec, tag: str) -> bool:
+        """Дописать в метку `taken` и версию; `False` — не записано."""
+
+    def drop_rolled_mark(self, at: str) -> None:
+        """Убрать метку, только ту же (`at`)."""
+
+    def rolled_pending(self) -> bool: ...
+
+
 class Hooks(Protocol):
     """Шаги набора, которые живут в прежнем слое или подменяются на его экземпляре."""
 
@@ -144,18 +166,9 @@ class Hooks(Protocol):
 
     def server_settled(self) -> bool: ...
 
-    def rollback_begin(self, run: Rec, out: Out, failed_on: int | str, reason: Reason) -> Out:
-        """Откат набора с причиной; ответ — тот же `out`, дополненный."""
-
-    def backward(self, run: Rec, out: Out) -> Out: ...
-
-    def revert_answered(self, run: Rec, slot: int, state: str) -> None: ...
-
-    def retry(self) -> str:
-        """«🔁 Повторить» набора: пусто — начато или повторять нечего; иначе код."""
-
-    def gw_retry(self, slot: int) -> str:
-        """Повтор догона шлюза: пусто — сброшено; иначе код."""
+    def start(self, tag: Any) -> str:
+        """Начать ход к `tag` прежним методом (у гостевого экземпляра — отказ);
+        пусто — начат, иначе код."""
 
 
 @dataclass(frozen=True)
@@ -167,3 +180,4 @@ class Ports:
     words: Words
     memory: Memory
     hooks: Hooks
+    marks: Marks

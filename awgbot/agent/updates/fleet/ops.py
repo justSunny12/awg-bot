@@ -1,12 +1,16 @@
 """ops.py — набор обновлений: исполнитель частей модуля.
 
-Тела — функциями по частям (`_plan`, `_order`, `_outside`); здесь — исполнитель с
-прежними именами без приставки области для прежнего слоя (ответы — прежние словари
-и итог такта `Out`, уведомления — фактами) и операции договора набора типами
-договора (`fleet_*`, `slot_drop`), отказы — `failed{why}` кодами договора.
+Тела — функциями по частям (`_plan`, `_order`, `_outside`, `_rollback`); здесь —
+исполнитель с прежними именами без приставки области для прежнего слоя (ответы —
+прежние словари и итог такта `Out`, уведомления — фактами) и операции договора
+набора типами договора (`fleet_*`, `slot_drop`), отказы — `failed{why}` кодами
+договора. Такт набора на старте (`on_start`: разбор отката сервера сторожем) —
+порт своей установки, её операция договора `on_start` отдаёт его ответ; о факте
+отката сказано — `rolled_told` (не операция договора: метку снимает тот, кто
+доставил уведомление).
 
-Откат набора, шаг сервера над собой и переход на выпуск копии — в прежнем слое:
-тело зовёт их портом `Hooks`, они правят тот же ход и тот же итог такта.
+Шаг сервера над собой — у своей установки, переход на выпуск копии — в прежнем
+слое: тело зовёт их портом `Hooks`, они правят тот же ход и тот же итог такта.
 """
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.model import SlotId
-from awgbot.agent.updates.fleet import _contract, _order, _outside, _plan
+from awgbot.agent.updates.fleet import _contract, _order, _outside, _plan, _rollback
 from awgbot.agent.updates.fleet._common import ACTIVE_RUN, RUN_KEY, Out, Rec
 from awgbot.agent.updates.fleet._ports import Ports
 from awgbot.agent.updates.fleet.store import Store
@@ -125,6 +129,37 @@ class Fleet:
     def ack(self, slot: int, msg: Rec) -> Out:
         return _order.ack(self, slot, msg)
 
+    # ── откат хода, «🔁 Повторить», откат сервера сторожем ──────────────────
+    def rollback_begin(self, run: Rec, out: Out, failed_on: int | str, reason: str) -> Out:
+        return _rollback.begin(self, run, out, failed_on, reason)
+
+    def backward(self, run: Rec, out: Out) -> Out:
+        return _rollback.backward(self, run, out)
+
+    def revert_answered(self, run: Rec, slot: int, state: str) -> None:
+        _rollback.revert_answered(self, run, slot, state)
+
+    def gw_retry(self, slot: int) -> str:
+        return _rollback.gw_retry(self, slot)
+
+    def retry(self) -> str:
+        return _rollback.retry(self)
+
+    def rolled(self) -> Out:
+        return _rollback.rolled(self)
+
+    def rolled_pending(self) -> bool:
+        return _rollback.rolled_pending(self)
+
+    def rolled_told(self, at: str) -> None:
+        """О факте отката сервера сторожем сказано: метка с этим моментом — прочь."""
+        _rollback.told(self, at)
+
+    def on_start(self) -> FleetOut:
+        """Такт набора на старте процесса — порт своей установки (`on_start`
+        договора): факт отката сервера сторожем и откат хода по нему."""
+        return _contract.out(_rollback.rolled(self))
+
     # ── вне хода ─────────────────────────────────────────────────────────────
     def hello(self, slot: int) -> Out:
         return _outside.hello(self, slot)
@@ -193,7 +228,7 @@ class Fleet:
     def fleet_retry(self) -> None:
         self._host()
         try:
-            why = self.p.hooks.retry()
+            why = _rollback.retry(self)
         except ServiceError as e:
             self._refused(e)
         if why:
@@ -201,7 +236,7 @@ class Fleet:
 
     def fleet_gw_retry(self, slot: SlotId) -> None:
         self._host()
-        why = self.p.hooks.gw_retry(slot)
+        why = _rollback.gw_retry(self, slot)
         if why:
             _failed(why)
 

@@ -15,6 +15,8 @@ agentports_updates_self.py — порты модуля своей установ
 
 Модуль у экземпляра один (`module`): прежние методы зовут его, сборка агента
 собирает свой над теми же портами, и память процесса у них общая (`live`).
+Такт набора на старте (`fleet`: разбор отката сервера сторожем) — модулем набора
+сборки агента этого экземпляра, в момент вызова; у роли без набора (шлюз) порта нет.
 """
 from __future__ import annotations
 
@@ -184,6 +186,14 @@ class _Hooks:
         return alt(pending, ok) if callable(alt) else DEFAULT_NOTE
 
 
+class _FleetStart:
+    def __init__(self, services) -> None:
+        self._s = services
+
+    def on_start(self):
+        return self._s.agent.fleet.on_start()
+
+
 def live(services) -> Live:
     """Память процесса экземпляра `services` — одна, сколько бы раз модуль ни собрался."""
     return services.__dict__.setdefault("_update_self_live", Live())
@@ -193,7 +203,8 @@ def ports(services) -> Ports:
     from awgbot.infra.updates.install import CORE
     return Ports(db=lambda: services.db, github=GITHUB, core=CORE, marks=_Marks(services), generation=_Generation(),
                  settings=_Settings(), conf=_Conf(), reserve=_Reserve(services), hooks=_Hooks(services),
-                 live=live(services))
+                 live=live(services),
+                 fleet=_FleetStart(services) if callable(getattr(services, "fleet_on_start", None)) else None)
 
 
 def clock() -> Clock:

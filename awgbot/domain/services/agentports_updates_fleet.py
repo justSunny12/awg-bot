@@ -3,9 +3,11 @@ agentports_updates_fleet.py — порты части набора модуля 
 
 Каждая операция зовёт прежний метод `services` по имени в момент вызова: тесты
 подменяют методы на экземпляре (`fleet_releases`, `_generation_ceiling`,
-`apply_update`…), гостевой экземпляр заменяет отказом `fleet_run`, и подмена
-доходит до модуля. Форма вызова прежнего метода — та же, что была в прежнем теле;
-где прежний код спрашивал `hasattr(self, …)` о соседе, порт молчит, если соседа нет.
+`apply_update`…), гостевой экземпляр заменяет отказом `fleet_run` и `fleet_start`,
+и подмена доходит до модуля. Форма вызова прежнего метода — та же, что была в
+прежнем теле; где прежний код спрашивал `hasattr(self, …)` или `getattr(self, …)`
+о соседе, порт молчит, если соседа нет. Метка отката сервера сторожем — функциями
+меток прежнего пути в момент вызова (тот же модуль, что у своей установки агента).
 
 Память процесса набора (замок такта, момент запуска, записанные причины ожидания)
 живёт модулем прежнего пути `domain/fleet/order.py` и читается при каждом
@@ -123,6 +125,10 @@ class _Reserve:
             return {}
         return self._s.reserve_after_version(tag, floor) or {}
 
+    def barred(self):
+        barred = getattr(self._s, "reserve_quorum_barred", None)
+        return barred is not None and bool(barred())
+
     def pair_after(self, tag, floor):
         shift = self.after(tag, floor)
         if not shift:
@@ -164,24 +170,34 @@ class _Hooks:
     def server_settled(self):
         return self._s.fleet_server_settled()
 
-    def rollback_begin(self, run, out, failed_on, reason):
-        from awgbot.domain.fleet.words import Words
-        return self._s._fleet_rollback_begin(run, out, failed_on, Words().reason(reason))
+    def start(self, tag):
+        return self._s.fleet_start(tag)
 
-    def backward(self, run, out):
-        return self._s._fleet_backward(run, out)
 
-    def revert_answered(self, run, slot, state) -> None:
-        self._s._fleet_revert_answered(run, slot, state)
+class _Marks:
+    def rolled_mark(self):
+        from awgbot.domain.selfupdate import marks
+        return marks.rolled_mark()
 
-    def retry(self):
-        return self._s.fleet_retry()
+    def rolled_minutes(self, mark):
+        from awgbot.domain.selfupdate import marks
+        return marks.rolled_minutes(mark)
 
-    def gw_retry(self, slot):
-        return self._s.fleet_gw_retry(slot)
+    def rolled_mark_take(self, mark, tag):
+        from awgbot.domain.selfupdate import marks
+        return marks.rolled_mark_take(mark, tag)
+
+    def drop_rolled_mark(self, at) -> None:
+        from awgbot.domain.selfupdate import marks
+        marks.drop_rolled_mark(at)
+
+    def rolled_pending(self):
+        from awgbot.domain.selfupdate import marks
+        return marks.rolled_pending()
 
 
 def ports(services) -> Ports:
     from awgbot.domain.fleet.words import Words
     return Ports(slots=_Slots(services), setup=_Setup(), selfupdate=_SelfUpdate(services),
-                 reserve=_Reserve(services), words=Words(), memory=_Memory(), hooks=_Hooks(services))
+                 reserve=_Reserve(services), words=Words(), memory=_Memory(), hooks=_Hooks(services),
+                 marks=_Marks())

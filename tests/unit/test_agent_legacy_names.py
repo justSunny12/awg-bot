@@ -4,7 +4,7 @@
 
 Перечни ниже сняты с прежних миксинов (`domain/services/routing/*`,
 `domain/services/gateway_link/*`, `domain/migration/*`, `domain/backup/*` и
-`domain/services/backups.py`, `domain/fleet/{state,plan,order,outside}.py`,
+`domain/services/backups.py`, `domain/fleet/{state,plan,order,outside,server,rollback}.py`,
 `domain/selfupdate/{core,gate,cache}.py`) до переезда разбором их классов и закреплены здесь
 списком — тест к истории репозитория не обращается.
 
@@ -119,6 +119,15 @@ update_check update_check_note update_check_recent update_next update_scan updat
 update_skipped update_to_notify updates_muted
 """.split()
 
+# ── прежние имена: шаг сервера над собой и откат набора (fleet/server, rollback) ──
+FLEET_SERVER = """
+_fleet_reserve_held _fleet_server_mark _fleet_server_revert_failed_run _fleet_server_wait fleet_on_start
+fleet_rolled_pending fleet_server_act fleet_server_failed fleet_server_revert_failed fleet_server_settled
+""".split()
+FLEET_ROLLBACK = """
+_fleet_backward _fleet_revert_answered _fleet_rollback_begin fleet_gw_retry fleet_retry
+""".split()
+
 # ── снятые при переезде закрытые имена: их больше никто не зовёт ─────────────
 REMOVED_LINK = frozenset("""
 _gateway_switch _gw_cached _removed_journal_add _smb_tunnel_after_remove _lan_clash_reason _gw_token_id
@@ -139,6 +148,12 @@ _FLEET_SLOT_KEY _fleet_command _fleet_forward _fleet_outside _fleet_outside_ack 
 """.split())
 REMOVED_SELFUPDATE = frozenset("""
 _update_choose _update_decide _update_gated _update_lock _update_tl
+""".split())
+REMOVED_FLEET_SERVER = frozenset("""
+_fleet_reserve_held _fleet_server_revert_failed_run
+""".split())
+REMOVED_FLEET_ROLLBACK = frozenset("""
+_fleet_revert_answered
 """.split())
 REMOVED_ROUTING = frozenset("""
 _RT_PRESEED_ASK _RT_PRESEED_BUDGET _active_verdict _routing_drop_orphan_sets _routing_preseed _routing_src_said
@@ -185,17 +200,23 @@ def test_the_lists_are_whole_and_do_not_overlap():
     assert len(BACKUP) == 54, "перечень прежних имён копий обрезан"
     assert len(FLEET) == 40, "перечень прежних имён набора обрезан"
     assert len(SELFUPDATE) == 42, "перечень прежних имён своей установки обрезан"
+    assert len(FLEET_SERVER) == 10 and len(FLEET_ROLLBACK) == 5, "перечень прежних имён шага сервера и отката обрезан"
     assert not set(ROUTING) & set(LINK) and not set(MIGRATION) & (set(ROUTING) | set(LINK))
     assert not set(BACKUP) & (set(ROUTING) | set(LINK) | set(MIGRATION))
     assert not set(FLEET) & (set(ROUTING) | set(LINK) | set(MIGRATION) | set(BACKUP))
     assert not set(SELFUPDATE) & (set(ROUTING) | set(LINK) | set(MIGRATION) | set(BACKUP) | set(FLEET))
+    earlier = set(ROUTING) | set(LINK) | set(MIGRATION) | set(BACKUP) | set(FLEET) | set(SELFUPDATE)
+    assert not set(FLEET_SERVER) & earlier and not set(FLEET_ROLLBACK) & (earlier | set(FLEET_SERVER))
     assert REMOVED_ROUTING <= set(ROUTING) and REMOVED_LINK <= set(LINK) and REMOVED_MIGRATION <= set(MIGRATION)
     assert REMOVED_BACKUP <= set(BACKUP) and REMOVED_FLEET <= set(FLEET) and REMOVED_SELFUPDATE <= set(SELFUPDATE)
+    assert REMOVED_FLEET_SERVER <= set(FLEET_SERVER) and REMOVED_FLEET_ROLLBACK <= set(FLEET_ROLLBACK)
 
 
 @pytest.mark.parametrize("name", sorted(set(ROUTING) - REMOVED_ROUTING) + sorted(set(LINK) - REMOVED_LINK)
                          + sorted(set(MIGRATION) - REMOVED_MIGRATION) + sorted(set(BACKUP) - REMOVED_BACKUP)
-                         + sorted(set(FLEET) - REMOVED_FLEET) + sorted(set(SELFUPDATE) - REMOVED_SELFUPDATE))
+                         + sorted(set(FLEET) - REMOVED_FLEET) + sorted(set(SELFUPDATE) - REMOVED_SELFUPDATE)
+                         + sorted(set(FLEET_SERVER) - REMOVED_FLEET_SERVER)
+                         + sorted(set(FLEET_ROLLBACK) - REMOVED_FLEET_ROLLBACK))
 def test_a_previous_name_is_still_on_services(name):
     """Экраны, планировщик, резерв и канал зовут эти имена у `Services` — пропажа одного
     роняет только свою ветку и только на живом сервере."""
@@ -205,7 +226,8 @@ def test_a_previous_name_is_still_on_services(name):
 
 
 @pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK | REMOVED_MIGRATION | REMOVED_BACKUP
-                                        | REMOVED_FLEET | REMOVED_SELFUPDATE))
+                                        | REMOVED_FLEET | REMOVED_SELFUPDATE | REMOVED_FLEET_SERVER
+                                        | REMOVED_FLEET_ROLLBACK))
 def test_a_removed_closed_name_is_really_gone(name):
     """Снятое имя не должно жить параллельно телу модуля: оживший переходник с прежним
     телом разошёлся бы с модулем при первой правке."""

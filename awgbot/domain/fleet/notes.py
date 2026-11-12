@@ -6,7 +6,9 @@
 догона или следования; догон не удался — без звука, с «🔁 Повторить» над
 «Скрыть» (не ждать расписания повтора), вариант «retry» или «final». Имя и
 подпись шлюза — по его строке в момент сборки уведомления; строки нет — нет и
-уведомления. Откат сервера сторожем строит сам шаг сервера (server.py).
+уведомления. Откат сервера сторожем — без звука, событие отката обновления,
+первым в итоге; доставлено — модуль снимает метку с моментом из факта (не
+доставлено — метка цела, и факт повторит следующий старт или такт набора).
 """
 from __future__ import annotations
 
@@ -57,3 +59,25 @@ def told(services, out):
                                           variant="final" if final else "retry"))
     out.facts = left
     return out
+
+
+def rolled_back(services, out, told):
+    """Уведомление об откате сервера сторожем из факта `server_rolled_back` — первым
+    в `out.notes`; доставлено — `told(момент метки)`. Факт из итога уходит."""
+    from awgbot.domain.services import Notification
+    left = []
+    for fact in out.facts:
+        if fact.kind != "server_rolled_back":
+            left.append(fact)
+            continue
+        out.notes.insert(0, Notification(config.ADMIN_ID, notes_.server_rolled_back(fact.version, fact.prev,
+                                                                                    fact.minutes),
+                                         silent=True,
+                                         on_sent=_told_at(told, fact.mark),
+                                         kind=ev.evt_softwareUpdate_rolled_back))
+    out.facts = left
+    return out
+
+
+def _told_at(told, at: str):
+    return lambda: told(at)

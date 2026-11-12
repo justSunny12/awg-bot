@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from awgbot.agent.updates.fleet import _outside, _plan
+from awgbot.agent.updates.fleet import _outside, _plan, _rollback
 from awgbot.agent.updates.fleet._common import (ACTIVE_RUN, DONE, FAILURES, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S,
                                                 ROLLING_BACK, RUNNING, Out, Rec, new_id, now_iso, shift, since,
                                                 upd_body, v_)
@@ -94,7 +94,7 @@ def tick(f: Fleet) -> Out:
         if run.get("state") == RUNNING:
             return _forward(f, run, out)
         if run.get("state") == ROLLING_BACK:
-            return f.p.hooks.backward(run, out)
+            return _rollback.backward(f, run, out)
         return _outside.outside(f, run, out)
 
 
@@ -124,7 +124,7 @@ def _forward(f: Fleet, run: Rec, out: Out) -> Out:
             if since(f, str(st.get("at") or "")) >= GW_STEP_MAX_S:
                 st["state"], st["error"] = "failed", f.p.words.reason(NO_ANSWER)
                 f.slot_set(g["slot"], st)
-                return f.p.hooks.rollback_begin(run, out, int(g["slot"]), NO_ANSWER)
+                return _rollback.begin(f, run, out, int(g["slot"]), f.p.words.reason(NO_ANSWER))
             return out
         if not st.get("off_since"):
             st["off_since"] = now_iso(f)
@@ -171,7 +171,7 @@ def _forward(f: Fleet, run: Rec, out: Out) -> Out:
         return out
     if needs_gw:
         # шлюзы на своей версии, а ступени сервера всё нет — выпуск ему недоступен
-        return f.p.hooks.rollback_begin(run, out, "main", NEEDS_GW)
+        return _rollback.begin(f, run, out, "main", f.p.words.reason(NEEDS_GW))
     return commit(f, run, out)
 
 
@@ -292,11 +292,11 @@ def ack(f: Fleet, slot: int, msg: Rec) -> Out:
                 run["undo"] = len(run["steps"])
                 f.run_set(run)
             elif state in FAILURES:
-                return f.p.hooks.rollback_begin(run, out, int(slot),
-                                                Reason(why="gateway", detail=st["error"] or state))
+                return _rollback.begin(f, run, out, int(slot),
+                                       f.p.words.reason(Reason(why="gateway", detail=st["error"] or state)))
         elif mine and run.get("state") == ROLLING_BACK:
             if state in ("reverted", "revert_failed"):
-                f.p.hooks.revert_answered(run, int(slot), state)
+                _rollback.revert_answered(f, run, int(slot), state)
         elif not st.get("run") or state in ("reverted", "revert_failed"):
             # догон или следование вне хода; удержание прошлого хода доведено
             out.merge(_outside.outside_ack(f, slot, st, state))
