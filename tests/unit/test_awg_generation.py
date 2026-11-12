@@ -104,19 +104,13 @@ def test_release_generation_comes_from_the_body_hashtag():
     assert rel("").awg_generation() == 0
 
 
-def test_service_refuses_to_apply_a_blocked_update(tmp_path, monkeypatch):
-    from awgbot.domain.selfupdate import SelfUpdateMixin
-
-    class Svc(SelfUpdateMixin):
-        def __init__(self):
-            self.db = None
-        def migration_running(self):
-            return True
-
+def test_service_refuses_to_apply_a_blocked_update(tmp_path, monkeypatch, services):
+    # своя установка — модуль сборки агента этих сервисов; идущий переезд — подменой на экземпляре
+    monkeypatch.setattr(services, "migration_running", lambda: True)
     monkeypatch.setattr(awglock, "LOCK_PATH", tmp_path / "awg.lock")
     monkeypatch.setattr(awglock, "STATE_PATH", tmp_path / "awg.state")
     awglock.write_state(applied=1, target=2)
-    svc = Svc()
+    svc = services
     rel = updates.Release(tag="v3.0.0", version=(3, 0, 0), body="#awg_gen3",
                           asset_url="u", sha256="x")
     reason = svc.update_block_reason(rel)
@@ -129,18 +123,11 @@ def test_service_refuses_to_apply_a_blocked_update(tmp_path, monkeypatch):
 
 
 def test_during_a_migration_the_target_stops_at_the_ceiling_and_the_screen_explains(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, services):
     """Идёт переезд на поколение 2: цель обновления — последний релиз не выше
     поколения 2 (он и предлагается, причины блокировки нет). Под потолком
     ничего — экран объясняет, чего ждём."""
-    from awgbot.domain.selfupdate import SelfUpdateMixin
-
-    class Svc(SelfUpdateMixin):
-        def __init__(self):
-            self.db = None
-        def migration_running(self):
-            return True
-
+    monkeypatch.setattr(services, "migration_running", lambda: True)
     monkeypatch.setattr(awglock, "LOCK_PATH", tmp_path / "awg.lock")
     monkeypatch.setattr(awglock, "STATE_PATH", tmp_path / "awg.state")
     awglock.write_state(applied=1, target=2)
@@ -150,8 +137,8 @@ def test_during_a_migration_the_target_stops_at_the_ceiling_and_the_screen_expla
         return updates.Release(tag=tag, version=updates.parse_version(tag),
                                body=f"#requires_main_2.0.0\n#awg_gen{gen}", asset_url="u", sha256="x")
     releases = [rel("v2.0.0", 1), rel("v2.1.0", 2), rel("v2.2.0", 2), rel("v3.0.0", 3)]
-    monkeypatch.setattr(updates, "list_releases", lambda: releases)
-    svc = Svc()
+    monkeypatch.setattr(updates, "list_releases", lambda **_kw: releases)   # настоящие сервисы зовут с кэшем метаданных
+    svc = services
     assert svc.update_next().tag == "v2.2.0"
     assert svc.update_block_reason() == ""
 
@@ -230,39 +217,21 @@ def test_real_manifest_is_readable_by_the_bot():
     assert al.module_tag().startswith("v")
 
 
-def test_blocked_release_is_not_marked_as_notified(tmp_path, monkeypatch):
+def test_blocked_release_is_not_marked_as_notified(tmp_path, monkeypatch, services):
     """Иначе единственное уведомление о версии сгорит во время переезда, и
     после его завершения о ней никто не напомнит."""
-    from awgbot.domain.selfupdate import SelfUpdateMixin
-
-    state: dict = {}
-
-    class DB:
-        def get_state(self, k):
-            return state.get(k, "")
-        def set_state(self, k, v):
-            state[k] = v
-
     # релиз эпохи метаданных: поколение — из awg-bot-release.json, не из тела
     rel = updates.Release(tag="v9.0.0", version=(9, 0, 0), body="", asset_url="u", sha256="x",
                           meta={"schema": 1, "version": "9.0.0", "awg_gen": 3,
                                 "roles": {"main": {"requires": "1.0.0"}}})
-
-    class Svc(SelfUpdateMixin):
-        def __init__(self):
-            self.db = DB()
-        def migration_running(self):
-            return True
-        def update_next(self):
-            return rel
-
+    monkeypatch.setattr(services, "migration_running", lambda: True)
+    monkeypatch.setattr(services, "update_next", lambda: rel)
     monkeypatch.setattr(awglock, "LOCK_PATH", tmp_path / "awg.lock")
     monkeypatch.setattr(awglock, "STATE_PATH", tmp_path / "awg.state")
     awglock.write_state(applied=1, target=2)
     monkeypatch.setattr("awgbot.common.settings.get", lambda k, d=None: d)
-    svc = Svc()
-    assert svc.update_to_notify() is None
-    assert state.get(svc._NOTIFIED_KEY, "") == "", "версия помечена уведомлённой зря"
+    assert services.update_to_notify() is None
+    assert (services.db.get_state(services._NOTIFIED_KEY) or "") == "", "версия помечена уведомлённой зря"
 
 
 def test_built_tag_is_the_only_honest_record(lockdir):
