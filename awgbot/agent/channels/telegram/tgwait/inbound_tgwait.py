@@ -125,9 +125,12 @@ def reserve_guest_tg_view(self) -> dict:
     # …но только пока гость эту постановку не подтвердил: отметка пульта живёт до нового открытия, и
     # с ней гость после перезапуска пропускал бы сверку вебхука с Telegram, даже когда основа позже
     # забрала бота другим путём
+    # то же после «✍️ Вернуть запись гостю» (`rearm_tg`, journal/handover): Telegram ему возвращает кнопка
     back = str(inn.get("pult_back") or "")
+    rearm = bool(inn.get("rearm_tg")) and str(inn.get("state") or "") == "serving"
     return {"go": not why,
-            "foreign": bool(inn.get("webhook_foreign") or (back and back != str(inn.get("pult_retaken") or "")))}
+            "foreign": bool(inn.get("webhook_foreign") or (back and back != str(inn.get("pult_retaken") or ""))
+                            or rearm)}
 
 def reserve_guest_webhook_hold_why(self, inn: dict | None = None) -> str:
     """Единственное решение бота резерва «можно ли гостю (боту основы у меня) ставить

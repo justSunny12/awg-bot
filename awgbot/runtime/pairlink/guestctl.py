@@ -12,17 +12,20 @@ guestctl.py — локальный канал между основным бот
 реплики. По сети гость с основой не говорит — всё через бот резерва.
 
 Гость → резерв: hello{online, hook_foreign?}, online{n}, tg_taken{}, back_req{}, replica{blob},
-blocks{addrs}, webhook{stalled, foreign, ours}, jro{e, at}, bye{}
+blocks{addrs}, webhook{stalled, foreign, ours}, jro{e, at, rearm?, kept?}, bye{}
 (blocks — адреса заблокированных устройств по решениям гостя: резерв шлёт их основе, та
 держит DROP своим оставшимся сессиям; hook_foreign — отметка «вебхук не здесь» в хранилище
 гостя с прошлого запуска; jro — эпоху `e` после гостя взяла основа, он только читает, `e` 0 —
-пишет: на каждый hello и по смене, повтор безвреден).
+пишет: на каждый hello и по смене, повтор безвреден; `rearm: true` — это ответ на
+`takeover{rearm}` (право записи взято по слову администратора резерва — бот резерва вернёт и
+Telegram), `kept` — сколько правок его хвоста не перенесено и лежит в хвосте).
 Резерв → гость: state{name, since, reason, primary, return, self_host, tg_hold}, tg{go, foreign}
 (ставить ли вебхук: пользователи у резерва и основа Telegram не забирала — на hello и по
 смене; без `go` гость вебхук не ставит), take_tg{}, tg_retake{}, blocks{addrs}, stop{} (гость пишет
 финальный снимок, шлёт replica и выходит). tg_hold — причина не ставить вебхук (пульт у основы:
 Telegram её бота у неё); tg_retake — основа отдала Telegram (`pult_back`): прежний вебхук она
-сняла — поставить снова (по слову `tg{go}`).
+сняла — поставить снова (по слову `tg{go}`); то же после ответа гостя на `takeover{rearm}`, если
+основа Telegram забирала, — и снова на каждый hello, пока гость не скажет `webhook{ours}`.
 
 Журнал (jrn1, services/reserve/journal): гость → резерв — свои записи `jev`,
 `jcnt` (уходят основе как есть), `jneed` (событий основы не хватает —
@@ -51,6 +54,7 @@ log = logging.getLogger(__name__)
 
 MAX_LINE = 64 * 1024 * 1024 + 1024     # реплика шифротекстом в одной строке
 SEND_TIMEOUT = 10                      # с — drain: сокет локальный, дольше — вторая сторона не читает
+REARM_WAIT_S = 10                      # с — ответ гостя на возврат права записи (эпоха и перенос его хвоста)
 _BACKOFF = (2, 5, 10, 20, 30)
 
 
@@ -98,6 +102,7 @@ class GuestCtlServer:
         self._state_sent: str = ""
         self._tg_sent: str = ""
         self._words: list[tuple] = []           # слова гостя для такта: (вид, тело)
+        self._rearm_wait: asyncio.Future | None = None   # кнопка ждёт ответа гостя на `takeover{rearm}`
 
     def take_words(self) -> list[tuple]:
         words, self._words = self._words, []
@@ -172,6 +177,9 @@ class GuestCtlServer:
                     await rsvactions.run(await asyncio.to_thread(self.services.reserve_guest_webhook_in, {"foreign": True}))
                 await self.push_state(force=True)
                 await self.push_tg(force=True)
+                if hasattr(self.services, "reserve_guest_rearm_tg_pending") and \
+                        await asyncio.to_thread(self.services.reserve_guest_rearm_tg_pending):
+                    await self.send("tg_retake")              # Telegram вернула кнопка, а вебхук гость ещё не подтвердил
                 await self.push_quorum(force=True)
                 from awgbot.runtime import rsvactions      # передача бота, пришедшая, пока гостя не было на связи
                 await rsvactions.run(await asyncio.to_thread(self.services.reserve_guest_hello_jrn))
@@ -203,6 +211,16 @@ class GuestCtlServer:
             await rsvactions.run(await asyncio.to_thread(self.services.reserve_guest_jrn_word, kind, msg))
         elif kind == "released":
             self._words.append(("released_jrn", {k: msg.get(k) for k in ("line", "epoch", "last")}))
+        elif kind == "jro" and msg.get("rearm") is True and hasattr(self.services, "reserve_guest_rearm_done"):
+            # ответ на `takeover{rearm}`: гость снова пишет — теперь Telegram (если основа его забирала):
+            # сперва слово «ставь» (`tg{go, foreign}`), затем `tg_retake`; ждущей кнопке — итог
+            kept = msg["kept"] if type(msg.get("kept")) is int and msg["kept"] > 0 else 0
+            for act in await asyncio.to_thread(self.services.reserve_guest_rearm_done, {"kept": kept}):
+                await self.push_tg()
+                await self.send(act[1], act[2] if len(act) > 2 else None)
+            fut = self._rearm_wait
+            if fut is not None and not fut.done():
+                fut.set_result({"kept": kept})
         elif kind == "jro":
             # гость только читает (эпоху после него взяла основа) или снова пишет — факт для карточки
             if hasattr(self.services, "reserve_guest_ro_in"):
@@ -215,6 +233,23 @@ class GuestCtlServer:
         if w is None or w.is_closing():
             return False
         return await _write_line(w, kind, body, "локальный канал гостя")
+
+    async def rearm(self, body: dict, timeout: float = REARM_WAIT_S) -> dict | None:
+        """`takeover{rearm}` гостю и его ответ «пишу» (`jro{e: 0, rearm}`, разобранный в `_handle`):
+        `{kept}` — сколько правок его хвоста не перенесено; не ушло или ответа нет за `timeout` — None
+        (ответ позже разберётся так же: право записи гость уже взял)."""
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._rearm_wait = fut
+        try:
+            if not await self.send("takeover", body):
+                return None
+            return await asyncio.wait_for(asyncio.shield(fut), timeout)
+        except asyncio.TimeoutError:
+            log.info("локальный канал гостя: ответа на возврат права записи нет за %s с", timeout)
+            return None
+        finally:
+            if self._rearm_wait is fut:
+                self._rearm_wait = None
 
     async def push_quorum(self, force: bool = False) -> bool:
         """Кворум: состав линии основы — её боту у меня (ответчик на клоне); по смене."""
@@ -382,7 +417,8 @@ class GuestCtlClient:
             return False
         ok = await _write_line(w, kind, body, "гость: локальный канал")
         if ok and kind == "jro":
-            self._ro_sent = dict(body or {})                 # ответ на rearm тоже: по смене не повторять
+            # ответ на rearm тоже: по смене не повторять (его признаки — не часть факта)
+            self._ro_sent = {k: v for k, v in (body or {}).items() if k in ("e", "at")}
         return ok
 
     async def send_online(self) -> bool:

@@ -16,7 +16,10 @@ handover.py — часть пакета journal (см. __init__): передач
 - гость только читает (основа взяла эпоху после него и снова пропала): факт —
   его словом `jro{e, at}` в `rsv_in.guest_ro` до конца приёма; право записи
   ему возвращает только администратор резерва — `takeover{rearm}`, пока приём
-  идёт и второй сервер недоступен.
+  идёт и второй сервер недоступен; ответ гостя «пишу» (`jro{e: 0, rearm}`)
+  возвращает ему и Telegram, если основа его забирала (`tg_retake`, как после
+  пульта), — сначала право записи, затем вебхук: гость с журналом ставит его
+  только держателем.
 """
 from __future__ import annotations
 
@@ -248,21 +251,76 @@ def reserve_guest_rearm_check(self) -> str:
 def reserve_guest_rearm_take(self) -> dict | None:
     """Нажатие «да»: проверка заново и снятие факта — под одним замком (второе нажатие видит факт
     снятым и слова гостю не даёт). `{word, ro}` — слово гостю и снятый факт (для `undo`, если слово
-    не ушло); устарело — None, ничего не меняется."""
+    не ушло или гость не ответил); устарело — None, ничего не меняется. Отметка `rearm_ask` — слово
+    ушло, ответа ещё нет: её снимает ответ гостя, и `undo` после него факт не возвращает."""
     with _LOCK:
         why = self.reserve_guest_rearm_check()
         if why:
             log.info("резерв: вернуть право записи гостевому экземпляру — устарело (%s)", why)
             return None
         ro = self.reserve_guest_ro_view()
-        self.rsv_update("rsv_in", guest_ro=None)
+        self.rsv_update("rsv_in", guest_ro=None, rearm_ask=timeutil.now_iso())
     log.warning("резерв: администратор вернул право записи гостевому экземпляру «%s» (эпоха основы %s)",
                 self.reserve_peer_name(), ro.get("e"))
     return {"word": (REARM_WORD[0], dict(REARM_WORD[1])), "ro": ro}
 
 def reserve_guest_rearm_undo(self, ro: dict) -> None:
-    """Слово гостю не ушло — факт обратно, если приём идёт и гость за это время не сказал своё."""
+    """Слово гостю не ушло или он не ответил — факт обратно, если приём идёт, гость за это время не
+    сказал своё и его ответа на слово не было (ответ после срока снимет факт снова)."""
     with _LOCK:
         inn = self._inn()
-        if str(inn.get("state") or "") in HOSTING and not inn.get("guest_ro") and int((ro or {}).get("e") or 0):
+        asked = bool(inn.get("rearm_ask"))
+        if asked:
+            self.rsv_update("rsv_in", rearm_ask=None)
+        if asked and str(inn.get("state") or "") in HOSTING and not inn.get("guest_ro") \
+                and int((ro or {}).get("e") or 0):
             self.rsv_update("rsv_in", guest_ro={"e": int(ro["e"]), "at": str(ro.get("at") or "")})
+
+def _rearm_tg_taken(self, inn: dict) -> bool:
+    """Основа забирала Telegram за время короткого возврата: гость сказал «вебхук не здесь», основа
+    прислала `taken`, или пульт у неё (её `st.tg_pult` без отдачи)."""
+    pult = str(self.reserve_peer_state().get("tg_pult") or "")
+    return bool(inn.get("webhook_foreign") or inn.get("peer_tg_taken")
+                or (pult and str(inn.get("pult_back") or "") != pult))
+
+def reserve_guest_rearm_tg_view(self) -> bool:
+    """Диалогу: вернёт ли кнопка гостю и Telegram (основа его забирала) — цена словами."""
+    inn = self._inn()
+    return str(inn.get("state") or "") == "serving" and self._rearm_tg_taken(inn)
+
+def reserve_guest_rearm_done(self, body: dict) -> list[tuple]:
+    """Ответ гостя на `takeover{rearm}` — `jro{e: 0, rearm}`: он снова пишет. Факт «только читает» и
+    отметка `rearm_ask` — прочь. Основа забирала Telegram — вернуть гостю, как при отдаче пульта
+    (pult/peer `reserve_pult_back_in`): отметки «вебхук не здесь» и `taken` снимаются, пульт основы
+    считается отданным, гостю — `tg_retake`; `rearm_tg` держит явное `tg{foreign}` и повтор
+    `tg_retake` на hello гостя, пока он не скажет, что вебхук снова его. Не забирала — ничего
+    сверх снятия факта. Ответ после срока ожидания кнопки — то же: право записи гость уже взял,
+    вебхук без него оградил бы гостя снова."""
+    kept = int((body or {}).get("kept") or 0)
+    with _LOCK:
+        inn = self._inn()
+        state = str(inn.get("state") or "")
+        if state not in HOSTING:
+            return []
+        fields: dict[str, Any] = {k: None for k in ("guest_ro", "rearm_ask") if inn.get(k)}
+        tg = state == "serving" and self._rearm_tg_taken(inn)
+        if tg:
+            pult = str(self.reserve_peer_state().get("tg_pult") or "")
+            fields.update(webhook_foreign=False, peer_tg_taken="", rearm_tg=timeutil.now_iso())
+            if pult and str(inn.get("pult_back") or "") != pult:
+                fields.update(pult_back=pult, pult_retaken="")
+        if fields:
+            self.rsv_update("rsv_in", **fields)
+    name = self.reserve_peer_name()
+    log.warning("резерв: гостевой экземпляр «%s» снова пишет решения по слову администратора%s", name,
+                f" — правок хвоста не перенесено: {kept}" if kept else "")
+    if not tg:
+        return []
+    log.warning("резерв: Telegram бота «%s» — снова гостю (основа его забирала)", name)
+    return [("guest", "tg_retake", {})]
+
+def reserve_guest_rearm_tg_pending(self) -> bool:
+    """Telegram возвращён гостю кнопкой, а он ещё не сказал, что вебхук снова его: на hello гостя —
+    `tg_retake` снова (слово прежней сессии могло не дойти, а вебхук прошлой постановки — чужой)."""
+    inn = self._inn()
+    return str(inn.get("state") or "") == "serving" and bool(inn.get("rearm_tg"))

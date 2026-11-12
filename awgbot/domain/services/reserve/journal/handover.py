@@ -28,7 +28,8 @@ _m.ReserveHandoverMixin = _wire.mixin('ReserveHandoverMixin', _m, '',
         'reserve_guest_journal_release', 'reserve_guest_released_jrn', 'reserve_released_jrn_in',
         '_jrn_back_caught_up', 'reserve_jrn_back_tick', '_jrn_back_take', 'reserve_guest_ro_in',
         'reserve_guest_ro_view', 'reserve_guest_rearm_check', 'reserve_guest_rearm_take',
-        'reserve_guest_rearm_undo',
+        'reserve_guest_rearm_undo', '_rearm_tg_taken', 'reserve_guest_rearm_tg_view', 'reserve_guest_rearm_done',
+        'reserve_guest_rearm_tg_pending',
     ),
 )
 sys.modules[__name__] = _m

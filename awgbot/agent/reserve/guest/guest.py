@@ -230,6 +230,8 @@ def reserve_guest_webhook_in(self, body: dict) -> list[tuple]:
         back = str(cur.get("pult_back") or "")
         if back and back != str(cur.get("pult_retaken") or ""):
             self.rsv_update("rsv_in", pult_retaken=back)  # повторная постановка после пульта подтверждена
+        if cur.get("rearm_tg"):
+            self.rsv_update("rsv_in", rearm_tg=None)      # …и после «✍️ Вернуть запись гостю»
         if cur.get("webhook_foreign"):
             self.rsv_update("rsv_in", webhook_foreign=False)
             log.info("резерв: вебхук бота «%s» снова у гостя", self.reserve_peer_name())
@@ -240,6 +242,8 @@ def reserve_guest_webhook_in(self, body: dict) -> list[tuple]:
         pult = str(self.reserve_peer_state().get("tg_pult") or "")
         if pult and str(cur.get("pult_back") or "") == pult:
             return []                                     # основа отдала Telegram после пульта — вебхук гость ставит снова
+        if cur.get("rearm_tg") and str(cur.get("state") or "") == "serving":
+            return []                                     # Telegram вернула гостю кнопка — прежний вебхук ещё чужой
         self.rsv_update("rsv_in", webhook_foreign=True)
         if self.reserve_pult_hold_why(cur):
             return []                                     # пульт у основы — о нём админу уже сказано (pult/peer)

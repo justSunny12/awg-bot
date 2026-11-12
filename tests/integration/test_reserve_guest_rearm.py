@@ -98,7 +98,7 @@ def test_rearm_lifts_the_yield_takes_the_next_epoch_and_orders_the_webhook(duo):
         assert not qlog.get("yielded") and not qlog.get("adopted"), f"отметка уступки осталась: {qlog}"
         assert duo.g.guest_jrn_take_tg(), "эпоха взята, а вебхук не заказан"
         assert duo.g.guest_can_take_tg()
-        assert out == [("jro", {"e": 0})], f"боту резерва не сказано, что гость снова пишет: {out}"
+        assert out == [("jro", {"e": 0, "rearm": True})], f"боту резерва не сказано, что гость снова пишет: {out}"
         assert duo.g.guest_jrn_ro() == {"e": 0}
 
 
@@ -222,7 +222,7 @@ def test_rearm_under_the_quorum_writes_without_votes_until_the_first_majority(se
     q.probe("a", e=e + 1)                                     # основа вернулась и взяла эпоху
     q.tick()
     assert q.meta() == ("peer", "follower", e + 1) and services.reserve_quorum_count()["role"] == "fenced"
-    assert services.guest_jrn_in("takeover", dict(REARM)) == [("jro", {"e": 0})]
+    assert services.guest_jrn_in("takeover", dict(REARM)) == [("jro", {"e": 0, "rearm": True})]
     assert q.meta() == ("self", "holder", e + 2)
     acts = q.tick()
     assert services.reserve_quorum_count()["role"] == "lead", "машина лидера осталась ограждённой после rearm"

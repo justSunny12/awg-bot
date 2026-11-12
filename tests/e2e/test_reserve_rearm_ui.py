@@ -1,8 +1,9 @@
 """«✍️ Вернуть запись гостю» в карточке резерва — что нажатия показывают и меняют: кнопка по
 условиям (приём идёт, гостевой экземпляр только читает, второй сервер недоступен), диалог с
 «Отменой» первой, «да» — одно слово `takeover{rearm}` гостю по локальному каналу и правка карточки,
-устаревшая кнопка и повторное нажатие — всплывашка без слова, канала нет — факт на месте; кнопку не
-нажмёт администратор второго сервера.
+устаревшая кнопка и повторное нажатие — всплывашка без слова, канала нет или гость не ответил «пишу» —
+факт на месте; неперенесённые правки гостя — всплывашкой; цена Telegram в диалоге — только когда второй
+сервер его забирал; кнопку не нажмёт администратор второго сервера.
 
 Нажатия идут через настоящий диспетчер роли (AccessMiddleware, порядок роутеров, разбор упакованных
 колбэков) на заглушке сессии Bot API; локальный канал к гостю — подставной слушатель с записью слов.
@@ -36,10 +37,12 @@ REARM, YES = RsvCB(action="rearm"), RsvCB(action="rearm_yes")
 
 
 class _Srv:
-    """Слушатель локального канала у бота резерва: слова гостю — в список."""
+    """Слушатель локального канала у бота резерва: слова гостю — в список; ответ гостя на
+    `takeover{rearm}` — `reply` (None — не ушло или гость не ответил)."""
 
-    def __init__(self, ok: bool = True):
+    def __init__(self, ok: bool = True, answer: bool = True, kept: int = 0):
         self.ok = ok
+        self.reply = {"kept": kept} if ok and answer else None
         self.sent: list[tuple] = []
 
     def connected(self) -> bool:
@@ -48,6 +51,10 @@ class _Srv:
     async def send(self, kind, body=None) -> bool:
         self.sent.append((kind, body))
         return self.ok
+
+    async def rearm(self, body, timeout=None):
+        self.sent.append(("takeover", body))
+        return self.reply
 
 
 @pytest.fixture()
@@ -135,6 +142,33 @@ async def test_yes_without_the_local_channel_keeps_the_fact(ui, monkeypatch):
     t = _toast(await ui.run.press(YES))
     assert t.text == st_t.REARM_NO_LINK and len(srv.sent) == 1
     assert _ro(ui) == {"e": 7, "at": AT}, "слово не ушло — а факт снят"
+
+
+async def test_yes_without_an_answer_of_the_guest_puts_the_fact_back(ui, monkeypatch):
+    """Слово ушло, а «пишу» гость не сказал за срок — как «нет связи»: факт обратно, кнопка снова
+    в карточке (повтор возможен)."""
+    srv = _Srv(answer=False)
+    monkeypatch.setattr(guestctl, "_server", srv)
+    t = _toast(await ui.run.press(YES))
+    assert t.show_alert is True and t.text == st_t.REARM_NO_LINK and len(srv.sent) == 1
+    assert _ro(ui) == {"e": 7, "at": AT}, "гость не ответил — а факт снят"
+    assert REARM.pack() in await _card_datas(ui), "повтор кнопкой невозможен"
+
+
+async def test_yes_with_a_part_of_the_guest_tail_kept_says_so(ui, monkeypatch):
+    monkeypatch.setattr(guestctl, "_server", _Srv(kept=3))
+    t = _toast(await ui.run.press(YES))
+    assert t.show_alert is True and t.text == st_t.REARM_DONE_KEPT, "неперенесённые правки гостя — молча"
+    assert _ro(ui) == {}
+
+
+@pytest.mark.parametrize("mark", ["webhook_foreign", "peer_tg_taken"])
+async def test_the_dialog_names_the_price_of_telegram_only_when_the_primary_took_it(ui, mark):
+    e = _edits(await ui.run.press(REARM))
+    assert e[0].text == st_t.rearm_dialog("Beta", AT, tg=False)
+    ui.svc.rsv_update("rsv_in", **{mark: True if mark == "webhook_foreign" else AT})
+    e = _edits(await ui.run.press(REARM))
+    assert e[0].text == st_t.rearm_dialog("Beta", AT, tg=True) != st_t.rearm_dialog("Beta", AT, tg=False)
 
 
 # ── права ───────────────────────────────────────────────────────────────────

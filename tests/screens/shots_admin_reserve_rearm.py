@@ -1,6 +1,7 @@
 """Снимки админа: «🛟 Резерв» у сервера, который несёт пользователей «Beta», а гостевой экземпляр
 только читает (эпоху после него взял «Beta») — строка-факт в карточке, «✍️ Вернуть запись гостю»
-при недоступном «Beta», диалог с ценой, итог «да», устаревшая кнопка и нажатие без локального канала.
+при недоступном «Beta», диалог с ценой (и с ценой Telegram, если «Beta» его забирал), итог «да»,
+неперенесённые правки гостя, устаревшая кнопка и нажатие без локального канала.
 
 Факт — словом гостя (`reserve_guest_ro_in`), как его принял бы слушатель локального канала;
 слушатель с записью слов — заглушка."""
@@ -21,16 +22,34 @@ def _read_only(services, mp):
 
 
 class _Srv:
+    """Слушатель локального канала: гость отвечает «пишу»; `kept` — сколько правок хвоста не перенесено."""
+
+    def __init__(self, kept: int = 0):
+        self.kept = kept
+
     def connected(self) -> bool:
         return True
 
     async def send(self, kind, body=None) -> bool:
         return True
 
+    async def rearm(self, body, timeout=None):
+        return {"kept": self.kept}
+
 
 def _channel(services, mp):
     from awgbot.runtime.pairlink import guestctl
     mp.setattr(guestctl, "_server", _Srv())
+
+
+def _channel_kept(services, mp):
+    from awgbot.runtime.pairlink import guestctl
+    mp.setattr(guestctl, "_server", _Srv(kept=3))
+
+
+def _tg_taken(services, mp):
+    """Гостевой экземпляр сказал «вебхук не здесь»: Telegram за время короткого возврата забрал «Beta»."""
+    services.rsv_update("rsv_in", webhook_foreign=True)
 
 
 def _no_channel(services, mp):
@@ -65,4 +84,9 @@ RESERVE_REARM = [
     Shot("adm.rsv.rearm.nolink", role="admin", press=[RSV, REARM, YES],
          data=_paired(_serving, _read_only, _peer_down, _no_channel),
          title="«да» без локального канала к гостевому экземпляру: всплывашка, факт на месте"),
+    Shot("adm.rsv.rearm.tg", role="admin", press=[RSV, REARM], data=_paired(_serving, _read_only, _peer_down, _tg_taken),
+         title="«✍️ Вернуть запись гостю», когда «Beta» забирал и Telegram: в цене — бот «Beta»"),
+    Shot("adm.rsv.rearm.kept", role="admin", press=[RSV, REARM, YES],
+         data=_paired(_serving, _read_only, _peer_down, _channel_kept),
+         title="«да», а часть прежних правок гостевого экземпляра не перенеслась: всплывашка об этом"),
 ]

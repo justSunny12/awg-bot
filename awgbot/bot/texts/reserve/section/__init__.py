@@ -18,7 +18,7 @@ from .card import LOW_MEM_MB, _KEEP_LINES, _move_step, card_text
 from .votes import _W, _qn, _quorum_off_why, quorum_mine_lines, quorum_peer_lines, _cand_tail
 from .dialogs import unpair_dialog, ready_off_dialog, emergency_text, new_code_dialog
 from .move import (move_dialog, move_live, return_dialog, force_dialog, _force_quorum_line, evict_dialog, rearm_dialog,
-                   REARM_STALE, REARM_NO_LINK, REARM_DONE)
+                   REARM_STALE, REARM_NO_LINK, REARM_DONE, REARM_DONE_KEPT)
 from .dnsrec import DNS_MORE, dns_text, dns_token_prompt
 from .rf import rfpeer_mine_lines, rfpeer_peer_lines, rfmine_off_dialog
 
@@ -27,4 +27,4 @@ __all__ = ["_n", "_when", "_date", "ready_on_toast", "ABOUT", "MORE", "more_text
            "quorum_mine_lines", "quorum_peer_lines", "_cand_tail", "unpair_dialog", "ready_off_dialog",
            "emergency_text", "new_code_dialog", "move_dialog", "move_live", "return_dialog", "force_dialog",
            "_force_quorum_line", "evict_dialog", "rearm_dialog", "REARM_STALE", "REARM_NO_LINK", "REARM_DONE",
-           "DNS_MORE", "dns_text", "dns_token_prompt", "rfpeer_mine_lines", "rfpeer_peer_lines", "rfmine_off_dialog"]
+           "REARM_DONE_KEPT", "DNS_MORE", "dns_text", "dns_token_prompt", "rfpeer_mine_lines", "rfpeer_peer_lines", "rfmine_off_dialog"]

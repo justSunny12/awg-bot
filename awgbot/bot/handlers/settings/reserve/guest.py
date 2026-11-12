@@ -71,7 +71,8 @@ async def rearm_ask(cb: CallbackQuery, services, **_):
         await cb.answer(st_t.REARM_STALE, show_alert=True)
         return
     ro = await call(services.reserve_guest_ro_view)
-    await edit(cb, st_t.rearm_dialog(await call(services.reserve_peer_name), str(ro.get("at") or "")),
+    await edit(cb, st_t.rearm_dialog(await call(services.reserve_peer_name), str(ro.get("at") or ""),
+                                     tg=bool(await call(services.reserve_guest_rearm_tg_view))),
                rkb.confirm_rearm())
     await cb.answer()
 
@@ -80,7 +81,9 @@ async def rearm_ask(cb: CallbackQuery, services, **_):
 async def rearm_go(cb: CallbackQuery, services, **_):
     """«Да»: условия — заново и снятие факта одним шагом (второе нажатие слова гостю не даёт);
     `takeover{rearm}` — гостю по локальному каналу напрямую, а не через исполнителя действий: итог
-    отправки нужен здесь — не ушло, и факт возвращается, а человек видит, что связи нет."""
+    нужен здесь — слово не ушло или гость не ответил «пишу», и факт возвращается, а человек видит,
+    что связи нет. Telegram (если основа его забирала) слушатель канала возвращает гостю по его
+    ответу — после права записи; часть правок хвоста гостя не перенеслась — всплывашка говорит это."""
     from awgbot.runtime.pairlink import guestctl
     srv = guestctl.server()
     if srv is None or not srv.connected():
@@ -91,12 +94,15 @@ async def rearm_go(cb: CallbackQuery, services, **_):
         await _render(cb, "rsv", services)
         await cb.answer(st_t.REARM_STALE, show_alert=True)
         return
-    kind, body = took["word"]
-    if not await srv.send(kind, body):
+    got = await srv.rearm(took["word"][1])                # слово — `takeover`: его шлёт слушатель канала
+    if got is None:
         await call(services.reserve_guest_rearm_undo, took["ro"])
         await cb.answer(st_t.REARM_NO_LINK, show_alert=True)
         return
     await _render(cb, "rsv", services)
+    if got.get("kept"):
+        await cb.answer(st_t.REARM_DONE_KEPT, show_alert=True)
+        return
     await cb.answer(st_t.REARM_DONE)
 
 

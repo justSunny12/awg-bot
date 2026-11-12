@@ -257,16 +257,22 @@ def reserve_tail_self(self) -> list[Notification]:
                                  kind=events.evt_reserveJournal_tail_self_failed)]
         return []
     self.__dict__.pop("_tail_self_fails", None)
-    self._tail_side_effects(before)
-    self.db.jrn_keys_restore()                            # вставки хвоста — без закрытого ключа: он отложен
-    self.db.jrn_tail_drop()
-    self.rsv_put("rsv_tail", None)
+    self._tail_self_done(before)
     log.info("резерв: свой хвост: %d событий, перенесено %d, спорных %d, пропущено %d", len(evs), rpt.moved,
              len(rpt.disputed), rpt.skipped)
     if rpt.disputed:
         log.info("резерв: свой хвост: спорные: %s", rpt.disputed)
         return self._tail_notes("crash", rpt.moved, rpt.disputed, len(rpt.disputed))
     return self._tail_notes("self", rpt.moved, [], 0)
+
+def _tail_self_done(self, before: int) -> None:
+    """Свой хвост лёг поверх своей базы (события моей эпохи после before): пиры и сроки по ним,
+    отложенные ключи — на место, хвост снят. Общее у «перенести здесь» и у гостя, которому
+    администратор резерва вернул право записи (journal/guestj)."""
+    self._tail_side_effects(before)
+    self.db.jrn_keys_restore()                            # вставки хвоста — без закрытого ключа: он отложен
+    self.db.jrn_tail_drop()
+    self.rsv_put("rsv_tail", None)
 
 # ── держатель: приём ────────────────────────────────────────────────────
 def _tail_expected(self, e: int, fork: int) -> str:
