@@ -46,8 +46,8 @@ OPERATORS: dict[str, str] = {
     "tools/restore_backup.py": "команда терминала: рабочая база только на чтение, сервис остановлен",
     # резерв: реплика, база гостя, пакет
     "awgbot/agent/reserve/pair/compat.py": "проба схемы в базе в памяти — сверка пары (тело переехало как есть)",
-    "awgbot/domain/services/reserve/guest.py": "снимок базы гостя для возврата основе",
-    "awgbot/domain/services/reserve/merge_ops.py": "слияние базы гостя с базой основы — над файлами",
+    "awgbot/agent/reserve/guest/guest.py": "снимок базы гостя для возврата основе (тело переехало как есть)",
+    "awgbot/agent/reserve/package/merge_ops.py": "слияние базы гостя с базой основы — над файлами (тело переехало как есть)",
     "awgbot/util/rsvjrn/opener.py": "процесс открытия резерва: реплика до старта гостя, без слоя базы",
     "awgbot/util/rsvpkg/bot.py": "пакет переезда: копия базы и её очистка в отдельном файле",
     # старт
