@@ -152,7 +152,8 @@ def tail_sides(variant: str, reserve: str, own: str = "") -> tuple[str, str]:
     if variant == "self":
         return "после переезда", "перед переездом"
     if variant == "rearm":
-        return f"на {_n(own or 'сервер')}", f"на {_n(reserve)}"
+        # имя основы неизвестно — словами, без кавычек: в кавычках стоят только имена серверов
+        return (f"на {_n(own)}" if own else "на основном сервере"), f"на {_n(reserve)}"
     return f"на {_n(reserve)}", "здесь"
 
 
