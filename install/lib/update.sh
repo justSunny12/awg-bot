@@ -390,6 +390,7 @@ curl -4 -fL --connect-timeout 5 --retry 3 --speed-time 10 --speed-limit 1024 -o 
         -exec mv -t "$UPDATE_PREV" {} + \
         || die "прежний код не отодвинулся — обновление отменено"
     cp -a "$src"/. "$INSTALL_DIR"/ || die "новый код не лёг целиком — возвращаю прежний"
+    install_dir_open
     chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true
     [[ -x "$INSTALL_DIR/awg-bot.sh" && -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "новый код лёг не полностью — возвращаю прежний"
     trap - EXIT

@@ -730,6 +730,7 @@ if [[ -n "$SRC_ROOT" ]]; then
     log "раскладываю код в ${INSTALL_DIR}…"
     ( shopt -s dotglob; cp -a "$SRC_ROOT"/. "$INSTALL_DIR"/ )
     chown -R root:root "$INSTALL_DIR"      # архив несёт uid машины, где собран
+    chmod 0755 "$INSTALL_DIR"              # cp -a несёт и режим корня архива: в каталог кода заходит гостевой экземпляр
     # Установщик остаётся в /opt вместе с остальной поставкой: основной бот
     # собирает из своей установки поставку для шлюза (файл первого применения
     # везёт её с собой — с шлюза в России GitHub без туннеля не достать), и
@@ -738,6 +739,7 @@ else
     log "распаковываю код в ${INSTALL_DIR}…"
     tar xzf "$TGZ" -C "$INSTALL_DIR" --no-same-owner
     chown -R root:root "$INSTALL_DIR"      # архив несёт uid машины, где собран
+    chmod 0755 "$INSTALL_DIR"              # tar несёт и режим корня архива: в каталог кода заходит гостевой экземпляр
     # архив может содержать один верхний каталог — нормализуем
     if [[ ! -f "$INSTALL_DIR/awgbot/__main__.py" ]]; then
         sub="$(ls -d "$INSTALL_DIR"/*/ 2>/dev/null || true)"; sub="${sub%%$'\n'*}"

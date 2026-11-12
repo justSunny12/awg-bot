@@ -67,6 +67,9 @@ _count() { tar tzf "$1" | grep -vc '/$'; }
 # ── продукт: бот (единственный артефакт awg-bot.tgz, установщик внутри) ──────
 build_bot() {
     local s; s="$(mktemp -d)"
+    # корень архива («./») — 0755, а не 0700 от mktemp: раскладка кода (cp -a корня) переносит его
+    # режим на каталог установки, а в него своим пользователем заходит гостевой экземпляр
+    chmod 0755 "$s"
     for p in awgbot tools conf; do _stage_copy "$p" "$s"; done
     rm -f "$s/tools/release_meta.py" "$s/tools/release_sign.py"      # инструменты выпуска — не поставка
     mkdir -p "$s/install"

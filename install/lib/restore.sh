@@ -554,6 +554,7 @@ restore_code_swap() {  # restore_code_swap SRC — код выпуска бэк�
         ! -name .prev-data ! -name .release \
         -exec mv -t "$prev" {} + || restore_die "прежний код не отодвинулся" code_swap
     cp -a "$1"/. "$INSTALL_DIR"/ || restore_die "код выпуска v$RESTORE_TO не лёг целиком" code_swap
+    install_dir_open
     chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true
     [[ -x "$INSTALL_DIR/awg-bot.sh" && -f "$INSTALL_DIR/awgbot/__main__.py" ]] \
         || restore_die "код выпуска v$RESTORE_TO лёг не полностью" code_swap
