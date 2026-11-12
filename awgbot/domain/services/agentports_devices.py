@@ -75,6 +75,12 @@ class _Host:
         except awg.AwgError as e:
             raise Refused(str(e)) from e
 
+    def block(self, address) -> None:
+        try:
+            awg.block_ip(address)
+        except awg.AwgError as e:
+            raise Refused(str(e)) from e
+
     def unblock(self, address) -> None:
         try:
             awg.unblock_ip(address)
@@ -93,16 +99,19 @@ class _Rows:
     def __init__(self, services) -> None:
         self._s = services
 
-    def new(self, profile, name, public_key, preshared_key, address, private_key, iface) -> int:
+    def new(self, profile, name, public_key, preshared_key, address, private_key, iface, blocked=0) -> int:
         try:
             return self._s.db.create_device(profile, name, public_key, preshared_key, address,
-                                            private_key=private_key, iface=iface)
+                                            private_key=private_key, iface=iface, block_reason=int(blocked))
         except sqlite3.IntegrityError as e:
             refused = agentports_reserve.of(self._s).refusal(str(e))
             raise Taken(str(e), agentports_reserve.refusal_error(refused)) from e
 
     def drop(self, device, reason) -> None:
         self._s.db.delete_device(device, archive_reason=reason)
+
+    def rebase(self, device) -> None:
+        self._s.db.set_samples([(int(device), 0, 0)])
 
 
 class _Gateways:

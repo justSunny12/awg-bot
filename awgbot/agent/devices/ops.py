@@ -1,8 +1,9 @@
 """ops.py — исполнение договора модуля devices: устройства, их пиры в ядре, передача.
 
-Порядок с ядром. Добавление: адрес, ключи, запись, пир — под замком правок
-конфигов интерфейсов (два добавления разом иначе получили бы один адрес);
-пир не встал — запись убирается без архива: устройства не было. Удаление:
+Порядок с ядром. Добавление: адрес, ключи, запись с причинами профиля,
+блокировка адреса закрытого профиля, пир — под замком правок конфигов
+интерфейсов (два добавления разом иначе получили бы один адрес); пир не встал —
+запись убирается без архива: устройства не было. Удаление:
 пиры, затем блокировка адреса, затем записи; пир не снялся — запись остаётся,
 иначе доступ работал бы без записи, по которой его найти. Обращения к службе
 хоста — вне транзакции базы: замок записи на всё время её ответа держал бы базу.
@@ -57,7 +58,7 @@ class Devices:
     def __init__(self, kernel: Kernel, *, clock: Clock, identity: identity_api.Api, users: Users, blocks: Blocks,
                  ports: Ports, actor: Callable[[], str | None] = call_actor) -> None:
         """`identity` — коды передачи и участники; `users` — профили; `blocks` —
-        причины блокировки нового устройства; `ports` — служба хоста и соседи,
+        причины блокировки нового и переведённого устройства; `ports` — служба хоста и соседи,
         которые ещё не переехали (их описание — у классов портов)."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
@@ -176,25 +177,42 @@ class Devices:
             raise failed(RESTART_PENDING)
         if not prof.service and prof.device_limit != 0 and self.seats(profile) >= prof.device_limit:
             raise failed(NO_SEAT)
+        # Закрытый профиль — закрытое устройство с первой записи: маска пишется
+        # вместе со строкой, адрес закрывается до пира. Упади процесс между
+        # записью, пиром и наследованием причин — устройство не осталось бы
+        # открытым: такты причины профиля заново не раздают.
+        born = [] if prof.service else self._blocks.owed(profile)
         with self._p.mutations.lock():
             extra = set(self._p.host.occupied()) | set(self._p.gateways.trusted())
             address = self._free(extra)
             private, public = self._p.host.keypair()
             psk = self._p.host.psk()
             try:
-                device = self._p.rows.new(profile, name, public, psk, address, private, "")
+                device = self._p.rows.new(profile, name, public, psk, address, private, "", mask_of(born))
             except Taken as e:
                 if e.refused is not None:                # следование: решения пишет второй сервер пары
                     raise e.refused from e
                 raise failed(ADDRESS_BUSY, via=str(e)) from e
+            if born:
+                try:
+                    self._p.host.block(address)
+                except Refused:
+                    pass                                 # причина записана — закроет сверка блокировок
             try:
                 self._p.host.peer_add(public, psk, address)
             except Refused as e:
                 self._p.rows.drop(device, None)          # откат: устройства не было, в историю нечего
+                if born:
+                    # осиротевшая блокировка закрыла бы будущего владельца адреса
+                    try:
+                        self._p.host.unblock(address)
+                    except Refused:
+                        pass
                 raise failed(CORE, via=str(e)) from e
         if not prof.service:
             # причины профиля — на новое устройство сразу: при исчерпанном пределе,
-            # приостановке или ручной блокировке оно иначе работало бы
+            # приостановке или ручной блокировке оно иначе работало бы (здесь
+            # доходят те, что появились у профиля после расчёта маски выше)
             self._blocks.device_inherit(device)
             if prof.routing:
                 # профилю обещано «включено для всех устройств», новое — не исключение

@@ -1,5 +1,5 @@
-"""_poll.py — такт опроса: дамп пиров → дельты с обработкой отката счётчика →
-месяц и период, отметки связи, онлайн, трафик через шлюзы."""
+"""_poll.py — такт опроса: дамп пиров → дельты с обработкой отката счётчика и
+перезагрузки хоста → месяц и период, отметки связи, онлайн, трафик через шлюзы."""
 from __future__ import annotations
 
 import threading
@@ -21,6 +21,12 @@ if TYPE_CHECKING:
 # модуля, не экземпляра: два собранных агента над одной базой не опрашивают
 # одновременно.
 _POLL_LOCK: Final = threading.Lock()
+
+# Номер загрузки хоста, при котором сняты базы дельт. Перезагрузка обнуляет
+# счётчики пиров: базы прежней загрузки читаются как нулевые — иначе счётчик,
+# успевший до первого опроса перерасти прежнюю базу, дал бы «новое − база», и
+# объём терялся бы на её величину.
+BOOT: Final = "traffic_boot_id"
 
 
 def poll(store: Store, ports: "Ports", clock: Clock) -> PollReport:
@@ -53,6 +59,7 @@ def _locked(store: Store, ports: "Ports", clock: Clock) -> PollReport:
     if links:
         rf_state, rf_err = ports.host.rf_read()
     conf = ports.conf()
+    boot = ports.host.boot_id()
     polled_at = clock.now()
     online = _online(peers, polled_at.timestamp(), conf.online_seconds)
     first_seen: list[DeviceId] = []
@@ -67,6 +74,12 @@ def _locked(store: Store, ports: "Ports", clock: Clock) -> PollReport:
         samples = store.samples()
         deltas: list[tuple[int, int, int]] = []
         bases: list[tuple[int, int, int]] = []
+        # номер не прочитан или ещё не записан (первый опрос) — не перезагрузка:
+        # обнулить базы вслепую значило бы посчитать весь счётчик ещё раз
+        prev_boot = store.state_get(BOOT) or ""
+        stale = set(samples) if boot and prev_boot and prev_boot != boot else set()
+        if stale:
+            samples = {d: (0, 0) for d in samples}
         seen: list[tuple[str, int, int]] = []           # отметки связи по порядку: (вид, устройство, unix)
         for dev in ports.devices.all():
             p = peers.get(dev.public_key)
@@ -84,14 +97,20 @@ def _locked(store: Store, ports: "Ports", clock: Clock) -> PollReport:
                 if drx or dtx:
                     deltas.append((dev.device, drx, dtx))
                     bases.append((dev.device, p.rx, p.tx))
+                    stale.discard(dev.device)
             if p.last_handshake and p.last_handshake != dev.last_handshake:
                 # первое рукопожатие в окне переезда — за него тянет жребий и
                 # частый такт переезда: поздравить должен один
                 kind = "first" if not dev.last_handshake and migrating else "put"
                 seen.append((kind, dev.device, p.last_handshake))
         _handshakes(ports, seen, first_seen)
+        # база прежней загрузки, которую этот опрос не переписал (пир не прочитан,
+        # счётчики нулевые), — нулём: следующий опрос не сравнит с ней новый счётчик
+        bases.extend((d, 0, 0) for d in sorted(stale))
         store.add(deltas)
         store.samples_put(bases, clock.moment(polled_at))
+        if boot and boot != prev_boot:
+            store.state_put(BOOT, boot)
         if links and rf_state is not None:
             _rf.accumulate(store, ports, rf_state, clock.moment())
     if links:

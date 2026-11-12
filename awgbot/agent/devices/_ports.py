@@ -52,6 +52,9 @@ class Host(Protocol):
     def peer_remove(self, public_key: WgKey, iface: IfName) -> None:
         """Снять пир с интерфейса. Отказ — `Refused`."""
 
+    def block(self, address: Addr4) -> None:
+        """Закрыть адрес в ядре (повтор — без изменений). Отказ — `Refused`."""
+
     def unblock(self, address: Addr4) -> None:
         """Снять блокировку адреса в ядре. Отказ — `Refused`."""
 
@@ -68,8 +71,14 @@ class Rows(Protocol):
     """Запись устройства вместе со строкой его счётчиков (модуль трафика)."""
 
     def new(self, profile: ProfileId, name: str, public_key: WgKey, preshared_key: WgKey, address: Addr4,
-            private_key: WgKey | None, iface: str) -> DeviceId:
-        """Завести запись и строку счётчиков одной транзакцией. Не принята — `Taken`."""
+            private_key: WgKey | None, iface: str, blocked: int = 0) -> DeviceId:
+        """Завести запись и строку счётчиков одной транзакцией; `blocked` — маска
+        причин, с которой запись рождается. Не принята — `Taken`."""
+
+    def rebase(self, device: DeviceId) -> None:
+        """Пир записи пересоздан с новыми ключами — счётчики ядра у него с нуля:
+        база дельты трафика тоже с нуля (иначе объём после пересоздания терялся бы
+        на величину прежней базы). Внутри транзакции вызывающего."""
 
     def drop(self, device: DeviceId, reason: str | None) -> None:
         """Убрать запись (строка счётчиков уходит с ней). `reason` — причина архива:
@@ -127,6 +136,10 @@ class Blocks(Protocol):
     """Причины блокировки — порт к модулю блокировок."""
 
     def device_inherit(self, device: DeviceId) -> list[Reason]: ...
+
+    def owed(self, profile: ProfileId) -> list[Reason]: ...
+
+    def device_moved(self, device: DeviceId, donor: list[Reason]) -> list[Reason]: ...
 
 
 @dataclass(frozen=True)

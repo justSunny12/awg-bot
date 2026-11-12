@@ -3,6 +3,10 @@
 Ключи меняются в ядре и в базе по очереди, пир за пиром: сервер транзакцией
 не откатывается. Поэтому всё, что может не удаться, держит снимок прежних
 ключей, и отказ на втором пире пары или на переводе возвращает их первому.
+
+Перевод несёт и причины блокировки: полученные от прежнего владельца уходят,
+нового — ложатся (модуль блокировок); иначе устройство жило бы по подписке
+прежнего владельца, а такты этого не выправляют.
 """
 from __future__ import annotations
 
@@ -59,6 +63,7 @@ def _restore(d: Devices, keys: list[_Keys]) -> None:
             log.warning("reassign_device: прежний ключ устройства %s не вернулся: %s", k.device, e)
         with d._store.tx():
             d._store.put(k.device, {"public_key": k.public_key, "private_key": k.private_key})
+            d._p.rows.rebase(k.device)                   # пир поставлен заново — счётчики с нуля
 
 
 def _rekey_pair(d: Devices, row: Row) -> list[_Keys]:
@@ -84,6 +89,7 @@ def _rekey_pair(d: Devices, row: Row) -> list[_Keys]:
             raise _failed(CORE, via=str(e)) from e
         with d._store.tx():
             d._store.put(int(peer["id"]), {"public_key": public, "private_key": private})
+            d._p.rows.rebase(int(peer["id"]))            # новый пир — счётчики ядра с нуля
         done.append(int(peer["id"]))
     return backup
 
@@ -126,6 +132,9 @@ def move(d: Devices, device: DeviceId, profile: ProfileId, add_slot: bool) -> Mo
         if backup:
             _restore(d, backup)
         raise
+    # причины от прежнего владельца — по новому: вне транзакции перевода, она
+    # обращается к службе хоста (закрыть и открыть адрес)
+    d._blocks.device_moved(device, [] if donor is None else list(donor.blocked))
     donor_seat = None if donor is None or donor.service else \
         Seat(profile=owner, used=d.seats(owner), limit=donor.device_limit)
     return Moved(device=d.get(device), donor=donor_seat,

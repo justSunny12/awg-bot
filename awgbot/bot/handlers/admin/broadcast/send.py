@@ -13,6 +13,7 @@ from awgbot.bot.notifier import send_notifications
 from awgbot.bot.handlers.admin.panel import _panel_parts
 from .targets import router, _last_broadcast_at, _bc_selected, _on_cooldown
 from .draft import _bc_cancel_render
+from . import once
 from awgbot.bot.handlers.admin import broadcast as pkg       # имена пакета — через него: их подменяют тесты
 
 
@@ -87,6 +88,9 @@ async def broadcast_send(cb: CallbackQuery, state: FSMContext, services):
     tg_ids = await pkg.call(services.db.broadcast_recipients_for_clients,
                         sel, config.ADMIN_ID, owners_only=extend)
     if not tg_ids:
+        # ничего не ушло — и паузы повтора нет: она против второго нажатия той же
+        # рассылки, а рассылки не было
+        _last_broadcast_at.pop(sel, None)
         # итог — правкой текущего сообщения, панель — следующим как единственное
         # живое меню (send_menu её регистрирует; меню на правке регистрировать некому)
         await edit(cb, "Некому отправлять — нет активных получателей.", None)
@@ -99,8 +103,10 @@ async def broadcast_send(cb: CallbackQuery, state: FSMContext, services):
         # Сначала продлить, потом отправить: человек читает «увеличена» — к
         # этому моменту это уже правда; а недоставка (заблокировал бота)
         # подарка не отменяет — решение принял админ. Шапка у каждого своя.
+        # Рассылка, оборванная перезапуском и собранная заново, дней второй раз
+        # не даёт (once).
         days = int(data.get("days") or 0)
-        plan, notes = await pkg.call(services.extend_days, sel, days)
+        plan, notes = await pkg.call(once.extend, services, sel, days)
         await send_notifications(cb.bot, notes)      # держателям — «доступ вернулся»
         extension = (days, plan)
         by_tg = {e.client.tg_id: texts.announcement_text(texts.extension_header(days, e), text)
@@ -108,6 +114,8 @@ async def broadcast_send(cb: CallbackQuery, state: FSMContext, services):
         # копия в чате админа — с масками вместо чисел первого адресата
         shown = texts.announcement_text(texts.EXTENSION_HEADER_MASK, text)
     ok, failed = await pkg.broadcast(cb.message.bot, tg_ids, text, photos, by_tg)
+    if extend:
+        await pkg.call(once.done, services)
     clients = await _bc_selected(services, data)
     friends = (False if extend
                else await pkg.call(services.db.broadcast_has_friends, sel, config.ADMIN_ID))
