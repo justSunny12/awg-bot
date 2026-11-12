@@ -27,65 +27,35 @@ tools/firewall.py — `awg-bot firewall …`: файервол хоста в о�
 """
 from __future__ import annotations
 
-import contextlib
+# Команда ходит к модулю файервола агента по его сокету (`firewall_trial.Link`): базу
+# не открывает, таблицу не ставит, в Telegram не пишет — сообщения о проверке входа
+# шлёт процесс службы. Агент не слушает — отказ; мимо сокета идёт только аварийный
+# `off` (`firewall_lever`). Что договор пока не отдаёт, а вывод показывает, —
+# `firewall_facts`. Список и «фильтр включён» до первого действия команда читает из
+# настроек сама, как прежде: на них она решает, что спрашивать и что печатать.
+
 import subprocess
 import sys
-import time
-from pathlib import Path
-from typing import Any, Iterator
+from dataclasses import dataclass
 
+from awgbot.agent.firewall.model import ABSENT, LAST_ADDRESS, TRIAL_GONE, TRIAL_RUNNING, FwState, Preview
 from awgbot.common import config, settings
-from awgbot.domain import fwtrial
-from awgbot.domain.notices import firewall as notes
-from awgbot.infra import nftguard
-from tools import firewall_trial
-from tools.firewall_trial import outcome_to_chat as _outcome_to_chat, who as _who   # noqa: F401 — имена модуля
+from awgbot.common.nets import classify
+from awgbot.proto.errors import RemoteError
+from tools import agentcli, firewall_facts as facts, firewall_trial as trial
+from tools.firewall_trial import Fail, Link, refused
 
-ROOT = Path(__file__).resolve().parents[1]
-RECENT = 3600            # с: `confirm` в этот срок после конца неподтверждённой проверки — о ней, а не «просто так»
-
-
-@contextlib.contextmanager
-def _db() -> Iterator[Any]:
-    """База бота или None, если её ещё нет (до первого старта)."""
-    from awgbot.infra.db import Database
-    if not Path(config.DB_PATH).exists():
-        yield None
-        return
-    db = Database(config.DB_PATH)
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def _db_facts() -> tuple[list[str], list[str]]:
-    """(адреса устройств админа, линки слотов с VPN-транзитом) — из БД бота.
-    БД нет или не читается — оба пусты: set админа пуст до старта бота, а
-    форвардинг между линками закрыт (бот откроет его своей сверкой)."""
-    try:
-        with _db() as db:
-            if db is None:
-                return [], []
-            from awgbot.domain.services.gateway_link.peernets import transit_slots
-            links = [g.link_if for g in transit_slots(db.gateways())]
-            return db.admin_device_addresses(config.ADMIN_ID), links
-    except Exception as e:                            # noqa: BLE001
-        print(f"[!] БД бота не прочитана ({e}) — список устройств админа пуст и транзит между "
-              "линками закрыт до старта бота")
-        return [], []
-
-
-def _spec(allow: list[str] | None = None, filter: bool | None = None):
-    """Спецификация по настройкам; `allow` и `filter` — то, что только пробуют."""
-    admin, links = _db_facts()
-    return nftguard.build_spec(admin, transit_links=links, ssh_allow=allow, filter=filter)
+CONFIRMED, ROLLED, EXPIRED, NONE = "confirmed", "rolled", "expired", "none"
+_BUSY = ("[ОШИБКА] проверка входа уже идёт: awg-bot firewall confirm — подтвердить, "
+         "awg-bot firewall rollback — откатить")
+_LAST = ("[ОШИБКА] это последний адрес: без адресов фильтр открывает вход со всех адресов. "
+         "Выключить фильтр целиком — awg-bot firewall off")
 
 
 def _parse_entries(raw: str) -> list[str]:
     out: list[str] = []
     for tok in raw.replace(",", " ").split():
-        kind, val = nftguard.classify(tok)           # ValueError → наружу
+        kind, val = classify(tok)                    # ValueError → наружу
         if val not in out:
             out.append(val)
     return out
@@ -117,18 +87,41 @@ def _yes(prompt: str) -> bool:
     return _ask(f"{prompt} [y/N]").lower() == "y"
 
 
-def _print_spec(spec: nftguard.GuardSpec) -> None:
+@dataclass(frozen=True)
+class _View:
+    """Что стоит или встанет — строками вывода."""
+    ssh_port: int
+    allow4: list[str]
+    allow6: list[str]
+    unresolved: list[str]
+    nets: list[str]
+    admin: list[str]
+    udp: list[int]
+    open_tcp: list[int]
+    open_udp: list[int]
+
+
+def _view(st: FwState, pv: Preview | None = None) -> _View:
+    """По состоянию у агента (и тому, что встанет, — `pv`) и чтениям `firewall_facts`."""
+    got = pv if pv is not None else st
+    return _View(ssh_port=int(st.ssh_port), allow4=list(got.allow4), allow6=list(got.allow6),
+                 unresolved=list(got.unresolved), nets=facts.tunnel_nets(), admin=list(st.admin_addrs),
+                 udp=facts.udp_ports(), open_tcp=facts.open_ports("app.firewall.open_tcp"),
+                 open_udp=facts.open_ports("app.firewall.open_udp"))
+
+
+def _print_spec(v: _View) -> None:
     print("  SSH из туннеля   : только устройствам админа")
-    print(f"  порт SSH         : {spec.ssh_port}")
-    print(f"  вайтлист v4      : {', '.join(spec.ssh_allow4) or '—'}")
-    print(f"  вайтлист v6      : {', '.join(spec.ssh_allow6) or '—'}")
-    if spec.unresolved:
-        print(f"  НЕ резолвятся    : {', '.join(spec.unresolved)}")
-    print(f"  SSH открыт всем  : {'ДА' if spec.ssh_open else 'нет'}")
-    print(f"  подсети туннеля  : {', '.join(spec.tunnel_nets4) or '—'}")
-    print(f"  устройства админа: {', '.join(spec.tunnel_admin4) or '—'}")
-    print(f"  порты awg (udp)  : {', '.join(map(str, spec.udp_ports)) or 'НЕ НАЙДЕНЫ'}")
-    print(f"  прочие tcp/udp   : {spec.open_tcp or '—'} / {spec.open_udp or '—'}")
+    print(f"  порт SSH         : {v.ssh_port}")
+    print(f"  вайтлист v4      : {', '.join(v.allow4) or '—'}")
+    print(f"  вайтлист v6      : {', '.join(v.allow6) or '—'}")
+    if v.unresolved:
+        print(f"  НЕ резолвятся    : {', '.join(v.unresolved)}")
+    print(f"  SSH открыт всем  : {'ДА' if not v.allow4 and not v.allow6 else 'нет'}")
+    print(f"  подсети туннеля  : {', '.join(v.nets) or '—'}")
+    print(f"  устройства админа: {', '.join(v.admin) or '—'}")
+    print(f"  порты awg (udp)  : {', '.join(map(str, v.udp)) or 'НЕ НАЙДЕНЫ'}")
+    print(f"  прочие tcp/udp   : {v.open_tcp or '—'} / {v.open_udp or '—'}")
 
 
 def _flag(args: list[str], name: str) -> str | None:
@@ -141,92 +134,46 @@ def _flag(args: list[str], name: str) -> str | None:
     return None
 
 
-def _fw_cb(key: str, val: str = "") -> str:
-    """callback_data кнопки раздела «🛡 SSH-доступ» — той же формы, что рисует бот."""
-    from awgbot.bot.callbacks import SetCB
-    return SetCB(sec="fw", act="do", key=key, val=val).pack()
+def _allow_now() -> list[str]:
+    """Список входа, как записан в настройках сейчас."""
+    return list(settings.get("app.firewall.ssh_allow", []) or [])
 
 
-def _hide_cb() -> str:
-    from awgbot.bot.callbacks import HideCB
-    return HideCB().pack()
+def _enabled_now() -> bool:
+    return bool(settings.get_bool("app.firewall.enabled", False))
 
 
-def _ready() -> bool:
-    """База бота и принятая таблица на месте — проверку входа можно начинать."""
-    return firewall_trial.ready(_place)
-
-
-def _place() -> bool:
-    """Таблица по текущим настройкам — принятая (ставит модуль файервола)."""
-    admin, links = _db_facts()
-    with _db() as db:
-        return fwtrial.place(db, admin, links)
-
-
-def _try(allow: list[str], seconds: int = fwtrial.SECONDS) -> int:
+def _try(fw, allow: list[str], seconds: int) -> int:
     """Начать проверку входа: таблица с фильтром и вайтлистом `allow` — на пробу.
-    Настройки не меняются до `confirm`."""
-    if not _ready():
-        return 1
-    admin, links = _db_facts()
-    with _db() as db:
-        if db is None:
-            print("[ОШИБКА] базы бота ещё нет — запусти службу (systemctl start awg-bot) и повтори")
+    Настройки не меняются до `confirm`; принятую таблицу, если её ещё нет, ставит агент."""
+    try:
+        got = fw.trial_start(allow, seconds, trial.who())
+    except RemoteError as e:
+        if refused(e, TRIAL_RUNNING):
+            print(_BUSY)
             return 1
-        ended = fwtrial.poll(db)
-        if ended is not None:
-            # прошлая проверка кончилась, а такт о ней ещё не сказал: её итог — в чат до новой,
-            # иначе её сообщение с кнопкой отката осталось бы висеть рядом с новым
-            _outcome_to_chat(*ended)
-        try:
-            rec = fwtrial.start(db, allow, seconds, admin, links, by=_who())
-        except fwtrial.TrialBusy:
-            print("[ОШИБКА] проверка входа уже идёт: awg-bot firewall confirm — подтвердить, "
-                  "awg-bot firewall rollback — откатить")
-            return 1
-        # Сообщение в чат — сразу и само: правила могли отрезать именно этот SSH,
-        # а Telegram от него не зависит — оттуда пробу можно откатить, не дожидаясь срока.
-        from awgbot.infra import tgsend
-        msg = tgsend.post(notes.trial_started(rec), [(notes.CONFIRM_BUTTON, _fw_cb("confirm", str(rec["id"]))),
-                                                     (notes.ROLLBACK_BUTTON, _fw_cb("rollback", str(rec["id"]))),
-                                                     (notes.HIDE_BUTTON, _hide_cb())])
-        fwtrial.attach(db, rec, msg)
-    print(f"\n⏱ Проверка входа: {notes.span(seconds)}. Проверь вход НОВЫМ подключением.")
-    print(f"   Проходит — подтверди:  {notes.CONFIRM_COMMAND}")
-    print("   Откатить сейчас:      awg-bot firewall rollback")
-    if msg:
-        print("   То же — кнопками под сообщением в чате бота.")
-    if not msg:
-        print("   (сообщение в чат не ушло — бот ещё не отвечает?)")
-    print("Не подтвердишь — по сроку вернётся прежнее; в настройках до подтверждения ничего не меняется.")
+        raise
+    trial.started(got)
     return 0
-
-
-def _apply() -> None:
-    """Таблица по текущим настройкам — принятая."""
-    _place()
-    print(f"✓ таблица {nftguard.TABLE} применена, файл {nftguard.RULES_FILE}")
 
 
 # ── команды ──────────────────────────────────────────────────────────────────
 
-def cmd_status(_args) -> int:
-    admin, links = _db_facts()
-    st = nftguard.status(admin, transit_links=links)
-    print(f"firewall.enabled : {'да' if st['enabled'] else 'НЕТ (фильтр выключен, таблица держит только NAT)'}")
-    print(f"таблица в ядре   : {'есть' if st['present'] else 'НЕТ'}")
-    print(f"файл = желаемому : {'да' if st['file'] else 'НЕТ (apply пересоберёт)'}")
-    if st["present"] and not st["trial"]:
-        want = set(st["spec"].tunnel_admin4) if st["enabled"] else set()
-        live = st["live_admin"] or set()
+def cmd_status(_args, link: Link | None = None) -> int:
+    st = (link or Link()).fw().state()
+    print(f"firewall.enabled : {'да' if st.enabled else 'НЕТ (фильтр выключен, таблица держит только NAT)'}")
+    print(f"таблица в ядре   : {'есть' if st.present else 'НЕТ'}")
+    print(f"файл = желаемому : {'да' if st.in_file else 'НЕТ (apply пересоберёт)'}")
+    if st.present and not st.trial_left_s:
+        want = set(st.admin_addrs) if st.enabled else set()
+        live = facts.live_admin() or set()
         mark = "совпадает" if want == live else f"РАСХОЖДЕНИЕ (ядро: {', '.join(sorted(live)) or '—'})"
         print(f"set устройств    : {mark}")
-    left = int(st["trial"])
+    left = int(st.trial_left_s)
     print(f"проверка входа   : {f'ИДЁТ, осталось {left} с — нужен confirm' if left else 'нет'}")
-    print(f"ufw              : {'АКТИВЕН (второй владелец правил)' if st['ufw'] else 'выключен/нет'}")
+    print(f"ufw              : {'АКТИВЕН (второй владелец правил)' if st.ufw else 'выключен/нет'}")
     print("желаемое:")
-    _print_spec(st["spec"])
+    _print_spec(_view(st))
     return 0
 
 
@@ -247,16 +194,18 @@ def _ensure_nft() -> bool:
     return True
 
 
-def cmd_setup(_args) -> int:
+def cmd_setup(_args, link: Link | None = None) -> int:
     """Мастер. Неинтерактивный вызов из установщика — `--allow "<список>" --yes`
     (пустой список означает осознанно открытый SSH), `--rollback-seconds N`
     задаёт время на проверку входа: при установке человек ещё занят и трёх
-    минут ему мало."""
+    минут ему мало. Установщик зовёт мастер сразу после запуска службы — агента
+    мастер ждёт (`Link.ready`)."""
+    link = link or Link()
     args = list(_args or [])
     allow_flag = _flag(args, "--allow")
     assume_yes = "--yes" in args
     try:
-        rb_seconds = int(_flag(args, "--rollback-seconds") or fwtrial.SECONDS)
+        rb_seconds = int(_flag(args, "--rollback-seconds") or facts.SECONDS)
     except ValueError:
         print("[ОШИБКА] --rollback-seconds: число секунд"); return 1
     print("═══ Файервол хоста: единственная точка — таблица awg_bot_guard ═══\n")
@@ -267,14 +216,15 @@ def cmd_setup(_args) -> int:
             allow = _parse_entries(allow_flag)
         except ValueError as e:
             print(f"[ОШИБКА] {e}"); return 1
-        spec = _spec(allow, True)
-        _print_spec(spec)
-        if spec.unresolved:
-            print(f"[!] не резолвятся: {', '.join(spec.unresolved)} — в таблицу не попадут")
+        fw = link.ready()
+        pv = fw.preview(allow, True)
+        _print_spec(_view(fw.state(), pv))
+        if pv.unresolved:
+            print(f"[!] не резолвятся: {', '.join(pv.unresolved)} — в таблицу не попадут")
         if not assume_yes and not _yes("Поставить на проверку входа?"):
             return 1
-        return _try(allow, rb_seconds)
-    cur = settings.get("app.firewall.ssh_allow", []) or []
+        return _try(fw, allow, rb_seconds)
+    cur = _allow_now()
     print("ВАШИ адреса для SSH (IP, CIDR или имя DynDNS; через запятую/пробел).")
     print("Из туннеля SSH открыт устройствам админа всегда — этот список про вход")
     print("СНАРУЖИ. Не сводите его к туннелю: упавший awg оставит без входа.")
@@ -310,154 +260,178 @@ def cmd_setup(_args) -> int:
     except ValueError:
         return 1
 
-    # прочие порты — в настройки сразу: запереть вход они не могут. Вайтлист и
-    # «фильтр включён» — только после подтверждения входа.
+    # прочие порты — в настройки сразу: запереть вход они не могут (операции агента для них нет: правка
+    # файла настроек, её подхватывает служба). Вайтлист и «фильтр включён» — только после подтверждения входа.
     settings.set_value("app.firewall.open_tcp", open_tcp)
     settings.set_value("app.firewall.open_udp", open_udp)
 
-    spec = _spec(allow, True)
+    fw = link.ready()
+    st = fw.state()
+    pv = fw.preview(allow, True)
+    view = _view(st, pv)
     print("\nБудет поставлено на проверку входа:")
-    _print_spec(spec)
-    print("\n" + nftguard.render(spec))
-    if spec.unresolved:
-        print(f"[!] не резолвятся: {', '.join(spec.unresolved)} — в таблицу не попадут")
-    if not spec.udp_ports:
+    _print_spec(view)
+    print("\n" + pv.table)
+    if pv.unresolved:
+        print(f"[!] не резолвятся: {', '.join(pv.unresolved)} — в таблицу не попадут")
+    if not view.udp:
         print("[!] ListenPort не найден ни в одном conf — входящий порт AWG НЕ будет открыт — пользователи не подключатся")
         if not _yes("Продолжить?"):
             return 1
-    if nftguard.ufw_active():
+    if st.ufw:
         print("[i] ufw активен: до `confirm --disable-ufw` он остаётся вторым слоем;")
         print("    пакет должен пройти оба — это временно и безопасно.")
     if not _yes("Поставить на проверку входа?"):
         return 1
-    return _try(allow)
+    return _try(fw, allow, facts.SECONDS)
 
 
-def cmd_confirm(args) -> int:
-    admin, links = _db_facts()
-    with _db() as db:
-        outcome, rec = fwtrial.confirm(db, admin, links) if db is not None else (fwtrial.NONE, None)
-        done = fwtrial.last(db) if db is not None and outcome == fwtrial.NONE else None
-    if outcome == fwtrial.CONFIRMED:
+def cmd_confirm(args, link: Link | None = None) -> int:
+    link = link or Link()
+    fw = link.fw()
+    try:
+        outcome = str(fw.confirm(0).outcome)
+    except RemoteError as e:
+        if not refused(e, TRIAL_GONE):
+            raise
+        outcome = NONE
+    if outcome == CONFIRMED:
         print("✓ вход подтверждён: настройки записаны, фильтр включён насовсем")
-    elif outcome == fwtrial.NONE:
+    elif outcome == NONE:
         print("проверки входа нет — подтверждать нечего")
-        if done is not None and done.get("outcome") != fwtrial.CONFIRMED \
-                and time.time() - float(done.get("until") or 0) < RECENT:
-            # проверка кончилась только что (срок, другое действие, откат) — человек подтверждает её
+        done = fw.last()
+        if done is not None and done.outcome != CONFIRMED:
+            # последняя проверка кончилась без подтверждения (срок, другое действие, откат) — человек
+            # подтверждает её; когда она кончилась, договор не говорит — отказ и для давней
             print("[!] последняя проверка входа не подтверждена — изменения НЕ применены (итог — в чате). "
                   "Повтори команду заново")
             return 1
-        if not nftguard.enabled():
+        if not _enabled_now():
             print("[!] фильтр не включён. Включить: awg-bot firewall setup")
             return 1
-    elif outcome == fwtrial.EXPIRED:
+    elif outcome == EXPIRED:
         print("[!] срок проверки входа вышел — изменения НЕ применены, возвращено прежнее. Повтори команду заново")
     else:
         print("[!] проверку входа прервало другое действие (сменилась таблица файервола или список адресов) — "
               "изменения НЕ применены. Повтори команду заново")
-    _outcome_to_chat(outcome, rec)
-    if outcome not in (fwtrial.CONFIRMED, fwtrial.NONE):
+    if outcome not in (CONFIRMED, NONE):
         return 1
-    if nftguard.ufw_active():
+    if fw.state().ufw:
         if "--disable-ufw" in args or _yes("ufw активен — выключить (таблица awg_bot_guard уже держит всё)?"):
             rc = subprocess.run(["ufw", "disable"], capture_output=True)
             print("✓ ufw выключен" if rc.returncode == 0 else
                   f"[!] ufw disable: {rc.stderr.decode(errors='replace').strip()}")
         else:
             print("[i] ufw оставлен — два владельца правил; выключить позже: ufw disable")
-    return cmd_status(args)
+    return cmd_status(args, link)
 
 
-def cmd_apply(_args) -> int:
-    if not nftguard.enabled():
+def cmd_apply(_args, link: Link | None = None) -> int:
+    if not _enabled_now():
         print("firewall.enabled=false — сначала `awg-bot firewall setup`")
         return 1
-    _apply()
+    (link or Link()).fw().sync()
+    print(f"✓ таблица {facts.TABLE} применена, файл {facts.RULES_FILE}")
     return 0
 
 
-def _edited_allow(add: list[str], remove: list[str]) -> list[str]:
-    cur = list(settings.get("app.firewall.ssh_allow", []) or [])
-    for v in add:
-        if v not in cur:
-            cur.append(v)
-    return [v for v in cur if v not in remove]
-
-
-def cmd_allow(args) -> int:
+def cmd_allow(args, link: Link | None = None) -> int:
     try:
         entries = _parse_entries(" ".join(args))
     except ValueError as e:
         print(f"[ОШИБКА] {e}"); return 1
     if not entries:
         print("укажите адреса"); return 1
-    cur = _edited_allow(entries, [])
-    settings.set_value("app.firewall.ssh_allow", cur)
-    print(f"вайтлист: {', '.join(cur)}")
-    if nftguard.enabled():
-        _apply()                             # добавление запереть не может — без проверки входа
-    else:
+    was, on = _allow_now(), _enabled_now()
+    got = (link or Link()).fw().allow_add(entries)   # добавление запереть не может — без проверки входа
+    print(f"вайтлист: {', '.join(was + [v for v in entries if v not in was])}")
+    if not on:
         print("firewall.enabled=false — записано в conf, применится после `setup`")
+    elif got.refused is not None:
+        r = got.refused                              # список записан, таблицу доставит сверка
+        raise Fail(trial.core_words(r.op, r.code, r.why, r.detail))
+    else:
+        print(f"✓ таблица {facts.TABLE} применена, файл {facts.RULES_FILE}")
     return 0
 
 
-def cmd_deny(args) -> int:
+def cmd_deny(args, link: Link | None = None) -> int:
+    link = link or Link()
     try:
         entries = _parse_entries(" ".join(args))
     except ValueError as e:
         print(f"[ОШИБКА] {e}"); return 1
     if not entries:
         print("укажите адреса"); return 1
-    was = list(settings.get("app.firewall.ssh_allow", []) or [])
+    was, on = _allow_now(), _enabled_now()
     absent = [v for v in entries if v not in was]
     if absent:
         print(f"нет в вайтлисте: {', '.join(absent)}")
-    cur = _edited_allow([], entries)
+    cur = [v for v in was if v not in entries]
     if cur == was:
         return 1                             # убирать нечего — проверку входа не начинаем
-    if not cur and nftguard.enabled():
+    if not cur and on:
         # как и в чате: без адресов включённый фильтр открывает вход всем — это не «убрать адрес»
-        print("[ОШИБКА] это последний адрес: без адресов фильтр открывает вход со всех адресов. "
-              "Выключить фильтр целиком — awg-bot firewall off")
+        print(_LAST)
         return 1
     print(f"вайтлист: {', '.join(cur) or '— (SSH открыт всем)'}")
-    if nftguard.enabled():
-        return _try(cur)                     # удаление может запереть — проверкой входа; в настройки — после confirm
-    settings.set_value("app.firewall.ssh_allow", cur)
+    # при включённом фильтре удаление может запереть — проверкой входа (агента ждём, как перед любой
+    # проверкой), в настройки — после confirm; фильтр выключен — список правится сразу
+    fw = link.ready() if on else link.fw()
+    try:
+        got = fw.allow_remove(entries, None, trial.who())
+    except RemoteError as e:
+        if refused(e, LAST_ADDRESS):
+            print(_LAST)
+            return 1
+        if refused(e, TRIAL_RUNNING):
+            print(_BUSY)
+            return 1
+        if refused(e, ABSENT):
+            return 1
+        raise
+    if got.trial is not None:
+        trial.started(got.trial)
     return 0
 
 
-def cmd_off(_args) -> int:
-    with _db() as db:
-        ended = fwtrial.cancel(db, by=_who()) if db is not None else None
-    if ended is not None:                            # шла проверка входа — она снята вместе с фильтром
-        firewall_trial.off_to_chat(ended[1])
+def cmd_off(_args, link: Link | None = None) -> int:
+    """Снять фильтр. Агент не принимает команды — аварийный рычаг: фильтр снимает
+    сама команда (`firewall_lever`), запертый вход чинят именно так."""
+    try:
+        off = (link or Link()).fw().disable(trial.who())
+    except agentcli.Absent as e:
+        if e.sent:
+            raise                                    # исход неизвестен: второй раз не снимаем
+        from tools import firewall_lever
+        return firewall_lever.off()
+    if off.trial is not None:                        # шла проверка входа — она снята вместе с фильтром
         print("проверка входа снята")
-    links = _db_facts()[1]
-    with _db() as db:
-        done = fwtrial.remove(db, links)
-    for line in done:
-        print(f"  {line}")
-    settings.set_value("app.firewall.enabled", False)
+    r = off.refused
+    line = ("фильтр снят, выход пользователей в интернет (NAT) оставлен" if r is None else
+            f"NAT-only форма не применена: {trial.core_words(r.op, r.code, r.why, r.detail)}")
+    print(f"  {line}")
     print("firewall.enabled: false — вход открыт со всех адресов (доступ не потерян).")
     print("Старые слои (ufw и т.п.) не возвращаются сами.")
     return 0
 
 
-def cmd_rollback(_args) -> int:
-    with _db() as db:
-        outcome, rec = fwtrial.rollback(db, by=_who()) if db is not None else (fwtrial.NONE, None)
-    if fwtrial.announced(rec):
+def cmd_rollback(_args, link: Link | None = None) -> int:
+    try:
+        rb = (link or Link()).fw().rollback(0, trial.who())
+    except RemoteError as e:
+        if not refused(e, TRIAL_GONE):
+            raise
+        rb = None
+    if rb is None or not rb.fresh:                   # итог уже сообщён — проба кончилась раньше этого вызова
         print("проверки входа нет — откатывать нечего")
         return 0
-    if outcome == fwtrial.ROLLED:
+    if rb.end.outcome == ROLLED:
         print("ОТКАТ: проверка входа снята, возвращено прежнее; в настройках ничего не менялось")
-    elif outcome == fwtrial.EXPIRED:
+    elif rb.end.outcome == EXPIRED:
         print("срок проверки входа уже вышел — прежнее возвращено и без отката")
     else:
         print("проверку входа уже прервала другая смена таблицы файервола — откатывать нечего")
-    _outcome_to_chat(outcome, rec)                   # итог ещё не сообщался: проверка кончилась этим вызовом
     return 0
 
 
@@ -468,7 +442,8 @@ COMMANDS = {
 }
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None) -> int:
+    """`caller` — вызывающая сторона к агенту (тесты); не названа — сокет агента."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if config.ROLE == "gateway":
         from tools import firewall_gw
@@ -484,11 +459,16 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__.strip())
         return 2
     settings.init(config.CONF_DIR)
+    link = Link(caller)
     try:
-        return COMMANDS[argv[0]](argv[1:])
-    except nftguard.GuardError as e:
+        return COMMANDS[argv[0]](argv[1:], link)
+    except Fail as e:
         print(f"[ОШИБКА] {e}")
-        return 1
+    except agentcli.Absent as e:
+        print(f"[ОШИБКА] {agentcli.absent_text(e)}")
+    except RemoteError as e:
+        print(f"[ОШИБКА] {trial.words(e, link.op)}")
+    return 1
 
 
 if __name__ == "__main__":

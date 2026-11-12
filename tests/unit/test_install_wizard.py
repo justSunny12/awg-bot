@@ -89,7 +89,7 @@ def test_chat_buttons_match_what_the_bot_handles():
     """Кнопка из другого процесса обязана попасть в тот же обработчик, что и
     кнопка, нарисованная ботом: разойдись формат — нажатие уходит в никуда."""
     from awgbot.bot.callbacks import SetCB
-    from tools.firewall import _fw_cb
+    from awgbot.runtime.fwterm import fw_cb as _fw_cb
     # Бот эти кнопки больше не рисует (из чата таймера нет), но их колбэки
     # по-прежнему ведёт _firewall_action по ключам confirm / rollback.
     assert _fw_cb("confirm") == SetCB(sec="fw", act="do", key="confirm").pack()

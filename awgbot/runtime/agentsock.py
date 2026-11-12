@@ -28,8 +28,11 @@ async def ensure(services, path: str | None = None) -> bool:
     target = path or "/run/awg-agent/agent.sock"
     try:
         from awgbot.agent import serve
+        from awgbot.runtime import fwterm
         target = path or serve.SOCK
-        server = await asyncio.to_thread(serve.listener, services.agent, target)   # сборка снимает отпечаток поставки
+        # фильтр входа — с исполнителем для терминала: сообщения в чат о пробе шлёт процесс службы
+        server = await asyncio.to_thread(serve.listener, services.agent, target,   # сборка снимает отпечаток поставки
+                                         terminal=fwterm.terminal(services))
         await server.start()
     except Exception as e:                               # noqa: BLE001 — служба без сокета работает, команды терминала — нет
         log.error("сокет агента не поднят (%s): команды терминала, которым он нужен, недоступны", e)

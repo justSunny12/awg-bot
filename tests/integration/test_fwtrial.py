@@ -669,23 +669,33 @@ def test_the_confirm_button_is_closed_to_the_guest_instance(svc, world):
 
 @pytest.fixture()
 def term(svc, world, tmp_path, monkeypatch, capsys):
-    """`awg-bot firewall …` над той же базой, что и бот; чат — подставной."""
-    from awgbot.common import config
+    """`awg-bot firewall …` к тому же агенту, что у бота, — через сокет с исполнителем для
+    терминала (сообщения в чат шлёт он); чат — подставной."""
+    from awgbot.agent import serve
     from awgbot.infra import tgsend
+    from awgbot.proto.transport.inproc import InProc
+    from awgbot.runtime import fwterm
+    from tools import agentcli
     from tools import firewall as fw
-    chat = types.SimpleNamespace(sends=[], retired=[])
+    chat = types.SimpleNamespace(sends=[], retired=[], posts=[])
     monkeypatch.setattr(tgsend, "send", lambda text, buttons=None, chat_id=None: chat.sends.append(text) or True)
     monkeypatch.setattr(tgsend, "retire", lambda mid, chat_id=None: chat.retired.append(int(mid)) or True)
-    monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "bot.db"))
-    monkeypatch.setattr(fw, "_db_facts", lambda: (["10.8.1.2"], []))
-    monkeypatch.setattr(fw, "cmd_status", lambda args: 0)
+    monkeypatch.setattr(tgsend, "post", lambda text, buttons=None, chat_id=None: chat.posts.append(
+        (text, list(buttons or []))) or 600 + len(chat.posts))
+    monkeypatch.setattr(fw, "_ensure_nft", lambda: True)
+    monkeypatch.setattr(fw, "cmd_status", lambda args, link=None: 0)
     monkeypatch.setattr(nftguard, "ufw_active", lambda: False)
+    svc.ensure_admin_client()                            # терминал root — у администратора
+    wire = InProc(serve.dispatcher(svc.agent, terminal=fwterm.terminal(svc)), client="cli", part="cli", via="agent")
+    wire.hello()
+    caller = agentcli.Keyed(wire, "/nonexistent/agent.sock", sleep=lambda s: None)
 
     def run(*argv):
         capsys.readouterr()
-        rc = fw.main(list(argv))
+        rc = fw.main(list(argv), caller=caller)
         return rc, capsys.readouterr().out
-    return types.SimpleNamespace(run=run, chat=chat)
+    monkeypatch.setenv("SUDO_USER", "admin")
+    return types.SimpleNamespace(run=run, chat=chat, user="admin")
 
 
 def test_confirm_from_the_chat_then_from_the_terminal(svc, world, term):
@@ -714,6 +724,31 @@ def test_confirm_from_the_terminal_then_from_the_chat(svc, world, term):
     assert done["confirmed"] is False and done["loud"] is False, done
     assert done["toast"] == "Проверка входа уже завершена"
     assert len(world.core.applied) == 1, "кнопка поставила таблицу второй раз"
+
+
+def test_a_check_started_in_the_terminal_is_announced_by_the_service(svc, world, term):
+    """Команда в Telegram не ходит: сообщение о начале пробы с кнопками её номера шлёт процесс
+    службы, его номер — в записи пробы; кнопка подтверждения из чата подтверждает её."""
+    from awgbot.runtime.fwterm import fw_cb
+    rc, _out = term.run("setup", "--allow", "203.0.113.7", "--yes")
+    assert rc == 0
+    (_text, buttons), = term.chat.posts
+    assert [b[1] for b in buttons[:2]] == [fw_cb("confirm", "1"), fw_cb("rollback", "1")]
+    assert fwtrial.current(world.db)["msg"] == 601
+    assert fwtrial.current(world.db)["by"] == {"channel": fwtrial.SSH, "user": term.user}
+    assert svc.firewall_trial_confirm(1)["confirmed"] is True
+    assert term.chat.retired == [], "итог кнопки убирает сообщение сам бот, а не служба сокета"
+
+
+def test_an_outcome_the_bot_tick_is_delivering_is_not_sent_again_by_the_terminal(svc, world, term):
+    """Итог прошлой пробы такт бота уже взял на доставку: начало новой пробы с терминала его
+    второй раз не шлёт (у исполнителя сокета свой экземпляр модуля, аренда — не его)."""
+    _start(world)
+    _msg(world)
+    _age(world, past=True)
+    assert svc.firewall_trial_tick() is not None, "такт не взял итог"
+    rc, _out = term.run("setup", "--allow", "198.51.100.9", "--yes")
+    assert rc == 0 and term.chat.sends == [] and len(term.chat.posts) == 1
 
 
 # ── номер проверки — в самом подтверждении ───────────────────────────────────
