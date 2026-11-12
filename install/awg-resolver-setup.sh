@@ -79,7 +79,13 @@ MODE="${1:-}"; ADDR="${2:-}"
 log()  { printf '[resolver] %s\n' "$*"; }
 die()  { printf '[resolver:ОШИБКА] %s\n' "$*" >&2; exit 1; }
 PLAN=0
-run()  { if [[ "$PLAN" -eq 1 ]]; then printf '  would: %s\n' "$*"; else eval "$@"; fi; }
+# Строка плана — команда так, как её прочтёт человек (с кавычками и перенаправлениями).
+would() { printf '  would: %s\n' "$*"; }
+# run ПРОГРАММА АРГУМЕНТ… — в плане печатает команду, иначе исполняет её по
+# аргументам: значение доходит до программы как есть, строку оболочка не разбирает
+# (скрипт работает от root). Перенаправления и проглоченный отказ — явным кодом на
+# месте вызова, строку плана там пишет would.
+run()  { if [[ "$PLAN" -eq 1 ]]; then would "$@"; else "$@"; fi; }
 
 valid_addr() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
 
@@ -178,6 +184,10 @@ base_backup() {   # копия конфига обвязки до первой �
     PREV_BASE="$(mktemp)"; cp "$ROUTING_BASE_CONF" "$PREV_BASE"
 }
 
+base_drop() {  # base_drop ВЫРАЖЕНИЕ — строки конфига обвязки прочь (sed -i ВЫРАЖЕНИЕ)
+    if [[ "$PLAN" -eq 1 ]]; then would "sed -i '$1' '$ROUTING_BASE_CONF'"; else sed -i "$1" "$ROUTING_BASE_CONF"; fi
+}
+
 adopt_routing_conf() {  # adopt_routing_conf ADDR… — конфиг обвязки под наш режим
     # Однократные ключи (bind-interfaces, cache-size) из файла обвязки уходят:
     # их место решает set_elsewhere при записи нашего; адреса, которые слушаем
@@ -187,14 +197,14 @@ adopt_routing_conf() {  # adopt_routing_conf ADDR… — конфиг обвяз
     [[ -f "$ROUTING_BASE_CONF" ]] || return 0
     local a changed=""
     if grep -q '^bind-interfaces$' "$ROUTING_BASE_CONF"; then
-        base_backup; run "sed -i '/^bind-interfaces$/d' '$ROUTING_BASE_CONF'"; changed=1
+        base_backup; base_drop '/^bind-interfaces$/d'; changed=1
     fi
     if grep -q '^cache-size=' "$ROUTING_BASE_CONF"; then
-        base_backup; run "sed -i '/^cache-size=/d' '$ROUTING_BASE_CONF'"; changed=1
+        base_backup; base_drop '/^cache-size=/d'; changed=1
     fi
     for a in "$@"; do
         if grep -qx "listen-address=$a" "$ROUTING_BASE_CONF"; then
-            base_backup; run "sed -i '/^listen-address=${a//./\\.}$/d' '$ROUTING_BASE_CONF'"; changed=1
+            base_backup; base_drop "/^listen-address=${a//./\\.}$/d"; changed=1
         fi
     done
     [[ -n "$changed" ]] && log "конфиг обвязки $ROUTING_BASE_CONF приведён под резолвер бота"
@@ -211,10 +221,18 @@ ensure_package() {
     # listen-address он поднимется только на наших адресах, не перебив
     # systemd-resolved на 127.0.0.53.
     log "ставлю пакет dnsmasq…"
-    run "DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null" \
-        || die "пакет dnsmasq не установился — apt-get install -y dnsmasq и повтори"
+    if [[ "$PLAN" -eq 1 ]]; then
+        would "DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null"
+    else
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q dnsmasq >/dev/null \
+            || die "пакет dnsmasq не установился — apt-get install -y dnsmasq и повтори"
+    fi
     # отметка не легла — не повод ронять резолвер: снятие тогда спросит человека
-    run "mkdir -p '$(dirname "$DNSMASQ_MARK")' && touch '$DNSMASQ_MARK'" || true
+    if [[ "$PLAN" -eq 1 ]]; then
+        would "mkdir -p '$(dirname "$DNSMASQ_MARK")' && touch '$DNSMASQ_MARK'"
+    else
+        { mkdir -p "$(dirname "$DNSMASQ_MARK")" && touch "$DNSMASQ_MARK"; } || true
+    fi
 }
 
 # Drop-in пишется при КАЖДОМ запуске с правами root, а не только при install:
@@ -255,9 +273,13 @@ restart_service() {
         rollback_conf
         die "конфиг резолвера отклонён dnsmasq — см. выше; прежний возвращён"
     fi
-    run "systemctl daemon-reload"
-    run "systemctl enable --now ${DNSMASQ_SERVICE} >/dev/null 2>&1 || true"
-    if ! run "systemctl restart ${DNSMASQ_SERVICE}"; then
+    run systemctl daemon-reload
+    if [[ "$PLAN" -eq 1 ]]; then
+        would "systemctl enable --now ${DNSMASQ_SERVICE} >/dev/null 2>&1 || true"
+    else
+        systemctl enable --now "$DNSMASQ_SERVICE" >/dev/null 2>&1 || true
+    fi
+    if ! run systemctl restart "$DNSMASQ_SERVICE"; then
         rollback_conf
         die "dnsmasq не перезапустился — journalctl -u ${DNSMASQ_SERVICE} -o short-iso -e; прежний конфиг возвращён"
     fi
@@ -327,7 +349,7 @@ case "$MODE" in
         # рестарт резолвера ради этого — обрыв DNS у всех на ровном месте.
         [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "нужен root"
         [[ -f "$RESOLVER_CONF" ]] || { log "резолвера нет — drop-in не нужен"; exit 0; }
-        write_dropin || { run "systemctl daemon-reload"; }
+        write_dropin || { run systemctl daemon-reload; }
         ;;
     status)
         have="$(listen_addrs)"

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import logging
 from pathlib import Path
 
@@ -28,6 +29,7 @@ MOVED = ROOT / "awgbot" / "agent" / "reserve"            # тела, перее�
 # (их отправляет вызывающий как ("send", вид, тело)); `jro` — ответ гостя боту резерва
 # на `takeover{rearm}`, его отправляет клиент локального канала тем же путём.
 NOT_ACTIONS = {"probe", "jev", "jcnt", "jneed", "jro"}
+_KIND = re.compile(r"[a-z][a-z0-9_]*")
 
 
 def _kinds() -> dict[str, set[str]]:
@@ -43,8 +45,9 @@ def _kinds() -> dict[str, set[str]]:
             elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "append" and n.args:
                 cands = [n.args[0]]
             for e in cands:
+                # вид действия — слово; кортеж таблицы с именем файла первым («app.yaml», …) — не действие
                 if isinstance(e, ast.Tuple) and e.elts and isinstance(e.elts[0], ast.Constant) \
-                        and isinstance(e.elts[0].value, str):
+                        and isinstance(e.elts[0].value, str) and _KIND.fullmatch(e.elts[0].value):
                     out.setdefault(e.elts[0].value, set()).add(str(path.relative_to(ROOT)))
     return out
 

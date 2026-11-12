@@ -1,6 +1,8 @@
 """
-Сторож строк `run "…"` в генераторах обвязки: routing-host-setup.sh,
-routing-link-setup.sh, routing-gw-setup.sh.
+Сторож строк `run "…"` в генераторе обвязки шлюза routing-gw-setup.sh. В
+routing-host-setup.sh и routing-link-setup.sh `run` исполняет программу с
+аргументами, а не строку (tests/unit/test_routing_host_run_args.py,
+tests/unit/test_link_script_run_args.py).
 
 Помощник `run` исполняет строку через `sh -c "$*"`: всё, что подставлено в неё
 переменной, разбирает оболочка, и значение с «;», кавычкой, `$(…)` или
@@ -30,26 +32,6 @@ INSTALL = Path(__file__).resolve().parents[2] / "install"
 ARGS = {"_t"}
 
 ALLOWED: dict[str, dict[str, str]] = {
-    "routing-host-setup.sh": {
-        "DNS_IF": "is_ifname до действий",
-        "DNSMASQ_SERVICE": "is_unit до действий",
-        "DNS_ADDR": "is_ip4 до действий",
-        "CLIENT_SUBNET": "is_net4 до действий",
-        "CLIENT_DNS_ADDR": "is_ip4, когда фасад (только тогда он в командах)",
-        "DNS_TABLE": "константа",
-        "DNSMASQ_CONF": "константа",
-        "_p": "цикл по константам all/default",
-    },
-    "routing-link-setup.sh": {
-        "LINK_IF": "tr -cd + отказ на пустое и «-» в начале",
-        "CONF": "CONF_DIR (is_path) + LINK_IF",
-        "UNIT_INSTANCE": "из LINK_IF",
-        "GW_CONF_OUT": "is_path",
-        "GW_BUNDLE_OUT": "is_path",
-        "UNIT_TEMPLATE": "is_path",
-        "LEGACY_UNIT": "константа",
-        "CLIENT_SUBNET": "is_net4",
-    },
     "routing-gw-setup.sh": {
         "LINK_IF": "tr -cd 'A-Za-z0-9_.-' | cut -c1-15",
         "UPLINK_IF": "отказ кодом 2, если не имя интерфейса",
