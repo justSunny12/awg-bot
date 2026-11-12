@@ -29,7 +29,9 @@ journal — эпоха и следование (журнал данных рез
 - `c9deliver` — сторона резерва: журнал данных гостя с диска основе, которая
   ждёт его по отметке С9, или слово «журнала нет» (`jc9none`);
 - `guestj` — гость с журналом: свой журнал данных на диске,
-  записи основе, следование до передачи бота, возврат без реплики.
+  записи основе, следование до передачи бота, возврат без реплики;
+- `guestj_tail` — свой хвост гостя: перенос поверх его базы (возврат права
+  записи, хвост, отложенный открытием по журналу).
 
 Запрет записи решений у следующего — в самой базе (util/rsvjrn).
 """
@@ -41,6 +43,7 @@ from .c9wait import ReserveC9WaitMixin
 from .epoch import ReserveEpochMixin
 from .follow import ReserveFollowMixin
 from .guestj import ReserveGuestJournalMixin
+from .guestj_tail import ReserveGuestTailMixin
 from .handover import ReserveHandoverMixin
 from .tail import ReserveTailMixin
 from .tail_notes import ReserveTailNotesMixin
@@ -50,7 +53,8 @@ from .ship import ReserveShipMixin
 
 
 class ReserveJournalMixin(ReserveEpochMixin, ReserveFollowMixin, ReserveShipMixin, ReserveKeepMixin,
-                          ReserveJournalRouteMixin, ReserveGuestJournalMixin, ReserveHandoverMixin, ReserveTailMixin,
+                          ReserveJournalRouteMixin, ReserveGuestJournalMixin, ReserveGuestTailMixin,
+                          ReserveHandoverMixin, ReserveTailMixin,
                           ReserveTailNotesMixin, ReserveC9Mixin, ReserveC9WaitMixin, ReserveC9DeliverMixin):
     """Эпоха, следование, доставка и хранение журнала."""
 

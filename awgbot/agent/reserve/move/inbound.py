@@ -183,6 +183,13 @@ def _tick_taking(self, inn: dict) -> list[tuple]:
             actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID),
                                                     text=rt.open_gap(self.reserve_peer_name(), jgap, jlost),
                                                     kind=ev.evt_reserveJournal_open_gap)]))
+        jtail, jbtail, jggap = (int(st.get(k) or 0) for k in ("jtail", "jbtail", "jggap"))
+        if jtail or jbtail or jggap:
+            # правила эпох при сборке базы гостя: хвост гостя он переносит сам после старта, хвост основы
+            # придёт от неё, разрыв журнала гостя — его записи с этого места не взяты
+            log.warning("резерв: база гостя открыта по журналу: записей гостя отложено к переносу: %d, событий "
+                        "основы не применено (её хвост): %d, записей гостя за разрывом не взято: %d",
+                        jtail, jbtail, jggap)
         zst = rsvzone.state()
         if zst.get("ifaces") and not zst.get("netmap"):
             # вывод --take процесс открытия не пересказывает — факт и причина из состояния зоны

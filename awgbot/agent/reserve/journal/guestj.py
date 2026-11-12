@@ -15,7 +15,9 @@ guestj.py — часть пакета journal (см. __init__): гость
 резерва (`tg_retake`) после ответа «пишу»; спорное хвоста решает общее правило
 переноса (позднее решение главнее), администратору — одно уведомление на перенос
 из такта журнала (`guest_jrn_notes`). Вебхук гость с журналом ставит только
-держателем.
+держателем. Свои записи прежней эпохи, которые открытие отложило хвостом
+(перезагрузка резерва после того, как эпоху сменила основа), гость переносит
+сам первым тактом журнала тем же телом (guestj_tail).
 
 Держатель пишет решения; события (захват с секретами и историей — гость) и
 пачки счётчиков клона (сторона b) ложатся его журналом данных на диск
@@ -29,7 +31,6 @@ JRN_AFTER_S (runtime/main/guest.py).
 """
 from __future__ import annotations
 
-import json
 import time
 
 from awgbot.agent.reserve.journal.handover import JRN_NEED_S
@@ -105,6 +106,7 @@ def guest_jrn_tick(self) -> list[tuple[str, dict]]:
     if not self.__dict__.get("_gj_rearm_seen") or (retry is not None and now >= retry):
         self.__dict__["_gj_rearm_seen"] = True
         out += self._gj_rearm_resume()                    # возврат права записи, оборванный или не доделанный
+    self._gj_open_tail(now)                               # хвост, отложенный открытием (guestj_tail)
     s, meta = self._gj(), self.db.jrn_meta()
     if meta["role"] == "holder":
         s["own_e"] = int(meta["epoch"])
@@ -118,7 +120,8 @@ def guest_jrn_tick(self) -> list[tuple[str, dict]]:
             out += self._gj_counts(now)
     if meta["role"] != "holder":
         out += self._gj_catch_up(s, meta, now)
-    if self.__dict__.get("_gj_rearm_retry") is None:      # хвост, который переносит возврат права записи, — не основе
+    # хвост, который переносит возврат права записи или гость после открытия, — не основе
+    if self.__dict__.get("_gj_rearm_retry") is None and not self._gj_open_tail_held(meta):
         out += [(a[1], a[2]) for a in self.reserve_tail_out() if a[0] == "guest_send"]
     return out
 
@@ -330,13 +333,14 @@ def _gj_rearm_finish(self, tg: bool = True) -> list[tuple[str, dict]]:
         self.__dict__["_gj_take_tg"] = True
     return [("jro", {**REARM_DONE, **({"superseded": superseded} if superseded else {})})] if ok or tg else []
 
-def _gj_rearm_disk(self, s: dict, fork: int, epoch: int) -> None:
+def _gj_rearm_disk(self, s: dict, fork: int, epoch: int, drop_after: int | None = None) -> None:
     """Журнал на диске — под номера новой эпохи, без окна, в котором обрыв питания теряет правки
     (база гостя после перезагрузки резерва собирается с диска). Сегмент эпохи, начатый с точки + 1,
     отрезает при чтении записи прежних эпох после точки (segments.Store), поэтому: события эпохи от
     точки + 1 по последнее — одной атомарной записью нового сегмента (событий нет — пустой сегмент-метка:
     иначе открылся бы прежний хвост); до неё на диске прежний хвост и откроется он, как до кнопки,
-    после — только новая эпоха. Записи прежних эпох после точки — уборкой после: обрыв до неё или
+    после — только новая эпоха. Записи прежних эпох после точки (`drop_after` — после точки хвоста,
+    если он начался раньше неё: хвост после открытия) — уборкой после: обрыв до неё или
     посреди неё ничего не меняет в том, что откроется. Сегмент эпохи уже на диске подряд от точки
     (повтор после обрыва) — дописать недостающее."""
     st = self.guest_jrn_store()
@@ -355,9 +359,10 @@ def _gj_rearm_disk(self, s: dict, fork: int, epoch: int) -> None:
     while evs := self.db.jrn_events_after(int(s["stored"]), EV_LIMIT, epoch=epoch):
         st.append_events([event.seal_event(k, line, ev) for ev in evs])
         s["stored"] = evs[-1].i
-    gone = st.drop_events_after(fork, epoch)
+    after = fork if drop_after is None else drop_after
+    gone = st.drop_events_after(after, epoch)
     if gone:
-        log.info("гость: журнал на диске — записей прежней эпохи после %s снято: %d", fork, gone)
+        log.info("гость: журнал на диске — записей прежней эпохи после %s снято: %d", after, gone)
 
 def _gj_rearm_tail(self) -> tuple[bool, int]:
     """Свой хвост после возврата права записи (откаченный по названной точке и ждущий отправки) —
@@ -367,34 +372,9 @@ def _gj_rearm_tail(self) -> tuple[bool, int]:
     Основе `jtail` больше не идёт — хвоста нет, перенесённое уходит ей событиями эпохи. Отложенный
     хвост сюда не доходит: его вернул в журнал `jrn_rearm`. Администратору — одно уведомление на
     перенос (вариант `rearm`), его отдаёт такт журнала (`guest_jrn_notes`). Ответ — (перенесён ли,
-    сколько правок хвоста заменено); отказ базы — (False, 0), хвост как был."""
-    if not self.reserve_tail_pending():
-        return True, 0
-    evs = self.db.jrn_tail_rows()
-    before = self.db.jrn_last_i()
-    try:
-        rpt = self.db.jrn_rebase(evs, sender=bool(getattr(self, "guest", False)))
-    except Exception as ex:                                # noqa: BLE001 — замок и отказ базы: хвост на месте
-        log.error("гость: свой хвост (%d событий) не перенесён после возврата права записи: %s — повторю",
-                  len(evs), ex)
-        return False, 0
-    self._tail_self_done(before)
-    at = {ev.i: ev.at for ev in evs}
-    lost = 0
-    for d in rpt.disputed:
-        kept = str(d.get("won") or "holder") != "tail"
-        lost += kept
-        log.warning("гость: спорная правка хвоста %s %s (%s, момент хвоста %s) — %s", d.get("table"),
-                    json.dumps(d.get("key") or {}, ensure_ascii=False, sort_keys=True), d.get("col") or d.get("kind"),
-                    at.get(int(d.get("i") or 0), "—"), "заменена решением основы" if kept else "легла поверх")
-    log.info("гость: свой хвост перенесён после возврата права записи: %d событий, перенесено %d, заменено %d, "
-             "пропущено %d", len(evs), rpt.moved, lost, rpt.skipped)
-    try:
-        self.__dict__.setdefault("_gj_notes", []).extend(
-            self._tail_notes("rearm", rpt.moved, rpt.disputed, len(rpt.disputed)))
-    except Exception as ex:                                # noqa: BLE001 — слова не держат право записи
-        log.warning("гость: уведомление о переносе своего хвоста не собрано: %s", ex)
-    return True, lost
+    сколько правок хвоста заменено); отказ базы — (False, 0), хвост как был. Тело — общее с хвостом
+    после открытия (guestj_tail)."""
+    return self._gj_tail_move("rearm")
 
 NOTE_RESEND_S = 60                 # неподтверждённое уведомление журнала гостя — повтор не чаще
 
