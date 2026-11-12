@@ -41,7 +41,6 @@ MARKERS = ("self.db.", "rsv_update", "rsv_put", "self.rsv_get", "subprocess", "s
 # цикл уже обслуживает поллинг и каналы; старт гостя — тоже, хоть и до вебхука:
 # слияние снимка и записи базы зоны — самые тяжёлые вызовы его старта.
 ALLOWED: dict[tuple[str, str, str], str] = {
-    ("main/client.py", "main", "ensure_admin_client"): "старт процесса до создания Bot — в цикле ещё нет задач",
     ("main/client.py", "main", "normalize_update_schedule"): "старт процесса до создания Bot — в цикле ещё нет задач",
     ("main/client.py", "main", "gwlink_sessions_reset"): "старт процесса до создания Bot — в цикле ещё нет задач",
     ("main/client.py", "main", "reserve_session_reset"): "старт процесса до создания Bot — в цикле ещё нет задач",

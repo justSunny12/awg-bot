@@ -83,7 +83,45 @@ for _env_path in (os.environ.get("AWG_BOT_ENV"), "/etc/awg-bot/env", str(BASE_DI
         break
 
 BOT_TOKEN: str = os.environ.get("BOT_TOKEN", "")
-ADMIN_ID: int = int(os.environ["ADMIN_ID"]) if os.environ.get("ADMIN_ID") else 0
+# Номер Telegram администратора. Пока служба работает, истина — основная привязка администратора в
+# идентичности: `config.ADMIN_ID` читается через поставщика, которого регистрирует вход службы
+# (`admin_source_set`), — второй аккаунт и смена аккаунта действуют сразу, без перезапуска. Поставщика
+# нет или участника ещё нет (команда терминала, первый старт, тесты) — значение окружения; файл
+# окружения при смене на ходу подправляет служба (зеркало: его читают команды и установщик).
+_ENV_ADMIN_ID: int = int(os.environ["ADMIN_ID"]) if os.environ.get("ADMIN_ID") else 0
+_admin_source = None                    # () -> int: номер из идентичности; 0 — не знает
+
+
+def admin_source_set(source) -> None:
+    """Поставщик номера администратора из идентичности (`None` — снять)."""
+    global _admin_source
+    _admin_source = source
+
+
+def admin_env() -> int:
+    """Номер администратора из окружения установки (без поставщика)."""
+    return _ENV_ADMIN_ID
+
+
+def admin_env_put(tg_id: int) -> None:
+    """Окружение процесса — по записанному зеркалу (файл пишет вызывающий)."""
+    global _ENV_ADMIN_ID
+    _ENV_ADMIN_ID = int(tg_id)
+    os.environ["ADMIN_ID"] = str(int(tg_id))
+
+
+def __getattr__(name: str) -> int:
+    if name != "ADMIN_ID":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    source = _admin_source
+    if source is not None:
+        try:
+            got = int(source() or 0)
+        except Exception:               # noqa: BLE001 — поставщик не ответил: значение окружения, как без него
+            got = 0
+        if got:
+            return got
+    return _ENV_ADMIN_ID
 
 # Секреты шифрования бэкапов и креды почты в env не живут: их держит БД, а
 # задают с экранов бота (Резервное копирование → Шифрование; E-mail). Прежняя
@@ -114,7 +152,8 @@ def validate() -> None:
 
     Секреты — из окружения/.env; топология — из yaml (/etc/awg-bot/conf, генерит
     установщик). Пусто → падаем с указанием, ЧТО и ГДЕ задать."""
-    missing_secrets = [n for n, v in (("BOT_TOKEN", BOT_TOKEN), ("ADMIN_ID", ADMIN_ID)) if not v]
+    admin = globals().get("ADMIN_ID", _ENV_ADMIN_ID)      # подменённое тестом — как есть, иначе окружение
+    missing_secrets = [n for n, v in (("BOT_TOKEN", BOT_TOKEN), ("ADMIN_ID", admin)) if not v]
     if missing_secrets:
         raise RuntimeError(
             "Не заданы обязательные переменные окружения: " + ", ".join(missing_secrets) +

@@ -50,7 +50,10 @@ async def main() -> None:
     db.migrate_schema()                     # шаги схемы — только здесь, до первого чтения данных
     db.init_schema()
     services = pkg.Services(db)
-    services.ensure_admin_client()          # админ — тоже пользователь VPN
+    # администратор — тоже пользователь VPN; дальше `config.ADMIN_ID` отвечает идентичность
+    # (второй аккаунт и смена аккаунта — без перезапуска), окружение — её зеркало
+    from awgbot.domain import adminid
+    adminid.start(services)
     services.normalize_update_schedule()    # прежнее never → «месяц» и уведомления выкл
     services.adopt_installed_digest()       # digest выпуска от установщика, `awg-bot update` или самообновления — в базу
     # Сессии канала линка прошлого процесса мертвы вместе с его сокетами: без
@@ -429,4 +432,5 @@ async def main() -> None:
         ])
         with contextlib.suppress(Exception):
             await bot.session.close()
+        adminid.stop()
         db.close()

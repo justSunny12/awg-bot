@@ -95,7 +95,8 @@ WAS_GUEST_STATE = (
 WAS_HOST_KEYS = ("routing_active_gateway", "routing_manual_hold", "email_check")
 WAS_STATE_DECISION = tuple(k for k in WAS_GUEST_STATE if k not in WAS_HOST_KEYS)
 WAS_FORBIDDEN_STATE = ("backup_", "gw_", "gwcfg_", "gwlink_", "gwupd", "update_", "updates_",
-                       "fleet_", "rsv_", "restore_", "host_boot_id", "admin_bootstrap_device")
+                       "fleet_", "rsv_", "restore_", "host_boot_id", "admin_bootstrap_device",
+                       "admin_env_pending")              # отметка незаписанного зеркала окружения — этого хоста
 WAS_STATE_FROM_COPY = ("gwlink_own_lists", "email_login", "email_password", "private_dns_decision")
 WAS_STATE_RESET = ("email_check",)
 WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "bot_identity", "restore_wait", "backup_event_due", "updates_muted",
