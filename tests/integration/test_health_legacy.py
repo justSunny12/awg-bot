@@ -41,11 +41,15 @@ def test_the_resource_alert_is_loud_and_critical_and_the_recovery_is_plain(servi
     assert services.db.get_state("res_alert_cpu") == "0"
 
 
-def test_the_percent_meets_the_threshold_as_the_text_shows_it(services):
+def test_a_reading_just_under_the_threshold_is_the_norm(services):
+    """С порогом сравнивается сам замер, а не число, которое покажет текст: 79,6 при пороге 80 — норма."""
     threshold = settings.get_int("resource_alerts.thresholds_percent.cpu", 80)
     edge = {"cpu": threshold - 0.4, "ram": 10, "disk": 10}
-    notes = [services.check_resource_alerts(dict(edge)) for _ in range(_streak())][-1]
-    assert [n.variant for n in notes] == ["cpu"], "в тексте порог, значит — превышение"
+    for _ in range(_streak() + 2):
+        assert services.check_resource_alerts(dict(edge)) == [], "замер ниже порога сочтён превышением"
+    at = {"cpu": float(threshold), "ram": 10, "disk": 10}
+    notes = [services.check_resource_alerts(dict(at)) for _ in range(_streak())][-1]
+    assert [n.variant for n in notes] == ["cpu"], "замер на пороге — превышение, как прежде"
 
 
 def test_the_downtime_alert_carries_its_event(services):

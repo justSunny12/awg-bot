@@ -12,15 +12,25 @@ from typing import Annotated, Literal
 from awgbot.proto.types import Max, Min, Moment
 
 Percent = Annotated[int, Min(0), Max(100)]
+Centi = Annotated[int, Min(0), Max(10_000)]              # сотые доли процента
 Resource = Literal["cpu", "ram", "disk"]
 
 
 @dataclass(frozen=True)
+class Load:
+    """Загрузка ресурса. `shown` — целым процентом, как её пишут человеку;
+    `centi` — в сотых долях процента, лишнее отброшено: с порогом сравнивается
+    она, а не округлённое число (79,6 % при пороге 80 — норма, хотя пишется «80»)."""
+    shown: Percent
+    centi: Centi
+
+
+@dataclass(frozen=True)
 class Metrics:
-    """Замер ресурсов хоста, проценты; `None` — данных нет."""
-    cpu: Percent | None
-    ram: Percent | None
-    disk: Percent | None
+    """Замер ресурсов хоста; `None` — данных нет."""
+    cpu: Load | None
+    ram: Load | None
+    disk: Load | None
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,7 @@ from datetime import datetime
 from typing import Callable, Final, Mapping, Protocol
 
 from awgbot.agent.health import _streak
-from awgbot.agent.health.model import (HealthNote, HostStatus, Metrics, Percent, Resource, ResourceNote,
+from awgbot.agent.health.model import (HealthNote, HostStatus, Load, Metrics, Percent, Resource, ResourceNote,
                                        ResourceWhat)
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
@@ -83,12 +83,13 @@ class Ports:
     conf: Callable[[], Conf]
 
 
-def percent(value: object) -> Percent | None:
-    """Процент замера целым — как его писал прежний текст (`{:.0f}`); не число — `None`."""
+def load(value: object) -> Load | None:
+    """Замер процента — в загрузку договора: целым, как его писал прежний текст
+    (`{:.0f}`), и в сотых долях для сравнения с порогом; не число — `None`."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    rounded: Percent = min(100, max(0, int(f"{value:.0f}")))
-    return rounded
+    shown: Percent = min(100, max(0, int(f"{value:.0f}")))
+    return Load(shown=shown, centi=min(10_000, max(0, int(value * 100))))
 
 
 def _instant(raw: str) -> datetime | None:
@@ -126,8 +127,8 @@ class Health:
         taken = snap.get("ts") if snap else None
         at = _instant(taken) if isinstance(taken, str) else None
         return HostStatus(ok=bool(ok), at=None, started_at=self._clock.moment(mark) if mark else None,
-                          metrics=Metrics(cpu=percent(snap.get("cpu")), ram=percent(snap.get("ram")),
-                                          disk=percent(snap.get("disk"))) if snap else Metrics(None, None, None),
+                          metrics=Metrics(cpu=load(snap.get("cpu")), ram=load(snap.get("ram")),
+                                          disk=load(snap.get("disk"))) if snap else Metrics(None, None, None),
                           metrics_at=self._clock.moment(at) if at else None)
 
     def server_ok(self, live: bool = False) -> bool:
@@ -179,15 +180,17 @@ class Health:
         notes: list[ResourceNote] = []
         with self._store.tx():                      # одна транзакция на замер
             for resource in RESOURCES:
-                value: Percent | None = getattr(metrics, resource)
+                value: Load | None = getattr(metrics, resource)
                 if value is None:
                     continue                        # нет данных — серии не трогаем
                 threshold = conf.threshold(resource)
                 hi, lo, armed = self._store.streak(resource)
-                counts, word = _streak.advance(_streak.Counts(hi, lo), value >= threshold, armed, conf.streak)
+                # с порогом сравнивается сам замер, а не число, которое покажут: 79,6 при пороге 80 — норма
+                bad = value.centi >= threshold * 100
+                counts, word = _streak.advance(_streak.Counts(hi, lo), bad, armed, conf.streak)
                 self._store.streak_put(resource, counts.hi, counts.lo)
                 if word is not None:
-                    notes.append(ResourceNote(what=word, resource=resource, value=value,
+                    notes.append(ResourceNote(what=word, resource=resource, value=value.shown,
                                               threshold=threshold, streak=max(1, conf.streak)))
         return notes
 

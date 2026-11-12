@@ -21,7 +21,7 @@ from awgbot.agent.health import _streak
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health import store as health_store
 from awgbot.agent.health.model import HealthNote, Metrics, ResourceNote
-from awgbot.agent.health.ops import percent
+from awgbot.agent.health.ops import load
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.db import COUNTERS
 from awgbot.agent.kernel.idem import DbIdem
@@ -32,8 +32,12 @@ from tests.healthstand import Stand
 
 pytestmark = pytest.mark.unit
 
-HIGH = Metrics(cpu=95, ram=10, disk=10)
-LOW = Metrics(cpu=10, ram=10, disk=10)
+def _m(cpu, ram=10.0, disk=10.0) -> Metrics:
+    return Metrics(cpu=load(cpu), ram=load(ram), disk=load(disk))
+
+
+HIGH = _m(95.0)
+LOW = _m(10.0)
 
 
 @pytest.fixture
@@ -68,8 +72,28 @@ def test_no_reading_moves_nothing():
     assert _streak.advance(was, None, False, 3) == (was, None)
 
 
-def test_a_percent_is_rounded_as_the_text_shows_it():
-    assert [percent(v) for v in (79.4, 79.6, 0.4, 100.0, None, "x", True)] == [79, 80, 0, 100, None, None, None]
+def test_a_reading_is_shown_rounded_and_judged_as_measured():
+    """Число для текста — округлённое, как его писали прежде; с порогом сравнивается сам замер:
+    сотые доли процента, лишнее отброшено."""
+    got = [load(v) for v in (79.4, 79.6, 0.4, 100.0, None, "x", True)]
+    assert [g and g.shown for g in got] == [79, 80, 0, 100, None, None, None]
+    assert [g and g.centi for g in got][2:] == [40, 10000, None, None, None]
+    assert load(79.6).centi < 8000 and load(79.999).centi < 8000, "замер ниже порога дотянут до него"
+    assert load(80).centi == 8000 and load(80.004).centi == 8000 and load(80.1).centi >= 8000
+
+
+def test_a_reading_just_under_the_threshold_is_the_norm_though_it_shows_the_threshold(st):
+    st.set(cpu=80, streak=2)
+    for _ in range(4):
+        assert st.health.resources(_m(79.6)) == [], "79,6 при пороге 80 сочтено превышением"
+    for _ in range(2):
+        notes = st.health.resources(_m(80.0))
+    assert [(n.what, n.resource, n.value, n.threshold) for n in notes] == [("high", "cpu", 80, 80)]
+    st.health.resource_told("cpu", "high")
+    for _ in range(2):
+        notes = st.health.resources(_m(79.6))
+    assert [(n.what, n.value, n.threshold) for n in notes] == [("recovered", 80, 80)], \
+        "отбой называет то же число, что порог: так и было"
 
 
 # ── ресурсы ──────────────────────────────────────────────────────────────────
@@ -102,7 +126,7 @@ def test_the_recovery_comes_after_the_streak_of_norm_and_repeats_until_told(st):
 def test_a_reading_without_data_moves_no_series(st):
     _feed(st, HIGH, 2)
     for _ in range(5):
-        assert st.health.resources(Metrics(cpu=None, ram=10, disk=10)) == []
+        assert st.health.resources(Metrics(cpu=None, ram=load(10), disk=load(10))) == []
     assert st.key("res_hi_cpu") == "2", "нет данных — серия как была"
     assert [n.resource for n in st.health.resources(HIGH)] == ["cpu"]
 
@@ -193,7 +217,7 @@ def test_status_shows_the_shown_mark_first_and_the_last_metrics(st):
     st.health.measure()
     got = st.health.status()
     assert got.ok is True and got.started_at == "2026-11-01T12:00:00+03:00"
-    assert got.metrics == Metrics(cpu=12, ram=40, disk=56) and got.metrics_at == st.clock.moment()
+    assert got.metrics == Metrics(cpu=load(12.4), ram=load(40.0), disk=load(55.6)) and got.metrics_at == st.clock.moment()
 
 
 def test_refresh_updates_the_shown_mark_and_the_metrics_only(st):
@@ -260,7 +284,8 @@ def test_the_module_answers_over_the_wire(st):
     s = Session("bot")
     for _ in range(2):
         st.health.resources(HIGH)
-    calls = [("health.resources", {"metrics": {"cpu": 95, "ram": 10, "disk": 10}}),
+    calls = [("health.resources", {"metrics": {"cpu": {"shown": 95, "centi": 9500}, "ram": {"shown": 10, "centi": 1000},
+                                              "disk": {"shown": 10, "centi": 1000}}}),
              ("health.resource_told", {"resource": "cpu", "what": "high"}),
              ("health.observe", {"ok": True}),
              ("health.status", {})]

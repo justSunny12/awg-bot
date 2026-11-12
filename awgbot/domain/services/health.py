@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 
 from awgbot.agent.health.model import HealthNote, Metrics, ResourceNote
-from awgbot.agent.health.ops import percent
+from awgbot.agent.health.ops import load
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.domain.services.types import Notification
@@ -64,7 +64,7 @@ class HealthMixin:
         норму; < порога — наоборот. Алерт «высокая загрузка» — когда превышения
         достигают app.monitoring.alert_streak и алерт ещё не активен; «отбой» —
         когда норма достигает того же порога и алерт активен. Симметрично
-        вверх/вниз. Процент сравнивается с порогом целым — тем, что видно в тексте.
+        вверх/вниз. С порогом сравнивается сам замер, а не округлённое число из текста.
 
         При streak=5 и тике монитора 3 мин реакция ≤ 15 мин. Алерт — критичный и
         со звуком даже в тихие часы; отбой — обычный. None-метрика не двигает
@@ -72,8 +72,8 @@ class HealthMixin:
         «Взведён» ставится по факту доставки (on_sent): иначе при недоступном
         Telegram алерт терялся, а потом приходил одинокий отбой."""
         health = self.agent.health
-        notes = health.resources(Metrics(cpu=percent(metrics.get("cpu")), ram=percent(metrics.get("ram")),
-                                         disk=percent(metrics.get("disk"))), warmup)
+        notes = health.resources(Metrics(cpu=load(metrics.get("cpu")), ram=load(metrics.get("ram")),
+                                         disk=load(metrics.get("disk"))), warmup)
         return [self._resource_alert(note) for note in notes]
 
     def _resource_alert(self, note: ResourceNote) -> Notification:
