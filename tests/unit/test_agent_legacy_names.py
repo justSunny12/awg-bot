@@ -1,11 +1,12 @@
-"""Прежние имена маршрутизации, слотов сервера (линк), переезда профилей, копий и набора
-обновлений у `Services` после переезда тел в модули агента: каждое имя прежних миксинов либо на
-месте, либо в закрытом перечне снятых; константы классов — прежних значений.
+"""Прежние имена маршрутизации, слотов сервера (линк), переезда профилей, копий, набора
+обновлений и своей установки у `Services` после переезда тел в модули агента: каждое имя прежних
+миксинов либо на месте, либо в закрытом перечне снятых; константы классов — прежних значений.
 
 Перечни ниже сняты с прежних миксинов (`domain/services/routing/*`,
 `domain/services/gateway_link/*`, `domain/migration/*`, `domain/backup/*` и
-`domain/services/backups.py`, `domain/fleet/{state,plan,order,outside}.py`) до переезда
-разбором их классов и закреплены здесь списком — тест к истории репозитория не обращается.
+`domain/services/backups.py`, `domain/fleet/{state,plan,order,outside}.py`,
+`domain/selfupdate/{core,gate,cache}.py`) до переезда разбором их классов и закреплены здесь
+списком — тест к истории репозитория не обращается.
 
 Цена ошибки: прежнее имя пропало молча — экран, планировщик или съёмка стенда,
 зовущие его, падают `AttributeError` только на живом сервере, в той ветке, до
@@ -107,6 +108,17 @@ fleet_run_set fleet_running fleet_server_release_build fleet_server_step fleet_s
 fleet_start fleet_target fleet_tick update_applied_note
 """.split()
 
+# ── прежние имена: своя установка (domain/selfupdate/) ──────────────────────
+SELFUPDATE = """
+_AVAILABLE_KEY _CHECKED_KEY _CHECK_INTERVAL_S _META_KEY _MUTE_KEY _NOTIFIED_KEY _RELEASES_KEY _UPD_REPORTS_KEY
+_generation_ceiling _update_cached_releases _update_choose _update_decide _update_gate _update_gated _update_lock
+_update_meta_cache _update_store _update_tl adopt_installed_digest apply_update clear_update_pending
+confirm_applied_update mute_updates normalize_update_schedule pop_restart_wait pop_update_reports
+remember_update_report restart_bot set_restart_wait unmute_updates update_available_tag update_block_reason
+update_check update_check_note update_check_recent update_next update_scan update_scan_checked update_scan_failed
+update_skipped update_to_notify updates_muted
+""".split()
+
 # ── снятые при переезде закрытые имена: их больше никто не зовёт ─────────────
 REMOVED_LINK = frozenset("""
 _gateway_switch _gw_cached _removed_journal_add _smb_tunnel_after_remove _lan_clash_reason _gw_token_id
@@ -124,6 +136,9 @@ _BK_PASSPHRASE_KEY _build_backup_archive _keep_at _restore_plan _wait_save
 """.split())
 REMOVED_FLEET = frozenset("""
 _FLEET_SLOT_KEY _fleet_command _fleet_forward _fleet_outside _fleet_outside_ack _fleet_wait_note _gw_agent_version
+""".split())
+REMOVED_SELFUPDATE = frozenset("""
+_update_choose _update_decide _update_gated _update_lock _update_tl
 """.split())
 REMOVED_ROUTING = frozenset("""
 _RT_PRESEED_ASK _RT_PRESEED_BUDGET _active_verdict _routing_drop_orphan_sets _routing_preseed _routing_src_said
@@ -157,6 +172,10 @@ CONSTANTS: dict[str, object] = {
     "RESTORE_PENDING": "restore-pending.tgz.enc", "RESTORE_PLAN": "restore-pending.plan.json",
     "RESTORE_PRUNE": ".restore-prune", "RESTORE_STASH_DIR": "restore", "RESTORE_STASH_TTL": 3600,
     "WAIT_KEY": "restore_wait",
+    "_AVAILABLE_KEY": "update_available_tag", "_CHECKED_KEY": "update_checked_at",
+    "_CHECK_INTERVAL_S": {"day": 86400, "week": 7 * 86400, "month": 28 * 86400}, "_META_KEY": "update_meta",
+    "_MUTE_KEY": "updates_muted", "_NOTIFIED_KEY": "update_notified_tag", "_RELEASES_KEY": "update_releases",
+    "_UPD_REPORTS_KEY": "update_report_msgs", "update_scan_failed": False,
 }
 
 
@@ -165,16 +184,18 @@ def test_the_lists_are_whole_and_do_not_overlap():
     assert len(ROUTING) == 101 and len(LINK) == 155 and len(MIGRATION) == 43, "перечень прежних имён обрезан"
     assert len(BACKUP) == 54, "перечень прежних имён копий обрезан"
     assert len(FLEET) == 40, "перечень прежних имён набора обрезан"
+    assert len(SELFUPDATE) == 42, "перечень прежних имён своей установки обрезан"
     assert not set(ROUTING) & set(LINK) and not set(MIGRATION) & (set(ROUTING) | set(LINK))
     assert not set(BACKUP) & (set(ROUTING) | set(LINK) | set(MIGRATION))
     assert not set(FLEET) & (set(ROUTING) | set(LINK) | set(MIGRATION) | set(BACKUP))
+    assert not set(SELFUPDATE) & (set(ROUTING) | set(LINK) | set(MIGRATION) | set(BACKUP) | set(FLEET))
     assert REMOVED_ROUTING <= set(ROUTING) and REMOVED_LINK <= set(LINK) and REMOVED_MIGRATION <= set(MIGRATION)
-    assert REMOVED_BACKUP <= set(BACKUP) and REMOVED_FLEET <= set(FLEET)
+    assert REMOVED_BACKUP <= set(BACKUP) and REMOVED_FLEET <= set(FLEET) and REMOVED_SELFUPDATE <= set(SELFUPDATE)
 
 
 @pytest.mark.parametrize("name", sorted(set(ROUTING) - REMOVED_ROUTING) + sorted(set(LINK) - REMOVED_LINK)
                          + sorted(set(MIGRATION) - REMOVED_MIGRATION) + sorted(set(BACKUP) - REMOVED_BACKUP)
-                         + sorted(set(FLEET) - REMOVED_FLEET))
+                         + sorted(set(FLEET) - REMOVED_FLEET) + sorted(set(SELFUPDATE) - REMOVED_SELFUPDATE))
 def test_a_previous_name_is_still_on_services(name):
     """Экраны, планировщик, резерв и канал зовут эти имена у `Services` — пропажа одного
     роняет только свою ветку и только на живом сервере."""
@@ -184,11 +205,19 @@ def test_a_previous_name_is_still_on_services(name):
 
 
 @pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK | REMOVED_MIGRATION | REMOVED_BACKUP
-                                        | REMOVED_FLEET))
+                                        | REMOVED_FLEET | REMOVED_SELFUPDATE))
 def test_a_removed_closed_name_is_really_gone(name):
     """Снятое имя не должно жить параллельно телу модуля: оживший переходник с прежним
     телом разошёлся бы с модулем при первой правке."""
     assert not hasattr(Services, name), f"{name} назван снятым, а у Services есть"
+
+
+@pytest.mark.parametrize("name", sorted(set(SELFUPDATE) - REMOVED_SELFUPDATE))
+def test_a_previous_name_of_the_own_install_is_still_on_the_gateway(name):
+    """Своя установка подмешана и в сервисы шлюза: итог после перезапуска, ступень
+    по команде сервера, перезапуск."""
+    from awgbot.domain.gateway import GatewayServices
+    assert hasattr(GatewayServices, name), f"прежнее имя {name} пропало у шлюза"
 
 
 @pytest.mark.parametrize("name", sorted(CONSTANTS))

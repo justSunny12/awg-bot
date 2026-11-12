@@ -1,5 +1,6 @@
 """prevdata.py — часть пакета selfupdate (см. __init__): уборка снимка данных
-прежней версии по сроку (обе роли).
+прежней версии по сроку (обе роли) — уведомление над тактом модуля своей
+установки агента (`agent/updates/self/_apply.py`).
 
 Обновление через версию совместимости снимает снимок данных; после фиксации
 он держится 7 дней, и всё это время `awg-bot rollback` возвращает прежнюю
@@ -11,27 +12,21 @@ __prev_data_sweep` у службы хоста) — такт зовёт его р
 """
 from __future__ import annotations
 
-import logging
-
+from awgbot.agent.updates.self._apply import sweep
+from awgbot.agent.updates.self._common import log
 from awgbot.common import config
 from awgbot.proto import events as ev
 
-log = logging.getLogger("awgbot.selfupdate")
+__all__ = ["log", "sweep_notes"]
 
 
 def sweep_notes() -> list:
     """Такт уборки: уведомления администратору — одно, если снимок убран этим
-    вызовом, иначе пусто. Отказ службы хоста гасится здесь (журнал)."""
+    вызовом, иначе пусто. Отказ службы хоста гасится в такте (журнал)."""
     from awgbot.domain.notices.updates import prev_data_dropped
-    from awgbot.domain.services import Notification
-    from awgbot.infra import updates
-    try:
-        got = updates.prev_sweep()
-    except updates.UpdateError as e:
-        log.warning("снимок данных прежней версии: уборка по сроку не прошла — повтор следующим тактом: %s", e)
+    from awgbot.domain.services import Notification, agentports_updates_self
+    got = sweep(agentports_updates_self.GITHUB)
+    if not got.dropped:
         return []
-    if got.state != "dropped":
-        return []
-    log.info("снимок данных прежней версии %s убран по сроку", got.version or "(версия не записана)")
     return [Notification(config.ADMIN_ID, prev_data_dropped(got.version), silent=True,
                          kind=ev.evt_softwareUpdate_prev_data_dropped)]

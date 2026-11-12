@@ -27,6 +27,7 @@ from awgbot.agent.identity.ops import Identity
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.updates.self import ops as updates_self_ops
 
 
 class _NoOwners:
@@ -51,7 +52,8 @@ class GwAgent:
                  report: report_ops.Ports | None = None,
                  host: host_ops.Ports | None = None, mon: mon_ops.Ports | None = None,
                  lan: lan_ops.Ports | None = None, own: own_ops.Ports | None = None,
-                 svc: svc_ops.Ports | None = None, relay: gw_ops.Relay | None = None) -> None:
+                 svc: svc_ops.Ports | None = None, relay: gw_ops.Relay | None = None,
+                 updates_self: updates_self_ops.Ports | None = None) -> None:
         """`actor` — актор текущего вызова у всех модулей. `cfg` — документа
         конфигурации с сервера (аплинк и смена ключей линка — его части), `join` —
         сопряжения, `keep` — копии настроек на сервере, `upd` — команды
@@ -61,7 +63,9 @@ class GwAgent:
         сервисы соседних сетей): фасады хоста, база и шаги прежнего слоя. Порт не
         назван — модуля в сборке нет. `relay` — отправка серверу сразу после
         ответа на вопрос и восстановления (клиент канала процесса); не назван —
-        ответ ждёт новой сессии в очереди."""
+        ответ ждёт новой сессии в очереди. `updates_self` — своей установки (та же,
+        что у сервера AWG: ступень по команде сервера, итог после перезапуска,
+        перезапуск, уборка снимка данных)."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
@@ -77,6 +81,8 @@ class GwAgent:
         self.lan: Final = None if lan is None else lan_ops.Lan(clock=clock, ports=lan)
         self.own: Final = None if own is None else own_ops.Own(clock=clock, ports=own)
         self.svc: Final = None if svc is None else svc_ops.Svc(clock=clock, ports=svc)
+        self.updates_self: Final = (None if updates_self is None else
+                                    updates_self_ops.SelfUpdate(clock=clock, ports=updates_self))
         # договор шлюза (вопросы, ответы, восстановление, здоровье) — над документом, копией
         # настроек, хостом и монитором; без любого из них договора в сборке нет
         self.gw: Final = (None if self.cfg is None or self.host is None or self.mon is None else

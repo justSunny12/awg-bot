@@ -41,6 +41,7 @@ from awgbot.agent.resolver import ops as resolver_ops
 from awgbot.agent.slots.chan import ops as chan_ops
 from awgbot.agent.routing import ops as routing_ops
 from awgbot.agent.slots.join import ops as join_ops
+from awgbot.agent.updates.self import ops as updates_self_ops
 from awgbot.agent.slots.lanmap.ops import LanMap
 from awgbot.agent.slots.link import ops as link_ops
 from awgbot.agent.slots.mark.ops import Mark
@@ -174,7 +175,8 @@ class Agent:
                  link: link_ops.Ports | None = None,
                  migration: migration_ops.Ports | None = None,
                  backups: backups_ops.Ports | None = None,
-                 fleet: fleet_ops.Ports | None = None) -> None:
+                 fleet: fleet_ops.Ports | None = None,
+                 updates_self: updates_self_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -210,7 +212,9 @@ class Agent:
         почта, метка копии, выпуск копии, шифрование, файлы и служба хоста, настройки —
         соседи в прежнем слое); `fleet` — набора обновлений (слоты и сессии канала, своя
         установка, резерв, откат набора и шаг сервера — соседи в прежнем слое; память
-        процесса набора, одна на процесс, — тоже портом). Порты не названы — модуля в
+        процесса набора, одна на процесс, — тоже портом); `updates_self` —
+        своей установки (база, пакет выпусков и установка прежнего пути, служба хоста, метки,
+        поколение, настройки, резерв, набор и шаги прежнего слоя). Порты не названы — модуля в
         сборке нет: гостевой экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
@@ -258,6 +262,8 @@ class Agent:
                                                                                       ports=migration)
         self.backups: Final = None if backups is None else backups_ops.Backups(kernel, clock=clock, ports=backups)
         self.fleet: Final = None if fleet is None else fleet_ops.Fleet(kernel, clock=clock, ports=fleet)
+        self.updates_self: Final = (None if updates_self is None else
+                                    updates_self_ops.SelfUpdate(clock=clock, ports=updates_self))
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

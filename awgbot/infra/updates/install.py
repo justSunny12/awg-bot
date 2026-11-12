@@ -1,44 +1,51 @@
 """install.py — часть пакета updates (см. __init__): установка выпуска и её
-служебные команды через службу хоста.
+служебные команды через службу хоста — прежние имена над телом модуля агента
+(`awgbot/agent/updates/self/install.py`).
 
-Установщик останавливает и заменяет сам сервис, поэтому идёт временным юнитом
-вне его группы процессов. Запускает его служба хоста (`update.*`): агент
-приносит архив дескриптором и подпись текстом, а принимать ли архив, решает
-она — по ключам подписи установленной поставки. Процессов у агента нет.
-
-Отказ службы хоста — `UpdateError` словами для человека: причина проверки
-архива (слова — из договора `core/update/model`), «занята», «отказала» с
-программой и хвостом её вывода. Гостевой экземпляр обновлением и службой
-хоста не управляет и службу хоста не зовёт — тот же `UpdateError`.
+Тело отказывает кодом (`Refused`); здесь — слова для человека: `UpdateError`
+с причиной проверки архива (слова — из договора `core/update/model`), «занята»,
+«отказала» с программой и хвостом её вывода. Служба хоста — клиентом процесса
+(`infra/coreclient`) в момент вызова, гостевой экземпляр — по настройкам
+установки в момент вызова: обновлением и службой хоста он не управляет и
+службу хоста не зовёт — тот же `UpdateError`.
 """
 from __future__ import annotations
 
-import logging
-import re
-import tempfile
 from typing import Any, Callable, TypeVar
 
+from awgbot.agent.updates.self import install as _body
+from awgbot.agent.updates.self.install import _SHA, _SIG_OVERSIZE, SERVICE_UNIT, Refused, sig_text
 from awgbot.common import config
-from awgbot.core.update.model import ARCHIVE_MAX, SIG_MAX, PrevData, denial
+from awgbot.core.update.model import ARCHIVE_MAX, PrevData, denial
 from awgbot.proto.errors import RemoteError
 
 from .model import UpdateError
 
 T = TypeVar("T")
-log = logging.getLogger("awgbot.updates")
 
 GUEST_REFUSED = "гостевой экземпляр обновлением хоста не управляет"
-SERVICE_UNIT = "awg-bot.service"         # служба самого агента в реестре юнитов службы хоста
-# Файл подписи длиннее предела подписью быть не может, а в вызов он не помещается. Решает всё
-# равно служба хоста: ей уходит заведомо негодный текст — при ключах в поставке она откажет
-# «файл подписи не по форме», без ключей подпись не читается вовсе.
-_SIG_OVERSIZE = "?"
-_SHA = re.compile(r"[0-9a-f]{64}")
+# что звали — началом строки отказа
+_WHAT = {"apply": "запуск обновления", "alive": "фиксация обновления", "commit": "фиксация набора",
+         "revert": "откат набора", "revert_ready": "проверка отката", "prev_sweep": "уборка снимка данных",
+         "restart": "перезапуск бота"}
 
 
-def _update() -> Any:
-    from awgbot.infra import coreclient
-    return coreclient.update()
+class _Core:
+    """Служба хоста для тела: клиент процесса и признак гостя — в момент вызова."""
+
+    def guest(self) -> bool:
+        return bool(config.GUEST)
+
+    def update(self) -> Any:
+        from awgbot.infra import coreclient
+        return coreclient.update()
+
+    def unit(self) -> Any:
+        from awgbot.infra import coreclient
+        return coreclient.unit()
+
+
+CORE = _Core()
 
 
 def _refusal(what: str, e: RemoteError) -> str:
@@ -63,23 +70,25 @@ def _words(what: str, e: RemoteError) -> str:
     return _refusal(what, e)
 
 
-def _core(what: str, call: Callable[[], T]) -> T:
-    """Вызов службы хоста; отказ — `UpdateError` словами. Ветка гостя — у вызывающих, до обращения."""
+def words(e: Refused) -> str:
+    """Отказ тела — словами для человека."""
+    what = _WHAT.get(str(e.what or ""), "")
+    if e.why == "guest":
+        return GUEST_REFUSED
+    if e.why == "no_sha":
+        return "у поставки нет sha256, сверенного с выпуском, — обновление отклонено"
+    if e.why == "write":
+        return f"не удалось записать поставку: {e.error}"
+    if e.why == "remote" and isinstance(e.error, RemoteError):
+        return _words(what, e.error)
+    return f"{what}: {e.error}"
+
+
+def _said(call: Callable[[], T]) -> T:
     try:
         return call()
-    except RemoteError as e:
-        raise UpdateError(_words(what, e)) from None
-    except ValueError as e:                              # аргумент не по договору — до соединения
-        raise UpdateError(f"{what}: {e}") from None
-
-
-def sig_text(sig: bytes | str | None) -> str:
-    """Файл подписи — текстом для вызова: байты как есть (не ASCII — знаком
-    замены: служба хоста такой не примет), длиннее предела — заведомо негодный."""
-    if not sig:
-        return ""
-    text = sig if isinstance(sig, str) else bytes(sig).decode("ascii", "replace")
-    return text if len(text) <= SIG_MAX else _SIG_OVERSIZE
+    except Refused as e:
+        raise UpdateError(words(e)) from None
 
 
 def apply(blob: bytes, *, hold: object = "", sha256: str = "", sig: bytes | str | None = None) -> None:
@@ -88,57 +97,31 @@ def apply(blob: bytes, *, hold: object = "", sha256: str = "", sig: bytes | str 
     сверено с выпуском (download_asset), `hold` — шаг набора (id хода или
     команды): прежнее держится до фиксации или отката набора.
 
-    Служба хоста проверяет архив и запускает `awg-bot update` временным юнитом
-    вне группы процессов сервиса — установщик переживает его остановку. stdin
-    установщика пуст: вопрос про очистку данных получит «нет».
-
     Отказ — `UpdateError` с причиной для человека: установщик не запущен,
     сервис работает на прежней версии."""
-    if config.GUEST:
-        raise UpdateError(GUEST_REFUSED)
-    if _SHA.fullmatch(sha256 or "") is None:
-        raise UpdateError("у поставки нет sha256, сверенного с выпуском, — обновление отклонено")
-    step = hold if isinstance(hold, str) else ("1" if hold else "")
-    try:
-        with tempfile.TemporaryFile(prefix="awg-bot-update-") as f:
-            f.write(blob)
-            f.flush()
-            got = _core("запуск обновления", lambda: _update().apply(f.fileno(), sig_text(sig), step, sha256))
-    except OSError as e:
-        raise UpdateError(f"не удалось записать поставку: {e}") from None
-    if not got.signed:
-        log.warning("обновление: v%s принят службой хоста без подписи — в установленной поставке нет ключей",
-                    got.version)
+    _said(lambda: _body.apply(CORE, blob, hold=hold, sha256=sha256, sig=sig))
 
 
 def alive() -> None:
     """Новая версия на связи — фиксация обновления по отметке жизни
     (`awg-bot __update_guard --alive`); отказ — `UpdateError`."""
-    if config.GUEST:
-        raise UpdateError(GUEST_REFUSED)
-    _core("фиксация обновления", lambda: _update().alive())
+    _said(lambda: _body.alive(CORE))
 
 
 def commit() -> None:
     """Набор зафиксирован — удержанное прежнее прочь (`awg-bot __update_commit`)."""
-    if config.GUEST:
-        raise UpdateError(GUEST_REFUSED)
-    _core("фиксация набора", lambda: _update().commit())
+    _said(lambda: _body.commit(CORE))
 
 
 def revert() -> None:
     """Откат набора — прежние код и окружение на место (`awg-bot __update_revert`)."""
-    if config.GUEST:
-        raise UpdateError(GUEST_REFUSED)
-    _core("откат набора", lambda: _update().revert())
+    _said(lambda: _body.revert(CORE))
 
 
 def revert_ready() -> bool:
     """Есть ли на что откатиться (`awg-bot __update_revert --check`); не
     узнать — `UpdateError`: что с этим делать, решает вызывающий."""
-    if config.GUEST:
-        raise UpdateError(GUEST_REFUSED)
-    return bool(_core("проверка отката", lambda: _update().revert_ready()))
+    return _said(lambda: _body.revert_ready(CORE))
 
 
 def prev_sweep() -> PrevData:
@@ -146,19 +129,15 @@ def prev_sweep() -> PrevData:
     __prev_data_sweep`): что со снимком теперь — `state` (`none`, `pending`,
     `kept`, `dropped` — убран этим вызовом, `busy`), `version`, `until`.
     Не узнать — `UpdateError`."""
-    if config.GUEST:
-        raise UpdateError(GUEST_REFUSED)
-    return _core("уборка снимка данных", lambda: _update().prev_sweep())
+    return _said(lambda: _body.prev_sweep(CORE))
 
 
 def restart_service() -> None:
     """Перезапустить службу самого агента: приказ ставит в очередь служба
     хоста (`systemctl --no-block restart`), ответ приходит раньше остановки;
     отказ — `UpdateError`."""
-    if config.GUEST:
-        raise UpdateError(GUEST_REFUSED)
+    _said(lambda: _body.restart_service(CORE))
 
-    def call() -> None:
-        from awgbot.infra import coreclient
-        coreclient.unit().restart(SERVICE_UNIT)
-    _core("перезапуск бота", call)
+
+__all__ = ["GUEST_REFUSED", "SERVICE_UNIT", "CORE", "Refused", "apply", "alive", "commit", "revert", "revert_ready",
+           "prev_sweep", "restart_service", "sig_text", "words", "_SHA", "_SIG_OVERSIZE"]
