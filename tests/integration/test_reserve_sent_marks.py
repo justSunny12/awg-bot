@@ -26,6 +26,7 @@ rsv = rc.rsv
 
 ROOT = Path(__file__).resolve().parents[2]
 RESERVE = ROOT / "awgbot" / "domain" / "services" / "reserve"
+MOVED = ROOT / "awgbot" / "agent" / "reserve"            # тела, переехавшие в модули агента
 # отметки других каналов: гостевой канал шлюзов (state), локальный канал гостя
 # (quorum, qcount, блокировки гостю) — у них свои сессии и свои сбросы
 OTHER_CHANNELS = {"_rsv_state_sent", "_quo_guest_sent", "_quo_qcount_sent", "_guest_blocks_sent"}
@@ -37,7 +38,7 @@ ALL_MEM = [k for keys in PAIR_SENT_MEM.values() for k in keys]
 
 def _found() -> tuple[set, set]:
     mem, view = set(), set()
-    for f in RESERVE.rglob("*.py"):
+    for f in [*RESERVE.rglob("*.py"), *MOVED.rglob("*.py")]:
         text = f.read_text(encoding="utf-8")
         mem |= set(_MEM.findall(text))
         view |= {m for m in _VIEW.findall(text) if m not in _NOT_MARKS}

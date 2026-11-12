@@ -44,7 +44,21 @@ def test_the_number_of_admin_id_uses_does_not_grow():
                               f"спрашивается у прав доступа, а не сравнением с числом; больше всего: {top}")
 
 
+# Тела резерва переезжают в агент текстом как есть: число администратора они пока спрашивают, как
+# спрашивали. Потолок по каталогу — только вниз; уйдёт, когда пара назовёт администратора описателем.
+TRANSFERRED = {"awgbot/agent/reserve/": 9}
+
+
 def test_the_new_parts_do_not_read_the_admin_id_at_all():
     """Ядро агента, его модули и договоры, провод и core администратора числом не знают."""
-    new = [p for p in _uses() if p.startswith(("awgbot/agent/", "awgbot/proto/", "awgbot/core/", "awgbot/render/"))]
+    new = [p for p in _uses() if p.startswith(("awgbot/agent/", "awgbot/proto/", "awgbot/core/", "awgbot/render/"))
+           and not p.startswith(tuple(TRANSFERRED))]
     assert new == [], new
+
+
+@pytest.mark.parametrize("folder", sorted(TRANSFERRED))
+def test_the_transferred_bodies_read_the_admin_id_no_more_than_before(folder):
+    total = sum(n for p, n in _uses().items() if p.startswith(folder))
+    assert total <= TRANSFERRED[folder], (
+        f"в {folder} обращений к config.ADMIN_ID стало {total} при потолке {TRANSFERRED[folder]} — только вниз: "
+        "перенос текст тел не меняет, новое спрашивает идентичность")
