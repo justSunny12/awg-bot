@@ -25,7 +25,9 @@ class ResetsMixin:
         той же транзакции, что сброс и запись отметки; месяц уже сброшен (крон
         и догон на старте сошлись) — None, второго сброса и рассылки нет. Без
         ym — прямой сброс без проверки, отметка — текущий месяц."""
-        report = self.agent.traffic.month_reset(ym or timeutil.now().strftime("%Y-%m"), force=ym is None)
+        traffic = self.agent.traffic
+        reset = traffic.month_reset_direct if ym is None else traffic.month_reset
+        report = reset(ym or timeutil.now().strftime("%Y-%m"))
         if report is None:
             return None
         notes: list[Notification] = []

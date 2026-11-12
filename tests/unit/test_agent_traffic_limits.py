@@ -285,7 +285,7 @@ def test_the_month_is_reset_once_and_force_resets_anyway(st):
     assert st.traffic.month_reset("2026-11") is None
     assert st.traffic.month_reset("2026-10") is None
     assert st.journal.ops == [("month", {"month": "2026-11"})]
-    assert st.traffic.month_reset("2026-11", force=True) is not None
+    assert st.traffic.month_reset_direct("2026-11") is not None
 
 
 def test_the_reset_archives_the_closed_month_and_clears_everything_of_the_month(st):

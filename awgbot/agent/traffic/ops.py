@@ -272,7 +272,10 @@ class Traffic:
     def limits_tick(self) -> LimitsReport:
         return _limits.tick(self._store, self._p, self._clock)
 
-    def month_reset(self, month: Ym, *, force: bool = False) -> ResetReport | None:
-        """`force` — без сверки с отметкой сброшенного месяца: прямой сброс прежнего
-        слоя (с провода его нет — договор такого аргумента не знает)."""
-        return _reset.run(self._store, self._p, self._clock, month, force=force)
+    def month_reset(self, month: Ym) -> ResetReport | None:
+        return _reset.run(self._store, self._p, self._clock, month, force=False)
+
+    def month_reset_direct(self, month: Ym) -> ResetReport | None:
+        """Вне договора: прямой сброс прежнего слоя — без сверки с отметкой сброшенного
+        месяца (с провода его нет)."""
+        return _reset.run(self._store, self._p, self._clock, month, force=True)

@@ -1,0 +1,125 @@
+"""serve.py — сокет агента: договоры модулей для команд терминала.
+
+Команда терминала (`awg-bot call`, `admin`, `apikey`, проба файервола) не
+открывает базу сама: второй писатель при живой службе обошёл бы её замки и
+кэши. Она зовёт операцию модуля по локальному сокету, и исполняет её тот же
+процесс, что и вызовы прежнего слоя, — теми же объектами модулей.
+
+Кто вправе. Сокет лежит в каталоге, доступном только root (`0700`), файл —
+`0600`; класс клиента один — `cli`, его получает процесс с uid 0 (кого назвало
+ядро, `SO_PEERCRED`), остальным соединение закрывается до привета. Актор у
+класса тоже один — `cli:root`. Права актора на операцию и на её цель проверяет
+модуль прав по своей политике: операция без записи политики закрыта, операции
+«модуль — модулю» с провода не зовутся никем.
+
+Что вокруг вызова — хуки ядра: действие пишется в журнал действий (успехом или
+отказом, с целью из политики), повтор действия под тем же ключом отдаёт прежний
+исход и после перезапуска службы (исходы — в базе), пачка чтений идёт одной
+читающей транзакцией.
+
+Гостевой экземпляр сокета не поднимает: его терминала нет.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import stat
+from typing import Final
+
+from awgbot.agent.access import api as access_api
+from awgbot.agent.blocks import api as blocks_api
+from awgbot.agent.configs import api as configs_api
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.firewall import api as firewall_api
+from awgbot.agent.health import api as health_api
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.kernel.actlog import ActionLog
+from awgbot.agent.kernel.idem import DbIdem
+from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.peers import api as peers_api
+from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.server import Agent
+from awgbot.agent.sshaccess import api as sshaccess_api
+from awgbot.agent.subscription import api as subscription_api
+from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.users import api as users_api
+from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.hello import Greeter
+from awgbot.proto.transport.fds import Cred
+from awgbot.proto.transport.local import UnixServer
+
+log = logging.getLogger("awgbot.agent")
+
+SOCK: Final = "/run/awg-agent/agent.sock"
+PART: Final = "agent"
+CLASSES: Final = frozenset({"cli"})
+PRIMARY: Final = CLASSES
+PARTS: Final = {"cli": frozenset({"cli"})}
+ACTORS: Final = {"cli": ("cli:root",)}
+SHARES: Final = {"cli": 2}                       # потоков исполнителя: терминал — человек, а не поток запросов
+DIR_MODE: Final = 0o700
+SOCK_MODE: Final = 0o600
+
+
+def modules(agent: Agent) -> list[tuple[str, type, object]]:
+    """(имя модуля, договор, исполнитель) собранных модулей — в порядке договоров.
+    Модуль, которого в этой сборке нет (гостевой экземпляр, порт не назван), пропущен."""
+    table: tuple[tuple[str, type, object | None], ...] = (
+        ("identity", identity_api.Api, agent.identity),
+        ("access", access_api.Api, agent.access),
+        ("users", users_api.Api, agent.users),
+        ("devices", devices_api.Api, agent.devices),
+        ("blocks", blocks_api.Api, agent.blocks),
+        ("configs", configs_api.Api, agent.configs),
+        ("peers", peers_api.Api, agent.peers),
+        ("subscription", subscription_api.Api, agent.subscription),
+        ("notify.mail", mail_api.Api, agent.mail),
+        ("traffic", traffic_api.Api, agent.traffic),
+        ("resolver", resolver_api.Api, agent.resolver),
+        ("sshaccess", sshaccess_api.Api, agent.sshaccess),
+        ("health", health_api.Api, agent.health),
+        ("firewall", firewall_api.Api, agent.firewall),
+    )
+    return [(name, api, impl) for name, api, impl in table if impl is not None]
+
+
+def dispatcher(agent: Agent, *, greeter: Greeter | None = None) -> Dispatcher:
+    """Исполнитель договоров модулей `agent` с хуками ядра. `greeter` — привет
+    сокета (не назван — собирается здесь; отпечаток поставки снимается при сборке)."""
+    kernel = agent.kernel
+    out = Dispatcher(classes=CLASSES, primary=PRIMARY,
+                     greeter=greeter if greeter is not None else Greeter(PART, parts=PARTS),
+                     actor_rules=ACTORS,
+                     authorize=agent.access.authorize, authorize_args=agent.access.authorize_args,
+                     idem=DbIdem(kernel),
+                     on_act=ActionLog(kernel, target_of=agent.access.target_of).on_act,
+                     read_scope=kernel.snapshot)
+    for name, api, impl in modules(agent):
+        out.add(name, api, impl)
+    return out
+
+
+def classify(cred: Cred) -> str | None:
+    """Класс клиента по тому, кого назвало ядро: root — терминал, остальным класса нет."""
+    return "cli" if cred.uid == 0 else None
+
+
+def folder(path: str) -> None:
+    """Каталог сокета — только владельцу процесса: создаётся `0700`, готовый — приводится
+    к `0700`. Чужой каталог или не каталог на этом месте — `OSError`: сокет туда не ставится."""
+    here = os.path.dirname(os.path.abspath(path))
+    try:
+        os.mkdir(here, DIR_MODE)
+    except FileExistsError:
+        pass
+    st = os.lstat(here)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+        raise OSError(f"каталог сокета агента {here} — не каталог этого процесса")
+    if stat.S_IMODE(st.st_mode) != DIR_MODE:
+        os.chmod(here, DIR_MODE)
+
+
+def listener(agent: Agent, path: str = SOCK) -> UnixServer:
+    """Слушатель сокета агента (не запущен): `await listener.start()`."""
+    folder(path)
+    return UnixServer(path, dispatcher(agent), part=PART, classify=classify, shares=SHARES, mode=SOCK_MODE)

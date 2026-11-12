@@ -357,6 +357,10 @@ async def main() -> None:
             await linkserver.ensure(services)
         except Exception as e:                           # noqa: BLE001
             log.warning("канал линка: слушатель не поднят: %s", e)
+        # сокет агента — командам терминала: те же модули, что у прежнего слоя (не поднялся —
+        # строка в журнале, служба работает)
+        from awgbot.runtime import agentsock
+        await agentsock.ensure(services)
         try:
             # канал пары серверов (резерв): слушатель у пригласившего, клиент у принявшего;
             # крючок коммита базы — отметка пакета переезда; на старте пакет уходит заново
@@ -408,7 +412,7 @@ async def main() -> None:
         scheduler.shutdown(wait=False)
         watcher.stop()
         conf_watcher.stop()
-        from awgbot.runtime import linkserver, pairlink, quorum
+        from awgbot.runtime import agentsock, linkserver, pairlink, quorum
         from awgbot.runtime.pairlink import guest, guestctl
         # поллинг первым (с Telegram больше не говорим), каналы — в порядке, обратном
         # подъёму: кворум и гостевой канал поднимает такт, локальный канал гостя, канал
@@ -416,6 +420,7 @@ async def main() -> None:
         # не оставляет остальные сокеты открытыми
         await shutdown_steps([
             ("поллинг", pollctl.close),
+            ("сокет агента", agentsock.shutdown),
             ("ответчик и зонды кворума", quorum.shutdown),
             ("гостевой канал", guest.shutdown),
             ("локальный канал гостя", guestctl.shutdown),

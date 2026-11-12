@@ -345,6 +345,8 @@ def fake_awg(monkeypatch):
         state.fw_transit = list(self.p.sources.transit_links())    # линки слотов с VPN-транзитом
         state.fw_calls += 1
         return "ok"
+    _fw_sync.__annotations__ = dict(Firewall.sync.__annotations__)   # подпись — по договору: её сверяет сборка исполнителя
+    _fw_sync.__globals__.setdefault("Synced", __import__("awgbot.agent.firewall.model", fromlist=["Synced"]).Synced)
     monkeypatch.setattr(nftguard, "enabled", lambda: True)
     monkeypatch.setattr(Firewall, "sync", _fw_sync)
     monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])          # маршруты хоста тесту не нужны
