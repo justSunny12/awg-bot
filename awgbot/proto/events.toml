@@ -1117,7 +1117,7 @@ record = "str"
 address = "address"
 
 [evt_reserveSwitch_dns_record_manual_needed]
-variants = ["back", "move"]
+variants = ["back", "move", "forced"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "30m"
@@ -1125,7 +1125,13 @@ once = "state:rsv_out"
 escalate = "mail:15m"
 [evt_reserveSwitch_dns_record_manual_needed.fields]
 record = "str"
-address = "address"
+[evt_reserveSwitch_dns_record_manual_needed.variant.back]
+fields = { address = "address" }
+[evt_reserveSwitch_dns_record_manual_needed.variant.move]
+fields = { address = "address" }
+[evt_reserveSwitch_dns_record_manual_needed.variant.forced]
+ttl = "24h"
+fields = { own = "address?", current = "address?" }
 
 [evt_reserveSwitch_dns_record_unconfirmed]
 audience = ["admin"]
