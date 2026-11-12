@@ -147,6 +147,10 @@ class _Svc:
         if hasattr(self._s, "join_linked"):
             self._s.join_linked()
 
+    def join_doc_applied(self) -> bool:
+        done = getattr(self._s, "join_doc_applied", None)
+        return bool(callable(done) and done())
+
     def join_state(self):
         state = getattr(self._s, "join_state", None)
         return state() if callable(state) else None

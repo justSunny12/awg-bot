@@ -230,6 +230,22 @@ def linked(j: "Join") -> None:
         finish_start(j, j.p.svc.bot_username())
 
 
+def doc_applied(j: "Join") -> bool:
+    """Первый документ сервера новой формы применён (env, link) на постоянных ключах:
+    сопряжение доведено — токен бота для этого не нужен (шлюз может быть и без бота).
+    Отметка `doc` в файле сопряжения говорит входу процесса, что режим сопряжения
+    кончился; конец сопряжения (отметка первого старта, join_done серверу) ставит
+    полный старт агента, как и с токеном. True — агенту нужен перезапуск полным."""
+    st = j.p.svc.join_state()
+    if st.get("state") != "linked":
+        return False
+    if not st.get("doc"):
+        st["doc"] = 1
+        j.p.svc.join_save(st)
+        log.info("gateway: первый документ сервера AWG применён — сопряжение доведено, агент перезапустится полным")
+    return True
+
+
 def finish_start(j: "Join", bot_username: str = "") -> bool:
     """Полный старт агента после сопряжения (токен приехал): отметка первого
     старта — отсюда, а не от первого запуска процесса (отчёт «установлен»);
@@ -245,7 +261,9 @@ def finish_start(j: "Join", bot_username: str = "") -> bool:
     j.p.svc.token_note_clear()                        # «бот на новом токене» новому шлюзу ни к чему
     st["state"] = "done"
     j.p.svc.join_save(st)
-    status(j, state="done", bot=bot_username, name=st.get("name", ""))
+    # без токена — шлюз без бота: терминалу (`awg-bot join`) — итог без чата бота
+    extra = {} if j.p.files.bot_token() else {"nobot": True}
+    status(j, state="done", bot=bot_username, name=st.get("name", ""), **extra)
     return True
 
 

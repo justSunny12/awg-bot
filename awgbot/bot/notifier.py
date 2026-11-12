@@ -58,8 +58,9 @@ async def _fallback(critical: bool, tg_id, text: str, why: str = "Telegram не�
     письмо (False — почта выключена или выхода нет). Раньше «не бросил исключения»
     считалось доставкой, и при выключенной почте критичный алерт терялся с отметкой
     «доставлен»."""
-    from awgbot.common import config
-    if not critical or _email_fallback is None or tg_id != config.ADMIN_ID:
+    from awgbot.common.alertmail import by_mail
+    # правило «что едет письмом» — общее с шлюзом без бота
+    if _email_fallback is None or not by_mail(critical, tg_id):
         return False
     try:
         sent = await _email_fallback(text)

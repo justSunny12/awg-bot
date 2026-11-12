@@ -69,6 +69,11 @@ class Join:
     def linked(self) -> None:
         _body.linked(self)
 
+    def doc_applied(self) -> bool:
+        """Первый документ новой формы применён на постоянных ключах: True —
+        сопряжение доведено, агенту нужен перезапуск полным (с ботом или без)."""
+        return _body.doc_applied(self)
+
     def finish_start(self, bot_username: str = "") -> bool:
         return _body.finish_start(self, bot_username)
 

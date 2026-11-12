@@ -22,12 +22,17 @@ from .common import log
 PREV_SWEEP_JITTER = 1800       # до получаса после 05:15
 
 
-def add_prev_sweep(scheduler, bot) -> None:
-    """Суточный такт уборки снимка данных (задание `prev_data_sweep`)."""
+def add_prev_sweep(scheduler, bot, *, send=None) -> None:
+    """Суточный такт уборки снимка данных (задание `prev_data_sweep`). `send(notes)` —
+    доставка шлюза без бота; не названа — ботом `bot`."""
     async def job_prev_sweep():
         try:
             from awgbot.domain.selfupdate import prevdata
-            await pkg.send_notifications(bot, await asyncio.to_thread(prevdata.sweep_notes))
+            notes = await asyncio.to_thread(prevdata.sweep_notes)
+            if send is not None:
+                await send(notes)
+            else:
+                await pkg.send_notifications(bot, notes)
         except Exception as e:                           # noqa: BLE001
             log.warning("prev_data_sweep: %s", e)
 

@@ -169,7 +169,11 @@ def validate() -> None:
     Секреты — из окружения/.env; топология — из yaml (/etc/awg-bot/conf, генерит
     установщик). Пусто → падаем с указанием, ЧТО и ГДЕ задать."""
     admin = globals().get("ADMIN_ID", _ENV_ADMIN_ID)      # подменённое тестом — как есть, иначе окружение
-    missing_secrets = [n for n, v in (("BOT_TOKEN", BOT_TOKEN), ("ADMIN_ID", admin)) if not v]
+    # Шлюзу ни то ни другое не обязательно: без токена он работает без бота (настройки ведёт
+    # сервер AWG, вопросы — командой на шлюзе), а администратора называет идентичность агента —
+    # сопряжение и принятый раздел документа, не окружение установки
+    secrets = () if ROLE == "gateway" else (("BOT_TOKEN", BOT_TOKEN), ("ADMIN_ID", admin))
+    missing_secrets = [n for n, v in secrets if not v]
     if missing_secrets:
         raise RuntimeError(
             "Не заданы обязательные переменные окружения: " + ", ".join(missing_secrets) +

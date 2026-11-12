@@ -7,15 +7,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 
-from aiogram.exceptions import TelegramUnauthorizedError
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
-
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.runtime import main as pkg          # подменяемое тестами — через пакет
 
-from . import alive
 from .common import log, shutdown_steps
 
 
@@ -43,8 +38,20 @@ async def main() -> None:
         # пользователей, ни awg-сервера, ни вотчдога конфига. Ветвимся РАНО, а не
         # флажками по всему пути основного бота: пропущенный флажок здесь
         # означал бы «агент полез за awg сервера» — молча и не туда.
+        if not config.BOT_TOKEN:
+            # шлюз без бота: сопряжение доведено (иначе выше — режим сопряжения), а бота
+            # администратор не заводил или убрал — та же роль без Telegram и без aiogram
+            await pkg.run_gateway_nobot()
+            return
         await pkg.run_gateway()
         return
+
+    # Telegram — только у ролей с ботом: шлюз без бота сюда не доходит, и aiogram
+    # в его процесс не попадает
+    from aiogram.exceptions import TelegramUnauthorizedError
+    from aiogram.client.default import DefaultBotProperties
+    from aiogram.enums import ParseMode
+    from . import alive
 
     db = pkg.Database(config.DB_PATH)
     db.migrate_schema()                     # шаги схемы — только здесь, до первого чтения данных

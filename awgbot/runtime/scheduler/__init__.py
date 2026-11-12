@@ -32,8 +32,6 @@ skiplog — пропуск запуска задания (прошлый ещё 
 
 from __future__ import annotations
 
-from awgbot.bot.notifier import send_notifications  # noqa: F401 — части зовут через пакет: подменяют тесты
-
 from .common import (log, notify_update_available, firewall_trial_done, TG_NAME_MAX_AGE_DAYS, refresh_tg_names, MANDATORY,
                      FOLLOWER_OFF, following,
                      planned_moment_passed, _UPDATE_JITTER,
@@ -52,3 +50,14 @@ __all__ = ["setup_scheduler", "add_listsnap_nightly", "LISTSNAP_JITTER", "setup_
            "update_check_trigger", "update_check_hook", "add_update_check", "backup_trigger",
            "add_server_backup", "event_backup", "core_jobs", "setup_guest_scheduler", "FOLLOWER_OFF", "following",
            "add_prev_sweep", "PREV_SWEEP_JITTER"]
+
+
+def __getattr__(name: str):
+    """Доставка ботом (`send_notifications`) — части зовут её через пакет, тесты её
+    подменяют здесь же. Берётся при первом обращении, а не при импорте пакета:
+    планировщику шлюза без бота aiogram в процессе не нужен вовсе."""
+    if name == "send_notifications":
+        from awgbot.bot.notifier import send_notifications
+        globals()[name] = send_notifications
+        return send_notifications
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -403,7 +403,8 @@ def test_nobody_but_the_service_entries_runs_the_steps():
         if re.search(r"\bmigrate_schema\(|\bmigrate\.run\(|_migrate\.run\(", text):
             callers.append(rel)
     assert sorted(callers) == ["awgbot/infra/db/schema/mixin.py", "awgbot/runtime/main/client.py",
-                               "awgbot/runtime/main/gateway.py", "awgbot/runtime/main/join.py"], callers
+                               "awgbot/runtime/main/gateway.py", "awgbot/runtime/main/gwnobot.py",
+                               "awgbot/runtime/main/join.py"], callers
 
 
 def test_the_guest_refuses_a_replica_of_the_former_schema(tmp_path, monkeypatch, caplog):

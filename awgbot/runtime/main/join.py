@@ -6,7 +6,9 @@
 только клиент канала и применение документа, без aiogram и планировщика;
 ход и код — в файле хода (/run/awg-bot/join.status), его читает терминал
 (`awg-bot join`). Раздел token документа пишет BOT_TOKEN и перезапускает
-агента — уже полным.
+агента — уже полным. Серверу новой формы канала токен не нужен: первый
+применённый документ (env, link) перезапускает агента полным входом — с ботом,
+если токен приехал, без бота — если нет.
 """
 from __future__ import annotations
 
@@ -22,12 +24,17 @@ from .common import log
 
 def join_pending() -> bool:
     """Агенту нужен режим сопряжения: роль gateway, токена бота нет, а файл
-    сопряжения говорит, что сопряжение не доведено."""
+    сопряжения говорит, что сопряжение не доведено. Линк на постоянных ключах и
+    первый документ сервера новой формы применён (отметка `doc`) — доведено и без
+    токена: дальше полный вход шлюза без бота, он и заканчивает сопряжение."""
     if config.ROLE != "gateway" or config.BOT_TOKEN:
         return False
     from awgbot.domain.gateway.join import JOIN_FILE
     from awgbot.util import jsonfile
-    return jsonfile.read_dict(JOIN_FILE).get("state") in ("pairing", "accepted", "linked", "refused")
+    st = jsonfile.read_dict(JOIN_FILE)
+    if st.get("state") == "linked" and st.get("doc"):
+        return False
+    return st.get("state") in ("pairing", "accepted", "linked", "refused")
 
 
 async def run_join() -> None:

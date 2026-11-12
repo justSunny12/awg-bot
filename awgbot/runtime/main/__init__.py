@@ -18,29 +18,27 @@ startup — стартовые уведомления и финишеры (ме�
 реконсиляция, итог обновления, имя бота, перезагрузка хоста, пояс после
 обновления); alive — отметка жизни для сторожа обновления по ответу
 Telegram на getUpdates; gateway — сборка и запуск роли
-gateway (run_gateway); guest — гость в гостевом режиме, без
+gateway (run_gateway); gwnobot — шлюз без бота: та же роль без Telegram
+(run_gateway_nobot); guest — гость в гостевом режиме, без
 поллинга, со слушателем вебхука (run_guest); join — агент шлюза в режиме
 сопряжения, без Telegram (run_join); client — сборка и запуск основной роли (main).
 Запуск модулем — __main__.
+
+Всё, что тянет aiogram и бота (Bot и его настройки, рассылка, диспетчер,
+планировщик сервера, финишеры, входы с ботом), пакет отдаёт при первом обращении,
+а не при импорте: шлюз без бота собирается этим же пакетом, и aiogram в его
+процесс не попадает.
 """
 
 from __future__ import annotations
 
 import logging
 
-from aiogram import Bot
-from aiogram.exceptions import TelegramUnauthorizedError  # noqa: F401
-from aiogram.client.default import DefaultBotProperties  # noqa: F401
-from aiogram.enums import ParseMode  # noqa: F401
-
 from awgbot.common import config  # noqa: F401
 from awgbot.common import settings  # noqa: F401
 from awgbot.infra import awg  # noqa: F401
 from awgbot.infra.db import Database
 from awgbot.domain.services import Services
-from awgbot.bot.notifier import notify_one, send_notifications
-from awgbot.bot.routers import make_dispatcher
-from awgbot.runtime.scheduler import setup_scheduler
 from awgbot.runtime.watcher import AwgWatcher
 from awgbot.runtime.conf_watcher import ConfWatcher
 
@@ -56,16 +54,49 @@ logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
 # части зовут через пакет всё, что подменяют тесты (Bot, Database, Services,
 # ConfWatcher, make_dispatcher, notify_one, функции старта)
-from .startup import (_menu_command, _notify_migration_needed, _notify_private_dns_offer,  # noqa: E402
-                      do_reconcile, report_update_result, _sync_bot_identity, _announce_reboot)
-from .gateway import run_gateway  # noqa: E402
-from .guest import run_guest  # noqa: E402
 from .join import join_pending, run_join  # noqa: E402
+from .gwnobot import run_gateway_nobot  # noqa: E402
 from .client import main  # noqa: E402
+
+_STARTUP = ("_menu_command", "_notify_migration_needed", "_notify_private_dns_offer", "do_reconcile",
+            "report_update_result", "_sync_bot_identity", "_announce_reboot")
 
 __all__ = ["Bot", "TelegramUnauthorizedError", "DefaultBotProperties", "ParseMode", "config", "settings", "awg",
            "Database", "Services", "notify_one", "send_notifications", "make_dispatcher", "setup_scheduler",
            "AwgWatcher", "ConfWatcher", "FRESH_INSTALL_MARKER", "log", "log_zone",
            "_menu_command", "_notify_migration_needed", "_notify_private_dns_offer", "do_reconcile",
            "report_update_result", "_sync_bot_identity", "_announce_reboot",
-           "run_gateway", "run_guest", "join_pending", "run_join", "main"]
+           "run_gateway", "run_gateway_nobot", "run_guest", "join_pending", "run_join", "main"]
+
+
+def __getattr__(name: str) -> object:
+    """Имена с aiogram и ботом — при первом обращении (см. шапку); взятое остаётся
+    на пакете, как прежде при импорте: подмены тестов — поверх него."""
+    value: object
+    if name == "Bot":
+        from aiogram import Bot as value
+    elif name == "TelegramUnauthorizedError":
+        from aiogram.exceptions import TelegramUnauthorizedError as value
+    elif name == "DefaultBotProperties":
+        from aiogram.client.default import DefaultBotProperties as value
+    elif name == "ParseMode":
+        from aiogram.enums import ParseMode as value
+    elif name == "notify_one":
+        from awgbot.bot.notifier import notify_one as value
+    elif name == "send_notifications":
+        from awgbot.bot.notifier import send_notifications as value
+    elif name == "make_dispatcher":
+        from awgbot.bot.routers import make_dispatcher as value
+    elif name == "setup_scheduler":
+        from awgbot.runtime.scheduler import setup_scheduler as value
+    elif name in _STARTUP:
+        from . import startup
+        value = getattr(startup, name)
+    elif name == "run_gateway":
+        from .gateway import run_gateway as value
+    elif name == "run_guest":
+        from .guest import run_guest as value
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = value
+    return value

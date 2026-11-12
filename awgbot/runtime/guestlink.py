@@ -172,6 +172,7 @@ class GuestClient:
 
 _client: GuestClient | None = None
 _bot = None
+_send = None                 # доставка уведомлений шлюза без бота (корутина notes); с ботом — нет
 
 
 def client() -> GuestClient | None:
@@ -194,7 +195,8 @@ async def ensure(services) -> GuestClient | None:
 
 
 async def shutdown() -> None:
-    global _client
+    global _client, _send
+    _send = None                                          # доставка остановленного входа — не следующему
     if _client is not None:
         await _client.stop()
         _client = None
@@ -239,8 +241,10 @@ async def _one(services, act: tuple) -> None:
         if lc is not None:
             await lc.push()
     elif kind == "notify":
-        from awgbot.bot.notifier import send_notifications
-        if _bot is not None:
+        if _send is not None:
+            await _send(act[1])
+        elif _bot is not None:
+            from awgbot.bot.notifier import send_notifications
             await send_notifications(_bot, act[1])
     elif kind == "tg":
         # обход: Telegram агента через awgrsv (метка сокетов Bot API) и обратно; сессия Bot API —
@@ -264,6 +268,8 @@ async def _renew_session(*, check: bool) -> None:
     from awgbot.common import settings
     from awgbot.runtime import tgsession
     if _bot is None:
+        if _send is not None:
+            log.debug("обход: бота у шлюза нет — сессию Bot API обновлять нечему")
         return
     old = getattr(_bot, "session", None)
     _bot.session = tgsession.renew(old, ipv4_only=settings.get_bool("app.gateway.ipv4_only", True))
@@ -280,11 +286,14 @@ async def _renew_session(*, check: bool) -> None:
                         type(e).__name__)
 
 
-async def tick(services, bot=None) -> None:
-    """Такт 5 с из планировщика агента: клиент гостевого канала, наблюдатели, действия."""
-    global _bot
+async def tick(services, bot=None, *, send=None) -> None:
+    """Такт 5 с из планировщика агента: клиент гостевого канала, наблюдатели, действия.
+    `send(notes)` — доставка уведомлений шлюза без бота вместо бота."""
+    global _bot, _send
     if bot is not None:
         _bot = bot
+    if send is not None:
+        _send = send
     c = await ensure(services)
     async with _STORE_LOCK:
         actions = await asyncio.to_thread(services.reserve_watch_tick)
@@ -319,12 +328,14 @@ def _quo_spawn(services, acts) -> None:
     t.add_done_callback(_quo_tasks.discard)
 
 
-async def quorum_tick(services, bot=None) -> None:
+async def quorum_tick(services, bot=None, *, send=None) -> None:
     """Такт кворума из планировщика агента (своё задание): зонды в awg-quo, пробы и
-    взгляд голосующего (runtime/quorum); слова — фоном по очереди."""
-    global _bot
+    взгляд голосующего (runtime/quorum); слова — фоном по очереди. `send` — как у `tick`."""
+    global _bot, _send
     if bot is not None:
         _bot = bot
+    if send is not None:
+        _send = send
     c = client()
     services.__dict__["_quo_reserve_online"] = bool(c is not None and c.online)
     try:

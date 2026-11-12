@@ -152,6 +152,11 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
     if bot is not None and token_late:
         restart = _token()                        # аплинк уже стоит — getMe дойдёт
     _pair(c, checked, applied, changed, failed, notes)
+    # 9. шлюз, подключённый командой, у сервера новой формы: первый документ с env и
+    # link доводит сопряжение и без токена бота — перезапуск агента полным (с ботом,
+    # если токен приехал, без бота — если нет), тем же путём, что после токена
+    if own == "bot" and "env" in applied and "link" in applied and s.join_doc_applied():
+        restart = True
     if not failed:
         with db.transaction():
             db.set_state(GWCFG_GEN_KEY, str(gen))

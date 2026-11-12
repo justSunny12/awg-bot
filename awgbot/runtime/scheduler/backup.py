@@ -15,7 +15,6 @@ import asyncio
 
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from aiogram.types import FSInputFile
 
 from awgbot.agent.backups._events import NOKEY_KEY
 from awgbot.common import config
@@ -40,6 +39,8 @@ async def deliver(services, bot, paths, log_tag: str, caption: str = "") -> tupl
     повтор имеет смысл; REFUSED — Telegram отверг сам запрос (подпись,
     размер): повтор того же впустую, причина — его словами."""
     from aiogram.exceptions import TelegramBadRequest, TelegramEntityTooLarge
+    # при вызове, а не при импорте: пакет планировщика собирает и шлюз без бота
+    from aiogram.types import FSInputFile
     if await asyncio.to_thread(services.backup_channel) == "email":
         try:
             if caption:

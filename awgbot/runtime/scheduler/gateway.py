@@ -14,25 +14,41 @@ from awgbot.util import timeutil
 from .common import JobScheduler, log
 
 
-def setup_gateway_scheduler(services, bot):
+def setup_gateway_scheduler(services, bot, *, send=None, resend=None):
     """Планировщик роли gateway: тик монитора и задачи канала линка — сетевые с
     джиттером. Проверки обновлений у агента нет: он обновляется только по
     команде сервера AWG (набор обновлений). Своих копий у шлюза нет: его настройки —
     в бэкапе сервера AWG (копия настроек по каналу, linkclient/keep).
 
+    `send(notes)` — корутина доставки уведомлений всех заданий (шлюз без бота —
+    письмом и в журнал); не названа — прежняя доставка ботом `bot`. `resend()` —
+    корутина такта монитора после доставки (повтор неушедших писем шлюза без
+    бота). Снимки списков сообщений — только с ботом: без чата им нечего чинить.
+
     Нарочно не переиспользует setup_scheduler: задачи основной роли шлюзу не
     нужны, а «фабрика с ветками по роли» хуже двух честных функций.
     """
-    from awgbot.bot.notifier import send_notifications
+    if send is None:
+        from awgbot.bot.notifier import send_notifications
+
+        async def deliver(notes) -> None:
+            await send_notifications(bot, notes)
+    else:
+        deliver = send
 
     scheduler = JobScheduler(timezone=config.TZ)        # задания — под quiet_cancel (common)
 
     async def job_gw_monitor():
         try:
             notes = await asyncio.to_thread(services.monitor_tick)
-            await send_notifications(bot, notes)
+            await deliver(notes)
         except Exception as e:                           # noqa: BLE001
             log.warning("gw_monitor: %s", e)
+        if resend is not None:
+            try:
+                await resend()
+            except Exception as e:                       # noqa: BLE001
+                log.warning("gw_monitor: повтор уведомлений: %s", e)
         try:
             # Дельта снимка в канал — здесь, а не своим расписанием: у канала
             # его нет по замыслу. Ничего не изменилось — не уходит ничего.
@@ -66,7 +82,7 @@ def setup_gateway_scheduler(services, bot):
     async def job_gw_lan_lists():
         try:
             notes = await asyncio.to_thread(services.lan_lists_update)
-            await send_notifications(bot, notes)
+            await deliver(notes)
         except Exception as e:                           # noqa: BLE001
             log.warning("gw_lan_lists: %s", e)
 
@@ -99,7 +115,10 @@ def setup_gateway_scheduler(services, bot):
     async def job_gw_reserve_tick():
         try:
             from awgbot.runtime import guestlink
-            await guestlink.tick(services, bot)
+            if send is None:
+                await guestlink.tick(services, bot)
+            else:
+                await guestlink.tick(services, send=send)
         except Exception as e:                           # noqa: BLE001
             log.warning("gw_reserve_tick: %s", e)
 
@@ -115,7 +134,10 @@ def setup_gateway_scheduler(services, bot):
     async def job_gw_quorum_tick():
         try:
             from awgbot.runtime import guestlink
-            await guestlink.quorum_tick(services, bot)
+            if send is None:
+                await guestlink.quorum_tick(services, bot)
+            else:
+                await guestlink.quorum_tick(services, send=send)
         except Exception as e:                           # noqa: BLE001
             log.warning("gw_quorum_tick: %s", e)
 
@@ -143,10 +165,14 @@ def setup_gateway_scheduler(services, bot):
         misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)
 
     scheduler.start()
-    from awgbot.runtime.scheduler.listsnap import add_listsnap_nightly
-    add_listsnap_nightly(scheduler, services, bot)          # снимки списков и «Скрыть»: такт после полуночи
+    if send is None:
+        from awgbot.runtime.scheduler.listsnap import add_listsnap_nightly
+        add_listsnap_nightly(scheduler, services, bot)      # снимки списков и «Скрыть»: такт после полуночи
     from awgbot.runtime.scheduler.prevdata import add_prev_sweep
-    add_prev_sweep(scheduler, bot)                          # снимок данных прежней версии: уборка по сроку раз в сутки
+    if send is None:
+        add_prev_sweep(scheduler, bot)                      # снимок данных прежней версии: уборка по сроку раз в сутки
+    else:
+        add_prev_sweep(scheduler, None, send=send)
     from awgbot.runtime.scheduler.actpurge import add_actions_purge
     add_actions_purge(scheduler, services)                  # журнал и исходы действий сокета агента: уборка раз в сутки
     return scheduler

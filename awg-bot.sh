@@ -1300,16 +1300,28 @@ cmd_reconfigure() {
             return
         fi
         # Перенастройка стоящего агента: токен бота и ADMIN_ID уже в env (их
-        # довёз канал после кода); нового агента без команды не поставить
+        # довёз канал после кода). Без токена — шлюз без бота: подключён он, если в
+        # базе агента есть администратор (его назвало сопряжение); токен и
+        # администратора тогда не спрашиваем — токен ведёт только сервер AWG.
+        # Нового агента без команды не поставить
+        local nobot=0 joined=1
+        # окружения Python нет — агент здесь не работал: как прежде, нужна команда
+        if [[ -z "$(env_get BOT_TOKEN)" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
+            joined=0; bot_tool tools.gwjoined || joined=$?
+        fi
         if [[ -z "$(env_get BOT_TOKEN)" ]]; then
-            die "нет команды подключения. Выпусти её в боте сервера AWG
-  («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни здесь — одной строкой"
+            case "$joined" in
+                0) nobot=1 ;;
+                1) die "нет команды подключения. Выпусти её в боте сервера AWG
+  («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни здесь — одной строкой" ;;
+                *) die "не узнать, подключён ли шлюз: база агента не прочиталась — повтори через минуту" ;;
+            esac
         fi
         build_venv
         mkdir -p "$DATA_DIR"; chmod 700 "$DATA_DIR"
         seed_conf
         configure_gateway
-        setup_secrets
+        [[ "$nobot" -eq 1 ]] || setup_secrets
         validate_config
         install_unit
         # Включение — ОТДЕЛЬНО от запуска. Слитое `enable --now || restart`
@@ -1321,7 +1333,11 @@ cmd_reconfigure() {
         systemctl is-active --quiet "$SERVICE" && ok "$SERVICE (агент шлюза) запущен." \
             || warn "$SERVICE не активен — journalctl -u $SERVICE -e -o short-iso"
         cleanup_delivery "$cleanup_inst" "$cleanup_tgz"
-        ok "Готово: бот шлюза напишет сам."
+        if [[ "$nobot" -eq 1 ]]; then
+            ok "Готово: шлюз без бота перенастроен — вопросы шлюза: sudo awg-bot ask"
+        else
+            ok "Готово: бот шлюза напишет сам."
+        fi
         return
     fi
 
