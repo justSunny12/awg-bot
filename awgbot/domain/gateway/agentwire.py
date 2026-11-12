@@ -4,6 +4,8 @@
 `GatewayServices.agent`, один раз на экземпляр. Часы — те же, что у прежнего слоя:
 помощник времени берётся при каждом обращении, подмена `timeutil.now` действует и
 на модули агента. Порты модулей шлюза над прежними методами — по мере переноса.
+Отправка серверу сразу после ответа с терминала шлюза — клиентом канала процесса
+(`runtime/gwrelay`).
 """
 from __future__ import annotations
 
@@ -19,7 +21,8 @@ def build(services) -> GwAgent:
                   add_period=lambda at, kind, extra: timeutil.add_period(at, kind, extra_seconds=extra))
     from awgbot.domain.gateway import (agentmods, agentports_host, agentports_lan, agentports_mon,
                                        agentports_own, agentports_svc)
+    from awgbot.runtime import gwrelay
     return GwAgent(services.db._kernel, clock=clock, actor=actor, **agentmods.ports(services),
                    host=agentports_host.ports(services), mon=agentports_mon.ports(services),
                    lan=agentports_lan.ports(services), own=agentports_own.ports(services),
-                   svc=agentports_svc.ports(services))
+                   svc=agentports_svc.ports(services), relay=gwrelay.Relay(services))

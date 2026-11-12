@@ -5,7 +5,9 @@
 администраторе и почте, приглашение сменить ключи линка), копия настроек на
 сервере (`keep`), хост (`host`), монитор (`mon`). Ответ идёт тем же путём, что
 ответ из чата бота шлюза: то же применение, ответ серверу на документ — в ту же
-очередь `cfg_ack` (уходит первым словом сессии). Ответ называет отпечаток
+очередь `cfg_ack`. Отправку сразу (`relay`) ведёт процесс шлюза, где живёт
+клиент канала: сессия открыта — ответ уходит сейчас, как из чата; нет —
+остаётся в очереди и уходит первым словом новой сессии. Ответ называет отпечаток
 серверного значения, которое человек видел: вопроса уже нет или сервер с тех
 пор прислал другое — `stale`, ничего не тронуто.
 
@@ -15,7 +17,7 @@
 """
 from __future__ import annotations
 
-from typing import Final, cast, get_args
+from typing import Final, Protocol, cast, get_args
 
 from awgbot.agent.gw._kit import Rec
 from awgbot.agent.gw.cfg.ops import Cfg
@@ -26,20 +28,40 @@ from awgbot.agent.gw.mon.ops import Mon
 from awgbot.agent.kernel.clock import Clock
 from awgbot.proto.types import Moment
 
-__all__ = ["Gw"]
+__all__ = ["Gw", "Relay"]
 
 _KEEP: Final = ("keep", "keep_dev", "keep_same")
 _SECTIONS: Final[tuple[str, ...]] = get_args(Section)
 _MAIL: Final[tuple[str, ...]] = get_args(MailPart)
 
 
+class Relay(Protocol):
+    """Отправка серверу сразу после ответа или восстановления — то же, что делает
+    экран бота шлюза после своего ответа. Зовётся из потока исполнителя, не ждёт
+    отправки и не бросает: сессии нет — уйдёт с новой, как и без этого порта."""
+
+    def cfg_ack(self) -> None:
+        """В очереди `cfg_ack` новый ответ на документ."""
+
+    def link_ack(self, reply: Rec) -> None:
+        """Ответ на приглашение сменить ключи линка (тело `link_ack`)."""
+
+    def keep_push(self) -> None:
+        """Ответ на копию настроек принят — свой блок серверу."""
+
+    def repaired(self) -> None:
+        """Обвязка переставлена — снимок серверу сейчас, а не тактом."""
+
+
 class Gw:
-    def __init__(self, *, clock: Clock, cfg: Cfg, keep: Keep | None, host: Host, mon: Mon) -> None:
+    def __init__(self, *, clock: Clock, cfg: Cfg, keep: Keep | None, host: Host, mon: Mon,
+                 relay: Relay | None = None) -> None:
         self.clock: Final = clock
         self._cfg: Final = cfg
         self._keep: Final = keep
         self._host: Final = host
         self._mon: Final = mon
+        self._relay: Final = relay
 
     # ── договор ─────────────────────────────────────────────────────────────
     def questions(self) -> list[Question]:
@@ -58,6 +80,8 @@ class Gw:
             # согласие на ключи — состояние перехода; серверу оно уходит ответом на
             # его приглашение (сервер повторяет его тем же номером в новой сессии)
             reply = self._cfg.rekey.answer(accept)
+            if reply and self._relay is not None:
+                self._relay.link_ack(reply)
             return Answer(state="ok" if reply else "stale", section=section, accepted=accept)
         if section in _KEEP:
             return self._keep_answer(section, accept)
@@ -71,12 +95,17 @@ class Gw:
         ack = self._cfg.answer_ack(got)
         if ack:
             self._cfg.ack_pending_put(ack)
+            if self._relay is not None:
+                self._relay.cfg_ack()
         if got.get("failed"):
             return Answer(state="failed", section=section, accepted=accept, why=str(got["failed"])[:500])
         return Answer(state="ok", section=section, accepted=accept)
 
     def repair(self) -> Repaired:
-        return self._host.repair()
+        done = self._host.repair()
+        if self._relay is not None:
+            self._relay.repaired()                       # как после «🚑 Восстановить»: и при неудаче
+        return done
 
     def health(self) -> Health:
         return self._mon.health()
@@ -120,6 +149,8 @@ class Gw:
             return Answer(state="stale", section=section, accepted=accept)
         if got.get("error"):
             return Answer(state="failed", section=section, accepted=accept, why=str(got["error"])[:500])
+        if self._relay is not None:
+            self._relay.keep_push()
         return Answer(state="ok", section=section, accepted=accept)
 
     def _moment(self, raw: object) -> Moment | None:

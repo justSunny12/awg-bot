@@ -1,7 +1,7 @@
 """serve.py — сокет агента: договоры модулей для команд терминала.
 
-Команда терминала (`awg-bot call`, `admin`, `apikey`) не
-открывает базу сама: второй писатель при живой службе обошёл бы её замки и
+Команда терминала (`awg-bot call`, `admin`, `apikey`, на шлюзе `ask` и
+`repair`) не открывает базу сама: второй писатель при живой службе обошёл бы её замки и
 кэши. Она зовёт операцию модуля по локальному сокету, и исполняет её тот же
 процесс, что и вызовы прежнего слоя, — теми же объектами модулей.
 
@@ -18,6 +18,12 @@
 читающей транзакцией.
 
 Гостевой экземпляр сокета не поднимает: его терминала нет.
+
+На шлюзе сокет тот же и с теми же правилами — путь, класс, актор, журнал,
+повтор под ключом. Модули на нём — идентичность, права и договор шлюза
+(вопросы канала конфигурации, ответ на них, восстановление обвязки,
+здоровье); какие модули и действия открыты, решает сборка: агент сервера или
+агент шлюза.
 """
 from __future__ import annotations
 
@@ -31,6 +37,8 @@ from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall import api as firewall_api
+from awgbot.agent.gw import api as gw_api
+from awgbot.agent.gwserver import GwAgent
 from awgbot.agent.health import api as health_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.actlog import ActionLog
@@ -67,12 +75,27 @@ SOCK_MODE: Final = 0o600
 # слой (уведомления, пересборка таблицы, записи соседних модулей), оно пропустило бы. Поэтому
 # действие попадает сюда, когда его тело полно само; остальные с провода закрыты.
 ACTS: Final = frozenset({"identity.admin_code", "identity.apikey_issue", "identity.apikey_revoke"})
+# На шлюзе к ним — ответ на вопрос канала и восстановление обвязки: тела полны сами, ответ серверу
+# уходит из модуля тем же путём, что ответ из чата бота шлюза
+GW_ACTS: Final = ACTS | frozenset({"gw.answer", "gw.repair"})
 NOBODY: Final[frozenset[str]] = frozenset()
 
 
-def modules(agent: Agent) -> list[tuple[str, type, object]]:
+def acts(agent: Agent | GwAgent) -> frozenset[str]:
+    """Действия, открытые терминалу в этой сборке."""
+    return GW_ACTS if isinstance(agent, GwAgent) else ACTS
+
+
+def modules(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
     """(имя модуля, договор, исполнитель) собранных модулей — в порядке договоров.
     Модуль, которого в этой сборке нет (гостевой экземпляр, порт не назван), пропущен."""
+    if isinstance(agent, GwAgent):
+        own: tuple[tuple[str, type, object | None], ...] = (
+            ("identity", identity_api.Api, agent.identity),
+            ("access", access_api.Api, agent.access),
+            ("gw", gw_api.Api, agent.gw),
+        )
+        return [(name, api, impl) for name, api, impl in own if impl is not None]
     table: tuple[tuple[str, type, object | None], ...] = (
         ("identity", identity_api.Api, agent.identity),
         ("access", access_api.Api, agent.access),
@@ -92,7 +115,7 @@ def modules(agent: Agent) -> list[tuple[str, type, object]]:
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 
 
-def dispatcher(agent: Agent, *, greeter: Greeter | None = None) -> Dispatcher:
+def dispatcher(agent: Agent | GwAgent, *, greeter: Greeter | None = None) -> Dispatcher:
     """Исполнитель договоров модулей `agent` с хуками ядра. `greeter` — привет
     сокета (не назван — собирается здесь; отпечаток поставки снимается при сборке)."""
     kernel = agent.kernel
@@ -103,9 +126,10 @@ def dispatcher(agent: Agent, *, greeter: Greeter | None = None) -> Dispatcher:
                      idem=DbIdem(kernel),
                      on_act=ActionLog(kernel, target_of=agent.access.target_of).on_act,
                      read_scope=kernel.snapshot)
+    open_acts = acts(agent)
     for name, api, impl in modules(agent):
         closed = {f"{name}.{op}": NOBODY for op, fn in ops_of(api, name).items()
-                  if kind_of(fn) == "act" and f"{name}.{op}" not in ACTS}
+                  if kind_of(fn) == "act" and f"{name}.{op}" not in open_acts}
         out.add(name, api, impl, clients=closed)
     return out
 
@@ -143,7 +167,7 @@ def folder(path: str) -> None:
         os.chmod(here, DIR_MODE)
 
 
-def listener(agent: Agent, path: str = SOCK) -> UnixServer:
+def listener(agent: Agent | GwAgent, path: str = SOCK) -> UnixServer:
     """Слушатель сокета агента (не запущен): `await listener.start()`."""
     folder(path)
     return UnixServer(path, dispatcher(agent), part=PART, classify=classify, shares=SHARES, mode=SOCK_MODE)

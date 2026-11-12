@@ -1,9 +1,11 @@
 """
 tools/call.py — `awg-bot call <модуль.операция> [ключ=значение …] [--json]`:
-операция агента от имени терминала сервера (`cli:root`). Открыты все
+операция агента от имени терминала сервера или шлюза (`cli:root`). Открыты все
 чтения (права — политика агента) и из действий только код администратора,
-выпуск и отзыв ключа API; остальные действия с терминала закрыты — отказ
-«такой операции у агента нет или терминалу она закрыта».
+выпуск и отзыв ключа API, на шлюзе ещё ответ на вопрос канала и восстановление
+обвязки (`gw.answer`, `gw.repair`; здоровье шлюза — `gw.health`); остальные
+действия с терминала закрыты — отказ «такой операции у агента нет или
+терминалу она закрыта».
 
 Аргументы — `ключ=значение`; значение читается как JSON (`profile=12`,
 `routing=true`, `names='["a","b"]'`), а не прочитанное — строкой
@@ -78,7 +80,7 @@ def main(argv: list[str] | None = None, *, caller: agentcli.Keyed | None = None)
         if machine:
             print(json.dumps({"error": {"name": e.name, "data": e.data}}, ensure_ascii=False))
         else:
-            agentcli.say(agentcli.refusal(op, e))
+            agentcli.say(agentcli.refusal(op, e, host=agentcli.where()))
         return agentcli.RC_REFUSED
     if machine:
         print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))

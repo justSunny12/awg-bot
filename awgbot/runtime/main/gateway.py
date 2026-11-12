@@ -198,6 +198,12 @@ async def run_gateway() -> None:
         linkclient.ensure(services)
     except Exception as e:                               # noqa: BLE001
         log.warning("канал линка: клиент не поднят: %s", e)
+    # сокет агента — командам терминала шлюза (вопросы канала, восстановление, здоровье): те же
+    # модули, что у бота шлюза; ответ с терминала уходит серверу через клиента канала этого цикла.
+    # Не поднялся — строка в журнале, шлюз работает
+    from awgbot.runtime import agentsock, gwrelay
+    gwrelay.bind(asyncio.get_running_loop())
+    await agentsock.ensure(services)
 
     log.info("Агент шлюза запущен (роль gateway)")
     try:
@@ -210,14 +216,16 @@ async def run_gateway() -> None:
         log.info("Останавливаюсь…")
         scheduler.shutdown(wait=False)
         conf_watcher.stop()
-        from awgbot.runtime import guestlink, linkclient, quorum
-        # в порядке, обратном подъёму: зонды кворума и гостевой канал к резерву поднимает
-        # такт, канал конфигурации — старт; каждый шаг с пределом
+        from awgbot.runtime import agentsock, guestlink, gwrelay, linkclient, quorum
+        # в порядке, обратном подъёму: сокет агента — последним на старте, зонды кворума и
+        # гостевой канал к резерву поднимает такт, канал конфигурации — старт; каждый шаг с пределом
         await shutdown_steps([
+            ("сокет агента", agentsock.shutdown),
             ("зонды кворума", quorum.shutdown),
             ("гостевой канал", guestlink.shutdown),
             ("канал конфигурации", linkclient.shutdown),
         ])
+        gwrelay.unbind()
         with contextlib.suppress(Exception):
             await bot.session.close()
         adminid.stop()                          # номер администратора — снова из окружения

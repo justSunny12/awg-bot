@@ -51,7 +51,7 @@ class GwAgent:
                  report: report_ops.Ports | None = None,
                  host: host_ops.Ports | None = None, mon: mon_ops.Ports | None = None,
                  lan: lan_ops.Ports | None = None, own: own_ops.Ports | None = None,
-                 svc: svc_ops.Ports | None = None) -> None:
+                 svc: svc_ops.Ports | None = None, relay: gw_ops.Relay | None = None) -> None:
         """`actor` — актор текущего вызова у всех модулей. `cfg` — документа
         конфигурации с сервера (аплинк и смена ключей линка — его части), `join` —
         сопряжения, `keep` — копии настроек на сервере, `upd` — команды
@@ -59,7 +59,9 @@ class GwAgent:
         хост, база прежнего слоя). `host`, `mon`, `lan`, `own`, `svc` — порты
         модулей хоста шлюза (линк и обвязка, монитор, VPN-транзит, свои списки,
         сервисы соседних сетей): фасады хоста, база и шаги прежнего слоя. Порт не
-        назван — модуля в сборке нет."""
+        назван — модуля в сборке нет. `relay` — отправка серверу сразу после
+        ответа на вопрос и восстановления (клиент канала процесса); не назван —
+        ответ ждёт новой сессии в очереди."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
@@ -78,4 +80,5 @@ class GwAgent:
         # договор шлюза (вопросы, ответы, восстановление, здоровье) — над документом, копией
         # настроек, хостом и монитором; без любого из них договора в сборке нет
         self.gw: Final = (None if self.cfg is None or self.host is None or self.mon is None else
-                          gw_ops.Gw(clock=clock, cfg=self.cfg, keep=self.keep, host=self.host, mon=self.mon))
+                          gw_ops.Gw(clock=clock, cfg=self.cfg, keep=self.keep, host=self.host, mon=self.mon,
+                                    relay=relay))

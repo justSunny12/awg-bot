@@ -1,6 +1,6 @@
 """
 tools/agentcli.py — общее у команд терминала, которые зовут агента по его сокету
-(`awg-bot call`, `admin`, `apikey`).
+(`awg-bot call`, `admin`, `apikey`, на шлюзе `ask` и `repair`).
 
 Команда не открывает базу сама: операцию исполняет процесс службы теми же
 объектами модулей, что и вызовы бота. Сокет пускает только root, актор у
@@ -23,6 +23,7 @@ import sys
 import time
 from typing import Any, Callable, Final, Mapping, Sequence, TextIO, cast
 
+from awgbot.agent.gw import api as gw_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.serve import SOCK
 from awgbot.agent.users import api as users_api
@@ -134,13 +135,19 @@ def users(caller: Caller) -> users_api.Api:
     return cast(users_api.Api, _remote(users_api.Api, "users", caller))
 
 
+def gw(caller: Caller) -> gw_api.Api:
+    """Договор шлюза у агента шлюза — от имени терминала."""
+    return cast(gw_api.Api, _remote(gw_api.Api, "gw", caller))
+
+
 # ── отказы словами ───────────────────────────────────────────────────────────
 
-def refusal(op: str, e: RemoteError) -> str:
-    """Отказ агента одной строкой: код и причина — как пришли (их и ищут в журнале)."""
+def refusal(op: str, e: RemoteError, *, host: str = "сервера") -> str:
+    """Отказ агента одной строкой: код и причина — как пришли (их и ищут в журнале).
+    `host` — чей терминал: «сервера» или «шлюза»."""
     why = e.data.get("why")
     if e.name == "denied":
-        return f"{op}: терминалу сервера нельзя ({why or 'denied'})"
+        return f"{op}: терминалу {host} нельзя ({why or 'denied'})"
     if e.name == "unknown_op":
         return f"{op}: такой операции у агента нет или терминалу она закрыта"
     if e.name == "failed" and why == "shown_once":
@@ -160,6 +167,16 @@ def refusal(op: str, e: RemoteError) -> str:
         return f"{op}: служба хоста не ответила ({e.data.get('code') or 'unavailable'})"
     tail = f" ({why})" if why else ""
     return f"{op}: отказ {e.name}{tail}"
+
+
+def where() -> str:
+    """Чей терминал — для слов отказа: «шлюза» на установке роли шлюза, иначе «сервера».
+    Настройки не прочитались — «сервера», как было до шлюза."""
+    try:
+        from awgbot.common import config
+        return "шлюза" if config.ROLE == "gateway" else "сервера"
+    except Exception:                                    # noqa: BLE001 — слово отказа не роняет команду
+        return "сервера"
 
 
 def say(text: str, out: TextIO | None = None) -> None:

@@ -1861,6 +1861,15 @@ cmd_call()    { agent_tool call "$@"; }
 cmd_admin()   { agent_tool admin "$@"; }
 cmd_apikey()  { agent_tool apikey "$@"; }
 cmd_actions() { agent_tool actions "$@"; }
+# ask | repair — команды шлюза поверх его агента: вопросы канала конфигурации и «🚑 Восстановить»;
+# у сервера AWG их нет — его вопросы задаются шлюзу, а не ему
+gateway_tool() {
+    require_root
+    is_gateway_role || die "awg-bot $1 — команда шлюза, а здесь сервер AWG"
+    agent_tool "$@"
+}
+cmd_ask()     { gateway_tool ask "$@"; }
+cmd_repair()  { gateway_tool repair "$@"; }
 
 cmd_first_device() {  # показать конфигурацию первого устройства админа в терминале
     require_installed
@@ -2184,15 +2193,22 @@ awg-bot — управление установленным ботом.
                              rollback откатывает сейчас, по сроку — откат сам;
                              то же — кнопками под сообщением в чате бота)
   awg-bot call <модуль.операция> [ключ=значение …] [--json]
-                             вызвать операцию агента от root на сервере; ответ — JSON (значение
+                             вызвать операцию агента от root на сервере или шлюзе; ответ — JSON (значение
                              аргумента — JSON, иначе строка); повтор после обрыва второй раз не исполняется;
-                             чтения — все, действия — только код администратора и ключи API
+                             чтения — все, действия — только код администратора и ключи API, на шлюзе ещё
+                             ответ на вопрос и восстановление; здоровье шлюза — call gw.health
   awg-bot admin code [--add | --replace]
                              код администратора на 10 минут — прислать боту в Telegram; --add — ещё один
                              аккаунт, --replace — вместо всех прежних (оба — набрав имя сервера в терминале)
   awg-bot apikey <cmd>       ключи API: issue <профиль> (ключ показан один раз) | revoke <id> | list
   awg-bot actions [--actor …] [--op …] [--since ДД.ММ.ГГГГ[ ЧЧ:ММ]] [--limit N]
                              журнал действий: кто, что и когда менял через агента (только чтение)
+  awg-bot ask [accept|keep <раздел>]
+                             шлюз: вопросы канала конфигурации — что сервер AWG прислал другим, чем
+                             стоит на шлюзе; accept — принять (набрав имя шлюза в терминале), keep —
+                             оставить своё
+  awg-bot repair             шлюз: восстановить обвязку — правила шлюза заново, линк переподнимается
+                             (то же, что «🚑 Восстановить» в чате бота шлюза)
   awg-bot ssh <cmd>          шлюз: SSH-доступ (порт — факт от sshd, фильтр снаружи):
                              status | port <N> | allow <ip|cidr|имя…> | deny … | on | off
   awg-bot routing-doctor     где рвётся РФ-доступ (только чтение)
@@ -2254,6 +2270,8 @@ case "$VERB" in
     admin)       cmd_admin "$@" ;;
     apikey)      cmd_apikey "$@" ;;
     actions)     cmd_actions "$@" ;;
+    ask)         cmd_ask "$@" ;;
+    repair)      cmd_repair "$@" ;;
     ssh)         cmd_ssh "$@" ;;
     routing-doctor) cmd_routing_doctor ;;
     gw-kit)      cmd_gw_kit "$@" ;;
