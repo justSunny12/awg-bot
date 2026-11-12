@@ -14,6 +14,8 @@ import pytest
 
 from awgbot.common import config
 from awgbot.core.fw.model import HostNote, HostPut, HostState, Quarantine, Relay, SetLive
+from awgbot.domain import fwtrial
+from awgbot.domain.services import agentports_firewall
 from awgbot.infra import coreclient, nftguard
 from awgbot.proto.errors import RemoteError
 
@@ -105,8 +107,6 @@ def test_a_value_out_of_shape_is_a_guard_error_before_core(core_inproc):
         nftguard.render(_spec(tunnel_ifs=['awg"0']))
     with pytest.raises(nftguard.GuardError):
         nftguard.to_host(_spec(udp_ports=["порт"]))
-    with pytest.raises(nftguard.GuardError):
-        nftguard.apply(_spec(tunnel_ifs=['awg"0']))
     assert core_inproc.guard.text is None and core_inproc.guard.checks == [], "до ядра не дошло"
 
 
@@ -163,104 +163,103 @@ def fw(monkeypatch):
     return f
 
 
-def test_apply_says_whether_the_table_changed(fw, caplog):
-    assert nftguard.apply(_spec()) is True
+def _facts(monkeypatch, enabled=lambda: True):
+    """Факты сборки таблицы модулем — постоянные; фильтр — по `enabled`."""
+    from awgbot.agent.firewall.spec.sources import Facts
+    from awgbot.infra.nftguard.sources import Sources
+    monkeypatch.setattr(nftguard, "enabled", lambda: bool(enabled()))
+    monkeypatch.setattr(Sources, "facts", lambda self: Facts(
+        ssh_port=2222, allow=(), enabled=bool(enabled()), open_tcp=(), open_udp=(), tunnel_nets4=("10.8.1.0/24",),
+        tunnel_ifs=("awg0",), awg_ports=(51820,), zone_link_ports=(), link_ifs=(), link_peers4=(), channel_port=0,
+        wan_ifs=("eth0",)))
+
+
+def test_the_port_says_whether_the_table_changed(fw, caplog):
+    port, host = agentports_firewall.core(), nftguard.to_host(_spec())
+    assert port.host_put(host).changed is True
     fw.put = HostPut(False, False)
-    assert nftguard.apply(_spec()) is False
+    assert port.host_put(host).changed is False
     fw.put = HostPut(True, True)
     with caplog.at_level(logging.WARNING):
-        assert nftguard.apply(_spec()) is True
+        assert port.host_put(host).changed is True
     assert "проверка входа прервана" in caplog.text, "снятая постановкой проба — без следа в журнале"
 
 
-def test_accepting_a_trial_ends_it_without_the_interrupted_warning(fw, caplog):
+def test_accepting_a_trial_ends_it_without_the_interrupted_warning(fw, db, caplog):
     """Подтверждение пробы ставит принятой ту же таблицу: проба кончается итогом,
     а не обрывом, — «прервана» в журнал (и в терминал `firewall confirm`) не идёт.
     Вне подтверждения та же постановка по-прежнему предупреждает."""
+    from awgbot.agent.firewall.store import Store
+    store = Store(db._kernel)
+    with store.tx(immediate=True):
+        store.trial_put({"id": 1, "until": 0, "allow": [], "phase": "confirming"})
+    port, host = agentports_firewall.core(store), nftguard.to_host(_spec())
     fw.put = HostPut(True, True)
     with caplog.at_level(logging.WARNING):
-        with nftguard.accepting_trial():
-            assert nftguard.apply(_spec()) is True
+        assert port.host_put(host).changed is True
     assert "проверка входа прервана" not in caplog.text, caplog.text
+    with store.tx(immediate=True):
+        store.trial_put({"id": 1, "until": 0, "allow": []})
     with caplog.at_level(logging.WARNING):
-        nftguard.apply(_spec())
-    assert "проверка входа прервана" in caplog.text, "флаг подтверждения пережил свой блок"
-
-
-class _StateDb:
-    """Состояние базы для записи пробы: ключ → строка."""
-
-    def __init__(self):
-        self.state: dict = {}
-
-    def get_state(self, key):
-        return self.state.get(key)
-
-    def set_state(self, key, value):
-        self.state[key] = value
+        port.host_put(host)
+    assert "проверка входа прервана" in caplog.text, "отметка подтверждения пережила своё подтверждение"
 
 
 def _trial_world(monkeypatch, fw):
-    """Идущая проба поверх настоящего `nftguard.apply`: настройки — в памяти."""
+    """Идущая проба над модулем файервола: настройки — в памяти, факты — постоянные."""
     from awgbot.common import settings
     store = {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}
     monkeypatch.setattr(settings, "get", lambda k, d=None: store.get(k, d))
     monkeypatch.setattr(settings, "set_value", lambda k, v: store.__setitem__(k, v) or [k])
-    monkeypatch.setattr(nftguard, "enabled", lambda: bool(store["app.firewall.enabled"]))
-    monkeypatch.setattr(nftguard, "build_spec", lambda *a, **kw: _spec())
-    monkeypatch.setattr(nftguard, "try_left", lambda: 120)
-    monkeypatch.setattr(nftguard, "try_end", lambda: False)
+    _facts(monkeypatch, lambda: store["app.firewall.enabled"])
     fw.put = HostPut(True, True)                           # принятая сменилась — проба снята этой постановкой
     return store
 
 
-def test_confirm_of_a_running_trial_is_quiet_about_the_trial_end(fw, monkeypatch, caplog):
-    from awgbot.domain import fwtrial
-    db = _StateDb()
+def test_confirm_of_a_running_trial_is_quiet_about_the_trial_end(fw, db, monkeypatch, caplog):
     _trial_world(monkeypatch, fw)
-    monkeypatch.setattr(nftguard, "try_apply", lambda spec, seconds: None)
     fwtrial.start(db, ["203.0.113.7/32"], 180, ["10.8.1.2"])
+    fw.state = HostState(table=True, accepted=True, in_file=True, nat=True, try_left=120)
     with caplog.at_level(logging.WARNING):
         outcome, _rec = fwtrial.confirm(db, ["10.8.1.2"])
     assert outcome == fwtrial.CONFIRMED
     assert "проверка входа прервана" not in caplog.text, caplog.text
 
 
-def test_a_table_change_by_someone_else_during_a_trial_still_warns(fw, monkeypatch, caplog):
+def test_a_table_change_by_someone_else_during_a_trial_still_warns(fw, db, monkeypatch, caplog):
     """Принятую таблицу сменило другое действие (сверка, порт линка слота) — это обрыв пробы."""
-    _trial_world(monkeypatch, fw)
-    monkeypatch.setattr(nftguard, "enabled", lambda: True)
+    _trial_world(monkeypatch, fw)["app.firewall.enabled"] = True
     with caplog.at_level(logging.WARNING):
-        assert nftguard.reconcile(["10.8.1.2"]) == "applied"
+        assert fwtrial.module(db, ["10.8.1.2"]).sync() == "applied"
     assert "проверка входа прервана" in caplog.text
 
 
 def test_reconcile_names_the_outcome(fw, monkeypatch):
-    monkeypatch.setattr(nftguard, "build_spec", lambda admin, extra=(), links=(), **kw: _spec(
-        filter=nftguard.enabled() if kw.get("filter") is None else kw["filter"]))
-    monkeypatch.setattr(nftguard, "enabled", lambda: True)
-    assert nftguard.reconcile(["10.8.1.2"]) == "applied"
+    on = {"v": True}
+    _facts(monkeypatch, lambda: on["v"])
+    assert fwtrial.module(None, ["10.8.1.2"]).sync() == "applied"
     fw.put = HostPut(False, False)
-    assert nftguard.reconcile(["10.8.1.2"]) == "ok"
+    assert fwtrial.module(None, ["10.8.1.2"]).sync() == "ok"
     fw.put = HostPut(True, False)
-    monkeypatch.setattr(nftguard, "enabled", lambda: False)
-    assert nftguard.reconcile(["10.8.1.2"]) == "nat"
+    on["v"] = False
+    assert fwtrial.module(None, ["10.8.1.2"]).sync() == "nat"
 
 
 def test_remove_says_what_went_wrong_instead_of_failing(fw, monkeypatch):
-    monkeypatch.setattr(nftguard, "build_spec", lambda admin, extra=(), links=(), **kw: _spec(filter=False))
-    assert nftguard.remove() == ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]
+    _facts(monkeypatch)
+    assert fwtrial.remove(None) == ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]
     fw.refuse = RemoteError("unavailable", {}, via="core")
-    (line,) = nftguard.remove()
+    (line,) = fwtrial.remove(None)
     assert line.startswith("NAT-only форма не применена") and "служба хоста не отвечает" in line
 
 
 def test_trial_operations_reach_core(fw):
-    nftguard.try_apply(_spec(), 180)
+    port = agentports_firewall.core()
+    port.host_try(nftguard.to_host(_spec()), 180)
     assert fw.calls[-1][0] == "host_try" and fw.calls[-1][1][1] == 180
-    assert nftguard.try_end() is True
+    assert port.host_try_end() is True
     fw.state = HostState(table=True, accepted=False, in_file=False, nat=False, try_left=42)
-    assert nftguard.try_left() == 42 and nftguard.accepted() is False and nftguard.table_present() is True
+    assert port.host_state().try_left == 42 and fwtrial.accepted() is False and nftguard.table_present() is True
 
 
 def test_reads_are_translated(fw):
@@ -283,10 +282,10 @@ def test_reads_are_translated(fw):
     ("failed", {"cmd": "nft", "code": 1, "tail": "Error: syntax error"},
      "служба хоста отказала (failed) — nft: Error: syntax error"),
 ])
-def test_core_refusals_are_told_in_words(fw, name, data, words):
+def test_core_refusals_are_told_in_words(fw, monkeypatch, name, data, words):
+    _facts(monkeypatch)
     fw.refuse = RemoteError(name, data, via="core")
-    for call in (lambda: nftguard.apply(_spec()), lambda: nftguard.try_apply(_spec(), 60), nftguard.try_end,
-                 nftguard.try_left, nftguard.table_present, nftguard.accepted, lambda: nftguard.live_set("admin4"),
+    for call in (lambda: fwtrial.place(None), nftguard.table_present, fwtrial.accepted, lambda: nftguard.live_set("admin4"),
                  lambda: nftguard.live_set_counters("tg_seen4"), nftguard.relay_packets,
                  lambda: nftguard.nat_covers("10.8.1.0/24")):
         # и проверка маскарада: «не узнать» — отказ словами, а не «NAT нет» (самопроверка
@@ -303,25 +302,19 @@ def test_the_guest_instance_does_not_go_to_the_host_core(monkeypatch):
     ожидание сокета, которого в зоне нет; чтение отвечает «ничего нет»."""
     monkeypatch.setattr(config, "GUEST", True)
     monkeypatch.setattr(coreclient, "fw", lambda: pytest.fail("гость взял клиента core"))
+    _facts(monkeypatch)
     with pytest.raises(nftguard.GuardError, match="гостевой экземпляр файерволом хоста не управляет"):
-        nftguard.apply(_spec())
-    assert nftguard.try_left() == 0, "у гостя пробы хоста нет"
+        fwtrial.place(None)
+    assert fwtrial.accepted() is False, "у гостя пробы хоста нет"
 
 
 # Что отвечает гостю каждая функция apply.py, доходящая до core: команды —
 # отказ словами, чтения — «ничего нет». Новая функция без строки здесь — красный
 # тест ниже: её поведение у гостя никто не закрепил.
 _GUEST_ANSWERS = {
-    "apply": (lambda: nftguard.apply(_spec()), nftguard.GuardError),
-    "try_apply": (lambda: nftguard.try_apply(_spec(), 60), nftguard.GuardError),
-    "try_end": (lambda: nftguard.try_end(), nftguard.GuardError),
     "status": (lambda: nftguard.status(["10.8.1.2"]), nftguard.GuardError),
-    "reconcile": (lambda: nftguard.reconcile(["10.8.1.2"]), nftguard.GuardError),
-    "remove": (lambda: nftguard.remove(), ["NAT-only форма не применена: гостевой экземпляр файерволом хоста не управляет"]),
-    "accepted": (lambda: nftguard.accepted(), False),
     "table_present": (lambda: nftguard.table_present(), False),
     "nat_covers": (lambda: nftguard.nat_covers("10.8.1.0/24"), False),
-    "try_left": (lambda: nftguard.try_left(), 0),
     "live_set": (lambda: nftguard.live_set("admin4"), None),
     "relay_packets": (lambda: nftguard.relay_packets(), None),
     "live_set_counters": (lambda: nftguard.live_set_counters("tg_seen4"), {}),

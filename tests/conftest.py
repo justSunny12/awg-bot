@@ -299,8 +299,8 @@ def fake_awg(monkeypatch):
         blocked=set(), peers={}, occupied=set(),
         started_at="2026-01-01T00:00:00+03:00",
         _n=0, privpub={},
-        fw_admin_ips=None,          # чем бот кормил nftguard.reconcile (None — не звал)
-        fw_applied=0,               # сколько раз ставили принятую таблицу (nftguard.apply)
+        fw_admin_ips=None,          # с какими адресами админа модуль файервола сверял таблицу (None — не звал)
+        fw_applied=0,               # сколько раз ставили принятую таблицу (agent/firewall/_put.put)
         fw_calls=0,
         fw_transit=None,            # линки транзита, с которыми звали сверку таблицы
     )
@@ -334,30 +334,29 @@ def fake_awg(monkeypatch):
     # здесь не нужен
     _set("awg_responding", lambda: True)
     _set("remove_legacy_ssh_gate", lambda: False)
-    # файервол: единственная точка — nftguard; в тестах «включён» и записывает,
-    # с какими адресами админа его сверяли
+    # файервол: таблицу ведёт модуль агента; в тестах фильтр «включён», а сверка
+    # записывает, с какими адресами админа её звали
+    from awgbot.agent.firewall import _put
+    from awgbot.agent.firewall.ops import Firewall
     from awgbot.infra import nftguard
 
-    def _fw_reconcile(admin_ips, **kw):
-        state.fw_admin_ips = sorted(admin_ips)
-        state.fw_transit = list(kw.get("transit_links") or [])   # линки слотов с VPN-транзитом
+    def _fw_sync(self):
+        state.fw_admin_ips = sorted(self.p.sources.admin_addrs())
+        state.fw_transit = list(self.p.sources.transit_links())    # линки слотов с VPN-транзитом
         state.fw_calls += 1
         return "ok"
     monkeypatch.setattr(nftguard, "enabled", lambda: True)
-    monkeypatch.setattr(nftguard, "reconcile", _fw_reconcile)
+    monkeypatch.setattr(Firewall, "sync", _fw_sync)
     monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])          # маршруты хоста тесту не нужны
-    # постановка принятой таблицы целиком (включение фильтра, порт линка слота):
-    # спецификация и текст последней — в состоянии, сама таблица уходит в core
-    # (в тестах — `LocalCore` над подставным хостом, ядро — `core_inproc.guard`)
-    real_apply = nftguard.apply
+    # постановка принятой таблицы целиком (включение фильтра, порт линка слота): сама
+    # таблица уходит в core (в тестах — `LocalCore` над подставным хостом, ядро —
+    # `core_inproc.guard`)
+    real_put = _put.put
 
-    def _fw_apply(spec):
+    def _fw_put(fw, spec):
         state.fw_applied += 1
-        state.fw_spec = spec
-        state.fw_text = nftguard.render(spec)
-        return real_apply(spec)
-    state.fw_spec = state.fw_text = None
-    monkeypatch.setattr(nftguard, "apply", _fw_apply)
+        return real_put(fw, spec)
+    monkeypatch.setattr(_put, "put", _fw_put)
     return state
 
 

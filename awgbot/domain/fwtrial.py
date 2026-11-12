@@ -1,63 +1,126 @@
-"""fwtrial.py — проба фильтра входа: включить его или сузить вайтлист так, чтобы
-ошибка в адресах не заперла сервер.
+"""fwtrial.py — проба фильтра входа для команды терминала: прежние подписи над
+модулем файервола агента.
 
-Пока проба идёт, настройки не меняются: «фильтр включён» и новый вайтлист
-лежат только в записи о пробе, а в ядре стоит пробная таблица на срок
-(`nftguard.try_apply` — срок держит core и по нему сам возвращает принятую).
-Исходов четыре, и у каждого один и тот же конец — записи о пробе больше нет:
+Пробу, её запись и одну постановку таблицы ведёт модуль агента
+(`awgbot.agent.firewall`); команда терминала, пока у агента нет своего сокета,
+собирает его у себя над той же базой, что и бот: запись пробы читают и
+закрывают оба процесса, «прочитал — решил — записал» модуль делает под замком
+записи. Здесь — прежние имена и ответы для `tools/firewall*.py`: кортеж
+(исход, запись), `TrialBusy`, отказ службы хоста — `GuardError` прежними
+словами.
+
+Исходов четыре, и у каждого один и тот же конец — записи об идущей пробе нет:
 
   confirmed  человек подтвердил, пока проба шла: настройки записаны, таблица
              стала принятой
-  rolled     человек сказал «откатить сейчас»: проба снята, настройки прежние;
-             в записи итога — кто отменил (`ended_by`: канал и пользователь)
-  expired    срок вышел без подтверждения: core вернул принятую сам
+  rolled     человек сказал «откатить сейчас» или выключил фильтр: проба снята,
+             настройки прежние; в записи итога — кто снял (`ended_by`)
+  expired    срок вышел без подтверждения: служба хоста вернула принятую сама
   cut        принятая таблица сменилась по другой причине (переезд резерва,
-             подключение шлюза и подобное), и проба снята вместе с этим:
-             фильтр не включён, пробовать надо заново
+             подключение шлюза и подобное), и проба снята вместе с этим
 
-Подтвердить можно, только пока проба идёт: после её конца в ядре уже принятая
-таблица без пробуемых правил, и «вход работает» ничего о них не говорит.
-
-Запись — в состоянии базы: её пишет тот процесс, что начал пробу (команда
-терминала), а исход может узнать другой (кнопка в чате, такт).
+Итог, который команда получила здесь, она сообщает в чат сама: итог в ответе
+модуль закрывает сообщённым, а итог, взятый у такта (`poll`), отмечается здесь —
+такт бота их не повторит.
 """
 from __future__ import annotations
 
-import json
-import time
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence, TypeVar
 
-from awgbot.common import settings
+from awgbot.agent.firewall.store import LAST, TRIAL as KEY
+from awgbot.common import config
 from awgbot.infra import nftguard
 
-KEY = "fw_trial"                 # идущая проба
-LAST = "fw_trial_last"           # чем кончилась последняя: по ней отвечают запоздавшей кнопке
+__all__ = ["KEY", "LAST", "SECONDS", "TrialBusy", "accepted", "announced", "attach", "cancel", "confirm", "current",
+           "last", "module", "place", "poll", "record", "remove", "rollback", "start"]
+
 SECONDS = nftguard.ROLLBACK_SECONDS
 CONFIRMED, ROLLED, EXPIRED, CUT, NONE = "confirmed", "rolled", "expired", "cut", "none"
 SSH, BOT = "ssh", "bot"          # каналы действия (`by["channel"]`); слова для человека — notices.firewall.CHANNELS
+CLI = "cli:root"                 # актор команды терминала: от root, кто под sudo — именем в записи
+
+T = TypeVar("T")
 
 
 class TrialBusy(Exception):
     """Проба уже идёт — вторая рядом не начинается."""
 
 
-def _load(db: Any, key: str) -> dict[str, Any] | None:
-    raw = db.get_state(key) or ""
+def module(db: Any, admin_ips: Sequence[str] = (), transit_links: Sequence[str] = (),
+           channel_extra: Sequence[int] = ()) -> Any:
+    """Модуль файервола над базой `db` с фактами из базы, названными вызывающим.
+    Базы нет (`None`, бот ещё не стартовал) — ядро над её путём: запись пробы
+    оно открывает, только если постановка сняла идущую пробу, а пробы без базы
+    не бывает."""
+    from awgbot.agent.firewall.ops import Firewall
+    from awgbot.agent.kernel.clock import Clock
+    from awgbot.agent.kernel.db import Kernel
+    from awgbot.domain.services import agentports_firewall
+    from awgbot.util import timeutil
+    ports = agentports_firewall.ports_for(db, admin=lambda: list(admin_ips), transit=lambda: list(transit_links),
+                                          channel_extra=lambda: list(channel_extra))
+    kernel = db._kernel if db is not None else Kernel(config.DB_PATH)
+    return Firewall(kernel, clock=Clock(now=lambda: timeutil.now()), ports=ports, actor=lambda: CLI)
+
+
+def _run(fn: Callable[[], T]) -> T:
+    """Вызов модуля; отказ службы хоста — `GuardError` прежними словами."""
+    from awgbot.domain.services import agentports_firewall
+    from awgbot.proto.errors import ApiError
     try:
-        got = json.loads(raw) if raw else None
-    except ValueError:
+        return fn()
+    except ApiError as e:
+        if agentports_firewall.is_refusal(e):
+            raise agentports_firewall.guard_error(e) from None
+        raise
+
+
+def _why(e: Exception) -> str:
+    return str((getattr(e, "data", None) or {}).get("why") or "")
+
+
+def _by(by: dict[str, str] | None) -> Any:
+    """Кто действует — словами прежних записей (`{"channel": "ssh", "user": …}`)."""
+    from awgbot.agent.firewall.model import By
+    if by is None:
         return None
-    return got if isinstance(got, dict) and got.get("id") else None
+    if str(by.get("channel") or "").strip().lower() == BOT:
+        return By(channel="chat", user="")
+    return By(channel="terminal", user=str(by.get("user") or "")[:32])
+
+
+def record(fw: Any, end: Any) -> dict[str, Any]:
+    """Запись кончившейся пробы прежней формы — для текстов итога: из хранилища
+    (последняя или среди неотданных итогов прежних проб); её там уже нет —
+    собранная из итога."""
+    from awgbot.agent.firewall import _trial
+    done = fw.store.last() or {}
+    for rec in (done, *(done.get("untold") or [])):
+        if isinstance(rec, dict) and int(rec.get("id") or 0) == int(end.id):
+            return {k: v for k, v in rec.items() if k != "untold"}
+    return {"id": end.id, "kind": end.kind, "allow": list(end.allow), "was": end.was, "now": end.now,
+            "by": _trial.by_rec(end.by), "msg": end.msg, "outcome": end.outcome, "told": end.told,
+            **({"ended_by": _trial.by_rec(end.ended_by)} if end.ended_by is not None else {})}
+
+
+def _fresh(fw: Any, end: Any) -> dict[str, Any]:
+    """Запись пробы, кончившейся этим вызовом, так, как её отдавали прежде: без исхода."""
+    return {k: v for k, v in record(fw, end).items() if k not in ("outcome", "told")}
+
+
+def _store(db: Any) -> Any:
+    from awgbot.agent.firewall.store import Store
+    return Store(db._kernel)
 
 
 def current(db: Any) -> dict[str, Any] | None:
     """Идущая проба или None."""
-    return _load(db, KEY)
+    return _store(db).trial()
 
 
 def last(db: Any) -> dict[str, Any] | None:
     """Последняя закончившаяся проба: её номер, исход и сообщение в чате."""
-    return _load(db, LAST)
+    return _store(db).last()
 
 
 def start(db: Any, allow: Sequence[str], seconds: int, admin_ips: Sequence[str],
@@ -65,35 +128,27 @@ def start(db: Any, allow: Sequence[str], seconds: int, admin_ips: Sequence[str],
           by: dict[str, str] | None = None) -> dict[str, Any]:
     """Начать пробу: таблица с фильтром и вайтлистом `allow` — в ядро на `seconds`
     секунд. Настройки не трогаются. Проба уже идёт — `TrialBusy`. `by` — кто
-    начал: канал и пользователь (`{"channel": "ssh", "user": "root"}`); в записи
-    остаётся и прежний список (`was`; None — фильтра не было, вход был открыт
-    всем) — из них собираются сообщения о пробе и её итоге; `base` — список в
-    настройках на начало пробы, каким бы ни был фильтр: по нему подтверждение
-    видит, что список за это время правили."""
-    if current(db) is not None:
-        if nftguard.try_left() > 0:
-            raise TrialBusy()
-        # прежняя кончилась, а запись осталась: закрыть её должен был вызывающий (`poll`) — он же
-        # сообщает её итог; здесь она закрывается молча, чтобы новая проба не упёрлась в старую запись
-        poll(db)
-    spec = nftguard.build_spec(admin_ips, channel_extra, transit_links, ssh_allow=list(allow), filter=True)
-    nftguard.try_apply(spec, int(seconds))
-    prev = last(db)
-    base = list(settings.get("app.firewall.ssh_allow", []) or [])
-    was = list(base) if nftguard.enabled() else None
-    rec = {"id": int((prev or {}).get("id") or 0) + 1, "until": time.time() + int(seconds), "seconds": int(seconds),
-           "allow": list(allow), "was": was, "base": base, "kind": "on" if was is None else "list",
-           "by": dict(by or {}), "msg": 0}
-    db.set_state(KEY, json.dumps(rec, ensure_ascii=False))
+    начал: канал и пользователь (`{"channel": "ssh", "user": "root"}`). Ответ —
+    запись пробы."""
+    from awgbot.agent.firewall import _trial
+    from awgbot.agent.firewall.model import TRIAL_RUNNING, By
+    from awgbot.proto.errors import ApiError
+    fw = module(db, admin_ips, transit_links, channel_extra)
+    try:
+        _run(lambda: _trial.start(fw, list(allow), int(seconds), _by(by) or By(channel="terminal", user="")))
+    except ApiError as e:
+        if _why(e) == TRIAL_RUNNING:
+            raise TrialBusy() from None
+        raise
+    rec = fw.store.trial()
+    assert rec is not None
     return rec
 
 
 def attach(db: Any, rec: dict[str, Any], msg_id: int) -> None:
     """Запомнить сообщение о начале пробы: когда придёт итог, его уберут из чата."""
-    cur = current(db)
-    if cur is not None and cur.get("id") == rec.get("id"):
-        cur["msg"] = int(msg_id or 0)
-        db.set_state(KEY, json.dumps(cur, ensure_ascii=False))
+    from awgbot.agent.firewall import _trial
+    _trial.attach(module(db), int(rec.get("id") or 0), int(msg_id or 0))
 
 
 def confirm(db: Any, admin_ips: Sequence[str], transit_links: Sequence[str] = (),
@@ -102,32 +157,17 @@ def confirm(db: Any, admin_ips: Sequence[str], transit_links: Sequence[str] = ()
     какая есть: команда терминала). (исход, запись): `confirmed` — настройки
     записаны, таблица принята; `expired`/`cut` — проба уже кончилась, фильтр не
     включён; `none` — пробы не было или идёт уже другая, не с этим номером."""
-    rec = current(db)
-    if rec is None or (trial_id and int(rec.get("id") or 0) != int(trial_id)):
-        return NONE, None
-    if nftguard.try_left() <= 0:
-        return _finish(db, rec, _ended(rec)), rec
-    if "base" in rec and list(settings.get("app.firewall.ssh_allow", []) or []) != list(rec.get("base") or []):
-        # список в настройках за время пробы правили (из чата): таблицу это могло не задеть, и core
-        # пробу не снял, — но подтверждение записало бы список поверх той правки
-        nftguard.try_end()
-        return _finish(db, rec, CUT), rec
-    prev_allow = list(settings.get("app.firewall.ssh_allow", []) or [])
-    prev_enabled = bool(settings.get("app.firewall.enabled", False))
-    settings.set_value("app.firewall.ssh_allow", list(rec.get("allow") or []))
-    settings.set_value("app.firewall.enabled", True)
+    from awgbot.agent.firewall import _trial
+    from awgbot.agent.firewall.model import TRIAL_GONE
+    from awgbot.proto.errors import ApiError
+    fw = module(db, admin_ips, transit_links, channel_extra)
     try:
-        # другая таблица — проба снята, и это итог подтверждения, а не обрыв
-        with nftguard.accepting_trial():
-            nftguard.apply(nftguard.build_spec(admin_ips, channel_extra, transit_links))
-    except nftguard.GuardError:
-        # принятой таблица не стала — и настройки не должны говорить, что стала; проба идёт
-        # дальше (срок у core): подтверждение можно повторить, не выйдет — вернётся прежнее
-        settings.set_value("app.firewall.ssh_allow", prev_allow)
-        settings.set_value("app.firewall.enabled", prev_enabled)
+        end = _run(lambda: _trial.confirm(fw, int(trial_id)))
+    except ApiError as e:
+        if _why(e) == TRIAL_GONE:
+            return NONE, None
         raise
-    nftguard.try_end()                               # принятая совпала с пробной — постановка была пустой
-    return _finish(db, rec, CONFIRMED), rec
+    return end.outcome, _fresh(fw, end)
 
 
 def rollback(db: Any, trial_id: int = 0, *,
@@ -136,16 +176,19 @@ def rollback(db: Any, trial_id: int = 0, *,
     есть). `by` — кто отменил, той же формы, что у `start`: остаётся в записи
     итога (`ended_by`), если проба снята этим вызовом. Проба с этим номером уже
     кончилась — её исход и её запись: ничего не откатывается. (исход, запись)."""
-    rec = current(db)
-    if rec is None or (trial_id and int(rec.get("id") or 0) != int(trial_id)):
-        done = last(db)
-        if done is not None and (not trial_id or int(done.get("id") or 0) == int(trial_id)):
-            return str(done.get("outcome") or NONE), done
-        return NONE, None
-    if nftguard.try_left() <= 0:
-        return _finish(db, rec, _ended(rec)), rec
-    nftguard.try_end()
-    return _finish(db, rec, ROLLED, by), rec
+    from awgbot.agent.firewall import _trial
+    from awgbot.agent.firewall.model import TRIAL_GONE
+    from awgbot.proto.errors import ApiError
+    fw = module(db)
+    try:
+        rb = _run(lambda: _trial.rollback(fw, int(trial_id), _by(by)))
+    except ApiError as e:
+        if _why(e) == TRIAL_GONE:
+            return NONE, None
+        raise
+    if not rb.fresh:
+        return rb.end.outcome, record(fw, rb.end)
+    return rb.end.outcome, _fresh(fw, rb.end)
 
 
 def announced(rec: dict[str, Any] | None) -> bool:
@@ -158,39 +201,60 @@ def cancel(db: Any, *, by: dict[str, str] | None = None) -> tuple[str, dict[str,
     """Снять идущую пробу, потому что фильтр выключают целиком. `by` — кто
     выключает (как у `rollback`). (исход, запись) или None, если пробы не было —
     прошлую, в отличие от `rollback`, не вспоминает."""
-    rec = current(db)
-    if rec is None:
+    from awgbot.agent.firewall import _trial
+    fw = module(db)
+    end = _run(lambda: _trial.cancel(fw, _by(by)))
+    if end is None:
         return None
-    if nftguard.try_left() <= 0:
-        # срок уже вышел, такт об этом ещё не сказал: исход — по факту, но сообщение о выключении
-        # фильтра всё равно называет того, кто выключил
-        return _finish(db, rec, _ended(rec), by), rec
-    nftguard.try_end()
-    return _finish(db, rec, ROLLED, by), rec
+    return end.outcome, _fresh(fw, end)
 
 
 def poll(db: Any) -> tuple[str, dict[str, Any]] | None:
-    """Такт: проба числится, а в core её уже нет — срок вышел или её сняла
-    другая постановка. (исход, запись) или None, если сообщать не о чем."""
-    rec = current(db)
-    if rec is None or nftguard.try_left() > 0:
+    """Такт: проба числится, а в службе хоста её уже нет — срок вышел или её сняла
+    другая постановка; или итог пробы ещё никому не сообщён. (исход, запись) или
+    None, если сообщать не о чем. Служба хоста не ответила — `GuardError`."""
+    from awgbot.agent.firewall import _trial
+    from awgbot.domain.services import agentports_firewall
+    fw = module(db)
+    with agentports_firewall.watch() as calls:
+        ends = _trial.tick(fw)
+    got = agentports_firewall.refused(calls)
+    if got is not None:
+        raise nftguard.GuardError(agentports_firewall.words(got.op, got.code, got.why, got.detail))
+    if not ends:
         return None
-    return _finish(db, rec, _ended(rec)), rec
+    rec = _fresh(fw, ends[0])
+    fw.told(ends[0].id)                              # итог сообщает команда — такт его не повторит
+    return ends[0].outcome, rec
 
 
-def _ended(rec: dict[str, Any]) -> str:
-    """Проба кончилась без нас: по сроку или раньше него."""
-    return EXPIRED if time.time() >= float(rec.get("until") or 0) - 2 else CUT
+def accepted() -> bool:
+    """Есть ли у службы хоста принятая таблица (без неё пробу не начать: возвращаться не к чему)."""
+    from awgbot.agent.firewall.ops import Refused
+    from awgbot.domain.services import agentports_firewall
+    if config.GUEST:
+        return False
+    try:
+        return bool(agentports_firewall.core().host_state().accepted)
+    except Refused as e:
+        raise nftguard.GuardError(agentports_firewall.words(e.op, e.code, e.why, e.detail)) from None
 
 
-def _finish(db: Any, rec: dict[str, Any], outcome: str, by: dict[str, str] | None = None) -> str:
-    """Закрыть запись. `now` — что действует по настройкам на этот момент (список
-    адресов; None — фильтр выключен): итог говорит «возвращено» по факту, а не по
-    тому, что было до пробы, — пробу могло снять действие, само сменившее фильтр.
-    `by` — кто снял пробу своим действием (`ended_by`); не назван — поля нет."""
-    if by:
-        rec["ended_by"] = dict(by)
-    rec["now"] = list(settings.get("app.firewall.ssh_allow", []) or []) if nftguard.enabled() else None
-    db.set_state(LAST, json.dumps({**rec, "outcome": outcome}, ensure_ascii=False))
-    db.set_state(KEY, "")
-    return outcome
+def place(db: Any, admin_ips: Sequence[str] = (), transit_links: Sequence[str] = ()) -> bool:
+    """Таблица по текущим настройкам — принятая. True — она изменилась."""
+    from awgbot.agent.firewall import _put
+    fw = module(db, admin_ips, transit_links)
+    return bool(_run(lambda: _put.put_or_refuse(fw, fw.spec().host)).changed)
+
+
+def remove(db: Any, transit_links: Sequence[str] = ()) -> list[str]:
+    """Снять фильтр; вход снаружи становится открыт всем (доступ не теряется).
+    Таблица остаётся в форме только с NAT: без маскарада пользователи потеряли
+    бы интернет — «выключить файервол» этого не обещает. Настройку не пишет."""
+    from awgbot.agent.firewall import _put
+    fw = module(db, (), transit_links)
+    try:
+        _run(lambda: _put.put_or_refuse(fw, fw.spec(filter=False).host))
+    except nftguard.GuardError as e:
+        return [f"NAT-only форма не применена: {e}"]
+    return ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]

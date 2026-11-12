@@ -154,7 +154,14 @@ def _hide_cb() -> str:
 
 def _ready() -> bool:
     """База бота и принятая таблица на месте — проверку входа можно начинать."""
-    return firewall_trial.ready(_spec)
+    return firewall_trial.ready(_place)
+
+
+def _place() -> bool:
+    """Таблица по текущим настройкам — принятая (ставит модуль файервола)."""
+    admin, links = _db_facts()
+    with _db() as db:
+        return fwtrial.place(db, admin, links)
 
 
 def _try(allow: list[str], seconds: int = fwtrial.SECONDS) -> int:
@@ -198,7 +205,7 @@ def _try(allow: list[str], seconds: int = fwtrial.SECONDS) -> int:
 
 def _apply() -> None:
     """Таблица по текущим настройкам — принятая."""
-    nftguard.apply(_spec())
+    _place()
     print(f"✓ таблица {nftguard.TABLE} применена, файл {nftguard.RULES_FILE}")
 
 
@@ -427,7 +434,10 @@ def cmd_off(_args) -> int:
     if ended is not None:                            # шла проверка входа — она снята вместе с фильтром
         firewall_trial.off_to_chat(ended[1])
         print("проверка входа снята")
-    for line in nftguard.remove(transit_links=_db_facts()[1]):
+    links = _db_facts()[1]
+    with _db() as db:
+        done = fwtrial.remove(db, links)
+    for line in done:
         print(f"  {line}")
     settings.set_value("app.firewall.enabled", False)
     print("firewall.enabled: false — вход открыт со всех адресов (доступ не потерян).")

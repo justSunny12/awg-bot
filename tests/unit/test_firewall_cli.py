@@ -105,9 +105,10 @@ def cli(monkeypatch, tmp_path):
     monkeypatch.setattr(nftguard, "enabled", lambda: bool(store["app.firewall.enabled"]))
     monkeypatch.setattr(nftguard, "render", lambda spec: "TABLE")
     monkeypatch.setattr(nftguard, "ufw_active", lambda: False)
+    monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])
+    monkeypatch.setattr(nftguard, "_resolve", lambda name: ["192.0.2.250"])
     core = _Core()
-    for name in ("try_apply", "try_left", "try_end", "apply", "remove", "accepted"):
-        monkeypatch.setattr(nftguard, name, getattr(core, name))
+    _port(monkeypatch, core)
     monkeypatch.setattr(nftguard, "status", lambda admin, transit_links=(): {
         "enabled": bool(store["app.firewall.enabled"]), "present": True, "file": True,
         "live_admin": set(admin), "live_allow4": set(), "trial": core.left, "ufw": False, "firewalld": False,
@@ -129,6 +130,33 @@ def cli(monkeypatch, tmp_path):
                                                                       sleep=lambda s: None))
     monkeypatch.setattr(fw, "_tty_input", lambda p: pytest.fail(f"спросили в неинтерактиве: {p}"))
     return types.SimpleNamespace(store=store, core=core, chat=chat, db_path=db_path)
+
+
+def _port(monkeypatch, core):
+    """Порт службы хоста модуля файервола — над подставной таблицей `core`:
+    постановка без фильтра поверх принятой — снятие фильтра."""
+    import types
+    from awgbot.core.fw.model import HostPut, HostState
+    from awgbot.domain.services import agentports_firewall
+
+    def view(spec):
+        # список входа таблицы так, как его записали: имя — именем, а не адресом, в который оно разрешилось
+        named = {net for note in spec.ssh_notes for net in note.nets}
+        allow = [a for a in spec.ssh_allow4 if a not in named] + [note.name for note in spec.ssh_notes]
+        return types.SimpleNamespace(filter=bool(spec.filter), ssh_allow4=allow)
+
+    def host_put(self, spec):
+        had = core.left > 0
+        if not spec.filter and core.has_accepted:
+            core.remove()
+        else:
+            core.apply(view(spec))
+        return HostPut(changed=True, try_ended=had)
+    monkeypatch.setattr(agentports_firewall._Core, "host_put", host_put)
+    monkeypatch.setattr(agentports_firewall._Core, "host_try", lambda self, spec, s: core.try_apply(view(spec), s))
+    monkeypatch.setattr(agentports_firewall._Core, "host_try_end", lambda self: core.try_end())
+    monkeypatch.setattr(agentports_firewall._Core, "host_state", lambda self: HostState(
+        table=True, accepted=core.accepted(), in_file=True, nat=True, try_left=core.try_left()))
 
 
 def _trial(cli):
@@ -538,9 +566,11 @@ def test_a_core_refusal_is_a_clean_error(cli, monkeypatch, capsys):
     проверки нет — нет и записи о ней, и сообщения в чате."""
     from awgbot.common import config, settings
 
-    def refuse(spec, seconds):
+    from awgbot.domain.services import agentports_firewall
+
+    def refuse(self, spec, seconds):
         raise nftguard.GuardError("служба хоста не отвечает")
-    monkeypatch.setattr(nftguard, "try_apply", refuse)
+    monkeypatch.setattr(agentports_firewall._Core, "host_try", refuse)
     monkeypatch.setattr(config, "ROLE", "main")
     monkeypatch.setattr(settings, "init", lambda d: None)
     assert fw.main(["setup", "--allow", "203.0.113.7", "--yes"]) == 1

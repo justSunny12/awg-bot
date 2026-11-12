@@ -9,8 +9,15 @@ import subprocess
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.domain import fwtrial
+from awgbot.domain.services import agentports_firewall
 from awgbot.infra import nftguard
 from tests.corekit import GUARD_FILE
+
+
+def _reconcile(admin_ips):
+    """Сверка таблицы модулем файервола над фактами пакета: 'ok' | 'applied' | 'nat'."""
+    return fwtrial.module(None, admin_ips).sync()
 
 
 @pytest.fixture()
@@ -142,7 +149,7 @@ def test_render_masquerades_clients_but_not_into_tunnels(host_mode, monkeypatch)
 def test_remove_keeps_nat_on_host(host_mode, monkeypatch, core_inproc):
     """`firewall off` снимает фильтр, но не выход наружу для пользователей."""
     _conf(monkeypatch)
-    done = nftguard.remove()
+    done = fwtrial.remove(None)
     text = core_inproc.guard.text
     assert text is not None and "masquerade" in text and "hook input" not in text, \
         "в ядре — форма только с NAT"
@@ -173,15 +180,15 @@ def test_reconcile_is_cheap_when_nothing_changed(host_mode, monkeypatch, core_in
     """Тик зовёт сверку каждый раз; та же таблица не должна ни перечитываться
     ядром, ни переписываться в файл — core на неё не тратит ни одной команды."""
     _conf(monkeypatch)
-    assert nftguard.reconcile(["10.9.1.5"]) == "applied"
+    assert _reconcile(["10.9.1.5"]) == "applied"
     before = list(core_inproc.host.events)
-    assert nftguard.reconcile(["10.9.1.5"]) == "ok"
+    assert _reconcile(["10.9.1.5"]) == "ok"
     assert core_inproc.host.events == before, "та же таблица — хост не тронут"
 
 
 def test_reconcile_applies_when_text_differs(host_mode, monkeypatch, core_inproc):
     _conf(monkeypatch)
-    assert nftguard.reconcile(["10.9.1.5"]) == "applied"
+    assert _reconcile(["10.9.1.5"]) == "applied"
     want = nftguard.render(nftguard.build_spec(["10.9.1.5"]))
     assert core_inproc.host.files[GUARD_FILE].data.decode() == want
     assert core_inproc.guard.text == want
@@ -190,23 +197,23 @@ def test_reconcile_applies_when_text_differs(host_mode, monkeypatch, core_inproc
     i_write = kinds.index(("write", GUARD_FILE))
     i_load = kinds.index(("run", ("nft", "-f")))
     assert i_check < i_write < i_load, "синтаксис проверяется до записи, ядру — записанный файл"
-    assert nftguard.reconcile(["10.9.1.5", "10.9.1.6"]) == "applied", "другой набор устройств — другая таблица"
+    assert _reconcile(["10.9.1.5", "10.9.1.6"]) == "applied", "другой набор устройств — другая таблица"
 
 
 def test_a_deleted_table_is_restored_by_the_core_tick(host_mode, monkeypatch, core_inproc):
     """Таблицу сняли руками (или ядро потеряло её) — текст желаемой не
     изменился, сверка бота говорит «ok», а возвращает таблицу такт core."""
     _conf(monkeypatch)
-    nftguard.reconcile(["10.9.1.5"])
+    _reconcile(["10.9.1.5"])
     core_inproc.guard.reboot()
-    assert nftguard.reconcile(["10.9.1.5"]) == "ok"
+    assert _reconcile(["10.9.1.5"]) == "ok"
     core_inproc.core.check()
     assert core_inproc.guard.text == nftguard.render(nftguard.build_spec(["10.9.1.5"])), "такт вернул таблицу"
 
 
 def test_a_drifted_admin_set_is_resynced_by_the_core_tick(host_mode, monkeypatch, core_inproc):
     _conf(monkeypatch)
-    nftguard.reconcile(["10.9.1.5"])
+    _reconcile(["10.9.1.5"])
     core_inproc.guard.edit("admin4", ["10.9.1.5", "10.9.1.77"])
     assert nftguard.live_set("admin4") == {"10.9.1.5", "10.9.1.77"}
     core_inproc.core.check()
@@ -218,19 +225,19 @@ def test_reconcile_keeps_nat_when_firewall_is_off_on_host(host_mode, monkeypatch
     таблица остаётся в форме NAT-only. Раньше MASQUERADE давал обвяз
     маршрутизации, и чистый хост оставался без выхода наружу."""
     _conf(monkeypatch, **{"app.firewall.enabled": False})
-    assert nftguard.reconcile(["10.9.1.5"]) == "nat"
+    assert _reconcile(["10.9.1.5"]) == "nat"
     text = core_inproc.host.files[GUARD_FILE].data.decode()
     assert "type nat hook postrouting priority srcnat" in text
     assert "ip saddr @tunnel_nets4 masquerade" in text
     assert "hook input" not in text and "@admin4" not in text, "фильтра без включения нет"
-    assert nftguard.reconcile(["10.9.1.5"]) == "ok", "повтор ничего не переписывает"
+    assert _reconcile(["10.9.1.5"]) == "ok", "повтор ничего не переписывает"
 
 
 def test_live_set_parses_prefix_elements(host_mode, monkeypatch, core_inproc):
     """Набор вайтлиста в ядре — подсети и адреса вперемешку; наружу — строки
     «адрес/длина» для подсетей и голые адреса для /32."""
     _conf(monkeypatch, **{"app.firewall.ssh_allow": ["203.0.113.0/24", "198.51.100.7"]})
-    nftguard.reconcile(["10.9.1.5"])
+    _reconcile(["10.9.1.5"])
     assert nftguard.live_set("ssh_allow4") == {"203.0.113.0/24", "198.51.100.7"}
     core_inproc.guard.reboot()
     assert nftguard.live_set("ssh_allow4") is None, "таблицы нет — None, а не пустой набор"
@@ -266,7 +273,7 @@ def test_nat_covers_asks_the_live_table(host_mode, monkeypatch, core_inproc):
     """Доктор маршрутизации спрашивает «выйдет ли трафик наружу», а не «есть ли
     правило iptables»: NAT переехал в таблицу бота."""
     _conf(monkeypatch)
-    nftguard.reconcile(["10.9.1.5"])
+    _reconcile(["10.9.1.5"])
     assert nftguard.nat_covers("10.9.1.0/24")
     assert not nftguard.nat_covers("10.250.0.0/24"), "чужая подсеть не покрыта"
     core_inproc.guard.reboot()
@@ -282,15 +289,16 @@ def test_status_reports_table_file_and_trial(host_mode, monkeypatch, core_inproc
                         else "")
     monkeypatch.setattr(nftguard, "ufw_active", lambda: False)
     monkeypatch.setattr(nftguard, "firewalld_active", lambda: False)
-    nftguard.reconcile(["10.9.1.5"])
+    _reconcile(["10.9.1.5"])
     st = nftguard.status(["10.9.1.5"])
     assert st["enabled"] and st["present"] and st["file"] is True
     assert st["live_admin"] == {"10.9.1.5"} and st["trial"] == 0, "проверки входа нет — 0 секунд"
     assert st["spec"].ssh_allow4 == ["203.0.113.7/32"] and st["ufw"] is False
     assert "rollback" not in st, "таймера отката больше нет"
-    nftguard.try_apply(nftguard.build_spec(["10.9.1.5"], ssh_allow=["198.51.100.1"], filter=True), 120)
+    port = agentports_firewall.core()
+    port.host_try(fwtrial.module(None, ["10.9.1.5"]).spec(allow=["198.51.100.1"], filter=True).host, 120)
     assert 0 < nftguard.status(["10.9.1.5"])["trial"] <= 120, "идёт проверка входа — видно, сколько осталось"
-    nftguard.try_end()
+    port.host_try_end()
     # файл разошёлся с желаемым — это видно
     core_inproc.host.files[GUARD_FILE].data = "другое".encode()
     assert nftguard.status(["10.9.1.5"])["file"] is False
@@ -678,8 +686,8 @@ def test_a_silent_host_service_refuses_the_build_instead_of_dropping_the_wan_rul
             nftguard.build_spec(["10.9.1.5"])
         assert "служба хоста" in str(ei.value) and "core" not in str(ei.value)
         with pytest.raises(nftguard.GuardError):
-            nftguard.reconcile(["10.9.1.5"])
-        assert nftguard.remove()[0].startswith("NAT-only форма не применена"), "снятие фильтра обязано ответить строкой"
+            _reconcile(["10.9.1.5"])
+        assert fwtrial.remove(None)[0].startswith("NAT-only форма не применена"), "снятие фильтра обязано ответить строкой"
     finally:
         coreclient.use(None)
 

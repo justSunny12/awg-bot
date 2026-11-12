@@ -12,7 +12,7 @@
 тревога; опрос службы хоста каждые 10 секунд без пробы — лишняя работа на
 каждом такте.
 
-Служба хоста — подставная на уровне фасада `nftguard` (как в test_fwtrial.py),
+Служба хоста — подставная на уровне порта модуля (как в test_fwtrial.py),
 база и сервисы — настоящие, планировщик — настоящий (его задание зовётся
 напрямую), Telegram — `fake_bot`.
 """
@@ -42,16 +42,29 @@ def tick(svc, world, fake_bot, monkeypatch):
 
     async def send_notifications(bot, notes):
         sent.extend(notes)
+        for n in notes:                    # доставлено — как у настоящей отправки
+            if n.on_sent is not None:
+                n.on_sent()
     monkeypatch.setattr(scheduler, "send_notifications", send_notifications)
-    asked: list = []
-    real = world.core.try_left
+    asked: list = []                       # вопросы службе хоста о пробе — от такта
+    in_tick: list = []
+    from awgbot.domain.services import agentports_firewall
+    real = agentports_firewall._Core.host_state
 
-    def try_left():
-        asked.append(1)
-        return real()
-    monkeypatch.setattr("awgbot.infra.nftguard.try_left", try_left)
+    def host_state(self):
+        if in_tick:
+            asked.append(1)
+        return real(self)
+    monkeypatch.setattr(agentports_firewall._Core, "host_state", host_state)
     job = setup_scheduler(svc, fake_bot, svc.db).get_job("fw_trial").func
-    return types.SimpleNamespace(run=job, sent=sent, asked=asked, bot=fake_bot)
+
+    async def run():
+        in_tick.append(1)
+        try:
+            await job()
+        finally:
+            in_tick.clear()
+    return types.SimpleNamespace(run=run, sent=sent, asked=asked, bot=fake_bot)
 
 
 def _deleted(bot) -> list:

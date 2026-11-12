@@ -121,16 +121,26 @@ def test_without_a_hosted_zone_the_veth_is_not_in_the_private_drop(phase):
 OLD, NEW = nftguard.GuardSpec(ssh_port=22), nftguard.GuardSpec(ssh_port=2222)
 
 
+def _apply(spec):
+    """Принятая таблица — через порт службы хоста модуля файервола; отказ — `GuardError` прежними словами."""
+    from awgbot.agent.firewall.ops import Refused
+    from awgbot.domain.services import agentports_firewall
+    try:
+        return agentports_firewall.core().host_put(nftguard.to_host(spec))
+    except Refused as e:
+        raise nftguard.GuardError(agentports_firewall.words(e.op, e.code, e.why, e.detail)) from None
+
+
 def _file(core_inproc):
     f = core_inproc.host.files.get(GUARD_FILE)
     return None if f is None else f.data.decode("utf-8")
 
 
 def test_a_text_the_kernel_refused_gives_the_previous_file_back(core_inproc):
-    nftguard.apply(OLD)
+    _apply(OLD)
     core_inproc.guard.load_fail = Done(1, "", "Error: Could not process rule")
     with pytest.raises(nftguard.GuardError):
-        nftguard.apply(NEW)
+        _apply(NEW)
     assert _file(core_inproc) == nftguard.render(OLD), \
         "в файле текст, который ядро не приняло — сверка «ok», а после ребута грузится он"
     assert core_inproc.guard.text == nftguard.render(OLD), "в ядре — прежняя таблица"
@@ -141,12 +151,12 @@ def test_a_text_the_kernel_refused_on_the_first_apply_leaves_no_file(core_inproc
     не должен остаться в файле: после ребута nftables загрузил бы именно его."""
     core_inproc.guard.load_fail = Done(1, "", "Error: Could not process rule")
     with pytest.raises(nftguard.GuardError):
-        nftguard.apply(NEW)
+        _apply(NEW)
     assert _file(core_inproc) is None, f"файл правил опередил ядро: {_file(core_inproc)!r}"
 
 
 def test_an_accepted_text_is_written_and_loaded(core_inproc):
-    nftguard.apply(OLD)
+    _apply(OLD)
     assert _file(core_inproc) == core_inproc.guard.loads[-1][1] == nftguard.render(OLD)
     assert core_inproc.guard.loads[-1][0] == GUARD_FILE, "ядру — записанный файл, а не текст мимо него"
 

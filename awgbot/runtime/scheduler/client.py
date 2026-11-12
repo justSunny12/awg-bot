@@ -19,6 +19,7 @@ from awgbot.proto import events as ev
 
 FW_TRIAL_TICK_S = 10                    # такт пробы фильтра входа: 10–15 с с джиттером
 FW_TRIAL_JITTER_S = 5
+FW_TRIAL_ALARM = "fw_trial_alarm"       # разовое задание такта пробы на её срок
 
 
 def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
@@ -300,18 +301,38 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
                           id="routing_liveness", max_instances=1, coalesce=True,
                           next_run_time=now,
                           misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)
+    fw_trial_lock = asyncio.Lock()
+
     async def job_fw_trial():
         """Проба фильтра входа кончилась без человека (срок вышел или её сняла другая
         постановка таблицы, перезапуск службы хоста) — итог приходит новым сообщением,
         сообщение о её начале с кнопками убирается. Такт частый: «✅ Подтвердить» под
         оборванной пробой ничего не подтверждает, и висеть ей до срока (минуты) нельзя.
-        Без идущей пробы такт читает только запись в базе — у службы хоста не спрашивает."""
-        try:
-            done = await asyncio.to_thread(services.firewall_trial_tick)
-            if done is not None:
-                await pkg.firewall_trial_done(bot, done)
-        except Exception as e:                       # noqa: BLE001
-            log.warning("firewall_trial_tick: %s", e)
+        Без идущей пробы такт читает только запись в базе — у службы хоста не спрашивает.
+        Видит идущую пробу — ставит будильник на её срок (и ещё чуть-чуть): итог по
+        сроку приходит к сроку, а не до 15 с позже; пробы нет — будильник снят."""
+        async with fw_trial_lock:                    # будильник и частый такт — не разом: итог ушёл бы дважды
+            try:
+                done = await asyncio.to_thread(services.firewall_trial_tick)
+                if done is not None:
+                    await pkg.firewall_trial_done(bot, done)
+            except Exception as e:                   # noqa: BLE001
+                log.warning("firewall_trial_tick: %s", e)
+            try:
+                _fw_alarm(await asyncio.to_thread(services.firewall_trial_due))
+            except Exception as e:                   # noqa: BLE001
+                log.warning("firewall_trial_due: %s", e)
+
+    def _fw_alarm(due) -> None:
+        """Будильник такта пробы — разовое задание на `due`. Срок уже прошёл (служба
+        хоста молчит, и проба не закрылась) — не будильник, а частый такт: иначе
+        задание в прошлом звало бы себя без паузы."""
+        if due is None or due <= timeutil.now():
+            if scheduler.get_job(FW_TRIAL_ALARM) is not None:
+                scheduler.remove_job(FW_TRIAL_ALARM)
+            return
+        scheduler.add_job(job_fw_trial, "date", run_date=due, id=FW_TRIAL_ALARM, replace_existing=True,
+                          max_instances=1, misfire_grace_time=config.MISFIRE_GRACE_INTERVAL_SECONDS)
 
     scheduler.add_job(job_fw_trial, IntervalTrigger(seconds=FW_TRIAL_TICK_S, jitter=FW_TRIAL_JITTER_S, timezone=_TZ),
                       id="fw_trial", max_instances=1, coalesce=True,

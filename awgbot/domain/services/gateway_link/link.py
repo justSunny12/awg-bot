@@ -116,9 +116,7 @@ class LinkScriptMixin:
             if nftguard.enabled():
                 self._firewall_apply()
             else:
-                nftguard.reconcile(self.db.admin_device_addresses(config.ADMIN_ID),
-                                   channel_extra=self.gwcfg_channel_ports()[1:],
-                                   transit_links=self.gateway_transit_links())
+                self._fw_sync()
         except Exception as e:                            # noqa: BLE001
             log.warning("gateway: файервол хоста не перерисован: %s", e)
             if strict:

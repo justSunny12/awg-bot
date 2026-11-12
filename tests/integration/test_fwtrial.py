@@ -78,10 +78,48 @@ def world(db, monkeypatch):
         return nftguard.GuardSpec(ssh_port=22, ssh_allow4=allow,
                                   filter=bool(store["app.firewall.enabled"]) if filter is None else bool(filter))
     monkeypatch.setattr(nftguard, "build_spec", build_spec)
+    monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])
     core = _Core()
-    for name in ("try_apply", "try_left", "try_end", "apply", "remove"):
-        monkeypatch.setattr(nftguard, name, getattr(core, name))
+    _port(monkeypatch, core)
     return types.SimpleNamespace(db=db, store=store, core=core)
+
+
+def _view(spec):
+    """Таблица со слов порта — тем, что сверяют тесты: фильтр и список входа."""
+    return types.SimpleNamespace(filter=bool(spec.filter), ssh_allow4=list(spec.ssh_allow4))
+
+
+def _port(monkeypatch, core):
+    """Порт службы хоста модуля файервола — над подставной таблицей `core`."""
+    from awgbot.agent.firewall.ops import Refused
+    from awgbot.core.fw.model import HostPut, HostState
+    from awgbot.domain.services import agentports_firewall
+
+    def host_put(self, spec):
+        had = core.left > 0
+        core.apply(_view(spec))
+        return HostPut(changed=True, try_ended=had)
+
+    def host_state(self):
+        try:
+            left = core.try_left()
+        except nftguard.GuardError:
+            raise Refused("unavailable", "", "", "host_state") from None
+        return HostState(table=True, accepted=True, in_file=True, nat=True, try_left=left)
+    monkeypatch.setattr(agentports_firewall._Core, "host_put", host_put)
+    monkeypatch.setattr(agentports_firewall._Core, "host_try", lambda self, spec, s: core.try_apply(_view(spec), s))
+    monkeypatch.setattr(agentports_firewall._Core, "host_try_end", lambda self: core.try_end())
+    monkeypatch.setattr(agentports_firewall._Core, "host_state", host_state)
+
+
+def _refuse_put(monkeypatch):
+    """Служба хоста не принимает таблицу (не отвечает)."""
+    from awgbot.agent.firewall.ops import Refused
+    from awgbot.domain.services import agentports_firewall
+
+    def refuse(self, spec):
+        raise Refused("unavailable", "", "", "host_put")
+    monkeypatch.setattr(agentports_firewall._Core, "host_put", refuse)
 
 
 BY = {"channel": "ssh", "user": "admin"}
@@ -146,9 +184,12 @@ def test_attach_remembers_the_message_of_this_trial_only(world):
 
 
 def test_a_core_refusal_leaves_no_record(world, monkeypatch):
-    def refuse(spec, seconds):
-        raise nftguard.GuardError("служба хоста не отвечает")
-    monkeypatch.setattr(nftguard, "try_apply", refuse)
+    from awgbot.agent.firewall.ops import Refused
+    from awgbot.domain.services import agentports_firewall
+
+    def refuse(self, spec, seconds):
+        raise Refused("unavailable", "", "", "host_try")
+    monkeypatch.setattr(agentports_firewall._Core, "host_try", refuse)
     with pytest.raises(nftguard.GuardError):
         _start(world)
     assert fwtrial.current(world.db) is None
@@ -179,9 +220,7 @@ def test_a_refused_accept_on_confirm_gives_the_settings_back_and_keeps_the_trial
     _start(world, allow=["203.0.113.7/32"])
     before = fwtrial.current(world.db)
 
-    def refuse(spec):
-        raise nftguard.GuardError("таблица файервола: служба хоста не отвечает")
-    monkeypatch.setattr(nftguard, "apply", refuse)
+    _refuse_put(monkeypatch)
     with pytest.raises(nftguard.GuardError, match="не отвечает"):
         fwtrial.confirm(world.db, ["10.8.1.2"])
     assert world.store == {"app.firewall.enabled": enabled, "app.firewall.ssh_allow": allow}, \
@@ -195,14 +234,10 @@ def test_confirm_after_a_refused_accept_goes_through(world, monkeypatch):
     """Повтор подтверждения после отказа core проходит как первое: настройки
     записаны, таблица принята, запись закрыта исходом `confirmed`."""
     _start(world, allow=["203.0.113.7/32"])
-    accept = nftguard.apply
-
-    def refuse(spec):
-        raise nftguard.GuardError("таблица файервола: служба хоста отказала (failed)")
-    monkeypatch.setattr(nftguard, "apply", refuse)
+    _refuse_put(monkeypatch)
     with pytest.raises(nftguard.GuardError):
         fwtrial.confirm(world.db, ["10.8.1.2"])
-    monkeypatch.setattr(nftguard, "apply", accept)
+    _port(monkeypatch, world.core)
     outcome, rec = fwtrial.confirm(world.db, ["10.8.1.2"])
     assert outcome == fwtrial.CONFIRMED and rec["id"] == 1
     assert world.store == {"app.firewall.enabled": True, "app.firewall.ssh_allow": ["203.0.113.7/32"]}
@@ -396,6 +431,7 @@ def test_disabling_during_a_trial_reports_it_on_the_next_tick_once(svc, world):
     assert done["msg"] == 555
     assert done["text"] == BOT_HEAD + "Возвращён доступ со всех адресов", done["text"]
     assert "Возвращён список адресов" not in done["text"], "фильтр выключен — не «прежний список»"
+    done["on_sent"]()                              # доставлен в чат
     assert svc.firewall_trial_tick() is None
 
 
@@ -420,6 +456,9 @@ def test_the_tick_reports_an_expired_trial_with_its_message(svc, world):
     _age(world, past=True)
     done = svc.firewall_trial_tick()
     assert done["msg"] == 777 and done["variant"] == "expired", done
+    again = svc.firewall_trial_tick()
+    assert again is not None and again["text"] == done["text"], "итог не доставлен — такт отдаёт его снова"
+    done["on_sent"]()                              # доставлен в чат
     assert svc.firewall_trial_tick() is None
 
 
@@ -599,18 +638,14 @@ def test_a_refused_accept_from_the_chat_is_a_service_error_and_the_trial_goes_on
     from awgbot.domain.services import ServiceError
     _start(world)
     before = fwtrial.current(world.db)
-    accept = nftguard.apply
-
-    def refuse(spec):
-        raise nftguard.GuardError("таблица файервола: служба хоста не отвечает")
-    monkeypatch.setattr(nftguard, "apply", refuse)
+    _refuse_put(monkeypatch)
     with pytest.raises(ServiceError, match="не отвечает"):
         svc.firewall_trial_confirm(1)
     assert world.store == {"app.firewall.enabled": False, "app.firewall.ssh_allow": []}, \
         "настройки остались от непринятого подтверждения"
     assert fwtrial.current(world.db) == before and world.core.left > 0, "отказ снял проверку"
     assert fwtrial.last(world.db) is None and follow == []
-    monkeypatch.setattr(nftguard, "apply", accept)
+    _port(monkeypatch, world.core)
     done = svc.firewall_trial_confirm(1)
     assert done["confirmed"] is True and done["loud"] is True
     assert world.store["app.firewall.enabled"] is True and follow == [1]

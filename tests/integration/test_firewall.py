@@ -71,11 +71,16 @@ def fw(services, monkeypatch, tmp_path):
     monkeypatch.setattr(nftguard, "build_spec", lambda ips, **_kw: "SPEC")
     monkeypatch.setattr(nftguard, "wan_ifaces", lambda: [])
     monkeypatch.setattr(nftguard, "render", lambda spec: "TEXT")
-    monkeypatch.setattr(nftguard, "apply", lambda spec: acts.append(("apply", spec)) or True)
-    monkeypatch.setattr(nftguard, "try_apply", lambda spec, s: acts.append(("try", spec, s)))
-    monkeypatch.setattr(nftguard, "try_end", lambda: acts.append(("try_end",)) or False)
-    monkeypatch.setattr(nftguard, "try_left", lambda: 0)
-    monkeypatch.setattr(nftguard, "remove", lambda **_kw: acts.append(("remove",)) or ["снято"])
+    monkeypatch.setattr(nftguard, "_resolve", lambda name: [])       # имена списка — без сети
+    # служба хоста — на уровне порта модуля: постановка без фильтра — снятие фильтра
+    from awgbot.core.fw.model import HostPut, HostState
+    from awgbot.domain.services import agentports_firewall
+    monkeypatch.setattr(agentports_firewall._Core, "host_put", lambda self, spec: acts.append(
+        ("apply", spec) if spec.filter else ("remove",)) or HostPut(changed=True, try_ended=False))
+    monkeypatch.setattr(agentports_firewall._Core, "host_try", lambda self, spec, s: acts.append(("try", spec, s)))
+    monkeypatch.setattr(agentports_firewall._Core, "host_try_end", lambda self: acts.append(("try_end",)) or False)
+    monkeypatch.setattr(agentports_firewall._Core, "host_state", lambda self: HostState(
+        table=True, accepted=True, in_file=True, nat=True, try_left=0))
     return store, acts
 
 
@@ -104,9 +109,12 @@ def test_enable_rolls_the_flag_back_when_the_table_is_refused(services, fw, monk
     store, acts = fw
     store["app.firewall.ssh_allow"] = ["203.0.113.7"]
 
-    def boom(spec):
-        raise nftguard.GuardError("nft: синтаксис")
-    monkeypatch.setattr(nftguard, "apply", boom)
+    from awgbot.agent.firewall.ops import Refused
+    from awgbot.domain.services import agentports_firewall
+
+    def boom(self, spec):
+        raise Refused("failed", "", "nft: синтаксис")
+    monkeypatch.setattr(agentports_firewall._Core, "host_put", boom)
     with pytest.raises(ServiceError):
         services.firewall_enable()
     assert store["app.firewall.enabled"] is False

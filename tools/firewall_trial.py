@@ -52,15 +52,15 @@ def _to_chat(text: str, rec: dict) -> None:
     tgsend.retire(int(rec.get("msg") or 0))
 
 
-def ready(spec_now: Callable[[], Any], wait: int = READY_WAIT, pause: float = 1.0) -> bool:
+def ready(place_now: Callable[[], Any], wait: int = READY_WAIT, pause: float = 1.0) -> bool:
     """Проверке входа нужны база бота (в ней запись о проверке) и принятая
     таблица в core (к ней возвращаются). Установщик зовёт мастер сразу после
     запуска службы, когда ни того, ни другого ещё может не быть, — ждём. Таблицу
-    по текущим настройкам (`spec_now`), не дождавшись, ставим сами: это та же
+    по текущим настройкам (`place_now`), не дождавшись, ставим сами: это та же
     таблица, что поставит сверка бота. Базы так и нет — отказ."""
     def accepted() -> bool:
         try:
-            return nftguard.accepted()
+            return fwtrial.accepted()
         except nftguard.GuardError:                  # core ещё не слушает — тоже «не готово»
             return False
 
@@ -76,6 +76,6 @@ def ready(spec_now: Callable[[], Any], wait: int = READY_WAIT, pause: float = 1.
     if not Path(config.DB_PATH).exists():
         print("[ОШИБКА] базы бота ещё нет — запусти службу (systemctl start awg-bot) и повтори")
         return False
-    if not nftguard.accepted():
-        nftguard.apply(spec_now())
+    if not fwtrial.accepted():
+        place_now()
     return True

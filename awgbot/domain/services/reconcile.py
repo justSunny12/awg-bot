@@ -136,7 +136,7 @@ class ReconcileMixin:
 
     def reconcile_ssh_access(self) -> None:
         """SSH-к-хосту из туннеля — только устройствам админа. Единственная
-        точка: nft-таблица awg_bot_guard (infra/nftguard). Бот держит в ней set
+        точка: nft-таблица awg_bot_guard (модуль файервола агента). Бот держит в ней set
         адресов админских устройств и сверяет его с желаемым в тех же точках,
         что и блокировки (старт, рестарт, тик монитора) плюс сразу при
         создании/удалении админского устройства: удаление устройства или
@@ -145,12 +145,11 @@ class ReconcileMixin:
         Пока firewall.enabled=false (таблицу ещё не включали через
         `awg-bot firewall setup`), фильтр не ставим — включение файервола
         делается человеком с таймером отката, не ботом. Но NAT пользователей в
-        host-режиме таблица держит всегда (nftguard: форма NAT-only)."""
+        host-режиме таблица держит всегда (форма NAT-only). Сверяет модуль
+        файервола агента; у гостевого экземпляра его нет — прежний отказ гостя."""
         from awgbot.infra import nftguard
         try:
-            admin_ips = self.db.admin_device_addresses(config.ADMIN_ID)
-            res = nftguard.reconcile(admin_ips, channel_extra=self.gwcfg_channel_ports()[1:],
-                                     transit_links=self.gateway_transit_links())
+            res = self._fw_sync()
         except nftguard.GuardError as e:
             log.warning("firewall: %s", e)
             return

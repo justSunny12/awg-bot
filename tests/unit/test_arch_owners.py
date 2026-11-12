@@ -139,7 +139,6 @@ UNSEEN = {
     "awgbot/domain/alerts.py::streak_alert": ("gwst_hi_*", "gwst_lo_*", "gwst_armed_*"),
     "awgbot/domain/backup/meta.py::_state": ("gwlink_session_N", "gwlink_snap_N", "gwkeep_N", "gwlink_seen_N",
                                              "update_installed_digest", "db_line"),
-    "awgbot/domain/fwtrial.py::_load": ("fw_trial", "fw_trial_last"),
     "awgbot/domain/gateway/cfg/decide.py::_cfg_json": ("gwcfg_keep", "gwcfg_wait", "gwcfg_pending"),
     "awgbot/domain/gateway/cfg/decide.py::_cfg_json_set": ("gwcfg_keep", "gwcfg_wait", "gwcfg_pending"),
     "awgbot/domain/gateway/ownlists.py::_defer_for_reassert": ("gw_own_defer", "gw_peer_svc_pending"),

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+from awgbot.core.fw.model import TRY_MAX, TRY_MIN
 from awgbot.domain import fwtrial
 from awgbot.util.textfmt import _e
 
@@ -143,3 +144,33 @@ def rollback_toast(outcome: str) -> str:
     if outcome == fwtrial.ROLLED:
         return "Изменения отменены"
     return "Проверка входа уже завершена"
+
+
+# Отказы службы хоста — словами: до человека (чат, терминал) имена её кодов не доходят.
+_WHY = {
+    ("unavailable", None): "служба хоста не отвечает",
+    ("busy", None): "служба хоста занята",
+    ("invalid", "no_accepted"): "принятой таблицы ещё нет — её ставит бот при запуске",
+    ("invalid", "range"): f"срок проверки — от {TRY_MIN} до {TRY_MAX} секунд",
+    ("invalid", "shape"): "значение настроек файервола не по форме (подробности — в журнале awg-core)",
+    ("invalid", "unknown"): "такого набора в таблице нет",
+}
+ARGUMENT = "argument"            # причина: аргумент не по договору — до службы хоста не дошёл
+
+
+def core_refusal(what: str, name: str, why: str = "", detail: str = "") -> str:
+    """Отказ службы хоста словами: что не вышло и почему. `name` — вид отказа,
+    `why` — причина, если названа, `detail` — её слова (команда и хвост вывода).
+    Аргумент не по договору (`why` = `argument`) — «что: текст» без слов службы:
+    до неё вызов не дошёл. Единственное место, где отказ файервола становится
+    фразой: чат и терминал говорят одно и то же."""
+    if why == ARGUMENT:
+        return f"{what}: {detail}"
+    said = _WHY.get((name, why or None)) or _WHY.get((name, None))
+    if said:
+        text = f"{what}: {said}"
+    else:
+        text = f"{what}: служба хоста отказала ({name}{', ' + why if why else ''})"
+    if detail:
+        text += f" — {detail}"
+    return text

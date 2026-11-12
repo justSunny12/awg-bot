@@ -62,10 +62,49 @@ class FirewallMixin:
         firewall …) — применить таблицу; свою домен уже применил."""
         return not self.__dict__.get("_fw_own_change", False)
 
+    # ── модуль файервола агента ──────────────────────────────────────────────
+    # Таблицу, пробу и её запись ведёт модуль агента; здесь — прежние имена,
+    # прежние тексты и прежние исключения: отказ службы хоста модуль отдаёт кодом
+    # с её операцией, а прежний слой говорил словами «что не вышло: почему»
+    # (`GuardError`). Действие из чата — от имени администратора: модуль ставит его
+    # сразу, без пробы.
+
+    def _fw_module(self):
+        """Модуль файервола; гостевой экземпляр файерволом хоста не управляет —
+        прежний отказ гостя (`GuardError`), раньше обращения к службе хоста."""
+        from awgbot.infra import nftguard
+        from awgbot.infra.nftguard.apply import GUEST_REFUSED
+        fw = None if config.GUEST else self.agent.firewall
+        if fw is None:
+            raise nftguard.GuardError(GUEST_REFUSED)
+        return fw
+
+    @contextlib.contextmanager
+    def _fw_words(self, chat: bool = False):
+        """Отказ службы хоста внутри — `GuardError` прежними словами; `chat` — от
+        имени администратора в чате. В ответе — что отвечала служба хоста."""
+        from awgbot.domain.services import agentports_firewall as fwports
+        from awgbot.domain.services import agentwire
+        from awgbot.proto.errors import ApiError
+        with fwports.watch() as calls, agentwire.acting(f"telegram:{config.ADMIN_ID}" if chat else None):
+            try:
+                yield calls
+            except ApiError as e:
+                if fwports.is_refusal(e):
+                    raise fwports.guard_error(e) from None
+                raise
+
+    def _fw_sync(self) -> str:
+        """Сверка таблицы модулем: 'ok' | 'applied' | 'nat'; отказ — `GuardError`."""
+        fw = self._fw_module()
+        with self._fw_words():
+            return str(fw.sync())
+
     def firewall_allow_add(self, raw: str) -> list[str]:
         """Добавить адреса в вайтлист SSH. Добавление запереть не может —
         применяем без таймера отката."""
         from awgbot.infra import nftguard
+        from awgbot.domain.services import agentports_firewall as fwports
         entries: list[str] = []
         for tok in str(raw).replace(",", " ").split():
             try:
@@ -76,40 +115,49 @@ class FirewallMixin:
                 entries.append(tok)
         if not entries:
             raise ServiceError("пусто: жду адрес, подсеть или имя")
-        cur = list(settings.get("app.firewall.ssh_allow", []) or [])
-        cur += [e for e in entries if e not in cur]
-        with self._own_settings_change():
-            settings.set_value("app.firewall.ssh_allow", cur)
-        if nftguard.enabled():
-            self.reconcile_ssh_access()
+        fw = self._fw_module()
+        with self._fw_words(chat=True) as calls:
+            added = fw.allow_add(entries)
+        if added.refused is not None:
+            # как сверка: отказ — строкой в журнал, таблицу вернёт следующая
+            r = added.refused
+            log.warning("firewall: %s", fwports.words(r.op, r.code, r.why, r.detail))
+        elif fwports.changed(calls):
+            log.info("firewall: таблица awg_bot_guard — %s", "applied")
         self._channel_touch()                              # ADMIN_IPS — шлюзам сразу
-        return cur
+        return list(settings.get("app.firewall.ssh_allow", []) or [])
 
     def firewall_allow_remove(self, entry: str) -> list[str]:
         """Убрать адрес — сразу, без таймера: из чата любое действие
         отменяется здесь же, а чат от SSH не зависит. Последний адрес при
         включённом фильтре — отказ: пустой список открывает SSH снаружи всем
         (как и включение без адресов, которого нет)."""
+        from awgbot.agent.firewall.model import ABSENT
         from awgbot.infra import nftguard
+        from awgbot.proto.errors import ApiError
         cur = [v for v in (settings.get("app.firewall.ssh_allow", []) or []) if v != entry]
         if not cur and nftguard.enabled():
             raise ServiceError("это последний адрес: без адресов фильтр открывает SSH наружу всем. "
                                "Сначала выключи «✅ Фильтр снаружи»")
-        with self._own_settings_change():
-            settings.set_value("app.firewall.ssh_allow", cur)
-        if nftguard.enabled():
-            self._firewall_apply()
+        fw = self._fw_module()
+        try:
+            with self._fw_words(chat=True):
+                fw.allow_remove([entry])
+        except ApiError as e:
+            if (e.data or {}).get("why") != ABSENT:
+                raise
+            if nftguard.enabled():                       # такого адреса нет — таблица по настройкам, как была
+                self._firewall_apply()
         self._channel_touch()                              # ADMIN_IPS — шлюзам сразу
         return cur
 
     def _firewall_apply(self) -> None:
-        """Таблица по текущим настройкам — принятая (ставит и закрепляет core).
-        Проба со сроком — не здесь: её начинает команда терминала (`fwtrial`)."""
-        from awgbot.infra import nftguard
-        spec = nftguard.build_spec(self.db.admin_device_addresses(config.ADMIN_ID),
-                                   channel_extra=self.gwcfg_channel_ports()[1:],
-                                   transit_links=self.gateway_transit_links())
-        nftguard.apply(spec)
+        """Таблица по текущим настройкам — принятая (ставит модуль, закрепляет служба
+        хоста). Проба со сроком — не здесь: её начинает команда терминала."""
+        from awgbot.agent.firewall import _put
+        fw = self._fw_module()
+        with self._fw_words():
+            _put.put_or_refuse(fw, fw.spec().host)
 
     def firewall_enable(self) -> None:
         """Включить фильтр — сразу, без пробы со сроком (она у команды
@@ -119,13 +167,11 @@ class FirewallMixin:
         from awgbot.infra import nftguard
         if not (settings.get("app.firewall.ssh_allow", []) or []):
             raise ServiceError("сначала добавь хотя бы один адрес для входа снаружи")
-        with self._own_settings_change():
-            settings.set_value("app.firewall.enabled", True)
         try:
-            self._firewall_apply()
+            fw = self._fw_module()
+            with self._fw_words(chat=True):
+                fw.enable()
         except nftguard.GuardError as e:
-            with self._own_settings_change():
-                settings.set_value("app.firewall.enabled", False)
             raise ServiceError(str(e))
         self._smb_tunnel_follow()
 
@@ -135,32 +181,37 @@ class FirewallMixin:
         `firewall_trial_rollback`: `text` — итог, `toast`, `loud` — итог ещё не сообщался.
         Кнопка без номера проверки (сообщение прежнего выпуска) или с номером не идущей
         проверки ничего не подтверждает: чужая кнопка идущую проверку не трогает."""
+        from awgbot.agent.firewall.model import TRIAL_GONE
         from awgbot.domain import fwtrial
         from awgbot.domain.notices import firewall as notes
         from awgbot.infra import nftguard
+        from awgbot.proto.errors import ApiError
+        fw = self._fw_module()
+
         def not_mine() -> dict:
-            done = fwtrial.last(self.db) if trial_id else None
+            done = fw.store.last() if trial_id else None
             mine = done if done is not None and int(done.get("id") or 0) == int(trial_id) else None
             return {"confirmed": False, "loud": False, "toast": notes.confirm_toast(fwtrial.NONE),
                     "text": notes.trial_outcome(str(mine.get("outcome") or fwtrial.NONE), mine) if mine else ""}
 
-        cur = fwtrial.current(self.db)
+        cur = fw.store.trial()
         if not trial_id or cur is None or int(cur.get("id") or 0) != int(trial_id):
             return not_mine()
         try:
-            with self._own_settings_change():
+            with self._own_settings_change(), self._fw_words(chat=True):
                 # номер — и в само подтверждение: проверка могла смениться, пока ждали замок
-                outcome, rec = fwtrial.confirm(self.db, self.db.admin_device_addresses(config.ADMIN_ID),
-                                               self.gateway_transit_links(), self.gwcfg_channel_ports()[1:],
-                                               trial_id=int(trial_id))
+                end = fw.confirm(int(trial_id))
         except nftguard.GuardError as e:
             raise ServiceError(str(e))               # проверка идёт дальше: подтверждение можно повторить
-        if outcome == fwtrial.NONE:
-            return not_mine()
-        if outcome == fwtrial.CONFIRMED:
+        except ApiError as e:
+            if (e.data or {}).get("why") == TRIAL_GONE:
+                return not_mine()
+            raise
+        if end.outcome == fwtrial.CONFIRMED:
             self._smb_tunnel_follow()
-        return {"confirmed": outcome == fwtrial.CONFIRMED, "loud": True, "toast": notes.confirm_toast(outcome),
-                "text": notes.trial_outcome(outcome, rec or {})}
+        # итог — в ответе этой кнопки: модуль закрыл его сообщённым, такт его не повторит
+        return {"confirmed": end.outcome == fwtrial.CONFIRMED, "loud": True, "toast": notes.confirm_toast(end.outcome),
+                "text": notes.trial_outcome(end.outcome, fwtrial.record(fw, end))}
 
     def firewall_trial_rollback(self, trial_id: int = 0) -> dict:
         """«↩️ Откатить сейчас» под сообщением проверки входа. В ответе: `rolled` —
@@ -171,55 +222,95 @@ class FirewallMixin:
         `text` — её настоящий итог, и ничего не откатывается: принятый фильтр
         остаётся. Номера нет (кнопка под сообщением прежнего выпуска) — ничего не
         откатывается и текста нет: чужая кнопка идущую проверку не трогает."""
+        from awgbot.agent.firewall.model import TRIAL_GONE
         from awgbot.domain import fwtrial
         from awgbot.domain.notices import firewall as notes
+        from awgbot.proto.errors import ApiError
         if not trial_id:
             return {"rolled": False, "loud": False, "toast": notes.rollback_toast(fwtrial.NONE), "text": ""}
-        outcome, rec = fwtrial.rollback(self.db, int(trial_id), by={"channel": fwtrial.BOT})
-        return {"rolled": outcome == fwtrial.ROLLED, "loud": not fwtrial.announced(rec),
-                "toast": notes.rollback_toast(outcome), "text": notes.trial_outcome(outcome, rec or {})}
+        fw = self._fw_module()
+        try:
+            with self._fw_words(chat=True):
+                rb = fw.rollback(int(trial_id))
+        except ApiError as e:
+            if (e.data or {}).get("why") != TRIAL_GONE:
+                raise
+            return {"rolled": False, "loud": False, "toast": notes.rollback_toast(fwtrial.NONE),
+                    "text": notes.trial_outcome(fwtrial.NONE, {})}
+        return {"rolled": rb.end.outcome == fwtrial.ROLLED, "loud": bool(rb.fresh),
+                "toast": notes.rollback_toast(rb.end.outcome),
+                "text": notes.trial_outcome(rb.end.outcome, fwtrial.record(fw, rb.end))}
 
     def firewall_trial_tick(self) -> dict | None:
-        """Такт: проверка входа кончилась без участия человека (срок вышел или её
-        сняла другая постановка таблицы). В ответе: `text` — итог для чата, `msg` —
+        """Такт: итог проверки входа, ещё не сообщённый в чат, — проверка кончилась
+        без участия человека (срок вышел, её сняла другая постановка таблицы) или её
+        сняло выключение фильтра из чата. В ответе: `text` — итог для чата, `msg` —
         номер сообщения о её начале (его пора убрать), `variant` — чем кончилась
-        (вариант события отката из каталога); иначе None."""
+        (вариант события отката из каталога), `on_sent` — отметить итог сообщённым
+        (зовёт доставка: не дошёл — следующий такт отдаст его снова); иначе None.
+        Итогов несколько — по одному за такт."""
         from awgbot.domain import fwtrial
         from awgbot.domain.notices import firewall as notes
-        from awgbot.infra import nftguard
+        from awgbot.domain.services import agentports_firewall as fwports
         if config.GUEST:
             return None                              # файервол хоста — не дело гостевого экземпляра
-        pending = getattr(self, "_fw_trial_pending", None)
-        if pending:
-            return pending.pop(0)                    # проверку сняло выключение фильтра из чата
-        try:
-            got = fwtrial.poll(self.db)
-        except nftguard.GuardError as e:
-            log.warning("firewall: исход проверки входа не узнан: %s", e)
+        off = self.__dict__.get("_fw_off_outcome")
+        if off is not None:
+            return off                               # проверку сняло выключение фильтра из чата
+        fw = self._fw_module()
+        with fwports.watch() as calls:
+            ends = fw.tick()
+        got = fwports.refused(calls)
+        if got is not None:
+            log.warning("firewall: исход проверки входа не узнан: %s",
+                        fwports.words(got.op, got.code, got.why, got.detail))
+        if not ends:
             return None
-        if got is None:
+        end = ends[0]
+        rec = fwtrial.record(fw, end)
+        return {"text": notes.trial_outcome(end.outcome, rec), "msg": int(rec.get("msg") or 0),
+                "variant": {fwtrial.EXPIRED: "expired", fwtrial.CUT: "cut"}.get(end.outcome, ""),
+                "on_sent": lambda: fw.told(end.id)}
+
+    def firewall_trial_due(self):
+        """Когда будить такт пробы: срок идущей пробы и ещё немного (дата с поясом);
+        пробы нет или это гостевой экземпляр — None."""
+        if config.GUEST:
             return None
-        outcome, rec = got
-        return {"text": notes.trial_outcome(outcome, rec), "msg": int(rec.get("msg") or 0),
-                "variant": {fwtrial.EXPIRED: "expired", fwtrial.CUT: "cut"}.get(outcome, "")}
+        fw = self.agent.firewall
+        if fw is None:
+            return None
+        due = fw.due()
+        return None if due is None else fw.clock.parse(due)
 
     def firewall_disable(self) -> list[str]:
         """Снять фильтр. NAT пользователей таблица держит дальше: «выключить
         файервол» не обещает «оставить пользователей без интернета»."""
         from awgbot.domain import fwtrial
-        from awgbot.infra import nftguard
+        from awgbot.domain.notices import firewall as notes
+        from awgbot.domain.services import agentports_firewall as fwports
+        fw = self._fw_module()
         # шла проверка входа — она снята: выключают то, что пробовали
-        ended = fwtrial.cancel(self.db, by={"channel": fwtrial.BOT})
-        if ended is not None:
-            # её сообщение в чате уберёт ближайший такт, он же пришлёт итог
-            from awgbot.domain.notices import firewall as notes
-            self.__dict__.setdefault("_fw_trial_pending", []).append(
-                {"text": notes.off_outcome(ended[1]), "msg": int(ended[1].get("msg") or 0), "variant": "cancelled"})
-        done = nftguard.remove(transit_links=self.gateway_transit_links())
-        with self._own_settings_change():
-            settings.set_value("app.firewall.enabled", False)
+        with self._fw_words(chat=True):
+            off = fw.disable()
+        if off.trial is not None:
+            # её сообщение в чате уберёт ближайший такт, он же пришлёт итог; снимает его доставка
+            rec = fwtrial.record(fw, off.trial)
+            outcome: dict = {"text": notes.off_outcome(rec), "msg": int(rec.get("msg") or 0), "variant": "cancelled"}
+            outcome["on_sent"] = lambda: self._fw_off_told(outcome)
+            self.__dict__["_fw_off_outcome"] = outcome
+        r = off.refused
+        if r is not None:
+            done = [f"NAT-only форма не применена: {fwports.words(r.op, r.code, r.why, r.detail)}"]
+        else:
+            done = ["фильтр снят, выход пользователей в интернет (NAT) оставлен"]
         self._smb_tunnel_follow()
         return done
+
+    def _fw_off_told(self, outcome: dict) -> None:
+        """Итог проверки, снятой выключением фильтра, доставлен — такт его больше не отдаёт."""
+        if self.__dict__.get("_fw_off_outcome") is outcome:
+            del self.__dict__["_fw_off_outcome"]
 
     def _smb_tunnel_follow(self) -> None:
         """«SMB в туннеле» держит записи только при фильтре снаружи: без него

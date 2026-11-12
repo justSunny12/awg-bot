@@ -60,11 +60,13 @@ async def firewall_trial_done(bot, done: dict) -> None:
     """Итог проверки входа — новым сообщением со звуком (правка сообщения в
     Telegram беззвучна) и с единственной кнопкой «Скрыть»; сообщение о начале
     проверки убирается: под ним не остаётся кнопки отката. Удалить не вышло —
-    с него хотя бы снимаются кнопки."""
+    с него хотя бы снимаются кнопки. `on_sent` итога — отметка «сообщён»: её
+    ставит доставка, не дошёл — такт отдаст итог снова."""
     from awgbot.domain.services import Notification
     await pkg.send_notifications(bot, [Notification(config.ADMIN_ID, str(done["text"]), force_sound=True,
                                                     kind=ev.evt_firewall_rolled_back,
-                                                    variant=str(done.get("variant") or ""))])
+                                                    variant=str(done.get("variant") or ""),
+                                                    on_sent=done.get("on_sent"))])
     msg = int(done.get("msg") or 0)
     if not msg:
         return
