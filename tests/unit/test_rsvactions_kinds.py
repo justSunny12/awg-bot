@@ -22,6 +22,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 RESERVE = ROOT / "awgbot" / "domain" / "services" / "reserve"
+MOVED = ROOT / "awgbot" / "agent" / "reserve"            # тела, переехавшие в модули агента
 # Кортежи того же вида, но не действия этого исполнителя: пробы кворума
 # (исполняет runtime/quorum до передачи остального сюда) и слова журнала гостя
 # (их отправляет вызывающий как ("send", вид, тело)).
@@ -30,7 +31,7 @@ NOT_ACTIONS = {"probe", "jev", "jcnt", "jneed"}
 
 def _kinds() -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
-    for path in RESERVE.rglob("*.py"):
+    for path in [*RESERVE.rglob("*.py"), *MOVED.rglob("*.py")]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for n in ast.walk(tree):
             cands = []

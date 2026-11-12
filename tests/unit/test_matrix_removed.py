@@ -32,7 +32,8 @@ pytestmark = pytest.mark.unit
 REPO = pathlib.Path(__file__).resolve().parents[2]
 AWGBOT = REPO / "awgbot"
 PY_FILES = [p for p in sorted(AWGBOT.rglob("*.py")) if "__pycache__" not in p.parts]
-RESERVE_DIRS = (AWGBOT / "domain" / "services" / "reserve", AWGBOT / "domain" / "gateway" / "reserve")
+RESERVE_DIRS = (AWGBOT / "domain" / "services" / "reserve", AWGBOT / "domain" / "gateway" / "reserve",
+                AWGBOT / "agent" / "reserve")    # тела, переехавшие в модули агента
 
 # имена снятого — нигде в awgbot/
 GONE_NAMES = frozenset({

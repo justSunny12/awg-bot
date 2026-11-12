@@ -243,5 +243,5 @@ def test_the_facade_is_the_only_caller_of_the_two_operations():
             continue
         text = path.read_text(encoding="utf-8")
         assert "slot_run(" not in text and "pair_run(" not in text, rel
-    for rel in ("domain/services/gateway_link/link.py", "domain/services/reserve/invite.py"):
+    for rel in ("domain/services/gateway_link/link.py", "agent/reserve/pair/invite.py"):
         assert "subprocess" not in (root / rel).read_text(encoding="utf-8"), rel

@@ -18,7 +18,7 @@ from awgbot.infra import rfacct
 pytestmark = pytest.mark.unit
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-USERS = ("awgbot/agent/traffic/_rf.py", "awgbot/infra/rfacct.py", "awgbot/domain/services/reserve/rfpeer/offer.py")
+USERS = ("awgbot/agent/traffic/_rf.py", "awgbot/infra/rfacct.py", "awgbot/agent/reserve/rfpeer/offer.py")
 
 
 def test_the_accounting_users_take_the_traffic_model_rule():
