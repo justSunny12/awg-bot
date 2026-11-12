@@ -32,10 +32,10 @@ def reserve_guest_hello_body(self) -> dict | None:
 def reserve_guest_channel_key(self) -> bytes:
     """Ключ подписи гостевого канала — из PSK линка к резерву."""
     import re
-    from awgbot.common import pairproto
+    from awgbot.agent.kernel import chankeys
     conf = str(self.reserve_section().get("conf") or "")
     m = re.search(r"(?m)^\s*PresharedKey\s*=\s*(\S+)", conf)
-    return pairproto.guest_key(m.group(1)) if m else b""
+    return chankeys.guest_key(m.group(1)) if m else b""
 
 def reserve_guest_target(self) -> tuple[str, int]:
     """(адрес стороны зоны, порт гостевого канала)."""
