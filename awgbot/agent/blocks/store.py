@@ -23,3 +23,12 @@ class Store:
         with self._db.tx() as cur:
             cur.execute("INSERT INTO client_block_histories (client_id, block_reason, archived_at, close_reason) "
                         "VALUES (?, ?, ?, ?)", (profile, mask, at, reason))
+
+    def history_purge(self, table: str, cutoff_iso: str, batch_size: int) -> int:
+        """Пачка записей истории старше `cutoff_iso` — прочь (зовётся в транзакции вызывающего);
+        ответ — сколько снято."""
+        if table != "client_block_histories":
+            raise ValueError(f"история {table!r} — не этого модуля")
+        return int(self._db.conn().execute(f"DELETE FROM {table} WHERE rowid IN ("
+                                           f"  SELECT rowid FROM {table} WHERE archived_at < ? LIMIT ?)",
+                                           (cutoff_iso, batch_size)).rowcount)

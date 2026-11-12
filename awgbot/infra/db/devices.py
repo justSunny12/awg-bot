@@ -1,6 +1,10 @@
 """devices.py — устройства (AWG-пиры): создание, видимость в окне переезда,
 держатели и приглашения, когорта переезда, шлюз, точечные обновления,
 аллокация IP.
+
+Запросы — у хранилищ модулей-владельцев таблиц (устройства, трафик, слоты,
+переезд, идентичность); здесь — прежние имена, транзакции, кэш интерфейсов и
+решение, видна ли новая запись пары (состояние переезда держит слой базы).
 """
 
 from __future__ import annotations
@@ -9,7 +13,7 @@ from typing import Optional
 
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 
-from .schema import _CLIENTS_V, _DEVICE_SELECT, _device_from_row, _gateway_from_row
+from .schema import _device_from_row, _gateway_from_row
 
 
 class DevicesMixin:
@@ -21,6 +25,24 @@ class DevicesMixin:
         if store is None:
             from awgbot.agent.devices.store import Store
             store = self.__dict__["_devices_store"] = Store(self._kernel)
+        return store
+
+    @property
+    def _slots(self):
+        """Хранилище модуля слотов агента: строки `gateways` пишет оно."""
+        store = self.__dict__.get("_slots_store")
+        if store is None:
+            from awgbot.agent.slots.store import Store
+            store = self.__dict__["_slots_store"] = Store(self._kernel)
+        return store
+
+    @property
+    def _cohort(self):
+        """Хранилище модуля переезда агента: когорту переезда пишет оно."""
+        store = self.__dict__.get("_migration_store")
+        if store is None:
+            from awgbot.agent.migration.store import Store
+            store = self.__dict__["_migration_store"] = Store(self._kernel)
         return store
 
     # ── Устройства ───────────────────────────────────────────────────────────
@@ -47,56 +69,38 @@ class DevicesMixin:
         оказывается амнистией.
         """
         self.__dict__.pop("_ifaces_cache", None)
-        with self._tx() as cur:
+        with self._tx():
             did = self._devices.insert(client_id, name, private_key, public_key, preshared_key, address,
                                        int(block_reason), iface or "", twin_of, _now_iso())
-            cur.execute(
-                "INSERT INTO device_traffic (device_id, traffic_limit) VALUES (?, ?)",
-                (did, traffic_limit))
+            self._tstore.counters_new(did, traffic_limit)
             return did
 
     def get_device(self, device_id: int):
-        return _device_from_row(self._connection().execute(
-            _DEVICE_SELECT + " WHERE d.id = ?", (device_id,)).fetchone())
+        return _device_from_row(self._devices.row_of(device_id))
 
     def get_device_by_friend_code(self, code: str):
-        return _device_from_row(self._connection().execute(
-            _DEVICE_SELECT + " WHERE d.id = (SELECT k.target_id FROM claims k WHERE k.code_sha256 = ? "
-            "AND k.purpose = 'holder')", (self._code_sha(code),)).fetchone())
-
-    def _friend_visible_where(self) -> str:
-        """Гостевые выборки живут по ТОМУ ЖЕ правилу видимости, что и список
-        владельца: активная связь при рождении двойника копируется на обе
-        строки, и без фильтра друг видел бы устройство дважды — и мог бы
-        вытащить конфиг уходящего интерфейса."""
-        if self.migration_visibility_running():
-            return ("d.id NOT IN "
-                    "(SELECT twin_of FROM devices WHERE twin_of IS NOT NULL)")
-        return self._TWIN_DANGLING_OK
+        return _device_from_row(self._devices.row_by_friend_code(self._code_sha(code)))
 
     def list_held_devices(self, client_id: int) -> list:
         """Переданные устройства, которые держит профиль (чужие, но управляет он).
         По одной строке на устройство — то же правило видимости, что у списка
-        владельца."""
-        return [_device_from_row(r) for r in self._connection().execute(
-            _DEVICE_SELECT + " WHERE d.holder_client_id = ?"
-            f" AND {self._friend_visible_where()} ORDER BY d.created_at, d.id",
-            (client_id,)).fetchall()]
+        владельца: активная связь при рождении двойника копируется на обе
+        строки, и без фильтра друг видел бы устройство дважды — и мог бы
+        вытащить конфиг уходящего интерфейса."""
+        return [_device_from_row(r) for r in
+                self._devices.rows_held(client_id, self.migration_visibility_running())]
 
     def profiles_of_participant(self, participant: int) -> tuple[Optional[int], Optional[int], str]:
         """Что принадлежит участнику: (свой профиль, профиль-держатель, имя профиля). Профиль у
         участника один. Обычный — свой; он же и держатель, если профилю передавали устройства.
         Профиль вида «гость» — только держатель. Служебный никому не принадлежит."""
-        con = self._connection()
-        r = con.execute("SELECT id, kind, name FROM clients WHERE participant_id = ? AND is_service = 0",
-                        (int(participant),)).fetchone()
+        r = self._users.participant_profile(int(participant))
         if r is None:
             return None, None, ""
         pid, name = int(r["id"]), str(r["name"] or "")
         if r["kind"] == "guest":
             return None, pid, name
-        holds = con.execute("SELECT 1 FROM devices WHERE holder_client_id = ? LIMIT 1", (pid,)).fetchone()
-        return pid, (pid if holds is not None else None), name
+        return pid, (pid if self._devices.holds(pid) else None), name
 
     def set_device_holder(self, device_id: int, holder_client_id: Optional[int]) -> None:
         """Назначить держателя (None — устройство снова своё у владельца).
@@ -142,41 +146,27 @@ class DevicesMixin:
         all_rows=True — для тех, кому нужны обе: потребление в окне размазано по
         паре, и лимит, посчитанный по одной строке, дал бы двойную квоту.
         """
-        if all_rows:
-            where = "WHERE d.client_id = ?"
-        elif self.migration_visibility_running():
-            where = ("WHERE d.client_id = ? AND d.id NOT IN "
-                     "(SELECT twin_of FROM devices WHERE twin_of IS NOT NULL)")
-        else:
-            where = f"WHERE d.client_id = ? AND {self._TWIN_DANGLING_OK}"
-        return [_device_from_row(r) for r in self._connection().execute(
-            _DEVICE_SELECT + f" {where} ORDER BY is_gateway_eff DESC, d.created_at",
-            (client_id,)).fetchall()]
+        running = None if all_rows else self.migration_visibility_running()
+        return [_device_from_row(r) for r in self._devices.rows_of(client_id, running)]
 
     def list_all_devices(self) -> list:
-        return [_device_from_row(r) for r in
-                self._connection().execute(_DEVICE_SELECT).fetchall()]
+        return [_device_from_row(r) for r in self._devices.rows_all()]
 
     # ── Когорта переезда ─────────────────────────────────────────────────────
 
     def cohort_set(self, device_ids) -> None:
         """Заморозить когорту. Идемпотентно: повторное включение рычага после
         сбоя на середине не задваивает и не теряет."""
-        with self._tx() as cur:
-            cur.execute("DELETE FROM migration_cohort")
-            cur.executemany("INSERT INTO migration_cohort (device_id) VALUES (?)",
-                            [(int(d),) for d in device_ids])
+        self._cohort.cohort_put(device_ids)
 
     def cohort_ids(self) -> set[int]:
         """id старых устройств когорты. Удалённые выпадают сами — ON DELETE
         CASCADE: устройство, снесённое в окне, не должно вечно держать
         знаменатель и делать завершение недостижимым."""
-        return {int(r["device_id"]) for r in
-                self._connection().execute("SELECT device_id FROM migration_cohort")}
+        return self._cohort.cohort()
 
     def cohort_clear(self) -> None:
-        with self._tx() as cur:
-            cur.execute("DELETE FROM migration_cohort")
+        self._cohort.cohort_drop()
 
     def twins_by_origin(self) -> dict[int, int]:
         """twin_of → id двойника. Одним запросом вместо обхода: пара нужна и
@@ -231,20 +221,14 @@ class DevicesMixin:
 
     def pending_twins(self) -> list:
         """Двойники переезда без единого хендшейка — те, кого ждёт окно."""
-        return [_device_from_row(r) for r in self._connection().execute(
-            _DEVICE_SELECT + " WHERE d.twin_of IS NOT NULL "
-            "AND (t.last_handshake IS NULL OR t.last_handshake = 0)").fetchall()]
+        return [_device_from_row(r) for r in self._devices.rows_pending_twins()]
 
     def admin_device_addresses(self, admin_tg_id: int) -> list[str]:
         """Адреса (10.8.1.X) всех устройств, чей владелец — админ (по tg_id).
         Источник вайтлиста для пер-пирного SSH-к-хосту (reconcile_ssh_access).
         Служебный пользователь («устройства без профиля») исключён явно: сегодня у него
         нет tg_id, но SSH-вайтлист не должен зависеть от этого неявно."""
-        rows = self._connection().execute(
-            "SELECT d.address FROM devices d "
-            f"JOIN {_CLIENTS_V} c ON c.id = d.client_id "
-            "WHERE c.tg_id = ? AND c.is_service = 0", (admin_tg_id,)).fetchall()
-        return [r["address"] for r in rows]
+        return self._devices.admin_addresses(admin_tg_id)
 
     def device_names_by_address(self, addresses) -> dict[str, str]:
         """{адрес: имя} живых устройств по списку адресов (как в ADMIN_IPS)."""
@@ -261,7 +245,6 @@ class DevicesMixin:
         "traffic_tx_period": "device_traffic", "last_handshake": "device_traffic",
         "missing_count": "device_traffic",
     }
-    _DEVICE_KEY = {"devices": "id", "device_traffic": "device_id"}
 
     def update_device_fields(self, device_id: int, **fields) -> None:
         if "iface" in fields:
@@ -281,10 +264,7 @@ class DevicesMixin:
                 if table == "devices":
                     self._devices.put(device_id, cols)
                     continue
-                key = self._DEVICE_KEY[table]
-                assignments = ", ".join(f"{c} = ?" for c in cols)
-                values = list(cols.values()) + [device_id]
-                cur.execute(f"UPDATE {table} SET {assignments} WHERE {key} = ?", values)
+                self._tstore.columns_put(table, device_id, cols)     # счётчики и предел — у модуля трафика
             if "last_handshake" in fields and fields["last_handshake"]:
                 self._jrn_counts(cur, [(device_id, 0, 0, 0, 0, _hs_int(fields["last_handshake"]))])
             # рукопожатие пишет каждый опрос — счётчик; остальные поля — данные (отметка — после записи)
@@ -302,56 +282,42 @@ class DevicesMixin:
         пусто» и «записал» второй поток успевает сделать то же самое.
         """
         with self._tx() as cur:
-            cur.execute(
-                "UPDATE device_traffic SET last_handshake = ? WHERE device_id = ? "
-                "AND (last_handshake IS NULL OR last_handshake = '')",
-                (value, device_id))
-            won = cur.rowcount == 1
+            won = self._tstore.first_handshake(device_id, value)
             if won:
                 self._jrn_counts(cur, [(device_id, 0, 0, 0, 0, _hs_int(value))])
             return won
 
     def missing_counts(self) -> dict[int, int]:
         """Счёт пропаж пира по устройствам, одним запросом — на проход сверки пиров."""
-        return {int(r["device_id"]): int(r["missing_count"]) for r in self._connection().execute(
-            "SELECT device_id, missing_count FROM device_traffic")}
+        return self._tstore.missing_counts()
 
     # ── слоты шлюзов условной маршрутизации ───────
-    # Порядок везде один: предпочтительный первым, затем по номеру слота. Он же
-    # решает споры — кандидат на переключение, одна подсеть у двух слотов.
-    _GW_ORDER = " ORDER BY preferred DESC, id"
+    # Порядок везде один: предпочтительный первым, затем по номеру слота
+    # (хранилище модуля слотов). Он же решает споры — кандидат на переключение,
+    # одна подсеть у двух слотов.
 
     def gateways(self) -> list:
-        return [_gateway_from_row(r) for r in self._connection().execute(
-            "SELECT * FROM gateways" + self._GW_ORDER).fetchall()]
+        return [_gateway_from_row(r) for r in self._slots.all()]
 
     def gateway(self, slot_id: int):
-        return _gateway_from_row(self._connection().execute(
-            "SELECT * FROM gateways WHERE id = ?", (int(slot_id),)).fetchone())
+        return _gateway_from_row(self._slots.get(int(slot_id)))
 
     def gateway_by_device(self, device_id: int):
         """Слот устройства; в окне переезда двойник находит слот по оригиналу пары."""
-        return _gateway_from_row(self._connection().execute(
-            "SELECT g.* FROM gateways g JOIN devices d ON d.id = ? "
-            "WHERE g.device_id = d.id OR (d.twin_of IS NOT NULL AND g.device_id = d.twin_of)",
-            (int(device_id),)).fetchone())
+        return _gateway_from_row(self._slots.of_device(int(device_id)))
 
     def gateway_add(self, device_id: int, link_if: str, link_port: int, link_cidr: str,
                     *, preferred: bool = False, slot_id: Optional[int] = None):
         """Новый слот: номер — следующий свободный (или заданный), предпочтительный
         — если попросили или это первый слот вовсе."""
-        with self._tx() as cur:
+        with self._tx():
             if slot_id is None:
-                row = cur.execute("SELECT COALESCE(MAX(id), 0) + 1 AS n FROM gateways").fetchone()
-                slot_id = int(row["n"])
-            first = cur.execute("SELECT COUNT(*) AS n FROM gateways").fetchone()["n"] == 0
+                slot_id = self._slots.next_id()
+            first = self._slots.empty()
             if preferred or first:
-                cur.execute("UPDATE gateways SET preferred = 0 WHERE preferred = 1")
-            cur.execute(
-                "INSERT INTO gateways(id, device_id, link_if, link_port, link_cidr, preferred, "
-                "lan_subnets, label, created_at) VALUES (?, ?, ?, ?, ?, ?, '', '', ?)",
-                (int(slot_id), int(device_id), link_if, int(link_port), link_cidr,
-                 1 if (preferred or first) else 0, _now_iso()))
+                self._slots.preferred_clear()
+            self._slots.insert(int(slot_id), int(device_id), link_if, int(link_port), link_cidr,
+                               bool(preferred or first), _now_iso())
         return self.gateway(slot_id)
 
     def gateway_update(self, slot_id: int, **fields) -> None:
@@ -365,31 +331,27 @@ class DevicesMixin:
             return
         if "lan_subnets" in fields and not isinstance(fields["lan_subnets"], str):
             fields["lan_subnets"] = " ".join(str(n) for n in fields["lan_subnets"])
-        sets = ", ".join(f"{k} = ?" for k in fields)
-        with self._tx() as cur:
-            cur.execute(f"UPDATE gateways SET {sets} WHERE id = ?",
-                        (*fields.values(), int(slot_id)))
+        with self._tx():
+            self._slots.put(int(slot_id), fields)
 
     def gateway_set_preferred(self, slot_id: Optional[int]) -> None:
         """Снять галочку со всех и поставить одному (None — только снять), одной
         транзакцией: частичный уникальный индекс не даст двух даже на миг."""
-        with self._tx() as cur:
-            cur.execute("UPDATE gateways SET preferred = 0 WHERE preferred = 1")
+        with self._tx():
+            self._slots.preferred_clear()
             if slot_id is not None:
-                cur.execute("UPDATE gateways SET preferred = 1 WHERE id = ?", (int(slot_id),))
+                self._slots.preferred_put(int(slot_id))
 
     def gateway_delete(self, slot_id: int) -> None:
-        with self._tx() as cur:
-            cur.execute("DELETE FROM gateways WHERE id = ?", (int(slot_id),))
+        with self._tx():
+            self._slots.delete(int(slot_id))
 
     def twin_of_device(self, device_id: int):
         """Двойник устройства в окне переезда, если есть."""
-        return _device_from_row(self._connection().execute(
-            _DEVICE_SELECT + " WHERE d.twin_of = ?", (device_id,)).fetchone())
+        return _device_from_row(self._devices.row_twin(device_id))
 
     def get_device_by_pubkey(self, public_key: str):
-        return _device_from_row(self._connection().execute(
-            _DEVICE_SELECT + " WHERE d.public_key = ?", (public_key,)).fetchone())
+        return _device_from_row(self._devices.row_by_pubkey(public_key))
 
     def delete_device(self, device_id: int, archive_reason: str = "deleted") -> None:
         """Удаляет устройство. Перед удалением — снимок в историю + закрытие

@@ -7,12 +7,14 @@
 изменением, что едет в реплику) на него не действуют.
 
 Растяжка против невнимательности: таблицы ищутся в строковых литералах файла
-по словам SQL; запрос, собранный из частей без этих слов, сторож не увидит.
+по местам в запросе (`tests/sqlscan.py`); запрос, собранный из частей без этих
+слов, и имя таблицы подстановкой сторож не увидит. Таблицу из реестра сторож
+видит и в куске запроса без слова SQL (`… c JOIN client_quota q …`); незнакомое
+имя — только в литерале со словом SQL (слово «from» в прозе — не таблица).
 """
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 
 import pytest
@@ -20,19 +22,12 @@ import pytest
 from awgbot.agent.kernel import storebase, tables
 from awgbot.agent.kernel.db import Kernel
 from awgbot.proto import owners
+from tests import sqlscan
 from tests.archkit import PKG, ROOT, inherit_problems, module_name
 
 pytestmark = pytest.mark.unit
 
-_NAME = r"([A-Za-z_][A-Za-z0-9_]*)\b"
-_WRITE = re.compile(
-    r"\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM"
-    r"|CREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)"
-    r"\s+(?!SET\b)" + _NAME, re.IGNORECASE)
-# имя со скобкой вплотную — табличная функция (`json_each(…)`), а не таблица
-_READ = re.compile(r"\b(?:FROM|JOIN)\s+" + _NAME + r"(?!\()", re.IGNORECASE)
-_CTE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s+AS\s*(?:NOT\s+MATERIALIZED\s*|MATERIALIZED\s*)?\(", re.IGNORECASE)
-_SQL = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b")
+_SQL = sqlscan.SQL
 
 
 def store_files(pkg: Path = PKG) -> list[Path]:
@@ -54,49 +49,24 @@ def owner_module(path: Path, root: Path = ROOT) -> str:
     return ".".join(bits[:bits.index("store", 2)])
 
 
-def _literals(src: str) -> list[tuple[int, str]]:
-    """Строковые литералы файла, кроме описаний; f-строка — её текст с «?» на месте подстановок."""
-    tree = ast.parse(src)
-    docs = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
-            first = node.body[0]
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                docs.add(id(first.value))
-    inner = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in n.values}
-    out = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr):
-            text = "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "?"
-                           for v in node.values)
-            out.append((node.lineno, text))
-        elif (isinstance(node, ast.Constant) and isinstance(node.value, str)
-              and id(node) not in docs and id(node) not in inner):
-            out.append((node.lineno, node.value))
-    return out
-
-
 def sql_problems(module: str, src: str, reg: owners.Registry) -> list[str]:
     """«строка: что» по каждой таблице в SQL файла хранилища модуля `module`,
     которую модуль не вправе трогать."""
     out: list[str] = []
-    for line, text in _literals(src):
-        if _SQL.search(text.upper()) is None:
-            continue
-        local = {m.group(1).lower() for m in _CTE.finditer(text)}
-        written = {m.group(1) for m in _WRITE.finditer(text)}
-        read = {m.group(1) for m in _READ.finditer(text)} - written
+    for line, text in sqlscan.literals(src):
+        sql = _SQL.search(text.upper()) is not None
+        written, read = sqlscan.tables(text, need_sql=False)
         for table in sorted(written):
             rec = reg.find("db", table)
             if rec is None:
-                out.append(f"{line}: {table} — таблицы нет в реестре владения")
+                if sql:
+                    out.append(f"{line}: {table} — таблицы нет в реестре владения")
             elif not (module == rec.owner or module.startswith(rec.owner + ".")):
                 out.append(f"{line}: {table} — пишет только владелец {rec.owner}")
         for table in sorted(read):
-            if table.lower() in local:
-                continue
             if reg.find("db", table) is None:
-                out.append(f"{line}: {table} — таблицы нет в реестре владения")
+                if sql:
+                    out.append(f"{line}: {table} — таблицы нет в реестре владения")
             elif not reg.may_touch(module, "db", table):
                 out.append(f"{line}: {table} — чужая таблица: читай через api владельца или запишись в reads")
     return out
@@ -131,27 +101,56 @@ def _problems(files: list[Path], reg: owners.Registry, root: Path = ROOT) -> lis
 
 # ── сторож ───────────────────────────────────────────────────────────────────
 
-# Тела, перенесённые в каталоги хранилищ текстом как есть, которые хранилищами по форме ещё не стали:
-# операторы журнала пары применяют, откатывают и переносят события строк любой таблицы (имя таблицы
-# подстановкой, схема `main.` перед ним, номера событий в `sqlite_sequence`), а слой базы журнала и
-# хранилище пары — прежние примеси `Database` над его соединением. Файл → зачем. Перечень закрыт в обе
-# стороны: файл, у которого находок больше нет, снимается; новый файл сюда не вписывается.
-CARRIED: dict[str, str] = {
-    "awgbot/agent/reserve/journal/store/apply.py": "применение событий держателя к строкам любой таблицы",
-    "awgbot/agent/reserve/journal/store/counts.py": "пачки счётчиков: трафик устройств и архив месяца",
-    "awgbot/agent/reserve/journal/store/moments.py": "моменты решений по строкам любой таблицы",
-    "awgbot/agent/reserve/journal/store/opener.py": "база гостя по журналу: номера событий в sqlite_sequence",
-    "awgbot/agent/reserve/journal/store/rebase.py": "перенос хвоста поверх строк любой таблицы",
-    "awgbot/agent/reserve/journal/store/triggers.py": "временные триггеры на таблицах из схемы соединения",
-    "awgbot/agent/reserve/journal/store/jrn.py": "примесь Database: эпоха и номера событий (sqlite_sequence)",
-    "awgbot/agent/reserve/journal/store/jrntail.py": "примесь Database: закрытые ключи устройств хвоста",
-    "awgbot/agent/reserve/pair/store.py": "примесь Database: строка пары и администратор второго сервера "
-                                          "у идентичности, база прежней схемы — по sqlite_master",
+# Тела, перенесённые в каталоги хранилищ текстом как есть, — по файлу и по таблицам, которые им ещё
+# прощаются. Операторы всей базы журнала пары применяют, откатывают и переносят события строк любой
+# таблицы (имя таблицы подстановкой, схема `main.` перед ним, номера событий в `sqlite_sequence`,
+# сверка с `sqlite_master`): их место — каталог журнала рядом с его таблицами, а таблицы — любые; слой
+# базы журнала — эпоха и номера событий; хранилище пары узнаёт базу прежней схемы по `sqlite_master`.
+# Файл → (зачем, таблицы). Перечень закрыт в обе стороны: таблица, которой у файла больше нет в
+# находках, снимается, файл без таблиц — тоже; новые файл и таблица сюда не вписываются.
+_OPERATOR = "оператор всей базы: "
+CARRIED: dict[str, tuple[str, frozenset[str]]] = {
+    "awgbot/agent/reserve/journal/store/apply.py": (
+        _OPERATOR + "применение событий держателя к строкам любой таблицы",
+        frozenset({"device_traffic", "devices", "sqlite_master"})),
+    "awgbot/agent/reserve/journal/store/counts.py": (
+        _OPERATOR + "пачки счётчиков: трафик устройств и архив месяца",
+        frozenset({"device_traffic", "devices", "traffic_monthly"})),
+    "awgbot/agent/reserve/journal/store/moments.py": (
+        _OPERATOR + "моменты решений по строкам любой таблицы", frozenset({"sqlite_master"})),
+    "awgbot/agent/reserve/journal/store/opener.py": (
+        _OPERATOR + "база гостя по журналу: номера событий в sqlite_sequence", frozenset({"sqlite_sequence"})),
+    "awgbot/agent/reserve/journal/store/rebase.py": (
+        _OPERATOR + "перенос хвоста поверх строк любой таблицы",
+        frozenset({"clients", "device_traffic", "devices", "sqlite_master"})),
+    "awgbot/agent/reserve/journal/store/triggers.py": (
+        _OPERATOR + "временные триггеры на таблицах из схемы соединения",
+        frozenset({"sqlite_master", "sqlite_temp_master"})),
+    "awgbot/agent/reserve/journal/store/jrn.py": (
+        "примесь Database: эпоха и номера событий (sqlite_sequence)", frozenset({"sqlite_sequence"})),
+    "awgbot/agent/reserve/pair/store.py": (
+        "база прежней схемы до шага 1 (инструмент терминала раньше первого старта службы): таблицы ролей "
+        "идентичности ещё нет — проба по sqlite_master", frozenset({"sqlite_master"})),
 }
 
 
-def _carried(problem: str) -> bool:
-    return problem.split(":", 1)[0] in CARRIED
+def _where(problem: str) -> tuple[str, str]:
+    """(файл, таблица) находки «файл:строка: таблица — …»; у находки формы — таблица пустая."""
+    rel, _, rest = problem.partition(":")
+    head = rest.split(" — ", 1)[0]
+    return rel, (head.split(": ", 1)[1] if ": " in head else "")
+
+
+def _carried(problem: str, carried: dict[str, tuple[str, frozenset[str]]] = CARRIED) -> bool:
+    rel, table = _where(problem)
+    return rel in carried and table in carried[rel][1]
+
+
+def carried_stale(problems: list[str], carried: dict[str, tuple[str, frozenset[str]]]) -> list[str]:
+    """Строки перечня, которым прикрывать больше нечего: файл без находок и таблица без находки."""
+    found = {_where(p) for p in problems}
+    return [f"{rel}: {t}" for rel, (_why, names) in sorted(carried.items()) for t in sorted(names)
+            if (rel, t) not in found]
 
 
 def test_module_stores_touch_only_tables_the_registry_lets_them():
@@ -160,10 +159,22 @@ def test_module_stores_touch_only_tables_the_registry_lets_them():
 
 def test_the_carried_list_only_shrinks():
     """Строка перечня, которой прикрывать больше нечего, — готовое разрешение следующему."""
-    found = {p.split(":", 1)[0] for p in _problems(store_files(), owners.load())}
-    assert sorted(set(CARRIED) - found) == [], "находок в файле больше нет — сними строку перечня"
-    assert len(CARRIED) <= 9, "перечень перенесённых тел только сокращается"
-    assert all(len(why) >= 10 for why in CARRIED.values())
+    assert carried_stale(_problems(store_files(), owners.load()), CARRIED) == [], \
+        "находок по таблице в файле больше нет — сними её из перечня (файл без таблиц — целиком)"
+    assert len(CARRIED) <= 8, "перечень перенесённых тел только сокращается"
+    assert sum(len(names) for _why, names in CARRIED.values()) <= 16, "таблицы перечня — только вниз"
+    assert all(len(why) >= 10 and names for why, names in CARRIED.values())
+
+
+def test_the_carried_list_covers_a_file_by_its_tables_only():
+    """Сторож сторожа: файл из перечня прощается только по названным таблицам, форма — никогда."""
+    carried = {"awgbot/agent/zz/store/ops.py": ("оператор всей базы: образец", frozenset({"devices"}))}
+    assert _carried("awgbot/agent/zz/store/ops.py:3: devices — чужая таблица", carried)
+    assert not _carried("awgbot/agent/zz/store/ops.py:4: clients — чужая таблица", carried)
+    assert not _carried("awgbot/agent/zz/store.py: нет класса Store", carried)
+    assert carried_stale(["awgbot/agent/zz/store/ops.py:3: devices — чужая таблица"], carried) == []
+    assert carried_stale(["awgbot/agent/zz/store/ops.py:3: clients — чужая таблица"], carried) == [
+        "awgbot/agent/zz/store/ops.py: devices"]
 
 
 # ── основание хранилища ──────────────────────────────────────────────────────
@@ -280,6 +291,25 @@ def test_a_foreign_table_fails(sql, what):
     src = f"class Store:\n    def __init__(self, kernel):\n        self.q = {sql!r}\n"
     found = sql_problems("agent.zzthings", src, REGISTRY)
     assert len(found) == 1 and what in found[0], found
+
+
+@pytest.mark.parametrize("sql, want", [
+    ("SELECT * FROM main.devices WHERE id = ?", ["devices — чужая таблица"]),
+    ("DELETE FROM main . devices WHERE id = ?", ["devices — пишет только владелец agent.devices"]),
+    ("INSERT INTO main.things (name) VALUES (?)", []),
+    ("SELECT name FROM main.sqlite_master WHERE type = 'table'", ["sqlite_master — таблицы нет в реестре"]),
+    ("CREATE TEMP TRIGGER t AFTER UPDATE OF name ON things BEGIN SELECT 1; END", []),
+    ("UPDATE OF block_reason", []),
+    (" c JOIN devices d ON d.id = c.device", ["devices — чужая таблица"]),
+    ("rows from the pool", []),
+    ("SELECT * FROM main.?", []),
+])
+def test_a_schema_name_and_a_trigger_column_are_not_tables(sql, want):
+    """`main.x` — таблица x, `UPDATE OF колонка` — не таблица; таблица реестра видна и в куске
+    запроса без слова SQL, а незнакомое слово после «from» в прозе — нет."""
+    src = f"class Store:\n    def __init__(self, kernel):\n        self.q = {sql!r}\n"
+    found = [p.split(": ", 1)[1] for p in sql_problems("agent.zzthings", src, REGISTRY)]
+    assert len(found) == len(want) and all(w in f for w, f in zip(want, found)), found
 
 
 def test_a_foreign_table_fails_in_an_f_string_and_in_a_split_literal():

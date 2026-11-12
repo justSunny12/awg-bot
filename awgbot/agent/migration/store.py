@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, Iterable
 
 from awgbot.agent.kernel import state, storebase
 from awgbot.agent.kernel.db import COUNTERS, DATA, Kernel
@@ -42,3 +42,21 @@ class Store:
             state.put(cur, key, value)
             self._kernel.note(DATA if _replicated(key) else COUNTERS)    # отметка — после записи
         return True
+
+    # ── когорта переезда (`migration_cohort`) ────────────────────────────────
+
+    def cohort_put(self, device_ids: Iterable[int | str]) -> None:
+        """Когорта целиком — заново (повторное включение рычага не задваивает и не теряет)."""
+        with self._db.tx() as cur:
+            cur.execute("DELETE FROM migration_cohort")
+            cur.executemany("INSERT INTO migration_cohort (device_id) VALUES (?)",
+                            [(int(d),) for d in device_ids])
+
+    def cohort(self) -> set[int]:
+        """Записи старых устройств когорты (удалённые выпадают каскадом)."""
+        return {int(r["device_id"]) for r in
+                self._db.conn().execute("SELECT device_id FROM migration_cohort")}
+
+    def cohort_drop(self) -> None:
+        with self._db.tx() as cur:
+            cur.execute("DELETE FROM migration_cohort")

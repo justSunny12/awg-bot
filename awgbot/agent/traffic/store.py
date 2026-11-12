@@ -24,6 +24,11 @@ CountRow = tuple[int, int, int, int, int, int | None]
 
 _COUNTERS: Final = ("traffic_limit, traffic_rx_month, traffic_tx_month, traffic_rx_period, traffic_tx_period, "
                     "rf_rx_month, rf_tx_month")
+# таблицы модуля, чьи колонки прежний слой базы правит точечно, → колонка ключа строки
+_ROW_KEYS: Final = {"client_quota": "client_id", "device_traffic": "device_id"}
+# истории модуля, которые чистит срок хранения
+_HISTORIES: Final = frozenset({"client_quota_histories", "device_quota_histories", "traffic_monthly",
+                               "server_traffic_monthly"})
 
 
 class Journal(Protocol):
@@ -308,6 +313,58 @@ class Store:
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                         (dev, owners[dev], month, r["traffic_rx_month"], r["traffic_tx_month"],
                          r["rf_rx_month"], r["rf_tx_month"], at))
+
+    def history_purge(self, table: str, cutoff_iso: str, batch_size: int) -> int:
+        """Пачка записей истории старше `cutoff_iso` — прочь; ответ — сколько снято."""
+        if table not in _HISTORIES:
+            raise ValueError(f"история {table!r} — не этого модуля")
+        return int(self._q(f"DELETE FROM {table} WHERE rowid IN ("
+                           f"  SELECT rowid FROM {table} WHERE archived_at < ? LIMIT ?)",
+                           (cutoff_iso, batch_size)).rowcount)
+
+    # ── прежний слой базы ────────────────────────────────────────────────────
+    # Записи ниже зовутся в транзакции вызывающего (слой базы её открыл): своей у них нет,
+    # отметку вида транзакции ставит он.
+
+    def quota_new(self, profile: int, limit: int) -> None:
+        """Строка квоты нового профиля."""
+        self._q("INSERT INTO client_quota (client_id, traffic_limit) VALUES (?, ?)", (profile, limit))
+
+    def quota_empty(self, profile: int) -> None:
+        """Строка квоты гостевого и служебного профиля — умолчания схемы."""
+        self._q("INSERT INTO client_quota (client_id) VALUES (?)", (profile,))
+
+    def marks_row(self, profile: int) -> Row | None:
+        """Строка с отметками уведомлений месяца (как лежит в базе)."""
+        row: Row | None = self._q("SELECT traffic_notified FROM client_quota WHERE client_id = ?",
+                                  (profile,)).fetchone()
+        return row
+
+    def counters_new(self, device: int, limit: int) -> None:
+        """Строка счётчиков нового устройства."""
+        self._q("INSERT INTO device_traffic (device_id, traffic_limit) VALUES (?, ?)", (device, limit))
+
+    def columns_put(self, table: str, key: int, cols: Mapping[str, object]) -> None:
+        """Точечная правка колонок строки квоты профиля или счётчиков устройства."""
+        column = _ROW_KEYS.get(table)
+        if column is None:
+            raise ValueError(f"таблица {table!r} — не этого модуля")
+        assignments = ", ".join(f"{c} = ?" for c in cols)
+        values = list(cols.values()) + [key]
+        self._db.conn().execute(f"UPDATE {table} SET {assignments} WHERE {column} = ?", values)
+
+    def first_handshake(self, device: int, value: str) -> bool:
+        """Записать первое рукопожатие устройства; True — только тому, кто записал
+        (условие — в самом UPDATE)."""
+        cur = self._q(
+            "UPDATE device_traffic SET last_handshake = ? WHERE device_id = ? "
+            "AND (last_handshake IS NULL OR last_handshake = '')",
+            (value, device))
+        return bool(cur.rowcount == 1)
+
+    def missing_counts(self) -> dict[int, int]:
+        return {int(r["device_id"]): int(r["missing_count"]) for r in self._q(
+            "SELECT device_id, missing_count FROM device_traffic")}
 
     def server_rf_archive(self, month: str, rx: int, tx: int, at: str) -> None:
         """Итог трафика сервера через шлюзы за месяц; нулевой месяц не пишется."""

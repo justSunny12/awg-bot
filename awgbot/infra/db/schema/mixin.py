@@ -17,8 +17,9 @@ log = logging.getLogger("awgbot.db")
 
 
 class SchemaMixin:
-    """Инициализация схемы. Требует ядро (_connection/_tx) и _insert_guest
-    из ClientsMixin (служебный пользователь)."""
+    """Инициализация схемы. Требует ядро (_connection/_tx) и хранилища модулей
+    соседних примесей (служебный пользователь — профили, сроки, трафик; двойники —
+    устройства; строка эпохи журнала — примесь журнала)."""
 
     # ── Инициализация ────────────────────────────────────────────────────────
 
@@ -78,10 +79,7 @@ class SchemaMixin:
         [id двойников по возрастанию]}. Такие пары рождали параллельные
         включения рычага прежних выпусков."""
         out: dict[int, list[int]] = {}
-        for r in self._connection().execute(
-                "SELECT id, twin_of FROM devices WHERE twin_of IS NOT NULL AND twin_of IN "
-                "(SELECT twin_of FROM devices WHERE twin_of IS NOT NULL GROUP BY twin_of HAVING COUNT(*) > 1) "
-                "ORDER BY twin_of, id"):
+        for r in self._devices.twin_dups():
             out.setdefault(int(r["twin_of"]), []).append(int(r["id"]))
         return out
 
@@ -115,13 +113,7 @@ class SchemaMixin:
                         "ON devices(twin_of) WHERE twin_of IS NOT NULL")
         return True
 
-    def _ensure_jrn_meta(self) -> None:
-        """Строка эпохи (держатель — этот процесс, пока передачи не было); на
-        старте applying — 0: отметка, по ошибке ушедшая в коммит, не должна
-        заглушить запрет."""
-        with self._tx() as cur:
-            cur.execute("INSERT OR IGNORE INTO jrn_meta (id) VALUES (1)")
-            cur.execute("UPDATE jrn_meta SET applying = 0 WHERE id = 1 AND applying <> 0")
+    # строку эпохи журнала (`_ensure_jrn_meta`) заводит примесь журнала — его таблица
 
     DB_LINE_KEY = "db_line"
 
@@ -140,28 +132,16 @@ class SchemaMixin:
         пользователю. У него нет tg_id/периода, is_service=1, и логика уведомлений/
         блокировок его игнорирует. Подписка/квота (1:1) создаются вместе с ним.
         """
-        row = self._connection().execute(
-            "SELECT id, name FROM clients WHERE is_service = 1 LIMIT 1"
-        ).fetchone()
+        row = self._users.service_row()
         if row is None:
-            with self._tx() as cur:
-                cur.execute(
-                    """INSERT INTO clients
-                       (name, device_limit, activation_status, is_service, created_at)
-                       VALUES (?, 0, 'active', 1, ?)""",
-                    (SERVICE_CLIENT_NAME, _now_iso()),
-                )
-                cid = cur.lastrowid
-                cur.execute(
-                    "INSERT INTO client_subscription (client_id, period_start, "
-                    "period_end, period_kind, status) VALUES (?, NULL, NULL, NULL, 'active')",
-                    (cid,))
-                cur.execute("INSERT INTO client_quota (client_id) VALUES (?)", (cid,))
+            with self._tx():
+                cid = self._users.service_insert(SERVICE_CLIENT_NAME, _now_iso())
+                self._subs.sub_service(cid)
+                self._tstore.quota_empty(cid)
         elif row[1] == LEGACY_SERVICE_CLIENT_NAME:
             # прежнее имя — только если админ его не менял; имя сверяется тем же SELECT, а не
             # условием UPDATE: пустой UPDATE на каждом старте всё равно открывал бы транзакцию
             # (коммит и сброс кэша доступа). Один раз — и строка в журнал: иначе факт виден только базой
-            with self._tx() as cur:
-                cur.execute("UPDATE clients SET name = ? WHERE id = ? AND name = ?",
-                            (SERVICE_CLIENT_NAME, row[0], LEGACY_SERVICE_CLIENT_NAME))
+            with self._tx():
+                self._users.service_rename(row[0], SERVICE_CLIENT_NAME, LEGACY_SERVICE_CLIENT_NAME)
             log.info("служебная группа «%s» переименована в «%s»", LEGACY_SERVICE_CLIENT_NAME, SERVICE_CLIENT_NAME)

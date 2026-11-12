@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import ContextManager, Final
+from typing import ContextManager, Final, Mapping
 
 from awgbot.agent.kernel import storebase
 from awgbot.agent.kernel.db import Kernel
 
 _BINDING: Final = "i.provider, i.subject, i.label, i.handle, i.seen_at, i.created_at"
+# что привязка говорит о человеке — колонки, которые прежний слой правит точечно
+_BINDING_SAYS: Final = frozenset({"label", "handle", "seen_at"})
 
 Row = sqlite3.Row                                       # строка запроса: столбцы — по именам
 
@@ -104,6 +106,15 @@ class Store:
         cur = self._q("UPDATE identities SET label = ?, handle = ?, seen_at = ? WHERE provider = ? AND subject = ?",
                       (label, handle, at, provider, subject))
         return cur.rowcount > 0
+
+    def binding_put(self, binding: int, cols: Mapping[str, object]) -> None:
+        """Точечная правка того, что привязка говорит о человеке (имя, короткое имя, отметка
+        сверки) — по номеру привязки; колонки — по порядку `cols`."""
+        bad = set(cols) - _BINDING_SAYS
+        if bad:
+            raise ValueError(f"identities: неизвестные колонки {sorted(bad)}")
+        sets = ", ".join(f"{c} = ?" for c in cols)
+        self._q(f"UPDATE identities SET {sets} WHERE id = ?", (*cols.values(), binding))
 
     def subject_taken(self, provider: str, subject: str) -> bool:
         """Привязка с таким именем у кого-то есть."""

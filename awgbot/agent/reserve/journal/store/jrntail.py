@@ -40,7 +40,7 @@ class JrnTailMixin:
         keys = {}
         for ev in events:
             if ev.t == "devices" and ev.op == "I" and ev.k.get("id") is not None:
-                row = c.execute("SELECT public_key, private_key FROM devices WHERE id = ?", (ev.k["id"],)).fetchone()
+                row = self._devices.keys_row(ev.k["id"])      # хранилище устройств — на соединении этой транзакции
                 if row is not None and row[0] and row[1]:
                     keys[str(row[0])] = str(row[1])
         if not keys:
@@ -59,9 +59,7 @@ class JrnTailMixin:
             c.execute("UPDATE jrn_meta SET applying = 1 WHERE id = 1")
             try:
                 for pub, priv in list(keys.items()):
-                    cur = c.execute("UPDATE devices SET private_key = ? WHERE public_key = ? AND "
-                                    "(private_key IS NULL OR private_key = '')", (priv, pub))
-                    if cur.rowcount:
+                    if self._devices.private_key_restore(pub, priv):
                         n += 1
                         keys.pop(pub)
             finally:

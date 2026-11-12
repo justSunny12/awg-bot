@@ -39,6 +39,14 @@ class JrnMixin:
         finally:
             conn.execute("PRAGMA synchronous = NORMAL")
 
+    def _ensure_jrn_meta(self) -> None:
+        """Строка эпохи (держатель — этот процесс, пока передачи не было); на
+        старте applying — 0: отметка, по ошибке ушедшая в коммит, не должна
+        заглушить запрет. Зовёт init_schema слоя базы."""
+        with self._tx() as cur:
+            cur.execute("INSERT OR IGNORE INTO jrn_meta (id) VALUES (1)")
+            cur.execute("UPDATE jrn_meta SET applying = 0 WHERE id = 1 AND applying <> 0")
+
     def jrn_meta(self) -> dict:
         row = self._connection().execute("SELECT " + ", ".join(_COLS) + " FROM jrn_meta WHERE id = 1").fetchone()
         if row is None:

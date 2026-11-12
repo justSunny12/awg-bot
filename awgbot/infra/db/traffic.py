@@ -3,8 +3,8 @@ traffic_samples как база для дельт опросчика.
 
 Счётчики, пределы и базы дельт — таблицы модуля трафика агента: прежние имена
 пишут и читают их его хранилищем (`agent/traffic/store.py`), а не своим SQL.
-Здесь остаётся то, что знает о чужих таблицах: какие устройства чьи и какие
-стоят в слотах шлюзов.
+Какие устройства чьи и какие стоят в слотах шлюзов, отвечает хранилище модуля
+устройств — сюда приходят номера.
 """
 
 from __future__ import annotations
@@ -60,14 +60,12 @@ class TrafficMixin:
         """Сброс ПЕРИОДНЫХ счётчиков устройств пользователя (при новом периоде).
         Месячные НЕ трогаем — у них свой цикл."""
         with self._tx():
-            ids = [int(r["id"]) for r in self._connection().execute(
-                "SELECT id FROM devices WHERE client_id = ?", (client_id,))]
+            ids = self._devices.ids_of(client_id)
             self._tstore.period_zero(int(client_id), ids)
 
     def _owned_not_gateway(self, client_id: int) -> list[int]:
         """Устройства профиля (обе записи пары), кроме слотов шлюзов и их двойников."""
-        return [int(r["id"]) for r in self._connection().execute(
-            f"SELECT d.id FROM devices d WHERE d.client_id = ? AND {self._NOT_GATEWAY_SQL}", (client_id,))]
+        return self._devices.ids_not_gateway(client_id)
 
     def get_client_traffic(self, client_id: int) -> dict[str, int]:
         """Суммарный трафик пользователя по устройствам (месяц + период)."""
@@ -82,15 +80,10 @@ class TrafficMixin:
 
     # ── учёт РФ-трафика ──────────────────────────
 
-    _NOT_GATEWAY_SQL = """NOT EXISTS
-                 (SELECT 1 FROM gateways g WHERE g.device_id = d.id
-                     OR (d.twin_of IS NOT NULL AND g.device_id = d.twin_of))"""
-
     def rf_acct_devices(self) -> list[tuple[int, str]]:
         """[(device_id, address)] — все устройства, кроме шлюзов и их двойников:
         им счётчики в ядре; кто из них имеет доступ к функции, решает интерфейс."""
-        return [(int(r["id"]), str(r["address"] or "")) for r in self._connection().execute(
-            f"SELECT d.id, d.address FROM devices d WHERE {self._NOT_GATEWAY_SQL} ORDER BY d.id")]
+        return self._devices.rf_acct()
 
     def rf_samples_all(self) -> dict[int, tuple[int, int]]:
         return self._tstore.rf_samples()
@@ -109,8 +102,7 @@ class TrafficMixin:
 
     def rf_by_client(self) -> dict[int, tuple[int, int]]:
         """client_id → (rx, tx) РФ за месяц, без шлюзов; профили без строк счётчиков не называются."""
-        owner = {int(r["id"]): int(r["client_id"]) for r in self._connection().execute(
-            f"SELECT d.id, d.client_id FROM devices d WHERE {self._NOT_GATEWAY_SQL}")}
+        owner = self._devices.owners_not_gateway()
         out: dict[int, tuple[int, int]] = {}
         for dev, c in self._tstore.counters(owner).items():
             rx, tx = out.get(owner[dev], (0, 0))

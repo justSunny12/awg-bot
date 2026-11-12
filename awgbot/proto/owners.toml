@@ -70,32 +70,41 @@
 
 # ── таблицы базы ────────────────────────────────────────────────────────────
 
+# Чтения чужих таблиц в хранилищах (`reads` у таблиц ниже) — выборки прежнего слоя базы одной
+# строкой, тем же текстом: профиль со сроком, квотой и аккаунтом Telegram (users), запись
+# устройства со счётчиками, слотом, кодом передачи, держателем и владельцем, списки субъекта
+# маршрутизации (devices), слот устройства (slots), администратор второго сервера (reserve.pair).
 [db.clients]
 owner = "agent.users"
+reads = ["agent.devices"]
 jrn = { block_reason = "маска", "*" = "решение" }
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 
 [db.client_subscription]
 owner = "agent.subscription"
+reads = ["agent.users"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 
 [db.client_quota]
 owner = "agent.traffic"
+reads = ["agent.users"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 
 [db.client_grace]
 owner = "agent.subscription"
+reads = ["agent.users"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 
 [db.client_pause]
 owner = "agent.subscription"
+reads = ["agent.users"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
@@ -103,12 +112,14 @@ replica = { pkg = "in", merge = "rows" }
 # закрытый ключ устройства от основы к резерву не едет: в реплике он пуст
 [db.devices]
 owner = "agent.devices"
+reads = ["agent.users", "agent.slots"]
 jrn = { block_reason = "маска", private_key = "секрет", "*" = "решение" }
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
 
 [db.device_traffic]
 owner = "agent.traffic"
+reads = ["agent.devices"]
 jrn = { traffic_limit = "решение", missing_count = "местное", "*" = "счётчик" }
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
@@ -148,6 +159,7 @@ replica = { pkg = "in", merge = "rep" }
 # локальные сети и подписи шлюзов основы в реплике обрезаны (util/dbnames.HOST_TRIMMED)
 [db.gateways]
 owner = "agent.slots"
+reads = ["agent.devices"]
 jrn = "хост"
 backup = "in"
 replica = { pkg = "in", merge = "cur" }
@@ -299,6 +311,7 @@ replica = { pkg = "in", merge = "rows" }
 # роль администратора второго сервера меняет пара — у следующего её пишет держатель
 [db.participant_roles]
 owner = "agent.identity"
+reads = ["agent.reserve.pair"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
@@ -307,6 +320,7 @@ replica = { pkg = "in", merge = "rows" }
 # администратор этого, ключи API основы у гостя не действуют
 [db.identities]
 owner = "agent.identity"
+reads = ["agent.users", "agent.devices", "agent.reserve.pair"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }
@@ -322,6 +336,7 @@ replica = { pkg = "out", merge = "cur" }
 # администратора живёт десять минут и только на своём сервере
 [db.claims]
 owner = "agent.identity"
+reads = ["agent.users", "agent.devices"]
 jrn = "решение"
 backup = "in"
 replica = { pkg = "in", merge = "rows" }

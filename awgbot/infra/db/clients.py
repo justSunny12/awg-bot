@@ -1,6 +1,9 @@
 """clients.py — пользователи: создание/активация, точечные обновления по
 нормализованным таблицам, типизированные врайтеры pause/grace, пороги
 уведомлений, гостевые профили и имена Telegram.
+
+Запросы — у хранилищ модулей-владельцев таблиц (профили, сроки, трафик,
+идентичность, устройства); здесь — прежние имена, транзакции и порядок записей.
 """
 
 from __future__ import annotations
@@ -9,8 +12,9 @@ from typing import Optional
 
 from awgbot.util.timeutil import now_iso as _now_iso  # единый источник времени (хранение — UTC+3)
 from awgbot.agent import models
+from awgbot.agent.users import store as _users_store
 
-from .schema import _CLIENT_SELECT, _CLIENTS_V, _client_from_row
+from .schema import _client_from_row
 
 # поля профиля, которые теперь живут у идентичности агента: аккаунт Telegram и что он говорит
 # об имени — у привязки участника профиля, код приглашения — хэшем в таблице кодов
@@ -42,32 +46,22 @@ class ClientsMixin:
     ) -> int:
         """Создаёт пользователя в статусе pending (ждёт активации инвайта). tg_id пока NULL.
         Заводит сопутствующие 1:1 подписку и квоту. Возвращает id нового пользователя."""
-        with self._tx() as cur:
+        with self._tx():
             cid = self._users.insert(name, device_limit, _now_iso())
             self._code_put("profile", cid, invite_code)
-            cur.execute(
-                "INSERT INTO client_subscription (client_id, period_start, period_end, "
-                "period_kind, status) VALUES (?, ?, ?, ?, 'active')",
-                (cid, period_start, period_end, period_kind))
-            cur.execute(
-                "INSERT INTO client_quota (client_id, traffic_limit) VALUES (?, ?)",
-                (cid, traffic_limit))
+            self._subs.sub_new(cid, period_start, period_end, period_kind)
+            self._tstore.quota_new(cid, traffic_limit)
             return cid
 
     def get_client(self, client_id: int):
-        return _client_from_row(self._connection().execute(
-            _CLIENT_SELECT + " WHERE c.id = ?", (client_id,)).fetchone())
+        return _client_from_row(self._users.client(client_id))
 
     def get_client_by_tg(self, tg_id: int):
-        return _client_from_row(self._connection().execute(
-            _CLIENT_SELECT + " WHERE c.tg_id = ?", (tg_id,)).fetchone())
+        return _client_from_row(self._users.client_by_tg(tg_id))
 
     def get_client_by_invite(self, invite_code: str):
         """Ищет pending-пользователя по неигашеному инвайт-коду."""
-        return _client_from_row(self._connection().execute(
-            _CLIENT_SELECT + " WHERE c.id = (SELECT k.target_id FROM claims k WHERE k.code_sha256 = ? "
-            "AND k.purpose = 'profile') AND c.activation_status = 'pending'",
-            (self._code_sha(invite_code),)).fetchone())
+        return _client_from_row(self._users.client_by_invite(self._code_sha(invite_code)))
 
     def list_clients(self, include_service: bool = False,
                      exclude_tg: Optional[int] = None,
@@ -78,29 +72,9 @@ class ClientsMixin:
         """Профили-владельцы. Гости (kind = guest) по умолчанию исключены: у них
         нет подписки, квоты и лимита — проверкам сроков, трафика, спискам админа
         и рассылке там делать нечего."""
-        q = _CLIENT_SELECT + " WHERE 1=1"
-        params: list = []
-        if not include_service:
-            q += " AND c.is_service = 0"
-        if not include_guests:
-            q += " AND c.kind = 'owner'"
-        if paused_only:
-            q += " AND p.pause_active_since IS NOT NULL"
-        if active_finite_only:
-            # активированные с конечным периодом — кандидаты проверки сроков;
-            # бессрочные и неактивированные в Python отсеивались после полного JOIN
-            q += " AND c.activation_status = 'active' AND s.period_end IS NOT NULL"
-        if exclude_tg is not None:
-            q += " AND (c.tg_id IS NULL OR c.tg_id != ?)"
-            params.append(exclude_tg)
-        # admin_first_tg: профиль администратора всегда идёт первым в списке.
-        if admin_first_tg is not None:
-            q += " ORDER BY (c.tg_id = ?) DESC, c.is_service DESC, c.name COLLATE NOCASE"
-            params.append(admin_first_tg)
-        else:
-            q += " ORDER BY c.is_service DESC, c.name COLLATE NOCASE"
-        return [_client_from_row(r) for r in
-                self._connection().execute(q, params).fetchall()]
+        return [_client_from_row(r) for r in self._users.clients(
+            include_service=include_service, exclude_tg=exclude_tg, admin_first_tg=admin_first_tg,
+            paused_only=paused_only, active_finite_only=active_finite_only, include_guests=include_guests)]
 
     def activate_client(self, client_id: int, tg_id: int) -> None:
         """Привязывает tg_id к пользователю и гасит инвайт-код (одноразовость)."""
@@ -132,15 +106,14 @@ class ClientsMixin:
         """Участник, оставшийся без профиля и без ролей, уходит со своими привязками."""
         if pid is None:
             return
-        if cur.execute("SELECT 1 FROM clients WHERE participant_id = ?", (pid,)).fetchone() is None \
-                and not self._ident.roles(int(pid)):
+        if not self._users.participant_used(pid) and not self._ident.roles(int(pid)):
             self._ident.participant_drop(int(pid))
 
     def _profile_bind(self, cur, client_id: int, tg_id) -> None:
         """Профилю — участник с аккаунтом Telegram `tg_id` (None — профиль ничей).
         Аккаунт уже у участника — берётся он; иначе участник заводится. Прежний
         участник профиля, оставшийся ни с чем, убирается."""
-        row = cur.execute("SELECT participant_id FROM clients WHERE id = ?", (client_id,)).fetchone()
+        row = self._users.participant_row(client_id)
         if row is None:
             return
         old = row["participant_id"]
@@ -191,15 +164,12 @@ class ClientsMixin:
 
     def _profile_label(self, cur, client_id: int, fields: dict) -> None:
         """Имя, короткое имя и отметка сверки — у основной привязки Telegram участника профиля."""
-        row = cur.execute(
-            "SELECT MIN(i.id) AS id FROM clients c JOIN identities i ON i.participant_id = c.participant_id "
-            "AND i.provider = 'telegram' WHERE c.id = ?", (client_id,)).fetchone()
+        row = self._users.main_binding(client_id)
         if row is None or row["id"] is None:
             return                                       # у профиля нет аккаунта — имени взяться неоткуда
         cols = {"tg_name": "label", "tg_username": "handle", "tg_name_at": "seen_at"}
-        sets = ", ".join(f"{cols[k]} = ?" for k in fields)
-        values = [("" if v is None and k != "tg_name_at" else v) for k, v in fields.items()]
-        cur.execute(f"UPDATE identities SET {sets} WHERE id = ?", (*values, int(row["id"])))
+        self._ident.binding_put(int(row["id"]), {cols[k]: ("" if v is None and k != "tg_name_at" else v)
+                                                 for k, v in fields.items()})
 
     # Карта: поле → (таблица, ключевая-колонка, ленивая-ли). Ленивые (grace/pause)
     # создаются строкой при первой записи. Идентити-поля — в clients.
@@ -223,10 +193,6 @@ class ClientsMixin:
         "pause_mode": "client_pause",
         "pause_saved_end": "client_pause", "resume_code": "client_pause",
     }
-    _CLIENT_LAZY = {"client_grace", "client_pause"}
-    _CLIENT_KEY = {"clients": "id", "client_subscription": "client_id",
-                   "client_quota": "client_id", "client_grace": "client_id",
-                   "client_pause": "client_id"}
 
     # ── Типизированные врайтеры процессов (pause/grace/friend) ───────────────
     # Явная альтернатива update_client_fields(pause_*=...): принимают доменный
@@ -235,33 +201,18 @@ class ClientsMixin:
 
     def save_pause(self, client_id: int, pause: "models.PauseState") -> None:
         """Upsert строки паузы из доменного объекта (ленивая 1:1)."""
-        with self._tx() as cur:
-            cur.execute(
-                """INSERT INTO client_pause
-                   (client_id, pause_active_since, pause_reserved_days,
-                    pause_used_days, pause_balance_days, pause_mode, pause_saved_end,
-                    resume_code)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(client_id) DO UPDATE SET
-                     pause_active_since=excluded.pause_active_since,
-                     pause_reserved_days=excluded.pause_reserved_days,
-                     pause_used_days=excluded.pause_used_days,
-                     pause_balance_days=excluded.pause_balance_days,
-                     pause_mode=excluded.pause_mode,
-                     pause_saved_end=excluded.pause_saved_end,
-                     resume_code=excluded.resume_code""",
-                (client_id, pause.active_since, pause.reserved_days,
-                 pause.used_days, pause.balance_days, str(pause.mode) if pause.mode else None,
-                 pause.saved_end, pause.resume_code))
+        # строку приостановки целиком пишет хранилище модуля подписок (те же колонки и тот же upsert)
+        with self._tx():
+            self._subs.pause_put(client_id, since=pause.active_since, reserved=pause.reserved_days,
+                                 used=pause.used_days, balance=pause.balance_days,
+                                 mode=str(pause.mode) if pause.mode else None,
+                                 saved_end=pause.saved_end, code=pause.resume_code)
 
     def set_pause_balance(self, client_id: int, days: int) -> None:
         """Счёт дней паузы — отдельно от эпизода: строка паузы ленивая, и
         после сброса периода (archive_pause удаляет её) баланс кладётся заново."""
-        with self._tx() as cur:
-            cur.execute(
-                """INSERT INTO client_pause (client_id, pause_balance_days) VALUES (?, ?)
-                   ON CONFLICT(client_id) DO UPDATE SET pause_balance_days=excluded.pause_balance_days""",
-                (client_id, max(0, int(days))))
+        with self._tx():
+            self._subs.balance_put(client_id, days)
 
     def client_mask_apply(self, client_id: int, or_bits: int = 0, and_bits: int = -1) -> int:
         """block_reason пользователя = (block_reason | or_bits) & and_bits одним UPDATE;
@@ -298,16 +249,16 @@ class ClientsMixin:
             by_table.setdefault(table, {})[k] = v
         if not by_table:
             return
-        with self._tx() as cur:
+        with self._tx():
             for table, cols in by_table.items():
-                key = self._CLIENT_KEY[table]
-                if table in self._CLIENT_LAZY:
-                    # гарантировать строку ленивой таблицы
-                    cur.execute(
-                        f"INSERT OR IGNORE INTO {table} ({key}) VALUES (?)", (client_id,))
-                assignments = ", ".join(f"{c} = ?" for c in cols)
-                values = list(cols.values()) + [client_id]
-                cur.execute(f"UPDATE {table} SET {assignments} WHERE {key} = ?", values)
+                # строку правит хранилище владельца таблицы; ленивую строку (отсрочка,
+                # приостановка) оно же заводит при первой записи
+                if table == "clients":
+                    self._users.columns_put(client_id, cols)
+                elif table == "client_quota":
+                    self._tstore.columns_put(table, client_id, cols)
+                else:
+                    self._subs.columns_put(table, client_id, cols)
 
     def delete_client(self, client_id: int, archive_reason: str = "deleted", *, keep_participant: bool = False) -> None:
         """Удаляет пользователя. Устройства уносятся каскадом (ON DELETE CASCADE).
@@ -321,10 +272,9 @@ class ClientsMixin:
             raise ValueError("Нельзя удалить служебного пользователя")
         with self._tx() as cur:
             if archive_reason:
-                for dr in cur.execute("SELECT id FROM devices WHERE client_id = ?",
-                                      (client_id,)).fetchall():
-                    self.archive_friend(dr["id"], archive_reason, cur)
-                    self.archive_device_snapshot(dr["id"], archive_reason, cur)
+                for did in self._devices.ids_of(client_id):
+                    self.archive_friend(did, archive_reason, cur)
+                    self.archive_device_snapshot(did, archive_reason, cur)
                 # закрыть/снять все эпизоды пользователя на момент смерти — иначе
                 # CASCADE унесёт их без следа в аудите
                 self.archive_subscription(client_id, archive_reason)
@@ -332,11 +282,11 @@ class ClientsMixin:
                 self.archive_pause(client_id, archive_reason)
                 self.archive_grace(client_id, archive_reason)
                 self.archive_client_snapshot(client_id, archive_reason, cur)
-            owner = cur.execute("SELECT participant_id FROM clients WHERE id = ?", (client_id,)).fetchone()
+            owner = self._users.participant_row(client_id)
             self._ident.claim_drop_target("profile", int(client_id))
-            for dr in cur.execute("SELECT id FROM devices WHERE client_id = ?", (client_id,)).fetchall():
-                self._ident.claim_drop_target("holder", int(dr["id"]))    # коды передачи устройств уходят с ними
-            cur.execute("DELETE FROM clients WHERE id = ?", (client_id,))
+            for did in self._devices.ids_of(client_id):
+                self._ident.claim_drop_target("holder", did)              # коды передачи устройств уходят с ними
+            self._users.delete(client_id)
             if owner is not None and not keep_participant:
                 self._participant_gc(cur, owner["participant_id"])
 
@@ -349,9 +299,7 @@ class ClientsMixin:
         остальной код не знал про сериализацию. Если однажды заменим на отдельную
         таблицу — меняются только get_notified/add_notified/reset_notified.
         """
-        row = self._connection().execute(
-            "SELECT notified_thresholds FROM client_subscription WHERE client_id = ?",
-            (client_id,)).fetchone()
+        row = self._subs.notified_row(client_id)
         if not row or not row["notified_thresholds"]:
             return set()
         return {int(x) for x in row["notified_thresholds"].split(",") if x.strip()}
@@ -375,9 +323,7 @@ class ClientsMixin:
         """Множество уже отправленных трафик-уведомлений (строковые метки:
         'cli80','cli_over','bonus','dev80:{id}','dev_over:{id}'). Сбрасывается
         1-го числа вместе с накоплением. CSV внутри — set[str] наружу."""
-        row = self._connection().execute(
-            "SELECT traffic_notified FROM client_quota WHERE client_id = ?",
-            (client_id,)).fetchone()
+        row = self._tstore.marks_row(client_id)
         if not row or not row["traffic_notified"]:
             return set()
         return {x for x in row["traffic_notified"].split(",") if x.strip()}
@@ -428,13 +374,8 @@ class ClientsMixin:
         Матч только по активной паузе (pause_active_since NOT NULL) — код вне
         паузы недействителен. Точное сравнение (без LIKE), код чувствителен к
         регистру."""
-        if not code:
-            return None
-        row = self._connection().execute(
-            "SELECT client_id FROM client_pause "
-            "WHERE resume_code = ? AND pause_active_since IS NOT NULL LIMIT 1",
-            (code,)).fetchone()
-        return row["client_id"] if row else None
+        # тот же запрос у хранилища модуля подписок (пустой код — None и там)
+        return self._subs.by_code(code) if code else None
 
     # ── Гости и имена Telegram ───────────────────────────────────────────────
 
@@ -442,34 +383,26 @@ class ClientsMixin:
         """Профили с Telegram-аккаунтом, чьё имя аккаунта не знаем или знаем
         давно (tg_name_at < порога) — кандидаты фонового обновления через
         get_chat. Гости включены: их имя показывается владельцу."""
-        return [_client_from_row(r) for r in self._connection().execute(
-            _CLIENT_SELECT + " WHERE c.tg_id IS NOT NULL AND c.is_service = 0 "
-            "AND (c.tg_name = '' OR c.tg_name_at IS NULL OR c.tg_name_at < ?) "
-            "ORDER BY c.id", (older_than_iso,)).fetchall()]
+        return [_client_from_row(r) for r in self._users.needing_tg_name(older_than_iso)]
 
-    @staticmethod
-    def _insert_guest(cur, tg_id: int, name: str) -> int:
+    def _insert_guest(self, name: str) -> int:
         """Строки гостевого профиля: clients + пустые подписка и квота (у гостя
-        их нет, но 1:1-таблицы обязаны существовать). Возвращает id."""
-        cur.execute(
-            """INSERT INTO clients (name, device_limit, activation_status, is_service, created_at, kind)
-               VALUES (?, 0, 'active', 0, ?, 'guest')""",
-            (name, _now_iso()))
-        cid = cur.lastrowid
-        cur.execute("INSERT INTO client_subscription (client_id, status) VALUES (?, 'active')", (cid,))
-        cur.execute("INSERT INTO client_quota (client_id) VALUES (?)", (cid,))
+        их нет, но 1:1-таблицы обязаны существовать). Возвращает id. Зовётся в транзакции."""
+        cid = self._users.guest_insert(name, _now_iso())
+        self._subs.sub_empty(cid)
+        self._tstore.quota_empty(cid)
         return cid
 
     def create_guest_profile(self, name: str) -> int:
         """Гостевой профиль без участника — его даёт вызывающий в той же транзакции."""
-        with self._tx(immediate=True) as cur:
-            return self._insert_guest(cur, None, name)
+        with self._tx(immediate=True):
+            return self._insert_guest(name)
 
     def create_guest_client(self, tg_id: int, name: str) -> int:
         """Гостевой профиль: без подписки и лимита, сразу
         активен — держит переданные устройства одного владельца."""
         with self._tx(immediate=True) as cur:
-            cid = self._insert_guest(cur, tg_id, name)
+            cid = self._insert_guest(name)
             self._profile_bind(cur, cid, tg_id)
             return cid
 
@@ -477,23 +410,19 @@ class ClientsMixin:
     # Планировщику восстановления и сверке слияния нужна другая база, а не эта:
     # Database над ней не открывают (ядро поставило бы на соединение триггеры
     # журнала и крючки коммита этого процесса), но где у профиля
-    # Telegram-аккаунт — знает только слой базы.
+    # Telegram-аккаунт — знает только хранилище профилей.
 
     @staticmethod
     def profiles_besides_tg(con, tg_id: int) -> int:
         """Профили (кроме служебного), не привязанные к этому Telegram-аккаунту."""
-        return int(con.execute(f"SELECT COUNT(*) FROM {_CLIENTS_V} c WHERE c.is_service = 0 "
-                               "AND (c.tg_id IS NULL OR c.tg_id != ?)", (tg_id,)).fetchone()[0])
+        return _users_store.profiles_besides_tg(con, tg_id)
 
     @staticmethod
     def client_tgs(con) -> dict[int, tuple]:
         """{id профиля: (Telegram-аккаунт или None, имя профиля)} — все профили."""
-        return {int(r[0]): (r[1], r[2]) for r in con.execute(f"SELECT c.id, c.tg_id, c.name FROM {_CLIENTS_V} c")}
+        return _users_store.client_tgs(con)
 
     def any_active_resume_code(self) -> bool:
         """Есть ли кому присылать код: активная пауза с resume_code. Пока нет —
         опрашивать почту незачем."""
-        row = self._connection().execute(
-            "SELECT 1 FROM client_pause WHERE pause_active_since IS NOT NULL "
-            "AND resume_code IS NOT NULL AND resume_code != '' LIMIT 1").fetchone()
-        return row is not None
+        return self._subs.code_live()

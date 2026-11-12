@@ -52,15 +52,19 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # в agent/reserve из прежнего слоя (infra/db, util) как есть — привязка Telegram администратора второго
 # сервера и правила общих строк в описаниях; знание то же, сменилось место.
 # reserve 185 → 182: у рычага возврата сняты прежние имена порогов вебхука — их читает модуль канала.
+# devices 2 → 3, users 1 → 5 (и tg_id: devices 0 → 6, users 0 → 14): выборки прежнего слоя базы с
+# аккаунтом основной привязки участника (профиль одной строкой, держатель и владелец устройства, адресаты
+# объявлений, условие «профиль администратора» номером аккаунта) переехали в хранилища модулей тем же
+# текстом; знание то же, сменилось место.
 WORD_CEILINGS = {
-    "access": 12, "backups": 21, "devices": 2, "firewall": 4, "gw": 40, "kernel": 23, "migration": 3,
-    "models.py": 1, "notify": 4, "reserve": 182, "routing": 2, "slots": 13, "updates": 6, "users": 1,
+    "access": 12, "backups": 21, "devices": 3, "firewall": 4, "gw": 40, "kernel": 23, "migration": 3,
+    "models.py": 1, "notify": 4, "reserve": 182, "routing": 2, "slots": 13, "updates": 6, "users": 5,
 }
 # reserve 90 → 91: новое уведомление администратору — привязки администратора второго сервера оказались
 # здесь у разных людей (пара называет администратора описателем идентичности); уйдёт событием каталога.
 TG_ID_CEILINGS = {
-    "access_cache.py": 1, "backups": 1, "channels": 7, "gw": 2, "kernel": 9, "migration": 1, "models.py": 1,
-    "reserve": 97, "routing": 2,
+    "access_cache.py": 1, "backups": 1, "channels": 7, "devices": 6, "gw": 2, "kernel": 9, "migration": 1,
+    "models.py": 1, "reserve": 97, "routing": 2, "users": 14,
 }
 ADMIN_ID_CEILINGS = {
     "backups": 13, "channels": 7, "gw": 11, "kernel": 12, "reserve": 100, "routing": 5, "slots": 18,

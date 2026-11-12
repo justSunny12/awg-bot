@@ -27,6 +27,11 @@ _STATE: Final = (
 
 # столбцы срока, которые модуль правит на месте
 _SUB_COLUMNS: Final = frozenset({"period_start", "period_end", "period_kind", "status"})
+# таблицы модуля, чьи колонки прежний слой базы правит точечно; ленивые строки заводятся при первой записи
+_ROWS: Final = frozenset({"client_subscription", "client_grace", "client_pause"})
+_LAZY: Final = frozenset({"client_grace", "client_pause"})
+# истории модуля, которые чистит срок хранения
+_HISTORIES: Final = frozenset({"client_pause_histories", "client_grace_histories", "client_subscription_histories"})
 
 
 @dataclass(frozen=True)
@@ -197,3 +202,51 @@ class Store:
         self._q("INSERT INTO client_subscription_histories (client_id, period_start, period_end, period_kind, "
                 "status, archived_at, close_reason) SELECT client_id, period_start, period_end, period_kind, "
                 "status, ?, ? FROM client_subscription WHERE client_id = ?", (at, reason, profile))
+
+    def history_purge(self, table: str, cutoff_iso: str, batch_size: int) -> int:
+        """Пачка записей истории старше `cutoff_iso` — прочь; ответ — сколько снято."""
+        if table not in _HISTORIES:
+            raise ValueError(f"история {table!r} — не этого модуля")
+        return int(self._q(f"DELETE FROM {table} WHERE rowid IN ("
+                           f"  SELECT rowid FROM {table} WHERE archived_at < ? LIMIT ?)",
+                           (cutoff_iso, batch_size)).rowcount)
+
+    # ── прежний слой базы ────────────────────────────────────────────────────
+    # Записи ниже зовутся в транзакции вызывающего (слой базы её открыл): своей у них нет.
+
+    def sub_new(self, profile: int, start: str | None, end: str | None, kind: str | None) -> None:
+        """Строка срока нового профиля."""
+        self._q(
+            "INSERT INTO client_subscription (client_id, period_start, period_end, "
+            "period_kind, status) VALUES (?, ?, ?, ?, 'active')",
+            (profile, start, end, kind))
+
+    def sub_empty(self, profile: int) -> None:
+        """Строка срока гостевого профиля — без периода."""
+        self._q("INSERT INTO client_subscription (client_id, status) VALUES (?, 'active')", (profile,))
+
+    def sub_service(self, profile: int) -> None:
+        """Строка срока служебного профиля — без периода."""
+        self._q(
+            "INSERT INTO client_subscription (client_id, period_start, "
+            "period_end, period_kind, status) VALUES (?, NULL, NULL, NULL, 'active')",
+            (profile,))
+
+    def notified_row(self, profile: int) -> sqlite3.Row | None:
+        """Строка с перечнем порогов, о которых сказано (как лежит в базе)."""
+        row: sqlite3.Row | None = self._q(
+            "SELECT notified_thresholds FROM client_subscription WHERE client_id = ?",
+            (profile,)).fetchone()
+        return row
+
+    def columns_put(self, table: str, profile: int, cols: Mapping[str, object]) -> None:
+        """Точечная правка колонок строки профиля в таблице модуля; ленивая строка
+        (отсрочка, приостановка) заводится, если её нет."""
+        if table not in _ROWS:
+            raise ValueError(f"таблица {table!r} — не этого модуля")
+        if table in _LAZY:
+            # гарантировать строку ленивой таблицы
+            self._q(f"INSERT OR IGNORE INTO {table} (client_id) VALUES (?)", (profile,))
+        assignments = ", ".join(f"{c} = ?" for c in cols)
+        values = list(cols.values()) + [profile]
+        self._db.conn().execute(f"UPDATE {table} SET {assignments} WHERE client_id = ?", values)
