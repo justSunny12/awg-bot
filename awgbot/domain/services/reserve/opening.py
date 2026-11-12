@@ -17,7 +17,7 @@ from awgbot.agent.reserve.opening import opening as _m
 from awgbot.domain.services.reserve import _wire
 
 _wire.inject(_m, {
-    'KEEP_RESET': ('awgbot.domain.services.reserve.inbound_keep', 'KEEP_RESET'),
+    'EPISODE_RESET': ('awgbot.domain.services.reserve.inbound_keep', 'EPISODE_RESET'),
     '_LOCK': ('awgbot.domain.services.reserve.state', '_LOCK'),
     'timeutil': ('awgbot.util', 'timeutil'),
 })

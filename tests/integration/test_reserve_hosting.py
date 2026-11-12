@@ -629,7 +629,7 @@ def test_a_failed_guest_restart_ends_the_hosting_and_does_not_mark_the_replica_a
     down = [a[2]["reason"] for a in acts if a[:2] == ("send", "down")]
     assert down and "реплика не положена боту основы" in down[0], acts
     assert host.svc.reserve_in() == "idle" and host.zone.names()[-2:] == ["teardown", "wipe"]
-    assert "replica_at" not in host.svc.rsv_get("rsv_in")
+    assert not host.svc.rsv_get("rsv_in").get("replica_at")
 
 
 def test_a_guest_that_did_not_stop_gets_no_replica_and_the_hosting_ends(host, monkeypatch):
@@ -646,7 +646,7 @@ def test_a_guest_that_did_not_stop_gets_no_replica_and_the_hosting_ends(host, mo
     assert ["systemctl", "start", rsvzone.GUEST_UNIT] not in host.spawn.runs, host.spawn.runs
     down = [a[2]["reason"] for a in acts if a[:2] == ("send", "down")]
     assert down and "гость не остановлен: служба хоста занята" in down[0], acts
-    assert host.svc.reserve_in() == "idle" and "replica_at" not in host.svc.rsv_get("rsv_in")
+    assert host.svc.reserve_in() == "idle" and not host.svc.rsv_get("rsv_in").get("replica_at")
 
 
 def test_tg_taken_from_the_guest_starts_serving_and_notifies_once(host):

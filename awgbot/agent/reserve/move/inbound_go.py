@@ -16,7 +16,7 @@ from awgbot.common import config
 
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.reserve.move.inbound import OPEN_WAIT_S
-from awgbot.agent.reserve.move.inbound_keep import KEEP_RESET
+from awgbot.agent.reserve.move.inbound_keep import EPISODE_RESET
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -142,7 +142,7 @@ def _go_launch(self, gen: int, kind: str, ttl: int, k_hex: str) -> str:
         self.reserve_set_in("taking", kind=str(kind or "button"), gen=int(gen), why=str(kind or "button"), by="k",
                             open_started=timeutil.now_iso(), deadline=time.monotonic() + OPEN_WAIT_S,
                             deadline_boot=self._host_boot(),   # срок — на часах этой загрузки хоста
-                            up_sent=False, tg_taken=False, tg_take_forced=False, tg_wait="", **KEEP_RESET,
+                            up_sent=False, tg_taken=False, tg_take_forced=False, tg_wait="", **EPISODE_RESET,
                             webhook_foreign=False, webhook_stalled=False, peer_tg_taken="", jrn_released=None, pult_back="", pult_retaken="",
                             pult_told="",   # о прошлом эпизоде, не об этом
                             sealed=not k_hex, k_passed=False, oid="", eph_sent=0,

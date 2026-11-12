@@ -72,7 +72,7 @@ from awgbot.common import config
 from awgbot.common import livestep
 
 from awgbot.agent.kernel.transit import Notification
-from awgbot.agent.reserve.move.inbound_keep import KEEP_RESET
+from awgbot.agent.reserve.move.inbound_keep import EPISODE_RESET
 from awgbot.agent.reserve.move.inbound_recwait import REC_GRACE_S, REC_STEPS
 from awgbot.proto import events as ev
 import logging
@@ -333,7 +333,7 @@ def _take_fail_do(self, reason: str, pre_m: bool | None = None, rec_back: bool =
     # ended_auto — только после состоявшегося переезда; после срыва — короткий демпфер (fail_at);
     # failing=False — снять отметку, оставленную в базе прежним выпуском
     self.reserve_set_in("idle", step="", reason=reason, ended_auto=False, fail_at=timeutil.now_iso(), failing=False,
-                        **KEEP_RESET)
+                        **EPISODE_RESET)
     self._open_secret_drop()
     self._relay_restore()                                 # пересылка хвоста, уступившая открытию, — обратно
     gw_word = self.reserve_gw_state_actions(force=True, reason=reason) if hasattr(self, "reserve_gw_state_actions") else []

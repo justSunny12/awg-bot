@@ -21,7 +21,7 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-KEEP_RESET: Any = None                              # awgbot.domain.services.reserve.inbound_keep.KEEP_RESET
+EPISODE_RESET: Any = None                           # awgbot.domain.services.reserve.inbound_keep.EPISODE_RESET
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 timeutil: Any = None                                # awgbot.util.timeutil
 OPEN_WAIT_S: Any = None                             # awgbot.domain.services.reserve.inbound.OPEN_WAIT_S
@@ -118,7 +118,7 @@ def reserve_open_by_points(self, secret: dict, kind: str, case: str) -> list[tup
                             by="code" if "code" in secret else "share",
                             open_started=timeutil.now_iso(), deadline=time.monotonic() + self._open_wait_s(),
                             deadline_boot=self._host_boot(),   # срок — на часах этой загрузки хоста
-                            up_sent=False, tg_taken=False, tg_take_forced=False, tg_wait="", **KEEP_RESET,
+                            up_sent=False, tg_taken=False, tg_take_forced=False, tg_wait="", **EPISODE_RESET,
                             webhook_foreign=False, webhook_stalled=False, peer_tg_taken="", jrn_released=None, pult_back="", pult_retaken="",
                             pult_told="",   # о прошлом эпизоде, не об этом
                             ended_auto="code" not in secret,   # по коду — не автоматический

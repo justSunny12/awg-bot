@@ -63,6 +63,18 @@ KEEP_RESET = {"rec_moved": False, "rec_name": "", "rec_ip": "", "rec_fact": Fals
               # исход смены записи неизвестен (inbound_recwait)
               "rec_try": False, "rec_limit": 0, "rec_until": 0, "rec_boot": "", "rec_wait": False, "rec_poll_mono": 0,
               "rec_why": "", "rec_told": "", "rec_done": False}
+# Всё, что приём пишет о своём эпизоде по ходу: режим serve зоны и отметка «done», клон, ход возврата и
+# возобновления, отметки разрыва журнала при открытии. `rsv_in` — одна запись на все эпизоды, и переход
+# состояния сливает поля с прежними: не сброшенное в начале нового приёма читалось бы как его собственное —
+# режим serve новому гостю не ставился, срок ожидания гостя считался от «done» прошлого эпизода (второй
+# приём срывался через секунды: «гость не поднялся»), возврат не ждал реплики, st нёс прошлый разрыв журнала.
+# Сбрасывается в начале каждого приёма и при срыве; между эпизодами живут только пересылка хвоста
+# (`relay_*`), демпфер после срыва (`fail_at`, `reason`) и отметки ключей (`exposed`).
+EPISODE_RESET = {**KEEP_RESET,
+                 "served": False, "done_mono": 0, "clone_at": "", "up_resent": 0, "taken_at": "", "k_passed_at": "",
+                 "tg_retry_mono": 0, "jgap": 0, "jlost": 0,
+                 # возврат и возобновление приёма (inbound_back, journal/handover)
+                 "released_at": "", "replica_at": "", "resume_mono": None, "back_pending": False, "jrn_back": None}
 
 
 def _in_by_k(inn: dict) -> bool:
