@@ -1983,9 +1983,8 @@ cmd_reserve() {  # reserve status | plan | selftest | open | zone | teardown | t
             # песочницей ставит служба хоста и задаёт окружение — оно главнее
             # умолчаний: env сервера процессу закрыт (AWG_BOT_ENV=/dev/null)
             require_root
-            ( cd "$INSTALL_DIR" \
-                && export AWG_BOT_ENV="${AWG_BOT_ENV:-$ENV_FILE}" AWG_BOT_CONF_DIR="${AWG_BOT_CONF_DIR:-$CONF_DIR}" \
-                          AWG_BOT_DATA_DIR="${AWG_BOT_DATA_DIR:-$DATA_DIR}" \
+            ( cd "$INSTALL_DIR" && export AWG_BOT_ENV="${AWG_BOT_ENV:-$ENV_FILE}" \
+                  AWG_BOT_CONF_DIR="${AWG_BOT_CONF_DIR:-$CONF_DIR}" AWG_BOT_DATA_DIR="${AWG_BOT_DATA_DIR:-$DATA_DIR}" \
                 && exec ./venv/bin/python -m tools.rsvopen "$@" ) ;;
         zone)     require_root; bash "$zone" "$@" ;;
         teardown)
