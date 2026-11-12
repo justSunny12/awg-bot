@@ -411,7 +411,9 @@ def test_server_rf_archive_is_a_history_table(services):
     """Архив итога чистится ретеншном вместе с остальной историей."""
     from awgbot.infra.db.schema import HISTORY_TABLES
     assert "server_traffic_monthly" in HISTORY_TABLES
-    services.db.snapshot_server_rf("2020-01", 5, 5)
+    services.db._tstore.server_rf_archive("2020-01", 5, 5, timeutil.now_iso())
+    assert services.db._connection().execute(
+        "SELECT COUNT(*) FROM server_traffic_monthly").fetchone()[0] == 1
     services.db.purge_histories("2030-01-01T00:00:00+03:00")
     assert services.db._connection().execute(
         "SELECT COUNT(*) FROM server_traffic_monthly").fetchone()[0] == 0

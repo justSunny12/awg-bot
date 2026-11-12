@@ -139,6 +139,20 @@ class ResetReport:
     tell: list[Tell]
 
 
+def delta(prev_gen: str, gen: str, prev: int | None, cur: int) -> int:
+    """Сколько прибавить к месяцу по одному счётчику таблицы учёта через шлюзы:
+    поколения не было — только база; поколение другое — всё текущее; базы нет —
+    всё текущее; показание упало — всё текущее; иначе разность.
+
+    Одно правило на учёт сервера и на эпизоды учёта через резервный сервер:
+    показания только читаются и обнуляются перезагрузкой или `flush ruleset`."""
+    if not prev_gen:
+        return 0
+    if prev_gen != gen or prev is None or cur < prev:
+        return max(0, int(cur))
+    return int(cur) - int(prev)
+
+
 # причины отказов `failed{why}`
 NO_PROFILE: Final = "no_profile"
 NO_DEVICE: Final = "no_device"

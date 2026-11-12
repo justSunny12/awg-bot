@@ -7,7 +7,7 @@ rfacct.py — учёт РФ-трафика на сервере AWG: сторон
 запускает он, текст таблицы рендерит он же из состава, названного параметрами
 (устройство таблицы и почему она отдельная — в `core/fw/acct.py`). Здесь —
 прежний вид для вызывающих (`read`, `sync`, `AcctState`, `AcctError`), слова
-отказа и правило дельт.
+отказа и прежнее имя правила дельт (само правило — у модуля трафика).
 
 Показания только читаются, никогда не сбрасываются: дельты считает опрос по
 базам и поколению `boot_id:handle таблицы` (перезагрузка, `flush ruleset` →
@@ -31,6 +31,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, TypeVar
 
+from awgbot.agent.traffic import model as traffic_model
 from awgbot.common import config
 from awgbot.core.fw import model
 from awgbot.proto.errors import ApiError
@@ -175,12 +176,5 @@ def sync(state: Optional[AcctState], links: list[str], subnets: list[str],
     return _call("состав учёта", lambda: bool(_fw().acct_put(*_args(links, subnets, devices, peer))))
 
 
-def delta(prev_gen: str, gen: str, prev: Optional[int], cur: int) -> int:
-    """Сколько прибавить к месяцу по одному счётчику:
-    поколения не было — только база; поколение другое — всё текущее; базы нет
-    — всё текущее; показание упало — всё текущее; иначе разность."""
-    if not prev_gen:
-        return 0
-    if prev_gen != gen or prev is None or cur < prev:
-        return max(0, int(cur))
-    return int(cur) - int(prev)
+# правило дельт — у модуля трафика; прежнее имя для вызывающих отсюда
+delta = traffic_model.delta

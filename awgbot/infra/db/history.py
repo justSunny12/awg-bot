@@ -1,5 +1,6 @@
 """history.py — архивация в *_histories (аудит): снимки эпизодов и сущностей
-перед изменением или удалением, помесячные снимки трафика, очистка по ретеншну.
+перед изменением или удалением, очистка по ретеншну. Помесячные снимки
+трафика и итог сервера пишет хранилище модуля трафика.
 """
 
 from __future__ import annotations
@@ -11,113 +12,45 @@ from .schema import _CLIENTS_V, HISTORY_TABLES
 
 class HistoryMixin:
 
+    @property
+    def _subs(self):
+        """Хранилище модуля подписок на ядре этой базы — одно на экземпляр."""
+        store = self.__dict__.get("_subscription_store")
+        if store is None:
+            from awgbot.agent.subscription.store import Store
+            store = self.__dict__["_subscription_store"] = Store(self._kernel)
+        return store
+
     # ── Архивация в историю (аудит) ──────────────────────────────────────────
     # Явные типизированные методы: статичный SQL, читают активную строку → пишут
     # в *_histories с метаполями archived_at/close_reason → удаляют активную (для
     # эпизодов). Всё в переданном курсоре — вызывающий оборачивает в транзакцию,
     # чтобы переезд INSERT→DELETE был атомарным. reason — причина закрытия.
+    # Срок, приостановку, отсрочку и квоту снимают хранилища модулей подписок и
+    # трафика (столбцы историй — у владельцев таблиц) транзакцией ядра: внутри
+    # внешней она её часть, курсор им не нужен; отсюда — только момент снимка
+    # (время слоя базы).
 
-    def snapshot_pause(self, client_id: int, reason: str, cur=None) -> None:
-        """Снять СНИМОК текущего эпизода паузы в историю, НЕ удаляя активную строку
-        (used_days — свойство периода, живёт в client_pause до сброса периода).
-        Вызывается при выходе из паузы: эпизод в аудит, счётчик остаётся."""
-        if cur is None:
-            with self._tx() as c:
-                return self.snapshot_pause(client_id, reason, c)
+    def archive_pause(self, client_id: int, reason: str) -> None:
+        """Полностью закрыть паузу: снимок идущего эпизода → историю + удалить
+        активную строку (сброс used_days)."""
+        with self._tx():
+            self._subs.pause_archive(client_id, reason, _now_iso())
 
-        row = cur.execute("SELECT * FROM client_pause WHERE client_id = ?",
-                          (client_id,)).fetchone()
-        if row is None or not row["pause_active_since"]:
-            return
-        cur.execute(
-            """INSERT INTO client_pause_histories
-               (client_id, pause_active_since, pause_reserved_days, pause_used_days,
-                pause_balance_days, pause_mode, pause_saved_end, archived_at, close_reason)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (client_id, row["pause_active_since"], row["pause_reserved_days"],
-             row["pause_used_days"], row["pause_balance_days"], row["pause_mode"],
-             row["pause_saved_end"], _now_iso(), reason))
-
-    def archive_pause(self, client_id: int, reason: str, cur=None) -> None:
-        """Полностью закрыть паузу: снимок эпизода → историю + удалить активную
-        строку (сброс used_days). Вызывается при СБРОСЕ ПЕРИОДА (счётчик обнуляется)."""
-        if cur is None:
-            with self._tx() as c:
-                return self.archive_pause(client_id, reason, c)
-        self.snapshot_pause(client_id, reason, cur)
-        cur.execute("DELETE FROM client_pause WHERE client_id = ?", (client_id,))
-
-    def archive_grace(self, client_id: int, reason: str, cur=None) -> None:
+    def archive_grace(self, client_id: int, reason: str) -> None:
         """Закрыть эпизод отсрочки: перенести строку client_grace → историю."""
-        if cur is None:
-            with self._tx() as c:
-                return self.archive_grace(client_id, reason, c)
+        with self._tx():
+            self._subs.grace_archive(client_id, reason, _now_iso())
 
-        row = cur.execute("SELECT * FROM client_grace WHERE client_id = ?",
-                           (client_id,)).fetchone()
-        if row is None:
-            return
-        cur.execute(
-            """INSERT INTO client_grace_histories
-               (client_id, grace_used, grace_pending_cut, archived_at, close_reason)
-               VALUES (?, ?, ?, ?, ?)""",
-            (client_id, row["grace_used"], row["grace_pending_cut"], _now_iso(), reason))
-        cur.execute("DELETE FROM client_grace WHERE client_id = ?", (client_id,))
-
-    def archive_subscription(self, client_id: int, reason: str, cur=None) -> None:
+    def archive_subscription(self, client_id: int, reason: str) -> None:
         """Снять СНИМОК текущей подписки в историю (строку client_subscription НЕ
         удаляем — подписка 1:1 всегда есть, меняется на новый период на месте)."""
-        if cur is None:
-            with self._tx() as c:
-                return self.archive_subscription(client_id, reason, c)
+        with self._tx():
+            self._subs.sub_archive(client_id, reason, _now_iso())
 
-        row = cur.execute("SELECT * FROM client_subscription WHERE client_id = ?",
-                          (client_id,)).fetchone()
-        if row is None:
-            return
-        cur.execute(
-            """INSERT INTO client_subscription_histories
-               (client_id, period_start, period_end, period_kind, status,
-                archived_at, close_reason)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (client_id, row["period_start"], row["period_end"], row["period_kind"],
-             row["status"], _now_iso(), reason))
-
-    def archive_quota(self, client_id: int, reason: str, cur=None) -> None:
+    def archive_quota(self, client_id: int, reason: str) -> None:
         """Снять СНИМОК текущей квоты в историю (строку client_quota НЕ удаляем)."""
-        if cur is None:
-            with self._tx() as c:
-                return self.archive_quota(client_id, reason, c)
-
-        row = cur.execute("SELECT * FROM client_quota WHERE client_id = ?",
-                          (client_id,)).fetchone()
-        if row is None:
-            return
-        cur.execute(
-            """INSERT INTO client_quota_histories
-               (client_id, traffic_limit, bonus_bytes, bonus_granted_month,
-                archived_at, close_reason)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (client_id, row["traffic_limit"], row["bonus_bytes"],
-             row["bonus_granted_month"], _now_iso(), reason))
-
-    def archive_device_quota(self, device_id: int, reason: str, cur=None) -> None:
-        """Снять СНИМОК текущего лимита устройства в историю (перед изменением).
-        Активную строку device_traffic не трогаем."""
-        if cur is None:
-            with self._tx() as c:
-                return self.archive_device_quota(device_id, reason, c)
-        row = cur.execute(
-            "SELECT t.traffic_limit, d.client_id FROM device_traffic t "
-            "JOIN devices d ON d.id = t.device_id WHERE t.device_id = ?",
-            (device_id,)).fetchone()
-        if row is None:
-            return
-        cur.execute(
-            """INSERT INTO device_quota_histories
-               (device_id, client_id, traffic_limit, archived_at, close_reason)
-               VALUES (?, ?, ?, ?, ?)""",
-            (device_id, row["client_id"], row["traffic_limit"], _now_iso(), reason))
+        self._tstore.quota_archive(client_id, reason, _now_iso())
 
     def archive_friend(self, device_id: int, reason: str, cur=None) -> None:
         """Закрыть гостевой доступ: эпизод — в историю, ожидающий код гаснет.
@@ -197,41 +130,6 @@ class HistoryMixin:
         """{адрес: имя} удалённых устройств по адресу — последняя запись истории
         на адрес; адрес без записи в ответ не попадает."""
         return self._devices.archived_names_by_address([str(a) for a in addresses][:64])
-
-    def snapshot_monthly_traffic(self, month: str, cur=None) -> None:
-        """Снять помесячный снимок потребления ВСЕХ устройств (перед сбросом 1-го
-        числа). month = 'YYYY-MM' завершившегося месяца. Метрика, не эпизод —
-        активные счётчики не трогаем (их обнуляет reset_month_traffic_all)."""
-        if cur is None:
-            with self._tx() as c:
-                return self.snapshot_monthly_traffic(month, c)
-
-        rows = cur.execute(
-            "SELECT t.device_id, d.client_id, t.traffic_rx_month, t.traffic_tx_month, "
-            "t.rf_rx_month, t.rf_tx_month "
-            "FROM device_traffic t JOIN devices d ON d.id = t.device_id").fetchall()
-        stamp = _now_iso()
-        for r in rows:
-            if not (r["traffic_rx_month"] or r["traffic_tx_month"]
-                    or r["rf_rx_month"] or r["rf_tx_month"]):
-                continue          # нулевые месяцы не пишем
-            cur.execute(
-                """INSERT INTO traffic_monthly
-                   (device_id, client_id, month, rx, tx, rf_rx, rf_tx, archived_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (r["device_id"], r["client_id"], month,
-                 r["traffic_rx_month"], r["traffic_tx_month"],
-                 r["rf_rx_month"], r["rf_tx_month"], stamp))
-
-    def snapshot_server_rf(self, month: str, rx: int, tx: int, cur=None) -> None:
-        """Итог РФ-трафика сервера за завершившийся месяц; нулевой месяц не пишется."""
-        if cur is None:
-            with self._tx() as c:
-                return self.snapshot_server_rf(month, rx, tx, c)
-        if not rx and not tx:
-            return
-        cur.execute("INSERT INTO server_traffic_monthly (month, rf_rx, rf_tx, archived_at) "
-                    "VALUES (?, ?, ?, ?)", (month, int(rx), int(tx), _now_iso()))
 
     def purge_histories(self, cutoff_iso: str, batch_size: int = 500) -> dict[str, int]:
         """Удалить исторические записи старше cutoff (по archived_at) из ВСЕХ

@@ -40,19 +40,21 @@ class PauseMixin:
         return self.agent.subscription.pause_admin(client_id, days)
 
     def exit_pause(self, client_id: int, *, auto: bool):
-        """Выход из приостановки (любой режим). auto=True — по истечении срока
-        (только user/admin_fixed). Пересчитывает фактическую длительность, правит
-        period_end по режиму, снимает PAUSED-каскад. Возвращает
-        (ok, actual_days, new_end, notifications)."""
+        """Выход из приостановки руками (любой режим). Пересчитывает фактическую
+        длительность, правит period_end по режиму, снимает PAUSED-каскад.
+        Возвращает (ok, actual_days, new_end, notifications).
+
+        Выход по сроку — только такт приостановок (`check_pauses`): он сверяет
+        срок и не трогает открытую приостановку администратора, поэтому
+        `auto=True` здесь — отказ, а не снятие без проверки."""
         if auto:
-            got = self.agent.subscription.leave(client_id, auto=True)     # по сроку — как такт приостановок
-        else:
-            try:
-                got = self.agent.subscription.resume(client_id)
-            except ApiError as e:
-                if e.name != "failed":
-                    raise
-                got = None
+            raise ValueError("exit_pause: выход по сроку — у такта приостановок (check_pauses)")
+        try:
+            got = self.agent.subscription.resume(client_id)
+        except ApiError as e:
+            if e.name != "failed":
+                raise
+            got = None
         if got is None:
             return (False, 0, None, [])
         return (True, got.days, end_of(got.end), notes(self, got.tell))

@@ -173,12 +173,12 @@ class ReserveRfOfferMixin:
     @staticmethod
     def _rf_peer_episode_sum(ep: dict, now: dict) -> tuple[int, int]:
         """Объём эпизода: накопленное + дельта от базы до `now` по поколению таблицы."""
-        from awgbot.infra import rfacct
+        from awgbot.agent.traffic.model import delta
         base, acc = dict(ep.get("base") or {}), dict(ep.get("acc") or {})
         out = []
         for k in ("up", "dn"):
             prev = int(base[k]) if k in base else None
-            out.append(int(acc.get(k) or 0) + rfacct.delta(str(base.get("gen") or ""), str(now.get("gen") or ""), prev, int(now.get(k) or 0)))
+            out.append(int(acc.get(k) or 0) + delta(str(base.get("gen") or ""), str(now.get("gen") or ""), prev, int(now.get(k) or 0)))
         return out[0], out[1]
 
     def _rf_peer_episode_advance(self, ep: dict) -> dict:

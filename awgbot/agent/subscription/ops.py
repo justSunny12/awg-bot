@@ -216,8 +216,3 @@ class Subscription:
 
     def pause_tick(self) -> list[Resumed]:
         return _pause.tick(self)
-
-    # ── вне договора: прежнему слою, пока его места не перешли ──────────────
-    def leave(self, profile: ProfileId, *, auto: bool) -> Resumed | None:
-        """Снять идущую приостановку; `auto` — по сроку (как такт). Приостановки нет — `None`."""
-        return _pause.leave(self, profile, auto=auto)

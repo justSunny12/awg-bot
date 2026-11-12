@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Final
 
+from awgbot.agent.traffic.model import delta
 from awgbot.agent.traffic.store import Store
 from awgbot.core.fw.model import ACCT_DN, ACCT_UP
 
@@ -24,17 +25,6 @@ ERROR: Final = "rf_acct_error"
 MONTH_RX: Final = "rf_month_rx"
 MONTH_TX: Final = "rf_month_tx"
 TOTAL_SAMPLE: Final = "rf_total_sample"
-
-
-def delta(prev_gen: str, gen: str, prev: int | None, cur: int) -> int:
-    """Сколько прибавить к месяцу по одному счётчику: поколения не было —
-    только база; поколение другое — всё текущее; базы нет — всё текущее;
-    показание упало — всё текущее; иначе разность."""
-    if not prev_gen:
-        return 0
-    if prev_gen != gen or prev is None or cur < prev:
-        return max(0, int(cur))
-    return int(cur) - int(prev)
 
 
 def month_total(store: Store) -> tuple[int, int]:

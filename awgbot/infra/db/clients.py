@@ -327,10 +327,10 @@ class ClientsMixin:
                     self.archive_device_snapshot(dr["id"], archive_reason, cur)
                 # закрыть/снять все эпизоды пользователя на момент смерти — иначе
                 # CASCADE унесёт их без следа в аудите
-                self.archive_subscription(client_id, archive_reason, cur)
-                self.archive_quota(client_id, archive_reason, cur)
-                self.archive_pause(client_id, archive_reason, cur)
-                self.archive_grace(client_id, archive_reason, cur)
+                self.archive_subscription(client_id, archive_reason)
+                self.archive_quota(client_id, archive_reason)
+                self.archive_pause(client_id, archive_reason)
+                self.archive_grace(client_id, archive_reason)
                 self.archive_client_snapshot(client_id, archive_reason, cur)
             owner = cur.execute("SELECT participant_id FROM clients WHERE id = ?", (client_id,)).fetchone()
             self._ident.claim_drop_target("profile", int(client_id))
