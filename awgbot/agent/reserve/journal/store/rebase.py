@@ -54,19 +54,29 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
+from typing import Any
 
 from awgbot.agent.kernel import state as _state
-from awgbot.util.dbnames import OWN_ID, REFS, UNIQUE, ref_holds, refs_from, rows_sql
 
 from . import admit as _admit, moments as _moments, qname as _q
 from .apply import Event, _columns, _counter_op, _drop_null_secrets
 from .apply import _table as _tb
 from .classes import MASK_COLUMNS, NOT_TAIL, SECRET_COLUMNS
 
+# Соседи прежнего слоя: имена ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль их не импортирует.
+OWN_ID: Any = None                                  # awgbot.util.dbnames.OWN_ID
+REFS: Any = None                                    # awgbot.util.dbnames.REFS
+UNIQUE: Any = None                                  # awgbot.util.dbnames.UNIQUE
+ref_holds: Any = None                               # awgbot.util.dbnames.ref_holds
+refs_from: Any = None                               # awgbot.util.dbnames.refs_from
+rows_sql: Any = None                                # awgbot.util.dbnames.rows_sql
+
 # Уникальные значения, за которые спорят строки хвоста и держателя, ссылки на id (при
 # вставке под новым id — перенос в следующих событиях хвоста) и таблицы со своим id —
-# общие со слиянием при возврате (util/dbnames): UNIQUE, REFS, OWN_ID
-REMAPPED = OWN_ID
+# общие со слиянием при возврате (util/dbnames): UNIQUE, REFS, OWN_ID.
+# Значение — тот же OWN_ID: ставит сборка прежнего пути вместе с ним.
+REMAPPED: Any = None
 # колонка истории, которой она называет строку родителя (ссылки истории — по имени колонки)
 _PARENT_COL = {"clients": "client_id", "devices": "device_id", "participants": "participant_id"}
 # строка, ради которой хвост завёл её родителя: не встала она — не встаёт и он

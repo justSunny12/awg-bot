@@ -144,7 +144,7 @@ DDL_FILES: dict[str, tuple[frozenset[str], str]] = {
     "awgbot/infra/db/schema/mixin.py": (
         frozenset({"CREATE UNIQUE INDEX", "DROP INDEX"}),
         "ensure_twin_unique: уникальный индекс двойников ставится отдельно (база с дублями) — тоже в полу"),
-    "awgbot/util/rsvjrn/triggers.py": (
+    "awgbot/agent/reserve/journal/store/triggers.py": (
         frozenset({"CREATE TEMP TRIGGER", "DROP TRIGGER"}),
         "временные триггеры журнала резерва на соединение: живут в sqlite_temp_master, не в схеме"),
     "awgbot/agent/kernel/tables.py": (
@@ -214,9 +214,10 @@ def test_the_ddl_scan_sees_every_statement_and_spares_docstrings():
            "    cur.execute('CREATE TEMP TRIGGER x AFTER INSERT ON t BEGIN SELECT 1; END')\n")
     assert [s for _, s in ddl_literals(src)] == ["CREATE TABLE", "ALTER TABLE", "DROP VIEW", "CREATE TEMP TRIGGER"]
     assert len(ddl_outside({"awgbot/agent/devices/store.py": src})) == 4
-    assert ddl_outside({"awgbot/util/rsvjrn/triggers.py": src}) == [
-        "awgbot/util/rsvjrn/triggers.py:4: CREATE TABLE", "awgbot/util/rsvjrn/triggers.py:5: ALTER TABLE",
-        "awgbot/util/rsvjrn/triggers.py:6: DROP VIEW"], "в разрешённом файле — только его виды операторов"
+    trig = "awgbot/agent/reserve/journal/store/triggers.py"
+    assert ddl_outside({trig: src}) == [
+        f"{trig}:4: CREATE TABLE", f"{trig}:5: ALTER TABLE",
+        f"{trig}:6: DROP VIEW"], "в разрешённом файле — только его виды операторов"
 
 
 if __name__ == "__main__":

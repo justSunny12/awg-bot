@@ -324,8 +324,8 @@ def test_every_product_call_of_the_appliers_names_the_sender():
     calls = _calls()
     files = {f for f, *_ in calls}
     assert {"awgbot/agent/reserve/journal/follow.py", "awgbot/agent/reserve/journal/tail.py",
-            "awgbot/agent/reserve/journal/c9.py", "awgbot/util/rsvjrn/opener.py",
-            "awgbot/infra/db/jrn.py"} <= files, f"поиск вызовов промахнулся: {sorted(files)}"
+            "awgbot/agent/reserve/journal/c9.py", "awgbot/agent/reserve/journal/store/opener.py",
+            "awgbot/agent/reserve/journal/store/jrn.py"} <= files, f"поиск вызовов промахнулся: {sorted(files)}"
     missing = [(f, n, a) for f, n, a, has in calls if not has]
     assert missing == [], f"вызовы без отправителя: {missing}"
 

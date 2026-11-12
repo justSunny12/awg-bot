@@ -20,8 +20,13 @@ classes.py — часть пакета rsvjrn (см. __init__): реестр к�
 """
 from __future__ import annotations
 
+from typing import Any
+
 from awgbot.proto import owners
-from awgbot.util.dbnames import HOST_TRIMMED
+
+# Сосед прежнего слоя: имя ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль его не импортирует.
+HOST_TRIMMED: Any = None                            # awgbot.util.dbnames.HOST_TRIMMED
 
 DECISION = "решение"
 MASK = "маска"

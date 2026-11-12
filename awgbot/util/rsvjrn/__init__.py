@@ -1,54 +1,41 @@
-"""
-rsvjrn — эпоха и журнал данных взаимного резерва серверов: нижний слой без
-сервисов (реестр классов данных, временные триггеры соединения).
+"""Прежний путь журнала данных пары — тот же пакет, что `awgbot/agent/reserve/journal/store/`,
+а не копия: `awgbot.util.rsvjrn` и каждая его часть (`awgbot.util.rsvjrn.apply`, `.segments` …)
+отдают те же объекты модулей, и подмена атрибута по прежнему пути (`json_ok`,
+`triggers._CAPTURE_FAILED`, `segments.SEG_MAX`, `opener.build`) доходит до тела.
 
-Право менять данные пользователей одной базы в каждый момент у одного
-процесса — держателя эпохи (основа, пока её пользователи у неё; гость,
-пока они там). Кто эпоху не держит, следует: запрет записи
-решений стоит в самой базе — временные триггеры каждого соединения
-(`triggers.install`) отказывают `RAISE(ABORT, 'jrn: …')`, и в Python отказ
-приходит как `sqlite3.IntegrityError` с этим префиксом (`is_refusal`).
+Части здесь не лежат: имена частей — те же модули агента, записанные под прежними именами
+до того, как прежний пакет сам станет пакетом агента (иначе импорт части по прежнему пути
+нашёл бы файл в каталоге агента и собрал бы из него второй модуль).
 
-Пакет:
-  classes   реестр классов данных (решение, маска, счётчик, местное …)
-  triggers  временные триггеры: запрет записи решений у следующего и захват
-            событий у держателя (захват — только при JSON-функциях SQLite)
-  event     запечатка записей под K с открытым заголовком (события, хвост, пачки)
-  segments  записи на диске: сегменты событий и файлы пачек счётчиков
-  apply     применение событий держателя к базе следующего
-  counts    поток счётчиков: пачки дельт, свёртка, повтор по номеру хоста
-  opener    база гостя по журналу — для процесса открытия
-  moved     метка снимка: журнал гостя, уже перенесённый основой (открытие не кладёт его второй раз)
-  rebase    перенос хвоста старой эпохи поверх базы держателя: спорное — позднее решение главнее
-  moments   моменты решений держателя для этого правила (подтверждённые — в jrn_moments)
+Здесь же — то, чего частям агента импортировать нельзя: помощники прежнего слоя (имена строк
+базы, общих для пары, часы показа, атомарная запись и чтение файлов). Имя, которое часть
+прежде импортировала на уровне модуля, ставится значением сейчас; модуль, который она
+импортировала внутри функции, — целиком (атрибут читается в момент вызова).
 """
 from __future__ import annotations
 
-REFUSAL_PREFIX = "jrn:"
+import sys
 
+from awgbot.util import dbnames, fsatomic, jsonfile, timeutil
 
-def qname(name: str) -> str:
-    """Имя таблицы или колонки в кавычках SQL (одно правило на триггеры, применение и перебазирование)."""
-    return '"' + name.replace('"', '""') + '"'
+from awgbot.agent.reserve.journal import store as _same
+from awgbot.agent.reserve.journal.store import (admit, apply, classes, counts, event, foreign, moments, moved, opener,
+                                                rebase, segments, triggers)
 
+# части прежнего пакета — по порядку файлов прежнего каталога
+PARTS = (admit, apply, classes, counts, event, foreign, moments, moved, opener, rebase, segments, triggers)
 
-def json_ok(conn) -> bool:
-    """Есть ли у SQLite JSON-функции: без них журнал не пишется, направление идёт
-    прежним путём (пакет и слияние) — возможность пары jrn1 не объявляется."""
-    try:
-        return conn.execute("SELECT json_object('a', 1)").fetchone()[0] == '{"a":1}'
-    except Exception:                                  # noqa: BLE001 — sqlite3.OperationalError: no such function
-        return False
+admit.rows_ok = dbnames.rows_ok
+apply.OWN_ID, apply.rows_sql = dbnames.OWN_ID, dbnames.rows_sql
+classes.HOST_TRIMMED = dbnames.HOST_TRIMMED
+counts.timeutil = timeutil
+opener.jsonfile, opener.timeutil = jsonfile, timeutil
+rebase.OWN_ID, rebase.REFS, rebase.UNIQUE = dbnames.OWN_ID, dbnames.REFS, dbnames.UNIQUE
+rebase.ref_holds, rebase.refs_from, rebase.rows_sql = dbnames.ref_holds, dbnames.refs_from, dbnames.rows_sql
+rebase.REMAPPED = rebase.OWN_ID                     # прежде — `REMAPPED = OWN_ID` в теле модуля
+segments.fsatomic = fsatomic
+triggers.rows_sql = dbnames.rows_sql
 
-
-def is_refusal(exc: BaseException) -> bool:
-    """Отказ базы «эпоха не у этого процесса» — а не конфликт уникальности."""
-    return str(exc).startswith(REFUSAL_PREFIX)
-
-
-def schema_too_old(exc: BaseException) -> bool:
-    """База без таблиц журнала (копия старше эпохи, сырое соединение в тестах) — а не
-    ошибка базы: замок дольше busy_timeout или сбой диска так не глушат, иначе путь
-    молча меняется (снимок вместо событий, «хвоста нет» при живом хвосте)."""
-    import sqlite3
-    return isinstance(exc, sqlite3.OperationalError) and "no such" in str(exc)
+for _part in PARTS:
+    sys.modules[f"{__name__}.{_part.__name__.rsplit('.', 1)[1]}"] = _part
+sys.modules[__name__] = _same

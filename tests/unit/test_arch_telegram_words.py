@@ -48,18 +48,21 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # и живут, пока пара не говорит с адаптером через событие.
 # reserve 166 → 173: места переезда, решавшие «чей канал» сами, теперь зовут модуль канала — строки его
 # подключения и пояснения у вызовов называют канал; уйдут вместе с прежними телами переезда.
+# reserve 173 → 185 (и tg_id 91 → 97, admin_id 99 → 101): хранилище пары и операторы журнала пары переехали
+# в agent/reserve из прежнего слоя (infra/db, util) как есть — привязка Telegram администратора второго
+# сервера и правила общих строк в описаниях; знание то же, сменилось место.
 WORD_CEILINGS = {
     "access": 12, "backups": 21, "devices": 2, "firewall": 4, "gw": 40, "kernel": 23, "migration": 3,
-    "models.py": 1, "notify": 4, "reserve": 173, "routing": 2, "slots": 13, "updates": 6, "users": 1,
+    "models.py": 1, "notify": 4, "reserve": 185, "routing": 2, "slots": 13, "updates": 6, "users": 1,
 }
 # reserve 90 → 91: новое уведомление администратору — привязки администратора второго сервера оказались
 # здесь у разных людей (пара называет администратора описателем идентичности); уйдёт событием каталога.
 TG_ID_CEILINGS = {
     "access_cache.py": 1, "backups": 1, "channels": 7, "gw": 2, "kernel": 9, "migration": 1, "models.py": 1,
-    "reserve": 91, "routing": 2,
+    "reserve": 97, "routing": 2,
 }
 ADMIN_ID_CEILINGS = {
-    "backups": 13, "channels": 7, "gw": 11, "kernel": 12, "reserve": 99, "routing": 5, "slots": 18,
+    "backups": 13, "channels": 7, "gw": 11, "kernel": 12, "reserve": 101, "routing": 5, "slots": 18,
 }
 
 KINDS = {

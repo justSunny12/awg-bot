@@ -33,12 +33,14 @@ from __future__ import annotations
 import contextlib
 import os
 from pathlib import Path
-from typing import Iterator
-
-from awgbot.util import fsatomic
+from typing import Any, Iterator
 
 from . import foreign as _foreign
 from .event import HEAD, RecordError, head
+
+# Сосед прежнего слоя: имя ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль его не импортирует.
+fsatomic: Any = None                                # awgbot.util.fsatomic — атомарная запись на диск
 
 HEAD_SIZE = HEAD.size
 

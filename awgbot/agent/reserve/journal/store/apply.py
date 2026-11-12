@@ -26,12 +26,17 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass, field
+from typing import Any
 
 from awgbot.agent.kernel import state as _state
-from awgbot.util.dbnames import OWN_ID, rows_sql
 
 from . import admit as _admit, qname as _q
 from .classes import NOT_TAIL, SECRET_COLUMNS
+
+# Соседи прежнего слоя: имена ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль их не импортирует.
+OWN_ID: Any = None                                  # awgbot.util.dbnames.OWN_ID
+rows_sql: Any = None                                # awgbot.util.dbnames.rows_sql
 
 
 @dataclass

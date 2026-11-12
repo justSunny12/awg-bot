@@ -45,7 +45,6 @@ _PLACE = re.compile(
 ZONES = {
     "awgbot/infra/db/": "слой базы: прежние имена, их SQL делегирует хранилищам модулей или ещё не переехал",
     "awgbot/agent/kernel/steps/": "шаги схемы: переносят строки баз прежних выпусков",
-    "awgbot/util/rsvjrn/": "журнал пары: применяет и пересчитывает события строк таблиц целиком",
     "awgbot/agent/backups/merge/": "слияние копий: таблицы целиком и правила колонок",
     "awgbot/agent/backups/plan.py": "план восстановления: читает файл копии и текущую базу только на чтение",
     "awgbot/agent/reserve/package/merge_ops.py": "сверка расхода через резерв: читает файлы реплики и снимка",
@@ -196,5 +195,5 @@ def test_the_guard_catches_newcomers_and_stale_lines():
     assert problems({("awgbot/agent/kernel/store.py", "client_quota"): [1]}, {}), "ядро — не хранилище модуля"
     assert stale({k: v for k, v in found.items() if k[0] != "awgbot/bot/x.py"}, exc)
     assert stale(found, {**exc, ("awgbot/infra/db/clients.py", "clients"): "в зоне"})
-    lonely = {k: v for k, v in found.items() if not k[0].startswith("awgbot/util/rsvjrn/")}
-    assert any("awgbot/util/rsvjrn/" in s for s in stale(lonely, exc)), "зона без запросов"
+    lonely = {k: v for k, v in found.items() if not k[0].startswith("awgbot/agent/kernel/steps/")}
+    assert any("awgbot/agent/kernel/steps/" in s for s in stale(lonely, exc)), "зона без запросов"

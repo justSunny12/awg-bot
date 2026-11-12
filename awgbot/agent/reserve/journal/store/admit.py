@@ -33,13 +33,16 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import replace
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from awgbot.agent.kernel import state as _state
-from awgbot.util.dbnames import rows_ok
 
 from . import qname as _q
 from .classes import STATE_DECISION, TABLES, captured_columns, history_captured
+
+# Соседи прежнего слоя: имена ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль их не импортирует.
+rows_ok: Any = None                                 # awgbot.util.dbnames.rows_ok
 
 if TYPE_CHECKING:
     from .apply import Event

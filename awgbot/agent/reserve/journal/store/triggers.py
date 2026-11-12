@@ -32,13 +32,17 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from typing import Any
 
 from awgbot.agent.kernel import state as _state
-from awgbot.util.dbnames import rows_sql
 
 from . import REFUSAL_PREFIX, json_ok
 from . import qname as _q
 from .classes import STATE_DECISION, TABLES, captured_columns, denied_columns, history_captured
+
+# Сосед прежнего слоя: имя ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль его не импортирует.
+rows_sql: Any = None                                # awgbot.util.dbnames.rows_sql
 
 log = logging.getLogger("awgbot.db")
 

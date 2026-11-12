@@ -16,9 +16,13 @@ import socket
 import struct
 import urllib.error
 import urllib.request
-from typing import Protocol
+from typing import Any, Protocol
 
-from awgbot.util import net4
+# Соседи прежнего слоя: имена ставит сборка прежнего пути (awgbot/util/dnsapi) при импорте —
+# модуль их не импортирует. Модули — целиком: атрибут читается в момент вызова, и подмена
+# атрибута модуля (`net4.urlopen`, `nets.getaddrinfo_timed`) видна телу.
+net4: Any = None                                    # awgbot.util.net4 — сеть «только IPv4»
+nets: Any = None                                    # awgbot.util.nets — прежде импорт внутри функции
 
 TIMEOUT = 3.0
 _IPV4 = ipaddress.IPv4Address
@@ -97,7 +101,6 @@ def read_system(name: str, timeout: float = TIMEOUT) -> list[str]:
     Потолок ожидания — у вызова в отдельном потоке: socket.setdefaulttimeout
     на getaddrinfo не действует, а умолчание меняет всему процессу."""
     from concurrent import futures
-    from awgbot.util import nets
     try:
         infos = nets.getaddrinfo_timed(name, timeout=timeout, family=socket.AF_INET)
     except (futures.TimeoutError, OSError):

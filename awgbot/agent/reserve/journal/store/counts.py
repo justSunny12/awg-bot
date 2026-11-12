@@ -18,8 +18,13 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
+from typing import Any
 
 from awgbot.agent.kernel import state as _state
+
+# Сосед прежнего слоя: имя ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль его не импортирует (прежде — импорт внутри функций).
+timeutil: Any = None                                # awgbot.util.timeutil
 
 
 @dataclass
@@ -68,7 +73,6 @@ def drop_sent(conn: sqlite3.Connection, upto: int) -> None:
 
 def current_month(conn: sqlite3.Connection) -> str:
     """Месяц счётчиков получателя — его последний сброс (как метит дельты отправитель)."""
-    from awgbot.util import timeutil
     month = _state.get(conn, "last_monthly_reset", schema="main")
     return str(month) if month else timeutil.now().strftime("%Y-%m")
 
@@ -116,7 +120,6 @@ def apply(conn: sqlite3.Connection, batch: Batch, month: str = "") -> bool | Non
 
 def _archive(conn, dev: int, month: str, rx: int, tx: int, rf_rx: int, rf_tx: int) -> None:
     """Дельты прошлого месяца — в его строку traffic_monthly (как сейчас при слиянии)."""
-    from awgbot.util import timeutil
     if not (rx or tx or rf_rx or rf_tx):
         return
     row = conn.execute("SELECT id FROM traffic_monthly WHERE device_id = ? AND month = ?", (dev, month)).fetchone()

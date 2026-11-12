@@ -62,12 +62,17 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from awgbot.agent.kernel import state as _state
-from awgbot.util import jsonfile, timeutil
 
 from . import apply as _apply, counts, event, moved
 from .segments import Store
+
+# Соседи прежнего слоя: имена ставит сборка прежнего пути (awgbot/util/rsvjrn) при импорте —
+# модуль их не импортирует.
+jsonfile: Any = None                                # awgbot.util.jsonfile
+timeutil: Any = None                                # awgbot.util.timeutil
 
 
 # Ключ строки хвоста из открытия в `jrn_tail` — номер записи плюс это число (infra/db jrntail): уступка

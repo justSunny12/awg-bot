@@ -1,32 +1,31 @@
-"""
-dnsapi — A-запись адреса для пользователей: чтение и смена у провайдера; основной бот.
+"""Прежний путь провайдеров записи DNS — тот же пакет, что `awgbot/agent/reserve/record/dnsapi/`,
+а не копия: `awgbot.util.dnsapi` и каждая его часть (`awgbot.util.dnsapi.common`, `.duckdns` …)
+отдают те же объекты модулей. На этом держится сеть тестов и стенда: подмена чтения записи по
+прежнему пути (`dnsapi.read_authoritative`, `dnsapi.provider_for`, `common.net4.urlopen`,
+`dyndns2.http`) доходит до тела.
 
-Запись `app.network.server_host` — арбитр VPN: куда она указывает, туда идут
-пользователи. Меняет её основа (кнопка, возврат) или резерв (авария, токеном из
-конверта под `M`). Факт смены проверяется не ответом API, а чтением: у
-провайдера через API и у авторитетного сервера зоны напрямую (`common`).
+Части здесь не лежат: имена частей — те же модули агента, записанные под прежними именами
+до того, как прежний пакет сам станет пакетом агента (иначе импорт части по прежнему пути
+нашёл бы файл в каталоге агента и собрал бы из него второй модуль).
 
-Провайдеры: Cloudflare (`cloudflare`), DuckDNS (`duckdns`), протокол DynDNS2 —
-No-IP, Dynu, OVH DynHost, deSEC, Hurricane Electric и подобные (`dyndns2`),
-DigitalPlat DNS — хостинг кабинета DigitalPlat One (`digitalplat`), и
-«вручную» (`manual`): запись меняет человек, автоматический переезд
-невозможен.
-
-Настройка провайдера — словарь `{provider, name, token, ...}` (хранится в
-`server_state` ключом `rsv_dns`, секрет — токен). Все вызовы синхронные
-(`urllib`), бот зовёт их из потока; сеть ограничена таймаутами.
-
-Срок доставки правки из API на авторитетные серверы — поле `APPLY_S` модуля
-провайдера (`apply_wait_s`): предел ожидания факта, когда исход смены
-неизвестен (Cloudflare, DigitalPlat, DuckDNS, DynDNS2 — 5 минут, «вручную» —
-30 минут: запись меняет человек). Явный отказ провайдера (`Refused`: 4xx с
-разобранным телом, «KO», badauth…, запись не найдена) — исход известен, ждать
-нечего.
+Здесь же — то, чего частям агента импортировать нельзя: сеть «только IPv4» (`net4`) и
+разрешение имени с потолком ожидания (`nets`) — модулями целиком.
 """
 from __future__ import annotations
 
-from .common import (APPLY_DEFAULT_S, DnsError, NotSupported, Provider, Refused, apply_wait_s, provider_for,
-                     read_authoritative, read_authoritative_ttl, read_system, PROVIDERS)
+import sys
 
-__all__ = ["APPLY_DEFAULT_S", "DnsError", "NotSupported", "Provider", "Refused", "apply_wait_s", "provider_for",
-           "read_authoritative", "read_authoritative_ttl", "read_system", "PROVIDERS"]
+from awgbot.util import net4, nets
+
+from awgbot.agent.reserve.record import dnsapi as _same
+from awgbot.agent.reserve.record.dnsapi import cloudflare, common, digitalplat, duckdns, dyndns2, manual
+
+# части прежнего пакета — по порядку файлов прежнего каталога
+PARTS = (cloudflare, common, digitalplat, duckdns, dyndns2, manual)
+
+common.net4 = net4
+common.nets = nets
+
+for _part in PARTS:
+    sys.modules[f"{__name__}.{_part.__name__.rsplit('.', 1)[1]}"] = _part
+sys.modules[__name__] = _same

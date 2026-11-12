@@ -49,7 +49,6 @@ OPERATORS: dict[str, str] = {
     "awgbot/agent/reserve/pair/compat.py": "проба схемы в базе в памяти — сверка пары (тело переехало как есть)",
     "awgbot/agent/reserve/guest/guest.py": "снимок базы гостя для возврата основе (тело переехало как есть)",
     "awgbot/agent/reserve/package/merge_ops.py": "слияние базы гостя с базой основы — над файлами (тело переехало как есть)",
-    "awgbot/util/rsvjrn/opener.py": "процесс открытия резерва: реплика до старта гостя, без слоя базы",
     "awgbot/util/rsvpkg/bot.py": "пакет переезда: копия базы и её очистка в отдельном файле",
     # старт
     "awgbot/runtime/preflight.py": "самопроверка на старте: база открывается и цела — до слоя базы",
@@ -60,13 +59,6 @@ BORROWERS: dict[str, str] = {
     "awgbot/bot/middleware.py": "класс ошибки: отказ записи журнала резерва",
     "awgbot/domain/migration/start.py": "класс ошибки: отказ уникальности двойника",
     "awgbot/domain/services/agentports_devices.py": "класс ошибки: запись устройства не принята базой",
-    # журнал резерва работает на соединении, которое ему дали
-    "awgbot/util/rsvjrn/__init__.py": "класс ошибки: «нет такой таблицы или функции»",
-    "awgbot/util/rsvjrn/admit.py": "тип соединения",
-    "awgbot/util/rsvjrn/apply.py": "тип соединения и классы ошибок применения событий",
-    "awgbot/util/rsvjrn/counts.py": "тип соединения",
-    "awgbot/util/rsvjrn/rebase.py": "тип соединения, фабрика строк и класс ошибки",
-    "awgbot/util/rsvjrn/triggers.py": "тип соединения и класс ошибки постановки триггеров",
 }
 
 
