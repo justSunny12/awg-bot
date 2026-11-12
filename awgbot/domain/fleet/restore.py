@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 SAME, UP, DOWN = "same", "up", "down"
 RELEASE_FILE = "restore-pending.release.tgz"     # выпуск бэкапа, скачанный ботом до запуска restore
+SIG_SUFFIX = ".sig"                               # подпись выпуска — рядом с архивом: там её ищет restore
 
 
 def same_version(ver: str, cur: str, *, releases: bool = False) -> bool:
@@ -112,7 +113,13 @@ def fetch_release(rel: dict, dest_dir: str | None = None, name: str = RELEASE_FI
     """Скачать ассет выпуска бэкапа со сверкой sha256 (download_asset сверяет
     с digest ассета, равным digest метки) в каталог бэкапов, 0600. Путь;
     сеть или sha256 — UpdateError. name — имя файла: терминал качает в свой
-    временный каталог под своим именем и с файлом бота не сталкивается."""
+    временный каталог под своим именем и с файлом бота не сталкивается.
+
+    Подпись выпуска ложится рядом (`<путь>.sig`, 0600): её проверяет `awg-bot
+    restore` ключами установленной поставки до остановки сервиса. У выпуска
+    подписи нет — прежний файл подписи прочь: чужая подпись рядом с новым
+    архивом не должна выглядеть его подписью (отказ всё равно будет, но словами
+    «подпись от другого архива» вместо «подписи нет»)."""
     release = rel.get("release")
     if release is None:
         raise updates.UpdateError(notes_.restore_github_down(rel.get("version") or ""))
@@ -124,10 +131,25 @@ def fetch_release(rel: dict, dest_dir: str | None = None, name: str = RELEASE_FI
     d = dest_dir or str(config.BACKUP_DIR)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, name)
+    sig = bytes(getattr(blob, "sig", b"") or b"")
+    _drop(path + SIG_SUFFIX)
+    _write_private(path, blob)
+    if sig:
+        _write_private(path + SIG_SUFFIX, sig)
+    return path
+
+
+def _write_private(path: str, data: bytes) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as f:
-        f.write(blob)
-    return path
+        f.write(data)
+
+
+def _drop(path: str) -> None:
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
 
 
 class FleetRestoreMixin:

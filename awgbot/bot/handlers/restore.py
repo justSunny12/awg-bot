@@ -173,10 +173,11 @@ async def _launch(cb: CallbackQuery, services, state, fp: str, stash: dict) -> b
     except Exception:
         if release:
             import os
-            try:
-                os.remove(release)                     # скачанный выпуск без запуска — прочь
-            except OSError:
-                pass
+            for left in (release, release + ".sig"):  # скачанный выпуск и его подпись без запуска — прочь
+                try:
+                    os.remove(left)
+                except OSError:
+                    pass
         raise
 
 

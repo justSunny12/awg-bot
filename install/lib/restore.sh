@@ -24,6 +24,12 @@
 # Переход на выпуск копии останавливает и core (код под ним сменится); выпуск
 # копии без core получает состояние core в прежнем виде (core_state_to_legacy,
 # install/lib/update.sh).
+# Выпуск копии до остановки сервиса проходит, кроме sha256 с digest метки, ещё
+# две проверки этим (установленным) скриптом: подпись рядом с архивом
+# (<архив>.sig) — модулем и ключами установленной поставки, как у update (ключей
+# нет — переходное состояние, принят по sha256); номер схемы базы выпуска не
+# меньше, чем у установленного кода (шаги схемы односторонние). Вторая половина
+# (скрипт выпуска копии) получает прежнее окружение: о подписи она не знает.
 
 # ── backup / restore: бэкап сервера AWG — один шифрованный архив ─────────────
 GW_NO_BACKUPS="на шлюзе бэкапов нет: настройки шлюза — в бэкапе сервера AWG. Новое устройство подключается командой из бота сервера AWG, остальное довезёт канал конфигурации"
@@ -235,7 +241,7 @@ restore_exit() {  # ловушка операции: по фазе — отка�
     [[ -n "$RESTORE_TMP" ]] && rm -rf -- "$RESTORE_TMP"
     [[ -n "$RESTORE_PENDING" ]] && rm -f -- "$RESTORE_PENDING"
     [[ -n "$RESTORE_PLAN_FILE" ]] && rm -f -- "$RESTORE_PLAN_FILE"
-    [[ -n "${RESTORE_RELEASE:-}" ]] && rm -f -- "$RESTORE_RELEASE"
+    [[ -n "${RESTORE_RELEASE:-}" ]] && rm -f -- "$RESTORE_RELEASE" "$RESTORE_RELEASE.sig"
     return "$rc"
 }
 
@@ -330,7 +336,8 @@ cmd_restore() {
             || restore_die "${err:-база резервной копии не переведена на эту версию} — ничего не изменилось"
     fi
     # Версия бэкапа другая — переход на его выпуск (domain/fleet/restore.py):
-    # выпуск с GitHub, sha256 = digest метки; всё — до остановки сервиса.
+    # выпуск с GitHub, sha256 = digest метки, подпись — ключами установленной
+    # поставки; всё — до остановки сервиса.
     # Копия 4.x — без перехода («same»): на 4.x вниз не идут
     local rel_out
     rel_out="$(bot_tool tools.restore_release --meta "$copy/state/backup-meta.json" --out "$tmp/release.tgz" \
@@ -341,12 +348,22 @@ cmd_restore() {
         RESTORE_TO="$rel_first"
         RESTORE_DIGEST="$(sed -n 's/.*"digest": *"sha256:\([0-9a-f]*\)".*/\1/p' "$copy/state/backup-meta.json")"
         RESTORE_DIGEST="${RESTORE_DIGEST%%$'\n'*}"
+        # подпись — первой, до распаковки: архив, который не принят, не читает даже tar
+        restore_release_signed "$tmp/release.tgz" || restore_die "$RESTORE_SIG_WHY — переходить не буду"
         relsrc="$(restore_release_tree "$tmp/release.tgz" "$tmp/release")" || restore_die "${relsrc:-архив выпуска не распаковался}"
         # повышение через версию совместимости выпуска: его код данных этой
         # версии не принимает — сначала обычное обновление по цепочке минимумов
         local vfloor; vfloor="$(compat_floor "$relsrc")"
         if [[ -n "$vfloor" && -n "$RESTORE_FROM" ]] && version_lt "$RESTORE_FROM" "$vfloor"; then
             restore_die "выпуск v$RESTORE_TO принимает переход только с v$vfloor и новее, а здесь v$RESTORE_FROM — сначала обнови сервер AWG до v$vfloor кнопкой «⬆️ Обновить», затем восстанови бэкап"
+        fi
+        # понижение через шаг схемы базы: шаги односторонние, и код выпуска с
+        # меньшим номером схемы базу этой версии не прочтёт — слияние после
+        # остановки упало бы, а служба на его коде не стартовала бы
+        local relstep herestep
+        relstep="$(schema_step "$relsrc")"; herestep="$(schema_step)"
+        if (( relstep < herestep )); then
+            restore_die "выпуск v$RESTORE_TO не прочтёт базу v${RESTORE_FROM:-?} (схема базы $herestep, выпуск знает $relstep) — переходить не буду"
         fi
         rel_lines="$(printf '%s\n' "$rel_out" | tail -n +2)"    # строка версии — в план, после заголовка
     fi
@@ -408,6 +425,10 @@ cmd_restore() {
         export RESTORE_TO RESTORE_FROM RESTORE_DIGEST
         export RESTORE_COPY RESTORE_EXPECT RESTORE_BK_AT RESTORE_AWGDIR RESTORE_TZ_HAD RESTORE_SRC RESTORE_RELEASE
         export AWG_UPDATE_PREV="$INSTALL_DIR/.prev-code"
+        # подпись выпуска из чата своё отслужила (проверена выше по копии во
+        # временном каталоге), а скрипт выпуска копии о ней не знает и рядом с
+        # архивом её не уберёт — прочь здесь; договор второй половины прежний
+        [[ -n "$RESTORE_RELEASE" ]] && rm -f -- "$RESTORE_RELEASE.sig"
         RESTORE_FAIL="скрипт выпуска v$RESTORE_TO не запустился"    # exec не прошёл — причина для маркера
         # execfail: неудачный exec не обрывает процесс мимо ловушки — дальше
         # restore_die, и ловушка вернёт прежние код, окружение и ядро
@@ -431,6 +452,47 @@ restore_release_tree() {  # restore_release_tree TGZ DIR → печатает к
         || { echo "выпуск v$RESTORE_TO не умеет восстанавливать с переходом — переходить не буду"; return 1; }
     chown -R root:root "$src" 2>/dev/null || true
     printf '%s' "$src"
+}
+
+RESTORE_SIG_WHY=""
+restore_release_signed() {  # restore_release_signed TGZ — выпуск копии против подписи <TGZ>.sig ключами УСТАНОВЛЕННОЙ поставки; 1 — не принят (причина в RESTORE_SIG_WHY)
+    # Тот же модуль и те же ключи, что у update (release_verify_run, update.sh):
+    # проверяемый архив за себя не ручается. sha256 с digest метки уже сверил
+    # tools.restore_release, но метка лежит внутри копии, которую принёс человек, —
+    # защитой от чужого кода служит только подпись. Обхода нет: ни флага, ни
+    # вопроса — восстановлению хватает выпуска своей подписи.
+    local tgz="$1" out rc=0 ver role
+    RESTORE_SIG_WHY=""
+    if [[ ! -f "$INSTALL_DIR/awgbot/core/keys/main.pub" || ! -f "$INSTALL_DIR/awgbot/core/verify.py" ]]; then
+        # переходное состояние, как у update: проверять нечем — принят по sha256
+        log "подпись выпуска не проверяется: в установленной поставке нет ключей"
+        return 0
+    fi
+    if [[ ! -x "$INSTALL_DIR/venv/bin/python" ]]; then
+        RESTORE_SIG_WHY="подпись не проверить: нет окружения Python установленной поставки ($INSTALL_DIR/venv)"
+        return 1
+    fi
+    if [[ ! -f "$tgz.sig" ]]; then
+        RESTORE_SIG_WHY="у выпуска v$RESTORE_TO нет файла подписи"
+        return 1
+    fi
+    out="$(release_verify_run "$tgz" "$tgz.sig")" || rc=$?
+    if [[ $rc -eq 0 && "$out" =~ ^ok\ ([0-9][0-9.]*)\ ([0-9a-f]{64})\ (main|spare)$ ]]; then
+        ver="${BASH_REMATCH[1]}"; role="${BASH_REMATCH[3]}"
+        # подписан и цел, но не тот выпуск, на котором снята копия
+        if [[ "$ver" != "$RESTORE_TO" ]]; then
+            RESTORE_SIG_WHY="архив выпуска v$RESTORE_TO несёт другую версию"
+            return 1
+        fi
+        release_key_note "$role"
+        log "подпись выпуска v$ver верна: ключ $SIG_KEY"
+        return 0
+    fi
+    case "$out" in
+        "подпись выпуска не "*) RESTORE_SIG_WHY="${out%%$'\n'*}"; return 1 ;;
+    esac
+    RESTORE_SIG_WHY="подпись не проверить: модуль проверки установленной поставки не запустился"
+    return 1
 }
 
 restore_code_swap() {  # restore_code_swap SRC — код выпуска бэкапа на место (прежний — в .prev-code)

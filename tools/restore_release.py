@@ -10,6 +10,8 @@ restore_release.py — переход на выпуск бэкапа для `awg
 
 --archive — выпуск уже скачан ботом (файл из чата): сверяется только sha256
 с digest метки, без сети. Иначе — проверка на GitHub и скачивание в --out.
+Подпись выпуска в обоих случаях ложится рядом с --out (`<out>.sig`): её
+проверяет сам restore ключами установленной поставки, здесь она не читается.
 Печать: первая строка — «same» или версия бэкапа; дальше — строка версии и
 хвост снятого выпуска (без HTML) для терминала. Код 0 — годится; 1 —
 отказ, причина словами в stderr.
@@ -35,6 +37,21 @@ def _installed_release() -> bool:
         return bool(installed_digest(Database(config.DB_PATH)))
     except Exception:                                     # noqa: BLE001 — база не читается: как сборка не из выпуска
         return False
+
+
+def _sig_along(archive: str, out: str) -> None:
+    """Подпись выпуска, скачанная ботом рядом с архивом (`<архив>.sig`), — рядом
+    с копией архива: её проверит restore до остановки сервиса. У архива от бота
+    подписи нет — прежней рядом с копией тоже не остаётся."""
+    import os
+    from awgbot.domain.fleet.restore import SIG_SUFFIX
+    try:
+        os.remove(out + SIG_SUFFIX)
+    except FileNotFoundError:
+        pass
+    if os.path.exists(archive + SIG_SUFFIX):
+        shutil.copyfile(archive + SIG_SUFFIX, out + SIG_SUFFIX)
+        os.chmod(out + SIG_SUFFIX, 0o600)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -77,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.archive != args.out:
             try:
                 shutil.copyfile(args.archive, args.out)
+                _sig_along(args.archive, args.out)
             except OSError as e:
                 print(f"архив выпуска v{ver} не скопирован: {e}", file=sys.stderr)
                 return 1
