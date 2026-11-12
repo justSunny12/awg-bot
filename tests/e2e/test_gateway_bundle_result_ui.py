@@ -148,11 +148,14 @@ async def test_a_button_under_an_old_file_removes_only_its_message_and_opens_the
     bot = _Bot()
     doc = _Msg(bot=bot)
     cb = FakeCallback(message=doc, user_id=ADMIN, bot=bot)
+    # в тексте главной — отметка «обновлено» до секунды: эталон снимается до и после нажатия, чтобы
+    # граница секунды между нажатием и сверкой не роняла тест
+    before, _ = await _panel_parts(services)
     await sh.routing_action(cb, SetCB(sec="rt", act="do", key=key, val=val), services)
     assert doc.deleted, "сообщение со старым файлом осталось в чате"
     assert _deleted(bot) in ([], [doc.message_id]), f"удалено чужое: {_deleted(bot)}"
-    main_text, _ = await _panel_parts(services)
-    assert [s[1] for s in doc.sent if s[0] == "answer"] == [main_text]
+    after, _ = await _panel_parts(services)
+    assert [s[1] for s in doc.sent if s[0] == "answer"] in ([before], [after])
     assert cb.answers, "колбэк без ответа — у кнопки крутятся часики"
 
 
