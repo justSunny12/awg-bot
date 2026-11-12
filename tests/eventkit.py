@@ -94,6 +94,21 @@ def ack_all(src: object, outcome: str = "delivered", channel: str = "test") -> l
     return [e for e in queued(src) if ack(src, e, outcome, channel)]
 
 
+def take(src: object) -> list:
+    """Забрать ждущие события из очереди: ответ — они же по порядку, в очереди их больше нет.
+    Действие «после доставки» НЕ исполняется (события сняты как «не доставить»): для тестов
+    по шагам — что выпустил именно этот шаг."""
+    rows = queued(src)
+    for e in rows:
+        ack(src, e, "failed_other")
+    return rows
+
+
+def taken(src: object) -> list[tuple[str, str, str, int]]:
+    """`take` в виде (имя события, вариант, роль, участник)."""
+    return [(e.kind, e.variant, e.role, e.pid) for e in take(src)]
+
+
 async def deliver(services: object, bot: object, *, tz=None) -> list:
     """Такт интерфейса Telegram над очередью: ждущие события — в `bot` текстом шаблона, исход —
     очереди. Для тестов сквозного пути, где важно само сообщение в чате; ответ — события, что
