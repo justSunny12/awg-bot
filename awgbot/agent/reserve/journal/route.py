@@ -163,7 +163,12 @@ def _jrn_stale_in(self, e: int) -> None:
             log.warning("резерв: точка гостя %s из st вне моих номеров — беру подтверждённое", fork)
             fork = 0
         fork = fork or int(meta_now["acked"])
-        meta = self.db.jrn_adopt(int(e), why="эпоха больше моей у резерва", fork_i=fork)
+        try:
+            meta = self.db.jrn_adopt(int(e), why="эпоха больше моей у резерва", fork_i=fork)
+        except ValueError as ex:                          # свой хвост к отправке под теми же номерами — сначала он
+            log.warning("резерв: эпоха %s у бота на «%s» — следование ждёт переноса своего хвоста: %s",
+                        e, self.reserve_peer_name(), ex)
+            return
         if meta is not None and halt:
             self.reserve_follow_halt(*halt)
         if meta is not None and (peer.get("jrn_keep") or {}).get("guest_fork"):
