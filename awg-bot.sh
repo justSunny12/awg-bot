@@ -876,10 +876,24 @@ venv_switch() {  # venv_switch DIR — ссылка venv на DIR; прежня�
     printf '%s\n' "$prev" > "$INSTALL_DIR/.venvs/.prev"
     ln -sfn "$dir" "$link"                 # сервис в этот момент стоит: атомарность не нужна
 }
+venv_path_ok() {  # venv_path_ok ПУТЬ — 0: каталог окружения этой установки (прямо в $INSTALL_DIR/.venvs, не ссылка)
+    # Путь прежнего окружения приходит из файлов каталога данных (update-hold) и
+    # снимка, а ссылку venv исполняют юниты root: куда бы ни указывала запись,
+    # интерпретатор берётся только из окружений, которые собрала сама установка.
+    local p="$1" name dir want got
+    name="${p##*/}"; dir="${p%/*}"
+    [[ "$p" == /* && "$name" =~ ^[A-Za-z0-9._-]+$ && "$name" != "." && "$name" != ".." && "$name" != ".prev" ]] || return 1
+    [[ ! -L "$p" ]] || return 1
+    want="$(cd "$INSTALL_DIR/.venvs" 2>/dev/null && pwd -P)" || return 1
+    got="$(cd "$dir" 2>/dev/null && pwd -P)" || return 1
+    [[ -n "$want" && "$got" == "$want" ]]
+}
 venv_rollback() {  # ссылка venv — обратно на прежнее окружение (.venvs/.prev)
     local prev="" link="$INSTALL_DIR/venv"
     prev="$(cat "$INSTALL_DIR/.venvs/.prev" 2>/dev/null)" || return 0
-    if [[ -n "$prev" && -d "$prev" ]]; then
+    if [[ -n "$prev" && -d "$prev" ]] && ! venv_path_ok "$prev"; then
+        warn "прежнее окружение $prev — не из каталога окружений установки ($INSTALL_DIR/.venvs): ссылка venv не тронута"
+    elif [[ -n "$prev" && -d "$prev" ]]; then
         if [[ "$prev" == "$INSTALL_DIR/.venvs/legacy" ]]; then
             rm -f "$link"; mv "$prev" "$link"
         else
@@ -1451,6 +1465,7 @@ cmd_reconfigure() {
 . "$SELF_DIR/install/lib/prevhost.sh"
 . "$SELF_DIR/install/lib/prevetc.sh"
 . "$SELF_DIR/install/lib/prevzone.sh"
+. "$SELF_DIR/install/lib/prevupd.sh"
 . "$SELF_DIR/install/lib/restore.sh"
 
 # ── host-режим: интерфейс на автозагрузке, мусор прежних версий — долой ───────

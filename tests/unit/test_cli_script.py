@@ -503,8 +503,8 @@ def _venv_prog(script: str, inst, body: str) -> str:
         f'INSTALL_DIR="{inst}"; PYBIN="$INSTALL_DIR/sys-python"',
         "log() { :; }; warn() { :; }; die() { echo \"DIE $*\"; exit 1; }",
         _extract_func(script, "venv_build_next"), _extract_func(script, "venv_switch"),
-        _extract_func(script, "venv_rollback"), _extract_func(script, "venv_prune"),
-        _extract_func(script, "build_venv"),
+        _extract_func(script, "venv_path_ok"), _extract_func(script, "venv_rollback"),
+        _extract_func(script, "venv_prune"), _extract_func(script, "build_venv"),
         body,
     ])
 
@@ -585,7 +585,8 @@ def _rescue(script, tmp_path, before: str):
         f'systemctl() {{ echo "systemctl $* {whose}" >> "{log}"; }}',
         f'core_stop() {{ echo "core_stop {whose}" >> "{log}"; }}',
         f'core_state_to_legacy() {{ echo "core_state_to_legacy {whose}" >> "{log}"; }}',
-        _extract_func(script, "venv_rollback"), _extract_func(script, "restore_prev_code"),
+        _extract_func(script, "venv_path_ok"), _extract_func(script, "venv_rollback"),
+        _extract_func(script, "restore_prev_code"), _extract_func(script, "update_sig_drop"),
         _extract_func(script, "post_update_rescue"),
         f"{before}; post_update_rescue",
     ])

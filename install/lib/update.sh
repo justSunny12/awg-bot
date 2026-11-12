@@ -246,13 +246,16 @@ cmd_update() {
     for a in "$@"; do
         if [[ "$a" == "--unsigned" ]]; then unsigned=1; elif [[ -z "$arg" ]]; then arg="$a"; fi
     done
+    # Отметка работающего установщика (pid в update-running) — до передачи второй половине
+    # снимает любой выход: отказ, «нет» на вопросе, Ctrl+C на вопросе (без этого оставался
+    # мёртвый pid). Замок отпускается сам с концом процесса. Ловушка — до замка: и отказ
+    # «уже идёт обновление» убирает подпись рядом с архивом (update_first_exit)
+    UPDATE_TMP=""; UPDATE_NEWVER=""
+    trap 'update_first_exit "$?"' EXIT
     # одно обновление за раз: второй апдейтер (повтор шага набора, ручной поверх
     # кнопки) не начинает, пока первый не довёл; замок переходит в __post_update
     update_lock -n || die "уже идёт обновление, фиксация или откат — дождись их конца"
-    # Отметка работающего установщика (pid в update-running) — до передачи второй половине
-    # снимает любой выход: отказ, «нет» на вопросе, Ctrl+C на вопросе (без этого оставался
-    # мёртвый pid). Замок отпускается сам с концом процесса.
-    trap update_mark_clear EXIT
+    [[ -z "${UPDATE_EARLY_FAIL:-}" ]] || rm -f "$UPDATE_EARLY_FAIL"   # отказ прошлого установщика — ему на смену пришёл этот
     local tgz; tgz="$(locate_tgz "awg-bot.tgz" "$arg")"
     [[ -n "$tgz" ]] || die "не найден awg-bot.tgz (в текущем каталоге или рядом со скриптом); укажи путь: awg-bot update <tgz>"
     log "обновление из: $tgz"
@@ -274,7 +277,7 @@ cmd_update() {
     # идти после «Удалить данные?»
     local tmp; tmp="$(mktemp -d)"
     UPDATE_TMP="$tmp"                           # ловушке нужна глобальная: EXIT срабатывает уже вне функции
-    trap 'rm -rf "${UPDATE_TMP:-}"; update_mark_clear' EXIT   # отказ до остановки сервиса — распакованное прочь
+    # отказ до остановки сервиса — распакованное прочь (та же ловушка: update_first_exit)
     log "распаковываю новый код…"
     # --no-same-owner: архив несёт uid машины, где его собрали; код в /opt — только root
     tar xzf "$tgz" -C "$tmp" --no-same-owner || { rm -rf "$tmp"; die "архив не распаковался: $tgz"; }
@@ -293,6 +296,7 @@ cmd_update() {
     # правила нет ни для одного из двух условий.
     local floor newver back=""
     floor="$(compat_floor)"; newver="$(tree_version "$src")"
+    UPDATE_NEWVER="$newver"                     # отметке отказа первой половины — для строки журнала агента
     if [[ -n "$floor" && -n "$newver" ]] && version_lt "$newver" "$floor"; then
         back="откат ниже $floor невозможен"
     elif declare -F schema_back_why >/dev/null 2>&1; then
@@ -551,6 +555,7 @@ update_rescue() {  # ловушка первой половины обновле
     [[ -n "${UPDATE_TMP:-}" ]] && rm -rf "$UPDATE_TMP"
     systemctl start "$SERVICE" 2>/dev/null || true
     update_mark_clear                             # установщик кончился здесь: второй половины не будет
+    update_sig_drop                               # подпись рядом с архивом — прочь; архив остаётся, как прежде
 }
 core_state_to_legacy() {  # откат на версию без core: её состояние — в прежний вид
     # Блокировки устройств core держит набором nft; прежняя версия знает только
@@ -778,30 +783,45 @@ post_update_rescue() {  # ловушка второй половины обно�
     # он жив (он поставил бы свои таблицы заново поверх откаченного кода)
     systemctl stop "$SERVICE" 2>/dev/null || true
     core_stop
-    venv_rollback
-    if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then
-        warn "обновление прервалось (код $rc) — возвращаю прежнюю версию и поднимаю сервис"
-        local units=""                     # снимок этого прогона вернёт юниты сам (ниже)
-        if [[ "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then
-            units="nounits"
-            prev_zone_drop "$AWG_UPDATE_PREV"   # данные вернутся на момент обновления — без гостя
-        fi
-        restore_prev_code "$AWG_UPDATE_PREV" "$units" && back=1
-    else
-        warn "обновление прервалось (код $rc) — поднимаю сервис на прежнем состоянии"
-    fi
     # Переход через версию совместимости или шаг схемы базы: этот прогон снял
     # снимок, а шаги после него могли переписать юниты, досеять настройки и
-    # (после запуска) базу — прежнему коду возвращается всё, что было на момент снимка
-    if [[ "$back" -eq 1 && "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then
-        if prev_data_restore; then
+    # (после запуска) базу — прежнему коду возвращается всё, что было на момент
+    # снимка. Данные ложатся рядом первыми: не легли — прежний код не
+    # возвращается вовсе (над базой новой версии он не стартует), остаётся
+    # новая версия со своим окружением, снимок и прежний код целы
+    local keep=0 data_back=0
+    if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" && "${PREV_DATA_NEW:-0}" == "1" && -f "$PREV_DATA/meta" ]]; then
+        if prev_data_stage; then
+            data_back=1
+        else
+            keep=1
+            warn "обновление прервалось (код $rc), но $(prev_data_stage_refused) — прежняя версия не возвращена, сервис поднят на новой; вернуть прежнюю, освободив место, — awg-bot rollback"
+        fi
+    fi
+    if [[ "$keep" -eq 0 ]]; then
+        venv_rollback
+        if [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]]; then
+            warn "обновление прервалось (код $rc) — возвращаю прежнюю версию и поднимаю сервис"
+            local units=""                 # снимок этого прогона вернёт юниты сам (ниже)
+            if [[ "$data_back" -eq 1 ]]; then
+                units="nounits"
+                prev_zone_drop "$AWG_UPDATE_PREV"   # данные вернутся на момент обновления — без гостя
+            fi
+            if restore_prev_code "$AWG_UPDATE_PREV" "$units"; then back=1; else prev_data_unstage; fi
+        else
+            warn "обновление прервалось (код $rc) — поднимаю сервис на прежнем состоянии"
+        fi
+    fi
+    if [[ "$back" -eq 1 && "$data_back" -eq 1 ]]; then
+        if prev_data_put; then
             data=1; rm -rf "$PREV_DATA"
         else
             warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
         fi
     fi
     update_guard_disarm                    # сторож этого прогона, если успел встать: откат уже здесь
-    rm -f "$DATA_DIR/update-running"
+    rm -f "$DATA_DIR/update-running" "$UPDATE_POST"
+    update_sig_drop                        # подпись рядом с архивом — прочь; архив остаётся, как прежде
     systemctl start "$SERVICE" 2>/dev/null || true
     local what='Код уже подменён, но довести установку не удалось. Сервис поднят на том, что есть.'
     [[ "$back" -eq 1 ]] && what='Довести установку не удалось — вернул прежнюю версию: и код, и окружение. Сервис поднят.'
@@ -828,6 +848,129 @@ update_done() {  # обновление доведено: прежние код 
         rm -rf "$AWG_UPDATE_PREV"
     fi
     venv_prune
+}
+
+# ── вторая половина, прерванная перезагрузкой ────────────────────────────────
+# Вторая половина до записи сторожа (снимок, сборка окружения — минуты pip, юниты)
+# другого следа не оставляет, а старт службы без сторожа ничего не проверял:
+# перезагрузка посреди неё поднимала новый код на прежних окружении и юнитах, без
+# службы хоста и без сторожа, а шаг набора счёл бы ступень сделанной. Поэтому
+# первой строкой вторая половина пишет отметку $UPDATE_POST (версии и время), а
+# снимает её, когда за возврат отвечает уже кто-то другой: сторож (записан до
+# старта службы), ловушка второй половины, итог по запросу wipe. Старт службы
+# (ExecStartPre обоих юнитов: `__update_guard --start`) с отметкой и без сторожа —
+# возврат прежней версии тем же путём, что у ловушки: данные снимка этого прогона
+# — рядом и первыми, затем окружение и код. Отметка не этой установки (версии не
+# сходятся с кодом на диске) — прочь без действий. Уведомления нет: итог называет
+# прежний процесс по отметке ожидания итога («не обновился до …») и шаг набора
+# («сервер не применил ступень»).
+UPDATE_POST="$DATA_DIR/update-post"              # вторая половина идёт: VERSION=, PREV=, AT=
+
+post_get() { local v=""; [[ -f "$UPDATE_POST" ]] && v="$(sed -nE "s/^$1=(.*)$/\1/p" "$UPDATE_POST")" || true; [[ -z "$v" ]] || printf '%s\n' "${v%%$'\n'*}"; }
+
+update_post_mark() {  # первой строкой второй половины: отметка «вторая половина идёт» (переживает перезагрузку)
+    [[ -n "${AWG_UPDATE_PREV:-}" && -d "$AWG_UPDATE_PREV" ]] || return 0
+    mkdir -p "$DATA_DIR"
+    ( umask 077
+      printf 'VERSION=%s\nPREV=%s\nAT=%s\n' "$(tree_version "$INSTALL_DIR")" "$(tree_version "$AWG_UPDATE_PREV")" \
+          "$(date +%s)" > "$UPDATE_POST.part" && mv -f "$UPDATE_POST.part" "$UPDATE_POST" ) \
+        || { rm -f "$UPDATE_POST.part"; warn "отметка второй половины обновления не записана — перезагрузка до старта службы оставит новую версию без сторожа"; }
+    return 0
+}
+
+update_post_return() {  # старт службы с отметкой второй половины и без сторожа: прежняя версия — на место (из ExecStartPre)
+    local ver prev cur was with_data=0 units="" core_was=0
+    ver="$(post_get VERSION)"; prev="$(post_get PREV)"; cur="$(tree_version "$INSTALL_DIR")"
+    AWG_UPDATE_PREV="$INSTALL_DIR/.prev-code"
+    was="$(tree_version "$AWG_UPDATE_PREV")"
+    if [[ -z "$ver" || "$ver" != "$cur" || -z "$was" || "$was" != "$prev" ]]; then
+        rm -f "$UPDATE_POST"                # установку сменили мимо отметки — возвращать нечего
+        return 0
+    fi
+    warn "вторую половину обновления до v$ver прервала перезагрузка — возвращаю v$prev"
+    # снимок без meta — недоснятый: снимком не считается, а секреты в нём лежат
+    if [[ -d "$PREV_DATA" && ! -f "$PREV_DATA/meta" ]]; then rm -rf "$PREV_DATA"; fi
+    if prev_data_for "$prev" && ! prev_data_sealed; then
+        with_data=1; units="nounits"
+        if ! prev_data_verify; then
+            warn "снимок данных v$prev повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат невозможен, новая версия оставлена"
+            rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+            return 0
+        fi
+        if ! prev_data_stage; then
+            warn "$(prev_data_stage_refused) — откат невозможен, новая версия оставлена; вернуть прежнюю, освободив место, — awg-bot rollback"
+            rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+            return 0
+        fi
+    fi
+    # из ExecStartPre: юнит, которого у прежней версии не было, — только с автозагрузки (как у сторожа)
+    PREV_UNITS_KEEP=1
+    if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
+    if systemctl is-active --quiet "$CORE_SERVICE" 2>/dev/null; then core_was=1; core_stop; fi
+    routing_start_wait                     # до перевода состояния к прежнему виду (restore_prev_code)
+    venv_rollback
+    if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
+        prev_data_unstage
+        rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+        core_back "$core_was"
+        return 0
+    fi
+    if [[ "$with_data" -eq 1 ]]; then
+        if prev_data_put; then
+            log "данные и юниты v$prev возвращены из снимка"
+            rm -rf "$PREV_DATA"
+        else
+            warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR"
+        fi
+    fi
+    rm -f "$UPDATE_POST" "$DATA_DIR/update-running"
+    core_back "$core_was"
+    return 0
+}
+
+# ── отказ первой половины: подпись и отметка для агента ──────────────────────
+# Архив в /tmp после отказа установщика остаётся, как всегда; подпись рядом с ним
+# (её кладёт служба хоста) — прочь на каждом пути отказа. Отказ первой половины
+# до остановки службы службу не перезапускает: агент, записавший отметку
+# ожидания итога, сам узнаёт, что ступень не встала (шаг набора, ответ шлюза
+# серверу), а сама отметка дожила бы до любого следующего перезапуска и принесла
+# запоздалое «не обновился до …». Поэтому такой отказ оставляет агенту отметку
+# $UPDATE_EARLY_FAIL: на старте процесс снимает по ней отметку ожидания итога без
+# второго итога. Её снимает и каждая новая первая половина, взявшая замок.
+UPDATE_EARLY_FAIL="$DATA_DIR/update-first-failed"
+
+update_sig_drop() {  # подпись рядом с архивом из /tmp (самообновление службой хоста) — прочь
+    local tgz="${AWG_UPDATE_CLEANUP:-}"
+    case "$tgz" in
+        /tmp/*) [[ ! -f "$tgz" ]] || rm -f "$tgz.sig" ;;
+    esac
+    return 0
+}
+
+update_first_exit() {  # update_first_exit КОД — выход первой половины до остановки службы
+    local rc="${1:-0}"
+    if [[ -n "${UPDATE_TMP:-}" ]]; then rm -rf "$UPDATE_TMP"; fi
+    # отказ у взявшего замок: этот установщик — последний, отметка ожидания итога — о нём
+    if [[ "$rc" -ne 0 && "${UPDATE_LOCK_MINE:-0}" == "1" && -n "${UPDATE_EARLY_FAIL:-}" ]]; then
+        ( umask 077; printf '%s\n' "${UPDATE_NEWVER:-}" > "$UPDATE_EARLY_FAIL" ) 2>/dev/null || true
+    fi
+    update_mark_clear
+    update_sig_drop
+}
+
+# ── вторая половина прежнего выпуска: снимок и пара — не код ─────────────────
+prev_nested_pull() {  # снимок и пара выпуска, унесённые первой половиной в каталог прежнего кода, — на место
+    # Первая половина выпуска, не знавшего снимков (4.2.0), отодвигает в
+    # .prev-code всё, кроме окружений и кода удержания, — и снимок данных, и
+    # пару выпуска. Внутри прежнего кода они уехали бы в следующий снимок (место
+    # вдвое, секреты прошлого снимка — в новом) и мешали бы возврату кода.
+    local code="${AWG_UPDATE_PREV:-}" n
+    [[ -n "$code" && -d "$code" ]] || return 0
+    for n in .prev-data .release; do
+        [[ -e "$code/$n" ]] || continue
+        if [[ -e "$INSTALL_DIR/$n" ]]; then rm -rf "${code:?}/$n"; else mv "$code/$n" "$INSTALL_DIR/$n"; fi
+    done
+    return 0
 }
 
 # ── сторож обновления: прежняя версия живёт, пока новая не вышла на связь ─────
@@ -1093,6 +1236,12 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
             rm -f "$UPDATE_GUARD"
             return 1
         fi
+        # данные — рядом с нынешними до остановки и подмены кода: не легли — новая версия остаётся над своей базой
+        if ! prev_data_stage; then
+            warn "$silent, но $(prev_data_stage_refused) — откат невозможен, новая версия оставлена; вернуть прежнюю, освободив место, — awg-bot rollback"
+            rm -f "$UPDATE_GUARD"
+            return 1
+        fi
     elif version_lt "$was" "$(compat_floor)"; then
         warn "$silent, но снимка данных v$was нет — откат ниже версии совместимости невозможен, новая версия оставлена"
         rm -f "$UPDATE_GUARD"
@@ -1111,9 +1260,10 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
         if [[ "$with_data" -eq 1 ]]; then prev_zone_drop "$AWG_UPDATE_PREV"; fi
         core_stop
     fi
-    local units=""                         # со снимком юниты вернёт он (prev_data_restore ниже)
+    local units=""                         # со снимком юниты вернёт он (prev_data_put ниже)
     if [[ "$with_data" -eq 1 ]]; then units="nounits"; fi
     if ! restore_prev_code "$AWG_UPDATE_PREV" "$units"; then
+        prev_data_unstage
         rm -f "$UPDATE_GUARD"
         [[ "$how" == "nostart" ]] || systemctl start "$SERVICE" 2>/dev/null || true
         core_back "$core_was"
@@ -1127,7 +1277,8 @@ update_guard_rollback() {  # update_guard_rollback VERSION PREV [nostart] — н
     ( umask 077; printf '{"version": %s, "prev": %s, "at": %s, "minutes": %d}\n' "$(json_str "$ver")" "$(json_str "$prev")" \
         "$(json_str "$(date -Iseconds)")" "$UPDATE_GUARD_MIN" > "$UPDATE_ROLLED" ) || true
     if [[ "$with_data" -eq 1 ]]; then
-        if prev_data_restore; then
+        # исход называет метка отката: отметка ожидания итога в возвращённой базе — прочь
+        if prev_data_put pending; then
             log "данные и юниты v$was возвращены из снимка"
             rm -rf "$PREV_DATA"
         else
@@ -1154,11 +1305,20 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
     #   (systemd-run отказал).
     require_root
     local mode="${1:-}"
-    [[ -f "$UPDATE_GUARD" ]] || return 0
+    if [[ ! -f "$UPDATE_GUARD" ]]; then
+        # сторожа нет, а вторая половина обновления не дошла до него (перезагрузка):
+        # на старте службы — возврат прежней версии; идёт сама вторая половина — её
+        # замок занят, решать нечего
+        [[ "$mode" == "--start" && -f "$UPDATE_POST" ]] || return 0
+        update_lock -n || return 0
+        if [[ ! -f "$UPDATE_GUARD" && -f "$UPDATE_POST" ]]; then update_post_return; fi
+        return 0
+    fi
     # одно решение за раз; откат держит замок и запускает сервис — проверка
     # его старта не ждёт замка (ждала бы сама себя), решает тот, кто держит
     if [[ "$mode" == "--start" ]]; then update_lock -n || return 0; else update_lock -w 120 || return 0; fi
     [[ -f "$UPDATE_GUARD" ]] || return 0
+    rm -f "$UPDATE_POST"                   # вторая половина дошла до сторожа: решает он
     local ver prev at cur mark left
     ver="$(guard_get VERSION)"; prev="$(guard_get PREV)"; at="$(guard_get AT)"; cur="$(tree_version "$INSTALL_DIR")"
     if [[ -z "$ver" || "$ver" != "$cur" ]]; then
@@ -1195,6 +1355,10 @@ cmd_update_guard() {  # __update_guard [--alive|--start] — фиксация п
             # окно по стенным часам включает простой хоста: после загрузки новой
             # версии — не меньше UPDATE_GUARD_BOOT_MIN минут выйти на связь
             (( left < UPDATE_GUARD_BOOT_MIN * 60 )) && left=$(( UPDATE_GUARD_BOOT_MIN * 60 ))
+            # и не больше самого окна: часы после загрузки позади момента взвода
+            # (нет RTC, старая отметка fake-hwclock) дали бы остаток длиннее окна, а
+            # таймер монотонный — поздняя подводка часов его уже не сократит
+            (( left > UPDATE_GUARD_MIN * 60 )) && left=$(( UPDATE_GUARD_MIN * 60 ))
             log "сторож обновления потерян (перезагрузка) — взвожу заново на $(( (left + 59) / 60 )) мин"
             update_guard_arm $(( (left + 59) / 60 )) && return 0
             warn "сторож обновления не взведён заново (systemd-run) — решаю сейчас"
@@ -1333,19 +1497,34 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
         return 2
     fi
     local src="$REV_SRC" env="$REV_ENV" prev="$REV_PREV" data="$REV_DATA"
+    # путь окружения — из файла каталога данных: только каталог окружений самой установки
+    if [[ -n "$env" ]] && ! venv_path_ok "$env"; then
+        warn "окружение прежней версии ($env) — не из каталога окружений установки ($INSTALL_DIR/.venvs) — откат набора не выполнен"
+        systemctl start "$SERVICE" 2>/dev/null || true
+        return 1
+    fi
     # снимок данных проверяется до подмены кода: прежний код без своих данных не возвращается
     if [[ "$data" -eq 1 ]] && ! prev_data_verify; then
         warn "снимок данных v${prev:-?} повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат набора не выполнен"
         systemctl start "$SERVICE" 2>/dev/null || true
         return 1
     fi
+    # данные — рядом с нынешними до подмены кода: не легли — новая версия поднимается над своей базой
+    if [[ "$data" -eq 1 ]] && ! prev_data_stage; then
+        warn "$(prev_data_stage_refused) — откат набора не выполнен"
+        systemctl start "$SERVICE" 2>/dev/null || true
+        return 1
+    fi
+    # ход набора нынешней базы — нынешним кодом, пока он на месте: возвращённая база доведёт его до итога
+    if [[ "$data" -eq 1 ]]; then prev_data_carry_take; fi
     warn "откат набора — возвращаю v${prev:-?}"
-    local units=""                         # со снимком юниты вернёт он (prev_data_restore ниже)
+    local units=""                         # со снимком юниты вернёт он (prev_data_put ниже)
     if [[ "$data" -eq 1 ]]; then
         units="nounits"
         prev_zone_drop "$src"              # служба хоста уже стоит — скриптом зоны
     fi
     if ! restore_prev_code "$src" "$units"; then
+        prev_data_unstage
         systemctl start "$SERVICE" 2>/dev/null || true
         return 1
     fi
@@ -1353,7 +1532,7 @@ cmd_update_revert() {  # __update_revert [--check] — откат набора: 
     [[ -n "$env" ]] && printf '%s\n' "$env" > "$INSTALL_DIR/.venvs/.prev"
     venv_rollback
     if [[ "$data" -eq 1 ]]; then
-        if prev_data_restore; then
+        if prev_data_put carry; then
             log "данные и юниты v${prev:-?} возвращены из снимка"
             rm -rf "$PREV_DATA"
         else
@@ -1416,6 +1595,10 @@ cmd_post_update() {
     trap post_update_rescue EXIT
     local wipe="${1:-0}"
     export AWG_IN_UPDATE=1                 # build_venv держит прежнее окружение до конца
+    # Отметка «вторая половина идёт» — раньше первого необратимого шага: перезагрузка
+    # до сторожа возвращает прежнюю версию на старте службы (update_post_return)
+    update_post_mark
+    prev_nested_pull                       # снимок и пара, унесённые первой половиной 4.2.0, — на место
     # Снимок данных — первым делом: до него на хосте менялись только код и
     # (позже) ссылка venv, и ловушка возвращает их без потерь. Всё ниже
     # (юниты, досев настроек, запуск с переписью базы) прежняя версия сама
@@ -1443,6 +1626,7 @@ cmd_post_update() {
         rm -rf "$CONF_DIR" 2>/dev/null || true
         warn "данные удалены — потребуется reconfigure перед стартом."
         update_done
+        rm -f "$UPDATE_POST"
         trap - EXIT                            # это итог по запросу, не отказ: ловушке нечего спасать
         die "запусти: sudo awg-bot reconfigure"
     fi
@@ -1466,6 +1650,8 @@ cmd_post_update() {
         fi
     fi
 
+    # за возврат отвечает сторож (он уже записан) — или его нет: отметка второй половины прочь
+    rm -f "$UPDATE_POST"
     systemctl start "$SERVICE"; sleep 1
     if systemctl is-active --quiet "$SERVICE"; then
         ok "$SERVICE перезапущен."

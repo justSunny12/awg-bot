@@ -377,7 +377,8 @@ def test_a_copy_that_fails_leaves_the_host_with_its_present_configs(tmp_path):
     was = host.state()
     _exe(host.bin / "cp", '#!/bin/sh\ncase "$*" in *"/.prev-data/awg/. "*) exit 1 ;; esac\nexec /bin/cp "$@"\n')
     r = host.rollback()
-    assert "данные из снимка легли не полностью — снимок оставлен" in r.stderr, r.stdout + r.stderr
+    assert r.returncode == 1 and "данные снимка не легли рядом с нынешними" in r.stderr, r.stdout + r.stderr
+    assert host.whose() == "new", "прежний код поставлен, а его данные не легли"
     now = host.state()
     for part in ("awg", "awg_modes", "root", "db", "etc"):
         assert now[part] == was[part], f"{part}: тронуто при отказе копирования"

@@ -3,7 +3,7 @@
 #
 # Не запускается сам: awg-bot.sh читает его при разборе вслед за prevhost.sh;
 # зовут его снимок и возврат (prev_data_copy, prev_data_take, prev_data_verify,
-# prev_data_restore в rollback.sh).
+# prev_data_stage и prev_data_put в rollback.sh).
 #
 # Продукт пишет настройки не только в свой каталог и в конфиги AWG: адрес
 # прослушивания резолвера пользователей, его службу, резолвер администратора,

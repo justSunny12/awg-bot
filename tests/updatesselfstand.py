@@ -110,6 +110,7 @@ class Stand:
     muted_hook: Callable[[], bool] | None = None
     settings: dict = field(default_factory=dict)
     alive_answer: bool = True
+    first_failed: str | None = None
     scan_failed: bool = False
     fleet: Any = None
 
@@ -188,6 +189,10 @@ class Stand:
             def mark_alive(self, reason):
                 st.calls.append(("mark_alive", reason))
                 return st.alive_answer
+
+            def first_failed_take(self):
+                got, st.first_failed = st.first_failed, None
+                return got
 
         class Generation:
             def target_generation(self):

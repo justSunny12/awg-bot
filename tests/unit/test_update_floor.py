@@ -26,7 +26,8 @@ from tests.unit.test_cli_script import _extract_func
 
 pytestmark = pytest.mark.unit
 
-FUNCS = ("locate_tgz", "compat_floor", "update_from", "tree_version", "version_lt", "cmd_update")
+FUNCS = ("locate_tgz", "compat_floor", "update_from", "tree_version", "version_lt", "update_first_exit",
+         "update_sig_drop", "cmd_update")
 
 
 def _release(path, version: str, update_from: str = "") -> None:

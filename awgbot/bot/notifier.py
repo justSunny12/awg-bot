@@ -87,6 +87,18 @@ async def _confirm(on_sent) -> None:
         log.warning("доставка уведомления не подтверждена: %s", e)
 
 
+async def _refused(on_refused) -> None:
+    """Telegram отказал не по сети (адресат заблокировал бота, чата нет): повтор
+    тем же адресатом не доставит. Отправителю, которому важно не повторять вечно,
+    — его отметка (on_refused); остальным — как прежде, только строка в журнале."""
+    if on_refused is None:
+        return
+    try:
+        await asyncio.to_thread(on_refused)
+    except Exception as e:                           # noqa: BLE001
+        log.warning("отказ доставки уведомления не отмечен: %s", e)
+
+
 def _silent_now(force_sound: bool) -> bool:
     """Слать ли БЕЗ звука: тихие часы включены, сейчас тихое окно и уведомление
     не помечено как всегда-громкое (force_sound)."""
@@ -117,23 +129,26 @@ async def _delivered(sent, on_sent, on_message):
     return sent
 
 
-async def _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message=None):
+async def _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message=None, on_refused=None):
     """Повтор после паузы 429 — один: дошло — on_sent и on_message; сетевой
-    отказ на критичном — почта; прочее — в журнал."""
+    отказ на критичном — почта; отказ не по сети — on_refused; прочее — в журнал."""
     try:
         sent = await bot.send_message(tg_id, text, reply_markup=markup,
                                       disable_notification=silent)
         return await _delivered(sent, on_sent, on_message)
     except Exception as e2:                          # noqa: BLE001
         log.warning("Не удалось отправить уведомление %s (после retry): %s", tg_id, e2)
-        if _network_failure(e2) and await _fallback(critical, tg_id, text):
+        if not _network_failure(e2):
+            await _refused(on_refused)
+        elif await _fallback(critical, tg_id, text):
             await _confirm(on_sent)
     return None
 
 
-async def _later(delay, bot, tg_id, text, markup, silent, critical, on_sent, on_message=None) -> None:
+async def _later(delay, bot, tg_id, text, markup, silent, critical, on_sent, on_message=None,
+                 on_refused=None) -> None:
     await asyncio.sleep(delay)
-    await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message)
+    await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message, on_refused)
 
 
 def _defer(delay, key, *args) -> None:
@@ -148,7 +163,8 @@ def _defer(delay, key, *args) -> None:
     task.add_done_callback(lambda t, k=key: _pending.pop(k, None) if _pending.get(k) is t else None)
 
 
-async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sent=None, on_message=None):
+async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sent=None, on_message=None,
+                on_refused=None):
     """Одна отправка: RetryAfter до _RETRY_AFTER_CAP с → подождать и повторить
     один раз; дольше — критичный алерт админу письмом сразу, прочее (и
     критичное, если письмо не ушло) — отложенный повтор фоном, отправка
@@ -156,7 +172,8 @@ async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sen
     Сетевой отказ на критичном алерте админу — запасной канал (почта).
     Возвращает отправленное сообщение либо None; on_sent зовём при доставке
     любым из каналов, on_message (корутина) — с самим сообщением при доставке
-    в Telegram, в том числе отложенным повтором. Ссылкам на экраны и списки в тексте — метка «-n»
+    в Telegram, в том числе отложенным повтором; on_refused — когда Telegram отказал
+    не по сети (повтор не доставит). Ссылкам на экраны и списки в тексте — метка «-n»
     (bot/links): из уведомления экран открывается новым сообщением внизу, а
     не на месте меню выше."""
     from awgbot.bot import links
@@ -173,7 +190,7 @@ async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sen
         if wait <= _RETRY_AFTER_CAP:
             log.warning("flood-контроль: жду %s с и повторяю для %s", wait, tg_id)
             await asyncio.sleep(wait)
-            return await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message)
+            return await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message, on_refused)
         if await _fallback(critical, tg_id, text, f"flood-контроль Telegram на {wait} с"):
             await _confirm(on_sent)
             return None
@@ -181,10 +198,12 @@ async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sen
             log.info("flood-контроль: тот же текст для %s уже отложен — дубль не ставлю", tg_id)
             return None
         log.warning("flood-контроль: пауза %s с — повтор для %s отложен", wait, tg_id)
-        _defer(wait, (tg_id, text), bot, tg_id, text, markup, silent, critical, on_sent, on_message)
+        _defer(wait, (tg_id, text), bot, tg_id, text, markup, silent, critical, on_sent, on_message, on_refused)
     except Exception as e:                           # noqa: BLE001
         log.warning("Не удалось отправить уведомление %s: %s", tg_id, e)
-        if _network_failure(e) and await _fallback(critical, tg_id, text):
+        if not _network_failure(e):
+            await _refused(on_refused)
+        elif await _fallback(critical, tg_id, text):
             await _confirm(on_sent)
     return None
 
@@ -293,9 +312,11 @@ async def send_notifications(bot, notifications) -> None:
     async def one(n):
         silent = False if getattr(n, "force_sound", False) else (quiet_silent or bool(getattr(n, "silent", False)))
         markup = action_markup(getattr(n, "action", ()), note_markup(n))
+        # отметка отказа — только у тех, кто её поставил (откат сервера сторожем): прочие — прежним вызовом
+        refused = getattr(n, "on_refused", None)
         await _send(bot, n.tg_id, n.text, markup, silent,
                     critical=bool(getattr(n, "critical", False)),
-                    on_sent=getattr(n, "on_sent", None))
+                    on_sent=getattr(n, "on_sent", None), **({"on_refused": refused} if refused is not None else {}))
     if len(items) == 1:
         await one(items[0])
         return
