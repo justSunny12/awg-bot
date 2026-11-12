@@ -61,6 +61,11 @@ def quorum_tick(self) -> list[tuple]:
     if not self.reserve_paired() or self.reserve_peer_below_floor():
         # без пары — и со второй стороной без новой формы канала: голосования с ней нет (её слова
         # кворума здесь не действуют, мои ей не уходят), ни слов ей, ни ожидания её голоса
+        if self.reserve_paired() and hasattr(self, "reserve_quorum_unfence_if_off"):
+            # ограждение, поставленное до того, как вторая сторона оказалась без новой формы (обновили
+            # этот сервер, пока лидер был без большинства): снять его больше некому — машины лидера нет,
+            # а второй писатель невозможен (её направление не готово, пакета у неё нет)
+            self.reserve_quorum_unfence_if_off(structural=True)
         self.__dict__.pop("_rsv_qleader", None)
         self._qvoters.clear()
         return []

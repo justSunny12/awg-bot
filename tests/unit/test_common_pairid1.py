@@ -74,6 +74,7 @@ def test_every_word_of_the_pair_channel_is_decided_for_a_side_without_the_capabi
     assert p.BELOW_FLOOR_SILENT | p.BELOW_FLOOR_SPOKEN == kinds, (
         sorted(kinds - p.BELOW_FLOOR_SILENT - p.BELOW_FLOOR_SPOKEN), sorted((p.BELOW_FLOOR_SILENT | p.BELOW_FLOOR_SPOKEN) - kinds))
     assert not p.BELOW_FLOOR_SILENT & p.BELOW_FLOOR_SPOKEN
+    assert p.BELOW_FLOOR_RETURN_WORDS == {"released"} and p.BELOW_FLOOR_RETURN_WORDS <= p.BELOW_FLOOR_SILENT
     # журнал, голосование и опрос взглядов — целиком в запрете
     assert {k for k in kinds if k[0] in "jq"} | {"ask", "ask_no", "pkg", "go", "go_req", "released"} == set(p.BELOW_FLOOR_SILENT)
 

@@ -122,7 +122,7 @@ class InboundMixin:
         `released` моего возврата — как прежде (эпизод, начатый до обновления, обязан
         закончиться); журнал и голосование — пропуск со строкой журнала раз на вид за сессию.
         Пропущенное тело не разбирается: формы прежнего выпуска здесь не нужны."""
-        if kind == "released" and await asyncio.to_thread(self.services.reserve_out) == "returning":
+        if kind in pairid1.BELOW_FLOOR_RETURN_WORDS and await asyncio.to_thread(self.services.reserve_out) == "returning":
             await self._in_released(sess, pairproto.check(pairproto.PAIR_PROTO, kind, msg, self._sender_side(sess)))
             return
         if kind in ("pkg", "go_req", "go", "released"):
@@ -183,7 +183,7 @@ class InboundMixin:
         sess = self._out_sess()
         if sess is None or not below_floor(sess) or not pairid1.silent_below_floor(kind):
             return False
-        if kind == "released" and await asyncio.to_thread(self.services.reserve_out) != "leaving":
+        if kind in pairid1.BELOW_FLOOR_RETURN_WORDS and await asyncio.to_thread(self.services.reserve_out) != "leaving":
             return False
         if pairproto.first_unknown(sess.held_out, kind):
             log.info("канал пары: «%s» второму серверу без новой формы канала (id1) не отправляю", kind)

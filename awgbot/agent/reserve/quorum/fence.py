@@ -113,9 +113,11 @@ def reserve_quorum_fence_apply(self, act: str, ld) -> list[tuple]:
         return []
     return []
 
-def reserve_quorum_unfence_if_off(self) -> None:
+def reserve_quorum_unfence_if_off(self, structural: bool = False) -> None:
     """Кворум выключен или я больше не лидер своей линии, а ограждение кворума стоит —
-    снять: лидер без голосующих решений не лишается."""
+    снять: лидер без голосующих решений не лишается. `structural` — выключено заведомо не
+    «ненадолго у меня» (вторая сторона без новой формы канала: голосования с ней нет вовсе,
+    принять моих пользователей она не может) — причины выключения не разбираются."""
     if not self.__dict__.get("_quo_fenced") and not (self.rsv_get("rsv_qlog").get("fenced") or {}).get("on"):
         return
     if hasattr(self, "reserve_quorum_guest_phase") and self.reserve_quorum_guest_phase() == "waiting":
@@ -123,7 +125,7 @@ def reserve_quorum_unfence_if_off(self) -> None:
     if hasattr(self, "reserve_out") and self.reserve_out() in ("leaving", "away", "returning"):
         return                                            # в ходе переезда (по просьбе лидера) ограждение держится
     why = self.reserve_quorum_off_reasons() if hasattr(self, "reserve_quorum_off_reasons") else []
-    if why and all(c in ("keys", "not_acked") for c in why):
+    if not structural and why and all(c in ("keys", "not_acked") for c in why):
         # выключено только у меня и ненадолго (ключи, подтверждение состава): вторая сторона может ещё
         # решать. Цифры (`timing:`) — не ненадолго: линия в `st.quo` выключена, кандидат второй стороны
         # без `active` не решает, и снять ограждение было бы некому — снимаю, как при структурном выключении

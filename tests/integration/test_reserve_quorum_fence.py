@@ -565,3 +565,23 @@ def test_an_epoch_taken_back_by_the_base_leaves_the_guest_without_the_write(serv
     q.tick()
     assert q.meta() == ("peer", "follower", e + 1), "эпоха основы больше не принята гостем без первого большинства"
     assert services.reserve_quorum_count()["role"] == "fenced"
+
+
+# ── вторая сторона без новой формы канала ───────────────────────────────────
+
+def test_a_leader_fenced_before_the_peer_turned_out_to_lack_the_new_form_gets_its_writes_back(q):
+    """Лидер лишился кворума, а вторая сторона оказалась сервером прежнего выпуска (возможности названы,
+    новой формы канала среди них нет): голосования с ней нет вовсе, машины лидера такт не ведёт — снять
+    ограждение больше некому. Второй писатель при этом невозможен: принять пользователей такая сторона
+    не может. Без снятия бот этого сервера не принимал бы решения, пока не обновят второй сервер."""
+    from awgbot.common import pairid1
+    _lead(q)
+    _fence(q)
+    assert q.s.reserve_quorum_fenced(), "подготовка: лидер не лишён кворума"
+    prior = list(pairid1.CAPS_PRIOR) + list(pairid1.JOURNAL_CAPS_PRIOR)
+    q.s.rsv_update("rsv_peer_state", caps=prior)
+    assert q.s.reserve_peer_below_floor(), "подготовка: вторая сторона не считается стороной без новой формы"
+    assert q.s.quorum_tick() == []                      # общий такт кворума: он решает, вести ли машину лидера
+    assert not q.s.reserve_quorum_fenced(), "ограждение осталось — решения этого сервера стоят до обновления второго"
+    assert q.meta()[:2] == ("self", "holder")
+    assert q.fenced_mark().get("on") is False
