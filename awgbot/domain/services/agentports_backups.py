@@ -109,9 +109,17 @@ class _Label:
         from awgbot.domain.backup import meta
         return meta.read(plain)
 
-    def check(self, label, *, admin_id_copy, chat):
+    def check(self, label, *, admin_id_copy, chat, db=None):
         from awgbot.domain.backup import meta
-        return meta.check(label, admin_id_copy=admin_id_copy, chat=chat)
+        return meta.check(label, admin_id_copy=admin_id_copy, chat=chat, db=db, here=self._admins)
+
+    def _admins(self):
+        """Привязки Telegram здешнего администратора; без агента (снимок `awg-bot
+        backup`) или без администратора — пусто."""
+        if not hasattr(self._s, "agent"):
+            return ()
+        admin = self._s.agent.identity.admin()
+        return tuple(b.subject for b in admin.bindings if b.provider == "telegram") if admin is not None else ()
 
     def env_admin_id(self, raw_env):
         from awgbot.domain.backup import meta

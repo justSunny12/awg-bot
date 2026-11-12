@@ -3,7 +3,8 @@ _archive.py — копии (см. __init__): состав копии серве�
 запись шифрованного файла.
 
 Одна резервная копия — один шифрованный файл (*.tgz.enc), который
-разворачивает `awg-bot restore` на любом хосте: метка state/backup-meta.json,
+разворачивает `awg-bot restore` на любом хосте: метка state/backup-meta.json
+(схема 3; поля базы и правило приёма — `_accept`),
 state/bot.db, state/conf/*.yaml (все настройки, из UI и не из UI),
 state/env (токены и id админа), awg/<iface>.conf (интерфейс AWG сервера и
 сторона ВПС каждого линка) и root/gw-<линк>.conf (выданные шлюзовые стороны).
@@ -12,8 +13,9 @@ state/env (токены и id админа), awg/<iface>.conf (интерфей�
 остаются последние KEEP_BACKUPS.
 
 Снимок базы — оператор всей базы: backup API SQLite в отдельный файл рядом с
-базой и вырезка в нём того, что в копию не идёт. Файлы хоста (настройки,
-окружение, конфиги линков, каталог копий) читает и пишет порт `Files`.
+базой и вырезка в нём того, что в копию не идёт (по реестру владения). Файлы
+хоста (настройки, окружение, конфиги линков, каталог копий) читает и пишет порт
+`Files`.
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from awgbot.agent.backups import _accept
 from awgbot.agent.backups._crypto import BackupKeyMissing, enc_kwargs
 from awgbot.agent.backups._ports import Files
 from awgbot.agent.kernel import state as _state
@@ -44,8 +47,9 @@ PARTIAL_MARK = "-partial"
 Extra = list[tuple[str, bytes]]
 
 
-def strip_foreign_share(con: sqlite3.Connection, snap_prefix: str) -> None:
-    """Что в копию не идёт, тремя группами (имя — по первой, исторической).
+def strip_foreign_share(con: sqlite3.Connection) -> None:
+    """Что в копию не идёт — ровно по реестру владения (`backup = "out"`): ключи
+    состояния, семейства ключей и таблицы (имя — по первой, исторической группе).
 
     1. Пакет второй стороны (`rsv_pkg_in`: доля, поколение, отпечаток) и
        стороны линков её шлюзов (`rsv_guest_links`: ключи, PSK) — копия о своих
@@ -59,21 +63,23 @@ def strip_foreign_share(con: sqlite3.Connection, snap_prefix: str) -> None:
        стартует держателем, сверка с резервом даст снимок со сбросом.
     4. Кворум (`rsv_quorum`, `rsv_probes`, `rsv_qkeys`, `rsv_qlog`): закрытые ключи
        зондов и точки второй стороны в копию не идут; восстановленный сервер
-       собирает состав, зонды и ключи кворума заново."""
-    for key in ("rsv_pkg_in", "rsv_guest_links", "rsv_jrn_in", "rsv_jrn_out", "rsv_quorum", "rsv_probes", "rsv_qkeys", "rsv_qlog",
-                "rsv_rfpeer"):
-        try:
-            _state.delete(con, key)
-            con.commit()
-        except Exception:                                      # noqa: BLE001 — схема без таблиц состояния
-            return
+       собирает состав, зонды и ключи кворума заново.
+
+    База без таблиц состояния (копия до них): ключи не снимаются — и дальше
+    ничего не трогается, архив уходит таким, каким был."""
+    reg = owners.load()
     try:
-        _state.delete_prefix(con, snap_prefix)
+        _state.delete_many(con, reg.state_forms(backup="out"))
         con.commit()
     except Exception:                                          # noqa: BLE001 — схема без таблиц состояния
-        pass
-    # и таблицы, которых в копии нет по реестру владения (backup = "out")
-    for table in ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", *owners.load().tables("backup", "out")):
+        return
+    for prefix in reg.state_prefixes(backup="out"):
+        try:
+            _state.delete_prefix(con, prefix)
+            con.commit()
+        except Exception:                                      # noqa: BLE001 — схема без таблиц состояния
+            pass
+    for table in reg.tables("backup", "out"):
         try:
             con.execute(f"DELETE FROM {table}")
             con.commit()
@@ -86,7 +92,7 @@ def role() -> str:
     return "main"
 
 
-def db_snapshot_bytes(path: str | Path, snap_prefix: str) -> bytes | None:
+def db_snapshot_bytes(path: str | Path) -> bytes | None:
     """Содержимое БД целиком, включая незачекпоинченный WAL: backup API
     SQLite снимает согласованную копию и на работающем боте. Побайтовое
     чтение файла отдавало базу без последних транзакций (устройства без
@@ -102,7 +108,7 @@ def db_snapshot_bytes(path: str | Path, snap_prefix: str) -> bytes | None:
             dst = sqlite3.connect(tmp)
             try:
                 src.backup(dst)
-                strip_foreign_share(dst, snap_prefix)
+                strip_foreign_share(dst)
             finally:
                 dst.close()
         finally:
@@ -158,8 +164,9 @@ def archive(m: Backups, more: Extra | None = None) -> tuple[bytes, bool]:
             ti.mode = mode
             ti.mtime = int(time.time())
             tar.addfile(ti, io.BytesIO(raw))
-        # Метка ВНУТРИ архива (схема 2, опись шлюзов, линия базы): имя
-        # файла не в счёт — его переименуют, а восстановление читает отсюда.
+        # Метка ВНУТРИ архива (схема 3: опись шлюзов, линия базы, шаг и
+        # редакция схемы базы): имя файла не в счёт — его переименуют, а
+        # восстановление читает отсюда.
         partial = False
         raw_db: bytes | None
         try:
@@ -168,6 +175,9 @@ def archive(m: Backups, more: Extra | None = None) -> tuple[bytes, bool]:
             log.error("копия: БД не снялась (%s) — архив без state/bot.db, помечен частичным", e)
             raw_db, partial = None, True
         label = m.p.label.build(role())
+        got = _accept.head(raw_db)
+        if got is not None:                       # шаг и редакция схемы — той базы, что легла в копию
+            label["db_step"], label["db_rev"] = got
         if partial:
             label["partial"] = True               # восстановлению и человеку: базы в копии нет
         add(META_NAME, json.dumps(label, ensure_ascii=False).encode(), 0o644)

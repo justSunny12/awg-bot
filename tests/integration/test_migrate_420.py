@@ -459,14 +459,19 @@ def test_data_of_the_peer_in_the_former_layout_is_refused_before_any_key_is_read
 
 
 @pytest.mark.parametrize("name", sorted(p.parent.parent.name for p in FIX.glob("*/backup/*.tgz.enc")))
-def test_a_copy_taken_by_4_2_0_is_refused_by_its_version_before_its_base_is_read(name, monkeypatch):
-    """Копия прежней раскладки до шва не доходит: её отвергает версия в метке."""
+def test_a_copy_taken_by_4_2_0_is_accepted_through_the_schema_step(name, monkeypatch):
+    """Копию прежней раскладки правило приёма берёт: её база шагов схемы не проходила (заголовок
+    `state/bot.db`), версия не ниже нижней границы копий — годится через шаг схемы. Из чата — своя
+    по номеру администратора в её окружении (участников в базе 4.2.0 нет), чужая — отказ, а признак
+    шага остаётся. Перевод базы шагом к восстановлению ещё не подключён: сторож метки словами
+    отвергает такую копию до остановки службы, как прежде."""
     import io
     import tarfile
 
     from nacl import pwhash
 
-    from awgbot.common import compat
+    from awgbot.agent.backups import model as bm
+    from awgbot.common import compat, config
     from awgbot.domain.backup import meta as backup_meta
     from awgbot.util import secrets_util
     monkeypatch.setattr(secrets_util, "_OPS", pwhash.argon2id.OPSLIMIT_MODERATE)     # копия снята боевыми параметрами
@@ -475,8 +480,22 @@ def test_a_copy_taken_by_4_2_0_is_refused_by_its_version_before_its_base_is_read
     blob = next((FIX / name / "backup").glob("*.tgz.enc")).read_bytes()
     with tarfile.open(fileobj=io.BytesIO(secrets_util.decrypt(blob, passphrase=phrase)), mode="r:gz") as tar:
         label = json.loads(tar.extractfile("state/backup-meta.json").read())
-    assert label["version"] == "4.2.0" and compat.below_floor(label["version"])
-    assert backup_meta.check(label, chat=False) == (
+        base = tar.extractfile("state/bot.db").read()
+        env = tar.extractfile("state/env").read()
+    assert label["version"] == "4.2.0" and label["schema"] == 2 and compat.below_floor(label["version"])
+    assert not compat.below_floor(label["version"], compat.BACKUP_FLOOR)
+    got = backup_meta.accept(label, chat=False, db=base)
+    assert got.ok and got.step1, got
+    assert backup_meta.accept(label, chat=False).step1, "без базы под рукой — база 4.x по метке 2 ниже линии"
+    admin = backup_meta.env_admin_id(env)
+    monkeypatch.setattr(config, "ADMIN_ID", int(admin))
+    own = backup_meta.accept(label, admin_id_copy=admin, chat=True, db=base)
+    assert own.ok and own.step1, own
+    monkeypatch.setattr(config, "ADMIN_ID", int(admin) + 1)
+    other = backup_meta.accept(label, admin_id_copy=admin, chat=True, db=base)
+    assert other.why == bm.OTHER_ADMIN and other.step1, other
+    assert backup_meta.accept(label, admin_id_copy=admin, chat=False, db=base).ok, "из терминала — можно"
+    assert backup_meta.check(label, chat=False, db=base) == (
         f"резервная копия снята версией 4.2.0 — резервные копии версий до {compat.COMPAT_FLOOR} не применяются")
 
 

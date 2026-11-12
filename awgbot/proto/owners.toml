@@ -49,12 +49,15 @@
 #   backup   что делает восстановление копии: "line" (на той же линии базы —
 #            текущий, на другой — из копии), "copy" (из копии и на той же
 #            линии), "reset" (сбрасывается), "current" (текущий на любой
-#            линии), "phrase" (фраза копий: заданная сейчас остаётся)
+#            линии), "phrase" (фраза копий: заданная сейчас остаётся), "out"
+#            (в копию не идёт: снимок базы для копии ключ вырезает; в
+#            восстановлении — как "line": в копии его просто нет)
 #   replica  "out" | "in" — едет ли ключ в реплику пакета
 #
 # `[stateprefix."начало"]` — правило на всё семейство ключей с таким началом,
 # включая ещё не заведённые: `replica = "never"` (ключ с таким началом в
-# реплике — ошибка сборки пакета), `backup = "current"`.
+# реплике — ошибка сборки пакета), `backup = "current"` или `backup = "out"`
+# (семейство в копию не идёт).
 # `[retired.state]` — ключи без писателя: лежат только в базах прежних версий.
 #
 # ПОРЯДОК записей state и ключей в них значим: перечни, которые из него
@@ -160,34 +163,36 @@ jrn = "местное"
 backup = "in"
 replica = { pkg = "in", merge = "cur" }
 
+# эпоха и журнал данных — о живом процессе: в копию не идут, восстановленная база
+# стартует держателем, сверка с резервом даст снимок со сбросом
 [db.jrn_meta]
 owner = "agent.reserve.journal"
 jrn = "местное"
-backup = "in"
+backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
 [db.jrn_events]
 owner = "agent.reserve.journal"
 jrn = "местное"
-backup = "in"
+backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
 [db.jrn_tail]
 owner = "agent.reserve.journal"
 jrn = "местное"
-backup = "in"
+backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
 [db.jrn_counts]
 owner = "agent.reserve.journal"
 jrn = "местное"
-backup = "in"
+backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
 [db.jrn_seen]
 owner = "agent.reserve.journal"
 jrn = "местное"
-backup = "in"
+backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
 # истории: в реплику не едут, с резерва возвращаются дописками
@@ -417,7 +422,13 @@ backup = { routing_host_boot_id = "current" }
 replica = { routing_active_gateway = "in", routing_manual_hold = "in" }
 
 # move_notified — «переподключи VPN» уже ушло (один раз на переезд): единственный
-# ключ резерва, который едет гостю
+# ключ резерва, который едет гостю.
+# Не в копии (backup = "out"): пакет второй стороны (rsv_pkg_in: доля, поколение,
+# отпечаток) и стороны линков её шлюзов (rsv_guest_links: ключи, PSK) — копия о своих
+# данных, половинная запись выглядела бы для основы как «всё доставлено»; хвосты журнала
+# данных (rsv_jrn_*) — о живом процессе; кворум (rsv_quorum, rsv_probes, rsv_qkeys,
+# rsv_qlog) — закрытые ключи зондов и точки второй стороны, восстановленный сервер
+# собирает их заново; РФ-доступ через шлюзы второго сервера (rsv_rfpeer) — о живой паре
 [state.st_reserve]
 owner = "agent.reserve"
 keys = [
@@ -431,6 +442,17 @@ keys = [
 ]
 jrn = { move_notified = "решение" }
 replica = { move_notified = "in" }
+
+[state.st_reserve.backup]
+rsv_pkg_in = "out"
+rsv_guest_links = "out"
+rsv_jrn_out = "out"
+rsv_jrn_in = "out"
+rsv_quorum = "out"
+rsv_probes = "out"
+rsv_qkeys = "out"
+rsv_qlog = "out"
+rsv_rfpeer = "out"
 
 # окно переезда профилей: двойники ждут рукопожатия и на клоне
 [state.st_migration]
@@ -508,6 +530,10 @@ replica = "never"
 # совпадёт с окружением этого хоста — и на старте администратора назовёт окружение, а не копия
 [stateprefix."admin_env_mirrored"]
 replica = "never"
+
+# снимки списков событий (экран «весь список») — следы интерфейса, а не данные: в копию не идут
+[stateprefix."list_snap:"]
+backup = "out"
 
 # заявки сопряжения всех номеров слотов: линк на ключах токена стоит на этом
 # хосте, запись о нём — тоже этого хоста

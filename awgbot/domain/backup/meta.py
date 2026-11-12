@@ -1,26 +1,30 @@
 """
-meta.py — часть пакета backup (см. __init__): метка копии схемы 2, опись
-шлюзов и сторожа метки.
+meta.py — часть пакета backup (см. __init__): метка копии схемы 3, опись
+шлюзов и сторожа метки словами.
 
 Метка лежит ВНУТРИ архива (state/backup-meta.json): имя файла переименуют, а
-роль, дату, версию и линию базы восстановление читает отсюда. Опись шлюзов —
-то, что сервер знает о каждом слоте на момент копии, в том числе о шлюзе не на
-связи (seen, keep_at говорят, насколько свежо); по ней план восстановления
-сопоставляет копию с текущими слотами.
+роль, дату, версию, линию базы и шаг схемы её базы восстановление читает
+отсюда. Опись шлюзов — то, что сервер знает о каждом слоте на момент копии, в
+том числе о шлюзе не на связи (seen, keep_at говорят, насколько свежо); по ней
+план восстановления сопоставляет копию с текущими слотами.
 
-Чтения схемы 1 нет: копии ниже версии совместимости (core/compat) не
-применяются вовсе.
+Правило приёма — у модуля копий агента (`agent/backups/_accept`): база копии
+по её заголовку, метки схемы 2 (выпуски 4.x) и 3, администратор копии.
+Здесь — его исход словами для чата и терминала. Чтения схемы 1 нет.
 """
 from __future__ import annotations
 
 import json
 import os
 import socket
+from typing import Callable, Sequence
 
+from awgbot.agent.backups import _accept
+from awgbot.agent.backups import model as _m
 from awgbot.common import compat, config
 from awgbot.util import timeutil
 
-SCHEMA = 2
+SCHEMA = _accept.SCHEMA
 META_NAME = "state/backup-meta.json"
 ROOT_DIR = "/root"                     # выданные шлюзовые стороны линков: /root/gw-<линк>.conf
 
@@ -100,12 +104,25 @@ def installed_digest(db) -> str:
     return f"sha256:{hexd}" if ver == config.INSTALLED_VERSION and hexd else ""
 
 
+def _db_base(db) -> tuple[int, int]:
+    """(номер шага схемы, редакция) базы `db`; без базы — к чему код приводит базу."""
+    if db is None:
+        return _accept.code_base()
+    from awgbot.agent.kernel import migrate
+    con = db._connection()
+    return migrate.user_version(con), migrate.revision(con)
+
+
 def build(db, role: str) -> dict:
+    """Метка копии. Шаг и редакция схемы — базы сервера; сборщик архива ставит
+    поверх них заголовок снимка, легшего в копию."""
     from awgbot.infra import awglock
+    step, rev = _db_base(db)
     return {"schema": SCHEMA, "role": role, "created_at": timeutil.now_iso(),
             "hostname": socket.gethostname(), "version": config.INSTALLED_VERSION,
             "awg_gen": awglock.generation(), "digest": installed_digest(db),
             "db_line": _state(db, "db_line") if db is not None else "",
+            "db_step": step, "db_rev": rev,
             "gateways": gateways(db) if role == "main" else []}
 
 
@@ -129,25 +146,64 @@ def env_admin_id(raw_env: bytes | str | None) -> str:
     return kvfile.line_value(text, "ADMIN_ID").strip('"').strip("'")
 
 
-def check(meta: dict | None, *, admin_id_copy: str = "", chat: bool = True) -> str:
+def accept(meta: dict | None, *, admin_id_copy: str = "", chat: bool = True, db: bytes | None = None,
+           here: Callable[[], Sequence[str]] | None = None) -> _accept.Verdict:
+    """Исход правила приёма кодом. admin_id_copy — ADMIN_ID из env копии; db —
+    база копии (`state/bot.db`) байтами: шаг схемы по заголовку и
+    администратор копии; без неё — по метке. here — привязки Telegram
+    здешнего администратора (без них — только номер окружения)."""
+    from awgbot.infra import awglock
+
+    def copy_admins() -> Sequence[str] | None:
+        from awgbot.agent.backups import plan
+        return plan.copy_admins(db) if db is not None else None
+
+    return _accept.decide(meta, db_head=_accept.head(db), generation=awglock.generation, chat=chat,
+                          env_admin=admin_id_copy, admin_here=lambda: str(config.ADMIN_ID),
+                          copy_admins=copy_admins, here_admins=here or (lambda: ()))
+
+
+def _too_old(ver: str) -> str:
+    if not ver:
+        return f"резервная копия снята версией до {compat.COMPAT_FLOOR} — восстановиться из неё не получится"
+    return f"резервная копия снята версией {ver} — резервные копии версий до {compat.COMPAT_FLOOR} не применяются"
+
+
+def words(v: _accept.Verdict) -> str:
+    """Исход правила словами (без HTML); годится — «».
+
+    Копия, годная через шаг схемы, пока отвергается прежними словами копии ниже
+    линии совместимости — раньше любого следующего сторожа, как прежде: перевод
+    её базы шагом ещё не подключён к восстановлению."""
+    if v.step1:
+        return _too_old(v.version)
+    if v.ok:
+        return ""
+    ver = v.version
+    return {
+        _m.NOT_BACKUP: "не похоже на резервную копию сервера AWG",
+        _m.GW_COPY: ("это резервная копия шлюза прежних версий — шлюзы теперь восстанавливаются из резервной копии "
+                     "сервера AWG"),
+        _m.TOO_OLD: _too_old(ver),
+        _m.COPY_GENERATION: "резервная копия снята на другом поколении AmneziaWG — восстановление из него невозможно",
+        _m.OTHER_ADMIN: ("резервная копия другого администратора — из чата её не восстановить; на сервере: "
+                         "sudo awg-bot restore <файл>"),
+        _m.BUILD_COPY: "резервная копия снята промежуточной сборкой — восстановить её можно только на той же сборке",
+        _m.SCHEMA_NEWER: (f"резервная копия снята версией {ver}: её база новее, чем у этой версии, — сначала обнови "
+                          f"сервер до {ver}" if ver else
+                          "резервная копия снята более новой версией: её база новее, чем у этой версии, — сначала "
+                          "обнови сервер"),
+        _m.SCHEMA_OLDER: (f"резервная копия снята версией {ver}: её база старше, чем у этой версии, — восстановить её "
+                          f"можно только на версии {ver}" if ver else
+                          "резервная копия снята более старой версией: её база старше, чем у этой версии, — "
+                          "восстановить её здесь не получится"),
+    }[v.why]
+
+
+def check(meta: dict | None, *, admin_id_copy: str = "", chat: bool = True, db: bytes | None = None,
+          here: Callable[[], Sequence[str]] | None = None) -> str:
     """Сторожа метки — до остановки сервиса и в чате: «» — годится, иначе
     причина словами (без HTML). admin_id_copy — ADMIN_ID из env копии: из чата
-    чужую копию не восстанавливают (chat=False — терминал, можно)."""
-    from awgbot.infra import awglock
-    if not meta:
-        return "не похоже на резервную копию сервера AWG"
-    if str(meta.get("role") or "") == "gw":
-        return "это резервная копия шлюза прежних версий — шлюзы теперь восстанавливаются из резервной копии сервера AWG"
-    ver = str(meta.get("version") or "")
-    if meta.get("schema") != SCHEMA or compat.below_floor(ver):
-        if not ver:
-            return f"резервная копия снята версией до {compat.COMPAT_FLOOR} — восстановиться из неё не получится"
-        return f"резервная копия снята версией {ver} — резервные копии версий до {compat.COMPAT_FLOOR} не применяются"
-    # версия бэкапа другая (новее или старше кода) — не отказ: восстановление
-    # переходит на выпуск бэкапа (domain/fleet/restore.py)
-    gen = meta.get("awg_gen")
-    if isinstance(gen, int) and gen and awglock.generation() and gen != awglock.generation():
-        return "резервная копия снята на другом поколении AmneziaWG — восстановление из него невозможно"
-    if chat and admin_id_copy and str(admin_id_copy) != str(config.ADMIN_ID):
-        return "резервная копия другого администратора — из чата её не восстановить; на сервере: sudo awg-bot restore <файл>"
-    return ""
+    чужую копию не восстанавливают (chat=False — терминал, можно); db и here —
+    как у `accept`."""
+    return words(accept(meta, admin_id_copy=admin_id_copy, chat=chat, db=db, here=here))

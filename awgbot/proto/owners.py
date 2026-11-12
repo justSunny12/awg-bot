@@ -52,11 +52,12 @@ JRN: Final = ("решение", "маска", "секрет", "счётчик", 
 # поле ключа состояния → значения; первое — когда поле не записано
 STATE_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     "jrn": ("местное", "решение", "хост"),
-    # восстановление копии: по линии базы / из копии / сбросить / текущее на любой линии / фраза
-    "backup": ("line", "copy", "reset", "current", "phrase"),
+    # восстановление копии: по линии базы / из копии / сбросить / текущее на любой линии / фраза;
+    # out — в копию ключ не идёт вовсе: снимок базы для копии его вырезает
+    "backup": ("line", "copy", "reset", "current", "phrase", "out"),
     "replica": ("out", "in"),
 }
-PREFIX_FIELDS: Final[dict[str, tuple[str, ...]]] = {"backup": ("current",), "replica": ("never",)}
+PREFIX_FIELDS: Final[dict[str, tuple[str, ...]]] = {"backup": ("current", "out"), "replica": ("never",)}
 # класса «сервер по каналу» нет: сервер для шлюза не клиент API, канал конфигурации — не транспорт
 NO_CLASSES: Final = frozenset({"server", "link"})
 _MODULE = re.compile(r"(core|agent|bot)(\.[a-z][a-z0-9_]*){0,4}")

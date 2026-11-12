@@ -84,7 +84,7 @@ def v400(monkeypatch):
     monkeypatch.setattr(cfg, "ROLE", "client")
 
 
-def test_backup_meta_is_schema_two_inside_the_archive(services, monkeypatch, tmp_path, v400):
+def test_backup_meta_is_schema_three_inside_the_archive(services, monkeypatch, tmp_path, v400):
     import io, json, tarfile
     monkeypatch.setattr(cfg, "DB_PATH", tmp_path / "nope.db")
     monkeypatch.setattr(cfg, "ENV_PATH", None)
@@ -92,7 +92,7 @@ def test_backup_meta_is_schema_two_inside_the_archive(services, monkeypatch, tmp
     raw = services.build_backup_archive()
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
         meta = json.loads(tar.extractfile("state/backup-meta.json").read())
-    assert meta["schema"] == 2 and meta["role"] == "main" and meta["version"] == "4.0.0" and meta["created_at"]
+    assert meta["schema"] == 3 and meta["role"] == "main" and meta["version"] == "4.0.0" and meta["created_at"]
     assert meta["db_line"] == services.db.get_state("db_line") and len(meta["db_line"]) == 16
     assert "awg_gen" in meta and "digest" in meta and meta["gateways"] == []
 

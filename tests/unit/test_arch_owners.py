@@ -230,8 +230,8 @@ def test_every_table_record_says_journal_class_backup_and_replica(reg):
                 or replica.get("merge") not in ("rows", "cur", "rep", "append") or set(replica) != {"pkg", "merge"}:
             bad.append(rec.name)
     assert not bad, f"записи таблиц без jrn, backup или replica {{pkg, merge}}: {bad}"
-    # вне копии — только то, что живёт не дольше процесса; такая таблица не едет и в реплику
-    assert reg.tables("backup", "out") == ("kernel_idem",)
+    # вне копии — только то, что о живом процессе (журнал данных, исходы действий); такая таблица не едет и в реплику
+    assert reg.tables("backup", "out") == ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "kernel_idem")
     assert set(reg.tables("backup", "out")) <= set(reg.tables("replica", "out", "pkg"))
 
 

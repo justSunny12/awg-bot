@@ -4,7 +4,8 @@ plan.py — план восстановления: линия базы, сопо
 
 Одна функция на бота и терминал: бот показывает план в вопросе, а
 tools/restore_merge.py по тому же плану сливает копию с текущим. Читает обе
-базы только на чтение и файлы линков на диске; ничего не пишет.
+базы только на чтение и файлы линков на диске; ничего не пишет. Здесь же —
+кто администратор в базе копии (`copy_admins`): сверка «своя ли копия» из чата.
 
 Линия базы (db_line): та же — тот же сервер или его продолжение; другая —
 чистый сервер (профилей нет, кроме служебного и админа), текущая база не
@@ -34,7 +35,7 @@ from awgbot.agent.kernel.clock import STORE_TZ
 
 __all__ = ["SAME", "CLEAN", "UNREADABLE", "FOREIGN", "C_SAME", "C_REKEYED", "C_DEVICE", "C_TWIN", "C_REMOVED",
            "C_RESTORED", "C_ADDED", "REMOVED_KEY", "Plan", "SlotPlan", "Site", "SITE", "_known", "removed_journal",
-           "plan", "plan_for_dir", "conf_value", "conf_host"]
+           "plan", "plan_for_dir", "conf_value", "conf_host", "copy_admins"]
 
 
 class Site(Protocol):
@@ -241,6 +242,24 @@ def plan(meta: dict[str, Any], copy_db: str, cur_db: str, *, awg_dir: str | None
         p.slots.append(sp)
     p.first_slot_back = cur is None and 1 in cur_slots
     return p
+
+
+def copy_admins(raw: bytes) -> tuple[str, ...] | None:
+    """Привязки Telegram администратора (участника с ролью `admin`) в базе копии —
+    базе в памяти из её байтов, файл не пишется. Участников в базе нет (копия
+    4.x) или база не читается — `None`: сверять администратора не по чему."""
+    data = bytearray(raw)
+    if data[18:20] == b"\x02\x02":
+        data[18:20] = b"\x01\x01"      # снимок базы в режиме WAL: база в памяти журнала WAL не держит
+    with contextlib.closing(sqlite3.connect(":memory:")) as con:
+        try:
+            con.deserialize(bytes(data))
+            rows = con.execute("SELECT i.subject FROM participant_roles r "
+                               "JOIN identities i ON i.participant_id = r.participant_id "
+                               "WHERE r.role = 'admin' AND i.provider = 'telegram' ORDER BY i.id").fetchall()
+        except sqlite3.Error:
+            return None
+    return tuple(str(r[0]) for r in rows)
 
 
 def plan_for_dir(meta: dict[str, Any], copy_dir: str, *, cur_db: str | None = None, conf_dir: str | None = None,

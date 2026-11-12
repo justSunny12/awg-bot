@@ -54,7 +54,7 @@ def test_backup_is_encrypted_with_the_current_phrase(tmp_path, monkeypatch):
         meta = json.loads(tar.extractfile("state/backup-meta.json").read())
     assert {"state/backup-meta.json", "state/bot.db", "state/conf/app.yaml", "state/env",
             f"awg/{cfg.AWG_INTERFACE}.conf"} <= set(names), names
-    assert meta["role"] == "main" and meta["schema"] == 2 and meta["created_at"]
+    assert meta["role"] == "main" and meta["schema"] == 3 and meta["created_at"]
 
 
 def test_without_a_phrase_there_is_no_backup(tmp_path, monkeypatch, capsys):

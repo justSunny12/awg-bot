@@ -123,7 +123,7 @@ def test_the_label_carries_schema_line_digest_and_the_gateway_inventory(services
     services.db.set_state("gwlink_snap_1", '{"agent_version": "3.4.0"}')
     services.backup_set_passphrase(PHRASE)
     m = _meta_of(services.make_backup()[0])
-    assert m["schema"] == 2 and m["version"] == "3.4.0" and m["digest"] == "sha256:abc123"
+    assert m["schema"] == 3 and m["version"] == "3.4.0" and m["digest"] == "sha256:abc123"
     assert m["db_line"] == services.db.get_state("db_line")
     g = m["gateways"][0]
     assert (g["slot"], g["link_if"], g["name"], g["device_pub"]) == (1, "awglink", "NASPi",

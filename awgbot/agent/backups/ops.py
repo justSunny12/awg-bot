@@ -156,8 +156,8 @@ class Backups:
         return _archive.role()
 
     @staticmethod
-    def db_snapshot(path: str | Path, snap_prefix: str) -> bytes | None:
-        return _archive.db_snapshot_bytes(path, snap_prefix)
+    def db_snapshot(path: str | Path) -> bytes | None:
+        return _archive.db_snapshot_bytes(path)
 
     @staticmethod
     def rotate(files: Files, backup_dir: Path) -> None:

@@ -83,8 +83,9 @@ class Label(Protocol):
 
     def read(self, plain: bytes) -> Rec | None: ...
 
-    def check(self, label: Rec | None, *, admin_id_copy: str, chat: bool) -> str:
-        """Пусто — годится, иначе причина словами."""
+    def check(self, label: Rec | None, *, admin_id_copy: str, chat: bool, db: bytes | None = None) -> str:
+        """Пусто — годится, иначе причина словами. `db` — база копии байтами: шаг
+        схемы по её заголовку и администратор копии (сверяется с здешним из чата)."""
 
     def env_admin_id(self, raw_env: bytes | None) -> str: ...
 

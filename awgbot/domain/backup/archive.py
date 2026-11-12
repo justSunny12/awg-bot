@@ -18,8 +18,7 @@ __all__ = ["BackupArchiveMixin", "_strip_foreign_share"]
 
 def _strip_foreign_share(con) -> None:
     """Вырезка пакета второй стороны, снимков списков, журнала данных и кворума."""
-    from awgbot.infra.db import listsnap
-    _archive.strip_foreign_share(con, listsnap.PREFIX)
+    _archive.strip_foreign_share(con)
 
 
 class BackupArchiveMixin:
@@ -36,8 +35,7 @@ class BackupArchiveMixin:
     def db_snapshot_bytes(path) -> bytes | None:
         """Содержимое БД целиком, включая незачекпоинченный WAL (backup API
         SQLite); нет файла — None."""
-        from awgbot.infra.db import listsnap
-        return Backups.db_snapshot(path, listsnap.PREFIX)
+        return Backups.db_snapshot(path)
 
     def backup_extra(self) -> list[tuple[str, bytes]]:
         """Что кладём в копию сверх БД/conf/env."""
