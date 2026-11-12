@@ -92,6 +92,9 @@ async def shutdown() -> None:
 
 
 async def send(kind: str, body: dict | None = None) -> bool:
+    """Одно слово второй стороне — единственная точка отправки слов канала пары (кроме ответов
+    и первого `st`, которые сессия шлёт сама). Второй стороне без новой формы канала слова из
+    перечня молчания не уходят, а вызывающему — «ушло» (`send` стороны, `withheld`)."""
     ok = bool(_link is not None and await _link.send(kind, body))
     if kind in OUTBOX_KINDS:
         if ok:

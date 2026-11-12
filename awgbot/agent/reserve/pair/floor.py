@@ -1,0 +1,80 @@
+"""
+floor.py — часть пакета reserve (см. __init__): вторая сторона пары без новой
+формы канала (`id1`, common/pairid1).
+
+Такая сторона — сервер прежнего выпуска, который ещё не обновили. Реплика и
+журнал новой схемы базы его коду не читаются, поэтому ей не идут пакет,
+журнал целиком, голосование и переезд кнопкой (перечень — `pairid1`), а её
+такие слова здесь не действуют. Её пакет принимается без записи на диск и
+подтверждается `pkg_ok`: на отказ она пересобирала бы пакет раз в несколько
+минут и копила бы у себя базы слияния, которые снимает только `pkg_ok`. В `st`
+её пакет называется теми же поколением и отпечатком, что она прислала, — иначе
+она слала бы его снова на каждое `st`. Отметка такого пакета — отдельным
+полем `bare` записи `rsv_pkg_in`: поколения пакета на верхнем уровне записи
+нет, и все читатели «пакет на месте» (готовность направления, предусловия
+открытия, ящики кода) видят «пакета нет».
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from awgbot.agent.reserve.pair import compat
+from awgbot.agent.reserve.pair.state import _LOCK, HOSTING
+
+log = logging.getLogger("awgbot.services")
+
+# Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
+timeutil: Any = None                                # awgbot.util.timeutil
+ReservePairFloorMixin: Any = None                   # прежний класс-примесь: собирает прежний путь
+
+NO_DATA = "данных для переезда нет"                 # те же слова, что у предусловий открытия (opening)
+
+
+def reserve_peer_below_floor(self) -> bool:
+    """Вторая сторона назвала возможности без `id1` (по её последнему `hello`/`st`)."""
+    return compat.peer_below_floor(self.reserve_peer_state())
+
+
+def reserve_hello_caps_in(self, caps: list) -> None:
+    """`hello` обычной сессии: возможности второй стороны — до сборки своего первого `st`
+    (слушатель шлёт его сразу на `hello`, а прошлые возможности — из прошлой сессии: вторая
+    сторона могла с тех пор обновиться или вернуться на прежний выпуск). Пустой перечень —
+    не повод стирать известные: решит её `st`."""
+    if not self.reserve_paired():
+        return
+    got = [str(c)[:16] for c in (caps or [])][:16]
+    if not got:
+        return
+    with _LOCK:
+        if list(self.reserve_peer_state().get("caps") or []) != got:
+            self.rsv_update("rsv_peer_state", caps=got)
+
+
+def reserve_pkg_in_bare(self, gen: int, fp: str) -> tuple[str, str]:
+    """Целый пакет второй стороны без `id1`: на диск не ложится (открыть его здесь всё равно
+    нельзя), отметка — поколение и отпечаток полем `bare`; ответ — `pkg_ok`. Зона занята её же
+    гостем — отказ, как у пакета новой формы: отметку поколения, с которого гость стартовал,
+    менять нельзя."""
+    if self.reserve_in() in HOSTING:
+        return "pkg_bad", "зона занята"
+    self.rsv_put("rsv_pkg_in", {"bare": {"gen": int(gen), "fp": str(fp), "at": timeutil.now_iso()}})
+    log.info("резерв: пакет %s от «%s» подтверждён без записи — второй сервер без новой формы канала (id1)",
+             gen, self.reserve_peer_name())
+    return "pkg_ok", ""
+
+
+def reserve_pkg_in_named(self) -> dict:
+    """Какой пакет второй стороны называет моё `st`: записанный или принятый без записи."""
+    pkg_in = self.rsv_get("rsv_pkg_in")
+    bare = pkg_in.get("bare") if isinstance(pkg_in.get("bare"), dict) else None
+    src = bare if bare is not None else pkg_in
+    return {"gen": int(src.get("gen") or 0), "fp": str(src.get("fp") or "")}
+
+
+def reserve_below_floor_refusal(self) -> str:
+    """Причина отказа второй стороне без `id1` на начало переезда к себе (`go_req`, `go`,
+    `released` вне возврата) — словами матрицы, если направление не готово; иначе —
+    «данных нет»: её пакет здесь не записан."""
+    ok, why = self.reserve_directions()["in"]
+    return why if not ok and why else NO_DATA

@@ -115,6 +115,11 @@ def reserve_pkg_tick(self) -> dict | None:
         return None
     if self.reserve_peer_seen() == "down":
         return None                                       # сеанс мёртвого линка ещё держится — пакет в никуда
+    if self.reserve_peer_below_floor():
+        # вторая сторона без новой формы канала реплику новой схемы не прочтёт: пакет не собирается
+        # вовсе (копия базы и печать на каждую правку ушли бы в запрет отправки); отметка правки —
+        # одно значение, не копится: обновится вторая сторона — пакет уйдёт первым же тактом
+        return None
     if self.__dict__.get("_rsv_pkg_sending"):
         return None
     retry_at = self.__dict__.get("_rsv_pkg_retry_at")

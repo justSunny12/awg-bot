@@ -237,7 +237,7 @@ def reserve_quorum_pause_actions(self, seconds: int | None = None) -> list[tuple
     until = timeutil.to_iso(timeutil.shift(timeutil.now(), int(seconds)))
     body = {"l": m.l, "until": until, "dur": int(seconds)}   # dur — длительность: часы сторон могут расходиться
     actions: list[tuple] = []
-    if self.reserve_online():
+    if self.reserve_online() and not self.reserve_peer_below_floor():   # её голосования нет — паузы ей тоже
         actions.append(("send", "qpause", body))
     from awgbot.common.quorum import members as qm
     for node in m.gateways:

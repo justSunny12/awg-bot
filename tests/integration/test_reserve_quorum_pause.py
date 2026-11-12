@@ -42,7 +42,7 @@ def lead(services, rsv, monkeypatch):
     monkeypatch.setattr(services, "reserve_quorum_active", lambda: st.active)
     monkeypatch.setattr(services, "reserve_online", lambda: st.online)
     services.rsv_update("rsv_quorum", active={"l": "a", "g": 1, "members": list(MEMBERS)})
-    services.rsv_update("rsv_peer_state", caps=["quo1"])
+    services.rsv_update("rsv_peer_state", caps=["quo1", "id1"])
     st.s = services
     return st
 

@@ -6,9 +6,10 @@ import asyncio
 import contextlib
 import time
 
+from awgbot.common import pairid1
 from awgbot.util import pairproto
 
-from .common import _Session, log, send_line
+from .common import _Session, below_floor, caps_in, log, send_line
 
 FAULTS_MAX = 5           # сбоев обработчика одного вида за FAULTS_WINDOW_S — разрыв сессии
 FAULTS_WINDOW_S = 60.0
@@ -52,8 +53,12 @@ class InboundMixin:
 
     async def _handle(self, sess: _Session, msg: dict) -> None:
         kind = str(msg.get("t") or "")
+        if below_floor(sess) and pairid1.silent_below_floor(kind):
+            await self._below_floor_in(sess, kind, msg)
+            return
         body = pairproto.check(pairproto.PAIR_PROTO, kind, msg, self._sender_side(sess))
         if kind == "st":
+            caps_in(sess, body.get("caps"))                 # возможности второй стороны — из каждого её st
             notes = await asyncio.to_thread(self.services.reserve_st_in, body)
             await self.notes(notes)
             return
@@ -107,6 +112,82 @@ class InboundMixin:
             await send_line(sess, "st", await asyncio.to_thread(self.services.reserve_st_body))
         else:
             await send_line(sess, "pkg_bad", {"gen": gen, "reason": why[:pairproto.MAX_REASON]})
+
+    # ── вторая сторона без id1 ──────────────────────────────────────────────
+
+    async def _below_floor_in(self, sess: _Session, kind: str, msg: dict) -> None:
+        """Слово из перечня молчания (`pairid1.BELOW_FLOOR_SILENT`) от второй стороны без
+        `id1`. Пакет — принять без записи и подтвердить; начало переезда ко мне (`go_req`,
+        `go`, `released` вне возврата) — отказ словом `down`, как на неготовность принять;
+        `released` моего возврата — как прежде (эпизод, начатый до обновления, обязан
+        закончиться); журнал и голосование — пропуск со строкой журнала раз на вид за сессию.
+        Пропущенное тело не разбирается: формы прежнего выпуска здесь не нужны."""
+        if kind == "released" and await asyncio.to_thread(self.services.reserve_out) == "returning":
+            await self._in_released(sess, pairproto.check(pairproto.PAIR_PROTO, kind, msg, self._sender_side(sess)))
+            return
+        if kind in ("pkg", "go_req", "go", "released"):
+            body = pairproto.check(pairproto.PAIR_PROTO, kind, msg, self._sender_side(sess))
+            if kind == "pkg":
+                await self._held_pkg(sess, body)
+            elif kind != "released" or body.get("epoch") is not None or int(body["i"]) == 0:
+                await self._held_move(sess, kind, body)       # реплика частями — отказ один, на первую часть
+            return
+        if pairproto.first_unknown(sess.held_in, kind):
+            log.info("канал пары: «%s» от второго сервера без новой формы канала (id1) — пропускаю", kind)
+
+    async def _held_pkg(self, sess: _Session, body: dict) -> None:
+        """Пакет стороны без `id1`: части не копятся (номера, без содержимого — до 16 МБ в
+        памяти ради отметки ни к чему); целый — отметка без записи, `pkg_ok` и `st` с ним."""
+        gen, i, n = int(body["gen"]), int(body["i"]), int(body["n"])
+        if not 0 < n <= pairproto.MAX_CHUNKS or not 0 <= i < n:
+            raise pairproto.ProtocolError("часть пакета вне предела")
+        key = ("bare", gen)
+        for other in [k for k in sess.parts if isinstance(k, tuple) and k[0] == "bare" and k != key]:
+            sess.parts.pop(other, None)                       # одна сборка на сессию: прежнее поколение — прочь
+        got = sess.parts.get(key)
+        if got is None or got[0] != n:
+            got = sess.parts[key] = (n, set())
+        got[1].add(i)
+        if len(got[1]) < n:
+            return
+        sess.parts.pop(key, None)
+        fp = str(body["fp"])
+        reply, why = await asyncio.to_thread(self.services.reserve_pkg_in_bare, gen, fp)
+        if reply == "pkg_ok":
+            await send_line(sess, "pkg_ok", {"gen": gen, "fp": fp})
+            await send_line(sess, "st", await asyncio.to_thread(self.services.reserve_st_body))
+        else:
+            await send_line(sess, "pkg_bad", {"gen": gen, "reason": why[:pairproto.MAX_REASON]})
+
+    async def _held_move(self, sess: _Session, kind: str, body: dict) -> None:
+        why = (await asyncio.to_thread(self.services.reserve_below_floor_refusal))[:pairproto.MAX_REASON]
+        log.info("канал пары: «%s» от второго сервера без новой формы канала (id1) — отказ: %s", kind, why)
+        if kind == "go":
+            await self._actions(await asyncio.to_thread(self.services.reserve_go_refused, why, bool(body.get("sealed"))))
+            return
+        await send_line(sess, "down", {"reason": why})
+        if kind == "go_req":
+            # как отказ неготовности (`_in_go_req`): журнал и уведомление моему администратору
+            await self._actions(await asyncio.to_thread(self.services.reserve_refused_here, why))
+
+    def _out_sess(self) -> _Session | None:
+        """Сессия, в которую уйдёт следующее слово (`send` стороны)."""
+        return None
+
+    async def withheld(self, kind: str) -> bool:
+        """Слово `kind` второй стороне без `id1` не уходит (перечень молчания). Для
+        вызывающего оно «ушло»: иначе исполнитель действий снял бы отметку «отправлено», и
+        такт собирал бы его снова. `released` не держится, пока я не отдаю ей бота сам
+        (переезд кнопкой): в возврате это реплика или передача права записи — слово идущего
+        эпизода."""
+        sess = self._out_sess()
+        if sess is None or not below_floor(sess) or not pairid1.silent_below_floor(kind):
+            return False
+        if kind == "released" and await asyncio.to_thread(self.services.reserve_out) != "leaving":
+            return False
+        if pairproto.first_unknown(sess.held_out, kind):
+            log.info("канал пары: «%s» второму серверу без новой формы канала (id1) не отправляю", kind)
+        return True
 
     async def _actions(self, actions) -> None:
         from awgbot.runtime import rsvactions

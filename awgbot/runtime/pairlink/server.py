@@ -8,7 +8,7 @@ import contextlib
 
 from awgbot.util import gwlink, pairproto
 
-from .common import HELLO_TIMEOUT, _Session, channel_key, close_session, log, send_line
+from .common import HELLO_TIMEOUT, _Session, caps_in, channel_key, close_session, log, send_line
 from .inbound import InboundMixin
 
 # причины, по которым принявший приглашение сам отказывается от пары после кода
@@ -154,12 +154,15 @@ class PairServer(InboundMixin):
             break
 
     async def _serve_session(self, reader, sess: _Session, hello: dict, last_seq: int) -> None:
-        sess.caps = [str(c)[:16] for c in (hello.get("caps") or [])[:16]]
+        caps_in(sess, hello.get("caps"))
         # hello не подписан нонсом слушателя — его повтор изнутри линка открыл бы сессию.
         # Поэтому новая сессия получает st сразу (клиент ждёт его первым), а прежнюю
         # вытесняет и открывается в домене только по первому слову клиента, подписанному
         # моим нонсом этой сессии, — до того живая сессия цела
         self._pending = sess
+        # возможности второй стороны — из этого hello, до сборки st: прежние — из прошлой сессии,
+        # а она могла с тех пор обновиться или вернуться на прежний выпуск
+        await asyncio.to_thread(self.services.reserve_hello_caps_in, list(sess.caps))
         if not await send_line(sess, "st", await asyncio.to_thread(self.services.reserve_st_body_sent)):
             return
         first = None
@@ -224,7 +227,12 @@ class PairServer(InboundMixin):
             await self.event(why, st)
         await self.ensure()
 
+    def _out_sess(self) -> _Session | None:
+        return self._sess or self._pending
+
     async def send(self, kind: str, body: dict | None = None) -> bool:
+        if await self.withheld(kind):
+            return True                                    # второй стороне без id1 — не уходит, но «ушло»
         sess = self._sess or self._pending
         if sess is not None and not sess.hello:
             # сессия открыта, своё st ещё не ушло — слово после него, а не первым

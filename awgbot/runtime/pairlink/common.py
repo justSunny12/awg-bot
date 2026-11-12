@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from awgbot.common import settings
+from awgbot.common import pairid1, settings
 from awgbot.util import gwlink, pairproto
 
 log = logging.getLogger(__name__)
@@ -48,6 +48,19 @@ class _Session:
         self.parts: dict = {}            # сборка пакета частями: {gen: [часть…]}
         self.faults: dict[str, list[float]] = {}   # сбои обработчиков по видам: отметки monotonic
         self.unknown: set[str] = set()   # незнакомые виды, уже записанные в журнал этой сессии
+        self.held_out: set[str] = set()  # виды, не отправленные второй стороне без id1 (строка журнала — раз)
+        self.held_in: set[str] = set()   # виды от неё, пропущенные без действия (строка журнала — раз)
+
+
+def below_floor(sess) -> bool:
+    """Вторая сторона сессии назвала возможности без `id1` (у слушателя — в `hello`, у клиента —
+    в первом `st`, дальше — в каждом её `st`); не называла — не «ниже», поведение прежнее."""
+    return pairid1.speaks(getattr(sess, "caps", None)) is False
+
+
+def caps_in(sess, caps) -> None:
+    """Возможности второй стороны из её слова (`hello`, `st`) — теми же потолками, что словарь."""
+    sess.caps = [str(c)[:16] for c in (caps or [])[:16]]
 
 
 async def send_line(sess: _Session, kind: str, body: dict | None = None, *, pad: int = gwlink.PAD_DELTA) -> bool:

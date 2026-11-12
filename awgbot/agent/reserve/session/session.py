@@ -112,7 +112,7 @@ def reserve_hello_body(self) -> dict:
 
 def reserve_st_body(self) -> dict:
     peer_admin = self.rsv_get("rsv_peer_admin")
-    pkg_in = self.rsv_get("rsv_pkg_in")
+    pkg_in = self.reserve_pkg_in_named()                 # и принятый без записи (вторая сторона без id1)
     me = self._my_hello_fields()
     return {"ready": settings.get_bool("reserve.ready", False), "name": me["name"], "version": me["version"],
             "caps": me["caps"], "gen": me["gen"], "ports": me["ports"], "floor": me["floor"],

@@ -19,6 +19,7 @@ priorkit.py — «что прочтёт прежний выпуск»: слов�
     seen = prior.st(body)              # тело `st` от второй стороны
     seen = prior.word("hello", body, sender=priorkit.ACCEPTOR)
     many = prior.read([priorkit.req("st", b1), priorkit.req("st", b2)])   # одним запуском
+    after = prior.pkg_after(gen=3, fp=fp, reply={"t": "pkg_ok", "gen": 3, "fp": fp}, st_pkg={"gen": 3, "fp": fp})
 
 Ответ — словарь:
 - `accepted` — разбор словаря тега прошёл; `unknown_kind` — вид тегу незнаком
@@ -59,6 +60,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TAG = "v4.2.0"
 INVITER, ACCEPTOR = "inviter", "acceptor"
+PKG_FLOW = "@pkg_flow"            # не вид слова: запрос «что тег сделает со своим пакетом» (PriorPair.pkg_after)
 
 # Сервер на 4.2.0 глазами своего кода: всё включено, шлюз есть, журнал есть.
 MINE = {"name": "Prior", "version": "4.2.0", "gen": 0, "ports": [47999], "ready": True, "gw": True, "journal": True}
@@ -110,6 +112,16 @@ class PriorPair:
 
     def st(self, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None) -> dict:
         return self.word("st", body, sender=sender, mine=mine)
+
+    def pkg_after(self, *, gen: int, fp: str, reply: dict, st_pkg: dict) -> dict:
+        """Пакет тега `gen`/`fp` ушёл и ждёт ответа: ответ `reply` (`{"t": "pkg_ok", "gen", "fp"}`
+        или `{"t": "pkg_bad", "gen", "reason"}`), затем `st` второй стороны с полем `pkg` = `st_pkg`
+        — что сделает с пакетом код тега (`reserve_pkg_ok` / `reserve_pkg_bad`, затем
+        `reserve_pkg_resend_if_stale`). Ответ: `confirmed` — подтверждённые поколение и
+        отпечаток, `pending` — пакет всё ещё ждёт ответа, `marked` — отметка «собрать пакет
+        снова», `retry` — повтор отвергнутого после отступа."""
+        return self.read([req(PKG_FLOW, {"gen": int(gen), "fp": str(fp), "reply": dict(reply),
+                                         "st_pkg": dict(st_pkg)})])[0]
 
 
 def prior_or_skip(tmp_path_factory) -> PriorPair:
@@ -198,8 +210,67 @@ def _direction(compat, src: dict, dst: dict, mine: dict, peer: dict) -> dict:
     return {"ready": bool(ok), "by": by, "why": why}
 
 
+def _pkg_flow(body: dict) -> dict:
+    """Пакет тега и ответ на него — настоящими методами примеси пакета тега над памятью
+    вместо базы (domain/services/reserve/package.py тега: reserve_pkg_ok, reserve_pkg_bad,
+    reserve_pkg_resend_if_stale)."""
+    import importlib
+    pkgmod = importlib.import_module("awgbot.domain.services.reserve.package")
+
+    class _Prior(pkgmod.ReservePackageMixin):
+        def __init__(self):
+            self.st: dict = {}
+
+        def rsv_get(self, key):
+            return dict(self.st.get(key) or {})
+
+        def rsv_put(self, key, data):
+            self.st[key] = dict(data or {})
+
+        def rsv_update(self, key, **fields):
+            cur = self.rsv_get(key)
+            cur.update(fields)
+            self.st[key] = cur
+            return cur
+
+        def reserve_away(self):
+            return False
+
+        def reserve_peer_state(self):
+            return self.rsv_get("rsv_peer_state")
+
+        def reserve_peer_name(self):
+            return "Now"
+
+        def reserve_jrn_snap_dropped(self):
+            pass
+
+        def reserve_jrn_snap_ok(self, jrn):
+            pass
+
+    p = _Prior()
+    gen, fp = int(body["gen"]), str(body["fp"])
+    p.st["rsv_pkg_sent"] = {"gen": gen - 1, "fp": "DUMMY-prev", "pending_gen": gen, "pending_fp": fp,
+                            "pending_logical": "DUMMY"}
+    p.__dict__["_rsv_pkg_sending"] = {"gen": gen, "at": 0.0}
+    reply = body["reply"]
+    if reply["t"] == "pkg_ok":
+        p.reserve_pkg_ok(int(reply["gen"]), str(reply["fp"]))
+    else:
+        p.reserve_pkg_bad(int(reply["gen"]), str(reply["reason"]))
+    p.st["rsv_peer_state"] = {"pkg": dict(body["st_pkg"])}
+    p.reserve_pkg_resend_if_stale()
+    sent = p.rsv_get("rsv_pkg_sent")
+    return {"confirmed": [int(sent.get("gen") or 0), str(sent.get("fp") or "")],
+            "pending": int(sent.get("pending_gen") or 0) == gen and int(sent.get("gen") or 0) != gen,
+            "marked": p.__dict__.get("_rsv_pkg_due_at") is not None,
+            "retry": p.__dict__.get("_rsv_pkg_retry_at") is not None}
+
+
 def _one(pp, compat, r: dict) -> dict:
     kind, body, sender = r["kind"], r["body"], r["sender"]
+    if kind == PKG_FLOW:
+        return _pkg_flow(body)
     out: dict = {"accepted": False, "unknown_kind": False, "rejected": None}
     try:
         kept = pp.check(pp.PAIR_PROTO, kind, body, sender)

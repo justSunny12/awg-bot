@@ -6,6 +6,8 @@ reserve — взаимный резерв серверов AWG на сторон
 - `compat` — возможности пары и матрица готовности направлений;
 - `compat_after` — что перестанет работать в паре после смены выпуска этого
   сервера (предупреждение обновления и отката);
+- `floor` — вторая сторона без новой формы канала: её пакет без записи, причина
+  отказа переезду к себе, её возможности из `hello` до первого `st`;
 - `keys` — главный ключ `M`, ключ пакета `K`, поколения и аварийный код (ящики —
   quorum/keys);
 - `invite` — приглашение в пару и его отмена (пригласивший);
@@ -118,6 +120,7 @@ from .state import ReserveStateMixin
 from .traffic import ReserveTrafficMixin
 from .unpair import ReserveUnpairMixin
 from .gwguest import ReserveGwGuestMixin
+from .floor import ReservePairFloorMixin
 from .opening import ReserveOpeningMixin
 from .zonelinks import ReserveZoneLinksMixin
 from .words import ReserveWordsMixin
@@ -132,7 +135,8 @@ class ReserveMixin(ReserveStateMixin, ReserveKeysMixin, ReserveInviteMixin, Rese
                    ReserveInboundBackMixin, ReserveInboundTgWaitMixin, ReserveInboundKeepMixin, ReserveInboundRecWaitMixin,
                    ReserveStuckMixin,
                    ReserveForcedTakeMixin, ReserveOutKeepMixin, ReserveQuorumMixin, ReservePultMixin,
-                   ReserveMoveMixin, ReserveOutHealthMixin, ReserveInboundGoMixin, ReserveWordsMixin):
+                   ReserveMoveMixin, ReserveOutHealthMixin, ReserveInboundGoMixin, ReserveWordsMixin,
+                   ReservePairFloorMixin):
     """Резерв серверов: всё о паре — в одном месте сервисов."""
 
 

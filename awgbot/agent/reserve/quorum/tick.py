@@ -58,7 +58,9 @@ def quorum_tick(self) -> list[tuple]:
         return actions
     if hasattr(self, "reserve_quorum_active_reset"):
         self.reserve_quorum_active_reset()                # включённость кворума — заново на этот такт (ответчик берёт из кэша)
-    if not self.reserve_paired():
+    if not self.reserve_paired() or self.reserve_peer_below_floor():
+        # без пары — и со второй стороной без новой формы канала: голосования с ней нет (её слова
+        # кворума здесь не действуют, мои ей не уходят), ни слов ей, ни ожидания её голоса
         self.__dict__.pop("_rsv_qleader", None)
         self._qvoters.clear()
         return []

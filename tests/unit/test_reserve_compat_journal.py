@@ -52,7 +52,7 @@ def test_my_side_carries_the_same_caps(monkeypatch):
 
 
 @pytest.mark.parametrize("mine,theirs,want", [
-    (["pair1", "jrn1"], ["pair1", "jrn1"], True),
+    (["pair1", "jrn1", "id1"], ["pair1", "jrn1", "id1"], True),
     (["pair1", "jrn1"], ["pair1"], False),
     (["pair1"], ["pair1", "jrn1"], False),
     ([], [], False),

@@ -10,7 +10,7 @@ import contextlib
 from awgbot.domain.services.reserve.pairing import PairSameLine
 from awgbot.util import backoff, gwlink, pairproto
 
-from .common import _Session, channel_key, close_session, log, send_line
+from .common import _Session, caps_in, channel_key, close_session, log, send_line
 from .inbound import InboundMixin
 
 NO_ANSWER_ATTEMPTS = 3        # подключений без ответа подряд — сказать принявшему (Т-Р6б)
@@ -117,6 +117,7 @@ class PairClient(InboundMixin):
                 return
             if msg.get("t") != "st":
                 return
+            caps_in(sess, msg.get("caps"))                 # до «на связи»: такты шлют по возможностям этой сессии
             sess.hello = True
             self._sess = sess
             await self.notes(await asyncio.to_thread(self.services.reserve_session_opened, {"caps": msg.get("caps") or []}))
@@ -198,7 +199,12 @@ class PairClient(InboundMixin):
             msg = gwlink.unpack(sess.key, line, last_seq=last_seq, nonce=sess.sn)
             last_seq = int(msg.get("seq") or 0)
 
+    def _out_sess(self) -> _Session | None:
+        return self._sess
+
     async def send(self, kind: str, body: dict | None = None) -> bool:
+        if await self.withheld(kind):
+            return True                                    # второй стороне без id1 — не уходит, но «ушло»
         if self._sess is None or not self._sess.hello:
             return False
         return await send_line(self._sess, kind, body)

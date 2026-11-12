@@ -25,6 +25,9 @@ KEY = b"k" * 32
 
 
 class _Svc:
+    def reserve_hello_caps_in(self, caps):
+        pass
+
     def reserve_session_opened(self, hello):
         time.sleep(0.3)                                    # запись в базу при открытии сессии
         return []
