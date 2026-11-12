@@ -147,4 +147,6 @@ def setup_gateway_scheduler(services, bot):
     add_listsnap_nightly(scheduler, services, bot)          # снимки списков и «Скрыть»: такт после полуночи
     from awgbot.runtime.scheduler.prevdata import add_prev_sweep
     add_prev_sweep(scheduler, bot)                          # снимок данных прежней версии: уборка по сроку раз в сутки
+    from awgbot.runtime.scheduler.actpurge import add_actions_purge
+    add_actions_purge(scheduler, services)                  # журнал и исходы действий сокета агента: уборка раз в сутки
     return scheduler

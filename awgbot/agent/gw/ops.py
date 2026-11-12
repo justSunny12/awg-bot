@@ -99,7 +99,11 @@ class Gw:
                 self._relay.cfg_ack()
         if got.get("failed"):
             return Answer(state="failed", section=section, accepted=accept, why=str(got["failed"])[:500])
-        return Answer(state="ok", section=section, accepted=accept)
+        # принято и записано, а проверка после применения не прошла (почта сохранена, вход не вышел):
+        # решено — но человеку у терминала это говорится, как в чате бота шлюза
+        note = got.get("note") or {}
+        warn = str(note.get("why") or "") if accept and note.get("state") == "fail" else ""
+        return Answer(state="ok", section=section, accepted=accept, why=warn[:500])
 
     def repair(self) -> Repaired:
         done = self._host.repair()

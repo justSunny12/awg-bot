@@ -138,6 +138,8 @@ def outcome(got: Answer) -> tuple[int, str]:
         return agentcli.RC_REFUSED, f"⚠️ не вышло: {got.why or 'причина не названа'}"
     if not got.accepted:
         return agentcli.RC_OK, "Оставлено как есть"
+    if got.why:
+        return agentcli.RC_OK, f"⚠️ Принято, но не работает: {got.why}"
     return agentcli.RC_OK, f"Принято — {_ACCEPTED.get(got.section, 'настройки применены')}"
 
 
