@@ -29,7 +29,7 @@ CTL_TICK_SECONDS = 5
 # задания гостя — сторож-тест сверяет с планировщиком
 GUEST_JOBS: tuple[str, ...] = ("poll", "expiry", "monthly", "monthly_catchup", "purge_history", "email_resume",
                                "tg_names", "tg_names_startup", "guest_monitor", "guest_snapshot", "guest_ctl", "guest_quorum",
-                               "guest_routing", "routing_liveness", "listsnap_nightly", "listsnap_startup")
+                               "guest_routing", "routing_liveness", "listsnap_nightly", "listsnap_startup", "events_escalate")
 
 
 def setup_guest_scheduler(services, bot, db, on_ctl_tick=None) -> AsyncIOScheduler:

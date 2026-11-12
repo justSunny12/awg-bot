@@ -29,6 +29,8 @@ OWN = {"guest_monitor", "guest_snapshot", "guest_ctl", "guest_quorum"}
 ROUTING = {"guest_routing", "routing_liveness"}
 # снимки списков и «Скрыть» в базе зоны: такт после полуночи и догон на старте
 LISTSNAP = {"listsnap_nightly", "listsnap_startup"}
+# письмо по срочному событию без подтверждения: очередь событий у гостевого экземпляра своя
+EVENTS = {"events_escalate"}
 HOST_JOBS = {"backup", "monitor", "fleet", "gwjoin", "migration_watch", "ssh_access", "hostmetrics", "gw_delivery",
              "resource_alerts", "update_check", "prev_data_sweep"}
 
@@ -45,7 +47,7 @@ def _ids(sched) -> set[str]:
 
 
 def test_the_guest_scheduler_has_exactly_the_client_data_jobs_its_own_ones_and_routing(guest_sched):
-    want = CORE | OWN | ROUTING | LISTSNAP
+    want = CORE | OWN | ROUTING | LISTSNAP | EVENTS
     assert _ids(guest_sched) == want, f"лишнее/пропавшее: {_ids(guest_sched) ^ want}"
     assert set(GUEST_JOBS) == want, "перечень GUEST_JOBS разошёлся с планировщиком"
 
