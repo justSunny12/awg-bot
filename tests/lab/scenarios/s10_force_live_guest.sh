@@ -20,7 +20,7 @@ set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 . "$HERE/pairlab.sh"
 . "$HERE/quolab.sh"
-trap 'kill -CONT "$PL_GUEST_PID" 2>/dev/null; pl_cleanup' EXIT
+trap 'rc=$?; kill -CONT "$PL_GUEST_PID" 2>/dev/null; (exit $rc); pl_cleanup' EXIT   # код сценария — pl_cleanup (каталог провала)
 
 hook_info() {    # getWebhookInfo бота основы у макета (JSON result)
     ip netns exec lab-A curl -s -m5 "$API_A/bot$TOKEN_A/getWebhookInfo" | "$PY" -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["result"]))'

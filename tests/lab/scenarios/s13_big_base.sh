@@ -48,7 +48,7 @@ pkg_size="$(stat -c %s "$PL/B/data/reserve/guest.pkg")"
 nsenter --net=/run/netns/lab-B bash "$PL_Z" --shell >/dev/null || pl_fail "оболочка зоны в lab-B не поднялась"
 GUEST_STORE_MB=32 bash "$PL_Z" --store >/dev/null || pl_fail "хранилище гостя не смонтировано у хоста"
 [ "$(mb_of "$RUN")" = 32 ] || pl_fail "хранилище у хоста: $(mb_of "$RUN") МБ, ожидалось 32"
-mapfile -t PROPS < <(cd "$PL_ROOT" && AWG_BOT_DATA_DIR="$PL/B/data" "$PY" -m tests.lab.openprops "$PL/B/base" "$db_size")
+mapfile -t PROPS < <(cd "$PL_ROOT" && AWG_BOT_DATA_DIR="$PL/B/data" "$PY" -m tests.lab.openprops --lab-core "$PL/B/base" "$db_size")
 res="$(systemd-run --wait --pipe --collect --quiet "${PROPS[@]}" -p ProtectHome=tmpfs -p "BindReadOnlyPaths=$PL_VENV" \
     --setenv=GUEST_STORE_MB=200 /bin/bash "$PL_Z" --store 2>&1)" || pl_fail "скрипт зоны --store в песочнице отказал: $res"
 [ "$(mb_of "$RUN")" = 200 ] || pl_fail "перемонтирование в песочнице хосту не видно: $(mb_of "$RUN") МБ, ожидалось 200 ($res)"

@@ -91,7 +91,7 @@ mountpoint -q "$RUN" || { echo "хранилище гостя не смонти�
 mkdir -p /var/lib/awg-bot-guest /run/awg-bot/rsv
 
 # ── 2. процесс открытия в песочнице бота ─────────────────────────────────────────────────────────
-mapfile -t PROPS < <(cd "$ROOT" && AWG_BOT_DATA_DIR="$DATA" "$PY" -m tests.lab.openprops "$ROOT")
+mapfile -t PROPS < <(cd "$ROOT" && AWG_BOT_DATA_DIR="$DATA" "$PY" -m tests.lab.openprops --lab-core "$ROOT")
 [ "${#PROPS[@]}" -gt 10 ] || { echo "свойств песочницы нет: ${PROPS[*]}"; exit 1; }
 printf '%s\n' "${PROPS[@]}" | grep -qx 'ProtectSystem=strict' || { echo "песочница не strict: ${PROPS[*]}"; exit 1; }
 LAB_PROPS=(-p ProtectHome=tmpfs -p "BindReadOnlyPaths=$HOME_/venv"       # venv стенда — в домашнем каталоге
@@ -193,7 +193,7 @@ QPOINTS="$(printf '%s' "$OUT" | "$PY" -c 'import json,sys; print(json.dumps(json
 QBOX="$(printf '%s' "$OUT" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["qbox"])')"
 NEV="$(printf '%s' "$OUT" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["events"])')"
 ls "$DATA/reserve/jrn/"ev-*.seg >/dev/null 2>&1 || { echo "сегмента событий в reserve/jrn нет — сценарий не собрал журнал"; exit 1; }
-mapfile -t PROPS < <(cd "$ROOT" && AWG_BOT_DATA_DIR="$DATA" "$PY" -m tests.lab.openprops "$ROOT")
+mapfile -t PROPS < <(cd "$ROOT" && AWG_BOT_DATA_DIR="$DATA" "$PY" -m tests.lab.openprops --lab-core "$ROOT")
 res="$(printf '{"qpoints": %s, "qbox": "%s", "set_record": false, "webhook_port": 443, "self_host": "198.51.100.7"}' "$QPOINTS" "$QBOX" \
     | systemd-run --wait --pipe --collect --quiet --unit=awg-bot-rsvopen-lab "${PROPS[@]}" "${LAB_PROPS[@]}" \
         --setenv=AWG_BOT_DATA_DIR="$DATA" --setenv=AWG_BOT_ENV=/dev/null "${OPEN[@]}" 2>&1)"

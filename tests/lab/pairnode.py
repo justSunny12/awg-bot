@@ -33,7 +33,8 @@ return {}, backup {out}, qpause {seconds} (кворум: плановая пау
 fw {enabled} (форма файервола хоста и перерисовка), card {} (текст карточки «🛟 Резерв»),
 force {dry, tg_silent} (рычаг «вернуть без резерва» путём кнопки: обе проверки и сам рычаг;
 dry — только проверки, tg_silent — Telegram не ответил на getWebhookInfo), c9drop {} («🗑 Не
-ждать» отметки С9).
+ждать» отметки С9), admin {tg} (смена аккаунта администратора без кода: identity.admin_put —
+привязка Telegram только названная, событие журнала у держателя).
 
 Сроки резерва сжимает окружение `LAB_CONST` (`модуль:ИМЯ=число,ИМЯ=число;модуль2:…`) —
 константы модулей подменяются до старта (у гостя — тоже, guest_main).
@@ -386,6 +387,9 @@ def lab_world(svc, shared: Path) -> None:
         extra = ["-p", "ProtectHome=tmpfs", "-p", f"BindReadOnlyPaths={venv}"] if venv else []
         # на стенде core живёт в процессе открытия и сам запускает скрипт зоны: ему нужны юниты и пространства
         extra += ["-p", "ReadWritePaths=-/etc/systemd -/run/netns"]
+        # ...и права службы хоста, которые песочница у юнита снимает (openprops.lab_core)
+        from tests.lab.openprops import lab_core
+        extra += lab_core(str(kw["env_file"]))
         if netns:
             extra += ["-p", f"NetworkNamespacePath=/run/netns/{netns}"]
         if open_record:                                        # мир DNS стенда — файл общего каталога
@@ -705,6 +709,18 @@ async def _command(svc, w: Path, name: str, args: dict, bot=None) -> dict:
             return {"id": cid, "last_i": svc.db.jrn_last_i()}
         except Exception as e:                                 # noqa: BLE001
             return {"error": f"{type(e).__name__}: {e}"}
+    if name == "admin":
+        # смена аккаунта администратора основы (назначение без кода, как перенос и сопряжение шлюза):
+        # привязки Telegram участника-администратора — только названная, cli:root остаётся
+        from awgbot.agent.identity.model import BindingRef
+        refs = [BindingRef(provider="telegram", subject=str(int(args["tg"])), label="", handle=""),
+                BindingRef(provider="cli", subject="root", label="", handle="")]
+        try:
+            p = await asyncio.to_thread(svc.agent.identity.admin_put, refs)
+        except Exception as e:                                 # noqa: BLE001 — отказ — тоже итог
+            return {"error": f"{type(e).__name__}: {e}"}
+        return {"id": int(p.id), "bindings": [f"{b.provider}:{b.subject}" for b in p.bindings],
+                "last_i": svc.db.jrn_last_i()}
     if name == "code":
         Path(args["out"]).write_text(svc.reserve_code(), encoding="utf-8")   # аварийный код — у админа основы
         return {"ok": True}

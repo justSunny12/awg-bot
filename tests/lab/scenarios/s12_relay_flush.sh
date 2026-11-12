@@ -26,7 +26,7 @@ set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 . "$HERE/pairlab.sh"
 . "$HERE/quolab.sh"
-trap 'kill "${PING:-}" 2>/dev/null; ip -n lab-cA link del awgc 2>/dev/null; pl_cleanup' EXIT
+trap 'rc=$?; kill "${PING:-}" 2>/dev/null; ip -n lab-cA link del awgc 2>/dev/null; (exit $rc); pl_cleanup' EXIT   # код сценария — pl_cleanup (каталог провала)
 API_B="http://${PL_GW[B]}:8081"
 OBF='Jc = 4
 Jmin = 40

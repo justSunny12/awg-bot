@@ -19,7 +19,7 @@ set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 . "$HERE/pairlab.sh"
 . "$HERE/quolab.sh"
-trap 'rm -f "$PL/shared/set.kill"; pl_cleanup' EXIT
+trap 'rc=$?; rm -f "$PL/shared/set.kill"; (exit $rc); pl_cleanup' EXIT   # код сценария — pl_cleanup (каталог провала)
 API_B="http://${PL_GW[B]}:8081"
 
 inject_b() {     # inject_b <json> — обновление боту B через макет (из пространства B: A мертва)
