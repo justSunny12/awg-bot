@@ -22,14 +22,22 @@ tmp + replace).
 диске. Где номера не переиспользуются, сегмент большей эпохи начинается после
 последнего номера меньшей, и правило ничего не отрезает. Хранилище журнала
 основы у резерва читается без правила, как прежде.
+
+Режим «чужой каталог» (`foreign=True`): журнал гостя открывает не сам гость, а
+процесс от root (открытие, бот резерва). Каталог — без следования ссылке, перечень,
+чтение и удаление — относительно его дескриптора, читается только обычный файл не
+длиннее предела (foreign); запись — отказ. Правило чтения эпох — то же.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
+from typing import Iterator
 
 from awgbot.util import fsatomic
 
+from . import foreign as _foreign
 from .event import HEAD, RecordError, head
 
 HEAD_SIZE = HEAD.size
@@ -57,16 +65,50 @@ def _scan(data: bytes) -> tuple[list[bytes], int, bool]:
 class Store:
     """Каталог записей журнала одной линии."""
 
-    def __init__(self, path: str | Path, *, epoch_cut: bool = False):
+    def __init__(self, path: str | Path, *, epoch_cut: bool = False, foreign: bool = False):
         self.path = Path(path)
         self.epoch_cut = bool(epoch_cut)                  # правило чтения журнала гостя (шапка)
+        self.foreign = bool(foreign)                      # каталог другого пользователя (шапка)
+
+    @contextlib.contextmanager
+    def _dir(self) -> Iterator[int | None]:
+        """Дескриптор каталога в режиме «чужой каталог»; нет его, ссылка, не каталог или не
+        открылся — None."""
+        try:
+            fd = _foreign.open_dir(self.path)
+        except OSError:
+            fd = None
+        try:
+            yield fd
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+    def _names(self) -> list[str]:
+        if not self.foreign:
+            return os.listdir(self.path)
+        with self._dir() as fd:
+            return [] if fd is None else _foreign.names(fd)
+
+    def _load(self, path: Path) -> list[bytes]:
+        """Целые записи файла каталога: в режиме «чужой каталог» — только обычный файл не длиннее предела."""
+        if not self.foreign:
+            return self._read(path)
+        with self._dir() as fd:
+            data = None if fd is None else _foreign.read(fd, self.path, path.name)
+        return _scan(data)[0] if data else []
+
+    def _writable(self) -> None:
+        if self.foreign:
+            raise _foreign.refused(self.path)
+
 
     # ── файлы ──────────────────────────────────────────────────────────────
     def _segments(self) -> list[tuple[int, int, Path]]:
         """[(эпоха, первый номер, путь)] по порядку номеров."""
         out = []
         try:
-            names = os.listdir(self.path)
+            names = self._names()
         except OSError:
             return []
         for n in names:
@@ -103,6 +145,7 @@ class Store:
         """Дописать в path; вернуть файл, куда легло. Оборванный хвост — обрезать до него;
         мусор посреди файла — не трогать (там могут быть подтверждённые записи), писать
         в новый файл рядом."""
+        self._writable()
         self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
         if path.exists():
             try:
@@ -150,7 +193,7 @@ class Store:
         segs = self._segments()
         cut = self._cut(segs)
         for _e, _first, path in segs:
-            for r in self._read(path):
+            for r in self._load(path):
                 h = head(r)
                 n = h.n
                 if (epoch is not None and h.e != epoch) or n >= cut(h.e):
@@ -171,7 +214,7 @@ class Store:
         segs = self._segments()
         cut = self._cut(segs)
         for _e, _first, path in reversed(segs):
-            recs = [h for h in map(head, self._read(path)) if h.n < cut(h.e)]
+            recs = [h for h in map(head, self._load(path)) if h.n < cut(h.e)]
             if recs:
                 return recs[-1].e, recs[-1].n
         return 0, 0
@@ -185,6 +228,7 @@ class Store:
             raise RecordError("в сегменте эпохи — записи другой эпохи")
         if [head(r).n for r in records] != list(range(first, first + len(records))):
             raise RecordError("записи сегмента не подряд с его начала")
+        self._writable()
         self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
         fsatomic.write_atomic(self.path / f"ev-{epoch}-{first}.seg", b"".join(records), 0o600)
 
@@ -192,11 +236,12 @@ class Store:
         """Снимок держит всё по номер upto включительно — события до него прочь; число снятых.
         Отрезанное правилом чтения — тоже прочь: иначе, сними снимок сегмент большей эпохи целиком,
         отрезанные им записи прежней эпохи снова стали бы читаться."""
+        self._writable()
         dropped = 0
         segs = self._segments()
         cut = self._cut(segs)
         for _e, _first, path in segs:
-            recs = self._read(path)
+            recs = self._load(path)
             keep = [r for r in recs if upto < head(r).n < cut(head(r).e)]
             dropped += len(recs) - len(keep)
             if not keep:
@@ -221,11 +266,12 @@ class Store:
         откаченный хвост ложится под новую эпоху теми же номерами), а чтение при повторе
         номера оставляет первую запись — без обрезки после перезагрузки открылась бы
         прежняя. Её собственные записи остаются: повтор после обрыва их не теряет."""
+        self._writable()
         dropped = 0
         for e, _first, path in self._segments():
             if e == keep_epoch:
                 continue
-            recs = self._read(path)
+            recs = self._load(path)
             keep = [r for r in recs if head(r).n <= after or head(r).e == keep_epoch]
             if len(keep) == len(recs):
                 continue
@@ -244,11 +290,28 @@ class Store:
     def events_size(self) -> int:
         size = 0
         for _e, _first, path in self._segments():
-            try:
-                size += path.stat().st_size
-            except OSError:
-                pass
+            st = self._stat(path)
+            size += st.st_size if st is not None else 0
         return size
+
+    def _stat(self, path: Path) -> os.stat_result | None:
+        if not self.foreign:
+            try:
+                return path.stat()
+            except OSError:
+                return None
+        with self._dir() as fd:
+            return None if fd is None else _foreign.lstat(fd, path.name)
+
+    def stamp(self) -> int:
+        """Отпечаток сегментов событий для кэша читающего: наибольший момент их изменения (нс);
+        нет ни одного или каталог не читается — 0."""
+        try:
+            names = [n for n in self._names() if n.endswith(".seg")]
+        except OSError:
+            return 0
+        stats = [self._stat(self.path / n) for n in names]
+        return max((st.st_mtime_ns for st in stats if st is not None), default=0)
 
     # ── пачки счётчиков ────────────────────────────────────────────────────
     def _cnt(self, side: str) -> Path:
@@ -257,7 +320,7 @@ class Store:
     def _cnt_files(self, side: str) -> list[Path]:
         """Файл пачек стороны и запасные рядом с испорченным (`cnt-a.N.seg`) — по порядку."""
         try:
-            names = os.listdir(self.path)
+            names = self._names()
         except OSError:
             return []
         files = [n for n in names if n.startswith(f"cnt-{side}") and n.endswith(".seg")]
@@ -272,7 +335,7 @@ class Store:
         """Пачки стороны с номером больше after — по порядку номеров, без повторов."""
         seen: dict[int, bytes] = {}
         for path in self._cnt_files(side):
-            for r in self._read(path):
+            for r in self._load(path):
                 n = head(r).n
                 if n > after and n not in seen:
                     seen[n] = r
@@ -282,9 +345,10 @@ class Store:
         return max((head(r).n for r in self.counts(side)), default=0)
 
     def drop_counts_upto(self, side: str, upto: int) -> None:
+        self._writable()
         keep = self.counts(side, after=upto)
         files = self._cnt_files(side)
-        if not files or len(keep) == sum(len(self._read(f)) for f in files):
+        if not files or len(keep) == sum(len(self._load(f)) for f in files):
             return
         if keep:
             fsatomic.write_atomic(self._cnt(side), b"".join(keep), 0o600)
@@ -300,7 +364,21 @@ class Store:
     def wipe(self) -> None:
         """Всё прочь (пара снята, возврат, новая линия), кроме `meta.json`: эпоха линии,
         известная резерву, только растёт — гость не откроется с эпохой ниже уже виденной
-        (секретов в ней нет; новый снимок перепишет)."""
+        (секретов в ней нет; новый снимок перепишет). В режиме «чужой каталог» — по
+        дескриптору каталога: ссылка на месте каталога или файла уводит снятие не дальше
+        самой ссылки."""
+        if self.foreign:
+            with self._dir() as fd:
+                if fd is None:
+                    return
+                for n in _foreign.names(fd):
+                    if n.endswith((".seg", ".tmp")):
+                        _foreign.unlink(fd, n)
+                try:
+                    os.fsync(fd)
+                except OSError:
+                    pass
+            return
         try:
             names = os.listdir(self.path)
         except OSError:

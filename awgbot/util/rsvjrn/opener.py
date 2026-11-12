@@ -191,7 +191,8 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
     line = str(marks.get("line") or "")
     snap_i, snap_e, cb = int(marks.get("i") or 0), int(marks.get("e") or 0), int(marks.get("cb") or 0)
     res = Opened()
-    keep, mine = Store(keep_dir), Store(guest_dir, epoch_cut=True)
+    # журнал гостя — на его диске, в каталоге его пользователя: читается без доверия к каталогу
+    keep, mine = Store(keep_dir), Store(guest_dir, epoch_cut=True, foreign=True)
     base_ev, res.gap = _events(keep, k, line, snap_i)
     if res.gap:
         res.gap_n = max(1, keep.last()[1] - res.gap + 1)   # от разрыва до последнего у резерва: всё это не взято

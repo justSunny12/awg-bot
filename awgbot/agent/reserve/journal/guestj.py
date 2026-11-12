@@ -50,7 +50,10 @@ ReserveGuestJournalMixin: Any = None                # прежний класс-
 
 
 def guest_jrn_store(self):
-    return Store(rsvzone.VAR_DIR / "jrn", epoch_cut=True)     # номера после точки переходят новой эпохе
+    """Журнал данных гостя на его диске; номера после точки переходят новой эпохе (epoch_cut). Пишет его
+    только сам гость; бот резерва (root) читает и снимает его без доверия к каталогу — каталог
+    принадлежит пользователю гостевого экземпляра (`foreign`)."""
+    return Store(rsvzone.VAR_DIR / "jrn", epoch_cut=True, foreign=not getattr(self, "guest", False))
 
 def guest_jrn_on(self) -> bool:
     try:
@@ -107,6 +110,7 @@ def guest_jrn_tick(self) -> list[tuple[str, dict]]:
         self.__dict__["_gj_rearm_seen"] = True
         out += self._gj_rearm_resume()                    # возврат права записи, оборванный или не доделанный
     self._gj_open_tail(now)                               # хвост, отложенный открытием (guestj_tail)
+    out += self._gj_yield_resume()                        # уступка эпохи, ждущая его переноса (guestj_yield)
     s, meta = self._gj(), self.db.jrn_meta()
     if meta["role"] == "holder":
         s["own_e"] = int(meta["epoch"])
@@ -199,6 +203,8 @@ def guest_jrn_in(self, kind: str, body: dict) -> list[tuple[str, dict]]:
             return []
         if kind == "jstale":
             e = int(body["e"])
+            if not self._gj_yield_ready({"kind": "jstale", "e": e, "F": body.get("F")}):
+                return []                                 # хвост из открытия сначала — уступка ждёт (guestj_yield)
             meta_now = self.db.jrn_meta()
             if meta_now["role"] == "holder" and epoch_sane(e, int(meta_now["epoch"])):
                 meta = self.db.jrn_adopt(e, why="основа взяла эпоху", fork_i=int(meta_now["acked"]))

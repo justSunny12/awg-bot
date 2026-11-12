@@ -92,28 +92,32 @@ def _gj_open_tail(self, now: float) -> None:
     if self.__dict__.get("_gj_rearm_retry") is not None:
         self.__dict__["_gj_open_next"] = now + RESEND_S
         return
+    got = self._gj_open_tail_do()
+    self.__dict__["_gj_open_next"] = None if got else now + RESEND_S
+
+
+def _gj_open_tail_do(self) -> bool:
+    """Хвост из открытия — перенести и привести журнал на диске (шапка); True — сделано или нечего,
+    False — писать сейчас нельзя (возврат права записи, не держатель) или база отказала."""
     qlog = self.rsv_get("rsv_qlog")
     mark = qlog.get("open_tail") or {}
     pending = bool(self.rsv_get("rsv_tail").get("open")) and self.reserve_tail_pending()
     if not pending and not mark:
-        self.__dict__["_gj_open_next"] = None
-        return
+        return True
     if pending:
         meta = self.db.jrn_meta()
         if qlog.get("rearm") or meta["holder"] != "self" or meta["role"] != "holder":
-            self.__dict__["_gj_open_next"] = now + RESEND_S          # писать сейчас нельзя — позже
-            return
+            return False                                              # писать сейчас нельзя — позже
         if not mark:
             mark = {"F": int(self.rsv_get("rsv_tail").get("F") or 0), "fork": int(meta["fork_i"]),
                     "e": int(meta["epoch"]), "at": timeutil.now_iso()}
             self.rsv_update("rsv_qlog", open_tail=mark)
         ok, _lost = self._gj_tail_move("open")
         if not ok:
-            self.__dict__["_gj_open_next"] = now + RESEND_S
-            return
+            return False
     self._gj_rearm_disk(self._gj(), int(mark["fork"]), int(mark["e"]), drop_after=int(mark["F"]))
     self.rsv_update("rsv_qlog", open_tail=None)
-    self.__dict__["_gj_open_next"] = None
+    return True
 
 
 def _gj_open_tail_held(self, meta: dict) -> bool:

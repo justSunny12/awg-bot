@@ -152,11 +152,7 @@ def _keep_guest_disk(self, line: str) -> dict:
         return {}
     try:
         store = self.guest_jrn_store()
-        try:
-            stamp = max((os.stat(os.path.join(store.path, n)).st_mtime_ns for n in os.listdir(store.path)
-                         if n.endswith(".seg")), default=0)
-        except OSError:
-            stamp = 0
+        stamp = store.stamp()                             # каталог гостя — без доверия к нему (segments)
         cached = self.__dict__.get("_keep_gj_cache")
         if cached and cached[0] == (line, stamp):
             return dict(cached[1])                        # st раз в 5 с — журнал гостя не перечитывать без смены
@@ -202,16 +198,20 @@ def _keep_jev_in(self, body: dict) -> list[tuple]:
     except (ValueError, event.RecordError) as e:
         log.warning("резерв: события «%s» не разобрались: %s", self.reserve_peer_name(), e)
         return [("send", "jneed", {"line": line, "from": int(cur.get("last") or 0) + 1})]
-    # известная эпоха линии: основы и, пока он поднят, моего гостя — события старше не храню.
+    # известная эпоха линии: основы, моего гостя, пока он поднят, и журнала гостя на диске, когда его
+    # нет, — события старше не храню. Эпохи журнала на диске и не выше: основа, пролежавшая весь
+    # переезд, пишет под прежней эпохой, а её события после точки гостя легли бы второй историей
+    # линии — ей «эпоха ушла» этой эпохой, она возьмёт выше и заберёт журнал гостя (journal/gjdisk).
     # `e` — эпоха основы; записи одной эпохи, не выше её: после следования основа досылает историю
     # линии — применённые события держателя под их эпохой (journal/ship)
-    e_body, known = int(body["e"]), max(int(cur.get("e") or 0), self._keep_guest_int("e"))
+    gj_e = self._keep_guest_disk(line).get("gj_e")
+    e_body, known = int(body["e"]), max(int(cur.get("e") or 0), self._keep_guest_int("e"), int(gj_e or 0))
     e_rec = heads[0].e if heads else e_body
     if not heads or e_rec > e_body or any(h.kind != "E" or h.line != line or h.e != e_rec for h in heads) or \
             [h.n for h in heads] != list(range(int(body["from"]), int(body["from"]) + len(heads))):
         log.warning("резерв: события «%s» с заголовками не по порядку — отказ", self.reserve_peer_name())
         return [("send", "jneed", {"line": line, "from": int(cur.get("last") or 0) + 1})]
-    if e_body < known:
+    if e_body < known or (gj_e is not None and e_body <= int(gj_e)):
         return [("send", "jstale", {"line": line, "e": known})]
     last = int(cur.get("last") or 0)
     if not self.__dict__.get("_keep_synced"):              # отметка могла отстать от сегмента (пропало питание)

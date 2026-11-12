@@ -162,6 +162,9 @@ def reserve_quorum_adopt(self, e: int, who: str) -> None:
                 log.info("кворум: эпоха %s от %s в ходе передачи — не принимаю (передачу делаю сам)", e, who)
         return
     self.__dict__.pop("_quo_adopt_skip_told", None)
+    word = {"kind": "probe", "e": int(e), "who": str(who)[:64]}
+    if hasattr(self, "_gj_yield_ready") and not self._gj_yield_ready(word):
+        return                                            # гость: хвост из открытия сначала (journal/guestj_yield)
     self.rsv_update("rsv_qlog", adopted={"e": int(e), "at": timeutil.now_iso(), "at_ts": timeutil.now().timestamp(),
                                          "who": str(who)[:64]})
     try:

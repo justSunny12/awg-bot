@@ -25,7 +25,8 @@ _wire.late(_m, {
 _m.ReserveFollowMixin = _wire.mixin('ReserveFollowMixin', _m, '',
     methods=(
         'reserve_holder_blocks_in', '_holder_is_peer', 'reserve_holder_blocks',
-        'reserve_monthly_defer', 'reserve_monthly_settle', 'reserve_follow_clear', '_follow_jev_in',
+        'reserve_monthly_defer', 'reserve_monthly_settle', 'reserve_follow_halt', 'reserve_follow_clear',
+        '_follow_jev_in',
         '_follow_jcnt_in', '_follow_watch', '_follow_after', '_follow_peer', '_follow_lag',
         'reserve_follow_view', 'reserve_follow_lag_tick', 'reserve_refusal',
     ),

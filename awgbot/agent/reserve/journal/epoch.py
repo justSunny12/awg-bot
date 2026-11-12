@@ -203,6 +203,7 @@ def _epoch_sync_locked(self) -> int:
         if guest_e and not epoch_sane(guest_e, int(meta_now["epoch"])):
             guest_e = 0
         last_i = self.db.jrn_last_i()
+        halt: tuple[int, int] | None = None
         if fork and fork > max(last_i, int(meta_now["acked"])) + 1:
             # у гостя есть мои события, которых здесь уже нет (пропажа питания после отправки):
             # применяю с того, что база правда имеет, недостающее попрошу — резерв отдаст из хранилища
@@ -218,12 +219,21 @@ def _epoch_sync_locked(self) -> int:
                 self.rsv_update("rsv_out", jrn_lost_mine=[fork + 1, int(meta_now["acked"])])
                 log.warning("резерв: гость открылся с разрывом — точка %s раньше подтверждённого %s, мои решения "
                             "между ними — под его", fork, meta_now["acked"])
+            elif guest_e >= int(meta_now["epoch"]):
+                # без отметки разрыва так не бывает: резерв не подтверждал мне событий после точки
+                # гостя. Применять его события «как получится» — молча разошедшиеся базы: следование
+                # стоит до решения человека (follow: reserve_follow_halt)
+                halt = (fork, int(meta_now["acked"]))
+                fork = 0
             else:
+                # гость в st старше моей эпохи — взгляд прошлого эпизода, а не точка нынешнего держателя
                 log.warning("резерв: точка гостя %s раньше подтверждённого %s — беру подтверждённое",
                             fork, meta_now["acked"])
                 fork = 0
         meta = self.db.jrn_pass(holder="peer", role="follower", why=why, epoch=guest_e or None,
                                 fork_i=fork or int(meta_now["acked"]))
+        if meta is not None and halt:
+            self.reserve_follow_halt(*halt)
         if meta is not None:
             self.rsv_update("rsv_out", jrn_report=None)   # сводка эпохи для Т-РУ5б — с начала следования
             self.db.jrn_seen_reset(f"{self.db.jrn_line()}:b")   # новый гость — счёт его пачек заново

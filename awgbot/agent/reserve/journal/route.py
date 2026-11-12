@@ -152,16 +152,26 @@ def _jrn_stale_in(self, e: int) -> None:
         log.warning("резерв: «%s» называет эпоху %s моей линии — вне разумного, пропущено", self.reserve_peer_name(), e)
         return
     if str(peer.get("inn") or "") == "serving":
-        fork = int((peer.get("jrn_keep") or {}).get("guest_fork") or 0)
-        if fork and not int(meta_now["acked"]) <= fork <= max(self.db.jrn_last_i(), int(meta_now["acked"])) + 1:
+        keep = peer.get("jrn_keep") or {}
+        fork = int(keep.get("guest_fork") or 0)
+        halt = None
+        if fork and fork < int(meta_now["acked"]) and not int(keep.get("gap") or 0) and \
+                int(keep.get("guest_e") or 0) >= int(meta_now["epoch"]):
+            halt = (fork, int(meta_now["acked"]))         # так не бывает — следование стоит (epoch, follow)
+            fork = 0
+        elif fork and not int(meta_now["acked"]) <= fork <= max(self.db.jrn_last_i(), int(meta_now["acked"])) + 1:
             log.warning("резерв: точка гостя %s из st вне моих номеров — беру подтверждённое", fork)
             fork = 0
         fork = fork or int(meta_now["acked"])
         meta = self.db.jrn_adopt(int(e), why="эпоха больше моей у резерва", fork_i=fork)
+        if meta is not None and halt:
+            self.reserve_follow_halt(*halt)
         if meta is not None and (peer.get("jrn_keep") or {}).get("guest_fork"):
             self.reserve_tail_finalize(fork)
             log.warning("резерв: эпоха %s у бота на «%s» — здесь следование", meta["epoch"], self.reserve_peer_name())
     elif meta_now["role"] == "holder":
+        if self.reserve_jrn_stale_disk(e):
+            return                                        # на его диске журнал гостя — эпоха выше его (gjdisk)
         # он моих не несёт, а эпоху линии помнит выше моей: база восстановлена из копии (jrn_meta в
         # копию не идёт) — поднять свою, иначе каждое событие получало бы jstale без конца
         meta = self.db.jrn_raise(int(e), why="эпоха линии у резерва выше — восстановление из копии")

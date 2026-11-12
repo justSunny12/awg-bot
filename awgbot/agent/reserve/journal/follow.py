@@ -13,6 +13,12 @@ follow.py — часть пакета journal (см. __init__): основа в 
 адреса, интерфейса или PSK; блокировки — по итогу; сводка эпохи для Т-РУ5б),
 пачки счётчиков клона складываются (`_follow_jcnt_in`); сообщения `blocks` нет.
 Отставание дольше минуты — Т-Ж2 в карточке и Т-Ж6.
+
+Сторож невозможного: при уходе в следование точка держателя оказалась раньше моего
+подтверждённого без отметки разрыва (резерв не подтверждал мне событий после неё).
+Его события тогда не применяются вовсе (`rsv_follow.halt`) — иначе базы разошлись бы
+молча; администратору — Т-Ж6 с причиной, один раз; снимает это конец следования
+(возврат, «вернуть без резерва») — решение человека.
 """
 from __future__ import annotations
 
@@ -94,6 +100,16 @@ def reserve_monthly_settle(self) -> None:
     if ym:
         self.rsv_update("rsv_follow", monthly_deferred="")
 
+HALT_WHY = "его журнал расходится с уже подтверждённым — изменения не применяются до возврата"
+
+
+def reserve_follow_halt(self, fork: int, acked: int) -> None:
+    """Уход в следование с точкой держателя `fork` раньше подтверждённого `acked` (без отметки
+    разрыва): его события здесь не применяются до конца следования (шапка)."""
+    self.rsv_update("rsv_follow", halt={"fork": int(fork), "acked": int(acked)})
+    log.error("резерв: точка бота на «%s» %s раньше подтверждённого здесь %s — следование остановлено, его события "
+              "не применяются до возврата", self.reserve_peer_name(), fork, acked)
+
 def reserve_follow_clear(self) -> None:
     """Конец следования: блокировки держателя прочь; отложенный месячный сброс
     остаётся — его учитывает слияние после возврата (reserve_monthly_settle). Чтение и
@@ -142,6 +158,13 @@ def _follow_jev_in(self, body: dict) -> list[tuple]:
         return [("send", "jneed", {"line": line, "from": int(meta["applied"]) + 1})]
     if any(ev.e != e_body for ev in evs):
         return [("send", "jneed", {"line": line, "from": int(meta["applied"]) + 1})]
+    halt = {} if getattr(self, "guest", False) else self.rsv_get("rsv_follow").get("halt")
+    if halt:
+        if self.__dict__.get("_follow_halt_told") != halt:                # строка — раз на остановку
+            self.__dict__["_follow_halt_told"] = halt
+            log.warning("резерв: события держателя с %s не применяю — следование остановлено (точка %s, "
+                        "подтверждено %s)", evs[0].i if evs else "—", halt.get("fork"), halt.get("acked"))
+        return []
     if evs and self.db.jrn_tail_held():
         if evs[0].i == int(meta["applied"]) + 1:
             self.reserve_tail_finalize(int(meta["applied"]))   # точка — моя же: держатель начал сразу после
@@ -357,17 +380,21 @@ def reserve_follow_lag_tick(self) -> list[tuple]:
         return []
     lag, applied, last = self._follow_lag()
     told = bool(self.rsv_get("rsv_follow").get("lag_told"))
-    if lag and not told:
+    halt = bool(self.rsv_get("rsv_follow").get("halt"))   # остановлено (сторож) — «снова следуют» само не наступит
+    if (lag or halt) and not told:
         self.rsv_update("rsv_follow", lag_told=True)
-        log.warning("резерв: журнал отстаёт от бота на «%s»: применено %s, у него %s", self.reserve_peer_name(),
-                    applied, last)
-        view = self.reserve_follow_view()
-        at = timeutil.iso_clock(view.get("at") or "")
-        why = f"данные по {at}" if at else "отстают"
+        if halt:
+            why = HALT_WHY
+        else:
+            log.warning("резерв: журнал отстаёт от бота на «%s»: применено %s, у него %s", self.reserve_peer_name(),
+                        applied, last)
+            view = self.reserve_follow_view()
+            at = timeutil.iso_clock(view.get("at") or "")
+            why = f"данные по {at}" if at else "отстают"
         return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
                                          text=rt.follow_stalled(self.reserve_peer_name(), why),
                                          kind=events.evt_reserveJournal_follow_stalled)])]
-    if told and not lag and last <= applied:
+    if told and not halt and not lag and last <= applied:
         self.rsv_update("rsv_follow", lag_told=False)
         return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
                                          text=rt.follow_ok(self.reserve_peer_name()),

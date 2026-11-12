@@ -28,10 +28,15 @@ journal — эпоха и следование (журнал данных рез
   продвижения — экран «не ждать» и снятие отметки админом;
 - `c9deliver` — сторона резерва: журнал данных гостя с диска основе, которая
   ждёт его по отметке С9, или слово «журнала нет» (`jc9none`);
+- `gjdisk` — журнал гостя на диске резерва со стороны основы: метка
+  перенесённого (снимается словом резерва, что журнала нет), эпоха выше журнала
+  гостя и его перенос, когда основа дома держит прежнюю эпоху;
 - `guestj` — гость с журналом: свой журнал данных на диске,
   записи основе, следование до передачи бота, возврат без реплики;
 - `guestj_tail` — свой хвост гостя: перенос поверх его базы (возврат права
-  записи, хвост, отложенный открытием по журналу).
+  записи, хвост, отложенный открытием по журналу);
+- `guestj_yield` — уступка эпохи гостем, у которого хвост из открытия ещё не
+  перенесён: сначала перенос, не вышел — уступка ждёт, решения не пишутся.
 
 Запрет записи решений у следующего — в самой базе (util/rsvjrn).
 """
@@ -42,8 +47,10 @@ from .c9deliver import ReserveC9DeliverMixin
 from .c9wait import ReserveC9WaitMixin
 from .epoch import ReserveEpochMixin
 from .follow import ReserveFollowMixin
+from .gjdisk import ReserveGuestDiskMixin
 from .guestj import ReserveGuestJournalMixin
 from .guestj_tail import ReserveGuestTailMixin
+from .guestj_yield import ReserveGuestYieldMixin
 from .handover import ReserveHandoverMixin
 from .tail import ReserveTailMixin
 from .tail_notes import ReserveTailNotesMixin
@@ -54,8 +61,9 @@ from .ship import ReserveShipMixin
 
 class ReserveJournalMixin(ReserveEpochMixin, ReserveFollowMixin, ReserveShipMixin, ReserveKeepMixin,
                           ReserveJournalRouteMixin, ReserveGuestJournalMixin, ReserveGuestTailMixin,
-                          ReserveHandoverMixin, ReserveTailMixin,
-                          ReserveTailNotesMixin, ReserveC9Mixin, ReserveC9WaitMixin, ReserveC9DeliverMixin):
+                          ReserveGuestYieldMixin, ReserveHandoverMixin, ReserveTailMixin,
+                          ReserveTailNotesMixin, ReserveC9Mixin, ReserveC9WaitMixin, ReserveC9DeliverMixin,
+                          ReserveGuestDiskMixin):
     """Эпоха, следование, доставка и хранение журнала."""
 
 

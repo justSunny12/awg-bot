@@ -236,16 +236,18 @@ def test_primary_events_of_a_greater_epoch_beside_a_live_guest_journal_open_it_a
 
 
 def test_primary_events_of_a_lower_epoch_after_the_guest_epoch_began_are_its_tail_not_history(duo):
-    """Основа лежала весь переезд и вернулась держателем прежней эпохи, резерв уже перезагружен и
-    принял её события: они после начала эпохи гостя — её хвост, в базу гостя не идут; правки гостя
-    ложатся на историю до них, держатель — гость своей эпохой."""
+    """Основа лежала весь переезд и вернулась держателем прежней эпохи, резерв уже перезагружен, а её
+    события у него: они после начала эпохи гостя — её хвост, в базу гостя не идут; правки гостя
+    ложатся на историю до них, держатель — гость своей эпохой. Приём резерва такие события теперь
+    отвергает (журнал гостя на диске — test_reserve_jrn_guest_disk_epoch.py): раскладка — записью в
+    хранилище, как у резерва, принявшего их прежде."""
     g_e, fork = _served(duo, "Гостевая", "Гостевая2")
     duo.gdb.close()
     duo.gdb, duo.g = None, None
     duo.b.rsv_update("rsv_in", state="idle")
     duo.edit("Пётр")
-    duo.session(**{"in": "idle"})
-    duo.tick()
+    evs = duo.a.db.jrn_events_after(fork, 100, epoch=int(duo.a.db.jrn_meta()["epoch"]))
+    duo.b_keep.append_events([event.seal_event(duo.a.reserve_k(), duo.line, ev) for ev in evs])
     base_last = duo.a.db.jrn_last_i()
     assert [event.head(r).n for r in duo.b_keep.events(after=fork)] == list(range(fork + 1, base_last + 1)), \
         "условие: события основы прежней эпохи у резерва"

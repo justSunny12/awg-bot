@@ -27,6 +27,7 @@ import json
 from awgbot.agent.kernel import state as _state
 
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.reserve.journal import gjdisk
 from awgbot.agent.reserve.journal.tail import DISPUTED_MAX
 import logging
 from typing import Any
@@ -40,13 +41,14 @@ event: Any = None                                   # awgbot.util.rsvjrn.event �
 ReserveC9Mixin: Any = None                          # прежний класс-примесь: собирает прежний путь
 
 
-def reserve_c9_arm(self, guest_e: int) -> None:
+def reserve_c9_arm(self, guest_e: int, point: int | None = None) -> None:
     """Эпоха гостя guest_e взята без его released (роль эпохи, рычаг) — отметка С9 под
     неё, одним правилом для всех мест заведения. Отметка той же эпохи — на месте (повтор
     такта, рычаг после сверки роли: перенесённое не сбрасывать); другой эпохи — прошлый
     эпизод, не снятый фактом: заменяется (момент, F/upto — по новой точке взятия), иначе
     правки нового гостя ушли бы в jstale. Правки гостя прошлой эпохи, не пришедшие
-    хвостом, больше не жду — как при «не ждать»; новое ожидание покажет плашка карточки."""
+    хвостом, больше не жду — как при «не ждать»; новое ожидание покажет плашка карточки. `point` —
+    после какого номера жду его правки, если не после точки взятия эпохи (journal/gjdisk)."""
     c9 = self.rsv_get("rsv_c9")
     try:
         same = bool(c9) and int(c9.get("e")) == int(guest_e)
@@ -58,14 +60,14 @@ def reserve_c9_arm(self, guest_e: int) -> None:
         log.warning("резерв: отметка С9 прошлого эпизода (эпоха %s) заменена на эпоху %s — правки бота на «%s» "
                     "эпохи %s после %s больше не жду (перенесено %s)", c9.get("e"), guest_e, self.reserve_peer_name(),
                     c9.get("e"), c9.get("upto"), c9.get("moved") or 0)
-    self.reserve_c9_start(guest_e)
+    self.reserve_c9_start(guest_e, point)
 
-def reserve_c9_start(self, guest_e: int) -> None:
+def reserve_c9_start(self, guest_e: int, point: int | None = None) -> None:
     """Основа взяла эпоху без резерва: события бота на резерве эпохи guest_e после моей
     точки взятия эпохи — хвост; они придут его же записями (живой гость при встрече или
     возврате, журнал данных гостя с диска резерва — резерв шлёт сам) и перебазируются
     здесь при получении."""
-    fork = int(self.db.jrn_meta()["fork_i"])
+    fork = int(self.db.jrn_meta()["fork_i"]) if point is None else int(point)
     # записи гостя запечатаны прежним K — он здесь ещё сменится (снятый вебхук, новый пакет): открывать ими;
     # at_ts — момент заведения для срока «не ждать?» карточки (c9wait), at — то же строкой для диагностики
     now = timeutil.now()
@@ -199,6 +201,7 @@ def reserve_c9_tail_in(self, body: dict, c9: dict) -> list[tuple]:
                    total=int(cur.get("total") or 0) + len(rpt.disputed),
                    disputed=(list(cur.get("disputed") or []) + rpt.disputed)[:DISPUTED_MAX])
         _state.put(conn, "rsv_c9", json.dumps(cur, ensure_ascii=False))
+        gjdisk.moved_put(conn, e, int(cur["upto"]))       # метка снимка переживёт снятие отметки С9
     try:
         rpt = self.db.jrn_rebase(evs, before_commit=mark, sender=not getattr(self, "guest", False))   # правки второй стороны
     except Exception as ex:                                # noqa: BLE001

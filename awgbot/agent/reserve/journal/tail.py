@@ -43,12 +43,12 @@ from __future__ import annotations
 import json
 import time
 
-from awgbot.agent.kernel import state as _state
 from awgbot.common import config
 from awgbot.proto import events      # не «ev»: здесь так зовут событие журнала
 from awgbot.common import livestep
 
 from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.reserve.journal import gjdisk
 from awgbot.agent.reserve.journal.ship import EV_BYTES, epoch_sane
 import logging
 from typing import Any
@@ -362,7 +362,7 @@ def _tail_done_write(self, conn, e: int, fork: int, rpt, guest: bool, before: in
             "range": [before + 1, last_i] if last_i > before else [], "upto": int(upto)}
     if guest:
         done["disputed"] = rpt.disputed[:DISPUTED_MAX]     # основе — полным списком под K
-    _state.put(conn, "rsv_tail_done", json.dumps(done, ensure_ascii=False))
+    gjdisk.tail_done_put(conn, done)                      # и метка снимка (gjdisk) — той же транзакцией
 
 def _tail_reply(self, done: dict) -> list[tuple]:
     guest = bool(getattr(self, "guest", False))

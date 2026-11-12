@@ -148,6 +148,7 @@ def reserve_jrn_keep_in(self, keep: dict | None) -> None:
     """Взгляд резерва на мою линию из его `st` — сверка до первой отправки."""
     if not self.reserve_jrn_on():
         return
+    self.reserve_gj_moved_sweep(keep)                     # метка перенесённого журнала гостя (gjdisk)
     s = self._jrn_sess()
     line = self.db.jrn_line()
     keep = dict(keep or {})
