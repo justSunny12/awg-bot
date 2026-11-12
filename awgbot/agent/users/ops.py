@@ -71,8 +71,8 @@ class Devices(Protocol):
 class Blocks(Protocol):
     """Причины блокировки — порт к модулю блокировок."""
 
-    def device_inherit(self, device: DeviceId) -> list[Reason]:
-        """Причины устройства — по его нынешнему владельцу."""
+    def device_follow(self, device: DeviceId) -> list[Reason]:
+        """Следствия подписки на перешедшем устройстве — по его новому владельцу."""
 
 
 class Profiles(Protocol):
@@ -259,6 +259,6 @@ class Users:
         профиль-цель."""
         for device in self._devices.held(holder):
             self._devices.rehome(device, target)
-            self._blocks.device_inherit(device)
+            self._blocks.device_follow(device)
         self._profiles.routing_move(holder, target)
         self._profiles.drop(holder, UPGRADED)

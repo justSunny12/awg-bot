@@ -74,7 +74,7 @@ class Blocks:
     devices: Devices
     calls: list[tuple[int, int]] = field(default_factory=list)
 
-    def device_inherit(self, device: int) -> list[str]:
+    def device_follow(self, device: int) -> list[str]:
         self.calls.append((device, self.devices.rows[device][0]))
         return []
 

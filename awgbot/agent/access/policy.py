@@ -112,6 +112,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "blocks.device_put": _OWN,
     "blocks.profile_put": _OWN,
     "blocks.device_inherit": _OWN,
+    "blocks.device_follow": _OWN,
     "configs.of_device": Rule(roles=HANDS, owning="device", arg="device"),
     "configs.of_gateway": _OWN,                          # конфиг шлюза — только набору шлюза
     # peers: сверки зовут такты агента

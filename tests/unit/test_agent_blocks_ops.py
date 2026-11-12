@@ -183,9 +183,9 @@ def test_profile_unblock_tells_the_closed_pause_always_and_the_rest_when_free(st
 
 # ── следствия на устройстве после смены владельца ────────────────────────────
 
-def test_inherit_brings_the_device_to_its_present_owner(st):
+def test_a_new_device_inherits_the_reasons_of_its_profile_and_nothing_is_taken_off(st):
     dev = st.devices.rows[40]
-    dev.mask = 1 | 2 | 4 | 32 | 64            # прежний: срок, трафик профиля, пауза; свои: трафик устройства, user
+    dev.mask = 2 | 32                         # свои: трафик устройства, user
     st.users.mask_put(st.owner, ["admin_silent"], [])
     assert st.blocks.device_inherit(40) == ["traffic_device", "admin_silent", "user"]
     st.standing.expired.add(st.owner)
@@ -193,6 +193,22 @@ def test_inherit_brings_the_device_to_its_present_owner(st):
     st.users.mask_put(st.owner, ["traffic_profile"], [])
     assert st.blocks.device_inherit(40) == ["expiry", "traffic_device", "traffic_profile", "admin_silent", "user",
                                             "paused"]
+    st.standing.expired.discard(st.owner)
+    assert "expiry" in st.blocks.device_inherit(40), "наследование сняло причину: оно только ставит"
+
+
+def test_a_device_that_changed_its_owner_follows_his_subscription_only(st):
+    """Держатель стал владельцем: истечение и приостановка — по новому владельцу; причина трафика
+    профиля прежнего владельца остаётся до такта пределов, ручные блокировки нового владельца на
+    перешедшее устройство не ложатся — как было до модуля."""
+    dev = st.devices.rows[40]
+    dev.mask = 1 | 2 | 4 | 32 | 64            # прежний: срок, трафик профиля, пауза; свои: трафик устройства, user
+    st.users.mask_put(st.owner, ["admin_silent", "traffic_profile"], [])
+    assert st.blocks.device_follow(40) == ["traffic_device", "traffic_profile", "user"]
+    st.standing.expired.add(st.owner)
+    st.standing.paused.add(st.owner)
+    assert st.blocks.device_follow(40) == ["expiry", "traffic_device", "traffic_profile", "user", "paused"]
+    assert st.blocks.device_follow(999) == []
 
 
 def test_inherit_leaves_a_service_owned_or_missing_device_alone(st):

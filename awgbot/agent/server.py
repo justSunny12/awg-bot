@@ -233,5 +233,5 @@ class _Late:
     def __init__(self, blocks: Callable[[], Blocks]) -> None:
         self._blocks: Final = blocks
 
-    def device_inherit(self, device: DeviceId) -> list[Reason]:
-        return self._blocks().device_inherit(device)
+    def device_follow(self, device: DeviceId) -> list[Reason]:
+        return self._blocks().device_follow(device)

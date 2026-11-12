@@ -263,10 +263,28 @@ class Blocks:
             return list(look.reasons)
         if owner.service:
             return list(look.reasons)                    # служебный профиль причин не раздаёт
-        for reason in _PROFILE_MANUAL:
-            if reason in owner.blocked:
-                self.device_put(device, reason, True)
-        self.device_put(device, "traffic_profile", "traffic_profile" in owner.blocked)
+        wanted: list[Reason] = [r for r in _PROFILE_MANUAL if r in owner.blocked]
+        if "traffic_profile" in owner.blocked:
+            wanted.append("traffic_profile")
+        if self._standing.expired(owner.id):
+            wanted.append("expiry")
+        if self._standing.paused(owner.id) or "paused" in owner.blocked:
+            wanted.append("paused")
+        for reason in wanted:                            # только ставятся: у нового устройства снимать нечего
+            self.device_put(device, reason, True)
+        return self._reasons(device)
+
+    def device_follow(self, device: DeviceId) -> list[Reason]:
+        look = self._devices.look(device)
+        if look is None:
+            return []
+        try:
+            owner = self._users.get(look.owner)
+        except ApiError as e:
+            if e.data.get("why") != NO_PROFILE:
+                raise
+            return list(look.reasons)
+        # следствия подписки остались у прежнего владельца — на устройстве они по новому
         self.device_put(device, "expiry", self._standing.expired(owner.id))
         self.device_put(device, "paused", self._standing.paused(owner.id))
         return self._reasons(device)

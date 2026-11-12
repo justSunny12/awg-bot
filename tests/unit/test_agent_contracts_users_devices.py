@@ -29,7 +29,7 @@ NAMES = {"expiry": "EXPIRY", "traffic_device": "TRAFFIC_USER", "traffic_profile"
 # зовут только модули агента в своём процессе
 OWN = ("users.claimed", "users.mask_put", "users.holder_ensure", "users.admin_ensure", "devices.claimed",
        "devices.mask_put", "devices.secret", "devices.wire", "devices.lost", "devices.quarantine",
-       "blocks.device_put", "blocks.profile_put", "blocks.device_inherit", "configs.of_gateway",
+       "blocks.device_put", "blocks.profile_put", "blocks.device_inherit", "blocks.device_follow", "configs.of_gateway",
        "peers.sweep", "peers.blocks_sync")
 
 
