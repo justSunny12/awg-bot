@@ -94,3 +94,43 @@ def test_a_name_out_of_form_in_the_status_runs_nothing(gw):
     assert r.returncode == 0, r.stderr
     assert not any(";" in c or "touch" in c for c in gw.calls()), gw.calls()
     assert _uplink_calls(gw) == [], "имя не по форме — такого конфига нет, снимать нечего"
+
+
+# ── правило метки аплинка: PostDown конфига снимает только маршрут ────────────
+
+RULE = "PostUp = ip rule list | grep -q \"fwmark 0x1 lookup 100\" || ip rule add fwmark 0x1 lookup 100\n"
+
+
+def _rule_calls(h: _Host) -> list[str]:
+    return [c for c in h.calls() if c.startswith("ip rule del fwmark")]
+
+
+def test_the_mark_rule_of_the_uplink_goes_with_it(gw):
+    gw.put(CONF, "[Interface]\nPrivateKey = DUMMY\nTable = off\n" + RULE + "PostDown = ip route del default dev %i table 100\n")
+    r = _post(gw, "gateway", "*аплинк*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    calls = gw.calls()
+    rule = [i for i, c in enumerate(calls) if c == "ip rule del fwmark 0x1 lookup 100"]
+    off = next(i for i, c in enumerate(calls) if c.startswith("systemctl disable --now awg-quick@awg0"))
+    assert rule and rule[0] > off, f"правило метки аплинка осталось или снято до остановки аплинка: {calls}"
+    assert len(rule) <= 8, "снятие правила не должно крутиться без конца"
+
+
+def test_no_rule_in_the_config_means_no_rule_is_touched(gw):
+    r = _post(gw, "gateway", "*аплинк*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert _rule_calls(gw) == []
+
+
+def test_a_rule_out_of_form_in_the_config_runs_nothing(gw):
+    gw.put(CONF, "[Interface]\nPostUp = ip rule add fwmark 0x1 lookup 100; touch DUMMY\n")
+    r = _post(gw, "gateway", "*аплинк*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert _rule_calls(gw) == [] and not any("touch" in c for c in gw.calls()), gw.calls()
+
+
+def test_keeping_the_data_keeps_the_mark_rule(gw):
+    gw.put(CONF, "[Interface]\nTable = off\n" + RULE)
+    r = _post(gw, "gateway", "*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert _rule_calls(gw) == []

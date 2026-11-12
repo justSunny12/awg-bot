@@ -38,7 +38,9 @@
 # Глаголы:
 #   reconfigure [--first-run] [--role client|gateway] [--port N] [--subnet X.Y.Z]
 #               [--join <токен>] [--cleanup <inst> <tgz>]
-#                          мастер конфигурации (топология + секреты). --first-run —
+#                          мастер конфигурации (топология + секреты). --role не
+#                          назван — роль установки (на шлюзе перенастраивается шлюз;
+#                          установки ещё нет — сервер AWG). --first-run —
 #                          первичный прогон из установщика (ядро awg по манифесту,
 #                          сервер с нуля, venv, юнит, enable+start, карта, уборка);
 #                          при сохранённых настройках интерфейс и каталог конфигов
@@ -1265,7 +1267,7 @@ cleanup_delivery() {  # cleanup_delivery <каталог-или-файл> <ар�
 }
 
 cmd_reconfigure() {
-    local first_run=0 cleanup_inst="" cleanup_tgz="" role="client"
+    local first_run=0 cleanup_inst="" cleanup_tgz="" role=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --first-run) first_run=1; shift ;;
@@ -1285,6 +1287,10 @@ cmd_reconfigure() {
     done
     require_root
     [[ -f "$INSTALL_DIR/awgbot/__main__.py" ]] || die "код не распакован в $INSTALL_DIR (запусти внешний установщик)"
+    # Роль не названа — роль установки: `awg-bot reconfigure` на шлюзе перенастраивает шлюз. Прежнее
+    # умолчание client запускало на шлюзе мастер сервера AWG, и тот писал настройки сервера в app.yaml
+    # шлюза. Установки ещё нет (настроек нет или они не читаются) — сервер AWG, как прежде
+    if [[ -z "$role" ]]; then role="$(install_role 2>/dev/null)" || role="client"; fi
     [[ "$role" == "client" || "$role" == "gateway" ]] || die "role: client или gateway"
 
     if [[ "$role" == "gateway" ]]; then
@@ -1875,10 +1881,18 @@ cmd_post_uninstall() {
         fi
     fi
     # Аплинк шлюза — последним: после него связь через VPN с этим шлюзом пропадает, и оборванная
-    # сессия уже ничего не оставит недоделанным. Остановка юнита исполняет PostDown конфига —
-    # правило метки и маршрут таблицы аплинка уходят с интерфейсом; затем конфиг с ключом и оверрайд юнита
+    # сессия уже ничего не оставит недоделанным. Остановка юнита исполняет PostDown конфига — он
+    # снимает маршрут таблицы аплинка; правило метки PostDown не трогает (его держит и обвязка шлюза),
+    # поэтому оно снимается здесь, по метке и таблице из PostUp самого конфига; затем конфиг с ключом
+    # и оверрайд юнита
     if [[ -n "$drop_uplink" ]]; then
+        local up_rule=""
+        up_rule="$(sed -n '/^PostUp = .*ip rule add fwmark \([0-9A-Fa-fx]\{1,10\}\) lookup \([0-9]\{1,9\}\)[[:space:]]*$/{s//\1 \2/p;q;}' "$up_conf" 2>/dev/null)" || up_rule=""
         systemctl disable --now "awg-quick@$up_if" 2>/dev/null || true
+        if [[ -n "$up_rule" ]]; then
+            local up_n=0
+            while [[ "$up_n" -lt 8 ]] && ip rule del fwmark "${up_rule% *}" lookup "${up_rule#* }" 2>/dev/null; do up_n=$((up_n + 1)); done
+        fi
         rm -f "$up_conf" "$up_conf.next" "$up_conf.prev"
         rm -rf "/etc/systemd/system/awg-quick@$up_if.service.d"
         systemctl daemon-reload 2>/dev/null || true
