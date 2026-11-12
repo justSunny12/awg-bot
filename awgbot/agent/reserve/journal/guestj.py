@@ -396,10 +396,26 @@ def _gj_rearm_tail(self) -> tuple[bool, int]:
         log.warning("гость: уведомление о переносе своего хвоста не собрано: %s", ex)
     return True, lost
 
+NOTE_RESEND_S = 60                 # неподтверждённое уведомление журнала гостя — повтор не чаще
+
+
 def guest_jrn_notes(self) -> list:
     """Уведомления журнала гостя администратору (перенос своего хвоста при возврате права записи) —
-    такту журнала (runtime/main/guest): отдаются один раз."""
-    return self.__dict__.pop("_gj_notes", None) or []
+    такту журнала (runtime/main/guest). Уведомление снимается подтверждением доставки (`on_sent`);
+    не доставленное отдаётся снова не чаще раза в NOTE_RESEND_S — сбой отправки сводку не теряет.
+    Память процесса: перезапуск гостя её не несёт (итог переноса остаётся в журнале службы)."""
+    held = self.__dict__.get("_gj_notes") or []
+    now = time.monotonic()
+    if not held or now < float(self.__dict__.get("_gj_notes_next") or 0):
+        return []
+    self.__dict__["_gj_notes_next"] = now + NOTE_RESEND_S
+
+    def sent(note) -> None:
+        if note in held:
+            held.remove(note)
+    for note in held:
+        note.on_sent = (lambda note=note: sent(note))
+    return list(held)
 
 def _gj_rearm_resume(self) -> list[tuple[str, dict]]:
     """Такт журнала: возврат права записи не доделан (отметка `rsv_qlog.rearm` на месте) — на первом

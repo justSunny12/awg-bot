@@ -163,6 +163,22 @@ def test_a_guest_base_value_without_a_primary_decision_stays_and_is_told_once(du
     assert all(isinstance(n, Notification) and n.silent for n in notes)
 
 
+def test_an_unconfirmed_guest_notice_comes_again_and_a_confirmed_one_does_not(duo):
+    """Сводка у гостя — в памяти процесса до подтверждения доставки: сбой отправки её не теряет,
+    а доставленная второй раз не уходит."""
+    _guest_tail_over(duo, base_name="Иван без события")
+    with duo.as_guest():
+        duo.g.guest_jrn_in("takeover", dict(REARM))
+        first = duo.g.guest_jrn_notes()
+        assert len(first) == 1 and duo.g.guest_jrn_notes() == [], "повтор — не чаще срока"
+        duo.g.__dict__["_gj_notes_next"] = 0                    # срок повтора вышел, доставка не подтверждена
+        again = duo.g.guest_jrn_notes()
+        assert again == first, "неподтверждённая сводка потеряна"
+        again[0].on_sent()                                       # доставлено
+        duo.g.__dict__["_gj_notes_next"] = 0
+        assert duo.g.guest_jrn_notes() == [], "доставленная сводка ушла второй раз"
+
+
 def test_a_guest_tail_without_replacements_is_one_moved_notice(duo):
     cid = _guest_tail_over(duo, base_name=None)
     with duo.as_guest():
