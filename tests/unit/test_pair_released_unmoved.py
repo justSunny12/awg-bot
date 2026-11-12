@@ -102,3 +102,33 @@ async def test_without_the_field_the_primary_gets_none():
     assert await srv._handle_safe(_session(), {"t": "released", "gen": 7, "i": 0, "n": 1, "blob": "", "epoch": 4,
                                                "last": 9})
     assert svc.got == [(4, 9, None)], svc.got
+
+
+class _Home:
+    """Основа дома (после сорванного переезда) — или резерв с гостем: куда ушло слово."""
+
+    def __init__(self):
+        self.home: list[tuple] = []
+        self.stored: list[tuple] = []
+
+    def reserve_out(self):
+        return "home"
+
+    def reserve_released_jrn_in(self, *args):
+        self.home.append(args)
+        return []
+
+    def reserve_released_jrn_store(self, *args):
+        self.stored.append(args)
+        return []
+
+
+async def test_at_home_the_word_with_the_number_goes_to_the_primary_and_without_it_to_the_guest_store():
+    """Число непереданного хвоста гостя — основе и дома (её `back` остановил живого гостя): в отметку
+    своего ожидания, а не гостю этого сервера; слово без числа вне возврата идёт, как прежде."""
+    svc = _Home()
+    srv = PairServer(svc)
+    word = {"t": "released", "gen": 7, "i": 0, "n": 1, "blob": "", "epoch": 4, "last": 9}
+    assert await srv._handle_safe(_session(), {**word, "unmoved": 3})
+    assert await srv._handle_safe(_session(), word)
+    assert (svc.home, svc.stored) == ([(4, 9, 3)], [(4, 9)])

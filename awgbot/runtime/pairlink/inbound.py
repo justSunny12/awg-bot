@@ -224,7 +224,9 @@ class InboundMixin:
         """Реплика частями: у основы (возврат) — слияние; у резерва (кнопка) — гостю.
         С журналом (`epoch`, `last`) реплики нет: передача права записи по номеру."""
         if body.get("epoch") is not None:
-            if await asyncio.to_thread(self.services.reserve_out) == "returning":
+            # поле unmoved несёт только released гостя: основе в возврате — и основе дома, чей back остановил
+            # живого гостя после сорванного переезда (число — в отметку С9, а не гостю этого сервера)
+            if await asyncio.to_thread(self.services.reserve_out) == "returning" or body.get("unmoved") is not None:
                 await self._actions(await asyncio.to_thread(self.services.reserve_released_jrn_in, int(body["epoch"]),
                                                             int(body.get("last") or 0), body.get("unmoved")))
             else:
