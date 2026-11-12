@@ -157,7 +157,13 @@ GitHub `vX.Y.Z.P — …`.
   собирается на сервере), `handlers/settings/` — ролевые разделы
   настроек основного бота, `handlers/admin/`, тексты и клавиатуры основного
   бота, скрипт линка, обвязка ВПС `install/routing-host-setup.sh` — её
-  режим `--dns-table` зовёт и core) —
+  режим `--dns-table` зовёт и core; сокет агента и команды терминала поверх
+  него — `agent/serve.py`, `runtime/agentsock.py`, `tools/agentcli.py`,
+  `tools/call.py`, `tools/admin.py`, `tools/apikey.py`, `tools/actions.py`
+  (сокет поднимает только служба сервера AWG); аккаунты администратора и код
+  администратора в чате — `bot/handlers/admincode.py`,
+  `domain/services/adminaccess.py`, `domain/notices/adminaccess.py`, сведение
+  файла окружения `domain/adminid.py`) —
   одна строка `main`. Только агент
   (`handlers/gateway/`, `domain/gateway/` — с подпакетом `cfg/` (применение
   документа конфигурации на агенте), `keep.py` (настройки шлюза для бэкапа
@@ -190,8 +196,9 @@ GitHub `vX.Y.Z.P — …`.
   ядро агента `agent/kernel/` (соединение и транзакции, шаги схемы базы `steps/`, шов состояния
   `state.py` с таблицами по реестру владения `proto/owners.toml`, исходы действий, журнал действий —
   база есть у обеих ролей, и шаг схемы исполняет старт службы каждой), правило «юнит → класс»
-  `core/callers.py` (по нему служба хоста выдаёт класс вызывающему, а клиент выбирает свою часть —
-  одно на обе стороны сокета), планировщик `runtime/scheduler/common.py` и сводка пропусков
+  `common/callers.py` (прежнее место `core/callers.py` — реэкспорт; по нему служба хоста выдаёт класс
+  вызывающему, а клиент выбирает свою часть — одно на обе стороны сокета; по нему же сокет агента не
+  пускает процессы гостевой зоны), планировщик `runtime/scheduler/common.py` и сводка пропусков
   `runtime/scheduler/skiplog.py` (все роли),
   `common/compat.py` и маяк `core/compat.py` — версия совместимости и номер схемы базы (маяк читает `awg-bot update` обеих
   ролей), процесс `core/` (юнит `awg-core` стоит на обеих ролях; блокировки,

@@ -64,12 +64,33 @@ class ReserveMixin:
                 return 0
             former = con.execute("SELECT peer_admin_id FROM reserve_peer LIMIT 1").fetchone()
             return int(former[0] or 0) if former else 0
-        row = con.execute(
+        rows = con.execute(
             "SELECT i.subject FROM participant_roles r JOIN identities i ON i.participant_id = r.participant_id "
-            "AND i.provider = 'telegram' WHERE r.role = 'peer_admin' ORDER BY i.id LIMIT 1").fetchone()
-        if row is None or con.execute("SELECT 1 FROM reserve_peer LIMIT 1").fetchone() is None:
+            "AND i.provider = 'telegram' WHERE r.role = 'peer_admin' ORDER BY i.id").fetchall()
+        if not rows or con.execute("SELECT 1 FROM reserve_peer LIMIT 1").fetchone() is None:
             return 0
-        return int(row[0])
+        subjects = [int(r[0]) for r in rows]
+        if len(subjects) > 1:
+            # роль досталась участнику с несколькими аккаунтами (администратор этого сервера, у которого
+            # аккаунт администратора второго — не основной): администратор второго сервера — тот аккаунт,
+            # который назвала пара, а не первый по времени
+            named = self._peer_admin_named()
+            if named in subjects:
+                return named
+        return subjects[0]
+
+    def _peer_admin_named(self) -> int:
+        """Аккаунт, которым пара назвала администратора второго сервера (0 — не записан)."""
+        import json
+        raw = self.get_state("rsv_peer_admin") or ""
+        try:
+            data = json.loads(raw) if raw.startswith("{") else {}
+        except ValueError:
+            data = {}
+        try:
+            return int(data.get("admin_id") or 0) if isinstance(data, dict) else 0
+        except (TypeError, ValueError):
+            return 0
 
     def reserve_peer_admin_set(self, tg_id: int) -> None:
         """Назначить администратора второго сервера (строки пары нет — записывать некуда)."""

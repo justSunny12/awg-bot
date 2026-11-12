@@ -36,6 +36,7 @@ MIRRORED_KEY = "admin_env_mirrored"        # номер в окружении п
 _SLOT = -2                                 # ключ кэша ролей: не tg_id, отрицательный не встречается
 _LINE = re.compile(r"^[ \t]*ADMIN_ID[ \t]*=.*$", re.M)
 _busy = threading.local()
+_write_failed = 0                          # номер, запись которого в файл окружения уже отказала (строка журнала — одна)
 
 
 def primary(services) -> int:
@@ -84,8 +85,12 @@ def _write_env(tg_id: int) -> bool:
         if new != text:
             fsatomic.write_atomic(path, new)
     except OSError as e:
-        log.error("администратор: файл окружения %s не обновлён (%s) — повторю тактом и на старте", path, e)
+        global _write_failed
+        if _write_failed != int(tg_id):                  # такт повторяет каждые полминуты — строка одна на расхождение
+            _write_failed = int(tg_id)
+            log.error("администратор: файл окружения %s не обновлён (%s) — повторяю тактом и на старте", path, e)
         return False
+    _write_failed = 0
     return True
 
 

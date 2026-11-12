@@ -13,6 +13,9 @@ from awgbot.util.textfmt import _e
 CODE_CMD = "<code>sudo awg-bot admin code</code>"
 
 
+ALREADY = "ℹ️ Этот аккаунт уже администратор сервера — код ничего не изменил"
+
+
 def claimed(variant: str) -> str:
     """Ответ аккаунту, чей код принят."""
     if variant == "replaced":
@@ -27,7 +30,7 @@ def refused(why: str, profile: str = "", limit: int = 0) -> str:
     if why == "code_expired":
         return f"⛔ Срок кода вышел: он действует 10 минут. Новый код — на сервере: {CODE_CMD}"
     if why == "bound_elsewhere":
-        whose = f"у профиля «{_e(profile)}»" if profile else "у другого профиля"
+        whose = f"у профиля «{_e(profile)}»" if profile else "занят на этом сервере"
         return f"⛔ Этот аккаунт Telegram уже {whose} — пришли код с другого аккаунта"
     if why == "bindings_full":
         n = f"{int(limit)} " if limit else ""
@@ -52,8 +55,8 @@ def changed(variant: str, who: str, *, dropped: bool = False) -> str:
     """Уведомление остальным аккаунтам администратора: `who` — аккаунт, приславший код;
     `dropped` — адресат отвязан этим кодом."""
     if dropped:
-        return (f"🔐 Этот аккаунт больше не администратор сервера: доступ переведён на аккаунт {who} кодом, "
-                "выпущенным на сервере")
+        # новый аккаунт отвязанному не называется: «заменить» делают и тогда, когда прежний аккаунт угнан
+        return "🔐 Этот аккаунт больше не администратор сервера: доступ переведён на другой аккаунт кодом, выпущенным на сервере"
     if variant == "replaced":
         return f"🔐 Аккаунт {who} теперь единственный аккаунт администратора сервера"
     return (f"🔐 Администратору сервера добавлен ещё один аккаунт Telegram: {who}.\n"

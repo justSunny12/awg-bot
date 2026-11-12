@@ -102,7 +102,7 @@ WAS_STATE_RESET = ("email_check",)
 WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "bot_identity", "restore_wait", "backup_event_due", "updates_muted",
                             "fleet_target", "fleet_release",
                             "host_boot_id", "service_started_at", "routing_host_boot_id", "routing_host_boot_at")
-WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "admin_env_mirrored", "gw_join_")   # отметка сведения окружения — этого хоста
+WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
 WAS_PHRASE_KEYS = ("backup_passphrase", "backup_key")
 WAS_TABLE_CUR = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
                  "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen",

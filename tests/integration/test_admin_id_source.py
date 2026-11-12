@@ -219,3 +219,17 @@ def test_a_start_with_a_changed_environment_follows_it_as_before(world, monkeypa
     _restart(services, monkeypatch)
     assert adminid.primary(services) == NEW == config.ADMIN_ID
     assert services.db.get_client_by_tg(NEW) is not None, "профиля нового администратора нет"
+
+
+def test_a_restored_copy_of_another_install_does_not_bring_its_admin(world, monkeypatch):
+    """Восстановлена копия другой установки: идентичность — из копии (администратор Y), отметка сведения
+    тоже из копии (окружение ТОЙ установки), а файл окружения — этого хоста (X). Отметка с окружением
+    не совпадает — администратора называет окружение, как до сведения; администратор из копии им не
+    становится."""
+    services, env = world
+    _replace(services, NEW)                                      # база «из копии»: администратор NEW…
+    services.db.set_state(adminid.MIRRORED_KEY, str(NEW))        # …и отметка окружения той установки
+    _restart(services, monkeypatch)                              # окружение этого хоста — OLD
+    assert adminid.primary(services) == OLD == config.ADMIN_ID, "администратором стал аккаунт из восстановленной копии"
+    assert f"ADMIN_ID={OLD}" in env.read_text() and services.db.get_state(adminid.MIRRORED_KEY) == str(OLD)
+

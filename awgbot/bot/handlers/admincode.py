@@ -38,19 +38,33 @@ def _quiet(uid: int, now: float) -> bool:
 
 
 @router.message(StateFilter(None), F.text, is_admin_code)
-async def admin_code(message: Message, services, **_):
+async def admin_code(message: Message, services, role: str = "", **_):
+    await claim(message, services, (message.text or "").strip(), stranger=role == "activation")
+
+
+async def claim(message: Message, services, code: str, *, stranger: bool = False) -> None:
+    """Предъявить код администратора от имени приславшего. `stranger` — аккаунт боту незнаком:
+    на код, которого нет, ему не отвечаем — слово из двенадцати букв совпадает с формой кода, а
+    незнакомцу бот не отвечает ничем."""
     uid = message.from_user.id
     await forget_secret(message)
     now = time.monotonic()
     if _quiet(uid, now):
         return
     user = message.from_user
-    res = await call(services.admin_code_claim, uid, (message.text or "").strip(),
+    res = await call(services.admin_code_claim, uid, code,
                      name=(user.full_name or "").strip()[:128], handle=(user.username or "").strip()[:64])
     if not res["ok"]:
         _wrong.setdefault(uid, []).append(now)
     else:
         _wrong.pop(uid, None)
-    await message.answer(res["text"])
+    # остальным аккаунтам — раньше ответа: смена уже записана, и её тревога не должна зависеть от того,
+    # дошёл ли ответ приславшему
     if res["notes"]:
         await send_notifications(message.bot, res["notes"])
+    if stranger and res.get("why") == "code_unknown":
+        return
+    try:
+        await message.answer(res["text"])
+    except Exception:                                     # noqa: BLE001 — ответ не дошёл: смена и уведомления состоялись
+        pass

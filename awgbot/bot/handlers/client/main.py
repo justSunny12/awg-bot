@@ -92,6 +92,11 @@ async def code_activation(message: Message, command: CommandObject, services, st
 
 async def _try_activate(message: Message, services, code: str):
     code = code.strip()
+    if getattr(services, "admin_code_shaped", lambda _t: False)(code):
+        # код администратора, присланный командой /code или ссылкой /start: тот же путь, что сообщением
+        from awgbot.bot.handlers import admincode
+        await admincode.claim(message, services, code, stranger=True)
+        return
     if code[:1] == "F":
         await _activate_friend(message, services, code)
         return

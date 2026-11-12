@@ -35,7 +35,10 @@ class ReservePeerAdminMixin:
     def reserve_code_sender_ok(self, uid: int) -> bool:
         """Кому принимать аварийный код: админу второго сервера в его роли или
         общему админу в своём разделе."""
-        return self.reserve_is_peer_admin(int(uid)) or (int(uid) == int(config.ADMIN_ID) and self.reserve_self_peer_admin())
+        # общий администратор — основной аккаунт установки или любой другой его аккаунт
+        mine = getattr(self, "admin_accounts", None)
+        own = int(uid) == int(config.ADMIN_ID) or (mine is not None and int(uid) in mine())
+        return self.reserve_is_peer_admin(int(uid)) or (own and self.reserve_self_peer_admin())
 
     def reserve_peer_admin_client(self):
         """Пользователь этого сервера с аккаунтом админа второго (в. 51) или None."""

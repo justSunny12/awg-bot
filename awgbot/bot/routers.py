@@ -75,8 +75,9 @@ def make_dispatcher(role: str, services, db, *, reattach: bool = False) -> Dispa
     dp["services"] = services
     access = AccessMiddleware(db, fenced=getattr(services, "reserve_quorum_fenced", None) if role in ("client", "guest") else None,
                               pult=getattr(services, "reserve_pult_on", None) if role == "client" else None,   # пульт — у основы
-                              # второй аккаунт администратора и код администратора — только у бота сервера
-                              admins=getattr(services, "admin_accounts", None) if role == "client" else None,
+                              # второй аккаунт администратора — у бота сервера и у гостевого экземпляра (привязки
+                              # приезжают в реплике); код администратора принимает только бот сервера
+                              admins=getattr(services, "admin_accounts", None) if role in ("client", "guest") else None,
                               admin_code=getattr(services, "admin_code_shaped", None) if role == "client" else None)
     dp.message.outer_middleware(access)
     dp.callback_query.outer_middleware(access)

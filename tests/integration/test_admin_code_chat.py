@@ -29,8 +29,10 @@ from awgbot.domain import adminid
 from awgbot.domain.notices import adminaccess as texts
 from awgbot.proto import events as ev
 from tests import eventkit
+from tests.integration import _reserve_common as rc
 
 pytestmark = pytest.mark.integration
+rsv = rc.rsv
 
 FIRST, SECOND, THIRD, USER = 7101, 7102, 7103, 7150
 
@@ -202,3 +204,106 @@ async def test_wrong_codes_beyond_the_limit_get_silence(world):
     assert [len(c.answers) for c in chats] == [1] * admincode.WRONG_MAX + [0, 0], "перебор кодов без ограничения"
     assert all(c.deleted == 1 for c in chats)
     assert services.admin_accounts() == {FIRST}
+
+
+# ── края по ревью ───────────────────────────────────────────────────────────
+
+def test_a_code_from_an_account_that_is_the_admin_already_changes_nothing_and_alarms_nobody(world):
+    """«Добавить» от своего же аккаунта и «заменить» от единственного: привязки те же — ни тревоги
+    остальным аккаунтам, ни слов «добавлен ещё один аккаунт»."""
+    services, _env = world
+    _admin(services, FIRST)
+    assert services.admin_code_claim(SECOND, _code(services, "add"))["ok"]
+    for tg, mode in ((FIRST, "add"), (SECOND, "add")):
+        got = services.admin_code_claim(tg, _code(services, mode))
+        assert got["ok"] and got["variant"] == "same" and got["notes"] == [] and got["text"] == texts.ALREADY, got
+    assert services.admin_accounts() == {FIRST, SECOND}
+
+
+def test_the_dropped_accounts_are_not_told_who_the_new_admin_is(world):
+    services, _env = world
+    _admin(services, FIRST)
+    got = services.admin_code_claim(SECOND, _code(services, "replace"), name="Новый", handle="newacc")
+    (note,) = got["notes"]
+    assert int(note.tg_id) == FIRST and "newacc" not in note.text and "Новый" not in note.text, \
+        "отвязанному аккаунту назван новый аккаунт администратора"
+    assert note.text == texts.changed("replaced", "", dropped=True)
+
+
+async def test_a_stranger_with_a_word_shaped_as_a_code_gets_no_answer(world):
+    services, _env = world
+    _admin(services, FIRST)
+    chat = _Chat(THIRD, "Aleksandrova")
+    await admincode.admin_code(chat, services, role="activation")
+    assert chat.answers == [] and chat.deleted == 1, "незнакомцу бот ответил на слово по форме кода"
+    known = _Chat(FIRST, "Aleksandrova")
+    await admincode.admin_code(known, services, role="admin")
+    assert known.answers == [texts.refused("code_unknown")]
+
+
+async def test_an_admin_code_sent_by_the_code_command_goes_the_same_way(world, monkeypatch):
+    from awgbot.bot.handlers.client import main as client_main
+    services, _env = world
+    chat = _Chat(FIRST, "")
+    await client_main._try_activate(chat, services, _code(services, "first"))
+    assert chat.answers == [texts.claimed("first")] and chat.deleted == 1
+    assert services.admin_accounts() == {FIRST}
+
+
+async def test_the_other_accounts_are_told_even_when_the_answer_does_not_go(world, monkeypatch):
+    services, _env = world
+    sent: list = []
+
+    async def send(bot, notes):
+        sent.extend(notes)
+    monkeypatch.setattr(admincode, "send_notifications", send)
+    _admin(services, FIRST)
+    chat = _Chat(SECOND, _code(services, "add"))
+
+    async def broken(text, **_):
+        raise RuntimeError("DUMMY: telegram down")
+    chat.answer = broken
+    await admincode.admin_code(chat, services)
+    assert [int(n.tg_id) for n in sent] == [FIRST], "смена записана, а остальным аккаунтам не сказано"
+
+
+async def test_the_second_account_is_an_admin_for_the_guest_instance_too(world):
+    from awgbot.bot.routers import make_dispatcher
+    services, _env = world
+    _admin(services, FIRST)
+    assert services.admin_code_claim(SECOND, _code(services, "add"))["ok"]
+    for role, want in (("client", True), ("guest", True), ("gateway", False)):
+        dp = make_dispatcher(role, services, services.db, reattach=True)
+        mw = dp.message.outer_middleware.middlewares[-1] if hasattr(dp.message.outer_middleware, "middlewares") \
+            else list(dp.message.outer_middleware)[-1]
+        assert (mw._admins is not None) is want, f"{role}: второй аккаунт администратора"
+        assert (mw._admin_code is not None) is (role == "client"), f"{role}: приём кода администратора"
+
+
+# ── пара серверов ───────────────────────────────────────────────────────────
+
+def test_the_peer_admin_is_the_account_the_pair_named_not_the_first_binding(world, rsv):
+    """Аккаунт администратора второго сервера — второй аккаунт администратора этого: роль достаётся
+    участнику с двумя привязками, а администратором второго сервера остаётся названный парой аккаунт."""
+    services, _env = world
+    _admin(services, FIRST)
+    assert services.admin_code_claim(SECOND, _code(services, "add"))["ok"]
+    rc.pair_as_inviter(services, rsv)
+    services.db.reserve_peer_admin_set(SECOND)
+    services.rsv_update("rsv_peer_admin", admin_id=SECOND)
+    assert services.db.reserve_peer_admin_id() == SECOND, "администратором второго сервера назван основной аккаунт"
+    assert services.reserve_self_peer_admin() is False or services.reserve_code_sender_ok(SECOND)
+
+
+def test_the_emergency_code_is_taken_from_any_account_of_the_shared_admin(world, rsv):
+    services, _env = world
+    _admin(services, FIRST)
+    assert services.admin_code_claim(SECOND, _code(services, "add"))["ok"]
+    rc.pair_as_inviter(services, rsv)
+    services.db.reserve_peer_admin_set(FIRST)                    # один человек ведёт оба сервера
+    services.rsv_update("rsv_peer_admin", admin_id=FIRST)
+    assert services.reserve_self_peer_admin()
+    assert services.reserve_code_sender_ok(FIRST) and services.reserve_code_sender_ok(SECOND), \
+        "аварийный код со второго аккаунта общего администратора не принимается"
+    assert not services.reserve_code_sender_ok(THIRD)
+

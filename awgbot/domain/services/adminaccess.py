@@ -66,6 +66,11 @@ class AdminAccessMixin:
             return {"ok": False, "why": why, "text": texts.refused(why, profile, TELEGRAM_MAX), "notes": []}
         access_cache.invalidate_all()
         dropped = [x for x in _telegram(got.dropped) if x != int(tg_id)]
+        if not dropped and int(tg_id) in before:
+            # аккаунт и так администратор, привязки не изменились («добавить» от своего аккаунта, «заменить»
+            # от единственного): код погашен, тревожить остальных нечем
+            log.info("администратор: код от аккаунта %s ничего не изменил — он уже администратор", int(tg_id))
+            return {"ok": True, "why": "", "variant": "same", "text": texts.ALREADY, "notes": []}
         variant = "replaced" if dropped else ("added" if before else "first")
         try:
             adminid.mirror(self)                             # основная привязка могла смениться — файл окружения за ней
