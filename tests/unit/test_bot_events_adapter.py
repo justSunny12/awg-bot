@@ -265,3 +265,38 @@ def test_an_unknown_action_leaves_only_hide():
     from awgbot.bot.callbacks import HideCB
     assert _data(markup.of(("do:something_new",), {})) == [HideCB().pack()]
     assert _data(markup.of((), {})) == [HideCB().pack()]
+
+
+# ── повод по выпуску и письмо ────────────────────────────────────────────────
+
+async def test_the_loop_delivers_an_event_right_after_its_commit(w, monkeypatch):
+    monkeypatch.setattr(ad, "IDLE_S", 60.0)
+    w.identity.people[1] = _who(1, ADMIN_A)
+    w.events.on_emitted(w.adapter.wake)
+    task = asyncio.get_running_loop().create_task(w.adapter.run())
+    try:
+        await asyncio.sleep(0.05)                                  # первый такт прошёл, цикл ждёт повода
+        seq = await asyncio.to_thread(w.refused)
+        await _settled(w, seq, "acked")
+        assert [s[0] for s in w.bot.sent] == [ADMIN_A]
+    finally:
+        task.cancel()
+
+
+def test_the_letter_is_the_plain_form_and_goes_only_when_mail_is_on():
+    from awgbot.proto.eventq import Event
+    from awgbot.runtime import eventmail
+
+    sent: list[str] = []
+    services = SimpleNamespace(on=True, email_alert_fallback_enabled=lambda: services.on,
+                               email_send_alert=sent.append)
+    send = eventmail.mailer(services, lambda: TZ)
+    known = Event(seq=1, eid=1, at="DUMMY", kind=ev.evt_backup_refused, variant="", role="admin", pid=0,
+                  urgency="normal", fields={"reason": "a<b"})
+    flawed = Event(seq=2, eid=2, at="DUMMY", kind="evt_health_no_such_fact", variant="", role="admin", pid=0,
+                   urgency="normal", fields={}, flaw="kind")
+    assert send(known) is True and send(flawed) is True
+    assert sent[0] == render.find(ev.evt_backup_refused, "", "admin").plain({"reason": "a<b"}, TZ) and "<" in sent[0]
+    assert "<code>" not in sent[0] and "evt_health_no_such_fact" in sent[1] and "<code>" not in sent[1]
+    services.on = False
+    assert send(known) is False and len(sent) == 2

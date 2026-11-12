@@ -76,6 +76,9 @@ class Events:
         self._catalog: Final = catalog
         self._after: dict[str, AfterAck] = {}
         self._mailer: Mailer | None = None
+        self._listeners: list[Callable[[], None]] = []
+        self._dirty = False                           # выпущено, коммит ещё не объявлен подписчикам
+        kernel.on_commit(self._committed)
 
     # ── сборка ───────────────────────────────────────────────────────────────
 
@@ -85,6 +88,21 @@ class Events:
         if name in self._after:
             raise ValueError(f"действие после доставки {name!r} уже названо")
         self._after[name] = fn
+
+    def on_emitted(self, fn: Callable[[], None]) -> None:
+        """Повод подписчику: событие выпущено и его транзакция закоммичена. Зовётся из нити
+        коммита — подписчик только ставит себе отметку (будит свой такт)."""
+        self._listeners.append(fn)
+
+    def _committed(self, kind: str) -> None:
+        if not self._dirty:
+            return
+        self._dirty = False
+        for fn in tuple(self._listeners):
+            try:
+                fn()
+            except Exception as e:                    # noqa: BLE001 — подписчик не роняет запись
+                log.warning("подписчик очереди событий: %s", e)
 
     def mail_by(self, mailer: Mailer) -> None:
         """Почтальон: пишет письмо по событию, ответ — ушло ли."""
@@ -112,6 +130,7 @@ class Events:
             # значения полей в журнал не идут: среди них бывают имена и адреса
             log.error("событие %s%s не по каталогу (%s) — уйдёт администратору запасным шаблоном",
                       kind, "." + variant if variant else "", flaw)
+            self._dirty = True
             return self._outbox.put(at=self._clock.moment(), kind=kind, variant=variant, urgency="normal",
                                     fields="{}", thread="", dedup="", until="", flaw=flaw, to=(To(ADMIN),))
         assert resolved is not None
@@ -125,6 +144,7 @@ class Events:
                 rcpt = tuple(one for one in rcpt if not self._outbox.said(kind, dedup, one))
                 if not rcpt:
                     return ()
+            self._dirty = True                        # до записи: коммит этой транзакции разбудит подписчиков
             if thread:
                 for one in rcpt:
                     self._outbox.replace(thread, one, critical_too=resolved.clears)

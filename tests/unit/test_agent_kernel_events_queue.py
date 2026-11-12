@@ -207,6 +207,25 @@ def test_the_place_may_lower_the_urgency_but_not_raise_it(w):
     assert [e.urgency for e in w.ev.pull(TG, digest=False).events] == ["silent", "silent", "critical"]
 
 
+def test_subscribers_are_woken_by_the_commit_of_an_emission_and_not_before(w):
+    woken = []
+    w.ev.on_emitted(lambda: woken.append(w.names()))
+    with w.kernel.tx():
+        w.ev.emit("evt_health_note", "", {"n": 1})
+        assert woken == [], "подписчик разбужен до коммита — события он ещё не видит"
+    assert woken == [["evt_health_note"]]
+    with w.kernel.tx():
+        w.kernel.conn().execute("UPDATE ev_outbox SET mailed = '' WHERE seq = 0")
+    w.ev.ack(TG, 1)
+    assert len(woken) == 1, "коммит без выпуска разбудил подписчика"
+    with pytest.raises(RuntimeError):
+        with w.kernel.tx():
+            w.ev.emit("evt_health_note", "", {"n": 2})
+            raise RuntimeError("DUMMY")
+    w.ev.emit("evt_health_note", "", {"n": 3})
+    assert len(woken) == 2
+
+
 # ── нити и «один раз» ────────────────────────────────────────────────────────
 
 def test_a_later_event_of_a_thread_replaces_the_earlier_waiting_ones(w):
