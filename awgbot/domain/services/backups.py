@@ -43,7 +43,7 @@ class BackupsMixin:
     def make_backup(self) -> list[str]:
         """Одна резервная копия — один шифрованный архив; без фразы —
         BackupKeyMissing. Разворачивается `awg-bot restore`."""
-        return self.agent.backups.make()
+        return self.agent.backups._make_paths()
 
     # ── смена ключей линка в работе: копия ждёт её конца ─────────────────────
 
@@ -109,7 +109,7 @@ class BackupsMixin:
     def restore_wait_start(self, report: dict) -> list:
         """Отчёт ушёл: по каждому слоту, к которому бэкап применён, ждём hello;
         слот, уже вышедший на связь в этом процессе, — сразу «на связи»."""
-        return [self._wait_back(b) for b in self.agent.backups.restore_wait_start(report)]
+        return [self._wait_back(b) for b in self.agent.backups._wait_start(report)]
 
     def _wait(self) -> dict:
         return self.agent.backups.restore_wait()
@@ -145,7 +145,7 @@ class BackupsMixin:
 
     def restore_wait_hello(self, slot_id: int) -> list:
         """Шлюз вышел на связь после восстановления — без звука, один раз."""
-        back = self.agent.backups.restore_wait_hello(slot_id)
+        back = self.agent.backups._wait_hello(slot_id)
         return [] if back is None else [self._wait_back(back)]
 
     def restore_wait_tick(self) -> list:
@@ -154,7 +154,7 @@ class BackupsMixin:
         from awgbot.common import config
         from awgbot.domain.notices import backup as nb
         from awgbot.domain.services.types import Notification
-        late = self.agent.backups.restore_wait_tick()
+        late = self.agent.backups._wait_tick()
         if late is None:
             return []
         return [Notification(config.ADMIN_ID,

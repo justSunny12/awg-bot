@@ -41,7 +41,7 @@ class BackupRestoreMixin:
         return self.agent.backups.stashed(fp)
 
     def restore_unstash(self, fp: str) -> None:
-        self.agent.backups.restore_drop(fp)
+        self.agent.backups._unstash(fp)
 
     def prepare_restore(self, blob: bytes, plan: dict | None = None) -> str:
         """Шифрованный файл из чата — на диск, рядом — план из вопроса."""

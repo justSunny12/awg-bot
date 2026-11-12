@@ -19,6 +19,15 @@ agentports_backups.py — порты модуля копий агента над
 
 Слиянию возврата с резерва (`merge_return`) соседей прежнего слоя ставит прежний
 путь тела слияния при импорте (`merge_neighbours`): сборка модуля его импортирует.
+
+Операциям договора, собранным из тел: исход правила приёма кодом — тем же
+правилом, из которого метка строит слова (`meta.accept`, `meta.words`); код
+отказа перехода на выпуск копии — по его словам, сверкой с теми же функциями
+слов, которыми план выпуска их записал; отказ резерва — те же условия в том же
+порядке, что у отказа прежними словами; письмо с копией — прежним методом
+`email_send_backup` с прежней подписью (как у планировщика); флаг «восстановление
+запущено» — тот же атрибут экземпляра, что у обработчика восстановления в чате;
+замок установки — функцией меток прежнего пути в момент вызова.
 """
 from __future__ import annotations
 
@@ -26,6 +35,7 @@ import os
 from pathlib import Path
 
 from awgbot.agent.backups.live import Live
+from awgbot.agent.backups.model import AWAY, HOSTING
 from awgbot.agent.backups.ops import Backups, Ports
 from awgbot.common import config
 
@@ -61,6 +71,10 @@ class _Slots:
     def rekey_active(self, slot):
         return self._s.gateway_rekey_active(slot)
 
+    def bot(self, slot):
+        got = self._s._wait_bot(slot)
+        return str(got.get("username") or "") if isinstance(got, dict) else ""
+
 
 class _Reserve:
     def __init__(self, services) -> None:
@@ -76,6 +90,17 @@ class _Reserve:
     def refuse_if_away(self) -> None:
         if hasattr(self._s, "reserve_refuse_if_away"):
             self._s.reserve_refuse_if_away()
+
+    def refusal(self):
+        """Те же условия и тот же порядок, что у `reserve_refuse_if_away`."""
+        s = self._s
+        if not hasattr(s, "reserve_paired") or not s.reserve_paired():
+            return None
+        if s.reserve_away():
+            return {"why": AWAY, "peer": s.reserve_peer_name()}
+        if s.reserve_in() in ("taking", "serving", "releasing"):
+            return {"why": HOSTING, "peer": s.reserve_peer_name()}
+        return None
 
 
 class _Mail:
@@ -112,6 +137,14 @@ class _Label:
     def check(self, label, *, admin_id_copy, chat, db=None):
         from awgbot.domain.backup import meta
         return meta.check(label, admin_id_copy=admin_id_copy, chat=chat, db=db, here=self._admins)
+
+    def verdict(self, label, *, admin_id_copy, chat, db=None):
+        from awgbot.domain.backup import meta
+        return meta.accept(label, admin_id_copy=admin_id_copy, chat=chat, db=db, here=self._admins)
+
+    def words(self, verdict):
+        from awgbot.domain.backup import meta
+        return meta.words(verdict)
 
     def _admins(self):
         """Привязки Telegram здешнего администратора; без агента (снимок `awg-bot
@@ -164,6 +197,9 @@ class _Release:
     def refuse(self, text):
         from awgbot.infra import updates
         raise updates.UpdateError(text)
+
+    def why(self, text, version):
+        return release_why(text, version)
 
 
 class _Crypt:
@@ -232,6 +268,9 @@ class Files:
     def unlink(self, path) -> None:
         Path(path).unlink()
 
+    def open_read(self, path):
+        return os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
 
 class Host:
     """Конфиг интерфейса AWG и запуск вне своей контрольной группы. Без экземпляра:
@@ -247,6 +286,10 @@ class Host:
     def spawn(self, argv, unit_prefix) -> None:
         from awgbot.infra import detach
         detach.spawn_detached(argv, unit_prefix=unit_prefix)
+
+    def install_busy(self):
+        from awgbot.domain.selfupdate import marks
+        return bool(marks.install_busy())
 
 
 class _Setup:
@@ -299,6 +342,15 @@ class _Setup:
     def schema(self):
         return self._s.db.schema_statements()                # операторы схемы отдаёт слой базы
 
+    def guest(self):
+        return bool(config.GUEST)
+
+    def planned_passed(self):
+        from awgbot.common import settings
+        from awgbot.runtime import scheduler as pkg            # подменяемое тестами — через пакет, как у планировщика
+        return pkg.planned_moment_passed(settings.get_int("app.scheduler.backup_day", 1),
+                                         settings.get_int("app.scheduler.backup_hour", 12))
+
 
 class _Hooks:
     def __init__(self, services) -> None:
@@ -315,6 +367,49 @@ class _Hooks:
 
     def wait(self):
         return self._s._wait()
+
+    def mail_copy(self, paths, due):
+        """Как доставка планировщика: подпись — копии по событию с её отметкой,
+        месячной — без (если прежний слой её строит); письмо — прежним методом."""
+        s = self._s
+        if due is not None:
+            caption = s.backup_caption(due)
+        else:
+            caption = s.backup_caption() if hasattr(s, "backup_caption") else ""
+        if caption:
+            s.email_send_backup(paths, caption)
+        else:
+            s.email_send_backup(paths)
+
+    def running(self):
+        return bool(getattr(self._s, "_restore_running", False))
+
+    def running_set(self, on):
+        self._s._restore_running = bool(on)
+
+
+def release_why(text, version):
+    """Код отказа перехода на выпуск копии по словам, которыми его записал план
+    выпуска (`domain/fleet/restore.py`), и данные к коду; не узнаны — `None`."""
+    from awgbot.agent.backups import model as bm
+    from awgbot.domain.notices import fleet as notes_
+    fixed = {bm.NOT_RELEASE: notes_.restore_not_release, bm.GITHUB_DOWN: notes_.restore_github_down,
+             bm.NO_RELEASE: notes_.restore_no_release, bm.OTHER_DIGEST: notes_.restore_other_digest,
+             bm.META_BAD: notes_.restore_meta_bad, bm.FETCH_FAILED: notes_.restore_fetch_failed}
+    for code, words in fixed.items():
+        if text == words(version):
+            return code, {}
+    head, _, tail = notes_.restore_up_requires(version, "\x00").partition("\x00")
+    tail = tail.partition("\x00")[0]
+    if text.startswith(head) and tail and tail in text[len(head):]:
+        req = text[len(head):].partition(tail)[0]
+        if text == notes_.restore_up_requires(version, req):
+            return bm.UP_REQUIRES, {"requires": req}
+    for gen in range(64):
+        for here in range(64):
+            if text == notes_.restore_other_generation(version, gen, here):
+                return bm.OTHER_GENERATION, {"generation": gen, "here": here}
+    return None
 
 
 def site():

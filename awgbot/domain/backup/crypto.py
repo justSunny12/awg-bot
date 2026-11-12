@@ -23,4 +23,4 @@ class BackupCryptoMixin:
         return self.agent.backups.encryption_mode()
 
     def backup_set_passphrase(self, phrase: str) -> None:
-        self.agent.backups.phrase_set(phrase)
+        self.agent.backups._phrase_put(phrase)

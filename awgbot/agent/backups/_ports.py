@@ -6,6 +6,13 @@
 установки (`Setup`), место плана восстановления (`Site`, см. `plan`) и шаги самих копий, которые прежний слой даёт подменить на
 своём экземпляре (`Hooks`). Память процесса — `Live`.
 
+Операциям договора, собранным из тел, нужно сверх того: код отказа по словам
+соседа (исход правила приёма — `Label.verdict`, отказ перехода — `Release.why`),
+отказ резерва данными (`Reserve.refusal`), бот шлюза (`Slots.bot`), замок
+установки (`Host.install_busy`), гостевой экземпляр и назначенный момент месяца
+(`Setup`), письмо с копией прежними словами и флаг «восстановление запущено»
+этого процесса (`Hooks`), файл копии дескриптором (`Files.open_read`).
+
 Каждая операция — ровно то, что зовёт тело; настройки, пути и подмены читаются в
 момент вызова. Строки слотов — прежние объекты строк. Отказ соседа, который
 уходил вызывающему, — исключением соседа как есть (`refuse` почты и выпуска
@@ -17,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn, Protocol, Sequence
 
+from awgbot.agent.backups._accept import Verdict
 from awgbot.agent.backups.live import Live
 from awgbot.agent.backups.plan import Site
 
@@ -50,6 +58,9 @@ class Slots(Protocol):
 
     def rekey_active(self, slot: int) -> bool: ...
 
+    def bot(self, slot: int) -> str:
+        """Имя бота шлюза слота — для ссылки на его чат; слота нет или бот неизвестен — пусто."""
+
 
 class Reserve(Protocol):
     def peer(self) -> Rec | None:
@@ -60,6 +71,10 @@ class Reserve(Protocol):
 
     def refuse_if_away(self) -> None:
         """Отказ, пока пользователи на резерве; резерва нет — ничего."""
+
+    def refusal(self) -> Rec | None:
+        """Тот же отказ данными договора (`why`, `peer`) — в том же порядке
+        условий; отказа нет (или резерва нет) — `None`."""
 
 
 class Mail(Protocol):
@@ -86,6 +101,12 @@ class Label(Protocol):
     def check(self, label: Rec | None, *, admin_id_copy: str, chat: bool, db: bytes | None = None) -> str:
         """Пусто — годится, иначе причина словами. `db` — база копии байтами: шаг
         схемы по её заголовку и администратор копии (сверяется с здешним из чата)."""
+
+    def verdict(self, label: Rec | None, *, admin_id_copy: str, chat: bool, db: bytes | None = None) -> Verdict:
+        """Тот же исход правила, что у `check`, — кодом."""
+
+    def words(self, verdict: Verdict) -> str:
+        """Исход правила словами — те же, что отдаёт `check`."""
 
     def env_admin_id(self, raw_env: bytes | None) -> str: ...
 
@@ -117,6 +138,10 @@ class Release(Protocol):
 
     def refuse(self, text: str) -> NoReturn:
         """Отказ перехода — ошибкой обновлений с этими словами."""
+
+    def why(self, text: str, version: str) -> tuple[str, Rec] | None:
+        """Код отказа перехода на выпуск `version` по его словам и данные к нему
+        (`generation` и `here`, `requires`); слова не узнаны — `None`."""
 
 
 class Crypt(Protocol):
@@ -168,6 +193,9 @@ class Files(Protocol):
     def unlink(self, path: Path) -> None:
         """Отказ — `OSError`."""
 
+    def open_read(self, path: Path) -> int:
+        """Дескриптор файла на чтение, ссылка на месте файла — отказ; отказ — `OSError`."""
+
 
 class Host(Protocol):
     def awg_conf(self) -> str | None:
@@ -175,6 +203,9 @@ class Host(Protocol):
 
     def spawn(self, argv: list[str], unit_prefix: str) -> None:
         """Процесс вне своей контрольной группы."""
+
+    def install_busy(self) -> bool:
+        """Замок установки занят: идёт обновление, фиксация или откат."""
 
 
 class Setup(Protocol):
@@ -214,6 +245,13 @@ class Setup(Protocol):
         """Операторы свежей схемы базы — шагу схемы над базой копии 4.x (те же,
         что получает шаг при обновлении)."""
 
+    def guest(self) -> bool:
+        """Это гостевой экземпляр второго сервера."""
+
+    def planned_passed(self) -> bool:
+        """Назначенный момент месячной копии в этом месяце уже прошёл (день и
+        час — из настроек)."""
+
 
 class Hooks(Protocol):
     """Шаги копий, которые прежний слой даёт подменить на своём экземпляре."""
@@ -225,6 +263,15 @@ class Hooks(Protocol):
     def rekey_busy(self) -> Any: ...
 
     def wait(self) -> Rec: ...
+
+    def mail_copy(self, paths: list[str], due: Rec | None) -> None:
+        """Копия — письмом на свой ящик прежними словами (`due` — отметка копии
+        по событию, `None` — месячная); не ушло — исключение соседа как есть."""
+
+    def running(self) -> bool:
+        """Восстановление в этом процессе уже запущено (или готовится)."""
+
+    def running_set(self, on: bool) -> None: ...
 
 
 @dataclass(frozen=True)

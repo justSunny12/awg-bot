@@ -106,7 +106,7 @@ def test_the_phrase_and_the_old_key_never_leave_the_module(st, caplog):
     st.w.gateways[1] = Gw(1, "awglink", "DUMMY")
     st.w.seen[1], st.w.keep[1] = "2026-11-11T10:00:00+03:00", {"at": "2026-11-11T10:00:00+03:00"}
     with pytest.raises(ValueError) as short:
-        st.bk.phrase_set(PHRASE[:MIN_PASSPHRASE_LEN - 1])
+        st.bk._phrase_put(PHRASE[:MIN_PASSPHRASE_LEN - 1])
     st.bk.phrase_set(PHRASE)
     answers = [str(short.value), st.bk.encryption_mode(), st.bk.encryption_enabled(), st.bk.channel(),
                st.bk.slot_states(), st.bk.caption(), st.bk.rekey_busy()]
@@ -114,7 +114,7 @@ def test_the_phrase_and_the_old_key_never_leave_the_module(st, caplog):
     other.bk.phrase_set("DUMMY-another-phrase")
     blob = other.bk.p.crypt.encrypt(json.dumps({"schema": 2}).encode(), other.bk.enc_kwargs() or {})
     other.close()
-    answers.append(st.bk.inspect(blob, "awg-bot-backup-main-x.tgz.enc"))
+    answers.append(st.bk._inspect_dict(blob, "awg-bot-backup-main-x.tgz.enc"))
     st.w.snapshot = lambda path: (_ for _ in ()).throw(OSError("DUMMY disk"))
     answers.append(st.bk.write_archive("main", st.bk.extra()))
     seen = repr(answers) + caplog.text
@@ -154,10 +154,10 @@ def test_the_partial_mark_is_one_per_legacy_instance(services, monkeypatch):
 def test_a_module_without_assembly_keeps_its_own_memory(st, tmp_path):
     st.bk.phrase_set(PHRASE)
     st.w.snapshot = lambda path: (_ for _ in ()).throw(OSError("DUMMY"))
-    [path] = st.bk.make()
+    [path] = st.bk._make_paths()
     assert _archive.PARTIAL_MARK + "-" in path and st.bk.caption().partial is True
     st.w.snapshot = lambda path: b"DUMMY-DB"
-    st.bk.make()
+    st.bk._make_paths()
     assert st.bk.caption().partial is False
     other = Stand(tmp_path / "other", live=Live())
     assert other.bk.caption().partial is False
@@ -269,38 +269,38 @@ REPORT = {"empty": True, "slots": [{"slot": 2, "case": "same", "name": "b"}, {"s
 
 def test_the_wait_answers_with_facts(st):
     st.w.sessions.add(4)
-    back = st.bk.restore_wait_start(REPORT)
+    back = st.bk._wait_start(REPORT)
     assert [b.slot for b in back] == [4], "шлюз на связи до отчёта ждут"
-    assert st.bk.restore_wait_hello(3) is None and st.bk.restore_wait_hello(2).rec["name"] == "b"
-    assert st.bk.restore_wait_hello(2) is None, "второе «на связи»"
+    assert st.bk._wait_hello(3) is None and st.bk._wait_hello(2).rec["name"] == "b"
+    assert st.bk._wait_hello(2) is None, "второе «на связи»"
     st.at += timedelta(minutes=st.w.wait_min) - timedelta(seconds=1)
-    assert st.bk.restore_wait_tick() is None
+    assert st.bk._wait_tick() is None
     st.at += timedelta(seconds=1)
-    late = st.bk.restore_wait_tick()
+    late = st.bk._wait_tick()
     assert late == _wait.Late(True, (_wait.Back(1, {"name": "a", "label": "", "link_if": ""}),))
-    assert st.key(_wait.WAIT_KEY) == "" and st.bk.restore_wait_tick() is None
+    assert st.key(_wait.WAIT_KEY) == "" and st.bk._wait_tick() is None
 
 
 def test_the_wait_is_refused_while_users_are_on_the_reserve(st):
     st.w.away = RuntimeError("DUMMY away")
     with pytest.raises(RuntimeError):
-        st.bk.restore_wait_start(REPORT)
+        st.bk._wait_start(REPORT)
     assert st.key(_wait.WAIT_KEY) is None
 
 
 def test_after_a_refused_lock_the_hello_commits_as_before(st):
-    st.bk.restore_wait_start(REPORT)
+    st.bk._wait_start(REPORT)
     was = st.key(_wait.WAIT_KEY)
     other = sqlite3.connect(st.db, timeout=0.05, isolation_level=None)
     other.execute("BEGIN IMMEDIATE")
     try:
         with pytest.raises(sqlite3.OperationalError):
-            st.bk.restore_wait_hello(1)
+            st.bk._wait_hello(1)
     finally:
         other.execute("ROLLBACK")
         other.close()
     assert st.key(_wait.WAIT_KEY) == was, "снятое без замка"
-    assert st.bk.restore_wait_hello(1).slot == 1
+    assert st.bk._wait_hello(1).slot == 1
     assert "1" not in json.loads(st.key(_wait.WAIT_KEY) or "{}")["slots"]
 
 
@@ -344,28 +344,28 @@ def test_the_markers_are_read_once(st):
     (data / _restore.RESTORE_FAILED).write_text('{"failed": "DUMMY"}', encoding="utf-8")
     assert Backups.failed_pop(st.files, data) == {"failed": "DUMMY"} and Backups.failed_pop(st.files, data) == {}
     (data / _restore.RESTORE_DONE).write_text('{"created_at": "x"}', encoding="utf-8")
-    assert st.bk.restore_done() == {"created_at": "x"} and st.bk.restore_done() is None
+    assert Backups.done_pop(st.files, data) == {"created_at": "x"} and Backups.done_pop(st.files, data) is None
 
 
 # ── осмотр копии из чата ─────────────────────────────────────────────────────
 
 def test_an_open_file_and_a_foreign_one_are_told_apart(st):
-    assert st.bk.inspect(b"\x1f\x8bDUMMY", "awg-bot-backup-main-x.tgz")["error"] == _inspect.OPEN_REFUSAL
-    assert st.bk.inspect(b"DUMMY", "notes.txt")["error"] == _inspect.NOT_BACKUP
-    assert st.bk.inspect(MAGIC + b"R" + b"\0" * 32, "x.tgz.enc")["error"] == _inspect.RANDOM_KEY
-    assert st.bk.inspect(MAGIC + b"?", "x.tgz.enc")["error"] == _inspect.NOT_BACKUP
+    assert st.bk._inspect_dict(b"\x1f\x8bDUMMY", "awg-bot-backup-main-x.tgz")["error"] == _inspect.OPEN_REFUSAL
+    assert st.bk._inspect_dict(b"DUMMY", "notes.txt")["error"] == _inspect.NOT_BACKUP
+    assert st.bk._inspect_dict(MAGIC + b"R" + b"\0" * 32, "x.tgz.enc")["error"] == _inspect.RANDOM_KEY
+    assert st.bk._inspect_dict(MAGIC + b"?", "x.tgz.enc")["error"] == _inspect.NOT_BACKUP
 
 
 def test_a_copy_without_the_phrase_here_and_with_another_are_refused_before_the_label(st):
     blob = st.bk.p.crypt.encrypt(b"{}", {"passphrase": PHRASE})
-    first = st.bk.inspect(blob, "x.tgz.enc")
+    first = st.bk._inspect_dict(blob, "x.tgz.enc")
     st.bk.phrase_set("DUMMY-another-phrase")
-    second = st.bk.inspect(blob, "x.tgz.enc")
+    second = st.bk._inspect_dict(blob, "x.tgz.enc")
     assert first["ok"] is False and second["ok"] is False and first["error"] != second["error"]
     assert not [c for c in st.w.calls if c[0] == "release_plan"]
 
 
 def test_without_the_phrase_there_is_no_copy_at_all(st):
     with pytest.raises(BackupKeyMissing):
-        st.bk.make()
+        st.bk._make_paths()
     assert not (st.root / "backups").exists() or not list((st.root / "backups").iterdir())

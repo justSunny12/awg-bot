@@ -33,6 +33,7 @@ import stat
 from typing import Final
 
 from awgbot.agent.access import api as access_api
+from awgbot.agent.backups import api as backups_api
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
@@ -113,6 +114,7 @@ def modules(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("health", health_api.Api, agent.health),
         ("firewall", firewall_api.Api, agent.firewall),
         ("migration", migration_api.Api, agent.migration),
+        ("backups", backups_api.Api, agent.backups),
     )
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 

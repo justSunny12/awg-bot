@@ -24,4 +24,4 @@ class BackupInspectMixin:
     def inspect_backup(self, blob: bytes, filename: str = "") -> dict:
         """Расшифровать, прочитать метку, проверить сторожа и построить план.
         {ok, created_at, plan (dict), error}."""
-        return self.agent.backups.inspect(blob, filename)
+        return self.agent.backups._inspect_dict(blob, filename)

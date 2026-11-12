@@ -5,7 +5,8 @@
 
 Соседи пишут в общий журнал `calls` (что и в каком порядке звал модуль). Шифрование —
 подставное: подпись, режим и метка фразы (отпечаток, не сама фраза), чужая фраза —
-отказ расшифровки.
+отказ расшифровки. Исход правила приёма кодом — `World.verdict`, его слова —
+`DUMMY-<код>`; код отказа перехода по словам — `World.release_why`.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, NoReturn
 
+from awgbot.agent.backups._accept import Verdict
 from awgbot.agent.backups.live import Live
 from awgbot.agent.backups.ops import Backups, Ports
 from awgbot.agent.kernel import state, tables
@@ -70,6 +72,17 @@ class World:
     channel: Any = "telegram"
     settle: int = 600
     wait_min: int = 15
+    verdict: Verdict = field(default_factory=Verdict)
+    release_why: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
+    fetch_fails: Exception | None = None
+    bots: dict[int, str] = field(default_factory=dict)
+    refusal: dict[str, Any] | None = None
+    install_busy: bool = False
+    spawn_fails: Exception | None = None
+    guest: bool = False
+    planned: bool = True
+    running: bool = False
+    mail_fails: Exception | None = None
 
 
 def _tag(kw: dict[str, Any]) -> bytes:
@@ -109,6 +122,9 @@ class _Slots:
         self.w.calls.append(("rekey_active", slot))
         return slot in self.w.rekeying
 
+    def bot(self, slot: int) -> str:
+        return self.w.bots.get(slot, "")
+
 
 class _Reserve:
     def __init__(self, w: World) -> None:
@@ -124,6 +140,9 @@ class _Reserve:
     def refuse_if_away(self) -> None:
         if self.w.away is not None:
             raise self.w.away
+
+    def refusal(self) -> dict[str, Any] | None:
+        return self.w.refusal
 
 
 class _Mail:
@@ -159,8 +178,19 @@ class _Label:
             return None
         return got if isinstance(got, dict) else None
 
-    def check(self, label: dict[str, Any] | None, *, admin_id_copy: str, chat: bool) -> str:
+    def check(self, label: dict[str, Any] | None, *, admin_id_copy: str, chat: bool, db: bytes | None = None) -> str:
         return self.st.w.check_err
+
+    def verdict(self, label: dict[str, Any] | None, *, admin_id_copy: str, chat: bool,
+                db: bytes | None = None) -> Verdict:
+        self.st.w.calls.append(("verdict", chat))
+        return self.st.w.verdict
+
+    def words(self, verdict: Verdict) -> str:
+        return "" if verdict.ok else f"DUMMY-{verdict.why}"
+
+    def step_refused(self, why: str, detail: str) -> str:
+        return f"DUMMY-step-{why}"
 
     def env_admin_id(self, raw_env: bytes | None) -> str:
         return ""
@@ -191,10 +221,15 @@ class _Release:
 
     def fetch(self, rel: dict[str, Any]) -> str:
         self.w.calls.append(("fetch",))
+        if self.w.fetch_fails is not None:
+            raise self.w.fetch_fails
         return "/nonexistent/DUMMY-release.tgz"
 
     def refuse(self, text: str) -> NoReturn:
         raise ReleaseDown(text)
+
+    def why(self, text: str, version: str) -> tuple[str, dict[str, Any]] | None:
+        return self.w.release_why.get(text)
 
 
 class _Crypt:
@@ -260,6 +295,9 @@ class _Files:
     def unlink(self, path: Path) -> None:
         Path(path).unlink()
 
+    def open_read(self, path: Path) -> int:
+        return os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+
 
 class Host:
     def __init__(self, w: World) -> None:
@@ -269,7 +307,12 @@ class Host:
         return self.w.awg_conf
 
     def spawn(self, argv: list[str], unit_prefix: str) -> None:
+        if self.w.spawn_fails is not None:
+            raise self.w.spawn_fails
         self.w.calls.append(("spawn", tuple(argv), unit_prefix))
+
+    def install_busy(self) -> bool:
+        return self.w.install_busy
 
 
 class _Setup:
@@ -315,6 +358,12 @@ class _Setup:
     def restore_wait_min(self) -> int:
         return self.st.w.wait_min
 
+    def guest(self) -> bool:
+        return self.st.w.guest
+
+    def planned_passed(self) -> bool:
+        return self.st.w.planned
+
 
 class _Hooks:
     def __init__(self, st: "Stand") -> None:
@@ -325,13 +374,25 @@ class _Hooks:
 
     def make(self) -> list[str]:
         self.st.w.calls.append(("make",))
-        return self.st.bk.make()
+        return self.st.bk._make_paths()
 
     def rekey_busy(self) -> Any:
         return self.st.bk.rekey_busy()
 
     def wait(self) -> dict[str, Any]:
         return self.st.bk.restore_wait()
+
+    def mail_copy(self, paths: list[str], due: dict[str, Any] | None) -> None:
+        if self.st.w.mail_fails is not None:
+            raise self.st.w.mail_fails
+        self.st.w.calls.append(("mail_copy", [os.path.basename(p) for p in paths], due is not None))
+
+    def running(self) -> bool:
+        return self.st.w.running
+
+    def running_set(self, on: bool) -> None:
+        self.st.w.calls.append(("running", on))
+        self.st.w.running = on
 
 
 class Stand:

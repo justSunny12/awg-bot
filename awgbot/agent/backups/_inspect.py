@@ -36,6 +36,10 @@ TERMINAL = "sudo awg-bot restore <файл>"
 TOO_BIG = f"резервная копия больше 20 МБ — из чата бот её не скачает; восстанови в терминале сервера: {TERMINAL}"
 SUFFIXES = (".tgz", ".tgz.enc", ".tar.gz", ".tar.gz.enc")
 UNREADABLE = "база в резервной копии не читается"
+NO_PHRASE_HERE = ("резервная копия зашифрована, а ключевая фраза здесь не задана — задай её в «🔐 Шифрование» "
+                  "и пришли файл снова")
+WRONG_PHRASE = ("не удалось расшифровать — ключевая фраза не подходит: резервную копию, снятую "
+                f"с прежней фразой, восстанови в терминале сервера: {TERMINAL}")
 
 
 class _StepRefused(Exception):
@@ -95,13 +99,11 @@ def inspect(m: Backups, blob: bytes, filename: str = "") -> dict[str, Any]:
         return {"ok": False, "error": NOT_BACKUP}
     kw = enc_kwargs(m)
     if kw is None:
-        return {"ok": False, "error": ("резервная копия зашифрована, а ключевая фраза здесь не задана — задай её в «🔐 Шифрование» "
-                                       "и пришли файл снова")}
+        return {"ok": False, "error": NO_PHRASE_HERE}
     try:
         plain = m.p.crypt.decrypt(blob, kw)
     except Exception:                              # noqa: BLE001
-        return {"ok": False, "error": ("не удалось расшифровать — ключевая фраза не подходит: резервную копию, снятую "
-                                       f"с прежней фразой, восстанови в терминале сервера: {TERMINAL}")}
+        return {"ok": False, "error": WRONG_PHRASE}
     label = m.p.label.read(plain)
     db = _member(plain, "state/bot.db")
     admin_copy = m.p.label.env_admin_id(_member(plain, "state/env"))
