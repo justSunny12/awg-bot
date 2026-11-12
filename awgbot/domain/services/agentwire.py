@@ -31,7 +31,8 @@ from awgbot.common import config
 from awgbot.domain.services import (agentports_backups, agentports_devices, agentports_firewall, agentports_health,
                                     agentports_mail, agentports_resolver, agentports_routing, agentports_slots_chan,
                                     agentports_migration, agentports_slots_join, agentports_slots_link,
-                                    agentports_sshaccess, agentports_subscription, agentports_traffic)
+                                    agentports_sshaccess, agentports_subscription, agentports_traffic,
+                                    agentports_updates_fleet)
 from awgbot.infra import awg
 from awgbot.proto.types import Actor
 from awgbot.util import timeutil
@@ -366,4 +367,7 @@ def build(services) -> Agent:
                  # переезд профилей собирается и у гостевого экземпляра: прежние методы отвечали по его базе
                  migration=agentports_migration.ports(services),
                  # копии — так же: прежние методы отвечали и у гостевого экземпляра по его базе
-                 backups=agentports_backups.ports(services))
+                 backups=agentports_backups.ports(services),
+                 # набор обновлений собирается и у гостевого экземпляра: прежние методы отвечали по его базе
+                 # (ход гостю закрыт перечнем отказов гостя — модуль читает ход тем же прежним методом)
+                 fleet=agentports_updates_fleet.ports(services))

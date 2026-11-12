@@ -1,63 +1,39 @@
 """state.py — часть пакета fleet (см. __init__): ход набора `fleet_target` и
-состояние шлюза в наборе `gwupd_<слот>` в server_state.
+состояние шлюза в наборе `gwupd_<слот>` — переходник над модулем набора агента
+(`awgbot/agent/updates/fleet`); форма хода и состояния шлюза описана там.
 
-Ход: {"id", "tag", "prev", "main_prev", "digest", "why", "at", "state",
-"steps", "undo", "failed_on", "reason", "revert_failed", "msg", "server",
-"main_undone"}; main_prev — версия сервера до хода, server — шаг сервера в
-пути (server.py), main_undone — сервер уже откачен; state — running |
-rolling_back | done | rolled_back | rollback_failed. steps — что сделано
-вперёд по порядку ([["main", тег], ["gw", слот, тег]]), undo — сколько из них
-ещё не откачено (откат идёт с конца). msg — живое сообщение [чат, id].
-
-Шлюз: {"id", "run", "target", "prev", "state", "step", "error", "why",
-"hold", "tries", "at", "off_since", "next_at", "digest", "lost_from",
-"pending"}; state — queued |
-sent | accepted | done | failed | rolled_back | refused | lost | reverting |
-reverted | revert_failed. run — id хода (пусто — догон или следование вне
-хода); hold — шлюз держит прежнее до фиксации или отката этого хода.
-
-Выпуск набора поверх версии сервера (выпуск только для шлюзов) — отдельный
-ключ `fleet_release`: его пишет только фиксация хода.
+Константы состояний и `new_id` — те же объекты, что у модуля. Ключ шлюза в
+наборе — по реестру слотовых ключей (`gateway_link/slotkeys`): модуль берёт его
+портом отсюда.
 """
 from __future__ import annotations
 
-import json
-import secrets
+from awgbot.agent.updates.fleet._common import (ACTIVE_RUN, DONE, FAILURES, IN_FLIGHT, RELEASE_KEY,  # noqa: F401
+                                                ROLLBACK_FAILED, ROLLED_BACK, ROLLING_BACK, RUN_KEY, RUNNING, new_id)
 
-RUN_KEY = "fleet_target"
-RELEASE_KEY = "fleet_release"
-
-RUNNING, ROLLING_BACK, DONE, ROLLED_BACK, ROLLBACK_FAILED = (
-    "running", "rolling_back", "done", "rolled_back", "rollback_failed")
-ACTIVE_RUN = (RUNNING, ROLLING_BACK)            # ход идёт: команды шлёт только он
-FAILURES = ("failed", "rolled_back", "refused")  # неудача доступного шлюза — откат набора
-IN_FLIGHT = ("queued", "sent", "accepted")      # шаг шлюза ещё не закончен
+_FLEET_SLOT_KEY = "gwupd"           # слотовый ключ литералом — его видит сторож реестра gateway_link/slotkeys
 
 
-def new_id() -> str:
-    return secrets.token_hex(4)
+def slot_key(slot_id: int) -> str:
+    """Ключ состояния шлюза в наборе."""
+    from awgbot.domain.services.gateway_link import slotkeys     # лениво: пакет сервисов подмешивает fleet
+    return slotkeys.key(_FLEET_SLOT_KEY, slot_id)
 
 
 class FleetStateMixin:
     """Чтение и запись хода и состояний шлюзов."""
 
-    _FLEET_SLOT_KEY = "gwupd"           # слотовый ключ литералом — его видит сторож реестра gateway_link/slotkeys
-
     def fleet_run(self) -> dict:
-        data = self.db.get_state_json(RUN_KEY, {})
-        return data if isinstance(data, dict) else {}
+        return self.agent.fleet.run()
 
     def fleet_run_set(self, run: dict) -> None:
-        self.db.set_state(RUN_KEY, json.dumps(run, ensure_ascii=False) if run else "")
+        self.agent.fleet.run_set(run)
 
     def fleet_slot(self, slot_id: int) -> dict:
-        from awgbot.domain.services.gateway_link import slotkeys     # лениво: пакет сервисов подмешивает fleet
-        data = self.db.get_state_json(slotkeys.key(self._FLEET_SLOT_KEY, slot_id), {})
-        return data if isinstance(data, dict) else {}
+        return self.agent.fleet.slot(slot_id)
 
     def fleet_slot_set(self, slot_id: int, data: dict) -> None:
-        from awgbot.domain.services.gateway_link import slotkeys
-        self.db.set_state(slotkeys.key(self._FLEET_SLOT_KEY, slot_id), json.dumps(data, ensure_ascii=False) if data else "")
+        self.agent.fleet.slot_set(slot_id, data)
 
     def fleet_running(self) -> bool:
-        return self.fleet_run().get("state") in ACTIVE_RUN
+        return self.agent.fleet.running()

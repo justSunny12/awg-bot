@@ -1,11 +1,11 @@
-"""Прежние имена маршрутизации, слотов сервера (линк), переезда профилей и копий у `Services`
-после переезда тел в модули агента: каждое имя прежних миксинов либо на месте, либо
-в закрытом перечне снятых; константы классов — прежних значений.
+"""Прежние имена маршрутизации, слотов сервера (линк), переезда профилей, копий и набора
+обновлений у `Services` после переезда тел в модули агента: каждое имя прежних миксинов либо на
+месте, либо в закрытом перечне снятых; константы классов — прежних значений.
 
 Перечни ниже сняты с прежних миксинов (`domain/services/routing/*`,
 `domain/services/gateway_link/*`, `domain/migration/*`, `domain/backup/*` и
-`domain/services/backups.py`) до переезда разбором их
-классов и закреплены здесь списком — тест к истории репозитория не обращается.
+`domain/services/backups.py`, `domain/fleet/{state,plan,order,outside}.py`) до переезда
+разбором их классов и закреплены здесь списком — тест к истории репозитория не обращается.
 
 Цена ошибки: прежнее имя пропало молча — экран, планировщик или съёмка стенда,
 зовущие его, падают `AttributeError` только на живом сервере, в той ветке, до
@@ -97,6 +97,16 @@ restore_done_pending restore_stash restore_stashed restore_unstash restore_wait_
 restore_wait_tick write_backup_archive
 """.split()
 
+# ── прежние имена: набор обновлений, ход вперёд (fleet/state, plan, order, outside) ──
+FLEET = """
+_FLEET_SLOT_KEY _fleet_command _fleet_commit _fleet_expect _fleet_expecting _fleet_forward _fleet_links_busy
+_fleet_outside _fleet_outside_ack _fleet_wait_note _gw_agent_version fleet_ack fleet_card fleet_delivered
+fleet_expect_view fleet_gateway_versions fleet_gateways fleet_gw_target fleet_hello fleet_needs_tick fleet_pick
+fleet_plan fleet_progress fleet_release fleet_release_of fleet_release_set fleet_releases fleet_run fleet_run_plan
+fleet_run_set fleet_running fleet_server_release_build fleet_server_step fleet_set_message fleet_slot fleet_slot_set
+fleet_start fleet_target fleet_tick update_applied_note
+""".split()
+
 # ── снятые при переезде закрытые имена: их больше никто не зовёт ─────────────
 REMOVED_LINK = frozenset("""
 _gateway_switch _gw_cached _removed_journal_add _smb_tunnel_after_remove _lan_clash_reason _gw_token_id
@@ -111,6 +121,9 @@ _rollback_prepared_interface
 """.split())
 REMOVED_BACKUP = frozenset("""
 _BK_PASSPHRASE_KEY _build_backup_archive _keep_at _restore_plan _wait_save
+""".split())
+REMOVED_FLEET = frozenset("""
+_FLEET_SLOT_KEY _fleet_command _fleet_forward _fleet_outside _fleet_outside_ack _fleet_wait_note _gw_agent_version
 """.split())
 REMOVED_ROUTING = frozenset("""
 _RT_PRESEED_ASK _RT_PRESEED_BUDGET _active_verdict _routing_drop_orphan_sets _routing_preseed _routing_src_said
@@ -151,14 +164,17 @@ def test_the_lists_are_whole_and_do_not_overlap():
     """Перечни — разные миксины без общих имён; снятые взяты из прежних имён, а не придуманы."""
     assert len(ROUTING) == 101 and len(LINK) == 155 and len(MIGRATION) == 43, "перечень прежних имён обрезан"
     assert len(BACKUP) == 54, "перечень прежних имён копий обрезан"
+    assert len(FLEET) == 40, "перечень прежних имён набора обрезан"
     assert not set(ROUTING) & set(LINK) and not set(MIGRATION) & (set(ROUTING) | set(LINK))
     assert not set(BACKUP) & (set(ROUTING) | set(LINK) | set(MIGRATION))
+    assert not set(FLEET) & (set(ROUTING) | set(LINK) | set(MIGRATION) | set(BACKUP))
     assert REMOVED_ROUTING <= set(ROUTING) and REMOVED_LINK <= set(LINK) and REMOVED_MIGRATION <= set(MIGRATION)
-    assert REMOVED_BACKUP <= set(BACKUP)
+    assert REMOVED_BACKUP <= set(BACKUP) and REMOVED_FLEET <= set(FLEET)
 
 
 @pytest.mark.parametrize("name", sorted(set(ROUTING) - REMOVED_ROUTING) + sorted(set(LINK) - REMOVED_LINK)
-                         + sorted(set(MIGRATION) - REMOVED_MIGRATION) + sorted(set(BACKUP) - REMOVED_BACKUP))
+                         + sorted(set(MIGRATION) - REMOVED_MIGRATION) + sorted(set(BACKUP) - REMOVED_BACKUP)
+                         + sorted(set(FLEET) - REMOVED_FLEET))
 def test_a_previous_name_is_still_on_services(name):
     """Экраны, планировщик, резерв и канал зовут эти имена у `Services` — пропажа одного
     роняет только свою ветку и только на живом сервере."""
@@ -167,7 +183,8 @@ def test_a_previous_name_is_still_on_services(name):
         assert callable(getattr(Services, name)), f"{name} был методом, а стал значением"
 
 
-@pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK | REMOVED_MIGRATION | REMOVED_BACKUP))
+@pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK | REMOVED_MIGRATION | REMOVED_BACKUP
+                                        | REMOVED_FLEET))
 def test_a_removed_closed_name_is_really_gone(name):
     """Снятое имя не должно жить параллельно телу модуля: оживший переходник с прежним
     телом разошёлся бы с модулем при первой правке."""
