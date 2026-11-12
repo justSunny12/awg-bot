@@ -170,10 +170,12 @@ def test_take_hands_the_store_to_the_guest_after_every_write_and_before_the_gues
     assert f"conf-file={zone.state}/dnsmasq-rf.conf" in (zone.state / "dnsmasq.conf").read_text(encoding="utf-8")
 
 
-def _other_gid() -> int:
-    """Группа процесса теста, кроме основной: передача гостю с ней видна по владельцу
-    (сменить группу своего файла на свою же дополнительную может и не root)."""
-    other = [g for g in os.getgroups() if g != os.getgid()]
+def _other_gid(base: Path) -> int:
+    """Группа процесса теста, кроме основной и кроме группы временного каталога: передача гостю с
+    ней видна по владельцу (сменить группу своего файла на свою же дополнительную может и не root).
+    Новый файл получает группу каталога, а не процесса (так на BSD и macOS и в каталоге с setgid) —
+    поэтому «не тронуто» сверяется с группой до передачи, а не с группой процесса."""
+    other = [g for g in os.getgroups() if g not in (os.getgid(), os.lstat(base).st_gid)]
     if not other:
         pytest.skip("у процесса теста нет дополнительной группы — передачу владельцев не увидеть")
     return other[0]
@@ -184,21 +186,22 @@ def _hand(zone, folder: Path, gid: int) -> subprocess.CompletedProcess:
 
 
 def test_a_hard_link_in_the_guest_directories_is_not_handed_over(zone):
-    gid = _other_gid()
+    gid = _other_gid(zone.tmp)
     zone.var.mkdir()
     (zone.var / "own").write_text("x", encoding="utf-8")
     (zone.tmp / "host-file").write_text("host", encoding="utf-8")
     os.link(zone.tmp / "host-file", zone.var / "planted")
+    was = os.lstat(zone.tmp / "host-file").st_gid
     r = _hand(zone, zone.var, gid)
     assert r.returncode == 0, r.stderr
     assert os.lstat(zone.var / "own").st_gid == gid and os.lstat(zone.var).st_gid == gid
-    assert os.lstat(zone.tmp / "host-file").st_gid == os.getgid(), "жёсткая ссылка отдала гостю чужой файл"
+    assert os.lstat(zone.tmp / "host-file").st_gid == was != gid, "жёсткая ссылка отдала гостю чужой файл"
 
 
 def test_the_hand_over_does_not_follow_links_in_place_of_a_directory_or_a_file(zone):
     """Ссылка на месте каталога и на месте файла меняет владельца сама (остаётся ссылкой),
     а её цель — ни владельца, ни прав, ни содержимого — не меняет; свои каталоги — 0700."""
-    gid = _other_gid()
+    gid = _other_gid(zone.tmp)
     victim = zone.tmp / "victim"
     (victim / "sub").mkdir(parents=True)
     (victim / "sub" / "file").write_text("host", encoding="utf-8")
@@ -208,11 +211,13 @@ def test_the_hand_over_does_not_follow_links_in_place_of_a_directory_or_a_file(z
     (zone.var / "a").mkdir(parents=True)
     (zone.var / "a" / "conf").symlink_to(victim)
     (zone.var / "rep.bin").symlink_to(zone.tmp / "host-file")
+    targets = (victim, victim / "sub", victim / "sub" / "file", zone.tmp / "host-file")
+    was = {t: os.lstat(t).st_gid for t in targets}
     r = _hand(zone, zone.var, gid)
     assert r.returncode == 0, r.stderr
-    for target in (victim, victim / "sub", victim / "sub" / "file", zone.tmp / "host-file"):
+    for target in targets:
         st = os.lstat(target)
-        assert st.st_gid == os.getgid(), f"передача прошла по ссылке: {target}"
+        assert st.st_gid == was[target] != gid, f"передача прошла по ссылке: {target}"
     assert os.lstat(victim).st_mode & 0o777 == 0o755 and os.lstat(victim / "sub").st_mode & 0o777 == 0o755
     assert (zone.var / "a" / "conf").is_symlink() and os.lstat(zone.var / "a" / "conf").st_gid == gid
     assert (zone.var / "rep.bin").is_symlink() and os.lstat(zone.var / "rep.bin").st_gid == gid
@@ -220,13 +225,14 @@ def test_the_hand_over_does_not_follow_links_in_place_of_a_directory_or_a_file(z
 
 
 def test_a_linked_top_directory_is_not_handed_over(zone):
-    gid = _other_gid()
+    gid = _other_gid(zone.tmp)
     victim = zone.tmp / "victim"
     victim.mkdir()
     os.chmod(victim, 0o755)
+    was = os.lstat(victim).st_gid
     zone.var.symlink_to(victim)
     assert _hand(zone, zone.var, gid).returncode != 0
-    assert os.lstat(victim).st_gid == os.getgid() and os.lstat(victim).st_mode & 0o777 == 0o755
+    assert os.lstat(victim).st_gid == was != gid and os.lstat(victim).st_mode & 0o777 == 0o755
 
 
 # ── закладка в каталог гостя ────────────────────────────────────────────────

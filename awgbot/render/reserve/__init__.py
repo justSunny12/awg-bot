@@ -29,7 +29,8 @@ from .move import (client_moved, client_returned, dns_token_rotate, forced_home,
                    record_manual_needed, record_missing,
                    record_multi, record_not_changed, record_own_unknown, return_failed, return_resumed,
                    returned_home, returned_without_replica, take_tg_stuck, webhook_stuck_removed)
-from .pair import (direction_off, direction_on, pair_same_base, pair_unconfirmed, peer_admin_changed, peer_down, peer_unpaired,
+from .pair import (direction_off, direction_on, pair_same_base, pair_unconfirmed, peer_admin_changed, peer_admin_clash,
+                   peer_down, peer_unpaired,
                    peer_up, zone_tools_failed)
 from .quorum import (_names, _qn, _qnames, _tie_head, _tie_info, code_open_failed, code_window_closed, code_wrong,
                      quorum_code_needed_primary, quorum_code_needed_reserve, quorum_enabled, quorum_enabled_peer,
@@ -40,7 +41,7 @@ from .tg import (_date, tg_pool_core_lost, tg_pool_ok, tg_pool_stale, webhook_fo
                  webhook_restored_reserve, webhook_stalled_reserve)
 
 __all__ = ["_e", "_n", "_when", "peer_down", "peer_up", "zone_tools_failed", "pair_unconfirmed", "pair_same_base", "peer_unpaired",
-           "direction_off", "direction_on", "peer_admin_changed",
+           "direction_off", "direction_on", "peer_admin_changed", "peer_admin_clash",
            "hosting_started", "hosting_ended", "hosting_failed", "hosting_refused", "hosting_without_bot", "return_resumed",
            "moved_to_reserve", "returned_home", "lost_device", "lost_orphan", "lost_profile", "merge_failure",
            "primary_back", "move_failed",

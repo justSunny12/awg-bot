@@ -16,8 +16,8 @@ reserve_tail.
 from __future__ import annotations
 
 from awgbot.render.reserve import pair as _pair
-from awgbot.render.reserve.pair import (direction_off, direction_on, pair_same_base, pair_unconfirmed, peer_admin_changed, peer_unpaired,
-                                        peer_up, zone_tools_failed)
+from awgbot.render.reserve.pair import (direction_off, direction_on, pair_same_base, pair_unconfirmed, peer_admin_changed,
+                                        peer_admin_clash, peer_unpaired, peer_up, zone_tools_failed)
 from awgbot.util import timeutil
 
 from .reserve_fmt import _e, _n, _when
@@ -44,7 +44,7 @@ def peer_down(peer: str, since: str = "") -> str:
 
 
 __all__ = ["_e", "_n", "_when", "peer_down", "peer_up", "zone_tools_failed", "pair_unconfirmed", "pair_same_base", "peer_unpaired",
-           "direction_off", "direction_on", "peer_admin_changed",
+           "direction_off", "direction_on", "peer_admin_changed", "peer_admin_clash",
            "hosting_started", "hosting_ended", "hosting_failed", "hosting_refused", "hosting_without_bot", "return_resumed",
            "moved_to_reserve", "returned_home", "lost_device", "lost_orphan", "lost_profile", "merge_failure",
            "primary_back", "move_failed",
