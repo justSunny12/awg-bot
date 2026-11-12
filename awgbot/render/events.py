@@ -114,6 +114,7 @@ def load() -> None:
     from awgbot.render import updates  # noqa: F401
     from awgbot.render import regional  # noqa: F401
     from awgbot.render.gateway import drift, server  # noqa: F401
+    from awgbot.render.reserve.events import channel, pair, switch  # noqa: F401
 
 
 def find(kind: str, variant: str, role: str) -> Template | None:

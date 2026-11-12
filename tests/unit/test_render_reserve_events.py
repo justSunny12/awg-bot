@@ -1,266 +1,255 @@
-"""Шаблоны событий кворума и журнала данных резерва (`render/reserve/events_quorum`,
-`events_journal`): шаблон тройки на полях события даёт ровно те байты, что прежняя функция
-текста на тех же значениях (прежний путь `domain/notices/reserve_*` берёт пояс показа сам —
-здесь он поставлен тем же, что `Shown.tz`); причины, по которым ветвится текст, приходят
-кодами и называются словами в `render`; выдача аварийного кода шаблона не имеет.
+"""Шаблоны событий пары серверов (`render/reserve/events`): переезд и возврат,
+связь пары, канал Telegram.
 
-Цена ошибки: шаблон, разошедшийся с прежней функцией, — после переключения мест выпуска
-администратор читает другие слова, чем читал (а вычитка их не видела); причина отключённого
-кворума словами из другого места — разные слова одной причине у бота и у события; шаблон у
-события с секретом — код в очереди событий и в письме.
+Шаблон тройки на образце каталога даёт ровно то, что прежняя функция слов на
+тех же значениях: прежние места выпуска шлют прежние слова, очередь событий —
+слова шаблона, и они не должны разойтись. Прежняя функция берёт пояс показа в
+момент вызова, шаблон — у адресата (`Shown.tz`): при одном поясе — одни байты.
+Слова, переехавшие из бота и из модулей РФ-доступа, на прежнем пути — те же.
+Причины, которые прежнее место выпуска пишет строкой, а событие называет
+вариантом, совпадают со строкой места.
+
+Цена ошибки: администратор, переведённый на очередь событий, получил бы не те
+слова, что сегодня (другое число, потерянная просьба сменить запись, чужое
+экранирование имени), и это заметили бы только на живом переезде.
 """
 from __future__ import annotations
 
+import inspect
+import types
 from datetime import timedelta, timezone
 
 import pytest
 
-from awgbot.agent.reserve.journal import follow
-from awgbot.agent.reserve.opening import codewin
-from awgbot.domain.notices import reserve_quorum as rq
-from awgbot.domain.notices import reserve_tail as rt
+from awgbot.agent.reserve.move import inbound, outbound, outbound_move, outbound_return
+from awgbot.agent.reserve.rfpeer import offer, slot
+from awgbot.bot.texts.reserve import guest as gt
+from awgbot.bot.texts.reserve import notices as bn
+from awgbot.domain.notices import reserve as rn
+from awgbot.domain.notices import reserve_keep as rk
+from awgbot.domain.notices import reserve_move as rm
+from awgbot.domain.notices import reserve_pult as rp
+from awgbot.domain.services.reserve import screen
 from awgbot.proto import events as ev
 from awgbot.proto import events_load
-from awgbot.proto.events_types import fits, optional
 from awgbot.render import events as rev
-from awgbot.render.reserve import events_journal, quorum_why
+from awgbot.render import moment
+from awgbot.render.reserve.events import words
 from awgbot.util import timeutil
 
 pytestmark = pytest.mark.unit
 
-MINE = ("evt_reserveQuorum_", "evt_reserveJournal_")
-ZONES = [timezone(timedelta(hours=5)), timezone(timedelta(hours=-3, minutes=-30))]
-SINCE = "2026-11-15T22:30:00+03:00"
-AT = "2026-11-15T23:05:00+03:00"
-PEER, ME = "A <b>&", "B"
-CODES = [None, [], ["DUMMY-unknown"], ["no_gateways"], ["not_acked"], ["blind"], ["keys"], ["timing:3"],
-         ["overlap:10.0.0.0/8"], ["slot:9"], ["DUMMY-unknown", "keys", "blind"], ["timing"]]
-ROWS = [f"<a data-ref=\"profile:{i}\">P{i} &amp; &lt;x&gt;</a>: DUMMY {i}" for i in range(7)]
+TZ = timezone(timedelta(hours=5))
+AREA = ("evt_reserveSwitch_", "evt_reservePair_", "evt_channel_")
+NAMES = ("A <b>&\"'", "", "Beta")
 
 
-@pytest.fixture(params=ZONES, ids=["+5", "-3:30"])
-def tz(request, monkeypatch):
-    monkeypatch.setattr(timeutil, "TZ", request.param)
-    return request.param
+def _f(sample: dict, name: str) -> str:
+    value = sample.get(name)
+    return "" if value is None else str(value)
 
 
-def _record(kind: str) -> events_load.Record:
-    return events_load.catalog()[kind]
+def _gw(sample: dict) -> str:
+    return str(sample["gateway"]["name"])
 
 
-def _shown(kind: str, variant: str, role: str, fields: dict, tz) -> str:
-    """Текст тройки на полях; поля сперва проходят схему записи — случай должен быть событием."""
-    schema = _record(kind).resolved(variant).fields
-    assert set(fields) <= set(schema), (kind, set(fields) - set(schema))
-    for name, typ in schema.items():
-        assert name in fields or optional(typ), (kind, variant, name)
-        if name in fields:
-            assert fits(typ, fields[name]), (kind, name, fields[name])
-    return rev.registered()[(kind, variant, role)].marked(fields, tz)
+def _report(x: dict) -> dict:
+    return {"clients": x["profiles"], "devices": x["devices"], "extensions": x["extensions"], "blocks": x["blocks"],
+            "lost": list(x["lost"])}
 
 
-def _off(codes):
-    return {} if codes is None else {"off": quorum_why.off_code(codes)}
+def _traffic(x: dict) -> str:
+    return words.traffic(int(x["up"]), int(x["down"]))
 
 
-def _need_cases():
-    """(поля, входы прежней функции): коды причины согласованы с числом голосующих, как у окна кода."""
-    out = []
-    for codes in CODES:
-        out.append(({"reason": "off", "voters": 3, **_off(codes)} if codes is not None
-                    else {"reason": "off", "voters": 0}, codes, 3 if codes is not None else 0))
-    out.append(({"reason": "alone", "voters": 1}, None, 1))
-    out.append(({"reason": "short", "voters": 5}, None, 5))
-    return out
+def _guest(reason: str):
+    return lambda x: gt.moved_here({"reason": reason, "own_name": x["me"], "name": x["peer"], "since": x["since"]})
 
 
-# ── полнота и секрет ─────────────────────────────────────────────────────────
-
-def test_every_triple_of_the_area_has_a_template_except_the_code_itself():
-    mine = [k for k in rev.triples() if k[0].startswith(MINE)]
-    missing = [k for k in mine if k not in rev.registered()]
-    assert missing == [(ev.evt_reserveQuorum_code_issued, "", "admin")]
+def _return_failed(final: bool):
+    return lambda x: rn.return_failed(x["peer"], {"why": x["reason"]}, final=final)
 
 
-def test_the_issued_code_event_carries_no_code():
-    """Текст выдачи несёт сам код — событие его не несёт и шаблона у него нет."""
-    fields = _record(ev.evt_reserveQuorum_code_issued).resolved().fields
-    assert "code" not in fields and not any(k[0] == ev.evt_reserveQuorum_code_issued for k in rev.registered())
+# (событие, вариант) → прежняя функция слов на значениях образца
+OLD = {
+    (ev.evt_reservePair_admin_changed, ""): lambda x: rn.peer_admin_changed(x["peer"]),
+    (ev.evt_reservePair_admin_clash, ""): lambda x: rn.peer_admin_clash(x["peer"]),
+    (ev.evt_reservePair_direction_off, ""): lambda x: rn.direction_off(x["peer"], x["reason"]),
+    (ev.evt_reservePair_direction_on, ""): lambda x: rn.direction_on(x["peer"]),
+    (ev.evt_reservePair_gateway_link_down, ""): lambda x: rn.gateway_reserve_down(_gw(x), x["peer"], x["since"]),
+    (ev.evt_reservePair_gateway_link_up, ""): lambda x: rn.gateway_reserve_up(_gw(x), x["peer"]),
+    (ev.evt_reservePair_gateways_all_down, ""): lambda x: rn.gateways_reserve_all_down(x["peer"], x["since"]),
+    (ev.evt_reservePair_paired, ""): lambda x: bn.linked(x["peer"], x["bot"]),
+    (ev.evt_reservePair_peer_down, ""): lambda x: rn.peer_down(x["peer"], x["since"]),
+    (ev.evt_reservePair_peer_up, ""): lambda x: rn.peer_up(x["peer"]),
+    (ev.evt_reservePair_same_base, ""): lambda x: rn.pair_same_base(x["peer"]),
+    (ev.evt_reservePair_unconfirmed, ""): lambda x: rn.pair_unconfirmed(x["peer"]),
+    (ev.evt_reservePair_unpaired, ""): lambda x: rn.peer_unpaired(x["peer"]),
+    (ev.evt_reservePair_zone_tools_failed, ""): lambda x: rn.zone_tools_failed(x["reason"]),
+
+    (ev.evt_reserveSwitch_dns_record_anomaly, "missing"): lambda x: rn.record_missing(x["record"]),
+    (ev.evt_reserveSwitch_dns_record_anomaly, "multiple"): lambda x: rn.record_multi(x["record"], list(x["addrs"])),
+    (ev.evt_reserveSwitch_dns_record_anomaly, "foreign"): lambda x: rn.record_foreign(x["record"], x["address"]),
+    (ev.evt_reserveSwitch_dns_record_back, ""):
+        lambda x: rk.record_back(x["peer"], x["record"], x["address"], x["reason"]),
+    (ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused"):
+        lambda x: rn.record_not_changed(x["record"], x["reason"], x["address"]),
+    (ev.evt_reserveSwitch_dns_record_change_failed, "own_address_unknown"):
+        lambda x: rn.record_own_unknown(x["record"], x["host"]),
+    (ev.evt_reserveSwitch_dns_record_change_failed, "fact_timeout"):
+        lambda x: rn.record_not_changed(x["record"], words.fact_timeout(x["waited"]), x["address"]),
+    (ev.evt_reserveSwitch_dns_record_change_failed, "manual"):
+        lambda x: rn.record_not_changed(x["record"], words.MANUAL_RECORD, x["address"]),
+    (ev.evt_reserveSwitch_dns_record_confirmed, ""):
+        lambda x: rk.record_confirmed(x["peer"], x["record"], x["address"]),
+    (ev.evt_reserveSwitch_dns_record_manual_needed, "back"):
+        lambda x: rn.record_manual_needed(x["record"], x["address"], back=True),
+    (ev.evt_reserveSwitch_dns_record_manual_needed, "move"):
+        lambda x: rn.record_manual_needed(x["record"], x["address"], back=False),
+    (ev.evt_reserveSwitch_dns_record_unconfirmed, ""):
+        lambda x: rk.record_unknown(x["peer"], x["record"], x["address"], max(1, x["limit"] // 60), x["reason"]),
+    (ev.evt_reserveSwitch_dns_token_rotation_needed, ""): lambda x: rn.dns_token_rotate(x["peer"]),
+    (ev.evt_reserveSwitch_forced_without_merge, ""): lambda x: rn.forced_no_merge(x["peer"]),
+    (ev.evt_reserveSwitch_forced_home, "journal"): lambda x: rn.forced_home(x["peer"], True, x.get("record_here") is not False),
+    (ev.evt_reserveSwitch_forced_home, "replica"): lambda x: rn.forced_home(x["peer"], False, x.get("record_here") is not False),
+    (ev.evt_reserveSwitch_dns_record_manual_needed, "forced"): lambda x: rn.record_manual_forced(
+        x["record"], x.get("own") or "", x.get("current") or ""),
+    (ev.evt_reserveSwitch_guest_took_over, "rf"): _guest("rf"),
+    (ev.evt_reserveSwitch_guest_took_over, "code"): _guest("code"),
+    (ev.evt_reserveSwitch_guest_took_over, "dead"): _guest("dead"),
+    (ev.evt_reserveSwitch_hosting_ended, ""): lambda x: rn.hosting_ended(x["peer"], _traffic(x)),
+    (ev.evt_reserveSwitch_hosting_failed, "zone_gone"): lambda x: rn.hosting_failed(x["peer"], words.ZONE_GONE),
+    (ev.evt_reserveSwitch_hosting_failed, "blocked"): lambda x: rn.hosting_failed(x["peer"], x["reason"]),
+    (ev.evt_reserveSwitch_hosting_failed, "launch_failed"): lambda x: rn.hosting_failed(x["peer"], x["reason"]),
+    (ev.evt_reserveSwitch_hosting_failed, "aborted"): lambda x: rn.hosting_failed(x["peer"], x["reason"]),
+    (ev.evt_reserveSwitch_hosting_refused, ""): lambda x: rn.hosting_refused(x["peer"], x["reason"]),
+    **{(ev.evt_reserveSwitch_hosting_started, k): (lambda k: lambda x: rn.hosting_started(x["peer"], k, x["since"], ""))(k)
+       for k in ("button", "rf", "code", "dead")},
+    **{(ev.evt_reserveSwitch_kept, k): (lambda k: lambda x: rk.kept(x["peer"], k, x["reason"]))(k)
+       for k in ("relaunch", "record", "serve")},
+    (ev.evt_reserveSwitch_move_failed, "released"): lambda x: rn.move_failed(x["peer"], x["reason"], released=True),
+    (ev.evt_reserveSwitch_move_failed, "not_released"):
+        lambda x: rn.move_failed(x["peer"], x["reason"], released=False),
+    **{(ev.evt_reserveSwitch_moved, k): (lambda k: lambda x: rn.moved_to_reserve(
+        x["peer"], k, x["since"], dead_since=_f(x, "down_since"), reserve_ip=_f(x, "address")))(k)
+       for k in ("button", "rf", "code", "dead")},
+    **{(ev.evt_reserveSwitch_peer_kept, k): (lambda k: lambda x: rk.peer_kept(x["peer"], k, x["reason"]))(k)
+       for k in ("relaunch", "record", "serve", "tg")},
+    (ev.evt_reserveSwitch_peer_kept, "other"): lambda x: rk.peer_kept(x["peer"], "DUMMY-kind", x["reason"]),
+    (ev.evt_reserveSwitch_primary_back, "auto"): lambda x: rn.primary_back(auto=True),
+    (ev.evt_reserveSwitch_primary_back, "manual"): lambda x: rn.primary_back(auto=False),
+    (ev.evt_reserveSwitch_return_failed, "retry"): _return_failed(False),
+    (ev.evt_reserveSwitch_return_failed, "final"): _return_failed(True),
+    (ev.evt_reserveSwitch_return_resumed, "with_bot"): lambda x: rn.return_resumed(x["peer"], bot=True),
+    (ev.evt_reserveSwitch_return_resumed, "vpn_only"): lambda x: rn.return_resumed(x["peer"], bot=False),
+    (ev.evt_reserveSwitch_returned, ""): lambda x: rn.returned_home(x["peer"], _report(x), _traffic(x)),
+    (ev.evt_reserveSwitch_rf_peer_done, ""): lambda x: rn.rf_peer_done(x["peer"], x["up"], x["down"]),
+    (ev.evt_reserveSwitch_rf_peer_in_use, ""): lambda x: rn.rf_peer_use(x["peer"], x["since"]),
+    (ev.evt_reserveSwitch_rf_transit_back, ""): lambda x: rn.rf_transit_back(x["peer"], _gw(x), x["label"]),
+    (ev.evt_reserveSwitch_rf_transit_lost, ""):
+        lambda x: rn.rf_transit_lost(x["peer"], slot.lost_why(x["reason"], x["peer"])),
+    (ev.evt_reserveSwitch_rf_transit_on, ""): lambda x: rn.rf_transit_on(x["peer"], x["since"], x["until"]),
+    (ev.evt_reserveSwitch_user_moved, "rf"): lambda x: rn.client_moved(rf=True),
+    (ev.evt_reserveSwitch_user_moved, "plain"): lambda x: rn.client_moved(rf=False),
+    (ev.evt_reserveSwitch_user_returned, ""): lambda x: rm.client_returned(x["until"]),
+
+    (ev.evt_channel_at_primary, ""): lambda x: rp.pult_at_primary(x["peer"]),
+    (ev.evt_channel_foreign_owner, ""): lambda x: rn.webhook_foreign_reserve(x["peer"]),
+    (ev.evt_channel_guest_not_answering, ""): lambda x: rn.hosting_without_bot(x["peer"], x["reason"]),
+    (ev.evt_channel_guest_webhook_restored, ""): lambda x: gt.webhook_restored(x["peer"]),
+    (ev.evt_channel_guest_webhook_stalled, ""): lambda x: gt.webhook_stalled(x["peer"], x["since"], x["reason"]),
+    (ev.evt_channel_handed, ""): lambda x: rp.pult_handed(x["peer"]),
+    (ev.evt_channel_pool_core_lost, ""): lambda x: rn.tg_pool_core_lost(x["prefix"]),
+    (ev.evt_channel_pool_ok, ""): lambda x: rn.tg_pool_ok(),
+    (ev.evt_channel_pool_stale, ""): lambda x: rn.tg_pool_stale(x["since"]),
+    (ev.evt_channel_reserve_hold_removed, ""): lambda x: rn.webhook_stuck_removed(x["peer"]),
+    (ev.evt_channel_take_stuck, ""): lambda x: rn.take_tg_stuck(x["peer"]),
+    (ev.evt_channel_taken, ""): lambda x: rp.pult_taken(x["peer"], x["after"] // 60),
+    (ev.evt_channel_webhook_restored, ""): lambda x: rn.webhook_restored_reserve(x["peer"]),
+    (ev.evt_channel_webhook_stalled, ""):
+        lambda x: rn.webhook_stalled_reserve(x["peer"], x["since"], x["reason"], x["port"]),
+}
 
 
-# ── причины кодами ───────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("codes", CODES, ids=repr)
-def test_the_off_reason_words_by_code_are_the_window_words(codes):
-    for primary in ("", PEER):
-        assert quorum_why.off_words(quorum_why.off_code(codes), primary) == codewin.rn_off_why(codes, primary)
-    assert fits("reason_code", quorum_why.off_code(codes)), "код причины — поле события"
+def _area() -> list[tuple[str, str, str]]:
+    """Тройки области, у которых есть шаблон."""
+    return sorted(t for t in rev.registered() if t[0].startswith(AREA))
 
 
-def test_the_plain_off_reason_is_one_object_everywhere():
-    assert codewin.rn_off_why([]) is quorum_why.OFF_PLAIN is rq.OFF_PLAIN is codewin.OFF_PLAIN
-    assert quorum_why.off_words("") == ""
+@pytest.fixture
+def shown_zone(monkeypatch):
+    """Пояс показа прежнего пути — тот же, что у адресата шаблона; «сейчас» прежнего
+    пути — момент возврата из образца (шаблон берёт текущий год по нему)."""
+    monkeypatch.setattr(timeutil, "TZ", TZ)
+    returned = events_load.catalog()[ev.evt_reserveSwitch_user_returned].sample()["returned_at"]
+    monkeypatch.setattr(timeutil, "now", lambda: moment.parse_iso(str(returned), TZ))
 
 
-def test_the_follow_halt_words_are_the_site_words():
-    assert events_journal.FOLLOW_HALT == follow.HALT_WHY
+def test_every_template_of_the_area_has_its_old_function():
+    triples = _area()
+    assert triples and {(k, v) for k, v, _role in triples} == set(OLD)
 
 
-# ── кворум: шаблон = прежняя функция ─────────────────────────────────────────
-
-@pytest.mark.parametrize("same,told", [(False, True), (False, False), (True, True)])
-def test_code_needed_at_reserve(tz, same, told):
-    for extra, codes, v in _need_cases():
-        fields = {"peer": PEER, "me": ME, "since": SINCE, "no": 2, "threshold": 3, "peer_told": told,
-                  "same_admin": same, **extra}
-        off = codewin.rn_off_why(codes, PEER) if codes is not None else ""
-        want = rq.quorum_code_needed_reserve(PEER, SINCE, 2, v, 3, told, off, same_admin=same)
-        assert _shown(ev.evt_reserveQuorum_code_needed, "at_reserve", "admin", fields, tz) == want, (codes, v)
+@pytest.mark.parametrize("key", _area(), ids=lambda t: ".".join(x for x in t if x))
+def test_the_template_gives_the_old_words_on_the_sample(shown_zone, key):
+    kind, variant, role = key
+    sample = events_load.catalog()[kind].sample(variant)
+    got = rev.registered()[key].marked(sample, TZ)
+    assert got == OLD[(kind, variant)](sample)
+    assert got.strip()
 
 
-@pytest.mark.parametrize("role", ["peer_admin", "admin"])
-def test_code_needed_at_primary(tz, role):
-    for extra, codes, v in _need_cases():
-        fields = {"peer": PEER, "me": ME, "since": SINCE, "no": 2, "threshold": 3, **extra}
-        off = codewin.rn_off_why(codes) if codes is not None else ""
-        want = rq.quorum_code_needed_primary(PEER, ME, SINCE, 2, v, 3, off)
-        assert _shown(ev.evt_reserveQuorum_code_needed, "at_primary", role, fields, tz) == want, (codes, v)
+@pytest.mark.parametrize("name", NAMES)
+def test_the_words_from_the_bot_layer_are_the_same_on_the_old_path(monkeypatch, name):
+    monkeypatch.setattr(timeutil, "TZ", TZ)
+    since = "2026-11-15T22:30:00+03:00"
+    for reason in ("button", "rf", "code", "dead", "nogw", ""):
+        d = {"reason": reason, "own_name": name, "name": name[::-1], "since": since}
+        assert gt.moved_here(d) == words.moved_here(d, tz=TZ)
+    assert gt.moved_here({"reason": "rf"}) == words.moved_here({"reason": "rf"}, tz=TZ)
+    assert gt.webhook_stalled(name, since, name) == words.webhook_stalled(name, since, name, tz=TZ)
+    assert gt.webhook_stalled(name, "", "") == words.webhook_stalled(name, "", "", tz=TZ)
+    assert gt.webhook_restored(name) == words.webhook_restored(name)
+    assert bn.linked(name, name) == words.linked(name, name)
 
 
-@pytest.mark.parametrize("variant", ["taken", "link", "seen", "quorum"])
-def test_code_window_closed(tz, variant):
-    for role in ("peer_admin", "admin"):
-        for me in (ME, None):
-            fields = {"peer": PEER} | ({"me": me} if me else {})
-            want = rq.code_window_closed(PEER, variant, me or "")
-            assert _shown(ev.evt_reserveQuorum_code_window_closed, variant, role, fields, tz) == want
+def test_the_names_from_the_bot_layer_keep_the_bot_escaping():
+    """Имя из бота экранируется вместе с кавычками — как до переезда слов."""
+    assert "&quot;" in words.webhook_restored('A"') and "&quot;" not in rn.peer_up('A"')
 
 
-def test_code_wrong_and_open_failed(tz):
-    for left in (0, 1, 2):
-        assert _shown(ev.evt_reserveQuorum_code_wrong, "", "peer_admin", {"left": left}, tz) == rq.code_wrong(left)
-    fields = {"peer": PEER, "reason": "DUMMY <x> & y"}
-    assert _shown(ev.evt_reserveQuorum_code_open_failed, "", "admin", fields, tz) == rq.code_open_failed(PEER, "DUMMY <x> & y")
+@pytest.mark.parametrize("code", ["off", "no_gw", "rt_off", "down", "peer", "link", "unpaired", "unknown", ""])
+def test_the_rf_reasons_are_the_same_on_the_old_paths(code):
+    for peer in NAMES:
+        assert slot.lost_why(code, peer) == words.lost_why(code, peer)
+        assert offer.why_words(peer) == words.why_words(peer)
 
 
-@pytest.mark.parametrize("linked", [True, False])
-def test_take_blocked_manual_dns(tz, linked):
-    fields = {"peer": PEER, "me": ME, "since": SINCE, "no": 2, "voters": 3, "linked": linked}
-    want = rq.quorum_manual_dns(PEER, ME, SINCE, 2, 3, linked=linked)
-    assert _shown(ev.evt_reserveQuorum_take_blocked, "manual_dns", "admin", fields, tz) == want
+def test_a_reason_named_by_the_variant_is_the_string_of_the_old_place():
+    """Причину, которую место выпуска пишет строкой, событие называет вариантом: слова
+    варианта — та же строка, что у места."""
+    assert repr(words.ZONE_GONE) in inspect.getsource(inbound).replace('"', "'")
+    assert repr(words.MANUAL_RECORD) in inspect.getsource(outbound_move).replace('"', "'")
+    assert repr(words.fact_timeout(outbound.RECORD_WAIT_S)) in inspect.getsource(outbound_return).replace('"', "'")
 
 
-def test_enabled_for_both_admins(tz):
-    gws = [{"id": 1, "name": "G <1>"}, {"id": 2, "name": "H"}]
-    for gateways in ([], gws):
-        for me in (ME, None):
-            fields = {"peer": PEER, "gateways": gateways} | ({"me": me} if me else {})
-            names = [g["name"] for g in gateways]
-            assert _shown(ev.evt_reserveQuorum_enabled, "", "admin", fields, tz) == rq.quorum_enabled(PEER, names, me or "")
-            assert _shown(ev.evt_reserveQuorum_enabled, "", "peer_admin", fields, tz) == rq.quorum_enabled_peer(me or "")
+@pytest.mark.parametrize("tx,rx", [(0, 0), (1, 0), (0, 5 << 30), (3 << 40, 7 << 20)])
+def test_the_traffic_words_are_those_of_the_reserve_card(tx, rx):
+    month = timeutil.now().strftime("%Y-%m")
+    host = types.SimpleNamespace(rsv_get=lambda key: {"out": {"month": month, "rx": rx, "tx": tx}})
+    assert (screen._reserve_traffic_view(host).get("out") or "") == words.traffic(tx, rx)
 
 
-def test_fenced_and_unfenced(tz):
-    fields = {"server": PEER, "yes": 1, "voters": 3, "since": SINCE}
-    assert _shown(ev.evt_reserveQuorum_fenced, "", "admin", fields, tz) == rq.quorum_fenced(PEER, 1, 3, SINCE)
-    fields = {"server": PEER, "yes": 2, "voters": 3}
-    assert _shown(ev.evt_reserveQuorum_unfenced, "", "admin", fields, tz) == rq.quorum_unfenced(PEER, 2, 3)
+def test_the_return_failure_in_words_reads_as_the_old_one():
+    """Отказ слияния не договором — словами исключения (поле error), договором — кодом."""
+    sample = events_load.catalog()[ev.evt_reserveSwitch_return_failed].sample("retry")
+    tpl = rev.registered()[(ev.evt_reserveSwitch_return_failed, "retry", "admin")]
+    bare = {k: v for k, v in sample.items() if k != "reason"}
+    assert tpl.marked(bare, TZ) == rn.return_failed(sample["peer"], sample["error"])
 
 
-def _tie_cases():
-    """(поля справки, справка прежней функции, чьих слов)."""
-    info = {"online": 2, "flow": True, "info_at": AT, "info_by": "G3 «X»"}
-    return [({}, None, ""), (info, {"hs": 2, "flow": True, "at": AT}, "G3 «X»"),
-            ({"online": 0, "flow": False, "info_by": "G"}, {"hs": 0, "flow": False, "at": ""}, "G")]
-
-
-@pytest.mark.parametrize("see,no", [(["G", "G2 «A&B»"], ["<H>"]), ([], [])])
-def test_tie_candidate_and_peer(tz, see, no):
-    for extra, info, said in _tie_cases():
-        for told in (True, False):
-            fields = {"peer": PEER, "since": SINCE, "see": see, "no": no, "peer_told": told, **extra}
-            want = rq.quorum_tie_candidate(PEER, SINCE, see, no, info, said, told)
-            assert _shown(ev.evt_reserveQuorum_tie, "candidate", "admin", fields, tz) == want
-            want = rq.quorum_tie_peer(PEER, SINCE, see, no, info, said)
-            assert _shown(ev.evt_reserveQuorum_tie, "candidate", "peer_admin", fields, tz) == want
-
-
-def test_tie_leader(tz):
-    fields = {"peer": PEER, "me": ME, "since": SINCE, "see": ["G"], "no": ["H"], "online": 3, "flow": False,
-              "info_at": AT}
-    want = rq.quorum_tie_leader(ME, PEER, SINCE, ["G"], ["H"], {"hs": 3, "flow": False, "at": AT})
-    assert _shown(ev.evt_reserveQuorum_tie, "leader", "admin", fields, tz) == want
-
-
-@pytest.mark.parametrize("outcome", ["moved", "stayed", "fenced"])
-def test_tie_over_on_both_sides(tz, outcome):
-    """Кандидат говорит о втором сервере, лидер — о себе (`mine`): у его итогов слова те же."""
-    fields = {"server": PEER, "yes": 2, "voters": 4}
-    sides = [False] if outcome == "moved" else [False, True] if outcome == "stayed" else [True]
-    for mine in sides:
-        want = rq.quorum_tie_over(PEER, 2, 4, outcome, mine=mine)
-        for role in ("admin", "peer_admin"):
-            assert _shown(ev.evt_reserveQuorum_tie_over, outcome, role, fields, tz) == want
-
-
-# ── журнал данных: шаблон = прежняя функция ──────────────────────────────────
-
-def test_follow_stalled_and_ok(tz):
-    halt = _shown(ev.evt_reserveJournal_follow_stalled, "", "admin", {"peer": PEER, "reason": "halt"}, tz)
-    assert halt == rt.follow_stalled(PEER, follow.HALT_WHY)
-    late = _shown(ev.evt_reserveJournal_follow_stalled, "", "admin", {"peer": PEER, "reason": "lag", "at": AT}, tz)
-    clock = timeutil.iso_clock(AT)
-    assert clock and late.endswith(clock) and late.startswith(rt.follow_stalled(PEER, "")[:-1])
-    bare = _shown(ev.evt_reserveJournal_follow_stalled, "", "admin", {"peer": PEER, "reason": "lag"}, tz)
-    assert bare != late and clock not in bare and bare.startswith(rt.follow_stalled(PEER, "")[:-1])
-    assert _shown(ev.evt_reserveJournal_follow_ok, "", "admin", {"peer": PEER}, tz) == rt.follow_ok(PEER)
-
-
-@pytest.mark.parametrize("variant,no_space", [("no_space", True), ("io", False)])
-def test_keep_write_failed(tz, variant, no_space):
-    fields = {"peer": PEER, "reason": "[Errno 28] <DUMMY>"}
-    want = rt.keep_write_failed(PEER, "[Errno 28] <DUMMY>", no_space=no_space)
-    assert _shown(ev.evt_reserveJournal_keep_write_failed, variant, "admin", fields, tz) == want
-
-
-def test_open_gap_self_failed_and_dropped(tz):
-    for gap, lost in ((0, 0), (3, 0), (0, 2), (4, 5)):
-        fields = {"peer": PEER, "gap": gap, "lost": lost}
-        assert _shown(ev.evt_reserveJournal_open_gap, "", "admin", fields, tz) == rt.open_gap(PEER, gap, lost)
-    fields = {"peer": PEER, "reason": "database is locked <x>"}
-    assert _shown(ev.evt_reserveJournal_tail_self_failed, "", "admin", fields, tz) == \
-        rt.tail_self_failed(PEER, "database is locked <x>")
-    assert _shown(ev.evt_reserveJournal_wait_dropped, "", "admin", {"peer": PEER}, tz) == rt.c9_dropped(PEER)
-
-
-@pytest.mark.parametrize("variant", events_journal.TAIL_VARIANTS)
-def test_tail_moved_and_replaced(tz, variant):
-    for moved in (1, 12):
-        want = rt.tail_moved(variant, PEER, moved)
-        assert _shown(ev.evt_reserveJournal_tail_moved, variant, "admin", {"peer": PEER, "moved": moved}, tz) == want
-    for moved, rows, total, replaced in ((0, ROWS[:1], 1, 1), (3, ROWS[:5], 5, 0), (2, ROWS, 9, 6), (0, ROWS[:6], 6, 4)):
-        fields = {"peer": PEER, "moved": moved, "replaced": replaced, "total": total, "rows": rows}
-        want = rt.tail_replaced(variant, PEER, moved, rows[:rt.TAIL_LINES_MAX], total, "", replaced=replaced)
-        assert _shown(ev.evt_reserveJournal_tail_replaced, variant, "admin", fields, tz) == want
-
-
-def test_the_c9_summary_carries_the_guest_unmoved_line(tz):
-    """Гость, остановленный основой, не перенёс хвост из открытия: строка о неприменённых правках —
-    та же, что в итоге возврата, — под сводкой С9; сводки нет — одна строка."""
-    line = rt.jrn_lost(PEER, 1, 4)
-    moved = rt.tail_moved("c9", PEER, 2)
-    got = _shown(ev.evt_reserveJournal_tail_moved, "c9", "admin", {"peer": PEER, "moved": 2, "unmoved": 4}, tz)
-    assert got == moved + "\n\n" + line
-    fields = {"peer": PEER, "moved": 1, "replaced": 2, "total": 2, "rows": ROWS[:2]}
-    summary = rt.tail_replaced("c9", PEER, 1, ROWS[:2], 2, "", replaced=2)
-    assert _shown(ev.evt_reserveJournal_tail_replaced, "c9", "admin", fields, tz) == summary
-    assert _shown(ev.evt_reserveJournal_tail_replaced, "c9", "admin", fields | {"unmoved": 4}, tz) == summary + "\n\n" + line
-    alone = {"peer": PEER, "moved": 0, "replaced": 0, "total": 0, "rows": [], "unmoved": 4}
-    assert _shown(ev.evt_reserveJournal_tail_replaced, "c9", "admin", alone, tz) == line
-
-
-def test_the_display_zone_is_the_one_of_the_shown_event():
-    """Пояс — из `Shown.tz`, а не из настройки процесса: два пояса — разные часы."""
-    fields = {"server": PEER, "yes": 1, "voters": 3, "since": SINCE}
-    tpl = rev.registered()[(ev.evt_reserveQuorum_fenced, "", "admin")]
-    assert tpl.marked(fields, ZONES[0]) != tpl.marked(fields, ZONES[1])
+def test_a_move_without_the_down_moment_and_the_address_reads_as_the_old_one(shown_zone):
+    sample = events_load.catalog()[ev.evt_reserveSwitch_moved].sample("rf")
+    tpl = rev.registered()[(ev.evt_reserveSwitch_moved, "rf", "admin")]
+    bare = {"peer": sample["peer"], "since": sample["since"]}
+    assert tpl.marked(bare, TZ) == rn.moved_to_reserve(sample["peer"], "rf", sample["since"])

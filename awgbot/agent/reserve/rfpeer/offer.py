@@ -6,6 +6,7 @@ from awgbot.common import config, settings
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.pair.state import _LOCK
 from awgbot.proto import events as ev
+from awgbot.render.reserve.events import words as _words
 import logging
 from typing import Any
 
@@ -22,10 +23,9 @@ slotpolicy: Any = None                              # awgbot.infra.routing.slots
 ReserveRfOfferMixin: Any = None                     # прежний класс-примесь: собирает прежний путь
 
 def why_words(peer: str) -> dict:
-    """Причины отсутствия согласия словами (Т-РТ2/Т-РТ9), имя второго сервера — в кавычках."""
-    return {"off": "его администратор выключил «Шлюзы для резерва»", "no_gw": f"у «{peer}» нет шлюзов",
-            "rt_off": f"у «{peer}» не задействован РФ-доступ", "down": f"шлюз «{peer}» сейчас не отвечает",
-            "peer": f"«{peer}» сам ходит в РФ через шлюзы этого сервера"}
+    """Причины отсутствия согласия словами (Т-РТ2/Т-РТ9), имя второго сервера — в кавычках;
+    слова — у шаблонов событий (`render`)."""
+    return _words.why_words(peer)
 
 
 def reserve_rf_offer(self) -> tuple[bool, str]:

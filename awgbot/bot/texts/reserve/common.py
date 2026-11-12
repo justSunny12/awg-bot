@@ -27,6 +27,11 @@ def _n(name: str) -> str:
     return f"«{_e(name)}»"
 
 
+def _tz():
+    """Пояс показа в момент вызова — словам из `render`, которые берут его аргументом."""
+    return timeutil.TZ
+
+
 def _when(iso: str) -> str:
     """Время «18:00 (UTC+5)»; пусто или не разобрать — пусто."""
     return timeutil.iso_clock(iso)

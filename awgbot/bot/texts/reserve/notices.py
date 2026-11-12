@@ -5,20 +5,15 @@
 from __future__ import annotations
 
 from awgbot.common.pairid1 import PAIR_FLOOR_RELEASE
+from awgbot.render.reserve.events import words as _words
 
 from ..fmt import _e
 from .common import _n
 
 
 def linked(peer: str, bot_username: str) -> str:
-    link = (f'<a href="https://t.me/{_e(bot_username)}">@{_e(bot_username)}</a>' if bot_username
-            else "бот второго сервера")
-    return (f"✅ Резерв {_n(peer)} успешно подключён\n\n"
-            "Синхронизация зашифрованных данных начнётся в течение нескольких минут, шлюзы подключатся автоматически.\n\n"
-            "🛟 В боте резерва для тебя доступна отдельная панель администратора: там отображается статус связи с "
-            "этим сервером и шлюзами, а также форма ввода аварийного кода.\n\n"
-            "⚠️ Обязательно запусти бота резерва прямо сейчас, отправив /start — без этого он не сможет присылать "
-            f"критические оповещения об авариях: {link}")
+    """Итог сопряжения; слова — у шаблонов событий (`render`)."""
+    return _words.linked(peer, bot_username)
 
 
 def code_issued(code: str) -> str:

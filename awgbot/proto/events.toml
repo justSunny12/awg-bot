@@ -1234,6 +1234,9 @@ audience = ["admin"]
 ttl = "none"
 [evt_reservePair_paired.fields]
 peer = "server"
+bot = "str?"
+[evt_reservePair_paired.sample]
+bot = "beta_reserve_bot"
 
 [evt_reservePair_peer_down]
 audience = ["admin"]
@@ -1296,6 +1299,8 @@ fields = { addrs = "list<address>" }
 [evt_reserveSwitch_dns_record_anomaly.variant.foreign]
 actions = ["do:record_back"]
 fields = { address = "address" }
+[evt_reserveSwitch_dns_record_anomaly.sample]
+record = "vpn.example.org"
 
 [evt_reserveSwitch_dns_record_back]
 audience = ["admin"]
@@ -1307,9 +1312,11 @@ peer = "server"
 record = "str"
 address = "address"
 reason = "str"
+[evt_reserveSwitch_dns_record_back.sample]
+record = "vpn.example.org"
 
 [evt_reserveSwitch_dns_record_change_failed]
-variants = ["provider_refused", "own_address_unknown", "fact_timeout"]
+variants = ["provider_refused", "own_address_unknown", "fact_timeout", "manual"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "24h"
@@ -1317,11 +1324,18 @@ once = "state:rsv_out"
 escalate = "mail:15m"
 [evt_reserveSwitch_dns_record_change_failed.fields]
 record = "str"
-reason = "str"
 [evt_reserveSwitch_dns_record_change_failed.variant.provider_refused]
-fields = { address = "address" }
+fields = { address = "address", reason = "str" }
+[evt_reserveSwitch_dns_record_change_failed.variant.own_address_unknown]
+fields = { host = "str?" }
 [evt_reserveSwitch_dns_record_change_failed.variant.fact_timeout]
 fields = { address = "address", waited = "duration" }
+[evt_reserveSwitch_dns_record_change_failed.variant.manual]
+fields = { address = "address" }
+[evt_reserveSwitch_dns_record_change_failed.sample]
+record = "vpn.example.org"
+host = "vpn.example.org"
+waited = 1800
 
 [evt_reserveSwitch_dns_record_confirmed]
 audience = ["admin"]
@@ -1332,7 +1346,9 @@ once = "state:rsv_in"
 [evt_reserveSwitch_dns_record_confirmed.fields]
 peer = "server"
 record = "str"
-address = "address"
+address = "address?"
+[evt_reserveSwitch_dns_record_confirmed.sample]
+record = "vpn.example.org"
 
 [evt_reserveSwitch_dns_record_manual_needed]
 variants = ["back", "move", "forced"]
@@ -1350,6 +1366,9 @@ fields = { address = "address" }
 [evt_reserveSwitch_dns_record_manual_needed.variant.forced]
 ttl = "24h"
 fields = { own = "address?", current = "address?" }
+[evt_reserveSwitch_dns_record_manual_needed.sample]
+record = "vpn.example.org"
+current = "203.0.113.7"
 
 [evt_reserveSwitch_dns_record_unconfirmed]
 audience = ["admin"]
@@ -1359,9 +1378,11 @@ once = "state:rsv_in"
 [evt_reserveSwitch_dns_record_unconfirmed.fields]
 peer = "server"
 record = "str"
-address = "address"
+address = "address?"
 limit = "duration"
 reason = "str"
+[evt_reserveSwitch_dns_record_unconfirmed.sample]
+record = "vpn.example.org"
 
 [evt_reserveSwitch_dns_token_rotation_needed]
 audience = ["admin"]
@@ -1375,15 +1396,24 @@ audience = ["admin"]
 ttl = "none"
 [evt_reserveSwitch_forced_home.fields]
 peer = "server"
-record = "str"
-address = "address"
-current = "address"
+record_here = "bool?"
 
 [evt_reserveSwitch_forced_without_merge]
 audience = ["admin"]
 ttl = "none"
 [evt_reserveSwitch_forced_without_merge.fields]
 peer = "server"
+
+[evt_reserveSwitch_guest_took_over]
+variants = ["rf", "code", "dead"]
+audience = ["admin"]
+ttl = "none"
+[evt_reserveSwitch_guest_took_over.fields]
+peer = "server"
+me = "server"
+since = "moment?"
+[evt_reserveSwitch_guest_took_over.sample]
+me = "Сервер 1"
 
 [evt_reserveSwitch_hosting_ended]
 audience = ["admin"]
@@ -1396,12 +1426,17 @@ up = "bytes_count"
 down = "bytes_count"
 
 [evt_reserveSwitch_hosting_failed]
-variants = ["zone_gone", "blocked", "launch_failed"]
+variants = ["zone_gone", "blocked", "launch_failed", "aborted"]
 audience = ["admin"]
 ttl = "24h"
 [evt_reserveSwitch_hosting_failed.fields]
 peer = "server"
-reason = "str"
+[evt_reserveSwitch_hosting_failed.variant.blocked]
+fields = { reason = "str" }
+[evt_reserveSwitch_hosting_failed.variant.launch_failed]
+fields = { reason = "str" }
+[evt_reserveSwitch_hosting_failed.variant.aborted]
+fields = { reason = "str" }
 
 [evt_reserveSwitch_hosting_refused]
 audience = ["admin"]
@@ -1421,7 +1456,7 @@ peer = "server"
 since = "moment"
 
 [evt_reserveSwitch_kept]
-variants = ["tg", "relaunch", "record", "serve"]
+variants = ["relaunch", "record", "serve"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
@@ -1433,7 +1468,7 @@ peer = "server"
 reason = "str"
 
 [evt_reserveSwitch_move_failed]
-variants = ["released"]
+variants = ["released", "not_released"]
 audience = ["admin"]
 ttl = "24h"
 [evt_reserveSwitch_move_failed.fields]
@@ -1448,12 +1483,15 @@ thread = "move"
 [evt_reserveSwitch_moved.fields]
 peer = "server"
 since = "moment"
-address = "address"
+[evt_reserveSwitch_moved.variant.rf]
+fields = { down_since = "moment?", address = "address?" }
+[evt_reserveSwitch_moved.variant.code]
+fields = { down_since = "moment?" }
 [evt_reserveSwitch_moved.variant.dead]
-fields = { down_since = "moment" }
+fields = { down_since = "moment?" }
 
 [evt_reserveSwitch_peer_kept]
-variants = ["relaunch", "record", "serve", "tg"]
+variants = ["relaunch", "record", "serve", "tg", "other"]
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
@@ -1478,10 +1516,13 @@ once = "state:rsv_out"
 escalate = "mail:15m"
 [evt_reserveSwitch_return_failed.fields]
 peer = "server"
-reason = "reason_code"
+reason = "reason_code?"
+error = "str?"
 [evt_reserveSwitch_return_failed.variant.final]
 urgency = "silent"
 escalate = ""
+[evt_reserveSwitch_return_failed.sample]
+reason = "unruled"
 
 [evt_reserveSwitch_return_resumed]
 variants = ["with_bot", "vpn_only"]
@@ -1535,6 +1576,7 @@ once = "state:rsv_rfpeer"
 [evt_reserveSwitch_rf_transit_back.fields]
 peer = "server"
 gateway = "slot"
+label = "str?"
 
 [evt_reserveSwitch_rf_transit_lost]
 audience = ["admin"]
@@ -1568,6 +1610,7 @@ ttl = "until:until"
 once = "state:rsv_out"
 [evt_reserveSwitch_user_returned.fields]
 until = "moment"
+returned_at = "moment"
 
 # ── reserveQuorum ───────────────────────────────────────────────────────────────
 
@@ -1837,6 +1880,23 @@ escalate = "mail:15m"
 peer = "server"
 reason = "str"
 
+[evt_channel_guest_webhook_restored]
+audience = ["admin"]
+ttl = "24h"
+thread = "channel_guest_webhook"
+clears = true
+[evt_channel_guest_webhook_restored.fields]
+peer = "server"
+
+[evt_channel_guest_webhook_stalled]
+audience = ["admin"]
+ttl = "none"
+thread = "channel_guest_webhook"
+[evt_channel_guest_webhook_stalled.fields]
+peer = "server"
+since = "moment"
+reason = "str"
+
 [evt_channel_handed]
 audience = ["admin"]
 ttl = "24h"
@@ -1852,6 +1912,8 @@ urgency = "silent"
 ttl = "24h"
 [evt_channel_pool_core_lost.fields]
 prefix = "str"
+[evt_channel_pool_core_lost.sample]
+prefix = "203.0.113.0/24"
 
 [evt_channel_pool_ok]
 audience = ["admin"]
@@ -1865,7 +1927,7 @@ urgency = "silent"
 ttl = "none"
 thread = "channel_pool"
 [evt_channel_pool_stale.fields]
-since = "moment"
+since = "moment?"
 
 [evt_channel_reserve_hold_removed]
 audience = ["admin"]
@@ -1913,6 +1975,8 @@ peer = "server"
 since = "moment"
 reason = "str"
 port = "int"
+[evt_channel_webhook_stalled.sample]
+port = 8443
 
 # ── health ──────────────────────────────────────────────────────────────────────
 

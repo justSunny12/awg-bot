@@ -7,6 +7,7 @@ from awgbot.common import config, settings
 
 from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
+from awgbot.render.reserve.events import words as _words
 import logging
 from typing import Any
 
@@ -27,11 +28,9 @@ RF_PEER_IF: Any = None            # awgbot.infra.routing.rfpeer.PAIR_IF — ст
 
 def lost_why(code: str, peer: str) -> str:
     """Причина Т-РТ8 словами: коды отказа второй стороны (`why_words`: тумблер, нет шлюзов,
-    РФ-доступ не задействован, сам ходит через мои) и свои — обрыв линка пары, удаление пары."""
-    from awgbot.agent.reserve.rfpeer.offer import why_words
-    words = {**why_words(peer), "down": f"шлюз «{peer}» не отвечает",
-             "link": f"нет связи с «{peer}»", "unpaired": "резерв удалён"}
-    return words.get(code, f"нет связи с «{peer}»")
+    РФ-доступ не задействован, сам ходит через мои) и свои — обрыв линка пары, удаление пары;
+    слова — у шаблонов событий (`render`)."""
+    return _words.lost_why(code, peer)
 
 
 def rt_peer_slot(self):

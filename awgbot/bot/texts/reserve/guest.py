@@ -4,10 +4,11 @@
 надзор вебхука (Т-РУ19 основе)."""
 from __future__ import annotations
 
+from awgbot.render.reserve.events import words as _words
 from awgbot.util.textfmt.base import details
 
 from ..fmt import _e
-from .common import _n, _when
+from .common import _n, _tz, _when
 
 from awgbot.domain.services.reserve.guest import DEVICE_CONFIG_LATER, GUEST_REFUSED
 
@@ -98,27 +99,15 @@ def return_dialog(d: dict) -> str:
 def moved_here(d: dict) -> str:
     """Администратору основы в чат его бота, который теперь отвечает с резерва: пользователи и
     бот переехали не его кнопкой — почему, с какого момента и как вернуть. Пусто — говорить не
-    о чем (переезд кнопкой: он нажал её сам)."""
-    reason = str(d.get("reason") or "")
-    if reason == "button":
-        return ""
-    own, name = _n(d.get("own_name") or "сервер"), _n(d.get("name") or "резерв")
-    since = _when(d.get("since") or "")
-    at = f" с {since}" if since else ""
-    why = {"rf": f"{own} стал недоступен из РФ — его шлюзы его не видели, а {name} видел",
-           "code": f"по твоему аварийному коду: {own} и его шлюзы не отвечали",
-           }.get(reason, f"{own} не отвечал ни {name}, ни своим шлюзам")
-    return (f"🛟 Пользователи и бот {own} работают на {name}{at}: {why}.\n\n"
-            f"Когда {own} снова в строю, пользователи вернутся сами или кнопкой: «⚙️ Настройки» → «🛟 Резерв» → "
-            "«↩️ Вернуть пользователей»")
+    о чем (переезд кнопкой: он нажал её сам). Слова — у шаблонов событий (`render`), пояс показа
+    — в момент вызова."""
+    return _words.moved_here(d, tz=_tz())
 
 
 def webhook_stalled(reserve_name: str, since: str, error: str) -> str:
     """Т-РУ19 основе (в её чат на резерве): Telegram не доставляет обновления."""
-    return (f"⚠️ Telegram не доставляет обновления твоего бота на {_n(reserve_name)} с {_when(since)}: "
-            f"<code>{_e(error)}</code> — ответы задерживаются, Telegram хранит сообщения сутки; администратор "
-            f"{_n(reserve_name)} знает")
+    return _words.webhook_stalled(reserve_name, since, error, tz=_tz())
 
 
 def webhook_restored(reserve_name: str) -> str:
-    return f"🟢 Доставка на {_n(reserve_name)} восстановлена"
+    return _words.webhook_restored(reserve_name)

@@ -290,19 +290,10 @@ NO_OLD_FUNCTION = {
                                  "evt_health_overheat_cleared")),
 }
 
-# тройки области, у которых в коде нет слов этому адресату (или слова несут секрет / готовую разметку) —
-# шаблона им нет
+# тройки области без шаблона: слова несут секрет (конфиг VPN) или готовую разметку, либо событие человеку
+# не говорится. Адресат, которому слов нет, в каталоге не назван — такой тройки нет вовсе
 WITHOUT_TEMPLATE = {
-    ("evt_subscription_expires_soon", "grace_offer", "admin"), ("evt_subscription_paused", "", "user"),
-    ("evt_traffic_quota_exceeded", "admin_device", "user"), ("evt_traffic_quota_exceeded", "admin_device", "holder"),
-    ("evt_traffic_quota_exceeded", "device", "admin"), ("evt_traffic_quota_exceeded", "handed_device", "holder"),
-    ("evt_traffic_quota_exceeded", "handed_device", "admin"), ("evt_traffic_quota_exceeded", "admin_profile", "user"),
-    ("evt_traffic_quota_exceeded", "admin_profile", "holder"), ("evt_traffic_quota_warning", "profile", "holder"),
-    ("evt_device_admin_bootstrap", "", "admin"), ("evt_device_reassigned", "to", "holder"),
-    ("evt_device_reassigned", "to_with_slot", "holder"), ("evt_device_reassigned", "from", "holder"),
-    ("evt_device_reassigned", "holder", "user"), ("evt_device_reassigned", "holder", "admin"),
-    ("evt_device_removed", "by_holder", "holder"), ("evt_device_removed", "by_admin", "user"),
-    ("evt_device_removed", "profile_deleted", "user"), ("evt_device_removed", "by_owner", "user"),
+    ("evt_device_admin_bootstrap", "", "admin"),
     ("evt_health_startup_remarks", "", "admin"), ("evt_service_action_log_trimmed", "", "admin"),
 }
 

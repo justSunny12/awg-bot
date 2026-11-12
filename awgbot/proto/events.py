@@ -191,6 +191,7 @@ evt_reserveSwitch_dns_record_unconfirmed: Final = "evt_reserveSwitch_dns_record_
 evt_reserveSwitch_dns_token_rotation_needed: Final = "evt_reserveSwitch_dns_token_rotation_needed"
 evt_reserveSwitch_forced_home: Final = "evt_reserveSwitch_forced_home"
 evt_reserveSwitch_forced_without_merge: Final = "evt_reserveSwitch_forced_without_merge"
+evt_reserveSwitch_guest_took_over: Final = "evt_reserveSwitch_guest_took_over"
 evt_reserveSwitch_hosting_ended: Final = "evt_reserveSwitch_hosting_ended"
 evt_reserveSwitch_hosting_failed: Final = "evt_reserveSwitch_hosting_failed"
 evt_reserveSwitch_hosting_refused: Final = "evt_reserveSwitch_hosting_refused"
@@ -238,6 +239,8 @@ evt_reserveJournal_wait_dropped: Final = "evt_reserveJournal_wait_dropped"
 evt_channel_at_primary: Final = "evt_channel_at_primary"
 evt_channel_foreign_owner: Final = "evt_channel_foreign_owner"
 evt_channel_guest_not_answering: Final = "evt_channel_guest_not_answering"
+evt_channel_guest_webhook_restored: Final = "evt_channel_guest_webhook_restored"
+evt_channel_guest_webhook_stalled: Final = "evt_channel_guest_webhook_stalled"
 evt_channel_handed: Final = "evt_channel_handed"
 evt_channel_pool_core_lost: Final = "evt_channel_pool_core_lost"
 evt_channel_pool_ok: Final = "evt_channel_pool_ok"
@@ -384,21 +387,22 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reservePair_zone_tools_failed: (),
     evt_reserveSwitch_dns_record_anomaly: ("missing", "multiple", "foreign"),
     evt_reserveSwitch_dns_record_back: (),
-    evt_reserveSwitch_dns_record_change_failed: ("provider_refused", "own_address_unknown", "fact_timeout"),
+    evt_reserveSwitch_dns_record_change_failed: ("provider_refused", "own_address_unknown", "fact_timeout", "manual"),
     evt_reserveSwitch_dns_record_confirmed: (),
     evt_reserveSwitch_dns_record_manual_needed: ("back", "move", "forced"),
     evt_reserveSwitch_dns_record_unconfirmed: (),
     evt_reserveSwitch_dns_token_rotation_needed: (),
     evt_reserveSwitch_forced_home: ("journal", "replica"),
     evt_reserveSwitch_forced_without_merge: (),
+    evt_reserveSwitch_guest_took_over: ("rf", "code", "dead"),
     evt_reserveSwitch_hosting_ended: (),
-    evt_reserveSwitch_hosting_failed: ("zone_gone", "blocked", "launch_failed"),
+    evt_reserveSwitch_hosting_failed: ("zone_gone", "blocked", "launch_failed", "aborted"),
     evt_reserveSwitch_hosting_refused: (),
     evt_reserveSwitch_hosting_started: ("button", "rf", "code", "dead"),
-    evt_reserveSwitch_kept: ("tg", "relaunch", "record", "serve"),
-    evt_reserveSwitch_move_failed: ("released",),
+    evt_reserveSwitch_kept: ("relaunch", "record", "serve"),
+    evt_reserveSwitch_move_failed: ("released", "not_released"),
     evt_reserveSwitch_moved: ("button", "rf", "code", "dead"),
-    evt_reserveSwitch_peer_kept: ("relaunch", "record", "serve", "tg"),
+    evt_reserveSwitch_peer_kept: ("relaunch", "record", "serve", "tg", "other"),
     evt_reserveSwitch_primary_back: ("auto", "manual"),
     evt_reserveSwitch_return_failed: ("retry", "final"),
     evt_reserveSwitch_return_resumed: ("with_bot", "vpn_only"),
@@ -432,6 +436,8 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_channel_at_primary: (),
     evt_channel_foreign_owner: (),
     evt_channel_guest_not_answering: (),
+    evt_channel_guest_webhook_restored: (),
+    evt_channel_guest_webhook_stalled: (),
     evt_channel_handed: (),
     evt_channel_pool_core_lost: (),
     evt_channel_pool_ok: (),
