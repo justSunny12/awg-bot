@@ -17,6 +17,10 @@
 (отказало действие «после доставки»), повторяется следующим тактом без второй
 отправки.
 
+После простоя (интерфейс молчал, несрочного одному адресату накопилось много)
+очередь отдаёт вместо событий сводку: одно сообщение без звука «сколько и о
+чём», исход — всем её событиям разом. Срочные в сводку не входят.
+
 Работает в процессе агента: договор тот же, каким интерфейс будет ходить к
 агенту по проводу.
 """
@@ -32,7 +36,9 @@ from typing import Callable
 from awgbot.bot import notifier
 from awgbot.bot.events import markup
 from awgbot.common import config
-from awgbot.proto.eventq import DELIVERED, FAILED_NETWORK, FAILED_OTHER, Event
+from awgbot.bot import keyboards as kb
+from awgbot.proto.eventq import DELIVERED, FAILED_NETWORK, FAILED_OTHER, Digest, Event
+from awgbot.render import digest as digest_words
 from awgbot.render import events as render
 
 log = logging.getLogger("awgbot.events.telegram")
@@ -115,11 +121,20 @@ class Adapter:
         events = self._services.agent.events
         for seq, outcome in list(self._unacked.items()):
             await asyncio.to_thread(self._ack, seq, outcome)
-        batch = await asyncio.to_thread(events.pull, CHANNEL, 0, BATCH, digest=False)
-        fresh = [ev for ev in batch.events if ev.seq not in self._inflight and ev.seq not in self._unacked]
+        batch = await asyncio.to_thread(events.pull, CHANNEL, 0, BATCH)
+        busy = self._inflight | set(self._unacked)
+        fresh: list[Event | Digest] = [ev for ev in batch.events if ev.seq not in busy]
+        # сводка, чьи события уже в пути или ждут повтора подтверждения, второй раз не уходит
+        fresh += [d for d in batch.digests if not busy & set(d.seqs)]
         if fresh:
-            await notifier.paced(fresh, self._one)
+            await notifier.paced(fresh, self._send)
         return len(fresh)
+
+    async def _send(self, item: Event | Digest) -> None:
+        if isinstance(item, Digest):
+            await self._digest(item)
+        else:
+            await self._one(item)
 
     # ── одно событие ─────────────────────────────────────────────────────────
 
@@ -143,6 +158,28 @@ class Adapter:
             await notifier.send_event(self._bot, tg_id, text, keys, silent,
                                       on_sent=lambda: note("delivered"), on_fail=note)
 
+    async def _digest(self, d: Digest) -> None:
+        """Сводка после простоя одному адресату: одно сообщение без звука; исход — всем её событиям."""
+        addrs = await asyncio.to_thread(self._addresses_of, d.to.role, d.to.pid)
+        if not addrs:
+            log.info("сводка → %s: адреса в Telegram нет", d.to.role)
+            for seq in d.seqs:
+                await asyncio.to_thread(self._ack, seq, FAILED_OTHER)
+            return
+        text = digest_words.marked(d.groups, d.mailed)
+        tally = _Tally(len(addrs))
+        self._inflight.update(d.seqs)
+
+        def note(why: str) -> None:                   # зовётся из нити уведомителя
+            if tally.note(why):
+                outcome = tally.outcome()
+                for seq in d.seqs:
+                    self._settle(seq, outcome)
+
+        for tg_id in addrs:
+            await notifier.send_event(self._bot, tg_id, text, kb.hide_only(), True,
+                                      on_sent=lambda: note("delivered"), on_fail=note)
+
     def _settle(self, seq: int, outcome: str | None) -> None:
         self._inflight.discard(seq)
         if outcome is not None:
@@ -160,18 +197,21 @@ class Adapter:
     # ── адресат, текст, звук ─────────────────────────────────────────────────
 
     def _addresses(self, ev: Event) -> list[int]:
+        return self._addresses_of(ev.role, ev.pid)
+
+    def _addresses_of(self, role: str, pid: int) -> list[int]:
         """Адреса адресата в Telegram по порядку привязок; пусто — писать некуда."""
         ident = self._services.agent.identity
-        if ev.pid:
+        if pid:
             try:
-                who = ident.get(ev.pid)
+                who = ident.get(pid)
             except Exception:                         # noqa: BLE001 — участника больше нет
                 return []
-        elif ev.role == "admin":
+        elif role == "admin":
             who = ident.admin()
             if who is None:                           # администратор ещё не назван участником: аккаунт установки
                 return [int(config.ADMIN_ID)] if int(config.ADMIN_ID or 0) else []
-        elif ev.role == "peer_admin":
+        elif role == "peer_admin":
             targets = getattr(self._services, "reserve_peer_admin_targets", None)   # у шлюза такой роли нет
             return [int(u) for u in targets()] if targets is not None else []
         else:

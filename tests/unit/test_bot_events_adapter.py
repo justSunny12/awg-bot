@@ -303,3 +303,48 @@ def test_the_letter_is_the_plain_form_and_goes_only_when_mail_is_on():
     assert "<code>" not in sent[0] and "evt_health_no_such_fact" in sent[1] and "<code>" not in sent[1]
     services.on = False
     assert send(known) is False and len(sent) == 2
+
+
+# ── сводка после простоя ─────────────────────────────────────────────────────
+
+def _aged(w, minutes: int) -> None:
+    """Все ждущие события — выпущены `minutes` минут назад (интерфейс молчал)."""
+    from datetime import datetime
+    clock = w.events._clock
+    at = str(clock.moment(datetime.now(timezone.utc) - timedelta(minutes=minutes)))
+    w.kernel.conn().execute("UPDATE ev_outbox SET at = ?", (at,))
+    w.kernel.conn().commit()
+
+
+async def test_after_idle_calm_events_come_as_one_silent_digest_and_all_are_acked(w):
+    seqs = [w.refused(f"DUMMY-{i}") for i in range(11)]
+    _aged(w, 10)
+    assert await w.adapter.tick() == 1
+    for seq in seqs:
+        await _settled(w, seq, "acked")
+    assert [s[0] for s in w.bot.sent] == [ADMIN_A, ADMIN_B], "сводка — одним сообщением на аккаунт"
+    assert all(silent for _to, _text, silent, _keys in w.bot.sent)
+    assert await w.adapter.tick() == 0 and len(w.bot.sent) == 2
+
+
+async def test_many_events_at_once_without_idle_come_one_by_one(w):
+    seqs = [w.refused(f"DUMMY-{i}") for i in range(11)]
+    assert await w.adapter.tick() == 11
+    for seq in seqs:
+        await _settled(w, seq, "acked")
+    assert len(w.bot.sent) == 22
+
+
+async def test_a_digest_the_channel_did_not_take_waits_and_goes_again(w):
+    seqs = [w.refused(f"DUMMY-{i}") for i in range(11)]
+    _aged(w, 10)
+    w.bot.fail = {ADMIN_A: TelegramNetworkError(method=None, message="DUMMY"),
+                  ADMIN_B: TelegramNetworkError(method=None, message="DUMMY")}
+    await w.adapter.tick()
+    for seq in seqs:
+        await _settled(w, seq, "new")
+    w.bot.fail = {}
+    assert await w.adapter.tick() == 1
+    for seq in seqs:
+        await _settled(w, seq, "acked")
+    assert len(w.bot.sent) == 2

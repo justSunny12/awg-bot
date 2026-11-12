@@ -418,6 +418,8 @@ def test_more_than_ten_calm_events_fold_into_a_digest_and_urgent_ones_do_not(w):
     calm += [w.ev.emit("evt_health_today")[0], w.ev.emit("evt_health_today")[0]]
     alarm, = w.ev.emit("evt_health_alarm", "", {"n": 50})
     user, = w.ev.emit("evt_health_people", "plain", {}, to=[To("user", 3)])
+    assert len(w.ev.pull(TG).events) == 13 and w.ev.pull(TG).digests == (), "много событий разом — не простой"
+    w.later(minutes=2)
     batch = w.ev.pull(TG)
     assert [e.seq for e in batch.events] == [alarm, user]
     digest, = batch.digests
@@ -440,6 +442,7 @@ def test_the_digest_counts_what_was_already_mailed(w):
     seqs = [w.ev.emit("evt_health_note", "", {"n": i})[0] for i in range(11)]
     w.kernel.conn().execute("UPDATE ev_outbox SET mailed = ? WHERE seq IN (?, ?)", ("DUMMY", seqs[0], seqs[1]))
     w.kernel.conn().commit()
+    w.later(minutes=2)
     assert w.ev.pull(TG).digests[0].mailed == 2
 
 

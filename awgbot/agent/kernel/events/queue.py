@@ -44,8 +44,10 @@ log = logging.getLogger("awgbot.kernel.events")
 
 ADMIN: Final = "admin"
 ROLE_WIDE: Final = ("admin", "peer_admin")           # роли, которым можно сказать, не называя участника
-# сводка после простоя: ждущих несрочных у адресата больше — или старшему из них больше часа
+# сводка после простоя: ждущих несрочных у адресата больше и старший ждёт дольше, чем интерфейс молчит
+# между тактами (просто много событий разом — не простой: они идут по одному), — или старшему больше часа
 DIGEST_OVER: Final = 10
+DIGEST_IDLE: Final = timedelta(minutes=2)
 DIGEST_AFTER: Final = timedelta(hours=1)
 KEEP_DAYS: Final = 14                                # сколько помнятся события, которые уже не ждут
 KEEP_ROWS: Final = 5000
@@ -218,7 +220,8 @@ class Events:
         digests: list[Digest] = []
         for to, rows in calm.items():
             oldest = self._clock.parse(rows[0].at)
-            if len(rows) > DIGEST_OVER or (len(rows) > 1 and now - oldest > DIGEST_AFTER):
+            waited = now - oldest
+            if (len(rows) > DIGEST_OVER and waited >= DIGEST_IDLE) or (len(rows) > 1 and waited > DIGEST_AFTER):
                 groups: dict[str, int] = {}
                 for ev in rows:
                     group = self._group(ev)
