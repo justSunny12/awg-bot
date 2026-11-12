@@ -170,6 +170,20 @@ async def test_the_unpair_dialog_without_transit_has_no_tail(ui, fake_bot):
     assert last_screen(nav)[0].endswith("Подключить заново можно только новым приглашением")
 
 
+async def test_the_unpair_dialog_says_that_the_dns_record_settings_go_with_the_pair(ui, fake_bot):
+    """Удаление пары стирает и провайдера записи с токеном — диалог говорит об этом, когда провайдер задан."""
+    rp.settle(ui)
+    nav = _nav(fake_bot)
+    await card_h.unpair_ask(_cb(nav, fake_bot), ui)
+    plain, _ = last_screen(nav)
+    ui.rsv_update("rsv_dns", provider="dyndns2", token="DUMMY")
+    assert ui.reserve_dns_provider() != "manual", "подготовка: провайдер не задан"
+    nav = _nav(fake_bot)
+    await card_h.unpair_ask(_cb(nav, fake_bot), ui)
+    text, _ = last_screen(nav)
+    assert text.startswith(plain) and len(text) > len(plain), "о настройке DNS-записи диалог молчит"
+
+
 # ── «Alpha» глазами просящего: строки «📤» ─────────────────────────────────
 
 SINCE = "2026-11-02T14:05:00+05:00"

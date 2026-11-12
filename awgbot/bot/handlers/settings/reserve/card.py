@@ -199,7 +199,8 @@ async def unpair_ask(cb: CallbackQuery, services):
         await cb.answer(ui.toast_cap(why), show_alert=True)
         return
     rfv = await call(services.reserve_rfpeer_view) if hasattr(services, "reserve_rfpeer_view") else {}
-    await edit(cb, st_t.unpair_dialog(await call(services.reserve_peer_name), rfv), rkb.confirm_unpair())
+    dns = (await call(services.reserve_dns_provider)) != "manual" if hasattr(services, "reserve_dns_provider") else False
+    await edit(cb, st_t.unpair_dialog(await call(services.reserve_peer_name), rfv, dns=dns), rkb.confirm_unpair())
     await cb.answer()
 
 

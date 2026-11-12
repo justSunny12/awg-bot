@@ -58,10 +58,14 @@ class ReserveCodeWindowMixin:
                                                      text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
                                                      kind=ev.evt_reserveQuorum_code_needed, variant="at_primary")])]
                 return []
-            opened = bool(self.rsv_get("rsv_peer_admin").get("opened"))
-            notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.quorum_code_needed_reserve(primary, since, n, v, t, opened, off_mine),
+            # оба сервера ведёт один аккаунт: он в этом чате, «не запускал бота» — не про него; запрос кода —
+            # одним сообщением с кнопкой ввода, а не парой (себе и «администратору второго сервера»)
+            same = bool(pid) and int(pid) == int(config.ADMIN_ID)
+            opened = bool(self.rsv_get("rsv_peer_admin").get("opened")) or same
+            notes = [Notification(tg_id=int(config.ADMIN_ID), keyboard="peer_code" if same else "", force_sound=same,
+                                  text=rn.quorum_code_needed_reserve(primary, since, n, v, t, opened, off_mine, same_admin=same),
                                   kind=ev.evt_reserveQuorum_code_needed, variant="at_reserve")]
-            if pid and opened:
+            if pid and opened and not same:
                 notes.append(Notification(tg_id=pid, force_sound=True, keyboard="peer_code",
                                           text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
                                           kind=ev.evt_reserveQuorum_code_needed, variant="at_primary"))

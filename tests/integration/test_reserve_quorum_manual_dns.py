@@ -44,7 +44,6 @@ def _told(acts) -> list:
 
 
 def test_a_manual_record_blocks_the_take_and_tells_the_admin_once_per_episode(box):
-    box.online = False
     c = Cand(box)
     _manual(box)
     assert box.s.reserve_open_block() == box.s.reserve_dns_manual_why(), "условие: мешает только запись «вручную»"
@@ -69,6 +68,22 @@ def test_a_manual_record_blocks_the_take_and_tells_the_admin_once_per_episode(bo
     assert _told(back) == [] and not (box.s.rsv_get("rsv_view").get("quo_manual") or {}).get("told")
     # новый эпизод — снова уведомление
     assert len(_told(_majority_no(c))) == 1, "новый эпизод без уведомления"
+
+
+def test_without_the_pair_link_the_notice_does_not_advise_the_button(box):
+    """Кнопке переезда в боте основы нужен линк пары: без связи с основой совет «переведи кнопкой»
+    невыполним — карточка резерва в это же время говорит, что ручной переезд недоступен."""
+    from awgbot.domain.notices import reserve_quorum as rq
+    box.online = False
+    c = Cand(box)
+    _manual(box)
+    told = _told(_majority_no(c))
+    assert len(told) == 1, "уведомления без линка нет"
+    name, me = box.s.reserve_peer_name(), str(config.SERVER_NAME or "")
+    since = str((box.s.rsv_get("rsv_view").get("quo_manual") or {}).get("since") or "")
+    assert told[0].text == rq.quorum_manual_dns(name, me, since, 3, 3, linked=False)
+    assert told[0].text != rq.quorum_manual_dns(name, me, since, 3, 3, linked=True), "текст без линка — тот же"
+    assert not told[0].text.endswith(".")
 
 
 def test_other_blocks_do_not_speak_of_the_manual_record(box):

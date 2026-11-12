@@ -78,6 +78,25 @@ def test_own_uns_with_silent_gateways_opens_the_code_window_and_tells_both_admin
     assert notes(c.run(60)) == [], "Т-К21 повторяется на каждом такте"
 
 
+def test_one_admin_of_both_servers_gets_one_request_with_the_code_button(c, monkeypatch):
+    """Оба сервера ведёт один аккаунт: он в этом чате, «ещё не запускал этого бота» — не про него.
+    Запрос кода — одним сообщением с кнопкой ввода и со звуком, окно помнит, что администратор зван."""
+    from awgbot.domain.notices import reserve_quorum as rq
+    monkeypatch.setattr(c.s, "reserve_peer_admin_id", lambda: int(config.ADMIN_ID))
+    c.own("uns")
+    ns = notes(c.tick())
+    cw = _code(c)
+    assert cw.get("open") and cw.get("told"), cw
+    assert len(ns) == 1 and int(ns[0].tg_id) == int(config.ADMIN_ID), ns
+    n = ns[0]
+    assert n.keyboard == "peer_code" and n.force_sound, n
+    assert eventkit.names([n]) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve")]
+    name, since = c.s.reserve_peer_name(), str(cw.get("since") or "")
+    assert n.text == rq.quorum_code_needed_reserve(name, since, 1, 3, 2, True, "", same_admin=True)
+    for opened in (True, False):
+        assert n.text != rq.quorum_code_needed_reserve(name, since, 1, 3, 2, opened, ""), "текст — как двум администраторам"
+
+
 def test_without_the_peer_admin_only_my_admin_is_told_that_nobody_can_be_written_to(c):
     c.b.peer_admin_opened(False)
     c.own("uns")

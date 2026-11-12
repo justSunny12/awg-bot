@@ -6,7 +6,8 @@ from ...fmt import _e
 from ..common import _n, _when
 
 
-def unpair_dialog(name: str, rfpeer: dict | None = None) -> str:
+def unpair_dialog(name: str, rfpeer: dict | None = None, *, dns: bool = False) -> str:
+    """`dns` — у сервера настроен провайдер DNS-записи: настройка живёт с парой и уйдёт с ней."""
     tail = ""
     r = rfpeer or {}
     if r.get("use"):                                          # Т-РТ5: мой РФ-доступ идёт через его шлюзы
@@ -16,7 +17,9 @@ def unpair_dialog(name: str, rfpeer: dict | None = None) -> str:
     return (f"🗑 <b>Удалить резерв {_n(name)}?</b>\n\n"
             f"Линк пары снимется, данные для переезда у {_n(name)} перестанут обновляться, его точка ключа и "
             "экран администратора второго сервера в этом боте — прочь. Второй сервер получит уведомление, когда будет на "
-            "связи. Подключить заново можно только новым приглашением" + tail)
+            "связи. Подключить заново можно только новым приглашением"
+            + ("\n\nНастройка DNS-записи (провайдер и токен) тоже удалится — после нового сопряжения её придётся "
+               "задать заново" if dns else "") + tail)
 
 
 def ready_off_dialog(name: str) -> str:

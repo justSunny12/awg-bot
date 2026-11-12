@@ -37,7 +37,7 @@ class ReserveQuorumManualMixin:
         self.rsv_update("rsv_view", quo_manual={"told": True, "since": since})
         from awgbot.domain.notices import reserve_quorum as rq
         text = rq.quorum_manual_dns(self.reserve_peer_name(), str(config.SERVER_NAME or ""), since,
-                                    len(c.no_nodes()), c.v)
+                                    len(c.no_nodes()), c.v, linked=bool(self.reserve_online()))
         return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, force_sound=True,
                                          kind=ev.evt_reserveQuorum_take_blocked, variant="manual_dns")])]
 
