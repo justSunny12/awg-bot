@@ -74,16 +74,13 @@ async def run_gateway_nobot() -> None:
     # планировщик — после итога обновления, как у входа с ботом
     scheduler = setup_gateway_scheduler(services, None, send=mail.deliver, resend=mail.resend)
 
-    # канал до сервера AWG: уведомления — приёмнику; правки сообщений нет (не вышло —
-    # клиент канала скажет отдельным уведомлением); вопрос документа ждёт `awg-bot ask`
+    # канал до сервера AWG: уведомления — приёмнику; правки сообщений нет вовсе (крючок не
+    # ставится: клиент канала без него говорит отдельным уведомлением и не строит текстов
+    # бота для сообщения, которого у шлюза без бота быть не может); вопрос документа ждёт `awg-bot ask`
     try:
-        async def _chan_edit(chat_id: int, message_id: int, text: str, *, hide: bool = False) -> bool:
-            return False
-
         async def _chan_ask(section: str) -> None:
             log.info("канал линка: вопрос сервера AWG (%s) ждёт ответа на шлюзе — sudo awg-bot ask", section)
         linkclient.set_notify(mail.say)
-        linkclient.set_edit(_chan_edit)
         linkclient.set_ask(_chan_ask)
         linkclient.ensure(services)
     except Exception as e:                               # noqa: BLE001

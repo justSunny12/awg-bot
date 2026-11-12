@@ -224,7 +224,7 @@ async def test_the_channel_hooks_go_to_the_receiver_and_the_question_waits(monke
         assert isinstance(box, gwmail.Mailbox) and run.sched_kw["bot"] is None
         assert run.sched_kw["resend"] == box.resend
         assert linkclient._notify == box.say, "уведомления канала — не приёмнику"
-        assert await linkclient._edit(1, 2, "DUMMY") is False, "правка сообщения у шлюза без бота «вышла»"
+        assert linkclient._edit is None, "у шлюза без бота поставлен крючок правки сообщений — править нечего"
         await linkclient._ask("mail")                      # вопрос ждёт терминала: ничего не падает и не шлёт
         await linkclient._notify("DUMMY <b>note</b>")
         assert any(r.name == "awgbot.gwmail" and r.levelno == logging.INFO and "DUMMY note" in r.getMessage()
