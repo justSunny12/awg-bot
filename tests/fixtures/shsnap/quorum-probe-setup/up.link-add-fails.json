@@ -1,0 +1,85 @@
+{
+ "script": "install/quorum-probe-setup.sh",
+ "argv": "--up '<T>/in/probe.conf'",
+ "env": {
+  "QUO_IF": "awgqah"
+ },
+ "rc": 1,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "RTNETLINK answers: Operation not supported",
+  "ОШИБКА: интерфейс зонда awgqah не поднялся",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "modprobe amneziawg",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns add awg-quo",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo ip link set lo up",
+   "rc": null
+  },
+  {
+   "cmd": "ip link set lo up",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo sysctl -qw net.ipv4.ip_forward=0",
+   "rc": null
+  },
+  {
+   "cmd": "sysctl -qw net.ipv4.ip_forward=0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo ip link show awgqah",
+   "rc": null
+  },
+  {
+   "cmd": "ip link show awgqah",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link add 'awgq<PID>' type amneziawg",
+   "rc": 2
+  }
+ ],
+ "tree": {
+  "<R>/run/netns/": {
+   "mode": "0755"
+  },
+  "<R>/run/netns/awg-quo": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  },
+  "<R>/var/lib/awg-bot/": {
+   "mode": "0755"
+  },
+  "<R>/var/lib/awg-bot/quorum/": {
+   "mode": "0700"
+  },
+  "<R>/var/lib/awg-bot/quorum/awgqah.port": {
+   "mode": "0644",
+   "sha256": "0c3aa90a544e9a3ba4947164440baeda50594f1d767530bd89d83a42ce6a333b",
+   "text": [
+    "8789",
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

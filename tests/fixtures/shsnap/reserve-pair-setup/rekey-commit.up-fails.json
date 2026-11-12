@@ -1,0 +1,55 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--rekey-commit",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "ОШИБКА: линк на новых ключах не поднялся — прежние возвращены",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awgpair",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick down awgpair",
+   "conf": "3b38cab502ceee60",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick up awgpair",
+   "conf": "3b38cab502ceee60",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link show awgpair",
+   "rc": 1
+  },
+  {
+   "cmd": "awg-quick up awgpair",
+   "conf": "330785b25166eada",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awgpair.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/awg-pair.service": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": [
+  "<R>/etc/amnezia/amneziawg/awgpair.conf.next"
+ ]
+}

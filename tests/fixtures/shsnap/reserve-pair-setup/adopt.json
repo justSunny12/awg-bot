@@ -1,0 +1,68 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--adopt",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "adopt: ok",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl enable awg-pair.service",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awgpair",
+   "rc": 1
+  },
+  {
+   "cmd": "awg-quick up awgpair",
+   "conf": "d8f7bace73e3d706",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awgpair.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/awg-pair.service": {
+   "mode": "0644",
+   "sha256": "a647788c2282d3cfa289660dcb5cba85be1322984d05afed677d8dcda6a3bfa0",
+   "text": [
+    "[Unit]",
+    "Description=awg-bot: линк пары серверов AWG (резерв)",
+    "After=network-online.target",
+    "Wants=network-online.target",
+    "",
+    "[Service]",
+    "Type=oneshot",
+    "RemainAfterExit=yes",
+    "Environment=PAIR_IF=awgpair",
+    "ExecStart=<R>/usr/local/sbin/reserve-pair-setup.sh --reassert",
+    "ExecStop=<R>/usr/local/sbin/reserve-pair-setup.sh --down",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    ""
+   ]
+  },
+  "<R>/usr/local/sbin/reserve-pair-setup.sh": {
+   "mode": "0755",
+   "text": "= script"
+  }
+ },
+ "gone": []
+}

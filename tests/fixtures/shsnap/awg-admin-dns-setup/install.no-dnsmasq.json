@@ -1,0 +1,21 @@
+{
+ "script": "install/awg-admin-dns-setup.sh",
+ "argv": "install 10.8.1.1",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "[admin-dns:ОШИБКА] нет dnsmasq — сначала свой резолвер пользователей (awg-resolver-setup.sh install)",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": []
+}

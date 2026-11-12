@@ -1,0 +1,101 @@
+{
+ "script": "install/routing-link-setup.sh",
+ "argv": "--rekey-revert",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "rekey: reverted",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awglink",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick down awglink",
+   "conf": "71d0cf06a6faa080",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick up awglink",
+   "conf": "71d0cf06a6faa080",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awglink.conf": {
+   "mode": "0600",
+   "sha256": "71d0cf06a6faa080f45ba7603cab7c4e1ab703196bebc996af4043bb3c75ed20",
+   "text": [
+    "# link, seed",
+    "[Interface]",
+    "Address = 10.99.99.1/30",
+    "ListenPort = 443",
+    "PrivateKey = <DUMMY-vpsprev>",
+    "Table = off",
+    "Jc = 5",
+    "Jmin = 10",
+    "Jmax = 50",
+    "S1 = 20",
+    "S2 = 30",
+    "S3 = 40",
+    "S4 = 50",
+    "H1 = 100000-150000",
+    "H2 = 600000000-600100000",
+    "H3 = 1100000000-1100100000",
+    "H4 = 1600000000-1600100000",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-gwpubprev>",
+    "PresharedKey = <DUMMY-pskprev>",
+    "AllowedIPs = 0.0.0.0/0",
+    "PersistentKeepalive = 25-35",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awg-link@.service": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/root/gw-awglink.conf": {
+   "mode": "0600",
+   "sha256": "0b58420295193452fb232d41fffeb7bfbfbad0b066b2759954cb1cc6963aded9",
+   "text": [
+    "[Interface]",
+    "Address = 10.99.99.2/30",
+    "PrivateKey = <DUMMY-gwprev>",
+    "Jc = 5",
+    "Jmin = 10",
+    "Jmax = 50",
+    "S1 = 20",
+    "S2 = 30",
+    "S3 = 40",
+    "S4 = 50",
+    "H1 = 100000-150000",
+    "H2 = 600000000-600100000",
+    "H3 = 1100000000-1100100000",
+    "H4 = 1600000000-1600100000",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-vpspubprev>",
+    "PresharedKey = <DUMMY-pskprev>",
+    "Endpoint = 198.51.100.7:443",
+    "AllowedIPs = 10.8.1.0/24, 10.99.99.0/30",
+    "PersistentKeepalive = 25-35",
+    ""
+   ]
+  }
+ },
+ "gone": [
+  "<R>/etc/amnezia/amneziawg/awglink.conf.prev",
+  "<R>/root/gw-awglink.conf.prev"
+ ]
+}

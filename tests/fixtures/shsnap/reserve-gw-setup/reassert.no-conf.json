@@ -1,0 +1,21 @@
+{
+ "script": "install/reserve-gw-setup.sh",
+ "argv": "--reassert",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "reassert: конфига нет",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": []
+}

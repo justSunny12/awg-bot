@@ -1,0 +1,21 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "dropin",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "[resolver] резолвера нет — drop-in не нужен",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": []
+}

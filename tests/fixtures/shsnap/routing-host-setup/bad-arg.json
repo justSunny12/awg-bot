@@ -1,0 +1,21 @@
+{
+ "script": "install/routing-host-setup.sh",
+ "argv": "--bogus",
+ "env": {},
+ "rc": 2,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "неизвестный аргумент: --bogus",
+  ""
+ ],
+ "calls": [],
+ "tree": {
+  "<R>/etc/awg-bot/conf/app.yaml": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

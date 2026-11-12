@@ -1,0 +1,222 @@
+{
+ "script": "install/quorum-probe-setup.sh",
+ "argv": "--selftest",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "RESULT_SOCKET_AT_HOST=1",
+  "RESULT_TUNNEL_PING=1",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "modprobe amneziawg",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns del awgquotst-z",
+   "rc": 1
+  },
+  {
+   "cmd": "ip netns del awgquotst-c",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link del awgquotv0",
+   "rc": 1
+  },
+  {
+   "cmd": "ip link del awgquotst",
+   "rc": 1
+  },
+  {
+   "cmd": "ip netns add awgquotst-z",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns add awgquotst-c",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link add awgquotv0 type veth peer name awgquotv1",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link set awgquotv1 netns awgquotst-c",
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr add 192.0.2.5/30 dev awgquotv0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link set awgquotv0 up",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-c ip addr add 192.0.2.6/30 dev awgquotv1",
+   "rc": null
+  },
+  {
+   "cmd": "ip addr add 192.0.2.6/30 dev awgquotv1",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-c ip link set awgquotv1 up",
+   "rc": null
+  },
+  {
+   "cmd": "ip link set awgquotv1 up",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-c ip link set lo up",
+   "rc": null
+  },
+  {
+   "cmd": "ip link set lo up",
+   "rc": 0
+  },
+  {
+   "cmd": "awg genkey",
+   "rc": 0
+  },
+  {
+   "cmd": "awg pubkey",
+   "stdin": [
+    "<DUMMY-key0001>"
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "awg genkey",
+   "rc": 0
+  },
+  {
+   "cmd": "awg pubkey",
+   "stdin": [
+    "<DUMMY-key0002>"
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "ip link add awgquotst type amneziawg",
+   "rc": 0
+  },
+  {
+   "cmd": "awg set awgquotst private-key /dev/stdin listen-port 45998 peer <DUMMY-pub0002> allowed-ips 10.255.88.2/32",
+   "stdin": [
+    "<DUMMY-key0001>"
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "ip addr add 10.255.88.1/30 dev awgquotst",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link set awgquotst up",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-c ip link add awgqtst type amneziawg",
+   "rc": null
+  },
+  {
+   "cmd": "ip link add awgqtst type amneziawg",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-c awg set awgqtst private-key /dev/stdin peer <DUMMY-pub0001> allowed-ips 10.255.88.1/32 endpoint 192.0.2.5:45998",
+   "rc": null
+  },
+  {
+   "cmd": "awg set awgqtst private-key /dev/stdin peer <DUMMY-pub0001> allowed-ips 10.255.88.1/32 endpoint 192.0.2.5:45998",
+   "stdin": [
+    "<DUMMY-key0002>"
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-c ip link set awgqtst netns awgquotst-z",
+   "rc": null
+  },
+  {
+   "cmd": "ip link set awgqtst netns awgquotst-z",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-z ip link set lo up",
+   "rc": null
+  },
+  {
+   "cmd": "ip link set lo up",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-z ip addr add 10.255.88.2/32 dev awgqtst",
+   "rc": null
+  },
+  {
+   "cmd": "ip addr add 10.255.88.2/32 dev awgqtst",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-z ip link set awgqtst up",
+   "rc": null
+  },
+  {
+   "cmd": "ip link set awgqtst up",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-z ip route add 10.255.88.1/32 dev awgqtst",
+   "rc": null
+  },
+  {
+   "cmd": "ip route add 10.255.88.1/32 dev awgqtst",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awgquotst-z ping -c1 -W3 10.255.88.1",
+   "rc": null
+  },
+  {
+   "cmd": "ping -c1 -W3 10.255.88.1",
+   "rc": 0
+  },
+  {
+   "cmd": "awg show awgquotst latest-handshakes",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns del awgquotst-z",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns del awgquotst-c",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link del awgquotv0",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link del awgquotst",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/run/netns/": {
+   "mode": "0755"
+  }
+ },
+ "gone": []
+}

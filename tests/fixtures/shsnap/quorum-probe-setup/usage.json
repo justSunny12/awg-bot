@@ -1,0 +1,16 @@
+{
+ "script": "install/quorum-probe-setup.sh",
+ "argv": "",
+ "env": {},
+ "rc": 2,
+ "stdout": [
+  "использование: <R>/opt/awg-bot/install/quorum-probe-setup.sh --up <conf>|--down <имя>|--wipe|--status|--selftest",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [],
+ "tree": {},
+ "gone": []
+}

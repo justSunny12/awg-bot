@@ -1,0 +1,17 @@
+{
+ "script": "install/quorum-probe-setup.sh",
+ "argv": "--status",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "ns=absent",
+  "ifaces=",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [],
+ "tree": {},
+ "gone": []
+}

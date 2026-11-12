@@ -1,0 +1,21 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--adopt",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "ОШИБКА: конфига линка пары нет — принимать нечего",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": []
+}

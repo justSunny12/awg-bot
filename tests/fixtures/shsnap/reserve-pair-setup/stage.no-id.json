@@ -1,0 +1,21 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--stage",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  "ОШИБКА: нет PAIR_ID",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": []
+}
