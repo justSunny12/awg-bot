@@ -130,7 +130,7 @@ def test_link_script_rekey_mode_regenerates_keys():
     text = (ROOT / "install" / "routing-link-setup.sh").read_text(encoding="utf-8")
     assert re.search(r"--rekey\)\s+MODE=\"apply\"; REKEY=1", text)
     block = text.split('if [ "$REKEY" = "1" ] && [ -f "$CONF" ]; then', 1)[1].split("fi", 1)[0]
-    assert "awg-quick down $LINK_IF" in block and "rm -f $CONF" in block
+    assert 'awg-quick down "$LINK_IF"' in block and 'rm -f "$CONF"' in block
     assert text.index('if [ "$REKEY" = "1" ]') < text.index('if [ -f "$CONF" ] && [ "$MODE" = "apply" ]'), \
         "снятие конфига — раньше проверки «уже настроено», иначе rekey выходит ни с чем"
 
