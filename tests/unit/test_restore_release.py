@@ -146,13 +146,13 @@ def test_the_asset_is_fetched_before_the_launch_and_passed_to_restore(services, 
     assert github["fetched"] == ["v4.0.1"] and open(path, "rb").read() == BLOB
     import os
     assert os.stat(path).st_mode & 0o777 == 0o600
-    from awgbot.infra import detach
+    from awgbot.infra.updates import install
     spawned = []
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, unit_prefix: spawned.append(argv))
+    monkeypatch.setattr(install, "restore", lambda copy, release, version: spawned.append((copy, release, version)))
     services.launch_restore("/x/restore-pending.tgz.enc", path)
-    assert spawned[0][2:] == ["restore", "--yes", "--release", path, "/x/restore-pending.tgz.enc"]
+    assert spawned[0] == ("/x/restore-pending.tgz.enc", path, "")
     services.launch_restore("/x/restore-pending.tgz.enc")
-    assert spawned[1][2:] == ["restore", "--yes", "/x/restore-pending.tgz.enc"]
+    assert spawned[1] == ("/x/restore-pending.tgz.enc", "", "")
 
 
 def test_a_failed_download_launches_nothing(services, github):

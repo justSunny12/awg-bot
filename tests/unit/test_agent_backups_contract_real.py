@@ -62,7 +62,7 @@ def _why(call) -> dict:
 
 def test_a_copy_goes_from_the_button_to_a_started_restore(real, monkeypatch):
     from awgbot.domain.selfupdate import marks
-    from awgbot.infra import detach
+    from awgbot.infra.updates import install
     bk = real.agent.backups
     made = bk.make()
     path = cfg.BACKUP_DIR / made.names[0]
@@ -73,12 +73,12 @@ def test_a_copy_goes_from_the_button_to_a_started_restore(real, monkeypatch):
     assert real.restore_stashed(insp.fp) is not None, "кнопка прежнего слоя не видит отложенную копию"
     spawned = []
     monkeypatch.setattr(marks, "install_busy", lambda: False)
-    monkeypatch.setattr(detach, "spawn_detached", lambda argv, unit_prefix: spawned.append((argv, unit_prefix)))
+    monkeypatch.setattr(install, "restore", lambda copy, release, version: spawned.append((copy, release, version)))
     prepared = bk.restore_prepare(insp.fp)
     assert prepared.created_at == insp.created_at and not getattr(real, "_restore_running", False)
     bk.restore_start(insp.fp)
-    [(argv, prefix)] = spawned
-    assert argv[:4] == ["bash", str(cfg.BASE_DIR / "awg-bot.sh"), "restore", "--yes"] and prefix == "awg-bot-restore"
+    [(copy, release, version)] = spawned
+    assert copy == str(cfg.BACKUP_DIR / "restore-pending.tgz.enc") and release == "" and version == ""
     assert real._restore_running is True and real.restore_stashed(insp.fp) is None
 
 

@@ -267,8 +267,8 @@ def test_prepare_then_start_runs_restore_once_outside(st):
     assert pending.read_bytes() == b"DUMMY-copy" and st.w.calls[-1] == ("running", False)
     assert _why(lambda: st.bk.restore_start("bbbbbbbbbbbb")) == {"why": bm.NO_FILE}
     assert st.bk.restore_start(FP) is None
-    [spawn] = [c for c in st.w.calls if c[0] == "spawn"]
-    assert spawn[1] == ("bash", str(st.root / "base" / "awg-bot.sh"), "restore", "--yes", str(pending))
+    [started] = [c for c in st.w.calls if c[0] == "restore"]
+    assert started[1:] == (str(pending), "", "")
     assert st.bk.stashed(FP) is None and st.w.running is True
     assert _why(lambda: st.bk.restore_start(FP)) == {"why": bm.RUNNING}
     st.w.running = False
@@ -281,7 +281,7 @@ def test_start_without_a_prepared_copy_or_with_its_file_gone_is_no_file(st):
     st.bk.restore_prepare(FP)
     (st.root / "backups" / _restore.RESTORE_PENDING).unlink()
     assert _why(lambda: st.bk.restore_start(FP)) == {"why": bm.NO_FILE}
-    assert not [c for c in st.w.calls if c[0] == "spawn"]
+    assert not [c for c in st.w.calls if c[0] == "restore"]
 
 
 def test_a_launch_that_fails_says_launch_and_lets_the_button_be_pressed_again(st, tmp_path):

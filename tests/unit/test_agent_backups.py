@@ -330,11 +330,9 @@ def test_the_same_release_needs_no_network_and_a_refusal_is_the_release_class(st
     assert st.bk.prepare_release({"release": {"kind": "up"}}) == "/nonexistent/DUMMY-release.tgz"
 
 
-def test_restore_runs_outside_with_the_previous_command(st):
-    Backups.launch(st.host, st.ports.setup.base_dir(), "/nonexistent/DUMMY.tgz.enc", "/nonexistent/DUMMY-rel.tgz")
-    [(what, argv, prefix)] = st.w.calls
-    assert argv == ("bash", str(st.root / "base" / "awg-bot.sh"), "restore", "--yes", "--release",
-                    "/nonexistent/DUMMY-rel.tgz", "/nonexistent/DUMMY.tgz.enc") and prefix == "awg-bot-restore"
+def test_restore_is_started_by_the_host_service_with_the_files_only(st):
+    Backups.launch(st.host, "/nonexistent/DUMMY.tgz.enc", "/nonexistent/DUMMY-rel.tgz", "4.9.1")
+    assert st.w.calls == [("restore", "/nonexistent/DUMMY.tgz.enc", "/nonexistent/DUMMY-rel.tgz", "4.9.1")]
 
 
 def test_the_markers_are_read_once(st):

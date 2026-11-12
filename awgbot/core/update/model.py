@@ -15,6 +15,8 @@ Sha256 = Annotated[str, Min(64), Max(64)]    # sha256 строчными hex
 SigText = Annotated[str, Max(SIG_MAX)]   # текст файла подписи; пусто — подписи у выпуска нет
 Version = Annotated[str, Max(32)]
 PrevState = Literal["none", "pending", "kept", "dropped", "busy"]   # слово итога `__prev_data_sweep`
+PATH_MAX = 256                           # знаков в пути файла восстановления: каталог копий и имя файла
+HostPath = Annotated[str, Max(PATH_MAX)]  # полный путь файла на хосте; пусто — файла нет
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,11 @@ WORDS: Final[Mapping[str, str]] = {
     **_SIGN_WORDS,
     NO_SIG: "у выпуска нет файла подписи",
 }
+# причина отказа `denied` запуска восстановления (`restore`): слова для человека — у вызывающего
+RESTORE_COPY: Final = "copy"             # файл копии не по правилу: не в каталоге копий, ссылка, не обычный файл
+RESTORE_RELEASE: Final = "release"       # архив выпуска копии не по тому же правилу
+RESTORE_VERSION: Final = "version"       # версия выпуска копии не по форме
+INSTALL_BUSY: Final = "install_busy"     # идёт установка, фиксация или откат (замок установки занят)
 # без ключей в поставке подписи нет вовсе: тот же код `sha_mismatch` значит иное
 UNSIGNED_SHA: Final = "архив не тот, что сверен с выпуском (sha256 не совпал)"
 
@@ -59,5 +66,6 @@ def denial(data: Mapping[str, object]) -> str:
     return WORDS.get(why, why)
 
 
-__all__ = ["ARCHIVE_MAX", "HOLD", "SIG_MAX", "Hold", "Sha256", "SigText", "Version", "Accepted", "PrevState", "PrevData",
-           "NO_SIG", "WORDS", "UNSIGNED_SHA", "denial"]
+__all__ = ["ARCHIVE_MAX", "HOLD", "SIG_MAX", "PATH_MAX", "Hold", "Sha256", "SigText", "Version", "HostPath", "Accepted",
+           "PrevState", "PrevData", "NO_SIG", "WORDS", "UNSIGNED_SHA", "RESTORE_COPY", "RESTORE_RELEASE",
+           "RESTORE_VERSION", "INSTALL_BUSY", "denial"]

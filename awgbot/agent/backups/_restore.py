@@ -2,7 +2,7 @@
 _restore.py — копии (см. __init__): копия из чата — на диск шифрованной
 (restore-pending.tgz.enc, 0600: `awg-bot restore` расшифрует её фразой из базы
 во временный каталог операции и удалит при любом исходе), запуск `awg-bot
-restore` вне cgroup бота и маркер его итога.
+restore` службой хоста вне групп процессов частей и маркер его итога.
 
 Файл вопроса «♻️ Восстановить?» — на диске, а не в данных диалога FSM: любой
 state.clear() (другой диалог, /start) стирал бы его, и кнопка отвечала «нет
@@ -118,14 +118,13 @@ def prepare_release(m: Backups, plan: dict[str, Any] | None) -> str:
     return m.p.release.fetch(full)
 
 
-def launch(host: Host, base_dir: Path, path: str, release: str = "") -> None:
-    """awg-bot restore --yes — ВНЕ нашего cgroup: он остановит сервис,
+def launch(host: Host, path: str, release: str = "", version: str = "") -> None:
+    """awg-bot restore --yes — ВНЕ групп процессов частей: он остановит сервис,
     подменит БД/конфиги и запустит бота заново; итог доложит новый процесс
-    по маркеру restore-done.json. release — выпуск бэкапа, уже скачанный:
-    переход на него до слияния."""
-    script = str(base_dir / "awg-bot.sh")
-    argv = ["bash", script, "restore", "--yes"] + (["--release", release] if release else []) + [path]
-    host.spawn(argv, unit_prefix="awg-bot-restore")
+    по маркеру restore-done.json. Ставит его служба хоста: установленный
+    скрипт и аргументы — её, отсюда — только файлы. release — выпуск бэкапа,
+    уже скачанный: переход на него до слияния; version — его версия."""
+    host.restore(path, release, version)
 
 
 def done_pending(files: Files, data_dir: Path) -> bool:

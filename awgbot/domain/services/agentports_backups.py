@@ -5,7 +5,7 @@ agentports_backups.py — порты модуля копий агента над
 момент вызова: тесты подменяют методы на экземпляре (`db_snapshot_bytes`,
 `make_backup`, `backup_rekey_busy`, `_wait`, `gateway_rekey_active`,
 `email_account`, …), атрибуты фасадов и настроек (`awg.read_local`,
-`detach.spawn_detached`, `meta.ROOT_DIR`, `awglock.generation`, `config.*`,
+`updates.install.restore`, `meta.ROOT_DIR`, `awglock.generation`, `config.*`,
 `settings.*`) и сроки на прежнем пути (`EVENT_SETTLE_S` прежнего пакета,
 `RESTORE_WAIT_MIN` текстов копий), и подмена доходит до модуля. Где прежний код
 спрашивал `hasattr` о соседе, порт молчит, если соседа нет: так тот же модуль
@@ -273,7 +273,7 @@ class Files:
 
 
 class Host:
-    """Конфиг интерфейса AWG и запуск вне своей контрольной группы. Без экземпляра:
+    """Конфиг интерфейса AWG и запуск восстановления службой хоста. Без экземпляра:
     запуск восстановления прежний слой зовёт и с класса."""
 
     def awg_conf(self):
@@ -283,9 +283,9 @@ class Host:
         except awg.AwgError:
             return None
 
-    def spawn(self, argv, unit_prefix) -> None:
-        from awgbot.infra import detach
-        detach.spawn_detached(argv, unit_prefix=unit_prefix)
+    def restore(self, copy, release, version) -> None:
+        from awgbot.infra.updates import install
+        install.restore(copy, release, version)
 
     def install_busy(self):
         from awgbot.domain.selfupdate import marks

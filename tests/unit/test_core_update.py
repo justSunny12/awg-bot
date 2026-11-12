@@ -122,7 +122,7 @@ def test_operation_kinds_and_time_classes():
     ops = ops_of(update_api.Api, "update")
     assert {n: kind_of(f) for n, f in ops.items()} == {"apply": "act", "alive": "act", "commit": "act",
                                                         "revert": "act", "revert_ready": "read",
-                                                        "prev_sweep": "act"}
+                                                        "prev_sweep": "act", "restore": "act"}
     assert {time_ms(f) for f in ops.values()} == {timeouts.CLASS_MS["apply"]}
     assert U.CHECK_S * 1000 < timeouts.CLASS_MS["apply"] and U.SPAWN_S * 1000 < timeouts.CLASS_MS["apply"]
     assert M.ARCHIVE_MAX == 256 << 20 and M.SIG_MAX == verify.SIG_MAX

@@ -26,6 +26,7 @@ from awgbot.agent.backups.live import Ready
 from awgbot.agent.backups.model import (GUEST, INSTALL_BUSY, LAUNCH, NO_FILE, NO_PHRASE, RUNNING, SHORT, BackupsState,
                                         Channel, Inspection, Made, Prepared, RestoreDone, RestoreMerge, WaitFact)
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.common import version as _version
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Fd
 
@@ -133,11 +134,20 @@ def restore_prepare(m: Backups, fp: str) -> Prepared:
             if release:
                 _remove(m, release)                   # скачанный выпуск без запуска — прочь
             raise
-        m.live.ready = Ready(fp=fp, path=path, release=release)
+        m.live.ready = Ready(fp=fp, path=path, release=release, version=_release_version(plan, release))
     finally:
         m.p.hooks.running_set(False)
     return Prepared(created_at=str(stash.get("created_at") or "")[:40],
                     release=_contract.release_step(plan.get("release")))
+
+
+def _release_version(plan: dict[str, Any], release: str) -> str:
+    """Версия выпуска копии, на который переходит восстановление, — службе хоста
+    для журнала: номером версии без «v»; перехода нет или номер не разобрать —
+    пусто (не названа: запуск от неё не зависит)."""
+    rel = plan.get("release") if release else None
+    got = _version.parse(str(rel.get("version") or "")) if isinstance(rel, dict) else None
+    return ".".join(map(str, got)) if got else ""
 
 
 def restore_start(m: Backups, fp: str) -> None:
@@ -148,8 +158,8 @@ def restore_start(m: Backups, fp: str) -> None:
         failed(NO_FILE)
     m.p.hooks.running_set(True)
     try:
-        _restore.launch(m.p.host, m.p.setup.base_dir(), ready.path, ready.release)
-    except Exception as e:                           # noqa: BLE001 — запуск вне процесса: ответ исполнителя как есть
+        _restore.launch(m.p.host, ready.path, ready.release, ready.version)
+    except Exception as e:                           # noqa: BLE001 — запуск службой хоста: её отказ словами как есть
         m.p.hooks.running_set(False)
         m.live.ready = None
         if ready.release:

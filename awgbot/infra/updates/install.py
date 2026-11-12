@@ -1,5 +1,6 @@
-"""install.py — часть пакета updates (см. __init__): установка выпуска и её
-служебные команды через службу хоста — прежние имена над телом модуля агента
+"""install.py — часть пакета updates (см. __init__): установка выпуска, её
+служебные команды и запуск восстановления из резервной копии через службу
+хоста — прежние имена над телом модуля агента
 (`awgbot/agent/updates/self/install.py`).
 
 Тело отказывает кодом (`Refused`); здесь — слова для человека: `UpdateError`
@@ -16,7 +17,8 @@ from typing import Any, Callable, TypeVar
 from awgbot.agent.updates.self import install as _body
 from awgbot.agent.updates.self.install import _SHA, _SIG_OVERSIZE, SERVICE_UNIT, Refused, sig_text
 from awgbot.common import config
-from awgbot.core.update.model import ARCHIVE_MAX, PrevData, denial
+from awgbot.core.update.model import (ARCHIVE_MAX, INSTALL_BUSY, RESTORE_COPY, RESTORE_RELEASE, RESTORE_VERSION,
+                                      PrevData, denial)
 from awgbot.proto.errors import RemoteError
 
 from .model import UpdateError
@@ -24,10 +26,16 @@ from .model import UpdateError
 T = TypeVar("T")
 
 GUEST_REFUSED = "гостевой экземпляр обновлением хоста не управляет"
+GUEST_RESTORE = "гостевой экземпляр восстановлением хоста не управляет"
 # что звали — началом строки отказа
 _WHAT = {"apply": "запуск обновления", "alive": "фиксация обновления", "commit": "фиксация набора",
          "revert": "откат набора", "revert_ready": "проверка отката", "prev_sweep": "уборка снимка данных",
-         "restart": "перезапуск бота"}
+         "restart": "перезапуск бота", "restore": "запуск восстановления"}
+# отказ службы хоста запуску восстановления (`denied{why}`) — словами
+_RESTORE_DENIED = {INSTALL_BUSY: "сейчас идёт обновление, фиксация или откат",
+                   RESTORE_COPY: "файл копии не в каталоге резервных копий или не обычный файл",
+                   RESTORE_RELEASE: "архив выпуска копии не в каталоге резервных копий или не обычный файл",
+                   RESTORE_VERSION: "версия выпуска копии не по форме"}
 
 
 class _Core:
@@ -62,6 +70,13 @@ def _refusal(what: str, e: RemoteError) -> str:
     return text
 
 
+def _restore_words(what: str, e: RemoteError) -> str:
+    if e.name == "denied":
+        why = str(e.data.get("why") or "")
+        return f"восстановление отклонено: {_RESTORE_DENIED.get(why, why)}"
+    return _refusal(what, e)
+
+
 def _words(what: str, e: RemoteError) -> str:
     if e.name == "denied":
         if e.data.get("why") == "guest":
@@ -78,13 +93,13 @@ def words(e: Refused) -> str:
     """Отказ тела — словами для человека."""
     what = _WHAT.get(str(e.what or ""), "")
     if e.why == "guest":
-        return GUEST_REFUSED
+        return GUEST_RESTORE if e.what == "restore" else GUEST_REFUSED
     if e.why == "no_sha":
         return "у поставки нет sha256, сверенного с выпуском, — обновление отклонено"
     if e.why == "write":
         return f"не удалось записать поставку: {e.error}"
     if e.why == "remote" and isinstance(e.error, RemoteError):
-        return _words(what, e.error)
+        return (_restore_words if e.what == "restore" else _words)(what, e.error)
     return f"{what}: {e.error}"
 
 
@@ -143,5 +158,17 @@ def restart_service() -> None:
     _said(lambda: _body.restart_service(CORE))
 
 
-__all__ = ["GUEST_REFUSED", "SERVICE_UNIT", "CORE", "Refused", "apply", "alive", "commit", "revert", "revert_ready",
-           "prev_sweep", "restart_service", "sig_text", "words", "_SHA", "_SIG_OVERSIZE"]
+def restore(copy: str, release: str = "", version: str = "") -> None:
+    """Запустить `awg-bot restore --yes [--release <архив>] <копия>` — его
+    ставит временным юнитом служба хоста: файл копии и скачанный выпуск копии
+    (`release`; пусто — перехода нет) — в каталоге резервных копий, `version` —
+    версия выпуска копии (пусто — не названа). Ответ — когда юнит поставлен;
+    итог доложит следующий старт по маркеру.
+
+    Отказ — `UpdateError` с причиной для человека: восстановление не запущено,
+    сервис работает как прежде."""
+    _said(lambda: _body.restore(CORE, copy, release, version))
+
+
+__all__ = ["GUEST_REFUSED", "GUEST_RESTORE", "SERVICE_UNIT", "CORE", "Refused", "apply", "alive", "commit", "revert",
+           "revert_ready", "prev_sweep", "restart_service", "restore", "sig_text", "words", "_SHA", "_SIG_OVERSIZE"]

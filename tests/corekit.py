@@ -152,6 +152,11 @@ class FakeHost:
         absolute(path)
         return path in self.files
 
+    def regular(self, path: str) -> bool:
+        """Обычный файл — есть в `files` и не записан ссылкой в `links` (ссылку тест кладёт сам)."""
+        absolute(path)
+        return path in self.files and path not in self.links
+
     def names(self, path: str) -> tuple[str, ...]:
         absolute(path)
         prefix = path.rstrip("/") + "/"

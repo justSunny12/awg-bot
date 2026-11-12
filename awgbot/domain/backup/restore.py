@@ -1,6 +1,6 @@
 """
 restore.py — часть пакета backup (см. __init__): копия из чата — на диск
-шифрованной, запуск `awg-bot restore` вне cgroup бота и маркер его итога —
+шифрованной, запуск `awg-bot restore` службой хоста и маркер его итога —
 прежние имена над модулем копий агента (`agent/backups/_restore.py`; там же —
 почему файл вопроса на диске, а не в данных диалога).
 """
@@ -54,11 +54,11 @@ class BackupRestoreMixin:
 
     @staticmethod
     def launch_restore(path: str, release: str = "") -> None:
-        """awg-bot restore --yes — ВНЕ нашего cgroup; release — выпуск бэкапа,
-        уже скачанный."""
-        from awgbot.common import config
+        """awg-bot restore --yes — ВНЕ групп процессов частей, его ставит служба
+        хоста; release — выпуск бэкапа, уже скачанный. Отказ — `UpdateError`
+        словами."""
         from awgbot.domain.services.agentports_backups import Host
-        Backups.launch(Host(), config.BASE_DIR, path, release)
+        Backups.launch(Host(), path, release)
 
     @staticmethod
     def restore_done_pending() -> bool:

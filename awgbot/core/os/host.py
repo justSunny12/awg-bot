@@ -58,6 +58,8 @@ class Host(Protocol):
     def remove(self, path: str) -> bool:
         """Удалить файл; `False` — его и не было."""
     def exists(self, path: str) -> bool: ...
+    def regular(self, path: str) -> bool:
+        """Обычный файл, сам, а не по ссылке (ссылка на файл — `False`); пути нет — `False`."""
     def names(self, path: str) -> tuple[str, ...]:
         """Имена в каталоге; каталога нет — пусто."""
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
@@ -206,6 +208,13 @@ class LinuxHost:
     def exists(self, path: str) -> bool:
         absolute(path)
         return os.path.lexists(path)
+
+    def regular(self, path: str) -> bool:
+        absolute(path)
+        try:
+            return stat.S_ISREG(os.lstat(path).st_mode)
+        except OSError:
+            return False
 
     def names(self, path: str) -> tuple[str, ...]:
         absolute(path)

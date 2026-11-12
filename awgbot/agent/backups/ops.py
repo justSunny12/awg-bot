@@ -224,8 +224,8 @@ class Backups:
         return _restore.stash_dir(backup_dir)
 
     @staticmethod
-    def launch(host: Host, base_dir: Path, path: str, release: str = "") -> None:
-        _restore.launch(host, base_dir, path, release)
+    def launch(host: Host, path: str, release: str = "", version: str = "") -> None:
+        _restore.launch(host, path, release, version)
 
     @staticmethod
     def done_pending(files: Files, data_dir: Path) -> bool:

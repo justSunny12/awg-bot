@@ -306,10 +306,10 @@ class Host:
     def awg_conf(self) -> str | None:
         return self.w.awg_conf
 
-    def spawn(self, argv: list[str], unit_prefix: str) -> None:
+    def restore(self, copy: str, release: str, version: str) -> None:
         if self.w.spawn_fails is not None:
             raise self.w.spawn_fails
-        self.w.calls.append(("spawn", tuple(argv), unit_prefix))
+        self.w.calls.append(("restore", copy, release, version))
 
     def install_busy(self) -> bool:
         return self.w.install_busy

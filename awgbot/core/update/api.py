@@ -1,7 +1,9 @@
-"""api.py — договор модуля update: установка выпуска и её служебные команды.
+"""api.py — договор модуля update: установка выпуска, её служебные команды и
+запуск восстановления из резервной копии.
 
 Установщик (`awg-bot update`, `__update_commit`, `__update_revert`,
-`__update_guard --alive`) останавливает агента и сам core, поэтому идёт
+`__update_guard --alive`, `awg-bot restore`) останавливает агента, а
+установка и переход восстановления на выпуск копии — и сам core, поэтому идёт
 временным юнитом systemd вне обоих; core его запускает и итога не ждёт —
 итог приходит метками на диске новому процессу агента. Команды, которые
 ничего не останавливают (`__update_revert --check`, `__prev_data_sweep`),
@@ -17,7 +19,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from awgbot.core.update.model import Accepted, Hold, PrevData, Sha256, SigText
+from awgbot.core.update.model import Accepted, Hold, HostPath, PrevData, Sha256, SigText, Version
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Fd
 
@@ -65,3 +67,22 @@ class Api(Protocol):
         срок хранения вышел — снимок убирается (`dropped`), иначе ответ говорит,
         что с ним (`none`, `pending`, `kept` с моментом `until`, `busy`).
         Ненулевой код, срок, итог не по форме, установщика нет — `failed`."""
+
+    @act
+    def restore(self, copy: HostPath, release: HostPath, version: Version) -> None:
+        """Запустить восстановление из резервной копии: установленный `awg-bot
+        restore --yes [--release <архив>] <копия>` временным юнитом — он
+        останавливает агента (при переходе на выпуск копии — и core) и итога
+        здесь никто не ждёт: его читает следующий старт агента по маркерам.
+        `copy` — файл копии, `release` — архив выпуска копии, уже скачанный
+        агентом (пусто — перехода нет; подпись — рядом, `<архив>.sig`: её
+        проверяет сам `restore` до остановки служб), `version` — версия выпуска
+        копии для журнала (пусто — не названа). Агент называет данные, а не
+        команду: программу и аргументы составляет core.
+
+        Файлы — только в каталоге резервных копий приложения, прямо в нём,
+        обычным файлом и не ссылкой: иначе `denied{why: copy}` или
+        `denied{why: release}`; версия не по форме — `denied{why: version}`;
+        идёт установка, фиксация или откат — `denied{why: install_busy}`.
+        Ответ — когда юнит поставлен; не поставлен или установщика нет на
+        хосте — `failed`."""

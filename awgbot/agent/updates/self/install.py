@@ -34,7 +34,7 @@ _SIG_OVERSIZE: Final = "?"
 _SHA: Final = re.compile(r"[0-9a-f]{64}")
 
 # что звали — для слов отказа
-What = Literal["apply", "alive", "commit", "revert", "revert_ready", "prev_sweep", "restart"]
+What = Literal["apply", "alive", "commit", "revert", "revert_ready", "prev_sweep", "restart", "restore"]
 Why = Literal["guest", "no_sha", "write", "remote", "arg"]
 
 
@@ -144,3 +144,14 @@ def restart_service(core: Core) -> None:
     if core.guest():
         raise Refused("guest")
     _core("restart", lambda: core.unit().restart(SERVICE_UNIT))
+
+
+def restore(core: Core, copy: str, release: str = "", version: str = "") -> None:
+    """Запустить восстановление из резервной копии: `awg-bot restore --yes`
+    временным юнитом ставит служба хоста — программу и аргументы составляет
+    она, агент называет файл копии, скачанный выпуск копии (`release`, пусто —
+    перехода нет) и его версию. Ответ — когда юнит поставлен; итог читает
+    следующий старт по маркерам."""
+    if core.guest():
+        raise Refused("guest", "restore")
+    _core("restore", lambda: core.update().restore(copy, release, version))
