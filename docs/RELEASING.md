@@ -230,7 +230,7 @@ GitHub `vX.Y.Z.P — …`.
   `handlers/hide.py` — «Скрыть», `domain/evidence.py` — улики живости,
   `infra/hostmetrics.py`, `infra/hostfacts.py`, `infra/corejob.py`,
   `infra/corewords.py`, `infra/updates/install.py`,
-  `infra/systemd.py`, `infra/bootid.py`, вообще `util/…` (`util/kvfile.py`, `util/nets.py`,
+  `infra/bootid.py`, вообще `util/…` (`util/kvfile.py`, `util/nets.py`,
   `util/lanspace.py` — адреса в туннеле: вычисляет сервер, показывает агент,
   и перевод с показом не должны разойтись; `util/jointoken.py` — токен
   подключения: выпускает сервер, разбирают `awg-bot join` и установщик на sh

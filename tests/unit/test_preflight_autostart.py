@@ -122,10 +122,13 @@ def test_the_quick_unit_is_only_read_by_the_host_service(core_inproc):
     assert ei.value.name == "invalid"
 
 
-def test_the_guest_instance_asks_systemctl_itself(monkeypatch, core_inproc):
-    """Гостевой экземпляр к службе хоста не ходит: прежний `systemctl is-enabled` из зоны."""
-    from awgbot.infra import coreclient, systemd
+def test_the_guest_instance_asks_nobody_about_autostart(monkeypatch, core_inproc):
+    """Гостевой экземпляр об автозагрузке юнитов хоста не спрашивает никого: службу хоста он
+    не видит, systemd хоста ему закрыт, а юниты эти — не его; замечаний о них он не пишет."""
+    import subprocess
+    from awgbot.infra import coreclient
     monkeypatch.setattr(config, "GUEST", True)
     monkeypatch.setattr(coreclient, "_stub", lambda module, api: pytest.fail(f"гость взял клиента core «{module}»"))
-    monkeypatch.setattr(systemd, "enabled_state", lambda unit: f"word-of-{unit}")
-    assert preflight._unit_enabled("awg-bot") == "word-of-awg-bot"
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("гость запустил программу"))
+    assert preflight._unit_enabled("awg-bot") == ""
+    assert preflight._host_autostart_warnings() == []

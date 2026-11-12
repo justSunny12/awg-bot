@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import subprocess
 import threading
-import types
 from pathlib import Path
 
 from awgbot.common import config
 from awgbot.core.os.host import Done
 from awgbot.core.unit import ops as unit_ops
-from awgbot.infra import gwguard, systemd
+from awgbot.infra import gwguard
 from awgbot.util import gwlink
 from tests.corekit import SCRIPTS, File
 
@@ -158,10 +157,6 @@ class _Unit:
             return self.marker if str(p) == target and not rest else real_path(p, *rest)
 
         monkeypatch.setattr(gwguard, "Path", _path)
-        fake = types.SimpleNamespace(run=self._run, CompletedProcess=subprocess.CompletedProcess,
-                                     SubprocessError=subprocess.SubprocessError,
-                                     TimeoutExpired=subprocess.TimeoutExpired)
-        monkeypatch.setattr(systemd, "subprocess", fake)
 
     # ── юнит на хосте core ───────────────────────────────────────────────────
     def put(self, text: str, mode: int = 0o600) -> None:

@@ -118,7 +118,7 @@ def joined(svc, tmp_path, monkeypatch, core_inproc):
     которое собрал core, и при успехе ставит файл на место."""
     import base64
     from awgbot.common import config
-    from awgbot.infra import gwguard, systemd
+    from awgbot.infra import gwguard
     from tests.unit._gw_unit_common import on_setup
     from tools import join as tjoin
     gpriv, _ = keypair()
@@ -152,11 +152,6 @@ def joined(svc, tmp_path, monkeypatch, core_inproc):
         def __init__(self, rc, out):
             self.returncode, self.stdout, self.stderr = rc, out, b""
 
-    def run(argv, **kw):
-        return _P(0, b"")
-    fake = __import__("types").SimpleNamespace(
-        run=run, TimeoutExpired=subprocess.TimeoutExpired, SubprocessError=subprocess.SubprocessError)
-    monkeypatch.setattr(systemd, "subprocess", fake)        # systemctl юнита обвязки — через infra/systemd
     svc.runs = runs
     svc.link = link
     svc.core = core_inproc

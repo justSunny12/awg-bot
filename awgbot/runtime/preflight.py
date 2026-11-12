@@ -316,11 +316,11 @@ def _unit_enabled(unit: str) -> str:
     узнать. На хосте — `UnitFileState` из `unit.state` у службы хоста: юнит
     ответил, а файла юнита нет (пустое состояние файла) — `not-found`, как
     говорил `systemctl is-enabled`; служба хоста не ответила — пусто, замечание
-    без факта не пишем. Гостевой экземпляр службу хоста не спрашивает — прежний
-    `systemctl is-enabled` из зоны."""
+    без факта не пишем. Гостевой экземпляр не спрашивает никого — пусто: юниты эти —
+    хоста резерва, а не его (свой юнит гостя ставит и держит служба хоста), службу
+    хоста он не видит, и systemd хоста ему закрыт."""
     if config.GUEST:
-        from awgbot.infra import systemd
-        return systemd.enabled_state(unit)
+        return ""
     from awgbot.infra import coreclient
     try:
         got = coreclient.unit().state(unit if unit.endswith(".service") else f"{unit}.service")
