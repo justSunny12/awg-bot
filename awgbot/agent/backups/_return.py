@@ -1,7 +1,7 @@
 """_return.py — слияние возврата пользователей с резерва операцией модуля.
 
-Тело — трёхстороннее слияние `merge/reserve.py::merge` (то же, что резерв зовёт
-прежним путём): реплика ложится в живую базу на месте, отметка — той же
+Тело — трёхстороннее слияние `merge/reserve.py::merge`; операцию зовёт резерв
+на шаге слияния возврата: реплика ложится в живую базу на месте, отметка — той же
 транзакцией. Здесь — только перевод: отметка договора — в пару (ключ, значение)
 тела, итог тела — в `MergeReport`, отказ тела с причиной договора — в
 `failed{why}`; отказ без причины договора и ошибки базы уходят как есть.
@@ -24,12 +24,13 @@ def _text(value: Any) -> str:
 
 
 def _lost(row: Mapping[str, Any]) -> LostRow:
-    """Строка отчёта тела: у сироты — `kind` и имя профиля, у уступившей — колонка и значение."""
+    """Строка отчёта тела: у сироты — `kind` и имя профиля, у уступившей — колонка,
+    значение и имя профиля, если тело его знает (у устройства)."""
     if row.get("kind") == "orphan":
         return LostRow(kind="orphan", table=str(row["table"]), id=int(row["id"]), name=_text(row.get("name")),
                        owner=_text(row.get("owner")))
     return LostRow(kind="conflict", table=str(row["table"]), id=int(row["id"]), name=_text(row.get("name")),
-                   column=_text(row.get("column")), value=_text(row.get("value")))
+                   column=_text(row.get("column")), value=_text(row.get("value")), owner=_text(row.get("owner")))
 
 
 def merge_return(cur: str, base: str, rep: str, no_delete: bool, mark: MergeMark | None) -> MergeReport:

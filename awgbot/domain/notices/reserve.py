@@ -22,7 +22,8 @@ from awgbot.util import timeutil
 
 from .reserve_fmt import _e, _n, _when
 from .reserve_move import (hosting_started, hosting_ended, hosting_failed, hosting_refused, hosting_without_bot, return_resumed,
-                           moved_to_reserve, returned_home, lost_device, lost_orphan, primary_back, move_failed,
+                           moved_to_reserve, returned_home, lost_device, lost_orphan, lost_profile, merge_failure,
+                           primary_back, move_failed,
                            return_failed, record_not_changed, record_own_unknown, record_manual_needed, record_missing,
                            record_multi, record_foreign, dns_token_rotate, client_moved, client_returned, forced_home,
                            take_tg_stuck, returned_without_replica, forced_no_merge, webhook_stuck_removed)
@@ -45,7 +46,8 @@ def peer_down(peer: str, since: str = "") -> str:
 __all__ = ["_e", "_n", "_when", "peer_down", "peer_up", "zone_tools_failed", "pair_unconfirmed", "pair_same_base", "peer_unpaired",
            "direction_off", "direction_on", "peer_admin_changed",
            "hosting_started", "hosting_ended", "hosting_failed", "hosting_refused", "hosting_without_bot", "return_resumed",
-           "moved_to_reserve", "returned_home", "lost_device", "lost_orphan", "primary_back", "move_failed",
+           "moved_to_reserve", "returned_home", "lost_device", "lost_orphan", "lost_profile", "merge_failure",
+           "primary_back", "move_failed",
            "return_failed", "record_not_changed", "record_own_unknown", "record_manual_needed", "record_missing",
            "record_multi", "record_foreign", "dns_token_rotate", "client_moved", "client_returned", "forced_home",
            "take_tg_stuck", "returned_without_replica", "forced_no_merge", "webhook_stuck_removed",

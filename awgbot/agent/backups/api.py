@@ -129,7 +129,8 @@ class Api(Protocol):
     def merge_return(self, cur: DbPath, base: DbPath, rep: DbPath, no_delete: bool,
                      mark: MergeMark | None = None) -> MergeReport:
         """Возврат пользователей с резерва: реплика `rep` сливается в живую базу
-        `cur` на месте против снимка `base` (служба основы остановлена).
+        `cur` на месте против снимка `base`; решения в это время никто не пишет:
+        служба остановлена или вызывающий придержал задания решений.
         `no_delete` — `base` не настоящий снимок: удалённое на резерве не
         выводится; `mark` ложится той же транзакцией. Отказы с откатом:
         `failed{why: peer_former | unruled | orphans}`."""

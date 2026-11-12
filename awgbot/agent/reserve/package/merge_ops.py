@@ -4,8 +4,13 @@ merge_ops.py — часть пакета reserve (см. __init__): слияни�
 
 `_return_merge`: реплика под K → `rep-<gen>.db`, база слияния `base-<gen>.db`
 (финальная реплика передачи или снимок пакета; нет — копия живой базы и
-слияние без удалений), трёхстороннее слияние (backup/merge/reserve), пиры
-клона и блокировки по итогу, учёт трафика через резерв, отчёт Т-РУ5б.
+слияние без удалений), трёхстороннее слияние операцией модуля копий
+(`backups.merge_return`, портом `_merge_port`), пиры клона и блокировки по
+итогу, учёт трафика через резерв, отчёт Т-РУ5б.
+
+Отказ слияния с причиной договора хранится кодом и данными (`_merge_refusal`),
+слова по нему строит текст уведомления; прочий отказ — словами исключения, как
+прежде.
 """
 from __future__ import annotations
 
@@ -16,7 +21,10 @@ import os
 
 from awgbot.common import config
 
+from awgbot.agent.backups import api as backups_api
+from awgbot.agent.backups.model import ORPHANS, PEER_FORMER, UNRULED, LostRow, MergeMark
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.proto.errors import ApiError
 import logging
 from typing import Any
 
@@ -26,12 +34,12 @@ log = logging.getLogger("awgbot.services")
 seal: Any = None                                    # awgbot.util.rsvpkg.seal
 Database: Any = None                                # awgbot.infra.db.Database — в момент вызова
 awg: Any = None                                     # awgbot.infra.awg — в момент вызова
-merge_mod: Any = None                               # awgbot.domain.backup.merge.reserve — в момент вызова
 rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
 ReserveMergeOpsMixin: Any = None                    # прежний класс-примесь: собирает прежний путь
 
 
 MERGED_KEY = "rsv_merged_gen"      # server_state: поколение пакета, чья реплика уже слита (той же транзакцией)
+_REFUSALS = (PEER_FORMER, UNRULED, ORPHANS)              # отказы слияния договора: хранятся кодом и данными
 
 
 def _e(s) -> str:
@@ -73,8 +81,9 @@ def _return_merge(self, blob: bytes, gen: int) -> dict:
     try:
         removed = [] if no_base else self._pubkeys_removed(base, rep)
         before = self._merge_watch_snapshot(base)
-        rpt = merge_mod.merge(self._db_path(), base, rep, no_delete=no_base,
-                              mark=(MERGED_KEY, str(episode)) if episode else None)
+        # задания решений придержаны вызывающим (шаг merge возврата): слияние пишет живую базу на месте
+        rpt = self._merge_port().merge_return(self._db_path(), base, rep, no_base,
+                                              MergeMark(MERGED_KEY, str(episode)) if episode else None)
         warnings = self._merge_watch_lines(before)
         if no_base:
             warnings.insert(0, "снимка для слияния не было — удалённое на резерве не выводилось")
@@ -108,10 +117,9 @@ def _return_merge(self, blob: bytes, gen: int) -> dict:
         except Exception as e:                            # noqa: BLE001
             log.warning("резерв: блокировки после слияния: %s", e)
         self._return_traffic(base, rep)
-        appended = getattr(rpt, "appended", {}) or {}
         report = {"clients": int(rpt.inserted.get("clients", 0)), "devices": int(rpt.inserted.get("devices", 0)),
                   "extensions": int(rpt.updated.get("client_subscription", 0)),
-                  "blocks": int(appended.get("client_block_histories", 0)),   # записи журнала блокировок с резерва
+                  "blocks": int(rpt.appended.get("client_block_histories", 0)),   # записи журнала блокировок с резерва
                   "peers_added": added, "peers_removed": len(removed),
                   "lost": [self._lost_line(x) for x in rpt.lost[:5]] + warnings[:5]}
         log.info("резерв: слияние: %s", json.dumps(report, ensure_ascii=False))
@@ -123,6 +131,32 @@ def _return_merge(self, blob: bytes, gen: int) -> dict:
                     os.unlink(p)
             except OSError:
                 pass
+
+
+def _merge_port(self) -> backups_api.Api:
+    """Модуль копий агента — исполнитель слияния возврата; берётся в момент вызова."""
+    return self.agent.backups
+
+
+def _merge_refusal(e: BaseException) -> tuple[Any, BaseException]:
+    """Что хранить об отказе слияния и что писать в журнал. Отказ договора — код и
+    данные словарём (слова по коду — у текста уведомления), в журнал — исходный отказ
+    тела с его словами. Прочий — первые 200 знаков слов исключения, как прежде; пусто —
+    имя класса: иначе первый же срыв совпал бы с «прежней ошибкой» (пустой) и ушёл тихо."""
+    if isinstance(e, ApiError) and e.name == "failed" and e.data.get("why") in _REFUSALS:
+        return dict(e.data), (e.__cause__ or e)
+    return (str(e)[:200] or type(e).__name__), e
+
+
+def _merged_clear(self) -> None:
+    """Сброс отметки слитого эпизода в конце возврата — своей записью, после смены
+    состояния возврата (её одной транзакцией с ней не свести: та меняет эпоху журнала
+    и готовит хвост). Обрыв между ними безвреден: к этому моменту ключ пары новый,
+    резерв прежний пакет снял, а новый отмечен к сборке, и поколение пакета строго
+    растёт — гость следующего переезда стартует с пакета старшего поколения, эпизод
+    следующего возврата больше оставшейся отметки, и его реплика сливается как обычно."""
+    self.db.set_state(MERGED_KEY, "")
+
 
 def _copy_db(src: str, dst: str) -> None:
     import sqlite3
@@ -183,11 +217,16 @@ def _pubkeys_removed(base: str, rep: str) -> list[str]:
             con.close()
     return sorted(pubs(base) - pubs(rep))
 
-def _lost_line(self, lost: dict) -> str:
-    if lost.get("kind") == "orphan":
-        return rn.lost_orphan(str(lost.get("name") or "?"), str(lost.get("owner") or "?"), self.reserve_peer_name())
-    return rn.lost_device(str(lost.get("name") or "?"), str(lost.get("owner") or "?"), str(lost.get("taken_by") or "?"),
-                          str(lost.get("taken_owner") or "?"), self.reserve_peer_name())
+def _lost_line(self, lost: LostRow) -> str:
+    """Строка Т-РУ5б о не вставшей строке — только из того, что несёт отчёт слияния:
+    сирота резерва; профиль основы, уступивший аккаунт Telegram; устройство основы,
+    уступившее адрес или ключ."""
+    reserve = self.reserve_peer_name()
+    if lost.kind == "orphan":
+        return rn.lost_orphan(lost.name, lost.owner, reserve)
+    if lost.table == "clients":
+        return rn.lost_profile(lost.name, reserve)
+    return rn.lost_device(lost.name, lost.owner, lost.column, reserve)
 
 def _return_traffic(self, base: str, rep: str) -> None:
     """Расход через резерв: сумма дельт счётчиков реплики против снимка."""

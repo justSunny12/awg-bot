@@ -26,8 +26,9 @@ reserve.py — трёхстороннее слияние при возврате
 администратора — этого хоста: их нет ни в снимке, ни в реплике, слияние их не
 читает и трогает только вместе с удалённым участником.
 
-Вход — пути трёх файлов SQLite, выход — итог в `cur` (на месте, под
-остановленным ботом) и отчёт. Вызывающий (возврат, этап 4) затем сверяет пиры
+Вход — пути трёх файлов SQLite, выход — итог в `cur` (на месте; решения в это
+время никто не пишет: служба остановлена или вызывающий придержал задания
+решений) и отчёт. Вызывающий (возврат, этап 4) затем сверяет пиры
 с конфигом, блокировки и делает `recheck`.
 
 Соседей прежнего слоя (часы показа, общие имена строк пары, белый список
@@ -118,7 +119,8 @@ def _counter(base, cur, rep) -> tuple[int, int | None]:
 
 def merge(cur_db: str, base_db: str, rep_db: str, *, no_delete: bool = False,
           mark: tuple[str, str] | None = None) -> Report:
-    """Слить реплику в живую базу основы на месте. Бот основы — остановлен.
+    """Слить реплику в живую базу основы на месте. Решения в это время никто не
+    пишет: служба остановлена или вызывающий придержал задания решений.
     `no_delete` — база не настоящий снимок (его нет: основа восстановлена из
     копии), удалённое на резерве не выводится, строки только добавляются и
     обновляются. `mark` — (ключ, значение) состояния, которые ложатся той же
@@ -277,7 +279,7 @@ def _insert_row(con, table, rules, cols, key, rk, rrow, rpt, id_map, parent) -> 
         if table == "devices":
             owner = con.execute("SELECT name FROM rep.clients WHERE id = ?", (rrow["client_id"],)).fetchone()
             rpt.lost.append({"table": table, "kind": "orphan", "id": int(rrow["id"]), "name": rrow["name"],
-                             "owner": str(owner["name"]) if owner is not None else "?"})
+                             "owner": str(owner["name"]) if owner is not None else ""})
         return
     own = table in P.OWN_ID
     _resolve_unique(con, table, values, rpt)
@@ -339,7 +341,12 @@ def _give_way(con, table: str, key: tuple[str, ...], k: tuple, row, col: str, rp
     снимка под этот аккаунт (в отчёт, как прежде профиль с занятым аккаунтом), и его
     участник, если он остался ни с чем. Код: прочь молча — действует код резерва."""
     if "name" in row.keys():
-        rpt.lost.append({"table": table, "id": int(row["id"]), "name": row["name"], "column": col, "value": row[col]})
+        lost = {"table": table, "id": int(row["id"]), "name": row["name"], "column": col, "value": row[col]}
+        if table == "devices":
+            # чьё устройство уступило — строкой отчёта, пока профиль основы на месте
+            owner = con.execute("SELECT name FROM main.clients WHERE id = ?", (row["client_id"],)).fetchone()
+            lost["owner"] = str(owner["name"]) if owner is not None else ""
+        rpt.lost.append(lost)
         _delete_row(con, table, key, k, rpt, count=False)
         return
     _delete_row(con, table, key, k, rpt, count=False)

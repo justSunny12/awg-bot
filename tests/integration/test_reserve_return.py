@@ -18,6 +18,7 @@ import os
 
 import pytest
 
+from awgbot.agent.backups.model import LostRow
 from awgbot.common import config, settings
 from awgbot.domain.services.reserve import outbound
 from awgbot.domain.services.types import ServiceError
@@ -493,7 +494,7 @@ def test_the_return_notice_shows_the_traffic_through_the_reserve_and_no_final_pe
 
 def test_lost_devices_of_the_report_are_listed_in_the_notice(away):
     svc = away.svc
-    line = svc._lost_line({"name": "Планшет", "owner": "Аня", "taken_by": "Ноутбук", "taken_owner": "Вера"})
+    line = svc._lost_line(LostRow(kind="conflict", table="devices", id=5, name="Планшет", column="address", owner="Аня"))
     _at_step(away, "relay", merge_report={"lost": [line]})
     text = notices(svc.reserve_wiped_in())[0].text
     assert "Не встало устройство" in text and "Планшет" in text and "Выдай" in text
@@ -577,7 +578,8 @@ def test_the_return_without_a_journal_sends_the_report_as_before_and_keeps_no_sn
     """Прежний путь (пара без журнала данных): Т-РУ5б — как раньше, снимков списков нет."""
     svc = away.svc
     svc.bot_username = "test_bot"
-    lines = [svc._lost_line({"name": f"Планшет {i}", "owner": "Аня", "taken_by": "Ноутбук", "taken_owner": "Вера"})
+    lines = [svc._lost_line(LostRow(kind="conflict", table="devices", id=i + 1, name=f"Планшет {i}", column="address",
+                                    owner="Аня"))
              for i in range(9)]
     _at_step(away, "relay", merge_report={"lost": lines})
     told = notices(svc.reserve_wiped_in())

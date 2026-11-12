@@ -14,7 +14,6 @@ from awgbot.domain.services.reserve import _wire
 
 _wire.inject(_m, {
     'HOSTING': ('awgbot.domain.services.reserve.state', 'HOSTING'),
-    'MERGED_KEY': ('awgbot.domain.services.reserve.merge_ops', 'MERGED_KEY'),
     'ReplicaMerged': ('awgbot.domain.services.reserve.merge_ops', 'ReplicaMerged'),
     '_LOCK': ('awgbot.domain.services.reserve.state', '_LOCK'),
     'timeutil': ('awgbot.util', 'timeutil'),

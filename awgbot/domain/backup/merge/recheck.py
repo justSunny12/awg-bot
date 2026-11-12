@@ -17,8 +17,9 @@ from awgbot.agent.backups.merge import recheck as _same
 
 
 @contextlib.contextmanager
-def _no_iptables():
-    """DROP накладывает restore по списку из итога, а не сервисный слой здесь."""
+def _no_host_blocks():
+    """Адреса в список блокировок хоста ставит restore по списку из итога, а не
+    сервисный слой здесь (`awg.block_ip` на время пересчёта — пустой)."""
     from awgbot.infra import awg
     saved = awg.block_ip
     awg.block_ip = lambda ip: None
@@ -37,7 +38,7 @@ class _Pass:
 
     def check_expiry(self, db):
         from awgbot.domain.services import Services
-        with _no_iptables():
+        with _no_host_blocks():
             Services(db).check_expiry()            # уведомления выбрасываются: уже уходили
 
 
@@ -46,5 +47,4 @@ _same.config = config
 _same.timeutil = timeutil
 _same.ClientBlock = ClientBlock
 _same.DeviceBlock = DeviceBlock
-_same._no_iptables = _no_iptables
 sys.modules[__name__] = _same

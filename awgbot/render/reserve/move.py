@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from datetime import datetime, tzinfo
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from awgbot.render.moment import fmt_date_ui, parse_iso
 from awgbot.render.units import plural_ru
@@ -99,21 +99,33 @@ def returned_home(reserve: str, report: dict[str, Any], traffic: str) -> str:
     if traffic:
         text += f" · через резерв {_e(traffic)}"
     lost = report.get("lost")
-    # строки собраны готовыми к разметке (имена экранированы при сборке: lost_device,
+    # строки собраны готовыми к разметке (имена экранированы при сборке: lost_device, lost_profile,
     # returned_without_replica, сверка правок резерва); отчёт состояния до 4.1.0 мог нести True
     for line in lost if isinstance(lost, list) else []:
         text += "\n\n" + str(line)
     return text
 
 
-def lost_device(name: str, owner: str, taken_by: str, taken_owner: str, reserve: str) -> str:
-    """Строка конфликта для Т-РУ5б."""
-    return (f"⚠️ Не встало устройство «{_e(name)}» профиля {_e(owner)} — его адрес занял «{_e(taken_by)}» профиля "
-            f"{_e(taken_owner)}, заведённый на {_n(reserve)}. Выдай «{_e(name)}» конфигурацию заново")
+def lost_device(name: str, owner: str, column: str, reserve: str) -> str:
+    """Строка конфликта для Т-РУ5б: устройство основы уступило адрес или ключ (`column`)
+    устройству, заведённому на резерве; `owner` — его профиль (пусто — не назван)."""
+    whose = f" профиля {_e(owner)}" if owner else ""
+    what = "ключ" if column == "public_key" else "адрес"
+    return (f"⚠️ Не встало устройство «{_e(name)}»{whose} — его {what} занят устройством, заведённым на "
+            f"{_n(reserve)}. Выдай «{_e(name)}» конфигурацию заново")
+
+
+def lost_profile(name: str, reserve: str) -> str:
+    """Строка конфликта для Т-РУ5б: профиль основы уступил аккаунт Telegram профилю, заведённому на резерве."""
+    return (f"⚠️ Не встал профиль {_e(name)} — его аккаунт Telegram привязан к профилю, заведённому на "
+            f"{_n(reserve)}")
 
 
 def lost_orphan(name: str, owner: str, reserve: str) -> str:
     """Строка Т-РУ5б: устройство, заведённое на резерве для профиля, который основа удалила после снимка."""
+    if not owner:
+        return (f"⚠️ Устройство «{_e(name)}», созданное на {_n(reserve)}, пропущено: его профиль был удалён на "
+                "основном сервере во время аварии")
     return (f"⚠️ Устройство «{_e(name)}» пользователя {_e(owner)}, созданное на {_n(reserve)}, пропущено: "
             "этот профиль был удалён на основном сервере во время аварии")
 
@@ -130,11 +142,29 @@ def move_failed(reserve: str, reason: str, released: bool = False) -> str:
     return text + (f"; {_n(reserve)} отпустил профили" if released else "")
 
 
-def return_failed(reserve: str, reason: str, final: bool = False) -> str:
+def merge_failure(reason: str | Mapping[str, Any]) -> str:
+    """Причина срыва слияния возврата словами. Отказ слияния хранится кодом и данными
+    (`why`: peer_former | unruled | orphans — коды договора копий); прочий отказ и
+    запись прежнего вида — строкой, она и показывается."""
+    if not isinstance(reason, Mapping):
+        return str(reason or "")
+    why = str(reason.get("why") or "")
+    if why == "peer_former":
+        return "данные второго сервера прежней схемы — нужен тот же выпуск на обоих серверах"
+    if why == "unruled":
+        return f"в {reason.get('table') or ''} колонки без правила слияния"
+    if why == "orphans":
+        tables = reason.get("tables")
+        return "слияние оставило строки без родителя: " + ", ".join(
+            str(t) for t in (tables if isinstance(tables, (list, tuple)) else ()))
+    return why or str(dict(reason))
+
+
+def return_failed(reserve: str, reason: str | Mapping[str, Any], final: bool = False) -> str:
     tail = ("сам возврат больше не повторяю — разберись по журналу и верни кнопкой «↩️ Вернуть пользователей»" if final
             else "проверь журнал и повтори возврат")
-    return (f"⚠️ Возврат не состоялся: слияние данных с {_n(reserve)} не удалось — {_e(reason)}. Пользователи и бот "
-            f"остаются на {_n(reserve)}; {tail}")
+    return (f"⚠️ Возврат не состоялся: слияние данных с {_n(reserve)} не удалось — {_e(merge_failure(reason))}. "
+            f"Пользователи и бот остаются на {_n(reserve)}; {tail}")
 
 
 def record_not_changed(name: str, reason: str, ip: str) -> str:

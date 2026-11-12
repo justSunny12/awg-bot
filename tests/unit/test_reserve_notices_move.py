@@ -91,7 +91,7 @@ def test_the_return_summary_counts_only_what_happened_and_appends_lost_devices()
     for part in ("1 новый профиль", "2 новых устройства", "3 продления", "4 блокировки", "через резерв"):
         assert part in full, full
     assert "без новых профилей и устройств" in rn.returned_home("Beta", {"clients": 0}, "")
-    line = rn.lost_device("Планшет", "Аня", "Ноутбук", "Вера", "Beta")
+    line = rn.lost_device("Планшет", "Аня", "address", "Beta")
     text = rn.returned_home("Beta", {"lost": [line]}, "")
     assert text.count("Не встало устройство") == 1 and "Выдай «Планшет» конфигурацию заново" in text
 

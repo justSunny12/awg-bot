@@ -18,15 +18,15 @@ _wire.inject(_m, {
 _wire.late(_m, {
     'Database': ('awgbot.infra.db', 'Database'),
     'awg': ('awgbot.infra', 'awg'),
-    'merge_mod': ('awgbot.domain.backup.merge', 'reserve'),
     'rn': ('awgbot.domain.notices', 'reserve'),
 })
 _m.ReserveMergeOpsMixin = _wire.mixin('ReserveMergeOpsMixin', _m, '',
     methods=(
         '_return_merge', '_merge_watch_lines', '_lost_line', '_return_traffic',
+        '_merge_port', '_merged_clear',
     ),
     statics=(
-        '_copy_db', '_merge_watch_snapshot', '_pubkeys_removed',
+        '_copy_db', '_merge_watch_snapshot', '_pubkeys_removed', '_merge_refusal',
     ),
 )
 sys.modules[__name__] = _m

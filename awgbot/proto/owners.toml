@@ -431,6 +431,9 @@ replica = { routing_active_gateway = "in", routing_manual_hold = "in" }
 # данных (rsv_jrn_*) — о живом процессе; кворум (rsv_quorum, rsv_probes, rsv_qkeys,
 # rsv_qlog) — закрытые ключи зондов и точки второй стороны, восстановленный сервер
 # собирает их заново; РФ-доступ через шлюзы второго сервера (rsv_rfpeer) — о живой паре
+# Отметку слитого эпизода (rsv_merged_gen) пишет тело слияния возврата (agent.backups,
+# merge_return) той же транзакцией, что слияние, — ключом и значением, которые называет
+# резерв; сбрасывает её резерв в конце возврата.
 [state.st_reserve]
 owner = "agent.reserve"
 keys = [

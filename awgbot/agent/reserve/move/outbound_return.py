@@ -44,7 +44,6 @@ log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 HOSTING: Any = None                                 # awgbot.domain.services.reserve.state.HOSTING
-MERGED_KEY: Any = None                              # awgbot.domain.services.reserve.merge_ops.MERGED_KEY
 ReplicaMerged: Any = None                           # awgbot.domain.services.reserve.merge_ops.ReplicaMerged
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 timeutil: Any = None                                # awgbot.util.timeutil
@@ -416,9 +415,9 @@ def _merge_replica(self, out: dict, blob: bytes, fp: str) -> list[tuple]:
         self._out_step("restart")
         return [("restart",)]
     except Exception as e:                                # noqa: BLE001
-        reason = str(e)[:200]
-        same = reason == str(out.get("merge_error") or "")
-        log.error("резерв: слияние не удалось: %s — пользователи остаются у резерва", e)
+        reason, said = self._merge_refusal(e)         # отказ договора — кодом и данными; прочий — словами
+        same = reason == (out.get("merge_error") or "")   # запись прежнего вида (строка) сверяется как прежде
+        log.error("резерв: слияние не удалось: %s — пользователи остаются у резерва", said)
         self.reserve_set_out("away", kind=str(out.get("kind") or ""), step="", merge_error=reason,
                              merge_blocked=reason if same else "",
                              healthy_mono=0, healthy_since="", can_return=False, last_switch=timeutil.now_iso())
@@ -481,7 +480,7 @@ def _return_done(self, actions: list[tuple]) -> list[tuple]:
                          back_fact_at=str(out.get("record_fact_at") or timeutil.now_iso()), notified=False,
                          merge_report=dict(out.get("merge_report") or {}), go_sent=False, await_merge=False,
                          merged_fp="", merge_error="", merge_blocked="")
-    self.db.set_state(MERGED_KEY, "")                   # отметка слитого эпизода — до следующего возврата
+    self._merged_clear()                                  # отметка слитого эпизода — до следующего возврата
     self.reserve_move_notified_reset()                    # «переподключи VPN» — заново на следующий переезд
     tr = self._reserve_traffic_view().get("out") or ""
     notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.returned_home(name, dict(out.get("merge_report") or {}), tr),

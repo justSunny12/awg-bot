@@ -1,7 +1,7 @@
 """Слияние модулем копий агента (`agent/backups/merge`, `merge_return`): прежние пути
 частей — те же объекты модулей; соседей прежнего слоя тело получает от прежнего
-пути теми же объектами (подмена атрибута соседа видна телу); резерв, зовущий
-слияние прежним путём, доходит до того же тела и видит подмену на нём; операция
+пути теми же объектами (подмена атрибута соседа видна телу); резерв зовёт
+слияние операцией модуля копий и через неё доходит до того же тела, видя подмену на нём; операция
 `merge_return` сливает на месте, кладёт отметку той же транзакцией и отвечает
 типами договора, отказы тела — причинами договора; пересчёт после слияния идёт
 портом прежнего слоя и DROP в ядре не ставит.
@@ -104,15 +104,17 @@ def test_the_body_imported_without_its_previous_path_has_no_neighbours_until_the
     assert got.returncode == 0, got.stderr
 
 
-def test_the_reserve_reaches_the_body_by_its_previous_path_and_sees_a_patch_there(monkeypatch):
+def test_the_reserve_reaches_the_body_through_the_operation_and_sees_a_patch_there(st, monkeypatch):
+    """Резерв зовёт операцию договора; операция берёт тело по имени в момент вызова —
+    подмена слияния на прежнем пути (так делают тесты резерва) до него доходит."""
     from awgbot.agent.backups.merge import reserve as body
     from awgbot.agent.reserve.package import merge_ops
     import awgbot.domain.services.reserve.merge_ops  # noqa: F401 — прежний путь ставит телу резерва соседей
-    assert merge_ops.merge_mod.merge is body.merge
+    assert old_reserve is body and not hasattr(merge_ops, "merge_mod"), "резерв держит сырое тело слияния"
     seen = []
-    monkeypatch.setattr(old_reserve, "merge", lambda *a, **k: seen.append(k))
-    merge_ops.merge_mod.merge("c", "b", "r", no_delete=True)
-    assert seen == [{"no_delete": True}]
+    monkeypatch.setattr(old_reserve, "merge", lambda *a, **k: seen.append(k) or body.Report())
+    st.bk.merge_return("c", "b", "r", True, MergeMark(MARK, "7"))
+    assert seen == [{"no_delete": True, "mark": (MARK, "7")}]
 
 
 # ── merge_return ─────────────────────────────────────────────────────────────
@@ -226,7 +228,17 @@ def test_lost_rows_come_in_contract_types(st, three):
     got = st.bk.merge_return(three.p["cur"], three.p["base"], three.p["rep"], False)
     assert LostRow(kind="orphan", table="devices", id=orphan, name="A-tab", owner="A") in got.lost
     assert LostRow(kind="conflict", table="devices", id=taken, name="C-dev", column="address",
-                   value="10.8.1.7") in got.lost
+                   value="10.8.1.7", owner="C") in got.lost
+
+
+def test_a_profile_that_gave_way_by_its_account_comes_as_a_profile_row(st, three):
+    """Профиль основы, заведённый после снимка под аккаунт, который на резерве занял
+    свой профиль, — `conflict` таблицы профилей с его именем, без владельца."""
+    d = three.edit("cur", lambda db: _client(db, "D", 2002))
+    three.edit("rep", lambda db: _client(db, "B", 2002))
+    got = st.bk.merge_return(three.p["cur"], three.p["base"], three.p["rep"], False)
+    rows = [x for x in got.lost if x.table == "clients"]
+    assert [(x.kind, x.id, x.name, x.owner) for x in rows] == [("conflict", d, "D", "")], got.lost
 
 
 def test_a_peer_file_of_the_former_layout_is_refused_by_reason(st, three):
