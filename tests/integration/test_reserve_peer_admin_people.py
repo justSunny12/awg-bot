@@ -210,6 +210,7 @@ def _enabled_to(services, line) -> tuple[list[str], list[int]]:
     """Роли адресатов события «голосование включено» и аккаунты, куда его доставил интерфейс."""
     import asyncio
     from tests.conftest import FakeBot
+    eventkit.take(services)                               # выпущенное до шага — не его
     assert services._quorum_enabled_notes(line) == [], "и событием, и уведомлением"
     roles = [e.role for e in eventkit.queued(services, ev.evt_reserveQuorum_enabled)]
     bot = FakeBot()

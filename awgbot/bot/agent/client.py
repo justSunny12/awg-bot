@@ -32,6 +32,7 @@ from awgbot.agent.gw import api as gw_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.migration import api as migration_api
+from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve import api as reserve_api
@@ -95,6 +96,7 @@ _GATEWAY: Final[tuple[_Row, ...]] = (
     ("identity", "identity", identity_api.Api, "", ""),
     ("access", "access", access_api.Api, "", ""),
     ("gw", "gw", gw_api.Api, "", ""),
+    ("eventq", "notify.eventq", eventq_api.Api, "", ""),
 )
 # порядок — как у сборки сервера; гостевой экземпляр sshd и файервол хоста не трогает — этих модулей у него нет
 _SERVER: Final[tuple[_Row, ...]] = (
@@ -107,6 +109,7 @@ _SERVER: Final[tuple[_Row, ...]] = (
     ("peers", "peers", peers_api.Api, "", ""),
     ("subscription", "subscription", subscription_api.Api, "", ""),
     ("mail", "notify.mail", mail_api.Api, "", ""),
+    ("eventq", "notify.eventq", eventq_api.Api, "", ""),
     ("traffic", "traffic", traffic_api.Api, "", ""),
     ("resolver", "resolver", resolver_api.Api, "", ""),
     ("sshaccess", "sshaccess", sshaccess_api.Api, "", "guest"),

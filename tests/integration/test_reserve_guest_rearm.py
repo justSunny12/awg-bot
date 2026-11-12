@@ -231,10 +231,10 @@ def test_rearm_under_the_quorum_writes_without_votes_until_the_first_majority(se
         q.advance(W)
         acts += q.tick()
     assert q.meta() == ("self", "holder", e + 2), "молчание голосующих оградило эпоху по решению"
-    assert _notes(acts) == [] and _armed(q).get("e") == e, "без голосов — Т-К7 или отметка первого большинства"
+    assert _notes(acts, q) == [] and _armed(q).get("e") == e, "без голосов — Т-К7 или отметка первого большинства"
     q.probe("a1")
     q.probe("a2")
-    assert _notes(q.tick()) == []
+    assert _notes(q.tick(), q) == []
     assert _armed(q).get("e") == e + 2, "первое большинство под новой эпохой не отмечено"
     q.advance(W + 1)
     q.tick()

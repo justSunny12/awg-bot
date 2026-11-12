@@ -377,6 +377,11 @@ async def run(dp, session: StubSession, *, uid: int, name: str, steps, services=
     if photo:
         session.remember(session.chat_id, 1, caption="…", photo=True)
     rec = Record(action="")
+    # события, выпущенные подготовкой снимка (до первого шага), — не ответ на шаг: в работе интерфейс
+    # доставил бы их раньше, чем человек открыл экран
+    if getattr(getattr(services, "agent", None), "events", None) is not None:
+        from tests import eventkit
+        eventkit.take(services)
     first_user_msg = True       # сообщение человека в начале снимка — #1, дальше — по счётчику
     for i, step in enumerate(steps, start=1):
         kind = step[0]
