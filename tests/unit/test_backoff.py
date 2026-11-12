@@ -112,7 +112,7 @@ async def test_the_pair_and_guest_clients_wait_by_the_shared_table(monkeypatch):
 _UNIFORM_ALLOWED = {
     "awgbot/common/backoff.py",
     "awgbot/agent/reserve/move/outbound_return.py",          # ± 20 % повтора забора домой — машина резерва
-    "awgbot/domain/services/reserve/pult/primary.py",        # 1.0…1.4: проба пульта не раньше срока
+    "awgbot/agent/channels/telegram/pult/primary.py",        # 1.0…1.4: проба пульта не раньше срока
 }
 
 

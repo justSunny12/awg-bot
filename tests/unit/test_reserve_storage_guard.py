@@ -29,7 +29,7 @@ OPENER_HOMES = {"awgbot/util/rsvpkg/seal.py", "awgbot/util/rsvkeys.py", "awgbot/
 # модули гостя и обёртки зоны: всё, что работает в гостевом режиме
 GUEST_SIDE = (
     "awgbot/runtime/main/guest.py", "awgbot/runtime/webhook.py", "awgbot/runtime/pairlink/guestctl.py",
-    "awgbot/runtime/scheduler/guest.py", "awgbot/domain/services/reserve/guest.py", "awgbot/infra/rsvzone.py",
+    "awgbot/runtime/scheduler/guest.py", "awgbot/agent/reserve/guest/guest.py", "awgbot/infra/rsvzone.py",
     "awgbot/bot/handlers/guest.py", "awgbot/bot/handlers/settings/reserve/guest.py", "awgbot/bot/texts/reserve/guest.py",
 )
 # единственные места, где гостевая сторона создаёт файлы: приватная запись хранилища, статус открытия (без секретов)
@@ -38,7 +38,7 @@ WRITE_ALLOWED = {
     ("awgbot/infra/rsvzone.py", "write_private"),               # util/fsatomic: 0600 с первого байта, fsync
     ("awgbot/infra/rsvzone.py", "write_private_with"),          # то же потоком — база из снимка
     ("awgbot/infra/rsvzone.py", "open_status_write"),
-    ("awgbot/domain/services/reserve/guest.py", "ReserveGuestMixin._guest_db_bytes"),
+    ("awgbot/agent/reserve/guest/guest.py", "_guest_db_bytes"),
 }
 # методы, создающие файл, где бы ни стоял вызов; и os.* / shutil.*, меняющие файловую систему
 WRITE_ATTRS = {"write_text", "write_bytes", "mkstemp", "mkdtemp", "NamedTemporaryFile", "TemporaryFile"}
@@ -189,7 +189,7 @@ def test_guest_side_modules_write_files_only_through_the_private_helper_or_the_a
 
 def test_the_replica_and_the_key_reach_the_disk_through_the_private_helper():
     """rep.bin и ключ пакета в хранилище пишутся только write_private (0600)."""
-    guest = (ROOT / "awgbot/domain/services/reserve/guest.py").read_text(encoding="utf-8")
+    guest = (ROOT / "awgbot/agent/reserve/guest/guest.py").read_text(encoding="utf-8")
     assert "rsvzone.write_private(rsvzone.REP_PATH" in guest
     opener = (ROOT / "tools/rsvopen.py").read_text(encoding="utf-8")
     assert "rsvzone.write_private(rsvzone.K_FILE" in opener
