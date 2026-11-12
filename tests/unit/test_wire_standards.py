@@ -30,7 +30,8 @@ WIRE = ROOT / "tests" / "wire"
 BUILD = WIRE / "build.py"
 TAG = priorkit.TAG
 DEVIATIONS_FILE = WIRE / "deviations.json"
-FILES = sorted(p.name for p in WIRE.glob("*.json") if p != DEVIATIONS_FILE)
+CURRENT_ONLY_FILE = WIRE / "current-only.json"            # эталоны только текущего дерева — тег их не строит
+FILES = sorted(p.name for p in WIRE.glob("*.json") if p not in (DEVIATIONS_FILE, CURRENT_ONLY_FILE))
 
 RULE = ("эталон прежней формы не меняется до снятия совместимости с 4.2.x: "
         "чини код, а не файл (tests/wire/README.md)")
@@ -92,6 +93,10 @@ def _deviations() -> list[dict]:
     return json.loads(DEVIATIONS_FILE.read_text(encoding="utf-8"))
 
 
+def _current_only() -> dict[str, dict]:
+    return {d["file"]: d for d in json.loads(CURRENT_ONLY_FILE.read_text(encoding="utf-8"))}
+
+
 def test_the_standards_are_in_place():
     """Сам набор на месте: без файлов сравнение ниже было бы зелёным даром."""
     assert {"kinds.json", "link-cfg.json", "link-server.json", "link-gateway.json", "link-snapshot.json",
@@ -126,6 +131,17 @@ def test_every_deviation_entry_is_complete_and_points_at_a_real_message():
         assert 0 <= int(d["index"]) < len(rows), f"в {d['file']} нет сообщения {d['kind']}[{d['index']}]"
 
 
+def test_every_current_only_entry_is_complete_and_names_a_standard_file():
+    """Запись перечня «только текущим деревом» — файл эталона с причиной и выпуском;
+    отступления внутри такого файла не бывает — сверять с тегом нечего."""
+    only = _current_only()
+    for name, d in only.items():
+        assert {"file", "what", "why", "since"} <= set(d) and all(
+            str(d[k]).strip() for k in ("what", "why", "since")), f"запись перечня неполная: {d}"
+        assert name in FILES, f"перечень ссылается на неизвестный эталон: {name}"
+    assert not {d["file"] for d in _deviations()} & set(only), "отступление в файле, которого тег не строит"
+
+
 def test_the_v420_tag_builds_the_same_standards_except_the_listed_deviations(tagged):
     """Эталоны сняты с выпуска 4.2.0: код тега собирает те же байты везде, кроме
     сознательных отступлений из tests/wire/deviations.json. У отступления тело
@@ -137,9 +153,14 @@ def test_the_v420_tag_builds_the_same_standards_except_the_listed_deviations(tag
     by_file: dict[str, list[dict]] = {}
     for d in _deviations():
         by_file.setdefault(d["file"], []).append(d)
+    only = _current_only()
     for name in FILES:
         want = (WIRE / name).read_text(encoding="utf-8")
         got = tagged.get(name)
+        if name in only:
+            if got is not None:
+                bad.append(f"{name}: код тега {TAG} его строит — убери запись из tests/wire/current-only.json")
+            continue
         if got is not None and name in by_file:
             ours, theirs = json.loads(want), json.loads(got)
             for d in by_file[name]:

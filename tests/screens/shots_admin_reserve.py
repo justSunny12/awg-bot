@@ -17,6 +17,7 @@ import base64
 import types
 
 from awgbot.bot.callbacks import PeerCB, RsvCB, SetCB
+from awgbot.common.pairid1 import PAIR_FLOOR
 
 from tests.screens.base import NOW, Shot
 from tests.screens.shots_admin_common import _iso, _quiet
@@ -171,10 +172,13 @@ def _not_ready(services, mp):
     settings.set_value("reserve.ready", False)
 
 
-def _v420(services, mp):
-    """Этот сервер — 4.2.0: сопряжение только между 4.2.0 и новее (общая сборка снимков — v1.2.3)."""
+def _on_floor(services, mp):
+    """Этот сервер — на полу пары: сопряжение только с ним и новее (общая сборка снимков — v1.2.3)."""
     from awgbot.common import config
-    mp.setattr(config, "INSTALLED_VERSION", "4.2.0")
+    mp.setattr(config, "INSTALLED_VERSION", PAIR_FLOOR)
+
+
+_NEWER = f"{PAIR_FLOOR.split('.')[0]}.{int(PAIR_FLOOR.split('.')[1]) + 1}.0"   # пригласивший новее этого сервера
 
 
 def _token(**over) -> str:
@@ -255,18 +259,18 @@ RESERVE = [
     Shot("adm.rsv.accept", role="admin", press=[RSV, RsvCB(action="accept")], data=_rsv(ready=True, gw="rsv"),
          title="«📥 Принять приглашение»: приглашение строки"),
     Shot("adm.rsv.accept.dialog", role="admin",
-         steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", _token(version="4.2.0"))],
-         data=_rsv(ready=True, gw="rsv", then=[_v420]), title="диалог принятия: «Отмена» первой, РФ-доступ"),
+         steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", _token(version=PAIR_FLOOR))],
+         data=_rsv(ready=True, gw="rsv", then=[_on_floor]), title="диалог принятия: «Отмена» первой, РФ-доступ"),
     Shot("adm.rsv.accept.rf", role="admin",
-         steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", _token(version="4.2.0")),
+         steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", _token(version=PAIR_FLOOR)),
                 ("press", RsvCB(action="rf"))],
-         data=_rsv(ready=True, gw="rsv", then=[_v420]), title="диалог принятия: РФ-доступ выключен"),
+         data=_rsv(ready=True, gw="rsv", then=[_on_floor]), title="диалог принятия: РФ-доступ выключен"),
     Shot("adm.rsv.accept.nogw", role="admin",
-         steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", _token(version="4.3.0"))],
-         data=_rsv(ready=True, then=[_v420]), title="у принявшего шлюзов нет, пригласивший новее — предупреждения"),
+         steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", _token(version=_NEWER))],
+         data=_rsv(ready=True, then=[_on_floor]), title="у принявшего шлюзов нет, пригласивший новее — предупреждения"),
     Shot("adm.rsv.accept.old", role="admin",
          steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", _token(version="4.1.1"))],
-         data=_rsv(ready=True, gw="rsv", then=[_v420]), title="приглашение сервера ниже 4.2.0 — отказ до подключения"),
+         data=_rsv(ready=True, gw="rsv", then=[_on_floor]), title="приглашение сервера ниже 4.2.0 — отказ до подключения"),
     Shot("adm.rsv.accept.garbage", role="admin",
          steps=[("press", RSV), ("press", RsvCB(action="accept")), ("text", "привет")],
          data=_rsv(ready=True, gw="rsv"), title="не приглашение — переспрос"),

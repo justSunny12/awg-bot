@@ -203,7 +203,7 @@ def test_the_acceptor_takes_the_line_of_the_inviter_from_pair_eph(services, rsv,
 def test_the_pair_is_written_with_the_line_named_at_pairing(services, rsv, monkeypatch):
     """До первого `st` матрица считает по стороне, записанной сопряжением, — в ней
     линия второго сервера, а не наша."""
-    monkeypatch.setattr(config, "INSTALLED_VERSION", "4.2.0")
+    monkeypatch.setattr(config, "INSTALLED_VERSION", rc.PEER_VERSION)   # выпуски равны — причину называет линия
     rc.pair_as_inviter(services, rsv, floor="5.0.0")
     assert services.reserve_peer_state()["floor"] == "5.0.0"
     monkeypatch.setattr(services, "reserve_pkg_in_present", lambda: True)

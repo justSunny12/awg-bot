@@ -11329,14 +11329,14 @@ NASPi — 🟢 Активен
 ~ (пустой ответ)
 
 ### adm.rsv.accept.dialog — диалог принятия: «Отмена» первой, РФ-доступ
-> text «AWGP1.AQQCAAChssPU5fYHGGqo-wARdnBuLWIuZXhhbXBsZS5uZXS3_QpjYgEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBQoyFB4oMgAAAGQAAADII8NGACPEzKBBkKsAQZIxoF9eEABfX5agAToIRkI»
+> text «AWGP1.AQQJAAChssPU5fYHGGqo-wARdnBuLWIuZXhhbXBsZS5uZXS3_QpjYgEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBQoyFB4oMgAAAGQAAADII8NGACPEzKBBkKsAQZIxoF9eEABfX5agAVKXLf8»
 - delete #3
 - delete #2
 ! правка удалённого #2
 - markup off #2
 + send #4
 🛟 <b>Стать резервом для удалённого сервера?</b>
-<code>vpn-b.example.net:47101</code> · v4.2.0
+<code>vpn-b.example.net:47101</code> · v4.9.0
 
 Если удалённый сервер перестанет отвечать, его бот и пользователи временно переключатся на твой сервер.
 Резервная копия хранится в зашифрованном виде. Ключ станет доступен, только если:
@@ -11358,7 +11358,7 @@ NASPi — 🟢 Активен
 > press rsv:rf:
 = edit #4
 🛟 <b>Стать резервом для удалённого сервера?</b>
-<code>vpn-b.example.net:47101</code> · v4.2.0
+<code>vpn-b.example.net:47101</code> · v4.9.0
 
 Если удалённый сервер перестанет отвечать, его бот и пользователи временно переключатся на твой сервер.
 Резервная копия хранится в зашифрованном виде. Ключ станет доступен, только если:
@@ -11378,14 +11378,14 @@ NASPi — 🟢 Активен
 ~ (пустой ответ)
 
 ### adm.rsv.accept.nogw — у принявшего шлюзов нет, пригласивший новее — предупреждения
-> text «AWGP1.AQQDAAChssPU5fYHGGqo-wARdnBuLWIuZXhhbXBsZS5uZXS3_QpjYgEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBQoyFB4oMgAAAGQAAADII8NGACPEzKBBkKsAQZIxoF9eEABfX5agAb84WVs»
+> text «AWGP1.AQQKAAChssPU5fYHGGqo-wARdnBuLWIuZXhhbXBsZS5uZXS3_QpjYgEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBQoyFB4oMgAAAGQAAADII8NGACPEzKBBkKsAQZIxoF9eEABfX5agAYxJx8k»
 - delete #3
 - delete #2
 ! правка удалённого #2
 - markup off #2
 + send #4
 🛟 <b>Стать резервом для удалённого сервера?</b>
-<code>vpn-b.example.net:47101</code> · v4.3.0
+<code>vpn-b.example.net:47101</code> · v4.10.0
 
 Если удалённый сервер перестанет отвечать, его бот и пользователи временно переключатся на твой сервер.
 Резервная копия хранится в зашифрованном виде. Ключ станет доступен, только если:
@@ -11398,7 +11398,7 @@ NASPi — 🟢 Активен
 
 ⚠️ У этого сервера шлюзов нет — твои пользователи к нему не переедут, пока не подключишь шлюз; его пользователей этот сервер принять сможет
 
-⚠️ <b>Версия удалённого сервера новее (v4.3.0)</b>
+⚠️ <b>Версия удалённого сервера новее (v4.10.0)</b>
 Твой сервер использует более старую версию, поэтому не сможет принять чужих пользователей до обновления. Твои пользователи переехать на резерв смогут.
 
 Продолжить подключение?
@@ -11412,7 +11412,7 @@ NASPi — 🟢 Активен
 - delete #3
 - markup off #2
 + send #4
-⚠️ Удалённый сервер работает на v4.1.1. Для резервирования оба сервера должны использовать версию не ниже v4.2.0
+⚠️ Удалённый сервер работает на v4.1.1. Для резервирования оба сервера должны использовать версию не ниже v4.9.0
   [✖️ Отмена | x:set_rsv:0]
 
 ### adm.rsv.accept.garbage — не приглашение — переспрос

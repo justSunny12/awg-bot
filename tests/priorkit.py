@@ -34,7 +34,8 @@ priorkit.py — «что прочтёт прежний выпуск»: слов�
   у самого тега, `older` — выпуск приёмника младше источника (правило «новый
   принимает старого»), `other` — прочие правила матрицы, пусто — готово); `why` —
   строка тега как есть, только для сообщения при падении; `pkg_common` —
-  старший общий формат пакета по `pkg_format` тега; `hosting_missing` —
+  старший общий формат пакета по `pkg_format` тега; `journal` — поведёт ли
+  тег журнал с этой стороной (`journal_pair` тега); `hosting_missing` —
   каких возможностей приёма пользователей тег у второй стороны не видит;
   `out_if_ready` / `in_if_ready` — те же направления, будь готовность второй
   стороны включена (следующий рубеж матрицы);
@@ -294,6 +295,7 @@ def _one(pp, compat, r: dict) -> dict:
         out["out_if_ready"] = _direction(compat, mine, lit, mine, lit)
         out["in_if_ready"] = _direction(compat, lit, mine, mine, lit)
         out["pkg_common"] = compat.pkg_format(mine["caps"], peer["caps"])
+        out["journal"] = bool(compat.journal_pair(mine["caps"], peer["caps"]))   # тег: reserve_jrn_on
         out["hosting_missing"] = [c for c in compat._NEEDED_TO_HOST if c not in peer["caps"]]
     elif kind in ("hello", "pair_eph") and "caps" in kept:
         peer = compat.side(name=str(kept.get("name") or ""), version=str(kept.get("version") or ""),

@@ -13,12 +13,17 @@ floor.py — часть пакета reserve (см. __init__): вторая ст
 полем `bare` записи `rsv_pkg_in`: поколения пакета на верхнем уровне записи
 нет, и все читатели «пакет на месте» (готовность направления, предусловия
 открытия, ящики кода) видят «пакета нет».
+
+Слово `st` ей уходит урезанным (`st_below_floor`): о себе этот сервер говорит
+так, чтобы её собственная матрица сочла переезд в обе стороны невозможным, —
+она узнаёт всё о второй стороне из `st`, а запреты слов здесь ей не видны.
 """
 from __future__ import annotations
 
 import logging
 from typing import Any
 
+from awgbot.common import pairid1
 from awgbot.agent.reserve.pair import compat
 from awgbot.agent.reserve.pair.state import _LOCK, HOSTING
 
@@ -29,6 +34,28 @@ timeutil: Any = None                                # awgbot.util.timeutil
 ReservePairFloorMixin: Any = None                   # прежний класс-примесь: собирает прежний путь
 
 NO_DATA = "данных для переезда нет"                 # те же слова, что у предусловий открытия (opening)
+
+# Поля `st` о ходе переезда у сервера, который никого не несёт и никуда не уехал: такой стороне
+# они идут этими значениями, пока эпизода нет — прошлые отметки эпизода (вид приёма, кто начал,
+# рычаг возврата) ей ни к чему: её матрица всё равно говорит «не готово».
+_IDLE: dict = {"out": "home", "in": "idle", "healthy": False, "can_return": False, "in_kind": "", "in_by": ""}
+_IDLE_DROPPED = frozenset({"in_tg", "in_keep"})     # бот основы у меня и сорвавшийся приём — только в эпизоде
+
+
+def st_below_floor(body: dict) -> dict:
+    """Слово `st` второй стороне без `id1` из полного: возможности — только не требующие новой
+    схемы базы (`pairid1.prior_caps`), готовность выключена, полей новой схемы и описателя
+    администратора нет (`pairid1.BELOW_FLOOR_ST_DROPPED`), номер администратора — как в полном (без
+    него прежний выпуск рвёт сессию). Её пакет (`pkg`) — как в полном: иначе она слала бы его на
+    каждое `st`. Ход переезда — как у сервера без эпизода; эпизод, начатый до обновления и
+    идущий (`out` не `home` или `in` не `idle`), — как есть: он обязан закончиться."""
+    out = {k: v for k, v in body.items() if k not in pairid1.BELOW_FLOOR_ST_DROPPED}
+    out["caps"] = pairid1.prior_caps(body.get("caps") or [])
+    out["ready"] = False
+    if str(body.get("out") or "home") == "home" and str(body.get("in") or "idle") == "idle":
+        out = {k: v for k, v in out.items() if k not in _IDLE_DROPPED}
+        out.update(_IDLE)
+    return out
 
 
 def reserve_peer_below_floor(self) -> bool:

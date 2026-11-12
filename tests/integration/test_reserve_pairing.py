@@ -17,10 +17,12 @@ pairing.py): приглашение, сессия сопряжения, код �
 from __future__ import annotations
 
 import base64
+import re
 
 import pytest
 
 from awgbot.common import config, settings
+from awgbot.domain.services.reserve import compat as rcompat
 from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import joinsas, pairproto, pairtoken, timeutil
@@ -32,6 +34,12 @@ from tests.integration._reserve_common import ADDR_B, ADDR_X, ADMIN, PEER_ADMIN,
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
 mv = rm.mv
+
+
+def _newer(version: str) -> str:
+    """Выпуск новее `version` по X.Y.Z (следующий Y)."""
+    x, y = version.split(".")[:2]
+    return f"{x}.{int(y) + 1}.0"
 
 
 # ── приглашение (пригласивший) ───────────────────────────────────────────────
@@ -218,7 +226,7 @@ def test_the_old_refusal_lands_in_the_invitation_and_goes_with_the_updated_accep
     assert out.get("why") == "old" and out["st"]["old_peer_version"] == "4.1.1"
     tail = pt.invite_tail(services.reserve_invite())
     assert tail == ("⛔ Сервер «Beta» пытался подключиться с версии <b>v4.1.1</b>. Для резервирования оба сервера "
-                    "должны использовать версию не ниже v4.2.0.\n\n"
+                    f"должны использовать версию не ниже v{rcompat.PAIR_FLOOR}.\n\n"
                     "Попроси администратора обновить приложение и повторить попытку. Ссылка-приглашение остаётся активной"), tail
     assert services.reserve_pair_hello(acc.hello())["ok"]
     st = services.reserve_invite()
@@ -228,14 +236,14 @@ def test_the_old_refusal_lands_in_the_invitation_and_goes_with_the_updated_accep
 def test_the_old_refusal_says_what_to_do_and_that_the_invitation_waits():
     from awgbot.bot.texts.reserve import notices as rnt
     text = rnt.refused_by_inviter("old")
-    assert "4.2.0" in text and "Ссылка-приглашение остаётся активной" in text and not text.endswith("."), text
+    assert rcompat.PAIR_FLOOR in text and "Ссылка-приглашение остаётся активной" in text and not text.endswith("."), text
 
 
 @pytest.mark.parametrize("version", ["4.1.1", "4.0.2", "4.1.9.3"])
 def test_an_invitation_from_a_server_below_4_2_0_is_refused_before_connecting(services, rsv, version):
     """Принявший 4.2.0, приглашение от сервера ниже 4.2.0 — отказ ещё до
     подключения (ServiceError с версией и требованием), а не пара без кворума."""
-    with pytest.raises(ServiceError, match="оба сервера должны использовать версию не ниже v4.2.0") as e:
+    with pytest.raises(ServiceError, match=f"оба сервера должны использовать версию не ниже v{re.escape(rcompat.PAIR_FLOOR)}") as e:
         services.reserve_accept_parse(Inviter(version=version).token)
     assert f"v{version}" in str(e.value), str(e.value)
 
@@ -245,12 +253,12 @@ def test_the_version_refusal_comes_before_the_readiness_and_generation_checks(se
     «обновитесь до одного поколения AWG» ему не помогут."""
     settings.set_value("reserve.ready", False)
     monkeypatch.setattr(services, "_awg_generation", lambda: 1)
-    with pytest.raises(ServiceError, match=r"не ниже v4\.2\.0"):
+    with pytest.raises(ServiceError, match=f"не ниже v{re.escape(rcompat.PAIR_FLOOR)}"):
         services.reserve_accept_parse(Inviter(version="4.1.1", awg_gen=2).token)
 
 
 def test_an_invitation_of_4_2_0_and_newer_is_accepted(services, rsv):
-    for version in ("4.2.0", "4.2.0.1", "4.3.0"):
+    for version in (rcompat.PAIR_FLOOR, f"{rcompat.PAIR_FLOOR}.1", _newer(rcompat.PAIR_FLOOR)):
         assert services.reserve_accept_parse(Inviter(version=version).token)["tok"].version == version
 
 
@@ -422,9 +430,9 @@ def test_no_own_gateway_is_a_warning_not_a_refusal(services, rsv):
 
 
 def test_a_newer_inviter_is_a_question_not_a_refusal(services, rsv, monkeypatch):
-    monkeypatch.setattr(config, "INSTALLED_VERSION", "4.2.0")
-    assert services.reserve_accept_parse(Inviter(version="4.3.0").token)["ask_version"] is True
-    assert services.reserve_accept_parse(Inviter(version="4.2.0.2").token)["ask_version"] is False, \
+    monkeypatch.setattr(config, "INSTALLED_VERSION", rcompat.PAIR_FLOOR)
+    assert services.reserve_accept_parse(Inviter(version=_newer(rcompat.PAIR_FLOOR)).token)["ask_version"] is True
+    assert services.reserve_accept_parse(Inviter(version=f"{rcompat.PAIR_FLOOR}.2").token)["ask_version"] is False, \
         "хотфикс — та же линия, вопроса нет"
 
 

@@ -9,7 +9,7 @@ session.py — часть пакета reserve (см. __init__): что серв
 имя, версия, возможности, поколение AWG, порты пользователей, собственный адрес,
 состояния направлений, что знаю о его пакете, `admin_id` (и описатель
 администратора `admin` — стороне новой формы), открыл ли его админ мой бот.
-Уходит в начале сессии и по смене любого поля.
+Уходит в начале сессии и по смене любого поля; стороне без `id1` — урезанным.
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from awgbot.agent.kernel.transit import Notification
 from awgbot.common import pairproto
 
 
+from awgbot.agent.reserve.pair.floor import st_below_floor
 from awgbot.agent.reserve.pair.peeradmin import peer_admin_changed_note
 from awgbot.agent.reserve.pair.state import _LOCK, PAIR_SENT_MEM, PAIR_SENT_NOT_SESSION, PAIR_SENT_VIEW
 from awgbot.proto import events as ev
@@ -116,7 +117,7 @@ def reserve_st_body(self) -> dict:
     peer_admin = self.rsv_get("rsv_peer_admin")
     pkg_in = self.reserve_pkg_in_named()                 # и принятый без записи (вторая сторона без id1)
     me = self._my_hello_fields()
-    return {"ready": settings.get_bool("reserve.ready", False), "name": me["name"], "version": me["version"],
+    body = {"ready": settings.get_bool("reserve.ready", False), "name": me["name"], "version": me["version"],
             "caps": me["caps"], "gen": me["gen"], "ports": me["ports"], "floor": me["floor"],
             "self": self._own_host_or_empty(),
             "out": self.reserve_out(), "in": self.reserve_in(), "gw": self.reserve_has_gateway(),
@@ -134,6 +135,8 @@ def reserve_st_body(self) -> dict:
             **({"rfp": rfp} if (rfp := self._rfp_st_part()) else {}),
             **({"exposed": ex} if (ex := self.reserve_exposed_st_part()) else {}),
             **({"tg_pult": at} if (at := self.reserve_pult_st()) else {})}   # Telegram моего бота у меня (пульт)
+    # второй стороне без id1 — урезанное (pair/floor): её матрица сама увидит, что переезда с ней нет
+    return st_below_floor(body) if self.reserve_peer_below_floor() else body
 
 def _rfp_st_part(self) -> dict:
     """РФ-доступ через второй сервер в `st`: согласие и факт пользования (reserve/rfpeer)."""

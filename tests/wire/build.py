@@ -1122,6 +1122,34 @@ class Wire:
         return {"pair": {"spec": spec, "packed": lines},
                 "guest": {"spec": gspec, "packed": glines}}
 
+    def pair_prior_st(self) -> dict | None:
+        """`st` второй стороне без новой формы канала пары (`id1`) — урезанной сборкой
+        (agent/reserve/pair/floor.st_below_floor) из полного тела по словарю кода: без эпизода
+        и в идущем эпизоде (её пользователи у меня). Только текущим деревом: у выпуска 4.2.0
+        урезанной формы нет — None (README, current-only.json)."""
+        try:
+            from awgbot.agent.reserve.pair import compat, floor
+        except ImportError:                               # выпуск без частей агента
+            return None
+        if not hasattr(floor, "st_below_floor"):
+            return None
+        pp, gl = self.pairproto, self.gwlink
+        pkey = pp.pair_key(DUMMY_PAIR_SECRET)
+        full = self.schema_body("st", pp.PAIR_KINDS)
+        full.update(caps=list(compat.CAPS) + list(compat.JOURNAL_CAPS) + ["rsvtg1"], version=VERSION, name="awg-srv",
+                    ports=[47999], self="198.51.100.20", out="home", pkg={"gen": 3, "fp": "DUMMY-fp"},
+                    admin_id=1000, admin=[{"p": "telegram", "s": "1000"}], in_kind="code", in_by="quorum",
+                    in_tg="forced", in_keep={"k": "record", "why": "a", "at": "a"},
+                    jrn={"mine": {"line": "a", "e": 3}}, quo={"l": "a", "g": 3, "members": []},
+                    rfp={"offer": True, "why": "", "use": ""}, exposed={"code": 3}, tg_pult="a", floor=VERSION)
+        rows = []
+        for inn in ("idle", "serving"):
+            body = floor.st_below_floor({**full, "in": inn})
+            pp.check(pp.PAIR_PROTO, "st", body, pp.INVITER)
+            line = gl.pack(pkey, "st", body, seq=3, pad=gl.PAD_DELTA, now=NOW, nonce=SERVER_NONCE)
+            rows.append({"raw": gl.unpack(pkey, line, nonce=SERVER_NONCE), "line": line.decode()})
+        return {"st": rows}
+
     # ══ закрытые списки ════════════════════════════════════════════════════════
 
     def kinds(self) -> dict:
@@ -1198,7 +1226,7 @@ class Wire:
         join = self.join_messages()
         pair = self.pair_messages()
         snap = {"snap": client.pop("snap"), "delta": client.pop("delta")}
-        return {
+        out = {
             "kinds.json": self.kinds(),
             "link-cfg.json": cfg,
             "link-server.json": server,
@@ -1208,6 +1236,10 @@ class Wire:
             "pair.json": pair["pair"],
             "guest.json": pair["guest"],
         }
+        prior_st = self.pair_prior_st()                   # только текущим деревом (current-only.json)
+        if prior_st is not None:
+            out["pair-prior-st.json"] = prior_st
+        return out
 
     def _cfg_line(self, *, tg: bool) -> dict:
         services = self.server_services()

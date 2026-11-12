@@ -20,7 +20,7 @@ import pytest
 
 from awgbot import __version__ as version_mod
 from awgbot.common import config, idwire, pairid1
-from awgbot.domain.services.reserve import compat
+from awgbot.domain.services.reserve import compat, floor
 
 from tests import priorkit
 from tests.integration import _reserve_common as rc
@@ -56,15 +56,12 @@ def _accepted(seen: dict, what: str) -> None:
 
 
 def _trimmed(st: dict) -> dict:
-    """Урезанная форма `st` для второй стороны без `id1`: из новой формы (описатель
-    администратора, возможности новой формы с журналом и выходом в Telegram через
-    зону) — возможности, не требующие новой схемы базы, без полей, которых ей не
-    кладут, готовность выключена, номер администратора — числом."""
+    """Урезанная форма `st` для второй стороны без `id1` — настоящей сборкой
+    (`floor.st_below_floor`) из новой формы с описателем администратора и
+    возможностями новой формы с журналом и выходом в Telegram через зону."""
     new = {**st, **pairid1.st_admin(NEW_ADMIN),
            "caps": list(pairid1.CAPS) + [pairid1.JOURNAL, pairid1.TG_PATH]}
-    out = {k: v for k, v in new.items() if k not in pairid1.BELOW_FLOOR_ST_DROPPED}
-    out.update(caps=pairid1.prior_caps(new["caps"]), ready=False)
-    return out
+    return floor.st_below_floor(new)
 
 
 # ── нынешние слова ───────────────────────────────────────────────────────────
