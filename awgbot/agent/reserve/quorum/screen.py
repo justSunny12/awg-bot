@@ -83,7 +83,10 @@ def reserve_quorum_card(self) -> dict:
             v = pm.v(other)
         except ValueError:
             v = 0
-        gw_views = self.reserve_quorum_gw_views(other)
+        # слово шлюза второй линии — текущее, пока жив его гостевой канал (то же правило, что в счёте
+        # кандидата); канал замолчал — взгляд неизвестен, последнее слово текущим не показывается
+        gw_views = {n: (gv if self._quorum_gw_voice_current(n) else {**gv, "w": "silent"})
+                    for n, gv in self.reserve_quorum_gw_views(other).items()}
         out["peer"] = {"active": bool(peer.get("active")), "why": list(peer.get("why") or []), "v": v,
                        "my_w": str(view.get("w") or ""), "my_since": str(view.get("since") or ""),
                        "y": int(view.get("y") or 0), "yv": int(view.get("v") or 0), "r": str(view.get("r") or ""),
@@ -95,6 +98,17 @@ def reserve_quorum_card(self) -> dict:
             out["peer"]["cand"] = self.reserve_quorum_candidate_view()
             out["peer"]["tie_since"] = str(self.reserve_quorum_tie_view("cand").get("since") or "")
     return out
+
+def _quorum_gw_voice_current(self, node: str) -> bool:
+    """Шлюз второй линии сейчас на гостевом канале: сессия открыта и живость не «недоступен».
+    Узел не шлюз или счёта каналов нет — текущее (решать нечем)."""
+    try:
+        _s, slot = qm.parse_node(node)
+    except ValueError:
+        return True
+    if not hasattr(self, "_quorum_gw_channel_alive"):
+        return True
+    return bool(self._quorum_gw_channel_alive(slot))
 
 def _quorum_correlation_cached(self) -> list:
     """Т-К15 — не чаще раза в минуту: читает эндпоинты линков."""

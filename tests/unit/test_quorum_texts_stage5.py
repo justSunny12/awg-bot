@@ -166,7 +166,8 @@ def test_t_k22_on_the_peer_admin_screen():
     text = pa_txt.screen({**_PA, "quorum": {"y": 3, "v": 4, "w": "see", "since": ""}})
     assert "🗳 Твой «Beta» видят 3 из 4 · этот сервер — видит" in text, text
     text = pa_txt.screen({**_PA, "quorum": {"y": 1, "v": 4, "w": "uns", "since": SINCE}})
-    assert f"🗳 Твой «Beta» видят 1 из 4 · этот сервер — не видит с {CLOCK}" in text, text
+    # счёт — из ответа самого сервера на пробу: этот сервер его не видит — счёт устарел и не показывается
+    assert f"🗳 Этот сервер не видит твой «Beta» с {CLOCK}" in text and "из 4" not in text, text
 
 
 def test_t_k22_escapes_the_name():

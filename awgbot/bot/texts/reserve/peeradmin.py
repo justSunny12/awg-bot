@@ -74,8 +74,12 @@ def screen(d: dict) -> str:
         lines.append(" · ".join(parts))
     q = d.get("quorum") or {}
     if q:                                                     # Т-К22
-        mine = "видит" if q.get("w") in ("see", "held") else ("не видит" + (f" с {_e(_when(q['since']))}" if q.get("since") else ""))
-        lines.append(f"🗳 Твой {_n(peer)} видят {int(q.get('y') or 0)} из {int(q.get('v') or 0)} · этот сервер — {mine}")
+        if q.get("w") in ("see", "held"):
+            lines.append(f"🗳 Твой {_n(peer)} видят {int(q.get('y') or 0)} из {int(q.get('v') or 0)} · этот сервер — видит")
+        else:
+            # счёт — из ответа самого сервера на пробу; этот сервер его не видит — ответ устарел, счёта нет
+            since = f" с {_e(_when(q['since']))}" if q.get("since") else ""
+            lines.append(f"🗳 Этот сервер не видит твой {_n(peer)}{since}")
     inn = d.get("inn") or "idle"
     if d.get("code_needed") and d.get("code_by") == "link":
         lines.append(f"🆘 <b>Сервер {_n(peer)} недоступен с {_e(_when(d.get('code_since') or ''))}</b>\n"

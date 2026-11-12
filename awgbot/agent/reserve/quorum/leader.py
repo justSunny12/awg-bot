@@ -232,8 +232,13 @@ def reserve_quorum_leader_tick(self, now: float | None = None) -> list[tuple]:
         actions += self.reserve_quorum_fence_apply(act, ld)
     # старт без большинства — Т-К7, но не раньше окна W: голосующие за время перезапуска ушли в «сомнение»,
     # первая проба после подъёма ответчика несёт `sus` и «да» не даёт, «вижу» — через одну-две пробы (9–21 с);
-    # T_down (20 с) от создания машины почти всегда короче этого — ложная тревога и ложный Т-К8 следом
+    # T_down (20 с) от создания машины почти всегда короче этого — ложная тревога и ложный Т-К8 следом.
+    # Голосующие, от которых после старта не было ни одной пробы, ещё могут дать большинство (общий
+    # перезапуск площадок: шлюзы поднимаются дольше сервера) — их жду до срока тишины старта: пришли и
+    # дали большинство — ни Т-К7, ни Т-К8; не пришли — Т-К7 по сроку
     start_wait = max(ld.timing.down_s, ld.timing.yes_window_s)
+    if ld.start_hopeful(now):
+        start_wait = max(start_wait, ld.timing.start_quiet_s)
     if not act and ld.fenced and ld.starting and now - float(self.__dict__.get("_quo_ld_at") or now) >= start_wait \
             and not (self.rsv_get("rsv_qlog").get("fenced") or {}).get("told") and hasattr(self, "reserve_quorum_fence_apply"):
         actions += self.reserve_quorum_fence_apply("fence", ld)   # старт без большинства дольше W — Т-К7

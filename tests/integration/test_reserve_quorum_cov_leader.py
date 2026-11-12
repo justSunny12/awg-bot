@@ -42,6 +42,7 @@ mv = rm.mv
 
 MEMBERS = ["a", "b", "a1", "a2"]
 W, T_DOWN, U = 40, 20, 30
+QUIET = 300                                              # срок тишины старта: плановая пауза лидера
 
 
 class _Q:
@@ -124,12 +125,13 @@ def _fence(q) -> None:
 
 # ── старт без большинства ───────────────────────────────────────────────────
 
-def test_a_start_without_a_majority_longer_than_the_yes_window_tells_t_k7_once(q):
-    """После перезапуска основы голосующих нет на связи: без права записи — молча
-    первые W (ждём голосов: голосующие за время перезапуска ушли в «сомнение», первая
-    проба после подъёма ответчика «да» не даёт — T_down короче этого), дальше — Т-К7
-    без звука, один раз на эпизод."""
+def test_a_start_without_a_majority_among_voters_already_heard_tells_t_k7_after_the_yes_window(q):
+    """После перезапуска основы голосующие на связи, но «да» не дают: без права записи — молча
+    первые W (голосующие за время перезапуска ушли в «сомнение», первая проба после подъёма
+    ответчика «да» не даёт — T_down короче этого), дальше — Т-К7 без звука, один раз на эпизод."""
     acts = q.tick()
+    for n in ("b", "a1", "a2"):
+        q.probe(n, "uns")
     assert _notes(acts) == []
     acts = q.run(T_DOWN + 5)
     assert _notes(acts) == [], "Т-К7 через T_down после старта — ложная тревога на каждый перезапуск"
@@ -141,12 +143,51 @@ def test_a_start_without_a_majority_longer_than_the_yes_window_tells_t_k7_once(q
     assert q.s.reserve_quorum_count()["fenced_since"], "карточка не знает, с какого момента без кворума"
 
 
+def test_voters_not_heard_since_the_start_are_waited_for_in_silence(q):
+    """Общий перезапуск площадок: сервер поднялся раньше шлюзов, от голосующих ещё ни одной
+    пробы. Это не потеря кворума — ждём их молча до срока тишины старта; пришли и дали
+    большинство — ни Т-К7, ни Т-К8: администратору нечего сообщать."""
+    acts = q.tick() + q.run(W + 60)
+    assert _notes(acts) == [], f"голосующие ещё не поднялись, а «без кворума» уже объявлено: {acts}"
+    assert q.meta()[:2] == ("self", "follower"), "до большинства права записи нет"
+    acts = q.run(20, yes=("b", "a1"))
+    assert q.meta()[:2] == ("self", "holder"), "первое большинство после старта не вернуло запись"
+    assert _notes(acts) == [], f"о тишине старта не объявляли — и о возврате кворума сообщать нечего: {acts}"
+
+
+def test_a_heard_yes_and_unheard_voters_still_wait(q):
+    """Второй сервер уже голосует «да», шлюзы ещё не поднялись: одного «да» из трёх мало, но
+    неслышанные могут дать большинство — молчим."""
+    q.tick()
+    acts = q.run(W + 60, yes=("b",))
+    assert _notes(acts) == [] and q.meta()[:2] == ("self", "follower")
+
+
+def test_unheard_voters_that_cannot_make_a_majority_are_not_waited_for(q):
+    """Двое из трёх на связи и «да» не дают: третий, даже появившись с «да», большинства не
+    даст — ждать нечего, Т-К7 после W, как при всех слышанных."""
+    q.tick()
+    q.probe("b", "uns")
+    q.probe("a1", "uns")
+    acts = q.run(W + 5)
+    assert len(_notes(acts, ev.evt_reserveQuorum_fenced)) == 1, acts
+
+
+def test_voters_silent_longer_than_the_start_quiet_are_told_once(q):
+    """Голосующие так и не появились: по сроку тишины старта — Т-К7 без звука, один раз."""
+    acts = q.tick() + q.run(QUIET - 10)
+    assert _notes(acts) == []
+    tk7 = _notes(q.run(20), ev.evt_reserveQuorum_fenced)
+    assert len(tk7) == 1 and tk7[0].silent and "видят 0 из 3" in tk7[0].text, tk7
+    assert _notes(q.run(600), ev.evt_reserveQuorum_fenced) == [], "Т-К7 стартового эпизода повторяется"
+
+
 def test_after_a_restart_the_told_start_episode_is_not_told_again(q):
     q.tick()
-    q.run(W + 5)
+    q.run(QUIET + 5)
     assert (q.s.rsv_get("rsv_qlog").get("fenced") or {}).get("told"), "подготовка: Т-К7 не отмечен на диске"
     q.restart()
-    acts = q.tick() + q.run(T_DOWN + 30)
+    acts = q.tick() + q.run(QUIET + 30)
     assert _notes(acts, ev.evt_reserveQuorum_fenced) == [], "после перезапуска тот же эпизод снова дал Т-К7"
     assert q.meta()[:2] == ("self", "follower")
 
@@ -155,7 +196,7 @@ def test_the_first_majority_after_a_long_start_unfences_and_tells_t_k8(q):
     """Т-К7 уже ушёл — значит, возврат к записи объявляется Т-К8 (админ знает, что
     бот молчал)."""
     q.tick()
-    q.run(W + 5)
+    q.run(QUIET + 5)
     acts = q.run(10, yes=("b", "a1"))
     assert q.meta()[:2] == ("self", "holder"), "большинство после долгого старта не вернуло запись"
     assert len(_notes(acts, ev.evt_reserveQuorum_unfenced)) == 1, acts

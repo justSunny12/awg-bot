@@ -90,6 +90,13 @@ class Leader:
     def yes_count(self, now: float) -> int:
         return len(self.yes_nodes(now))
 
+    def start_hopeful(self, now: float) -> bool:
+        """Большинство «да» ещё возможно без перемены чьего-либо взгляда: «да» вместе с
+        голосующими, от которых с создания машины не пришло ни одной пробы, его дают. Пока так —
+        старт без большинства не потеря кворума, а подъём площадок: голосующие ещё не начали."""
+        unheard = sum(1 for n in self.voters if n not in self.seen)
+        return unheard > 0 and half_or_more(self.yes_count(now) + unheard, self.v)
+
     def role(self) -> str:
         if self.q2:
             return "follow"

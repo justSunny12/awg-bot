@@ -118,3 +118,42 @@ def test_the_state_word_survives_a_session_opened_meanwhile(box):
     acts = box.s.reserve_gw_state_actions(force=True)          # прежде: RuntimeError — state шлюзам не уходил
     assert gw_sent(acts, "state") and gw_sent(acts, "state")[0][0] == 1
     assert box.s.reserve_gw_links_view()
+
+
+# ── карточка: слово шлюза с замолчавшим каналом — не текущее ────────────────
+
+def _peer_views(box) -> dict[str, str]:
+    return {g["node"]: g["w"] for g in box.s.reserve_quorum_card()["peer"]["gw_views"]}
+
+
+def test_the_card_does_not_show_the_last_word_of_a_gateway_whose_channel_is_closed(box):
+    """Шлюз второго сервера сказал «вижу» и пропал со связи: в карточке его слово не текущее —
+    иначе «а его шлюзы видят — похоже, дело в сети этого сервера» выводится о шлюзе, которого
+    на канале нет, и администратор ищет неисправность у себя."""
+    from awgbot.bot.texts.reserve.section import votes
+    c = Cand(box)
+    c.own("uns")
+    c.view(1, "see")
+    c.view(2, "see")
+    c.tick()
+    assert _peer_views(box) == {"b1": "see", "b2": "see"}, "подготовка: живые шлюзы не показаны"
+    box.s.reserve_guest_closed(1)
+    box.s.reserve_guest_closed(2)
+    assert _peer_views(box) == {"b1": "silent", "b2": "silent"}
+    card = box.s.reserve_quorum_card()
+    silent_lines = votes.quorum_peer_lines(card)
+    box.hello(1)
+    c.view(1, "see")
+    assert _peer_views(box)["b1"] == "see", "новая сессия со свежим словом — снова текущее"
+    assert silent_lines != votes.quorum_peer_lines(box.s.reserve_quorum_card()), \
+        "строка карточки не различает живого шлюза и замолчавшего"
+
+
+def test_the_card_does_not_show_the_last_word_of_a_gateway_that_stopped_answering(box):
+    """Сессия числится открытой, а шлюз не отвечает на пробы канала (живость «недоступен») —
+    то же: слово неизвестно."""
+    c = Cand(box)
+    c.view(1, "uns")
+    c.tick()
+    box.s._gwv[1]["lv"].state = "down"
+    assert _peer_views(box)["b1"] == "silent"
