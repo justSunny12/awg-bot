@@ -1,0 +1,300 @@
+"""server.py — часть пакета gateway (см. __init__): сервер AWG о своих слотах —
+догон и следование шлюзов за выпуском набора, смена ключей линка, линк без I1,
+порт линка изменён руками, итоги документа канала (аплинк, токен бота шлюза),
+шлюз настроен, подключение командой не доведено.
+
+Слова те же, что у прежних функций текста (`domain/notices/fleet`,
+`bot/texts/routing/access`, `bot/texts/routing/join`) и у строк на месте выпуска
+в модулях слотов агента: там они теперь берутся отсюда. Имя шлюза — меткой
+ссылки на карточку слота: в событии — как на экранах (имя и подпись), в словах
+набора — «имя» (подпись).
+"""
+from __future__ import annotations
+
+from datetime import datetime, tzinfo
+from typing import Any, Final
+
+from awgbot.proto import events as ev
+from awgbot.render import moment as _moment
+from awgbot.render.events import Shown, ref, template
+from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, now, text, ver
+
+# повторы догона: через сколько — словами (в тексте)
+RETRY_WORDS: Final = ("30 минут", "2 часа", "6 часов")
+
+
+# ── набор обновлений: догон и следование ─────────────────────────────────────
+
+def caught_up(gw: str, tag: str) -> str:
+    """Шлюз вышел на связь и догнал выпуск набора; `gw` — «имя» (подпись) разметкой."""
+    return f"✅ {gw} вышел на связь и обновлён до {esc_q(ver(tag))}"
+
+
+def followed_down(gw: str, tag: str) -> str:
+    """После понижения: агент новее выпуска набора вернулся к нему."""
+    return f"✅ {gw} вернулся к {esc_q(ver(tag))} вслед за сервером AWG"
+
+
+def followed_up(gw: str, tag: str) -> str:
+    """Следование вверх: сервер AWG обновили мимо кнопки — шлюз за ним."""
+    return f"✅ {gw} обновлён до {esc_q(ver(tag))} вслед за сервером AWG"
+
+
+def catchup_given_up(gw: str, tag: str, reason: str) -> str:
+    """Догон не удался в последний раз: повторов больше нет."""
+    return (f"⚠️ {gw} не обновился до {esc_q(ver(tag))}: {esc_q(reason)} — повторов больше не будет, «🔁 Повторить» — в "
+            "разделе обновлений")
+
+
+def catchup_failed(gw: str, tag: str, reason: str, tries: int) -> str:
+    """Догон не удался — когда повтор."""
+    when = RETRY_WORDS[min(max(tries, 1), len(RETRY_WORDS)) - 1]
+    return f"⚠️ {gw} вышел на связь, но не обновился до {esc_q(ver(tag))}: {esc_q(reason)} — повторю через {when}"
+
+
+# ── смена ключей линка ───────────────────────────────────────────────────────
+
+def rekey_not_raised(link: str, error: str) -> str:
+    return f"⚠️ {link}: шлюз не поднял новые ключи линка" + (f": {esc(error)}" if error else "") + " — вернул прежние"
+
+
+def rekey_declined(link: str) -> str:
+    return f"🔑 {link}: смену ключей линка отклонили на шлюзе"
+
+
+def rekey_refused(link: str, error: str) -> str:
+    return f"⚠️ {link}: шлюз не принял новые ключи линка: {esc(error)}"
+
+
+def rekey_commit_failed(link: str) -> str:
+    return f"⚠️ {link}: новые ключи линка не поднялись — вернул прежние"
+
+
+def rekey_done(link: str) -> str:
+    return f"🔑 {link}: ключи линка сменены"
+
+
+def rekey_expired(link: str) -> str:
+    return f"🔑 {link}: смена ключей линка отменена — за сутки её не подтвердили"
+
+
+def rekey_timeout(link: str) -> str:
+    return f"⚠️ {link}: новые ключи линка не поднялись за 3 мин — вернул прежние"
+
+
+def rekey_restart(link: str) -> str:
+    return f"⚠️ {link}: перезапуск бота посреди смены ключей линка — вернул прежние"
+
+
+LINK_I1_MISSING: Final = "⚠️ Линк без I1: у интерфейса AWG сервера нет строки I1, а линк берёт её оттуда"
+
+
+# ── линк и документ канала ───────────────────────────────────────────────────
+
+def port_changed(link: str, port: Any, agreed: Any, iface: Any) -> str:
+    return (f"🛰 {link}: порт линка изменён руками на <code>{port}</code> "
+            f"(был <code>{agreed}</code>) — шлюз о нём не узнает, линк не поднимется. "
+            "Конфиг линка ведёт бот, ручная правка не поддерживается: "
+            f"верни <code>ListenPort = {agreed}</code> в <code>{iface}.conf</code>")
+
+
+def drift_cleared(link: str) -> str:
+    return f"✅ {link}: конфигурация актуализирована"
+
+
+def uplink_declined(link: str) -> str:
+    return f"🔐 {link}: новый конфиг аплинка отклонили на шлюзе"
+
+
+def token_apply_failed(link: str, reason: Any) -> str:
+    return f"⚠️ {link}: новый токен бота не применён: {esc(str(reason))}"
+
+
+def installed(display: str, bot: str = "") -> str:
+    """Шлюз вышел на связь: агент стоит, канал поднят; `bot` — строка «Бот шлюза»
+    разметкой (ссылка на его чат), пусто — без неё."""
+    out = f"✅ Шлюз <b>{esc_q(display)}</b> успешно настроен 🎉"
+    if bot:
+        out += f"\n<b>Бот шлюза:</b> {bot}"
+    return out
+
+
+# ── подключение командой ─────────────────────────────────────────────────────
+
+def until(iso: Any, tz: tzinfo, ref_at: datetime | None) -> str:
+    """«13:07 (UTC+3)»; срок не сегодня — с датой; не разобрать — пусто."""
+    try:
+        dt = _moment.parse_iso(iso, tz)
+    except (ValueError, TypeError):
+        return ""
+    if dt.astimezone(tz).date() == (ref_at or now(tz)).astimezone(tz).date():
+        return _moment.fmt_clock_ui(dt, tz)
+    return _moment.fmt_dt_ui(dt, tz, ref_at)
+
+
+def join_expired(name: str, when: str, replace: bool) -> str:
+    """Срок вышел (уведомление без звука и правка сообщения подключения)."""
+    if replace:
+        return (f"⚠️ Замена устройства {name} не завершилась за час, до {when} — линк вернулся прежнему "
+                "устройству")
+    return f"⚠️ Подключение {name} не завершилось за час, до {when} — команда больше не действует"
+
+
+def join_stuck(name: str, replace: bool) -> str:
+    """Код верный, а шлюз за час так и не перешёл на постоянные ключи — откат."""
+    if replace:
+        return (f"⚠️ Замена устройства {name} не доведена: код был верный, но шлюз за час так и не перешёл на "
+                "постоянные ключи линка — линк вернулся прежнему устройству")
+    return (f"⚠️ Подключение {name} не доведено: код был верный, но шлюз за час так и не перешёл на постоянные "
+            "ключи линка — подключение снято, команда больше не действует")
+
+
+def join_stale(name: str) -> str:
+    """Линк на постоянных ключах, а агент за сутки не доложил конец подключения."""
+    return (f"⚠️ {name}: линк на постоянных ключах, но агент шлюза за сутки так и не доложил, что подключение "
+            "доведено. Проверь шлюз: <code>sudo awg-bot join --status</code>")
+
+
+def join_revert_failed(name: str, err: str) -> str:
+    """Возврат линка (отмена, срок, код) не удался — честно; такт повторит."""
+    return (f"⚠️ Линк {name} не вернулся: {esc_q(err)}. Команда больше не действует; повторю возврат "
+            "через минуту")
+
+
+# ── шаблоны ──────────────────────────────────────────────────────────────────
+
+def _link(s: Shown) -> str:
+    """Имя слота, как на экранах, — меткой ссылки на карточку."""
+    slot, name = entity(s.get("slot"))
+    return ref("slot", slot, esc(name))
+
+
+def _gw(s: Shown) -> str:
+    """«Имя» (подпись) слота — меткой ссылки на карточку."""
+    slot, name = entity(s.get("slot"))
+    return gw_ref(name, text(s, "label"), slot=slot)
+
+
+@template(ev.evt_gateway_caught_up)
+def _caught_up(s: Shown) -> str:
+    return caught_up(_gw(s), text(s, "version"))
+
+
+@template(ev.evt_gateway_followed, variants=["up"])
+def _followed_up(s: Shown) -> str:
+    return followed_up(_gw(s), text(s, "version"))
+
+
+@template(ev.evt_gateway_followed, variants=["down"])
+def _followed_down(s: Shown) -> str:
+    return followed_down(_gw(s), text(s, "version"))
+
+
+@template(ev.evt_gateway_catchup_failed, variants=["retry"])
+def _catchup_retry(s: Shown) -> str:
+    tries = s.get("tries")
+    return catchup_failed(_gw(s), text(s, "version"), text(s, "reason"), tries if isinstance(tries, int) else 0)
+
+
+@template(ev.evt_gateway_catchup_failed, variants=["final"])
+def _catchup_final(s: Shown) -> str:
+    return catchup_given_up(_gw(s), text(s, "version"), text(s, "reason"))
+
+
+@template(ev.evt_gateway_rekey_failed, variants=["not_raised"])
+def _rekey_not_raised(s: Shown) -> str:
+    return rekey_not_raised(_link(s), text(s, "reason"))
+
+
+@template(ev.evt_gateway_rekey_failed, variants=["refused"])
+def _rekey_refused(s: Shown) -> str:
+    return rekey_refused(_link(s), text(s, "reason"))
+
+
+@template(ev.evt_gateway_rekey_failed, variants=["commit_failed"])
+def _rekey_commit_failed(s: Shown) -> str:
+    return rekey_commit_failed(_link(s))
+
+
+@template(ev.evt_gateway_rekey_failed, variants=["timeout"])
+def _rekey_timeout(s: Shown) -> str:
+    return rekey_timeout(_link(s))
+
+
+@template(ev.evt_gateway_rekey_failed, variants=["restart"])
+def _rekey_restart(s: Shown) -> str:
+    return rekey_restart(_link(s))
+
+
+@template(ev.evt_gateway_rekey_declined)
+def _rekey_declined(s: Shown) -> str:
+    return rekey_declined(_link(s))
+
+
+@template(ev.evt_gateway_rekey_done)
+def _rekey_done(s: Shown) -> str:
+    return rekey_done(_link(s))
+
+
+@template(ev.evt_gateway_rekey_expired)
+def _rekey_expired(s: Shown) -> str:
+    return rekey_expired(_link(s))
+
+
+@template(ev.evt_gateway_link_i1_missing)
+def _i1_missing(s: Shown) -> str:
+    return LINK_I1_MISSING
+
+
+@template(ev.evt_gateway_link_port_changed_outside)
+def _port_changed(s: Shown) -> str:
+    return port_changed(_link(s), s.get("port"), s.get("agreed"), text(s, "iface"))
+
+
+@template(ev.evt_gateway_config_drift_cleared)
+def _drift_cleared(s: Shown) -> str:
+    return drift_cleared(_link(s))
+
+
+@template(ev.evt_gateway_uplink_declined)
+def _uplink_declined(s: Shown) -> str:
+    return uplink_declined(_link(s))
+
+
+@template(ev.evt_gateway_token_apply_failed)
+def _token_apply_failed(s: Shown) -> str:
+    return token_apply_failed(_link(s), text(s, "reason"))
+
+
+@template(ev.evt_gateway_installed)
+def _installed(s: Shown) -> str:
+    slot, name = entity(s.get("slot"))
+    bot = text(s, "gateway_bot")
+    shown = text(s, "gateway_bot_name") or bot
+    return installed(name, ref("gateway_bot", slot, esc_q(shown)) if bot else "")
+
+
+def _join_name(s: Shown) -> str:
+    """«Имя» слота — меткой ссылки на карточку; строки слота уже нет — без ссылки."""
+    slot, name = entity(s.get("slot"))
+    return gw_ref(name, slot=0 if s.get("removed") else slot)
+
+
+@template(ev.evt_gateway_join_failed, variants=["expired"])
+def _join_expired(s: Shown) -> str:
+    return join_expired(_join_name(s), until(text(s, "until"), s.tz, now(s.tz)), bool(s.get("replace")))
+
+
+@template(ev.evt_gateway_join_failed, variants=["stuck"])
+def _join_stuck(s: Shown) -> str:
+    return join_stuck(_join_name(s), bool(s.get("replace")))
+
+
+@template(ev.evt_gateway_join_failed, variants=["stale"])
+def _join_stale(s: Shown) -> str:
+    return join_stale(_join_name(s))
+
+
+@template(ev.evt_gateway_join_failed, variants=["revert_failed"])
+def _join_revert_failed(s: Shown) -> str:
+    return join_revert_failed(_join_name(s), text(s, "reason"))

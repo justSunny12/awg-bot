@@ -65,7 +65,8 @@ RESTORE_OTHER_FILE = "Эта кнопка — от прежнего файла: 
 
 def restore_failed(reason: str) -> str:
     """Восстановление из чата не прошло — ничего не изменилось."""
-    return f"⚠️ Восстановление из резервной копии не удалось: {_e(reason)}"
+    from awgbot.render import restore as _restore
+    return _restore.failed_text(reason)
 
 
 RESTORE_STARTED = "♻️ Восстанавливаю из резервной копии — бот перезапустится и через несколько секунд пришлёт отчёт"
@@ -76,12 +77,9 @@ def restore_done_report(created_at_iso: str, report: dict, bot_username: str = "
     """Отчёт после восстановления: итог по шлюзам и устройства, которые не встали;
     version — восстановление шло с переходом на выпуск бэкапа (строка об этом)."""
     from awgbot.domain.notices import backup as nb
-    text = nb.restore_report(created_at_iso, report or {}, bot_username=bot_username, snap=snap)
-    if version:
-        from awgbot.domain.notices.fleet import restore_version_done
-        head, _, tail = text.partition("\n")
-        text = head + "\n" + restore_version_done(version) + ("\n" + tail if tail else "")
-    return text
+    from awgbot.render import restore as _restore
+    return _restore.with_version(nb.restore_report(created_at_iso, report or {}, bot_username=bot_username, snap=snap),
+                                 version)
 
 
 def email_not_configured(sec: str = "notify") -> str:

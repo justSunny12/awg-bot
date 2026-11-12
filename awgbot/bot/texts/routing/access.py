@@ -90,12 +90,12 @@ def gateway_installed_text(display: str, agent_bot: dict | None) -> str:
     """Шлюз, поставленный файлом первого применения, вышел на связь: агент
     стоит, канал поднят. Ссылка на бота — из снимка канала (агент знает
     своего бота сам); без неё строки бота нет."""
+    from awgbot.render.gateway import server as _words
     me = agent_bot or {}
-    text = f"✅ Шлюз <b>{_e(display)}</b> успешно настроен 🎉"
+    bot = ""
     if me.get("username"):
-        text += (f'\n{ui.label("Бот шлюза")} <a href="https://t.me/{_e(me["username"])}">'
-                 f'{_e(me.get("name") or me["username"])}</a>')
-    return text
+        bot = f'<a href="https://t.me/{_e(me["username"])}">{_e(me.get("name") or me["username"])}</a>'
+    return _words.installed(display, bot)
 
 
 def routing_provision_failed(reason: str) -> str:

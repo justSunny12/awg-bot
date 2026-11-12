@@ -28,14 +28,13 @@ MAIL_FIX_TAIL = "Проверь логин и пароль в «✉️ E-mail» 
 def keep_received(groups: list[str], at_iso: str) -> str:
     """Переустановка того же устройства: настройки шлюза из копии на сервере
     AWG применены молча — что именно и на какую дату."""
+    from awgbot.render import backup as _render
     from awgbot.util import timeutil
-    when = timeutil.iso_dt(at_iso, "?")                     # год — только не текущий
-    what = ", ".join(groups) if groups else "настройки бота шлюза"
-    return f"💾 Настройки шлюза получены с сервера AWG: {_e(what)} — как на {when}"
+    return _render.keep_received(groups, at_iso, tz=timeutil.TZ, ref_at=timeutil.now())
 
 
 def keep_failed(why: str) -> str:
     """Переустановка того же устройства: настройки с сервера AWG не встали —
     ничего не изменилось, копия на сервере цела, повтор при следующем подключении."""
-    return (f"⚠️ Настройки шлюза с сервера AWG не применены: {_e(why)} — остались текущие, копия на "
-            "сервере цела; повторю при следующем подключении к серверу")
+    from awgbot.render import backup as _render
+    return _render.keep_failed(why)

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.slots.link._ports import Rec, ScriptError, log
 from awgbot.proto import events as ev
+from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.link.ops import Link
@@ -82,10 +83,7 @@ def sync_link_ports(m: Link) -> list[Notification]:
         log.info("gateway: порт линка слота %s изменён руками на %s (согласован %s)", g.id, port, g.link_port)
         notes.append(Notification(
             m.p.setup.admin_id(),
-            f"🛰 {m.p.h.gw_link(g)}: порт линка изменён руками на <code>{port}</code> "
-            f"(был <code>{g.link_port}</code>) — шлюз о нём не узнает, линк не поднимется. "
-            "Конфиг линка ведёт бот, ручная правка не поддерживается: "
-            f"верни <code>ListenPort = {g.link_port}</code> в <code>{g.link_if}.conf</code>",
+            _words.port_changed(m.p.h.gw_link(g), port, g.link_port, g.link_if),
             kind=ev.evt_gateway_link_port_changed_outside))
     return notes
 

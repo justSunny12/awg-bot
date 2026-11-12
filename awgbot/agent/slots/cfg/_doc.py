@@ -1,7 +1,6 @@
 """_doc.py — документ слота с поколением, что доставить, ответ шлюза, строка карточки."""
 from __future__ import annotations
 
-import html
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +13,7 @@ from awgbot.agent.slots.chan.live import (CFG_ACK, CFG_BACKUP_NUDGED, CFG_ENV_ER
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
 from awgbot.proto import events as ev
+from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.chan.ops import Chan
@@ -93,7 +93,7 @@ def ack_take(c: "Chan", slot_id: int, body: Rec) -> tuple[Rec, list[Notification
         gw = c.p.slots.gateway(slot_id)
         if gw is not None:
             notes.append(Notification(c.p.site.admin_id(),
-                                      f"🔐 {c.p.slots.link(gw)}: новый конфиг аплинка отклонили на шлюзе",
+                                      _words.uplink_declined(c.p.slots.link(gw)),
                                       kind=ev.evt_gateway_uplink_declined))
     failed_token = (got.get("failed") or {}).get("token") or (got.get("failed") or {}).get("bot")
     tok_key = key(CFG_TOKEN_TOLD, slot_id)
@@ -101,8 +101,7 @@ def ack_take(c: "Chan", slot_id: int, body: Rec) -> tuple[Rec, list[Notification
         c.store.put(tok_key, got["hash"])
         gw = c.p.slots.gateway(slot_id)
         if gw is not None:
-            notes.append(Notification(c.p.site.admin_id(), f"⚠️ {c.p.slots.link(gw)}: новый токен бота не применён: "
-                                                            f"{html.escape(str(failed_token), quote=False)}",
+            notes.append(Notification(c.p.site.admin_id(), _words.token_apply_failed(c.p.slots.link(gw), failed_token),
                                       kind=ev.evt_gateway_token_apply_failed))
     return got, notes
 

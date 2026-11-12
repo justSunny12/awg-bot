@@ -1,21 +1,33 @@
 """words.py — мелкие помощники слов, общие у шаблонов событий: экранирование
-двумя прежними способами, дни словами, ссылка на сущность из поля-ссылки,
-момент из поля.
+прежними способами, дни словами, версия с буквой, шлюз в кавычках с подписью,
+ссылка на сущность из поля-ссылки и адреса меток по прежнему правилу, момент
+из поля и момент показа, поля события.
 
-Два экранирования — не небрежность: прежние тексты профилей и устройств
-экранировали имя без кавычек (`esc`), тексты бота — с кавычками (`esc_q`).
-Слова переезжают байт в байт, поэтому каждая функция слов берёт тот, которым
-пользовалась прежде.
+Экранирований три — не небрежность: прежние тексты профилей и устройств
+экранировали имя без кавычек (`esc`), тексты бота — с кавычками (`esc_q`),
+тексты копий, шлюзов и маршрутизации — без кавычек и с пустым вместо отсутствующего
+(`esc_blank`). Слова переезжают байт в байт, поэтому каждая функция слов берёт
+тот, которым пользовалась прежде.
+
+Шаблон знает только поля события и пояс показа; «сейчас» (где год показывается
+только не текущий) — момент показа, его берёт `now(tz)`. Ссылки на экраны бота
+шаблон ставит метками (`ref`); прежняя функция с именем бота получает адреса
+тем же правилом, что и раньше (`t_me`).
 """
 from __future__ import annotations
 
 import html
-from datetime import datetime
-from typing import Mapping, cast
+import re
+from datetime import datetime, tzinfo
+from typing import Any, Callable, Final, Mapping, cast
 
 from awgbot.render import moment
-from awgbot.render.events import Shown, ref
+from awgbot.render.events import Shown, ref, resolve_refs
 from awgbot.render.units import plural_ru
+
+# вид метки → начало параметра /start у ссылки на экран бота сервера
+_START: Final = {"slot": "gw-", "profile": "cl-", "device": "dev-"}
+_BOT: Final = re.compile(r"[A-Za-z0-9_]{3,64}")
 
 
 def esc(s: object) -> str:
@@ -76,3 +88,65 @@ def when_or_none(s: Shown, name: str) -> datetime | None:
 def at_of(s: Shown) -> datetime:
     """Момент события (опора показа дат: текущий год и месяц — его)."""
     return when(s, "at")
+
+
+def esc_blank(s: Any) -> str:
+    """Подстановка в размеченный текст: пусто и отсутствующее — пусто, кавычки как есть."""
+    return html.escape(str(s or ""), quote=False)
+
+
+def ver(v: Any) -> str:
+    """Версия с буквой v: голое «2.4.2.8» Telegram принимает за IP-адрес и
+    рисует ссылкой. Теги релизов уже с буквой — не удваиваем."""
+    v = str(v or "").strip()
+    return v if v.startswith("v") else f"v{v}"
+
+
+def now(tz: tzinfo) -> datetime:
+    """Момент показа в поясе показа: по нему решается, нужен ли год у даты."""
+    return datetime.now(tz)
+
+
+def gw_ref(name: str, label: str = "", *, slot: int = 0) -> str:
+    """«Шлюз 2» (дача): имя — меткой ссылки на карточку слота, если слот есть
+    (`slot` 0 — снят: ссылки нет); без имени — «шлюз N»."""
+    shown = esc_blank(name) or (f"шлюз {slot}" if slot else "шлюз")
+    if slot:
+        shown = ref("slot", int(slot), shown)
+    return f"«{shown}»" + (f" ({esc_blank(label)})" if label else "")
+
+
+def chat_ref(kind: str, ident: int, words: str) -> str:
+    """Слова — меткой ссылки на чат бота (`gateway_bot` — бот шлюза слота
+    `ident`); бот неизвестен — остаются словами."""
+    return ref(kind, int(ident), words)
+
+
+def t_me(bot_username: str = "", chats: dict[str, Any] | None = None) -> Callable[[str, int], str | None]:
+    """Адреса меток ссылок по прежнему правилу: экраны бота сервера —
+    `https://t.me/<бот>?start=<параметр>` (без имени бота — без ссылки); чаты ботов
+    — `https://t.me/<имя>` по `chats` (вид метки → {'username'}), имя не по форме —
+    без ссылки."""
+    def href(kind: str, ident: int) -> str | None:
+        if kind in _START:
+            return f"https://t.me/{bot_username}?start={_START[kind]}{int(ident)}" if bot_username else None
+        user = str(((chats or {}).get(kind) or {}).get("username") or "")
+        return f"https://t.me/{user}" if _BOT.fullmatch(user) else None
+    return href
+
+
+def linked(marked: str, bot_username: str = "", chats: dict[str, Any] | None = None) -> str:
+    """Размеченный текст с метками — адресами по прежнему правилу (`t_me`)."""
+    return resolve_refs(marked, t_me(bot_username, chats))
+
+
+def entity(value: Any) -> tuple[int, str]:
+    """Номер и имя из поля-ссылки (`{id, name}`)."""
+    if not isinstance(value, dict):
+        return 0, ""
+    return int(value.get("id") or 0), str(value.get("name") or "")
+
+
+def nth(values: list[Any], i: int, default: Any = "") -> Any:
+    """Элемент параллельного перечня; короче — умолчание."""
+    return values[i] if i < len(values) else default

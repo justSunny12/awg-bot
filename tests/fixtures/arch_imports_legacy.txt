@@ -218,7 +218,6 @@ awgbot.bot.texts.routing.slots -> awgbot.util.textfmt.base
 awgbot.bot.texts.routing.slots -> awgbot.util.timeutil
 awgbot.bot.texts.settings.backup -> awgbot.domain.backup.inspect
 awgbot.bot.texts.settings.backup -> awgbot.domain.notices.backup
-awgbot.bot.texts.settings.backup -> awgbot.domain.notices.fleet
 awgbot.bot.texts.settings.backup -> awgbot.util.timeutil
 awgbot.bot.texts.settings.email -> awgbot.infra.mail
 awgbot.bot.texts.settings.email -> awgbot.util.timeutil

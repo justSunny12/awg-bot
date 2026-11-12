@@ -10,6 +10,7 @@ from awgbot.agent.slots.link._ports import log
 from awgbot.agent.slots.rekey._state import notes as _notes
 from awgbot.agent.slots.rekey.live import _REKEY_LOCK, ASK_HOURS, DECLINED_HOURS, SWITCH_SECONDS
 from awgbot.proto import events as ev
+from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.rekey.ops import Rekey
@@ -46,7 +47,7 @@ def tick(m: Rekey) -> tuple[list[tuple[int, str]], list[Notification]]:
                 m.cancel_queue(gw.id, str(st.get("id") or ""))   # нет сессии — уйдёт при подключении
                 out += _notes(st, [Notification(
                     m.p.setup.admin_id(),
-                    f"🔑 {h.gw_link(gw)}: смена ключей линка отменена — за сутки её не подтвердили",
+                    _words.rekey_expired(h.gw_link(gw)),
                     kind=ev.evt_gateway_rekey_expired)])
             elif state == "switched" and _age(m, now, st.get("go_at", ""), SWITCH_SECONDS + 1) > SWITCH_SECONDS:
                 h.rekey_run(gw, "--rekey-revert")
@@ -55,7 +56,7 @@ def tick(m: Rekey) -> tuple[list[tuple[int, str]], list[Notification]]:
                 m.restarted(gw.id)
                 out += _notes(st, [Notification(
                     m.p.setup.admin_id(),
-                    f"⚠️ {h.gw_link(gw)}: новые ключи линка не поднялись за 3 мин — вернул прежние",
+                    _words.rekey_timeout(h.gw_link(gw)),
                     kind=ev.evt_gateway_rekey_failed, variant="timeout")])
     return cancel, out
 
@@ -79,7 +80,7 @@ def startup(m: Rekey) -> list[Notification]:
                 m.restarted(gw.id)
                 out += _notes(st, [Notification(
                     m.p.setup.admin_id(),
-                    f"⚠️ {h.gw_link(gw)}: перезапуск бота посреди смены ключей линка — вернул прежние",
+                    _words.rekey_restart(h.gw_link(gw)),
                     kind=ev.evt_gateway_rekey_failed, variant="restart")])
     return out
 

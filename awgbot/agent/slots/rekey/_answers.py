@@ -2,7 +2,6 @@
 hello новым ключом."""
 from __future__ import annotations
 
-import html
 from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel.transit import Notification
@@ -10,13 +9,10 @@ from awgbot.agent.slots.link._ports import Rec, log
 from awgbot.agent.slots.rekey._state import notes as _notes
 from awgbot.agent.slots.rekey.live import _REKEY_LOCK
 from awgbot.proto import events as ev
+from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.rekey.ops import Rekey
-
-
-def _esc(text: str) -> str:
-    return html.escape(text, quote=False)
 
 
 def ack_in(m: Rekey, slot_id: int, body: Rec) -> tuple[str, list[Notification]]:
@@ -48,15 +44,15 @@ def ack_in(m: Rekey, slot_id: int, body: Rec) -> tuple[str, list[Notification]]:
                              "auto": st.get("auto") or ""})
             if committed:
                 m.restarted(slot_id)
-            text = f"⚠️ {m.p.h.gw_link(gw)}: шлюз не поднял новые ключи линка" + (f": {_esc(error)}" if error else "")
-            return "", _notes(st, [Notification(admin(), text + " — вернул прежние",
+            text = _words.rekey_not_raised(m.p.h.gw_link(gw), error)
+            return "", _notes(st, [Notification(admin(), text,
                                                 kind=ev.evt_gateway_rekey_failed,
                                                 variant="not_raised")])
         h.rekey_run(gw, "--rekey-drop")
         m.save(slot_id, {"state": "declined", "at": m.clock.moment(), "error": error,
                          "auto": st.get("auto") or ""})
-        text = (f"🔑 {m.p.h.gw_link(gw)}: смену ключей линка отклонили на шлюзе" if not error else
-                f"⚠️ {m.p.h.gw_link(gw)}: шлюз не принял новые ключи линка: {_esc(error)}")
+        text = (_words.rekey_declined(m.p.h.gw_link(gw)) if not error else
+                _words.rekey_refused(m.p.h.gw_link(gw), error))
         # отклонил человек на шлюзе (в чате его бота или командой) — решение; шлюз не принял ключи — сбой
         kind, variant = (ev.evt_gateway_rekey_failed, "refused") if error else (ev.evt_gateway_rekey_declined, "")
         return "", _notes(st, [Notification(admin(), text, kind=kind, variant=variant)])
@@ -90,7 +86,7 @@ def commit(m: Rekey, slot_id: int) -> tuple[bool, list[Notification]]:
             m.cancel_queue(slot_id, str(st.get("id") or ""))
             m.restarted(slot_id)
             return False, _notes(st, [Notification(
-                m.p.setup.admin_id(), f"⚠️ {m.p.h.gw_link(gw)}: новые ключи линка не поднялись — вернул прежние",
+                m.p.setup.admin_id(), _words.rekey_commit_failed(m.p.h.gw_link(gw)),
                 kind=ev.evt_gateway_rekey_failed, variant="commit_failed")])
         st["committed"] = True
         m.save(slot_id, st)
@@ -137,7 +133,7 @@ def hello(m: Rekey, slot_id: int, session_key: bytes | None = None) -> Rec:
         m.p.nb.gwjoin_linked(slot_id)                 # сопряжение: карантин снят, .join-prev прочь
         # итог — сообщением подключения («код верный» → «шлюз подключён»), не «ключи сменены»
         return {"notes": [], "hold": False}
-    out = [Notification(m.p.setup.admin_id(), f"🔑 {m.p.h.gw_link(gw)}: ключи линка сменены",
+    out = [Notification(m.p.setup.admin_id(), _words.rekey_done(m.p.h.gw_link(gw)),
                         kind=ev.evt_gateway_rekey_done)]
     return {"notes": _notes(st, out, done=True), "hold": False}
 

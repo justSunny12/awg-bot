@@ -21,6 +21,7 @@ def fmt_dt_ui(dt: datetime, ref: Optional[datetime] = None, *, seconds: bool = F
     (письма: лежат в ящике годами). Секунды — только по просьбе и только когда
     не :00. Метка пояса — этого момента (label=False —
     без неё)."""
+    # логика — общая с шаблонами событий (render/moment); пояс и «сейчас» — установки
     return _moment.fmt_dt_ui(dt, pkg.TZ, ref or pkg.now(), seconds=seconds, label=label, year=year)
 
 

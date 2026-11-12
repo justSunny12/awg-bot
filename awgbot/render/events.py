@@ -110,6 +110,10 @@ def load() -> None:
     from awgbot.render.reserve import events_journal, events_quorum  # noqa: F401 — то же
     from awgbot.render import (device, dns, firewall, health, interface, migration, profile,  # noqa: F401
                                service, subscription, traffic)
+    from awgbot.render import restore  # noqa: F401
+    from awgbot.render import updates  # noqa: F401
+    from awgbot.render import regional  # noqa: F401
+    from awgbot.render.gateway import drift, server  # noqa: F401
 
 
 def find(kind: str, variant: str, role: str) -> Template | None:

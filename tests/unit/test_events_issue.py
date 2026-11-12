@@ -293,7 +293,7 @@ def test_a_variable_variant_passes_only_by_the_closed_list_and_the_list_closes_b
 def side_problems(trees: Trees, records: Mapping[str, el.Record]) -> list[str]:
     bad = []
     for path, tree in trees:
-        if path.startswith("awgbot/proto/"):
+        if path.startswith(("awgbot/proto/", "awgbot/render/")):    # шаблоны называют событие, не выпускают его
             continue
         named = {node.attr if isinstance(node, ast.Attribute) else node.id for node in ast.walk(tree)
                  if isinstance(node, (ast.Attribute, ast.Name))}

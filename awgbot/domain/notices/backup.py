@@ -12,9 +12,11 @@ import html
 import re
 
 from awgbot.render import backup as _render
+from awgbot.render import restore as _restore
+from awgbot.render import words as _words
 from awgbot.util import timeutil
 
-RESTORE_WAIT_MIN = 15          # сколько ждать выхода шлюза на связь после восстановления
+RESTORE_WAIT_MIN = _render.RESTORE_WAIT_MIN          # сколько ждать выхода шлюза на связь после восстановления
 
 
 def _e(s) -> str:
@@ -23,19 +25,13 @@ def _e(s) -> str:
 
 def gw_ref(name: str, label: str = "", *, slot: int = 0, bot_username: str = "") -> str:
     """«Шлюз 2» (дача): имя — ссылкой на карточку слота, если она есть."""
-    shown = _e(name) or (f"шлюз {slot}" if slot else "шлюз")
-    if slot and bot_username:
-        shown = f'<a href="https://t.me/{bot_username}?start=gw-{int(slot)}">{shown}</a>'
-    return f"«{shown}»" + (f" ({_e(label)})" if label else "")
+    return _words.linked(_words.gw_ref(name, label, slot=slot), bot_username)
 
 
 def chat_ref(bot: dict | None, words: str = "бота шлюза") -> str:
     """«бота шлюза» — ссылкой на чат бота ({'username', 'name'}); бот
     неизвестен — текстом."""
-    user = str((bot or {}).get("username") or "")
-    if not re.fullmatch(r"[A-Za-z0-9_]{3,64}", user):
-        return words
-    return f'<a href="https://t.me/{user}">{words}</a>'
+    return _words.linked(_words.chat_ref("gateway_bot", 0, words), chats={"gateway_bot": bot})
 
 
 def plain(text: str) -> str:
@@ -104,36 +100,19 @@ def rekey_wait_toast(name: str, joining: bool = False) -> str:
 
 # ── подпись копии и письмо ───────────────────────────────────────────────────
 
-_EVENT_TAIL = {
-    "rekey": "после смены ключей линка {ref}",
-    "assign": "после назначения шлюза {ref}",
-    "replace": "после замены устройства {ref}",
-    "remove": "после снятия шлюза {ref}",
-    "token": "после смены токена бота {ref}",
-    "chport": "после смены порта канала конфигурации",
-    "host": "после смены адреса сервера",
-    "reserve": "после изменений пары серверов",
-    "keep": "после настройки нового устройства {ref}",
-}
+_EVENT_TAIL = _render._EVENT_TAIL
 
 
 def event_tail(why: list[dict]) -> str:
     """«после смены ключей линка «Шлюз 2» (дача)»; несколько событий —
     «после изменений шлюзов»."""
-    kinds = {(w.get("kind"), w.get("ref", "")) for w in why if isinstance(w, dict)}
-    if not kinds:
-        return ""
-    if len(kinds) > 1:
-        return "после изменений шлюзов"
-    kind, ref = next(iter(kinds))
-    return _EVENT_TAIL.get(kind, "после изменений шлюзов").format(ref=ref)
+    return _render.event_tail(why)
 
 
-CAPTION_MAX = 1024              # подпись файла в Telegram — не длиннее (видимый текст)
+CAPTION_MAX = _render.CAPTION_MAX              # подпись файла в Telegram — не длиннее (видимый текст)
 
 
-PARTIAL_LINE = ("⚠️ <b>Резервная копия неполная:</b> база данных бота не выгружена, причина — в журнале бота. На сервере сохранён "
-                "предыдущий полный архив")
+PARTIAL_LINE = _render.PARTIAL_LINE
 
 
 def backup_caption(created: str, refs: list[str], offline: list[tuple[str, str, str]], why_tail: str = "",
@@ -143,44 +122,7 @@ def backup_caption(created: str, refs: list[str], offline: list[tuple[str, str, 
     Подпись файла в Telegram — не длиннее limit: шлюзы и строки «не на
     связи» — сколько влезает, остальное — «и ещё N». partial — в копии нет
     базы (снимок не снялся): строка-предупреждение сразу под заголовком."""
-    head = f"💾 Резервная копия сервера AWG от {created}" + (f" — {why_tail}" if why_tail else "")
-    if partial:
-        head += "\n" + PARTIAL_LINE
-
-    def size(refs_line: str, off: list[str]) -> int:
-        return len(plain("\n".join([head] + ([refs_line] if refs_line else []) + off)))
-
-    # сначала — кто не на связи (по ним человеку решать), перечень шлюзов — в оставшееся место
-    least = _refs_line(refs, 0) if refs else ""
-    off: list[str] = []
-    for i, (ref, seen, keep_at) in enumerate(offline):
-        line = f"🟡 {ref} не на связи с {_date_yy(seen)} — его настройки в резервной копии на {_date_yy(keep_at)}"
-        rest = len(offline) - i - 1
-        if size(least, off + [line] + ([_offline_more(rest)] if rest else [])) <= limit:
-            off.append(line)
-            continue
-        off.append(_offline_more(len(offline) - i))
-        break
-    refs_line = ""
-    if refs:
-        k = len(refs)
-        while k > 0 and size(_refs_line(refs, k), off) > limit:
-            k -= 1
-        refs_line = _refs_line(refs, k)
-    return "\n".join([head] + ([refs_line] if refs_line else []) + off)
-
-
-def _refs_line(refs: list[str], k: int) -> str:
-    shown = ", ".join(refs[:k])
-    rest = len(refs) - k
-    if not k:
-        return f"🛰 Шлюзов: {len(refs)}"
-    return "🛰 Шлюзы: " + shown + (f" и ещё {rest}" if rest else "")
-
-
-def _offline_more(n: int) -> str:
-    from awgbot.util.textfmt import plural_ru
-    return f"🟡 И ещё {n} {plural_ru(n, 'шлюз', 'шлюза', 'шлюзов')} не на связи — их настройки в резервной копии на дату последней связи"
+    return _render.caption(created, refs, offline, why_tail, tz=timeutil.TZ, limit=limit, partial=partial)
 
 
 MAIL_BODY = ("Резервная копия сервера AWG во вложении — вместе с шлюзами. Восстановить: пришли файл боту сервера AWG "
@@ -263,58 +205,37 @@ def restore_plan(plan, *, bot_username: str = "") -> str:
 
 # ── отчёт после восстановления ───────────────────────────────────────────────
 
-_DONE_CASE = {
-    "rekeyed": "ключи линка оставлены текущие",
-    "device": "в резервной копии было другое устройство — связь оставлена текущей",
-    "twin": "устройство в переезде — оставлено текущим",
-    "added": "добавлен после создания резервной копии — оставлен как есть",
-    "restored": "восстановлен из резервной копии",
-}
-WAITING = "🟡 жду выхода на связь"
+_DONE_CASE = _restore.DONE_CASE
+WAITING = _restore.WAITING
 
 
-LOST_SHOWN = 5
-LOST_TITLE = "⚠️ Не восстановлено из резервной копии"
+LOST_SHOWN = _restore.LOST_SHOWN
+LOST_TITLE = _restore.LOST_TITLE
 
 
 def restore_lost_rows(lost: list, bot_username: str = "") -> list[str]:
     """Строки устройств, которые не встали, — и отчёта, и снимка всего списка."""
-    return [f"устройство «{_e(d.get('device'))}» профиля {_client_ref(d, bot_username)} не восстановлено: "
-            f"его адрес <code>{_e(d.get('address'))}</code> уже у устройства шлюза" for d in lost]
+    return [_restore.lost_row(d.get("device"), _client_ref(d, bot_username), d.get("address")) for d in lost]
 
 
 def restore_report(created_at: str, report: dict, *, bot_username: str = "", snap: str = "") -> str:
     """Отчёт админу после восстановления: итог по каждому шлюзу и
     устройства, которые не встали (пять и «и ещё N» — ссылкой на снимок snap)."""
-    head = f"✅ Восстановлено из резервной копии от {_when(created_at)}"
-    slots = report.get("slots") or []
-    lines = []
-    for s in slots:
+    slots = []
+    for s in report.get("slots") or []:
         case = str(s.get("case") or "")
         live = case != "removed"
         ref = gw_ref(s.get("name", ""), s.get("label", ""), slot=int(s.get("slot") or 0) if live else 0,
                      bot_username=bot_username)
-        if case == "removed":
-            dev = gw_ref(s.get("name", ""))
-            lines.append(f"• {ref} — снят после создания резервной копии, она к нему не применена; устройство {dev} осталось в "
-                         "твоём профиле — удали его, если не нужно")
-            continue
-        tail = " · ".join(x for x in (_DONE_CASE.get(case, ""), WAITING) if x)
-        lines.append(f"• {ref} — {tail}")
-    parts = [head]
-    if lines:
-        parts.append("🛰 Шлюзы:\n" + "\n".join(lines))
+        slots.append((case, ref, gw_ref(s.get("name", ""))))
     lost = report.get("lost") or []
-    if lost:
-        rows = [f"• {r}" for r in restore_lost_rows(lost[:LOST_SHOWN], bot_username)]
-        rest = len(lost) - LOST_SHOWN
-        if rest > 0:
-            from awgbot.util.textfmt import more_line
-            rows.append(more_line(rest, bot_username, snap) if snap else f"… и ещё {rest}")
-        parts.append("\n".join(rows))
-    if any(str(s.get("case")) != "removed" for s in slots):
-        parts.append("Свои списки шлюзов: добавленное после создания резервной копии сохранится, удалённое — вернётся")
-    return "\n\n".join(parts)
+    rest = len(lost) - LOST_SHOWN
+    more = ""
+    if rest > 0 and snap:
+        from awgbot.util.textfmt import more_line
+        more = more_line(rest, bot_username, snap)
+    return _restore.report(_when(created_at), slots, restore_lost_rows(lost[:LOST_SHOWN], bot_username), len(lost),
+                           more)
 
 
 def _client_ref(d: dict, bot_username: str) -> str:
@@ -329,18 +250,9 @@ def _client_ref(d: dict, bot_username: str) -> str:
 
 
 def gateway_back(ref: str) -> str:
-    return f"🟢 {ref} на связи после восстановления"
+    return _render.gateway_back(ref)
 
 
 def gateway_not_back(ref: str, *, empty: bool, link_if: str = "", bot: dict | None = None,
                      no_bot: bool = False) -> str:
-    if empty:
-        # пустой сервер после восстановления: путь — «🔁 Настроить заново»
-        return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления. Если на шлюзе "
-                "ключи линка новее резервной копии — подключи его заново: карточка шлюза → «✏️ Изменить» → "
-                "«🔁 Заменить» → «🔁 Настроить заново»")
-    if no_bot:                                           # у шлюза нет своего бота — здоровье командой на нём
-        return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
-                "менялась, загляни на шлюзе: <code>sudo awg-bot call gw.health</code>")
-    return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
-            f"менялась, загляни в «🩺 Здоровье» в чате {chat_ref(bot)}")
+    return _render.gateway_not_back(ref, empty=empty, chat=chat_ref(bot), no_bot=no_bot)

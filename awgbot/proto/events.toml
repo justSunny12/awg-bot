@@ -388,9 +388,12 @@ thread = "gateway_catchup:{slot}"
 actions = ["do:gateway_retry"]
 [evt_gateway_catchup_failed.fields]
 slot = "slot"
+label = "str?"
 version = "version"
-reason = "reason_code"
+reason = "str"
 tries = "int"
+[evt_gateway_catchup_failed.sample]
+tries = 1
 
 [evt_gateway_caught_up]
 side = "server"
@@ -401,6 +404,7 @@ thread = "gateway_catchup:{slot}"
 clears = true
 [evt_gateway_caught_up.fields]
 slot = "slot"
+label = "str?"
 version = "version"
 
 [evt_gateway_cfg_applied]
@@ -418,7 +422,28 @@ thread = "gateway_drift:{slot}"
 [evt_gateway_config_drift.fields]
 slot = "slot"
 changed = "list<str>"
-reason = "reason_code?"
+keys = "list<str>"
+server = "list<str>"
+gateway = "list<str>"
+reason = "str?"
+cut = "bool?"
+admin_missing = "list<str>?"
+admin_missing_names = "list<str>?"
+admin_alien = "list<str>?"
+admin_alien_names = "list<str>?"
+admin_gone = "list<str>?"
+admin_gone_names = "list<str>?"
+[evt_gateway_config_drift.sample]
+changed = ["Подсети", "Устройства администратора"]
+keys = ["LAN_SUBNETS", "ADMIN_IPS"]
+server = ["192.0.2.0/24", ""]
+gateway = ["198.51.100.0/24", ""]
+admin_missing = ["203.0.113.5"]
+admin_missing_names = ["Ноутбук"]
+admin_alien = []
+admin_alien_names = []
+admin_gone = []
+admin_gone_names = []
 
 [evt_gateway_config_drift_cleared]
 side = "server"
@@ -437,6 +462,7 @@ urgency = "silent"
 ttl = "24h"
 [evt_gateway_followed.fields]
 slot = "slot"
+label = "str?"
 version = "version"
 
 [evt_gateway_installed]
@@ -446,6 +472,9 @@ ttl = "none"
 [evt_gateway_installed.fields]
 slot = "slot"
 gateway_bot = "str?"
+gateway_bot_name = "str?"
+[evt_gateway_installed.sample]
+gateway_bot = "gw_example_bot"
 
 [evt_gateway_join_failed]
 side = "server"
@@ -455,7 +484,16 @@ urgency = "silent"
 ttl = "24h"
 [evt_gateway_join_failed.fields]
 slot = "slot"
-reason = "str?"
+removed = "bool?"
+replace = "bool?"
+[evt_gateway_join_failed.variant.expired]
+fields = { until = "moment?" }
+[evt_gateway_join_failed.variant.revert_failed]
+fields = { reason = "str" }
+[evt_gateway_join_failed.sample]
+removed = false
+replace = false
+until = "2025-01-15T13:07:00+03:00"
 
 [evt_gateway_link_down]
 side = "gateway"
@@ -482,6 +520,10 @@ slot = "slot"
 port = "int"
 agreed = "int"
 iface = "str"
+[evt_gateway_link_port_changed_outside.sample]
+port = 51821
+agreed = 51820
+iface = "awg-gw1"
 
 [evt_gateway_link_up]
 side = "gateway"
@@ -707,12 +749,14 @@ audience = ["user", "holder"]
 ttl = "24h"
 [evt_regionalRouting_access_granted.fields]
 profile = "profile"
+owner_name = "str?"
 
 [evt_regionalRouting_access_revoked]
 audience = ["user", "holder"]
 ttl = "24h"
 [evt_regionalRouting_access_revoked.fields]
 profile = "profile"
+owner_name = "str?"
 
 [evt_regionalRouting_apply_failed]
 audience = ["admin"]
@@ -735,9 +779,12 @@ once = "state:rt_infra_announced"
 audience = ["admin"]
 ttl = "24h"
 [evt_regionalRouting_gateway_switched.fields]
-from = "slot"
+from = "slot?"
 to = "slot"
 reason = "reason_code"
+[evt_regionalRouting_gateway_switched.sample]
+from = { id = 2, name = "Прежний" }
+reason = "path"
 
 [evt_regionalRouting_lists_source_restored]
 audience = ["admin"]
@@ -774,8 +821,10 @@ ttl = "none"
 thread = "routing_gateway:{slot}"
 [evt_regionalRouting_standby_down.fields]
 slot = "slot"
-active = "slot"
+active = "slot?"
 window = "duration"
+[evt_regionalRouting_standby_down.sample]
+active = { id = 2, name = "Активный" }
 
 [evt_regionalRouting_standby_up]
 audience = ["admin"]
@@ -784,7 +833,9 @@ thread = "routing_gateway:{slot}"
 clears = true
 [evt_regionalRouting_standby_up.fields]
 slot = "slot"
-active = "slot"
+active = "slot?"
+[evt_regionalRouting_standby_up.sample]
+active = { id = 2, name = "Активный" }
 
 [evt_regionalRouting_unavailable]
 variants = ["switch_refused", "no_path", "gateway_down"]
@@ -796,6 +847,14 @@ mail_now = true
 [evt_regionalRouting_unavailable.fields]
 slot = "slot"
 also = "list<slot>?"
+virtual = "bool?"
+peer = "server?"
+peer_why = "str?"
+[evt_regionalRouting_unavailable.variant.switch_refused]
+fields = { minutes = "int" }
+[evt_regionalRouting_unavailable.sample]
+also = [{ id = 2, name = "Резерв" }]
+virtual = false
 
 # ── dns ─────────────────────────────────────────────────────────────────────────
 
@@ -854,6 +913,8 @@ actions = ["open:menu"]
 after_ack = "updates.result_shown"
 [evt_softwareUpdate_applied.fields]
 version = "version"
+body = "str?"
+repo = "str?"
 
 [evt_softwareUpdate_available]
 audience = ["admin"]
@@ -864,6 +925,11 @@ actions = ["do:update"]
 [evt_softwareUpdate_available.fields]
 version = "version"
 installed = "version"
+body = "str?"
+repo = "str?"
+[evt_softwareUpdate_available.sample]
+installed = "4.2.0"
+repo = "example/awg-bot"
 
 [evt_softwareUpdate_install_aborted]
 variants = ["partial", "reverted", "reverted_with_data"]
@@ -872,7 +938,7 @@ urgency = "critical"
 ttl = "none"
 escalate = "mail:15m"
 [evt_softwareUpdate_install_aborted.fields]
-reason = "str"
+reason = "str?"
 
 [evt_softwareUpdate_not_applied]
 audience = ["admin"]
@@ -882,13 +948,15 @@ after_ack = "updates.result_shown"
 [evt_softwareUpdate_not_applied.fields]
 version = "version"
 installed = "version"
+[evt_softwareUpdate_not_applied.sample]
+installed = "4.2.0"
 
 [evt_softwareUpdate_prev_data_dropped]
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
 [evt_softwareUpdate_prev_data_dropped.fields]
-version = "version"
+version = "version?"
 
 [evt_softwareUpdate_rolled_back]
 audience = ["admin"]
@@ -899,6 +967,8 @@ after_ack = "updates.rolled_told"
 version = "version"
 prev = "version"
 window = "duration"
+[evt_softwareUpdate_rolled_back.sample]
+prev = "4.2.0"
 
 # ── backup ──────────────────────────────────────────────────────────────────────
 
@@ -909,8 +979,17 @@ after_ack = "backups.copy_delivered"
 [evt_backup_done.fields]
 at = "moment"
 gateways = "list<slot>"
+labels = "list<str>"
 offline = "list<slot>"
+offline_seen = "list<str>"
+offline_keep = "list<str>"
 why = "list<reason_code>"
+why_slots = "list<slot>"
+why_labels = "list<str>"
+[evt_backup_done.sample]
+offline_seen = ["2026-01-10T09:00:00+03:00"]
+offline_keep = ["2026-01-09T18:00:00+03:00"]
+why = ["rekey"]
 
 [evt_backup_gateway_back]
 audience = ["admin"]
@@ -918,6 +997,10 @@ urgency = "silent"
 ttl = "24h"
 [evt_backup_gateway_back.fields]
 slot = "slot"
+label = "str?"
+removed = "bool?"
+[evt_backup_gateway_back.sample]
+removed = false
 
 [evt_backup_gateway_not_back]
 variants = ["empty_server", "same_link"]
@@ -927,6 +1010,13 @@ ttl = "none"
 [evt_backup_gateway_not_back.fields]
 slot = "slot"
 iface = "str?"
+label = "str?"
+removed = "bool?"
+[evt_backup_gateway_not_back.variant.same_link]
+fields = { no_bot = "bool?" }
+[evt_backup_gateway_not_back.sample]
+removed = false
+no_bot = false
 
 [evt_backup_gateway_settings_not_returned]
 audience = ["admin"]
@@ -941,7 +1031,9 @@ urgency = "silent"
 ttl = "24h"
 [evt_backup_gateway_settings_returned.fields]
 groups = "list<str>"
-at = "moment"
+at = "moment?"
+[evt_backup_gateway_settings_returned.sample]
+at = "2025-01-15T12:00:00+03:00"
 
 [evt_backup_missed]
 audience = ["admin"]
@@ -959,8 +1051,17 @@ after_ack = "backups.copy_delivered"
 [evt_backup_partial.fields]
 at = "moment"
 gateways = "list<slot>"
+labels = "list<str>"
 offline = "list<slot>"
+offline_seen = "list<str>"
+offline_keep = "list<str>"
 why = "list<reason_code>"
+why_slots = "list<slot>"
+why_labels = "list<str>"
+[evt_backup_partial.sample]
+offline_seen = ["2026-01-10T09:00:00+03:00"]
+offline_keep = ["2026-01-09T18:00:00+03:00"]
+why = ["rekey"]
 
 [evt_backup_refused]
 audience = ["admin"]
@@ -974,8 +1075,17 @@ ttl = "none"
 actions = ["open:lost_rows"]
 [evt_backup_restore_done.fields]
 at = "moment"
-version = "version"
-lost = "list<str>"
+version = "version?"
+gateways = "list<slot>"
+labels = "list<str>"
+cases = "list<reason_code>"
+lost_devices = "list<str>"
+lost_profiles = "list<profile>"
+lost_addresses = "list<str>"
+[evt_backup_restore_done.sample]
+at = "2025-01-15T12:00:00+03:00"
+cases = ["restored"]
+lost_addresses = ["192.0.2.10"]
 
 [evt_backup_restore_failed]
 variants = ["version_switch", "plain"]
@@ -983,8 +1093,10 @@ audience = ["admin"]
 ttl = "none"
 [evt_backup_restore_failed.fields]
 reason = "str"
-version = "version?"
-prev = "version?"
+[evt_backup_restore_failed.variant.version_switch]
+fields = { version = "version", prev = "version" }
+[evt_backup_restore_failed.sample]
+prev = "4.2.0"
 
 [evt_backup_restore_rows_lost]
 audience = ["admin"]

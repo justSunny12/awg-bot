@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.slots.link._ports import Rec, log
 from awgbot.proto import events as ev
+from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.rekey.ops import Rekey
@@ -44,7 +45,7 @@ NONE_TOLD_KEY = "gw_i1_none_told"  # «у пользователей нет I1»
 I1_KEY = "gwlink_i1"
 
 T_L1 = "⚠️ Новые ключи и обфускация линка не встали трижды — линк на прежних, повторю через сутки"
-T_L2 = "⚠️ Линк без I1: у интерфейса AWG сервера нет строки I1, а линк берёт её оттуда"
+T_L2 = _words.LINK_I1_MISSING
 
 
 def client_i1(m: Rekey, cached: bool = False) -> tuple[bool, str]:

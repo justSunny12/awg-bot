@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import ipaddress
 from typing import TYPE_CHECKING, Any, Optional
 
 from awgbot.agent.kernel.transit import Notification
 from awgbot.common import gwlink, listlink, nets
 from awgbot.proto import events as ev
+from awgbot.render.gateway import drift as _drift_words
+from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.link.ops import Link
 
 DRIFT_NOTIFIED_KEY = "gw_drift_notified"
-DRIFT_MAX_LINES = 20                  # строк на группу устройств в уведомлении; дальше «…и ещё N»
+DRIFT_MAX_LINES = _drift_words.DRIFT_MAX_LINES      # строк на группу устройств в уведомлении; дальше «…и ещё N»
 
 
 def pending(m: Link, g: Any, items: list[Any]) -> list[Any]:
@@ -58,7 +59,7 @@ def note(m: Link, g: Any) -> Optional[Notification]:
     if not left:
         if not items and told:
             m.store.put(key, "")
-            return Notification(m.p.setup.admin_id(), f"✅ {m.p.h.gw_link(g)}: конфигурация актуализирована",
+            return Notification(m.p.setup.admin_id(), _words.drift_cleared(m.p.h.gw_link(g)),
                                 kind=ev.evt_gateway_config_drift_cleared)
         return None
     # подпись — по полным значениям обеих сторон и итогу отказа: строки
@@ -79,26 +80,17 @@ def text(m: Link, g: Any, left: list[Any], full: list[Any]) -> str:
     на шлюзе …». full — те же расхождения со значениями целиком: обрезанное
     значение в строке — повод дать ссылку на экран."""
     nb = m.p.nb
-    names = ", ".join(html.escape(human, quote=False) for _k, human, _m, _t in left)
-    lines = [f"🛰 {m.p.h.gw_link(g)}: конфигурация неактуальна — {names}"]
+    link = m.p.h.gw_link(g)
     failed = nb.gwcfg_ack(g.id).get("failed") or {}
     why = "; ".join(failed.values())
-    if why:
-        lines.append(f"Шлюз не применил: {html.escape(why, quote=False)}")
-    for key, human, mine, theirs in left:
-        if key == "ADMIN_IPS":
-            lines += m.p.h.drift_admin_lines(g)
-        elif key == "link":
-            continue                                  # конфиг линка назван в заголовке, значений у него нет
-        else:
-            lines.append(nb.drift_lines([(key, human, mine, theirs)], html=True)[0])
+    admin = m.p.h.drift_admin_lines(g) if any(k == "ADMIN_IPS" for k, _h, _m, _t in left) else []
     whole = {k: (mv, t) for k, _h, mv, t in full}
+    cut = ""
     # устройства админа выводятся группами целиком (хвост группы — своя ссылка), конфиг линка значений не несёт
     if any(whole.get(k, (mv, t)) != (mv, t) for k, _h, mv, t in left if k not in ("ADMIN_IPS", "link")):
-        # значения обрезаны до 160 знаков — молча не режем: целиком на экране расхождения
         # (ref — именованно: сторож слотовых ключей принял бы пару «строка, слот» за ключ состояния)
-        lines.append("Значения целиком — " + nb.link(listlink.build("drift", ref=g.id), "весь список"))
-    return "\n".join(lines)
+        cut = nb.link(listlink.build("drift", ref=g.id), "весь список")
+    return _drift_words.drift_text(link, left, why, admin, cut)
 
 
 def view(m: Link, slot_id: int) -> dict[str, Any]:
@@ -136,32 +128,22 @@ def admin_lines(m: Link, g: Any, limit: int | None = None) -> list[str]:
         except ValueError:
             return (1, 0)
 
-    def line(addr: str, name: str) -> str:
-        code = f"<code>{html.escape(addr, quote=False)}</code>"
-        return f" · {html.escape(name, quote=False)} ({code})" if name else f" · {code}"
+    def more(n: int) -> str:
+        return str(nb.link(listlink.build("drift", ref=g.id), f"и ещё {n}"))
 
-    def group(addrs: list[str], names: dict[str, str], one: str, many: str) -> list[str]:
+    def group(addrs: list[str], names: dict[str, str], words: tuple[str, str]) -> list[str]:
         if not addrs:
             return []
         cap = DRIFT_MAX_LINES if limit is None else (limit or len(addrs))
-        out_rows = [one if len(addrs) == 1 else many]
-        out_rows += [line(a, names.get(a, "")) for a in addrs[:cap]]
-        if len(addrs) > cap:
-            out_rows.append(" · … " + nb.link(listlink.build("drift", ref=g.id), f"и ещё {len(addrs) - cap}"))
-        return out_rows
+        return _drift_words.admin_group(addrs, names, words, cap, more)
 
     missing = sorted(want - have, key=ip_key)
-    out = group(missing, rows.device_names_by_address(missing),
-                "На шлюзе не помечено как устройство администратора:", "На шлюзе не помечены как устройства администратора:")
+    out = group(missing, rows.device_names_by_address(missing), _drift_words.ADMIN_MISSING)
     extra = sorted(have - want, key=ip_key)
     alive = rows.device_names_by_address(extra)      # адрес живёт у устройства другого профиля
-    out += group([a for a in extra if a in alive], alive,
-                 "На шлюзе как устройство администратора помечено устройство другого профиля:",
-                 "На шлюзе как устройства администратора помечены устройства других профилей:")
+    out += group([a for a in extra if a in alive], alive, _drift_words.ADMIN_ALIEN)
     gone = [a for a in extra if a not in alive]
-    out += group(gone, rows.archived_device_names_by_address(gone),
-                 "На шлюзе как устройство администратора помечено удалённое устройство:",
-                 "На шлюзе как устройства администратора помечены удалённые устройства:")
+    out += group(gone, rows.archived_device_names_by_address(gone), _drift_words.ADMIN_GONE)
     return out
 
 

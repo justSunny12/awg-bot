@@ -1,0 +1,165 @@
+"""updates.py — тексты событий обновления сервера AWG: доступна новая версия,
+итог обновления после перезапуска (со списком изменений под катом), откат
+сторожем, снимок данных прежней версии убран, установка прервалась.
+
+Слова те же, что у прежних функций текста (`domain/notices/updates`,
+`domain/notices/fleet`, `bot/texts/updates`, строка обвязки обновления): там они
+теперь берутся отсюда. Репозиторий выпусков — настройка установки: `render`
+настроек не читает, он приходит полем события (нет поля — репозиторий проекта).
+"""
+from __future__ import annotations
+
+from typing import Final
+
+from awgbot.proto import events as ev
+from awgbot.render.events import Shown, template
+from awgbot.render.units import plural_ru
+from awgbot.render.words import esc_q, text, ver
+
+# Лимит сообщения Telegram — 4096 символов. Changelog кладём в сворачиваемую
+# цитату; если тело релиза + шапка не влезают, режем тело по границе строки.
+TG_LIMIT: Final = 4096
+CHANGELOG_URL: Final = "https://github.com/justSunny12/awg-bot/blob/main/docs/CHANGELOG.md"
+REPO: Final = "justSunny12/awg-bot"
+JOURNAL: Final = "<code>journalctl -u awg-bot -o short-iso</code>"
+
+
+def release_url(tag: str, repo: str = "") -> str:
+    """Страница релиза на GitHub — список изменений версии. Админ читает
+    релиз, а не коммиты и диффы."""
+    return f"https://github.com/{repo or REPO}/releases/tag/{tag}"
+
+
+def changelog_link(tag: str = "", repo: str = "") -> str:
+    """Хвост обрезанного списка изменений — ссылка на страницу релиза; без
+    тега — на журнал целиком."""
+    url = release_url(tag, repo) if tag else CHANGELOG_URL
+    return f'<a href="{esc_q(url)}">Весь список изменений — на GitHub</a>'
+
+
+def changelog_block(body: str, header: str, tag: str = "", repo: str = "") -> str:
+    """<blockquote expandable> с телом релиза, усечённым под лимит Telegram.
+
+    Тело экранируем целиком ДО обрезки (рвать нечего — тегов внутри нет), режем
+    по границам строк под остаток бюджета. Обрезали — честный хвост. Возвращает
+    готовую цитату (или пустую строку, если тела нет)."""
+    # строки «#requires_…» и «#awg_genN» — адресация обновления, человеку не нужна
+    body = "\n".join(ln for ln in (body or "").splitlines() if not ln.lstrip().startswith("#")).strip()
+    if not body:
+        return ""
+    tail = "\n…\n" + changelog_link(tag, repo)
+    # бюджет под содержимое цитаты = лимит − шапка − теги − запас на хвост
+    budget = TG_LIMIT - len(header) - len("<blockquote expandable></blockquote>") \
+        - len(tail) - 16
+    esc = esc_q(body)
+    if len(esc) <= budget:
+        inner = esc
+    else:
+        # режем исходный текст по строкам, затем экранируем срез
+        kept, used = [], 0
+        for line in body.split("\n"):
+            add = len(esc_q(line)) + 1
+            if used + add > budget:
+                break
+            kept.append(line)
+            used += add
+        inner = esc_q("\n".join(kept)) + tail
+    return f"<blockquote expandable>{inner}</blockquote>"
+
+
+def available(tag: str, body: str, installed: str, repo: str = "") -> str:
+    """Уведомление о доступной новой версии — цели набора обновлений. Тело — её
+    changelog; пропущенные ступени не перечисляются: старшая версия включает
+    правки младших. installed — от чего («сейчас»): выпуск набора."""
+    header = f"⬆️ <b>Доступна {esc_q(ver(tag))}</b> · сейчас {esc_q(ver(installed))}\n"
+    return header + changelog_block(body, header, tag, repo)
+
+
+def applied(tag: str, body: str, repo: str = "") -> str:
+    """Итог успешного self-update (после рестарта): остаётся в истории.
+    Changelog установленной версии — под катом, как в уведомлении."""
+    header = f"✅ Обновлено до {esc_q(ver(tag))}\n"
+    return header + changelog_block(body, header, tag, repo)
+
+
+def prev_data_dropped(version: str) -> str:
+    """Снимок данных прежней версии убран по сроку (суточный такт уборки):
+    возврата командой больше нет. `version` — чьи данные были в снимке;
+    пусто — в снимке она не записана, строка идёт без неё."""
+    v = f" {esc_q(ver(version))}" if str(version or "").strip() else ""
+    return (f"Снимок данных{v} убран: прошло 7 дней после обновления — "
+            f"<code>awg-bot rollback</code> больше недоступен")
+
+
+def not_applied(tag: str, installed: str) -> str:
+    return (f"⚠️ Обновление до {esc_q(ver(tag))} не применилось, работает "
+            f"{esc_q(ver(installed))} — журнал: <code>journalctl -u awg-bot-selfupdate* -o short-iso</code>")
+
+
+def guard_window(minutes: int) -> str:
+    """«за N минут» окна сторожа."""
+    return f"{int(minutes)} {plural_ru(int(minutes), 'минуту', 'минуты', 'минут')}"
+
+
+def rolled_back(tag: str, prev: str, minutes: int) -> str:
+    """Сторож вернул прежнюю версию сервера AWG."""
+    return (f"⚠️ Обновление до {esc_q(ver(tag))} отменено: обновлённый сервер AWG не вышел на связь за "
+            f"{guard_window(minutes)} — вернул {esc_q(ver(prev))}. Журнал: {JOURNAL}")
+
+
+# установка прервалась (обвязка обновления, `install/lib/update.sh`): что вернулось
+ABORTED_WHAT: Final = {
+    "partial": "Код уже подменён, но довести установку не удалось. Сервис поднят на том, что есть.",
+    "reverted": "Довести установку не удалось — вернул прежнюю версию: и код, и окружение. Сервис поднят.",
+    "reverted_with_data": ("Довести установку не удалось — вернул прежнюю версию: код, окружение, юниты и данные на "
+                           "момент обновления. Сервис поднят."),
+}
+
+
+def install_aborted(what: str) -> str:
+    return ("⚠️ <b>Обновление прервалось.</b>\n\n" + what + "\n\n"
+            "Посмотреть причину: <code>journalctl -u awg-bot -e -o short-iso</code>, "
+            "повторить: <code>sudo awg-bot update &lt;архив&gt;</code>.")
+
+
+# ── шаблоны ──────────────────────────────────────────────────────────────────
+
+@template(ev.evt_softwareUpdate_available)
+def _available(s: Shown) -> str:
+    return available(text(s, "version"), text(s, "body"), text(s, "installed"), text(s, "repo"))
+
+
+@template(ev.evt_softwareUpdate_applied)
+def _applied(s: Shown) -> str:
+    return applied(text(s, "version"), text(s, "body"), text(s, "repo"))
+
+
+@template(ev.evt_softwareUpdate_not_applied)
+def _not_applied(s: Shown) -> str:
+    return not_applied(text(s, "version"), text(s, "installed"))
+
+
+@template(ev.evt_softwareUpdate_prev_data_dropped)
+def _prev_data_dropped(s: Shown) -> str:
+    return prev_data_dropped(text(s, "version"))
+
+
+@template(ev.evt_softwareUpdate_rolled_back)
+def _rolled_back(s: Shown) -> str:
+    window = s.get("window")
+    return rolled_back(text(s, "version"), text(s, "prev"), int(window) // 60 if isinstance(window, int) else 0)
+
+
+@template(ev.evt_softwareUpdate_install_aborted, variants=["partial"])
+def _aborted_partial(s: Shown) -> str:
+    return install_aborted(ABORTED_WHAT["partial"])
+
+
+@template(ev.evt_softwareUpdate_install_aborted, variants=["reverted"])
+def _aborted_reverted(s: Shown) -> str:
+    return install_aborted(ABORTED_WHAT["reverted"])
+
+
+@template(ev.evt_softwareUpdate_install_aborted, variants=["reverted_with_data"])
+def _aborted_with_data(s: Shown) -> str:
+    return install_aborted(ABORTED_WHAT["reverted_with_data"])

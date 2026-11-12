@@ -5,18 +5,17 @@ from __future__ import annotations
 
 from awgbot.bot import ui
 from awgbot.util import timeutil
+from awgbot.render.gateway import server as _words
 from ..fmt import _e
 
 
 def until_text(iso: str) -> str:
     """«13:07 (UTC+3)»; срок не сегодня — с датой."""
     try:
-        dt = timeutil.parse_iso(iso)
+        timeutil.parse_iso(iso)
     except ValueError:
         return ""
-    if dt.astimezone(timeutil.TZ).date() == timeutil.now().astimezone(timeutil.TZ).date():
-        return timeutil.fmt_clock_ui(dt)
-    return timeutil.fmt_dt_ui(dt)
+    return _words.until(iso, timeutil.TZ, timeutil.now())
 
 
 def _nm(st: dict) -> str:
@@ -131,34 +130,22 @@ def join_cancelled(st: dict) -> str:
 
 def join_expired(st: dict) -> str:
     """Срок вышел (уведомление без звука и правка сообщения подключения)."""
-    name = _nm(st)
-    until = until_text(st.get("expires") or "")
-    if st.get("kind") in ("replace", "same"):
-        return (f"⚠️ Замена устройства {name} не завершилась за час, до {until} — линк вернулся прежнему "
-                "устройству")
-    return f"⚠️ Подключение {name} не завершилось за час, до {until} — команда больше не действует"
+    return _words.join_expired(_nm(st), until_text(st.get("expires") or ""), st.get("kind") in ("replace", "same"))
 
 
 def join_stuck(st: dict) -> str:
     """Код верный, а шлюз за час так и не перешёл на постоянные ключи — откат."""
-    name = _nm(st)
-    if st.get("kind") in ("replace", "same"):
-        return (f"⚠️ Замена устройства {name} не доведена: код был верный, но шлюз за час так и не перешёл на "
-                "постоянные ключи линка — линк вернулся прежнему устройству")
-    return (f"⚠️ Подключение {name} не доведено: код был верный, но шлюз за час так и не перешёл на постоянные "
-            "ключи линка — подключение снято, команда больше не действует")
+    return _words.join_stuck(_nm(st), st.get("kind") in ("replace", "same"))
 
 
 def join_stale(st: dict) -> str:
     """Линк на постоянных ключах, а агент за сутки не доложил конец подключения."""
-    return (f"⚠️ {_nm(st)}: линк на постоянных ключах, но агент шлюза за сутки так и не доложил, что подключение "
-            "доведено. Проверь шлюз: <code>sudo awg-bot join --status</code>")
+    return _words.join_stale(_nm(st))
 
 
 def join_revert_failed(st: dict, err: str) -> str:
     """Возврат линка (отмена, срок, код) не удался — честно; такт повторит."""
-    return (f"⚠️ Линк {_nm(st)} не вернулся: {_e(err)}. Команда больше не действует; повторю возврат "
-            "через минуту")
+    return _words.join_revert_failed(_nm(st), err)
 
 
 JOIN_STALE = "ℹ️ Не актуально: выпущена новая команда — эта больше не действует"

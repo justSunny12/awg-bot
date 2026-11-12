@@ -1,0 +1,1 @@
+⚠️ Обновление до v5.0.0 не применилось, работает v4.2.0 — журнал: <code>journalctl -u awg-bot-selfupdate* -o short-iso</code>

@@ -62,14 +62,15 @@ def fmt_date_ui(dt: datetime, tz: tzinfo, ref: datetime) -> str:
     return dt.strftime("%d.%m") + ("" if dt.year == ref.year else dt.strftime(".%y"))
 
 
-def fmt_dt_ui(dt: datetime, tz: tzinfo, ref: datetime, *, seconds: bool = False, label: bool = True,
-              year: bool = False) -> str:
+def fmt_dt_ui(dt: datetime, tz: tzinfo, ref: datetime | None, *, seconds: bool = False,
+              label: bool = True, year: bool = False) -> str:
     """Дата и время для экранов: «12.10 18:00 (UTC+5)». Год — двумя цифрами и
-    только когда он не как у ref: «12.10.27 18:00 (UTC+5)»; year=True — всегда
-    (письма: лежат в ящике годами). Секунды — только по просьбе и только когда
-    не :00. Метка пояса — этого момента (label=False — без неё)."""
+    только когда он не текущий (`ref` — «сейчас», `None` — часы показа):
+    «12.10.27 18:00 (UTC+5)»; year=True — всегда (письма: лежат в ящике годами).
+    Секунды — только по просьбе и только когда не :00. Метка пояса — этого
+    момента (label=False — без неё)."""
     dt = dt.astimezone(tz)
-    date = dt.strftime("%d.%m.%y") if year else fmt_date_ui(dt, tz, ref)
+    date = dt.strftime("%d.%m.%y") if year else fmt_date_ui(dt, tz, ref or datetime.now(tz))
     clock = dt.strftime("%H:%M") + (dt.strftime(":%S") if seconds and dt.second else "")
     return f"{date} {clock}" + (tz_tail(dt, tz) if label else "")
 
@@ -102,6 +103,15 @@ def iso_clock(iso: Any, tz: tzinfo, fallback: str = "", **kw: bool) -> str:
     try:
         at = parse_iso(iso, tz)
         return fmt_clock_ui(at, tz, **kw)
+    except (ValueError, TypeError):
+        return fallback
+
+
+def iso_dt(iso: Any, tz: tzinfo, ref: datetime | None, fallback: str = "", **kw: bool) -> str:
+    """fmt_dt_ui по ISO-строке: «12.10 18:00 (UTC+5)»; пусто или не разобрать — fallback."""
+    try:
+        at = parse_iso(iso, tz)
+        return fmt_dt_ui(at, tz, ref, **kw)
     except (ValueError, TypeError):
         return fallback
 

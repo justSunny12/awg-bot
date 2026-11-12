@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from awgbot.util.textfmt import _e
-from awgbot.util.textfmt.base import plural_ru
+from awgbot.render.gateway import server as _gw_words
 
 from .backup import chat_ref, gw_ref
 from .updates import _ver
@@ -16,40 +16,34 @@ from .updates import _ver
 JOURNAL = "<code>journalctl -u awg-bot -o short-iso</code>"
 
 # повторы догона: через сколько — словами (в тексте) и секундами (такт)
-RETRY_WORDS = ("30 минут", "2 часа", "6 часов")
+RETRY_WORDS = _gw_words.RETRY_WORDS
 
 
 def gw_caught_up(name: str, label: str, tag: str, *, slot: int = 0, bot_username: str = "") -> str:
     """Шлюз вышел на связь и догнал выпуск набора."""
-    return (f"✅ {gw_ref(name, label, slot=slot, bot_username=bot_username)} вышел на связь и обновлён "
-            f"до {_e(_ver(tag))}")
+    return _gw_words.caught_up(gw_ref(name, label, slot=slot, bot_username=bot_username), tag)
 
 
 def gw_followed_down(name: str, label: str, tag: str, *, slot: int = 0, bot_username: str = "") -> str:
     """После понижения: агент новее выпуска набора вернулся к нему."""
-    return (f"✅ {gw_ref(name, label, slot=slot, bot_username=bot_username)} вернулся к "
-            f"{_e(_ver(tag))} вслед за сервером AWG")
+    return _gw_words.followed_down(gw_ref(name, label, slot=slot, bot_username=bot_username), tag)
 
 
 def gw_followed_up(name: str, label: str, tag: str, *, slot: int = 0, bot_username: str = "") -> str:
     """Следование вверх: сервер AWG обновили мимо кнопки — шлюз за ним."""
-    return (f"✅ {gw_ref(name, label, slot=slot, bot_username=bot_username)} обновлён до "
-            f"{_e(_ver(tag))} вслед за сервером AWG")
+    return _gw_words.followed_up(gw_ref(name, label, slot=slot, bot_username=bot_username), tag)
 
 
 def gw_catchup_given_up(name: str, label: str, tag: str, reason: str, *, slot: int = 0,
                         bot_username: str = "") -> str:
     """Догон не удался в последний раз: повторов больше нет."""
-    return (f"⚠️ {gw_ref(name, label, slot=slot, bot_username=bot_username)} не обновился до "
-            f"{_e(_ver(tag))}: {_e(reason)} — повторов больше не будет, «🔁 Повторить» — в разделе обновлений")
+    return _gw_words.catchup_given_up(gw_ref(name, label, slot=slot, bot_username=bot_username), tag, reason)
 
 
 def gw_catchup_failed(name: str, label: str, tag: str, reason: str, tries: int, *,
                       slot: int = 0, bot_username: str = "") -> str:
     """Догон не удался — когда повтор."""
-    when = RETRY_WORDS[min(max(tries, 1), len(RETRY_WORDS)) - 1]
-    return (f"⚠️ {gw_ref(name, label, slot=slot, bot_username=bot_username)} вышел на связь, но не обновился "
-            f"до {_e(_ver(tag))}: {_e(reason)} — повторю через {when}")
+    return _gw_words.catchup_failed(gw_ref(name, label, slot=slot, bot_username=bot_username), tag, reason, tries)
 
 
 def _guard_window(minutes: int | None) -> str:
@@ -58,13 +52,17 @@ def _guard_window(minutes: int | None) -> str:
     if minutes is None:
         from awgbot.domain.selfupdate.marks import guard_minutes
         minutes = guard_minutes()
-    return f"{int(minutes)} {plural_ru(int(minutes), 'минуту', 'минуты', 'минут')}"
+    from awgbot.render import updates as _render
+    return _render.guard_window(int(minutes))
 
 
 def server_rolled_back(tag: str, prev: str, minutes: int | None = None) -> str:
     """Сторож вернул прежнюю версию сервера AWG."""
-    return (f"⚠️ Обновление до {_e(_ver(tag))} отменено: обновлённый сервер AWG не вышел на связь за "
-            f"{_guard_window(minutes)} — вернул {_e(_ver(prev))}. Журнал: {JOURNAL}")
+    if minutes is None:
+        from awgbot.domain.selfupdate.marks import guard_minutes
+        minutes = guard_minutes()
+    from awgbot.render import updates as _render
+    return _render.rolled_back(tag, prev, int(minutes))
 
 
 def server_silent(minutes: int | None = None) -> str:
@@ -195,10 +193,11 @@ def restore_meta_bad(ver: str) -> str:
 
 def restore_version_done(ver: str) -> str:
     """Строка в отчёте после восстановления с переходом."""
-    return f"Версия: {_e(_ver(ver))} — как в резервной копии"
+    from awgbot.render import restore as _restore
+    return _restore.version_done_line(ver)
 
 
 def restore_version_failed(ver: str, reason: str, cur: str) -> str:
     """Отказ перехода (новым процессом, прежняя версия)."""
-    return (f"⚠️ Переход на {_e(_ver(ver))} не удался: {_e(reason)} — ничего не изменилось, работает "
-            f"{_e(_ver(cur))}")
+    from awgbot.render import restore as _restore
+    return _restore.version_failed_text(ver, reason, cur)

@@ -177,7 +177,10 @@ async def test_the_sound_follows_the_urgency(w, monkeypatch):
         await _settled(w, seq, "acked")
     assert sorted(s[2] for s in w.bot.sent) == [False, True, True]
     by_text = {s[1]: s[2] for s in w.bot.sent}
-    assert by_text[render.fallback(ev.evt_interface_foreign_peer_found)] is False
+    tpl = render.find(ev.evt_interface_foreign_peer_found, "", "admin")
+    loud_text = (render.resolve_refs(tpl.marked({"address": "192.0.2.7"}, TZ), lambda kind, ident: None)
+                 if tpl is not None else render.fallback(ev.evt_interface_foreign_peer_found))
+    assert by_text[loud_text] is False
 
 
 # ── исход доставки ───────────────────────────────────────────────────────────
