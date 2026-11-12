@@ -143,6 +143,7 @@ CREATE TABLE ev_outbox (
     pid        INTEGER NOT NULL DEFAULT 0,       -- участник; 0 — держатели роли на момент доставки
     urgency    TEXT    NOT NULL,                 -- critical | normal | silent — как решено при выпуске
     fields     TEXT    NOT NULL,                 -- JSON по схеме каталога, без секретов
+    actions    TEXT    NOT NULL DEFAULT '[]',    -- JSON: кнопки, которые место выпуска оставило из допустимых
     thread     TEXT    NOT NULL DEFAULT '',      -- ключ нити замещения
     dedup      TEXT    NOT NULL DEFAULT '',      -- ключ «один раз»
     until      TEXT    NOT NULL DEFAULT '',      -- срок жизни; пусто — не протухает

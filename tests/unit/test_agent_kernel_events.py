@@ -26,9 +26,9 @@ LOGGER = "awgbot.kernel.events"
 def test_the_contract_is_kind_variant_and_fields():
     for cls in (Emitter, LogEmitter):
         params = list(inspect.signature(cls.emit).parameters.values())
-        assert [p.name for p in params] == ["self", "kind", "variant", "fields", "to", "quiet"]
-        assert [p.default for p in params[2:]] == ["", None, None, False]
-        assert [p.kind for p in params[4:]] == [inspect.Parameter.KEYWORD_ONLY] * 2
+        assert [p.name for p in params] == ["self", "kind", "variant", "fields", "to", "quiet", "actions"]
+        assert [p.default for p in params[2:]] == ["", None, None, False, None]
+        assert [p.kind for p in params[4:]] == [inspect.Parameter.KEYWORD_ONLY] * 3
 
 
 def test_the_stub_fits_the_contract():

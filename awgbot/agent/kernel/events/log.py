@@ -31,10 +31,12 @@ _FIELD: Final = re.compile(r"[a-z][a-z0-9_]*")
 
 class Emitter(Protocol):
     def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
-             to: Sequence[To] | None = None, quiet: bool = False) -> object:
+             to: Sequence[To] | None = None, quiet: bool = False,
+             actions: Sequence[str] | None = None) -> object:
         """Выпустить событие `kind` в варианте `variant` (у события без
         вариантов — пустая строка) с полями `fields` адресатам `to` (не названы —
-        администратору); `quiet` — без звука (повтор уже сказанного)."""
+        администратору); `quiet` — без звука (повтор уже сказанного); `actions` —
+        оставить из допустимых кнопок только эти."""
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,8 @@ class LogEmitter:
         self._rejected: list[Emitted] = []
 
     def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
-             to: Sequence[To] | None = None, quiet: bool = False) -> None:
+             to: Sequence[To] | None = None, quiet: bool = False,
+             actions: Sequence[str] | None = None) -> None:
         event = Emitted(kind, variant, dict(fields or {}), tuple(to or ()))
         problem = shape_problem(kind, variant, event.fields)
         if problem is not None:

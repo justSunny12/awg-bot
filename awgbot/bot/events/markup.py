@@ -1,0 +1,51 @@
+"""markup.py — кнопки под событием: смысловые действия каталога → клавиатура Telegram.
+
+Событие называет действия словами каталога (`open:subscription`, `do:extend`);
+какой кнопкой и с какой подписью это показать — знает интерфейс. Действие с
+номером сущности берёт его из поля события, названного в таблице. Незнакомое
+действие кнопки не даёт: под событием остаётся «Скрыть».
+"""
+from __future__ import annotations
+
+from typing import Final, Mapping
+
+from awgbot.bot import keyboards as kb
+from awgbot.bot import notifier
+
+# действие каталога → (вид кнопки действия уведомления, поле события с номером сущности или пусто)
+NOTE_ACTIONS: Final[Mapping[str, tuple[str, str]]] = {
+    "do:extend": ("extend", "profile"),
+    "open:subscription": ("sub", ""),
+    "open:unassigned": ("unassigned", ""),
+    "do:record_back": ("rsv_record_back", ""),
+    "do:gateway_retry": ("gw_retry", "slot"),
+}
+# действие каталога → готовая клавиатура уведомителя по имени
+KEYBOARD_ACTIONS: Final[Mapping[str, str]] = {
+    "do:enter_code": "peer_code",
+    "open:menu": "update_done",
+}
+
+
+def _ref(fields: Mapping[str, object], name: str) -> int:
+    value = fields.get(name) if name else None
+    if isinstance(value, Mapping):
+        value = value.get("id")
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def of(actions: tuple[str, ...], fields: Mapping[str, object]):
+    """Клавиатура события: готовая по имени или кнопка действия над «Скрыть»; нет знакомых
+    действий — одна «Скрыть»."""
+    base = None
+    for action in actions:
+        name = KEYBOARD_ACTIONS.get(action)
+        build = notifier.KEYBOARDS.get(name or "")
+        if build is not None:
+            base = build()
+            break
+    for action in actions:
+        if action in NOTE_ACTIONS:
+            kind, field = NOTE_ACTIONS[action]
+            return notifier.action_markup((kind, _ref(fields, field)), base)
+    return base or kb.hide_only()

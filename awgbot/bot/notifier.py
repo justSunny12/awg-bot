@@ -117,7 +117,20 @@ async def _delivered(sent, on_sent, on_message):
     return sent
 
 
-async def _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message=None):
+async def _failed(on_fail, why: str) -> None:
+    """Сказать отправителю, что уведомление не дошло и повторять его здесь не будут: `why` —
+    `network` (канал не ответил), `other` (адресату не доставить), `dup` (тот же текст этому
+    адресату уже ждёт отложенного повтора). Подписчик очереди событий по этому слову называет
+    исход доставки."""
+    if on_fail is None:
+        return
+    try:
+        await asyncio.to_thread(on_fail, why)
+    except Exception as e:                           # noqa: BLE001
+        log.warning("отказ доставки уведомления не передан отправителю: %s", e)
+
+
+async def _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message=None, on_fail=None):
     """Повтор после паузы 429 — один: дошло — on_sent и on_message; сетевой
     отказ на критичном — почта; прочее — в журнал."""
     try:
@@ -128,12 +141,14 @@ async def _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message
         log.warning("Не удалось отправить уведомление %s (после retry): %s", tg_id, e2)
         if _network_failure(e2) and await _fallback(critical, tg_id, text):
             await _confirm(on_sent)
+        else:
+            await _failed(on_fail, "network" if _network_failure(e2) else "other")
     return None
 
 
-async def _later(delay, bot, tg_id, text, markup, silent, critical, on_sent, on_message=None) -> None:
+async def _later(delay, bot, tg_id, text, markup, silent, critical, on_sent, on_message=None, on_fail=None) -> None:
     await asyncio.sleep(delay)
-    await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message)
+    await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message, on_fail)
 
 
 def _defer(delay, key, *args) -> None:
@@ -148,7 +163,8 @@ def _defer(delay, key, *args) -> None:
     task.add_done_callback(lambda t, k=key: _pending.pop(k, None) if _pending.get(k) is t else None)
 
 
-async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sent=None, on_message=None):
+async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sent=None, on_message=None,
+                on_fail=None):
     """Одна отправка: RetryAfter до _RETRY_AFTER_CAP с → подождать и повторить
     один раз; дольше — критичный алерт админу письмом сразу, прочее (и
     критичное, если письмо не ушло) — отложенный повтор фоном, отправка
@@ -158,11 +174,13 @@ async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sen
     любым из каналов, on_message (корутина) — с самим сообщением при доставке
     в Telegram, в том числе отложенным повтором. Ссылкам на экраны и списки в тексте — метка «-n»
     (bot/links): из уведомления экран открывается новым сообщением внизу, а
-    не на месте меню выше."""
+    не на месте меню выше. on_fail (функция от слова причины) зовётся, когда
+    уведомление не дошло и здесь его больше не повторят (`_failed`)."""
     from awgbot.bot import links
     text = links.mark_new(text)
     if (tg_id, text) in _pending:                      # тот же текст уже ждёт паузы — не слать второй раз
         log.info("flood-контроль: тот же текст для %s уже отложен — дубль не шлю", tg_id)
+        await _failed(on_fail, "dup")
         return None
     try:
         sent = await bot.send_message(tg_id, text, reply_markup=markup,
@@ -173,19 +191,22 @@ async def _send(bot, tg_id, text, markup, silent, critical: bool = False, on_sen
         if wait <= _RETRY_AFTER_CAP:
             log.warning("flood-контроль: жду %s с и повторяю для %s", wait, tg_id)
             await asyncio.sleep(wait)
-            return await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message)
+            return await _retry(bot, tg_id, text, markup, silent, critical, on_sent, on_message, on_fail)
         if await _fallback(critical, tg_id, text, f"flood-контроль Telegram на {wait} с"):
             await _confirm(on_sent)
             return None
         if (tg_id, text) in _pending:
             log.info("flood-контроль: тот же текст для %s уже отложен — дубль не ставлю", tg_id)
+            await _failed(on_fail, "dup")
             return None
         log.warning("flood-контроль: пауза %s с — повтор для %s отложен", wait, tg_id)
-        _defer(wait, (tg_id, text), bot, tg_id, text, markup, silent, critical, on_sent, on_message)
+        _defer(wait, (tg_id, text), bot, tg_id, text, markup, silent, critical, on_sent, on_message, on_fail)
     except Exception as e:                           # noqa: BLE001
         log.warning("Не удалось отправить уведомление %s: %s", tg_id, e)
         if _network_failure(e) and await _fallback(critical, tg_id, text):
             await _confirm(on_sent)
+        else:
+            await _failed(on_fail, "network" if _network_failure(e) else "other")
     return None
 
 
@@ -320,7 +341,26 @@ async def notify_one(bot, tg_id, text, *, reply_markup=None, force_sound=False, 
     return await _send(bot, tg_id, text, markup, silent, on_message=on_message)
 
 
-__all__ = ["send_notifications", "notify_one"]
+# ── входы подписчика очереди событий (bot/events) ────────────────────────────
+
+async def send_event(bot, tg_id, text, markup, silent, *, on_sent, on_fail):
+    """Одна отправка события адресу: тот же путь, что у уведомлений (пауза флуд-контроля,
+    отложенный повтор); исход — `on_sent()` при доставке или `on_fail(слово)`, когда не дошло
+    и здесь больше не повторят. Письмо о недоставленном решает очередь, не уведомитель."""
+    return await _send(bot, tg_id, text, markup, silent, on_sent=on_sent, on_fail=on_fail)
+
+
+async def paced(items, fn) -> list:
+    """Пачка отправок общим темпом и окном уведомителя."""
+    return await _paced(items, fn)
+
+
+def quiet_now() -> bool:
+    """Сейчас тихие часы: обычное событие уходит без звука."""
+    return _silent_now(False)
+
+
+__all__ = ["send_notifications", "notify_one", "send_event", "paced", "quiet_now"]
 
 
 async def send_announcement(bot, tg_id, text: str, photos=()):

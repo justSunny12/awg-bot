@@ -18,16 +18,17 @@ from ..db import Kernel
 from .items import ACKED, EXPIRED, FAILED, NEW, REPLACED, Event, To
 
 _COLS: Final = ("seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, "
-                "mailed, flaw")
+                "mailed, flaw, actions")
 CRITICAL: Final = "critical"
 
 
 def _event(row: sqlite3.Row | tuple[object, ...]) -> Event:
-    (seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, mailed, flaw) = row
+    (seq, eid, at, kind, variant, role, pid, urgency, fields, thread, until, state, acked_by, mailed, flaw,
+     actions) = row
     return Event(seq=int(str(seq)), eid=int(str(eid)), at=str(at), kind=str(kind), variant=str(variant),
                  role=str(role), pid=int(str(pid)), urgency=str(urgency), fields=json.loads(str(fields)),
                  thread=str(thread), until=str(until), state=str(state), acked_by=str(acked_by),
-                 mailed=str(mailed), flaw=str(flaw))
+                 mailed=str(mailed), flaw=str(flaw), actions=tuple(json.loads(str(actions))))
 
 
 class Outbox:
@@ -39,16 +40,16 @@ class Outbox:
     # ── запись ───────────────────────────────────────────────────────────────
 
     def put(self, *, at: str, kind: str, variant: str, urgency: str, fields: str, thread: str, dedup: str,
-            until: str, flaw: str, to: Sequence[To]) -> tuple[int, ...]:
+            until: str, flaw: str, to: Sequence[To], actions: Sequence[str] = ()) -> tuple[int, ...]:
         """Строка на адресата, общий номер события — номер первой строки. Ответ — номера строк."""
         seqs: list[int] = []
         with self._kernel.tx() as cur:
             eid = 0
             for one in to:
                 cur.execute("INSERT INTO ev_outbox (eid, at, kind, variant, role, pid, urgency, fields, thread, "
-                            "dedup, until, flaw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "dedup, until, flaw, actions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (eid, at, kind, variant, one.role, int(one.pid), urgency, fields, thread, dedup,
-                             until, flaw))
+                             until, flaw, json.dumps(list(actions))))
                 seq = int(cur.lastrowid or 0)
                 if not eid:
                     eid = seq

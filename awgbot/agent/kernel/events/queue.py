@@ -54,6 +54,7 @@ FLAW_KIND: Final = "kind"
 FLAW_VARIANT: Final = "variant"
 FLAW_TO: Final = "to"
 FLAW_STAGE: Final = "stage"
+FLAW_ACTIONS: Final = "actions"
 
 AfterAck = Callable[[Event], None]
 Mailer = Callable[[Event], bool]
@@ -95,12 +96,16 @@ class Events:
     # ── выпуск ───────────────────────────────────────────────────────────────
 
     def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
-             to: Sequence[To] | None = None, quiet: bool = False) -> tuple[int, ...]:
+             to: Sequence[To] | None = None, quiet: bool = False,
+             actions: Sequence[str] | None = None) -> tuple[int, ...]:
         """Выпустить событие. `to` — адресаты (роль и участник); не названы — администратор.
         `quiet` — понизить срочность до «без звука» (повтор уже сказанного); повысить её место
-        выпуска не может. Ответ — номера строк очереди (пусто — событие уже говорилось)."""
+        выпуска не может. `actions` — оставить из допустимых кнопок события только эти (не названы —
+        все допустимые). Ответ — номера строк очереди (пусто — событие уже говорилось)."""
         data = dict(fields or {})
         resolved, flaw = self._resolve(kind, variant, data, to)
+        if not flaw and resolved is not None and actions is not None and not set(actions) <= set(resolved.actions):
+            resolved, flaw = None, FLAW_ACTIONS
         if flaw:
             if self._strict:
                 raise EmitError(f"событие {kind}{'.' + variant if variant else ''} не по каталогу: {flaw}")
@@ -126,7 +131,7 @@ class Events:
             seqs = self._outbox.put(at=self._clock.moment(now), kind=kind, variant=variant, urgency=urgency,
                                     fields=json.dumps(data, ensure_ascii=False, sort_keys=True),
                                     thread=thread, dedup=dedup, until=self._until(resolved, data, now), flaw="",
-                                    to=rcpt)
+                                    to=rcpt, actions=tuple(actions) if actions is not None else resolved.actions)
         log.info("событие %s → %s (поля: %s)", resolved.name, ", ".join(sorted({o.role for o in rcpt})),
                  ", ".join(sorted(data)) or "нет")
         return seqs

@@ -85,6 +85,7 @@ after_ack = "health.told"
 variants = ["plain", "loud"]
 audience = ["user", "holder", "admin"]
 ttl = "none"
+actions = ["open:menu", "do:extend"]
 [evt_health_people.variant.loud]
 urgency = "critical"
 
@@ -169,6 +170,15 @@ BAD = {
     "field_type": ("evt_health_note", "", {"n": "one"}, None),
     "not_yet": ("evt_health_later", "", {}, None),
 }
+
+
+def test_the_place_keeps_only_the_buttons_it_names_from_the_allowed_ones(w):
+    w.ev.emit("evt_health_people", "plain", {}, to=[To("user", 1)])
+    w.ev.emit("evt_health_people", "plain", {}, to=[To("user", 1)], actions=["do:extend"])
+    w.ev.emit("evt_health_people", "plain", {}, to=[To("user", 1)], actions=[])
+    assert [e.actions for e in w.ev.pull(TG, digest=False).events] == [("open:menu", "do:extend"), ("do:extend",), ()]
+    with pytest.raises(EmitError):
+        w.ev.emit("evt_health_people", "plain", {}, to=[To("user", 1)], actions=["do:destroy"])
 
 
 @pytest.mark.parametrize("case", sorted(BAD))
