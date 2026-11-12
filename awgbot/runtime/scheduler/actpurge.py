@@ -22,12 +22,13 @@ PURGE_AT = (3, 20)             # час и минута по поясу бота
 
 
 def purge(services) -> None:
-    """Обе уборки над базой агента шлюза (зовётся в потоке)."""
+    """Уборки служб ядра над базой агента шлюза (зовётся в потоке)."""
     from awgbot.agent.kernel.actlog import ActionLog
     from awgbot.agent.kernel.idem import DbIdem
     kernel = services.agent.kernel
     steps = (("журнал действий", lambda: ActionLog(kernel).purge(int(config.HISTORY_ACTION_LOG_DAYS))),
-             ("исходы действий", lambda: DbIdem(kernel).purge()))
+             ("исходы действий", lambda: DbIdem(kernel).purge()),
+             ("очередь событий", lambda: services.agent.events.purge()))
     for what, step in steps:
         try:
             step()

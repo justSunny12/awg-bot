@@ -27,6 +27,7 @@ from awgbot.agent.identity.ops import Identity
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Events
 from awgbot.agent.updates.self import ops as updates_self_ops
 
 
@@ -68,6 +69,8 @@ class GwAgent:
         перезапуск, уборка снимка данных)."""
         self.kernel: Final = kernel
         self.clock: Final = clock
+        # очередь событий этой установки: модули выпускают в неё, интерфейсы забирают и подтверждают
+        self.events: Final = Events(kernel, clock=clock)
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes={},
                                         profiled=lambda participant: False)
         self.access: Final = Access(identity=self.identity, owners=_NoOwners(), actor=actor, snapshot=kernel.snapshot)

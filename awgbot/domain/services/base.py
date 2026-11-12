@@ -69,6 +69,10 @@ class ServicesBase:
         got = ActionLog(self.agent.kernel).purge(int(config.HISTORY_ACTION_LOG_DAYS))
         return int(got.expired) + int(got.trimmed)
 
+    def events_purge(self) -> int:
+        """Уборка очереди событий: события, которые уже не ждут, — по сроку хранения и потолку. Сколько убрано."""
+        return int(self.agent.events.purge())
+
     def idem_purge(self) -> int:
         """Уборка истёкших исходов действий под ключом идемпотентности. Сколько убрано."""
         from awgbot.agent.kernel.idem import DbIdem

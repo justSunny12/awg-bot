@@ -34,6 +34,7 @@ from awgbot.agent.identity.ops import Identity
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Events
 from awgbot.agent.migration import ops as migration_ops
 from awgbot.agent.notify.mail import ops as mail_ops
 from awgbot.agent.peers import api as peers_api
@@ -237,6 +238,8 @@ class Agent:
         sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
+        # очередь событий этой установки: модули выпускают в неё, интерфейсы забирают и подтверждают
+        self.events: Final = Events(kernel, clock=clock)
         done: dict[str, identity_api.Completes] = dict(completes or {})
         done["profile"] = lambda claimed: self._complete_profile(claimed)
         done["holder"] = lambda claimed: self._complete_holder(claimed)
