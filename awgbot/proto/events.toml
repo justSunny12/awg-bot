@@ -22,6 +22,7 @@ profile = "profile"
 left = "duration"
 label = "str?"
 [evt_subscription_expires_soon.variant.grace_offer]
+audience = ["user"]
 actions = ["do:grace"]
 fields = { grace_days = "int" }
 [evt_subscription_expires_soon.sample]
@@ -60,7 +61,7 @@ profile = "profile"
 days = "int"
 
 [evt_subscription_paused]
-audience = ["holder", "user"]
+audience = ["holder"]
 ttl = "none"
 thread = "subscription_pause:{profile}"
 [evt_subscription_paused.fields]
@@ -119,6 +120,14 @@ profile = "profile"
 device = "device?"
 until = "moment"
 at = "moment"
+[evt_traffic_quota_exceeded.variant.admin_device]
+audience = ["admin"]
+[evt_traffic_quota_exceeded.variant.admin_profile]
+audience = ["admin"]
+[evt_traffic_quota_exceeded.variant.device]
+audience = ["user", "holder"]
+[evt_traffic_quota_exceeded.variant.handed_device]
+audience = ["user"]
 [evt_traffic_quota_exceeded.sample]
 until = "2026-02-01T00:00:00+05:00"
 
@@ -130,6 +139,8 @@ ttl = "24h"
 profile = "profile"
 device = "device?"
 percent = "int"
+[evt_traffic_quota_warning.variant.profile]
+audience = ["user"]
 [evt_traffic_quota_warning.sample]
 percent = 80
 
@@ -226,6 +237,14 @@ to = "profile"
 from = "profile?"
 used = "int?"
 limit = "int?"
+[evt_device_reassigned.variant.to]
+audience = ["user", "admin"]
+[evt_device_reassigned.variant.to_with_slot]
+audience = ["user", "admin"]
+[evt_device_reassigned.variant.from]
+audience = ["user", "admin"]
+[evt_device_reassigned.variant.holder]
+audience = ["holder"]
 
 [evt_device_removed]
 variants = ["by_holder", "by_admin", "profile_deleted", "by_owner"]
@@ -234,8 +253,14 @@ ttl = "24h"
 [evt_device_removed.fields]
 device = "device"
 [evt_device_removed.variant.by_holder]
+audience = ["user"]
 fields = { holder = "profile", used = "int", limit = "int" }
+[evt_device_removed.variant.by_admin]
+audience = ["holder"]
+[evt_device_removed.variant.profile_deleted]
+audience = ["holder"]
 [evt_device_removed.variant.by_owner]
+audience = ["holder"]
 fields = { owner = "profile" }
 
 # ── interface ───────────────────────────────────────────────────────────────────
