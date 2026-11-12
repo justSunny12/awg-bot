@@ -17,17 +17,18 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests import priorkit
+
 ROOT = Path(__file__).resolve().parents[2]
 WIRE = ROOT / "tests" / "wire"
 BUILD = WIRE / "build.py"
-TAG = "v4.2.0"
+TAG = priorkit.TAG
 DEVIATIONS_FILE = WIRE / "deviations.json"
 FILES = sorted(p.name for p in WIRE.glob("*.json") if p != DEVIATIONS_FILE)
 
@@ -37,8 +38,7 @@ RULE = ("эталон прежней формы не меняется до сн�
 
 def _env() -> dict:
     """Окружение сборщика: без путей и секретов хоста — их сборщик задаёт сам."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("AWG_BOT_") and k != "PYTHONPATH"}
-    return env
+    return priorkit.clean_env()
 
 
 def _build(tree: Path, cwd: Path) -> dict[str, str]:
@@ -74,24 +74,12 @@ def current(tmp_path_factory) -> dict[str, str]:
     return _build(ROOT, tmp_path_factory.mktemp("wire-cur"))
 
 
-def _have_tag() -> bool:
-    r = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "-q", "--verify", f"{TAG}^{{commit}}"],
-                       capture_output=True, text=True)
-    return r.returncode == 0
-
-
 @pytest.fixture(scope="module")
 def tag_tree(tmp_path_factory) -> Path:
     """Распакованный тег: код, шаблоны conf, белый список конфигов — один раз на модуль."""
-    if not _have_tag():
+    if not priorkit.have_tag():
         pytest.skip(f"нет тега {TAG} в репозитории")
-    base = tmp_path_factory.mktemp("wire-tag")
-    tree = base / "tree"
-    tree.mkdir()
-    tar = subprocess.run(["git", "-C", str(ROOT), "archive", TAG, "awgbot", "conf", "install"],
-                         capture_output=True, check=True).stdout
-    subprocess.run(["tar", "-x", "-C", str(tree)], input=tar, check=True)
-    return tree
+    return priorkit.unpack_tag(tmp_path_factory.mktemp("wire-tag"))
 
 
 @pytest.fixture(scope="module")

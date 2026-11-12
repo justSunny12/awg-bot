@@ -1,0 +1,253 @@
+"""
+priorkit.py — «что прочтёт прежний выпуск»: слово канала пары, собранное
+нынешним деревом, разбирает код тега v4.2.0 в отдельном интерпретаторе.
+
+Второй сервер пары обновляется позже первого и какое-то время остаётся на
+4.2.0. Ему уходят слова, которые строит нынешний код; принять или отвергнуть
+их решает его словарь видов (`awgbot/util/pairproto.py` тега), а готовность
+направлений — его матрица (`awgbot/domain/services/reserve/compat.py` тега).
+Здесь оба вызываются настоящим кодом тега — не пересказом.
+
+Как пользоваться (в тесте):
+
+    from tests import priorkit
+
+    @pytest.fixture(scope="module")
+    def prior(tmp_path_factory):
+        return priorkit.prior_or_skip(tmp_path_factory)
+
+    seen = prior.st(body)              # тело `st` от второй стороны
+    seen = prior.word("hello", body, sender=priorkit.ACCEPTOR)
+    many = prior.read([priorkit.req("st", b1), priorkit.req("st", b2)])   # одним запуском
+
+Ответ — словарь:
+- `accepted` — разбор словаря тега прошёл; `unknown_kind` — вид тегу незнаком
+  (он его пропускает, сессия цела); иначе `rejected` — по какому полю и почему:
+  `{"field", "why": missing | type | cap | side}` (сессия рвётся — так тег
+  обходится с неверным телом известного вида);
+- `kept` / `ignored` — поля, которые тег из тела взял, и которые молча отбросил;
+- для `st`: `peer` — сторона второго сервера так, как её строит обработчик `st`
+  тега, `out` / `in` — направления «пользователи тега → к нам» и «наши → к
+  тегу»: `{"ready", "by", "why"}`, где `by` — какая функция причины тега
+  сработала (`peer_off` — у второй стороны выключена готовность, `mine_off` —
+  у самого тега, `older` — выпуск приёмника младше источника (правило «новый
+  принимает старого»), `other` — прочие правила матрицы, пусто — готово); `why` —
+  строка тега как есть, только для сообщения при падении; `pkg_common` —
+  старший общий формат пакета по `pkg_format` тега; `hosting_missing` —
+  каких возможностей приёма пользователей тег у второй стороны не видит;
+  `out_if_ready` / `in_if_ready` — те же направления, будь готовность второй
+  стороны включена (следующий рубеж матрицы);
+- для `hello` с полями сопряжения и `pair_eph`: `peer` — сторона по полям
+  слова, `pair_gate` — пустит ли тег сопряжение по выпуску и кворуму
+  (`ok` | `old`; для `pair_eph` тег рубежа не держит — всегда `ok`).
+
+Своя сторона тега («мой сервер на 4.2.0») — `MINE`, правится полем `mine` в
+запросе. Сеть закрыта, ключей и хоста код не касается.
+
+Запуск сценарием — только изнутри (`PriorPair`): `python priorkit.py --tree
+<корень дерева тега>`, запросы JSON-списком на stdin. Файл в этом режиме не
+импортирует ничего из tests/ — дерево тега их путей не знает.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TAG = "v4.2.0"
+INVITER, ACCEPTOR = "inviter", "acceptor"
+
+# Сервер на 4.2.0 глазами своего кода: всё включено, шлюз есть, журнал есть.
+MINE = {"name": "Prior", "version": "4.2.0", "gen": 0, "ports": [47999], "ready": True, "gw": True, "journal": True}
+
+
+def clean_env() -> dict:
+    """Окружение отдельного интерпретатора: без путей и секретов хоста — их
+    сценарий задаёт сам."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("AWG_BOT_") and k != "PYTHONPATH"}
+
+
+def have_tag() -> bool:
+    r = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "-q", "--verify", f"{TAG}^{{commit}}"],
+                       capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def unpack_tag(base: Path) -> Path:
+    """Код тега, шаблоны conf и install — в `base/tree` (git archive)."""
+    tree = base / "tree"
+    tree.mkdir()
+    tar = subprocess.run(["git", "-C", str(ROOT), "archive", TAG, "awgbot", "conf", "install"],
+                         capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(tree)], input=tar, check=True)
+    return tree
+
+
+def req(kind: str, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None) -> dict:
+    """Запрос к тегу: вид, тело (без конверта), сторона отправителя, правки своей стороны тега."""
+    return {"kind": kind, "body": body, "sender": sender, "mine": dict(mine or {})}
+
+
+class PriorPair:
+    """Код тега на распакованном дереве: каждый `read` — один отдельный интерпретатор."""
+
+    def __init__(self, tree: Path, cwd: Path):
+        self.tree, self.cwd = tree, cwd
+
+    def read(self, requests: list[dict]) -> list[dict]:
+        proc = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--tree", str(self.tree)],
+                              input=json.dumps(requests), capture_output=True, text=True, env=clean_env(),
+                              cwd=str(self.cwd), timeout=120)
+        if proc.returncode != 0:
+            raise AssertionError(f"код тега {TAG} не отработал (rc={proc.returncode}):\n{proc.stderr[-3000:]}")
+        return json.loads(proc.stdout)
+
+    def word(self, kind: str, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None) -> dict:
+        return self.read([req(kind, body, sender=sender, mine=mine)])[0]
+
+    def st(self, body: dict, *, sender: str = ACCEPTOR, mine: dict | None = None) -> dict:
+        return self.word("st", body, sender=sender, mine=mine)
+
+
+def prior_or_skip(tmp_path_factory) -> PriorPair:
+    """Для фикстуры модуля: тег распакован один раз; без тега в репозитории — пропуск."""
+    import pytest
+    if not have_tag():
+        pytest.skip(f"нет тега {TAG} в репозитории")
+    base = tmp_path_factory.mktemp("prior-tag")
+    return PriorPair(unpack_tag(base), base)
+
+
+# ── сценарий в интерпретаторе тега ───────────────────────────────────────────
+
+def _prepare(tree: Path) -> None:
+    import tempfile
+    import shutil
+    import atexit
+    os.environ["AWG_BOT_CONF_DIR"] = str(tree / "conf")   # шаблоны дерева, не /etc/awg-bot хоста
+    data = tempfile.mkdtemp(prefix="awg-prior-data-")
+    atexit.register(shutil.rmtree, data, True)
+    os.environ["AWG_BOT_DATA_DIR"] = data
+    os.environ["AWG_BOT_ENV"] = os.devnull
+    os.environ["BOT_TOKEN"] = "12345:test-token"
+    os.environ["ADMIN_ID"] = "1"
+    os.environ.pop("AWG_BOT_GUEST", None)
+    here = str(Path(__file__).resolve().parent)
+    sys.path[:] = [p for p in sys.path if p and os.path.abspath(p) != here]
+    sys.path.insert(0, str(tree))
+    import socket
+
+    def _no_net(*_a, **_k):
+        raise OSError("код тега: сеть закрыта")
+    socket.socket.connect = _no_net                   # type: ignore[method-assign]
+    socket.getaddrinfo = _no_net                      # type: ignore[assignment]
+    socket.create_connection = _no_net                # type: ignore[assignment]
+
+
+def _rejected(pp, kind: str, body: dict, sender: str, err: Exception) -> dict:
+    """Причина отказа словаря тега — по его же словарю: поле и вид нарушения."""
+    proto = pp.PAIR_PROTO
+    who, fields = pp.kinds_for(proto)[kind]
+    if who not in pp._SIDES[proto].get(sender, ()):
+        return {"field": "", "why": "side"}
+    for name, (typ, cap) in fields.items():
+        if name not in body:
+            if name in pp.OPTIONAL.get(kind, ()):
+                continue
+            return {"field": name, "why": "missing"}
+        val = body[name]
+        if typ is int and isinstance(val, bool) or not isinstance(val, typ):
+            return {"field": name, "why": "type"}
+        if cap is not None and isinstance(val, (str, list)) and len(val) > cap:
+            return {"field": name, "why": "cap"}
+    return {"field": "", "why": f"unclassified: {err}"}
+
+
+def _mine(compat, over: dict) -> dict:
+    m = {**MINE, **over}
+    caps = list(compat.CAPS) + (list(compat.JOURNAL_CAPS) if m["journal"] else [])
+    return {**compat.side(name=m["name"], version=m["version"], caps=caps, gen=m["gen"], ports=m["ports"],
+                          ready=m["ready"], has_gateway=m["gw"]), "me": True}
+
+
+def _peer_from_st(compat, body: dict) -> dict:
+    # сторона второго сервера — теми же выражениями, что обработчик `st` тега
+    # (domain/services/reserve/session.py: reserve_st_in): прежнего `gw` нет — ложь
+    return compat.side(name=str(body.get("name") or ""), version=str(body.get("version") or ""),
+                       caps=list(body.get("caps") or []), gen=int(body.get("gen") or 0),
+                       ports=[int(p) for p in body.get("ports") or [] if isinstance(p, int)],
+                       ready=bool(body.get("ready")), has_gateway=bool(body.get("gw")),
+                       zone=str(body.get("zone") or ""))
+
+
+def _direction(compat, src: dict, dst: dict, mine: dict, peer: dict) -> dict:
+    ok, why = compat.direction_ready(src, dst)
+    if ok:
+        by = ""
+    elif why == compat._not_ready(peer):
+        by = "peer_off"
+    elif why == compat._not_ready(mine):
+        by = "mine_off"
+    elif compat.direction_ready(src, {**dst, "version": src.get("version", "")}) != (ok, why):
+        by = "older"                                      # причина уходит, стоит выпуску приёмника сравняться
+    else:
+        by = "other"
+    return {"ready": bool(ok), "by": by, "why": why}
+
+
+def _one(pp, compat, r: dict) -> dict:
+    kind, body, sender = r["kind"], r["body"], r["sender"]
+    out: dict = {"accepted": False, "unknown_kind": False, "rejected": None}
+    try:
+        kept = pp.check(pp.PAIR_PROTO, kind, body, sender)
+    except pp.UnknownKind:
+        out["unknown_kind"] = True
+        return out
+    except pp.ProtocolError as e:
+        out["rejected"] = _rejected(pp, kind, body, sender, e)
+        return out
+    out.update(accepted=True, kept=sorted(kept), ignored=sorted(set(body) - set(kept)))
+    mine = _mine(compat, r.get("mine") or {})
+    if kind == "st":
+        peer = _peer_from_st(compat, kept)
+        out["peer"] = peer
+        out["out"] = _direction(compat, mine, peer, mine, peer)
+        out["in"] = _direction(compat, peer, mine, mine, peer)
+        lit = {**peer, "ready": True}
+        out["out_if_ready"] = _direction(compat, mine, lit, mine, lit)
+        out["in_if_ready"] = _direction(compat, lit, mine, mine, lit)
+        out["pkg_common"] = compat.pkg_format(mine["caps"], peer["caps"])
+        out["hosting_missing"] = [c for c in compat._NEEDED_TO_HOST if c not in peer["caps"]]
+    elif kind in ("hello", "pair_eph") and "caps" in kept:
+        peer = compat.side(name=str(kept.get("name") or ""), version=str(kept.get("version") or ""),
+                           caps=list(kept.get("caps") or []), gen=int(kept.get("gen") or 0),
+                           ports=list(kept.get("ports") or []), ready=True, has_gateway=bool(kept.get("gw")))
+        out["peer"] = peer
+        # рубеж сопряжения пригласившего тега (pairing.py: reserve_pair_hello); у pair_eph его нет
+        old = kind == "hello" and ("quo1" not in peer["caps"] or compat.below_pair_floor(peer["version"]))
+        out["pair_gate"] = "old" if old else "ok"
+    return out
+
+
+def _main(argv: list[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tree", required=True)
+    args = ap.parse_args(argv)
+    tree = Path(args.tree).resolve()
+    _prepare(tree)
+    import importlib
+    pp = importlib.import_module("awgbot.util.pairproto")
+    compat = importlib.import_module("awgbot.domain.services.reserve.compat")
+    for mod in (pp, compat):
+        assert str(Path(mod.__file__).resolve()).startswith(str(tree)), f"модуль не из дерева тега: {mod.__file__}"
+    requests = json.loads(sys.stdin.read())
+    print(json.dumps([_one(pp, compat, r) for r in requests], ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main(sys.argv[1:]))
