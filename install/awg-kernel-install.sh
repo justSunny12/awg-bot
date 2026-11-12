@@ -246,14 +246,12 @@ if [[ "$MODE" == "prune" ]]; then
 fi
 
 # ── install / plan ───────────────────────────────────────────────────────────
-if [[ "$need_mod" -eq 0 && "$need_tools" -eq 0 ]]; then
-    ok "AmneziaWG $AWG_MODULE_TAG уже собран — ничего не делаю"
-    if [[ -n "$(loaded_src)" && "$(loaded_src)" != "$(installed_src)" ]]; then
-        warn "работает модуль других исходников: применить — awg-bot awg reload (интерфейсы лягут на секунды) или перезагрузка"
-    fi
-    exit 0
-fi
-log "манифест: модуль $AWG_MODULE_TAG, тулзы $AWG_TOOLS_TAG; собрано из: ${cur_tag:-неизвестно}"
+# Собрано по манифесту — сборки не будет; исходники в кэше при этом могут отсутствовать (сервер
+# снимали с удалением данных, кэш чистили): их докачивает ветка «уже собран» ниже, после помощника
+# загрузки — тарболы берёт набор шлюза (`awg-bot gw-kit`).
+already=1
+if [[ "$need_mod" -eq 1 || "$need_tools" -eq 1 ]]; then already=0; fi
+[[ "$already" -eq 1 ]] || log "манифест: модуль $AWG_MODULE_TAG, тулзы $AWG_TOOLS_TAG; собрано из: ${cur_tag:-неизвестно}"
 
 # 1) зависимости сборки — только apt-семейство; на другом дистрибутиве
 #    честный отказ со списком, а не полусобранное состояние
@@ -308,6 +306,32 @@ fetch() {   # fetch NAME URL SHA → путь к файлу
     fi
     printf '%s' "$f"
 }
+
+cache_one() {   # cache_one NAME URL SHA — тарбол манифеста в кэше; 0 — был или докачан
+    local name="$1" url="$2" sha="$3" f="$SRC_CACHE/$1.tar.gz"
+    [[ -f "$f" ]] && printf '%s  %s\n' "$sha" "$f" | sha256sum -c --quiet - >/dev/null 2>&1 && return 0
+    if [[ "$PLAN" -eq 1 ]]; then
+        printf '  would: докачать %s в кэш исходников\n' "$name" >&2
+        return 0
+    fi
+    # загрузка — в подоболочке: её отказ (сеть, sha256) не роняет «уже собран»
+    if ( fetch "$name" "$url" "$sha" >/dev/null ); then
+        ok "исходники $name докачаны в кэш (их берёт набор шлюза: awg-bot gw-kit)"
+        return 0
+    fi
+    warn "исходники $name в кэш не докачаны — набор шлюза (awg-bot gw-kit) их потребует: повтори awg-bot awg install при доступной сети"
+    return 0
+}
+
+if [[ "$already" -eq 1 ]]; then
+    ok "AmneziaWG $AWG_MODULE_TAG уже собран — ничего не делаю"
+    if [[ -n "$(loaded_src)" && "$(loaded_src)" != "$(installed_src)" ]]; then
+        warn "работает модуль других исходников: применить — awg-bot awg reload (интерфейсы лягут на секунды) или перезагрузка"
+    fi
+    cache_one "amneziawg-tools-${AWG_TOOLS_TAG#v}" "$AWG_TOOLS_URL" "$AWG_TOOLS_SHA256"
+    cache_one "amneziawg-linux-kernel-module-${AWG_MODULE_TAG#v}" "$AWG_MODULE_URL" "$AWG_MODULE_SHA256"
+    exit 0
+fi
 
 # 3) amneziawg-tools: make из src, установка в /usr (awg, awg-quick, юнит awg-quick@)
 step_tools() {

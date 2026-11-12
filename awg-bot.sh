@@ -1884,7 +1884,20 @@ ensure_awg_kernel() {  # первичная установка обеих рол
 
 ensure_awg_server() {  # роль основного бота: сервер с нуля или топология уже живого
     local app="$CONF_DIR/app.yaml" out
-    out="$(bash "$INSTALL_DIR/install/awg-server-init.sh")" || die "сервер AmneziaWG не создан"
+    # Интерфейс сервера — из действующих настроек, если его конфиг на месте. Установка с
+    # сохранёнными настройками на хост, где сервер стоит не на awg0 (переезд профилей на новый
+    # интерфейс уже был), иначе завела бы второй сервер на awg0 и переписала топологию —
+    # пользователи остались бы на интерфейсе, о котором бот больше не знает.
+    local cur_if cur_dir
+    cur_if="$(yaml_get_in "$app" awg interface)"
+    cur_dir="$(yaml_get_in "$app" awg conf_dir)"; cur_dir="${cur_dir:-$AWG_CONF_DEFAULT}"
+    if [[ "$cur_if" =~ ^[A-Za-z0-9_.-]{1,15}$ && -f "$cur_dir/$cur_if.conf" ]]; then
+        out="$(AWG_IF="$cur_if" AWG_QUICK_DIR="$cur_dir" bash "$INSTALL_DIR/install/awg-server-init.sh")" \
+            || die "сервер AmneziaWG не создан"
+    else
+        cur_dir="$AWG_CONF_DEFAULT"
+        out="$(bash "$INSTALL_DIR/install/awg-server-init.sh")" || die "сервер AmneziaWG не создан"
+    fi
     local created port prefix srv_addr iface
     created="$(sed -nE 's/^CREATED=(.*)$/\1/p' <<<"$out")"
     port="$(sed -nE 's/^LISTEN_PORT=(.*)$/\1/p' <<<"$out")"
@@ -1896,7 +1909,7 @@ ensure_awg_server() {  # роль основного бота: сервер с �
     # уже стоял. Прежде её писали только для созданного, и установка на хост с
     # готовым awg0.conf (переустановка, образ с AmneziaWG) умирала на валидации
     # «не задан network.server_port» — уже после ввода токена и сопряжения.
-    yaml_set "$app" conf_dir "\"/etc/amnezia/amneziawg\""
+    yaml_set "$app" conf_dir "\"$cur_dir\""
     [[ -n "$iface" ]] && yaml_set "$app" interface "\"$iface\""
     # Первый адрес пользователей — следующий за адресом сервера: у нашего сервера
     # это .1 → пользователи с .2, у сервера прежней раскладки на .0 → с .1.

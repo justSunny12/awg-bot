@@ -179,7 +179,7 @@ def _lock_file(tmp_path, *, mod_tag="v3.1.20260906", tools_tag="v3.1.20260812",
 
 def _run_kernel(tmp_path, mode, *, module="", loaded="", tools="", lock=None,
                 built_tag="", tools_built="", src_disk="AAA", src_loaded=None,
-                as_root=False):
+                as_root=False, cache=None):
     """Запускает awg-kernel-install.sh с подменёнными modinfo/awg и состоянием.
 
     Скрипт решает, пересобирать ли ядро, — и решение видно только по коду
@@ -224,6 +224,8 @@ def _run_kernel(tmp_path, mode, *, module="", loaded="", tools="", lock=None,
     run_me.write_text(src, encoding="utf-8")
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
                AWG_LOCK=str(lock_file), AWG_STATE=str(state))
+    # кэш исходников — под временным каталогом: настоящий /var/lib/awg-bot тесту не принадлежит
+    env["SRC_CACHE"] = str(cache if cache is not None else tmp_path / "awg-src")
     return subprocess.run(["bash", str(run_me), mode], capture_output=True, text=True, env=env)
 
 
@@ -276,6 +278,43 @@ def test_install_does_nothing_when_the_tag_matches(tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     assert "уже собран" in res.stdout
     assert "would" not in res.stdout, "сборка запланирована там, где нечего делать"
+
+
+def _lock_values(tmp_path) -> dict:
+    return dict(line.split("=", 1) for line in _lock_file(tmp_path).read_text(encoding="utf-8").splitlines()
+                if "=" in line and not line.startswith("#"))
+
+
+def test_an_already_built_host_with_an_empty_source_cache_plans_to_fetch_the_sources(tmp_path):
+    """Сервер снимали с удалением данных: модуль собран, а кэш исходников пуст — набор шлюза
+    (`gw-kit`) их требует, а «уже собран — ничего не делаю» кэш не наполнял."""
+    ver = "3.1.20260812"
+    res = _run_kernel(tmp_path, "plan", module=ver, loaded=ver, tools=ver,
+                      built_tag="v3.1.20260906", tools_built="v3.1.20260812", cache=tmp_path / "src")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "уже собран" in res.stdout
+    planned = [line for line in res.stderr.splitlines() if "would" in line]
+    assert len(planned) == 2, res.stderr
+    assert any("amneziawg-tools-" in p for p in planned) and any("kernel-module-" in p for p in planned), planned
+
+
+def test_an_already_built_host_with_the_sources_in_the_cache_fetches_nothing(tmp_path):
+    import hashlib
+    ver = "3.1.20260812"
+    cache = tmp_path / "src"; cache.mkdir()
+    lock = _lock_values(tmp_path)
+    blobs = {f"amneziawg-tools-{lock['AWG_TOOLS_TAG'].lstrip('v')}.tar.gz": b"tools",
+             f"amneziawg-linux-kernel-module-{lock['AWG_MODULE_TAG'].lstrip('v')}.tar.gz": b"module"}
+    for name, blob in blobs.items():
+        (cache / name).write_bytes(blob)
+    patched = _lock_file(tmp_path).read_text(encoding="utf-8")
+    patched = patched.replace(lock["AWG_TOOLS_SHA256"], hashlib.sha256(b"tools").hexdigest())
+    patched = patched.replace(lock["AWG_MODULE_SHA256"], hashlib.sha256(b"module").hexdigest())
+    mine = tmp_path / "mine.lock"; mine.write_text(patched, encoding="utf-8")
+    res = _run_kernel(tmp_path, "plan", module=ver, loaded=ver, tools=ver, lock=mine,
+                      built_tag="v3.1.20260906", tools_built="v3.1.20260812", cache=cache)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "уже собран" in res.stdout and "would" not in res.stderr + res.stdout, res.stderr
 
 
 def test_plan_schedules_a_rebuild_when_the_tag_moved(tmp_path):
@@ -353,7 +392,7 @@ def test_generation_bump_raises_a_second_interface(bot_sh):
     assert 'yaml_set "$app"' not in body, "жёсткий yaml_set внутри обновления"
 
 
-_BOT_HELPERS = ("awg_state_get", "awg_state_set", "yaml_get", "yaml_set_soft",
+_BOT_HELPERS = ("awg_state_get", "awg_state_set", "yaml_get", "yaml_get_in", "yaml_set_soft",
                 "yaml_set", "lock_get", "install_role", "is_gateway_role")
 
 
@@ -525,6 +564,28 @@ def test_installer_writes_topology_even_for_a_pre_existing_server(bot_sh):
     assert "BASH_REMATCH[1]} + 1" in body and "ip_host_start" in body
 
 
+
+
+def test_the_installer_keeps_the_server_on_the_interface_of_the_saved_settings(tmp_path):
+    """Установка с сохранёнными настройками на хост, где сервер стоит не на awg0 (переезд на новый
+    интерфейс уже был): интерфейс и каталог конфигов берутся из действующих настроек — иначе
+    установщик заводил второй сервер на awg0 и переписывал топологию, пользователи оставались на
+    интерфейсе, о котором бот больше не знает."""
+    saved = _APP_YAML.replace('interface: "awg0"', 'interface: "awg2"')
+    proc, _state, app, journal = _run_bot_func(tmp_path, "ensure_awg_server", app_yaml=saved, confs=("awg2.conf",))
+    assert proc.returncode == 0 and "ДОШЛИ" in proc.stdout, proc.stdout + proc.stderr
+    conf_dir = str(tmp_path / "awg")
+    assert journal.split() == ["INIT", "awg2", conf_dir], f"установщик спросил не тот интерфейс: {journal!r}"
+    assert f'conf_dir: "{conf_dir}"' in app, "каталог конфигов действующих настроек переписан"
+
+
+def test_without_the_config_of_the_saved_interface_the_installer_starts_from_scratch(tmp_path):
+    """Имя интерфейса в настройках есть, а конфига нет (чистый хост, настройки из шаблона):
+    сервер создаётся как прежде — умолчаниями скрипта."""
+    saved = _APP_YAML.replace('interface: "awg0"', 'interface: "awg2"')
+    proc, _state, _app, journal = _run_bot_func(tmp_path, "ensure_awg_server", app_yaml=saved)
+    assert proc.returncode == 0 and "ДОШЛИ" in proc.stdout, proc.stdout + proc.stderr
+    assert journal.split() == ["INIT"], f"интерфейс назван без его конфига: {journal!r}"
 
 
 # ── свой DNS-резолвер в установщике ──────────────────────────────────────────
