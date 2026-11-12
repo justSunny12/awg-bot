@@ -104,13 +104,14 @@ async def _own_sync_tail(services, ok: bool, out: str) -> str:
     from awgbot.runtime import linkclient
     if not ok:
         return ""
-    others = await call(services.link_standby_known)      # True / False / None — сервер не говорил
-    if others is False:
-        return ""
     info = await pkg._own_info(services)
     if not info.get("active"):
         return ""
-    if not await linkclient.own_changed(services):
+    # сверка и отправка — и единственному шлюзу: канон своих списков хранит сервер (он раздаст его
+    # шлюзу, который подключат позже), ждать такта монитора правке незачем; хвоста при этом нет
+    changed = await linkclient.own_changed(services)
+    others = await call(services.link_standby_known)      # True / False / None — сервер не говорил
+    if others is False or not changed:
         return ""
     return "online" if linkclient.online() else "offline"
 
