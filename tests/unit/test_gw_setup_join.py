@@ -166,9 +166,11 @@ def test_the_rollback_takes_the_quarantine_away(tmp_path):
     etc = tmp_path / "awg-gw"; etc.mkdir()
     (etc / "join.nft").write_text("table inet awg_gw_join\n", encoding="utf-8")
     start = script.index('if [ "$MODE" = "rollback" ]; then')
-    block = script[start:script.index("\nfi\n", start) + 4]
+    # шаблон имён оверрайдов awg-quick@ — явным кодом по месту, не через run: под каталог теста
+    block = script[start:script.index("\nfi\n", start) + 4].replace("/etc/systemd/system/", f"{tmp_path}/systemd/")
     prog = (_helpers(script)
             + f'\nrun() {{ echo "run $*" >> {log}; case "$*" in "nft "*|"rm -f {etc}/"*) sh -c "$*" ;; esac; }}\n'
+            + 'run_t() { shift; run "$@"; }\n'
             + "link_cidr_of() { :; }; legacy_cleanup() { :; }; lan_remove() { :; }\n"
             + f'MODE=rollback; GW_ETC="{etc}"; JOIN_TABLE="inet awg_gw_join"; GUARD_TABLE="inet awg_gw_guard"\n'
             + f'LINK_IF=awglink; AWG_QUICK=awg-quick; FW_ENV="{etc}/firewall.env"; GUARD_FILE="{etc}/guard.nft"\n'

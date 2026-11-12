@@ -137,6 +137,11 @@ set -e
 say()  {{ printf '%s\\n' "$*"; }}
 step() {{ :; }}
 run()  {{ echo "RUN $*" >> "{self.log}"; }}
+run_t() {{ _t="$1"; shift; echo "RUN $* $_t" >> "{self.log}"; }}
+# show и явный код по месту (оверрайд awg-quick@ — вывод в файл): строка — в журнал,
+# сам код за «[ "$MODE" = "plan" ] ||» не исполняется, как и команды run выше
+show() {{ echo "RUN $*" >> "{self.log}"; }}
+MODE=plan
 iface_by_pubkey() {{ [ "$1" = "{PUB}" ] && printf '%s' "{self.uplink}"; return 0; }}
 uplink_list() {{ [ -n "{self.uplink}" ] && printf '%s pub\\n' "{self.uplink}"; return 0; }}
 GW_ETC="{self.etc}"; HOST_CONF_DIR="{self.conf_dir}"; AWG_QUICK="{self.awg}"

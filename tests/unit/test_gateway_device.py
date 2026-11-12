@@ -195,8 +195,8 @@ def test_script_keeps_link_down_for_a_foreign_gateway(script):
     link = script.split('# ── 1. конфиг и подъём', 1)[1].split("# ── 1a.", 1)[0]
     assert 'if [ "$GW_FOREIGN" = "1" ]' in link
     foreign = link.split('if [ "$GW_FOREIGN" = "1" ]', 1)[1].split("fi", 1)[0]
-    assert "down $LINK_IF" in foreign and "exit 0" in foreign
-    assert script.index('if [ "$GW_FOREIGN" = "1" ]') < script.index('run "$AWG_QUICK up $LINK_IF"')
+    assert 'down "$LINK_IF"' in foreign and "exit 0" in foreign
+    assert script.index('if [ "$GW_FOREIGN" = "1" ]') < script.index('run "$AWG_QUICK" up "$LINK_IF"')
 
 
 def test_unit_carries_gateway_env(script):

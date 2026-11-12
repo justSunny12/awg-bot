@@ -510,26 +510,28 @@ legacy_cleanup() {
         return 0
     fi
     while iptables -C FORWARD -i "$LINK_IF" -j "$FWD_CHAIN" 2>/dev/null; do
-        run "iptables -D FORWARD -i $LINK_IF -j $FWD_CHAIN"
+        run iptables -D FORWARD -i "$LINK_IF" -j "$FWD_CHAIN"
     done
     while iptables -C FORWARD -o "$LINK_IF" -m state --state RELATED,ESTABLISHED \
           -j ACCEPT 2>/dev/null; do
-        run "iptables -D FORWARD -o $LINK_IF -m state --state RELATED,ESTABLISHED -j ACCEPT"
+        run iptables -D FORWARD -o "$LINK_IF" -m state --state RELATED,ESTABLISHED -j ACCEPT
     done
     while iptables -t nat -C POSTROUTING -s "$CLIENT_SUBNET" -o "$WAN_IF" \
           -j MASQUERADE 2>/dev/null; do
-        run "iptables -t nat -D POSTROUTING -s $CLIENT_SUBNET -o $WAN_IF -j MASQUERADE"
+        run iptables -t nat -D POSTROUTING -s "$CLIENT_SUBNET" -o "$WAN_IF" -j MASQUERADE
     done
     while [ -n "${LINK_CIDR:-}" ] && iptables -t nat -C POSTROUTING -s "$LINK_CIDR" -o "$WAN_IF" \
           -j MASQUERADE 2>/dev/null; do
-        run "iptables -t nat -D POSTROUTING -s $LINK_CIDR -o $WAN_IF -j MASQUERADE"
+        run iptables -t nat -D POSTROUTING -s "$LINK_CIDR" -o "$WAN_IF" -j MASQUERADE
     done
     if iptables -S "$FWD_CHAIN" >/dev/null 2>&1; then
-        run "iptables -F $FWD_CHAIN && iptables -X $FWD_CHAIN"
+        # два шага: под set -e (снятие зовут вне условий) отказ первой роняет прогон — вторая не исполняется
+        show "iptables -F $FWD_CHAIN && iptables -X $FWD_CHAIN"
+        [ "$MODE" = "plan" ] || { iptables -F "$FWD_CHAIN"; iptables -X "$FWD_CHAIN"; }
     fi
     for n in $TG_NETS; do
         while iptables -t mangle -C OUTPUT -d "$n" -j MARK --set-mark "$TG_MARK" 2>/dev/null; do
-            run "iptables -t mangle -D OUTPUT -d $n -j MARK --set-mark $TG_MARK"
+            run iptables -t mangle -D OUTPUT -d "$n" -j MARK --set-mark "$TG_MARK"
         done
     done
 }
@@ -542,7 +544,7 @@ FWD_TAG="awg-bot"
 fwd_allow() {                  # $1 = -i|-o, $2 = интерфейс
     [ -n "$2" ] || return 0
     iptables -w -C FORWARD "$1" "$2" -m comment --comment "$FWD_TAG" -j ACCEPT 2>/dev/null \
-        || run "iptables -w -I FORWARD 1 $1 $2 -m comment --comment $FWD_TAG -j ACCEPT"
+        || run iptables -w -I FORWARD 1 "$1" "$2" -m comment --comment "$FWD_TAG" -j ACCEPT
 }
 fwd_tagged() {                 # «-i|-o интерфейс» помеченных ACCEPT — по строке на правило
     iptables -w -S FORWARD 2>/dev/null \
@@ -554,19 +556,19 @@ fwd_prune() {                  # $@ = свои интерфейсы сейчас
     # открытым мимо чужой политики DROP до отката
     fwd_tagged | while read -r _d _i; do
         case " $* " in *" $_i "*) continue ;; esac
-        run "iptables -w -D FORWARD $_d $_i -m comment --comment $FWD_TAG -j ACCEPT"
+        run iptables -w -D FORWARD "$_d" "$_i" -m comment --comment "$FWD_TAG" -j ACCEPT
     done
 }
 fwd_rollback() {               # $@ = свои интерфейсы (правила без метки — только на них)
     command -v iptables >/dev/null 2>&1 || return 0
     fwd_tagged | while read -r _d _i; do
-        run "iptables -w -D FORWARD $_d $_i -m comment --comment $FWD_TAG -j ACCEPT"
+        run iptables -w -D FORWARD "$_d" "$_i" -m comment --comment "$FWD_TAG" -j ACCEPT
     done
     for _i in "$@"; do
         [ -n "$_i" ] || continue
         for _d in -i -o; do
             while iptables -w -C FORWARD $_d "$_i" -j ACCEPT 2>/dev/null; do
-                run "iptables -w -D FORWARD $_d $_i -j ACCEPT" || break
+                run iptables -w -D FORWARD "$_d" "$_i" -j ACCEPT || break
             done
         done
     done
@@ -612,29 +614,29 @@ lan_remove() {                 # снять всё своё; личные спи
 _lan_remove_locked() {
     _changed=0
     for _f in "$DNSMASQ_D/awg-gw-base.conf" "$DNSMASQ_D/awg-gw-doh.conf" "$DNSMASQ_D/awg-gw-vpn-feed.conf" "$PEER_SVC_CONF"; do
-        [ -f "$_f" ] && { run "rm -f $_f"; _changed=1; }
+        [ -f "$_f" ] && { run rm -f "$_f"; _changed=1; }
     done
     # личные списки — данные человека: не в архив с датой, а в restore/, откуда
     # следующее включение режима вернёт их на место
     for _f in awg-gw-vpn-user.conf awg-gw-ru-user.conf; do
         [ -f "$DNSMASQ_D/$_f" ] || continue
-        run "mkdir -p $LAN_DUMP/restore"
-        run "mv -f $DNSMASQ_D/$_f $LAN_DUMP/restore/$_f"; _changed=1
+        run mkdir -p "$LAN_DUMP/restore"
+        run mv -f "$DNSMASQ_D/$_f" "$LAN_DUMP/restore/$_f"; _changed=1
     done
-    [ -f "$DNSMASQ_OVR" ] && { run "rm -f $DNSMASQ_OVR"; run "systemctl daemon-reload"; _changed=1; }
+    [ -f "$DNSMASQ_OVR" ] && { run rm -f "$DNSMASQ_OVR"; run systemctl daemon-reload; _changed=1; }
     if [ -f "$DNSMASQ_MARK" ]; then
         # ставили мы — снимаем: иначе на всех интерфейсах остаётся резолвер с дефолтами Debian
-        run "systemctl disable --now dnsmasq 2>/dev/null || true"
-        run "rm -f $DNSMASQ_MARK"
+        run_t '2>/dev/null || true' systemctl disable --now dnsmasq 2>/dev/null || true
+        run rm -f "$DNSMASQ_MARK"
     elif [ "$_changed" = "1" ] && systemctl is-active --quiet dnsmasq 2>/dev/null; then
-        run "systemctl restart dnsmasq"
+        run systemctl restart dnsmasq
     fi
-    nft list table $LAN_TABLE >/dev/null 2>&1 && run "nft delete table $LAN_TABLE"
-    [ -f "$LAN_FILE" ] && run "rm -f $LAN_FILE"
-    [ -f "$LAN_SYSCTL" ] && run "rm -f $LAN_SYSCTL"
-    [ -f "$LAN_LISTS" ] && run "rm -f $LAN_LISTS"
-    [ -f "$LAN_DOMAIN" ] && run "rm -f $LAN_DOMAIN"
-    [ -f "$LAN_SERVICES" ] && run "rm -f $LAN_SERVICES"
+    nft list table $LAN_TABLE >/dev/null 2>&1 && run nft delete table $LAN_TABLE
+    [ -f "$LAN_FILE" ] && run rm -f "$LAN_FILE"
+    [ -f "$LAN_SYSCTL" ] && run rm -f "$LAN_SYSCTL"
+    [ -f "$LAN_LISTS" ] && run rm -f "$LAN_LISTS"
+    [ -f "$LAN_DOMAIN" ] && run rm -f "$LAN_DOMAIN"
+    [ -f "$LAN_SERVICES" ] && run rm -f "$LAN_SERVICES"
     return 0
 }
 write_lan_scripts() {          # скрипты списков — из этого же файла, чтобы файл конфигурации был самодостаточен
@@ -1476,9 +1478,25 @@ fi
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n── %s\n' "$*"; }
-run()  {
+# Строка команды для человека: «  $ …» перед исполнением, в плане — «  would: …».
+show() {
     if [ "$MODE" = "plan" ]; then printf '  would: %s\n' "$*"
-    else printf '  $ %s\n' "$*"; sh -c "$*"; fi
+    else printf '  $ %s\n' "$*"; fi
+}
+# То же, что run, для вызова, который по месту обёрнут перенаправлением stderr и
+# «|| …»: их текст ровно как в коде за командой — первым аргументом. Он идёт только
+# в строку печати (её видит человек в терминале и журнале юнита); делает их сам код по месту.
+run_t() { _run_tail="$1"; shift; show "$* $_run_tail"; [ "$MODE" = "plan" ] || "$@"; }
+# Команда — по аргументам, а не строкой: оболочка её второй раз не разбирает, и
+# значение переменной (адрес, путь, имя из конфига или из вывода ядра) доходит до
+# программы одним словом, как есть, — «;», кавычка или «$(…)» в нём командой не станут.
+# Печать — те же слова через пробел. Имена таблиц nft ($GUARD_TABLE, $JOIN_TABLE,
+# $LAN_TABLE) — два слова («inet имя») и идут без кавычек. «&&», вывод в файл или в
+# /dev/null, переменная перед командой, шаблон имён — явным кодом по месту, после
+# show со строкой печати целиком. Под set -e отказ команды роняет прогон.
+run()  {
+    show "$*"
+    [ "$MODE" = "plan" ] || "$@"
 }
 
 # Юнит обязан ссылаться на ПОСТОЯННЫЙ путь, поэтому скрипт сначала ставит себя
@@ -1552,10 +1570,10 @@ if [ "$MODE" = "uplink-revert" ] || [ "$MODE" = "uplink-commit" ]; then
         say "uplink: unchanged"
         exit 0
     fi
-    run "install -m 600 $_before $_dst" || { say "ОШИБКА: прежний конфиг аплинка не вернулся (запись)"; exit 1; }
-    run "rm -f $_before"
-    run "systemctl stop awg-quick@$UPLINK_IF 2>/dev/null || true"
-    run "$AWG_QUICK down $UPLINK_IF 2>/dev/null || true"
+    run install -m 600 "$_before" "$_dst" || { say "ОШИБКА: прежний конфиг аплинка не вернулся (запись)"; exit 1; }
+    run rm -f "$_before"
+    run_t '2>/dev/null || true' systemctl stop "awg-quick@$UPLINK_IF" 2>/dev/null || true
+    run_t '2>/dev/null || true' "$AWG_QUICK" down "$UPLINK_IF" 2>/dev/null || true
     systemctl start "awg-quick@$UPLINK_IF" || { say "ОШИБКА: аплинк на прежнем конфиге не поднялся"; exit 1; }
     say "uplink: reverted"
     exit 0
@@ -1616,22 +1634,22 @@ uplink_install() {    # $1 = готовый конфиг (uplink_render), $2 = �
     _bak=""
     if [ -f "$_dst" ]; then
         _bak="${2:-$_dst.bak-$(date +%Y%m%d%H%M%S)}"
-        if ! run "cp -p $_dst $_bak"; then
+        if ! run cp -p "$_dst" "$_bak"; then
             say "ОШИБКА: копия прежнего конфига аплинка не снята — не установлен"
             UPLINK_STATE="refused"
             return 1
         fi
     fi
-    if ! run "install -m 600 $1 $_dst"; then
+    if ! run install -m 600 "$1" "$_dst"; then
         say "ОШИБКА: конфиг аплинка не записан — не установлен"
-        [ -n "$_bak" ] && { run "cp -p $_bak $_dst" || true; [ -n "${2:-}" ] && run "rm -f $_bak"; }
+        [ -n "$_bak" ] && { run cp -p "$_bak" "$_dst" || true; [ -n "${2:-}" ] && run rm -f "$_bak"; }
         UPLINK_STATE="refused"
         return 1
     fi
     UPLINK_STATE="installed"
     say "  конфиг аплинка обновлён (Table = off, политика по метке $TG_MARK → таблица $UPLINK_TABLE)"
-    run "systemctl stop awg-quick@$UPLINK_IF 2>/dev/null || true"
-    run "$AWG_QUICK down $UPLINK_IF 2>/dev/null || true"
+    run_t '2>/dev/null || true' systemctl stop "awg-quick@$UPLINK_IF" 2>/dev/null || true
+    run_t '2>/dev/null || true' "$AWG_QUICK" down "$UPLINK_IF" 2>/dev/null || true
     # Поднимаем ЮНИТОМ, а не голым awg-quick: иначе юнит на
     # старте (Wants у обвязки) натыкался на «already exists»
     # и с Restart=on-failure перезапускался каждые 10 с без предела.
@@ -1641,9 +1659,9 @@ uplink_install() {    # $1 = готовый конфиг (uplink_render), $2 = �
     if ! systemctl start "awg-quick@$UPLINK_IF"; then
         say "  ОШИБКА: аплинк с новым конфигом не поднялся — откатываю на прежний"
         if [ -n "$_bak" ]; then
-            if run "cp -p $_bak $_dst"; then
-                run "systemctl start awg-quick@$UPLINK_IF || true"
-                [ -n "${2:-}" ] && run "rm -f $_bak"
+            if run cp -p "$_bak" "$_dst"; then
+                run_t '|| true' systemctl start "awg-quick@$UPLINK_IF" || true
+                [ -n "${2:-}" ] && run rm -f "$_bak"
             else
                 # копию не трогаем: --uplink-revert вернёт её позже
                 say "  ОШИБКА: прежний конфиг аплинка не вернулся — копия: $_bak"
@@ -1652,7 +1670,7 @@ uplink_install() {    # $1 = готовый конфиг (uplink_render), $2 = �
         UPLINK_STATE="failed"
         return 1
     fi
-    run "systemctl enable awg-quick@$UPLINK_IF 2>/dev/null || true"
+    run_t '2>/dev/null || true' systemctl enable "awg-quick@$UPLINK_IF" 2>/dev/null || true
     return 0
 }
 allow_list_path() {
@@ -1785,7 +1803,7 @@ if [ "$MODE" = "link-apply" ]; then
             say "  прежний конфиг линка возвращён"
         fi
     }
-    run "install -m 600 $SRC_CONF $_dst"
+    run install -m 600 "$SRC_CONF" "$_dst"
     if [ "$_light" = "1" ]; then
         # syncconf: ключи и Endpoint те же — линк не перезапускается, сессия
         # канала переживает применение; маршруты AllowedIPs ставит/снимает сам
@@ -1798,11 +1816,11 @@ if [ "$MODE" = "link-apply" ]; then
             link_restore 0          # интерфейс жив на прежних значениях — вернуть только файл
             exit 1
         fi
-        for _n in $_new_allowed; do run "ip route replace $_n dev $LINK_IF 2>/dev/null || true"; done
+        for _n in $_new_allowed; do run_t '2>/dev/null || true' ip route replace "$_n" dev "$LINK_IF" 2>/dev/null || true; done
         for _n in $_old_allowed; do
             case " $(printf '%s' "$_new_allowed" | tr '\n' ' ') " in
                 *" $_n "*) ;;
-                *) run "ip route del $_n dev $LINK_IF 2>/dev/null || true" ;;
+                *) run_t '2>/dev/null || true' ip route del "$_n" dev "$LINK_IF" 2>/dev/null || true ;;
             esac
         done
         say "link: syncconf"
@@ -1810,10 +1828,10 @@ if [ "$MODE" = "link-apply" ]; then
         # Endpoint или обфускация: только down/up; таблица защиты — до подъёма,
         # как при применении файла (окно между up и nft -f закрыто прежней)
         if ip link show "$LINK_IF" >/dev/null 2>&1; then
-            run "$AWG_QUICK down $LINK_IF 2>/dev/null || true"
+            run_t '2>/dev/null || true' "$AWG_QUICK" down "$LINK_IF" 2>/dev/null || true
         fi
         if [ -f "$GUARD_FILE" ]; then
-            run "nft -f $GUARD_FILE || echo '  прежняя таблица защиты не загрузилась'"
+            run_t "|| echo '  прежняя таблица защиты не загрузилась'" nft -f "$GUARD_FILE" || echo '  прежняя таблица защиты не загрузилась'
         fi
         if ! "$AWG_QUICK" up "${LINK_IF}"; then
             say "ОШИБКА: линк на новом конфиге не поднялся"
@@ -1857,11 +1875,11 @@ table $JOIN_TABLE {
 JOINEOF
     nft -c -f "$_jt.tmp" || { say "ОШИБКА: nft отклонил карантинную таблицу — $_jt.tmp"; exit 1; }
     mv "$_jt.tmp" "$_jt"
-    run "nft -f $_jt"
+    run nft -f "$_jt"
     install_self >/dev/null || true             # копия в /usr/local/sbin — её зовёт юнит обвязки
-    run "install -m 600 $SRC_CONF $HOST_CONF_DIR/$LINK_IF.conf"
+    run install -m 600 "$SRC_CONF" "$HOST_CONF_DIR/$LINK_IF.conf"
     if ip link show "$LINK_IF" >/dev/null 2>&1; then
-        run "$AWG_QUICK down $LINK_IF 2>/dev/null || true"
+        run_t '2>/dev/null || true' "$AWG_QUICK" down "$LINK_IF" 2>/dev/null || true
     fi
     "$AWG_QUICK" up "$LINK_IF" || { say "ОШИБКА: линк по команде подключения не поднялся"; exit 1; }
     say "join: linked"
@@ -1902,10 +1920,10 @@ fi
 if [ "$MODE" = "rollback" ]; then
     step "Снятие"
     LINK_CIDR_PRE="$(link_cidr_of "$LINK_IF")"
-    run "nft delete table $JOIN_TABLE 2>/dev/null || true"
-    run "rm -f $GW_ETC/join.nft"
-    run "systemctl disable --now awg-link-gw.service 2>/dev/null || true"
-    run "$AWG_QUICK down $LINK_IF 2>/dev/null || true"
+    run_t '2>/dev/null || true' nft delete table $JOIN_TABLE 2>/dev/null || true
+    run rm -f "$GW_ETC/join.nft"
+    run_t '2>/dev/null || true' systemctl disable --now awg-link-gw.service 2>/dev/null || true
+    run_t '2>/dev/null || true' "$AWG_QUICK" down "$LINK_IF" 2>/dev/null || true
     # подсеть линка — пока интерфейс ещё жив (до down он выше уже снят, но
     # адрес мог остаться в старом iptables-правиле — снимаем по нему)
     LINK_CIDR="${LINK_CIDR_PRE:-$(link_cidr_of "$LINK_IF")}"
@@ -1913,14 +1931,16 @@ if [ "$MODE" = "rollback" ]; then
     lan_remove
     _up_if="$(sed -n 's/^UPLINK_IF=//p' "$GW_STATUS_FILE" 2>/dev/null | head -n1 | tr -cd 'A-Za-z0-9_.-')"
     fwd_rollback "$LINK_IF" "$_up_if" "$(printf '%s' "${RSV_IF:-awgrsv}" | tr -cd 'A-Za-z0-9_.-')"
-    run "nft delete table $GUARD_TABLE 2>/dev/null || true"
+    run_t '2>/dev/null || true' nft delete table $GUARD_TABLE 2>/dev/null || true
     # firewall.env — данные человека (адреса, порт): не удаляем, а откладываем.
-    [ -f "$FW_ENV" ] && run "mv -f $FW_ENV $FW_ENV.bak"
-    run "rm -f $GUARD_FILE $GW_STATUS_FILE"
-    run "rmdir $GW_ETC 2>/dev/null || true"
-    run "rm -f $HOST_CONF_DIR/$LINK_IF.conf $UNIT $SYSCTL_CONF /etc/systemd/networkd.conf.d/awg-gw.conf $NETWORKD_UNMANAGED"
-    run "rm -f /etc/systemd/system/awg-quick@*.service.d/awg-gw.conf"
-    run "systemctl daemon-reload"
+    [ -f "$FW_ENV" ] && run mv -f "$FW_ENV" "$FW_ENV.bak"
+    run rm -f "$GUARD_FILE" "$GW_STATUS_FILE"
+    run_t '2>/dev/null || true' rmdir "$GW_ETC" 2>/dev/null || true
+    run rm -f "$HOST_CONF_DIR/$LINK_IF.conf" "$UNIT" "$SYSCTL_CONF" /etc/systemd/networkd.conf.d/awg-gw.conf "$NETWORKD_UNMANAGED"
+    # шаблон имён: в строке печати — он сам, а не найденные файлы
+    show "rm -f /etc/systemd/system/awg-quick@*.service.d/awg-gw.conf"
+    [ "$MODE" = "plan" ] || rm -f /etc/systemd/system/awg-quick@*.service.d/awg-gw.conf
+    run systemctl daemon-reload
     say ""
     say "Готово. Существующие интерфейсы и маршрутизация шлюза не тронуты."
     exit 0
@@ -2022,9 +2042,10 @@ else
         _ovr="/etc/systemd/system/awg-quick@$UPLINK_IF.service.d"
         _ovr_txt="$(printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\n')"
         if [ "$(cat "$_ovr/awg-gw.conf" 2>/dev/null)" != "$_ovr_txt" ]; then
-            run "mkdir -p $_ovr"
-            run "printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\n' > $_ovr/awg-gw.conf"
-            run "systemctl daemon-reload"
+            run mkdir -p "$_ovr"
+            show "printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\n' > $_ovr/awg-gw.conf"
+            [ "$MODE" = "plan" ] || printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=on-failure\nRestartSec=10\nExecStartPost=-/bin/systemctl --no-block try-restart dnsmasq.service\n' > "$_ovr/awg-gw.conf"
+            run systemctl daemon-reload
         else
             say "  оверрайд awg-quick@$UPLINK_IF (перезапуск до победы, dnsmasq после подъёма) уже есть"
         fi
@@ -2101,7 +2122,7 @@ if [ "$(readlink -f "$SRC_CONF")" = "$(readlink -f "$HOST_CONF_DIR/$LINK_IF.conf
 elif [ "$LINK_SAME" = "1" ]; then
     say "  конфиг не изменился — копировать не нужно"
 else
-    run "install -m 600 $SRC_CONF $HOST_CONF_DIR/$LINK_IF.conf"
+    run install -m 600 "$SRC_CONF" "$HOST_CONF_DIR/$LINK_IF.conf"
 fi
 [ -n "$AWG_QUICK" ] || { say "ОШИБКА: awg-quick не найден на ХОСТЕ."; \
     say "  Собери amneziawg-tools той же версии, что и модуль ядра."; exit 1; }
@@ -2110,7 +2131,7 @@ if [ "$GW_FOREIGN" = "1" ]; then
     # перепроверит пометку сам. Выключенный юнит означал ручное вмешательство
     # даже там, где машина шлюзом осталась.
     say "  линк не поднимаю (слот помечен другому устройству); если был поднят — опускаю"
-    run "$AWG_QUICK down $LINK_IF 2>/dev/null || true"
+    run_t '2>/dev/null || true' "$AWG_QUICK" down "$LINK_IF" 2>/dev/null || true
     write_status "foreign"
     say ""
     say "Готово частично: конфиг и скрипт на месте, линк лежит до пометки этого устройства шлюзом слота."
@@ -2128,16 +2149,16 @@ if ip link show "$LINK_IF" >/dev/null 2>&1 && [ "$LINK_SAME" = "1" ]; then
 else
     if ip link show "$LINK_IF" >/dev/null 2>&1; then
         say "  интерфейс уже поднят — перезапускаю, чтобы подхватить конфиг"
-        run "$AWG_QUICK down $LINK_IF 2>/dev/null || true"
+        run_t '2>/dev/null || true' "$AWG_QUICK" down "$LINK_IF" 2>/dev/null || true
     fi
     # Таблица защиты — ДО подъёма линка. Свежая собирается на шаге 2 по подсети
     # линка у ядра, а между up и nft -f пользователи сервера AWG доходили бы до
     # самого устройства (SSH, OMV). Прежняя таблица с прошлого прогона держит
     # окно закрытым — свежая ляжет поверх (у самого первого прогона файла нет).
     if [ -f "$GUARD_FILE" ]; then
-        run "nft -f $GUARD_FILE || echo '  прежняя таблица защиты не загрузилась — свежая встанет после подъёма'"
+        run_t "|| echo '  прежняя таблица защиты не загрузилась — свежая встанет после подъёма'" nft -f "$GUARD_FILE" || echo '  прежняя таблица защиты не загрузилась — свежая встанет после подъёма'
     fi
-    run "$AWG_QUICK up $LINK_IF"
+    run "$AWG_QUICK" up "$LINK_IF"
 fi
 
 # Проверяем ДЕЛОМ, а не по коду возврата: при расхождении версий awg-quick
@@ -2170,7 +2191,7 @@ step "1a. net.ipv4.ip_forward"
 if [ "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null)" = "1" ]; then
     say "  уже 1"
 else
-    run "sysctl -w net.ipv4.ip_forward=1"
+    run sysctl -w net.ipv4.ip_forward=1
 fi
 # Отдельным файлом — иначе значение живёт до перезагрузки, а вернувшийся из
 # ребута шлюз выглядит исправным и не пропускает ни пакета.
@@ -2179,8 +2200,9 @@ fi
 # такое роняет. Loose пропускает, если маршрут к источнику есть хоть где-то;
 # выключать проверку совсем незачем. Аплинк — PostUp его конфига (интерфейса
 # на момент применения sysctl ещё нет).
-run "printf 'net.ipv4.ip_forward = 1\\nnet.ipv4.conf.all.rp_filter = 2\\nnet.ipv4.conf.default.rp_filter = 2\\n' > $SYSCTL_CONF"
-run "sysctl -qw net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2"
+show "printf 'net.ipv4.ip_forward = 1\\nnet.ipv4.conf.all.rp_filter = 2\\nnet.ipv4.conf.default.rp_filter = 2\\n' > $SYSCTL_CONF"
+[ "$MODE" = "plan" ] || printf 'net.ipv4.ip_forward = 1\nnet.ipv4.conf.all.rp_filter = 2\nnet.ipv4.conf.default.rp_filter = 2\n' > "$SYSCTL_CONF"
+run sysctl -qw net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2
 
 # ── 1b. политика «Telegram → аплинк»: правило по метке и таблица ─────────────
 # Ставит PostUp аплинка при подъёме, но systemd-networkd при (пере)запуске по
@@ -2194,8 +2216,9 @@ if [ -d /etc/systemd ] && command -v networkctl >/dev/null 2>&1; then
     if [ -f "$NETWORKD_DROPIN" ]; then
         say "  drop-in networkd уже есть"
     else
-        run "mkdir -p /etc/systemd/networkd.conf.d"
-        run "printf '[Network]\nManageForeignRoutes=no\nManageForeignRoutingPolicyRules=no\n' > $NETWORKD_DROPIN"
+        run mkdir -p /etc/systemd/networkd.conf.d
+        show "printf '[Network]\nManageForeignRoutes=no\nManageForeignRoutingPolicyRules=no\n' > $NETWORKD_DROPIN"
+        [ "$MODE" = "plan" ] || printf '[Network]\nManageForeignRoutes=no\nManageForeignRoutingPolicyRules=no\n' > "$NETWORKD_DROPIN"
     fi
     # Сами интерфейсы awg* networkd тоже не должен подхватывать: с ним на
     # каждом перезапуске (любой Apply в OMV) оба туннеля переставали слать
@@ -2204,11 +2227,12 @@ if [ -d /etc/systemd ] && command -v networkctl >/dev/null 2>&1; then
     if [ -f "$NETWORKD_UNMANAGED" ]; then
         say "  awg* для networkd unmanaged — уже"
     else
-        run "mkdir -p /etc/systemd/network"
-        run "printf '[Match]\nName=awg*\n\n[Link]\nUnmanaged=yes\n' > $NETWORKD_UNMANAGED"
+        run mkdir -p /etc/systemd/network
+        show "printf '[Match]\nName=awg*\n\n[Link]\nUnmanaged=yes\n' > $NETWORKD_UNMANAGED"
+        [ "$MODE" = "plan" ] || printf '[Match]\nName=awg*\n\n[Link]\nUnmanaged=yes\n' > "$NETWORKD_UNMANAGED"
         # .network читается при старте networkd и по reload; рестарт делать нельзя —
         # уронит LAN. reload безопасен: конфиг локального интерфейса не менялся.
-        run "networkctl reload 2>/dev/null || true"
+        run_t '2>/dev/null || true' networkctl reload 2>/dev/null || true
     fi
 else
     say "  systemd-networkd не используется — drop-in не нужен"
@@ -2217,9 +2241,9 @@ if [ -n "${UPLINK_IF:-}" ] && [ "$GW_STATUS" = "confirmed" ] && ip link show "$U
     if ip rule list | grep -q "fwmark $TG_MARK lookup $UPLINK_TABLE"; then
         say "  правило по метке есть"
     else
-        run "ip rule add fwmark $TG_MARK lookup $UPLINK_TABLE"
+        run ip rule add fwmark "$TG_MARK" lookup "$UPLINK_TABLE"
     fi
-    run "ip route replace default dev $UPLINK_IF table $UPLINK_TABLE"
+    run ip route replace default dev "$UPLINK_IF" table "$UPLINK_TABLE"
 else
     say "  аплинк не поднят или шлюз не помечен — политику ставит PostUp при подъёме"
 fi
@@ -2400,17 +2424,17 @@ GUARDEOF
 chmod 0644 "$GUARD_FILE.tmp"
 nft -c -f "$GUARD_FILE.tmp" || { say "ОШИБКА: nft отклонил таблицу — $GUARD_FILE.tmp"; exit 1; }
 mv "$GUARD_FILE.tmp" "$GUARD_FILE"
-run "nft -f $GUARD_FILE"
+run nft -f "$GUARD_FILE"
 # карантин подключения командой (--join) снимает только конец сопряжения
 # (JOIN_FINISH=1 от агента после смены ключей по коду): прежний юнит
 # установленного шлюза, перезапущенный посреди сопряжения, его не трогает
 if [ -f "$GW_ETC/join.nft" ] || nft list table $JOIN_TABLE >/dev/null 2>&1; then
     if [ "${JOIN_FINISH:-}" = "1" ]; then
-        run "nft delete table $JOIN_TABLE 2>/dev/null || true"
-        run "rm -f $GW_ETC/join.nft"
+        run_t '2>/dev/null || true' nft delete table $JOIN_TABLE 2>/dev/null || true
+        run rm -f "$GW_ETC/join.nft"
     else
         say "  карантин подключения командой остаётся до конца сопряжения"
-        [ -f "$GW_ETC/join.nft" ] && run "nft -f $GW_ETC/join.nft"
+        [ -f "$GW_ETC/join.nft" ] && run nft -f "$GW_ETC/join.nft"
     fi
 fi
 fi
@@ -2496,9 +2520,9 @@ chmod 0600 "$UNIT"
 if [ "$_unit_old" = "$(cat "$UNIT")" ]; then
     say "  юнит без изменений — daemon-reload не нужен"
 else
-    run "systemctl daemon-reload"
+    run systemctl daemon-reload
 fi
-systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run "systemctl enable awg-link-gw.service"
+systemctl is-enabled -q awg-link-gw.service 2>/dev/null || run systemctl enable awg-link-gw.service
 # ── 5. локальная сеть: «за шлюзом — без VPN» ─
 # Роутер заворачивает весь трафик локальной сети на шлюз, шлюз делит его
 # сама: заблокированное — по метке аплинка в туннель, остальное — напрямую.
@@ -2553,7 +2577,7 @@ _lan_apply_locked() {
     _ep_names="$(for _c in "$HOST_CONF_DIR/$UPLINK_IF.conf" "$HOST_CONF_DIR/$LINK_IF.conf"; do
         sed -n 's/^Endpoint *= *\(.*\):[0-9][0-9]*$/\1/p' "$_c" 2>/dev/null; done | grep -Ev '^[0-9.]+$|^\[' | sort -u)"
     _dn_changed=0
-    run "mkdir -p $DNSMASQ_D $LAN_DUMP"
+    run mkdir -p "$DNSMASQ_D" "$LAN_DUMP"
     # ── конфиги dnsmasq ДО установки пакета: первый старт демона сразу с нашим
     # listen-address, а не wildcard на :53. Временные файлы — вне conf-dir.
     _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
@@ -2582,7 +2606,7 @@ _lan_apply_locked() {
         fi
     } > "$_tmp"
     if cmp -s "$_tmp" "$DNSMASQ_D/awg-gw-base.conf"; then rm -f "$_tmp"; else
-        run "install -m 0644 $_tmp $DNSMASQ_D/awg-gw-base.conf"; rm -f "$_tmp"; _dn_changed=1; fi
+        run install -m 0644 "$_tmp" "$DNSMASQ_D/awg-gw-base.conf"; rm -f "$_tmp"; _dn_changed=1; fi
     _tmp="$(mktemp "$LAN_DUMP/dnsmasq.XXXXXX")"
     cat > "$_tmp" <<'DOHEOF'
 # awg-bot (шлюз): DoH мимо резолвера — иначе адрес не попадает в набор и
@@ -2601,15 +2625,16 @@ address=/dns.nextdns.io/
 address=/firefox.dns.nextdns.io/
 DOHEOF
     if cmp -s "$_tmp" "$DNSMASQ_D/awg-gw-doh.conf"; then rm -f "$_tmp"; else
-        run "install -m 0644 $_tmp $DNSMASQ_D/awg-gw-doh.conf"; rm -f "$_tmp"; _dn_changed=1; fi
+        run install -m 0644 "$_tmp" "$DNSMASQ_D/awg-gw-doh.conf"; rm -f "$_tmp"; _dn_changed=1; fi
     for _f in awg-gw-vpn-user.conf awg-gw-ru-user.conf; do
         [ -f "$DNSMASQ_D/$_f" ] && continue
         # снятие режима откладывает личные списки сюда: подхватываем их при
         # следующем включении
         if [ -f "$LAN_DUMP/restore/$_f" ]; then
-            run "mv -f $LAN_DUMP/restore/$_f $DNSMASQ_D/$_f"
+            run mv -f "$LAN_DUMP/restore/$_f" "$DNSMASQ_D/$_f"
         else
-            run "printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\\n' > $DNSMASQ_D/$_f"
+            show "printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\\n' > $DNSMASQ_D/$_f"
+            [ "$MODE" = "plan" ] || printf '# awg-bot (шлюз): личный список — awg-bot lan add/ru/del\n' > "$DNSMASQ_D/$_f"
         fi
         _dn_changed=1
     done
@@ -2635,28 +2660,32 @@ DOHEOF
         fi
     } > "$_ovr_want"
     if ! cmp -s "$_ovr_want" "$DNSMASQ_OVR"; then
-        run "mkdir -p $(dirname "$DNSMASQ_OVR")"
-        run "install -m 0644 $_ovr_want $DNSMASQ_OVR"
-        run "systemctl daemon-reload"; _dn_changed=1
+        run mkdir -p "$(dirname "$DNSMASQ_OVR")"
+        run install -m 0644 "$_ovr_want" "$DNSMASQ_OVR"
+        run systemctl daemon-reload; _dn_changed=1
     fi
     rm -f "$_ovr_want"
     # dnsmasq и dig (наполнение набора после ручного добавления домена)
     if ! command -v dnsmasq >/dev/null 2>&1 || ! command -v dig >/dev/null 2>&1; then
         say "  ставлю dnsmasq и dnsutils"
         _had_dnsmasq=0; command -v dnsmasq >/dev/null 2>&1 && _had_dnsmasq=1
-        run "apt-get update -q >/dev/null 2>&1 || true"
+        show "apt-get update -q >/dev/null 2>&1 || true"
+        [ "$MODE" = "plan" ] || apt-get update -q >/dev/null 2>&1 || true
         # confdef/confold — на вопрос о конфигах отвечать самим, без терминала
         # (юнит его не даёт); Lock::Timeout — OMV мог держать dpkg своим apt
-        run "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils" \
+        show "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils"
+        [ "$MODE" = "plan" ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dnsmasq dnsutils \
             || { lan_fail "dnsmasq не установился — смотри вывод apt выше"; return 1; }
         # метка «dnsmasq ставили мы» — только если его не было: ставили один
         # dnsutils ради dig — выключение режима иначе гасило бы чужой dnsmasq
-        [ "$_had_dnsmasq" = "1" ] || run "touch $DNSMASQ_MARK"
+        [ "$_had_dnsmasq" = "1" ] || run touch "$DNSMASQ_MARK"
         _dn_changed=1
     fi
     # ── sysctl: rp_filter loose на LAN
-    run "printf 'net.ipv4.conf.$(printf '%s' "$LAN_IF" | tr . /).rp_filter = 2\\n' > $LAN_SYSCTL"
-    run "sysctl -qw net.ipv4.conf.$(printf '%s' "$LAN_IF" | tr . /).rp_filter=2 || true"
+    _lan_key="$(printf '%s' "$LAN_IF" | tr . /)"      # ключ sysctl: точка в имени интерфейса — «/»
+    show "printf 'net.ipv4.conf.$_lan_key.rp_filter = 2\\n' > $LAN_SYSCTL"
+    [ "$MODE" = "plan" ] || printf 'net.ipv4.conf.%s.rp_filter = 2\n' "$_lan_key" > "$LAN_SYSCTL"
+    run_t '|| true' sysctl -qw "net.ipv4.conf.$_lan_key.rp_filter=2" || true
     # ── таблица awg_lan: наборы без delete (переживают реассерт), цепочки заново
     {
         cat <<LANEOF
@@ -2694,12 +2723,12 @@ LANEOF
     chmod 0644 "$LAN_FILE.tmp"
     nft -c -f "$LAN_FILE.tmp" || { lan_fail "nft отклонил таблицу локальной сети — $LAN_FILE.tmp"; return 1; }
     mv "$LAN_FILE.tmp" "$LAN_FILE"
-    run "nft -f $LAN_FILE" || { lan_fail "таблица локальной сети не применилась"; return 1; }
+    run nft -f "$LAN_FILE" || { lan_fail "таблица локальной сети не применилась"; return 1; }
     # слепки наборов — до фидов: первая минута после загрузки не остаётся без списков
     for _s in lan_vpn4 lan_vpn_nets4; do
         [ -s "$LAN_DUMP/$_s.nft" ] || continue
         if snap_ok "$LAN_DUMP/$_s.nft" "$_s"; then
-            run "nft -f $LAN_DUMP/$_s.nft 2>/dev/null || true"
+            run_t '2>/dev/null || true' nft -f "$LAN_DUMP/$_s.nft" 2>/dev/null || true
         else
             say "  слепок набора $_s не по форме — не загружен (наполнят списки)"
         fi
@@ -2710,11 +2739,11 @@ LANEOF
     # бы объявлять шлюз); соседей нет — записи соседей снять
     # (обзор своей сети ставится ниже, вне режима: условие — свои подсети)
     if [ -z "${PEER_LAN_NETS:-}" ] && [ -f "$PEER_SVC_CONF" ]; then
-        run "rm -f $PEER_SVC_CONF"; _dn_changed=1
+        run rm -f "$PEER_SVC_CONF"; _dn_changed=1
     fi
     if [ "$_dn_changed" = "1" ] || ! systemctl is-active --quiet dnsmasq; then
-        run "systemctl enable dnsmasq 2>/dev/null || true"
-        run "systemctl restart dnsmasq" || { lan_fail "dnsmasq не запустился: journalctl -u dnsmasq -o short-iso -e"; return 1; }
+        run_t '2>/dev/null || true' systemctl enable dnsmasq 2>/dev/null || true
+        run systemctl restart dnsmasq || { lan_fail "dnsmasq не запустился: journalctl -u dnsmasq -o short-iso -e"; return 1; }
     else
         say "  dnsmasq: конфиги не изменились"
     fi
@@ -2745,8 +2774,10 @@ fi
 if [ -n "${LAN_SUBNETS:-}" ] && systemctl is-active --quiet avahi-daemon 2>/dev/null \
         && ! command -v avahi-browse >/dev/null 2>&1; then
     say "  ставлю avahi-utils (обзор SMB-серверов этой подсети: для подсетей других шлюзов и устройств админа в туннеле)"
-    run "apt-get update -q >/dev/null 2>&1 || true"
-    run "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils" \
+    show "apt-get update -q >/dev/null 2>&1 || true"
+    [ "$MODE" = "plan" ] || apt-get update -q >/dev/null 2>&1 || true
+    show "DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils"
+    [ "$MODE" = "plan" ] || DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold avahi-utils \
         || say "  avahi-utils не установился — SMB-серверы этой подсети по именам не видны, остальное работает"
 fi
 

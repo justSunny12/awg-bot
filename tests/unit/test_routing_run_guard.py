@@ -1,21 +1,18 @@
 """
-Сторож строк `run "…"` в генераторе обвязки шлюза routing-gw-setup.sh. В
-routing-host-setup.sh и routing-link-setup.sh `run` исполняет программу с
-аргументами, а не строку (tests/unit/test_routing_host_run_args.py,
-tests/unit/test_link_script_run_args.py).
+Сторож помощников исполнения команд в скриптах поставки: команда — программой
+и аргументами, а не строкой.
 
-Помощник `run` исполняет строку через `sh -c "$*"`: всё, что подставлено в неё
-переменной, разбирает оболочка, и значение с «;», кавычкой, `$(…)` или
-пробелом становится командой от root. Поэтому в эти строки идут только
-переменные, которые скрипт проверил по форме или вычислил сам (константы, то,
-что прочитал из ядра, имена из своих же списков). Перечень разрешённых — ниже,
-у каждого — почему. Новая переменная в строке `run` роняет тест: прежде чем
-дописать её в перечень, проверь её форму в скрипте.
+Скрипты обвязки (сервер AWG, линк слота, шлюз), резолвера и установки модуля
+ядра печатают команду человеку и исполняют её помощником `run` (и его соседями
+`run_quiet`, `run_t`). Они работают от root, значения приходят из окружения,
+настроек и вывода ядра. Пока помощник отдавал строку оболочке (`sh -c "$*"`,
+`eval`), значение с «;», кавычкой, `$(…)` или пробелом, прошедшее мимо проверки
+формы, становилось командой. Теперь помощник исполняет свои аргументы как есть
+(`"$@"`), и сторожить нужно две вещи: тело помощника не разбирает строку
+оболочкой, и ни один вызов не передаёт команду одной строкой в кавычках.
 
-Чего сторож не видит: аргументы функций (`$1`, `$*` и их копии вроде `_t`) —
-их форма на совести вызывающих; переменные, собранные в строку заранее и
-переданные `run "$x"` одной подстановкой (такой подстановки в скриптах нет —
-тест упадёт, если она появится, на имени этой переменной).
+Чего сторож не видит: `eval` и `sh -c` вне помощников (чтение строк юнита по
+имени, тела помощников локальной сети) — их стерегут тесты своих скриптов.
 """
 from __future__ import annotations
 
@@ -27,107 +24,79 @@ import pytest
 pytestmark = pytest.mark.unit
 
 INSTALL = Path(__file__).resolve().parents[2] / "install"
-
-# Аргументы функций (не отслеживаются) — копии `$1`, `$2` внутри помощников.
-ARGS = {"_t"}
-
-ALLOWED: dict[str, dict[str, str]] = {
-    "routing-gw-setup.sh": {
-        "LINK_IF": "tr -cd 'A-Za-z0-9_.-' | cut -c1-15",
-        "UPLINK_IF": "отказ кодом 2, если не имя интерфейса",
-        "UPLINK_TABLE": "отказ кодом 2, если не число",
-        "TG_MARK": "отказ кодом 2, если не метка",
-        "WAN_IF": "отказ кодом 2, если не имя интерфейса (из окружения и из таблицы маршрутов)",
-        "HOST_CONF_DIR": "отказ кодом 2, если не полный путь по форме",
-        "CLIENT_SUBNET": "tr -cd '0-9./' и шаблон подсети",
-        "SRC_CONF": "копия в $GW_ETC (mktemp); в плане run не исполняет",
-        "AWG_QUICK": "command -v",
-        "LINK_CIDR": "link_cidr_of: /30 из конфига линка, разобранный awk",
-        "LAN_IF": "из вывода ip (lan_iface_for)",
-        "GW_ETC": "константа", "GUARD_FILE": "константа", "GUARD_TABLE": "константа", "JOIN_TABLE": "константа",
-        "FWD_TAG": "константа", "FWD_CHAIN": "константа", "UNIT": "константа", "SYSCTL_CONF": "константа",
-        "NETWORKD_UNMANAGED": "константа", "NETWORKD_DROPIN": "константа", "DNSMASQ_D": "константа",
-        "DNSMASQ_OVR": "константа", "DNSMASQ_MARK": "константа", "LAN_DUMP": "константа", "LAN_FILE": "константа",
-        "LAN_SYSCTL": "константа", "LAN_TABLE": "константа", "LAN_LISTS": "константа", "LAN_DOMAIN": "константа",
-        "LAN_SERVICES": "константа", "PEER_SVC_CONF": "константа", "GW_STATUS_FILE": "константа",
-        "FW_ENV": "константа",
-        "_jt": "$GW_ETC/join.nft", "_ovr": "из UPLINK_IF", "_ovr_want": "mktemp", "_tmp": "константа или mktemp",
-        "_f": "циклы по своим именам файлов", "_s": "цикл по lan_vpn4/lan_vpn_nets4",
-        "_i": "имена интерфейсов из вывода iptables -S / свои", "_d": "-i/-o",
-        "_n": "сети из AllowedIPs проверенного конфига", "n": "цикл по TG_NETS (константа)",
-    },
+HELPERS = ("run", "run_quiet", "run_t")
+# скрипт → сколько вызовов помощников в нём самое меньшее (разбор не должен ослепнуть)
+SCRIPTS = {
+    "routing-host-setup.sh": 20,
+    "routing-link-setup.sh": 25,
+    "routing-gw-setup.sh": 80,
+    "awg-resolver-setup.sh": 3,
+    "awg-kernel-install.sh": 3,
 }
-
-# Производные: разрешены, только если разрешён их источник.
-DERIVED: dict[str, dict[str, str]] = {
-    "routing-gw-setup.sh": {"_dst": "HOST_CONF_DIR", "_before": "HOST_CONF_DIR", "_bak": "HOST_CONF_DIR"},
-}
+_STRING_EXEC = re.compile(r"\b(?:sh|bash|dash)\s+-c\b|\beval\b")
 
 
-def _paren(s: str, i: int) -> int:
-    """Конец `$( … )`, начатого перед `i`; вложенные кавычки и скобки учтены."""
-    depth = 1
-    while depth:
-        ch = s[i]
-        if ch == "\\":
-            i += 2
-            continue
-        if ch == "'":
-            i = s.index("'", i + 1) + 1
-            continue
-        if ch == '"':
-            _, i = _dq(s, i + 1)
-            continue
-        depth += (ch == "(") - (ch == ")")
-        i += 1
-    return i
-
-
-def _dq(s: str, i: int) -> tuple[str, int]:
-    """Строка в двойных кавычках с позиции `i` (после открывающей) — (текст, позиция за закрывающей)."""
-    out = []
-    while True:
-        ch = s[i]
-        if ch == "\\":
-            out.append(s[i:i + 2]); i += 2
-        elif ch == '"':
-            return "".join(out), i + 1
-        elif s.startswith("$(", i):
-            j = _paren(s, i + 2); out.append(s[i:j]); i = j
-        elif ch == "`":
-            j = s.index("`", i + 1) + 1; out.append(s[i:j]); i = j
-        else:
-            out.append(ch); i += 1
-
-
-def run_strings(text: str) -> list[tuple[int, str]]:
-    out = []
-    for m in re.finditer(r'(?<![\w-])run "', text):
-        body, _ = _dq(text, m.end())
-        out.append((text.count("\n", 0, m.start()) + 1, body))
+def _helper_bodies(text: str) -> dict[str, str]:
+    """Тела помощников: однострочные `имя() { … }` и многострочные до строки `}`."""
+    out: dict[str, str] = {}
+    for name in HELPERS:
+        m = re.search(rf"^{name}\(\)\s*\{{(.*?)(?:\}}\s*$|^\}})", text, re.M | re.S)
+        if m:
+            out[name] = m.group(1)
     return out
 
 
-def names(body: str) -> set[str]:
-    return set(re.findall(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", re.sub(r"\\.", "", body)))
+def _calls(text: str) -> list[tuple[int, str, str]]:
+    """Вызовы помощников: (строка скрипта, помощник, команда — текст за именем до конца строки;
+    у `run_t` — за первым аргументом: он текст хвоста для печати, а не команда)."""
+    out = []
+    for m in re.finditer(r"(?<![\w$-])(run_quiet|run_t|run)[ \t]+(\S[^\n]*)", text):
+        start = text.rfind("\n", 0, m.start()) + 1
+        if text[start:m.start()].lstrip().startswith("#"):
+            continue
+        helper, rest = m.group(1), m.group(2)
+        if helper == "run_t":
+            tail = re.match(r"""(?:'[^']*'|"(?:[^"\\]|\\.)*")\s+(\S.*)""", rest)
+            assert tail, f"run_t без текста хвоста первым аргументом: {rest[:80]}"
+            rest = tail.group(1)
+        out.append((text.count("\n", 0, m.start()) + 1, helper, rest))
+    return out
 
 
-def test_the_parser_sees_nested_substitutions_and_skips_escapes():
-    text = 'x; run "a $(printf \'%s\' "$LAN_IF" | tr . /) \\$NOT ${B:-c} $1"\nfoo run "z"\n'
-    got = run_strings(text)
-    assert [b for _, b in got] == ['a $(printf \'%s\' "$LAN_IF" | tr . /) \\$NOT ${B:-c} $1', "z"], got
-    assert names(got[0][1]) == {"LAN_IF", "B"}
+def test_the_scan_knows_every_script_with_such_a_helper():
+    have = {p.name for p in INSTALL.rglob("*.sh")
+            if re.search(r"^run\(\)", p.read_text(encoding="utf-8"), re.M)}
+    assert have == set(SCRIPTS), f"скрипты с помощником run и перечень сторожа разошлись: {sorted(have ^ set(SCRIPTS))}"
 
 
-@pytest.mark.parametrize("name", sorted(ALLOWED))
-def test_run_strings_take_only_checked_or_computed_variables(name):
+@pytest.mark.parametrize("name", sorted(SCRIPTS))
+def test_the_helper_runs_its_arguments_and_never_a_string(name):
     text = (INSTALL / name).read_text(encoding="utf-8")
-    found: dict[str, list[int]] = {}
-    strings = run_strings(text)
-    assert len(strings) > 10, f"в {name} строк run подозрительно мало — разбор сломался"
-    for line, body in strings:
-        for var in names(body) - ARGS:
-            found.setdefault(var, []).append(line)
-    allowed = set(ALLOWED[name]) | {v for v, src in DERIVED.get(name, {}).items() if src in ALLOWED[name]}
-    unknown = {v: lines for v, lines in found.items() if v not in allowed}
-    assert unknown == {}, (f"{name}: в строках run переменные без проверки формы (строки скрипта): {unknown}")
+    bodies = _helper_bodies(text)
+    assert "run" in bodies, f"{name}: тело помощника run не найдено — разбор сломался"
+    for helper, body in bodies.items():
+        assert not _STRING_EXEC.search(body), f"{name}: {helper} снова отдаёт строку оболочке:\n{body}"
+        assert '"$@"' in body, f"{name}: {helper} не исполняет свои аргументы как есть:\n{body}"
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPTS))
+def test_no_call_hands_a_whole_command_as_one_quoted_string(name):
+    text = (INSTALL / name).read_text(encoding="utf-8")
+    calls = _calls(text)
+    assert len(calls) >= SCRIPTS[name], f"{name}: вызовов помощников найдено {len(calls)} — разбор сломался"
+    bad = []
+    for line, _helper, rest in calls:
+        first = re.match(r'"((?:[^"\\]|\\.)*)"', rest)
+        # программа в кавычках одним словом ("$AWG_QUICK") — не строка-команда; пробел внутри — строка
+        if first and re.search(r"\s", first.group(1)):
+            bad.append((line, rest[:80]))
+    assert bad == [], f"{name}: команда передана помощнику одной строкой (строка скрипта, вызов): {bad}"
+
+
+def test_the_call_scan_tells_a_string_from_arguments():
+    text = ('run "ip link del $X"\nrun ip link del "$X"\nrun "$AWG_QUICK" up "$IF"\n'
+            "run_t '2>/dev/null || true' \"$AWG_QUICK\" down \"$IF\" 2>/dev/null || true\n"
+            "# run \"в комментарии\"\n")
+    got = _calls(text)
+    assert [(line, helper) for line, helper, _ in got] == [(1, "run"), (2, "run"), (3, "run"), (4, "run_t")]
+    assert got[0][2].startswith('"ip link del') and got[3][2].startswith('"$AWG_QUICK" down')

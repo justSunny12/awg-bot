@@ -77,9 +77,9 @@ def test_resolver_goes_upstream_through_the_uplink(script):
     assert "--force-confdef" in apt_line and "--force-confold" in apt_line, (
         "без confdef/confold dpkg в юните без терминала застревает на вопросе о конфиге")
     # конфиг пишется ДО установки пакета: первый старт демона сразу с listen-address
-    assert sec.index("install -m 0644 $_tmp $DNSMASQ_D/awg-gw-base.conf") < sec.index(apt)
+    assert sec.index('install -m 0644 "$_tmp" "$DNSMASQ_D/awg-gw-base.conf"') < sec.index(apt)
     # оверрайд юнита тоже до apt: первый старт после установки уже после аплинка
-    assert sec.index("install -m 0644 $_ovr_want $DNSMASQ_OVR") < sec.index(apt)
+    assert sec.index('install -m 0644 "$_ovr_want" "$DNSMASQ_OVR"') < sec.index(apt)
 
 
 def test_lan_section_never_kills_the_script_after_the_unit_is_enabled(script):
@@ -102,12 +102,12 @@ def test_lan_mode_off_removes_its_own_and_rollback_too(script):
     assert "lists.lock" in wrapper and "_lan_remove_locked" in wrapper, "снятие режима — не под блокировкой списков"
     fn = script.split("_lan_remove_locked() {", 1)[1].split("\n}", 1)[0]
     assert "for _f in awg-gw-vpn-user.conf awg-gw-ru-user.conf" in fn \
-        and 'mv -f $DNSMASQ_D/$_f $LAN_DUMP/restore/$_f' in fn, \
+        and 'mv -f "$DNSMASQ_D/$_f" "$LAN_DUMP/restore/$_f"' in fn, \
         "личные списки — данные человека: в restore/, откуда их вернёт следующее включение, не rm"
     assert "nft delete table $LAN_TABLE" in fn
     assert "systemctl disable --now dnsmasq" in fn and "$DNSMASQ_MARK" in fn, "ставили сами — снимаем"
     # dnsmasq читает в conf-dir всё, кроме .dpkg-*: .bak рядом класть нельзя
-    assert ".bak" not in fn and 'mv -f $_f $_f.bak' not in script
+    assert ".bak" not in fn and 'mv -f $_f $_f.bak' not in script and 'mv -f "$_f" "$_f.bak"' not in script
 
 
 def test_unit_and_status_carry_the_lan_variables(script):
