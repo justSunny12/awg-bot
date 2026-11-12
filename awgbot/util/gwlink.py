@@ -37,8 +37,9 @@ JSON: {"t": <вид>, "seq": <номер в сессии>, "ts": <unix>, …по
 Общие правила обеих сторон — порт по умолчанию (DEFAULT_PORT), адреса сторон
 в /30 линка (link_hosts), отпечаток фидов (feeds_hash), таблица ключей бандла и
 их человеческих имён (BUNDLE_KEYS, KEY_HUMAN, snap_field — поле снимка),
-clean_hex — переехали в `awgbot/common/gwlink.py` (их читают форматы канала в
-common); здесь те же объекты под прежними именами. Конверт остаётся здесь: его
+clean_hex и отказ разбора ProtocolError — переехали в `awgbot/common/gwlink.py`
+(их читают форматы канала и словари каналов пары в common); здесь те же объекты
+под прежними именами. Конверт остаётся здесь: его
 ключ выводит сторонняя криптобиблиотека (bundlecrypt), а тесты подменяют его
 время, нонс и размер части на этом модуле.
 """
@@ -49,7 +50,7 @@ import hmac
 import json
 import time
 
-from awgbot.common.gwlink import (BUNDLE_KEYS, DEFAULT_PORT, KEY_HUMAN, clean_hex,  # noqa: F401
+from awgbot.common.gwlink import (BUNDLE_KEYS, DEFAULT_PORT, KEY_HUMAN, ProtocolError, clean_hex,  # noqa: F401
                                   feeds_hash, link_hosts, snap_field)
 from awgbot.util import bundlecrypt
 from awgbot.util.gwsign import b64u, unb64u
@@ -69,10 +70,6 @@ PAD_DELTA = 256
 # рвётся, переподключается, получает тот же фид — и так по кругу.
 CHUNK = 128 * 1024
 MAX_CHUNKS = 64
-
-
-class ProtocolError(ValueError):
-    """Сообщение не разобрано: подпись (в том числе чужой сессии), порядок, размер."""
 
 
 def channel_key(link_privkey_b64: str) -> bytes:

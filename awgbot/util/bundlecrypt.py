@@ -11,24 +11,21 @@ MAGIC — подпись шифрованного файла перевыпус�
 узнаёт такой файл, пересланный из истории чата, и отказывает ему словами.
 
 Примитив — libsodium (PyNaCl уже в зависимостях ради бэкапов): BLAKE2b как KDF.
+
+derive_key переехал в ядро агента (`awgbot/agent/kernel/chankeys.py`: на нём же
+стоят ключи каналов пары и гостевого канала, которые модулям агента нужны без
+util); здесь — тот же объект под прежним именем.
 """
 from __future__ import annotations
 
-import base64
 import re
 
+from awgbot.agent.kernel.chankeys import derive_key
+from awgbot.agent.kernel.chankeys import _PERSON  # noqa: F401
+
 MAGIC = b"AWGGWB1\n"
-_PERSON = b"awg-gw-bundle-v1"
 
-
-def derive_key(privkey_b64: str) -> bytes:
-    """32-байтовый ключ из приватного ключа линка (base64 из conf)."""
-    from nacl.hash import blake2b
-    from nacl.encoding import RawEncoder
-    raw = base64.b64decode(privkey_b64.strip())
-    if len(raw) != 32:
-        raise ValueError("приватный ключ линка должен быть 32 байта")
-    return blake2b(raw, digest_size=32, person=_PERSON, encoder=RawEncoder)
+__all__ = ["MAGIC", "derive_key", "read_privkey"]
 
 
 def read_privkey(conf_text: str) -> str:

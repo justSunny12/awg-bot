@@ -243,8 +243,8 @@ class GatewayQuorumMixin(GatewayQuorumDocMixin, GatewayQuorumDiskMixin, GatewayQ
             return self._quorum_need_in(sec, v, {"q_gen": int(body.get("q_gen") or 0), "qf": body.get("qf")},
                                         str(body.get("since") or ""))
         if kind == "qpause":
-            from awgbot.util.quorum.voter import pause_seconds
-            v.pause(now, pause_seconds(body))                 # dur — длительность, until — по своим часам
+            from awgbot.common.quorum.voter import pause_seconds
+            v.pause(now, pause_seconds(body, timeutil))       # dur — длительность, until — по своим часам
             log.info("quorum: сервер AWG просит паузу до %s", body.get("until"))
             return []
         return []
