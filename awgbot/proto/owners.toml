@@ -300,6 +300,13 @@ jrn = "местное"
 backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
+# очередь событий — о своём хосте и для своих интерфейсов: ни в копию, ни второму серверу
+[db.ev_outbox]
+owner = "agent.kernel"
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
 # ── идентичность ────────────────────────────────────────────────────────────
 
 [db.participants]

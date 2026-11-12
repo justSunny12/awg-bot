@@ -75,7 +75,7 @@ WAS_JRN_TABLES = {
     "clients_histories": "история", "devices_histories": "история", "device_quota_histories": "история",
     "traffic_monthly": "история", "server_traffic_monthly": "история",
     # службы ядра и идентичность: пришли со схемой владельцев
-    "action_log": "местное", "kernel_idem": "местное",
+    "action_log": "местное", "kernel_idem": "местное", "ev_outbox": "местное",
     # роли и коды — решения: роль администратора второго сервера и приглашение, выпущенное или
     # принятое на гостевом экземпляре, обязаны доехать журналом; ключи API — только своего хоста
     "participants": "решение", "participant_roles": "решение", "identities": "решение",
@@ -107,7 +107,7 @@ WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
 WAS_PHRASE_KEYS = ("backup_passphrase", "backup_key")
 WAS_TABLE_CUR = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
                  "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments",
-                 "action_log", "kernel_idem", "api_keys")   # идентичность, кроме ключей API, сливается по строкам
+                 "action_log", "kernel_idem", "ev_outbox", "api_keys")   # идентичность, кроме ключей API, сливается по строкам
 WAS_TABLE_REP = ("ui_state",)
 WAS_TABLE_APPEND = (
     "client_pause_histories", "client_grace_histories", "client_subscription_histories", "client_quota_histories",
@@ -233,9 +233,10 @@ def test_every_table_record_says_journal_class_backup_and_replica(reg):
                 or replica.get("merge") not in ("rows", "cur", "rep", "append") or set(replica) != {"pkg", "merge"}:
             bad.append(rec.name)
     assert not bad, f"записи таблиц без jrn, backup или replica {{pkg, merge}}: {bad}"
-    # вне копии — только то, что о живом процессе (журнал данных, исходы действий); такая таблица не едет и в реплику
+    # вне копии — только то, что о живом процессе (журнал данных, исходы действий, очередь событий); такая таблица
+    # не едет и в реплику
     assert reg.tables("backup", "out") == ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments",
-                                           "kernel_idem")
+                                           "kernel_idem", "ev_outbox")
     assert set(reg.tables("backup", "out")) <= set(reg.tables("replica", "out", "pkg"))
 
 

@@ -1,13 +1,13 @@
-"""events.py — выпуск событий: договор и заглушка.
+"""log.py — договор выпуска событий и выпуск без очереди.
 
 Событие — машинная запись «что случилось»: имя (`kind`), вариант из закрытого
-списка этого имени и поля. Текста в нём нет. Модули зовут `emit` уже сейчас,
-чтобы место выпуска не пришлось искать заново; каталог событий, адресаты,
-очередь и доставка придут позже — тогда вместо заглушки встанет настоящий
-выпуск, а вызовы в модулях останутся.
+списка этого имени, адресаты и поля. Текста в нём нет. Модуль получает
+выпуск конструктором и зовёт `emit`; настоящий выпуск — очередь агента
+(`queue.Events`).
 
-Заглушка пишет строку в журнал процесса и считает выпущенное — по счёту тесты
-проверяют проводку. Ни таблиц, ни доставки у неё нет.
+`LogEmitter` — выпуск без базы: строка в журнал процесса и счёт выпущенного.
+Он стоит там, где очереди нет (стенд модуля в тестах, инструмент без базы
+агента), и сверяет только написание.
 """
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ import re
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Final, Mapping, Protocol
+from typing import Final, Mapping, Protocol, Sequence
+
+from .items import To
 
 log = logging.getLogger("awgbot.kernel.events")
 
@@ -28,9 +30,11 @@ _FIELD: Final = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class Emitter(Protocol):
-    def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None) -> None:
+    def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
+             to: Sequence[To] | None = None, quiet: bool = False) -> object:
         """Выпустить событие `kind` в варианте `variant` (у события без
-        вариантов — пустая строка) с полями `fields`."""
+        вариантов — пустая строка) с полями `fields` адресатам `to` (не названы —
+        администратору); `quiet` — без звука (повтор уже сказанного)."""
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,7 @@ class Emitted:
     kind: str
     variant: str = ""
     fields: Mapping[str, object] = field(default_factory=dict)
+    to: tuple[To, ...] = ()
 
     @property
     def name(self) -> str:
@@ -47,8 +52,8 @@ class Emitted:
 
 
 def shape_problem(kind: str, variant: str, fields: Mapping[str, object]) -> str | None:
-    """Чем событие не по форме; `None` — по форме. Каталога ещё нет, поэтому
-    сверяется только написание: имя, вариант, имена полей."""
+    """Чем событие не по форме; `None` — по форме. Сверяется только написание:
+    имя, вариант, имена полей (каталог сверяет очередь)."""
     if len(kind) > KIND_MAX or _KIND.fullmatch(kind) is None:
         return "имя"
     if _VARIANT.fullmatch(variant) is None:
@@ -59,7 +64,7 @@ def shape_problem(kind: str, variant: str, fields: Mapping[str, object]) -> str 
 
 
 class LogEmitter:
-    """Заглушка выпуска: строка в журнал и счёт.
+    """Выпуск без очереди: строка в журнал и счёт.
 
     Событие не по форме в работе не пропадает молча и такт не роняет — строка
     ошибки в журнале и запись в `rejected`; со `strict=True` (тесты) — отказ
@@ -71,8 +76,9 @@ class LogEmitter:
         self._seen: list[Emitted] = []
         self._rejected: list[Emitted] = []
 
-    def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None) -> None:
-        event = Emitted(kind, variant, dict(fields or {}))
+    def emit(self, kind: str, variant: str = "", fields: Mapping[str, object] | None = None, *,
+             to: Sequence[To] | None = None, quiet: bool = False) -> None:
+        event = Emitted(kind, variant, dict(fields or {}), tuple(to or ()))
         problem = shape_problem(kind, variant, event.fields)
         if problem is not None:
             if self._strict:

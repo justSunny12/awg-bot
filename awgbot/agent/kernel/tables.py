@@ -11,8 +11,8 @@
   записям `state` реестра владения: таблица на запись, столбцы у всех одни;
 - идентичность (`IDENTITY`) — участники, роли без профиля, привязки, ключи
   API, коды приглашений и привязок; владелец — модуль идентичности;
-- службы ядра (`SERVICES`) — журнал действий и исходы действий под ключом
-  идемпотентности; владелец — ядро;
+- службы ядра (`SERVICES`) — журнал действий, исходы действий под ключом
+  идемпотентности и очередь событий; владелец — ядро;
 - журнал данных резерва (`JOURNAL`) — моменты подтверждённых решений держателя;
   владелец — журнал резерва.
 """
@@ -129,7 +129,38 @@ CREATE TABLE kernel_idem (
 KERNEL_IDEM_EXPIRES: Final = """
 CREATE INDEX kernel_idem_expires ON kernel_idem(expires)"""
 
-SERVICES: Final[tuple[str, ...]] = (ACTION_LOG, ACTION_LOG_AT, ACTION_LOG_ACTOR, KERNEL_IDEM, KERNEL_IDEM_EXPIRES)
+# Очередь событий: строка на адресата, ждёт подтверждения подписчика или срока жизни. Моменты — в
+# поясе хранения, сравниваются строками. Подтверждённые и снятые строки живут срок хранения: по ним
+# команда терминала показывает последние события и работает правило «один раз» (dedup).
+EV_OUTBOX: Final = """
+CREATE TABLE ev_outbox (
+    seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+    eid        INTEGER NOT NULL,                 -- событие: seq его первой строки (строка — на адресата)
+    at         TEXT    NOT NULL,                 -- момент выпуска
+    kind       TEXT    NOT NULL,
+    variant    TEXT    NOT NULL DEFAULT '',
+    role       TEXT    NOT NULL,                 -- роль адресата
+    pid        INTEGER NOT NULL DEFAULT 0,       -- участник; 0 — держатели роли на момент доставки
+    urgency    TEXT    NOT NULL,                 -- critical | normal | silent — как решено при выпуске
+    fields     TEXT    NOT NULL,                 -- JSON по схеме каталога, без секретов
+    thread     TEXT    NOT NULL DEFAULT '',      -- ключ нити замещения
+    dedup      TEXT    NOT NULL DEFAULT '',      -- ключ «один раз»
+    until      TEXT    NOT NULL DEFAULT '',      -- срок жизни; пусто — не протухает
+    state      TEXT    NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'acked', 'failed', 'expired', 'replaced')),
+    acked_by   TEXT    NOT NULL DEFAULT '',      -- канал, чей исход записан
+    acked_at   TEXT    NOT NULL DEFAULT '',
+    mailed     TEXT    NOT NULL DEFAULT '',      -- момент письма по событию
+    flaw       TEXT    NOT NULL DEFAULT ''       -- чем событие не сошлось с каталогом
+)"""
+
+EV_OUTBOX_STATE: Final = """
+CREATE INDEX ev_outbox_state ON ev_outbox(state, seq)"""
+
+EV_OUTBOX_DEDUP: Final = """
+CREATE INDEX ev_outbox_dedup ON ev_outbox(kind, dedup) WHERE dedup != ''"""
+
+SERVICES: Final[tuple[str, ...]] = (ACTION_LOG, ACTION_LOG_AT, ACTION_LOG_ACTOR, KERNEL_IDEM, KERNEL_IDEM_EXPIRES,
+                                    EV_OUTBOX, EV_OUTBOX_STATE, EV_OUTBOX_DEDUP)
 
 # ── журнал данных резерва ────────────────────────────────────────────────────
 

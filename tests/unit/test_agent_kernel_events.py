@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.agent.kernel import events
 from awgbot.agent.kernel.events import Emitted, Emitter, LogEmitter, shape_problem
 
 pytestmark = pytest.mark.unit
@@ -27,8 +26,9 @@ LOGGER = "awgbot.kernel.events"
 def test_the_contract_is_kind_variant_and_fields():
     for cls in (Emitter, LogEmitter):
         params = list(inspect.signature(cls.emit).parameters.values())
-        assert [p.name for p in params] == ["self", "kind", "variant", "fields"]
-        assert [p.default for p in params[2:]] == ["", None]
+        assert [p.name for p in params] == ["self", "kind", "variant", "fields", "to", "quiet"]
+        assert [p.default for p in params[2:]] == ["", None, None, False]
+        assert [p.kind for p in params[4:]] == [inspect.Parameter.KEYWORD_ONLY] * 2
 
 
 def test_the_stub_fits_the_contract():
@@ -134,10 +134,12 @@ def test_threads_emit_without_losing_a_count():
 
 
 def test_the_stub_has_neither_tables_nor_delivery():
-    """Заглушка — журнал и счёт: ни базы, ни сети, ни очереди, ни соседей по ядру."""
-    tree = ast.parse(Path(events.__file__).read_text(encoding="utf-8"))
+    """Выпуск без очереди — журнал и счёт: ни базы, ни сети, ни очереди, ни соседей по ядру
+    (кроме описания адресата)."""
+    from awgbot.agent.kernel.events import log as stub_module
+    tree = ast.parse(Path(stub_module.__file__).read_text(encoding="utf-8"))
     imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    assert imported <= {"__future__", "logging", "re", "threading", "collections", "dataclasses", "typing"}
-    text = Path(events.__file__).read_text(encoding="utf-8").lower()
+    assert imported <= {"__future__", "logging", "re", "threading", "collections", "dataclasses", "typing", "items"}
+    text = Path(stub_module.__file__).read_text(encoding="utf-8").lower()
     assert "create table" not in text and "insert into" not in text

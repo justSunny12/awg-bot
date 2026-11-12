@@ -223,8 +223,8 @@ def _strip(con) -> None:
     for sql, args in trims + [(s, ()) for s in (
             "DELETE FROM reserve_peer", "DELETE FROM jrn_meta", "DELETE FROM jrn_events", "DELETE FROM jrn_tail",
             "DELETE FROM jrn_counts", "DELETE FROM jrn_seen", "DELETE FROM jrn_moments",
-            # журнал действий и исходы действий — о процессе этого хоста
-            "DELETE FROM action_log", "DELETE FROM kernel_idem",
+            # журнал действий, исходы действий и очередь событий — о процессе этого хоста
+            "DELETE FROM action_log", "DELETE FROM kernel_idem", "DELETE FROM ev_outbox",
             # ключи API основы у гостя не действуют
             "DELETE FROM api_keys")] + [
             # строки этого хоста в таблицах, где общие не все (привязки вне условия строки реестра, код администратора)
