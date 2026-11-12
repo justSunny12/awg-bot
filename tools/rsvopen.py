@@ -242,7 +242,7 @@ def _db_from_snapshot(k: bytes, pkg_gen: int):
     from awgbot.infra import rsvzone
     from awgbot.util.rsvpkg import seal
     try:
-        blob = rsvzone.REP_PATH.read_bytes()
+        blob = rsvzone.guest_read(rsvzone.REP_PATH)      # диск гостя — его: читается как данные, не по ссылке
     except OSError:
         return None, ""
     try:
@@ -433,7 +433,7 @@ def run(data: dict) -> int:
     if not want_record:
         _step("done", record="skipped", **jinfo)
         if data.get("tg_take"):
-            rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
+            rsvzone.guest_put("tg_take", "1")
         return 0
     from awgbot.util import dnsapi
     name = str(dns.get("name") or "")
@@ -466,7 +466,7 @@ def run(data: dict) -> int:
     if not why and not wait_fact(name, target):               # исход был неизвестен — факт уже прочитан
         return _fail("факт записи не подтвердился за 30 минут")
     _step("record_fact", name=name, ip=target)
-    rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
+    rsvzone.guest_put("tg_take", "1")
     _step("done", **jinfo)
     return 0
 
