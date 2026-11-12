@@ -43,8 +43,8 @@ def gw(tmp_path):
 
 
 def _middleware(svc):
-    from awgbot.bot.routers import make_dispatcher
-    dp = make_dispatcher("gateway", svc, svc.db, reattach=True)
+    from tests.botagent import dispatcher_of
+    dp = dispatcher_of("gateway", svc)
     return list(dp.message.outer_middleware)[-1]
 
 
