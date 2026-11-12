@@ -146,6 +146,16 @@ def test_the_uninstall_tail_removes_every_rf_rule_of_the_zone_veth(host):
         "цикл не дошёл до отказа ip rule del"
 
 
+def test_the_uninstall_tail_deletes_the_host_ends_of_the_zone_veths(host):
+    """Пространство зоны после снятия имени может ещё кто-то держать — тогда конец veth у хоста
+    (`awggx-h`) оставался на хосте навсегда. Концы у хоста снимаются явно, до пространства."""
+    _post(host, zone=str(host.zone_script()))
+    calls = host.calls()
+    for name in ("awggv-h", "awggr-h", "awggx-h"):
+        assert f"ip link del {name}" in calls, f"конец veth {name} у хоста не снят: {calls}"
+        assert calls.index(f"ip link del {name}") < calls.index("ip netns del awg-guest")
+
+
 def test_the_uninstall_tail_does_not_delete_the_zone_table_from_the_host(host):
     """Таблица awg_guest живёт в пространстве зоны, а не у хоста: холостой
     `nft delete table inet awg_guest` у хоста ничего не снимал."""

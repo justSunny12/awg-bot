@@ -523,6 +523,8 @@ wipe_previous() {
         while ip rule del iif awggr-h 2>/dev/null; do :; done
         while ip rule del pref 151 2>/dev/null; do :; done     # транзит РФ второй стороны (reserve/rfpeer)
         rm -rf /run/awg-bot-guest /var/lib/awg-bot-guest /run/awg-bot/rsv /run/log/journal/*.awg-guest
+        # концы veth зоны у хоста — явно: пара уходит целиком, даже если пространство зоны ещё кто-то держит
+        local zv; for zv in awggv-h awggr-h awggx-h; do ip link del "$zv" 2>/dev/null || true; done
         ip netns del awg-guest 2>/dev/null || true
         for f in /etc/amnezia/amneziawg/*.conf; do
             [[ -f "$f" ]] || continue

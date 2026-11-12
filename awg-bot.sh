@@ -1746,6 +1746,9 @@ cmd_post_uninstall() {
         while ip rule del iif awggr-h 2>/dev/null; do :; done
         while ip rule del pref 151 2>/dev/null; do :; done     # транзит РФ второй стороны (reserve/rfpeer)
         rm -rf /run/awg-bot-guest /var/lib/awg-bot-guest /run/awg-bot/rsv /run/log/journal/*.awg-guest
+        # концы veth зоны у хоста — явно: пара уходит целиком, даже если пространство зоны после
+        # снятия имени ещё кто-то держит (иначе интерфейс awggx-h оставался на хосте)
+        local zv; for zv in awggv-h awggr-h awggx-h; do ip link del "$zv" 2>/dev/null || true; done
         ip netns del awg-guest 2>/dev/null || true
         systemctl daemon-reload 2>/dev/null || true
         ok "линк пары и гостевая зона резерва сняты"
