@@ -1,5 +1,6 @@
-"""health.py — тексты событий здоровья хоста: высокая загрузка и отбой,
-ядра без модуля awg, питание и перегрев шлюза, перезагрузка хоста.
+"""health.py — тексты событий здоровья хоста: высокая загрузка и отбой (сервера
+AWG и шлюза — разные слова), ядра без модуля awg, питание и перегрев шлюза,
+перезагрузка хоста.
 
 Слова те же, что у строк на месте выпуска (`domain/services/health`,
 `agent/gw/mon/_alerts`) и у прежней функции текста (`bot/texts/gateway/bundle`):
@@ -77,9 +78,23 @@ def _resource_back(resource: str) -> Callable[[Shown], str]:
     return fn
 
 
+def _gateway_high(resource: str) -> Callable[[Shown], str]:
+    def fn(s: Shown) -> str:
+        return gateway_resource_high(LABELS[resource][0], num(s, "value"), "%")
+    return fn
+
+
+def _gateway_back(resource: str) -> Callable[[Shown], str]:
+    def fn(s: Shown) -> str:
+        return gateway_resource_recovered(LABELS[resource][0])
+    return fn
+
+
 for _res in LABELS:
     template(ev.evt_health_resource_high, variants=[_res])(_resource_high(_res))
     template(ev.evt_health_resource_recovered, variants=[_res])(_resource_back(_res))
+    template(ev.evt_health_gateway_load_high, variants=[_res])(_gateway_high(_res))
+    template(ev.evt_health_gateway_load_recovered, variants=[_res])(_gateway_back(_res))
 
 
 @template(ev.evt_health_kernel_module_missing)

@@ -253,7 +253,7 @@ def _donor(s: Shown) -> str:
     """Владелец устройств — ссылкой на человека (имя его Telegram-аккаунта, пока нет —
     профильное)."""
     ident, name = entity(s.get("profile"))
-    return ref("person", ident, esc_q(text(s, "owner_name") or name or "профиль"))
+    return ref("profile_tg", ident, esc_q(text(s, "owner_name") or name or "профиль"))
 
 
 @template(ev.evt_regionalRouting_access_granted, roles=["user"])

@@ -1,7 +1,6 @@
 """_alerts.py — гистерезис тревог и тик монитора шлюза."""
 from __future__ import annotations
 
-import html
 import socket
 from typing import TYPE_CHECKING
 
@@ -12,6 +11,7 @@ from awgbot.agent.kernel.transit import Notification
 from awgbot.common.gwchan.gwchecks import CHECK_EGRESS, CHECK_GROUPS_SOFT
 from awgbot.proto import events as ev
 from awgbot.render import health as _health_words
+from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.mon.ops import Mon
@@ -74,11 +74,7 @@ def monitor_tick(m: "Mon") -> list[Notification]:
         # Одно уведомление на факт: пропажа правила — событие (обычно
         # перезапуск systemd-networkd), о котором стоит знать, а не стрик.
         notes.append(Notification(
-            m.p.conf().admin_id,
-            "🔧 Политика «Telegram → аплинк» пропала и перевыставлена: "
-            + ", ".join(fixed) + ". Обычно так делает перезапуск "
-            "<code>systemd-networkd</code> — установщик шлюза запрещает ему трогать "
-            "чужие правила; повторится — «🚑 Восстановить»",
+            m.p.conf().admin_id, _own_words.tg_route_healed(fixed),
             critical=False, kind=ev.evt_gateway_tg_route_healed))
 
     return [n for n in notes if n.text]
@@ -90,20 +86,18 @@ def tick_alerts(m: "Mon", st: Status, streak: int) -> list[Notification]:
     hs_bad = not h.link_ok(st)
     notes += h._streak_alert(
         "link", hs_bad, settings.get_int("app.gateway.link_alert_streak", 2),
-        "🚨 Линк до сервера AWG мёртв: хендшейка нет дольше допустимого"
-        + h._rf_note(". РФ-доступ у пользователей не работает"),
-        "✅ Линк до сервера AWG ожил, хендшейк свежий",
+        _own_words.LINK_DOWN + h._rf_note(_own_words.LINK_DOWN_RF),
+        _own_words.LINK_UP,
         loud=settings.get_bool("app.gateway.link_alert_loud", True))
 
     # Лежащий канал шлюза для РФ-доступа равносилен лежащему линку —
     # тот же короткий стрик, а не общий на пять тиков.
-    host = html.escape(socket.gethostname(), quote=False)
+    host = socket.gethostname()
     notes += h._streak_alert(
         "egress", st.egress_ok is False,
         settings.get_int("app.gateway.egress_alert_streak", 2),
-        "⚠️ Шлюз не выходит наружу: канал не отвечает"
-        + h._rf_note(". РФ-доступ через шлюз не работает"),
-        f"✅ Шлюз {host} снова выходит наружу")
+        _own_words.UPLINK_DOWN + h._rf_note(_own_words.UPLINK_DOWN_RF),
+        _own_words.uplink_up(host))
 
     # выход наружу — своя тревога строкой выше (и свой, короткий стрик): в перечень неисправностей
     # обвязки его проверка не идёт, иначе одна беда приходит двумя сообщениями (у шлюза без бота —
@@ -112,21 +106,16 @@ def tick_alerts(m: "Mon", st: Status, streak: int) -> list[Notification]:
               if c.ok is False and c.group not in CHECK_GROUPS_SOFT and c.name != CHECK_EGRESS]
     notes += h._streak_alert(
         "plumbing", bool(broken), streak,
-        "⚠️ Обвязка шлюза неисправна: "
-        + "; ".join(f"{html.escape(c.name, quote=False)} — {html.escape(c.detail, quote=False)}"
-                    for c in broken[:3]),
-        "✅ Обвязка шлюза снова в порядке")
+        _own_words.plumbing_broken(f"{c.name} — {c.detail}" for c in broken[:3]),
+        _own_words.PLUMBING_BACK)
     # локальная сеть без VPN — отдельно и не критично: тишина в пустой
     # локальной сети или упавший резолвер — не «РФ-доступ у всех лёг»
     lan_broken = [c for c in st.checks if c.ok is False and c.group == "lan"]
-    subnet = html.escape((st.lan or {}).get("subnet", "") or "", quote=False)
+    subnet = (st.lan or {}).get("subnet", "") or ""
     notes += h._streak_alert(
         "lan", bool(lan_broken), streak,
-        "⚠️ VPN-транзит: "
-        + "; ".join(f"{html.escape(c.name, quote=False)} — {html.escape(c.detail, quote=False)}"
-                    for c in lan_broken[:3]),
-        f"✅ VPN-транзит ({host}" + (f", <code>{subnet}</code>" if subnet else "")
-        + ") снова в порядке", critical=False)
+        _own_words.transit_broken(f"{c.name} — {c.detail}" for c in lan_broken[:3]),
+        _own_words.transit_restored(host, subnet), critical=False)
 
     notes += h._streak_alert(              # не критично: стреляет только на ребуте
         "kernels", bool(st.kernels_missing), streak,

@@ -150,7 +150,7 @@ def test_access_granted_and_revoked_are_the_same_as_before(who):
     client = types.SimpleNamespace(id=12, name='Проба "x"', tg_id=4242, **who)
 
     def person(kind: str, ident: int) -> str | None:
-        assert (kind, ident) == ("person", client.id)
+        assert (kind, ident) == ("profile_tg", client.id)
         return f"https://t.me/{client.tg_username}" if client.tg_username else f"tg://user?id={client.tg_id}"
     for kind, user, holder in ((ev.evt_regionalRouting_access_granted, routing.GRANTED_NOTICE, routing.granted_holder),
                                (ev.evt_regionalRouting_access_revoked, routing.REVOKED_NOTICE, routing.revoked_holder)):

@@ -1,0 +1,270 @@
+"""own.py — часть пакета gateway (см. __init__): шлюз о себе — тревоги монитора
+(линк, выход наружу, обвязка, VPN-транзит) и их отбой, перевыставленная политика
+Telegram, списки локальной сети, бот шлюза на новом токене, смена ключей линка
+на стороне шлюза, обновление агента по команде сервера, переезд пользователей
+на резерв и Telegram через второй сервер.
+
+Слова те же, что у строк на месте выпуска (`agent/gw/mon/_alerts`,
+`agent/gw/lan/_feeds`, `agent/gw/channel/rekey`, `agent/gw/cfg/_rekey`,
+`agent/gw/cfg/_rksearch`) и у прежних функций текста (`domain/notices/fleet`,
+`bot/texts/gateway/ask`): там они теперь берутся отсюда. Экранирование — каким
+пользовалось прежнее место: строки монитора — без кавычек, слова обновления
+агента — с кавычками. Чат бота сервера — меткой ссылки `server_bot` (адрес — по
+имени бота тем же правилом, что у чата бота шлюза).
+"""
+from __future__ import annotations
+
+from typing import Final, Iterable
+
+from awgbot.proto import events as ev
+from awgbot.render.events import Shown, TemplateFn, ref, template
+from awgbot.render.gateway.server import RETRY_WORDS
+from awgbot.render.reserve.gw import gateway_move_failed, gateway_moved, gateway_tg_via
+from awgbot.render.words import esc, esc_q, items, num, text, ver
+
+# ── монитор: тревоги и отбой ─────────────────────────────────────────────────
+
+LINK_DOWN: Final = "🚨 Линк до сервера AWG мёртв: хендшейка нет дольше допустимого"
+LINK_DOWN_RF: Final = ". РФ-доступ у пользователей не работает"
+LINK_UP: Final = "✅ Линк до сервера AWG ожил, хендшейк свежий"
+UPLINK_DOWN: Final = "⚠️ Шлюз не выходит наружу: канал не отвечает"
+UPLINK_DOWN_RF: Final = ". РФ-доступ через шлюз не работает"
+PLUMBING_BACK: Final = "✅ Обвязка шлюза снова в порядке"
+
+
+def link_down(rf_down: bool) -> str:
+    """Линк мёртв; `rf_down` — шлюз нёс РФ-доступ, и резерва, куда сервер мог бы
+    переключиться, нет (хвост решает место выпуска)."""
+    return LINK_DOWN + (LINK_DOWN_RF if rf_down else "")
+
+
+def uplink_down(rf_down: bool) -> str:
+    return UPLINK_DOWN + (UPLINK_DOWN_RF if rf_down else "")
+
+
+def uplink_up(host: str) -> str:
+    return f"✅ Шлюз {esc(host)} снова выходит наружу"
+
+
+def _checks(checks: Iterable[str]) -> str:
+    """Неисправности — «имя — подробность» через точку с запятой."""
+    return "; ".join(esc(c) for c in checks)
+
+
+def plumbing_broken(checks: Iterable[str]) -> str:
+    return "⚠️ Обвязка шлюза неисправна: " + _checks(checks)
+
+
+def transit_broken(checks: Iterable[str]) -> str:
+    return "⚠️ VPN-транзит: " + _checks(checks)
+
+
+def transit_restored(host: str, subnet: str = "") -> str:
+    shown = esc(subnet or "")
+    return f"✅ VPN-транзит ({esc(host)}" + (f", <code>{shown}</code>" if shown else "") + ") снова в порядке"
+
+
+def tg_route_healed(rules: Iterable[str]) -> str:
+    """Политика «Telegram → аплинк» пропала и перевыставлена; правила — как их
+    назвала обвязка (без экранирования, как прежде)."""
+    return ("🔧 Политика «Telegram → аплинк» пропала и перевыставлена: "
+            + ", ".join(rules) + ". Обычно так делает перезапуск "
+            "<code>systemd-networkd</code> — установщик шлюза запрещает ему трогать "
+            "чужие правила; повторится — «🚑 Восстановить»")
+
+
+def transit_lists_failed(reason: str) -> str:
+    return ("⚠️ Списки локальной сети не обновились дважды подряд: "
+            + (esc(reason) or "без подробностей")
+            + "\nФиды — через аплинк; проверь "
+            "🩺 Здоровье")
+
+
+# ── бот шлюза и смена ключей линка на шлюзе ──────────────────────────────────
+
+TOKEN_SWITCHED: Final = "🤖 Бот шлюза на новом токене с сервера AWG"
+
+# итог перехода — правкой сообщения приглашения (если оно правится), иначе отдельным сообщением
+KEYS_SUPERSEDED: Final = "🔑 Новые ключи линка: пришёл более новый запрос — он ниже"
+KEYS_WITHDRAWN: Final = "🔑 Новые ключи линка: запрос отозван сервером AWG"
+KEYS_EXPIRED: Final = "Запрос отозван сервером AWG"
+KEYS_FAILED: Final = "⚠️ Новые ключи линка не поднялись — вернул прежние"
+KEYS_SWITCHED: Final = "✅ Линк на новых ключах"
+
+
+# ── обновление агента по команде сервера ─────────────────────────────────────
+
+SERVER_CHAT: Final = ref("server_bot", 0, "бота сервера AWG")   # чат бота сервера — меткой
+
+
+def updated(tag: str) -> str:
+    """После обновления — одна строка вместо списка изменений."""
+    return f"✅ Агент обновлён до {esc_q(ver(tag))} по команде сервера AWG"
+
+
+def where_fleet(server: str) -> str:
+    """Команда хода набора: подробности — в чате бота сервера (`server` — разметкой)."""
+    return f"Подробности — в чате {server}"
+
+
+def where_retry(server: str, tries: int) -> str:
+    """Догон или следование: сервер повторит сам (tries — прошлых неудач)."""
+    return f"Сервер AWG повторит попытку через {RETRY_WORDS[tries]}. {where_fleet(server)}"
+
+
+def where_final(server: str) -> str:
+    return f"Повторов больше не будет — «🔁 Повторить» в разделе обновлений {server}"
+
+
+def update_failed(tag: str, prev: str, reason: str, state: str, where: str) -> str:
+    """Обновлённый агент не вышел на связь (rolled_back) — «вернулся на»; до
+    перезапуска не дошло — «не выполнено, остался на»."""
+    if state != "rolled_back":
+        return (f"⚠️ Обновление до {esc_q(ver(tag))} не выполнено — агент остался на {esc_q(ver(prev))}: "
+                f"{esc_q(reason)}. {where}")
+    return (f"⚠️ Обновление до {esc_q(ver(tag))} не удалось — агент вернулся на {esc_q(ver(prev))}: "
+            f"{esc_q(reason)}. {where}")
+
+
+def reverted(prev: str, tag: str) -> str:
+    """Откат набора по команде сервера."""
+    return f"↩️ Агент вернулся на {esc_q(ver(prev))}: обновление до {esc_q(ver(tag))} отменено сервером AWG"
+
+
+# ── шаблоны: монитор ─────────────────────────────────────────────────────────
+
+@template(ev.evt_gateway_link_down)
+def _link_down(s: Shown) -> str:
+    return link_down(bool(s.get("rf_down")))
+
+
+@template(ev.evt_gateway_link_up)
+def _link_up(s: Shown) -> str:
+    return LINK_UP
+
+
+@template(ev.evt_gateway_uplink_down)
+def _uplink_down(s: Shown) -> str:
+    return uplink_down(bool(s.get("rf_down")))
+
+
+@template(ev.evt_gateway_uplink_up)
+def _uplink_up(s: Shown) -> str:
+    return uplink_up(text(s, "host"))
+
+
+@template(ev.evt_gateway_plumbing_broken)
+def _plumbing_broken(s: Shown) -> str:
+    return plumbing_broken(str(c) for c in items(s, "checks"))
+
+
+@template(ev.evt_gateway_plumbing_restored)
+def _plumbing_restored(s: Shown) -> str:
+    return PLUMBING_BACK
+
+
+@template(ev.evt_gateway_transit_broken)
+def _transit_broken(s: Shown) -> str:
+    return transit_broken(str(c) for c in items(s, "checks"))
+
+
+@template(ev.evt_gateway_transit_restored)
+def _transit_restored(s: Shown) -> str:
+    return transit_restored(text(s, "host"), text(s, "subnet"))
+
+
+@template(ev.evt_gateway_tg_route_healed)
+def _tg_route_healed(s: Shown) -> str:
+    return tg_route_healed(str(r) for r in items(s, "rules"))
+
+
+@template(ev.evt_gateway_transit_lists_failed)
+def _lists_failed(s: Shown) -> str:
+    return transit_lists_failed(text(s, "reason"))
+
+
+# ── шаблоны: бот и ключи линка ───────────────────────────────────────────────
+
+@template(ev.evt_gateway_bot_token_switched)
+def _token_switched(s: Shown) -> str:
+    return TOKEN_SWITCHED
+
+
+@template(ev.evt_gateway_link_keys_superseded)
+def _keys_superseded(s: Shown) -> str:
+    return KEYS_SUPERSEDED
+
+
+@template(ev.evt_gateway_link_keys_withdrawn, variants=["cancelled"])
+def _keys_withdrawn(s: Shown) -> str:
+    return KEYS_WITHDRAWN
+
+
+@template(ev.evt_gateway_link_keys_withdrawn, variants=["expired"])
+def _keys_expired(s: Shown) -> str:
+    return KEYS_EXPIRED
+
+
+@template(ev.evt_gateway_link_keys_failed)
+def _keys_failed(s: Shown) -> str:
+    return KEYS_FAILED
+
+
+@template(ev.evt_gateway_link_keys_switched)
+def _keys_switched(s: Shown) -> str:
+    return KEYS_SWITCHED
+
+
+# ── шаблоны: обновление агента ───────────────────────────────────────────────
+
+def _failed(s: Shown, where: str) -> str:
+    return update_failed(text(s, "version"), text(s, "prev"), text(s, "reason"), text(s, "state"), where)
+
+
+@template(ev.evt_gateway_update_failed, variants=["fleet"])
+def _update_failed_fleet(s: Shown) -> str:
+    return _failed(s, where_fleet(SERVER_CHAT))
+
+
+@template(ev.evt_gateway_update_failed, variants=["retry"])
+def _update_failed_retry(s: Shown) -> str:
+    return _failed(s, where_retry(SERVER_CHAT, num(s, "tries")))
+
+
+@template(ev.evt_gateway_update_failed, variants=["final"])
+def _update_failed_final(s: Shown) -> str:
+    return _failed(s, where_final(SERVER_CHAT))
+
+
+@template(ev.evt_gateway_updated)
+def _updated(s: Shown) -> str:
+    return updated(text(s, "version"))
+
+
+@template(ev.evt_gateway_reverted)
+def _reverted(s: Shown) -> str:
+    return reverted(text(s, "prev"), text(s, "version"))
+
+
+# ── шаблоны: резерв ──────────────────────────────────────────────────────────
+
+def _moved(case: str) -> TemplateFn:
+    def fn(s: Shown) -> str:
+        return gateway_moved(text(s, "reserve"), case, text(s, "since"), text(s, "record"), text(s, "address"),
+                             tz=s.tz)
+    return fn
+
+
+for _case in ("dead", "seen"):
+    template(ev.evt_gateway_users_moved_to_reserve, variants=[_case])(_moved(_case))
+
+
+@template(ev.evt_gateway_reserve_move_failed)
+def _move_failed(s: Shown) -> str:
+    return gateway_move_failed(text(s, "reserve"), text(s, "since"), text(s, "reason"), tz=s.tz)
+
+
+@template(ev.evt_gateway_tg_via_reserve)
+def _tg_via(s: Shown) -> str:
+    return gateway_tg_via(text(s, "server"), text(s, "reserve"), text(s, "since"), tz=s.tz)
+

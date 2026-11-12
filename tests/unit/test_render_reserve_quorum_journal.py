@@ -76,16 +76,19 @@ def _need_cases():
 
 # ── полнота и секрет ─────────────────────────────────────────────────────────
 
-def test_every_triple_of_the_area_has_a_template_except_the_code_itself():
+def test_every_triple_of_the_area_has_a_template():
     mine = [k for k in rev.triples() if k[0].startswith(MINE)]
     missing = [k for k in mine if k not in rev.registered()]
-    assert missing == [(ev.evt_reserveQuorum_code_issued, "", "admin")]
+    assert missing == []
 
 
-def test_the_issued_code_event_carries_no_code():
-    """Текст выдачи несёт сам код — событие его не несёт и шаблона у него нет."""
-    fields = _record(ev.evt_reserveQuorum_code_issued).resolved().fields
-    assert "code" not in fields and not any(k[0] == ev.evt_reserveQuorum_code_issued for k in rev.registered())
+def test_the_issued_code_is_not_an_event():
+    """Выдача аварийного кода — ответ интерфейса нажавшему кнопку, и текст несёт сам код:
+    такого события в каталоге нет, и ни одно событие области не несёт поля кода."""
+    catalog = events_load.catalog()
+    assert "evt_reserveQuorum_code_issued" not in catalog
+    assert not any("code" in r.resolved(v).fields for k, r in catalog.items() if k.startswith(MINE)
+                   for v in (r.variants or ("",)))
 
 
 # ── причины кодами ───────────────────────────────────────────────────────────

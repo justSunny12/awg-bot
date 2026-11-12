@@ -438,6 +438,16 @@ audience = ["admin"]
 ttl = "24h"
 [evt_gateway_cfg_applied.fields]
 sections = "list<str>"
+notes = "list<marked>"
+[evt_gateway_cfg_applied.sample]
+sections = ["server", "mail"]
+
+[evt_gateway_cfg_rejected]
+side = "gateway"
+audience = ["admin"]
+ttl = "24h"
+[evt_gateway_cfg_rejected.fields]
+reason = "str"
 
 [evt_gateway_config_drift]
 side = "server"
@@ -528,6 +538,8 @@ ttl = "none"
 thread = "gateway_link"
 escalate = "mail:15m"
 after_ack = "gw.streak_armed"
+[evt_gateway_link_down.fields]
+rf_down = "bool?"
 
 [evt_gateway_link_i1_missing]
 side = "server"
@@ -535,6 +547,27 @@ audience = ["admin"]
 urgency = "silent"
 ttl = "none"
 once = "state:gw_i1_none_told"
+
+[evt_gateway_link_keys_failed]
+side = "gateway"
+audience = ["admin"]
+ttl = "24h"
+
+[evt_gateway_link_keys_superseded]
+side = "gateway"
+audience = ["admin"]
+ttl = "24h"
+
+[evt_gateway_link_keys_switched]
+side = "gateway"
+audience = ["admin"]
+ttl = "24h"
+
+[evt_gateway_link_keys_withdrawn]
+side = "gateway"
+variants = ["cancelled", "expired"]
+audience = ["admin"]
+ttl = "24h"
 
 [evt_gateway_link_port_changed_outside]
 side = "server"
@@ -626,7 +659,7 @@ escalate = "mail:15m"
 after_ack = "gw.reserve_note_sent"
 [evt_gateway_reserve_move_failed.fields]
 reserve = "server"
-since = "moment"
+since = "moment?"
 reason = "str"
 
 [evt_gateway_reverted]
@@ -637,6 +670,8 @@ ttl = "24h"
 [evt_gateway_reverted.fields]
 version = "version"
 prev = "version"
+[evt_gateway_reverted.sample]
+prev = "4.2.0"
 
 [evt_gateway_tg_route_healed]
 side = "gateway"
@@ -653,8 +688,10 @@ ttl = "24h"
 after_ack = "gw.reserve_note_sent"
 [evt_gateway_tg_via_reserve.fields]
 server = "server"
-reserve = "server"
+reserve = "server?"
 since = "moment"
+[evt_gateway_tg_via_reserve.sample]
+server = "Сервер 1"
 
 [evt_gateway_token_apply_failed]
 side = "server"
@@ -683,7 +720,10 @@ thread = "gateway_transit"
 clears = true
 after_ack = "gw.streak_disarmed"
 [evt_gateway_transit_restored.fields]
+host = "str"
 subnet = "address?"
+[evt_gateway_transit_restored.sample]
+subnet = "192.0.2.0/24"
 
 [evt_gateway_transit_lists_failed]
 side = "gateway"
@@ -694,7 +734,7 @@ reason = "str"
 
 [evt_gateway_update_failed]
 side = "gateway"
-variants = ["retry", "final", "refused"]
+variants = ["fleet", "retry", "final"]
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
@@ -703,7 +743,12 @@ thread = "gateway_update"
 version = "version"
 prev = "version?"
 reason = "str?"
+state = "reason_code"
 tries = "int?"
+[evt_gateway_update_failed.sample]
+prev = "4.2.0"
+state = "rolled_back"
+tries = 1
 
 [evt_gateway_updated]
 side = "gateway"
@@ -718,10 +763,12 @@ version = "version"
 
 [evt_gateway_uplink_apply_failed]
 side = "gateway"
+variants = ["refused", "reverted", "revert_failed"]
 audience = ["admin"]
 ttl = "none"
 [evt_gateway_uplink_apply_failed.fields]
-reason = "str"
+reason = "str?"
+back_why = "str?"
 
 [evt_gateway_uplink_declined]
 side = "server"
@@ -739,6 +786,15 @@ thread = "gateway_uplink"
 escalate = "mail:15m"
 mail_now = true
 after_ack = "gw.streak_armed"
+[evt_gateway_uplink_down.fields]
+rf_down = "bool?"
+
+[evt_gateway_uplink_emergency_applied]
+side = "gateway"
+audience = ["admin"]
+ttl = "24h"
+[evt_gateway_uplink_emergency_applied.fields]
+same_device = "bool"
 
 [evt_gateway_uplink_up]
 side = "gateway"
@@ -747,6 +803,20 @@ ttl = "24h"
 thread = "gateway_uplink"
 clears = true
 after_ack = "gw.streak_disarmed"
+[evt_gateway_uplink_up.fields]
+host = "str"
+
+[evt_gateway_uplink_rollback_failed]
+side = "gateway"
+variants = ["interrupted", "deferred"]
+audience = ["admin"]
+ttl = "none"
+
+[evt_gateway_uplink_rolled_back]
+side = "gateway"
+variants = ["interrupted", "deferred"]
+audience = ["admin"]
+ttl = "24h"
 
 [evt_gateway_users_moved_to_reserve]
 side = "gateway"
@@ -759,9 +829,11 @@ mail_now = true
 after_ack = "gw.reserve_note_sent"
 [evt_gateway_users_moved_to_reserve.fields]
 reserve = "server"
-since = "moment"
+since = "moment?"
 record = "str?"
 address = "address?"
+[evt_gateway_users_moved_to_reserve.sample]
+record = "vpn.example.org"
 [evt_gateway_users_moved_to_reserve.variant.seen]
 urgency = "silent"
 escalate = ""
@@ -1122,13 +1194,6 @@ reason = "str"
 fields = { version = "version", prev = "version" }
 [evt_backup_restore_failed.sample]
 prev = "4.2.0"
-
-[evt_backup_restore_rows_lost]
-audience = ["admin"]
-ttl = "none"
-actions = ["open:lost_rows"]
-[evt_backup_restore_rows_lost.fields]
-lost = "list<str>"
 
 # ── migration ───────────────────────────────────────────────────────────────────
 
@@ -1614,13 +1679,6 @@ returned_at = "moment"
 
 # ── reserveQuorum ───────────────────────────────────────────────────────────────
 
-[evt_reserveQuorum_code_issued]
-audience = ["admin"]
-ttl = "none"
-stage = 4
-[evt_reserveQuorum_code_issued.fields]
-peer = "server"
-
 [evt_reserveQuorum_code_needed]
 variants = ["at_primary", "at_reserve"]
 audience = ["admin", "peer_admin"]
@@ -1832,7 +1890,7 @@ peer = "server"
 moved = "int"
 replaced = "int"
 total = "int"
-rows = "list<str>"
+rows = "list<marked>"
 [evt_reserveJournal_tail_replaced.variant.c9]
 fields = { unmoved = "int?" }
 
@@ -2074,11 +2132,33 @@ threshold = "int"
 value = 41
 threshold = 80
 
+[evt_health_gateway_load_high]
+variants = ["cpu", "ram", "disk"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "health_gateway_load:{variant}"
+escalate = "mail:15m"
+mail_now = true
+after_ack = "gw.streak_armed"
+[evt_health_gateway_load_high.fields]
+value = "int"
+[evt_health_gateway_load_high.sample]
+value = 92
+
+[evt_health_gateway_load_recovered]
+variants = ["cpu", "ram", "disk"]
+audience = ["admin"]
+ttl = "24h"
+thread = "health_gateway_load:{variant}"
+clears = true
+after_ack = "gw.streak_disarmed"
+
 [evt_health_startup_remarks]
 audience = ["admin"]
 ttl = "24h"
 [evt_health_startup_remarks.fields]
-remarks = "list<str>"
+remarks = "list<marked>"
 
 # ── service ─────────────────────────────────────────────────────────────────────
 

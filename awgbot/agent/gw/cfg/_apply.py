@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import html
 import json
 import time
 from typing import TYPE_CHECKING, Any, Final, Iterable
@@ -18,6 +17,7 @@ from awgbot.agent.gw.cfg import _decide
 from awgbot.agent.gw.cfg._prints import GW_SERVER_NAME_KEY, GWCFG_GEN_KEY, GWCFG_HASH_KEY
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg, id1
+from awgbot.render.gateway import doc as _doc_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -49,8 +49,7 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
     except gwcfg.CfgError as e:
         log.warning("gateway: документ конфигурации №%s не прошёл проверку: %s", gen, e)
         return {"ack": gwcfg.ack_build(gen, digest, failed={"*": str(e)}, names=form),
-                "note": f"⚠️ Сервер AWG прислал конфигурацию шлюза, которая не прошла проверку: "
-                        f"{html.escape(str(e), quote=False)}. Ничего не менял", "ask": []}
+                "note": _doc_words.rejected(str(e)), "ask": []}
     applied: list[str] = []
     changed: list[str] = []
     wait: Rec = {}
@@ -83,8 +82,7 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
         failed["env"] = res["error"]
         if link_conf is not None:
             failed["link"] = res["error"]
-        notes.append(f"⚠️ Сервер AWG прислал конфигурацию шлюза ({names(res['changed'])}), "
-                     f"но она не применилась: {html.escape(res['error'], quote=False)}. Вернул прежнюю")
+        notes.append(_doc_words.env_failed(res["changed"], res["error"]))
     # 3. почта — молча или вопрос
     if "mail" not in checked:
         _decide.release(c, "mail")                    # раздела у сервера больше нет — вопрос потерял смысл
@@ -138,7 +136,7 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
             retry = retry or res["state"] == "retry"
             if res["state"] == "failed":
                 # бот на прежнем токене может быть жив (токен другого бота) — сказать
-                notes.append(f"⚠️ Токен бота с сервера AWG не применён: {html.escape(res['error'], quote=False)}")
+                notes.append(_doc_words.token_failed(res["error"]))
         return False
 
     if bot is not None and not token_late:
@@ -162,10 +160,7 @@ def apply_cfg(c: "Cfg", msg: Rec) -> Rec:
             db.set_state(GWCFG_GEN_KEY, str(gen))
             db.set_state(GWCFG_HASH_KEY, digest)
     s.invalidate_static()
-    head = ""
-    if changed and not failed:
-        head = f"⚙️ Сервер AWG прислал конфигурацию шлюза — применено: {names(changed)}"
-    text = "\n".join([x for x in (head, *notes) if x])
+    text = _doc_words.applied(changed if changed and not failed else [], notes)
     return {"ack": gwcfg.ack_build(gen, digest, applied=applied, wait=wait, declined=declined, failed=failed,
                                    retry=retry, names=form),
             "note": text, "ask": asks, "changed": changed, "restart": restart}
@@ -283,16 +278,15 @@ def _pair(c: "Cfg", checked: Rec, applied: list[str], changed: list[str], failed
 
 
 def names(keys: Iterable[str]) -> str:
-    return ", ".join(gwcfg.human(k) for k in keys) or "ничего"
+    return _doc_words.names(keys)
 
 
 def mail_lines(c: "Cfg", note: Rec) -> list[str]:
     if note.get("state") == "ok":
-        lines = ["✉️ Почта с сервера AWG принята: IMAP и SMTP отвечают, вход выполнен"]
+        lines = [_doc_words.MAIL_OK]
     else:
         h = c.p.host
-        lines = [f"⚠️ Почта с сервера AWG принята, но не работает: {h.mail_why(note.get('why') or '')}. "
-                 f"{h.mail_fix_tail()}"]
+        lines = [_doc_words.mail_failed(h.mail_why(note.get('why') or ''), h.mail_fix_tail())]
     return lines
 
 

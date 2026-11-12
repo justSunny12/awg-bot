@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 from awgbot.util.textfmt import _e
+from awgbot.render import words as _words
+from awgbot.render.gateway import own as _gw_own
 from awgbot.render.gateway import server as _gw_words
 
-from .backup import chat_ref, gw_ref
+from .backup import gw_ref
 from .updates import _ver
 
 JOURNAL = "<code>journalctl -u awg-bot -o short-iso</code>"
@@ -98,7 +100,7 @@ def agent_updating(tag: str) -> str:
 
 def agent_updated(tag: str) -> str:
     """После обновления — одна строка вместо списка изменений."""
-    return f"✅ Агент обновлён до {_e(_ver(tag))} по команде сервера AWG"
+    return _gw_own.updated(tag)
 
 
 def agent_update_failed(tag: str, prev: str, reason: str, server_bot: dict | None = None,
@@ -108,23 +110,16 @@ def agent_update_failed(tag: str, prev: str, reason: str, server_bot: dict | Non
     дошло (refused, failed) — «не выполнено, остался на». Команда вне хода
     (догон, следование): сервер AWG повторит сам — через сколько (tries —
     прошлых неудач) или уже не будет."""
-    where = f"Подробности — в чате {chat_ref(server_bot, 'бота сервера AWG')}"
+    server = _words.linked(_gw_own.SERVER_CHAT, chats={"server_bot": server_bot})
+    where = _gw_own.where_fleet(server)
     if why in ("catchup", "follow"):
-        if tries < len(RETRY_WORDS):
-            where = f"Сервер AWG повторит попытку через {RETRY_WORDS[tries]}. {where}"
-        else:
-            where = (f"Повторов больше не будет — «🔁 Повторить» в разделе обновлений "
-                     f"{chat_ref(server_bot, 'бота сервера AWG')}")
-    if state != "rolled_back":
-        return (f"⚠️ Обновление до {_e(_ver(tag))} не выполнено — агент остался на {_e(_ver(prev))}: "
-                f"{_e(reason)}. {where}")
-    return (f"⚠️ Обновление до {_e(_ver(tag))} не удалось — агент вернулся на {_e(_ver(prev))}: "
-            f"{_e(reason)}. {where}")
+        where = _gw_own.where_retry(server, tries) if tries < len(RETRY_WORDS) else _gw_own.where_final(server)
+    return _gw_own.update_failed(tag, prev, reason, state, where)
 
 
 def agent_reverted(prev: str, tag: str) -> str:
     """Откат набора по команде сервера."""
-    return f"↩️ Агент вернулся на {_e(_ver(prev))}: обновление до {_e(_ver(tag))} отменено сервером AWG"
+    return _gw_own.reverted(prev, tag)
 
 
 # ── восстановление бэкапа = переход на выпуск бэкапа ─────────────────────────

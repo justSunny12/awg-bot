@@ -15,6 +15,7 @@ from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg._rekey import RK_LOCK
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
+from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -131,7 +132,7 @@ def _tick(c: "Cfg", st: Rec, now: float) -> Rec:
             if st.get("auto"):
                 log.info("gateway: смена ключей без вопроса снята — сервер её не повёл")
                 return quiet                           # запроса человек не видел — только журнал
-            return {"note": "Запрос отозван сервером AWG", "msg": st.get("msg")}
+            return {"note": _own_words.KEYS_EXPIRED, "msg": st.get("msg")}
         return quiet
     if state == "switched" and now - float(st.get("switched_at") or now) > SWITCH_SECONDS:
         # ответа сервера нет — назад на прежние и ищем
@@ -141,7 +142,7 @@ def _tick(c: "Cfg", st: Rec, now: float) -> Rec:
         if st.get("auto"):
             log.warning("gateway: новые ключи линка (без вопроса) не поднялись — вернул прежние")
             return quiet
-        return {"note": "⚠️ Новые ключи линка не поднялись — вернул прежние", "msg": st.get("msg")}
+        return {"note": _own_words.KEYS_FAILED, "msg": st.get("msg")}
     if state == "back":
         if now > float(st.get("search_until") or 0) and link_alive(c):
             s.rk_save({})                              # сутки вышли, линк явно жив — второй конфиг не нужен

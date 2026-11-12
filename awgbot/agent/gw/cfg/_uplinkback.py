@@ -9,13 +9,13 @@
 """
 from __future__ import annotations
 
-import html
 import json
 import time
 from typing import TYPE_CHECKING, Final
 
 from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.gw.cfg import _decide
+from awgbot.render.gateway import doc as _doc_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -116,11 +116,8 @@ def recover_locked(c: "Cfg") -> str:
     ok = got == "ok"
     log.warning("gateway: %s — прежний %s", "отложенный откат конфига аплинка" if pending
                 else "применение конфига аплинка прервано перезапуском", "на месте" if ok else "не вернулся")
-    if pending:
-        return ("⚠️ Отложенный откат конфига аплинка выполнен — прежний на месте" if ok else
-                "🔴 Отложенный откат конфига аплинка не удался: прежний не вернулся. Загляни в «🩺 Здоровье»")
-    return ("⚠️ Применение конфига аплинка прервал перезапуск агента — вернул прежний" if ok else
-            "⚠️ Применение конфига аплинка прервал перезапуск агента, и прежний не вернулся")
+    case = "deferred" if pending else "interrupted"
+    return _doc_words.ROLLED_BACK[case] if ok else _doc_words.ROLLBACK_FAILED[case]
 
 
 def recover(c: "Cfg") -> str:
@@ -200,17 +197,13 @@ def tick(c: "Cfg") -> Rec:
 # ── тексты итогов ────────────────────────────────────────────────────────────
 
 def emergency_note(same_device: bool) -> str:
-    tail = "ключ устройства тот же" if same_device else "сервер AWG выдал его этому шлюзу"
-    return f"⚠️ Аплинк молчал 10 мин — применил новый конфиг с сервера AWG без подтверждения: {tail}"
+    return _doc_words.emergency(same_device)
 
 
 def fail_note(res: Rec) -> str:
-    why = html.escape(str(res.get("error") or "ошибка"), quote=False)
     state = res.get("state")
     if state == "reverted":
-        return "⚠️ Новый конфиг аплинка не поднялся — вернул прежний"
+        return _doc_words.UPLINK_REVERTED
     if state == "revert_failed":
-        bk = html.escape(str(res.get("back_why") or res.get("error") or "ошибка"), quote=False)
-        return (f"🔴 Новый конфиг аплинка не поднялся, прежний вернуть не удалось: {bk}. "
-                "Загляни в «🩺 Здоровье»; связь с сервером AWG может пропасть")
-    return f"⚠️ Новый конфиг аплинка не применён: {why}"
+        return _doc_words.uplink_revert_failed(res.get("back_why"), res.get("error"))
+    return _doc_words.uplink_refused(res.get("error"))

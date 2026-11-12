@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ETALONS = ROOT / "tests" / "events"
 TZ = timezone(timedelta(hours=5))
 # троек каталога без шаблона: только убывает; ноль — когда переведены все области
-MISSING_MAX = 28
+MISSING_MAX = 2
 
 
 def _stem(kind: str, variant: str, role: str) -> str:

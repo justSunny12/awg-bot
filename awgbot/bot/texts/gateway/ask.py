@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
+from awgbot.render.gateway import own as _gw_own
 
 from ..fmt import _e
 from .common import mail_why, MAIL_FIX_TAIL
@@ -27,7 +28,7 @@ RESTORE_KEEP_LABEL, RESTORE_ACCEPT_LABEL = "⬅️ Оставить текущи
 DEVICE_KEEP_LABEL, DEVICE_ACCEPT_LABEL = "⬅️ Оставить по умолчанию", "↩️ Перенести настройки"
 # тот же шлюз поставлен заново, а до первой связи с сервером в нём что-то поправили руками
 SAME_KEEP_LABEL, SAME_ACCEPT_LABEL = "⬅️ Оставить текущие", "↩️ Применить с сервера"
-GW_TOKEN_SWITCHED = "🤖 Бот шлюза на новом токене с сервера AWG"
+GW_TOKEN_SWITCHED = _gw_own.TOKEN_SWITCHED
 
 
 def _fp(fp: str) -> str:

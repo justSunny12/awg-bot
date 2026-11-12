@@ -3,26 +3,12 @@
 
 from __future__ import annotations
 
-import re
-
-from awgbot.util.textfmt import _e
+from awgbot.render.gateway import doc as _doc_words
 
 
-def mail_why(why: str) -> str:
-    """Причина отказа почты для человека: «IMAP imap.example.org:993: вход
-    отклонён» → «IMAP <code>imap.example.org:993</code> — вход отклонён»,
-    «SMTP: авторизация отклонена» → «SMTP — авторизация отклонена». Готовый HTML."""
-    why = str(why or "ошибка").strip()
-    m = re.match(r"^(IMAP|SMTP)\s+(\S+):\s*(.+)$", why)
-    if m:
-        return f"{m.group(1)} <code>{_e(m.group(2))}</code> — {_e(m.group(3))}"
-    m = re.match(r"^(IMAP|SMTP):\s*(.+)$", why)
-    if m:
-        return f"{m.group(1)} — {_e(m.group(2))}"
-    return _e(why)
-
-
-MAIL_FIX_TAIL = "Проверь логин и пароль в «✉️ E-mail» в боте сервера AWG"
+# причина отказа почты словами и следующий шаг — слова шлюза о документе (render)
+mail_why = _doc_words.mail_why
+MAIL_FIX_TAIL = _doc_words.MAIL_FIX_TAIL
 
 
 def keep_received(groups: list[str], at_iso: str) -> str:

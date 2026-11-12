@@ -34,6 +34,7 @@ from awgbot.agent.gw._kit import Rec, log
 from awgbot.agent.kernel.keys import pubkey_or_empty
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
+from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.cfg.ops import Cfg
@@ -204,7 +205,7 @@ def server_answered(c: "Cfg") -> Rec:
         s.rk_save({})                                  # сервер ответил на новых ключах — прежний не нужен
         s.bundle_issued_raise(int(time.time()))        # файлы до смены несут прежние ключи — им отказ
         # без вопроса (auto) человек ничего не начинал — и итог ему без строки
-        note = "" if st.get("auto") else "✅ Линк на новых ключах"
+        note = "" if st.get("auto") else _own_words.KEYS_SWITCHED
         if st.get("auto") == "join":
             s.join_linked()                            # сопряжение: обвязка полным прогоном
         return {"done": {"id": st["id"], "ok": True, "keys": "new"}, "note": note, "msg": msg}

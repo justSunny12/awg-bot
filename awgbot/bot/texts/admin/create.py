@@ -76,9 +76,5 @@ def device_created_admin(name: str, client, bot_username: str = "") -> str:
 
 def admin_bootstrap_device(address: str) -> str:
     """Сообщение о первом устройстве админа, заведённом ботом самостоятельно."""
-    return ("🔑 Завёл тебе первое устройство «Админ» (<code>" + _e(address) + "</code>).\n\n"
-            "Устройства, добавленные не ботом, попадают в карантин и поднимают "
-            "тревогу — значит взять себе доступ «снаружи» больше нельзя, и первое "
-            "устройство бот обязан выдать сам. Ссылка ниже: импортируй её в "
-            "AmneziaVPN.\n\n"
-            "QR и файл — в меню, карточка устройства")
+    from awgbot.render import device as _words
+    return _words.admin_bootstrap(address)

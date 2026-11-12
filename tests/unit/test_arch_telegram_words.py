@@ -59,7 +59,7 @@ ADMIN_ID = re.compile(r"\badmin_id\b", re.I)
 # объявлений, условие «профиль администратора» номером аккаунта) переехали в хранилища модулей тем же
 # текстом; знание то же, сменилось место.
 WORD_CEILINGS = {
-    "access": 12, "backups": 21, "devices": 3, "firewall": 4, "gw": 40, "kernel": 23, "migration": 3,
+    "access": 12, "backups": 21, "devices": 3, "firewall": 4, "gw": 39, "kernel": 23, "migration": 3,
     "models.py": 1, "notify": 4, "reserve": 183, "routing": 2, "slots": 13, "updates": 6, "users": 5,
 }
 # reserve 90 → 91: новое уведомление администратору — привязки администратора второго сервера оказались

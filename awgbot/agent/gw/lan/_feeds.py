@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import datetime as _dt
-import html
 import json
 import os
 import time
@@ -16,6 +15,7 @@ from awgbot.agent.gw.lan.keys import (_LAN_CHANNEL_AT_KEY, _LAN_CHANNEL_CONFIRME
 from awgbot.agent.kernel.transit import Notification
 from awgbot.common import gwlink
 from awgbot.proto import events as ev
+from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.lan.ops import Lan
@@ -145,9 +145,6 @@ def lan_lists_update(n: "Lan") -> list[Notification]:
         return []
     log.warning("gateway: списки локальной сети не обновились: %s", tail)
     if fails == 2:
-        return [Notification(n.p.conf().admin_id,
-                             "⚠️ Списки локальной сети не обновились дважды подряд: "
-                             + (html.escape(tail, quote=False) or "без подробностей")
-                             + "\nФиды — через аплинк; проверь "
-                             "🩺 Здоровье", critical=False, kind=ev.evt_gateway_transit_lists_failed)]
+        return [Notification(n.p.conf().admin_id, _own_words.transit_lists_failed(tail),
+                             critical=False, kind=ev.evt_gateway_transit_lists_failed)]
     return []

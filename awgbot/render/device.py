@@ -5,8 +5,9 @@
 `bot/texts/client/friends`): там они теперь берутся отсюда. Имя человека —
 ссылкой на его Telegram, имя устройства — текстом в кавычках-ёлочках.
 
-Первое сообщение после установки (устройство администратора) несёт конфиг VPN
-вторым сообщением — секрет в событие не кладётся, шаблона у него здесь нет.
+Первое устройство администратора после установки — два сообщения: пояснение
+(событие и его шаблон) и конфиг VPN; конфиг — секрет, событием не едет и уходит
+прямой отправкой интерфейса.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
 from awgbot.render.profile import account_link, n_devices
 from awgbot.render.units import plural_ru
-from awgbot.render.words import esc_q, name_of, num
+from awgbot.render.words import esc_q, name_of, num, text
 
 
 def slots_phrase(count: int, limit: int) -> str:
@@ -78,6 +79,17 @@ def friend_activated_host_notice(device_name: str, who: str) -> str:
     return f"👤 Профиль {who} принял приглашение — устройство «{esc_q(device_name)}» теперь у него"
 
 
+def admin_bootstrap(address: str) -> str:
+    """Первое устройство администратора, заведённое ботом самостоятельно: пояснение
+    (конфиг — следующим сообщением)."""
+    return ("🔑 Завёл тебе первое устройство «Админ» (<code>" + esc_q(address) + "</code>).\n\n"
+            "Устройства, добавленные не ботом, попадают в карантин и поднимают "
+            "тревогу — значит взять себе доступ «снаружи» больше нельзя, и первое "
+            "устройство бот обязан выдать сам. Ссылка ниже: импортируй её в "
+            "AmneziaVPN.\n\n"
+            "QR и файл — в меню, карточка устройства")
+
+
 # ── шаблоны ──────────────────────────────────────────────────────────────────
 
 def _device(s: Shown) -> str:
@@ -139,3 +151,8 @@ def _removed_by_admin(s: Shown) -> str:
 @template(ev.evt_device_removed, variants=["by_owner"], roles=["holder"])
 def _removed_by_owner(s: Shown) -> str:
     return lent_device_deleted_by_owner_notice(account_link("profile_tg", s.fields["owner"]), _device(s))
+
+
+@template(ev.evt_device_admin_bootstrap)
+def _admin_bootstrap(s: Shown) -> str:
+    return admin_bootstrap(text(s, "address"))

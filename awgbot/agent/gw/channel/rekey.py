@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING, Any
 from awgbot.agent.gw.channel._ports import host
 from awgbot.agent.gw.channel._services import Rec
 from awgbot.agent.gw.channel.common import log
+from awgbot.render.gateway import own as _own_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.channel._client import Client
 
-REPLACED = "🔑 Новые ключи линка: пришёл более новый запрос — он ниже"
-WITHDRAWN = "🔑 Новые ключи линка: запрос отозван сервером AWG"
-GO_FAILED = "⚠️ Новые ключи линка не поднялись — вернул прежние"
+REPLACED = _own_words.KEYS_SUPERSEDED
+WITHDRAWN = _own_words.KEYS_WITHDRAWN
+GO_FAILED = _own_words.KEYS_FAILED
 
 
 class RekeyMixin:

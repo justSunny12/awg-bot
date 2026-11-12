@@ -38,6 +38,7 @@ from pathlib import Path
 
 from awgbot.proto import events as ev
 from awgbot.common import livestep
+from awgbot.render.gateway import doc as _doc_words
 from typing import Any
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
@@ -106,7 +107,7 @@ def reserve_apply(self, checked: dict | None) -> dict:
         if not cur:
             return {"changed": False, "note": ""}
         self.reserve_remove()
-        return {"changed": True, "note": "🛟 Резерв у сервера AWG снят — линк к резерву опущен"}
+        return {"changed": True, "note": _doc_words.RESERVE_REMOVED}
     conf = str(checked.get("conf_text") or "")
     known = self._reserve_admin_ips_known()
     # строки юнита не прочитались — адреса администратора считаем прежними: пустой список
@@ -118,13 +119,13 @@ def reserve_apply(self, checked: dict | None) -> dict:
     if link_changed:
         try:
             rsvlink.up(conf, admins)                         # скрипт — вне замка: до 120 с
-            note = "🛟 Линк к резерву поднят" if not cur.get("conf") else "🛟 Линк к резерву переподнят на новых ключах"
+            note = _doc_words.RESERVE_UP if not cur.get("conf") else _doc_words.RESERVE_REUP
             log.info("reserve: линк к резерву %s", "поднят" if not cur.get("conf") else "переподнят")
         except rsvlink.RsvError as e:
             # временный отказ (имя резерва не резолвится, модуль ещё не собран): раздел принят,
             # подъём повторит такт — иначе сервер считал бы раздел отвергнутым до смены отпечатка
             up_err = str(e)
-            note = f"⚠️ Линк к резерву не поднялся: {str(e)[:120]} — повторю"
+            note = _doc_words.reserve_link_failed(str(e))
             log.warning("reserve: линк к резерву не поднялся: %s — повтор тактом", e)
     with STORE_LOCK:
         cur = self.reserve_section()                      # свежий: пока поднимался линк, такт и слова писали своё

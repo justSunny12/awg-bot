@@ -19,6 +19,7 @@ import pytest
 from awgbot.agent.sshaccess.model import SshNote
 from awgbot.bot.texts import common as bot_common
 from awgbot.bot.texts import migration as bot_migration
+from awgbot.bot.texts.admin import create as admin_create
 from awgbot.bot.texts.admin import notices as admin_notices
 from awgbot.bot.texts.client import activation, friends
 from awgbot.bot.texts.gateway import bundle
@@ -33,6 +34,7 @@ from awgbot.domain.services.traffic import bonus
 from awgbot.proto import events_load
 from awgbot.render import (device, dns, events as rev, firewall, interface, migration, profile, screen, service,
                            subscription, traffic, words)
+from awgbot.runtime import preflight
 from awgbot.util import textfmt, timeutil
 from awgbot.util.textfmt import atoms, base as textbase
 
@@ -276,6 +278,13 @@ OLD.update({
         [f"{d['name']} — {traffic_notices._gb_limit(lim)}" for d, lim in zip(s["devices"], s["device_limits"])]),
 })
 
+# первое устройство администратора (пояснение; конфиг событием не едет) и замечания при запуске (строки —
+# уже разметкой, как их отдаёт сборщик замечаний простому тексту)
+OLD.update({
+    ("evt_device_admin_bootstrap", "", "admin"): lambda s, m: admin_create.admin_bootstrap_device(s["address"]),
+    ("evt_health_startup_remarks", "", "admin"): lambda s, m: preflight.format_warnings(list(s["remarks"])),
+})
+
 # место выпуска строит текст строкой на месте — сверяются слова render с образцом (их сверку с прежней
 # строкой делает тот же тест через прежнее место, где оно зовёт эти функции)
 NO_OLD_FUNCTION = {
@@ -285,16 +294,18 @@ NO_OLD_FUNCTION = {
     ("evt_dns_admin_resolver_restored", "", "admin"), ("evt_interface_service_stayed_down", "", "admin"),
     *((k, v, "admin") for k in ("evt_health_resource_high", "evt_health_resource_recovered")
       for v in ("cpu", "ram", "disk")),
+    # нагрузка шлюза — строка монитора шлюза: сверку с ним делает тест шаблонов шлюза о себе
+    *((k, v, "admin") for k in ("evt_health_gateway_load_high", "evt_health_gateway_load_recovered")
+      for v in ("cpu", "ram", "disk")),
     *((k, "", "admin") for k in ("evt_health_kernel_module_missing", "evt_health_kernel_module_restored",
                                  "evt_health_power_low", "evt_health_power_restored", "evt_health_overheat",
                                  "evt_health_overheat_cleared")),
 }
 
-# тройки области без шаблона: слова несут секрет (конфиг VPN) или готовую разметку, либо событие человеку
-# не говорится. Адресат, которому слов нет, в каталоге не назван — такой тройки нет вовсе
+# тройки области без шаблона: событие человеку не говорится. Адресат, которому слов нет, в каталоге не
+# назван — такой тройки нет вовсе
 WITHOUT_TEMPLATE = {
-    ("evt_device_admin_bootstrap", "", "admin"),
-    ("evt_health_startup_remarks", "", "admin"), ("evt_service_action_log_trimmed", "", "admin"),
+    ("evt_service_action_log_trimmed", "", "admin"),
 }
 
 

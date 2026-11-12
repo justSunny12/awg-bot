@@ -25,6 +25,7 @@ import shutil
 import sqlite3
 
 from awgbot.common import config
+from awgbot.render import remarks as _words
 
 log = logging.getLogger("awgbot.preflight")
 
@@ -89,12 +90,10 @@ def collect_warnings_gateway(services=None) -> list[str]:
     warns: list[str] = []
     warns += _service_autostart_warning()
     if not os.path.exists(_c.GW_LINK_CONF):
-        warns.append(f"нет конфига линка {_c.GW_LINK_CONF} — линк не поднимется; "
-                     "шлюз подключается командой из бота сервера AWG: «🛰 Шлюзы» → «🛰 Подключить шлюз»")
+        warns.append(_words.gw_no_link_conf(_c.GW_LINK_CONF))
     gw_unit = _gw_unit_enabled()
     if gw_unit and gw_unit != "enabled":
-        warns.append(f"автозапуск обвязки ({_c.GW_UNIT}) выключен — после перезагрузки обвязка "
-                     f"шлюза не восстановится")
+        warns.append(_words.gw_unit_disabled(_c.GW_UNIT))
     # Спрашиваем gwguard, а не конфиг: подсеть пользователей приезжает в бандле и
     # закрепляется в юните обвязки, а в conf агента её сознательно не просят.
     # Проверка «пуст ли ключ» жаловалась на то, что исправно работает, — и это
@@ -102,8 +101,7 @@ def collect_warnings_gateway(services=None) -> list[str]:
     try:
         from awgbot.infra import gwguard as _gwg
         if not _gwg.client_subnet():
-            warns.append("подсеть пользователей неизвестна (нет конфигурации с сервера AWG?) — "
-                         "проверка MASQUERADE выключена")
+            warns.append(_words.GW_NO_CLIENT_SUBNET)
     except Exception as e:                       # noqa: BLE001
         log.warning("preflight(gw): подсеть пользователей: %s", e)
     try:
@@ -118,15 +116,11 @@ def collect_warnings_gateway(services=None) -> list[str]:
             if active in ("activating", "reloading", "deactivating"):
                 pass
             elif active == "failed" or st.get("Result", "success") not in ("success", ""):
-                warns.append("скрипт обвязки (awg-link-gw) не отработал, таблицы awg_gw_guard нет: "
-                             "шлюз открыт пользователям туннеля; смотри journalctl -u awg-link-gw -o short-iso -b")
+                warns.append(_words.GW_GUARD_SCRIPT_FAILED)
             elif active == "inactive" or filestate in ("disabled", "masked"):
-                warns.append("обвязка не выставлена — автозапуск обвязки (awg-link-gw) не запущен, таблицы "
-                             "awg_gw_guard нет: шлюз открыт пользователям туннеля; включи его "
-                             "(systemctl enable --now awg-link-gw)")
+                warns.append(_words.GW_GUARD_NOT_STARTED)
             else:
-                warns.append("таблицы awg_gw_guard нет — обвязка старого образца (iptables): "
-                             "шлюз открыт пользователям туннеля; «🚑 Восстановить» в панели агента")
+                warns.append(_words.GW_GUARD_LEGACY)
     except Exception as e:                       # noqa: BLE001
         log.warning("preflight(gw): таблица: %s", e)
     return warns
@@ -146,31 +140,22 @@ def _gateway_assigned(services) -> bool:
 def _firewall_warnings(services) -> list[str]:
     from awgbot.infra import nftguard
     if not nftguard.enabled():
-        return ["файервол хоста не под управлением бота: SSH из туннеля не "
-                "фильтруется по устройствам администратора. Включить — ⚙️ Настройки → "
-                "🛡 SSH-доступ → «✅ Фильтр снаружи»"]
+        return [_words.FIREWALL_UNMANAGED]
     out: list[str] = []
     spec = nftguard.build_spec(services.db.admin_device_addresses(config.ADMIN_ID),
                                transit_links=services.gateway_transit_links())
     if spec.ssh_open and spec.unresolved:
-        out.append("ни одно доменное имя из списка адресов для SSH не резолвится, сохранённых IP-адресов нет. "
-                   "SSH-доступ временно открыт для любых адресов (вход только по ключам). Проверь DNS сервера "
-                   "или добавь адрес: ⚙️ Настройки → 🛡 SSH-доступ → «➕ Адрес»")
+        out.append(_words.SSH_OPEN_UNRESOLVED)
     elif spec.ssh_open:
-        out.append("список адресов для SSH пуст. SSH-доступ открыт для любых адресов "
-                   "(вход только по ключам). Добавь адрес: ⚙️ Настройки → "
-                   "🛡 SSH-доступ → «➕ Адрес»")
+        out.append(_words.SSH_OPEN_EMPTY)
     if spec.unresolved:
-        out.append("firewall.ssh_allow: не резолвятся " + ", ".join(spec.unresolved))
+        out.append(_words.ssh_unresolved(spec.unresolved))
     if not spec.udp_ports:
-        out.append("файервол: не найден ListenPort ни в одном conf интерфейса — "
-                   "входящий порт AWG может быть закрыт — пользователи не подключатся")
+        out.append(_words.NO_LISTEN_PORT)
     if nftguard.ufw_active():
-        out.append("ufw активен рядом с таблицей awg_bot_guard — два владельца "
-                   "правил; после проверки входа: `awg-bot firewall confirm --disable-ufw`")
+        out.append(_words.UFW_BESIDE)
     if nftguard.firewalld_active():
-        out.append("firewalld активен рядом с таблицей awg_bot_guard — два владельца "
-                   "правил; порт SSH и порты awg открывай и в нём или выключи его")
+        out.append(_words.FIREWALLD_BESIDE)
     return out
 
 
@@ -184,9 +169,7 @@ def _resolver_warnings(services) -> list[str]:
     dead = [a for a in {info["dns1"], info["dns2"]} if a and not resolver.probe(a)]
     if not dead:
         return []
-    return [f"резолвер пользователей не отвечает на {', '.join(sorted(dead))} — у людей "
-            "с приватным DNS в конфиге нет резолва; awg-bot resolver status, "
-            "journalctl -u dnsmasq -o short-iso -e"]
+    return [_words.resolver_dead(dead)]
 
 
 def _pair_liveness_warnings(services) -> list[str]:
@@ -236,8 +219,7 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
     try:
         free_mb = shutil.disk_usage(config.DATA_DIR).free // (1024 * 1024)
         if free_mb < _DISK_WARN_MB:
-            warns.append(f"мало места на диске: {free_mb} МБ свободно "
-                         f"(порог {_DISK_WARN_MB} МБ) — резервные копии и логи могут не поместиться")
+            warns.append(_words.disk_low(free_mb, _DISK_WARN_MB))
     except OSError as e:
         log.warning("preflight: проверка диска не удалась: %s", e)
 
@@ -245,16 +227,14 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
     try:
         alive = server_ok if server_ok is not None else services.server_ok()
         if not alive:
-            warns.append(f"интерфейс awg не ответил при инициализации — проверь вывод команд "
-                         f"`ip link show {config.AWG_INTERFACE}` и `awg show`")
+            warns.append(_words.awg_silent(config.AWG_INTERFACE))
     except Exception as e:                               # noqa: BLE001
         log.warning("preflight: проверка awg не удалась: %s", e)
 
     # серверный awg0.conf читается (единственная копия вне сервера — в бэкапе)
     bad = _conf_unreadable()
     if bad:
-        warns.append(f"не читается {config.CONF_PATH} ({bad}) — "
-                     "выдача конфигов/реконсиляция могут не работать")
+        warns.append(_words.conf_unreadable(config.CONF_PATH, bad))
 
     # условная маршрутизация: инструменты на месте и namespace сходится.
     # Проверяем ТОЛЬКО если фича развёрнута (интерфейс линка в конфиге) И
@@ -268,9 +248,7 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
         try:
             ok, reason = services.routing_status()
             if not ok:
-                warns.append(f"РФ-доступ не поднимется ({reason}) — "
-                             "российский IP у пользователей работать не будет, "
-                             "остальное не затронуто")
+                warns.append(_words.routing_down(reason))
             else:
                 # Именно ЗАМЕР, а не routing_link_ok(): тот читает результат
                 # прошлого тика, а на старте это сведения из прошлой жизни бота.
@@ -303,8 +281,7 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
         if services.email_resume_enabled():
             ok, detail = services.email_check()
             if not ok:
-                warns.append(f"почта: {detail} — аварийный email-выход из паузы не "
-                             f"работает. Проверь ящик в «⚙️ Настройки → ✉️ E-mail»")
+                warns.append(_words.mail_resume_broken(detail))
     except Exception as e:                       # noqa: BLE001
         log.warning("preflight: проверка почты: %s", e)
 
@@ -355,7 +332,7 @@ def _conf_unreadable() -> str:
             log.warning("preflight: конфиг интерфейса не проверен: %s", corewords.refusal("чтение", e))
             return ""
         if e.name == "invalid" and e.data.get("why") == "unknown":
-            return "файла нет"
+            return _words.CONF_MISSING
         return corewords.refusal("чтение", e)
     except Exception as e:                       # noqa: BLE001 — проверка старт не роняет
         log.warning("preflight: конфиг интерфейса не проверен: %s", e)
@@ -380,8 +357,7 @@ def _service_autostart_warning() -> list[str]:
     установка агента оставила юнит disabled, и узнать об этом было неоткуда."""
     state = _unit_enabled("awg-bot")
     if state and state != "enabled":
-        return [f"awg-bot не включён на автозагрузку ({state}) — после ребута бот "
-                f"не поднимется. Исправить: systemctl enable awg-bot"]
+        return [_words.service_autostart(state)]
     return []
 
 
@@ -390,9 +366,7 @@ def _host_autostart_warnings() -> list[str]:
     unit = f"awg-quick@{config.AWG_INTERFACE}"
     state = _unit_enabled(unit)
     if state and state != "enabled":
-        warns.append(f"интерфейс {config.AWG_INTERFACE} не включён на автозагрузку "
-                     f"({unit}: {state}) — после ребута туннели не поднимутся. "
-                     f"Исправить: systemctl enable {unit}")
+        warns.append(_words.iface_autostart(config.AWG_INTERFACE, unit, state))
     return warns
 
 
@@ -403,9 +377,5 @@ def format_warnings(warns: list[str]) -> str:
     кавычках — моноширинным: копируются нажатием. Замечание, собранное готовой
     разметкой (`Markup`: ссылка на карточку шлюза, имена уже экранированы), идёт
     как есть — второе экранирование показало бы её буквами."""
-    import html
-    import re
     from awgbot.util.textfmt.base import Markup
-    safe = [w if isinstance(w, Markup) else re.sub(r"`([^`\n]+)`", r"<code>\1</code>", html.escape(w)) for w in warns]
-    return ("⚠️ <b>Замечания при запуске</b>\n\nБот работает, но обрати внимание:\n• "
-            + "\n• ".join(safe))
+    return _words.startup_remarks([w if isinstance(w, Markup) else _words.remark_line(w) for w in warns])

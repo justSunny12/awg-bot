@@ -87,6 +87,7 @@ evt_gateway_bot_token_switched: Final = "evt_gateway_bot_token_switched"
 evt_gateway_catchup_failed: Final = "evt_gateway_catchup_failed"
 evt_gateway_caught_up: Final = "evt_gateway_caught_up"
 evt_gateway_cfg_applied: Final = "evt_gateway_cfg_applied"
+evt_gateway_cfg_rejected: Final = "evt_gateway_cfg_rejected"
 evt_gateway_config_drift: Final = "evt_gateway_config_drift"
 evt_gateway_config_drift_cleared: Final = "evt_gateway_config_drift_cleared"
 evt_gateway_followed: Final = "evt_gateway_followed"
@@ -94,6 +95,10 @@ evt_gateway_installed: Final = "evt_gateway_installed"
 evt_gateway_join_failed: Final = "evt_gateway_join_failed"
 evt_gateway_link_down: Final = "evt_gateway_link_down"
 evt_gateway_link_i1_missing: Final = "evt_gateway_link_i1_missing"
+evt_gateway_link_keys_failed: Final = "evt_gateway_link_keys_failed"
+evt_gateway_link_keys_superseded: Final = "evt_gateway_link_keys_superseded"
+evt_gateway_link_keys_switched: Final = "evt_gateway_link_keys_switched"
+evt_gateway_link_keys_withdrawn: Final = "evt_gateway_link_keys_withdrawn"
 evt_gateway_link_port_changed_outside: Final = "evt_gateway_link_port_changed_outside"
 evt_gateway_link_up: Final = "evt_gateway_link_up"
 evt_gateway_plumbing_broken: Final = "evt_gateway_plumbing_broken"
@@ -116,7 +121,10 @@ evt_gateway_updated: Final = "evt_gateway_updated"
 evt_gateway_uplink_apply_failed: Final = "evt_gateway_uplink_apply_failed"
 evt_gateway_uplink_declined: Final = "evt_gateway_uplink_declined"
 evt_gateway_uplink_down: Final = "evt_gateway_uplink_down"
+evt_gateway_uplink_emergency_applied: Final = "evt_gateway_uplink_emergency_applied"
 evt_gateway_uplink_up: Final = "evt_gateway_uplink_up"
+evt_gateway_uplink_rollback_failed: Final = "evt_gateway_uplink_rollback_failed"
+evt_gateway_uplink_rolled_back: Final = "evt_gateway_uplink_rolled_back"
 evt_gateway_users_moved_to_reserve: Final = "evt_gateway_users_moved_to_reserve"
 
 # ── regionalRouting ───────────────────────────────────────────────────────────
@@ -158,7 +166,6 @@ evt_backup_partial: Final = "evt_backup_partial"
 evt_backup_refused: Final = "evt_backup_refused"
 evt_backup_restore_done: Final = "evt_backup_restore_done"
 evt_backup_restore_failed: Final = "evt_backup_restore_failed"
-evt_backup_restore_rows_lost: Final = "evt_backup_restore_rows_lost"
 
 # ── migration ─────────────────────────────────────────────────────────────────
 evt_migration_device_moved: Final = "evt_migration_device_moved"
@@ -213,7 +220,6 @@ evt_reserveSwitch_user_moved: Final = "evt_reserveSwitch_user_moved"
 evt_reserveSwitch_user_returned: Final = "evt_reserveSwitch_user_returned"
 
 # ── reserveQuorum ─────────────────────────────────────────────────────────────
-evt_reserveQuorum_code_issued: Final = "evt_reserveQuorum_code_issued"
 evt_reserveQuorum_code_needed: Final = "evt_reserveQuorum_code_needed"
 evt_reserveQuorum_code_open_failed: Final = "evt_reserveQuorum_code_open_failed"
 evt_reserveQuorum_code_window_closed: Final = "evt_reserveQuorum_code_window_closed"
@@ -261,6 +267,8 @@ evt_health_power_low: Final = "evt_health_power_low"
 evt_health_power_restored: Final = "evt_health_power_restored"
 evt_health_resource_high: Final = "evt_health_resource_high"
 evt_health_resource_recovered: Final = "evt_health_resource_recovered"
+evt_health_gateway_load_high: Final = "evt_health_gateway_load_high"
+evt_health_gateway_load_recovered: Final = "evt_health_gateway_load_recovered"
 evt_health_startup_remarks: Final = "evt_health_startup_remarks"
 
 # ── service ───────────────────────────────────────────────────────────────────
@@ -304,6 +312,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_catchup_failed: ("retry", "final"),
     evt_gateway_caught_up: (),
     evt_gateway_cfg_applied: (),
+    evt_gateway_cfg_rejected: (),
     evt_gateway_config_drift: (),
     evt_gateway_config_drift_cleared: (),
     evt_gateway_followed: ("up", "down"),
@@ -311,6 +320,10 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_join_failed: ("expired", "stuck", "stale", "revert_failed"),
     evt_gateway_link_down: (),
     evt_gateway_link_i1_missing: (),
+    evt_gateway_link_keys_failed: (),
+    evt_gateway_link_keys_superseded: (),
+    evt_gateway_link_keys_switched: (),
+    evt_gateway_link_keys_withdrawn: ("cancelled", "expired"),
     evt_gateway_link_port_changed_outside: (),
     evt_gateway_link_up: (),
     evt_gateway_plumbing_broken: (),
@@ -328,12 +341,15 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_gateway_transit_broken: (),
     evt_gateway_transit_restored: (),
     evt_gateway_transit_lists_failed: (),
-    evt_gateway_update_failed: ("retry", "final", "refused"),
+    evt_gateway_update_failed: ("fleet", "retry", "final"),
     evt_gateway_updated: (),
-    evt_gateway_uplink_apply_failed: (),
+    evt_gateway_uplink_apply_failed: ("refused", "reverted", "revert_failed"),
     evt_gateway_uplink_declined: (),
     evt_gateway_uplink_down: (),
+    evt_gateway_uplink_emergency_applied: (),
     evt_gateway_uplink_up: (),
+    evt_gateway_uplink_rollback_failed: ("interrupted", "deferred"),
+    evt_gateway_uplink_rolled_back: ("interrupted", "deferred"),
     evt_gateway_users_moved_to_reserve: ("dead", "seen"),
     evt_regionalRouting_access_granted: (),
     evt_regionalRouting_access_revoked: (),
@@ -367,7 +383,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_backup_refused: (),
     evt_backup_restore_done: (),
     evt_backup_restore_failed: ("version_switch", "plain"),
-    evt_backup_restore_rows_lost: (),
     evt_migration_device_moved: (),
     evt_migration_needed: ("interface_pending", "ready"),
     evt_migration_ready: (),
@@ -414,7 +429,6 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reserveSwitch_rf_transit_on: (),
     evt_reserveSwitch_user_moved: ("rf", "plain"),
     evt_reserveSwitch_user_returned: (),
-    evt_reserveQuorum_code_issued: (),
     evt_reserveQuorum_code_needed: ("at_primary", "at_reserve"),
     evt_reserveQuorum_code_open_failed: (),
     evt_reserveQuorum_code_window_closed: ("taken", "link", "seen", "quorum"),
@@ -456,6 +470,8 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_health_power_restored: (),
     evt_health_resource_high: ("cpu", "ram", "disk"),
     evt_health_resource_recovered: ("cpu", "ram", "disk"),
+    evt_health_gateway_load_high: ("cpu", "ram", "disk"),
+    evt_health_gateway_load_recovered: ("cpu", "ram", "disk"),
     evt_health_startup_remarks: (),
     evt_service_action_log_trimmed: (),
     evt_service_admin_access_changed: ("first", "added", "replaced", "dropped"),
