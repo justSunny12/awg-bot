@@ -30,6 +30,7 @@ import tempfile
 
 from awgbot.agent.kernel import state as _state
 from awgbot.proto import owners
+from awgbot.util.rsvjrn import moved
 from awgbot.util.dbnames import HISTORY_TABLES, HOST_TRIMMED, ROWS, rows_sql
 
 # ключи состояния, которые едут в реплику (остальные — нет): поле replica ключа в реестре
@@ -199,7 +200,9 @@ def _jrn_marks(con) -> dict:
             "e": int(one("SELECT epoch FROM jrn_meta WHERE id = 1") or 0),
             "i": int(one("SELECT seq FROM sqlite_sequence WHERE name = 'jrn_events'") or 0),
             "cs": int(one("SELECT seq FROM sqlite_sequence WHERE name = 'jrn_counts'") or 0),
-            "month": str(state("last_monthly_reset") or "")}
+            "month": str(state("last_monthly_reset") or ""),
+            # журнал гостя, уже перенесённый в эту базу (поле — только когда есть): открытие не кладёт его второй раз
+            **moved.read(state)}
 
 
 def replica_marked(db_path: str) -> tuple[bytes, dict]:

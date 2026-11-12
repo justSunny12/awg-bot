@@ -5,7 +5,9 @@ keep.py — часть пакета journal (см. __init__): сторона р�
 События основы (`jev`) и её пачки счётчиков (`jcnt`, сторона a) ложатся
 шифротекстом под её `K` в `reserve/jrn/` (rsvjrn.segments): бот резерва
 проверяет только открытые заголовки — линия та, что у снимка, эпоха не
-меньше известной, номера подряд — и подтверждает после fsync (`jack`,
+меньше известной, номера подряд, эпохи записей по возрастанию номеров (после
+следования основа досылает и применённые события держателя под их эпохой)
+— и подтверждает после fsync (`jack`,
 `jcack`). Разрыв в номерах — `jneed` с первого недостающего; линия без
 снимка — `jneed` с нуля (основа шлёт снимок); эпоха меньше известной —
 `jstale`. Снимок (`pkg3`) снимает всё, что в нём учтено.
@@ -200,9 +202,12 @@ def _keep_jev_in(self, body: dict) -> list[tuple]:
     except (ValueError, event.RecordError) as e:
         log.warning("резерв: события «%s» не разобрались: %s", self.reserve_peer_name(), e)
         return [("send", "jneed", {"line": line, "from": int(cur.get("last") or 0) + 1})]
-    # известная эпоха линии: основы и, пока он поднят, моего гостя — события старше не храню
+    # известная эпоха линии: основы и, пока он поднят, моего гостя — события старше не храню.
+    # `e` — эпоха основы; записи одной эпохи, не выше её: после следования основа досылает историю
+    # линии — применённые события держателя под их эпохой (journal/ship)
     e_body, known = int(body["e"]), max(int(cur.get("e") or 0), self._keep_guest_int("e"))
-    if not heads or any(h.kind != "E" or h.line != line or h.e != e_body for h in heads) or \
+    e_rec = heads[0].e if heads else e_body
+    if not heads or e_rec > e_body or any(h.kind != "E" or h.line != line or h.e != e_rec for h in heads) or \
             [h.n for h in heads] != list(range(int(body["from"]), int(body["from"]) + len(heads))):
         log.warning("резерв: события «%s» с заголовками не по порядку — отказ", self.reserve_peer_name())
         return [("send", "jneed", {"line": line, "from": int(cur.get("last") or 0) + 1})]
@@ -215,6 +220,12 @@ def _keep_jev_in(self, body: dict) -> list[tuple]:
     new = [r for r, h in zip(recs, heads) if h.n > last]
     if new and event.head(new[0]).n != last + 1:
         return [("send", "jneed", {"line": line, "from": last + 1})]
+    if new and e_rec < e_body and e_rec < self.reserve_keep_store().last()[0]:
+        # эпохи в хранилище идут по возрастанию номеров (по этому правилу его читает открытие): история
+        # ниже уже хранимой эпохи — не продолжение линии; снимок со сбросом поставит хранилище заново
+        log.warning("резерв: «%s» досылает события %s эпохи %s после эпохи %s — прошу снимок",
+                    self.reserve_peer_name(), event.head(new[0]).n, e_rec, self.reserve_keep_store().last()[0])
+        return [("send", "jneed", {"line": line, "from": 0})]
     acts: list[tuple] = []
     if new:
         try:
@@ -224,8 +235,8 @@ def _keep_jev_in(self, body: dict) -> list[tuple]:
         self.__dict__.pop("_keep_oserr_told", None)
         last = event.head(new[-1]).n
         self.rsv_update("rsv_jrn_in", e=e_body, last=last)
-        if self.reserve_hosting():
-            acts.append(("guest", "jev", {"line": line, "e": e_body, "from": event.head(new[0]).n,
+        if self.reserve_hosting():                         # гостю — эпохой самих записей, как из хранилища
+            acts.append(("guest", "jev", {"line": line, "e": e_rec, "from": event.head(new[0]).n,
                                           "n": len(new), "blob": b"".join(new).hex()}))
     return [("send", "jack", {"line": line, "i": last})] + acts
 

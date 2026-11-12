@@ -262,8 +262,9 @@ def test_a_lost_batch_makes_the_reserve_ask_from_its_last_and_the_primary_resend
 
 
 def test_headers_out_of_order_are_refused_whole(duo):
-    """Заголовки не подряд или не той эпохи, что в сообщении, — ничего не пишется,
-    `jneed` с последнего + 1."""
+    """Заголовки не подряд, выше эпохи сообщения или разных эпох в одном сообщении — ничего не
+    пишется, `jneed` с последнего + 1."""
+    import dataclasses
     duo.journal_on()
     duo.edit("Иван")
     (_k, body), = sends(duo.a.reserve_jrn_tick())
@@ -272,9 +273,12 @@ def test_headers_out_of_order_are_refused_whole(duo):
     last = duo.b.rsv_get("rsv_jrn_in")["last"]
     assert sends(duo.b.reserve_jrn_in("jev", bad)) == [("jneed", {"line": duo.line, "from": last + 1})]
     assert _kept(duo) == []
-    other_e = dict(body, e=body["e"] + 1)
-    assert sends(duo.b.reserve_jrn_in("jev", other_e), "jneed"), "эпоха сообщения не та, что в заголовках, — принято"
-    assert _kept(duo) == []
+    evs = duo.a.db.jrn_events_after(int(body["from"]) - 1, int(body["n"]))
+    above = [event.seal_event(duo.a.reserve_k(), duo.line, dataclasses.replace(x, e=x.e + 1)) for x in evs]
+    for blob in (above, recs[:1] + above[1:]):
+        got = duo.b.reserve_jrn_in("jev", dict(body, blob=b"".join(blob).hex()))
+        assert sends(got, "jneed") and not sends(got, "jack"), "записи выше эпохи сообщения или двух эпох — принято"
+        assert _kept(duo) == []
 
 
 def test_a_reserve_without_the_line_asks_for_a_snapshot(duo):

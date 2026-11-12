@@ -144,7 +144,7 @@ def reserve_tail_finalize(self, fork: int) -> None:
         return
     if n:
         e = max((ev.e for ev in held), default=0)
-        self.rsv_put("rsv_tail", {"e": e, "F": fork, "at": timeutil.now_iso()})
+        self._tail_mark_put(e, fork)                      # хвост из открытия — с прежней отметкой (guestj_tail)
         self.reserve_tail_undo_peers()
 
 def reserve_tail_undo_peers(self) -> None:
@@ -333,8 +333,8 @@ def reserve_tail_in(self, body: dict) -> list[tuple]:
     before = self.db.jrn_last_i()
     guest = bool(getattr(self, "guest", False))
     try:
-        rpt = self.db.jrn_rebase(evs, before_commit=lambda conn, r: self._tail_done_write(conn, e, fork, r, guest, before),
-                                 sender=not guest)          # хвост второй стороны
+        rpt = self.db.jrn_rebase(evs, before_commit=lambda conn, r: self._tail_done_write(
+            conn, e, fork, r, guest, before, max(ev.i for ev in evs)), sender=not guest)   # хвост второй стороны
     except Exception as ex:                                # noqa: BLE001 — sqlite3.OperationalError и прочее
         log.error("резерв: хвост эпохи %s не перенесён: %s", e, ex)
         return []
@@ -348,17 +348,18 @@ def reserve_tail_in(self, body: dict) -> list[tuple]:
         acts.append(("notify", self._tail_notes("c9", rpt.moved, rpt.disputed, len(rpt.disputed))))
     return acts
 
-def _tail_done_write(self, conn, e: int, fork: int, rpt, guest: bool, before: int) -> None:
+def _tail_done_write(self, conn, e: int, fork: int, rpt, guest: bool, before: int, upto: int = 0) -> None:
     """В транзакции перебазирования: отметка «хвост этой эпохи перенесён» и ответ на повтор;
     `range` — номера событий моей эпохи, порождённых переносом (подряд после before): основа
-    по ним не считает свои же правки «сделанными на резерве» в Т-РУ5б; `at` — для ручной
-    диагностики (sqlite3), код его не читает."""
+    по ним не считает свои же правки «сделанными на резерве» в Т-РУ5б; `upto` — последний номер
+    перенесённого хвоста (метка снимка: журнал гостя по него в снимке, util/rsvjrn/moved); `at` —
+    для ручной диагностики (sqlite3), код его не читает."""
     meta_e = int(conn.execute("SELECT epoch FROM jrn_meta WHERE id = 1").fetchone()[0])
     row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'jrn_events'").fetchone()
     last_i = int(row[0]) if row and row[0] is not None else before
     done = {"epoch": meta_e, "e": e, "F": fork, "moved": rpt.moved, "disputed_n": len(rpt.disputed),
             "more": max(0, len(rpt.disputed) - DISPUTED_MAX), "at": timeutil.now_iso(),
-            "range": [before + 1, last_i] if last_i > before else []}
+            "range": [before + 1, last_i] if last_i > before else [], "upto": int(upto)}
     if guest:
         done["disputed"] = rpt.disputed[:DISPUTED_MAX]     # основе — полным списком под K
     _state.put(conn, "rsv_tail_done", json.dumps(done, ensure_ascii=False))

@@ -282,7 +282,12 @@ def _jrn_tick_line(self) -> list[tuple]:
     return acts
 
 def _jrn_events_out(self, s: dict, epoch: int, now: float) -> list[tuple]:
-    evs = self.db.jrn_events_after(int(s.get("sent") or 0), EV_LIMIT, epoch=epoch)
+    """События линии после отправленного — подряд, какой бы эпохи они ни были: после следования в
+    журнале лежат и применённые события держателя под его эпохой и номерами, они — история линии
+    (только своей эпохой досылка «с номера» снова начиналась бы после них, и резерв просил бы их же
+    до ближайшего снимка). В одном сообщении — одна эпоха (event.runs); `e` — моя эпоха: по ней
+    резерв сверяет, что эпоху линии я не отстал."""
+    evs = self.db.jrn_events_after(int(s.get("sent") or 0), EV_LIMIT)
     if not evs:
         return []
     k, line = self.reserve_k(), self.db.jrn_line()
@@ -381,12 +386,18 @@ def _jrn_need_in(self, frm: int) -> None:
                     self.reserve_peer_name(), frm, last)
         return
     first = self.db.jrn_first_i()
-    if first and first <= frm:
+    if first and first <= frm and self._jrn_has(frm):
         s.update(sent=frm - 1, sent_at=0.0)
     elif frm == last + 1:
         s.update(sent=last, sent_at=0.0)
     else:
         self._jrn_snap_need(f"резерв просит события с {frm}, их здесь уже нет")
+
+def _jrn_has(self, i: int) -> bool:
+    """Событие с номером i здесь есть. Номера своего хвоста, ушедшего при следовании в jrn_tail,
+    в журнале — дыра: досылка с них повторялась бы без конца, их у меня нет — нужен снимок."""
+    got = self.db.jrn_events_after(int(i) - 1, 1)
+    return bool(got) and got[0].i == int(i)
 
 def _jrn_cack_in(self, bn: int) -> None:
     self.__dict__.pop("_jrn_cnt_big", None)             # следующая слишком большая пачка — снова строкой

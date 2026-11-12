@@ -31,7 +31,7 @@ _m.ReserveShipMixin = _wire.mixin('ReserveShipMixin', _m, '',
         'reserve_jrn_snap_due', '_jrn_quiet', '_jrn_peer_serving', 'reserve_jrn_tick',
         '_jrn_tick_line', '_jrn_events_out', '_jrn_cnt_timer_due', '_jrn_counts_rec',
         '_jrn_counts_out', 'reserve_jrn_flush', 'reserve_jrn_synced_at', 'reserve_jrn_all_acked',
-        '_jrn_ack_in', '_jrn_need_in', '_jrn_cack_in',
+        '_jrn_ack_in', '_jrn_need_in', '_jrn_has', '_jrn_cack_in',
     ),
     statics=(
         '_jrn_snap_next', '_jrn_cnt_delay',

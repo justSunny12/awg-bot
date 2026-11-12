@@ -97,7 +97,7 @@ def rounds(duo, n: int = 3) -> list[tuple]:
 
 # ── сборка «как без правила эпох» ───────────────────────────────────────────
 
-def _no_rule(mine, k, line, snap_i, snap_e, base_ev):
+def _no_rule(mine, k, line, snap_i, snap_e, base_ev, moved=None):
     """Разбиение, при котором открытие идёт прежним путём: история — все события основы, хвоста нет."""
     return opener._Split(base_ev, 0, None, 0, 0, [])
 

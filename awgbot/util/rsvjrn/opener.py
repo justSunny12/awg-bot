@@ -41,6 +41,12 @@ opener.py — часть пакета rsvjrn (см. __init__): база гост
   истории основы: прежние его записи уже перенесены (возврат права записи), их
   отрезает правило чтения — журнал читается как прежде.
 
+Метка снимка (moved: основа уже перенесла журнал гостя такой-то эпохи по
+такой-то номер — своим хвостом или после «вернуть без резерва»): записи гостя
+этой эпохи по отмеченный номер не берутся — они в снимке, возможно под другими
+номерами; после него — хвост гостя к переносу, где бы ни был номер снимка. Метки
+нет — как прежде.
+
 Пока хвостов нет, открытие собирает базу ровно как без этого правила.
 """
 from __future__ import annotations
@@ -53,7 +59,7 @@ from pathlib import Path
 from awgbot.agent.kernel import state as _state
 from awgbot.util import jsonfile, timeutil
 
-from . import apply as _apply, counts, event
+from . import apply as _apply, counts, event, moved
 from .segments import Store
 
 
@@ -125,11 +131,18 @@ class _Split:
     tail_f: int                                  # точка хвоста: номер перед началом эпохи истории
     tail_gap: int                                # первый недостающий номер в журнале гостя с точки хвоста
     tail_run: list[_apply.Event]                 # записи гостя с точки хвоста подряд (хвост и то, что после)
+    moved: tuple[int, int] | None = None         # метка снимка (moved): записи гостя этой эпохи по номер — в нём
 
 
-def _split(mine: Store, k: bytes, line: str, snap_i: int, snap_e: int, base_ev: list[_apply.Event]) -> _Split:
+def _kept(ev: _apply.Event, moved: tuple[int, int] | None) -> bool:
+    """Запись гостя не перенесена основой до снимка (по метке снимка)."""
+    return moved is None or ev.e != moved[0] or ev.i > moved[1]
+
+
+def _split(mine: Store, k: bytes, line: str, snap_i: int, snap_e: int, base_ev: list[_apply.Event],
+           moved: tuple[int, int] | None = None) -> _Split:
     """Правило эпох (шапка): история основы без её хвоста и хвост гостя."""
-    seen = _opened(mine, k, line, snap_i)
+    seen = [ev for ev in _opened(mine, k, line, snap_i) if _kept(ev, moved)]
     guest_e = max((ev.e for ev in seen), default=0)
     hist = base_ev
     if guest_e:
@@ -138,17 +151,24 @@ def _split(mine: Store, k: bytes, line: str, snap_i: int, snap_e: int, base_ev: 
         hist = base_ev[:cut]
     hist_e = max([snap_e] + [ev.e for ev in hist])
     start = next((ev.i for ev in hist if ev.e == hist_e), snap_i + 1)
-    out = _Split(hist, hist_e, None, start - 1, 0, [])
-    if hist_e <= snap_e:
-        # эпоха истории — уже в снимке: где она началась, не знать, а правки гостя после номера снимка могли
-        # войти в снимок под другими номерами (основа переносила их хвостом) — журнал гостя как прежде
-        return out
+    out = _Split(hist, hist_e, None, start - 1, 0, [], moved)
     if any(e > hist_e for e in mine.epoch_starts()):
         return out                                   # прежние записи гостя уже перенесены — отрезаны правилом чтения
-    if not any(ev.e < hist_e and ev.i >= start for ev in seen):
+    # метка снимка: записи гостя её эпохи после отмеченного основа не переносила — его хвост, где бы
+    # ни был номер снимка (в снимке их нет)
+    left = moved is not None and moved[0] < hist_e and any(
+        ev.e == moved[0] and _kept(ev, moved) for ev in _opened(mine, k, line, moved[1]))
+    # эпоха истории — уже в снимке: где она началась, не знать, а правки гостя после номера снимка могли
+    # войти в снимок под другими номерами (основа переносила их хвостом) — без метки журнал гостя как прежде
+    late = hist_e > snap_e and any(ev.e < hist_e and ev.i >= start for ev in seen)
+    if not (left or late):
         return out
-    out.tail_run, out.tail_gap = _run(mine, k, line, start - 1)
-    out.tail = [ev for ev in out.tail_run if ev.e < hist_e]
+    after = min(([start - 1] if late else []) + ([moved[1]] if left and moved else []))
+    out.tail_f = after
+    run, out.tail_gap = _run(mine, k, line, after)
+    out.tail_run = [ev for ev in run if _kept(ev, moved)]
+    out.tail = [ev for ev in out.tail_run if ev.e < hist_e and (
+        (late and ev.i >= start) or (left and moved is not None and ev.e == moved[0]))]
     return out
 
 
@@ -175,12 +195,15 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
     base_ev, res.gap = _events(keep, k, line, snap_i)
     if res.gap:
         res.gap_n = max(1, keep.last()[1] - res.gap + 1)   # от разрыва до последнего у резерва: всё это не взято
-    sp = _split(mine, k, line, snap_i, snap_e, base_ev)
+    sp = _split(mine, k, line, snap_i, snap_e, base_ev, moved.parse(marks))
     hist, tail = sp.hist, sp.tail or []
     res.base_tail, res.guest_tail = len(base_ev) - len(hist), len(tail)
     fork = hist[-1].i if hist else snap_i
+    covered = 0                                                 # последний номер записей гостя, уже бывших в снимке
     if sp.tail is None:
         guest_ev, g_gap = _events(mine, k, line, fork)          # пустое хранилище — пусто и без разрыва
+        covered = max((ev.i for ev in guest_ev if not _kept(ev, sp.moved)), default=0)
+        guest_ev = [ev for ev in guest_ev if _kept(ev, sp.moved)]
     else:
         # после хвоста — только записи эпохи истории (свои поверх неё); хвост ляжет переносом
         guest_ev, g_gap = [ev for ev in sp.tail_run if ev.e >= sp.hist_e and ev.i > fork], sp.tail_gap
@@ -235,7 +258,9 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
             # (эпоха — метка периода писателя, как при подъёме эпохи держателем): отправка основе и «всё
             # отдано» считают только события своей эпохи — под прежней они не ушли бы никогда
             con.execute("UPDATE jrn_events SET e = ? WHERE i > ? AND e = ?", (res.epoch, fork, guest_e))
-        last_guest = guest_ev[-1].i if guest_ev else fork
+        # номера записей на диске не переиспользуются и у тех, что уже в снимке: события, взявшие их номер,
+        # гость не дописал бы на диск (его журнал там уже есть)
+        last_guest = max([guest_ev[-1].i if guest_ev else fork, covered])
         if last_b:                                             # счёт пачек гостя — после записанных им
             con.execute("UPDATE jrn_meta SET cnt_bn = ?, cnt_ack = ? WHERE id = 1", (last_b, last_b))
         con.execute("UPDATE jrn_meta SET epoch = ?, holder = ?, role = ?, capture = 1, applied = ?, acked = ?, "
