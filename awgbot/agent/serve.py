@@ -47,6 +47,7 @@ from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
+from awgbot.agent.reserve import api as reserve_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.server import Agent
 from awgbot.agent.sshaccess import api as sshaccess_api
@@ -117,6 +118,7 @@ def modules(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("migration", migration_api.Api, agent.migration),
         ("backups", backups_api.Api, agent.backups),
         ("updates", updates_api.Api, agent.updates),
+        ("reserve", reserve_api.Api, agent.reserve),
     )
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 

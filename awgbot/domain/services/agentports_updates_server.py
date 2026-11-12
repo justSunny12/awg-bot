@@ -24,6 +24,7 @@ from awgbot.agent.updates.github.release import UpdateError
 from awgbot.agent.updates.model import FETCH_FAILED, GENERATION, GUEST
 from awgbot.agent.updates.self.server import StepPorts
 from awgbot.common import config
+from awgbot.domain.services import agentports_reserve
 from awgbot.proto.errors import ApiError
 
 
@@ -105,6 +106,7 @@ class _Hooks:
 class _Reserve:
     def __init__(self, services) -> None:
         self._s = services
+        self._r = agentports_reserve.of(services)
 
     def present(self) -> bool:
         return hasattr(self._s, "reserve_hosting")
@@ -113,14 +115,13 @@ class _Reserve:
         return self._s.reserve_away()
 
     def hosting(self) -> bool:
-        return self._s.reserve_hosting()
+        return self._r.hosting()
 
     def peer(self) -> str:
         return self._s.reserve_peer_name()
 
     def pause_cancel(self) -> None:
-        if hasattr(self._s, "reserve_quorum_pause_cancel_sync"):
-            self._s.reserve_quorum_pause_cancel_sync()
+        self._r.quorum_pause(0)
 
 
 class _Memory:

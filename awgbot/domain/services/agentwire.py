@@ -380,4 +380,7 @@ def build(services) -> Agent:
                  updates_self=agentports_updates_self.ports(services),
                  # переход на выпуск копии — над прежним путём; договор обновлений собирается над
                  # набором, своей установкой и им, у гостевого экземпляра тоже (гостю — отказы частей)
-                 updates_copy=agentports_updates_copy.ports(services))
+                 updates_copy=agentports_updates_copy.ports(services),
+                 # договор резерва — над телами резерва этого же объекта, и у гостевого экземпляра тоже:
+                 # прежние вызывающие звали тела на нём, у гостя — на его объекте
+                 reserve=services)

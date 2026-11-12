@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from awgbot.agent.updates.self.ops import DEFAULT_NOTE, Live, Ports, SettingsWriteFailed
 from awgbot.common import config
+from awgbot.domain.services import agentports_reserve
 
 
 class _GitHub:
@@ -109,18 +110,19 @@ class _Conf:
 class _Reserve:
     def __init__(self, services) -> None:
         self._s = services
+        self._r = agentports_reserve.of(services)
 
     def refuse_if_away(self) -> None:
-        if hasattr(self._s, "reserve_refuse_if_away"):
-            self._s.reserve_refuse_if_away()
+        _verdict, e = self._r.away_refused()
+        if e is not None:
+            raise e
 
     def refuse_if_waiting(self) -> None:
         if hasattr(self._s, "reserve_refuse_update_if_waiting"):
             self._s.reserve_refuse_update_if_waiting()
 
     def pause_sync(self) -> None:
-        if hasattr(self._s, "reserve_quorum_pause_sync"):
-            self._s.reserve_quorum_pause_sync()
+        self._r.quorum_pause(None)
 
     def away(self) -> bool:
         return bool(self._s.reserve_away()) if hasattr(self._s, "reserve_away") else False

@@ -20,6 +20,7 @@ from typing import Iterator
 
 from awgbot.agent.devices.ops import Pool, Ports, Refused, Taken
 from awgbot.common import config
+from awgbot.domain.services import agentports_reserve
 from awgbot.infra import awg
 
 _naming: contextvars.ContextVar[str] = contextvars.ContextVar("awgbot_legacy_naming", default="")
@@ -97,8 +98,8 @@ class _Rows:
             return self._s.db.create_device(profile, name, public_key, preshared_key, address,
                                             private_key=private_key, iface=iface)
         except sqlite3.IntegrityError as e:
-            refusal = getattr(self._s, "reserve_refusal", None)
-            raise Taken(str(e), refusal(e) if refusal is not None else None) from e
+            refused = agentports_reserve.of(self._s).refusal(str(e))
+            raise Taken(str(e), agentports_reserve.refusal_error(refused)) from e
 
     def drop(self, device, reason) -> None:
         self._s.db.delete_device(device, archive_reason=reason)

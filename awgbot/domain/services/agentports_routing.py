@@ -25,6 +25,7 @@ from typing import Any
 from awgbot.agent.routing.live import Live
 from awgbot.agent.routing.ops import Conf, Ports, ProvisionFailed
 from awgbot.common import config
+from awgbot.domain.services import agentports_reserve
 
 
 class _Host:
@@ -106,6 +107,7 @@ class _Slots:
 class _Reserve:
     def __init__(self, services) -> None:
         self._s = services
+        self._r = agentports_reserve.of(services)
 
     def is_spare(self, gw):
         return bool(self._s.rt_is_spare(gw)) if hasattr(self._s, "rt_is_spare") else None
@@ -117,7 +119,7 @@ class _Reserve:
         return self._s.rt_peer_slot() if callable(getattr(self._s, "rt_peer_slot", None)) else None
 
     def spare_verdict(self, gw, active: bool) -> str:
-        return self._s._spare_verdict(gw, active)
+        return self._r.spare(int(gw.id), active).verdict
 
     def spare_yields(self, akey, ups: dict):
         return bool(self._s._rt_spare_yields(akey, ups)) if hasattr(self._s, "_rt_spare_yields") else None

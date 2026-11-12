@@ -23,6 +23,7 @@ from pathlib import Path
 
 from awgbot.agent.migration.ops import HostError, IfaceFailed, Ports, ScriptFailed
 from awgbot.common import config
+from awgbot.domain.services import agentports_reserve
 
 
 class _Devices:
@@ -201,16 +202,18 @@ class _Slots:
 class _Reserve:
     def __init__(self, services) -> None:
         self._s = services
+        self._r = agentports_reserve.of(services)
 
     def refuse_if_away(self) -> None:
-        if hasattr(self._s, "reserve_refuse_if_away"):
-            self._s.reserve_refuse_if_away()
+        _verdict, e = self._r.away_refused()
+        if e is not None:
+            raise e
 
     def away(self):
         return bool(self._s.reserve_away()) if hasattr(self._s, "reserve_away") else False
 
     def refusal(self, error):
-        return self._s.reserve_refusal(error) if hasattr(self._s, "reserve_refusal") else None
+        return agentports_reserve.refusal_error(self._r.refusal(str(error)))
 
 
 class _Generation:

@@ -37,6 +37,7 @@ from awgbot.agent.migration import ops as migration_ops
 from awgbot.agent.notify.mail import ops as mail_ops
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers import ops as peers_ops
+from awgbot.agent.reserve import ops as reserve_ops
 from awgbot.agent.resolver import ops as resolver_ops
 from awgbot.agent.slots.chan import ops as chan_ops
 from awgbot.agent.routing import ops as routing_ops
@@ -181,7 +182,8 @@ class Agent:
                  fleet: fleet_ops.Ports | None = None,
                  updates_self: updates_self_ops.Ports | None = None,
                  updates_server: updates_server_ops.StepPorts | None = None,
-                 updates_copy: copyrel_ops.Ports | None = None) -> None:
+                 updates_copy: copyrel_ops.Ports | None = None,
+                 reserve: object | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -225,8 +227,10 @@ class Agent:
         модуля набора, а набор зовёт его; без набора шага нет; `updates_copy` — перехода
         на выпуск резервной копии (план, скачивание и набор после восстановления — прежним
         слоем). Договор обновлений (`updates`) собирается над набором, своей установкой и
-        переходом на выпуск копии — без любой из частей его в сборке нет. Порты не названы —
-        модуля в сборке нет: гостевой экземпляр sshd хоста не трогает."""
+        переходом на выпуск копии — без любой из частей его в сборке нет. `reserve` —
+        пространство имён тел резерва (объект прежнего слоя): договор резерва для соседей
+        исполняется над ним. Порты не названы — модуля в сборке нет: гостевой экземпляр
+        sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
@@ -285,6 +289,7 @@ class Agent:
         self.updates: Final = (None if self.fleet is None or self.updates_self is None or updates_copy is None
                                else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))
+        self.reserve: Final = None if reserve is None else reserve_ops.Reserve(reserve, clock=clock)
 
     def _server_step(self) -> updates_server_ops.ServerStep:
         step = self.updates_server

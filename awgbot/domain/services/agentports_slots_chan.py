@@ -25,6 +25,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.slots.chan.live import DNS_FAIL
 from awgbot.agent.slots.chan.ops import Chan, DnsError, Ports
 from awgbot.common import config, settings
+from awgbot.domain.services import agentports_reserve
 
 
 class _Slots:
@@ -98,15 +99,16 @@ class _Mail:
 class _Reserve:
     def __init__(self, services) -> None:
         self._s = services
+        self._r = agentports_reserve.of(services)
 
     def snapshot_in(self, slot: int, quo) -> None:
-        self._s.reserve_quorum_snapshot_in(slot, quo)
+        self._r.snapshot_in(slot, quo)
 
     def section(self, gw):
-        return self._s.gwcfg_reserve(gw)
+        return self._r.section(gw)
 
     def quorum(self, gw):
-        return self._s.gwcfg_quorum(gw)
+        return self._r.quorum(gw)
 
 
 class _Backups:

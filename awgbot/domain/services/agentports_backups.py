@@ -40,6 +40,7 @@ from awgbot.agent.backups.live import Live
 from awgbot.agent.backups.model import AWAY, HOSTING
 from awgbot.agent.backups.ops import Backups, Ports
 from awgbot.common import config
+from awgbot.domain.services import agentports_reserve
 
 # письмо с копией по расписанию уходит из такта копий, а строку об отказе почты
 # прежде писал планировщик — тем же журналом и словами
@@ -88,6 +89,7 @@ class _Slots:
 class _Reserve:
     def __init__(self, services) -> None:
         self._s = services
+        self._r = agentports_reserve.of(services)
 
     def peer(self):
         db = self._s.db
@@ -97,19 +99,16 @@ class _Reserve:
         return hasattr(self._s, "reserve_invite_live") and bool(self._s.reserve_invite_live())
 
     def refuse_if_away(self) -> None:
-        if hasattr(self._s, "reserve_refuse_if_away"):
-            self._s.reserve_refuse_if_away()
+        _verdict, e = self._r.away_refused()
+        if e is not None:
+            raise e
 
     def refusal(self):
-        """Те же условия и тот же порядок, что у `reserve_refuse_if_away`."""
-        s = self._s
-        if not hasattr(s, "reserve_paired") or not s.reserve_paired():
+        """Тот же отказ, что у `refuse_if_away`, — кодом договора."""
+        verdict = self._r.away_guard()
+        if verdict.why is None:
             return None
-        if s.reserve_away():
-            return {"why": AWAY, "peer": s.reserve_peer_name()}
-        if s.reserve_in() in ("taking", "serving", "releasing"):
-            return {"why": HOSTING, "peer": s.reserve_peer_name()}
-        return None
+        return {"why": AWAY if verdict.why == "away" else HOSTING, "peer": verdict.peer}
 
 
 class _Mail:

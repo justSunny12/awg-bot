@@ -10,6 +10,8 @@ agentports_slots_link_nb.py — порты модулей слотов серв�
 """
 from __future__ import annotations
 
+from awgbot.domain.services import agentports_reserve
+
 
 class Neighbors:
     def __init__(self, services) -> None:
@@ -73,7 +75,7 @@ class Neighbors:
         return self._s.smb_tunnel_sync(force=force)
 
     def reserve_after_gateway_change(self, why) -> None:
-        self._s._reserve_after_gateway_change(why)
+        agentports_reserve.of(self._s).after_gateway_change(agentports_reserve.gateway_change(why))
 
     def backup_event_mark(self, kind, slot) -> None:
         self._s.backup_event_mark(kind, slot)

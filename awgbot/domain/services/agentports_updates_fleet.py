@@ -22,6 +22,7 @@ from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.updates.fleet.ops import Ports, ReserveRefused
 from awgbot.agent.updates.model import AWAY, HOSTING, WAITING
 from awgbot.common import config
+from awgbot.domain.services import agentports_reserve
 
 
 class _Slots:
@@ -97,18 +98,14 @@ class _SelfUpdate:
 class _Reserve:
     def __init__(self, services) -> None:
         self._s = services
+        self._r = agentports_reserve.of(services)
 
     def refuse_if_away(self) -> None:
         """Отказчик «пользователи не дома»: мои у второго сервера — `reserve_away`,
         его у меня — `reserve_hosting` (тем же признаком, что у отказчика)."""
-        s = self._s
-        if not hasattr(s, "reserve_refuse_if_away"):
-            return
-        try:
-            s.reserve_refuse_if_away()
-        except ServiceError as e:
-            raise ReserveRefused({"why": AWAY if s.reserve_away() else HOSTING, "peer": s.reserve_peer_name()},
-                                 e) from None
+        verdict, e = self._r.away_refused()
+        if e is not None:
+            raise ReserveRefused({"why": AWAY if verdict.why == "away" else HOSTING, "peer": verdict.peer}, e)
 
     def refuse_update_if_waiting(self) -> None:
         """Отказчик ожидания: мой хвост ещё переносится — `tail`, иначе жду журнал — `journal`."""
@@ -122,9 +119,11 @@ class _Reserve:
             raise ReserveRefused({"why": WAITING, "wait": wait, "peer": s.reserve_peer_name()}, e) from None
 
     def after(self, tag, floor):
-        if not hasattr(self._s, "reserve_after_version"):
+        a = self._r.after_version(tag, floor)
+        if a is None:
             return {}
-        return self._s.reserve_after_version(tag, floor) or {}
+        return {"out": a.out, "in": a.inn, "line": a.line, "name": a.peer, "version": a.version, "floor": a.floor,
+                "peer_version": a.peer_version, "peer_floor": a.peer_floor, "back": a.back}
 
     def barred(self):
         barred = getattr(self._s, "reserve_quorum_barred", None)
