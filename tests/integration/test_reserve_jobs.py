@@ -17,6 +17,7 @@ import pytest
 from awgbot.runtime import pairlink
 from awgbot.runtime.scheduler import reserve as jobs
 from awgbot.util import timeutil
+from tests import eventkit
 from tests.conftest import FakeBot
 from tests.integration import _reserve_common as rc
 
@@ -94,6 +95,7 @@ async def test_the_liveness_job_sends_the_down_notice_to_the_admin(services, rsv
     for t in range(1000, 1100, 5):
         clock["t"] = t
         await fn()
+    await eventkit.deliver(services, wired.bot)
     texts = [r[2] for r in wired.bot.records if r[0] == "send_message"]
     assert len([t for t in texts if "Нет связи с резервом" in t]) == 1, texts
 

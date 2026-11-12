@@ -183,9 +183,7 @@ def reserve_tools_tick(self) -> list:
     # отказ говорится по снимку до запуска: установка идёт в фоне, её итог — следующему такту
     if view.get("tools_fail") and not view.get("tools_told"):
         self.rsv_update("rsv_view", tools_told=True)
-        from awgbot.agent.kernel.transit import Notification
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.zone_tools_failed(str(view["tools_fail"])),
-                             kind=ev.evt_reservePair_zone_tools_failed)]
+        self.agent.events.emit(ev.evt_reservePair_zone_tools_failed, "", {"reason": str(view["tools_fail"])})
     return []
 
 def reserve_require_zone_tools(self) -> None:

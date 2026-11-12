@@ -29,7 +29,7 @@ from awgbot.util.quorum.voter import Voter
 from awgbot.proto import events as ev
 from tests import eventkit
 from tests.integration import _reserve_common as rc
-from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, ADMIN, box, notes
+from tests.integration._reserve_vote_common import LINE, PEER_ADMIN, box, notes
 from tests.integration.test_reserve_emergency_code import CODE, h4
 
 pytestmark = pytest.mark.integration
@@ -172,15 +172,20 @@ def test_after_a_restart_the_pair_link_stays_down_until_a_sign_of_life(box, monk
     monkeypatch.setattr(s, "_pair_rx", lambda: rx["v"])
     t = 50_000.0
     out = []
+    eventkit.take(s)
     for _ in range(30):                                    # 150 с тишины после старта
         t += 5
         out.append(s.reserve_liveness_tick(t))
     assert s.reserve_peer_seen() == "down", f"после перезапуска «недоступен» стало {s.reserve_peer_seen()!r}"
-    assert not [n for _, ns in out for n in ns], "перезапуск в эпизоде — Т-РУ8 или «снова на связи» повторно"
+    pair_said = [e for e in eventkit.take(s) if e.kind in (ev.evt_reservePair_peer_down, ev.evt_reservePair_peer_up)]
+    assert not [n for _, ns in out for n in ns] and not pair_said, \
+        "перезапуск в эпизоде — Т-РУ8 или «снова на связи» повторно"
     assert s.reserve_down_since() == "2026-10-21T03:10:00+03:00", "момент «недоступен» перезаписан"
     rx["v"] += 148                                         # keepalive второй стороны
     act, ns = s.reserve_liveness_tick(t + 5)
-    assert s.reserve_peer_seen() == "ok" and ns and ns[0].tg_id == ADMIN, "жизнь после перезапуска не дала «снова на связи»"
+    up = [e for e in eventkit.take(s) if e.kind == ev.evt_reservePair_peer_up]
+    assert s.reserve_peer_seen() == "ok" and [e.role for e in up] == ["admin"], \
+        "жизнь после перезапуска не дала «снова на связи»"
 
 
 def test_after_a_restart_without_an_episode_the_pair_link_starts_ok(box, monkeypatch):
@@ -189,5 +194,6 @@ def test_after_a_restart_without_an_episode_the_pair_link_starts_ok(box, monkeyp
     s.__dict__.pop("_reserve_liveness", None)
     monkeypatch.setattr(s, "_pair_rx", lambda: 1000)
     assert s.reserve_peer_seen() == "ok"
+    eventkit.take(s)
     act, ns = s.reserve_liveness_tick(60_000.0)
-    assert s.reserve_peer_seen() == "ok" and not ns
+    assert s.reserve_peer_seen() == "ok" and not ns and not eventkit.take(s)

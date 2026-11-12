@@ -77,8 +77,9 @@ def test_a_bot_failure_after_the_record_moved_keeps_the_zone(host, monkeypatch, 
     assert why in inn.get("tg_wait", ""), inn
     assert not {"teardown", "wipe"} & set(host.zone.names()), f"рабочий клон снят из-за Telegram: {host.zone.calls}"
     assert "down" not in sent(acts), "основе — «не принял», а пользователи уже здесь"
-    text = notices(acts)[0].text
-    assert eventkit.names(notices(acts))[:1] == [ev.evt_channel_guest_not_answering] and why in text, text
+    told = eventkit.queued(svc, ev.evt_channel_guest_not_answering)
+    assert len(told) == 1 and told[0].fields["peer"] == "Beta" and why in str(told[0].fields["reason"]), \
+        (told, eventkit.names(notices(acts)))
     assert svc.reserve_st_body()["in_tg"] == "wait"
     card = card_text(svc.reserve_card_data())
     assert "└ ⚠️ гостевой экземпляр не отвечает в Telegram" in card and why in card, card

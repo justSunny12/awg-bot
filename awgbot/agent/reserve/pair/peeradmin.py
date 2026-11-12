@@ -30,12 +30,10 @@ import json
 import logging
 
 from awgbot.agent.identity.model import BOUND_ELSEWHERE, BindingRef
-from awgbot.agent.kernel.transit import Notification
 from awgbot.common import config, idwire, settings
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.render.reserve import pair as rp
-from typing import Any
+from typing import Any, Callable
 
 log = logging.getLogger("awgbot.services")
 
@@ -261,14 +259,10 @@ def reserve_peer_admin_refs(self) -> list[BindingRef]:
     one = cur.get("admin_id")
     return _refs([{"s": str(one)}]) if isinstance(one, int) and not isinstance(one, bool) and one > 0 else []
 
-def peer_admin_changed_note(name: str) -> Notification:
-    """«Сменился администратор второго сервера» — администратору этого, без звука."""
-    return Notification(tg_id=int(config.ADMIN_ID), text=rp.peer_admin_changed(name), silent=True,
-                        kind=ev.evt_reservePair_admin_changed)
-
-def _peer_admin_apply(self, descriptor: list, name: str, cur: dict) -> tuple[dict, list[Notification]]:
+def _peer_admin_apply(self, descriptor: list, name: str, cur: dict) -> tuple[dict, list[Callable[[], object]]]:
     """Описатель — в роль у идентичности (зовётся в транзакции записи): новая запись
-    `rsv_peer_admin` и уведомления. Не применился (привязки описателя у разных участников
+    `rsv_peer_admin` и что сказать администратору — выпуски событий; выпускает их тот,
+    кому есть кому сказать (`st`; сопряжение — нет). Не применился (привязки описателя у разных участников
     этого сервера, сверх предела) — ничего не меняется, запись без отпечатка (следующий
     `st` повторит), строка журнала и — у разных участников — уведомление администратору,
     раз на значение описателя."""
@@ -284,10 +278,9 @@ def _peer_admin_apply(self, descriptor: list, name: str, cur: dict) -> tuple[dic
         if cur.get("clash") == fp:
             return dict(cur), []
         log.warning("резерв: администратор второго сервера «%s» не применён (%s) — роль прежняя", name, why)
-        notes = [] if why != BOUND_ELSEWHERE else [
-            Notification(tg_id=int(config.ADMIN_ID), text=rp.peer_admin_clash(name), silent=True,
-                         kind=ev.evt_reservePair_admin_clash)]
-        return {**cur, "clash": fp}, notes
+        said = [] if why != BOUND_ELSEWHERE else [
+            lambda: self.agent.events.emit(ev.evt_reservePair_admin_clash, "", {"peer": name})]
+        return {**cur, "clash": fp}, said
     subjects = idwire.subjects(descriptor)
     opened = _opened_by(cur, prev_id)
     kept = [u for u in opened if str(u) in subjects]
@@ -307,27 +300,30 @@ def _peer_admin_apply(self, descriptor: list, name: str, cur: dict) -> tuple[dic
             rec.update(opened=bool(kept), opened_by=kept)  # ушедшие из описателя — больше не адресаты
     else:
         rec.update(opened=False, opened_by=[], bound_at=timeutil.now_iso())
-    return rec, ([] if same else [peer_admin_changed_note(name)])
+    return rec, ([] if same else [lambda: self.agent.events.emit(ev.evt_reservePair_admin_changed, "", {"peer": name})])
 
-def _peer_admin_take(self, descriptor: list, name: str) -> list[Notification]:
+def _peer_admin_take(self, descriptor: list, name: str) -> list:
     """`st` второй стороны новой формы назвал администратора описателем. Пустой — «без
     смены»; тот же отпечаток — ничего; пока решения этой базы пишет вторая сторона —
-    ждёт возврата эпохи (`st` несёт описатель каждый раз, смена не теряется)."""
+    ждёт возврата эпохи (`st` несёт описатель каждый раз, смена не теряется). Сказанное —
+    событиями в той же транзакции, что и запись; ответ — пустой перечень."""
     if not descriptor:
         return []
     cur = self.rsv_get("rsv_peer_admin")
     if cur.get("print") == idwire.descriptor_print(descriptor) or self.reserve_following():
         return []
     with self.db.transaction(immediate=True):
-        rec, notes = self._peer_admin_apply(descriptor, name, cur)
+        rec, said = self._peer_admin_apply(descriptor, name, cur)
         if rec != cur:
             self.rsv_put("rsv_peer_admin", rec)
+        for say in said:
+            say()
     if rec.get("print") != cur.get("print"):              # роль применена: привязки сменились
         try:
             access_cache.invalidate_all()
         except Exception:                                 # noqa: BLE001
             pass
-    return notes
+    return []
 
 def _peer_admin_link(self, descriptor: list, name: str) -> None:
     """Сопряжение: описатель второй стороны — в роль и в запись (зовётся в транзакции записи
@@ -335,7 +331,7 @@ def _peer_admin_link(self, descriptor: list, name: str) -> None:
     повторит и скажет администратору."""
     rec: dict = {}
     if descriptor:
-        rec, _notes = self._peer_admin_apply(descriptor, name, {})
+        rec, _said = self._peer_admin_apply(descriptor, name, {})
         rec.pop("clash", None)                            # сказать некуда — скажет первый st
         rec.setdefault("admin_id", int(idwire.subjects(descriptor)[0]))
     rec.update(admin_id=int(rec.get("admin_id") or 0), opened=False, opened_by=[], bound_at=timeutil.now_iso())

@@ -22,8 +22,10 @@ import pytest
 
 from awgbot.domain.services.reserve import compat
 from awgbot.infra import rsvzone
+from awgbot.proto import events as ev
 from awgbot.util import timeutil
 
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration.test_reserve_package import _ack, _tick, clock, paired
 
@@ -50,16 +52,19 @@ def fresh_pair(services, rsv, monkeypatch):
 
 
 def test_an_unconfirmed_pair_is_kept_for_ten_minutes(fresh_pair):
+    eventkit.take(fresh_pair)
     assert fresh_pair.reserve_pair_confirm_tick() == [] and fresh_pair.reserve_paired()
+    assert not eventkit.take(fresh_pair)
 
 
 def test_a_pair_without_a_session_for_ten_minutes_is_taken_away_with_one_notice(fresh_pair):
     fresh_pair.rsv_update("rsv_peer_state", linked_at=_ago(601))
-    notes = fresh_pair.reserve_pair_confirm_tick()
+    eventkit.take(fresh_pair)
+    assert fresh_pair.reserve_pair_confirm_tick() == []
     assert not fresh_pair.reserve_paired(), "пара без единой сессии на новых ключах осталась"
-    assert len(notes) == 1 and "Beta" in notes[0].text, [n.text for n in notes]
-    assert not notes[0].text.rstrip().endswith("."), "уведомления без точки в конце"
-    assert fresh_pair.reserve_pair_confirm_tick() == [], "второе уведомление о той же паре"
+    told = [(e.kind, e.role, e.fields) for e in eventkit.take(fresh_pair)]
+    assert told == [(ev.evt_reservePair_unconfirmed, "admin", {"peer": "Beta"})], told
+    assert fresh_pair.reserve_pair_confirm_tick() == [] and not eventkit.take(fresh_pair), "второе уведомление о той же паре"
 
 
 def test_the_first_session_confirms_the_pair_and_resends_the_zone_sides(fresh_pair):

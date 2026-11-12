@@ -249,6 +249,20 @@ def test_unpairing_in_an_episode_goes_home_and_tells_the_reason(rf):
         eventkit.names(notes)
 
 
+def test_the_unpairing_reason_is_told_by_the_next_tick_not_by_the_unpairing(rf):
+    """Уход со слота при удалении пары решается в удалении, а говорится следующим тактом — после
+    самого удаления, как прежде; код причины — «пары нет»."""
+    _to_peer(rf)
+    eventkit.take(rf)
+    rf.reserve_unpair()
+    assert not eventkit.queued(rf, ev.evt_reserveSwitch_rf_transit_lost), "сказано посреди удаления пары"
+    assert rf.reserve_rfpeer_tick() == []
+    lost = eventkit.queued(rf, ev.evt_reserveSwitch_rf_transit_lost)
+    assert [(e.role, e.fields) for e in lost] == [("admin", {"peer": "Beta", "reason": "unpaired"})], lost
+    assert rf.reserve_rfpeer_tick() == [] and len(eventkit.queued(rf, ev.evt_reserveSwitch_rf_transit_lost)) == 1, \
+        "отложенное сказано второй раз"
+
+
 def test_manual_hold_keeps_the_own_slot(rf):
     _ready(rf)
     rf.db.set_state(rf._RT_HOLD_KEY, "1")

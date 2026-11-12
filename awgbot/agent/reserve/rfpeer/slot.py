@@ -5,11 +5,10 @@ import time
 
 from awgbot.common import config, settings
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 from awgbot.render.reserve.events import words as _words
 import logging
-from typing import Any
+from typing import Any, Callable
 
 log = logging.getLogger("awgbot.services")
 
@@ -71,11 +70,11 @@ def _rf_pair_alive(self) -> bool:
     return ok
 
 # ── такт (после такта живости слотов) ───────────────────────────────────
-def reserve_rf_slot_sync(self) -> list[Notification]:
+def reserve_rf_slot_sync(self) -> list:
     """Наличие слота по смене — `AllowedIPs`, файл, файервол, политика слота; слот пропал при
     активном — сразу на первый свой (Т-РТ8 при мёртвых своих, Т-РТ7 при живом); факт
-    пользования — `st.rfp.use`; переходы на слот и обратно — Т-РТ6/Т-РТ7."""
-    notes: list[Notification] = []
+    пользования — `st.rfp.use`; переходы на слот и обратно — Т-РТ6/Т-РТ7. Сказанное — событиями;
+    ответ — пустой перечень."""
     slot = self.rt_peer_slot()                              # рукопожатие — из кэша такта живости (10 с)
     cur = self.rsv_get("rsv_rfpeer")
     had = bool(cur.get("slot"))
@@ -95,7 +94,8 @@ def reserve_rf_slot_sync(self) -> list[Notification]:
         self._rf_file_sync()
         self._rf_firewall_refresh()
         if not has:
-            notes += self._rf_slot_gone(cur)
+            for say in self._rf_slot_gone(cur):
+                say()
             try:
                 slotpolicy.drop_slot_policy(RF_PEER_ID, RF_PEER_IF)
             except Exception as e:                        # noqa: BLE001
@@ -129,9 +129,8 @@ def reserve_rf_slot_sync(self) -> list[Notification]:
         if hasattr(self, "reserve_st_sent_reset"):
             self.reserve_st_sent_reset()
         log.warning("транзит: РФ-доступ через шлюзы «%s» — свои не отвечают", name)
-        notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                  text=rn.rf_transit_on(name, since, self._rf_min_interval_until()),
-                                  kind=ev.evt_reserveSwitch_rf_transit_on))
+        self.agent.events.emit(ev.evt_reserveSwitch_rf_transit_on, "",
+                               {"peer": name, "since": since, "until": self._rf_min_interval_until()})
     elif not using and use:
         self.rsv_update("rsv_rfpeer", use=None)
         if hasattr(self, "reserve_st_sent_reset"):
@@ -139,9 +138,8 @@ def reserve_rf_slot_sync(self) -> list[Notification]:
         own = self.active_gateway()
         if own is not None and not self.rt_is_peer_slot(own) and self._rf_own_alive(own):
             log.info("транзит: свой слот %s ожил — РФ-доступ обратно", own.id)
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_transit_back(name, *self._rf_gw_title(own)),
-                                      kind=ev.evt_reserveSwitch_rf_transit_back))
-    return notes
+            self.agent.events.emit(ev.evt_reserveSwitch_rf_transit_back, "", _rf_back_fields(self, name, own))
+    return []
 
 def _rf_allowed_narrow(self, quiet: bool = False) -> None:
     try:
@@ -175,9 +173,11 @@ def _rf_min_interval_until(self) -> str:
     mins = settings.get_int("app.routing.failover.min_interval_minutes", 10)
     return timeutil.to_iso(timeutil.shift(timeutil.now(), mins * 60))
 
-def _rf_slot_gone(self, cur: dict, why_code: str = "") -> list[Notification]:
+def _rf_slot_gone(self, cur: dict, why_code: str = "") -> list[Callable[[], object]]:
     """Слот пропал (отзыв согласия, обрыв линка пары, удаление пары): при активном 29 —
-    сразу на первый свой; свои мертвы — Т-РТ8 один раз на причину, живой — Т-РТ7."""
+    сразу на первый свой; свои мертвы — Т-РТ8 один раз на причину, живой — Т-РТ7. Ответ —
+    что сказать — выпуски событий: исполняет их вызывающий — такт сразу, удаление пары —
+    следующим тактом, как прежде."""
     name = self.reserve_peer_name()
     raw = self.db.get_state(self._RT_ACTIVE_KEY) or ""
     if raw != str(RF_PEER_ID):
@@ -213,15 +213,15 @@ def _rf_slot_gone(self, cur: dict, why_code: str = "") -> list[Notification]:
         why_code = code if code in ("off", "down", "no_gw", "rt_off", "peer") else \
             ("unpaired" if not self.reserve_paired() else "link")
     if not own_dead:
-        return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_transit_back(name, *self._rf_gw_title(first)),
-                             kind=ev.evt_reserveSwitch_rf_transit_back)]
+        back = _rf_back_fields(self, name, first)
+        return [lambda: self.agent.events.emit(ev.evt_reserveSwitch_rf_transit_back, "", back)]
     why = lost_why(why_code, name)
     lost = dict(cur.get("lost") or {})
     if lost.get("why") == why and lost.get("told"):
         return []
     self.rsv_update("rsv_rfpeer", lost={"at": timeutil.now_iso(), "why": why, "told": True})
-    return [Notification(tg_id=int(config.ADMIN_ID), critical=True, text=rn.rf_transit_lost(name, why),
-                         kind=ev.evt_reserveSwitch_rf_transit_lost)]
+    lost_fields = {"peer": name, "reason": why_code}
+    return [lambda: self.agent.events.emit(ev.evt_reserveSwitch_rf_transit_lost, "", lost_fields)]
 
 # ── для текстов ─────────────────────────────────────────────────────────
 def _rf_gw_title(self, g) -> tuple[str, str]:
@@ -229,6 +229,11 @@ def _rf_gw_title(self, g) -> tuple[str, str]:
     name = self._gw_name(g) if hasattr(self, "_gw_name") else ""
     label = str(getattr(g, "label", "") or "") if getattr(g, "device_id", 0) else ""
     return name, label
+
+def _rf_back_fields(svc, peer: str, g) -> dict:
+    """Поля Т-РТ7: второй сервер, свой шлюз ссылкой и его подпись (`svc` — прежний слой)."""
+    gw_name, label = svc._rf_gw_title(g)
+    return {"peer": peer, "gateway": {"id": int(g.id), "name": str(gw_name)}, "label": label}
 
 def reserve_rf_no_backup_code(self) -> str:
     """Код причины, почему запасного РФ-доступа через второй сервер нет (off, no_gw, rt_off, down,

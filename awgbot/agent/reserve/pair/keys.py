@@ -132,8 +132,8 @@ def reserve_keys_after_foreign_open(self, out: dict, *, by_out: bool, why: str) 
     тактом); токен DNS был у резерва — просьба сменить. Без моего K — по СВОЕЙ отметке
     (`by_out`: эпизод away и `go` я не отдавал) или по отметке `compromised` (слово резерва
     `st.exposed` о текущем поколении). Один раз на эпизод: новое поколение снимает отметку,
-    а `exposed` прежнего поколения больше не совпадает. Возвращает уведомления."""
-    from awgbot.agent.kernel.transit import Notification
+    а `exposed` прежнего поколения больше не совпадает. Просьба сменить токен — событием;
+    возвращает пустой перечень (уведомлений у пути больше нет)."""
     keys = self.reserve_keys()
     kind = str(out.get("kind") or "")
     foreign = False
@@ -153,8 +153,7 @@ def reserve_keys_after_foreign_open(self, out: dict, *, by_out: bool, why: str) 
         self.rsv_update("rsv_keys", code_notify_why=why)
     log.warning("резерв: пакет открывали без моего K — новое поколение ключа%s (%s)", " и новый код" if by_code else "", why)
     if self.reserve_dns_automatic():
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.dns_token_rotate(self.reserve_peer_name()),
-                             kind=ev.evt_reserveSwitch_dns_token_rotation_needed)]
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_token_rotation_needed, "", {"peer": self.reserve_peer_name()})
     return []
 
 def reserve_exposed_in(self, exposed) -> list:

@@ -41,7 +41,13 @@ def _st(**over) -> dict:
 @pytest.fixture()
 def paired(services, rsv):
     rc.pair_as_inviter(services, rsv)
+    eventkit.take(services)
     return rsv
+
+
+def _told(services, kind: str) -> list:
+    """События `kind`, выпущенные с прошлого вызова (очередь забирается целиком)."""
+    return [e for e in eventkit.take(services) if e.kind == kind]
 
 
 # ── st ───────────────────────────────────────────────────────────────────────
@@ -54,23 +60,24 @@ def test_my_st_passes_the_dictionary_and_says_who_my_admin_is(services, paired):
 
 def test_a_changed_admin_id_rebinds_the_role_and_notifies_once(services, paired):
     access_cache.put(777, "client", None)
-    notes = services.reserve_st_in(_st(admin_id=555))
+    services.reserve_st_in(_st(admin_id=555))
     assert services.reserve_peer_admin_id() == 555
     assert services.reserve_is_peer_admin(555) and not services.reserve_is_peer_admin(PEER_ADMIN), \
         "прежний аккаунт сохранил роль"
     assert access_cache.get(777) is None, "кэш доступа не сброшен — прежний аккаунт ещё 15 с с ролью"
-    changed = eventkit.of(notes, ev.evt_reservePair_admin_changed)
-    assert len(changed) == 1 and changed[0].tg_id == ADMIN, notes
-    again = services.reserve_st_in(_st(admin_id=555))
-    assert not eventkit.of(again, ev.evt_reservePair_admin_changed), "уведомление о смене админа второй раз"
+    changed = _told(services, ev.evt_reservePair_admin_changed)
+    assert len(changed) == 1 and changed[0].role == "admin" and changed[0].fields == {"peer": "Beta"}, changed
+    services.reserve_st_in(_st(admin_id=555))
+    assert not _told(services, ev.evt_reservePair_admin_changed), "уведомление о смене админа второй раз"
 
 
 def test_the_first_admin_id_binds_quietly(services, rsv):
     """Строка пары без admin_id (0): первое значение — привязка, не «смена»."""
     rc.pair_row(services, admin=0)
-    notes = services.reserve_st_in(_st(admin_id=PEER_ADMIN))
+    eventkit.take(services)
+    services.reserve_st_in(_st(admin_id=PEER_ADMIN))
     assert services.reserve_peer_admin_id() == PEER_ADMIN
-    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed), notes
+    assert not _told(services, ev.evt_reservePair_admin_changed)
 
 
 def test_st_updates_the_name_and_the_address(services, paired):
@@ -97,9 +104,11 @@ def test_st_with_a_new_name_and_a_new_admin_writes_the_pair_row_at_once(services
     assert (peer["name"], peer["host"], services.reserve_peer_admin_id()) == \
         (before["name"], before["host"], PEER_ADMIN), "строка пары записана наполовину"
     assert (before["name"], before["host"]) != ("Beta-2", "203.0.113.70")
+    assert not _told(services, ev.evt_reservePair_admin_changed), "запись сорвалась, а о смене сказано"
     services.reserve_st_in(_st(name="Beta-2", self="203.0.113.70", admin_id=555))
     peer = services.reserve_peer()
     assert (peer["name"], peer["host"], services.reserve_peer_admin_id()) == ("Beta-2", "203.0.113.70", 555)
+    assert len(_told(services, ev.evt_reservePair_admin_changed)) == 1, "смена, записанная вторым st, не сказана"
 
 
 def test_a_newer_peer_turns_its_direction_off_once(services, paired):
@@ -232,9 +241,10 @@ def test_gone_from_the_peer_unpairs_even_while_moved(services, paired):
     """Вторая сторона удалила пару — у неё её больше нет; держать нашу
     половину бессмысленно и в переезде (уведомление объясняет)."""
     services.reserve_set_out("away")
-    notes = services.reserve_peer_gone()
+    eventkit.take(services)
+    assert services.reserve_peer_gone() == []
     assert not services.reserve_paired()
-    assert eventkit.names(notes) == [ev.evt_reservePair_unpaired], eventkit.names(notes)
+    assert eventkit.taken(services) == [(ev.evt_reservePair_unpaired, "", "admin", 0)]
 
 
 def test_unpair_without_a_pair_is_refused(services, rsv):
@@ -270,23 +280,20 @@ class _Rx:
         return out
 
 
-def _texts(acts, kind: str):
-    """Уведомления события `kind` из тактов живости (действие, [уведомления])."""
-    return eventkit.of([n for _, notes in acts for n in notes], kind)
-
-
 def test_down_and_back_notify_once_each(services, paired, monkeypatch):
     rx = _Rx(services, monkeypatch)
     acts = rx.ticks(services, 1000, 1200)
-    downs = _texts(acts, ev.evt_reservePair_peer_down)
-    assert len(downs) == 1 and downs[0].tg_id == ADMIN, downs
+    assert all(notes == [] for _, notes in acts)
+    downs = _told(services, ev.evt_reservePair_peer_down)
+    assert len(downs) == 1 and downs[0].role == "admin", downs
+    assert downs[0].fields == {"peer": "Beta", "since": services.reserve_down_since()}, downs[0].fields
     assert [a for a, _ in acts].count("ping") == 3
     assert [a for a, _ in acts].count("down") == 1, "такт не сказал каналу «down» — полуоткрытая сессия останется"
     assert services.reserve_peer_seen() == "down" and services.reserve_down_since()
     rx.alive = True
     back = rx.ticks(services, 1205, 1400)
-    assert len(_texts(back, ev.evt_reservePair_peer_up)) == 1, back
-    assert not _texts(back, ev.evt_reservePair_peer_down)
+    told = eventkit.take(services)
+    assert [e.kind for e in told] == [ev.evt_reservePair_peer_up], told
     assert [a for a, _ in back].count("up") == 1, "такт не сказал каналу «up» — клиент досиживает отступ"
     assert services.reserve_peer_seen() == "ok" and services.reserve_down_since() == ""
 
@@ -300,10 +307,12 @@ def test_a_word_on_the_channel_after_down_still_says_back_once(services, paired,
     rx = _Rx(services, monkeypatch)
     rx.ticks(services, 1000, 1100)
     assert services.reserve_peer_seen() == "down"
+    eventkit.take(services)
     rx.clock = 1102
     services.reserve_session_opened({"caps": []})
-    back = rx.ticks(services, 1105, 1105)                 # счётчик стоит: «снова на связи» — только по слову
-    assert len(_texts(back, ev.evt_reservePair_peer_up)) == 1, f"после слова по каналу «снова на связи» не пришло: {back}"
+    rx.ticks(services, 1105, 1105)                        # счётчик стоит: «снова на связи» — только по слову
+    back = _told(services, ev.evt_reservePair_peer_up)
+    assert len(back) == 1, f"после слова по каналу «снова на связи» не пришло: {back}"
     assert services.reserve_down_since() == "", "в карточке «нет связи с …» при живой паре"
 
 

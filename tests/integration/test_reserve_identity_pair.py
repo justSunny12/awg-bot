@@ -135,12 +135,15 @@ def test_a_changed_peer_admin_waits_for_the_epoch_and_then_rebinds_once(duo):
     `st` меняет роль, уведомление одно."""
     fp._ivan(duo)
     fp._away(duo)
-    notes = duo.st_b(admin_id=555)
-    assert duo.a.reserve_peer_admin_id() == rc.PEER_ADMIN and not eventkit.of(notes, ev.evt_reservePair_admin_changed)
+    eventkit.take(duo.a)
+    duo.st_b(admin_id=555)
+    told = [e for e in eventkit.take(duo.a) if e.kind == ev.evt_reservePair_admin_changed]
+    assert duo.a.reserve_peer_admin_id() == rc.PEER_ADMIN and not told
     duo.a.db.jrn_pass(holder="self", role="holder", why="тест: эпоха вернулась")
-    notes = duo.st_b(admin_id=555)
+    duo.st_b(admin_id=555)
     assert duo.a.reserve_peer_admin_id() == 555 and duo.a.reserve_is_peer_admin(555)
-    assert len(eventkit.of(notes, ev.evt_reservePair_admin_changed)) == 1, eventkit.names(notes)
+    told = [e for e in eventkit.take(duo.a) if e.kind == ev.evt_reservePair_admin_changed]
+    assert len(told) == 1, told
     assert _one(duo.a.db, "SELECT COUNT(*) FROM participant_roles WHERE role = 'peer_admin'") == 1
 
 

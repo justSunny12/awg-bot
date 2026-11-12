@@ -322,8 +322,8 @@ def test_a_bot_failure_after_done_is_the_same_rule_and_loud(host, monkeypatch):
     host.clock.advance(inbound.TAKEN_WAIT_S + 1)
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "serving" and svc.rsv_get("rsv_in").get("keep_k") == "tg"
-    assert notices(acts)[0].force_sound \
-        and eventkit.names(notices(acts))[:1] == [ev.evt_channel_guest_not_answering], eventkit.names(notices(acts))
+    told = eventkit.queued(svc, ev.evt_channel_guest_not_answering)
+    assert [(e.role, e.urgency) for e in told] == [("admin", "critical")], (told, eventkit.names(notices(acts)))
     assert svc.reserve_st_body()["in_keep"]["k"] == "tg"
     _no_teardown(host)
 

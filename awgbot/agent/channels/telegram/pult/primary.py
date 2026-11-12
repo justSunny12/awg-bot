@@ -26,11 +26,10 @@ from __future__ import annotations
 import random
 import time
 
-from awgbot.common import config
 from awgbot.common import livestep
 
 from awgbot.agent.channels.telegram import right
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -147,11 +146,9 @@ def reserve_pult_taken(self, by: str = "auto") -> list[tuple]:
                         pult_give_mono=0)
     name = self.reserve_peer_name()
     log.warning("резерв: пульт здесь — Telegram бота у меня, пользователи по-прежнему на «%s»; журнал следует", name)
-    if by == "cli":
-        return [("live",)]
-    return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                text=rp.pult_taken(name, PULT_AFTER_S // 60),
-                                                kind=ev.evt_channel_taken)])]
+    if by != "cli":
+        self.agent.events.emit(ev.evt_channel_taken, "", {"peer": name, "after": PULT_AFTER_S})
+    return [("live",)]
 
 def reserve_pult_webhook_back(self) -> list[tuple]:
     """Поллинг здесь получил 409 (или getWebhookInfo показал вебхук): Telegram снова у бота
@@ -167,8 +164,8 @@ def reserve_pult_webhook_back(self) -> list[tuple]:
         return []
     name = self.reserve_peer_name()
     log.warning("резерв: вебхук снова у «%s» — Telegram отдан, пульт снят", name)
-    return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rp.pult_handed(name),
-                                                kind=ev.evt_channel_handed)])]
+    self.agent.events.emit(ev.evt_channel_handed, "", {"peer": name})
+    return [("live",)]
 
 # ── отдача ──────────────────────────────────────────────────────────────
 def _pult_giving(self, out: dict) -> bool:

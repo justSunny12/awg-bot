@@ -67,14 +67,18 @@ def reserve_rfpeer_tick(self) -> list[Notification]:
     резерва: удаление пары (`reserve_rfpeer_drop` под тем же замком) снимает
     правило, файл и состояние, и такт, начавшийся до него, не должен
     записать их заново уже без пары — иначе файл согласия и правило
-    транзита пережили бы пару до следующего сопряжения."""
+    транзита пережили бы пару до следующего сопряжения. Слот и его переходы говорят
+    событиями; ответ — уведомления эпизода второй стороны."""
     if not self.reserve_paired():
-        return list(self.__dict__.pop("_rf_pending_notes", None) or [])   # уход со слота при удалении пары (reserve_rfpeer_drop)
+        # уход со слота при удалении пары (reserve_rfpeer_drop) — этим тактом, после самого удаления
+        for say in self.__dict__.pop("_rf_pending_notes", None) or ():
+            say()
+        return []
     notes: list[Notification] = []
     try:
         with _LOCK:
             if self.reserve_paired():
-                notes += self._rf_offer_sync()
+                self._rf_offer_sync()
     except Exception as e:                                # noqa: BLE001
         log.warning("РФ-доступ через второй сервер: согласие: %s", e)
     try:
@@ -83,7 +87,7 @@ def reserve_rfpeer_tick(self) -> list[Notification]:
         log.warning("РФ-доступ через второй сервер: эпизод второй стороны: %s", e)
     if hasattr(self, "reserve_rf_slot_sync"):
         try:
-            notes += self.reserve_rf_slot_sync()
+            self.reserve_rf_slot_sync()
         except Exception as e:                            # noqa: BLE001
             log.warning("РФ-доступ через второй сервер: слот: %s", e)
     return notes

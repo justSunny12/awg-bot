@@ -75,7 +75,7 @@ def test_forced_home_with_an_empty_reserve_after_a_move_by_points_makes_a_new_ge
     assert svc.reserve_out() == "home"
     assert _gens(svc) == (m0 + 1, c0), f"резерв знал M, а поколение прежнее: {_gens(svc)}"
     assert svc.reserve_code() == code0 and not svc.reserve_code_notify_pending(), "по точкам код сменился"
-    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed), _texts(acts)
+    assert eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed), _texts(acts)
     svc.reserve_out_tick()
     rm.st_in(svc, **{"in": "idle"})
     assert _gens(svc)[0] == m0 + 1, "поколение сменилось второй раз за тот же эпизод"

@@ -28,7 +28,7 @@ from awgbot.common import backoff
 from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 import logging
-from typing import Any
+from typing import Any, Callable
 
 log = logging.getLogger("awgbot.services")
 
@@ -194,7 +194,7 @@ def reserve_tg_pool_tick(self, now: float | None = None) -> list[Notification]:
             continue
         announced[str(asn)] = prefixes
         fetched_any = True
-    notes: list[Notification] = []
+    said: list[Callable[[], object]] = []                 # события — после записи отметок, как прежде отправка
     told = dict(data.get("told") or {})
     name = self.reserve_peer_name()
     data["error"] = "; ".join(errors)
@@ -211,14 +211,12 @@ def reserve_tg_pool_tick(self, now: float | None = None) -> list[Notification]:
         data["pool"] = [x["prefix"] for x in kept]
         if lost and told.get("core") != ",".join(lost):
             told["core"] = ",".join(lost)
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_core_lost(lost[0]), silent=True,
-                                      kind=ev.evt_channel_pool_core_lost))
+            said.append(lambda p=lost[0]: self.agent.events.emit(ev.evt_channel_pool_core_lost, "", {"prefix": p}))
         elif not lost and told.get("core"):
             told["core"] = ""
         if told.get("stale"):
             told["stale"] = ""
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_ok(), silent=True,
-                                      kind=ev.evt_channel_pool_ok))
+            said.append(lambda: self.agent.events.emit(ev.evt_channel_pool_ok, "", {}))
     else:
         # ни одна AS не ответила: пул прежний; застой считается от последнего удачного
         # обновления, а до первого — от первой неудачи (свежая пара — не «давно»)
@@ -230,16 +228,19 @@ def reserve_tg_pool_tick(self, now: float | None = None) -> list[Notification]:
             age = 0.0
         if age >= cfg["stale_days"] * 86400 and not told.get("stale"):
             told["stale"] = timeutil.now_iso()
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=self._rn().tg_pool_stale(str(data.get("fetched_at") or "")), silent=True,
-                                      kind=ev.evt_channel_pool_stale))
+            fetched = str(data.get("fetched_at") or "")
+            stale = {"since": fetched} if fetched else {}
+            said.append(lambda f=stale: self.agent.events.emit(ev.evt_channel_pool_stale, "", f))
         log.warning("пул Telegram: анонсы не обновлены (%s) — пул прежний", data["error"])
     if fetched_any:
         data.pop("first_fail_at", None)
     data["told"] = told
     _write(data)
-    if notes:
-        log.info("пул Telegram для «%s»: %d уведомлений", name, len(notes))
-    return notes
+    for say in said:
+        say()
+    if said:
+        log.info("пул Telegram для «%s»: %d уведомлений", name, len(said))
+    return []
 
 def _core() -> list[str]:
     return list(nftguard.DEFAULT_TG_POOL)

@@ -172,33 +172,42 @@ def test_unpairing_drops_the_zone_sides(both):
 
 # ── Т-РУ18 ──────────────────────────────────────────────────────────────────
 
+def _links_tick(both) -> list:
+    """Такт Т-РУ18; ответ — события, выпущенные им (уведомлений такт больше не возвращает)."""
+    assert both.reserve_gw_links_tick() == []
+    return eventkit.take(both)
+
+
 def test_a_gateway_off_the_reserve_for_10_minutes_is_told_once_and_its_return_too(both, monkeypatch):
     snaps = {1: {"rsv": {"seen": "ok"}}, 2: {"rsv": {"seen": "ok"}}}
     monkeypatch.setattr(both, "gwlink_snapshot", lambda slot: snaps.get(slot, {}))
     monkeypatch.setattr(both, "gwlink_session", lambda slot: {"since": "x", "caps": ["cfg1", "rsv1"] if slot != 3 else ["cfg1"]})
-    assert not both.reserve_gw_links_tick()
+    eventkit.take(both)
+    assert not _links_tick(both)
     recent = timeutil.to_iso(timeutil.now())
     snaps[2] = {"rsv": {"seen": "down", "since": recent}}
-    assert not both.reserve_gw_links_tick(), "Т-РУ18 раньше 10 минут"
+    assert not _links_tick(both), "Т-РУ18 раньше 10 минут"
     old = timeutil.to_iso(timeutil.now().replace(year=2025))
     snaps[2] = {"rsv": {"seen": "down", "since": old}}
-    first = both.reserve_gw_links_tick()
-    assert eventkit.names(first) == [ev.evt_reservePair_gateway_link_down] and "«GW2»" in first[0].text, \
-        eventkit.names(first)
-    assert not first[0].text.endswith(".")
-    assert not both.reserve_gw_links_tick(), "Т-РУ18 повторилось"
+    first = _links_tick(both)
+    assert [(e.kind, e.role) for e in first] == [(ev.evt_reservePair_gateway_link_down, "admin")], first
+    assert first[0].fields == {"gateway": {"id": 2, "name": "GW2"}, "peer": "Beta", "since": old}, first[0].fields
+    assert not _links_tick(both), "Т-РУ18 повторилось"
     snaps[2] = {"rsv": {"seen": "ok"}}
-    back = both.reserve_gw_links_tick()
-    assert eventkit.names(back) == [ev.evt_reservePair_gateway_link_up], eventkit.names(back)
+    back = _links_tick(both)
+    assert [(e.kind, e.fields) for e in back] == \
+        [(ev.evt_reservePair_gateway_link_up, {"gateway": {"id": 2, "name": "GW2"}, "peer": "Beta"})], back
 
 
 def test_all_gateways_off_the_reserve_get_one_extra_line(both, monkeypatch):
     old = timeutil.to_iso(timeutil.now().replace(year=2025))
     monkeypatch.setattr(both, "gwlink_snapshot", lambda slot: {"rsv": {"seen": "down", "since": old}})
     monkeypatch.setattr(both, "gwlink_session", lambda slot: {"since": "x", "caps": ["cfg1", "rsv1"] if slot != 3 else ["cfg1"]})
-    got = both.reserve_gw_links_tick()
-    assert len(got) == 3 and eventkit.names(got)[-1] == ev.evt_reservePair_gateways_all_down, eventkit.names(got)
-    assert not both.reserve_gw_links_tick()
+    eventkit.take(both)
+    got = _links_tick(both)
+    assert len(got) == 3 and got[-1].kind == ev.evt_reservePair_gateways_all_down, [e.name for e in got]
+    assert got[-1].fields == {"peer": "Beta", "since": old}, got[-1].fields
+    assert not _links_tick(both)
 
 
 def test_the_section_says_away_only_while_clients_are_at_the_reserve(both):

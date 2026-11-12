@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 
@@ -82,7 +83,8 @@ def test_the_pult_of_the_primary_counts_as_given_back(svc):
     inn = _inn(svc)
     assert inn.get("pult_back") == PULT and not inn.get("pult_retaken")
     assert svc.reserve_pult_hold_why() == ""
-    assert svc.reserve_pult_seen_notes() == [], "отданный пульт — снова уведомление"
+    eventkit.take(svc)
+    assert svc.reserve_pult_seen_notes() == [] and not eventkit.take(svc), "отданный пульт — снова уведомление"
     rm.st_in(svc, out="away", tg_pult="2026-10-21T04:00:00+05:00", **{"in": "serving"})
     assert svc.reserve_guest_tg_view()["go"] is False, "новый пульт основы не держит вебхук"
 

@@ -233,13 +233,16 @@ def test_quorum_enabled_for_one_person_is_one_message(shared):
 
 # ── «сменился администратор» — когда сменился человек ────────────────────────
 
-def _changed(notes) -> list[int]:
-    return eventkit.to(notes, ev.evt_reservePair_admin_changed)
+def _changed(services, **over) -> list[str]:
+    """`st` второй стороны и кому этим шагом сказано «сменился администратор» — роли адресатов."""
+    eventkit.take(services)                               # выпущенное до шага — не его
+    _st(services, **over)
+    return [e.role for e in eventkit.take(services) if e.kind == ev.evt_reservePair_admin_changed]
 
 
 def test_a_second_account_added_is_quiet_and_the_bot_stays_opened(paired):
     paired.reserve_peer_admin_opened(PEER_ADMIN)
-    assert _changed(_st(paired, admin=rc.desc(PEER_ADMIN, SECOND))) == []
+    assert _changed(paired, admin=rc.desc(PEER_ADMIN, SECOND)) == []
     rec = paired.rsv_get("rsv_peer_admin")
     assert rec["opened"] is True and rec["opened_by"] == [PEER_ADMIN] and rec["admin_id"] == PEER_ADMIN
     assert paired.reserve_peer_admin_targets() == [PEER_ADMIN], "путь аварийного кода погас после добавления аккаунта"
@@ -248,21 +251,21 @@ def test_a_second_account_added_is_quiet_and_the_bot_stays_opened(paired):
 def test_a_second_account_dropped_is_quiet_and_its_opening_goes_with_it(two_accounts):
     two_accounts.reserve_peer_admin_opened(PEER_ADMIN)
     two_accounts.reserve_peer_admin_opened(SECOND)
-    assert _changed(_st(two_accounts, admin=rc.desc(PEER_ADMIN))) == []
+    assert _changed(two_accounts, admin=rc.desc(PEER_ADMIN)) == []
     assert two_accounts.rsv_get("rsv_peer_admin")["opened_by"] == [PEER_ADMIN]
     assert two_accounts.reserve_peer_admin_targets() == [PEER_ADMIN]
 
 
 def test_everyone_who_opened_the_bot_gone_from_the_descriptor_is_a_change(two_accounts):
     two_accounts.reserve_peer_admin_opened(SECOND)
-    assert _changed(_st(two_accounts, admin=rc.desc(PEER_ADMIN))) == [ADMIN]
+    assert _changed(two_accounts, admin=rc.desc(PEER_ADMIN)) == ["admin"]
     assert not two_accounts.rsv_get("rsv_peer_admin")["opened"]
     assert two_accounts.reserve_peer_admin_targets() == []
 
 
 def test_another_main_account_is_a_change(paired):
     paired.reserve_peer_admin_opened(PEER_ADMIN)
-    assert _changed(_st(paired, admin=rc.desc(7903, PEER_ADMIN))) == [ADMIN]
+    assert _changed(paired, admin=rc.desc(7903, PEER_ADMIN)) == ["admin"]
     rec = paired.rsv_get("rsv_peer_admin")
     assert not rec["opened"] and rec["admin_id"] == 7903
 

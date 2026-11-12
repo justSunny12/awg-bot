@@ -31,10 +31,8 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
 from awgbot.common import backoff, livestep
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -70,9 +68,8 @@ def _take_keep_vpn(self, reason: str, mark: dict | None = None) -> list[tuple]:
     name = self.reserve_peer_name()
     log.warning("резерв: пользователи «%s» у меня (запись уже здесь), а бот основы Telegram не взял: %s — "
                 "зона остаётся, захват повторяю", name, reason)
-    return [("fw",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                              text=rn.hosting_without_bot(name, reason),
-                                              kind=ev.evt_channel_guest_not_answering)])]
+    self.agent.events.emit(ev.evt_channel_guest_not_answering, "", {"peer": name, "reason": str(reason)})
+    return [("fw",)]
 
 def _tick_tg_wait(self, inn: dict) -> list[tuple]:
     """serving без `tg_taken`: раз в TG_RETRY_S ± 40 % — отметка `tg_take` на месте и юнит

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import datetime
 import time
+from dataclasses import dataclass
+from typing import Mapping
 
 import pytest
 
@@ -22,8 +24,11 @@ from awgbot.infra import rfacct, routing
 from awgbot.infra.nftguard import collect
 from awgbot.infra import zonexec
 from awgbot.infra.routing import base
+from awgbot.proto import events_load
+from awgbot.render import events as render
 from awgbot.util import timeutil
 
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 
 ADMIN = config.ADMIN_ID
@@ -238,11 +243,45 @@ def fresh_handshake(s) -> None:
 
 def tick(s) -> list:
     """Такт задания живости слотов — как в планировщике: вердикты слотов, затем
-    транзит по их итогу."""
+    транзит по их итогу. Ответ — сказанное за такт: уведомления прежнего пути и события
+    очереди (ждущие забираются из очереди — следующий такт отвечает только за себя)."""
     notes = list(s.routing_liveness_tick())
     notes += s.reserve_rfpeer_tick()
+    notes += told(s)
     s.clock.step(30)
     return notes
+
+
+@dataclass(frozen=True)
+class Said:
+    """Событие очереди так, как его увидит администратор: имя, адресат (роль и, для проверок
+    прежнего вида, аккаунт администратора), срочность, письмо сразу по каталогу, поля и слова
+    шаблона (ссылки — именами)."""
+    kind: str
+    variant: str
+    role: str
+    pid: int
+    urgency: str
+    fields: Mapping[str, object]
+    tg_id: int
+    text: str
+    silent: bool
+    critical: bool
+    force_sound: bool
+
+
+def told(s) -> list[Said]:
+    """Ждущие события очереди — забрать (без действия после доставки) и показать словами."""
+    out = []
+    for e in eventkit.take(s):
+        tpl = render.find(e.kind, e.variant, e.role)
+        assert tpl is not None, f"у события {e.name} нет шаблона"
+        text = render.resolve_refs(tpl.marked(e.fields, config.TZ), lambda kind, ident: None)
+        mail_now = events_load.catalog()[e.kind].resolved(e.variant).mail_now
+        out.append(Said(kind=e.kind, variant=e.variant, role=e.role, pid=e.pid, urgency=e.urgency,
+                        fields=dict(e.fields), tg_id=int(ADMIN) if e.role == "admin" else 0, text=text,
+                        silent=e.urgency == "silent", critical=mail_now, force_sound=e.urgency == "critical"))
+    return out
 
 
 def ticks(s, n: int) -> list:

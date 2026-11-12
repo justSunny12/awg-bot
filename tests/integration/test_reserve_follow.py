@@ -214,7 +214,7 @@ def test_a_return_without_a_replica_reaches_the_end_with_its_report(world, kind,
     assert len(report) == 1, f"итог возврата не ушёл админу: {texts}"
     assert "Гостевой экземпляр на «Beta» уже остановлен — несинхронизированные изменения могут быть утеряны" in report[0], report[0]
     assert "&lt;" not in report[0] and "&amp;" not in report[0], f"строка отчёта экранирована дважды: {report[0]}"
-    token = eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed)
+    token = eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed)
     gen_after = int(svc.rsv_get("rsv_keys").get("m_gen") or 0)
     if rotate:
         assert len(token) == 1, f"после аварийного переезда нет просьбы сменить токен DNS: {texts}"

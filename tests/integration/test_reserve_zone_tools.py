@@ -16,7 +16,7 @@ import threading
 
 import pytest
 
-from awgbot.common import config, settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.reserve import invite as invitemod
 from awgbot.infra import rsvzone
@@ -232,42 +232,50 @@ def test_a_broken_time_mark_means_retry_now(services, host):
     assert len(host.installs) == 1
 
 
+def _tools(services) -> list:
+    """Такт пакетов зоны; ответ — события, выпущенные им (уведомлений такт больше не возвращает)."""
+    assert services.reserve_tools_tick() == []
+    return eventkit.take(services)
+
+
 def test_a_failure_is_told_to_the_admin_once(services, host):
     """Отказ — одно уведомление админу с причиной; следующие такты (и повтор
     через шесть часов с тем же отказом) молчат."""
     rc.pair_row(services)
+    eventkit.take(services)
     host.fail = "apt-get: E: Unable to locate package <dnsmasq>"
-    assert services.reserve_tools_tick() == [], "уведомление раньше, чем установка закончилась"
+    assert _tools(services) == [], "уведомление раньше, чем установка закончилась"
     _join()
-    notes = services.reserve_tools_tick()
-    assert eventkit.names(notes) == [ev.evt_reservePair_zone_tools_failed] and notes[0].tg_id == int(config.ADMIN_ID), notes
-    assert "не поставились пакеты: apt-get: E: Unable to locate package &lt;dnsmasq&gt;" in notes[0].text, notes[0].text
-    assert "<code>apt-get install dnsmasq conntrack</code>" in notes[0].text
-    assert services.reserve_tools_tick() == [], "отказ сообщён второй раз"
+    told = _tools(services)
+    assert [(e.kind, e.role, e.fields) for e in told] == \
+        [(ev.evt_reservePair_zone_tools_failed, "admin", {"reason": host.fail})], told
+    assert _tools(services) == [], "отказ сообщён второй раз"
     services.rsv_update("rsv_view", tools_at=_ago(7))
-    services.reserve_tools_tick()
+    assert _tools(services) == []
     _join()
-    assert services.reserve_tools_tick() == [], "повтор с тем же отказом — снова уведомление"
+    assert _tools(services) == [], "повтор с тем же отказом — снова уведомление"
     assert len(host.installs) == 2
 
 
 def test_after_a_success_a_new_failure_is_told_again(services, host):
     rc.pair_row(services)
+    eventkit.take(services)
     host.fail = "apt-get: первый отказ"
-    services.reserve_tools_tick()
+    _tools(services)
     _join()
-    assert len(services.reserve_tools_tick()) == 1
+    assert len(_tools(services)) == 1
     host.fail = ""
     services.rsv_update("rsv_view", tools_at=_ago(7))
-    services.reserve_tools_tick()
+    _tools(services)
     _join()
     host.plan.update(dnsmasq="no")                   # пакет снова пропал (сняли руками)
     host.fail = "apt-get: второй отказ"
     services.rsv_update("rsv_view", tools_at=_ago(7))
-    services.reserve_tools_tick()
+    _tools(services)
     _join()
-    notes = services.reserve_tools_tick()
-    assert eventkit.names(notes) == [ev.evt_reservePair_zone_tools_failed] and "второй отказ" in notes[0].text, notes
+    told = _tools(services)
+    assert [e.kind for e in told] == [ev.evt_reservePair_zone_tools_failed] and \
+        "второй отказ" in str(told[0].fields["reason"]), told
 
 
 def test_the_tick_is_silent_and_installs_nothing_without_a_pair_and_without_readiness(services, host):
@@ -314,9 +322,11 @@ async def test_the_slow_tick_brings_the_tools_failure_to_the_admin_even_if_the_r
     _join()
     assert h.installs == [["dnsmasq", "conntrack"]], "медленный такт не запустил установку"
     wired.ran.clear()
+    eventkit.take(svc)
     await wired.jobs["rsv_slow_tick"][0]()
-    notes = [n for r in wired.ran for a in r if a[0] == "notify" for n in a[1]]
-    assert eventkit.names(notes) == [ev.evt_reservePair_zone_tools_failed] and "apt-get: E: сеть недоступна" in notes[0].text, wired.ran
+    told = [(e.kind, e.fields) for e in eventkit.take(svc)]
+    assert told == [(ev.evt_reservePair_zone_tools_failed, {"reason": "apt-get: E: сеть недоступна"})], told
     wired.ran.clear()
     await wired.jobs["rsv_slow_tick"][0]()
     assert not [a for r in wired.ran for a in r if a[0] == "notify"], f"отказ сообщён второй раз: {wired.ran}"
+    assert not eventkit.take(svc), "отказ сообщён второй раз"

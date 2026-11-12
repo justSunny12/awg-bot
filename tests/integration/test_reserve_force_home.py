@@ -183,6 +183,7 @@ def test_the_reserve_back_without_my_guest_drops_the_mark_with_a_new_k_and_one_n
     k = gone.svc.reserve_k()
     rm.st_in(gone.svc, **{"in": "idle"})
     gone.svc._lv.state = "ok"                                   # живость — словом канала, не одним st
+    eventkit.take(gone.svc)
     acts = gone.svc.reserve_out_tick()
     assert gone.svc.reserve_out() == "home" and not gone.svc.rsv_get("rsv_out").get("await_merge")
     assert gone.svc.reserve_k() != k and _pkg_due(gone.svc), "реплики не будет, а K прежний — резерв его знает"
@@ -191,7 +192,8 @@ def test_the_reserve_back_without_my_guest_drops_the_mark_with_a_new_k_and_one_n
     lost = [n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_forced_without_merge)]
     assert len(lost) == 1 and "«Beta»" in lost[0], texts
     assert not lost[0].rstrip().endswith(".")
-    assert len(texts) == 2 and eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed), texts
+    told = [e.kind for e in eventkit.take(gone.svc)]
+    assert len(texts) == 1 and told == [ev.evt_reserveSwitch_dns_token_rotation_needed], (texts, told)
     assert gone.svc.reserve_out_tick() == [], "уведомление «не вольются» повторилось"
 
 
@@ -219,7 +221,9 @@ def test_a_stale_view_of_the_reserve_does_not_leave_the_return_hanging(gone):
     assert not out.get("await_merge") and gone.svc.reserve_k() != k and _pkg_due(gone.svc), \
         f"возврат без слияния не снял рычаг или оставил K, который знает резерв: {out}"
     texts = [n.text for n in notices(acts)]
-    assert len(eventkit.of(notices(acts), ev.evt_reserveSwitch_forced_without_merge)) == 1 and len(texts) == 2, texts   # и Т-РУ17 (токен DNS)
+    token = eventkit.queued(gone.svc, ev.evt_reserveSwitch_dns_token_rotation_needed)          # и Т-РУ17 (токен DNS)
+    assert len(eventkit.of(notices(acts), ev.evt_reserveSwitch_forced_without_merge)) == 1 and len(texts) == 1 \
+        and len(token) == 1, (texts, token)
 
 
 def test_the_end_of_the_return_drops_the_mark(gone):

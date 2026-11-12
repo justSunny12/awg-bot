@@ -459,7 +459,7 @@ def test_wiped_ends_the_return_with_a_new_k_and_the_old_package_is_unreadable_fo
         seal.open_parts(blob, old_k)
     assert any("1 новый профиль" in n.text for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_returned)), \
         eventkit.names(notices(acts))
-    token_notice = eventkit.of(notices(acts), ev.evt_reserveSwitch_dns_token_rotation_needed)
+    token_notice = eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed)
     assert bool(token_notice) is (kind == "dead"), \
         "просьба сменить токен нужна только после аварийного переезда (токен был у резерва)"
 
@@ -533,7 +533,9 @@ def test_the_generation_changes_after_a_return_only_when_the_package_was_opened_
     assert (int(svc.reserve_keys()["m_gen"]) == m_gen + 1) is regen, f"{tag}: поколение M"
     assert bool(svc.rsv_get("rsv_keys").get("code_notify_why")) is coded, f"{tag}: код админу"
     assert (svc.reserve_code() != code) is coded, f"{tag}: аварийный код"
-    assert bool(eventkit.of(told, ev.evt_reserveSwitch_dns_token_rotation_needed)) is regen, f"{tag}: просьба сменить токен"
+    token = eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed)
+    assert len(token) == int(regen), f"{tag}: просьба сменить токен: {eventkit.names(told)}"
+    assert all(e.fields == {"peer": "Beta"} for e in token), token
 
 
 def test_a_manual_record_gets_a_new_generation_but_no_token_request_after_a_crash_return(away):
@@ -547,7 +549,7 @@ def test_a_manual_record_gets_a_new_generation_but_no_token_request_after_a_cras
     told = notices(svc.reserve_wiped_in())
     assert int(svc.reserve_keys()["m_gen"]) == m_gen + 1
     assert not svc.rsv_get("rsv_keys").get("code_notify_why"), "код админу после переезда по точкам"
-    assert not eventkit.of(told, ev.evt_reserveSwitch_dns_token_rotation_needed), eventkit.names(told)
+    assert not eventkit.queued(svc, ev.evt_reserveSwitch_dns_token_rotation_needed), eventkit.names(told)
 
 
 @pytest.mark.parametrize("in_by", ["k", "share", ""])

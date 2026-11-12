@@ -22,7 +22,6 @@ from awgbot.common import pairproto
 
 
 from awgbot.agent.reserve.pair.floor import st_below_floor
-from awgbot.agent.reserve.pair.peeradmin import peer_admin_changed_note
 from awgbot.agent.reserve.pair.state import _LOCK, PAIR_SENT_MEM, PAIR_SENT_NOT_SESSION, PAIR_SENT_VIEW
 from awgbot.proto import events as ev
 import logging
@@ -319,16 +318,18 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
                 access_cache.invalidate_all()
             except Exception:                         # noqa: BLE001
                 pass
-            if old_admin:
-                notes.append(peer_admin_changed_note(peer["name"] or row.get("name") or "резерв"))
         if fields or admin_changed:
             with self.db.transaction():                  # строка пары — одной записью, как прежде
                 if fields:
                     self.db.reserve_peer_update(**fields)
                 if admin_changed:
                     self.db.reserve_peer_admin_set(new_admin)
+                    if old_admin:                        # первое значение — привязка, не «смена»
+                        # сказано — вместе с записью: сорвалась запись — не сказано, следующий st повторит
+                        self.agent.events.emit(ev.evt_reservePair_admin_changed, "",
+                                               {"peer": peer["name"] or row.get("name") or "резерв"})
         if said:
-            notes.extend(self._peer_admin_take(said, peer["name"] or row.get("name") or "резерв"))
+            self._peer_admin_take(said, peer["name"] or row.get("name") or "резерв")
         notes.extend(self._reserve_compat_notes(peer))
     # мой ключ мог стать известен второму серверу без моего K (точки, код) — поколение сменить
     notes.extend(self.reserve_exposed_in(body.get("exposed")))
@@ -423,7 +424,8 @@ def reserve_pair_confirm_tick(self) -> list[Notification]:
     except Exception as e:                                # noqa: BLE001
         log.warning("резерв: неподтверждённая пара не снята: %s", e)
         return []
-    return [Notification(tg_id=int(config.ADMIN_ID), text=rn.pair_unconfirmed(name), kind=ev.evt_reservePair_unconfirmed)]
+    self.agent.events.emit(ev.evt_reservePair_unconfirmed, "", {"peer": name})
+    return []
 
 def reserve_pair_sent_reset(self) -> None:
     """Новая сессия пары: отметки «отправлено» всех сессионных слов (перечень — state.py)
@@ -484,5 +486,6 @@ def reserve_peer_gone(self) -> list[Notification]:
     except Exception as e:                            # noqa: BLE001
         log.warning("резерв: пара не снята по слову второй стороны: %s", e)
         return []
-    return [Notification(tg_id=int(config.ADMIN_ID), text=rn.peer_unpaired(name), kind=ev.evt_reservePair_unpaired)]
+    self.agent.events.emit(ev.evt_reservePair_unpaired, "", {"peer": name})
+    return []
 

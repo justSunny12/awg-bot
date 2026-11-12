@@ -125,9 +125,8 @@ def reserve_liveness_tick(self, now: float | None = None) -> tuple[str, list[Not
         lv.told = True
         # st до потери связи — устаревший, пока не придёт новый (journal/epoch: «гостя нет»)
         self.rsv_update("rsv_peer_state", down_since=timeutil.now_iso(), st_stale=True)
-        notes.append(Notification(tg_id=int(config.ADMIN_ID),
-                                  text=rn.peer_down(self.reserve_peer_name(), self.reserve_down_since()),
-                                  kind=ev.evt_reservePair_peer_down))
+        self.agent.events.emit(ev.evt_reservePair_peer_down, "",
+                               {"peer": self.reserve_peer_name(), "since": self.reserve_down_since()})
         log.warning("резерв: «%s» недоступен — линк пары молчит", self.reserve_peer_name())
         return "down", notes
     if act == "up":
@@ -139,8 +138,8 @@ def _liveness_up(self) -> list[Notification]:
     self.rsv_update("rsv_peer_state", down_since="")
     self.reserve_st_sent_reset()                          # мой st у неё — до потери связи (st_stale): заново
     log.info("резерв: «%s» снова на связи", self.reserve_peer_name())
-    return [Notification(tg_id=int(config.ADMIN_ID), text=rn.peer_up(self.reserve_peer_name()),
-                         kind=ev.evt_reservePair_peer_up)]
+    self.agent.events.emit(ev.evt_reservePair_peer_up, "", {"peer": self.reserve_peer_name()})
+    return []
 
 def reserve_liveness_word(self) -> list[Notification]:
     """Слово по каналу — жизнь; «снова на связи» после «недоступен» отдаст такт."""

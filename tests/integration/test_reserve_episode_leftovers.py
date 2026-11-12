@@ -257,15 +257,17 @@ def test_a_removed_slot_takes_its_link_down_mark_with_it(both, monkeypatch):
     snaps = {1: {"rsv": {"seen": "ok"}}, 2: {"rsv": {"seen": "down", "since": old}}}
     monkeypatch.setattr(both, "gwlink_snapshot", lambda slot: snaps.get(slot, {}))
     monkeypatch.setattr(both, "gwlink_session", lambda slot: {"since": "x", "caps": ["cfg1", "rsv1"] if slot != 3 else ["cfg1"]})
-    assert eventkit.names(both.reserve_gw_links_tick()) == [ev.evt_reservePair_gateway_link_down]
+    eventkit.take(both)
+    assert both.reserve_gw_links_tick() == []
+    assert [n for n, *_ in eventkit.taken(both)] == [ev.evt_reservePair_gateway_link_down]
     dev = next(g.device_id for g in both.db.gateways() if g.id == 2)
     both.db.gateway_delete(2)
-    assert not both.reserve_gw_links_tick(), "снятый слот дал уведомление"
+    assert not both.reserve_gw_links_tick() and not eventkit.take(both), "снятый слот дал уведомление"
     assert "2" not in (both.rsv_get("rsv_view").get("gw_down") or {}), "отметка снятого слота осталась"
     both.db.gateway_add(dev, "awglink2", 445, "10.99.99.4/30", slot_id=2)   # слот заново — другой шлюз
-    got = both.reserve_gw_links_tick()
-    assert eventkit.names(got) == [ev.evt_reservePair_gateway_link_down], \
-        f"новый шлюз слота не на связи с резервом — молчание: {eventkit.names(got)}"
+    assert both.reserve_gw_links_tick() == []
+    got = [n for n, *_ in eventkit.taken(both)]
+    assert got == [ev.evt_reservePair_gateway_link_down], f"новый шлюз слота не на связи с резервом — молчание: {got}"
 
 
 # ── эпизод «вторая сторона ходит через мои шлюзы» ───────────────────────────

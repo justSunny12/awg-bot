@@ -21,7 +21,7 @@ import json
 
 import pytest
 
-from awgbot.common import config, settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import tgpool
 from awgbot.infra import nftguard
 from awgbot.util import timeutil
@@ -69,11 +69,18 @@ def pool(services, rsv, monkeypatch):
     return services
 
 
+def _tick(s, at: float) -> list:
+    """Такт анонсов; ответ — события, выпущенные им (уведомлений такт больше не возвращает)."""
+    eventkit.take(s)                             # выпущенное до такта — не его
+    assert s.reserve_tg_pool_tick(at) == []
+    return eventkit.take(s)
+
+
 def _due_tick(s, at: float):
     """Такт анонсов, который заведомо «пора»: срок первого обновления после
     старта — ≤ 84 с без кэша анонсов и ≤ 840 с с ним."""
     s.reserve_tg_pool_due(at)                    # заводит срок первого обновления
-    return s.reserve_tg_pool_tick(at + 900)
+    return _tick(s, at + 900)
 
 
 def _file() -> dict:
@@ -93,7 +100,7 @@ def _days_ago(days: float) -> str:
 def test_without_a_pair_the_announces_are_never_fetched(services, monkeypatch):
     src = _Source(monkeypatch)
     for t in (0, 100, 10 * HOUR, 100 * HOUR):
-        assert services.reserve_tg_pool_tick(float(t)) == []
+        assert _tick(services, float(t)) == []
     assert src.calls == [], "без пары резерв ходил в RIPEstat — запрос ни к чему, и он заметен"
 
 
@@ -102,7 +109,7 @@ def test_the_first_fetch_comes_soon_and_then_once_per_period_with_jitter(pool):
     tg_pool_hours ± 40 %, и интервалы не одинаковые."""
     s = pool
     settings.set_value("reserve.tg_pool_hours", 1)
-    assert s.reserve_tg_pool_tick(0.0) == [] and s.src.calls == [], "первый запрос в момент старта"
+    assert _tick(s, 0.0) == [] and s.src.calls == [], "первый запрос в момент старта"
     t, fetched_at = 0.0, []
     while len(fetched_at) < 8 and t < 20 * HOUR:
         t += 30.0
@@ -153,16 +160,16 @@ def test_a_lost_core_prefix_is_told_once_per_discrepancy(pool):
     settings.set_value("reserve.tg_pool_hours", 1)
     s.src.by_asn[AS_A] = ["149.154.160.0/20"]                  # 91.108.4.0/22 больше не анонсирует никто
     notes = _due_tick(s, 0.0)
-    assert len(notes) == 1 and notes[0].tg_id == config.ADMIN_ID and "91.108.4.0/22" in notes[0].text, notes
-    assert not notes[0].text.endswith("."), "уведомления без точки в конце"
+    assert [(e.kind, e.role, e.urgency, e.fields) for e in notes] == \
+        [(ev.evt_channel_pool_core_lost, "admin", "silent", {"prefix": "91.108.4.0/22"})], notes
     # следующие такты с тем же расхождением — молчат
-    later = s.reserve_tg_pool_tick(10 * HOUR) + s.reserve_tg_pool_tick(20 * HOUR)
+    later = _tick(s, 10 * HOUR) + _tick(s, 20 * HOUR)
     assert later == [] and len(s.src.calls) >= 6, f"Т-РУ25 повторился: {later}"
     # ядро снова на месте — тишина; пропало снова — снова одно
     s.src.by_asn[AS_A] = list(CORE)
-    assert s.reserve_tg_pool_tick(30 * HOUR) == []
+    assert _tick(s, 30 * HOUR) == []
     s.src.by_asn[AS_A] = ["149.154.160.0/20"]
-    assert len(s.reserve_tg_pool_tick(40 * HOUR)) == 1, "новое расхождение после возврата не сказано"
+    assert len(_tick(s, 40 * HOUR)) == 1, "новое расхождение после возврата не сказано"
 
 
 # ── источник недоступен ─────────────────────────────────────────────────────
@@ -172,7 +179,7 @@ def test_an_unreachable_source_keeps_the_pool_and_the_cached_announces(pool):
     _put(**{**_file(), "learned": [{"prefix": "203.0.113.0/24", "asn": str(AS_B)}], "pool": ["203.0.113.0/24"]})
     before = _file()
     pool.src.down()
-    assert pool.reserve_tg_pool_tick(100 * HOUR) == [], "анонсы свежие — сообщать рано"
+    assert _tick(pool, 100 * HOUR) == [], "анонсы свежие — сообщать рано"
     after = _file()
     assert after["announced"] == before["announced"] and after["learned"] == before["learned"], \
         "сбой источника стёр кэш анонсов или выученное"
@@ -193,15 +200,17 @@ def test_one_failing_asn_does_not_drop_the_prefixes_it_announced_before(pool):
 def test_stale_announces_are_told_once_and_the_recovery_once(pool):
     s = pool
     settings.set_value("reserve.tg_pool_hours", 1)
-    _put(announced={str(AS_A): list(CORE)}, fetched_at=_days_ago(4), learned=[], pool=[])
+    fetched = _days_ago(4)
+    _put(announced={str(AS_A): list(CORE)}, fetched_at=fetched, learned=[], pool=[])
     s.src.down()
     notes = _due_tick(s, 0.0)
-    assert eventkit.names(notes) == [ev.evt_channel_pool_stale] and notes[0].tg_id == config.ADMIN_ID, notes
-    assert s.reserve_tg_pool_tick(10 * HOUR) == [] and s.reserve_tg_pool_tick(20 * HOUR) == [], "Т-РУ25 повторился"
+    assert [(e.kind, e.role, e.urgency, e.fields) for e in notes] == \
+        [(ev.evt_channel_pool_stale, "admin", "silent", {"since": fetched})], notes
+    assert _tick(s, 10 * HOUR) == [] and _tick(s, 20 * HOUR) == [], "Т-РУ25 повторился"
     s.src.by_asn = {AS_A: list(CORE), AS_B: []}
-    back = s.reserve_tg_pool_tick(30 * HOUR)
-    assert eventkit.names(back) == [ev.evt_channel_pool_ok], back
-    assert s.reserve_tg_pool_tick(40 * HOUR) == [], "«снова обновляются» повторилось"
+    back = _tick(s, 30 * HOUR)
+    assert [(e.kind, e.fields) for e in back] == [(ev.evt_channel_pool_ok, {})], back
+    assert _tick(s, 40 * HOUR) == [], "«снова обновляются» повторилось"
 
 
 def test_stale_is_not_told_before_stale_days(pool):
@@ -216,7 +225,7 @@ def test_a_source_down_from_the_very_first_fetch_is_not_stale_at_once(pool):
     тревога; порог — tg_pool_stale_days, как у прежнего кэша."""
     pool.src.down()
     notes = _due_tick(pool, 0.0)
-    assert notes == [], f"Т-РУ25 на первом же сбое источника: {[n.text for n in notes]}"
+    assert notes == [], f"Т-РУ25 на первом же сбое источника: {[n.name for n in notes]}"
 
 
 def test_the_role_screen_view_is_not_stale_before_the_first_fetch(pool):

@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Обращений `config.ADMIN_ID` в awgbot/ — только вниз. Одно место добавилось законно:
 # шаг перехода схемы (`SchemaMixin.migrate_schema`) делает администратора установки
 # участником с ролью — до шага другого источника, кроме окружения, у установки нет.
-CEILING = 179                                           # обращений `config.ADMIN_ID` в awgbot/ — только вниз
+CEILING = 157                                           # обращений `config.ADMIN_ID` в awgbot/ — только вниз
 USE = re.compile(r"\bconfig\.ADMIN_ID\b")
 
 
@@ -46,7 +46,7 @@ def test_the_number_of_admin_id_uses_does_not_grow():
 
 # Тела резерва переезжают в агент текстом как есть: число администратора они пока спрашивают, как
 # спрашивали. Потолок по каталогу — только вниз; уйдёт, когда пара назовёт администратора описателем.
-TRANSFERRED = {"awgbot/agent/reserve/": 50, "awgbot/agent/channels/telegram/": 7,
+TRANSFERRED = {"awgbot/agent/reserve/": 35, "awgbot/agent/channels/telegram/": 0,
                "awgbot/agent/gw/reserve/": 2, "awgbot/agent/backups/merge/": 3}
 
 

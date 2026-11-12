@@ -182,8 +182,9 @@ async def test_a_conflict_while_the_pult_is_here_drops_the_mark(lab, services):
     lab.webhook()                                            # гость поставил вебхук снова
     assert await lab.until(lambda: not services.reserve_pult_on()), "409 не снял отметку пульта"
     assert await lab.until(lambda: services.reserve_poll() == "away")
-    assert await lab.until(lambda: eventkit.names(lab.sent) == [ev.evt_channel_handed]), eventkit.names(lab.sent)
-    assert [n.text for n in lab.sent] == ["📤 Управление ботом передано на «Beta»"]
+    assert await lab.until(lambda: bool(eventkit.queued(services, ev.evt_channel_handed))), eventkit.said(services)
+    assert [(e.kind, e.role, e.fields) for e in eventkit.queued(services)] == \
+        [(ev.evt_channel_handed, "admin", {"peer": "Beta"})] and lab.sent == [], (eventkit.said(services), lab.sent)
 
 
 async def test_a_webhook_found_at_the_start_drops_the_mark_too(lab, services):
@@ -270,6 +271,7 @@ async def test_the_bot_takes_the_pult_first_then_runs_the_lever(gone, ctx):
     assert out["await_merge"] is True and svc.reserve_out() == "home" and gone.dns.sets == [rm.OWN_IP]
     texts = [r[2] for r in ctx["bot"].records if r[0] == "send_message"]
     assert not any("🎛" in t for t in texts), "из терминала — уведомление о пульте поверх итога рычага"
+    assert not eventkit.queued(svc, ev.evt_channel_taken), "из терминала — уведомление о пульте поверх итога рычага"
 
 
 async def test_with_the_pult_already_here_the_lever_goes_without_a_second_pult(gone, ctx):

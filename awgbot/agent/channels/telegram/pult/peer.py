@@ -11,9 +11,6 @@ peer.py — часть пакета pult (см. __init__): сторона рез
 """
 from __future__ import annotations
 
-from awgbot.common import config
-
-from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -50,9 +47,10 @@ def reserve_pult_back_in(self, at: str) -> list[tuple]:
     log.warning("резерв: «%s» отдаёт Telegram своего бота — гостю снова ставить вебхук", name)
     return [("guest", "tg_retake", {})]
 
-def reserve_pult_seen_notes(self) -> list[Notification]:
+def reserve_pult_seen_notes(self) -> list:
     """`st` основы с отметкой пульта, пока её пользователи у меня: админу резерва — один раз на
-    отметку (пульт отдан и снова взят — новая отметка, новое слово)."""
+    отметку (пульт отдан и снова взят — новая отметка, новое слово). Сказанное — событием;
+    ответ — пустой перечень."""
     at = str(self.reserve_peer_state().get("tg_pult") or "")
     if not at:
         return []
@@ -63,5 +61,5 @@ def reserve_pult_seen_notes(self) -> list[Notification]:
     self.rsv_update("rsv_in", pult_told=at)
     name = self.reserve_peer_name()
     log.warning("резерв: Telegram бота «%s» у неё (пульт), её пользователи у меня — гостю вебхук не ставлю", name)
-    return [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rp.pult_at_primary(name),
-                         kind=ev.evt_channel_at_primary)]
+    self.agent.events.emit(ev.evt_channel_at_primary, "", {"peer": name})
+    return []

@@ -316,7 +316,7 @@ async def test_st_from_the_peer_lands_and_its_notes_go_out(services, server, lin
                          "self": rc.HOST_B, "out": "home", "in": "idle", "pkg": {}, "voters": [],
                          "admin_id": 555, "admin_opened": True, "gw": True})
     assert await _until(lambda: services.reserve_peer_admin_id() == 555)
-    assert await _until(lambda: bool(eventkit.of(server.hooks.notes, ev.evt_reservePair_admin_changed)))
+    assert await _until(lambda: bool(eventkit.queued(services, ev.evt_reservePair_admin_changed)))
     await gw.close()
 
 

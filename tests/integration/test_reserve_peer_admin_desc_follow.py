@@ -30,17 +30,24 @@ def _subjects(svc) -> list[str]:
     return [] if got is None else [b.subject for b in got.bindings if b.provider == "telegram"]
 
 
+def _changed(svc) -> list:
+    """«Сменился администратор», выпущенное с прошлого вызова (очередь забирается целиком)."""
+    return [e for e in eventkit.take(svc) if e.kind == ev.evt_reservePair_admin_changed]
+
+
 def test_a_changed_descriptor_waits_for_the_epoch_and_then_rebinds_once(duo):
     fp._ivan(duo)
     fp._away(duo)
     assert duo.a.reserve_following(), "условие теста: основа следует"
     new = rc.desc(7801, 7802)
-    notes = duo.st_b(admin=new)
-    assert _subjects(duo.a) == [str(rc.PEER_ADMIN)] and not eventkit.of(notes, ev.evt_reservePair_admin_changed)
+    eventkit.take(duo.a)
+    duo.st_b(admin=new)
+    assert _subjects(duo.a) == [str(rc.PEER_ADMIN)] and not _changed(duo.a)
     assert duo.a.rsv_get("rsv_peer_admin").get("print") != idwire.descriptor_print(new)
     duo.a.db.jrn_pass(holder="self", role="holder", why="тест: эпоха вернулась")
-    notes = duo.st_b(admin=new)
+    duo.st_b(admin=new)
     assert _subjects(duo.a) == ["7801", "7802"] and duo.a.reserve_is_peer_admin(7802)
-    assert len(eventkit.of(notes, ev.evt_reservePair_admin_changed)) == 1, eventkit.names(notes)
-    again = duo.st_b(admin=new)
-    assert not eventkit.of(again, ev.evt_reservePair_admin_changed)
+    told = _changed(duo.a)
+    assert len(told) == 1, told
+    duo.st_b(admin=new)
+    assert not _changed(duo.a)

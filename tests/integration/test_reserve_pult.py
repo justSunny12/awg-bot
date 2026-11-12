@@ -36,7 +36,6 @@ import types
 
 import pytest
 
-from awgbot.common import config
 from awgbot.domain.services.reserve import compat
 from awgbot.domain.services.reserve.pult import primary as pp
 from awgbot.domain.services.types import ServiceError
@@ -210,19 +209,12 @@ def test_the_failing_verdict():
 
 def test_taking_marks_the_pult_tells_the_admin_loudly_and_keeps_following(away):
     svc = away.svc
+    eventkit.take(svc)
     acts = _take(svc)
     assert svc.reserve_pult_on() and svc.reserve_pult_view()["at"]
-    notes = notices(acts)
-    assert eventkit.names(notes) == [ev.evt_channel_taken] and notes[0].force_sound \
-        and notes[0].tg_id == int(config.ADMIN_ID), notes
-    assert notes[0].text == (
-        "📍 Управление ботом возвращено на этот сервер\n"
-        "Гостевой экземпляр на «Beta» не отвечал 5 минут, прямая связь с сервером отсутствует.\n\n"
-        "Пользователи пока остаются на «Beta» (соединение работает штатно). При обращении в бот им "
-        "отдаётся сообщение «Бот временно недоступен, VPN работает нормально».\n\n"
-        "Дальнейшие действия в меню «🛟 Резерв»:\n"
-        "• ↩️ Вернуть пользователей сюда — запустить обратный переезд\n"
-        "• 📤 Вернуть бота на «Beta» — снова передать управление ботом на резерв"), notes[0].text
+    assert notices(acts) == [] and acts == [("live",)], acts
+    told = [(e.kind, e.role, e.urgency, e.fields) for e in eventkit.take(svc)]
+    assert told == [(ev.evt_channel_taken, "admin", "critical", {"peer": "Beta", "after": pp.PULT_AFTER_S})], told
     assert svc.reserve_out() == "away", "пульт сдвинул пользователей"
     assert svc._follow_wanted()[0] is True, "пульт сделал основу держателем — правки разойдутся с ботом на резерве"
     assert svc.reserve_st_body()["tg_pult"] == svc.rsv_get("rsv_out")["pult_at"]
@@ -261,11 +253,13 @@ def test_on_the_old_path_without_the_journal_the_admins_edits_under_the_pult_are
 def test_taking_from_the_terminal_is_silent(away):
     acts = _take(away.svc, "cli")
     assert away.svc.reserve_pult_on() and notices(acts) == []
+    assert not eventkit.queued(away.svc, ev.evt_channel_taken)
 
 
 def test_taking_after_the_state_moved_on_marks_nothing(away):
     away.svc.reserve_set_out("home")
     assert _take(away.svc) == [] and not away.svc.rsv_get("rsv_out").get("pult_at")
+    assert not eventkit.queued(away.svc, ev.evt_channel_taken)
 
 
 def test_the_mark_survives_a_restart_of_the_bot(away):
@@ -290,11 +284,12 @@ def test_home_and_a_new_episode_drop_the_mark_a_failed_return_keeps_it(away):
 def test_a_webhook_back_at_the_reserve_drops_the_mark_and_says_so(away):
     svc = away.svc
     _take(svc)
+    eventkit.take(svc)
     acts = svc.reserve_pult_webhook_back()
-    assert not svc.reserve_pult_on()
-    assert eventkit.names(notices(acts)) == [ev.evt_channel_handed], eventkit.names(notices(acts))
-    assert [n.text for n in notices(acts)] == ["📤 Управление ботом передано на «Beta»"]
-    assert svc.reserve_pult_webhook_back() == [], "второе 409 — второе уведомление"
+    assert not svc.reserve_pult_on() and acts == [("live",)], acts
+    told = [(e.kind, e.role, e.fields) for e in eventkit.take(svc)]
+    assert told == [(ev.evt_channel_handed, "admin", {"peer": "Beta"})], told
+    assert svc.reserve_pult_webhook_back() == [] and not eventkit.take(svc), "второе 409 — второе уведомление"
 
 
 # ── отдача ──────────────────────────────────────────────────────────────────
@@ -343,13 +338,14 @@ def hosting(mv):
 def test_the_pult_mark_of_the_primary_holds_the_guest_webhook_until_given_back(hosting):
     svc = hosting.svc
     assert svc.reserve_pult_hold_why() == ""
+    eventkit.take(svc)
     notes = rm.st_in(svc, out="away", tg_pult=AT)
     assert svc.reserve_pult_hold_why(), "отметка в st основы не запретила гостю вебхук"
     assert svc.reserve_guest_state_view()["tg_hold"], "гость о запрете не узнает"
-    assert eventkit.names(notes) == [ev.evt_channel_at_primary], eventkit.names(notes)
-    assert [n.text for n in notes] == ["⚠️ Управление ботом «Beta» перехвачено основным сервером.\nВходящие сообщения уходят на «Beta», но его пользователи продолжают обслуживаться здесь"]
-    assert notes[0].force_sound
-    assert rm.st_in(svc, out="away", tg_pult=AT) == [], "уведомление на каждый st"
+    assert notes == [], notes
+    told = [(e.kind, e.role, e.urgency, e.fields) for e in eventkit.take(svc)]
+    assert told == [(ev.evt_channel_at_primary, "admin", "critical", {"peer": "Beta"})], told
+    assert rm.st_in(svc, out="away", tg_pult=AT) == [] and not eventkit.take(svc), "уведомление на каждый st"
     assert svc.reserve_card_data()["peer_pult"]
     acts = svc.reserve_pult_back_in(AT)
     assert acts == [("guest", "tg_retake", {})]
@@ -361,8 +357,10 @@ def test_a_new_pult_mark_holds_again_and_is_told_again(hosting):
     svc = hosting.svc
     rm.st_in(svc, out="away", tg_pult=AT)
     svc.reserve_pult_back_in(AT)
+    eventkit.take(svc)
     notes = rm.st_in(svc, out="away", tg_pult="2026-11-01T11:00:00+05:00")
-    assert svc.reserve_pult_hold_why() and len(notes) == 1
+    told = [e.kind for e in eventkit.take(svc)]
+    assert svc.reserve_pult_hold_why() and notes == [] and told == [ev.evt_channel_at_primary], (notes, told)
 
 
 def test_the_st_without_the_mark_lifts_the_hold(hosting):

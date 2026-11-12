@@ -50,9 +50,22 @@ def _subjects(services) -> list[str]:
 
 
 def _st(services, **over) -> list:
-    """`st` второй стороны новой формы, прошедший словарь канала пары."""
+    """`st` второй стороны новой формы, прошедший словарь канала пары; ответ — что сказано
+    этим шагом: уведомления прежнего пути и события очереди."""
     body = pairproto.check(pairproto.PAIR_PROTO, "st", rm.peer_st(**over), pairproto.INVITER)
-    return services.reserve_st_in(body)
+    eventkit.take(services)                               # выпущенное до шага — не его
+    notes = services.reserve_st_in(body)
+    return list(notes) + eventkit.take(services)
+
+
+def _of(items, kind: str) -> list:
+    """Сказанное события `kind` — уведомления и события очереди."""
+    return [n for n in items if getattr(n, "kind", "") == kind]
+
+
+def _roles(items, kind: str) -> list[str]:
+    """Кому сказано событие `kind` очередью — роли адресатов по порядку."""
+    return [n.role for n in _of(items, kind)]
 
 
 # ── конверты сопряжения ─────────────────────────────────────────────────────
@@ -165,12 +178,12 @@ def test_the_bindings_follow_the_descriptor_and_each_change_is_told_once(service
     notes = _st(services, admin=rc.desc(PEER_ADMIN, 7201))                         # добавлен второй — тот же человек
     assert _subjects(services) == [str(PEER_ADMIN), "7201"]
     assert access_cache.get(777) is None, "кэш доступа не сброшен"
-    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed)
-    assert not eventkit.of(_st(services, admin=rc.desc(PEER_ADMIN, 7201)), ev.evt_reservePair_admin_changed)
+    assert not _of(notes, ev.evt_reservePair_admin_changed)
+    assert not _of(_st(services, admin=rc.desc(PEER_ADMIN, 7201)), ev.evt_reservePair_admin_changed)
     notes = _st(services, admin=rc.desc(7202, 7201))                                # основная другая — сменился
-    assert _subjects(services) == ["7201", "7202"] and eventkit.to(notes, ev.evt_reservePair_admin_changed) == [ADMIN]
+    assert _subjects(services) == ["7201", "7202"] and _roles(notes, ev.evt_reservePair_admin_changed) == ["admin"]
     notes = _st(services, admin=rc.desc(7202))                                      # снят второй — тот же человек
-    assert _subjects(services) == ["7202"] and not eventkit.of(notes, ev.evt_reservePair_admin_changed)
+    assert _subjects(services) == ["7202"] and not _of(notes, ev.evt_reservePair_admin_changed)
     assert not services.reserve_is_peer_admin(PEER_ADMIN) and not services.reserve_is_peer_admin(7201)
     assert services.reserve_peer_admin_id() == 7202
     assert services.rsv_get("rsv_peer_admin")["opened"] is False
@@ -190,13 +203,13 @@ def test_the_second_binding_is_the_peer_admin_as_the_first(services, paired):
 def test_with_a_descriptor_the_number_of_the_side_is_not_read(services, paired):
     notes = _st(services, admin=rc.PEER_DESC, admin_id=555)
     assert _subjects(services) == [str(PEER_ADMIN)] and not services.reserve_is_peer_admin(555)
-    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed)
+    assert not _of(notes, ev.evt_reservePair_admin_changed)
 
 
 def test_an_empty_descriptor_changes_nothing(services, paired):
     before = services.rsv_get("rsv_peer_admin")
     notes = _st(services, admin=[], admin_id=0)
-    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed)
+    assert not _of(notes, ev.evt_reservePair_admin_changed)
     assert _subjects(services) == [str(PEER_ADMIN)] and services.rsv_get("rsv_peer_admin") == before
 
 
@@ -235,13 +248,13 @@ def test_bindings_of_two_people_here_change_nothing_and_are_told_once_per_value(
     with caplog.at_level(logging.WARNING, logger="awgbot.services"):
         notes = _st(services, admin=rc.desc(7501, 7502))
         again = _st(services, admin=rc.desc(7501, 7502))
-    assert eventkit.to(notes, ev.evt_reservePair_admin_clash) == [ADMIN] and not eventkit.events(again)
-    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed)
+    assert _roles(notes, ev.evt_reservePair_admin_clash) == ["admin"] and not again
+    assert not _of(notes, ev.evt_reservePair_admin_changed)
     assert _subjects(services) == [str(PEER_ADMIN)] and services.reserve_is_peer_admin(PEER_ADMIN)
     assert {k: v for k, v in services.rsv_get("rsv_peer_admin").items() if k != "clash"} == before
     assert len([r for r in caplog.records if "не применён" in r.getMessage()]) == 1
     other = _st(services, admin=rc.desc(7502, 7501, 7503))
-    assert len(eventkit.of(other, ev.evt_reservePair_admin_clash)) == 1, "новое значение описателя — без слова"
+    assert len(_of(other, ev.evt_reservePair_admin_clash)) == 1, "новое значение описателя — без слова"
 
 
 def test_the_clash_resolved_here_applies_at_the_next_st(services, paired, make_active_client):
@@ -250,7 +263,7 @@ def test_the_clash_resolved_here_applies_at_the_next_st(services, paired, make_a
     _st(services, admin=rc.desc(7511, 7512))
     services.delete_client_with_devices(second.id)
     notes = _st(services, admin=rc.desc(7511, 7512))
-    assert sorted(_subjects(services)) == ["7511", "7512"] and eventkit.of(notes, ev.evt_reservePair_admin_changed)
+    assert sorted(_subjects(services)) == ["7511", "7512"] and _of(notes, ev.evt_reservePair_admin_changed)
 
 
 # ── запись прежнего вида ─────────────────────────────────────────────────────
@@ -260,7 +273,7 @@ def test_a_record_of_the_prior_form_gets_the_descriptor_without_a_change(service
     services.rsv_put("rsv_peer_admin", {"admin_id": PEER_ADMIN, "opened": True, "bound_at": "2026-11-01T00:00:00+03:00"})
     notes = _st(services, admin=rc.desc(PEER_ADMIN, 7601))
     rec = services.rsv_get("rsv_peer_admin")
-    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed), notes
+    assert not _of(notes, ev.evt_reservePair_admin_changed), notes
     assert rec["opened"] is True and rec["print"] == idwire.descriptor_print(rc.desc(PEER_ADMIN, 7601))
     assert sorted(_subjects(services)) == [str(PEER_ADMIN), "7601"]
 
@@ -269,7 +282,7 @@ def test_a_record_of_the_prior_form_with_another_number_is_a_change(services, rs
     rc.pair_row(services)
     services.rsv_put("rsv_peer_admin", {"admin_id": PEER_ADMIN, "opened": True})
     notes = _st(services, admin=rc.desc(7602))
-    assert len(eventkit.of(notes, ev.evt_reservePair_admin_changed)) == 1
+    assert len(_of(notes, ev.evt_reservePair_admin_changed)) == 1
     assert services.rsv_get("rsv_peer_admin")["opened"] is False and _subjects(services) == ["7602"]
 
 

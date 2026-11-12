@@ -18,7 +18,7 @@ from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.pair.state import _LOCK
 from awgbot.proto import events as ev
 import logging
-from typing import Any
+from typing import Any, Callable
 
 log = logging.getLogger("awgbot.services")
 
@@ -176,7 +176,7 @@ def reserve_gw_links_tick(self) -> list[Notification]:
         return []
     name = self.reserve_peer_name()
     marks = dict(self.rsv_get("rsv_view").get("gw_down") or {})
-    notes: list[Notification] = []
+    said: list[Callable[[], object]] = []                 # события — после записи отметок, как прежде отправка
     every = self.reserve_gateway_views()
     for key in set(marks) - {str(v["slot"]) for v in every}:
         marks.pop(key)                                    # слота больше нет — его отметка уходит с ним, молча
@@ -194,17 +194,19 @@ def reserve_gw_links_tick(self) -> list[Notification]:
                 long_enough = False
         if down and long_enough and not marks.get(key):
             marks[key] = since or timeutil.now_iso()
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateway_reserve_down(v["name"], name, since),
-                                      kind=ev.evt_reservePair_gateway_link_down))
+            told_down = {"gateway": {"id": int(v["slot"]), "name": str(v["name"])}, "peer": name, "since": since}
+            said.append(lambda f=told_down: self.agent.events.emit(ev.evt_reservePair_gateway_link_down, "", f))
         elif not down and marks.get(key):
             marks.pop(key, None)
-            notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateway_reserve_up(v["name"], name),
-                                      kind=ev.evt_reservePair_gateway_link_up))
+            told_up = {"gateway": {"id": int(v["slot"]), "name": str(v["name"])}, "peer": name}
+            said.append(lambda f=told_up: self.agent.events.emit(ev.evt_reservePair_gateway_link_up, "", f))
     if views and all(str(v["slot"]) in marks for v in views) and not self.rsv_get("rsv_view").get("gw_all_down"):
         self.rsv_update("rsv_view", gw_all_down=True)
-        notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.gateways_reserve_all_down(name, min(marks.values())),
-                                  kind=ev.evt_reservePair_gateways_all_down))
+        told_all = {"peer": name, "since": min(marks.values())}
+        said.append(lambda f=told_all: self.agent.events.emit(ev.evt_reservePair_gateways_all_down, "", f))
     elif self.rsv_get("rsv_view").get("gw_all_down") and not all(str(v["slot"]) in marks for v in views):
         self.rsv_update("rsv_view", gw_all_down=False)
     self.rsv_update("rsv_view", gw_down=marks)
-    return notes
+    for say in said:
+        say()
+    return []
