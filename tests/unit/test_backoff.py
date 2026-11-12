@@ -110,7 +110,7 @@ async def test_the_pair_and_guest_clients_wait_by_the_shared_table(monkeypatch):
 
 # несимметричные окна (не «± доля») и машина резерва (её такты переводятся отдельно)
 _UNIFORM_ALLOWED = {
-    "awgbot/util/backoff.py",
+    "awgbot/common/backoff.py",
     "awgbot/domain/services/reserve/outbound_return.py",     # ± 20 % повтора забора домой — машина резерва
     "awgbot/domain/services/reserve/pult/primary.py",        # 1.0…1.4: проба пульта не раньше срока
 }

@@ -222,7 +222,7 @@ def test_a_code_of_the_wrong_shape_is_refused(text):
 _PASSWORD_KDF = ("pwhash", "argon2", "scrypt", "pbkdf2", "bcrypt")
 
 
-@pytest.mark.parametrize("rel", ["awgbot/util/rsvkeys.py", "awgbot/util/shamir.py"])
+@pytest.mark.parametrize("rel", ["awgbot/agent/kernel/rsvkeys.py", "awgbot/common/shamir.py"])
 def test_the_key_modules_never_derive_a_key_from_a_password(rel):
     """M — случайные 128 бит, код — точка прямой: вывод из пароля здесь лишний
     и дорогой (секунды на процесс открытия в аварию). Ни импорта
