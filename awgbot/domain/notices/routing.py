@@ -4,14 +4,8 @@
 
 from __future__ import annotations
 
+from awgbot.render.slots import gateways_full  # noqa: F401  — отказ общий с модулем слотов агента
 from awgbot.util.textfmt import client_link
-
-
-def gateways_full(current: int, maximum: int) -> str:
-    """Отказ при полном наборе шлюзов (экран и всплывашка): сколько убрать,
-    чтобы добавить ещё один — при полном наборе один."""
-    n = max(1, int(current) - int(maximum) + 1)
-    return f"Достигнуто максимальное количество шлюзов: убери {n}, чтобы добавить другой"
 
 
 ROUTING_GW_DOWN_EFFECT = ("РФ-доступ включён, но пока не работает — российские сервисы временно "

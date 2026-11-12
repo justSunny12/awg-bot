@@ -1,69 +1,35 @@
 """quarantine.py — часть пакета gwjoin (см. __init__): признак сопряжения для
 остального бота.
 
-Новый слот до кода строки в `gateways` не имеет — его нет нигде. Слот в
-замене строку имеет, поэтому: для автомата недоступен, политики маршрута нет
-(снята при выпуске команды), в VPN-транзит и подсети соседей не входит,
-ручная смена ключей и прочие доставки до него не доходят (сессии на прежних
-ключах не будет — ключи токена у другого устройства).
+Тело — у модуля сопряжения агента (`agent/slots/join/_quarantine.py`); здесь
+прежние имена методов и чтение штампа «сопряжение» в конфиге линка для порта
+модуля.
 """
 from __future__ import annotations
-
-from awgbot.util import timeutil
-
-from .state import LIVE, OPEN, OPEN_OR_CLOSING, PAIRING
-
 
 
 class GwJoinQuarantineMixin:
     """Кто сейчас в сопряжении."""
 
     def gwjoin_active(self) -> bool:
-        """Идёт сопряжение (команда жива или смена ключей после кода не
-        зафиксирована) — переход линков на I1 и прочие автоматические смены
-        ключей ждут."""
-        return self.gwjoin_busy_slot() is not None
+        """Идёт сопряжение — переход линков на I1 и прочие автоматические смены ключей ждут."""
+        return self.agent.join.active()
 
     def gwjoin_slot_busy(self, slot_id: int) -> bool:
-        """Слот в сопряжении (команда жива, код принят, возврат ещё идёт): смена
-        ключей ради I1 этого слота — не неудача, а снятая сопряжением."""
-        return self.gwjoin(slot_id).get("state") in LIVE
+        """Слот в сопряжении (команда жива, код принят, возврат ещё идёт)."""
+        return self.agent.join.slot_busy(slot_id)
 
     def gwjoin_busy_slot(self):
-        """(слот, имя) первого живого сопряжения — и нового слота, у которого
-        строки ещё нет, и слота в замене; нет — None. Копия сервера ждёт его
-        конца: линк на ключах токена, прежние — в .join-prev, которого в копии нет."""
-        for st in self.gwjoin_all():
-            if st.get("state") in LIVE:
-                slot = int(st.get("slot") or 0)
-                gw = self.db.gateway(slot)
-                return slot, (self._gw_name(gw) if gw is not None else str(st.get("name") or "") or f"шлюз {slot}")
-        return None
+        """(слот, имя) первого живого сопряжения; нет — None."""
+        return self.agent.join.busy_slot()
 
     def gwjoin_replacing(self, slot_id: int) -> bool:
         """Слот в замене устройства до фиксации смены ключей после кода."""
-        if slot_id is None:
-            return False                                  # слотов нет: линк обвязки без строки
-        st = self.gwjoin(slot_id)
-        return st.get("kind") in ("replace", "same") and st.get("state") in PAIRING
+        return self.agent.join.replacing(slot_id)
 
     def gwjoin_session_barred(self, slot_id: int) -> bool:
-        """Обычная сессия слота (hello без join) не открывается: слот в
-        сопряжении — любой, и новый, и в замене или «Настроить заново» (ключ
-        канала уже из ключей токена). Можно только после переключения ВПС на
-        постоянные ключи (смена после кода зафиксирована ВПС): hello новым
-        ключом и есть фиксация. Без записи — по штампу линка (запись снята
-        сроком, а ключи токена стоят)."""
-        st = self.gwjoin(slot_id)
-        state = st.get("state")
-        if state in OPEN_OR_CLOSING:
-            return True
-        if state == "accepted":
-            rk = self.gateway_rekey(slot_id)
-            return not (rk.get("state") == "switched" and rk.get("committed"))
-        gw = self.db.gateway(slot_id)
-        link_if = gw.link_if if gw is not None else st.get("link_if", "")
-        return bool(link_if) and self._gwjoin_stamped(link_if)
+        """Обычная сессия слота (hello без join) не открывается, пока слот в сопряжении."""
+        return self.agent.join.session_barred(slot_id)
 
     @staticmethod
     def _gwjoin_stamped(link_if: str) -> bool:
@@ -77,29 +43,9 @@ class GwJoinQuarantineMixin:
         return any(line.startswith(JOIN_STAMP) for line in head)
 
     def gwjoin_new_cards(self) -> list[dict]:
-        """Новые слоты в сопряжении (строки в `gateways` у них нет) — для
-        экрана «🛰 Шлюзы»: [{"slot", "name", "state", "until"}]."""
-        out = []
-        for st in self.gwjoin_all():
-            if st.get("kind") != "new":
-                continue
-            card = self.gwjoin_card(int(st["slot"]))
-            if card:
-                out.append({"slot": int(st["slot"]), "name": str(st.get("name") or ""), "id": st.get("id", ""),
-                            **card})
-        return out
+        """Новые слоты в сопряжении — для экрана «🛰 Шлюзы»: [{"slot", "name", "state", "until"}]."""
+        return self.agent.join.new_cards()
 
     def gwjoin_card(self, slot_id: int) -> dict:
-        """Для карточки и списка шлюзов: {"state": waiting | code | replace,
-        "until": ISO} или пусто."""
-        st = self.gwjoin(slot_id)
-        if st.get("state") not in OPEN:
-            return {}
-        try:
-            if timeutil.elapsed(timeutil.parse_iso(str(st.get("expires") or ""))) >= 0:
-                return {}
-        except ValueError:
-            return {}
-        if st.get("kind") in ("replace", "same") and st.get("state") == "waiting":
-            return {"state": "replace", "until": st["expires"]}
-        return {"state": "code" if st.get("state") == "connected" else "waiting", "until": st["expires"]}
+        """Для карточки и списка шлюзов: {"state": waiting | code | replace, "until": ISO} или пусто."""
+        return self.agent.join.card(slot_id)
