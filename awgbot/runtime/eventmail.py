@@ -31,10 +31,14 @@ def text_of(event: Event, tz: tzinfo) -> str:
         return render.plain(render.fallback(event.name))
 
 
-def mailer(services, tz: Callable[[], tzinfo]) -> Callable[[Event], bool]:
-    """Почтальон над прежним запасным каналом почты сервисов; ответ — ушло ли письмо."""
+def mailer(services, tz: Callable[[], tzinfo], *, ready: Callable[[], bool] | None = None) -> Callable[[Event], bool]:
+    """Почтальон над прежним запасным каналом почты сервисов; ответ — ушло ли письмо. `ready` —
+    есть ли смысл пробовать сейчас (у шлюза — есть ли прямой выход наружу): нет — письмо не
+    пробуется, очередь попробует по следующему поводу."""
     def send(event: Event) -> bool:
         if not services.email_alert_fallback_enabled():
+            return False
+        if ready is not None and not ready():
             return False
         services.email_send_alert(text_of(event, tz()))
         return True

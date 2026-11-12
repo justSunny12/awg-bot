@@ -170,7 +170,8 @@ class Adapter:
             if who is None:                           # администратор ещё не назван участником: аккаунт установки
                 return [int(config.ADMIN_ID)] if int(config.ADMIN_ID or 0) else []
         elif ev.role == "peer_admin":
-            return [int(u) for u in self._services.reserve_peer_admin_targets()]
+            targets = getattr(self._services, "reserve_peer_admin_targets", None)   # у шлюза такой роли нет
+            return [int(u) for u in targets()] if targets is not None else []
         else:
             return []
         return [int(b.subject) for b in who.bindings if b.provider == "telegram" and str(b.subject).isdigit()]

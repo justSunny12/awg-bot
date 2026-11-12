@@ -99,6 +99,15 @@ async def run_guest() -> None:
     except Exception as e:                               # noqa: BLE001
         log.warning("гость: getMe на старте не прошёл: %s — продолжаю", e)
     dp = pkg.make_dispatcher("guest", services, db)
+    # очередь событий гостевого экземпляра (в базе зоны): подписчик — этот интерфейс, почтальон — почта из
+    # настроек, приехавших пакетом
+    from awgbot.bot import bgtask as _bgtask
+    from awgbot.bot.events.adapter import Adapter as _EventsAdapter
+    from awgbot.runtime import eventmail as _eventmail
+    services.agent.events.mail_by(_eventmail.mailer(services, lambda: config.TZ))
+    events_adapter = _EventsAdapter(bot, services, tz=lambda: config.TZ)
+    services.agent.events.on_emitted(events_adapter.wake)
+    _bgtask.spawn(events_adapter.run(), name="events-telegram")
     await pkg._menu_command(bot)
     # сверка пиров клона и блокировок в зоне — как у основы на старте
     await asyncio.to_thread(services.detect_and_handle_restart)
