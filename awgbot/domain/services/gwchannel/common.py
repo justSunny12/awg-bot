@@ -1,14 +1,22 @@
-"""common.py — общее для частей канала: журнал, обрезка значений, строки расхождения, замок слияния своих списков."""
+"""common.py — общее для частей канала: модуль канала агента, журнал, обрезка значений,
+строки расхождения, замок слияния своих списков."""
 from __future__ import annotations
 
-import logging
-import threading
-
-log = logging.getLogger("awgbot.domain.services.gwchannel")
+from awgbot.agent.slots.chan.live import _OWN_LOCK, log  # noqa: F401  — прежние имена (тот же журнал и замок)
+from awgbot.agent.slots.snapshot._drift import cut as _cut  # noqa: F401  — прежнее имя (сверка соседей)
 
 
-def _cut(v: str) -> str:
-    return v if len(v) <= 160 else v[:157] + "…"
+def chan(obj):
+    """Модуль канала конфигурации агента для объекта прежнего слоя: у сервисов — из
+    сборки агента; у объекта без агента (примесь канала на заглушке базы — так её
+    собирает сборщик эталонов провода) — над ним самим, один на объект."""
+    if getattr(type(obj), "agent", None) is not None:
+        return obj.agent.chan
+    got = obj.__dict__.get("_chan_standalone")
+    if got is None:
+        from awgbot.domain.services import agentports_slots_chan
+        got = obj.__dict__["_chan_standalone"] = agentports_slots_chan.standalone(obj)
+    return got
 
 
 def drift_lines(items: list, html: bool) -> list[str]:
@@ -30,7 +38,3 @@ def drift_lines(items: list, html: bool) -> list[str]:
             fmt = lambda v, empty: f"«{v}»" if v else empty                       # noqa: E731
         out.append(f"{esc(human)}: у сервера {fmt(mine, 'нет')}, на шлюзе {fmt(theirs, 'нет')}")
     return out
-
-
-
-_OWN_LOCK = threading.RLock()  # слияние своих списков: два слота — два потока; создание канона — внутри

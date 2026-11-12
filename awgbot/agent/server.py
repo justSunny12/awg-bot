@@ -36,6 +36,7 @@ from awgbot.agent.notify.mail import ops as mail_ops
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers import ops as peers_ops
 from awgbot.agent.resolver import ops as resolver_ops
+from awgbot.agent.slots.chan import ops as chan_ops
 from awgbot.agent.slots.join import ops as join_ops
 from awgbot.agent.sshaccess import ops as sshaccess_ops
 from awgbot.agent.subscription import ops as subscription_ops
@@ -157,7 +158,8 @@ class Agent:
                  sshaccess: sshaccess_ops.Ports | None = None,
                  health: health_ops.Ports | None = None,
                  firewall: firewall_ops.Ports | None = None,
-                 join: join_ops.Ports | None = None) -> None:
+                 join: join_ops.Ports | None = None,
+                 chan: chan_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -183,8 +185,9 @@ class Agent:
         (служба AWG, замер ресурсов, настройки); `firewall` — модуля фильтра входа
         (служба хоста, факты сборки таблицы, настройки); `join` — сопряжения шлюза
         (строки слотов, устройства, скрипт линка, набор обновлений — соседи в
-        прежнем слое). Порты не названы — модуля в сборке нет: гостевой экземпляр
-        sshd хоста не трогает."""
+        прежнем слое); `chan` — канала конфигурации слотов (строки слотов, почта,
+        резерв, хост, настройки — соседи в прежнем слое). Порты не названы —
+        модуля в сборке нет: гостевой экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
@@ -219,6 +222,7 @@ class Agent:
         self.firewall: Final = None if firewall is None else firewall_ops.Firewall(
             kernel, clock=clock, ports=firewall, actor=actor)
         self.join: Final = None if join is None else join_ops.Join(kernel, clock=clock, ports=join)
+        self.chan: Final = None if chan is None else chan_ops.Chan(kernel, clock=clock, ports=chan)
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

@@ -29,7 +29,7 @@ from awgbot.agent.peers.ops import Refused
 from awgbot.agent.server import Agent
 from awgbot.common import config
 from awgbot.domain.services import (agentports_devices, agentports_firewall, agentports_health, agentports_mail,
-                                    agentports_resolver, agentports_slots_join,
+                                    agentports_resolver, agentports_slots_chan, agentports_slots_join,
                                     agentports_sshaccess, agentports_subscription, agentports_traffic)
 from awgbot.infra import awg
 from awgbot.proto.types import Actor
@@ -355,4 +355,6 @@ def build(services) -> Agent:
                  # файервол хоста — не дело гостевого экземпляра
                  firewall=None if config.GUEST else agentports_firewall.ports(services),
                  # сопряжение шлюза собирается и у гостевого экземпляра: прежние методы отвечали по его базе
-                 join=agentports_slots_join.ports(services))
+                 join=agentports_slots_join.ports(services),
+                 # канал конфигурации слотов — так же: прежние методы отвечали по базе гостя
+                 chan=agentports_slots_chan.ports(services))
