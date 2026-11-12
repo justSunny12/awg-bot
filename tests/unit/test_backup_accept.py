@@ -32,7 +32,7 @@ STEP, REV = _accept.code_base()
 NEW = "9.9.9"                                          # версия в линии совместимости при любом её значении
 FORMER_KEYS = ("rsv_pkg_in", "rsv_guest_links", "rsv_jrn_in", "rsv_jrn_out", "rsv_quorum", "rsv_probes", "rsv_qkeys",
                "rsv_qlog", "rsv_rfpeer")
-FORMER_TABLES = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments", "kernel_idem")
+FORMER_TABLES = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments", "kernel_idem", "ev_outbox")
 # состояние хвоста журнала и его переноса — о строках jrn_tail и событиях jrn_events, которых в копии нет
 TAIL_KEYS = ("rsv_tail", "rsv_tail_moved", "rsv_tail_keys")
 
@@ -399,7 +399,8 @@ def test_the_phrase_and_the_key_of_copies_are_not_in_the_label(chat, monkeypatch
 
 def test_the_snapshot_strips_exactly_what_the_registry_marks_out():
     """После переноса на реестр вырезается ровно прежнее: девять ключей пары, снимки списков,
-    журнал данных и исходы действий, — и состояние хвоста журнала и его переноса."""
+    журнал данных и исходы действий, — состояние хвоста журнала и его переноса и очередь событий (она о
+    живом процессе)."""
     from awgbot.infra.db import listsnap
     reg = owners.load()
     assert reg.state_forms(backup="out") == (FORMER_KEYS[:2] + ("rsv_jrn_out", "rsv_jrn_in") + TAIL_KEYS[:2]

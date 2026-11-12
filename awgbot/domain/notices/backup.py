@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import re
 
+from awgbot.render import backup as _render
 from awgbot.util import timeutil
 
 RESTORE_WAIT_MIN = 15          # сколько ждать выхода шлюза на связь после восстановления
@@ -79,9 +80,7 @@ def slot_backup_line(ref: str, state: str, seen_iso: str = "", keep_at: str = ""
 
 
 def missed_backup_notice(has_slots: bool) -> str:
-    keys = "ключи линков шлюзов" if has_slots else "ключи устройств"
-    return (f"⚠️ Плановая резервная копия сервера AWG не сделана: ключевая фраза шифрования не задана, а в резервной копии "
-            f"{keys}. Задай ключевую фразу в «💾 Бэкапы» → «🔐 Шифрование»")
+    return _render.missed_text(has_slots)
 
 
 REKEY_WAIT_TOAST = "Идёт смена ключей линка {name} — резервную копию сниму сразу после неё"
@@ -91,8 +90,7 @@ JOIN_WAIT_TOAST = "Идёт подключение шлюза {name} — рез�
 def backup_refused_notice(reason: str) -> str:
     """Бэкап по расписанию или по событию: Telegram отверг сам файл — повтор
     того же впустую, человеку — что делать."""
-    return (f"⚠️ Резервная копия сервера AWG не отправлена: {_e(reason)} — попробуй вручную в «⚙️ Настройки → 💾 Бэкапы» "
-            "или забери из терминала: <code>sudo awg-bot backup</code>")
+    return _render.refused_text(reason)
 
 
 def rekey_wait_toast(name: str, joining: bool = False) -> str:
