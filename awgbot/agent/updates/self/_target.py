@@ -95,7 +95,7 @@ def scan(su: SelfUpdate) -> Any:
         # выбора под замком не было: роль без другой стороны или нерелизная
         # сборка (её сохранённый список не затирается) — тег по итогу
         with LOCK:
-            su.p.db().set_state(AVAILABLE_KEY, nxt.tag if nxt is not None else "")
+            su.kv.set_state(AVAILABLE_KEY, nxt.tag if nxt is not None else "")
     return nxt
 
 
@@ -103,7 +103,7 @@ def available_tag(su: SelfUpdate) -> str:
     """Тег последней найденной версии; пусто — обновляться не на что, ещё не
     проверяли или тег не новее установленной версии (у набора — выпуска
     набора): записан до обновления, проверка ещё не прошла."""
-    tag = su.p.db().get_state(AVAILABLE_KEY) or ""
+    tag = su.kv.get_state(AVAILABLE_KEY) or ""
     base = su.p.hooks.fleet_release()
     have = parse_version(base or su.p.conf.installed())
     want = parse_version(tag)
@@ -131,7 +131,7 @@ def to_notify(su: SelfUpdate, scanned: Any = ...) -> Any:
     nxt = su.p.hooks.update_scan() if scanned is ... else scanned   # планировщик уже сходил
     if nxt is None:
         return None
-    db = su.p.db()
+    db = su.kv
     with LOCK:
         if (db.get_state(AVAILABLE_KEY) or "") != str(nxt.tag):
             return None                           # пока решали, цель пересчитали — объявит пересчёт

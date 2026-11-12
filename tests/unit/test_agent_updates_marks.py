@@ -325,15 +325,15 @@ def test_a_rollback_returns_the_kept_digest_of_this_version(host):
 def test_two_assemblies_over_one_base_mark_alive_once(services, db, tmp_path, monkeypatch):
     """Модуль своей установки экземпляра, сборка агента над ним и другой экземпляр над
     той же базой — одна отметка на процесс."""
-    from awgbot.domain.services import Services, agentports_updates_self, agentwire
+    from awgbot.domain.services import Services, agentwire
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "bot.db")
     monkeypatch.setattr(marks, "_alive_done", False)
     commits: list[int] = []
     monkeypatch.setattr(marks, "_commit_now", lambda: commits.append(1))
     (tmp_path / "update-guard").write_text("VERSION=DUMMY\n", encoding="utf-8")
-    first = agentports_updates_self.module(services)
+    first = services.agent.updates_self
     other = agentwire.build(services).updates_self
-    third = agentports_updates_self.module(Services(db))
+    third = Services(db).agent.updates_self
     assert first is not other and first is not third
     assert first.alive("probe") is True
     assert other.alive("probe") is False and third.alive("probe") is False and commits == [1]

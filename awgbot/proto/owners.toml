@@ -373,6 +373,8 @@ keys = ["restore_wait", "backup_event_due", "backup_event_file", "backup_passphr
 backup = { restore_wait = "current", backup_event_due = "current", backup_passphrase = "phrase", backup_key = "phrase" }
 
 # gwupd_N снимается с устройством слота — уборка через модуль обновлений
+# update_installed_digest, кроме владельца, читает метка резервной копии (domain/backup/meta.py,
+# installed_digest): её зовут и команды терминала без сборки агента; пишет только своя установка
 [state.st_updates]
 owner = "agent.updates"
 keys = ["update_available_tag", "update_checked_at", "update_installed_digest", "update_installed_digest_prev",

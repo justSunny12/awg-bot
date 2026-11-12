@@ -4,7 +4,7 @@
 откатиться — функции меток прежнего пути в момент вызова, их подменяют тесты),
 установка и служба хоста (`Host`: версия, фиксация и откат набора — словами
 отказа пакета обновлений прежнего пути), ход набора (`FleetRun`: чтение и запись
-хода, замок такта, откат набора — прежними методами), ступень своей установки
+хода, замок такта, откат набора — модулем набора той же сборки агента), ступень своей установки
 (`Hooks`: `apply_update` экземпляра, его подменяют тесты), резерв (`Reserve`),
 слова причин, которыми ход хранит их (`Words`), и память процесса (`Memory`:
 отметка процесса — одна на процесс, на прежнем пути, его подменяют тесты).
@@ -40,10 +40,10 @@ class Host(Protocol):
 
 
 class FleetRun(Protocol):
-    """Ход набора и его откат — сосед в прежнем слое; тот же объект хода."""
+    """Ход набора и его откат — модуль набора той же сборки; тот же объект хода."""
 
     def run(self) -> Rec:
-        """Ход; у гостевого экземпляра — отказ прежними словами."""
+        """Ход набора, как его хранит модуль набора."""
 
     def run_set(self, run: Rec) -> None: ...
 
@@ -89,6 +89,18 @@ class Memory(Protocol):
 
 
 @dataclass(frozen=True)
+class StepPorts:
+    """Что шагу отдаёт прежний слой — всё, кроме хода набора: ход и его откат шагу
+    отдаёт сборка агента модулем набора (`ServerPorts.fleet`)."""
+    marks: Marks
+    host: Host
+    hooks: Hooks
+    reserve: Reserve
+    words: Words
+    memory: Memory
+
+
+@dataclass(frozen=True)
 class ServerPorts:
     marks: Marks
     host: Host
@@ -97,3 +109,8 @@ class ServerPorts:
     reserve: Reserve
     words: Words
     memory: Memory
+
+    @classmethod
+    def of(cls, legacy: StepPorts, fleet: FleetRun) -> ServerPorts:
+        return cls(marks=legacy.marks, host=legacy.host, fleet=fleet, hooks=legacy.hooks, reserve=legacy.reserve,
+                   words=legacy.words, memory=legacy.memory)

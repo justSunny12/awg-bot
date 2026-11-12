@@ -17,9 +17,9 @@ __all__ = ["DEFAULT_NOTE", "SelfUpdateCoreMixin", "_DefaultNote", "_notification
 
 
 def _su(services):
-    """Модуль своей установки этого экземпляра (память процесса — одна на экземпляр)."""
-    from awgbot.domain.services import agentports_updates_self
-    return agentports_updates_self.module(services)
+    """Модуль своей установки сборки агента этого экземпляра — один: прежние методы и
+    договор зовут один и тот же объект (память процесса — одна на экземпляр)."""
+    return services.agent.updates_self
 
 
 def _blocked_words(b) -> str:
@@ -159,6 +159,10 @@ class SelfUpdateCoreMixin:
     def pop_restart_wait(self):
         """(chat_id, message_id) обещания или None. Одноразово."""
         return _su(self).restart_wait_take()
+
+    def peek_restart_wait(self) -> bool:
+        """Обещание «бот перезапускается» стоит (перезапуск уже в пути) — без снятия."""
+        return _su(self).restart_wait_peek()
 
     def restart_bot(self) -> None:
         """Перезапустить сам сервис бота. Приказ ставит в очередь служба хоста

@@ -36,15 +36,14 @@ if TYPE_CHECKING:
 
 
 def meta_cache(su: SelfUpdate) -> dict[str, Any]:
-    data = su.p.db().get_state_json(META_KEY, {})
-    return data if isinstance(data, dict) else {}
+    return su.kv.get_dict(META_KEY)
 
 
 def store(su: SelfUpdate, releases: list[Release], cache: Any) -> None:
     """Скачанный список (только новее установленного) и кэш метаданных — в
     state: по ним пересчёт без сети и следующая проверка без лишних запросов."""
     from awgbot.common.compat import COMPAT_FLOOR, version_key
-    db = su.p.db()
+    db = su.kv
     version = su.p.conf.installed()
     installed = parse_version(version)
     floor = version_key(COMPAT_FLOOR)
@@ -68,7 +67,7 @@ def store(su: SelfUpdate, releases: list[Release], cache: Any) -> None:
     # переходе на эту версию из бэкапа
     own = next((r for r in releases if r.version == installed and r.sha256), None)
     if own is not None:
-        su.p.marks.adopt_release_digest(version, own.sha256)
+        su.p.marks.adopt_release_digest(su.kv, version, own.sha256)
     db.set_state(RELEASES_KEY, json.dumps({
         "installed": version,
         "releases": [{"tag": r.tag, "title": r.title, "body": (r.body or "")[:BODY_MAX],
@@ -82,7 +81,7 @@ def check_note(su: SelfUpdate) -> None:
     """Проверка идёт в сеть — отметить время и версию (до запроса: оборванный
     остановкой поход тоже в счёт)."""
     import time
-    su.p.db().set_state(CHECKED_KEY, json.dumps(
+    su.kv.set_state(CHECKED_KEY, json.dumps(
         {"version": su.p.conf.installed(), "at": int(time.time())}))
 
 
@@ -92,7 +91,7 @@ def check_recent(su: SelfUpdate) -> bool:
     проверке в сеть не идти. Отметки нет, она другой версии, не разобрана
     или из будущего (часы отступили) — идти."""
     import time
-    data = su.p.db().get_state_json(CHECKED_KEY, {})
+    data = su.kv.get_dict(CHECKED_KEY)
     if not isinstance(data, dict) or data.get("version") != su.p.conf.installed():
         return False
     at = data.get("at")
@@ -106,7 +105,7 @@ def check_recent(su: SelfUpdate) -> bool:
 def checked_at(su: SelfUpdate) -> Optional[int]:
     """Секунды эпохи последнего похода этой версии на GitHub; None — эта версия
     ещё не ходила или отметка не разобрана."""
-    data = su.p.db().get_state_json(CHECKED_KEY, {})
+    data = su.kv.get_dict(CHECKED_KEY)
     if not isinstance(data, dict) or data.get("version") != su.p.conf.installed():
         return None
     at = data.get("at")
@@ -118,7 +117,7 @@ def cached_releases(su: SelfUpdate, strict: bool = True) -> Optional[list[Releas
     было или (strict) она была на другой установленной версии. Набору
     годится и список прежней версии (strict=False): выпуски линии в нём
     те же, а цели выше установленной выбор отсеивает сам."""
-    data = su.p.db().get_state_json(RELEASES_KEY, {})
+    data = su.kv.get_dict(RELEASES_KEY)
     if not isinstance(data, dict) or (strict and data.get("installed") != su.p.conf.installed()):
         return None
     out = []
@@ -143,7 +142,7 @@ def choose(su: SelfUpdate, installed: tuple[int, ...], releases: list[Release], 
     """Выбор цели и запись тега; зовётся под замком. Роль с набором —
     цель набора (fleet_pick): новейший выпуск для любой роли."""
     target = su.p.hooks.fleet_pick(installed, releases, ceiling)
-    su.p.db().set_state(AVAILABLE_KEY, target.tag if target is not None else "")
+    su.kv.set_state(AVAILABLE_KEY, target.tag if target is not None else "")
     return target
 
 

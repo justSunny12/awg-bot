@@ -22,9 +22,8 @@ PROC = new_id()                 # этот процесс: шаг, начаты�
 
 
 def _step(services):
-    """Шаг сервера этого экземпляра — собирается при первом обращении."""
-    from awgbot.domain.services import agentports_updates_server
-    return agentports_updates_server.module(services)
+    """Шаг сервера этого экземпляра — собранный в агенте рядом с набором."""
+    return services.agent.updates_server
 
 
 class FleetServerMixin:

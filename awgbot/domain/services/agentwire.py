@@ -33,7 +33,7 @@ from awgbot.domain.services import (agentports_backups, agentports_devices, agen
                                     agentports_migration, agentports_slots_join, agentports_slots_link,
                                     agentports_sshaccess, agentports_subscription, agentports_traffic,
                                     agentports_updates_copy, agentports_updates_fleet,
-                                    agentports_updates_self)
+                                    agentports_updates_self, agentports_updates_server)
 from awgbot.infra import awg
 from awgbot.proto.types import Actor
 from awgbot.util import timeutil
@@ -372,6 +372,9 @@ def build(services) -> Agent:
                  # набор обновлений собирается и у гостевого экземпляра: прежние методы отвечали по его базе
                  # (ход гостю закрыт перечнем отказов гостя — модуль читает ход тем же прежним методом)
                  fleet=agentports_updates_fleet.ports(services),
+                 # шаг сервера над собой — вместе с набором, и у гостевого экземпляра тоже: до шага
+                 # гостя не пускает ход набора (отказ гостя у прежнего метода хода)
+                 updates_server=agentports_updates_server.ports(services),
                  # своя установка собирается и у гостевого экземпляра: прежние методы отвечали по его
                  # базе, а от службы хоста его закрывают отказы гостя, как прежде
                  updates_self=agentports_updates_self.ports(services),

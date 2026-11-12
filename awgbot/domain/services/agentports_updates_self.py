@@ -11,17 +11,18 @@ agentports_updates_self.py — порты модуля своей установ
 метки (`marks.*`), поколение (`awglock.*`), настройки (`settings.*`) и клиента
 службы хоста (`coreclient.*`) — подмена доходит до модуля. Где прежний код
 спрашивал `hasattr`/`callable(getattr(…))` о соседе, порт отвечает «нет»,
-если соседа у роли нет. База — та, что у экземпляра сейчас.
+если соседа у роли нет. Состояние модуль держит сам, на ядре агента.
 
-Модуль у экземпляра один (`module`): прежние методы зовут его, сборка агента
-собирает свой над теми же портами, и память процесса у них общая (`live`).
+Модуль у экземпляра один — тот, что собран в агенте (`services.agent.updates_self`):
+прежние методы зовут его же. Шаги прежнего слоя (`Hooks`) возвращаются в прежние
+методы и через них — в тот же модуль. Память процесса (`live`) — одна на экземпляр:
+сборка агента над тем же экземпляром ещё раз её не теряет.
 Такт набора на старте (`fleet`: разбор отката сервера сторожем) — модулем набора
 сборки агента этого экземпляра, в момент вызова; у роли без набора (шлюз) порта нет.
 """
 from __future__ import annotations
 
-from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.updates.self.ops import DEFAULT_NOTE, Live, Ports, SelfUpdate, SettingsWriteFailed
+from awgbot.agent.updates.self.ops import DEFAULT_NOTE, Live, Ports, SettingsWriteFailed
 from awgbot.common import config
 
 
@@ -61,16 +62,13 @@ GITHUB = _GitHub()
 
 
 class _Marks:
-    def __init__(self, services) -> None:
-        self._s = services
-
-    def adopt_installed_digest(self) -> bool:
+    def adopt_installed_digest(self, db) -> bool:
         from awgbot.domain.selfupdate.marks import adopt_installed_digest
-        return adopt_installed_digest(self._s.db)
+        return adopt_installed_digest(db)
 
-    def adopt_release_digest(self, version: str, sha256) -> bool:
+    def adopt_release_digest(self, db, version: str, sha256) -> bool:
         from awgbot.domain.selfupdate.marks import adopt_release_digest
-        return adopt_release_digest(self._s.db, version, sha256)
+        return adopt_release_digest(db, version, sha256)
 
     def mark_alive(self, reason: str) -> bool:
         from awgbot.domain.selfupdate import marks
@@ -201,21 +199,7 @@ def live(services) -> Live:
 
 def ports(services) -> Ports:
     from awgbot.infra.updates.install import CORE
-    return Ports(db=lambda: services.db, github=GITHUB, core=CORE, marks=_Marks(services), generation=_Generation(),
+    return Ports(github=GITHUB, core=CORE, marks=_Marks(), generation=_Generation(),
                  settings=_Settings(), conf=_Conf(), reserve=_Reserve(services), hooks=_Hooks(services),
                  live=live(services),
                  fleet=_FleetStart(services) if callable(getattr(services, "fleet_on_start", None)) else None)
-
-
-def clock() -> Clock:
-    """Часы прежнего слоя: помощник времени — при каждом обращении (подмена `timeutil.now` доходит)."""
-    from awgbot.util import timeutil
-    return Clock(now=lambda: timeutil.now())
-
-
-def module(services) -> SelfUpdate:
-    """Модуль своей установки экземпляра `services` — собирается при первом обращении."""
-    got = services.__dict__.get("_update_self")
-    if got is None:
-        got = services.__dict__.setdefault("_update_self", SelfUpdate(clock=clock(), ports=ports(services)))
-    return got

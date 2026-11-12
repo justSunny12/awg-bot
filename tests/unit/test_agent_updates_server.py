@@ -36,7 +36,7 @@ from awgbot.common import config
 from awgbot.domain.fleet import server as fleet_server
 from awgbot.domain.fleet.words import Words
 from awgbot.domain.notices import fleet as notes_
-from awgbot.domain.services import Services, agentports_updates_fleet, agentports_updates_server
+from awgbot.domain.services import Services, agentports_updates_fleet
 from awgbot.domain.selfupdate import marks
 from awgbot.proto import events as ev
 from tests import eventkit
@@ -75,9 +75,9 @@ def test_the_prior_paths_give_the_same_objects():
 
 
 def test_one_step_per_instance(fleet):
-    first = agentports_updates_server.module(fleet.s)
-    assert agentports_updates_server.module(fleet.s) is first
-    assert agentports_updates_server.module(Services(fleet.s.db)) is not first
+    first = fleet.s.agent.updates_server
+    assert first is not None and fleet.s.agent.updates_server is first
+    assert Services(fleet.s.db).agent.updates_server is not first
 
 
 # ── память процесса ──────────────────────────────────────────────────────────
@@ -85,8 +85,8 @@ def test_one_step_per_instance(fleet):
 def test_two_assemblies_share_the_process_mark_and_a_patch_reaches_them(fleet, monkeypatch):
     """Отметка процесса — на прежнем пути, одна на процесс: шаг, отмеченный одной
     сборкой, другая считает своим и ждёт его, а не признаёт неудавшимся."""
-    one = agentports_updates_server.module(fleet.s)
-    two = agentports_updates_server.module(Services(fleet.s.db))
+    one = fleet.s.agent.updates_server
+    two = Services(fleet.s.db).agent.updates_server
     assert one.p.memory.proc() == two.p.memory.proc() == fleet_server.PROC
     run: dict = {}
     one.mark(run, "apply", "v3.5.0")
@@ -213,9 +213,9 @@ def test_the_start_of_the_contract_carries_the_fact_and_keeps_the_mark(fleet):
 
 
 def test_the_module_of_the_instance_takes_the_fleet_start_too(fleet):
-    from awgbot.domain.services import agentports_updates_self
+    from awgbot.domain.services import agentwire
     _rolled_run(fleet)
-    assert [f.kind for f in agentports_updates_self.module(fleet.s).on_start().fleet.facts] == ["server_rolled_back"]
+    assert [f.kind for f in agentwire.build(fleet.s).updates_self.on_start().fleet.facts] == ["server_rolled_back"]
 
 
 def test_the_gateway_has_no_fleet_start(tmp_path):
@@ -281,14 +281,14 @@ def test_a_late_step_is_the_late_words(fleet):
 
 def test_an_armed_guard_waits(fleet):
     fleet.guard(True)
-    step = agentports_updates_server.module(fleet.s)
+    step = fleet.s.agent.updates_server
     assert step.wait({}, fleet_ops.Out()) is True and step.settled() is False
     fleet.guard(False)
     assert step.wait({}, fleet_ops.Out()) is False and step.settled() is True
 
 
 def test_patches_of_the_marks_reach_the_step(fleet, monkeypatch):
-    step = agentports_updates_server.module(fleet.s)
+    step = fleet.s.agent.updates_server
     monkeypatch.setattr(marks, "guard_armed", lambda data_dir=None: True)
     assert step.settled() is False
     monkeypatch.setattr(marks, "guard_armed", lambda data_dir=None: False)

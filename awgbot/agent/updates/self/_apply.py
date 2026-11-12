@@ -31,17 +31,17 @@ Install = Callable[..., None]
 # ── заглушка уведомлений и расписание ────────────────────────────────────────
 
 def muted(su: SelfUpdate) -> bool:
-    return su.p.db().get_state(MUTE_KEY) == "1"
+    return su.kv.get_state(MUTE_KEY) == "1"
 
 
 def mute(su: SelfUpdate) -> None:
     """Выключить автоуведомления и стартовую проверку об обновлениях.
     Ручная проверка продолжает работать."""
-    su.p.db().set_state(MUTE_KEY, "1")
+    su.kv.set_state(MUTE_KEY, "1")
 
 
 def unmute(su: SelfUpdate) -> None:
-    su.p.db().set_state(MUTE_KEY, "0")
+    su.kv.set_state(MUTE_KEY, "0")
 
 
 def normalize_schedule(su: SelfUpdate) -> bool:
@@ -64,7 +64,7 @@ def normalize_schedule(su: SelfUpdate) -> bool:
 def clear_pending(su: SelfUpdate) -> None:
     """Обновление не взлетело до апдейтера — снять флаг, иначе следующий
     старт принесёт ложное «не применилось»."""
-    su.p.db().set_state(PENDING_KEY, "")
+    su.kv.set_state(PENDING_KEY, "")
 
 
 def refuse_host(su: SelfUpdate) -> None:
@@ -92,7 +92,7 @@ def install_step(su: SelfUpdate, release: Any, *, hold: object, install: Install
     # кворум: плановая пауза лидера — после скачивания ассета, за секунды до остановки:
     # пауза, объявленная до скачивания, тянулась всё время скачивания при живом ответчике
     su.p.reserve.pause_sync()
-    su.p.db().set_state(PENDING_KEY, release.tag)
+    su.kv.set_state(PENDING_KEY, release.tag)
     # sha256 ассета — апдейтеру: совпал с архивом — версия и digest в
     # installed-digest, бот на старте перенесёт их в базу (метки установки)
     try:
@@ -113,7 +113,7 @@ def confirm(su: SelfUpdate) -> Optional[Confirmed]:
     (`update_pending`) — итог один раз, флаг стирается; иначе None. Сравнение
     семантическое (v1.1.1 == 1.1.1). Свой итог роли (шаг набора) — по её
     ответу; список изменений установленного — только для обычного итога."""
-    db = su.p.db()
+    db = su.kv
     pending = db.get_state(PENDING_KEY)
     if not pending:
         return None
@@ -151,8 +151,8 @@ def sweep(github: GitHub) -> PrevSwept:
 # живые кнопки на всём, что выпало из цепочки; снимаем у всех.
 
 def reports_put(su: SelfUpdate, chat_id: int, message_id: int) -> None:
-    db = su.p.db()
-    ids = db.get_state_json(REPORTS_KEY, [])
+    db = su.kv
+    ids = db.get_list(REPORTS_KEY)
     ids = [x for x in ids if x != [chat_id, message_id]]
     ids = (ids + [[chat_id, message_id]])[-REPORTS_MAX:]
     db.set_state(REPORTS_KEY, json.dumps(ids))
@@ -160,8 +160,8 @@ def reports_put(su: SelfUpdate, chat_id: int, message_id: int) -> None:
 
 def reports_pop(su: SelfUpdate) -> list[tuple[Any, ...]]:
     """[(chat_id, message_id), …] всех запомненных окон; история очищается."""
-    db = su.p.db()
-    ids = db.get_state_json(REPORTS_KEY, [])
+    db = su.kv
+    ids = db.get_list(REPORTS_KEY)
     db.set_state(REPORTS_KEY, "[]")
     return [tuple(x) for x in ids if isinstance(x, list) and len(x) == 2]
 
@@ -169,13 +169,20 @@ def reports_pop(su: SelfUpdate) -> list[tuple[Any, ...]]:
 def restart_wait_put(su: SelfUpdate, chat_id: int, message_id: int) -> None:
     """Сообщение «бот перезапускается»: новый процесс подменит его панелью. Без
     этого обещание «вернётся через несколько секунд» исполнить было некому."""
-    su.p.db().set_state(RESTART_WAIT_KEY, f"{chat_id}:{message_id}")
+    su.kv.set_state(RESTART_WAIT_KEY, f"{chat_id}:{message_id}")
+
+
+def restart_wait_peek(su: SelfUpdate) -> bool:
+    """Обещание «бот перезапускается» стоит — без снятия (перезапуск уже в пути).
+    Признак — любое непустое значение, как его спрашивал прежний слой прямым чтением:
+    разобрать обещание и снять его — дело нового процесса (restart_wait_pop)."""
+    return bool(su.kv.get_state(RESTART_WAIT_KEY))
 
 
 def restart_wait_pop(su: SelfUpdate) -> Optional[tuple[int, int]]:
     """(chat_id, message_id) обещания или None. Одноразово: повторный старт
     не должен переписывать давно отработавшее сообщение."""
-    db = su.p.db()
+    db = su.kv
     raw = db.get_state(RESTART_WAIT_KEY)
     if not raw:
         return None

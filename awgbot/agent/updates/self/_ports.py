@@ -1,8 +1,6 @@
 """_ports.py — что своей установке нужно от соседей, которые ещё в прежнем слое.
 
-Состояние «ключ → строка» базы прежнего слоя (`db`: та же база, что у прежних
-методов, берётся при каждом обращении — тесты подменяют её на экземпляре);
-выпуски GitHub и установка через пакет прежнего пути (`GitHub`: подмены имён
+Выпуски GitHub и установка через пакет прежнего пути (`GitHub`: подмены имён
 пакета — `next_release`, `download_asset`, `apply`, `release_body` — видны в
 момент вызова); служба хоста (`Core`); метки установки в каталоге данных
 (`Marks`); поколение AmneziaWG (`Generation`); настройки (`Settings`);
@@ -16,7 +14,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Protocol
+from typing import Any, Iterable, Protocol
 
 from awgbot.agent.updates.github.release import Release
 from awgbot.agent.updates.model import FleetOut
@@ -31,16 +29,11 @@ class SettingsWriteFailed(Exception):
 
 
 class Db(Protocol):
-    """Состояние «ключ → строка» базы прежнего слоя."""
+    """Состояние «ключ → строка», которое метки установки читают и пишут (digest)."""
 
     def get_state(self, key: str) -> str | None: ...
 
     def set_state(self, key: str, value: str) -> object: ...
-
-    def get_state_json(self, key: str, default: Any) -> Any: ...
-
-
-DbOf = Callable[[], Db]
 
 
 class GitHub(Protocol):
@@ -74,11 +67,12 @@ class Core(Protocol):
 
 
 class Marks(Protocol):
-    """Метки установки в каталоге данных (база — прежнего слоя)."""
+    """Метки установки в каталоге данных; digest пишется в состояние, которое отдаёт
+    модуль (`db`)."""
 
-    def adopt_installed_digest(self) -> bool: ...
+    def adopt_installed_digest(self, db: Db) -> bool: ...
 
-    def adopt_release_digest(self, version: str, sha256: str | None) -> bool: ...
+    def adopt_release_digest(self, db: Db, version: str, sha256: str | None) -> bool: ...
 
     def mark_alive(self, reason: str) -> bool: ...
 
@@ -172,7 +166,6 @@ class FleetStart(Protocol):
 
 @dataclass(frozen=True)
 class Ports:
-    db: DbOf
     github: GitHub
     core: Core
     marks: Marks
@@ -185,5 +178,5 @@ class Ports:
     fleet: FleetStart | None = None
 
 
-__all__ = ["Conf", "Core", "Db", "DbOf", "FleetStart", "Generation", "GitHub", "Hooks", "Marks", "Ports", "Reserve",
+__all__ = ["Conf", "Core", "Db", "FleetStart", "Generation", "GitHub", "Hooks", "Marks", "Ports", "Reserve",
            "Settings", "SettingsWriteFailed"]

@@ -42,6 +42,7 @@ from awgbot.agent.slots.chan import ops as chan_ops
 from awgbot.agent.routing import ops as routing_ops
 from awgbot.agent.slots.join import ops as join_ops
 from awgbot.agent.updates.self import ops as updates_self_ops
+from awgbot.agent.updates.self import server as updates_server_ops
 from awgbot.agent.slots.lanmap.ops import LanMap
 from awgbot.agent.slots.link import ops as link_ops
 from awgbot.agent.slots.mark.ops import Mark
@@ -179,6 +180,7 @@ class Agent:
                  backups: backups_ops.Ports | None = None,
                  fleet: fleet_ops.Ports | None = None,
                  updates_self: updates_self_ops.Ports | None = None,
+                 updates_server: updates_server_ops.StepPorts | None = None,
                  updates_copy: copyrel_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
@@ -214,10 +216,13 @@ class Agent:
         настройки — соседи в прежнем слое); `backups` — резервных копий (слоты, резерв,
         почта, метка копии, выпуск копии, шифрование, файлы и служба хоста, настройки —
         соседи в прежнем слое); `fleet` — набора обновлений (слоты и сессии канала, своя
-        установка, резерв, откат набора и шаг сервера — соседи в прежнем слое; память
-        процесса набора, одна на процесс, — тоже портом); `updates_self` —
-        своей установки (база, пакет выпусков и установка прежнего пути, служба хоста, метки,
-        поколение, настройки, резерв, набор и шаги прежнего слоя); `updates_copy` — перехода
+        установка, резерв, ход и его начало — соседи в прежнем слое; память процесса набора,
+        одна на процесс, — тоже портом; шаг сервера ему отдаёт сборка); `updates_self` — своей установки (пакет выпусков и установка прежнего
+        пути, служба хоста, метки, поколение, настройки, резерв, набор и шаги прежнего слоя;
+        состояние — на ядре); `updates_server` — шага сервера над собой (метки, фиксация и
+        откат у службы хоста, ступень своей установки, резерв, слова причин, отметка
+        процесса — прежним слоем): он собирается вместе с набором, ход и откат берёт у
+        модуля набора, а набор зовёт его; без набора шага нет; `updates_copy` — перехода
         на выпуск резервной копии (план, скачивание и набор после восстановления — прежним
         слоем). Договор обновлений (`updates`) собирается над набором, своей установкой и
         переходом на выпуск копии — без любой из частей его в сборке нет. Порты не названы —
@@ -267,12 +272,25 @@ class Agent:
         self.migration: Final = None if migration is None else migration_ops.Migration(kernel, clock=clock,
                                                                                       ports=migration)
         self.backups: Final = None if backups is None else backups_ops.Backups(kernel, clock=clock, ports=backups)
+        # набор и шаг сервера нужны друг другу, а собираются по очереди: набор зовёт уже собранный шаг
+        if fleet is not None and updates_server is not None:
+            fleet = updates_server_ops.fleet_ports(fleet, self._server_step)
         self.fleet: Final = None if fleet is None else fleet_ops.Fleet(kernel, clock=clock, ports=fleet)
+        self.updates_server: Final = (
+            None if self.fleet is None or updates_server is None else updates_server_ops.ServerStep(
+                clock=clock,
+                ports=updates_server_ops.ServerPorts.of(updates_server, updates_server_ops.FleetOfStep(self.fleet))))
         self.updates_self: Final = (None if updates_self is None else
-                                    updates_self_ops.SelfUpdate(clock=clock, ports=updates_self))
+                                    updates_self_ops.SelfUpdate(kernel, clock=clock, ports=updates_self))
         self.updates: Final = (None if self.fleet is None or self.updates_self is None or updates_copy is None
                                else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
                                                         copy=copyrel_ops.CopyRelease(ports=updates_copy)))
+
+    def _server_step(self) -> updates_server_ops.ServerStep:
+        step = self.updates_server
+        if step is None:                    # набор получает шаг сервера только вместе с его портами
+            raise RuntimeError("updates_server is not assembled")
+        return step
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

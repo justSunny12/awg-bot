@@ -6,6 +6,7 @@
 соседей, итог после перезапуска и почему нельзя — фактами) и операции договора
 своей установки в его типах (отказы — `failed{why}` кодами).
 
+Состояние «ключ → строка» — хранилищем модуля на ядре агента (`kv`, `store.py`).
 Память процесса (итог выбора в потоке вызова) — у сборки, одна на экземпляр
 прежнего слоя: сколько бы раз модуль ни собрался, вторая сборка её не теряет.
 """
@@ -16,12 +17,13 @@ from datetime import datetime, timezone
 from typing import Any, Final, Optional, get_args
 
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.updates.github.release import Release, UpdateError
 from awgbot.agent.updates.model import (AWAY, FETCH_FAILED, GENERATION, GUEST, HOSTING, WAITING, Applied,
                                         ArchiveWhy, Blocked, CheckFacts, Checked, FleetOut, MessageRef, PrevSwept,
                                         ReleaseRef, RunId, Skipped, StartFacts, Tag, Target, UpdatesState)
-from awgbot.agent.updates.self import _apply, _cache, _target, install
+from awgbot.agent.updates.self import _apply, _cache, _target, install, store
 from awgbot.agent.updates.self._common import DEFAULT_NOTE, Confirmed, Live, UpdatePeer
 from awgbot.agent.updates.self._ports import Ports, SettingsWriteFailed
 from awgbot.proto.errors import ApiError, RemoteError
@@ -75,9 +77,11 @@ def _target_of(rel: Any) -> Target | None:
 
 
 class SelfUpdate:
-    def __init__(self, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
         self.clock: Final = clock
         self.p: Final = ports
+        # `store` у исполнителя — прежний метод (сохранить список выпусков), поэтому хранилище — `kv`
+        self.kv: Final = store.Store(kernel)
 
     # ── заглушка и расписание ────────────────────────────────────────────────
     def muted(self) -> bool:
@@ -145,7 +149,7 @@ class SelfUpdate:
 
     # ── ступень, итог, перезапуск ────────────────────────────────────────────
     def adopt_installed_digest(self) -> bool:
-        return self.p.marks.adopt_installed_digest()
+        return self.p.marks.adopt_installed_digest(self.kv)
 
     def clear_pending(self) -> None:
         _apply.clear_pending(self)
@@ -171,6 +175,9 @@ class SelfUpdate:
 
     def restart_wait_take(self) -> Optional[tuple[int, int]]:
         return _apply.restart_wait_pop(self)
+
+    def restart_wait_peek(self) -> bool:
+        return _apply.restart_wait_peek(self)
 
     # ── договор: своя установка ──────────────────────────────────────────────
     def state(self) -> UpdatesState:

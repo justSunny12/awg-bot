@@ -58,12 +58,12 @@ def test_the_core_part_still_sees_the_package_of_releases():
 # ── один модуль на экземпляр, память у сборки та же ─────────────────────────
 
 def test_one_module_per_instance_and_the_agent_shares_its_memory(services, db):
-    from awgbot.domain.services import Services
-    first = wire.module(services)
-    assert wire.module(services) is first
-    assert services.agent.updates_self is not None and services.agent.updates_self.p.live is first.p.live
+    from awgbot.domain.services import Services, agentwire
+    first = services.agent.updates_self
+    assert first is not None and services.agent.updates_self is first
+    assert agentwire.build(services).updates_self.p.live is first.p.live
     other = Services(db)
-    assert wire.module(other).p.live is not first.p.live, "у другого экземпляра — своя память"
+    assert other.agent.updates_self.p.live is not first.p.live, "у другого экземпляра — своя память"
 
 
 def test_the_gateway_builds_the_same_module(tmp_path):
@@ -73,7 +73,7 @@ def test_the_gateway_builds_the_same_module(tmp_path):
     d.init_schema()
     try:
         gw = GatewayServices(d)
-        assert gw.agent.updates_self is not None and gw.agent.updates_self.p.live is wire.module(gw).p.live
+        assert gw.agent.updates_self is not None and gw.agent.updates_self.p.live is wire.live(gw)
         assert gw.update_available_tag() == "" and gw._update_cached_releases() is None
     finally:
         d.close()
@@ -128,7 +128,7 @@ def test_the_sweep_and_the_restart_go_through_the_package(services, monkeypatch)
 def test_a_marks_substitute_reaches_the_alive_operation(services, monkeypatch):
     from awgbot.domain.selfupdate import marks
     monkeypatch.setattr(marks, "mark_alive", lambda reason: reason == "DUMMY")
-    assert wire.module(services).alive("DUMMY") is True
+    assert services.agent.updates_self.alive("DUMMY") is True
 
 
 def test_a_settings_substitute_reaches_the_schedule(services, monkeypatch):

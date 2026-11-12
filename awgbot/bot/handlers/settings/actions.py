@@ -42,7 +42,7 @@ async def _restart_after_promotion(bot, services, chat_id: int) -> None:
     try:
         if not await call(services.migration_restart_pending):
             return                                        # отметку снял старт нового процесса
-        if await call(services.db.get_state, "restart_wait"):
+        if await call(services.peek_restart_wait):
             return                                        # кнопка нажата — перезапуск уже в пути
         nav = await call(services.db.get_nav_message_id, chat_id)
         if nav:

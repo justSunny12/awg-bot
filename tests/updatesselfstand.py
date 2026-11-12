@@ -1,16 +1,24 @@
 """Стенд модуля своей установки агента (`agent/updates/self`) на подставных портах.
 
-База — словарь «ключ → строка»; пакет выпусков, служба хоста, метки, поколение,
-настройки, резерв и шаги прежнего слоя — записывающие подставки с управляемыми
-ответами. Журнал вызовов `calls` — общий на все порты: по нему видно порядок.
+Состояние — настоящее ядро агента во временном каталоге (модуль пишет его своим
+хранилищем); `db.data` — те же ключи словарём для проверок и подготовки. Пакет
+выпусков, служба хоста, метки, поколение, настройки, резерв и шаги прежнего слоя —
+записывающие подставки с управляемыми ответами. Журнал вызовов `calls` — общий на
+все порты: по нему видно порядок.
 """
 from __future__ import annotations
 
-import json
+import shutil
+import tempfile
+import weakref
+from collections.abc import Iterator, MutableMapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
+from awgbot.agent.kernel import state, tables
 from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.updates.github.release import Release, UpdateError, parse_version
 from awgbot.agent.updates.self._common import DEFAULT_NOTE, Live
@@ -28,24 +36,50 @@ def rel(tag: str, *, gen: int = 0, sha: str | None = SHA, meta_bad: str = "", me
                    sha256=sha, sig_url=None, meta=None if (meta_bad or not meta) else m, meta_bad=meta_bad)
 
 
-class DictDb:
+class _Keys(MutableMapping[str, str]):
+    """Ключи состояния в ядре — словарём: чтение и запись мимо модуля, для проверок."""
+
+    def __init__(self, kernel: Kernel) -> None:
+        self._kernel = kernel
+
+    def __getitem__(self, key: str) -> str:
+        got = state.get(self._kernel.conn(), key)
+        if got is None:
+            raise KeyError(key)
+        return got
+
+    def __setitem__(self, key: str, value: str) -> None:
+        with self._kernel.tx() as cur:
+            state.put(cur, key, value)
+
+    def __delitem__(self, key: str) -> None:
+        if key not in self:
+            raise KeyError(key)
+        with self._kernel.tx() as cur:
+            state.delete(cur, key)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(state.all_keys(self._kernel.conn()))
+
+    def __len__(self) -> int:
+        return len(state.all_keys(self._kernel.conn()))
+
+
+class KernelDb:
+    """Ядро стенда во временном каталоге; `data` — его ключи словарём."""
+
     def __init__(self) -> None:
-        self.data: dict[str, str] = {}
+        self.dir = Path(tempfile.mkdtemp(prefix="selfupd-"))
+        self.kernel = Kernel(self.dir / "state.db", busy_timeout_ms=50)
+        with self.kernel.tx(immediate=True):
+            tables.ensure_state(self.kernel.conn())
+        self.data = _Keys(self.kernel)
+        weakref.finalize(self, _drop, self.kernel, self.dir)
 
-    def get_state(self, key: str) -> str | None:
-        return self.data.get(key)
 
-    def set_state(self, key: str, value: str) -> None:
-        self.data[key] = value
-
-    def get_state_json(self, key: str, default: Any) -> Any:
-        raw = self.data.get(key)
-        if not raw:
-            return default
-        try:
-            return json.loads(raw)
-        except ValueError:
-            return default
+def _drop(kernel: Kernel, where: Path) -> None:
+    kernel.close()
+    shutil.rmtree(where, ignore_errors=True)
 
 
 class Blob(bytes):
@@ -55,7 +89,7 @@ class Blob(bytes):
 @dataclass
 class Stand:
     calls: list[tuple] = field(default_factory=list)
-    db: DictDb = field(default_factory=DictDb)
+    db: KernelDb = field(default_factory=KernelDb)
     live: Live = field(default_factory=Live)
     installed: str = INSTALLED
     guest: bool = False
@@ -143,11 +177,11 @@ class Stand:
                 return Unit()
 
         class Marks:
-            def adopt_installed_digest(self):
+            def adopt_installed_digest(self, db):
                 st.calls.append(("adopt_installed_digest",))
                 return True
 
-            def adopt_release_digest(self, version, sha256):
+            def adopt_release_digest(self, db, version, sha256):
                 st.calls.append(("adopt_release_digest", version, sha256))
                 return True
 
@@ -248,13 +282,17 @@ class Stand:
                 st.calls.append(("applied_note", pending, ok))
                 return st.note
 
-        ports = Ports(db=lambda: st.db, github=GitHub(), core=Core(), marks=Marks(), generation=Generation(),
+        ports = Ports(github=GitHub(), core=Core(), marks=Marks(), generation=Generation(),
                       settings=Settings(), conf=Conf(), reserve=Reserve(), hooks=Hooks(), live=st.live,
                       fleet=st.fleet)
         # шаги прежнего слоя зовут тот модуль, который их получил
-        mod.append(SelfUpdate(clock=Clock(), ports=ports))
+        mod.append(SelfUpdate(st.kernel, clock=Clock(), ports=ports))
         self._mod = mod
         return ports
+
+    @property
+    def kernel(self) -> Kernel:
+        return self.db.kernel
 
     def built(self) -> SelfUpdate:
         """Модуль над подставными портами; шаги прежнего слоя (`Hooks`) зовут его же."""

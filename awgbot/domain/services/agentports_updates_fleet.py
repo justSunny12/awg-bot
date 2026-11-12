@@ -161,6 +161,8 @@ class _Hooks:
     def releases(self):
         return self._s.fleet_releases()
 
+    # шаг сервера сборка агента отдаёт набору собранным шагом (agent/updates/self/server.py,
+    # fleet_ports) — эти три зовутся, только если набор собран без шага
     def server_wait(self, run, out):
         return self._s._fleet_server_wait(run, out)
 

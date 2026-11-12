@@ -179,10 +179,11 @@ def test_a_step_goes_refusals_download_pause_mark_install(st):
 def test_the_mark_is_set_before_the_install_and_cleared_when_it_is_refused(st):
     seen: list[str] = []
     st.install_refusal = RemoteError("denied", {"why": "sha_mismatch", "signed": False}, via="core")
-    real = st.db.set_state
-    st.db.set_state = lambda k, v: (seen.append(f"{k}={v}"), real(k, v))[1]
+    m = st.built()
+    real = m.kv.set_state
+    m.kv.set_state = lambda k, v: (seen.append(f"{k}={v}"), real(k, v))[1]
     with pytest.raises(ApiError) as ei:
-        st.built().apply(_ref())
+        m.apply(_ref())
     assert ei.value.data == {"why": "sha_mismatch", "signed": False}
     assert seen == [f"{_common.PENDING_KEY}=v5.0.0", f"{_common.PENDING_KEY}="]
 
@@ -331,7 +332,7 @@ def test_two_builds_over_one_memory_see_one_choice(st):
     экземпляра прежнего слоя память одна, сколько бы раз модуль ни собрался."""
     st.target = rel("v5.0.0")
     first = st.built()
-    second = SelfUpdate(clock=first.clock, ports=first.p)
+    second = SelfUpdate(st.kernel, clock=first.clock, ports=first.p)
     first.next()
     assert getattr(second.p.live.tl, "decided", None) is True
 
