@@ -219,6 +219,7 @@ class _Run:
 
 async def test_the_channel_hooks_go_to_the_receiver_and_the_question_waits(monkeypatch, tmp_path, caplog):
     caplog.set_level(logging.INFO, logger="awgbot.gwmail")
+    monkeypatch.setattr(linkclient, "_edit", None)             # крючок процесса: чужой тест мог его оставить
     async with _Run(monkeypatch, tmp_path) as run:
         box = run.sched_kw["send"].__self__
         assert isinstance(box, gwmail.Mailbox) and run.sched_kw["bot"] is None
