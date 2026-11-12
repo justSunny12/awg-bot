@@ -518,6 +518,9 @@ keys = ["ssh_port_drift_seen", "ssh_open_unresolved_seen"]
 [state.st_firewall]
 owner = "agent.firewall"
 keys = ["legacy_ssh_gate_removed", "fw_trial", "fw_trial_last"]
+# проба входа — этого сервера и этой минуты: из копии на другом сервере её закрыл бы первый же такт,
+# сказав администратору итог проверки, которой здесь не было
+backup = { fw_trial = "current", fw_trial_last = "current" }
 
 # следы интерфейса: до переезда в хранилище бота лежат в общей базе
 [state.st_ui]

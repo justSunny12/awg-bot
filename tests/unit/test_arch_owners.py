@@ -102,7 +102,9 @@ WAS_STATE_FROM_COPY = ("gwlink_own_lists", "email_login", "email_password", "pri
 WAS_STATE_RESET = ("email_check",)
 WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "bot_identity", "restore_wait", "backup_event_due", "updates_muted",
                             "fleet_target", "fleet_release",
-                            "host_boot_id", "service_started_at", "routing_host_boot_id", "routing_host_boot_at")
+                            "host_boot_id", "service_started_at", "routing_host_boot_id",
+                            "fw_trial", "fw_trial_last",   # проба входа: ключи новые, копия их не возит
+                            "routing_host_boot_at")
 WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
 WAS_PHRASE_KEYS = ("backup_passphrase", "backup_key")
 WAS_TABLE_CUR = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
