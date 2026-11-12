@@ -1,0 +1,135 @@
+"""api.py — договор модуля backups: резервная копия сервера AWG и восстановление из неё.
+
+Ведёт копии администратор: задаёт ключевую фразу, снимает копию кнопкой,
+присылает копию и запускает восстановление. Такты своего процесса снимают копию
+по расписанию и после событий, ждут шлюзы после восстановления; соседние модули
+отмечают события, после которых нужна свежая копия, резерв сливает реплику при
+возврате пользователей. Слова уведомлений строит тот, кто показывает: модуль
+отвечает фактами. Ключевой фразы и ключа копий нет ни в одном ответе и ни в
+одном отказе.
+"""
+from __future__ import annotations
+
+from typing import Protocol
+
+from awgbot.agent.backups.model import (BackupsState, CopyFact, CopyName, DbPath, EventKind, FileName,
+                                        Fingerprint, Inspection, Made, MergeMark, MergeReport, Phrase, Prepared,
+                                        RestoreDone, RestoreMerge, WaitFact)
+from awgbot.agent.slots.model import SlotId
+from awgbot.proto.ops import act, read
+from awgbot.proto.types import Fd
+
+
+class Api(Protocol):
+    # ── раздел копий ──────────────────────────────────────────────────────────
+    @read
+    def state(self) -> BackupsState:
+        """Задана ли фраза, куда уходит копия, строки слотов, ждёт ли копия
+        конца подключения или смены ключей и нужна ли свежая копия по событию."""
+
+    @read
+    def open(self, name: CopyName) -> Fd:
+        """Файл копии из каталога копий — по имени из `Made`, на чтение. Нет
+        такого файла или имя не копии — `failed{why: no_file}`."""
+
+    # ── действия администратора ───────────────────────────────────────────────
+    @act
+    def phrase_set(self, phrase: Phrase) -> None:
+        """Задать или сменить ключевую фразу копий (пробелы по краям не в счёт).
+        Фраза в ответах не возвращается никогда. Короче `PHRASE_MIN` —
+        `failed{why: short}`; на гостевом экземпляре — `failed{why: guest}`."""
+
+    @act(time="script")
+    def make(self) -> Made:
+        """Снять копию сейчас: один шифрованный файл в каталоге копий (в нём
+        остаются последние пять, последняя полная — всегда). Снимок базы не
+        снялся — копия частичная, без базы. Фраза не задана —
+        `failed{why: no_phrase}`; на гостевом экземпляре — `failed{why: guest}`."""
+
+    @act(time="script")
+    def inspect(self, blob: Fd, filename: FileName = "") -> Inspection:
+        """Присланный файл: расшифровать своей фразой, проверить метку и план,
+        отложить под отпечатком на час (прежний отложенный — прочь). Ответ —
+        план для вопроса и переход на выпуск копии фактом. Отказы
+        `failed{why}`: `open`, `not_backup`, `random_key`, `no_phrase`,
+        `wrong_phrase`, `gw_copy`, `too_old`, `copy_generation`, `other_admin`,
+        `build_copy`, `schema_newer`, `schema_older`, `db_unreadable`; выпуск
+        копии не годится — `not_release`, `github_down`, `no_release`,
+        `other_digest`, `meta_bad`, `other_generation`, `up_requires`
+        (`data.version`, у поколения — `data.generation` и `data.here`, у
+        минимума — `data.requires`)."""
+
+    @act(time="script")
+    def restore_prepare(self, fp: Fingerprint) -> Prepared:
+        """Подготовить восстановление отложенной копии: выпуск копии скачан, если
+        нужен переход, копия и план — на месте восстановления. Нет отложенной
+        или её срок вышел — `failed{why: no_file}`; уже запущено —
+        `failed{why: running}`; идёт обновление, фиксация или откат —
+        `failed{why: install_busy}`; выпуск не скачать — `failed{why}` перехода
+        (`github_down`, `no_release`, `other_digest`, `meta_bad`,
+        `other_generation`, `up_requires`, `not_release`, `fetch_failed`):
+        отложенная копия остаётся, подготовку можно повторить."""
+
+    @act(time="script")
+    def restore_start(self, fp: Fingerprint) -> None:
+        """Запустить подготовленное восстановление вне процесса агента: оно
+        остановит службу, сольёт копию с текущим и запустит службу заново; итог
+        прочтёт следующий старт. Отложенная копия убирается. Не подготовлено —
+        `failed{why: no_file}`; уже запущено — `failed{why: running}`; не
+        запустилось — `failed{why: launch}` (`data.detail`)."""
+
+    @act
+    def restore_drop(self, fp: Fingerprint) -> None:
+        """Отказаться от отложенной копии: файл с ключами на диске не
+        задерживается. Нет такой — ничего не делает."""
+
+    # ── соседям и тактам своего процесса ──────────────────────────────────────
+    @act
+    def restore_done(self) -> RestoreDone | None:
+        """Первый старт после восстановления: отказ и итог, оставленные им, —
+        один раз (маркеры убираются). `None` — восстановления не было."""
+
+    @act
+    def event_mark(self, kind: EventKind, slot: SlotId | None = None) -> None:
+        """Событие, после которого нужна свежая копия: копия снимется тактом,
+        когда с последнего события пройдёт десять минут и подключения или смены
+        ключей не будет. Без фразы и при выключенных копиях — ничего."""
+
+    @act(time="script")
+    def event_tick(self) -> list[CopyFact]:
+        """Такт копии по событию: отметка созрела — копия снята (собранную, но не
+        доставленную, — та же) и ушла почтой или ждёт доставки в чат. Отметку
+        снимает только доставка."""
+
+    @act(time="script")
+    def monthly(self, catchup: bool) -> list[CopyFact]:
+        """Месячная копия: раз в месяц; `catchup` — догон на старте, только после
+        назначенного момента месяца. Первый запуск только запоминает месяц. Фраза
+        не задана — `missed` один раз за месяц; идёт подключение или смена ключей
+        — `busy` (повтор через минуты)."""
+
+    @act
+    def restore_wait_start(self, report: RestoreMerge) -> list[WaitFact]:
+        """Итог восстановления доложен: ждать выхода на связь каждого слота, к
+        которому применена копия. Слот, уже вышедший на связь, — сразу `back`.
+        Пользователи у второго сервера или его — у меня —
+        `failed{why: reserve_away | reserve_hosting}`; на гостевом экземпляре —
+        `failed{why: guest}`."""
+
+    @act
+    def restore_wait_hello(self, slot: SlotId) -> list[WaitFact]:
+        """Шлюз вышел на связь: `back` один раз, если его ждали."""
+
+    @act
+    def restore_wait_tick(self) -> list[WaitFact]:
+        """Такт канала: кто не вышел за срок — `not_back` по разу на слот, дальше
+        ожидание снято."""
+
+    @act(time="script")
+    def merge_return(self, cur: DbPath, base: DbPath, rep: DbPath, no_delete: bool,
+                     mark: MergeMark | None = None) -> MergeReport:
+        """Возврат пользователей с резерва: реплика `rep` сливается в живую базу
+        `cur` на месте против снимка `base` (служба основы остановлена).
+        `no_delete` — `base` не настоящий снимок: удалённое на резерве не
+        выводится; `mark` ложится той же транзакцией. Отказы с откатом:
+        `failed{why: peer_former | unruled | orphans}`."""

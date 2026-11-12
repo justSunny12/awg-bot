@@ -270,6 +270,24 @@ POLICY: Final[Mapping[str, Rule]] = {
     "migration.birth_twin": _OWN,
     "migration.restart_done": _OWN,
     "migration.promoted_pop": _OWN,
+    # backups: копии ведёт администратор — фраза, копия кнопкой, осмотр присланной и восстановление;
+    # такты, события соседей, итог восстановления и слияние возврата — модулям своего процесса
+    "backups.state": Rule(roles=ADMINS),
+    "backups.open": Rule(roles=ADMINS),
+    "backups.phrase_set": Rule(roles=ADMINS),
+    "backups.make": Rule(roles=ADMINS),
+    "backups.inspect": Rule(roles=ADMINS),
+    "backups.restore_prepare": Rule(roles=ADMINS),
+    "backups.restore_start": Rule(roles=ADMINS),
+    "backups.restore_drop": Rule(roles=ADMINS),
+    "backups.restore_done": _OWN,
+    "backups.event_mark": _OWN,
+    "backups.event_tick": _OWN,
+    "backups.monthly": _OWN,
+    "backups.restore_wait_start": _OWN,
+    "backups.restore_wait_hello": _OWN,
+    "backups.restore_wait_tick": _OWN,
+    "backups.merge_return": _OWN,                        # слияние зовёт резерв при возврате пользователей
     # reserve: что о паре серверов нужно соседним модулям — только им, в своём процессе
     "reserve.away_guard": _OWN,
     "reserve.refusal": _OWN,
