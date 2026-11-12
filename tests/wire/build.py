@@ -1149,7 +1149,9 @@ class Wire:
                             vals = right.elts if isinstance(right, ast.Tuple) else [right]
                             out.update(k for k in map(_str, vals) if k)
             return sorted(out)
-        server = sorted((root / "linkserver").glob("*.py"))
+        # части слушателя сервера — в agent/slots/channel (у тега их нет), на прежнем пути — его сборка
+        server = sorted((root / "linkserver").glob("*.py")) + sorted(
+            (self.tree / "awgbot" / "agent" / "slots" / "channel").glob("*.py"))
         client = sorted((root / "linkclient").glob("*.py"))
         from awgbot.runtime.linkclient import common as lcc
         from awgbot.runtime.linkclient import dispatch
