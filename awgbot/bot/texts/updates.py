@@ -29,7 +29,7 @@ def update_available(tag: str, body: str, installed: str | None = None) -> str:
 
 
 def _seen_date(seen: str) -> str:
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     return timeutil.iso_date_ui(seen)
 
 

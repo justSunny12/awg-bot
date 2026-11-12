@@ -1,17 +1,20 @@
 """Базовые форматтеры: экранирование, ссылки на экраны, дерево вложенных строк, объёмы, устройства, ссылки на людей, склонения.
 
-Сами помощники — в util/textfmt (чистые, без слоя бота: ими пользуются и
-тексты уведомлений домена); здесь — ре-экспорт под прежними именами и то, что
-тянет тексты бота (rf_line — имя функции из texts/routing)."""
+Сами помощники — в render/textfmt (чистые, без слоя бота: ими пользуются и
+тексты уведомлений домена); ссылка на профиль, строка доступа и значок устройства
+читают настройки установки и модули агента — они на прежнем пути util/textfmt.
+Здесь — ре-экспорт под прежними именами и то, что тянет тексты бота (rf_line — имя
+функции из texts/routing)."""
 
 from __future__ import annotations
 
-from awgbot.util.textfmt.base import (  # noqa: F401
-    deep_link, refreshed_link, profile_link, admin_device_link, _SUB, tree, sub_line, access_status_line, _e,
+from awgbot.render.textfmt.base import (  # noqa: F401
+    deep_link, refreshed_link, admin_device_link, _SUB, tree, sub_line, _e,
     _num, gb, _BYTES_PER_TB, unit_for, amount, volume, used_of_limit, _updown,
-    rf_value, updown_brief, _BYTES_PER_GB, _limit_devices_str, device_state, details,
+    rf_value, updown_brief, _BYTES_PER_GB, _limit_devices_str, details,
     plain_ip, tg_link, client_link, owner_name, holder_name, owner_link, holder_link,
     _n_devices, num, more, unlimited, plural_ru, _days_word, _days, frac2)
+from awgbot.util.textfmt.base import access_status_line, device_state, profile_link  # noqa: F401
 
 
 DISK_INDENT = " " * 7           # строки носителей — под строкой «📈 …»: «диск» встаёт под «CPU» (подобрано по экрану)

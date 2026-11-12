@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from awgbot.bot import ui
 from awgbot.common import config
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 
 from .fmt import plural_ru, _days, profile_link
 
@@ -50,7 +50,7 @@ NAMES_SHOWN = 12                       # адресатов поимённо; д
 
 def _names(clients, bot_username: str, more: str = "") -> str:
     """Имена ссылками, не больше NAMES_SHOWN; дальше — more (« и ещё <ссылка>») или « [+N]»."""
-    from awgbot.util.textfmt.tail import more_count
+    from awgbot.render.textfmt.tail import more_count
     clients = list(clients)
     out = ", ".join(profile_link(c, bot_username) for c in clients[:NAMES_SHOWN])
     rest = len(clients) - NAMES_SHOWN

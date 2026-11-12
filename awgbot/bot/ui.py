@@ -20,7 +20,7 @@
 🔴 не выполнено, ⚠️ предупреждение и переспрос, ⛔ отказ, ℹ️ справка.
 
 Атомы текста (шапка, статус, тумблер, итог, всплывашка) — чистые, без
-aiogram, живут в util/textfmt/atoms: их берут и тексты уведомлений домена;
+aiogram, живут в render/textfmt/atoms: их берут и тексты уведомлений домена;
 здесь — ре-экспорт под прежними именами (ui.head, ui.tick, ui.Toast…) и
 клавиатуры.
 """
@@ -28,8 +28,8 @@ from __future__ import annotations
 
 from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.util.textfmt import atoms as _atoms
-from awgbot.util.textfmt.atoms import (  # noqa: F401
+from awgbot.render.textfmt import atoms as _atoms
+from awgbot.render.textfmt.atoms import (  # noqa: F401
     STATUS, TOAST_MAX, TEXT_MAX, _TAG, st, tick, head, prompt, label, sub, screen, confirm,
     fail, result, changed, Toast, _u16, note_budget)
 

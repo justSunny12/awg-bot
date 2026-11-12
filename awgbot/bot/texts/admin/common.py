@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from ..fmt import volume, updown_brief
 
 

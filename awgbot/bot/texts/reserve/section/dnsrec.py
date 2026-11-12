@@ -3,7 +3,7 @@
 пары — root.dns_line."""
 from __future__ import annotations
 
-from awgbot.util.textfmt.base import details
+from awgbot.render.textfmt.base import details
 
 from ...fmt import _e
 from ..common import _when

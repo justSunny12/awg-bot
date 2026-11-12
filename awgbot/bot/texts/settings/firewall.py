@@ -63,7 +63,7 @@ def settings_firewall_text(st: dict) -> str:
     warns: list[str] = []
     if st.get("unresolved"):
         # весь список — экраном «🛡 Не резолвятся» (без имени бота — «[+N]»)
-        from awgbot.util import listlink
+        from awgbot.common import listlink
         bot = str(st.get("bot_username") or "")
         warns.append("⚠️ Не резолвятся: " + (more(st["unresolved"], link=(bot, listlink.build("fwunres"))) if bot
                                             else _more_tail(st["unresolved"])))

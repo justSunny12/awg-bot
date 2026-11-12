@@ -95,7 +95,7 @@ async def _donors(services, client) -> str:
     """У гостя — «от профиля X» в заголовок (хвост с кнопок ушёл сюда)."""
     if not getattr(client, "is_guest", False):
         return ""
-    from awgbot.util.textfmt import client_link
+    from awgbot.render.textfmt import client_link
     names: dict = {}
     for d in await call(services.routing_devices, client.id):
         if d.is_lent:

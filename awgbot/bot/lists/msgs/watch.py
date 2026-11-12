@@ -44,7 +44,7 @@ from aiogram.methods import (DeleteMessage, EditMessageCaption, EditMessageReply
 from aiogram.types import Message
 
 from awgbot.infra.db.listsnap import kb_has_hide
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 
 from . import NOTE, OWN, REISSUE, scan
 

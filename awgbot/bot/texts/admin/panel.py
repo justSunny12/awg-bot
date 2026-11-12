@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.bot import ui
 from ..fmt import _e, disk_lines, volume, ram_pair, rf_line, profile_link, plural_ru
 from ..fmt import deep_link as _deep_link

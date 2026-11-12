@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from awgbot.common import settings
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.bot import ui
 from awgbot.agent.enums import ActivationStatus, SubStatus
 from ..fmt import (

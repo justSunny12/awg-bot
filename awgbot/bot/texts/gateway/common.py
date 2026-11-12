@@ -1,13 +1,13 @@
 """common.py — часть пакета gateway (см. __init__)."""
 from __future__ import annotations
 
-from awgbot.util.textfmt import more_count
+from awgbot.render.textfmt import more_count
 
 import re
 
 from awgbot.domain import gwchecks
 from awgbot.domain.notices.gateway import mail_why, MAIL_FIX_TAIL   # общие с уведомлением домена
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 
 
 def _gw_link_short(st) -> str:

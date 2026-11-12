@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from awgbot.common import settings
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.bot import ui
 from ..fmt import _e, _days_word
 from .common import TELEGRAM_RISK

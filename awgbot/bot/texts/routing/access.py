@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from awgbot.util.textfmt import more_count, more_link
+from awgbot.render.textfmt import more_count, more_link
 
 from awgbot.bot import ui
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 
 from ..fmt import _e, holder_link, plural_ru, details
 

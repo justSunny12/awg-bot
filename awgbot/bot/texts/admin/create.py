@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.bot import ui
 from ..fmt import _e, volume, profile_link, _n_devices
 

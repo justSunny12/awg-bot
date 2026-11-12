@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.bot import ui
 from awgbot.agent.enums import FriendStatus
 from ..fmt import (

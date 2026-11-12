@@ -6,7 +6,7 @@ from datetime import datetime, tzinfo
 from typing import Optional
 
 from awgbot.render import moment as _moment       # логика метки — общая у агента и бота
-from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
+from awgbot.render import timeutil as pkg        # подменяемое тестами — через пакет
 
 
 def tz_label(at: Optional[datetime] = None, *, tz: Optional[tzinfo] = None) -> str:

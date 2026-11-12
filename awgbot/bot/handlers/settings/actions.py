@@ -247,7 +247,7 @@ async def _snap_more(cb, services, title: str, names, cap: int) -> str:
     в тексте хвост «и ещё N» ссылкой на него (метку «-n» следу ставит links.mark_new)."""
     from awgbot.bot.lists.snapshot import snap_param
     from awgbot.bot.texts.fmt import _e
-    from awgbot.util.textfmt.tail import more_link
+    from awgbot.render.textfmt.tail import more_link
     names = list(names or [])
     if len(names) <= cap:
         return ""

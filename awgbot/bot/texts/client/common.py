@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.agent.enums import SubStatus
 from ..fmt import deep_link, unit_for, amount, volume, owner_link
 from ..routing import ROUTING_NAME

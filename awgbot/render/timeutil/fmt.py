@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from awgbot.render import moment as _moment       # логика показа — общая у агента и бота
 from awgbot.render.units import plural_ru as _plural
-from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
+from awgbot.render import timeutil as pkg        # подменяемое тестами — через пакет
 
 
 # ── даты и время ─────────────────────────────────────────────────────────────
@@ -64,12 +64,12 @@ def fmt_date_yy(dt: datetime) -> str:
 # Текстам нужен момент, который лежит строкой и может быть пустым или битым:
 # тогда показывают fallback, а не падают («с …» просто не выводится).
 
-def iso_clock(iso, fallback: str = "", **kw) -> str:
+def iso_clock(iso: Any, fallback: str = "", **kw: Any) -> str:
     """fmt_clock_ui по ISO-строке: «08:08 (UTC+5)»; пусто или не разобрать — fallback."""
     return _moment.iso_clock(iso, pkg.TZ, fallback, **kw)
 
 
-def iso_dt(iso, fallback: str = "", **kw) -> str:
+def iso_dt(iso: Any, fallback: str = "", **kw: Any) -> str:
     """fmt_dt_ui по ISO-строке: «12.10 18:00 (UTC+5)» (year=True — с годом);
     пусто или не разобрать — fallback."""
     try:
@@ -78,7 +78,7 @@ def iso_dt(iso, fallback: str = "", **kw) -> str:
         return fallback
 
 
-def iso_dt_input(iso, fallback: str = "") -> str:
+def iso_dt_input(iso: Any, fallback: str = "") -> str:
     """fmt_dt_input по ISO-строке: «12.11.2026 18:00» — текущее значение в
     приглашении к вводу даты; пусто или не разобрать — fallback."""
     try:
@@ -87,7 +87,7 @@ def iso_dt_input(iso, fallback: str = "") -> str:
         return fallback
 
 
-def iso_date_yy(iso, fallback: str = "") -> str:
+def iso_date_yy(iso: Any, fallback: str = "") -> str:
     """fmt_date_yy по ISO-строке: «15.11.26» в поясе показа; пусто или не
     разобрать — fallback."""
     return _moment.iso_date_yy(iso, pkg.TZ, fallback)
@@ -99,7 +99,7 @@ def fmt_date_ui(dt: datetime, ref: Optional[datetime] = None) -> str:
     return _moment.fmt_date_ui(dt, pkg.TZ, ref or pkg.now())
 
 
-def iso_date_ui(iso, fallback: str = "") -> str:
+def iso_date_ui(iso: Any, fallback: str = "") -> str:
     """fmt_date_ui по ISO-строке: «12.10», другой год — «12.10.27»; пусто или не
     разобрать — fallback (битая отметка в базе не роняет экран)."""
     try:
@@ -126,7 +126,7 @@ def first_of_next_month_str() -> str:
     return fmt_date_ui(datetime(year, month, 1, tzinfo=pkg.TZ), n)
 
 
-def in_quiet_hours(start_hour: int, end_hour: int, moment=None) -> bool:
+def in_quiet_hours(start_hour: int, end_hour: int, moment: Optional[datetime] = None) -> bool:
     """Попадает ли текущий час (пояс показа, стенные часы) в тихое окно. Окно
     может пересекать полночь: если start > end, тихо когда час ≥ start ИЛИ
     час < end (напр. 20→7 = с 20:00 до 07:00). Если start == end — окно пустое
@@ -141,7 +141,7 @@ def in_quiet_hours(start_hour: int, end_hour: int, moment=None) -> bool:
 
 # ── возраст ──────────────────────────────────────────────────────────────────
 
-def age_short(seconds) -> str:
+def age_short(seconds: Any) -> str:
     """Возраст коротко: «40 с» / «12 мин» / «3 ч» / «12 дн 1 ч». Единицы одни
     на всех: хендшейк линка, снимок, списки, часы шлюза."""
     v = max(0, int(seconds or 0))
@@ -156,7 +156,7 @@ def age_short(seconds) -> str:
     return f"{d} дн {h} ч" if h else f"{d} дн"
 
 
-def age_ago(seconds) -> str:
+def age_ago(seconds: Any) -> str:
     """«40 с назад» / «12 мин назад» / «3 ч назад» / «2 дн назад» — age_short
     с «назад»; меньше секунды — «только что», None — пусто (возраст
     неизвестен)."""

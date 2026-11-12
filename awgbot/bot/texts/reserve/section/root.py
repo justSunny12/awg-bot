@@ -3,8 +3,8 @@
 всплывашка включения готовности."""
 from __future__ import annotations
 
-from awgbot.util import timeutil
-from awgbot.util.textfmt.base import details, plural_ru
+from awgbot.render import timeutil
+from awgbot.render.textfmt.base import details, plural_ru
 
 from ...fmt import _e
 from ..common import _n

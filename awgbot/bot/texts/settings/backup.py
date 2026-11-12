@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from ..fmt import _e, details
 
 

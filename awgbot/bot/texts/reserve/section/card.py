@@ -7,7 +7,7 @@ WHY_MAX), шлюзы без связи с резервом — первые GW_D
 голосующие — votes.VOTERS_SHOWN и « [+N]»; сторож — tests/unit/test_reserve_card_length."""
 from __future__ import annotations
 
-from awgbot.util.textfmt.base import details, plural_ru
+from awgbot.render.textfmt.base import details, plural_ru
 
 from ...fmt import _e
 from ..c9wait import card_line as c9_card_line

@@ -1,7 +1,7 @@
 """panel.py — часть пакета gateway (см. __init__)."""
 from __future__ import annotations
 
-from awgbot.util.textfmt import more_count
+from awgbot.render.textfmt import more_count
 
 from awgbot.bot import ui
 from awgbot.domain import gwchecks
@@ -47,7 +47,7 @@ def refreshed_line(st, bot_username: str = "") -> str:
     """Последняя строка панели: «<i>обновлено 15.10 08:08:14 (UTC+5) 🔄</i>» —
     ссылкой на /start refresh (перечитать живьём), момент — снимка тика (нет
     снимка — сейчас); общая строка обеих ролей (textfmt.refreshed_link)."""
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     from ..fmt import refreshed_link
     return refreshed_link(bot_username, REFRESH_PAYLOAD, timeutil.parse_iso(st.ts) if st.ts else None)
 
@@ -60,7 +60,7 @@ def gateway_panel(st, upd: dict | None = None, chan: dict | None = None, pending
     chan — состояние канала (linkclient.view()); None — спросить самим.
     upd — команда обновления с сервера AWG (upd_panel): идёт — строка хода, не
     удалась — строка неудачи до следующей удачной."""
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     chan = pkg._channel_view(chan)
     host = _e(st.hostname) if st.hostname else "шлюз"
     up = f" · {timeutil.brief_units(timeutil.fmt_remaining_short(int(st.uptime_seconds)))}" \
@@ -157,7 +157,7 @@ def reserve_panel_line(rsv: dict) -> str:
     падении сервера AWG этот шлюз не голосует». Пусто — раздела нет."""
     if not rsv:
         return ""
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     # имя резерва — peer_name; name — имя своего сервера AWG (им подписана строка Telegram ниже)
     name = f"«{_e(rsv['peer_name'])}»" if rsv.get("peer_name") else ""
     if rsv.get("seen") in ("down", "absent"):
@@ -178,7 +178,7 @@ def reserve_tg_lines(rsv: dict) -> list[str]:
     Endpoint аплинка адрес, а не имя (пока пара есть)."""
     if not rsv:
         return []
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     name = f"«{_e(rsv['name'])}»" if rsv.get("name") else "серверу AWG"   # без имени — без «ёлочек» (родовое слово)
     peer = f"«{_e(rsv['peer_name'])}»" if rsv.get("peer_name") else "резерв"
     out = []
@@ -196,7 +196,7 @@ def quorum_panel_line(quo: dict) -> str:
     «— «Beta» не на связи, голос не дошёл»; «🗳 «Alpha» видят 2 из 3» из ответа. Пусто — раздела нет."""
     if not quo:
         return ""
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     name = f"«{_e(quo['name'])}»" if quo.get("name") else "сервере AWG"   # без имени — без «ёлочек», как у строки обхода
     w = quo.get("w") or ""
     if w in ("see", "held"):

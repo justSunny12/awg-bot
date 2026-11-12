@@ -1,5 +1,5 @@
 """Статический сторож: время для человека форматируется только через
-util/timeutil — там метка пояса «(UTC+5)». Новое место мимо timeutil вывело бы
+render/timeutil — там метка пояса «(UTC+5)». Новое место мимо timeutil вывело бы
 время без метки. Ловятся: `strftime` (методом и `datetime.strftime(dt, …)`,
 форматом-литералом или константой модуля) с %H/%I/%R/%T/%X/%c; f-строки
 «{h:02d}:00», «{h:02d}:{m:02d}», «{dt:%H…}»; %-форматирование «%02d:%02d» и
@@ -21,13 +21,14 @@ pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[2]
 ROOTS = (REPO / "awgbot", REPO / "tools")
 # форматтеры момента: timeutil и общая с агентом логика показа, которую timeutil зовёт (пояс — аргументом)
-SKIP_DIRS = ("awgbot/util/timeutil/", "awgbot/render/moment.py")
+SKIP_DIRS = ("awgbot/render/timeutil/", "awgbot/render/moment.py")
 # не время для человека: имена файлов, машинные поля, журнал
 WHITELIST = {
     "awgbot/agent/backups/_archive.py",       # имя файла копии — идентификатор
     "awgbot/infra/awg/server.py",             # ISO UTC для машинного поля
 }
-TEXT_DIRS = ("awgbot/bot/texts/", "awgbot/domain/notices/", "awgbot/util/textfmt/", "awgbot/render/reserve/")
+TEXT_DIRS = ("awgbot/bot/texts/", "awgbot/domain/notices/", "awgbot/util/textfmt/", "awgbot/render/textfmt/",
+             "awgbot/render/reserve/")
 _DIRECTIVE = re.compile(r"%[-_0^#]?[HIRTXc]")
 _PCT_CLOCK = re.compile(r"%0?2d:(?:%0?2d|00)")
 

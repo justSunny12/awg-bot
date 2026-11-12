@@ -106,8 +106,8 @@ def _names_capped(names, bot: str = "", more: str = "") -> str:
     """Имена через запятую; больше LIST_CAP — «и ещё N»: more — готовый хвост ссылкой на
     снимок события; иначе ссылкой на экран «🚚 Потеряют связь при завершении»
     (без имени бота more_link даёт текст)."""
-    from awgbot.util import listlink
-    from awgbot.util.textfmt import more_link
+    from awgbot.common import listlink
+    from awgbot.render.textfmt import more_link
     names = list(names)
     out = ", ".join(_e(n) for n in names[:LIST_CAP])
     rest = len(names) - LIST_CAP

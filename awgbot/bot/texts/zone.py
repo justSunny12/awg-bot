@@ -12,7 +12,7 @@ _SET_ZONE = "<code>sudo timedatectl set-timezone &lt;пояс&gt;</code>"
 def zone_name_label(name: str, tz=None) -> str:
     """«Asia/Yekaterinburg (UTC+5)»; пояс без имени — «UTC+5»; tz — пояс,
     чьё смещение показать (None — пояс показа)."""
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     label = timeutil.tz_label(tz=tz)
     return f"{_e(name)} ({label})" if name else label
 

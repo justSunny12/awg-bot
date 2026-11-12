@@ -103,7 +103,7 @@ def client_state_icon(c, online_ids) -> str:
     (и тогда, когда такт истечения ещё не поставил бит: срок прошёл — доступа
     нет, как в строке «💳 🔴 истекла» карточки) → ⏳ не активирован →
     🟢 онлайн → 🔴 офлайн."""
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     mask = int(c.block_reason)
     paused = int(_blocks.ClientBlock.PAUSED)
     if mask & ~paused:

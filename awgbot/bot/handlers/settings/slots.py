@@ -291,7 +291,7 @@ async def gateway_lan_received(message: Message, state: FSMContext, services):
         from awgbot.bot import gwbot
         st = await gwbot.mark(services, st)
     except ServiceError as e:
-        from awgbot.util.textfmt import addr_codes
+        from awgbot.render.textfmt import addr_codes
         await reask(message, services, state, f"⚠️ {addr_codes(str(e))}")   # ввод открыт, «Отмена» на месте
         return
     await state.clear()

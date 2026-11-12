@@ -13,7 +13,7 @@ from awgbot.bot import texts
 from awgbot.bot import ui
 from awgbot.bot.handlers.common import call, edit_nav
 from awgbot.common import settings
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 
 from ._kb import _chk, back_button
 

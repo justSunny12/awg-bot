@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from awgbot.render.reserve.events import words as _words
-from awgbot.util.textfmt.base import details
+from awgbot.render.textfmt.base import details
 
 from ..fmt import _e
 from .common import _n, _tz, _when

@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
-from dateutil.relativedelta import relativedelta
+from dateutil.relativedelta import relativedelta  # type: ignore[import-untyped]  # заглушек типов в окружении нет
 
 from awgbot.render import moment as _moment       # разбор — общий у агента и бота
-from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
+from awgbot.render import timeutil as pkg        # подменяемое тестами — через пакет
 
 
 # ── «сейчас», ISO ────────────────────────────────────────────────────────────
@@ -107,7 +107,7 @@ def add_period(start: datetime, kind: str, extra_seconds: int = 0) -> datetime:
     """
     if kind not in _PERIOD_DELTAS:
         raise ValueError(f"Неизвестный период: {kind}")
-    end = start + _PERIOD_DELTAS[kind]
+    end: datetime = start + _PERIOD_DELTAS[kind]
     if extra_seconds:
         end = datetime.fromtimestamp(end.timestamp() + extra_seconds, end.tzinfo)
     return end
@@ -128,7 +128,7 @@ def ceil_days(delta_seconds: float) -> int:
     return int(math.ceil(delta_seconds / 86400.0))
 
 
-def epoch_seconds(value) -> float:
+def epoch_seconds(value: Any) -> float:
     """Метка времени Bot API → секунды Unix: aiogram 3 отдаёт поля дат
     (last_error_date и т.п.) объектом datetime, сырой ответ и заглушки — числом;
     пусто или не разобрать — 0."""

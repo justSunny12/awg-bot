@@ -23,7 +23,7 @@ def _name(g: dict, user: str) -> str:
 
 
 def _clock(iso: str) -> str:
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     return timeutil.iso_clock(iso, "?")
 
 

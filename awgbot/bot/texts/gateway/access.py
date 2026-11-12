@@ -1,7 +1,7 @@
 """access.py — часть пакета gateway (см. __init__)."""
 from __future__ import annotations
 
-from awgbot.util import listlink
+from awgbot.common import listlink
 
 from awgbot.bot import ui
 from ..fmt import _e, plural_ru, more
@@ -25,7 +25,7 @@ OUTSIDE = "Снаружи (проброс порта на роутере)"
 def _nets_tail(nets: list, bot: str, payload: str, shown: int = 3) -> str:
     """«<code>a</code>, <code>b</code>, <code>c</code> и ещё N» — хвост ссылкой
     на экран со всем списком (без имени бота more_link даёт текст)."""
-    from awgbot.util.textfmt import more_link
+    from awgbot.render.textfmt import more_link
     out = ", ".join(f"<code>{_e(n)}</code>" for n in nets[:shown])
     return out + more_link(len(nets) - shown, bot, payload)
 

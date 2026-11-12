@@ -21,7 +21,7 @@ import re
 
 from awgbot.bot import texts
 from awgbot.bot.texts.reserve.c9wait import C9_PAYLOAD
-from awgbot.util import listlink
+from awgbot.common import listlink
 
 NEW = "-n"
 # id в ссылке — ASCII-цифры с пределом, как в listlink: параметр /start — ввод

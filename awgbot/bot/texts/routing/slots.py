@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from awgbot.util.textfmt import more_count
+from awgbot.render.textfmt import more_count
 
 from awgbot.bot import ui
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.domain.gwchecks import WRITE_ERROR
 
 from ..fmt import _e, volume, _updown, plain_ip, details, num
@@ -26,7 +26,7 @@ def lan_pairs(nets, twins, limit: int = 6, *, bot: str = "", payload: str = "", 
     соседней пары; больше limit — «и ещё N» (payload — ссылкой на экран со
     всеми подсетями; count — « [+N]» без ссылки, в приглашении к вводу).
     twins — [(реальная, в туннеле)]."""
-    from awgbot.util.textfmt import deep_link
+    from awgbot.render.textfmt import deep_link
     tw = dict(twins or [])
     items = [lan_pair(n, tw) for n in list(nets or [])[:limit]]
     more = len(nets or []) - limit
@@ -50,7 +50,7 @@ def lan_example(twins) -> str:
 
 def lan_space_range() -> str:
     """Пространство адресов в туннеле словами для подсказки: «10.240–10.255»."""
-    from awgbot.util import lanspace
+    from awgbot.common import lanspace
     sp = lanspace.space()
     a, b = str(sp.network_address).split(".")[:2]
     last = str(sp.broadcast_address).split(".")[1]
@@ -87,7 +87,7 @@ def ping_fmt(ms) -> str:
     ms = int(ms)
     if ms < 1000:
         return f"{ms} мс"
-    from awgbot.util.textfmt.base import frac2
+    from awgbot.render.textfmt.base import frac2
     return frac2(round(ms / 1000, 2)) + " с"
 
 
@@ -269,8 +269,8 @@ def peer_nets_line(info: dict) -> str:
     named = info.get("pairs_named") or []
     limit = PEER_NETS_SHOWN_MANY if len(named) >= PEER_MANY else PEER_NETS_SHOWN
 
-    from awgbot.util import listlink
-    from awgbot.util.textfmt import more_link
+    from awgbot.common import listlink
+    from awgbot.render.textfmt import more_link
     bot = str(info.get("bot_username") or "")
 
     def _nets(nets: list) -> str:

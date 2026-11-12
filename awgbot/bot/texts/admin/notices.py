@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from awgbot.render import device as _device, profile as _profile, subscription as _subscription
 from ..fmt import _e, profile_link
 

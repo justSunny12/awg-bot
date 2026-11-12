@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from awgbot.bot import ui
 
-from awgbot.util.textfmt import addr_codes
+from awgbot.render.textfmt import addr_codes
 
 from ..fmt import _e, details
 
@@ -205,7 +205,7 @@ def gateway_lan_report(res: dict, state: dict, snap: str = "") -> str:
     snap — параметр ссылки на снимок всех отказов (хвост «и ещё N» — туда)."""
     parts = []
     kept = res.get("kept") or []
-    from awgbot.util import listlink
+    from awgbot.common import listlink
     slot = int(getattr(state.get("gateway"), "id", 0) or 0)
     shown = lan_pairs(kept, res.get("twins"), limit=8, bot=str(state.get("bot_username") or ""),
                       payload=listlink.build("gwnets", slot) if slot else "")
@@ -215,7 +215,7 @@ def gateway_lan_report(res: dict, state: dict, snap: str = "") -> str:
         items = [f"• <code>{_e(raw[:40])}</code> — {addr_codes(why)}" for raw, why in rejected[:LAN_REJECTED_SHOWN]]
         rest = len(rejected) - LAN_REJECTED_SHOWN
         if rest > 0:
-            from awgbot.util.textfmt import more_link
+            from awgbot.render.textfmt import more_link
             bot = str(state.get("bot_username") or "")
             items.append("•" + (more_link(rest, bot, snap) if snap else f" и ещё {rest}"))
         parts.append("⚠️ Не принято:\n" + "\n".join(items))

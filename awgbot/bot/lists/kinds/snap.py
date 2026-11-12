@@ -19,7 +19,7 @@ ROLES = ("admin", "client", "invited")
 
 
 async def snap(services, ref: int, key: str, chat_id: int) -> View | None:
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     data = await call(services.db.list_snap_get, key, chat_id) if key else None
     back = _back(data)
     if data is None:

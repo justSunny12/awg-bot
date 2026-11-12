@@ -1,60 +1,49 @@
+"""Прежний путь часов и форматтеров времени — тот же пакет, что `awgbot/render/timeutil/`,
+а не копия: `awgbot.util.timeutil` и каждая его часть (`.clock`, `.fmt`, `.zone`, `.awg`)
+отдают те же объекты модулей, и подмена по прежнему пути (`timeutil.now`, `timeutil.TZ`)
+доходит до форматтеров, которые зовут их через пакет.
+
+Части здесь не лежат: имена частей — те же модули `render`, записанные под прежними
+именами (иначе импорт части по прежнему пути собрал бы второй модуль).
+
+Здесь же — то, чего `render` читать нельзя: настройки установки. Пояс показа берётся из
+config при импорте, как прежде (`TZ = config.TZ`), модулю awg ставится common.settings —
+порог онлайна он читает в момент вызова.
 """
-timeutil/ — единый источник времени и все форматтеры.
-
-Правило проекта: любое «сейчас» и любое отображение времени идёт отсюда.
-
-Два пояса:
-  • пояс хранения — UTC+3, постоянный (STORE_TZ): всё, что пишется в БД и
-    состояние (to_iso, now_iso), — ISO-8601 со смещением +03:00, в каком бы
-    поясе бот ни показывал время. Строки одного смещения сравниваются текстом
-    (SQL-пороги, сортировки) без ошибки. Читается любое смещение (parse_iso);
-    наивные строки без смещения (наследие) — как UTC+3;
-  • пояс показа — пояс хоста или ключ timezone в app.yaml (TZ = config.TZ,
-    core/zone.py): в нём «сейчас», форматтеры, расписания и тихие часы.
-Моменты из линка — ISO со смещением или unix-время; показ пересчитывает их в
-пояс показа.
-
-Арифметика — через абсолютное время: Python для двух aware-дат с одним и тем
-же tzinfo считает разность и сравнение по стенным часам, и в поясе с летним
-временем интервал через переход врёт на час. Разность моментов — elapsed(),
-сдвиг момента на секунды — shift().
-
-Метка пояса — у каждого времени, которое видит человек: «12.10 18:00
-(UTC+5)», «08:08:14 (UTC+5)», «20:00 (UTC+5)»; у чистой даты и относительного
-(«5 мин назад», «ост. 3 дн.») — нет; у кнопок — нет (label=False).
-
-Части пакета: zone — метка пояса; clock — «сейчас», ISO, ввод, периоды,
-арифметика; fmt — форматтеры экранов; awg — хендшейк, старт сервиса, аптайм. Части
-зовут через пакет всё, что подменяют тесты (pkg.now(), pkg.TZ): заморозка
-часов в эталонах подменяет timeutil.now, и форматтеры соседнего модуля
-обязаны её видеть.
-"""
-
 from __future__ import annotations
 
-from datetime import timedelta, timezone
+import sys
+from typing import TYPE_CHECKING
 
-from awgbot.common import config
+from awgbot.common import config, settings
 
-TZ = config.TZ                                   # пояс показа
-STORE_TZ = timezone(timedelta(hours=3))          # пояс хранения — UTC+3, постоянный
+from awgbot.render import timeutil as _same
+from awgbot.render.timeutil import awg, clock, fmt, zone
 
-from .zone import tz_label, tz_tail  # noqa: E402
-from .clock import (now, now_iso, to_iso, parse_iso, parse_dt_sec, fmt_dt_input, elapsed, shift,  # noqa: E402
-                    add_period, period_minutes, remaining_seconds, ceil_days, epoch_seconds)
-from .fmt import (fmt_dt_ui, fmt_clock_ui, fmt_hour_ui, fmt_refreshed, fmt_end_ui, fmt_date_ui, fmt_date_yy, fmt_period_ui, age_short, age_ago,  # noqa: E402
-                  iso_clock, iso_dt, iso_dt_input, iso_date_yy, iso_date_ui,
-                  fmt_ago, first_of_next_month_str, in_quiet_hours, _plural_ru, fmt_remaining,
-                  remaining_brief, fmt_remaining_short, brief_units)
-from .awg import handshake_is_online, fmt_handshake, parse_started_at, fmt_uptime  # noqa: E402
+# части прежнего пакета — по порядку файлов прежнего каталога
+PARTS = (awg, clock, fmt, zone)
 
-__all__ = [
-    "TZ", "STORE_TZ", "tz_label", "tz_tail",
-    "now", "now_iso", "to_iso", "parse_iso", "parse_dt_sec", "fmt_dt_input", "elapsed", "shift",
-    "add_period", "period_minutes", "remaining_seconds", "ceil_days", "epoch_seconds",
-    "fmt_dt_ui", "fmt_clock_ui", "fmt_hour_ui", "fmt_refreshed", "fmt_end_ui", "fmt_date_ui", "fmt_date_yy", "fmt_period_ui", "age_short", "age_ago",
-    "iso_clock", "iso_dt", "iso_dt_input", "iso_date_yy", "iso_date_ui",
-    "fmt_ago", "first_of_next_month_str", "in_quiet_hours", "_plural_ru", "fmt_remaining",
-    "remaining_brief", "fmt_remaining_short", "brief_units",
-    "handshake_is_online", "fmt_handshake", "parse_started_at", "fmt_uptime",
-]
+_same.TZ = config.TZ
+awg.settings = settings
+
+for _part in PARTS:
+    sys.modules[f"{__name__}.{_part.__name__.rsplit('.', 1)[1]}"] = _part
+sys.modules[__name__] = _same
+
+if TYPE_CHECKING:                       # имена пакета — проверке типов модулей прежнего пути (подмена ей не видна)
+    from awgbot.render.timeutil import (  # noqa: F401
+        STORE_TZ, TZ, _plural_ru, add_period, age_ago, age_short, brief_units, ceil_days, elapsed, epoch_seconds,
+        first_of_next_month_str, fmt_ago, fmt_clock_ui, fmt_date_ui, fmt_date_yy, fmt_dt_input, fmt_dt_ui,
+        fmt_end_ui, fmt_handshake, fmt_hour_ui, fmt_period_ui, fmt_refreshed, fmt_remaining, fmt_remaining_short,
+        fmt_uptime, handshake_is_online, in_quiet_hours, iso_clock, iso_date_ui, iso_date_yy, iso_dt, iso_dt_input,
+        now, now_iso, parse_dt_sec, parse_iso, parse_started_at, period_minutes, remaining_brief,
+        remaining_seconds, shift, to_iso, tz_label, tz_tail)
+
+    __all__ = [
+        "STORE_TZ", "TZ", "_plural_ru", "add_period", "age_ago", "age_short", "brief_units", "ceil_days", "elapsed",
+        "epoch_seconds", "first_of_next_month_str", "fmt_ago", "fmt_clock_ui", "fmt_date_ui", "fmt_date_yy",
+        "fmt_dt_input", "fmt_dt_ui", "fmt_end_ui", "fmt_handshake", "fmt_hour_ui", "fmt_period_ui", "fmt_refreshed",
+        "fmt_remaining", "fmt_remaining_short", "fmt_uptime", "handshake_is_online", "in_quiet_hours", "iso_clock",
+        "iso_date_ui", "iso_date_yy", "iso_dt", "iso_dt_input", "now", "now_iso", "parse_dt_sec", "parse_iso",
+        "parse_started_at", "period_minutes", "remaining_brief", "remaining_seconds", "shift", "to_iso", "tz_label",
+        "tz_tail"]

@@ -31,7 +31,7 @@ def rfpeer_peer_lines(r: dict, peer: str) -> list[str]:
     ep = (r or {}).get("peer_use") or {}
     if not ep:
         return []
-    from awgbot.util.textfmt.base import _updown
+    from awgbot.render.textfmt.base import _updown
     since = _when(ep.get("since") or "")
     up, dn = int(ep.get("up") or 0), int(ep.get("dn") or 0)
     vol = f" · {_updown(up, dn)}" if up or dn else ""        # вид как на главной; нули не выводим

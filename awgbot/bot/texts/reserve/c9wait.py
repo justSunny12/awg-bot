@@ -3,7 +3,7 @@
 подтверждения «🗑 Не ждать» (данные — domain reserve_c9_wait_view)."""
 from __future__ import annotations
 
-from awgbot.util.textfmt.base import deep_link
+from awgbot.render.textfmt.base import deep_link
 
 from ..fmt import _e
 from .common import _date, _n

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
-from awgbot.util import timeutil
+from awgbot.render import timeutil
 from ..fmt import _e
 from .service import UPDATE_SCHEDULE_LABELS
 
@@ -178,7 +178,7 @@ SSH_SHOWN = 12                      # адресов и имён SSH-досту�
 def settings_ssh_allow_added(entries: list, link: tuple[str, str] | None = None) -> str:
     """Не больше SSH_SHOWN адресов; дальше «и ещё N» — ссылкой на снимок всех (link:
     имя бота и параметр /start), без него — текстом."""
-    from awgbot.util.textfmt.base import more
+    from awgbot.render.textfmt.base import more
     # адреса — моноширинным: жирный адрес Telegram превращает в ссылку
     return "✅ Адреса для SSH-доступа: добавлено " + more(entries, shown=SSH_SHOWN, link=link)
 

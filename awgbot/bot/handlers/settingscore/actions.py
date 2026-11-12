@@ -142,7 +142,7 @@ async def backup_now(cb: CallbackQuery, services, hooks: Hooks) -> None:
         await cb.answer(nb.rekey_wait_toast(busy.name, joining=busy.joining), show_alert=True)
         return
     await cb.answer("Готовлю резервную копию…")
-    from awgbot.util import timeutil as _tu
+    from awgbot.render import timeutil as _tu
     made_at = _tu.to_iso(_tu.now())
     try:
         paths = await call(services.make_backup)

@@ -7,8 +7,8 @@ section (все части), guest, pult, c9wait, peeradmin, pairing и notices;
 экранирование: кавычки не трогаются)."""
 from __future__ import annotations
 
-from awgbot.util import timeutil
-from awgbot.util.textfmt.atoms import clip
+from awgbot.render import timeutil
+from awgbot.render.textfmt.atoms import clip
 
 from ..fmt import _e
 

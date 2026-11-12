@@ -1,7 +1,7 @@
 """transit.py — часть пакета gateway (см. __init__)."""
 from __future__ import annotations
 
-from awgbot.util.textfmt import more_count
+from awgbot.render.textfmt import more_count
 
 from awgbot.domain import gwownlists
 from awgbot.domain.gwchecks import WRITE_ERROR, failure_detail
@@ -27,7 +27,7 @@ def _lists_counts(lan: dict) -> str:
 def _lists_updated_short(raw: str) -> str:
     """«обн. <когда>» после списков (строка одна со своими списками — коротко);
     ещё не обновлялись — так и пишем."""
-    from awgbot.util import timeutil
+    from awgbot.render import timeutil
     if not raw:
         return "ещё не обновлялись"
     return "обн. " + timeutil.iso_dt(raw, "?")
@@ -97,8 +97,8 @@ def lan_virtual_line(virtual: list, bot: str = "") -> str:
     """«в туннеле — 10.240.1.0/24»: как сеть видна снаружи шлюза; больше
     шести — «и ещё N» ссылкой на экран «🔀 Адреса в туннеле» (без имени бота
     — текстом)."""
-    from awgbot.util import listlink
-    from awgbot.util.textfmt import more_link
+    from awgbot.common import listlink
+    from awgbot.render.textfmt import more_link
     shown = ", ".join(f"<code>{_e(str(n))}</code>" for n in virtual[:6])
     return f"Адреса в туннеле — {shown}" + more_link(len(virtual) - 6, bot, listlink.build("tunaddr"))
 
@@ -304,7 +304,7 @@ def gateway_transit_result(ok: bool, out: str, sync: str = "", budget: int = 330
     body = "\n".join(summary + keep)
     rest = len(rows) - len(keep)
     if rest > 0:
-        from awgbot.util.textfmt import deep_link
+        from awgbot.render.textfmt import deep_link
         label = f"и ещё {rest} " + plural_ru(rest, "строка", "строки", "строк")
         body += "\n…" + (deep_link(link[0], link[1], label) if link is not None else label)
     if not body:

@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
-from awgbot.common import settings
-from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
+from awgbot.render import timeutil as pkg        # подменяемое тестами — через пакет
+
+# Настройки установки `render` не читает: модуль awgbot.common.settings ставит прежний путь
+# (awgbot.util.timeutil) при импорте, порог читается в момент вызова — как прежде.
+settings: Any = None
 
 
 def handshake_is_online(unix_ts: Optional[int], ref: Optional[datetime] = None,
@@ -23,8 +26,8 @@ def handshake_is_online(unix_ts: Optional[int], ref: Optional[datetime] = None,
         return False
     ref = ref or pkg.now()
     age = ref.timestamp() - unix_ts
-    limit = (threshold if threshold is not None
-             else settings.get_int("app.online_handshake_seconds", 300))
+    limit: int = (threshold if threshold is not None
+                  else settings.get_int("app.online_handshake_seconds", 300))
     return 0 <= age <= limit
 
 
