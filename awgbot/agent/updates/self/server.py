@@ -64,13 +64,15 @@ class ServerStep:
 
 class FleetOfStep:
     """Ход набора для шага — модулем набора той же сборки: тот же объект хода, тот же
-    замок такта (память процесса набора)."""
+    замок такта (память процесса набора). Чтение хода — тем же шагом, каким его читает
+    сам набор (крючок прежнего слоя): у гостевого экземпляра он отказывает, как прежде
+    отказывал шагу сервера, и подмена хода на экземпляре прежнего слоя доходит и сюда."""
 
     def __init__(self, fleet: Fleet) -> None:
         self._fleet: Final = fleet
 
     def run(self) -> Rec:
-        return self._fleet.run()
+        return self._fleet.p.hooks.run()
 
     def run_set(self, run: Rec) -> None:
         self._fleet.run_set(run)

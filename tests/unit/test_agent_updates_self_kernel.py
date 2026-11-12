@@ -223,10 +223,9 @@ def test_the_set_and_the_step_call_each_other_without_the_prior_methods(fleet, m
     real = part.rollback_begin
     monkeypatch.setattr(part, "rollback_begin", lambda *a: (begun.append(a[3]), real(*a))[1])
     part.run_set({"state": "running", "steps": [["main", "v3.5.0"]], "tag": "v3.5.0", "id": "c0ffee11"})
-    with monkeypatch.context() as mp:
-        mp.setattr(s, "fleet_run", _boom("fleet_run"))
-        assert step.p.fleet.run()["id"] == "c0ffee11", "ход шаг читает модулем набора"
-        assert step.settled() is True
+    # ход шаг читает тем же шагом прежнего слоя, что и сам набор (на нём у гостевого экземпляра отказ)
+    assert step.p.fleet.run()["id"] == "c0ffee11"
+    assert step.settled() is True
     step.failed("DUMMY-NET")
     assert begun == ["DUMMY-NET"] and part.run()["state"] == "rolled_back"
 

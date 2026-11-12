@@ -295,3 +295,21 @@ def test_patches_of_the_marks_reach_the_step(fleet, monkeypatch):
     run = {"server": {"kind": "apply", "want": "v3.5.0", "proc": "other", "at": fleet.s.agent.fleet.clock.moment()}}
     monkeypatch.setattr(marks, "install_busy", lambda: True)
     assert step.wait(run, fleet_ops.Out()) is True, "установщик занят — ждём"
+
+
+def test_the_step_reads_the_run_the_way_the_fleet_does(fleet, monkeypatch):
+    """Шаг читает ход тем же шагом прежнего слоя, что и набор: отказ, стоящий на нём у гостевого
+    экземпляра, останавливает и шаг сервера, а подмена хода на экземпляре доходит до шага."""
+    step = fleet.s.agent.updates_server
+
+    class Refused(Exception):
+        pass
+
+    def refuse():
+        raise Refused
+
+    monkeypatch.setattr(fleet.s, "fleet_run", refuse, raising=False)
+    with pytest.raises(Refused):
+        step.p.fleet.run()
+    monkeypatch.setattr(fleet.s, "fleet_run", lambda: {"DUMMY": 1}, raising=False)
+    assert step.p.fleet.run() == {"DUMMY": 1}
