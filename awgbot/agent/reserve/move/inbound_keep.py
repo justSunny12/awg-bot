@@ -35,10 +35,9 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
 from awgbot.common import backoff, livestep
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -170,9 +169,14 @@ def _keep_told(self, kind: str, reason: str) -> list[tuple]:
     if str(self._inn().get("keep_told") or "") == kind:
         return []
     self.rsv_update("rsv_in", keep_told=kind)
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                     text=rk.kept(self.reserve_peer_name(), kind, reason),
-                                     kind=ev.evt_reserveSwitch_kept, variant=kind)])]
+    kept = {"peer": self.reserve_peer_name(), "reason": reason}
+    if kind == "relaunch":
+        self.agent.events.emit(ev.evt_reserveSwitch_kept, "relaunch", kept)
+    elif kind == "record":
+        self.agent.events.emit(ev.evt_reserveSwitch_kept, "record", kept)
+    else:                                                 # третий вид сбоя, который ставит приём, — serve
+        self.agent.events.emit(ev.evt_reserveSwitch_kept, "serve", kept)
+    return []
 
 # ── такт: перезапуск открытия (клонов нет) ──────────────────────────────
 def _tick_relaunch(self, inn: dict) -> list[tuple]:

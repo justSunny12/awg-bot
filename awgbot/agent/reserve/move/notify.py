@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from awgbot.common import config, settings
 
+from awgbot.agent.kernel.events import To
 from awgbot.agent.kernel.transit import Notification
 from awgbot.proto import events as ev
 import logging
@@ -34,20 +35,35 @@ RETURN_NOTIFY_DELAY_S = 600
 def _online_window(self) -> int:
     return settings.get_int("reserve.notify_online_minutes", 15) * 60
 
-def _recipients(self, device_ids: list[int]) -> list[int]:
-    """tg_id владельцев и держателей устройств, без админа; без повторов."""
+def _recipient_profiles(self, device_ids: list[int]) -> list[tuple[Any, str]]:
+    """Профили владельцев («user») и держателей («holder») устройств с аккаунтом, без админа и
+    служебного — по порядку устройств, профиль может повториться."""
     if not device_ids:
         return []
-    ids: set[int] = set()
+    out: list[tuple[Any, str]] = []
     clients = {c.id: c for c in self.db.list_clients(include_service=True)}
     for d in self.db.list_all_devices():
         if d.id not in device_ids:
             continue
-        for cid in (d.client_id, getattr(d, "holder_client_id", None)):
+        for cid, role in ((d.client_id, "user"), (getattr(d, "holder_client_id", None), "holder")):
             c = clients.get(cid) if cid else None
             if c is not None and c.tg_id and int(c.tg_id) != int(config.ADMIN_ID) and not getattr(c, "is_service", 0):
-                ids.add(int(c.tg_id))
-    return sorted(ids)
+                out.append((c, role))
+    return out
+
+def _recipients(self, device_ids: list[int]) -> list[int]:
+    """tg_id владельцев и держателей устройств, без админа; без повторов."""
+    return sorted({int(c.tg_id) for c, _role in self._recipient_profiles(device_ids)})
+
+def _recipient_parts(self, device_ids: list[int]) -> list[To]:
+    """Те же люди, что у `_recipients`, адресатами события: участник профиля, каждый один раз;
+    владелец хоть одного из устройств — ролью пользователя, только держатель — ролью держателя."""
+    roles: dict[int, str] = {}
+    for c, role in self._recipient_profiles(device_ids):
+        pid = self.agent.users.get(int(c.id)).participant
+        if pid:
+            roles[int(pid)] = "user" if role == "user" or roles.get(int(pid)) == "user" else "holder"
+    return [To(role, pid) for pid, role in sorted(roles.items())]
 
 # ── отметка «переподключи VPN» после возврата (основа) ──────────────────
 def reserve_move_notified_reset(self) -> None:
@@ -114,11 +130,13 @@ def guest_move_notify(self, rf: bool = False) -> list[Notification]:
             continue
         targets.append(d.id)
     self.db.set_state(MOVE_NOTIFIED_KEY, timeutil.now_iso())
-    text = rn.client_moved(rf=rf)
-    notes = [Notification(tg_id=tg, text=text, kind=ev.evt_reserveSwitch_user_moved, variant="rf" if rf else "plain")
-             for tg in self._recipients(targets)]
-    log.info("гость: «переподключи VPN» — %d адресатов из %d устройств на связи", len(notes), len(targets))
-    return notes
+    to = self._recipient_parts(targets)
+    if to and rf:
+        self.agent.events.emit(ev.evt_reserveSwitch_user_moved, "rf", to=to)
+    elif to:
+        self.agent.events.emit(ev.evt_reserveSwitch_user_moved, "plain", to=to)
+    log.info("гость: «переподключи VPN» — %d адресатов из %d устройств на связи", len(to), len(targets))
+    return []
 
 # ── возврат (основа) ────────────────────────────────────────────────────
 def reserve_return_notify_tick(self) -> list[Notification]:

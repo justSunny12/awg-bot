@@ -18,6 +18,8 @@ import pytest
 
 from awgbot.domain.services.reserve import outbound
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -52,6 +54,11 @@ class _Gate:
         setattr(self.svc, self.method, self.real)
 
 
+def _moved(svc) -> int:
+    """Сколько раз сказано «пользователи и бот — на резерве» (очередь событий)."""
+    return len(eventkit.queued(svc, ev.evt_reserveSwitch_moved))
+
+
 def _run(svc, name: str, fn, *args) -> tuple[threading.Thread, list]:
     result: list = []
     t = threading.Thread(target=lambda: result.append(fn(*args)), name=name)
@@ -70,11 +77,12 @@ def test_taken_during_the_expired_release_step_is_exactly_one_transition(mv):
         t, tick = _run(svc, "tick", svc.reserve_out_tick)
         assert g.entered.wait(2)
         taken = svc.reserve_taken_in()
-        assert svc.reserve_out() == "away" and len(notices(taken)) == 1
+        assert svc.reserve_out() == "away" and taken == [("live",)] and _moved(svc) == 1
         g.go.set()
         t.join(3)
     assert svc.reserve_out() == "away" and svc.reserve_poll() == "away", "срыв по сроку лёг поверх состоявшегося taken"
-    assert sent(tick[0]) == [] and notices(tick[0]) == [], f"такт сорвал переезд после taken: {tick[0]}"
+    assert sent(tick[0]) == [] and [e.kind for e in eventkit.queued(svc)] == [ev.evt_reserveSwitch_moved], \
+        f"такт сорвал переезд после taken: {tick[0]}"
 
 
 def test_the_expired_released_step_and_taken_do_not_tell_the_admin_twice(mv):
@@ -92,7 +100,7 @@ def test_the_expired_released_step_and_taken_do_not_tell_the_admin_twice(mv):
         t.join(3)
     out = svc.rsv_get("rsv_out")
     assert out["state"] == "away" and out.get("step") == "", f"такт дописал шаг переезда в запись away: {out}"
-    assert len(notices(taken)) + len(notices(tick[0])) == 1, "о переезде сказано дважды"
+    assert _moved(svc) == 1 and not notices(taken) + notices(tick[0]), "о переезде сказано дважды"
     assert tick[0] == [], f"такт шага released после taken что-то сделал: {tick[0]}"
 
 
@@ -118,7 +126,7 @@ def test_taken_and_the_expiry_started_together_make_exactly_one_transition(mv):
     finally:
         sys.setswitchinterval(old)
     state = svc.reserve_out()
-    moved = len(notices(taken[0])) + len(notices(tick))
+    moved = _moved(svc)
     if state == "away":
         assert sent(tick) == [] and moved == 1 and svc.reserve_poll() == "away", (tick, taken)
     else:

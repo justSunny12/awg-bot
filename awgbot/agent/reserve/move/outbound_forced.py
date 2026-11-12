@@ -17,11 +17,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
-
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.move import outbound_episode as episode
-from awgbot.proto import events as ev
 import logging
 from typing import Any
 
@@ -60,8 +56,5 @@ def _leaving_to_away_forced(self, out: dict, step: str) -> list[tuple]:
     self.reserve_set_poll("away")
     log.warning("резерв: срок шага %s вышел, а бот у «%s» по принудительному захвату (я не отдал released и "
                 "пропал) — away, возврат обычным путём", step, self.reserve_peer_name())
-    how = str(out.get("kind") or "button")
-    return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.moved_to_reserve(
-        self.reserve_peer_name(), how, timeutil.now_iso(),
-        dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")),
-        kind=ev.evt_reserveSwitch_moved, variant=how if how in ("button", "rf", "code") else "dead")])]
+    self._moved_tell(out)
+    return [("live",)]

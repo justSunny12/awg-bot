@@ -80,6 +80,17 @@ def _texts(acts) -> list[str]:
     return [n.text for n in notices(acts)]
 
 
+UNCONFIRMED, CONFIRMED = ev.evt_reserveSwitch_dns_record_unconfirmed, ev.evt_reserveSwitch_dns_record_confirmed
+
+
+def _fact(svc, kind: str) -> list[dict]:
+    """Поля событий ожидания факта записи (`kind`), выпущенных с прошлого взгляда; других событий
+    ожидания факта за это время нет."""
+    told = [e for e in rm.told(svc) if e.kind in (UNCONFIRMED, CONFIRMED)]
+    assert all(e.kind == kind for e in told), [e.name for e in told]
+    return [e.fields for e in told]
+
+
 # ── процесс погиб между запросом и record_set ───────────────────────────────
 
 @pytest.mark.parametrize("by", ["points", "code"])
@@ -110,22 +121,20 @@ def test_a_process_killed_before_the_record_shows_waits_once_a_minute_then_finis
     inn = svc.rsv_get("rsv_in")
     assert svc.reserve_in() == "taking" and inn.get("rec_wait") and not inn.get("rec_moved"), inn
     _no_teardown(host)
-    assert "down" not in sent(acts) and not host.zone.take.exists()
-    texts = _texts(acts)
-    assert eventkit.names(notices(acts)) == [ev.evt_reserveSwitch_dns_record_unconfirmed] and "<code>vpn.example.net</code>" in texts[0], texts
-    assert "успешность смены на <code>203.0.113.20</code> не подтверждена" in texts[0] and "до 5 мин" in texts[0], texts
-    assert "код 137" in texts[0], "причина входа в ожидание не сказана"
+    assert "down" not in sent(acts) and not host.zone.take.exists() and not notices(acts)
+    (wait,) = _fact(svc, UNCONFIRMED)
+    assert (wait["record"], wait["address"], wait["limit"]) == (NAME, IP, 300), wait
+    assert "код 137" in wait["reason"], "причина входа в ожидание не сказана"
     reads = host.dns.auth_reads
     host.clock.advance(inbound_keep.KEEP_RETRY_S - 5)
     assert svc.reserve_in_tick() == [] and host.dns.auth_reads == reads, "чтение раньше минуты"
     host.clock.advance(10)
-    assert svc.reserve_in_tick() == [] and host.dns.auth_reads == reads + 1, "второе уведомление о том же ожидании"
+    assert svc.reserve_in_tick() == [] and host.dns.auth_reads == reads + 1 and _fact(svc, UNCONFIRMED) == [], \
+        "второе уведомление о том же ожидании"
     host.dns.auth = [IP]
     host.clock.advance(inbound_keep.KEEP_RETRY_S + 1)
     acts = svc.reserve_in_tick()
-    texts = _texts(acts)
-    assert eventkit.names(notices(acts)) == [ev.evt_reserveSwitch_dns_record_confirmed] and "<code>203.0.113.20</code>" in texts[0] \
-        and "<code>vpn.example.net</code>" in texts[0], texts
+    assert not notices(acts) and _fact(svc, CONFIRMED) == [{"peer": "Beta", "record": NAME, "address": IP}]
     assert host.zone.take.exists() and svc.rsv_get("rsv_in").get("rec_done")
     svc.reserve_in_tick()
     assert "serve" in host.zone.names() and svc.reserve_in() == "taking"
@@ -163,8 +172,8 @@ def test_the_limit_comes_from_the_intent_manual_is_30_minutes(host, monkeypatch)
     svc.rsv_update("rsv_in", rec_try=False)                   # намерение увидено впервые с этим пределом
     svc.reserve_in_tick()
     host.dns.auth = [rm.OWN_IP]
-    acts = _killed(host)
-    assert "до 30 мин" in _texts(acts)[0]
+    _killed(host)
+    assert [f["limit"] for f in _fact(svc, UNCONFIRMED)] == [1800]
     host.clock.advance(1700)
     svc.reserve_in_tick()
     assert svc.reserve_in() == "taking"
@@ -196,15 +205,13 @@ def test_a_waiting_process_is_told_once_and_its_confirmation_once(host, monkeypa
     host.zone.status = {"step": "record_wait", "name": NAME, "ip": IP, "limit": "300",
                         "why": "провайдер DNS не ответил: timed out"}
     reads = host.dns.auth_reads
-    told = notices(svc.reserve_in_tick())
-    texts = [n.text for n in told]
-    assert eventkit.names(told) == [ev.evt_reserveSwitch_dns_record_unconfirmed] and "провайдер DNS не ответил: timed out" in texts[0] \
-        and "до 5 мин" in texts[0], texts
+    assert not notices(svc.reserve_in_tick())
+    (wait,) = _fact(svc, UNCONFIRMED)
+    assert (wait["reason"], wait["limit"]) == ("провайдер DNS не ответил: timed out", 300), wait
     assert host.dns.auth_reads == reads, "процесс жив и ждёт сам — бот авторитетный сервер не дёргает"
-    assert _texts(svc.reserve_in_tick()) == [], "вход в ожидание сказан дважды"
+    assert _texts(svc.reserve_in_tick()) == [] and _fact(svc, UNCONFIRMED) == [], "вход в ожидание сказан дважды"
     host.zone.status = {"step": "record_fact", "name": NAME, "ip": IP}
-    told = notices(svc.reserve_in_tick())
-    assert eventkit.names(told) == [ev.evt_reserveSwitch_dns_record_confirmed], eventkit.names(told)
+    assert not notices(svc.reserve_in_tick()) and len(_fact(svc, CONFIRMED)) == 1
     assert svc.rsv_get("rsv_in").get("rec_moved")
     host.zone.status = {"step": "done"}
     assert _texts(svc.reserve_in_tick()) == [] and "serve" in host.zone.names()
@@ -231,7 +238,7 @@ def test_a_failure_carrying_record_try_is_taken_over(host, monkeypatch):
                         "limit": "300", "pre_m": ""}
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "taking" and svc.rsv_get("rsv_in").get("rec_wait") and "down" not in sent(acts)
-    assert "OSError" in _texts(acts)[0]
+    assert "OSError" in _fact(svc, UNCONFIRMED)[0]["reason"]
     _no_teardown(host)
 
 

@@ -58,10 +58,9 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
 from awgbot.common import livestep
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.proto import events as ev
 import logging
@@ -281,11 +280,8 @@ def _tick_leaving(self, out: dict) -> list[tuple]:
                                  taken_at=timeutil.now_iso(), last_switch=timeutil.now_iso(), **episode.AWAY_ENTRY):
                 return []
             log.info("резерв: `taken` не пришёл, но вебхук у «%s» стоит — away", self.reserve_peer_name())
-            how = str(out.get("kind") or "button")
-            return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.moved_to_reserve(
-                self.reserve_peer_name(), how, timeutil.now_iso(),
-                dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")),
-                kind=ev.evt_reserveSwitch_moved, variant=how if how in ("button", "rf", "code") else "dead")])]
+            self._moved_tell(out)
+            return [("live",)]
         if word.owner == "mine":                            # Telegram: вебхука нет — переезд не состоялся
             return self._move_fail("резерв не взял право отвечать — вебхук не поставлен", released=True, steps=("released",))
         if not self._expired(out):
@@ -311,19 +307,16 @@ def _tick_record(self, out: dict, target: str, next_step: str) -> list[tuple]:
                 if out.get("state") == "leaving":
                     return self._move_fail(f"запись не изменена — {e}", released=True)
                 self.rsv_update("rsv_out", record_error=str(e))
-                actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                        text=rn.record_not_changed(self.reserve_dns_name(), str(e), target),
-                                                        kind=ev.evt_reserveSwitch_dns_record_change_failed,
-                                                        variant="provider_refused")]))
+                self.agent.events.emit(ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused",
+                                       {"record": self.reserve_dns_name(), "reason": str(e), "address": target})
         elif not (out.get("state") == "leaving" and out.get("msg")):
             # запись меняет человек, а живого сообщения хода с просьбой нет (возврат; переезд по
             # просьбе резерва) — просьба отдельным уведомлением, со звуком
-            back = out.get("state") == "returning"
-            actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                    text=rn.record_manual_needed(self.reserve_dns_name(), target,
-                                                                                 back=back),
-                                                    kind=ev.evt_reserveSwitch_dns_record_manual_needed,
-                                                    variant="back" if back else "move")]))
+            asked = {"record": self.reserve_dns_name(), "address": target}
+            if out.get("state") == "returning":
+                self.agent.events.emit(ev.evt_reserveSwitch_dns_record_manual_needed, "back", asked)
+            else:
+                self.agent.events.emit(ev.evt_reserveSwitch_dns_record_manual_needed, "move", asked)
         self.rsv_update("rsv_out", record_set_at=timeutil.now_iso())
         actions.append(("live",))
     if not livestep.mono_due(out.get("record_probe"), time.monotonic(), 20):
@@ -353,13 +346,30 @@ def _record_no_target(self, out: dict) -> list[tuple]:
     if not long or out.get("record_noip_told") or out.get("state") != "returning":
         return []                                         # переезд: адрес резерва известен до старта (move_check)
     self.rsv_update("rsv_out", record_noip_told=True)
-    return [("notify", [self._own_unknown_note()])]
+    self._own_unknown_tell()
+    return []
 
-def _own_unknown_note(self) -> Notification:
+def _own_unknown_tell(self) -> None:
     """Т-РУ11: свой адрес не определился — запись на себя бот не сменит."""
-    return Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                        text=rn.record_own_unknown(self.reserve_dns_name(), own_host()),
-                        kind=ev.evt_reserveSwitch_dns_record_change_failed, variant="own_address_unknown")
+    host = own_host()
+    self.agent.events.emit(ev.evt_reserveSwitch_dns_record_change_failed, "own_address_unknown",
+                           {"record": self.reserve_dns_name(), **({"host": str(host)} if host else {})})
+
+def _moved_tell(self, out: dict) -> None:
+    """Т-РУ4а админу: пользователи и бот — на резерве; вид переезда — вариантом события (вид не из
+    перечня — общие слова аварийного), момент — сейчас."""
+    how = str(out.get("kind") or "button")
+    moved = {"peer": self.reserve_peer_name(), "since": timeutil.now_iso()}
+    down = {"down_since": str(out["dead_since"])} if out.get("dead_since") else {}
+    if how == "button":
+        self.agent.events.emit(ev.evt_reserveSwitch_moved, "button", moved)
+    elif how == "rf":
+        self.agent.events.emit(ev.evt_reserveSwitch_moved, "rf", {
+            **moved, **down, **({"address": str(out["target_ip"])} if out.get("target_ip") else {})})
+    elif how == "code":
+        self.agent.events.emit(ev.evt_reserveSwitch_moved, "code", {**moved, **down})
+    else:
+        self.agent.events.emit(ev.evt_reserveSwitch_moved, "dead", {**moved, **down})
 
 # ── события канала (переезд; прочие — outbound_move) ────────────────────
 def reserve_up_in(self, oid: str = "") -> list[tuple]:

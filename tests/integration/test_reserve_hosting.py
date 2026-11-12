@@ -653,11 +653,11 @@ def test_tg_taken_from_the_guest_starts_serving_and_notifies_once(host):
     svc = host.svc
     _taking(host)
     acts = svc.reserve_guest_tg_taken()
-    assert svc.reserve_in() == "serving" and sent(acts) == ["taken"] and ("fw",) in acts
-    texts = [n.text for n in notices(acts)]
-    assert eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_hosting_started, "button")] \
-        and not texts[0].endswith("."), texts
-    assert svc.reserve_guest_tg_taken() == [], "повтор слова гостя — повторное «taken» и уведомление"
+    assert svc.reserve_in() == "serving" and sent(acts) == ["taken"] and ("fw",) in acts and not notices(acts)
+    told = rm.told(svc)
+    assert [(e.name, e.fields["peer"]) for e in told] == [(ev.name(ev.evt_reserveSwitch_hosting_started, "button"), "Beta")], \
+        [e.name for e in told]
+    assert svc.reserve_guest_tg_taken() == [] and rm.told(svc) == [], "повтор слова гостя — повторное «taken» и уведомление"
 
 
 def test_tg_taken_without_a_hosting_changes_nothing(host):
@@ -667,10 +667,11 @@ def test_tg_taken_without_a_hosting_changes_nothing(host):
 def test_the_emergency_hosting_notice_names_the_reason(host):
     svc = host.svc
     _taking(host, "dead")
-    told = notices(svc.reserve_guest_tg_taken())
-    text = told[0].text
-    assert eventkit.names(told) == [ev.name(ev.evt_reserveSwitch_hosting_started, "dead")] and "Beta" in text, \
-        eventkit.names(told)
+    svc.reserve_guest_tg_taken()
+    told = rm.told(svc)
+    assert [(e.name, e.fields["peer"]) for e in told] == [(ev.name(ev.evt_reserveSwitch_hosting_started, "dead"), "Beta")], \
+        [e.name for e in told]
+    assert told[0].fields["since"] == svc.rsv_get("rsv_in")["open_started"], "момент, с которого основа лежит, не назван"
 
 
 # ── возврат ─────────────────────────────────────────────────────────────────
@@ -751,9 +752,9 @@ def test_back_forwards_the_tail_wipes_the_storage_and_confirms_in_that_order(hos
     assert svc.reserve_in() == "relay" and svc.rsv_get("rsv_in")["relay_to"] == f"{PEER_IP}:45871"
     assert not (host.zone.rep.parent.parent / "reserve" / "guest.pkg").exists(), "пакет основы остался на резерве"
     assert svc.rsv_get("rsv_pkg_in") == {}
-    text = notices(acts)[0].text
-    assert eventkit.names(notices(acts))[:1] == [ev.evt_reserveSwitch_hosting_ended] and "Beta" in text, \
-        eventkit.names(notices(acts))
+    told = rm.told(svc)
+    assert [(e.name, e.fields["peer"]) for e in told][:1] == [(ev.evt_reserveSwitch_hosting_ended, "Beta")], \
+        [e.name for e in told]
 
 
 def test_back_without_a_known_address_tears_the_zone_down_instead_of_forwarding(host):

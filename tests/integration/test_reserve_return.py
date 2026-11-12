@@ -304,8 +304,9 @@ def test_a_replica_under_another_key_is_refused_and_the_clients_stay_at_the_rese
     acts = w.svc.reserve_released_in(rm.snapshot_blob(w.svc, k=b"\x02" * 32))
     out = w.svc.rsv_get("rsv_out")
     assert out["state"] == "away" and out["merge_error"], "слияние сорвалось, а возврат продолжается"
-    assert eventkit.of(notices(acts), ev.evt_reserveSwitch_return_failed), eventkit.names(notices(acts))
-    assert [n for n in notices(acts)][0].force_sound is True
+    told = rm.told(w.svc)
+    assert [e.kind for e in told] == [ev.evt_reserveSwitch_return_failed], acts
+    assert told[0].urgency == "critical"
     assert not [e for e in w.peers.events if e[0] in ("add", "remove")]
 
 
@@ -404,13 +405,15 @@ def test_a_failing_provider_on_the_return_asks_the_human_once_and_keeps_waiting(
     away.dns.auth = [rm.PEER_IP]
     _at_step(away, "record_back", record_set_at="", record_probe=0)
     away.clock.advance(30)
-    acts = svc.reserve_out_tick()
-    texts = [n.text for n in notices(acts)]
-    assert len(texts) == 1 and "403" in texts[0] and OWN_IP in texts[0] and rc.HOST_A in texts[0]
-    assert notices(acts)[0].force_sound is True
+    svc.reserve_out_tick()
+    told = rm.told(svc)
+    assert len(told) == 1 and "403" in told[0].fields["reason"] and (told[0].fields["address"], told[0].fields["record"]) \
+        == (OWN_IP, rc.HOST_A), [e.name for e in told]
+    assert told[0].urgency == "critical"
     assert svc.reserve_out() == "returning", "возврат не бросаем: человек сменит запись руками"
     away.clock.advance(30)
-    assert not notices(svc.reserve_out_tick()), "то же уведомление на каждом тике"
+    svc.reserve_out_tick()
+    assert not rm.told(svc), "то же уведомление на каждом тике"
     away.dns.auth = [OWN_IP]
     away.clock.advance(30)
     assert sent(svc.reserve_out_tick()) == ["back"]

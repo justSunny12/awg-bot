@@ -8,9 +8,9 @@ outbound_move.py — часть пакета reserve (см. __init__): «мои 
 """
 from __future__ import annotations
 
-from awgbot.common import config, settings
+from awgbot.common import settings
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.reserve.move import outbound_episode as episode
 from awgbot.agent.reserve.move.outbound import PKG_WAIT_S, UP_WAIT_S
 from awgbot.proto import events as ev
@@ -111,16 +111,19 @@ def _move_fail(self, reason: str, released: bool = False, steps=()) -> list[tupl
     elif out.get("record_set_at"):
         record_back = "переезд не состоялся, запись меняется вручную"   # Т-РУ11: вернуть её — дело человека
     log.warning("резерв: переезд на «%s» не состоялся: %s", name, reason)
-    notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.move_failed(name, reason, released=released),
-                          kind=ev.evt_reserveSwitch_move_failed, variant="released" if released else "")]
+    if released:
+        self.agent.events.emit(ev.evt_reserveSwitch_move_failed, "released", {"peer": name, "reason": reason})
+    else:
+        self.agent.events.emit(ev.evt_reserveSwitch_move_failed, "not_released", {"peer": name, "reason": reason})
     if own_unknown or (record_back and not self.reserve_own_ip()):
-        notes.append(self._own_unknown_note())
-    elif record_back:
-        notes.append(Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                  text=rn.record_not_changed(self.reserve_dns_name(), record_back, self.reserve_own_ip()),
-                                  kind=ev.evt_reserveSwitch_dns_record_change_failed,
-                                  variant="provider_refused" if refused else ""))
-    actions: list[tuple] = [("live",), ("notify", notes)]
+        self._own_unknown_tell()
+    elif record_back and refused:                         # отказ провайдера — его словами
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused",
+                               {"record": self.reserve_dns_name(), "reason": record_back, "address": self.reserve_own_ip()})
+    elif record_back:                                     # запись «вручную»: вернуть её — дело человека
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_change_failed, "manual",
+                               {"record": self.reserve_dns_name(), "address": self.reserve_own_ip()})
+    actions: list[tuple] = [("live",)]
     if released:
         # передача могла остановить поллинг (`release`, rsv_poll = away): право отвечать снова
         # решает Telegram — разбудить сразу, а не ждать перепроверки (до 7 мин)
@@ -200,11 +203,8 @@ def reserve_taken_in(self, oid: str = "") -> list[tuple]:
                              last_switch=timeutil.now_iso(), **episode.AWAY_ENTRY)
         self.reserve_set_poll("away")
     log.info("резерв: пользователи и бот — на «%s»", self.reserve_peer_name())
-    how = str(out.get("kind") or "button")
-    return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.moved_to_reserve(
-        self.reserve_peer_name(), how, timeutil.now_iso(),
-        dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")),
-        kind=ev.evt_reserveSwitch_moved, variant=how if how in ("button", "rf", "code") else "dead")])]
+    self._moved_tell(out)
+    return [("live",)]
 
 # ── живое сообщение хода ────────────────────────────────────────────────
 def reserve_move_live(self) -> dict:

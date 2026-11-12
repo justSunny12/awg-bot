@@ -25,6 +25,7 @@ import pytest
 from awgbot.util import backoff, dnsapi
 from awgbot.util.dnsapi import dyndns2
 
+from awgbot.proto import events as ev
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, PEER_IP, automatic
@@ -143,8 +144,10 @@ def watch(mv, monkeypatch):
     monkeypatch.setattr(backoff.random, "uniform", lambda a, b: 1.0)
 
     def tick():
+        """Такт надзора: что он выпустил в очередь (сам такт уведомлений не возвращает)."""
         mv.clock.advance(dnsmod.RECORD_WATCH_SECONDS + 1)
-        return mv.svc.reserve_record_watch_tick()
+        assert mv.svc.reserve_record_watch_tick() == []
+        return rm.told(mv.svc)
     mv.tick = tick
     return mv
 
@@ -152,15 +155,17 @@ def watch(mv, monkeypatch):
 def test_a_missing_record_is_told_once_loudly(watch):
     watch.dns.auth = []
     first = watch.tick()
-    assert len(first) == 1 and first[0].force_sound, [n.text for n in first]
-    assert "vpn-a.example.org" in first[0].text and not first[0].text.rstrip().endswith(".")
+    assert len(first) == 1 and first[0].urgency == "critical", [n.name for n in first]
+    assert first[0].name == ev.name(ev.evt_reserveSwitch_dns_record_anomaly, "missing") \
+        and first[0].fields == {"record": "vpn-a.example.org"}, first[0].fields
     assert watch.tick() == [], "одно и то же «записи нет» на каждом такте"
 
 
 def test_my_address_among_others_is_told_once_per_set_of_addresses(watch):
     watch.dns.auth = [OWN_IP, FOREIGN]
     first = watch.tick()
-    assert len(first) == 1 and FOREIGN in first[0].text and OWN_IP in first[0].text, [n.text for n in first]
+    assert len(first) == 1 and first[0].name == ev.name(ev.evt_reserveSwitch_dns_record_anomaly, "multiple") \
+        and sorted(first[0].fields["addrs"]) == sorted([OWN_IP, FOREIGN]), [n.name for n in first]
     assert watch.tick() == []
     watch.dns.auth = [OWN_IP, FOREIGN, "203.0.113.98"]
     assert len(watch.tick()) == 1, "новый набор адресов — новое уведомление"

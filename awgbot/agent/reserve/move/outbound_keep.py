@@ -18,9 +18,7 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
-
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -34,7 +32,7 @@ rn: Any = None                                      # awgbot.domain.notices.rese
 ReserveOutKeepMixin: Any = None                     # прежний класс-примесь: собирает прежний путь
 
 
-def reserve_keep_st_in(self, part) -> list[Notification]:
+def reserve_keep_st_in(self, part) -> list:
     """`st.in_keep` резерва: новый эпизод (`at`) — уведомление моему админу."""
     if not isinstance(part, dict) or not part.get("at"):
         return []
@@ -45,9 +43,18 @@ def reserve_keep_st_in(self, part) -> list[Notification]:
     kind, why = str(part.get("k") or "")[:16], str(part.get("why") or "")[:120]
     log.warning("резерв: у «%s» приём моих пользователей сорвался после смены записи (%s): %s",
                 self.reserve_peer_name(), kind, why)
-    return [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                         text=rk.peer_kept(self.reserve_peer_name(), kind, why), kind=ev.evt_reserveSwitch_peer_kept,
-                         variant=kind if kind in ("relaunch", "record", "serve", "tg") else "")]
+    kept = {"peer": self.reserve_peer_name(), "reason": why}
+    if kind == "relaunch":
+        self.agent.events.emit(ev.evt_reserveSwitch_peer_kept, "relaunch", kept)
+    elif kind == "record":
+        self.agent.events.emit(ev.evt_reserveSwitch_peer_kept, "record", kept)
+    elif kind == "serve":
+        self.agent.events.emit(ev.evt_reserveSwitch_peer_kept, "serve", kept)
+    elif kind == "tg":
+        self.agent.events.emit(ev.evt_reserveSwitch_peer_kept, "tg", kept)
+    else:                                                 # вид не из перечня — общие слова сбоя
+        self.agent.events.emit(ev.evt_reserveSwitch_peer_kept, "other", kept)
+    return []
 
 def reserve_rec_back_mark(self, reason: str) -> list[tuple]:
     """`down{rec}` резерва: запись на нём, а моих он больше не примет — вернуть запись на
@@ -82,20 +89,19 @@ def _rec_back_switch(self, why: str) -> list[tuple]:
     if not record:
         return []
     if not own:
-        return [("notify", [self._own_unknown_note()])]
+        self._own_unknown_tell()
+        return []
     if not self.reserve_dns_automatic():
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                         text=rn.record_manual_needed(record, own, back=True),
-                                         kind=ev.evt_reserveSwitch_dns_record_manual_needed, variant="back")])]
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_manual_needed, "back", {"record": record, "address": own})
+        return []
     try:
         self.reserve_dns_switch(own)
     except ServiceError as e:
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                         text=rn.record_not_changed(record, str(e), own),
-                                         kind=ev.evt_reserveSwitch_dns_record_change_failed,
-                                         variant="provider_refused")])]
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused",
+                               {"record": record, "reason": str(e), "address": own})
+        return []
     log.warning("резерв: запись %s возвращена на себя (%s) — «%s» моих не принял: %s", record, own,
                 self.reserve_peer_name(), why)
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                     text=rk.record_back(self.reserve_peer_name(), record, own, why),
-                                     kind=ev.evt_reserveSwitch_dns_record_back)])]
+    self.agent.events.emit(ev.evt_reserveSwitch_dns_record_back,
+                           fields={"peer": self.reserve_peer_name(), "record": record, "address": own, "reason": why})
+    return []

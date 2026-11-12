@@ -42,10 +42,8 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config
 from awgbot.common import backoff, livestep
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.move.inbound_keep import KEEP_RETRY_S
 from awgbot.proto import events as ev
 import logging
@@ -100,18 +98,15 @@ def _rec_wait_notes(self, inn: dict, step: str = "") -> list[tuple]:
     """Админу резерва: вход в ожидание факта — один раз; «подтвердилась» — один раз после входа."""
     told = str(inn.get("rec_told") or "")
     name, ip = str(inn.get("rec_name") or ""), str(inn.get("rec_ip") or "")
+    what = {"peer": self.reserve_peer_name(), "record": name, **({"address": ip} if ip else {})}
     if not told and not inn.get("rec_moved") and (step == "record_wait" or inn.get("rec_wait")):
         self.rsv_update("rsv_in", rec_told="wait")
-        text = rk.record_unknown(self.reserve_peer_name(), name, ip, max(1, int(inn.get("rec_limit") or 0) // 60),
-                                 str(inn.get("rec_why") or ""))
-        kind = ev.evt_reserveSwitch_dns_record_unconfirmed
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_unconfirmed, fields={
+            **what, "limit": max(0, int(inn.get("rec_limit") or 0)), "reason": str(inn.get("rec_why") or "")})
     elif told == "wait" and inn.get("rec_moved"):
         self.rsv_update("rsv_in", rec_told="ok")
-        text = rk.record_confirmed(self.reserve_peer_name(), name, ip)
-        kind = ev.evt_reserveSwitch_dns_record_confirmed
-    else:
-        return []
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, kind=kind)])]
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_confirmed, fields=what)
+    return []
 
 # ── процесса нет: ожидание факта веду я ─────────────────────────────────
 def _take_rec_wait(self, reason: str) -> list[tuple]:

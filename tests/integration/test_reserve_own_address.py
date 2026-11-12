@@ -25,6 +25,8 @@ from awgbot.domain.notices import reserve as rn
 from awgbot.domain.services.reserve import outbound
 from awgbot.util import timeutil
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, PEER_IP, notices, sent
@@ -35,7 +37,7 @@ rsv = rc.rsv
 mv = rm.mv
 __all__ = ["away"]
 
-UNKNOWN = "не удалось определить локальный адрес"
+OWN_UNKNOWN = ev.name(ev.evt_reserveSwitch_dns_record_change_failed, "own_address_unknown")
 
 
 def _ago(seconds: float) -> str:
@@ -92,7 +94,7 @@ def test_the_record_step_without_an_address_does_not_count_as_switched_and_retri
     _resolver_gone(away)
     _forget_last(away)
     _record_back(away)
-    assert notices(away.svc.reserve_out_tick()) == []
+    assert notices(away.svc.reserve_out_tick()) == [] and rm.told(away.svc) == []
     out = away.svc.rsv_get("rsv_out")
     assert not out.get("record_set_at") and away.dns.sets == [], f"пустой адрес принят за смену записи: {out}"
     away.dns.system = {rc.HOST_A: [OWN_IP]}
@@ -109,13 +111,16 @@ def test_the_record_step_without_an_address_tells_once_after_two_minutes(away):
     _record_back(away)
     away.svc.reserve_out_tick()
     away.svc.rsv_update("rsv_out", record_noip_at=_ago(outbound.RECORD_NOIP_TELL_S + 1))
-    told = notices(away.svc.reserve_out_tick())
-    assert len(told) == 1 and told[0].force_sound and UNKNOWN in told[0].text and rc.HOST_A in told[0].text, \
-        [n.text for n in told]
-    assert notices(away.svc.reserve_out_tick()) == [], "одно и то же уведомление на каждом такте"
+    eventkit.take(away.svc)
+    away.svc.reserve_out_tick()
+    told = rm.told(away.svc)
+    assert [e.name for e in told] == [OWN_UNKNOWN] and told[0].urgency == "critical" \
+        and told[0].fields["record"] == rc.HOST_A, [e.name for e in told]
+    away.svc.reserve_out_tick()
+    assert rm.told(away.svc) == [], "одно и то же уведомление на каждом такте"
     away.clock.advance(outbound.RECORD_WAIT_S + 1)
     acts = away.svc.reserve_out_tick()
-    assert sent(acts) == ["back"] and notices(acts) == [], "срок шага повторил уже сказанное"
+    assert sent(acts) == ["back"] and rm.told(away.svc) == [], "срок шага повторил уже сказанное"
 
 
 def test_the_record_step_switches_to_the_kept_address(away):
@@ -136,9 +141,9 @@ def test_a_failed_move_with_the_record_on_the_reserve_and_no_own_address_tells(m
     mv.svc.rsv_update("rsv_out", record_set_at=timeutil.now_iso())
     _resolver_gone(mv)
     _forget_last(mv)
-    acts = mv.svc._move_fail("передача бота не завершилась", released=True)
-    texts = [n.text for n in notices(acts)]
-    assert mv.dns.sets == [] and any(UNKNOWN in t for t in texts), texts
+    mv.svc._move_fail("передача бота не завершилась", released=True)
+    names = [e.name for e in rm.told(mv.svc)]
+    assert mv.dns.sets == [] and OWN_UNKNOWN in names, names
 
 
 def test_the_lever_with_no_own_address_tells_instead_of_silence(away):
@@ -148,9 +153,9 @@ def test_the_lever_with_no_own_address_tells_instead_of_silence(away):
     _resolver_gone(away)
     _forget_last(away)
     acts = away.svc.reserve_force_home()
-    told = notices(acts)
-    assert ("take_home",) in acts and away.dns.sets == []
-    assert len(told) == 1 and UNKNOWN in told[0].text and told[0].force_sound, [n.text for n in told]
+    told = rm.told(away.svc)
+    assert ("take_home",) in acts and away.dns.sets == [] and not notices(acts)
+    assert [e.name for e in told] == [OWN_UNKNOWN] and told[0].urgency == "critical", [e.name for e in told]
 
 
 def test_the_notice_text():

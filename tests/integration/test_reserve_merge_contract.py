@@ -30,10 +30,8 @@ from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.util import timeutil
 
-from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
-from tests.integration._reserve_move import notices
 from tests.integration.test_reserve_return import _Peers, away, merge_world
 
 pytestmark = pytest.mark.integration
@@ -81,9 +79,10 @@ def _returning(w) -> None:
 
 def _failed_once(w):
     _returning(w)
-    told = notices(w.svc.reserve_released_in(rm.snapshot_blob(w.svc)))
-    assert len(told) == 1 and eventkit.of(told, ev.evt_reserveSwitch_return_failed), eventkit.names(told)
-    return told[0], w.svc.rsv_get("rsv_out")
+    w.svc.reserve_released_in(rm.snapshot_blob(w.svc))
+    told = rm.told(w.svc)
+    assert [e.kind for e in told] == [ev.evt_reserveSwitch_return_failed], [e.name for e in told]
+    return rm.as_note(told[0]), w.svc.rsv_get("rsv_out")
 
 
 # ── вызов операции ───────────────────────────────────────────────────────────

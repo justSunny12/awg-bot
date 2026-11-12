@@ -29,7 +29,7 @@ _wire.late(_m, {
 })
 _m.ReserveNotifyMixin = _wire.mixin('ReserveNotifyMixin', _m, '',
     methods=(
-        '_online_window', '_recipients', 'reserve_move_notified_reset',
+        '_online_window', '_recipient_profiles', '_recipients', '_recipient_parts', 'reserve_move_notified_reset',
         'reserve_move_notified_settle', 'guest_move_notify', 'reserve_return_notify_tick',
     ),
 )

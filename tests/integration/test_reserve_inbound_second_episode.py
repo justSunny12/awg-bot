@@ -16,6 +16,8 @@ import pytest
 
 from awgbot.common import backoff
 from awgbot.domain.services.reserve import inbound, inbound_keep
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import sent
@@ -115,15 +117,11 @@ def test_an_emergency_open_does_not_inherit_the_key_envelope_of_a_previous_hosti
 def test_a_hosting_by_the_primary_key_names_its_own_moment(host, monkeypatch):
     """Момент «основа недоступна с» прошлого открытия по коду — не о приёме по K основы (просьба
     кворума): уведомление о приёме называет момент этого приёма."""
-    from awgbot.domain.notices import reserve as rn
     svc = host.svc
     svc.rsv_update("rsv_in", dead_since="2026-01-02T03:04:00+00:00")
     _taking(host, kind="rf")
-    said: list[str] = []
-    real = rn.hosting_started
-    monkeypatch.setattr(rn, "hosting_started", lambda primary, kind, since, extra="": said.append(since) or
-                        real(primary, kind, since, extra))
     svc.reserve_guest_tg_taken()
+    said = [e.fields["since"] for e in eventkit.queued(svc, ev.evt_reserveSwitch_hosting_started)]
     assert said == [svc.rsv_get("rsv_in").get("open_started")], f"момент приёма — прошлого открытия: {said}"
 
 

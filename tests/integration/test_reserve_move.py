@@ -25,10 +25,9 @@ from awgbot.util import pairproto, timeutil
 from awgbot.util.rsvpkg import bot as pkgbot, seal
 
 from awgbot.proto import events as ev
-from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
-from tests.integration._reserve_move import OWN_IP, PEER_IP, actions_of, notices, sent
+from tests.integration._reserve_move import OWN_IP, PEER_IP, actions_of, field_words, sent, told
 
 pytestmark = pytest.mark.integration
 ADMIN_CHAT = rc.ADMIN
@@ -212,7 +211,7 @@ def test_an_open_eph_with_a_malformed_key_fails_the_move_and_releases_the_reserv
     k = svc.reserve_k()
     acts = svc.reserve_open_eph_in(4, "zz", "0123456789abcdef")
     assert svc.reserve_out() == "home" and sent(acts) == ["back"], "резерв держит процесс открытия — без back он ждёт 2 минуты впустую"
-    assert "не годится" in " ".join(n.text for n in notices(acts))
+    assert "не годится" in field_words(told(svc), "reason")
     assert svc.reserve_k() == k, "K не уходил — менять его незачем"
     acts = svc.reserve_open_eph_in(4, "cd" * 16, "0123456789abcdef")
     assert acts == [], "вне переезда open_eph что-то сделал"
@@ -292,9 +291,9 @@ def test_a_failing_provider_during_a_move_aborts_it_and_releases_the_reserve(mv)
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "home"
     assert sent(acts) == ["back"], "резерв поднял клон — без back он останется у него"
-    text = " ".join(n.text for n in notices(acts))
-    assert eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_move_failed, "released")] \
-        and "токен отозван" in text, eventkit.names(notices(acts))
+    events = told(svc)
+    assert [e.name for e in events] == [ev.name(ev.evt_reserveSwitch_move_failed, "released")] \
+        and "токен отозван" in field_words(events, "reason"), [e.name for e in events]
 
 
 def test_an_unreadable_authoritative_server_is_not_a_fact(mv):
@@ -320,15 +319,15 @@ def test_a_step_that_outlives_its_deadline_fails_the_move_and_releases_the_reser
     svc = mv.svc
     rm.to_step(svc, step, wait=limit)
     mv.clock.advance(limit - 1)
-    early_notes = notices(svc.reserve_out_tick())      # на шаге записи — просьба сменить запись руками
-    early = " ".join(n.text for n in early_notes)
-    assert reason not in early and not eventkit.of(early_notes, ev.evt_reserveSwitch_move_failed) \
+    svc.reserve_out_tick()                              # на шаге записи — просьба сменить запись руками
+    early = told(svc)
+    assert not [e for e in early if e.kind == ev.evt_reserveSwitch_move_failed] \
         and svc.reserve_out() == "leaving", "срок ещё не вышел"
     mv.clock.advance(2)
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "home", "по сроку шаг обязан закончиться откатом"
     assert (sent(acts) == ["back"]) is back, f"{step}: back ожидался={back}, ушло {sent(acts)}"
-    assert reason in " ".join(n.text for n in notices(acts))
+    assert reason in field_words(told(svc), "reason")
 
 
 @pytest.mark.parametrize("why", ["webhook", "webhook_info"])
@@ -345,7 +344,9 @@ def test_the_released_step_that_outlives_its_deadline_counts_as_away_when_the_we
     acts = svc.reserve_out_tick()
     out = svc.rsv_get("rsv_out")
     assert svc.reserve_out() == "away" and out["kind"] == kind, out
-    assert len(notices(acts)) == 1 and "Beta" in notices(acts)[0].text, f"о переезде не сказано: {acts}"
+    events = told(svc)
+    assert [(e.name, e.fields["peer"]) for e in events] == [(ev.name(ev.evt_reserveSwitch_moved, kind), "Beta")], \
+        f"о переезде не сказано: {acts}"
     assert out.get("last_switch"), "переключение без отметки — демпфер возврата не сработает"
 
 
@@ -381,7 +382,7 @@ def test_after_the_first_wake_a_fresh_word_of_telegram_is_acted_on_the_next_tick
     svc.reserve_set_poll("away", why="webhook_info", url="https://203.0.113.5:8443/DUMMY")
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "away", f"слово Telegram после пробуждения ждёт срока: {acts}"
-    assert len(notices(acts)) == 1
+    assert len(told(svc)) == 1
 
 
 def test_a_word_of_telegram_before_the_first_deadline_is_not_acted_on(mv):
@@ -403,7 +404,7 @@ def test_the_released_step_with_telegram_saying_mine_fails_the_move(mv):
     svc.reserve_set_poll("mine")
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "home" and "back" in sent(acts), acts
-    assert "вебхук не поставлен" in " ".join(n.text for n in notices(acts))
+    assert "вебхук не поставлен" in field_words(told(svc), "reason")
 
 
 def test_the_released_step_without_a_word_of_telegram_wakes_the_poll_three_times_and_then_fails(mv):
@@ -420,7 +421,7 @@ def test_the_released_step_without_a_word_of_telegram_wakes_the_poll_three_times
         mv.clock.advance(30)
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "home" and "back" in sent(acts), acts
-    assert "право отвечать не проверено" in " ".join(n.text for n in notices(acts))
+    assert "право отвечать не проверено" in field_words(told(svc), "reason")
     assert ("wake_poll",) in acts, "срыв после передачи бота не будит поллинг — бот нем до перепроверки (до 7 мин)"
 
 
@@ -448,9 +449,10 @@ def test_down_from_the_reserve_aborts_the_move_without_a_second_back(mv):
     rm.to_step(svc, "up")
     acts = svc.reserve_down_in("порт занят")
     assert svc.reserve_out() == "home" and not sent(acts), "резерв сам снял зону: back ему не нужен"
-    text = " ".join(n.text for n in notices(acts))
-    assert "порт занят" in text and eventkit.names(notices(acts)) == [ev.evt_reserveSwitch_move_failed], \
-        eventkit.names(notices(acts))
+    events = told(svc)
+    assert "порт занят" in field_words(events, "reason") \
+        and [e.name for e in events] == [ev.name(ev.evt_reserveSwitch_move_failed, "not_released")], \
+        [e.name for e in events]
     assert svc.reserve_down_in("ещё раз") == [], "дома down — просто шум"
 
 
@@ -506,7 +508,7 @@ def test_a_replica_too_big_for_the_channel_is_known_before_the_step_changes_and_
     assert "лимит передачи" in out["release_error"]
     acts = svc.reserve_out_tick()
     assert svc.reserve_out() == "home" and "back" in sent(acts) and ("wake_poll",) in acts
-    assert any("лимит передачи" in n.text for n in notices(acts))
+    assert "лимит передачи" in field_words(told(svc), "reason")
     svc.reserve_move_start()
     assert not svc.rsv_get("rsv_out").get("release_error"), "новый переезд унаследовал отметку"
 
@@ -532,12 +534,11 @@ def test_taken_makes_the_clients_away_and_tells_the_admin_once(mv):
     out = svc.rsv_get("rsv_out")
     assert out["state"] == "away" and out["kind"] == "button" and svc.reserve_poll() == "away"
     assert out["last_switch"] and out["taken_at"]
-    texts = [n.text for n in notices(acts)]
-    assert len(texts) == 1
-    assert "Beta" in texts[0] and eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_moved, "button")], \
-        eventkit.names(notices(acts))
-    assert not texts[0].rstrip().endswith("."), "уведомления без точки в конце"
-    assert svc.reserve_taken_in() == [], "второе taken не должно слать второе уведомление"
+    assert acts == [("live",)], acts
+    events = told(svc)
+    assert [(e.name, e.role, e.fields["peer"]) for e in events] == \
+        [(ev.name(ev.evt_reserveSwitch_moved, "button"), "admin", "Beta")], [e.name for e in events]
+    assert svc.reserve_taken_in() == [] and told(svc) == [], "второе taken не должно слать второе уведомление"
 
 
 def test_taken_outside_a_move_changes_nothing(mv):

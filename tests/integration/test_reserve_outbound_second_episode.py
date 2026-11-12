@@ -208,7 +208,7 @@ def _return_without_own_address(w) -> list[str]:
     assert sent(acts) == ["back"], acts
     told += notices(acts)
     w.svc._return_done([])
-    return eventkit.names(told)
+    return eventkit.names(told) + [e.name for e in rm.told(w.svc)]
 
 
 def test_the_second_return_without_own_address_tells_the_admin(away):

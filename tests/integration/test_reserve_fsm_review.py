@@ -29,6 +29,7 @@ from awgbot.domain.services.reserve import inbound, outbound
 from awgbot.infra import rsvzone
 from awgbot.util import livestep, timeutil
 
+from awgbot.proto import events as ev
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import notices, sent
@@ -191,13 +192,15 @@ def test_the_same_merge_error_twice_is_silent_and_stops_the_automatic_return(mer
     w = merge_world
     bad = rm.snapshot_blob(w.svc, k=b"\x02" * 32)
     _returning(w)
-    first = notices(w.svc.reserve_released_in(bad))
-    assert len(first) == 1 and first[0].force_sound and not first[0].silent
+    w.svc.reserve_released_in(bad)
+    first = rm.told(w.svc)
+    assert len(first) == 1 and first[0].urgency == "critical"
     assert not w.svc.rsv_get("rsv_out").get("merge_blocked")
     _returning(w)
-    second = notices(w.svc.reserve_released_in(bad))
+    w.svc.reserve_released_in(bad)
+    second = rm.told(w.svc)
     out = w.svc.rsv_get("rsv_out")
-    assert len(second) == 1 and second[0].silent and not second[0].force_sound, "повтор той же ошибки — громко"
+    assert len(second) == 1 and second[0].urgency == "silent", "повтор той же ошибки — громко"
     assert out["state"] == "away" and out.get("merge_blocked"), out
     w.svc.rsv_update("rsv_out", healthy_mono=1.0)
     w.clock.advance(outbound.HEALTHY_S + 60)
@@ -238,7 +241,8 @@ def test_a_failed_merge_at_the_primary_makes_the_reserve_resume_the_guest(host):
     acts = svc.reserve_in_tick()
     assert svc.reserve_in() == "serving", f"возврат не состоялся, а резерв держит releasing: {svc._inn()}"
     assert ["systemctl", "start", rsvzone.GUEST_UNIT] in host.spawn.runs, "гость не возобновлён — бот нем с обеих сторон"
-    assert notices(acts), "админу резерва не сказано, что бот основы снова у него"
+    assert ("fw",) in acts and [e.kind for e in rm.told(svc)] == [ev.evt_reserveSwitch_return_resumed], \
+        "админу резерва не сказано, что бот основы снова у него"
 
 
 @pytest.mark.parametrize("state", ["idle", ""])

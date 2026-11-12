@@ -67,18 +67,18 @@ def _foreign_record(services, bot):
     """Надзор записи: она указывает на чужой адрес, переезда не было."""
     async def run():
         import types
-        from awgbot.bot.notifier import send_notifications
         from awgbot.domain.services.reserve import dns as dnsmod
         from awgbot.util import dnsapi
+        from tests import eventkit
         services.rsv_update("rsv_record_watch", mono=-1e9)
         orig = dnsapi.read_authoritative
         dnsapi.read_authoritative = lambda name: [FOREIGN]
         dnsmod.random = types.SimpleNamespace(uniform=lambda a, b: 1.0)
         try:
-            notes = services.reserve_record_watch_tick()
+            services.reserve_record_watch_tick()
         finally:
             dnsapi.read_authoritative = orig
-        await send_notifications(bot, notes)
+        await eventkit.deliver(services, bot)            # уведомление идёт очередью: такт интерфейса Telegram
     return run()
 
 

@@ -115,10 +115,10 @@ def test_an_api_refusal_is_told_loudly_and_the_lever_still_goes(gone):
     gone.dns.set_error = "403 токен отозван"
     acts = gone.svc.reserve_force_home()
     assert ("take_home",) in acts, "отказ API остановил возврат Telegram"
-    told = notices(acts)
-    assert eventkit.names(told) == [ev.name(ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused")] \
-        and told[0].force_sound and "403 токен отозван" in told[0].text and OWN_IP in told[0].text, eventkit.names(told)
-    assert not told[0].text.rstrip().endswith(".")
+    told = rm.told(gone.svc)
+    assert [e.name for e in told] == [ev.name(ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused")] \
+        and told[0].urgency == "critical" and told[0].fields["reason"] == "403 токен отозван" \
+        and told[0].fields["address"] == OWN_IP, [e.name for e in told]
     assert gone.svc.rsv_get("rsv_out").get("await_merge") is True
 
 
@@ -133,6 +133,7 @@ def test_the_dialog_data_names_the_record_and_the_mode(gone):
 def _forced_home(w) -> list:
     w.svc.reserve_force_home()
     w.svc.__dict__.pop("_rsv_pkg_due_at", None)
+    eventkit.take(w.svc)                                       # рычаг сказал своё — дальше только шаг take
     return w.svc.reserve_stuck_home()
 
 
@@ -143,11 +144,10 @@ def test_after_take_home_the_clients_are_home_waiting_for_the_replica_with_one_n
     assert gone.svc.reserve_out() == "home" and gone.svc.reserve_poll() == "mine"
     assert out.get("await_merge") is True and out.get("kind") == "dead", f"вид переезда потерян: {out}"
     assert gone.svc.reserve_k() == k and not _pkg_due(gone.svc), "K сменён до слияния"
-    texts = [n.text for n in notices(acts)]
-    assert eventkit.names(notices(acts)) == [ev.name(ev.evt_reserveSwitch_forced_home, "replica")] \
-        and "«Beta»" in texts[0], texts
-    assert not eventkit.of(notices(acts), ev.evt_channel_reserve_hold_removed), "сказано про зависший вебхук вместо рычага"
-    assert not texts[0].rstrip().endswith(".")
+    told = rm.told(gone.svc)
+    assert [(e.name, e.fields["peer"]) for e in told] == [(ev.name(ev.evt_reserveSwitch_forced_home, "replica"), "Beta")], \
+        [e.name for e in told]
+    assert not notices(acts), "сказано про зависший вебхук вместо рычага"
     assert ("live",) in acts
 
 

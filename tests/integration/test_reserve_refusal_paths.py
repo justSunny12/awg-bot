@@ -46,8 +46,8 @@ def test_down_while_the_bot_is_handed_over_wakes_the_poll(mv, step):
     assert svc.reserve_out() == "home", acts
     assert ("wake_poll",) in acts, "дома, а поллинг стоит — бот молчит до перепроверки"
     assert "back" not in sent(acts), "резерв зону снял сам — back ему не нужен"
-    assert any("реплика не положена боту основы" in n.text
-               for n in eventkit.of(notices(acts), ev.evt_reserveSwitch_move_failed)), eventkit.names(notices(acts))
+    failed = [e for e in rm.told(svc) if e.kind == ev.evt_reserveSwitch_move_failed]
+    assert any("реплика не положена боту основы" in e.fields["reason"] for e in failed), [e.name for e in failed]
 
 
 @pytest.mark.parametrize("step", ["eph", "up", "record"])

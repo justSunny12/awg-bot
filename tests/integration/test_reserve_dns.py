@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.common import config, settings
+from awgbot.common import settings
 from awgbot.domain.services.reserve import dns as dnsmod
 from awgbot.domain.services.types import ServiceError
 from awgbot.util import backoff, dnsapi
 from awgbot.util.dnsapi import common as dnscommon
 from awgbot.util.rsvpkg import seal
 
+from awgbot.proto import events as ev
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration._reserve_move import OWN_IP, PEER_IP
@@ -249,8 +250,10 @@ def watch(mv, monkeypatch):
 
 
 def _tick(w):
+    """Такт надзора: что он выпустил в очередь (сам такт уведомлений не возвращает)."""
     w.clock.advance(dnsmod.RECORD_WATCH_SECONDS + 1)
-    return w.svc.reserve_record_watch_tick()
+    assert w.svc.reserve_record_watch_tick() == []
+    return rm.told(w.svc)
 
 
 def test_the_watch_is_silent_while_the_record_points_here(watch):
@@ -262,8 +265,9 @@ def test_a_foreign_address_is_announced_once_with_sound_and_a_return_button(watc
     notes = _tick(watch)
     assert len(notes) == 1
     n = notes[0]
-    assert n.tg_id == config.ADMIN_ID and n.force_sound is True and n.action == ("rsv_record_back", 0)
-    assert FOREIGN in n.text and rc.HOST_A in n.text and "Переезда не было" in n.text
+    assert n.role == "admin" and n.urgency == "critical" and n.actions == ("do:record_back",), n
+    assert n.name == ev.name(ev.evt_reserveSwitch_dns_record_anomaly, "foreign") \
+        and (n.fields["address"], n.fields["record"]) == (FOREIGN, rc.HOST_A), n.fields
     assert _tick(watch) == [], "тот же чужой адрес — второе уведомление: админ глохнет к тревоге"
     watch.dns.auth = ["203.0.113.78"]
     assert len(_tick(watch)) == 1, "запись ушла на другой чужой адрес — это новое событие"
@@ -283,7 +287,7 @@ def test_the_watch_does_not_poll_the_authoritative_server_more_often_than_its_pe
     _tick(watch)
     reads = watch.dns.auth_reads
     watch.clock.advance(30)
-    assert watch.svc.reserve_record_watch_tick() == [] and watch.dns.auth_reads == reads
+    assert watch.svc.reserve_record_watch_tick() == [] and watch.dns.auth_reads == reads and rm.told(watch.svc) == []
 
 
 @pytest.mark.parametrize("state", ["leaving", "away", "returning"])
@@ -309,7 +313,7 @@ def test_the_watch_survives_an_unreadable_zone_and_an_unknown_own_address(watch)
 def test_the_watch_without_a_pair_or_with_an_ip_host_does_nothing(services, rsv, mv):
     settings.set_value("app.network.server_host", "203.0.113.5")
     mv.clock.advance(1000)
-    assert mv.svc.reserve_record_watch_tick() == []
+    assert mv.svc.reserve_record_watch_tick() == [] and rm.told(mv.svc) == []
 
 
 def test_returning_the_record_switches_it_to_the_own_address_and_rearms_the_watch(watch):
@@ -371,7 +375,7 @@ def test_the_watch_speaks_again_once_the_fence_is_lifted(watch):
     assert _tick(watch) == []
     watch.svc.__dict__["_quo_fenced"] = False
     notes = _tick(watch)
-    assert len(notes) == 1 and notes[0].action == ("rsv_record_back", 0), notes
+    assert len(notes) == 1 and notes[0].actions == ("do:record_back",), notes
 
 
 # ── конверт DNS в пакете резерву ────────────────────────────────────────────

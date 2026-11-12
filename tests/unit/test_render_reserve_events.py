@@ -21,7 +21,7 @@ from datetime import timedelta, timezone
 
 import pytest
 
-from awgbot.agent.reserve.move import inbound, outbound, outbound_move, outbound_return
+from awgbot.agent.reserve.move import inbound, outbound_move, outbound_return
 from awgbot.agent.reserve.rfpeer import offer, slot
 from awgbot.bot.texts.reserve import guest as gt
 from awgbot.bot.texts.reserve import notices as bn
@@ -230,7 +230,9 @@ def test_a_reason_named_by_the_variant_is_the_string_of_the_old_place():
     варианта — та же строка, что у места."""
     assert repr(words.ZONE_GONE) in inspect.getsource(inbound).replace('"', "'")
     assert repr(words.MANUAL_RECORD) in inspect.getsource(outbound_move).replace('"', "'")
-    assert repr(words.fact_timeout(outbound.RECORD_WAIT_S)) in inspect.getsource(outbound_return).replace('"', "'")
+    # срок ожидания факта место называет полем события, а не строкой: слова — шаблона по этому полю
+    assert '"fact_timeout"' in inspect.getsource(outbound_return) \
+        and '"waited": RECORD_WAIT_S' in inspect.getsource(outbound_return)
 
 
 @pytest.mark.parametrize("tx,rx", [(0, 0), (1, 0), (0, 5 << 30), (3 << 40, 7 << 20)])

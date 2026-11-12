@@ -100,16 +100,17 @@ def reserve_stuck_home(self) -> list[tuple]:
                 "его изменения перенесутся" if journal else "изменения из его реплики применятся",
                 "; конфликтующие записи будут отброшены" if journal else "")
     fix = self._forced_record_fix(out)
-    notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_home(name, journal, not fix),
-                          kind=ev.evt_reserveSwitch_forced_home, variant="journal" if journal else "replica")]
+    if journal:
+        self.agent.events.emit(ev.evt_reserveSwitch_forced_home, "journal", {"peer": name, "record_here": not fix})
+    else:
+        self.agent.events.emit(ev.evt_reserveSwitch_forced_home, "replica", {"peer": name, "record_here": not fix})
     if fix:
         # запись меняет человек, и по последней проверке она не здесь: просьба — своим уведомлением и со
         # звуком, как та же просьба при переезде и возврате (в итоге без звука её было не заметить)
-        notes.append(Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                  text=rn.record_manual_forced(str(fix.get("name") or ""), str(fix.get("own") or ""),
-                                                               str(fix.get("current") or "")),
-                                  kind=ev.evt_reserveSwitch_dns_record_manual_needed, variant="forced"))
-    return [("live",), ("notify", notes)]
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_manual_needed, "forced", {
+            "record": str(fix.get("name") or ""),
+            **{k: str(fix[k]) for k in ("own", "current") if fix.get(k)}})
+    return [("live",)]
 
 def _forced_record_fix(self, out: dict) -> dict:
     """«Вернуть без резерва» при записи «вручную»: запись меняет человек, а «запись на этом

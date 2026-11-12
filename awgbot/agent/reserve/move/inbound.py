@@ -399,11 +399,17 @@ def reserve_guest_tg_taken(self) -> list[tuple]:
     name = self.reserve_peer_name()
     log.info("резерв: пользователи и бот «%s» у меня", name)
     how = str(inn.get("kind") or "button")
-    return pre + [("send", "taken", self._word_oid(inn)), ("fw",),
-            ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_started(
-                name, how, str(inn.get("dead_since") or inn.get("open_started") or ""),
-                str(inn.get("extra") or "")), kind=ev.evt_reserveSwitch_hosting_started,
-                variant=how if how in ("button", "rf", "code") else "dead")])]
+    # с какого момента основа лежит; не известен (открытие без своих отметок) — момент взятия
+    started = {"peer": name, "since": str(inn.get("dead_since") or inn.get("open_started") or "") or timeutil.now_iso()}
+    if how == "button":
+        self.agent.events.emit(ev.evt_reserveSwitch_hosting_started, "button", started)
+    elif how == "rf":
+        self.agent.events.emit(ev.evt_reserveSwitch_hosting_started, "rf", started)
+    elif how == "code":
+        self.agent.events.emit(ev.evt_reserveSwitch_hosting_started, "code", started)
+    else:                                                 # вид не из перечня — слова аварийного приёма
+        self.agent.events.emit(ev.evt_reserveSwitch_hosting_started, "dead", started)
+    return pre + [("send", "taken", self._word_oid(inn)), ("fw",)]
 
 def _tg_taken_serve(self) -> list[tuple]:
     """Режим serve зоны до перехода в serving по `tg_taken` (такт его ещё не включил)."""

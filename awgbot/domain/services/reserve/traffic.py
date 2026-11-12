@@ -26,7 +26,7 @@ _wire.late(_m, {
 })
 _m.ReserveTrafficMixin = _wire.mixin('ReserveTrafficMixin', _m, '',
     methods=(
-        '_traffic', '_traffic_put', 'reserve_traffic_out_add', 'reserve_traffic_in_tick',
+        '_traffic', '_traffic_month', '_traffic_put', 'reserve_traffic_out_add', 'reserve_traffic_in_tick',
         'reserve_traffic_in_close', '_clone_counters',
     ),
 )

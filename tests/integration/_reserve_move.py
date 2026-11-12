@@ -27,6 +27,7 @@ from awgbot.infra import awg
 from awgbot.util import dnsapi, timeutil
 from awgbot.util.rsvpkg import bot as pkgbot, seal
 
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration.test_reserve_package import LIVE
 
@@ -187,6 +188,39 @@ def notices(acts: list[tuple]) -> list:
         if a and a[0] == "notify":
             out.extend(a[1])
     return out
+
+
+def told(svc) -> list:
+    """События, выпущенные в очередь с прошлого взгляда (по шагам): забраны из очереди, действия
+    «после доставки» не исполнены. Уведомления переезда и возврата идут очередью — шаг автомата
+    их не возвращает."""
+    return eventkit.take(svc)
+
+
+def told_names(svc) -> list[str]:
+    """Имена (`kind` или `kind.variant`) событий `told` по порядку."""
+    return [e.name for e in told(svc)]
+
+
+def shown(event) -> str:
+    """Слова события так, как их покажет интерфейс: шаблон тройки на полях события, пояс бота."""
+    from awgbot.render import events as render_events
+    tpl = render_events.find(event.kind, event.variant, event.role)
+    assert tpl is not None, f"у события {event.name} нет шаблона"
+    return render_events.resolve_refs(tpl.marked(event.fields, timeutil.TZ), lambda kind, n: None)
+
+
+def as_note(event):
+    """Событие очереди в виде прежнего уведомления (текст шаблоном, звук — по срочности): для
+    тестов, сверявших слова и звук уведомления места выпуска."""
+    return types.SimpleNamespace(text=shown(event), kind=event.kind, variant=event.variant, role=event.role,
+                                 force_sound=event.urgency == "critical", silent=event.urgency == "silent",
+                                 fields=event.fields)
+
+
+def field_words(events: list, name: str) -> str:
+    """Значения поля `name` событий через пробел (причины, записи): что место назвало словами."""
+    return " ".join(str(e.fields.get(name) or "") for e in events)
 
 
 def sent(acts: list[tuple]) -> list[str]:

@@ -25,6 +25,14 @@ ReserveTrafficMixin: Any = None                     # прежний класс-
 def _traffic(self) -> dict:
     return self.rsv_get("rsv_traffic")
 
+def _traffic_month(self, direction: str) -> tuple[int, int]:
+    """(↑, ↓) направления за текущий месяц — те же числа, что у строки карточки резерва: месяц
+    накопителя не текущий — нули (слова итога тогда молчат об объёме, как и карточка)."""
+    acc = self._traffic().get(direction) or {}
+    if acc.get("month") != timeutil.now().strftime("%Y-%m"):
+        return 0, 0
+    return max(0, int(acc.get("tx") or 0)), max(0, int(acc.get("rx") or 0))
+
 def _traffic_put(self, direction: str, acc: dict) -> None:
     tr = self._traffic()
     prev = tr.get(direction) or {}

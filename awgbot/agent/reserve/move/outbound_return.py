@@ -134,15 +134,13 @@ def reserve_force_home(self, *, check: bool = True) -> list[tuple]:
     actions: list[tuple] = []
     own = self.reserve_own_ip()
     if not own and self.reserve_dns_name():
-        actions.append(("notify", [self._own_unknown_note()]))   # запись на себя не сменить — не молча
+        self._own_unknown_tell()                          # запись на себя не сменить — не молча
     elif own and self.reserve_dns_automatic():
         try:
             self.reserve_dns_switch(own)
         except ServiceError as e:
-            actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                                    text=rn.record_not_changed(self.reserve_dns_name(), str(e), own),
-                                                    kind=ev.evt_reserveSwitch_dns_record_change_failed,
-                                                    variant="provider_refused")]))
+            self.agent.events.emit(ev.evt_reserveSwitch_dns_record_change_failed, "provider_refused",
+                                   {"record": self.reserve_dns_name(), "reason": str(e), "address": own})
     self.rsv_update("rsv_out", await_merge=True, force_at=timeutil.now_iso(), take_home_at=time.monotonic(),
                     take_home_told=False)
     # решения — снова здесь (await_merge): бот на резерве отрезан, его правки вольются при встрече
@@ -314,11 +312,12 @@ def _tick_returning(self, out: dict) -> list[tuple]:
             # `back` всё равно, админу Т-РУ11 (запись менять руками)
             own = self.reserve_own_ip()
             self._out_step("relay", RELAY_WAIT_S, back_at=timeutil.now_iso(), record_timeout=True, back_resent=time.monotonic())
-            note = (Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                 text=rn.record_not_changed(self.reserve_dns_name(), "факт записи не наступил за 30 минут", own),
-                                 kind=ev.evt_reserveSwitch_dns_record_change_failed, variant="fact_timeout")
-                    if own else None if out.get("record_noip_told") else self._own_unknown_note())   # без адреса — уже сказано
-            return [("send", "back", {}), ("live",)] + ([("notify", [note])] if note else [])
+            if own:                                       # факта не дождались за срок шага — сколько ждали
+                self.agent.events.emit(ev.evt_reserveSwitch_dns_record_change_failed, "fact_timeout",
+                                       {"record": self.reserve_dns_name(), "address": own, "waited": RECORD_WAIT_S})
+            elif not out.get("record_noip_told"):         # без адреса — уже сказано
+                self._own_unknown_tell()
+            return [("send", "back", {}), ("live",)]
         return self._tick_record(out, self.reserve_own_ip(), "back")
     if step == "relay":
         if self._expired(out):
@@ -413,11 +412,15 @@ def _merge_replica(self, out: dict, blob: bytes, fp: str) -> list[tuple]:
         # гость на резерве остановлен на back_req, мой поллинг стоит: резерву — `resume` (ret1), чтобы он
         # поднял гостя сразу; прежний резерв поднимет его сам по моему `away` в st через срок
         resume = [("send", "resume", {})] if compat.peer_can(self.reserve_peer_state(), "ret1") else []
-        # повтор той же причины — молча (громко один раз), автоматический возврат дальше не идёт
-        return resume + [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=not same, silent=same,
-                                                  text=rn.return_failed(self.reserve_peer_name(), reason, final=same),
-                                                  kind=ev.evt_reserveSwitch_return_failed,
-                                                  variant="final" if same else "retry")])]
+        # повтор той же причины — молча (громко один раз), автоматический возврат дальше не идёт; отказ
+        # договора — кодом (слова по коду у текста), прочий — словами исключения
+        failed = {"peer": self.reserve_peer_name(),
+                  **({"reason": str(reason.get("why") or "")} if isinstance(reason, dict) else {"error": str(reason)})}
+        if same:
+            self.agent.events.emit(ev.evt_reserveSwitch_return_failed, "final", failed)
+        else:
+            self.agent.events.emit(ev.evt_reserveSwitch_return_failed, "retry", failed)
+        return resume
     self.rsv_update("rsv_out", merge_report=report, merged_fp=fp, merge_error="", merge_blocked="")
     self.reserve_monthly_settle()
     self._out_step("restart", restart_at=0)

@@ -133,9 +133,8 @@ def test_a_late_takeover_by_the_guest_ends_the_wait_the_usual_way(host, monkeypa
     acts = svc.reserve_guest_tg_taken()
     inn = svc.rsv_get("rsv_in")
     assert svc.reserve_in() == "serving" and inn.get("tg_taken") and not inn.get("tg_wait"), inn
-    assert "taken" in sent(acts) \
-        and eventkit.names(notices(acts))[:1] == [ev.name(ev.evt_reserveSwitch_hosting_started, "dead")], \
-        eventkit.names(notices(acts))
+    started = [e.name for e in rm.told(svc) if e.kind == ev.evt_reserveSwitch_hosting_started]
+    assert "taken" in sent(acts) and started == [ev.name(ev.evt_reserveSwitch_hosting_started, "dead")], started
     assert "in_tg" not in svc.reserve_st_body()
     assert "не отвечает в Telegram" not in card_text(svc.reserve_card_data())
 
@@ -228,8 +227,9 @@ def test_a_revived_primary_seeing_the_forced_takeover_goes_away_instead_of_faili
     assert svc.reserve_out() == "away" and svc.reserve_poll() == "away", svc.rsv_get("rsv_out")
     assert "back" not in sent(acts), "back снёс бы гостя-держателя"
     assert mv.dns.sets == [], "запись вернулась на основу, пока бот у гостя"
-    assert "«Beta»" in notices(acts)[0].text and notices(acts)[0].kind == ev.evt_reserveSwitch_moved, \
-        eventkit.names(notices(acts))
+    told = rm.told(svc)
+    assert [(e.kind, e.fields["peer"]) for e in told][:1] == [(ev.evt_reserveSwitch_moved, "Beta")], \
+        [e.name for e in told]
 
 
 def test_a_stale_st_after_a_restart_is_waited_for_then_the_move_fails_as_before(mv, monkeypatch):

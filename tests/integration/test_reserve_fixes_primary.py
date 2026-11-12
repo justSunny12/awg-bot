@@ -255,11 +255,13 @@ def test_a_record_that_does_not_come_back_in_time_still_sends_back_and_asks_the_
     _at_step(away, "record_back", outbound.RECORD_WAIT_S, record_set_at="", record_probe=0)
     away.clock.advance(outbound.RECORD_WAIT_S - 5)
     assert "back" not in sent(svc.reserve_out_tick())
+    eventkit.take(svc)                                        # просьба сменить запись руками — шаг записи
     away.clock.advance(10)
     acts = svc.reserve_out_tick()
     assert sent(acts) == ["back"] and svc.rsv_get("rsv_out")["step"] == "relay", acts
-    texts = [n for n in notices(acts)]
-    assert len(texts) == 1 and texts[0].force_sound and rc.HOST_A in texts[0].text and OWN_IP in texts[0].text
+    told = rm.told(svc)
+    assert [e.name for e in told] == [ev.name(ev.evt_reserveSwitch_dns_record_change_failed, "fact_timeout")] \
+        and told[0].urgency == "critical" and (told[0].fields["record"], told[0].fields["address"]) == (rc.HOST_A, OWN_IP)
 
 
 def test_a_merge_step_that_outlives_its_term_asks_for_the_replica_again(away):

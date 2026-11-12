@@ -66,6 +66,23 @@ def _tgs(notes) -> list[int]:
     return sorted(n.tg_id for n in notes)
 
 
+def _moved(svc) -> list:
+    """«Переподключи VPN» гостя: ход очередью — `guest_move_notify` событий не возвращает, они
+    ждут в очереди гостевого экземпляра (забираются этим взглядом)."""
+    assert svc.guest_move_notify() == []
+    return [e for e in rm.told(svc) if e.kind == ev.evt_reserveSwitch_user_moved]
+
+
+def _moved_tgs(svc) -> list[int]:
+    """Аккаунты адресатов события переезда: участник события → его привязка Telegram."""
+    out = []
+    for e in _moved(svc):
+        assert e.role == "user" and e.pid > 0, (e.role, e.pid)
+        who = svc.agent.identity.get(e.pid)
+        out += [int(b.subject) for b in who.bindings if b.provider == "telegram"]
+    return sorted(out)
+
+
 # ── Т-РК1: переезд ──────────────────────────────────────────────────────────
 
 def test_only_devices_that_were_online_at_the_poll_get_the_move_notice(world):
@@ -74,9 +91,10 @@ def test_only_devices_that_were_online_at_the_poll_get_the_move_notice(world):
     world.device("Давно не заходил", 7002, hs=NOW - 16 * 60)
     world.device("Без рукопожатий", 7003)
     world.device("На границе", 7004, hs=NOW - 15 * 60)
-    notes = svc.guest_move_notify()
-    assert _tgs(notes) == [7001, 7004], "окно «на связи» — 15 минут к моменту опроса, граница включительно"
-    assert set(eventkit.names(notes)) == {ev.name(ev.evt_reserveSwitch_user_moved, "plain")}, eventkit.names(notes)
+    events = _moved(svc)
+    assert sorted(int(b.subject) for e in events for b in svc.agent.identity.get(e.pid).bindings) == [7001, 7004], \
+        "окно «на связи» — 15 минут к моменту опроса, граница включительно"
+    assert {e.name for e in events} == {ev.name(ev.evt_reserveSwitch_user_moved, "plain")}, [e.name for e in events]
 
 
 def test_blocked_devices_and_the_admin_get_nothing(world):
@@ -84,7 +102,7 @@ def test_blocked_devices_and_the_admin_get_nothing(world):
     world.device("Заблокирован", 7001, hs=NOW - 10, block=1)
     world.device("Админ", config.ADMIN_ID, hs=NOW - 10)
     world.device("Обычный", 7003, hs=NOW - 10)
-    assert _tgs(svc.guest_move_notify()) == [7003]
+    assert _moved_tgs(svc) == [7003]
 
 
 def test_devices_already_moved_to_the_clone_are_not_asked_to_reconnect(world):
@@ -95,7 +113,7 @@ def test_devices_already_moved_to_the_clone_are_not_asked_to_reconnect(world):
     _id1, pub1 = world.device("Переехал", 7001, hs=NOW - 50)
     _id2, _pub2 = world.device("Сидит на старом", 7002, hs=NOW - 50)
     world.dump = [{"public_key": pub1, "last_handshake": taken + 30}]
-    assert _tgs(svc.guest_move_notify()) == [7002]
+    assert _moved_tgs(svc) == [7002]
 
 
 def test_a_handshake_on_the_clone_before_the_take_does_not_count_as_moved(world):
@@ -104,7 +122,7 @@ def test_a_handshake_on_the_clone_before_the_take_does_not_count_as_moved(world)
     taken = int(timeutil.parse_iso(world.zone_state["taken_at"]).timestamp())
     _id1, pub1 = world.device("Старый след", 7001, hs=NOW - 50)
     world.dump = [{"public_key": pub1, "last_handshake": taken - 500}]
-    assert _tgs(svc.guest_move_notify()) == [7001]
+    assert _moved_tgs(svc) == [7001]
 
 
 def test_an_unreadable_clone_dump_means_nobody_moved_yet(world, monkeypatch):
@@ -115,7 +133,7 @@ def test_an_unreadable_clone_dump_means_nobody_moved_yet(world, monkeypatch):
     def boom(iface=None):
         raise OSError("awg show упал")
     monkeypatch.setattr(awg, "show_dump", boom, raising=False)
-    assert _tgs(svc.guest_move_notify()) == [7001]
+    assert _moved_tgs(svc) == [7001]
 
 
 def test_two_devices_of_one_client_make_one_message(world):
@@ -124,14 +142,14 @@ def test_two_devices_of_one_client_make_one_message(world):
     client_id = svc.db.get_device(cid_dev).client_id
     second = svc.add_device(client_id, "Ноутбук")
     svc.db.update_device_fields(second.device_id, last_handshake=NOW - 20)
-    assert _tgs(svc.guest_move_notify()) == [7001]
+    assert _moved_tgs(svc) == [7001]
 
 
 def test_the_move_notice_comes_once_per_move_even_when_nobody_was_online(world):
     svc = world.svc
-    assert svc.guest_move_notify() == [], "некому писать"
+    assert _moved(svc) == [], "некому писать"
     world.device("Опоздавший", 7001, hs=NOW - 10)
-    assert svc.guest_move_notify() == [], "событие одно — второй раз рассылка не повторяется"
+    assert _moved(svc) == [], "событие одно — второй раз рассылка не повторяется"
     assert svc.db.get_state(notify.MOVE_NOTIFIED_KEY)
 
 
@@ -141,15 +159,14 @@ def test_the_marker_of_the_notice_travels_in_the_replica_so_the_primary_does_not
 
 def test_the_rf_variant_names_the_reason(world):
     world.device("Один", 7001, hs=NOW - 10)
-    notes = world.svc.guest_move_notify(rf=True)
-    assert eventkit.names(notes)[0] == ev.name(ev.evt_reserveSwitch_user_moved, "rf"), eventkit.names(notes)
-    assert not notes[0].text.rstrip().endswith(".")
+    assert world.svc.guest_move_notify(rf=True) == []
+    assert rm.told_names(world.svc) == [ev.name(ev.evt_reserveSwitch_user_moved, "rf")]
 
 
 def test_the_move_notice_has_no_forced_sound(world):
     """Звук — по общим правилам тихих часов: принудительного звука у уведомлений пользователям нет."""
     world.device("Один", 7001, hs=NOW - 10)
-    assert not world.svc.guest_move_notify()[0].force_sound
+    assert [e.urgency for e in _moved(world.svc)] == ["normal"]
 
 
 # ── Т-РК2: возврат ──────────────────────────────────────────────────────────

@@ -626,10 +626,11 @@ def test_force_home_with_the_journal_speaks_of_the_tail_not_of_a_replica(duo):
     duo.a.db.set_state("last_server_ok", "0")
     duo.a.rsv_update("rsv_peer_state", session=False, down_since=timeutil.to_iso(timeutil.shift(timeutil.now(), -660)))
     duo.a.reserve_force_home()
+    eventkit.take(duo.a)
     acts = duo.a.reserve_stuck_home()
-    (text,) = [n.text for n in rm.notices(acts)]
-    assert eventkit.names(rm.notices(acts)) == [ev.name(ev.evt_reserveSwitch_forced_home, "journal")], text
-    assert "вольётся" not in text and not text.endswith("."), text
+    assert not rm.notices(acts), acts
+    # слова «правки перенесутся хвостом» (а не «всё вольётся») — вариант события «журнал»
+    assert rm.told_names(duo.a) == [ev.name(ev.evt_reserveSwitch_forced_home, "journal")]
 
 
 def test_force_home_without_the_journal_keeps_the_merge_wording(mv):
@@ -639,9 +640,9 @@ def test_force_home_without_the_journal_keeps_the_merge_wording(mv):
     mv.svc.db.set_state("last_server_ok", "0")
     mv.svc.rsv_update("rsv_peer_state", session=False, down_since=_ago(11))
     mv.svc.reserve_force_home()
-    told = rm.notices(mv.svc.reserve_stuck_home())
-    (text,) = [n.text for n in told]
-    assert eventkit.names(told) == [ev.name(ev.evt_reserveSwitch_forced_home, "replica")], text
+    eventkit.take(mv.svc)
+    assert not rm.notices(mv.svc.reserve_stuck_home())
+    assert rm.told_names(mv.svc) == [ev.name(ev.evt_reserveSwitch_forced_home, "replica")]
 
 
 def test_the_guest_return_button_waits_for_my_tail(duo):

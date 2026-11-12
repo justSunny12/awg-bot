@@ -273,8 +273,8 @@ def reserve_record_watch_tick(self) -> list[Notification]:
             return []
         self.rsv_update("rsv_record_watch", told="missing", told_at=timeutil.now_iso())
         log.warning("резерв: записи %s у авторитетного сервера нет", name)
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_missing(name), force_sound=True,
-                             kind=ev.evt_reserveSwitch_dns_record_anomaly, variant="missing")]
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_anomaly, "missing", {"record": name})
+        return []
     if addrs == [own]:
         if w.get("told"):
             self.rsv_update("rsv_record_watch", told="")
@@ -285,15 +285,16 @@ def reserve_record_watch_tick(self) -> list[Notification]:
             return []
         self.rsv_update("rsv_record_watch", told=key, told_at=timeutil.now_iso())
         log.warning("резерв: у записи %s несколько адресов: %s", name, ", ".join(addrs))
-        return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_multi(name, addrs), force_sound=True,
-                             kind=ev.evt_reserveSwitch_dns_record_anomaly, variant="multiple")]
+        self.agent.events.emit(ev.evt_reserveSwitch_dns_record_anomaly, "multiple",
+                               {"record": name, "addrs": list(addrs)})
+        return []
     if w.get("told") == addrs[0]:
         return []
     self.rsv_update("rsv_record_watch", told=addrs[0], told_at=timeutil.now_iso())
     log.warning("резерв: запись %s указывает на %s, а не сюда — переезда не было", name, addrs[0])
-    return [Notification(tg_id=int(config.ADMIN_ID), text=rn.record_foreign(name, addrs[0]),
-                         force_sound=True, action=("rsv_record_back", 0),
-                         kind=ev.evt_reserveSwitch_dns_record_anomaly, variant="foreign")]
+    # кнопка «↩️ Вернуть запись» — действие события (`do:record_back`)
+    self.agent.events.emit(ev.evt_reserveSwitch_dns_record_anomaly, "foreign", {"record": name, "address": addrs[0]})
+    return []
 
 def reserve_record_return(self) -> str:
     """«↩️ Вернуть запись»: на свой адрес; пусто — ок, иначе причина. Лишённый

@@ -30,7 +30,7 @@ _m.ReserveOutboundMixin = _wire.mixin('ReserveOutboundMixin', _m, '',
     methods=(
         '_out', '_out_step', '_out_step_cas', 'reserve_move_gen', '_tg_away', 'reserve_out_tick', '_tick_home',
         '_quorum_adopted_past_me', '_webhook_away_past_me', '_tick_leaving', '_tick_record',
-        '_record_no_target', '_own_unknown_note', 'reserve_up_in', 'reserve_release_build',
+        '_record_no_target', '_own_unknown_tell', '_moved_tell', 'reserve_up_in', 'reserve_release_build',
         '_tg_reachable',
     ),
     statics=(

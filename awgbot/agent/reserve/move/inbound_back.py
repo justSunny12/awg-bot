@@ -28,10 +28,9 @@ from __future__ import annotations
 
 import time
 
-from awgbot.common import config, settings
+from awgbot.common import settings
 from awgbot.common import livestep
 
-from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.move.inbound import REPLICA_WAIT_S, UP_STEPS
 from awgbot.agent.reserve.move.outbound import RELEASED_WAIT_S
 from awgbot.proto import events as ev
@@ -206,9 +205,11 @@ def reserve_resume(self, why: str) -> list[tuple]:
                             **({} if had_tg else {"tg_retry_mono": now}))
     log.warning("резерв: возврат «%s» не состоялся (%s) — %s", name, why,
                 "бот основы снова у меня" if had_tg else "пользователи снова у меня, бот основы Telegram не держит")
-    return [("fw",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.return_resumed(name, bot=had_tg),
-                                              kind=ev.evt_reserveSwitch_return_resumed,
-                                              variant="with_bot" if had_tg else "vpn_only")])]
+    if had_tg:
+        self.agent.events.emit(ev.evt_reserveSwitch_return_resumed, "with_bot", {"peer": name})
+    else:
+        self.agent.events.emit(ev.evt_reserveSwitch_return_resumed, "vpn_only", {"peer": name})
+    return [("fw",)]
 
 def reserve_back_in(self) -> list[tuple]:
     """`back` основы: пересылка хвоста, учёт, `relay{until}`, снятие, `wiped`, Т-РУ5. Бот основы
@@ -283,9 +284,8 @@ def reserve_back_in(self) -> list[tuple]:
         self.reserve_set_in("relay", kind=str(inn.get("kind") or ""), relay_to=to, relay_until=until,
                             relay_at=timeutil.now_iso(), step="")
     actions.append(("send", "wiped", {}))
-    tr = self._reserve_traffic_view().get("in") or ""
-    actions.append(("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.hosting_ended(name, tr),
-                                             kind=ev.evt_reserveSwitch_hosting_ended)]))
+    up, down = self._traffic_month("in")
+    self.agent.events.emit(ev.evt_reserveSwitch_hosting_ended, fields={"peer": name, "up": up, "down": down})
     log.info("резерв: пользователи и бот «%s» вернулись к нему; пересылка хвоста до %s", name, until)
     return actions
 
