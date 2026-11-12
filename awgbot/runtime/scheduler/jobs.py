@@ -102,6 +102,13 @@ def core_jobs(services, bot, db) -> dict:
                 log.info("Очистка истории: удалено %s", removed)
         except Exception as e:                       # noqa: BLE001
             log.warning("purge_history: %s", e)
+        # журнал действий (срок — `history.action_log_days`) и исходы действий под ключом: пишет их и сокет
+        # агента в этом же процессе; каждая уборка — сама по себе, сбой одной не оставляет без уборки вторую
+        for what, purge in (("журнал действий", services.actions_purge), ("исходы действий", services.idem_purge)):
+            try:
+                await asyncio.to_thread(purge)
+            except Exception as e:                   # noqa: BLE001
+                log.warning("purge_history: %s: %s", what, e)
 
     # ── опрос IMAP: аварийный email-выход из приостановки ────────────────────
     async def job_email_resume():

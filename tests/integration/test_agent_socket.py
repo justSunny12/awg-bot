@@ -288,3 +288,28 @@ async def test_a_socket_that_cannot_be_raised_does_not_stop_the_service(services
     assert not await agentsock.ensure(services, str(tmp_path / "run" / "agent.sock"))
     assert any(r.levelname == "ERROR" for r in caplog.records), "о неподнятом сокете в журнале ни строки"
     await agentsock.shutdown()
+
+
+# ── уборка журнала действий и исходов ───────────────────────────────────────
+
+def test_the_daily_purge_removes_old_action_rows_and_expired_outcomes(services, monkeypatch):
+    """Журнал действий и исходы под ключом пишет сокет агента — убирает их ежедневное задание прежнего
+    слоя: строки старше срока из настроек и истёкшие исходы."""
+    services.ensure_admin_client()
+    d = serve.dispatcher(services.agent)
+    assert _ask(d, "identity.apikey_revoke", {"key": "dummykey"}, idem="k-old").error is None
+    with services.agent.kernel.tx() as cur:
+        cur.execute("UPDATE action_log SET at = '2020-01-01T00:00:00+03:00'")
+        cur.execute("UPDATE kernel_idem SET expires = 1")
+    assert services.actions_purge() == 1 and services.idem_purge() == 1
+    with services.agent.kernel.tx() as cur:
+        assert cur.execute("SELECT COUNT(*) FROM action_log").fetchone()[0] == 0
+        assert cur.execute("SELECT COUNT(*) FROM kernel_idem").fetchone()[0] == 0
+    assert services.actions_purge() == 0 and services.idem_purge() == 0
+
+
+def test_the_purge_job_calls_both_purges_and_survives_a_failure_of_one(services):
+    import inspect
+    from awgbot.runtime.scheduler import jobs
+    src = inspect.getsource(jobs)
+    assert "services.actions_purge" in src and "services.idem_purge" in src

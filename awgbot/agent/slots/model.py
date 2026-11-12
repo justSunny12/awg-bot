@@ -192,7 +192,7 @@ class JoinVerdict:
 NO_SLOT: Final = "no_slot"                               # такого слота нет
 NO_ADMIN: Final = "no_admin"                             # профиля администратора ещё нет
 LIMIT: Final = "limit"                                   # слотов больше не завести (потолок или настройки не знают порта и подсети)
-DEVICE: Final = "device"                                 # устройство не годится слоту (`data.why`: foreign, busy, twin, no_key)
+DEVICE: Final = "device"                                 # устройство не годится слоту (`data.device`: foreign, busy, twin, no_key)
 FLEET: Final = "fleet"                                   # идёт набор обновлений: устройство слота сейчас не меняется
 LINK: Final = "link"                                     # скрипт линка отказал (`data.detail` — его ответ)
 BUSY: Final = "busy"                                     # идёт переключение трафика — повторить через несколько секунд
