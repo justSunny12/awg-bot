@@ -60,9 +60,10 @@ from .join import GatewayJoinMixin
 from awgbot.domain.selfupdate import SelfUpdateMixin
 from awgbot.domain.mailmix import MailMixin
 from awgbot.domain.gwssh import GwSshMixin
+from awgbot.domain.services.adminaccess import AdminAccountsMixin
 
 
-class GatewayServices(SelfUpdateMixin, MailMixin, GwSshMixin,
+class GatewayServices(SelfUpdateMixin, MailMixin, GwSshMixin, AdminAccountsMixin,
                       LinkMixin, MonitorMixin, TgMarkMixin, TransitMixin, ReportMixin,
                       OwnListsMixin, PeerServicesMixin, BundleMixin, EgressMixin, CfgMixin, KeepMixin,
                       GatewayUpdMixin, GatewayJoinMixin, GatewayReserveMixin):

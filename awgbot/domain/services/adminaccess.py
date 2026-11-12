@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import html
 import logging
 
 from awgbot.agent import access_cache
@@ -19,13 +20,17 @@ from awgbot.proto import events as ev
 log = logging.getLogger("awgbot.services")
 
 _ACCOUNTS_SLOT = -3                      # ключ кэша ролей: не tg_id, отрицательный не встречается
+# причина отказа кода: решения базы пишет второй сервер — код жив, его можно предъявить после возврата
+FOLLOWING = "following"
 
 
 def _telegram(bindings) -> list[int]:
     return [int(b.subject) for b in bindings if b.provider == "telegram" and str(b.subject).isdigit()]
 
 
-class AdminAccessMixin:
+class AdminAccountsMixin:
+    """Кто администратор в чате бота — общее у сервера и шлюза: на шлюзе администратор —
+    участник с привязками, которые шлюз принял от сервера, а не одна основная."""
 
     def admin_accounts(self) -> frozenset[int]:
         """Аккаунты Telegram администратора (все его привязки) — с коротким кэшем, который
@@ -37,6 +42,9 @@ class AdminAccessMixin:
         got = frozenset(_telegram(admin.bindings)) if admin is not None else frozenset()
         access_cache.put(_ACCOUNTS_SLOT, "admin_accounts", got)
         return got
+
+
+class AdminAccessMixin(AdminAccountsMixin):
 
     @staticmethod
     def admin_code_shaped(text: str) -> bool:
@@ -64,6 +72,14 @@ class AdminAccessMixin:
                 profile = str(getattr(own, "name", "") or "")
             log.warning("администратор: код от аккаунта %s не принят (%s)", int(tg_id), why or "failed")
             return {"ok": False, "why": why, "text": texts.refused(why, profile, TELEGRAM_MAX), "notes": []}
+        except Exception as e:                               # noqa: BLE001 — отказ журнала приходит IntegrityError
+            # Решения этой базы сейчас пишет второй сервер: привязки — решение, их запись отвергнута,
+            # а код жив (транзакция откатилась) — отказ словами следования, а не «внутренняя ошибка».
+            said = self._following_refusal(e)
+            if said is None:
+                raise
+            log.warning("администратор: код от аккаунта %s не принят — решения базы пишет второй сервер", int(tg_id))
+            return {"ok": False, "why": FOLLOWING, "text": said, "notes": []}
         access_cache.invalidate_all()
         dropped = [x for x in _telegram(got.dropped) if x != int(tg_id)]
         if not dropped and int(tg_id) in before:
@@ -87,6 +103,16 @@ class AdminAccessMixin:
         if variant != "first":
             self._admin_access_mail(texts.changed(variant, who))
         return {"ok": True, "why": "", "variant": variant, "text": texts.claimed(variant), "notes": notes}
+
+    def _following_refusal(self, exc: BaseException) -> str | None:
+        """Отказ журнала пары в записи решения — строкой «⚠️ …» отказа действий, пока решения пишет
+        второй сервер; не он — None."""
+        refusal = getattr(self, "reserve_refusal", None)
+        err = refusal(exc) if refusal is not None else None
+        if err is None:
+            return None
+        text = str(err).strip()
+        return f"⚠️ {text if getattr(err, 'html', False) else html.escape(text, quote=False)}"
 
     def _admin_access_mail(self, text: str) -> None:
         """О смене доступа — и письмом, если почта настроена: прежний аккаунт могли потерять."""

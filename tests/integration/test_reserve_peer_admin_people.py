@@ -2,7 +2,8 @@
 
 - «тот же человек — администратор обоих серверов» решается по участнику: роль
   администратора второго сервера у участника с ролью администратора этого, даже когда
-  основные аккаунты на двух серверах разные;
+  основные аккаунты на двух серверах разные; аккаунт того сервера, которого здесь нет,
+  слово пары не заводит — человек действует здесь своими аккаунтами этого сервера;
 - аккаунты роли, открывшие этот бот, помнятся поштучно; уведомления роли (запрос
   аварийного кода, его итог, закрытие окна кода, тревога ничьей и её отбой, «кворум
   включён») идут им; запись прежнего вида (признак без перечня) — открывшей считается
@@ -34,6 +35,7 @@ pytestmark = pytest.mark.integration
 rsv = rc.rsv
 SECOND = 7902                      # второй аккаунт администратора второго сервера
 THERE = 7801                       # основной аккаунт общего администратора на втором сервере
+HERE = 7905                        # второй аккаунт общего администратора на этом сервере
 
 
 @pytest.fixture()
@@ -73,10 +75,12 @@ def _code(services) -> dict:
 # ── один человек на обоих серверах ───────────────────────────────────────────
 
 def test_one_person_with_another_main_account_there_is_the_admin_here(shared):
-    assert shared.reserve_peer_admin_id() == THERE, "условие теста: там основной — другой аккаунт"
+    assert shared.rsv_get("rsv_peer_admin")["admin_id"] == THERE, "условие теста: там основной — другой аккаунт"
+    assert shared.agent.identity.of_binding("telegram", str(THERE)) is None, "аккаунт от пары заведён здесь"
+    assert shared.reserve_peer_admin_id() == ADMIN and THERE not in shared.admin_accounts()
     assert shared.reserve_self_peer_admin(), "общий администратор по участнику не узнан"
     assert not shared.reserve_is_peer_admin(THERE) and not shared.reserve_is_peer_admin(ADMIN)
-    assert shared.reserve_code_sender_ok(THERE) and shared.reserve_code_sender_ok(ADMIN)
+    assert shared.reserve_code_sender_ok(ADMIN) and not shared.reserve_code_sender_ok(THERE)
     assert not shared.reserve_code_sender_ok(PEER_ADMIN)
     assert shared.reserve_peer_admin_summary()["self_admin"] is True
     assert shared.reserve_peer_admin_client() is None
@@ -109,11 +113,14 @@ def test_the_window_closing_for_one_person_goes_to_his_admin_chat(shared):
     assert eventkit.to(acts, ev.evt_reserveQuorum_code_window_closed) == [ADMIN]
 
 
-def test_the_code_is_taken_from_any_account_of_one_person(shared):
+def test_the_code_is_taken_from_any_account_of_one_person_here(shared):
+    rc.own_admin(shared, int(ADMIN), HERE)                  # второй аккаунт администратора этого сервера
+    assert shared.reserve_self_peer_admin()
     _open_window(shared)
-    for uid in (THERE, ADMIN):
+    for uid in (ADMIN, HERE):
         assert shared.reserve_code_in(uid, "DUMMY")["why"] == "garbled", uid   # дошло до разбора кода
-    assert shared.reserve_code_in(PEER_ADMIN, "DUMMY")["why"] == "closed"
+    for uid in (THERE, PEER_ADMIN):
+        assert shared.reserve_code_in(uid, "DUMMY")["why"] == "closed", uid
 
 
 # ── кто открыл бот ───────────────────────────────────────────────────────────

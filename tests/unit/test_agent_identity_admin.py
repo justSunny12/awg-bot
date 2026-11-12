@@ -319,7 +319,7 @@ def test_peer_admin_put_makes_a_participant_for_unknown_bindings(stand):
 def test_the_role_goes_to_the_participant_of_the_profile_or_to_the_admin(stand):
     user = stand.user(700)
     p = stand.ident.peer_admin_put([tg(700), tg(701)])
-    assert p.id == user and _subjects(p) == [("telegram", "700"), ("telegram", "701")]
+    assert p.id == user and _subjects(p) == [("telegram", "700")]
     admin = stand.ident.admin_put([tg(1)]).id
     p = stand.ident.peer_admin_put([tg(1)])
     assert p.id == admin and p.roles == ["admin", "peer_admin"]

@@ -54,10 +54,10 @@ async def claim(message: Message, services, code: str, *, stranger: bool = False
     user = message.from_user
     res = await call(services.admin_code_claim, uid, code,
                      name=(user.full_name or "").strip()[:128], handle=(user.username or "").strip()[:64])
-    if not res["ok"]:
-        _wrong.setdefault(uid, []).append(now)
-    else:
+    if res["ok"]:
         _wrong.pop(uid, None)
+    elif res.get("why") != "following":                   # решения пишет второй сервер: код жив — не неверный
+        _wrong.setdefault(uid, []).append(now)
     # остальным аккаунтам — раньше ответа: смена уже записана, и её тревога не должна зависеть от того,
     # дошёл ли ответ приславшему
     if res["notes"]:
