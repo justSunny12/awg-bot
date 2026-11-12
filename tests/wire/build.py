@@ -611,6 +611,17 @@ class Wire:
                 p = str(live)
             return real_open(p, *a, **k)
         cfgmod.open = _open                            # type: ignore[attr-defined]
+        try:                                           # дерево со службой хоста: конфиги линка отдаёт она
+            from awgbot.infra import hostfiles
+        except ImportError:                            # дерево 4.2.0: читает сам процесс (`open` выше)
+            hostfiles = None
+
+        def _text(path):
+            with _open(path, encoding="utf-8") as f:
+                return f.read()
+        if hostfiles is not None:
+            hostfiles.side = lambda link, stage="live": _text(f"/root/gw-{link}.conf")
+            hostfiles.open_text = lambda iface, stage="live": _text(f"/etc/amnezia/amneziawg/{iface}.conf")
         cfgmod.own_host = lambda: "vpn.example.net"
         cfgmod.socket = types.SimpleNamespace(gethostname=lambda: "awg-srv")
         selfhost.own_host = lambda: "vpn.example.net"

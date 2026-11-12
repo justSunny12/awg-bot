@@ -2,8 +2,8 @@
 
 Тело — у модуля сопряжения агента (`agent/slots/join/_issue.py`); здесь прежние
 имена методов и то, что читает хост для порта модуля: токен из конфигов линка
-на ключах токена и адрес сервера. Тесты подменяют `open` этого модуля, `_new_id`
-и `_gwjoin_host` на классе — порты модуля зовут их отсюда в момент вызова.
+на ключах токена (у службы хоста) и адрес сервера. Тесты подменяют `_new_id` и
+`_gwjoin_host` на классе — порты модуля зовут их отсюда в момент вызова.
 """
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import Optional
 
 from awgbot.agent.slots.join._issue import JOIN_FLEET_BUSY  # noqa: F401  — прежнее имя (тесты, тексты)
 from awgbot.agent.slots.join.live import new_id as _new_id  # noqa: F401  — id сопряжения; подменяют тесты экранов
-from awgbot.common import config
 from awgbot.domain.services.selfhost import own_host
 from awgbot.domain.services.types import ServiceError, ServiceErrorHtml
 from awgbot.util import gwlink, jointoken, timeutil, wgconf
@@ -53,14 +52,14 @@ class GwJoinIssueMixin:
     def _gwjoin_token(self, slot, jid: str, *, version: str = "", expires: str = "") -> str:
         """Токен из конфигов линка на ключах токена: закрытый ключ и Jc…H4 —
         из шлюзовой стороны (/root/gw-<линк>.conf), открытый ключ ВПС — оттуда
-        же (пир), порт линка — из живого ListenPort стороны ВПС."""
+        же (пир), порт линка — из живого ListenPort стороны ВПС; оба конфига
+        читает служба хоста."""
         import base64
+        from awgbot.infra import hostfiles
         try:
-            with open(f"/root/gw-{slot.link_if}.conf", encoding="utf-8") as f:
-                gconf = wgconf.parse(f.read())
-            with open(f"{config.AWG_DIR}/{slot.link_if}.conf", encoding="utf-8") as f:
-                vconf = wgconf.parse(f.read())
-        except (OSError, wgconf.WgConfError) as e:
+            gconf = wgconf.parse(hostfiles.side(slot.link_if))
+            vconf = wgconf.parse(hostfiles.open_text(slot.link_if))
+        except (OSError, hostfiles.HostFilesRefused, wgconf.WgConfError) as e:
             raise ServiceError(f"Конфиги линка на ключах токена не прочитаны: {e}")
         obf = {k: gconf.get("Interface", k) for k in ("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4",
                                                      "H1", "H2", "H3", "H4")}

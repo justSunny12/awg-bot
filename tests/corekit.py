@@ -33,6 +33,7 @@ from __future__ import annotations
 import atexit
 import errno
 import json
+import os
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -90,6 +91,10 @@ class FakeHost:
         self.dirs: set[str] = set()
         self.links: dict[str, str] = {}
         self.owners: dict[str, int] = {}
+        # каталог подставного хоста → каталог настоящего диска (или функция, называющая его в момент
+        # чтения; `None` — не сейчас): файл, которого нет в памяти, читается оттуда — тест кладёт его
+        # туда, где его прежде читал сам процесс; записи — в память, как всегда
+        self.disk: dict[str, Union[str, Callable[[], "str | None"]]] = {}
 
     # ── настройка ответов ────────────────────────────────────────────────────
     def on(self, prefix: Sequence[str], answer: Answer) -> None:
@@ -136,10 +141,28 @@ class FakeHost:
             raise ApiError("failed", {"cmd": name, "code": done.code, "tail": tail(done.err or done.out)})
         return done
 
+    def _real(self, path: str) -> str | None:
+        """Путь на настоящем диске для файла каталога из `disk`; не из них — `None`."""
+        for root, where in self.disk.items():
+            base = root.rstrip("/")
+            if path.startswith(base + "/"):
+                real = where() if callable(where) else where
+                if real:
+                    return str(real).rstrip("/") + path[len(base):]
+        return None
+
     def read(self, path: str, *, limit: int = READ_MAX) -> bytes:
         absolute(path)
         if path not in self.files:
-            raise FileNotFoundError(errno.ENOENT, "No such file or directory", path)
+            real = self._real(path)
+            if real is None:
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory", path)
+            with open(real, "rb") as src:                       # `open` в момент вызова: подмены тестов доходят
+                got = src.read(limit + 1)
+            data = got.encode() if isinstance(got, str) else got
+            if len(data) > limit:
+                raise ApiError("limit", {"why": "file", "max": limit})
+            return data
         data = self.files[path].data
         if len(data) > limit:
             raise ApiError("limit", {"why": "file", "max": limit})
@@ -159,17 +182,28 @@ class FakeHost:
 
     def exists(self, path: str) -> bool:
         absolute(path)
-        return path in self.files
+        real = self._real(path)
+        return path in self.files or (real is not None and os.path.lexists(real))
 
     def regular(self, path: str) -> bool:
         """Обычный файл — есть в `files` и не записан ссылкой в `links` (ссылку тест кладёт сам)."""
         absolute(path)
-        return path in self.files and path not in self.links
+        if path in self.files:
+            return path not in self.links
+        real = self._real(path)
+        return real is not None and os.path.isfile(real) and not os.path.islink(real)
 
     def names(self, path: str) -> tuple[str, ...]:
         absolute(path)
         prefix = path.rstrip("/") + "/"
-        return tuple(sorted({p[len(prefix):].split("/", 1)[0] for p in self.files if p.startswith(prefix)}))
+        got = {p[len(prefix):].split("/", 1)[0] for p in self.files if p.startswith(prefix)}
+        real = self._real(prefix + ".")
+        if real is not None:
+            try:
+                got |= set(os.listdir(real[:-2] or "/"))
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+        return tuple(sorted(got))
 
     def mkdir(self, path: str, *, mode: int = 0o755) -> None:
         """Каталог — в `dirs` (повторно — ничего, но шаг журнала есть); на месте
@@ -2091,6 +2125,21 @@ def watch_conf_reads(monkeypatch):
     return seen
 
 
+def _test_awg_dir():
+    """Каталог AWG теста на момент чтения; каталог по умолчанию — `None` (машина прогона)."""
+    from awgbot.common import config
+    from awgbot.core.iface.ops import AWG_DIR
+    return None if config.AWG_DIR.rstrip("/") == AWG_DIR else config.AWG_DIR
+
+
+def on_disk(root, real):
+    """Активному `LocalCore` (`coreclient` теста): файлы каталога `root` хоста — с
+    настоящего каталога `real`. Для обвязок, которые кладут файлы хоста на диск теста
+    (выданные шлюзовые стороны вместо `/root`)."""
+    from awgbot.infra import coreclient
+    coreclient.caller().disk(root, real)
+
+
 class LocalCore:
     """Core в том же процессе для прежнего кода, который зовёт его через
     `awgbot.infra.coreclient` (`coreclient.use(LocalCore())`).
@@ -2183,6 +2232,10 @@ class LocalCore:
                 from awgbot.common import config
                 self._built = core_over(self.host, self._root, awg_dir=config.AWG_DIR, scripts=SCRIPTS,
                                         update_keys=self.update_keys)
+                # Конфиги, которые тест положил настоящими файлами в свой каталог AWG (там их прежде читал
+                # сам процесс), core видит в каталоге, с которым собран, — и когда тест сменил каталог
+                # позже. Каталог по умолчанию — не тестовый: файлов машины прогона core не видит
+                self.host.disk.setdefault(config.AWG_DIR, _test_awg_dir)
                 # класс — тот, что core выдал бы процессу (`client`), часть — та, что назвал бы
                 # сам клиент прежнего кода (`coreclient.own_part`): подменять её здесь — значит не
                 # увидеть, что клиент назвался не той частью (процесс открытия резерва)
@@ -2191,6 +2244,11 @@ class LocalCore:
                 link.hello()
                 self._link = link
             return self._link
+
+    def disk(self, root, real):
+        """Файлы каталога `root` подставного хоста, которых нет в памяти, — с настоящего
+        каталога `real` (тест кладёт туда файлы, которые прежде читал сам процесс)."""
+        self.host.disk[str(root)] = str(real)
 
     def call(self, method, params=None, *, actor=None, idem=None, dl=None, fds=()):
         link = self._ensure()

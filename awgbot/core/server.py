@@ -26,6 +26,8 @@ from awgbot.core.dns import api as dns_api
 from awgbot.core.dns.ops import Dns
 from awgbot.core.dns.records import Records
 from awgbot.core.dns.setup import Setup as DnsSetup
+from awgbot.core.files import api as files_api
+from awgbot.core.files.ops import SIDE_DIR, Files
 from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.host import guard as fw_guard
 from awgbot.core.fw.ops import Fw
@@ -86,7 +88,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
           scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT,
           fw_rules: str = fw_guard.RULES_FILE, fw_conf: str = fw_guard.MAIN_CONF,
           gw_lock: str = applylock.PATH, links_dir: str | None = None,
-          awg_bot: str = AWG_BOT, update_keys: Path | None = None, open_dir: str = OPEN_DIR) -> Core:
+          awg_bot: str = AWG_BOT, update_keys: Path | None = None, open_dir: str = OPEN_DIR,
+          side_dir: str = SIDE_DIR) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
     core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
@@ -98,7 +101,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     её скрипт); `links_dir` — каталог сторон постоянных линков шлюзов у зоны резерва;
     `awg_bot` — установщик поставки (помощник хоста), `update_keys` — каталог ключей
     подписи выпусков (не назван — ключи установленной поставки); `open_dir` — каталог
-    core в памяти для входа процесса открытия резерва (рядом с сокетом)."""
+    core в памяти для входа процесса открытия резерва (рядом с сокетом); `side_dir` —
+    каталог выданных шлюзовых сторон линков."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None,
                      authorize_args=by_args)
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
@@ -108,6 +112,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
                   provision=Provision(host, jobs, scripts))   # развёртывание обвязки — заданием
     dns = Dns(host, scripts, Records(host, desired), DnsSetup(host, jobs, scripts))
     out.add("iface", iface_api.Api, Iface(host, awg_dir, jobs=jobs, scripts=scripts))
+    # файлы с ключами целиком (шлюзовая сторона линка, выгрузки копии, пакета и канала пары) — только агенту
+    out.add("files", files_api.Api, Files(host, awg_dir, side_dir))
     out.add("fw", fw_api.Api, fw)
     out.add("route", route_api.Api, route)
     out.add("dns", dns_api.Api, dns)

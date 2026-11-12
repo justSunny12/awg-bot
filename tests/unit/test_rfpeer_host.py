@@ -134,6 +134,7 @@ def test_pair_conf_gives_own_address_peer_address_and_key(k):
 
 def test_without_the_pair_config_there_is_nothing(k):
     (k.awg / "awgpair.conf").unlink()
+    k.core.host.files.pop(k.pair.path(PAIR_IF))           # конфиг читает служба хоста: нет его и у неё
     assert rfp.pair_conf() == {}
 
 
@@ -234,8 +235,10 @@ def test_a_link_raised_from_its_config_is_widened_again(k):
 
 def test_without_the_pair_config_nothing_is_touched(k):
     (k.awg / "awgpair.conf").unlink()
+    k.core.host.files.pop(k.pair.path(PAIR_IF))           # конфиг читает служба хоста: нет его и у неё
     assert rfp.allowed_ips_wide(True) is False and rfp.allowed_ips_wide(False) is False
-    assert k.calls == [] and k.core.calls == [], f"без конфига пары — вызовы awg: {k.calls} {k.core.calls}"
+    touched = [c for c in k.core.calls if c != "iface.open_text"]     # чтение конфига у службы хоста — не правка
+    assert k.calls == [] and touched == [], f"без конфига пары — вызовы awg: {k.calls} {k.core.calls}"
 
 
 def test_a_missing_interface_is_an_error_not_a_change(k):

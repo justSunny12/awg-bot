@@ -313,11 +313,22 @@ class _Files:
 
 
 class Host:
-    def __init__(self, w: World) -> None:
+    def __init__(self, w: World, root: Path) -> None:
         self.w = w
+        self.root = root
 
-    def awg_conf(self) -> str | None:
-        return self.w.awg_conf
+    def backup_files(self, main: str, links: Sequence[str], pair: str | None) -> list[tuple[str, bytes]]:
+        """Как выгрузка службы хоста: конфиг сервера — из мира (`awg_conf`, `None` — его нет),
+        стороны линков и линк пары — файлами каталогов стенда; файла нет — его нет в ответе."""
+        out: list[tuple[str, bytes]] = []
+        if self.w.awg_conf is not None:
+            out.append((f"awg/{main}.conf", self.w.awg_conf.encode("utf-8")))
+        names = [x for link in links for x in ((f"root/gw-{link}.conf", self.root / "root" / f"gw-{link}.conf"),
+                                                (f"awg/{link}.conf", self.root / "awg" / f"{link}.conf"))]
+        if pair is not None:
+            names.append((f"awg/{pair}.conf", self.root / "awg" / f"{pair}.conf"))
+        out += [(name, path.read_bytes()) for name, path in names if path.exists()]
+        return out
 
     def restore(self, copy: str, release: str, version: str) -> None:
         if self.w.spawn_fails is not None:
@@ -439,7 +450,7 @@ class Stand:
         self.kinds: list[str] = []
         self.kernel.on_commit(self.kinds.append)
         self.w = World()
-        self.host = Host(self.w)
+        self.host = Host(self.w, root)
         self.files = _Files()
         self.ports = Ports(slots=_Slots(self.w), reserve=_Reserve(self.w), mail=_Mail(self.w), label=_Label(self),
                            release=_Release(self.w), crypt=_Crypt(), files=self.files, host=self.host,

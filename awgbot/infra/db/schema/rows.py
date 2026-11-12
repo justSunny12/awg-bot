@@ -99,15 +99,18 @@ def _device_from_row(row) -> Optional["models.Device"]:
 
 
 def _link_conf_params(link_if: str) -> tuple[int, str]:
-    """(ListenPort, /30 линка) из живого конфига интерфейса на ВПС; конфига
-    нет (тесты, свежая машина) — умолчания первого слота из config."""
+    """(ListenPort, /30 линка) из живого конфига интерфейса на ВПС (у службы хоста,
+    без ключей); конфига нет (тесты, свежая машина) — умолчания первого слота из
+    config. Конфиг есть, а не прочитан, или служба хоста не ответила — исключение
+    (`OSError`, `HostFilesRefused`): умолчание вместо порта слота выглядело бы
+    ручной сменой порта."""
     import re
-    from pathlib import Path
     from awgbot.common import config
+    from awgbot.infra import hostfiles
     port, cidr = config.ROUTING_LINK_PORTS[0], config.ROUTING_LINK_CIDRS[0]
     try:
-        text = Path(config.AWG_DIR, f"{link_if}.conf").read_text(encoding="utf-8")
-    except OSError:
+        text = hostfiles.open_text(link_if)
+    except FileNotFoundError:
         return port, cidr
     m = re.search(r"(?m)^\s*ListenPort\s*=\s*(\d+)", text)
     if m:

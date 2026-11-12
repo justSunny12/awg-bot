@@ -36,8 +36,9 @@ def _host(tmp_path, monkeypatch, *, phrase: str = PHRASE):
     monkeypatch.setattr(cfg, "DB_PATH", db_path)
     monkeypatch.setattr(cfg, "CONF_DIR", conf)
     monkeypatch.setattr(cfg, "ENV_PATH", env)
-    from awgbot.infra import awg
-    monkeypatch.setattr(awg, "read_local", lambda p: "[Interface]\nPrivateKey = DUMMY\n")
+    # конфиг интерфейса сервера отдаёт служба хоста (выгрузкой копии): он — у неё
+    from awgbot.infra import coreclient
+    coreclient.caller().awg().put(cfg.AWG_INTERFACE, "[Interface]\nPrivateKey = DUMMY\n", up=False)
 
 
 def test_backup_is_encrypted_with_the_current_phrase(tmp_path, monkeypatch):

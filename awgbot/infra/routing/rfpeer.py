@@ -5,10 +5,11 @@
 
 Файл `reserve/rfpeer.json` в каталоге данных читает обвязка файервола без БД
 (`nftguard/collect.py`): иначе `awg-bot firewall apply` из CLI рисовал бы
-таблицу без правил транзита. Адреса линка пары — из `awgpair.conf`.
+таблицу без правил транзита. Адреса линка пары — из `awgpair.conf` у службы хоста.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import time
@@ -23,6 +24,7 @@ from . import backend, base, marking
 PAIR_IF = policy_core.PAIR_LINK
 RULE_PREF = policy_core.RFPEER_PREF  # 150 — awggr-h зоны
 HANDSHAKE_MAX_S = 180
+log = logging.getLogger("awgbot.routing")
 
 
 def rfpeer_path() -> Path:
@@ -47,11 +49,22 @@ def remove() -> None:
         pass
 
 
-def pair_conf() -> dict:
-    """Адреса и ключ линка пары из его конфига: {"self4", "peer4", "pub"}; нет конфига — пусто."""
+def pair_conf(strict: bool = False) -> dict:
+    """Адреса и ключ линка пары из его конфига (у службы хоста, без ключей связи):
+    {"self4", "peer4", "pub"}; нет конфига — пусто. Конфиг не прочитан или служба
+    хоста не ответила: `strict` — исключение (`OSError`, `HostFilesRefused`): на
+    ответе стоят таблица файервола и `AllowedIPs` пира; иначе — пусто и строка
+    журнала: такой вызывающий берёт прежний адрес из состояния пары или
+    пропускает ход."""
+    from awgbot.infra import hostfiles
     try:
-        text = Path(f"{config.AWG_DIR}/{PAIR_IF}.conf").read_text(encoding="utf-8")
-    except OSError:
+        text = hostfiles.open_text(PAIR_IF)
+    except FileNotFoundError:
+        return {}
+    except (OSError, hostfiles.HostFilesRefused) as e:
+        if strict:
+            raise
+        log.info("линк пары: конфиг не прочитан (%s) — адреса из состояния пары", e)
         return {}
     out: dict = {}
     m = re.search(r"(?m)^\s*Address\s*=\s*([0-9.]+)", text)
@@ -100,8 +113,9 @@ def allowed_ips(pub: str) -> list[str]:
 def allowed_ips_wide(on: bool) -> bool:
     """Расширить (`0.0.0.0/0` сверх /32 второй стороны) или сузить `AllowedIPs` пира линка пары
     в ядре (`awg set` у исполнителя), не в конфиге: там без `Table = off` маршрут по умолчанию
-    ушёл бы в линк. True — что-то менялось."""
-    conf = pair_conf()
+    ушёл бы в линк. True — что-то менялось. Конфиг не прочитан — исключение, а не
+    «менять нечего»."""
+    conf = pair_conf(strict=True)
     pub, peer4 = conf.get("pub"), conf.get("peer4")
     if not pub or not peer4:
         return False

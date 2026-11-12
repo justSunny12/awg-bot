@@ -37,6 +37,7 @@ rsvjrn: Any = None                                  # awgbot.util.rsvjrn
 timeutil: Any = None                                # awgbot.util.timeutil
 access_cache: Any = None                            # awgbot.agent.access_cache — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
+hostfiles: Any = None                               # awgbot.infra.hostfiles — в момент вызова
 wgconf: Any = None                                  # awgbot.util.wgconf — в момент вызова
 ReserveSessionMixin: Any = None                     # прежний класс-примесь: собирает прежний путь
 
@@ -83,7 +84,12 @@ def reserve_connect_address(self) -> tuple[str, int] | None:
 def reserve_channel_secret(self) -> str:
     """PSK линка пары (после сопряжения) или закрытый ключ стороны принявшего
     (в сопряжении: у принявшего — свой, у пригласившего — из вывода --stage)."""
-    conf = self._pair_conf_text()
+    try:
+        conf = self._pair_conf_text()
+    except (OSError, hostfiles.HostFilesRefused) as e:
+        # ключа нет — канала нет (слушатель закрывает соединение, клиент ждёт повтора); причина — в журнал
+        log.warning("резерв: конфиг линка пары не прочитан (%s) — ключа канала нет", e)
+        return ""
     if not conf:
         return ""
     try:
@@ -100,13 +106,13 @@ def reserve_channel_secret(self) -> str:
     return str(st.get("peer_priv") or "")
 
 def _pair_conf_text(self) -> str:
+    """Конфиг линка пары целиком (ключ канала выводится из его общего или
+    закрытого ключа) — выгрузкой службы хоста: каталог root. Конфига нет —
+    пусто. Не прочитан или служба хоста не ответила — исключение (`OSError`,
+    `HostFilesRefused`): «конфига нет» и «не узнать» — разные ответы."""
     env = self._pair_env()
-    path = f"{config.AWG_DIR}/{env['PAIR_IF']}.conf"
-    try:
-        with open(path, encoding="utf-8") as f:
-            return f.read()
-    except OSError:
-        return ""
+    got = hostfiles.export("pair", env['PAIR_IF'])
+    return got[0][1].decode("utf-8") if got else ""
 
 # ── hello и st ──────────────────────────────────────────────────────────
 

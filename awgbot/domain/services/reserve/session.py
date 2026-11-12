@@ -21,6 +21,7 @@ _wire.inject(_m, {
 _wire.late(_m, {
     'access_cache': ('awgbot.agent', 'access_cache'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
+    'hostfiles': ('awgbot.infra', 'hostfiles'),
     'wgconf': ('awgbot.util', 'wgconf'),
 })
 _m.ReserveSessionMixin = _wire.mixin('ReserveSessionMixin', _m, '',

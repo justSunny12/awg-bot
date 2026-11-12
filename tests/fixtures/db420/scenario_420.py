@@ -30,6 +30,7 @@ import pytest
 from awgbot.core import config, settings
 from awgbot.core.blocks import ClientBlock, DeviceBlock
 from awgbot.infra import awg
+from awgbot.infra import coreclient
 from awgbot.util import timeutil, wgkeys
 from tests.integration import _reserve_common
 
@@ -374,6 +375,8 @@ def _pair(services, rsv, monkeypatch, tmp_path, peer_admin: int) -> None:
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "MIGRATION_INTERFACE", "")
     monkeypatch.setattr(awg, "read_local", lambda path: LIVE, raising=False)
+    # конфиг интерфейса для пакета резерва выгружает служба хоста: он — у неё (подставной хост)
+    coreclient.caller().awg().put(config.AWG_INTERFACE, LIVE, up=False)
     world = rm.DnsWorld()
     for name in ("read_authoritative", "read_system", "provider_for"):
         monkeypatch.setattr(dnsapi, name, getattr(world, name))

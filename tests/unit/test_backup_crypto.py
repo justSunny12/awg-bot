@@ -177,9 +177,9 @@ def test_db_snapshot_carries_transactions_still_in_the_wal(tmp_path):
 def test_backup_extra_is_the_servers(services, make_active_client, monkeypatch, tmp_path):
     """Один список «что сверх БД» на копию из чата, по почте и awg-bot backup:
     конфиг интерфейса и линки слотов; шлюзовой ветки состава больше нет."""
-    from awgbot.infra import awg
-    monkeypatch.setattr(awg, "read_local", lambda p: "[Interface]\nPrivateKey = DUMMY\n")
     awgdir = tmp_path / "awg"; awgdir.mkdir()
+    # конфиг интерфейса сервера отдаёт служба хоста (выгрузкой копии): он — у неё
+    (awgdir / f"{cfg.AWG_INTERFACE}.conf").write_text("[Interface]\nPrivateKey = DUMMY\n", encoding="utf-8")
     (awgdir / "awglink.conf").write_text("link", encoding="utf-8")
     monkeypatch.setattr(cfg, "AWG_DIR", str(awgdir))
     dev = services.add_device(make_active_client(device_limit=3).id, "pi")

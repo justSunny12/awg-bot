@@ -221,8 +221,13 @@ class Files(Protocol):
 
 
 class Host(Protocol):
-    def awg_conf(self) -> str | None:
-        """Конфиг интерфейса AWG сервера; не прочитан — `None`."""
+    def backup_files(self, main: str, links: Sequence[str], pair: str | None) -> list[tuple[str, bytes]]:
+        """Файлы хоста с ключами для копии — (имя в копии, байты) по порядку:
+        конфиг интерфейса сервера `main` (`awg/<имя>.conf`), по каждому линку из
+        `links` его шлюзовая сторона (`root/gw-<линк>.conf`) и сторона сервера
+        (`awg/<линк>.conf`), линк пары `pair`. Файла нет — его нет и в ответе;
+        файл есть, а не прочитан, или служба хоста не ответила — исключение:
+        копия без него выглядела бы полной."""
 
     def restore(self, copy: str, release: str, version: str) -> None:
         """`awg-bot restore --yes` у службы хоста — временным юнитом вне групп

@@ -7,15 +7,15 @@ _archive.py — копии (см. __init__): состав копии серве�
 (схема 3; поля базы и правило приёма — `_accept`),
 state/bot.db, state/conf/*.yaml (все настройки, из UI и не из UI),
 state/env (токены и id админа), awg/<iface>.conf (интерфейс AWG сервера и
-сторона ВПС каждого линка) и root/gw-<линк>.conf (выданные шлюзовые стороны).
+сторона ВПС каждого линка) и root/gw-<линк>.conf (выданные шлюзовые стороны) —
+их выгружает служба хоста (порт `Host`).
 Сборщик один — копия из чата, по почте, по событию и `awg-bot backup`
 (tools/snapshot). Открытых копий нет: без фразы файла нет. В каталоге копий
 остаются последние KEEP_BACKUPS.
 
 Снимок базы — оператор всей базы: backup API SQLite в отдельный файл рядом с
 базой и вырезка в нём того, что в копию не идёт (по реестру владения). Файлы
-хоста (настройки, окружение, конфиги линков, каталог копий) читает и пишет порт
-`Files`.
+хоста (настройки, окружение, каталог копий) читает и пишет порт `Files`.
 """
 from __future__ import annotations
 
@@ -126,30 +126,14 @@ def db_snapshot_bytes(path: str | Path) -> bytes | None:
 def extra(m: Backups) -> Extra:
     """Что кладём в копию сверх БД/conf/env. Один список на все случаи:
     копия из чата, по почте и `awg-bot backup` (tools/snapshot.py)."""
-    out: Extra = []
-
-    def add_file(path: str, name: str) -> None:
-        try:
-            out.append((name, m.p.files.read(Path(path))))
-        except OSError:
-            pass
-
-    # конфиг awg-интерфейса (единственная копия вне сервера)
-    conf = m.p.host.awg_conf()
-    if conf is not None:
-        out.append((f"awg/{m.p.setup.awg_interface()}.conf", conf.encode("utf-8")))
-    # линки шлюзов: без них новая машина не соберёт ни один бандл и не
-    # примет ни одну сессию канала — восстановление кончалось бы переустановкой шлюзов
-    for gw in m.p.slots.gateways():
-        add_file(os.path.join(m.p.label.root_dir(), f"gw-{gw.link_if}.conf"), f"root/gw-{gw.link_if}.conf")
-        add_file(os.path.join(m.p.setup.awg_dir(), f"{gw.link_if}.conf"), f"awg/{gw.link_if}.conf")
-    # линк пары серверов (резерв): без него восстановленный сервер не выйдет
-    # на связь с резервом; чужой пакет, доли и хранилище гостя в бэкап не идут
+    # Конфиг awg-интерфейса (единственная копия вне сервера); линки шлюзов: без них новая машина не
+    # соберёт ни один бандл и не примет ни одну сессию канала — восстановление кончалось бы
+    # переустановкой шлюзов; линк пары серверов (резерв): без него восстановленный сервер не выйдет
+    # на связь с резервом. Чужой пакет, доли и хранилище гостя в бэкап не идут. Каталоги — root, в
+    # файлах ключи: их выгружает служба хоста, и непрочитанный файл копию не пропускает молча
     peer = m.p.reserve.peer()
-    if peer is not None:
-        add_file(os.path.join(m.p.setup.awg_dir(), f"{peer.get('pair_if') or 'awgpair'}.conf"),
-                 f"awg/{peer.get('pair_if') or 'awgpair'}.conf")
-    return out
+    pair = str(peer.get("pair_if") or "awgpair") if peer is not None else None
+    return list(m.p.host.backup_files(m.p.setup.awg_interface(), [gw.link_if for gw in m.p.slots.gateways()], pair))
 
 
 def archive(m: Backups, more: Extra | None = None) -> tuple[bytes, bool]:

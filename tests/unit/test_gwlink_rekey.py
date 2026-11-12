@@ -25,6 +25,8 @@ import datetime
 import types
 
 import pytest
+
+from tests.corekit import on_disk
 from nacl.public import PrivateKey
 
 from awgbot.common import config
@@ -82,6 +84,7 @@ class _Vps:
                 p = str(self.root / p[len("/root/"):])
             return real_open(p, *a, **kw)
         monkeypatch.setattr(rekeymod, "open", _open, raising=False)
+        on_disk("/root", self.root)                   # выданные стороны линков читает служба хоста
         self.vps_priv, self.vps_pub = keypair()
         self.gw_priv, self.gw_pub = keypair()
         self.live = self.awg / "awglink.conf"

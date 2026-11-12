@@ -31,6 +31,7 @@ from typing import Any, Final, TypeVar, cast
 from awgbot.common import config
 from awgbot.core import callers
 from awgbot.core.dns import api as dns_api
+from awgbot.core.files import api as files_api
 from awgbot.core.fw import api as fw_api
 from awgbot.core.iface import api as iface_api
 from awgbot.core.route import api as route_api
@@ -108,6 +109,11 @@ def fw() -> fw_api.Api:
 def iface() -> iface_api.Api:
     """Интерфейсы AWG: пиры, параметры, перезапуск."""
     return _stub("iface", iface_api.Api)
+
+
+def files() -> files_api.Api:
+    """Файлы хоста с ключами целиком: шлюзовая сторона линка, выгрузки копии, пакета и канала пары."""
+    return _stub("files", files_api.Api)
 
 
 def route() -> route_api.Api:

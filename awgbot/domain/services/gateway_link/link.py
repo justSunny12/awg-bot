@@ -1,8 +1,8 @@
 """link.py — скрипт линка и сборка файла конфигурации шлюза.
 
 Тело — у модуля слотов агента (`agent/slots/link/_script.py`); здесь прежние имена
-методов и то, что читает файлы хоста для порта модуля: юниты линка, ключ линка,
-живой конфиг линка.
+методов и то, что читает файлы хоста для порта модуля: юниты линка, ключ линка и
+живой конфиг линка (оба — у службы хоста).
 """
 
 from __future__ import annotations
@@ -75,10 +75,11 @@ class LinkScriptMixin:
     # ── ключ линка ───────────────────────────────────────────────────────────
 
     def _link_privkey(self, gw=None) -> str:
+        from awgbot.infra import hostfiles
         from awgbot.util import bundlecrypt
         link_if = gw.link_if if gw is not None else (config.ROUTING_GW_INTERFACE or "awglink")
         try:
-            with open(f"/root/gw-{link_if}.conf", encoding="utf-8") as f:
-                return bundlecrypt.read_privkey(f.read())
-        except (OSError, ValueError) as e:
+            # шлюзовая сторона с закрытым ключом шлюза — у службы хоста: каталог /root процессу закрыт
+            return bundlecrypt.read_privkey(hostfiles.side(link_if))
+        except (OSError, hostfiles.HostFilesRefused, ValueError) as e:
             raise ServiceError(f"ключ линка не прочитан: {e}")

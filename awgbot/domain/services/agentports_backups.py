@@ -294,15 +294,12 @@ class Files:
 
 
 class Host:
-    """Конфиг интерфейса AWG и запуск восстановления службой хоста. Без экземпляра:
+    """Файлы хоста для копии и запуск восстановления службой хоста. Без экземпляра:
     запуск восстановления прежний слой зовёт и с класса."""
 
-    def awg_conf(self):
-        from awgbot.infra import awg
-        try:
-            return awg.read_local(config.CONF_PATH)
-        except awg.AwgError:
-            return None
+    def backup_files(self, main, links, pair):
+        from awgbot.infra import hostfiles
+        return hostfiles.export("backup", main, tuple(links), pair)
 
     def restore(self, copy, release, version) -> None:
         from awgbot.infra.updates import install

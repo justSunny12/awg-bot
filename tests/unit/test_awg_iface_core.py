@@ -28,11 +28,13 @@ import threading
 import pytest
 
 from awgbot.common import config
+from awgbot.core.iface.ops import PSK_NAME
 from awgbot.core.os.host import Done
 from awgbot.infra import awg, coreclient, zonexec
 from awgbot.infra.awg import iface_zone, parsers
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.util import awgconf, probenet, wgkeys
+from tests.corekit import File
 
 pytestmark = pytest.mark.unit
 
@@ -63,13 +65,13 @@ def _cp(stdout=b"", returncode=0):
 
 @pytest.fixture
 def host(core_inproc, monkeypatch):
-    """awg0 с конфигом CONF на хосте core; общий ключ — файл, который бот читает сам."""
+    """awg0 с конфигом CONF на хосте core; общий ключ — файл рядом, его тоже отдаёт core."""
     monkeypatch.setattr(config, "GUEST", False)
     a = core_inproc.awg().put("awg0", CONF)
+    core_inproc.host.files[f"{a.dir}/{PSK_NAME}"] = File((PSK + "\n").encode(), 0o600)
 
     def read_local(path):
-        assert path == config.PSK_PATH, f"бот сам прочитал {path}: это делает core"
-        return PSK + "\n"
+        pytest.fail(f"бот сам прочитал {path}: это делает core")
     monkeypatch.setattr(awg, "read_local", read_local)
     awg.invalidate_server_params()
     yield a
@@ -143,7 +145,7 @@ def test_server_params_have_the_same_form_as_the_previous_path(host, monkeypatch
 
 def test_server_params_come_from_core_not_from_the_bot(host, core_inproc):
     awg.read_server_params(force=True)
-    assert core_inproc.calls == ["iface.params"], core_inproc.calls
+    assert core_inproc.calls == ["iface.params", "iface.psk"], core_inproc.calls
     assert ("awg", "pubkey") in core_inproc.host.commands()
 
 

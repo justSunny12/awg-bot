@@ -20,6 +20,7 @@ import subprocess
 import pytest
 
 from awgbot.common import config
+from awgbot.core.iface.ops import PSK_NAME
 from awgbot.core.os.host import Done
 from awgbot.domain.services.reserve.liveness import ReserveLivenessMixin
 from awgbot.infra import awg, coreclient
@@ -87,10 +88,11 @@ def test_read_local_that_cannot_read_is_awg_error_as_the_program_refusal_was(tmp
 
 @pytest.fixture
 def server(core_inproc, tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "PSK_PATH", str(tmp_path / "psk.key"))
+    # общий ключ — файл каталога AWG у службы хоста: тест кладёт его в свой каталог, служба читает оттуда
     core_inproc.awg().put(config.AWG_INTERFACE, CONF)
+    core_inproc.disk(core_inproc.awg().dir, tmp_path)
     awg.invalidate_server_params()
-    yield tmp_path / "psk.key"
+    yield tmp_path / PSK_NAME
     awg.invalidate_server_params()
 
 
@@ -98,7 +100,7 @@ def test_the_shared_key_is_read_from_its_file(server, core_inproc):
     server.write_text(K2 + "\n", encoding="utf-8")
     got = awg.read_server_params(force=True)
     assert got["psk"] == K2 and got["listen_port"] == 43125
-    assert core_inproc.calls == ["iface.params"], "остальное — у службы хоста, одним вопросом"
+    assert core_inproc.calls == ["iface.params", "iface.psk"], "остальное — у службы хоста"
 
 
 def test_a_shared_key_that_cannot_be_read_gives_no_params_and_is_not_cached(server):

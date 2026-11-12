@@ -1,8 +1,8 @@
 """rekey.py — смена ключей линка на ВПС: стадия, ответы шлюза, переключение, фиксация по hello новым ключом, сроки, возврат на старте.
 
 Тело — у модуля слотов агента (`agent/slots/rekey/`); здесь прежние имена методов
-и тело link_next: оно читает файлы .next линка (тесты подменяют `open` этого
-модуля), его зовёт и модуль — портом.
+и тело link_next: оно читает файлы .next линка (у службы хоста), его зовёт и
+модуль — портом.
 """
 from __future__ import annotations
 
@@ -75,13 +75,14 @@ class RekeyMixin:
         st = self.gateway_rekey(slot_id)
         if not stage and st.get("state") not in ("staged", "asked"):
             return None
+        from awgbot.infra import hostfiles
         vps_next, gw_next = self._rekey_paths(gw)
         try:
-            with open(gw_next, encoding="utf-8") as f:
-                gconf = wgconf.parse(f.read())
-            with open(vps_next, encoding="utf-8") as f:
-                vconf = wgconf.parse(f.read())
-        except (OSError, wgconf.WgConfError) as e:
+            # новые ключи обеих сторон — у службы хоста: шлюзовой — целиком (она едет шлюзу),
+            # сервера — без ключей (нужен только открытый ключ пира)
+            gconf = wgconf.parse(hostfiles.text(gw_next))
+            vconf = wgconf.parse(hostfiles.text(vps_next))
+        except (OSError, hostfiles.HostFilesRefused, wgconf.WgConfError) as e:
             log.warning("ключи линка: слот %s, .next не прочитан: %s", slot_id, e)
             return None
         gconf.comments = []
