@@ -45,7 +45,8 @@ rebase.py — часть пакета rsvjrn (см. __init__): перенос х
 - `tmerge` — обе строки на месте — сложить; иначе пропуск.
 
 Применённое пишется обычным соединением держателя — захват превращает его в
-события его эпохи, и они идут второй стороне обычным порядком. Отчёт — полный
+события его эпохи, и они идут второй стороне обычным порядком; момент у них —
+события хвоста, которое их породило (moments.stamp), а не переноса. Отчёт — полный
 список спорного (`Report.disputed`), без обрезки: у каждой записи `won` — чьё
 значение осталось (`holder` или `tail`); строки и снимок списка делает основа.
 """
@@ -239,9 +240,12 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
                                      "orphan": True, "won": HOLDER})
                 continue
             n0 = len(rpt.disputed)
+            top = _moments.top(conn) if "jrn_events" in tables else None
             conn.execute("SAVEPOINT jrn_rb")
             try:
                 n = _event(conn, ev, id_map, tables, rpt, born, mom)
+                if top is not None:
+                    _moments.stamp(conn, top, ev.at)           # момент решения — хвоста, а не переноса
                 conn.execute("RELEASE jrn_rb")
             except sqlite3.IntegrityError as e:
                 conn.execute("ROLLBACK TO jrn_rb")

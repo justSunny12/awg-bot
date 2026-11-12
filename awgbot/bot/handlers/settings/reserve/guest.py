@@ -7,6 +7,7 @@ from __future__ import annotations
 from aiogram import F
 from aiogram.types import CallbackQuery
 
+from awgbot.bot import ui
 from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.keyboards import reserve as rkb
@@ -102,8 +103,10 @@ async def rearm_go(cb: CallbackQuery, services, **_):
         return
     await _render(cb, "rsv", services)
     if got.get("superseded"):
-        await cb.answer(st_t.rearm_done_superseded(int(got["superseded"]), await call(services.reserve_peer_name)),
-                        show_alert=True)
+        # имя основы — как записано у пары: запасное слово имени второго сервера здесь — «резерв», а
+        # второй стороной у резерва стоит основа; нет имени — словами, как в сводке
+        name = str((await call(services.reserve_peer) or {}).get("name") or "")
+        await cb.answer(ui.toast(st_t.rearm_done_superseded(int(got["superseded"]), name)), show_alert=True)
         return
     await cb.answer(st_t.REARM_DONE)
 

@@ -178,7 +178,10 @@ def tail_line(d: dict[str, Any], profile: str, device: str, taken_by: str, reser
     else:
         subject = f"профиль {profile or '?'}"
     if kind == "unique" and table == "claims":
-        # код той же цели (приглашение профиля, передача устройства) выпустили обе стороны
+        # код той же цели (приглашение профиля, передача устройства) выпустили обе стороны; в своём
+        # хвосте (self) обе стороны — этот сервер до переезда и после него
+        if variant == "self":
+            return f"{subject}: код поменяли и до переезда, и после него — остался выпущенный после переезда"
         return f"{subject}: код поменяли и там, и здесь — {holder} остался свой"
     if kind == "unique":
         return (f"{subject} — его адрес занял {taken_by}, заведённый {holder}. Выдай «{device}» конфигурацию заново"
@@ -218,13 +221,18 @@ def _tail_subject(variant: str, reserve: str) -> str:
     return f"Изменения, сделанные здесь перед переездом на {_n(reserve)}"
 
 
-def tail_replaced(variant: str, reserve: str, moved: int, lines: list[str], total: int, more: str = "") -> str:
-    """Сводное уведомление по переносу хвоста с заменёнными правками: факт двумя числами
-    (перенесено — нулём не выводится; заменено более поздними решениями), пять строк и «и ещё
-    N» (more — готовая строка-хвост ссылкой на снимок всего списка; пусто — текстом)."""
+def tail_replaced(variant: str, reserve: str, moved: int, lines: list[str], total: int, more: str = "", *,
+                  replaced: int | None = None) -> str:
+    """Сводное уведомление по переносу хвоста со спорным: факт двумя числами (перенесено;
+    заменено более поздними решениями — `replaced`, по умолчанию `total`; нули не выводятся),
+    пять строк и «и ещё N» по всем `total` записям (more — готовая строка-хвост ссылкой на
+    снимок всего списка; пусто — текстом). Правка хвоста, выигравшая спор, — в «перенесено», а
+    не в «заменено»; запись иной природы (строки нет, значение занято) — только своей строкой."""
     shown = lines[:TAIL_LINES_MAX]
-    done = f"перенесено — {int(moved)}, " if int(moved) else ""
-    text = f"ℹ️ {_tail_subject(variant, reserve)}: {done}заменено более поздними решениями — {int(total)}"
+    gone = int(total) if replaced is None else int(replaced)
+    facts = ([f"перенесено — {int(moved)}"] if int(moved) else []) + \
+        ([f"заменено более поздними решениями — {gone}"] if gone else [])
+    text = f"ℹ️ {_tail_subject(variant, reserve)}" + (f": {', '.join(facts)}" if facts else "")
     text += "".join(f"\n• {line}" for line in shown)
     rest = int(total) - len(shown)
     if rest > 0:

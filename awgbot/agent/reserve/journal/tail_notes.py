@@ -4,9 +4,10 @@ tail_notes.py — часть пакета journal (см. __init__): уведом
 возврате ему права записи, guestj).
 
 Спорное перенос разрешает сам (rsvjrn.rebase: позднее решение главнее), здесь —
-только сказать администратору, что вышло. Ничего не заменено — Т-Ж5 числом. Есть
-заменённое — сводное: факт двумя числами (перенесено; заменено более поздними
-решениями), первые TAIL_LINES_MAX строк по записям отчёта — профиль и устройство
+только сказать администратору, что вышло. Спорного нет — Т-Ж5 числом. Есть
+спорное (и когда все правки хвоста выиграли: значения держателя заменены) — сводное: факт двумя числами (перенесено; заменено более поздними
+решениями — `replaced`, то же число, что во всплывашке возврата записи гостю;
+нули не выводятся), первые TAIL_LINES_MAX строк по записям отчёта — профиль и устройство
 ссылками или экранированным текстом, чьё значение осталось и чьё заменено (`won`
 записи), кто занял уникальное; весь список — снимком в базе этого бота (у основы
 он переживает `--wipe` резерва), хвост — ссылкой на него. Тексты —
@@ -30,6 +31,23 @@ profile_link: Any = None                            # awgbot.util.textfmt.base.p
 rt: Any = None                                      # awgbot.domain.notices.reserve_tail — в момент вызова
 snap_param_sync: Any = None                         # awgbot.infra.db.listsnap.snap_param — в момент вызова
 ReserveTailNotesMixin: Any = None                   # прежний класс-примесь: собирает прежний путь
+
+
+# виды спорного, где правка хвоста проиграла более позднему решению держателя (rsvjrn.rebase);
+# строки уже нет, значение занято, отказ базы — не «более позднее решение»: своей строкой, без счёта
+_LATER_KINDS = ("column", "delete")
+
+
+def replaced(disputed: list[dict], total: int = 0) -> int:
+    """Сколько правок хвоста заменено более поздними решениями держателя — одно число заголовка
+    сводки и всплывашки возврата записи гостю: спорное по колонке и удалению, где осталось значение
+    держателя (`won` не `tail`; записи без `won` — держателя). Выигравшая хвостом — в «перенесено».
+    `total` больше списка (список отчёта обрезан при передаче) — остаток, которого нет строками,
+    считается как прежде, заменённым. Запись без вида строка сводки показывает спором по колонке —
+    так она и считается."""
+    n = sum(1 for d in disputed
+            if str(d.get("kind") or "column") in _LATER_KINDS and str(d.get("won") or "holder") != "tail")
+    return n + max(0, int(total) - len(disputed))
 
 
 def _tail_names(self) -> tuple[str, str]:
@@ -62,8 +80,9 @@ def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int
                                 rows, new=True, n=total, missing=total - len(rows), tail_note=note)
         if param:
             more = more_line(total - len(lines), bot, param)
-    return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_replaced(variant, name, moved, lines, total, more),
-                         silent=True, kind=ev.evt_reserveJournal_tail_replaced, variant=variant)]
+    text = rt.tail_replaced(variant, name, moved, lines, total, more, replaced=replaced(disputed, total))
+    return [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
+                         variant=variant)]
 
 def _tail_line(self, d: dict, variant: str) -> str:
     import html
