@@ -177,6 +177,7 @@ POLICY: Final[Mapping[str, Rule]] = {
     "firewall.enable": Rule(roles=ADMINS, via=frozenset({"telegram"})),
     "firewall.disable": Rule(roles=ADMINS),
     "firewall.allow_add": Rule(roles=ADMINS),
+    "firewall.open_ports_put": Rule(roles=ADMINS),
     "firewall.allow_remove": Rule(roles=ADMINS),
     "firewall.trial_start": Rule(roles=ADMINS, via=_REMOTE),
     "firewall.trial_attach": _OWN,

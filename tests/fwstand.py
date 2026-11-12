@@ -18,7 +18,7 @@ from awgbot.agent.firewall.spec.sources import Facts
 from awgbot.agent.kernel import state, tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.core.fw.model import HostPut, HostSpec, HostState
+from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 
 T0 = datetime(2026, 11, 12, 12, 0, 0, tzinfo=STORE_TZ)
 
@@ -73,6 +73,14 @@ class Core:
         return HostState(table=self.accepted is not None, accepted=self.accepted is not None, in_file=True,
                          nat=True, try_left=self._left())
 
+    def host_set(self, name: str) -> SetLive:
+        """Набор устройств администратора — из того, что стоит в ядре; другие наборы стенду не нужны."""
+        self._gate("host_set")
+        spec = self.live()
+        if spec is None or name != "admin4":
+            return SetLive(present=False)
+        return SetLive(present=True, elems=tuple(spec.tunnel_admin4))
+
     def live(self) -> HostSpec | None:
         """Что стоит в ядре сейчас: пробная, пока идёт её срок, иначе принятая."""
         return self.trying if self._left() > 0 else self.accepted
@@ -82,6 +90,8 @@ class Settings:
     def __init__(self) -> None:
         self.list: list[str] = []
         self.on = False
+        self.tcp: list[int] = []                       # прочие открытые порты
+        self.udp: list[int] = []
         self.watch: Callable[[], None] | None = None   # наблюдатель настроек: зовётся после каждой записи
         self.puts: list[dict] = []
 
@@ -91,8 +101,15 @@ class Settings:
     def enabled(self) -> bool:
         return self.on
 
-    def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None) -> None:
-        self.puts.append({"allow": None if allow is None else list(allow), "enabled": enabled})
+    def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None,
+            open_tcp: Sequence[int] | None = None, open_udp: Sequence[int] | None = None) -> None:
+        rec: dict = {"allow": None if allow is None else list(allow), "enabled": enabled}
+        if open_tcp is not None or open_udp is not None:
+            rec.update(open_tcp=None if open_tcp is None else list(open_tcp),
+                       open_udp=None if open_udp is None else list(open_udp))
+            self.tcp = list(open_tcp) if open_tcp is not None else self.tcp
+            self.udp = list(open_udp) if open_udp is not None else self.udp
+        self.puts.append(rec)
         if allow is not None:
             self.list = list(allow)
         if enabled is not None:
@@ -106,11 +123,14 @@ class Src:
         self._settings = settings
         self.admin: list[str] = ["10.8.1.2"]
         self.awg_ports: list[int] = [51820]            # состав сети: смена — другая таблица при любом фильтре
+        self.zone_link_ports: list[int] = []
 
     def facts(self) -> Facts:
-        return Facts(ssh_port=2222, allow=tuple(self._settings.list), enabled=self._settings.on, open_tcp=(),
-                     open_udp=(), tunnel_nets4=("10.8.1.0/24",), tunnel_ifs=("awg0",), awg_ports=tuple(self.awg_ports),
-                     zone_link_ports=(), link_ifs=(), link_peers4=(), channel_port=0, wan_ifs=("eth0",))
+        return Facts(ssh_port=2222, allow=tuple(self._settings.list), enabled=self._settings.on,
+                     open_tcp=tuple(self._settings.tcp), open_udp=tuple(self._settings.udp),
+                     tunnel_nets4=("10.8.1.0/24",), tunnel_ifs=("awg0",), awg_ports=tuple(self.awg_ports),
+                     zone_link_ports=tuple(self.zone_link_ports), link_ifs=(), link_peers4=(), channel_port=0,
+                     wan_ifs=("eth0",))
 
     def admin_addrs(self):
         return list(self.admin)

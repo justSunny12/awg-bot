@@ -13,6 +13,12 @@
   {"refuse": op}     служба хоста отказывает в операции `op` («не отвечает»)
   {"live": [...]}    набор устройств администратора в ядре
   {"answers": [...]} ответы человека в терминале для следующей команды
+  {"aged": N}        срок последней кончившейся пробы — N секунд назад
+  {"down": True}     служба хоста лежит: сборка таблицы отказывает (внешние
+                     интерфейсы не узнать), операции таблицы — «не отвечает»
+
+Начальное состояние: фильтр, список входа, устройства администратора, есть ли
+принятая таблица, прочие открытые порты (`tcp`, `udp`).
 
 Адреса — только IPv4 без имён: имя резолвится, и вывод зависел бы от резолва.
 """
@@ -24,11 +30,14 @@ ADMIN = ["10.8.1.2"]
 
 TUNNEL_NETS = ["10.8.1.0/24"]
 UDP_PORTS = [51820]
+HOST_DOWN = "DUMMY-host-down"            # слова отказа сборки таблицы: их складывает прежний слой
 
 
-def _s(steps, enabled=False, allow=(), admin=(), accepted=True):
-    return {"start": {"enabled": enabled, "allow": list(allow), "admin": list(admin), "accepted": accepted},
-            "steps": steps}
+def _s(steps, enabled=False, allow=(), admin=(), accepted=True, tcp=(), udp=()):
+    start = {"enabled": enabled, "allow": list(allow), "admin": list(admin), "accepted": accepted}
+    if tcp or udp:
+        start.update(tcp=list(tcp), udp=list(udp))
+    return {"start": start, "steps": steps}
 
 
 SCENARIOS: dict[str, dict] = {
@@ -80,4 +89,23 @@ SCENARIOS: dict[str, dict] = {
     "apply_on": _s([["apply"]], enabled=True, allow=[A]),
     "apply_refused": _s([{"refuse": "host_put"}, ["apply"]], enabled=True, allow=[A]),
     "help": _s([["bogus"]]),
+    # устройства администратора при выключенном фильтре — в выводе, как прежде
+    "status_off_admin": _s([["status"]], admin=ADMIN),
+    "setup_off_admin": _s([["setup", "--allow", "203.0.113.7", "--yes"]], admin=ADMIN),
+    # мастер: что показывает и оставляет по Enter — из настроек; прочие порты пишет сразу
+    "setup_wizard_kept": _s([{"answers": ["", "", "", "y"]}, ["setup"]], allow=[A], admin=ADMIN, tcp=[8443],
+                            udp=[51821]),
+    "setup_wizard_cleared": _s([{"answers": ["203.0.113.7", "-", "53 5353", "y"]}, ["setup"]], tcp=[8443]),
+    "setup_wizard_bad_ports": _s([{"answers": ["203.0.113.7", "80 x"]}, ["setup"]], tcp=[8443]),
+    "setup_wizard_declined": _s([{"answers": ["203.0.113.7", "8443", "", "n"]}, ["setup"]]),
+    # подтверждение без идущей проверки: давняя неподтверждённая — не помеха, недавняя — отказ
+    "confirm_long_after_expired": _s([["deny", "198.51.100.9"], {"expire": True}, ["rollback"], {"aged": 7200},
+                                      ["confirm"]], enabled=True, allow=[A, B]),
+    "confirm_within_hour_after_expired": _s([["deny", "198.51.100.9"], {"expire": True}, ["rollback"],
+                                             {"aged": 1800}, ["confirm"]], enabled=True, allow=[A, B]),
+    "confirm_long_after_rollback_off": _s([["setup", "--allow", "203.0.113.7", "--yes"], ["rollback"],
+                                           {"aged": 7200}, ["confirm"]]),
+    # служба хоста лежит — отказ её словами, ничего не поставлено
+    "setup_host_down": _s([{"down": True}, ["setup", "--allow", "203.0.113.7", "--yes"]]),
+    "status_host_down": _s([{"down": True}, ["status"]], enabled=True, allow=[A], admin=ADMIN),
 }

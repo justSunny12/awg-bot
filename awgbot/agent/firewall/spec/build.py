@@ -50,7 +50,7 @@ def build(src: Sources, allow: Sequence[str] | None = None, filter: bool | None 
     links = list(f.link_ifs)
     entries = list(allow) if allow is not None else list(f.allow)
     a = allowed(entries, resolve, src.held_hosts)
-    admin = sorted({str(ipaddress.ip_address(x)) for x in src.admin_addrs() if is_ipv4(x)}, key=ipaddress.ip_address)
+    admin = admin4(src.admin_addrs())
     extra = [int(p) for p in src.channel_extra() if int(p) and int(p) != f.channel_port]
     pair, probe, ztg = f.pair, f.probe, f.zone_tg
     host = HostSpec(
@@ -93,6 +93,12 @@ def build(src: Sources, allow: Sequence[str] | None = None, filter: bool | None 
         rfp_self4=_addr(f.rfp_self4),
     )
     return Spec(host=_with_zone(host, f.zone), unresolved=tuple(a.bad), held=tuple(a.held))
+
+
+def admin4(addrs: Sequence[str]) -> list[str]:
+    """Адреса устройств администратора так, как их берёт таблица: только IPv4, без
+    повторов, по порядку адресов."""
+    return sorted({str(ipaddress.ip_address(x)) for x in addrs if is_ipv4(x)}, key=ipaddress.ip_address)
 
 
 def _with_zone(host: HostSpec, z: Zone | None) -> HostSpec:

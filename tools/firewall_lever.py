@@ -65,6 +65,7 @@ def _off_to_chat(rec: dict) -> None:
 
 
 def off() -> int:
+    settings.init(config.CONF_DIR)                   # настройки читает и пишет только рычаг
     try:
         with _db() as db:
             ended = fwtrial.cancel(db, by=_who()) if db is not None else None

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable, Final, Protocol, Sequence
 
 from awgbot.agent.firewall.spec.sources import Sources
-from awgbot.core.fw.model import HostPut, HostSpec, HostState
+from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 
 
 class Refused(Exception):
@@ -13,7 +13,7 @@ class Refused(Exception):
     (`unavailable`, `busy`, `invalid`, `failed`); `why` — причина, если названа
     (`argument` — просьба не по договору, до службы хоста не дошла); `detail` —
     её слова (команда и хвост вывода); `op` — какая её операция отказала
-    (`host_put`, `host_try`, `host_try_end`, `host_state`, `gate`)."""
+    (`host_put`, `host_try`, `host_try_end`, `host_state`, `host_set`, `gate`)."""
 
     def __init__(self, code: str, why: str = "", detail: str = "", op: str = "") -> None:
         super().__init__(f"{op or 'core'}: {code}{' (' + why + ')' if why else ''}{' — ' + detail if detail else ''}")
@@ -34,6 +34,9 @@ class Core(Protocol):
 
     def host_state(self) -> HostState: ...
 
+    def host_set(self, name: str) -> SetLive:
+        """Набор таблицы со слов ядра."""
+
 
 class Settings(Protocol):
     """Настройки файервола установки — пишет прежний слой (модулю они закрыты)."""
@@ -43,9 +46,11 @@ class Settings(Protocol):
 
     def enabled(self) -> bool: ...
 
-    def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None) -> None:
-        """Записать названное. Запись этого модуля наблюдатель настроек второй
-        постановкой не сопровождает — таблицу ставит сам модуль."""
+    def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None,
+            open_tcp: Sequence[int] | None = None, open_udp: Sequence[int] | None = None) -> None:
+        """Записать названное. Список входа и «фильтр включён» наблюдатель
+        настроек второй постановкой не сопровождает — таблицу ставит сам модуль.
+        Прочие порты — сопровождает: по ним таблицу модуль не ставит."""
 
 
 class Host(Protocol):

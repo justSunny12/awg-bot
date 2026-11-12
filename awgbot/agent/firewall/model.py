@@ -19,6 +19,7 @@ from awgbot.proto.types import Addr4, Max, Min, Moment, Port
 # срок пробы, с — те же пределы, что принимает служба хоста (сверяет тест договора)
 TRY_MIN: Final = 30
 TRY_MAX: Final = 900
+ADMIN_SET: Final = "admin4"                              # набор устройств администратора (имя — у службы хоста)
 
 Entry = Annotated[str, Min(1), Max(253)]                 # адрес, сеть или имя хоста
 Entries = Annotated[list[Entry], Max(64)]
@@ -26,6 +27,9 @@ UserName = Annotated[str, Max(32)]                       # кто под sudo в
 TrialSeconds = Annotated[int, Min(TRY_MIN), Max(TRY_MAX)]
 TrialId = Annotated[int, Min(0)]                         # 0 — идущая, какая есть
 TableText = Annotated[str, Max(262_144)]
+# прочие открытые порты — числа, как их назвал человек: что из них порт (1…65535, без повторов), решает
+# сборка таблицы, а в настройках они лежат, как записаны
+OpenPorts = list[int]
 
 Channel = Literal["terminal", "chat", "api"]             # откуда действие: по актору вызова
 Outcome = Literal["confirmed", "rolled", "expired", "cut"]
@@ -55,6 +59,12 @@ class FwState:
     trial_left_s: Annotated[int, Min(0)]                 # сколько осталось идущей пробе; 0 — пробы нет
     ufw: bool                                            # рядом стоит второй владелец правил
     firewalld: bool
+    tunnel_nets4: list[str]                              # подсети туннеля
+    udp_ports: list[Port]                                # порты AWG: интерфейсы сервера и линки шлюзов
+    open_tcp: list[Port]                                 # прочие открытые порты хоста — как их берёт таблица
+    open_udp: list[Port]
+    admins: list[Addr4]                                  # устройства администратора — и при выключенном фильтре
+    admins_live: list[str] | None                        # они же в ядре; None — таблицы или набора нет
 
 
 @dataclass(frozen=True)
@@ -65,6 +75,10 @@ class Preview:
     unresolved: list[Entry]
     filter: bool
     table: TableText
+    ssh_port: Port
+    admin_addrs: list[Addr4]                             # устройства администратора: только с фильтром
+    tunnel_nets4: list[str]
+    udp_ports: list[Port]
 
 
 @dataclass(frozen=True)
@@ -85,7 +99,8 @@ class Trial:
 class TrialEnd:
     """Кончившаяся проба. `now` — что действует по настройкам на её конец (`None` —
     фильтр выключен): итог говорит «вернулось» по факту. `ended_by` — кто снял
-    её своим действием; `told` — итог уже сообщён."""
+    её своим действием; `told` — итог уже сообщён. `until` — её срок: к нему она
+    кончилась бы сама; снятая раньше кончилась не позже него."""
     id: Annotated[int, Min(1)]
     outcome: Outcome
     kind: TrialKind
@@ -96,6 +111,7 @@ class TrialEnd:
     ended_by: By | None
     msg: Annotated[int, Min(0)]
     told: bool
+    until: Moment
 
 
 @dataclass(frozen=True)

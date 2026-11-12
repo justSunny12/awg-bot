@@ -16,16 +16,37 @@
 Модуль здесь — свой экземпляр над теми же портами, что у прежнего слоя: итог,
 который такт планировщика взял на доставку, аренда держит за экземпляром, и
 этот экземпляр его второй раз не возьмёт — как не брал процесс команды.
+
+Факты о хосте, без которых таблица не собирается (внешние интерфейсы при
+молчащей службе хоста), прежний слой отдаёт своим исключением со словами; с
+провода оно ушло бы безымянным сбоем. Здесь оно — отказ службы хоста с теми же
+словами (`op: facts`, слова — в `detail`): команда говорит их, как говорила,
+когда собирала таблицу сама.
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
-from typing import Any
+from typing import Any, Iterator
 
-from awgbot.agent.firewall.model import (Added, Entries, FwState, Off, Preview, Removed, RolledBack, Synced, Trial,
-                                         TrialEnd, TrialId, TrialSeconds, UserName)
+from awgbot.agent.firewall.model import (Added, Entries, FwState, Off, OpenPorts, Preview, Removed, RolledBack, Synced,
+                                         Trial, TrialEnd, TrialId, TrialSeconds, UserName)
 from awgbot.agent.firewall.ops import Firewall
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
+
+FACTS = "facts"                                          # операция в отказе: таблица не собралась по фактам хоста
+
+
+@contextlib.contextmanager
+def _facts_refused() -> Iterator[None]:
+    """Факт о хосте не узнать — отказ службы хоста словами прежнего слоя."""
+    from awgbot.infra import nftguard
+    try:
+        yield
+    except nftguard.GuardError as e:
+        raise ApiError("unavailable", {"via": "core", "op": FACTS, "code": "unavailable", "why": "",
+                                       "detail": str(e)}) from None
 
 
 def fw_cb(key: str, val: str = "") -> str:
@@ -48,10 +69,12 @@ class TerminalFirewall:
 
     # ── чтение ──────────────────────────────────────────────────────────────
     def state(self) -> FwState:
-        return self._fw.state()
+        with _facts_refused():
+            return self._fw.state()
 
     def preview(self, allow: Entries | None = None, filter: bool | None = None) -> Preview:
-        return self._fw.preview(allow, filter)
+        with _facts_refused():
+            return self._fw.preview(allow, filter)
 
     def trial(self) -> Trial | None:
         return self._fw.trial()
@@ -67,13 +90,16 @@ class TerminalFirewall:
 
     # ── действия ────────────────────────────────────────────────────────────
     def sync(self) -> Synced:
-        return self._fw.sync()
+        with _facts_refused():
+            return self._fw.sync()
 
     def enable(self) -> None:
-        self._fw.enable()
+        with _facts_refused():
+            self._fw.enable()
 
     def disable(self, user: UserName = "") -> Off:
-        off = self._fw.disable(user)
+        with _facts_refused():
+            off = self._fw.disable(user)
         if off.trial is not None:
             from awgbot.domain.notices import firewall as notes
             rec = self._record(off.trial)
@@ -81,25 +107,33 @@ class TerminalFirewall:
         return off
 
     def allow_add(self, entries: Entries) -> Added:
-        return self._fw.allow_add(entries)
+        with _facts_refused():
+            return self._fw.allow_add(entries)
+
+    def open_ports_put(self, tcp: OpenPorts, udp: OpenPorts) -> None:
+        self._fw.open_ports_put(tcp, udp)
 
     def allow_remove(self, entries: Entries, seconds: TrialSeconds | None = None, user: UserName = "") -> Removed:
         if self._fw.enabled():
             self._prior()                                # сужение при включённом фильтре — пробой
-        got = self._fw.allow_remove(entries, seconds, user)
+        with _facts_refused():
+            got = self._fw.allow_remove(entries, seconds, user)
         if got.trial is None:
             return got
         return dataclasses.replace(got, trial=self._started(got.trial))
 
     def trial_start(self, allow: Entries, seconds: TrialSeconds, user: UserName = "") -> Trial:
         self._prior()
-        return self._started(self._fw.trial_start(allow, seconds, user))
+        with _facts_refused():
+            got = self._fw.trial_start(allow, seconds, user)
+        return self._started(got)
 
     def trial_attach(self, trial: TrialId, msg: int) -> bool:
         return self._fw.trial_attach(trial, msg)
 
     def confirm(self, trial: TrialId = 0) -> TrialEnd:
-        end = self._fw.confirm(trial)
+        with _facts_refused():
+            end = self._fw.confirm(trial)
         self._outcome(end)                               # итог — в ответе: модуль закрыл его сообщённым
         return end
 

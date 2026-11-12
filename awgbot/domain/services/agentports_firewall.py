@@ -30,7 +30,7 @@ from awgbot.agent.firewall.ops import Conf, Ports, Refused
 from awgbot.agent.firewall.store import Store
 from awgbot.common import config, settings
 from awgbot.core.fw.host import render as core_render
-from awgbot.core.fw.model import HostPut, HostSpec, HostState
+from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 from awgbot.domain.notices.firewall import ARGUMENT, core_refusal
 from awgbot.infra import awg, coreclient, nftguard
 from awgbot.infra.nftguard.apply import GUEST_REFUSED
@@ -41,6 +41,8 @@ T = TypeVar("T")
 
 _ALLOW = "app.firewall.ssh_allow"
 _ENABLED = "app.firewall.enabled"
+_OPEN_TCP = "app.firewall.open_tcp"
+_OPEN_UDP = "app.firewall.open_udp"
 GUEST = "guest"                                          # причина отказа порта у гостевого экземпляра
 
 # операция службы хоста → что не вышло (прежними словами)
@@ -49,6 +51,7 @@ WHAT = {
     "host_try": "пробная таблица файервола",
     "host_try_end": "снятие пробы файервола",
     "host_state": "состояние файервола",
+    "host_set": f"набор {nftguard.SET_TUNNEL_ADMIN}",    # читает только набор устройств администратора
 }
 
 _seen: contextvars.ContextVar[list[tuple[str, object]] | None] = contextvars.ContextVar(
@@ -166,6 +169,11 @@ class _Core:
             raise _guest("host_state")
         return _call("host_state", lambda: coreclient.fw().host_state())
 
+    def host_set(self, name: str) -> SetLive:
+        if config.GUEST:
+            raise _guest("host_set")
+        return _call("host_set", lambda: coreclient.fw().host_set(name))
+
 
 class _Settings:
     """`own_change` — отметка «своя правка» прежнего слоя на время записи."""
@@ -179,12 +187,19 @@ class _Settings:
     def enabled(self) -> bool:
         return bool(nftguard.enabled())
 
-    def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None) -> None:
+    def put(self, *, allow: Sequence[str] | None = None, enabled: bool | None = None,
+            open_tcp: Sequence[int] | None = None, open_udp: Sequence[int] | None = None) -> None:
         with self._own():                                # таблицу ставит модуль: наблюдателю второй раз не нужно
             if allow is not None:
                 settings.set_value(_ALLOW, list(allow))
             if enabled is not None:
                 settings.set_value(_ENABLED, bool(enabled))
+        # прочие порты — без отметки «своя правка»: по ним модуль таблицу не ставит, её переставляет
+        # наблюдатель настроек, как когда эти ключи писала команда терминала сама
+        if open_tcp is not None:
+            settings.set_value(_OPEN_TCP, [int(p) for p in open_tcp])
+        if open_udp is not None:
+            settings.set_value(_OPEN_UDP, [int(p) for p in open_udp])
 
 
 class _Host:

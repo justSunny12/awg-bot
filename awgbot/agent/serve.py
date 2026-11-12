@@ -93,7 +93,7 @@ NOBODY: Final[frozenset[str]] = frozenset()
 # получил терминал. Без такого исполнителя эти действия с провода закрыты, как прочие.
 TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
     "firewall": frozenset({"firewall.sync", "firewall.disable", "firewall.allow_add", "firewall.allow_remove",
-                           "firewall.trial_start", "firewall.confirm", "firewall.rollback"}),
+                           "firewall.trial_start", "firewall.confirm", "firewall.rollback", "firewall.open_ports_put"}),
 }
 
 

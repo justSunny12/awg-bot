@@ -22,8 +22,9 @@ from typing import Callable, Final, Mapping, Sequence
 
 from awgbot.agent.firewall import _put, _tell, _trial
 from awgbot.agent.firewall._ports import Conf, Core, Host, Ports, Refused, Settings
-from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, Added, By, Channel, Entries, FwState,
-                                         HostRefusal, Off, Preview, Removed, RolledBack, Synced, Trial, TrialEnd)
+from awgbot.agent.firewall.model import (ABSENT, ADMIN_SET, ENTRY, LAST_ADDRESS, NO_ADDRESS, Added, By, Channel,
+                                         Entries, FwState, HostRefusal, Off, OpenPorts, Preview, Removed, RolledBack,
+                                         Synced, Trial, TrialEnd)
 from awgbot.agent.firewall.spec import build
 from awgbot.agent.firewall.spec.sources import Facts, Sources
 from awgbot.agent.firewall.store import Store
@@ -122,19 +123,27 @@ class Firewall:
         host = spec.host
         try:
             st = self.p.core.host_state()
+            live = self.p.core.host_set(ADMIN_SET) if st.table else None
         except Refused as e:
             raise self.refusal(e) from None
         return FwState(enabled=self.p.settings.enabled(), present=bool(st.table), in_file=self.p.host.in_file(host),
                        allow=self.p.settings.allow(), allow4=list(host.ssh_allow4), allow6=list(host.ssh_allow6),
                        unresolved=list(spec.unresolved), held=list(spec.held), ssh_port=Port(int(host.ssh_port)),
                        admin_addrs=[Addr4(a) for a in host.tunnel_admin4], nat=bool(st.nat),
-                       trial_left_s=max(0, int(st.try_left)), ufw=self.p.host.ufw(), firewalld=self.p.host.firewalld())
+                       trial_left_s=max(0, int(st.try_left)), ufw=self.p.host.ufw(), firewalld=self.p.host.firewalld(),
+                       tunnel_nets4=[str(n) for n in host.tunnel_nets4], udp_ports=list(host.udp_ports),
+                       open_tcp=list(host.open_tcp), open_udp=list(host.open_udp),
+                       # без фильтра таблица их не держит, а знать, кому из туннеля откроется вход, нужно и тогда
+                       admins=[Addr4(a) for a in build.admin4(self.p.sources.admin_addrs())],
+                       admins_live=None if live is None or not live.present else sorted({str(x) for x in live.elems}))
 
     def preview(self, allow: Entries | None = None, filter: bool | None = None) -> Preview:
         spec = self.spec(None if allow is None else self._checked(allow), filter)
         host = spec.host
         return Preview(allow4=list(host.ssh_allow4), allow6=list(host.ssh_allow6), unresolved=list(spec.unresolved),
-                       filter=bool(host.filter), table=self.p.host.table(host))
+                       filter=bool(host.filter), table=self.p.host.table(host), ssh_port=Port(int(host.ssh_port)),
+                       admin_addrs=[Addr4(a) for a in host.tunnel_admin4],
+                       tunnel_nets4=[str(n) for n in host.tunnel_nets4], udp_ports=list(host.udp_ports))
 
     def trial(self) -> Trial | None:
         with self.store.snapshot():
@@ -202,6 +211,10 @@ class Firewall:
             except Refused as e:
                 refused = self._refused(e)
         return Added(entries=new, refused=refused)
+
+    def open_ports_put(self, tcp: OpenPorts, udp: OpenPorts) -> None:
+        # как названы: числа вне портов и повторы таблица отбросит сама, в настройках они остаются
+        self.p.settings.put(open_tcp=[int(p) for p in tcp], open_udp=[int(p) for p in udp])
 
     def allow_remove(self, entries: Entries, seconds: int | None = None, user: str = "") -> Removed:
         settings = self.p.settings

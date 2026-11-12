@@ -24,8 +24,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from awgbot.agent.firewall.model import (Added, Entries, FwState, Off, Preview, Removed, RolledBack, Synced, Trial,
-                                         TrialEnd, TrialId, TrialSeconds, UserName)
+from awgbot.agent.firewall.model import (Added, Entries, FwState, Off, OpenPorts, Preview, Removed, RolledBack, Synced,
+                                         Trial, TrialEnd, TrialId, TrialSeconds, UserName)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Moment
 
@@ -34,7 +34,10 @@ class Api(Protocol):
     # ── чтение ───────────────────────────────────────────────────────────────
     @read
     def state(self) -> FwState:
-        """Что в настройках и что стоит в ядре."""
+        """Что в настройках и что стоит в ядре. Устройства администратора
+        (`admins`) — и при выключенном фильтре: в таблицу (`admin_addrs`) они
+        идут только с ним. Набор устройств в ядре (`admins_live`) читается, когда
+        таблица стоит; служба хоста не ответила — отказ, а не «набора нет»."""
 
     @read
     def preview(self, allow: Entries | None = None, filter: bool | None = None) -> Preview:
@@ -80,6 +83,13 @@ class Api(Protocol):
         сразу. Ответ — что добавлено (уже бывшие в списке пропущены). При
         включённом фильтре таблица ставится и тогда, когда добавлять нечего;
         служба хоста её не поставила — настройка остаётся, отказ — в ответе."""
+
+    @act
+    def open_ports_put(self, tcp: OpenPorts, udp: OpenPorts) -> None:
+        """Записать прочие открытые порты хоста — оба списка целиком, как названы:
+        запереть вход они не могут, проба не нужна. Таблицу по ним модуль сам не
+        ставит: её переставляет наблюдатель настроек — как после правки файла
+        настроек руками."""
 
     @act
     def allow_remove(self, entries: Entries, seconds: TrialSeconds | None = None, user: UserName = "") -> Removed:

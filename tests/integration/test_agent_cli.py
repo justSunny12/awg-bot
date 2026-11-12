@@ -217,7 +217,8 @@ async def test_a_key_is_issued_to_a_profile_owner_once_listed_and_revoked(servic
         issued = await _run(apikey.main, ["issue", str(profile.id)], caller=_link(path))
         out = capsys.readouterr()
         key_text = next(ln for ln in out.out.splitlines() if ln.startswith("awg_"))
-        kid = key_text.split("_")[1]
+        # секрет — всё после второго «_»: в base64url он сам может нести «_»
+        kid, secret = key_text.split("_", 2)[1:]
         listed = await _run(apikey.main, ["list"], caller=_link(path))
         lst = capsys.readouterr()
         revoked = await _run(apikey.main, ["revoke", kid], caller=_link(path))
@@ -227,7 +228,7 @@ async def test_a_key_is_issued_to_a_profile_owner_once_listed_and_revoked(servic
     assert issued == listed == revoked == agentcli.RC_OK, (out.err, lst.err, rev.err)
     assert out.out.count(key_text) == 1
     assert key_text not in lst.out and lst.out.startswith(kid), lst.out
-    assert all(key_text.split("_")[2] not in r.getMessage() for r in caplog.records), "секрет ключа в журнале"
+    assert all(secret not in r.getMessage() for r in caplog.records), "секрет ключа в журнале"
     assert all(key_text not in "".join(r) for r in _journal(services))
     assert kid in rev.out
     assert again == agentcli.RC_REFUSED and rev2.out == ""

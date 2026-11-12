@@ -1,6 +1,7 @@
 """
 tools/firewall_trial.py — часть `awg-bot firewall`: связь с агентом, кто
-действует, слова отказов и вывод начала проверки входа.
+действует, слова отказов, вывод начала проверки входа, имена таблицы и срок
+проверки по умолчанию.
 
 Команда ходит к модулю файервола агента по его сокету (`tools/agentcli.py`) от
 имени терминала: базу не открывает, таблицу не ставит, в Telegram не пишет —
@@ -16,7 +17,7 @@ import time
 from typing import Any, Callable, Mapping, cast
 
 from awgbot.agent.firewall import api as fw_api
-from awgbot.agent.firewall.model import NOT_ACCEPTED, TRY_MAX, TRY_MIN, Trial
+from awgbot.agent.firewall.model import ADMIN_SET, NOT_ACCEPTED, TRY_MAX, TRY_MIN, Trial
 from awgbot.proto.client import remote
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller, Result
@@ -27,6 +28,11 @@ from tools import agentcli
 READY_WAIT = 60
 PAUSE = 1.0
 CONFIRM_COMMAND = "awg-bot firewall confirm"
+# имена для слов — те же, что у службы хоста и агента (сверяет тест): команде их не у кого спросить
+TABLE = "inet awg_bot_guard"
+RULES_FILE = "/etc/nftables.d/awg-bot-guard.nft"
+SECONDS = 180                    # с — срок проверки входа, если не назван
+FACTS = "facts"                  # операция в отказе: таблица не собралась по фактам хоста (слова — в detail)
 
 
 class Fail(Exception):
@@ -123,6 +129,7 @@ _WHAT = {
     "host_try": "пробная таблица файервола",
     "host_try_end": "снятие пробы файервола",
     "host_state": "состояние файервола",
+    "host_set": f"набор {ADMIN_SET}",
 }
 # вид и причина отказа службы хоста → почему; имена её кодов до человека не доходят
 _WHY = {
@@ -156,6 +163,8 @@ def words(e: RemoteError, op: str = "firewall") -> str:
     подтверждении) не приняла таблицу — что не вышло и почему; прочее — код и
     причина, как пришли."""
     d = e.data
+    if e.name == "unavailable" and d.get("via") == "core" and d.get("op") == FACTS:
+        return _s(d, "detail")                           # слова уже сложил прежний слой — те же, что при своей сборке
     if e.name == "unavailable" and d.get("via") == "core":
         return core_words(_s(d, "op"), _s(d, "code"), _s(d, "why"), _s(d, "detail"))
     if e.name == "failed" and d.get("why") == NOT_ACCEPTED:

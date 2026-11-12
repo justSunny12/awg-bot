@@ -44,7 +44,9 @@ from awgbot.agent.firewall._ports import Refused
 from awgbot.agent.firewall.model import (NOT_ACCEPTED, TRIAL_GONE, TRIAL_RUNNING, By, Channel, Outcome, RolledBack,
                                          Trial, TrialEnd, TrialKind)
 from awgbot.agent.firewall.store import Rec
+from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.proto.errors import ApiError
+from awgbot.proto.types import Moment
 
 if TYPE_CHECKING:
     from awgbot.agent.firewall.ops import Firewall
@@ -96,12 +98,18 @@ def trial_of(fw: "Firewall", rec: Rec) -> Trial:
                  msg=int(rec.get("msg") or 0))
 
 
+def _moment(epoch: float) -> Moment:
+    """Секунды эпохи записи — моментом в поясе хранения (как у часов модуля)."""
+    return Moment(datetime.fromtimestamp(epoch, STORE_TZ).isoformat(timespec="seconds"))
+
+
 def end_of(rec: Rec) -> TrialEnd:
     ended_by = rec.get("ended_by")
     return TrialEnd(id=int(rec["id"]), outcome=cast(Outcome, str(rec.get("outcome") or CUT)), kind=_kind(rec),
                     allow=_list(rec.get("allow")) or [], was=_list(rec.get("was")), now=_list(rec.get("now")),
                     by=_by(rec.get("by")), ended_by=_by(ended_by) if ended_by else None,
-                    msg=int(rec.get("msg") or 0), told=bool(rec.get("told", True)))
+                    msg=int(rec.get("msg") or 0), told=bool(rec.get("told", True)),
+                    until=_moment(float(rec.get("until") or 0)))
 
 
 def _epoch(fw: "Firewall") -> float:
