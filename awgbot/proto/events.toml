@@ -288,6 +288,7 @@ ttl = "none"
 thread = "interface_service"
 
 [evt_interface_service_stayed_down]
+variants = ["loud", "calm"]             # звук поверх тихих часов — настройкой администратора (loud); слова одни
 audience = ["admin"]
 urgency = "critical"
 ttl = "none"
@@ -297,6 +298,8 @@ escalate = "mail:15m"
 mail_now = true
 [evt_interface_service_stayed_down.fields]
 minutes = "int"
+[evt_interface_service_stayed_down.variant.calm]
+urgency = "normal"
 [evt_interface_service_stayed_down.sample]
 minutes = 15
 
@@ -336,6 +339,7 @@ thread = "firewall_trial"
 clears = true
 after_ack = "firewall.trial_told"
 [evt_firewall_change_confirmed.fields]
+trial = "int"
 by_channel = "str?"
 by_user = "str?"
 allow = "list<address>"
@@ -355,6 +359,7 @@ thread = "firewall_trial"
 clears = true
 after_ack = "firewall.trial_told"
 [evt_firewall_rolled_back.fields]
+trial = "int"                           # номер проверки входа: доставка отмечает сказанным её итог
 by = "str?"
 returned = "list<address>?"
 ended_by = "str?"
@@ -1060,11 +1065,13 @@ version = "version?"
 audience = ["admin"]
 urgency = "silent"
 ttl = "none"
+dedup = "{mark}"                        # одна метка отката — одно событие: старт и такты его не повторяют
 after_ack = "updates.rolled_told"
 [evt_softwareUpdate_rolled_back.fields]
 version = "version"
 prev = "version"
 window = "duration"
+mark = "str"                            # момент метки отката: по нему доставка снимает ту же метку
 [evt_softwareUpdate_rolled_back.sample]
 prev = "4.2.0"
 
@@ -1073,7 +1080,6 @@ prev = "4.2.0"
 [evt_backup_done]
 audience = ["admin"]
 ttl = "24h"
-after_ack = "backups.copy_delivered"
 [evt_backup_done.fields]
 at = "moment"
 gateways = "list<slot>"
@@ -1145,7 +1151,6 @@ has_gateways = "bool"
 [evt_backup_partial]
 audience = ["admin"]
 ttl = "none"
-after_ack = "backups.copy_delivered"
 [evt_backup_partial.fields]
 at = "moment"
 gateways = "list<slot>"
@@ -1252,20 +1257,26 @@ peer = "server"
 [evt_reservePair_direction_off]
 audience = ["admin"]
 ttl = "none"
-thread = "pair_direction"
+thread = "pair_direction:{direction}"   # «туда» и «обратно» выключаются порознь и одним словом пары — нить на направление
 once = "state:rsv_view"
 [evt_reservePair_direction_off.fields]
 peer = "server"
 reason = "str"
+direction = "reason_code"               # out — мои пользователи к ней, in — её ко мне
+[evt_reservePair_direction_off.sample]
+direction = "out"
 
 [evt_reservePair_direction_on]
 audience = ["admin"]
 ttl = "24h"
-thread = "pair_direction"
+thread = "pair_direction:{direction}"
 clears = true
 once = "state:rsv_view"
 [evt_reservePair_direction_on.fields]
 peer = "server"
+direction = "reason_code"
+[evt_reservePair_direction_on.sample]
+direction = "out"
 
 [evt_reservePair_gateway_link_down]
 audience = ["admin"]
@@ -1507,7 +1518,7 @@ fields = { reason = "str" }
 [evt_reserveSwitch_hosting_refused]
 audience = ["admin"]
 urgency = "silent"
-dedup = "{peer}:{reason}"
+# повтор тому же ключу не чаще раза в час держит место выпуска: «один раз» очереди гасил бы его, пока строка жива
 [evt_reserveSwitch_hosting_refused.fields]
 peer = "server"
 reason = "str"
@@ -1616,18 +1627,19 @@ lost = "list<str>"
 [evt_reserveSwitch_rf_peer_done]
 audience = ["admin"]
 urgency = "silent"
-thread = "rf_peer"
+thread = "rf_peer:{since}"              # нить — эпизод: «начал» следующего эпизода итог прежнего не вытесняет
 clears = true
 once = "state:rsv_rfpeer"
 [evt_reserveSwitch_rf_peer_done.fields]
 peer = "server"
 up = "bytes_count"
 down = "bytes_count"
+since = "moment"                        # начало эпизода, который кончился
 
 [evt_reserveSwitch_rf_peer_in_use]
 audience = ["admin"]
 urgency = "silent"
-thread = "rf_peer"
+thread = "rf_peer:{since}"
 once = "state:rsv_rfpeer"
 [evt_reserveSwitch_rf_peer_in_use.fields]
 peer = "server"
@@ -1675,7 +1687,7 @@ audience = ["user", "holder"]
 ttl = "until:until"
 once = "state:rsv_out"
 [evt_reserveSwitch_user_returned.fields]
-until = "moment"
+until = "moment?"                       # до какого момента работает пересылка; не названа — «пока работает» и срок сутки
 returned_at = "moment"
 
 # ── reserveQuorum ───────────────────────────────────────────────────────────────
@@ -1883,6 +1895,7 @@ after_ack = "reserve.own_moved_done"
 [evt_reserveJournal_tail_moved.fields]
 peer = "server"
 moved = "int"
+mid = "str?"                            # отметка переноса, которую снимает доставка; нет — снимать нечего
 [evt_reserveJournal_tail_moved.variant.c9]
 fields = { unmoved = "int?" }
 

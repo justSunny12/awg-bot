@@ -41,6 +41,18 @@ def _ref(fields: Mapping[str, object], name: str) -> int:
     return int(value) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _grace(fields: Mapping[str, object]):
+    """«Взять отсрочку»: кнопка с номером профиля и числом дней отсрочки из события."""
+    days = fields.get("grace_days")
+    return kb.grace_offer(_ref(fields, "profile"), int(days) if isinstance(days, int) and not isinstance(days, bool) else 0)
+
+
+# действие каталога → своя клавиатура, собранная из полей события (вместо «Скрыть» и кнопки действия)
+BUILT_ACTIONS: Final[Mapping[str, object]] = {
+    "do:grace": _grace,
+}
+
+
 def _name(fields: Mapping[str, object], name: str) -> str:
     """Имя для подписи кнопки из поля события: строка или имя поля-ссылки; поля нет — пусто."""
     value = fields.get(name) if name else None
@@ -50,8 +62,12 @@ def _name(fields: Mapping[str, object], name: str) -> str:
 
 
 def of(actions: tuple[str, ...], fields: Mapping[str, object]):
-    """Клавиатура события: готовая по имени или кнопка действия над «Скрыть»; нет знакомых
-    действий — одна «Скрыть»."""
+    """Клавиатура события: своя из полей события, готовая по имени или кнопка действия над
+    «Скрыть»; нет знакомых действий — одна «Скрыть»."""
+    for action in actions:
+        build = BUILT_ACTIONS.get(action)
+        if build is not None:
+            return build(fields)                       # type: ignore[operator]
     base = None
     for action in actions:
         name = KEYBOARD_ACTIONS.get(action)

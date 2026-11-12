@@ -27,7 +27,6 @@ ROOT = Path(__file__).resolve().parents[2] / "awgbot"
 # Действия «после доставки» событий, чьи места выпуска ещё не переведены на очередь: «сказано»
 # им пока ставит прежний путь (on_sent). Перечень только сокращается; пуст — путь снят.
 AFTER_ACK_PENDING = {
-    "backups.copy_delivered",
     "firewall.trial_told",
     "gw.reserve_note_sent", "gw.streak_armed", "gw.streak_disarmed", "gw.token_note_shown",
     "health.resource_armed", "health.resource_disarmed",

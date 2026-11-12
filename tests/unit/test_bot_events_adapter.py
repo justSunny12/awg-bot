@@ -233,7 +233,8 @@ async def test_an_ack_the_queue_refused_is_repeated_without_a_second_message(w):
 
     w.events.on_ack("updates.rolled_told", told)
     w.identity.people[1] = _who(1, ADMIN_A)
-    seq = w.events.emit(ev.evt_softwareUpdate_rolled_back, "", {"version": "5.0.0", "prev": "4.2.0", "window": 600})[0]
+    seq = w.events.emit(ev.evt_softwareUpdate_rolled_back, "", {"version": "5.0.0", "prev": "4.2.0", "window": 600,
+                                                                  "mark": "DUMMY"})[0]
     await w.adapter.tick()
     for _ in range(200):
         if seq in w.adapter._unacked:

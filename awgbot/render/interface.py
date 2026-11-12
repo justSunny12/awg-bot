@@ -56,6 +56,6 @@ def _up(s: Shown) -> str:
     return HB_SERVER_UP
 
 
-@template(ev.evt_interface_service_stayed_down)
+@template(ev.evt_interface_service_stayed_down, variants=["loud", "calm"])     # звук — настройкой, слова одни
 def _stayed_down(s: Shown) -> str:
     return service_stayed_down(num(s, "minutes"))

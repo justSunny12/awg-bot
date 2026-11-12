@@ -33,10 +33,26 @@ def _person(handle: object, account: object) -> str | None:
     return f"tg://user?id={int(str(account))}" if _ACCOUNT.fullmatch(str(account or "")) else None
 
 
+def _card(services: Any, slot: int) -> bool:
+    """У слота есть карточка в боте сервера: слот заведён и за ним устройство."""
+    if slot <= 0:
+        return False
+    look = getattr(getattr(services, "db", None), "gateway", None)
+    if look is None:
+        return True                                    # перечня слотов у сборки нет — ссылка по прежнему правилу
+    try:
+        row = look(slot)
+    except Exception:                                  # noqa: BLE001 — не прочитано: без ссылки не оставляем
+        return True
+    return row is not None and bool(getattr(row, "device_id", None))
+
+
 def of(services: Any) -> Href:
     """Адреса меток над сборкой этого процесса. Чтения — из нити (база)."""
     def href(kind: str, ident: int) -> str | None:
         if kind in START:
+            if kind in ("slot", "drift") and not _card(services, int(ident)):
+                return None                            # у слота без устройства (виртуального, снятого) карточки нет
             bot = str(getattr(services, "bot_username", "") or "")
             return f"https://t.me/{bot}?start={START[kind]}{int(ident)}" if _BOT.fullmatch(bot) else None
         if kind == "gateway_bot":                      # бот шлюза слота `ident`

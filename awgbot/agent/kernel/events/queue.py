@@ -50,6 +50,7 @@ ROLE_WIDE: Final = ("admin", "peer_admin")           # роли, которым 
 DIGEST_OVER: Final = 10
 DIGEST_IDLE: Final = timedelta(minutes=2)
 DIGEST_AFTER: Final = timedelta(hours=1)
+UNTIL_DEFAULT: Final = timedelta(hours=24)          # срок события «до момента», когда момент не назван
 KEEP_DAYS: Final = 14                                # сколько помнятся события, которые уже не ждут
 KEEP_ROWS: Final = 5000
 PURGE_BATCH: Final = 500
@@ -230,7 +231,10 @@ class Events:
         if ttl.kind == "span":
             return str(self._clock.moment(now + ttl.span))
         if ttl.kind == "until":
-            return str(self._clock.moment(self._clock.parse(str(fields[ttl.field]))))
+            end = fields.get(ttl.field)
+            if not end:                                   # срок назван необязательным полем, и его нет — сутки
+                return str(self._clock.moment(now + UNTIL_DEFAULT))
+            return str(self._clock.moment(self._clock.parse(str(end))))
         day = now.astimezone(STORE_TZ).date() + timedelta(days=1)       # до конца суток выпуска
         return str(self._clock.moment(datetime.combine(day, time.min, STORE_TZ)))
 

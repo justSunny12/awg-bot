@@ -300,7 +300,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_interface_config_changed_outside: ("peer_gone",),
     evt_interface_foreign_peer_found: (),
     evt_interface_service_down: (),
-    evt_interface_service_stayed_down: (),
+    evt_interface_service_stayed_down: ("loud", "calm"),
     evt_interface_service_up: (),
     evt_firewall_applied_unconfirmed: (),
     evt_firewall_change_confirmed: (),

@@ -291,7 +291,8 @@ NO_OLD_FUNCTION = {
     ("evt_firewall_ssh_port_followed", "gateway", "admin"), ("evt_firewall_ssh_port_followed", "reassert_failed", "admin"),
     ("evt_dns_resolver_down", "unit_inactive", "admin"), ("evt_dns_resolver_down", "no_answer", "admin"),
     ("evt_dns_resolver_restored", "", "admin"), ("evt_dns_admin_resolver_down", "", "admin"),
-    ("evt_dns_admin_resolver_restored", "", "admin"), ("evt_interface_service_stayed_down", "", "admin"),
+    ("evt_dns_admin_resolver_restored", "", "admin"),
+    ("evt_interface_service_stayed_down", "loud", "admin"), ("evt_interface_service_stayed_down", "calm", "admin"),
     *((k, v, "admin") for k in ("evt_health_resource_high", "evt_health_resource_recovered")
       for v in ("cpu", "ram", "disk")),
     # нагрузка шлюза — строка монитора шлюза: сверку с ним делает тест шаблонов шлюза о себе

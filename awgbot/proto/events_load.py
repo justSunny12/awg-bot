@@ -19,6 +19,7 @@
     audience  = ["admin"]           # роли адресатов; место выпуска может сузить, не расширить
     urgency   = "normal"            # critical | normal | silent
     ttl       = "24h"               # "<N>m|h|d" | "until:<поле moment>" | "day" | "none"; пусто — по срочности
+                                    # (поле срока необязательное и его нет — сутки)
     thread    = "gateway_restore:{slot}"   # нить замещения: шаблон ключа из полей
     clears    = false               # событие — отбой своей нити
     dedup     = "{slot}:{version}"  # «один раз на расхождение»: шаблон ключа из полей
@@ -210,7 +211,7 @@ def _ttl(kind: str, text: str, urgency: str, fields: Mapping[str, str], where: s
         return Ttl("none")
     if text.startswith("until:"):
         name = text[len("until:"):]
-        if fields.get(name) != "moment":
+        if fields.get(name) not in ("moment", "moment?"):       # необязательного нет — срок по умолчанию
             raise _bad(kind, where, f"срок до поля {name!r}, а поля типа moment с таким именем нет")
         return Ttl("until", field=name)
     span = _span(text)
