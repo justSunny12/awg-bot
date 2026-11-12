@@ -26,6 +26,7 @@ import pytest
 from awgbot.common import config, idwire
 from awgbot.common.gwchan import gwcfg, gwsnapshot, id1
 from awgbot.proto import events as ev
+from tests import eventkit
 from awgbot.util import gwlink
 from awgbot.util import joinsas
 from tests.integration import _join_common as _jc
@@ -293,10 +294,11 @@ def test_a_refused_bot_section_is_told_once_like_a_refused_token(services, slot,
     services.gateway_token_replace(1, TOKEN)
     doc = services.gwcfg_doc(slot)
     body = gwcfg.ack_build(doc["gen"], doc["hash"], failed={"bot": "DUMMY"}, names=id1.SECTIONS)
+    eventkit.take(services)
     _got, notes = services.gwcfg_ack_take(1, body)
-    assert [n.kind for n in notes] == [ev.evt_gateway_token_apply_failed]
+    assert notes == [] and [e.kind for e in eventkit.take(services)] == [ev.evt_gateway_token_apply_failed]
     _got, notes = services.gwcfg_ack_take(1, body)
-    assert notes == [], "тот же отказ того же документа — молча"
+    assert notes == [] and eventkit.queued(services) == [], "тот же отказ того же документа — молча"
 
 
 # ── снимок ──────────────────────────────────────────────────────────────────

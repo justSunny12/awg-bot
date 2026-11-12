@@ -118,8 +118,9 @@ def test_both_main_slots_down_with_rf_via_moves_traffic_to_the_spare(two, monkey
     notes = _both_down(two)
     assert two.active_gateway().id == SPARE and two.switched == ["awggr-n"], two.switched
     assert two.db.get_state(two._RT_LINK_KEY) == "1", "маркировка снялась, хотя запасной жив"
-    assert any("шлюзы «Gamma»" in n.text for n in eventkit.of(notes, ev.evt_regionalRouting_gateway_switched)), \
-        eventkit.names(notes)
+    moved = eventkit.queued(two, ev.evt_regionalRouting_gateway_switched)
+    assert any(e.fields["to"] == {"id": SPARE, "name": "шлюзы «Gamma»"} for e in moved), (eventkit.names(notes),
+                                                                                         eventkit.said_names(two))
 
 
 def test_one_main_slot_down_moves_to_the_other_main_slot_not_to_the_spare(two, monkeypatch):

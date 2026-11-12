@@ -31,7 +31,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import Meta, Request
 from awgbot.render import routing as texts
 from tests import eventkit
-from tests.routingstand import ADMIN, ADMIN_TG, T0, Stand
+from tests.routingstand import ADMIN, T0, Stand
 
 pytestmark = pytest.mark.unit
 
@@ -212,8 +212,10 @@ def test_the_tick_switches_to_a_live_standby_and_says_so_without_sound(st):
     st.w.probe[1] = "down"
     notes = _tick_until(st, 5)
     assert st.r.store.get_state(st.r._RT_ACTIVE_KEY) == "2"
-    assert eventkit.names(notes) == [ev.evt_regionalRouting_gateway_switched]
-    assert eventkit.to(notes, ev.evt_regionalRouting_gateway_switched) == [ADMIN_TG]
+    assert notes == [], "переключение — событием очереди, не уведомлением"
+    assert eventkit.said(st) == [(ev.evt_regionalRouting_gateway_switched, "", "admin", 0)]
+    [moved] = eventkit.queued(st, ev.evt_regionalRouting_gateway_switched)
+    assert (moved.fields["from"]["id"], moved.fields["to"]["id"], moved.fields["reason"]) == (1, 2, "down")
     assert ("switch_active", "awglink2") in st.w.calls
     assert st.r.state().standby == [m.Standby(slot=1, standing="unknown")], "окна обоих — с чистого листа"
 
@@ -273,7 +275,7 @@ def test_hooked_steps_go_through_the_previous_layer_when_it_is_named(st):
 
     from dataclasses import replace
     from awgbot.agent.routing.ops import Routing
-    r = Routing(st.kernel, clock=st.clock, ports=replace(st.ports, hooks=Hooks()))
+    r = Routing(st.kernel, clock=st.clock, ports=replace(st.ports, hooks=Hooks()), events=st.events)
     st.slot(1)
     st.slot(2)
     r.routing_liveness_tick()

@@ -1,6 +1,12 @@
-"""_announce.py — объявления такта живости: в том же такте, что и действие."""
+"""_announce.py — объявления такта живости: в том же такте, что и действие.
+
+Переключение и резервный слот — событиями очереди (поля — слоты ссылками: номер и имя,
+как на экранах); «шлюз недоступен» и «снова в строю» — пока уведомлениями: у такта без
+слотов (обвязка без строки слота) шлюз в них не назван, а событию нужен слот.
+"""
 from __future__ import annotations
 
+import html
 from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel.transit import Notification
@@ -9,6 +15,12 @@ from awgbot.proto import events as ev
 
 if TYPE_CHECKING:
     from awgbot.agent.routing.ops import Routing
+
+
+def _slot(self: "Routing", g: Any) -> dict[str, Any]:
+    """Слот полем события: номер и имя с подписью — то, что прежний текст показывал
+    экранированным (порт слотов отдаёт имя только так; снятие экранирования — точное)."""
+    return {"id": int(g.id), "name": html.unescape(self.p.slots.display_h(g))}
 
 
 def _rt_announce(self: "Routing", slots: list[Any], results: dict[Any, Any], active: Any, akey: Any,
@@ -31,10 +43,12 @@ def _rt_announce(self: "Routing", slots: list[Any], results: dict[Any, Any], act
         peer = self.p.reserve.is_peer_slot(switched_to)
         peer_slot = peer is not None and (peer or prev_akey == self._RT_PEER_SLOT)
         if not peer_slot:
-            notes.append(Notification(admin,
-                                      _texts._txt_rt_switched(self, prev, switched_to,
-                                                              results.get(prev.id) if prev else verdict),
-                                      kind=ev.evt_regionalRouting_gateway_switched))
+            why = results.get(prev.id) if prev else verdict
+            fields: dict[str, Any] = {"to": _slot(self, switched_to),
+                                      "reason": why if isinstance(why, str) and why else "unknown"}
+            if prev is not None:
+                fields["from"] = _slot(self, prev)
+            self.events.emit(ev.evt_regionalRouting_gateway_switched, "", fields)
     elif ok:
         if announced:
             self.store.set_state(a_ann_k, "0")
@@ -68,12 +82,19 @@ def _rt_announce(self: "Routing", slots: list[Any], results: dict[Any, Any], act
         if g_ann and ups[g.id] >= self._RT_UP_STREAK:
             if akey == self._RT_PEER_SLOT:
                 continue                                  # на шлюзах второго сервера: свой ожил — ждём интервал молча (Т-РТ7 скажет)
-            self.store.set_state(ann_k, "0")
-            notes.append(Notification(admin, _texts._txt_rt_standby_up(self, g, active),
-                                      kind=ev.evt_regionalRouting_standby_up))
+            up: dict[str, Any] = {"slot": _slot(self, g)}
+            if active is not None:
+                up["active"] = _slot(self, active)
+            with self.store.tx():                     # отметка и событие — одной записью
+                self.store.set_state(ann_k, "0")
+                self.events.emit(ev.evt_regionalRouting_standby_up, "", up)
         elif not g_ann and self._rt_dead(g.id):
-            self.store.set_state(ann_k, "1")
-            notes.append(Notification(admin,
-                                      _texts._txt_rt_standby_down(self, g, active, self._rt_window_size()),
-                                      kind=ev.evt_regionalRouting_standby_down))
+            # окно — секундами: тактов окна по такту зонда (прежний текст считал минуты так же)
+            window = self._rt_window_size() * self.p.settings.get_int("app.routing.probe_seconds", 30)
+            down: dict[str, Any] = {"slot": _slot(self, g), "window": max(0, int(window))}
+            if active is not None:
+                down["active"] = _slot(self, active)
+            with self.store.tx():
+                self.store.set_state(ann_k, "1")
+                self.events.emit(ev.evt_regionalRouting_standby_down, "", down)
     return notes

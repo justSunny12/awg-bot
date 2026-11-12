@@ -112,6 +112,7 @@ def test_own_slots_down_and_the_peer_slot_ready_switch_in_the_same_tick(rf):
     on = eventkit.of(notes, ev.evt_reserveSwitch_rf_transit_on)
     assert len(on) == 1 and on[0].silent, rp.texts(notes)
     assert not eventkit.of(notes, ev.evt_regionalRouting_gateway_switched), eventkit.names(notes)
+    assert not eventkit.queued(rf, ev.evt_regionalRouting_gateway_switched), eventkit.said_names(rf)
     assert rf.reserve_rfp_st_part()["use"], "st.rfp.use не выставлен — «Beta» не узнает об эпизоде"
 
 
@@ -153,6 +154,9 @@ def test_own_down_and_the_peer_slot_not_answering_drop_the_switch(rf):
     assert rf.active_gateway().id == 1 and "awgpair" not in rf.switched
     assert rf.db.get_state(rf._RT_LINK_KEY) == "0" and len(rp.crit(notes)) == 1
     assert not [n for n in eventkit.of(notes, ev.evt_regionalRouting_standby_down) if "Beta" in n.text], \
+        "письмо «резервный не отвечает» о слоте второго сервера — это строка карточки"
+    assert not [e for e in eventkit.queued(rf, ev.evt_regionalRouting_standby_down)
+                if "Beta" in e.fields["slot"]["name"]], \
         "письмо «резервный не отвечает» о слоте второго сервера — это строка карточки"
 
 

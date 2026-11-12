@@ -248,27 +248,32 @@ def test_a_refused_token_notifies_once_per_document(services, slot, env):
     """Шлюз не принял токен (другой бот, Telegram не принял) — админу одно
     уведомление с именем шлюза и причиной (экранированной); тот же ответ
     повторно — тишина; новый документ с тем же отказом — снова одно."""
-    _, notes = services.gwcfg_ack_take(1, _ack(services, {"token": "Telegram не принял <новый> токен"}))
-    texts = [n.text for n in notes]
-    assert eventkit.names(notes) == [ev.evt_gateway_token_apply_failed], texts
-    assert "NASPi" in texts[0] and "&lt;новый&gt;" in texts[0], texts[0]
-    _, again = services.gwcfg_ack_take(1, _ack(services, {"token": "Telegram не принял <новый> токен"}))
+    notes = _said(services, _ack(services, {"token": "Telegram не принял <новый> токен"}))
+    assert [e.kind for e in notes] == [ev.evt_gateway_token_apply_failed]
+    # причина — как прислал шлюз: экранирует её шаблон
+    assert notes[0].fields["slot"]["id"] == 1 and "NASPi" in notes[0].fields["slot"]["name"]
+    assert notes[0].fields["reason"] == "Telegram не принял <новый> токен"
+    again = _said(services, _ack(services, {"token": "Telegram не принял <новый> токен"}))
     assert again == [], "тот же отказ — второе уведомление"
-    _, other = services.gwcfg_ack_take(1, _ack(services, {"token": "токен другого бота — не применяю"},
-                                                 digest="cd" * 8))
-    assert eventkit.names(other) == [ev.evt_gateway_token_apply_failed] and "другого бота" in other[0].text, \
-        [n.text for n in other]
+    other = _said(services, _ack(services, {"token": "токен другого бота — не применяю"}, digest="cd" * 8))
+    assert [e.kind for e in other] == [ev.evt_gateway_token_apply_failed] and "другого бота" in other[0].fields["reason"]
 
 
 def test_a_temporary_token_refusal_is_silent(services, slot, env):
     """retry (Telegram шлюзу не ответил) — сервер повторит сам, админу нечего
     сообщать; и метку «сказали» не ставит: настоящий отказ потом прозвучит."""
-    _, notes = services.gwcfg_ack_take(1, _ack(services, {"token": "Telegram не ответил"}, retry=True))
-    assert notes == []
-    _, notes = services.gwcfg_ack_take(1, _ack(services, {"token": "Telegram не принял новый токен"}))
+    assert _said(services, _ack(services, {"token": "Telegram не ответил"}, retry=True)) == []
+    notes = _said(services, _ack(services, {"token": "Telegram не принял новый токен"}))
     assert len(notes) == 1, "после retry настоящий отказ того же документа промолчал"
 
 
 def test_no_token_note_when_the_token_went_in(services, slot, env):
-    _, notes = services.gwcfg_ack_take(1, {**_ack(services), "applied": ["env", "token"]})
-    assert notes == []
+    assert _said(services, {**_ack(services), "applied": ["env", "token"]}) == []
+
+
+def _said(services, body) -> list:
+    """Ответ шлюза серверу — и события, которые сервер о нём выпустил (забираются из очереди)."""
+    eventkit.take(services)                       # выпущенное раньше — не об этом ответе
+    _, notes = services.gwcfg_ack_take(1, body)
+    assert notes == [], "об ответе — событием очереди, не уведомлением"
+    return eventkit.take(services)

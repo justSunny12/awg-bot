@@ -7,10 +7,9 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.slots.link._ports import log
-from awgbot.agent.slots.rekey._state import notes as _notes
+from awgbot.agent.slots.rekey._state import said as _said
 from awgbot.agent.slots.rekey.live import _REKEY_LOCK, ASK_HOURS, DECLINED_HOURS, SWITCH_SECONDS
 from awgbot.proto import events as ev
-from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.rekey.ops import Rekey
@@ -45,19 +44,15 @@ def tick(m: Rekey) -> tuple[list[tuple[int, str]], list[Notification]]:
                 h.rekey_run(gw, "--rekey-drop")
                 cancel.append((gw.id, str(st.get("id") or "")))
                 m.cancel_queue(gw.id, str(st.get("id") or ""))   # нет сессии — уйдёт при подключении
-                out += _notes(st, [Notification(
-                    m.p.setup.admin_id(),
-                    _words.rekey_expired(h.gw_link(gw)),
-                    kind=ev.evt_gateway_rekey_expired)])
+                if (say := _said(m, st, gw)) is not None:
+                    m.events.emit(ev.evt_gateway_rekey_expired, "", say[0], quiet=say[1])
             elif state == "switched" and _age(m, now, st.get("go_at", ""), SWITCH_SECONDS + 1) > SWITCH_SECONDS:
                 h.rekey_run(gw, "--rekey-revert")
                 m.save(gw.id, {})
                 m.cancel_queue(gw.id, str(st.get("id") or ""))
                 m.restarted(gw.id)
-                out += _notes(st, [Notification(
-                    m.p.setup.admin_id(),
-                    _words.rekey_timeout(h.gw_link(gw)),
-                    kind=ev.evt_gateway_rekey_failed, variant="timeout")])
+                if (say := _said(m, st, gw)) is not None:
+                    m.events.emit(ev.evt_gateway_rekey_failed, "timeout", say[0], quiet=say[1])
     return cancel, out
 
 
@@ -78,10 +73,8 @@ def startup(m: Rekey) -> list[Notification]:
                 m.save(gw.id, {})
                 m.cancel_queue(gw.id, str(st.get("id") or ""))
                 m.restarted(gw.id)
-                out += _notes(st, [Notification(
-                    m.p.setup.admin_id(),
-                    _words.rekey_restart(h.gw_link(gw)),
-                    kind=ev.evt_gateway_rekey_failed, variant="restart")])
+                if (say := _said(m, st, gw)) is not None:
+                    m.events.emit(ev.evt_gateway_rekey_failed, "restart", say[0], quiet=say[1])
     return out
 
 

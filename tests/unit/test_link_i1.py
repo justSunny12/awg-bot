@@ -10,8 +10,9 @@ import pytest
 
 from awgbot.infra import awg
 from awgbot.infra.awg import parsers
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.unit import test_gwlink_rekey as _vps
-from tests.unit.test_gwlink_rekey import ADMIN
 
 pytestmark = pytest.mark.unit
 
@@ -76,12 +77,14 @@ def test_without_a_client_i1_the_link_goes_without_one_and_the_card_says_so(serv
     services.gateway_rekey_stage(1)
     env = [env for mode, env in vps.runs if mode == "--rekey-stage"][0]
     assert "LINK_I1" not in env
-    from awgbot.domain.services.gateway_link.rekey_i1 import T_L2
     assert services.gateway_i1_line(1) is None, "«нет I1» — постоянной строкой карточки"
     monkeypatch.setattr(services, "gateway_link_i1", lambda gw: (True, ""))
+    eventkit.take(services)
     _, notes = services.gateway_i1_tick()
-    assert [n.text for n in notes] == [T_L2] and notes[0].silent and notes[0].tg_id == ADMIN
-    assert services.gateway_i1_tick()[1] == [], "«нет I1» сказано второй раз"
+    said = [(e.role, e.urgency) for e in eventkit.take(services) if e.kind == ev.evt_gateway_link_i1_missing]
+    assert notes == [] and said == [("admin", "silent")]
+    assert services.gateway_i1_tick()[1] == [] and eventkit.queued(services, ev.evt_gateway_link_i1_missing) == [], \
+        "«нет I1» сказано второй раз"
 
 
 def test_a_changed_client_i1_plans_a_rekey_for_every_slot_with_another(services, slot, vps, monkeypatch):

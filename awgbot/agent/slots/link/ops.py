@@ -15,6 +15,7 @@ from typing import Any, Final, Optional
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.slots.link import _drift, _ping, _rows, _screen, _script
 from awgbot.agent.slots.link._ports import HostError, HostUnavailable, Ports, Rec, ScriptError
@@ -32,10 +33,11 @@ _JOIN_STAGE: Final = {"waiting": "issued", "connected": "connected", "accepted":
 
 
 class Link:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter) -> None:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final = events                   # о слотах администратору — событиями очереди
         self.live: Final = ports.live if ports.live is not None else Live()
         self.ping_failed: Final[dict[int, float]] = self.live.ping_failed   # слот → когда пинг отказал (память процесса)
 

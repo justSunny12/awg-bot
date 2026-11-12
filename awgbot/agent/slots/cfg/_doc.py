@@ -13,7 +13,6 @@ from awgbot.agent.slots.chan.live import (CFG_ACK, CFG_BACKUP_NUDGED, CFG_ENV_ER
 from awgbot.common import wgconf
 from awgbot.common.gwchan import gwcfg
 from awgbot.proto import events as ev
-from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.chan.ops import Chan
@@ -79,31 +78,36 @@ def ack_in(c: "Chan", slot_id: int, body: Rec) -> Rec:
 
 
 def ack_take(c: "Chan", slot_id: int, body: Rec) -> tuple[Rec, list[Notification]]:
-    """cfg_ack от слушателя: ответ сохранён (ack_in) и уведомления о
-    нём — когда в отказах впервые появился аплинк с этим отпечатком
-    (повторный ответ с тем же отказом молчит). О каком отпечатке уже
-    сказали — своим ключом: сохранённый ответ заменяется ответами с retry и
-    ответами на другой документ, и по нему «впервые» не определить."""
+    """cfg_ack от слушателя: ответ сохранён (ack_in) и события о нём — когда
+    в отказах впервые появился аплинк с этим отпечатком (повторный ответ с
+    тем же отказом молчит). О каком отпечатке уже сказали — своим ключом:
+    сохранённый ответ заменяется ответами с retry и ответами на другой
+    документ, и по нему «впервые» не определить. Уведомлений ответ больше
+    не несёт (пустой перечень — прежняя форма для вызывающих)."""
     got = c.cfg.ack_in(slot_id, body)
-    notes = []
     told_key = key(CFG_UPLINK_TOLD, slot_id)
     declined = got["declined"].get("uplink")
     if declined and declined != (c.store.get(told_key) or ""):
-        c.store.put(told_key, declined)
-        gw = c.p.slots.gateway(slot_id)
-        if gw is not None:
-            notes.append(Notification(c.p.site.admin_id(),
-                                      _words.uplink_declined(c.p.slots.link(gw)),
-                                      kind=ev.evt_gateway_uplink_declined))
+        with c.store.tx():                          # отметка «сказано» и событие — одной записью
+            c.store.put(told_key, declined)
+            gw = c.p.slots.gateway(slot_id)
+            if gw is not None:
+                c.events.emit(ev.evt_gateway_uplink_declined, "", {"slot": _slot(c, gw)})
     failed_token = (got.get("failed") or {}).get("token") or (got.get("failed") or {}).get("bot")
     tok_key = key(CFG_TOKEN_TOLD, slot_id)
     if failed_token and not got.get("retry") and (c.store.get(tok_key) or "") != got["hash"]:
-        c.store.put(tok_key, got["hash"])
-        gw = c.p.slots.gateway(slot_id)
-        if gw is not None:
-            notes.append(Notification(c.p.site.admin_id(), _words.token_apply_failed(c.p.slots.link(gw), failed_token),
-                                      kind=ev.evt_gateway_token_apply_failed))
-    return got, notes
+        with c.store.tx():
+            c.store.put(tok_key, got["hash"])
+            gw = c.p.slots.gateway(slot_id)
+            if gw is not None:
+                c.events.emit(ev.evt_gateway_token_apply_failed, "",
+                              {"slot": _slot(c, gw), "reason": str(failed_token)})
+    return got, []
+
+
+def _slot(c: "Chan", gw: Gw) -> Rec:
+    """Слот полем события: номер и имя с подписью, как на экранах."""
+    return {"id": int(gw.id), "name": str(c.p.slots.display(gw))}
 
 
 def due(c: "Chan", gw: Gw) -> Rec | None:

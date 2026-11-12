@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.slots.link._ports import Rec, ScriptError, log
 from awgbot.proto import events as ev
-from awgbot.render.gateway import server as _words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.link.ops import Link
@@ -64,10 +63,9 @@ def sync_link_ports(m: Link) -> list[Notification]:
     (ListenPort в awglink.conf, перезапуск линка): конфиг линка ведёт бот,
     ручная смена порта не поддерживается — слот держит согласованный порт
     (его знают шлюз и документ конфигурации), просим вернуть его (по разу
-    на каждый ручной порт; вернули — молча)."""
+    на каждый ручной порт; вернули — молча). Просьба — событием очереди."""
     if not m.p.setup.gw_interface():
         return []
-    notes = []
     for g in m.p.rows.gateways():
         if not m.p.host.link_conf_exists(g.link_if):
             continue
@@ -79,13 +77,13 @@ def sync_link_ports(m: Link) -> list[Notification]:
             continue
         if (m.store.get(hand_key) or "") == str(port):
             continue
-        m.store.put(hand_key, str(port))
         log.info("gateway: порт линка слота %s изменён руками на %s (согласован %s)", g.id, port, g.link_port)
-        notes.append(Notification(
-            m.p.setup.admin_id(),
-            _words.port_changed(m.p.h.gw_link(g), port, g.link_port, g.link_if),
-            kind=ev.evt_gateway_link_port_changed_outside))
-    return notes
+        with m.store.tx():                            # отметка «сказано» и событие — одной записью
+            m.store.put(hand_key, str(port))
+            m.events.emit(ev.evt_gateway_link_port_changed_outside, "",
+                          {"slot": {"id": int(g.id), "name": str(m.p.h.gw_display(g))}, "port": int(port),
+                           "agreed": int(g.link_port), "iface": str(g.link_if)})
+    return []                                         # прежняя форма ответа: о порте — событием
 
 
 def firewall_refresh(m: Link, strict: bool = False) -> None:

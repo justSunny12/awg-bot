@@ -40,6 +40,19 @@ def _settle(services):
         services.routing_liveness_tick()
 
 
+def _port_said(services) -> list:
+    """Сверка порта линка с живым конфигом — и события, которые она выпустила (забираются)."""
+    eventkit.take(services)
+    assert services.gateway_sync_link_ports() == [], "о порте — событием очереди, не уведомлением"
+    return eventkit.take(services)
+
+
+def _mail_now(e) -> bool:
+    """Письмом сразу при сетевом отказе канала — по каталогу (прежний признак «критичное»)."""
+    from awgbot.proto import events_load
+    return events_load.catalog()[e.kind].resolved(e.variant).mail_now
+
+
 # ── БД ───────────────────────────────────────────────────────────────────────
 
 def test_slot_table_replaces_the_flag(services, make_active_client):
@@ -106,16 +119,17 @@ def test_failover_switches_after_threshold_and_stays(two, services):
         notes += services.routing_liveness_tick()
     assert services.active_gateway().id == 2 and services.switched == ["awglink2"]
     assert services.db.get_state(services._RT_LINK_KEY) == "1", "маркировка не снималась ни на такт"
-    assert eventkit.names(notes) == [ev.evt_regionalRouting_gateway_switched] and "Pi2" in notes[0].text
-    assert not notes[0].critical, "переехали на резерв — люди с РФ-адресом, это не авария"
+    assert notes == [], "переключение — событием очереди"
+    [moved] = eventkit.take(services)
+    assert moved.name == ev.evt_regionalRouting_gateway_switched and "Pi2" in moved.fields["to"]["name"]
+    assert moved.urgency == "normal" and not _mail_now(moved), "переехали на резерв — люди с РФ-адресом, это не авария"
     # прежний ожил — остаётся в резерве, одно письмо
     services.probe[1] = "ok"
-    notes = []
     for _ in range(services._RT_UP_STREAK):
-        notes += services.routing_liveness_tick()
+        assert services.routing_liveness_tick() == []
     assert services.active_gateway().id == 2, "липкость: обратно не возвращаемся"
-    assert eventkit.names(notes) == [ev.evt_regionalRouting_standby_up]
-    assert services.routing_liveness_tick() == []
+    assert [e.name for e in eventkit.take(services)] == [ev.evt_regionalRouting_standby_up]
+    assert services.routing_liveness_tick() == [] and eventkit.queued(services) == []
 
 
 def test_failover_needs_a_healthy_candidate_else_degrades(two, services):
@@ -175,17 +189,17 @@ def test_standby_outage_is_announced_late_and_quietly(two, services):
     admin, g1, g2 = two
     _settle(services)
     services.probe[2] = "down"
-    notes = []
     for _ in range(services._rt_window_size() * 2):
-        notes += services.routing_liveness_tick()
+        assert services.routing_liveness_tick() == []
     assert services.active_gateway().id == 1 and services.db.get_state(services._RT_LINK_KEY) == "1"
-    assert eventkit.names(notes) == [ev.evt_regionalRouting_standby_down] and not notes[0].critical
-    assert services.routing_liveness_tick() == []
+    [down] = eventkit.take(services)
+    assert down.name == ev.evt_regionalRouting_standby_down and not _mail_now(down)
+    assert (down.fields["slot"]["id"], down.fields["active"]["id"]) == (2, 1)
+    assert services.routing_liveness_tick() == [] and eventkit.queued(services) == []
     services.probe[2] = "ok"
-    notes = []
     for _ in range(services._RT_UP_STREAK):
-        notes += services.routing_liveness_tick()
-    assert eventkit.names(notes) == [ev.evt_regionalRouting_standby_up]
+        assert services.routing_liveness_tick() == []
+    assert [e.name for e in eventkit.take(services)] == [ev.evt_regionalRouting_standby_up]
 
 
 def test_manual_switch_ignores_thresholds_and_the_interval(two, services):
@@ -257,6 +271,7 @@ def test_a_hand_switch_during_the_probes_is_not_overridden_by_the_tick(two, serv
     assert services.active_gateway().id == 2 and services.switched == ["awglink2"], services.switched
     assert services.db.get_state(services._RT_SWITCHED_KEY) is None, "такт записал автоматическое переключение поверх ручного"
     assert not eventkit.of(notes, ev.evt_regionalRouting_gateway_switched), [n.text for n in notes]
+    assert not eventkit.queued(services, ev.evt_regionalRouting_gateway_switched), "о ручном переключении — автоматом"
     services._probe_slot = lambda g, active=False: services.probe[g.id]
     _settle(services)
     assert services.active_gateway().id == 2, "следующие такты увели трафик с выбранного рукой слота"
@@ -735,15 +750,16 @@ def test_a_hand_changed_port_of_a_fresh_slot_asks_to_put_it_back(
     monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
     refreshed = []
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: refreshed.append(1))
-    assert services.gateway_sync_link_ports() == [], "конфига нет — не трогаем"
+    assert _port_said(services) == [], "конфига нет — не трогаем"
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 47231\n")
-    assert services.gateway_sync_link_ports() == [] and refreshed == []
+    assert _port_said(services) == [] and refreshed == []
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 443\n")
-    notes = services.gateway_sync_link_ports()
+    notes = _port_said(services)
     assert services.db.gateway(1).link_port == 47231 and refreshed == []
-    assert eventkit.names(notes) == [ev.evt_gateway_link_port_changed_outside] and "ListenPort = 47231" in notes[0].text and "Перевыпусти" not in notes[0].text
-    assert not notes[0].action, "под уведомлением кнопка перевыпуска"
-    assert services.gateway_sync_link_ports() == [], "второй раз — тишина"
+    assert [e.kind for e in notes] == [ev.evt_gateway_link_port_changed_outside]
+    assert (notes[0].fields["port"], notes[0].fields["agreed"], notes[0].fields["iface"]) == (443, 47231, "awglink")
+    assert notes[0].actions == (), "под уведомлением кнопка перевыпуска"
+    assert _port_said(services) == [], "второй раз — тишина"
 
 
 def test_a_hand_changed_port_of_a_channel_managed_link_asks_to_put_it_back(
@@ -764,19 +780,19 @@ def test_a_hand_changed_port_of_a_channel_managed_link_asks_to_put_it_back(
     refreshed = []
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: refreshed.append(1))
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 443\n")
-    notes = services.gateway_sync_link_ports()
+    notes = _port_said(services)
     assert services.db.gateway(1).link_port == 47231, "слот подхватил ручной порт агента с документом"
     assert refreshed == [], "файервол перерисован под ручной порт"
-    assert len(notes) == 1, [n.text for n in notes]
-    text = notes[0].text
-    assert "изменён руками на <code>443</code> (был <code>47231</code>)" in text, text
-    assert "верни <code>ListenPort = 47231</code> в <code>awglink.conf</code>" in text, text
-    assert "Перевыпусти" not in text and "перевыпусти" not in text, "агенту с документом — совет перевыпуска"
-    assert not notes[0].action, "под Н8 кнопка перевыпуска — она ничего не довезёт"
-    assert services.gateway_sync_link_ports() == [], "второй раз — тишина"
+    assert len(notes) == 1
+    # слова (ручной порт, согласованный, интерфейс; без совета перевыпуска) — у шаблона события
+    assert notes[0].fields == {"slot": {"id": 1, "name": services._gw_display(services.db.gateway(1))},
+                               "port": 443, "agreed": 47231, "iface": "awglink"}
+    assert notes[0].actions == (), "под Н8 кнопка перевыпуска — она ничего не довезёт"
+    assert _port_said(services) == [], "второй раз — тишина"
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 8443\n")
-    again = services.gateway_sync_link_ports()
-    assert eventkit.names(again) == [ev.evt_gateway_link_port_changed_outside] and "изменён руками на <code>8443</code> (был <code>47231</code>)" in again[0].text, [n.text for n in again]
+    again = _port_said(services)
+    assert [e.kind for e in again] == [ev.evt_gateway_link_port_changed_outside]
+    assert (again[0].fields["port"], again[0].fields["agreed"]) == (8443, 47231)
     assert services.db.gateway(1).link_port == 47231 and refreshed == []
 
 
@@ -796,13 +812,13 @@ def test_putting_the_port_back_as_asked_does_not_ask_to_undo_it(
     monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: None)
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 443\n")
-    services.gateway_sync_link_ports()
+    _port_said(services)
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 47231\n")
-    back = services.gateway_sync_link_ports()
+    back = _port_said(services)
     assert services.db.gateway(1).link_port == 47231, "слот не на прежнем порту"
-    assert back == [], f"после возврата порта ушло: {[n.text for n in back]}"
+    assert back == [], f"после возврата порта ушло: {[e.name for e in back]}"
     (tmp_path / "awglink.conf").write_text("[Interface]\nAddress = 10.99.99.1/30\nListenPort = 443\n")
-    assert len(services.gateway_sync_link_ports()) == 1, "метка ручного порта не стёрта после возврата"
+    assert len(_port_said(services)) == 1, "метка ручного порта не стёрта после возврата"
 
 
 def test_link_unit_is_refreshed_when_the_template_is_from_an_older_version(services, monkeypatch, tmp_path):

@@ -21,6 +21,7 @@ from typing import Any, Callable, Final, Iterable, Optional, TypeVar
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.routing import (_access, _active, _api, _coldstart, _domains, _probes, _sources, _tables, _tick,
                                   _window)
@@ -68,10 +69,11 @@ class Routing:
     _RT_INFRA_BAD = "rt_infra_bad"
     _RT_INFRA_ANNOUNCED = "rt_infra_announced"
 
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter) -> None:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final = events               # объявления такта, обвязки и источников — событиями
         self.live: Final = ports.live if ports.live is not None else Live()
 
     # ── время и администратор ───────────────────────────────────────────────

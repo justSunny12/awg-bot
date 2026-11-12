@@ -19,6 +19,8 @@ from __future__ import annotations
 import pytest
 
 from awgbot.infra import routing
+from awgbot.proto import events as ev
+from tests import eventkit
 
 pytestmark = pytest.mark.integration
 
@@ -82,6 +84,7 @@ def test_domains_out_of_shape_are_dropped_and_the_rest_still_arrive(services, ma
                      "nftset=/nalog.ru/4#inet#awg_bot_route#vpn_base",
                      f"nftset=/ok.ru/4#inet#awg_bot_route#{routing.user_set(b.id)}"], fake_routing.conf
     assert services.routing_infra_alerts() == [], "негодный домен отказал всем спискам"
+    assert eventkit.queued(services, ev.evt_regionalRouting_apply_failed) == [], "негодный домен отказал всем спискам"
 
 
 def test_a_profile_whose_list_is_all_out_of_shape_still_has_its_empty_list(services, make_active_client,

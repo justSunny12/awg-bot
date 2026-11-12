@@ -185,7 +185,7 @@ def is_active(m: Rekey, gw: Any) -> bool:
 
 
 def none_note(m: Rekey, want: str, bare: bool) -> list[Notification]:
-    """Уведомление «у пользователей нет I1» один раз без звука: у интерфейса AWG сервера нет I1, и у линков
+    """Событие «у пользователей нет I1» один раз без звука: у интерфейса AWG сервера нет I1, и у линков
     его фактически нет (bare — у кого-то из линков с устройством строки I1
     нет). Пока у линка ещё стоит прежний I1 — молчим: его снимет смена ключей."""
     told = bool(m.store.get(NONE_TOLD_KEY))
@@ -195,8 +195,10 @@ def none_note(m: Rekey, want: str, bare: bool) -> list[Notification]:
         return []
     if told or not bare:
         return []
-    m.store.put(NONE_TOLD_KEY, "1")
-    return [Notification(m.p.setup.admin_id(), T_L2, silent=True, kind=ev.evt_gateway_link_i1_missing)]
+    with m.store.tx():                                # отметка «сказано» и событие — одной записью
+        m.store.put(NONE_TOLD_KEY, "1")
+        m.events.emit(ev.evt_gateway_link_i1_missing, "", {})
+    return []
 
 
 def line(m: Rekey, slot_id: int) -> Optional[str]:

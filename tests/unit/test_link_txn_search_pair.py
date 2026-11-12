@@ -48,7 +48,7 @@ class _Pair:
         self.lost: set[str] = set()
         self.unsent: set[str] = set()
         self.server_notes: list[str] = []
-        self.server_events: list[str] = []        # имена событий тех же уведомлений, по порядку
+        self.server_noted: list[str] = []         # имена событий уведомлений крючка, по порядку
         self.to_gateway: list[str] = []
         self.session_keys: tuple[str, str] = ("", "")
         self.drops = 0
@@ -83,9 +83,14 @@ class _Pair:
 
         async def on_notes(notes):
             self.server_notes += [n.text for n in notes]
-            self.server_events += eventkit.names(notes)
+            self.server_noted += eventkit.names(notes)
         monkeypatch.setattr(linkserver, "_on_notes", on_notes)
         monkeypatch.setattr(lsrekey, "COMMIT_DELAY", 0)
+
+    @property
+    def server_events(self) -> list[str]:
+        """Что сервер сказал администратору: уведомления крючком и события очереди."""
+        return self.server_noted + eventkit.said_names(self.services)
 
     async def session(self) -> bool:
         """Переподключение клиента: удаётся, только если линк жив и сервер не
@@ -205,7 +210,7 @@ async def test_a_lost_link_go_ends_on_the_old_keys_on_both_sides(services, slot,
     rid = await _to_switch(pair)
     assert not pair.on_same_keys(), "модель: link_go потерян — линк обязан лечь"
     await pair.run_until(clock, 170)
-    assert not await pair.session() and pair.server_notes == []
+    assert not await pair.session() and pair.server_events == []
     await pair.run_until(clock, _vps.rekeymod.SWITCH_SECONDS + 60)
     assert pair.on_same_keys(), "ВПС не вернул прежние — линк мёртв"
     assert vps.peer_pub() == old_gw_pub and host.installed() == installed
@@ -245,7 +250,7 @@ async def test_new_keys_that_never_come_up_bring_both_sides_back(services, slot,
     runs = len(host.link_runs)
     await pair.run_until(clock, clock.shift + 3600, step=60)
     assert len(host.link_runs) == runs, "живой линк переставили поиском"
-    assert len(pair.server_notes) == 1 and len(pair.c.notes) == 1, (pair.server_notes, pair.c.notes)
+    assert len(pair.server_events) == 1 and len(pair.c.notes) == 1, (pair.server_events, pair.c.notes)
     assert host.txn() == {} and services.gateway_rekey(1) == {}
 
 
@@ -261,7 +266,8 @@ async def test_a_gateway_that_cannot_raise_the_new_keys_brings_the_vps_back_at_o
     await asyncio.sleep(0.05)
     assert vps.peer_pub() == old_gw_pub and host.installed() == installed and pair.on_same_keys()
     assert pair.server_events == ["evt_gateway_rekey_failed.refused"], pair.server_notes
-    assert "не прошёл проверку" in pair.server_notes[0], pair.server_notes
+    [refused] = eventkit.queued(services, ev.evt_gateway_rekey_failed, "refused")
+    assert "не прошёл проверку" in refused.fields["reason"], refused.fields
     assert pair.c.notes == [BACK_NOTE], pair.c.notes
     assert vps.extra_files() == set() and services.gateway_rekey(1).get("state") == "declined"
     assert host.etc_files() == {"link.txn"} and host.txn()["state"] == "declined"

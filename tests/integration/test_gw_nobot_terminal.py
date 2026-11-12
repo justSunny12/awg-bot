@@ -38,6 +38,7 @@ from awgbot.common.gwchan import gwcfg, id1
 from awgbot.infra import mail as mailmod
 from awgbot.runtime import linkclient
 from awgbot.util import joinsas
+from tests import eventkit
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.integration import _join_common as jc
 from tests.integration import test_gw_agent_socket as _sock
@@ -127,9 +128,11 @@ class _Channel:
 
     async def _send(self, t: str, body: dict, pad: int = 0) -> bool:
         assert t == "cfg_ack", t
+        before = {e.seq for e in eventkit.queued(self._srv)}
         _got, notes = await asyncio.to_thread(self._srv.gwcfg_ack_take, 1, body)
         self.said.append(body)
-        self.notes += [n.kind for n in notes]
+        # уведомления ответа и события очереди, выпущенные им
+        self.notes += [n.kind for n in notes] + [e.kind for e in eventkit.queued(self._srv) if e.seq not in before]
         return True
 
     async def flush_cfg_ack(self) -> bool:

@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.routing import domains as domain_routing
-from awgbot.agent.routing._texts import _TXT_RT_SRC_DOWN, _TXT_RT_SRC_GONE, _TXT_RT_SRC_OK, _TXT_RT_SRC_STALE, _e
 from awgbot.agent.routing.live import log
 from awgbot.proto import events as ev
 
@@ -95,7 +94,6 @@ def routing_source_alerts(self: "Routing") -> list[Notification]:
     Переход down→empty (или обратно) тоже доклад: диагноз сменился, а с ним
     и место, куда идти чинить.
     """
-    notes: list[Notification] = []
     conf = self.p.conf()
     for url in conf.lists_urls:
         if not url:
@@ -104,26 +102,23 @@ def routing_source_alerts(self: "Routing") -> list[Notification]:
         state = _routing_src_state(self, k)
         if state == _routing_src_said(self, k):
             continue
-        self.store.set_state(_RT_SRC_SAID + k, state)
-        n = self.store.get_state(_RT_SRC_N + k) or "?"
-        err = _e(self.store.get_state(_RT_SRC_ERR + k) or "?")
-        kind = ev.evt_regionalRouting_lists_update_failed
-        if not state:
-            text = _TXT_RT_SRC_OK.format(url=_e(url), n=n)
-            kind, variant = ev.evt_regionalRouting_lists_source_restored, ""
-        elif state == "down":
-            text = _TXT_RT_SRC_DOWN.format(url=_e(url), err=err,
-                                           tries=_RT_SRC_TRIES)
-            variant = "down"
-        elif state == "gone":
-            text = _TXT_RT_SRC_GONE.format(url=_e(url), err=err,
-                                           tries=_RT_SRC_TRIES)
-            variant = "gone"
-        else:
-            text = _TXT_RT_SRC_STALE.format(url=_e(url), n=n)
-            variant = "empty"
-        notes.append(Notification(conf.admin_id, text, kind=kind, variant=variant))
-    return notes
+        counted: dict[str, Any] = {"url": url}
+        n = self.store.get_state(_RT_SRC_N + k) or ""
+        if n.isdigit():
+            counted["count"] = int(n)                 # числа нет — шаблон скажет «?», как прежде
+        err = self.store.get_state(_RT_SRC_ERR + k) or ""
+        tried: dict[str, Any] = {"url": url, "tries": _RT_SRC_TRIES} | ({"reason": err} if err else {})
+        with self.store.tx():                         # отметка «доложено» и событие — одной записью
+            self.store.set_state(_RT_SRC_SAID + k, state)
+            if not state:
+                self.events.emit(ev.evt_regionalRouting_lists_source_restored, "", counted)
+            elif state == "down":
+                self.events.emit(ev.evt_regionalRouting_lists_update_failed, "down", tried)
+            elif state == "gone":
+                self.events.emit(ev.evt_regionalRouting_lists_update_failed, "gone", tried)
+            else:
+                self.events.emit(ev.evt_regionalRouting_lists_update_failed, "empty", counted)
+    return []
 
 
 def routing_update_lists(self: "Routing", force: bool = False) -> int:

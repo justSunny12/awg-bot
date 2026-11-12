@@ -18,6 +18,7 @@ from typing import Any
 from awgbot.agent.kernel import tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Events
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.routing.ops import Conf, Ports, ProvisionFailed, Routing
 
@@ -381,7 +382,8 @@ class Stand:
                                              gw_interface="awglink", set_src_prefix="rt_src_u",
                                              set_user_prefix="vpn_u", guest=self.w.guest),
                            denylist=lambda: ["example.org"])
-        self.r = Routing(self.kernel, clock=self.clock, ports=self.ports)
+        self.events = Events(self.kernel, clock=self.clock)       # очередь событий стенда (строгая в тестах)
+        self.r = Routing(self.kernel, clock=self.clock, ports=self.ports, events=self.events)
 
     def tick(self, seconds: float) -> None:
         self.at += timedelta(seconds=seconds)

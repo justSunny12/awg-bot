@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from awgbot.common import config
+from tests import eventkit
 from tests.slotslinkstand import Stand
 
 pytestmark = pytest.mark.unit
@@ -171,10 +172,13 @@ def test_the_link_scripts_get_the_env_and_the_first_slot_through_the_port(ls):
 
 
 def test_the_hand_port_note_names_the_slot_through_the_port(ls):
-    link = _spy(ls, "gw_link")
+    # имя слота в событии — данными (имя с подписью), ссылку на карточку ставит интерфейс
+    name = _spy(ls, "gw_display")
     ls.ports.host.link_conf_exists = lambda link_if: True          # type: ignore[method-assign]
     ls.ports.host.link_conf_params = lambda link_if: (444, "10.99.99.0/30")   # type: ignore[method-assign]
-    assert len(ls.link.sync_link_ports()) == 1 and len(link) == 1
+    assert ls.link.sync_link_ports() == [] and len(name) == 1
+    [said] = eventkit.queued(ls)
+    assert said.fields["port"] == 444 and said.fields["slot"]["id"] == 1
 
 
 def test_the_drift_steps_go_through_the_port(ls):

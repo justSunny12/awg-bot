@@ -22,6 +22,7 @@ from typing import Any
 from awgbot.agent.kernel import state, tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Events
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.routing.ops import Ports as RoutingPorts
 from awgbot.agent.routing.ops import Routing
@@ -426,7 +427,7 @@ def routing_over(st: Stand) -> Routing:
     ports = RoutingPorts(routing=RtFacade(st.w), settings=None, host=None, slots=RtSlots(st),  # type: ignore[arg-type]
                          reserve=RtReserve(), devices=None, identity=None, conf=None,  # type: ignore[arg-type]
                          denylist=None, active_hooks=RtHooks(st))  # type: ignore[arg-type]
-    rt = Routing(st.kernel, clock=st.clock, ports=ports)
+    rt = Routing(st.kernel, clock=st.clock, ports=ports, events=st.events)
     rt._rt_unavailable = lambda slot: int(slot) in st.w.dead  # type: ignore[method-assign]
     return rt
 
@@ -503,13 +504,14 @@ class Stand:
             tables.ensure_services(self.kernel.conn())
         self.at = T0
         self.clock = Clock(now=lambda: self.at)
+        self.events = Events(self.kernel, clock=self.clock)       # очередь событий стенда (строгая в тестах)
         self.w = World()
         self.ports = Ports(rows=Rows(self.w), host=Host(self.w), lan=_Lan(), setup=Setup(self.w),
                            nb=Neighbors(self.w), h=Hooks(self))  # type: ignore[arg-type]
         kw: dict[str, Any] = {"clock": self.clock, "ports": self.ports}
-        self.link = Link(self.kernel, **kw)
+        self.link = Link(self.kernel, **kw, events=self.events)
         self.mark = Mark(self.kernel, **kw)
-        self.rekey = Rekey(self.kernel, **kw)
+        self.rekey = Rekey(self.kernel, **kw, events=self.events)
         self.lanmap = LanMap(self.kernel, **kw)
         self.peers = Peers(self.kernel, **kw)
         self.token = Token(self.kernel, **kw)

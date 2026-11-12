@@ -342,9 +342,9 @@ async def main() -> None:
             await asyncio.to_thread(services.gateway_units_migrate)
             # линки слотов с конфигом и без юнита (бэкап на пустом сервере)
             await asyncio.to_thread(services.gateway_links_adopt)
-            # порт линка правят руками в конфиге ВПС — строка слота узнаёт сама
-            for note in await asyncio.to_thread(services.gateway_sync_link_ports):
-                await pkg.notify_one(bot, note.tg_id, note.text)
+            # порт линка правят руками в конфиге ВПС — строка слота узнаёт сама; просьбу вернуть
+            # порт сверка выпускает событием очереди (его доставит интерфейс)
+            await asyncio.to_thread(services.gateway_sync_link_ports)
             await asyncio.to_thread(services.routing_cold_start)
         except Exception as e:                           # noqa: BLE001
             log.warning("слоты шлюзов на старте: %s", e)

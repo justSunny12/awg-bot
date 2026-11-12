@@ -22,6 +22,7 @@ from typing import Any, Callable, Final, Iterable
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter, LogEmitter
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.cfg.ops import Cfg
@@ -50,14 +51,17 @@ Rec = dict[str, Any]
 
 class Chan:
     """`store` — хранилище не над ядром: объекту прежнего слоя без агента
-    (примесь на заглушке базы) сборка отдаёт хранилище над его базой."""
+    (примесь на заглушке базы) сборка отдаёт хранилище над его базой. `events` — очередь
+    событий сборки; у объекта без агента очереди нет — выпуск строкой журнала."""
 
-    def __init__(self, kernel: Kernel | None, *, clock: Clock, ports: Ports, store: State | None = None) -> None:
+    def __init__(self, kernel: Kernel | None, *, clock: Clock, ports: Ports, store: State | None = None,
+                 events: Emitter | None = None) -> None:
         if store is None:
             assert kernel is not None
             store = Store(kernel)
         self.store: Final[State] = store
         self.clock: Final = clock
+        self.events: Final[Emitter] = events if events is not None else LogEmitter()
         self.p: Final = ports
         # память процесса: отпечаток файла фидов по его отметке
         self.feeds_cache: tuple[tuple[int, int, int], str] | None = None

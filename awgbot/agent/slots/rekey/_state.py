@@ -1,11 +1,11 @@
 """_state.py — смена ключей линка: запись слота, очередь отзыва, окружение и режимы
-скрипта линка, уведомления перехода, отметка копии по событию."""
+скрипта линка, события перехода, отметка копии по событию."""
 from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any, Optional
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.link._ports import Rec, log
 
 if TYPE_CHECKING:
@@ -87,16 +87,16 @@ def run(m: Rekey, gw: Any, mode: str, i1: str = "") -> Optional[str]:
         return str(e)
 
 
-def notes(st: Rec, out: list[Notification], *, done: bool = False) -> list[Notification]:
-    """Уведомления перехода: смена без вопроса (auto) — итог без звука,
-    отказы молча (о них скажет строка карточки после трёх)."""
-    if not st.get("auto"):
-        return out
-    if not done:
-        return []
-    for n in out:
-        n.silent = True
-    return out
+def said(m: Rekey, st: Rec, gw: Any, *, reason: str = "", done: bool = False) -> tuple[Rec, bool] | None:
+    """Поля события перехода о слоте `gw` и «без звука»: смена без вопроса (auto) — итог
+    без звука (`done`), отказы молча (о них скажет строка карточки после трёх) — `None`."""
+    auto = bool(st.get("auto"))
+    if auto and not done:
+        return None
+    fields: Rec = {"slot": {"id": int(gw.id), "name": str(m.p.h.gw_display(gw))}}
+    if reason:
+        fields["reason"] = reason
+    return fields, auto
 
 
 def backup_event(m: Rekey, slot_id: int, kind: str) -> None:

@@ -19,6 +19,7 @@ from typing import Any
 from awgbot.agent.kernel import state, tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Events
 from awgbot.agent.slots.chan.ops import Chan, DnsError, Ports
 from awgbot.agent.updates.fleet.store import Store as FleetStore
 
@@ -355,7 +356,8 @@ class Stand:
         self.ports = Ports(slots=Slots(self.w), mail=Mail(), reserve=Reserve(self.w), backups=Backups(self.w),
                            host=Host(self.w), dns=Dns(self.w), site=Site(self.w), hooks=self.hooks,
                            updates=Updates(self.w, self.kernel))
-        self.chan = Chan(self.kernel, clock=self.clock, ports=self.ports)
+        self.events = Events(self.kernel, clock=self.clock)       # очередь событий стенда (строгая в тестах)
+        self.chan = Chan(self.kernel, clock=self.clock, ports=self.ports, events=self.events)
         self.hooks.chan = self.chan
 
     def tick(self, seconds: float) -> None:

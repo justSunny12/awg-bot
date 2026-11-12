@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.routing import domains as domain_routing
-from awgbot.agent.routing._texts import _TXT_RT_INFRA_BAD, _TXT_RT_INFRA_OK, _e
 from awgbot.agent.routing.live import log
 from awgbot.proto import events as ev
 
@@ -230,11 +229,13 @@ def routing_infra_alerts(self: "Routing") -> list[Notification]:
     if not err:
         if not announced:
             return []
-        self.store.set_state(self._RT_INFRA_ANNOUNCED, "0")
-        return [Notification(self.p.conf().admin_id,
-                             _TXT_RT_INFRA_OK, kind=ev.evt_regionalRouting_apply_restored)]
+        with self.store.tx():                   # отметка и событие — одной записью
+            self.store.set_state(self._RT_INFRA_ANNOUNCED, "0")
+            self.events.emit(ev.evt_regionalRouting_apply_restored, "", {})
+        return []
     if announced:
         return []
-    self.store.set_state(self._RT_INFRA_ANNOUNCED, "1")
-    return [Notification(self.p.conf().admin_id, _TXT_RT_INFRA_BAD.format(err=_e(err)), critical=True,
-                         kind=ev.evt_regionalRouting_apply_failed)]
+    with self.store.tx():
+        self.store.set_state(self._RT_INFRA_ANNOUNCED, "1")
+        self.events.emit(ev.evt_regionalRouting_apply_failed, "", {"reason": err})
+    return []

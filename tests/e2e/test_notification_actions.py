@@ -317,13 +317,16 @@ def test_link_port_note_links_the_slot_and_offers_no_file(services, monkeypatch,
     monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
     monkeypatch.setattr(services, "_gw_firewall_refresh", lambda: None)
     (tmp_path / "awglink1.conf").write_text("[Interface]\nAddress = 10.99.91.1/30\nListenPort = 5555\n")
-    notes = services.gateway_sync_link_ports()
-    assert len(notes) == 1, notes
-    assert eventkit.names(notes) == [ev.evt_gateway_link_port_changed_outside], notes[0].text
-    assert notes[0].text.startswith(f"🛰 {_link('gw-1', 'NASPi')}:") and "<code>5555</code>" in notes[0].text \
-        and f"<code>{g.link_port}</code>" in notes[0].text, notes[0].text
-    assert "gwcfg-" not in notes[0].text and "Перевыпусти" not in notes[0].text
-    assert not notes[0].action
+    assert services.gateway_sync_link_ports() == []
+    [note] = eventkit.take(services)
+    assert note.name == ev.evt_gateway_link_port_changed_outside and note.actions == ()
+    # текст — шаблоном события, ссылки — по прежнему правилу адресов бота
+    from awgbot.render import events as rev
+    from awgbot.render import words
+    text = words.linked(rev.find(note.kind, note.variant, note.role).marked(note.fields, timeutil.TZ), BOT)
+    assert text.startswith(f"🛰 {_link('gw-1', 'NASPi')}:") and "<code>5555</code>" in text \
+        and f"<code>{g.link_port}</code>" in text, text
+    assert "gwcfg-" not in text and "Перевыпусти" not in text
 
 
 def test_switch_note_links_the_card_where_traffic_can_be_moved_back(services):

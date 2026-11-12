@@ -26,6 +26,7 @@ from typing import Any, Final, Optional
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.link._ports import Ports, Rec
@@ -43,10 +44,11 @@ _STAGE: Final[dict[str, RekeyStage]] = {"staged": "staged", "asked": "asked", "s
 
 
 class Rekey:
-    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports) -> None:
+    def __init__(self, kernel: Kernel, *, clock: Clock, ports: Ports, events: Emitter) -> None:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
+        self.events: Final = events                   # итоги и отказы перехода — событиями очереди
         self.live: Final = ports.live if ports.live is not None else Live()
 
     @property

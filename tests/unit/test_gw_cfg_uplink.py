@@ -1169,19 +1169,24 @@ def test_a_refusal_in_the_gateway_chat_tells_the_admin_once_per_value(services, 
     _caps(services, "cfg1", "confirm1")
     doc = services.gwcfg_doc(uslot)
     fp = doc["prints"]["uplink"]
-    _, notes = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": fp}))
-    assert eventkit.names(notes) == [ev.evt_gateway_uplink_declined], notes
-    assert notes[0].text.startswith(f"🔐 {services._gw_link(uslot)}:"), notes[0].text
-    _, again = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": fp}))
-    assert again == [], "отказ от того же аплинка объявлен дважды"
+    def said(body) -> list:
+        """События сервера об этом ответе шлюза (забираются из очереди)."""
+        _, notes = services.gwcfg_ack_take(1, body)
+        assert notes == [], "об ответе — событием очереди, не уведомлением"
+        return eventkit.take(services)
+    eventkit.take(services)
+    notes = said(gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": fp}))
+    assert [e.kind for e in notes] == [ev.evt_gateway_uplink_declined]
+    assert notes[0].fields == {"slot": {"id": 1, "name": services._gw_display(uslot)}}
+    assert said(gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": fp})) == [], \
+        "отказ от того же аплинка объявлен дважды"
     # ответ заменён временным отказом и ответом на другой документ — память о сказанном не теряется
-    services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], retry=True, failed={"env": "занято"}))
-    _, after_retry = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"] + 1, "ab" * 8, declined={"uplink": fp}))
-    assert after_retry == [], "после retry отказ от того же аплинка объявлен снова"
-    _, other = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": "f" * 16}))
-    assert eventkit.names(other) == [ev.evt_gateway_uplink_declined], other
-    _, none = services.gwcfg_ack_take(1, gwcfg.ack_build(doc["gen"], doc["hash"], applied=["uplink"]))
-    assert none == [], "уведомление без отказа"
+    assert said(gwcfg.ack_build(doc["gen"], doc["hash"], retry=True, failed={"env": "занято"})) == []
+    assert said(gwcfg.ack_build(doc["gen"] + 1, "ab" * 8, declined={"uplink": fp})) == [], \
+        "после retry отказ от того же аплинка объявлен снова"
+    other = said(gwcfg.ack_build(doc["gen"], doc["hash"], declined={"uplink": "f" * 16}))
+    assert [e.kind for e in other] == [ev.evt_gateway_uplink_declined]
+    assert said(gwcfg.ack_build(doc["gen"], doc["hash"], applied=["uplink"])) == [], "уведомление без отказа"
 
 
 def test_every_obfuscation_key_of_a_client_conf_is_allowed_in_the_uplink():

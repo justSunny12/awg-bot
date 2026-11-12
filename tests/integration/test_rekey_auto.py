@@ -14,7 +14,9 @@ from __future__ import annotations
 import pytest
 
 from awgbot.infra import awg
+from awgbot.proto import events as ev
 from awgbot.util import gwlink, wgconf
+from tests import eventkit
 from tests.unit import _link_txn_common as _c
 from tests.unit import test_gwlink_rekey as _vps
 from tests.unit._link_txn_common import _msg, _next_conf
@@ -85,7 +87,8 @@ def test_auto_i1_goes_without_a_question_and_commits_by_hello(server, vps, clock
     assert server.gateway_rekey_commit(1)[0] is True
     res = server.gateway_rekey_hello(1, vps.session_key())
     assert not res["hold"] and server.gateway_rekey(1) == {}, res
-    assert all(n.silent for n in res["notes"]), "итог смены без вопроса — со звуком"
+    done = [e for e in eventkit.take(server) if e.kind == ev.evt_gateway_rekey_done]
+    assert res["notes"] == [] and [e.urgency for e in done] == ["silent"], "итог смены без вопроса — со звуком"
     assert wgconf.parse(vps.gw.read_text(encoding="utf-8")).get("Interface", "I1") == I1
     server.gateway_i1_tick()
     assert server.gateway_i1_plan(1) == {}, "план пережил вставший I1"
@@ -108,7 +111,8 @@ def test_a_failed_attempt_returns_and_retries_daily_and_after_three_the_card_say
         assert started == [1], n
         rid = server.gateway_rekey(1)["id"]
         _, notes = server.gateway_rekey_ack_in(1, {"id": rid, "state": "declined", "error": "сеть"})
-        assert notes == [], "отказ смены без вопроса — уведомлением"
+        rekey = [e.name for e in eventkit.take(server) if e.kind.startswith("evt_gateway_rekey")]
+        assert notes == [] and rekey == [], "отказ смены без вопроса — уведомлением"
         server.gateway_i1_tick()
         plan = server.gateway_i1_plan(1)
         assert plan["tries"] == n and not plan.get("rid")
@@ -265,14 +269,17 @@ def test_a_failing_client_interface_read_is_not_retried_every_tick(server, monke
 def test_t_l2_only_when_a_link_really_has_no_i1(server, vps, monkeypatch):
     """«У пользователей нет I1» — одним уведомлением без звука и только когда у линка I1
     фактически нет; пока у линка стоит прежний — молчим (его снимет смена)."""
-    from awgbot.domain.services.gateway_link.rekey_i1 import T_L2
+    def told() -> list:
+        notes = server.gateway_i1_tick()[1]
+        assert notes == [], "«нет I1» — событием очереди, не уведомлением"
+        return [e for e in eventkit.take(server) if e.kind == ev.evt_gateway_link_i1_missing]
     monkeypatch.setattr(awg, "read_server_params", lambda force=False, iface=None: {"obfuscation": {"I1": ""}})
     monkeypatch.setattr(server, "gateway_link_i1", lambda gw: (True, I1))
-    assert server.gateway_i1_tick()[1] == [], "уведомление «нет I1» при стоящем у линка I1"
+    assert told() == [], "уведомление «нет I1» при стоящем у линка I1"
     monkeypatch.setattr(server, "gateway_link_i1", lambda gw: (True, ""))
-    notes = server.gateway_i1_tick()[1]
-    assert [n.text for n in notes] == [T_L2] and notes[0].silent
-    assert server.gateway_i1_tick()[1] == []
+    notes = told()
+    assert [(e.role, e.urgency, e.fields) for e in notes] == [("admin", "silent", {})]
+    assert told() == []
     assert server.gateway_i1_line(1) is None, "«нет I1» строкой карточки"
 
 

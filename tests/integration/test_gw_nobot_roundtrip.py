@@ -38,6 +38,7 @@ from awgbot.bot.texts.routing import card as tcard
 from awgbot.common import config, idwire
 from awgbot.common.gwchan import gwcfg, id1
 from awgbot.proto import events as ev
+from tests import eventkit
 from awgbot.util import joinsas
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from tests.e2e import test_gateway_rekey_ui as _rekey
@@ -84,8 +85,10 @@ def _restart(gw, monkeypatch) -> None:
 def _apply(srv, gw, doc: dict) -> dict:
     """Шлюз применяет документ, ответ — серверу словами слушателя (с уведомлениями)."""
     res = gw.s.apply_cfg(doc)
+    before = {e.seq for e in eventkit.queued(srv)}
     _got, notes = srv.gwcfg_ack_take(1, res["ack"])
-    res["notes"] = [n.kind for n in notes]
+    # уведомления ответа и события очереди, выпущенные им
+    res["notes"] = [n.kind for n in notes] + [e.kind for e in eventkit.queued(srv) if e.seq not in before]
     return res
 
 

@@ -28,6 +28,7 @@ from awgbot.agent.slots.chan import live
 from awgbot.agent.slots.chan.ops import Chan
 from awgbot.common.gwchan import gwcfg, gwkeep, gwownlists
 from awgbot.proto import events as ev
+from tests import eventkit
 from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.frame import Meta, Request
 from tests.slotschanstand import ADMIN_ID, PUB, PUB2, T0, Stand
@@ -182,10 +183,12 @@ def test_a_declined_uplink_is_told_once_per_print(st):
     st.slot(1)
     body = gwcfg.ack_build(2, "ab" * 8, declined={"uplink": "ef" * 8})
     _ack, notes = st.chan.cfg.ack_take(1, body)
-    assert [(n.tg_id, n.kind) for n in notes] == [(ADMIN_ID, ev.evt_gateway_uplink_declined)]
-    assert st.chan.cfg.ack_take(1, body)[1] == [], "тот же отказ — молча"
+    assert notes == [] and eventkit.taken(st) == [(ev.evt_gateway_uplink_declined, "", "admin", 0)]
+    assert st.chan.cfg.ack_take(1, body)[1] == [] and eventkit.queued(st) == [], "тот же отказ — молча"
     _ack, notes = st.chan.cfg.ack_take(1, gwcfg.ack_build(3, "12" * 8, failed={"token": "<нет>"}))
-    assert [n.kind for n in notes] == [ev.evt_gateway_token_apply_failed] and "&lt;нет&gt;" in notes[0].text
+    [told] = eventkit.take(st)
+    assert notes == [] and (told.kind, told.fields["slot"]["id"], told.fields["reason"]) == (
+        ev.evt_gateway_token_apply_failed, 1, "<нет>")
 
 
 def test_the_channel_port_change_keeps_the_old_one_for_a_week(st):

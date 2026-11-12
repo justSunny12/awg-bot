@@ -30,8 +30,8 @@ from awgbot.proto import events as ev
 from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.errors import ApiError
 from awgbot.proto.frame import Meta, Request
-from tests.eventkit import events
-from tests.slotslinkstand import ADMIN, ADMIN_TG, SERVER_BOT, Dev, Stand
+from tests import eventkit
+from tests.slotslinkstand import ADMIN, SERVER_BOT, Dev, Stand
 
 pytestmark = pytest.mark.unit
 
@@ -220,7 +220,7 @@ def test_an_expired_ask_is_dropped_and_queued_for_cancel(st):
     st.tick(24 * 3600 + 60)
     cancel, notes = st.rekey.tick()
     assert cancel == [(1, rid)] and st.rekey.state(1) == {} and st.rekey.cancel_peek(1) == rid
-    assert events(notes) == [(ev.evt_gateway_rekey_expired, "", ADMIN_TG)]
+    assert notes == [] and eventkit.said(st) == [(ev.evt_gateway_rekey_expired, "", "admin", 0)]
 
 
 # ── токен бота шлюза ─────────────────────────────────────────────────────────

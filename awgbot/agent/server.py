@@ -277,11 +277,14 @@ class Agent:
         self.firewall: Final = None if firewall is None else firewall_ops.Firewall(
             kernel, clock=clock, ports=firewall, actor=actor)
         self.join: Final = None if join is None else join_ops.Join(kernel, clock=clock, ports=join)
-        self.chan: Final = None if chan is None else chan_ops.Chan(kernel, clock=clock, ports=chan)
-        self.routing: Final = None if routing is None else routing_ops.Routing(kernel, clock=clock, ports=routing)
-        self.link: Final = None if link is None else link_ops.Link(kernel, clock=clock, ports=link)
+        self.chan: Final = None if chan is None else chan_ops.Chan(kernel, clock=clock, ports=chan,
+                                                                       events=self.events)
+        self.routing: Final = None if routing is None else routing_ops.Routing(kernel, clock=clock, ports=routing,
+                                                                                   events=self.events)
+        self.link: Final = None if link is None else link_ops.Link(kernel, clock=clock, ports=link,
+                                                                          events=self.events)
         self.mark: Final = None if link is None else Mark(kernel, clock=clock, ports=link)
-        self.rekey: Final = None if link is None else Rekey(kernel, clock=clock, ports=link)
+        self.rekey: Final = None if link is None else Rekey(kernel, clock=clock, ports=link, events=self.events)
         self.lanmap: Final = None if link is None else LanMap(kernel, clock=clock, ports=link)
         self.gwpeers: Final = None if link is None else GwPeers(kernel, clock=clock, ports=link)
         self.token: Final = None if link is None else Token(kernel, clock=clock, ports=link)

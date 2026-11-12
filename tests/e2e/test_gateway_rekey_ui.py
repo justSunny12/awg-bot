@@ -402,15 +402,17 @@ async def test_gateway_answers_move_the_card_and_a_refusal_notifies_once(
     rid = services.gateway_rekey(1)["id"]
     assert services.gateway_rekey_ack_in(1, {"id": rid, "state": "asked"}) == ("", [])
     assert services.gateway_rekey(1)["state"] == "asked"
+    eventkit.take(services)
     action, notes = services.gateway_rekey_ack_in(1, {"id": rid, "state": "declined", "error": ""})
-    assert action == "" and len(notes) == 1, notes
-    assert eventkit.names(notes) == [ev.evt_gateway_rekey_declined], notes[0].text
-    assert notes[0].tg_id == ADMIN and not notes[0].force_sound and not notes[0].critical, \
+    assert action == "" and notes == [], notes
+    [told] = eventkit.take(services)
+    assert told.name == ev.evt_gateway_rekey_declined
+    assert told.role == "admin" and told.urgency != "critical" and not _mail_now(told), \
         "отказ от ключей — уведомление админу без звука"
     assert stage.modes[-1] == "--rekey-drop", "отказ не убрал .next скриптом"
     assert services.gateway_rekey(1).get("state") == "declined", services.gateway_rekey(1)
-    assert services.gateway_rekey_ack_in(1, {"id": rid, "state": "declined"}) == ("", []), \
-        "повтор отказа — второе уведомление"
+    assert services.gateway_rekey_ack_in(1, {"id": rid, "state": "declined"}) == ("", []) \
+        and eventkit.queued(services) == [], "повтор отказа — второе уведомление"
     assert stage.modes.count("--rekey-drop") == 1, f"повтор отказа снова дёрнул скрипт: {stage.modes}"
     cb, nav = _acb(fake_bot)
     await sh.gw_slot_card(cb, GwSlotCB(action="card", slot=1), services, FakeState())
@@ -437,8 +439,9 @@ async def test_a_refusal_line_lives_a_day_and_leaves_silently(services, slots, s
     await _lk(cb, services, "yes", 1)
     rid = services.gateway_rekey(1)["id"]
     services.gateway_rekey_ack_in(1, {"id": rid, "state": "declined", "error": ""})
+    eventkit.take(services)                           # сам отказ сказан — дальше молча
     modes = list(stage.modes)
-    assert services.gateway_rekey_tick() == ([], []), "свежий отказ снят тактом"
+    assert services.gateway_rekey_tick() == ([], []) and eventkit.queued(services) == [], "свежий отказ снят тактом"
     assert services.gateway_rekey(1).get("state") == "declined"
     st = services.gateway_rekey(1)
     st["at"] = timeutil.to_iso(timeutil.now() - timedelta(hours=25))
@@ -462,27 +465,32 @@ async def test_a_refused_uplink_notifies_once_per_fingerprint(services, slots, l
     _slot1(services, pi)
     _confirm(services)
     sess = listener.open(1)
-    got: list = []
+    noted: list = []
 
     async def on_notes(notes):
-        got.append(list(notes))
+        noted.append(list(notes))
     monkeypatch.setattr(linkserver, "_on_notes", on_notes)
+    eventkit.take(services)
+
+    def got() -> list:
+        """Уведомления крючком и события очереди об отказе по аплинку."""
+        return noted + eventkit.queued(services, ev.evt_gateway_uplink_declined)
     gw = services.db.gateway(1)
     first = {"t": "cfg_ack", "gen": 4, "hash": "c0" * 8, "applied": ["env", "server"], "wait": {"uplink": "ab" * 8}}
     await listener._handle(gw, sess, first)
-    assert got == [], f"аплинк ждёт решения, а пришло уведомление: {got}"
+    assert got() == [], f"аплинк ждёт решения, а пришло уведомление: {got()}"
     declined = {"t": "cfg_ack", "gen": 4, "hash": "c0" * 8, "declined": {"uplink": "ab" * 8}}
     await listener._handle(gw, sess, declined)
-    assert len(got) == 1 and len(got[0]) == 1, got
-    note = got[0][0]
-    assert eventkit.names([note]) == [ev.evt_gateway_uplink_declined] and "NASPi" in note.text, note.text
-    assert note.tg_id == ADMIN and not note.force_sound and not note.critical, "Н5 — без звука"
+    assert noted == [] and len(got()) == 1, got()
+    note = got()[0]
+    assert note.name == ev.evt_gateway_uplink_declined and "NASPi" in note.fields["slot"]["name"], note.fields
+    assert note.role == "admin" and note.urgency != "critical" and not _mail_now(note), "Н5 — без звука"
     await listener._handle(gw, sess, declined)
     await listener._handle(gw, sess, {"t": "cfg_ack", "gen": 4, "hash": "c0" * 8, "applied": ["mail"]})
-    assert len(got) == 1, f"тот же отказ — повторное уведомление: {got}"
+    assert len(got()) == 1, f"тот же отказ — повторное уведомление: {got()}"
     assert services.gwcfg_ack(1).get("declined") == {"uplink": "ab" * 8}, "ответ по почте стёр отказ по аплинку"
     await listener._handle(gw, sess, {"t": "cfg_ack", "gen": 5, "hash": "c1" * 8, "declined": {"uplink": "cd" * 8}})
-    assert len(got) == 2, "отказ на другой конфиг аплинка промолчал"
+    assert len(got()) == 2, "отказ на другой конфиг аплинка промолчал"
 
 
 async def test_ready_from_the_gateway_switches_and_the_card_says_so(services, slots, stage, listener, fake_bot,
@@ -585,3 +593,9 @@ async def test_finish_sends_no_file_to_any_slot(services, slots, fake_bot, monke
 
 
 # ── «Перевыпустить» и /start gwcfg-N ─────────────────────────────────────────
+
+
+def _mail_now(e) -> bool:
+    """Письмом сразу при сетевом отказе канала — по каталогу (прежний признак «критичное»)."""
+    from awgbot.proto import events_load
+    return events_load.catalog()[e.kind].resolved(e.variant).mail_now

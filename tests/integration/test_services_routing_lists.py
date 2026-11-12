@@ -11,6 +11,13 @@ from tests import eventkit
 pytestmark = pytest.mark.integration
 
 
+def _said(services) -> list:
+    """Доклады одного прохода об источниках — события, выпущенные им в очередь (забираются:
+    следующий проход видит только свои)."""
+    assert services.routing_source_alerts() == [], "доклад — событием очереди, не уведомлением"
+    return eventkit.take(services)
+
+
 # ── обновление базовых списков ───────────────────────────────────────────────
 
 def test_lists_update_fills_the_cache(services, fake_routing, monkeypatch, tmp_path):
@@ -74,21 +81,21 @@ def test_stale_source_is_reported_once(services, monkeypatch):
     # молчание про него перестаёт быть новостью
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 500)        # раньше отдавал
-    assert services.routing_source_alerts() == []  # пока всё хорошо — молчим
+    assert _said(services) == []  # пока всё хорошо — молчим
 
     services._routing_note_source(url, 0)          # ответил пустым
-    notes = services.routing_source_alerts()
+    notes = _said(services)
     assert len(notes) == 1
-    assert url in notes[0].text and "500" in notes[0].text
+    assert notes[0].fields["url"] == url and notes[0].fields["count"] == 500
 
-    assert services.routing_source_alerts() == [], "доклад обязан быть однократным"
+    assert _said(services) == [], "доклад обязан быть однократным"
 
     services._routing_note_source(url, 500)        # ожил
-    ok = services.routing_source_alerts()
-    assert len(ok) == 1 and ok[0].text.startswith("🟢"), "восстановление тоже событие"
+    ok = _said(services)
+    assert [e.kind for e in ok] == [ev.evt_regionalRouting_lists_source_restored], "восстановление тоже событие"
 
     services._routing_note_source(url, 0)          # и снова замолчал
-    assert len(services.routing_source_alerts()) == 1, "после оживления — снова докладываем"
+    assert len(_said(services)) == 1, "после оживления — снова докладываем"
 
 
 def test_failure_does_not_burn_the_refresh_window(services, fake_routing, monkeypatch):
@@ -148,16 +155,16 @@ def test_alarm_waits_for_the_retries(services, monkeypatch):
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
-    services.routing_source_alerts()
+    _said(services)
 
     for attempt in range(1, services._RT_SRC_TRIES):
         assert services._routing_note_source(url, 0, "timed out", 0) is True, \
             "недобранная попытка обязана просить скорый повтор"
-        assert services.routing_source_alerts() == [], f"тревога на попытке {attempt}"
+        assert _said(services) == [], f"тревога на попытке {attempt}"
 
     assert services._routing_note_source(url, 0, "timed out", 0) is False, \
         "доборы исчерпаны — торопиться больше некуда"
-    assert len(services.routing_source_alerts()) == 1
+    assert len(_said(services)) == 1
 
 
 def test_recovery_within_the_retries_stays_silent(services, monkeypatch):
@@ -167,16 +174,16 @@ def test_recovery_within_the_retries_stays_silent(services, monkeypatch):
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
-    services.routing_source_alerts()
+    _said(services)
 
     services._routing_note_source(url, 0, "timed out", 0)
     services._routing_note_source(url, 480)
-    assert services.routing_source_alerts() == []
+    assert _said(services) == []
 
     # и счётчик обнулился: следующая беда получает свои полные доборы
     for _ in range(services._RT_SRC_TRIES - 1):
         services._routing_note_source(url, 0, "timed out", 0)
-    assert services.routing_source_alerts() == []
+    assert _said(services) == []
 
 
 def test_empty_answer_is_not_retried(services, monkeypatch):
@@ -186,10 +193,10 @@ def test_empty_answer_is_not_retried(services, monkeypatch):
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
-    services.routing_source_alerts()
+    _said(services)
 
     assert services._routing_note_source(url, 0) is False
-    assert len(services.routing_source_alerts()) == 1
+    assert len(_said(services)) == 1
 
 
 def test_404_says_the_file_moved_not_that_we_failed_to_reach_it(services, monkeypatch):
@@ -199,14 +206,13 @@ def test_404_says_the_file_moved_not_that_we_failed_to_reach_it(services, monkey
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 39)
-    services.routing_source_alerts()
+    _said(services)
 
     _fail_all_tries(services, url, "HTTP Error 404: Not Found", 404)
-    notes = services.routing_source_alerts()
-    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_lists_update_failed, "gone")], [n.text for n in notes]
-    assert "404" in notes[0].text
-    assert "lists_home_urls" in notes[0].text, "не сказано, где менять адрес"
-    assert not eventkit.of(notes, ev.evt_regionalRouting_lists_update_failed, "down"), "404 сам не пройдёт"
+    notes = _said(services)
+    # вариант «gone» — тот, чьи слова говорят, где менять адрес
+    assert [e.name for e in notes] == [ev.name(ev.evt_regionalRouting_lists_update_failed, "gone")]
+    assert "404" in notes[0].fields["reason"]
 
 
 def test_unreachable_source_is_not_blamed_for_moving(services, monkeypatch):
@@ -220,18 +226,18 @@ def test_unreachable_source_is_not_blamed_for_moving(services, monkeypatch):
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
-    services.routing_source_alerts()
+    _said(services)
 
     _fail_all_tries(services, url, "HTTP Error 429: Too Many Requests", 429)
-    notes = services.routing_source_alerts()
-    assert eventkit.names(notes) == [ev.name(ev.evt_regionalRouting_lists_update_failed, "down")], [n.text for n in notes]
-    assert "429" in notes[0].text, "причина обязана быть в докладе, а не только в логе"
-    assert not eventkit.of(notes, ev.evt_regionalRouting_lists_update_failed, "empty"), "недоступный источник назван переехавшим"
+    notes = _said(services)
+    assert [e.name for e in notes] == [ev.name(ev.evt_regionalRouting_lists_update_failed, "down")], \
+        "недоступный источник назван переехавшим"
+    assert "429" in notes[0].fields["reason"], "причина обязана быть в докладе, а не только в логе"
 
     # диагноз сменился — это новость, хотя источник плох и до, и после
     services._routing_note_source(url, 0)
-    swap = services.routing_source_alerts()
-    assert eventkit.names(swap) == [ev.name(ev.evt_regionalRouting_lists_update_failed, "empty")], [n.text for n in swap]
+    swap = _said(services)
+    assert [e.name for e in swap] == [ev.name(ev.evt_regionalRouting_lists_update_failed, "empty")]
 
 
 def test_recovery_is_reported_for_both_kinds(services, monkeypatch):
@@ -246,19 +252,19 @@ def test_recovery_is_reported_for_both_kinds(services, monkeypatch):
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     for err in ("HTTP Error 429: Too Many Requests", ""):
         services._routing_note_source(url, 39)
-        services.routing_source_alerts()            # исходное состояние — норма
+        _said(services)            # исходное состояние — норма
         if err:
             _fail_all_tries(services, url, err, 429)
         else:
             services._routing_note_source(url, 0)
-        assert len(services.routing_source_alerts()) == 1
+        assert len(_said(services)) == 1
 
         services._routing_note_source(url, 39)
-        ok = services.routing_source_alerts()
-        assert eventkit.names(ok) == [ev.evt_regionalRouting_lists_source_restored], \
+        ok = _said(services)
+        assert [e.name for e in ok] == [ev.evt_regionalRouting_lists_source_restored], \
             f"после «{err or 'пусто'}» о восстановлении не сказали"
-        assert "39" in ok[0].text
-        assert services.routing_source_alerts() == [], "и это тоже однократно"
+        assert ok[0].fields["count"] == 39
+        assert _said(services) == [], "и это тоже однократно"
 
 
 def test_flap_between_ticks_is_not_a_second_alarm(services, monkeypatch):
@@ -269,13 +275,13 @@ def test_flap_between_ticks_is_not_a_second_alarm(services, monkeypatch):
     url = "https://example.invalid/list.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 480)
-    services.routing_source_alerts()
+    _said(services)
     _fail_all_tries(services, url, "timed out")
-    assert len(services.routing_source_alerts()) == 1
+    assert len(_said(services)) == 1
 
     services._routing_note_source(url, 480)        # ожил и умер, тика между ними нет
     _fail_all_tries(services, url, "timed out")
-    assert services.routing_source_alerts() == []
+    assert _said(services) == []
 
 
 def test_source_that_never_worked_is_not_reported(services, monkeypatch):
@@ -288,7 +294,7 @@ def test_source_that_never_worked_is_not_reported(services, monkeypatch):
     url = "https://example.invalid/never.lst"
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [url])
     services._routing_note_source(url, 0)
-    assert services.routing_source_alerts() == []
+    assert _said(services) == []
 
 
 def test_dropped_source_stops_being_reported(services, monkeypatch):
@@ -303,7 +309,7 @@ def test_dropped_source_stops_being_reported(services, monkeypatch):
     services._routing_note_source(url, 10)
     services._routing_note_source(url, 0)
     monkeypatch.setattr(config, "ROUTING_LISTS_HOME_URLS", [])
-    assert services.routing_source_alerts() == []
+    assert _said(services) == []
 
 
 def test_empty_home_cache_forces_a_refresh(services, monkeypatch):

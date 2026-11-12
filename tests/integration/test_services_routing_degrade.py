@@ -180,10 +180,11 @@ def test_failed_reconcile_reaches_the_admin_once(services, fake_routing, monkeyp
     monkeypatch.setattr(_rt.feeds, "put_domain_lists", boom)
     services.reconcile_routing()
 
-    notes = services.routing_infra_alerts()
-    assert eventkit.names(notes) == [ev.evt_regionalRouting_apply_failed], [n.text for n in notes]
-    assert "dnsmasq" in notes[0].text
-    assert services.routing_infra_alerts() == [], "доклад обязан быть однократным"
+    assert services.routing_infra_alerts() == []
+    [bad] = eventkit.queued(services)
+    assert bad.kind == ev.evt_regionalRouting_apply_failed and "dnsmasq" in bad.fields["reason"]
+    services.routing_infra_alerts()
+    assert eventkit.queued(services) == [bad], "доклад обязан быть однократным"
 
 
 def test_recovered_reconcile_is_reported_too(services, fake_routing, monkeypatch):
@@ -204,10 +205,14 @@ def test_recovered_reconcile_is_reported_too(services, fake_routing, monkeypatch
 
     monkeypatch.setattr(_rt.feeds, "put_domain_lists", maybe_boom)
     services.reconcile_routing()
-    assert len(services.routing_infra_alerts()) == 1
+    services.routing_infra_alerts()
+    assert eventkit.said_names(services) == [ev.evt_regionalRouting_apply_failed]
+    eventkit.ack_all(services)
 
     broken["yes"] = False
     services.reconcile_routing()
-    notes = services.routing_infra_alerts()
-    assert eventkit.names(notes) == [ev.evt_regionalRouting_apply_restored], [n.text for n in notes]
-    assert services.routing_infra_alerts() == []
+    services.routing_infra_alerts()
+    assert eventkit.said_names(services) == [ev.evt_regionalRouting_apply_restored]
+    eventkit.ack_all(services)
+    services.routing_infra_alerts()
+    assert eventkit.queued(services) == []
