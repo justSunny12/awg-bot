@@ -594,7 +594,7 @@ After=network-online.target
 Type=simple
 NetworkNamespacePath=$NS
 ExecStart=/usr/sbin/dnsmasq -k --conf-file=$RUN/dnsmasq.conf
-InaccessiblePaths=-/run/awg-core
+InaccessiblePaths=-/run/awg-core -/run/awg-agent
 ProtectControlGroups=yes
 Restart=on-failure
 RestartSec=3
@@ -620,7 +620,7 @@ Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
 TemporaryFileSystem=/etc/awg-bot:ro /var/lib/awg-bot:ro /root:ro /home:ro
-InaccessiblePaths=-/etc/amnezia -/etc/awg-gw -/var/backups -/run/awg-core
+InaccessiblePaths=-/etc/amnezia -/etc/awg-gw -/var/backups -/run/awg-core -/run/awg-agent
 ProtectControlGroups=yes
 ReadWritePaths=$RUN $VAR
 BindReadOnlyPaths=-$STATE_DIR

@@ -43,8 +43,10 @@ from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
+from awgbot.common import callers
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
+from awgbot.proto.ops import kind_of, ops_of
 from awgbot.proto.transport.fds import Cred
 from awgbot.proto.transport.local import UnixServer
 
@@ -59,6 +61,13 @@ ACTORS: Final = {"cli": ("cli:root",)}
 SHARES: Final = {"cli": 2}                       # потоков исполнителя: терминал — человек, а не поток запросов
 DIR_MODE: Final = 0o700
 SOCK_MODE: Final = 0o600
+
+# Действия, открытые терминалу. Чтения открыты все (права — политика модуля прав). Действие же,
+# позванное с провода, исполняет только модуль: доводку, которую вокруг него пока делает прежний
+# слой (уведомления, пересборка таблицы, записи соседних модулей), оно пропустило бы. Поэтому
+# действие попадает сюда, когда его тело полно само; остальные с провода закрыты.
+ACTS: Final = frozenset({"identity.admin_code", "identity.apikey_issue", "identity.apikey_revoke"})
+NOBODY: Final[frozenset[str]] = frozenset()
 
 
 def modules(agent: Agent) -> list[tuple[str, type, object]]:
@@ -95,13 +104,28 @@ def dispatcher(agent: Agent, *, greeter: Greeter | None = None) -> Dispatcher:
                      on_act=ActionLog(kernel, target_of=agent.access.target_of).on_act,
                      read_scope=kernel.snapshot)
     for name, api, impl in modules(agent):
-        out.add(name, api, impl)
+        closed = {f"{name}.{op}": NOBODY for op, fn in ops_of(api, name).items()
+                  if kind_of(fn) == "act" and f"{name}.{op}" not in ACTS}
+        out.add(name, api, impl, clients=closed)
     return out
 
 
+def unit_of(pid: int) -> str | None:
+    """Юнит systemd процесса на том конце (`common.callers.unit_of`); файл читает `open` этого модуля."""
+    return callers.unit_of(pid, opener=open)
+
+
 def classify(cred: Cred) -> str | None:
-    """Класс клиента по тому, кого назвало ядро: root — терминал, остальным класса нет."""
-    return "cli" if cred.uid == 0 else None
+    """Класс клиента по тому, кого назвало ядро: root — терминал, остальным класса нет.
+    Процесс юнита гостевой зоны резерва или процесса её открытия — тоже root, но не терминал:
+    гостевой экземпляр обрабатывает данные второй стороны пары, и права администратора этого
+    хоста ему не положены — класса нет (тот же перечень юнитов, что у службы хоста). Каталог
+    сокета ему закрыт и самим юнитом — здесь второй рубеж."""
+    if cred.uid != 0:
+        return None
+    if cred.pid and callers.unit_class(unit_of(cred.pid)):
+        return None
+    return "cli"
 
 
 def folder(path: str) -> None:

@@ -110,7 +110,7 @@ class Api(Protocol):
     def code_live(self, purpose: TargetPurpose, target: TargetId) -> bool:
         """Есть ли у цели живой код."""
 
-    @act
+    @act(secret=True)
     def admin_code(self, mode: AdminMode) -> Issued:
         """Код администратора на десять минут; прежний код администратора гаснет.
         «Первый» при назначенном администраторе — `failed{why: admin_exists}`;
@@ -150,7 +150,7 @@ class Api(Protocol):
         ключами API (`True`). Нет такого — `False`."""
 
     # ── ключи API ────────────────────────────────────────────────────────────
-    @act
+    @act(secret=True)
     def apikey_issue(self, participant: ParticipantId) -> KeyIssued:
         """Выпустить ключ API участнику: привязка `apikey:<id>` и хэш секрета.
         Нет участника — `failed{why: no_participant}`. Выпускает только

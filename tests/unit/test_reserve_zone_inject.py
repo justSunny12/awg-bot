@@ -158,6 +158,14 @@ def test_the_guest_resolver_cannot_reach_the_core_socket(tmp_path):
     assert hidden and "-/run/awg-core" in hidden[0], f"каталог сокета core открыт резолверу гостя: {hidden}"
 
 
+def test_both_zone_units_cannot_reach_the_agent_socket(tmp_path):
+    """Гость и его резолвер — root: каталог сокета агента хоста правами от них не закрыт, только юнитом.
+    Через него терминал получает права администратора этого сервера — гостю они не положены."""
+    for name, text in zip(("гость", "резолвер"), _units(tmp_path)):
+        hidden = [ln.split("=", 1)[1].split() for ln in text.splitlines() if ln.startswith("InaccessiblePaths=")]
+        assert hidden and "-/run/awg-agent" in hidden[0], f"{name}: каталог сокета агента открыт: {hidden}"
+
+
 def test_the_opening_process_protects_control_groups(tmp_path):
     from awgbot.domain.services.reserve import openproc
     props = openproc.rsvopen_sandbox_props(str(tmp_path))

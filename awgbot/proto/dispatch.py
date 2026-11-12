@@ -42,7 +42,7 @@ from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError, RemoteError, clip
 from awgbot.proto.frame import Request, Response
 from awgbot.proto.hello import Greeter
-from awgbot.proto.ops import OpKind, kind_of, ops_of, same_signature, time_ms
+from awgbot.proto.ops import OpKind, kind_of, ops_of, same_signature, secret_of, time_ms
 from awgbot.proto.idem import IdemStore, MemoryIdem, Outcome
 from awgbot.proto.transport.fds import close_all
 from awgbot.proto.types import SHAPES, Actor
@@ -109,7 +109,10 @@ class Op:
     kind: OpKind
     clients: frozenset[str]
     limit_ms: int                         # потолок по классу времени операции
+    secret: bool = False                  # ответ — секрет на один показ: под ключом не хранится
 
+
+SHOWN_ONCE: Final = "shown_once"          # причина `failed`: секрет действия уже показан — повтор его не отдаёт
 
 Authorize = Callable[[Session, str | None, Op], None]
 AuthorizeArgs = Callable[[Session, str | None, Op, Mapping[str, Any]], None]
@@ -148,6 +151,7 @@ class Dispatcher:
         self._on_act: Final = on_act
         self._read_scope: Final = read_scope
         self._ops: dict[str, Op] = {}
+        self._unsaved: set[tuple[str, str]] = set()      # ключи исполненных действий, чей исход записать не удалось
         self._sparse: Final = reqlog.Sparse(log)
 
     @property
@@ -191,7 +195,7 @@ class Dispatcher:
             if not allowed <= self._classes:
                 raise TypeError(f"{op_name}: у исполнителя нет класса {sorted(allowed - self._classes)}")
             self._ops[op_name] = Op(op_name, bound, MethodCodec(fn, owner=module),
-                                    kind_of(fn), allowed, time_ms(fn))
+                                    kind_of(fn), allowed, time_ms(fn), secret_of(fn))
         if grants:
             raise TypeError(f"{module}: классы заданы несуществующим операциям {sorted(grants)}")
 
@@ -326,6 +330,10 @@ class Dispatcher:
         call = Call(session, op.name, actor, rid, req.meta.idem)
         key = f"{actor or ''}|{req.meta.idem}" if op.kind == "act" and req.meta.idem else None
         if key is not None:
+            if (session.client, key) in self._unsaved:
+                # действие под этим ключом исполнено, а его исход записать не удалось: второй раз не
+                # исполняем, чем кончилось — сказать не можем
+                raise ApiError("failed", {"why": "interrupted"})
             kept = self._idem.begin(session.client, key, _print(req))
             if kept is not None:
                 return kept.unwrap(), []
@@ -363,10 +371,17 @@ class Dispatcher:
         finally:
             _call.reset(token)
         if key is not None:
-            if keep:
-                self._idem.finish(session.client, key, outcome)
-            else:
-                self._idem.drop(session.client, key)
+            try:
+                if keep and op.secret and outcome.error is None:
+                    # секрет показан один раз: хранится только факт — повтор его не получит и не исполнит
+                    self._idem.finish(session.client, key, Outcome(error=("failed", {"why": "shown_once"})))
+                elif keep:
+                    self._idem.finish(session.client, key, outcome)
+                else:
+                    self._idem.drop(session.client, key)
+            except Exception:                                    # noqa: BLE001 — действие уже исполнено: ответ и журнал — как есть
+                log.exception("%s: исход под ключом не записан", op.name)
+                self._unsaved.add((session.client, key))
         took = int((time.monotonic() - started) * 1000)
         if took > op.limit_ms:
             session.note("overrun")

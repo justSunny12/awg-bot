@@ -25,9 +25,10 @@ async def ensure(services, path: str | None = None) -> bool:
         return True
     if config.GUEST:
         return False
-    from awgbot.agent import serve
-    target = path or serve.SOCK
+    target = path or "/run/awg-agent/agent.sock"
     try:
+        from awgbot.agent import serve
+        target = path or serve.SOCK
         server = await asyncio.to_thread(serve.listener, services.agent, target)   # сборка снимает отпечаток поставки
         await server.start()
     except Exception as e:                               # noqa: BLE001 — служба без сокета работает, команды терминала — нет

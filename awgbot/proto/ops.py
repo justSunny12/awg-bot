@@ -18,9 +18,10 @@ OpKind = Literal["read", "act"]
 F = TypeVar("F", bound=Callable[..., Any])
 _KIND_ATTR: Final = "__op_kind__"
 _TIME_ATTR: Final = "__op_time__"
+_SECRET_ATTR: Final = "__op_secret__"
 
 
-def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None) -> Any:
+def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None, secret: bool = False) -> Any:
     chosen = default_time if time_class is None else time_class
     if chosen not in timeouts.CLASS_MS:
         raise TypeError(f"класс времени {chosen!r} — один из {', '.join(timeouts.CLASS_MS)}")
@@ -28,6 +29,8 @@ def _mark(kind: str, default_time: str, fn: F | None, time_class: str | None) ->
     def mark(target: F) -> F:
         setattr(target, _KIND_ATTR, kind)
         setattr(target, _TIME_ATTR, chosen)
+        if secret:
+            setattr(target, _SECRET_ATTR, True)
         return target
     return mark(fn) if fn is not None else mark
 
@@ -44,11 +47,18 @@ def read(fn: F | None = None, *, time: str | None = None) -> Any:      # noqa: E
 @overload
 def act(fn: F) -> F: ...
 @overload
-def act(*, time: str = ...) -> Callable[[F], F]: ...
-def act(fn: F | None = None, *, time: str | None = None) -> Any:       # noqa: E302
+def act(*, time: str = ..., secret: bool = ...) -> Callable[[F], F]: ...
+def act(fn: F | None = None, *, time: str | None = None, secret: bool = False) -> Any:       # noqa: E302
     """Операция-действие: меняет состояние. `@act` (класс времени — применение)
-    или `@act(time="script")`."""
-    return _mark("act", "apply", fn, time)
+    или `@act(time="script")`. `secret=True` — ответ несёт секрет, который
+    показывается один раз (код, ключ): под ключом идемпотентности он не хранится —
+    повтор получает `failed{why: shown_once}`, действие второй раз не исполняется."""
+    return _mark("act", "apply", fn, time, secret)
+
+
+def secret_of(fn: Callable[..., Any]) -> bool:
+    """Ответ операции — секрет, показываемый один раз."""
+    return bool(getattr(fn, _SECRET_ATTR, False))
 
 
 def time_ms(fn: Callable[..., Any]) -> int:
