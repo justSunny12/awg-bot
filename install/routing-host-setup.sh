@@ -185,12 +185,28 @@ esac
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n── %s\n' "$*"; }
+# run ПРОГРАММА АРГУМЕНТ… — команда по аргументам, а не строкой: значение с
+# пробелом, «;» или `$(…)` доходит до программы одним аргументом как есть, и
+# оболочка его не разбирает (скрипт работает от root). Печать — та же строка
+# `  $ …`, что видит человек.
 run()  {
     if [ "$MODE" = "apply" ] || [ "$MODE" = "rollback" ]; then
         printf '  $ %s\n' "$*"
-        sh -c "$*"
+        "$@"
     else
         printf '  would: %s\n' "$*"
+    fi
+}
+# run_quiet ПРОГРАММА АРГУМЕНТ… — то же для шагов, чей отказ не роняет скрипт:
+# ошибки программы молчат, код проглатывается (снятие того, чего может не быть,
+# рестарт службы, которой может не быть). Печать называет это хвостом
+# `2>/dev/null || true` — так человек видит, что отказ здесь допустим.
+run_quiet() {
+    if [ "$MODE" = "apply" ] || [ "$MODE" = "rollback" ]; then
+        printf '  $ %s 2>/dev/null || true\n' "$*"
+        "$@" 2>/dev/null || true
+    else
+        printf '  would: %s 2>/dev/null || true\n' "$*"
     fi
 }
 
@@ -218,13 +234,13 @@ ensure_rule() {   # $1 = таблица, $2... = спецификация пра
     if iptables -t "$_t" -C "$@" 2>/dev/null; then
         say "  уже есть: iptables -t $_t $*"
     else
-        run "iptables -t $_t -I $*"
+        run iptables -t "$_t" -I "$@"
     fi
 }
 drop_rule() {
     _t="$1"; shift
     while iptables -t "$_t" -C "$@" 2>/dev/null; do
-        run "iptables -t $_t -D $*"
+        run iptables -t "$_t" -D "$@"
         # в плане run ничего не снимает — без выхода цикл крутился бы вечно
         if [ "$MODE" = "plan" ]; then break; fi
     done
@@ -235,7 +251,7 @@ drop_rule() {
 top_rule() {      # $1 = таблица, $2... = спецификация правила
     _t="$1"; shift
     drop_rule "$_t" "$@"
-    run "iptables -t $_t -I $*"
+    run iptables -t "$_t" -I "$@"
 }
 
 # Перехват DNS и отказ DoT — своя таблица nftables, целиком одной операцией ядра:
@@ -394,7 +410,7 @@ if [ "$MODE" = "rollback" ]; then
     # только свои, с меткой: те же разрешения без неё ставит и AmneziaWG
     drop_rule filter FORWARD -s "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
     drop_rule filter FORWARD -d "$CLIENT_SUBNET" -m comment --comment awg-bot -j ACCEPT
-    run "rm -rf /etc/systemd/system/${DNSMASQ_SERVICE}.service.d/ipset.conf"
+    run rm -rf "/etc/systemd/system/${DNSMASQ_SERVICE}.service.d/ipset.conf"
     if [ -n "$DUMMY_REFERENCED" ]; then
         # Адрес dummy вшит в конфиги пользователей: dnsmasq на нём и сам интерфейс
         # остаются — иначе у людей мёртвый DNS до перевыпуска. Уронит их
@@ -402,19 +418,21 @@ if [ "$MODE" = "rollback" ]; then
         say "  $DNS_ADDR указан в dns1/dns2 app.yaml — $DNS_IF и конфиг dnsmasq"
         say "  оставлены: снять их значит оставить пользователей без DNS. Снимет переезд."
     else
-        run "rm -f $DNSMASQ_CONF"
+        run rm -f "$DNSMASQ_CONF"
     fi
-    run "systemctl daemon-reload"
-    run "systemctl restart ${DNSMASQ_SERVICE} 2>/dev/null || true"
+    run systemctl daemon-reload
+    run_quiet systemctl restart "$DNSMASQ_SERVICE"
     if [ -z "$DUMMY_REFERENCED" ]; then
-        run "ip link del $DNS_IF 2>/dev/null || true"
+        run_quiet ip link del "$DNS_IF"
     fi
-    run "systemctl disable --now awg-bot-routing.service 2>/dev/null || true"
-    run "rm -f /etc/systemd/system/awg-bot-routing.service"
-    run "systemctl daemon-reload"
+    run_quiet systemctl disable --now awg-bot-routing.service
+    run rm -f /etc/systemd/system/awg-bot-routing.service
+    run systemctl daemon-reload
     # таблица перехвата — после юнита: пока юнит стоит, core считает, что таблице
     # положено быть, и вернул бы её посреди отката
-    run "nft delete table $DNS_TABLE 2>/dev/null || true"
+    # $DNS_TABLE без кавычек намеренно: константа из двух слов — семейство и имя таблицы
+    # shellcheck disable=SC2086
+    run_quiet nft delete table $DNS_TABLE
     say ""
     say "Готово. Обвяз снят (линк-туннель не трогался)."
     exit 0
@@ -428,12 +446,12 @@ step "1. Интерфейс $DNS_IF ($DNS_ADDR)"
 if ip link show "$DNS_IF" >/dev/null 2>&1; then
     say "  уже есть"
 else
-    run "ip link add $DNS_IF type dummy"
+    run ip link add "$DNS_IF" type dummy
 fi
 if ip addr show "$DNS_IF" 2>/dev/null | grep -q "$DNS_ADDR"; then
     say "  адрес уже назначен"
 else
-    run "ip addr add $DNS_ADDR/32 dev $DNS_IF"
+    run ip addr add "$DNS_ADDR/32" dev "$DNS_IF"
 fi
 if [ -n "$CLIENT_DNS_FACADE" ]; then
     # Без этого адреса dnsmasq с bind-interfaces не забиндится и не стартует —
@@ -441,10 +459,10 @@ if [ -n "$CLIENT_DNS_FACADE" ]; then
     if ip addr show "$DNS_IF" 2>/dev/null | grep -q "$CLIENT_DNS_ADDR"; then
         say "  фасадный адрес уже назначен"
     else
-        run "ip addr add $CLIENT_DNS_ADDR/32 dev $DNS_IF"
+        run ip addr add "$CLIENT_DNS_ADDR/32" dev "$DNS_IF"
     fi
 fi
-run "ip link set $DNS_IF up"
+run ip link set "$DNS_IF" up
 fi
 
 # 2) конфиг dnsmasq
@@ -557,9 +575,9 @@ CAPEOF
 else
     printf '  would: записать override с AmbientCapabilities=CAP_NET_ADMIN\n'
 fi
-run "systemctl daemon-reload"
-run "systemctl enable --now ${DNSMASQ_SERVICE}"
-run "systemctl restart ${DNSMASQ_SERVICE}"
+run systemctl daemon-reload
+run systemctl enable --now "$DNSMASQ_SERVICE"
+run systemctl restart "$DNSMASQ_SERVICE"
 
 # 3) перехват :53 — чтобы выданные конфиги с DNS=1.1.1.1 работали без перевыпуска —
 # и отказ DoT: таблица nftables (dns_table_apply выше)
@@ -624,7 +642,7 @@ _stale="$(ip route show "$CLIENT_SUBNET" 2>/dev/null | grep -v " dev $AWG_IF" ||
 if [ -n "$_stale" ]; then
     say "  НАЙДЕН лишний маршрут мимо $AWG_IF:"
     say "    $_stale"
-    run "ip route del $CLIENT_SUBNET 2>/dev/null || true"
+    run_quiet ip route del "$CLIENT_SUBNET"
 else
     say "  лишних маршрутов нет"
 fi
@@ -635,14 +653,14 @@ say "  ip_forward — иначе хост не пропустит трафик �
 say "  rp_filter=strict отбросил бы пакеты с 10.8.1.x, пришедшие с awg-интерфейса,"
 say "  если обратный маршрут покажется ядру несимметричным"
 if [ "$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null)" != "1" ]; then
-    run "sysctl -w net.ipv4.ip_forward=1"
+    run sysctl -w net.ipv4.ip_forward=1
 else
     say "  ip_forward: уже 1"
 fi
 for _p in all default; do
     _cur="$(cat "/proc/sys/net/ipv4/conf/$_p/rp_filter" 2>/dev/null || echo 0)"
     if [ "$_cur" = "1" ]; then
-        run "sysctl -w net.ipv4.conf.$_p.rp_filter=2"
+        run sysctl -w "net.ipv4.conf.$_p.rp_filter=2"
     else
         say "  rp_filter.$_p: $_cur (strict не включён)"
     fi

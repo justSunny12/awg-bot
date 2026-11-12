@@ -79,7 +79,7 @@ def test_dot_is_rejected_not_dropped(script):
 
 
 # Шаги 3–4 гоняются настоящим кодом скрипта (ensure_rule/drop_rule,
-# dns_table_apply, run через sh -c) с подставным iptables: цепочка — файл,
+# dns_table_apply, run по аргументам) с подставным iptables: цепочка — файл,
 # строка — правило в том виде, как его передал скрипт; -C/-I [n]/-A/-D честно.
 # Подставной nft принимает `nft -f -` и кладёт текст операции файлом. Проверяется
 # ИТОГ в цепочке и в тексте таблицы, а не порядок строк в файле: на хосте с
@@ -444,7 +444,8 @@ def _rollback(script: str, tmp_path, *, referenced: bool) -> str:
     block = block.replace("exit 0", "true")
     prelude = "\n".join([
         'say(){ printf "%s\\n" "$*"; }', 'step(){ :; }',
-        'run(){ printf "RUN %s\\n" "$*"; }', 'drop_rule(){ printf "DROP %s\\n" "$*"; }',
+        'run(){ printf "RUN %s\\n" "$*"; }', 'run_quiet(){ printf "RUN %s\\n" "$*"; }',
+        'drop_rule(){ printf "DROP %s\\n" "$*"; }',
         # прежний перехват :53 снимает общая с постановкой таблицы функция — здесь её след
         'drop_old_intercept(){ printf "DROP nat PREROUTING (прежний перехват :53)\\n"; }',
         'DNS_TABLE="inet awg_bot_dns"',

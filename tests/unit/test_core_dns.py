@@ -79,7 +79,7 @@ def test_kit_unit_path_is_the_one_core_checks():
     assert dns_ops.UNIT == DNS_UNIT, dns_ops.UNIT
     from tests.unit.test_routing_host_setup import SCRIPT
     text = SCRIPT.read_text(encoding="utf-8")
-    assert f"UNIT={DNS_UNIT}" in text and f'run "rm -f {DNS_UNIT}"' in text, "скрипт ставит/снимает другой юнит"
+    assert f"UNIT={DNS_UNIT}" in text and f'run rm -f {DNS_UNIT}\n' in text, "скрипт ставит/снимает другой юнит"
 
 
 # ── чтение ───────────────────────────────────────────────────────────────────
