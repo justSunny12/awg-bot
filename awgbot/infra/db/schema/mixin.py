@@ -30,6 +30,12 @@ class SchemaMixin:
         from awgbot.common import config
         return _migrate.run(self._kernel, admin_id=config.ADMIN_ID, schema=tuple(_statements()))
 
+    @staticmethod
+    def schema_statements() -> tuple[str, ...]:
+        """Операторы схемы кода — те же, что получает шаг схемы на старте службы: ими же
+        переводится база резервной копии прежней схемы (над файлом копии, не над этой базой)."""
+        return tuple(_statements())
+
     def init_schema(self) -> None:
         """Создаёт схему пустой базы (сразу последнюю, одной транзакцией),
         гарантирует служебного пользователя и линию базы.

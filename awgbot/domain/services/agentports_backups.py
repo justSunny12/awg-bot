@@ -297,8 +297,7 @@ class _Setup:
         return nb.RESTORE_WAIT_MIN
 
     def schema(self):
-        from awgbot.infra.db.schema.ddl import statements
-        return statements()
+        return self._s.db.schema_statements()                # операторы схемы отдаёт слой базы
 
 
 class _Hooks:
