@@ -54,10 +54,11 @@ __all__ = ["setup_scheduler", "add_listsnap_nightly", "LISTSNAP_JITTER", "setup_
 
 def __getattr__(name: str):
     """Доставка ботом (`send_notifications`) — части зовут её через пакет, тесты её
-    подменяют здесь же. Берётся при первом обращении, а не при импорте пакета:
-    планировщику шлюза без бота aiogram в процессе не нужен вовсе."""
+    подменяют здесь же. Берётся при обращении, а не при импорте пакета: планировщику
+    шлюза без бота aiogram в процессе не нужен вовсе. В пакете не запоминается: каждый
+    раз — нынешняя функция модуля доставки (запомненная первой попалась бы подменённой
+    и осталась бы в пакете навсегда)."""
     if name == "send_notifications":
-        from awgbot.bot.notifier import send_notifications
-        globals()[name] = send_notifications
-        return send_notifications
+        from awgbot.bot import notifier
+        return notifier.send_notifications
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
