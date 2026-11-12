@@ -7,6 +7,7 @@ from .fmt import _e, plural_ru
 from .routing.slots import _bot_link
 # поздравление и доклад о готовности — уведомления домена, тексты общие
 from awgbot.domain.notices.migration import migration_hello, migration_ready  # noqa: F401
+from awgbot.render import migration as _mig_words
 
 
 def _n_profiles(n: int) -> str:
@@ -81,22 +82,8 @@ def migration_prepare_failed(reason: str) -> str:
             "Ничего не изменилось: конфиг бота не тронут, старый интерфейс работает как прежде")
 
 
-def migration_generation_pending() -> str:
-    """Переезд завершён, а смена поколения ядра ещё ждёт своей очереди."""
-    return ("🚚 Новое ядро AmneziaWG ждёт переезда профилей\n\n"
-            "Для переезда нужен новый интерфейс на новых параметрах ядра — подниму его по кнопке, "
-            "потом предложу начать переезд")
-
-
-def migration_needed(generation: int, applied: int) -> str:
-    """Инфобокс при старте: поставка привезла ядро нового поколения."""
-    return ("🚚 Нужен переезд профилей\n\nОбновление привезло ядро "
-            f"AmneziaWG поколения {generation} — конфигурации поколения {applied} оно не "
-            "обслуживает. Рядом со старым интерфейсом уже поднят новый: начни переезд — "
-            "каждое устройство получит вторую конфигурацию на новых параметрах. Пользователи "
-            "применят изменения, когда им будет удобно — прежние конфигурации продолжат "
-            "работать до завершения переезда\n\nПока переезд не завершён, обновления со "
-            "следующей сменой ядра не встанут: переезд держит только два интерфейса сразу")
+migration_generation_pending = _mig_words.migration_generation_pending
+migration_needed = _mig_words.migration_needed
 
 
 def migration_promoted(iface: str, dns: str = "") -> str:

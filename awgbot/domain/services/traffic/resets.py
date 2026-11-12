@@ -2,13 +2,12 @@
 (сброс — у него) и уведомления о сбросе прежними текстами."""
 from __future__ import annotations
 
-import html as _html
-
 from awgbot.util import timeutil
 from awgbot.domain.services.types import Notification
 from awgbot.proto import events as ev
 
-from awgbot.domain.notices.traffic import _gb_limit, _reset_client_text, _reset_friend_text
+from awgbot.domain.notices.traffic import _reset_client_text, _reset_friend_text
+from awgbot.render.traffic import reset_line as _reset_line
 
 
 class ResetsMixin:
@@ -33,7 +32,7 @@ class ResetsMixin:
         notes: list[Notification] = []
         for t in report.tell:
             devs = [d for d in (self.db.get_device(i) for i in t.devices) if d is not None]
-            lines = [f"{_html.escape(d.name, quote=False)} — {_gb_limit(int(d.traffic_limit))}" for d in devs]
+            lines = [_reset_line(d.name, int(d.traffic_limit)) for d in devs]
             if t.to == "owner":
                 client = self.db.get_client(t.profile)
                 if client is not None and client.tg_id:

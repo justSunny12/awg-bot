@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Optional
 
 from awgbot.render import moment as _moment       # логика показа — общая у агента и бота
@@ -21,10 +21,7 @@ def fmt_dt_ui(dt: datetime, ref: Optional[datetime] = None, *, seconds: bool = F
     (письма: лежат в ящике годами). Секунды — только по просьбе и только когда
     не :00. Метка пояса — этого момента (label=False —
     без неё)."""
-    dt = dt.astimezone(pkg.TZ)
-    date = dt.strftime("%d.%m.%y") if year else fmt_date_ui(dt, ref)
-    clock = dt.strftime("%H:%M") + (dt.strftime(":%S") if seconds and dt.second else "")
-    return f"{date} {clock}" + (pkg.tz_tail(dt) if label else "")
+    return _moment.fmt_dt_ui(dt, pkg.TZ, ref or pkg.now(), seconds=seconds, label=label, year=year)
 
 
 def fmt_clock_ui(dt: datetime, *, seconds: bool = False, label: bool = True) -> str:
@@ -52,11 +49,7 @@ def fmt_end_ui(dt: datetime, ref: Optional[datetime] = None) -> str:
     в текущем месяце — «12.10 18:00 (UTC+5)»; дальше время не важно — «12.11»,
     «12.10.27» (дата без метки). Исключение — срок завтра: на стыке месяцев час
     отключения терять нельзя."""
-    dt = dt.astimezone(pkg.TZ)
-    ref = (ref or pkg.now()).astimezone(pkg.TZ)
-    if (dt.year, dt.month) == (ref.year, ref.month) or dt.date() <= (ref + timedelta(days=1)).date():
-        return fmt_dt_ui(dt, ref)
-    return fmt_date_ui(dt, ref)
+    return _moment.fmt_end_ui(dt, pkg.TZ, ref or pkg.now())
 
 
 def fmt_date_yy(dt: datetime) -> str:

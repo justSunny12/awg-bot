@@ -11,6 +11,7 @@ from awgbot.agent.gw.mon.streaks import STREAK_EVENTS
 from awgbot.agent.kernel.transit import Notification
 from awgbot.common.gwchan.gwchecks import CHECK_EGRESS, CHECK_GROUPS_SOFT
 from awgbot.proto import events as ev
+from awgbot.render import health as _health_words
 
 if TYPE_CHECKING:
     from awgbot.agent.gw.mon.ops import Mon
@@ -129,23 +130,21 @@ def tick_alerts(m: "Mon", st: Status, streak: int) -> list[Notification]:
 
     notes += h._streak_alert(              # не критично: стреляет только на ребуте
         "kernels", bool(st.kernels_missing), streak,
-        "⚠️ Ядра без модуля awg: " + ", ".join(html.escape(k, quote=False) for k in st.kernels_missing[:4]) +
-        ". Ребут в такое ядро оставит шлюз без туннелей",
-        "✅ Все установленные ядра покрыты модулем awg", critical=False)
+        _health_words.kernels_missing(st.kernels_missing),
+        _health_words.KERNELS_BACK, critical=False)
 
     under_now = bool(st.throttled and st.throttled.get("now"))
     notes += h._streak_alert(
         "power", under_now, 2,
-        "⚠️ Питание шлюза: " + "; ".join((st.throttled or {}).get("now", [])) +
-        ". Классика тихой смерти — проверь блок питания",
-        "✅ Питание шлюза в норме")
+        _health_words.power_low((st.throttled or {}).get("now", [])),
+        _health_words.POWER_BACK)
 
     temp_bad = None if st.temp is None else \
         st.temp >= settings.get_int("app.gateway.temp_alert_c", 75)
     notes += h._streak_alert(
         "temp", temp_bad, streak,
-        f"🌡 Процессор {st.temp:.0f} °C — перегрев" if st.temp is not None else "",
-        "✅ Температура процессора в норме")
+        _health_words.overheat(st.temp) if st.temp is not None else "",
+        _health_words.TEMP_BACK)
 
     # алерты хоста — общим тумблером и порогами с основным ботом; первый замер процесса
     # снят во время его же старта (hostmetrics.read_cpu) — в счёт не идёт ни один ресурс такта
@@ -157,7 +156,7 @@ def tick_alerts(m: "Mon", st: Status, streak: int) -> list[Notification]:
                 val >= settings.get_int(f"resource_alerts.thresholds_percent.{name}", 80)
             notes += h._streak_alert(
                 name, bad, streak,
-                f"📈 {label} шлюза: {val:.0f}{unit} — выше порога" if val is not None else "",
-                f"✅ {label} шлюза снова в норме")
+                _health_words.gateway_resource_high(label, val, unit) if val is not None else "",
+                _health_words.gateway_resource_recovered(label))
 
     return notes

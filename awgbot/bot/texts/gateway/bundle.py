@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
+from awgbot.render import health as _health_words
+
 from ..fmt import _e
 
 
@@ -54,9 +56,7 @@ def host_rebooted(hostname: str, who: str) -> str:
     """«Шлюз pi перезагрузился — бот снова на связи» — после всех проверок
     старта; who — «бота» (сервер AWG) / «агента» (шлюз): функция общая двум
     ролям, развилка по тому, кто запустился."""
-    if who == "агента":
-        return f"⚠️ Шлюз {_e(hostname)} перезагрузился — бот снова на связи"
-    return "⚠️ Сервер AWG перезагрузился — бот снова на связи"
+    return _health_words.host_rebooted(hostname, who)
 
 
 def gw_confirm_reassert(carries: bool = True) -> str:

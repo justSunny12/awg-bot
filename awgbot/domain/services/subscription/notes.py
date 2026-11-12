@@ -11,7 +11,7 @@ from awgbot.common import config, settings
 from awgbot.proto import events as ev
 from awgbot.util import timeutil
 from awgbot.util.textfmt import _days
-from awgbot.domain.services.base import _e
+from awgbot.render import subscription as _render
 from awgbot.domain.services.types import Notification, PauseCredit
 from awgbot.domain.services.blocks import _friend_blocked_text, _friend_unblocked_text
 from awgbot.domain.notices.subscription import pause_credit_line
@@ -19,29 +19,19 @@ from awgbot.domain.notices.traffic import (_TXT_EXPIRED_ADMIN, _TXT_EXPIRED_CLIE
                                             _TXT_EXPIRING_CLIENT, _TXT_EXPIRING_CLIENT_GRACE, _left_label)
 
 
-_TXT_EXTENDED = "✅ Подписка продлена до {end}"
-_TXT_EXTENDED_FOREVER = "Подписка теперь бессрочная 🎉"
+_TXT_EXTENDED = _render.TXT_EXTENDED
+_TXT_EXTENDED_FOREVER = _render.TXT_EXTENDED_FOREVER
 
 
-# ── Тексты приостановки подписки ─────────────────────────────────────────────
+# ── Тексты приостановки подписки (слова — render/subscription) ───────────────
 
 def _pause_auto_ended_client(actual_days: int, new_end) -> str:
-    return (f"▶️ Пауза завершена автоматически (истёк максимальный срок). "
-            f"Учтено {actual_days} дн. паузы, подписка активна до "
-            f"{timeutil.fmt_end_ui(new_end)}")
+    return _render.pause_auto_ended_client(actual_days, timeutil.fmt_end_ui(new_end))
 
 
-def _pause_friend_started(device_name: str) -> str:
-    return (f"⏸️ Доступ к устройству «{_e(device_name)}» приостановлен владельцем "
-            "(подписка на паузе)")
-
-
-def _pause_friend_ended(device_name: str) -> str:
-    return f"▶️ Доступ к устройству «{_e(device_name)}» снова активен"
-
-
-def _pause_by_code_client(actual_days: int) -> str:
-    return f"▶️ Пауза снята по коду из письма. Использовано {actual_days} дн."
+_pause_friend_started = _render.pause_friend_started
+_pause_friend_ended = _render.pause_friend_ended
+_pause_by_code_client = _render.pause_by_code_client
 
 
 # ── перевод ──────────────────────────────────────────────────────────────────
@@ -68,11 +58,8 @@ def _label(minutes: int, threshold: int | None) -> str:
 
 def _extended(t) -> str:
     end = end_of(t.end)
-    msg = _TXT_EXTENDED_FOREVER if end is None else _TXT_EXTENDED.format(end=timeutil.fmt_end_ui(end))
     line = pause_credit_line(credit_of(t.credit))      # что стало со счётом приостановки
-    if line:
-        msg += f".\n{line}" if not msg.endswith(".") else f"\n{line}"
-    return msg
+    return _render.extended_text(None if end is None else timeutil.fmt_end_ui(end), line)
 
 
 # факт модуля → событие каталога: один факт разным адресатам — одно событие

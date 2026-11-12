@@ -1,0 +1,78 @@
+"""migration.py — тексты событий переезда профилей: устройство подключилось по
+новым настройкам, переезд готов к завершению, нужен переезд (поставка привезла
+ядро нового поколения).
+
+Слова те же, что у прежних функций текста (`domain/notices/migration`,
+`bot/texts/migration`): там они теперь берутся отсюда.
+"""
+from __future__ import annotations
+
+from awgbot.proto import events as ev
+from awgbot.render.events import Shown, template
+from awgbot.render.words import esc_q, name_of, num
+
+
+def migration_hello(device_name: str) -> str:
+    """Поздравление ПОЛЬЗОВАТЕЛЮ, когда его устройство впервые подключилось по
+    новым настройкам. Шлётся один раз на устройство.
+
+    Вторая строка — единственное действие, которое от человека требуется: старый
+    профиль в приложении никуда не девается сам, а когда переезд завершат, он
+    просто перестанет работать. Сказать об этом надо в момент успеха, пока
+    человек ещё в приложении.
+    """
+    return (f"Всё получилось! Устройство «{esc_q(device_name)}» успешно подключено "
+            f"с новыми настройками и стало ещё защищённее от блокировок 💪🏻\n"
+            f"Прошлую ссылку для подключения можно удалить из приложения "
+            f"AmneziaVPN — она скоро перестанет работать")
+
+
+def migration_ready(clients_done: int, clients_total: int, devices_done: int, devices_total: int) -> str:
+    """Все живые переехали. Сообщение НЕ завершает переезд — решение за админом,
+    и в тексте сразу сказано, что дальше, иначе «готово» повиснет фактом без
+    следствия."""
+    return ("🚚 Все недавно активные устройства переехали\n"
+            f"Профилей: {clients_done} из {clients_total}, "
+            f"устройств: {devices_done} из {devices_total}\n\n"
+            "Можно завершать: «⚙️ Настройки» → «🔧 Сервис» → «✅ Завершить». "
+            "До завершения прежние конфигурации продолжают работать, а отмена по-прежнему "
+            "безопасна")
+
+
+def migration_generation_pending() -> str:
+    """Переезд завершён, а смена поколения ядра ещё ждёт своей очереди."""
+    return ("🚚 Новое ядро AmneziaWG ждёт переезда профилей\n\n"
+            "Для переезда нужен новый интерфейс на новых параметрах ядра — подниму его по кнопке, "
+            "потом предложу начать переезд")
+
+
+def migration_needed(generation: int, applied: int) -> str:
+    """Инфобокс при старте: поставка привезла ядро нового поколения."""
+    return ("🚚 Нужен переезд профилей\n\nОбновление привезло ядро "
+            f"AmneziaWG поколения {generation} — конфигурации поколения {applied} оно не "
+            "обслуживает. Рядом со старым интерфейсом уже поднят новый: начни переезд — "
+            "каждое устройство получит вторую конфигурацию на новых параметрах. Пользователи "
+            "применят изменения, когда им будет удобно — прежние конфигурации продолжат "
+            "работать до завершения переезда\n\nПока переезд не завершён, обновления со "
+            "следующей сменой ядра не встанут: переезд держит только два интерфейса сразу")
+
+
+@template(ev.evt_migration_device_moved)
+def _moved(s: Shown) -> str:
+    return migration_hello(name_of(s.fields["device"]))
+
+
+@template(ev.evt_migration_ready)
+def _ready(s: Shown) -> str:
+    return migration_ready(num(s, "profiles_done"), num(s, "profiles_total"), num(s, "devices_done"),
+                           num(s, "devices_total"))
+
+
+@template(ev.evt_migration_needed, variants=["interface_pending"])
+def _pending(s: Shown) -> str:
+    return migration_generation_pending()
+
+
+@template(ev.evt_migration_needed, variants=["ready"])
+def _needed(s: Shown) -> str:
+    return migration_needed(num(s, "generation"), num(s, "applied"))

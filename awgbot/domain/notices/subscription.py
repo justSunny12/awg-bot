@@ -4,28 +4,16 @@
 from __future__ import annotations
 
 from awgbot.common import settings
-from awgbot.util.textfmt import _days
+from awgbot.render import subscription as _render
 
-
-def _pause_kind_ru(kind: str) -> str:
-    return "годовой" if kind == "year" else "месячной"
+_pause_kind_ru = _render.pause_kind_ru
 
 
 def pause_credit_line(pc) -> str:
     if pc is None or pc.kind not in ("year", "month"):
         return ""
-    if pc.reason == "expired":
-        return ("⏸️ Дни паузы за этот период не начислены: подписка продлена после истечения. "
-                f"Доступно {_days(pc.after)}")
-    if pc.reason == "grace":
-        return ("⏸️ Дни паузы за этот период не начислены: в прошлом периоде использована "
-                f"отсрочка. Доступно {_days(pc.after)}")
-    if pc.reason == "cap":
-        return f"⏸️ Дни паузы не добавлены: на счёте уже не меньше максимума {_pause_kind_ru(pc.kind)} подписки ({pc.cap})"
-    full = (settings.get_int("pause.pause_max_total_days", 28) if pc.kind == "year"
-            else settings.get_int("pause.monthly_pause_days", 2))
-    partial = pc.added < full
-    note = ("" if not partial
-            else " (максимум)" if pc.kind == "year"
-            else " (максимум для месячной подписки)")
-    return f"⏸️ Дней паузы +{pc.added} → {pc.after}{note}"
+    # полный размер начисления нужен только строке «начислено» — настройку читаем лишь тогда
+    full = 0 if pc.reason in ("expired", "grace", "cap") else (
+        settings.get_int("pause.pause_max_total_days", 28) if pc.kind == "year"
+        else settings.get_int("pause.monthly_pause_days", 2))
+    return _render.credit_line(pc.kind, pc.reason, pc.before, pc.after, pc.cap, full)

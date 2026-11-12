@@ -36,6 +36,7 @@ from awgbot.infra import gwguard
 from awgbot.domain.services import Notification, ServiceError
 from awgbot.domain import gwchecks as gc
 from awgbot.proto import events as ev
+from awgbot.render import firewall as _fw_words
 
 log = logging.getLogger("awgbot.gateway")
 
@@ -411,18 +412,15 @@ class GwSshMixin:
                             self.invalidate_ssh_static()  # порт сменил, возможно, новый владелец
                             try:
                                 owner = sshd.owner()
-                                who = (f" (задал {'OMV' if owner.kind == 'omv' else 'другой процесс'})"
-                                       if owner else " — <code>sshd_config</code> правили мимо бота")
+                                who = _fw_words.gateway_who(
+                                    (_fw_words.GW_OWNER_OMV if owner.kind == 'omv' else _fw_words.GW_OWNER_OTHER)
+                                    if owner else _fw_words.GW_OWNER_MANUAL)
                             except sshd.SshdError as e:       # кто сменил — не узнать: не называем никого
                                 log.warning("gateway: владелец sshd_config не прочитан: %s", e)
                                 who = ""
-                            tail = ("Фильтр переведён на новый порт: из туннеля, из локальной сети "
-                                    "и снаружи" if ok else
-                                    "Таблицу перевыставить не удалось — повторю через несколько минут; "
-                                    "пока сервер по линку стучится в старый порт")
                             notes.append(Notification(
                                 config.ADMIN_ID,
-                                f"🛡 Порт SSH на шлюзе изменился: <code>{cur}</code> → <code>{port}</code>{who}. {tail}",
+                                _fw_words.gateway_port_followed(cur, port, who, ok),
                                 critical=False, kind=ev.evt_firewall_ssh_port_followed,
                                 variant="" if ok else "reassert_failed"))
                         self.db.set_state(self._SSH_PORT_SEEN_KEY, str(port))

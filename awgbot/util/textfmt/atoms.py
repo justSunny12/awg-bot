@@ -6,6 +6,8 @@ from __future__ import annotations
 import html as _html
 import re as _re
 
+from awgbot.render import screen as _screen
+
 from .base import details as _details
 
 STATUS = {"ok": "🟢", "warn": "🟡", "bad": "🔴", "wait": "⏳"}   # ⚪ снят 15.10.2026: нет данных — 🔴, ждём первый тик — 🟡
@@ -26,26 +28,7 @@ def tick(on: bool) -> str:
     return "✅" if on else "☑️"
 
 
-def head(title: str, status: str = "", meta=(), value=None) -> str:
-    """Шапка экрана: «🔔 <b>Уведомления</b>», «⬆️ <b>Обновления</b> · v3.2.0 🟢 актуальна»,
-    «💾 <b>Бэкапы</b> ✅ вкл · 🔐 фраза задана». title — значок и имя через пробел
-    (имя уже экранировано вызывающим, если пришло с хоста); status — вплотную
-    к имени через пробел; meta — через « · »; value — форма «ключ: значение»
-    («💳 <b>Подписка:</b> годовая», «📶 <b>Онлайн:</b> 2»), двоеточие внутри жирного."""
-    icon, _, name = title.partition(" ")
-    bold = name or icon
-    lead = icon if name else ""
-    if value is not None:
-        out = f"{lead} <b>{bold}:</b>".lstrip() + (f" {value}" if value != "" else "")
-    else:
-        out = f"{lead} <b>{bold}</b>".lstrip()
-    if status:
-        out += f" {status}"
-    for m in meta:
-        if m is None or m == "":            # ноль — значение, его показываем
-            continue
-        out += f" · {m}"
-    return out
+head = _screen.head                # шапка — общая с текстами событий (render/screen)
 
 
 def prompt(title: str, text: str) -> str:

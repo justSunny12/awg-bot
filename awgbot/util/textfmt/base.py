@@ -8,6 +8,8 @@ import re
 from awgbot.render.units import (_BYTES_PER_GB, _BYTES_PER_TB, _num, _updown, amount,  # noqa: F401  — прежние имена
                                  plural_ru, unit_for, volume)
 from awgbot.util import timeutil
+from awgbot.render import screen as _screen
+from awgbot.render.words import days as _render_days
 
 
 def deep_link(bot_username: str, payload: str, label: str) -> str:
@@ -183,10 +185,7 @@ def device_state(dev, *, for_admin: bool = False) -> str:
     return "🟢" if timeutil.handshake_is_online(getattr(dev, "last_handshake", None)) else "🔴"
 
 
-def details(text: str) -> str:
-    """Свёрнутый абзац «подробнее»: раскрывается нажатием, экран остаётся
-    коротким."""
-    return f"<blockquote expandable>{text}</blockquote>"
+details = _screen.details           # «подробнее» — общий с текстами событий (render/screen)
 
 
 def plain_ip(addr: str) -> str:
@@ -284,8 +283,7 @@ def _days_word(n: int) -> str:
     return plural_ru(n, "день", "дня", "дней")
 
 
-def _days(n: int) -> str:
-    return f"{n} {plural_ru(n, 'день', 'дня', 'дней')}"
+_days = _render_days                 # «3 дня» — слова событий и экранов одни (render/words)
 
 
 MONTHS_RU = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь",

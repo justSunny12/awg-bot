@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
+from awgbot.render import dns as _dns_words
+
 from ..fmt import _e, details
 
 
@@ -29,30 +31,9 @@ def _private_dns_note(p: dict) -> str:
     return ""
 
 
-PRIVATE_DNS_WHAT = (
-    "Сервер умеет отвечать сам — dnsmasq на собственном адресе в туннеле — и это даёт три вещи:\n"
-    "• РФ-доступ у всех, а не «через раз»: с публичным адресом Chrome и Edge молча уходят на DoH "
-    "мимо сервера, список адресов РФ-доступа не наполняется, и у такого пользователя российские сайты "
-    "не открываются;\n"
-    "• DNS-запросы пользователей не уходят третьим лицам открытым текстом — резолвит сервер, наружу "
-    "идёт уже от него, с кэшем;\n"
-    "• защита от обхода через DoH и от DNS rebinding — сразу, без шлюза.\n"
-    "Цена: адрес DNS вшит в каждую выданную ссылку, поэтому переход — это переезд профилей: рядом "
-    "поднимется новый интерфейс, каждое устройство получит вторую конфигурацию — пользователи "
-    "применят её, когда им будет удобно; прежние конфигурации продолжат работать до завершения переезда")
-
-PRIVATE_DNS_BLOCKED_LINE = "🚚 Переехать сейчас нельзя: {reason}"
-
-
-def private_dns_offer(target: str, blocked: str = "") -> str:
-    """Экран решения (и инфобокс при старте): что даёт и как перейти; blocked —
-    почему переезд сейчас невозможен (migration_blocked_reason: идёт другой
-    или второй интерфейс уже поднят), кнопки «сейчас» нет — и сказано почему."""
-    return (ui.head("🔒 Свой DNS-резолвер", "сейчас публичный") + "\n"
-            f"Свой — <code>{_e(target)}</code>: РФ-доступ у всех, запросы не уходят третьим лицам, защита от "
-            "обхода через DoH. Цена — переезд профилей"
-            + ("\n" + PRIVATE_DNS_BLOCKED_LINE.format(reason=_e(blocked)) if blocked else "")
-            + details(PRIVATE_DNS_WHAT))
+PRIVATE_DNS_WHAT = _dns_words.PRIVATE_DNS_WHAT
+PRIVATE_DNS_BLOCKED_LINE = _dns_words.PRIVATE_DNS_BLOCKED_LINE
+private_dns_offer = _dns_words.private_dns_offer
 
 
 # всплывашки решений: экран на месте — «🖥 Сервер AWG», где решение видно строкой DNS

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from awgbot.render import service as _render
 from awgbot.util.textfmt import _e
 
 CODE_CMD = "<code>sudo awg-bot admin code</code>"
@@ -44,11 +45,7 @@ def refused(why: str, profile: str = "", limit: int = 0) -> str:
     return f"⛔ Код не подошёл: он уже использован, перевыпущен или не выпускался. Новый код — на сервере: {CODE_CMD}"
 
 
-def account(tg_id: int, name: str = "", handle: str = "") -> str:
-    """Как назвать аккаунт Telegram в уведомлении: имя и короткое имя, иначе номер."""
-    if handle:
-        return f"«{_e(name)}» (@{_e(handle)})" if name else f"@{_e(handle)}"
-    return f"«{_e(name)}»" if name else f"<code>{int(tg_id)}</code>"
+account = _render.account
 
 
 def changed(variant: str, who: str, *, dropped: bool = False) -> str:
@@ -56,8 +53,7 @@ def changed(variant: str, who: str, *, dropped: bool = False) -> str:
     `dropped` — адресат отвязан этим кодом."""
     if dropped:
         # новый аккаунт отвязанному не называется: «заменить» делают и тогда, когда прежний аккаунт угнан
-        return "🔐 Этот аккаунт больше не администратор сервера: доступ переведён на другой аккаунт кодом, выпущенным на сервере"
+        return _render.DROPPED
     if variant == "replaced":
-        return f"🔐 Аккаунт {who} теперь единственный аккаунт администратора сервера"
-    return (f"🔐 Администратору сервера добавлен ещё один аккаунт Telegram: {who}.\n"
-            "Если это не ты — оставь только свой аккаунт: на сервере <code>sudo awg-bot admin code --replace</code>")
+        return _render.replaced(who)
+    return _render.added(who)

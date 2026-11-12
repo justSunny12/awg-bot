@@ -6,6 +6,8 @@ from __future__ import annotations
 import html as _html
 import re as _re
 
+from awgbot.render import interface as _iface_words
+
 TEXT_MAX = 4096                                     # предел текста сообщения Telegram (видимый)
 _TAG = _re.compile(r"<[^>]+>")
 
@@ -27,8 +29,8 @@ def stale_finisher(head: str, original: str) -> str:
 
 
 # ── Статус awg-сервиса (монитор) ─────────────────────────────────────────────
-HB_SERVER_DOWN = "🔴 Сервис AWG недоступен — <code>awg</code> не отвечает"
-HB_SERVER_UP = "🟢 Сервис AWG снова в строю"
+HB_SERVER_DOWN = _iface_words.HB_SERVER_DOWN
+HB_SERVER_UP = _iface_words.HB_SERVER_UP
 
 
 # ── Отмена текстового диалога: что именно отменено ──────────────────────────

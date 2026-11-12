@@ -25,6 +25,7 @@ from awgbot.common import config
 from awgbot.infra import resolver
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
+from awgbot.render import dns as _dns_words
 
 log = logging.getLogger(__name__)
 
@@ -126,14 +127,9 @@ class PrivateDnsMixin:
         note = self._resolver().tick()
         if note is None:
             return []
-        shown = ", ".join(f"<code>{a}</code>" for a in note.addrs)
         if note.what == "restored":
-            return [Notification(config.ADMIN_ID, f"🟢 Резолвер пользователей снова отвечает ({shown})",
+            return [Notification(config.ADMIN_ID, _dns_words.resolver_restored(note.addrs),
                                  kind=ev.evt_dns_resolver_restored)]
-        hint = ("юнит dnsmasq не активен — <code>journalctl -u dnsmasq -o short-iso -e</code>"
-                if note.hint == "unit_inactive" else
-                "юнит жив, но на адресе не отвечает — <code>awg-bot resolver status</code>")
-        return [Notification(config.ADMIN_ID,
-                             f"🔴 <b>Резолвер пользователей не отвечает</b> ({shown}): у людей нет DNS. {hint}",
+        return [Notification(config.ADMIN_ID, _dns_words.resolver_down(note.addrs, note.hint),
                              force_sound=True, critical=True, kind=ev.evt_dns_resolver_down,
                              variant=note.hint or "no_answer")]

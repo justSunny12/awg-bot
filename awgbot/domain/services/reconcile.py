@@ -17,20 +17,15 @@ from awgbot.domain.services.base import _e
 from awgbot.domain.services.types import Notification
 
 
+from awgbot.render import interface as _iface_words
+
 log = logging.getLogger("awgbot.services")
 
 
-# Пир, которого нет в БД. Создавать пиры больше некому, кроме бота, — значит это
-# либо ручная правка конфига, либо чужое вмешательство. Тревога, а не находка.
-_TXT_UNKNOWN_PEER = ("🚨 Чужой пир в конфиге сервера: <code>{ip}</code> — в карантине. Пиры создаёт "
-                     "только бот: это ручная правка конфига или чужое вмешательство")
-# Пир исчез из конфига, а запись в БД осталась: сам бот так не удаляет —
-# он снимает пира и строку разом. Значит конфиг правили мимо бота.
-_TXT_PEER_GONE = ("Устройство «{name}» профиля {client} пропало из конфига сервера — бот его "
-                  "не удалял. Запись убрана, чтобы база сошлась с сервером")
-
-_TXT_FRIEND_DEVICE_GONE = ("🗑 Устройство, которым ты пользовался, удалено владельцем — "
-                           "VPN на нём больше не работает")
+# слова пропаж и чужих пиров — render/interface (общие с шаблонами событий)
+_TXT_UNKNOWN_PEER = _iface_words.TXT_UNKNOWN_PEER
+_TXT_PEER_GONE = _iface_words.TXT_PEER_GONE
+_TXT_FRIEND_DEVICE_GONE = _iface_words.TXT_FRIEND_DEVICE_GONE
 
 
 class ReconcileMixin:

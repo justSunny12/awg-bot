@@ -18,13 +18,14 @@ from awgbot.common import settings
 from awgbot.domain.services.types import Notification
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
+from awgbot.render import health as _health_words, interface as _iface_words
 from awgbot.util import timeutil
 
 
 log = logging.getLogger("awgbot.services")
 
 # ресурс → (подпись, значок) прежних текстов
-_LABELS = {"cpu": ("CPU", "🖥"), "ram": ("RAM", "🧠"), "disk": ("Диск", "💽")}
+_LABELS = _health_words.LABELS
 
 
 def _admin() -> int:
@@ -48,8 +49,7 @@ class HealthMixin:
         равно приходит, но по правилам тихих часов."""
         return Notification(
             _admin(),
-            f"🚨 VPN-сервис не поднимается уже более {note.minutes} мин. "
-            "Требуется вмешательство",
+            _iface_words.service_stayed_down(note.minutes),
             force_sound=settings.get_bool("app.monitoring.service_failure_alert_loud", True),
             critical=True, kind=ev.evt_interface_service_stayed_down)
 
@@ -77,7 +77,6 @@ class HealthMixin:
         return [self._resource_alert(note) for note in notes]
 
     def _resource_alert(self, note: ResourceNote) -> Notification:
-        label, icon = _LABELS[note.resource]
         health = self.agent.health
         resource, what = note.resource, note.what
 
@@ -86,12 +85,11 @@ class HealthMixin:
 
         if note.what == "high":
             return Notification(
-                _admin(), (f"⚠️ {icon} Высокая загрузка: {label} {note.value:.0f}% "
-                           f"(порог {note.threshold}%, держится ≥{note.streak} замеров)"),
+                _admin(), _health_words.resource_high(note.resource, note.value, note.threshold, note.streak),
                 force_sound=True, critical=True, on_sent=told, kind=ev.evt_health_resource_high,
                 variant=note.resource)
         return Notification(
-            _admin(), f"✅ {icon} {label} вернулся в норму: {note.value:.0f}% (ниже порога {note.threshold}%)",
+            _admin(), _health_words.resource_recovered(note.resource, note.value, note.threshold),
             on_sent=told, kind=ev.evt_health_resource_recovered, variant=note.resource)
 
     def server_status_cached(self) -> dict:

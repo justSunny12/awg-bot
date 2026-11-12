@@ -12,8 +12,6 @@ sshaccess.py — порт входа на сервере (README §6b, «🅿️
 """
 from __future__ import annotations
 
-import html
-
 from awgbot.agent.sshaccess import store as ssh_store
 from awgbot.agent.sshaccess.model import BUSY, FOREIGN_OWNER, SAME, SshNote
 from awgbot.common import config
@@ -22,9 +20,10 @@ from awgbot.domain.services.types import ServiceError
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
+from awgbot.render import firewall as _fw_words
 
 _BAD_PORT = "порт — число от 1 до 65535"
-_NAMES_SHOWN = 5
+_NAMES_SHOWN = _fw_words.NAMES_SHOWN
 
 
 def _detail(e: ApiError) -> str:
@@ -133,23 +132,10 @@ class SshAccessMixin:
     def _ssh_note(note: SshNote):
         from awgbot.domain.services import Notification
         if note.what == "port_followed":
-            who = "OMV" if note.owner == "omv" else "другой процесс"
-            return Notification(config.ADMIN_ID,
-                                f"🛡 Порт SSH на сервере изменился: <code>{note.conf}</code> → <code>{note.listening}</code> "
-                                f"(задал {who}). Фильтр переведён на новый порт. Если снаружи стоит "
-                                "файервол провайдера — открой в нём новый порт", critical=False,
-                                kind=ev.evt_firewall_ssh_port_followed)
+            return Notification(config.ADMIN_ID, _fw_words.server_port_followed(note.conf, note.listening, note.owner),
+                                critical=False, kind=ev.evt_firewall_ssh_port_followed)
         if note.what == "port_locked":
-            return Notification(config.ADMIN_ID,
-                                f"⚠️ <code>sshd</code> слушает порт <code>{note.listening}</code>, а фильтр держит "
-                                f"<code>{note.conf}</code> — вход снаружи и из туннеля закрыт. Нажми «🅿️ Изменить порт» → "
-                                f"<code>{note.listening}</code> или верни <code>sshd</code> на <code>{note.conf}</code>",
+            return Notification(config.ADMIN_ID, _fw_words.server_port_locked(note.listening, note.conf),
                                 critical=True, kind=ev.evt_firewall_ssh_port_locked)
-        bad = list(note.names)
-        names = ", ".join(f"<code>{html.escape(n)}</code>" for n in bad[:_NAMES_SHOWN]) + (
-            f" [+{len(bad) - _NAMES_SHOWN}]" if len(bad) > _NAMES_SHOWN else "")
-        return Notification(config.ADMIN_ID,
-                            f"⚠️ Фильтр снаружи: доменные имена из списка адресов не резолвятся ({names}), сохранённых "
-                            "IP-адресов нет.\nSSH-доступ временно открыт для любых адресов (вход только по ключам). "
-                            "Проверь DNS сервера или добавь адрес: ⚙️ Настройки → 🛡 SSH-доступ → «➕ Адрес»",
+        return Notification(config.ADMIN_ID, _fw_words.open_to_all(list(note.names)),
                             critical=False, kind=ev.evt_firewall_ssh_open_to_all)

@@ -62,6 +62,30 @@ def fmt_date_ui(dt: datetime, tz: tzinfo, ref: datetime) -> str:
     return dt.strftime("%d.%m") + ("" if dt.year == ref.year else dt.strftime(".%y"))
 
 
+def fmt_dt_ui(dt: datetime, tz: tzinfo, ref: datetime, *, seconds: bool = False, label: bool = True,
+              year: bool = False) -> str:
+    """Дата и время для экранов: «12.10 18:00 (UTC+5)». Год — двумя цифрами и
+    только когда он не как у ref: «12.10.27 18:00 (UTC+5)»; year=True — всегда
+    (письма: лежат в ящике годами). Секунды — только по просьбе и только когда
+    не :00. Метка пояса — этого момента (label=False — без неё)."""
+    dt = dt.astimezone(tz)
+    date = dt.strftime("%d.%m.%y") if year else fmt_date_ui(dt, tz, ref)
+    clock = dt.strftime("%H:%M") + (dt.strftime(":%S") if seconds and dt.second else "")
+    return f"{date} {clock}" + (tz_tail(dt, tz) if label else "")
+
+
+def fmt_end_ui(dt: datetime, tz: tzinfo, ref: datetime) -> str:
+    """Дата ОКОНЧАНИЯ срока (подписка, пауза): со временем и меткой пояса только
+    в месяце ref — «12.10 18:00 (UTC+5)»; дальше время не важно — «12.11»,
+    «12.10.27» (дата без метки). Исключение — срок на следующий за ref день: на
+    стыке месяцев час отключения терять нельзя."""
+    dt = dt.astimezone(tz)
+    ref = ref.astimezone(tz)
+    if (dt.year, dt.month) == (ref.year, ref.month) or dt.date() <= (ref + timedelta(days=1)).date():
+        return fmt_dt_ui(dt, tz, ref)
+    return fmt_date_ui(dt, tz, ref)
+
+
 def fmt_date_yy(dt: datetime, tz: tzinfo) -> str:
     """Дата с годом двумя цифрами всегда: «15.11.26» (сроки в строках журнала данных,
     подпись копии — она же тело письма: там, где год нужен независимо от текущего;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
+from awgbot.render import profile as _profile, subscription as _subscription
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -45,9 +46,7 @@ def issue_failed(error) -> str:
 
 
 def limit_changed_notice(old: int, new: int) -> str:
-    def _fmt(v):
-        return "∞" if v == 0 else str(v)
-    return f"Лимит устройств изменён: {_fmt(old)} → {_fmt(new)}"
+    return _profile.limit_changed_notice(old, new)
 
 
 # ── отсрочка ─────────────────────────────────────────────────────────────────
@@ -66,4 +65,4 @@ GRACE_STALE = "Это предложение уже неактуально"
 
 def grace_activated_admin(link: str, days: int) -> str:
     """link — имя профиля ссылкой (texts.profile_link)."""
-    return f"🙏 Профиль {link}: взята отсрочка на {days} дн."
+    return _subscription.grace_activated_admin(link, days)

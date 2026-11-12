@@ -76,6 +76,7 @@ evt_interface_service_up: Final = "evt_interface_service_up"
 
 # ── firewall ──────────────────────────────────────────────────────────────────
 evt_firewall_applied_unconfirmed: Final = "evt_firewall_applied_unconfirmed"
+evt_firewall_change_confirmed: Final = "evt_firewall_change_confirmed"
 evt_firewall_rolled_back: Final = "evt_firewall_rolled_back"
 evt_firewall_ssh_open_to_all: Final = "evt_firewall_ssh_open_to_all"
 evt_firewall_ssh_port_followed: Final = "evt_firewall_ssh_port_followed"
@@ -277,7 +278,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_traffic_quota_warning: ("device", "profile"),
     evt_profile_blocked: ("device_by_admin", "device_by_owner", "device_by_holder", "profile_by_admin"),
     evt_profile_guest_upgraded: (),
-    evt_profile_invite_activated: ("guest_upgraded",),
+    evt_profile_invite_activated: ("plain", "guest_upgraded"),
     evt_profile_terms_changed: ("device_limit", "traffic_limit", "period"),
     evt_profile_unblocked: ("device_by_holder", "device", "profile"),
     evt_device_added: ("by_admin",),
@@ -291,9 +292,10 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_interface_service_stayed_down: (),
     evt_interface_service_up: (),
     evt_firewall_applied_unconfirmed: (),
+    evt_firewall_change_confirmed: (),
     evt_firewall_rolled_back: ("expired", "cut", "cancelled"),
     evt_firewall_ssh_open_to_all: (),
-    evt_firewall_ssh_port_followed: ("reassert_failed",),
+    evt_firewall_ssh_port_followed: ("server", "gateway", "reassert_failed"),
     evt_firewall_ssh_port_locked: (),
     evt_gateway_bot_token_switched: (),
     evt_gateway_catchup_failed: ("retry", "final"),
@@ -439,7 +441,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_channel_taken: (),
     evt_channel_webhook_restored: (),
     evt_channel_webhook_stalled: (),
-    evt_health_host_rebooted: (),
+    evt_health_host_rebooted: ("server", "gateway"),
     evt_health_kernel_module_missing: (),
     evt_health_kernel_module_restored: (),
     evt_health_overheat: (),

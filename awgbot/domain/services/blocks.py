@@ -20,10 +20,10 @@ from awgbot.agent.blocks import DeviceBlock, ClientBlock
 from awgbot.agent.blocks.model import BITS, GATEWAY, Tell
 from awgbot.agent.enums import PauseMode
 from awgbot.domain.services.types import Notification, ServiceError
-from awgbot.domain.services.base import _e
 from awgbot.proto.errors import ApiError
 from awgbot.proto import events as ev
 from awgbot.proto.types import Bytes
+from awgbot.render import profile as _render
 
 _WORD = {bit: word for word, bit in BITS.items()}     # бит маски базы → слово договора
 
@@ -33,25 +33,11 @@ def _words(bits) -> list:
     return [word for word, bit in BITS.items() if int(bits) & bit]
 
 
-def _friend_blocked_text(device_name: str, owner_link: str = "") -> str:
-    """Держателю: подписка владельца кончилась. owner_link — имя владельца
-    готовой разметкой (ссылка на профиль); без него — «у владельца»."""
-    who = f"у профиля {owner_link}" if owner_link else "у владельца доступа"
-    return f"🔴 Доступ к устройству «{_e(device_name)}» приостановлен: {who} закончилась подписка"
-
-
-def _friend_unblocked_text(device_name: str) -> str:
-    return f"🟢 Доступ к устройству «{_e(device_name)}» снова активен"
-
-
-# Держателю при РУЧНОЙ блокировке — кто и что: не «закончилась подписка»
-def _friend_manual_blocked_text(device_name: str, by_admin: bool = False) -> str:
-    who = "администратором" if by_admin else "владельцем"
-    return f"🔒 Доступ к устройству «{_e(device_name)}» приостановлен {who}"
-
-
-def _friend_manual_unblocked_text(device_name: str) -> str:
-    return f"🔓 Доступ к устройству «{_e(device_name)}» восстановлен"
+# слова уведомлений о доступе — render/profile (общие с шаблонами событий)
+_friend_blocked_text = _render.friend_blocked_text
+_friend_unblocked_text = _render.friend_unblocked_text
+_friend_manual_blocked_text = _render.friend_manual_blocked_text
+_friend_manual_unblocked_text = _render.friend_manual_unblocked_text
 
 
 def _skip_actor(notes: list, actor_tg) -> list:
@@ -61,35 +47,23 @@ def _skip_actor(notes: list, actor_tg) -> list:
 
 # ── Тексты ручных блокировок (админ/пользователь) ────────────────────────────
 
-def _manual_device_blocked_client(name: str, by_admin: bool = False) -> str:
-    """Владельцу: кто заблокировал — из карточки через неделю не узнать."""
-    return f"🔒 Устройство «{_e(name)}» заблокировано" + (" администратором" if by_admin else "")
+_manual_device_blocked_client = _render.manual_device_blocked_client
+_manual_device_unblocked_client = _render.manual_device_unblocked_client
 
 
-def _manual_device_unblocked_client(name: str) -> str:
-    return f"🔓 Устройство «{_e(name)}» разблокировано"
-
-
-# Владельцу — кто из держателей заблокировал его переданное устройство:
-# «владелец» у устройства один, а блок своей кнопкой на переданном ставит держатель
+# Владельцу — кто из держателей заблокировал его переданное устройство
 def _holder_blocked_owner_text(dev) -> str:
     from awgbot.util.textfmt.base import holder_link
-    return f"🔒 Профиль {holder_link(dev)} заблокировал устройство «{_e(dev.name)}»"
+    return _render.holder_blocked_owner_text(holder_link(dev), dev.name)
 
 
 def _holder_unblocked_owner_text(dev) -> str:
     from awgbot.util.textfmt.base import holder_link
-    return f"🔓 Профиль {holder_link(dev)} разблокировал устройство «{_e(dev.name)}»"
+    return _render.holder_unblocked_owner_text(holder_link(dev), dev.name)
 
 
-# Пользователю сообщаем о его же блокировке — имя не подставляем (адресат и есть
-# субъект), поэтому текст без параметров.
-def _manual_client_blocked() -> str:
-    return "🔒 Твой доступ приостановлен администратором"
-
-
-def _manual_client_unblocked() -> str:
-    return "🔓 Твой доступ восстановлен"
+_manual_client_blocked = _render.manual_client_blocked
+_manual_client_unblocked = _render.manual_client_unblocked
 
 log = logging.getLogger("awgbot.services")
 

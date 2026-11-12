@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from ..fmt import _e, client_link, owner_link, holder_link, _n_devices, plural_ru, profile_link
+from ..fmt import _e, client_link, owner_link, holder_link, _n_devices, profile_link
 from .activation import ACTIVATION_OK
+from awgbot.render import device as _device, profile as _profile
 
 
 # ── приглашение другу ────────────────────────────────────────────────────────
@@ -41,34 +42,21 @@ def finish_friend_invite(device_name: str) -> str:
 def lent_device_deleted_by_holder_notice(dev, used: int, limit: int) -> str:
     """Владельцу: держатель удалил переданное устройство; второй строкой —
     сколько ещё можно добавить (без лимита или без места — строки нет)."""
-    head = (f"🗑 Профиль {holder_link(dev)} удалил у себя устройство «{_e(dev.name)}», "
-            "которое ты ему передал")
-    free = limit - used
-    if not limit or free <= 0:
-        return head
-    return f"{head}.\nМесто освободилось: можно добавить ещё {free}"
+    return _device.lent_device_deleted_by_holder_notice(holder_link(dev), dev.name, used, limit)
 
 
 def lent_device_deleted_by_admin_notice(dev) -> str:
-    return (f"🗑 Администратор удалил устройство «{_e(dev.name)}», которым ты пользовался, — "
-            "VPN на нём больше не работает")
+    return _device.lent_device_deleted_by_admin_notice(dev.name)
 
 
-def lent_device_reassigned_notice(name: str) -> str:
-    return (f"🔀 Устройство «{_e(name)}», которым ты пользовался, администратор перенёс "
-            "в другой профиль — VPN на нём у тебя больше не работает")
+lent_device_reassigned_notice = _device.lent_device_reassigned_notice
 
 
 def lent_device_deleted_by_owner_notice(dev) -> str:
-    return (f"🗑 Профиль {owner_link(dev)} удалил устройство «{_e(dev.name)}», "
-            "которым ты пользовался, — VPN на нём больше не работает")
+    return _device.lent_device_deleted_by_owner_notice(owner_link(dev), dev.name)
 
 
-def _names_list(names: list) -> str:
-    q = [f"«{_e(n)}»" for n in names]
-    if len(q) <= 1:
-        return "".join(q)
-    return ", ".join(q[:-1]) + " и " + q[-1]
+_names_list = _profile.names_list
 
 
 def friend_device_added(dev, donor, n_held: int, *, guest: bool = False) -> str:
@@ -108,28 +96,13 @@ def guest_upgraded(donor, moved: list, limit: int) -> str:
 
 
 def guest_upgraded_donor_notice(moved: list, holder, used: int, limit: int) -> str:
-    """Дарителю: гость стал пользователем, переданное ушло к нему. Хвост — как у
-    «удалил у себя»: «Место освободилось: можно добавить ещё N»; места нет —
-    «У тебя теперь 3 из 3 устройств», без лимита — «У тебя теперь 2 устройства»."""
-    names = [d.name for d in moved]
-    one = len(names) == 1
-    free = limit - used
-    if limit and free > 0:
-        now = f"Место освободилось: можно добавить ещё {free}"
-    elif limit:
-        now = f"У тебя теперь {used} из {limit} {plural_ru(limit, 'устройства', 'устройств', 'устройств')}"
-    else:
-        now = f"У тебя теперь {_n_devices(used)}"
-    return (f"📤 У профиля {client_link(holder)} теперь своя подписка — "
-            f"{'устройство' if one else 'устройства'} {_names_list(names)} "
-            f"{'перешло' if one else 'перешли'} в его профиль. {now}")
+    """Дарителю: гость стал пользователем, переданное ушло к нему (слова — render/profile)."""
+    return _profile.guest_upgraded_donor_notice([d.name for d in moved], client_link(holder), used, limit)
 
 
 def guest_upgraded_admin_tail(donor, moved: list, limit: int, bot_username: str = "") -> str:
     """Хвост уведомления админу: «(от профиля [Вася])» — ссылкой на карточку."""
-    return (f"\nПеренесено переданных устройств: {len(moved)} "
-            f"(от профиля {profile_link(donor, bot_username)}), "
-            f"лимит подписки {limit if limit else 'без ограничения'}")
+    return _profile.guest_upgraded_admin_tail(profile_link(donor, bot_username), len(moved), limit)
 
 
 FRIEND_ALREADY_USER = (
@@ -143,9 +116,7 @@ def friend_activated(device_name: str) -> str:
     return f"🎉 Тебе передали устройство «{_e(device_name)}». Где будешь его настраивать?"
 
 
-def friend_activated_host_notice(device_name: str, who: str) -> str:
-    """Владельцу: who — имя принявшего ссылкой на его Telegram (tg_link)."""
-    return f"👤 Профиль {who} принял приглашение — устройство «{_e(device_name)}» теперь у него"
+friend_activated_host_notice = _device.friend_activated_host_notice
 
 
 # ── пояснения к выдаче (в одном сообщении с содержимым) ──────────────────────

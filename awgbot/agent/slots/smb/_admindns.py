@@ -7,6 +7,7 @@ from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.slots.chan._ports import DnsError
 from awgbot.agent.slots.chan.live import DNS_ALERT, DNS_FAIL, log
 from awgbot.proto import events as ev
+from awgbot.render import dns as _dns_words
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.chan.ops import Chan
@@ -68,11 +69,9 @@ def health_tick(c: "Chan") -> list[Notification]:
         log.warning("резолвер админа не ответил — проверю на следующем тике")
         return []
     if alive and said:
-        return [Notification(c.p.site.admin_id(), "✅ Резолвер администратора снова отвечает",
+        return [Notification(c.p.site.admin_id(), _dns_words.ADMIN_RESOLVER_BACK,
                              on_sent=c.armer(DNS_ALERT, "0"), kind=ev.evt_dns_admin_resolver_restored)]
     if not alive and not said:
-        return [Notification(c.p.site.admin_id(),
-                             f"🔴 Резолвер администратора <code>{c.p.dns.admin_addr()}</code> не отвечает — "
-                             "у устройств администратора нет DNS и имён SMB в туннеле",
+        return [Notification(c.p.site.admin_id(), _dns_words.admin_resolver_down(c.p.dns.admin_addr()),
                              on_sent=c.armer(DNS_ALERT, "1"), kind=ev.evt_dns_admin_resolver_down)]
     return []

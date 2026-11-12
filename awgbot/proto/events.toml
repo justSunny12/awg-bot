@@ -20,9 +20,12 @@ actions = ["open:subscription", "do:extend"]
 [evt_subscription_expires_soon.fields]
 profile = "profile"
 left = "duration"
-grace = "duration?"
+label = "str?"
 [evt_subscription_expires_soon.variant.grace_offer]
 actions = ["do:grace"]
+fields = { grace_days = "int" }
+[evt_subscription_expires_soon.sample]
+label = "3 дня"
 
 [evt_subscription_extended]
 variants = ["dated", "forever"]
@@ -33,17 +36,28 @@ clears = true
 [evt_subscription_extended.fields]
 profile = "profile"
 device = "device?"
+at = "moment"
 end = "moment?"
 credit_kind = "str?"
-credit_before = "duration?"
-credit_after = "duration?"
+credit_reason = "reason_code?"
+credit_before = "int?"
+credit_after = "int?"
+credit_cap = "int?"
+credit_full = "int?"
+[evt_subscription_extended.sample]
+credit_kind = "month"
+credit_reason = "credited"
+credit_before = 0
+credit_after = 2
+credit_cap = 24
+credit_full = 2
 
 [evt_subscription_grace_taken]
 audience = ["admin"]
 ttl = "24h"
 [evt_subscription_grace_taken.fields]
 profile = "profile"
-days = "duration"
+days = "int"
 
 [evt_subscription_paused]
 audience = ["holder", "user"]
@@ -63,7 +77,8 @@ actions = ["open:subscription"]
 [evt_subscription_resumed.fields]
 profile = "profile"
 device = "device?"
-days = "duration?"
+at = "moment"
+days = "int?"
 end = "moment?"
 
 # ── traffic ─────────────────────────────────────────────────────────────────────
@@ -76,6 +91,15 @@ profile = "profile"
 amount = "bytes_count"
 limit = "bytes_count"
 until = "moment"
+at = "moment"
+bonus_kind = "reason_code"
+bonus_pct = "int?"
+bonus_cap = "int?"
+[evt_traffic_bonus_granted.sample]
+until = "2026-02-01T00:00:00+05:00"
+bonus_kind = "pct"
+bonus_pct = 10
+bonus_cap = 50
 
 [evt_traffic_month_reset]
 audience = ["user", "holder"]
@@ -84,6 +108,7 @@ ttl = "24h"
 profile = "profile?"
 limit = "bytes_count?"
 devices = "list<device>?"
+device_limits = "list<bytes_count>?"
 
 [evt_traffic_quota_exceeded]
 variants = ["admin_device", "device", "handed_device", "admin_profile", "profile", "profile_no_bonus"]
@@ -93,6 +118,9 @@ ttl = "until:until"
 profile = "profile"
 device = "device?"
 until = "moment"
+at = "moment"
+[evt_traffic_quota_exceeded.sample]
+until = "2026-02-01T00:00:00+05:00"
 
 [evt_traffic_quota_warning]
 variants = ["device", "profile"]
@@ -102,6 +130,8 @@ ttl = "24h"
 profile = "profile"
 device = "device?"
 percent = "int"
+[evt_traffic_quota_warning.sample]
+percent = 80
 
 # ── profile ─────────────────────────────────────────────────────────────────────
 
@@ -113,6 +143,8 @@ ttl = "none"
 profile = "profile"
 device = "device?"
 holder = "profile?"
+[evt_profile_blocked.variant.device_by_admin]
+fields = { by_admin = "bool" }
 
 [evt_profile_guest_upgraded]
 audience = ["user"]
@@ -125,14 +157,14 @@ used = "int"
 limit = "int"
 
 [evt_profile_invite_activated]
-variants = ["guest_upgraded"]
+variants = ["plain", "guest_upgraded"]
 audience = ["admin"]
 ttl = "24h"
 [evt_profile_invite_activated.fields]
 profile = "profile"
 account = "participant"
 [evt_profile_invite_activated.variant.guest_upgraded]
-fields = { donor = "profile", moved = "list<device>" }
+fields = { donor = "profile", moved = "list<device>", limit = "int" }
 
 [evt_profile_terms_changed]
 variants = ["device_limit", "traffic_limit", "period"]
@@ -146,7 +178,7 @@ fields = { before = "int", after = "int" }
 [evt_profile_terms_changed.variant.traffic_limit]
 fields = { before = "bytes_count", after = "bytes_count" }
 [evt_profile_terms_changed.variant.period]
-fields = { end = "moment" }
+fields = { end = "moment?", at = "moment" }
 
 [evt_profile_unblocked]
 variants = ["device_by_holder", "device", "profile"]
@@ -201,9 +233,10 @@ audience = ["user", "holder"]
 ttl = "24h"
 [evt_device_removed.fields]
 device = "device"
-holder = "profile?"
-used = "int?"
-limit = "int?"
+[evt_device_removed.variant.by_holder]
+fields = { holder = "profile", used = "int", limit = "int" }
+[evt_device_removed.variant.by_owner]
+fields = { owner = "profile" }
 
 # ── interface ───────────────────────────────────────────────────────────────────
 
@@ -238,7 +271,9 @@ once = "state:service_alert_sent"
 escalate = "mail:15m"
 mail_now = true
 [evt_interface_service_stayed_down.fields]
-minutes = "duration"
+minutes = "int"
+[evt_interface_service_stayed_down.sample]
+minutes = 15
 
 [evt_interface_service_up]
 audience = ["admin"]
@@ -255,10 +290,36 @@ ttl = "until:until"
 thread = "firewall_trial"
 actions = ["do:confirm", "do:rollback"]
 [evt_firewall_applied_unconfirmed.fields]
-by = "str"
+by_channel = "str?"
+by_user = "str?"
 until = "moment"
-added = "list<address>"
-removed = "list<address>"
+seconds = "duration"
+allow = "list<address>"
+was = "list<address>?"
+[evt_firewall_applied_unconfirmed.sample]
+by_channel = "ssh"
+by_user = "root"
+seconds = 180
+allow = ["192.0.2.10", "198.51.100.0/24"]
+was = ["192.0.2.10"]
+
+[evt_firewall_change_confirmed]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "firewall_trial"
+clears = true
+after_ack = "firewall.trial_told"
+[evt_firewall_change_confirmed.fields]
+by_channel = "str?"
+by_user = "str?"
+allow = "list<address>"
+was = "list<address>?"
+[evt_firewall_change_confirmed.sample]
+by_channel = "bot"
+by_user = "root"
+allow = ["192.0.2.10", "198.51.100.0/24"]
+was = ["192.0.2.10"]
 
 [evt_firewall_rolled_back]
 variants = ["expired", "cut", "cancelled"]
@@ -271,6 +332,9 @@ after_ack = "firewall.trial_told"
 [evt_firewall_rolled_back.fields]
 by = "str?"
 returned = "list<address>?"
+ended_by = "str?"
+[evt_firewall_rolled_back.sample]
+ended_by = "bot"
 
 [evt_firewall_ssh_open_to_all]
 audience = ["admin"]
@@ -280,7 +344,7 @@ once = "state:ssh_open_unresolved_seen"
 names = "list<str>"
 
 [evt_firewall_ssh_port_followed]
-variants = ["reassert_failed"]
+variants = ["server", "gateway", "reassert_failed"]
 audience = ["admin"]
 ttl = "24h"
 once = "state:ssh_port_drift_seen"
@@ -288,6 +352,10 @@ once = "state:ssh_port_drift_seen"
 before = "int"
 after = "int"
 owner = "reason_code?"
+[evt_firewall_ssh_port_followed.sample]
+before = 22
+after = 2222
+owner = "omv"
 
 [evt_firewall_ssh_port_locked]
 audience = ["admin"]
@@ -298,6 +366,9 @@ mail_now = true
 [evt_firewall_ssh_port_locked.fields]
 listening = "int"
 conf = "int"
+[evt_firewall_ssh_port_locked.sample]
+listening = 2222
+conf = 22
 
 # ── gateway ─────────────────────────────────────────────────────────────────────
 
@@ -938,14 +1009,24 @@ actions = ["do:migration_prepare", "do:migration_start"]
 [evt_migration_needed.fields]
 generation = "int?"
 applied = "int?"
+[evt_migration_needed.sample]
+generation = 2
+applied = 1
 
 [evt_migration_ready]
 audience = ["admin"]
 ttl = "none"
 once = "state:migration_ready_announced"
 [evt_migration_ready.fields]
-profiles = "int"
-devices = "int"
+profiles_done = "int"
+profiles_total = "int"
+devices_done = "int"
+devices_total = "int"
+[evt_migration_ready.sample]
+profiles_done = 12
+profiles_total = 14
+devices_done = 30
+devices_total = 33
 
 # ── reservePair ─────────────────────────────────────────────────────────────────
 
@@ -1699,6 +1780,7 @@ port = "int"
 # ── health ──────────────────────────────────────────────────────────────────────
 
 [evt_health_host_rebooted]
+variants = ["server", "gateway"]
 audience = ["admin"]
 ttl = "24h"
 [evt_health_host_rebooted.fields]
@@ -1731,6 +1813,8 @@ mail_now = true
 after_ack = "gw.streak_armed"
 [evt_health_overheat.fields]
 temperature = "int"
+[evt_health_overheat.sample]
+temperature = 82
 
 [evt_health_overheat_cleared]
 audience = ["admin"]
@@ -1770,6 +1854,10 @@ after_ack = "health.resource_armed"
 value = "int"
 threshold = "int"
 streak = "int?"
+[evt_health_resource_high.sample]
+value = 92
+threshold = 80
+streak = 5
 
 [evt_health_resource_recovered]
 variants = ["cpu", "ram", "disk"]
@@ -1781,6 +1869,9 @@ after_ack = "health.resource_disarmed"
 [evt_health_resource_recovered.fields]
 value = "int"
 threshold = "int"
+[evt_health_resource_recovered.sample]
+value = 41
+threshold = 80
 
 [evt_health_startup_remarks]
 audience = ["admin"]
@@ -1807,4 +1898,10 @@ escalate = "mail:15m"
 mail_now = true
 [evt_service_admin_access_changed.fields]
 account = "participant?"
+account_name = "str?"
+account_handle = "str?"
+account_tg = "int?"
+[evt_service_admin_access_changed.sample]
+account_name = "Проба"
+account_handle = "example_admin"
 
