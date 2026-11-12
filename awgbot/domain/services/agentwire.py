@@ -30,7 +30,7 @@ from awgbot.agent.server import Agent
 from awgbot.common import config
 from awgbot.domain.services import (agentports_devices, agentports_firewall, agentports_health, agentports_mail,
                                     agentports_resolver, agentports_routing, agentports_slots_chan,
-                                    agentports_slots_join, agentports_slots_link,
+                                    agentports_migration, agentports_slots_join, agentports_slots_link,
                                     agentports_sshaccess, agentports_subscription, agentports_traffic)
 from awgbot.infra import awg
 from awgbot.proto.types import Actor
@@ -362,4 +362,6 @@ def build(services) -> Agent:
                  # маршрутизация собирается и у гостевого экземпляра: прежние методы отвечали по его базе
                  routing=agentports_routing.ports(services),
                  # слоты сервера — как сопряжение: прежние методы отвечали и у гостевого экземпляра по его базе
-                 link=agentports_slots_link.ports(services))
+                 link=agentports_slots_link.ports(services),
+                 # переезд профилей собирается и у гостевого экземпляра: прежние методы отвечали по его базе
+                 migration=agentports_migration.ports(services))

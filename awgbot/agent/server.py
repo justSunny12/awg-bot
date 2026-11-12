@@ -32,6 +32,7 @@ from awgbot.agent.identity.ops import Identity
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
+from awgbot.agent.migration import ops as migration_ops
 from awgbot.agent.notify.mail import ops as mail_ops
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers import ops as peers_ops
@@ -168,7 +169,8 @@ class Agent:
                  join: join_ops.Ports | None = None,
                  chan: chan_ops.Ports | None = None,
                  routing: routing_ops.Ports | None = None,
-                 link: link_ops.Ports | None = None) -> None:
+                 link: link_ops.Ports | None = None,
+                 migration: migration_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -198,8 +200,10 @@ class Agent:
         резерв, хост, настройки — соседи в прежнем слое); `routing` — маршрутизации
         (фасады хоста, слоты, резерв, устройства — соседи в прежнем слое); `link` —
         общие порты слотов сервера: линк, пометка, смена ключей, адреса в туннеле,
-        VPN-транзит, бот шлюза. Порты не названы — модуля в сборке нет: гостевой
-        экземпляр sshd хоста не трогает."""
+        VPN-транзит, бот шлюза; `migration` — переезда профилей (устройства и когорта,
+        пиры, резолвер, SSH-доступ, слоты, резерв, поколение ядра, служба хоста,
+        настройки — соседи в прежнем слое). Порты не названы — модуля в сборке нет:
+        гостевой экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
@@ -242,6 +246,8 @@ class Agent:
         self.lanmap: Final = None if link is None else LanMap(kernel, clock=clock, ports=link)
         self.gwpeers: Final = None if link is None else GwPeers(kernel, clock=clock, ports=link)
         self.token: Final = None if link is None else Token(kernel, clock=clock, ports=link)
+        self.migration: Final = None if migration is None else migration_ops.Migration(kernel, clock=clock,
+                                                                                      ports=migration)
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

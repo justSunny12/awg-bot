@@ -1,10 +1,10 @@
-"""Прежние имена маршрутизации и слотов сервера (линк) у `Services` после переезда
-тел в модули агента: каждое имя прежних миксинов либо на месте, либо в закрытом
-перечне снятых; константы классов — прежних значений.
+"""Прежние имена маршрутизации, слотов сервера (линк) и переезда профилей у `Services`
+после переезда тел в модули агента: каждое имя прежних миксинов либо на месте, либо
+в закрытом перечне снятых; константы классов — прежних значений.
 
 Перечни ниже сняты с прежних миксинов (`domain/services/routing/*`,
-`domain/services/gateway_link/*`) до переезда разбором их классов и закреплены
-здесь списком — тест к истории репозитория не обращается.
+`domain/services/gateway_link/*`, `domain/migration/*`) до переезда разбором их
+классов и закреплены здесь списком — тест к истории репозитория не обращается.
 
 Цена ошибки: прежнее имя пропало молча — экран, планировщик или съёмка стенда,
 зовущие его, падают `AttributeError` только на живом сервере, в той ветке, до
@@ -71,12 +71,29 @@ lan_items_twinned lan_map_ensure lan_map_entries lan_map_startup lan_map_tick la
 lan_space_problem lan_twins preferred_gateway routing_admin_status rt_slots set_gw_bot_identity set_gw_bot_token
 """.split()
 
+# ── прежние имена: переезд профилей (domain/migration/) ──────────────────────
+MIGRATION = """
+_MIG_IF_CANDIDATES _PROMOTED_KEY _READY_ANNOUNCED _RESTART_KEY _birth_twin _finish_plan _free_subnet_prefix
+_inherit_friend _is_live _migratable _migration_cancel_locked _migration_finish_locked _migration_start_locked
+_owned_name _promote_migration_interface _prune_old_kernel_builds _retire_interface _rollback_prepared_interface
+migration_available migration_blocked_reason migration_cancel migration_client_devices migration_client_progress
+migration_dedup_twins migration_finish migration_finish_preview migration_generation_driven migration_greeting
+migration_moved_devices migration_orphan_twins migration_overview migration_pending migration_prepare
+migration_progress migration_ready_alerts migration_restart_done migration_restart_pending migration_running
+migration_start migration_start_preview migration_state migration_watch pop_promoted_iface
+""".split()
+
 # ── снятые при переезде закрытые имена: их больше никто не зовёт ─────────────
 REMOVED_LINK = frozenset("""
 _gateway_switch _gw_cached _removed_journal_add _smb_tunnel_after_remove _lan_clash_reason _gw_token_id
 _gw_bot_identity_cached _rekey_cancel_queue _rekey_restarted _rekey_stage _rekey_notes _i1_blocked _i1_is_active
 _i1_none_note _lan_split _lan_log_once _lan_table_ok
 _GW_PING_TTL _GW_PING_FAIL_TTL
+""".split())
+REMOVED_MIGRATION = frozenset("""
+_MIG_IF_CANDIDATES _PROMOTED_KEY _READY_ANNOUNCED _RESTART_KEY _finish_plan _free_subnet_prefix _inherit_friend
+_is_live _migratable _migration_cancel_locked _migration_finish_locked _migration_start_locked _owned_name
+_rollback_prepared_interface
 """.split())
 REMOVED_ROUTING = frozenset("""
 _RT_PRESEED_ASK _RT_PRESEED_BUDGET _active_verdict _routing_drop_orphan_sets _routing_preseed _routing_src_said
@@ -110,12 +127,13 @@ CONSTANTS: dict[str, object] = {
 
 def test_the_lists_are_whole_and_do_not_overlap():
     """Перечни — разные миксины без общих имён; снятые взяты из прежних имён, а не придуманы."""
-    assert len(ROUTING) == 101 and len(LINK) == 155, "перечень прежних имён обрезан"
-    assert not set(ROUTING) & set(LINK)
-    assert REMOVED_ROUTING <= set(ROUTING) and REMOVED_LINK <= set(LINK)
+    assert len(ROUTING) == 101 and len(LINK) == 155 and len(MIGRATION) == 43, "перечень прежних имён обрезан"
+    assert not set(ROUTING) & set(LINK) and not set(MIGRATION) & (set(ROUTING) | set(LINK))
+    assert REMOVED_ROUTING <= set(ROUTING) and REMOVED_LINK <= set(LINK) and REMOVED_MIGRATION <= set(MIGRATION)
 
 
-@pytest.mark.parametrize("name", sorted(set(ROUTING) - REMOVED_ROUTING) + sorted(set(LINK) - REMOVED_LINK))
+@pytest.mark.parametrize("name", sorted(set(ROUTING) - REMOVED_ROUTING) + sorted(set(LINK) - REMOVED_LINK)
+                         + sorted(set(MIGRATION) - REMOVED_MIGRATION))
 def test_a_previous_name_is_still_on_services(name):
     """Экраны, планировщик, резерв и канал зовут эти имена у `Services` — пропажа одного
     роняет только свою ветку и только на живом сервере."""
@@ -124,7 +142,7 @@ def test_a_previous_name_is_still_on_services(name):
         assert callable(getattr(Services, name)), f"{name} был методом, а стал значением"
 
 
-@pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK))
+@pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK | REMOVED_MIGRATION))
 def test_a_removed_closed_name_is_really_gone(name):
     """Снятое имя не должно жить параллельно телу модуля: оживший переходник с прежним
     телом разошёлся бы с модулем при первой правке."""
