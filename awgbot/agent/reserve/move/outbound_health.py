@@ -108,6 +108,7 @@ def _tick_away(self, out: dict) -> list[tuple]:
                 self.rsv_update("rsv_qlog", adopted={**adopted, "idle_seen": True})
         self.reserve_set_poll("mine")
         self.reserve_epoch_sync()
+        self.reserve_move_notified_reset()                # «переподключи VPN» — заново на следующий переезд
         log.warning("резерв: «%s» на связи без моих пользователей — «забираю» сорвалось, я дома", self.reserve_peer_name())
         notes = self.reserve_compromised_settle()         # точки ключа были у него (st.exposed) — поколение сейчас
         return [("live",), ("wake_poll",)] + ([("notify", notes)] if notes else [])
@@ -128,6 +129,7 @@ def _tick_away(self, out: dict) -> list[tuple]:
             cur.pop("home_at_ts", None)
             self.rsv_put("rsv_out", cur)
         self.reserve_epoch_sync()
+        self.reserve_move_notified_reset()                # «переподключи VPN» — заново на следующий переезд
         log.warning("резерв: «%s» на связи без моего гостя — вебхук у него остаток, я дома", self.reserve_peer_name())
         notes = self.reserve_compromised_settle()         # открывал без моего K (его st.exposed) — поколение сейчас
         return [("live",)] + ([("notify", notes)] if notes else [])

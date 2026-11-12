@@ -150,7 +150,9 @@ def _go_launch(self, gen: int, kind: str, ttl: int, k_hex: str) -> str:
     try:
         self._rsvopen_launch(payload, keep_stdin=not k_hex)
     except ServiceError as e:
-        self.reserve_set_in("idle", step="", reason=str(e))
+        # приёма не было: отметка автоматического переезда прочь, пауза — короткий демпфер (fail_at),
+        # как у открытия по точкам (opening), а не интервал между состоявшимися автоматическими
+        self.reserve_set_in("idle", step="", reason=str(e), ended_auto=False, fail_at=timeutil.now_iso())
         self._launch_leftovers_drop()
         self._relay_restore()                             # пересылка хвоста, уступившая открытию, — обратно
         return str(e)

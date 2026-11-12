@@ -130,6 +130,7 @@ def reserve_open_by_points(self, secret: dict, kind: str, case: str) -> list[tup
     except Exception as e:                                # noqa: BLE001
         # срыв открытия: отметка автоматического переезда прочь, пауза — короткий демпфер (fail_at)
         self.reserve_set_in("idle", step="", reason=str(e), ended_auto=False, fail_at=timeutil.now_iso())
+        self._launch_leftovers_drop()                     # хранилище гостя смонтировано до запуска — прочь (inbound_go)
         self._relay_restore()                             # пересылка хвоста, уступившая открытию, — обратно
         return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=_fail_text(self.reserve_peer_name(), str(e)),
                                          kind=ev.evt_reserveSwitch_hosting_failed, variant="launch_failed")])] \

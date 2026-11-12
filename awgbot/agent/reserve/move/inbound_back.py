@@ -11,7 +11,7 @@ releasing до реплики; повтор просьбы — та же реп�
 (`reserve_resume`: юнит гостя, serving), иначе бот нем с обеих сторон.
 `back` основы: пересылка хвоста (`--relay`, файервол с DNAT, `relay_flush`;
 адрес основы — IP, имя резолвится сейчас; срыв открытия до подъёма клона — без
-хвоста, сразу idle), учёт, `relay{until}`, `--wipe`, прежний пакет — прочь,
+хвоста и без итога возврата, сразу idle), учёт, `relay{until}`, `--wipe`, прежний пакет — прочь,
 `wiped`, Т-РУ5 → relay до `relay_max_days` или тишины
 `relay_idle_hours` (по счётчику правила DNAT — nftguard.relay_packets) → idle.
 `back` при живом госте с журналом (срыв переезда у основы после передачи бота:
@@ -257,6 +257,8 @@ def reserve_back_in(self) -> list[tuple]:
             self._rsvopen_stop()                          # переезд сорвался на открытии — юнит прочь
         except Exception as e:                            # noqa: BLE001
             log.info("резерв: юнит процесса открытия не остановлен: %s", e)
+    if not had_clients:
+        return self._back_before_clone(inn)
     peer = self.reserve_peer_state()
     host = str(peer.get("self_host") or (self.reserve_peer() or {}).get("host") or "")
     host = self._relay_host_ip(host)                      # в правило nft — адрес: имя резолвится при загрузке таблицы
@@ -288,6 +290,29 @@ def reserve_back_in(self) -> list[tuple]:
     self.agent.events.emit(ev.evt_reserveSwitch_hosting_ended, fields={"peer": name, "up": up, "down": down})
     log.info("резерв: пользователи и бот «%s» вернулись к нему; пересылка хвоста до %s", name, until)
     return actions
+
+def _back_before_clone(self, inn: dict) -> list[tuple]:
+    """`back` на переезд, сорвавшийся раньше подъёма клона: прийти на клон пользователи не могли —
+    зона и хранилище прочь, прежний пакет прочь (как у возврата), сразу idle; без хвоста и без
+    итога возврата администратору — возврата не было. Повтор `back` — ответ пустой зоны (`wiped`)."""
+    try:
+        self.reserve_traffic_in_close()
+    except Exception as e:                                # noqa: BLE001
+        log.info("резерв: учёт при возврате: %s", e)
+    try:
+        rsvzone.teardown()
+    except rsvzone.ZoneError as e:
+        log.warning("резерв: зона при возврате: %s", e)
+    try:
+        rsvzone.wipe()
+    except rsvzone.ZoneError as e:
+        log.warning("резерв: хранилище гостя не снято: %s", e)
+    self.reserve_pkg_in_drop()
+    with _LOCK:
+        self.reserve_set_in("idle", kind=str(inn.get("kind") or ""), step="", relay_to="", relay_until="")
+    log.info("резерв: back от «%s» — переезд сорвался до подъёма клона, зона снята без хвоста",
+             self.reserve_peer_name())
+    return [("fw",), ("send", "wiped", {})]
 
 def _tick_relay(self, inn: dict) -> list[tuple]:
     if inn.get("relay_redraw"):

@@ -75,6 +75,7 @@ def reserve_move_start(self, chat_id: int = 0, message_id: int = 0, kind: str = 
                                                  "target_ip": target_ip, "record": self.reserve_dns_name()})
         self._out_step("pkg", PKG_WAIT_S, pkg_unchanged=False)
         self.reserve_pkg_mark()                           # журнал: такт соберёт снимок, только если изменилось вне базы
+        self.__dict__.pop("_leave_exp_seen", None)        # «срок шага замечен» прошлых переездов (outbound_forced)
     log.info("резерв: переезд кнопкой на «%s» начат", self.reserve_peer_name())
     return out
 
@@ -93,6 +94,8 @@ def _move_fail(self, reason: str, released: bool = False, steps=()) -> list[tupl
             return []
         self.reserve_set_out("home", reason=reason, failed_at=timeutil.now_iso(), step="", **episode.HOME,
                              **episode.RETURN_END)
+    # «переподключи VPN» — заново на следующий переезд (гость мог успеть разослать), до пакета под ним
+    self.reserve_move_notified_reset()
     if out.get("go_sent"):
         # K ушёл резерву — он его знает: новый K и свежий пакет под ним (после `back` резерв
         # сносит прежний пакет, досылка — по отметке)

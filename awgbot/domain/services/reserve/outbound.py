@@ -31,10 +31,7 @@ _m.ReserveOutboundMixin = _wire.mixin('ReserveOutboundMixin', _m, '',
         '_out', '_out_step', '_out_step_cas', 'reserve_move_gen', '_tg_away', 'reserve_out_tick', '_tick_home',
         '_quorum_adopted_past_me', '_webhook_away_past_me', '_tick_leaving', '_tick_record',
         '_record_no_target', '_own_unknown_tell', '_moved_tell', 'reserve_up_in', 'reserve_release_build',
-        '_tg_reachable',
-    ),
-    statics=(
-        '_expired',
+        '_tg_reachable', '_expired',
     ),
 )
 sys.modules[__name__] = _m

@@ -300,24 +300,27 @@ def test_without_a_loss_of_the_link_a_webhook_left_at_an_idle_reserve_keeps_the_
 
 # ── 3. отказ слияния ────────────────────────────────────────────────────────
 
-async def test_a_failed_merge_keeps_the_epoch_here_through_telegram_words_and_a_second_failure(world):
+async def test_a_failed_merge_gives_the_epoch_to_the_resumed_guest_through_telegram_words_and_a_second_failure(world):
+    """Отказ слияния: пользователи остаются у резерва, резерв поднимает гостя снова (`resume`) — пишет
+    гость, основа следует (иначе писали бы оба); слово Telegram эпоху не двигает; повтор возврата и
+    второй отказ — так же."""
     svc = world.svc
     wrong_k = b"\x02" * 32                                  # реплика не под тем K — слияние откажет
     svc.reserve_return_start("button")
     svc.reserve_released_in(rm.snapshot_blob(svc, k=wrong_k))
     out = svc.rsv_get("rsv_out")
-    assert out["state"] == "away" and out.get("guest_stopped") and out.get("merge_error"), out
-    assert not _following(svc), "отказ слияния: гость остановлен, а решения «у него»"
+    assert out["state"] == "away" and not out.get("guest_stopped") and out.get("merge_error"), out
+    assert _following(svc), "отказ слияния: гость снова пишет, а решения и здесь"
     epoch = _epoch(svc)
     assert await _telegram_says(svc, HOOK) is False
     svc.reserve_out_tick()
-    assert not _following(svc) and _epoch(svc) == epoch, "слово Telegram после отказа слияния увело эпоху"
+    assert _following(svc) and _epoch(svc) == epoch, "слово Telegram после отказа слияния увело эпоху"
     svc.reserve_return_start("button")
-    assert not _following(svc), "повтор возврата с остановленным гостем — основа снова следует"
+    assert _following(svc), "повтор возврата до реплики — гость ещё пишет, а решения и здесь"
     svc.reserve_released_in(rm.snapshot_blob(svc, k=wrong_k))
     out = svc.rsv_get("rsv_out")
-    assert out["state"] == "away" and out.get("merge_blocked"), out
-    assert not _following(svc), "второй отказ слияния оставил основу в следовании"
+    assert out["state"] == "away" and out.get("merge_blocked") and not out.get("guest_stopped"), out
+    assert _following(svc), "второй отказ слияния оставил решения здесь при пишущем госте"
 
 
 # ── 4. сбой отправки финальной реплики ──────────────────────────────────────

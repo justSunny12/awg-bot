@@ -122,6 +122,7 @@ def _in_step(self, step: str, **fields) -> dict:
 def reserve_in_tick(self) -> list[tuple]:
     """Такт автомата «пользователи основы у меня»."""
     if not self.reserve_paired():
+        self._open_secret_drop()                          # пара снята посреди приёма: точки и код — прочь с ней
         return []
     inn = self._inn()
     state = str(inn.get("state") or "idle")

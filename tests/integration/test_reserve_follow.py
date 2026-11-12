@@ -176,14 +176,14 @@ def test_the_epoch_comes_back_with_the_return_replica_right_after_the_merge(worl
     assert svc.db.get_client(ivan).period_end > _iso(59), "слияние сырым соединением не записало правку резерва"
 
 
-def test_a_failed_merge_does_not_give_the_epoch_back_to_the_reserve(world):
-    """Отказ слияния (реплика не под тем K) оставляет пользователей у резерва
-    по VPN, но гостя там уже нет — писать решения больше некому, кроме основы."""
+def test_a_failed_merge_gives_the_epoch_back_to_the_resumed_guest(world):
+    """Отказ слияния (реплика не под тем K) оставляет пользователей у резерва, и резерв
+    поднимает гостя снова (`resume`): решения пишет он, основа следует — иначе писали бы оба."""
     svc = world.svc
     svc.reserve_return_start("button")
     svc.reserve_released_in(rm.snapshot_blob(svc, k=b"\x02" * 32))
     assert svc.reserve_out() == "away" and svc.rsv_get("rsv_out").get("merge_error")
-    assert svc.reserve_following() is False, "после отказа слияния решения не пишет никто"
+    assert svc.reserve_following() is True, "после отказа слияния решения пишут и основа, и гость"
 
 
 # ── возврат без реплики — до конца ──────────────────────────────────────────

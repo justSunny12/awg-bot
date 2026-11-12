@@ -25,7 +25,7 @@ _wire.late(_m, {
 _m.ReserveInboundBackMixin = _wire.mixin('ReserveInboundBackMixin', _m, '',
     methods=(
         '_relay_yield', '_relay_restore', '_tick_releasing', '_back_after_released',
-        '_tick_released_wait', 'reserve_resume_in', 'reserve_resume', 'reserve_back_in',
+        '_tick_released_wait', 'reserve_resume_in', 'reserve_resume', 'reserve_back_in', '_back_before_clone',
         '_tick_relay', '_relay_last_traffic', 'reserve_back_req_in', 'reserve_guest_replica_in',
         'reserve_evict_check', 'reserve_guest_back_req',
     ),

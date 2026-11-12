@@ -86,6 +86,7 @@ def reserve_stuck_home(self) -> list[tuple]:
         self.rsv_update("rsv_qlog", adopted=None)
         self.__dict__.pop("_quo_adopt_wait_told", None)
     if not forced:
+        self.reserve_move_notified_reset()                # «переподключи VPN» — заново на следующий переезд
         self.reserve_new_k()
         self.reserve_pkg_mark()
         log.warning("резерв: вебхук «%s» снят — запись на мне, пользователей он не нёс; поллю сам", name)

@@ -236,17 +236,20 @@ def _taking_is_my_failed_move(out: dict, peer: dict) -> bool:
 
 def _forced_no_merge(self) -> list[tuple]:
     """Резерв вернулся пустым (перезагрузка — гость жил в памяти): сливать нечего —
-    состояние home, отметка снята, новый K."""
+    состояние home, отметка снята, новый K. Мои решения под гостем — строкой итога,
+    как у возврата с журналом; отметка С9 — со сводкой перенесённого, а не молча."""
     out = self._out()
-    self.rsv_update("rsv_out", guest_stopped=True)
-    self.rsv_put("rsv_c9", None)                          # правок бота на резерве не будет — ждать нечего
+    mine = self._lost_mine_lines(out)
+    self.rsv_update("rsv_out", guest_stopped=True, jrn_lost_mine=None)
+    c9 = self.reserve_c9_notes()                          # правок бота на резерве больше не будет — отметка прочь
     self.reserve_set_out("home", step="", kind="", await_merge=False, last_switch=timeutil.now_iso(),
                          returned_at=str(out.get("returned_at") or timeutil.now_iso()), **episode.HOME, **episode.RETURN_END)
+    self.reserve_move_notified_reset()                    # «переподключи VPN» — заново на следующий переезд
     self.reserve_new_k()
     self.reserve_pkg_mark()
     log.warning("резерв: «%s» на связи без моего гостя — реплики не будет", self.reserve_peer_name())
-    notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_no_merge(self.reserve_peer_name()),
-                          kind=ev.evt_reserveSwitch_forced_without_merge)]
+    text = "\n\n".join([rn.forced_no_merge(self.reserve_peer_name()), *mine])   # строки — как в итоге возврата
+    notes = [Notification(tg_id=int(config.ADMIN_ID), text=text, kind=ev.evt_reserveSwitch_forced_without_merge)] + c9
     notes += self.reserve_keys_after_foreign_open(out, by_out=True, why="возврат после аварийного переезда")
     return [("live",), ("notify", notes)]
 
@@ -354,10 +357,16 @@ def _return_without_replica(self) -> list[tuple]:
         report.pop("extended", None)
     else:
         report = {"lost": [rn.returned_without_replica(name)]}   # отчёт — тот же вид, что у слияния: «lost» — строки Т-РУ5б
-    # отметка «мои решения под гостем» сказана в его открытии или уже не о чем — не в следующий эпизод
+    report["lost"] += self._lost_mine_lines(out)          # мои решения под гостем — сказать здесь, не в следующий эпизод
     self.rsv_update("rsv_out", guest_stopped=True, merge_report=report, jrn_report=None, jrn_lost_mine=None)
     self._out_step("take_tg", take_tg_tries=0, take_tg_told=False)
     return [("take_tg",), ("live",)]
+
+def _lost_mine_lines(self, out: dict) -> list[str]:
+    """Мои решения под гостем (разрыв журнала) — строкой итога, как у возврата с журналом (journal/handover)."""
+    mine = list(out.get("jrn_lost_mine") or [])
+    ok = len(mine) == 2 and int(mine[1]) >= int(mine[0])
+    return [rt.jrn_mine_lost(self.reserve_peer_name(), int(mine[0]), int(mine[1]))] if ok else []
 
 def reserve_released_in(self, blob: bytes) -> list[tuple]:
     """Реплика бота основы с резерва: слияние, пиры, блокировки → restart.
@@ -406,11 +415,12 @@ def _merge_replica(self, out: dict, blob: bytes, fp: str) -> list[tuple]:
         reason, said = self._merge_refusal(e)         # отказ договора — кодом и данными; прочий — словами
         same = reason == (out.get("merge_error") or "")   # запись прежнего вида (строка) сверяется как прежде
         log.error("резерв: слияние не удалось: %s — пользователи остаются у резерва", said)
-        self.reserve_set_out("away", kind=str(out.get("kind") or ""), step="", merge_error=reason,
-                             merge_blocked=reason if same else "",
-                             healthy_mono=0, healthy_since="", can_return=False, last_switch=timeutil.now_iso())
         # гость на резерве остановлен на back_req, мой поллинг стоит: резерву — `resume` (ret1), чтобы он
-        # поднял гостя сразу; прежний резерв поднимет его сам по моему `away` в st через срок
+        # поднял гостя сразу; прежний резерв поднимет его сам по моему `away` в st через срок. Гость снова
+        # пишет — «остановлен» прочь: правило роли отдаёт ему журнал, иначе писали бы оба
+        self.reserve_set_out("away", kind=str(out.get("kind") or ""), step="", merge_error=reason,
+                             merge_blocked=reason if same else "", guest_stopped=False,
+                             healthy_mono=0, healthy_since="", can_return=False, last_switch=timeutil.now_iso())
         resume = [("send", "resume", {})] if compat.peer_can(self.reserve_peer_state(), "ret1") else []
         # повтор той же причины — молча (громко один раз), автоматический возврат дальше не идёт; отказ
         # договора — кодом (слова по коду у текста), прочий — словами исключения
@@ -487,5 +497,3 @@ def _return_done(self, actions: list[tuple]) -> list[tuple]:
     notes += self.reserve_keys_after_foreign_open(out, by_out=True, why="возврат после аварийного переезда")
     log.info("резерв: пользователи и бот вернулись с «%s»", name)
     return actions + [("live",), ("notify", notes)]
-
-    # ── живое сообщение хода (Т-Р10б) ───────────────────────────────────────

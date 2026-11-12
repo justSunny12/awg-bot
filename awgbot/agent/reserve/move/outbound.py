@@ -45,7 +45,8 @@ away с уведомлением, вебхука нет или Telegram молч
 Возврат без резерва (С9, рычаг админа) и обычный возврат — outbound_return.
 
 Сроки шагов и отметки проб — monotonic в базе; отметка прежней загрузки
-хоста считается вышедшей (util/livestep `mono_*`).
+хоста считается вышедшей (util/livestep `mono_*`; срок шага — с признаком
+загрузки, `deadline_boot`).
 
 Away: здоров ≥ HEALTHY_S (свой AWG, линк пары, шлюз, Telegram достижим с
 этого сервера) → по рычагу «сразу» возврат сам (не чаще min_interval_minutes;
@@ -103,6 +104,7 @@ def _out_step(self, step: str, wait_s: int = 0, **fields) -> dict:
     data = {"step": step, "step_at": timeutil.now_iso(), **fields}
     if wait_s:
         data["deadline"] = time.monotonic() + wait_s
+        data["deadline_boot"] = self._host_boot()         # срок — на часах этой загрузки хоста
     out = self.rsv_update("rsv_out", **data)
     self.reserve_epoch_sync()                         # шаг меняет право записи (released, merge, …)
     return out
@@ -117,13 +119,18 @@ def _out_step_cas(self, state: str, steps, step: str, wait_s: int = 0, **fields)
         self._out_step(step, wait_s, **fields)
         return True
 
-def _expired(out: dict) -> bool:
+def _expired(self, out: dict) -> bool:
     """Срок шага вышел. Отметка из прежней загрузки хоста (monotonic начался
-    заново) — срок считается вышедшим: шаг повторится или сорвётся честно."""
+    заново) — срок считается вышедшим: шаг повторится или сорвётся честно. Загрузку
+    узнаёт признак при сроке (`deadline_boot`), а без него — только срок дальше
+    часа в будущем: после перезагрузки в первый час аптайма срок прежней загрузки
+    по одним часам лежит «впереди», и шаг ждал бы его до часа."""
     dl = out.get("deadline")
     if not dl:
         return False
     now = time.monotonic()
+    if livestep.mono_boot_lost(out.get("deadline_boot"), self._host_boot()):
+        return True
     return float(dl) > now + livestep_mono_sane() or now > float(dl)
 
 def reserve_move_gen(self) -> int:
