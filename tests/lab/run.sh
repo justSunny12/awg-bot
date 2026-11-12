@@ -11,7 +11,8 @@
 # или запятую. --no-scenarios — только набор тестов (его и держит блокировка полных прогонов);
 # сценарии на нескольких ВМ сразу — tests/lab/par.sh с Mac.
 #
-# Сценарии — tests/lab/scenarios/*.sh, по одному на случай аварии или перехода;
+# Сценарии — tests/lab/scenarios/*.sh, по одному на случай аварии или перехода (черновики — в уровень
+# не входят, см. tests/lab/level.sh);
 # каждый сам поднимает, что ему нужно, через lab.sh/net.sh и печатает
 # `PASS <имя>` или `FAIL <имя>: <почему>`. Набор тестов гоняется из venv
 # `~/venv` пользователя, под которым запущен sudo (SUDO_USER), с TMPDIR вне tmpfs; `-q` — уже в
@@ -19,6 +20,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
+. "$HERE/level.sh"
 SUITE=1; SCEN=1; ONLY=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -47,10 +49,14 @@ if [ "$SCEN" -eq 1 ]; then
     for want in $ONLY; do
         [ -f "$HERE/scenarios/$want.sh" ] || { printf 'FAIL %s: нет такого сценария в tests/lab/scenarios\n' "$want"; fail=$((fail + 1)); }
     done
+    # без --only — сценарии уровня (level.sh): черновик не запускается и не засчитывается пройденным;
+    # явно названный в --only — запускается
+    [ -n "$ONLY" ] || for d in $(lab_drafts "$HERE/scenarios"); do printf 'SKIP %s: черновик, не входит в уровень\n' "$d"; done
     for s in "$HERE"/scenarios/*.sh; do
         [ -f "$s" ] || continue
         name="$(basename "$s" .sh)"
-        [ -z "$ONLY" ] || case "$ONLY" in *" $name "*) ;; *) continue ;; esac
+        if [ -z "$ONLY" ]; then lab_is_draft "$s" && continue
+        else case "$ONLY" in *" $name "*) ;; *) continue ;; esac; fi
         bash "$HERE/net.sh" heal >/dev/null 2>&1
         # итог пройденного — последняя строка вывода сценария (замеры времени, «ok (…)»), без строк bash о снятых
         # фоновых процессах (trap снимает узлы kill -9)

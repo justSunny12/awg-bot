@@ -52,13 +52,36 @@ def test_each_part_package_exists_and_says_what_it_is(name):
 # Таблицы базы и ключи состояния записаны в реестр все сразу — раньше, чем их владельцы
 # переехали: по реестру раскладывается состояние и выводятся перечни журнала, реплики и копий.
 # Здесь — модули агента, которых ещё нет; опечатка в имени владельца в перечень не попадёт.
-AHEAD = frozenset({
-    "agent.users", "agent.subscription", "agent.traffic", "agent.devices", "agent.routing", "agent.migration",
-    "agent.slots", "agent.gw", "agent.reserve.pair", "agent.reserve.journal",
-    "agent.backups", "agent.updates", "agent.health", "agent.notify.mail", "agent.resolver",
-    "agent.sshaccess", "agent.firewall", "agent.identity",
-})
+# Все владельцы переехали: перечень пуст. Вписать в него существующий модуль нельзя (сторож ниже).
+AHEAD: frozenset[str] = frozenset()
 AHEAD_KINDS = frozenset({"db", "state"})
+
+
+def present_ahead(ahead: frozenset, pkg: Path = PKG) -> list[str]:
+    """Имена из `ahead`, чей модуль уже есть: пакет с `__init__.py` или файл модуля."""
+    out = []
+    for name in sorted(ahead):
+        path = pkg.joinpath(*name.split("."))
+        if path.with_suffix(".py").is_file() or (path / "__init__.py").is_file():
+            out.append(name)
+    return out
+
+
+def test_ahead_holds_only_modules_that_do_not_exist_yet():
+    """Переехавший владелец снимается из AHEAD: иначе перечень пропускает запись реестра на модуль,
+    который есть, но в котором переименовали или убрали владельца, — пустое место, которому «разрешено» всё."""
+    there = present_ahead(AHEAD)
+    assert not there, f"в AHEAD модули, которые уже есть, — сними их из перечня: {there}"
+
+
+def test_the_ahead_check_sees_a_module_that_already_exists(tmp_path):
+    """Сторож сторожа: существующий пакет и файл модуля ловятся, отсутствующий — нет."""
+    (tmp_path / "agent" / "users").mkdir(parents=True)
+    (tmp_path / "agent" / "users" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "agent" / "enums.py").write_text("", encoding="utf-8")
+    (tmp_path / "agent" / "half").mkdir()                    # каталог без __init__.py — пакета нет
+    ahead = frozenset({"agent.users", "agent.enums", "agent.half", "agent.nosuchmodule"})
+    assert present_ahead(ahead, tmp_path) == ["agent.enums", "agent.users"]
 
 
 def missing_owners(registry, pkg: Path = PKG, ahead: frozenset = frozenset()) -> list[str]:

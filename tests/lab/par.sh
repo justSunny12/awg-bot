@@ -7,7 +7,8 @@
 #
 #   tests/lab/par.sh [--fast] [<сценарий> …]
 #
-# --fast — быстрый уровень (run.sh --fast). Без сценариев — все. ВМ — LAB_VMS (по
+# --fast — быстрый уровень (run.sh --fast). Без сценариев — все сценарии уровня (черновики не входят,
+# tests/lab/level.sh; явно названный черновик запускается). ВМ — LAB_VMS (по
 # умолчанию все ВМ Lima с именем awg-lab*), каталог репозитория смонтирован в них по
 # тому же пути. Вывод ВМ — /var/tmp/lab-par.txt в ней; здесь — строки PASS/FAIL с
 # именем ВМ и итог. Набор тестов не гоняется: он — run.sh --no-scenarios (под
@@ -29,6 +30,7 @@ if [ -z "${LAB_PAR_AWAKE:-}" ] && command -v caffeinate >/dev/null 2>&1; then
 fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
+. "$HERE/level.sh"
 FAST=""
 [ "${1:-}" = "--fast" ] && { FAST="--fast"; shift; }
 read -r -a VMS <<< "${LAB_VMS:-$(limactl list -q 2>/dev/null | grep '^awg-lab' | tr '\n' ' ')}"
@@ -41,14 +43,17 @@ weight() {
         s06_quorum_move) f="22 15" ;; s06b_quorum_move) f="14 13" ;; s07_quorum_tie) f="22 11" ;;
         s08_rf_transit) f="11 11" ;; s09_tg_split) f="6 5" ;; s11_c9_wait) f="5 4" ;; s10_force_live_guest) f="4 3" ;;
         s06_return_tail) f="5 4" ;; s12_relay_flush) f="4 3" ;; s05_quorum_probes) f="3 2" ;; s05_journal) f="5 4" ;;
-        s13_big_base) f="1 1" ;; s14_record_unknown) f="3 3" ;; s03_move|s04_open_sandbox) f="1 1" ;; s00_topology|s01_zone|s02_guest) f="1 1" ;; *) f="5 5" ;;
+        s13_big_base) f="1 1" ;; s14_record_unknown) f="3 3" ;; s04_open_sandbox) f="1 1" ;; s00_topology|s01_zone) f="1 1" ;; *) f="5 5" ;;
     esac
     set -- $f
     [ -n "$FAST" ] && echo "$2" || echo "$1"
 }
 
 if [ $# -gt 0 ]; then names=("$@")
-else names=(); for s in "$HERE"/scenarios/*.sh; do names+=("$(basename "$s" .sh)"); done; fi
+else
+    names=(); while read -r n; do names+=("$n"); done < <(lab_level "$HERE/scenarios")
+    while read -r n; do printf 'вне уровня: %s — черновик, не входит в уровень\n' "$n"; done < <(lab_drafts "$HERE/scenarios")
+fi
 load=(); part=()                                          # по индексу ВМ: bash 3.2 Mac без ассоциативных массивов
 for i in "${!VMS[@]}"; do load[i]=0; part[i]=""; done
 while read -r w n; do
