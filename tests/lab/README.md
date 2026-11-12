@@ -30,7 +30,12 @@ sudo install/awg-kernel-install.sh install     # модуль и amneziawg-tools
 sudo apt-get install -y conntrack dnsmasq      # ZONE_TOOLS хостов: резолвер зоны, сброс записей хвоста (s12_relay_flush)
 python3 -m venv ~/venv
 ~/venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+# гость пары стенда идёт от пользователя awg-guest, домашний каталог ему закрыт (0700) — его venv открытой копией
+sudo cp -a ~/venv /opt/awglab-venv && sudo chown -R root:root /opt/awglab-venv && sudo chmod -R go+rX /opt/awglab-venv
 ```
+
+`pairlab.sh` берёт `/opt/awglab-venv`, если он есть (иначе `~/venv`; `LAB_VENV` — явно); после правки
+`requirements.txt` копию обновляют тем же `cp -a` поверх.
 
 Вторая и третья ВМ (сценарии на нескольких сразу, `par.sh`) — копии первой, остановленной на время
 копии; им хватает 2 ядер и 2 ГБ (замер быстрого уровня 01.11.2026: пик памяти ~1,2 ГБ, CPU в среднем 2 %,

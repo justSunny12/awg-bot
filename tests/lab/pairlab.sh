@@ -35,7 +35,10 @@
 set -u
 PL_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; PL_ROOT="$(cd "$PL_HERE/../.." && pwd)"
 PL_USER="${SUDO_USER:-$(id -un)}"; PL_HOME="$(getent passwd "$PL_USER" | cut -d: -f6)"
-PL_VENV="${LAB_VENV:-$PL_HOME/venv}"
+# гость стенда идёт от пользователя awg-guest (как юнит гостя): venv в закрытом домашнем каталоге (0700 у ВМ Lima) ему не
+# виден — venv стенда для гостя лежит в каталоге, открытом на чтение (README: /opt/awglab-venv); нет его — ~/venv
+PL_VENV="${LAB_VENV:-}"
+[ -n "$PL_VENV" ] || { [ -x /opt/awglab-venv/bin/python ] && PL_VENV=/opt/awglab-venv || PL_VENV="$PL_HOME/venv"; }
 PY="${LAB_PY:-$PL_VENV/bin/python}"
 # QT_PROBE, QT_NO, QT_W, QT_DOWN, QT_UP, QT_UNFENCE, QT_TIE, QT_TIE_CLEAR, QT_RF, QT_DOWN_RF, QT_GRACE,
 # QT_PAUSE, QT_PLEDGE, QT_HEALTHY — цифры кворума и «здоров» уровня стенда (LAB_FAST=1 — быстрый, pairnode.LAB_FAST_DIGITS):
@@ -218,6 +221,8 @@ pl_guest_start() {
     systemctl stop awg-bot-guest.service 2>/dev/null
     [ -s "$run/env" ] || pl_fail "в хранилище гостя нет env — процесс открытия не дошёл до store"
     id -u awg-guest >/dev/null 2>&1 || pl_fail "пользователя гостя нет — скрипт зоны его не завёл"
+    setpriv --reuid=awg-guest --regid=awg-guest --init-groups "$PY" -c '' 2>/dev/null \
+        || pl_fail "пользователь гостя не запускает $PY — venv стенда в закрытом каталоге (README: /opt/awglab-venv)"
     mkdir -p "$PL/G"; chown awg-guest:awg-guest "$PL/G"
     (cd "$PL_ROOT" && set -a && . "$run/env" && set +a && exec nsenter --net=/run/netns/awg-guest \
         setpriv --reuid=awg-guest --regid=awg-guest --init-groups --inh-caps=+net_admin,+net_raw \
