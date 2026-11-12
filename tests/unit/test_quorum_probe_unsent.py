@@ -24,9 +24,8 @@ import types
 import pytest
 
 from awgbot.domain.gateway.reserve import quorum as qmod
-from awgbot.infra import quoprobe
 from awgbot.runtime import quorum as rq
-from awgbot.util import netns
+from awgbot.core.os import netns
 from awgbot.util.quorum.probe import Probe, Reply
 from awgbot.util.quorum.timing import Timing
 from awgbot.util.quorum.voter import Voter
@@ -141,9 +140,8 @@ class _Svc(_OldSvc):
 
 async def test_a_probe_without_its_socket_is_reported_unsent(monkeypatch):
     def listen_in(path, make):
-        raise netns.NetnsError("пространства ещё нет")
+        raise netns.NetnsError("no_ns")
     monkeypatch.setattr(netns, "listen_in", listen_in)
-    monkeypatch.setattr(quoprobe, "ns_path", lambda: "/run/netns/awg-quo")
     svc = _Svc()
     svc.plan = {"responder": None, "probes": {"awgqah": {"node_addr": "127.0.0.1", "resp": "127.0.0.1", "port": 9}}}
     svc.tick_actions = [("probe", "awgqah", b"P1", ("127.0.0.1", 9))]
@@ -155,7 +153,6 @@ async def test_a_probe_without_its_socket_is_reported_unsent(monkeypatch):
 
 async def test_a_probe_that_left_its_socket_is_not_reported(monkeypatch):
     monkeypatch.setattr(netns, "listen_in", lambda path, make: make())
-    monkeypatch.setattr(quoprobe, "ns_path", lambda: "/run/netns/awg-quo")
     svc = _Svc()
     svc.plan = {"responder": None, "probes": {"awgqah": {"node_addr": "127.0.0.1", "resp": "127.0.0.1", "port": 9}}}
     rt = rq.QuorumRuntime(svc, lambda a: asyncio.sleep(0))

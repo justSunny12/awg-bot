@@ -1,4 +1,4 @@
-"""Сокеты в сетевом пространстве из процесса бота (util/netns.py).
+"""Сокеты в сетевом пространстве у службы хоста (core/os/netns.py).
 
 Гостевой зоне резерва нужен слушающий сокет внутри пространства `awg-guest`,
 а сам процесс бота остаётся в пространстве хоста. `listen_in` делает это
@@ -23,7 +23,7 @@ import uuid
 
 import pytest
 
-from awgbot.util import netns
+from awgbot.core.os import netns
 
 pytestmark = pytest.mark.unit
 

@@ -5,8 +5,8 @@
 - такт кворума агента — отдельное задание планировщика со своим ритмом: медленные шаги
   наблюдателей резерва (подъём линка, DNS, уведомления, обход Telegram) пробы не задерживают.
 
-Сокеты ответчика — настоящие UDP на 127.0.0.1, привязка к интерфейсу — запись вызова
-`setsockopt` подменного класса сокета, индекс интерфейса — подмена `if_nametoindex`.
+Сокеты ответчика — настоящие UDP на 127.0.0.1, привязка к интерфейсу — у службы хоста в
+том же процессе, запись вызова её привязки; индекс интерфейса — подмена `if_nametoindex`.
 
 Цена ошибки: сокет ответчика держит индекс прежнего интерфейса — пробы с нового ему не
 доставляются, все голосующие «не видят» лидера, ложный «мёртв» и переезд при живой основе;
@@ -21,6 +21,8 @@ import types
 
 import pytest
 
+from awgbot.core.os import netns as core_netns
+from awgbot.core.os.host import Done
 from awgbot.runtime import quorum as rq
 
 pytestmark = pytest.mark.unit
@@ -52,24 +54,23 @@ class _Svc:
 
 
 @pytest.fixture()
-def ifidx(monkeypatch):
-    """Индекс awg0 — по словарю; привязка к устройству — запись (на стенде без CAP_NET_RAW)."""
+def ifidx(monkeypatch, core_inproc):
+    """Индекс awg0 — по словарю; привязку к устройству делает служба хоста того же процесса
+    (`core_inproc`, `awg0` — интерфейс AWG её подставного ядра) — запись (на стенде без CAP_NET_RAW)."""
     idx = {"awg0": 7}
     binds: list[bytes] = []
 
-    class _Rec(socket.socket):
-        def setsockopt(self, level, opt, value):
-            if level == socket.SOL_SOCKET and opt == 25:
-                binds.append(value)
-                return None
-            return super().setsockopt(level, opt, value)
+    def bind_device(sock, iface):
+        binds.append(iface.encode() + b"\x00")
 
     def nametoindex(name):
         if name not in idx or not idx[name]:
             raise OSError(19, "No such device")
         return idx[name]
+    monkeypatch.setattr(core_netns, "bind_device", bind_device)
+    core_inproc.host.on(("awg", "show", "interfaces"), Done(0, "awg0\n", ""))
     monkeypatch.setattr(rq, "socket", types.SimpleNamespace(
-        socket=_Rec, AF_INET=socket.AF_INET, SOCK_DGRAM=socket.SOCK_DGRAM, SOL_SOCKET=socket.SOL_SOCKET,
+        socket=socket.socket, AF_INET=socket.AF_INET, SOCK_DGRAM=socket.SOCK_DGRAM, SOL_SOCKET=socket.SOL_SOCKET,
         if_nametoindex=nametoindex))
     return types.SimpleNamespace(idx=idx, binds=binds)
 

@@ -54,7 +54,9 @@ from awgbot.core.lan import api as lan_api
 from awgbot.core.lan.ops import Lan
 from awgbot.core.zone import api as zone_api
 from awgbot.core.zone.opener import OPEN_DIR
-from awgbot.core.zone.ops import Zone
+from awgbot.core.zone.ops import QUO_NS, ZONE, Zone
+from awgbot.core.net import api as net_api
+from awgbot.core.net.ops import Net
 from awgbot.core.os.programs import AWG_BOT
 from awgbot.core.update import api as update_api
 from awgbot.core.update.ops import Update
@@ -131,6 +133,9 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
                                                  "zone.webhook_cert": agent_open, "zone.guest_put": agent_open})
     out.add("lan", lan_api.Api, Lan(host, jobs))              # помощники локальной сети шлюза: списки, свои домены, записи соседей
     out.add("host", host_api.Api, HostOps(host, jobs, scripts=scripts))   # сам хост: порт sshd, факты, уборка сборок модуля ядра
+    # сокеты в пространствах зондов и зоны (те же имена, что у скриптов модуля zone) и привязанные к интерфейсу
+    # AWG: только агенту хоста — гость в своей зоне открывает их сам, открытию резерва и терминалу они не нужны
+    out.add("net", net_api.Api, Net(host, quo_ns=QUO_NS, zone_ns=ZONE))
     # установка выпуска и её служебные команды: только агенту хоста (гость и открытие резерва не обновляют)
     out.add("update", update_api.Api, Update(host, awg_bot=awg_bot) if update_keys is None
             else Update(host, awg_bot=awg_bot, keys_dir=update_keys))

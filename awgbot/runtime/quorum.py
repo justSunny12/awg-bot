@@ -3,10 +3,13 @@ quorum.py — сокеты кворума резерва: ответчик ли�
 общее для основного бота, гостя и агента шлюза.
 
 Ответчик — UDP-сокет на втором адресе интерфейса AWG (у основы — в
-пространстве хоста; у гостя процесс и так живёт в зоне).
-Пробы — по сокету на интерфейс зонда, созданному в пространстве `awg-quo`
-(`util/netns.listen_in`: сокет остаётся в пространстве, где создан, а
-процесс — в своём); интервал проб с джиттером задаёт правило голосующего.
+пространстве хоста, привязанный к интерфейсу; у гостя процесс и так живёт в
+зоне, привязки нет). Пробы — по сокету на интерфейс зонда в пространстве
+`awg-quo`: сокет остаётся в пространстве, где создан, а процесс — в своём.
+Сокет зонда и привязанный сокет ответчика открывает служба хоста
+(`infra/netsock`, дескриптором): входить в чужое пространство и привязывать
+сокет к интерфейсу процесс сам не берётся. Интервал проб с джиттером задаёт
+правило голосующего.
 Домен отдаёт действия кортежами: `("probe", имя, байты, (адрес, порт))`,
 `("send", вид, тело)` — канал пары, `("gw", слот, вид, тело)` — шлюзу по
 гостевому каналу, `("guest", вид, тело)` — резерву по гостевому каналу
@@ -150,13 +153,7 @@ class QuorumRuntime:
             return
         loop = asyncio.get_running_loop()
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            if iface:
-                try:
-                    sock.setsockopt(socket.SOL_SOCKET, 25, iface.encode() + b"\x00")   # SO_BINDTODEVICE
-                except OSError:
-                    pass
-            sock.bind(want)
+            sock = await self._responder_sock(want, iface)
             sock.setblocking(False)
             transport, _proto = await loop.create_datagram_endpoint(lambda: _Responder(self.services), sock=sock)
         except OSError as e:
@@ -168,6 +165,31 @@ class QuorumRuntime:
         self._resp = (want, transport)
         self._resp_if = (iface, _ifindex(iface))
         log.info("кворум: ответчик слушает %s:%s", want[0], want[1])
+
+    async def _responder_sock(self, want: tuple[str, int], iface: str) -> socket.socket:
+        """Сокет ответчика на `want`: с интерфейсом — привязанный к нему службой хоста.
+        Её отказ лидера без ответчика не оставляет: сокет встаёт без привязки, как
+        вставал при отказе привязки и прежде, но причина — в журнале (строкой, только
+        когда сокет встал: не встал — это отказ подъёма, его строка реже, как прежде).
+        Адрес и порт отказали у неё — откажут и здесь: тоже отказ подъёма."""
+        refused: OSError | None = None
+        if iface:
+            from awgbot.infra import netsock
+            try:
+                return await asyncio.to_thread(netsock.quo_responder, iface, want[0], want[1])
+            except OSError as e:
+                if getattr(e, "why", "") == "bind":
+                    raise
+                refused = e
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind(want)
+        except BaseException:
+            sock.close()
+            raise
+        if refused is not None:
+            log.warning("кворум: ответчик на %s:%s — без привязки к %s: %s", want[0], want[1], iface, refused)
+        return sock
 
     def _resp_stale(self, iface: str) -> bool:
         """Привязка ответчика устарела: другой интерфейс в плане или у того же — новый индекс.
@@ -206,15 +228,11 @@ class QuorumRuntime:
 
     @staticmethod
     def _make_sock(node_addr: str) -> socket.socket:
-        from awgbot.infra import quoprobe
-        from awgbot.util import netns
-
-        def make() -> socket.socket:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.bind((node_addr, 0))
-            s.setblocking(False)
-            return s
-        return netns.listen_in(quoprobe.ns_path(), make)
+        """Сокет зонда в пространстве зондов на своём адресе — от службы хоста."""
+        from awgbot.infra import netsock
+        s = netsock.quo_probe(node_addr)
+        s.setblocking(False)
+        return s
 
     async def stop(self) -> None:
         if self._resp is not None:

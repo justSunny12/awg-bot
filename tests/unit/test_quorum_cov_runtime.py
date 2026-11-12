@@ -6,7 +6,7 @@
 
 Домен, каналы, скрипт линка, сессия Bot API — подмены с журналом; сокеты
 ответчика — настоящие UDP на 127.0.0.1 (как в test_quorum_runtime), привязка к
-интерфейсу — запись вызова `setsockopt` подменного класса сокета.
+интерфейсу — у службы хоста в том же процессе, запись вызова её привязки.
 
 Цена ошибки: слово кворума, ушедшее шлюзу другим видом или вовсе неизвестное, —
 агент рвёт сессию канала конфигурации (незнакомый вид — разрыв); правило метки
@@ -24,6 +24,8 @@ import types
 
 import pytest
 
+from awgbot.core.os import netns as core_netns
+from awgbot.core.os.host import Done
 from awgbot.domain.gateway.reserve import uplink as upmod
 from awgbot.infra.gwguard import rsv as rsvlink
 from awgbot.runtime import guestlink, tgsession
@@ -226,19 +228,17 @@ class _Svc:
         raise ValueError("домен упал")
 
 
-def _sock_ns(monkeypatch, *, fail: bool = False) -> list[tuple]:
+def _sock_ns(monkeypatch, core, *, fail: bool = False) -> list[tuple]:
+    """Привязанный сокет ответчика открывает служба хоста того же процесса (`core_inproc`): `awg0` —
+    интерфейс AWG её подставного ядра, привязка к нему — запись вызова (на стенде без CAP_NET_RAW)."""
     calls: list[tuple] = []
 
-    class _Rec(socket.socket):
-        def setsockopt(self, level, opt, value):
-            if level == socket.SOL_SOCKET and opt == 25:
-                calls.append((level, opt, value))
-                if fail:
-                    raise PermissionError("нужен CAP_NET_RAW")
-                return None
-            return super().setsockopt(level, opt, value)
-    monkeypatch.setattr(rq, "socket", types.SimpleNamespace(socket=_Rec, AF_INET=socket.AF_INET, SOCK_DGRAM=socket.SOCK_DGRAM,
-                                                            SOL_SOCKET=socket.SOL_SOCKET))
+    def bind_device(sock, iface):
+        calls.append((socket.SOL_SOCKET, 25, iface.encode() + b"\x00"))
+        if fail:
+            raise PermissionError("нужен CAP_NET_RAW")
+    monkeypatch.setattr(core_netns, "bind_device", bind_device)
+    core.host.on(("awg", "show", "interfaces"), Done(0, "awg0\n", ""))
     return calls
 
 
@@ -259,8 +259,8 @@ async def _ask(port: int, data: bytes = b'{"q":1}') -> list[bytes]:
     return got
 
 
-async def test_the_responder_is_bound_to_the_awg_interface_of_the_plan(monkeypatch):
-    calls = _sock_ns(monkeypatch)
+async def test_the_responder_is_bound_to_the_awg_interface_of_the_plan(monkeypatch, core_inproc):
+    calls = _sock_ns(monkeypatch, core_inproc)
     svc = _Svc()
     port = _free_port()
     svc.plan = {"responder": ("127.0.0.1", port), "probes": {}, "responder_if": "awg0"}
@@ -273,9 +273,9 @@ async def test_the_responder_is_bound_to_the_awg_interface_of_the_plan(monkeypat
         await rt.stop()
 
 
-async def test_without_an_interface_in_the_plan_the_responder_is_not_bound(monkeypatch):
+async def test_without_an_interface_in_the_plan_the_responder_is_not_bound(monkeypatch, core_inproc):
     """Гость живёт в зоне — интерфейса в плане нет, привязки тоже."""
-    calls = _sock_ns(monkeypatch)
+    calls = _sock_ns(monkeypatch, core_inproc)
     svc = _Svc()
     port = _free_port()
     svc.plan = {"responder": ("127.0.0.1", port), "probes": {}}
@@ -287,8 +287,8 @@ async def test_without_an_interface_in_the_plan_the_responder_is_not_bound(monke
         await rt.stop()
 
 
-async def test_a_refused_binding_still_brings_the_responder_up(monkeypatch):
-    calls = _sock_ns(monkeypatch, fail=True)
+async def test_a_refused_binding_still_brings_the_responder_up(monkeypatch, core_inproc):
+    calls = _sock_ns(monkeypatch, core_inproc, fail=True)
     svc = _Svc()
     port = _free_port()
     svc.plan = {"responder": ("127.0.0.1", port), "probes": {}, "responder_if": "awg0"}
