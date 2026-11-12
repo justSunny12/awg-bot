@@ -81,6 +81,9 @@ def card_text(d: dict, bot_username: str = "") -> str:
         lines.append("☑️ Ты не готов быть резервом — переезды в обе стороны выключены")
     else:
         lines.append(f"☑️ {_n(name)} не готов быть резервом — переезды в обе стороны выключены")
+    if (d.get("peer_state") or {}).get("same_base"):
+        lines.append(f"⛔ Базы этого сервера и {_n(name)} — копии одной: правки теряются, возврат пользователей не "
+                     "начинается. Удали резерв и собери пару заново на чистой базе одного из серверов")
     if d.get("liveness_problem"):
         lines.append("⚠️ " + _e(d["liveness_problem"]))
     if not d.get("online"):

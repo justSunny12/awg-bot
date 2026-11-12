@@ -263,16 +263,24 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
         self.reserve_pkg_resend_if_stale()               # у резерва не тот пакет (или никакого) — отметка заново
         jrn = body.get("jrn") if isinstance(body.get("jrn"), dict) else {}
         peer_line = str((jrn.get("mine") or {}).get("line") or "") if isinstance(jrn.get("mine"), dict) else ""
-        if peer_line and peer_line == self.db.jrn_line() and not self.__dict__.get("_rsv_same_line_told"):
+        same_base = bool(peer_line and peer_line == self.db.jrn_line())
+        if same_base and not self.__dict__.get("_rsv_same_line_told"):
             self.__dict__["_rsv_same_line_told"] = True   # пара сопряжена до сверки линий при сопряжении
             log.error("резерв: линия базы у «%s» та же, что здесь (%s…) — один сервер поднят из копии другого; журнал "
                       "данных пары стороны не различает, правки теряются: пару нужно пересобрать на чистой базе",
                       peer["name"], peer_line[:8])
+        # признак — у пары (карточка резерва его показывает); администратору — один раз на пару:
+        # отметка в записи пары переживает перезапуск и уходит вместе с парой
+        same_told = bool(prev.get("same_base_told"))
+        if same_base and not same_told:
+            same_told = True
+            notes.extend(self.reserve_same_base_notes(peer["name"]))   # слова — у прежнего слоя
         keep = jrn.get("keep") if isinstance(jrn.get("keep"), dict) else None
         mine = jrn.get("mine") if isinstance(jrn.get("mine"), dict) else None
         quo = body.get("quo") if isinstance(body.get("quo"), dict) else {}
         rfp = body.get("rfp") if isinstance(body.get("rfp"), dict) else {}
-        self.rsv_update("rsv_peer_state", jrn_keep=dict(keep or {}), jrn_mine=dict(mine or {}), quo=dict(quo or {}),
+        self.rsv_update("rsv_peer_state", same_base=same_base, same_base_told=same_told,
+                        jrn_keep=dict(keep or {}), jrn_mine=dict(mine or {}), quo=dict(quo or {}),
                         rfp={"offer": bool(rfp.get("offer")), "why": str(rfp.get("why") or "")[:16],
                              "use": str(rfp.get("use") or "")[:32]})
         self.reserve_jrn_keep_in(keep)

@@ -171,6 +171,7 @@ evt_reservePair_gateways_all_down: Final = "evt_reservePair_gateways_all_down"
 evt_reservePair_paired: Final = "evt_reservePair_paired"
 evt_reservePair_peer_down: Final = "evt_reservePair_peer_down"
 evt_reservePair_peer_up: Final = "evt_reservePair_peer_up"
+evt_reservePair_same_base: Final = "evt_reservePair_same_base"
 evt_reservePair_unconfirmed: Final = "evt_reservePair_unconfirmed"
 evt_reservePair_unpaired: Final = "evt_reservePair_unpaired"
 evt_reservePair_zone_tools_failed: Final = "evt_reservePair_zone_tools_failed"
@@ -369,6 +370,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reservePair_paired: (),
     evt_reservePair_peer_down: (),
     evt_reservePair_peer_up: (),
+    evt_reservePair_same_base: (),
     evt_reservePair_unconfirmed: (),
     evt_reservePair_unpaired: (),
     evt_reservePair_zone_tools_failed: (),

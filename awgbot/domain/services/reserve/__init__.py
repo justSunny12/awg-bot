@@ -119,6 +119,7 @@ from .unpair import ReserveUnpairMixin
 from .gwguest import ReserveGwGuestMixin
 from .opening import ReserveOpeningMixin
 from .zonelinks import ReserveZoneLinksMixin
+from .words import ReserveWordsMixin
 
 
 class ReserveMixin(ReserveStateMixin, ReserveKeysMixin, ReserveInviteMixin, ReservePairingMixin,
@@ -130,7 +131,7 @@ class ReserveMixin(ReserveStateMixin, ReserveKeysMixin, ReserveInviteMixin, Rese
                    ReserveInboundBackMixin, ReserveInboundTgWaitMixin, ReserveInboundKeepMixin, ReserveInboundRecWaitMixin,
                    ReserveStuckMixin,
                    ReserveForcedTakeMixin, ReserveOutKeepMixin, ReserveQuorumMixin, ReservePultMixin,
-                   ReserveMoveMixin, ReserveOutHealthMixin, ReserveInboundGoMixin):
+                   ReserveMoveMixin, ReserveOutHealthMixin, ReserveInboundGoMixin, ReserveWordsMixin):
     """Резерв серверов: всё о паре — в одном месте сервисов."""
 
 

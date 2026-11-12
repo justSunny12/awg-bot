@@ -363,3 +363,42 @@ def test_opening_the_bot_is_remembered_once(services, paired):
     services.reserve_peer_admin_opened()
     assert services.rsv_get("rsv_peer_admin")["opened_at"] == first
     assert services.reserve_st_body()["admin_opened"] is True
+
+
+# ── базы серверов — копии одной: пара сопряжена до сверки линий ─────────────
+
+def _same_base_st(services, **over) -> dict:
+    return _st(jrn={"mine": {"line": services.db.jrn_line()}}, **over)
+
+
+def test_a_paired_pair_on_one_base_line_is_told_once_and_marked_for_the_card(services, paired):
+    """Один сервер поднят из копии другого, а пара сопряжена раньше, чем сопряжение стало
+    сверять линии: журнал данных пары сторон не различает, правки теряются молча. Прежде об
+    этом знал только журнал службы — теперь администратору одно сообщение на пару (со звуком)
+    и строка в карточке резерва, пока пара стоит."""
+    from awgbot.bot.texts.reserve.section import card
+    from awgbot.proto import events as ev
+    from tests import eventkit
+    notes = services.reserve_st_in(_same_base_st(services))
+    told = eventkit.of(notes, ev.evt_reservePair_same_base)
+    assert len(told) == 1 and not told[0].silent, notes
+    assert services.reserve_peer_state().get("same_base") is True
+    again = services.reserve_st_in(_same_base_st(services))
+    assert eventkit.of(again, ev.evt_reservePair_same_base) == [], "второе сообщение о той же паре"
+    for k in [k for k in services.__dict__ if k.startswith("_rsv_same_line")]:
+        services.__dict__.pop(k)                              # перезапуск процесса: память пуста, отметка — у пары
+    assert eventkit.of(services.reserve_st_in(_same_base_st(services)), ev.evt_reservePair_same_base) == [], \
+        "после перезапуска о той же паре сказано снова"
+    with_mark = card.card_text(services.reserve_card_data())
+    services.reserve_st_in(_st(jrn={"mine": {"line": "DUMMY-other-line"}}))
+    assert services.reserve_peer_state().get("same_base") is False
+    assert card.card_text(services.reserve_card_data()) != with_mark, "карточка не различает пару на одной линии базы"
+
+
+def test_a_pair_on_different_base_lines_says_nothing(services, paired):
+    from awgbot.proto import events as ev
+    from tests import eventkit
+    notes = services.reserve_st_in(_st(jrn={"mine": {"line": "DUMMY-other-line"}}))
+    assert eventkit.of(notes, ev.evt_reservePair_same_base) == []
+    assert not services.reserve_peer_state().get("same_base")
+    assert eventkit.of(services.reserve_st_in(_st()), ev.evt_reservePair_same_base) == [], "линии нет в st — не «одна»"
