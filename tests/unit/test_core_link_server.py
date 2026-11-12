@@ -85,15 +85,10 @@ def test_both_operations_are_script_class_actions_and_fit_the_class():
     assert R.LOCK_WAIT_S + R.SCRIPT_S + TERM_GRACE_S < timeouts.LOCAL_SCRIPT
 
 
-def test_the_key_lists_are_what_the_scripts_read():
-    """Перечень ключей — только те, что скрипт читает из окружения: ключ,
-    которого скрипт не знает, в перечне — мёртвый вход в окружение root."""
-    from pathlib import Path
-    root = Path(__file__).resolve().parents[2] / "install"
-    for forms, script in ((S.FORMS, S.SCRIPT), (P.FORMS, P.SCRIPT)):
-        text = (root / script).read_text(encoding="utf-8")
-        for key in forms:
-            assert "${" + key + ":-" in text or "$" + key in text, (script, key)
+def test_the_key_lists_fit_the_environment_line_limit():
+    """Перечень ключей укладывается в предел строк окружения договора: ключ сверх
+    предела агент назвать не сможет. Что скрипт эти ключи читает, сверяет сторож
+    интерфейса скриптов (`test_sh_iface_frozen.py`)."""
     assert len(S.FORMS) <= ENV_LINES and len(P.FORMS) <= ENV_LINES
 
 
