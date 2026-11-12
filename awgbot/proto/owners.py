@@ -48,7 +48,7 @@ RULES: Final[dict[str, frozenset[str]]] = {
     "stateprefix": frozenset({"backup", "replica"}),
     "retired": frozenset({"keys", "backup"}),
 }
-# классы данных журнала резерва — те же слова, что в util/rsvjrn/classes
+# классы данных журнала резерва — те же слова, что в классах журнала (agent/reserve/journal/store/classes)
 JRN: Final = ("решение", "маска", "секрет", "счётчик", "история", "хост", "местное")
 # поле ключа состояния → значения; первое — когда поле не записано
 STATE_FIELDS: Final[dict[str, tuple[str, ...]]] = {
