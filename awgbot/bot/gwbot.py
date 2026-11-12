@@ -63,15 +63,3 @@ async def mark(services: Any, st: dict) -> dict:
     """Состояние слота для экранов — с пометкой no_bot (её читают тексты карточки)."""
     st["no_bot"] = await no_bot(services, st["gateway"].id)
     return st
-
-
-async def no_bot_names(services: Any) -> frozenset[str]:
-    """Имена шлюзов без бота (подпись слота, как её пишут сервисы) — для строк,
-    которые приходят именами без номера слота. Одно имя у шлюза с ботом и у
-    шлюза без — имя считается шлюзом с ботом: строка остаётся прежней."""
-    def _names() -> frozenset[str]:
-        with_bot, without = set(), set()
-        for gw in services.db.gateways():
-            (without if _no_bot(services, gw.id) else with_bot).add(services._gw_display(gw))
-        return frozenset(without - with_bot)
-    return await asyncio.to_thread(_names)

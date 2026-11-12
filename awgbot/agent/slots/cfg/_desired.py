@@ -126,17 +126,19 @@ def uplink(c: "Chan", gw: Gw) -> Rec | None:
     return value
 
 
-def old_uplink(c: "Chan") -> list[tuple[str, Any]]:
+def old_uplink(c: "Chan") -> list[tuple[str, Any, int]]:
     """Финал переезда: слоты, чей шлюз ещё не поднимал аплинк двойника
     (новый конфиг ждёт «Применить» в его чате) — после финала прежний пир
-    снимется, и бот шлюза потеряет Telegram. [(имя, бот)]."""
+    снимется, и бот шлюза потеряет Telegram. [(имя, бот, слот)]: номер слота —
+    чтобы экран решал «шлюз без бота» по слоту, а не по имени (имена слотов
+    могут совпасть или смениться между вызовами)."""
     out = []
     for gw in c.p.slots.gateways():
         if not gw.device_id:
             continue
         twin = c.p.slots.twin(gw.device_id)
         if twin is not None and not twin.last_handshake:
-            out.append((c.p.slots.display(gw), c.p.slots.bot_identity(gw.id)))
+            out.append((c.p.slots.display(gw), c.p.slots.bot_identity(gw.id), gw.id))
     return out
 
 

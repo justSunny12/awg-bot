@@ -157,7 +157,8 @@ def migration_finish_confirm(dropped, old_uplink=(), bot: str = "", twinless=(),
     аплинк, — отдельной строкой: после завершения его бот потеряет Telegram.
     Устройства без новой конфигурации (рождение сорвалось при включении) —
     тоже поимённо: завершение создаст её им, не выйдет — остановится; больше
-    LIST_CAP — «и ещё N» ссылкой на снимок всех (more_twinless, хендлер)."""
+    LIST_CAP — «и ещё N» ссылкой на снимок всех (more_twinless, хендлер).
+    old_uplink — [(имя, бот, слот)]; no_bot — номера слотов, чей шлюз без бота."""
     twinless = list(twinless or ())
     if not dropped and not twinless:
         text = ui.confirm("🚚 Завершить переезд?",
@@ -177,8 +178,8 @@ def migration_finish_confirm(dropped, old_uplink=(), bot: str = "", twinless=(),
         text += (f"\n⚠️ <b>Без новой конфигурации ({len(twinless)}):</b> {_names_capped(twinless, more=more_twinless)}.\n"
                  "Новые конфигурации будут созданы для них автоматически. В случае сбоя процесс остановится, "
                  "а прежние настройки останутся активными")
-    for name, gw_bot in old_uplink:
-        if name in no_bot:
+    for name, gw_bot, slot in old_uplink:
+        if slot in no_bot:
             # у шлюза без бота чата нет: новый аплинк подтверждают командой на шлюзе
             text += (f"\n⚠️ {_e(name)} ещё на прежнем аплинке: подтверди новый аплинк на шлюзе — "
                      "<code>sudo awg-bot ask</code>, затем заверши переезд")

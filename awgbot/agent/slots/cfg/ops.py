@@ -38,7 +38,7 @@ class Cfg:
     def uplink(self, gw: Gw) -> Rec | None:
         return _desired.uplink(self.c, gw)
 
-    def old_uplink(self) -> list[tuple[str, Any]]:
+    def old_uplink(self) -> list[tuple[str, Any, int]]:
         return _desired.old_uplink(self.c)
 
     def token(self, gw: Gw) -> Rec | None:

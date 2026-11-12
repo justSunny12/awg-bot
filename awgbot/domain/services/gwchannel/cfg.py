@@ -76,8 +76,8 @@ class CfgMixin:
         признания; нет устройства или конфиг не собран — None."""
         return chan(self).cfg.uplink(gw)
 
-    def gwcfg_old_uplink(self) -> list[tuple[str, dict]]:
-        """Финал переезда: слоты, чей шлюз ещё не поднимал аплинк двойника. [(имя, бот)]."""
+    def gwcfg_old_uplink(self) -> list[tuple[str, dict, int]]:
+        """Финал переезда: слоты, чей шлюз ещё не поднимал аплинк двойника. [(имя, бот, слот)]."""
         return chan(self).cfg.old_uplink()
 
     def gwcfg_token(self, gw) -> dict | None:

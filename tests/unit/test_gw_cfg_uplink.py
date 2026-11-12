@@ -1124,7 +1124,7 @@ def test_during_the_move_the_slot_gets_the_twin_uplink_and_the_old_key(services,
     assert up["pubkey"] == twin.public_key and up["prev_pubkey"] == dev.public_key, up
     assert wgconf.pubkey_of(wgconf.parse(up["conf"]).get("Interface", "PrivateKey")) == twin.public_key
     old = services.gwcfg_old_uplink()
-    assert [name for name, _ in old] == [services._gw_display(uslot)], old
+    assert [(name, slot) for name, _, slot in old] == [(services._gw_display(uslot), uslot.id)], old
     services.db.update_device_fields(twin.id, last_handshake=int(time.time()))
     assert services.gwcfg_old_uplink() == [], "шлюз уже на двойнике, а финал его пугает"
 

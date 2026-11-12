@@ -74,12 +74,10 @@ async def test_services_without_the_reads_mean_a_gateway_with_a_bot():
     assert await gwbot.removable(object(), 1) is False
 
 
-async def test_mark_and_names():
+async def test_mark():
     svc = _Svc(off={2, 3}, names={1: "«A»", 2: "«B»", 3: "«A»"})
     st = {"gateway": types.SimpleNamespace(id=2)}
     assert (await gwbot.mark(svc, st))["no_bot"] is True
-    # одно имя у шлюза с ботом и без — считается шлюзом с ботом: строка прежняя
-    assert await gwbot.no_bot_names(svc) == frozenset({"«B»"})
 
 
 # ── карточка слота: варианты и прежние строки ───────────────────────────────
@@ -193,9 +191,9 @@ def test_join_texts_without_a_bot_do_not_promise_the_bot():
 
 
 def test_migration_finish_without_a_bot():
-    old = [("«NASPi»", {"username": "DUMMY_gw_bot", "name": "DUMMY"})]
+    old = [("«NASPi»", {"username": "DUMMY_gw_bot", "name": "DUMMY"}, 1)]
     base = tm.migration_finish_confirm([], old)
     assert tm.migration_finish_confirm([], old, no_bot=frozenset()) == base
-    text = tm.migration_finish_confirm([], old, no_bot=frozenset({"«NASPi»"}))
+    text = tm.migration_finish_confirm([], old, no_bot=frozenset({1}))
     assert "DUMMY_gw_bot" not in text and ASK in text
     assert text.splitlines()[0] == base.splitlines()[0]

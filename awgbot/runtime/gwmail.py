@@ -5,36 +5,54 @@
 настроен и прямой выход наружу есть; остальное — строкой журнала (вид события и
 начало текста без разметки). Переключатель «письмом, когда Telegram недоступен»
 здесь не действует: у шлюза без бота письмо — основной канал, и при выключенном по
-умолчанию переключателе не ушло бы ни одно.
+умолчанию переключателе не ушло бы ни одно. Тема письма поэтому о Telegram не
+говорит — она называет шлюз (`alert_letter` с причиной «шлюз без бота»).
 
-Письмо не ушло (выхода нет, сервер почты отказал) — уведомление ждёт в памяти
-процесса и повторяется на такте монитора; на диск очередь не пишется: после
-перезапуска монитор сам соберёт алерт заново, пока его не подтвердит доставка.
-Очередь — не больше `KEEP`, старое вытесняется строкой журнала. Тот же текст
-второй раз в очередь не встаёт: монитор строит алерт каждый такт, пока он не
-доставлен. Ящик не настроен — письму идти некуда: строка журнала, в очередь не
-кладётся.
+Письмо не ушло (выхода нет, сервер почты отказал) — уведомление встаёт в очередь
+и повторяется на такте монитора. Очередь лежит в состоянии шлюза одним ключом
+(`QUEUE_KEY`: список записей текст, вид, момент постановки) и переживает
+перезапуск: монитор пересобирает только свои алерты, а итог обновления и отката,
+конец пробы файервола, отказ применения документа второй раз никто не соберёт —
+в памяти процесса они пропадали бы молча. Ключ пишется при каждой постановке,
+снятии и вытеснении; отказ записи — строка журнала, доставка идёт по памяти.
+Серверу ключ не едет: это доставка этого хоста, а не его настройки.
+
+Пределы очереди: не больше `KEEP` записей — старое вытесняется строкой журнала;
+текст записи не длиннее `TEXT_MAX` — длиннее обрезается при постановке строкой
+журнала; запись старше `MAX_AGE_S` снимается при загрузке и на такте повтора
+строкой журнала — письмо о беде трёхдневной давности уже не помогает, а шлюз,
+долго живущий без выхода, иначе копил бы его вечно. Тот же текст второй раз в
+очередь не встаёт: монитор строит алерт каждый такт, пока он не доставлен, — и
+после перезапуска тоже: пересобранный текст застаёт загруженную запись. Ящик не
+настроен — письму идти некуда: строка журнала, в очередь не кладётся.
 
 Подтверждение доставки (`on_sent` уведомления) зовётся, когда письмо ушло или
 уведомление записано в журнал — журнал и есть его место у шлюза без бота; у
-критичного, которое не ушло, — не зовётся.
+критичного, которое не ушло, — не зовётся. На диск подтверждения не кладутся:
+отправитель живёт в процессе, и после перезапуска его подтверждение приходит
+вместе с пересобранным текстом и прикрепляется к загруженной записи.
 """
 from __future__ import annotations
 
 import asyncio
 import html
+import json
 import logging
 import re
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
-from awgbot.common.alertmail import by_mail
+from awgbot.common.alertmail import WHY_GW_NOBOT, by_mail
+from awgbot.util import timeutil
 
 log = logging.getLogger("awgbot.gwmail")
 
 KEEP = 50                              # уведомлений в очереди повтора, не больше
 HEAD = 200                             # знаков начала текста в строке журнала
+TEXT_MAX = 4000                        # знаков текста записи очереди, не больше
+MAX_AGE_S = 72 * 3600                  # запись очереди старше — снимается
+QUEUE_KEY = "gw_mail_queue"            # очередь неушедших писем в состоянии шлюза
 _TAG = re.compile(r"<[^>]+>")
 
 
@@ -46,16 +64,20 @@ def head(text: str) -> str:
 @dataclass
 class _Held:
     kind: str
+    at: str                                              # момент постановки, ISO
     confirm: list[Callable[[], Any]] = field(default_factory=list)
 
 
 class Mailbox:
     """Доставка уведомлений шлюза без бота. `services` — сервисы шлюза: ящик
-    (`email_configured`, `email_send_alert`) и проба выхода (`egress_probe`)."""
+    (`email_configured`, `email_send_alert`), проба выхода (`egress_probe`) и
+    состояние (`db.get_state`, `db.set_state`) — для очереди."""
 
     def __init__(self, services: Any) -> None:
         self._s = services
         self._held: "OrderedDict[str, _Held]" = OrderedDict()
+        self._save_lock = asyncio.Lock()
+        self._load()
 
     # ── входы ────────────────────────────────────────────────────────────────
 
@@ -77,21 +99,31 @@ class Mailbox:
         """Такт монитора: неушедшие письма — ещё раз, по порядку постановки."""
         if not self._held:
             return
+        if self._expire():
+            await self._save()
+            if not self._held:
+                return
         if not await asyncio.to_thread(self._s.email_configured):
             # ящик сняли, пока письма ждали: идти им больше некуда — как у нового уведомления
             while self._held:
                 text, held = self._held.popitem(last=False)
                 log.warning("ящик шлюза не настроен — уведомление не доставлено (%s): %s",
                             held.kind or "без вида", head(text))
+            await self._save()
             return
         if await asyncio.to_thread(self._s.egress_probe) is None:
             log.info("прямого выхода наружу нет — письма в очереди (%s) ждут следующего такта", len(self._held))
             return
         for text in list(self._held):
-            held = self._held[text]
-            if await self._mail(text, held.kind):
+            # запись могла уйти, пока такт ждал записи состояния (вытеснена новой постановкой)
+            waiting = self._held.get(text)
+            if waiting is None:
+                continue
+            if await self._mail(text, waiting.kind):
                 self._held.pop(text, None)
-                for fn in held.confirm:
+                # снятие — на диск сразу: перезапуск посреди такта не пошлёт ушедшее второй раз
+                await self._save()
+                for fn in waiting.confirm:
                     await _confirm(fn)
 
     def pending(self) -> int:
@@ -105,9 +137,10 @@ class Mailbox:
             log.info("уведомление шлюза (%s): %s", kind or "без вида", head(text))
             await _confirm(on_sent)
             return
-        if text in self._held:                           # уже ждёт повтора — второй раз не ставим
+        held = self._held.get(text[:TEXT_MAX])
+        if held is not None:                             # уже ждёт повтора — второй раз не ставим
             if on_sent is not None:
-                self._held[text].confirm.append(on_sent)
+                held.confirm.append(on_sent)
             return
         if not await asyncio.to_thread(self._s.email_configured):
             log.warning("ящик шлюза не настроен — уведомление не доставлено (%s): %s", kind or "без вида",
@@ -122,10 +155,11 @@ class Mailbox:
             await _confirm(on_sent)
             return
         self._hold(text, kind, on_sent)
+        await self._save()
 
     async def _mail(self, text: str, kind: str) -> bool:
         try:
-            await asyncio.to_thread(self._s.email_send_alert, text)
+            await asyncio.to_thread(self._s.email_send_alert, text, why=WHY_GW_NOBOT)
         except Exception as e:                           # noqa: BLE001 — сервер почты, сеть: повтор на такте
             log.warning("письмо шлюза не ушло (%s): %s — повторю на такте монитора", kind or "без вида", e)
             return False
@@ -133,11 +167,76 @@ class Mailbox:
         return True
 
     def _hold(self, text: str, kind: str, on_sent: Any) -> None:
-        self._held[text] = _Held(kind, [on_sent] if on_sent is not None else [])
+        if len(text) > TEXT_MAX:
+            log.warning("уведомление длиннее %s знаков — в очереди писем шлюза обрезано (%s): %s",
+                        TEXT_MAX, kind or "без вида", head(text))
+            text = text[:TEXT_MAX]
+        self._held[text] = _Held(kind, timeutil.now_iso(), [on_sent] if on_sent is not None else [])
         while len(self._held) > KEEP:
             old, gone = self._held.popitem(last=False)
             log.warning("очередь писем шлюза полна — вытеснено старое уведомление (%s): %s",
                         gone.kind or "без вида", head(old))
+
+    def _expire(self) -> bool:
+        """Снять записи старше `MAX_AGE_S` (момент не разобрать — тоже: такой записи не
+        с чем сравнить срок). Было что снять — True."""
+        now = timeutil.now()
+        gone = []
+        for text, held in self._held.items():
+            try:
+                old = (now - timeutil.parse_iso(held.at)).total_seconds() > MAX_AGE_S
+            except (TypeError, ValueError):
+                old = True
+            if old:
+                gone.append(text)
+        for text in gone:
+            held = self._held.pop(text)
+            log.warning("уведомление в очереди писем шлюза старше %s ч — снято (%s): %s",
+                        MAX_AGE_S // 3600, held.kind or "без вида", head(text))
+        return bool(gone)
+
+    # ── очередь на диске ─────────────────────────────────────────────────────
+
+    def _load(self) -> None:
+        """Очередь из состояния — при создании: синхронно, до первой доставки."""
+        try:
+            raw = self._s.db.get_state(QUEUE_KEY) or ""
+            rows = json.loads(raw) if raw else []
+        except Exception as e:                           # noqa: BLE001 — база, мусор в ключе: очередь с нуля
+            log.warning("очередь писем шлюза не прочитана: %s — начинаю с пустой", e)
+            return
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or not isinstance(row.get("text"), str) or not row["text"]:
+                continue
+            text = row["text"][:TEXT_MAX]
+            if text not in self._held:
+                self._held[text] = _Held(str(row.get("kind") or ""), str(row.get("at") or ""))
+        trimmed = False
+        while len(self._held) > KEEP:
+            old, gone = self._held.popitem(last=False)
+            trimmed = True
+            log.warning("очередь писем шлюза полна — вытеснено старое уведомление (%s): %s",
+                        gone.kind or "без вида", head(old))
+        if self._expire() or trimmed:
+            try:
+                self._s.db.set_state(QUEUE_KEY, self._dump())
+            except Exception as e:                       # noqa: BLE001
+                log.warning("очередь писем шлюза не записана: %s — доставка идёт по памяти", e)
+        if self._held:
+            log.info("очередь писем шлюза после перезапуска: %s — уйдут на такте монитора", len(self._held))
+
+    def _dump(self) -> str:
+        return json.dumps([{"text": text, "kind": held.kind, "at": held.at} for text, held in self._held.items()],
+                          ensure_ascii=False)
+
+    async def _save(self) -> None:
+        """Очередь — в состояние. Снимок берётся под замком в момент записи: записи
+        вперемешку (доставка и такт) кончаются последним видом очереди, а не первым."""
+        async with self._save_lock:
+            try:
+                await asyncio.to_thread(self._s.db.set_state, QUEUE_KEY, self._dump())
+            except Exception as e:                       # noqa: BLE001 — доставка не зависит от записи
+                log.warning("очередь писем шлюза не записана: %s — доставка идёт по памяти", e)
 
 
 def _kind(n: Any) -> str:

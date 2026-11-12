@@ -4,7 +4,7 @@
 Критичное администратору — письмом на ящик шлюза, когда ящик настроен и прямой
 выход наружу есть (переключатель запасного канала бота здесь не действует);
 остальное — строкой журнала: вид события и начало текста без разметки, не длиннее
-200 знаков. Не ушедшее письмо ждёт в памяти и повторяется на такте монитора, не
+200 знаков. Не ушедшее письмо ждёт в очереди и повторяется на такте монитора, не
 теряясь при втором отказе; тот же текст в очередь второй раз не встаёт; очередь —
 не больше 50, старое вытесняется строкой журнала. Ящик не настроен — строка
 журнала, в очередь не кладётся. Подтверждение доставки — по факту письма или
@@ -30,8 +30,22 @@ pytestmark = pytest.mark.unit
 ADMIN = 7
 
 
+class _State:
+    """Состояние шлюза: ключ → строка."""
+
+    def __init__(self) -> None:
+        self.kv: dict[str, str] = {}
+
+    def get_state(self, key: str) -> str | None:
+        return self.kv.get(key)
+
+    def set_state(self, key: str, value: str) -> bool:
+        self.kv[key] = value
+        return True
+
+
 class _Svc:
-    """Ящик и выход шлюза: что настроено, что отвечает, что ушло."""
+    """Ящик и выход шлюза: что настроено, что отвечает, что ушло; состояние — для очереди."""
 
     def __init__(self) -> None:
         self.box = True
@@ -39,6 +53,7 @@ class _Svc:
         self.fail = 0                                        # столько следующих писем откажут
         self.sent: list[str] = []
         self.probes = 0
+        self.db = _State()
 
     def email_configured(self) -> bool:
         return self.box
@@ -47,7 +62,7 @@ class _Svc:
         self.probes += 1
         return self.egress
 
-    def email_send_alert(self, text: str) -> None:
+    def email_send_alert(self, text: str, *, why: str = "") -> None:
         if self.fail:
             self.fail -= 1
             raise OSError("DUMMY smtp refused")

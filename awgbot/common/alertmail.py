@@ -8,6 +8,12 @@
 """
 from __future__ import annotations
 
+from typing import Final
+
+# причина письма с алертом: у шлюза без бота письмо — основной канал, а не запасной
+# (тема называет шлюз и о Telegram не говорит)
+WHY_GW_NOBOT: Final = "gw_nobot"
+
 
 def by_mail(critical: bool, tg_id: object) -> bool:
     """Уведомление `critical` адресату `tg_id` по правилу письма. Номер администратора

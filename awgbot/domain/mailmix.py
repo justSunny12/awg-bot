@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import logging
 import re
+import socket
 
 from awgbot.agent.notify.mail import store as mail_store
 from awgbot.agent.notify.mail.model import NO_BOX, Draft
+from awgbot.common.alertmail import WHY_GW_NOBOT
 from awgbot.infra import mail
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
@@ -47,10 +49,22 @@ def reserve_code_letter(code: str) -> tuple[str, str]:
             f"устарело\n\n{_stamp()}")
 
 
-def alert_letter(text: str) -> tuple[str, str]:
-    """Тема и тело критичного сообщения письмом: разметка Telegram снята."""
+def _gw_name() -> str:
+    """Имя шлюза — то, каким он называет себя в уведомлениях (имя хоста)."""
+    return socket.gethostname()
+
+
+def alert_letter(text: str, *, why: str = "") -> tuple[str, str]:
+    """Тема и тело критичного сообщения письмом: разметка Telegram снята. Без причины —
+    запасной канал бота (Telegram не ответил); `WHY_GW_NOBOT` — шлюз без бота: Telegram
+    тут ни при чём, тема называет шлюз. Тело одно у обеих."""
     plain = re.sub(r"<[^>]+>", "", text)
-    return "awg-bot: критичный алерт (Telegram недоступен)", plain + f"\n\n{_stamp()}"
+    if why == WHY_GW_NOBOT:
+        name = " ".join(_gw_name().split())
+        subject = f"awg-bot: критичный алерт шлюза {name}" if name else "awg-bot: критичный алерт шлюза"
+    else:
+        subject = "awg-bot: критичный алерт (Telegram недоступен)"
+    return subject, plain + f"\n\n{_stamp()}"
 
 
 def _detail(e: ApiError) -> str:
@@ -182,9 +196,10 @@ class MailMixin:
         self._email_deliver(acc, *reserve_code_letter(code))
         return acc.login
 
-    def email_send_alert(self, text: str) -> None:
-        """Критичный алерт админу письмом — когда Telegram не отвечает."""
+    def email_send_alert(self, text: str, *, why: str = "") -> None:
+        """Критичный алерт админу письмом — когда Telegram не отвечает; `why` — причина
+        письма (см. `alert_letter`)."""
         acc = self.email_account()
         if acc is None:
             raise mail.MailError("ящик не настроен")
-        self._email_deliver(acc, *alert_letter(text))
+        self._email_deliver(acc, *alert_letter(text, why=why))

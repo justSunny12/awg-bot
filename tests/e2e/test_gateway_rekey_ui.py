@@ -555,7 +555,7 @@ async def test_finish_dialog_names_the_gateway_still_on_the_old_uplink(services,
     monkeypatch.setattr(services, "migration_running", lambda: True)
     monkeypatch.setattr(services, "migration_finish_preview", lambda: (0, [], []))
     monkeypatch.setattr(services, "gwcfg_old_uplink",
-                        lambda: [("NASPi", {"username": "naspi_gw_bot", "name": "NASPi"})])
+                        lambda: [("NASPi", {"username": "naspi_gw_bot", "name": "NASPi"}, 1)])
     cb, nav = _acb(fake_bot)
     await sh.migration_action(cb, SetCB(sec="mig", act="do", key="finish"), services)
     text = _edits(nav)[-1][0]
