@@ -252,7 +252,7 @@ def _strip(con) -> None:
              for t, cols in HOST_TRIMMED.items()]
     for sql, args in trims + [(s, ()) for s in (
             "DELETE FROM reserve_peer", "DELETE FROM jrn_meta", "DELETE FROM jrn_events", "DELETE FROM jrn_tail",
-            "DELETE FROM jrn_counts", "DELETE FROM jrn_seen",
+            "DELETE FROM jrn_counts", "DELETE FROM jrn_seen", "DELETE FROM jrn_moments",
             # журнал действий и исходы действий — о процессе этого хоста
             "DELETE FROM action_log", "DELETE FROM kernel_idem",
             # ключи API основы у гостя не действуют

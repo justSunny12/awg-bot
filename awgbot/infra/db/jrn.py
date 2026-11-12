@@ -1,13 +1,15 @@
 """jrn.py — журнал данных резерва в базе: эпоха линии и переходы роли (jrn_meta),
 свои события (jrn_events) и подтверждения, пачки счётчиков (jrn_counts, jrn_seen),
 отложенный хвост старой эпохи (jrn_tail) с откатом и возвратом закрытых ключей,
-применение событий держателя и перебазирование хвоста (util/rsvjrn)."""
+моменты подтверждённых решений (jrn_moments), применение событий держателя и
+перенос хвоста (util/rsvjrn)."""
 
 from __future__ import annotations
 
 import contextlib
 
 from awgbot.agent.kernel import state as _state
+from awgbot.util.rsvjrn import moments
 from awgbot.util.timeutil import now_iso as _now_iso
 
 _COLS = ("epoch", "holder", "role", "changed_at", "why", "capture", "applied", "acked", "fork_i")
@@ -308,6 +310,7 @@ class JrnMixin:
         with self._tx() as c:
             c.execute("UPDATE jrn_meta SET capture = ? WHERE id = 1", (1 if on else 0,))
             if not on:                                    # прежний путь: накопленное не понадобится
+                moments.clear(c.connection)
                 c.execute("DELETE FROM jrn_events")
                 c.execute("DELETE FROM jrn_counts")
             self._tx_note(self._TX_COUNTERS)
@@ -327,10 +330,12 @@ class JrnMixin:
         return int(row[0]) if row and row[0] is not None else 0
 
     def jrn_acked_set(self, i: int, *, drop: bool = True) -> None:
-        """Резерв подтвердил свои события по i: отметка; подтверждённые — прочь."""
+        """Резерв подтвердил свои события по i: отметка; подтверждённые — прочь, их моменты
+        решений — в jrn_moments (правило «позднее главнее» при переносе хвоста)."""
         with self._tx() as c:
             c.execute("UPDATE jrn_meta SET acked = ? WHERE id = 1 AND acked < ?", (int(i), int(i)))
             if drop:
+                moments.keep(c.connection, int(i))
                 c.execute("DELETE FROM jrn_events WHERE i <= ?", (int(i),))
             self._tx_note(self._TX_COUNTERS)
 

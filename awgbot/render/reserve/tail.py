@@ -141,67 +141,88 @@ def _tail_value(col: str, v: Any, *, tz: tzinfo) -> str:
     return _e(str(v))
 
 
-def tail_where(variant: str, reserve: str) -> str:
-    """Где осталось значение, которое победило: в аварии и при возврате — на резерве, в С9 — здесь."""
-    return "здесь" if variant == "c9" else f"на {_n(reserve)}"
+def tail_sides(variant: str, reserve: str, own: str = "") -> tuple[str, str]:
+    """(где решение держателя, где правка хвоста) — словами строки. Авария (crash): держатель —
+    гостевой экземпляр на резерве, хвост — здесь; С9: держатель здесь, хвост — гостевого
+    экземпляра на резерве; self — свой хвост перенесён здесь после возврата: правки до переезда
+    против решений после него; rearm — свой хвост гостевого экземпляра (на резерве) против
+    решений основы (`own`)."""
+    if variant == "c9":
+        return "здесь", f"на {_n(reserve)}"
+    if variant == "self":
+        return "после переезда", "перед переездом"
+    if variant == "rearm":
+        return f"на {_n(own or 'сервер')}", f"на {_n(reserve)}"
+    return f"на {_n(reserve)}", "здесь"
+
+
+def tail_where(variant: str, reserve: str, own: str = "") -> str:
+    """Где осталось значение держателя: в аварии — на резерве, в С9 — здесь."""
+    return tail_sides(variant, reserve, own)[0]
 
 
 def tail_line(d: dict[str, Any], profile: str, device: str, taken_by: str, reserve: str, variant: str, *,
-              tz: tzinfo) -> str:
-    """Строка Т-Ж4 по записи спорного (rsvjrn.rebase): profile — имя профиля (ссылкой или
-    экранированным текстом), device — экранированное имя устройства (строка про
-    устройство), taken_by — «устройство «Pixel» профиля Анна» (кто занял уникальное)."""
-    where = tail_where(variant, reserve)
+              tz: tzinfo, own: str = "") -> str:
+    """Строка сводного уведомления по записи спорного (rsvjrn.rebase): profile — имя профиля
+    (ссылкой или экранированным текстом), device — экранированное имя устройства (строка про
+    устройство), taken_by — «устройство «Pixel» профиля Анна» (кто занял уникальное). `won`
+    записи — чьё значение осталось (нет — держателя): строка называет обе стороны — чьё
+    осталось как более позднее и чьё заменено."""
+    holder, tail_side = tail_sides(variant, reserve, own)
     kind, table, col = str(d.get("kind") or ""), str(d.get("table") or ""), str(d.get("col") or "")
+    won = str(d.get("won") or "holder") == "tail"
+    win, lose = (tail_side, holder) if won else (holder, tail_side)
     if device:
         subject = f"устройство «{device}»" + (f" профиля {profile}" if profile and profile != device else "")
     else:
         subject = f"профиль {profile or '?'}"
     if kind == "unique" and table == "claims":
         # код той же цели (приглашение профиля, передача устройства) выпустили обе стороны
-        return f"{subject}: код поменяли и там, и здесь — {where} остался свой"
+        return f"{subject}: код поменяли и там, и здесь — {holder} остался свой"
     if kind == "unique":
-        made = f"заведённый на {_n(reserve)}" if variant != "c9" else "заведённый здесь"
-        return (f"{subject} — его адрес занял {taken_by}, {made}. Выдай «{device}» конфигурацию заново"
+        return (f"{subject} — его адрес занял {taken_by}, заведённый {holder}. Выдай «{device}» конфигурацию заново"
                 if col == "address" else f"{subject}: изменения не применены — {_TAIL_TAKEN.get(col, 'такое значение уже занято')}")
     if kind == "delete":
-        tail = ". Выдай конфигурацию заново" if table == "devices" else ""   # закрытого ключа после отката нет
-        return f"{subject}: удаление не перенесено — {where} уже внесено конфликтующее изменение{tail}"
+        if won:
+            return f"{subject}: удалено — удаление {tail_side} позже изменения {holder}"
+        again = ". Выдай конфигурацию заново" if table == "devices" else ""   # закрытого ключа после отката нет
+        return f"{subject}: удаление {tail_side} заменено более поздним изменением {holder}{again}"
     if kind == "gone":
-        return f"{subject}: изменение не перенесено — {where} этой записи уже нет"
+        return f"{subject}: изменение не перенесено — {holder} этой записи уже нет"
     if kind == "failed":
         return f"{subject}: изменение не применено"
     if col in ("private_key", "preshared_key", "public_key"):
-        return f"{subject}: ключи поменяли и там, и здесь — {where} остались свои. Выдай конфигурацию заново"
+        return f"{subject}: ключи {lose} заменены более поздними {win}. Выдай конфигурацию заново"
     if d.get("secret"):
-        return f"{subject}: код поменяли и там, и здесь — {where} остался свой"
+        return f"{subject}: код {lose} заменён более поздним {win}"
     if col == "block_reason":
-        return f"{subject}: блокировка изменена с обеих сторон — {where} осталась своя"
+        return f"{subject}: блокировка {lose} заменена более поздней {win}"
     if (table, col) in _TAIL_ACCOUNT:
-        return f"{subject}: Telegram-аккаунт поменяли и там, и здесь — {where} остался свой"
+        return f"{subject}: Telegram-аккаунт {lose} заменён более поздним {win}"
     field = _TAIL_FIELDS.get((table, col))
     if field is None:
-        return f"{subject}: изменение внесено с обеих сторон — {where} осталось своё"
+        return f"{subject}: изменение {lose} заменено более поздним {win}"
     tail, kept = _tail_value(col, d.get("tail"), tz=tz), _tail_value(col, d.get("kept"), tz=tz)
-    if col in _TAIL_DATES and field.endswith(" до"):
-        return f"{subject}: {field} {tail} — {where} осталось до {kept}"
-    return f"{subject}: {field} {tail} — {where} осталось {kept}"
+    win_v, lose_v = (tail, kept) if won else (kept, tail)
+    return f"{subject}, {field}: {lose_v} {lose} заменено более поздним {win_v} {win}"
 
 
-def _tail_head(variant: str, reserve: str, n: int) -> str:
-    word = f"{n} {plural_ru(n, 'изменение', 'изменения', 'изменений')}"
-    verb = plural_ru(n, "перенесено", "перенесены", "перенесены")
-    made = plural_ru(n, "сделанное", "сделанные", "сделанные")
+def _tail_subject(variant: str, reserve: str) -> str:
     if variant == "c9":
-        return f"⚠️ Не {verb} {word} от гостевого экземпляра на {_n(reserve)}, {made} после потери связи — обнаружены конфликты:"
-    return f"⚠️ Не {verb} {word}, {made} здесь перед переездом на {_n(reserve)} — обнаружены конфликты:"
+        return f"Изменения от гостевого экземпляра на {_n(reserve)} после потери связи"
+    if variant == "rearm":
+        return f"Изменения гостевого экземпляра на {_n(reserve)}, сделанные до возврата ему права записи"
+    return f"Изменения, сделанные здесь перед переездом на {_n(reserve)}"
 
 
-def tail_disputed(variant: str, reserve: str, lines: list[str], total: int, more: str = "") -> str:
-    """Т-Ж4: хвост старой эпохи со спорным — пять строк и «и ещё N» (more — готовая
-    строка-хвост ссылкой на снимок всего списка; пусто — текстом)."""
+def tail_replaced(variant: str, reserve: str, moved: int, lines: list[str], total: int, more: str = "") -> str:
+    """Сводное уведомление по переносу хвоста с заменёнными правками: факт двумя числами
+    (перенесено — нулём не выводится; заменено более поздними решениями), пять строк и «и ещё
+    N» (more — готовая строка-хвост ссылкой на снимок всего списка; пусто — текстом)."""
     shown = lines[:TAIL_LINES_MAX]
-    text = _tail_head(variant, reserve, total) + "".join(f"\n• {line}" for line in shown)
+    done = f"перенесено — {int(moved)}, " if int(moved) else ""
+    text = f"ℹ️ {_tail_subject(variant, reserve)}: {done}заменено более поздними решениями — {int(total)}"
+    text += "".join(f"\n• {line}" for line in shown)
     rest = int(total) - len(shown)
     if rest > 0:
         text += "\n" + (more or f"… и ещё {rest}")
@@ -209,24 +230,25 @@ def tail_disputed(variant: str, reserve: str, lines: list[str], total: int, more
 
 
 def tail_snap_rest(reserve: str) -> str:
-    """Хвост снимка Т-Ж4 после аварии: строк больше, чем прислал резерв, — остальные в журнале его бота."""
+    """Хвост снимка списка после аварии: строк больше, чем прислал резерв, — остальные в журнале его бота."""
     return f"в журнале гостевого экземпляра на {_n(reserve)}"
 
 
 def tail_snap_title(variant: str, reserve: str) -> str:
-    """Заголовок снимка всего списка Т-Ж4 (экран «весь список»)."""
-    if variant == "c9":
-        return f"⚠️ Не перенесённые изменения от гостевого экземпляра на {_n(reserve)}"
-    return f"⚠️ Не перенесённые изменения, сделанные здесь перед переездом на {_n(reserve)}"
+    """Заголовок снимка всего списка заменённого (экран «весь список»)."""
+    return f"ℹ️ {_tail_subject(variant, reserve)} — заменено более поздними решениями"
 
 
 def tail_moved(variant: str, reserve: str, n: int) -> str:
-    """Т-Ж5: хвост перенесён целиком (self — свой хвост перенесён здесь после возврата: бот на
-    резерве его не принял)."""
+    """Т-Ж5: хвост перенесён целиком, ничего не заменено (self — свой хвост перенесён здесь после
+    возврата: бот на резерве его не принял; rearm — свой хвост гостевого экземпляра, которому
+    вернули право записи)."""
     if variant == "c9":
         return f"ℹ️ Изменения от гостевого экземпляра на {_n(reserve)} после потери связи перенесены сюда: {int(n)}"
     if variant == "self":
         return f"ℹ️ Изменения, сделанные здесь перед переездом на {_n(reserve)}, перенесены после возврата: {int(n)}"
+    if variant == "rearm":
+        return f"ℹ️ {_tail_subject(variant, reserve)}, перенесены: {int(n)}"
     return f"ℹ️ Изменения, сделанные здесь перед переездом на {_n(reserve)}, перенесены туда: {int(n)}"
 
 

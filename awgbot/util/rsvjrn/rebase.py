@@ -1,6 +1,6 @@
 """
-rebase.py — часть пакета rsvjrn (см. __init__): перебазирование хвоста старой
-эпохи поверх базы держателя.
+rebase.py — часть пакета rsvjrn (см. __init__): перенос хвоста старой эпохи
+поверх базы держателя.
 
 Хвост — события бывшего держателя после точки расхождения (`jrn_tail`). Журнала
 новой эпохи для сравнения нет (подтверждённые события удаляются), поэтому
@@ -11,25 +11,43 @@ rebase.py — часть пакета rsvjrn (см. __init__): перебази�
 |---|---|
 | прежнее значение хвоста | правка хвоста применяется |
 | новое значение хвоста | уже так — ничего |
-| другое | **спорное**: остаётся значение держателя |
+| другое | **спорное**: позднее решение главнее |
 
-- маска блокировок — побитно: бит, поставленный или снятый хвостом, ставится,
-  если держатель этот бит не менял (менял так же — тоже не спор);
+Спорное разрешается сразу, без разбора человеком: момент правки хвоста (`at`
+его события) против момента последнего решения держателя по той же строке и
+колонке (moments: его живые события до начала переноса и моменты
+подтверждённых решений). Позже — строго: моменты равны, момент держателя
+неизвестен или моменты не сравнить — остаётся держатель.
+
+| вид спорного (`kind`) | итог |
+|---|---|
+| `column`: колонку меняли обе стороны | хвост позже — его значение поверх, иначе — значение держателя |
+| `column` маски блокировок | биты без спора — побитно (бит, поставленный или снятый хвостом, ставится, если держатель этот бит не менял; менял так же — не спор); спорные биты — того, кто позже |
+| `delete`: хвост удаляет строку, которую держатель менял | момент держателя — самый поздний по изменённым им колонкам; хвост позже — строка удаляется, иначе остаётся |
+| `gone`: строки у держателя уже нет | правка хвоста заменена |
+| `unique`, `failed`: занятое уникальное значение, отказ базы | правка хвоста заменена |
+| зависит от не вставшей вставки (`orphan`) | правка хвоста заменена |
+| служебные колонки (`QUIET`) | не спор: применяется, если держатель не трогал, иначе — его значение |
+
+Цепочка правок хвоста по одной колонке идёт по порядку номеров: проигравшая
+первая не мешает выиграть следующей, более поздней. Моменты держателя — только
+по событиям, которые были до начала переноса: правки, которые пишет сам
+перенос, решениями держателя не считаются.
+
 - вставка — как есть; `id` занят — новый `id` и перенос ссылок в следующих
   событиях хвоста (номер участника — в его привязках, ролях и профиле; номер
-  профиля и устройства — ещё и в цели кода); конфликт уникальности (адрес, ключ,
-  аккаунт Telegram, код той же цели) — спорное; привязка не встала — не встаёт и
-  участник, заведённый хвостом ради неё: профиль хвоста остаётся ждать, а не
-  становится активным без аккаунта, и его приглашение не гасится;
-- удаление — если строка у держателя та же, что была; иначе спорное;
-- правка строки, которой у держателя уже нет, — спорное;
+  профиля и устройства — ещё и в цели кода): ключи, ссылки и прежние значения
+  сравниваются и пишутся в номерах держателя; конфликт уникальности (адрес,
+  ключ, аккаунт Telegram, код той же цели) — заменена; привязка не встала — не
+  встаёт и участник, заведённый хвостом ради неё: профиль хвоста остаётся
+  ждать, а не становится активным без аккаунта, и его приглашение не гасится;
 - `month`, `period` — пропуск: сбросы по времени держатель делает сам;
 - `tmerge` — обе строки на месте — сложить; иначе пропуск.
 
 Применённое пишется обычным соединением держателя — захват превращает его в
 события его эпохи, и они идут второй стороне обычным порядком. Отчёт — полный
-список спорного (`Report.disputed`), без обрезки: строки и снимок списка
-делает основа.
+список спорного (`Report.disputed`), без обрезки: у каждой записи `won` — чьё
+значение осталось (`holder` или `tail`); строки и снимок списка делает основа.
 """
 from __future__ import annotations
 
@@ -39,7 +57,7 @@ from dataclasses import dataclass, field
 from awgbot.agent.kernel import state as _state
 from awgbot.util.dbnames import OWN_ID, REFS, UNIQUE, ref_holds, refs_from, rows_sql
 
-from . import admit as _admit, qname as _q
+from . import admit as _admit, moments as _moments, qname as _q
 from .apply import Event, _columns, _counter_op, _drop_null_secrets
 from .apply import _table as _tb
 from .classes import MASK_COLUMNS, NOT_TAIL, SECRET_COLUMNS
@@ -59,7 +77,7 @@ QUIET: dict[str, tuple[str, ...]] = {
     "identities": ("label", "handle", "seen_at"), "client_subscription": ("notified_thresholds",),
     "client_quota": ("traffic_notified", "bonus_granted_month"), "client_grace": ("grace_pending_cut",),
 }
-# значения, которые в отчёт (и в Т-Ж4, и в журнал) не идут — не путать с SECRET_COLUMNS реестра
+# значения, которые в отчёт (и в уведомление, и в журнал) не идут — не путать с SECRET_COLUMNS реестра
 # (пустой секрет основы — «не трогать»): здесь только то, что нельзя показывать. Хэш кода —
 # тоже: код короткий, по хэшу его подбирают
 HIDDEN_VALUE_COLS: dict[str, tuple[str, ...]] = {
@@ -68,10 +86,15 @@ HIDDEN_VALUE_COLS: dict[str, tuple[str, ...]] = {
 }
 
 
+HOLDER, TAIL = "holder", "tail"                               # чьё значение осталось (`won` записи спорного)
+
+
 @dataclass
 class Report:
-    moved: int = 0
+    moved: int = 0                                            # применённые события, и выигравшие спор
     skipped: int = 0                                          # не хвост: данные хоста, сбросы по времени, таблицы нет
+    # спорное: `won` — holder (правка хвоста заменена) или tail (заменено значение держателя:
+    # оно в `kept`, вставшее значение хвоста — в `tail`)
     disputed: list[dict] = field(default_factory=list)
 
 
@@ -201,6 +224,7 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
     tables = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_master WHERE type = 'table'")}
     conn.execute("BEGIN IMMEDIATE")
     try:
+        mom = _moments.Holder.at_start(conn)                 # решения держателя — до первой правки переноса
         for ev in sorted(events, key=lambda x: x.i):
             if _code_kept(ev, unbound):
                 rpt.skipped += 1                             # следствие уже названного спора — не отдельная строка
@@ -212,15 +236,18 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
                 rpt.disputed.append({"kind": "gone", "table": ev.t, "key": dict(ev.k), "op": ev.op,
                                      "client_id": None, "col": "", "tail": None, "kept": None, "taken_by": None,
                                      "i": ev.i, "name": str((ev.c or {}).get("name") or (ev.o or {}).get("name") or ""),
-                                     "orphan": True})
+                                     "orphan": True, "won": HOLDER})
                 continue
+            n0 = len(rpt.disputed)
             conn.execute("SAVEPOINT jrn_rb")
             try:
-                n = _event(conn, ev, id_map, tables, rpt, born)
+                n = _event(conn, ev, id_map, tables, rpt, born, mom)
                 conn.execute("RELEASE jrn_rb")
             except sqlite3.IntegrityError as e:
                 conn.execute("ROLLBACK TO jrn_rb")
                 conn.execute("RELEASE jrn_rb")
+                for d in rpt.disputed[n0:]:                  # правка события не встала — осталось значение держателя
+                    d["won"] = HOLDER
                 vals = _remap(ev.t, dict(ev.c or {}), id_map)
                 tb = _taken_by(conn, ev.t, vals) if ev.op in ("I", "U") else None
                 kind = "unique" if "UNIQUE" in str(e).upper() else "failed"
@@ -231,7 +258,7 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
                                      "client_id": _client_of(conn, ev.t, ev.k, vals), "col": tb["col"] if tb else "",
                                      "tail": {k: vals.get(k) for k in ("name", "address", "subject")
                                               if vals.get(k) is not None}, "kept": None,
-                                     "taken_by": tb, "why": str(e)[:160], "i": ev.i})
+                                     "taken_by": tb, "why": str(e)[:160], "i": ev.i, "won": HOLDER})
                 continue
             if n:
                 rpt.moved += 1
@@ -286,7 +313,7 @@ def _fail_parent(conn, ev: Event, failed: dict, born: dict) -> None:
     failed[link[0]].add(old)
 
 
-def _event(conn, ev: Event, id_map: dict, tables: set, rpt: Report, born: dict) -> bool:
+def _event(conn, ev: Event, id_map: dict, tables: set, rpt: Report, born: dict, mom: _moments.Holder) -> bool:
     """Одно событие хвоста; True — что-то применено."""
     if ev.t in NOT_TAIL:
         rpt.skipped += 1
@@ -309,16 +336,16 @@ def _event(conn, ev: Event, id_map: dict, tables: set, rpt: Report, born: dict) 
         return False
     k = _remap(ev.t, dict(ev.k), id_map)
     if ev.op == "I":
-        return _insert(conn, ev, k, id_map, rpt, born)
+        return _insert(conn, ev, k, id_map, rpt, born, mom)
     if ev.op == "U":
-        return _update(conn, ev, k, id_map, rpt)
+        return _update(conn, ev, k, id_map, rpt, mom)
     if ev.op == "D":
-        return _delete(conn, ev, k, id_map, rpt)
+        return _delete(conn, ev, k, id_map, rpt, mom)
     rpt.skipped += 1
     return False
 
 
-def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report, born: dict) -> bool:
+def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report, born: dict, mom: _moments.Holder) -> bool:
     cols = set(_columns(conn, _tb(ev)))
     vals = _drop_null_secrets(ev.t, {c: v for c, v in _remap(ev.t, {**(ev.c or {}), **k}, id_map).items() if c in cols})
     if ev.t in REMAPPED and vals.get("id") is not None:
@@ -333,7 +360,8 @@ def _insert(conn, ev: Event, k: dict, id_map: dict, rpt: Report, born: dict) -> 
         return True
     if ev.t not in REMAPPED and k and _row(conn, _tb(ev), k) is not None:
         # строка с этим ключом у держателя уже есть (профиль один, подписка одна) — как правка
-        return _update(conn, Event(i=ev.i, e=ev.e, t=ev.t, op="U", k=ev.k, c=ev.c, o={}), k, id_map, rpt)
+        return _update(conn, Event(i=ev.i, e=ev.e, t=ev.t, op="U", k=ev.k, c=ev.c, o={}, at=ev.at), k, id_map, rpt,
+                       mom)
     if ev.t == _state.WIRE:
         # запись состояния — операцией шва (время записи ставит он); без ключа или значения — отказ, как у вставки
         if not isinstance(vals.get("key"), str):
@@ -350,7 +378,7 @@ def _ins(conn, table: str, vals: dict) -> None:
                  f"VALUES ({', '.join('?' for _ in names)})", [vals[c] for c in names])
 
 
-def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
+def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report, mom: _moments.Holder) -> bool:
     row = _row(conn, _tb(ev), k)
     # секрет основы у бота на резерве пустой: не сравнивать; пустое — «не трогать» (apply)
     c = _drop_null_secrets(ev.t, _remap(ev.t, dict(ev.c or {}), id_map))
@@ -358,7 +386,8 @@ def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
     if row is None:
         rpt.disputed.append({"kind": "gone", "table": ev.t, "key": dict(ev.k), "op": "U",
                              "client_id": _client_of(conn, ev.t, k, c), "col": "", "tail": None, "kept": None,
-                             "taken_by": None, "i": ev.i, "name": str(o.get("name") or c.get("name") or "")})
+                             "taken_by": None, "i": ev.i, "name": str(o.get("name") or c.get("name") or ""),
+                             "won": HOLDER})
         return False
     have = set(row.keys())
     sets: dict = {}
@@ -378,15 +407,22 @@ def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
         base = o.get(col, cur) if o else None
         if col in masks and base is not None:
             res, clash = _mask(base, mine, cur)
+            won = clash and mom.tail_later(ev.at, ev.t, k, (col,))
+            if won:                                           # спорные биты — хвоста: все биты, которые он менял
+                tail_bits = int(base or 0) ^ int(mine or 0)
+                res = (int(cur or 0) & ~tail_bits) | (int(mine or 0) & tail_bits)
             if res != cur:
                 sets[col] = res
             if clash:
-                rpt.disputed.append(_dispute(conn, ev, k, c, col, mine, cur))
+                rpt.disputed.append(_dispute(conn, ev, k, c, col, res if won else mine, cur, won))
             continue
         if o and col in o and cur == base:
             sets[col] = mine
-        else:
-            rpt.disputed.append(_dispute(conn, ev, k, c, col, mine, cur))
+            continue
+        won = mom.tail_later(ev.at, ev.t, k, (col,))
+        if won:
+            sets[col] = mine
+        rpt.disputed.append(_dispute(conn, ev, k, c, col, mine, cur, won))
     if not sets:
         return False
     if ev.t == _state.WIRE:
@@ -399,7 +435,7 @@ def _update(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
     return True
 
 
-def _delete(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
+def _delete(conn, ev: Event, k: dict, id_map: dict, rpt: Report, mom: _moments.Holder) -> bool:
     row = _row(conn, _tb(ev), k)
     if row is None:
         return False
@@ -411,20 +447,25 @@ def _delete(conn, ev: Event, k: dict, id_map: dict, rpt: Report) -> bool:
     changed = [col for col, v in o.items() if col in row.keys() and row[col] != v and col not in k
                and col not in QUIET.get(ev.t, ())]
     if changed:
+        won = mom.tail_later(ev.at, ev.t, k, changed)     # момент держателя — самый поздний по его колонкам
         rpt.disputed.append({"kind": "delete", "table": ev.t, "key": dict(ev.k), "op": "D",
                              "client_id": _client_of(conn, ev.t, k, dict(row)), "col": changed[0],
                              "tail": None, "kept": row[changed[0]], "taken_by": None, "i": ev.i,
-                             "name": row["name"] if "name" in row.keys() else ""})
-        return False
+                             "name": row["name"] if "name" in row.keys() else "", "won": TAIL if won else HOLDER})
+        if not won:
+            return False
     where, args = _where(k)
     conn.execute(f"DELETE FROM main.{_q(_tb(ev))} WHERE {where}", args)
     return True
 
 
-def _dispute(conn, ev: Event, k: dict, vals: dict, col: str, tail, kept) -> dict:
+def _dispute(conn, ev: Event, k: dict, vals: dict, col: str, tail, kept, won: bool) -> dict:
+    """Запись спорного по колонке: `kept` — значение держателя до переноса, `tail` — хвоста;
+    имя строки — держателя до правки (спор по имени, выигранный хвостом, сменит его ниже)."""
     name = ""
     if ev.t in ("clients", "devices"):
         row = _row(conn, ev.t, k)
         name = row["name"] if row is not None and "name" in row.keys() else ""
     return {"kind": "column", "table": ev.t, "key": dict(ev.k), "op": ev.op, "client_id": _client_of(conn, ev.t, k, vals),
-            "col": col, "tail": tail, "kept": kept, "taken_by": None, "i": ev.i, "name": name}
+            "col": col, "tail": tail, "kept": kept, "taken_by": None, "i": ev.i, "name": name,
+            "won": TAIL if won else HOLDER}

@@ -62,6 +62,7 @@ class SchemaMixin:
             _tables.ensure_state(conn)
             _tables.ensure_identity(conn)
             _tables.ensure_services(conn)
+            _tables.ensure_journal(conn)
             if fresh:
                 _migrate.stamp(conn)
         self.ensure_twin_unique()

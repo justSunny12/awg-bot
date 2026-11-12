@@ -32,7 +32,7 @@ STEP, REV = _accept.code_base()
 NEW = "9.9.9"                                          # версия в линии совместимости при любом её значении
 FORMER_KEYS = ("rsv_pkg_in", "rsv_guest_links", "rsv_jrn_in", "rsv_jrn_out", "rsv_quorum", "rsv_probes", "rsv_qkeys",
                "rsv_qlog", "rsv_rfpeer")
-FORMER_TABLES = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "kernel_idem")
+FORMER_TABLES = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments", "kernel_idem")
 
 
 class Calls:

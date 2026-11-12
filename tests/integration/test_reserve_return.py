@@ -585,6 +585,6 @@ def test_the_return_without_a_journal_sends_the_report_as_before_and_keeps_no_sn
     told = notices(svc.reserve_wiped_in())
     texts = [n.text for n in told]
     assert texts and eventkit.names(told)[0] == ev.evt_reserveSwitch_returned and "Планшет 8" in texts[0], texts
-    assert not eventkit.of(told, ev.evt_reserveJournal_tail_disputed), "Т-Ж4 на прежнем пути"
+    assert not eventkit.of(told, ev.evt_reserveJournal_tail_replaced), "сводное уведомление на прежнем пути"
     left = statesql.count(svc.db._connection(), "list_snap:")
     assert left == 0, "на прежнем пути возврата лёг снимок списка"

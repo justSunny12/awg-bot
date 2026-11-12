@@ -242,8 +242,8 @@ def test_the_primary_sends_tj4_right_after_the_return_report(duo):
     texts = [n.text for n in notes]
     assert len(texts) >= 2 and eventkit.names(notes)[0] == ev.evt_reserveSwitch_returned, eventkit.names(notes)
     tj4 = texts[1]
-    assert eventkit.names(notes)[1] == ev.name(ev.evt_reserveJournal_tail_disputed, "crash") and "1 изменение" in tj4, (eventkit.names(notes), tj4)
-    assert "имя «Иван здесь» — на «Beta» осталось «Иван на резерве»" in tj4, tj4
+    assert eventkit.names(notes)[1] == ev.name(ev.evt_reserveJournal_tail_replaced, "crash") and "заменено более поздними решениями — 1" in tj4, (eventkit.names(notes), tj4)
+    assert "имя: «Иван здесь» здесь заменено более поздним «Иван на резерве» на «Beta»" in tj4, tj4
     assert notes[1].silent, "Т-Ж4 со звуком"
     assert duo.a.rsv_get("rsv_out").get("tail_report") is None, "отчёт хвоста не снят — придёт снова"
 
@@ -383,7 +383,7 @@ def test_more_than_2000_disputes_go_as_2000_records_and_more(duo, monkeypatch):
         {k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()}
     tail_notes = duo.a.reserve_tail_notes()
     tj4 = [n.text for n in tail_notes][0]
-    assert eventkit.names(tail_notes)[0] == ev.name(ev.evt_reserveJournal_tail_disputed, "crash") and "2001 изменение" in tj4 and "… и ещё 1996" in tj4, tj4
+    assert eventkit.names(tail_notes)[0] == ev.name(ev.evt_reserveJournal_tail_replaced, "crash") and "заменено более поздними решениями — 2001" in tj4 and "… и ещё 1996" in tj4, tj4
 
 
 # ── список у основы после --wipe резерва ────────────────────────────────────
@@ -412,7 +412,7 @@ def test_after_the_reserves_wipe_all_twelve_lines_are_built_by_the_primary(duo):
         assert any(f"«Здесь {cid}»" in ln and f"«Там {cid}»" in ln for ln in lines), (cid, lines)
     notes = _return_to_done(duo)
     tj4 = notes[1].text
-    assert eventkit.names(notes)[1] == ev.name(ev.evt_reserveJournal_tail_disputed, "crash") and "12 изменений" in tj4, (eventkit.names(notes), tj4)
+    assert eventkit.names(notes)[1] == ev.name(ev.evt_reserveJournal_tail_replaced, "crash") and "заменено более поздними решениями — 12" in tj4, (eventkit.names(notes), tj4)
     assert tj4.count("\n• ") == 5 and tj4.rstrip().endswith("… и ещё 7"), tj4
 
 
@@ -540,10 +540,10 @@ def test_c9_the_reserves_edits_are_rebased_at_the_primary_on_arrival_and_acked(d
 def test_c9_tj4_goes_after_the_return_report_in_the_c9_wording(duo):
     _c9_world(duo)
     notes = _c9_return_done(duo)
-    tj4 = [n.text for n in eventkit.of(notes, ev.evt_reserveJournal_tail_disputed)]
-    assert len(tj4) == 1 and eventkit.names(notes).index(ev.name(ev.evt_reserveJournal_tail_disputed, "c9")) == 1, eventkit.names(notes)
-    assert "1 изменение" in tj4[0], tj4[0]
-    assert "имя «Иван на резерве» — здесь осталось «Иван здесь»" in tj4[0], tj4[0]
+    tj4 = [n.text for n in eventkit.of(notes, ev.evt_reserveJournal_tail_replaced)]
+    assert len(tj4) == 1 and eventkit.names(notes).index(ev.name(ev.evt_reserveJournal_tail_replaced, "c9")) == 1, eventkit.names(notes)
+    assert "заменено более поздними решениями — 1" in tj4[0], tj4[0]
+    assert "имя: «Иван на резерве» на «Beta» заменено более поздним «Иван здесь» здесь" in tj4[0], tj4[0]
     assert duo.a.rsv_get("rsv_c9") == {}, "отчёт С9 не снят — придёт снова"
 
 
@@ -557,7 +557,7 @@ def test_c9_without_disputes_is_one_quiet_tj5(duo):
     notes = _c9_return_done(duo)
     tj5 = eventkit.of(notes, ev.evt_reserveJournal_tail_moved, "c9")
     assert len(tj5) == 1 and notes.index(tj5[0]) == 1, eventkit.names(notes)
-    assert not eventkit.of(notes, ev.evt_reserveJournal_tail_disputed), eventkit.names(notes)
+    assert not eventkit.of(notes, ev.evt_reserveJournal_tail_replaced), eventkit.names(notes)
 
 
 def test_c9_after_a_reserve_reboot_takes_the_guests_journal_from_its_disk(duo):
@@ -584,7 +584,7 @@ def test_c9_after_a_reserve_reboot_takes_the_guests_journal_from_its_disk(duo):
     assert "Ольга" in _names(duo.a.db), "журнал гостя с диска не перенесён"
     duo.a.reserve_released_jrn_in(rel[0]["epoch"], rel[0]["last"])
     told = rm.notices(duo.a.reserve_wiped_in())
-    assert eventkit.of(told, ev.evt_reserveJournal_tail_disputed, "c9"), eventkit.names(told)
+    assert eventkit.of(told, ev.evt_reserveJournal_tail_replaced, "c9"), eventkit.names(told)
 
 
 def test_the_reserve_drops_the_guests_disk_journal_after_a_return_without_a_guest(duo):
@@ -678,7 +678,7 @@ async def test_tj4_on_nine_disputes_after_a_crash_links_a_snapshot_kept_at_the_p
     duo.b_to_a(duo.guest_to_b(_to_guest(duo, "jtail", _jtail_parts(duo))))
     notes = _return_to_done(duo)
     tj4 = notes[1].text
-    assert eventkit.names(notes)[1] == ev.name(ev.evt_reserveJournal_tail_disputed, "crash") and "9 изменений" in tj4, (eventkit.names(notes), tj4)
+    assert eventkit.names(notes)[1] == ev.name(ev.evt_reserveJournal_tail_replaced, "crash") and "заменено более поздними решениями — 9" in tj4, (eventkit.names(notes), tj4)
     assert tj4.count("\n• ") == 5, tj4
     key = _tj4_link(tj4)
     assert f"list-snap-{key}-n" in links.mark_new(tj4), "из уведомления ссылка не получает метку «-n»"
@@ -688,7 +688,7 @@ async def test_tj4_on_nine_disputes_after_a_crash_links_a_snapshot_kept_at_the_p
     shutil.rmtree(rsvzone.VAR_DIR / "jrn", ignore_errors=True)
     text, markup = await _open_snap(duo.a, key)
     head, body = text.split("\n\n", 1)
-    assert head.startswith("⚠️ <b>Не перенесённые изменения, сделанные здесь перед переездом на «Beta»</b> · 9 · от "), head
+    assert head.startswith("ℹ️ <b>Изменения, сделанные здесь перед переездом на «Beta» — заменено более поздними решениями</b> · 9 · от "), head
     rows = body.split("\n")
     shown = [ln[2:] for ln in tj4.split("\n") if ln.startswith("• ")]
     assert len(rows) == 9 and rows[:5] == shown, f"строки снимка — не строки Т-Ж4:\n{rows[:2]}\n{shown[:2]}"
@@ -707,14 +707,14 @@ async def test_tj4_on_nine_disputes_in_c9_links_a_snapshot_with_the_c9_title(duo
     for cid in ids["many"]:
         duo.a.db.update_client_fields(cid, name=f"Здесь {cid}")
     notes = _c9_return_done(duo)
-    tj4 = [n.text for n in eventkit.of(notes, ev.evt_reserveJournal_tail_disputed)]
+    tj4 = [n.text for n in eventkit.of(notes, ev.evt_reserveJournal_tail_replaced)]
     assert len(tj4) == 1, eventkit.names(notes)
-    assert eventkit.of(notes, ev.evt_reserveJournal_tail_disputed, "c9") and "9 изменений" in tj4[0], tj4[0]
+    assert eventkit.of(notes, ev.evt_reserveJournal_tail_replaced, "c9") and "заменено более поздними решениями — 9" in tj4[0], tj4[0]
     key = _tj4_link(tj4[0])
     assert _snap_keys(duo.a.db) == [key] and not _snap_keys(duo.gdb), (_snap_keys(duo.a.db), _snap_keys(duo.gdb))
     duo.b_keep.wipe()
     text, _ = await _open_snap(duo.a, key)
-    assert text.startswith("⚠️ <b>Не перенесённые изменения от гостевого экземпляра на «Beta»</b> · 9 · от "), text[:120]
+    assert text.startswith("ℹ️ <b>Изменения от гостевого экземпляра на «Beta» после потери связи — заменено более поздними решениями</b> · 9 · от "), text[:120]
     assert len(text.split("\n\n", 1)[1].split("\n")) == 9
 
 

@@ -1,5 +1,5 @@
 """Номера событий гостя после возврата ему права записи и доставка до основы (journal/guestj.py:
-_gj_rearm, _gj_rearm_disk; infra/db/jrn.py: jrn_rearm; util/rsvjrn/segments.py: drop_events_after):
+_gj_rearm, _gj_rearm_disk; infra/db/jrn.py: jrn_rearm; util/rsvjrn/segments.py: put_epoch, drop_events_after):
 
 - основа применяет события держателя строго подряд с точки + 1: после `rearm` первое событие новой
   эпохи гостя — точка + 1, и с хвостом `wait` (откачен по названной точке), и с хвостом `hold`
@@ -268,8 +268,9 @@ def test_a_reserve_reboot_after_rearm_opens_the_new_epoch_not_the_old_tail(duo):
 
 
 def test_a_break_between_the_tail_and_the_disk_is_finished_by_the_first_tick(duo, monkeypatch):
-    """Процесс гостя остановился после переноса хвоста, до обрезки журнала на диске: первый такт
-    после перезапуска обрезает и пишет события эпохи — перезагрузка резерва потом открывает их."""
+    """Процесс гостя остановился после переноса хвоста, до записи журнала на диске: первый такт
+    после перезапуска пишет события эпохи сегментом и убирает прежний хвост — перезагрузка резерва
+    потом открывает их."""
     g_e = _shrinking_tail(duo)
 
     def died(*_a, **_k):

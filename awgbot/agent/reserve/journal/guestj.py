@@ -12,7 +12,9 @@ guestj.py — часть пакета journal (см. __init__): гость
 (`jro{e, at}`); вернуть ему право записи может только администратор резерва
 (`takeover{rearm}`), повтор обычного `takeover` её не перекрывает; свой хвост
 уступки гость тогда переносит поверх своей базы, а Telegram ему возвращает бот
-резерва (`tg_retake`) после ответа «пишу». Вебхук гость с журналом ставит только
+резерва (`tg_retake`) после ответа «пишу»; спорное хвоста решает общее правило
+переноса (позднее решение главнее), администратору — одно уведомление на перенос
+из такта журнала (`guest_jrn_notes`). Вебхук гость с журналом ставит только
 держателем.
 
 Держатель пишет решения; события (захват с секретами и историей — гость) и
@@ -43,12 +45,11 @@ timeutil: Any = None                                # awgbot.util.timeutil
 Store: Any = None                                   # awgbot.util.rsvjrn.segments.Store — в момент вызова
 event: Any = None                                   # awgbot.util.rsvjrn.event — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
-supersede: Any = None                               # awgbot.util.rsvjrn.supersede — в момент вызова
 ReserveGuestJournalMixin: Any = None                # прежний класс-примесь: собирает прежний путь
 
 
 def guest_jrn_store(self):
-    return Store(rsvzone.VAR_DIR / "jrn")
+    return Store(rsvzone.VAR_DIR / "jrn", epoch_cut=True)     # номера после точки переходят новой эпохе
 
 def guest_jrn_on(self) -> bool:
     try:
@@ -262,8 +263,8 @@ def _gj_rearm(self) -> list[tuple[str, dict]]:
     снова пропала (её не видно дольше порога живости). Эпоха + 1 моя с последнего применённого, свой
     хвост — событиями новой эпохи, отметки уступки — сняты, вебхук — сюда, как при «основа не передала
     бота»; боту резерва — `jro{e: 0, rearm}` (и `superseded` — сколько правок хвоста заменены более
-    поздними решениями основы). Держатель уже я — ничего (возврат, оборванный после эпохи, — доделать);
-    отметки уступки нет — обычные правила `takeover`, взял эпоху — тот же ответ.
+    поздними решениями основы или не применимы). Держатель уже я — ничего (возврат, оборванный после
+    эпохи, — доделать); отметки уступки нет — обычные правила `takeover`, взял эпоху — тот же ответ.
 
     Номера: основа применяет строго подряд с моей точки + 1, поэтому эпоха берётся вместе с номерами
     (`jrn_rearm`): отложенный хвост — её событиями теми же номерами, иначе счётчик — на точку. Номера
@@ -330,57 +331,75 @@ def _gj_rearm_finish(self, tg: bool = True) -> list[tuple[str, dict]]:
     return [("jro", {**REARM_DONE, **({"superseded": superseded} if superseded else {})})] if ok or tg else []
 
 def _gj_rearm_disk(self, s: dict, fork: int, epoch: int) -> None:
-    """Журнал на диске — под номера новой эпохи: записи после точки прежних эпох (откаченный хвост,
-    отложенный под прежней эпохой) прочь — чтение при повторе номера оставило бы их, и после
-    перезагрузки резерва открылся бы прежний хвост вместо событий эпохи; события эпохи — на диск
-    сразу, до отметок (перезагрузка после них открывает базу с диска). Хвост к этому шагу уже лёг
-    в базу событиями эпохи: до обрезки на диске его прежняя копия, после — новая."""
+    """Журнал на диске — под номера новой эпохи, без окна, в котором обрыв питания теряет правки
+    (база гостя после перезагрузки резерва собирается с диска). Сегмент эпохи, начатый с точки + 1,
+    отрезает при чтении записи прежних эпох после точки (segments.Store), поэтому: события эпохи от
+    точки + 1 по последнее — одной атомарной записью нового сегмента (событий нет — пустой сегмент-метка:
+    иначе открылся бы прежний хвост); до неё на диске прежний хвост и откроется он, как до кнопки,
+    после — только новая эпоха. Записи прежних эпох после точки — уборкой после: обрыв до неё или
+    посреди неё ничего не меняет в том, что откроется. Сегмент эпохи уже на диске подряд от точки
+    (повтор после обрыва) — дописать недостающее."""
     st = self.guest_jrn_store()
-    gone = st.drop_events_after(fork, epoch)
-    n = fork
-    for r in st.events(after=fork, epoch=epoch):          # что из эпохи уже на диске подряд от точки
-        if event.head(r).n != n + 1:
-            break
-        n += 1
-    s["stored"] = n
     k, line = self.reserve_k(), self.db.jrn_line()
+    n = fork
+    if st.epoch_starts().get(epoch) == fork + 1:
+        for r in st.events(after=fork, epoch=epoch):      # что из эпохи уже на диске подряд от точки
+            if event.head(r).n != n + 1:
+                break
+            n += 1
+    if n == fork:
+        evs = self.db.jrn_events_after(fork, 1 << 30, epoch=epoch)
+        st.put_epoch(epoch, fork + 1, [event.seal_event(k, line, ev) for ev in evs])
+        n = evs[-1].i if evs else fork
+    s["stored"] = n
     while evs := self.db.jrn_events_after(int(s["stored"]), EV_LIMIT, epoch=epoch):
         st.append_events([event.seal_event(k, line, ev) for ev in evs])
         s["stored"] = evs[-1].i
+    gone = st.drop_events_after(fork, epoch)
     if gone:
         log.info("гость: журнал на диске — записей прежней эпохи после %s снято: %d", fork, gone)
 
 def _gj_rearm_tail(self) -> tuple[bool, int]:
     """Свой хвост после возврата права записи (откаченный по названной точке и ждущий отправки) —
-    поверх своей базы тем же телом, что «перенести здесь» (tail: `reserve_tail_self`), но без
-    уведомлений и без разбора: спорное решает правило «позднее главнее» (rsvjrn.supersede) — правка
-    хвоста позже решения основы ложится поверх, иначе заменена (строкой журнала на каждую). Основе
-    `jtail` больше не идёт — хвоста нет, перенесённое уходит ей событиями эпохи. Отложенный хвост
-    сюда не доходит: его вернул в журнал `jrn_rearm`. Ответ — (перенесён ли, сколько заменено);
-    отказ базы — (False, 0), хвост как был."""
+    поверх своей базы тем же телом, что «перенести здесь» (tail: `reserve_tail_self`): спорное решает
+    общее правило переноса (rsvjrn.rebase: позднее решение главнее — правка хвоста позже решения
+    основы ложится поверх, иначе заменена; строкой журнала на каждую), разбора человеком нет.
+    Основе `jtail` больше не идёт — хвоста нет, перенесённое уходит ей событиями эпохи. Отложенный
+    хвост сюда не доходит: его вернул в журнал `jrn_rearm`. Администратору — одно уведомление на
+    перенос (вариант `rearm`), его отдаёт такт журнала (`guest_jrn_notes`). Ответ — (перенесён ли,
+    сколько правок хвоста заменено); отказ базы — (False, 0), хвост как был."""
     if not self.reserve_tail_pending():
         return True, 0
     evs = self.db.jrn_tail_rows()
-    fork = int(self.rsv_get("rsv_tail").get("F") or self.db.jrn_meta()["acked"])
     before = self.db.jrn_last_i()
-    gone: list[dict] = []
-
-    def settle(conn, rpt) -> None:
-        gone[:] = supersede.resolve(conn, rpt, evs, fork)
     try:
-        rpt = self.db.jrn_rebase(evs, before_commit=settle, sender=bool(getattr(self, "guest", False)))
+        rpt = self.db.jrn_rebase(evs, sender=bool(getattr(self, "guest", False)))
     except Exception as ex:                                # noqa: BLE001 — замок и отказ базы: хвост на месте
         log.error("гость: свой хвост (%d событий) не перенесён после возврата права записи: %s — повторю",
                   len(evs), ex)
         return False, 0
     self._tail_self_done(before)
-    for d in gone:
-        log.warning("гость: правка хвоста %s %s (%s) заменена решением основы: хвост %s, основа %s", d["table"],
-                    json.dumps(d["key"], ensure_ascii=False, sort_keys=True), d["col"] or d["kind"], d["tail_at"],
-                    d["holder_at"] or "—")
+    at = {ev.i: ev.at for ev in evs}
+    lost = 0
+    for d in rpt.disputed:
+        kept = str(d.get("won") or "holder") != "tail"
+        lost += kept
+        log.warning("гость: спорная правка хвоста %s %s (%s, момент хвоста %s) — %s", d.get("table"),
+                    json.dumps(d.get("key") or {}, ensure_ascii=False, sort_keys=True), d.get("col") or d.get("kind"),
+                    at.get(int(d.get("i") or 0), "—"), "заменена решением основы" if kept else "легла поверх")
     log.info("гость: свой хвост перенесён после возврата права записи: %d событий, перенесено %d, заменено %d, "
-             "пропущено %d", len(evs), rpt.moved, len(gone), rpt.skipped)
-    return True, len(gone)
+             "пропущено %d", len(evs), rpt.moved, lost, rpt.skipped)
+    try:
+        self.__dict__.setdefault("_gj_notes", []).extend(
+            self._tail_notes("rearm", rpt.moved, rpt.disputed, len(rpt.disputed)))
+    except Exception as ex:                                # noqa: BLE001 — слова не держат право записи
+        log.warning("гость: уведомление о переносе своего хвоста не собрано: %s", ex)
+    return True, lost
+
+def guest_jrn_notes(self) -> list:
+    """Уведомления журнала гостя администратору (перенос своего хвоста при возврате права записи) —
+    такту журнала (runtime/main/guest): отдаются один раз."""
+    return self.__dict__.pop("_gj_notes", None) or []
 
 def _gj_rearm_resume(self) -> list[tuple[str, dict]]:
     """Такт журнала: возврат права записи не доделан (отметка `rsv_qlog.rearm` на месте) — на первом

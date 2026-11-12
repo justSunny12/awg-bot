@@ -14,6 +14,14 @@ segments.py — часть пакета rsvjrn (см. __init__): записи ж
 Компактизация по снимку: события с номером не больше номера снимка и пачки,
 вошедшие в снимок, — прочь (сегмент целиком или переписью остатка через
 tmp + replace).
+
+Правило чтения журнала гостя (`Store(..., epoch_cut=True)`): сегмент большей
+эпохи, начатый с номера n, отрезает записи меньших эпох с номером n и дальше —
+эпоха, взятая с точки F (возврат права записи гостю: номера после F переходят
+новой эпохе), отменяет прежний хвост после F, даже если его записи ещё лежат на
+диске. Где номера не переиспользуются, сегмент большей эпохи начинается после
+последнего номера меньшей, и правило ничего не отрезает. Хранилище журнала
+основы у резерва читается без правила, как прежде.
 """
 from __future__ import annotations
 
@@ -49,8 +57,9 @@ def _scan(data: bytes) -> tuple[list[bytes], int, bool]:
 class Store:
     """Каталог записей журнала одной линии."""
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, epoch_cut: bool = False):
         self.path = Path(path)
+        self.epoch_cut = bool(epoch_cut)                  # правило чтения журнала гостя (шапка)
 
     # ── файлы ──────────────────────────────────────────────────────────────
     def _segments(self) -> list[tuple[int, int, Path]]:
@@ -69,6 +78,17 @@ class Store:
             except ValueError:
                 continue
         return sorted(out, key=lambda x: (x[1], x[0]))
+
+    def _cut(self, segs: list[tuple[int, int, Path]]):
+        """Правило чтения: номер, с которого записи эпохи e не читаются (начало ближайшего сегмента
+        большей эпохи); нет такого или хранилище без правила — без предела."""
+        starts: dict[int, int] = {}
+        for e, first, _path in segs if self.epoch_cut else ():
+            starts[e] = min(starts.get(e, first), first)
+
+        def cut(e: int) -> float:
+            return min((first for e2, first in starts.items() if e2 > e), default=float("inf"))
+        return cut
 
     @staticmethod
     def _read(path: Path) -> list[bytes]:
@@ -127,11 +147,13 @@ class Store:
         (повтор дописки после пропажи питания: первая запись номера остаётся); epoch —
         только этой эпохи (те же номера другой эпохи её записи не заслоняют)."""
         seen: dict[int, bytes] = {}
-        for _e, _first, path in self._segments():
+        segs = self._segments()
+        cut = self._cut(segs)
+        for _e, _first, path in segs:
             for r in self._read(path):
                 h = head(r)
                 n = h.n
-                if epoch is not None and h.e != epoch:
+                if (epoch is not None and h.e != epoch) or n >= cut(h.e):
                     continue
                 if n > after and n not in seen:
                     seen[n] = r
@@ -145,21 +167,37 @@ class Store:
         return out
 
     def last(self) -> tuple[int, int]:
-        """(эпоха, номер) последнего события; пусто — (0, 0)."""
+        """(эпоха, номер) последнего читаемого события; пусто — (0, 0)."""
         segs = self._segments()
+        cut = self._cut(segs)
         for _e, _first, path in reversed(segs):
-            recs = self._read(path)
+            recs = [h for h in map(head, self._read(path)) if h.n < cut(h.e)]
             if recs:
-                h = head(recs[-1])
-                return h.e, h.n
+                return recs[-1].e, recs[-1].n
         return 0, 0
 
+    def put_epoch(self, epoch: int, first: int, records: list[bytes]) -> None:
+        """События эпохи с номера first — новым сегментом одной атомарной записью (временный файл,
+        fsync, переименование, fsync каталога); пусто — сегмент-метка без записей. По правилу
+        чтения сегмент отрезает записи меньших эпох с номера first: до записи читается прежнее,
+        после — только эта эпоха, без смеси. Сегмент с тем же началом заменяется."""
+        if any(head(r).e != epoch for r in records):
+            raise RecordError("в сегменте эпохи — записи другой эпохи")
+        if [head(r).n for r in records] != list(range(first, first + len(records))):
+            raise RecordError("записи сегмента не подряд с его начала")
+        self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fsatomic.write_atomic(self.path / f"ev-{epoch}-{first}.seg", b"".join(records), 0o600)
+
     def drop_events_upto(self, upto: int) -> int:
-        """Снимок держит всё по номер upto включительно — события до него прочь; число снятых."""
+        """Снимок держит всё по номер upto включительно — события до него прочь; число снятых.
+        Отрезанное правилом чтения — тоже прочь: иначе, сними снимок сегмент большей эпохи целиком,
+        отрезанные им записи прежней эпохи снова стали бы читаться."""
         dropped = 0
-        for _e, _first, path in self._segments():
+        segs = self._segments()
+        cut = self._cut(segs)
+        for _e, _first, path in segs:
             recs = self._read(path)
-            keep = [r for r in recs if head(r).n > upto]
+            keep = [r for r in recs if upto < head(r).n < cut(head(r).e)]
             dropped += len(recs) - len(keep)
             if not keep:
                 try:

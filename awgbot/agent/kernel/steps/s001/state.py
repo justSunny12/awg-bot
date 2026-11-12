@@ -1,8 +1,8 @@
 """state.py — часть шага 1: состояние из общей таблицы — по таблицам владельцев.
 
 Что делает:
-- создаёт таблицы состояния владельцев, идентичности и служб ядра — по тем же
-  описаниям, что и свежая база (`kernel/tables.py`);
+- создаёт таблицы состояния владельцев, идентичности, служб ядра и журнала
+  данных резерва — по тем же описаниям, что и свежая база (`kernel/tables.py`);
 - раскладывает строки прежней общей таблицы по реестру владения: ключ и
   значение дословно (пустое значение — тоже значение);
 - снятые ключи (писателя у них давно нет) не переносит и называет в журнале;
@@ -28,7 +28,7 @@ from ...migrate import Counts, Ctx, Tally
 
 TITLE: Final = "состояние по таблицам владельцев"      # имя части — в строках об отказе по ключу без владельца
 FORMER: Final = "server_state"                          # общая таблица состояния прежней раскладки
-JOURNAL: Final = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen")
+JOURNAL: Final = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments")
 PLACED: Final = "разложено"
 RETIRED: Final = "снято"
 _STORE_TZ: Final = timezone(timedelta(hours=3))        # пояс хранения моментов базы
@@ -42,6 +42,7 @@ def run(con: sqlite3.Connection, ctx: Ctx) -> Counts:
     tables.ensure_state(con)
     tables.ensure_identity(con)
     tables.ensure_services(con)
+    tables.ensure_journal(con)
     have = _names(con)
     placed = retired = before = 0
     if FORMER in have:

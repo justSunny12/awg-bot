@@ -7,8 +7,9 @@ infra/db/jrn.jrn_rebase) на настоящей схеме: сценарии с
 точки — его события (с прежними значениями `o`), это и есть хвост; держатель
 меняет свою базу сам. Хвост ложится на базу держателя его соединением.
 
-Правило спора — обратное прежнему слиянию: побеждает новая эпоха (тот, кто
-несёт пользователей после передачи), правка хвоста — в отчёт спорного.
+Правило спора — позднее решение главнее; в сценариях этого файла держатель
+правит после хвоста, и спорная правка хвоста заменена (обратную сторону —
+хвост позже — сторожит test_reserve_jrn_rebase_later.py).
 
 Цена ошибки: правка хвоста поверх значения, которое держатель уже сменил, —
 у пользователя тихо откатывается продление или имя, сделанное на резерве;
@@ -156,8 +157,8 @@ def test_a_column_changed_by_both_keeps_the_holders_value_and_is_disputed_others
     """Обе эпохи сменили имя по-разному — имя держателя; лимит устройств меняла только
     старая — применён (как «поле, которое вторая сторона не меняла», прежнего слияния)."""
     f = fork()
-    f.holder.update_client_fields(f.seeded["a"], name="Аня (резерв)")
     f.tail.update_client_fields(f.seeded["a"], name="Аня (основа)", device_limit=5)
+    f.holder.update_client_fields(f.seeded["a"], name="Аня (резерв)")
     rpt = f.rebase()
     name, limit = f.q("SELECT name, device_limit FROM clients WHERE id = ?", (f.seeded["a"],))[0]
     assert name == "Аня (резерв)", "новая эпоха проиграла спор по колонке"
@@ -281,12 +282,12 @@ def test_a_row_of_a_table_without_a_remap_that_exists_at_the_holder_is_taken_as_
     хвоста — спорное; служебное поле отсрочки — без спора."""
     f = fork()
     a = f.seeded["a"]
-    f.holder._connection().execute(
-        "INSERT INTO client_grace (client_id, grace_used, grace_pending_cut) VALUES (?, 0, 5)", (a,))
-    f.holder._connection().commit()
     f.tail._connection().execute(
         "INSERT INTO client_grace (client_id, grace_used, grace_pending_cut) VALUES (?, 1, 9)", (a,))
     f.tail._connection().commit()
+    f.holder._connection().execute(
+        "INSERT INTO client_grace (client_id, grace_used, grace_pending_cut) VALUES (?, 0, 5)", (a,))
+    f.holder._connection().commit()
     rpt = f.rebase()
     assert f.q("SELECT grace_used FROM client_grace WHERE client_id = ?", (a,)) == [(0,)], "новая эпоха проиграла"
     assert _kinds(rpt) == [("column", "client_grace", "grace_used")], rpt.disputed
@@ -409,8 +410,8 @@ def test_a_removal_of_a_row_the_holder_changed_is_a_dispute_and_the_row_stays(fo
     """Держатель переименовал устройство, хвост его удалил: устройством пользуются на
     резерве — остаётся, удаление — спорное."""
     f = fork()
-    f.holder.update_device_fields(f.seeded["da"], name="Телефон Ани")
     f.tail.delete_device(f.seeded["da"])
+    f.holder.update_device_fields(f.seeded["da"], name="Телефон Ани")
     rpt = f.rebase()
     assert f.q("SELECT name FROM devices WHERE id = ?", (f.seeded["da"],)) == [("Телефон Ани",)]
     assert ("delete", "devices", "name") in _kinds(rpt), rpt.disputed
@@ -533,12 +534,12 @@ def test_a_disputed_key_or_code_never_carries_its_values(fork):
     import hashlib
     f = fork()
     conn_h, conn_t = f.holder._connection(), f.tail._connection()
-    conn_h.execute("UPDATE devices SET preshared_key = 'DUMMY-psk-holder' WHERE id = ?", (f.seeded["da"],))
-    conn_h.commit()
-    f.holder.update_client_fields(f.seeded["b"], invite_code="DUMMY-inv-holder")
     conn_t.execute("UPDATE devices SET preshared_key = 'DUMMY-psk-tail' WHERE id = ?", (f.seeded["da"],))
     conn_t.commit()
     f.tail.update_client_fields(f.seeded["b"], invite_code="DUMMY-inv-tail")
+    conn_h.execute("UPDATE devices SET preshared_key = 'DUMMY-psk-holder' WHERE id = ?", (f.seeded["da"],))
+    conn_h.commit()
+    f.holder.update_client_fields(f.seeded["b"], invite_code="DUMMY-inv-holder")
     rpt = f.rebase()
     cols = sorted((d["table"], d["col"]) for d in rpt.disputed)
     assert cols == [("claims", "target_id"), ("devices", "preshared_key")], rpt.disputed
@@ -563,8 +564,8 @@ def test_twelve_disputes_are_all_in_the_report(fork):
     """Список спорного полный, без обрезки: снимок и строки делает основа."""
     f = fork(_twelve)
     for cid in f.seeded["ids"]:
-        f.holder.update_client_fields(cid, name=f"Резерв {cid}")
         f.tail.update_client_fields(cid, name=f"Здесь {cid}")
+        f.holder.update_client_fields(cid, name=f"Резерв {cid}")
     rpt = f.rebase()
     assert len(rpt.disputed) == 12, len(rpt.disputed)
     assert sorted(d["client_id"] for d in rpt.disputed) == sorted(f.seeded["ids"])

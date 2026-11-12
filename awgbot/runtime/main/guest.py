@@ -173,7 +173,8 @@ async def run_guest() -> None:
             await _watch(wh, bot, services, ctl)
 
     async def jrn_loop() -> None:
-        """Такт журнала гостя: записи основе, эпоха после передачи бота — вебхук."""
+        """Такт журнала гостя: записи основе, эпоха после передачи бота — вебхук; уведомление
+        администратору о переносе своего хвоста при возврате права записи."""
         while True:
             await asyncio.sleep(1)
             try:
@@ -181,6 +182,10 @@ async def run_guest() -> None:
                     await ctl.send(kind, body)
                 if await asyncio.to_thread(services.guest_jrn_take_tg):
                     ctl.take_tg.set()
+                notes = await asyncio.to_thread(services.guest_jrn_notes)
+                if notes:
+                    from awgbot.bot.notifier import send_notifications
+                    await send_notifications(bot, notes)
             except asyncio.CancelledError:
                 raise
             except Exception as e:                       # noqa: BLE001

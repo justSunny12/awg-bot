@@ -1,5 +1,5 @@
-"""tail_notes.py — часть пакета journal (см. __init__): уведомления по хвосту
-старой эпохи — только у основы (tail, c9).
+"""tail_notes.py — часть пакета journal (см. __init__): уведомление по переносу
+хвоста старой эпохи — одно на перенос (tail, c9, guestj).
 
 Тело — в модуле агента `awgbot.agent.reserve.journal.tail_notes`: функции модуля. Здесь из них собирается прежний
 класс-примесь, а сам прежний путь отдаёт тот же объект модуля — подмена атрибута модуля
@@ -20,7 +20,7 @@ _wire.late(_m, {
 })
 _m.ReserveTailNotesMixin = _wire.mixin('ReserveTailNotesMixin', _m, '',
     methods=(
-        '_tail_notes', '_tail_line', 'reserve_tail_notes',
+        '_tail_names', '_tail_notes', '_tail_line', 'reserve_tail_notes',
     ),
 )
 sys.modules[__name__] = _m

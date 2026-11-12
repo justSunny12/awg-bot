@@ -114,13 +114,16 @@ def _restore8(services):
 
 DISPUTED9 = [{"table": "clients", "col": "name", "tail": f"Профиль {i} здесь", "kept": f"Профиль {i} там",
               "name": f"Профиль {i}"} for i in range(9)]
+# спор выигран то держателем, то хвостом: строки называют обе стороны в обе стороны
+DISPUTED_BOTH = [{**d, "won": "tail" if i % 2 else "holder"} for i, d in enumerate(DISPUTED9[:4])]
 
 
-def _tj4(variant: str):
-    """Т-Ж4 — уведомление основы о спорном хвосте: 9 правок (variant — crash | c9)."""
+def _tj4(variant: str, disputed: list[dict] = DISPUTED9):
+    """Сводное уведомление основы о переносе хвоста с заменёнными правками: 9 записей (variant —
+    crash | c9 | self)."""
     async def fire(services, bot):
         from awgbot.bot.notifier import send_notifications
-        await send_notifications(bot, services._tail_notes(variant, 3, [dict(d) for d in DISPUTED9], 9))
+        await send_notifications(bot, services._tail_notes(variant, 3, [dict(d) for d in disputed], len(disputed)))
     return fire
 
 
@@ -223,6 +226,9 @@ ADMIN = [
          title="Т-Ж4 С9 — пять строк и «… и ещё 4» ссылкой"),
     Shot("adm.snap.tj4.c9.open", role="admin", steps=[_MAIN, ("call", _tj4("c9"), "Т-Ж4 С9"), snap(new=True)],
          data=_people, title="снимок Т-Ж4 С9 — заголовок варианта"),
+    Shot("adm.snap.tj4.self", role="admin", steps=[_MAIN, ("call", _tj4("self", DISPUTED_BOTH), "Т-Ж4 своего хвоста")],
+         data=_people, title="Т-Ж4 своего хвоста после возврата — спор выигран то значением здесь, то более поздним "
+                             "значением хвоста"),
     # ── отчёт восстановления: 8 устройств не встали ─────────────────────────
     Shot("adm.snap.restore", role="admin", steps=[_MAIN, _RESTORE], data=_restore8,
          title="отчёт восстановления — пять устройств и «… и ещё 3» ссылкой с «-n»"),

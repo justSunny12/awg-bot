@@ -195,6 +195,14 @@ jrn = "местное"
 backup = "out"
 replica = { pkg = "out", merge = "cur" }
 
+# моменты подтверждённых решений держателя — для переноса хвоста второй стороны; второй
+# стороне не едут никогда
+[db.jrn_moments]
+owner = "agent.reserve.journal"
+jrn = "местное"
+backup = "out"
+replica = { pkg = "out", merge = "cur" }
+
 # истории: в реплику не едут, с резерва возвращаются дописками
 
 [db.client_pause_histories]

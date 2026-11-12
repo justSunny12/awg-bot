@@ -68,6 +68,7 @@ WAS_JRN_TABLES = {
     "jrn_tail": "местное",
     "jrn_counts": "местное",
     "jrn_seen": "местное",
+    "jrn_moments": "местное",
     "client_pause_histories": "история", "client_grace_histories": "история",
     "client_subscription_histories": "история", "client_quota_histories": "история",
     "device_friend_histories": "история", "client_block_histories": "история",
@@ -105,7 +106,7 @@ WAS_STATE_ALWAYS_CURRENT = ("gw_removed", "bot_identity", "restore_wait", "backu
 WAS_STATE_ALWAYS_CURRENT_PREFIX = ("update_", "gw_join_")
 WAS_PHRASE_KEYS = ("backup_passphrase", "backup_key")
 WAS_TABLE_CUR = ("traffic_samples", "rf_samples", "gateways", "reserve_peer", "reserve_traffic_monthly",
-                 "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen",
+                 "jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments",
                  "action_log", "kernel_idem", "api_keys")   # идентичность, кроме ключей API, сливается по строкам
 WAS_TABLE_REP = ("ui_state",)
 WAS_TABLE_APPEND = (
@@ -231,7 +232,8 @@ def test_every_table_record_says_journal_class_backup_and_replica(reg):
             bad.append(rec.name)
     assert not bad, f"записи таблиц без jrn, backup или replica {{pkg, merge}}: {bad}"
     # вне копии — только то, что о живом процессе (журнал данных, исходы действий); такая таблица не едет и в реплику
-    assert reg.tables("backup", "out") == ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "kernel_idem")
+    assert reg.tables("backup", "out") == ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments",
+                                           "kernel_idem")
     assert set(reg.tables("backup", "out")) <= set(reg.tables("replica", "out", "pkg"))
 
 

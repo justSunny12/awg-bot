@@ -20,13 +20,13 @@ _wire.late(_m, {
     'Store': ('awgbot.util.rsvjrn.segments', 'Store'),
     'event': ('awgbot.util.rsvjrn', 'event'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
-    'supersede': ('awgbot.util.rsvjrn', 'supersede'),
 })
 _m.ReserveGuestJournalMixin = _wire.mixin('ReserveGuestJournalMixin', _m, '',
     methods=(
         'guest_jrn_store', 'guest_jrn_on', 'guest_jrn_status', 'guest_can_take_tg', '_gj',
         'guest_jrn_tick', '_gj_events', '_gj_counts', '_gj_catch_up', 'guest_jrn_take_tg',
         'guest_jrn_in', '_gj_takeover', '_gj_rearm', '_gj_rearm_finish', '_gj_rearm_disk', '_gj_rearm_tail', '_gj_rearm_resume',
+        'guest_jrn_notes',
         'guest_jrn_ro', '_gj_yield_mark', '_gj_yielded',
         '_gj_yielded_put', 'guest_jrn_drained',
         'guest_jrn_release',
