@@ -1,70 +1,21 @@
 """
-linkclient/ — сторона шлюза для канала ВПС ↔ шлюз (части: common — задержки и пределы;
-session — подключение и hello; outbox — отправка; feeds — свои списки, сервисы, фиды,
-документ конфигурации и cfg_ack (новый токен бота — перезапуск агента после ответа);
-dispatch — разбор входящих; rekey — смена ключей линка: приглашение, переключение,
-частый такт перехода; uplink — такт аплинка: откат прерванной транзакции и
-аварийное правило; keep — копия настроек шлюза для бэкапа сервера: ответы на
-hello и свой блок `keep`; upd — команда набора обновлений: `upd`, `upd_commit`,
-`upd_revert` и ответ `upd_ack`).
+linkclient/ — прежний путь клиента канала ВПС ↔ шлюз и его сборка в процессе агента шлюза.
 
-Коннект устанавливает ТОЛЬКО шлюз: на нём не появляется ни одного слушающего
-сокета, и механика работает за любым NAT. Ответные пакеты сервера проходят в
-`tunnel_in` по `ct state established` — на шлюзе не нужно ни одного нового
-правила файервола.
+Части клиента (подключение и hello, отправка, свои списки, фиды и документ,
+разбор входящих, смена ключей линка, аплинк, копия настроек, бэкап сервера
+через шлюз, набор обновлений, сопряжение) — в `awgbot/agent/gw/channel/`; там же —
+устройство канала. Здесь — то, что держит процесс: класс клиента из частей,
+единственный экземпляр (`_client` читают бот, гостевой канал и тесты), крючки
+бота (`set_notify`, `set_ask`, `set_edit` — их ставит вход), адрес и порт
+сервера и задержки переподключения (их подменяют тесты), подъём и такты
+(`ensure`, `on_tick`, `poke`, `own_changed`, `services_changed`), ответы
+человека серверу и передача бэкапа. Модули прежнего слоя, которые части агента
+импортировать не могут, отдаются им отсюда при подъёме пакета — самими
+модулями или переходниками, берущими модуль при вызове, как прежде.
 
-Периодической задачи здесь нет. Сессия держится открытой, и в простое по ней не
-уходит ни одного прикладного сообщения: снимок отправляется при подключении,
-дальше — только когда факт или вердикт действительно сменились. TCP-keepalive
-ядра на сокете включён (`gwlink.tcp_keepalive`) — внутри линка, снаружи не
-виден, полуоткрытую сессию после жёсткого ребута ВПС добивает за ~23 минуты;
-отправка, не сданная за `SEND_TIMEOUT`, рвёт сессию сразу. Переподключение — с
-бэкоффом и джиттером: ровный ритм попыток был бы тем же маячком, только на
-уровне TCP. Бэкофф сбрасывает только сессия, в которой сервер ответил. Линк
-лёг и поднялся (`on_tick`) — сессия рвётся и ставится заново, а спящий бэкофф
-будится с нулевого шага. Канал свежий для фидов, пока жива сессия
-(`services.channel.online`; слово сервера не мерило — в здоровой сессии он
-молчит); запас на своё скачивание фидов продлевает только сессия, в которой
-сервер ответил. После операций из чата
-(«🚑 Восстановить», документ конфигурации) снимок уходит сразу (`poke`). Байты канала
-копятся в `services.channel`: зонд выхода наружу вычитает их из счётчиков линка.
-
-Канал обязателен: агент держит его, пока на шлюзе есть конфиг линка (без него
-каналу не по чему ехать — ключ подписи выводится из ключа линка). Рубильника в
-юните нет.
-
-С ВПС по той же сессии приходят только данные из закрытого списка: `cfg` —
-документ конфигурации целиком (ответ `cfg_ack`, `domain/gateway/cfg`; с
-`token1` в нём может быть раздел `token` — новый токен своего бота, после
-ответа агент перезапускается на нём), `lists` — фиды локальной сети
-(`apply_lan_feeds`, ответ `lists_ack`; `lists_ok` — у шлюза уже те же, запас
-своего скачивания отсчитывается от конца сессии), `role` — несёт ли слот
-трафик (`active`), есть ли другой слот с устройством (`standby`), имя слота
-(`name`), возможности сервера (`caps`), его версия (`server` — условие
-`needs_main` команды набора обновлений) и адреса в
-туннеле своей сети (`lan_virtual` — только для показа; старый сервер шлёт
-только `active`), `ask snap` — просьба о полном снимке, `peer_svc` — записи SMB
-соседних сетей (`apply_peer_services`, ответ `peer_svc_ack`), `own_set` —
-канон своих списков, общих для всех шлюзов (`apply_own_lists`, ответ
-`own_ack`), смена ключей линка — `link_next` (приглашение, ответ
-`link_ack`), `link_go` (переключение), `link_cancel` (сервер вернулся на
-прежние или снял переход — «согласие» снимается); итог перехода шлюз сообщает
-`link_done` (часть `rekey`); команда набора обновлений — `upd` (проверки и
-ступень — у агента, ответ `upd_ack`), `upd_commit` (набор зафиксирован —
-удержанное прежнее прочь), `upd_revert` (откат набора). Сопряжение (шлюз, подключённый командой, `join`) — своей сессией: hello с
-`join`, `eph`, `host`; с ВПС — `join_eph`, `join_wrong`, `join_refused`,
-`join_ok` и смена ключей `auto=join` (часть `join`). В обратную сторону, кроме снимка и ответов, —
-свои SMB-серверы (`svc`), правки своих списков (`own_ev`: после кнопки в чате
-сразу, `own_changed`; правки мимо агента находит сверка файлов на тике
-монитора, `own_tick`), «установлен» в первый час после установки
-(`installed`) и копию своих настроек (`keep`: с keep1 сервер отвечает на hello
-`keep_ok`, `keep_none` или `keep_back` — блок для новой установки или после
-восстановления сервера; своё агент шлёт только после этого ответа).
-Неизвестный вид пропускается с записью в журнал: новый ВПС со старым агентом
-не рвёт сессию.
-Повтор отсекают нонсы сессии (gwlink, proto 2): hello несёт наш нонс, первое
-сообщение сервера — его; дальше подписываем нонсом сервера, проверяем своим.
-Часы хоста в проверку не входят — шлюз без RTC поднимает канал и до NTP.
+Прежние пути частей (`awgbot.runtime.linkclient.upd` и другие) — те же
+модули, что в `awgbot/agent/gw/channel/`, а не копии: подмены атрибутов
+модуля (`upd.PAUSE_S`, `upd.svc_busy_wait`) доходят до кода.
 """
 from __future__ import annotations
 
@@ -73,10 +24,13 @@ import contextlib
 import ipaddress
 import logging
 import random          # noqa: F401 — пауза обновления по каналу (upd) — через пакет: её подменяют тесты
+import sys
 import time
 
 from awgbot.common import config
-from awgbot.util import gwlink
+from awgbot.domain.backup import relay as _backup_relay
+from awgbot.util import backoff, bundlecrypt, gwlink, pairproto
+from awgbot.agent.gw.channel import _ports
 
 from .common import DEFAULT_PORT, SEND_TIMEOUT, _BACKOFF
 from .session import SessionMixin
@@ -409,3 +363,65 @@ async def report_keep_answer(services, accept: bool) -> dict:
         _client._keep_ready = True
         await _client.keep_push(force=True)
     return res
+
+
+# ── части клиента — модули прежнего слоя ─────────────────────────────────────
+# Модули, которые части брали в теле функции, берутся при вызове и здесь, как
+# прежде: порядок импортов процесса не меняется, подмены атрибутов их модулей
+# в тестах доходят до тела.
+
+class _Marks:
+    """Отметки сторожа обновления: жизнь агента и окно сторожа."""
+
+    @staticmethod
+    def mark_alive(reason: str) -> bool:
+        from awgbot.domain.selfupdate.marks import mark_alive
+        return mark_alive(reason)
+
+    @staticmethod
+    def guard_minutes() -> int:
+        from awgbot.domain.selfupdate.marks import guard_minutes
+        return guard_minutes()
+
+
+class _Fleet:
+    """Строки набора в чат бота шлюза и срок «занят» команды обновления."""
+
+    @staticmethod
+    def agent_update_failed(*args, **kwargs) -> str:
+        from awgbot.domain.notices import fleet as notes_
+        return notes_.agent_update_failed(*args, **kwargs)
+
+    @staticmethod
+    def agent_reverted(prev: str, tag: str) -> str:
+        from awgbot.domain.notices import fleet as notes_
+        return notes_.agent_reverted(prev, tag)
+
+    @staticmethod
+    def busy_wait_s() -> int:
+        from awgbot.domain.gateway.upd import BUSY_WAIT_S
+        return BUSY_WAIT_S
+
+
+class _Texts:
+    @staticmethod
+    def stale_finisher(head: str, original: str) -> str:
+        from awgbot.bot.texts.common import stale_finisher
+        return stale_finisher(head, original)
+
+
+class _Guest:
+    """Действия гостевого канала шлюза — модулем при вызове, как прежде."""
+
+    @staticmethod
+    async def run_actions(services, actions) -> None:
+        from awgbot.runtime import guestlink
+        await guestlink.run_actions(services, actions)
+
+
+# частям — модули прежнего слоя и сам этот пакет (крючки бота, адрес, порт,
+# задержки и клиент процесса читаются с него в момент вызова: их ставит вход
+# и подменяют тесты)
+_ports.wire(_ports.Host(gwlink=gwlink, config=config, backoff=backoff, keys=bundlecrypt, pair=pairproto,
+                        relay=_backup_relay, marks=_Marks(), fleet=_Fleet(), texts=_Texts(), guest=_Guest(),
+                        package=sys.modules[__name__]))

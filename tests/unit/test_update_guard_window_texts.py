@@ -92,4 +92,4 @@ def test_no_text_names_the_guard_window_by_a_literal():
         text = (ROOT / rel).read_text(encoding="utf-8")
         # строка, разорванная между частями f-строки («…за "\n f"10 минут»), — тоже литерал
         assert not re.search(r"на связь за[\s\"f]*\d+\s*минут", text), f"{rel}: срок сторожа литералом"
-    assert not re.search(r"SETTLE_MAX_S\s*=\s*\d", (ROOT / "awgbot/runtime/linkclient/upd.py").read_text(encoding="utf-8"))
+    assert not re.search(r"SETTLE_MAX_S\s*=\s*\d", (ROOT / "awgbot/agent/gw/channel/upd.py").read_text(encoding="utf-8"))
