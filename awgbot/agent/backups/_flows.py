@@ -47,6 +47,15 @@ def host_only(m: Backups) -> None:
         failed(GUEST)
 
 
+def reserve_free(m: Backups) -> None:
+    """Те же условия, что у отказа прежнего пути (`_restore.refuse_busy`), — кодом
+    договора: мои пользователи у второго сервера или его — у меня (`refusal`), затем
+    ожидание правок журнала (`waiting`)."""
+    data = m.p.reserve.refusal() or m.p.reserve.waiting()
+    if data is not None:
+        raise ApiError("failed", dict(data))
+
+
 # ── раздел копий ─────────────────────────────────────────────────────────────
 
 def state(m: Backups) -> BackupsState:
@@ -103,6 +112,7 @@ def inspect(m: Backups, blob: Fd, filename: str) -> Inspection:
     спрашивает выпуск копии на GitHub."""
     with os.fdopen(blob, "rb") as f:
         host_only(m)
+        reserve_free(m)                               # пара занята — до расшифровки и выпуска копии
         raw = f.read()
     got = _spy.inspect(m, raw, filename)
     fp = hashlib.sha256(raw).hexdigest()[:12]
@@ -135,6 +145,7 @@ def restore_prepare(m: Backups, fp: str) -> Prepared:
         failed(NO_FILE)
     if m.p.host.install_busy():
         failed(INSTALL_BUSY)
+    reserve_free(m)                                   # до выпуска копии: отказ — словами, а не после остановки
     plan: dict[str, Any] = stash.get("plan") or {}
     m.p.hooks.running_set(True)                       # повтор во время подготовки — «уже запущено»
     try:
@@ -174,6 +185,7 @@ def restore_start(m: Backups, fp: str) -> None:
     except Exception as e:                           # noqa: BLE001 — запуск службой хоста: её отказ словами как есть
         m.p.hooks.running_set(False)
         m.live.ready = None
+        _restore.unprepare(m, ready.path)             # не запущено: копия с ключами и план не задерживаются
         if ready.release:
             _remove_release(m, ready.release)
         raise ApiError("failed", {"why": LAUNCH, "detail": str(e)[:1000]}) from None
@@ -189,8 +201,7 @@ def restore_drop(m: Backups, fp: str) -> None:
     if ready is None or ready.fp != fp:
         return
     m.live.ready = None
-    _remove(m, ready.path)
-    _remove(m, str(m.p.setup.backup_dir() / _restore.RESTORE_PLAN))
+    _restore.unprepare(m, ready.path)
     if ready.release:
         _remove_release(m, ready.release)
 

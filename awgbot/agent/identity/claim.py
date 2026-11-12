@@ -34,9 +34,12 @@ def telegram_subject(actor: str | None) -> str:
 
 
 def claim(store: Store, clock: Clock, actor: Callable[[], str | None], completes: Mapping[str, Completes],
-          code: str, *, after_admin: Callable[[], object] | None = None) -> Claimed:
+          code: str, *, after_admin: Callable[[], object] | None = None,
+          profiled: admin.Profiled | None = None) -> Claimed:
     """`after_admin` — после кода администратора, снявшего его привязки («заменить»), в той же
-    транзакции: снятое могло быть аккаунтом, которым пара называет администратора второго сервера."""
+    транзакции: снятое могло быть аккаунтом, которым пара называет администратора второго сервера.
+    `profiled` — есть ли у участника профиль: аккаунт участника, который здесь только
+    администратор второго сервера, код администратора принимает (не знаем — не принимает)."""
     subject = telegram_subject(actor())
     purpose = purpose_of(code)
     if purpose is None:
@@ -48,7 +51,7 @@ def claim(store: Store, clock: Clock, actor: Callable[[], str | None], completes
             raise rows.failed(CODE_UNKNOWN)
         expires = row["expires_at"]
         if expires is None or not clock.passed(str(expires)):
-            done = _admin(store, clock, subject, row) if purpose == "admin" else \
+            done = _admin(store, clock, subject, row, profiled) if purpose == "admin" else \
                 _target(store, clock, completes, subject, row)
             if done.dropped and after_admin is not None:
                 after_admin()
@@ -58,11 +61,11 @@ def claim(store: Store, clock: Clock, actor: Callable[[], str | None], completes
     raise rows.failed(CODE_EXPIRED)
 
 
-def _admin(store: Store, clock: Clock, subject: str, row: Row) -> Claimed:
+def _admin(store: Store, clock: Clock, subject: str, row: Row, profiled: admin.Profiled | None) -> Claimed:
     mode = _MODES.get(str(row["mode"]))
     if mode is None:
         raise rows.failed(CODE_UNKNOWN)                   # вид не записан — код не выпускался этим модулем
-    return admin.claim(store, clock, subject, mode)
+    return admin.claim(store, clock, subject, mode, profiled)
 
 
 def _target(store: Store, clock: Clock, completes: Mapping[str, Completes], subject: str, row: Row) -> Claimed:

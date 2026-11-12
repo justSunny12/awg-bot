@@ -1,0 +1,74 @@
+{
+ "script": "routing-gw-setup.sh:LAN_SERVICES:SVCEOF",
+ "argv": "'<T>/in/peer.conf'",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "записи SMB подсетей других шлюзов применены: 2",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 60 9",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl restart dnsmasq",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awg-gw-peer-services.conf": {
+   "mode": "0644",
+   "sha256": "a75a776e1ec88723639935dbdff3a1dda0d27c026afcae6d441085992c493671",
+   "text": [
+    "# awg-bot (шлюз): сервисы соседних сетей. Владелец — awg-lan-services.sh.",
+    "# hash=b1598432b5e5a7a5689166bfc6e4d6628dc9b48a5826fc700be0e0b914bd9233",
+    "local=/awg.internal/",
+    "ptr-record=b._dns-sd._udp.0.50.168.192.in-addr.arpa,awg.internal",
+    "ptr-record=lb._dns-sd._udp.0.50.168.192.in-addr.arpa,awg.internal",
+    "ptr-record=b._dns-sd._udp.awg.internal,awg.internal",
+    "ptr-record=lb._dns-sd._udp.awg.internal,awg.internal",
+    "ptr-record=_services._dns-sd._udp.awg.internal,_smb._tcp.awg.internal",
+    "ptr-record=_smb._tcp.awg.internal,\"NAS._smb._tcp.awg.internal\"",
+    "srv-host=\"NAS._smb._tcp.awg.internal\",nas.awg.internal,445",
+    "txt-record=\"NAS._smb._tcp.awg.internal\",\"\"",
+    "host-record=nas.awg.internal,192.168.50.10",
+    "ptr-record=_smb._tcp.awg.internal,\"Backup._smb._tcp.awg.internal\"",
+    "srv-host=\"Backup._smb._tcp.awg.internal\",nas-2.awg.internal,10445",
+    "txt-record=\"Backup._smb._tcp.awg.internal\",\"\"",
+    "host-record=nas-2.awg.internal,192.168.50.10",
+    ""
+   ]
+  },
+  "<R>/var/lib/awg-gw/": {
+   "mode": "0755"
+  },
+  "<R>/var/lib/awg-gw/lists.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  },
+  "<R>/var/lib/awg-gw/rollback/": {
+   "mode": "0755"
+  }
+ },
+ "gone": []
+}

@@ -42,8 +42,16 @@ def _new_admin(store: Store, clock: Clock) -> int:
     return pid
 
 
-def claim(store: Store, clock: Clock, subject: str, mode: AdminMode) -> Claimed:
-    """Код администратора от `telegram:<subject>`."""
+def _peer_only(store: Store, pid: int, profiled: Profiled | None) -> bool:
+    """Участник здесь — только администратор второго сервера: одна эта роль и профиля нет.
+    Не знаем, есть ли профиль, — не он: перенос привязки унёс бы у человека вход в профиль."""
+    return store.roles(pid) == ["peer_admin"] and profiled is not None and not profiled(pid)
+
+
+def claim(store: Store, clock: Clock, subject: str, mode: AdminMode, profiled: Profiled | None = None) -> Claimed:
+    """Код администратора от `telegram:<subject>`. Аккаунт участника, который здесь только
+    администратор второго сервера, — не чужой: это тот же человек, и он становится одним
+    участником — администратором, роль второго сервера переходит к нему же."""
     admin = store.holder("admin")
     named = appointed(store, admin)
     if mode == "first" and named:
@@ -51,9 +59,12 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode) -> Claimed:
     if mode != "first" and not named:
         raise rows.failed(NO_ADMIN)
     bound = store.owner("telegram", subject)
-    if bound is not None:
-        if bound != admin:
+    peer = None
+    if bound is not None and bound != admin:
+        if not _peer_only(store, bound, profiled):
             raise rows.bound_elsewhere(bound)
+        peer = bound
+    elif bound is not None:
         # Аккаунт уже у администратора. «Добавить» ничего не меняет; «заменить» — это «оставить
         # только этот»: прочие его привязки Telegram снимаются, как при коде с нового аккаунта.
         gone: list[Binding] = []
@@ -63,6 +74,8 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode) -> Claimed:
                 store.unbind(b.provider, b.subject)
             log.info("администратор: кодом (%s) оставлена одна привязка Telegram, снято прежних — %d", mode, len(gone))
         return Claimed(purpose="admin", participant=bound, fresh=False, target=None, dropped=gone)
+    if mode != "replace" and admin is not None and store.telegram_count(admin) >= TELEGRAM_MAX:
+        raise rows.failed(BINDINGS_FULL)
     fresh = admin is None
     pid = _new_admin(store, clock) if admin is None else admin
     dropped: list[Binding] = []
@@ -70,9 +83,16 @@ def claim(store: Store, clock: Clock, subject: str, mode: AdminMode) -> Claimed:
         dropped = [b for b in rows.bindings(store, pid) if b.provider == "telegram"]
         for b in dropped:
             store.unbind(b.provider, b.subject)
-    elif store.telegram_count(pid) >= TELEGRAM_MAX:
-        raise rows.failed(BINDINGS_FULL)
+    if peer is not None:
+        store.unbind("telegram", subject)
     store.bind(pid, "telegram", subject, clock.moment())
+    if peer is not None:
+        # Названный парой аккаунт теперь у администратора: роль второго сервера — его (тот же
+        # человек), участник, бывший только этой ролью, уходит вместе с прочими привязками от
+        # пары — рядом с человеком, у которого здесь есть роль, слово пары аккаунтов не заводит.
+        store.grant(pid, "peer_admin")
+        _leave(store, peer, profiled)
+        log.info("администратор: аккаунт администратора второго сервера принят кодом (%s)", mode)
     log.info("администратор: привязка Telegram добавлена кодом (%s), снято прежних — %d", mode, len(dropped))
     return Claimed(purpose="admin", participant=pid, fresh=fresh, target=None, dropped=dropped)
 
@@ -119,7 +139,7 @@ def put(store: Store, clock: Clock, bindings: list[BindingRef]) -> Participant:
 
 
 def _keeper(store: Store, pid: int, profiled: Profiled | None) -> bool:
-    """Участник, чьи привязки слово пары не снимает: у него здесь свой профиль или роль
+    """Участник, чьих привязок слово пары не трогает: у него здесь свой профиль или роль
     администратора этого сервера. Не знаем, есть ли профиль, — считаем, что есть: снятая
     привязка унесла бы у человека вход в его профиль."""
     return "admin" in store.roles(pid) or profiled is None or profiled(pid)
@@ -127,13 +147,22 @@ def _keeper(store: Store, pid: int, profiled: Profiled | None) -> bool:
 
 def peer_put(store: Store, clock: Clock, bindings: list[BindingRef], profiled: Profiled | None) -> Participant | None:
     """Администратор второго сервера по слову пары. Все проверки — до первой записи:
-    отказ не оставляет следа и внутри чужой транзакции."""
+    отказ не оставляет следа и внутри чужой транзакции.
+
+    Слово пары меняет только роль, а не права человека здесь. Аккаунт, названный парой и
+    принадлежащий участнику со своим профилем или с ролью администратора этого сервера, даёт
+    роль этому участнику (тот же человек), пока пара называет хоть один его аккаунт; его
+    привязок слово не дописывает и не снимает. Прочие названные аккаунты, которых здесь нет,
+    тогда не заводятся вовсе: участника «только с этой ролью» рядом с ним нет (роль у одного
+    участника), а дописанный человеку чужой аккаунт получил бы все его права здесь."""
     refs = _refs(bindings)
     for i, ref in enumerate(refs):
         # Пара называет только аккаунты Telegram: терминал и ключи API — местные, и названный
         # `cli:root` отдал бы роль администратора второго сервера здешнему root.
         if ref.provider != "telegram":
             raise invalid(f"$.bindings[{i}].provider", "not_listed")
+    if _telegram(refs) > TELEGRAM_MAX:
+        raise rows.failed(BINDINGS_FULL)
     prev = store.holder("peer_admin")
     if not refs:
         if prev is not None:
@@ -147,16 +176,18 @@ def peer_put(store: Store, clock: Clock, bindings: list[BindingRef], profiled: P
     if len(owners) > 1:
         raise rows.bound_elsewhere(owners[1])            # один человек — один участник: двух не склеить
     pid = owners[0] if owners else None
-    fresh = [r for r in refs if store.owner(r.provider, r.subject) is None]
+    if pid is not None and _keeper(store, pid, profiled):
+        store.grant(pid, "peer_admin")
+        if prev is not None and prev != pid:
+            _leave(store, prev, profiled)
+        return rows.must(store, pid)
     # Участник без своего профиля и без роли администратора здесь — только администратор второго
     # сервера: его привязки Telegram — ровно названные (аккаунт, который вторая сторона больше не
-    # называет, роли не держит). Своё у человека с профилем или с ролью администратора не снимается.
-    exact = pid is not None and not _keeper(store, pid, profiled)
+    # называет, роли не держит).
+    fresh = [r for r in refs if store.owner(r.provider, r.subject) is None]
     named = {(r.provider, r.subject) for r in refs}
     stale = [b for b in rows.bindings(store, pid) if b.provider == "telegram" and (b.provider, b.subject) not in named] \
-        if exact and pid is not None else []
-    if (store.telegram_count(pid) if pid is not None else 0) - len(stale) + _telegram(fresh) > TELEGRAM_MAX:
-        raise rows.failed(BINDINGS_FULL)
+        if pid is not None else []
     at = clock.moment()
     if pid is None:
         pid = store.participant_new(at)

@@ -33,6 +33,8 @@ UNBLOCKED: Final = "unblocked"                           # причина арх
 # ручные причины профиля, которые устройство получает от владельца и с переездом не теряет:
 # на устройстве их не отличить от поставленных на нём самом
 _PROFILE_MANUAL: Final[tuple[Reason, ...]] = ("admin_silent", "admin_notified")
+# следствия подписки и предела профиля: на устройстве они всегда от владельца
+_FROM_OWNER: Final[tuple[Reason, ...]] = ("expiry", "traffic_profile", "paused")
 
 
 
@@ -251,18 +253,9 @@ class Blocks:
             self._store.archive(profile, mask_of(before), UNBLOCKED, self._clock.moment())
         return reason in before
 
-    def device_inherit(self, device: DeviceId) -> list[Reason]:
-        look = self._devices.look(device)
-        if look is None:
-            return []
-        try:
-            owner = self._users.get(look.owner)
-        except ApiError as e:
-            if e.data.get("why") != NO_PROFILE:
-                raise
-            return list(look.reasons)
-        if owner.service:
-            return list(look.reasons)                    # служебный профиль причин не раздаёт
+    def _owed(self, owner: Profile) -> list[Reason]:
+        """Причины, которые профиль раздаёт своим устройствам: ручные блокировки
+        профиля, исчерпанный предел профиля, истёкшая подписка, приостановка."""
         wanted: list[Reason] = [r for r in _PROFILE_MANUAL if r in owner.blocked]
         if "traffic_profile" in owner.blocked:
             wanted.append("traffic_profile")
@@ -270,8 +263,64 @@ class Blocks:
             wanted.append("expiry")
         if self._standing.paused(owner.id) or "paused" in owner.blocked:
             wanted.append("paused")
-        for reason in wanted:                            # только ставятся: у нового устройства снимать нечего
+        return wanted
+
+    def _owner(self, profile: ProfileId) -> Profile | None:
+        try:
+            return self._users.get(profile)
+        except ApiError as e:
+            if e.data.get("why") != NO_PROFILE:
+                raise
+            return None
+
+    def device_inherit(self, device: DeviceId) -> list[Reason]:
+        look = self._devices.look(device)
+        if look is None:
+            return []
+        owner = self._owner(look.owner)
+        if owner is None or owner.service:
+            return list(look.reasons)                    # служебный профиль причин не раздаёт
+        for reason in self._owed(owner):                 # только ставятся: у нового устройства снимать нечего
             self.device_put(device, reason, True)
+        return self._reasons(device)
+
+    # ── для модуля устройств: не операции договора ───────────────────────────
+    def owed(self, profile: ProfileId) -> list[Reason]:
+        """С какими причинами рождается новое устройство профиля — те же, что
+        ставит `device_inherit`. Модуль устройств пишет их вместе с записью: упади
+        процесс между записью и наследованием — устройство закрытого профиля
+        иначе осталось бы открытым, а такты причины профиля заново не раздают.
+        Служебный профиль причин не раздаёт; профиля нет — пусто."""
+        owner = self._owner(profile)
+        return [] if owner is None or owner.service else self._owed(owner)
+
+    def device_moved(self, device: DeviceId, donor: Reasons) -> list[Reason]:
+        """Устройство перевели другому владельцу: причины, полученные от прежнего
+        (`donor` — причины его профиля до перевода), уходят, причины нового
+        ложатся по правилу нового устройства. От владельца устройство получает
+        следствия подписки и предела профиля — их снимает и ставит только
+        переход, такты их заново не раздают: истечение — при смене статуса,
+        предел профиля — до отметки исчерпания. Ручная причина профиля на
+        устройстве неотличима от поставленной на нём самом и уходит, только
+        если она есть у профиля прежнего владельца (так же её снимает
+        разблокировка профиля); собственные причины устройства — предел
+        устройства, закрытие пользователем — остаются. Сначала ставятся новые,
+        потом снимаются прежние: доступ не открывается и на миг, если закрыт и
+        у нового владельца. Новый владелец — служебный профиль: ничего не
+        меняется. Ответ — причины после операции."""
+        look = self._devices.look(device)
+        if look is None:
+            return []
+        owner = self._owner(look.owner)
+        if owner is None or owner.service:
+            return list(look.reasons)
+        wanted = self._owed(owner)
+        stale: list[Reason] = [*_FROM_OWNER, *(r for r in _PROFILE_MANUAL if r in donor)]
+        for reason in wanted:
+            self.device_put(device, reason, True)
+        for reason in stale:
+            if reason not in wanted:
+                self.device_put(device, reason, False)
         return self._reasons(device)
 
     def device_follow(self, device: DeviceId) -> list[Reason]:

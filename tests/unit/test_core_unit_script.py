@@ -484,6 +484,9 @@ def test_core_is_stopped_only_by_core_stop_and_core_stop_only_where_code_changes
     allowed = {"core_stop": ["stop"], "install_unit": ["enable", "try-restart"], "cmd_uninstall": ["disable"],
                "cmd_status": ["is-active"], "update_guard_rollback": ["is-active"], "core_back": ["start"],
                "core_start": ["start"],
+               # возврат после перезагрузки посреди второй половины обновления — из ExecStartPre, как
+               # сторож на старте: спрашивает, работает ли core, и останавливает его только через core_stop
+               "update_post_return": ["is-active"],
                # возврат со снимком снимает гостевую зону до подмены кода — службой хоста, если она
                # работает (спрашивает is-active), иначе скриптом зоны; сам core не трогает
                "prev_zone_drop": ["is-active"],

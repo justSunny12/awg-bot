@@ -1,0 +1,54 @@
+{
+ "script": "install/quorum-probe-setup.sh",
+ "argv": "--wipe",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "wipe: ok",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo ip -o link show",
+   "rc": null
+  },
+  {
+   "cmd": "ip -o link show",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo ip link del awgqah",
+   "rc": null
+  },
+  {
+   "cmd": "ip link del awgqah",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo ip link del awgqar",
+   "rc": null
+  },
+  {
+   "cmd": "ip link del awgqar",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns del awg-quo",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": [
+  "<R>/run/netns/awg-quo",
+  "<R>/var/lib/awg-bot/quorum/.awgqar.setconf",
+  "<R>/var/lib/awg-bot/quorum/awgqah.conf",
+  "<R>/var/lib/awg-bot/quorum/awgqah.port"
+ ]
+}

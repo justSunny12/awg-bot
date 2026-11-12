@@ -35,7 +35,8 @@ FUNCS = ("yaml_get", "install_role", "is_gateway_role", "awg_conf_dir", "conf_ho
          "restore_rollback", "restore_mv", "restore_swap", "restore_finish", "restore_prune_mark",
          "restore_fail_marker", "restore_exit", "restore_blocks", "restore_provision", "cmd_restore",
          "restore_apply", "restore_code_back", "restore_kernel_back", "tree_version", "compat_floor", "version_lt",
-         "update_lock", "restore_release_signed", "release_verify_run", "release_key_note", "schema_step")
+         "update_lock", "restore_release_signed", "release_verify_run", "release_key_note", "schema_step",
+         "restore_mark_clear")
 # остановка core и возврат его состояния прежней версии — настоящие (systemctl и nft подменены)
 CORE_FUNCS = ("core_stop", "core_state_to_legacy")
 OLD = {"db": b"OLD-DB", "app": b"network:\n  server_host: vpn.example.org\n", "env": b"BOT_TOKEN=DUMMY\n",

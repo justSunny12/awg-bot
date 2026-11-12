@@ -78,6 +78,8 @@ class World:
     bots: dict[int, str] = field(default_factory=dict)
     no_bots: set[int] = field(default_factory=set)
     refusal: dict[str, Any] | None = None
+    waits: Exception | None = None                         # ждём правки журнала: отказ словами
+    waiting: dict[str, Any] | None = None                  # он же данными договора
     install_busy: bool = False
     spawn_fails: Exception | None = None
     guest: bool = False
@@ -147,6 +149,13 @@ class _Reserve:
 
     def refusal(self) -> dict[str, Any] | None:
         return self.w.refusal
+
+    def refuse_if_waiting(self) -> None:
+        if self.w.waits is not None:
+            raise self.w.waits
+
+    def waiting(self) -> dict[str, Any] | None:
+        return self.w.waiting
 
 
 class _Mail:

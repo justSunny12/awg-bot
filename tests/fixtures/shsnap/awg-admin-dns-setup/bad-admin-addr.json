@@ -1,0 +1,18 @@
+{
+ "script": "install/awg-admin-dns-setup.sh",
+ "argv": "install 10.8.1.1",
+ "env": {
+  "ADMIN_ADDR": "10.255.53"
+ },
+ "rc": 2,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "ADMIN_ADDR не адрес: 10.255.53",
+  ""
+ ],
+ "calls": [],
+ "tree": {},
+ "gone": []
+}

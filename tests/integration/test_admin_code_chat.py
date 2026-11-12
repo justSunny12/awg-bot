@@ -267,12 +267,12 @@ async def test_the_other_accounts_are_told_even_when_the_answer_does_not_go(worl
     assert [int(n.tg_id) for n in sent] == [FIRST], "смена записана, а остальным аккаунтам не сказано"
 
 
-async def test_the_second_account_is_an_admin_for_the_guest_instance_too(world):
+async def test_the_second_account_is_an_admin_for_the_guest_instance_and_the_gateway_too(world):
     from tests.botagent import dispatcher_of
     services, _env = world
     _admin(services, FIRST)
     assert services.admin_code_claim(SECOND, _code(services, "add"))["ok"]
-    for role, want in (("client", True), ("guest", True), ("gateway", False)):
+    for role, want in (("client", True), ("guest", True), ("gateway", True)):
         dp = dispatcher_of(role, services)
         mw = dp.message.outer_middleware.middlewares[-1] if hasattr(dp.message.outer_middleware, "middlewares") \
             else list(dp.message.outer_middleware)[-1]

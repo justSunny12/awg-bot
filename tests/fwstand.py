@@ -31,6 +31,10 @@ class Core:
         self.until: datetime | None = None
         self.refuse: dict[str, Refused] = {}           # операция → отказ её следующего вызова
         self.calls: list[str] = []
+        # возврат принятой по сроку не встаёт: пробная остаётся в ядре, служба хоста говорит «срок вышел,
+        # принятая не вернулась» (`try_over`), пока её не снимут (`host_try_end`, постановка) или тест не
+        # сбросит признак (такт службы хоста вернул принятую)
+        self.stuck = False
 
     def _gate(self, op: str) -> None:
         self.calls.append(op)
@@ -42,15 +46,20 @@ class Core:
             return 0
         left = int((self.until - self._now()).total_seconds())
         if left <= 0:
-            self.trying, self.until = None, None       # срок вышел — служба хоста вернула принятую сама
+            if not self.stuck:
+                self.trying, self.until = None, None   # срок вышел — служба хоста вернула принятую сама
             return 0
         return left
 
+    def _over(self) -> bool:
+        return self._left() <= 0 and self.until is not None
+
     def host_put(self, spec: HostSpec) -> HostPut:
         self._gate("host_put")
-        if spec == self.accepted:
+        over = self._over()
+        if spec == self.accepted and not over:
             return HostPut(changed=False, try_ended=False)
-        ended = self._left() > 0
+        ended = self._left() > 0 or over
         self.accepted, self.trying, self.until = spec, None, None
         return HostPut(changed=True, try_ended=ended)
 
@@ -58,20 +67,20 @@ class Core:
         self._gate("host_try")
         if self.accepted is None:
             raise Refused("invalid", "no_accepted")
-        if self._left() <= 0:
+        if self._left() <= 0:                          # срок прежней вышел: сначала принятая, срок — свой
             self.until = self._now() + timedelta(seconds=seconds)
         self.trying = spec
 
     def host_try_end(self) -> bool:
         self._gate("host_try_end")
-        was = self._left() > 0
+        was = self._left() > 0 or self._over()
         self.trying, self.until = None, None
         return was
 
     def host_state(self) -> HostState:
         self._gate("host_state")
         return HostState(table=self.accepted is not None, accepted=self.accepted is not None, in_file=True,
-                         nat=True, try_left=self._left())
+                         nat=True, try_left=self._left(), try_over=self._over())
 
     def host_set(self, name: str) -> SetLive:
         """Набор устройств администратора — из того, что стоит в ядре; другие наборы стенду не нужны."""
@@ -82,8 +91,8 @@ class Core:
         return SetLive(present=True, elems=tuple(spec.tunnel_admin4))
 
     def live(self) -> HostSpec | None:
-        """Что стоит в ядре сейчас: пробная, пока идёт её срок, иначе принятая."""
-        return self.trying if self._left() > 0 else self.accepted
+        """Что стоит в ядре сейчас: пробная, пока идёт её срок (или пока не встал возврат), иначе принятая."""
+        return self.trying if self._left() > 0 or self._over() else self.accepted
 
 
 class Settings:

@@ -1,0 +1,16 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--bogus",
+ "env": {},
+ "rc": 2,
+ "stdout": [
+  "использование: <R>/opt/awg-bot/install/reserve-pair-setup.sh --stage|--join|--rekey-stage|--rekey-commit|--rekey-revert|--rekey-drop|--set-peer|--rollback|--adopt|--reassert|--down|--status",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [],
+ "tree": {},
+ "gone": []
+}

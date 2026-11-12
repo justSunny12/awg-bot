@@ -21,6 +21,12 @@ Dotted-ключ = «<файл>.<путь-внутри-файла>»: первы�
 Запись — через ruamel.yaml (round-trip: комментарии и порядок целы), атомарно
 (temp+rename) и под меткой самозаписи, чтобы вотчдог conf/ не считал её внешним
 изменением.
+
+Раскладка по каталогам частей (`agent/`, `bot/` рядом с conf/ — common/conflayout):
+ключи в коде те же, файл и путь в нём находит таблица раскладки. Кэш держит тот же
+вид «основа → прежний файл», собранный из файлов частей, — чтение, пофайловый diff
+и on-change не знают, какая раскладка на диске. Пока каталога агента рядом с conf/
+нет, всё читается и пишется в conf/, как раньше.
 """
 from __future__ import annotations
 
@@ -32,12 +38,16 @@ from typing import Any, Callable, Optional
 
 import yaml  # чтение (быстро, стдлиб-совместимо); запись — ruamel ниже
 
+from awgbot.common import conflayout
+
 log = logging.getLogger("awgbot.settings")
 
 # ── состояние модуля ─────────────────────────────────────────────────────────
 _lock = threading.RLock()
 _cache: dict[str, dict] = {}          # stem файла → распарсенный dict
 _conf_dir: Optional[Path] = None
+_root: Optional[Path] = None          # корень каталогов частей; None — прежняя раскладка (всё в conf_dir)
+_files: dict[str, Any] = {}           # раскладка по частям: файл части → распарсенное содержимое
 _self_writing = threading.Event()     # True, пока пишем сами (вотчдог игнорит)
 
 # реестр on-change: (ключ-или-префикс) → колбэки. Префикс матчит по «key.»/«key».
@@ -76,15 +86,46 @@ def _read_yaml(path: Path):
 
 
 def init(conf_dir) -> None:
-    """Однократная инициализация: запомнить каталог conf и загрузить все *.yaml."""
-    global _conf_dir
+    """Однократная инициализация: запомнить каталог conf и загрузить все *.yaml
+    (в раскладке по частям — файлы частей из таблицы раскладки)."""
+    global _conf_dir, _root
     with _lock:
         _conf_dir = Path(conf_dir)
+        _root = conflayout.parts_root(_conf_dir)
         _cache.clear()
+        _files.clear()
+        if _root is not None:
+            for name in conflayout.files():
+                data = _read_yaml(_root / name)
+                _files[name] = {} if data is _PARSE_ERROR else data
+            for stem in conflayout.stems():
+                _cache[stem] = conflayout.assemble(stem, _files)
+            log.info("settings: раскладка по каталогам частей %s, файлов конфигурации: %d", _root,
+                     sum(1 for name in _files if (_root / name).exists()))
+            return
         for p in sorted(_conf_dir.glob("*.yaml")):
             data = _read_yaml(p)
             _cache[p.stem] = {} if data is _PARSE_ERROR else data
         log.info("settings: загружено файлов конфигурации: %d", len(_cache))
+
+
+def _refresh_parts(names) -> list[str]:
+    """Раскладка по частям: перечитать файлы частей и пересобрать вид основ, чьи ключи
+    в них лежат. Битый файл — прежнее содержимое (как кэш прежней раскладки). Изменившиеся
+    dotted-ключи; вызывать под _lock."""
+    stems: dict[str, None] = {}
+    for name in names:
+        new = _read_yaml(_root / name)
+        if new is not _PARSE_ERROR:
+            _files[name] = new
+        stems.update(dict.fromkeys(conflayout.stems_of(name)))
+    changed: list[str] = []
+    for stem in stems:
+        old, new = _cache.get(stem, {}), conflayout.assemble(stem, _files)
+        if new != old:
+            changed.extend(_diff_stem(stem, old, new))
+            _cache[stem] = new
+    return changed
 
 
 def _split(key: str) -> tuple[str, list[str]]:
@@ -170,21 +211,30 @@ def reload() -> list[str]:
     if _conf_dir is None:
         return []
     with _lock:
-        changed: list[str] = []
-        stems = set(_cache.keys())
-        for p in sorted(_conf_dir.glob("*.yaml")):
-            stems.add(p.stem)
-        for stem in stems:
-            new = _read_yaml(_conf_dir / f"{stem}.yaml")
-            if new is _PARSE_ERROR:
-                continue                     # битый файл: кэш не трогаем
-            old = _cache.get(stem, {})
-            if new != old:
-                changed.extend(_diff_stem(stem, old, new))
-                _cache[stem] = new
+        if _root is not None:
+            changed = _refresh_parts(conflayout.files())
+        else:
+            changed = _reload_legacy()
     if changed:
         log.info("settings: изменено ключей: %d (%s)", len(changed), ", ".join(sorted(changed)))
         _fire(changed)
+    return changed
+
+
+def _reload_legacy() -> list[str]:
+    """Прежняя раскладка: перечитать conf/*.yaml; вызывать под _lock."""
+    changed: list[str] = []
+    stems = set(_cache.keys())
+    for p in sorted(_conf_dir.glob("*.yaml")):
+        stems.add(p.stem)
+    for stem in stems:
+        new = _read_yaml(_conf_dir / f"{stem}.yaml")
+        if new is _PARSE_ERROR:
+            continue                     # битый файл: кэш не трогаем
+        old = _cache.get(stem, {})
+        if new != old:
+            changed.extend(_diff_stem(stem, old, new))
+            _cache[stem] = new
     return changed
 
 
@@ -194,23 +244,49 @@ def is_self_writing() -> bool:
     return _self_writing.is_set()
 
 
+def _target(key: str) -> tuple[Path, list[str], str]:
+    """Файл, путь в нём и имя файла для сообщений — по раскладке. Прежняя: conf/<основа>.yaml;
+    по частям — файл таблицы раскладки (KeyError — строки нет или ключ делится между
+    файлами)."""
+    stem, path = _split(key)
+    if _root is None:
+        return _conf_dir / f"{stem}.yaml", path, f"conf/{stem}.yaml"
+    name, inner = conflayout.locate(key)
+    return _root / name, inner.split("."), name
+
+
+def _after_write(fpath: Path, key: str, label: str) -> list[str]:
+    """Кэш после своей записи файла: изменившиеся dotted-ключи; вызывать под _lock."""
+    new = _read_yaml(fpath)
+    if new is _PARSE_ERROR:              # немыслимо после нашей же записи
+        raise RuntimeError(f"{label} после записи не парсится")
+    if _root is not None:
+        return _refresh_parts([str(fpath.relative_to(_root))])
+    stem = _split(key)[0]
+    old = _cache.get(stem, {})
+    changed = _diff_stem(stem, old, new)
+    _cache[stem] = new
+    return changed
+
+
 def set_value(key: str, value: Any) -> list[str]:
     """Записать значение по dotted-ключу в соответствующий conf-файл, сохранив
     комментарии и порядок (ruamel), атомарно. Обновляет кэш, применяет on-change
     по изменившимся ключам, возвращает их список. Файл обязан существовать."""
     from ruamel.yaml import YAML          # ленивый импорт — не тянем на старте
-    stem, path = _split(key)
+    _split(key)
     if _conf_dir is None:
         raise RuntimeError("settings.init() не вызван")
-    fpath = _conf_dir / f"{stem}.yaml"
+    fpath, path, label = _target(key)
     if not fpath.exists():
         # Файл ещё не досеян в conf_dir (например, добавлен новой версией, а
         # апдейтер не скопировал его в /etc). Не роняем хендлер KeyError'ом —
         # создаём файл: значение станет источником, дефолты остальных ключей
         # берутся из get(..., default) в точках использования. Досев из поставки
         # (seed_conf) при следующем апдейте просто не тронет уже существующий.
-        log.warning("settings: conf/%s.yaml отсутствовал — создаю под ключ %r",
-                    stem, key)
+        # Каталог части не создаётся: его владельца и права ставит установщик.
+        log.warning("settings: %s отсутствовал — создаю под ключ %r",
+                    label, key)
         fpath.write_text("", encoding="utf-8")
 
     ruamel = YAML()
@@ -224,9 +300,9 @@ def set_value(key: str, value: Any) -> list[str]:
             # правки руками (ruamel на дубле падает, PyYAML при чтении молчит).
             # Подробность ruamel (номера строк) — в лог: она многострочная и в
             # алерт Telegram всё равно не влезет (лимит 200 символов).
-            log.warning("settings: conf/%s.yaml не разбирается на запись: %s", stem, e)
+            log.warning("settings: %s не разбирается на запись: %s", label, e)
             raise SettingsWriteError(
-                f"⚠️ conf/{stem}.yaml сломан — настройка НЕ сохранена. "
+                f"⚠️ {label} сломан — настройка НЕ сохранена. "
                 f"Обычно это дубль ключа после ручной правки; подробности в "
                 f"логе бота. Прежние значения целы, бот работает на них."
             ) from e
@@ -247,12 +323,7 @@ def set_value(key: str, value: Any) -> list[str]:
         finally:
             _self_writing.clear()
 
-        old = _cache.get(stem, {})
-        new = _read_yaml(fpath)
-        if new is _PARSE_ERROR:              # немыслимо после нашей же записи
-            raise RuntimeError(f"conf/{stem}.yaml после записи не парсится")
-        changed = _diff_stem(stem, old, new)
-        _cache[stem] = new
+        changed = _after_write(fpath, key, label)
     if changed:
         _fire(changed)
     return changed
@@ -261,29 +332,35 @@ def set_value(key: str, value: Any) -> list[str]:
 def drop_keys(keys) -> list[str]:
     """Снять ключи из conf-файлов (ruamel round-trip, атомарно, под меткой
     самозаписи): ключ, которого больше нет в коде, не висит мёртвым. Нет файла
-    или ключа — ничего. Файл не разбирается — SettingsWriteError, как у
-    set_value. Возвращает изменившиеся dotted-ключи."""
+    или ключа — ничего (в раскладке по частям — и нет строки раскладки). Файл не
+    разбирается — SettingsWriteError, как у set_value. Возвращает изменившиеся
+    dotted-ключи."""
     from ruamel.yaml import YAML
     if _conf_dir is None:
         raise RuntimeError("settings.init() не вызван")
-    by_stem: dict[str, list[list[str]]] = {}
+    by_file: dict[Path, tuple[str, str, list[list[str]]]] = {}
     for key in keys:
-        stem, path = _split(key)
-        by_stem.setdefault(stem, []).append(path)
+        _split(key)                              # ключ не «<файл>.<путь>» — KeyError, как прежде
+        try:
+            fpath, path, label = _target(key)
+        except KeyError:
+            if _root is None:
+                raise
+            continue                             # ключа нет в раскладке — снимать нечего
+        by_file.setdefault(fpath, (key, label, []))[2].append(path)
     changed: list[str] = []
     ruamel = YAML()
     ruamel.preserve_quotes = True
     with _lock:
-        for stem, paths in by_stem.items():
-            fpath = _conf_dir / f"{stem}.yaml"
+        for fpath, (key, label, paths) in by_file.items():
             if not fpath.exists():
                 continue
             try:
                 with fpath.open(encoding="utf-8") as f:
                     doc = ruamel.load(f) or {}
             except Exception as e:                 # noqa: BLE001 — ruamel-иерархия
-                log.warning("settings: conf/%s.yaml не разбирается на запись: %s", stem, e)
-                raise SettingsWriteError(f"⚠️ conf/{stem}.yaml сломан — ключи не сняты") from e
+                log.warning("settings: %s не разбирается на запись: %s", label, e)
+                raise SettingsWriteError(f"⚠️ {label} сломан — ключи не сняты") from e
             hit = False
             for path in paths:
                 cur = doc
@@ -302,12 +379,7 @@ def drop_keys(keys) -> list[str]:
                 os.replace(tmp, fpath)
             finally:
                 _self_writing.clear()
-            old = _cache.get(stem, {})
-            new = _read_yaml(fpath)
-            if new is _PARSE_ERROR:
-                raise RuntimeError(f"conf/{stem}.yaml после записи не парсится")
-            changed += _diff_stem(stem, old, new)
-            _cache[stem] = new
+            changed += _after_write(fpath, key, label)
     if changed:
         _fire(changed)
     return changed

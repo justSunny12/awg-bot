@@ -1,0 +1,26 @@
+{
+ "script": "install/awg-resolver-setup.sh",
+ "argv": "remove 10.7.7.7",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "[resolver] 10.7.7.7 и так не слушали",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awgbot-resolver.conf": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

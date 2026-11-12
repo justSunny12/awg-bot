@@ -96,9 +96,10 @@ def make_dispatcher(caps, agent, services=None, *, reattach: bool = False) -> Di
     dp.callback_query.outer_middleware(Scope())
     access = AccessMiddleware(db, fenced=getattr(services, "reserve_quorum_fenced", None) if role in ("client", "guest") else None,
                               pult=getattr(services, "reserve_pult_on", None) if role == "client" else None,   # пульт — у основы
-                              # второй аккаунт администратора — у бота сервера и у гостевого экземпляра (привязки
-                              # приезжают в реплике); код администратора принимает только бот сервера
-                              admins=getattr(services, "admin_accounts", None) if role in ("client", "guest") else None,
+                              # второй аккаунт администратора — у бота сервера, у гостевого экземпляра (привязки
+                              # приезжают в реплике) и у бота шлюза (привязки, принятые шлюзом от сервера); код
+                              # администратора принимает только бот сервера
+                              admins=getattr(services, "admin_accounts", None),
                               admin_code=getattr(services, "admin_code_shaped", None) if role == "client" else None)
     dp.message.outer_middleware(access)
     dp.callback_query.outer_middleware(access)

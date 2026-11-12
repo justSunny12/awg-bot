@@ -615,6 +615,7 @@ def _run_update(tmp_path: Path, keep: str | None, answers: str = "y") -> subproc
         "log() { echo \"LOG $*\"; }\n"
         "die() { echo \"DIE $*\"; exit 1; }\n"
         "require_root() { :; }; require_installed() { :; }; update_lock() { :; }; update_mark_clear() { :; }\n"
+        "update_first_exit() { :; }\n"                   # ловушка первой половины — test_update_sig_on_failure.py
         'locate_tgz() { echo "$2"; }\n'
         # распаковка и проверка версии поставки идут ДО вопросов об удалении
         # данных (отказ «откат невозможен» — раньше вопросов): поставка подставная
@@ -670,11 +671,13 @@ class _PostUpdate:
             "prune_old_kernel_builds", "update_done", "sleep",
             "prev_data_begin", "release_keep",             # снимок данных и пара выпуска — test_update_prev_data.py
             "prev_units_save",                             # юниты рядом с прежним кодом — test_update_units_back.py
-            "conf_drop_moved_copy"))                       # копия раздела reserve — test_settings_move_section.py
+            "conf_drop_moved_copy",                        # копия раздела reserve — test_settings_move_section.py
+            "update_post_mark", "prev_nested_pull"))       # отметка второй половины — test_update_post_reboot.py
         prog = (
             "set -euo pipefail\n"
             f'SELF_PATH="{self.self_path}"; SERVICE=awg-bot\n'
             f'DATA_DIR="{self.tmp}/data"; ENV_FILE="{self.tmp}/env"; CONF_DIR="{self.tmp}/conf"\n'
+            f'UPDATE_POST="{self.tmp}/data/update-post"\n'
             + stubs + "\n"
             "update_guard_due() { return 1; }\n"      # сторож — tests/unit/test_update_guard.py
             "hold_id() { echo 0; }; update_hold_drop() { :; }; update_crosses_floor() { return 1; }\n"

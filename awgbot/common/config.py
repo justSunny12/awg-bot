@@ -19,6 +19,7 @@ from pathlib import Path
 import yaml
 
 from awgbot.common import clock as _zone_mod
+from awgbot.common import conflayout as _conflayout
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Пути (FHS: код в /opt, состояние в /var/lib, конфиг/секреты в /etc)
@@ -39,7 +40,14 @@ def _resolve_dir(env_var: str, fhs: str, dev: Path) -> Path:
 
 
 # conf/*.yaml редактируются установщиком → живут в /etc (переживают обновление кода)
-CONF_DIR = _resolve_dir("AWG_BOT_CONF_DIR", "/etc/awg-bot/conf", BASE_DIR / "conf")
+_CONF_FHS = "/etc/awg-bot/conf"
+CONF_DIR = _resolve_dir("AWG_BOT_CONF_DIR", _CONF_FHS, BASE_DIR / "conf")
+# Раскладка по каталогам частей (common/conflayout): каталоги частей — соседи прежнего
+# conf/, а его самого после переноса может не быть. Тогда настройки — там, а не в шаблонах
+# поставки, куда свёл бы запасной путь разработки.
+if not os.environ.get("AWG_BOT_CONF_DIR") and _conflayout.parts_root(_CONF_FHS) is not None:
+    CONF_DIR = Path(_CONF_FHS)
+_PARTS_ROOT = _conflayout.parts_root(CONF_DIR)  # None — прежняя раскладка: всё в CONF_DIR
 # БД и бэкапы — состояние в /var/lib (каталог заводит установщик; для dev — ./data).
 # runtime/main/ создаёт подкаталоги при старте.
 DATA_DIR = _resolve_dir("AWG_BOT_DATA_DIR", "/var/lib/awg-bot", BASE_DIR / "data")
@@ -47,12 +55,18 @@ DB_PATH = DATA_DIR / "bot.db"
 BACKUP_DIR = DATA_DIR / "backups"
 
 
-def _load_yaml(name: str) -> dict:
-    """Прочитать conf/<name>.yaml → dict (пустой при отсутствии/пустоте)."""
-    path = CONF_DIR / f"{name}.yaml"
+def _read_yaml(path: Path) -> dict:
     if not path.exists():
         return {}
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def _load_yaml(name: str) -> dict:
+    """Прочитать conf/<name>.yaml → dict (пустой при отсутствии/пустоте); в раскладке по
+    частям — тот же вид, собранный из файлов частей по таблице раскладки."""
+    if _PARTS_ROOT is not None:
+        return _conflayout.assemble(name, {f: _read_yaml(_PARTS_ROOT / f) for f in _conflayout.files(name)})
+    return _read_yaml(CONF_DIR / f"{name}.yaml")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

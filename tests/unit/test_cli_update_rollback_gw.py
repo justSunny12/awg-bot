@@ -54,7 +54,8 @@ def _host(tmp_path, *, copy: str | None, name: str = "routing-gw-setup.sh",
 
 def _run(script, tmp_path, inst, prev, sbin, *, trap: str):
     log = tmp_path / "log"
-    funcs = ["yaml_get", "install_role", "is_gateway_role", "venv_rollback", "sbin_copies", "sbin_copy_sync", "restore_prev_code", trap]
+    funcs = ["yaml_get", "install_role", "is_gateway_role", "venv_path_ok", "venv_rollback", "sbin_copies", "sbin_copy_sync",
+             "restore_prev_code", "update_sig_drop", trap]
     prog = "\n".join([
         f'INSTALL_DIR="{inst}"; SERVICE=awg-bot; AWG_UPDATE_PREV="{prev}"; UPDATE_PREV="{prev}"',
         f'ENV_FILE=/x; CONF_DIR="{tmp_path / "conf"}"; DATA_DIR=/x', core_globals(tmp_path),

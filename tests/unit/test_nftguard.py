@@ -178,12 +178,13 @@ def test_listen_ports_scan_confs(tmp_path, monkeypatch):
 
 def test_reconcile_is_cheap_when_nothing_changed(host_mode, monkeypatch, core_inproc):
     """Тик зовёт сверку каждый раз; та же таблица не должна ни перечитываться
-    ядром, ни переписываться в файл — core на неё не тратит ни одной команды."""
+    ядром, ни переписываться в файл — core на неё тратит только чтение ядра."""
     _conf(monkeypatch)
     assert _reconcile(["10.9.1.5"]) == "applied"
-    before = list(core_inproc.host.events)
+    n = len(core_inproc.host.events)
     assert _reconcile(["10.9.1.5"]) == "ok"
-    assert core_inproc.host.events == before, "та же таблица — хост не тронут"
+    assert all(e.kind == "run" and e.argv[:2] == ("nft", "-j") for e in core_inproc.host.events[n:]), \
+        "та же таблица — хост не тронут"
 
 
 def test_reconcile_applies_when_text_differs(host_mode, monkeypatch, core_inproc):
@@ -202,13 +203,21 @@ def test_reconcile_applies_when_text_differs(host_mode, monkeypatch, core_inproc
 
 def test_a_deleted_table_is_restored_by_the_core_tick(host_mode, monkeypatch, core_inproc):
     """Таблицу сняли руками (или ядро потеряло её) — текст желаемой не
-    изменился, сверка бота говорит «ok», а возвращает таблицу такт core."""
+    изменился; возвращает таблицу такт core."""
     _conf(monkeypatch)
     _reconcile(["10.9.1.5"])
     core_inproc.guard.reboot()
-    assert _reconcile(["10.9.1.5"]) == "ok"
     core_inproc.core.check()
     assert core_inproc.guard.text == nftguard.render(nftguard.build_spec(["10.9.1.5"])), "такт вернул таблицу"
+
+
+def test_a_deleted_table_is_restored_by_the_same_reconcile(host_mode, monkeypatch, core_inproc):
+    """Та же сверка бота, заставшая ядро без таблицы, ставит её сразу и не говорит «ok»."""
+    _conf(monkeypatch)
+    _reconcile(["10.9.1.5"])
+    core_inproc.guard.reboot()
+    assert _reconcile(["10.9.1.5"]) == "applied"
+    assert core_inproc.guard.text == nftguard.render(nftguard.build_spec(["10.9.1.5"]))
 
 
 def test_a_drifted_admin_set_is_resynced_by_the_core_tick(host_mode, monkeypatch, core_inproc):

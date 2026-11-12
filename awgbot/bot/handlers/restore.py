@@ -154,9 +154,10 @@ async def _launch(cb: CallbackQuery, services, state, fp: str, stash: dict) -> b
     release = ""
     try:
         try:
-            # другая версия — выпуск бэкапа с GitHub, до запуска (sha256 = digest метки)
+            # другая версия — выпуск бэкапа с GitHub, до запуска (sha256 = digest метки); первым —
+            # отказ пары, занятой пользователями: словами здесь, а не «прервано» после остановки
             release = await call(services.prepare_restore_release, plan)
-        except Exception as e:                         # noqa: BLE001 — сеть, sha256
+        except Exception as e:                         # noqa: BLE001 — сеть, sha256, пара занята
             from awgbot.domain.notices import fleet as nf
             await cb.message.answer(nf.restore_not_launched(str(e)))   # вопрос остаётся живым
             return False
@@ -177,6 +178,7 @@ async def _launch(cb: CallbackQuery, services, state, fp: str, stash: dict) -> b
             from awgbot.domain.notices import fleet as nf
             await cb.message.answer(nf.restore_not_launched(why))
             await call(services.restore_unstash, fp)   # вопрос закрыт: файл с ключами на диске не задерживается
+            _drop_prepared(services)                   # и копия на месте восстановления с планом — тоже
             _drop_release(release)
             return False
         await call(services.restore_unstash, fp)
@@ -184,6 +186,19 @@ async def _launch(cb: CallbackQuery, services, state, fp: str, stash: dict) -> b
     except Exception:
         _drop_release(release)
         raise
+
+
+def _drop_prepared(services) -> None:
+    """Подготовка положила шифрованную копию и план на место восстановления (каталог
+    копий), а запуск не принят: оба прочь, как при отказе от вопроса (`restore_drop`
+    договора) — под своими именами в каталоге копий, куда их кладёт подготовка."""
+    import os
+    from awgbot.common import config
+    for name in (services.RESTORE_PENDING, services.RESTORE_PLAN):
+        try:
+            os.remove(config.BACKUP_DIR / name)
+        except OSError:
+            pass
 
 
 def _drop_release(release: str) -> None:

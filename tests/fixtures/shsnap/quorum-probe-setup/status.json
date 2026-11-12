@@ -1,0 +1,59 @@
+{
+ "script": "install/quorum-probe-setup.sh",
+ "argv": "--status",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "ns=present",
+  "ifaces=awgqah awgqar",
+  "hs_awgqah=120",
+  "conf_awgqah=present",
+  "hs_awgqar=never",
+  "conf_awgqar=absent",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "ip netns exec awg-quo ip -o link show",
+   "rc": null
+  },
+  {
+   "cmd": "ip -o link show",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo awg show awgqah latest-handshakes",
+   "rc": null
+  },
+  {
+   "cmd": "awg show awgqah latest-handshakes",
+   "rc": 0
+  },
+  {
+   "cmd": "date +%s",
+   "rc": 0
+  },
+  {
+   "cmd": "ip netns exec awg-quo awg show awgqar latest-handshakes",
+   "rc": null
+  },
+  {
+   "cmd": "awg show awgqar latest-handshakes",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/run/netns/awg-quo": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/var/lib/awg-bot/quorum/awgqah.conf": {
+   "mode": "0600",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

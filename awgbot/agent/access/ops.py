@@ -167,8 +167,11 @@ class Access:
             raise _denied(OWNER)
         with self._scope():
             seen = self._look(actor)
-            if seen.roles & STAFF:
-                return                                   # администраторам цель доказывать не нужно
+            # Цель не доказывает только тот, кому операцию открыла роль, которая от этого
+            # освобождает: администратор второго сервера, прошедший операцию пользователем
+            # этого, доказывает цель как пользователь.
+            if seen.roles & STAFF & rule.roles:
+                return
             if rule.owning == "profile":
                 mine = seen.profile is not None and target == seen.profile
             elif rule.owning == "device":

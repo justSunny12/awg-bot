@@ -1,8 +1,9 @@
 """Администратор второго сервера в боте — человек, а не основной аккаунт.
 
 - общий администратор обоих серверов, у которого основной аккаунт на втором сервере —
-  другой (здесь он второй), проходит администратором, а кнопки раздела второго сервера и
-  ввод аварийного кода (`PeerAdminFilter` с ролью admin) ему открыты;
+  другой, проходит администратором своим аккаунтом здесь, а кнопки раздела второго сервера
+  и ввод аварийного кода (`PeerAdminFilter` с ролью admin) ему открыты; его аккаунт того
+  сервера здесь не администратор — слово пары аккаунтов администратору не дописывает;
 - признак «тот же человек» читается с коротким кэшем ролей и сбрасывается вместе с ним;
 - /start в роли помечает открывшим бот именно нажавший аккаунт.
 
@@ -57,8 +58,8 @@ async def test_one_person_with_another_main_account_gets_the_section_and_the_cod
     rc.pair_as_inviter(services, rsv)
     rc.own_admin(services, int(ADMIN))
     _st(services, admin=rc.desc(THERE, ADMIN))
-    assert await _role(services, THERE) == "admin", "второй здесь аккаунт общего администратора — не администратор"
     assert await _role(services, ADMIN) == "admin"
+    assert await _role(services, THERE) is None, "аккаунт, названный второй стороной, стал администратором здесь"
     flt = PeerAdminFilter()
     assert await flt(object(), role="admin", services=services) is True, "кнопки раздела второго сервера закрыты"
 

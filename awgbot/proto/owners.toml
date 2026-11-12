@@ -512,7 +512,7 @@ replica = { migration_state = "in", migration_ready_announced = "in" }
 [state.st_traffic]
 owner = "agent.traffic"
 keys = ["rf_acct_gen", "rf_acct_error", "rf_month_rx", "rf_month_tx", "rf_total_sample",
-        "online_count", "online_polled_at", "last_monthly_reset"]
+        "online_count", "online_polled_at", "last_monthly_reset", "traffic_boot_id"]
 
 [state.st_users]
 owner = "agent.users"
@@ -525,11 +525,14 @@ keys = ["ssh_port_drift_seen", "ssh_open_unresolved_seen"]
 [state.st_firewall]
 owner = "agent.firewall"
 keys = ["legacy_ssh_gate_removed", "fw_trial", "fw_trial_last"]
+# проба входа — этого сервера и этой минуты: из копии на другом сервере её закрыл бы первый же такт,
+# сказав администратору итог проверки, которой здесь не было
+backup = { fw_trial = "current", fw_trial_last = "current" }
 
 # следы интерфейса: до переезда в хранилище бота лежат в общей базе
 [state.st_ui]
 owner = "bot"
-keys = ["list_snap:*", "nav_history:*"]
+keys = ["list_snap:*", "nav_history:*", "broadcast_extended"]
 
 # ── семейства ключей ────────────────────────────────────────────────────────
 

@@ -67,6 +67,7 @@ class Host:
     refuse_add: set[str] = field(default_factory=set)
     refuse_remove: set[str] = field(default_factory=set)
     unblocked: list[str] = field(default_factory=list)
+    blocked: list[str] = field(default_factory=list)
     n: int = 0
 
     def keypair(self) -> tuple[str, str]:
@@ -95,6 +96,10 @@ class Host:
             raise Refused("DUMMY-host-says-no")
         self.peers.pop(public_key, None)
 
+    def block(self, address: str) -> None:
+        self.calls.append(("block", address, self.lock.held))
+        self.blocked.append(address)
+
     def unblock(self, address: str) -> None:
         self.unblocked.append(address)
 
@@ -114,16 +119,21 @@ class Rows:
         self.taken: str | None = None
         self.refused = False
         self.dropped: list[tuple[int, str | None]] = []
+        self.rebased: list[int] = []
 
     def new(self, profile: int, name: str, public_key: str, preshared_key: str, address: str,
-            private_key: str | None, iface: str, twin_of: int | None = None) -> int:
+            private_key: str | None, iface: str, blocked: int = 0, twin_of: int | None = None) -> int:
         self.calls.append(("rows.new", public_key, self.lock.held))
         if self.taken is not None:
             text, self.taken = self.taken, None
             raise Taken(text, LegacyRefusal(text) if self.refused else None)
         with self.store.tx():
-            return self.store.insert(profile, name, private_key, public_key, preshared_key, address, 0, iface,
+            return self.store.insert(profile, name, private_key, public_key, preshared_key, address, blocked, iface,
                                      twin_of, T0.isoformat())
+
+    def rebase(self, device: int) -> None:
+        self.calls.append(("rows.rebase", device))
+        self.rebased.append(device)
 
     def drop(self, device: int, reason: str | None) -> None:
         self.calls.append(("rows.drop", device, reason))
@@ -182,10 +192,20 @@ class Routing:
 
 @dataclass
 class Blocks:
+    """`owes` — причины, с которыми рождается новое устройство профиля."""
     inherited: list[int] = field(default_factory=list)
+    owes: dict[int, list[str]] = field(default_factory=dict)
+    moved: list[tuple[int, list[str]]] = field(default_factory=list)
 
     def device_inherit(self, device: int) -> list[str]:
         self.inherited.append(device)
+        return []
+
+    def owed(self, profile: int) -> list[str]:
+        return list(self.owes.get(profile, []))
+
+    def device_moved(self, device: int, donor: list[str]) -> list[str]:
+        self.moved.append((device, list(donor)))
         return []
 
 

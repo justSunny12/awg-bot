@@ -1,0 +1,75 @@
+{
+ "script": "install/routing-gw-setup.sh",
+ "argv": "--link-apply '<T>/in/link.conf'",
+ "env": {
+  "ADMIN_IPS": "10.8.1.2 10.8.1.3",
+  "CLIENT_SUBNET": "10.8.1.0/24",
+  "GATEWAY_PUBKEY": "<DUMMY-devpub>",
+  "LINK_CHANNEL_PORT": "8787",
+  "LINK_IF": "awglink"
+ },
+ "rc": 0,
+ "stdout": [
+  "Параметры (определены автоматически, переопределяются переменными):",
+  "  интерфейс линка    : awglink",
+  "  конфиг на хосте    : <R>/etc/amnezia/amneziawg/awglink.conf",
+  "  пользователи AWG   : 10.8.1.0/24",
+  "  выход в интернет   : eth0",
+  "  роутер             : — (своих подсетей нет; шлюз маршрута 192.168.1.1)",
+  "  локальные сети     : будут ЗАКРЫТЫ для пользователей (все приватные диапазоны)",
+  "",
+  "── Конфиг линка из канала конфигурации → <R>/etc/amnezia/amneziawg/awglink.conf",
+  "link: unchanged",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 300 7",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/etc/awg-gw/.conf-in.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  },
+  {
+   "cmd": "ip -4 route show scope link",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awglink.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/awg-gw/": {
+   "mode": "0755"
+  },
+  "<R>/opt/awg-bot/install/gw-wg-allow.list": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-gw-apply.lock": {
+   "mode": "0600",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": []
+}

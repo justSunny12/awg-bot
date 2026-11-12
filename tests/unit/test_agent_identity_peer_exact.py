@@ -1,16 +1,20 @@
 """Идентичность: администратор второго сервера по описателю пары — правило привязок.
 
 Привязки участника, который здесь только администратор второго сервера, — ровно
-те, что назвала пара: добавленный аккаунт появляется, убранный снимается. У
-человека со своим профилем или с ролью администратора этого сервера свои
-привязки не снимаются никогда. Описатель с аккаунтами разных здешних участников
-не меняет ничего. Замена аккаунтов администратора этого сервера (код «заменить»,
-назначение без кода) не меняет того, кого сервер считает администратором второго.
+те, что назвала пара: добавленный аккаунт появляется, убранный снимается. Человеку
+со своим профилем или с ролью администратора этого сервера слово пары даёт только
+роль — пока называет хоть один его аккаунт; его привязок не дописывает и не снимает,
+а прочих названных аккаунтов рядом с ним не заводит. Описатель с аккаунтами разных
+здешних участников не меняет ничего. Замена аккаунтов администратора этого сервера
+(код «заменить», назначение без кода) не меняет того, кого сервер считает
+администратором второго.
 
 Цена ошибки: снятый пару назад аккаунт держит роль — посторонний читает экран
-резерва; снятая привязка пользователя — он теряет вход в свой профиль; описатель
-склеил двух людей — роль у чужого; «заменить» у общего администратора — роль
-второго сервера уехала на новый аккаунт этого, до следующего слова пары.
+резерва; аккаунт, дописанный словом пары человеку, — все его права здесь (у
+администратора — весь сервер) без кода и без слова администратору; снятая привязка
+пользователя — он теряет вход в свой профиль; описатель склеил двух людей — роль у
+чужого; «заменить» у общего администратора — роль второго сервера уехала на новый
+аккаунт этого, до следующего слова пары.
 """
 from __future__ import annotations
 
@@ -87,21 +91,26 @@ def test_bindings_all_unknown_make_a_new_participant_and_the_former_one_goes(w):
 
 # ── человек со своим профилем или администратор этого сервера ───────────────
 
-def test_a_binding_of_a_user_gives_him_the_role_and_his_own_bindings_stay(w):
+def test_a_binding_of_a_user_gives_him_the_role_and_no_binding_is_added_or_taken(w):
     user = w.user(700)
     pid = w.s.ident.peer_admin_put([tg(700), tg(701)]).id
-    assert pid == user and w.subjects(user) == ["700", "701"]
-    assert w.s.ident.peer_admin_put([tg(701)]).id == user
-    assert w.subjects(user) == ["700", "701"], "у пользователя снята привязка его профиля"
-    assert w.s.ident.get(user).roles == ["peer_admin"]
+    assert pid == user and w.subjects(user) == ["700"], "слово пары дописало аккаунт пользователю"
+    assert w.owner(701) is None, "названный аккаунт заведён рядом с человеком, у которого роль"
+    assert w.s.ident.peer_admin_put([tg(700)]).id == user and w.subjects(user) == ["700"]
+    peer = w.s.ident.peer_admin_put([tg(701)]).id                                    # его аккаунт больше не назван
+    assert peer != user and w.subjects(peer) == ["701"]
+    assert w.subjects(user) == ["700"], "у пользователя снята привязка его профиля"
+    assert w.s.ident.get(user).roles == [], "роль держится за пользователем, которого пара не называет"
 
 
-def test_the_admin_of_both_servers_keeps_every_own_binding(w):
+def test_the_admin_of_both_servers_gets_no_account_from_the_pair_and_keeps_his_own(w):
     admin = w.s.ident.admin_put([tg(1), tg(2)]).id
     assert w.s.ident.peer_admin_put([tg(2), tg(3)]).id == admin
-    assert w.subjects(admin) == ["1", "2", "3"]
-    w.s.ident.peer_admin_put([tg(3)])
-    assert w.subjects(admin) == ["1", "2", "3"] and set(w.s.ident.get(admin).roles) == {"admin", "peer_admin"}
+    assert w.subjects(admin) == ["1", "2"] and w.owner(3) is None, "аккаунт от пары стал администратором здесь"
+    assert set(w.s.ident.get(admin).roles) == {"admin", "peer_admin"}
+    peer = w.s.ident.peer_admin_put([tg(3)]).id
+    assert peer != admin and w.subjects(peer) == ["3"]
+    assert w.subjects(admin) == ["1", "2"] and w.s.ident.get(admin).roles == ["admin"]
 
 
 def test_over_the_limit_at_a_user_nothing_changes(w):

@@ -240,7 +240,8 @@ def test_a_copy_that_fails_leaves_the_host_files_as_they_are(tmp_path):
     was = host.host_files()
     _exe(host.bin / "cp", '#!/bin/sh\ncase "$*" in *"/.prev-data/host/"*) exit 1 ;; esac\nexec /bin/cp "$@"\n')
     r = host.rollback()
-    assert "данные из снимка легли не полностью — снимок оставлен" in r.stderr, r.stdout + r.stderr
+    assert r.returncode == 1 and "данные снимка не легли рядом с нынешними" in r.stderr, r.stdout + r.stderr
+    assert host.whose() == "new", "прежний код поставлен, а его данные не легли"
     assert host.host_files() == was
     assert not [c for c in host.did() if DNSMASQ in c or c.startswith("systemctl disable --now awg-")]
     for d in host.d.values():

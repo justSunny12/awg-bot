@@ -71,9 +71,8 @@ async def _relay(message: Message, services, blob: bytes, name: str) -> None:
     """Бэкап сервера AWG в чате бота шлюза — вторая точка входа восстановления:
     файл из чата прочь (в нём ключи), серверу по каналу, итог — правкой
     «⏳ Передаю…». Сервер дальше — штатные рельсы (вопрос в чате бота сервера)."""
-    from awgbot.common import config
     from awgbot.runtime import linkclient
-    if getattr(getattr(message, "from_user", None), "id", None) != config.ADMIN_ID:
+    if not _from_admin(message, services):
         return                                         # только от админа: отправитель не известен — нет
     await forget_secret(message)
     if not linkclient.relay_reserve():                 # одна передача за раз: второй файл ждёт итога первого
@@ -90,6 +89,22 @@ async def _relay(message: Message, services, blob: bytes, name: str) -> None:
         linkclient.relay_release()
     # блоб — только в памяти этого вызова: на диск шлюза он не попадал и уйдёт вместе с ним
     await _say(message, sent, texts.gw_relay_result(res, await call(services.link_server_bot)))
+
+
+def _from_admin(message: Message, services) -> bool:
+    """Отправитель — администратор шлюза: основной аккаунт или любой другой, принятый шлюзом
+    от сервера (как его узнаёт охрана на входе); привязки не прочитались — только основной."""
+    from awgbot.common import config
+    uid = getattr(getattr(message, "from_user", None), "id", None)
+    if not isinstance(uid, int) or isinstance(uid, bool):
+        return False
+    if uid == config.ADMIN_ID:
+        return True
+    accounts = getattr(services, "admin_accounts", None)
+    try:
+        return accounts is not None and uid in accounts()
+    except Exception:                                  # noqa: BLE001 — не прочитано: не администратор
+        return False
 
 
 async def _say(message: Message, sent, text: str) -> None:

@@ -41,10 +41,13 @@
 # половины возвращает прежние код и окружение и поднимает сервис; на хосте к
 # этому моменту ничего, кроме кода и ссылки venv, не менялось.
 #
-# Возврат (prev_data_restore; его зовут `rollback`, сторож обновления, откат
-# набора и ловушка второй половины) приводит хост в согласованное состояние, а
-# не только кладёт файлы: сначала всё прежнее ложится рядом (отказ копирования
-# ничего не трогает), затем юниты интерфейсов, которых на момент снимка не было,
+# Возврат (prev_data_stage и prev_data_put; их зовут `rollback`, сторож
+# обновления, откат набора, ловушка второй половины и возврат после перезагрузки
+# посреди неё) приводит хост в согласованное состояние, а не только кладёт
+# файлы. Сначала всё прежнее ложится рядом (prev_data_stage) — ДО остановки
+# служб и подмены кода: отказ раскладки (место, права, битый снимок) — отказ
+# всего возврата, новая версия остаётся над своей базой, снимок и прежний код
+# целы. Затем (prev_data_put, прежний код уже на месте) юниты интерфейсов, которых на момент снимка не было,
 # останавливаются и снимаются с автозагрузки (интерфейсы сервера, стоящие в ядре
 # мимо юнита, — вниз), файлы заменяются (лишние конфиги AWG, стороны шлюзов и
 # файлы настроек хоста по шаблонам перечня — прочь), бывшие включёнными и
@@ -52,7 +55,8 @@
 # перезапускается), интерфейсы с изменившимся конфигом приводятся к нему
 # (syncconf или перезапуск юнита), службы с вернувшимися настройками хоста
 # перезапускаются, в возвращённые настройки сервера пишется
-# фактический порт sshd, из возвращённой базы вычищаются отметки пары серверов;
+# фактический порт sshd, из возвращённой базы вычищаются отметки пары серверов
+# и приводятся отметки обновления, с которого её сняли (prevupd.sh);
 # юниты приложения и daemon-reload — последним шагом (иначе ждавший запуска бот
 # прежней версии стартовал бы посреди возврата). Гостевой экземпляр и зону
 # резерва пути возврата снимают раньше, до подмены кода (prev_zone_drop).
@@ -275,34 +279,72 @@ prev_data_verify() {  # 0 — файлы снимка на месте и сош�
     prev_host_verify
 }
 
-prev_data_restore() {  # данные, конфиги AWG и юниты из снимка — на место, хост — к ним (службы стоят); 1 — легло не всё
-    local f rc=0 stage_db stage_etc awg sides stage_awg="" stage_gw="" changed=""
+PD_STAGED=0; PD_STAGE_RC=0; PD_AWG=""
+PD_STAGE_DB=""; PD_STAGE_ETC=""; PD_STAGE_AWG=""; PD_STAGE_GW=""
+prev_data_stage() {  # всё из снимка — РЯДОМ с местом, до подмены кода; 1 — не легло (нынешнее не тронуто, «рядом» убрано)
+    # Возврат со снимком начинается здесь, а не с подмены кода: отказ раскладки
+    # (кончилось место — снимку нужен ещё один полный экземпляр базы и настроек,
+    # права, битый снимок) отменяет весь возврат, пока на хосте всё нынешнее:
+    # код, окружение, базу и настройки новой версии никто не трогал, снимок и
+    # прежний код целы — возврат повторяется, когда место освободят. Прежний код
+    # над базой новой версии не стартует никогда.
+    local awg sides
+    PD_STAGED=0; PD_STAGE_RC=0; PD_AWG=""
+    PD_STAGE_DB=""; PD_STAGE_ETC=""; PD_STAGE_AWG=""; PD_STAGE_GW=""
     awg="$(prev_data_get AWGDIR)"; sides="$(prev_data_get GWSIDES)"
     # Каталог назван в meta, а sha256 её не покрывает: не по форме — конфиги AWG не трогаем вовсе
     if [[ -n "$awg" ]] && ! prev_data_dir_ok "$awg"; then
         warn "каталог конфигов AWG в снимке данных не по форме ($awg) — конфиги AWG не возвращены"
-        awg=""; rc=1
+        awg=""; PD_STAGE_RC=1
     fi
     # Сначала всё прежнее ложится РЯДОМ, и только потом нынешнее уходит: отказ копирования
     # (кончилось место) не должен оставить хост без базы и настроек — ни прежних, ни нынешних.
     mkdir -p "$DATA_DIR" "$ETC_DIR"
-    stage_db="$DATA_DIR/.prev-data-in.$$"; stage_etc="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in.$$"
-    if [[ -n "$awg" ]]; then stage_awg="$(dirname "$awg")/.$(basename "$awg").prev-data-in.$$"; fi
-    if [[ "$sides" == "1" ]]; then stage_gw="$GW_SIDES_DIR/.gw-prev-data-in.$$"; fi
-    rm -rf "$stage_db" "$stage_etc" ${stage_awg:+"$stage_awg"} ${stage_gw:+"$stage_gw"}
-    if ! { mkdir -m 700 "$stage_db" && mkdir -m 700 "$stage_etc" \
-           && { [[ ! -d "$PREV_DATA/db" ]] || cp -a "$PREV_DATA/db"/. "$stage_db"/; } \
-           && cp -a "$PREV_DATA/etc"/. "$stage_etc"/ \
-           && { [[ -z "$stage_awg" ]] || { mkdir -p "$awg" && mkdir -m 700 "$stage_awg" && cp -a "$PREV_DATA/awg"/. "$stage_awg"/; }; } \
-           && { [[ -z "$stage_gw" ]] || { mkdir -p "$GW_SIDES_DIR" && mkdir -m 700 "$stage_gw" && cp -a "$PREV_DATA/gw"/. "$stage_gw"/; }; }; }; then
-        rm -rf "$stage_db" "$stage_etc" ${stage_awg:+"$stage_awg"} ${stage_gw:+"$stage_gw"}
+    PD_STAGE_DB="$DATA_DIR/.prev-data-in.$$"; PD_STAGE_ETC="$(dirname "$ETC_DIR")/.$(basename "$ETC_DIR").prev-data-in.$$"
+    if [[ -n "$awg" ]]; then PD_STAGE_AWG="$(dirname "$awg")/.$(basename "$awg").prev-data-in.$$"; fi
+    if [[ "$sides" == "1" ]]; then PD_STAGE_GW="$GW_SIDES_DIR/.gw-prev-data-in.$$"; fi
+    PD_AWG="$awg"
+    prev_data_unstage_dirs
+    if ! { mkdir -m 700 "$PD_STAGE_DB" && mkdir -m 700 "$PD_STAGE_ETC" \
+           && { [[ ! -d "$PREV_DATA/db" ]] || cp -a "$PREV_DATA/db"/. "$PD_STAGE_DB"/; } \
+           && cp -a "$PREV_DATA/etc"/. "$PD_STAGE_ETC"/ \
+           && { [[ -z "$PD_STAGE_AWG" ]] || { mkdir -p "$awg" && mkdir -m 700 "$PD_STAGE_AWG" && cp -a "$PREV_DATA/awg"/. "$PD_STAGE_AWG"/; }; } \
+           && { [[ -z "$PD_STAGE_GW" ]] || { mkdir -p "$GW_SIDES_DIR" && mkdir -m 700 "$PD_STAGE_GW" && cp -a "$PREV_DATA/gw"/. "$PD_STAGE_GW"/; }; }; }; then
+        prev_data_unstage_dirs
         return 1                                   # нынешнее не тронуто
     fi
     if ! prev_host_stage; then
         prev_host_unstage
-        rm -rf "$stage_db" "$stage_etc" ${stage_awg:+"$stage_awg"} ${stage_gw:+"$stage_gw"}
+        prev_data_unstage_dirs
         return 1
     fi
+    PD_STAGED=1
+    return 0
+}
+prev_data_unstage_dirs() {  # каталоги «рядом» базы, настроек, конфигов AWG и сторон шлюзов — прочь
+    rm -rf ${PD_STAGE_DB:+"$PD_STAGE_DB"} ${PD_STAGE_ETC:+"$PD_STAGE_ETC"} ${PD_STAGE_AWG:+"$PD_STAGE_AWG"} \
+        ${PD_STAGE_GW:+"$PD_STAGE_GW"}
+}
+prev_data_unstage() {  # возврат отменён после раскладки (прежний код неполон): всё «рядом» — прочь, нынешнее не тронуто
+    [[ "${PD_STAGED:-0}" == "1" ]] || return 0
+    prev_host_unstage
+    prev_data_unstage_dirs
+    PD_STAGED=0
+}
+prev_data_stage_refused() {  # строка причины отказа раскладки — одна на все пути возврата
+    printf '%s' "данные снимка не легли рядом с нынешними (копирование отказало — проверь свободное место в $DATA_DIR и $(dirname "$ETC_DIR"))"
+}
+
+prev_data_put() {  # prev_data_put [КАК_С_ОБНОВЛЕНИЕМ] — после prev_data_stage: нынешнее прочь, разложенное на место, хост — к нему (службы стоят); 1 — легло не всё
+    # КАК_С_ОБНОВЛЕНИЕМ — что возвращённая база знает об обновлении, с которого её сняли
+    # (prev_data_updates_settle): пусто — как есть (ловушка второй половины: итог
+    # «не обновился» и есть правда), pending — без отметки ожидания итога (сторож:
+    # исход называет метка отката), none — обновления нет (`awg-bot rollback`),
+    # carry — ход набора нынешней базы (откат набора: итог — причина набора)
+    local how="${1:-}"
+    local f rc="$PD_STAGE_RC" awg="$PD_AWG" stage_db="$PD_STAGE_DB" stage_etc="$PD_STAGE_ETC" stage_awg="$PD_STAGE_AWG"
+    local stage_gw="$PD_STAGE_GW" changed=""
+    PD_STAGED=0
     # Юниты интерфейсов, которых на момент снимка не было, — стоп до замены файлов
     # (остановке нужен нынешний конфиг); какие конфиги вернутся другими — тоже до неё
     if [[ -n "$stage_awg" ]]; then
@@ -347,10 +389,11 @@ prev_data_restore() {  # данные, конфиги AWG и юниты из с�
     prev_host_apply
     prev_data_sshd_port
     prev_data_pair_strip
+    prev_data_updates_settle "$how"
     # Юниты приложения и daemon-reload — последним шагом: подменённый юнит бота
     # прежней версии (без порядка «после службы хоста») ждавшее задание запуска
     # исполнило бы сразу — бот прочёл бы настройки до записи порта и открыл базу
-    # до вычистки отметок пары
+    # до вычистки отметок пары и отметок обновления
     prev_units_put "$PREV_DATA/units" || rc=1           # юнита, которого в снимке нет, у прежней версии не было
     systemctl daemon-reload 2>/dev/null || true
     return "$rc"
@@ -453,13 +496,16 @@ cmd_rollback() {  # rollback [--force] | rollback --forget
         || die "снимок данных v$prev за это время убран — откат отменён, ничего не менялось"
     prev_data_verify \
         || die "снимок данных повреждён (не сошёлся с записанным sha256: $PD_BAD) — откат отменён, ничего не менялось"
+    # данные снимка — рядом с нынешними ДО остановки и подмены кода: не легли — новая версия работает дальше
+    prev_data_stage || die "$(prev_data_stage_refused) — откат отменён, ничего не менялось"
     local code="$PD_CODE" env="$PD_ENV" rc=0
     log "откат: v$(tree_version "$INSTALL_DIR") → v$prev"
     update_guard_disarm                    # неподтверждённое обновление решать больше некому
     systemctl stop "$SERVICE" 2>/dev/null || true
     prev_zone_drop "$code"                 # гость и зона резерва — до подмены кода, пока служба хоста жива
     core_stop
-    if ! restore_prev_code "$code" nounits; then        # юниты вернёт снимок (prev_data_restore ниже)
+    if ! restore_prev_code "$code" nounits; then        # юниты вернёт снимок (prev_data_put ниже)
+        prev_data_unstage
         systemctl start "$SERVICE" 2>/dev/null || true
         die "прежний код неполон — откат отменён, сервис поднят на текущей версии"
     fi
@@ -469,7 +515,7 @@ cmd_rollback() {  # rollback [--force] | rollback --forget
         printf '%s\n' "$env" > "$INSTALL_DIR/.venvs/.prev"
         venv_rollback
     fi
-    prev_data_restore || rc=1
+    prev_data_put none || rc=1                       # намеренный возврат: в возвращённой базе обновления нет
     if [[ "$rc" -eq 0 ]]; then
         rm -rf "$PREV_DATA"
     else

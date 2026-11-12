@@ -1,0 +1,90 @@
+{
+ "script": "install/routing-gw-setup.sh",
+ "argv": "--uplink-revert",
+ "env": {
+  "UPLINK_IF": "awg0"
+ },
+ "rc": 1,
+ "stdout": [
+  "  $ install -m 600 <R>/etc/amnezia/amneziawg/awg0.conf.before <R>/etc/amnezia/amneziawg/awg0.conf",
+  "  $ rm -f <R>/etc/amnezia/amneziawg/awg0.conf.before",
+  "  $ systemctl stop awg-quick@awg0 2>/dev/null || true",
+  "  $ <T>/fake/awg-quick down awg0 2>/dev/null || true",
+  "ОШИБКА: аплинк на прежнем конфиге не поднялся",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 300 7",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl stop awg-quick@awg0",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick down awg0",
+   "conf": "132b613c3d898cd8",
+   "rc": 1
+  },
+  {
+   "cmd": "systemctl start awg-quick@awg0",
+   "rc": 1
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awg0.conf": {
+   "mode": "0600",
+   "sha256": "132b613c3d898cd8eb08aa858275e11759c1733942517844d7242e0b33462b2f",
+   "text": [
+    "[Interface]",
+    "PrivateKey = <DUMMY-upold>",
+    "Address = 10.8.0.7/32",
+    "Table = off",
+    "Jc = 5",
+    "Jmin = 10",
+    "Jmax = 50",
+    "S1 = 20",
+    "S2 = 30",
+    "S3 = 40",
+    "S4 = 50",
+    "H1 = 100000-150000",
+    "H2 = 600000000-600100000",
+    "H3 = 1100000000-1100100000",
+    "H4 = 1600000000-1600100000",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-uppubold>",
+    "Endpoint = 198.51.100.40:51820",
+    "AllowedIPs = 0.0.0.0/0",
+    "PersistentKeepalive = 25",
+    ""
+   ]
+  },
+  "<R>/etc/amnezia/amneziawg/awglink.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/opt/awg-bot/install/gw-wg-allow.list": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-gw-apply.lock": {
+   "mode": "0600",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  }
+ },
+ "gone": [
+  "<R>/etc/amnezia/amneziawg/awg0.conf.before"
+ ]
+}

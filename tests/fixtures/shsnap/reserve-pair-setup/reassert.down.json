@@ -1,0 +1,34 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--reassert",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "ip link show awgpair",
+   "rc": 1
+  },
+  {
+   "cmd": "awg-quick up awgpair",
+   "conf": "330785b25166eada",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awgpair.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/systemd/system/awg-pair.service": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

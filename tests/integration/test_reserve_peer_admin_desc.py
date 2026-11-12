@@ -234,10 +234,11 @@ def test_a_side_of_the_prior_form_is_read_by_the_number_even_with_the_field(serv
 def test_a_binding_of_a_user_here_gives_him_the_role_and_keeps_his_own(services, paired, make_active_client):
     user = make_active_client(name="Совпал", tg_id=7401)
     _st(services, admin=rc.desc(7401, 7402))
-    assert sorted(_subjects(services)) == ["7401", "7402"]
+    assert _subjects(services) == ["7401"], "слово пары дописало аккаунт пользователю"
+    assert services.agent.identity.of_binding("telegram", "7402") is None
     _st(services, admin=rc.desc(7402))
-    assert sorted(_subjects(services)) == ["7401", "7402"], "у пользователя снята привязка его профиля"
-    assert services.db.get_client_by_tg(7401).id == user.id
+    assert _subjects(services) == ["7402"] and services.db.get_client_by_tg(7401).id == user.id
+    assert services.agent.identity.of_binding("telegram", "7401").roles == [], "роль у пользователя, которого не называют"
 
 
 def test_bindings_of_two_people_here_change_nothing_and_are_told_once_per_value(services, paired, make_active_client,
@@ -263,7 +264,8 @@ def test_the_clash_resolved_here_applies_at_the_next_st(services, paired, make_a
     _st(services, admin=rc.desc(7511, 7512))
     services.delete_client_with_devices(second.id)
     notes = _st(services, admin=rc.desc(7511, 7512))
-    assert sorted(_subjects(services)) == ["7511", "7512"] and _of(notes, ev.evt_reservePair_admin_changed)
+    assert _subjects(services) == ["7511"] and _of(notes, ev.evt_reservePair_admin_changed)
+    assert services.agent.identity.of_binding("telegram", "7512") is None, "аккаунт заведён рядом с пользователем"
 
 
 # ── запись прежнего вида ─────────────────────────────────────────────────────

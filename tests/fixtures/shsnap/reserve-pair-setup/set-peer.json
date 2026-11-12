@@ -1,0 +1,85 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--set-peer",
+ "env": {
+  "H1": "100000-150000",
+  "H2": "600000000-600100000",
+  "H3": "1100000000-1100100000",
+  "H4": "1600000000-1600100000",
+  "JC": "5",
+  "JMAX": "50",
+  "JMIN": "10",
+  "PAIR_PEER_PUB": "<DUMMY-setpeer>",
+  "PAIR_PRIV": "<DUMMY-setpriv>",
+  "PAIR_PSK": "<DUMMY-setpsk>",
+  "S1": "20",
+  "S2": "30",
+  "S3": "40",
+  "S4": "50"
+ },
+ "rc": 0,
+ "stdout": [
+  "peer: set",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awgpair",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick down awgpair",
+   "conf": "5c9ff6f3caa2852d",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick up awgpair",
+   "conf": "5c9ff6f3caa2852d",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awgpair.conf": {
+   "mode": "0600",
+   "sha256": "5c9ff6f3caa2852de507bbb2b4aad40a75df907185b5531de9db6fe78d2d4e45",
+   "text": [
+    "# Линк пары серверов AWG (резерв). Сгенерировано reserve-pair-setup.sh.",
+    "[Interface]",
+    "Address = 10.99.98.2/30",
+    "ListenPort = 47101",
+    "PrivateKey = <DUMMY-setpriv>",
+    "Jc = 5",
+    "Jmin = 10",
+    "Jmax = 50",
+    "S1 = 20",
+    "S2 = 30",
+    "S3 = 40",
+    "S4 = 50",
+    "H1 = 100000-150000",
+    "H2 = 600000000-600100000",
+    "H3 = 1100000000-1100100000",
+    "H4 = 1600000000-1600100000",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-setpeer>",
+    "PresharedKey = <DUMMY-setpsk>",
+    "AllowedIPs = 10.99.98.1/32",
+    "Endpoint = 198.51.100.20:47101",
+    "PersistentKeepalive = 25-35",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awg-pair.service": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

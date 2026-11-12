@@ -38,7 +38,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 FUNCS = ("locate_tgz", "compat_floor", "update_from", "tree_version", "version_lt",
          "update_stdin_tty", "release_verify_run", "release_describe", "release_key_note",
-         "update_signature_gate", "journal_line", "cmd_update")
+         "update_signature_gate", "journal_line", "update_first_exit", "update_sig_drop", "cmd_update")
 VERSION = "5.0.1"
 NO_KEYS = "LOG подпись выпуска не проверяется: в установленной поставке нет ключей"
 

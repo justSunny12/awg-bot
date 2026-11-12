@@ -1,0 +1,162 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--rekey-stage",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "PAIR_VPS_PRIV=<DUMMY-key0001>",
+  "PAIR_VPS_PUB=<DUMMY-pub0001>",
+  "PAIR_PEER_PRIV=<DUMMY-key0002>",
+  "PAIR_PEER_PUB=<DUMMY-pub0002>",
+  "PAIR_PSK=<DUMMY-psk0001>",
+  "JC=9",
+  "JMIN=11",
+  "JMAX=44",
+  "S1=100",
+  "S2=57",
+  "S3=150",
+  "S4=107",
+  "H1=238199718-238251259",
+  "H2=946030204-946090165",
+  "H3=1357293398-1357437433",
+  "H4=1565323888-1565376342",
+  "rekey: staged",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "awg genkey",
+   "rc": 0
+  },
+  {
+   "cmd": "awg pubkey",
+   "stdin": [
+    "<DUMMY-key0001>"
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "awg genkey",
+   "rc": 0
+  },
+  {
+   "cmd": "awg pubkey",
+   "stdin": [
+    "<DUMMY-key0002>"
+   ],
+   "rc": 0
+  },
+  {
+   "cmd": "awg genpsk",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  },
+  {
+   "cmd": "od -An -N4 -tu4 /dev/urandom",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awgpair.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/amnezia/amneziawg/awgpair.conf.next": {
+   "mode": "0600",
+   "sha256": "41a8a3a6782626acfd6c58c8246e36c9efc0b1718042d1d06a5aa47d6d9de020",
+   "text": [
+    "# Линк пары серверов AWG (резерв). Сгенерировано reserve-pair-setup.sh.",
+    "[Interface]",
+    "Address = 10.99.98.2/30",
+    "ListenPort = 47101",
+    "PrivateKey = <DUMMY-key0001>",
+    "Jc = 9",
+    "Jmin = 11",
+    "Jmax = 44",
+    "S1 = 100",
+    "S2 = 57",
+    "S3 = 150",
+    "S4 = 107",
+    "H1 = 238199718-238251259",
+    "H2 = 946030204-946090165",
+    "H3 = 1357293398-1357437433",
+    "H4 = 1565323888-1565376342",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-pub0002>",
+    "PresharedKey = <DUMMY-psk0001>",
+    "AllowedIPs = 10.99.98.1/32",
+    "Endpoint = 198.51.100.20:47101",
+    "PersistentKeepalive = 25-35",
+    ""
+   ]
+  },
+  "<R>/etc/systemd/system/awg-pair.service": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

@@ -1,0 +1,22 @@
+{
+ "script": "install/reserve-pair-setup.sh",
+ "argv": "--status",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "conf=absent",
+  "link=down",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "ip link show awgpair",
+   "rc": 1
+  }
+ ],
+ "tree": {},
+ "gone": []
+}

@@ -1,0 +1,48 @@
+{
+ "script": "install/reserve-gw-setup.sh",
+ "argv": "--status",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "link=up",
+  "open=0",
+  "src=",
+  "rx=1200",
+  "tx=3400",
+  "conf=present",
+  "tg=on",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "ip link show awgrsv",
+   "rc": 0
+  },
+  {
+   "cmd": "awg show awgrsv transfer",
+   "rc": 0
+  }
+ ],
+ "tree": {
+  "<R>/etc/awg-gw/awgrsv.conf": {
+   "mode": "0600",
+   "text": "seed"
+  },
+  "<R>/etc/awg-gw/gateway.status": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/sys/fs/cgroup/system.slice/awg-bot.service/cgroup.procs": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/var/lib/awg-gw/rsv.status": {
+   "mode": "0644",
+   "text": "seed"
+  }
+ },
+ "gone": []
+}

@@ -23,6 +23,10 @@
   только после доставки, а не доставленное повторяет такт набора — недоступный
   Telegram и есть главная причина такого отката. Шлюз забирает её сразу
   (pop_rolled_mark) и отвечает серверу `rolled_back`.
+- `update-first-failed` — установщик отказал в первой половине до остановки
+  службы (пишет `awg-bot.sh`, снимает следующий установщик): процесс на
+  старте снимает по ней отметку ожидания итога без итога «не обновился» —
+  неудачу ступени уже назвал процесс, который её ждал.
 - `update_installed_digest_prev` — digest прежних версий, до трёх строк
   «<версия> <sha256>», свежая первой: новая версия при первом старте
   переписывает `update_installed_digest`, и без копии прежняя после отката
@@ -56,6 +60,7 @@ UPDATE_GUARD_FILE = "update-guard"
 UPDATE_OK_FILE = "update-ok"
 RUNNING_FILE = "update-running"      # pid awg-bot.sh под замком установки (update, откат, сторож)
 ROLLED_MARK_FILE = "update-rolled-back"
+FIRST_FAILED_FILE = "update-first-failed"   # установщик отказал до остановки службы (awg-bot.sh, update_first_exit)
 
 DIGEST_KEY = "update_installed_digest"
 DIGEST_PREV_KEY = "update_installed_digest_prev"
@@ -165,6 +170,29 @@ def pop_rolled_mark(data_dir: Optional[str] = None) -> dict[str, Any]:
     except OSError:
         pass
     return mark if isinstance(mark, dict) else {}
+
+
+def first_failed_take(data_dir: Optional[str] = None) -> Optional[str]:
+    """Метка отказа первой половины установщика до остановки службы — прочитать и
+    убрать. Строка — версия, на которую он шёл (пусто — не узнана); метки нет —
+    None. Метку пишет только установщик, взявший замок, и снимает следующий: она
+    всегда о последнем установщике, а отметка ожидания итога, записанная до его
+    запуска, — о нём же."""
+    files = host().files
+    path = data_path(FIRST_FAILED_FILE, data_dir)
+    if not files.exists(path):
+        return None
+    try:
+        ver = (files.read_text(path).split() or [""])[0][:32]
+    except OSError:
+        ver = ""
+    try:
+        files.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log.warning("метка отказа установщика не убрана: %s", e)
+    return ver
 
 
 def revert_check() -> int:

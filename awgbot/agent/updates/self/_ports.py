@@ -76,6 +76,10 @@ class Marks(Protocol):
 
     def mark_alive(self, reason: str) -> bool: ...
 
+    def first_failed_take(self) -> str | None:
+        """Метка отказа первой половины установщика до остановки службы — прочитать и
+        убрать: версия, на которую шёл установщик (пусто — не узнана); метки нет — None."""
+
 
 class Generation(Protocol):
     """Поколение AmneziaWG у хоста."""

@@ -1,0 +1,51 @@
+{
+ "script": "routing-gw-setup.sh:LAN_SERVICES:SVCEOF",
+ "argv": "'<T>/in/peer.conf'",
+ "env": {},
+ "rc": 1,
+ "stdout": [
+  ""
+ ],
+ "stderr": [
+  "dnsmasq --test отверг записи SMB — откатываю",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 60 9",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp",
+   "rc": 0
+  },
+  {
+   "cmd": "dnsmasq --test '--conf-dir=<R>/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new'",
+   "rc": 1
+  }
+ ],
+ "tree": {
+  "<R>/etc/dnsmasq.d/awg-gw-peer-services.conf": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/var/lib/awg-gw/": {
+   "mode": "0755"
+  },
+  "<R>/var/lib/awg-gw/lists.lock": {
+   "mode": "0644",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  },
+  "<R>/var/lib/awg-gw/rollback/": {
+   "mode": "0755"
+  }
+ },
+ "gone": []
+}

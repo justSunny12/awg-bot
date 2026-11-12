@@ -1,0 +1,193 @@
+{
+ "script": "install/routing-gw-setup.sh",
+ "argv": "--join '<T>/in/link.conf'",
+ "env": {
+  "LINK_IF": "awglink"
+ },
+ "rc": 1,
+ "stdout": [
+  "Параметры (определены автоматически, переопределяются переменными):",
+  "  интерфейс линка    : awglink",
+  "  конфиг на хосте    : <R>/etc/amnezia/amneziawg/awglink.conf",
+  "  пользователи AWG   : 10.8.1.0/24",
+  "  выход в интернет   : eth0",
+  "  роутер             : — (своих подсетей нет; шлюз маршрута 192.168.1.1)",
+  "  локальные сети     : будут ЗАКРЫТЫ для пользователей (все приватные диапазоны)",
+  "",
+  "── Линк по команде подключения → <R>/etc/amnezia/amneziawg/awglink.conf",
+  "  $ nft -f <R>/etc/awg-gw/join.nft",
+  "  $ install -m 600 <R>/etc/awg-gw/.conf-in.000001 <R>/etc/amnezia/amneziawg/awglink.conf",
+  "  $ <T>/fake/awg-quick down awglink 2>/dev/null || true",
+  "ОШИБКА: линк по команде подключения не поднялся",
+  ""
+ ],
+ "stderr": [
+  "  $ install -m 0755 <R>/opt/awg-bot/install/routing-gw-setup.sh <R>/usr/local/sbin/routing-gw-setup.sh",
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "flock -w 300 7",
+   "rc": 0
+  },
+  {
+   "cmd": "mktemp '<R>/etc/awg-gw/.conf-in.XXXXXX'",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  },
+  {
+   "cmd": "ip route show default",
+   "rc": 0
+  },
+  {
+   "cmd": "ip -4 route show scope link",
+   "rc": 0
+  },
+  {
+   "cmd": "nft -c -f '<R>/etc/awg-gw/join.nft.tmp'",
+   "files": {
+    "<R>/etc/awg-gw/join.nft.tmp": [
+     "#!<R>/usr/sbin/nft -f",
+     "# awg-bot (шлюз): карантин линка до подтверждения кода подключения.",
+     "# Снимает полный прогон обвязки (--apply) после сопряжения.",
+     "table inet awg_gw_join",
+     "delete table inet awg_gw_join",
+     "table inet awg_gw_join {",
+     "    chain input {",
+     "        type filter hook input priority -1; policy accept;",
+     "        iifname \"awglink\" ct state established,related accept",
+     "        iifname \"awglink\" drop",
+     "    }",
+     "    chain forward {",
+     "        type filter hook forward priority -1; policy accept;",
+     "        iifname \"awglink\" drop",
+     "        oifname \"awglink\" drop",
+     "    }",
+     "}",
+     ""
+    ]
+   },
+   "rc": 0
+  },
+  {
+   "cmd": "nft -f '<R>/etc/awg-gw/join.nft'",
+   "files": {
+    "<R>/etc/awg-gw/join.nft": [
+     "#!<R>/usr/sbin/nft -f",
+     "# awg-bot (шлюз): карантин линка до подтверждения кода подключения.",
+     "# Снимает полный прогон обвязки (--apply) после сопряжения.",
+     "table inet awg_gw_join",
+     "delete table inet awg_gw_join",
+     "table inet awg_gw_join {",
+     "    chain input {",
+     "        type filter hook input priority -1; policy accept;",
+     "        iifname \"awglink\" ct state established,related accept",
+     "        iifname \"awglink\" drop",
+     "    }",
+     "    chain forward {",
+     "        type filter hook forward priority -1; policy accept;",
+     "        iifname \"awglink\" drop",
+     "        oifname \"awglink\" drop",
+     "    }",
+     "}",
+     ""
+    ]
+   },
+   "rc": 0
+  },
+  {
+   "cmd": "ip link show awglink",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick down awglink",
+   "conf": "dc9fb6ac6ed06672",
+   "rc": 0
+  },
+  {
+   "cmd": "awg-quick up awglink",
+   "conf": "dc9fb6ac6ed06672",
+   "rc": 1
+  }
+ ],
+ "tree": {
+  "<R>/etc/amnezia/amneziawg/awglink.conf": {
+   "mode": "0600",
+   "sha256": "dc9fb6ac6ed06672f149e84f6f6a4266e4707348374e86bf4b8bd96da44077b6",
+   "text": [
+    "[Interface]",
+    "Address = 10.99.99.2/30",
+    "PrivateKey = <DUMMY-lkj>",
+    "Jc = 5",
+    "Jmin = 10",
+    "Jmax = 50",
+    "S1 = 20",
+    "S2 = 30",
+    "S3 = 40",
+    "S4 = 50",
+    "H1 = 100000-150000",
+    "H2 = 600000000-600100000",
+    "H3 = 1100000000-1100100000",
+    "H4 = 1600000000-1600100000",
+    "",
+    "[Peer]",
+    "PublicKey = <DUMMY-lkpubj>",
+    "PresharedKey = <DUMMY-lkpskj>",
+    "Endpoint = 203.0.113.10:443",
+    "AllowedIPs = 10.99.99.0/30",
+    "PersistentKeepalive = 25-35",
+    ""
+   ]
+  },
+  "<R>/etc/awg-gw/": {
+   "mode": "0755"
+  },
+  "<R>/etc/awg-gw/join.nft": {
+   "mode": "0644",
+   "sha256": "f568a7fe5401b098e1f742d93a5d39fc6c76800563e012ace02c13df2d93ff28",
+   "text": [
+    "#!<R>/usr/sbin/nft -f",
+    "# awg-bot (шлюз): карантин линка до подтверждения кода подключения.",
+    "# Снимает полный прогон обвязки (--apply) после сопряжения.",
+    "table inet awg_gw_join",
+    "delete table inet awg_gw_join",
+    "table inet awg_gw_join {",
+    "    chain input {",
+    "        type filter hook input priority -1; policy accept;",
+    "        iifname \"awglink\" ct state established,related accept",
+    "        iifname \"awglink\" drop",
+    "    }",
+    "    chain forward {",
+    "        type filter hook forward priority -1; policy accept;",
+    "        iifname \"awglink\" drop",
+    "        oifname \"awglink\" drop",
+    "    }",
+    "}",
+    ""
+   ]
+  },
+  "<R>/opt/awg-bot/install/gw-wg-allow.list": {
+   "mode": "0644",
+   "text": "seed"
+  },
+  "<R>/run/awg-gw-apply.lock": {
+   "mode": "0600",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "text": [
+    ""
+   ]
+  },
+  "<R>/usr/local/sbin/routing-gw-setup.sh": {
+   "mode": "0755",
+   "text": "= script"
+  }
+ },
+ "gone": []
+}

@@ -75,6 +75,10 @@ class _Marks:
         from awgbot.domain.selfupdate import marks
         return marks.mark_alive(reason)
 
+    def first_failed_take(self):
+        from awgbot.domain.selfupdate import marks
+        return marks.first_failed_take()
+
 
 class _Generation:
     def target_generation(self) -> int:

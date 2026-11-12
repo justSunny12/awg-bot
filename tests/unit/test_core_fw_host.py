@@ -299,13 +299,15 @@ def test_the_first_put_checks_writes_loads_and_pins_the_table(box):
 def test_the_same_table_does_not_touch_the_host(accepted):
     n = len(accepted.host.events)
     assert accepted.g.put(SPEC) == HostPut(False, False)
-    assert accepted.since(n) == [], "та же таблица — ни проверки, ни файла, ни ядра"
+    assert all(e.kind == "run" and e.argv[:2] == ("nft", "-j") for e in accepted.since(n)), \
+        "та же таблица на месте — только чтение ядра: ни проверки, ни файла, ни постановки"
 
 
-def test_another_table_is_not_pinned_again_and_the_include_is_not_doubled(accepted):
+def test_another_table_is_pinned_again_and_the_include_is_not_doubled(accepted):
     n = len(accepted.host.events)
     assert accepted.g.put(OTHER) == HostPut(True, False)
-    assert GUARD_ENABLE not in [e.argv for e in accepted.since(n)], "закрепление — только при первом появлении"
+    assert GUARD_ENABLE in [e.argv for e in accepted.since(n)], "закрепление — при каждой постановке"
+    assert accepted.host.files[MAIN_CONF].data.decode().count("include") == 1
     assert accepted.file() == accepted.kernel.text == render(OTHER)
 
 
@@ -618,7 +620,8 @@ def test_restore_with_a_mark_returns_the_accepted_table(accepted):
 def test_restore_without_a_mark_touches_nothing(accepted):
     n = len(accepted.host.events)
     accepted.guard().restore()
-    assert accepted.since(n) == []
+    assert all(e.kind == "run" and e.argv[:2] == ("nft", "-j") for e in accepted.since(n)), \
+        "таблица на месте — старт только читает ядро"
 
 
 def test_a_mark_without_an_accepted_table_is_just_removed(box):

@@ -1,0 +1,36 @@
+{
+ "script": "install/awg-admin-dns-setup.sh",
+ "argv": "remove",
+ "env": {},
+ "rc": 0,
+ "stdout": [
+  "[admin-dns] резолвер админа снят",
+  ""
+ ],
+ "stderr": [
+  ""
+ ],
+ "calls": [
+  {
+   "cmd": "id -u",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl disable --now awgbot-admin-dns",
+   "rc": 0
+  },
+  {
+   "cmd": "systemctl daemon-reload",
+   "rc": 0
+  },
+  {
+   "cmd": "ip link del awgadmdns",
+   "rc": 0
+  }
+ ],
+ "tree": {},
+ "gone": [
+  "<R>/etc/awgbot-admin-dns/dnsmasq.conf",
+  "<R>/etc/systemd/system/awgbot-admin-dns.service"
+ ]
+}
