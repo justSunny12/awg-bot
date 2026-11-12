@@ -7,27 +7,36 @@
 Секретное (ключи клона) идёт скрипту вводом и в файлы хранилища гостя (0600),
 в аргументы и журнал не попадает. Строки «ВНИМАНИЕ» скрипта при коде 0 — в
 журнал предупреждением.
+
+Гостевой экземпляр работает от своего пользователя (`GUEST_USER`), и его
+хранилище и диск — его каталоги: core пишет туда только закладкой
+(`Host.place` — ссылка на пути не проходит), сразу с владельцем-гостем, и
+оттуда ничего не читает.
 """
 from __future__ import annotations
 
 import ipaddress
 import logging
 import os
+import pwd
 import re
 import secrets
 from pathlib import Path
-from typing import Final, Mapping
+from typing import Callable, Final, Mapping
 
 from awgbot.common import timeouts
+from awgbot.common.rsvsize import DB_SIZE_CEIL, store_mb
 from awgbot.core.job.model import Started
-from awgbot.core.os.host import Host, tail
+from awgbot.core.os.host import Host, errno_word, tail
 from awgbot.core.os.jobs import Jobs
 from awgbot.core.os.programs import AWG_BOT
 from awgbot.core.zone import net
-from awgbot.core.zone.model import Clone, KvLine, OpenState, PeerState, Probe, QuoEnv, Script, Tool, WebhookCert, ZoneNets
+from awgbot.core.zone.model import (GUEST, GUEST_USER, USER, Clone, GuestFile, KvLine, OpenState, PeerState, Probe, QuoEnv,
+                                    Script, Tool, WebhookCert, ZoneNets)
 from awgbot.core.zone.opener import OPEN_DIR, Opener
 from awgbot.proto.errors import ApiError, invalid
-from awgbot.proto.types import Addr4, IfAddr4, IfName, Port
+from awgbot.proto.transport.fds import close_all
+from awgbot.proto.types import Addr4, Fd, IfAddr4, IfName, Port
 
 log = logging.getLogger("awgbot.core")
 
@@ -61,6 +70,30 @@ _OBF_KEYS: Final = frozenset({"Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1"
 # I1…I5 — последовательность тегов специальных пакетов AWG: `<b 0x…>`, `<r 16>`, `<t>`, `<rc 8>`, … (до 8192 знаков)
 _ITAG_KEYS: Final = frozenset({"I1", "I2", "I3", "I4", "I5"})
 _ITAGS: Final = re.compile(r"(?:<[a-z]{1,3}(?: (?:0x[0-9A-Fa-f]{1,4096}|[0-9]{1,10}))?>){1,64}")
+# файлы гостю при живом госте (`guest_put`): имя → (каталог, предел байт, права); других имён нет
+GUEST_FILES: Final = {"rep.bin": (VAR_DIR, DB_SIZE_CEIL, 0o600),       # снимок реплики под K — на диск гостя
+                      "tg_pool.json": (RUN_DIR, 64 * 1024, 0o644),       # пул адресов Telegram: секретов в нём нет
+                      "tg_take": (RUN_DIR, 64, 0o600)}                   # отметка «ставь вебхук»
+PSK_NAME: Final = "wireguard_psk.key"                 # общий ключ сервера в каталоге конфигов клона (его читает гость)
+# состояние юнита гостя, при котором хранилище можно монтировать заново пустым; прочее — «работает или не узнать»
+_IDLE: Final = frozenset({"inactive", "failed"})
+
+
+def guest_ids() -> tuple[int, int]:
+    """uid и gid пользователя гостевого экземпляра; его нет — `failed{why: user}`."""
+    try:
+        got = pwd.getpwnam(GUEST_USER)
+    except KeyError:
+        raise ApiError("failed", {"why": USER}) from None
+    return got.pw_uid, got.pw_gid
+
+
+def shared_psk(clone: Clone) -> str | None:
+    """Общий ключ сервера по пирам клона: пиров основы заводит её бот, и ключ у них
+    один. Ключ один у всех пиров, где он есть, — он; разные или ни одного — `None`
+    (не угадываем)."""
+    got = {str(p.psk) for p in clone.peers if p.psk}
+    return next(iter(got)) if len(got) == 1 else None
 
 
 def opt_ok(key: str, value: str) -> bool:
@@ -126,13 +159,16 @@ def parse_kv(text: str) -> tuple[KvLine, ...]:
 
 class Zone:
     def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, state: Path, links_dir: str | None = None,
-                 awg_bot: str = AWG_BOT, open_dir: str = OPEN_DIR) -> None:
+                 awg_bot: str = AWG_BOT, open_dir: str = OPEN_DIR,
+                 ids: Callable[[], tuple[int, int]] | None = None) -> None:
         """`scripts` — каталог скриптов зоны и зондов (с косой чертой); нет — операции
         отказывают `unavailable`. `state` — каталог core для временных файлов (конфиг
         зонда). `links_dir` — каталог сторон постоянных линков шлюзов (по умолчанию из
         окружения `RSV_LINKS_DIR` или умолчание). `awg_bot` — установщик поставки
-        (команда процесса открытия), `open_dir` — каталог core в памяти для его входа."""
+        (команда процесса открытия), `open_dir` — каталог core в памяти для его входа.
+        `ids` — uid и gid пользователя гостевого экземпляра (владелец закладок)."""
         self._host: Final = host
+        self._ids: Final = ids if ids is not None else (lambda: guest_ids())   # имя модуля — в момент вызова
         self._jobs: Final = jobs
         self._scripts: Final = scripts
         self._tmp: Final = state / "zone"
@@ -143,7 +179,7 @@ class Zone:
             if _NAME.fullmatch(name) is None:
                 raise ValueError(f"имя пространства {name!r} не по форме")
         self._opener: Final = Opener(host, scripts=scripts, awg_bot=awg_bot, open_dir=_dir(open_dir), run_dir=RUN_DIR,
-                                     var_dir=VAR_DIR, state_dir=STATE_DIR)
+                                     var_dir=VAR_DIR, state_dir=STATE_DIR, ids=self._ids)
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def plan(self, nets: ZoneNets) -> tuple[KvLine, ...]:
@@ -199,11 +235,16 @@ class Zone:
             if probe_port:
                 env["GUEST_PROBE_PORT"] = str(int(probe_port))
 
+        psk = shared_psk(clone)
+
         def work() -> Script:
             folder = f"{RUN_DIR}/awg"
             self._host.mkdir(folder, mode=0o700)
+            ids = self._ids()
             for name, body in extra_texts.items():       # конфиги дополнительных клонов — в хранилище, скрипт поднимет их
-                self._host.write(f"{folder}/{name}.conf", body.encode("utf-8"), mode=0o600)
+                self._host.place(folder, f"{name}.conf", body.encode("utf-8"), mode=0o600, owner=ids)
+            if psk:                                      # общий ключ сервера — гостю: конфиги новых устройств и зонды
+                self._host.place(folder, PSK_NAME, f"{psk}\n".encode("utf-8"), mode=0o600, owner=ids)
             return self._run(["--take"], env, TAKE_S, stdin=text.encode("utf-8"))
         return Started(self._jobs.start("zone", work))
 
@@ -269,9 +310,41 @@ class Zone:
         if done.code != 0:
             raise ApiError("failed", {"cmd": "systemctl", "why": "stop", "code": done.code, "tail": tail(done.err or done.out)})
 
+    def guest_put(self, name: GuestFile, data: Fd) -> None:
+        try:                                             # дескриптор — свой экземпляр: закрыть при любом исходе
+            spec = GUEST_FILES.get(name)
+            if spec is None:
+                raise invalid("name", "name")
+            folder, limit, mode = spec
+            ids = self._ids()
+            try:
+                self._host.place(folder, name, data, mode=mode, owner=ids, limit=limit)
+            except OSError as e:
+                raise ApiError("failed", {"why": "write", "os": errno_word(e)}) from None
+        finally:
+            close_all((data,))
+        log.info("гостю положен %s", name)
+
+    def _store_fresh(self, size_mb: int) -> None:
+        """Хранилище гостя — заново пустым (`--store-fresh`): прежний гость мог оставить
+        в нём файлы и ссылки, а процесс открытия заполняет его от root. Гость работает
+        или systemd о нём не ответил — `busy`, хранилище не тронуто."""
+        try:
+            got = self._host.run(["systemctl", "is-active", GUEST_UNIT], timeout=SHOW_S, ok=range(256))
+            idle = got.out.strip() in _IDLE
+        except ApiError:
+            idle = False
+        if not idle:
+            raise ApiError("busy", {"why": GUEST})
+        done = self._run(["--store-fresh"], {**self._paths(), "GUEST_STORE_MB": str(int(size_mb))}, STORE_S)
+        if not done.ok:
+            raise ApiError("failed", {"cmd": SCRIPT, "why": "script", "tail": tail(done.out)})
+
     # ── процесс открытия резерва ─────────────────────────────────────────────
     def open_start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int) -> None:
-        self._opener.start(data, await_k, pkg_bytes, db_bytes, rep_bytes)
+        # размер — тот же, каким агент монтировал хранилище перед запуском: по большей из баз, иначе по пакету
+        self._opener.start(data, await_k, pkg_bytes, db_bytes, rep_bytes,
+                           before=lambda: self._store_fresh(store_mb(db_bytes or pkg_bytes)))
 
     def open_send(self, line: str) -> None:
         self._opener.send(line)
@@ -335,9 +408,12 @@ class Zone:
         return {"QUO_NS": QUO_NS, "QUO_CONF_DIR": QUO_DIRS[env.role], "QUO_PORT": str(int(env.port))}
 
     # ── хост ─────────────────────────────────────────────────────────────────
-    def _env(self, nets: ZoneNets) -> dict[str, str]:
+    def _paths(self) -> dict[str, str]:
         return {"RSV_ZONE": ZONE, "RSV_RUN": RUN_DIR, "RSV_VAR": VAR_DIR, "RSV_STATE_DIR": STATE_DIR,
-                "RSV_LINKS_DIR": self._links, "ZONE_CIDR": str(nets.zone_cidr), "ZONE_RF_CIDR": str(nets.rf_cidr),
+                "RSV_LINKS_DIR": self._links}
+
+    def _env(self, nets: ZoneNets) -> dict[str, str]:
+        return {**self._paths(), "ZONE_CIDR": str(nets.zone_cidr), "ZONE_RF_CIDR": str(nets.rf_cidr),
                 "ZONE_TG_CIDR": str(nets.tg_cidr), "ZONE_POOL": str(nets.pool), "RF_TABLE": str(int(nets.rf_table))}
 
     def _text(self, args: list[str], env: Mapping[str, str], timeout: float) -> str:

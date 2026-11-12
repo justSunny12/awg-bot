@@ -235,7 +235,7 @@ def _tick_rec_wait(self, inn: dict) -> list[tuple]:
     else:
         log.warning("резерв: имя или адрес сменённой записи не известны — факт не проверить, отметка tg_take без него")
     try:
-        rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
+        rsvzone.guest_put("tg_take", "1")
     except OSError as e:
         log.warning("резерв: отметка tg_take для бота основы не записана: %s", e)
         return []

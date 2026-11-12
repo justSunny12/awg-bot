@@ -17,7 +17,12 @@
   — в никуда, как у прежнего запуска с трубой.
 
 Сертификат вебхука гостя делает core (`openssl` — только здесь): во временные
-файлы своего каталога в памяти, затем в хранилище гостя с прежними правами.
+файлы своего каталога в памяти, затем в хранилище гостя с прежними правами —
+закладкой, владелец — пользователь гостевого экземпляра (каталог его).
+
+Перед запуском хранилище гостя монтируется заново пустым (`before` у `start`):
+в нём могли остаться файлы и ссылки прежнего гостя, а процесс открытия
+заполняет его от root.
 """
 from __future__ import annotations
 
@@ -28,7 +33,7 @@ import posixpath
 import re
 import secrets
 import threading
-from typing import Final
+from typing import Callable, Final
 
 from awgbot.common import timeouts
 from awgbot.common.rsvsize import open_memory_mb
@@ -103,12 +108,14 @@ def err_tail(text: str) -> str:
 
 class Opener:
     def __init__(self, host: Host, *, scripts: str | None, awg_bot: str, open_dir: str, run_dir: str, var_dir: str,
-                 state_dir: str, data_dir: str = APP_DATA_DIR, conf_dir: str = APP_CONF_DIR,
-                 env_file: str = APP_ENV_FILE) -> None:
+                 state_dir: str, ids: Callable[[], tuple[int, int]], data_dir: str = APP_DATA_DIR,
+                 conf_dir: str = APP_CONF_DIR, env_file: str = APP_ENV_FILE) -> None:
         """`scripts` — каталог скриптов поставки (его родитель — каталог установки,
         рабочий каталог процесса); `awg_bot` — установщик поставки, через который
-        идёт команда `reserve open`; `open_dir` — каталог core в памяти для входа."""
+        идёт команда `reserve open`; `open_dir` — каталог core в памяти для входа;
+        `ids` — uid и gid пользователя гостевого экземпляра."""
         self._host: Final = host
+        self._ids: Final = ids
         self._scripts: Final = scripts
         self._bin: Final = awg_bot
         self._open: Final = open_dir
@@ -122,7 +129,10 @@ class Opener:
         self._line: str | None = None             # куда ляжет вторая строка, пока процесс её ждёт
 
     # ── запуск ───────────────────────────────────────────────────────────────
-    def start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int) -> None:
+    def start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int,
+              before: Callable[[], None] = lambda: None) -> None:
+        """`before` — до всего остального под замком (хранилище гостя заново пустым);
+        его отказ — отказ запуска, ничего больше не тронуто."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         if not self._host.exists(self._bin):
@@ -130,6 +140,7 @@ class Opener:
         base = posixpath.dirname(self._scripts.rstrip("/"))
         memory = open_memory_mb(pkg_bytes, db_bytes, rep_bytes)
         with self._lock:
+            before()
             self._line = None
             for folder in (self._var, self._state, self._open):
                 self._dirs(folder)
@@ -198,6 +209,7 @@ class Opener:
         tag = secrets.token_hex(8)
         tmp_key, tmp_crt = f"{self._open}/cert-{tag}.key", f"{self._open}/cert-{tag}.crt"
         key, crt = f"{self._run}/webhook.key", f"{self._run}/webhook.crt"
+        ids = self._ids()
         try:
             done = self._host.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
                                    "-nodes", "-keyout", tmp_key, "-out", tmp_crt, "-days", "3650", "-subj", f"/CN={host}",
@@ -208,8 +220,8 @@ class Opener:
                 key_pem, crt_pem = self._host.read(tmp_key, limit=64 * 1024), self._host.read(tmp_crt, limit=64 * 1024)
             except OSError as e:
                 raise ApiError("failed", {"cmd": "openssl", "why": "read", "os": errno_word(e)}) from None
-            self._write(key, key_pem, mode=0o600)
-            self._write(crt, crt_pem, mode=0o644)            # сертификат — как его клал openssl (umask службы)
+            self._place(key, key_pem, mode=0o600, owner=ids)
+            self._place(crt, crt_pem, mode=0o644, owner=ids)  # сертификат — как его клал openssl (umask службы)
         finally:
             self._drop(tmp_key)
             self._drop(tmp_crt)
@@ -282,6 +294,14 @@ class Opener:
     def _write(self, path: str, data: bytes, *, mode: int = 0o600) -> None:
         try:
             self._host.write(path, data, mode=mode)
+        except OSError as e:
+            raise ApiError("failed", {"why": "write", "os": errno_word(e)}) from None
+
+    def _place(self, path: str, data: bytes, *, mode: int, owner: tuple[int, int]) -> None:
+        """В хранилище гостя — закладкой: каталог его, ссылка на пути не проходит."""
+        folder, name = posixpath.split(path)
+        try:
+            self._host.place(folder, name, data, mode=mode, owner=owner)
         except OSError as e:
             raise ApiError("failed", {"why": "write", "os": errno_word(e)}) from None
 

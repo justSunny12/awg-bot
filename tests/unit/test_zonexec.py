@@ -67,7 +67,7 @@ def test_outside_the_guest_nothing_is_launched(monkeypatch):
 
 
 def test_the_list_is_closed_and_says_why():
-    assert set(zonexec.PROGRAMS) == {"awg", "awg-quick", "ip", "nft", "iptables", "ping", "dnsmasq"}
+    assert set(zonexec.PROGRAMS) == {"awg", "ip", "nft", "iptables", "ping", "dnsmasq"}
     assert all(why.strip() and callable(ok) for why, ok in zonexec.PROGRAMS.values())
     assert "systemctl" not in zonexec.PROGRAMS, "systemd хоста гостю закрыт"
 
@@ -188,25 +188,27 @@ def test_facts_run_the_same_probes_and_read_the_unit_file(monkeypatch, tmp_path)
     assert not [a for a in zone.argv() if a[0] == "systemctl"]
 
 
-def test_applying_the_conf_is_strip_then_syncconf_from_one_budget(monkeypatch, tmp_path):
-    """Прежде — один сценарий оболочки со сроком 15 с; теперь две программы из того же запаса."""
+def test_applying_the_conf_is_a_code_strip_then_syncconf_from_one_budget(monkeypatch, tmp_path):
+    """Срез расширений awg-quick — кодом (гость не root, `awg-quick strip` требует root): из
+    программ остаётся одна syncconf со сроком из прежнего запаса 15 с, во временном файле — срез."""
     monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
     monkeypatch.setattr(config, "CONF_PATH", _conf(tmp_path))
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
-    zone = ZoneRuns(monkeypatch).on(("awg-quick", "strip"), (0, b"[Interface]\n", b""))
+    fed = []
+    zone = ZoneRuns(monkeypatch).on(("awg", "syncconf"), lambda a, i: fed.append(open(a[3]).read()) or (0, b"", b""))
     awg.apply_config()
-    (strip, _s, t1), (sync, _s2, t2) = zone.runs
-    assert strip == ("awg-quick", "strip", str(tmp_path / "awg0.conf")) and t1 == 15
-    assert sync[:3] == ("awg", "syncconf", "awg0") and 1 <= t2 <= 15
-
-
-def test_a_failed_strip_is_refused_without_syncconf_and_without_its_stderr(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
-    monkeypatch.setattr(config, "CONF_PATH", _conf(tmp_path))
-    monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
-    zone = ZoneRuns(monkeypatch).on(("awg-quick", "strip"), (1, b"", b"Warning: world accessible"))
-    with pytest.raises(awg.AwgError) as ei:
-        awg.apply_config()
-    assert "world accessible" not in str(ei.value)
-    assert zone.argv() == [("awg-quick", "strip", str(tmp_path / "awg0.conf"))]
+    [(sync, _s, t)] = zone.runs
+    assert sync[:3] == ("awg", "syncconf", "awg0") and 1 <= t <= 15
+    assert fed == [f"[Interface]\nPrivateKey = {KEY}\n\n"], fed
     assert sorted(p.name for p in tmp_path.iterdir()) == ["awg0.conf"], "временный файл остался"
+
+
+def test_an_unreadable_conf_is_refused_without_syncconf(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "CONF_PATH", str(tmp_path / "awg0.conf"))
+    monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
+    zone = ZoneRuns(monkeypatch)
+    with pytest.raises(awg.AwgError):
+        awg.apply_config()
+    assert zone.argv() == []
+    assert list(tmp_path.iterdir()) == [], "временный файл остался"

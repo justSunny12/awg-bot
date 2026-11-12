@@ -30,6 +30,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
+from tests.zoneuser import fake_guest_user
 
 pytestmark = pytest.mark.unit
 
@@ -47,7 +48,7 @@ class _Host:
         self.log = tmp / "calls.log"
         self.log.write_text("", encoding="utf-8")
         self.state_dir = tmp / "state"
-        fake_cmd(self.bin / "id", 'case "$1" in -u) echo 0 ;; *) echo "uid=0" ;; esac\n')
+        fake_guest_user(self.bin)
         fake_cmd(self.bin / "modinfo", ('[ "$1" = sch_cake ] && exit 0\n' if cake else "") + "exit 1\n")
         route = json.dumps([{"dst": "default", "gateway": "203.0.113.1", "dev": wan}] if wan else [])
         fake_cmd(self.bin / "ip",

@@ -37,6 +37,7 @@ KINDS: Final[dict[str, frozenset[str]]] = {
     "iface": frozenset({"owner", "reads", "grant"}),
     "conf": frozenset({"owner", "reads"}),
     "sock": frozenset({"owner", "reads"}),
+    "user": frozenset({"owner", "reads"}),
     "job": frozenset({"owner"}),
     "op": frozenset({"owner", "clients"}),
     "tool": frozenset({"part"}),

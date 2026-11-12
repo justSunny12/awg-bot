@@ -209,14 +209,19 @@ pl_stop() {
 
 # Гость: юнит зоны ходил бы в настоящий Telegram (и venv у него —
 # /opt/awg-bot) — его гасим и запускаем tests/lab/guest_main.py в пространстве зоны
-# с окружением из хранилища гостя и макетом Bot API (через veth и NAT зоны).
+# с окружением из хранилища гостя и макетом Bot API (через veth и NAT зоны) — так же,
+# как юнит: от пользователя гостя (его заводит скрипт зоны) с двумя сетевыми
+# привилегиями внешними. Каталог команд гостя — его (он пишет туда ответы).
 PL_GUEST_PID=""
 pl_guest_start() {
     local run=/run/awg-bot-guest
     systemctl stop awg-bot-guest.service 2>/dev/null
     [ -s "$run/env" ] || pl_fail "в хранилище гостя нет env — процесс открытия не дошёл до store"
-    mkdir -p "$PL/G"
-    (cd "$PL_ROOT" && set -a && . "$run/env" && set +a && exec nsenter --net=/run/netns/awg-guest env AWG_BOT_GUEST=1 \
+    id -u awg-guest >/dev/null 2>&1 || pl_fail "пользователя гостя нет — скрипт зоны его не завёл"
+    mkdir -p "$PL/G"; chown awg-guest:awg-guest "$PL/G"
+    (cd "$PL_ROOT" && set -a && . "$run/env" && set +a && exec nsenter --net=/run/netns/awg-guest \
+        setpriv --reuid=awg-guest --regid=awg-guest --init-groups --inh-caps=+net_admin,+net_raw \
+        --ambient-caps=+net_admin,+net_raw env AWG_BOT_GUEST=1 \
         AWG_BOT_CONF_DIR="$run/conf" AWG_BOT_DATA_DIR="$run/data" AWG_BOT_ENV="$run/env" \
         LAB_BOTAPI="http://${PL_GW[B]}:8081" LAB_GUEST_CMD="$PL/G" LAB_CONST="${LAB_CONST:-}" PYTHONPATH="$PL_ROOT" \
         "$PY" -m tests.lab.guest_main) \

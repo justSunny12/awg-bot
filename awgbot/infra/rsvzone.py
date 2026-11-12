@@ -13,7 +13,10 @@ rsvzone.py — гостевая зона резерва глазами аген�
 хранилище сам, `take(extra=…)` передаёт скрипту только имя и адрес. Хранилище гостя (`/run/awg-bot-guest`, tmpfs в памяти) заполняет
 процесс открытия (tools/rsvopen.py) — здесь только имена файлов, которые
 знают обе стороны: ключ пакета, настройки вебхука, пул адресов Telegram,
-отметка «право отвечать в Telegram — у гостя».
+отметка «право отвечать в Telegram — у гостя». Гостевой экземпляр работает от
+своего пользователя, и после подъёма зоны его каталоги — его: файлы ему кладёт
+служба хоста (`guest_put`), данные оттуда читаются без следования ссылкам
+(`guest_read`, `guest_json`).
 
 Пакеты зоны (`ZONE_TOOLS`: dnsmasq, conntrack) скрипт не ставит — их ставит
 `install_tools` (apt-get у core, без вопросов); нет apt-get — ZoneError с тем,
@@ -55,6 +58,18 @@ TG_POOL_FILE = RUN_DIR / "tg_pool.json"         # пул адресов Telegram
 TG_TAKE_FILE = RUN_DIR / "tg_take"              # отметка: ставить вебхук (факт записи)
 HOOK_SET_FILE = RUN_DIR / "hook_set"            # отметка гостя: вебхук в этом переезде уже ставил (переживает рестарт юнита)
 HOOK_FOREIGN_FILE = RUN_DIR / "hook_foreign"    # отметка гостя: вебхук не здесь — Telegram у основы (переживает рестарт юнита)
+GUEST_SOCK_OWNER = 0                            # чей файл сокета локального канала: бот резерва работает от root
+
+
+def guest_ids() -> tuple[int, int] | None:
+    """uid и gid пользователя гостевого экземпляра (его заводит скрипт зоны); нет — None."""
+    import pwd
+    from awgbot.core.zone.model import GUEST_USER
+    try:
+        got = pwd.getpwnam(GUEST_USER)
+    except KeyError:
+        return None
+    return got.pw_uid, got.pw_gid
 
 
 def links_dir(data_dir=None) -> Path:
@@ -69,12 +84,11 @@ PHASES = ("idle", "taking", "serving", "relay")
 def rep_sizes(path: Path | None = None) -> tuple[int, int]:
     """(размер файла `rep.bin`, размер его базы из открытого заголовка) — без ключа;
     снимка нет или не того формата — (0, 0)."""
+    from awgbot.infra import rsvput
     from awgbot.util.rsvpkg import seal
     p = path or REP_PATH
     try:
-        with open(p, "rb") as f:
-            head = f.read(64)
-            size = os.fstat(f.fileno()).st_size
+        head, size = rsvput.head(p, 64)                  # диск гостя: подложенное не читается и не вешает
     except OSError:
         return 0, 0
     db = seal.snapshot_db_size(head)
@@ -410,6 +424,27 @@ def guest_stop() -> tuple[bool, str]:
 
 def read_json(path: Path) -> dict:
     return jsonfile.read_dict(path)
+
+
+def guest_put(name: str, data: bytes | str) -> None:
+    """Файл гостю при живом госте (`rep.bin`, `tg_pool.json`, `tg_take`) — службой
+    хоста закладкой (`infra/rsvput.py`): каталоги гостя — его, и по имени пути root
+    туда не пишет. Отказ — `OSError`."""
+    from awgbot.infra import rsvput
+    rsvput.put(name, data)
+
+
+def guest_read(path: Path, limit: int = DB_SIZE_CEIL) -> bytes:
+    """Файл из каталога гостя — как данные: ссылка на месте файла, канал, устройство
+    или больше `limit` — `OSError` (подложенное не читается и не вешает)."""
+    from awgbot.infra import rsvput
+    return rsvput.read(path, limit)
+
+
+def guest_json(path: Path) -> dict:
+    """JSON-объект из каталога гостя тем же чтением; не прочитался — пусто."""
+    from awgbot.infra import rsvput
+    return rsvput.read_json(path)
 
 
 def write_private(path: Path, data: bytes | str, mode: int = 0o600) -> None:

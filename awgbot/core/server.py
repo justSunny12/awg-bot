@@ -118,12 +118,14 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     agent_open = frozenset({"agent", "open"})
     out.add("job", job_api.Api, JobReads(jobs), clients={"job.wait": agent_open})
     # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону (гостя запускает сам
-    # `--take`), и сертификат вебхука гостя; запускает, читает и останавливает сам процесс — только агент
+    # `--take`), сертификат вебхука гостя и отметка «ставь вебхук» гостю после записи DNS (`guest_put`:
+    # после `--take` каталоги — гостя, и root кладёт туда только закладкой службы хоста); запускает, читает
+    # и останавливает сам процесс — только агент
     zone = Zone(host, jobs, scripts=scripts, links_dir=links_dir, awg_bot=awg_bot, open_dir=open_dir,
                 state=state if state is not None else desired.root.parent)
     zone.sweep()
     out.add("zone", zone_api.Api, zone, clients={"zone.store_mount": agent_open, "zone.take": agent_open,
-                                                 "zone.webhook_cert": agent_open})
+                                                 "zone.webhook_cert": agent_open, "zone.guest_put": agent_open})
     out.add("lan", lan_api.Api, Lan(host, jobs))              # помощники локальной сети шлюза: списки, свои домены, записи соседей
     out.add("host", host_api.Api, HostOps(host, jobs, scripts=scripts))   # сам хост: порт sshd, факты, уборка сборок модуля ядра
     # установка выпуска и её служебные команды: только агенту хоста (гость и открытие резерва не обновляют)

@@ -302,7 +302,7 @@ def _tg_pool_to_guest() -> None:
     if not rsvzone.TG_POOL_FILE.exists():
         return
     try:
-        rsvzone.write_private(rsvzone.TG_POOL_FILE, json.dumps({"pool": list(nftguard.tg_pool())}))
+        rsvzone.guest_put("tg_pool.json", json.dumps({"pool": list(nftguard.tg_pool())}))
     except OSError as e:
         log.info("пул Telegram: файл пула гостя не обновлён: %s", e)
 

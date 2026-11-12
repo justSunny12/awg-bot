@@ -76,7 +76,9 @@ def real_take(box, core_inproc, monkeypatch):
 
 
 def _awg_writes(core) -> list:
-    return [e for e in core.host.events if e.kind == "write" and e.path.startswith(f"{Z.RUN_DIR}/awg/")]
+    # в хранилище гостя служба хоста кладёт закладкой (`place`); общий ключ сервера рядом — не конфиг клона
+    return [e for e in core.host.events if e.kind == "place" and e.path.startswith(f"{Z.RUN_DIR}/awg/")
+            and e.path.endswith(".conf")]
 
 
 def _take_run(core):
@@ -92,9 +94,9 @@ def test_two_interfaces_give_two_configs_in_the_store_before_the_take(box, real_
     assert (clone.name, clone.addr) == ("awg0", "10.8.1.1/24"), "первым должен идти основной интерфейс AWG"
     assert [(x.name, x.addr) for x in kw["extras"]] == [("awg1", "10.8.7.1/24")], kw
     path = f"{Z.RUN_DIR}/awg/awg1.conf"
-    order = [(e.kind, e.path or e.argv[1]) for e in real_take.host.events if e.kind in ("write", "run")
+    order = [(e.kind, e.path or e.argv[1]) for e in real_take.host.events if e.kind in ("place", "run")
              and (e.path == path or e.argv[:1] == (ZONE_SCRIPT,))]
-    assert order == [("write", path), ("run", "--take")], f"конфига второго интерфейса не было к вызову скрипта: {order}"
+    assert order == [("place", path), ("run", "--take")], f"конфига второго интерфейса не было к вызову скрипта: {order}"
     conf = real_take.host.files[path].data.decode()
     assert f"PrivateKey = {_b64(3)}" in conf and "ListenPort = 51821" in conf and "AllowedIPs = 10.8.7.2/32" in conf, conf
     assert f"PrivateKey = {_b64(1)}" not in conf, "в конфиг второго интерфейса попал ключ первого"
@@ -135,13 +137,13 @@ def test_a_second_config_that_cannot_be_written_fails_the_opening_with_the_reaso
     срывается с этой причиной, скрипт зоны не запускается: иначе клон окна
     переезда не поднят, а процесс докладывает «готово»."""
     _package(box, [("awg0", LIVE), ("awg1", LIVE2)])
-    real = real_take.host.write
+    real = real_take.host.place
 
-    def write(path, data, *, mode=0o600):
-        if path.endswith("/awg1.conf"):
+    def place(folder, name, source, *, mode, owner, limit=1 << 20):
+        if name == "awg1.conf":
             raise OSError(28, "нет места")
-        return real(path, data, mode=mode)
-    monkeypatch.setattr(real_take.host, "write", write)
+        return real(folder, name, source, mode=mode, owner=owner, limit=limit)
+    monkeypatch.setattr(real_take.host, "place", place)
     assert box.open(k=box.k.hex()) == 1, box.out
     st = rsvzone.open_status()
     assert st["step"] == "fail" and "нет места" in st["reason"], st

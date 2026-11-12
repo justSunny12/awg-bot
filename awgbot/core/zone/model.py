@@ -35,6 +35,11 @@ CertHost = Annotated[str, Min(1), Max(253)]   # адрес (IP) или имя DN
 NOT_WAITING = "not_waiting"              # процесс открытия запущен не с ожиданием конверта или уже получил его
 NOT_RUNNING = "not_running"              # процесс открытия не работает: не запускался или уже завершился
 DIR = "dir"                              # `failed{why: dir, path}`: каталог зоны не создан
+GUEST_USER = "awg-guest"                 # системный пользователь гостевого экземпляра (заводит скрипт зоны)
+# файлы, которые агент кладёт гостю при живом госте (`guest_put`): каталог, предел и права — у core
+GuestFile = Literal["rep.bin", "tg_pool.json", "tg_take"]
+USER = "user"                            # `failed{why: user}`: пользователя гостевого экземпляра на хосте нет
+GUEST = "guest"                          # `busy{why: guest}`: гостевой экземпляр работает — хранилище не трогается
 
 
 @dataclass(frozen=True)
@@ -120,4 +125,4 @@ class WebhookCert:
 __all__ = ["PEERS", "EXTRAS", "ADDRS", "KV", "STORE_MB_MAX", "MEM_MB_MAX", "Tool", "Relay", "ZoneNets", "ClonePeer",
            "Clone", "QuoEnv", "QuoRole", "Probe", "KvLine", "Script", "Opt", "PeerState", "OPEN_INPUT_MAX",
            "OPEN_LINE_MAX", "SIZE_MAX", "OpenInput", "OpenLine", "Size", "OpenRun", "OpenState", "TAIL_MAX",
-           "CertHost", "WebhookCert", "NOT_WAITING", "NOT_RUNNING", "DIR"]
+           "CertHost", "WebhookCert", "NOT_WAITING", "NOT_RUNNING", "DIR", "GuestFile", "USER", "GUEST", "GUEST_USER"]

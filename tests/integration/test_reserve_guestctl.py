@@ -88,8 +88,10 @@ async def pair():
     shutil.rmtree(d, ignore_errors=True)
 
 
-async def test_the_socket_is_private_to_the_owner(pair):
-    assert stat.S_IMODE(os.stat(pair.path).st_mode) == 0o600
+async def test_the_socket_is_private_to_the_owner_and_the_guest_group(pair):
+    # гость работает не от root: подключиться к сокету может только группа его пользователя (в тестах — сам тест)
+    st = os.stat(pair.path)
+    assert stat.S_IMODE(st.st_mode) == 0o660 and st.st_gid == os.getgid()
 
 
 async def test_a_new_guest_gets_the_state_and_the_reserve_learns_the_online_count(pair):

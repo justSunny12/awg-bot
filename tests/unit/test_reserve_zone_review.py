@@ -351,13 +351,14 @@ def test_the_guest_resolves_through_the_zone_resolver(zone):
     src = src[:src.index("\n}\n") + 2]
     r = zone.run(f'{src}\nwrite_dnsmasq "198.51.100.53 198.51.100.54" "203.0.113.1"')
     assert r.returncode == 0, r.stderr
-    assert (zone.run_dir / "resolv.conf").read_text(encoding="utf-8") == "nameserver 198.51.100.53\n", \
+    # resolv.conf, который systemd (root) привязывает гостю, — в каталоге состояния зоны, не в хранилище гостя
+    assert (zone.state_dir / "resolv.conf").read_text(encoding="utf-8") == "nameserver 198.51.100.53\n", \
         "resolv.conf гостя не на первый адрес резолвера зоны"
 
 
 def test_the_guest_unit_binds_the_zone_resolv_conf(tmp_path):
     text = _unit_text(tmp_path)
-    assert "BindReadOnlyPaths=/run/awg-bot-guest/resolv.conf:/etc/resolv.conf" in text.splitlines(), \
+    assert "BindReadOnlyPaths=/run/awg-bot/rsv/resolv.conf:/etc/resolv.conf" in text.splitlines(), \
         "бот основы в зоне резолвит через 127.0.0.53 хоста — там никого нет"
 
 
@@ -366,7 +367,7 @@ def test_take_writes_the_resolv_conf_before_the_guest_unit_starts(zone):
     обязан лечь до `systemctl restart awg-bot-guest`."""
     seen = zone.tmp / "seen"
     fake_cmd(zone.bin / "systemctl", f'echo "systemctl $*" >> {zone.log}\n'
-                                     f'[ -f "{zone.run_dir}/resolv.conf" ] && echo "$*" >> {seen}\nexit 0\n')
+                                     f'[ -f "{zone.state_dir}/resolv.conf" ] && echo "$*" >> {seen}\nexit 0\n')
     (zone.run_dir / "env").parent.mkdir(parents=True, exist_ok=True)
     (zone.run_dir / "env").write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")
     src = LIB[LIB.index("write_dnsmasq() {"):]

@@ -11,6 +11,9 @@
 только в гостевом экземпляре. На хосте эти пути не исполняются (там программы
 запускает служба хоста), и случайный вызов отказывает, а не запускает программу.
 
+Гость работает не от root: программы перечня обходятся двумя сетевыми
+привилегиями, а то, что требует root (`awg-quick strip` перезапускает себя
+через sudo), делается кодом — срез конфига клона (`infra/awg/quickstrip.py`).
 Чтение и запись файлов зоны идут кодом, без программ (`infra/awg/seam.py`);
 перезапуск резолвера зоны делает сам systemd по изменению файла списков (юнит
 наблюдения за путём, `install/reserve-zone-setup.sh`) — `systemctl` гостю не
@@ -32,10 +35,6 @@ def _awg(args: list[str]) -> bool:
     return bool(args) and args[0] in ("show", "set", "setconf", "syncconf", "pubkey")
 
 
-def _awg_quick(args: list[str]) -> bool:
-    return bool(args) and args[0] == "strip"
-
-
 def _iptables(args: list[str]) -> bool:
     # только `-w <секунды> -S FORWARD` и `-w <секунды> -D FORWARD …`: прочесть цепочку и снять своё прежнее
     return len(args) >= 4 and args[0] == "-w" and args[2] in ("-S", "-D") and args[3] == "FORWARD"
@@ -54,7 +53,6 @@ def _any(args: list[str]) -> bool:
 PROGRAMS: dict[str, tuple[str, Callable[[list[str]], bool]]] = {
     "awg": ("пиры и состояние своих клонов: show, set, setconf, syncconf; pubkey — ключ из закрытого через stdin",
             _awg),
-    "awg-quick": ("только strip: конфиг клона без расширений awg-quick для awg syncconf", _awg_quick),
     "ip": ("адреса, ссылки, правила и маршруты в пространстве зоны (политика транзита, второй адрес клона, "
            "его перезапуск, факты обвязки)", _any),
     "nft": ("таблицы зоны: блокировки, транзит, адреса в туннеле, учёт РФ-трафика", _any),

@@ -33,6 +33,7 @@ import pytest
 from awgbot.infra.routing import feeds
 from awgbot.infra.routing.base import RoutingError
 from tests.conftest import fake_cmd
+from tests.zoneuser import fake_guest_user
 from tests.zonekit import ZoneRuns, resolver_watch
 
 pytestmark = pytest.mark.unit
@@ -70,7 +71,9 @@ def test_the_write_returns_only_after_the_restart_happened(tmp_path, monkeypatch
     def systemd():
         assert placed.wait(10)
         assert not done, "запись вернулась до перезапуска"
-        Path(feeds.applied_path(str(path))).write_text(TEXT, encoding="utf-8")
+        mark = Path(feeds.applied_path())
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(TEXT, encoding="utf-8")
     done: list[bool] = []
     t = threading.Thread(target=systemd)
     t.start()
@@ -98,7 +101,9 @@ def test_an_old_mark_with_the_same_text_does_not_count(tmp_path, monkeypatch):
     за перезапуск по этой записи не сходит."""
     path = tmp_path / "dnsmasq-rf.conf"
     path.write_text("# прежние\n", encoding="utf-8")
-    Path(feeds.applied_path(str(path))).write_text(TEXT, encoding="utf-8")
+    mark = Path(feeds.applied_path())
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text(TEXT, encoding="utf-8")
     ZoneRuns(monkeypatch)
     resolver_watch(monkeypatch, restarts=False)
     monkeypatch.setattr(feeds, "APPLY_WAIT_S", 0)
@@ -116,9 +121,13 @@ def test_the_same_text_is_neither_checked_nor_restarted(tmp_path, monkeypatch):
 
 
 def test_the_mark_is_where_the_restart_unit_puts_it():
-    assert feeds.applied_path("/run/awg-bot-guest/dnsmasq-rf.conf") == "/run/awg-bot-guest/dnsmasq-rf.applied"
-    assert "ExecStartPost=/bin/cp -f $RUN/dnsmasq-rf.conf $RUN/dnsmasq-rf.applied" in SRC
-    assert 'say "conf-file=$RUN/dnsmasq-rf.conf"' in SRC, "резолвер зоны читает не тот файл, за которым следят"
+    """Отметка — в каталоге состояния зоны (гость туда не пишет), там же и списки,
+    которые читает резолвер; следят — за файлом гостя в хранилище."""
+    from awgbot.infra import rsvzone
+    assert feeds.applied_path() == str(rsvzone.STATE_DIR / "dnsmasq-rf.applied")
+    assert 'mv -f "$tmp" "$STATE_DIR/dnsmasq-rf.applied"' in SRC
+    assert 'say "conf-file=$STATE_DIR/dnsmasq-rf.conf"' in SRC, "резолвер зоны читает не проверенную копию"
+    assert "PathChanged=$RUN/dnsmasq-rf.conf" in SRC
 
 
 # ── скрипт зоны ─────────────────────────────────────────────────────────────
@@ -129,6 +138,7 @@ class _Zone:
         self.tmp = tmp
         self.bin = tmp / "bin"
         self.bin.mkdir()
+        fake_guest_user(self.bin)
         self.units = tmp / "units"
         self.units.mkdir()
         self.log = tmp / "calls.log"
@@ -191,8 +201,9 @@ def test_the_units_watch_the_lists_and_restart_the_resolver(zone):
     assert path["PathChanged"] == [f"{run}/dnsmasq-rf.conf"] and path["Unit"] == ["awg-bot-guest-dns-reload.service"]
     reload = zone.keys("awg-bot-guest-dns-reload.service")
     assert reload["Type"] == ["oneshot"]
-    assert reload["ExecStart"] == ["/bin/systemctl restart awg-bot-guest-dns.service"]
-    assert reload["ExecStartPost"] == [f"/bin/cp -f {run}/dnsmasq-rf.conf {feeds.applied_path(run + '/dnsmasq-rf.conf')}"]
+    assert reload["ExecStart"] == ["/opt/awg-bot/install/reserve-zone-setup.sh --dns-apply"]
+    assert "ExecStartPost" not in reload, "копия по путям гостя от root"
+    assert f"RSV_STATE_DIR={zone.tmp / 'state'}" in reload["Environment"][0].split()
     assert "NetworkNamespacePath" not in reload, "перезапуск резолвера — у хоста, а не в зоне"
 
 

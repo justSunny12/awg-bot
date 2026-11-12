@@ -107,7 +107,7 @@ def test_each_class_greets_with_its_own_part_and_gets_its_operations(cls):
             ip.call(name, {})
         assert ei.value.name == "unknown_op", (cls, name, ei.value)
     if cls == "open":
-        assert mine == {"zone.store_mount", "zone.take", "zone.webhook_cert", "job.wait"}, sorted(mine)
+        assert mine == {"zone.store_mount", "zone.take", "zone.webhook_cert", "zone.guest_put", "job.wait"}, sorted(mine)
     elif cls == "agent":
         assert mine == set(d.ops), "агенту открыто не всё"
     else:

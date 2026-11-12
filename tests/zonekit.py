@@ -7,11 +7,13 @@
 
 `resolver_watch` — то, что на машине делает systemd по записи файла списков
 резолвера зоны (юнит наблюдения за путём и разовый перезапуск): как только
-гость поставил файл на место, рядом появляется отметка перезапуска с его
-текстом; `restarts` — сколько раз резолвер перезапускался.
+гость поставил файл на место, в каталоге состояния зоны появляется новая
+отметка перезапуска с его текстом (новым файлом и подменой имени, как у юнита);
+`restarts` — сколько раз резолвер перезапускался.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from typing import Any, Callable
@@ -67,7 +69,10 @@ def resolver_watch(monkeypatch, *, restarts: bool = True) -> list[str]:
     def put(tmp: str, path: str) -> None:
         real(tmp, path)
         if restarts:
-            shutil.copyfile(path, feeds.applied_path(path))
+            mark = feeds.applied_path()
+            os.makedirs(os.path.dirname(mark), exist_ok=True)
+            shutil.copyfile(path, mark + ".new")
+            os.replace(mark + ".new", mark)
             done.append(path)
     monkeypatch.setattr(feeds, "_put_in_place", put)
     return done

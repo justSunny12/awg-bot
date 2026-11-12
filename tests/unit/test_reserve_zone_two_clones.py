@@ -31,6 +31,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
+from tests.zoneuser import fake_guest_user
 
 pytestmark = pytest.mark.unit
 
@@ -53,6 +54,7 @@ class _Zone:
         self.tmp = tmp
         self.bin = tmp / "bin"
         self.bin.mkdir()
+        fake_guest_user(self.bin)
         self.log = tmp / "calls.log"
         self.log.write_text("", encoding="utf-8")
         self.nft = tmp / "nft.txt"

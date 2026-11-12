@@ -34,6 +34,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
+from tests.zoneuser import fake_guest_user
 
 pytestmark = pytest.mark.unit
 
@@ -66,7 +67,7 @@ class _Zone:
         venv = tmp_path / "inst" / "venv" / "bin"
         venv.mkdir(parents=True)
         (venv / "python").symlink_to(sys.executable)
-        fake_cmd(self.bin / "id", 'case "$1" in -u) echo 0 ;; *) echo "uid=0" ;; esac\n')
+        fake_guest_user(self.bin)
         fake_cmd(self.bin / "uname", 'case "$1" in -r) echo "6.12.47" ;; *) echo Linux ;; esac\n')
         fake_cmd(self.bin / "modinfo", "exit 0\n")
         fake_cmd(self.bin / "ip", (

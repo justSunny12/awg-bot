@@ -13,11 +13,11 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.job.model import Started
-from awgbot.core.zone.model import (ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, CertHost, Clone, KvLine, OpenInput,
-                                    OpenLine, OpenState, PeerState, Probe, QuoEnv, Relay, Script, Size, Tool,
-                                    WebhookCert, ZoneNets)
+from awgbot.core.zone.model import (ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, CertHost, Clone, GuestFile, KvLine,
+                                    OpenInput, OpenLine, OpenState, PeerState, Probe, QuoEnv, Relay, Script, Size,
+                                    Tool, WebhookCert, ZoneNets)
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Addr4, IfAddr4, IfName, Max, Min, Port
+from awgbot.proto.types import Addr4, Fd, IfAddr4, IfName, Max, Min, Port
 
 
 class Api(Protocol):
@@ -112,6 +112,16 @@ class Api(Protocol):
     def guest_active(self) -> bool:
         """Жив ли юнит гостя; systemd не ответил — ложь."""
 
+    @act
+    def guest_put(self, name: GuestFile, data: Fd) -> None:
+        """Положить гостю файл `name` из закрытого перечня — содержимое дескриптором
+        (обычный файл, с начала): снимок реплики `rep.bin` — на диск гостя, пул адресов
+        Telegram `tg_pool.json` (0644, секретов в нём нет) и отметку `tg_take` (0600) —
+        в хранилище. Каталог, предел размера и права называет core; файл ложится
+        закладкой (ссылка на пути — отказ), владелец — пользователь гостевого
+        экземпляра. Больше предела — `limit`; пользователя нет — `failed{why: user}`;
+        не записан — `failed{why: write}`."""
+
     # ── процесс открытия резерва ─────────────────────────────────────────────
     @act
     def open_start(self, data: OpenInput, await_k: bool, pkg_bytes: Size, db_bytes: Size, rep_bytes: Size) -> None:
@@ -125,8 +135,12 @@ class Api(Protocol):
         окружение составляет core. Каталоги записи зоны создаются до запуска
         (не создан — `failed{why: dir, path}`); прежний юнит процесса открытия
         останавливается; stderr процесса — в `rsvopen.err` состояния зоны
-        (0600, с начала). Ответ — когда юнит поставлен; не поставлен,
-        `systemd-run` или установщика нет на хосте — `failed`."""
+        (0600, с начала). Хранилище гостя перед запуском монтируется заново пустым
+        (в нём могли остаться файлы и ссылки прежнего гостя, а процесс открытия
+        заполняет его от root); диск гостя не трогается. Гостевой экземпляр работает
+        или systemd о нём не ответил — `busy{why: guest}`, ничего не тронуто. Ответ —
+        когда юнит поставлен; не поставлен, `systemd-run` или установщика нет на
+        хосте — `failed`."""
 
     @act
     def open_send(self, line: OpenLine) -> None:
@@ -150,7 +164,7 @@ class Api(Protocol):
     def webhook_cert(self, host: CertHost) -> WebhookCert:
         """Самоподписанный сертификат вебхука гостя на адрес или имя резерва (в
         SAN) — `openssl` у core; ключ (0600) и сертификат ложатся в хранилище
-        гостя. `host` не адрес IP и не имя DNS — `invalid`; `openssl` отказал —
+        гостя закладкой, владелец — пользователь гостевого экземпляра. `host` не адрес IP и не имя DNS — `invalid`; `openssl` отказал —
         `failed` с хвостом."""
 
     # ── зонды кворума (обе роли) ─────────────────────────────────────────────

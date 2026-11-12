@@ -100,9 +100,9 @@ def test_an_unwritable_take_mark_fails_the_hosting(host, monkeypatch):
     svc = host.svc
     _done(host, "down", monkeypatch)
 
-    def boom(path, text, mode=0o600):
+    def boom(name, data):
         raise OSError(28, "No space left on device")
-    monkeypatch.setattr(rsvzone, "write_private", boom)
+    monkeypatch.setattr(rsvzone, "guest_put", boom)            # отметку гостю кладёт служба хоста
     host.clock.advance(inbound.DONE_BUTTON_WAIT_S + 1)
     acts = svc.reserve_in_tick()
     assert ("guest", "takeover", {}) not in acts

@@ -48,6 +48,9 @@ owner = "core.fw.host"
 [netns."awg-guest"]
 owner = "core.zone"
 
+[user."awg-guest"]
+owner = "core.zone"
+
 [iface."awg-guest:*"]
 owner = "core.zone"
 grant.guest = ["iface.peers_put", "iface.show"]

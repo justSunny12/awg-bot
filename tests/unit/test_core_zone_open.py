@@ -373,7 +373,8 @@ def test_the_real_certificate_names_the_reserve_in_san_and_the_key_is_private(tm
     run, mem = tmp_path / "run", tmp_path / "open"
     run.mkdir()
     opener = O.Opener(LinuxHost(), scripts=None, awg_bot=AWG_BOT, open_dir=str(mem), run_dir=str(run),
-                      var_dir=str(tmp_path / "var"), state_dir=str(tmp_path / "state"))
+                      var_dir=str(tmp_path / "var"), state_dir=str(tmp_path / "state"),
+                      ids=lambda: (os.getuid(), os.getgid()))
     got = opener.webhook_cert(name)
     text = subprocess.run(["openssl", "x509", "-in", got.cert, "-noout", "-text"], capture_output=True, text=True).stdout
     assert san in text, text

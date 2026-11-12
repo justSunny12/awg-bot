@@ -576,7 +576,7 @@ def test_fake_host_matches_host_protocol_signatures():
     модуль, проверенный на нём, вызывает настоящий так же."""
     names = [n for n, v in vars(Host).items() if callable(v) and not n.startswith("_")]
     assert set(names) == {"run", "read", "write", "remove", "exists", "regular", "names", "mkdir", "mode", "link",
-                          "owner", "take", "open"}
+                          "owner", "take", "open", "place"}
     for n in names:
         want = inspect.signature(getattr(Host, n))
         assert inspect.signature(getattr(FakeHost, n)) == want, n

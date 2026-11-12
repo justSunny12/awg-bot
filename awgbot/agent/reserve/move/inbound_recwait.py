@@ -156,7 +156,7 @@ def _rec_confirm(self) -> list[tuple]:
     любой срыв зону не снимает), отметка `tg_take` — гость ставит вебхук (не легла — её вернёт
     повтор захвата inbound_tgwait после срока TAKEN_WAIT_S), открытие кончено (`rec_done`)."""
     try:
-        rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
+        rsvzone.guest_put("tg_take", "1")
     except OSError as e:
         log.warning("резерв: отметка tg_take для бота основы не записана: %s", e)
     inn = self.rsv_update("rsv_in", rec_moved=True, rec_fact=True, rec_try=False, rec_wait=False, rec_done=True)

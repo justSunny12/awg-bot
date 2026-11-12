@@ -22,20 +22,21 @@ from awgbot.proto.errors import RemoteError
 from . import iface_zone as zone
 from . import seam
 from .common import AwgError, refused
+from .quickstrip import strip_quick
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Применение конфига (syncconf, без рестарта — не рвёт активных)
 # ─────────────────────────────────────────────────────────────────────────────
 
-APPLY_S = 15        # срок применения целиком: strip и syncconf — из одного запаса
+APPLY_S = 15        # срок применения целиком (прежде из него шёл и awg-quick strip)
 
 
 def apply_config(iface: Optional[str] = None) -> None:
     """awg syncconf <if> <конфиг без расширений awg-quick> — на живую, без
     перезапуска интерфейса (гостевой экземпляр, программы — исполнителем зоны).
-    Вывод `awg-quick strip` — во временный файл; его stderr не читается
-    (предупреждение 'world accessible' безвредно).
+    Расширения awg-quick срезаются кодом (`quickstrip`, тот же вывод, что у
+    `awg-quick strip`): гость работает не от root, а awg-quick strip требует root.
 
     Файл кладём РЯДОМ С КОНФИГОМ и с правами 0600 с первого байта, а не в /tmp с
     фиксированным именем. В нём приватный ключ сервера: с обычной маской он был
@@ -45,17 +46,14 @@ def apply_config(iface: Optional[str] = None) -> None:
     """
     name = pkg.iface_of(iface)
     deadline = _time.monotonic() + APPLY_S
-    strip = ["awg-quick", "strip", pkg.conf_path(name)]
+    bare = strip_quick(pkg.read_file(pkg.conf_path(name)))
     try:
         fd, tmp = tempfile.mkstemp(prefix=".strip.", dir=str(config.AWG_DIR))
     except OSError as e:
         raise AwgError(f"Временный файл конфига не создан в {config.AWG_DIR} ({e.strerror or type(e).__name__})") from None
     try:
         with os.fdopen(fd, "wb") as out:
-            done = zonexec.run(strip, timeout=APPLY_S, errors=seam.ZONE)
-            if done.returncode != 0:
-                raise seam.ZONE.failed(strip, "")         # stderr strip не читается — и в отказе его нет, как прежде
-            out.write(done.stdout)
+            out.write(bare.encode())
         zonexec.run(["awg", "syncconf", name, tmp], timeout=max(1.0, deadline - _time.monotonic()),
                     check=True, errors=seam.ZONE)
     finally:

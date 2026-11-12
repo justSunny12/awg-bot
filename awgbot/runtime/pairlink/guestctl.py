@@ -1,12 +1,10 @@
 """
 guestctl.py — локальный канал между основным ботом резерва и гостем (гостевой
-режим): unix-сокет `/run/awg-bot/rsv/guest.sock`, слушает
-бот резерва, подключается гость (каталог сокета привязан в его песочницу на
+режим): unix-сокет `/run/awg-bot/rsv/guest.sock`, слушает бот резерва, подключается гость (каталог сокета привязан в его песочницу на
 чтение — не файл: сокет пересоздаётся на каждом старте бота резерва).
 
-Строки JSON, без подписи: сокет локальный, 0600, владелец root; в
-пространство гостя попадает только он. Гость по нему узнаёт состояние основы
-глазами резерва (Т-РГ1, Т-РГ3, кнопка «↩️ Вернуть пользователей»), получает
+Строки JSON, без подписи: сокет локальный, root с группой гостя, 0660; кто вправе — `guestsock.py`.
+Гость по нему узнаёт состояние основы глазами резерва (Т-РГ1, Т-РГ3, кнопка «↩️ Вернуть пользователей»), получает
 команду «ставь вебхук» (факт записи) и «замолчи и сними реплику» (возврат),
 отдаёт число устройств на связи, нажатие кнопки возврата и шифротексты
 реплики. По сети гость с основой не говорит — всё через бот резерва.
@@ -48,6 +46,7 @@ import os
 import random
 import time
 
+from awgbot.runtime.pairlink import guestsock
 from awgbot.util.pairproto import JRN_KINDS
 
 log = logging.getLogger(__name__)
@@ -103,6 +102,7 @@ class GuestCtlServer:
         self._tg_sent: str = ""
         self._words: list[tuple] = []           # слова гостя для такта: (вид, тело)
         self._rearm_wait: asyncio.Future | None = None   # кнопка ждёт ответа гостя на `takeover{rearm}`
+        self._granted = False                   # сокет открыт группе гостя (пользователь мог появиться позже сокета)
 
     def take_words(self) -> list[tuple]:
         words, self._words = self._words, []
@@ -113,6 +113,7 @@ class GuestCtlServer:
 
     async def ensure(self) -> None:
         if self._server is not None:
+            self._granted = self._granted or guestsock.grant(self.path)
             return
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with contextlib.suppress(OSError):
@@ -123,6 +124,7 @@ class GuestCtlServer:
         finally:
             os.umask(old)
         os.chmod(self.path, 0o600)
+        self._granted = guestsock.grant(self.path)
         log.info("локальный канал гостя: слушаю %s", self.path)
 
     async def stop(self) -> None:
@@ -139,6 +141,9 @@ class GuestCtlServer:
             os.unlink(self.path)
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if not guestsock.peer_is_guest(writer):              # сессию гостя чужое подключение не вытесняет
+            writer.close()
+            return
         if self._writer is not None and not self._writer.is_closing():
             with contextlib.suppress(Exception):
                 self._writer.close()
@@ -347,6 +352,8 @@ class GuestCtlClient:
     async def _run(self) -> None:
         while True:
             try:
+                if not guestsock.sock_ours(self.path):
+                    raise ConnectionRefusedError("сокет локального канала не от root")
                 reader, writer = await asyncio.open_unix_connection(self.path, limit=MAX_LINE)
             except (OSError, ConnectionError):
                 delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]

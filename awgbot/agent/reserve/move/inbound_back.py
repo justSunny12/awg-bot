@@ -119,7 +119,7 @@ def _tick_releasing(self, inn: dict) -> list[tuple]:
     if livestep.mono_expired(inn.get("deadline"), time.monotonic()):
         # гость не ответил — отдать последний снимок с диска
         try:
-            blob = rsvzone.REP_PATH.read_bytes()
+            blob = rsvzone.guest_read(rsvzone.REP_PATH)
         except OSError:
             blob = b""
         if blob:
@@ -338,7 +338,7 @@ def reserve_back_req_in(self) -> list[tuple]:
     if str(inn.get("state") or "") == "releasing" and inn.get("released_at"):
         # повторная просьба (обрыв канала на частях released): отдать последнюю реплику снова
         try:
-            blob = rsvzone.REP_PATH.read_bytes()
+            blob = rsvzone.guest_read(rsvzone.REP_PATH)
         except OSError:
             blob = b""
         return [("send_released", {"gen": int(inn.get("gen") or 0), "blob": blob.hex()})]
@@ -352,7 +352,7 @@ def reserve_back_req_in(self) -> list[tuple]:
         # диске — rep.bin под K основы — отдать, иначе released без реплики; основа вернёт
         # пользователей без слияния, а не будет просить вечно
         try:
-            blob = rsvzone.REP_PATH.read_bytes()
+            blob = rsvzone.guest_read(rsvzone.REP_PATH)
         except OSError:
             blob = b""
         gen = int(self.rsv_get("rsv_pkg_in").get("gen") or 0)

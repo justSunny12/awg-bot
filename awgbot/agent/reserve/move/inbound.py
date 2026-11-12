@@ -260,7 +260,7 @@ def _tick_done_wait(self, inn: dict, now: float) -> list[tuple]:
         log.warning("резерв: основа не отдала released и не на связи — гость берёт Telegram сам")
         self.rsv_update("rsv_in", tg_take_forced=True)
         try:
-            rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
+            rsvzone.guest_put("tg_take", "1")
         except OSError as e:
             return self._take_fail(f"отметка tg_take не записана: {e}")
         return [("guest", "takeover", {})]                # с журналом: эпоха — гостю (он следовал за основой)
@@ -269,7 +269,7 @@ def _tick_done_wait(self, inn: dict, now: float) -> list[tuple]:
     return self._take_fail("основа не передала бота (released) в срок")
 
 def _webhook_port(self) -> int:
-    return int(rsvzone.read_json(rsvzone.WEBHOOK_FILE).get("port") or 0)
+    return int(rsvzone.guest_json(rsvzone.WEBHOOK_FILE).get("port") or 0)
 
 def _take_fail(self, reason: str, pre_m: bool | None = None, *, keep: bool = True,
                rec_back: bool = False) -> list[tuple]:
@@ -339,8 +339,8 @@ def reserve_released_store(self, blob: bytes) -> list[tuple]:
         stopped, why = rsvzone.guest_stop()
         if not stopped:
             raise OSError(f"гость не остановлен: {why}")
-        rsvzone.write_private(rsvzone.REP_PATH, blob)
-        rsvzone.write_private(rsvzone.TG_TAKE_FILE, "1")
+        rsvzone.guest_put("rep.bin", blob)
+        rsvzone.guest_put("tg_take", "1")
         # гость подхватит реплику на старте, а она несёт базу основы на момент передачи — больше
         # ушедшей в пакете: хранилище и потолок памяти юнита — по ней, а не по устаревшему размеру
         rsvzone.guest_fit()

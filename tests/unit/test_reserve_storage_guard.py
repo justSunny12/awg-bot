@@ -263,7 +263,7 @@ def test_the_state_keyword_detector_sees_keywords_and_dict_keys():
 def test_the_zone_script_writes_nothing_secret_to_arguments_or_logs():
     """Конфиг клона приходит только через stdin; ключ в аргументах виден в ps."""
     script = (ROOT / "install/reserve-zone-setup.sh").read_text(encoding="utf-8")
-    assert 'cat > "$RUN/awg/$iface.conf"' in script, "конфиг клона — из stdin в хранилище"
+    assert 'guest_put "$RUN/awg" "$iface.conf" 600\n' in script, "конфиг клона — из stdin в хранилище"
     for line in script.splitlines():
         s = line.strip()
         if s.startswith("#"):

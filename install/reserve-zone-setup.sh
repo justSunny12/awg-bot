@@ -30,7 +30,9 @@
 #   RSV_RUN=/run/awg-bot-guest  хранилище гостя в памяти (tmpfs: размер — GUEST_STORE_MB, ниже)
 #   RSV_VAR=/var/lib/awg-bot-guest  на диске только шифротекст под K: rep.bin
 #                             (снимок базы гостя) или jrn/ (журнал данных гостя)
-#   RSV_STATE_DIR=/run/awg-bot/rsv  state.json, open.status, guest.sock
+#   RSV_STATE_DIR=/run/awg-bot/rsv  state.json, open.status, guest.sock; конфиг резолвера зоны
+#                             (dnsmasq.conf), проверенные списки (dnsmasq-rf.conf), отметка их
+#                             применения (dnsmasq-rf.applied) и resolv.conf гостя — гость сюда не пишет
 #   RSV_LINKS_DIR=/var/lib/awg-bot/reserve/links  конфиги сторон постоянных линков
 #   RSV_SELFTEST_PORT=45999   порт пробы --selftest
 # Пути (RSV_ZONE, RSV_RUN, RSV_VAR, RSV_STATE_DIR, RSV_LINKS_DIR) и подсети
@@ -67,14 +69,26 @@
 # сторон линков и из state.json) не по форме пропускаются — в таблицу зоны и в
 # команды идут только адреса, подсети и имена.
 #
+# Гостевой экземпляр работает не от root: пользователь и группа awg-guest (системные,
+# без своего каталога и входа; заводит --store и --take, повтор безвреден), две
+# сетевые привилегии — внешними (AmbientCapabilities). Хранилище ($RUN) и диск ($VAR)
+# до первого запуска гостя отдаются ему (--take: после всех записей скрипта); root им
+# после этого не доверяет: пишет туда только закладкой (guest_put — каталог открывается
+# без следования ссылкам, файл новым и подменой имени, владелец — гость) и читает
+# оттуда только данные (guest_get — без следования ссылке, только обычный файл в
+# пределе). Что читает root как конфиг (резолвер зоны, resolv.conf гостя), лежит в
+# каталоге состояния зоны, куда гость не пишет. Хранилище перед процессом открытия
+# монтируется заново пустым (--store-fresh): в нём могли остаться файлы и ссылки
+# прежнего гостя.
+#
 # Порог привилегированных портов в зоне (net.ipv4.ip_unprivileged_port_start,
 # --shell и --take) — наименьший из портов вебхука WEBHOOK_PORTS: гость слушает
 # вебхук без права CAP_NET_BIND_SERVICE, порты ниже порога (53 резолвера) ему закрыты.
 # Песочница юнитов зоны: гость и резолвер зоны не видят /run/awg-core (сокет
 # core хоста — гость к нему не ходит, у него своё пространство) и не пишут в
-# контрольные группы (ProtectControlGroups). systemd хоста им закрыт: гость
-# работает от root, и канал к менеджеру systemd дал бы запуск любого юнита и
-# любой команды мимо песочницы. Закрыты (InaccessiblePaths) личный сокет
+# контрольные группы (ProtectControlGroups). systemd хоста им закрыт: канал к
+# менеджеру systemd дал бы запуск любого юнита и любой команды мимо песочницы
+# (резолвер зоны стартует от root). Закрыты (InaccessiblePaths) личный сокет
 # менеджера /run/systemd/private (им ходит systemctl от root), его
 # varlink-сокет /run/systemd/io.systemd.Manager (новые systemd), системная шина
 # /run/dbus/system_bus_socket (systemd1 и logind: systemd-run, busctl,
@@ -83,9 +97,14 @@
 # (LogNamespace): сокеты журнала открыты. Резолвер зоны по новым спискам
 # гость не перезапускает: он только кладёт файл $RUN/dnsmasq-rf.conf, а
 # юнит наблюдения за путём (awg-bot-guest-dns-reload.path, ставит --take)
-# зовёт разовый юнит перезапуска (awg-bot-guest-dns-reload.service): тот
-# перезапускает резолвер и кладёт рядом копию списков, с которыми он поднят
-# ($RUN/dnsmasq-rf.applied), — по ней гость узнаёт, что перезапуск прошёл.
+# зовёт разовый юнит перезапуска (awg-bot-guest-dns-reload.service, режим
+# --dns-apply): тот читает файл гостя без следования ссылке и в пределе
+# DNS_LISTS_MAX, проверяет каждую строку той же формой, что и сам гость
+# (infra/routing/feeds.py, _LINE_OK), кладёт проверенную копию в каталог
+# состояния зоны — её и читает резолвер, — перезапускает резолвер и кладёт
+# туда же копию списков, с которыми он поднят ($STATE_DIR/dnsmasq-rf.applied):
+# по ней гость узнаёт, что перезапуск прошёл. Не прошло — резолвер не тронут,
+# отметки нет, строка в журнал (без содержимого файла).
 # Снятие (--relay, --teardown) останавливает наблюдение, --wipe убирает оба
 # юнита. Блокировки гостя — таблица
 # inet awg_bot_drop в пространстве зоны; её ставит сам гость, скрипт её не
@@ -137,6 +156,11 @@
 #                 --teardown и --wipe его не трогают). Конфиги пишет бот резерва по `slots` основы и
 #                 зовёт этот режим; порты сторон во вход хоста открывает
 #                 файервол хоста (бот), не скрипт
+#   --store-fresh хранилище заново пустым перед процессом открытия (его зовёт служба
+#                 хоста при запуске открытия): гость работает — отказ, ничего не тронуто;
+#                 смонтированное — снять (umount -l) и смонтировать как --store
+#   --dns-apply   разовый юнит перезапуска резолвера зоны (см. выше): проверенные
+#                 списки гостя — в каталог состояния, перезапуск, отметка
 #   --store       хранилище гостя в памяти ($RUN: env, conf, data, awg): tmpfs
 #                 с noswap (ядро 6.4+), иначе — и если noswap не принят — ramfs,
 #                 свопируемого tmpfs не бывает. Перед процессом открытия его
@@ -185,7 +209,8 @@
 #                 тронута; CAKE, стоявший там до зоны, — с параметрами админа —
 #                 не трогается: cake=kept); без клона отказывает («сначала --take»)
 #   --restart-clone  клоны (все из ifaces) вниз, setconf из текущих конфигов
-#                 хранилища, вверх — только для оператора: гость
+#                 хранилища (прочитаны без следования ссылкам и по форме, срез —
+#                 вводом awg, не файлом гостя), вверх — только для оператора: гость
 #                 перезапускает клон сам изнутри зоны (ip netns exec в
 #                 его песочнице недоступен)
 #   --relay       возврат: гость и dnsmasq остановлены, клоны, veth и
@@ -250,6 +275,10 @@ DNS_RELOAD_UNIT="/etc/systemd/system/awg-bot-guest-dns-reload.service"     # п�
 NO_SYSTEMD="-/run/systemd/private -/run/systemd/io.systemd.Manager -/run/dbus/system_bus_socket -/run/initctl"
 JOURNAL_CONF="/etc/systemd/journald@$ZONE.conf"
 WEBHOOK_PORTS="443 80 88 8443"
+GUEST_USER="awg-guest"                     # пользователь гостевого экземпляра (реестр владения: core.zone)
+ZONE_SCRIPT="$INSTALL_DIR/install/reserve-zone-setup.sh"   # этот скрипт в поставке: его зовёт юнит перезапуска резолвера
+DNS_LISTS_MAX=$(( 16 << 20 ))              # предел файла списков гостя — тот же, что у списков резолвера хоста
+CLONE_CONF_MAX=$(( 8 << 20 ))              # предел конфига клона в хранилище (4096 пиров с запасом)
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
@@ -257,6 +286,94 @@ die() { printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
 PY="$INSTALL_DIR/venv/bin/python"; [ -x "$PY" ] || PY="$(command -v python3 2>/dev/null || true)"
 need_root() { [ "$(id -u)" -eq 0 ] || die "нужен root"; }
 nsx() { ip netns exec "$ZONE" "$@"; }
+
+# ── пользователь гостя и его каталоги ───────────────────────────────────────
+guest_user_ensure() {   # системный пользователь и группа гостя, без своего каталога и входа; повтор безвреден
+    id -u "$GUEST_USER" >/dev/null 2>&1 && return 0
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$GUEST_USER" \
+        || die "пользователь $GUEST_USER не заведён"
+}
+guest_ids() {   # «uid gid» пользователя гостя; нет его — код 1
+    local u g
+    u="$(id -u "$GUEST_USER" 2>/dev/null)" && g="$(id -g "$GUEST_USER" 2>/dev/null)" || return 1
+    [[ "$u" =~ ^[0-9]+$ && "$g" =~ ^[0-9]+$ ]] && printf '%s %s' "$u" "$g"
+}
+# Каталог гостя может подменить ссылкой любое звено под собой — и после проверки тоже,
+# поэтому путь не разбирается по имени: каталог открывается от корня по звену без следования
+# ссылкам, дальше всё — относительно его дескриптора. put — новый временный файл (O_EXCL,
+# без ссылки), владелец и права дескриптором до данных, на место — переименованием (ссылку
+# на месте имени оно заменяет, а не проходит); get — только обычный файл не больше предела
+# (канал или устройство на месте файла — отказ, а не ожидание писателя)
+ZONE_PY='
+import os, stat, sys
+def walk(path):
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    for part in [p for p in path.split("/") if p]:
+        nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        os.close(fd)
+        fd = nxt
+    return fd
+op, path, name = sys.argv[1:4]
+if not name or "/" in name or name in (".", ".."):
+    sys.exit(2)
+d = walk(path)
+if op == "get":
+    limit = int(sys.argv[4])
+    f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+    st = os.fstat(f)
+    if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+        sys.exit(3)
+    data = bytearray()
+    while len(data) <= limit:
+        chunk = os.read(f, 1 << 20)
+        if not chunk:
+            break
+        data += chunk
+    if len(data) > limit:
+        sys.exit(3)
+    sys.stdout.buffer.write(bytes(data))
+    sys.exit(0)
+mode, uid, gid = int(sys.argv[4], 8), int(sys.argv[5]), int(sys.argv[6])
+tmp = ".%s.%d.tmp" % (name, os.getpid())
+out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=d)
+try:
+    os.fchown(out, uid, gid)
+    os.fchmod(out, mode)
+    view = memoryview(sys.stdin.buffer.read())
+    while view:
+        view = view[os.write(out, view):]
+    os.fsync(out)
+    os.close(out)
+    out = -1
+    os.rename(tmp, name, src_dir_fd=d, dst_dir_fd=d)
+except BaseException:
+    if out >= 0:
+        os.close(out)
+    try:
+        os.unlink(tmp, dir_fd=d)
+    except OSError:
+        pass
+    raise
+'
+guest_put() {   # guest_put КАТАЛОГ ИМЯ ПРАВА < данные — закладка в каталог гостя, владелец — гость
+    [ -n "$PY" ] || die "нет python для записи в хранилище гостя"
+    local ids; ids="$(guest_ids)" || die "нет пользователя $GUEST_USER"
+    "$PY" -I -c "$ZONE_PY" put "$1" "$2" "$3" ${ids} 2>/dev/null || die "файл $2 не положен в $1"
+}
+guest_get() {   # guest_get КАТАЛОГ ИМЯ ПРЕДЕЛ > данные — файл каталога гостя как данные; отказ — код не 0
+    [ -n "$PY" ] || return 1
+    "$PY" -I -c "$ZONE_PY" get "$1" "$2" "$3" 2>/dev/null
+}
+guest_hand() {   # хранилище и диск — гостю: после всех записей скрипта, до запуска гостя (--take)
+    local ids d; ids="$(guest_ids)" || die "нет пользователя $GUEST_USER"
+    for d in "$RUN" "$VAR"; do
+        [ -d "$d" ] && [ ! -L "$d" ] || continue
+        # жёсткая ссылка в каталоге гостя (их в нём не бывает) — чужой файл: chown по ней отдал бы его гостю
+        find "$d" -xdev \( -type f -links +1 \) -prune -o -exec chown -h "${ids% *}:${ids#* }" {} + \
+            || die "каталог $d не отдан пользователю $GUEST_USER"
+        find "$d" -xdev -type d -exec chmod 0700 {} + || die "права каталогов $d не выставлены"
+    done
+}
 
 # Форма значений — до любых действий. Они приходят из окружения (бот: настройки
 # резерва, часть VPN второго сервера), из конфигов сторон линков и из состояния
@@ -558,6 +675,7 @@ store_size_mb() {   # размер tmpfs хранилища (МБ) из GUEST_ST
 }
 
 store_mount() {
+    guest_user_ensure                                # до хранилища: закладки в него — уже от имени гостя
     mkdir -p "$RUN"; chmod 0700 "$RUN"
     local mb; mb="$(store_size_mb)"
     if mountpoint -q "$RUN"; then
@@ -576,6 +694,14 @@ store_mount() {
         mount -t ramfs -o mode=0700 ramfs "$RUN" || die "хранилище гостя (ramfs) не смонтировалось"
     fi
     mkdir -p "$RUN/data" "$RUN/conf" "$RUN/awg"; chmod 0700 "$RUN/data" "$RUN/conf" "$RUN/awg"
+}
+
+cmd_store_fresh() {   # хранилище заново пустым перед процессом открытия; диск гостя ($VAR) не трогается
+    need_root
+    systemctl is-active --quiet awg-bot-guest.service && die "гостевой экземпляр работает — хранилище не тронуто"
+    if mountpoint -q "$RUN"; then umount -l "$RUN" || die "прежнее хранилище гостя не снято"; fi
+    store_mount
+    say "store-fresh: $(store_kind)"
 }
 
 # ── юниты гостя ─────────────────────────────────────────────────────────────
@@ -612,7 +738,7 @@ After=network-online.target
 [Service]
 Type=simple
 NetworkNamespacePath=$NS
-ExecStart=/usr/sbin/dnsmasq -k --conf-file=$RUN/dnsmasq.conf
+ExecStart=/usr/sbin/dnsmasq -k --conf-file=$STATE_DIR/dnsmasq.conf
 InaccessiblePaths=-/run/awg-core -/run/awg-agent
 InaccessiblePaths=$NO_SYSTEMD
 ProtectControlGroups=yes
@@ -620,7 +746,8 @@ Restart=on-failure
 RestartSec=3
 EOF
     # перезапуск резолвера по записи списков гостем: гость пишет файл, systemd видит
-    # запись и перезапускает резолвер сам — гостю к systemd ходить незачем
+    # запись и перезапускает резолвер сам — гостю к systemd ходить незачем; файл гостя
+    # резолвер не читает — разовый юнит (root) проверяет его и кладёт копию к себе (--dns-apply)
     cat > "$DNS_PATH_UNIT" <<EOF
 [Unit]
 Description=awg-bot: списки резолвера гостевой зоны записаны
@@ -635,8 +762,8 @@ Description=awg-bot: перезапуск резолвера гостевой з
 
 [Service]
 Type=oneshot
-ExecStart=/bin/systemctl restart awg-bot-guest-dns.service
-ExecStartPost=/bin/cp -f $RUN/dnsmasq-rf.conf $RUN/dnsmasq-rf.applied
+Environment=RSV_ZONE=$ZONE RSV_RUN=$RUN RSV_VAR=$VAR RSV_STATE_DIR=$STATE_DIR RSV_LINKS_DIR=$LINKS_DIR INSTALL_DIR=$INSTALL_DIR
+ExecStart=$ZONE_SCRIPT --dns-apply
 EOF
     cat > "$UNIT" <<EOF
 [Unit]
@@ -647,12 +774,14 @@ Wants=awg-bot-guest-dns.service
 [Service]
 Type=simple
 NetworkNamespacePath=$NS
-EnvironmentFile=$RUN/env
-BindReadOnlyPaths=$RUN/resolv.conf:/etc/resolv.conf
+User=$GUEST_USER
+Group=$GUEST_USER
+BindReadOnlyPaths=$STATE_DIR/resolv.conf:/etc/resolv.conf
 Environment=AWG_BOT_CONF_DIR=$RUN/conf
 Environment=AWG_BOT_DATA_DIR=$RUN/data
 Environment=AWG_BOT_ENV=$RUN/env
 Environment=AWG_BOT_GUEST=1
+Environment=RSV_STATE_DIR=$STATE_DIR
 WorkingDirectory=$INSTALL_DIR
 ExecStart=$INSTALL_DIR/venv/bin/python -m awgbot
 Restart=on-failure
@@ -694,17 +823,59 @@ cmd_guest_mem() {   # потолок памяти гостя заново: ба�
 
 write_dnsmasq() {   # write_dnsmasq "адреса" "апстримы"
     # гость в зоне резолвит через резолвер зоны, а не через /etc/resolv.conf
-    # хоста (stub 127.0.0.53 в зоне — её собственный lo, там никого нет)
-    printf 'nameserver %s\n' "${1%% *}" > "$RUN/resolv.conf"
+    # хоста (stub 127.0.0.53 в зоне — её собственный lo, там никого нет).
+    # Всё, что читает root (резолвер, привязка resolv.conf гостю), — в каталоге состояния
+    # зоны: гость туда не пишет; в хранилище — только файл его списков
+    mkdir -p "$STATE_DIR"; chmod 0755 "$STATE_DIR"
+    printf 'nameserver %s\n' "${1%% *}" > "$STATE_DIR/resolv.conf"; chmod 0644 "$STATE_DIR/resolv.conf"
     {
         say "# awg-bot: резолвер гостевой зоны резерва"
         say "no-resolv"; say "no-hosts"; say "bind-interfaces"; say "cache-size=1000"
         local a
         for a in $1; do say "listen-address=$a"; done
         for a in $2; do say "server=$a"; done
-        say "conf-file=$RUN/dnsmasq-rf.conf"
-    } > "$RUN/dnsmasq.conf"
-    [ -f "$RUN/dnsmasq-rf.conf" ] || : > "$RUN/dnsmasq-rf.conf"
+        say "conf-file=$STATE_DIR/dnsmasq-rf.conf"
+    } > "$STATE_DIR/dnsmasq.conf"
+    chmod 0644 "$STATE_DIR/dnsmasq.conf"
+    [ -e "$RUN/dnsmasq-rf.conf" ] || guest_put "$RUN" dnsmasq-rf.conf 644 </dev/null
+    # списки, с которыми резолвер встанет, — проверенная копия файла гостя; не прошёл — пусто
+    dns_lists_take || { : > "$STATE_DIR/dnsmasq-rf.conf"; chmod 0644 "$STATE_DIR/dnsmasq-rf.conf"; }
+}
+
+# строка файла списков гостя — та же форма, что у самого гостя (infra/routing/feeds.py, _LINE_OK)
+LISTS_PY='
+import re, sys
+LINE = re.compile(r"(#[^\r\n]*|nftset=/[a-z0-9.-]+/[0-9a-z_#,]+)?")
+try:
+    text = open(sys.argv[1], "rb").read().decode("utf-8")
+except (OSError, UnicodeDecodeError):
+    sys.exit(1)
+sys.exit(0 if all(LINE.fullmatch(line) for line in text.split("\n")) else 1)
+'
+dns_lists_take() {   # списки гостя → проверенная копия в каталоге состояния зоны; не прошли — код 1, прежняя цела
+    local tmp; tmp="$(mktemp "$STATE_DIR/.dnsmasq-rf.XXXXXX")" || return 1
+    if guest_get "$RUN" dnsmasq-rf.conf "$DNS_LISTS_MAX" > "$tmp" && "$PY" -I -c "$LISTS_PY" "$tmp"; then
+        chmod 0644 "$tmp" && mv -f "$tmp" "$STATE_DIR/dnsmasq-rf.conf" && return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+cmd_dns_apply() {   # разовый юнит перезапуска резолвера зоны: проверить списки гостя, перезапустить, отметить
+    need_root
+    [ -n "$PY" ] || die "нет python для проверки списков резолвера зоны"
+    mkdir -p "$STATE_DIR"
+    if ! dns_lists_take; then
+        say "ВНИМАНИЕ: списки резолвера гостевой зоны не приняты (не обычный файл, больше предела или строка не по форме) — резолвер не перезапущен"
+        exit 1
+    fi
+    systemctl restart awg-bot-guest-dns.service || die "резолвер гостевой зоны не перезапущен"
+    # отметка — новым файлом и подменой имени: гость отличает её от прежней
+    local tmp; tmp="$(mktemp "$STATE_DIR/.dnsmasq-rf.applied.XXXXXX")" || die "отметка перезапуска резолвера не записана"
+    if ! { cp "$STATE_DIR/dnsmasq-rf.conf" "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$STATE_DIR/dnsmasq-rf.applied"; }; then
+        rm -f "$tmp"; die "отметка перезапуска резолвера не записана"
+    fi
+    say "dns-apply: ok"
 }
 
 state_ifaces() {    # все клоны из состояния; старое состояние знало один
@@ -770,8 +941,27 @@ PYEOF
 }
 
 write_setconf() {   # write_setconf IFACE — конфиг для awg setconf: без расширений awg-quick (Address, MTU, DNS, Table)
-    grep -v -E '^[[:space:]]*(Address|MTU|DNS|Table)[[:space:]]*=' "$RUN/awg/$1.conf" > "$RUN/awg/$1.setconf"
-    chmod 0600 "$RUN/awg/$1.setconf"
+    local text; text="$(clone_setconf "$1")" || return 1
+    printf '%s\n' "$text" | guest_put "$RUN/awg" "$1.setconf" 600
+}
+# строка конфига клона: секция, комментарий, пусто или «Ключ = значение»; закрытый ключ — обязателен
+CLONE_PY='
+import re, sys
+FORM = re.compile(r"[ \t]*(\[[A-Za-z]+\]|#.*|[A-Za-z0-9]+[ \t]*=.*)?[ \t\r]*")
+try:
+    text = sys.stdin.buffer.read().decode("utf-8")
+except UnicodeDecodeError:
+    sys.exit(1)
+lines = text.split("\n")
+if not all(FORM.fullmatch(line) for line in lines):
+    sys.exit(1)
+if not any(line.split("=", 1)[0].strip().lower() == "privatekey" for line in lines):
+    sys.exit(1)
+sys.stdout.write(text)
+'
+clone_setconf() {   # clone_setconf IFACE — конфиг клона из хранилища как данные, по форме, без Address, MTU, DNS, Table
+    guest_get "$RUN/awg" "$1.conf" "$CLONE_CONF_MAX" | "$PY" -I -c "$CLONE_PY" \
+        | grep -v -E '^[[:space:]]*(Address|MTU|DNS|Table)[[:space:]]*='
 }
 
 # ── --take ──────────────────────────────────────────────────────────────────
@@ -789,11 +979,13 @@ cmd_take() {
     store_mount
     # конфиг клона — только из stdin в хранилище в памяти; конфиги дополнительных
     # интерфейсов (окно переезда профилей — второй интерфейс основы) процесс
-    # открытия кладёт в $RUN/awg/<имя>.conf сам (GUEST_EXTRA="имя=cidr …")
-    cat > "$RUN/awg/$iface.conf"; chmod 0600 "$RUN/awg/$iface.conf"
+    # открытия кладёт в $RUN/awg/<имя>.conf сам (GUEST_EXTRA="имя=cidr …").
+    # Хранилище — новое (служба хоста смонтировала его пустым перед процессом открытия),
+    # гость ещё не запускался: чтения конфигов по пути ниже — до передачи хранилища ему
+    guest_put "$RUN/awg" "$iface.conf" 600
     grep -q '^PrivateKey' "$RUN/awg/$iface.conf" || die "в конфиге клона нет ключа"
     # для awg setconf — без расширений awg-quick (Address, MTU, DNS, Table): их setconf не знает
-    write_setconf "$iface"
+    write_setconf "$iface" || die "конфиг клона $iface не по форме"
     # veth: гость и пользователи наружу (NAT хоста) и РФ-трафик к шлюзам резерва
     ip link show "$VH" >/dev/null 2>&1 || { ip link add "$VH" type veth peer name "$VN"; ip link set "$VN" netns "$ZONE"; }
     ip link show "$RH" >/dev/null 2>&1 || { ip link add "$RH" type veth peer name "$RN"; ip link set "$RN" netns "$ZONE"; }
@@ -816,7 +1008,7 @@ cmd_take() {
         [ -n "$extra_if" ] && [ -n "$extra_addr" ] && [ "$extra_if" != "$extra_addr" ] || continue
         is_name "$extra_if" && is_cidr4 "$extra_addr" || { say "ВНИМАНИЕ: дополнительный интерфейс не по форме — пропущен"; continue; }
         [ -f "$RUN/awg/$extra_if.conf" ] || { say "ВНИМАНИЕ: конфига $extra_if нет — интерфейс не поднят"; continue; }
-        write_setconf "$extra_if"
+        write_setconf "$extra_if" || { say "ВНИМАНИЕ: конфиг $extra_if не по форме — интерфейс не поднят"; continue; }
         clone_up "$extra_if" "$extra_addr" || { say "ВНИМАНИЕ: клон $extra_if не поднялся"; continue; }
         ifaces="$ifaces $extra_if"; cidrs="$cidrs $extra_addr"; named="$named $extra_if=$extra_addr"
     done
@@ -849,6 +1041,7 @@ cmd_take() {
     write_units "$iface"
     mkdir -p "$VAR"; chmod 0700 "$VAR"
     mkdir -p "$STATE_DIR"
+    guest_hand                                       # всё положено — каталоги гостю, до его запуска
     systemctl restart awg-bot-guest-dns.service || say "ВНИМАНИЕ: dnsmasq зоны не поднялся"
     systemctl restart awg-bot-guest-dns-reload.path \
         || say "ВНИМАНИЕ: наблюдение за списками резолвера зоны не запущено — новые списки гостя не применятся"
@@ -874,10 +1067,13 @@ clone_up() {   # clone_up IFACE CIDR — клон из $RUN/awg/IFACE.setconf: �
 cmd_restart_clone() {
     need_root
     local ifaces; ifaces="$(state_ifaces)"; [ -n "$ifaces" ] || die "клона нет"
-    local iface; for iface in $ifaces; do
+    # хранилище — гостя: конфиг читается как данные и по форме, срез идёт вводом awg, а не файлом
+    # в его каталоге (файл по имени гость подменил бы между записью и чтением)
+    local iface text; for iface in $ifaces; do
+        is_name "$iface" || continue
+        text="$(clone_setconf "$iface")" || die "конфиг клона $iface не прочитан или не по форме"
         nsx ip link set "$iface" down
-        write_setconf "$iface"
-        nsx awg setconf "$iface" "$RUN/awg/$iface.setconf" || die "конфиг клона $iface не принят"
+        printf '%s\n' "$text" | nsx awg setconf "$iface" /dev/stdin || die "конфиг клона $iface не принят"
         nsx ip link set "$iface" up
     done
     say "clone: restarted"
@@ -950,6 +1146,7 @@ cmd_wipe() {
     guest_stop
     if mountpoint -q "$RUN"; then umount -l "$RUN" 2>/dev/null || true; fi
     rm -rf "$RUN" "$VAR"
+    rm -f "$STATE_DIR/dnsmasq.conf" "$STATE_DIR/dnsmasq-rf.conf" "$STATE_DIR/dnsmasq-rf.applied" "$STATE_DIR/resolv.conf"
     rm -rf /run/log/journal/*."$ZONE" /var/log/journal/*."$ZONE" 2>/dev/null
     rm -f "$UNIT" "$DNS_UNIT" "$DNS_PATH_UNIT" "$DNS_RELOAD_UNIT"; systemctl daemon-reload 2>/dev/null || true
     cake_off
@@ -976,6 +1173,8 @@ case "${1:-}" in
     --selftest) cmd_selftest ;;
     --shell) cmd_shell ;;
     --store) need_root; store_mount; say "store: $(store_kind)" ;;
+    --store-fresh) cmd_store_fresh ;;
+    --dns-apply) cmd_dns_apply ;;
     --take) cmd_take ;;
     --serve) cmd_serve ;;
     --restart-clone) cmd_restart_clone ;;
@@ -985,5 +1184,5 @@ case "${1:-}" in
     --teardown) cmd_teardown ;;
     --wipe) cmd_wipe ;;
     --status) cmd_status ;;
-    *) say "использование: $0 --plan|--selftest|--shell|--store|--take|--serve|--restart-clone|--guest-mem|--relay|--relay-flush|--teardown|--wipe|--status"; exit 2 ;;
+    *) say "использование: $0 --plan|--selftest|--shell|--store|--store-fresh|--dns-apply|--take|--serve|--restart-clone|--guest-mem|--relay|--relay-flush|--teardown|--wipe|--status"; exit 2 ;;
 esac

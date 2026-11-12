@@ -142,8 +142,8 @@ def test_apply_config_does_not_use_a_predictable_tmp_path(monkeypatch, tmp_path,
         tmp = args[3]
         seen.append((tmp, stat.S_IMODE(os.stat(tmp).st_mode), open(tmp, "rb").read()))
         return (syncconf_rc, b"", b"bad")
-    zone = (ZoneRuns(monkeypatch).on(("awg-quick", "strip"), (0, b"[Interface]\nPrivateKey = K\n", b"world accessible"))
-            .on(("awg", "syncconf"), syncconf))
+    (tmp_path / "awg0.conf").write_text("[Interface]\nAddress = 10.8.1.1/24\nPrivateKey = K\n", encoding="utf-8")
+    zone = ZoneRuns(monkeypatch).on(("awg", "syncconf"), syncconf)    # срез расширений awg-quick — кодом
     if syncconf_rc:
         with pytest.raises(awg.AwgError):
             awg.apply_config()
@@ -152,9 +152,9 @@ def test_apply_config_does_not_use_a_predictable_tmp_path(monkeypatch, tmp_path,
     [(tmp, mode, text)] = seen
     assert os.path.dirname(tmp) == str(tmp_path) and os.path.basename(tmp).startswith(".strip."), tmp
     assert mode == 0o600, "файл с ключом создан читаемым не только владельцем"
-    assert text == b"[Interface]\nPrivateKey = K\n"
-    assert zone.argv() == [("awg-quick", "strip", str(tmp_path / "awg0.conf")), ("awg", "syncconf", "awg0", tmp)]
-    assert [p.name for p in tmp_path.iterdir()] == [], "файл обязан убираться в любом исходе"
+    assert text == b"[Interface]\nPrivateKey = K\n\n"
+    assert zone.argv() == [("awg", "syncconf", "awg0", tmp)]
+    assert [p.name for p in tmp_path.iterdir()] == ["awg0.conf"], "файл обязан убираться в любом исходе"
 
 
 def test_shell_scripts_quote_config_paths(monkeypatch):

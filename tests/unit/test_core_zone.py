@@ -316,9 +316,13 @@ def test_extra_clone_configs_are_private_files_laid_before_the_run(z):
     assert got.ok, got
     path = f"{Z.RUN_DIR}/awg/awg1.conf"
     kinds = [(e.kind, e.path or e.argv[:2]) for e in z.host.events]
-    assert kinds == [("mkdir", f"{Z.RUN_DIR}/awg"), ("write", path), ("run", (SCRIPT, "--take"))], kinds
+    # каталог гостя — закладкой (ссылка на пути не проходит), владелец — пользователь гостя; общий ключ
+    # сервера по пирам клона ложится рядом
+    assert kinds == [("mkdir", f"{Z.RUN_DIR}/awg"), ("place", path), ("place", f"{Z.RUN_DIR}/awg/{Z.PSK_NAME}"),
+                     ("run", (SCRIPT, "--take"))], kinds
     mk = z.host.events[0]
     assert mk.mode == 0o700 and z.host.files[path].mode == 0o600
+    assert z.host.events[1].owner == Z.guest_ids()
     assert z.host.files[path].data.decode() == render_clone(extra)
     assert KEY2 in z.host.files[path].data.decode() and KEY1 not in z.host.files[path].data.decode()
     run = z.script_runs()[0]
@@ -470,7 +474,7 @@ def test_the_guest_unit_liveness_is_is_active_and_silence_is_not_alive(z, answer
 ZONE_OPS = {"plan", "status", "shell", "store_mount", "take", "serve", "relay", "relay_flush", "teardown", "wipe",
             "guest_mem", "install_tools", "guest_start", "guest_stop", "guest_active",
             "quo_status", "quo_up", "quo_down", "quo_wipe", "iface_show", "link_del",
-            "open_start", "open_send", "open_state", "open_stop", "webhook_cert"}
+            "open_start", "open_send", "open_state", "open_stop", "webhook_cert", "guest_put"}
 
 
 def _link(tmp_path, host, client="agent"):
@@ -501,7 +505,7 @@ def test_each_class_sees_only_its_zone_operations(tmp_path, client):
             if e.name != "unknown_op":
                 seen.add(op)
     want = {"agent": {f"zone.{n}" for n in ZONE_OPS} | {"job.wait", "job.running"},
-            "open": {"zone.store_mount", "zone.take", "zone.webhook_cert", "job.wait"},
+            "open": {"zone.store_mount", "zone.take", "zone.webhook_cert", "zone.guest_put", "job.wait"},
             "cli": set(), "guest": set()}[client]
     assert seen == want, sorted(seen ^ want)
 

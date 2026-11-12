@@ -52,10 +52,10 @@ Answer = Union[Done, BaseException, Callable[[tuple[str, ...], "bytes | None"], 
 class Event:
     """Шаг журнала подставного хоста.
 
-    `kind` — `run`, `write`, `remove` или `mkdir`. У запуска — `argv`, `stdin`,
+    `kind` — `run`, `write`, `place`, `remove` или `mkdir`. У запуска — `argv`, `stdin`,
     `env` (ровно то, что назвал вызывающий, без системного `PATH` и локали) и
-    `timeout`; у записи — `path`, `data`, `mode`; у удаления — `path`; у
-    каталога — `path` и `mode`."""
+    `timeout`; у записи — `path`, `data`, `mode`; у закладки — ещё `owner`
+    (`(uid, gid)` или `None`); у удаления — `path`; у каталога — `path` и `mode`."""
     kind: str
     argv: tuple[str, ...] = ()
     stdin: bytes | None = None
@@ -64,6 +64,7 @@ class Event:
     path: str = ""
     data: bytes | None = None
     mode: int | None = None
+    owner: tuple[int, int] | None = None
 
 
 @dataclass
@@ -203,6 +204,34 @@ class FakeHost:
         if path not in self.files:
             raise FileNotFoundError(errno.ENOENT, "No such file or directory", path)
         return io.BytesIO(self.files[path].data)
+
+    def place(self, folder: str, name: str, source: bytes | int, *, mode: int, owner: tuple[int, int] | None,
+              limit: int = READ_MAX) -> int:
+        """Закладка: те же проверки имени, вида и предела источника, что у настоящего;
+        ссылка на любом звене (`links`) — `OSError` ELOOP, как у настоящего; файл —
+        в память, владелец — в `owners` (uid); шаг журнала — `place`."""
+        absolute(folder)
+        if not name or "/" in name or name in (".", ".."):
+            raise ValueError(f"имя файла {name!r}: одно звено пути")
+        path = f"{folder.rstrip('/')}/{name}"
+        parts = folder.strip("/").split("/")
+        if any("/" + "/".join(parts[:i]) in self.links for i in range(1, len(parts) + 1)):
+            raise OSError(errno.ELOOP, "Too many levels of symbolic links", folder)
+        if isinstance(source, (bytes, bytearray)):
+            if len(source) > limit:
+                raise ApiError("limit", {"why": "file", "max": limit})
+            buf = bytes(source)
+        else:
+            regular_size(source, limit)
+            got = bytearray()
+            copy_fd(source, got.extend, limit)
+            buf = bytes(got)
+        self.events.append(Event("place", path=path, data=buf, mode=mode, owner=owner))
+        self.links.pop(path, None)                              # ссылку на месте имени переименование заменяет
+        self.files[path] = File(buf, mode)
+        if owner is not None:
+            self.owners[path] = owner[0]
+        return len(buf)
 
 
 
@@ -1942,7 +1971,10 @@ class OpenUnit:
       юнита нет; `None` — работает; 0 — завершился успешно (юнит «active/exited»,
       как с `--remain-after-exit`); иначе — `failed` с этим кодом; `gone` — процесс
       умер (итог `signal`), когда `rc` не задан;
-    - `systemctl stop awg-bot-rsvopen.service` — в `stops`.
+    - `systemctl stop awg-bot-rsvopen.service` — в `stops`;
+    - `systemctl is-active awg-bot-guest.service` — состояние юнита гостя `guest`
+      (`inactive`, пока тест не сказал иначе): запуск открытия хранилище гостя
+      монтирует заново только при неработающем госте.
     `on_launch`, `on_stop` — что сделать тесту в момент запуска и остановки.
     Вторая строка, которую core положил процессу, — `line_of(запуск)`."""
 
@@ -1957,7 +1989,10 @@ class OpenUnit:
         self.stops = 0
         self.on_launch = on_launch
         self.on_stop = on_stop
+        self.guest = "inactive"
         host.on(("systemd-run",), self._run)
+        host.on(("systemctl", "is-active", "awg-bot-guest.service"),
+                lambda argv, stdin: Done(0 if self.guest == "active" else 3, self.guest + "\n", ""))
         host.on(("systemctl", "show", f"{self.UNIT}.service"), self._show)
         host.on(("systemctl", "stop", f"{self.UNIT}.service"), self._stop)
 

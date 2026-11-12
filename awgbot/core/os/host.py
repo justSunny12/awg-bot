@@ -18,12 +18,17 @@
 Двоичное от соседа приходит дескриптором (`take`): копия ложится новым файлом
 (занятое имя и ссылка на его месте — отказ), только из обычного файла и не
 длиннее названного предела.
+
+В каталог, где пишет чужой владелец (хранилище и диск гостевого экземпляра),
+файл кладётся только закладкой (`place`): путь не разбирается по имени, ссылка
+на любом звене — отказ, владелец и права — у файла с первого байта.
 """
 from __future__ import annotations
 
 import errno
 import os
 import re
+import secrets
 import signal
 import stat
 import subprocess
@@ -77,6 +82,13 @@ class Host(Protocol):
         Дескриптор не закрывается: им владеет вызывающий."""
     def open(self, path: str) -> IO[bytes]:
         """Файл на чтение потоком — большое в память целиком не берётся; закрывает вызывающий."""
+    def place(self, folder: str, name: str, source: bytes | int, *, mode: int, owner: tuple[int, int] | None,
+              limit: int = READ_MAX) -> int:
+        """Закладка файла `name` в каталог `folder`, где пишет чужой владелец: ни каталог
+        на пути, ни сам файл не могут оказаться ссылкой (ссылка на пути — `OSError`);
+        владелец (`(uid, gid)`, `None` — свой) и права — у файла с первого байта.
+        `source` — байты или дескриптор соседа (обычный файл, с начала); длиннее
+        `limit` — отказ `limit`, на месте ничего не меняется. Ответ — число байт."""
 
 
 def tail(text: str) -> str:
@@ -277,6 +289,67 @@ class LinuxHost:
     def open(self, path: str) -> IO[bytes]:
         absolute(path)
         return open(path, "rb")
+
+    def place(self, folder: str, name: str, source: bytes | int, *, mode: int, owner: tuple[int, int] | None,
+              limit: int = READ_MAX) -> int:
+        # Каталог чужого владельца может подменить любое звено под собой ссылкой — в любой
+        # момент, и после проверки тоже. Поэтому путь не разбирается по имени ни разу: каталог
+        # открывается от корня по звену без следования ссылкам, всё дальше — относительно его
+        # дескриптора. Временный файл — новый (занятое имя или ссылка на нём — отказ), владелец и
+        # права — дескриптором до данных; на место — переименованием в том же каталоге: ссылку на
+        # месте `name` оно заменяет, а не проходит
+        if not name or "/" in name or name in (".", "..") or "\0" in name:
+            raise ValueError(f"имя файла {name!r}: одно звено пути")
+        if isinstance(source, (bytes, bytearray)) and len(source) > limit:
+            raise ApiError("limit", {"why": "file", "max": limit})
+        if not isinstance(source, (bytes, bytearray)):
+            regular_size(source, limit)
+        dfd = open_dir_nofollow(folder)
+        try:
+            tmp = f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+            try:
+                try:
+                    if owner is not None:
+                        os.fchown(out, owner[0], owner[1])
+                    os.fchmod(out, mode)                         # права — названные, umask не вмешивается
+                    if isinstance(source, (bytes, bytearray)):
+                        _write_all(out, bytes(source))
+                        done = len(source)
+                    else:
+                        done = copy_fd(source, lambda chunk: _write_all(out, chunk), limit)
+                    os.fsync(out)
+                finally:
+                    os.close(out)
+                os.rename(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+            except BaseException:
+                try:
+                    os.unlink(tmp, dir_fd=dfd)
+                except OSError:
+                    pass
+                raise
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+        return done
+
+
+def open_dir_nofollow(folder: str) -> int:
+    """Дескриптор каталога `folder`, открытого от корня по звену без следования
+    ссылкам: звено-ссылка — `OSError` (ELOOP или ENOTDIR). Закрывает вызывающий."""
+    absolute(folder)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for part in folder.strip("/").split("/"):
+            if part:
+                nxt = os.open(part, flags, dir_fd=fd)
+                os.close(fd)
+                fd = nxt
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 def program_of(argv: Sequence[str], programs: Collection[str], scripts: Sequence[str],

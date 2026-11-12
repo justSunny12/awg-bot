@@ -259,7 +259,7 @@ def reserve_guest_webhook_in(self, body: dict) -> list[tuple]:
     name = self.reserve_peer_name()
     if stalled:
         try:
-            port = int(rsvzone.read_json(rsvzone.WEBHOOK_FILE).get("port") or 0)
+            port = int(rsvzone.guest_json(rsvzone.WEBHOOK_FILE).get("port") or 0)
         except Exception:                                 # noqa: BLE001
             port = 0
         text = rn.webhook_stalled_reserve(name, str(body.get("since") or ""), str(body.get("error") or ""), port)

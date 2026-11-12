@@ -87,6 +87,7 @@ async def test_the_guest_hello_is_built_off_the_event_loop(monkeypatch):
                 return b""
         return R(), w
     monkeypatch.setattr(guestctl.asyncio, "open_unix_connection", open_unix_connection)
+    monkeypatch.setattr(guestctl.guestsock, "sock_ours", lambda path: True)   # сокета на диске нет — он подставной
     c = guestctl.GuestCtlClient(Svc(), "/tmp/x.sock")
     task = asyncio.get_running_loop().create_task(c._run())
     for _ in range(100):

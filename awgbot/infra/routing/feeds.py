@@ -11,13 +11,16 @@ import time
 from typing import Optional, Sequence
 
 from awgbot.common import config
-from awgbot.infra import zonexec
+from awgbot.infra import rsvzone, zonexec
 from awgbot.util import fsatomic, net4
 
 from .base import log, RoutingError
 
-# строка конфига списков: пусто, комментарий или «nftset=/домен/наборы» (набор — «4#семейство#таблица#имя»)
+# строка конфига списков: пусто, комментарий или «nftset=/домен/наборы» (набор — «4#семейство#таблица#имя»).
+# Та же форма — у разового юнита перезапуска резолвера зоны (`--dns-apply` скрипта зоны): он от root
+# проверяет файл гостя заново, прежде чем резолвер его прочтёт; запись там и здесь одна и та же
 _LINE_OK = re.compile(r"(#[^\r\n]*|nftset=/[a-z0-9.-]+/[0-9a-z_#,]+)?")
+APPLIED_NAME = "dnsmasq-rf.applied"     # отметка перезапуска резолвера зоны — в каталоге состояния зоны
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Внешние списки и конфиг dnsmasq
@@ -94,13 +97,16 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
 
     Гость только кладёт файл: перезапуск резолвера зоны делает сам systemd по
     изменению файла (юнит наблюдения за путём и разовый юнит перезапуска —
-    `install/reserve-zone-setup.sh`), к systemd гость не обращается. Перезапуск
-    поэтому идёт после записи, а не внутри неё; вызывающие опираются на то, что
-    он уже прошёл (досев набора спрашивает резолвер о новых доменах), — и запись
-    ждёт его факта: разовый юнит после удачного перезапуска кладёт рядом копию
-    списков, с которыми резолвер поднят (`applied_path`); копия совпала с
-    записанным — перезапуск прошёл. Не дождались за `APPLY_WAIT_S` — отказ, как
-    прежде отказ перезапуска; записанный файл остаётся.
+    `install/reserve-zone-setup.sh`), к systemd гость не обращается. Резолвер
+    (root) файл гостя не читает: разовый юнит проверяет его той же формой строк и
+    кладёт проверенную копию в каталог состояния зоны, куда гость не пишет.
+    Перезапуск поэтому идёт после записи, а не внутри неё; вызывающие опираются
+    на то, что он уже прошёл (досев набора спрашивает резолвер о новых доменах), —
+    и запись ждёт его факта: разовый юнит после удачного перезапуска кладёт в
+    каталог состояния копию списков, с которыми резолвер поднят (`applied_path`);
+    новая копия (не та, что лежала до записи) совпала с записанным — перезапуск
+    прошёл. Не дождались за `APPLY_WAIT_S` — отказ, как прежде отказ перезапуска;
+    записанный файл остаётся.
 
     Дифф-скип обязателен: реконсиляция ходит по расписанию, а рестарт dnsmasq
     роняет кэш ВСЕМ пользователям. Перезапускать при неизменном содержимом — значит
@@ -138,18 +144,13 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
         if test.returncode != 0:
             raise RoutingError("dnsmasq отверг конфиг списков (файл возвращён): "
                                + (test.stderr or test.stdout).decode(errors="replace").strip()[-300:])
-        try:
-            os.unlink(applied_path(path))         # прежняя отметка не сойдёт за перезапуск по этой записи
-        except FileNotFoundError:
-            pass
-        except OSError as e:
-            raise RoutingError(f"Не записать {path}: {e}") from None
+        before = _mark_id()                       # прежняя отметка не сойдёт за перезапуск по этой записи
         _put_in_place(tmp, path)
         tmp = ""
     finally:
         if tmp:
             _drop(tmp)
-    if not _applied(path, text):
+    if not _applied(text, before):
         raise RoutingError(f"Не перезапустить dnsmasq: резолвер зоны не подтвердил перезапуск за {APPLY_WAIT_S} с")
     return True
 
@@ -158,11 +159,22 @@ APPLY_WAIT_S = 30          # прежний срок перезапуска ре
 _APPLY_POLL_S = 0.1
 
 
-def applied_path(path: str) -> str:
-    """Отметка перезапуска резолвера зоны: копия списков, с которыми он поднят
-    (`dnsmasq-rf.conf` → `dnsmasq-rf.applied`; её кладёт разовый юнит перезапуска)."""
-    root, _ext = os.path.splitext(path)
-    return root + ".applied"
+def applied_path() -> str:
+    """Отметка перезапуска резолвера зоны: копия проверенных списков, с которыми он
+    поднят. Её кладёт разовый юнит перезапуска (root) в каталог состояния зоны —
+    гостю он только на чтение, и убрать прежнюю отметку гость не может: свежей
+    считается только отметка, которой не было до записи (`_mark_id`)."""
+    return os.path.join(str(rsvzone.STATE_DIR), APPLIED_NAME)
+
+
+def _mark_id() -> Optional[tuple[int, int, int]]:
+    """Какая отметка лежит сейчас: юнит кладёт её новым файлом и подменой имени,
+    поэтому новая отметка — другой файл. Нет отметки — None."""
+    try:
+        st = os.stat(applied_path())
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_ctime_ns
 
 
 def _staged(path: str, text: str) -> str:
@@ -199,14 +211,15 @@ def _put_in_place(tmp: str, path: str) -> None:
     fsatomic.fsync_dir(os.path.dirname(os.path.abspath(path)))
 
 
-def _applied(path: str, text: str) -> bool:
-    """Ждать факта перезапуска: отметка рядом совпала с записанным текстом."""
-    mark = applied_path(path)
+def _applied(text: str, before: Optional[tuple[int, int, int]]) -> bool:
+    """Ждать факта перезапуска: новая отметка (не `before`) совпала с записанным текстом."""
+    mark = applied_path()
     deadline = time.monotonic() + APPLY_WAIT_S
     while True:
         try:
-            with open(mark, "r", encoding="utf-8") as f:
-                if f.read() == text:
+            with open(mark, "rb") as f:
+                st = os.fstat(f.fileno())
+                if (st.st_ino, st.st_mtime_ns, st.st_ctime_ns) != before and f.read().decode("utf-8", "replace") == text:
                     return True
         except OSError:
             pass

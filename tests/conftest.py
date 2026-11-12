@@ -900,6 +900,16 @@ def _reserve_zone_paths_in_tmp(tmp_path_factory, monkeypatch):
     # юнита скриптом зоны: под root на стенде настоящий юнит гостя переписывался бы из чужого
     # теста; сам механизм проверяют тесты с подставным скриптом (host в test_reserve_hosting)
     monkeypatch.setattr(_rz, "guest_fit", lambda extra=0: 0)
+    # файл гостю при живом госте кладёт служба хоста (`zone.guest_put`) по своим путям зоны, а не по
+    # путям этого теста: здесь — тем же именем и с теми же правами в каталог теста. Саму операцию и
+    # дорогу до неё проверяют свои тесты (test_guest_nonroot_core, test_guest_nonroot_put)
+    from awgbot.core.zone.ops import GUEST_FILES as _gf
+    from awgbot.util import fsatomic as _fa
+
+    def _guest_put(name, data):
+        where = {"rep.bin": _rz.REP_PATH, "tg_pool.json": _rz.TG_POOL_FILE, "tg_take": _rz.TG_TAKE_FILE}[name]
+        _fa.write_atomic(where, data, _gf[name][2])
+    monkeypatch.setattr(_rz, "guest_put", _guest_put)
     # стороны линков шлюзов основы (rsvzone.links_dir) — по DATA_DIR в момент вызова;
     # тест, не подменивший DATA_DIR, писал их в data/ рабочего дерева, и соседний тест
     # файервола видел чужие порты во входе хоста
@@ -1074,6 +1084,21 @@ def core_inproc():
     coreclient.use(local)
     yield local
     coreclient.use(None)
+
+
+@pytest.fixture(autouse=True)
+def _guest_user_is_the_test(monkeypatch):
+    """Пользователь гостевого экземпляра (владелец закладок службы хоста в его
+    каталогах, единственный, кого пускает локальный канал гостя) — в тестах сам
+    процесс теста: на машине разработки и на стенде пользователя `awg-guest`
+    нет, а закладка с чужим владельцем без root не встанет. Поиск пользователя по
+    имени и отказ чужому проверяют свои тесты."""
+    import os
+    from awgbot.core.zone import ops as zone_ops
+    from awgbot.infra import rsvzone as _rz
+    monkeypatch.setattr(zone_ops, "guest_ids", lambda: (os.getuid(), os.getgid()))
+    monkeypatch.setattr(_rz, "guest_ids", lambda: (os.getuid(), os.getgid()))
+    monkeypatch.setattr(_rz, "GUEST_SOCK_OWNER", os.getuid())      # сокет канала кладёт сам тест, не root
 
 
 @pytest.fixture(autouse=True)
