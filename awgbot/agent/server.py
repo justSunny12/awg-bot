@@ -51,6 +51,8 @@ from awgbot.agent.slots.token.ops import Token
 from awgbot.agent.sshaccess import ops as sshaccess_ops
 from awgbot.agent.subscription import ops as subscription_ops
 from awgbot.agent.traffic import ops as traffic_ops
+from awgbot.agent.updates import ops as updates_ops
+from awgbot.agent.updates.copyrel import ops as copyrel_ops
 from awgbot.agent.updates.fleet import ops as fleet_ops
 from awgbot.agent.users import ops as users_ops
 from awgbot.agent.users.ops import Users
@@ -176,7 +178,8 @@ class Agent:
                  migration: migration_ops.Ports | None = None,
                  backups: backups_ops.Ports | None = None,
                  fleet: fleet_ops.Ports | None = None,
-                 updates_self: updates_self_ops.Ports | None = None) -> None:
+                 updates_self: updates_self_ops.Ports | None = None,
+                 updates_copy: copyrel_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -214,8 +217,11 @@ class Agent:
         установка, резерв, откат набора и шаг сервера — соседи в прежнем слое; память
         процесса набора, одна на процесс, — тоже портом); `updates_self` —
         своей установки (база, пакет выпусков и установка прежнего пути, служба хоста, метки,
-        поколение, настройки, резерв, набор и шаги прежнего слоя). Порты не названы — модуля в
-        сборке нет: гостевой экземпляр sshd хоста не трогает."""
+        поколение, настройки, резерв, набор и шаги прежнего слоя); `updates_copy` — перехода
+        на выпуск резервной копии (план, скачивание и набор после восстановления — прежним
+        слоем). Договор обновлений (`updates`) собирается над набором, своей установкой и
+        переходом на выпуск копии — без любой из частей его в сборке нет. Порты не названы —
+        модуля в сборке нет: гостевой экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
@@ -264,6 +270,9 @@ class Agent:
         self.fleet: Final = None if fleet is None else fleet_ops.Fleet(kernel, clock=clock, ports=fleet)
         self.updates_self: Final = (None if updates_self is None else
                                     updates_self_ops.SelfUpdate(clock=clock, ports=updates_self))
+        self.updates: Final = (None if self.fleet is None or self.updates_self is None or updates_copy is None
+                               else updates_ops.Updates(own=self.updates_self, fleet=self.fleet,
+                                                        copy=copyrel_ops.CopyRelease(ports=updates_copy)))
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

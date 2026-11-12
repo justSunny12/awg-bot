@@ -52,6 +52,7 @@ from awgbot.agent.server import Agent
 from awgbot.agent.sshaccess import api as sshaccess_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.updates import api as updates_api
 from awgbot.agent.users import api as users_api
 from awgbot.common import callers
 from awgbot.proto.dispatch import Dispatcher
@@ -115,6 +116,7 @@ def modules(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("firewall", firewall_api.Api, agent.firewall),
         ("migration", migration_api.Api, agent.migration),
         ("backups", backups_api.Api, agent.backups),
+        ("updates", updates_api.Api, agent.updates),
     )
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 

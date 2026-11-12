@@ -32,7 +32,7 @@ from awgbot.domain.services import (agentports_backups, agentports_devices, agen
                                     agentports_mail, agentports_resolver, agentports_routing, agentports_slots_chan,
                                     agentports_migration, agentports_slots_join, agentports_slots_link,
                                     agentports_sshaccess, agentports_subscription, agentports_traffic,
-                                    agentports_updates_fleet,
+                                    agentports_updates_copy, agentports_updates_fleet,
                                     agentports_updates_self)
 from awgbot.infra import awg
 from awgbot.proto.types import Actor
@@ -374,4 +374,7 @@ def build(services) -> Agent:
                  fleet=agentports_updates_fleet.ports(services),
                  # своя установка собирается и у гостевого экземпляра: прежние методы отвечали по его
                  # базе, а от службы хоста его закрывают отказы гостя, как прежде
-                 updates_self=agentports_updates_self.ports(services))
+                 updates_self=agentports_updates_self.ports(services),
+                 # переход на выпуск копии — над прежним путём; договор обновлений собирается над
+                 # набором, своей установкой и им, у гостевого экземпляра тоже (гостю — отказы частей)
+                 updates_copy=agentports_updates_copy.ports(services))

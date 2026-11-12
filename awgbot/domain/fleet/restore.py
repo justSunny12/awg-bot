@@ -26,6 +26,9 @@ log = logging.getLogger(__name__)
 SAME, UP, DOWN = "same", "up", "down"
 RELEASE_FILE = "restore-pending.release.tgz"     # выпуск бэкапа, скачанный ботом до запуска restore
 SIG_SUFFIX = ".sig"                               # подпись выпуска — рядом с архивом: там её ищет restore
+# почему перехода на выпуск бэкапа нет — коды plan_release_why
+NOT_RELEASE, GITHUB_DOWN, NO_RELEASE, OTHER_DIGEST = "not_release", "github_down", "no_release", "other_digest"
+META_BAD, OTHER_GENERATION, UP_REQUIRES = "meta_bad", "other_generation", "up_requires"
 
 
 def same_version(ver: str, cur: str, *, releases: bool = False) -> bool:
@@ -48,50 +51,71 @@ def plan_release(label: dict, installed: str | None = None, meta_cache: dict | N
     повторного запроса за ассетом метаданных). installed_release — у
     установки есть digest выпуска (meta.installed_digest): тогда «та же
     версия» — полный номер (same_version)."""
+    out, why, data = plan_release_why(label, installed, meta_cache, installed_release=installed_release)
+    if why:
+        out["error"] = refusal_words(why, out["version"], data)
+    return out
+
+
+def refusal_words(why: str, ver: str, data: dict) -> str:
+    """Слова отказа перехода по его коду (`plan_release_why`)."""
+    if why == NOT_RELEASE:
+        return notes_.restore_not_release(ver)
+    if why == GITHUB_DOWN:
+        return notes_.restore_github_down(ver)
+    if why == NO_RELEASE:
+        return notes_.restore_no_release(ver)
+    if why == OTHER_DIGEST:
+        return notes_.restore_other_digest(ver)
+    if why == META_BAD:
+        return notes_.restore_meta_bad(ver)
+    if why == OTHER_GENERATION:
+        return notes_.restore_other_generation(ver, data["generation"], data["here"])
+    return notes_.restore_up_requires(ver, data["requires"])
+
+
+def plan_release_why(label: dict, installed: str | None = None, meta_cache: dict | None = None, *,
+                     installed_release: bool = False) -> tuple[dict, str, dict]:
+    """То же, что plan_release, но отказ — кодом и данными к нему, а не словами:
+    (итог без слов отказа, код или пусто, данные). Коды — те же, что у причин
+    отказа перехода в договоре модуля обновлений агента."""
     cur = str(installed or config.INSTALLED_VERSION)
     ver = str(label.get("version") or "")
     out = {"kind": SAME, "tag": f"v{ver}" if ver and not ver.startswith("v") else ver, "version": ver,
            "from": cur, "digest": str(label.get("digest") or ""), "withdrawn": "", "release": None, "error": ""}
     if same_version(ver, cur, releases=installed_release and bool(out["digest"])):
-        return out
+        return out, "", {}
     want, have = updates.parse_version(ver), updates.parse_version(cur)
     out["kind"] = UP if want > have else DOWN
     digest = out["digest"]
     hexd = digest[7:] if digest.startswith("sha256:") else ""
     if not hexd:
-        out["error"] = notes_.restore_not_release(ver)
-        return out
+        return out, NOT_RELEASE, {}
     try:
         # метаданные тега бэкапа — всегда, даже на предрелизной сборке
         releases = (updates.list_releases(meta_cache=dict(meta_cache), meta_tag=out["tag"]) if meta_cache
                     else updates.list_releases(meta_tag=out["tag"]))
     except updates.UpdateError:
-        out["error"] = notes_.restore_github_down(ver)
-        return out
+        return out, GITHUB_DOWN, {}
     rel = next((r for r in releases if r.version == want), None)
     if rel is None:
-        out["error"] = notes_.restore_no_release(ver)
-        return out
+        return out, NO_RELEASE, {}
     if not rel.sha256 or rel.sha256 != hexd:
-        out["error"] = notes_.restore_other_digest(ver)
-        return out
+        return out, OTHER_DIGEST, {}
     if rel.meta_bad or not rel.usable():
-        out["error"] = notes_.restore_meta_bad(ver)
-        return out
+        return out, META_BAD, {}
     from awgbot.infra import awglock
     gen, here = rel.awg_generation(), awglock.generation()
     if gen and here and gen != here:
         # другое поколение AmneziaWG — переход требует переезда профилей, а
         # восстановление его не ведёт
-        out["error"] = notes_.restore_other_generation(ver, gen, here)
-        return out
+        return out, OTHER_GENERATION, {"generation": gen, "here": here}
     req = rel.requires("main")
     if out["kind"] == UP and req and have < tuple(req):
         # выпуск бэкапа ставится только с минимума — через него прыгать нельзя
-        out["error"] = notes_.restore_up_requires(ver, ".".join(str(x) for x in req))
-        return out
+        return out, UP_REQUIRES, {"requires": ".".join(str(x) for x in req)}
     out.update(release=rel, withdrawn=rel.withdrawn)
-    return out
+    return out, "", {}
 
 
 def version_lines(rel: dict) -> list[str]:
