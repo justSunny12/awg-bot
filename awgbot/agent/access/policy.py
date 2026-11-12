@@ -284,6 +284,8 @@ POLICY: Final[Mapping[str, Rule]] = {
     "backups.event_mark": _OWN,
     "backups.event_tick": _OWN,
     "backups.monthly": _OWN,
+    "backups.copy_delivered": _OWN,                      # доставку копии такта закрывает планировщик своего процесса
+    "backups.missed_told": _OWN,
     "backups.restore_wait_start": _OWN,
     "backups.restore_wait_hello": _OWN,
     "backups.restore_wait_tick": _OWN,

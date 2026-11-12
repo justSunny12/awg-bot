@@ -16,7 +16,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, NoReturn
+from typing import Any, Callable, NoReturn, Sequence
 
 from awgbot.agent.backups._accept import Verdict
 from awgbot.agent.backups.live import Live
@@ -76,6 +76,7 @@ class World:
     release_why: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
     fetch_fails: Exception | None = None
     bots: dict[int, str] = field(default_factory=dict)
+    no_bots: set[int] = field(default_factory=set)
     refusal: dict[str, Any] | None = None
     install_busy: bool = False
     spawn_fails: Exception | None = None
@@ -124,6 +125,9 @@ class _Slots:
 
     def bot(self, slot: int) -> str:
         return self.w.bots.get(slot, "")
+
+    def no_bot(self, slot: int) -> bool:
+        return slot in self.w.no_bots
 
 
 class _Reserve:
@@ -189,7 +193,7 @@ class _Label:
     def words(self, verdict: Verdict) -> str:
         return "" if verdict.ok else f"DUMMY-{verdict.why}"
 
-    def step_refused(self, why: str, detail: str) -> str:
+    def step_refused(self, why: str, detail: str, keys: Sequence[str] = ()) -> str:
         return f"DUMMY-step-{why}"
 
     def env_admin_id(self, raw_env: bytes | None) -> str:
@@ -381,6 +385,23 @@ class _Hooks:
 
     def wait(self) -> dict[str, Any]:
         return self.st.bk.restore_wait()
+
+    def channel(self) -> str:
+        return self.st.bk.channel()
+
+    def event_take(self) -> dict[str, Any] | None:
+        return self.st.bk.event_take()
+
+    def event_paths(self, due: dict[str, Any]) -> list[str]:
+        return self.st.bk.event_paths(due)
+
+    def event_done(self, at: str) -> None:
+        self.st.w.calls.append(("event_done", at))
+        self.st.bk.event_done(at)
+
+    def event_covered(self, made_at: str) -> None:
+        self.st.w.calls.append(("event_covered", made_at))
+        self.st.bk.event_covered(made_at)
 
     def mail_copy(self, paths: list[str], due: dict[str, Any] | None) -> None:
         if self.st.w.mail_fails is not None:

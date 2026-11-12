@@ -151,7 +151,7 @@ def _step(m: Backups, admin_id: int) -> Callable[[str], None]:
         log.info("резервная копия 4.x: база копии переводится шагом схемы во временном каталоге плана")
         facts = _legacy42.migrate_copy(copy_dir, admin_id=admin_id, schema=m.p.setup.schema())
         if not facts.ok:
-            raise _StepRefused(m.p.label.step_refused(facts.why, facts.detail))
+            raise _StepRefused(m.p.label.step_refused(facts.why, facts.detail, facts.keys))
     return run
 
 

@@ -2,12 +2,13 @@
 расписанию — месячная, догон на старте, повтор недоставленной, — и по событию;
 задания ставит add_server_backup. У шлюза копий нет.
 
-Без ключевой фразы копий нет: месячная говорит об этом раз в месяц, по событию
-не делается вовсе. Идёт смена ключей линка — копия ждёт её конца (повтор через
-5 минут ±40 %): на диске .next/.prev, шлюз может быть уже на новых ключах.
-
-Месяц, закрытый копией, и месяц сказанного «фразы нет» — факты модуля копий;
-доставку и уведомления ведёт планировщик прежними текстами."""
+Решает «пора» и снимает копию модуль копий агента (`monthly`, `event_tick`):
+отметка или месяц, кто держит копию (идёт смена ключей линка — копия ждёт её
+конца, повтор через 5 минут ±40 %: на диске .next/.prev, шлюз может быть уже на
+новых ключах), снятие, почта. Здесь — доставка в чат прежними словами,
+уведомления (нет фразы — раз в месяц, отказ Telegram — один раз) и повторы;
+доставку и сказанное «фразы нет» модуль закрывает операциями `copy_delivered` и
+`missed_told`."""
 
 from __future__ import annotations
 
@@ -16,7 +17,6 @@ import asyncio
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-from awgbot.agent.backups._events import NOKEY_KEY
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.util import backoff, timeutil
@@ -33,23 +33,32 @@ REKEY_WAIT_S = 300             # смена ключей в работе — п�
 SENT, RETRY, REFUSED = "sent", "retry", "refused"
 
 
-async def deliver(services, bot, paths, log_tag: str, caption: str = "") -> tuple[str, str]:
-    """Почта, если выбрана и ушло; иначе файлами админу в чат. (итог,
-    причина): SENT — ушло; RETRY — не ушло (сеть, Telegram недоступен):
-    повтор имеет смысл; REFUSED — Telegram отверг сам запрос (подпись,
-    размер): повтор того же впустую, причина — его словами."""
+def _paths(copy) -> list[str]:
+    """Файлы копии из факта модуля: имена — в каталоге копий, там их пишет снятие."""
+    return [str(config.BACKUP_DIR / name) for name in copy.names]
+
+
+def _due(fact) -> dict:
+    """Отметка события копии — в том виде, в каком её читает подпись прежнего слоя
+    (`backup_caption`): причины по порядку, у шлюза — имя, подпись и номер слота."""
+    why = []
+    for w in fact.copy.caption.why:
+        if w.gateway is None:
+            why.append({"kind": w.kind})
+        else:
+            why.append({"kind": w.kind, "name": w.gateway.name, "label": w.gateway.label, "slot": w.gateway.slot})
+    return {"at": fact.event_at, "why": why}
+
+
+async def deliver(bot, paths, log_tag: str, caption: str = "") -> tuple[str, str]:
+    """Файлами админу в чат (почту, если выбрана, модуль копий уже попробовал:
+    сюда копия приходит, когда почтой она не ушла). (итог, причина): SENT —
+    ушло; RETRY — не ушло (сеть, Telegram недоступен): повтор имеет смысл;
+    REFUSED — Telegram отверг сам запрос (подпись, размер): повтор того же
+    впустую, причина — его словами."""
     from aiogram.exceptions import TelegramBadRequest, TelegramEntityTooLarge
     # при вызове, а не при импорте: пакет планировщика собирает и шлюз без бота
     from aiogram.types import FSInputFile
-    if await asyncio.to_thread(services.backup_channel) == "email":
-        try:
-            if caption:
-                await asyncio.to_thread(services.email_send_backup, paths, caption)
-            else:
-                await asyncio.to_thread(services.email_send_backup, paths)
-            return SENT, ""
-        except Exception as e:               # noqa: BLE001
-            log.warning("%s: на почту не ушёл, шлю в Telegram: %s", log_tag, e)
     delivered, refused = False, ""
     for p in paths:
         try:
@@ -85,107 +94,96 @@ async def _refused_notice(bot, reason: str) -> None:
 
 async def monthly_backup(services, bot, log_tag: str, *, catchup: bool = False,
                          on_undelivered=None, on_busy=None) -> None:
-    """Автобэкап сервера AWG раз в месяц. Guard по «году-месяцу»:
-    защита от двойного запуска и catch-up после даунтайма через границу месяца
-    (задача дополнительно прогоняется на старте; catchup=True — только после
-    назначенного момента месяца). Первый запуск (state пуст) только фиксирует
-    месяц. Канал — почта, если задан и ушло; иначе файлами админу в чат.
-    Не доставлено — on_undelivered() ставит повтор; идёт смена ключей линка —
-    on_busy() ставит повтор через минуты. Вся синхронщина — в потоке, event
-    loop не ждёт ни БД, ни SMTP."""
-    if not settings.get_bool("app.scheduler.backup_enabled", True):
-        return
-    bk = services.agent.backups                  # месяц и его отметка — у модуля копий
-    month = await asyncio.to_thread(bk.month)
-    ym, last = month.ym, month.last
-    if last and last >= ym:                      # сделано; новее «сейчас» — пояс сменился на западный
-        return
-    if catchup and not pkg.planned_moment_passed(settings.get_int("app.scheduler.backup_day", 1),
-                                             settings.get_int("app.scheduler.backup_hour", 12)):
-        return                                   # назначенный момент ещё впереди — крон своё сделает
-    if last is None:
-        await asyncio.to_thread(bk.month_done, ym)   # первый запуск — только фиксация
-        return
-    busy = getattr(services, "backup_rekey_busy", None)
-    if busy is not None and await asyncio.to_thread(busy) is not None:
-        log.info("%s: идёт смена ключей линка или подключение шлюза — копия после них", log_tag)
-        if on_busy is not None:
-            on_busy()
-        return
-    from awgbot.domain.backup.crypto import BackupKeyMissing
-    made_at = timeutil.to_iso(timeutil.now())
+    """Автобэкап сервера AWG раз в месяц. Пора ли, — решает модуль копий
+    (`monthly`): guard по «году-месяцу» — защита от двойного запуска и catch-up
+    после даунтайма через границу месяца (задача дополнительно прогоняется на
+    старте; catchup=True — только после назначенного момента месяца); первый
+    запуск только фиксирует месяц; почта, если выбрана и ушло. Иначе — файлами
+    админу в чат. Не доставлено — on_undelivered() ставит повтор; идёт смена
+    ключей линка — on_busy() ставит повтор через минуты. Вся синхронщина — в
+    потоке, event loop не ждёт ни БД, ни SMTP."""
+    bk = services.agent.backups
     try:
-        try:
-            paths = await asyncio.to_thread(services.make_backup)
-        except BackupKeyMissing:
-            # без фразы копий нет: молчать нельзя — человек ждёт копию по
-            # расписанию; уведомление один раз за месяц
-            await _backup_key_missing_notice(services, bot, ym, log_tag)
-            return
-        caption = ""
-        if hasattr(services, "backup_caption"):
-            caption = await asyncio.to_thread(services.backup_caption)
-        res, why = await deliver(services, bot, paths, log_tag, caption)
-        if res == SENT:
-            await asyncio.to_thread(bk.month_done, ym)
-            if hasattr(services, "backup_event_covered"):
-                await asyncio.to_thread(services.backup_event_covered, made_at)
-        elif res == REFUSED:
-            # Telegram отверг сам файл: повтор каждый час упёрся бы в то же —
-            # месяц закрыт, причина в журнале (выше)
-            log.error("%s: копия %s не доставлена и повторяться не будет — причина выше", log_tag, ym)
-            await asyncio.to_thread(bk.month_done, ym)
-            await _refused_notice(bot, why)
-        else:
-            # архив собран, наружу не ушёл (Telegram через лежащий линк):
-            # «сделан» не ставим — повтор через час, пока не уйдёт
-            log.warning("%s: копия %s собрана, но не доставлена — повторю через час", log_tag, ym)
-            if on_undelivered is not None:
-                on_undelivered()
+        facts = await asyncio.to_thread(bk.monthly, catchup)
     except Exception as e:                       # noqa: BLE001
         log.warning("%s: %s", log_tag, e)
+        return
+    for fact in facts:
+        if fact.kind == "busy":
+            log.info("%s: идёт смена ключей линка или подключение шлюза — копия после них", log_tag)
+            if on_busy is not None:
+                on_busy()
+            continue
+        try:
+            if fact.kind == "missed":
+                # без фразы копий нет: молчать нельзя — человек ждёт копию по
+                # расписанию; уведомление один раз за месяц
+                await _backup_key_missing_notice(services, bot, fact, log_tag)
+            elif fact.kind == "made":
+                await _deliver_monthly(services, bot, fact, log_tag, on_undelivered)
+        except Exception as e:                   # noqa: BLE001
+            log.warning("%s: %s", log_tag, e)
 
 
-BACKUP_NO_KEY_NOTICED_KEY = NOKEY_KEY                  # «год-месяц» пропущенной копии, о которой сказали
+async def _deliver_monthly(services, bot, fact, log_tag: str, on_undelivered) -> None:
+    bk = services.agent.backups
+    ym = fact.month
+    caption = ""
+    if hasattr(services, "backup_caption"):
+        caption = await asyncio.to_thread(services.backup_caption)
+    res, why = await deliver(bot, _paths(fact.copy), log_tag, caption)
+    if res == SENT:
+        await asyncio.to_thread(bk.copy_delivered, fact.copy.made_at)
+    elif res == REFUSED:
+        # Telegram отверг сам файл: повтор каждый час упёрся бы в то же —
+        # месяц закрыт, причина в журнале (выше)
+        log.error("%s: копия %s не доставлена и повторяться не будет — причина выше", log_tag, ym)
+        await asyncio.to_thread(bk.copy_delivered, fact.copy.made_at, None, True)
+        await _refused_notice(bot, why)
+    else:
+        # архив собран, наружу не ушёл (Telegram через лежащий линк):
+        # «сделан» не ставим — повтор через час, пока не уйдёт
+        log.warning("%s: копия %s собрана, но не доставлена — повторю через час", log_tag, ym)
+        if on_undelivered is not None:
+            on_undelivered()
 
 
-async def _backup_key_missing_notice(services, bot, ym: str, log_tag: str) -> None:
+async def _backup_key_missing_notice(services, bot, fact, log_tag: str) -> None:
     from awgbot.bot.notifier import send_notifications
     from awgbot.domain.services import Notification
-    log.warning("%s: копия %s не сделана — ключевая фраза не задана", log_tag, ym)
-    bk = services.agent.backups
-    if (await asyncio.to_thread(bk.nokey_noticed)) >= ym:
+    log.warning("%s: копия %s не сделана — ключевая фраза не задана", log_tag, fact.month)
+    if fact.told:
         return
     from awgbot.domain.notices import backup as nb
-    text = nb.missed_backup_notice(bool(await asyncio.to_thread(services.db.gateways)))
+    text = nb.missed_backup_notice(fact.has_slots)
     await send_notifications(bot, [Notification(config.ADMIN_ID, text, kind=ev.evt_backup_missed)])
-    await asyncio.to_thread(bk.nokey_noted, ym)
+    await asyncio.to_thread(services.agent.backups.missed_told, fact.month)
 
 
 async def event_backup(services, bot) -> bool:
     """Копия по событию: отметка созрела (≥ 10 минут с последнего события,
-    смены ключей нет) — снять, доставить, снять отметку. Месячную отметку
-    last_backup не двигает. True — копия ушла."""
-    due = await asyncio.to_thread(services.backup_event_take)
-    if not due:
-        return False
-    from awgbot.domain.backup.crypto import BackupKeyMissing
-    try:
-        paths = await asyncio.to_thread(services.backup_event_paths, due)
-    except BackupKeyMissing:
-        return False
-    caption = await asyncio.to_thread(services.backup_caption, due)
-    res, why = await deliver(services, bot, paths, "backup event", caption)
-    if res == REFUSED:
-        log.error("backup event: копия по событию не доставлена и повторяться не будет — причина выше")
-        await asyncio.to_thread(services.backup_event_done, str(due.get("at") or ""))
-        await _refused_notice(bot, why)
-        return False
-    if res != SENT:
-        log.warning("backup event: копия по событию собрана, но не доставлена — повторю тактом")
-        return False
-    await asyncio.to_thread(services.backup_event_done, str(due.get("at") or ""))
-    return True
+    смены ключей нет) — модуль копий снимает её (`event_tick`), здесь —
+    доставка и снятие отметки по ней. Месячную отметку last_backup не двигает.
+    True — копия ушла."""
+    bk = services.agent.backups
+    for fact in await asyncio.to_thread(bk.event_tick):
+        if fact.kind == "mailed":
+            return True
+        if fact.kind != "made":
+            continue
+        caption = await asyncio.to_thread(services.backup_caption, _due(fact))
+        res, why = await deliver(bot, _paths(fact.copy), "backup event", caption)
+        if res == REFUSED:
+            log.error("backup event: копия по событию не доставлена и повторяться не будет — причина выше")
+            await asyncio.to_thread(bk.copy_delivered, fact.copy.made_at, fact.event_at, True)
+            await _refused_notice(bot, why)
+            return False
+        if res != SENT:
+            log.warning("backup event: копия по событию собрана, но не доставлена — повторю тактом")
+            return False
+        await asyncio.to_thread(bk.copy_delivered, fact.copy.made_at, fact.event_at)
+        return True
+    return False
 
 
 def backup_trigger():

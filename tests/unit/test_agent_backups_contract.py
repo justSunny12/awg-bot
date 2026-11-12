@@ -21,7 +21,6 @@ from awgbot.agent.backups import _events, _restore, _spy, _wait
 from awgbot.agent.backups import api as backups_api
 from awgbot.agent.backups import model as bm
 from awgbot.agent.backups._accept import Verdict
-from awgbot.agent.backups._inspect import _StepRefused
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.proto.codec import MethodCodec
 from awgbot.proto.errors import ApiError
@@ -224,11 +223,14 @@ def test_a_copy_whose_base_does_not_read_is_db_unreadable(st):
     assert _why(lambda: st.bk.inspect(_fd(st, _blob(st, {"schema": 3})), "x.tgz.enc")) == {"why": bm.DB_UNREADABLE}
 
 
-def test_a_failed_step_of_the_schema_has_a_code_only_when_the_base_does_not_read(st):
+def test_a_failed_step_of_the_schema_is_step_failed_with_the_kernel_code_and_keys(st):
     seen = _spy._Seen(step=(bm.DB_UNREADABLE, ""))
     assert _spy._refusal(st.bk, seen, "DUMMY") == {"why": bm.DB_UNREADABLE}
-    with pytest.raises(_StepRefused):
-        _spy._refusal(st.bk, _spy._Seen(step=("step_unowned", "DUMMY key")), "DUMMY")
+    keys = tuple(f"zz_DUMMY_{n:02}" for n in range(25))
+    got = _spy._refusal(st.bk, _spy._Seen(step=("state_unowned", "DUMMY key"), keys=keys), "DUMMY")
+    assert got == {"why": bm.STEP_FAILED, "cause": "state_unowned", "keys": list(keys[:20])}
+    assert _spy._refusal(st.bk, _spy._Seen(step=("step_failed", "DUMMY")), "DUMMY") == \
+        {"why": bm.STEP_FAILED, "cause": "step_failed"}
 
 
 # ── подготовка и запуск восстановления ───────────────────────────────────────
@@ -416,8 +418,11 @@ def test_the_month_goes_the_previous_way(st):
     assert _rt("monthly", st.bk.monthly(False)) == [bm.CopyFact(kind="busy",
                                                                busy=bm.Busy(kind="rekey", slot=2, name="gw2"))]
     st.w.rekeying = set()
-    assert _rt("monthly", st.bk.monthly(False)) == [bm.CopyFact(kind="missed", has_slots=True)]
-    assert st.bk.monthly(False) == [], "«фразы нет» второй раз за месяц"
+    missed = bm.CopyFact(kind="missed", has_slots=True, month="2026-11")
+    assert _rt("monthly", st.bk.monthly(False)) == [missed]
+    assert st.bk.monthly(False) == [missed], "«сказано» стоит, хотя сказать не успели"
+    st.bk.missed_told("2026-11")
+    assert st.bk.monthly(False) == [bm.CopyFact(kind="missed", has_slots=True, month="2026-11", told=True)]
     assert st.key(_events.MONTH_KEY) == "2026-10" and st.bk.nokey_noticed() == "2026-11"
 
 

@@ -4,7 +4,8 @@ agentports_backups.py — порты модуля копий агента над
 Каждая операция зовёт прежний метод `services`, слой базы или фасад по имени в
 момент вызова: тесты подменяют методы на экземпляре (`db_snapshot_bytes`,
 `make_backup`, `backup_rekey_busy`, `_wait`, `gateway_rekey_active`,
-`email_account`, …), атрибуты фасадов и настроек (`awg.read_local`,
+`email_account`, `backup_channel`, `email_send_backup`, `backup_event_take`,
+`backup_event_paths`, `backup_event_done`, …), атрибуты фасадов и настроек (`awg.read_local`,
 `updates.install.restore`, `meta.ROOT_DIR`, `awglock.generation`, `config.*`,
 `settings.*`) и сроки на прежнем пути (`EVENT_SETTLE_S` прежнего пакета,
 `RESTORE_WAIT_MIN` текстов копий), и подмена доходит до модуля. Где прежний код
@@ -31,6 +32,7 @@ agentports_backups.py — порты модуля копий агента над
 """
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -38,6 +40,10 @@ from awgbot.agent.backups.live import Live
 from awgbot.agent.backups.model import AWAY, HOSTING
 from awgbot.agent.backups.ops import Backups, Ports
 from awgbot.common import config
+
+# письмо с копией по расписанию уходит из такта копий, а строку об отказе почты
+# прежде писал планировщик — тем же журналом и словами
+_sched_log = logging.getLogger("awgbot.scheduler")
 
 
 class _Slots:
@@ -74,6 +80,9 @@ class _Slots:
     def bot(self, slot):
         got = self._s._wait_bot(slot)
         return str(got.get("username") or "") if isinstance(got, dict) else ""
+
+    def no_bot(self, slot):
+        return self._s._wait_no_bot(slot)
 
 
 class _Reserve:
@@ -158,7 +167,7 @@ class _Label:
         from awgbot.domain.backup import meta
         return meta.env_admin_id(raw_env)
 
-    def step_refused(self, why, detail):
+    def step_refused(self, why, detail, keys=()):
         from awgbot.domain.backup import meta
         return meta.step_words(why, detail)
 
@@ -368,18 +377,41 @@ class _Hooks:
     def wait(self):
         return self._s._wait()
 
+    def channel(self):
+        return self._s.backup_channel()
+
+    def event_take(self):
+        return self._s.backup_event_take()
+
+    def event_paths(self, due):
+        return self._s.backup_event_paths(due)
+
+    def event_done(self, at):
+        self._s.backup_event_done(at)
+
+    def event_covered(self, made_at):
+        if hasattr(self._s, "backup_event_covered"):
+            self._s.backup_event_covered(made_at)
+
     def mail_copy(self, paths, due):
         """Как доставка планировщика: подпись — копии по событию с её отметкой,
-        месячной — без (если прежний слой её строит); письмо — прежним методом."""
+        месячной — без (если прежний слой её строит); письмо — прежним методом.
+        Не ушло — строка журнала планировщика прежними словами («шлю в Telegram»:
+        файл доставит он) и отказ как есть."""
         s = self._s
         if due is not None:
             caption = s.backup_caption(due)
         else:
             caption = s.backup_caption() if hasattr(s, "backup_caption") else ""
-        if caption:
-            s.email_send_backup(paths, caption)
-        else:
-            s.email_send_backup(paths)
+        try:
+            if caption:
+                s.email_send_backup(paths, caption)
+            else:
+                s.email_send_backup(paths)
+        except Exception as e:
+            _sched_log.warning("%s: на почту не ушёл, шлю в Telegram: %s", "backup" if due is None else "backup event",
+                               e)
+            raise
 
     def running(self):
         return bool(getattr(self._s, "_restore_running", False))

@@ -30,13 +30,14 @@ from awgbot.agent.backups._ports import Files, Host, Ports
 from awgbot.agent.backups._slots import BackupBusy, Caption
 from awgbot.agent.backups._wait import Back, Late
 from awgbot.agent.backups.model import (BackupsState, CopyFact, CopyName, DbPath, EventKind, FileName, Fingerprint,
-                                        Inspection, Made, MergeMark, MergeReport, Phrase, Prepared, RestoreDone,
-                                        RestoreMerge, WaitFact)
+                                        Inspection, Made, MarkAt, MergeMark, MergeReport, Phrase, Prepared,
+                                        RestoreDone, RestoreMerge, WaitFact)
+from awgbot.agent.backups.model import Month as MonthYM
 from awgbot.agent.backups.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.slots.model import SlotId
-from awgbot.proto.types import Fd
+from awgbot.proto.types import Fd, Moment
 
 __all__ = ["Back", "BackupBusy", "BackupKeyMissing", "Backups", "Caption", "Late", "Month", "Ports"]
 
@@ -192,6 +193,12 @@ class Backups:
 
     def monthly(self, catchup: bool) -> list[CopyFact]:
         return _ticks.monthly(self, catchup)
+
+    def copy_delivered(self, made_at: Moment, event_at: MarkAt | None = None, refused: bool = False) -> None:
+        _ticks.copy_delivered(self, made_at, event_at, refused)
+
+    def missed_told(self, month: MonthYM) -> None:
+        _ticks.missed_told(self, month)
 
     def restore_wait_start(self, report: RestoreMerge) -> list[WaitFact]:
         return _flows.wait_start(self, report)

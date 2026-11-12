@@ -143,8 +143,9 @@ def done_pending(files: Files, data_dir: Path) -> bool:
 
 def failed_pop(files: Files, data_dir: Path) -> dict[str, Any]:
     """Отказ восстановления из чата (пишет awg-bot restore): {"failed",
-    "release" — выпуск бэкапа, на который не перешли, "from" — версия,
-    которая работает}; нет — пусто."""
+    "code" — код причины (у маркера прежнего вида его нет), "release" — выпуск
+    бэкапа, на который не перешли, "from" — версия, которая работает}; нет —
+    пусто."""
     p = data_dir / RESTORE_FAILED
     d: Any
     try:

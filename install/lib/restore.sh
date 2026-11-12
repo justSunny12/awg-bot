@@ -33,6 +33,10 @@
 # Копия выпуска 4.x (сторож метки печатает «step1») выпуска не ищет: её база до
 # остановки сервиса переводится шагом схемы в распакованной копии
 # (tools.restore_merge --migrate), дальше план и слияние — по переведённой базе.
+# Маркер отказа восстановления из чата (restore-failed.json) несёт рядом со
+# словами код причины («code»: закрытый перечень — у каждого restore_die свой,
+# вторым аргументом; голый die или errexit — aborted): следующий старт отдаёт
+# его договором, слова для человека — прежние.
 
 # ── backup / restore: бэкап сервера AWG — один шифрованный архив ─────────────
 GW_NO_BACKUPS="на шлюзе бэкапов нет: настройки шлюза — в бэкапе сервера AWG. Новое устройство подключается командой из бота сервера AWG, остальное довезёт канал конфигурации"
@@ -100,6 +104,7 @@ RESTORE_HAD_OLD=()        # 1 — у тронутой цели был прежн
 RESTORE_PHASE=""
 RESTORE_ERR=""
 RESTORE_FAIL=""           # причина отказа — в маркер для бота (копия из чата)
+RESTORE_FAIL_CODE=""      # её код из закрытого перечня — рядом со словами в маркере
 RESTORE_YES=0
 RESTORE_TMP=""
 RESTORE_PENDING=""
@@ -112,9 +117,11 @@ json_str() {  # json_str TEXT → "TEXT" с экранированием для 
     printf '"%s"' "$s"
 }
 
-restore_die() {  # restore_die ПРИЧИНА — отказ с причиной для маркера бота
-    RESTORE_FAIL="$*"
-    die "$*"
+restore_die() {  # restore_die ПРИЧИНА [КОД] — отказ с причиной (и её кодом) для маркера бота
+    # без кода — тот, что поставлен вместе с RESTORE_FAIL (exec, окружение выпуска)
+    RESTORE_FAIL="$1"
+    RESTORE_FAIL_CODE="${2:-${RESTORE_FAIL_CODE:-}}"
+    die "$1"
 }
 
 restore_stage() {  # restore_stage SRC TARGET MODE — подготовить TARGET.restore-new, если отличается
@@ -182,8 +189,9 @@ restore_prune_mark() {  # DROP первого наложения при отка
 restore_fail_marker() {  # отказ восстановления из чата — новый процесс бота скажет админу
     [[ "$RESTORE_YES" -eq 1 && -n "$RESTORE_FAIL" ]] || return 0
     mkdir -p "$DATA_DIR" 2>/dev/null || true
-    printf '{"failed": %s, "release": %s, "from": %s}\n' "$(json_str "$RESTORE_FAIL")" \
-        "$(json_str "${RESTORE_TO:-}")" "$(json_str "${RESTORE_FROM:-}")" > "$DATA_DIR/restore-failed.json" 2>/dev/null || true
+    printf '{"failed": %s, "code": %s, "release": %s, "from": %s}\n' "$(json_str "$RESTORE_FAIL")" \
+        "$(json_str "${RESTORE_FAIL_CODE:-}")" "$(json_str "${RESTORE_TO:-}")" "$(json_str "${RESTORE_FROM:-}")" \
+        > "$DATA_DIR/restore-failed.json" 2>/dev/null || true
 }
 
 restore_code_back() {  # переход на выпуск бэкапа не доведён: прежние код и окружение на место
@@ -213,7 +221,9 @@ restore_kernel_back() {  # ядро выпуска бэкапа поставле
 restore_exit() {  # ловушка операции: по фазе — откат, сервис вверх, временное прочь
     local rc=$?
     # голый die или errexit после «RESTORE_FAIL=» — причина для маркера всё равно есть
-    [[ "$rc" -ne 0 && -z "$RESTORE_FAIL" && "$RESTORE_PHASE" != "done" ]] && RESTORE_FAIL="операция прервана (код $rc)"
+    if [[ "$rc" -ne 0 && -z "$RESTORE_FAIL" && "$RESTORE_PHASE" != "done" ]]; then
+        RESTORE_FAIL="операция прервана (код $rc)"; RESTORE_FAIL_CODE=aborted
+    fi
     case "$RESTORE_PHASE" in
         stopped)
             restore_unstage
@@ -294,7 +304,7 @@ cmd_restore() {
         src="$(ls -1t "$BACKUP_DIR"/awg-bot-backup-*.tgz.enc 2>/dev/null || true)"; src="${src%%$'\n'*}"
         [[ -n "$src" ]] || die "бэкапов не найдено в $BACKUP_DIR — укажи путь: awg-bot restore <файл>"
     fi
-    RESTORE_TARGETS=(); RESTORE_DONE_T=(); RESTORE_HAD_OLD=(); RESTORE_PHASE=""; RESTORE_FAIL=""
+    RESTORE_TARGETS=(); RESTORE_DONE_T=(); RESTORE_HAD_OLD=(); RESTORE_PHASE=""; RESTORE_FAIL=""; RESTORE_FAIL_CODE=""
     RESTORE_YES="$yes"; RESTORE_CODE=0; RESTORE_KERNEL=0; RESTORE_TO=""; RESTORE_FROM="$(tree_version "$INSTALL_DIR")"
     RESTORE_RELEASE="$release"
     RESTORE_TMP="$(mktemp -d)"; chmod 700 "$RESTORE_TMP"
@@ -308,24 +318,24 @@ cmd_restore() {
     trap restore_exit EXIT
     # тот же замок, что у update, сторожа, фиксации и отката набора: переход на
     # выпуск бэкапа меняет код; __restore_after_update наследует замок через exec
-    update_lock -n || restore_die "уже идёт обновление, фиксация или откат — ничего не изменилось"
+    update_lock -n || restore_die "уже идёт обновление, фиксация или откат — ничего не изменилось" install_busy
     local tmp="$RESTORE_TMP" copy="$RESTORE_TMP/copy" err expect="$RESTORE_TMP/plan.json" relsrc=""
 
     # ── всё, что может отказать, — до остановки сервиса ──
     [[ "$(head -c 6 "$src" 2>/dev/null)" == "AWGBK1" ]] \
-        || restore_die "бэкап не зашифрован — восстанавливаются только шифрованные бэкапы (.tgz.enc)"
+        || restore_die "бэкап не зашифрован — восстанавливаются только шифрованные бэкапы (.tgz.enc)" open
     if [[ -n "$RESTORE_PENDING" ]]; then
         bot_tool tools.restore_backup --phrase-from-db --out "$tmp/backup.tgz" "$src" >/dev/null 2>&1 \
-            || restore_die "не расшифровался — ключевая фраза в базе некорректна или файл повреждён"
+            || restore_die "не расшифровался — ключевая фраза в базе некорректна или файл повреждён" decrypt
     else
         log "шифрованный бэкап — нужна ключевая фраза"
         bot_tool tools.restore_backup --out "$tmp/backup.tgz" "$src" >/dev/null \
-            || restore_die "не расшифровался — ключевая фраза некорректна или файл повреждён"
+            || restore_die "не расшифровался — ключевая фраза некорректна или файл повреждён" decrypt
     fi
     mkdir -p "$copy"
-    tar xf "$tmp/backup.tgz" -C "$copy" --no-same-owner || restore_die "не удалось распаковать бэкап"
+    tar xf "$tmp/backup.tgz" -C "$copy" --no-same-owner || restore_die "не удалось распаковать бэкап" unpack
     rm -f "$tmp/backup.tgz"
-    [[ -f "$copy/state/backup-meta.json" ]] || restore_die "указанный файл не похож на бэкап"
+    [[ -f "$copy/state/backup-meta.json" ]] || restore_die "указанный файл не похож на бэкап" not_backup
     # Какая в копии база, решает её заголовок, а не метка: копия выпуска 4.x
     # (печать «step1») годится через шаг схемы — её база переводится тем же
     # шагом, что при обновлении, здесь, в распакованной копии; дальше выпуск,
@@ -333,10 +343,10 @@ cmd_restore() {
     local verdict
     verdict="$(bot_tool tools.check_backup --meta "$copy/state/backup-meta.json" --db "$copy/state/bot.db" \
                2>"$tmp/check.err")" \
-        || { err="$(cat "$tmp/check.err" 2>/dev/null || true)"; restore_die "${err:-метка бэкапа не прошла проверку}"; }
+        || { err="$(cat "$tmp/check.err" 2>/dev/null || true)"; restore_die "${err:-метка бэкапа не прошла проверку}" label; }
     if [[ $'\n'"$verdict"$'\n' == *$'\n'step1$'\n'* ]]; then
         err="$(bot_tool tools.restore_merge --migrate "$copy" 2>&1 >/dev/null)" \
-            || restore_die "${err:-база резервной копии не переведена на эту версию} — ничего не изменилось"
+            || restore_die "${err:-база резервной копии не переведена на эту версию} — ничего не изменилось" step_failed
     fi
     # Версия бэкапа другая — переход на его выпуск (domain/fleet/restore.py):
     # выпуск с GitHub, sha256 = digest метки, подпись — ключами установленной
@@ -345,20 +355,20 @@ cmd_restore() {
     local rel_out
     rel_out="$(bot_tool tools.restore_release --meta "$copy/state/backup-meta.json" --out "$tmp/release.tgz" \
                ${release:+--archive "$release"} 2>"$tmp/release.err")" \
-        || restore_die "$(cat "$tmp/release.err" 2>/dev/null || echo "выпуск бэкапа не проверен")"
+        || restore_die "$(cat "$tmp/release.err" 2>/dev/null || echo "выпуск бэкапа не проверен")" release
     local rel_first rel_lines=""; rel_first="${rel_out%%$'\n'*}"
     if [[ -n "$rel_first" && "$rel_first" != "same" ]]; then
         RESTORE_TO="$rel_first"
         RESTORE_DIGEST="$(sed -n 's/.*"digest": *"sha256:\([0-9a-f]*\)".*/\1/p' "$copy/state/backup-meta.json")"
         RESTORE_DIGEST="${RESTORE_DIGEST%%$'\n'*}"
         # подпись — первой, до распаковки: архив, который не принят, не читает даже tar
-        restore_release_signed "$tmp/release.tgz" || restore_die "$RESTORE_SIG_WHY — переходить не буду"
-        relsrc="$(restore_release_tree "$tmp/release.tgz" "$tmp/release")" || restore_die "${relsrc:-архив выпуска не распаковался}"
+        restore_release_signed "$tmp/release.tgz" || restore_die "$RESTORE_SIG_WHY — переходить не буду" release_signature
+        relsrc="$(restore_release_tree "$tmp/release.tgz" "$tmp/release")" || restore_die "${relsrc:-архив выпуска не распаковался}" release_archive
         # повышение через версию совместимости выпуска: его код данных этой
         # версии не принимает — сначала обычное обновление по цепочке минимумов
         local vfloor; vfloor="$(compat_floor "$relsrc")"
         if [[ -n "$vfloor" && -n "$RESTORE_FROM" ]] && version_lt "$RESTORE_FROM" "$vfloor"; then
-            restore_die "выпуск v$RESTORE_TO принимает переход только с v$vfloor и новее, а здесь v$RESTORE_FROM — сначала обнови сервер AWG до v$vfloor кнопкой «⬆️ Обновить», затем восстанови бэкап"
+            restore_die "выпуск v$RESTORE_TO принимает переход только с v$vfloor и новее, а здесь v$RESTORE_FROM — сначала обнови сервер AWG до v$vfloor кнопкой «⬆️ Обновить», затем восстанови бэкап" release_floor
         fi
         # понижение через шаг схемы базы: шаги односторонние, и код выпуска с
         # меньшим номером схемы базу этой версии не прочтёт — слияние после
@@ -366,12 +376,12 @@ cmd_restore() {
         local relstep herestep
         relstep="$(schema_step "$relsrc")"; herestep="$(schema_step)"
         if (( relstep < herestep )); then
-            restore_die "выпуск v$RESTORE_TO не прочтёт базу v${RESTORE_FROM:-?} (схема базы $herestep, выпуск знает $relstep) — переходить не буду"
+            restore_die "выпуск v$RESTORE_TO не прочтёт базу v${RESTORE_FROM:-?} (схема базы $herestep, выпуск знает $relstep) — переходить не буду" release_schema
         fi
         rel_lines="$(printf '%s\n' "$rel_out" | tail -n +2)"    # строка версии — в план, после заголовка
     fi
     local plan
-    plan="$(bot_tool tools.restore_merge --plan "$copy" --save "$expect" 2>&1)" || restore_die "$plan"
+    plan="$(bot_tool tools.restore_merge --plan "$copy" --save "$expect" 2>&1)" || restore_die "$plan" plan
     # из чата человек видел план в вопросе бота — сверяем с ним
     [[ -n "$RESTORE_PLAN_FILE" && -f "$RESTORE_PLAN_FILE" ]] && cp "$RESTORE_PLAN_FILE" "$expect"
     if [[ -n "$rel_lines" ]]; then
@@ -387,14 +397,14 @@ cmd_restore() {
         log "AmneziaWG: версия выпуска v$RESTORE_TO — собираю до остановки сервиса…"
         RESTORE_KERNEL=1; export RESTORE_KERNEL       # с этого места отказ — ядро прежней версии назад
         AWG_LOCK="$relsrc/install/awg.lock" bash "$relsrc/install/awg-kernel-install.sh" install \
-            || restore_die "ядро AmneziaWG выпуска v$RESTORE_TO не собралось — ничего не изменилось"
+            || restore_die "ядро AmneziaWG выпуска v$RESTORE_TO не собралось — ничего не изменилось" kernel
     fi
     local bk_at
     bk_at="$(grep -o '"created_at": *"[^"]*"' "$copy/state/backup-meta.json" | sed 's/.*"\([^"]*\)"$/\1/')"
     # Каталог конфигов интерфейсов — по ТЕКУЩЕМУ app.yaml, до его подмены:
     # иначе бэкап сам выбирал бы, куда положить свои конфиги.
     local awgdir
-    awgdir="$(awg_conf_dir)" || restore_die "каталог конфигов AWG в настройках не по форме — ничего не изменилось"
+    awgdir="$(awg_conf_dir)" || restore_die "каталог конфигов AWG в настройках не по форме — ничего не изменилось" awg_dir
     # RESTORE_TZ_HAD — договор со скриптом выпуска бэкапа 4.0.x (его
     # restore_apply по нему решает ключ timezone копии); этот скрипт ключ
     # копии не трогает. Снимается со сдвигом минимума выше 4.0.x.
@@ -405,7 +415,7 @@ cmd_restore() {
     if declare -F reserve_busy_guard >/dev/null 2>&1; then reserve_busy_guard "восстановление"; fi
     log "останавливаю ${SERVICE}…"; systemctl stop "$SERVICE" 2>/dev/null || true
     if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
-        restore_die "$SERVICE не остановился — ничего не изменилось"
+        restore_die "$SERVICE не остановился — ничего не изменилось" stop
     fi
     [[ -n "$RESTORE_TO" ]] && core_stop               # переход на выпуск копии: код сменится и под core
     RESTORE_PHASE=stopped
@@ -433,6 +443,7 @@ cmd_restore() {
         # архивом её не уберёт — прочь здесь; договор второй половины прежний
         [[ -n "$RESTORE_RELEASE" ]] && rm -f -- "$RESTORE_RELEASE.sig"
         RESTORE_FAIL="скрипт выпуска v$RESTORE_TO не запустился"    # exec не прошёл — причина для маркера
+        RESTORE_FAIL_CODE=release_script
         # execfail: неудачный exec не обрывает процесс мимо ловушки — дальше
         # restore_die, и ловушка вернёт прежние код, окружение и ядро
         shopt -s execfail
@@ -517,11 +528,11 @@ restore_code_swap() {  # restore_code_swap SRC — код выпуска бэк�
     export RESTORE_VENV
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name venv ! -name .venvs ! -name .prev-code ! -name .hold-code \
         ! -name .prev-data ! -name .release \
-        -exec mv -t "$prev" {} + || restore_die "прежний код не отодвинулся"
-    cp -a "$1"/. "$INSTALL_DIR"/ || restore_die "код выпуска v$RESTORE_TO не лёг целиком"
+        -exec mv -t "$prev" {} + || restore_die "прежний код не отодвинулся" code_swap
+    cp -a "$1"/. "$INSTALL_DIR"/ || restore_die "код выпуска v$RESTORE_TO не лёг целиком" code_swap
     chmod +x "$INSTALL_DIR/awg-bot.sh" 2>/dev/null || true
     [[ -x "$INSTALL_DIR/awg-bot.sh" && -f "$INSTALL_DIR/awgbot/__main__.py" ]] \
-        || restore_die "код выпуска v$RESTORE_TO лёг не полностью"
+        || restore_die "код выпуска v$RESTORE_TO лёг не полностью" code_swap
 }
 
 cmd_restore_after_update() {  # __restore_after_update — вторая половина: скрипт выпуска бэкапа
@@ -529,17 +540,18 @@ cmd_restore_after_update() {  # __restore_after_update — вторая поло
     # затем слияние и замена этим кодом. Отказ до точки невозврата — прежние
     # код и окружение назад (restore_exit), сервис поднят на прежней версии.
     require_root
-    RESTORE_TARGETS=(); RESTORE_DONE_T=(); RESTORE_HAD_OLD=(); RESTORE_FAIL=""; RESTORE_CODE=1
+    RESTORE_TARGETS=(); RESTORE_DONE_T=(); RESTORE_HAD_OLD=(); RESTORE_FAIL=""; RESTORE_FAIL_CODE=""; RESTORE_CODE=1
     RESTORE_YES="${AWG_RESTORE_YES:-0}"; RESTORE_TMP="${AWG_RESTORE_TMP:-}"
     RESTORE_PENDING="${AWG_RESTORE_PENDING:-}"; RESTORE_PLAN_FILE="${AWG_RESTORE_PLAN_FILE:-}"
     [[ -n "${RESTORE_TO:-}" && -n "${AWG_UPDATE_PREV:-}" ]] || die "__restore_after_update — только из awg-bot restore"
     RESTORE_PHASE=stopped
     trap restore_exit EXIT
-    [[ -n "${RESTORE_COPY:-}" && -d "$RESTORE_COPY" ]] || restore_die "распакованный бэкап потерялся по дороге"
+    [[ -n "${RESTORE_COPY:-}" && -d "$RESTORE_COPY" ]] || restore_die "распакованный бэкап потерялся по дороге" copy_lost
     export AWG_IN_UPDATE=1
     RESTORE_FAIL="окружение выпуска v$RESTORE_TO не собралось"   # die посреди шагов — причина для маркера
+    RESTORE_FAIL_CODE=release_env
     update_env_steps                            # те же шаги, что у второй половины update
-    RESTORE_FAIL=""
+    RESTORE_FAIL=""; RESTORE_FAIL_CODE=""
     restore_apply
 }
 
@@ -549,7 +561,7 @@ restore_apply() {  # после остановки: слияние, подгот
     # Слияние — после остановки: читает живую базу неподвижной, пишет только в
     # распакованный бэкап и сверяет план с вопросом. Отказ — живое не тронуто.
     if ! err="$(bot_tool tools.restore_merge --copy "$copy" --expect "$expect" 2>&1 >/dev/null)"; then
-        restore_die "${err:-слияние не прошло} — изменения отменены, сервис поднят"
+        restore_die "${err:-слияние не прошло} — изменения отменены, сервис поднят" merge
     fi
 
     # ── подготовка: каждый заменяемый файл — рядом с целью ──
@@ -587,15 +599,15 @@ restore_apply() {  # после остановки: слияние, подгот
         [[ -f "$c" ]] || continue
         restore_stage "$c" "$ROOT_GW_DIR/$(basename "$c")" 600 || prep=1
     done
-    [[ "$prep" -eq 0 ]] || restore_die "подготовка не прошла — изменения не применены, сервис поднят"
+    [[ "$prep" -eq 0 ]] || restore_die "подготовка не прошла — изменения не применены, сервис поднят" prepare
 
     # ── DROP заблокированным — до подъёма интерфейсов; не встал — замены нет ──
     restore_blocks "$copy/restore-merge.json" \
-        || restore_die "DROP заблокированным не наложен — ничего не изменилось, сервис поднят"
+        || restore_die "DROP заблокированным не наложен — ничего не изменилось, сервис поднят" blocks
 
     # ── замена ──
     if ! restore_swap; then
-        restore_die "замена не прошла — вернул прежнее, сервис поднят: ${RESTORE_ERR:-причина не названа}"
+        restore_die "замена не прошла — вернул прежнее, сервис поднят: ${RESTORE_ERR:-причина не названа}" swap
     fi
     restore_finish                                      # точка невозврата: дальше — только вперёд
     if [[ "${RESTORE_CODE:-0}" -eq 1 ]]; then

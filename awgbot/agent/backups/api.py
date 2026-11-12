@@ -13,11 +13,11 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.agent.backups.model import (BackupsState, CopyFact, CopyName, DbPath, EventKind, FileName,
-                                        Fingerprint, Inspection, Made, MergeMark, MergeReport, Phrase, Prepared,
-                                        RestoreDone, RestoreMerge, WaitFact)
+                                        Fingerprint, Inspection, Made, MarkAt, MergeMark, MergeReport, Month,
+                                        Phrase, Prepared, RestoreDone, RestoreMerge, WaitFact)
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.ops import act, read
-from awgbot.proto.types import Fd
+from awgbot.proto.types import Fd, Moment
 
 
 class Api(Protocol):
@@ -53,11 +53,15 @@ class Api(Protocol):
         план для вопроса и переход на выпуск копии фактом. Отказы
         `failed{why}`: `open`, `not_backup`, `random_key`, `no_phrase`,
         `wrong_phrase`, `gw_copy`, `too_old`, `copy_generation`, `other_admin`,
-        `build_copy`, `schema_newer`, `schema_older`, `db_unreadable`; выпуск
-        копии не годится — `not_release`, `github_down`, `no_release`,
-        `other_digest`, `meta_bad`, `other_generation`, `up_requires`
-        (`data.version`, у поколения — `data.generation` и `data.here`, у
-        минимума — `data.requires`)."""
+        `build_copy`, `schema_newer`, `schema_older`, `db_unreadable`
+        (у правила приёма — `data.version`; у `too_old` ещё `data.floor`,
+        когда отказано не по линии совместимости, а по нижней границе копий
+        4.x); база копии 4.x не прошла шаг схемы — `step_failed`
+        (`data.cause` — код причины ядра, у ключей состояния без владельца —
+        `data.keys`); выпуск копии не годится — `not_release`, `github_down`,
+        `no_release`, `other_digest`, `meta_bad`, `other_generation`,
+        `up_requires` (`data.version`, у поколения — `data.generation` и
+        `data.here`, у минимума — `data.requires`)."""
 
     @act(time="script")
     def restore_prepare(self, fp: Fingerprint) -> Prepared:
@@ -98,15 +102,36 @@ class Api(Protocol):
     @act(time="script")
     def event_tick(self) -> list[CopyFact]:
         """Такт копии по событию: отметка созрела — копия снята (собранную, но не
-        доставленную, — та же) и ушла почтой или ждёт доставки в чат. Отметку
-        снимает только доставка."""
+        доставленную, — та же) и ушла почтой (`mailed`, отметка снята) или ждёт
+        доставки в чат (`made` с `event_at`). Отметку снимает только доставка.
+        На гостевом экземпляре — `failed{why: guest}`."""
 
     @act(time="script")
     def monthly(self, catchup: bool) -> list[CopyFact]:
         """Месячная копия: раз в месяц; `catchup` — догон на старте, только после
-        назначенного момента месяца. Первый запуск только запоминает месяц. Фраза
-        не задана — `missed` один раз за месяц; идёт подключение или смена ключей
-        — `busy` (повтор через минуты)."""
+        назначенного момента месяца. Первый запуск только запоминает месяц.
+        Копия ушла почтой — `mailed` (месяц закрыт), иначе `made`: месяц закроет
+        `copy_delivered` этого же процесса (перезапуск до неё — месяц не закрыт,
+        догон снимет копию заново). Фраза не задана — `missed` (`told` — о
+        пропуске месяца уже сказано); идёт подключение или смена ключей — `busy`
+        (повтор через минуты). На гостевом экземпляре — `failed{why: guest}`."""
+
+    @act
+    def copy_delivered(self, made_at: Moment, event_at: MarkAt | None = None, refused: bool = False) -> None:
+        """Копия, отданная тактом (`made`), доставлена в чат администратора —
+        или чат отверг её насовсем (`refused`: повтор того же файла впустую).
+        Копия по событию (`event_at` из факта) — её отметка снята, если новых
+        событий за это время не было. Месячная копия этого процесса (`made_at`
+        из факта) — её месяц закрыт; доставленная (не отвергнутая) копия, снятая
+        не раньше последнего события, закрывает и отметку события. Не
+        доставлено — не звать: отметка и месяц ждут повтора. На гостевом
+        экземпляре — `failed{why: guest}`."""
+
+    @act
+    def missed_told(self, month: Month) -> None:
+        """О пропущенной месячной копии месяца `month` сказано: следующий
+        `missed` этого месяца придёт с `told`. На гостевом экземпляре —
+        `failed{why: guest}`."""
 
     @act
     def restore_wait_start(self, report: RestoreMerge) -> list[WaitFact]:

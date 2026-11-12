@@ -16,8 +16,9 @@ from awgbot.agent.backups._slots import BackupBusy
 from awgbot.agent.backups._slots import Caption as BodyCaption
 from awgbot.agent.backups._wait import Back
 from awgbot.agent.backups.model import (Busy, Caption, EventKind, EventWhy, GatewayRef, LostDevice, Made, Offline,
-                                        PlanLine, ReleaseKind, ReleaseStep, RestoreDone, RestoreFailed, RestoreMerge,
-                                        RestorePlan, RestoreReport, SlotCase, SlotPlan, SlotRow, SlotState, WaitFact)
+                                        PlanLine, ReleaseKind, ReleaseStep, RestoreCode, RestoreDone, RestoreFailed,
+                                        RestoreMerge, RestorePlan, RestoreReport, SlotCase, SlotPlan, SlotRow, SlotState,
+                                        WaitFact)
 from awgbot.agent.kernel.clock import Clock
 from awgbot.proto.types import Moment
 
@@ -31,6 +32,7 @@ _LINES: Final = frozenset(get_args(PlanLine))
 _CASES: Final = frozenset(get_args(SlotCase))
 _STATES: Final = frozenset(get_args(SlotState))
 _RELEASES: Final = frozenset(get_args(ReleaseKind))
+_CODES: Final = frozenset(get_args(RestoreCode))
 _SLOTS: Final = range(1, 65)                         # номер слота договора
 
 
@@ -143,19 +145,22 @@ def _merge(m: object) -> RestoreMerge | None:
 
 
 def restore_done(failed: Rec, done: object) -> RestoreDone | None:
-    """Маркеры восстановления этого старта: отказ (`failed` — его слова) и итог;
-    ни того, ни другого — `None`."""
-    no = None
+    """Маркеры восстановления этого старта: отказ (`failed` — его слова, `code` —
+    код причины) и итог; ни того, ни другого — `None`. Код вне перечня договора
+    (маркер другого выпуска) и маркер без кода — пусто: слова отказа те же."""
+    no, code = None, ""
     if failed.get("failed"):
         no = RestoreFailed(detail=_text(failed["failed"])[:1000], release=_text(failed.get("release")),
                            installed=_text(failed.get("from")))
+        code = _text(failed.get("code"))
+        code = code if code in _CODES else ""
     yes = None
     if isinstance(done, dict) and done:
         yes = RestoreReport(created_at=_text(done.get("created_at"))[:40], source=_text(done.get("source"))[:255],
                             version=_text(done.get("version")), merge=_merge(done.get("merge")))
     if no is None and yes is None:
         return None
-    return RestoreDone(failed=no, done=yes)
+    return RestoreDone(failed=no, done=yes, code=cast(RestoreCode, code))
 
 
 def merge_rec(report: RestoreMerge) -> dict[str, Any]:
@@ -182,4 +187,4 @@ def back(m: Backups, b: Back) -> WaitFact:
 
 def not_back(m: Backups, b: Back, empty: bool) -> WaitFact:
     return WaitFact(kind="not_back", gateway=_ref(m, b), empty=bool(empty), link_if=_text(b.rec.get("link_if")),
-                    bot=_text(m.p.slots.bot(b.slot)))
+                    bot=_text(m.p.slots.bot(b.slot)), no_bot=bool(m.p.slots.no_bot(b.slot)))

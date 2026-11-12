@@ -1,11 +1,21 @@
 """_ticks.py — месячная копия и копия по событию операциями договора.
 
-Шаги — те же и в том же порядке, что у планировщика прежнего слоя (он ведёт
-копии сам и этих операций не зовёт): отметка или месяц, кто держит копию,
-снятие (шагом, который прежний слой даёт подменить), почта, закрытие по
-доставке. Почта уходит отсюда прежними словами (портом); в чат файл доставляет
-тот, кто показывает: факт `made` — копия снята и ждёт доставки, её отметка и
-месяц не закрыты.
+Шаги — те же и в том же порядке, что прежде вёл сам планировщик (теперь он зовёт
+эти операции и доставляет файл в чат): отметка или месяц, кто держит копию,
+снятие, почта, закрытие по доставке. Шаги, которые прежний слой даёт подменить на
+своём экземпляре (снятие, канал копий, отметка события, её файл и закрытие), —
+через `Hooks`.
+
+Почта уходит отсюда прежними словами (портом) и, ушла, — закрывает всё сразу. В
+чат файл доставляет тот, кто показывает: факт `made` — копия снята и ждёт
+доставки; её отметку или месяц закрывает `copy_delivered` после доставки (или
+после отказа чата насовсем), не доставлено — не закрывает ничто. Месяц месячной
+копии до доставки — память процесса: перезапуск между снятием и доставкой месяц
+не закрывает, и догон на старте снимет копию заново. «Фразы нет» говорит тоже
+показывающий: `missed` несёт, сказано ли уже о пропуске месяца, а отметку
+«сказано» ставит `missed_told` — после того, как сказано.
+
+Копии ведёт основа на своём хосте: гостевой экземпляр отказывает до тел.
 """
 from __future__ import annotations
 
@@ -15,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.backups import _contract, _events, _slots
 from awgbot.agent.backups._crypto import BackupKeyMissing
+from awgbot.agent.backups._flows import host_only
+from awgbot.agent.backups.live import MonthCopy
 from awgbot.agent.backups.model import CopyFact, Made
 from awgbot.proto.types import Moment
 
@@ -29,7 +41,7 @@ def _made(m: Backups, paths: list[str], made_at: Moment, due: dict[str, Any] | N
 
 def _mailed(m: Backups, paths: list[str], due: dict[str, Any] | None) -> bool | None:
     """Почта выбрана и ушла — `True`; выбрана, не ушла — `False`; не выбрана — `None`."""
-    if _events.channel(m) != "email":
+    if m.p.hooks.channel() != "email":
         return None
     try:
         m.p.hooks.mail_copy(paths, due)
@@ -38,32 +50,37 @@ def _mailed(m: Backups, paths: list[str], due: dict[str, Any] | None) -> bool | 
     return True
 
 
-def _file_moment(m: Backups, path: str) -> Moment:
+def _file_moment(m: Backups, paths: list[str]) -> Moment:
     """Когда снята копия по событию: файл, собранный прошлым тактом и не
     доставленный, — тот же, его момент — момент файла."""
+    if not paths:
+        return m.clock.moment()
     try:
-        return m.clock.moment(datetime.fromtimestamp(m.p.files.mtime(Path(path)), tz=timezone.utc))
+        return m.clock.moment(datetime.fromtimestamp(m.p.files.mtime(Path(paths[0])), tz=timezone.utc))
     except (OSError, ValueError, OverflowError):
         return m.clock.moment()
 
 
 def event_tick(m: Backups) -> list[CopyFact]:
-    due = _events.event_take(m)
+    host_only(m)
+    due = m.p.hooks.event_take()
     if not due:
         return []
     try:
-        paths = _events.event_paths(m, due)
+        paths = m.p.hooks.event_paths(due)
     except BackupKeyMissing:
         return []
-    copy = _made(m, paths, _file_moment(m, paths[0]), due)
+    at = str(due.get("at") or "")
+    copy = _made(m, paths, _file_moment(m, paths), due)
     sent = _mailed(m, paths, due)
     if sent:
-        _events.event_done(m, str(due.get("at") or ""))
-        return [CopyFact(kind="mailed", copy=copy)]
-    return [CopyFact(kind="made", copy=copy, mail_failed=sent is False)]
+        m.p.hooks.event_done(at)
+        return [CopyFact(kind="mailed", copy=copy, event_at=at or None)]
+    return [CopyFact(kind="made", copy=copy, mail_failed=sent is False, event_at=at or None)]
 
 
 def monthly(m: Backups, catchup: bool) -> list[CopyFact]:
+    host_only(m)
     if not m.p.setup.backup_enabled():
         return []
     month = _events.month(m)
@@ -82,14 +99,35 @@ def monthly(m: Backups, catchup: bool) -> list[CopyFact]:
     try:
         paths = m.p.hooks.make()
     except BackupKeyMissing:
-        if _events.nokey_noticed(m) >= ym:
-            return []
-        _events.nokey_noted(m, ym)
-        return [CopyFact(kind="missed", has_slots=bool(m.p.slots.gateways()))]
+        return [CopyFact(kind="missed", month=ym, told=_events.nokey_noticed(m) >= ym,
+                         has_slots=bool(m.p.slots.gateways()))]
     copy = _made(m, paths, made_at, None)
     sent = _mailed(m, paths, None)
     if sent:
+        m.live.monthly = None
         _events.month_done(m, ym)
-        _events.event_covered(m, made_at)
-        return [CopyFact(kind="mailed", copy=copy)]
-    return [CopyFact(kind="made", copy=copy, mail_failed=sent is False)]
+        m.p.hooks.event_covered(made_at)
+        return [CopyFact(kind="mailed", copy=copy, month=ym)]
+    m.live.monthly = MonthCopy(made_at=made_at, month=ym)
+    return [CopyFact(kind="made", copy=copy, mail_failed=sent is False, month=ym)]
+
+
+def copy_delivered(m: Backups, made_at: str, event_at: str | None, refused: bool) -> None:
+    """Те же закрытия в том же порядке, что у планировщика после доставки: копия
+    по событию — её отметка; месячная — месяц, затем (доставлена, а не отвергнута)
+    отметка события, если копия снята не раньше него."""
+    host_only(m)
+    if event_at is not None:
+        m.p.hooks.event_done(event_at)
+        return
+    pending = m.live.monthly
+    if pending is not None and pending.made_at == made_at:
+        m.live.monthly = None
+        _events.month_done(m, pending.month)
+    if not refused:
+        m.p.hooks.event_covered(made_at)
+
+
+def missed_told(m: Backups, month: str) -> None:
+    host_only(m)
+    _events.nokey_noted(m, month)

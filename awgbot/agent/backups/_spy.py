@@ -5,8 +5,9 @@
 выпуск — словами соседа. Тела не переписываются: операция договора зовёт их над
 тем же модулем, у которого метка копии и выпуск — наблюдатели над теми же
 портами. Наблюдатель запоминает исход правила кодом (тот же, из которого порт
-строит слова), итог плана выпуска и отказ шага; отказ перехода — кодом по его
-словам. Слова остальных отказов осмотра — константы самого тела.
+строит слова), итог плана выпуска и отказ шага (код причины ядра и ключи); отказ
+перехода — кодом по его словам. Слова остальных отказов осмотра — константы
+самого тела.
 
 Ключевая фраза и ключ копий сюда не приходят: наблюдатели видят метку, заголовок
 базы, итог плана выпуска и слова отказов.
@@ -14,16 +15,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, Sequence
 
 from awgbot.agent.backups import _inspect, _restore
 from awgbot.agent.backups._accept import Verdict
 from awgbot.agent.backups._ports import Label, Rec, Release
-from awgbot.agent.backups.model import (DB_UNREADABLE, NO_PHRASE, NOT_BACKUP, OPEN, RANDOM_KEY, WRONG_PHRASE)
+from awgbot.agent.backups.model import (DB_UNREADABLE, NO_PHRASE, NOT_BACKUP, OPEN, RANDOM_KEY, STEP_FAILED,
+                                        WRONG_PHRASE)
 from awgbot.proto.errors import ApiError
 
 if TYPE_CHECKING:
     from awgbot.agent.backups.ops import Backups
+
+KEYS_MAX = 20                                            # ключей без владельца в отказе — как в словах ядра
 
 # слова отказов самого тела осмотра → код договора
 _WORDS = {_inspect.OPEN_REFUSAL: OPEN, _inspect.NOT_BACKUP: NOT_BACKUP, _inspect.RANDOM_KEY: RANDOM_KEY,
@@ -35,6 +39,7 @@ _WORDS = {_inspect.OPEN_REFUSAL: OPEN, _inspect.NOT_BACKUP: NOT_BACKUP, _inspect
 class _Seen:
     verdict: Verdict | None = None
     step: tuple[str, str] | None = None
+    keys: tuple[str, ...] = ()
     rel: Rec = field(default_factory=dict)
 
 
@@ -80,9 +85,9 @@ class _Label:
     def env_admin_id(self, raw_env: bytes | None) -> str:
         return self._in.env_admin_id(raw_env)
 
-    def step_refused(self, why: str, detail: str) -> str:
-        self._seen.step = (why, detail)
-        return self._in.step_refused(why, detail)
+    def step_refused(self, why: str, detail: str, keys: Sequence[str] = ()) -> str:
+        self._seen.step, self._seen.keys = (why, detail), tuple(keys)
+        return self._in.step_refused(why, detail, keys)
 
     def installed_digest(self) -> str:
         return self._in.installed_digest()
@@ -159,7 +164,12 @@ def _refusal(m: Backups, seen: _Seen, words: str) -> dict[str, Any]:
         why, detail = seen.step
         if why == DB_UNREADABLE or not (detail or why):
             return {"why": DB_UNREADABLE}
-        raise _inspect._StepRefused(words)              # провал шага без кода договора — исключением тела
+        step: dict[str, Any] = {"why": STEP_FAILED}
+        if why:
+            step["cause"] = why
+        if seen.keys:
+            step["keys"] = list(seen.keys[:KEYS_MAX])
+        return step
     code = _WORDS.get(words)
     if code is None:
         raise RuntimeError("отказ осмотра копии без кода договора")

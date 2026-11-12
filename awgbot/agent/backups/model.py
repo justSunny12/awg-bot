@@ -31,6 +31,7 @@ FileName = Annotated[str, Max(255)]                      # имя прислан
 DbPath = Annotated[str, Min(1), Max(4096)]               # путь к файлу базы SQLite
 Detail = Annotated[str, Max(1000)]                       # ответ внешнего исполнителя как есть
 Phrase = Annotated[str, Min(1)]                          # ключевая фраза — только на вход, ни в одном ответе её нет
+Month = Annotated[str, Max(7)]                           # «ГГГГ-ММ» месячной копии; пусто — не было или не месячная
 
 PHRASE_MIN: Final = 8                                    # символов во фразе без пробелов по краям
 
@@ -77,7 +78,7 @@ class BackupsState:
     encryption: bool
     channel: Channel
     has_slots: bool
-    last_month: Annotated[str, Max(7)]
+    last_month: Month
     slots: list[SlotRow]
     busy: Busy | None
     event_at: Moment | None
@@ -134,22 +135,30 @@ class Made:
     caption: Caption
 
 
-# made — копия снята и ждёт доставки в чат администратора (`mail_failed` — почтой не ушла);
-# mailed — копия снята и ушла почтой; missed — месячная копия не снята: ключевая фраза не задана
-# (один раз за месяц); busy — месячная копия ждёт конца подключения или смены ключей (повтор через минуты)
+# made — копия снята и ждёт доставки в чат администратора (`mail_failed` — почтой не ушла), доставку
+# закрывает `copy_delivered`; mailed — копия снята и ушла почтой (всё закрыто); missed — месячная
+# копия не снята: ключевая фраза не задана; busy — месячная копия ждёт конца подключения или смены
+# ключей (повтор через минуты)
 CopyFactKind = Literal["made", "mailed", "missed", "busy"]
+MarkAt = Annotated[str, Min(1), Max(40)]                 # момент отметки события — как записан: им её и закрывают
 
 
 @dataclass(frozen=True)
 class CopyFact:
     """Что такт копий сделал. `copy` — у `made` и `mailed`; `busy` — у `busy`;
-    `has_slots` — у `missed`: в копии были бы ключи линков шлюзов, а не только
-    ключи устройств."""
+    `month` — месяц месячной копии (у `made`, `mailed`, `missed`; у копии по
+    событию пусто); `event_at` — отметка события, по которой снята копия по
+    событию (её возвращают в `copy_delivered`); у `missed`: `told` — о пропуске
+    этого месяца уже сказано (сказать снова не нужно), `has_slots` — в копии
+    были бы ключи линков шлюзов, а не только ключи устройств."""
     kind: CopyFactKind
     copy: Made | None = None
     busy: Busy | None = None
     mail_failed: bool = False
     has_slots: bool = False
+    month: Month = ""
+    event_at: MarkAt | None = None
+    told: bool = False
 
 
 # ── осмотр присланной копии и план ───────────────────────────────────────────
@@ -266,11 +275,31 @@ class RestoreFailed:
     installed: Version
 
 
+# причина отказа восстановления кодом — по месту отказа в сценарии восстановления:
+# до остановки службы — install_busy (идёт обновление, фиксация или откат), open (копия не
+# зашифрована), decrypt (не расшифровалась), unpack (не распаковалась), not_backup (нет метки),
+# label (метка не прошла сторожа), step_failed (база копии 4.x не прошла шаг схемы), release (выпуск
+# копии не проверен), release_signature (подпись выпуска), release_archive (архив выпуска не тот),
+# release_floor (выпуск ставится только с минимума), release_schema (выпуск не прочтёт базу), plan
+# (план не построен), kernel (ядро AmneziaWG выпуска не собралось), awg_dir (каталог конфигов AWG не по
+# форме), stop (служба не остановилась); после остановки — release_script (скрипт выпуска не
+# запустился), release_env (окружение выпуска не собралось), code_swap (код выпуска не лёг), copy_lost
+# (распакованная копия потерялась), merge (слияние), prepare (подготовка файлов), blocks (блокировки не
+# наложены), swap (замена файлов); aborted — операция прервана без названной причины
+RestoreCode = Literal["", "install_busy", "open", "decrypt", "unpack", "not_backup", "label", "step_failed",
+                      "release", "release_signature", "release_archive", "release_floor", "release_schema",
+                      "plan", "kernel", "awg_dir", "stop", "release_script", "release_env", "code_swap",
+                      "copy_lost", "merge", "prepare", "blocks", "swap", "aborted"]
+
+
 @dataclass(frozen=True)
 class RestoreDone:
-    """Что оставило восстановление к этому старту: отказ и/или итог."""
+    """Что оставило восстановление к этому старту: отказ и/или итог. `code` —
+    причина отказа кодом (слова — в `failed.detail`); пусто — отказа нет или
+    его оставил сценарий без кода (прежнего вида)."""
     failed: RestoreFailed | None
     done: RestoreReport | None
+    code: RestoreCode = ""
 
 
 # back — шлюз вышел на связь после восстановления; not_back — не вышел за срок ожидания
@@ -281,12 +310,15 @@ WaitKind = Literal["back", "not_back"]
 class WaitFact:
     """Шлюз после восстановления. `empty` — восстанавливался пустой сервер (путь —
     подключить шлюз заново), иначе связь с ним не менялась; `link_if` — его линк;
-    `bot` — имя бота шлюза для ссылки на его чат (пусто — неизвестно)."""
+    `bot` — имя бота шлюза для ссылки на его чат (пусто — неизвестно); `no_bot` —
+    у шлюза своего бота нет вовсе (вопросы шлюза решаются на нём самом), а не
+    «бот неизвестен»."""
     kind: WaitKind
     gateway: GatewayRef
     empty: bool = False
     link_if: Annotated[str, Max(15)] = ""
     bot: Annotated[str, Max(64)] = ""
+    no_bot: bool = False
 
 
 # ── слияние возврата с резерва ───────────────────────────────────────────────
@@ -348,13 +380,18 @@ NOT_BACKUP: Final = "not_backup"                         # не копия се�
 RANDOM_KEY: Final = "random_key"                         # копия прежних выпусков на случайном ключе
 WRONG_PHRASE: Final = "wrong_phrase"                     # фраза не подходит
 GW_COPY: Final = "gw_copy"                               # копия шлюза прежних выпусков
-TOO_OLD: Final = "too_old"                               # снята ниже версии совместимости (`data.version`; пусто — не названа)
+# снята ниже версии совместимости (`data.version`; пусто — не названа); `data.floor` — граница, по которой
+# отказано, когда это не линия совместимости (копия 4.x ниже нижней границы копий)
+TOO_OLD: Final = "too_old"
 COPY_GENERATION: Final = "copy_generation"               # снята на другом поколении AmneziaWG
 OTHER_ADMIN: Final = "other_admin"                       # копия другого администратора: из чата — нельзя
 BUILD_COPY: Final = "build_copy"                         # снята промежуточной сборкой
 SCHEMA_NEWER: Final = "schema_newer"                     # база копии новее кода
 SCHEMA_OLDER: Final = "schema_older"                     # база копии старше кода: нужен её выпуск
 DB_UNREADABLE: Final = "db_unreadable"                   # база в копии не читается
+# база копии 4.x не прошла шаг схемы: `data.cause` — код причины ядра (`state_unowned`, `step_failed`, …),
+# у ключей состояния без владельца — `data.keys` (первые двадцать)
+STEP_FAILED: Final = "step_failed"
 # переход на выпуск копии (`data.version` — выпуск копии)
 NOT_RELEASE: Final = "not_release"                       # копия снята не выпуском (нет digest)
 GITHUB_DOWN: Final = "github_down"                       # выпуски на GitHub не прочитаны

@@ -11,7 +11,9 @@
 отказ резерва данными (`Reserve.refusal`), бот шлюза (`Slots.bot`), замок
 установки (`Host.install_busy`), гостевой экземпляр и назначенный момент месяца
 (`Setup`), письмо с копией прежними словами и флаг «восстановление запущено»
-этого процесса (`Hooks`), файл копии дескриптором (`Files.open_read`).
+этого процесса (`Hooks`), файл копии дескриптором (`Files.open_read`). Такты
+копий (`event_tick`, `monthly`, `copy_delivered`) идут шагами, которые прежний
+слой даёт подменить: канал, отметка события, её файл и закрытие — `Hooks`.
 
 Каждая операция — ровно то, что зовёт тело; настройки, пути и подмены читаются в
 момент вызова. Строки слотов — прежние объекты строк. Отказ соседа, который
@@ -60,6 +62,9 @@ class Slots(Protocol):
 
     def bot(self, slot: int) -> str:
         """Имя бота шлюза слота — для ссылки на его чат; слота нет или бот неизвестен — пусто."""
+
+    def no_bot(self, slot: int) -> bool:
+        """У шлюза слота своего бота нет; слота нет или узнать нечем — ложь (как у шлюза с ботом)."""
 
 
 class Reserve(Protocol):
@@ -110,9 +115,11 @@ class Label(Protocol):
 
     def env_admin_id(self, raw_env: bytes | None) -> str: ...
 
-    def step_refused(self, why: str, detail: str) -> str:
+    def step_refused(self, why: str, detail: str, keys: Sequence[str] = ()) -> str:
         """Отказ шага схемы над базой копии 4.x словами (`why` — код причины,
-        `detail` — причина ядра с именами ключей)."""
+        `detail` — причина ядра с именами ключей; `keys` — те же ключи
+        состояния без владельца списком: словам они не нужны, коду отказа —
+        да)."""
 
     def installed_digest(self) -> str: ...
 
@@ -266,6 +273,21 @@ class Hooks(Protocol):
     def rekey_busy(self) -> Any: ...
 
     def wait(self) -> Rec: ...
+
+    def channel(self) -> str:
+        """Куда уходит копия по расписанию: `email` | `telegram`."""
+
+    def event_take(self) -> Rec | None:
+        """Отметка события, по которой пора снимать копию; нет или рано — `None`."""
+
+    def event_paths(self, due: Rec) -> list[str]:
+        """Файл копии по отметке: собранный, но не доставленный, — тот же."""
+
+    def event_done(self, at: str) -> None:
+        """Копия по отметке `at` доставлена (или отвергнута насовсем)."""
+
+    def event_covered(self, made_at: str) -> None:
+        """Доставлена копия, снятая в `made_at`: отметка события до неё закрыта."""
 
     def mail_copy(self, paths: list[str], due: Rec | None) -> None:
         """Копия — письмом на свой ящик прежними словами (`due` — отметка копии

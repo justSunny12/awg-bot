@@ -1394,27 +1394,14 @@ update_env_steps() {  # окружение новой версии: вторая
 # нового кода (файл остаётся таким, каким его пишет он сам) вместе с
 # комментарием, который 4.2.0 поставил над разделом.
 conf_drop_moved_copy() {  # копия раздела reserve — прочь из живого app.yaml; отказ — предупреждение, обновление идёт дальше
+    # правило — общее с восстановлением копии 4.x (awgbot/common/movedconf.py): раздел и комментарий 4.2.0 над ним
     local app="$CONF_DIR/app.yaml" out="" rc=0
     { [[ -f "$app" ]] && grep -q '^reserve:' "$app" 2>/dev/null; } || return 0
-    out="$(prev_code_py -c 'import os, sys
+    out="$(prev_code_py -c 'import sys
 from pathlib import Path
-from awgbot.common import settings
-conf = Path(sys.argv[1])
-settings.init(conf)
-none = object()
-if settings.get("app.reserve", none) is none:
-    sys.exit(0)
-settings.drop_keys(["app.reserve"])
-if settings.get("app.reserve", none) is not none:
-    sys.exit(1)
-app = conf / "app.yaml"
-lines = app.read_text(encoding="utf-8").splitlines(keepends=True)
-keep = [ln for ln in lines if not ln.startswith(("# Этот раздел перенесён в reserve.yaml", "# Редактируй reserve.yaml:"))]
-if len(keep) != len(lines):
-    tmp = app.with_suffix(".yaml.tmp")
-    tmp.write_text("".join(keep), encoding="utf-8")
-    os.replace(tmp, app)
-print("dropped")' "$CONF_DIR" 2>/dev/null)" || rc=$?
+from awgbot.common import movedconf
+if movedconf.drop_reserve_copy(Path(sys.argv[1]) / "app.yaml"):
+    print("dropped")' "$CONF_DIR" 2>/dev/null)" || rc=$?
     if [[ "$rc" -ne 0 ]]; then
         warn "копия раздела reserve в $app не убрана — она ни на что не влияет (настройки резерва читаются из reserve.yaml), убрать её можно руками"
     elif [[ "$out" == "dropped" ]]; then

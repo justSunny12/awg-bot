@@ -27,6 +27,7 @@ from awgbot.proto.ops import kind_of, ops_of, time_ms
 pytestmark = pytest.mark.unit
 
 OWN = {"backups.restore_done", "backups.event_mark", "backups.event_tick", "backups.monthly",
+       "backups.copy_delivered", "backups.missed_told",
        "backups.restore_wait_start", "backups.restore_wait_hello", "backups.restore_wait_tick",
        "backups.merge_return"}
 READS = {"backups.state", "backups.open"}
@@ -155,17 +156,19 @@ def test_the_answers_make_a_round_trip():
         bm.BackupsState(encryption=False, channel="telegram", has_slots=False, last_month="", slots=[],
                         busy=None, event_at=None),
         _made(),
-        bm.CopyFact(kind="made", copy=_made(), mail_failed=True),
+        bm.CopyFact(kind="made", copy=_made(), mail_failed=True, month="2026-11"),
+        bm.CopyFact(kind="made", copy=_made(), event_at="2026-11-12T11:50:00+03:00"),
         bm.CopyFact(kind="busy", busy=bm.Busy(kind="rekey", slot=2, name="DUMMY")),
-        bm.CopyFact(kind="missed", has_slots=True),
+        bm.CopyFact(kind="missed", has_slots=True, month="2026-11", told=True),
         bm.Inspection(fp="0123456789ab", created_at="2026-11-01T12:00:00+03:00", plan=_plan()),
         bm.Prepared(created_at="", release=None),
         bm.RestoreDone(failed=bm.RestoreFailed(detail="DUMMY", release="4.2.0", installed="4.9.0"),
                        done=bm.RestoreReport(created_at="2026-11-01T12:00:00+03:00", source="DUMMY.tgz.enc",
-                                             version="", merge=merge)),
+                                             version="", merge=merge), code="merge"),
         bm.RestoreDone(failed=None, done=bm.RestoreReport(created_at="", source="", version="4.2.0", merge=None)),
         bm.WaitFact(kind="not_back", gateway=bm.GatewayRef(slot=1, name="DUMMY", label="", live=False),
                     empty=True, link_if="awggw1", bot="DUMMY_bot"),
+        bm.WaitFact(kind="not_back", gateway=bm.GatewayRef(slot=2, name="DUMMY", label=""), no_bot=True),
         bm.WaitFact(kind="back", gateway=bm.GatewayRef(slot=1, name="DUMMY", label="")),
         bm.MergeReport(inserted={"clients": 1, "devices": 2}, deleted={}, updated={"client_subscription": 1},
                        remapped={"devices": 1}, appended={"client_block_histories": 3},
@@ -185,6 +188,11 @@ def test_the_arguments_make_a_round_trip():
     assert mc.decode_params(mc.encode_params(kwargs)) == kwargs
     mark = MethodCodec(_ops()["backups.event_mark"], owner="backups")
     assert mark.decode_params({"kind": "host"}) == {"kind": "host"}
+    done = MethodCodec(_ops()["backups.copy_delivered"], owner="backups")
+    kwargs = {"made_at": "2026-11-12T12:00:00+03:00", "event_at": "2026-11-12T11:50:00+03:00", "refused": True}
+    assert done.decode_params(done.encode_params(kwargs)) == kwargs
+    told = MethodCodec(_ops()["backups.missed_told"], owner="backups")
+    assert told.decode_params(told.encode_params({"month": "2026-11"})) == {"month": "2026-11"}
 
 
 @pytest.mark.parametrize("cls, wire", [
@@ -194,6 +202,7 @@ def test_the_arguments_make_a_round_trip():
     (bm.SlotRow, {"slot": 1, "name": "", "label": "", "state": "gone", "seen": None, "keep_at": None}),
     (bm.Offline, {"gateway": {"slot": 1, "name": "", "label": ""}, "seen": "12.11 08:00",
                   "keep_at": "2026-11-09T08:00:00+03:00"}),                   # момент не по форме
+    (bm.RestoreDone, {"failed": None, "done": None, "code": "lunch"}),        # кода вне перечня нет
 ])
 def test_a_value_out_of_form_is_refused(cls, wire):
     with pytest.raises(ApiError):
@@ -213,6 +222,9 @@ def test_a_fingerprint_of_another_length_is_refused():
     ("backups.open", {"name": ""}),                                           # без имени
     ("backups.restore_prepare", {"fp": "0123456789abcdef"}),                  # отпечаток не той длины
     ("backups.merge_return", {"cur": "", "base": "b", "rep": "r", "no_delete": False}),
+    ("backups.copy_delivered", {"made_at": "12.11 12:00"}),                  # момент не по форме
+    ("backups.copy_delivered", {"made_at": "2026-11-12T12:00:00+03:00", "event_at": ""}),   # пустая отметка
+    ("backups.missed_told", {"month": "2026-11-12"}),                         # не месяц
 ])
 def test_arguments_out_of_form_are_refused(op, params):
     with pytest.raises(ApiError):
