@@ -1,0 +1,6 @@
+# agent/monitoring.yaml — мониторинг co-located хоста: метрики железа (CPU/RAM/диск)
+# бот читает сам (/proc + statvfs) каждый тик монитора; сюда — пороги/поведение алертов.
+monitoring:
+  alert_streak: 5                  # замеров подряд для срабатывания/отбоя ресурс-алерта
+  service_failure_alert_loud: true # громкий алерт при устойчивом простое awg
+  service_failure_alert_minutes: 5 # порог устойчивого простоя, мин

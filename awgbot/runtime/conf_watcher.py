@@ -6,6 +6,9 @@ conf/*.yaml, реакция иная: settings.reload() с пофайловым 
 по изменившимся ключам. Разные пути, разная реакция → раздельные вотчдоги, чтобы
 не мешать рабочий watcher.
 
+В раскладке по каталогам частей (common/conflayout) наблюдаются каталоги частей, а
+не conf/: прежний каталог там уже не читается.
+
 Игнорируем собственные записи (settings.is_self_writing()) — правка из чат-кнопки
 не должна выглядеть внешним изменением и запускать лишний цикл. Дебаунс на пачку
 событий (редакторы пишут в несколько шагов: temp+rename).
@@ -20,7 +23,7 @@ from typing import Optional
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from awgbot.common import settings
+from awgbot.common import conflayout, settings
 
 log = logging.getLogger("awgbot.conf_watcher")
 
@@ -78,19 +81,30 @@ class _Handler(FileSystemEventHandler):
             self._schedule()
 
 
+def watch_dirs(conf_dir) -> list[str]:
+    """Каталоги, правка в которых — правка настроек: conf_dir прежней раскладки или
+    каталоги частей, которые есть на диске."""
+    root = conflayout.parts_root(conf_dir)
+    if root is None:
+        return [str(Path(conf_dir))]
+    return [str(d) for d in conflayout.part_dirs(root)]
+
+
 class ConfWatcher:
     """Наблюдает conf_dir и горячо применяет изменения через settings.reload()."""
 
     def __init__(self, conf_dir):
-        self._dir = str(Path(conf_dir))
+        self._dirs = watch_dirs(conf_dir)
         self._observer: Optional[Observer] = None
 
     def start(self) -> None:
         try:
             self._observer = Observer()
-            self._observer.schedule(_Handler(), self._dir, recursive=False)
+            handler = _Handler()
+            for d in self._dirs:
+                self._observer.schedule(handler, d, recursive=False)
             self._observer.start()
-            log.info("conf_watcher: слежу за %s", self._dir)
+            log.info("conf_watcher: слежу за %s", ", ".join(self._dirs))
         except Exception as e:                                # noqa: BLE001
             log.warning("conf_watcher не стартовал (%s) — горячая правка YAML "
                         "недоступна, значения подхватятся при рестарте", e)
