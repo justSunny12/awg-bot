@@ -64,6 +64,9 @@ def gone(mv):
     rm.automatic(svc)
     svc.db.set_state("last_server_ok", "0")
     svc.rsv_update("rsv_peer_state", session=False, down_since=_ago(11))
+    # живость — по отметке на диске, как после перезапуска: объект живости мог завестись раньше
+    # (уход в следование сверяет живость второй стороны) и помнил бы «на связи»
+    svc.__dict__.pop("_reserve_liveness", None)
     return mv
 
 
