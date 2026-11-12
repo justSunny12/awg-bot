@@ -25,7 +25,7 @@ _wire.late(_m, {
 _m.ReserveTgPoolMixin = _wire.mixin('ReserveTgPoolMixin', _m, '',
     methods=(
         '_tg_pool_cfg', 'reserve_tg_pool_due', 'reserve_tg_pool_refresh_soon',
-        'reserve_tg_pool_tick', 'reserve_tg_learn_tick', 'reserve_tg_pool_view', '_rn',
+        'reserve_tg_pool_tick', 'reserve_tg_learn_tick', 'reserve_tg_pool_pair_gone', 'reserve_tg_pool_view', '_rn',
     ),
     statics=(
         '_core', '_tg_pool_to_guest',

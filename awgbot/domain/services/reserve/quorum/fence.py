@@ -30,7 +30,9 @@ _wire.late(_m, {
 _m.ReserveQuorumFenceMixin = _wire.mixin('ReserveQuorumFenceMixin', _m, '',
     methods=(
         'reserve_quorum_fenced', 'reserve_quorum_barred', '_quorum_jrn_fenced',
-        'reserve_quorum_fence_apply', 'reserve_quorum_unfence_if_off', '_quorum_peer_says_not_hosting',
+        'reserve_quorum_fence_apply', 'reserve_quorum_unfence_if_off', 'reserve_quorum_unfence_unpaired',
+        '_quorum_fence_episode_close',
+        '_quorum_peer_says_not_hosting',
         'reserve_quorum_adopt',
         '_quorum_adopt_fork', 'reserve_quorum_adopted', '_quorum_peer_idle_fact',
         '_quorum_adopted_idle_fact', 'reserve_quorum_pause_actions',

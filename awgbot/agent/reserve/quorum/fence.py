@@ -143,6 +143,34 @@ def reserve_quorum_unfence_if_off(self, structural: bool = False) -> None:
     if fenced:
         self.rsv_update("rsv_qlog", fenced={**fenced, "on": False, "until": timeutil.now_iso()})
 
+def _quorum_fence_episode_close(self, keep_since: bool = False) -> None:
+    """Эпизод «без кворума» кончился мимо правила лидера: эпоху принял от второй стороны
+    (`reserve_quorum_adopt`) или машина лидера пересоздана после возврата домой с правом записи.
+    Отметка эпизода закрыта (`on` прочь, `until`), иначе следующее лишение кворума взяло бы её
+    продолжением со «сказано» прошлого — без уведомления, с моментом давнего эпизода в карточке;
+    «сказано» остаётся: правило лидера, вернувшее запись после принятия, скажет «кворум вернулся»,
+    как прежде. `keep_since` — эпоху держит вторая сторона, а без кворума этот сервер по-прежнему:
+    карточка называет начало закрытого эпизода, если он был; иначе момента нет."""
+    fenced = dict(self.rsv_get("rsv_qlog").get("fenced") or {})
+    on = bool(fenced.get("on"))
+    if on:
+        self.rsv_update("rsv_qlog", fenced={**fenced, "on": False, "until": timeutil.now_iso()})
+    self.__dict__["_quo_fenced_since"] = str(fenced.get("since") or "") if keep_since and on else ""
+
+def reserve_quorum_unfence_unpaired(self) -> None:
+    """Пары нет, а журнал огорожен кворумом (держатель `self` с ролью `follower`): снять. Голосующих
+    без пары нет, такт кворума без пары выходит сразу, и снять ограждение было бы некому — запрет
+    решений в базе стоял бы навсегда, новое сопряжение тоже не записалось бы (роль администратора
+    второго сервера — решение). Зовут удаление пары (до сверки эпохи), старт процесса и такт без
+    пары — последние двое лечат сервер, запертый так прежде."""
+    if getattr(self, "guest", False) or config.GUEST or self.reserve_paired():
+        return
+    self.__dict__["_quo_fenced"] = False
+    if not self._quorum_jrn_fenced():
+        return
+    if self.db.jrn_unfence(why="кворум: пары нет") is not None:
+        log.warning("кворум: пары нет, а журнал огорожен — ограждение снято")
+
 def _quorum_peer_says_not_hosting(self) -> bool:
     """Вторая сторона в этом процессе сказала своё состояние, и моих пользователей у неё нет:
     её `st` принят после старта (отметку устаревшего `st` ставит старт процесса и потеря связи,
@@ -194,6 +222,7 @@ def reserve_quorum_adopt(self, e: int, who: str) -> None:
             self.rsv_update("rsv_qlog", adopted=None)
         return
     self.__dict__["_quo_fenced"] = False
+    self._quorum_fence_episode_close(keep_since=True)     # эпоху держит вторая сторона — ограждение кончилось
     self.__dict__["_quo_qstate_due"] = True               # второй стороне — qstate: пусть скажет свежий st
     ld = self.__dict__.get("_rsv_qleader")
     if ld is not None and not ld.q2:

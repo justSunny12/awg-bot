@@ -92,7 +92,7 @@ def reserve_unpair(self, why: str = "user") -> dict:
         except Exception as e:                            # noqa: BLE001
             log.warning("резерв: снимки слияния не сняты: %s", e)
         if self.reserve_following():
-            # пара снята словом второй стороны при моих пользователях у неё: роль её администратора —
+            # пара снимается, пока решения пишет вторая сторона: роль её администратора —
             # решение, которое здесь писать нельзя; но пары больше нет, и держателя у этой записи
             # нет тоже — она ложится мимо запрета и мимо журнала
             with self.db.jrn_aside():
@@ -100,6 +100,12 @@ def reserve_unpair(self, why: str = "user") -> dict:
         else:
             self.db.reserve_peer_delete()
         self.rsv_clear_all()
+        if hasattr(self, "reserve_quorum_unfence_unpaired"):
+            # ограждение кворума сверка эпохи не снимает (его снимает только правило лидера), а
+            # лидера без пары нет: без этого сервер остался бы без права записи навсегда
+            self.reserve_quorum_unfence_unpaired()
+        if hasattr(self, "reserve_tg_pool_pair_gone"):
+            self.reserve_tg_pool_pair_gone()              # застой анонсов прошлой пары — не новой
         self.reserve_epoch_sync()                         # пары нет — держатель здесь
         try:
             access_cache.invalidate_all()

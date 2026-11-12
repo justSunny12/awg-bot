@@ -237,14 +237,15 @@ def test_unpair_drops_the_link_the_row_the_keys_and_the_role(services, paired):
     assert paired.fw[-1] is False, "файервол не перерисован после удаления"
 
 
-def test_gone_from_the_peer_unpairs_even_while_moved(services, paired):
-    """Вторая сторона удалила пару — у неё её больше нет; держать нашу
-    половину бессмысленно и в переезде (уведомление объясняет)."""
+def test_gone_from_the_peer_while_moved_keeps_the_pair(services, paired):
+    """Посреди переезда `gone` приходит только гонкой с его началом (отправитель шлёт его после
+    своей проверки переезда): снятие оставило бы пользователей без автомата и без возврата —
+    пара остаётся, о снятии не сказано."""
     services.reserve_set_out("away")
     eventkit.take(services)
     assert services.reserve_peer_gone() == []
-    assert not services.reserve_paired()
-    assert eventkit.taken(services) == [(ev.evt_reservePair_unpaired, "", "admin", 0)]
+    assert services.reserve_paired()
+    assert eventkit.taken(services) == []
 
 
 def test_unpair_without_a_pair_is_refused(services, rsv):

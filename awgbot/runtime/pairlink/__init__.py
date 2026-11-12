@@ -65,6 +65,7 @@ async def ensure(services) -> None:
         with contextlib.suppress(Exception):
             await _link.stop()
         _link = None
+        _outbox.clear()                                   # роль сменилась (пара снята, новая): слова прежней — не ей
     if want == "server":
         if _link is None:
             from .server import PairServer
@@ -84,11 +85,14 @@ async def ensure(services) -> None:
 
 
 async def shutdown() -> None:
+    """Канал пары — стоп (пара снята, процесс завершается): неушедшие слова — прочь вместе с ним,
+    первая сессия следующей пары их не получит."""
     global _link
     if _link is not None:
         with contextlib.suppress(Exception):
             await _link.stop()
         _link = None
+    _outbox.clear()
 
 
 async def send(kind: str, body: dict | None = None) -> bool:

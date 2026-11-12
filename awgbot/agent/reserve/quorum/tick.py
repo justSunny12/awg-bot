@@ -61,6 +61,8 @@ def quorum_tick(self) -> list[tuple]:
     if not self.reserve_paired():
         self.__dict__.pop("_rsv_qleader", None)
         self._qvoters.clear()
+        if hasattr(self, "reserve_quorum_unfence_unpaired"):
+            self.reserve_quorum_unfence_unpaired()       # ограждение, оставшееся без пары, снять больше некому
         return []
     if self.reserve_peer_below_floor():
         return self._quorum_tick_below_floor(now)

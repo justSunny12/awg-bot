@@ -23,6 +23,7 @@ _m.ReservePeerAdminMixin = _wire.mixin('ReservePeerAdminMixin', _m, '',
     methods=(
         'reserve_peer_admin_id', 'reserve_peer_admin_ids', 'reserve_is_peer_admin', 'reserve_self_peer_admin',
         'reserve_code_sender_ok', 'reserve_peer_admin_client', 'reserve_peer_admin_is_client',
+        '_peer_admin_bot_settle', 'reserve_peer_admin_opened_any',
         'reserve_peer_admin_opened', 'reserve_peer_admin_targets', 'reserve_peer_admin_summary', '_peer_admin_quorum', '_code_by',
         'reserve_code_prompt_data', 'reserve_own_admin_descriptor', 'reserve_admin_st_part', '_peer_admin_said',
         'reserve_peer_admin_refs', '_peer_admin_apply', '_peer_admin_take', '_peer_admin_link',

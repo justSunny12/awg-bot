@@ -207,6 +207,12 @@ async def unpair_ask(cb: CallbackQuery, services):
 @router.callback_query(RsvCB.filter(F.action == "unpair_yes"))
 async def unpair_yes(cb: CallbackQuery, services):
     from awgbot.runtime import pairlink
+    # своя проверка — до слова второй стороне: пока диалог был открыт, мог начаться переезд —
+    # слово ушло бы, а снятие здесь не состоялось бы, и пара осталась бы половиной
+    why = await call(services.reserve_unpair_check)
+    if why:
+        await cb.answer(ui.toast_cap(why), show_alert=True)
+        return
     await pairlink.send("gone")
     try:
         peer = await call(services.reserve_unpair)

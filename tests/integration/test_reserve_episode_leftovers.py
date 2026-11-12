@@ -3,10 +3,9 @@
 - снятие пары снимает всё состояние резерва, которое реестр владения числит за резервом
   (отметку слитого поколения пакета, закрытые ключи откаченных вставок хвоста, отметку
   «переподключи VPN» — тоже); что переживает снятие — закрытым перечнем с причиной;
-- ничья, сказанная администраторам и кончившаяся переездом, закрывается в момент переезда
-  отбоем с исходом «переехали» (кандидат — начало приёма пользователей спорного сервера,
-  лидер — уход своих пользователей к резерву); после возврата отбоя нет; несказанная —
-  снимается молча;
+- ничья, сказанная администраторам и кончившаяся переездом, закрывается фактом переезда
+  отбоем с исходом «переехали» (кандидат — состоявшийся приём пользователей спорного сервера,
+  лидер — его пользователи у резерва); после возврата отбоя нет; несказанная — снимается молча;
 - снятие кворума при снятии пары снимает и память процесса: машины кандидата и лидера и их
   отметки ничьей;
 - причина «автоматический переезд невозможен» в карточке живёт, пока жива сама причина;
@@ -99,15 +98,16 @@ def spy(merge_world, monkeypatch):
 
 @pytest.mark.jrn_raw("слияние при возврате прежним путём пишет живую базу сырым соединением")
 def test_unpair_by_the_peer_mid_return_leaves_no_merged_mark_and_no_tail_keys(spy):
-    """Возврат дошёл до слияния реплики (отметка поколения легла той же транзакцией), а вторая сторона
-    удалила пару раньше конца возврата: отметка и закрытые ключи хвоста — прочь вместе с парой."""
+    """Возврат дошёл до слияния реплики (отметка поколения легла той же транзакцией), а пара снята
+    раньше конца возврата (снятие по слову второй стороны — без проверки переезда; само слово `gone`
+    посреди переезда пару больше не снимает): отметка и закрытые ключи хвоста — прочь вместе с парой."""
     svc = spy.svc
     assert svc.reserve_released_in(rm.snapshot_blob(svc, gen=7)) == [("restart",)]
     assert svc.db.get_state(merge_ops.MERGED_KEY) == "7", "подготовка: отметка слитого поколения не легла"
     svc._out_step("take_tg")
     svc.db.set_state("rsv_tail_keys", json.dumps({"DUMMY-pub": "DUMMY-priv"}))
-    svc.reserve_peer_gone()
-    assert not svc.reserve_paired(), "подготовка: пара не снята словом второй стороны"
+    svc.reserve_unpair("peer")
+    assert not svc.reserve_paired(), "подготовка: пара не снята"
     left = {k: svc.db.get_state(k) for k in (merge_ops.MERGED_KEY, "rsv_tail_keys", "move_notified")
             if svc.db.get_state(k)}
     assert not left, f"после снятия пары остались ключи резерва: {sorted(left)}"
@@ -121,7 +121,7 @@ def test_a_new_pairs_return_with_the_same_generation_is_merged(spy):
     svc.reserve_released_in(rm.snapshot_blob(svc, gen=7))
     assert len(spy.calls) == 1, "подготовка: первая реплика не слита"
     svc._out_step("take_tg")
-    svc.reserve_peer_gone()
+    svc.reserve_unpair("peer")
     assert not svc.reserve_paired(), "подготовка: пара не снята"
     rc.pair_row(svc)
     svc.reserve_keys_init()
@@ -140,18 +140,19 @@ def _over(acts) -> list:
     return eventkit.of(eventkit._notes(acts), ev.evt_reserveQuorum_tie_over)
 
 
-def test_a_told_candidate_tie_ends_as_moved_when_taking_starts_and_never_after_the_return(box, monkeypatch):
+def test_a_told_candidate_tie_ends_as_moved_when_serving_starts_and_never_after_the_return(box, monkeypatch):
     c = _Cand(box, monkeypatch)
     c.tie()
     told = _tie_notes(c.run(T_TIE + 5))
     assert told, "подготовка: тревога ничьей не пришла"
     c.s.reserve_set_in("taking")
+    assert not _over(c.tick()), "отбой «переехали» при приёме, который ещё срывается"
+    c.s.reserve_set_in("serving")
     over = _over(c.tick())
     assert sorted(int(n.tg_id) for n in over) == sorted(told), f"отбой не тем адресатам: {eventkit.events(over)}"
-    assert {n.variant for n in over} == {"moved"}, f"исход отбоя при начале приёма: {eventkit.events(over)}"
+    assert {n.variant for n in over} == {"moved"}, f"исход отбоя при состоявшемся приёме: {eventkit.events(over)}"
     assert all(n.force_sound for n in over)
-    assert c.s.reserve_quorum_tie_view("cand") == {}, "карточка при приёме показывает кончившуюся ничью"
-    c.s.reserve_set_in("serving")
+    assert c.s.reserve_quorum_tie_view("cand") == {}, "карточка при обслуживании показывает кончившуюся ничью"
     assert not _over(c.tick() + c.run(60)), "отбой ничьей повторился, пока пользователи здесь"
     c.b.advance(3 * 86400)
     c.s.reserve_set_in("idle")

@@ -110,9 +110,33 @@ def _opened_by(rec: dict, main: int = 0) -> list[int]:
     one = int(one) if isinstance(one, int) and not isinstance(one, bool) and one > 0 else int(main or 0)
     return [one] if one > 0 else []
 
+def _peer_admin_bot_settle(self) -> None:
+    """Отметки «открыл этот бот» — о боте, которого открыли: запись помнит его имя (`bot`). Имя
+    своего бота сменилось (новый токен) — новому боту /start никто из роли не нажимал, а первым
+    писать тому, кто бот не открывал, Bot API не даст: отметки прочь, иначе запрос аварийного кода и
+    тревоги кворума считались бы сказанными. Имя своего бота не прочитано (getMe не прошёл) — ничего;
+    запись без имени (прежнего вида) — имя запоминается, отметки остаются."""
+    bot = str(getattr(self, "bot_username", "") or "").lstrip("@").lower()
+    cur = self.rsv_get("rsv_peer_admin") if bot else {}
+    if not cur or str(cur.get("bot") or "") == bot:
+        return
+    was = str(cur.get("bot") or "")
+    if was and cur.get("opened"):
+        self.rsv_update("rsv_peer_admin", opened=False, opened_by=[], bot=bot)
+        log.warning("резерв: имя своего бота сменилось (@%s → @%s) — отметки «администратор второго сервера "
+                    "открыл бот» сняты", was, bot)
+    else:
+        self.rsv_update("rsv_peer_admin", bot=bot)
+
+def reserve_peer_admin_opened_any(self) -> bool:
+    """Кто-нибудь из роли открыл этот бот (для слова `st`)."""
+    self._peer_admin_bot_settle()
+    return bool(self.rsv_get("rsv_peer_admin").get("opened"))
+
 def reserve_peer_admin_opened(self, uid: int | None = None) -> None:
     """Аккаунт администратора второго сервера открыл бот (/start) — ему теперь можно писать.
     Без аккаунта — основная привязка; аккаунт вне привязок роли не запоминается."""
+    self._peer_admin_bot_settle()
     pid = self.reserve_peer_admin_id()
     who = int(uid) if uid is not None else pid
     if not who or (uid is not None and who not in self.reserve_peer_admin_ids()):
@@ -122,6 +146,9 @@ def reserve_peer_admin_opened(self, uid: int | None = None) -> None:
     if who in have:
         return
     fields: dict = {"opened": True, "opened_by": have + [who]}
+    bot = str(getattr(self, "bot_username", "") or "").lstrip("@").lower()
+    if bot:
+        fields["bot"] = bot                               # открыт этот бот (_peer_admin_bot_settle)
     if not cur.get("opened"):
         fields["opened_at"] = timeutil.now_iso()
     self.rsv_update("rsv_peer_admin", **fields)
@@ -133,6 +160,7 @@ def reserve_peer_admin_targets(self) -> list[int]:
     читает администратором этого сервера."""
     if self.reserve_self_peer_admin():
         return []
+    self._peer_admin_bot_settle()
     ids = self.reserve_peer_admin_ids()
     pid = self.reserve_peer_admin_id()
     have = [u for u in _opened_by(self.rsv_get("rsv_peer_admin"), pid) if u in ids]

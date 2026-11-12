@@ -161,7 +161,10 @@ def reserve_accept_parse(self, text: str) -> dict:
     if self.reserve_paired():
         raise ServiceError(f"Резерв уже есть — «{self.reserve_peer_name()}». Сначала удали его")
     mine = self.reserve_invite()
-    if mine.get("id") == tok.pair_id:
+    if mine.get("id") == tok.pair_id and (mine.get("role") != "acceptor" or _live().get("id") == tok.pair_id):
+        # своя запись принявшего того же приглашения без живого сопряжения в памяти — его
+        # принятие оборвал перезапуск этого процесса: не «от этого же сервера», а повтор
+        # принятия (`reserve_accept_go` снимет прежнее)
         raise ServiceError("Это приглашение от этого же сервера")
     from awgbot.common.compat import version_key
     if version_key(tok.version) and compat.below_pair_floor(tok.version):

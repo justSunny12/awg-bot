@@ -115,7 +115,6 @@ def reserve_hello_body(self) -> dict:
 def reserve_st_body(self, peer_caps: list | None = None) -> dict:
     """`peer_caps` — возможности второй стороны из `hello` этой сессии, в состояние пары ещё не
     записанные (до её первого слова, подписанного моим нонсом): по ним — урезать ли; пусто — по состоянию."""
-    peer_admin = self.rsv_get("rsv_peer_admin")
     pkg_in = self.reserve_pkg_in_named()                 # и принятый без записи (вторая сторона без id1)
     me = self._my_hello_fields()
     body = {"ready": settings.get_bool("reserve.ready", False), "name": me["name"], "version": me["version"],
@@ -125,7 +124,7 @@ def reserve_st_body(self, peer_caps: list | None = None) -> dict:
             "healthy": bool(self.reserve_away() and self._healthy_safe()), "can_return": bool(self._can_return_safe()),
             "pkg": {"gen": int(pkg_in.get("gen") or 0), "fp": str(pkg_in.get("fp") or "")},
             "in_kind": str(self.rsv_get("rsv_in").get("kind") or ""),
-            "admin_id": int(config.ADMIN_ID), "admin_opened": bool(peer_admin.get("opened")),
+            "admin_id": int(config.ADMIN_ID), "admin_opened": self.reserve_peer_admin_opened_any(),
             **self.reserve_admin_st_part(peer_caps),          # описатель администратора — стороне новой формы
             "mem_free": self.reserve_mem_free_mb(), "online": int(self.__dict__.get("_rsv_guest_online") or 0),
             "in_by": str(self.rsv_get("rsv_in").get("by") or ""), "zone": str(self._my_side().get("zone") or ""),
@@ -479,8 +478,15 @@ def reserve_online(self) -> bool:
     return bool(self.reserve_peer_state().get("session"))
 
 def reserve_peer_gone(self) -> list[Notification]:
-    """`gone` от второй стороны: он удалил пару — снимаю у себя."""
+    """`gone` от второй стороны: он удалил пару — снимаю у себя. Посреди переезда — нет: её
+    пользователи у меня (приём, обслуживание, отдача) или мои у неё (отъезд, возврат) — снятие
+    оставило бы их без автомата и без возврата. Отправитель шлёт `gone` только после своей
+    проверки того же, такое слово приходит лишь гонкой с началом переезда."""
     name = self.reserve_peer_name()
+    if self.reserve_hosting() or self.reserve_away():
+        log.warning("резерв: «%s» удаляет пару посреди переезда (отъезд %s, приём %s) — пару не снимаю",
+                    name, self.reserve_out(), self.reserve_in())
+        return []
     try:
         self.reserve_unpair("peer")
     except Exception as e:                            # noqa: BLE001

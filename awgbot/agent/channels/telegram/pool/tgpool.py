@@ -307,6 +307,19 @@ def _tg_pool_to_guest() -> None:
     except OSError as e:
         log.info("пул Telegram: файл пула гостя не обновлён: %s", e)
 
+def reserve_tg_pool_pair_gone(self) -> None:
+    """Пара снята: момент первой неудачи обновления анонсов — прочь. Файл пула не о паре (ядро и
+    выученное переживают её), но застой до первого удачного обновления считается от первой неудачи,
+    и у новой пары без единого удачного обновления он начался бы с неудачи прежней."""
+    data = _read()
+    if "first_fail_at" not in data:
+        return
+    data.pop("first_fail_at", None)
+    try:
+        _write(data)
+    except OSError as e:
+        log.info("пул Telegram: отметка первой неудачи прошлой пары не снята: %s", e)
+
 def reserve_tg_pool_view(self) -> dict:
     """Для экранов: ядро, число выученных, когда обновлялись анонсы, застой."""
     data = _read()

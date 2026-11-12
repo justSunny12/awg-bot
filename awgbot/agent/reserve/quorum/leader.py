@@ -91,6 +91,10 @@ def _quorum_leader_setup(self, cached: bool = False) -> Leader | None:
             # начатого лишённой кворума основой (журнал self/follower), или при чужой эпохе (holder
             # peer) — ограждена, снимет большинство «да» за окно U (не «старт»: без Т-К7)
             ld.fenced, ld.starting = self._quorum_jrn_wants_fence(), False
+            if not ld.fenced and hasattr(self, "_quorum_fence_episode_close"):
+                # вернулся с правом записи: эпизод «без кворума» до переезда кончился (эпоху отдал гость),
+                # следующее лишение — новый эпизод со своим уведомлением и своим моментом
+                self._quorum_fence_episode_close()
         if self._quorum_guest_unarmed() and not self._quorum_jrn_wants_fence():
             # эпоха у гостя по решению о переезде: право записи без ожидания голосов, старта без права нет
             ld.unarmed, ld.fenced, ld.starting = True, False, False
@@ -109,6 +113,8 @@ def reserve_quorum_leader_start(self) -> None:
     пока основа лежала."""
     if getattr(self, "guest", False):
         return
+    if hasattr(self, "reserve_quorum_unfence_unpaired"):
+        self.reserve_quorum_unfence_unpaired()           # пары нет, а журнал огорожен — снять (fence)
     ld = self._quorum_leader_setup()
     if ld is None or ld.q2 or ld.v < 2:
         return
@@ -310,9 +316,14 @@ def reserve_quorum_count(self) -> dict:
         s = ld.seen.get(n)
         voters[n] = ({"w": s.w, "e": s.e, "g": s.g, "age": int(now - s.at)} if s is not None else {"w": "", "age": -1})
     return {"l": ld.l, "y": ld.yes_count(now), "v": ld.v, "t": qm.threshold(ld.v), "role": ld.role(),
-            "fenced_since": str(self.__dict__.get("_quo_fenced_since")
-                                or ((self.rsv_get("rsv_qlog").get("fenced") or {}).get("since") if ld.fenced else "") or ""),
+            "fenced_since": str(self.__dict__.get("_quo_fenced_since") or self._quorum_fenced_since_rec(ld) or ""),
             "voters": voters}
+
+def _quorum_fenced_since_rec(self, ld: Leader) -> str:
+    """Начало ограждения по записи эпизода — только идущего (`on`): закрытый эпизод (принятие
+    эпохи, возврат) — не «без кворума с …» нынешнего ограждения машины."""
+    rec = self.rsv_get("rsv_qlog").get("fenced") or {}
+    return str(rec.get("since") or "") if ld.fenced and rec.get("on") else ""
 
 # ── гость ───────────────────────────────────────────────
 def reserve_quorum_guest_phase(self) -> str:
