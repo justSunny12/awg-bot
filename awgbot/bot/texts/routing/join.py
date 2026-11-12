@@ -76,6 +76,10 @@ JOIN_CODE_PROMPT = "\n\n".join([ui.head("🔑 Код с экрана шлюза"
                                 "Пришли 6 знаков из терминала шлюза, например <code>K7F-2QX</code>; регистр, пробелы "
                                 "и дефис не важны"])
 JOIN_CODE_WAIT = "Шлюз ещё не подключился — код появится на его экране в конце установки"
+# переспрос в открытом вводе после присланного кода, когда сессии сопряжения нет: ввод не закрыт
+JOIN_CODE_WAIT_RETRY = ("⚠️ Шлюз ещё не подключился: он переподключается или ещё ставится. Новый код появится на его "
+                        "экране (на шлюзе без экрана — <code>sudo awg-bot join --status</code>) — пришли его сюда же, "
+                        "кнопку нажимать не нужно")
 JOIN_CODE_FORMAT = "⚠️ Код — 6 букв и цифр, например K7F-2QX. Попробуй ещё раз"
 JOIN_GONE = "Подключение больше не действует"
 
@@ -178,6 +182,7 @@ def join_card_line(card: dict) -> str:
     return f"🟡 Подключение: жду шлюз до {until}"
 
 
-__all__ = ["join_stuck", "join_stale", "join_revert_failed", "until_text", "join_message", "JOIN_CODE_PROMPT", "JOIN_CODE_WAIT", "JOIN_CODE_FORMAT", "JOIN_GONE",
+__all__ = ["join_stuck", "join_stale", "join_revert_failed", "until_text", "join_message", "JOIN_CODE_PROMPT", "JOIN_CODE_WAIT", "JOIN_CODE_WAIT_RETRY",
+           "JOIN_CODE_FORMAT", "JOIN_GONE",
            "join_code_wrong", "join_refused", "join_accepted", "join_done", "join_cancelled", "join_expired",
            "JOIN_STALE", "join_cancel_ask", "join_card_line"]

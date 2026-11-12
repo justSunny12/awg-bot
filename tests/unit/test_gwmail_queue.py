@@ -36,7 +36,7 @@ class _MailSvc(_Svc):
         super().__init__()
         self.whys: list[str] = []
 
-    def email_send_alert(self, text: str, *, why: str = "") -> None:
+    def email_send_alert(self, text: str, *, why: str = "", queued: str = "") -> None:
         super().email_send_alert(text)
         self.whys.append(why)
 

@@ -110,7 +110,13 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
 
     Дифф-скип обязателен: реконсиляция ходит по расписанию, а рестарт dnsmasq
     роняет кэш ВСЕМ пользователям. Перезапускать при неизменном содержимом — значит
-    регулярно портить резолвинг на ровном месте.
+    регулярно портить резолвинг на ровном месте. «Не изменилось» — только когда
+    текст совпал и с файлом гостя, и с отметкой (резолвер поднят ровно с ним): файл
+    на месте ещё не значит, что резолвер его применил — наблюдение не поднялось,
+    проверка от root отказала, перезапуск не уложился в срок. Тогда файл
+    переписывается заново (новый файл — новое событие для наблюдения) и запись ждёт
+    отметку, как обычная; иначе после одного отказа резолвер оставался бы без
+    списков до их следующей смены, а сверки отвечали бы «без изменений».
 
     Именно restart, а не reload: SIGHUP перечитывает hosts и чистит кэш, но НЕ
     конфиг-файлы — новые директивы nftset= через reload не подхватываются.
@@ -124,7 +130,7 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
         raise RoutingError(f"конфиг списков не записан: строка {bad} не по форме")
     try:
         with open(path, "r", encoding="utf-8") as f:
-            if f.read() == text:
+            if f.read() == text and _mark_text() == text:
                 return False
     except FileNotFoundError:
         pass
@@ -175,6 +181,16 @@ def _mark_id() -> Optional[tuple[int, int, int]]:
     except OSError:
         return None
     return st.st_ino, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _mark_text() -> Optional[str]:
+    """Списки, с которыми резолвер зоны поднят сейчас (текст отметки); нет отметки или
+    не прочесть — None: применённым не считается ничего."""
+    try:
+        with open(applied_path(), "rb") as f:
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return None
 
 
 def _staged(path: str, text: str) -> str:

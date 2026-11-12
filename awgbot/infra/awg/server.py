@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import time as _time
 from typing import Optional
 
@@ -15,6 +14,7 @@ from awgbot.proto.errors import RemoteError
 
 from . import iface_zone as zone
 from .common import log, refused
+from .quickstrip import strip_quick
 from .seam import ZONE
 
 SYS_NET = "/sys/class/net"            # интерфейсы ядра каталогами: наличие — без программы
@@ -104,14 +104,14 @@ def restart_server() -> None:
     if config.GUEST:
         iface = config.AWG_INTERFACE
         # гость уже внутри зоны (NetworkNamespacePath), скрипт зоны ему не нужен и недоступен
-        # (ip netns exec — CAP_SYS_ADMIN); setconf не знает расширений awg-quick (Address, MTU,
-        # DNS, Table) — файл без них собирается из ТЕКУЩЕГО .conf (пиры за время обслуживания)
+        # (ip netns exec — CAP_SYS_ADMIN); setconf не знает расширений awg-quick — файл без них
+        # собирается из ТЕКУЩЕГО .conf (пиры за время обслуживания) тем же срезом, что у syncconf
+        # (`quickstrip`: Address, MTU, DNS, Table, хуки и SaveConfig в [Interface], без учёта регистра)
         setconf = config.CONF_PATH[:-5] + ".setconf" if config.CONF_PATH.endswith(".conf") else config.CONF_PATH + ".setconf"
         try:
             with open(config.CONF_PATH, encoding="utf-8") as f:
                 text = f.read()
-            kept = [ln for ln in text.splitlines() if not re.match(r"^\s*(Address|MTU|DNS|Table)\s*=", ln)]
-            pkg.write_file(setconf, "\n".join(kept) + "\n")   # всегда из текущего .conf: пиры за время обслуживания
+            pkg.write_file(setconf, strip_quick(text))   # всегда из текущего .conf: пиры за время обслуживания
         except OSError:
             setconf = config.CONF_PATH
         zonexec.run(["ip", "link", "set", iface, "down"], timeout=30, errors=ZONE)

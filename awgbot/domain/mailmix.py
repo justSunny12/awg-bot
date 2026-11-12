@@ -16,6 +16,7 @@ mailmix.py — почтовый канал как часть сервисов: �
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 import socket
@@ -54,17 +55,29 @@ def _gw_name() -> str:
     return socket.gethostname()
 
 
-def alert_letter(text: str, *, why: str = "") -> tuple[str, str]:
-    """Тема и тело критичного сообщения письмом: разметка Telegram снята. Без причины —
-    запасной канал бота (Telegram не ответил); `WHY_GW_NOBOT` — шлюз без бота: Telegram
-    тут ни при чём, тема называет шлюз. Тело одно у обеих."""
-    plain = re.sub(r"<[^>]+>", "", text)
+def _queued_line(queued: str) -> str:
+    """Строка о моменте постановки в очередь (ISO); момент не разобрать — строки нет."""
+    try:
+        at = timeutil.parse_iso(queued)
+    except (TypeError, ValueError):
+        return ""
+    return f"\nПисьмо ждало отправки с {timeutil.fmt_dt_ui(at, year=True)}"
+
+
+def alert_letter(text: str, *, why: str = "", queued: str = "") -> tuple[str, str]:
+    """Тема и тело критичного сообщения письмом: разметка Telegram снята, сущности
+    HTML раскрыты (в письме — знаки, а не коды). Без причины — запасной канал бота
+    (Telegram не ответил); `WHY_GW_NOBOT` — шлюз без бота: Telegram тут ни при чём,
+    тема называет шлюз. Тело одно у обеих. `queued` — момент постановки в очередь
+    (ISO) у письма, ушедшего не с первой попытки: последней строкой, после момента
+    отправки."""
+    plain = html.unescape(re.sub(r"<[^>]+>", "", text))
     if why == WHY_GW_NOBOT:
         name = " ".join(_gw_name().split())
         subject = f"awg-bot: критичный алерт шлюза {name}" if name else "awg-bot: критичный алерт шлюза"
     else:
         subject = "awg-bot: критичный алерт (Telegram недоступен)"
-    return subject, plain + f"\n\n{_stamp()}"
+    return subject, plain + f"\n\n{_stamp()}" + (_queued_line(queued) if queued else "")
 
 
 def _detail(e: ApiError) -> str:
@@ -196,10 +209,10 @@ class MailMixin:
         self._email_deliver(acc, *reserve_code_letter(code))
         return acc.login
 
-    def email_send_alert(self, text: str, *, why: str = "") -> None:
+    def email_send_alert(self, text: str, *, why: str = "", queued: str = "") -> None:
         """Критичный алерт админу письмом — когда Telegram не отвечает; `why` — причина
-        письма (см. `alert_letter`)."""
+        письма, `queued` — момент постановки в очередь (см. `alert_letter`)."""
         acc = self.email_account()
         if acc is None:
             raise mail.MailError("ящик не настроен")
-        self._email_deliver(acc, *alert_letter(text, why=why))
+        self._email_deliver(acc, *alert_letter(text, why=why, queued=queued))

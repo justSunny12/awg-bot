@@ -113,7 +113,6 @@ ZONE_FUNCS = frozenset({"run", "_spawn"})
 ZONE_CALLERS: dict[str, str] = {
     "awgbot/infra/awg/iface_zone.py": "интерфейс клона: состояние, второй адрес",
     "awgbot/infra/awg/peers.py": "применение конфига клона (syncconf; срез расширений awg-quick — кодом)",
-    "awgbot/infra/awg/params.py": "открытый ключ из закрытого",
     "awgbot/infra/awg/server.py": "перезапуск клона: вниз, setconf, вверх",
     "awgbot/infra/awg/blocks_zone.py": "блокировки зоны и снятие прежних правил",
     "awgbot/infra/routing/inzone.py": "транзит, политика, адреса в туннеле, зонды и факты",

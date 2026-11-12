@@ -10,12 +10,11 @@ from typing import Optional
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
-from awgbot.infra import coreclient, zonexec
+from awgbot.infra import coreclient
 from awgbot.proto.errors import RemoteError
 
-from .common import refused
+from .common import AwgError, refused
 from .parsers import _OBFUSCATION_KEYS
-from .seam import ZONE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -174,9 +173,15 @@ def gen_keypair() -> tuple[str, str]:
 
 
 def pubkey_of(private_key: str) -> str:
-    """priv → pub (гостевой экземпляр: `awg pubkey`, закрытый ключ — через stdin)."""
-    return zonexec.run(["awg", "pubkey"], stdin=(private_key.strip() + "\n").encode(), timeout=15, check=True,
-                       errors=ZONE).stdout.decode().strip()
+    """priv → pub (гостевой экземпляр: открытый ключ сервера из закрытого его конфига).
+    Считается в самом процессе тем же модулем, что пара ключей (`util/wgkeys`): программа
+    ради ключа не запускается, и закрытый ключ не уходит в другой процесс. Не ключ —
+    `AwgError`, как прежде отказ `awg pubkey`."""
+    from awgbot.util import wgkeys
+    try:
+        return wgkeys.pubkey_of(private_key)
+    except ValueError:
+        raise AwgError("Закрытый ключ сервера не по форме — публичный ключ не вывести") from None
 
 
 from . import iface_zone as zone  # noqa: E402 — прежний путь гостя берёт отсюда кэш параметров

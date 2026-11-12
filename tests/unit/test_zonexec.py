@@ -51,7 +51,7 @@ def test_a_program_off_the_list_is_refused_before_any_launch(monkeypatch, argv):
     assert said.endswith(argv[0]) if argv and argv[0] else True, said
 
 
-@pytest.mark.parametrize("argv", [["awg", "genkey"], ["awg-quick", "up", "awg0"], ["dnsmasq", "-k"],
+@pytest.mark.parametrize("argv", [["awg", "genkey"], ["awg", "pubkey"], ["awg-quick", "up", "awg0"], ["dnsmasq", "-k"],
                                   ["dnsmasq", "--test", "--conf-dir=/etc/dnsmasq.d"],
                                   ["iptables", "-w", "5", "-A", "FORWARD", "-j", "ACCEPT"],
                                   ["iptables", "-w", "5", "-F", "FORWARD"], ["iptables", "-S", "FORWARD"]])
@@ -138,7 +138,6 @@ def _conf(tmp_path):
 CALLS = [
     ("show_dump", lambda t: awg.show_dump("awg1"), [(("awg", "show", "awg1", "dump"), None, 15)]),
     ("awg_responding", lambda t: awg.awg_responding(), [(("awg", "show", "awg0"), None, 15)]),
-    ("pubkey_of", lambda t: awg.pubkey_of(KEY), [(("awg", "pubkey"), (KEY + "\n").encode(), 15)]),
     ("ensure_second_address", lambda t: awg.ensure_second_address("169.254.88.1/26"),
      [(("ip", "addr", "replace", "169.254.88.1/26", "dev", "awg0"), None, 10)]),
     ("drop_second_address", lambda t: awg.drop_second_address("169.254.88.1/26"),

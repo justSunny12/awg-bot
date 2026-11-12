@@ -32,7 +32,7 @@ from awgbot.common import config
 
 
 def _awg(args: list[str]) -> bool:
-    return bool(args) and args[0] in ("show", "set", "setconf", "syncconf", "pubkey")
+    return bool(args) and args[0] in ("show", "set", "setconf", "syncconf")
 
 
 def _iptables(args: list[str]) -> bool:
@@ -51,7 +51,7 @@ def _any(args: list[str]) -> bool:
 
 # программа → (зачем она гостю, какие аргументы ей можно)
 PROGRAMS: dict[str, tuple[str, Callable[[list[str]], bool]]] = {
-    "awg": ("пиры и состояние своих клонов: show, set, setconf, syncconf; pubkey — ключ из закрытого через stdin",
+    "awg": ("пиры и состояние своих клонов: show, set, setconf, syncconf (открытый ключ из закрытого — кодом)",
             _awg),
     "ip": ("адреса, ссылки, правила и маршруты в пространстве зоны (политика транзита, второй адрес клона, "
            "его перезапуск, факты обвязки)", _any),

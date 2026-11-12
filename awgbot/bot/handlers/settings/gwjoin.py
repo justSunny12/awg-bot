@@ -118,7 +118,7 @@ async def gwjoin_code_received(message: Message, state: FSMContext, services):
     if result == "wait":
         # сессии сопряжения сейчас нет (шлюз переподключается — на его экране будет новый код):
         # ввод остаётся открытым, новый код принимается без нового нажатия «✏️ Ввести код»
-        await ask_next(message, services, state, jt.JOIN_CODE_WAIT, _CANCEL())
+        await ask_next(message, services, state, jt.JOIN_CODE_WAIT_RETRY, _CANCEL())
         return
     await state.clear()
     await cleanup_content(message.bot, services, message.chat.id)   # приглашение и переспросы — прочь

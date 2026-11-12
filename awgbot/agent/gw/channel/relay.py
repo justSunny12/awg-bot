@@ -31,7 +31,9 @@ class RelayMixin:
         """Передать бэкап серверу. {"ok", "why": offline|no_cap|broken|refused|"", "error"}."""
         h = host()
         relay = h.relay
-        if self._writer is None:
+        if self._writer is None or self._pairing:
+            # сессия сопряжения сервер на связь ещё не пустил (наружу — только слова подключения):
+            # для передачи копии это то же, что связи нет, а не обрыв
             return {"ok": False, "why": OFFLINE, "error": ""}
         caps = await asyncio.to_thread(self.services.link_server_caps)
         if relay.CAP not in caps:

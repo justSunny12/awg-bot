@@ -84,7 +84,8 @@ def test_the_write_returns_only_after_the_restart_happened(tmp_path, monkeypatch
 
 def test_no_restart_in_time_is_a_routing_error_and_the_file_stays(tmp_path, monkeypatch):
     """Не дождались — отказ, как прежде отказ перезапуска; файл записан, и тот же
-    текст повторно — «без изменений» (как после прежнего отказа)."""
+    текст повторно — не «без изменений»: резолвер его не применил, запись и ожидание
+    идут снова (и снова отказ)."""
     path = tmp_path / "dnsmasq-rf.conf"
     ZoneRuns(monkeypatch)
     resolver_watch(monkeypatch, restarts=False)
@@ -93,7 +94,8 @@ def test_no_restart_in_time_is_a_routing_error_and_the_file_stays(tmp_path, monk
         feeds.write_dnsmasq_conf(TEXT, str(path))
     assert "dnsmasq" in str(ei.value)
     assert path.read_text(encoding="utf-8") == TEXT
-    assert feeds.write_dnsmasq_conf(TEXT, str(path)) is False
+    with pytest.raises(RoutingError):
+        feeds.write_dnsmasq_conf(TEXT, str(path))
 
 
 def test_an_old_mark_with_the_same_text_does_not_count(tmp_path, monkeypatch):
@@ -112,8 +114,12 @@ def test_an_old_mark_with_the_same_text_does_not_count(tmp_path, monkeypatch):
 
 
 def test_the_same_text_is_neither_checked_nor_restarted(tmp_path, monkeypatch):
+    """Тот же текст в файле и в отметке (резолвер поднят с ним) — ни проверки, ни записи."""
     path = tmp_path / "dnsmasq-rf.conf"
     path.write_text(TEXT, encoding="utf-8")
+    mark = Path(feeds.applied_path())
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text(TEXT, encoding="utf-8")
     zone = ZoneRuns(monkeypatch)
     restarts = resolver_watch(monkeypatch)
     assert feeds.write_dnsmasq_conf(TEXT, str(path)) is False

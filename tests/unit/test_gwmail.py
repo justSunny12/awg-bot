@@ -62,7 +62,7 @@ class _Svc:
         self.probes += 1
         return self.egress
 
-    def email_send_alert(self, text: str, *, why: str = "") -> None:
+    def email_send_alert(self, text: str, *, why: str = "", queued: str = "") -> None:
         if self.fail:
             self.fail -= 1
             raise OSError("DUMMY smtp refused")

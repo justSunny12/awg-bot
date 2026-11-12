@@ -118,9 +118,11 @@ def test_gen_keypair_in_guest_mode_needs_neither_core_nor_a_process(monkeypatch,
 
 
 def test_pubkey_of(monkeypatch):
-    zone = ZoneRuns(monkeypatch).on(("awg", "pubkey"), (0, b"DERIVEDPUB\n", b""))
-    assert awg.pubkey_of("somepriv") == "DERIVEDPUB"
-    assert zone.runs == [(("awg", "pubkey"), b"somepriv\n", 15)], "ключ — через stdin, не аргументом"
+    """Открытый ключ гостя — в процессе, без программы (векторы — test_awg_pubkey_inproc)."""
+    zone = ZoneRuns(monkeypatch)
+    priv, pub = awg.gen_keypair()
+    assert awg.pubkey_of(priv) == pub
+    assert zone.runs == [], "ради ключа запущена программа"
 
 
 # ── приватный ключ сервера не должен светиться на диске ──────────────────────

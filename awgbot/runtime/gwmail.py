@@ -11,11 +11,16 @@
 Письмо не ушло (выхода нет, сервер почты отказал) — уведомление встаёт в очередь
 и повторяется на такте монитора. Очередь лежит в состоянии шлюза одним ключом
 (`QUEUE_KEY`: список записей текст, вид, момент постановки) и переживает
-перезапуск: монитор пересобирает только свои алерты, а итог обновления и отката,
-конец пробы файервола, отказ применения документа второй раз никто не соберёт —
-в памяти процесса они пропадали бы молча. Ключ пишется при каждой постановке,
-снятии и вытеснении; отказ записи — строка журнала, доставка идёт по памяти.
-Серверу ключ не едет: это доставка этого хоста, а не его настройки.
+перезапуск: итог обновления и отката, конец пробы файервола, отказ применения
+документа второй раз никто не соберёт — в памяти процесса они пропадали бы молча.
+Тревоги монитора (виды тревог его серий замеров подряд) — наоборот: при загрузке
+они снимаются строкой журнала с числом. Монитор пересобирает тревогу сам, пока
+беда длится, а поднятая после перезапуска запись ушла бы письмом и тогда, когда
+беды уже нет, — без отбоя и без отметки «тревога показана». Ключ пишется при
+каждой постановке, снятии и вытеснении; отказ записи — строка журнала, доставка
+идёт по памяти. Серверу ключ не едет: это доставка этого хоста, а не его настройки.
+Письмо, ушедшее с такта повтора, называет в теле момент постановки в очередь:
+момент отправки в его подписи — уже не момент события.
 
 Пределы очереди: не больше `KEEP` записей — старое вытесняется строкой журнала;
 текст записи не длиннее `TEXT_MAX` — длиннее обрезается при постановке строкой
@@ -30,7 +35,10 @@
 уведомление записано в журнал — журнал и есть его место у шлюза без бота; у
 критичного, которое не ушло, — не зовётся. На диск подтверждения не кладутся:
 отправитель живёт в процессе, и после перезапуска его подтверждение приходит
-вместе с пересобранным текстом и прикрепляется к загруженной записи.
+вместе с пересобранным текстом и прикрепляется к загруженной записи. Тревога
+монитора, ждущая в очереди, держит одно подтверждение: каждый такт пересобирает
+её с новым (та же отметка «тревога показана»), и оно заменяет прежнее — иначе за
+сутки без почты по доставке подряд шли бы сотни одинаковых записей состояния.
 """
 from __future__ import annotations
 
@@ -43,6 +51,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
+from awgbot.agent.gw.mon._alerts import _STREAK_EVENTS
 from awgbot.common.alertmail import WHY_GW_NOBOT, by_mail
 from awgbot.util import timeutil
 
@@ -54,6 +63,13 @@ TEXT_MAX = 4000                        # знаков текста записи 
 MAX_AGE_S = 72 * 3600                  # запись очереди старше — снимается
 QUEUE_KEY = "gw_mail_queue"            # очередь неушедших писем в состоянии шлюза
 _TAG = re.compile(r"<[^>]+>")
+# тревоги серий монитора: пока беда длится, он строит их каждый такт сам
+_MONITOR_KINDS = frozenset(on for on, _off, _variant in _STREAK_EVENTS.values())
+
+
+def _monitor(kind: str) -> bool:
+    """Вид записи (`событие` или `событие.вариант`) — тревога серии монитора."""
+    return kind.split(".", 1)[0] in _MONITOR_KINDS
 
 
 def head(text: str) -> str:
@@ -119,7 +135,7 @@ class Mailbox:
             waiting = self._held.get(text)
             if waiting is None:
                 continue
-            if await self._mail(text, waiting.kind):
+            if await self._mail(text, waiting.kind, queued=waiting.at):
                 self._held.pop(text, None)
                 # снятие — на диск сразу: перезапуск посреди такта не пошлёт ушедшее второй раз
                 await self._save()
@@ -140,7 +156,10 @@ class Mailbox:
         held = self._held.get(text[:TEXT_MAX])
         if held is not None:                             # уже ждёт повтора — второй раз не ставим
             if on_sent is not None:
-                held.confirm.append(on_sent)
+                if _monitor(kind):
+                    held.confirm = [on_sent]             # такт монитора: та же отметка, одна на тревогу
+                else:
+                    held.confirm.append(on_sent)
             return
         if not await asyncio.to_thread(self._s.email_configured):
             log.warning("ящик шлюза не настроен — уведомление не доставлено (%s): %s", kind or "без вида",
@@ -157,9 +176,11 @@ class Mailbox:
         self._hold(text, kind, on_sent)
         await self._save()
 
-    async def _mail(self, text: str, kind: str) -> bool:
+    async def _mail(self, text: str, kind: str, *, queued: str = "") -> bool:
+        """Письмо; `queued` — момент постановки в очередь (ISO) у письма с такта повтора."""
+        extra = {"queued": queued} if queued else {}
         try:
-            await asyncio.to_thread(self._s.email_send_alert, text, why=WHY_GW_NOBOT)
+            await asyncio.to_thread(self._s.email_send_alert, text, why=WHY_GW_NOBOT, **extra)
         except Exception as e:                           # noqa: BLE001 — сервер почты, сеть: повтор на такте
             log.warning("письмо шлюза не ушло (%s): %s — повторю на такте монитора", kind or "без вида", e)
             return False
@@ -205,19 +226,26 @@ class Mailbox:
         except Exception as e:                           # noqa: BLE001 — база, мусор в ключе: очередь с нуля
             log.warning("очередь писем шлюза не прочитана: %s — начинаю с пустой", e)
             return
+        dropped = 0
         for row in rows if isinstance(rows, list) else []:
             if not isinstance(row, dict) or not isinstance(row.get("text"), str) or not row["text"]:
                 continue
-            text = row["text"][:TEXT_MAX]
+            text, kind = row["text"][:TEXT_MAX], str(row.get("kind") or "")
+            if _monitor(kind):
+                dropped += 1
+                continue
             if text not in self._held:
-                self._held[text] = _Held(str(row.get("kind") or ""), str(row.get("at") or ""))
+                self._held[text] = _Held(kind, str(row.get("at") or ""))
+        if dropped:
+            log.info("очередь писем шлюза после перезапуска: тревог монитора снято — %s (пока беда длится, "
+                     "монитор соберёт их заново)", dropped)
         trimmed = False
         while len(self._held) > KEEP:
             old, gone = self._held.popitem(last=False)
             trimmed = True
             log.warning("очередь писем шлюза полна — вытеснено старое уведомление (%s): %s",
                         gone.kind or "без вида", head(old))
-        if self._expire() or trimmed:
+        if self._expire() or trimmed or dropped:
             try:
                 self._s.db.set_state(QUEUE_KEY, self._dump())
             except Exception as e:                       # noqa: BLE001
