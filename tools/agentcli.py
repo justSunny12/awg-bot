@@ -142,7 +142,11 @@ def refusal(op: str, e: RemoteError) -> str:
     if e.name == "denied":
         return f"{op}: терминалу сервера нельзя ({why or 'denied'})"
     if e.name == "unknown_op":
-        return f"{op}: такой операции у агента нет"
+        return f"{op}: такой операции у агента нет или терминалу она закрыта"
+    if e.name == "failed" and why == "shown_once":
+        return (f"{op}: секрет уже был выпущен этой командой, но ответ до терминала не дошёл — показать его "
+                "снова нельзя. Запусти команду заново: код администратора выпустится новый (прежний погаснет), "
+                "ключ API — отзови недошедший (awg-bot apikey list, revoke) и выпусти новый")
     if e.name == "invalid":
         return f"{op}: аргумент {e.data.get('path', '$')} не по форме ({why or 'invalid'})"
     if e.name == "failed" and why == "interrupted":

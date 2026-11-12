@@ -191,7 +191,9 @@ class _LostAnswer:
         return got
 
 
-async def test_a_repeat_after_a_lost_answer_gives_the_same_code_and_no_second_act(services, monkeypatch, capsys):
+async def test_a_repeat_after_a_lost_answer_shows_no_secret_and_runs_no_second_act(services, monkeypatch, capsys):
+    """Ответ с кодом потерян по дороге: повтор под тем же ключом второй раз не исполняется, а код —
+    секрет на один показ — под ключом не хранится: команда отказывает и говорит выпустить новый."""
     async with _live(services, monkeypatch) as path:
         c = _Clock()
         from awgbot.proto.transport.patient import Patient
@@ -199,9 +201,9 @@ async def test_a_repeat_after_a_lost_answer_gives_the_same_code_and_no_second_ac
         lossy = _LostAnswer(Patient(SyncClient(path, part=agentcli.PART, via=agentcli.VIA), clock=c.now, sleep=c.sleep))
         rc = await _run(admin.main, ["code"], caller=agentcli.Keyed(lossy, path, sleep=c.sleep))
     out = capsys.readouterr()
-    assert rc == agentcli.RC_OK, out.err
+    assert rc == agentcli.RC_REFUSED, out.out
     assert len(lossy.keys) == 2 and lossy.keys[0] == lossy.keys[1] and lossy.keys[0][1], lossy.keys
-    assert _code_of(out.out) == lossy.first[0]["code"], "повтор отдал не прежний исход"
+    assert lossy.first[0]["code"] not in out.out + out.err, "секрет отдан повтором"
     assert [r[1] for r in _journal(services)].count(admin.OP) == 1, "повтор исполнен вторым действием"
 
 
