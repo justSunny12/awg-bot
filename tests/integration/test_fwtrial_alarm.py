@@ -115,3 +115,26 @@ async def test_switching_off_during_a_trial_hands_its_outcome_to_the_next_tick(s
     assert ("delete_message", config.ADMIN_ID, 555) in sched.bot.records
     await sched.tick()
     assert len(sent) == 1, "итог выключения пришёл второй раз"
+
+
+async def test_two_trials_switched_off_between_ticks_are_both_told(sched, svc, world, monkeypatch):
+    """Выключили при пробе, тут же начали вторую и выключили снова — раньше, чем прошёл такт:
+    оба итога приходят, по одному за такт, второй первого не затирает."""
+    world.store.update({"app.firewall.enabled": True, "app.firewall.ssh_allow": ["198.51.100.9/32"]})
+    for msg in (555, 556):
+        _start(world, allow=["203.0.113.7/32", "198.51.100.9/32"])
+        _msg(world, msg)
+        svc.firewall_disable()
+        world.store["app.firewall.enabled"] = True
+    sent: list = []
+
+    async def send_notifications(bot, items):
+        sent.extend(items)
+        for n in items:
+            n.on_sent()
+    monkeypatch.setattr(scheduler, "send_notifications", send_notifications)
+    for _ in range(3):
+        await sched.tick()
+    assert len(sent) == 2, f"итогов выключения — {len(sent)}, а проб снято две"
+    for msg in (555, 556):
+        assert ("delete_message", config.ADMIN_ID, msg) in sched.bot.records

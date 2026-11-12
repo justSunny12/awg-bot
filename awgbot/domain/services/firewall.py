@@ -254,9 +254,9 @@ class FirewallMixin:
         from awgbot.domain.services import agentports_firewall as fwports
         if config.GUEST:
             return None                              # файервол хоста — не дело гостевого экземпляра
-        off = self.__dict__.get("_fw_off_outcome")
-        if off is not None:
-            return off                               # проверку сняло выключение фильтра из чата
+        off = self.__dict__.get("_fw_off_outcomes")
+        if off:
+            return off[0]                            # проверку сняло выключение фильтра из чата; по одному за такт
         fw = self._fw_module()
         with fwports.watch() as calls:
             ends = fw.tick()
@@ -298,7 +298,7 @@ class FirewallMixin:
             rec = fwtrial.record(fw, off.trial)
             outcome: dict = {"text": notes.off_outcome(rec), "msg": int(rec.get("msg") or 0), "variant": "cancelled"}
             outcome["on_sent"] = lambda: self._fw_off_told(outcome)
-            self.__dict__["_fw_off_outcome"] = outcome
+            self.__dict__.setdefault("_fw_off_outcomes", []).append(outcome)
         r = off.refused
         if r is not None:
             done = [f"NAT-only форма не применена: {fwports.words(r.op, r.code, r.why, r.detail)}"]
@@ -309,8 +309,8 @@ class FirewallMixin:
 
     def _fw_off_told(self, outcome: dict) -> None:
         """Итог проверки, снятой выключением фильтра, доставлен — такт его больше не отдаёт."""
-        if self.__dict__.get("_fw_off_outcome") is outcome:
-            del self.__dict__["_fw_off_outcome"]
+        queue = self.__dict__.get("_fw_off_outcomes") or []
+        self.__dict__["_fw_off_outcomes"] = [o for o in queue if o is not outcome]
 
     def _smb_tunnel_follow(self) -> None:
         """«SMB в туннеле» держит записи только при фильтре снаружи: без него
