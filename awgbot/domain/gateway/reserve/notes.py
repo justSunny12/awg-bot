@@ -35,7 +35,8 @@ class ReserveNotesMixin:
         # первая попытка — возвращаемое уведомление (уходит сейчас): повтор — не раньше NOTE_RETRY_S,
         # иначе такт слал бы второе, пока первое ещё в пути
         notes.append({"id": nid, "text": text, "sound": bool(sound), "silent": bool(silent), "critical": bool(critical),
-                      "cond": dict(cond or {}), "at": timeutil.now_iso(), "tried": _t.monotonic()})
+                      "cond": dict(cond or {}), "at": timeutil.now_iso(), "tried": _t.monotonic(),
+                      "kind": str(kind or ""), "variant": str(variant or "")})   # повтор — то же событие каталога
         cur["pending_notes"] = notes[-32:]
         return Notification(tg_id=int(config.ADMIN_ID), text=text, force_sound=sound, silent=silent, critical=critical,
                             on_sent=lambda nid=nid: self.reserve_note_sent(nid), kind=kind, variant=variant)
@@ -81,9 +82,12 @@ class ReserveNotesMixin:
             keep.append(n)
             n["tried"] = now                                  # отметка попытки — в файл: иначе повтор каждый такт
             changed = True
+            # запись прежней сборки имени события не несёт — повтор уходит без него, как прежде
+            kind, variant = str(n.get("kind") or ""), str(n.get("variant") or "")
             out.append(Notification(tg_id=int(config.ADMIN_ID), text=str(n["text"]), force_sound=bool(n.get("sound")),
                                     silent=bool(n.get("silent")), critical=bool(n.get("critical")),
-                                    on_sent=lambda nid=str(n["id"]): self.reserve_note_sent(nid)))
+                                    on_sent=lambda nid=str(n["id"]): self.reserve_note_sent(nid),
+                                    kind=kind, variant=variant))
         if changed:
             cur["pending_notes"] = keep
             _write(cur, self._RSV_STORE)

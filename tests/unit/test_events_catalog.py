@@ -25,7 +25,7 @@ KIND = re.compile(r"evt_[a-z][A-Za-z]*(_[a-z0-9]+)+")
 VARIANT = re.compile(r"[a-z0-9_]+")
 KIND_MAX = 48
 # мест выпуска без имени события: только убывает; ноль — когда названы все
-UNNAMED_MAX = 1
+UNNAMED_MAX = 0
 
 
 def _constants() -> dict[str, str]:

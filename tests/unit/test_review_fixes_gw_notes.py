@@ -143,3 +143,15 @@ def test_qrel_during_the_attempt_keeps_the_mark_for_its_outcome(ag):
     _state(ag, "serving", 3)
     ag.word("qrel", e=7)
     assert len(_failed(_state(ag, "idle", 3, REASON))) == 1, "qrel во время приёма погасил Т-РА5 его срыва"
+
+
+def test_a_retried_note_keeps_its_event_name(monkeypatch):
+    """Повтор недоставленного уведомления из очереди — то же событие каталога, что первая попытка:
+    по имени уведомление опознают журнал доставки и тесты."""
+    import inspect
+    from awgbot.domain.gateway.reserve import notes
+    src = inspect.getsource(notes)
+    queued = src[src.index("notes.append({"):src.index("cur[\"pending_notes\"] = notes[-32:]")]
+    assert '"kind"' in queued and '"variant"' in queued, "имя события в очередь не кладётся"
+    retry = src[src.index("def reserve_notes_retry"):src.index("def _note_still_true")]
+    assert "kind=kind" in retry and "variant=variant" in retry, "повтор уходит без имени события"

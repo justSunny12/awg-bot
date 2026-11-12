@@ -14,6 +14,7 @@ import pytest
 
 from awgbot.bot import notifier
 from awgbot.common import config
+from awgbot.proto import events as ev
 from awgbot.runtime.main import guest as guest_main
 
 pytestmark = pytest.mark.e2e
@@ -23,9 +24,11 @@ pytestmark = pytest.mark.e2e
 def said(monkeypatch):
     out: list[tuple] = []
 
-    async def notify_one(bot, chat_id, text, **kw):
-        out.append((chat_id, text))
-    monkeypatch.setattr(notifier, "notify_one", notify_one)
+    async def send_notifications(bot, notes):
+        for n in notes:
+            assert (n.kind, n.variant) == (ev.evt_reserveSwitch_primary_back, "manual"), "сообщение без имени события"
+            out.append((n.tg_id, n.text))
+    monkeypatch.setattr(notifier, "send_notifications", send_notifications)
     return out
 
 
