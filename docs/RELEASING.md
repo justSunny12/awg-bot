@@ -168,10 +168,9 @@ GitHub `vX.Y.Z.P — …`.
   собирается на сервере), `handlers/settings/` — ролевые разделы
   настроек основного бота, `handlers/admin/`, тексты и клавиатуры основного
   бота, скрипт линка, обвязка ВПС `install/routing-host-setup.sh` — её
-  режим `--dns-table` зовёт и core; сокет агента и команды терминала поверх
-  него — `agent/serve.py`, `runtime/agentsock.py`, `tools/agentcli.py`,
-  `tools/call.py`, `tools/admin.py`, `tools/apikey.py`, `tools/actions.py`
-  (сокет поднимает только служба сервера AWG); аккаунты администратора и код
+  режим `--dns-table` зовёт и core; команды терминала сервера поверх сокета
+  агента — `tools/admin.py`, `tools/apikey.py` (сам сокет и общий слой команд —
+  в общем коде ниже: его поднимают службы обеих ролей); аккаунты администратора и код
   администратора в чате — `bot/handlers/admincode.py`,
   `domain/services/adminaccess.py`, `domain/notices/adminaccess.py`, сведение
   файла окружения `domain/adminid.py`) —
@@ -184,7 +183,8 @@ GitHub `vX.Y.Z.P — …`.
   полный прогон в конце сопряжения — в `script.py`), сопряжение на агенте — `domain/gateway/join.py`,
   `runtime/linkclient/join.py`, `runtime/main/join.py` (режим сопряжения без
   Telegram; сам пакет `runtime/main/` — общий) и `tools/join.py` (`awg-bot
-  join` на шлюзе), шлюз без бота — `runtime/gwmail.py` (уведомления письмом
+  join` на шлюзе), команды терминала шлюза поверх сокета агента — `tools/ask.py`,
+  `tools/repair.py`, сборка модулей агента шлюза — `agent/gwserver.py`, шлюз без бота — `runtime/gwmail.py` (уведомления письмом
   и в журнал) и `tools/gwjoined.py` (признак «подключён» для `awg-bot
   reconfigure`), тексты и
   клавиатуры агента, `runtime/scheduler/gateway.py` — планировщик роли gateway) — одна
@@ -203,7 +203,11 @@ GitHub `vX.Y.Z.P — …`.
   `bot/screens.py` — реестр экранов обеих ролей, `handlers/reply_commands.py`
   — «✖️ Отмена» под вводом у обеих ролей,
   `keyboards/common.py` — тумблеры ✅/☑️ и листание у обеих ролей,
-  `util/timeutil.py`, `runtime/main/` — сборка и запуск обеих ролей (там же
+  `util/timeutil.py`, сокет агента `/run/awg-agent/agent.sock` и общий слой команд
+  терминала — `agent/serve.py`, `runtime/agentsock.py`, `tools/agentcli.py`,
+  `tools/call.py`, `tools/actions.py` (сокет поднимают служба сервера AWG и служба
+  шлюза, с ботом и без; перечень модулей и действий на нём выбирает сборка роли),
+  `runtime/main/` — сборка и запуск обеих ролей (там же
   `alive.py` — отметка жизни для сторожа обновления), `awg-bot.sh` с частями
   `install/lib/update.sh`, `install/lib/rollback.sh`, `install/lib/prevhost.sh`, `install/lib/prevetc.sh`,
   `install/lib/prevzone.sh` и `install/lib/restore.sh` (сторож, удержание,
@@ -318,7 +322,9 @@ GitHub `vX.Y.Z.P — …`.
   `handlers/peeradmin.py`, тексты `bot/texts/reserve/` и клавиатуры
   `keyboards/reserve.py`, слияние `domain/backup/merge/reserve.py`,
   `domain/services/selfhost.py` (собственный адрес сервера для линков
-  шлюзов и токена подключения), пакет переезда `util/rsvpkg/`, приглашение в
+  шлюзов и токена подключения), пакет переезда `agent/reserve/package/` (упаковка, части
+  VPN, бота и настроек, таблица раскладки настроек `conftable.py`; прежний путь `util/rsvpkg/` отдаёт
+  те же модули), администратор гостевого экземпляра по его базе — `infra/rsvproc/guestadmin.py`, приглашение в
   пару `util/pairtoken.py`, API провайдеров DNS `util/dnsapi/` (тела — в
   `agent/reserve/record/dnsapi/`), хранилище пары `agent/reserve/pair/store.py`
   (прежний путь — `infra/db/reserve.py`), сетевые
@@ -350,7 +356,7 @@ GitHub `vX.Y.Z.P — …`.
   `util/wgkeys.py` (его зовёт только сервер). Туда же — РФ-доступ в зоне и
   пул адресов Telegram: `domain/services/reserve/{rfzone,tgpool,peeradmin}.py`,
   запасной слот в маршрутизации (`domain/services/gateway_link/slots.py`,
-  `domain/services/routing/`), кэш списков в пакете (`util/rsvpkg/bot.py`),
+  `domain/services/routing/`), кэш списков в пакете (`agent/reserve/package/bot.py`),
   экран роли общего администратора (`bot/filters.py` — `PeerAdminFilter`,
   `handlers/settings/reserve/card.py`). Туда же — РФ-доступ через второй сервер
   (с 4.2.0): `domain/services/reserve/rfpeer/` (согласие транзитного, виртуальный
@@ -363,8 +369,8 @@ GitHub `vX.Y.Z.P — …`.
   пары нет). Туда же — журнал данных резерва (с 4.1.0):
   `domain/services/reserve/journal/` (эпоха, следование, доставка к резерву
   и хранение у него, передача права записи, хвост старой эпохи, журнал
-  гостя), возможности `jrn1`/`pkg3` в `domain/services/reserve/compat.py`,
-  снимок журнала в пакете (`util/rsvpkg/bot.py`) и открытие по журналу в
+  гостя), возможности `jrn1`/`pkg4` в `common/pairid1.py` и `agent/reserve/pair/compat.py`,
+  снимок журнала в пакете (часть `jrn`, `agent/reserve/package/package.py`) и открытие по журналу в
   `tools/rsvopen.py`. А нижний слой журнала — `util/rsvjrn/` (тела с 5.0.0 — в
   `agent/reserve/journal/store/`, прежний путь отдаёт тот же модуль; классы данных,
   временные триггеры, записи, сегменты, применение, перебазирование) и
@@ -875,10 +881,12 @@ release edit vX.Y.Z.P --prerelease --title "vX.Y.Z.P — снят: <причин
 | Откат кода без копии прежних юнитов (`.prev-units` в каталоге прежнего кода нет — его отодвигал скрипт до 5.0.0): юниты приложения не трогаются | `install/lib/prevhost.sh` (`prev_units_restore`, ветка без каталога) | `UPDATE_FROM ≥ 5.0.0`: прежний код всегда отодвигает скрипт, который копию кладёт. Копий не касается |
 | Сопряжение с пригласившим, который не называет линию базы (поле `line` в `pair_ok`; до 5.0.0 его нет): пара создаётся без сверки линий, а слово отказа принявшего `pair_refused{same_line}` такой пригласивший не знает и просто теряет сессию | `awgbot/agent/reserve/pair/pairing.py` (`line` пусто — без сверки), `awgbot/runtime/pairlink/client.py` (отказ пригласившему) | `PAIR_FLOOR` не ниже первого выпуска, шлющего `line` (5.0.0): пара с выпуском без поля не создаётся. Копий не касается |
 | Отпечаток раздела `reserve` у агента 4.2.0 — без имени второго сервера: сервер считает его совпадением со своим (иначе карточка шлюза держала бы «расходится» навсегда) | `awgbot/domain/services/gwchannel/cfg.py` (`_gwcfg_reserve_print_v420` и его вызов) | `UPDATE_FROM ≥ 5.0.0` для роли gw: агент 4.2.x на связи больше не встречается. Копий не касается |
-| Вторая сторона пары без новой формы канала (`id1`; сервер 4.2.x, сопряжённый до обновления этого): урезанное `st` (возможности прежнего перечня, `ready` выключен, без полей новой схемы и описателя администратора, ход переезда без эпизода — как у сервера, который никого не несёт), число `admin_id` в каждом `st`, молчание пакета, журнала, голосования и переезда кнопкой и отказ на них (`released` — только в идущем возврате), её пакет без записи на диск с подтверждением `pkg_ok`, снятие ограждения кворума, приём администратора второго сервера одним номером и запись `rsv_peer_admin` прежнего вида (только номер) | `awgbot/agent/reserve/pair/floor.py` (`st_below_floor`, `reserve_pkg_in_bare`, `reserve_pkg_in_named`), `awgbot/common/pairid1.py` (`BELOW_FLOOR*`, `CAPS_PRIOR`, `prior_caps`), `compat.peer_below_floor` и `_below_floor_why` в `awgbot/agent/reserve/pair/compat.py`, точки отправки и разбора канала пары (`awgbot/runtime/pairlink/common.py`, `inbound.py`), ветки «вторая сторона без `id1`» в такте кворума и его ограждении (`awgbot/agent/reserve/quorum/tick.py`, `fence.py`), в сборке пакета (`awgbot/agent/reserve/package/package.py`) и в сессии (`awgbot/agent/reserve/session/session.py`), прежний путь по числу в `awgbot/agent/reserve/pair/peeradmin.py` | Пара со стороной без `id1` больше невозможна: сопряжённая с 4.2.x пара сама не распадается, поэтому снимать — только вместе с правилом, которое такую пару снимает или отказывает ей (решение — строкой «минимум пары → …» в коммите); `UPDATE_FROM` и `COMPAT_FLOOR` этой стороны не касаются — это другой хост. Копий не касается |
+| Вторая сторона пары без новой формы канала (`id1`; сервер 4.2.x, сопряжённый до обновления этого): урезанное `st` (возможности прежнего перечня, `ready` выключен, без полей новой схемы и описателя администратора, ход переезда без эпизода — как у сервера, который никого не несёт), число `admin_id` в каждом `st`, молчание пакета, журнала, голосования и переезда кнопкой и отказ на них (`released` — только в идущем возврате), её пакет без записи на диск с подтверждением `pkg_ok` (и снятием её прежнего пакета и хранилища событий), такт кворума без своего голосования с ней, но с пробами её линии как голосующий, снятие ограждения кворума после её `st` в этом процессе без «несу пользователей», приём администратора второго сервера одним номером и запись `rsv_peer_admin` прежнего вида (только номер) | `awgbot/agent/reserve/pair/floor.py` (`st_below_floor`, `reserve_pkg_in_bare`, `reserve_pkg_in_named`), `awgbot/common/pairid1.py` (`BELOW_FLOOR*`, `CAPS_PRIOR`, `prior_caps`), `compat.peer_below_floor` и `_below_floor_why` в `awgbot/agent/reserve/pair/compat.py`, точки отправки и разбора канала пары (`awgbot/runtime/pairlink/common.py`, `inbound.py`), ветки «вторая сторона без `id1`» в такте кворума и его ограждении (`awgbot/agent/reserve/quorum/tick.py` — `_quorum_tick_below_floor`, `fence.py` — `structural`, `_quorum_peer_says_not_hosting`), в сборке пакета (`awgbot/agent/reserve/package/package.py`) и в сессии (`awgbot/agent/reserve/session/session.py`), прежний путь по числу в `awgbot/agent/reserve/pair/peeradmin.py` | Пара со стороной без `id1` больше невозможна: сопряжённая с 4.2.x пара сама не распадается, поэтому снимать — только вместе с правилом, которое такую пару снимает или отказывает ей (решение — строкой «минимум пары → …» в коммите); `UPDATE_FROM` и `COMPAT_FLOOR` этой стороны не касаются — это другой хост. Копий не касается |
 | Порог привилегированных портов зоны при `--take` поверх оболочки, поднятой прежним выпуском (тот порога не ставил) | `install/reserve-zone-setup.sh` (вызов `zone_port_floor` в `cmd_take`) | `UPDATE_FROM ≥ 5.0.0` **и** `COMPAT_FLOOR ≥ 5.0.0`: оболочку, пережившую обновление до перезагрузки, ставил выпуск не ниже 5.0.0 |
 | Причина хода набора прежнего вида — словами, а не кодом (до 5.0.0): поля `reason`, `reason_main` хода и `error` шлюза в наборе, записанные строкой, показываются как есть, а договору отдаются кодом по тем же словам (ход переживает обновление самого сервера — сервер шаг своего же хода) | `awgbot/agent/updates/fleet/_contract.py` (`reason`, ветка строки), `awgbot/domain/fleet/words.py` (`legacy`, `reason_of`, `stored` — ветка строки), `awgbot/domain/fleet/server.py` (`_code`: слова прежних вызывающих) | `UPDATE_FROM` не ниже первого выпуска с кодами в полях хода (≥ 5.0.0) **и** `BACKUP_FLOOR` не ниже него: бэкап 4.x несёт ход прежнего вида, а идущий ход той же версии восстановление не забывает |
 | Приём бэкапов выпусков 4.x (метка схемы 2, база без шагов схемы) через шаг схемы во временном каталоге; нижняя граница копий `BACKUP_FLOOR` 4.2.0 | `awgbot/common/compat.py` (`BACKUP_FLOOR`), `awgbot/agent/backups/legacy42.py` (`former`, `migrate_copy`) и его вызов в `_inspect.py`, ветки базы без шагов и метки 2 в `awgbot/agent/backups/_accept.py` (`SCHEMA_42`), `tools/restore_merge.py` (`--migrate`), `tools/restore_release.py` (ответ `same` для 4.x), `install/lib/restore.sh` (печать `step1` сторожа метки и вызов `--migrate`) | Сдвиг `COMPAT_FLOOR`, после которого бэкапы 4.x больше не применяются (решение о конце их приёма — тем же коммитом, строкой «минимум совместимости → …»): до него бэкап 4.2.x возвращает базу без шагов схемы |
+| Пакет второй стороны прежней версии записи (пакеты `pkg2`/`pkg3` выпусков до 5.0.0), оставшийся на диске резерва после обновления обеих сторон: снимается первым тактом пакета (пока у резерва её гостевой экземпляр — ждёт свободной зоны), хранилище журнала основы не трогается | `awgbot/agent/reserve/package/package.py` (`reserve_pkg_in_prior_drop`, `_pkg_in_record`) | `UPDATE_FROM ≥ 5.0.0` роли main: диск резерва 4.2.x больше не встречается. Копий не касается (пакет второй стороны в копию не идёт) |
+| Запись `rsv_peer_admin` без перечня открывших (`opened` без `opened_by`, до 5.0.0 и в сборках дерева до перечня): «бот открыт» читается как открытый основной привязкой | `awgbot/agent/reserve/pair/peeradmin.py` (`_opened_by`, ветка без перечня) | `UPDATE_FROM ≥ 5.0.0` **и** `COMPAT_FLOOR ≥ 5.0.0`: база прежнего вида не приходит ни обновлением, ни копией |
 
 **Снятые шимы.** Строка уходит сюда тем коммитом, что снимает шим.
 
