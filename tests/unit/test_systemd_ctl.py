@@ -114,15 +114,6 @@ def test_restart_gives_the_whole_outcome_with_a_ceiling(monkeypatch):
             systemd.restart("x")
 
 
-def test_the_lists_dnsmasq_restart_keeps_its_ceiling_and_its_reason(monkeypatch, tmp_path):
-    from awgbot.common import config
-    from awgbot.infra.routing import RoutingError, feeds
-    seen = _host(monkeypatch, {("systemctl", "restart"): (1, b"", b"Job for dnsmasq.service failed")})
-    with pytest.raises(RoutingError, match="^Не перезапустить dnsmasq: Job for dnsmasq.service failed$"):
-        feeds.write_dnsmasq_conf("nftset=/x.ru/4#inet#awg_route#vpn_all\n", str(tmp_path / "lists.conf"))
-    assert (["systemctl", "restart", config.ROUTING_DNSMASQ_SERVICE], 30) in seen
-
-
 def test_enabling_nftables_keeps_the_short_ceiling(tmp_path):
     """Таблицу файервола закрепляет core: при первой постановке — `systemctl
     enable nftables` со своим коротким потолком (как было у бота: 10 с);

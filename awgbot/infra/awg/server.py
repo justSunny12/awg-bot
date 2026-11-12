@@ -10,11 +10,12 @@ from typing import Optional
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
-from awgbot.infra import coreclient
+from awgbot.infra import coreclient, zonexec
 from awgbot.proto.errors import RemoteError
 
 from . import iface_zone as zone
 from .common import log, refused
+from .seam import ZONE
 
 SYS_NET = "/sys/class/net"            # интерфейсы ядра каталогами: наличие — без программы
 
@@ -113,9 +114,9 @@ def restart_server() -> None:
             pkg.write_file(setconf, "\n".join(kept) + "\n")   # всегда из текущего .conf: пиры за время обслуживания
         except OSError:
             setconf = config.CONF_PATH
-        pkg._run(["ip", "link", "set", iface, "down"], check=False, timeout=30)
-        pkg._run(["awg", "setconf", iface, setconf], timeout=60)
-        pkg._run(["ip", "link", "set", iface, "up"], timeout=30)
+        zonexec.run(["ip", "link", "set", iface, "down"], timeout=30, errors=ZONE)
+        zonexec.run(["awg", "setconf", iface, setconf], timeout=60, check=True, errors=ZONE)
+        zonexec.run(["ip", "link", "set", iface, "up"], timeout=30, check=True, errors=ZONE)
         return
     try:
         coreclient.iface().restart(config.AWG_INTERFACE)

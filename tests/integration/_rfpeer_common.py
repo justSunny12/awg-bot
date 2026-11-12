@@ -12,9 +12,7 @@
 from __future__ import annotations
 
 import datetime
-import subprocess
 import time
-import types
 
 import pytest
 
@@ -22,6 +20,7 @@ from awgbot.common import config, settings
 from awgbot.domain.services.reserve.rfpeer import RF_PEER_ID
 from awgbot.infra import rfacct, routing
 from awgbot.infra.nftguard import collect
+from awgbot.infra import zonexec
 from awgbot.infra.routing import base
 from awgbot.util import timeutil
 
@@ -192,8 +191,7 @@ def rf(services, fake_awg, fake_routing, make_active_client, monkeypatch, tmp_pa
     monkeypatch.setattr(config, "SERVER_NAME", "Alpha")
     rc.pair_row(s)
     k = Kernel()
-    monkeypatch.setattr(base, "subprocess", types.SimpleNamespace(
-        run=k.run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
+    monkeypatch.setattr(zonexec, "_spawn", k.run)          # запуск программ зоны из бота хоста — провал
     monkeypatch.setattr(rfacct, "read", lambda: rfacct.AcctState(
         handle=7, counters={rfacct.COUNTER_RFP_UP: k.up, rfacct.COUNTER_RFP_DN: k.dn}, rules=6))
     probe = {1: "ok", 2: "ok", VSLOT: "ok"}

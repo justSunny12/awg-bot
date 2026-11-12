@@ -1,8 +1,10 @@
-"""Сценарии `sh -c` прежнего слоя AWG: пути и имена — аргументами, не текстом.
+"""Пути и имена прежнего слоя AWG — аргументами и путями, не текстом сценария.
 
-Проверяется настоящим `sh` на временном каталоге: путь с `$(…)`, обратными
-кавычками, кавычкой или «;» в имени остаётся путём — команда из него не
-исполняется, файл с таким именем пишется и читается.
+Оболочки у гостя нет: файлы пишутся и читаются кодом, программы зоны
+исполнитель запускает списком аргументов. Проверяется на временном каталоге
+настоящими запусками: путь с `$(…)`, обратными кавычками, кавычкой или «;» в
+имени остаётся путём — команда из него не исполняется, файл с таким именем
+пишется и читается.
 
 Цена ошибки: путь из настроек (каталог конфигов, имя интерфейса, путь PSK),
 подставленный в текст сценария даже в двойных кавычках, — подстановка команды
@@ -46,11 +48,17 @@ def test_write_file_keeps_a_nasty_path_a_path(here, name):
 
 
 @pytest.mark.parametrize("name", NASTY)
-def test_exec_sh_passes_values_as_arguments(here, name):
-    """`_exec_sh` с позиционным аргументом: значение доходит до сценария как
-    есть — байт в байт, без разбора оболочкой."""
-    out = awg._exec_sh('printf "%s" "$1"', name).stdout.decode()
+def test_the_zone_executor_passes_values_as_arguments(here, monkeypatch, name):
+    """Исполнитель зоны: значение доходит до программы аргументом как есть —
+    байт в байт, без разбора оболочкой (оболочки среди программ зоны нет)."""
+    from awgbot.infra import zonexec
+    bin_dir = here / "bin"; bin_dir.mkdir()
+    fake_cmd(bin_dir / "ip", 'printf "%s" "$3"\n')
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setattr(config, "GUEST", True)
+    out = zonexec.run(["ip", "link", "show", name], timeout=10).stdout.decode()
     assert out == name and not _pwned(here), out
+    assert "sh" not in zonexec.PROGRAMS and "bash" not in zonexec.PROGRAMS
 
 
 @pytest.mark.parametrize("name", NASTY)
@@ -92,6 +100,7 @@ def test_apply_config_with_a_nasty_conf_dir(here, monkeypatch, name):
     fake_cmd(bin_dir / "awg-quick", '[ "$1" = strip ] && cat "$2"\n')
     fake_cmd(bin_dir / "awg", f'printf "%s|%s|%s\\n" "$1" "$2" "$(cat "$3")" >> "{log}"\n')
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setattr(config, "GUEST", True)
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "AWG_DIR", str(conf_dir))
     monkeypatch.setattr(config, "CONF_PATH", str(conf_dir / "awg0.conf"))

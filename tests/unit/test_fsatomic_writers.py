@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import os
 import stat
-import types
 
 import pytest
 
@@ -147,8 +146,9 @@ def test_the_base_snapshot_on_the_reserve(tmp_path, monkeypatch):
 
 def test_the_dnsmasq_lists_conf_keeps_its_mode(tmp_path, monkeypatch):
     from awgbot.infra.routing import feeds
-    monkeypatch.setattr(feeds.subprocess, "run",
-                        lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""))
+    from tests.zonekit import ZoneRuns, resolver_watch
+    ZoneRuns(monkeypatch)                                   # dnsmasq --test зоны — код 0
+    resolver_watch(monkeypatch)
     p = tmp_path / "awg-routing.conf"
     p.write_text("old\n", encoding="utf-8")
     os.chmod(p, 0o640)

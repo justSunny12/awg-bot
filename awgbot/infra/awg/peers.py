@@ -7,53 +7,72 @@
 копия рядом (`apply_config`, `_backup_conf`, `_restore_conf`)."""
 from __future__ import annotations
 
+import os
+import tempfile
+import time as _time
 from typing import Optional
 
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
 from awgbot.core.iface.model import Peer
-from awgbot.infra import coreclient
+from awgbot.infra import coreclient, zonexec
 from awgbot.proto.errors import RemoteError
 
 from . import iface_zone as zone
-from .common import refused
+from . import seam
+from .common import AwgError, refused
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Применение конфига (syncconf, без рестарта — не рвёт активных)
 # ─────────────────────────────────────────────────────────────────────────────
 
-def apply_config(iface: Optional[str] = None) -> None:
-    """awg syncconf <if> <(awg-quick strip <if>.conf) — на живую.
-    Через временный файл (не process substitution) → работает в любом shell.
-    Предупреждение 'world accessible' от strip идёт в stderr и безвредно.
+APPLY_S = 15        # срок применения целиком: strip и syncconf — из одного запаса
 
-    Файл кладём РЯДОМ С КОНФИГОМ и с маской 077, а не в /tmp с фиксированным
-    именем. В нём приватный ключ сервера, и редирект создал бы его с обычной
-    маской — читаемым всеми: ключ ложился бы в общий /tmp на каждое добавление
-    устройства. Предсказуемое имя там же открывает подмену симлинком: редирект
-    от root записал бы куда указано.
-    Каталог AWG_DIR — 700 и наш.
+
+def apply_config(iface: Optional[str] = None) -> None:
+    """awg syncconf <if> <конфиг без расширений awg-quick> — на живую, без
+    перезапуска интерфейса (гостевой экземпляр, программы — исполнителем зоны).
+    Вывод `awg-quick strip` — во временный файл; его stderr не читается
+    (предупреждение 'world accessible' безвредно).
+
+    Файл кладём РЯДОМ С КОНФИГОМ и с правами 0600 с первого байта, а не в /tmp с
+    фиксированным именем. В нём приватный ключ сервера: с обычной маской он был
+    бы читаем всеми и ложился бы в общий /tmp на каждое добавление устройства.
+    Предсказуемое имя там же открывает подмену симлинком. Каталог AWG_DIR — 700
+    и наш. Файл убирается при любом исходе.
     """
     name = pkg.iface_of(iface)
-    script = (
-        'umask 077; tmp=$(mktemp "$1/.strip.XXXXXX") || exit 1; '
-        'awg-quick strip "$2" > "$tmp" 2>/dev/null && '
-        'awg syncconf "$3" "$tmp"; '
-        'rc=$?; rm -f "$tmp"; exit $rc'
-    )
-    pkg._exec_sh(script, str(config.AWG_DIR), pkg.conf_path(name), name)
+    deadline = _time.monotonic() + APPLY_S
+    strip = ["awg-quick", "strip", pkg.conf_path(name)]
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".strip.", dir=str(config.AWG_DIR))
+    except OSError as e:
+        raise AwgError(f"Временный файл конфига не создан в {config.AWG_DIR} ({e.strerror or type(e).__name__})") from None
+    try:
+        with os.fdopen(fd, "wb") as out:
+            done = zonexec.run(strip, timeout=APPLY_S, errors=seam.ZONE)
+            if done.returncode != 0:
+                raise seam.ZONE.failed(strip, "")         # stderr strip не читается — и в отказе его нет, как прежде
+            out.write(done.stdout)
+        zonexec.run(["awg", "syncconf", name, tmp], timeout=max(1.0, deadline - _time.monotonic()),
+                    check=True, errors=seam.ZONE)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def _backup_conf(iface: Optional[str] = None) -> None:
     path = pkg.conf_path(iface)
-    pkg._exec(["cp", path, path + ".bak"])
+    pkg.copy_file(path, path + ".bak")
 
 
 def _restore_conf(iface: Optional[str] = None) -> None:
     path = pkg.conf_path(iface)
-    pkg._exec(["cp", path + ".bak", path])
+    pkg.copy_file(path + ".bak", path)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

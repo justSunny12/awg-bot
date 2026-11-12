@@ -1,13 +1,12 @@
-"""base.py — журнал, замки перестроек и переключения слотов, ошибки, запуск команд на хосте, имена наборов, интерфейс активного линка."""
+"""base.py — журнал, замки перестроек и переключения слотов, ошибки (и слова отказов команд зоны гостя), имена наборов, интерфейс активного линка."""
 
 from __future__ import annotations
 
 import logging
-import subprocess
 import threading
-from typing import Optional
 
 from awgbot.common import config
+from awgbot.infra import zonexec
 
 log = logging.getLogger("awgbot.routing")
 
@@ -41,33 +40,24 @@ class RoutingUnavailable(RoutingError):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Запуск команд на хосте
+# Команды гостевого экземпляра в его зоне
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _host(args: list[str], *, check: bool = True,
-          input_data: Optional[bytes] = None, timeout: int = 20):
-    try:
-        proc = subprocess.run(args, input=input_data, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=timeout)
-    except FileNotFoundError as e:
-        raise RoutingUnavailable(f"Команда не найдена на хосте: {args[0]} ({e})")
-    except subprocess.TimeoutExpired:
-        raise RoutingError(f"Таймаут команды: {' '.join(args[:4])}...")
-    if check and proc.returncode != 0:
-        err = proc.stderr.decode(errors="replace").strip()
-        raise RoutingError(f"Ошибка {' '.join(args[:4])}: {err}")
-    return proc
+# Программы гость запускает исполнителем зоны (`infra/zonexec.py`) из `inzone.py`;
+# здесь — как их отказ звучит в слое маршрутизации: программы нет — функции нет
+# (`RoutingUnavailable`), срок вышел или код не 0 — `RoutingError`.
+ZONE = zonexec.Errors(
+    missing=lambda args, e: RoutingUnavailable(f"Команда не найдена на хосте: {args[0]} ({e})"),
+    timeout=lambda args: RoutingError(f"Таймаут команды: {' '.join(args[:4])}..."),
+    failed=lambda args, err: RoutingError(f"Ошибка {' '.join(args[:4])}: {err}"),
+)
 
+RUN_TIMEOUT = 20          # срок команды зоны, если вызывающий не назвал свой
 
 # Проверки «есть ли правило/маршрут/набор» — только чтение: их зовут тик и
 # рендер экранов, и ждать 20 с ответа netlink там нечего — дольше 5 с это уже
 # «не смог посмотреть» (третье состояние), а не отказ.
 _PROBE_TIMEOUT = 5
-
-
-def _host_ok(args: list[str]) -> bool:
-    """Код возврата 0? Для проверок существования правил (iptables -C и т.п.)."""
-    return _host(args, check=False, timeout=_PROBE_TIMEOUT).returncode == 0
 
 
 # ─────────────────────────────────────────────────────────────────────────────

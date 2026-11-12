@@ -34,6 +34,22 @@ mountpoint -q /run/awg-bot-guest || { echo "хранилище гостя не �
 grep -q '^listen-address=10.8.1.1' /run/awg-bot-guest/dnsmasq.conf || { echo "резолвер зоны без адреса"; exit 1; }
 ip netns exec awg-guest ip route show default | grep -q 169.254.77.1 || { echo "маршрут зоны по умолчанию не через veth"; exit 1; }
 systemctl is-active awg-bot-guest-dns.service >/dev/null || { echo "dnsmasq зоны не активен"; exit 1; }
+# резолвер зоны перезапускает systemd по записи списков (гость к systemd не ходит): отметка перезапуска появляется сама
+systemctl is-active awg-bot-guest-dns-reload.path >/dev/null || { echo "наблюдение за списками резолвера зоны не активно"; exit 1; }
+rm -f /run/awg-bot-guest/dnsmasq-rf.applied
+printf '# s01\n' > /run/awg-bot-guest/.s01-lists && mv -f /run/awg-bot-guest/.s01-lists /run/awg-bot-guest/dnsmasq-rf.conf
+ok=""; for _ in $(seq 1 50); do grep -qx '# s01' /run/awg-bot-guest/dnsmasq-rf.applied 2>/dev/null && { ok=1; break; }; sleep 0.2; done
+[ -n "$ok" ] || { echo "резолвер зоны не перезапустился по записи списков"; exit 1; }
+systemctl is-active awg-bot-guest-dns.service >/dev/null || { echo "dnsmasq зоны не поднялся после перезапуска по спискам"; exit 1; }
+# systemd хоста закрыт песочнице гостя: с её свойствами systemctl, systemd-run и busctl отказывают (а true — нет)
+props=()
+while IFS= read -r ln; do
+    case "$ln" in InaccessiblePaths=*|ProtectSystem=*|NoNewPrivileges=*|CapabilityBoundingSet=*|AmbientCapabilities=*) props+=(-p "$ln") ;; esac
+done < /etc/systemd/system/awg-bot-guest.service
+systemd-run --wait --quiet --pipe "${props[@]}" true >/dev/null 2>&1 || { echo "песочница гостя не запускается вовсе — проверка systemd не годится"; exit 1; }
+for probe in "systemctl list-units" "systemd-run --wait true" "busctl list"; do
+    systemd-run --wait --quiet --pipe "${props[@]}" $probe >/dev/null 2>&1 && { echo "из песочницы гостя достаётся systemd: $probe"; exit 1; }
+done
 # NETMAP: подсеть клона — на первый блок пула, ответы на блок — через veth в зону
 grep -q '"netmap": "10.8.1.0/24=169.254.96.0/24"' /run/awg-bot/rsv/state.json || { echo "в состоянии нет netmap"; exit 1; }
 ip netns exec awg-guest nft list chain inet awg_guest zone_post | grep -q 'snat ip prefix to ip saddr map { 10.8.1.0/24 : 169.254.96.0/24 }' \
@@ -53,8 +69,12 @@ if grep -q '"cake": "on"' /run/awg-bot/rsv/state.json; then
 fi
 RELAY_TO=203.0.113.5:45877 bash "$Z" --relay >/dev/null || { echo "relay не прошёл"; exit 1; }
 ip netns exec awg-guest ip link show awg0 >/dev/null 2>&1 && { echo "клон не снят"; exit 1; }
+systemctl is-active awg-bot-guest-dns-reload.path >/dev/null 2>&1 && { echo "наблюдение за списками пережило снятие гостя"; exit 1; }
 grep -q '"netmap": ""' /run/awg-bot/rsv/state.json || { echo "netmap не сброшен при relay"; exit 1; }
 bash "$Z" --wipe >/dev/null || { echo "wipe не прошёл"; exit 1; }
 mountpoint -q /run/awg-bot-guest && { echo "хранилище не снято"; exit 1; }
+for u in awg-bot-guest-dns-reload.path awg-bot-guest-dns-reload.service; do
+    [ -e "/etc/systemd/system/$u" ] && { echo "юнит $u пережил стирание"; exit 1; }
+done
 ip netns exec awg-guest nft list table inet awg_guest >/dev/null || { echo "оболочка после wipe пропала"; exit 1; }
 echo ok

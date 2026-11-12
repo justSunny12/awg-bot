@@ -3,21 +3,22 @@
 
 Гостевой экземпляр (резерв: бот второй стороны в зоне) к core хоста не ходит:
 его интерфейс — клон в сетевом пространстве зоны, конфиг — в каталоге зоны, и
-команды он исполняет сам, как раньше. Функции пакета выбирают путь по
-`config.GUEST`; здесь — прежние тела без изменений.
+команды он исполняет сам — исполнителем зоны (`infra/zonexec.py`), файлы
+читает и пишет кодом. Функции пакета выбирают путь по `config.GUEST`.
 """
 from __future__ import annotations
 
-import subprocess
 import time as _time
 from typing import Optional
 
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.infra import zonexec
 from awgbot.util import probenet
 
 from .common import AwgError
-from .params import _SEP, _params_cache, _params_cached_at, _params_lock, PARAMS_TTL_SECONDS
+from .params import _params_cache, _params_cached_at, _params_lock, PARAMS_TTL_SECONDS
+from .seam import ZONE
 from .parsers import _OBFUSCATION_KEYS
 
 
@@ -80,7 +81,7 @@ def remove_peer(public_key: str, iface: Optional[str] = None) -> None:
 def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict:
     """Всё, что нужно генератору конфигов: обфускация + ListenPort, серверный
     pubkey, общий psk. Читается ЖИВЫМ с сервера, но кэшируется ПО ИНТЕРФЕЙСУ:
-    один exec на TTL/инвалидацию вместо нескольких на каждую генерацию.
+    одно чтение на TTL/инвалидацию вместо нескольких на каждую генерацию.
 
     Интерфейс обязателен по смыслу, хоть и необязателен по сигнатуре: параметры
     у каждого свои, и выдать конфиг нового пира со старым портом и старым
@@ -100,14 +101,14 @@ def read_server_params(force: bool = False, iface: Optional[str] = None) -> dict
                 and _time.time() - _params_cached_at.get(name, 0.0) < PARAMS_TTL_SECONDS):
             return dict(cached)
 
-    # Один exec на оба файла (вместо двух cat). PSK общий на сервер, а не на
-    # интерфейс: пиры создаёт бот, и ключ у них один.
-    script = 'cat "$1"; printf \'%s\' "$2"; cat "$3"'
-    out = pkg._exec_sh(script, str(path), _SEP, str(config.PSK_PATH)).stdout.decode(errors="replace")
-    parts = out.split(_SEP)
-    if len(parts) != 2:
-        raise AwgError("Не удалось прочитать серверные параметры (формат ответа)")
-    conf, psk = parts
+    # PSK общий на сервер, а не на интерфейс: пиры создаёт бот, и ключ у них один.
+    # Нечитаемый конфиг — пустой (отказ ниже — словами о закрытом ключе), нечитаемый
+    # ключ — отказ чтения: так было, пока оба файла читал один сценарий оболочки
+    try:
+        conf = pkg.read_file(str(path))
+    except AwgError:
+        conf = ""
+    psk = pkg.read_file(str(config.PSK_PATH))
     priv = pkg._extract_param(conf, "PrivateKey")
     if not priv:
         raise AwgError(f"В {path} нет PrivateKey — публичный ключ не вывести")
@@ -135,14 +136,15 @@ def show_dump(iface: Optional[str] = None) -> list[dict]:
 
     Единственное место, где интерфейс нужен по существу: счётчики и хендшейки
     живут в ядре по интерфейсам, и опрос одного не увидит пиров другого."""
-    out = pkg._exec(["awg", "show", pkg.iface_of(iface), "dump"]).stdout.decode(errors="replace")
+    out = zonexec.run(["awg", "show", pkg.iface_of(iface), "dump"], timeout=15, check=True,
+                      errors=ZONE).stdout.decode(errors="replace")
     return pkg.parse_dump(out)
 
 
 def awg_responding() -> bool:
     """awg show awg0 отвечает без ошибки = демон жив."""
     try:
-        pkg._exec(["awg", "show", config.AWG_INTERFACE], check=True)
+        zonexec.run(["awg", "show", config.AWG_INTERFACE], timeout=15, check=True, errors=ZONE)
         return True
     except AwgError:
         return False
@@ -150,8 +152,8 @@ def awg_responding() -> bool:
 
 def _ip(args: list[str]) -> bool:
     try:
-        return pkg.subprocess.run(["ip", *args], capture_output=True, timeout=10).returncode == 0
-    except (OSError, subprocess.SubprocessError):
+        return zonexec.run(["ip", *args], timeout=10).returncode == 0
+    except (OSError, zonexec.Timeout):
         return False
 
 

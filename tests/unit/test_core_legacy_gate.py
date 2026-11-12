@@ -37,7 +37,7 @@ from awgbot.core.iface import api as iface_api
 from awgbot.core.iface.model import POSTUP_MARKERS, Peer
 from awgbot.core.os import gate, xtables
 from awgbot.core.os.host import Done
-from awgbot.infra import awg, coreclient
+from awgbot.infra import awg, coreclient, zonexec
 from awgbot.proto.client import remote
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.proto.ops import kind_of, ops_of, time_ms
@@ -540,7 +540,7 @@ def test_an_unknown_interface_is_skipped_but_any_other_invalid_is_not(host):
 
 def test_the_guest_never_reaches_core_and_runs_nothing(host, monkeypatch):
     monkeypatch.setattr(config, "GUEST", True)
-    monkeypatch.setattr(awg, "_run", lambda *a, **k: pytest.fail("гость запустил программу"))
+    monkeypatch.setattr(zonexec, "_spawn", lambda *a, **k: pytest.fail("гость запустил программу"))
     with pytest.raises(awg.AwgError) as ei:
         awg.remove_legacy_ssh_gate()
     assert "гостевой экземпляр" in str(ei.value)

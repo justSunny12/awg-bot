@@ -10,11 +10,12 @@ from typing import Optional
 from awgbot.common import config
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
 
-from awgbot.infra import coreclient
+from awgbot.infra import coreclient, zonexec
 from awgbot.proto.errors import RemoteError
 
 from .common import refused
 from .parsers import _OBFUSCATION_KEYS
+from .seam import ZONE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -22,7 +23,6 @@ from .parsers import _OBFUSCATION_KEYS
 # ─────────────────────────────────────────────────────────────────────────────
 
 _FIRST_ADDR = re.compile(r"\s*(\d{1,3}(?:\.\d{1,3}){3})/\d+")
-_SEP = "\n---AWGBOT-SEP---\n"          # разделитель для пакетного cat (в файлах не встречается)
 
 # Кэш серверных параметров: обфускация/pubkey/psk/порт фактически статичны
 # (меняются только при переустановке сервера). TTL — предохранитель, основная
@@ -174,10 +174,9 @@ def gen_keypair() -> tuple[str, str]:
 
 
 def pubkey_of(private_key: str) -> str:
-    """priv → pub."""
-    return pkg._exec_i(
-        ["awg", "pubkey"], input_data=(private_key.strip() + "\n").encode()
-    ).stdout.decode().strip()
+    """priv → pub (гостевой экземпляр: `awg pubkey`, закрытый ключ — через stdin)."""
+    return zonexec.run(["awg", "pubkey"], stdin=(private_key.strip() + "\n").encode(), timeout=15, check=True,
+                       errors=ZONE).stdout.decode().strip()
 
 
 from . import iface_zone as zone  # noqa: E402 — прежний путь гостя берёт отсюда кэш параметров

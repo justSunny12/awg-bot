@@ -6,7 +6,7 @@
 его интерфейсы — `core_inproc.awg()` (`tests/corekit.py`: `Awg`, пиры ядра и
 `awg set`); правило 151 ставит core (политика маршрутизации), его ядро —
 `core_inproc.route` (`ip_rules` в форме `ip -j rule`). Сам процесс бота
-программ не зовёт: `_Kernel` на месте `subprocess` модуля запуска команд
+программ не зовёт: `_Kernel` на месте запуска программ исполнителя зоны
 только ловит такие вызовы. Ни одного настоящего вызова.
 
 Цена ошибки: правило 151 дважды — `ip rule add` каждый такт копит дубли, а
@@ -23,12 +23,12 @@ from __future__ import annotations
 import json
 import os
 import stat
-import subprocess
 import types
 
 import pytest
 
 from awgbot.common import config
+from awgbot.infra import zonexec
 from awgbot.infra.routing import base
 from awgbot.infra.routing import rfpeer as rfp
 from awgbot.proto.errors import ApiError
@@ -84,8 +84,7 @@ def k(tmp_path, monkeypatch, core_inproc):
     monkeypatch.setattr(config, "GUEST", False)
     kern.core = core_inproc
     kern.ip = core_inproc.route
-    monkeypatch.setattr(base, "subprocess", types.SimpleNamespace(
-        run=kern.run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
+    monkeypatch.setattr(zonexec, "_spawn", kern.run)          # запуск программ зоны из бота хоста — провал
     awg = tmp_path / "awg"
     awg.mkdir()
     (awg / "awgpair.conf").write_text(CONF, encoding="utf-8")

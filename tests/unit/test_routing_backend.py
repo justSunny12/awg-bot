@@ -663,19 +663,16 @@ def test_guest_domain_lists_pass_the_guest_writer_for_real(zone, monkeypatch, tm
     """Сборщик core и рубеж записи гостя согласованы: законный конфиг (шапка,
     домен в двух наборах) записью гостя принимается, файл зоны — текст
     сборщика, проверка и рестарт резолвера — по разу; повтор — без рестарта."""
-    import types
-    from awgbot.infra.routing import feeds
+    from tests.zonekit import resolver_watch
     path = tmp_path / "dnsmasq-rf.conf"
     monkeypatch.setattr(config, "ROUTING_DNSMASQ_CONF", str(path))
-    seen = []
-    monkeypatch.setattr(feeds.subprocess, "run", lambda args, **kw: seen.append(tuple(args)) or
-                        types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""))
-    monkeypatch.setattr(feeds.systemd, "restart", lambda unit, timeout=30: seen.append(("restart", unit)) or
-                        types.SimpleNamespace(returncode=0, stdout=b"", stderr=b""))
+    restarts = resolver_watch(monkeypatch)
+    n = len(zone.runs)
     assert routing.put_domain_lists(LISTS) is True
     assert path.read_text(encoding="utf-8") == _lists_text(LISTS)
-    assert [s[0] for s in seen] == ["dnsmasq", "restart"], seen
-    assert routing.put_domain_lists(LISTS) is False and len(seen) == 2, seen
+    seen = [args[0] for args, _ in zone.runs[n:]] + ["restart"] * len(restarts)
+    assert seen == ["dnsmasq", "restart"], seen
+    assert routing.put_domain_lists(LISTS) is False and len(zone.runs) == n + 1 and len(restarts) == 1
 
 
 # ── «не узнать» против «нет» ─────────────────────────────────────────────────

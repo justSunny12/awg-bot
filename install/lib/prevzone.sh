@@ -67,6 +67,10 @@ prev_zone_drop() {  # prev_zone_drop КАТАЛОГ_ПРЕЖНЕГО_КОДА �
     fi
     # остаток — то, что режимы оставляют (оболочка, журнал гостя), или всё, если скрипта нет
     systemctl disable --now "$guest" "$dns" 2>/dev/null || true
+    # наблюдение за списками резолвера зоны и его разовый перезапуск — рядом с юнитом резолвера
+    local reload="${GUEST_DNS_UNIT_PATH%.service}-reload"
+    systemctl stop "$(basename "$reload").path" "$(basename "$reload").service" 2>/dev/null || true
+    rm -f "$reload.path" "$reload.service"
     systemctl stop "$jr" 2>/dev/null || true
     rm -f "$GUEST_UNIT_PATH" "$GUEST_DNS_UNIT_PATH" "$GUEST_JOURNAL_CONF"
     if mountpoint -q "$GUEST_RUN_DIR" 2>/dev/null; then umount -l "$GUEST_RUN_DIR" 2>/dev/null || true; fi

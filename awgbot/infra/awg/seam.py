@@ -1,68 +1,26 @@
-"""seam.py — часть пакета awg (см. __init__): запуск команд (`_run`, `_exec*`),
-чтение и запись файлов сервера.
+"""seam.py — часть пакета awg (см. __init__): файлы сервера — кодом, без
+программ, и слова отказов команд гостевого экземпляра.
 
-Запуском программ отсюда пользуется только гостевой экземпляр в своей зоне
-(`iface_zone.py`, `blocks_zone.py`, перезапуск клона): на хосте программы
-запускает служба хоста, а файлы хоста читаются без программы (`read_local`)."""
+Программы гость запускает исполнителем зоны (`infra/zonexec.py`) прямо из
+модулей, где составляется команда (`iface_zone.py`, `peers.py`, `params.py`,
+`server.py`, `blocks_zone.py`); здесь — как их отказ звучит в слое awg
+(`ZONE`: прежние слова `AwgError`). На хосте программы запускает служба хоста,
+а файлы хоста читаются тем же кодом (`read_local`)."""
 from __future__ import annotations
 
-import subprocess
-from typing import Optional
+import os
+import stat
 
-from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.infra import zonexec
 
 from .common import AwgError
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Низкоуровневый запуск команд
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _run(
-    args: list[str],
-    input_data: Optional[bytes] = None,
-    timeout: int = 15,
-    check: bool = True,
-) -> subprocess.CompletedProcess:
-    """Запускает произвольную команду (list, без shell). Возвращает CompletedProcess.
-    При check=True и ненулевом коде — AwgError с stderr."""
-    try:
-        proc = subprocess.run(
-            args,
-            input=input_data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=timeout,
-        )
-    except FileNotFoundError as e:
-        raise AwgError(f"Команда не найдена: {args[0]} ({e})")
-    except subprocess.TimeoutExpired:
-        raise AwgError(f"Таймаут команды: {' '.join(args[:4])}...")
-    if check and proc.returncode != 0:
-        err = proc.stderr.decode(errors="replace").strip()
-        raise AwgError(f"Ошибка команды {' '.join(args[:5])}: {err}")
-    return proc
-
-
-def _exec(args: list[str], **kw) -> subprocess.CompletedProcess:
-    """Команда на сервере awg — прямо на хосте. Единственный вход: через неё
-    ходят и блокировки, и правка конфига, и условная маршрутизация."""
-    return pkg._run(list(args), **kw)
-
-
-def _exec_i(args: list[str], input_data: bytes, **kw) -> subprocess.CompletedProcess:
-    """То же с подачей stdin."""
-    return pkg._run(list(args), input_data=input_data, **kw)
-
-
-def _exec_sh(script: str, *args: str, **kw) -> subprocess.CompletedProcess:
-    """`sh -c '<script>' sh <args…>` — для пайпов и редиректов.
-    Текст сценария — постоянный; всё, что меняется (пути, имена), идёт
-    аргументами и в сценарии стоит как "$1", "$2": оболочка подставляет
-    значение аргумента, не разбирая его, и путь с кавычкой, `$(…)` или «;»
-    остаётся путём. Подставлять значения в сам текст сценария нельзя —
-    двойные кавычки от подстановки команды не защищают."""
-    return pkg._exec(["sh", "-c", script, "sh", *args], **kw)
+# Отказ команды зоны — прежними словами слоя: программы нет, срок вышел, код не 0
+ZONE = zonexec.Errors(
+    missing=lambda args, e: AwgError(f"Команда не найдена: {args[0]} ({e})"),
+    timeout=lambda args: AwgError(f"Таймаут команды: {' '.join(args[:4])}..."),
+    failed=lambda args, err: AwgError(f"Ошибка команды {' '.join(args[:5])}: {err}"),
+)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -70,14 +28,15 @@ def _exec_sh(script: str, *args: str, **kw) -> subprocess.CompletedProcess:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def read_file(path: str) -> str:
-    return pkg._exec(["cat", path]).stdout.decode(errors="replace")
+    """Файл зоны гостя (конфиг клона, общий ключ) — чтением, без программы.
+    Не прочитался — `AwgError`."""
+    return read_local(path)
 
 
 def read_local(path: str) -> str:
     """Файл хоста — чтением, без запуска программы: конфиг интерфейса и общий
     ключ для резервной копии, пакета резерва и конфигов устройств. Не
-    прочитался — `AwgError`, как прежде отказ `cat`. Гостевой путь
-    (`iface_zone`) остаётся на `read_file`."""
+    прочитался — `AwgError`."""
     try:
         with open(path, "rb") as src:
             return src.read().decode(errors="replace")
@@ -86,9 +45,26 @@ def read_local(path: str) -> str:
 
 
 def write_file(path: str, content: str) -> None:
-    """Пишет файл целиком через stdin (без heredoc → без риска инъекций).
-    `cat > file` усекает существующий файл, сохраняя inode и права."""
-    # Путь — аргументом сценария, а не в его тексте. Он приходит из констант
-    # конфига, но конфиг — это yaml, который правят руками: в тексте сценария
-    # путь с `$(…)` или кавычкой исполнился бы командой от root.
-    pkg._exec_i(["sh", "-c", 'cat > "$1"', "sh", path], input_data=content.encode())
+    """Пишет файл целиком: усечение и запись в тот же файл — inode и права
+    прежние, нового файла — по маске процесса (как прежде `cat > файл`).
+    Не записался — `AwgError`."""
+    try:
+        with open(path, "wb") as dst:
+            dst.write(content.encode())
+    except OSError as e:
+        raise AwgError(f"Файл не записан: {path} ({e.strerror or type(e).__name__})") from None
+
+
+def copy_file(src: str, dst: str) -> None:
+    """Копия файла как у `cp` без ключей: в существующий — усечением, inode и
+    права его прежние; нового — с правами источника под маской процесса (копия
+    конфига с закрытым ключом не становится читаемой всем). Не вышло — `AwgError`."""
+    try:
+        with open(src, "rb") as f:
+            data = f.read()
+            mode = stat.S_IMODE(os.fstat(f.fileno()).st_mode)
+        fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+    except OSError as e:
+        raise AwgError(f"Файл не скопирован: {src} в {dst} ({e.strerror or type(e).__name__})") from None

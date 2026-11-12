@@ -1830,9 +1830,11 @@ cmd_post_uninstall() {
             rm -f "$AWG_ZONE_SCRIPT"
         fi
         systemctl disable --now awg-pair.service awg-bot-guest.service awg-bot-guest-dns.service 2>/dev/null || true
+        systemctl stop awg-bot-guest-dns-reload.path awg-bot-guest-dns-reload.service 2>/dev/null || true
         systemctl stop systemd-journald@awg-guest.service 2>/dev/null || true
         rm -f /etc/systemd/system/awg-pair.service /etc/systemd/system/awg-bot-guest.service \
               /etc/systemd/system/awg-bot-guest-dns.service /etc/systemd/journald@awg-guest.conf
+        rm -f /etc/systemd/system/awg-bot-guest-dns-reload.path /etc/systemd/system/awg-bot-guest-dns-reload.service
         rm -f /etc/amnezia/amneziawg/awgpair.conf /etc/amnezia/amneziawg/awgpair.conf.next /etc/amnezia/amneziawg/awgpair.conf.prev
         if mountpoint -q /run/awg-bot-guest 2>/dev/null; then umount -l /run/awg-bot-guest 2>/dev/null || true; fi
         while ip rule del iif awggr-h 2>/dev/null; do :; done

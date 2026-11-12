@@ -30,7 +30,7 @@ RUN=/run/awg-bot-guest
 DATA=/var/tmp/awglab-open-data
 TOKEN="880000:LAB-DUMMY-token"
 cleanup() {
-    systemctl stop awg-bot-guest.service awg-bot-guest-dns.service 2>/dev/null
+    systemctl stop awg-bot-guest-dns-reload.path awg-bot-guest.service awg-bot-guest-dns.service 2>/dev/null
     bash "$Z" --teardown >/dev/null 2>&1; bash "$Z" --wipe >/dev/null 2>&1
     ip netns del awg-guest 2>/dev/null
     rm -rf "$DATA"

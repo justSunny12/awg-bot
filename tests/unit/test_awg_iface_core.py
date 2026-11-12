@@ -29,7 +29,7 @@ import pytest
 
 from awgbot.common import config
 from awgbot.core.os.host import Done
-from awgbot.infra import awg, coreclient
+from awgbot.infra import awg, coreclient, zonexec
 from awgbot.infra.awg import iface_zone, parsers
 from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.util import awgconf, probenet, wgkeys
@@ -118,7 +118,7 @@ class _Watching:
 def _old_params(monkeypatch, text, iface=None):
     """Прежний путь (гость) на том же конфиге."""
     monkeypatch.setattr(config, "GUEST", True)
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, *a, **k: _cp((text + awg._SEP + PSK + "\n").encode()))
+    monkeypatch.setattr(awg, "read_file", lambda path: PSK + "\n" if path == str(config.PSK_PATH) else text)
     monkeypatch.setattr(awg, "pubkey_of", wgkeys.pubkey_of)
     awg.invalidate_server_params()
     try:
@@ -233,7 +233,8 @@ def test_occupied_ips_of_the_named_interface(host):
 def test_show_dump_has_the_same_form_as_the_previous_parse(host, core_inproc, monkeypatch):
     core_inproc.host.on(("awg", "show"), Done(0, DUMP, ""))
     new = awg.show_dump()
-    monkeypatch.setattr(awg, "_exec", lambda args, **k: _cp(DUMP.encode()))
+    from tests.zonekit import ZoneRuns
+    ZoneRuns(monkeypatch).on(("awg", "show"), (0, DUMP.encode(), b""))
     old = iface_zone.show_dump()
     assert new == old, f"\nновый: {new}\nпрежний: {old}"
     assert [list(p) for p in new] == [list(p) for p in old]
@@ -276,7 +277,7 @@ class _Link:
         if up:
             (net / config.AWG_INTERFACE).mkdir()
         monkeypatch.setattr(awg, "SYS_NET", str(net))
-        monkeypatch.setattr(awg, "_run", self.run)
+        monkeypatch.setattr(zonexec, "_spawn", self.run)
 
     def run(self, args, *a, **kw):
         self.calls.append(list(args))

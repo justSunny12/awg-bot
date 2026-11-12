@@ -1,14 +1,17 @@
-"""feeds.py — внешние списки и конфиг dnsmasq: загрузка, запрос к dnsmasq бота для досева, запись конфига."""
+"""feeds.py — внешние списки и конфиг dnsmasq: загрузка, запрос к dnsmasq бота для досева, запись конфига
+резолвера зоны гостевым экземпляром (проверка — исполнителем зоны, перезапуск — сам systemd по записи файла)."""
 
 from __future__ import annotations
 
 import os
 import re
-import subprocess
+import stat
+import tempfile
+import time
 from typing import Optional, Sequence
 
 from awgbot.common import config
-from awgbot.infra import systemd
+from awgbot.infra import zonexec
 from awgbot.util import fsatomic, net4
 
 from .base import log, RoutingError
@@ -78,16 +81,26 @@ def ask_dnsmasq(server: str, domain: str, timeout: float) -> bool:
 def put_domain_lists(lists: Sequence[tuple[str, Sequence[str]]]) -> bool:
     """Списки доменов резолвера — все разом: `[(набор, домены), …]`, общий
     первым. На хосте конфиг резолвера собирает, проверяет и применяет core; у
-    гостя — сам процесс, тем же текстом. True — списки изменились (был рестарт
-    резолвера). Домен или имя набора не по форме — `RoutingError`: негодное
-    вызывающий отсеивает до вызова."""
+    гостя — сам процесс, тем же текстом (резолвер зоны перезапускает systemd по
+    записи). True — списки изменились (был рестарт резолвера). Домен или имя
+    набора не по форме — `RoutingError`: негодное вызывающий отсеивает до вызова."""
     from . import backend
     return backend.get().domains_put(lists)
 
 
 def write_dnsmasq_conf(text: str, path: str = None) -> bool:
-    """Записать конфиг списков и применить — путь гостевого экземпляра (на хосте
-    это делает core). True — файл изменился (был рестарт).
+    """Записать конфиг списков — путь гостевого экземпляра (на хосте это делает
+    core). True — файл изменился (резолвер зоны перезапущен).
+
+    Гость только кладёт файл: перезапуск резолвера зоны делает сам systemd по
+    изменению файла (юнит наблюдения за путём и разовый юнит перезапуска —
+    `install/reserve-zone-setup.sh`), к systemd гость не обращается. Перезапуск
+    поэтому идёт после записи, а не внутри неё; вызывающие опираются на то, что
+    он уже прошёл (досев набора спрашивает резолвер о новых доменах), — и запись
+    ждёт его факта: разовый юнит после удачного перезапуска кладёт рядом копию
+    списков, с которыми резолвер поднят (`applied_path`); копия совпала с
+    записанным — перезапуск прошёл. Не дождались за `APPLY_WAIT_S` — отказ, как
+    прежде отказ перезапуска; записанный файл остаётся.
 
     Дифф-скип обязателен: реконсиляция ходит по расписанию, а рестарт dnsmasq
     роняет кэш ВСЕМ пользователям. Перезапускать при неизменном содержимом — значит
@@ -103,55 +116,107 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
     bad = next((n for n, line in enumerate(text.split("\n"), 1) if not _LINE_OK.fullmatch(line)), 0)
     if bad:
         raise RoutingError(f"конфиг списков не записан: строка {bad} не по форме")
-    old: str | None = None
     try:
         with open(path, "r", encoding="utf-8") as f:
-            old = f.read()
-            if old == text:
+            if f.read() == text:
                 return False
     except FileNotFoundError:
         pass
     except OSError as e:
         raise RoutingError(f"Не прочитать {path}: {e}")
 
+    # Синтаксис — до того, как файл встанет на место: systemd перезапускает резолвер
+    # по самому появлению файла, и битая строка уронила бы DNS всем пользователям до
+    # следующего удачного скачивания. Проверяется готовый временный файл рядом — сам
+    # по себе; на место он встаёт одной подменой имени (без полуфайла, права прежнего файла)
+    tmp = _staged(path, text)
     try:
-        fsatomic.write_atomic(path, text)         # атомарно: без полуфайла; права прежнего файла
-    except OSError as e:
-        raise RoutingError(f"Не записать {path}: {e}")
-
-    # Синтаксис — до рестарта: битая строка иначе роняла бы DNS всем пользователям до
-    # следующего удачного скачивания. Файл в каталоге резолвера проверяется вместе с каталогом
-    # (голый --test файлы каталога не читает); файл вне его (у гостя — в каталоге зоны) —
-    # сам по себе: проверка каталога его бы не увидела
-    in_dir = os.path.dirname(os.path.abspath(path)) == DNSMASQ_CONF_DIR.split(",", 1)[0]
-    check = "--conf-dir=" + DNSMASQ_CONF_DIR if in_dir else "--conf-file=" + path
-    try:
-        test = subprocess.run(["dnsmasq", "--test", check],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-    except (OSError, subprocess.SubprocessError) as e:
-        _restore_text(path, old)
-        raise RoutingError(f"конфиг списков не проверен (файл возвращён): {e}") from None
-    if test.returncode != 0:
-        _restore_text(path, old)
-        raise RoutingError("dnsmasq отверг конфиг списков (файл возвращён): "
-                           + (test.stderr or test.stdout).decode(errors="replace").strip()[-300:])
-
-    proc = systemd.restart(config.ROUTING_DNSMASQ_SERVICE, timeout=30)
-    if proc.returncode != 0:
-        raise RoutingError(
-            "Не перезапустить dnsmasq: " + proc.stderr.decode(errors="replace").strip())
+        try:
+            test = zonexec.run(["dnsmasq", "--test", "--conf-file=" + tmp], timeout=30)
+        except (OSError, zonexec.Timeout) as e:
+            raise RoutingError(f"конфиг списков не проверен (файл возвращён): {e}") from None
+        if test.returncode != 0:
+            raise RoutingError("dnsmasq отверг конфиг списков (файл возвращён): "
+                               + (test.stderr or test.stdout).decode(errors="replace").strip()[-300:])
+        try:
+            os.unlink(applied_path(path))         # прежняя отметка не сойдёт за перезапуск по этой записи
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise RoutingError(f"Не записать {path}: {e}") from None
+        _put_in_place(tmp, path)
+        tmp = ""
+    finally:
+        if tmp:
+            _drop(tmp)
+    if not _applied(path, text):
+        raise RoutingError(f"Не перезапустить dnsmasq: резолвер зоны не подтвердил перезапуск за {APPLY_WAIT_S} с")
     return True
 
 
-DNSMASQ_CONF_DIR = "/etc/dnsmasq.d,.dpkg-dist,.dpkg-old,.dpkg-new"
+APPLY_WAIT_S = 30          # прежний срок перезапуска резолвера
+_APPLY_POLL_S = 0.1
 
 
-def _restore_text(path: str, old) -> None:
-    """Вернуть прежний файл после отказа проверки (None — файла не было)."""
+def applied_path(path: str) -> str:
+    """Отметка перезапуска резолвера зоны: копия списков, с которыми он поднят
+    (`dnsmasq-rf.conf` → `dnsmasq-rf.applied`; её кладёт разовый юнит перезапуска)."""
+    root, _ext = os.path.splitext(path)
+    return root + ".applied"
+
+
+def _staged(path: str, text: str) -> str:
+    """Временный файл рядом с конфигом: текст целиком, права прежнего файла (нового — как у open() под маской сервиса)."""
+    folder = os.path.dirname(os.path.abspath(path))
     try:
-        if old is None:
-            os.unlink(path)
-        else:
-            fsatomic.write_atomic(path, old)
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        mode = fsatomic.NEW_FILE_MODE
     except OSError as e:
-        log.warning("routing: прежний конфиг списков не возвращён: %s", e)
+        raise RoutingError(f"Не записать {path}: {e}") from None
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.", suffix=".tmp", dir=folder)
+    except OSError as e:
+        raise RoutingError(f"Не записать {path}: {e}") from None
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(text.encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+    except OSError as e:
+        _drop(tmp)
+        raise RoutingError(f"Не записать {path}: {e}") from None
+    return tmp
+
+
+def _put_in_place(tmp: str, path: str) -> None:
+    """Проверенный файл — на место одной подменой имени; её и видит systemd."""
+    try:
+        os.replace(tmp, path)
+    except OSError as e:
+        raise RoutingError(f"Не записать {path}: {e}") from None
+    fsatomic.fsync_dir(os.path.dirname(os.path.abspath(path)))
+
+
+def _applied(path: str, text: str) -> bool:
+    """Ждать факта перезапуска: отметка рядом совпала с записанным текстом."""
+    mark = applied_path(path)
+    deadline = time.monotonic() + APPLY_WAIT_S
+    while True:
+        try:
+            with open(mark, "r", encoding="utf-8") as f:
+                if f.read() == text:
+                    return True
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(_APPLY_POLL_S)
+
+
+def _drop(tmp: str) -> None:
+    try:
+        os.unlink(tmp)
+    except OSError as e:
+        log.warning("routing: временный конфиг списков не убран: %s", e)

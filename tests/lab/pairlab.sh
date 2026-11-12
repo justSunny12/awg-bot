@@ -403,7 +403,7 @@ pl_cleanup_quiet() {
     pkill -9 -f "[g]wnode --work $PL/" 2>/dev/null
     for n in A B G1 G2 G3; do ip netns del "awg-quo-$n" 2>/dev/null; done   # зонды — вместе с пространством
     [ -n "$PL_BOTAPI_PID" ] && kill -9 "$PL_BOTAPI_PID" 2>/dev/null; PL_BOTAPI_PID=""
-    systemctl stop awg-bot-guest.service awg-bot-guest-dns.service awg-bot-rsvopen.service 2>/dev/null
+    systemctl stop awg-bot-guest-dns-reload.path awg-bot-guest.service awg-bot-guest-dns.service awg-bot-rsvopen.service 2>/dev/null
     ip netns exec lab-B bash "$PL_Z" --teardown >/dev/null 2>&1; ip netns exec lab-B bash "$PL_Z" --wipe >/dev/null 2>&1
     bash "$PL_Z" --teardown >/dev/null 2>&1; bash "$PL_Z" --wipe >/dev/null 2>&1
     ip netns del awg-guest 2>/dev/null

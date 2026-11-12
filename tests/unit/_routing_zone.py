@@ -1,19 +1,23 @@
 """Сетевое пространство зоны гостевого экземпляра для тестов транзита.
 
 Гость (резерв: бот второй стороны в зоне) таблицу транзита ставит сам —
-`nft` и `ip` своими руками через `infra/routing/base._host`. Здесь `_host`
-остаётся настоящим (перевод кодов, отсутствия программы и таймаута в
-`RoutingError`/`RoutingUnavailable`), а подменён под ним запуск программ:
-команды уходят подставному хосту `FakeHost` с ядром таблицы транзита
-`RouteKernel` (`tests/corekit.py`) — тем же, что стоит за core в тестах хоста.
+`nft` и `ip` своими руками исполнителем зоны (`infra/zonexec.py`). Здесь
+исполнитель остаётся настоящим (перечень программ, перевод кодов,
+отсутствия программы и таймаута в `RoutingError`/`RoutingUnavailable`), а
+подменён под ним запуск программ: команды уходят подставному хосту `FakeHost`
+с ядром таблицы транзита `RouteKernel` (`tests/corekit.py`) — тем же, что
+стоит за core в тестах хоста. Файлы юнитов, которые видит гость, — во
+временном каталоге (`units`): по умолчанию там юниты `HostFacts`.
 """
 from __future__ import annotations
 
 import subprocess
-import types
+import tempfile
+from pathlib import Path
 
 from awgbot.common import config
-from awgbot.infra.routing import backend, base
+from awgbot.infra import zonexec
+from awgbot.infra.routing import backend, inzone
 from tests.corekit import DNSMASQ_NFTSET, NFT_LOAD, ROUTE_LIST, FakeHost, HostFacts, RouteKernel
 
 
@@ -21,8 +25,8 @@ class Zone:
     """Ядро зоны и журнал запусков. `missing` — программы, которых в зоне нет
     (запуск — `FileNotFoundError`, как у `subprocess.run`); `slow` — программы,
     которые не уложились в срок. `dnsmasq` — что печатает `dnsmasq --version`
-    (у гостя резолвер — программа зоны, её запускает сам процесс); юниты и
-    пинг зоны — `facts` (`HostFacts` того же хоста)."""
+    (у гостя резолвер — программа зоны, её запускает сам процесс); пинг
+    зоны — `facts` (`HostFacts` того же хоста), юниты — файлами в `units`."""
 
     def __init__(self, monkeypatch, *, guest: bool = True):
         self.host = FakeHost()
@@ -32,11 +36,15 @@ class Zone:
         self.slow: set[str] = set()
         self.runs: list[tuple[tuple[str, ...], bytes | None]] = []
         self.dnsmasq = DNSMASQ_NFTSET
-        monkeypatch.setattr(base, "subprocess", types.SimpleNamespace(
-            run=self._run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
+        monkeypatch.setattr(zonexec, "_spawn", self._run)
         if guest:
             monkeypatch.setattr(config, "GUEST", True)
         monkeypatch.setattr(backend, "_zone", backend.InZone())   # процесс гостя только что запущен
+        self._units = tempfile.TemporaryDirectory()
+        self.units = Path(self._units.name)
+        for unit in self.facts.units:
+            (self.units / unit).write_text("[Unit]\n", encoding="utf-8")
+        monkeypatch.setattr(inzone, "UNIT_DIRS", (str(self.units),))
 
     def _run(self, args, input=None, stdout=None, stderr=None, timeout=None):
         args = tuple(args)
@@ -46,6 +54,8 @@ class Zone:
         if args[0] in self.slow:
             raise subprocess.TimeoutExpired(list(args), timeout)
         if args[0] == "dnsmasq":
+            if args[:2] == ("dnsmasq", "--test"):                   # проверка конфига списков резолвера зоны
+                return subprocess.CompletedProcess(list(args), 0, b"", b"")
             assert args == ("dnsmasq", "--version"), args
             return subprocess.CompletedProcess(list(args), 0, self.dnsmasq.encode(), b"")
         done = self.host.run(args, timeout=timeout or 20, stdin=input, ok=range(256))

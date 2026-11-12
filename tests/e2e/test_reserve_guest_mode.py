@@ -333,9 +333,11 @@ def test_firewall_calls_do_not_reach_the_host_in_guest_mode(services, fake_awg):
 
 class _Cmds:
     def __init__(self, monkeypatch):
-        from awgbot.infra import awg
+        import subprocess
+        from awgbot.infra import zonexec
         self.calls: list[list[str]] = []
-        monkeypatch.setattr(awg, "_run", lambda cmd, **kw: self.calls.append(list(cmd)), raising=False)
+        monkeypatch.setattr(zonexec, "_spawn", lambda cmd, **kw: self.calls.append(list(cmd))
+                            or subprocess.CompletedProcess(list(cmd), 0, b"", b""))
 
 
 def test_restarting_the_clone_in_the_zone_never_calls_awg_quick(monkeypatch, core_inproc):

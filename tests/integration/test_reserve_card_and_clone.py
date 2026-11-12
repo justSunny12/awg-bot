@@ -19,7 +19,7 @@ import pytest
 
 from awgbot.bot.texts.reserve.section import card_text
 from awgbot.common import config
-from awgbot.infra import awg
+from awgbot.infra import awg, zonexec
 
 from tests.integration import _reserve_common as rc
 
@@ -55,16 +55,13 @@ def guest_awg(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
     monkeypatch.setattr(config, "CONF_PATH", str(conf))
     calls = []
-    real = awg._run
 
-    def run(argv, check=True, timeout=30, **kw):
-        if argv[:2] == ["sh", "-c"]:                          # запись файла (pkg.write_file) — настоящая
-            return real(argv, check=check, timeout=timeout, **kw)
+    def run(argv, input=None, timeout=None, **kw):              # запись файла (pkg.write_file) — кодом, настоящая
         calls.append(list(argv))
         if argv[:2] == ["awg", "setconf"]:
             calls.append(("setconf-text", open(argv[3], encoding="utf-8").read()))
         return subprocess.CompletedProcess(argv, 0, b"", b"")
-    monkeypatch.setattr(awg, "_run", run)
+    monkeypatch.setattr(zonexec, "_spawn", run)
     return tmp_path, calls
 
 

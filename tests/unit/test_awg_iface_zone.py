@@ -1,29 +1,24 @@
 """Интерфейс гостевого экземпляра: прежний путь (infra/awg/iface_zone.py).
 
 Гостевой экземпляр к core хоста не ходит — пиров, параметры и состояние
-своего клона он читает и правит сам, прежними командами. Здесь те же
-проверки, что были у этих функций до переезда на core (exec-обёртки с
-замоканными примитивами `_exec`/`_exec_sh`/`read_file`), но в гостевом
-режиме, и сторож: ни одного вызова core из гостя.
+своего клона он читает и правит сам, прежними командами — исполнителем зоны
+(`infra/zonexec.py`), файлы — кодом. Здесь те же проверки, что были у этих
+функций до переезда на core (подменён запуск программ зоны и чтение файлов),
+но в гостевом режиме, и сторож: ни одного вызова core из гостя.
 
 Цена ошибки: гость, ушедший в core, правит конфиг и ядро самого хоста —
 пиры основы ложатся на интерфейс резерва (или наоборот), параметры для
 конфигов устройств берутся с чужого интерфейса.
 """
-import subprocess
-
 import pytest
 
 from awgbot.common import config
 from awgbot.infra import awg
+from tests.zonekit import ZoneRuns
 
 pytestmark = pytest.mark.unit
 
 _VALID_PUB = "A" * 43 + "="            # проходит _RE_PUBKEY
-
-
-def _cp(stdout=b"", returncode=0):
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=b"")
 
 
 @pytest.fixture(autouse=True)
@@ -38,18 +33,17 @@ def guest(monkeypatch, core_inproc):
 def test_show_dump_parses(monkeypatch):
     dump = ("IFACE_PRIV\tIFACE_PUB\t43125\toff\n"
             "pubkey\tpsk\t1.2.3.4:51820\t10.8.0.2/32\t1700000000\t100\t200\t25\n")
-    monkeypatch.setattr(awg, "_exec", lambda args, **k: _cp(dump.encode()))
+    ZoneRuns(monkeypatch).on(("awg", "show"), (0, dump.encode(), b""))
     peers = awg.show_dump()
     assert peers and peers[0]["rx"] == 100 and peers[0]["tx"] == 200
 
 
 def test_awg_responding(monkeypatch):
-    monkeypatch.setattr(awg, "_exec", lambda args, **k: _cp())
+    zone = ZoneRuns(monkeypatch)
     assert awg.awg_responding() is True
-
-    def boom(args, **k):
-        raise awg.AwgError("no daemon")
-    monkeypatch.setattr(awg, "_exec", boom)
+    zone.on(("awg", "show"), (1, b"", b"Unable to access interface: No such device"))
+    assert awg.awg_responding() is False
+    zone.on(("awg", "show"), FileNotFoundError(2, "awg"))
     assert awg.awg_responding() is False
 
 
@@ -97,27 +91,41 @@ def test_remove_peer_idempotent(monkeypatch):
 
 
 # ── read_server_params (кэш/инвалидация) ─────────────────────────────────────
-def test_read_server_params_caches_and_invalidates(monkeypatch):
-    sep = awg._SEP
-    payload = ("[Interface]\nListenPort = 51820\nPrivateKey = SRVPRIV==\n"
-               + sep + "PSK==").encode()
-    calls = {"n": 0}
+def _files(monkeypatch, files):
+    """Файлы зоны гостя в памяти: путь → текст; чтение — журналом."""
+    seen = []
 
-    def fake_sh(script, *a, **k):
-        calls["n"] += 1
-        return _cp(payload)
-    monkeypatch.setattr(awg, "_exec_sh", fake_sh)
+    def read(path):
+        seen.append(path)
+        if path not in files:
+            raise awg.AwgError(f"Файл не читается: {path}")
+        return files[path]
+    monkeypatch.setattr(awg, "read_file", read)
+    return seen
+
+
+def test_read_server_params_caches_and_invalidates(monkeypatch):
+    seen = _files(monkeypatch, {str(config.CONF_PATH): "[Interface]\nListenPort = 51820\nPrivateKey = SRVPRIV==\n",
+                                str(config.PSK_PATH): "PSK=="})
+    calls = {"n": 0}
+    real = awg.read_file
+
+    def counting(path):
+        calls["n"] += path == str(config.CONF_PATH)
+        return real(path)
+    monkeypatch.setattr(awg, "read_file", counting)
     monkeypatch.setattr(awg, "pubkey_of", lambda priv: "SRVPUB==")
     awg.invalidate_server_params()
     r1 = awg.read_server_params()
     assert r1["listen_port"] == 51820 and r1["server_pubkey"] == "SRVPUB=="
     awg.read_server_params()                                # в пределах TTL → кэш
     assert calls["n"] == 1
-    awg.read_server_params(force=True)                      # форс → новый exec
+    awg.read_server_params(force=True)                      # форс → новое чтение
     assert calls["n"] == 2
     awg.invalidate_server_params()
     awg.read_server_params()
     assert calls["n"] == 3
+    assert seen.count(str(config.PSK_PATH)) == 3, "общий ключ читается вместе с конфигом"
     awg.invalidate_server_params()
 
 
@@ -129,9 +137,8 @@ def test_server_pubkey_is_derived_not_read_from_a_file(monkeypatch):
     файла разослала бы всем конфиги с ЧУЖИМ публичным ключом, и заметили бы это
     только при первом переподключении.
     """
-    sep = awg._SEP
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, *a, **k: _cp(
-        ("[Interface]\nPrivateKey = THEPRIV==\nListenPort = 443\n" + sep + "PSK==").encode()))
+    _files(monkeypatch, {str(config.CONF_PATH): "[Interface]\nPrivateKey = THEPRIV==\nListenPort = 443\n",
+                         str(config.PSK_PATH): "PSK=="})
     monkeypatch.setattr(awg, "pubkey_of",
                         lambda priv: "DERIVED" if priv == "THEPRIV==" else "WRONG")
     awg.invalidate_server_params()
@@ -141,12 +148,25 @@ def test_server_pubkey_is_derived_not_read_from_a_file(monkeypatch):
 
 def test_server_params_refuse_conf_without_private_key(monkeypatch):
     """Нет PrivateKey — отказ, а не пустой публичный ключ в конфигах пользователей."""
-    sep = awg._SEP
-    monkeypatch.setattr(awg, "_exec_sh", lambda script, *a, **k: _cp(
-        ("[Interface]\nListenPort = 443\n" + sep + "PSK==").encode()))
+    _files(monkeypatch, {str(config.CONF_PATH): "[Interface]\nListenPort = 443\n", str(config.PSK_PATH): "PSK=="})
     awg.invalidate_server_params()
     with pytest.raises(awg.AwgError, match="PrivateKey"):
         awg.read_server_params()
+    awg.invalidate_server_params()
+
+
+def test_an_unreadable_conf_is_refused_by_the_key_and_an_unreadable_psk_by_the_read(monkeypatch):
+    """Как при чтении обоих файлов одним сценарием оболочки: нечитаемый конфиг —
+    пустой (отказ словами о закрытом ключе), нечитаемый общий ключ — отказ чтения."""
+    _files(monkeypatch, {str(config.PSK_PATH): "PSK=="})
+    awg.invalidate_server_params()
+    with pytest.raises(awg.AwgError, match="PrivateKey"):
+        awg.read_server_params()
+    _files(monkeypatch, {str(config.CONF_PATH): "[Interface]\nPrivateKey = THEPRIV==\n"})
+    monkeypatch.setattr(awg, "pubkey_of", lambda priv: "DERIVED")
+    with pytest.raises(awg.AwgError) as ei:
+        awg.read_server_params()
+    assert str(config.PSK_PATH) in str(ei.value) and "PrivateKey" not in str(ei.value)
     awg.invalidate_server_params()
 
 
@@ -170,13 +190,7 @@ def test_server_params_are_cached_per_interface(monkeypatch):
         "/opt/awg/awg1.conf": "[Interface]\nPrivateKey = NEW\nListenPort = 443\nJc = 9\n",
     }
 
-    def fake_exec_sh(script, *args, **kw):
-        path = [p for p in confs if p in args][0]          # путь — аргументом сценария, не в его тексте
-        import types
-        return types.SimpleNamespace(
-            stdout=(confs[path] + awg._SEP + "PSK==").encode())
-
-    monkeypatch.setattr(awg, "_exec_sh", fake_exec_sh)
+    _files(monkeypatch, {**confs, "/opt/awg/psk": "PSK=="})
     awg.invalidate_server_params()
 
     old = awg.read_server_params()

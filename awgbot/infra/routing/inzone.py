@@ -3,13 +3,17 @@
 адресов в туннеле, зонды и факты обвязки — своими руками, в зоне, тем же
 устройством, что у core (общие образ, рендер и разбор из `core/route/*`).
 К core хоста гость не ходит: core принял бы его за бота хоста, и наборы
-резерва легли бы в таблицы самого хоста. Выбирает исполнителя
-`backend.get()` по `config.GUEST`.
+резерва легли бы в таблицы самого хоста. Программы зоны он запускает только
+исполнителем зоны (`infra/zonexec.py`, закрытый перечень программ), `systemctl`
+среди них нет: юнит резолвера зоны виден по его файлу, а перезапуск резолвера
+по новым спискам делает сам systemd (`feeds.write_dnsmasq_conf`). Выбирает
+исполнителя `backend.get()` по `config.GUEST`.
 """
 from __future__ import annotations
 
+import os
 import threading
-from typing import Callable, Sequence
+from typing import Callable, Optional, Sequence
 
 from awgbot.common import config
 from awgbot.core.desired import Image as Held
@@ -22,6 +26,7 @@ from awgbot.core.route import table
 from awgbot.core.route.model import DomainList, Facts, LanEntry
 from awgbot.core.route.policy import PolicyOps
 from awgbot.core.route.table import Image, View
+from awgbot.infra import zonexec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Applied
 
@@ -29,14 +34,34 @@ from . import base
 from .base import RoutingError, RoutingUnavailable
 from .backend import Outcome, PolicySeen, Seen, _outcome, _policy_seen, _refused
 
+# Где systemd ищет файлы юнитов (как `systemctl list-unit-files`): юнит резолвера зоны
+# есть — есть его файл; гость их только читает (у его песочницы systemd хоста закрыт)
+UNIT_DIRS = ("/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system")
+
+
+def _run(argv: Sequence[str], *, check: bool = True, stdin: Optional[bytes] = None,
+         timeout: float = base.RUN_TIMEOUT):
+    """Программа зоны — исполнителем зоны; отсутствие программы — `RoutingUnavailable`,
+    срок и (при `check`) код не 0 — `RoutingError`."""
+    return zonexec.run(argv, timeout=timeout, stdin=stdin, check=check, errors=base.ZONE)
+
+
+def _ok(argv: Sequence[str]) -> bool:
+    """Код возврата 0? Для проверок существования (ссылка, программа)."""
+    return _run(argv, check=False, timeout=base._PROBE_TIMEOUT).returncode == 0
+
+
+def _unit_file(unit: str) -> bool:
+    return any(os.path.lexists(os.path.join(d, unit)) for d in UNIT_DIRS)
+
 
 class ZoneHost:
     """Хост для кода core у гостя (политика, учёт РФ-трафика): программы зоны запускает этот же процесс тем
-    же путём, что и остальные команды слоя (`base._host`: перевод отсутствия
+    же путём, что и остальные команды слоя (исполнитель зоны с переводом отсутствия
     программы и срока в ошибки слоя), а отвечает по договору `Host` core."""
     def run(self, argv, *, timeout: float, stdin: bytes | None = None, env=None, ok=(0,)) -> Done:
         try:
-            proc = base._host(list(argv), check=False, input_data=stdin, timeout=max(1, int(timeout)))
+            proc = _run(list(argv), check=False, stdin=stdin, timeout=max(1, int(timeout)))
         except RoutingUnavailable as e:
             raise ApiError("unavailable", {"why": "program", "tail": tail(str(e))}) from None
         except RoutingError as e:
@@ -81,8 +106,8 @@ class InZone:
             raise _refused(what, e) from None
 
     def _view(self) -> View | None:
-        proc = base._host(["nft", "-j", "list", "table", table.FAMILY, table.TABLE], check=False,
-                          timeout=base._PROBE_TIMEOUT)
+        proc = _run(["nft", "-j", "list", "table", table.FAMILY, table.TABLE], check=False,
+                    timeout=base._PROBE_TIMEOUT)
         if proc.returncode != 0:
             return None
         try:
@@ -108,7 +133,7 @@ class InZone:
             why = after.problem()
             if why is not None:
                 raise RoutingError(f"таблица транзита: правило на набор, которого нет ({why})")
-            base._host(["nft", "-f", "-"], input_data=table.render(after, have=gone).encode("ascii"))
+            _run(["nft", "-f", "-"], stdin=table.render(after, have=gone).encode("ascii"))
             self._image = after
             return True
 
@@ -138,7 +163,7 @@ class InZone:
 
     def domains_put(self, lists: Sequence[tuple[str, Sequence[str]]]) -> bool:
         """Конфиг резолвера зоны — тем же текстом, что собирает core (и с той же
-        проверкой формы), в файл зоны и с рестартом резолвера гостя."""
+        проверкой формы), в файл зоны; резолвер гостя перезапускает systemd по записи."""
         from . import feeds
         try:
             body = route_lists.body_of([DomainList(name, tuple(domains)) for name, domains in lists])
@@ -208,55 +233,53 @@ class InZone:
         return got.ok, got.ms
 
     def ping(self, addr: str, count: int, timeout: int) -> int | None:
-        proc = base._host(core_probe.ping_argv(addr, count, timeout), check=False,
-                          timeout=int(core_probe.ping_budget(count, timeout)))
+        proc = _run(core_probe.ping_argv(addr, count, timeout), check=False,
+                    timeout=int(core_probe.ping_budget(count, timeout)))
         return core_probe.parse_ping(proc.stdout.decode(errors="replace"))
 
     def facts(self, link: str | None, subnets: Sequence[str]) -> Facts:
         import json
-        ip_ok = base._host_ok(["ip", "-V"]) or base._host_ok(["ip", "--version"])
+        ip_ok = _ok(["ip", "-V"]) or _ok(["ip", "--version"])
         try:
-            ver = base._host(["dnsmasq", "--version"], check=False, timeout=base._PROBE_TIMEOUT)
+            ver = _run(["dnsmasq", "--version"], check=False, timeout=base._PROBE_TIMEOUT)
             dnsmasq, nftset = core_probe.dnsmasq_build(ver.stdout.decode(errors="replace"))
             present = True
         except RoutingUnavailable:
             dnsmasq, nftset, present = "", False, False
-        unit = f"{config.ROUTING_DNSMASQ_SERVICE}.service"
-        units = base._host(["systemctl", "list-unit-files", unit], check=False)
-        link_ok = None if not link else base._host_ok(["ip", "link", "show", link])
+        unit_ok = _unit_file(f"{config.ROUTING_DNSMASQ_SERVICE}.service")
+        link_ok = None if not link else _ok(["ip", "link", "show", link])
         routes = []
         for net in subnets:
-            proc = base._host(["ip", "-j", "route", "show", net], check=False, timeout=base._PROBE_TIMEOUT)
+            proc = _run(["ip", "-j", "route", "show", net], check=False, timeout=base._PROBE_TIMEOUT)
             try:
                 got = json.loads(proc.stdout.decode(errors="replace") or "[]") if proc.returncode == 0 else []
             except ValueError:
                 got = []
             routes.append(core_probe.subnet_route_of(got if isinstance(got, list) else []))
-        return Facts(ip_ok, present, dnsmasq, nftset, unit in units.stdout.decode(errors="replace"), link_ok,
-                     tuple(routes))
+        return Facts(ip_ok, present, dnsmasq, nftset, unit_ok, link_ok, tuple(routes))
 
     def peers(self, iface: str) -> list[dict]:
         from awgbot.infra import awg
-        proc = base._host(["awg", "show", iface, "dump"], check=False, timeout=base._PROBE_TIMEOUT)
+        proc = _run(["awg", "show", iface, "dump"], check=False, timeout=base._PROBE_TIMEOUT)
         if proc.returncode != 0:
             raise RoutingError(f"awg show {iface}: {proc.stderr.decode(errors='replace').strip()[:200]}")
         return awg.parse_dump(proc.stdout.decode(errors="replace"))
 
     def live_addrs(self, iface: str) -> list[str]:
-        proc = base._host(["ip", "-4", "-o", "addr", "show", "dev", iface], check=False, timeout=base._PROBE_TIMEOUT)
+        proc = _run(["ip", "-4", "-o", "addr", "show", "dev", iface], check=False, timeout=base._PROBE_TIMEOUT)
         if proc.returncode != 0:
             return []
         return [tok for tok in proc.stdout.decode(errors="replace").split() if "/" in tok and tok.count(".") == 3]
 
     def peer_allowed_live(self, iface: str, pub: str, allowed: Sequence[str]) -> None:
-        base._host(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)])
+        _run(["awg", "set", iface, "peer", pub, "allowed-ips", ",".join(allowed)])
 
     @staticmethod
     def _nft(args: list[str], stdin: str = ""):
-        """nft зоны — тем же запуском команд, что и остальной гость (`base._host`):
+        """nft зоны — тем же запуском команд, что и остальной гость (исполнитель зоны):
         бинарника нет — RoutingUnavailable (таблицы нет и быть не может: хост
         без nftables), срок вышел — RoutingError; код возврата — вызывающему."""
-        return base._host(["nft", *args], check=False, input_data=stdin.encode() if stdin else None, timeout=15)
+        return _run(["nft", *args], check=False, stdin=stdin.encode() if stdin else None, timeout=15)
 
 
 def _named(name: str) -> str:

@@ -1,5 +1,6 @@
-"""Unit: exec-обёртки infra/awg/ (seam.py) с замоканными примитивами (_exec/_exec_sh/
-_exec_i/_run). Фиксируем и разбор вывода, и КОМАНДЫ (валидация + конструкция).
+"""Unit: функции infra/awg/ с подменённым вводом-выводом — запуском программ
+зоны гостя (`infra/zonexec._spawn`) и файлами. Фиксируем и разбор вывода, и
+КОМАНДЫ (валидация + конструкция).
 
 Эти тесты НЕ используют fake_awg (он подменяет весь модуль) — работаем с
 настоящими функциями awg, мокая только низкоуровневый ввод-вывод.
@@ -8,20 +9,19 @@ _exec_i/_run). Фиксируем и разбор вывода, и КОМАНД�
 тесты в tests/unit/test_awg_iface_core.py; прежний путь, которым его делает
 гостевой экземпляр, — tests/unit/test_awg_iface_zone.py.
 """
+import os
+import stat
 import subprocess
 
 import pytest
 
 from awgbot.common import config
-from awgbot.infra import awg
+from awgbot.infra import awg, zonexec
+from tests.zonekit import ZoneRuns
 
 pytestmark = pytest.mark.unit
 
 _VALID_PUB = "A" * 43 + "="            # проходит _RE_PUBKEY
-
-
-def _cp(stdout=b"", returncode=0):
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=b"")
 
 
 # ── валидация ────────────────────────────────────────────────────────────────
@@ -39,9 +39,41 @@ def test_validate_ip_ok_and_bad():
 
 
 # ── чтение файлов ────────────────────────────────────────────────────────────
-def test_read_file_decodes(monkeypatch):
-    monkeypatch.setattr(awg, "_exec", lambda args, **k: _cp(b"hello \xff world"))
-    assert "hello" in awg.read_file("/x")
+def test_read_file_decodes(tmp_path):
+    (tmp_path / "x").write_bytes(b"hello \xff world")
+    assert "hello" in awg.read_file(str(tmp_path / "x"))
+
+
+def test_file_reads_and_writes_run_no_program(tmp_path, monkeypatch):
+    """Файлы зоны читаются, пишутся и копируются кодом: ни одного запуска программы."""
+    monkeypatch.setattr(config, "GUEST", True)
+    zone = ZoneRuns(monkeypatch)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"запуск программы: {a}"))
+    path = tmp_path / "awg0.conf"
+    awg.write_file(str(path), "[Interface]\n")
+    assert awg.read_file(str(path)) == "[Interface]\n"
+    awg.copy_file(str(path), str(path) + ".bak")
+    assert (tmp_path / "awg0.conf.bak").read_text(encoding="utf-8") == "[Interface]\n"
+    with pytest.raises(awg.AwgError):
+        awg.read_file(str(tmp_path / "nope.conf"))
+    assert zone.runs == []
+
+
+def test_a_copy_like_cp_keeps_the_target_and_takes_the_source_mode_for_a_new_file(tmp_path):
+    """Как `cp` без ключей: новая копия конфига с закрытым ключом — с правами
+    источника (не читаема всем), существующая — тот же файл (inode) и её права."""
+    src = tmp_path / "awg0.conf"
+    src.write_text("A\n", encoding="utf-8")
+    os.chmod(src, 0o600)
+    awg.copy_file(str(src), str(src) + ".bak")
+    bak = tmp_path / "awg0.conf.bak"
+    assert stat.S_IMODE(bak.stat().st_mode) == 0o600
+    os.chmod(bak, 0o640)
+    inode = bak.stat().st_ino
+    src.write_text("BB\n", encoding="utf-8")
+    awg.copy_file(str(src), str(bak))
+    assert bak.read_text(encoding="utf-8") == "BB\n"
+    assert bak.stat().st_ino == inode and stat.S_IMODE(bak.stat().st_mode) == 0o640
 
 
 # ── блокировки ───────────────────────────────────────────────────────────────
@@ -55,8 +87,7 @@ def test_block_ip_rejects_bad_ip(monkeypatch):
 def _no_process(monkeypatch):
     def boom(*a, **k):
         pytest.fail(f"генерация ключей запустила процесс: {a}")
-    for prim in ("_exec", "_exec_sh", "_exec_i", "_run"):
-        monkeypatch.setattr(awg, prim, boom)
+    monkeypatch.setattr(zonexec, "_spawn", boom)
     monkeypatch.setattr(subprocess, "run", boom)
 
 
@@ -87,30 +118,43 @@ def test_gen_keypair_in_guest_mode_needs_neither_core_nor_a_process(monkeypatch,
 
 
 def test_pubkey_of(monkeypatch):
-    monkeypatch.setattr(awg, "_exec_i", lambda args, input_data, **k: _cp(b"DERIVEDPUB\n"))
+    zone = ZoneRuns(monkeypatch).on(("awg", "pubkey"), (0, b"DERIVEDPUB\n", b""))
     assert awg.pubkey_of("somepriv") == "DERIVEDPUB"
+    assert zone.runs == [(("awg", "pubkey"), b"somepriv\n", 15)], "ключ — через stdin, не аргументом"
 
 
 # ── приватный ключ сервера не должен светиться на диске ──────────────────────
 
-def test_apply_config_does_not_use_a_predictable_tmp_path(monkeypatch):
+@pytest.mark.parametrize("syncconf_rc", [0, 1], ids=["applied", "refused"])
+def test_apply_config_does_not_use_a_predictable_tmp_path(monkeypatch, tmp_path, syncconf_rc):
     """В распакованном конфиге лежит ПРИВАТНЫЙ КЛЮЧ СЕРВЕРА.
 
-    Редирект в общий /tmp создал бы файл с обычной маской, читаемой всеми, а
-    предсказуемое имя там же открывает подмену симлинком.
+    Файл в общем /tmp с обычной маской был бы читаем всеми, а предсказуемое имя
+    там же открывает подмену симлинком: временный файл — в каталоге конфигов,
+    0600, своё имя на каждый вызов, и убирается при любом исходе.
     """
-    seen = {}
-    monkeypatch.setattr(awg, "_exec_sh", lambda s, *a, **k: seen.update(s=s, args=a))
-    awg.apply_config()
-    script = seen["s"]
+    monkeypatch.setattr(config, "AWG_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "CONF_PATH", str(tmp_path / "awg0.conf"))
+    monkeypatch.setattr(config, "AWG_INTERFACE", "awg0")
+    seen = []
 
-    # каталог временного файла — первым аргументом сценария (mktemp "$1/…"): каталог конфигов
-    assert '"$1/.strip.' in script and seen["args"][0] == str(config.AWG_DIR), seen
-    assert "/tmp/" not in script and not seen["args"][0].startswith("/tmp"), \
-        "временный файл с ключом не должен жить в /tmp"
-    assert "umask 077" in script, "без umask файл создастся читаемым всеми"
-    assert "mktemp" in script, "фиксированное имя открывает подмену симлинком"
-    assert "rm -f" in script, "файл обязан убираться в любом исходе"
+    def syncconf(args, stdin):
+        tmp = args[3]
+        seen.append((tmp, stat.S_IMODE(os.stat(tmp).st_mode), open(tmp, "rb").read()))
+        return (syncconf_rc, b"", b"bad")
+    zone = (ZoneRuns(monkeypatch).on(("awg-quick", "strip"), (0, b"[Interface]\nPrivateKey = K\n", b"world accessible"))
+            .on(("awg", "syncconf"), syncconf))
+    if syncconf_rc:
+        with pytest.raises(awg.AwgError):
+            awg.apply_config()
+    else:
+        awg.apply_config()
+    [(tmp, mode, text)] = seen
+    assert os.path.dirname(tmp) == str(tmp_path) and os.path.basename(tmp).startswith(".strip."), tmp
+    assert mode == 0o600, "файл с ключом создан читаемым не только владельцем"
+    assert text == b"[Interface]\nPrivateKey = K\n"
+    assert zone.argv() == [("awg-quick", "strip", str(tmp_path / "awg0.conf")), ("awg", "syncconf", "awg0", tmp)]
+    assert [p.name for p in tmp_path.iterdir()] == [], "файл обязан убираться в любом исходе"
 
 
 def test_shell_scripts_quote_config_paths(monkeypatch):

@@ -26,12 +26,15 @@ import threading
 
 from awgbot.core.fw.drop import FAMILY, SET, TABLE, canonical, render
 from awgbot.infra import awg as pkg       # имена пакета — через него: их подменяют тесты, и подмена должна видеться везде
+from awgbot.infra import zonexec
 
 from .common import AwgError
+from .seam import ZONE
 
 _NFT = ["nft"]
 # iptables остался только ради снятия прежних правил; -w — ожидание замка xtables
 _IPT = ["iptables", "-w", "5"]
+_RUN_S = 15                                   # срок каждой команды блокировок зоны
 _LEGACY = re.compile(r"-A FORWARD -s (\d{1,3}(?:\.\d{1,3}){3})/32 -j DROP")
 _MAX_DUPES = 32                               # предел цикла снятия: больше дублей одного прежнего правила не бывает
 # «Прочитал набор — поправил — поставил» — одним шагом: два потока иначе теряли бы адрес друг друга
@@ -41,7 +44,7 @@ _moved = False                                # прежние правила ip
 
 def _live() -> set[str]:
     """Адреса набора в ядре зоны; таблицы нет — не заблокирован никто."""
-    proc = pkg._exec([*_NFT, "-j", "list", "set", FAMILY, TABLE, SET], check=False)
+    proc = zonexec.run([*_NFT, "-j", "list", "set", FAMILY, TABLE, SET], timeout=_RUN_S, errors=ZONE)
     if proc.returncode != 0:
         return set()
     try:
@@ -53,14 +56,15 @@ def _live() -> set[str]:
 
 def _put(addrs: set[str]) -> None:
     """Набор — целиком, одной операцией ядра."""
-    pkg._exec_i([*_NFT, "-f", "-"], input_data=render(canonical(sorted(addrs))).encode("ascii"))
+    zonexec.run([*_NFT, "-f", "-"], stdin=render(canonical(sorted(addrs))).encode("ascii"), timeout=_RUN_S,
+                check=True, errors=ZONE)
 
 
 def _legacy() -> list[str] | None:
     """Адреса прежних правил iptables зоны. Нет iptables — нет и правил; цепочка
     не прочиталась (замок xtables занят) — `None`: попробовать ещё раз."""
     try:
-        proc = pkg._exec([*_IPT, "-S", "FORWARD"], check=False)
+        proc = zonexec.run([*_IPT, "-S", "FORWARD"], timeout=_RUN_S, errors=ZONE)
     except AwgError:
         return []
     if proc.returncode != 0:
@@ -92,7 +96,8 @@ def _move_legacy() -> None:
         _put(_live() | set(old))                  # сначала набор — потом снятие: окна без блокировок нет
         for addr in old:
             for _ in range(_MAX_DUPES):
-                gone = pkg._exec([*_IPT, "-D", "FORWARD", "-s", f"{addr}/32", "-j", "DROP"], check=False)
+                gone = zonexec.run([*_IPT, "-D", "FORWARD", "-s", f"{addr}/32", "-j", "DROP"], timeout=_RUN_S,
+                                   errors=ZONE)
                 if gone.returncode != 0:
                     break
     _moved = True

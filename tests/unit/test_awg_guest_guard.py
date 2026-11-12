@@ -19,13 +19,12 @@ import ast
 import inspect
 import re
 import subprocess
-import types
 from pathlib import Path
 
 import pytest
 
 from awgbot.common import config
-from awgbot.infra import awg, coreclient
+from awgbot.infra import awg, coreclient, zonexec
 
 pytestmark = pytest.mark.unit
 
@@ -326,18 +325,19 @@ def test_in_guest_mode_no_function_of_the_package_touches_core(monkeypatch):
     assert public, "сторож не нашёл ни одной функции"
     monkeypatch.setattr(config, "GUEST", True)
     asked = _guest_stub(monkeypatch)
-    for prim in ("_exec", "_exec_sh", "_run"):
-        monkeypatch.setattr(awg, prim, lambda *a, **k: _cp())
-    monkeypatch.setattr(awg, "_exec_i", lambda *a, **k: _cp())
+    ran = []                                         # программы зоны — подменой, не на машине набора
+
+    def spawn(args, **k):
+        if args[0] == "ip":
+            ran.append(list(args))
+            return _cp(returncode=0)
+        return _cp()
+    monkeypatch.setattr(zonexec, "_spawn", spawn)
     monkeypatch.setattr(awg, "read_file", lambda p: "[Interface]\nPrivateKey = X\n")
     monkeypatch.setattr(awg, "write_file", lambda p, c: None)
     monkeypatch.setattr(awg, "apply_config", lambda iface=None: None)
     monkeypatch.setattr(awg, "_backup_conf", lambda iface=None: None)
     monkeypatch.setattr(awg, "pubkey_of", lambda priv: KEY)
-    ran = []                                         # `ip addr …` гостя — подменой, не на машине набора
-    monkeypatch.setattr(awg, "subprocess", types.SimpleNamespace(
-        run=lambda args, **k: ran.append(list(args)) or types.SimpleNamespace(returncode=0),
-        SubprocessError=subprocess.SubprocessError))
     awg.invalidate_server_params()
     called = []
     for name in public:
@@ -356,7 +356,9 @@ def test_in_guest_mode_no_function_of_the_package_touches_core(monkeypatch):
                            "awg_responding", "restart_server", "block_ip", "unblock_ip", "blocked_ip_counts",
                            "is_blocked", "blocked_ips", "conf_view", "iface_addrs", "ensure_second_address",
                            "drop_second_address"}, called
-    assert ran and all(a[:2] == ["ip", "addr"] for a in ran), f"второй адрес гостя не своим путём: {ran}"
+    # `ip` гостя — только второй адрес своим путём и перезапуск клона (вниз и вверх)
+    assert [a for a in ran if a[:2] == ["ip", "addr"]], f"второй адрес гостя не своим путём: {ran}"
+    assert all(a[:2] == ["ip", "addr"] or a[:3] == ["ip", "link", "set"] for a in ran), ran
 
 
 # ── прочие модули прежнего слоя, что зовут core ──────────────────────────────

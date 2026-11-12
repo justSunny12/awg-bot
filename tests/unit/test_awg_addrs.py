@@ -16,12 +16,13 @@
 """
 from __future__ import annotations
 
+import subprocess
 import types
 
 import pytest
 
 from awgbot.common import config
-from awgbot.infra import awg
+from awgbot.infra import awg, zonexec
 
 pytestmark = pytest.mark.unit
 
@@ -106,7 +107,7 @@ class _Host:
             if self.ip_exc:
                 raise self.ip_exc
             return types.SimpleNamespace(returncode=self.ip_rc)
-        monkeypatch.setattr(awg, "subprocess", types.SimpleNamespace(run=run, SubprocessError=Exception))
+        monkeypatch.setattr(zonexec, "_spawn", run)        # запуск программ зоны — журналом
 
     @property
     def conf(self) -> str:
@@ -131,7 +132,8 @@ def test_ensure_again_does_not_rewrite_but_still_sets_the_live_address(guest, mo
     assert len(h.ip) == 2
 
 
-@pytest.mark.parametrize("rc, exc", [(2, None), (0, OSError("нет ip"))])
+@pytest.mark.parametrize("rc, exc", [(2, None), (0, OSError("нет ip")), (0, FileNotFoundError(2, "ip")),
+                                     (0, subprocess.TimeoutExpired(["ip"], 10))])
 def test_a_failing_ip_does_not_undo_the_conf(guest, monkeypatch, rc, exc):
     h = _Host(monkeypatch, ip_rc=rc, ip_exc=exc)
     assert awg.ensure_second_address("169.254.88.1/26") is True

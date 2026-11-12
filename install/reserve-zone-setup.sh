@@ -72,7 +72,22 @@
 # вебхук без права CAP_NET_BIND_SERVICE, порты ниже порога (53 резолвера) ему закрыты.
 # Песочница юнитов зоны: гость и резолвер зоны не видят /run/awg-core (сокет
 # core хоста — гость к нему не ходит, у него своё пространство) и не пишут в
-# контрольные группы (ProtectControlGroups). Блокировки гостя — таблица
+# контрольные группы (ProtectControlGroups). systemd хоста им закрыт: гость
+# работает от root, и канал к менеджеру systemd дал бы запуск любого юнита и
+# любой команды мимо песочницы. Закрыты (InaccessiblePaths) личный сокет
+# менеджера /run/systemd/private (им ходит systemctl от root), его
+# varlink-сокет /run/systemd/io.systemd.Manager (новые systemd), системная шина
+# /run/dbus/system_bus_socket (systemd1 и logind: systemd-run, busctl,
+# systemctl без личного сокета) и FIFO /run/initctl (смена уровня работы
+# старым telinit). Журнал гость пишет в своё пространство журнала
+# (LogNamespace): сокеты журнала открыты. Резолвер зоны по новым спискам
+# гость не перезапускает: он только кладёт файл $RUN/dnsmasq-rf.conf, а
+# юнит наблюдения за путём (awg-bot-guest-dns-reload.path, ставит --take)
+# зовёт разовый юнит перезапуска (awg-bot-guest-dns-reload.service): тот
+# перезапускает резолвер и кладёт рядом копию списков, с которыми он поднят
+# ($RUN/dnsmasq-rf.applied), — по ней гость узнаёт, что перезапуск прошёл.
+# Снятие (--relay, --teardown) останавливает наблюдение, --wipe убирает оба
+# юнита. Блокировки гостя — таблица
 # inet awg_bot_drop в пространстве зоны; её ставит сам гость, скрипт её не
 # пишет (снимается вместе с пространством).
 #
@@ -229,6 +244,10 @@ RF_TABLE="${RF_TABLE:-100}"
 VH="awggv-h"; VN="awggv-n"; RH="awggr-h"; RN="awggr-n"; XH="awggx-h"; XN="awggx-n"
 UNIT="/etc/systemd/system/awg-bot-guest.service"
 DNS_UNIT="/etc/systemd/system/awg-bot-guest-dns.service"
+DNS_PATH_UNIT="/etc/systemd/system/awg-bot-guest-dns-reload.path"          # наблюдение за файлом списков резолвера
+DNS_RELOAD_UNIT="/etc/systemd/system/awg-bot-guest-dns-reload.service"     # перезапуск резолвера по нему
+# systemd хоста — юнитам зоны закрыт (см. шапку): личный сокет менеджера, его varlink, системная шина, initctl
+NO_SYSTEMD="-/run/systemd/private -/run/systemd/io.systemd.Manager -/run/dbus/system_bus_socket -/run/initctl"
 JOURNAL_CONF="/etc/systemd/journald@$ZONE.conf"
 WEBHOOK_PORTS="443 80 88 8443"
 
@@ -595,9 +614,29 @@ Type=simple
 NetworkNamespacePath=$NS
 ExecStart=/usr/sbin/dnsmasq -k --conf-file=$RUN/dnsmasq.conf
 InaccessiblePaths=-/run/awg-core -/run/awg-agent
+InaccessiblePaths=$NO_SYSTEMD
 ProtectControlGroups=yes
 Restart=on-failure
 RestartSec=3
+EOF
+    # перезапуск резолвера по записи списков гостем: гость пишет файл, systemd видит
+    # запись и перезапускает резолвер сам — гостю к systemd ходить незачем
+    cat > "$DNS_PATH_UNIT" <<EOF
+[Unit]
+Description=awg-bot: списки резолвера гостевой зоны записаны
+
+[Path]
+PathChanged=$RUN/dnsmasq-rf.conf
+Unit=awg-bot-guest-dns-reload.service
+EOF
+    cat > "$DNS_RELOAD_UNIT" <<EOF
+[Unit]
+Description=awg-bot: перезапуск резолвера гостевой зоны по новым спискам
+
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl restart awg-bot-guest-dns.service
+ExecStartPost=/bin/cp -f $RUN/dnsmasq-rf.conf $RUN/dnsmasq-rf.applied
 EOF
     cat > "$UNIT" <<EOF
 [Unit]
@@ -621,6 +660,7 @@ RestartSec=5
 TimeoutStopSec=30
 TemporaryFileSystem=/etc/awg-bot:ro /var/lib/awg-bot:ro /root:ro /home:ro
 InaccessiblePaths=-/etc/amnezia -/etc/awg-gw -/var/backups -/run/awg-core -/run/awg-agent
+InaccessiblePaths=$NO_SYSTEMD
 ProtectControlGroups=yes
 ReadWritePaths=$RUN $VAR
 BindReadOnlyPaths=-$STATE_DIR
@@ -810,6 +850,8 @@ cmd_take() {
     mkdir -p "$VAR"; chmod 0700 "$VAR"
     mkdir -p "$STATE_DIR"
     systemctl restart awg-bot-guest-dns.service || say "ВНИМАНИЕ: dnsmasq зоны не поднялся"
+    systemctl restart awg-bot-guest-dns-reload.path \
+        || say "ВНИМАНИЕ: наблюдение за списками резолвера зоны не запущено — новые списки гостя не применятся"
     [ -f "$RUN/env" ] && systemctl restart awg-bot-guest.service || say "ВНИМАНИЕ: env бота основы ещё не положен — юнит не запущен"
     state_write zone=present phase=taking iface="$iface" port="${ports%% *}" ifaces="$ifaces" ports="$ports" \
         zone_cidr="$ZONE_CIDR" zone_rf_cidr="$ZONE_RF_CIDR" taken_at="$(date -Iseconds)"
@@ -877,6 +919,7 @@ cmd_serve() {
 
 # ── снятие ──────────────────────────────────────────────────────────────────
 guest_stop() {
+    systemctl stop awg-bot-guest-dns-reload.path 2>/dev/null || true       # сначала наблюдение: гость на остановке не дёргает резолвер
     systemctl stop awg-bot-guest.service 2>/dev/null || true
     systemctl stop awg-bot-guest-dns.service 2>/dev/null || true
     local ifaces; ifaces="$(state_ifaces)"
@@ -908,7 +951,7 @@ cmd_wipe() {
     if mountpoint -q "$RUN"; then umount -l "$RUN" 2>/dev/null || true; fi
     rm -rf "$RUN" "$VAR"
     rm -rf /run/log/journal/*."$ZONE" /var/log/journal/*."$ZONE" 2>/dev/null
-    rm -f "$UNIT" "$DNS_UNIT"; systemctl daemon-reload 2>/dev/null || true
+    rm -f "$UNIT" "$DNS_UNIT" "$DNS_PATH_UNIT" "$DNS_RELOAD_UNIT"; systemctl daemon-reload 2>/dev/null || true
     cake_off
     if [ "$(state_get phase)" = "relay" ]; then
         # пересылка хвоста идёт на хосте по state.json: фаза и адрес основы остаются до конца relay

@@ -17,7 +17,7 @@ import pytest
 
 from awgbot.common import config
 from awgbot.core.fw.drop import FAMILY, SET, TABLE, canonical, render
-from awgbot.infra import awg, coreclient
+from awgbot.infra import awg, coreclient, zonexec
 from awgbot.infra.awg import blocks_zone
 from awgbot.proto.errors import RemoteError
 
@@ -28,12 +28,13 @@ NFT_LOAD = ("nft", "-f", "-")
 IPT_LIST = ("iptables", "-w", "5", "-S", "FORWARD")
 
 
-def _cp(stdout=b"", returncode=0):
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=b"")
+def _cp(stdout=b"", returncode=0, stderr=b""):
+    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
 
 
 class Zone:
-    """Ядро зоны: набор nft (нет таблицы — `None`) и цепочка FORWARD iptables."""
+    """Ядро зоны: набор nft (нет таблицы — `None`) и цепочка FORWARD iptables —
+    под исполнителем зоны (`spawn` на месте запуска программ)."""
 
     def __init__(self, forward=()):
         self.set = None
@@ -42,6 +43,11 @@ class Zone:
         self.loads: list[str] = []
         self.fail_load = False
         self.no_iptables = False
+
+    def spawn(self, args, input=None, timeout=None, **kw):
+        if input is not None:
+            return self.exec_i(args, input)
+        return self.exec(args)
 
     def exec(self, args, **kw):
         args = tuple(args)
@@ -52,7 +58,7 @@ class Zone:
             return _cp(json.dumps({"nftables": [{"metainfo": {}}, {"set": {"elem": list(self.set)}}]}).encode())
         if args[0] == "iptables":
             if self.no_iptables:
-                raise awg.AwgError("Команда не найдена: iptables")
+                raise FileNotFoundError(2, "No such file or directory", "iptables")
             if args == IPT_LIST:
                 return _cp(("-P FORWARD ACCEPT\n" + "".join(r + "\n" for r in self.forward)).encode())
             if "-D" in args:
@@ -68,7 +74,7 @@ class Zone:
         self.log.append(args)
         assert args == NFT_LOAD, args
         if self.fail_load:
-            raise awg.AwgError("Ошибка команды nft -f -: Error: Could not process rule")
+            return _cp(returncode=1, stderr=b"Error: Could not process rule")
         text = input_data.decode("ascii")
         self.loads.append(text)
         line = next((ln for ln in text.splitlines() if "elements" in ln), "")
@@ -89,8 +95,7 @@ def guest(monkeypatch):
 @pytest.fixture
 def zone(monkeypatch):
     z = Zone()
-    monkeypatch.setattr(awg, "_exec", z.exec)
-    monkeypatch.setattr(awg, "_exec_i", z.exec_i)
+    monkeypatch.setattr(zonexec, "_spawn", z.spawn)
     return z
 
 
@@ -158,7 +163,8 @@ def test_bad_address_is_refused_before_any_command(zone, fn, bad):
 def test_unreadable_nft_answer_is_an_error_not_an_empty_set(zone, monkeypatch):
     """Ответ nft не по форме — отказ: принять его за пустой набор значило бы
     следующей командой стереть все блокировки."""
-    monkeypatch.setattr(awg, "_exec", lambda args, **kw: _cp(b"not json") if tuple(args) == NFT_LIST else zone.exec(args))
+    monkeypatch.setattr(zonexec, "_spawn", lambda args, **kw: _cp(b"not json") if tuple(args) == NFT_LIST
+                        else zone.spawn(args, **kw))
     with pytest.raises(awg.AwgError):
         awg.block_ip("10.8.0.9")
     assert zone.loads == []
@@ -237,7 +243,7 @@ def test_an_unreadable_chain_is_retried_by_the_next_command_not_given_up(zone, m
     отказе чтения: прежнее правило держало адрес закрытым до перезапуска
     процесса гостя, хотя из набора его давно сняли."""
     zone.forward = [rule("10.8.0.5")]
-    real = zone.exec
+    real = zone.spawn
     locked = [True]
 
     def exec_(args, **kw):
@@ -245,7 +251,7 @@ def test_an_unreadable_chain_is_retried_by_the_next_command_not_given_up(zone, m
             zone.log.append(tuple(args))
             return _cp(returncode=4)
         return real(args, **kw)
-    monkeypatch.setattr(awg, "_exec", exec_)
+    monkeypatch.setattr(zonexec, "_spawn", exec_)
     awg.block_ip("10.8.0.9")
     assert zone.set == ["10.8.0.9"] and zone.forward == [rule("10.8.0.5")], (zone.set, zone.forward)
     locked[0] = False
@@ -288,7 +294,6 @@ def test_core_client_refuses_the_guest_before_any_connection(core_inproc):
 def test_host_mode_still_goes_through_core(monkeypatch, core_inproc):
     """Не гость — блокировки идут через core, сам процесс команд не зовёт."""
     monkeypatch.setattr(config, "GUEST", False)
-    monkeypatch.setattr(awg, "_exec", lambda *a, **k: pytest.fail("команда своими руками в режиме хоста"))
-    monkeypatch.setattr(awg, "_exec_i", lambda *a, **k: pytest.fail("команда своими руками в режиме хоста"))
+    monkeypatch.setattr(zonexec, "_spawn", lambda *a, **k: pytest.fail("команда своими руками в режиме хоста"))
     awg.block_ip("10.8.0.9")
     assert core_inproc.kernel.set == ["10.8.0.9"]

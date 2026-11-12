@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from awgbot.common import config
-from awgbot.infra import awg, quoprobe
+from awgbot.infra import awg, quoprobe, zonexec
 from awgbot.util import wgkeys
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_quorum as rq
@@ -68,7 +68,7 @@ class AwgHost:
         def run(args, **kw):
             self._ip.append(list(args))
             return types.SimpleNamespace(returncode=0)
-        monkeypatch.setattr(awg, "subprocess", types.SimpleNamespace(run=run, SubprocessError=Exception))
+        monkeypatch.setattr(zonexec, "_spawn", run)       # `ip` прежнего пути — запуском программ зоны
 
     def _backup(self, iface=None):
         self.backups += 1

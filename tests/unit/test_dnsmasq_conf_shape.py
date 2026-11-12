@@ -17,8 +17,6 @@
 """
 from __future__ import annotations
 
-import types
-
 import pytest
 
 from awgbot.core.route import lists as core_lists
@@ -27,6 +25,7 @@ from awgbot.domain import routing
 from awgbot.infra.routing import feeds
 from awgbot.infra.routing.base import RoutingError
 from awgbot.proto.errors import ApiError
+from tests.zonekit import ZoneRuns, resolver_watch
 
 pytestmark = pytest.mark.unit
 
@@ -141,21 +140,19 @@ def test_a_domain_out_of_shape_that_slipped_past_the_filter_is_refused_by_core(d
 
 # ── запись: третий рубеж ─────────────────────────────────────────────────────
 class _Resolver:
-    """Проверка конфига и рестарт резолвера — подменены и считаются."""
+    """Проверка конфига (программа зоны) и перезапуск резолвера (systemd по записи файла) — подменены и считаются."""
 
     def __init__(self, monkeypatch):
-        self.tests = 0
-        self.restarts = 0
-        monkeypatch.setattr(feeds.subprocess, "run", self._run)
-        monkeypatch.setattr(feeds.systemd, "restart", self._restart)
+        self.zone = ZoneRuns(monkeypatch)
+        self._restarts = resolver_watch(monkeypatch)
 
-    def _run(self, args, **kw):
-        self.tests += 1
-        return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+    @property
+    def tests(self) -> int:
+        return sum(1 for a in self.zone.argv() if a[:2] == ("dnsmasq", "--test"))
 
-    def _restart(self, unit, timeout=30):
-        self.restarts += 1
-        return types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+    @property
+    def restarts(self) -> int:
+        return len(self._restarts)
 
 
 OLD = f"nftset=/old.ru/{REF}vpn_base\n"
