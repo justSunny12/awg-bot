@@ -11,10 +11,17 @@ peeradmin.py — часть пакета reserve (см. __init__): роль ад
 этот сервер не видит второй, а голосов или точек для переезда не хватает). Сводка экрана собирается из таблицы
 пары, ключей `rsv_*` и счётчиков — ни одного поля пользователей этого сервера.
 
-Что помнится (`rsv_peer_admin`): описатель второй стороны и его отпечаток — «сменился
-администратор» решает смена отпечатка, а не состав привязок участника (у человека с
-профилем здесь их больше); номер основной привязки (`admin_id`) — его читает слой
-базы, когда роль у участника с несколькими аккаунтами.
+Что помнится (`rsv_peer_admin`): описатель второй стороны и его отпечаток — признак
+«применено» (тот же отпечаток — ничего не делать); номер основной привязки (`admin_id`) —
+его читает слой базы, когда роль у участника с несколькими аккаунтами; аккаунты, открывшие
+этот бот (`opened_by`, в пределах привязок роли), и производный от них признак `opened`
+(«кто-нибудь открыл» — его читают слово `st` и экраны). Писать первым боту нельзя тому, кто
+его не открывал, поэтому уведомления роли идут открывшим. «Сменился администратор» — когда
+сменился человек: основная привязка другая или из описателя ушли все открывшие; второй
+аккаунт, добавленный или снятый у того же человека, — тихо.
+
+Один человек — администратор обоих серверов — решается по участнику: роль `peer_admin` у
+того же участника, что и роль `admin` (основные аккаунты на двух серверах бывают разными).
 """
 from __future__ import annotations
 
@@ -48,14 +55,28 @@ def reserve_peer_admin_ids(self) -> frozenset[int]:
 
 def reserve_is_peer_admin(self, uid: int) -> bool:
     """Этот аккаунт — админ второго сервера, любой его привязкой (и не админ этого:
-    совпавший ADMIN_ID — админ)."""
-    return int(uid) in self.reserve_peer_admin_ids() and int(uid) != int(config.ADMIN_ID)
+    совпавший ADMIN_ID — админ; один человек на обоих серверах — тоже админ)."""
+    return int(uid) in self.reserve_peer_admin_ids() and int(uid) != int(config.ADMIN_ID) \
+        and not self.reserve_self_peer_admin()
 
 def reserve_self_peer_admin(self) -> bool:
     """Один человек — админ обоих серверов: роль не наступает, экран роли —
-    разделом его же «🛟 Резерв» («🛰 Для «Alpha»»), ввод кода там же."""
+    разделом его же «🛟 Резерв» («🛰 Для «Alpha»»), ввод кода там же. Решается по
+    участнику: роль администратора второго сервера у того же участника, что роль
+    администратора этого (его основной аккаунт там бывает вторым здесь); основная
+    привязка, совпавшая с аккаунтом установки, — тоже он (администратора в
+    идентичности ещё может не быть)."""
     pid = self.reserve_peer_admin_id()
-    return bool(pid) and pid == int(config.ADMIN_ID)
+    if not pid:
+        return False
+    if pid == int(config.ADMIN_ID):
+        return True
+    try:
+        holder = self.agent.identity.peer_admin()
+    except Exception as e:                                # noqa: BLE001 — не прочитано: «не тот же» (роль своя)
+        log.info("резерв: держатель роли администратора второго сервера не прочитан: %s", e)
+        return False
+    return holder is not None and "admin" in holder.roles
 
 def reserve_code_sender_ok(self, uid: int) -> bool:
     """Кому принимать аварийный код: админу второго сервера в его роли или
@@ -68,7 +89,7 @@ def reserve_code_sender_ok(self, uid: int) -> bool:
 def reserve_peer_admin_client(self):
     """Пользователь этого сервера с аккаунтом админа второго (в. 51) или None."""
     pid = self.reserve_peer_admin_id()
-    if not pid or pid == int(config.ADMIN_ID):
+    if not pid or self.reserve_self_peer_admin():
         return None
     try:
         return self.db.get_client_by_tg(pid)
@@ -79,11 +100,47 @@ def reserve_peer_admin_is_client(self) -> bool:
     """Админ второго сервера — ещё и пользователь этого: на экране роли «👤 Меню пользователя»."""
     return self.reserve_peer_admin_client() is not None
 
-def reserve_peer_admin_opened(self) -> None:
-    """Админ второго сервера открыл бот (/start) — ему теперь можно писать."""
+def _opened_by(rec: dict, main: int = 0) -> list[int]:
+    """Аккаунты, открывшие бот, по записи: признак снят — никто; запись прежнего вида (признак
+    без перечня) — основная привязка (её номер в записи, иначе `main`)."""
+    if not rec.get("opened"):
+        return []
+    raw = rec.get("opened_by")
+    if isinstance(raw, list):
+        return [int(u) for u in raw if isinstance(u, int) and not isinstance(u, bool) and u > 0]
+    one = rec.get("admin_id")
+    one = int(one) if isinstance(one, int) and not isinstance(one, bool) and one > 0 else int(main or 0)
+    return [one] if one > 0 else []
+
+def reserve_peer_admin_opened(self, uid: int | None = None) -> None:
+    """Аккаунт администратора второго сервера открыл бот (/start) — ему теперь можно писать.
+    Без аккаунта — основная привязка; аккаунт вне привязок роли не запоминается."""
+    pid = self.reserve_peer_admin_id()
+    who = int(uid) if uid is not None else pid
+    if not who or (uid is not None and who not in self.reserve_peer_admin_ids()):
+        return
     cur = self.rsv_get("rsv_peer_admin")
+    have = _opened_by(cur, pid)
+    if who in have:
+        return
+    fields: dict = {"opened": True, "opened_by": have + [who]}
     if not cur.get("opened"):
-        self.rsv_update("rsv_peer_admin", opened=True, opened_at=timeutil.now_iso())
+        fields["opened_at"] = timeutil.now_iso()
+    self.rsv_update("rsv_peer_admin", **fields)
+
+def reserve_peer_admin_targets(self) -> list[int]:
+    """Кому из аккаунтов администратора второго сервера идут уведомления его роли: открывшим
+    этот бот, в пределах привязок роли, основная первой, не больше предела описателя; пусто —
+    никто не открыл. Один человек на обоих серверах — пусто: роли здесь у него нет, своё он
+    читает администратором этого сервера."""
+    if self.reserve_self_peer_admin():
+        return []
+    ids = self.reserve_peer_admin_ids()
+    pid = self.reserve_peer_admin_id()
+    have = [u for u in _opened_by(self.rsv_get("rsv_peer_admin"), pid) if u in ids]
+    if pid in have:
+        have = [pid] + [u for u in have if u != pid]
+    return have[:idwire.MAX]
 
 def reserve_peer_admin_summary(self) -> dict:
     """Данные экрана роли (Т-РН1): как этот сервер видит второй, готовность
@@ -160,12 +217,13 @@ def reserve_own_admin_descriptor(self) -> list[dict] | None:
                 continue
     return out
 
-def reserve_admin_st_part(self) -> dict:
+def reserve_admin_st_part(self, peer_caps: list | None = None) -> dict:
     """Поле `admin` слова `st`: свой описатель — только второй стороне новой формы
     (сторона прежнего выпуска поле молча отбрасывает, а пока возможности второй стороны
     не названы — решать рано). Число `admin_id` в `st` остаётся всегда: без него прежний
-    выпуск рвёт сессию."""
-    if compat.peer_speaks_id1(self.reserve_peer_state()) is not True:
+    выпуск рвёт сессию. `peer_caps` — возможности второй стороны из `hello` сессии, ещё не
+    записанные в состояние пары (первое `st` слушателя); пусто — по состоянию."""
+    if compat.peer_speaks_id1({"caps": peer_caps} if peer_caps else self.reserve_peer_state()) is not True:
         return {}
     got = self.reserve_own_admin_descriptor()
     return {} if got is None else {"admin": got}
@@ -231,13 +289,24 @@ def _peer_admin_apply(self, descriptor: list, name: str, cur: dict) -> tuple[dic
                          kind=ev.evt_reservePair_admin_clash)]
         return {**cur, "clash": fp}, notes
     subjects = idwire.subjects(descriptor)
-    # запись прежнего вида (только номер), который описатель называет, — та же роль: описатель
-    # дописывается без «сменился»; администратора не было вовсе — первое значение, не «смена»
-    same = not cur.get("print") and (not prev_id or str(prev_id) in subjects)
+    opened = _opened_by(cur, prev_id)
+    kept = [u for u in opened if str(u) in subjects]
+    if cur.get("print"):
+        # тот же человек, пока основная привязка прежняя и хоть один открывший бот аккаунт в описателе:
+        # второй аккаунт, добавленный или снятый у него, — тихо (иначе путь аварийного кода гас бы молча
+        # до нового /start, а «прежний аккаунт потерял доступ» было бы неправдой)
+        same = prev_id == int(subjects[0]) and (not opened or bool(kept))
+    else:
+        # запись прежнего вида (только номер), который описатель называет, — та же роль: описатель
+        # дописывается без «сменился»; администратора не было вовсе — первое значение, не «смена»
+        same = not prev_id or str(prev_id) in subjects
     rec = {k: v for k, v in cur.items() if k != "clash"}
     rec.update(admin=descriptor, print=fp, admin_id=int(subjects[0]))
-    if not (same and prev_id):
-        rec.update(opened=False, bound_at=timeutil.now_iso())
+    if same and prev_id:
+        if cur.get("opened"):
+            rec.update(opened=bool(kept), opened_by=kept)  # ушедшие из описателя — больше не адресаты
+    else:
+        rec.update(opened=False, opened_by=[], bound_at=timeutil.now_iso())
     return rec, ([] if same else [peer_admin_changed_note(name)])
 
 def _peer_admin_take(self, descriptor: list, name: str) -> list[Notification]:
@@ -269,5 +338,5 @@ def _peer_admin_link(self, descriptor: list, name: str) -> None:
         rec, _notes = self._peer_admin_apply(descriptor, name, {})
         rec.pop("clash", None)                            # сказать некуда — скажет первый st
         rec.setdefault("admin_id", int(idwire.subjects(descriptor)[0]))
-    rec.update(admin_id=int(rec.get("admin_id") or 0), opened=False, bound_at=timeutil.now_iso())
+    rec.update(admin_id=int(rec.get("admin_id") or 0), opened=False, opened_by=[], bound_at=timeutil.now_iso())
     self.rsv_put("rsv_peer_admin", rec)

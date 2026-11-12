@@ -20,6 +20,7 @@ priorkit.py — «что прочтёт прежний выпуск»: слов�
     seen = prior.word("hello", body, sender=priorkit.ACCEPTOR)
     many = prior.read([priorkit.req("st", b1), priorkit.req("st", b2)])   # одним запуском
     after = prior.pkg_after(gen=3, fp=fp, reply={"t": "pkg_ok", "gen": 3, "fp": fp}, st_pkg={"gen": 3, "fp": fp})
+    seen = prior.probes_in(l="b", g=3, members=["b", "a", "b1"], epoch=7, probes=[(data, src)])
 
 Ответ — словарь:
 - `accepted` — разбор словаря тега прошёл; `unknown_kind` — вид тегу незнаком
@@ -65,6 +66,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TAG = "v4.2.0"
 INVITER, ACCEPTOR = "inviter", "acceptor"
 PKG_FLOW = "@pkg_flow"            # не вид слова: запрос «что тег сделает со своим пакетом» (PriorPair.pkg_after)
+PROBE_FLOW = "@probe_flow"        # не вид слова: запрос «примет ли и посчитает ли ответчик тега пробы» (PriorPair.probes_in)
 
 # Сервер на 4.2.0 глазами своего кода: всё включено, шлюз есть, журнал есть.
 MINE = {"name": "Prior", "version": "4.2.0", "gen": 0, "ports": [47999], "ready": True, "gw": True, "journal": True}
@@ -126,6 +128,16 @@ class PriorPair:
         снова», `retry` — повтор отвергнутого после отступа."""
         return self.read([req(PKG_FLOW, {"gen": int(gen), "fp": str(fp), "reply": dict(reply),
                                          "st_pkg": dict(st_pkg)})])[0]
+
+    def probes_in(self, *, l: str, g: int, members: list[str], epoch: int, probes: list[tuple[bytes, str]]) -> dict:
+        """Ответчик линии `l` тега (лидер дома, состав `members` поколения `g`, эпоха `epoch`) получает
+        датаграммы проб `probes` — (байты, адрес источника) по порядку — настоящим методом примеси
+        лидера тега (domain/services/reserve/quorum/leader.py: reserve_quorum_probe_in). Ответ:
+        `replies` — ответ на каждую пробу (hex; None — проба не принята), `yes` — узлы, чьё «да»
+        тег считает после всех проб, `v` — число голосующих, `adopted` — эпохи, которые тег принял бы
+        по пробам (чужая эпоха больше своей)."""
+        return self.read([req(PROBE_FLOW, {"l": l, "g": int(g), "members": list(members), "epoch": int(epoch),
+                                           "probes": [{"hex": bytes(b).hex(), "src": str(s)} for b, s in probes]})])[0]
 
 
 def prior_or_skip(tmp_path_factory) -> PriorPair:
@@ -271,10 +283,61 @@ def _pkg_flow(body: dict) -> dict:
             "retry": p.__dict__.get("_rsv_pkg_retry_at") is not None}
 
 
+def _probe_flow(body: dict) -> dict:
+    """Ответчик лидера тега над подставным составом и эпохой (без базы и сети): пробы — его же
+    методом приёма, счёт «да» — его машиной лидера."""
+    import importlib
+    import time
+    leadmod = importlib.import_module("awgbot.domain.services.reserve.quorum.leader")
+    qm = importlib.import_module("awgbot.util.quorum.members")
+    Timing = importlib.import_module("awgbot.util.quorum.timing").Timing
+    Info = importlib.import_module("awgbot.util.quorum.probe").Info
+
+    class _Prior(leadmod.ReserveQuorumLeaderMixin):
+        def __init__(self):
+            self.m = qm.Members.make(body["l"], int(body["g"]), list(body["members"]))
+            self.adopted: list[int] = []
+
+        def reserve_quorum_mine(self):
+            return self.m
+
+        def reserve_quorum_active(self):
+            return True
+
+        def reserve_quorum_active_cached(self):
+            return True
+
+        def reserve_quorum_leader_host(self):
+            return self.m.l
+
+        def reserve_quorum_epoch(self):
+            return int(body["epoch"])
+
+        def reserve_quorum_timing(self):
+            return Timing()
+
+        def _quorum_info(self):
+            return Info()
+
+        def reserve_quorum_adopt(self, e, who):
+            self.adopted.append(int(e))
+
+    p = _Prior()
+    replies = []
+    for one in body["probes"]:
+        got = p.reserve_quorum_probe_in(bytes.fromhex(one["hex"]), str(one["src"]))
+        replies.append(None if got is None else bytes(got).hex())
+    ld = p._qleader
+    return {"replies": replies, "yes": sorted(ld.yes_nodes(time.monotonic())) if ld is not None else [],
+            "v": int(ld.v) if ld is not None else 0, "adopted": p.adopted}
+
+
 def _one(pp, compat, r: dict) -> dict:
     kind, body, sender = r["kind"], r["body"], r["sender"]
     if kind == PKG_FLOW:
         return _pkg_flow(body)
+    if kind == PROBE_FLOW:
+        return _probe_flow(body)
     out: dict = {"accepted": False, "unknown_kind": False, "rejected": None}
     try:
         kept = pp.check(pp.PAIR_PROTO, kind, body, sender)

@@ -162,15 +162,15 @@ def test_after_pairing_the_role_is_the_descriptor_and_the_same_st_changes_nothin
 
 def test_the_bindings_follow_the_descriptor_and_each_change_is_told_once(services, paired):
     access_cache.put(777, "client", None)
-    notes = _st(services, admin=rc.desc(PEER_ADMIN, 7201))                         # добавлен
+    notes = _st(services, admin=rc.desc(PEER_ADMIN, 7201))                         # добавлен второй — тот же человек
     assert _subjects(services) == [str(PEER_ADMIN), "7201"]
     assert access_cache.get(777) is None, "кэш доступа не сброшен"
-    assert eventkit.to(notes, ev.evt_reservePair_admin_changed) == [ADMIN]
+    assert not eventkit.of(notes, ev.evt_reservePair_admin_changed)
     assert not eventkit.of(_st(services, admin=rc.desc(PEER_ADMIN, 7201)), ev.evt_reservePair_admin_changed)
-    notes = _st(services, admin=rc.desc(7202, 7201))                                # заменён
-    assert _subjects(services) == ["7201", "7202"] and len(eventkit.of(notes, ev.evt_reservePair_admin_changed)) == 1
-    notes = _st(services, admin=rc.desc(7202))                                      # снят
-    assert _subjects(services) == ["7202"] and len(eventkit.of(notes, ev.evt_reservePair_admin_changed)) == 1
+    notes = _st(services, admin=rc.desc(7202, 7201))                                # основная другая — сменился
+    assert _subjects(services) == ["7201", "7202"] and eventkit.to(notes, ev.evt_reservePair_admin_changed) == [ADMIN]
+    notes = _st(services, admin=rc.desc(7202))                                      # снят второй — тот же человек
+    assert _subjects(services) == ["7202"] and not eventkit.of(notes, ev.evt_reservePair_admin_changed)
     assert not services.reserve_is_peer_admin(PEER_ADMIN) and not services.reserve_is_peer_admin(7201)
     assert services.reserve_peer_admin_id() == 7202
     assert services.rsv_get("rsv_peer_admin")["opened"] is False
@@ -279,10 +279,13 @@ def test_naming_the_admin_here_anew_keeps_the_admin_of_the_other_server(services
     rc.own_admin(services, int(ADMIN), 7701)
     _st(services, admin=rc.desc(7701))
     assert services.reserve_peer_admin_id() == 7701, "условие теста: администратор второго — аккаунт этого"
+    # пока аккаунт — администратора здесь, это один человек на обоих серверах: роли у аккаунта нет
+    assert services.reserve_self_peer_admin() and not services.reserve_is_peer_admin(7701)
     from awgbot.agent.identity.model import BindingRef
     services.agent.identity.admin_put([BindingRef(provider="telegram", subject=str(ADMIN), label="", handle="")])
     assert services.reserve_peer_admin_id() == 7701 and _subjects(services) == ["7701"]
     assert services.reserve_is_peer_admin(7701), "замена администратора этого сервера сняла администратора второго"
+    assert not services.reserve_self_peer_admin(), "аккаунт снят с администратора здесь — это уже другой человек"
 
 
 # ── сопряжение со стороной без новой формы ───────────────────────────────────

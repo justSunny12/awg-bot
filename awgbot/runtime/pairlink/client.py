@@ -118,6 +118,9 @@ class PairClient(InboundMixin):
             if msg.get("t") != "st":
                 return
             caps_in(sess, msg.get("caps"))                 # до «на связи»: такты шлют по возможностям этой сессии
+            # и в состояние пары — тоже до «на связи»: слово такта в окне до разбора этого st собиралось бы
+            # по возможностям прошлой сессии (st подписан моим нонсом — это слово второй стороны)
+            await asyncio.to_thread(self.services.reserve_hello_caps_in, list(sess.caps))
             sess.hello = True
             self._sess = sess
             await self.notes(await asyncio.to_thread(self.services.reserve_session_opened, {"caps": msg.get("caps") or []}))

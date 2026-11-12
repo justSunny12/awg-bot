@@ -3,7 +3,7 @@
 пригласившего, итог."""
 from __future__ import annotations
 
-from awgbot.common.pairid1 import PAIR_FLOOR
+from awgbot.common.pairid1 import PAIR_FLOOR_RELEASE
 
 from ..fmt import _e
 from ..routing.join import until_text
@@ -31,7 +31,7 @@ def invite_tail(st: dict) -> str:
         name = str(st.get("old_peer_name") or "")
         who = f"Сервер {_n(name)}" if name else "Удалённый сервер"
         return (f"⛔ {who} пытался подключиться с версии <b>v{_e(st['old_peer_version'])}</b>. Для резервирования оба "
-                f"сервера должны использовать версию не ниже v{PAIR_FLOOR}.\n\n"
+                f"сервера должны использовать версию не ниже v{PAIR_FLOOR_RELEASE}.\n\n"
                 "Попроси администратора обновить приложение и повторить попытку. Ссылка-приглашение остаётся активной")
     if len(ends) > 1:
         return (f"⚠️ К приглашению подключались с двух адресов: <code>{_e(ends[-2])}</code> и "

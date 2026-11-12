@@ -28,7 +28,7 @@ async def _screen(services, role: str = "peer_admin"):
 
 @router.message(CommandStart())
 async def start(message: Message, services, **_):
-    await call(services.reserve_peer_admin_opened)
+    await call(services.reserve_peer_admin_opened, int(message.from_user.id))   # писать можно этому аккаунту
     text, markup = await _screen(services)
     await message.answer(text, reply_markup=markup)
 

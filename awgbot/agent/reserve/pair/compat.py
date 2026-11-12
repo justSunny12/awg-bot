@@ -107,6 +107,7 @@ def journal_pair(mine: list[str], theirs: list[str]) -> bool:
 # common/pairid1): одно значение на разбор приглашения, рубеж сопряжения, слова отказов и причину
 # матрицы. Сама пара решается по возможности (id1), номер — только для строки приглашения и слов
 PAIR_FLOOR = pairid1.PAIR_FLOOR
+PAIR_FLOOR_RELEASE = pairid1.PAIR_FLOOR_RELEASE        # он же в словах для человека — номер, который можно поставить
 
 
 def below_pair_floor(version: str) -> bool:
@@ -241,26 +242,30 @@ def _ver_at(s: dict) -> str:
     return f"здесь v{s.get('version')}" if s.get("me") else f"у «{s.get('name') or 'резерв'}» v{s.get('version')}"
 
 
-def _below_floor_why(s: dict) -> str:
+def _below_floor_why(s: dict, named: bool = True) -> str:
     """Сторона без новой формы канала пары (возможности названы, `id1` нет) — причина «обнови»;
     пусто — сторона её знает или возможностей ещё не называла. Слова несут «обнов»: по ним
-    уведомление о несовместимости узнаёт причину про версию (session._compat_reason)."""
+    уведомление о несовместимости узнаёт причину про версию (session._compat_reason). `named` —
+    вторая сторона названа по имени (карточка); без имени — когда её уже называет заголовок
+    уведомления. Номер — выпуска, который можно поставить, а не пола в коде."""
     if not peer_below_floor(s):
         return ""
     if s.get("me"):
-        return f"здесь v{s.get('version')} — обнови этот сервер до v{PAIR_FLOOR} или новее"
-    return f"«{s.get('name') or 'резерв'}» на v{s.get('version')} — обнови его до v{PAIR_FLOOR} или новее"
+        return f"здесь v{s.get('version')} — обнови этот сервер до v{PAIR_FLOOR_RELEASE} или новее"
+    who = f"«{s.get('name') or 'резерв'}» " if named else ""
+    return f"{who}на v{s.get('version')} — обнови его до v{PAIR_FLOOR_RELEASE} или новее"
 
 
-def direction_ready(src: dict, dst: dict, *, pkg_fresh: bool = True) -> tuple[bool, str]:
+def direction_ready(src: dict, dst: dict, *, pkg_fresh: bool = True, named: bool = True) -> tuple[bool, str]:
     """Готово ли направление «пользователи src → на dst». (True, "") или (False, причина
-    для строки карточки)."""
+    для строки карточки; `named=False` — причина «обнови» без имени второй стороны: его
+    называет заголовок уведомления)."""
     vs, vd = version_key(src.get("version", "")), version_key(dst.get("version", ""))
     if vs is None or vd is None:
         return False, "версия второго сервера не прочитана"
     # сторона без id1 — раньше готовности: при выключенном у неё тумблере карточка назвала бы тумблер,
     # а чинить нужно выпуск; и раньше формата пакета и кворума — их отказ звал бы «выпуск новее» не туда
-    old = _below_floor_why(src) or _below_floor_why(dst)
+    old = _below_floor_why(src, named) or _below_floor_why(dst, named)
     if old:
         return False, old
     if not src.get("ready"):

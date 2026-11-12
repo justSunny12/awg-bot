@@ -77,8 +77,8 @@ def prior_peer(paired):
 def test_the_trimmed_st_has_the_prior_caps_no_readiness_and_no_new_schema_fields(prior_peer):
     full_caps = compat.caps()
     body = prior_peer.reserve_st_body()
-    assert body["caps"] == pairid1.prior_caps(full_caps), body["caps"]
-    assert pairid1.CAP not in body["caps"] and set(body["caps"]) <= pairid1.BELOW_FLOOR
+    assert body["caps"] == pairid1.prior_caps(full_caps) + [pairid1.CAP], body["caps"]
+    assert "quo1" not in body["caps"] and set(body["caps"]) <= pairid1.BELOW_FLOOR | {pairid1.CAP}
     assert pairid1.TG_PATH in body["caps"], "выход в Telegram через зону — по оболочке, он с ней остаётся"
     assert body["ready"] is False
     assert not set(body) & pairid1.BELOW_FLOOR_ST_DROPPED, sorted(set(body) & pairid1.BELOW_FLOOR_ST_DROPPED)
@@ -102,7 +102,7 @@ def test_each_field_of_the_full_st_goes_to_the_side_without_id1_by_its_rule(fiel
     full.update(caps=list(NEW) + [pairid1.TG_PATH], ready=True, out="home", **{"in": "idle"})
     got = floor.st_below_floor(full)
     if kept == "prior":
-        assert got[field] == pairid1.prior_caps(full["caps"])
+        assert got[field] == pairid1.prior_caps(full["caps"]) + [pairid1.CAP]
     elif kept == "off":
         assert got[field] is False
     elif kept == "same":
@@ -119,7 +119,7 @@ def test_an_episode_under_way_is_shown_as_it_is(prior_peer):
     prior_peer.rsv_update("rsv_in", state="serving", kind="code", by="quorum")
     body = prior_peer.reserve_st_body()
     assert (body["in"], body["in_kind"], body["in_by"]) == ("serving", "code", "quorum"), body
-    assert body["ready"] is False and pairid1.CAP not in body["caps"]
+    assert body["ready"] is False and "quo1" not in body["caps"]
     full = {"out": "returning", "in": "idle", "healthy": True, "can_return": True, "in_tg": "wait", "caps": []}
     assert floor.st_below_floor(full) == {**full, "ready": False}
 
@@ -146,7 +146,7 @@ def test_both_directions_are_off_with_one_version_reason(prior_peer):
     assert dirs["out"][1] == dirs["in"][1], dirs
     why = dirs["out"][1]
     assert session._compat_reason(why), "причину не узнает уведомление о несовместимости"
-    assert f"v{compat.PAIR_FLOOR}" in why and "v4.2.0" in why, why
+    assert f"v{compat.PAIR_FLOOR_RELEASE}" in why and "v4.2.0" in why, why
 
 
 def test_the_reason_comes_before_readiness_and_package_format(paired):
@@ -231,7 +231,7 @@ def test_the_first_word_without_id1_trims_again(paired):
     assert paired.reserve_st_if_changed()["ready"] is True
     paired.reserve_st_in(_st())
     back = paired.reserve_st_if_changed()
-    assert back is not None and back["ready"] is False and pairid1.CAP not in back["caps"], back
+    assert back is not None and back["ready"] is False and "quo1" not in back["caps"], back
 
 
 def test_a_hundred_ticks_send_one_trimmed_st(prior_peer, monkeypatch):
@@ -246,7 +246,7 @@ async def test_the_first_st_of_a_session_follows_the_form_of_its_hello(services,
     после обновления — полным, без перезапуска процесса."""
     monkeypatch.setattr(config, "INSTALLED_VERSION", VERSION)
     gw, first = await _open(services, server, PRIOR)
-    assert first["t"] == "st" and first["ready"] is False and pairid1.CAP not in first["caps"], first
+    assert first["t"] == "st" and first["ready"] is False and "quo1" not in first["caps"], first
     await gw.close()
     gw, first = await _open(services, server, NEW)
     assert first["t"] == "st" and pairid1.CAP in first["caps"] and "ready" in first, first
@@ -278,7 +278,7 @@ def test_the_pair_floor_is_one_value(paired):
 def test_an_invitation_below_the_floor_is_refused_with_the_floor_number(services, rsv):
     with pytest.raises(ServiceError) as e:
         services.reserve_accept_parse(Inviter(version="4.2.0").token)
-    assert str(e.value) == pairing._peer_too_old("4.2.0") and f"v{compat.PAIR_FLOOR}" in str(e.value)
+    assert str(e.value) == pairing._peer_too_old("4.2.0") and f"v{compat.PAIR_FLOOR_RELEASE}" in str(e.value)
 
 
 def test_an_acceptor_below_the_floor_or_without_id1_is_refused_as_old(services, rsv):
@@ -287,10 +287,10 @@ def test_an_acceptor_below_the_floor_or_without_id1_is_refused_as_old(services, 
     assert services.reserve_pair_hello(acc.hello(version="4.2.0"))["why"] == "old"
     out = services.reserve_pair_hello(acc.hello(version=VERSION, caps=[c for c in compat.CAPS if c != pairid1.CAP]))
     assert out["why"] == "old", "сборка без id1 с выпуском не ниже пола принята в пару"
-    assert f"v{compat.PAIR_FLOOR}" in rpt.invite_tail(services.reserve_invite())
+    assert f"v{compat.PAIR_FLOOR_RELEASE}" in rpt.invite_tail(services.reserve_invite())
     assert services.reserve_pair_hello(acc.hello())["ok"]
 
 
 def test_the_refusal_words_name_the_floor():
-    assert f"v{compat.PAIR_FLOOR}" in rnt.refused_by_inviter("old")
-    assert f"v{compat.PAIR_FLOOR}" in pairing._peer_too_old("4.2.0")
+    assert f"v{compat.PAIR_FLOOR_RELEASE}" in rnt.refused_by_inviter("old")
+    assert f"v{compat.PAIR_FLOOR_RELEASE}" in pairing._peer_too_old("4.2.0")

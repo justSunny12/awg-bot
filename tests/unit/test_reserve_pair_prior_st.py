@@ -45,7 +45,7 @@ def trimmed(services, rsv, monkeypatch) -> dict:
     services.rsv_update("rsv_peer_state", caps=PRIOR, version="4.2.0")
     assert services.reserve_pkg_in_bare(GEN, FP) == ("pkg_ok", "")
     body = services.reserve_st_body()
-    assert body["ready"] is False and pairid1.CAP not in body["caps"], "условие теста: урезанная форма"
+    assert body["ready"] is False and "quo1" not in body["caps"], "условие теста: урезанная форма"
     return body
 
 
@@ -95,3 +95,13 @@ def test_the_prior_release_reads_the_wire_standard_of_the_trimmed_st(prior):
     for row, seen in zip(rows, many):
         assert seen["accepted"], (row["raw"].get("in"), seen)
         assert not seen["out"]["ready"] and not seen["in"]["ready"] and seen["journal"] is False, seen
+
+
+def test_the_capability_of_the_new_form_rides_the_trimmed_st_and_changes_nothing_for_the_prior_release(prior, trimmed):
+    """`id1` в урезанном `st` — для стороны новой формы (не замыкать признак «без новой формы» сам на
+    себя); прежний выпуск незнакомую возможность пропускает: слово принято, переезда нет."""
+    assert trimmed["caps"][-1] == pairid1.CAP and len(trimmed["caps"]) <= pairid1.CAPS_MAX, trimmed["caps"]
+    seen = prior.st(trimmed, sender=priorkit.INVITER)
+    assert seen["accepted"] and pairid1.CAP in seen["peer"]["caps"], seen
+    assert not seen["out"]["ready"] and not seen["in"]["ready"] and seen["journal"] is False, seen
+    assert not seen["out_if_ready"]["ready"] and not seen["in_if_ready"]["ready"], seen

@@ -32,7 +32,7 @@ class _Svc:
         time.sleep(0.3)                                    # запись в базу при открытии сессии
         return []
 
-    def reserve_st_body_sent(self):
+    def reserve_st_body_sent(self, peer_caps=None):
         return {"x": 1}
 
     def reserve_session_closed(self):

@@ -251,7 +251,7 @@ async def test_an_invitation_of_a_server_below_4_2_0_is_refused_on_the_screen_be
     await acc_h.token_received(msg, services, state)
     assert msg.deleted, "отвергнутая строка с закрытым ключом осталась в чате"
     text, markup = msg.sent[-1][1], msg.sent[-1][2]
-    assert "v4.1.1" in text and f"оба сервера должны использовать версию не ниже v{rc.compat.PAIR_FLOOR}" in text, text
+    assert "v4.1.1" in text and f"оба сервера должны использовать версию не ниже v{rc.compat.PAIR_FLOOR_RELEASE}" in text, text
     assert "🛟 Подключиться" not in _labels(markup), "к серверу ниже 4.2.0 предложено подключиться"
 
 

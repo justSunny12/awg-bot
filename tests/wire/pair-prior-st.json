@@ -1,7 +1,7 @@
 {
  "st": [
   {
-   "line": "GL1:eyJyZWFkeSI6ZmFsc2UsIm5hbWUiOiJhd2ctc3J2IiwidmVyc2lvbiI6IjQuMi4wIiwiY2FwcyI6WyJwYWlyMSIsImtleXMxIiwicGVlcjEiLCJob29rMSIsInNlYWwxIiwicmV0MSIsInB1bHQxIiwicnN2dGcxIl0sImdlbiI6MywicG9ydHMiOls0Nzk5OV0sInNlbGYiOiIxOTguNTEuMTAwLjIwIiwib3V0IjoiaG9tZSIsImluIjoiaWRsZSIsInBrZyI6eyJnZW4iOjMsImZwIjoiRFVNTVktZnAifSwiYWRtaW5faWQiOjEwMDAsImFkbWluX29wZW5lZCI6dHJ1ZSwiZ3ciOnRydWUsImhlYWx0aHkiOmZhbHNlLCJjYW5fcmV0dXJuIjpmYWxzZSwiaW5fa2luZCI6IiIsIm1lbV9mcmVlIjozLCJvbmxpbmUiOjMsImluX2J5IjoiIiwiem9uZSI6ImEiLCJmbG9vciI6IjQuMi4wIiwidCI6InN0Iiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.yLiLit1VSauSX6Vzk5GzCnnmrIg\n",
+   "line": "GL1:eyJyZWFkeSI6ZmFsc2UsIm5hbWUiOiJhd2ctc3J2IiwidmVyc2lvbiI6IjQuMi4wIiwiY2FwcyI6WyJwYWlyMSIsImtleXMxIiwicGVlcjEiLCJob29rMSIsInNlYWwxIiwicmV0MSIsInB1bHQxIiwicnN2dGcxIiwiaWQxIl0sImdlbiI6MywicG9ydHMiOls0Nzk5OV0sInNlbGYiOiIxOTguNTEuMTAwLjIwIiwib3V0IjoiaG9tZSIsImluIjoiaWRsZSIsInBrZyI6eyJnZW4iOjMsImZwIjoiRFVNTVktZnAifSwiYWRtaW5faWQiOjEwMDAsImFkbWluX29wZW5lZCI6dHJ1ZSwiZ3ciOnRydWUsImhlYWx0aHkiOmZhbHNlLCJjYW5fcmV0dXJuIjpmYWxzZSwiaW5fa2luZCI6IiIsIm1lbV9mcmVlIjozLCJvbmxpbmUiOjMsImluX2J5IjoiIiwiem9uZSI6ImEiLCJmbG9vciI6IjQuMi4wIiwidCI6InN0Iiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.ko5WK6E5rrmdMMiN8YyFiRGPBaE\n",
    "raw": {
     "admin_id": 1000,
     "admin_opened": true,
@@ -14,7 +14,8 @@
      "seal1",
      "ret1",
      "pult1",
-     "rsvtg1"
+     "rsvtg1",
+     "id1"
     ],
     "floor": "4.2.0",
     "gen": 3,
@@ -44,7 +45,7 @@
    }
   },
   {
-   "line": "GL1:eyJyZWFkeSI6ZmFsc2UsIm5hbWUiOiJhd2ctc3J2IiwidmVyc2lvbiI6IjQuMi4wIiwiY2FwcyI6WyJwYWlyMSIsImtleXMxIiwicGVlcjEiLCJob29rMSIsInNlYWwxIiwicmV0MSIsInB1bHQxIiwicnN2dGcxIl0sImdlbiI6MywicG9ydHMiOls0Nzk5OV0sInNlbGYiOiIxOTguNTEuMTAwLjIwIiwib3V0IjoiaG9tZSIsImluIjoic2VydmluZyIsInBrZyI6eyJnZW4iOjMsImZwIjoiRFVNTVktZnAifSwiYWRtaW5faWQiOjEwMDAsImFkbWluX29wZW5lZCI6dHJ1ZSwiZ3ciOnRydWUsImhlYWx0aHkiOnRydWUsImNhbl9yZXR1cm4iOnRydWUsImluX2tpbmQiOiJjb2RlIiwibWVtX2ZyZWUiOjMsIm9ubGluZSI6MywiaW5fYnkiOiJxdW9ydW0iLCJpbl90ZyI6ImZvcmNlZCIsImluX2tlZXAiOnsiayI6InJlY29yZCIsIndoeSI6ImEiLCJhdCI6ImEifSwiem9uZSI6ImEiLCJmbG9vciI6IjQuMi4wIiwidCI6InN0Iiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.5pnZDoB_N9gmN1ZglW53ZHAq8ds\n",
+   "line": "GL1:eyJyZWFkeSI6ZmFsc2UsIm5hbWUiOiJhd2ctc3J2IiwidmVyc2lvbiI6IjQuMi4wIiwiY2FwcyI6WyJwYWlyMSIsImtleXMxIiwicGVlcjEiLCJob29rMSIsInNlYWwxIiwicmV0MSIsInB1bHQxIiwicnN2dGcxIiwiaWQxIl0sImdlbiI6MywicG9ydHMiOls0Nzk5OV0sInNlbGYiOiIxOTguNTEuMTAwLjIwIiwib3V0IjoiaG9tZSIsImluIjoic2VydmluZyIsInBrZyI6eyJnZW4iOjMsImZwIjoiRFVNTVktZnAifSwiYWRtaW5faWQiOjEwMDAsImFkbWluX29wZW5lZCI6dHJ1ZSwiZ3ciOnRydWUsImhlYWx0aHkiOnRydWUsImNhbl9yZXR1cm4iOnRydWUsImluX2tpbmQiOiJjb2RlIiwibWVtX2ZyZWUiOjMsIm9ubGluZSI6MywiaW5fYnkiOiJxdW9ydW0iLCJpbl90ZyI6ImZvcmNlZCIsImluX2tlZXAiOnsiayI6InJlY29yZCIsIndoeSI6ImEiLCJhdCI6ImEifSwiem9uZSI6ImEiLCJmbG9vciI6IjQuMi4wIiwidCI6InN0Iiwic2VxIjozLCJ0cyI6MTcwMDAwMDAwMCwiXyI6IiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIn0.N8CFpgUIq4d0Rg-OYphcScRswTA\n",
    "raw": {
     "admin_id": 1000,
     "admin_opened": true,
@@ -57,7 +58,8 @@
      "seal1",
      "ret1",
      "pult1",
-     "rsvtg1"
+     "rsvtg1",
+     "id1"
     ],
     "floor": "4.2.0",
     "gen": 3,

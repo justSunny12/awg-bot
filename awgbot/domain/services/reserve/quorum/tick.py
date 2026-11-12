@@ -15,7 +15,7 @@ from awgbot.domain.services.reserve import _wire
 _m.ReserveQuorumTickMixin = _wire.mixin('ReserveQuorumTickMixin', _m, '',
     methods=(
         'quorum_runtime_plan', 'quorum_probe_in', 'quorum_reply_in', 'quorum_probe_unsent',
-        'quorum_tick',
+        'quorum_tick', '_quorum_tick_below_floor',
     ),
 )
 sys.modules[__name__] = _m

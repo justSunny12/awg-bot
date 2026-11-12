@@ -35,15 +35,13 @@ def reserve_quorum_tie(self, c, now: float) -> list[tuple]:
     no = [self._quorum_node_name(n, c.l) for n in c.no_nodes()]
     info, said = self._quorum_tie_info(c)
     self.rsv_update("rsv_qlog", tie_cand={"episode": since, "told": True, "side": "cand", "l": c.l})
-    opened = bool(self.rsv_get("rsv_peer_admin").get("opened"))
-    pid = self.reserve_peer_admin_id() if hasattr(self, "reserve_peer_admin_id") else 0
+    to = self._quorum_peer_admin_to()
     notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, keyboard="quorum_tie_cand",
-                          text=rn.quorum_tie_candidate(name, since, see, no, info, said, bool(pid and opened)),
+                          text=rn.quorum_tie_candidate(name, since, see, no, info, said, bool(to)),
                           kind=ev.evt_reserveQuorum_tie, variant="candidate")]
-    if pid and opened:
-        notes.append(Notification(tg_id=pid, force_sound=True, keyboard="peer_code",
-                                  text=rn.quorum_tie_peer(name, since, see, no, info, said),
-                                  kind=ev.evt_reserveQuorum_tie, variant="candidate"))
+    notes += [Notification(tg_id=uid, force_sound=True, keyboard="peer_code",
+                           text=rn.quorum_tie_peer(name, since, see, no, info, said),
+                           kind=ev.evt_reserveQuorum_tie, variant="candidate") for uid in to]
     actions: list[tuple] = [("notify", notes)]
     if c.own == "uns" and not self.reserve_code_window()["open"]:
         actions += self.reserve_code_window_quiet(True)   # окно кода — пока свой взгляд «не вижу» и ничья длится
@@ -59,17 +57,21 @@ def reserve_quorum_tie_over(self, c) -> list[tuple]:
     outcome = "moved" if self.reserve_hosting() else "stayed"
     y, v = len(c.see_nodes()), c.v
     self.rsv_update("rsv_qlog", tie_cand={**tie, "told": False, "over": timeutil.now_iso()})
-    pid = self.reserve_peer_admin_id() if hasattr(self, "reserve_peer_admin_id") else 0
     notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
                           kind=ev.evt_reserveQuorum_tie_over, variant=outcome)]
-    if pid and bool(self.rsv_get("rsv_peer_admin").get("opened")):
-        notes.append(Notification(tg_id=pid, force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
-                                  kind=ev.evt_reserveQuorum_tie_over, variant=outcome))
+    notes += [Notification(tg_id=uid, force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
+                           kind=ev.evt_reserveQuorum_tie_over, variant=outcome) for uid in self._quorum_peer_admin_to()]
     actions: list[tuple] = [("notify", notes)]
     if self.reserve_code_window()["open"] and not self.__dict__.get("_quo_exec"):
         actions += self.reserve_code_window_quiet(False)
     log.info("кворум: ничьей о «%s» больше нет — %s", name, outcome)
     return actions
+
+def _quorum_peer_admin_to(self) -> list[int]:
+    """Аккаунты администратора спорного сервера для его копии тревоги и отбоя: открывшие этот бот
+    (не открывал никто — некому); один человек на обоих серверах — некому: своё он получает
+    администратором этого сервера, копия роли была бы вторым сообщением ему же."""
+    return self.reserve_peer_admin_targets() if hasattr(self, "reserve_peer_admin_targets") else []
 
 def _quorum_tie_info(self, c) -> tuple[dict | None, str]:
     """Справка о трафике спорного сервера — из `qview{see, i}` видящих; (справка, чья)."""

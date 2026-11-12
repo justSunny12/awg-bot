@@ -20,7 +20,7 @@ _wire.late(_m, {
 })
 _m.ReserveQuorumTieMixin = _wire.mixin('ReserveQuorumTieMixin', _m, '',
     methods=(
-        'reserve_quorum_tie', 'reserve_quorum_tie_over', '_quorum_tie_info',
+        'reserve_quorum_tie', 'reserve_quorum_tie_over', '_quorum_peer_admin_to', '_quorum_tie_info',
         'reserve_quorum_leader_tie_tick', 'reserve_quorum_tie_view',
     ),
 )

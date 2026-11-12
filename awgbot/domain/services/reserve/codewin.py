@@ -35,7 +35,7 @@ _m.ReserveCodeWindowMixin = _wire.mixin('ReserveCodeWindowMixin', _m, '',
     methods=(
         'reserve_code_window', 'reserve_code_window_set', 'reserve_code_link_watch',
         'reserve_code_window_quiet', '_code_block', 'reserve_code_in', '_code_try_failed',
-        'reserve_code_failed', '_rn',
+        'reserve_code_failed', '_rn', '_code_window_to',
     ),
     statics=(
         '_code_reason_wrong', '_code_tries',

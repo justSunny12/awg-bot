@@ -117,13 +117,17 @@ def reserve_quorum_unfence_if_off(self, structural: bool = False) -> None:
     """Кворум выключен или я больше не лидер своей линии, а ограждение кворума стоит —
     снять: лидер без голосующих решений не лишается. `structural` — выключено заведомо не
     «ненадолго у меня» (вторая сторона без новой формы канала: голосования с ней нет вовсе,
-    принять моих пользователей она не может) — причины выключения не разбираются."""
+    принять моих пользователей она теперь не может) — причины выключения не разбираются, но
+    снимается не раньше её слова о том, что моих пользователей она не несёт: она могла забрать
+    их, пока я лежал, а прежнее моё `st` у неё говорило «готов»."""
     if not self.__dict__.get("_quo_fenced") and not (self.rsv_get("rsv_qlog").get("fenced") or {}).get("on"):
         return
     if hasattr(self, "reserve_quorum_guest_phase") and self.reserve_quorum_guest_phase() == "waiting":
         return                                            # гость ждёт состав: это не «кворум выключен»
     if hasattr(self, "reserve_out") and self.reserve_out() in ("leaving", "away", "returning"):
         return                                            # в ходе переезда (по просьбе лидера) ограждение держится
+    if structural and not self._quorum_peer_says_not_hosting():
+        return                                            # до её слова после старта и пока мои у неё — второй писатель
     why = self.reserve_quorum_off_reasons() if hasattr(self, "reserve_quorum_off_reasons") else []
     if not structural and why and all(c in ("keys", "not_acked") for c in why):
         # выключено только у меня и ненадолго (ключи, подтверждение состава): вторая сторона может ещё
@@ -137,6 +141,15 @@ def reserve_quorum_unfence_if_off(self, structural: bool = False) -> None:
     fenced = dict(self.rsv_get("rsv_qlog").get("fenced") or {})
     if fenced:
         self.rsv_update("rsv_qlog", fenced={**fenced, "on": False, "until": timeutil.now_iso()})
+
+def _quorum_peer_says_not_hosting(self) -> bool:
+    """Вторая сторона в этом процессе сказала своё состояние, и моих пользователей у неё нет:
+    её `st` принят после старта (отметку устаревшего `st` ставит старт процесса и потеря связи,
+    снимает только приём `st`) и её состояние приёма — не из HOSTING."""
+    peer = self.reserve_peer_state()
+    if peer.get("st_stale") or not peer.get("at"):
+        return False
+    return str(peer.get("inn") or "idle") not in HOSTING
 
 def reserve_quorum_adopt(self, e: int, who: str) -> None:
     """Проба или слово несут эпоху больше моей: эпоху держит другая сторона —

@@ -228,10 +228,11 @@ def _quorum_enabled_notes(self, m: qm.Members) -> list[tuple]:
     names = [self._quorum_node_name(n, m.l) for n in m.gateways] if hasattr(self, "_quorum_node_name") else list(m.gateways)
     notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.quorum_enabled(self.reserve_peer_name(), names, str(config.SERVER_NAME or "")), silent=True,
                           kind=ev.evt_reserveQuorum_enabled)]
-    pid = self.reserve_peer_admin_id() if hasattr(self, "reserve_peer_admin_id") else 0
-    if pid and bool(self.rsv_get("rsv_peer_admin").get("opened")):
-        notes.append(Notification(tg_id=pid, text=rn.quorum_enabled_peer(str(config.SERVER_NAME or "")), silent=True,
-                                  kind=ev.evt_reserveQuorum_enabled))
+    # администратору второго сервера — его открывшим бот аккаунтам; один человек на обоих серверах слово
+    # администратора этого уже получил
+    to = self.reserve_peer_admin_targets() if hasattr(self, "reserve_peer_admin_targets") else []
+    notes += [Notification(tg_id=uid, text=rn.quorum_enabled_peer(str(config.SERVER_NAME or "")), silent=True,
+                           kind=ev.evt_reserveQuorum_enabled) for uid in to]
     return [("notify", notes)]
 
 # ── точки и ящики ───────────────────────────────────────────────────────

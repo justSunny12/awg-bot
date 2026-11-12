@@ -25,6 +25,7 @@ from awgbot.agent.enums import ActivationStatus
 
 _PEER_ADMIN_SLOT = -1        # ключ кэша для ADMIN_ID второго сервера: не tg_id, отрицательный не встречается
 _PEER_ADMINS_SLOT = -4       # ключ кэша для всех аккаунтов администратора второго сервера
+_PEER_SELF_SLOT = -5         # ключ кэша признака «администратор второго сервера — он же администратор этого»
 
 
 class AccessMiddleware(BaseMiddleware):

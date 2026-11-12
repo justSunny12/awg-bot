@@ -196,12 +196,15 @@ async def test_the_first_st_of_the_listener_follows_the_caps_of_this_hello(servi
     seen: list = []
     real = services.reserve_st_body_sent
 
-    def spy():
-        seen.append(list(services.reserve_peer_state().get("caps") or []))
-        return real()
+    def spy(*a, **k):
+        seen.append(list(services.reserve_peer_state().get("caps") or []))   # что знает пара в момент сборки
+        return real(*a, **k)
     monkeypatch.setattr(services, "reserve_st_body_sent", spy)
     gw, first = await _open(services, server, PRIOR)
-    assert first["t"] == "st" and seen[0] == PRIOR, seen
+    # урезано по возможностям этого hello, хотя в состояние пары они до первого подписанного слова не писались
+    assert first["t"] == "st" and first["ready"] is False and "quo1" not in first["caps"], first
+    assert seen[0] == NEW, seen
+    assert services.reserve_peer_state().get("caps") == PRIOR, "после первого подписанного слова — возможности hello"
     await gw.close()
 
 

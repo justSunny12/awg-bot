@@ -59,34 +59,36 @@ def reserve_code_window_set(self, open_: bool, *, since: str = "", n: int = 0, v
             return []                                     # pending — окно закрыто на время ввода кода: его исход ещё впереди
         since = str(since or timeutil.now_iso())
         pid = self.reserve_peer_admin_id()
+        # оба сервера ведёт один человек (по участнику, а не по номеру: основные аккаунты на серверах бывают
+        # разными) — его чат здесь администраторский; иначе — аккаунты его роли, открывшие бот
+        same = bool(pid) and self.reserve_self_peer_admin()
+        to = [] if same else self.reserve_peer_admin_targets()
         if cw.get("episode") == since:
-            same = bool(pid) and int(pid) == int(config.ADMIN_ID)
             # администратора основы при первом открытии не звали (он ещё не запускал бота), а теперь можно —
             # зовём сейчас: иначе до смены эпизода запроса кода он не получит
-            late = bool(pid) and not cw.get("told") and bool(self.rsv_get("rsv_peer_admin").get("opened"))
+            late = bool(pid) and not cw.get("told") and bool(to)
             cw.update(open=True, by=by, told=bool(cw.get("told") or late))
             self.rsv_update("rsv_view", code=cw)
             if cw.get("told") and pid and same:
-                # оба сервера ведёт один аккаунт: повтор — тем же текстом, что первое открытие
-                return [("notify", [Notification(tg_id=pid, silent=True, keyboard="peer_code",
+                # оба сервера ведёт один человек: повтор — тем же текстом, что первое открытие
+                return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True, keyboard="peer_code",
                                                  text=rn.quorum_code_needed_reserve(primary, since, n, v, t, True, off_mine, same_admin=True),
                                                  kind=ev.evt_reserveQuorum_code_needed, variant="at_reserve")])]
-            if cw.get("told") and pid:
-                return [("notify", [Notification(tg_id=pid, silent=not late, force_sound=late, keyboard="peer_code",
+            if cw.get("told") and pid and to:
+                return [("notify", [Notification(tg_id=uid, silent=not late, force_sound=late, keyboard="peer_code",
                                                  text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
-                                                 kind=ev.evt_reserveQuorum_code_needed, variant="at_primary")])]
+                                                 kind=ev.evt_reserveQuorum_code_needed, variant="at_primary") for uid in to])]
             return []
-        # оба сервера ведёт один аккаунт: он в этом чате, «не запускал бота» — не про него; запрос кода —
+        # оба сервера ведёт один человек: он в этом чате, «не запускал бота» — не про него; запрос кода —
         # одним сообщением с кнопкой ввода, а не парой (себе и «администратору второго сервера»)
-        same = bool(pid) and int(pid) == int(config.ADMIN_ID)
-        opened = bool(self.rsv_get("rsv_peer_admin").get("opened")) or same
+        opened = bool(to) or same
         notes = [Notification(tg_id=int(config.ADMIN_ID), keyboard="peer_code" if same else "", force_sound=same,
                               text=rn.quorum_code_needed_reserve(primary, since, n, v, t, opened, off_mine, same_admin=same),
                               kind=ev.evt_reserveQuorum_code_needed, variant="at_reserve")]
-        if pid and opened and not same:
-            notes.append(Notification(tg_id=pid, force_sound=True, keyboard="peer_code",
-                                      text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
-                                      kind=ev.evt_reserveQuorum_code_needed, variant="at_primary"))
+        if pid and not same:
+            notes += [Notification(tg_id=uid, force_sound=True, keyboard="peer_code",
+                                   text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
+                                   kind=ev.evt_reserveQuorum_code_needed, variant="at_primary") for uid in to]
         self.rsv_update("rsv_view", code={"open": True, "since": since, "told": bool(pid and opened), "tries": self._code_tries(cw),
                                           "episode": since, "by": by})
         log.warning("кворум: «%s» не вижу, голосов для переезда не хватает (не видят %d из %d, нужно %d) — приём кода открыт",
@@ -98,12 +100,23 @@ def reserve_code_window_set(self, open_: bool, *, since: str = "", n: int = 0, v
                                       "episode": str(cw.get("episode") or ""), "told": bool(cw.get("told")),
                                       "by": str(cw.get("by") or ""), "tries": self._code_tries(cw)})   # попытки — на час, не на окно
     log.info("кворум: приём аварийного кода закрыт (%s)", by)
-    pid = self.reserve_peer_admin_id()
-    if cw.get("told") and pid and not quiet:
-        return [("notify", [Notification(tg_id=pid, text=rn.code_window_closed(primary, by, str(config.SERVER_NAME or "")),
+    to = self._code_window_to()
+    if cw.get("told") and to and not quiet:
+        return [("notify", [Notification(tg_id=uid, text=rn.code_window_closed(primary, by, str(config.SERVER_NAME or "")),
                                          kind=ev.evt_reserveQuorum_code_window_closed,
-                                         variant=by if by in ("taken", "link", "seen") else "quorum")])]
+                                         variant=by if by in ("taken", "link", "seen") else "quorum") for uid in to])]
     return []
+
+def _code_window_to(self) -> list[int]:
+    """Кому из администраторов основы — итог окна кода и попыток: один человек на обоих серверах —
+    его чат администратора здесь; иначе аккаунты роли, открывшие бот; никто не открыл — основная
+    привязка (как было до перечня открывших); пары нет — никому."""
+    pid = self.reserve_peer_admin_id()
+    if not pid:
+        return []
+    if self.reserve_self_peer_admin():
+        return [int(config.ADMIN_ID)]
+    return self.reserve_peer_admin_targets() or [int(pid)]
 
 def reserve_code_link_watch(self) -> list[tuple]:
     """Запасной сигнал окна кода (решение Р4, В): линия второго сервера без кворума
@@ -224,8 +237,8 @@ def reserve_code_in(self, uid: int, text: str) -> dict:
     reason = str(st.get("reason") or "процесс открытия отказал")
     wrong = self._code_reason_wrong(reason)
     fail = self._take_fail(reason, pre_m=open_fail_pre_m(st))   # окно снова открыто, попытка в счёт (reserve_code_failed)
-    pid = self.reserve_peer_admin_id()
-    fail = [a for a in fail if not (a and a[0] == "notify" and all(n.tg_id == pid for n in a[1]))]   # ответ — здесь
+    to = set(self._code_window_to())
+    fail = [a for a in fail if not (a and a[0] == "notify" and all(n.tg_id in to for n in a[1]))]   # ответ — здесь
     left = max(0, CODE_TRIES - len(self._code_tries(dict(self.rsv_get("rsv_view").get("code") or {}))))
     return {"ok": False, "why": "wrong" if wrong else "open_failed", "checked": True, "left": left,
             "reason": reason, "actions": actions + fail}
@@ -252,7 +265,7 @@ def reserve_code_failed(self, reason: str) -> list[tuple]:
     cw = dict(self.rsv_get("rsv_view").get("code") or {})
     if not cw.get("pending"):
         return []
-    pid = self.reserve_peer_admin_id()
+    to = self._code_window_to()
     wrong = self._code_reason_wrong(reason)
     cw.update(open=True, pending=False, closed_why="")
     if wrong:
@@ -266,7 +279,7 @@ def reserve_code_failed(self, reason: str) -> list[tuple]:
         self.rsv_update("rsv_view", code=cw)
         text = self._rn().code_open_failed(self.reserve_peer_name(), reason)
         kind = ev.evt_reserveQuorum_code_open_failed
-    return [("notify", [Notification(tg_id=pid, text=text, kind=kind)])] if pid else []
+    return [("notify", [Notification(tg_id=uid, text=text, kind=kind) for uid in to])] if to else []
 
 def _rn(self):
     return rn

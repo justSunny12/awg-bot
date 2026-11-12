@@ -25,15 +25,18 @@ class PeerAdminFilter(BaseFilter):
         if role == "peer_admin":
             return True
         if role == "admin" and services is not None:
-            # тот же короткий кэш, что у middleware: SELECT на каждое сообщение админа ни к чему
+            # «тот же человек» решается по участнику (основные аккаунты на двух серверах бывают разными) —
+            # признаком с тем же коротким кэшем и сбросом, что у слотов middleware: чтения на каждое
+            # сообщение администратора ни к чему
             try:
                 from awgbot.agent import access_cache
-                from awgbot.common import config
-                from awgbot.bot.middleware import _PEER_ADMIN_SLOT
-                hit = access_cache.get(_PEER_ADMIN_SLOT)
+                from awgbot.bot.middleware import _PEER_SELF_SLOT
+                hit = access_cache.get(_PEER_SELF_SLOT)
                 if hit is not None:
-                    return int(hit[1] or 0) == int(config.ADMIN_ID) and int(hit[1] or 0) > 0
-                return bool(services.reserve_self_peer_admin())
+                    return bool(hit[1])
+                same = bool(services.reserve_self_peer_admin())
+                access_cache.put(_PEER_SELF_SLOT, "admin", same)
+                return same
             except Exception:                                 # noqa: BLE001
                 return False
         return False

@@ -113,7 +113,9 @@ def _pair_conf_text(self) -> str:
 def reserve_hello_body(self) -> dict:
     return {**self._my_hello_fields(), "seen": ""}
 
-def reserve_st_body(self) -> dict:
+def reserve_st_body(self, peer_caps: list | None = None) -> dict:
+    """`peer_caps` — возможности второй стороны из `hello` этой сессии, в состояние пары ещё не
+    записанные (до её первого слова, подписанного моим нонсом): по ним — урезать ли; пусто — по состоянию."""
     peer_admin = self.rsv_get("rsv_peer_admin")
     pkg_in = self.reserve_pkg_in_named()                 # и принятый без записи (вторая сторона без id1)
     me = self._my_hello_fields()
@@ -125,7 +127,7 @@ def reserve_st_body(self) -> dict:
             "pkg": {"gen": int(pkg_in.get("gen") or 0), "fp": str(pkg_in.get("fp") or "")},
             "in_kind": str(self.rsv_get("rsv_in").get("kind") or ""),
             "admin_id": int(config.ADMIN_ID), "admin_opened": bool(peer_admin.get("opened")),
-            **self.reserve_admin_st_part(),                   # описатель администратора — стороне новой формы
+            **self.reserve_admin_st_part(peer_caps),          # описатель администратора — стороне новой формы
             "mem_free": self.reserve_mem_free_mb(), "online": int(self.__dict__.get("_rsv_guest_online") or 0),
             "in_by": str(self.rsv_get("rsv_in").get("by") or ""), "zone": str(self._my_side().get("zone") or ""),
             **({"in_tg": tg} if (tg := self.reserve_in_tg()) else {}),   # бот основы у меня: forced | wait
@@ -136,7 +138,8 @@ def reserve_st_body(self) -> dict:
             **({"exposed": ex} if (ex := self.reserve_exposed_st_part()) else {}),
             **({"tg_pult": at} if (at := self.reserve_pult_st()) else {})}   # Telegram моего бота у меня (пульт)
     # второй стороне без id1 — урезанное (pair/floor): её матрица сама увидит, что переезда с ней нет
-    return st_below_floor(body) if self.reserve_peer_below_floor() else body
+    below = compat.peer_below_floor({"caps": peer_caps}) if peer_caps else self.reserve_peer_below_floor()
+    return st_below_floor(body) if below else body
 
 def _rfp_st_part(self) -> dict:
     """РФ-доступ через второй сервер в `st`: согласие и факт пользования (reserve/rfpeer)."""
@@ -212,9 +215,9 @@ def reserve_st_sent_reset(self) -> None:
     """Отправка не прошла: отпечаток обнулить — такт отправит снова."""
     self.__dict__.pop("_rsv_st_sent", None)
 
-def reserve_st_body_sent(self) -> dict:
+def reserve_st_body_sent(self, peer_caps: list | None = None) -> dict:
     """Тело st для отправки сессией — с отметкой отпечатка, чтобы такт не слал дубль."""
-    body = self.reserve_st_body()
+    body = self.reserve_st_body(peer_caps)
     self.__dict__["_rsv_st_sent"] = self._st_packed(body)
     return body
 
@@ -341,8 +344,8 @@ def _reserve_compat_notes(self, peer: dict) -> list[Notification]:
     а не слова причины: сменились слова (номер версии в `st`, другая
     возможность) — текст в отметке обновляется тихо."""
     mine = self._my_side()
-    out_ok, out_why = compat.direction_ready(mine, peer)
-    in_ok, in_why = compat.direction_ready(peer, mine)
+    out_ok, out_why = compat.direction_ready(mine, peer, named=False)   # имя называет заголовок уведомления
+    in_ok, in_why = compat.direction_ready(peer, mine, named=False)
     marks = self.rsv_get("rsv_view").get("compat") or {}
     now = {"out": "" if out_ok or not _compat_reason(out_why) else out_why,
            "in": "" if in_ok or not _compat_reason(in_why) else in_why}

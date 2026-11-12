@@ -186,7 +186,7 @@ async def test_an_old_acceptor_hears_old_and_the_inviter_sees_why_in_the_invitat
     assert (first.get("t"), first.get("reason")) == ("pair_refused", "old"), first
     assert await _until(lambda: any(r[0] == "edit_message_text" for r in bot.records)), "у пригласившего тишина"
     text = [r[2] for r in bot.records if r[0] == "edit_message_text"][-1]
-    assert f"⛔ Сервер «Beta» пытался подключиться с версии <b>v4.1.1</b>. Для резервирования оба сервера должны использовать версию не ниже v{compat.PAIR_FLOOR}." in text, text
+    assert f"⛔ Сервер «Beta» пытался подключиться с версии <b>v4.1.1</b>. Для резервирования оба сервера должны использовать версию не ниже v{compat.PAIR_FLOOR_RELEASE}." in text, text
     assert services.reserve_invite().get("id") == res["state"]["id"], "отказ «old» закрыл приглашение"
     await gw.close()
 

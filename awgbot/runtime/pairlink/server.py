@@ -161,9 +161,11 @@ class PairServer(InboundMixin):
         # моим нонсом этой сессии, — до того живая сессия цела
         self._pending = sess
         # возможности второй стороны — из этого hello, до сборки st: прежние — из прошлой сессии,
-        # а она могла с тех пор обновиться или вернуться на прежний выпуск
-        await asyncio.to_thread(self.services.reserve_hello_caps_in, list(sess.caps))
-        if not await send_line(sess, "st", await asyncio.to_thread(self.services.reserve_st_body_sent)):
+        # а она могла с тех пор обновиться или вернуться на прежний выпуск. До её первого слова,
+        # подписанного моим нонсом, они живут только в сессии и идут в сборку первого st параметром:
+        # повтор чужого hello в незавершённую сессию не меняет того, что знает пара
+        st = await asyncio.to_thread(self.services.reserve_st_body_sent, list(sess.caps) or None)
+        if not await send_line(sess, "st", st):
             return
         first = None
         try:
@@ -184,6 +186,8 @@ class PairServer(InboundMixin):
         old, self._sess = self._sess, sess
         if old is not None and old is not sess:
             await close_session(old)
+        # первое подписанное слово пришло — возможности этого hello теперь о второй стороне
+        await asyncio.to_thread(self.services.reserve_hello_caps_in, list(sess.caps))
         await self.notes(await asyncio.to_thread(self.services.reserve_session_opened, hello))
         # на связи — только после своего st: клиент ждёт его первым и рвёт сессию на любом
         # другом слове (задания кворума, ушедшие в это окно, начинали бы сессию)

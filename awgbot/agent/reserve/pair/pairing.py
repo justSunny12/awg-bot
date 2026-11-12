@@ -141,7 +141,7 @@ def _client_ports(self) -> list[int]:
 def _peer_too_old(version: str) -> str:
     """Отказ принявшего по выпуску второго сервера — при разборе строки и при его `pair_eph`."""
     return (f"Удалённый сервер работает на v{version}. Для резервирования оба сервера должны "
-            f"использовать версию не ниже v{compat.PAIR_FLOOR}")
+            f"использовать версию не ниже v{compat.PAIR_FLOOR_RELEASE}")
 
 def reserve_accept_parse(self, text: str) -> dict:
     """Строка приглашения → {"token", "tok", "warn": [строки], "ask_version": bool}.
@@ -341,7 +341,7 @@ def reserve_pair_hello(self, msg: dict) -> dict:
             st.update(old_peer_version=str(msg.get("version") or "")[:24], old_peer_name=str(msg.get("name") or "")[:64])
             self.rsv_put("rsv_invite", st)
             log.warning("резерв: сопряжение — второй сервер на v%s, нужен %s: приглашение ждёт",
-                        msg.get("version") or "?", compat.PAIR_FLOOR)
+                        msg.get("version") or "?", compat.PAIR_FLOOR_RELEASE)
             return {"ok": False, "why": "old", "st": st}
         if st.get("state") == "accepted" and st.get("eph") != hashlib.sha256(a_eph).hexdigest():
             return {"ok": False, "why": "gone"}
