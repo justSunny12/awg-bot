@@ -53,6 +53,27 @@ def nudge_due(db: StateDb, times: Times, clock: Clock, key: str) -> bool:
     return True
 
 
+def nudge_on_fact(db: StateDb, times: Times, clock: Clock, key: str, prefix: str, fact: Callable[[], bool]) -> bool:
+    """Пора ли просить повтор по факту: отказ с началом `prefix` снимается не
+    починкой руками, а событием на шлюзе (обвязка встала, файлы легли) — оно
+    наступило (`fact`), значит, то же присланное теперь применится. Просьба —
+    сразу, не дожидаясь интервала от отказа, и дальше не чаще интервала, пока
+    отказ стоит: сервер за сессию тот же канон второй раз сам не пришлёт."""
+    cur = db.get_state_json(key, {})
+    if not str(cur.get("err") or "").startswith(prefix) or not fact():
+        return False
+    now = clock.now()
+    try:
+        asked = times.parse_iso(cur["asked"]) if cur.get("asked") else None
+    except ValueError:
+        return False
+    if asked is not None and times.elapsed(asked, now) < _NUDGE_AFTER_S:
+        return False
+    cur["asked"] = times.to_iso(now)
+    db.set_state(key, json.dumps(cur))
+    return True
+
+
 def defer_for_reassert(db: StateDb, throttled: Callable[[str], bool], why: str, key: str, payload: Any,
                        noun: str) -> str:
     """Обвязка старого образца (обновление агента положило новые скрипты, а

@@ -252,6 +252,12 @@ async def poke(services) -> None:
     if client is not None:
         with contextlib.suppress(Exception):
             await client.push()
+        # обвязку переставили — файлы своих списков могли лечь: канон, отвергнутый «файлов нет»,
+        # шлюз просит снова сейчас, а не тактом монитора
+        try:
+            await client.own_tick()
+        except Exception as e:                            # noqa: BLE001
+            log.warning("канал линка: свои списки после восстановления не сверены: %s", e)
     try:
         await services_changed(services)
     except Exception as e:                                # noqa: BLE001

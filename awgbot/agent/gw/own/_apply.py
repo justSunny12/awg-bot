@@ -12,6 +12,10 @@ from awgbot.common import gwlink
 from awgbot.common.gwchan import gwownlists
 from awgbot.common.gwchan.gwchecks import WRITE_ERROR
 
+# Начало отказа «файлов своих списков нет»: обвязка VPN-транзита ещё не встала (канон пришёл раньше
+# перезапуска её юнита, подсети без адреса). Снимается событием — файлы легли; по нему шлюз просит канон снова
+NO_FILES = "не найдены файлы своих списков"
+
 if TYPE_CHECKING:
     from awgbot.agent.gw.own.ops import Own
 
@@ -35,8 +39,7 @@ def apply_own_lists(o: "Own", body: Rec) -> Rec:
     base = h.own_base()
     local = h.own_local()
     if local is None:
-        return own_store(o, digest, None, False,
-                         "не найдены файлы своих списков — VPN-транзит недоступен")
+        return own_store(o, digest, None, False, f"{NO_FILES} — VPN-транзит недоступен")
     # первая синхронизация или откат сервера: весь свой список — событиями
     # init, один раз; когда сервер их разберёт (upto покроет), канон применится.
     # Список пуст — отправлять нечего, канон применяется сразу: иначе такой

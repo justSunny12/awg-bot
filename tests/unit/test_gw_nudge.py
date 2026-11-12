@@ -251,3 +251,43 @@ def test_a_missing_helper_is_retried_by_itself_not_by_a_nudge(agent, clock, tmp_
     assert res["ok"] is False and "обвязка перевыстав" in res["error"], res
     clock.at(10 * AFTER)
     assert agent.services_nudge_due() is False, "просьба при отложенном из-за обвязки"
+
+
+# ── отказ «файлов своих списков нет»: повтор по факту ────────────────────────
+
+def test_a_canon_refused_for_missing_files_is_asked_again_as_soon_as_the_files_are_back(agent, clock, tmp_path,
+                                                                                       monkeypatch):
+    """Канон пришёл раньше, чем встала обвязка VPN-транзита: шлюз его отверг, а сервер за
+    сессию тот же канон сам не пришлёт. Файлы легли — шлюз просит канон сразу, без десяти
+    минут ожидания (их никто не чинил руками: они просто появились), и свои списки на
+    сервере перестают значиться пустыми с ошибкой до переподключения канала."""
+    host = _Host(tmp_path, monkeypatch)
+    host.list_ok = False                                  # обвязка не встала: файлов нет
+    res = agent.apply_own_lists(_canon({"a.com": "vpn"}))
+    assert res["ok"] is False and res["error"], res
+    for t in (0, 60, AFTER, 3 * AFTER):
+        clock.at(t)
+        assert agent.own_nudge_due() is False, f"файлов нет, а канон запрошен (через {t} с)"
+    host.list_ok = True                                   # обвязка встала
+    clock.at(3 * AFTER + 5)
+    assert agent.own_nudge_due() is True, "файлы на месте, а канон не запрошен"
+    assert agent.own_nudge_due() is False, "две просьбы в один момент"
+    clock.at(4 * AFTER + 4)
+    assert agent.own_nudge_due() is False, "повторная просьба раньше интервала — маячок в туннеле"
+    clock.at(4 * AFTER + 5)
+    assert agent.own_nudge_due() is True, "сервер не ответил, отказ стоит — просьбы прекратились"
+    res = agent.apply_own_lists(_canon({"a.com": "vpn"}))
+    assert res["ok"] is True and host.lists() == {"a.com": "vpn"}, res
+    clock.at(9 * AFTER)
+    assert agent.own_nudge_due() is False, "канон применён, а просьбы идут"
+
+
+def test_files_back_with_the_transit_switched_off_ask_for_nothing(agent, clock, tmp_path, monkeypatch):
+    """VPN-транзит выключили, пока отказ стоял: канон шлюзу больше не нужен."""
+    host = _Host(tmp_path, monkeypatch)
+    host.list_ok = False
+    agent.apply_own_lists(_canon({"a.com": "vpn"}))
+    host.list_ok = True
+    host.env["LAN_MODE"] = ""
+    clock.at(AFTER)
+    assert agent.own_nudge_due() is False

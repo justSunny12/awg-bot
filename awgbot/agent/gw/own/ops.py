@@ -79,7 +79,12 @@ class Own:
         return _nudge.nudge_due(self.p.db, self.p.times, self.clock, key)
 
     def own_nudge_due(self) -> bool:
-        return self.nudge_due(_OWN_NUDGE_KEY)
+        return self.nudge_due(_OWN_NUDGE_KEY) or _nudge.nudge_on_fact(
+            self.p.db, self.p.times, self.clock, _OWN_NUDGE_KEY, _apply.NO_FILES, self._own_files_back)
+
+    def _own_files_back(self) -> bool:
+        """Файлы своих списков на месте при включённом VPN-транзите."""
+        return bool(self.p.guard.lan_mode()) and self.p.hooks.own_local() is not None
 
     def services_nudge_due(self) -> bool:
         return self.nudge_due(_SVC_NUDGE_KEY)

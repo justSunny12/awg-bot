@@ -160,6 +160,7 @@ UNSEEN = {
     "awgbot/agent/gw/own/_nudge.py::defer_for_reassert": ("gw_own_defer", "gw_peer_svc_pending"),
     "awgbot/agent/gw/own/_nudge.py::nudge_due": ("gw_own_nudge", "gw_peer_svc_nudge"),
     "awgbot/agent/gw/own/_nudge.py::nudge_note": ("gw_own_nudge", "gw_peer_svc_nudge"),
+    "awgbot/agent/gw/own/_nudge.py::nudge_on_fact": ("gw_own_nudge",),
     "awgbot/domain/services/gateway_link/slotkeys.py::forget": (),       # ключи реестра слотов — сверены отдельно
     "awgbot/agent/reserve/rfpeer/slot.py::_rf_slot_gone": ("routing_gw_N_announced",),
     "awgbot/agent/reserve/pair/state.py::rsv_get": (),           # reserve.state.KEYS — сверены отдельно
