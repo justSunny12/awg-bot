@@ -293,3 +293,20 @@ def test_the_module_answers_over_the_wire(st):
     assert all(a is not None and a.error is None for a in answers), answers
     assert answers[0].result == [{"what": "high", "resource": "cpu", "value": 95, "threshold": 80, "streak": 3}]
     assert st.key("res_alert_cpu") == "1" and answers[3].result["ok"] is True
+
+
+def test_the_bare_mark_writes_the_monitor_mark_only(st):
+    """Старт процесса и такт гостевого экземпляра ставят одну отметку монитора — без скачка,
+    показа и счёта простоя, как прежде."""
+    st.health.mark(False)
+    assert st.health.last_ok() is False
+    assert st.health.observe(False) == [], "после голой отметки монитор увидел скачок или начатый простой"
+    st.tick(3600)
+    assert [n.what for n in st.health.observe(False)] == ["service_stayed_down"], \
+        "простой отсчитан не от первого замера монитора"
+
+
+def test_the_note_carries_the_streak_as_it_is_set(st):
+    st.set(streak=0)
+    [note] = st.health.resources(HIGH)
+    assert (note.what, note.streak) == ("high", 0), "длина серии в слове — не та, что в настройках"

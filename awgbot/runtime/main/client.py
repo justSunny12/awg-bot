@@ -167,7 +167,7 @@ async def main() -> None:
     startup_ok: bool | None = None
     try:
         startup_ok = await asyncio.to_thread(services.server_ok)
-        await asyncio.to_thread(services.agent.health.observe, startup_ok)   # отметка монитора — до первого такта
+        await asyncio.to_thread(services.agent.health.mark, startup_ok)   # отметка монитора — до первого такта
     except Exception:                                    # noqa: BLE001
         pass
 

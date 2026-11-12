@@ -20,7 +20,8 @@ from awgbot.agent.peers.api import Following, Misses
 from awgbot.agent.peers.model import Swept, Unknown
 from awgbot.proto.types import Addr4, IfName, WgKey
 
-log = logging.getLogger("awgbot.agent")
+# строки журнала — под прежним именем: переезд кода в модуль журнал службы не меняет
+log = logging.getLogger("awgbot.services")
 
 
 class Refused(Exception):

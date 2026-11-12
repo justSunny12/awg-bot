@@ -39,7 +39,8 @@ from awgbot.proto.types import Addr4, IfName, Moment, Page, WgKey
 __all__ = ["Blocks", "Devices", "Gateways", "Host", "Migration", "Mutations", "Pool", "Ports", "Refused", "Routing",
            "Rows", "Taken", "Users", "call_actor"]
 
-log = logging.getLogger("awgbot.agent")
+# строки журнала — под прежним именем: переезд кода в модуль журнал службы не меняет
+log = logging.getLogger("awgbot.services")
 
 DELETED: Final = "deleted"                               # причина архива: устройство удалено
 

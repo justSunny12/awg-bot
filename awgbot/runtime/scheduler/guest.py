@@ -73,7 +73,7 @@ def setup_guest_scheduler(services, bot, db, on_ctl_tick=None) -> AsyncIOSchedul
             log.warning("гость: сверка блокировок: %s", e)
         try:
             ok = await asyncio.to_thread(services.server_ok)
-            await asyncio.to_thread(services.agent.health.observe, ok)
+            await asyncio.to_thread(services.agent.health.mark, ok)
         except Exception as e:                       # noqa: BLE001
             log.warning("гость: состояние клона: %s", e)
 

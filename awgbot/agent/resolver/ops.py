@@ -23,7 +23,8 @@ from awgbot.agent.resolver.store import Store
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4
 
-log = logging.getLogger("awgbot.agent")
+# строки журнала — под прежним именем: переезд кода в модуль журнал службы не меняет
+log = logging.getLogger("awgbot.domain.privatedns")
 
 DECISIONS: Final = ("", "pending", "dismissed")
 

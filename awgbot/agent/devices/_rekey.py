@@ -20,7 +20,8 @@ from awgbot.proto.types import Addr4, IfName, WgKey
 if TYPE_CHECKING:
     from awgbot.agent.devices.ops import Devices
 
-log = logging.getLogger("awgbot.agent")
+# строки журнала — под прежним именем: переезд кода в модуль журнал службы не меняет
+log = logging.getLogger("awgbot.services")
 
 
 @dataclass(frozen=True)

@@ -66,4 +66,4 @@ class ResourceNote:
     resource: Resource
     value: Percent
     threshold: Percent
-    streak: Annotated[int, Min(1)]
+    streak: int                                          # длина серии из настроек, как записана

@@ -41,17 +41,30 @@ def _call(fn: Callable[[], T]) -> T:
         raise Refused("invalid", "shape", str(e)) from None
 
 
+def _guest() -> Refused:
+    """Гостевой экземпляр службу хоста о файерволе не спрашивает (его сборка модуль и не собирает)."""
+    return Refused("unavailable", "guest")
+
+
 class _Core:
     def host_put(self, spec: HostSpec) -> HostPut:
+        if config.GUEST:
+            raise _guest()
         return _call(lambda: coreclient.fw().host_put(spec))
 
     def host_try(self, spec: HostSpec, seconds: int) -> None:
+        if config.GUEST:
+            raise _guest()
         _call(lambda: coreclient.fw().host_try(spec, int(seconds)))
 
     def host_try_end(self) -> bool:
+        if config.GUEST:
+            raise _guest()
         return bool(_call(lambda: coreclient.fw().host_try_end()))
 
     def host_state(self) -> HostState:
+        if config.GUEST:
+            raise _guest()
         return _call(lambda: coreclient.fw().host_state())
 
 

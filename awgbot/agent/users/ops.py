@@ -34,7 +34,8 @@ from awgbot.agent.users.store import Row, Store
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
 
-log = logging.getLogger("awgbot.agent")
+# строки журнала — под прежним именем: переезд кода в модуль журнал службы не меняет
+log = logging.getLogger("awgbot.services")
 
 # имя профиля администратора, который заводится на старте: его видят в списках и карточках
 ADMIN_NAME: Final = "Администратор"

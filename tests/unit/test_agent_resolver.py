@@ -232,7 +232,7 @@ def test_promote_without_an_address_for_twins_does_nothing(st):
 def test_a_refusal_on_promote_is_a_journal_line_and_the_fields_are_switched_anyway(st, caplog):
     st.settings.mig = TWIN
     st.host.refuse = {"unlisten"}
-    with caplog.at_level(logging.WARNING, logger="awgbot.agent"):
+    with caplog.at_level(logging.WARNING, logger="awgbot.domain.privatedns"):
         assert st.mod.on_promote("10.8.1") == TWIN
     assert st.settings.dns() == (TWIN, TWIN) and st.settings.mig == ""
     assert "DUMMY-refusal-unlisten" in caplog.text and OWN in caplog.text
@@ -250,7 +250,7 @@ def test_cancel_drops_the_address_for_twins_and_keeps_the_decision(st, caplog):
     assert st.host.calls == [], "ключ переезда пуст — снимать нечего"
     st.settings.mig = TWIN
     st.host.refuse = {"unlisten"}
-    with caplog.at_level(logging.WARNING, logger="awgbot.agent"):
+    with caplog.at_level(logging.WARNING, logger="awgbot.domain.privatedns"):
         st.mod.on_cancel()
     assert st.settings.mig == "" and "DUMMY-refusal-unlisten" in caplog.text
 
@@ -262,7 +262,7 @@ def test_the_dropin_is_asked_only_when_the_resolver_is_installed_and_a_refusal_d
     assert st.asked("dropin") == [], "резолвера нет — не зовём"
     st.host.addrs = [OWN]
     st.host.dropin_out = "DUMMY-first\nDUMMY-last\n"
-    with caplog.at_level(logging.INFO, logger="awgbot.agent"):
+    with caplog.at_level(logging.INFO, logger="awgbot.domain.privatedns"):
         st.mod.ensure_dropin()
     assert st.asked("dropin") == [""] and "DUMMY-last" in caplog.text and "DUMMY-first" not in caplog.text
     st.host.refuse = {"dropin"}

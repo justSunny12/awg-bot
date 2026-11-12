@@ -191,7 +191,7 @@ class Health:
                 self._store.streak_put(resource, counts.hi, counts.lo)
                 if word is not None:
                     notes.append(ResourceNote(what=word, resource=resource, value=value.shown,
-                                              threshold=threshold, streak=max(1, conf.streak)))
+                                              threshold=threshold, streak=conf.streak))
         return notes
 
     def resource_told(self, resource: Resource, what: ResourceWhat) -> None:
@@ -222,6 +222,12 @@ class Health:
         """Живость для показа: отметка показа, без неё — монитора; ни одной — `None`."""
         with self._store.snapshot():
             return self._store.shown_ok()
+
+    def mark(self, ok: bool) -> None:
+        """Отметка монитора одна, без скачка, показа и счёта простоя: старт процесса
+        и такт гостевого экземпляра — они и прежде писали только её."""
+        with self._store.tx():
+            self._store.server_ok_put(ok)
 
     def show(self, ok: bool) -> None:
         """Отметка показа — живость, замеренная по кнопке обновления."""
