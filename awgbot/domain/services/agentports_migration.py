@@ -206,6 +206,9 @@ class _Reserve:
         if hasattr(self._s, "reserve_refuse_if_away"):
             self._s.reserve_refuse_if_away()
 
+    def away(self):
+        return bool(self._s.reserve_away()) if hasattr(self._s, "reserve_away") else False
+
     def refusal(self, error):
         return self._s.reserve_refusal(error) if hasattr(self._s, "reserve_refusal") else None
 

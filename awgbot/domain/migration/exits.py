@@ -15,19 +15,19 @@ class MigrationExitsMixin:
     """Выходы: отмена, завершение, повышение интерфейса."""
 
     def migration_cancel(self) -> int:
-        return self.agent.migration.cancel()
+        return self.agent.migration._cancel()
 
     def migration_moved_devices(self) -> list:
-        return self.agent.migration.moved_devices()
+        return self.agent.migration._moved_devices()
 
     def migration_finish_preview(self) -> tuple[int, list[str], list[str]]:
-        return self.agent.migration.finish_preview()
+        return self.agent.migration._finish_preview()
 
     def migration_orphan_twins(self) -> list:
-        return self.agent.migration.orphans()
+        return self.agent.migration._orphans()
 
     def migration_finish(self) -> tuple[int, list[str], list[str]]:
-        return self.agent.migration.finish()
+        return self.agent.migration._finish()
 
     def _promote_migration_interface(self) -> str:
         return self.agent.migration.promote()

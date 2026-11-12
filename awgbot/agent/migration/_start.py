@@ -115,7 +115,7 @@ def _start_locked(m: Migration) -> MigrationStart:
             res.already += 1
             continue
         try:
-            m.birth_twin(dev)
+            m._birth_twin(dev)
             res.born += 1
         except Exception as e:                            # noqa: BLE001
             log.warning("migration: двойник для %s (id=%s) не создан: %s",

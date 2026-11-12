@@ -22,14 +22,14 @@ class MigrationStartMixin:
     """Когорта, включение рычага, рождение двойников."""
 
     def migration_start_preview(self) -> tuple[int, int, int]:
-        return self.agent.migration.start_preview()
+        return self.agent.migration._start_preview()
 
     def migration_start(self) -> MigrationStart:
-        return self.agent.migration.start()
+        return self.agent.migration._start()
 
     def _birth_twin(self, dev) -> int:
         # зовёт и выдача устройства в окне переезда (порт модуля устройств)
-        return self.agent.migration.birth_twin(dev)
+        return self.agent.migration._birth_twin(dev)
 
     def migration_dedup_twins(self) -> int:
         return self.agent.migration.dedup_twins()

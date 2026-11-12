@@ -84,7 +84,7 @@ def test_the_state_is_off_without_the_lever_keys_even_if_written(st):
     st.plant(_common.STATE_KEY, _common.STATE_RUNNING)
     assert st.mig.running()
     st.w.available = False
-    assert st.mig.state() == _common.STATE_OFF and not st.mig.running()
+    assert st.mig._state() == _common.STATE_OFF and not st.mig.running()
 
 
 def test_restart_mark_is_taken_once_and_promoted_name_popped_once(st):
@@ -101,7 +101,7 @@ def test_restart_mark_is_taken_once_and_promoted_name_popped_once(st):
 def test_start_freezes_the_live_cohort_births_twins_and_switches_on(st):
     a = st.device(1, "a", seen_days=1)
     dead = st.device(2, "b", seen_days=30)
-    res = st.mig.start()
+    res = st.mig._start()
     assert (res.born, res.already, res.cohort_devices, res.cohort_clients, res.started) == (2, 0, 1, 1, True)
     assert st.w.cohort == {a.id}, "в когорту попал не живой"
     assert st.twin_of(dead.id).iface == NEW_IF, "мёртвому двойник не рождён"
@@ -116,11 +116,11 @@ def test_the_lever_is_one_per_process_not_per_module(st):
     st.device(1, "a")
     st.w.gate = threading.Event()
     other = Migration(st.kernel, clock=st.clock, ports=st.ports)
-    t = threading.Thread(target=st.mig.start)
+    t = threading.Thread(target=st.mig._start)
     t.start()
     try:
         assert st.w.entered.wait(5)
-        for action in (other.start, other.finish, other.cancel):
+        for action in (other._start, other._finish, other._cancel):
             with pytest.raises(ServiceErrorMigration):
                 action()
     finally:
@@ -132,14 +132,14 @@ def test_the_lever_is_one_per_process_not_per_module(st):
 def test_start_without_the_lever_keys_is_refused_before_the_resolver(st):
     st.w.available = False
     with pytest.raises(ServiceErrorMigration):
-        st.mig.start()
+        st.mig._start()
     assert all(c[0] != "dns_start" for c in st.w.calls), "резолвер тронут при ненастроенном переезде"
 
 
 def test_nothing_born_unfreezes_the_cohort_and_keeps_the_lever_off(st):
     st.device(1, "a")
     st.w.refuse_add = True
-    res = st.mig.start()
+    res = st.mig._start()
     assert res.started is False and len(res.failed) == 1
     assert st.w.cohort == set() and st.key(_common.STATE_KEY) is None
 
@@ -148,10 +148,10 @@ def test_nothing_born_unfreezes_the_cohort_and_keeps_the_lever_off(st):
 
 def test_the_twin_row_is_written_under_the_mutation_lock(st):
     dev = st.device(1, "a", block_reason=2)
-    new = st.mig.birth_twin(dev)
+    new = st.mig._birth_twin(dev)
     assert ("create", dev.id, True) in st.w.calls, "строка двойника — мимо замка мутаций"
     assert st.w.devices[new].block_reason == 2 and ("close", st.w.devices[new].address) in st.w.calls
-    assert st.mig.birth_twin(dev) == new, "второй двойник на то же устройство"
+    assert st.mig._birth_twin(dev) == new, "второй двойник на то же устройство"
 
 
 def test_a_peer_that_does_not_come_up_rolls_the_row_back_with_the_facade_error(st):
@@ -160,7 +160,7 @@ def test_a_peer_that_does_not_come_up_rolls_the_row_back_with_the_facade_error(s
     dev = st.device(1, "a")
     st.w.refuse_add = True
     with pytest.raises(FacadeDown):
-        st.mig.birth_twin(dev)
+        st.mig._birth_twin(dev)
     assert not any(d.twin_of == dev.id for d in st.w.devices.values())
     assert ("delete", 2, None) in st.w.calls
 
@@ -169,17 +169,17 @@ def test_a_refused_row_is_the_reserve_refusal_when_there_is_one(st):
     dev = st.device(1, "a")
     st.w.conflict = True
     with pytest.raises(ServiceErrorMigration):
-        st.mig.birth_twin(dev)
+        st.mig._birth_twin(dev)
     st.w.refusal = LookupError("following")
     with pytest.raises(LookupError) as got:
-        st.mig.birth_twin(dev)
+        st.mig._birth_twin(dev)
     assert got.value is st.w.refusal and isinstance(got.value.__cause__, ValueError), "причина — отказ базы"
 
 
 def test_an_active_friend_is_copied_and_an_invite_is_moved(st):
     held = st.device(1, "a", friend_status="active", holder_client_id=9)
     invited = st.device(1, "b", friend_status="pending")
-    t1, t2 = st.mig.birth_twin(held), st.mig.birth_twin(invited)
+    t1, t2 = st.mig._birth_twin(held), st.mig._birth_twin(invited)
     assert st.w.devices[t1].holder_client_id == 9
     assert ("move_friend", invited.id, t2) in st.w.calls
 
@@ -190,46 +190,46 @@ def test_the_running_question_goes_through_the_hooks(st):
     """Подмена «идёт ли переезд» на экземпляре прежнего слоя доходит до тел модуля."""
     st.plant(_common.STATE_KEY, _common.STATE_RUNNING)
     dev = st.device(1, "a")
-    twin = st.w.devices[st.mig.birth_twin(dev)]
-    assert st.mig.greeting(twin) is not None
+    twin = st.w.devices[st.mig._birth_twin(dev)]
+    assert st.mig._greeting(twin) is not None
     st.w.running = False
-    assert st.mig.greeting(twin) is None and st.mig.ready() is None
-    assert st.mig.blocked_reason() != "" and st.mig.watch() == []
+    assert st.mig._greeting(twin) is None and st.mig.ready() is None
+    assert st.mig.blocked_reason() != "" and st.mig._watch() == []
 
 
 # ── факты вместо уведомлений ─────────────────────────────────────────────────
 
 def test_the_greeting_goes_to_whoever_holds_the_config(st):
     st.plant(_common.STATE_KEY, _common.STATE_RUNNING)
-    own = st.w.devices[st.mig.birth_twin(st.device(1, "a"))]
-    lent = st.w.devices[st.mig.birth_twin(st.device(1, "b", friend_status="active", friend_tg_id=555))]
+    own = st.w.devices[st.mig._birth_twin(st.device(1, "a"))]
+    lent = st.w.devices[st.mig._birth_twin(st.device(1, "b", friend_status="active", friend_tg_id=555))]
     lent.friend_status, lent.friend_tg_id = "active", 555
-    assert st.mig.greeting(own) == _common.Greeting(to=7001, device="a")
-    assert st.mig.greeting(lent) == _common.Greeting(to=555, device="b")
+    assert st.mig._greeting(own) == _common.Greeting(to=7001, device="a")
+    assert st.mig._greeting(lent) == _common.Greeting(to=555, device="b")
     st.w.clients[1].tg_id = None
-    assert st.mig.greeting(own) is None, "профилю без Telegram некому сказать"
+    assert st.mig._greeting(own) is None, "профилю без Telegram некому сказать"
 
 
 def test_watch_claims_the_first_handshake_once(st):
     st.plant(_common.STATE_KEY, _common.STATE_RUNNING)
-    twin = st.w.devices[st.mig.birth_twin(st.device(1, "a"))]
+    twin = st.w.devices[st.mig._birth_twin(st.device(1, "a"))]
     st.w.dump = [{"public_key": twin.public_key, "last_handshake": 1_800_000_000}]
-    assert [g.device for g in st.mig.watch()] == ["a"]
-    assert st.mig.watch() == [], "второй тик поздравил повторно"
+    assert [g.device for g in st.mig._watch()] == ["a"]
+    assert st.mig._watch() == [], "второй тик поздравил повторно"
 
 
 def test_an_unread_interface_is_a_journal_line_not_an_error(st, caplog):
     st.plant(_common.STATE_KEY, _common.STATE_RUNNING)
-    st.mig.birth_twin(st.device(1, "a"))
+    st.mig._birth_twin(st.device(1, "a"))
     st.w.refuse_dump = True
     with caplog.at_level(logging.WARNING, logger="awgbot.migration"):
-        assert st.mig.watch() == []
+        assert st.mig._watch() == []
     assert [r.name for r in caplog.records] == ["awgbot.migration"]
 
 
 def test_readiness_is_reported_once_and_rearmed_when_the_window_closes(st):
     a = st.device(1, "a")
-    st.mig.start()
+    st.mig._start()
     st.twin_of(a.id).last_handshake = 1
     p = st.mig.ready()
     assert p is not None and p.complete and st.key(_common.READY_ANNOUNCED) == "1"
@@ -242,10 +242,10 @@ def test_readiness_is_reported_once_and_rearmed_when_the_window_closes(st):
 
 def test_finish_closes_pairs_server_first_and_promotes(st):
     a = st.device(1, "a")
-    st.mig.start()
+    st.mig._start()
     twin = st.twin_of(a.id)
     twin.last_handshake = 1
-    removed, dropped, failed = st.mig.finish()
+    removed, dropped, failed = st.mig._finish()
     assert (removed, dropped, failed) == (1, [], [])
     order = [c[0] for c in st.w.calls]
     assert order.index("remove") < order.index("merge") < order.index("delete")
@@ -256,9 +256,9 @@ def test_finish_closes_pairs_server_first_and_promotes(st):
 
 def test_a_peer_that_does_not_go_keeps_the_pair_and_the_lever(st):
     a = st.device(1, "a")
-    st.mig.start()
+    st.mig._start()
     st.w.refuse_remove = True
-    removed, _dropped, failed = st.mig.finish()
+    removed, _dropped, failed = st.mig._finish()
     assert removed == 0 and failed == ["p1 — a"]
     assert st.key(_common.STATE_KEY) == _common.STATE_RUNNING and a.id in st.w.devices
 
@@ -286,7 +286,7 @@ def test_a_refused_retire_is_a_journal_line(st, caplog):
 
 def test_prepare_takes_the_first_free_name_and_subnet(st):
     st.w.available = False                               # второй интерфейс ещё не поднят
-    got = st.mig.prepare()
+    got = st.mig._prepare()
     assert got == {"iface": "awg1", "subnet": "10.9.1.0/24", "port": "51821"}
     assert ("define", "awg1", "10.9.1", None) in st.w.calls
 
@@ -297,6 +297,6 @@ def test_prepare_rolls_the_interface_back_when_the_keys_are_not_written(st, monk
     monkeypatch.setattr(st.setup, "set_value", refuse)
     st.w.available = False                               # второй интерфейс ещё не поднят
     with pytest.raises(ServiceErrorMigration):
-        st.mig.prepare()
+        st.mig._prepare()
     order = [c[0] for c in st.w.calls]
     assert order[-2:] == ["retire", "unlink"]

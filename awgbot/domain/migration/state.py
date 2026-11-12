@@ -19,10 +19,10 @@ class MigrationStateMixin:
 
     def migration_prepare(self, port: Optional[int] = None,
                           subnet_prefix: str = "") -> dict:
-        return self.agent.migration.prepare(port, subnet_prefix)
+        return self.agent.migration._prepare(port, subnet_prefix)
 
     def migration_state(self) -> str:
-        return self.agent.migration.state()
+        return self.agent.migration._state()
 
     def migration_running(self) -> bool:
         return self.agent.migration.running()

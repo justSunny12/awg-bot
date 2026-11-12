@@ -155,6 +155,10 @@ class Reserve(Protocol):
     def refuse_if_away(self) -> None:
         """Отказ, пока пользователи на резерве; резерва нет — ничего."""
 
+    def away(self) -> bool:
+        """Мои пользователи у второго сервера пары (иначе отказ `refuse_if_away` —
+        оттого, что у меня его пользователи)."""
+
     def refusal(self, error: BaseException) -> BaseException | None:
         """Отказ следования по отказу базы; не он или резерва нет — `None`."""
 

@@ -43,6 +43,7 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.idem import DbIdem
+from awgbot.agent.migration import api as migration_api
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
@@ -111,6 +112,7 @@ def modules(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("sshaccess", sshaccess_api.Api, agent.sshaccess),
         ("health", health_api.Api, agent.health),
         ("firewall", firewall_api.Api, agent.firewall),
+        ("migration", migration_api.Api, agent.migration),
     )
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 

@@ -23,11 +23,11 @@ class MigrationWatchMixin:
         """Notification «всё получилось» по устройству, если она уместна (кому —
         решает модуль). Громким не помечаем — в тихие часы уйдёт беззвучно, как и
         всё, что не требует немедленной реакции."""
-        fact = self.agent.migration.greeting(dev)
+        fact = self.agent.migration._greeting(dev)
         return None if fact is None else _hello(fact)
 
     def migration_watch(self) -> list:
-        return [_hello(fact) for fact in self.agent.migration.watch()]
+        return [_hello(fact) for fact in self.agent.migration._watch()]
 
     def migration_ready_alerts(self) -> list:
         """Все живые пиры переехали — сказать администратору один раз (когда —

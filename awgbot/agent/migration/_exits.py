@@ -166,7 +166,7 @@ def _finish_locked(m: Migration) -> tuple[int, list[str], list[str]]:
     # завершения попробует снова.
     for dev in twinless:
         try:
-            m.birth_twin(dev)
+            m._birth_twin(dev)
         except Exception as e:                            # noqa: BLE001
             log.warning("migration_finish: двойник для %s (id=%s) не создан, завершение "
                         "без промоушена: %s", dev.name, dev.id, e)

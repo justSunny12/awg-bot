@@ -45,7 +45,14 @@ def greeting(m: Migration, dev: Any) -> Optional[Greeting]:
 
 
 def watch(m: Migration) -> list[Greeting]:
-    """Частый тик: кто из двойников подключился впервые прямо сейчас.
+    """Частый тик: кому сказать «переехал» (см. `moved`)."""
+    return [note for _dev, note in moved(m)]
+
+
+def moved(m: Migration) -> list[tuple[Any, Greeting]]:
+    """Частый тик: кто из двойников подключился впервые прямо сейчас — парами
+    (устройство, кому сказать): прежнему слою нужен адресат, договору — профиль,
+    у кого конфиг на руках.
 
     ЗАЧЕМ ОТДЕЛЬНО ОТ ОПРОСА ТРАФИКА. Ядро о хендшейках не уведомляет —
     узнать можно только спросив, и «сразу» упирается в частоту вопроса.
@@ -73,7 +80,7 @@ def watch(m: Migration) -> list[Greeting]:
     except HostError as e:
         log.warning("migration_watch: %s не опрошен: %s", iface, e)
         return []
-    notes: list[Greeting] = []
+    notes: list[tuple[Any, Greeting]] = []
     for dev in pending:
         p = peers.get(dev.public_key)
         if p is None or not p["last_handshake"]:
@@ -82,7 +89,7 @@ def watch(m: Migration) -> list[Greeting]:
             continue                      # опрос трафика успел раньше
         note = greeting(m, dev)
         if note is not None:
-            notes.append(note)
+            notes.append((dev, note))
     return notes
 
 
@@ -102,7 +109,7 @@ def ready(m: Migration) -> Optional[MigrationProgress]:
         if m.store.get(READY_ANNOUNCED):
             m.store.put(READY_ANNOUNCED, "")
         return None
-    p = m.progress()
+    p = m._progress()
     if p.clients_total == 0 or not p.complete:
         return None
     if m.store.get(READY_ANNOUNCED) == "1":
