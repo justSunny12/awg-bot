@@ -22,11 +22,11 @@ from awgbot.agent.updates.model import (AWAY, FETCH_FAILED, GENERATION, GUEST, H
                                         ArchiveWhy, Blocked, CheckFacts, Checked, FleetOut, MessageRef, PrevSwept,
                                         ReleaseRef, RunId, Skipped, StartFacts, Tag, Target, UpdatesState)
 from awgbot.agent.updates.self import _apply, _cache, _target, install
-from awgbot.agent.updates.self._common import DEFAULT_NOTE, Confirmed, UpdatePeer
+from awgbot.agent.updates.self._common import DEFAULT_NOTE, Confirmed, Live, UpdatePeer
 from awgbot.agent.updates.self._ports import Ports, SettingsWriteFailed
 from awgbot.proto.errors import ApiError, RemoteError
 
-__all__ = ["Ports", "SelfUpdate", "SettingsWriteFailed"]
+__all__ = ["DEFAULT_NOTE", "Live", "Ports", "SelfUpdate", "SettingsWriteFailed"]
 
 # такт набора на старте, когда набора в сборке нет: делать нечего
 _IDLE: Final = FleetOut(send=[], server="", step=None, facts=[], live=False, final=False)

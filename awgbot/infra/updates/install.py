@@ -37,10 +37,14 @@ class _Core:
         return bool(config.GUEST)
 
     def update(self) -> Any:
+        if config.GUEST:                                 # тело отказывает гостю раньше; порт — вторым замком
+            raise Refused("guest")
         from awgbot.infra import coreclient
         return coreclient.update()
 
     def unit(self) -> Any:
+        if config.GUEST:
+            raise Refused("guest")
         from awgbot.infra import coreclient
         return coreclient.unit()
 

@@ -19,8 +19,7 @@ agentports_updates_self.py — порты модуля своей установ
 from __future__ import annotations
 
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.updates.self._common import DEFAULT_NOTE, Live
-from awgbot.agent.updates.self.ops import Ports, SelfUpdate, SettingsWriteFailed
+from awgbot.agent.updates.self.ops import DEFAULT_NOTE, Live, Ports, SelfUpdate, SettingsWriteFailed
 from awgbot.common import config
 
 

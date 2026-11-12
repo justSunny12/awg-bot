@@ -169,14 +169,15 @@ async def _answer(path: str, chan: _Channel, argv: list[str], stdin=None) -> int
 
 async def test_a_botless_gateway_asks_on_its_terminal_and_the_answers_clear_the_card(
         server, vps, pi, fake_bot, monkeypatch, capsys):
-    """Шлюз без бота: раздел «без бота» принят (бота и так нет — без
-    перезапуска), вопросы администратора и почты встали и видны терминалу; карточка
+    """Шлюз без бота: раздел «без бота» принят; первый документ с env и link
+    доводит сопряжение — агент просит перезапуск полным входом (без бота),
+    вопросы администратора и почты встали и видны терминалу; карточка
     слота на сервере — «бота нет» и обе строки «ждёт решения на шлюзе» в
     варианте без бота. Ответы `awg-bot ask` уходят серверу сразу; после них
     карточка ничего не ждёт, аккаунты администратора на шлюзе — серверные,
     почта — своя."""
     res = _joined_without_bot(server, pi, monkeypatch)
-    assert "bot" in res["ack"]["applied"] and not res["restart"], res["ack"]
+    assert "bot" in res["ack"]["applied"] and res["restart"], res["ack"]
     assert set(res["ask"]) == {"admin", "mail"}, res["ask"]
     got = _card(server)
     assert set(got["wait"]) == {"admin", "mail"} and not {"admin", "mail", "bot"} & set(got["due"]), got
