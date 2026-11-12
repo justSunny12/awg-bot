@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+import secrets
+
 from datetime import timedelta
 from typing import Callable, Final, Mapping, Sequence
 
@@ -74,6 +76,7 @@ class Firewall:
         self.clock: Final = clock
         self.p: Final = ports
         self._actor: Final = actor
+        self.token: Final = secrets.token_hex(4)         # экземпляр модуля: чья аренда итога на время доставки
 
     # ── общее ────────────────────────────────────────────────────────────────
     def refusal(self, e: Refused) -> ApiError:
@@ -135,7 +138,7 @@ class Firewall:
 
     def trial(self) -> Trial | None:
         with self.store.snapshot():
-            rec = self.store.trial()
+            rec = _trial.live(self)
         return None if rec is None else _trial.trial_of(self, rec)
 
     def last(self) -> TrialEnd | None:
@@ -148,7 +151,7 @@ class Firewall:
 
     def due(self) -> Moment | None:
         with self.store.snapshot():
-            rec = self.store.trial()
+            rec = _trial.live(self)
         if rec is None:
             return None
         until = self.clock.parse(_trial.trial_of(self, rec).until)

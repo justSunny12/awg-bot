@@ -25,6 +25,14 @@
 никто: запись закрывается с `told = false`, и такт отдаёт его, пока его не
 назовут доставленным. Неотданные итоги прежних проб не затираются следующей:
 они едут в записи последней (`untold`).
+
+Два процесса над одной базой (бот и команда терминала). Начало пробы сначала
+занимает запись (`phase: "starting"`), потом ставит пробную таблицу: второй
+старт видит запись и до службы хоста не доходит — иначе он подменил бы пробную
+таблицу первого. Занятая и брошенная запись (процесс упал до постановки) —
+не проба: её молча убирает такт. Итог, который такт отдал вызывающему, на
+время доставки арендован экземпляром модуля: сосед в это время его не отдаёт
+(иначе два сообщения), а не доставленный — отдаёт после срока аренды.
 """
 from __future__ import annotations
 
@@ -46,6 +54,9 @@ ROLLED: Final = "rolled"
 EXPIRED: Final = "expired"
 CUT: Final = "cut"
 CONFIRMING: Final = "confirming"
+STARTING: Final = "starting"                             # запись занята началом пробы, пробная таблица ещё не встала
+START_GRACE_S: Final = 20                                # сколько занятая запись без пробы в ядре считается идущим стартом
+TELL_LEASE_S: Final = 30                                 # аренда итога на время доставки
 SLACK_S: Final = 2                                       # проба, снятая за столько до срока, — «срок вышел»
 UNTOLD_KEEP: Final = 4                                   # сколько неотданных итогов прежних проб держать
 
@@ -123,14 +134,18 @@ def _untold_of(done: Rec | None) -> list[Rec]:
     return [e for e in done.get("untold") or [] if isinstance(e, dict) and e.get("id")]
 
 
-def close(fw: "Firewall", rec: Rec, outcome: str, by: By | None = None, *, told: bool = False) -> TrialEnd:
+def close(fw: "Firewall", rec: Rec, outcome: str, by: By | None = None, *, told: bool = False,
+          off: bool = False) -> TrialEnd:
     """Закрыть запись (вызывающий держит замок записи). `now` — что действует
     по настройкам на этот момент: итог говорит «вернулось» по факту — пробу
     могло снять действие, само сменившее фильтр. `told` — итог уходит
-    вызывающему в ответе, сообщит он сам."""
-    done = {k: v for k, v in rec.items() if k != "phase"}
+    вызывающему в ответе, сообщит он сам. `off` — пробу сняло выключение фильтра:
+    подтверждение, заставшее запись закрытой, оставит фильтр выключенным."""
+    done = {k: v for k, v in rec.items() if k not in ("phase", "at")}
     if by is not None:
         done["ended_by"] = by_rec(by)
+    if off:
+        done["off"] = True
     done["now"] = fw.p.settings.allow() if fw.p.settings.enabled() else None
     done["outcome"] = outcome
     done["told"] = bool(told)
@@ -159,7 +174,8 @@ def _try_end(fw: "Firewall") -> None:
         raise fw.refusal(e) from None
 
 
-def _take(fw: "Firewall", trial: int, outcome: str | Judge, by: By | None = None) -> tuple[TrialEnd, bool]:
+def _take(fw: "Firewall", trial: int, outcome: str | Judge, by: By | None = None, *,
+          off: bool = False) -> tuple[TrialEnd, bool]:
     """Итог пробы `trial` — вызывающему: (итог, `fresh` — сообщить его должен он).
     Запись открыта — закрывается здесь (итог считается под замком, по свежей
     записи) с `told = true`. Уже закрыта другим — её итог; он ещё не отдан —
@@ -168,7 +184,7 @@ def _take(fw: "Firewall", trial: int, outcome: str | Judge, by: By | None = None
         rec = fw.store.trial()
         if rec is not None and int(rec["id"]) == trial:
             what = outcome(rec) if callable(outcome) else outcome
-            return close(fw, rec, what, by, told=True), True
+            return close(fw, rec, what, by, told=True, off=off), True
         done = fw.store.last()
         if done is not None and int(done["id"]) == trial:
             fresh = not done.get("told", True)
@@ -190,35 +206,85 @@ def _close_untold(fw: "Firewall", trial: int, outcome: str | Judge) -> None:
             close(fw, rec, outcome(rec) if callable(outcome) else outcome)
 
 
+def _starting(rec: Rec | None) -> bool:
+    return rec is not None and rec.get("phase") == STARTING
+
+
+def _abandoned(fw: "Firewall", rec: Rec) -> bool:
+    """Занятая запись, чей старт не дошёл до пробной таблицы и уже не дойдёт (процесс упал)."""
+    return _starting(rec) and _epoch(fw) - float(rec.get("at") or 0) > START_GRACE_S
+
+
+def _drop_claim(fw: "Firewall", tid: int) -> None:
+    """Убрать занятую запись `tid`, если она ещё занята этим стартом: пробы не было — итога нет."""
+    with fw.store.tx(immediate=True):
+        cur = fw.store.trial()
+        if cur is not None and int(cur["id"]) == tid and _starting(cur):
+            fw.store.trial_put(None)
+
+
+def live(fw: "Firewall") -> Rec | None:
+    """Запись идущей пробы; занятая началом (пробная таблица ещё не встала) — не проба."""
+    rec = fw.store.trial()
+    return None if _starting(rec) else rec
+
+
 def start(fw: "Firewall", allow: list[str], seconds: int, by: By) -> Trial:
     with fw.store.snapshot():
         rec = fw.store.trial()
-    if rec is not None:
+    if rec is not None and _starting(rec):
+        if not _abandoned(fw, rec):
+            raise ApiError("failed", {"why": TRIAL_RUNNING})   # сосед начинает пробу прямо сейчас
+        _drop_claim(fw, int(rec["id"]))
+    elif rec is not None:
         if _left(fw) > 0:
             raise ApiError("failed", {"why": TRIAL_RUNNING})
         # прежняя кончилась, а запись осталась: закрывается здесь, её итог отдаст такт
         _close_untold(fw, int(rec["id"]), lambda r: ended(fw, r))
+    base = fw.p.settings.allow()
+    was = list(base) if fw.p.settings.enabled() else None
+    # запись занимается ДО пробной таблицы: второй старт (сосед-процесс) увидит её и до службы хоста не
+    # дойдёт — постановка поверх идущей пробы молча подменила бы её таблицу
+    with fw.store.tx(immediate=True):
+        if fw.store.trial() is not None:
+            raise ApiError("failed", {"why": TRIAL_RUNNING})
+        prev = fw.store.last()
+        tid = int((prev or {}).get("id") or 0) + 1
+        new: Rec = {"id": tid, "until": _epoch(fw) + int(seconds), "at": _epoch(fw),
+                    "seconds": int(seconds), "allow": list(allow), "was": was, "base": list(base),
+                    "kind": "on" if was is None else "list", "by": by_rec(by), "msg": 0, "phase": STARTING}
+        fw.store.trial_put(new)
     try:
         st = fw.p.core.host_state()
         if int(st.try_left) > 0:
-            # проба в ядре без записи: её начал другой процесс, запись ещё не легла — вторая
-            # постановка молча подменила бы его таблицу
+            # проба в ядре без записи (её начал процесс прежней сборки): вторая постановка
+            # молча подменила бы его таблицу
             raise ApiError("failed", {"why": TRIAL_RUNNING})
         if not st.accepted:
             fw.sync()                                    # пробе есть куда возвращаться
-        base = fw.p.settings.allow()
-        was = list(base) if fw.p.settings.enabled() else None
         fw.p.core.host_try(fw.spec(allow=allow, filter=True).host, int(seconds))
     except Refused as e:
+        _drop_claim(fw, tid)
         raise fw.refusal(e) from None
+    except BaseException:
+        _drop_claim(fw, tid)
+        raise
     with fw.store.tx(immediate=True):
-        if fw.store.trial() is not None:
-            raise ApiError("failed", {"why": TRIAL_RUNNING})   # запись другого легла, пока шла постановка
-        prev = fw.store.last()
-        new: Rec = {"id": int((prev or {}).get("id") or 0) + 1, "until": _epoch(fw) + int(seconds),
-                    "seconds": int(seconds), "allow": list(allow), "was": was, "base": list(base),
-                    "kind": "on" if was is None else "list", "by": by_rec(by), "msg": 0}
-        fw.store.trial_put(new)
+        cur = fw.store.trial()
+        mine = cur is not None and int(cur["id"]) == tid and _starting(cur)
+        if mine:
+            assert cur is not None
+            new = {k: v for k, v in cur.items() if k not in ("phase", "at")}
+            new["until"] = _epoch(fw) + int(seconds)     # срок — от постановки, а не от занятия записи
+            fw.store.trial_put(new)
+    if not mine:
+        # занятую запись закрыл или убрал сосед (выключение фильтра, брошенной сочли): проба без записи
+        # не нужна — снять её, пробовать заново
+        try:
+            fw.p.core.host_try_end()
+        except Refused:
+            pass                                         # снимет срок
+        raise ApiError("failed", {"why": TRIAL_GONE})
     return trial_of(fw, new)
 
 
@@ -256,7 +322,7 @@ def _unconfirm(fw: "Firewall", rec: Rec) -> None:
 
 def confirm(fw: "Firewall", trial: int) -> TrialEnd:
     with fw.store.snapshot():
-        rec = fw.store.trial()
+        rec = live(fw)
         if rec is None or (trial and int(rec["id"]) != int(trial)):
             raise _gone(fw, trial)
     tid = int(rec["id"])
@@ -280,6 +346,15 @@ def confirm(fw: "Firewall", trial: int) -> TrialEnd:
                 raise _gone(fw, tid)
             fw.store.trial_put({**cur, "phase": CONFIRMING})   # до настроек: постановка в окне — «подтверждена»
         settings.put(allow=list(rec.get("allow") or []), enabled=True)
+        # между отметкой и настройками сосед мог снять пробу (откат, выключение): он настроек подтверждения
+        # ещё не видел и их не возвращал. Запись закрыта не подтверждением — настройки назад и её итог:
+        # иначе при итоге «отменена» принятым стал бы фильтр с непроверенным списком
+        with fw.store.tx(immediate=True):
+            cur = fw.store.trial()
+            done = fw.store.last() if cur is None or int(cur["id"]) != tid else None
+        if done is not None and int(done.get("id") or 0) == tid and done.get("outcome") != CONFIRMED:
+            _yield_settings(fw, rec, done, prev_allow, prev_enabled)
+            return _take(fw, tid, CONFIRMED)[0]
     try:
         _put.put(fw, fw.spec().host)
     except Refused as e:
@@ -304,18 +379,40 @@ def confirm(fw: "Firewall", trial: int) -> TrialEnd:
         fw.p.core.host_try_end()                         # принятая совпала с пробной — постановка была пустой
     except Refused:
         pass                                             # таблица уже принята: пробу снимет срок, итог тот же
-    return _take(fw, tid, CONFIRMED)[0]
+    end = _take(fw, tid, CONFIRMED)[0]
+    if end.outcome != CONFIRMED:
+        # запись в окне постановки закрыл сосед не подтверждением: настройки — как он их оставил (свои —
+        # назад), принятая таблица — по ним (отказ — не беда: вернёт сверка)
+        with fw.store.snapshot():
+            done = fw.store.last()
+        if done is not None and int(done.get("id") or 0) == tid:
+            _yield_settings(fw, rec, done, prev_allow, prev_enabled)
+        try:
+            _put.put(fw, fw.spec().host)
+        except Refused:
+            pass
+    return end
+
+
+def _yield_settings(fw: "Firewall", rec: Rec, done: Rec, prev_allow: list[str], prev_enabled: bool) -> None:
+    """Пробу в окне подтверждения снял сосед (откат, выключение), не видевший настроек подтверждения:
+    если в настройках всё ещё оно — вернуть прежние; пробу сняло выключение фильтра — выключенным."""
+    settings = fw.p.settings
+    if settings.enabled() and settings.allow() == list(rec.get("allow") or []):
+        settings.put(allow=prev_allow, enabled=False if done.get("off") else prev_enabled)
 
 
 def rollback(fw: "Firewall", trial: int, by: By) -> RolledBack:
     closed = 0
     with fw.store.snapshot():
-        rec = fw.store.trial()
+        rec = live(fw)
         if rec is None or (trial and int(rec["id"]) != int(trial)):
             done = fw.store.last()
-            if done is None or (trial and int(done["id"]) != int(trial)):
+            # кончившаяся проба с этим номером — последняя или одна из тех, чей итог ещё никому не отдан
+            known = [int(done["id"])] + [int(e["id"]) for e in _untold_of(done)] if done is not None else []
+            if not known or (trial and int(trial) not in known):
                 raise ApiError("failed", {"why": TRIAL_GONE})
-            closed = int(done["id"])
+            closed = int(trial) if trial else known[0]
     if closed:
         # кончилась раньше: ничего не откатывается — её итог; его ещё никто не получил
         # (закрыла постановка или такт не успел) — он отдаётся этим ответом
@@ -335,22 +432,25 @@ def rollback(fw: "Firewall", trial: int, by: By) -> RolledBack:
 def cancel(fw: "Firewall", by: By) -> TrialEnd | None:
     """Снять идущую пробу, потому что фильтр выключают целиком; пробы нет — `None`."""
     with fw.store.snapshot():
-        rec = fw.store.trial()
+        rec = live(fw)
     if rec is None:
         return None
     tid = int(rec["id"])
     if _left(fw) <= 0:
         # срок уже вышел, такт об этом ещё не сказал: исход — по факту, но назван и тот, кто выключил
-        return _take(fw, tid, lambda r: ended(fw, r), by)[0]
+        return _take(fw, tid, lambda r: ended(fw, r), by, off=True)[0]
     _unconfirm(fw, rec)
     _try_end(fw)
-    return _take(fw, tid, ROLLED, by)[0]
+    return _take(fw, tid, ROLLED, by, off=True)[0]
 
 
 def tick(fw: "Firewall") -> list[TrialEnd]:
     with fw.store.snapshot():
         rec = fw.store.trial()
-    if rec is not None:
+    if rec is not None and _starting(rec):
+        if _abandoned(fw, rec):
+            _drop_claim(fw, int(rec["id"]))              # старт не дошёл до пробы: записи нет, итога нет
+    elif rec is not None:
         try:
             left = int(fw.p.core.host_state().try_left)
         except Refused:
@@ -359,11 +459,34 @@ def tick(fw: "Firewall") -> list[TrialEnd]:
             _close_untold(fw, int(rec["id"]), lambda r: ended(fw, r))
     with fw.store.snapshot():
         done = fw.store.last()
-    if done is None:
+    if done is None or (done.get("told", True) and not _untold_of(done)):
         return []
-    out = [end_of({**e, "told": False}) for e in _untold_of(done)]
-    if not done.get("told", True):
-        out.append(end_of(done))
+    # итог отдаётся вызывающему в аренду на время доставки: сосед-процесс его в это время не отдаст
+    now = _epoch(fw)
+    out: list[TrialEnd] = []
+    with fw.store.tx(immediate=True):
+        done = fw.store.last()
+        if done is None:
+            return []
+
+        def mine(e: Rec) -> bool:
+            held = e.get("telling")
+            lease: Rec = held if isinstance(held, dict) else {}
+            return lease.get("by") == fw.token or float(lease.get("until") or 0) <= now
+
+        lease = {"by": fw.token, "until": now + TELL_LEASE_S}
+        untold = []
+        for e in _untold_of(done):
+            if mine(e):
+                out.append(end_of({**e, "told": False}))
+                e = {**e, "telling": lease}
+            untold.append(e)
+        new = {**done, "untold": untold} if untold else {k: v for k, v in done.items() if k != "untold"}
+        if not done.get("told", True) and mine(done):
+            out.append(end_of(done))
+            new["telling"] = lease
+        if out:
+            fw.store.last_put(new)
     return out
 
 

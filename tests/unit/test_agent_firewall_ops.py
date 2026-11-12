@@ -301,7 +301,7 @@ def test_a_placement_by_another_process_in_the_window_cuts_the_trial_once(st, ot
     assert other.sync() == "nat"
     assert st.fw.trial() is None and other.trial() is None, "запись осталась после снятия пробы"
     assert [(e.id, e.outcome) for e in st.fw.tick()] == [(trial.id, "cut")]
-    assert [(e.id, e.outcome) for e in other.tick()] == [(trial.id, "cut")], "у второго процесса итог другой"
+    assert other.tick() == [], "итог, который доставляет первый процесс, отдан и второму"
     assert other.told(trial.id) and st.fw.tick() == [] and other.tick() == [], "итог пришёл второй раз"
     assert not st.fw.told(trial.id)
 

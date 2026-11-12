@@ -308,7 +308,8 @@ def test_a_placement_by_the_bot_closes_the_terminal_trial_and_the_terminal_sees_
         term.fw.confirm(trial.id)
     assert _why(e) == m.TRIAL_GONE and e.value.data.get("outcome") == "cut"
     assert (st.settings.list, st.settings.on) == ([A, B], True), "обрыв пробы записал её список"
-    assert _untold(bot, term) == [[trial.id], [trial.id]], "итог обрыва никому не отдан"
+    # итог берёт один: пока он его доставляет, сосед тот же итог не отдаёт (иначе два сообщения в чате)
+    assert _untold(bot, term) == [[trial.id], []], "итог обрыва не отдан или отдан обоим"
     got = term.fw.rollback(trial.id)
     assert got.fresh and got.end.outcome == "cut"
     assert _untold(bot, term) == [[], []], "итог, взятый откатом терминала, бот отдаёт ещё раз"
@@ -372,7 +373,7 @@ def test_a_confirm_crashed_in_the_terminal_whose_term_ran_out_is_confirmed_by_th
     st.tick(61)
     ends = bot.fw.tick()
     assert [(e.id, e.outcome) for e in ends] == [(trial.id, "confirmed")], "настройки записаны, а итог не «подтверждена»"
-    assert [e.id for e in term.fw.tick()] == [trial.id]
+    assert [e.id for e in term.fw.tick()] == [], "итог, который доставляет бот, отдан и терминалу"
     assert bot.fw.told(trial.id) and not term.fw.told(trial.id), "итог отдан двум получателям"
     assert bot.fw.sync() == "applied" and st.core.accepted == _spec(bot, A), "сверка не доставила подтверждённую таблицу"
 
@@ -408,13 +409,19 @@ def test_two_starts_past_the_host_check_leave_the_table_of_the_recorded_trial(st
     одна — и в ядре должна стоять таблица именно этой пробы: иначе человек
     проверяет вход одной таблицей, а подтверждение примет другую."""
     term.fw.sync()
-    term.core.after["host_state"] = lambda: bot.fw.trial_start([B], 60)
-    with pytest.raises(ApiError) as e:
-        term.fw.trial_start([A], 60)
-    assert _why(e) == m.TRIAL_RUNNING
+    lost: list = []
+
+    def other() -> None:
+        try:
+            bot.fw.trial_start([B], 60)
+        except ApiError as e:
+            lost.append(e.data.get("why"))
+    term.core.after["host_state"] = other
+    trial = term.fw.trial_start([A], 60)                 # запись занята до службы хоста: сосед до неё не дошёл
+    assert lost == [m.TRIAL_RUNNING], "второй старт не отказан"
     rec = bot.fw.trial()
-    assert rec is not None and rec.allow == [B]
-    assert st.core.live() == _spec(bot, B), "в ядре пробная таблица отказанного старта, а запись — другой пробы"
+    assert rec is not None and rec.id == trial.id and rec.allow == [A]
+    assert st.core.live() == _spec(term, A), "в ядре пробная таблица отказанного старта, а запись — другой пробы"
 
 
 # ── итог: такт бота и опрос терминала наперегонки ───────────────────────────
@@ -424,8 +431,8 @@ def test_the_tick_and_the_poll_over_an_expired_trial_hand_the_outcome_to_one_rec
     st.tick(61)
     term_seen: list = []
     bot.core.after["host_state"] = lambda: term_seen.append([e.id for e in term.fw.tick()])
-    ends = bot.fw.tick()                                 # терминал закрыл запись в окне такта бота
-    assert term_seen == [[trial.id]] and [e.id for e in ends] == [trial.id], "итог потерян одним из процессов"
+    ends = bot.fw.tick()                                 # терминал закрыл запись в окне такта бота и взял итог
+    assert term_seen == [[trial.id]] and [e.id for e in ends] == [], "итог не взят никем или взят обоими"
     assert bot.fw.last().outcome == "expired"
     claims = [term.fw.told(trial.id), bot.fw.told(trial.id)]
     assert claims == [True, False], "отметку «доставлено» получили оба или никто"
@@ -465,13 +472,13 @@ def _three_untold(st: Stand, bot: _Proc, term: _Proc) -> list[int]:
 def test_untold_outcomes_of_several_trials_go_each_to_exactly_one_receiver(st, bot, term):
     ids = _three_untold(st, bot, term)
     seen_bot, seen_term = [e.id for e in bot.fw.tick()], [e.id for e in term.fw.tick()]
-    assert seen_bot == seen_term == ids, "один из процессов видит не все неотданные итоги"
-    taken: dict[int, list[str]] = {i: [] for i in ids}
-    for i in ids:                                        # оба пытаются отметить каждый — вразнобой
-        for name, p in (("bot", bot), ("term", term)) if i % 2 else (("term", term), ("bot", bot)):
-            if p.fw.told(i):
-                taken[i].append(name)
-    assert all(len(v) == 1 for v in taken.values()), taken
+    assert seen_bot == ids and seen_term == [], "итоги, которые доставляет бот, отданы и терминалу (или не все — боту)"
+    assert bot.fw.told(ids[0]) and not term.fw.told(ids[0]), "доставленный итог отмечен дважды"
+    assert [e.id for e in bot.fw.tick()] == ids[1:], "свою недоставленную часть бот повторить не может"
+    st.tick(31)                                          # бот так и не доставил: срок его аренды вышел
+    assert [e.id for e in term.fw.tick()] == ids[1:], "недоставленные итоги после срока аренды не отдаются соседу"
+    for i in ids[1:]:
+        assert term.fw.told(i) and not bot.fw.told(i)
     assert _untold(bot, term) == [[], []]
 
 
@@ -481,5 +488,7 @@ def test_an_untold_outcome_taken_by_a_rollback_in_one_process_is_not_given_by_th
     assert got.fresh and got.end.outcome == "expired"
     assert not bot.fw.told(ids[0]), "итог, взятый откатом терминала, бот отметил ещё раз"
     assert [e.id for e in bot.fw.tick()] == ids[1:]
-    assert not term.fw.rollback(ids[0]).fresh
+    with pytest.raises(ApiError) as e:                   # итог отдан — о давней пробе модуль больше не помнит
+        term.fw.rollback(ids[0])
+    assert _why(e) == m.TRIAL_GONE
 
