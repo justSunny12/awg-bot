@@ -53,8 +53,14 @@ class _Services(base._Services):
     def guest_hook_watch_fast(self):
         return False
 
-    def guest_can_take_tg(self):
+    def guest_can_take_tg(self, fenced_ok=False):
         return True
+
+    def guest_webhook_ours(self):
+        had = bool(self.__dict__.pop("_guest_hook_foreign", None))
+        if had:
+            rsvzone.HOOK_FOREIGN_FILE.unlink(missing_ok=True)
+        return had
 
     def guest_state(self):
         return {}
@@ -243,5 +249,20 @@ async def test_the_explicit_word_sets_the_webhook_without_asking(gw, hook):
         gw.ctl.tg_go = gw.ctl.tg_foreign_ack = True
         await gw.tick()
         assert (gw.wh.asked, gw.wh.set_calls) == (0, 1), "явное слово бота резерва перепроверено у Telegram"
+    finally:
+        await _end(gw, task)
+
+
+async def test_a_webhook_set_by_the_explicit_word_lifts_the_mark_and_tells_the_reserve(gw):
+    """Поставлен по явному слову при отметке «вебхук не здесь»: отметка снята (с ней и ограждение решений),
+    боту резерва — «снова мой»: иначе гость с вебхуком так и не писал бы решений."""
+    rsvzone.write_private(rsvzone.HOOK_FOREIGN_FILE, "2026-11-01T10:00:00+05:00")
+    task = await _run(gw)
+    try:
+        gw.ctl.tg_go = gw.ctl.tg_foreign_ack = True
+        await gw.tick()
+        assert gw.wh.set_calls == 1 and not gw.services.guest_hook_foreign(), "отметка пережила постановку по явному слову"
+        assert not rsvzone.HOOK_FOREIGN_FILE.exists()
+        assert gw.ctl.sent.count("webhook") == 1 and "tg_taken" in gw.ctl.sent
     finally:
         await _end(gw, task)

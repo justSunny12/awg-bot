@@ -316,3 +316,18 @@ def test_a_line_without_this_server_makes_no_candidate(c):
     c.view(1, "uns")
     acts = c.tick() + c.run(T_UP + 5)
     assert acts == [] and c.s.reserve_quorum_candidate_view() == {}
+
+
+def test_a_quiet_tie_window_keeps_the_fact_that_the_primary_admin_was_called(c):
+    c.b.peer_admin_opened(True)
+    c.own("uns")
+    c.tick()
+    since = str(_code(c).get("since") or "")
+    assert _code(c).get("told")
+    c.s.reserve_code_window_set(False, by="quorum", quiet=True)
+    c.s.reserve_code_window_quiet(True)                   # ничья: окно того же эпизода без уведомлений
+    assert _code(c).get("told"), "тихое окно стёрло, что администратора основы уже звали"
+    c.s.reserve_code_window_quiet(False)
+    assert _code(c).get("told")
+    ns = notes(c.s.reserve_code_window_set(True, since=since, n=1, v=3, t=2))
+    assert len(ns) == 1 and ns[0].silent and not ns[0].force_sound, "после ничьей — повторный запрос со звуком"

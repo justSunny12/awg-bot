@@ -55,9 +55,11 @@ class ReserveGuestJournalMixin:
         meta = self.db.jrn_meta()
         return {"e": int(meta["epoch"]), "last": self.db.jrn_last_i(), "fork": int(meta["fork_i"])}
 
-    def guest_can_take_tg(self) -> bool:
+    def guest_can_take_tg(self, fenced_ok: bool = False) -> bool:
         """Ставить ли вебхук: не при пульте у основы (поле `tg_hold` слова `state` бота резерва —
-        pult/peer); с журналом — только держателем (следующий ждёт передачи бота)."""
+        pult/peer); с журналом — только держателем (следующий ждёт передачи бота). `fenced_ok` —
+        эпоха своя, а права записи нет из-за отметки «вебхук не здесь»: по явному слову бота резерва
+        вебхук ставится — он и вернёт право записи."""
         hold = str(self.guest_state().get("tg_hold") or "")
         if hold:
             if self.__dict__.get("_guest_hold_told") != hold:
@@ -67,7 +69,8 @@ class ReserveGuestJournalMixin:
         self.__dict__.pop("_guest_hold_told", None)
         if not self.guest_jrn_on():
             return True
-        return self.db.jrn_meta()["role"] == "holder"
+        meta = self.db.jrn_meta()
+        return meta["role"] == "holder" or (fenced_ok and meta["holder"] == "self")
 
     def _gj(self) -> dict:
         s = self.__dict__.get("_gj_d")

@@ -687,3 +687,18 @@ def test_a_new_k_means_a_snapshot_with_a_reset(duo):
     assert duo.a.reserve_jrn_tick() == []
     built = duo.snapshot()
     assert built["jrn"]["reset"] is True and _kept(duo) == []
+
+
+def test_a_changed_record_name_makes_a_new_package_on_the_timer(duo, monkeypatch):
+    """Конверт DNS едет в пакете: сменилось имя записи (адрес сервера) — у резерва не должен остаться
+    конверт со старым именем, хотя данные пользователей не менялись."""
+    from awgbot.common import settings
+    duo.journal_on()
+    duo.a.rsv_update("rsv_dns", provider="cloudflare", token="DUMMY-token")
+    duo.a.reserve_pkg_build(force=True)
+    assert duo.a.reserve_pkg_build() is None, "подготовка: пакет собрался без изменений"
+    real = settings.get
+    monkeypatch.setattr(settings, "get", lambda key, default=None: "vpn-new.example.net"
+                        if key == "app.network.server_host" else real(key, default))
+    assert duo.a.reserve_pkg_build() is not None, "имя записи сменилось, а пакет по таймеру не собрался"
+    assert duo.a.reserve_pkg_build() is None, "пакет собирается снова и снова"

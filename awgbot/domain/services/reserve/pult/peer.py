@@ -41,7 +41,7 @@ class ReservePultPeerMixin:
             log.info("резерв: «%s» отдаёт Telegram, а её пользователей у меня нет — пропущено", name)
             return []
         # отметка «вебхук не здесь» гостя (её снял пульт основы) — прошлая: следующую снова сказать админу
-        self.rsv_update("rsv_in", pult_back=str(at or ""), webhook_foreign=False)
+        self.rsv_update("rsv_in", pult_back=str(at or ""), pult_retaken="", webhook_foreign=False)
         log.warning("резерв: «%s» отдаёт Telegram своего бота — гостю снова ставить вебхук", name)
         return [("guest", "tg_retake", {})]
 

@@ -137,7 +137,7 @@ async def run_guest() -> None:
                 log.info("гость: пул вебхука не перечитан: %s", e)
         again = _retake_begin(ctl, tg_set)                # основа отдала Telegram (пульт): вебхук снова
         if not tg_set.is_set() and wh is not None and (ctl.take_tg.is_set() or rsvzone.TG_TAKE_FILE.exists()) \
-                and await asyncio.to_thread(services.guest_tg_may_take, ctl.tg_go, ctl.tg_foreign_ack) \
+                and await asyncio.to_thread(services.guest_tg_may_take, ctl.tg_go, ctl.tg_foreign_ack or again) \
                 and not (not again and await _hook_taken_away(wh, bot, services, ctl)):
             # слово бота резерва (не при пульте у основы); с журналом — только держателем
             if await wh.set_webhook(bot, dp):
@@ -147,6 +147,10 @@ async def run_guest() -> None:
                 if again:
                     await _retake_done(ctl, services)
                 else:
+                    # поставлен по явному слову при отметке «вебхук не здесь»: отметка и ограждение — прочь,
+                    # боту резерва — «снова мой»
+                    if await asyncio.to_thread(services.guest_webhook_ours):
+                        await ctl.send("webhook", {"ours": True})
                     await ctl.send("tg_taken")
                     ttl = int(rsvzone.read_json(rsvzone.RUN_DIR / "pkg.json").get("ttl") or 0)
                     notify_at["t"] = asyncio.get_running_loop().time() + max(MOVE_NOTIFY_DELAY_S, ttl)   # не раньше TTL записи
@@ -291,6 +295,7 @@ async def _retake_done(ctl, services) -> None:
     переезжали."""
     ctl.retake.clear()
     await asyncio.to_thread(services.guest_webhook_ours)
+    await ctl.send("webhook", {"ours": True})            # бот резерва: повторная постановка после пульта подтверждена
     log.warning("гость: вебхук снова поставлен — Telegram бота снова здесь")
 
 

@@ -151,12 +151,15 @@ class ReserveCodeWindowMixin:
         if open_ and self.reserve_zone_free():
             if not cw.get("open") and not cw.get("pending"):
                 since = timeutil.now_iso()
-                self.rsv_update("rsv_view", code={"open": True, "since": since, "told": False, "tries": self._code_tries(cw),
+                # эпизод прежнего окна продолжается — помнится и то, что администратора основы в нём уже звали
+                self.rsv_update("rsv_view", code={"open": True, "since": since, "tries": self._code_tries(cw),
+                                                  "told": bool(cw.get("told")) if cw.get("episode") else False,
                                                   "episode": str(cw.get("episode") or since), "by": "tie"})
                 log.warning("резерв: ничья — приём аварийного кода открыт")
         elif not open_ and cw.get("open"):
             self.rsv_update("rsv_view", code={"open": False, "closed_why": "tie_over", "closed_at": timeutil.now_iso(),
-                                              "episode": str(cw.get("episode") or ""), "told": False, "tries": self._code_tries(cw)})
+                                              "episode": str(cw.get("episode") or ""), "told": bool(cw.get("told")),
+                                              "tries": self._code_tries(cw)})
             log.info("резерв: приём аварийного кода закрыт (ничьей нет)")
         return []
 

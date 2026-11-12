@@ -224,6 +224,9 @@ class ReserveGuestMixin:
         from awgbot.infra import rsvzone
         cur = self.rsv_get("rsv_in")
         if body.get("ours"):
+            back = str(cur.get("pult_back") or "")
+            if back and back != str(cur.get("pult_retaken") or ""):
+                self.rsv_update("rsv_in", pult_retaken=back)  # повторная постановка после пульта подтверждена
             if cur.get("webhook_foreign"):
                 self.rsv_update("rsv_in", webhook_foreign=False)
                 log.info("резерв: вебхук бота «%s» снова у гостя", self.reserve_peer_name())
@@ -356,7 +359,9 @@ class ReserveGuestMixin:
                 log.info("гость: вебхук пока не ставлю — %s", why)
             return False
         self.__dict__.pop("_guest_tg_wait_why", None)
-        return self.guest_can_take_tg()
+        # отметка «вебхук не здесь» сама ограждает базу (держатель без права записи), а снимает ограждение
+        # только вебхук, снова поставленный здесь: по явному слову ограждённому этой отметкой ставить можно
+        return self.guest_can_take_tg(fenced_ok=bool(foreign_ack and self.guest_hook_foreign()))
 
     GUEST_BLOCKS_RESEND_S = 120
 

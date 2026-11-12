@@ -117,7 +117,12 @@ class ReserveInboundTgWaitMixin:
                 log.info("резерв: боту основы у меня — ставить вебхук")
         # основа отдала Telegram после пульта (`pult_back`) — я знаю, что вебхук был не у гостя, и всё же
         # отдаю его сюда: гость с отметкой «вебхук не здесь» без этого знания не поставил бы
-        return {"go": not why, "foreign": bool(inn.get("webhook_foreign") or inn.get("pult_back"))}
+        # …но только пока гость эту постановку не подтвердил: отметка пульта живёт до нового открытия, и
+        # с ней гость после перезапуска пропускал бы сверку вебхука с Telegram, даже когда основа позже
+        # забрала бота другим путём
+        back = str(inn.get("pult_back") or "")
+        return {"go": not why,
+                "foreign": bool(inn.get("webhook_foreign") or (back and back != str(inn.get("pult_retaken") or "")))}
 
     def reserve_guest_webhook_hold_why(self, inn: dict | None = None) -> str:
         """Единственное решение бота резерва «можно ли гостю (боту основы у меня) ставить

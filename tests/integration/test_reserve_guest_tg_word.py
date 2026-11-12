@@ -277,3 +277,20 @@ async def test_a_guest_with_the_mark_tells_the_reserve_in_hello_before_the_word(
 
 async def _no_actions(acts):
     return None
+
+
+def test_the_explicit_word_after_a_pult_lasts_until_the_guest_confirms_the_webhook(host):
+    """Основа отдала Telegram после пульта: гостю — явное слово (вебхук был не у него). Гость поставил и
+    сказал «снова мой» — слово больше не явное: иначе до нового открытия гость после перезапуска не сверял
+    бы вебхук с Telegram, и основа, забравшая бота позже, осталась бы без него."""
+    _episode(host)
+    at = "2026-11-01T10:00:00+05:00"
+    rm.st_in(host.svc, out="away", tg_pult=at, **{"in": "serving"})
+    host.svc.reserve_pult_back_in(at)
+    assert host.svc.reserve_guest_tg_view() == {"go": True, "foreign": True}
+    host.svc.reserve_guest_webhook_in({"ours": True})
+    assert host.svc.reserve_guest_tg_view() == {"go": True, "foreign": False}, "отметка пульта держит явное слово навсегда"
+    later = "2026-11-01T12:00:00+05:00"
+    rm.st_in(host.svc, out="away", tg_pult=later, **{"in": "serving"})
+    host.svc.reserve_pult_back_in(later)
+    assert host.svc.reserve_guest_tg_view()["foreign"], "следующий пульт — снова явное слово"

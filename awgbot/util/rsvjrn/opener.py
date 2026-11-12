@@ -123,6 +123,11 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
             res.epoch, res.role, holder = base_e, "follower", "peer"
         else:
             res.epoch, res.role, holder = base_e + 1, "holder", "self"
+        if guest_e and res.epoch != guest_e:
+            # гость открыт под эпохой выше своей прежней: его события после точки расхождения — под неё же
+            # (эпоха — метка периода писателя, как при подъёме эпохи держателем): отправка основе и «всё
+            # отдано» считают только события своей эпохи — под прежней они не ушли бы никогда
+            con.execute("UPDATE jrn_events SET e = ? WHERE i > ? AND e = ?", (res.epoch, fork, guest_e))
         last_guest = guest_ev[-1].i if guest_ev else fork
         if last_b:                                             # счёт пачек гостя — после записанных им
             con.execute("UPDATE jrn_meta SET cnt_bn = ?, cnt_ack = ? WHERE id = 1", (last_b, last_b))

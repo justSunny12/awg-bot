@@ -386,6 +386,11 @@ def test_a_guest_journal_under_an_epoch_the_line_has_passed_opens_above_the_know
     assert (m["epoch"], m["holder"], m["role"]) == (g_epoch + 2, "self", "holder"), \
         f"гость открыт под эпохой {m['epoch']} при известной {g_epoch + 1}"
     assert res.epoch == g_epoch + 2 and res.guest_events == len(gevs), "правки людей на резерве не взяты"
+    # …и уйдут основе: отправка и «всё отдано» считают события своей эпохи — под прежней они остались бы навсегда
+    assert _one(again, f"SELECT COUNT(*) FROM jrn_events WHERE i >= {gevs[0].i} AND e = {g_epoch + 2}") == len(gevs), \
+        "события гостя после точки расхождения остались под прежней эпохой — основе они не уйдут"
+    assert _one(same, f"SELECT COUNT(*) FROM jrn_events WHERE i >= {gevs[0].i} AND e = {g_epoch}") == len(gevs), \
+        "эпоха не менялась, а события гостя переписаны"
 
 
 def test_events_are_admitted_by_their_side_of_the_fork(w):

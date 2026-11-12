@@ -246,3 +246,29 @@ def test_the_webhook_watch_is_fast_only_until_the_first_majority(duo):
     slow = [webhook.watch_delay() for _ in range(50)]
     assert max(fast) <= 90 and min(fast) >= 20 and len(set(fast)) > 1, "частый надзор — вне 20–90 с или без разброса"
     assert min(slow) >= 300, "обычный надзор стал частым"
+
+
+def test_a_guest_fenced_by_the_foreign_mark_takes_the_bot_by_the_explicit_word(duo):
+    """Отметка «вебхук не здесь» ограждает базу (держатель без права записи), а снять ограждение может
+    только вебхук, снова поставленный здесь: по явному слову бота резерва ставить можно, по обычному —
+    нет; после постановки право записи возвращается."""
+    _opened(duo)
+    with duo.as_guest():
+        duo.g.guest_state_in({"name": "Beta"})
+        duo.g.guest_webhook_foreign()
+        m = duo.gdb.jrn_meta()
+        assert (m["holder"], m["role"]) == ("self", "follower"), "подготовка: отметка не оградила базу"
+        assert not duo.g.guest_can_take_tg() and not duo.g.guest_tg_may_take(True, False)
+        assert duo.g.guest_tg_may_take(True, True), "явное слово бота резерва не даёт поставить вебхук — круг замкнут"
+        assert duo.g.guest_webhook_ours()                     # вебхук поставлен
+        assert duo.gdb.jrn_meta()["role"] == "holder" and duo.g.guest_can_take_tg()
+
+
+def test_the_explicit_word_does_not_open_the_bot_to_a_guest_that_follows_the_primary(duo):
+    _opened(duo)
+    with duo.as_guest():
+        duo.g.guest_state_in({"name": "Beta"})
+        e = duo.gdb.jrn_meta()["epoch"]
+        duo.g.guest_jrn_in("jstale", {"line": duo.line, "e": e + 1})   # эпоху взяла основа
+        duo.g.__dict__["_guest_hook_foreign"] = True
+        assert not duo.g.guest_tg_may_take(True, True), "гостю, следующему за основой, явное слово открыло вебхук"
