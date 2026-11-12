@@ -1680,7 +1680,7 @@ returned_at = "moment"
 # ── reserveQuorum ───────────────────────────────────────────────────────────────
 
 [evt_reserveQuorum_code_needed]
-variants = ["at_primary", "at_reserve"]
+variants = ["at_primary", "at_reserve", "at_reserve_same"]
 audience = ["admin", "peer_admin"]
 ttl = "none"
 thread = "quorum_code"
@@ -1698,6 +1698,11 @@ off = "reason_code?"
 [evt_reserveQuorum_code_needed.variant.at_reserve]
 audience = ["admin"]
 fields = { peer_told = "bool", same_admin = "bool" }
+# оба сервера ведёт один человек: запрос кода — ему же, одним сообщением с кнопкой ввода и со звуком
+[evt_reserveQuorum_code_needed.variant.at_reserve_same]
+audience = ["admin"]
+urgency = "critical"
+fields = { peer_told = "bool" }
 [evt_reserveQuorum_code_needed.variant.at_primary]
 audience = ["peer_admin", "admin"]
 urgency = "critical"
@@ -1810,6 +1815,9 @@ once = "state:rsv_qlog"
 server = "server"
 yes = "int"
 voters = "int"
+mine = "bool?"                      # сервер говорит о себе (ничья лидера): «переехали», а не «переехали сюда»
+[evt_reserveQuorum_tie_over.sample]
+mine = false
 
 [evt_reserveQuorum_unfenced]
 audience = ["admin"]

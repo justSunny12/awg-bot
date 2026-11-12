@@ -3,7 +3,8 @@
 Такт: забрать ждущие события (`events.pull`), каждое — отправить адресату и
 назвать очереди исход (`events.ack`). Адреса адресата — привязки Telegram
 участника: у события роли без участника — держатели роли сейчас (администратор —
-все его аккаунты; администратор второго сервера — аккаунты, открывшие этот бот).
+все его аккаунты; администратор второго сервера — аккаунты, открывшие этот бот,
+а пока не открыл никто — его основная привязка).
 Текст — шаблон тройки (`render`), ссылки-метки — адресами интерфейса; шаблона
 нет или событие не сошлось с каталогом — запасная строка с именем события.
 Звук — по срочности: срочное звучит и в тихие часы, обычное — по тихим часам,
@@ -213,7 +214,16 @@ class Adapter:
                 return [int(config.ADMIN_ID)] if int(config.ADMIN_ID or 0) else []
         elif role == "peer_admin":
             targets = getattr(self._services, "reserve_peer_admin_targets", None)   # у шлюза такой роли нет
-            return [int(u) for u in targets()] if targets is not None else []
+            if targets is None:
+                return []
+            opened = [int(u) for u in targets()]
+            if opened:
+                return opened
+            # этот бот никто из его аккаунтов не открывал — основная привязка, как было до перечня открывших
+            # (открывал раньше — дойдёт; нет — Telegram откажет, и событие снимется как «не доставить»)
+            main = getattr(self._services, "reserve_peer_admin_id", None)
+            first = int(main() or 0) if main is not None else 0
+            return [first] if first else []
         else:
             return []
         return [int(b.subject) for b in who.bindings if b.provider == "telegram" and _ACCOUNT.fullmatch(str(b.subject))]

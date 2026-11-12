@@ -53,6 +53,14 @@ def _code_needed_at_reserve(s: Shown) -> str:
                         tz=s.tz)
 
 
+@template(ev.evt_reserveQuorum_code_needed, variants=["at_reserve_same"])
+def _code_needed_at_reserve_same(s: Shown) -> str:
+    # оба сервера ведёт один человек: те же слова, что у запроса на резерве, в его «одном лице»
+    peer = _s(s, "peer")
+    return need_reserve(_s(s, "reason"), peer, _s(s, "since"), _i(s, "no"), _i(s, "voters"), _i(s, "threshold"),
+                        bool(s.fields["peer_told"]), off_words(_s(s, "off"), peer), True, tz=s.tz)
+
+
 @template(ev.evt_reserveQuorum_code_needed, variants=["at_primary"])
 def _code_needed_at_primary(s: Shown) -> str:
     return need_primary(_s(s, "reason"), _s(s, "peer"), _s(s, "me"), _s(s, "since"), _i(s, "no"), _i(s, "voters"),
@@ -131,8 +139,8 @@ def _tie_leader(s: Shown) -> str:
 
 def _tie_over(outcome: str) -> Callable[[Shown], str]:
     def text(s: Shown) -> str:
-        # «сюда» у переезда — со стороны кандидата: лидер о себе итога «moved» не шлёт
-        return quorum_tie_over(_s(s, "server"), _i(s, "yes"), _i(s, "voters"), outcome)
+        # «сюда» у переезда — со стороны кандидата; лидер говорит о себе (`mine`) — без «сюда»
+        return quorum_tie_over(_s(s, "server"), _i(s, "yes"), _i(s, "voters"), outcome, mine=bool(s.get("mine")))
     return text
 
 

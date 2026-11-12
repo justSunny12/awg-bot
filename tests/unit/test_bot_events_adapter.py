@@ -264,6 +264,34 @@ def test_a_known_action_becomes_a_button_over_hide_and_takes_its_reference_from_
     assert _data(keys) == [NoteCB(kind="extend", ref=12).pack(), HideCB().pack()]
 
 
+def _labels(keys) -> list[str]:
+    return [b.text for row in keys.inline_keyboard for b in row]
+
+
+def test_a_ready_keyboard_takes_the_name_for_its_button_from_the_fields():
+    """Клавиатура лидера при ничьей: кнопка переезда называет второй сервер по полю события; без поля
+    и у кандидата — без имени. Берётся первая знакомая клавиатура из действий."""
+    named = _labels(markup.of(("do:move", "open:reserve"), {"peer": "DUMMY-2"}))
+    assert any("DUMMY-2" in label for label in named) and len(named) == 3
+    assert not any("DUMMY-2" in label for label in _labels(markup.of(("do:move", "open:reserve"), {})))
+    assert len(_labels(markup.of(("open:reserve",), {"peer": "DUMMY-2"}))) == 2
+
+
+async def test_the_peer_admin_nobody_opened_the_bot_for_is_written_by_the_main_binding(w):
+    """Этот бот не открывал ни один аккаунт администратора второго сервера: пишем основной привязке,
+    как было до перечня открывших; пары нет (привязки нет) — некому."""
+    w.peer_targets = []
+    w.services.reserve_peer_admin_id = lambda: PEER
+    seq = w.events.emit(ev.evt_reserveQuorum_code_wrong, "", {"left": 2}, to=[To("peer_admin")])[0]
+    await w.adapter.tick()
+    await _settled(w, seq, "acked")
+    assert [s[0] for s in w.bot.sent] == [PEER]
+    w.services.reserve_peer_admin_id = lambda: 0
+    gone = w.events.emit(ev.evt_reserveQuorum_code_wrong, "", {"left": 1}, to=[To("peer_admin")])[0]
+    await w.adapter.tick()
+    assert w.state(gone) == "failed" and len(w.bot.sent) == 1
+
+
 def test_an_unknown_action_leaves_only_hide():
     from awgbot.bot.callbacks import HideCB
     assert _data(markup.of(("do:something_new",), {})) == [HideCB().pack()]

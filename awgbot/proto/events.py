@@ -429,7 +429,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reserveSwitch_rf_transit_on: (),
     evt_reserveSwitch_user_moved: ("rf", "plain"),
     evt_reserveSwitch_user_returned: (),
-    evt_reserveQuorum_code_needed: ("at_primary", "at_reserve"),
+    evt_reserveQuorum_code_needed: ("at_primary", "at_reserve", "at_reserve_same"),
     evt_reserveQuorum_code_open_failed: (),
     evt_reserveQuorum_code_window_closed: ("taken", "link", "seen", "quorum"),
     evt_reserveQuorum_code_wrong: (),

@@ -20,10 +20,17 @@ NOTE_ACTIONS: Final[Mapping[str, tuple[str, str]]] = {
     "do:record_back": ("rsv_record_back", ""),
     "do:gateway_retry": ("gw_retry", "slot"),
 }
-# действие каталога → готовая клавиатура уведомителя по имени
+# действие каталога → готовая клавиатура уведомителя по имени; берётся первая знакомая из действий события,
+# поэтому порядок действий в месте выпуска значим (`do:move` раньше `open:reserve` — клавиатура лидера)
 KEYBOARD_ACTIONS: Final[Mapping[str, str]] = {
     "do:enter_code": "peer_code",
     "open:menu": "update_done",
+    "do:move": "quorum_tie",
+    "open:reserve": "quorum_tie_cand",
+}
+# готовая клавиатура с довеском: действие каталога → поле события, чьё имя идёт в подпись кнопки
+KEYBOARD_ARGS: Final[Mapping[str, str]] = {
+    "do:move": "peer",
 }
 
 
@@ -34,6 +41,14 @@ def _ref(fields: Mapping[str, object], name: str) -> int:
     return int(value) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _name(fields: Mapping[str, object], name: str) -> str:
+    """Имя для подписи кнопки из поля события: строка или имя поля-ссылки; поля нет — пусто."""
+    value = fields.get(name) if name else None
+    if isinstance(value, Mapping):
+        value = value.get("name")
+    return str(value) if isinstance(value, str) else ""
+
+
 def of(actions: tuple[str, ...], fields: Mapping[str, object]):
     """Клавиатура события: готовая по имени или кнопка действия над «Скрыть»; нет знакомых
     действий — одна «Скрыть»."""
@@ -42,7 +57,8 @@ def of(actions: tuple[str, ...], fields: Mapping[str, object]):
         name = KEYBOARD_ACTIONS.get(action)
         build = notifier.KEYBOARDS.get(name or "")
         if build is not None:
-            base = build()
+            arg = _name(fields, KEYBOARD_ARGS.get(action, ""))
+            base = build(arg) if arg else build()
             break
     for action in actions:
         if action in NOTE_ACTIONS:

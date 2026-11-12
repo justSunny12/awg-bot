@@ -121,6 +121,15 @@ def test_code_needed_at_reserve(tz, same, told):
         assert _shown(ev.evt_reserveQuorum_code_needed, "at_reserve", "admin", fields, tz) == want, (codes, v)
 
 
+def test_code_needed_for_the_one_admin_of_both_servers_is_its_own_variant(tz):
+    """Оба сервера ведёт один человек: вариант свой (звук и кнопка — его), слова — те же, что у прежней функции."""
+    for extra, codes, v in _need_cases():
+        fields = {"peer": PEER, "me": ME, "since": SINCE, "no": 2, "threshold": 3, "peer_told": True, **extra}
+        off = codewin.rn_off_why(codes, PEER) if codes is not None else ""
+        want = rq.quorum_code_needed_reserve(PEER, SINCE, 2, v, 3, True, off, same_admin=True)
+        assert _shown(ev.evt_reserveQuorum_code_needed, "at_reserve_same", "admin", fields, tz) == want, (codes, v)
+
+
 @pytest.mark.parametrize("role", ["peer_admin", "admin"])
 def test_code_needed_at_primary(tz, role):
     for extra, codes, v in _need_cases():
@@ -198,9 +207,8 @@ def test_tie_leader(tz):
 @pytest.mark.parametrize("outcome", ["moved", "stayed", "fenced"])
 def test_tie_over_on_both_sides(tz, outcome):
     """Кандидат говорит о втором сервере, лидер — о себе (`mine`): у его итогов слова те же."""
-    fields = {"server": PEER, "yes": 2, "voters": 4}
-    sides = [False] if outcome == "moved" else [False, True] if outcome == "stayed" else [True]
-    for mine in sides:
+    for mine in (False, True):
+        fields = {"server": PEER, "yes": 2, "voters": 4} | ({"mine": True} if mine else {})
         want = rq.quorum_tie_over(PEER, 2, 4, outcome, mine=mine)
         for role in ("admin", "peer_admin"):
             assert _shown(ev.evt_reserveQuorum_tie_over, outcome, role, fields, tz) == want
