@@ -368,11 +368,28 @@ def reserve_follow_view(self) -> dict:
     if not self.reserve_following() or not self.reserve_jrn_moved():
         return {}
     lag, applied, _last = self._follow_lag()
-    at = ""
-    rows = self.db.jrn_events_after(max(0, applied - 1), 1)
-    if rows and rows[0].i == applied:
-        at = rows[0].at
-    return {"lag": lag, "at": at}
+    return {"lag": lag, "at": self._follow_fresh_at(applied)}
+
+
+VIEW_BACK = 64                    # сколько последних применённых событий смотреть ради момента «актуальны на»
+
+
+def _follow_fresh_at(self, applied: int) -> str:
+    """Момент, на который данные здесь актуальны: самый поздний среди последних применённых событий
+    держателя, а не момент последнего по номеру — перенесённая правка хвоста несёт момент своего решения
+    (rsvjrn.moments.stamp), он раньше соседних. Последнего применённого события здесь нет — пусто, как прежде."""
+    rows = [ev for ev in self.db.jrn_events_after(max(0, applied - VIEW_BACK), VIEW_BACK) if ev.i <= applied]
+    if not rows or rows[-1].i != applied:
+        return ""
+    best = None
+    for ev in rows:
+        try:
+            m = timeutil.parse_iso(ev.at)
+        except (TypeError, ValueError):
+            continue
+        if m.tzinfo is not None and (best is None or m > best[0]):
+            best = (m, ev.at)
+    return best[1] if best is not None else rows[-1].at
 
 def reserve_follow_lag_tick(self) -> list[tuple]:
     """Т-Ж6: отставание дольше минуты — один раз на расхождение; догнал — 🟢."""
