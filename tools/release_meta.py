@@ -7,7 +7,7 @@ release_meta.py — метаданные релиза (awg-bot-release.json) д�
 `awgbot/core/compat.py` (линия совместимости — поле `compat_floor`) и
 аргументов — адресатов, минимумов и условий на другую роль, которые выпуск
 определяет по строкам коммитов; проверяет их той же схемой, что читают боты
-(awgbot/infra/updates/meta.py). Файл — docs/releases/vX.Y.Z[.P].json; его
+(awgbot/agent/updates/github/meta.py). Файл — docs/releases/vX.Y.Z[.P].json; его
 build_release.sh кладёт вторым артефактом, выпуск загружает рядом с поставкой.
 
     python -m tools.release_meta --main 4.0.0 --gw 4.0.0 --write
@@ -39,11 +39,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _schema():
-    """awgbot/infra/updates/meta.py — та же схема, что читают боты. Файлом, а
+    """awgbot/agent/updates/github/meta.py — та же схема, что читают боты. Файлом, а
     не через пакет: пакет тянет конфиг (yaml), а сборке хватает python3."""
     import importlib.util
     spec = importlib.util.spec_from_file_location(
-        "awg_release_meta_schema", ROOT / "awgbot" / "infra" / "updates" / "meta.py")
+        "awg_release_meta_schema", ROOT / "awgbot" / "agent" / "updates" / "github" / "meta.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
