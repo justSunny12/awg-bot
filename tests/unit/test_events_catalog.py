@@ -41,7 +41,7 @@ VARIANT = re.compile(r"[a-z0-9_]+")
 KIND_MAX = 48
 RELEASED = ROOT / "tests" / "fixtures" / "events_released.txt"
 # записей без адресатов: только убывает; ноль — когда решения записаны у всех
-INCOMPLETE_MAX = 186
+INCOMPLETE_MAX = 0
 
 
 # ── сторожа ──────────────────────────────────────────────────────────────────
