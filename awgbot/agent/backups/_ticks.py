@@ -11,7 +11,10 @@
 доставки; её отметку или месяц закрывает `copy_delivered` после доставки (или
 после отказа чата насовсем), не доставлено — не закрывает ничто. Месяц месячной
 копии до доставки — память процесса: перезапуск между снятием и доставкой месяц
-не закрывает, и догон на старте снимет копию заново. «Фразы нет» говорит тоже
+не закрывает, и догон на старте снимет копию заново. Доставка закрывает месяц
+своей копии, а не последней снятой: два задания (догон на старте и расписание)
+могут снять по копии, и доставленная первая закрывает месяц, даже когда вторая
+не дошла — повтор той уже ничего не снимет. «Фразы нет» говорит тоже
 показывающий: `missed` несёт, сказано ли уже о пропуске месяца, а отметку
 «сказано» ставит `missed_told` — после того, как сказано.
 
@@ -26,7 +29,6 @@ from typing import TYPE_CHECKING, Any
 from awgbot.agent.backups import _contract, _events, _slots
 from awgbot.agent.backups._crypto import BackupKeyMissing
 from awgbot.agent.backups._flows import host_only
-from awgbot.agent.backups.live import MonthCopy
 from awgbot.agent.backups.model import CopyFact, Made
 from awgbot.proto.types import Moment
 
@@ -104,26 +106,27 @@ def monthly(m: Backups, catchup: bool) -> list[CopyFact]:
     copy = _made(m, paths, made_at, None)
     sent = _mailed(m, paths, None)
     if sent:
-        m.live.monthly = None
+        m.live.month_closed(ym)
         _events.month_done(m, ym)
         m.p.hooks.event_covered(made_at)
         return [CopyFact(kind="mailed", copy=copy, month=ym)]
-    m.live.monthly = MonthCopy(made_at=made_at, month=ym)
+    m.live.months[made_at] = ym
     return [CopyFact(kind="made", copy=copy, mail_failed=sent is False, month=ym)]
 
 
 def copy_delivered(m: Backups, made_at: str, event_at: str | None, refused: bool) -> None:
     """Те же закрытия в том же порядке, что у планировщика после доставки: копия
     по событию — её отметка; месячная — месяц, затем (доставлена, а не отвергнута)
-    отметка события, если копия снята не раньше него."""
+    отметка события, если копия снята не раньше него. Месячная копия узнаётся по
+    моменту снятия среди отданных этим процессом и закрывает свой месяц."""
     host_only(m)
     if event_at is not None:
         m.p.hooks.event_done(event_at)
         return
-    pending = m.live.monthly
-    if pending is not None and pending.made_at == made_at:
-        m.live.monthly = None
-        _events.month_done(m, pending.month)
+    month = m.live.months.get(made_at)
+    if month is not None:
+        m.live.month_closed(month)
+        _events.month_done(m, month)
     if not refused:
         m.p.hooks.event_covered(made_at)
 

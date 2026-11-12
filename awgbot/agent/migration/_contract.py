@@ -10,7 +10,9 @@
 занят, резолвер не запустился, имя интерфейса не нашлось, ключи не записались,
 конфликт строки двойника), несёт причину договора признаком своего исключения
 (`why`, слова — прежние); отказ резерва и пира при рождении двойника тело
-называет шагом. Отказ без причины уходит как есть.
+называет шагом. Отказ без причины уходит как есть. Действия над хостом гостевой
+экземпляр не ведёт: отказ `guest` — первым шагом, до резерва и тела; чтения ему
+открыты (у гостя они идут в его зону и базу).
 """
 from __future__ import annotations
 
@@ -25,8 +27,8 @@ from awgbot.agent.migration import _state as part_state
 from awgbot.agent.migration import _watch as part_watch
 from awgbot.agent.migration._common import IF_CANDIDATES, MigrationProgress, MigrationStart, ServiceErrorMigration
 from awgbot.agent.migration._ports import IfaceFailed, ScriptFailed
-from awgbot.agent.migration.model import (AWAY, BLOCKED, DETAIL_MAX, HOSTING, NO_DEVICE, NOT_PREPARED, NOT_RUNNING,
-                                          PEER, PORT, SCRIPT, SUBNET, Blocked, Change, DeviceName, DeviceRow,
+from awgbot.agent.migration.model import (AWAY, BLOCKED, DETAIL_MAX, GUEST, HOSTING, NO_DEVICE, NOT_PREPARED,
+                                          NOT_RUNNING, PEER, PORT, SCRIPT, SUBNET, Blocked, Change, DeviceName, DeviceRow,
                                           Finished, FinishPreview, MigrationState, Moved, Overview, Prepared,
                                           ProfileProgress, ProfileRow, Progress, Stage, Started, StartPreview,
                                           WatchFacts)
@@ -57,6 +59,14 @@ def _reserve(m: Migration) -> str:
 
 
 # ── проверки до тела ─────────────────────────────────────────────────────────
+
+def host_only(m: Migration) -> None:
+    """Переезд профилей ведёт основа на своём хосте: гостевой экземпляр отказывает
+    первым шагом — до резерва и тела (прежний слой закрывает ему те же действия
+    отказчиками на экземпляре)."""
+    if m.p.setup.guest():
+        raise failed(GUEST)
+
 
 def refuse_host(m: Migration) -> None:
     """Действие над хостом, пока пользователи у второго сервера пары или его
@@ -178,13 +188,14 @@ def watch(m: Migration) -> WatchFacts:
 # ── действия ─────────────────────────────────────────────────────────────────
 
 def prepare(m: Migration, port: Optional[Port], subnet_prefix: str) -> Prepared:
+    host_only(m)
     refuse_host(m)
     why = blocked(m)
     if why is not None:
         raise failed(BLOCKED, blocked=why)
     if port is not None and not 1 <= int(port) <= 65535:
         raise failed(PORT)
-    # свободного имени нет — отказ тела словами (кода нет); подсеть тело ищет только после имени
+    # свободного имени нет — тело откажет кодом `no_name` (ниже, `coded`); подсеть тело ищет только после имени
     if _name_free(m) and not subnet_prefix and not part_state.free_subnet_prefix(m):
         raise failed(SUBNET)
     try:
@@ -209,6 +220,7 @@ def prepare(m: Migration, port: Optional[Port], subnet_prefix: str) -> Prepared:
 
 
 def start(m: Migration) -> Started:
+    host_only(m)
     refuse_host(m)
     if not m.p.hooks.available():
         raise failed(NOT_PREPARED)
@@ -222,6 +234,7 @@ def start(m: Migration) -> Started:
 
 
 def cancel(m: Migration) -> int:
+    host_only(m)
     refuse_host(m)
     if part_state.generation_driven(m):
         raise failed(BLOCKED, blocked="generation")
@@ -235,6 +248,7 @@ def cancel(m: Migration) -> int:
 
 
 def finish(m: Migration) -> Finished:
+    host_only(m)
     refuse_host(m)
     if not m.p.hooks.running():
         raise failed(NOT_RUNNING)
@@ -250,6 +264,7 @@ def finish(m: Migration) -> Finished:
 def birth_twin(m: Migration, device: int) -> int:
     """Двойник по номеру устройства: отказ тела с причиной — кодом, отказ резерва и
     пира — по шагу, который назвало тело (их исключения — соседей, как есть)."""
+    host_only(m)
     dev = m.p.devices.device(device)
     if dev is None:
         raise failed(NO_DEVICE)

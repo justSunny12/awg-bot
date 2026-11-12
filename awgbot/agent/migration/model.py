@@ -166,6 +166,7 @@ class WatchFacts:
 
 
 # Причины отказа `failed` (`data.why`)
+GUEST: Final = "guest"                                   # гостевой экземпляр: действие над хостом недоступно
 AWAY: Final = "reserve_away"                             # пользователи у второго сервера пары — действие отложено до возврата
 HOSTING: Final = "reserve_hosting"                       # у сервера пользователи второго — сначала их возврат
 BLOCKED: Final = "blocked"                               # переезд сейчас не затеять (`data.blocked`: generation, running, prepared)

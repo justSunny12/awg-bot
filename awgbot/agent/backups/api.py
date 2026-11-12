@@ -61,7 +61,8 @@ class Api(Protocol):
         `data.keys`); выпуск копии не годится — `not_release`, `github_down`,
         `no_release`, `other_digest`, `meta_bad`, `other_generation`,
         `up_requires` (`data.version`, у поколения — `data.generation` и
-        `data.here`, у минимума — `data.requires`)."""
+        `data.here`, у минимума — `data.requires`); на гостевом экземпляре —
+        `failed{why: guest}`."""
 
     @act(time="script")
     def restore_prepare(self, fp: Fingerprint) -> Prepared:
@@ -72,7 +73,8 @@ class Api(Protocol):
         `failed{why: install_busy}`; выпуск не скачать — `failed{why}` перехода
         (`github_down`, `no_release`, `other_digest`, `meta_bad`,
         `other_generation`, `up_requires`, `not_release`, `fetch_failed`):
-        отложенная копия остаётся, подготовку можно повторить."""
+        отложенная копия остаётся, подготовку можно повторить; на гостевом
+        экземпляре — `failed{why: guest}`."""
 
     @act(time="script")
     def restore_start(self, fp: Fingerprint) -> None:
@@ -80,12 +82,13 @@ class Api(Protocol):
         остановит службу, сольёт копию с текущим и запустит службу заново; итог
         прочтёт следующий старт. Отложенная копия убирается. Не подготовлено —
         `failed{why: no_file}`; уже запущено — `failed{why: running}`; не
-        запустилось — `failed{why: launch}` (`data.detail`)."""
+        запустилось — `failed{why: launch}` (`data.detail`); на гостевом
+        экземпляре — `failed{why: guest}`."""
 
     @act
     def restore_drop(self, fp: Fingerprint) -> None:
-        """Отказаться от отложенной копии: файл с ключами на диске не
-        задерживается. Нет такой — ничего не делает."""
+        """Отказаться от отложенной копии: файл с ключами на диске и скачанный
+        выпуск копии с подписью не задерживаются. Нет такой — ничего не делает."""
 
     # ── соседям и тактам своего процесса ──────────────────────────────────────
     @act

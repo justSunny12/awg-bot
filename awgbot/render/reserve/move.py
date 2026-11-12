@@ -7,6 +7,7 @@
 аргументом `tz`, «сейчас» (текущий год у даты) — аргументом `now`."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, tzinfo
 from typing import Any, Callable, Mapping
 
@@ -144,27 +145,29 @@ def move_failed(reserve: str, reason: str, released: bool = False) -> str:
 
 def merge_failure(reason: str | Mapping[str, Any]) -> str:
     """Причина срыва слияния возврата словами. Отказ слияния хранится кодом и данными
-    (`why`: peer_former | unruled | orphans — коды договора копий); прочий отказ и
-    запись прежнего вида — строкой, она и показывается."""
+    (`why`: peer_former | unruled | orphans — коды договора копий); слова — по коду,
+    данные (таблицы базы) человеку не показываются: их называет строка журнала, где
+    слияние отказало. Код не из перечня — общие слова, а сама запись целиком — в
+    журнал здесь. Прочий отказ и запись прежнего вида — строкой, она и показывается."""
     if not isinstance(reason, Mapping):
         return str(reason or "")
     why = str(reason.get("why") or "")
     if why == "peer_former":
         return "данные второго сервера прежней схемы — нужен тот же выпуск на обоих серверах"
     if why == "unruled":
-        return f"в {reason.get('table') or ''} колонки без правила слияния"
+        return "в данных второго сервера есть поля, для которых нет правила слияния"
     if why == "orphans":
-        tables = reason.get("tables")
-        return "слияние оставило строки без родителя: " + ", ".join(
-            str(t) for t in (tables if isinstance(tables, (list, tuple)) else ()))
-    return why or str(dict(reason))
+        return "после слияния остались записи без владельца"
+    # журнал — по имени модуля в момент вызова: имя на уровне модуля прежний путь текстов не несёт
+    logging.getLogger(__name__).warning("резерв: причина срыва слияния не распознана: %r", dict(reason))
+    return "причина не распознана, подробности в журнале службы"
 
 
 def return_failed(reserve: str, reason: str | Mapping[str, Any], final: bool = False) -> str:
     tail = ("сам возврат больше не повторяю — разберись по журналу и верни кнопкой «↩️ Вернуть пользователей»" if final
             else "проверь журнал и повтори возврат")
     return (f"⚠️ Возврат не состоялся: слияние данных с {_n(reserve)} не удалось — {_e(merge_failure(reason))}. "
-            f"Пользователи и бот остаются на {_n(reserve)}; {tail}")
+            f"Пользователи и гостевой экземпляр остаются на {_n(reserve)}; {tail}")
 
 
 def record_not_changed(name: str, reason: str, ip: str) -> str:

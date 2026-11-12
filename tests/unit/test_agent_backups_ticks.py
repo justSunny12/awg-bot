@@ -3,7 +3,7 @@
 закрывал планировщик после доставки, и в том же порядке; отказ чата насовсем
 закрывает месяц и отметку, но не отметку события по месячной копии; «сказано» о
 пропущенной копии ставится только по `missed_told`; месяц месячной копии до доставки —
-память процесса; гостевой экземпляр отказывает до тел; шлюз без бота назван в факте
+память процесса, и доставка любой из копий месяца закрывает свой месяц; гостевой экземпляр отказывает до тел; шлюз без бота назван в факте
 ожидания; маркер итога восстановления несёт код причины.
 
 Цена ошибки: доставка, не закрывшая месяц, — копия в чат каждый час; закрывшая отметку
@@ -119,6 +119,34 @@ def test_a_copy_not_of_the_month_closes_only_the_event(st):
     st.bk.copy_delivered(button.made_at)
     assert st.key(_events.MONTH_KEY) == "2026-10" and st.key(_events.EVENT_KEY) == ""
     assert st.bk.live.monthly is not None and st.bk.live.monthly.made_at == fact.copy.made_at
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_of_two_copies_of_a_month_the_first_delivered_closes_it(st, refused):
+    """Догон на старте и задание по расписанию сняли по копии; первая дошла (или чат
+    отверг её насовсем), вторая — нет: месяц закрыт доставкой первой, повтор второй
+    третьей копии не снимает."""
+    _month_due(st)
+    [first] = st.bk.monthly(True)
+    st.at += timedelta(seconds=5)
+    [second] = st.bk.monthly(False)
+    assert first.kind == second.kind == "made" and first.copy.made_at != second.copy.made_at
+    st.bk.copy_delivered(first.copy.made_at, None, refused)
+    assert st.key(_events.MONTH_KEY) == "2026-11" and st.bk.live.monthly is None
+    st.at += timedelta(hours=1)
+    assert st.bk.monthly(False) == [] and _calls(st, "make") == [("make",), ("make",)]
+
+
+def test_the_second_copy_delivered_late_does_not_reopen_its_month(st):
+    _month_due(st)
+    [first] = st.bk.monthly(False)
+    st.at += timedelta(seconds=5)
+    [second] = st.bk.monthly(False)
+    st.bk.copy_delivered(second.copy.made_at)
+    st.bk.copy_delivered(first.copy.made_at)
+    assert st.key(_events.MONTH_KEY) == "2026-11" and st.bk.live.months == {}
+    assert _calls(st, "event_covered") == [("event_covered", second.copy.made_at),
+                                           ("event_covered", first.copy.made_at)]
 
 
 def test_a_mailed_monthly_copy_needs_no_delivery(st):

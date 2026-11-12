@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from awgbot.agent.backups import _contract, _crypto, _events, _restore, _slots, _spy, _wait
 from awgbot.agent.backups._crypto import BackupKeyMissing
+from awgbot.agent.backups._ports import SIG_SUFFIX
 from awgbot.agent.backups.live import Ready
 from awgbot.agent.backups.model import (GUEST, INSTALL_BUSY, LAUNCH, NO_FILE, NO_PHRASE, RUNNING, SHORT, BackupsState,
                                         Channel, Inspection, Made, Prepared, RestoreDone, RestoreMerge, WaitFact)
@@ -96,9 +97,12 @@ def make(m: Backups) -> Made:
 
 
 def inspect(m: Backups, blob: Fd, filename: str) -> Inspection:
-    """Файл — из дескриптора (он закрывается здесь); годится — отложен под
-    отпечатком, как его откладывает вопрос прежнего слоя."""
+    """Файл — из дескриптора (он закрывается здесь и при отказе); годится —
+    отложен под отпечатком, как его откладывает вопрос прежнего слоя. Гостевому
+    экземпляру — отказ до чтения: осмотр кладёт файл вопроса в каталог копий и
+    спрашивает выпуск копии на GitHub."""
     with os.fdopen(blob, "rb") as f:
+        host_only(m)
         raw = f.read()
     got = _spy.inspect(m, raw, filename)
     fp = hashlib.sha256(raw).hexdigest()[:12]
@@ -116,7 +120,14 @@ def _remove(m: Backups, path: str) -> None:
         pass
 
 
+def _remove_release(m: Backups, release: str) -> None:
+    """Скачанный выпуск копии — прочь вместе с подписью рядом."""
+    _remove(m, release)
+    _remove(m, release + SIG_SUFFIX)
+
+
 def restore_prepare(m: Backups, fp: str) -> Prepared:
+    host_only(m)                                      # гостю — до выпуска копии и файла восстановления
     if m.p.hooks.running():
         failed(RUNNING)
     stash = _restore.stashed(m, fp)
@@ -132,7 +143,7 @@ def restore_prepare(m: Backups, fp: str) -> Prepared:
             path = _restore.prepare_file(m, stash["blob"], plan)
         except BaseException:
             if release:
-                _remove(m, release)                   # скачанный выпуск без запуска — прочь
+                _remove_release(m, release)           # скачанный выпуск без запуска — прочь
             raise
         m.live.ready = Ready(fp=fp, path=path, release=release, version=_release_version(plan, release))
     finally:
@@ -151,6 +162,7 @@ def _release_version(plan: dict[str, Any], release: str) -> str:
 
 
 def restore_start(m: Backups, fp: str) -> None:
+    host_only(m)
     if m.p.hooks.running():
         failed(RUNNING)
     ready = m.live.ready
@@ -163,7 +175,7 @@ def restore_start(m: Backups, fp: str) -> None:
         m.p.hooks.running_set(False)
         m.live.ready = None
         if ready.release:
-            _remove(m, ready.release)
+            _remove_release(m, ready.release)
         raise ApiError("failed", {"why": LAUNCH, "detail": str(e)[:1000]}) from None
     m.live.ready = None
     _restore.drop(m, fp)
@@ -171,7 +183,7 @@ def restore_start(m: Backups, fp: str) -> None:
 
 def restore_drop(m: Backups, fp: str) -> None:
     """Отложенная копия — прочь; подготовленная из неё — тоже: файл с ключами на
-    месте восстановления, план и скачанный выпуск не задерживаются."""
+    месте восстановления, план и скачанный выпуск с подписью не задерживаются."""
     _restore.drop(m, fp)
     ready = m.live.ready
     if ready is None or ready.fp != fp:
@@ -180,7 +192,7 @@ def restore_drop(m: Backups, fp: str) -> None:
     _remove(m, ready.path)
     _remove(m, str(m.p.setup.backup_dir() / _restore.RESTORE_PLAN))
     if ready.release:
-        _remove(m, ready.release)
+        _remove_release(m, ready.release)
 
 
 def restore_done(m: Backups) -> RestoreDone | None:

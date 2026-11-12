@@ -71,6 +71,7 @@ class World:
     conflict: bool = False
     refusal: BaseException | None = None
     away: bool = False                           # мои пользователи у второго сервера пары
+    guest: bool = False                          # это гостевой экземпляр
     target: int = 0
     applied: int = 0
     available: bool = True
@@ -352,6 +353,9 @@ class _Setup:
 
     def get_int(self, key: str, default: int) -> int:
         return default
+
+    def guest(self) -> bool:
+        return self.w.guest
 
 
 class _Hooks:

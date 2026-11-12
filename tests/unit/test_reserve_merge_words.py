@@ -1,19 +1,24 @@
 """Слова срыва слияния возврата и строки о не вставших записях (`render/reserve/move`):
-причина хранится кодом договора копий и данными — текст строится по коду, данные
-(таблица, перечень таблиц) входят в слова, код наружу не выходит; запись прежнего вида
-(строка) показывается как есть; строки о не вставших записях не несут «?», а
-устройство и профиль различаются.
+причина хранится кодом договора копий и данными — текст строится по коду, ни код, ни
+данные (таблица, перечень таблиц) в слова не входят: имена таблиц и колонок — в строке
+журнала, где слияние отказало, код не из перечня — общими словами, а сама запись — в
+журнал; запись прежнего вида (строка) показывается как есть; строки о не вставших
+записях не несут «?», а устройство и профиль различаются.
 
-Цена ошибки: администратор видит в уведомлении код или пустую причину вместо слов;
+Цена ошибки: администратор видит в уведомлении код, имена таблиц базы, словарь или
+пустую причину вместо слов; подробность отказа не попадает ни в слова, ни в журнал;
 профиль, уступивший аккаунт Telegram, назван устройством.
 """
 from __future__ import annotations
+
+import logging
 
 import pytest
 
 from awgbot.agent.backups.model import ORPHANS, PEER_FORMER, UNRULED
 from awgbot.agent.kernel import state
 from awgbot.domain.notices import reserve as rn
+from awgbot.proto.errors import ApiError
 from awgbot.render.reserve import move
 
 pytestmark = pytest.mark.unit
@@ -28,13 +33,25 @@ def test_the_codes_in_the_words_are_the_codes_of_the_contract():
     assert move.merge_failure({"why": ORPHANS, "tables": ["devices"]}) != ORPHANS
 
 
-@pytest.mark.parametrize("data, part", [
-    ({"why": UNRULED, "table": "clients"}, "clients"),
-    ({"why": ORPHANS, "tables": ["devices", "traffic_monthly"]}, "devices, traffic_monthly"),
-])
-def test_the_data_of_a_code_is_in_its_words(data, part):
-    words = move.merge_failure(data)
-    assert part in words and data["why"] not in words, words
+LOG = move.__name__                                             # журнал слов — по имени модуля
+KNOWN = [{"why": PEER_FORMER}, {"why": UNRULED, "table": "client_quota"},
+         {"why": ORPHANS, "tables": ["devices", "traffic_monthly"]}]
+UNKNOWN = [{"why": "DUMMY-code", "table": "DUMMY-table"}, {"table": "DUMMY-table"}, {}]
+
+
+@pytest.mark.parametrize("data", KNOWN)
+def test_the_words_of_a_code_carry_no_names_of_the_base(data):
+    got = move.merge_failure(data)
+    assert got and data["why"] not in got, got
+    for name in ("client_quota", "devices", "traffic_monthly", "{", "'"):
+        assert name not in got, got
+    same_data_other_table = {**data, "table": "DUMMY-other", "tables": ["DUMMY-other"]}
+    assert move.merge_failure(same_data_other_table) == got, "слова зависят от имён таблиц"
+
+
+def test_each_known_code_has_its_own_words_and_none_is_the_unknown_one():
+    words = [move.merge_failure(d) for d in KNOWN] + [move.merge_failure(UNKNOWN[0])]
+    assert len(set(words)) == len(words), words
 
 
 def test_the_previous_kind_of_record_is_shown_as_it_is():
@@ -42,14 +59,50 @@ def test_the_previous_kind_of_record_is_shown_as_it_is():
     assert move.merge_failure("") == ""
 
 
-def test_an_unknown_code_is_not_lost():
-    assert move.merge_failure({"why": "DUMMY-code"}) == "DUMMY-code"
+@pytest.mark.parametrize("data", UNKNOWN)
+def test_an_unknown_code_is_said_generally_and_kept_whole_in_the_journal(data, caplog):
+    general = move.merge_failure(UNKNOWN[0])
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=LOG):
+        got = move.merge_failure(data)
+    assert got == general, "у нераспознанной причины слова одни"
+    assert got and "DUMMY" not in got and "{" not in got, got
+    [rec] = [r for r in caplog.records if r.name == LOG]
+    assert rec.levelno == logging.WARNING and repr(dict(data)) in rec.getMessage()
 
 
-@pytest.mark.parametrize("reason", [{"why": UNRULED, "table": EVIL}, EVIL])
-def test_the_return_failure_escapes_the_words(reason):
-    text = move.return_failed("Beta", reason)
+def test_a_known_code_writes_no_journal_line_at_the_words(caplog):
+    """Имена таблиц и колонок в журнал пишет место отказа слияния; слова его не дублируют."""
+    with caplog.at_level(logging.DEBUG, logger=LOG):
+        for data in KNOWN:
+            move.merge_failure(data)
+    assert not [r for r in caplog.records if r.name == LOG]
+
+
+def test_the_refusal_journal_carries_the_table_and_its_columns(monkeypatch):
+    """Отказ слияния «колонки без правила»: в журнал возврата идёт отказ тела — с таблицей и
+    колонками; в хранимой причине — код и таблица, в словах уведомления — ни того, ни другого."""
+    from awgbot.agent.backups import _return
+    from awgbot.agent.backups.merge import reserve as body
+    from awgbot.agent.reserve.package import merge_ops
+
+    def refuse(*_a, **_k):
+        raise body.MergeError("DUMMY-words client_quota ['DUMMY_col']", UNRULED, {"table": "client_quota"})
+
+    monkeypatch.setattr(body, "merge", refuse)
+    with pytest.raises(ApiError) as e:
+        _return.merge_return("DUMMY-cur", "DUMMY-base", "DUMMY-rep", False, None)
+    reason, said = merge_ops._merge_refusal(e.value)
+    assert reason == {"why": UNRULED, "table": "client_quota"}
+    assert "client_quota" in str(said) and "DUMMY_col" in str(said)
+    assert "client_quota" not in move.return_failed("Beta", reason)
+
+
+def test_the_return_failure_escapes_the_words():
+    text = move.return_failed("Beta", EVIL)
     assert "<b>Бета</b>" not in text and "&lt;b&gt;" in text, text
+    text = move.return_failed("Beta", {"why": UNRULED, "table": EVIL})
+    assert "Бета" not in text and "&lt;" not in text, text
 
 
 @pytest.mark.parametrize("final", [False, True])

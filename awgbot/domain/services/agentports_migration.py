@@ -306,6 +306,9 @@ class _Setup:
         from awgbot.common import settings
         return settings.get_int(key, default)
 
+    def guest(self):
+        return bool(config.GUEST)
+
 
 class _Hooks:
     def __init__(self, services) -> None:

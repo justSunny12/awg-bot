@@ -219,6 +219,9 @@ class Setup(Protocol):
 
     def get_int(self, key: str, default: int) -> int: ...
 
+    def guest(self) -> bool:
+        """Это гостевой экземпляр второго сервера."""
+
 
 class Hooks(Protocol):
     """Шаги переезда, которые прежний слой даёт подменить на своём экземпляре."""
