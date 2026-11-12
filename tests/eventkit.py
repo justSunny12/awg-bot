@@ -118,3 +118,18 @@ async def deliver(services: object, bot: object, *, tz=None) -> list:
     finally:
         notifier._BATCH_PACING_SECONDS = pace
     return before
+
+
+def queue_at(path: object):
+    """Настоящая очередь событий над своей временной базой (`path` — файл в `tmp_path`): для
+    тестов тел с подставным `self`, у которого нет сборки агента — её кладут ему как
+    `self.agent = SimpleNamespace(events=eventkit.queue_at(tmp_path / "ev.db"))`. Строгая: событие
+    не по каталогу — отказ на месте выпуска."""
+    from awgbot.agent.kernel import tables
+    from awgbot.agent.kernel.db import Kernel
+    from awgbot.agent.kernel.events import Events
+
+    kernel = Kernel(path, busy_timeout_ms=50)
+    with kernel.tx(immediate=True):
+        tables.ensure_services(kernel.conn())
+    return Events(kernel, strict=True)
