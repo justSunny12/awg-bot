@@ -205,10 +205,10 @@ STATE_SETTERS = {"rsv_update", "rsv_put", "reserve_set_in", "reserve_set_out", "
 SECRET_KEYS = {"k", "k_hex", "eph_priv", "priv", "envelope"}
 # `sealed` в rsv_in — признак пути (конверт ждём), не сам конверт: значение обязано быть булевым выражением
 FLAG_KEYS = {"sealed"}
-MOVE_MODULES = ("awgbot/domain/services/reserve/inbound.py", "awgbot/domain/services/reserve/inbound_go.py",
-                "awgbot/domain/services/reserve/outbound.py",
-                "awgbot/domain/services/reserve/outbound_move.py", "awgbot/domain/services/reserve/outbound_health.py",
-                "awgbot/domain/services/reserve/openproc.py")
+MOVE_MODULES = ("awgbot/agent/reserve/move/inbound.py", "awgbot/agent/reserve/move/inbound_go.py",
+                "awgbot/agent/reserve/move/outbound.py",
+                "awgbot/agent/reserve/move/outbound_move.py", "awgbot/agent/reserve/move/outbound_health.py",
+                "awgbot/agent/reserve/move/openproc.py")
 
 
 def _is_bool_expr(node: ast.AST) -> bool:
