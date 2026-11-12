@@ -24,8 +24,8 @@ from .reserve_fmt import _e, _n, _when
 from .reserve_move import (hosting_started, hosting_ended, hosting_failed, hosting_refused, hosting_without_bot, return_resumed,
                            moved_to_reserve, returned_home, lost_device, lost_orphan, lost_profile, merge_failure,
                            primary_back, move_failed,
-                           return_failed, record_not_changed, record_own_unknown, record_manual_needed, record_missing,
-                           record_multi, record_foreign, dns_token_rotate, client_moved, client_returned, forced_home,
+                           return_failed, record_not_changed, record_own_unknown, record_manual_needed, record_manual_forced,
+                           record_missing, record_multi, record_foreign, dns_token_rotate, client_moved, client_returned, forced_home,
                            take_tg_stuck, returned_without_replica, forced_no_merge, webhook_stuck_removed)
 from .reserve_gw import (gateway_reserve_down, gateways_reserve_all_down, gateway_reserve_up, gateway_moved,
                          gateway_tg_via, gateway_move_failed)
@@ -48,7 +48,8 @@ __all__ = ["_e", "_n", "_when", "peer_down", "peer_up", "zone_tools_failed", "pa
            "hosting_started", "hosting_ended", "hosting_failed", "hosting_refused", "hosting_without_bot", "return_resumed",
            "moved_to_reserve", "returned_home", "lost_device", "lost_orphan", "lost_profile", "merge_failure",
            "primary_back", "move_failed",
-           "return_failed", "record_not_changed", "record_own_unknown", "record_manual_needed", "record_missing",
+           "return_failed", "record_not_changed", "record_own_unknown", "record_manual_needed", "record_manual_forced",
+           "record_missing",
            "record_multi", "record_foreign", "dns_token_rotate", "client_moved", "client_returned", "forced_home",
            "take_tg_stuck", "returned_without_replica", "forced_no_merge", "webhook_stuck_removed",
            "gateway_reserve_down", "gateways_reserve_all_down", "gateway_reserve_up", "gateway_moved",

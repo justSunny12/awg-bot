@@ -97,15 +97,22 @@ def reserve_stuck_home(self) -> list[tuple]:
                 "его изменения перенесутся" if journal else "изменения из его реплики применятся",
                 "; конфликтующие записи будут отброшены" if journal else "")
     fix = self._forced_record_fix(out)
-    return [("live",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_home(name, journal, fix),
-                                                kind=ev.evt_reserveSwitch_forced_home,
-                                                variant="journal" if journal else "replica")])]
+    notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.forced_home(name, journal, not fix),
+                          kind=ev.evt_reserveSwitch_forced_home, variant="journal" if journal else "replica")]
+    if fix:
+        # запись меняет человек, и по последней проверке она не здесь: просьба — своим уведомлением и со
+        # звуком, как та же просьба при переезде и возврате (в итоге без звука её было не заметить)
+        notes.append(Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
+                                  text=rn.record_manual_forced(str(fix.get("name") or ""), str(fix.get("own") or ""),
+                                                               str(fix.get("current") or "")),
+                                  kind=ev.evt_reserveSwitch_dns_record_manual_needed, variant="forced"))
+    return [("live",), ("notify", notes)]
 
 def _forced_record_fix(self, out: dict) -> dict:
     """«Вернуть без резерва» при записи «вручную»: запись меняет человек, а «запись на этом
     сервере» — только по факту последней проверки (надзор вебхука в отъезде читает её у
     авторитетного сервера), сделанной после переезда; указывает не сюда или такой проверки
-    нет — просьба сменить её тем же сообщением ({name, own, current}). Автоматическая запись
+    нет — просьба сменить её отдельным уведомлением ({name, own, current}). Автоматическая запись
     (рычаг сменил её через API, отказ — своим уведомлением) и записи нет — пусто."""
     record = self.reserve_dns_name()
     if not record or self.reserve_dns_automatic():

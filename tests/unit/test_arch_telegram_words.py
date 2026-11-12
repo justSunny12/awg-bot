@@ -65,12 +65,14 @@ WORD_CEILINGS = {
 # reserve 97 → 98 (и admin_id 100 → 101): гость, остановленный `back` основы дома, не перенёс хвост из
 # открытия, а сводки отметки С9 нет — строка о неприменённых правках отдельным уведомлением администратору
 # (evt_reserveJournal_tail_replaced, c9); уйдёт событием каталога вместе с прочими сводками хвоста.
+# reserve 98 → 99 (и admin_id 101 → 102): просьба сменить запись «вручную» после возврата без резерва —
+# отдельным уведомлением администратору со звуком (evt_reserveSwitch_dns_record_manual_needed, forced).
 TG_ID_CEILINGS = {
     "access_cache.py": 1, "backups": 1, "channels": 7, "devices": 6, "gw": 2, "kernel": 9, "migration": 1,
-    "models.py": 1, "reserve": 98, "routing": 2, "users": 14,
+    "models.py": 1, "reserve": 99, "routing": 2, "users": 14,
 }
 ADMIN_ID_CEILINGS = {
-    "backups": 13, "channels": 7, "gw": 11, "kernel": 12, "reserve": 101, "routing": 5, "slots": 18,
+    "backups": 13, "channels": 7, "gw": 11, "kernel": 12, "reserve": 102, "routing": 5, "slots": 18,
 }
 
 KINDS = {

@@ -380,7 +380,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_reserveSwitch_dns_record_back: (),
     evt_reserveSwitch_dns_record_change_failed: ("provider_refused", "own_address_unknown", "fact_timeout"),
     evt_reserveSwitch_dns_record_confirmed: (),
-    evt_reserveSwitch_dns_record_manual_needed: ("back", "move"),
+    evt_reserveSwitch_dns_record_manual_needed: ("back", "move", "forced"),
     evt_reserveSwitch_dns_record_unconfirmed: (),
     evt_reserveSwitch_dns_token_rotation_needed: (),
     evt_reserveSwitch_forced_home: ("journal", "replica"),

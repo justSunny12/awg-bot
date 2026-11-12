@@ -26,8 +26,10 @@ pytestmark = pytest.mark.unit
 # разных людей этого сервера — роль не меняется, администратору одно уведомление
 # (evt_reservePair_admin_clash; текста в модуле нет — он у render/reserve). Ещё одно: гость, остановленный
 # `back` основы дома, не перенёс хвост из открытия, а сводки отметки С9 нет — строка о неприменённых правках
-# отдельным уведомлением сводки С9 (evt_reserveJournal_tail_replaced, c9; текст — у render/reserve).
-CEILING = 119
+# отдельным уведомлением сводки С9 (evt_reserveJournal_tail_replaced, c9; текст — у render/reserve). И ещё:
+# просьба сменить запись «вручную» после возврата без резерва — отдельным уведомлением со звуком, а не
+# строкой итога (evt_reserveSwitch_dns_record_manual_needed, forced; решение о склейках уведомлений).
+CEILING = 120
 
 
 def calls(src: str) -> int:

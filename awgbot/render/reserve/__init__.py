@@ -26,7 +26,7 @@ from .gw import (gateway_move_failed, gateway_moved, gateway_reserve_down, gatew
 from .move import (client_moved, client_returned, dns_token_rotate, forced_home, forced_no_merge, hosting_ended,
                    hosting_failed, hosting_refused, hosting_started, hosting_without_bot, lost_device, lost_orphan,
                    lost_profile, merge_failure, move_failed, moved_to_reserve, primary_back, record_foreign,
-                   record_manual_needed, record_missing,
+                   record_manual_forced, record_manual_needed, record_missing,
                    record_multi, record_not_changed, record_own_unknown, return_failed, return_resumed,
                    returned_home, returned_without_replica, take_tg_stuck, webhook_stuck_removed)
 from .pair import (direction_off, direction_on, pair_same_base, pair_unconfirmed, peer_admin_changed, peer_admin_clash,
@@ -45,7 +45,8 @@ __all__ = ["_e", "_n", "_when", "peer_down", "peer_up", "zone_tools_failed", "pa
            "hosting_started", "hosting_ended", "hosting_failed", "hosting_refused", "hosting_without_bot", "return_resumed",
            "moved_to_reserve", "returned_home", "lost_device", "lost_orphan", "lost_profile", "merge_failure",
            "primary_back", "move_failed",
-           "return_failed", "record_not_changed", "record_own_unknown", "record_manual_needed", "record_missing",
+           "return_failed", "record_not_changed", "record_own_unknown", "record_manual_needed", "record_manual_forced",
+           "record_missing",
            "record_multi", "record_foreign", "dns_token_rotate", "client_moved", "client_returned", "forced_home",
            "take_tg_stuck", "returned_without_replica", "forced_no_merge", "webhook_stuck_removed",
            "gateway_reserve_down", "gateways_reserve_all_down", "gateway_reserve_up", "gateway_moved",

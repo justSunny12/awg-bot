@@ -13,7 +13,8 @@ from awgbot.render.reserve import move as _move
 from awgbot.render.reserve.move import (client_moved, dns_token_rotate, forced_home, forced_no_merge,  # noqa: F401  — те же объекты
                                         hosting_ended, hosting_failed, hosting_refused, hosting_without_bot,
                                         lost_device, lost_orphan, lost_profile, merge_failure, move_failed, plural_ru, primary_back,
-                                        record_foreign, record_manual_needed, record_missing, record_multi,
+                                        record_foreign, record_manual_forced, record_manual_needed, record_missing,
+                                        record_multi,
                                         record_not_changed, record_own_unknown, return_failed, return_resumed,
                                         returned_home, returned_without_replica, take_tg_stuck,
                                         webhook_stuck_removed)
