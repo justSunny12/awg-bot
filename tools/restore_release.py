@@ -2,7 +2,9 @@
 """
 restore_release.py — переход на выпуск бэкапа для `awg-bot restore`, до
 остановки сервиса (domain/fleet/restore.py): версия бэкапа та же — ничего;
-другая — выпуск бэкапа с GitHub, sha256 ассета = digest метки.
+другая — выпуск бэкапа с GitHub, sha256 ассета = digest метки. Копия выпуска
+4.x (метка схемы 2 ниже линии совместимости) — «same»: её база проходит шаг
+схемы и восстанавливается на этой версии, на 4.x вниз не идут.
 
     python -m tools.restore_release --meta DIR/state/backup-meta.json --out FILE [--archive ARCHIVE]
 
@@ -50,6 +52,10 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError):
         print("метка бэкапа не прочитана", file=sys.stderr)
         return 1
+    from awgbot.agent.backups import legacy42
+    if legacy42.former(label):
+        print("same")
+        return 0
     ver = str(label.get("version") or "")
     digest = str(label.get("digest") or "")
     ours = _installed_release()

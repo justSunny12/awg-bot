@@ -89,6 +89,10 @@ class Label(Protocol):
 
     def env_admin_id(self, raw_env: bytes | None) -> str: ...
 
+    def step_refused(self, why: str, detail: str) -> str:
+        """Отказ шага схемы над базой копии 4.x словами (`why` — код причины,
+        `detail` — причина ядра с именами ключей)."""
+
     def installed_digest(self) -> str: ...
 
     def root_dir(self) -> str:
@@ -205,6 +209,10 @@ class Setup(Protocol):
 
     def restore_wait_min(self) -> int:
         """Сколько минут ждать шлюзы после восстановления."""
+
+    def schema(self) -> Sequence[str]:
+        """Операторы свежей схемы базы — шагу схемы над базой копии 4.x (те же,
+        что получает шаг при обновлении)."""
 
 
 class Hooks(Protocol):

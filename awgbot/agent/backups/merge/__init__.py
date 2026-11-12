@@ -62,7 +62,7 @@ def run(copy_dir: str, *, cur_db: str | None = None, conf_dir: str | None = None
             meta = json.load(f)
     except (OSError, ValueError):
         meta = None
-    err = _meta.check(meta, chat=False)
+    err = _meta.check(meta, chat=False, db=_meta.copy_base(copy_dir))     # какая в копии база — по её заголовку
     if err:
         raise MergeError(err)
     if not os.path.exists(os.path.join(copy_dir, "state", "bot.db")):

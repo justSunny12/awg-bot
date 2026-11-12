@@ -11,11 +11,14 @@ _accept.py — копии (см. __init__): правило приёма прис
 
 Исходы по базе копии:
 - шагов не проходила, метка 2, версия не ниже `BACKUP_FLOOR` — годится через
-  шаг схемы (`step1`): база проходит тот же шаг, что при обновлении, и дальше
-  восстанавливается как копия своей версии;
-- шагов не проходила, версия ниже `BACKUP_FLOOR` — `too_old`;
+  шаг схемы (`step1`): база проходит тот же шаг, что при обновлении (`legacy42`,
+  во временном каталоге), и дальше восстанавливается как копия своей версии;
+- шагов не проходила, версия ниже `BACKUP_FLOOR` — `too_old` с этой линией;
 - шаг и редакция кода — версия ниже линии совместимости `too_old`, иначе
-  годится (та же версия — на месте, другая — переход на выпуск копии);
+  годится (та же версия — на месте, другая — переход на выпуск копии); у
+  метки 2 с версией от `BACKUP_FLOOR` до линии это копия 4.x, чью базу шаг уже
+  перевёл, — годится с тем же признаком `step1`: план и слияние идут по
+  переведённой базе;
 - шаг кода, редакция другая — `build_copy`: копия промежуточной сборки (на
   ней шаг дописывался), её база этой версии не подходит;
 - шаг новее кода — `schema_newer`; между нулём и шагом кода — `schema_older`.
@@ -48,12 +51,15 @@ _SQLITE: Final = b"SQLite format 3\x00"
 @dataclass(frozen=True)
 class Verdict:
     """Исход правила. `why` — код отказа (`model`), пусто — копия годится;
-    `step1` — база копии шагов схемы не проходила и годится через шаг: признак
-    стоит и тогда, когда копию отверг следующий сторож (поколение,
-    администратор); `version` — версия копии из метки."""
+    `step1` — копия 4.x через шаг схемы (база шагов не проходила или уже
+    переведена шагом): признак стоит и тогда, когда копию отверг следующий
+    сторож (поколение, администратор); `version` — версия копии из метки;
+    `floor` — линия, по которой отказано `too_old`, когда это не линия
+    совместимости (копия 4.x ниже `BACKUP_FLOOR`)."""
     why: str = ""
     step1: bool = False
     version: str = ""
+    floor: str = ""
 
     @property
     def ok(self) -> bool:
@@ -116,13 +122,16 @@ def decide(label: Mapping[str, Any] | None, *, db_head: tuple[int, int] | None =
             if schema == SCHEMA:               # метка 3 над базой без шагов: метка и база не сходятся
                 return Verdict(m.NOT_BACKUP, version=ver)
             if compat.below_floor(ver, compat.BACKUP_FLOOR):
-                return Verdict(m.TOO_OLD, version=ver)
+                return Verdict(m.TOO_OLD, version=ver, floor=compat.BACKUP_FLOOR)
             step1 = True
         elif step == code_step:
             if rev != code_rev:
                 return Verdict(m.BUILD_COPY, version=ver)
             if compat.below_floor(ver):
-                return Verdict(m.TOO_OLD, version=ver)
+                # копия 4.x, чью базу шаг уже перевёл во временном каталоге: метка та же, база — кода
+                if schema != SCHEMA_42 or compat.below_floor(ver, compat.BACKUP_FLOOR):
+                    return Verdict(m.TOO_OLD, version=ver)
+                step1 = True
         elif step > code_step:
             return Verdict(m.SCHEMA_NEWER, version=ver)
         elif step > 0:

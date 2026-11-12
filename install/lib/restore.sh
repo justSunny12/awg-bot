@@ -317,10 +317,21 @@ cmd_restore() {
     tar xf "$tmp/backup.tgz" -C "$copy" --no-same-owner || restore_die "не удалось распаковать бэкап"
     rm -f "$tmp/backup.tgz"
     [[ -f "$copy/state/backup-meta.json" ]] || restore_die "указанный файл не похож на бэкап"
-    err="$(bot_tool tools.check_backup --meta "$copy/state/backup-meta.json" 2>&1 >/dev/null)" \
-        || restore_die "${err:-метка бэкапа не прошла проверку}"
+    # Какая в копии база, решает её заголовок, а не метка: копия выпуска 4.x
+    # (печать «step1») годится через шаг схемы — её база переводится тем же
+    # шагом, что при обновлении, здесь, в распакованной копии; дальше выпуск,
+    # план и слияние идут по переведённой базе, как у копии этой версии
+    local verdict
+    verdict="$(bot_tool tools.check_backup --meta "$copy/state/backup-meta.json" --db "$copy/state/bot.db" \
+               2>"$tmp/check.err")" \
+        || { err="$(cat "$tmp/check.err" 2>/dev/null || true)"; restore_die "${err:-метка бэкапа не прошла проверку}"; }
+    if [[ $'\n'"$verdict"$'\n' == *$'\n'step1$'\n'* ]]; then
+        err="$(bot_tool tools.restore_merge --migrate "$copy" 2>&1 >/dev/null)" \
+            || restore_die "${err:-база резервной копии не переведена на эту версию} — ничего не изменилось"
+    fi
     # Версия бэкапа другая — переход на его выпуск (domain/fleet/restore.py):
-    # выпуск с GitHub, sha256 = digest метки; всё — до остановки сервиса
+    # выпуск с GitHub, sha256 = digest метки; всё — до остановки сервиса.
+    # Копия 4.x — без перехода («same»): на 4.x вниз не идут
     local rel_out
     rel_out="$(bot_tool tools.restore_release --meta "$copy/state/backup-meta.json" --out "$tmp/release.tgz" \
                ${release:+--archive "$release"} 2>"$tmp/release.err")" \

@@ -163,20 +163,18 @@ def accept(meta: dict | None, *, admin_id_copy: str = "", chat: bool = True, db:
                           copy_admins=copy_admins, here_admins=here or (lambda: ()))
 
 
-def _too_old(ver: str) -> str:
+def _too_old(ver: str, floor: str = "") -> str:
+    line = floor or compat.COMPAT_FLOOR
     if not ver:
-        return f"резервная копия снята версией до {compat.COMPAT_FLOOR} — восстановиться из неё не получится"
-    return f"резервная копия снята версией {ver} — резервные копии версий до {compat.COMPAT_FLOOR} не применяются"
+        return f"резервная копия снята версией до {line} — восстановиться из неё не получится"
+    return f"резервная копия снята версией {ver} — резервные копии версий до {line} не применяются"
 
 
 def words(v: _accept.Verdict) -> str:
-    """Исход правила словами (без HTML); годится — «».
-
-    Копия, годная через шаг схемы, пока отвергается прежними словами копии ниже
-    линии совместимости — раньше любого следующего сторожа, как прежде: перевод
-    её базы шагом ещё не подключён к восстановлению."""
-    if v.step1:
-        return _too_old(v.version)
+    """Исход правила словами (без HTML); годится — «». Копия ниже линии
+    называет ту линию, по которой отказано: копия 4.x ниже нижней границы копий
+    — её (`BACKUP_FLOOR`), остальные — линию совместимости. Копия 4.x через шаг
+    схемы — годная копия: отказ у неё бывает только от следующих сторожей."""
     if v.ok:
         return ""
     ver = v.version
@@ -184,7 +182,7 @@ def words(v: _accept.Verdict) -> str:
         _m.NOT_BACKUP: "не похоже на резервную копию сервера AWG",
         _m.GW_COPY: ("это резервная копия шлюза прежних версий — шлюзы теперь восстанавливаются из резервной копии "
                      "сервера AWG"),
-        _m.TOO_OLD: _too_old(ver),
+        _m.TOO_OLD: _too_old(ver, v.floor),
         _m.COPY_GENERATION: "резервная копия снята на другом поколении AmneziaWG — восстановление из него невозможно",
         _m.OTHER_ADMIN: ("резервная копия другого администратора — из чата её не восстановить; на сервере: "
                          "sudo awg-bot restore <файл>"),
@@ -198,6 +196,24 @@ def words(v: _accept.Verdict) -> str:
                           "резервная копия снята более старой версией: её база старше, чем у этой версии, — "
                           "восстановить её здесь не получится"),
     }[v.why]
+
+
+def step_words(why: str, detail: str = "") -> str:
+    """Отказ шага схемы над базой копии 4.x словами (без HTML): база не читается —
+    как прежде; провал шага — причиной ядра (у ключей без владельца — их имена)."""
+    if why == _m.DB_UNREADABLE or not (detail or why):
+        return "база в резервной копии не читается"
+    return f"базу резервной копии не перевести на эту версию: {detail or why}"
+
+
+def copy_base(copy_dir: str) -> bytes | None:
+    """База распакованной копии (`state/bot.db`) байтами — правилу приёма: какая в
+    копии база, решает её заголовок; файла нет — `None`."""
+    try:
+        with open(os.path.join(copy_dir, "state", "bot.db"), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
 
 
 def check(meta: dict | None, *, admin_id_copy: str = "", chat: bool = True, db: bytes | None = None,

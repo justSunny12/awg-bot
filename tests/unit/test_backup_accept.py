@@ -285,13 +285,28 @@ def test_every_refusal_has_its_words(why):
     assert meta.words(_accept.Verdict()) == ""
 
 
-def test_a_copy_through_the_step_keeps_the_former_words_before_any_later_guard():
-    """Перевод базы шагом к восстановлению не подключён: копия 4.x отвергается прежними словами
-    копии ниже линии, как прежде, — даже если её отверг бы и следующий сторож."""
-    old = meta.words(_accept.Verdict(bm.TOO_OLD, version="4.2.0"))
-    for why in ("", bm.COPY_GENERATION, bm.OTHER_ADMIN):
-        assert meta.words(_accept.Verdict(why, step1=True, version="4.2.0")) == old
-    assert meta.check(label(2, "4.2.0", awg_gen=0), chat=False) == old
+def test_a_copy_through_the_step_is_a_good_copy_and_later_guards_keep_their_words():
+    """Копия 4.x через шаг схемы годится: отвергнуть её могут только следующие сторожа — своими
+    словами; копия 4.x ниже нижней границы копий называет её, а не линию совместимости."""
+    assert meta.words(_accept.Verdict(step1=True, version="4.2.0")) == ""
+    for why in (bm.COPY_GENERATION, bm.OTHER_ADMIN):
+        assert meta.words(_accept.Verdict(why, step1=True, version="4.2.0")) == meta.words(_accept.Verdict(why))
+    assert meta.check(label(2, "4.2.0", awg_gen=0), chat=False) == ""
+    below = decide(label(2, "4.1.9"), head=(0, 0))
+    assert below.floor == compat.BACKUP_FLOOR
+    assert meta.words(below) == meta.words(_accept.Verdict(bm.TOO_OLD, version="4.1.9", floor=compat.BACKUP_FLOOR))
+    assert compat.BACKUP_FLOOR in meta.words(below) and compat.COMPAT_FLOOR not in meta.words(below)
+    assert decide(label(3, "4.1.0"), head=(STEP, REV)).floor == "", "своей схемы — линия совместимости, как прежде"
+
+
+def test_a_copy_of_4x_whose_base_the_step_has_already_taken_goes_on_through_the_step():
+    """Метка 2 с версией от нижней границы до линии над базой шага кода — база копии 4.x, уже
+    переведённая во временном каталоге: годится тем же признаком; ниже границы и метка 3 — отказ."""
+    got = decide(label(2, compat.BACKUP_FLOOR), head=(STEP, REV))
+    assert got.ok and got.step1
+    assert decide(label(2, "4.1.9"), head=(STEP, REV)).why == bm.TOO_OLD
+    assert decide(label(2, compat.BACKUP_FLOOR), head=(STEP, REV + 1)).why == bm.BUILD_COPY
+    assert decide(label(3, compat.BACKUP_FLOOR), head=(STEP, REV)).why == bm.TOO_OLD
 
 
 def test_check_keeps_its_signature_for_the_merge_and_the_tools():

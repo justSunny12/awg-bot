@@ -402,9 +402,10 @@ def test_nobody_but_the_service_entries_runs_the_steps():
         text = path.read_text(encoding="utf-8")
         if re.search(r"\bmigrate_schema\(|\bmigrate\.run\(|_migrate\.run\(", text):
             callers.append(rel)
-    assert sorted(callers) == ["awgbot/infra/db/schema/mixin.py", "awgbot/runtime/main/client.py",
-                               "awgbot/runtime/main/gateway.py", "awgbot/runtime/main/gwnobot.py",
-                               "awgbot/runtime/main/join.py"], callers
+    # и шаг над базой копии 4.x в её распакованном каталоге — не над рабочей базой
+    assert sorted(callers) == ["awgbot/agent/backups/legacy42.py", "awgbot/infra/db/schema/mixin.py",
+                               "awgbot/runtime/main/client.py", "awgbot/runtime/main/gateway.py",
+                               "awgbot/runtime/main/gwnobot.py", "awgbot/runtime/main/join.py"], callers
 
 
 def test_the_guest_refuses_a_replica_of_the_former_schema(tmp_path, monkeypatch, caplog):
@@ -463,8 +464,8 @@ def test_a_copy_taken_by_4_2_0_is_accepted_through_the_schema_step(name, monkeyp
     """Копию прежней раскладки правило приёма берёт: её база шагов схемы не проходила (заголовок
     `state/bot.db`), версия не ниже нижней границы копий — годится через шаг схемы. Из чата — своя
     по номеру администратора в её окружении (участников в базе 4.2.0 нет), чужая — отказ, а признак
-    шага остаётся. Перевод базы шагом к восстановлению ещё не подключён: сторож метки словами
-    отвергает такую копию до остановки службы, как прежде."""
+    шага остаётся. Слова сторожа такую копию не отвергают: её база переводится шагом к
+    восстановлению (tests/integration/test_backup_copy42.py)."""
     import io
     import tarfile
 
@@ -495,8 +496,7 @@ def test_a_copy_taken_by_4_2_0_is_accepted_through_the_schema_step(name, monkeyp
     other = backup_meta.accept(label, admin_id_copy=admin, chat=True, db=base)
     assert other.why == bm.OTHER_ADMIN and other.step1, other
     assert backup_meta.accept(label, admin_id_copy=admin, chat=False, db=base).ok, "из терминала — можно"
-    assert backup_meta.check(label, chat=False, db=base) == (
-        f"резервная копия снята версией 4.2.0 — резервные копии версий до {compat.COMPAT_FLOOR} не применяются")
+    assert backup_meta.check(label, chat=False, db=base) == ""
 
 
 def test_kernel_service_tables_go_to_the_copy_and_the_replica_as_the_registry_says(services, db):

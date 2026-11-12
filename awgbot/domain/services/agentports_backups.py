@@ -125,6 +125,10 @@ class _Label:
         from awgbot.domain.backup import meta
         return meta.env_admin_id(raw_env)
 
+    def step_refused(self, why, detail):
+        from awgbot.domain.backup import meta
+        return meta.step_words(why, detail)
+
     def installed_digest(self):
         from awgbot.domain.backup import meta
         return meta.installed_digest(getattr(self._s, "db", None))
@@ -291,6 +295,10 @@ class _Setup:
     def restore_wait_min(self):
         from awgbot.domain.notices import backup as nb
         return nb.RESTORE_WAIT_MIN
+
+    def schema(self):
+        from awgbot.infra.db.schema.ddl import statements
+        return statements()
 
 
 class _Hooks:
