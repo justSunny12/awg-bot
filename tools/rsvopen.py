@@ -4,7 +4,7 @@ tools/rsvopen.py — процесс открытия: пакет переезд�
 резерва с её ботом и клоном VPN. Единственный код на резерве, который видит
 `M`, `K` и части пакета; бот резерва его только запускает (временным юнитом
 awg-bot-rsvopen с песочницей — свойства в одном месте,
-domain/services/reserve/openproc.py `rsvopen_sandbox_props`: MemoryMax от
+agent/reserve/move/openproc.py `rsvopen_sandbox_props`: MemoryMax от
 размера базы основы и пакета (rsvzone.open_memory_mb, не меньше 192M), без swap и дампов, PrivateTmp, ProtectHome, ProtectSystem=strict,
 NoNewPrivileges, запись — только хранилище гостя, /var/lib/awg-bot-guest,
 /run/awg-bot/rsv, /run/netns и /etc/systemd; каталог данных резерва подменён
@@ -69,7 +69,7 @@ badauth/nohost/abuse…, зона или запись не найдены) — �
 `fail DNS-запись: …` (`record_try` перед ним остаётся, он безвреден). Любой сбой между `record_try` и итогом несёт поля
 `record=try`, `name`, `ip`, `limit`: процесс погиб или отказал посреди
 неизвестного — ожидание факта доводит бот резерва по open.status той же
-логикой (domain/services/reserve/inbound_recwait). Без записи (`set_record`
+логикой (agent/reserve/move/inbound_recwait). Без записи (`set_record`
 false, нет `target_ip` или провайдера — переезд кнопкой и по согласию основы:
 запись меняет она) — `done record=skipped` после `clone_up`, отметку тогда
 ставит поле `tg_take: true` во входе (иначе её даёт бот резерва по локальному
