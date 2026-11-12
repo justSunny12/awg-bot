@@ -12,7 +12,7 @@ from awgbot.agent.blocks import DeviceBlock
 from awgbot.infra import awg as infra_awg
 from awgbot.proto import events as ev
 
-from tests import eventkit
+from tests import eventto
 from tests.integration._migration_common import _seen, _twin
 
 pytestmark = pytest.mark.integration
@@ -157,17 +157,25 @@ def test_ready_is_announced_once_per_migration(services, mig, make_active_client
     dc = services.add_device(c.id, "A")
     _seen(services, dc.device_id, ago_days=1)
     services.migration_start()
-    assert services.migration_ready_alerts() == [], "доложили до переезда"
+    assert _ready(services) == [], "доложили до переезда"
 
     _seen(services, _twin(services, dc.device_id).id, ago_days=0)
-    notes = services.migration_ready_alerts()
-    assert len(notes) == 1 and eventkit.names(notes) == [ev.evt_migration_ready], notes
-    assert services.migration_ready_alerts() == [], "доклад повторился"
+    notes = _ready(services)
+    assert [(n.kind, n.role) for n in notes] == [(ev.evt_migration_ready, "admin")], notes
+    assert notes[0].fields == {"profiles_done": 1, "profiles_total": 1, "devices_done": 1, "devices_total": 1}
+    assert _ready(services) == [], "доклад повторился"
 
     services.migration_cancel()
     services.migration_start()
     _seen(services, _twin(services, dc.device_id).id, ago_days=0)
-    assert len(services.migration_ready_alerts()) == 1, "следующий переезд промолчал"
+    assert len(_ready(services)) == 1, "следующий переезд промолчал"
+
+
+def _ready(services) -> list:
+    """События готовности, которые выпустил доклад прежнего слоя; сам он уведомлений не возвращает."""
+    def step() -> None:
+        assert services.migration_ready_alerts() == []
+    return eventto.fresh(services, step, ev.evt_migration_ready)
 
 
 def test_empty_cohort_does_not_announce(services, mig, make_active_client):
@@ -176,7 +184,7 @@ def test_empty_cohort_does_not_announce(services, mig, make_active_client):
     c = make_active_client(name="c", tg_id=7035)
     services.add_device(c.id, "Мёртвое")
     services.migration_start()
-    assert services.migration_ready_alerts() == []
+    assert _ready(services) == []
 
 
 # ── пары в окне: видимость, лимиты, тумблеры ─────────────────────────────────

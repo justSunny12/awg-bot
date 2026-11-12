@@ -20,6 +20,7 @@ import pytest
 from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.util import timeutil
+from tests import eventto
 from tests.corekit import watch_conf_reads, wg_form_keys, wgkey
 
 pytestmark = pytest.mark.integration
@@ -80,6 +81,13 @@ def _set_conf(monkeypatch, text, iface="awg0"):
     _put.add(iface)
 
 
+def _sweep(services) -> list:
+    """События сверки пиров (сама сверка уведомлений не возвращает)."""
+    def step() -> None:
+        assert services.reconcile_peers() == []
+    return eventto.fresh(services, step)
+
+
 def _users(services, make_active_client, n=2, tg_id=7100):
     client = make_active_client(tg_id=tg_id, device_limit=5)
     ids = [services.add_device(client.id, f"d{i}").device_id for i in range(n)]
@@ -97,8 +105,8 @@ def test_probe_peers_are_not_quarantined_and_raise_no_alarm(services, fake_awg, 
     before = {d.public_key for d in services.db.list_all_devices()}
 
     for sweep in range(3):                                 # и повтор ничего не меняет
-        notes = services.reconcile_peers()
-        assert notes == [], f"сверка {sweep + 1}: уведомления на зонды: {[n.text for n in notes]}"
+        notes = _sweep(services)
+        assert notes == [], f"сверка {sweep + 1}: события на зонды: {[n.name for n in notes]}"
 
     after = {d.public_key for d in services.db.list_all_devices()}
     assert not after & PROBE_KEYS, "пир-зонд заведён в базу (карантин)"
@@ -143,14 +151,13 @@ def test_a_stranger_outside_the_block_still_raises_the_alarm_once(services, fake
     stranger = (STRANGER, "10.8.1.77")
     _set_conf(monkeypatch, _conf_42([(d.public_key, d.address) for d in devs], extra=[stranger]))
 
-    notes = [n for n in services.reconcile_peers() if n.tg_id == config.ADMIN_ID]
-    assert len(notes) == 1, f"ожидалась одна тревога, пришло: {[n.text for n in notes]}"
-    assert "10.8.1.77" in notes[0].text and notes[0].force_sound
-    assert "169.254.88" not in notes[0].text
+    notes = [n for n in _sweep(services) if n.role == "admin"]
+    assert len(notes) == 1, f"ожидалась одна тревога, пришло: {[(n.name, n.fields) for n in notes]}"
+    assert notes[0].fields == {"address": "10.8.1.77"} and notes[0].urgency == "critical"
     q = next(d for d in services.db.list_all_devices() if d.public_key == stranger[0])
     assert q.client_id == services.db.get_service_client_id(), "чужой пир не в карантине"
 
-    assert services.reconcile_peers() == [], "тревога о том же пире повторилась на второй сверке"
+    assert _sweep(services) == [], "тревога о том же пире повторилась на второй сверке"
 
 
 # ── опрос трафика ────────────────────────────────────────────────────────────
@@ -238,13 +245,13 @@ def test_a_block_peer_that_also_routes_something_else_is_a_stranger_with_one_ala
     conf += f"\n[Peer]\nPublicKey = {MIXED}\nPresharedKey = DUMMY\n{allowed}\n"
     _set_conf(monkeypatch, conf)
 
-    notes = [n for n in services.reconcile_peers() if n.tg_id == config.ADMIN_ID]
-    assert len(notes) == 1, f"ожидалась одна тревога на пир «блок + ещё», пришло: {[n.text for n in notes]}"
-    assert notes[0].force_sound
+    notes = [n for n in _sweep(services) if n.role == "admin"]
+    assert len(notes) == 1, f"ожидалась одна тревога на пир «блок + ещё», пришло: {[n.fields for n in notes]}"
+    assert notes[0].urgency == "critical"
     q = [d for d in services.db.list_all_devices() if d.public_key == MIXED]
     assert q and q[0].client_id == services.db.get_service_client_id(), "пир «блок + ещё» не в карантине"
     assert not {d.public_key for d in services.db.list_all_devices()} & PROBE_KEYS, "настоящий зонд в карантине"
-    assert services.reconcile_peers() == [], "тревога о том же пире повторилась на второй сверке"
+    assert _sweep(services) == [], "тревога о том же пире повторилась на второй сверке"
 
 
 # ── подсеть пользователей в блоке: правило зондов выключено ─────────────────
@@ -276,8 +283,8 @@ def test_devices_of_a_users_subnet_inside_the_block_never_go_missing(services, f
     _set_conf(monkeypatch, header + "\n\n" + "\n\n".join(peers) + "\n")
 
     for sweep in range(config.MISSING_SWEEPS_THRESHOLD + 1):
-        notes = services.reconcile_peers()
-        assert notes == [], f"сверка {sweep + 1}: {[n.text for n in notes]}"
+        notes = _sweep(services)
+        assert notes == [], f"сверка {sweep + 1}: {[(n.name, n.fields) for n in notes]}"
     for d in devs:
         fresh = services.db.get_device(d.id)
         assert fresh is not None, f"устройство {d.address} удалено сверкой как «пропавшее»"
@@ -338,7 +345,7 @@ def test_a_skipped_probe_peer_is_logged_once_per_key(services, fake_awg, make_ac
     _set_conf(monkeypatch, _conf_42([(d.public_key, d.address) for d in devs]))
     caplog.set_level(logging.INFO)
     for _ in range(3):
-        assert services.reconcile_peers() == []
+        assert _sweep(services) == []
     lines = [r.getMessage() for r in caplog.records if "в блоке зондов кворума — не устройство, пропущен" in r.getMessage()]
     assert len(lines) == len(PROBES), lines
     for pub, ip in PROBES:

@@ -5,7 +5,15 @@
 from __future__ import annotations
 
 from awgbot.common import config
-from awgbot.domain.services.types import Notification
+
+
+def _following(services) -> bool:
+    """Основа в следовании (журнал данных резерва) — то же правило, что у заданий планировщика."""
+    f = getattr(services, "reserve_following", None)
+    try:
+        return bool(f()) if f is not None else False
+    except Exception:                                 # noqa: BLE001 — без базы эпохи следования нет
+        return False
 
 
 class PollMixin:
@@ -13,16 +21,20 @@ class PollMixin:
 
     def poll_traffic(self) -> list:
         """Опрос трафика (замок опроса — у модуля): второй вызывающий ждёт конца
-        первого. Ответ — поздравления тем, чьё устройство только что впервые
-        вышло на связь на новом интерфейсе: обычно первое рукопожатие ловит
-        частый такт переезда, опрос — страховка, он ходит по всем интерфейсам."""
-        greetings: list[Notification] = []
-        for device_id in self.agent.traffic.poll().first_seen:
+        первого. Тем, чьё устройство только что впервые вышло на связь на новом
+        интерфейсе, — поздравление (событием): обычно первое рукопожатие ловит
+        частый такт переезда, опрос — страховка, он ходит по всем интерфейсам.
+        В следовании счётчики пишутся, а поздравлений нет: первое рукопожатие
+        уже засчитано, поздравление пропадает — как пропадало, когда задание
+        опроса не отправляло его в следовании. Уведомлений не возвращает."""
+        first = self.agent.traffic.poll().first_seen
+        if not first or _following(self):
+            return []
+        for device_id in first:
             dev = self.db.get_device(device_id)
-            note = self.migration_greeting(dev) if dev is not None else None
-            if note is not None:
-                greetings.append(note)
-        return greetings
+            if dev is not None:
+                self.migration_greeting(dev)
+        return []
 
     # ── учёт РФ-трафика ──────────────────────────────────────────────────────
 

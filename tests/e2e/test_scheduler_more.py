@@ -6,7 +6,9 @@ import pytest
 
 from awgbot.runtime.scheduler import setup_scheduler
 from awgbot.common import config
+from awgbot.proto import events as ev
 from awgbot.util import timeutil
+from tests import eventkit
 
 pytestmark = pytest.mark.e2e
 
@@ -38,7 +40,9 @@ async def test_monitor_tunnel_status_transition_and_rebind(services, fake_bot, m
     sched = setup_scheduler(services, fake_bot, services.db, watcher=watcher)
     await sched.get_job("monitor").func()
     assert watcher.rebound is True
-    assert any(r[0] == "send_message" for r in fake_bot.records)   # уведомление о падении
+    assert eventkit.said(services) == [(ev.evt_interface_service_down, "", "admin", 0)]   # событие о падении
+    await eventkit.deliver(services, fake_bot)
+    assert any(r[0] == "send_message" for r in fake_bot.records)   # и сообщение о нём
 
 
 async def test_monitor_swallows_errors(services, fake_bot, monkeypatch, caplog):

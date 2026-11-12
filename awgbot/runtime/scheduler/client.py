@@ -11,7 +11,6 @@ from apscheduler.triggers.interval import IntervalTrigger
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.util import timeutil
-from awgbot.domain.services import Notification
 from awgbot.runtime import scheduler as pkg          # подменяемое тестами — через пакет
 
 from .common import MANDATORY, JobScheduler, log
@@ -131,22 +130,19 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
             ok = await asyncio.to_thread(services.server_ok)
 
             def _monitor_state() -> list:
-                from awgbot.bot import texts
                 from awgbot.infra import hostmetrics
                 notes = []
                 health = services.agent.health
                 with db.transaction():
-                    # (1) скачок статуса 🔴/🟢 — обычное уведомление (тихое ночью); отметки монитора и
-                    #     показа в шапке ведёт модуль здоровья;
+                    # (1) скачок статуса 🔴/🟢 — обычное событие (тихое ночью) той же транзакцией, что
+                    #     отметки монитора и показа в шапке (их ведёт модуль здоровья);
                     # (2) устойчивый простой сервиса ≥ N минут → ГРОМКИЙ алерт (один раз)
                     for note in health.observe(ok):
                         if note.what == "service_stayed_down":
                             notes.append(services.service_stayed_down_alert(note))
                             continue
-                        up = note.what == "service_up"
-                        kind = ev.evt_interface_service_up if up else ev.evt_interface_service_down
-                        notes.append(Notification(
-                            config.ADMIN_ID, texts.HB_SERVER_UP if up else texts.HB_SERVER_DOWN, kind=kind))
+                        services.agent.events.emit(ev.evt_interface_service_up if note.what == "service_up"
+                                                   else ev.evt_interface_service_down)
                     # (3) метрики железа: co-located — читаем локально (/proc, statvfs),
                     #     снимок в state (инфобокс) + гистерезис ресурс-алертов
                     snap = health.measure()

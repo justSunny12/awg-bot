@@ -5,8 +5,8 @@ import pytest
 from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.infra import awg, nftguard
-from awgbot.proto import events as ev
-from tests import eventkit
+from awgbot.proto import events as ev, events_load
+from tests import eventkit, eventto
 
 
 def test_admin_device_creation_reconciles_the_admin_set(services, fake_awg, make_active_client):
@@ -271,19 +271,20 @@ def test_port_drift_warns_once_when_the_bot_owns_the_config(services, fw, sshd_o
     store, _ = fw
     store["app.network.ssh_port"] = 22
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
-    assert services.ssh_port_drift_notes() == []
+    assert _drift(services) == []
     sshd_owner_fake["listening"] = [2222]
-    assert services.ssh_port_drift_notes() == [], "фильтр выключен — никакой порт не заперт, тревога ложная"
+    assert _drift(services) == [], "фильтр выключен — никакой порт не заперт, тревога ложная"
     store["app.firewall.enabled"] = True
-    notes = services.ssh_port_drift_notes()
-    assert eventkit.names(notes) == [ev.evt_firewall_ssh_port_locked] and "слушает порт <code>2222</code>" in notes[0].text and "держит <code>22</code>" in notes[0].text
-    assert notes[0].critical is True
+    notes = _drift(services)
+    assert [(n.kind, n.role, n.fields) for n in notes] == [
+        (ev.evt_firewall_ssh_port_locked, "admin", {"listening": 2222, "conf": 22})]
+    assert events_load.catalog()[notes[0].kind].resolved("").mail_now, "письмом, если Telegram недоступен"
     assert store["app.network.ssh_port"] == 22, "не следуем"
-    assert services.ssh_port_drift_notes() == [], "второй тик молчит"
+    assert _drift(services) == [], "второй тик молчит"
     sshd_owner_fake["listening"] = [22]
-    assert services.ssh_port_drift_notes() == []
+    assert _drift(services) == []
     sshd_owner_fake["listening"] = [2222]
-    assert len(services.ssh_port_drift_notes()) == 1, "новое расхождение — новое предупреждение"
+    assert len(_drift(services)) == 1, "новое расхождение — новое предупреждение"
 
 
 def test_port_drift_is_followed_when_a_foreign_owner_sets_it(services, fw, sshd_owner_fake, monkeypatch):
@@ -301,6 +302,13 @@ def test_port_drift_is_followed_when_a_foreign_owner_sets_it(services, fw, sshd_
     assert notes[0].critical is False
 
 
+def _drift(services) -> list:
+    """Слова такта порта по порядку: уведомления, которые такт вернул, и события, которые он выпустил."""
+    got: list = []
+    events = eventto.fresh(services, lambda: got.extend(services.ssh_port_drift_notes()))
+    return got + events
+
+
 def _unknown(*_a):
     from awgbot.infra import sshd
     raise sshd.SshdError("порты sshd: служба хоста отказала (unavailable)")
@@ -316,15 +324,15 @@ def test_unknown_ports_are_not_read_as_no_drift(services, fw, sshd_owner_fake, m
     store["app.firewall.enabled"] = True
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
     sshd_owner_fake["listening"] = [2222]
-    assert len(services.ssh_port_drift_notes()) == 1
+    assert len(_drift(services)) == 1
     answer = sshd.listening_ports
     monkeypatch.setattr(sshd, "listening_ports", _unknown)
     d = services.ssh_port_drift()
     assert (d["known"], d["drift"], d["listening"]) == (False, False, None)
-    assert services.ssh_port_drift_notes() == []
+    assert _drift(services) == []
     assert services.db.get_state(services._SSH_DRIFT_KEY) == "2222", "отметка снята по «не узнать»"
     monkeypatch.setattr(sshd, "listening_ports", answer)
-    assert services.ssh_port_drift_notes() == [], "повторное предупреждение о том же порте"
+    assert _drift(services) == [], "повторное предупреждение о том же порте"
     assert store["app.network.ssh_port"] == 22
 
 
@@ -340,10 +348,10 @@ def test_an_unknown_owner_postpones_the_drift_decision(services, fw, sshd_owner_
     sshd_owner_fake["listening"] = [2222]
     known = sshd.owner
     monkeypatch.setattr(sshd, "owner", _unknown)
-    assert services.ssh_port_drift_notes() == []
+    assert _drift(services) == []
     assert store["app.network.ssh_port"] == 22 and not services.db.get_state(services._SSH_DRIFT_KEY)
     monkeypatch.setattr(sshd, "owner", known)
-    assert len(services.ssh_port_drift_notes()) == 1
+    assert len(_drift(services)) == 1
 
 
 def test_an_unknown_owner_refuses_the_port_change_and_the_screen_still_draws(services, fw, sshd_fake, sshd_owner_fake,

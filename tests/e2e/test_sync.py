@@ -14,11 +14,12 @@ import datetime
 
 import pytest
 
-from awgbot.common import config
 from awgbot.agent import models
 from awgbot.agent.blocks import ClientBlock, DeviceBlock
 from awgbot.infra import awg
 from awgbot.util import timeutil
+from awgbot.proto import events as ev
+from tests import eventto
 from tests.corekit import watch_conf_reads, wg_form_keys, wgkey
 
 pytestmark = pytest.mark.e2e
@@ -303,15 +304,15 @@ def test_unknown_peer_is_quarantined_with_an_alarm(services, fake_awg, monkeypat
     """
     services.ensure_admin_client()
     _set_live(monkeypatch, [(STRANGER, "10.8.0.77")])
-    notes = services.reconcile_peers()
+    notes = eventto.fresh(services, services.reconcile_peers)
 
     dev = next(d for d in services.db.list_all_devices()
                if d.public_key == STRANGER)
     assert dev.client_id == services.db.get_service_client_id(), "карантин"
 
-    note = next(n for n in notes if n.tg_id == config.ADMIN_ID)
-    assert "10.8.0.77" in note.text
-    assert note.force_sound, "тревога обязана звучать и в тихие часы"
+    note = next(n for n in notes if n.role == "admin")
+    assert note.kind == ev.evt_interface_foreign_peer_found and note.fields == {"address": "10.8.0.77"}
+    assert note.urgency == "critical", "тревога обязана звучать и в тихие часы"
 
 
 def test_bootstrap_creates_admin_device_once(services, fake_awg):

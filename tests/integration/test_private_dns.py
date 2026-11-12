@@ -14,7 +14,7 @@ import pytest
 from awgbot.common import config, settings
 from awgbot.infra import resolver
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventto
 
 pytestmark = pytest.mark.integration
 
@@ -253,18 +253,27 @@ def test_health_tick_alerts_once_and_reports_recovery(services, monkeypatch):
     alive = {"v": False}
     monkeypatch.setattr(resolver, "probe", lambda a, **k: alive["v"])
     monkeypatch.setattr(resolver, "service_active", lambda: False)
-    assert services.resolver_health_tick() == [], "первый тик отказа — ждём второго"
-    notes = services.resolver_health_tick()
-    assert eventkit.names(notes) == [ev.name(ev.evt_dns_resolver_down, "unit_inactive")] and notes[0].critical
-    assert services.resolver_health_tick() == [], "повторный отказ — не повторный алерт"
+    assert _tick(services) == [], "первый тик отказа — ждём второго"
+    notes = _tick(services)
+    assert [n.name for n in notes] == [ev.name(ev.evt_dns_resolver_down, "unit_inactive")]
+    assert notes[0].urgency == "critical"
+    assert _tick(services) == [], "повторный отказ — не повторный алерт"
     alive["v"] = True
-    notes = services.resolver_health_tick()
-    assert eventkit.names(notes) == [ev.evt_dns_resolver_restored], [n.text for n in notes]
-    assert services.resolver_health_tick() == []
+    notes = _tick(services)
+    assert [n.name for n in notes] == [ev.evt_dns_resolver_restored] and notes[0].role == "admin"
+    assert notes[0].fields == {"addresses": ["10.8.1.1"]}
+    assert _tick(services) == []
 
     _set_dns(monkeypatch, "1.1.1.1", "1.0.0.1")
     alive["v"] = False
-    assert services.resolver_health_tick() == [], "публичный DNS — не наша зона"
+    assert _tick(services) == [], "публичный DNS — не наша зона"
+
+
+def _tick(services) -> list:
+    """События такта здоровья резолвера; сам такт уведомлений не возвращает."""
+    def step() -> None:
+        assert services.resolver_health_tick() == []
+    return eventto.fresh(services, step)
 
 
 def test_one_lost_probe_does_not_wake_the_admin(services, monkeypatch):
@@ -274,19 +283,19 @@ def test_one_lost_probe_does_not_wake_the_admin(services, monkeypatch):
     state = {"v": False}
     monkeypatch.setattr(resolver, "probe", lambda a, **k: state["v"])
     monkeypatch.setattr(resolver, "service_active", lambda: True)
-    assert services.resolver_health_tick() == [], "тик молчания — ещё не тревога"
+    assert _tick(services) == [], "тик молчания — ещё не тревога"
     state["v"] = True
-    assert services.resolver_health_tick() == [], "ответил на следующем тике — тревоги не было, и «снова» нет"
+    assert _tick(services) == [], "ответил на следующем тике — тревоги не было, и «снова» нет"
     state["v"] = False
-    assert services.resolver_health_tick() == []
+    assert _tick(services) == []
     # DNS переключили с приватного и обратно — счёт молчания с нуля
     _set_dns(monkeypatch, "1.1.1.1", "1.0.0.1")
-    assert services.resolver_health_tick() == [] and services.db.get_state("resolver_failed_once") == "0"
+    assert _tick(services) == [] and services.db.get_state("resolver_failed_once") == "0"
     _set_dns(monkeypatch, "10.8.1.1", "10.8.1.2")
-    assert services.resolver_health_tick() == [], "первый отказ после возврата в private — не тревога"
-    notes = services.resolver_health_tick()
-    assert len(notes) == 1 and "<code>10.8.1.1</code>, <code>10.8.1.2</code>" in notes[0].text, notes
-    assert notes[0].text.endswith("<code>awg-bot resolver status</code>"), "без точки в конце"
+    assert _tick(services) == [], "первый отказ после возврата в private — не тревога"
+    notes = _tick(services)
+    assert [(n.name, n.fields) for n in notes] == [
+        (ev.name(ev.evt_dns_resolver_down, "no_answer"), {"addresses": ["10.8.1.1", "10.8.1.2"]})], notes
 
 
 def test_preflight_warns_when_the_private_address_is_silent(services, monkeypatch):

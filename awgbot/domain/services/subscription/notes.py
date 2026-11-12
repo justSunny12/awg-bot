@@ -12,6 +12,7 @@ from awgbot.proto import events as ev
 from awgbot.util import timeutil
 from awgbot.util.textfmt import _days
 from awgbot.render import subscription as _render
+from awgbot.domain.services import eventto
 from awgbot.domain.services.types import Notification, PauseCredit
 from awgbot.domain.services.blocks import _friend_blocked_text, _friend_unblocked_text
 from awgbot.domain.notices.subscription import pause_credit_line
@@ -83,7 +84,8 @@ def _variant(t) -> str:
 
 
 def notes(services, tells) -> list[Notification]:
-    """Уведомления по фактам — в их порядке."""
+    """Уведомления по фактам — в их порядке; приостановка держателю — событием (в ответ
+    не входит)."""
     clients: dict = {}
     devices: dict = {}
 
@@ -110,12 +112,18 @@ def notes(services, tells) -> list[Notification]:
             d = device(t.device) if t.device is not None else None
             if d is None or not d.friend_tg_id:
                 continue
+            if t.what == "pause_started":
+                # приостановка — событием держателю (у кого аккаунта Telegram нет — тому и прежде не писали)
+                to = eventto.holder(services, d)
+                if to is not None:
+                    profile = eventto.ref(c) if c is not None else {"id": int(t.profile), "name": ""}
+                    services.agent.events.emit(ev.evt_subscription_paused, "",
+                                               {"profile": profile, "device": eventto.ref(d)}, to=[to])
+                continue
             if t.what == "access_stopped":
                 text = _friend_blocked_text(d.name, services.cl_link(c))
             elif t.what == "access_back":
                 text = _friend_unblocked_text(d.name)
-            elif t.what == "pause_started":
-                text = _pause_friend_started(d.name)
             else:
                 text = _pause_friend_ended(d.name)
             out.append(Notification(d.friend_tg_id, text, kind=kind, variant=variant))

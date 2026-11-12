@@ -211,12 +211,12 @@ OLD = {
     ("evt_firewall_rolled_back", "cancelled", "admin"): lambda s, m: fw_notes.trial_outcome("rolled", _rec(s)),
     ("evt_firewall_rolled_back", "expired", "admin"): lambda s, m: fw_notes.trial_outcome("expired", _rec(s)),
     ("evt_firewall_rolled_back", "cut", "admin"): lambda s, m: fw_notes.trial_outcome("cut", _rec(s)),
-    ("evt_firewall_ssh_port_followed", "server", "admin"): lambda s, m: SshAccessMixin._ssh_note(SshNote(
-        "port_followed", conf=s["before"], listening=s["after"], owner=s["owner"])).text,
-    ("evt_firewall_ssh_port_locked", "", "admin"): lambda s, m: SshAccessMixin._ssh_note(SshNote(
-        "port_locked", conf=s["conf"], listening=s["listening"])).text,
-    ("evt_firewall_ssh_open_to_all", "", "admin"): lambda s, m: SshAccessMixin._ssh_note(SshNote(
-        "open", names=tuple(s["names"]))).text,
+    ("evt_firewall_ssh_port_followed", "server", "admin"): lambda s, m: SshAccessMixin._ssh_text(SshNote(
+        "port_followed", conf=s["before"], listening=s["after"], owner=s["owner"])),
+    ("evt_firewall_ssh_port_locked", "", "admin"): lambda s, m: SshAccessMixin._ssh_text(SshNote(
+        "port_locked", conf=s["conf"], listening=s["listening"])),
+    ("evt_firewall_ssh_open_to_all", "", "admin"): lambda s, m: SshAccessMixin._ssh_text(SshNote(
+        "open", names=tuple(s["names"]))),
     # резолверы
     ("evt_dns_private_offered", "", "admin"): lambda s, m: settings_server.private_dns_offer(s["address"]),
     # переезд

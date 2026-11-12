@@ -162,6 +162,9 @@ class Migration:
     def _watch(self) -> list[Greeting]:
         return part_watch.watch(self)
 
+    def _moved(self) -> list[tuple[Any, Greeting]]:
+        return part_watch.moved(self)
+
     def ready(self) -> Optional[MigrationProgress]:
         return part_watch.ready(self)
 

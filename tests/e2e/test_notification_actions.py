@@ -26,7 +26,7 @@ from awgbot.domain.services import BYTES_PER_GB, Notification
 from awgbot.util import timeutil
 from tests.conftest import FakeCallback, FakeMessage, FakeState
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 
 pytestmark = pytest.mark.e2e
 
@@ -276,9 +276,13 @@ def test_unknown_peer_alarm_offers_the_quarantine(services, fake_awg, monkeypatc
             "AllowedIPs = 10.8.0.77/32\n")
     core_inproc.awg().put(config.AWG_INTERFACE, conf)
     monkeypatch.setattr(awg, "read_clients_table", lambda: [], raising=False)
-    notes = [n for n in services.reconcile_peers() if n.tg_id == ADMIN]
-    assert eventkit.names(notes) == [ev.evt_interface_foreign_peer_found] and "<code>10.8.0.77</code>" in notes[0].text, notes
-    assert notes[0].action == ("unassigned", 0) and notes[0].force_sound
+    notes = [n for n in eventto.fresh(services, services.reconcile_peers) if n.role == "admin"]
+    assert [n.kind for n in notes] == [ev.evt_interface_foreign_peer_found] and notes[0].fields == {"address": "10.8.0.77"}
+    assert notes[0].urgency == "critical"
+    # кнопка «Без профиля» над «Скрыть» — та же, что у прежнего уведомления с действием («unassigned», 0)
+    from awgbot.bot import notifier
+    from awgbot.bot.events import markup
+    assert markup.of(notes[0].actions, notes[0].fields) == notifier.action_markup(("unassigned", 0))
 
 
 def _gw(services, slot, name):

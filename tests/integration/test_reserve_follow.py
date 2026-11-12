@@ -36,7 +36,7 @@ from awgbot.infra import awg
 from awgbot.runtime.scheduler import setup_scheduler
 from awgbot.util import timeutil
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventkit, eventto
 from tests.conftest import restore_settings
 
 from tests.integration import _reserve_common as rc
@@ -330,11 +330,12 @@ def test_the_peer_reconcile_of_the_follower_neither_deletes_nor_adopts(world, mo
             f"[Peer]\nPublicKey = {stranger}\nPresharedKey = DUMMY-psk\nAllowedIPs = 10.8.1.200/32\n")
     core_inproc.awg().put(config.AWG_INTERFACE, conf)
     for _ in range(config.MISSING_SWEEPS_THRESHOLD + 1):
-        assert svc.reconcile_peers() == []
+        assert eventto.heard(svc, svc.reconcile_peers) == []
     assert svc.db.get_device(world.idev) is not None, "следующий удалил устройство по пропавшему пиру"
     assert stranger not in {d.public_key for d in svc.db.list_all_devices()}, "чужой пир заведён следующим"
     svc.db.jrn_pass(holder="self", role="holder", why="тест: контроль")
-    assert svc.reconcile_peers(), "контроль: у держателя чужой пир не замечен — подмена конфига не работает"
+    assert eventto.fresh(svc, svc.reconcile_peers, ev.evt_interface_foreign_peer_found), \
+        "контроль: у держателя чужой пир не замечен — подмена конфига не работает"
 
 
 def test_the_telegram_name_seen_by_the_follower_is_not_an_error(world):

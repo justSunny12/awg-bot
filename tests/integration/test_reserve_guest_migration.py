@@ -31,7 +31,7 @@ from awgbot.util import timeutil
 from awgbot.util.rsvpkg import bot as pkgbot, seal
 
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventto
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests import statesql
@@ -180,16 +180,16 @@ def test_the_twin_connecting_on_the_clone_is_greeted_once(world, first):
     world.wg.hs[world.twin_pub] = int(timeutil.now().timestamp())
     one, other = ((gsvc.migration_watch, gsvc.poll_traffic) if first == "watch"
                   else (gsvc.poll_traffic, gsvc.migration_watch))
-    notes = one()
-    assert eventkit.names(notes) == [ev.evt_migration_device_moved] and notes[0].tg_id == ANNA_TG \
-        and "Ноут" in notes[0].text, notes
-    assert one() == [], "поздравление повторилось тем же заданием"
-    assert other() == [], "поздравление повторилось другим заданием"
+    notes = eventto.fresh(gsvc, one)
+    assert [n.kind for n in notes] == [ev.evt_migration_device_moved] and eventto.accounts(gsvc, notes[0]) == [ANNA_TG] \
+        and notes[0].fields["device"]["name"] == "Ноут", notes
+    assert eventto.fresh(gsvc, one) == [], "поздравление повторилось тем же заданием"
+    assert eventto.fresh(gsvc, other) == [], "поздравление повторилось другим заданием"
 
 
 def test_the_guest_does_not_greet_without_a_handshake(world):
     gsvc = _guest(world)
-    assert gsvc.migration_watch() == [] and gsvc.poll_traffic() == []
+    assert eventto.fresh(gsvc, gsvc.migration_watch) == [] and eventto.fresh(gsvc, gsvc.poll_traffic) == []
 
 
 # ── возврат ─────────────────────────────────────────────────────────────────
@@ -198,7 +198,7 @@ def test_after_the_return_the_main_does_not_greet_again_and_the_twin_stays_on_aw
     gsvc = _guest(world)
     ts = int(timeutil.now().timestamp())
     world.wg.hs[world.twin_pub] = ts
-    assert len(gsvc.migration_watch()) == 1
+    assert len(eventto.fresh(gsvc, gsvc.migration_watch, ev.evt_migration_device_moved)) == 1
     acts = _back(world, gsvc)
     assert acts == [("restart",)], f"слияние не прошло: {world.svc.rsv_get('rsv_out')}"
     main = world.svc
@@ -208,8 +208,8 @@ def test_after_the_return_the_main_does_not_greet_again_and_the_twin_stays_on_aw
     assert int(twin.last_handshake or 0) == ts, "рукопожатие с резерва не вернулось слиянием"
     assert main.db.pending_twins() == [], "основа всё ещё ждёт двойника, который уже подключался"
     assert main.migration_running() is True
-    assert main.migration_watch() == [], "основа поздравила второй раз после возврата"
-    assert main.poll_traffic() == [], "опрос трафика основы поздравил второй раз"
+    assert eventto.fresh(main, main.migration_watch) == [], "основа поздравила второй раз после возврата"
+    assert eventto.fresh(main, main.poll_traffic) == [], "опрос трафика основы поздравил второй раз"
 
 
 def test_the_return_merge_does_not_add_the_twin_peer_a_second_time(world):
@@ -234,6 +234,6 @@ def test_a_twin_that_never_connected_at_the_reserve_is_still_awaited_after_the_r
     main = world.svc
     assert [d.id for d in main.db.pending_twins()] == [world.twin_id]
     world.wg.hs[world.twin_pub] = int(timeutil.now().timestamp())
-    notes = main.migration_watch()
-    assert len(notes) == 1 and notes[0].tg_id == ANNA_TG, notes
+    notes = eventto.fresh(main, main.migration_watch, ev.evt_migration_device_moved)
+    assert len(notes) == 1 and eventto.accounts(main, notes[0]) == [ANNA_TG], notes
 

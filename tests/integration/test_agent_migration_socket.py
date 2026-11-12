@@ -17,9 +17,11 @@ from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration import model as mm
 from awgbot.agent.migration._common import MigrationProgress, MigrationStart
 from awgbot.proto.codec import MethodCodec
+from awgbot.proto import events as ev
 from awgbot.proto.dispatch import Session
 from awgbot.proto.frame import Meta, Request
 from awgbot.proto.ops import ops_of
+from tests import eventto
 from tests.integration._migration_common import _seen, _twin
 
 pytestmark = pytest.mark.integration
@@ -90,9 +92,10 @@ def test_the_contract_runs_the_same_bodies_as_the_previous_layer(services, mig, 
     twin = _twin(services, dev.device_id)
     _seen(services, twin.id)
     assert m.moved_devices() == [twin.id] and m.greeting(twin.id) == mm.Moved(profile=c.id, device="DUMMY")
-    assert services.migration_greeting(services.db.get_device(twin.id)).tg_id == 7402
+    [hello] = eventto.fresh(services, lambda: services.migration_greeting(services.db.get_device(twin.id)))
+    assert hello.kind == ev.evt_migration_device_moved and eventto.accounts(services, hello) == [7402]
     assert m.watch().ready == mm.Progress(1, 1, 1, 1, complete=True)
-    assert services.migration_ready_alerts() == [], "готовность доложена второй раз"
+    assert eventto.fresh(services, services.migration_ready_alerts) == [], "готовность доложена второй раз"
     assert m.finish() == mm.Finished(pairs=1, dropped=[], failed=[])
     assert m.promoted_pop() == config.MIGRATION_INTERFACE and services.pop_promoted_iface() == ""
 
@@ -106,7 +109,7 @@ def test_after_the_previous_readiness_report_the_contract_tick_does_not_report_i
     _seen(services, dev.device_id, ago_days=1)
     assert m.start().started
     _seen(services, _twin(services, dev.device_id).id)
-    assert len(services.migration_ready_alerts()) == 1
+    assert len(eventto.fresh(services, services.migration_ready_alerts, ev.evt_migration_ready)) == 1
     assert m.watch().ready is None, "готовность доложена второй раз"
 
 

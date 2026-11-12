@@ -90,9 +90,9 @@ class ReconcileMixin:
         вмешательство. Принять его молча означало бы узаконить чужой доступ.
 
         Порядок проходов, сверка по своему интерфейсу у каждого устройства и
-        пропуск нечитаемого конфига — у модуля. Здесь — уведомления: о снятом
-        устройстве — админу (кроме служебного профиля) и держателю, о чужом
-        пире — админу со звуком.
+        пропуск нечитаемого конфига — у модуля. Здесь — уведомления о снятом
+        устройстве: админу (кроме служебного профиля) и держателю; о чужом
+        пире — событие администратору со звуком.
         """
         from awgbot.domain.services.agentwire import sweeping
         with sweeping(self.db):                       # счёт пропаж — одним запросом на проход
@@ -110,11 +110,9 @@ class ReconcileMixin:
                 notifications.append(Notification(holder.tg_id, _TXT_FRIEND_DEVICE_GONE,
                                                   kind=ev.evt_interface_config_changed_outside, variant="peer_gone"))
         for unknown in swept.unknown:
-            # force_sound: это событие безопасности, а не информационная строка.
+            # срочное: это событие безопасности, а не информационная строка.
             # Тихие часы для него — не та цена, которую стоит платить за сон.
-            notifications.append(Notification(
-                config.ADMIN_ID, _TXT_UNKNOWN_PEER.format(ip=unknown.address), force_sound=True,
-                action=("unassigned", 0), kind=ev.evt_interface_foreign_peer_found))
+            self.agent.events.emit(ev.evt_interface_foreign_peer_found, "", {"address": str(unknown.address)})
         return notifications
 
     # ── Реконсиляция блокировок после перезагрузки хоста ─────────────────────

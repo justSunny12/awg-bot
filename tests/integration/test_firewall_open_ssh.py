@@ -13,7 +13,7 @@ from awgbot.domain.services import ServiceError
 from awgbot.infra import nftguard
 from tests.integration.test_firewall import fw
 from awgbot.proto import events as ev
-from tests import eventkit
+from tests import eventto
 
 __all__ = ["fw"]
 
@@ -47,14 +47,21 @@ def test_names_that_open_ssh_are_told_once_and_the_mark_clears(services, fw, dns
     store, _acts = fw
     store["app.firewall.enabled"] = True
     store["app.firewall.ssh_allow"] = ["dyn.example.org"]
-    notes = services.firewall_open_notes()
-    assert eventkit.names(notes) == [ev.evt_firewall_ssh_open_to_all] and "dyn.example.org" in notes[0].text
-    assert not notes[0].text.endswith(".")
-    assert services.firewall_open_notes() == [], "тот же состав имён — второй раз не говорим"
+    notes = _open(services)
+    assert [(n.kind, n.role, n.fields) for n in notes] == [
+        (ev.evt_firewall_ssh_open_to_all, "admin", {"names": ["dyn.example.org"]})]
+    assert _open(services) == [], "тот же состав имён — второй раз не говорим"
     dns["dyn.example.org"] = ["203.0.113.9"]
-    assert services.firewall_open_notes() == []
+    assert _open(services) == []
     dns.clear()
-    assert len(services.firewall_open_notes()) == 1, "починилось и снова легло — сказать снова"
+    assert len(_open(services)) == 1, "починилось и снова легло — сказать снова"
+
+
+def _open(services) -> list:
+    """События такта «SSH открыт всем»; сам такт уведомлений не возвращает."""
+    def step() -> None:
+        assert services.firewall_open_notes() == []
+    return eventto.fresh(services, step)
 
 
 @pytest.mark.parametrize("case", ["off", "empty", "literal", "held"])
@@ -68,4 +75,4 @@ def test_nothing_is_told_when_ssh_is_not_open_by_silent_names(services, fw, dns,
         f = tmp_path / "prev.nft"
         f.write_text("# ssh_allow: dyn.example.org = 203.0.113.9/32\n", encoding="utf-8")
         monkeypatch.setattr(nftguard, "RULES_FILE", str(f))
-    assert services.firewall_open_notes() == []
+    assert _open(services) == []

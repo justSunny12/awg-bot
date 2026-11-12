@@ -23,7 +23,7 @@ from awgbot.domain.services.types import ServiceError
 from awgbot.infra import resolver
 from awgbot.proto import events as ev
 from awgbot.util import rsvjrn
-from tests import jrnequiv
+from tests import eventkit, jrnequiv
 
 pytestmark = pytest.mark.integration
 
@@ -62,9 +62,10 @@ def test_the_marks_of_the_tick_are_no_events(services, monkeypatch):
     monkeypatch.setattr(resolver, "probe", lambda a, **k: False)
     monkeypatch.setattr(resolver, "service_active", lambda: None)
     after = _capture(services.db)
+    assert services.resolver_health_tick() == [] and eventkit.queued(services) == []
     assert services.resolver_health_tick() == []
-    [note] = services.resolver_health_tick()
-    assert (note.kind, note.variant, note.critical) == (ev.evt_dns_resolver_down, "no_answer", True)
+    [note] = eventkit.queued(services)
+    assert (note.kind, note.variant, note.urgency) == (ev.evt_dns_resolver_down, "no_answer", "critical")
     assert jrnequiv.events_after(services.db._connection(), after) == []
 
 

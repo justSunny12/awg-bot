@@ -117,25 +117,45 @@ class SshAccessMixin:
 
     def ssh_port_drift_notes(self) -> list:
         """Тик: порт sshd ≠ conf → при чужом владельце следовать (conf →
-        хук пересобирает таблицу), иначе — предупредить один раз на значение."""
+        хук пересобирает таблицу), иначе — предупредить один раз на значение.
+        Запертый порт — событием; ответ — уведомление «фильтр последовал»."""
         ssh = self._ssh()
-        return [] if ssh is None else [self._ssh_note(n) for n in ssh.drift_tick()]
+        return [] if ssh is None else self._ssh_say(ssh.drift_tick())
 
     def firewall_open_notes(self) -> list:
         """Тик: фильтр включён, в списке только имена, ни одно не резолвится,
         и прежних адресов в файле таблицы нет — таблица открыла SSH снаружи
-        всем. Сказать один раз на состав имён; адреса появились — отметку снять."""
+        всем. Сказать один раз на состав имён (событием); адреса появились —
+        отметку снять. Уведомлений не возвращает."""
         ssh = self._ssh()
-        return [] if ssh is None else [self._ssh_note(n) for n in ssh.open_tick()]
+        return [] if ssh is None else self._ssh_say(ssh.open_tick())
+
+    def _ssh_say(self, notes) -> list:
+        """Слова такта: «фильтр последовал за портом» — прежним уведомлением (то же событие
+        шлюза уходит почтой шлюза без бота), остальное — событием; «сказано» держит модуль."""
+        out = []
+        for note in notes:
+            if note.what == "port_followed":
+                out.append(self._ssh_note(note))
+            elif note.what == "port_locked":
+                self.agent.events.emit(ev.evt_firewall_ssh_port_locked, "",
+                                       {"listening": int(note.listening or 0), "conf": int(note.conf or 0)})
+            else:
+                self.agent.events.emit(ev.evt_firewall_ssh_open_to_all, "", {"names": [str(n) for n in note.names]})
+        return out
+
+    @staticmethod
+    def _ssh_text(note: SshNote) -> str:
+        """Прежний текст слова такта (тот же, что у шаблона его события)."""
+        if note.what == "port_followed":
+            return _fw_words.server_port_followed(note.conf, note.listening, note.owner)
+        if note.what == "port_locked":
+            return _fw_words.server_port_locked(note.listening, note.conf)
+        return _fw_words.open_to_all(list(note.names))
 
     @staticmethod
     def _ssh_note(note: SshNote):
+        """Уведомление «фильтр последовал за портом» (остальные слова такта — событиями, `_ssh_say`)."""
         from awgbot.domain.services import Notification
-        if note.what == "port_followed":
-            return Notification(config.ADMIN_ID, _fw_words.server_port_followed(note.conf, note.listening, note.owner),
-                                critical=False, kind=ev.evt_firewall_ssh_port_followed)
-        if note.what == "port_locked":
-            return Notification(config.ADMIN_ID, _fw_words.server_port_locked(note.listening, note.conf),
-                                critical=True, kind=ev.evt_firewall_ssh_port_locked)
-        return Notification(config.ADMIN_ID, _fw_words.open_to_all(list(note.names)),
-                            critical=False, kind=ev.evt_firewall_ssh_open_to_all)
+        return Notification(config.ADMIN_ID, SshAccessMixin._ssh_text(note), critical=False,
+                            kind=ev.evt_firewall_ssh_port_followed)

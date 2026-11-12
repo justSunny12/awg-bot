@@ -21,11 +21,9 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.common import config
 from awgbot.infra import resolver
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
-from awgbot.render import dns as _dns_words
 
 log = logging.getLogger(__name__)
 
@@ -122,14 +120,14 @@ class PrivateDnsMixin:
         """Приватный DNS у пользователей — значит резолвер обязан отвечать. Проба
         UDP-запросом с хоста, с повторами (resolver.probe). Отказ — тревога, только
         если молчал и прошлый тик: одна неудачная проба людей без DNS не оставляет,
-        а критичная тревога будит админа. Отказ — одно уведомление, восстановление — одно."""
-        from awgbot.domain.services import Notification
+        а критичная тревога будит админа. Отказ — одно событие, восстановление — одно;
+        уведомлений не возвращает (события — в очереди)."""
         note = self._resolver().tick()
         if note is None:
             return []
+        addresses = [str(a) for a in note.addrs]
         if note.what == "restored":
-            return [Notification(config.ADMIN_ID, _dns_words.resolver_restored(note.addrs),
-                                 kind=ev.evt_dns_resolver_restored)]
-        return [Notification(config.ADMIN_ID, _dns_words.resolver_down(note.addrs, note.hint),
-                             force_sound=True, critical=True, kind=ev.evt_dns_resolver_down,
-                             variant=note.hint or "no_answer")]
+            self.agent.events.emit(ev.evt_dns_resolver_restored, "", {"addresses": addresses})
+        else:
+            self.agent.events.emit(ev.evt_dns_resolver_down, note.hint or "no_answer", {"addresses": addresses})
+        return []

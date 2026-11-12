@@ -6,6 +6,7 @@
 """
 import pytest
 
+from tests import eventto
 from tests.corekit import watch_conf_reads, wg_form_keys
 
 pytestmark = pytest.mark.integration
@@ -114,9 +115,9 @@ def test_unknown_peer_is_quarantined_with_its_own_interface(services, monkeypatc
     monkeypatch.setattr(infra_awg, "read_server_params",
                         lambda force=False, iface=None: {"psk": "PSK=="})
 
-    notes = services.reconcile_peers()
+    notes = eventto.fresh(services, services.reconcile_peers)
     assert reads == [], reads
-    assert any("10.9.1.7" in n.text for n in notes), "тревоги о чужом пире не было"
+    assert any(n.fields.get("address") == "10.9.1.7" for n in notes), "тревоги о чужом пире не было"
     dev = [d for d in services.db.list_all_devices() if d.public_key == pub][0]
     assert dev.iface == "awg1"
 

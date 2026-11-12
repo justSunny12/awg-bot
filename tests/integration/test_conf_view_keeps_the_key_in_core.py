@@ -20,6 +20,7 @@ import pytest
 from awgbot.common import config
 from awgbot.infra import awg
 from awgbot.util import probenet, timeutil
+from tests import eventto
 from tests.corekit import watch_conf_reads, wg_form_keys, wgkey
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_quorum_common as qc
@@ -48,11 +49,11 @@ def test_reconcile_peers_reads_no_interface_config_itself(services, fake_awg, ma
     host.put("awg0", _conf("10.8.1.1/24", [(dev.public_key, dev.address), (STRANGER, "10.8.1.77")]))
     host.put("awg1", _conf("10.9.1.1/24", [], priv=wgkey("Priv1")))
     reads = watch_conf_reads(monkeypatch)
-    notes = services.reconcile_peers()
+    notes = eventto.fresh(services, services.reconcile_peers)
     assert reads == [], f"сверка сама прочитала конфиг интерфейса: {reads}"
     # контроль: сверка увидела и устройство, и чужого пира — по конфигу от core
     assert services.db.get_device(dev.id).missing_count == 0, "устройство не найдено в конфиге"
-    assert any("10.8.1.77" in n.text for n in notes), "чужой пир не замечен — сверка конфига не видела"
+    assert any(n.fields.get("address") == "10.8.1.77" for n in notes), "чужой пир не замечен — сверка конфига не видела"
     assert {"iface.conf_peers", "iface.addrs"} <= set(core_inproc.calls), core_inproc.calls
 
 

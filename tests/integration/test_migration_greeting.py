@@ -6,7 +6,7 @@ import pytest
 from awgbot.infra import awg as infra_awg
 from awgbot.proto import events as ev
 
-from tests import eventkit
+from tests import eventto
 from tests.integration._migration_common import _twin
 
 pytestmark = pytest.mark.integration
@@ -30,7 +30,7 @@ def _connect(services, monkeypatch, device, ago_days=0):
                               "last_handshake": ts}]
                             if iface == dev.iface or (iface == "awg0" and not dev.iface)
                             else []))
-    return services.poll_traffic()
+    return eventto.fresh(services, services.poll_traffic, ev.evt_migration_device_moved)
 
 
 def test_user_is_greeted_the_moment_the_device_connects(services, mig, monkeypatch,
@@ -47,8 +47,8 @@ def test_user_is_greeted_the_moment_the_device_connects(services, mig, monkeypat
     twin = _twin(services, dc.device_id)
 
     notes = _connect(services, monkeypatch, twin)
-    assert len(notes) == 1 and notes[0].tg_id == 7070
-    assert "Ноут" in notes[0].text and eventkit.names(notes) == [ev.evt_migration_device_moved], notes
+    assert len(notes) == 1 and eventto.accounts(services, notes[0]) == [7070] and notes[0].role == "user"
+    assert notes[0].fields["device"]["name"] == "Ноут", notes
 
     assert _connect(services, monkeypatch, twin) == [], "поздравление повторилось"
 
@@ -70,7 +70,7 @@ def _watch(services, monkeypatch, device, seen=None):
                 if iface == dev.iface else [])
 
     monkeypatch.setattr(infra_awg, "show_dump", dump)
-    return services.migration_watch()
+    return eventto.fresh(services, services.migration_watch, ev.evt_migration_device_moved)
 
 
 def test_fast_tick_greets_without_waiting_for_the_traffic_poll(services, mig, monkeypatch,
@@ -87,8 +87,8 @@ def test_fast_tick_greets_without_waiting_for_the_traffic_poll(services, mig, mo
     twin = _twin(services, dc.device_id)
 
     notes = _watch(services, monkeypatch, twin)
-    assert len(notes) == 1 and notes[0].tg_id == 7080
-    assert "Ноут" in notes[0].text
+    assert len(notes) == 1 and eventto.accounts(services, notes[0]) == [7080]
+    assert notes[0].fields["device"]["name"] == "Ноут"
 
 
 def test_only_one_claimant_wins_the_first_handshake(services, mig, make_active_client):
@@ -166,7 +166,7 @@ def test_greeting_is_silent_in_quiet_hours(services, mig, monkeypatch,
     dc = services.add_device(c.id, "Тел")
     services.migration_start()
     notes = _connect(services, monkeypatch, _twin(services, dc.device_id))
-    assert notes[0].force_sound is False
+    assert notes[0].urgency == "normal"
 
 
 def test_greeting_goes_to_the_friend_not_the_owner(services, mig, monkeypatch,
@@ -180,7 +180,8 @@ def test_greeting_goes_to_the_friend_not_the_owner(services, mig, monkeypatch,
     services.migration_start()
 
     notes = _connect(services, monkeypatch, _twin(services, dc.device_id))
-    assert len(notes) == 1 and notes[0].tg_id == 7099, "поздравили не того"
+    assert len(notes) == 1 and eventto.accounts(services, notes[0]) == [7099], "поздравили не того"
+    assert notes[0].role == "holder"
 
 
 def test_old_device_connecting_is_not_greeted(services, mig, monkeypatch,
@@ -203,3 +204,17 @@ def test_no_greeting_when_migration_is_not_running(services, mig, monkeypatch,
     twin = _twin(services, dc.device_id)
     services.migration_cancel()
     assert _connect(services, monkeypatch, twin) == []
+
+
+def test_the_traffic_poll_does_not_greet_while_following(services, mig, monkeypatch, make_active_client):
+    """В следовании опрос пишет счётчики, а поздравления не выпускает: первое рукопожатие засчитано,
+    поздравление пропадает — и после следования оно не приходит."""
+    c = make_active_client(name="c", tg_id=7075)
+    dc = services.add_device(c.id, "Тел")
+    services.migration_start()
+    twin = _twin(services, dc.device_id)
+    monkeypatch.setattr(services, "reserve_following", lambda: True, raising=False)
+    assert _connect(services, monkeypatch, twin) == []
+    assert services.db.get_device(twin.id).last_handshake, "рукопожатие не засчитано"
+    monkeypatch.setattr(services, "reserve_following", lambda: False, raising=False)
+    assert _connect(services, monkeypatch, twin) == [] and _watch(services, monkeypatch, twin) == []

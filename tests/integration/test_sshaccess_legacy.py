@@ -7,12 +7,16 @@
 sshd хоста, которым гость не управляет; гость без ответа — экран «🛡 SSH-доступ»
 падает вместо «не прочитано».
 """
+from datetime import timezone
+
 import pytest
 
 from awgbot.common import config
 from awgbot.domain.services import ServiceError
 from awgbot.infra import nftguard, sshd
 from awgbot.proto import events as ev
+from awgbot.render import events as render
+from tests import eventkit
 from tests.integration.test_firewall import fw, sshd_owner_fake
 
 __all__ = ["fw", "sshd_owner_fake"]
@@ -25,7 +29,7 @@ def test_the_drift_notes_keep_their_event_names(services, fw, sshd_owner_fake, m
     store["app.firewall.enabled"] = True
     monkeypatch.setattr(settings, "get_int", lambda k, d=0: int(store.get(k, d)))
     sshd_owner_fake["listening"] = [2222]
-    assert [n.kind for n in services.ssh_port_drift_notes()] == [ev.evt_firewall_ssh_port_locked]
+    assert services.ssh_port_drift_notes() == [] and eventkit.said_names(services) == [ev.evt_firewall_ssh_port_locked]
     sshd_owner_fake["owner"] = sshd.SshdOwner("omv", "DUMMY-where", 2200, "", ["/etc/ssh/sshd_config"])
     sshd_owner_fake["listening"] = [2200]
     assert [n.kind for n in services.ssh_port_drift_notes()] == [ev.evt_firewall_ssh_port_followed]
@@ -38,9 +42,11 @@ def test_the_open_note_keeps_its_event_name_and_shows_five_names(services, fw, m
     store["app.firewall.ssh_allow"] = names
     monkeypatch.setattr(nftguard, "_resolve", lambda h: [])
     monkeypatch.setattr(nftguard, "RULES_FILE", str(tmp_path / "none.nft"))
-    notes = services.firewall_open_notes()
-    assert [n.kind for n in notes] == [ev.evt_firewall_ssh_open_to_all]
-    assert all(n in notes[0].text for n in names[:5]) and names[5] not in notes[0].text and "[+2]" in notes[0].text
+    assert services.firewall_open_notes() == []
+    [note] = eventkit.queued(services, ev.evt_firewall_ssh_open_to_all)
+    assert note.fields == {"names": names}
+    shown = render.resolve_refs(render.find(note.kind, "", "admin").marked(note.fields, timezone.utc), lambda k, i: None)
+    assert all(n in shown for n in names[:5]) and names[5] not in shown and "[+2]" in shown
 
 
 def test_the_guest_builds_no_module_and_answers_as_the_facade_did(services, monkeypatch):
