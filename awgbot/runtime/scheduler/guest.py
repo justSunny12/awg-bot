@@ -175,4 +175,6 @@ def setup_guest_scheduler(services, bot, db, on_ctl_tick=None) -> AsyncIOSchedul
         settings.on_change(_key, _make_reschedule(_job_id, _factory))
     from awgbot.runtime.scheduler.listsnap import add_listsnap_nightly
     add_listsnap_nightly(scheduler, services, bot)          # записи и снимки — в базе зоны
+    from awgbot.runtime.scheduler.eventsmail import add_events_escalate
+    add_events_escalate(scheduler, services)                # письмо по срочному событию без подтверждения
     return scheduler

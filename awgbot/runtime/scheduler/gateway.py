@@ -175,4 +175,6 @@ def setup_gateway_scheduler(services, bot, *, send=None, resend=None):
         add_prev_sweep(scheduler, None, send=send)
     from awgbot.runtime.scheduler.actpurge import add_actions_purge
     add_actions_purge(scheduler, services)                  # журнал и исходы действий сокета агента: уборка раз в сутки
+    from awgbot.runtime.scheduler.eventsmail import add_events_escalate
+    add_events_escalate(scheduler, services)                # письмо по срочному событию без подтверждения
     return scheduler

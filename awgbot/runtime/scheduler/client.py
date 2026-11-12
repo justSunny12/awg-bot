@@ -453,4 +453,6 @@ def setup_scheduler(services, bot, db, watcher=None) -> AsyncIOScheduler:
     from .reserve import setup_reserve_jobs
     setup_reserve_jobs(scheduler, services, bot)
 
+    from awgbot.runtime.scheduler.eventsmail import add_events_escalate
+    add_events_escalate(scheduler, services)                # письмо по срочному событию без подтверждения
     return scheduler
