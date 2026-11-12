@@ -1152,7 +1152,9 @@ class Wire:
         # части слушателя сервера — в agent/slots/channel (у тега их нет), на прежнем пути — его сборка
         server = sorted((root / "linkserver").glob("*.py")) + sorted(
             (self.tree / "awgbot" / "agent" / "slots" / "channel").glob("*.py"))
-        client = sorted((root / "linkclient").glob("*.py"))
+        # части клиента шлюза — в agent/gw/channel (у тега их нет), на прежнем пути — его сборка
+        client = sorted((root / "linkclient").glob("*.py")) + sorted(
+            (self.tree / "awgbot" / "agent" / "gw" / "channel").glob("*.py"))
         from awgbot.runtime.linkclient import common as lcc
         from awgbot.runtime.linkclient import dispatch
         from awgbot.runtime.linkserver import common as lsc
