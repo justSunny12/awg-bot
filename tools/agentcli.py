@@ -1,6 +1,7 @@
 """
 tools/agentcli.py — общее у команд терминала, которые зовут агента по его сокету
-(`awg-bot call`, `admin`, `apikey`, `firewall`, на шлюзе `ask` и `repair`).
+(`awg-bot call`, `admin`, `apikey`, `firewall`, `events`, на шлюзе `ask` и
+`repair`).
 
 Команда не открывает базу сама: операцию исполняет процесс службы теми же
 объектами модулей, что и вызовы бота. Сокет пускает только root, актор у
@@ -26,6 +27,7 @@ from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, ca
 
 from awgbot.agent.gw import api as gw_api
 from awgbot.agent.identity import api as identity_api
+from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.serve import SOCK
 from awgbot.agent.users import api as users_api
 from awgbot.common import timeouts
@@ -153,6 +155,11 @@ def users(caller: Caller) -> users_api.Api:
 def gw(caller: Caller) -> gw_api.Api:
     """Договор шлюза у агента шлюза — от имени терминала."""
     return cast(gw_api.Api, _remote(gw_api.Api, "gw", caller))
+
+
+def eventq(caller: Caller) -> eventq_api.Api:
+    """Очередь событий агента (сервера или шлюза) — от имени терминала."""
+    return cast(eventq_api.Api, _remote(eventq_api.Api, "notify.eventq", caller))
 
 
 # ── отказы словами ───────────────────────────────────────────────────────────

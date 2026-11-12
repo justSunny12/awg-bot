@@ -27,8 +27,8 @@
 На шлюзе сокет тот же и с теми же правилами — путь, класс, актор, журнал,
 повтор под ключом. Модули на нём — идентичность, права и договор шлюза
 (вопросы канала конфигурации, ответ на них, восстановление обвязки,
-здоровье); какие модули и действия открыты, решает сборка: агент сервера или
-агент шлюза.
+здоровье) и очередь событий; какие модули и действия открыты, решает сборка:
+агент сервера или агент шлюза.
 """
 from __future__ import annotations
 
@@ -50,6 +50,7 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.migration import api as migration_api
+from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.reserve import api as reserve_api
@@ -83,7 +84,10 @@ SOCK_MODE: Final = 0o600
 # позванное с провода, исполняет только модуль: доводку, которую вокруг него пока делает прежний
 # слой (уведомления, пересборка таблицы, записи соседних модулей), оно пропустило бы. Поэтому
 # действие попадает сюда, когда его тело полно само; остальные с провода закрыты.
-ACTS: Final = frozenset({"identity.admin_code", "identity.apikey_issue", "identity.apikey_revoke"})
+# Подтверждение показа ждущих событий (`notify.eventq.ack`) — тоже: тело — подтверждение очереди тем же
+# путём, что у бота, с действием «после доставки» в той же транзакции.
+ACTS: Final = frozenset({"identity.admin_code", "identity.apikey_issue", "identity.apikey_revoke",
+                         "notify.eventq.ack"})
 # На шлюзе к ним — ответ на вопрос канала и восстановление обвязки: тела полны сами, ответ серверу
 # уходит из модуля тем же путём, что ответ из чата бота шлюза
 GW_ACTS: Final = ACTS | frozenset({"gw.answer", "gw.repair"})
@@ -120,6 +124,7 @@ def _built(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
             ("identity", identity_api.Api, agent.identity),
             ("access", access_api.Api, agent.access),
             ("gw", gw_api.Api, agent.gw),
+            ("notify.eventq", eventq_api.Api, agent.eventq),
         )
         return [(name, api, impl) for name, api, impl in own if impl is not None]
     table: tuple[tuple[str, type, object | None], ...] = (
@@ -132,6 +137,7 @@ def _built(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
         ("peers", peers_api.Api, agent.peers),
         ("subscription", subscription_api.Api, agent.subscription),
         ("notify.mail", mail_api.Api, agent.mail),
+        ("notify.eventq", eventq_api.Api, agent.eventq),
         ("traffic", traffic_api.Api, agent.traffic),
         ("resolver", resolver_api.Api, agent.resolver),
         ("sshaccess", sshaccess_api.Api, agent.sshaccess),

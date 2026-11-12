@@ -37,6 +37,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.events import Events
 from awgbot.agent.migration import ops as migration_ops
+from awgbot.agent.notify.eventq.ops import EventQ
 from awgbot.agent.notify.mail import ops as mail_ops
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers import ops as peers_ops
@@ -241,6 +242,8 @@ class Agent:
         self.clock: Final = clock
         # очередь событий этой установки: модули выпускают в неё, интерфейсы забирают и подтверждают
         self.events: Final = Events(kernel, clock=clock)
+        # она же глазами терминала: последние события, ждущие администратора, подтверждение показа
+        self.eventq: Final = EventQ(self.events, clock=clock)
         done: dict[str, identity_api.Completes] = dict(completes or {})
         done["profile"] = lambda claimed: self._complete_profile(claimed)
         done["holder"] = lambda claimed: self._complete_holder(claimed)

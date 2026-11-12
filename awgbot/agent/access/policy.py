@@ -165,6 +165,11 @@ POLICY: Final[Mapping[str, Rule]] = {
     "notify.mail.fallback_on": _OWN,
     "notify.mail.send": _OWN,
     "notify.mail.resume_tick": _OWN,
+    # notify.eventq: очередь событий — администратору в терминале (сервера и шлюза); подтверждает
+    # он показанное ему же
+    "notify.eventq.recent": _TERMINAL,
+    "notify.eventq.pending": _TERMINAL,
+    "notify.eventq.ack": _TERMINAL,
     # firewall: фильтром входа распоряжается администратор. Сразу, без пробы, фильтр включается
     # только из чата (чат от входа по SSH не зависит); с терминала и по ключу API — пробой
     "firewall.state": Rule(roles=ADMINS),

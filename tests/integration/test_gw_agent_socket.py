@@ -1,10 +1,10 @@
 """Сокет агента на шлюзе (awgbot/agent/serve.py над агентом шлюза,
 awgbot/runtime/agentsock.py) и команды терминала шлюза поверх него.
 
-- сборка: на сокете шлюза — идентичность, права и договор шлюза; класс клиента
-  один — `cli`; открыты все чтения и из действий только перечень шлюза (ответ на
-  вопрос, восстановление, код администратора и то, что открыто серверу из
-  идентичности), остальные действия закрыты;
+- сборка: на сокете шлюза — идентичность, права, договор шлюза и очередь событий;
+  класс клиента один — `cli`; открыты все чтения и из действий только перечень
+  шлюза (ответ на вопрос, восстановление, код администратора и то, что открыто
+  серверу), остальные действия закрыты;
 - кто вправе: класс — только uid 0 и не процессу юнита гостевой зоны; актор —
   только `cli:root`; посторонний закрыт до привета;
 - хуки ядра: ответ на вопрос — в журнале действий от `cli:root`; повтор под тем
@@ -81,7 +81,8 @@ def _asked(s) -> str:
 def test_the_gateway_socket_serves_identity_access_and_the_gateway_contract(svc):
     d = serve.dispatcher(svc.agent)
     served = {name.rpartition(".")[0] for name in d.ops}
-    assert served == {name for name, _api, _impl in serve.modules(svc.agent)} == {"identity", "access", "gw"}
+    assert served == {name for name, _api, _impl in serve.modules(svc.agent)} == {"identity", "access", "gw",
+                                                                                   "notify.eventq"}
     assert d.classes == serve.CLASSES == frozenset({"cli"})
 
 
