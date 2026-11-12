@@ -81,6 +81,8 @@ class Events:
 
     def __init__(self, kernel: Kernel, *, clock: Clock | None = None, strict: bool | None = None,
                  catalog: Mapping[str, events_load.Record] | None = None) -> None:
+        """Сборка без своего интерфейса доставки (шлюз без бота) называет это потом — `own_channel_by`:
+        у неё письмо — основной канал, а не запасной."""
         self._outbox: Final = Outbox(kernel)
         self._kernel: Final = kernel
         self._clock: Final = clock if clock is not None else Clock()
@@ -89,6 +91,8 @@ class Events:
         self._after: dict[str, AfterAck] = {}
         self._mailer: Mailer | None = None
         self._listeners: list[Callable[[], None]] = []
+        self._own_channel: Callable[[], bool] = lambda: True
+        self._eager: frozenset[str] = frozenset()
         self._dirty = False                           # выпущено, коммит ещё не объявлен подписчикам
         kernel.on_commit(self._committed)
 
@@ -119,6 +123,24 @@ class Events:
     def mail_by(self, mailer: Mailer) -> None:
         """Почтальон: пишет письмо по событию, ответ — ушло ли."""
         self._mailer = mailer
+
+    def own_channel_by(self, own: Callable[[], bool], *, eager: Iterable[str] = ()) -> None:
+        """Есть ли у установки свой интерфейс доставки (бот). Нет — письмо становится основным
+        каналом: событию с письмом (эскалация или «сразу») оно уходит без ожидания срока, первым же
+        тактом писем. `eager` — действия «после доставки», которые без своего интерфейса исполняются
+        при выпуске: подтверждать событие некому (его прочтут в терминале когда-нибудь), а от
+        действия зависит, скажется ли следующее (взвод и снятие серии тревог). Такое действие обязано
+        быть безвредным при повторе: показ в терминале исполнит его ещё раз."""
+        self._own_channel = own
+        self._eager = frozenset(eager)
+
+    def withdraw(self, thread: str, to: To | None = None) -> int:
+        """Снять ждущие события нити: условие, о котором они говорили, кончилось само (на вопрос
+        ответили, пересылка закрыта) — человеку говорить не о чем. Ответ — сколько снято."""
+        gone = self._outbox.withdraw(thread, to)
+        if gone:
+            log.info("события нити %s сняты — %d", thread, gone)
+        return gone
 
     def _records(self) -> Mapping[str, events_load.Record]:
         return self._catalog if self._catalog is not None else events_load.catalog()
@@ -173,6 +195,12 @@ class Events:
             for one, seq in zip(rcpt, seqs):
                 if one in mailed:
                     self._outbox.mailed_put(seq, mailed[one])   # письмо о том же уже ушло — второго не будет
+            fn = self._after.get(resolved.after_ack) if resolved.after_ack in self._eager else None
+            if fn is not None and not self._own_channel():
+                for seq in seqs:
+                    row = self._outbox.get(seq)
+                    if row is not None:
+                        fn(row)                           # без своего интерфейса — при выпуске (см. `own_channel_by`)
         log.info("событие %s → %s (поля: %s)", resolved.name, ", ".join(sorted({o.role for o in rcpt})),
                  ", ".join(sorted(data)) or "нет")
         return seqs
@@ -304,11 +332,17 @@ class Events:
         # срок жизни ждущих снимает и этот такт: у установки без интерфейса забирать их некому
         self._outbox.expire(str(self._clock.moment(now)))
         sent = 0
+        own = self._own_channel()
         for ev in self._outbox.waiting(0, 0, (ADMIN,)):
             resolved = self._known(ev)
-            if ev.mailed or resolved is None or resolved.escalate is None:
+            if ev.mailed or resolved is None:
                 continue
-            if now - self._clock.parse(ev.at) >= resolved.escalate and self._mail(ev.seq):
+            if own:
+                due = resolved.escalate is not None and now - self._clock.parse(ev.at) >= resolved.escalate
+            else:
+                # своего интерфейса нет: письмо — основной канал, ждать срока некого
+                due = resolved.escalate is not None or resolved.mail_now
+            if due and self._mail(ev.seq):
                 sent += 1
         return sent
 

@@ -270,6 +270,34 @@ def test_the_escalation_tick_takes_off_the_waiting_ones_whose_term_is_over(w):
     assert (w.state(kept), w.state(timed)) == ("new", "expired")
 
 
+def test_withdraw_takes_off_the_waiting_ones_of_a_thread_and_only_them(w):
+    """Условие кончилось само (на вопрос ответили): ждущее снято без слов, доставленное не тронуто."""
+    done, = w.ev.emit("evt_health_down", "", {"n": 1})
+    assert w.ev.ack(TG, done)
+    waiting, = w.ev.emit("evt_health_alarm", "", {"n": 1})
+    other, = w.ev.emit("evt_health_alarm", "", {"n": 2})
+    assert w.ev.withdraw("health_link:1") == 1
+    assert (w.state(done), w.state(waiting), w.state(other)) == ("acked", "replaced", "new")
+    assert w.ev.withdraw("health_link:1") == 0
+
+
+def test_without_an_own_interface_the_letter_goes_at_once_and_the_series_action_runs_at_the_issue(w):
+    """Шлюз без бота: письмо — основной канал (без срока эскалации), действие серии — при выпуске;
+    со своим интерфейсом оба ждут, как прежде."""
+    mailed, armed = [], []
+    w.ev.mail_by(lambda ev: mailed.append(ev.seq) or True)
+    w.ev.on_ack("health.told", lambda ev: armed.append(ev.seq))
+    with_bot, = w.ev.emit("evt_health_told", "", {})
+    assert w.ev.escalate() == 0 and (mailed, armed) == ([], [])
+    w.ev.own_channel_by(lambda: False, eager=("health.told",))
+    alarm, = w.ev.emit("evt_health_alarm", "", {"n": 1})
+    told, = w.ev.emit("evt_health_told", "", {})
+    assert armed == [told], "действие серии не исполнено при выпуске"
+    assert w.ev.escalate() == 1 and mailed == [alarm]
+    assert w.ev.escalate() == 0, "письмо о том же второй раз"
+    assert w.ev.ack("cli", told) and armed == [told, told], "показ в терминале исполняет действие ещё раз"
+
+
 def test_recent_pages_back_by_the_number(w):
     seqs = [w.ev.emit("evt_health_note", "", {"n": i})[0] for i in range(5)]
     assert [e.seq for e in w.ev.recent(2)] == seqs[-2:]

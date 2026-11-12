@@ -53,6 +53,10 @@ async def run_gateway_nobot() -> None:
     conf_watcher = pkg.ConfWatcher(config.CONF_DIR)
     conf_watcher.start()
 
+    # очередь событий: своего интерфейса у шлюза без бота нет — письмо основным каналом, ждущее
+    # читает `awg-bot events --pending`; уведомления, ещё не ставшие событиями, — прежним приёмником
+    from awgbot.runtime import eventmail
+    eventmail.wire_nobot(services, lambda: config.TZ, asyncio.get_running_loop())
     mail = gwmail.Mailbox(services)
     try:
         warns = await asyncio.to_thread(preflight.collect_warnings_gateway, services)

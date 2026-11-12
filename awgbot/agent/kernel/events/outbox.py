@@ -88,6 +88,18 @@ class Outbox:
                         "AND role = ? AND pid = ?", (REPLACED, NEW, thread, kind, variant, to.role, int(to.pid)))
             return next((str(r[1]) for r in reversed(rows) if r[1]), "")
 
+    def withdraw(self, thread: str, to: To | None = None) -> int:
+        """Ждущие события нити — сняты (вытеснены): говорить стало не о чем. `to` — только у этого
+        адресата; не назван — у всех."""
+        sql = "UPDATE ev_outbox SET state = ? WHERE state = ? AND thread = ?"
+        args: list[object] = [REPLACED, NEW, thread]
+        if to is not None:
+            sql += " AND role = ? AND pid = ?"
+            args += [to.role, int(to.pid)]
+        with self._kernel.tx() as cur:
+            cur.execute(sql, args)
+            return int(cur.rowcount)
+
     def mailed_put(self, seq: int, mailed: str) -> None:
         """Отметка письма — строке, сменившей вытесненную."""
         with self._kernel.tx() as cur:
