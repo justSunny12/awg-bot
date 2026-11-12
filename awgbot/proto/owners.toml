@@ -470,9 +470,12 @@ rsv_qkeys = "out"
 rsv_qlog = "out"
 rsv_rfpeer = "out"
 
-# окно переезда профилей: двойники ждут рукопожатия и на клоне
+# окно переезда профилей: двойники ждут рукопожатия и на клоне. Читают устройства: видимость пары
+# «устройство — двойник» решается прямо в запросе списка устройств, на каждом его чтении (ключ держит в
+# памяти слой базы) — вызов договора переезда на каждый список был бы дороже самого списка
 [state.st_migration]
 owner = "agent.migration"
+reads = ["agent.devices"]
 keys = ["migration_state", "migration_ready_announced", "awg_promoted_iface", "awg_restart_needed"]
 jrn = { migration_state = "решение", migration_ready_announced = "решение" }
 replica = { migration_state = "in", migration_ready_announced = "in" }

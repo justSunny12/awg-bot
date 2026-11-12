@@ -342,7 +342,8 @@ def test_retired_keys_have_no_owner_and_are_found():
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b", "a_b"]\n', "повтор"),
     ('[state.slots]\nowner = "agent.x"\nkeys = ["a_b"]\n', "таблица состояния"),
     ('[state.st_x]\nkeys = ["a_b"]\n', "owner"),
-    ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\nreads = ["bot"]\n', "лишнее поле"),
+    ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\nclients = ["bot"]\n', "лишнее поле"),
+    ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\nreads = ["agent.x"]\n', "владелец читает и так"),
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\njrn = "маска"\n', "jrn"),
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\nbackup = "in"\n', "backup"),
     ('[state.st_x]\nowner = "agent.x"\nkeys = ["a_b"]\nreplica = "never"\n', "replica"),
@@ -423,3 +424,15 @@ def test_shipped_registry_has_state_and_tables():
     assert reg.find_state("gwlink_session_2").table == "st_slots"
     assert reg.find_state("rsv_out").owner == "agent.reserve"
     assert reg.find("db", "ui_state").owner == "bot" and reg.find_state("nav_history:100000001").owner == "bot"
+
+
+def test_the_devices_may_read_the_migration_window_state_and_nobody_else():
+    """Состояние окна переезда профилей читает слой устройств (видимость двойников в запросе списка):
+    реестр называет это чтение, а не молчит о нём; прочим модулям ключ чужой."""
+    owners.load.cache_clear()
+    reg = owners.load()
+    table = reg.find_state("migration_state").table
+    assert reg.may_touch("agent.migration", "state", table)
+    assert reg.may_touch("agent.devices", "state", table)
+    assert not reg.may_touch("agent.users", "state", table)
+    assert reg.find("state", table).reads == ("agent.devices",)

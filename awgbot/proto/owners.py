@@ -41,7 +41,7 @@ KINDS: Final[dict[str, frozenset[str]]] = {
     "job": frozenset({"owner"}),
     "op": frozenset({"owner", "clients"}),
     "tool": frozenset({"part"}),
-    "state": frozenset({"owner", "keys", "jrn", "backup", "replica"}),
+    "state": frozenset({"owner", "reads", "keys", "jrn", "backup", "replica"}),
 }
 # записи без владельца: начала ключей состояния с правилом на всё семейство и снятые ключи
 RULES: Final[dict[str, frozenset[str]]] = {
