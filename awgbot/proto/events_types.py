@@ -4,6 +4,11 @@
 для секрета нет и добавить его нельзя: перечень — константа. Ссылка на сущность
 (профиль, устройство, шлюз, участник) несёт номер и имя на момент события: к
 показу сущность могла исчезнуть или сменить имя.
+
+`marked` — готовая размеченная строка: её собирает функция слов пакета `render` в
+месте выпуска (строка перечня с именем и ссылкой-меткой, замечание старта). Это не
+текст для человека «как есть» от модуля, а кусок разметки той же грамматики, что у
+шаблона: теги и метки ссылок в нём понимает интерфейс, простая форма их снимает.
 """
 from __future__ import annotations
 
@@ -12,7 +17,7 @@ from datetime import datetime
 from typing import Final, Mapping
 
 SCALARS: Final = ("int", "str", "bool", "bytes_count", "moment", "duration", "address", "reason_code", "version",
-                  "server")
+                  "server", "marked")
 # ссылки на сущности: номер и имя на момент события (сущность к показу могла исчезнуть)
 REFS: Final = ("participant", "profile", "device", "slot")
 TYPES: Final = SCALARS + REFS
@@ -30,6 +35,7 @@ _SAMPLES: Final[Mapping[str, object]] = {
     "reason_code": "unknown",
     "version": "5.0.0",
     "server": "Сервер 2",
+    "marked": "Проба",
     "participant": {"id": 7, "name": "Проба"},
     "profile": {"id": 12, "name": "Проба"},
     "device": {"id": 40, "name": "Ноутбук"},
