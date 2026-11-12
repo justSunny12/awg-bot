@@ -4,89 +4,300 @@
 # ── subscription ────────────────────────────────────────────────────────────────
 
 [evt_subscription_expired]
+audience = ["user", "holder", "admin"]
+ttl = "none"
+thread = "subscription:{profile}"
+actions = ["open:subscription", "do:extend"]
+[evt_subscription_expired.fields]
+profile = "profile"
+device = "device?"
 
 [evt_subscription_expires_soon]
 variants = ["plain", "grace_offer"]
+audience = ["user", "admin"]
+ttl = "24h"
+actions = ["open:subscription", "do:extend"]
+[evt_subscription_expires_soon.fields]
+profile = "profile"
+left = "duration"
+grace = "duration?"
+[evt_subscription_expires_soon.variant.grace_offer]
+actions = ["do:grace"]
 
 [evt_subscription_extended]
 variants = ["dated", "forever"]
+audience = ["user", "holder"]
+ttl = "24h"
+thread = "subscription:{profile}"
+clears = true
+[evt_subscription_extended.fields]
+profile = "profile"
+device = "device?"
+end = "moment?"
+credit_kind = "str?"
+credit_before = "duration?"
+credit_after = "duration?"
 
 [evt_subscription_grace_taken]
+audience = ["admin"]
+ttl = "24h"
+[evt_subscription_grace_taken.fields]
+profile = "profile"
+days = "duration"
 
 [evt_subscription_paused]
+audience = ["holder", "user"]
+ttl = "none"
+thread = "subscription_pause:{profile}"
+[evt_subscription_paused.fields]
+profile = "profile"
+device = "device?"
 
 [evt_subscription_resumed]
 variants = ["auto", "email_code", "by_admin"]
+audience = ["user", "holder"]
+ttl = "24h"
+thread = "subscription_pause:{profile}"
+clears = true
+actions = ["open:subscription"]
+[evt_subscription_resumed.fields]
+profile = "profile"
+device = "device?"
+days = "duration?"
+end = "moment?"
 
 # ── traffic ─────────────────────────────────────────────────────────────────────
 
 [evt_traffic_bonus_granted]
+audience = ["user", "admin"]
+ttl = "until:until"
+[evt_traffic_bonus_granted.fields]
+profile = "profile"
+amount = "bytes_count"
+limit = "bytes_count"
+until = "moment"
 
 [evt_traffic_month_reset]
+audience = ["user", "holder"]
+ttl = "24h"
+[evt_traffic_month_reset.fields]
+profile = "profile?"
+limit = "bytes_count?"
+devices = "list<device>?"
 
 [evt_traffic_quota_exceeded]
 variants = ["admin_device", "device", "handed_device", "admin_profile", "profile", "profile_no_bonus"]
+audience = ["user", "holder", "admin"]
+ttl = "until:until"
+[evt_traffic_quota_exceeded.fields]
+profile = "profile"
+device = "device?"
+until = "moment"
 
 [evt_traffic_quota_warning]
 variants = ["device", "profile"]
+audience = ["user", "holder"]
+ttl = "24h"
+[evt_traffic_quota_warning.fields]
+profile = "profile"
+device = "device?"
+percent = "int"
 
 # ── profile ─────────────────────────────────────────────────────────────────────
 
 [evt_profile_blocked]
 variants = ["device_by_admin", "device_by_owner", "device_by_holder", "profile_by_admin"]
+audience = ["user", "holder"]
+ttl = "none"
+[evt_profile_blocked.fields]
+profile = "profile"
+device = "device?"
+holder = "profile?"
 
 [evt_profile_guest_upgraded]
+audience = ["user"]
+ttl = "24h"
+[evt_profile_guest_upgraded.fields]
+profile = "profile"
+donor = "profile"
+moved = "list<device>"
+used = "int"
+limit = "int"
 
 [evt_profile_invite_activated]
 variants = ["guest_upgraded"]
+audience = ["admin"]
+ttl = "24h"
+[evt_profile_invite_activated.fields]
+profile = "profile"
+account = "participant"
+[evt_profile_invite_activated.variant.guest_upgraded]
+fields = { donor = "profile", moved = "list<device>" }
 
 [evt_profile_terms_changed]
 variants = ["device_limit", "traffic_limit", "period"]
+audience = ["user"]
+ttl = "24h"
+actions = ["open:subscription"]
+[evt_profile_terms_changed.fields]
+profile = "profile"
+[evt_profile_terms_changed.variant.device_limit]
+fields = { before = "int", after = "int" }
+[evt_profile_terms_changed.variant.traffic_limit]
+fields = { before = "bytes_count", after = "bytes_count" }
+[evt_profile_terms_changed.variant.period]
+fields = { end = "moment" }
 
 [evt_profile_unblocked]
 variants = ["device_by_holder", "device", "profile"]
+audience = ["user", "holder"]
+ttl = "24h"
+[evt_profile_unblocked.fields]
+profile = "profile"
+device = "device?"
+holder = "profile?"
 
 # ── device ──────────────────────────────────────────────────────────────────────
 
 [evt_device_added]
 variants = ["by_admin"]
+audience = ["user"]
+ttl = "24h"
+actions = ["open:device"]
+[evt_device_added.fields]
+profile = "profile"
+device = "device"
+used = "int"
+limit = "int"
 
 [evt_device_admin_bootstrap]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+[evt_device_admin_bootstrap.fields]
+address = "address"
 
 [evt_device_handed_over]
+audience = ["user"]
+ttl = "24h"
+[evt_device_handed_over.fields]
+device = "device"
+holder = "participant"
 
 [evt_device_reassigned]
 variants = ["to", "to_with_slot", "from", "holder"]
+audience = ["user", "holder", "admin"]
+ttl = "24h"
+[evt_device_reassigned.fields]
+device = "device"
+to = "profile"
+from = "profile?"
+used = "int?"
+limit = "int?"
 
 [evt_device_removed]
 variants = ["by_holder", "by_admin", "profile_deleted", "by_owner"]
+audience = ["user", "holder"]
+ttl = "24h"
+[evt_device_removed.fields]
+device = "device"
+holder = "profile?"
+used = "int?"
+limit = "int?"
 
 # ── interface ───────────────────────────────────────────────────────────────────
 
 [evt_interface_config_changed_outside]
 variants = ["peer_gone"]
+audience = ["admin", "holder"]
+ttl = "24h"
+[evt_interface_config_changed_outside.fields]
+device = "str"
+profile = "profile?"
 
 [evt_interface_foreign_peer_found]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+escalate = "mail:15m"
+actions = ["open:unassigned"]
+[evt_interface_foreign_peer_found.fields]
+address = "address"
 
 [evt_interface_service_down]
+audience = ["admin"]
+ttl = "none"
+thread = "interface_service"
 
 [evt_interface_service_stayed_down]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "interface_service"
+once = "state:service_alert_sent"
+escalate = "mail:15m"
+mail_now = true
+[evt_interface_service_stayed_down.fields]
+minutes = "duration"
 
 [evt_interface_service_up]
+audience = ["admin"]
+ttl = "24h"
+thread = "interface_service"
+clears = true
 
 # ── firewall ────────────────────────────────────────────────────────────────────
 
 [evt_firewall_applied_unconfirmed]
+audience = ["admin"]
+urgency = "critical"
+ttl = "until:until"
+thread = "firewall_trial"
+actions = ["do:confirm", "do:rollback"]
+[evt_firewall_applied_unconfirmed.fields]
+by = "str"
+until = "moment"
+added = "list<address>"
+removed = "list<address>"
 
 [evt_firewall_rolled_back]
 variants = ["expired", "cut", "cancelled"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "firewall_trial"
+clears = true
+after_ack = "firewall.trial_told"
+[evt_firewall_rolled_back.fields]
+by = "str?"
+returned = "list<address>?"
 
 [evt_firewall_ssh_open_to_all]
+audience = ["admin"]
+ttl = "none"
+once = "state:ssh_open_unresolved_seen"
+[evt_firewall_ssh_open_to_all.fields]
+names = "list<str>"
 
 [evt_firewall_ssh_port_followed]
 variants = ["reassert_failed"]
+audience = ["admin"]
+ttl = "24h"
+once = "state:ssh_port_drift_seen"
+[evt_firewall_ssh_port_followed.fields]
+before = "int"
+after = "int"
+owner = "reason_code?"
 
 [evt_firewall_ssh_port_locked]
+audience = ["admin"]
+ttl = "none"
+once = "state:ssh_port_drift_seen"
+escalate = "mail:15m"
+mail_now = true
+[evt_firewall_ssh_port_locked.fields]
+listening = "int"
+conf = "int"
 
 # ── gateway ─────────────────────────────────────────────────────────────────────
 
@@ -231,15 +442,50 @@ variants = ["switch_refused", "no_path", "gateway_down"]
 # ── dns ─────────────────────────────────────────────────────────────────────────
 
 [evt_dns_admin_resolver_down]
+audience = ["admin"]
+ttl = "none"
+thread = "dns_admin_resolver"
+once = "state:admin_dns_alert"
+after_ack = "resolver.admin_alert_armed"
+[evt_dns_admin_resolver_down.fields]
+address = "address"
 
 [evt_dns_admin_resolver_restored]
+audience = ["admin"]
+ttl = "24h"
+thread = "dns_admin_resolver"
+clears = true
+once = "state:admin_dns_alert"
+after_ack = "resolver.admin_alert_disarmed"
 
 [evt_dns_private_offered]
+audience = ["admin"]
+ttl = "none"
+once = "state:private_dns_decision"
+actions = ["do:private_dns"]
+[evt_dns_private_offered.fields]
+address = "address"
 
 [evt_dns_resolver_down]
 variants = ["unit_inactive", "no_answer"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "dns_resolver"
+once = "state:resolver_alerted"
+escalate = "mail:15m"
+mail_now = true
+[evt_dns_resolver_down.fields]
+addresses = "list<address>"
 
 [evt_dns_resolver_restored]
+audience = ["admin"]
+ttl = "24h"
+thread = "dns_resolver"
+clears = true
+once = "state:resolver_alerted"
+[evt_dns_resolver_restored.fields]
+addresses = "list<address>"
 
 # ── softwareUpdate ──────────────────────────────────────────────────────────────
 
@@ -285,11 +531,27 @@ variants = ["version_switch", "plain"]
 # ── migration ───────────────────────────────────────────────────────────────────
 
 [evt_migration_device_moved]
+audience = ["user", "holder"]
+ttl = "24h"
+[evt_migration_device_moved.fields]
+device = "device"
 
 [evt_migration_needed]
 variants = ["interface_pending", "ready"]
+audience = ["admin"]
+ttl = "none"
+actions = ["do:migration_prepare", "do:migration_start"]
+[evt_migration_needed.fields]
+generation = "int?"
+applied = "int?"
 
 [evt_migration_ready]
+audience = ["admin"]
+ttl = "none"
+once = "state:migration_ready_announced"
+[evt_migration_ready.fields]
+profiles = "int"
+devices = "int"
 
 # ── reservePair ─────────────────────────────────────────────────────────────────
 
@@ -1014,28 +1276,104 @@ port = "int"
 # ── health ──────────────────────────────────────────────────────────────────────
 
 [evt_health_host_rebooted]
+audience = ["admin"]
+ttl = "24h"
+[evt_health_host_rebooted.fields]
+host = "str"
 
 [evt_health_kernel_module_missing]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "health_kernels"
+escalate = "mail:15m"
+after_ack = "gw.streak_armed"
+[evt_health_kernel_module_missing.fields]
+kernels = "list<str>"
 
 [evt_health_kernel_module_restored]
+audience = ["admin"]
+ttl = "24h"
+thread = "health_kernels"
+clears = true
+after_ack = "gw.streak_disarmed"
 
 [evt_health_overheat]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "health_temp"
+escalate = "mail:15m"
+mail_now = true
+after_ack = "gw.streak_armed"
+[evt_health_overheat.fields]
+temperature = "int"
 
 [evt_health_overheat_cleared]
+audience = ["admin"]
+ttl = "24h"
+thread = "health_temp"
+clears = true
+after_ack = "gw.streak_disarmed"
 
 [evt_health_power_low]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "health_power"
+escalate = "mail:15m"
+mail_now = true
+after_ack = "gw.streak_armed"
+[evt_health_power_low.fields]
+flags = "list<str>"
 
 [evt_health_power_restored]
+audience = ["admin"]
+ttl = "24h"
+thread = "health_power"
+clears = true
+after_ack = "gw.streak_disarmed"
 
 [evt_health_resource_high]
 variants = ["cpu", "ram", "disk"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+thread = "health_resource:{variant}"
+escalate = "mail:15m"
+mail_now = true
+after_ack = "health.resource_armed"
+[evt_health_resource_high.fields]
+value = "int"
+threshold = "int"
+streak = "int?"
 
 [evt_health_resource_recovered]
 variants = ["cpu", "ram", "disk"]
+audience = ["admin"]
+ttl = "24h"
+thread = "health_resource:{variant}"
+clears = true
+after_ack = "health.resource_disarmed"
+[evt_health_resource_recovered.fields]
+value = "int"
+threshold = "int"
 
 [evt_health_startup_remarks]
+audience = ["admin"]
+ttl = "24h"
+[evt_health_startup_remarks.fields]
+remarks = "list<str>"
 
 # ── service ─────────────────────────────────────────────────────────────────────
 
 [evt_service_admin_access_changed]
 variants = ["first", "added", "replaced", "dropped"]
+audience = ["admin"]
+urgency = "critical"
+ttl = "none"
+escalate = "mail:15m"
+mail_now = true
+[evt_service_admin_access_changed.fields]
+account = "participant?"
+
