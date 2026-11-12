@@ -213,11 +213,11 @@ def poll(db: Any) -> tuple[str, dict[str, Any]] | None:
     """Такт: проба числится, а в службе хоста её уже нет — срок вышел или её сняла
     другая постановка; или итог пробы ещё никому не сообщён. (исход, запись) или
     None, если сообщать не о чем. Служба хоста не ответила — `GuardError`."""
-    from awgbot.agent.firewall import _trial
+    from awgbot.agent.firewall import _tell
     from awgbot.domain.services import agentports_firewall
     fw = module(db)
     with agentports_firewall.watch() as calls:
-        ends = _trial.tick(fw)
+        ends = _tell.tick(fw)
     got = agentports_firewall.refused(calls)
     if got is not None:
         raise nftguard.GuardError(agentports_firewall.words(got.op, got.code, got.why, got.detail))

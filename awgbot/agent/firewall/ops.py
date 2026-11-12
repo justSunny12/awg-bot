@@ -20,7 +20,7 @@ import secrets
 from datetime import timedelta
 from typing import Callable, Final, Mapping, Sequence
 
-from awgbot.agent.firewall import _put, _trial
+from awgbot.agent.firewall import _put, _tell, _trial
 from awgbot.agent.firewall._ports import Conf, Core, Host, Ports, Refused, Settings
 from awgbot.agent.firewall.model import (ABSENT, ENTRY, LAST_ADDRESS, NO_ADDRESS, Added, By, Channel, Entries, FwState,
                                          HostRefusal, Off, Preview, Removed, RolledBack, Synced, Trial, TrialEnd)
@@ -237,10 +237,10 @@ class Firewall:
 
     # ── для модулей агента ──────────────────────────────────────────────────
     def tick(self) -> list[TrialEnd]:
-        return _trial.tick(self)
+        return _tell.tick(self)
 
     def told(self, trial: int) -> bool:
-        return _trial.told(self, trial)
+        return _tell.told(self, trial)
 
     def legacy_gate_retire(self) -> bool:
         # только когда новая таблица уже держит вход: иначе снятие открыло бы вход из туннеля всем
