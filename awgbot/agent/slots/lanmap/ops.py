@@ -13,6 +13,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.slots.lanmap import _space, _sync
 from awgbot.agent.slots.link._ports import Ports
+from awgbot.agent.slots.link.live import Live
 from awgbot.agent.slots.link.store import Store
 
 __all__ = ["LanMap"]
@@ -23,8 +24,17 @@ class LanMap:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
-        self.errs: Final[dict[str, str]] = {}            # отказ по месту, уже сказанный в журнал
-        self.ticks = -1                                  # такты живости с начала процесса
+        self.live: Final = ports.live if ports.live is not None else Live()
+        self.errs: Final[dict[str, str]] = self.live.lan_errs   # отказ по месту, уже сказанный в журнал
+
+    @property
+    def ticks(self) -> int:
+        """Такты живости с начала процесса."""
+        return self.live.lan_ticks
+
+    @ticks.setter
+    def ticks(self, n: int) -> None:
+        self.live.lan_ticks = n
 
     # ── пространство и записи ───────────────────────────────────────────────
     def lan_off(self, slots: Any = None) -> tuple[str, str]:

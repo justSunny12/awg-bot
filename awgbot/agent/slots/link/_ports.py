@@ -19,6 +19,7 @@ from typing import Any, ContextManager, Protocol, Sequence
 
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.link._neighbors import Hooks, Neighbors
+from awgbot.agent.slots.link.live import Live
 
 log = logging.getLogger("awgbot.services")             # журнал прежних миксинов линка — тот же
 
@@ -235,3 +236,4 @@ class Ports:
     setup: Setup
     nb: Neighbors
     h: Hooks
+    live: Live | None = None                             # память процесса — одна на экземпляр прежнего слоя

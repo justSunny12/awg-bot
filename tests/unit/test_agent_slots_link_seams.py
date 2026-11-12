@@ -195,7 +195,6 @@ def _rebuild(services):
     assert services.agent is not first, "агент не пересобрался — тест ничего не проверяет"
 
 
-@pytest.mark.xfail(strict=True, reason="память отказа пинга живёт у экземпляра модуля, а не у services")
 def test_a_failed_ping_is_remembered_across_a_second_build(services, slot):
     assert services.gateway_ping(1) is None                    # подставной пинг не отвечает
     assert services.gateway_ping_failed_recently(1) is True
@@ -203,7 +202,6 @@ def test_a_failed_ping_is_remembered_across_a_second_build(services, slot):
     assert services.gateway_ping_failed_recently(1) is True, "отказ пинга забыт — карточка снова ждёт ping"
 
 
-@pytest.mark.xfail(strict=True, reason="память отказа чтения I1 живёт у экземпляра модуля, а не у services")
 def test_a_failed_i1_read_is_remembered_across_a_second_build(services, slot, monkeypatch):
     from awgbot.infra import awg
     reads = []
@@ -218,7 +216,6 @@ def test_a_failed_i1_read_is_remembered_across_a_second_build(services, slot, mo
     assert len(reads) == 1, "после второй сборки такт снова зовёт exec без выдержки"
 
 
-@pytest.mark.xfail(strict=True, reason="отметка возврата ключей на старте живёт у экземпляра модуля")
 def test_the_startup_revert_happens_once_per_process_across_a_second_build(services, slot, monkeypatch):
     runs = []
     monkeypatch.setattr(services, "_rekey_run", lambda gw, mode, i1="": runs.append(mode))

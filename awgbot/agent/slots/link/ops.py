@@ -16,6 +16,7 @@ from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.slots.link import _drift, _ping, _rows, _screen, _script, _switch
 from awgbot.agent.slots.link._ports import HostError, HostUnavailable, Ports, Rec, ScriptError
+from awgbot.agent.slots.link.live import Live
 from awgbot.agent.slots.link.store import Store, slot_key
 from awgbot.agent.slots.model import NO_SLOT, Join, Slot, SlotId, Slots
 from awgbot.proto.errors import ApiError
@@ -33,7 +34,8 @@ class Link:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
-        self.ping_failed: Final[dict[int, float]] = {}   # слот → когда пинг отказал (память процесса)
+        self.live: Final = ports.live if ports.live is not None else Live()
+        self.ping_failed: Final[dict[int, float]] = self.live.ping_failed   # слот → когда пинг отказал (память процесса)
 
     # ── общее ───────────────────────────────────────────────────────────────
     @staticmethod

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 
+from awgbot.agent.slots.link.live import Live
 from awgbot.agent.slots.link.ops import HostError, HostUnavailable, Ports, ScriptError
 from awgbot.common import config
 
@@ -307,7 +308,13 @@ class _Setup:
         settings.set_value("app.routing.enabled", False)
 
 
+def live(services) -> Live:
+    """Память процесса слотов экземпляра `services` — одна, сколько бы раз модуль ни собрался."""
+    got: Live = services.__dict__.setdefault("_slots_live", Live())
+    return got
+
+
 def ports(services) -> Ports:
     from awgbot.domain.services.agentports_slots_link_nb import Hooks, Neighbors
     return Ports(rows=_Rows(services), host=_Host(services), lan=_Lan(), setup=_Setup(), nb=Neighbors(services),
-                 h=Hooks(services))
+                 h=Hooks(services), live=live(services))

@@ -28,6 +28,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.agent.slots.link._ports import Ports, Rec
+from awgbot.agent.slots.link.live import Live
 from awgbot.agent.slots.link.store import Store, slot_key
 from awgbot.agent.slots.model import LINK, NO_SLOT, Rekey as RekeyState, RekeyStage, SlotId
 from awgbot.agent.slots.rekey import _answers, _i1, _stage, _state, _terms
@@ -45,8 +46,25 @@ class Rekey:
         self.store: Final = Store(kernel)
         self.clock: Final = clock
         self.p: Final = ports
-        self.boot_done = False                           # возврат на старте сделан (раз за процесс)
-        self.i1_failed_at: float | None = None           # когда I1 интерфейса не прочитался (память процесса)
+        self.live: Final = ports.live if ports.live is not None else Live()
+
+    @property
+    def boot_done(self) -> bool:
+        """Возврат на старте сделан (раз за процесс)."""
+        return self.live.boot_done
+
+    @boot_done.setter
+    def boot_done(self, done: bool) -> None:
+        self.live.boot_done = done
+
+    @property
+    def i1_failed_at(self) -> float | None:
+        """Когда I1 интерфейса не прочитался (память процесса, монотонные часы)."""
+        return self.live.i1_failed_at
+
+    @i1_failed_at.setter
+    def i1_failed_at(self, at: float | None) -> None:
+        self.live.i1_failed_at = at
 
     @staticmethod
     def slot_key(name: str, slot: int | str) -> str:
