@@ -1,94 +1,56 @@
 """
-merge/ — слияние распакованного бэкапа с текущим состоянием хоста перед
-раскладкой (`awg-bot restore`, после остановки сервиса): data — база, recheck
-— пересчёт по фактическому времени, files — app.yaml, env, конфиги
-интерфейсов и линков, report — итог для маркера восстановления.
+merge/ — прежний путь слияния распакованного бэкапа с текущим состоянием хоста
+(`awg-bot restore`, его исполняет tools/restore_merge) и трёхстороннего слияния
+возврата пользователей с резерва.
 
-Читает остановленное живое состояние, пишет только в распакованный бэкап:
-отказ на любом шаге — живое не тронуто. План — тот же, что бот показал в
-вопросе (backup/plan.py).
+Тела — в `awgbot/agent/backups/merge/`; там же — устройство слияния. Части
+`data`, `files`, `recheck`, `report`, `policy`, `reserve` этого пакета — те же
+объекты модулей, что части пакета агента, а не копии: подмены атрибутов модулей
+доходят до тела. Соседей прежнего слоя, которых частям агента импортировать
+нельзя, ставят при импорте прежние пути частей; самому пакету агента — здесь
+(настройки установки, метка копии). Пакет переотдаёт прежние имена: `run`,
+`MergeError`, `REPORT_NAME` — те же объекты.
 """
 from __future__ import annotations
 
-import json
-import os
-import sqlite3
+import importlib
+from typing import Any
 
+from awgbot.agent.backups import merge as _same
 from awgbot.common import config
 
 from .. import meta as _meta
-from .. import plan as _plan
-from . import data, files, recheck
-from .report import REPORT_NAME, build_report
+from .. import plan as _plan  # noqa: F401 — прежний путь плана ставит место установки
 
 
-class MergeError(RuntimeError):
-    """Слияние не прошло: живое не тронуто."""
+class _Late:
+    """Имя соседа, которое тело прежде импортировало внутри функции: импорт — в
+    момент обращения, как было."""
+
+    __slots__ = ("_mod", "_attr")
+
+    def __init__(self, mod: str, attr: str | None = None) -> None:
+        self._mod, self._attr = mod, attr
+
+    def _target(self) -> Any:
+        src = importlib.import_module(self._mod)
+        return src if self._attr is None else getattr(src, self._attr)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._target(), name)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self._target()(*args, **kwargs)
+
+    def __repr__(self) -> str:
+        return f"<в момент обращения: {self._mod}{'.' + self._attr if self._attr else ''}>"
 
 
-def _finalize(db_path: str) -> None:
-    """База — одним файлом: раскладка кладёт только bot.db."""
-    con = sqlite3.connect(db_path)
-    try:
-        con.execute("PRAGMA journal_mode = DELETE")
-    finally:
-        con.close()
+_same.config = config
+_same._meta = _meta
 
-
-def run(copy_dir: str, *, cur_db: str | None = None, conf_dir: str | None = None,
-        env_path: str | None = None, awg_dir: str | None = None, root_dir: str | None = None,
-        client_if: str | None = None, now=None, expect: dict | None = None) -> dict:
-    """Слить бэкап в copy_dir с текущим; итог — в copy_dir/restore-merge.json.
-    expect — план, который человек видел в вопросе: после остановки сервиса он
-    обязан совпасть (иначе отказ, ничего не изменилось)."""
-    cur_db = cur_db or str(config.DB_PATH)
-    conf_dir = conf_dir or str(config.CONF_DIR)
-    env_path = env_path or (str(config.ENV_PATH) if config.ENV_PATH is not None else "")
-    awg_dir = awg_dir or config.AWG_DIR
-    root_dir = root_dir or _meta.ROOT_DIR
-    client_if = client_if or config.AWG_INTERFACE
-    try:
-        with open(os.path.join(copy_dir, _meta.META_NAME), encoding="utf-8") as f:
-            meta = json.load(f)
-    except (OSError, ValueError):
-        meta = None
-    err = _meta.check(meta, chat=False)
-    if err:
-        raise MergeError(err)
-    if not os.path.exists(os.path.join(copy_dir, "state", "bot.db")):
-        raise MergeError("в резервной копии нет базы")
-    p = _plan.plan_for_dir(meta, copy_dir, cur_db=cur_db, conf_dir=conf_dir, awg_dir=awg_dir,
-                           root_dir=root_dir, now=now)
-    if expect is not None and _plan.Plan.from_dict(expect).signature() != p.signature():
-        raise MergeError("с момента вопроса на сервере изменились шлюзы или база — резервная копия не применена")
-    out = {"lost": [], "recheck": {}, "moved": {}, "dead": set()}
-
-    def build(result: str, copy_db: str) -> None:
-        if p.same_line:
-            data.merge_same(result, copy_db, cur_db, p)
-        else:
-            out["lost"] = data.merge_other(result, copy_db, cur_db, p, out)
-            out["recheck"] = recheck.recheck(result)
-        _finalize(result)
-
-    provision = (not p.same_line and bool(_plan.conf_value(os.path.join(copy_dir, "state", "conf", "app.yaml"),
-                                                          ("routing", "gw_interface")))
-                 and not _plan.conf_value(os.path.join(conf_dir, "app.yaml"), ("routing", "gw_interface")))
-    try:
-        db_path = data.replace_db(copy_dir, build)
-        files.merge_app_yaml(copy_dir, conf_dir, p.same_line)
-        files.merge_env(copy_dir, env_path, p)
-        files.merge_link_files(copy_dir, p, awg_dir=awg_dir, root_dir=root_dir)
-        files.merge_iface_confs(copy_dir, p, awg_dir=awg_dir, link_ifs={s.link_if for s in p.slots},
-                                client_if=client_if, transplanted=out["moved"],
-                                lost_pubs={d.get("pub", "") for d in out["lost"]} | out["dead"])
-    except (sqlite3.Error, OSError, RuntimeError) as e:
-        raise MergeError(f"слияние не прошло: {e}") from e
-    report = build_report(p, db_path, out["lost"], out["recheck"])
-    report["provision"] = provision          # новый сервер: обвязка РФ-доступа из бэкапа — развернуть до линков
-    with open(os.path.join(copy_dir, REPORT_NAME), "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False)
-    return report
-
+from . import data, files, recheck  # noqa: E402, F401 — прежние пути частей ставят им соседей
+from awgbot.agent.backups.merge import MergeError, REPORT_NAME, _finalize, run  # noqa: E402, F401 — прежние имена
+from awgbot.agent.backups.merge.report import build_report  # noqa: E402, F401 — прежнее имя пакета
 
 __all__ = ["run", "MergeError", "REPORT_NAME"]

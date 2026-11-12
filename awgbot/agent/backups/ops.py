@@ -4,7 +4,9 @@
 `_events`, `_slots`, `_wait`); здесь — исполнитель с прежними именами без
 приставки области для прежнего слоя. Ответы — прежние объекты; уведомления и
 подпись копии — фактами (кто вышел на связь, кто не вышел, что сказать в
-подписи), тексты строит прежний слой. Чтения маркеров восстановления, ротация
+подписи), тексты строит прежний слой. Слияние возврата с резерва
+(`merge_return`, `_return`) — операцией договора над телом слияния
+(`merge/reserve.py`), в типах договора. Чтения маркеров восстановления, ротация
 каталога копий, снимок базы и запуск восстановления — и без экземпляра: прежний
 слой зовёт их с класса.
 """
@@ -13,13 +15,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Final
 
-from awgbot.agent.backups import _archive, _crypto, _events, _inspect, _restore, _slots, _wait
+from awgbot.agent.backups import _archive, _crypto, _events, _inspect, _restore, _return, _slots, _wait
 from awgbot.agent.backups._archive import Extra
 from awgbot.agent.backups._crypto import BackupKeyMissing
 from awgbot.agent.backups._events import Month
 from awgbot.agent.backups._ports import Files, Host, Ports
 from awgbot.agent.backups._slots import BackupBusy, Caption
 from awgbot.agent.backups._wait import Back, Late
+from awgbot.agent.backups.model import DbPath, MergeMark, MergeReport
 from awgbot.agent.backups.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
@@ -141,6 +144,11 @@ class Backups:
 
     def restore_wait_tick(self) -> Late | None:
         return _wait.tick(self)
+
+    # ── слияние возврата с резерва ───────────────────────────────────────────
+    def merge_return(self, cur: DbPath, base: DbPath, rep: DbPath, no_delete: bool,
+                     mark: MergeMark | None = None) -> MergeReport:
+        return _return.merge_return(cur, base, rep, no_delete, mark)
 
     # ── без экземпляра ───────────────────────────────────────────────────────
     @staticmethod

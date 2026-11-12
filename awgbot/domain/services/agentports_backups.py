@@ -16,6 +16,9 @@ agentports_backups.py — порты модуля копий агента над
 для них появятся вместе с раскладкой каталогов частей.
 
 Память процесса (частичная ли последняя копия) — одна на экземпляр прежнего слоя.
+
+Слиянию возврата с резерва (`merge_return`) соседей прежнего слоя ставит прежний
+путь тела слияния при импорте (`merge_neighbours`): сборка модуля его импортирует.
 """
 from __future__ import annotations
 
@@ -305,6 +308,13 @@ def site():
     return plan.SITE
 
 
+def merge_neighbours() -> None:
+    """Соседи тела слияния (`agent/backups/merge`) — часы показа, общие имена строк
+    пары, белый список состояния пакета, слой базы — ставит его прежний путь при
+    импорте."""
+    import awgbot.domain.backup.merge.reserve  # noqa: F401 — прежний путь ставит телу соседей
+
+
 def live(services) -> Live:
     """Память процесса копий экземпляра `services` — одна, сколько бы раз модуль ни собрался."""
     got: Live = services.__dict__.setdefault("_backups_live", Live())
@@ -312,6 +322,7 @@ def live(services) -> Live:
 
 
 def ports(services) -> Ports:
+    merge_neighbours()
     return Ports(slots=_Slots(services), reserve=_Reserve(services), mail=_Mail(services), label=_Label(services),
                  release=_Release(services), crypt=_Crypt(), files=Files(), host=Host(), setup=_Setup(services),
                  hooks=_Hooks(services), site=site(), live=live(services))
