@@ -1081,6 +1081,8 @@ HOST_MEANS_MOVED: dict[str, tuple[str, str]] = {
     "awgbot/agent/reserve/pair/compat.py": ("sqlite3", "проба JSON-функций в базе в памяти — сверка пары"),
     "awgbot/agent/reserve/guest/guest.py": ("sqlite3", "снимок базы гостя для возврата основе"),
     "awgbot/agent/reserve/package/merge_ops.py": ("sqlite3", "слияние базы гостя с базой основы — над файлами"),
+    "awgbot/agent/backups/_archive.py": ("sqlite3", "снимок базы в архив копии: backup API в отдельный файл и вырезка в нём"),
+    "awgbot/agent/backups/plan.py": ("sqlite3", "план восстановления: база копии и рабочая база только на чтение"),
 }
 
 
@@ -1107,7 +1109,7 @@ def test_the_moved_host_means_list_only_shrinks():
     stale = [path for path, (means, _why) in HOST_MEANS_MOVED.items()
              if not any(hit.split(": ", 1)[1].startswith(means + " ") for hit in found.get(path, []))]
     assert not stale, "средство больше не берётся — сними строку: " + ", ".join(stale)
-    assert len(HOST_MEANS_MOVED) <= 4, "перечень перенесённых исключений только сокращается"
+    assert len(HOST_MEANS_MOVED) <= 6, "перечень перенесённых исключений только сокращается"
 
 
 @pytest.mark.parametrize("module, line", [

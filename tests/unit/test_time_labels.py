@@ -24,7 +24,7 @@ ROOTS = (REPO / "awgbot", REPO / "tools")
 SKIP_DIRS = ("awgbot/util/timeutil/", "awgbot/render/moment.py")
 # не время для человека: имена файлов, машинные поля, журнал
 WHITELIST = {
-    "awgbot/domain/backup/archive.py",        # имя файла копии — идентификатор
+    "awgbot/agent/backups/_archive.py",       # имя файла копии — идентификатор
     "awgbot/infra/awg/server.py",             # ISO UTC для машинного поля
 }
 TEXT_DIRS = ("awgbot/bot/texts/", "awgbot/domain/notices/", "awgbot/util/textfmt/", "awgbot/render/reserve/")

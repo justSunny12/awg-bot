@@ -37,8 +37,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # файл → зачем ему своё соединение
 OPERATORS: dict[str, str] = {
     # резервная копия и восстановление: файл базы целиком
-    "awgbot/domain/backup/archive.py": "снимок базы в архив копии (backup API в отдельный файл)",
-    "awgbot/domain/backup/plan.py": "чтение базы копии и рабочей базы только на чтение — план восстановления",
+    "awgbot/agent/backups/_archive.py": "снимок базы в архив копии (backup API в отдельный файл; тело переехало как есть)",
+    "awgbot/agent/backups/plan.py": "чтение базы копии и рабочей базы только на чтение — план восстановления (тело переехало как есть)",
     "awgbot/domain/backup/merge/__init__.py": "слияние копии с текущей базой — над файлом результата",
     "awgbot/domain/backup/merge/data.py": "слияние: перенос таблиц между файлами баз",
     "awgbot/domain/backup/merge/report.py": "слияние: итог по файлу результата",
