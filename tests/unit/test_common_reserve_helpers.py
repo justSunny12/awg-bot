@@ -278,7 +278,7 @@ def test_the_old_one_argument_pause_passes_the_prior_clock(monkeypatch):
     assert all(callable(getattr(timeutil, n)) for n in ("now", "parse_iso", "elapsed"))
 
 
-@pytest.mark.parametrize("rel", ["awgbot/domain/services/reserve/quorum/inbound.py",
+@pytest.mark.parametrize("rel", ["awgbot/agent/reserve/quorum/inbound.py",
                                  "awgbot/domain/gateway/reserve/quorum.py"])
 def test_the_callers_pass_the_prior_clock(rel):
     """Вызывающие срока паузы (сервер и шлюз) передают часы `timeutil` — те, что тело

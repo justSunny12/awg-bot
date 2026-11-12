@@ -79,7 +79,7 @@ def _hits(files, banned) -> list[str]:
 
 def test_the_collector_sees_names_at_all():
     """Сам сборщик жив: пустой обход дал бы «чисто» даром."""
-    got = {name for _l, name in _names(ast.parse((AWGBOT / "domain" / "services" / "reserve" / "codewin.py")
+    got = {name for _l, name in _names(ast.parse((AWGBOT / "agent" / "reserve" / "opening" / "codewin.py")
                                                  .read_text(encoding="utf-8")))}
     assert {"reserve_code_window_set", "reserve_code_link_watch", "reserve_code_window_quiet"} <= got, sorted(got)[:20]
 
