@@ -71,6 +71,29 @@ def guest_need_mb(db_bytes: int) -> int:
     return GUEST_PROC_MB + mb_up(db_bytes) + store_mb(db_bytes)
 
 
+GUEST_HOST_SHARE = 2             # потолок гостя — не выше 1/2 памяти хоста (служба хоста при записи юнита)
+
+
+def meminfo_total_mb(text: str) -> int:
+    """Память хоста (MemTotal) из текста /proc/meminfo, МБ; не разобрать — 0."""
+    for line in text.splitlines():
+        if line.startswith("MemTotal:"):
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                return int(parts[1]) // 1024
+    return 0
+
+
+def guest_memory_cap_mb(memory_mb: int, host_mb: int) -> int:
+    """Потолок памяти гостя, урезанный сверху долей памяти хоста (`GUEST_HOST_SHARE`), но не
+    ниже `GUEST_MEM_FLOOR_MB` (ниже скрипт зоны не ставит). Размеры, из которых его считают,
+    берутся и с диска гостя — сам он свой потолок за этот верх не поднимет. Память хоста не
+    известна (0) или потолок не назван (0 — умолчание скрипта) — как есть."""
+    if host_mb <= 0 or memory_mb <= 0:
+        return int(memory_mb)
+    return min(int(memory_mb), max(GUEST_MEM_FLOOR_MB, int(host_mb) // GUEST_HOST_SHARE))
+
+
 def guest_memory_mb(db_bytes: int) -> int:
     """Потолок памяти гостя (MemoryMax юнита, GUEST_MEMORY_MB скрипта): `guest_need_mb` с
     четвертью, не меньше GUEST_MEM_FLOOR_MB. MemoryHigh скрипт ставит в 4/5 потолка — не ниже

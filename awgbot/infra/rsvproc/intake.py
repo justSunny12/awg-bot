@@ -31,6 +31,36 @@ def _take(path: str) -> str:
             pass
 
 
+_FRESH = frozenset({"data", "conf", "awg"})   # хранилище, только что смонтированное заново: пустые каталоги скрипта зоны
+_mounted = os.path.ismount                       # тесты подменяют здесь, не глобально
+
+
+def store_fresh_check() -> None:
+    """Ручной запуск (без входа от службы хоста): смонтированное хранилище гостя, в
+    котором есть что-то кроме пустых каталогов свежего монтирования, — отказ до любой
+    записи. Его оставил прежний гость, и ссылки в нём root прошёл бы при заполнении:
+    `awg-bot reserve open` перед запуском монтирует его заново пустым сам."""
+    from awgbot.infra import rsvzone
+    run = rsvzone.RUN_DIR
+    try:
+        if _mounted(run) and not _fresh(run):
+            raise OpenError("хранилище гостя не пустое — оно осталось от прежнего гостевого экземпляра; "
+                            "запускай `awg-bot reserve open`: он монтирует его заново", pre_m=True)
+    except OSError as e:
+        raise OpenError(f"хранилище гостя не прочитано: {e}", pre_m=True) from e
+
+
+def _fresh(run) -> bool:
+    with os.scandir(run) as it:
+        for entry in it:
+            if entry.name not in _FRESH or not entry.is_dir(follow_symlinks=False):
+                return False
+            with os.scandir(entry.path) as inner:
+                if next(inner, None) is not None:
+                    return False
+    return True
+
+
 def _read_input(path: str | None = None) -> dict:
     """Вход: файл `path` от службы хоста; без него — первая строка stdin. Не
     разобралась как строка (JSON в несколько строк при ручном запуске) — дочитать

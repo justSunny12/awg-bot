@@ -22,7 +22,11 @@
 
 Перед запуском хранилище гостя монтируется заново пустым (`before` у `start`):
 в нём могли остаться файлы и ссылки прежнего гостя, а процесс открытия
-заполняет его от root.
+заполняет его от root. Прежний процесс открытия к этому моменту уже остановлен.
+
+Песочница юнита: кроме файловой — без systemd хоста (тот же перечень, что у
+юнитов гостя), без своих пространств имён, без правки параметров и модулей
+ядра; из привилегий — только чтение и запись файлов не своего владельца.
 """
 from __future__ import annotations
 
@@ -62,6 +66,16 @@ CERT_S: Final = 60.0                          # openssl — прежний ср�
 _ACTIVE: Final = frozenset({"active", "activating", "deactivating", "reloading"})
 _HOST_NAME: Final = re.compile(r"[A-Za-z0-9.-]{1,253}")   # та же форма, что у собственного адреса резерва
 _SHOW: Final = ("LoadState", "ActiveState", "SubState", "Result", "ExecMainStatus")
+# systemd хоста — юнитам зоны закрыт: личный сокет менеджера, его varlink, системная шина и initctl дали бы
+# запуск любого юнита и любой команды мимо песочницы (под другим именем юнита — и другой класс у core).
+# Тот же перечень пишет скрипт зоны в юниты гостя и его резолвера (NO_SYSTEMD в reserve-zone-setup.sh)
+NO_SYSTEMD: Final = ("-/run/systemd/private", "-/run/systemd/io.systemd.Manager", "-/run/dbus/system_bus_socket",
+                     "-/run/initctl")
+# Привилегии процесса открытия: монтирует, запускает и меняет владельцев за него служба хоста и скрипт зоны,
+# сеть (провайдер DNS, авторитетные серверы) — обычные сокеты. Самому процессу нужно только читать и писать
+# файлы не своего владельца: диск гостя прежнего обслуживания (снимок, журнал данных) принадлежит
+# пользователю гостевого экземпляра
+OPEN_CAPS: Final = ("CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH")
 
 
 def sandbox_props(*, base: str, data_dir: str, env_file: str, run_dir: str, var_dir: str, state_dir: str,
@@ -74,8 +88,11 @@ def sandbox_props(*, base: str, data_dir: str, env_file: str, run_dir: str, var_
     return ["-p", f"MemoryMax={int(memory_mb)}M", "-p", "MemorySwapMax=0", "-p", "LimitCORE=0", "-p", "Nice=5",
             "-p", "PrivateTmp=yes", "-p", "ProtectHome=yes", "-p", "ProtectSystem=strict",
             "-p", "NoNewPrivileges=yes", "-p", "ProtectControlGroups=yes",
-            # сокет core процессу открытия открыт классом `open`: ровно хранилище, клон и юнит гостя
-            "-p", f"InaccessiblePaths=-{env_file}",
+            "-p", f"CapabilityBoundingSet={' '.join(OPEN_CAPS)}",
+            "-p", "RestrictNamespaces=yes", "-p", "ProtectKernelTunables=yes", "-p", "ProtectKernelModules=yes",
+            # сокет core процессу открытия открыт классом `open`: ровно хранилище, клон и юнит гостя;
+            # env сервера и systemd хоста — закрыты
+            "-p", f"InaccessiblePaths=-{env_file} {' '.join(NO_SYSTEMD)}",
             "-p", f"WorkingDirectory={base}",
             # хранилище гостя, диск гостя и состояние зоны; скрипт зоны (юниты в /etc/systemd, пространство)
             # запускает core; каталог входа — процесс удаляет прочитанный вход и вторую строку
@@ -130,9 +147,12 @@ class Opener:
 
     # ── запуск ───────────────────────────────────────────────────────────────
     def start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int,
-              before: Callable[[], None] = lambda: None) -> None:
-        """`before` — до всего остального под замком (хранилище гостя заново пустым);
-        его отказ — отказ запуска, ничего больше не тронуто."""
+              guard: Callable[[], None] = lambda: None, before: Callable[[], None] = lambda: None) -> None:
+        """Под замком: `guard` — первым (гость не работает), его отказ — отказ запуска,
+        ничего не тронуто; затем прежний процесс открытия остановлен и его вход убран;
+        только потом `before` (хранилище гостя заново пустым): прежний процесс в своём
+        пространстве монтирования видит новое хранилище и дописал бы в него файлы
+        прежнего пакета. Отказ `before` — отказ запуска."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         if not self._host.exists(self._bin):
@@ -140,11 +160,12 @@ class Opener:
         base = posixpath.dirname(self._scripts.rstrip("/"))
         memory = open_memory_mb(pkg_bytes, db_bytes, rep_bytes)
         with self._lock:
-            before()
+            guard()
             self._line = None
+            self._clear()
+            before()
             for folder in (self._var, self._state, self._open):
                 self._dirs(folder)
-            self._clear()
             err = f"{self._state}/{ERR_NAME}"
             try:
                 self._host.write(err, b"", mode=0o600)           # хвост прошлого открытия — не причина этого

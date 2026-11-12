@@ -82,13 +82,17 @@ PHASES = ("idle", "taking", "serving", "relay")
 
 
 def rep_sizes(path: Path | None = None) -> tuple[int, int]:
-    """(размер файла `rep.bin`, размер его базы из открытого заголовка) — без ключа;
-    снимка нет или не того формата — (0, 0)."""
+    """(место файла `rep.bin`, размер его базы из открытого заголовка) — без ключа;
+    снимка нет или не того формата — (0, 0). Файл пишет гость: по нему root ставит
+    потолок памяти процессу открытия — поэтому занятое место, а не `st_size`
+    (разреженный файл), и не больше потолка базы (больше процесс открытия его и не
+    прочтёт); база заголовка — не больше того же потолка (`seal.MAX_DB`)."""
     from awgbot.infra import rsvput
     from awgbot.util.rsvpkg import seal
     p = path or REP_PATH
     try:
-        head, size = rsvput.head(p, 64)                  # диск гостя: подложенное не читается и не вешает
+        head, _size = rsvput.head(p, 64)                 # диск гостя: подложенное не читается и не вешает
+        size = rsvput.used(p.parent, p.name, ceil=DB_SIZE_CEIL)
     except OSError:
         return 0, 0
     db = seal.snapshot_db_size(head)
@@ -97,9 +101,12 @@ def rep_sizes(path: Path | None = None) -> tuple[int, int]:
 
 def guest_db_size(extra: int = 0) -> int:
     """Больший из размеров базы, с которой стартует гость: база в хранилище, база снимка
-    `rep.bin` (гость подхватит его на старте) и `extra` (реплика, которую кладут сейчас)."""
+    `rep.bin` (гость подхватит его на старте) и `extra` (реплика, которую кладут сейчас).
+    Базу в хранилище пишет гость: её место — без следования ссылкам (каталог `data` и
+    файл), только обычный файл, занятое место и не больше потолка базы."""
+    from awgbot.infra import rsvput
     try:
-        here = (RUN_DIR / "data" / "bot.db").stat().st_size
+        here = rsvput.used(RUN_DIR, "data", "bot.db", ceil=DB_SIZE_CEIL)
     except OSError:
         here = 0
     return max(int(here), rep_sizes()[1], int(extra or 0))

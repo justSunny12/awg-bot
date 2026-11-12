@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
-from tests.zoneuser import fake_guest_user
+from tests.zoneuser import GUEST_INACTIVE, fake_guest_user
 
 pytestmark = pytest.mark.unit
 
@@ -95,7 +95,8 @@ class _Zone:
             'exit 0\n'))
         fake_cmd(self.bin / "mountpoint", "exit 1\n")
         for tool in ("mount", "umount", "systemctl", "sysctl", "awg", "conntrack"):
-            fake_cmd(self.bin / tool, f'echo "{tool} $*" >> "{self.log}"\nexit 0\n')
+            head = GUEST_INACTIVE if tool == "systemctl" else ""
+            fake_cmd(self.bin / tool, head + f'echo "{tool} $*" >> "{self.log}"\nexit 0\n')
 
     def routes(self, text: str) -> None:
         """Таблица main хоста — вывод `ip -4 route show`."""

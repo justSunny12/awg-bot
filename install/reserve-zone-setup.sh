@@ -72,7 +72,8 @@
 # Гостевой экземпляр работает не от root: пользователь и группа awg-guest (системные,
 # без своего каталога и входа; заводит --store и --take, повтор безвреден), две
 # сетевые привилегии — внешними (AmbientCapabilities). Хранилище ($RUN) и диск ($VAR)
-# до первого запуска гостя отдаются ему (--take: после всех записей скрипта); root им
+# до первого запуска гостя отдаются ему (--take: после всех записей скрипта, обходом по
+# дескрипторам без следования ссылкам; гость уже работает — --take отказывает); root им
 # после этого не доверяет: пишет туда только закладкой (guest_put — каталог открывается
 # без следования ссылкам, файл новым и подменой имени, владелец — гость) и читает
 # оттуда только данные (guest_get — без следования ссылке, только обычный файл в
@@ -194,7 +195,8 @@
 #                 /etc/resolv.conf: заглушка хоста 127.0.0.53 в зоне не
 #                 отвечает), юнит гостя от пользователя гостя с песочницей и
 #                 пространством журнала; хранилище и диск — пользователю гостя
-#                 последним шагом перед запуском (guest_hand);
+#                 последним шагом перед запуском (guest_hand); гость уже работает —
+#                 отказ, ничего не тронуто;
 #                 бот стартует без права отвечать (его даёт бот резерва).
 #                 Подсети клонов — на блоки ZONE_POOL (NETMAP в таблице зоны,
 #                 маршрут блока через awggv-h у хоста); в state.json —
@@ -319,6 +321,29 @@ def walk(path):
         os.close(fd)
         fd = nxt
     return fd
+def hand(d, uid, gid, dev):
+    # каталог — уже открытый без следования ссылкам: владелец и права — по дескриптору; звенья ниже —
+    # относительно него: каталог открывается без следования, иное — сменой владельца самого звена
+    # (ссылка остаётся ссылкой); жёсткая ссылка на файл (в каталогах гостя их не бывает) — чужой файл,
+    # не передаётся; в чужую файловую систему не спускаемся
+    os.fchown(d, uid, gid)
+    os.fchmod(d, 0o700)
+    if os.fstat(d).st_dev != dev:
+        return
+    for name in os.listdir(d):
+        st = os.stat(name, dir_fd=d, follow_symlinks=False)
+        if stat.S_ISDIR(st.st_mode):
+            sub = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=d)
+            try:
+                hand(sub, uid, gid, dev)
+            finally:
+                os.close(sub)
+        elif not (stat.S_ISREG(st.st_mode) and st.st_nlink > 1):
+            os.chown(name, uid, gid, dir_fd=d, follow_symlinks=False)
+if sys.argv[1] == "hand":
+    top = walk(sys.argv[2])
+    hand(top, int(sys.argv[3]), int(sys.argv[4]), os.fstat(top).st_dev)
+    sys.exit(0)
 op, path, name = sys.argv[1:4]
 if not name or "/" in name or name in (".", ".."):
     sys.exit(2)
@@ -371,14 +396,15 @@ guest_get() {   # guest_get КАТАЛОГ ИМЯ ПРЕДЕЛ > данные �
     "$PY" -I -c "$ZONE_PY" get "$1" "$2" "$3" 2>/dev/null
 }
 guest_hand() {   # хранилище и диск — гостю: после всех записей скрипта, до запуска гостя (--take)
+    [ -n "$PY" ] || die "нет python для передачи каталогов гостю"
     local ids d; ids="$(guest_ids)" || die "нет пользователя $GUEST_USER"
     for d in "$RUN" "$VAR"; do
         [ -d "$d" ] && [ ! -L "$d" ] || continue
-        # жёсткая ссылка в каталоге гостя (их в нём не бывает) — чужой файл: chown по ней отдал бы его гостю
-        find "$d" -xdev \( -type f -links +1 \) -prune -o -exec chown -h "${ids% *}:${ids#* }" {} + \
-            || die "каталог $d не отдан пользователю $GUEST_USER"
-        find "$d" -xdev -type d -exec chmod 0700 {} + || die "права каталогов $d не выставлены"
+        "$PY" -I -c "$ZONE_PY" hand "$d" ${ids} 2>/dev/null || die "каталог $d не отдан пользователю $GUEST_USER"
     done
+}
+guest_busy() {   # гостевой экземпляр работает: хранилище не трогается, каталоги ему не раздаются
+    systemctl is-active --quiet awg-bot-guest.service
 }
 
 # Форма значений — до любых действий. Они приходят из окружения (бот: настройки
@@ -704,7 +730,7 @@ store_mount() {
 
 cmd_store_fresh() {   # хранилище заново пустым перед процессом открытия; диск гостя ($VAR) не трогается
     need_root
-    systemctl is-active --quiet awg-bot-guest.service && die "гостевой экземпляр работает — хранилище не тронуто"
+    guest_busy && die "гостевой экземпляр работает — хранилище не тронуто"
     if mountpoint -q "$RUN"; then umount -l "$RUN" || die "прежнее хранилище гостя не снято"; fi
     store_mount
     say "store-fresh: $(store_kind)"
@@ -973,6 +999,8 @@ clone_setconf() {   # clone_setconf IFACE — конфиг клона из хр�
 # ── --take ──────────────────────────────────────────────────────────────────
 cmd_take() {
     need_root
+    # каталоги гостю раздаются последним шагом (guest_hand): при живом госте он подменял бы звенья путей
+    guest_busy && die "гостевой экземпляр работает — хранилище не тронуто"
     [ -e "$NS" ] || die "зоны-оболочки нет — сначала --shell"
     local iface="${GUEST_IF:-awg0}" addr="${GUEST_ADDR:-}" dns="${GUEST_DNS:-}" ups="${GUEST_UPSTREAMS:-}"
     [ -n "$addr" ] || die "нет GUEST_ADDR"

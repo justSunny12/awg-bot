@@ -162,7 +162,8 @@ async def test_the_opening_process_raises_the_zone_through_the_real_socket(monke
             coreclient.use(None)
             await asyncio.wait_for(s.close(), 10)
     assert out == "ok"
-    assert [c[:2] for c in host.commands()] == [(SCRIPT, "--store"), (SCRIPT, "--take")], host.commands()
+    assert [c[:2] for c in host.commands()] == [(SCRIPT, "--store"), ("systemctl", "is-active"), (SCRIPT, "--take")], \
+        host.commands()
 
 
 async def test_a_client_naming_the_agent_part_from_the_opening_unit_is_refused(peer_pid):

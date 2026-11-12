@@ -23,7 +23,7 @@ BOT_TOKEN/ADMIN_ID резерва, AWG_BOT_ENV=/dev/null). Хранилище г
 секретов; до запуска бот пишет туда `launching`, после — `launched`), stderr
 процесса — в /run/awg-bot/rsv/rsvopen.err: кончился без `done`/`fail` —
 бот срывает открытие сразу, хвостом stderr в причине. Руками — `awg-bot
-reserve open` (root, без этой песочницы).
+reserve open` (root, без песочницы; на непустом хранилище — отказ).
 
     awg-bot reserve open --input <файл> [--line <файл>]   так запускает служба хоста
     echo '<JSON>' | awg-bot reserve open                 руками: вход — stdin
@@ -133,7 +133,7 @@ import sys
 import time
 
 from awgbot.infra.rsvproc.status import OpenError, _RECORD, _fail, _fail_err, _step
-from awgbot.infra.rsvproc.intake import _read_input, _read_line_within
+from awgbot.infra.rsvproc.intake import _read_input, _read_line_within, store_fresh_check
 from awgbot.infra.rsvproc.guestconf import DEFAULT_TG_POOL, _guest_app_yaml, _host_pool, _make_cert, _yaml_dump
 from awgbot.infra.rsvproc.record import FACT_RETRY_S, auth_has, wait_unknown
 
@@ -272,7 +272,6 @@ def _journal(k: bytes, jrn: dict, *, button: bool) -> dict:
     return {"jgap": int(res.gap_n or 0), "jlost": int(res.lost), **more}
 
 
-
 def fill_store(data: dict, k: bytes, parts: dict, db, iface: str, extra: list | None = None) -> None:
     """Хранилище гостя из частей пакета; `db` — база (seal.Packed: распаковка потоком в
     `data/bot.db`, или байты — ручной запуск и тесты)."""
@@ -325,7 +324,6 @@ def fill_store(data: dict, k: bytes, parts: dict, db, iface: str, extra: list | 
             mark.unlink()
         except OSError:
             pass
-
 
 
 def set_record(dns: dict, target_ip: str) -> None:
@@ -487,6 +485,8 @@ def main(argv: list[str] | None = None) -> int:
     global _INPUT_FILE, _LINE_FILE
     try:
         _INPUT_FILE, _LINE_FILE = _args(list(argv or []))
+        if _INPUT_FILE is None:
+            store_fresh_check()                                # руками: в хранилище прежнего гостя root не пишет
         data = _read_input(_INPUT_FILE)
     except OpenError as e:
         return _fail(str(e), pre_m=True)

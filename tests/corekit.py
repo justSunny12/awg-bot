@@ -46,6 +46,8 @@ from awgbot.core.os.programs import AWG_BOT, LAN_HELPERS, PROGRAMS
 from awgbot.proto.errors import ApiError
 
 Answer = Union[Done, BaseException, Callable[[tuple[str, ...], "bytes | None"], Done]]
+_GUEST_IS_ACTIVE = ("systemctl", "is-active", "awg-bot-guest.service")   # как спрашивает служба хоста зоны
+_GUEST_INACTIVE = Done(3, "inactive\n", "")
 
 
 @dataclass(frozen=True)
@@ -94,7 +96,9 @@ class FakeHost:
         """Ответ на команды, чей argv начинается с `prefix`. Из подходящих
         правил выбирается самое длинное начало, из равных — заданное позже.
         Ответ — `Done` (код не из `ok` даёт `failed`, как у настоящего),
-        исключение (поднимается как есть) или функция `(argv, stdin) -> Done`."""
+        исключение (поднимается как есть) или функция `(argv, stdin) -> Done`.
+        Без подходящего правила — код 0 без вывода; только вопрос службы хоста о юните
+        гостя (`systemctl is-active awg-bot-guest.service`) получает «inactive», код 3."""
         self._rules.append((tuple(prefix), answer))
 
     def _answer(self, argv: tuple[str, ...]) -> Answer:
@@ -102,7 +106,11 @@ class FakeHost:
         for prefix, answer in self._rules:
             if argv[:len(prefix)] == prefix and (best is None or len(prefix) >= best[0]):
                 best = (len(prefix), answer)
-        return Done(0, "", "") if best is None else best[1]
+        if best is None:
+            # юнита гостя на чистом хосте нет — systemd отвечает «inactive» кодом 3: подъём зоны и новое
+            # хранилище при неработающем госте идут, как на хосте; работающего гостя тест называет сам
+            return _GUEST_INACTIVE if argv == _GUEST_IS_ACTIVE else Done(0, "", "")
+        return best[1]
 
     # ── что видно тесту ──────────────────────────────────────────────────────
     def commands(self) -> list[tuple[str, ...]]:

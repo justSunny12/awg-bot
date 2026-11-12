@@ -21,11 +21,12 @@ import os
 import pwd
 import re
 import secrets
+import threading
 from pathlib import Path
 from typing import Callable, Final, Mapping
 
 from awgbot.common import timeouts
-from awgbot.common.rsvsize import DB_SIZE_CEIL, store_mb
+from awgbot.common.rsvsize import DB_SIZE_CEIL, guest_memory_cap_mb, meminfo_total_mb, store_mb
 from awgbot.core.job.model import Started
 from awgbot.core.os.host import Host, errno_word, tail
 from awgbot.core.os.jobs import Jobs
@@ -59,6 +60,8 @@ SHOW_S: Final = timeouts.LOCAL_READ - 1.0             # живость юнит�
 SCRIPT_S: Final = timeouts.LOCAL_SCRIPT - 10.0        # режимы класса «скрипт»: ответ успевает уйти
 STORE_S: Final = timeouts.LOCAL_APPLY - 10.0
 TAKE_S: Final = 240.0                                 # заданием: клон, veth, резолвер, юниты гостя
+TAKE_WAIT_S: Final = TAKE_S + 10.0                    # снятие ждёт идущий подъём: его скрипт и закладки до него
+MEMINFO: Final = "/proc/meminfo"                      # память хоста — для верха потолка памяти гостя
 APT_UPDATE_S: Final = 300.0
 APT_S: Final = 900.0
 UNIT_S: Final = 60.0
@@ -170,6 +173,7 @@ class Zone:
         self._host: Final = host
         self._ids: Final = ids if ids is not None else (lambda: guest_ids())   # имя модуля — в момент вызова
         self._jobs: Final = jobs
+        self._taking: Final = threading.Lock()        # подъём зоны идёт: от постановки задания до итога
         self._scripts: Final = scripts
         self._tmp: Final = state / "zone"
         self._links: Final = _dir(links_dir or os.environ.get("RSV_LINKS_DIR") or LINKS_DIR_DEFAULT)
@@ -224,7 +228,7 @@ class Zone:
                     "GUEST_UPSTREAMS": " ".join(map(str, upstreams)), "GUEST_ADMIN": " ".join(map(str, admin)),
                     "GUEST_EXTRA": " ".join(f"{x.name}={x.addr}" for x in extras)})
         if memory_mb:
-            env["GUEST_MEMORY_MB"] = str(int(memory_mb))
+            env["GUEST_MEMORY_MB"] = str(self._memory_cap(memory_mb))
         if store_mb:
             env["GUEST_STORE_MB"] = str(int(store_mb))
         if channel_port:
@@ -234,19 +238,32 @@ class Zone:
             env["GUEST_PROBE_NET"] = str(ipaddress.ip_interface(str(probe_addr)).network)
             if probe_port:
                 env["GUEST_PROBE_PORT"] = str(int(probe_port))
+        # каталоги раздаются гостю последним шагом: при живом госте он подменял бы звенья путей между
+        # обходом и сменой владельца — тем же правилом, что новое хранилище перед процессом открытия
+        self._guest_idle()
 
         psk = shared_psk(clone)
 
         def work() -> Script:
-            folder = f"{RUN_DIR}/awg"
-            self._host.mkdir(folder, mode=0o700)
-            ids = self._ids()
-            for name, body in extra_texts.items():       # конфиги дополнительных клонов — в хранилище, скрипт поднимет их
-                self._host.place(folder, f"{name}.conf", body.encode("utf-8"), mode=0o600, owner=ids)
-            if psk:                                      # общий ключ сервера — гостю: конфиги новых устройств и зонды
-                self._host.place(folder, PSK_NAME, f"{psk}\n".encode("utf-8"), mode=0o600, owner=ids)
-            return self._run(["--take"], env, TAKE_S, stdin=text.encode("utf-8"))
-        return Started(self._jobs.start("zone", work))
+            try:
+                folder = f"{RUN_DIR}/awg"
+                self._host.mkdir(folder, mode=0o700)
+                ids = self._ids()
+                for name, body in extra_texts.items():   # конфиги дополнительных клонов — в хранилище, скрипт поднимет их
+                    self._host.place(folder, f"{name}.conf", body.encode("utf-8"), mode=0o600, owner=ids)
+                if psk:                                  # общий ключ сервера — гостю: конфиги новых устройств и зонды
+                    self._host.place(folder, PSK_NAME, f"{psk}\n".encode("utf-8"), mode=0o600, owner=ids)
+                return self._run(["--take"], env, TAKE_S, stdin=text.encode("utf-8"))
+            finally:
+                self._taking.release()
+        # подъём держит отметку от постановки до итога: снятие и стирание зоны ждут его конца
+        if not self._taking.acquire(blocking=False):
+            raise ApiError("busy", {"why": "job", "kind": "zone"})
+        try:
+            return Started(self._jobs.start("zone", work))
+        except BaseException:
+            self._taking.release()
+            raise
 
     def serve(self, nets: ZoneNets, webhook_port: Port | None) -> Script:
         return self._run(["--serve"], {**self._env(nets), "WEBHOOK_PORT": str(int(webhook_port)) if webhook_port else ""},
@@ -261,13 +278,28 @@ class Zone:
         return self._run(["--relay-flush"], self._env(nets), STORE_S)
 
     def teardown(self, nets: ZoneNets) -> Script:
+        self._after_take("--teardown")
         return self._run(["--teardown"], self._env(nets), SCRIPT_S)
 
     def wipe(self, nets: ZoneNets) -> Script:
+        self._after_take("--wipe")
         return self._run(["--wipe"], self._env(nets), SCRIPT_S)
 
+    def _after_take(self, mode: str) -> None:
+        """Снятие или стирание при идущем подъёме зоны — после его итога: задание core не
+        отменяет, а скрипт подъёма, закончив позже снятия, поднял бы гостя на снятой
+        зоне. Подъём ограничен сроком своего скрипта — ожидание тоже."""
+        if self._taking.acquire(blocking=False):
+            self._taking.release()
+            return
+        log.info("зона %s: идёт подъём зоны — жду его итога", mode)
+        if not self._taking.acquire(timeout=TAKE_WAIT_S):
+            raise ApiError("busy", {"why": "job", "kind": "zone"})
+        self._taking.release()
+
     def guest_mem(self, nets: ZoneNets, memory_mb: int) -> Script:
-        return self._run(["--guest-mem"], {**self._env(nets), "GUEST_MEMORY_MB": str(int(memory_mb))}, STORE_S)
+        return self._run(["--guest-mem"], {**self._env(nets), "GUEST_MEMORY_MB": str(self._memory_cap(memory_mb))},
+                         STORE_S)
 
     def install_tools(self, names: tuple[Tool, ...]) -> Started:
         want = tuple(dict.fromkeys(n for n in names if n in TOOLS))
@@ -325,10 +357,10 @@ class Zone:
             close_all((data,))
         log.info("гостю положен %s", name)
 
-    def _store_fresh(self, size_mb: int) -> None:
-        """Хранилище гостя — заново пустым (`--store-fresh`): прежний гость мог оставить
-        в нём файлы и ссылки, а процесс открытия заполняет его от root. Гость работает
-        или systemd о нём не ответил — `busy`, хранилище не тронуто."""
+    def _guest_idle(self) -> None:
+        """Гость не работает — иначе `busy{why: guest}`, ничего не тронуто. Работает или
+        systemd о нём не ответил — одно и то же: монтировать заново хранилище под живым
+        гостем или раздавать ему каталоги, пока он в них пишет, нельзя."""
         try:
             got = self._host.run(["systemctl", "is-active", GUEST_UNIT], timeout=SHOW_S, ok=range(256))
             idle = got.out.strip() in _IDLE
@@ -336,14 +368,32 @@ class Zone:
             idle = False
         if not idle:
             raise ApiError("busy", {"why": GUEST})
+
+    def _store_fresh(self, size_mb: int) -> None:
+        """Хранилище гостя — заново пустым (`--store-fresh`): прежний гость мог оставить
+        в нём файлы и ссылки, а процесс открытия заполняет его от root. Скрипт сам
+        повторяет проверку гостя."""
         done = self._run(["--store-fresh"], {**self._paths(), "GUEST_STORE_MB": str(int(size_mb))}, STORE_S)
         if not done.ok:
             raise ApiError("failed", {"cmd": SCRIPT, "why": "script", "tail": tail(done.out)})
 
+    def _memory_cap(self, memory_mb: int) -> int:
+        """Потолок памяти гостя — не выше половины памяти хоста (не ниже пола скрипта):
+        размеры, из которых его считает агент, берутся и с диска гостя. Память хоста
+        не прочитана — потолок как назван."""
+        try:
+            total = meminfo_total_mb(self._host.read(MEMINFO, limit=64 * 1024).decode("ascii", "replace"))
+        except (OSError, ApiError):
+            total = 0
+        capped = guest_memory_cap_mb(int(memory_mb), total)
+        if capped != int(memory_mb):
+            log.warning("потолок памяти гостя %d МБ урезан до %d МБ — половины памяти хоста", memory_mb, capped)
+        return capped
+
     # ── процесс открытия резерва ─────────────────────────────────────────────
     def open_start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int) -> None:
         # размер — тот же, каким агент монтировал хранилище перед запуском: по большей из баз, иначе по пакету
-        self._opener.start(data, await_k, pkg_bytes, db_bytes, rep_bytes,
+        self._opener.start(data, await_k, pkg_bytes, db_bytes, rep_bytes, guard=self._guest_idle,
                            before=lambda: self._store_fresh(store_mb(db_bytes or pkg_bytes)))
 
     def open_send(self, line: str) -> None:

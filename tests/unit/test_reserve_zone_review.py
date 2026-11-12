@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
+from tests.zoneuser import GUEST_INACTIVE
 from tests.unit.test_reserve_zone_script import _unit_text
 from tests.unit.test_reserve_zone_serve_wipe import _Host
 from tests.unit.test_reserve_zone_two_clones import LIB, _conf
@@ -366,7 +367,7 @@ def test_take_writes_the_resolv_conf_before_the_guest_unit_starts(zone):
     """Без «-» привязка несуществующего файла роняет юнит гостя: resolv.conf
     обязан лечь до `systemctl restart awg-bot-guest`."""
     seen = zone.tmp / "seen"
-    fake_cmd(zone.bin / "systemctl", f'echo "systemctl $*" >> {zone.log}\n'
+    fake_cmd(zone.bin / "systemctl", GUEST_INACTIVE + f'echo "systemctl $*" >> {zone.log}\n'
                                      f'[ -f "{zone.state_dir}/resolv.conf" ] && echo "$*" >> {seen}\nexit 0\n')
     (zone.run_dir / "env").parent.mkdir(parents=True, exist_ok=True)
     (zone.run_dir / "env").write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")

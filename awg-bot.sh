@@ -509,7 +509,9 @@
 #                          ход — /run/awg-bot/rsv/open.status; при любом
 #                          переезде — кнопкой, по точкам кворума, по аварийному
 #                          коду — его запускает служба хоста временным юнитом
-#                          awg-bot-rsvopen, руками — для проверки и разбора);
+#                          awg-bot-rsvopen, руками — для проверки и разбора:
+#                          тогда хранилище гостя сначала монтируется заново
+#                          пустым, при работающем госте — отказ);
 #                          zone --<режим> — скрипт зоны напрямую (root);
 #                          teardown — аварийно зона прочь: --teardown, затем
 #                          --wipe (root; пользователи основы на резерве обрываются,
@@ -2025,6 +2027,12 @@ cmd_reserve() {  # reserve status | plan | selftest | open | zone | teardown | t
             # песочницей ставит служба хоста и задаёт окружение — оно главнее
             # умолчаний: env сервера процессу закрыт (AWG_BOT_ENV=/dev/null)
             require_root
+            # руками (без входа от службы хоста) — хранилище гостя сначала заново пустым, как перед запуском
+            # службой хоста: в нём могли остаться ссылки прежнего гостя, а процесс заполняет его от root;
+            # гостевой экземпляр работает — отказ скрипта зоны, открытие не начинается
+            local _a _manual=1
+            for _a in "$@"; do if [[ "$_a" == "--input" ]]; then _manual=0; fi; done
+            [[ "$_manual" -eq 0 ]] || bash "$zone" --store-fresh || exit 1
             ( cd "$INSTALL_DIR" && export AWG_BOT_ENV="${AWG_BOT_ENV:-$ENV_FILE}" \
                   AWG_BOT_CONF_DIR="${AWG_BOT_CONF_DIR:-$CONF_DIR}" AWG_BOT_DATA_DIR="${AWG_BOT_DATA_DIR:-$DATA_DIR}" \
                 && exec ./venv/bin/python -m tools.rsvopen "$@" ) ;;

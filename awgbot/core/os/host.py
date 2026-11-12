@@ -243,7 +243,13 @@ class LinuxHost:
             if not os.path.isdir(path) or os.path.islink(path):
                 raise                                    # на месте каталога — файл или ссылка: писать туда нельзя
             return
-        os.chmod(path, mode)                             # права — названные, umask не вмешивается
+        # права — названные, umask не вмешивается; дескриптором созданного каталога: если его успели
+        # подменить ссылкой, отказ, а не права цели ссылки
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            os.fchmod(fd, mode)
+        finally:
+            os.close(fd)
 
     def mode(self, path: str) -> int | None:
         absolute(path)

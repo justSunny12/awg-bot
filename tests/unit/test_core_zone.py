@@ -318,11 +318,12 @@ def test_extra_clone_configs_are_private_files_laid_before_the_run(z):
     kinds = [(e.kind, e.path or e.argv[:2]) for e in z.host.events]
     # каталог гостя — закладкой (ссылка на пути не проходит), владелец — пользователь гостя; общий ключ
     # сервера по пирам клона ложится рядом
-    assert kinds == [("mkdir", f"{Z.RUN_DIR}/awg"), ("place", path), ("place", f"{Z.RUN_DIR}/awg/{Z.PSK_NAME}"),
+    # сначала — работает ли гость (каталоги ему раздаются последним шагом подъёма)
+    assert kinds == [("run", ("systemctl", "is-active")), ("mkdir", f"{Z.RUN_DIR}/awg"), ("place", path), ("place", f"{Z.RUN_DIR}/awg/{Z.PSK_NAME}"),
                      ("run", (SCRIPT, "--take"))], kinds
-    mk = z.host.events[0]
+    mk = z.host.events[1]
     assert mk.mode == 0o700 and z.host.files[path].mode == 0o600
-    assert z.host.events[1].owner == Z.guest_ids()
+    assert z.host.events[2].owner == Z.guest_ids()
     assert z.host.files[path].data.decode() == render_clone(extra)
     assert KEY2 in z.host.files[path].data.decode() and KEY1 not in z.host.files[path].data.decode()
     run = z.script_runs()[0]
@@ -524,7 +525,7 @@ def test_the_opening_process_raises_the_zone_over_the_wire(tmp_path):
     with pytest.raises(RemoteError) as ei:
         zone.guest_start()
     assert ei.value.name == "unknown_op"
-    assert [c[:2] for c in host.commands()] == [(SCRIPT, "--store"), (SCRIPT, "--take")]
+    assert [c[:2] for c in host.commands()] == [(SCRIPT, "--store"), ("systemctl", "is-active"), (SCRIPT, "--take")]
 
 
 def test_a_clone_key_that_is_not_a_key_is_refused_on_the_wire(tmp_path):

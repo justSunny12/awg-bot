@@ -100,15 +100,21 @@ def _former(memory_mb, *, base="/opt/awg-bot", data="/var/lib/awg-bot", env="/et
 
 
 def test_the_sandbox_is_the_former_one_plus_the_input_directory(env):
-    """Состав свойств — прежний, путь к путю; добавлен только каталог входа в
-    ReadWritePaths (процесс удаляет прочитанный вход), тоже с «-»."""
+    """Состав свойств — прежний, путь к путю; добавлены каталог входа в
+    ReadWritePaths (процесс удаляет прочитанный вход), тоже с «-», и закрытия
+    сверх файловых: привилегии, пространства имён, ядро, systemd хоста."""
     launch = env.start()
     argv = list(launch.argv)
     at = argv.index("-p")
-    props = argv[at:at + len(_former(192))]
     want = _former(192)
     rw = want.index(f"ReadWritePaths=-{Z.RUN_DIR} -{Z.VAR_DIR} -{Z.STATE_DIR}")
     want[rw] += f" -{O.OPEN_DIR}"
+    hidden = want.index("InaccessiblePaths=-/etc/awg-bot/env")
+    want[hidden] += " " + " ".join(O.NO_SYSTEMD)
+    want[hidden - 1:hidden - 1] = ["-p", "CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH",
+                                   "-p", "RestrictNamespaces=yes", "-p", "ProtectKernelTunables=yes",
+                                   "-p", "ProtectKernelModules=yes"]
+    props = argv[at:at + len(want)]
     assert props == want, props
     assert O.sandbox_props(base="/opt/awg-bot", data_dir="/var/lib/awg-bot", env_file="/etc/awg-bot/env",
                            run_dir=Z.RUN_DIR, var_dir=Z.VAR_DIR, state_dir=Z.STATE_DIR, open_dir=O.OPEN_DIR,

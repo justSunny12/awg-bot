@@ -151,33 +151,82 @@ def test_take_hands_the_store_to_the_guest_after_every_write_and_before_the_gues
     (zone.run_dir / "awg").mkdir(parents=True)
     (zone.run_dir / "env").write_text("BOT_TOKEN=DUMMY\n", encoding="utf-8")
     spy = (f'eval "orig_$(declare -f guest_put)"\n'
-           f'guest_put() {{ echo "put $1/$2" >> {zone.log}; orig_guest_put "$@"; }}\n')
+           f'guest_put() {{ echo "put $1/$2" >> {zone.log}; orig_guest_put "$@"; }}\n'
+           f'eval "orig_$(declare -f guest_hand)"\n'
+           f'guest_hand() {{ echo "hand" >> {zone.log}; orig_guest_hand "$@"; }}\n')
     r = zone.run(spy + "cmd_take", stdin=CONF, GUEST_IF="awg0", GUEST_ADDR="10.8.1.1/24")
     assert r.returncode == 0 and "take: ok" in r.stdout, r.stdout + r.stderr
     calls = zone.calls()
     puts = [i for i, c in enumerate(calls) if c.startswith("put ")]
-    chowns = [i for i, c in enumerate(calls) if c.startswith("chown ")]
+    hand = calls.index("hand")
     guest = calls.index("systemctl restart awg-bot-guest.service")
-    assert puts and chowns and max(puts) < min(chowns) and max(chowns) < guest, calls
-    owner = f"{os.getuid()}:{os.getgid()}"
-    assert all(f"-h {owner}" in calls[i] for i in chowns), [calls[i] for i in chowns]
-    handed = " ".join(calls[i] for i in chowns)
-    assert str(zone.run_dir) in handed and str(zone.var) in handed
+    assert puts and max(puts) < hand < guest, calls
+    for d in (zone.run_dir, zone.var):
+        st = os.lstat(d)
+        assert (st.st_uid, st.st_gid, st.st_mode & 0o777) == (os.getuid(), os.getgid(), 0o700), d
     # конфиг резолвера и resolv.conf гостя — в каталоге состояния, не в хранилище гостя
     assert (zone.state / "dnsmasq.conf").exists() and (zone.state / "resolv.conf").exists()
     assert not (zone.run_dir / "dnsmasq.conf").exists() and not (zone.run_dir / "resolv.conf").exists()
     assert f"conf-file={zone.state}/dnsmasq-rf.conf" in (zone.state / "dnsmasq.conf").read_text(encoding="utf-8")
 
 
+def _other_gid() -> int:
+    """Группа процесса теста, кроме основной: передача гостю с ней видна по владельцу
+    (сменить группу своего файла на свою же дополнительную может и не root)."""
+    other = [g for g in os.getgroups() if g != os.getgid()]
+    if not other:
+        pytest.skip("у процесса теста нет дополнительной группы — передачу владельцев не увидеть")
+    return other[0]
+
+
+def _hand(zone, folder: Path, gid: int) -> subprocess.CompletedProcess:
+    return zone.run(f'"$PY" -I -c "$ZONE_PY" hand "{folder}" {os.getuid()} {gid}')
+
+
 def test_a_hard_link_in_the_guest_directories_is_not_handed_over(zone):
+    gid = _other_gid()
     zone.var.mkdir()
     (zone.var / "own").write_text("x", encoding="utf-8")
     (zone.tmp / "host-file").write_text("host", encoding="utf-8")
     os.link(zone.tmp / "host-file", zone.var / "planted")
-    fake_cmd(zone.bin / "chown", f'shift 2; for f in "$@"; do echo "chown $f" >> {zone.log}; done\nexit 0\n')
-    assert zone.run("guest_hand").returncode == 0
-    handed = [c.split(" ", 1)[1] for c in zone.calls() if c.startswith("chown ")]
-    assert str(zone.var / "own") in handed and str(zone.var / "planted") not in handed, handed
+    r = _hand(zone, zone.var, gid)
+    assert r.returncode == 0, r.stderr
+    assert os.lstat(zone.var / "own").st_gid == gid and os.lstat(zone.var).st_gid == gid
+    assert os.lstat(zone.tmp / "host-file").st_gid == os.getgid(), "жёсткая ссылка отдала гостю чужой файл"
+
+
+def test_the_hand_over_does_not_follow_links_in_place_of_a_directory_or_a_file(zone):
+    """Ссылка на месте каталога и на месте файла меняет владельца сама (остаётся ссылкой),
+    а её цель — ни владельца, ни прав, ни содержимого — не меняет; свои каталоги — 0700."""
+    gid = _other_gid()
+    victim = zone.tmp / "victim"
+    (victim / "sub").mkdir(parents=True)
+    (victim / "sub" / "file").write_text("host", encoding="utf-8")
+    os.chmod(victim, 0o755)
+    os.chmod(victim / "sub", 0o755)
+    (zone.tmp / "host-file").write_text("host", encoding="utf-8")
+    (zone.var / "a").mkdir(parents=True)
+    (zone.var / "a" / "conf").symlink_to(victim)
+    (zone.var / "rep.bin").symlink_to(zone.tmp / "host-file")
+    r = _hand(zone, zone.var, gid)
+    assert r.returncode == 0, r.stderr
+    for target in (victim, victim / "sub", victim / "sub" / "file", zone.tmp / "host-file"):
+        st = os.lstat(target)
+        assert st.st_gid == os.getgid(), f"передача прошла по ссылке: {target}"
+    assert os.lstat(victim).st_mode & 0o777 == 0o755 and os.lstat(victim / "sub").st_mode & 0o777 == 0o755
+    assert (zone.var / "a" / "conf").is_symlink() and os.lstat(zone.var / "a" / "conf").st_gid == gid
+    assert (zone.var / "rep.bin").is_symlink() and os.lstat(zone.var / "rep.bin").st_gid == gid
+    assert os.lstat(zone.var / "a").st_mode & 0o777 == 0o700 and os.lstat(zone.var / "a").st_gid == gid
+
+
+def test_a_linked_top_directory_is_not_handed_over(zone):
+    gid = _other_gid()
+    victim = zone.tmp / "victim"
+    victim.mkdir()
+    os.chmod(victim, 0o755)
+    zone.var.symlink_to(victim)
+    assert _hand(zone, zone.var, gid).returncode != 0
+    assert os.lstat(victim).st_gid == os.getgid() and os.lstat(victim).st_mode & 0o777 == 0o755
 
 
 # ── закладка в каталог гостя ────────────────────────────────────────────────
@@ -285,6 +334,18 @@ def test_a_working_guest_keeps_its_store(zone):
     r = zone.run("cmd_store_fresh")
     assert r.returncode != 0
     assert not [c for c in zone.calls() if c.startswith(("umount", "mount"))]
+
+
+def test_take_refuses_while_the_guest_works_and_touches_nothing(zone):
+    """Каталоги гостю раздаются последним шагом подъёма: при живом госте он подменял бы
+    звенья путей между обходом и сменой владельца. Правило и слова — как у нового хранилища."""
+    zone.guest_state(active=True)
+    r = zone.run("cmd_take", stdin=CONF, GUEST_IF="awg0", GUEST_ADDR="10.8.1.1/24")
+    fresh = zone.run("cmd_store_fresh")
+    assert r.returncode != 0 and fresh.returncode != 0
+    assert r.stderr.strip() == fresh.stderr.strip() and r.stderr.strip(), (r.stderr, fresh.stderr)
+    assert all(c == "systemctl is-active --quiet awg-bot-guest.service" for c in zone.calls()), zone.calls()
+    assert not zone.run_dir.exists() and not zone.var.exists()
 
 
 def test_the_second_mount_with_a_size_does_not_wipe_what_is_laid(zone):

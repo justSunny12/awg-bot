@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import fake_cmd
-from tests.zoneuser import fake_guest_user
+from tests.zoneuser import GUEST_INACTIVE, fake_guest_user
 
 pytestmark = pytest.mark.unit
 
@@ -79,7 +79,8 @@ class _Zone:
         fake_cmd(self.bin / "nft", f'if [ "$1 $2" = "-f -" ]; then cat > {self.nft}; else echo "nft $*" >> {self.log}; fi\n'
                                    'exit 0\n')
         for name in ("sysctl", "systemctl"):
-            fake_cmd(self.bin / name, f'echo "{name} $*" >> {self.log}\nexit 0\n')
+            head = GUEST_INACTIVE if name == "systemctl" else ""
+            fake_cmd(self.bin / name, head + f'echo "{name} $*" >> {self.log}\nexit 0\n')
 
     def run(self, func: str, *, stdin: str = "", **env: str) -> subprocess.CompletedProcess:
         driver = (LIB + "\n"

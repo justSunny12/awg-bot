@@ -33,7 +33,7 @@ import pytest
 from awgbot.infra.routing import feeds
 from awgbot.infra.routing.base import RoutingError
 from tests.conftest import fake_cmd
-from tests.zoneuser import fake_guest_user
+from tests.zoneuser import GUEST_INACTIVE, fake_guest_user
 from tests.zonekit import ZoneRuns, resolver_watch
 
 pytestmark = pytest.mark.unit
@@ -157,7 +157,8 @@ class _Zone:
                                   'if [ "$1 $2" = "link show" ]; then exit 1; fi\n'
                                   'if [ "$1 $2" = "rule del" ]; then exit 1; fi\nexit 0\n')
         for name in ("awg", "nft", "sysctl", "systemctl", "umount", "tc"):
-            fake_cmd(self.bin / name, f'echo "{name} $*" >> {self.log}\nexit 0\n')
+            head = GUEST_INACTIVE if name == "systemctl" else ""
+            fake_cmd(self.bin / name, head + f'echo "{name} $*" >> {self.log}\nexit 0\n')
         fake_cmd(self.bin / "mountpoint", "exit 1\n")
 
     def path(self, name: str) -> Path:
@@ -244,7 +245,7 @@ def test_a_watch_that_did_not_start_is_said_and_the_take_goes_on(tmp_path):
         (tmp_path / name).mkdir()
         z = _Zone(tmp_path / name)
         if fail:
-            fake_cmd(z.bin / "systemctl", f'echo "systemctl $*" >> {z.log}\n'
+            fake_cmd(z.bin / "systemctl", GUEST_INACTIVE + f'echo "systemctl $*" >> {z.log}\n'
                                           'case "$*" in *reload.path*) exit 1 ;; esac\nexit 0\n')
         runs[name] = z.run("cmd_take", stdin=CONF, GUEST_IF="awg0", GUEST_ADDR="10.8.1.1/24")
         assert runs[name].returncode == 0 and "take: ok" in runs[name].stdout, runs[name].stdout + runs[name].stderr

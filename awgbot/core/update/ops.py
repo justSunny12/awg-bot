@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import posixpath
 import re
 import secrets
@@ -51,7 +52,9 @@ UNIT_APPLY: Final = "awg-bot-selfupdate"
 UNIT_COMMIT: Final = "awg-bot-update-commit"     # и фиксация набора, и фиксация по отметке жизни — как прежде
 UNIT_REVERT: Final = "awg-bot-update-revert"
 UNIT_RESTORE: Final = "awg-bot-restore"          # восстановление из резервной копии — прежнее имя юнита
-DATA_DIR: Final = "/var/lib/awg-bot"     # каталог данных приложения — тот же, что у скрипта поставки
+# каталог данных приложения — тот же, что у скрипта поставки; переопределение окружением — то же, что у
+# процесса открытия резерва (стенд поднимает узлы со своими каталогами; юнит core его не задаёт)
+DATA_DIR: Final = os.environ.get("AWG_BOT_DATA_DIR", "/var/lib/awg-bot")
 BACKUPS: Final = "backups"               # каталог резервных копий в нём: файлы восстановления — только отсюда
 RUNNING: Final = "update-running"        # pid установщика под замком установки (пишет скрипт поставки)
 SIG_SUFFIX: Final = ".sig"               # принятая подпись — `<архив>.sig`: там её ищет установщик

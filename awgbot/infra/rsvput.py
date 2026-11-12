@@ -82,6 +82,31 @@ def head(path, n: int) -> tuple[bytes, int]:
         os.close(fd)
 
 
+def used(base, *parts: str, ceil: int) -> int:
+    """Сколько места на деле занимает обычный файл `base/parts…` каталога гостя — для
+    потолков памяти, которые root ставит юнитам: каталог `base` и каждое звено ниже —
+    без следования ссылкам, только обычный файл, занятое место (`st_blocks`: разреженный
+    файл любого «размера» весит столько, сколько записано), не больше `ceil`. У честного
+    файла это его размер. Нет, ссылка, не обычный — `OSError`."""
+    dflags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open(str(base), dflags)
+    try:
+        for part in parts[:-1]:
+            nxt = os.open(part, dflags, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        f = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
+    finally:
+        os.close(fd)
+    try:
+        st = os.fstat(f)
+    finally:
+        os.close(f)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(errno.EINVAL, "не обычный файл", str(parts[-1]))
+    return max(0, min(int(st.st_size), int(st.st_blocks) * 512, int(ceil)))
+
+
 def read_json(path, limit: int = 64 * 1024) -> dict:
     """JSON-объект из каталога гостя; нет, не читается, не объект — пусто (как `jsonfile.read_dict`)."""
     try:

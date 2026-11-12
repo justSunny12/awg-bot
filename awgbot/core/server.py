@@ -3,7 +3,8 @@
 Классы клиентов core:
 - `agent` — агент хоста: весь словарь команд, кроме аварийного;
 - `guest` — гостевой агент: только то, что реестр владения открыл гостю;
-- `open` — процесс открытия резерва: команды зоны;
+- `open` — процесс открытия резерва: команды зоны (у `zone.guest_put` — только
+  отметка `tg_take`: права на значение аргумента — `CLASS_ARGS`);
 - `cli` — root в терминале: аварийные команды.
 Акторов core не принимает: кто из людей стоит за командой, знает агент.
 
@@ -17,7 +18,7 @@ from __future__ import annotations
 import os  # noqa: F401 — /proc процесса тесты подменяют через этот модуль (`server.os.path`, `server.open`)
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Final
+from typing import Any, Callable, Final, Mapping
 
 from awgbot.core import callers
 from awgbot.core.desired import Desired
@@ -57,7 +58,8 @@ from awgbot.core.zone.ops import Zone
 from awgbot.core.os.programs import AWG_BOT
 from awgbot.core.update import api as update_api
 from awgbot.core.update.ops import Update
-from awgbot.proto.dispatch import Dispatcher
+from awgbot.proto.dispatch import Dispatcher, Op, Session
+from awgbot.proto.errors import ApiError
 from awgbot.proto.hello import Greeter
 from awgbot.proto.transport.fds import Cred
 
@@ -95,7 +97,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     `awg_bot` — установщик поставки (помощник хоста), `update_keys` — каталог ключей
     подписи выпусков (не назван — ключи установленной поставки); `open_dir` — каталог
     core в памяти для входа процесса открытия резерва (рядом с сокетом)."""
-    out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
+    out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None,
+                     authorize_args=by_args)
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
     jobs = Jobs()
@@ -133,6 +136,19 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
             else Update(host, awg_bot=awg_bot, keys_dir=update_keys))
     return Core(out, _each(fw.restore, route.restore), _each(fw.check, route.check, names.check, dns.check),
                 _each(route.stop, fw.stop), _each(fw.settle, dns.settle))
+
+
+# Аргументы, открытые классу уже внутри открытой ему операции: процесс открытия кладёт гостю только
+# отметку «ставь вебхук» (`tg_take`, после факта записи DNS); снимок реплики и пул Telegram — только агенту
+CLASS_ARGS: Final = {("open", "zone.guest_put"): ("name", frozenset({"tg_take"}))}
+
+
+def by_args(session: Session, actor: str | None, op: Op, args: Mapping[str, Any]) -> None:
+    """Права класса на значение аргумента (`CLASS_ARGS`); иное — `denied{why: class}`
+    до исполнения (дескриптор закрывает диспетчер)."""
+    rule = CLASS_ARGS.get((session.client, op.name))
+    if rule is not None and args.get(rule[0]) not in rule[1]:
+        raise ApiError("denied", {"why": "class"})
 
 
 def _each(*steps: Callable[[], None]) -> Callable[[], None]:
