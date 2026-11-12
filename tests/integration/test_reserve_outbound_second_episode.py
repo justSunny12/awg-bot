@@ -304,19 +304,59 @@ def _catching_up(w, monkeypatch) -> int:
     return applied
 
 
+def _reboot(mv, boot, uptime: str, after: float) -> None:
+    """Перезагрузка хоста посреди догона: признак загрузки другой, часы monotonic — заново
+    (долгий аптайм до неё — отметка впереди нынешних часов, короткий — по часам не отличить)."""
+    boot["id"] = "boot-b"
+    mv.clock.t = 50.0 if uptime == "long" else 1000.0 + after + 1
+
+
+@pytest.mark.parametrize("after", [1, 5])
 @pytest.mark.parametrize("uptime", ["long", "short"])
-def test_a_return_waiting_for_the_catch_up_goes_on_after_a_host_reboot(mv, monkeypatch, boot, uptime):
-    """Хост перезагрузился посреди догона: отметки шага — прежней загрузки. Долгий аптайм до
-    перезагрузки — отметка впереди нынешних часов; короткий — по часам её не отличить, решает признак
-    загрузки. И так и так шаг не висит: срок вышел — эпоха здесь без недостающего."""
+def test_a_return_waiting_for_the_catch_up_asks_at_once_after_a_host_reboot(mv, monkeypatch, boot, uptime, after):
+    """Хост перезагрузился посреди догона: отметки шага — прежней загрузки. Шаг не берёт эпоху «без
+    недостающего», ни разу не попросив: правки гостя резерв отдаёт по первой просьбе, а эпоха без них
+    их теряет. Срок — заново на этой загрузке, просьба досылки — сразу, отметки — этой загрузки."""
     svc = mv.svc
     mv.clock.t = 86400.0 if uptime == "long" else 1000.0
     _catching_up(mv, monkeypatch)
-    boot["id"] = "boot-b"
-    mv.clock.t = 50.0 if uptime == "long" else 1001.0
+    mv.clock.advance(after)
+    _reboot(mv, boot, uptime, after)
+    acts = svc.reserve_out_tick()
+    out = svc.rsv_get("rsv_out")
+    assert out.get("step") == "back_req" and sent(acts) == ["jneed"], \
+        f"после перезагрузки правки гостя сняты без просьбы: {out.get('step')} {acts}"
+    assert not out.get("jrn_lost"), out.get("jrn_lost")
+    jb = out["jrn_back"]
+    assert jb.get("boot") == "boot-b" and jb.get("mono") == mv.clock.t and jb.get("need") == mv.clock.t, jb
+
+
+@pytest.mark.parametrize("uptime", ["long", "short"])
+def test_after_a_host_reboot_the_return_takes_the_epoch_without_the_edits_only_on_this_boots_term(
+        mv, monkeypatch, boot, uptime):
+    """После перезагрузки шаг не висит: правки так и не пришли — эпоха здесь без недостающего
+    (строкой в сводке) по сроку, вышедшему уже на этой загрузке; до него — просьбы раз в срок."""
+    svc = mv.svc
+    mv.clock.t = 86400.0 if uptime == "long" else 1000.0
+    _catching_up(mv, monkeypatch)
+    _reboot(mv, boot, uptime, 0)
+    assert sent(svc.reserve_out_tick()) == ["jneed"]
+    mv.clock.advance(handover.JRN_NEED_S + 1)
+    assert sent(svc.reserve_out_tick()) == ["jneed"] and svc.rsv_get("rsv_out").get("step") == "back_req"
+    mv.clock.advance(outbound.RELEASED_WAIT_S)
     acts = svc.reserve_out_tick()
     assert svc.rsv_get("rsv_out").get("step") == "take_tg" and ("take_tg",) in acts, \
         f"после перезагрузки возврат ждёт догона без срока: {acts}"
+    assert (svc.rsv_get("rsv_out").get("merge_report") or {}).get("lost"), "правки без строки в сводке"
+
+
+def test_a_return_waiting_for_the_catch_up_takes_the_epoch_by_the_term_on_the_same_boot(mv, monkeypatch, boot):
+    """Контроль: та же загрузка — срок шага не заводится заново, по нему эпоха здесь без недостающего."""
+    svc = mv.svc
+    _catching_up(mv, monkeypatch)
+    mv.clock.advance(outbound.RELEASED_WAIT_S + 1)
+    acts = svc.reserve_out_tick()
+    assert svc.rsv_get("rsv_out").get("step") == "take_tg" and ("take_tg",) in acts, acts
 
 
 def test_a_return_waiting_for_the_catch_up_asks_again_on_the_same_boot(mv, monkeypatch, boot):

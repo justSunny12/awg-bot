@@ -500,6 +500,9 @@ def test_the_guests_word_about_its_journal_is_kept_as_numbers(duo):
     duo.b.reserve_guest_jrn_seen({"e": "7", "fork": None, "last": "x"})
     assert (duo.b._keep_guest_int("e"), duo.b._keep_guest_int("fork"), duo.b._keep_guest_int("last")) == (0, 0, 0)
     duo.b.rsv_update("rsv_in", state="serving")
+    # слово, сказанное без поднятого гостя, — не этого приёма: и с гостем оно не действует
+    assert (duo.b._keep_guest_int("e"), duo.b._keep_guest_int("fork"), duo.b._keep_guest_int("last")) == (0, 0, 0)
+    duo.b.reserve_guest_jrn_seen({"e": "7", "fork": None, "last": "x"})
     assert (duo.b._keep_guest_int("e"), duo.b._keep_guest_int("fork"), duo.b._keep_guest_int("last")) == (7, 0, 0)
     duo.b.reserve_guest_jrn_seen({"e": 8, "fork": 12, "last": 15})
     assert (duo.b._keep_guest_int("e"), duo.b._keep_guest_int("fork"), duo.b._keep_guest_int("last")) == (8, 12, 15)

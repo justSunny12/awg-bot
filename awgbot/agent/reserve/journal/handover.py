@@ -155,18 +155,21 @@ def reserve_released_jrn_in(self, epoch: int, last: int, unmoved: object = None)
         # «вернуть без резерва» (С9): эпоха и так здесь, правки бота на резерве — хвостом при
         # получении; не всё перенесено — ждать (jneed), по сроку — без недостающего
         c9 = self.rsv_get("rsv_c9")
+        said: list[tuple] = []
         if c9 and int(c9.get("e") or -1) != int(epoch):
             # отметка другой эпохи (прошлый эпизод, не снятый фактом): её upto — не о номерах
-            # этого released, jneed по ней просил бы хвост, которого у гостя нет
+            # этого released, jneed по ней просил бы хвост, которого у гостя нет; что она успела
+            # перенести, — администратору её сводкой, а не молча вместе с ней
             log.warning("резерв: отметка С9 эпохи %s при released эпохи %s от «%s» — устарела, снята",
                         c9.get("e"), epoch, self.reserve_peer_name())
-            self.rsv_put("rsv_c9", None)
+            notes = self.reserve_c9_notes()
+            said = [("notify", notes)] if notes else []
             c9 = {}
         if c9 and int(c9.get("upto") or 0) < int(last):
             self.rsv_update("rsv_out", jrn_back={"epoch": int(epoch), "last": int(last), "mono": time.monotonic(),
                                                  "need": time.monotonic(), "boot": self._host_boot(), "c9": True})
             return [("send", "jneed", {"line": self.db.jrn_line(), "from": int(c9.get("upto") or 0) + 1})]
-        return self._jrn_back_take(int(epoch), int(last))
+        return said + self._jrn_back_take(int(epoch), int(last))
     applied = int(self.db.jrn_meta()["applied"])
     if applied < int(last):
         # не догнала: эпоху не беру, пока правки бота на резерве не применены (он ждёт и досылает)
@@ -210,25 +213,44 @@ def _jrn_back_caught_up(self) -> list[tuple]:
         return []
     return self._jrn_back_take(int(jb.get("epoch") or 0), int(jb.get("last") or 0))
 
+def _jrn_back_prior_boot(jb: dict, boot: str, now: float) -> bool:
+    """Отметки догона записаны в прежней загрузке хоста: признак загрузки другой — или (отметка
+    прежнего вида, без признака) момент начала впереди нынешних часов."""
+    if livestep.mono_boot_lost(jb.get("boot"), boot):
+        return True
+    try:
+        mark = float(jb.get("mono") or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(mark) and mark > now + 1.0
+
 def reserve_jrn_back_tick(self, out: dict) -> list[tuple]:
     """Возврат ждёт догона: просьба досылки раз в JRN_NEED_S; не догнала за срок шага —
     эпоха сюда всё равно (номера — после последнего у бота на резерве), недостающее —
-    строкой журнала. Отметки — на монотонных часах с признаком загрузки хоста: записанные
-    до перезагрузки (признак другой или отметка впереди часов) — срок вышел, просить пора."""
+    строкой журнала. Отметки — на монотонных часах с признаком загрузки хоста. Записанные
+    до перезагрузки (признак другой или отметка впереди часов) — срок заново на этой
+    загрузке и просьба сразу: правки гостя резерв отдаёт по первой просьбе (из хранилища или
+    журнала гостя на диске), а взятая без них эпоха теряет их насовсем — «без недостающего»
+    только по сроку, вышедшему уже на этой загрузке."""
     jb = dict(out.get("jrn_back") or {})
     now = time.monotonic()
-    rebooted = livestep.mono_boot_lost(jb.get("boot"), self._host_boot())
+    boot = self._host_boot()
     applied = int(self.rsv_get("rsv_c9").get("upto") or 0) if jb.get("c9") else int(self.db.jrn_meta()["applied"])
     if applied >= int(jb.get("last") or 0):
         return self._jrn_back_take(int(jb.get("epoch") or 0), int(jb.get("last") or 0))
-    if rebooted or livestep.mono_since(jb.get("mono"), now) > RELEASED_WAIT_S:
+    if _jrn_back_prior_boot(jb, boot, now):
+        self.rsv_update("rsv_out", jrn_back={**jb, "mono": now, "need": now, "boot": boot})
+        log.info("резерв: догон правок бота на «%s» пережил перезагрузку — срок заново, прошу с %s",
+                 self.reserve_peer_name(), applied + 1)
+        return [("send", "jneed", {"line": self.db.jrn_line(), "from": applied + 1})]
+    if livestep.mono_since(jb.get("mono"), now) > RELEASED_WAIT_S:
         log.error("резерв: правки бота на «%s» с %s по %s не пришли — возврат без них",
                   self.reserve_peer_name(), applied + 1, jb.get("last"))
         if not jb.get("c9"):
             self.db.jrn_bump(int(jb.get("last") or 0))
         self.rsv_update("rsv_out", jrn_lost=[applied + 1, int(jb.get("last") or 0)])   # в Т-РУ5б — строкой
         return self._jrn_back_take(int(jb.get("epoch") or 0), int(jb.get("last") or 0))
-    if rebooted or livestep.mono_since(jb.get("need"), now) > JRN_NEED_S:
+    if livestep.mono_since(jb.get("need"), now) > JRN_NEED_S:
         self.rsv_update("rsv_out", jrn_back={**jb, "need": now})
         return [("send", "jneed", {"line": self.db.jrn_line(), "from": applied + 1})]
     return []
@@ -249,10 +271,12 @@ def _jrn_back_take(self, epoch: int, last: int) -> list[tuple]:
         report["lost"].append(rt.jrn_mine_lost(self.reserve_peer_name(), int(mine[0]), int(mine[1])))
     report.pop("extended", None)
     log.info("резерв: сводка эпохи %s: %s", epoch, json.dumps(report, ensure_ascii=False))
-    self.rsv_update("rsv_out", guest_stopped=True, merge_report=report, jrn_report=None, jrn_back=None, jrn_lost=None,
-                    jrn_lost_mine=None, tail_skip=None, **({"jrn_unmoved": None} if "jrn_unmoved" in out else {}))
     self.reserve_monthly_settle()
-    self._out_step("take_tg", take_tg_tries=0, take_tg_told=False)   # эпоха — здесь (reserve_epoch_sync)
+    # сводка и шаг — одной записью: оборвись процесс между двумя, шаг остался бы back_req без отметок
+    # догона, а повтор того же released собрал бы сводку заново из уже снятых — пустой
+    self._out_step("take_tg", take_tg_tries=0, take_tg_told=False,   # эпоха — здесь (reserve_epoch_sync)
+                   guest_stopped=True, merge_report=report, jrn_report=None, jrn_back=None, jrn_lost=None,
+                   jrn_lost_mine=None, tail_skip=None, **({"jrn_unmoved": None} if "jrn_unmoved" in out else {}))
     return [("take_tg",), ("live",)]
 
 # ── гость только читает: факт и возврат права записи ────────────────────

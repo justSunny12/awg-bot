@@ -23,7 +23,7 @@ _m.ReserveC9Mixin = _wire.mixin('ReserveC9Mixin', _m, '',
     methods=(
         'reserve_c9_arm', 'reserve_c9_start', 'reserve_c9_st_part', '_c9_home_without_lever',
         'reserve_c9_settle', 'reserve_c9_none_in', 'reserve_disk_waiting', 'reserve_c9_tail_in',
-        'reserve_c9_notes',
+        'reserve_c9_notes', '_c9_summary_notes', '_c9_prev_notes', 'reserve_c9_prev_take',
     ),
 )
 sys.modules[__name__] = _m

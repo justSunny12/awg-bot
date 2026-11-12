@@ -14,6 +14,9 @@ follow.py — часть пакета journal (см. __init__): основа в 
 пачки счётчиков клона складываются (`_follow_jcnt_in`); сообщения `blocks` нет.
 Отставание дольше минуты — Т-Ж2 в карточке и Т-Ж6.
 
+Начато без живого `st` (`rsv_follow.point`, journal/epoch) — события держателя ждут свежий `st`:
+он сверяет точку гостя, применять их по точке начала значило бы пропустить его события до неё.
+
 Сторож невозможного: при уходе в следование точка держателя оказалась раньше моего
 подтверждённого без отметки разрыва (резерв не подтверждал мне событий после неё).
 Его события тогда не применяются вовсе (`rsv_follow.halt`) — иначе базы разошлись бы
@@ -121,6 +124,7 @@ def reserve_follow_clear(self) -> None:
         self.rsv_put("rsv_follow", {"monthly_deferred": f["monthly_deferred"]} if f.get("monthly_deferred") else None)
     self.__dict__.pop("_follow_seen_top", None)
     self.__dict__.pop("_follow_lag_since", None)
+    self.__dict__.pop("_follow_point_told", None)
 
 # ── журнал: события и счётчики держателя ────────────────────────────────
 def _follow_jev_in(self, body: dict) -> list[tuple]:
@@ -152,6 +156,18 @@ def _follow_jev_in(self, body: dict) -> list[tuple]:
     if not epoch_sane(e_body, int(meta["epoch"])):
         log.warning("резерв: события эпохи %s от «%s» — вне разумного, пропущены", e_body, self.reserve_peer_name())
         return []
+    if not getattr(self, "guest", False) and self.rsv_get("rsv_follow").get("point"):
+        # следование начато без живого st: точку гостя сверяет свежий st — применённое по точке
+        # начала пропустило бы его события до неё как уже применённые; держатель повторит без jack
+        self.reserve_follow_point_check()
+        if self.rsv_get("rsv_follow").get("point"):
+            if not self.__dict__.get("_follow_point_told"):
+                self.__dict__["_follow_point_told"] = True
+                log.info("резерв: события держателя не применяю — жду свежий st «%s» с точкой гостя",
+                         self.reserve_peer_name())
+            return []
+        self.__dict__.pop("_follow_point_told", None)
+        meta = self.db.jrn_meta()                         # точка могла переставиться
     try:
         k = self.reserve_k()
         evs = [event.open_event(k, r, line) for r in event.split(bytes.fromhex(str(body["blob"])))]

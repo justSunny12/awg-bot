@@ -24,7 +24,9 @@ epoch.py — часть пакета journal (см. __init__): эпоха лин
               пары нет; ограждение кворума (jrn_fence, 4.2.0) такт не снимает
 
 На журнальном пути (reserve_jrn_moved) реплики и слияния нет: уход в следование
-берёт эпоху и точку гостя из `st.jrn.keep`, возврат — по `released{epoch, last}`.
+берёт эпоху и точку гостя из `st.jrn.keep`, возврат — по `released{epoch, last}`. Начало
+без живого `st` (409 поллинга раньше первого `st` сессии) помечается: первый свежий `st`
+сверяет точку гостя заново (`_follow_point_locked`), до него события держателя не применяются.
 Факт Telegram сам по себе роль не меняет: вебхук, оставшийся у резерва без
 гостя (после возврата, срыва переезда, отказа слияния), — остаток, а не держатель.
 """
@@ -193,47 +195,20 @@ def _epoch_sync_locked(self) -> int:
     # гостю, который забрал пользователей по кворуму: события гостя пропускались как
     # «чужой эпохи», возврат ждал их до срока и шёл без них — правки терялись.
     if want and self._following_the_guest():
-        return 0
+        return self._follow_point_locked()               # начато без живого st — точку сверить по свежему
     if not want and not self.reserve_following():
         return 0
     if want:
         # эпоха и точка расхождения бота на резерве, если он открылся сам (авария), — его, а не
         # моя + 1 и мой последний номер; не знаю — подтверждённое резервом (дальше — хвост)
-        keep = self.reserve_peer_state().get("jrn_keep") or {}
-        guest_e, fork = _int(keep.get("guest_e")), _int(keep.get("guest_fork"))
+        peer = self.reserve_peer_state()
+        keep = peer.get("jrn_keep") or {}
         meta_now = self.db.jrn_meta()
-        if guest_e and not epoch_sane(guest_e, int(meta_now["epoch"])):
-            guest_e = 0
         last_i = self.db.jrn_last_i()
-        halt: tuple[int, int] | None = None
-        lost_mine = False                                 # разрыв гостя в этом начале следования
-        if fork and fork > max(last_i, int(meta_now["acked"])) + 1:
-            # у гостя есть мои события, которых здесь уже нет (пропажа питания после отправки):
-            # применяю с того, что база правда имеет, недостающее попрошу — резерв отдаст из хранилища
-            log.warning("резерв: точка гостя %s дальше моих номеров (здесь по %s) — база потеряла хвост, "
-                        "применяю с %s", fork, last_i, last_i)
-            fork = last_i
-        if fork and meta_now["holder"] == "peer" and fork < int(meta_now["applied"]):
-            fork = int(meta_now["applied"])               # уже применял его события дальше (мигание роли по старому st)
-        elif fork and fork < int(meta_now["acked"]):
-            if int(keep.get("gap") or 0):
-                # гость открылся с разрывом журнала (резерв сказал): его точка раньше моего подтверждённого —
-                # мои решения между ними он не видел, его — поверх; админу об этом строкой в Т-РУ5б
-                self.rsv_update("rsv_out", jrn_lost_mine=[fork + 1, int(meta_now["acked"])])
-                lost_mine = True
-                log.warning("резерв: гость открылся с разрывом — точка %s раньше подтверждённого %s, мои решения "
-                            "между ними — под его", fork, meta_now["acked"])
-            elif guest_e >= int(meta_now["epoch"]):
-                # без отметки разрыва так не бывает: резерв не подтверждал мне событий после точки
-                # гостя. Применять его события «как получится» — молча разошедшиеся базы: следование
-                # стоит до решения человека (follow: reserve_follow_halt)
-                halt = (fork, int(meta_now["acked"]))
-                fork = 0
-            else:
-                # гость в st старше моей эпохи — взгляд прошлого эпизода, а не точка нынешнего держателя
-                log.warning("резерв: точка гостя %s раньше подтверждённого %s — беру подтверждённое",
-                            fork, meta_now["acked"])
-                fork = 0
+        guest_e, fork, halt, lost_mine = self._guest_point(keep, meta_now, last_i)
+        if lost_mine:
+            # мои решения между точкой гостя и подтверждённым — под его; админу строкой в Т-РУ5б
+            self.rsv_update("rsv_out", jrn_lost_mine=[fork + 1, int(meta_now["acked"])])
         meta = self.db.jrn_pass(holder="peer", role="follower", why=why, epoch=guest_e or None,
                                 fork_i=fork or int(meta_now["acked"]))
         if meta is not None and halt:
@@ -243,6 +218,19 @@ def _epoch_sync_locked(self) -> int:
             # гостем» — прошлого эпизода, не этого
             self.rsv_update("rsv_out", jrn_report=None, **({} if lost_mine else {"jrn_lost_mine": None}))
             self.db.jrn_seen_reset(f"{self.db.jrn_line()}:b")   # новый гость — счёт его пачек заново
+            # что держатель уже прислал, и с какого момента отстаю, — мерки этого следования: события,
+            # пропущенные держателем здесь (чужой эпохи, хвост С9), — не его отставание
+            self.__dict__.pop("_follow_seen_top", None)
+            self.__dict__.pop("_follow_lag_since", None)
+            if not self._peer_alive(peer):
+                # взгляд резерва — до потери связи или прошлого процесса (следование по 409 поллинга
+                # раньше первого st сессии): точку гостя сверит первый свежий st, до него — не применять
+                self.rsv_update("rsv_follow", point={
+                    "e": int(meta_now["epoch"]), "holder": str(meta_now["holder"]),
+                    "applied": int(meta_now["applied"]), "acked": int(meta_now["acked"]), "last": last_i,
+                    "fork": int(meta["fork_i"])})
+                log.warning("резерв: следование за «%s» начато без живого st — точку гостя сверю по первому свежему",
+                            self.reserve_peer_name())
             log.warning("резерв: эпоха %s у «%s» — здесь следование (%s)", meta["epoch"],
                         self.reserve_peer_name(), why)
             return fork
@@ -279,6 +267,88 @@ def _epoch_sync_locked(self) -> int:
                 # (пакет целиком) — его правки придут репликой, хвоста не ждать
                 self.reserve_c9_arm(prev_e)
     return 0
+
+def _guest_point(self, keep: dict, meta_now: dict, last_i: int) -> tuple[int, int, tuple[int, int] | None, bool]:
+    """Начало следования по взгляду резерва `keep` (`st.jrn.keep`) и моей строке эпохи до него:
+    (эпоха гостя — 0, если не знаю; точка — 0, если подтверждённое; сторож невозможного — (точка,
+    подтверждённое) или None; разрыв гостя — его точка раньше моего подтверждённого)."""
+    guest_e, fork = _int(keep.get("guest_e")), _int(keep.get("guest_fork"))
+    if guest_e and not epoch_sane(guest_e, int(meta_now["epoch"])):
+        guest_e = 0
+    halt: tuple[int, int] | None = None
+    lost_mine = False
+    if fork and fork > max(last_i, int(meta_now["acked"])) + 1:
+        # у гостя есть мои события, которых здесь уже нет (пропажа питания после отправки):
+        # применяю с того, что база правда имеет, недостающее попрошу — резерв отдаст из хранилища
+        log.warning("резерв: точка гостя %s дальше моих номеров (здесь по %s) — база потеряла хвост, "
+                    "применяю с %s", fork, last_i, last_i)
+        fork = last_i
+    if fork and meta_now["holder"] == "peer" and fork < int(meta_now["applied"]):
+        fork = int(meta_now["applied"])                   # уже применял его события дальше (мигание роли по старому st)
+    elif fork and fork < int(meta_now["acked"]):
+        if int(keep.get("gap") or 0):
+            # гость открылся с разрывом журнала (резерв сказал): его точка раньше моего подтверждённого —
+            # мои решения между ними он не видел, его — поверх
+            lost_mine = True
+            log.warning("резерв: гость открылся с разрывом — точка %s раньше подтверждённого %s, мои решения "
+                        "между ними — под его", fork, meta_now["acked"])
+        elif guest_e >= int(meta_now["epoch"]):
+            # без отметки разрыва так не бывает: резерв не подтверждал мне событий после точки
+            # гостя. Применять его события «как получится» — молча разошедшиеся базы: следование
+            # стоит до решения человека (follow: reserve_follow_halt)
+            halt = (fork, int(meta_now["acked"]))
+            fork = 0
+        else:
+            # гость в st старше моей эпохи — взгляд прошлого эпизода, а не точка нынешнего держателя
+            log.warning("резерв: точка гостя %s раньше подтверждённого %s — беру подтверждённое",
+                        fork, meta_now["acked"])
+            fork = 0
+    return guest_e, fork, halt, lost_mine
+
+def _follow_point_locked(self) -> int:
+    """Следование начато без живого st (`rsv_follow.point`): первый свежий st прогоняет то же
+    начало по свежему взгляду резерва и моей строке эпохи до него — точка, отметка «мои решения
+    под гостем», сторож невозможного выходят те же, что вышли бы, приди st первым; точка другая —
+    применённое переставляется на неё (события гостя после неё применятся, а не пропустятся как
+    уже применённые). Пока точка не сверена, события держателя не применяются (follow) — сверка
+    ничего не перекладывает поверх применённого. Число — точка гостя для хвоста (0 — нечего)."""
+    mark = self.rsv_get("rsv_follow").get("point")
+    if not isinstance(mark, dict):
+        return 0
+    peer = self.reserve_peer_state()
+    if not self._peer_alive(peer):
+        return 0
+    meta = self.db.jrn_meta()
+    used = _int(mark.get("fork"))
+    if int(meta["applied"]) != used or int(meta["fork_i"]) != used:
+        # применённое ушло от точки начала мимо сверки — переставлять поверх него нельзя
+        log.warning("резерв: точку гостя не сверяю — применено по %s, начато с %s", meta["applied"], used)
+        self.rsv_update("rsv_follow", point=None)
+        return 0
+    acked = _int(mark.get("acked"))
+    start: dict[str, Any] = {"epoch": _int(mark.get("e")), "holder": str(mark.get("holder") or "self"),
+                             "applied": _int(mark.get("applied")), "acked": acked}
+    _ge, fork, halt, lost_mine = self._guest_point(peer.get("jrn_keep") or {}, start, _int(mark.get("last")))
+    point = fork or acked
+    if lost_mine:
+        self.rsv_update("rsv_out", jrn_lost_mine=[fork + 1, acked])
+    if point != used:
+        self.db.jrn_follow_repoint(point, why="точка гостя по свежему st")
+        log.warning("резерв: точка гостя на «%s» по свежему st — %s, а не %s: его события — с %s",
+                    self.reserve_peer_name(), point, used, point + 1)
+    if halt:
+        self.reserve_follow_halt(*halt)
+    self.rsv_update("rsv_follow", point=None)
+    return fork
+
+def reserve_follow_point_check(self) -> None:
+    """Сверка точки гостя (`_follow_point_locked`) вне такта — перед применением его событий."""
+    if getattr(self, "guest", False):
+        return
+    with _LOCK:
+        fork = self._follow_point_locked()
+    if fork:
+        self.reserve_tail_finalize(fork)
 
 def reserve_epoch_check(self) -> None:
     """Такт: страховка — роль снова сверяется с состоянием."""

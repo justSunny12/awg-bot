@@ -164,6 +164,18 @@ class JrnMixin:
                       (int(epoch),))
             self._tx_note(self._TX_COUNTERS)
 
+    def jrn_follow_repoint(self, fork_i: int, *, why: str) -> bool:
+        """Следование: точку расхождения держателя назвал свежий взгляд резерва позже начала —
+        точка и применённое по ней, эпоха и роль те же. Только пока после точки начала ничего не
+        применено (применённое равно точке): поверх применённого точку не переставить. Под FULL —
+        как переходы эпохи. Было ли."""
+        with self._full_sync() as c:
+            n = c.execute("UPDATE jrn_meta SET applied = ?, fork_i = ?, changed_at = ?, why = ? WHERE id = 1 "
+                          "AND role = 'follower' AND holder = 'peer' AND applied = fork_i",
+                          (int(fork_i), int(fork_i), _now_iso(), why)).rowcount
+            self._tx_note(self._TX_COUNTERS)
+        return bool(n)
+
     def jrn_seen_reset(self, host: str) -> None:
         """Новый отъезд: счёт пачек клона начинается заново (новый гость)."""
         with self._tx() as c:

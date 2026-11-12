@@ -21,7 +21,7 @@ _m.ReserveEpochMixin = _wire.mixin('ReserveEpochMixin', _m, '',
         'reserve_following', '_following_the_guest', '_follow_wanted', '_webhook_says_away',
         '_webhook_word_spent', '_webhook_remainder', '_quorum_rules_home', '_quorum_decides',
         '_peer_alive', '_peer_serving_after_home', 'reserve_epoch_sync', '_epoch_sync_locked',
-        'reserve_epoch_check',
+        '_guest_point', '_follow_point_locked', 'reserve_follow_point_check', 'reserve_epoch_check',
     ),
 )
 sys.modules[__name__] = _m

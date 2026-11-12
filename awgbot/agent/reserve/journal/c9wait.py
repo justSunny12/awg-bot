@@ -125,7 +125,8 @@ def reserve_c9_drop(self) -> list[Notification] | None:
     log.warning("резерв: правки бота на «%s» эпохи %s после %s больше не жду — отметка С9 снята админом "
                 "(перенесено %s)", name, c9.get("e"), c9.get("upto"), int(c9.get("moved") or 0))
     self.agent.events.emit(ev.evt_reserveJournal_wait_dropped, "", {"peer": name})
-    return self._c9_unmoved_notes([], c9.get("unmoved"))   # непереданный хвост из открытия гостя
+    # сводки отметок прошлых эпизодов, которые эта заменила, — окончательные: их не роняет «не ждать»
+    return self._c9_prev_notes(c9) + self._c9_unmoved_notes([], c9.get("unmoved"))   # непереданный хвост из открытия гостя
 
 
 __all__ = ["C9_PROGRESS_S", "C9_WAIT_S", "ReserveC9WaitMixin"]

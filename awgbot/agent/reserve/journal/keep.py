@@ -169,20 +169,29 @@ def reserve_guest_jrn_seen(self, jrn: dict) -> None:
     """Слово гостя о своём журнале (hello/online по локальному каналу): эпоха `e`, точка
     расхождения `fork`, последний номер `last` — числами, в памяти (гость переподключится
     и скажет снова); не числа — нули."""
-    out = {}
+    out: dict[str, Any] = {}
     for key in ("e", "fork", "last"):
         try:
             out[key] = int((jrn or {}).get(key) or 0)
         except (TypeError, ValueError):
             out[key] = 0
+    out["at"] = timeutil.now_iso()                        # когда сказал: слово прошлого приёма — не этого гостя
     self.__dict__["_rsv_guest_jrn"] = out
 
 def _keep_guest_int(self, key: str) -> int:
     """Эпоха (`e`), точка (`fork`) или последний номер (`last`) моего гостя, если он
-    поднят и сказал о себе; иначе 0."""
+    поднят и сказал о себе; иначе 0. Слово — одного приёма: вне приёма память прочь, а в
+    начале нового (taking) слово, сказанное до его начала, — прошлого гостя (новый ещё не
+    сказал своё): прочь, иначе его числа ушли бы в `st` и в выбор эпохи досылки."""
+    mem = self.__dict__.get("_rsv_guest_jrn") or {}
     if not self.reserve_hosting():
+        self.__dict__.pop("_rsv_guest_jrn", None)
         return 0
-    return int((self.__dict__.get("_rsv_guest_jrn") or {}).get(key) or 0)
+    inn = self.rsv_get("rsv_in")
+    if str(inn.get("state") or "") == "taking" and str(mem.get("at") or "") < str(inn.get("since") or ""):
+        self.__dict__.pop("_rsv_guest_jrn", None)
+        return 0
+    return int(mem.get(key) or 0)
 
 # ── приём от основы ─────────────────────────────────────────────────────
 def _keep_jev_in(self, body: dict) -> list[tuple]:

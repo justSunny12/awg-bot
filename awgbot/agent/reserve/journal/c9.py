@@ -30,6 +30,7 @@ from awgbot.agent.kernel import state as _state
 
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.journal import gjdisk
+from awgbot.agent.reserve.journal.handover import unmoved_count
 from awgbot.agent.reserve.journal.tail import DISPUTED_MAX
 import logging
 from typing import Any
@@ -43,6 +44,9 @@ event: Any = None                                   # awgbot.util.rsvjrn.event �
 ReserveC9Mixin: Any = None                          # прежний класс-примесь: собирает прежний путь
 
 
+PREV_MAX = 3                      # сводок заменённых отметок, ждущих слова, — последние столько
+
+
 def reserve_c9_arm(self, guest_e: int, point: int | None = None) -> None:
     """Эпоха гостя guest_e взята без его released (роль эпохи, рычаг) — отметка С9 под
     неё, одним правилом для всех мест заведения. Отметка той же эпохи — на месте (повтор
@@ -50,7 +54,10 @@ def reserve_c9_arm(self, guest_e: int, point: int | None = None) -> None:
     эпизод, не снятый фактом: заменяется (момент, F/upto — по новой точке взятия), иначе
     правки нового гостя ушли бы в jstale. Правки гостя прошлой эпохи, не пришедшие
     хвостом, больше не жду — как при «не ждать»; новое ожидание покажет плашка карточки. `point` —
-    после какого номера жду его правки, если не после точки взятия эпохи (journal/gjdisk)."""
+    после какого номера жду его правки, если не после точки взятия эпохи (journal/gjdisk).
+    Сводка заменённой (перенесено, заменено, непереданный хвост из открытия) уходит в новую
+    отметку (`prev`) той же записью: заводят отметку места без канала уведомлений (сверка роли),
+    скажут её ближайший итог или такт дома (`reserve_c9_prev_take`)."""
     c9 = self.rsv_get("rsv_c9")
     try:
         same = bool(c9) and int(c9.get("e")) == int(guest_e)
@@ -62,21 +69,63 @@ def reserve_c9_arm(self, guest_e: int, point: int | None = None) -> None:
         log.warning("резерв: отметка С9 прошлого эпизода (эпоха %s) заменена на эпоху %s — правки бота на «%s» "
                     "эпохи %s после %s больше не жду (перенесено %s)", c9.get("e"), guest_e, self.reserve_peer_name(),
                     c9.get("e"), c9.get("upto"), c9.get("moved") or 0)
-    self.reserve_c9_start(guest_e, point)
+    self.reserve_c9_start(guest_e, point, prev=_c9_unsaid(c9) if c9 else [])
 
-def reserve_c9_start(self, guest_e: int, point: int | None = None) -> None:
+def reserve_c9_start(self, guest_e: int, point: int | None = None, prev: list[dict] | None = None) -> None:
     """Основа взяла эпоху без резерва: события бота на резерве эпохи guest_e после моей
     точки взятия эпохи — хвост; они придут его же записями (живой гость при встрече или
     возврате, журнал данных гостя с диска резерва — резерв шлёт сам) и перебазируются
-    здесь при получении."""
+    здесь при получении. `prev` — несказанные сводки отметок, которые эта заменяет."""
     fork = int(self.db.jrn_meta()["fork_i"]) if point is None else int(point)
     # записи гостя запечатаны прежним K — он здесь ещё сменится (снятый вебхук, новый пакет): открывать ими;
     # at_ts — момент заведения для срока «не ждать?» карточки (c9wait), at — то же строкой для диагностики
     now = timeutil.now()
-    self.rsv_put("rsv_c9", {"e": int(guest_e), "F": fork, "upto": fork, "moved": 0, "disputed": [], "total": 0,
-                            "at": timeutil.to_iso(now), "at_ts": now.timestamp(), "k": self.reserve_k().hex()})
+    rec = {"e": int(guest_e), "F": fork, "upto": fork, "moved": 0, "disputed": [], "total": 0,
+           "at": timeutil.to_iso(now), "at_ts": now.timestamp(), "k": self.reserve_k().hex()}
+    if prev:
+        rec["prev"] = list(prev)
+    self.rsv_put("rsv_c9", rec)
     log.warning("резерв: правки бота на «%s» эпохи %s после %s — хвостом при встрече", self.reserve_peer_name(),
                 guest_e, fork)
+
+def _c9_said(c9: dict) -> dict | None:
+    """Что сказала бы сводка отметки при снятии: перенесено, спорное, непереданный хвост из
+    открытия; сказать нечего — None."""
+    try:
+        s = {"e": int(c9.get("e") or 0), "moved": int(c9.get("moved") or 0),
+             "disputed": [d for d in (c9.get("disputed") or []) if isinstance(d, dict)][:DISPUTED_MAX],
+             "total": int(c9.get("total") or 0), "unmoved": unmoved_count(c9.get("unmoved"))}
+    except (TypeError, ValueError):
+        return None                                       # порченая отметка — сказать нечего
+    return s if s["moved"] or s["disputed"] or s["total"] or s["unmoved"] else None
+
+def _c9_unsaid(c9: dict) -> list[dict]:
+    """Несказанные сводки, которые уносит замена отметки: её прежние (`prev`) и её собственная."""
+    chain = [p for p in (c9.get("prev") or []) if isinstance(p, dict)]
+    own = _c9_said(c9)
+    return (chain + ([own] if own else []))[-PREV_MAX:]
+
+def _c9_summary_notes(self, s: dict) -> list[Notification]:
+    """Сводка одной отметки (Т-Ж5 или сводное с заменённым), с непереданным хвостом из открытия."""
+    notes = self._tail_notes("c9", int(s.get("moved") or 0), list(s.get("disputed") or []), int(s.get("total") or 0))
+    return self._c9_unmoved_notes(notes, s.get("unmoved"))
+
+def _c9_prev_notes(self, c9: dict) -> list[Notification]:
+    """Сводки заменённых отметок, которые несёт `c9` (`prev`), — по порядку, старшие первыми."""
+    out: list[Notification] = []
+    for p in c9.get("prev") or []:
+        if isinstance(p, dict):
+            out += self._c9_summary_notes(p)
+    return out
+
+def reserve_c9_prev_take(self) -> list[Notification]:
+    """Сводки заменённых отметок, ждущие слова, — сейчас; из отметки — прочь (до слов, как у
+    снятия: `reserve_c9_notes`). Нынешнюю отметку не трогает."""
+    c9 = self.rsv_get("rsv_c9")
+    if getattr(self, "guest", False) or not c9 or not c9.get("prev"):
+        return []
+    self.rsv_update("rsv_c9", prev=None)
+    return self._c9_prev_notes(c9)
 
 def reserve_c9_st_part(self, meta: dict) -> dict:
     """`st.jrn.mine.c9` — какие правки бота на резерве жду: эпоха гостя и что из неё уже
@@ -104,25 +153,27 @@ def reserve_c9_settle(self) -> list[Notification]:
     перенесённого — уведомление о переносе (`reserve_c9_notes`)."""
     if getattr(self, "guest", False) or not self.rsv_get("rsv_c9"):
         return []
+    # сводки отметок, которые эта заменила, — окончательные: их эпизоды ждать нечего
+    prev = self.reserve_c9_prev_take()
     self.reserve_c9_stamp()                               # отметка прежней версии без момента — отсчёт отсюда
     out = self._out()
     if not self._c9_home_without_lever():
-        return []                                         # рычаг: ждёт _tick_await_merge (или _forced_no_merge)
+        return prev                                       # рычаг: ждёт _tick_await_merge (или _forced_no_merge)
     peer = self.reserve_peer_state()
     if not self._peer_alive(peer) or str(peer.get("inn") or "idle") in HOSTING:
-        return []
+        return prev
     if peer.get("at_ts") is not None and out.get("at_ts") is not None:
         fresh = float(peer["at_ts"]) > float(out["at_ts"])
     else:
         fresh = str(peer.get("at") or "") > str(out.get("since") or "")
     if not fresh or self.reserve_disk_waiting():
-        return []
+        return prev
     c9 = self.rsv_get("rsv_c9")
     notes = self.reserve_c9_notes()                      # отметка снята — и только потом слово об этом в журнале
     log.info("резерв: «%s» на связи без моего гостя — правок бота на резерве эпохи %s после %s не будет, отметка "
              "С9 снята (перенесено %s)", self.reserve_peer_name(), c9.get("e"), int(c9.get("upto") or 0),
              int(c9.get("moved") or 0))
-    return notes
+    return prev + notes
 
 def reserve_c9_none_in(self, body: dict) -> list[tuple]:
     """`jc9none{e, last}` резерва: журнала моего бота эпохи e у него после last нет. Отметка
@@ -220,11 +271,11 @@ def reserve_c9_tail_in(self, body: dict, c9: dict) -> list[tuple]:
 def reserve_c9_notes(self) -> list[Notification]:
     """После возврата: одно уведомление по правкам бота на резерве, перенесённым сюда (Т-Ж5 или
     сводное с заменённым более поздними решениями); гость не перенёс хвост из открытия (`unmoved`
-    отметки) — строкой в нём или, если сказать больше нечего, отдельным уведомлением."""
+    отметки) — строкой в нём или, если сказать больше нечего, отдельным уведомлением. Перед ним —
+    сводки отметок прошлых эпизодов, которые эта заменила и ещё не сказала (`prev`)."""
     c9 = self.rsv_get("rsv_c9")
     if not c9:
         return []
     self.rsv_put("rsv_c9", None)
-    notes = self._tail_notes("c9", int(c9.get("moved") or 0), list(c9.get("disputed") or []),
-                             int(c9.get("total") or 0))
-    return self._c9_unmoved_notes(notes, c9.get("unmoved"))   # непереданный хвост из открытия гостя
+    # сначала — сводки отметок, которые эта заменила; своя — с непереданным хвостом из открытия гостя
+    return self._c9_prev_notes(c9) + self._c9_summary_notes(c9)
