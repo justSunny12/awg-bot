@@ -161,6 +161,8 @@ async def gateway_card_screen(services, slot: int, chat_id: int | None = None):
         st = await call(services.gateway_screen_state, slot)
     except ServiceError:
         return "🛰 Выбранный шлюз снят", kb.settings_back("rt")
+    from awgbot.bot import gwbot
+    st = await gwbot.mark(services, st)                   # куда отправлять человека: чат бота шлюза или команда
     # пометку «с главной» ставит переход по ссылке (ниже), а не сам экран: его
     # рисует и «✖️ Отмена» диалогов карточки, и пометка залипала бы навсегда
     return texts.gateway_card_text(st, st["states"]), card_kb(st, chat_id)

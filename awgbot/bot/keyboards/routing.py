@@ -6,7 +6,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.bot import ui
 from awgbot.bot.callbacks import RoutingCB, SetCB, GwMarkCB, GwJoinCB, GwSlotCB, Menu
 
-from .common import _tick, _btn_suffix, select_all_button, apply_row, confirm, entry_tag
+from .common import _tick, _btn_suffix, select_all_button, apply_row, cancel_input, confirm, entry_tag
 from .settings import _cycle
 
 
@@ -247,6 +247,26 @@ def gateway_token_pick(slots) -> InlineKeyboardMarkup:
     (имя с подписью), «Назад» — в «Сервис»."""
     return ui.rows(*[(name, SetCB(sec="gtk", act="do", key="ask", val=str(slot))) for slot, name in slots],
                    ui.back(SetCB(sec="svc")))
+
+
+def gateway_token_input(slot: int) -> InlineKeyboardMarkup:
+    """Приглашение к вводу токена в «🔧 Сервис» у шлюза новой формы канала:
+    вместо нового токена — «🚫 Убрать бота шлюза» (диалог подтверждения), под
+    ней — «✖️ Отмена» в «Сервис», как у приглашения без неё."""
+    return ui.rows(("🚫 Убрать бота шлюза", SetCB(sec="gtk", act="do", key="off_ask", val=str(slot))),
+                   *cancel_input("set_svc", 0).inline_keyboard)
+
+
+def gateway_bot_off_confirm(slot: int) -> InlineKeyboardMarkup:
+    """«🚫 Убрать бота шлюза»: «Отмена» первой — назад в «🔧 Сервис»."""
+    return confirm(SetCB(sec="svc"), "🚫 Убрать", SetCB(sec="gtk", act="do", key="off", val=str(slot)))
+
+
+def gateway_join_token_input(device_id: int, slot: int) -> InlineKeyboardMarkup:
+    """Приглашение к токену бота при подключении шлюза: токен необязателен —
+    «Без бота» выдаёт команду подключения сразу; «✖️ Отмена» — в «🛰 Шлюзы»."""
+    return ui.rows(("Без бота", GwMarkCB(action="no_bot", device_id=int(device_id or 0), slot=int(slot or 0))),
+                   *cancel_input("set_rt_gw", int(slot or 0)).inline_keyboard)
 
 
 def gateway_keys_confirm(slot: int) -> InlineKeyboardMarkup:

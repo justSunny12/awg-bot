@@ -48,10 +48,13 @@ async def _edit_msg(bot, st: dict, text: str, markup=None) -> None:
 
 
 async def gwjoin_go(message: Message, services, *, device_id: int | None = None, slot: int = 0,
-                    same: bool = False) -> None:
-    """Выпустить команду подключения и прислать сообщение подключения."""
+                    same: bool = False, no_bot: bool = False) -> None:
+    """Выпустить команду подключения и прислать сообщение подключения. no_bot —
+    администратор выбрал «Без бота»: решение едет с заявкой и пишется слоту
+    верным кодом."""
+    extra = {"no_bot": True} if no_bot else {}
     try:
-        res = await call(services.gwjoin_issue, device_id=device_id, slot_id=slot or None, same=same)
+        res = await call(services.gwjoin_issue, device_id=device_id, slot_id=slot or None, same=same, **extra)
     except ServiceError as e:
         await message.answer(error_line(e), reply_markup=kb.settings_back("rt"))
         return

@@ -21,6 +21,7 @@ from tests.screens import shots_admin_gateways as gateways
 from tests.screens import shots_admin_gw_cards as gw_cards
 from tests.screens import shots_admin_gw_channel as gw_channel
 from tests.screens import shots_admin_gw_keys as gw_keys
+from tests.screens import shots_admin_gw_nobot as gw_nobot
 from tests.screens import shots_admin_home as home
 from tests.screens import shots_admin_join as join
 from tests.screens import shots_admin_lists as lists
@@ -88,6 +89,7 @@ SHOTS = [
     *gw_keys.REKEY,
     *gw_keys.REKEY_DECLINED,
     *gw_keys.TOKEN_SWAP,
+    *gw_nobot.SHOTS,
     *gw_cards.SMB,
     *gw_cards.SMB_ONE,
     *reserve.RESERVE,

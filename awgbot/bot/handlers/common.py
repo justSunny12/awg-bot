@@ -11,7 +11,7 @@ import asyncio
 
 from aiogram.exceptions import TelegramBadRequest
 
-from aiogram.types import BufferedInputFile, CallbackQuery, LinkPreviewOptions, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, LinkPreviewOptions, Message
 
 # Меню и нав-экраны несут deep-link'и на самого бота (t.me/…): Telegram рисует
 # им превью-вложение, которое в меню не нужно никогда.
@@ -139,14 +139,14 @@ async def _track_content(services, sent) -> None:
 
 
 async def ask_here(cb: CallbackQuery, services, state, prompt: str, kind: str,
-                   ref: int = 0, **data) -> None:
+                   ref: int = 0, *, markup: InlineKeyboardMarkup | None = None, **data) -> None:
     """Приглашение к вводу НА МЕСТЕ экрана, с инлайн «✖️ Отмена». В FSM-данные
     кладётся экран-контекст (kind, ref): после ввода или отмены бот рисует его
     заново (back_to_context). Само приглашение — в служебные: убирается вместе
-    с вводом человека."""
+    с вводом человека. markup — своя клавиатура (та же «✖️ Отмена» последней)."""
     # ask_msg — сообщение с «✖️ Отмена»: многошаговый диалог снимает кнопку с прежнего шага (ask_next)
     await state.update_data(ctx_kind=kind, ctx_ref=int(ref or 0), ask_msg=cb.message.message_id, **data)
-    await edit(cb, prompt, kb.cancel_input(kind, ref))
+    await edit(cb, prompt, markup if markup is not None else kb.cancel_input(kind, ref))
     await call(services.db.add_content_msg_id, cb.message.chat.id, cb.message.message_id)
 
 

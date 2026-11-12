@@ -51,7 +51,8 @@ from .routing import (
     gwjoin_message, gwjoin_cancel_confirm, gwjoin_final, gateway_same_confirm,
     gateway_remove_confirm, routing_disable_confirm, settings_routing_users, gateway_card,
     gateway_switch_confirm,
-    gateway_lan_confirm, gateway_keys_confirm, gateway_keys_pick, gateway_token_pick, gateway_smb_confirm)
+    gateway_lan_confirm, gateway_keys_confirm, gateway_keys_pick, gateway_token_pick, gateway_smb_confirm,
+    gateway_token_input, gateway_bot_off_confirm, gateway_join_token_input)
 from .broadcast import (
     broadcast_targets, broadcast_days_kb, broadcast_cancel, broadcast_confirm)
 from .gateway import (
@@ -87,6 +88,7 @@ __all__ = [
     "gateway_mark_confirm", "gateway_new_confirm", "gateway_remove_confirm",
     "routing_disable_confirm", "settings_routing_users",
     "gateway_card", "gateway_switch_confirm", "gateway_lan_confirm", "gateway_keys_confirm", "gateway_keys_pick", "gateway_token_pick", "gateway_smb_confirm",
+    "gateway_token_input", "gateway_bot_off_confirm", "gateway_join_token_input",
  "broadcast_targets", "broadcast_cancel",
     "broadcast_confirm", "gateway_panel_kb", "gateway_cfg_question_kb", "gateway_ssh_kb", "gateway_ssh_port_finisher_kb", "gateway_health_kb", "gateway_transit_router_kb",
     "gateway_confirm_kb",

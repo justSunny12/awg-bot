@@ -81,7 +81,9 @@ async def _yes(cb: CallbackQuery, services, slot: int) -> None:
     from awgbot.runtime import linkserver
     srv = linkserver.current()
     sent = bool(srv is not None and await srv.deliver_rekey(slot))
-    # не на связи — ключи записаны и ждут подключения: «ушли» было бы неправдой
-    await sections.render(cb, MAIN, services, "svc",
-                          note=texts.GATEWAY_KEYS_SENT if sent else texts.GATEWAY_KEYS_QUEUED)
+    # не на связи — ключи записаны и ждут подключения: «ушли» было бы неправдой;
+    # у шлюза без бота подтверждают командой на нём
+    from awgbot.bot import gwbot
+    from awgbot.bot.texts.routing.dialogs import gateway_keys_note
+    await sections.render(cb, MAIN, services, "svc", note=gateway_keys_note(sent, await gwbot.no_bot(services, slot)))
     await cb.answer()

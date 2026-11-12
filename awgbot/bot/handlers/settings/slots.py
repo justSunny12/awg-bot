@@ -24,11 +24,14 @@ from .render import _render, card_kb, gateways_screen
 # ── слоты шлюзов ───────────────────────────────
 
 async def _slot_state(cb: CallbackQuery, services, slot: int, *, lazy_ping: bool = True):
+    """Состояние слота для экранов — с пометкой «у шлюза нет своего бота» (gwbot)."""
+    from awgbot.bot import gwbot
     try:
-        return await call(services.gateway_screen_state, slot, lazy_ping=lazy_ping)
+        st = await call(services.gateway_screen_state, slot, lazy_ping=lazy_ping)
     except ServiceError as e:
         await cb.answer(ui.toast(e), show_alert=True)
         return None
+    return await gwbot.mark(services, st)
 
 
 async def _render_card(cb: CallbackQuery, services, slot: int) -> bool:
@@ -251,7 +254,8 @@ async def _show_router(cb: CallbackQuery, st: dict, tab: str) -> None:
     dev = st.get("device")
     title = (dev.name if dev is not None else f"шлюз {gw.id}") + (f" ({gw.label})" if gw.label else "")
     addr = str((st.get("channel") or {}).get("lan_addr") or "")
-    await edit(cb, texts.gateway_router_text(title, gw.lan_subnets[0] if gw.lan_subnets else "", addr, tab=tab),
+    await edit(cb, texts.gateway_router_text(title, gw.lan_subnets[0] if gw.lan_subnets else "", addr, tab=tab,
+                                             no_bot=bool(st.get("no_bot"))),
                kb.gateway_router_kb(gw.id, tab))
 
 
@@ -284,6 +288,8 @@ async def gateway_lan_received(message: Message, state: FSMContext, services):
     try:
         res = await call(services.gateway_set_lan_subnets, slot, message.text or "")
         st = await call(services.gateway_screen_state, slot, lazy_ping=False)
+        from awgbot.bot import gwbot
+        st = await gwbot.mark(services, st)
     except ServiceError as e:
         from awgbot.util.textfmt import addr_codes
         await reask(message, services, state, f"⚠️ {addr_codes(str(e))}")   # ввод открыт, «Отмена» на месте

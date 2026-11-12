@@ -1,5 +1,5 @@
-"""gwmark.py — подключение шлюза: выбор устройства, новое устройство, «🔁 Настроить заново», токен агента;
-дальше — команда подключения (gwjoin.py)."""
+"""gwmark.py — подключение шлюза: выбор устройства, новое устройство, «🔁 Настроить заново», токен агента
+(необязательный: «Без бота»); дальше — команда подключения (gwjoin.py)."""
 
 from __future__ import annotations
 
@@ -76,7 +76,8 @@ async def gateway_mark_yes(cb: CallbackQuery, callback_data: GwMarkCB, services,
         await state.update_data(gw_device_id=callback_data.device_id, gw_slot=slot)
         dev = await call(services.db.get_device, callback_data.device_id)
         name = dev.name if dev is not None else texts.gateway_new_name(token_slot)
-        await ask_here(cb, services, state, texts.gateway_ask_token(name), "set_rt_gw", slot or 0)
+        await ask_here(cb, services, state, texts.gateway_ask_token(name), "set_rt_gw", slot or 0,
+                       markup=kb.gateway_join_token_input(callback_data.device_id, slot))
         return
     if not _first_press(cb):
         await cb.answer(ui.toast(JOIN_PREPARING), show_alert=True)   # двойное нажатие — одна команда
@@ -119,7 +120,7 @@ async def gateway_new_yes(cb: CallbackQuery, callback_data: GwMarkCB, services, 
         await state.set_state(GatewayToken.value)
         await state.update_data(gw_slot=slot)
         await ask_here(cb, services, state, texts.gateway_ask_token(texts.gateway_new_name(token_slot)),
-                       "set_rt_gw", slot or 0)
+                       "set_rt_gw", slot or 0, markup=kb.gateway_join_token_input(0, slot))
         return
     if not _first_press(cb):
         await cb.answer(ui.toast(JOIN_PREPARING), show_alert=True)   # двойное нажатие — одна команда
@@ -149,6 +150,22 @@ async def gateway_same_yes(cb: CallbackQuery, callback_data: GwMarkCB, services)
     await cb.answer()
     await _screen_done(cb, services)
     await gwjoin_go(cb.message, services, slot=_slot_of(callback_data), same=True)
+
+
+@router.callback_query(GwMarkCB.filter(F.action == "no_bot"))
+async def gateway_no_bot(cb: CallbackQuery, callback_data: GwMarkCB, services, state: FSMContext):
+    """«Без бота» под приглашением к токену: ввод токена закрыт, команда
+    подключения — сразу, как после токена; решение «без бота» едет с заявкой
+    и пишется слоту верным кодом. Устройство и слот — из кнопки (данные
+    диалога могли уйти с навигацией)."""
+    if not _first_press(cb):
+        await cb.answer(ui.toast(JOIN_PREPARING), show_alert=True)   # двойное нажатие — одна команда
+        return
+    await state.clear()
+    await cb.answer()
+    await _screen_done(cb, services)
+    await gwjoin_go(cb.message, services, device_id=callback_data.device_id or None, slot=_slot_of(callback_data),
+                    no_bot=True)
 
 
 @router.message(GatewayToken.value)

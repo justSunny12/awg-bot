@@ -19,7 +19,8 @@ from .slots import _slot_note, _slot_ping_tail, agent_bot_line, lan_example, lan
 
 # ── карточка слота ───────────────────────────────────────────────────────────
 
-def services_line(svc: dict, agent_bot: dict | None = None, online: bool | None = None) -> str:
+def services_line(svc: dict, agent_bot: dict | None = None, online: bool | None = None,
+                  no_bot: bool = False) -> str:
     """«🗂 SMB: свои — 1, извне — 2 · 🟢 доступны»; нулевая часть не выводится,
     обе нулевые — «🗂 SMB: не найдены»; что с ними на шлюзе — строкой под ней.
     online — канал конфигурации на связи (False — ожидание «когда выйдет на связь»)."""
@@ -36,11 +37,11 @@ def services_line(svc: dict, agent_bot: dict | None = None, online: bool | None 
         return head + " · 🟢 доступны" + tunnel
     head += tunnel
     note = _slot_note(state, agent_bot, svc.get("error") or "", "Для доступа к SMB", "записи SMB",
-                      offline=online is False)
+                      offline=online is False, no_bot=no_bot)
     return head + "\n" + note
 
 
-def own_lists_line(own: dict, agent_bot: dict | None = None) -> str:
+def own_lists_line(own: dict, agent_bot: dict | None = None, no_bot: bool = False) -> str:
     """«📋 Свои списки: 5 в туннель, 1 напрямую» / «пусто»; что с ними на
     шлюзе — строкой сразу под ней, только если не «применены»."""
     vpn, ru = int(own.get("vpn") or 0), int(own.get("ru") or 0)
@@ -54,7 +55,7 @@ def own_lists_line(own: dict, agent_bot: dict | None = None) -> str:
     if state == "offline":
         note = "🟡 Уйдут на шлюз, когда он выйдет на связь"
     else:
-        note = _slot_note(state, agent_bot, own.get("error") or "", "Для синхронизации", "списки")
+        note = _slot_note(state, agent_bot, own.get("error") or "", "Для синхронизации", "списки", no_bot=no_bot)
     return head + "\n" + note
 
 
@@ -62,6 +63,11 @@ CHANNEL_HEAD = "🔧 Канал конфигурации"
 NOT_APPLIED_TAIL = " — оставил прежнюю; подробности в чате бота шлюза"
 UPLINK_ERR_PREFIX = "конфиг аплинка: "        # префикс проверки раздела — в строке карточки лишний
 RESTORE_BTN = "«🚑 Восстановить»"             # кнопка восстановления в чате бота шлюза
+# у шлюза без бота чата нет: вопросы, восстановление и подробности — командами на самом шлюзе
+ON_GW_ASK = "на шлюзе: <code>sudo awg-bot ask</code>"
+NOT_APPLIED_TAIL_NO_BOT = " — оставил прежнюю; подробности в журнале шлюза: <code>sudo awg-bot logs</code>"
+RESTORE_NO_BOT = "<code>sudo awg-bot repair</code> на шлюзе"
+NO_BOT_LINE = "Бот шлюза: нет — вопросы и восстановление командой на шлюзе"
 
 
 def _snap_at(ch: dict) -> str:
@@ -74,11 +80,12 @@ def _snap_at(ch: dict) -> str:
     return ", по снимку от " + timeutil.fmt_dt_ui(timeutil.shift(timeutil.now(), -max(0, int(age))))
 
 
-def _cfg_lines(cfg: dict, ch: dict) -> list[str]:
+def _cfg_lines(cfg: dict, ch: dict, no_bot: bool = False) -> list[str]:
     """Строки документа конфигурации: отказ шлюза (К5), доставка в пути (К6), расхождение не на связи (К9 по разделам,
     с действием — доедет само, когда шлюз выйдет на связь), вопросы человеку
     (К14), не собранные документ и конфиг линка. «Актуальна» не пишется:
-    только негативные исходы."""
+    только негативные исходы. no_bot — у шлюза нет своего бота: место ответа —
+    команда на шлюзе, а не его чат."""
     warns: list[str] = []
     due = list(cfg.get("due") or [])
     failed = cfg.get("failed") or {}
@@ -99,7 +106,8 @@ def _cfg_lines(cfg: dict, ch: dict) -> list[str]:
             what = ", ".join(_e(gwcfg.human(s)) for s in failed)
             warns.append(f"⚠️ Шлюз не применил {what}: {why}")
         else:
-            warns.append(f"⚠️ Шлюз не применил конфигурацию: {why}{NOT_APPLIED_TAIL}")
+            warns.append(f"⚠️ Шлюз не применил конфигурацию: {why}"
+                         + (NOT_APPLIED_TAIL_NO_BOT if no_bot else NOT_APPLIED_TAIL))
     elif due:
         n = len(due)
         n_items = f"{n} " + plural_ru(n, "пункт", "пункта", "пунктов")
@@ -116,37 +124,43 @@ def _cfg_lines(cfg: dict, ch: dict) -> list[str]:
                          "└ изменения уйдут по каналу конфигурации, когда шлюз выйдет на связь")
     if "uplink" in (cfg.get("wait") or []):
         fp = f" · отпечаток <code>{_e(cfg['uplink_fp'])}</code>" if cfg.get("uplink_fp") else ""
-        warns.append(f"⏳ Конфиг аплинка ждёт подтверждения в чате бота шлюза{fp}")
+        warns.append(f"⏳ Конфиг аплинка ждёт подтверждения {ON_GW_ASK}{fp}" if no_bot
+                     else f"⏳ Конфиг аплинка ждёт подтверждения в чате бота шлюза{fp}")
     elif "uplink" in (cfg.get("declined") or []):
         warns.append("⚠️ Шлюз отклонил новый конфиг аплинка — аплинк прежний")
     if "mail" in (cfg.get("wait") or []):
-        warns.append("⏳ Почта ждёт решения в чате бота шлюза: на шлюзе свой ящик")
+        warns.append("⏳ Почта ждёт решения на шлюзе: там свой ящик — <code>sudo awg-bot ask</code>" if no_bot
+                     else "⏳ Почта ждёт решения в чате бота шлюза: на шлюзе свой ящик")
     # раздел есть только у шлюза новой формы канала: смену аккаунтов администратора принимает человек на шлюзе
     if "admin" in (cfg.get("wait") or []):
-        warns.append("⏳ Новые аккаунты администратора ждут решения на шлюзе: в чате бота шлюза или командой "
-                     "<code>sudo awg-bot ask</code>")
+        warns.append("⏳ Новые аккаунты администратора ждут решения на шлюзе: <code>sudo awg-bot ask</code>"
+                     if no_bot else "⏳ Новые аккаунты администратора ждут решения на шлюзе: в чате бота шлюза или "
+                     "командой <code>sudo awg-bot ask</code>")
     elif "admin" in (cfg.get("declined") or []):
         warns.append("⚠️ На шлюзе оставили прежние аккаунты администратора")
     return warns
 
 
-def cfg_more_lines(cfg: dict) -> list[str]:
+def cfg_more_lines(cfg: dict, no_bot: bool = False) -> list[str]:
     """«подробнее»: поколение и дата применения (К13), что оставлено своим."""
     out = []
     when = timeutil.iso_dt(cfg.get("applied_at")) if cfg.get("gen") else ""
     if when:
         out.append(f"конфигурация №{int(cfg['gen'])} применена {when}")
     if "mail" in set(cfg.get("declined") or []):
-        out.append("почта на шлюзе своя — так решено в чате бота шлюза")
+        out.append("почта на шлюзе своя — так решено на шлюзе" if no_bot
+                   else "почта на шлюзе своя — так решено в чате бота шлюза")
     return out
 
 
-def channel_lines(ch: dict | None, server_ok, bot: str = "", slot: int = 0) -> tuple[str, list[str], str]:
+def channel_lines(ch: dict | None, server_ok, bot: str = "", slot: int = 0,
+                  no_bot: bool = False) -> tuple[str, list[str], str]:
     """Канал в карточке: (строка «🔧 Канал конфигурации …», предупреждения
     открытыми строками, «выход шлюза в интернет» для «подробнее»). Строка
     канала — только связь и версия агента: «конфигурация актуальна» не
     пишется, расхождение и отказы — ⚠️/⏳ строками с действием. Всё, что
-    пришло со шлюза, — недоверенные данные: только через _e."""
+    пришло со шлюза, — недоверенные данные: только через _e. no_bot — у шлюза
+    нет своего бота (см. _cfg_lines)."""
     if not ch:
         return "", [], ""
     if not ch.get("ever"):
@@ -172,7 +186,7 @@ def channel_lines(ch: dict | None, server_ok, bot: str = "", slot: int = 0) -> t
             warns.append(f"⚠️ Поколение AWG на шлюзе {gen}, у сервера {mine} — линк работает только на одном "
                          "поколении: обнови отстающую сторону — агента шлюза или сервера AWG")
         if not ch.get("outdated"):
-            warns += _cfg_lines(ch.get("cfg") or {}, ch)
+            warns += _cfg_lines(ch.get("cfg") or {}, ch, no_bot)
         # «проверка с сервера» — зонд живости сервера через шлюз (link_ok);
         # «проверка шлюза» — его собственная проверка выхода через провайдера (egress_ok)
         gw_ok = ch.get("egress_gw")
@@ -192,7 +206,7 @@ def channel_lines(ch: dict | None, server_ok, bot: str = "", slot: int = 0) -> t
         if len(missing) > 8:                              # весь список — на экране связи подсетей слота
             miss += more_link(len(missing) - 8, bot, listlink.build("gwpeers", slot))
         warns.append(f"⚠️ Связь подсетей: на шлюзе нет {miss} — сервер повторит доставку; "
-                     f"не поможет — {RESTORE_BTN} в чате бота шлюза")
+                     + (f"не поможет — {RESTORE_NO_BOT}" if no_bot else f"не поможет — {RESTORE_BTN} в чате бота шлюза"))
     lists = ch.get("lists") or {}
     if lists and not lists.get("ok"):
         warns.append(f"⚠️ Шлюз не принял списки доменов: {_e(lists.get('error') or 'ошибка')}"
@@ -264,12 +278,17 @@ def lan_issue_line(it: dict) -> str:
     return ""
 
 
-def keep_line(keep: dict | None, agent_bot: dict | None = None) -> str:
+def keep_line(keep: dict | None, agent_bot: dict | None = None, no_bot: bool = False) -> str:
     """Копия настроек бота шлюза в бэкапе сервера: на дату, ждёт решения в
-    чате шлюза, агент её не присылает (на связи и без keep1)."""
+    чате шлюза (у шлюза без бота — командой на нём), агент её не присылает
+    (на связи и без keep1)."""
     keep = keep or {}
     if keep.get("state") == "outdated":
         return "⚠️ Настройки бота шлюза не сохраняются в резервную копию: агент шлюза старше 3.4.0 — обнови его"
+    if keep.get("state") == "asked" and no_bot:
+        what = {"device": "⏳ Настройки прежнего устройства",
+                "same": "⏳ Настройки шлюза с сервера AWG"}.get(keep.get("asked"), "⏳ Настройки шлюза из резервной копии")
+        return f"{what} ждут решения {ON_GW_ASK}"
     if keep.get("state") == "asked":
         what = {"device": "⏳ Настройки прежнего устройства",
                 "same": "⏳ Настройки бота шлюза с сервера AWG"}.get(keep.get("asked"), "⏳ Настройки бота шлюза из резервной копии")
@@ -308,7 +327,8 @@ def gateway_card_text(state: dict, states: list) -> str:
     if state.get("active") and state.get("unavailable"):
         lines.append("🔴 РФ-доступ недоступен: российские сервисы открываются с зарубежного адреса")
     bot, slot = str(state.get("bot_username") or ""), int(gw.id)
-    ch_head, ch_warns, egress = channel_lines(state.get("channel"), state.get("link_ok"), bot, slot)
+    no_bot = bool(state.get("no_bot"))
+    ch_head, ch_warns, egress = channel_lines(state.get("channel"), state.get("link_ok"), bot, slot, no_bot)
     if ch_head:
         lines.append(ch_head)
     fleet = state.get("fleet") or {}
@@ -342,7 +362,7 @@ def gateway_card_text(state: dict, states: list) -> str:
         ver = _ver(_e(str(ch.get("agent") or "?")[:32])) if ch.get("has_snap") else ""
         lines.append(f"⚠️ Агент {ver + ' ' if ver else ''}устарел: настройки по каналу конфигурации не принимает — "
                      "обнови агента шлюза")
-    keep = keep_line(state.get("keep"), state.get("agent_bot"))
+    keep = keep_line(state.get("keep"), state.get("agent_bot"), no_bot)
     if keep and not ch.get("outdated") and not (old and (state.get("keep") or {}).get("state") == "outdated"):
         lines.append(keep)                                # «не сохраняет» у старого агента — в строке выше
     rk = state.get("rekey") or {}
@@ -352,7 +372,8 @@ def gateway_card_text(state: dict, states: list) -> str:
         pass                                              # отказ смены без вопроса — строкой I1 после трёх
     elif rk.get("state") in ("staged", "asked"):
         fp = f" · отпечаток <code>{_e(rk['fp'])}</code>" if rk.get("fp") else ""
-        lines.append(f"⏳ Ключи линка ждут подтверждения в чате бота шлюза{fp}")
+        lines.append(f"⏳ Ключи линка ждут подтверждения {ON_GW_ASK}{fp}" if no_bot
+                     else f"⏳ Ключи линка ждут подтверждения в чате бота шлюза{fp}")
     elif rk.get("state") == "switched":
         lines.append("🟡 Ключи линка: переключение…")
     elif rk.get("state") == "declined":
@@ -369,16 +390,16 @@ def gateway_card_text(state: dict, states: list) -> str:
     if gw.lan_mode:
         own = state.get("own_lists") or {}
         if own and own.get("state") != "off":
-            lines.append(own_lists_line(own, state.get("agent_bot")))
+            lines.append(own_lists_line(own, state.get("agent_bot"), no_bot))
     svc = state.get("services") or {}
     if state.get("peer_nets"):
         lines.append(peer_links_line(state.get("peer_links") or [], bot, slot))
         if svc:
-            lines.append(services_line(svc, state.get("agent_bot"), ch.get("online") if ch else None))
+            lines.append(services_line(svc, state.get("agent_bot"), ch.get("online") if ch else None, no_bot))
     elif svc.get("tunnel") and svc.get("own"):
         # без связи подсетей «извне» не бывает — только свои и «в туннеле»
-        lines.append(services_line({**svc, "peer": 0}, state.get("agent_bot")))
-    agent = agent_bot_line(state)
+        lines.append(services_line({**svc, "peer": 0}, state.get("agent_bot"), no_bot=no_bot))
+    agent = NO_BOT_LINE if no_bot else agent_bot_line(state)
     if agent:
         lines.append(agent)
     # «подробнее» — построчно, «;» в конце: сначала адреса в туннеле (ответ на
@@ -392,7 +413,7 @@ def gateway_card_text(state: dict, states: list) -> str:
             more.append(f"{who} сеть открывается по адресам в туннеле: {example} — два последних октета те же")
     if egress:
         more.append(egress)
-    more += cfg_more_lines(cfg)
+    more += cfg_more_lines(cfg, no_bot)
     if more:
         lines.append(details(";\n".join(more)))
     return "\n".join(lines)
