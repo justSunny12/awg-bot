@@ -34,7 +34,10 @@ from awgbot.util.rsvjrn import moments
 from awgbot.util.rsvjrn.rebase import HOLDER, TAIL
 from tests.integration.test_reserve_jrn_rebase import BIT_A, BIT_B, BIT_C, Fork, _basic, mk_client, mk_dev
 
-pytestmark = pytest.mark.integration
+# моменты событий журнала тест выставляет сам, сырым соединением, и сам включает захват: сторож
+# эквивалентности журнала включил бы захват с начала теста, и решения подготовки получили бы момент «сейчас»
+pytestmark = [pytest.mark.integration,
+              pytest.mark.jrn_raw("моменты событий журнала и захват тест ставит сам, сырым соединением")]
 
 EARLY = "2026-11-10T10:00:00.000+00:00"
 MID = "2026-11-10T10:30:00.000+00:00"

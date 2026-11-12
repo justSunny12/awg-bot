@@ -28,7 +28,10 @@ from awgbot.util.rsvjrn.apply import Event
 from awgbot.util.rsvjrn.rebase import HOLDER, TAIL
 from tests.integration.test_reserve_jrn_rebase import Fork, _basic
 
-pytestmark = pytest.mark.integration
+# моменты событий журнала тест выставляет сам, сырым соединением, и сам включает захват: сторож
+# эквивалентности журнала включил бы захват с начала теста, и решения подготовки получили бы момент «сейчас»
+pytestmark = [pytest.mark.integration,
+              pytest.mark.jrn_raw("моменты событий журнала и захват тест ставит сам, сырым соединением")]
 
 T1 = "2026-11-10T10:00:00.000+00:00"            # решение держателя X
 BEFORE_B = "2026-11-10T10:15:00.000+00:00"      # правка второй стороны раньше B
