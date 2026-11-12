@@ -1,19 +1,20 @@
 """Возможности журнала данных в паре (domain/services/reserve/compat.py):
-`caps()` — постоянные возможности и, если процесс умеет журнал, `pkg3` и
-`jrn1`; `journal_pair` — направление идёт журналом, когда `jrn1` у обеих
-сторон; старший общий формат пакета.
+`caps()` — постоянные возможности (с форматом пакета `pkg4`) и, если процесс
+умеет журнал, `jrn1`; `journal_pair` — направление идёт журналом, когда `jrn1` у
+обеих сторон; формат пакета один, есть журнал или нет.
 
 Цена ошибки: `jrn1`, объявленный без JSON-функций SQLite (или когда захват
 событий не встал), — основа перестаёт слать пакет на каждое изменение, а
 событий нет: резерв в аварию поднимает пользователей из старого снимка;
 журнал «у обеих» при одной стороне 4.0.x — резерв не понимает `jev`, основа
-ждёт подтверждений вечно и не передаёт бота; смешанная пара не на `pkg2` —
-резерв 4.0.x не прочитает пакет.
+ждёт подтверждений вечно и не передаёт бота; общий формат со стороной прежнего
+выпуска — её пакет здесь не прочитать.
 """
 from __future__ import annotations
 
 import pytest
 
+from awgbot.common import pairid1
 from awgbot.domain.services.reserve import compat
 from awgbot.util import rsvjrn
 from awgbot.util.rsvjrn import triggers
@@ -25,7 +26,7 @@ def test_a_process_with_json_and_capture_announces_the_journal(monkeypatch):
     monkeypatch.setattr(triggers, "_CAPTURE_FAILED", {})
     caps = compat.caps()
     assert caps[:len(compat.CAPS)] == list(compat.CAPS), "постоянные возможности пропали"
-    assert "jrn1" in caps and "pkg3" in caps, caps
+    assert "jrn1" in caps and pairid1.PKG in caps and "pkg3" not in caps, caps
 
 
 def test_without_json_functions_neither_jrn1_nor_pkg3_is_announced(monkeypatch):
@@ -62,9 +63,11 @@ def test_the_journal_goes_only_when_both_sides_have_jrn1(mine, theirs, want):
     assert compat.journal_pair(mine, theirs) is want
 
 
-def test_a_mixed_pair_falls_back_to_pkg2():
-    """Основа 4.1.0 ↔ резерв 4.0.x — общий формат `pkg2`; обе 4.1.0 — `pkg3`."""
+def test_one_package_format_with_or_without_the_journal_and_none_with_the_prior_release():
+    """С журналом и без — один формат `pkg4`; со стороной прежнего выпуска общего формата нет."""
     new = list(compat.CAPS) + list(compat.JOURNAL_CAPS)
-    assert compat.pkg_format(new, list(compat.CAPS)) == "pkg2"
-    assert compat.pkg_format(list(compat.CAPS), new) == "pkg2"
-    assert compat.pkg_format(new, new) == "pkg3"
+    assert compat.pkg_format(new, list(compat.CAPS)) == pairid1.PKG
+    assert compat.pkg_format(list(compat.CAPS), new) == pairid1.PKG
+    assert compat.pkg_format(new, new) == pairid1.PKG
+    prior = list(pairid1.CAPS_PRIOR) + list(pairid1.JOURNAL_CAPS_PRIOR)
+    assert compat.pkg_format(new, prior) == "" and compat.pkg_format(prior, new) == ""

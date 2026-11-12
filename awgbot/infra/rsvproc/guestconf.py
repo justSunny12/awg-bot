@@ -1,6 +1,7 @@
-"""guestconf.py — часть пакета rsvproc (см. __init__): app.yaml гостя (разделы
-основы + ключи гостя + свои неизменяемые), самоподписанный сертификат вебхука
-на адрес резерва (выпускает служба хоста), пул адресов Telegram файервола хоста."""
+"""guestconf.py — часть пакета rsvproc (см. __init__): настройки гостя из частей
+пакета (наборы, app.yaml — разделы основы + ключи гостя + свои неизменяемые,
+reserve.yaml), кэш списков РФ-доступа, самоподписанный сертификат вебхука на
+адрес резерва (выпускает служба хоста), пул адресов Telegram файервола хоста."""
 from __future__ import annotations
 
 from awgbot.infra.nftguard.common import DEFAULT_TG_POOL   # тот же список, что у файервола хоста
@@ -10,6 +11,37 @@ from awgbot.infra.rsvproc.status import OpenError
 def _yaml_dump(obj) -> str:
     import yaml
     return yaml.safe_dump(obj, allow_unicode=True, sort_keys=False, default_flow_style=False)
+
+
+def write_conf(parts: dict, iface: str, tz: str, extra: list | None = None) -> None:
+    """Настройки гостя из частей пакета — в нынешний вид каталога (таблицей пакета обратно):
+    наборы `conf/<имя>.yaml` — только с именами белого списка (pkgbot.CONF_FILES: имя из
+    пакета второй стороны путём не становится), app.yaml гостя, reserve.yaml — цифры кворума
+    основы, разобранные заново (её линию гость ведёт ими; из пакета — только числа известных
+    ключей)."""
+    from awgbot.agent.reserve.package import confparts, conftable
+    from awgbot.infra import rsvzone
+    from awgbot.util.rsvpkg import bot as pkgbot
+    run = rsvzone.RUN_DIR
+    agent, bot, guest = (confparts.back(parts, p) for p in (conftable.AGENT, conftable.BOT, conftable.GUEST))
+    for sfile, vals in {**agent, **bot}.items():
+        name = sfile[:-5] if sfile.endswith(".yaml") else ""
+        if name in pkgbot.CONF_FILES and isinstance(vals, dict):
+            rsvzone.write_private(run / "conf" / sfile, _yaml_dump(vals))
+    rsvzone.write_private(run / "conf" / "app.yaml",
+                          _guest_app_yaml({"app": agent.get("app.yaml") or {}}, guest.get("app.yaml") or {}, iface, tz,
+                                          extra or []))
+    rsv = guest.get("reserve.yaml")
+    rsvzone.write_private(run / "conf" / "reserve.yaml",
+                          _yaml_dump(pkgbot.guest_reserve_norm(rsv if isinstance(rsv, dict) else {})))
+
+
+def write_lists(lists: object) -> None:
+    """Кэш списков РФ-доступа — гостю (источники списков ему недоступны): имя вида — не путь."""
+    from awgbot.infra import rsvzone
+    for kind, lines in (lists if isinstance(lists, dict) else {}).items():
+        if isinstance(kind, str) and kind.replace("_", "").isalnum() and isinstance(lines, list):
+            rsvzone.write_private(rsvzone.RUN_DIR / "data" / f"routing-{kind}.lst", "\n".join(str(x) for x in lines) + "\n")
 
 
 def _guest_app_yaml(bot_conf: dict, app_guest: dict, iface: str, tz: str, extra: list | None = None) -> str:

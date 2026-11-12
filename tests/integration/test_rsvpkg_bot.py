@@ -1,5 +1,5 @@
 """Часть бота пакета переезда (util/rsvpkg/bot.py) на настоящей базе:
-реплика без истории и лишних секретов, настройки по белому списку, env.
+реплика без истории и лишних секретов, настройки по таблице пакета, токен бота.
 
 Сторож «чего нет никогда»: база заполняется тем, что живёт на работающем
 сервере, — истории, закрытые ключи устройств, фраза и ключ бэкапов, заявки
@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -23,6 +24,7 @@ import pytest
 from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.infra.db.schema.selects import HISTORY_TABLES
+from awgbot.agent.reserve.package import confparts
 from awgbot.util.rsvpkg import bot
 from tests import statesql
 
@@ -202,10 +204,12 @@ def test_the_guard_refuses_a_dirty_replica(live, tmp_path, dirt):
         bot.assert_clean((tmp_path / "replica.db").read_bytes())
 
 
-def test_the_whole_bot_part_carries_two_env_lines_only(live, monkeypatch):
-    part, db = bot.build(_db_path(live), str(ROOT / "conf"), token="123456789:AA-DUMMY", admin_id=config.ADMIN_ID)
-    assert part["env"] == {"BOT_TOKEN": "123456789:AA-DUMMY", "ADMIN_ID": config.ADMIN_ID}
-    assert "db" not in part, "реплика внутри JSON части бота — её место в двоичной части пакета"
+def test_the_settings_and_replica_carry_the_bot_token_and_no_admin_number(live, monkeypatch):
+    parts, db = bot.build(_db_path(live), str(ROOT / "conf"), token="123456789:AA-DUMMY")
+    assert set(parts) == {"conf.agent", "conf.bot", "app_guest"}, parts.keys()
+    assert parts["conf.bot"]["bot/bot.env"] == {"BOT_TOKEN": "123456789:AA-DUMMY"}
+    assert "ADMIN_ID" not in json.dumps(parts), "номер администратора — участник реплики, не настройка пакета"
+    assert "db" not in json.dumps(list(parts)), "реплика внутри JSON части — её место в двоичной части пакета"
     assert db[:16] == b"SQLite format 3\x00"
 
 
@@ -223,13 +227,15 @@ def _walk(obj, path=""):
 
 
 def test_the_repository_conf_travels_without_paths_and_without_host_sections():
-    conf = bot.conf_part(str(ROOT / "conf"))
-    assert set(conf) <= set(bot.CONF_FILES) | {"app"}, f"лишние файлы: {sorted(set(conf) - set(bot.CONF_FILES) - {'app'})}"
-    assert "bot_identity" not in conf and "updates" not in conf
+    parts = confparts.build(str(ROOT / "conf"), "DUMMY-token")
+    conf = confparts.back(parts, "conf.agent")
+    names = {f[:-5] for f in conf if f != "app.yaml"}
+    assert names <= set(bot.CONF_FILES), f"лишние файлы: {sorted(names - set(bot.CONF_FILES))}"
+    assert "updates" not in names and "bot_identity" not in names
     for section in ("awg", "docker", "network", "reserve", "bot_identity", "gateway", "backup", "updates"):
-        assert section not in conf["app"], f"раздел app.{section} доехал до резерва"
-    assert {"client_config", "routing"} <= set(conf["app"]), "тарифы и routing.* — то, ради чего часть есть"
-    paths = [(p, v) for p, v in _walk(conf) if isinstance(v, str) and v.startswith("/")]
+        assert section not in conf["app.yaml"], f"раздел app.{section} доехал до резерва"
+    assert {"client_config", "routing"} <= set(conf["app.yaml"]), "тарифы и routing.* — то, ради чего часть есть"
+    paths = [(p, v) for p, v in _walk(parts) if isinstance(v, str) and v.startswith("/")]
     assert not paths, f"значения-пути доехали: {paths[:5]}"
 
 
@@ -238,31 +244,33 @@ def test_paths_and_file_keys_are_dropped_wherever_they_sit(tmp_path):
         "routing:\n"
         "  enabled: true\n"
         "  dnsmasq_conf: /etc/dnsmasq.d/awg.conf\n"
-        "  lists_dir: /var/lib/awg-bot/lists\n"
-        "  nested:\n"
+        "  lan_space: /var/lib/awg-bot/lists\n"
+        "  failover:\n"
         "    conf_dir: relative/but/forbidden\n"
         "    keep: 5\n"
-        "  hosts: [/etc/hosts, 198.51.100.7]\n"
+        "  lists_home_urls: [/etc/hosts, 198.51.100.7]\n"
         "client_config:\n"
         "  keepalive_seconds: \"25-35\"\n"
         "network:\n"
         "  server_host: vpn.example.net\n",
         encoding="utf-8")
     (tmp_path / "limits.yaml").write_text("max_devices: 5\nlog: /var/log/x\n", encoding="utf-8")
-    (tmp_path / "bot_identity.yaml").write_text("name: секрет\n", encoding="utf-8")
-    conf = bot.conf_part(str(tmp_path))
-    assert conf["app"]["routing"] == {"enabled": True, "nested": {"keep": 5}, "hosts": ["198.51.100.7"]}
-    assert conf["app"]["client_config"] == {"keepalive_seconds": "25-35"}
-    assert "network" not in conf["app"]
-    assert conf["limits"] == {"max_devices": 5}
-    assert "bot_identity" not in conf
+    (tmp_path / "bot_identity.yaml").write_text("name: секрет\nicon: /etc/x.png\n", encoding="utf-8")
+    parts = confparts.build(str(tmp_path), "DUMMY-token")
+    conf = confparts.back(parts, "conf.agent")
+    assert conf["app.yaml"]["routing"] == {"enabled": True, "failover": {"keep": 5}, "lists_home_urls": ["198.51.100.7"]}
+    assert conf["app.yaml"]["client_config"] == {"keepalive_seconds": "25-35"}
+    assert "network" not in conf["app.yaml"]
+    assert conf["limits.yaml"] == {"max_devices": 5}
+    assert confparts.back(parts, "conf.bot")["bot_identity.yaml"] == {"name": "секрет"}, "описание бота — без путей"
+    assert confparts.back(parts, "app_guest")["app.yaml"] == {"network": {"server_host": "vpn.example.net"}}
 
 
 def test_a_broken_or_missing_conf_file_is_skipped_not_fatal(tmp_path):
     (tmp_path / "limits.yaml").write_text("max_devices: [1,\n", encoding="utf-8")
     (tmp_path / "pause.yaml").write_text("- просто список\n", encoding="utf-8")
-    conf = bot.conf_part(str(tmp_path))
-    assert "limits" not in conf and "pause" not in conf and conf.get("app") == {}
+    parts = confparts.build(str(tmp_path), "DUMMY-token")
+    assert parts["conf.agent"] == {} and parts["app_guest"] == {}, parts
 
 
 # ── кэш списков РФ-доступа ──────────────────────────────────────────────────

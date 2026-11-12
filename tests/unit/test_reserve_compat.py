@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.common import pairid1
 from awgbot.domain.services.reserve import compat
 
 pytestmark = pytest.mark.unit
@@ -44,9 +45,9 @@ _BROKEN = [
     ("src не готов", dict(ready=False), {}, "выключено «Готов быть резервом»"),
     ("dst не готов", {}, dict(ready=False), "у «Beta» выключено «Готов быть резервом»"),
     ("нет общего формата пакета", {}, dict(caps=["pair1", "zone1", "guest1", "vote1", "id1"]), "формат"),
-    ("dst не умеет зону", {}, dict(caps=["pkg2", "guest1", "vote1", "id1"]), "принимать пользователей"),
-    ("dst не умеет гостевой канал", {}, dict(caps=["pkg2", "zone1", "vote1", "id1"]), "принимать пользователей"),
-    ("dst не умеет голосование", {}, dict(caps=["pkg2", "zone1", "guest1", "id1"]), "не поддерживает кворум"),
+    ("dst не умеет зону", {}, dict(caps=[pairid1.PKG, "guest1", "vote1", "id1"]), "принимать пользователей"),
+    ("dst не умеет гостевой канал", {}, dict(caps=[pairid1.PKG, "zone1", "vote1", "id1"]), "принимать пользователей"),
+    ("dst не умеет голосование", {}, dict(caps=[pairid1.PKG, "zone1", "guest1", "id1"]), "не поддерживает кворум"),
     ("у src нет шлюза rsv1", dict(has_gateway=False), {}, "шлюз"),
     ("dst младше src", dict(version="4.1.0"), dict(version="4.0.0"), "не младше"),
     ("разные линии совместимости", {}, dict(floor="5.0.0"), "линии"),
@@ -161,8 +162,9 @@ def test_a_gateway_on_one_side_opens_only_its_own_direction():
 # ── формат пакета ────────────────────────────────────────────────────────────
 
 def test_the_package_format_is_the_newest_common_one_or_empty():
-    assert compat.pkg_format(["pkg2", "zone1"], ["pkg2"]) == "pkg2"
-    assert compat.pkg_format(["pkg2"], ["pkg1"]) == "", "общего формата нет — пусто, а не первый попавшийся"
+    assert compat.pkg_format([pairid1.PKG, "zone1"], [pairid1.PKG]) == pairid1.PKG
+    assert compat.pkg_format([pairid1.PKG], list(pairid1.PKG_FORMATS_PRIOR)) == "", \
+        "общего формата нет — пусто, а не первый попавшийся"
     assert compat.pkg_format([], []) == ""
 
 

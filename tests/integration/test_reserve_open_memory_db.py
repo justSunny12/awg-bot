@@ -39,6 +39,7 @@ from awgbot.infra import rsvzone
 from awgbot.util import pairproto
 from awgbot.util.rsvpkg import seal
 
+from tests import pkg4kit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 from tests.integration.test_reserve_hosting import host
@@ -101,8 +102,8 @@ def test_the_ceiling_covers_what_the_open_process_really_holds(tmp_path, label, 
     Широкие знаки в настройках (кириллица, эмодзи) пика больше не растят — база не в JSON."""
     db = _compressible(40 * MB) if kind == "compressible" else os.urandom(10 * MB)
     k, m = seal.new_k(), bytes(16)
-    bot = {"conf": {"subscription": {"period_labels": {"month": label}}}, "app_guest": {}, "env": {}, "lists": {}}
-    blob = seal.seal({"vpn": {}, "bot": bot}, k=k, m=m, pkg_gen=1, m_gen=1, blobs={seal.DB_PART: db})
+    parts = pkg4kit.parts({}, conf={"subscription": {"period_labels": {"month": label}}})
+    blob = seal.seal(parts, k=k, m=m, pkg_gen=1, m_gen=1, blobs={seal.DB_PART: db})
     rep = seal.snapshot_seal(k, {"pkg_gen": 2, "at": ""}, db) if path == "snapshot" else b""
     if kind == "compressible":
         assert len(blob) < 2 * MB, "база сжалась хуже, чем нужно сценарию"
@@ -111,7 +112,7 @@ def test_the_ceiling_covers_what_the_open_process_really_holds(tmp_path, label, 
     def opening():
         pkg = bytes(blob)                                     # файл пакета — своя копия в памяти
         parts = seal.open_parts(pkg, k)
-        assert "db" not in parts["bot"]
+        assert seal.DB_PART not in parts                      # база — не часть-JSON
         if path == "snapshot":
             _meta, src = seal.snapshot_open(k, bytes(rep))
         else:

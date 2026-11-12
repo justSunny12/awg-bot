@@ -33,11 +33,13 @@ from awgbot.infra import rsvzone
 from awgbot.infra.rsvproc import record as rsvrecord
 from awgbot.util import dnsapi, rsvkeys
 from awgbot.util.rsvpkg import bot as pkgbot, seal, vpn as pkgvpn
+from tests import pkg4kit
 from tools import rsvopen
 
 pytestmark = pytest.mark.integration
 
-TOKEN = "12345:DUMMY-token"
+TOKEN = pkg4kit.TOKEN
+ADMIN = 77                                                    # администратор реплики — участник с этой привязкой
 PRIV = "DUMMY-private-key-not-printed"
 
 
@@ -75,6 +77,7 @@ def _replica(tmp_path: Path, names=("Аня",)) -> bytes:
     for i, name in enumerate(names):
         cid = db.create_client(name, 3, "2026-01-01T00:00:00+03:00", "2099-01-01T00:00:00+03:00", f"INV{i}")
         db.activate_client(cid, 9000 + i)
+    pkg4kit.with_admin(db, ADMIN)
     path = db.path
     db.close()
     return pkgbot.replica(path)
@@ -172,20 +175,18 @@ class Box:
         return self.fact
 
     # пакет
-    def write_package(self, *, pkg_gen=5, parts=None, env=None, dns=DNS, k=None, m=None, lists=None, db=None,
+    def write_package(self, *, pkg_gen=5, parts=None, token=TOKEN, dns=DNS, k=None, m=None, lists=None, db=None,
                       no_db=False):
         """Пакет в reserve/guest.pkg; реплика — двоичной частью `db` (по умолчанию — своя;
         no_db — пакет без этой части)."""
         iface = pkgvpn.build([("awg0", LIVE)], admin=["10.8.1.2"], dns=["10.8.1.1"], upstreams=["198.51.100.53"],
                              tz="Asia/Yekaterinburg")
-        bot_part = {"conf": {"limits": {"limits": {"default_days": 5}},
-                                                       "app": {"client_config": {"server_name": "Альфа"}}},
-                    "app_guest": {"network": {"server_host": "203.0.113.7", "server_port": 51820}, "awg": {"protocol_id": 2}},
-                    "env": env if env is not None else {"BOT_TOKEN": TOKEN, "ADMIN_ID": 77}}
-        if lists is not None:
-            bot_part["lists"] = lists
         db = self.replica if db is None else db
-        blob = seal.seal(parts or {"vpn": iface, "bot": bot_part}, k=k or self.k, m=m or self.m, pkg_gen=pkg_gen,
+        parts = parts or pkg4kit.parts(iface, conf={"limits": {"limits": {"default_days": 5}},
+                                                    "app": {"client_config": {"server_name": "Альфа"}}},
+                                       app_guest={"network": {"server_host": "203.0.113.7", "server_port": 51820},
+                                                  "awg": {"protocol_id": 2}}, token=token, lists=lists)
+        blob = seal.seal(parts, k=k or self.k, m=m or self.m, pkg_gen=pkg_gen,
                          m_gen=self.m_gen, dns=dns, blobs=None if no_db else {seal.DB_PART: db})
         path = config.DATA_DIR / "reserve" / "guest.pkg"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -330,7 +331,7 @@ def test_the_webhook_mark_for_a_button_move_is_put_without_waiting_for_a_record(
 def test_the_store_gets_env_conf_base_key_webhook_and_pool_with_private_rights(box):
     assert box.open(**box.points(1), tg_pool=["198.51.100.0/24"], set_record=False) == 0, box.out
     run = box.run_dir
-    assert (run / "env").read_text() == f"BOT_TOKEN={TOKEN}\nADMIN_ID=77\n"
+    assert (run / "env").read_text() == f"BOT_TOKEN={TOKEN}\nADMIN_ID={ADMIN}\n"
     assert (run / "data" / "bot.db").read_bytes() == box.replica
     assert rsvzone.K_FILE.read_text() == box.k.hex()
     import yaml
@@ -536,21 +537,25 @@ def test_a_garbage_input_is_a_clean_failure(box, monkeypatch, raw):
     assert rc == 1 and out.startswith("fail "), out
 
 
-def test_a_package_without_the_bot_part_fails(box):
+def test_a_package_without_the_settings_parts_fails(box):
     box.write_package(parts={"vpn": pkgvpn.build([("awg0", LIVE)], admin=[], dns=[], upstreams=[], tz="")})
-    assert box.open(**box.points(1)) == 1 and "нет части бота" in box.out and box.calls == []
+    assert box.open(**box.points(1)) == 1 and "нет части conf.agent" in box.out and box.calls == []
 
 
 def test_a_package_with_a_vpn_part_that_does_not_pass_the_check_fails_before_the_zone(box):
     bad = pkgvpn.build([("awg0", LIVE)], admin=[], dns=[], upstreams=[], tz="")
     bad["ifaces"][0]["obf"] = {"PostUp": "rm -rf /"}
-    box.write_package(parts={"vpn": bad, "bot": {"conf": {}, "env": {"BOT_TOKEN": TOKEN, "ADMIN_ID": 1}}})
+    box.write_package(parts=pkg4kit.parts(bad))
     assert box.open(**box.points(1)) == 1 and box.calls == []
 
 
-@pytest.mark.parametrize("env", [{"BOT_TOKEN": "", "ADMIN_ID": 77}, {"BOT_TOKEN": TOKEN, "ADMIN_ID": 0}, {}])
-def test_a_package_without_a_token_or_admin_fails_and_the_clone_is_not_started(box, env):
-    box.write_package(env=env)
+@pytest.mark.parametrize("token", ["", None], ids=["empty", "absent"])
+def test_a_package_without_a_token_fails_and_the_clone_is_not_started(box, token):
+    if token is None:
+        iface = pkgvpn.build([("awg0", LIVE)], admin=[], dns=[], upstreams=[], tz="")
+        box.write_package(parts={**pkg4kit.parts(iface), "conf.bot": {}})
+    else:
+        box.write_package(token=token)
     assert box.open(**box.points(1)) == 1
     assert "токена" in box.out and "take" not in box.kinds()
     assert not rsvzone.TG_TAKE_FILE.exists()
@@ -975,10 +980,11 @@ def test_a_package_without_lists_opens_as_before(box):
 def test_a_settings_set_with_an_unknown_name_is_not_written_anywhere(box, name):
     """Имя набора приходит из пакета второй стороны: не из pkgbot.CONF_FILES —
     не пишется вовсе (ни в хранилище, ни путём наружу)."""
-    bot = {"env": {"BOT_TOKEN": TOKEN, "ADMIN_ID": 77},
-           "conf": {"limits": {"limits": {"default_days": 5}}, name: {"x": 1}}}
     iface = pkgvpn.build([("awg0", LIVE)], admin=["10.8.1.2"], dns=["10.8.1.1"], upstreams=["198.51.100.53"], tz="")
-    box.write_package(parts={"vpn": iface, "bot": bot})
+    parts = pkg4kit.parts(iface, conf={"limits": {"limits": {"default_days": 5}}})
+    for part in ("conf.agent", "conf.bot"):
+        parts[part].update({name: {"x": 1}, f"agent/{name}.yaml": {"x": 1}, f"{name}.yaml": {"x": 1}})
+    box.write_package(parts=parts)
     assert box.open(**box.points(1), set_record=False) == 0, box.out
     conf = box.run_dir / "conf"
     assert sorted(p.name for p in conf.iterdir()) == ["app.yaml", "limits.yaml", "reserve.yaml"], \
@@ -988,10 +994,8 @@ def test_a_settings_set_with_an_unknown_name_is_not_written_anywhere(box, name):
 
 
 def test_every_known_settings_set_is_written(box):
-    bot = {"env": {"BOT_TOKEN": TOKEN, "ADMIN_ID": 77},
-           "conf": {n: {n: {"on": True}} for n in pkgbot.CONF_FILES}}
     iface = pkgvpn.build([("awg0", LIVE)], admin=["10.8.1.2"], dns=["10.8.1.1"], upstreams=["198.51.100.53"], tz="")
-    box.write_package(parts={"vpn": iface, "bot": bot})
+    box.write_package(parts=pkg4kit.parts(iface, conf={n: {n: {"on": True}} for n in pkgbot.CONF_FILES}))
     assert box.open(**box.points(1), set_record=False) == 0, box.out
     names = {p.stem for p in (box.run_dir / "conf").iterdir()} - {"app", "reserve"}
     assert names == set(pkgbot.CONF_FILES), f"белый список отсёк известные наборы: {set(pkgbot.CONF_FILES) - names}"
@@ -1002,14 +1006,14 @@ def test_every_known_settings_set_is_written(box):
                                                   "rf_block_minutes": 2, "ready": True}],
                          ids=["absent", "junk", "digits"])
 def test_the_guest_gets_the_primary_quorum_digits_and_nothing_else(box, sent):
-    """Цифры кворума основы (app_guest.reserve) — в reserve.yaml гостя: на резерве он ведёт её
+    """Цифры кворума основы (часть app_guest) — в reserve.yaml гостя: на резерве он ведёт её
     линию; разбор заново через Timing — чужие ключи и не числа не проходят, без цифр — умолчания."""
     import yaml
     from awgbot.util.quorum.timing import Timing
-    bot = {"env": {"BOT_TOKEN": TOKEN, "ADMIN_ID": 77}, "conf": {},
-           "app_guest": {} if sent is None else {"reserve": sent}}
     iface = pkgvpn.build([("awg0", LIVE)], admin=["10.8.1.2"], dns=["10.8.1.1"], upstreams=["198.51.100.53"], tz="")
-    box.write_package(parts={"vpn": iface, "bot": bot})
+    parts = pkg4kit.parts(iface)
+    parts["app_guest"] = {} if sent is None else {"agent/reserve.yaml": sent}      # часть как есть — разбор на приёме
+    box.write_package(parts=parts)
     assert box.open(**box.points(1), set_record=False) == 0, box.out
     got = yaml.safe_load((box.run_dir / "conf" / "reserve.yaml").read_text(encoding="utf-8"))
     assert set(got) == {"quorum", "rf_block_minutes"}, got

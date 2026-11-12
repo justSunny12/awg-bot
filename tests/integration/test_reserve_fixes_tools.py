@@ -54,7 +54,7 @@ __all__ = ["lab", "live", "opener", "paired", "pool"]
 @pytest.mark.parametrize("token", [TOKEN + "\nADMIN_ID=1", TOKEN + " x", "\t" + TOKEN, "1:" + "A" * 140],
                          ids=["newline", "space", "tab", "too-long"])
 def test_a_token_that_is_not_one_short_line_fails_before_the_store_is_written(opener, token):
-    opener.write_package(env={"BOT_TOKEN": token, "ADMIN_ID": 77})
+    opener.write_package(token=token)
     assert opener.open(**opener.points(1)) == 1
     assert "токен бота в пакете не того вида" in opener.out, opener.out
     assert not (rsvzone.RUN_DIR / "env").exists(), "env гостя записан с подложенной строкой"
@@ -62,7 +62,7 @@ def test_a_token_that_is_not_one_short_line_fails_before_the_store_is_written(op
 
 
 def test_a_normal_token_still_opens(opener):
-    opener.write_package(env={"BOT_TOKEN": TOKEN, "ADMIN_ID": 77})
+    opener.write_package(token=TOKEN)
     assert opener.open(**opener.points(1)) == 0, opener.out
     assert (rsvzone.RUN_DIR / "env").read_text(encoding="utf-8") == f"BOT_TOKEN={TOKEN}\nADMIN_ID=77\n"
 

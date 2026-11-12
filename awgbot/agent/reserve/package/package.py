@@ -11,11 +11,18 @@ package.py — часть пакета reserve (см. __init__): пакет пе
 `reserve/out/base-<gen>.db` до подтверждения следующего — по нему считается
 слияние при возврате.
 
+Части пакета (`pkg4`, версия записи 3): `vpn`, настройки `conf.agent`, `conf.bot`,
+`app_guest` (по файлам каталогов частей, confparts), `lists`, реплика `db` и при
+журнале — `jrn`. Номера аккаунта администратора в пакете нет.
+
 Резерв: части складываются в сессии, целый пакет проверяется по отпечатку
 (заголовок открыт, ключей нет), кладётся в `reserve/guest.pkg` (0600), отметка
 (поколение, отпечаток, поколение `M`) — в `rsv_pkg_in`; ответ — `pkg_ok` / `pkg_bad`.
+Пакет прежней версии записи, оставшийся на диске с прошлого выпуска, — не «на
+месте» и снимается первым тактом (без хранилища журнала основы): `st` говорит
+«пакета нет», и основа присылает новый.
 
-Журнал (`jrn1` у обеих сторон, journal/ship): пакет — снимок `pkg3`. Запись в
+Журнал (`jrn1` у обеих сторон, journal/ship): пакет — снимок с частью `jrn`. Запись в
 данные пользователей — событие журнала, а не отметка пакета; таймер собирает
 снимок, только если изменились части вне базы или пора плановый снимок
 (`reserve_jrn_snap_due`); в снимке — часть `jrn` (линия, эпоха, номер
@@ -30,10 +37,11 @@ import os
 import time
 
 from awgbot.common import config, settings
-from awgbot.common import backoff
+from awgbot.common import backoff, pairid1
 from awgbot.agent.kernel import rsvkeys
 
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.reserve.package import confparts as pkgconf
 import logging
 from typing import Any
 
@@ -111,6 +119,7 @@ def _pkg_timer_delay() -> float:
 def reserve_pkg_tick(self) -> dict | None:
     """Такт пары: пора ли слать пакет. Возвращает {gen, fp, blob (hex),
     share, m_gen} для отправки частями или None."""
+    self.reserve_pkg_in_prior_drop()
     if not self.reserve_paired() or not self.reserve_online() or (self.reserve_away() and not self._pkg_for_move()):
         return None
     if self.reserve_peer_seen() == "down":
@@ -204,13 +213,13 @@ def _pkg_upstreams() -> list[str]:
     return out[:8]
 
 def _pkg_journal(self) -> bool:
-    """Пакет — снимок журнала (`pkg3`): направление журналом и захват включён."""
+    """Пакет — снимок журнала (с частью `jrn`): направление журналом и захват включён."""
     try:
         return bool(self.reserve_jrn_on() and self.db.jrn_meta()["capture"])
     except Exception as e:                                # noqa: BLE001
         if rsvjrn.schema_too_old(e):                      # база без журнала (копия, тесты) — прежний путь
             return False
-        raise                                             # ошибка базы — не повод собрать pkg2 (резерв снёс бы журнал)
+        raise                                             # ошибка базы — не повод собрать пакет без журнала (резерв снёс бы журнал)
 
 def reserve_pkg_build(self, force: bool = False) -> dict | None:
     """Собрать пакет. Без force — только если логический отпечаток изменился."""
@@ -221,16 +230,14 @@ def reserve_pkg_build(self, force: bool = False) -> dict | None:
         journal = self._pkg_journal()
         vpn_part = pkgvpn.build(self._pkg_ifaces(), admin=self._pkg_admin_addrs(), dns=self._pkg_dns_addrs(),
                                 upstreams=self._pkg_upstreams(), tz=str(config.TZ_NAME or ""))
-        bot_part = {"conf": pkgbot.conf_part(str(config.CONF_DIR)),
-                    "app_guest": pkgbot.guest_part(str(config.CONF_DIR)),
-                    "env": pkgbot.env_part(config.BOT_TOKEN, config.ADMIN_ID),
-                    "lists": pkgbot.lists_part(str(config.DATA_DIR))}
+        conf = pkgconf.build(str(config.CONF_DIR), config.BOT_TOKEN)
+        lists = pkgbot.lists_part(str(config.DATA_DIR))
         import json
 
         def _logical(db: bytes) -> str:
             return hashlib.blake2b(db + json.dumps(
-                [vpn_part, bot_part["conf"], bot_part["app_guest"], bot_part["env"], bot_part["lists"],
-                 int(keys.get("m_gen") or 0), int(keys.get("k_gen") or 0), "pkg3" if journal else "pkg2",
+                [vpn_part, *(conf[p] for p in pkgconf.PARTS), lists,
+                 int(keys.get("m_gen") or 0), int(keys.get("k_gen") or 0), pairid1.PKG, bool(journal),
                  # конверт DNS (его отпечаток — токен в отпечаток пакета открытым не идёт): смена правила,
                  # провайдера, имени записи или адреса сервера — новый пакет и по таймеру
                  hashlib.blake2b(json.dumps(self._pkg_dns_envelope() or {}, sort_keys=True).encode(),
@@ -256,7 +263,7 @@ def reserve_pkg_build(self, force: bool = False) -> dict | None:
                 return None                           # по таймеру без изменений — не уходит
         gen = max(int(sent.get("gen") or 0), int(sent.get("pending_gen") or 0)) + 1
         dns = self._pkg_dns_envelope()
-        parts = {PKG_PART: vpn_part, "bot": bot_part}
+        parts = {PKG_PART: vpn_part, **conf, "lists": lists}
         jrn = {"v": 1, **marks} if journal else None
         if jrn:
             parts["jrn"] = jrn
@@ -408,7 +415,37 @@ def reserve_pkg_in_present(self) -> bool:
     """Пакет второй стороны на месте — переезд к себе возможен (ящик кода проверяет
     reserve_open_block)."""
     pkg_in = self.rsv_get("rsv_pkg_in")
-    return bool(pkg_in.get("gen")) and os.path.exists(guest_pkg_path())
+    rec = _pkg_in_record()
+    return bool(pkg_in.get("gen")) and rec is not None and not 0 < rec < seal.FORMAT   # прежний — данных нет
+
+def _pkg_in_record() -> int | None:
+    """Версия записи пакета второй стороны на диске; None — файла нет, 0 — не прочитать или не пакет."""
+    try:
+        with open(guest_pkg_path(), "rb") as f:
+            return seal.record_of(f.read(5))
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return 0
+
+def reserve_pkg_in_prior_drop(self) -> None:
+    """Пакет второй стороны прежней версии записи (остался после обновления обеих сторон): файл
+    и отметка — прочь, хранилище журнала основы — нет; `st` скажет «пакета нет», основа
+    пришлёт новый. Один раз за процесс (новый пакет прежней версии приём не примет); пока у
+    меня её гость — не трогать: отметка пакета нужна его возврату."""
+    if self.__dict__.get("_rsv_pkg_in_checked") or self.reserve_in() in HOSTING:
+        return
+    rec = _pkg_in_record()
+    if rec is not None and 0 < rec < seal.FORMAT:
+        try:
+            os.unlink(guest_pkg_path())
+        except OSError as e:
+            log.warning("резерв: пакет прежнего выпуска не снят: %s", e)
+            return                                        # следующий такт попробует снова
+        if self.rsv_get("rsv_pkg_in").get("gen"):
+            self.rsv_put("rsv_pkg_in", None)
+        log.info("резерв: снят пакет «%s» прежнего выпуска — жду новый", self.reserve_peer_name())
+    self.__dict__["_rsv_pkg_in_checked"] = True
 
 # ── приём (резерв) ──────────────────────────────────────────────────────
 

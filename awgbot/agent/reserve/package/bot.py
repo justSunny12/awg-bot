@@ -1,12 +1,12 @@
 """
-bot.py — часть бота пакета: реплика БД (едет двоичной частью `db` пакета, не
-внутри JSON), значения настроек по белому списку, env.
+bot.py — данные пакета вне части VPN: реплика БД (едет двоичной частью `db` пакета,
+не внутри JSON), отсев настроек, кэш списков РФ-доступа.
 
 Реплика — согласованный снимок базы (backup API) без таблиц истории и без
 того, что резерву не нужно никогда: закрытых ключей устройств, фразы и ключа
 бэкапов, ключей слотов и заявок сопряжения, состояния обновлений и самого
 резерва, токенов ботов шлюзов. Идентичность едет не вся: участники, их роли,
-привязки Telegram и коды приглашений и передачи устройств — да; привязки
+привязки, общие для пары, и коды приглашений и передачи устройств — да; привязки
 `cli:root` и ключей API, сами ключи API и код администратора — нет (на втором
 сервере `cli:root` — его root, ключи основы там не действуют, код администратора
 живёт минуты и только на своём сервере). Какие строки общие — условие строки
@@ -16,11 +16,12 @@ bot.py — часть бота пакета: реплика БД (едет дв�
 `proto/owners.toml`); новый ключ без неё в пакет не попадает — сторож в
 тестах это проверяет по реальной базе.
 
-Настройки — значения из `conf/*.yaml` по белому списку файлов; строки,
-похожие на пути, отбрасываются: файловые ключи резерв ставит сам. Из
-`reserve.yaml` едут только цифры кворума основы и порт её ответчика
-(`app_guest.reserve`, через Timing — числа известных ключей): гость ведёт её
-линию теми же цифрами, что ушли её шлюзам.
+Настройки — значения из `conf/*.yaml` по таблице пакета (`conftable`, части
+собирает `confparts`); строки, похожие на пути, отбрасываются: файловые ключи
+резерв ставит сам. Из `reserve.yaml` едут только цифры кворума основы и порт её
+ответчика (через Timing — числа известных ключей): гость ведёт её линию теми же
+цифрами, что ушли её шлюзам. Номер аккаунта администратора не едет: участники,
+роли и привязки — в реплике.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ import tempfile
 from typing import Any
 
 from awgbot.agent.kernel import state as _state
+from awgbot.agent.reserve.package import conftable
 from awgbot.proto import owners
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
@@ -46,22 +48,31 @@ GUEST_STATE: tuple[str, ...] = owners.load().state_forms(replica="in")
 # что не едет никогда — сторож: ключ с таким началом в реплике — ошибка сборки. Начала
 # записаны в реестре отдельно от ключей: второй взгляд на случай ключа, записанного едущим по ошибке
 FORBIDDEN_STATE: tuple[str, ...] = owners.load().state_prefixes(replica="never")
-# файлы настроек, значения которых едут (`conf/<имя>.yaml`)
-CONF_FILES: tuple[str, ...] = ("subscription", "grace", "limits", "pause", "quiet_hours", "notifications",
-                               "email", "resource_alerts")
+# Белые списки приёма — из таблицы пакета (conftable.MAP), не своим перечнем.
+_CONF = (conftable.AGENT, conftable.BOT)
+# файлы настроек, которые процесс открытия кладёт гостю (`conf/<имя>.yaml`): файлы таблицы целиком,
+# кроме описания бота — оно едет, но у гостя его не читает никто
+CONF_FILES: tuple[str, ...] = tuple(f[:-5] for f, key, part, _tf, _tk in conftable.MAP
+                                    if part in _CONF and not key and f.endswith(".yaml") and f != "bot_identity.yaml")
 # разделы app.yaml, которые едут (без путей)
-APP_SECTIONS: tuple[str, ...] = ("client_config", "routing", "bonus", "timezone")
+APP_SECTIONS: tuple[str, ...] = tuple(dict.fromkeys(key.split(".")[0] for f, key, part, _tf, _tk in conftable.MAP
+                                                    if part in _CONF and f == "app.yaml"))
 FORBIDDEN_CONF: tuple[str, ...] = ("awg", "network", "docker", "backup", "gateway", "updates", "reserve",
                                    "bot_identity", "dnsmasq_conf", "dnsmasq_service", "conf_dir")
-ENV_KEYS: tuple[str, ...] = ("BOT_TOKEN", "ADMIN_ID")
 # Ключи app.yaml из запрещённых разделов, которые гостю всё же нужны: без них
 # гость не соберёт ссылки и конфигурации пользователей (адрес,
 # порт и подсеть — те же, что у основы: клон несёт её интерфейс) и не отличит
 # своего протокола. Ровно этот перечень, ничего с путями.
-APP_GUEST_KEYS: dict[str, tuple[str, ...]] = {
-    "awg": ("protocol_id",),
-    "network": ("server_host", "server_port", "subnet_prefix", "subnet_cidr", "ip_host_start", "ip_host_end"),
-}
+def _guest_keys() -> dict[str, tuple[str, ...]]:
+    out: dict[str, tuple[str, ...]] = {}
+    for f, key, part, _tf, _tk in conftable.MAP:
+        if part == conftable.GUEST and f == "app.yaml":
+            sec, name = key.split(".", 1)
+            out[sec] = out.get(sec, ()) + (name,)
+    return out
+
+
+APP_GUEST_KEYS: dict[str, tuple[str, ...]] = _guest_keys()
 
 
 class BotPartError(ValueError):
@@ -82,56 +93,10 @@ def _clean(obj):
     return obj
 
 
-def conf_part(conf_dir: str) -> dict:
-    """Значения настроек по белому списку: {имя файла: {…}}, app — только разделы."""
-    import yaml
-    out: dict = {}
-    for name in CONF_FILES:
-        path = os.path.join(conf_dir, f"{name}.yaml")
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = yaml.safe_load(f) or {}
-        except (OSError, yaml.YAMLError):
-            continue
-        if isinstance(data, dict):
-            out[name] = _clean(data)
-    try:
-        with open(os.path.join(conf_dir, "app.yaml"), encoding="utf-8") as f:
-            app = yaml.safe_load(f) or {}
-    except (OSError, yaml.YAMLError):
-        app = {}
-    if isinstance(app, dict):
-        out["app"] = {k: _clean(app[k]) for k in APP_SECTIONS if k in app}
-    return out
-
-
-def guest_part(conf_dir: str) -> dict:
-    """Ключи запрещённых разделов app.yaml, нужные гостю (APP_GUEST_KEYS):
-    только скаляры, не пути. Отдельная часть бота (`app_guest`), не внутри
-    значений настроек: сторож «разделов хоста в настройках нет» остаётся строгим."""
-    import yaml
-    try:
-        with open(os.path.join(conf_dir, "app.yaml"), encoding="utf-8") as f:
-            app = yaml.safe_load(f) or {}
-    except (OSError, yaml.YAMLError):
-        return {}
-    out: dict = {}
-    for sec, keys in APP_GUEST_KEYS.items():
-        src = app.get(sec) if isinstance(app, dict) else None
-        if not isinstance(src, dict):
-            continue
-        vals = {k: src[k] for k in keys if k in src and isinstance(src[k], (str, int, float, bool))
-                and not _looks_like_path(src[k])}
-        if vals:
-            out[sec] = vals
-    out["reserve"] = guest_reserve(conf_dir)
-    return out
-
-
 def guest_reserve(conf_dir: str) -> dict:
     """Цифры кворума основы и порт её ответчика (`reserve.quorum`, `reserve.rf_block_minutes`) —
     гостю: на резерве он ведёт её линию теми же цифрами, что ушли её шлюзам документом, а
-    раздел reserve в настройки пакета не едет. Через Timing: только известные ключи, числа."""
+    раздел reserve целиком в настройки пакета не едет. Через Timing: только известные ключи, числа."""
     import yaml
     try:
         with open(os.path.join(conf_dir, "reserve.yaml"), encoding="utf-8") as f:
@@ -178,10 +143,6 @@ def lists_part(data_dir: str) -> dict:
     return out
 
 
-def env_part(token: str, admin_id: int) -> dict:
-    return {"BOT_TOKEN": str(token or ""), "ADMIN_ID": int(admin_id or 0)}
-
-
 def replica(db_path: str) -> bytes:
     """Снимок базы без истории и лишних секретов — байты файла SQLite."""
     return replica_marked(db_path)[0]
@@ -213,7 +174,7 @@ def _jrn_marks(con) -> dict:
 
 def replica_marked(db_path: str) -> tuple[bytes, dict]:
     """Реплика и отметки журнала той же копии: события с номером не больше `i` и
-    дельты с номером не больше `cs` в ней уже учтены (снимок `pkg3`)."""
+    дельты с номером не больше `cs` в ней уже учтены (снимок с частью `jrn`)."""
     fd, tmp = tempfile.mkstemp(prefix="rsv-rep-", suffix=".db")
     os.close(fd)
     try:
@@ -266,7 +227,7 @@ def _strip(con) -> None:
             "DELETE FROM action_log", "DELETE FROM kernel_idem",
             # ключи API основы у гостя не действуют
             "DELETE FROM api_keys")] + [
-            # строки этого хоста в таблицах, где общие не все (привязки не Telegram, код администратора)
+            # строки этого хоста в таблицах, где общие не все (привязки вне условия строки реестра, код администратора)
             (f"DELETE FROM {t} WHERE NOT ({rows_sql(t)})", ()) for t in ROWS]:
         try:
             con.execute(sql, args)
@@ -319,9 +280,10 @@ def assert_clean(db_bytes: bytes) -> None:
             pass
 
 
-def build(db_path: str, conf_dir: str, *, token: str, admin_id: int) -> tuple[dict, bytes]:
-    """Часть бота целиком: (настройки и env — часть-JSON, реплика — байты двоичной
-    части `db` пакета, seal.DB_PART)."""
+def build(db_path: str, conf_dir: str, *, token: str) -> tuple[dict, bytes]:
+    """Настройки и реплика: (части настроек — `conf.agent`, `conf.bot`, `app_guest`;
+    реплика — байты двоичной части `db` пакета, seal.DB_PART)."""
+    from awgbot.agent.reserve.package import confparts
     db = replica(db_path)
     assert_clean(db)
-    return {"conf": conf_part(conf_dir), "env": env_part(token, admin_id)}, db
+    return confparts.build(conf_dir, token), db

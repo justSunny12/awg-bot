@@ -20,7 +20,7 @@ import types
 
 import pytest
 
-from awgbot.common import config
+from awgbot.common import config, pairid1
 from awgbot.domain.services.reserve import package
 from awgbot.infra import awg
 from awgbot.util import pairproto, rsvkeys
@@ -388,11 +388,10 @@ def test_the_package_opens_with_k_from_m_and_carries_no_host_secrets(paired, mak
     assert (head.pkg_gen, head.m_gen, head.digest) == (built["gen"], int(keys["m_gen"]), built["fp"])
     assert seal.open_k(blob, bytes.fromhex(keys["m"])) == bytes.fromhex(keys["k"])
     parts = seal.open_parts(blob, bytes.fromhex(keys["k"]))
-    assert set(parts) == {"vpn", "bot"}
-    assert set(parts["bot"]) == {"conf", "app_guest", "env", "lists"}, "база внутри JSON части бота"
+    assert set(parts) == set(pairid1.PKG_PARTS) - pairid1.PKG_PARTS_OPTIONAL - {seal.DB_PART}, "база внутри JSON части"
     db = seal.open_blob(blob, bytes.fromhex(keys["k"]), seal.DB_PART).read()
     assert db[:16] == b"SQLite format 3\x00", "реплика — не двоичной частью"
-    assert parts["bot"]["lists"].get("tun_domains") == ["gosuslugi.ru"], \
+    assert parts["lists"].get("tun_domains") == ["gosuslugi.ru"], \
         "кэш списков РФ-доступа не уехал гостю — маршрутизация в зоне без базового списка"
     assert parts["vpn"]["ifaces"][0]["addr"] == "10.8.1.1/24"
     assert "DUMMY-phrase" not in db.decode("latin-1"), "фраза бэкапов уехала в реплике"

@@ -1,4 +1,4 @@
-"""Упаковка пакета переезда (util/rsvpkg/seal.py), формат 2: заголовок с `K`
+"""Упаковка пакета переезда (agent/reserve/package/seal.py), версия записи 3: заголовок с `K`
 под `M`, части-JSON и двоичные части (реплика базы `db` — байтами, не hex внутри
 JSON) под `K`, конверт DNS под `M`, отпечаток, добивка до ступени 64 КБ, потолок
 16 МБ; шифрованный снимок гостя под `K` — метаданные и база
@@ -23,6 +23,7 @@ import zlib
 
 import pytest
 
+from awgbot.common import pairid1
 from awgbot.util import rsvkeys
 from awgbot.util.rsvpkg import seal
 
@@ -234,22 +235,49 @@ def test_a_part_name_twice_is_not_built(keys):
         seal.seal({"db": {}}, k=k, m=m, pkg_gen=1, m_gen=1, blobs={"db": b"x"})
 
 
-def test_a_package_of_the_previous_format_is_refused_without_reading_it(keys):
-    """Формат 1 (база hex внутри JSON) снят целиком: такой пакет — «другой формат»,
-    а не попытка прочесть части по прежней раскладке."""
+@pytest.mark.parametrize("prior", [1, 2])
+def test_a_package_of_a_previous_record_version_is_refused_without_reading_it(keys, prior):
+    """Версии записи 1 (база hex внутри JSON) и 2 (настройки одной частью бота с номером
+    администратора) сняты целиком: такой пакет — своими словами «прежнего выпуска», до
+    отпечатка и разбора, а не попытка прочесть части по прежней раскладке."""
     m, k = keys
     blob = bytearray(_blob(keys))
-    blob[4] = 1
+    blob[4] = prior
     body = bytes(blob[:-32])
     import hashlib
     old = body + hashlib.blake2b(body, digest_size=32, person=seal._PERSON).digest()
-    with pytest.raises(seal.PackageError, match="другой формат"):
-        seal.header(old)
-    with pytest.raises(seal.PackageError, match="другой формат"):
-        seal.open_parts(old, k)
-    snap = bytearray(seal.snapshot_seal(k, {"pkg_gen": 1}, DB))
-    snap[4] = 1
-    assert seal.snapshot_db_size(bytes(snap)) == 0
-    with pytest.raises(seal.PackageError, match="другой формат"):
-        seal.snapshot_open(k, bytes(snap))
-    assert seal.FORMAT == 2
+    for open_ in (seal.header, lambda b: seal.open_parts(b, k), lambda b: seal.open_k(b, m)):
+        with pytest.raises(seal.PackageError) as e:
+            open_(old)
+        assert str(e.value) == seal.PRIOR
+    with pytest.raises(seal.PackageError) as e:
+        seal.header(bytes(blob))                           # и с испорченным отпечатком — те же слова
+    assert str(e.value) == seal.PRIOR
+    assert seal.record_of(old) == prior and seal.record_of(_blob(keys)) == seal.FORMAT == pairid1.PKG_RECORD
+    assert seal.record_of(b"DUMMY") == 0 and seal.record_of(b"AWG") == 0
+
+
+def test_a_package_of_an_unknown_version_is_another_format(keys):
+    _m, k = keys
+    blob = bytearray(_blob(keys))
+    blob[4] = seal.FORMAT + 1
+    body = bytes(blob[:-32])
+    import hashlib
+    newer = body + hashlib.blake2b(body, digest_size=32, person=seal._PERSON).digest()
+    with pytest.raises(seal.PackageError) as e:
+        seal.header(newer)
+    assert str(e.value) != seal.PRIOR
+
+
+def test_the_snapshot_keeps_its_own_record_version(keys):
+    """Снимок `rep.bin` — своя версия записи (не пакета): прежний снимок открывается, чужая
+    версия — «другой формат»."""
+    _m, k = keys
+    snap = seal.snapshot_seal(k, {"pkg_gen": 1}, DB)
+    assert snap[4] == seal.SNAP_FORMAT == 2 != seal.FORMAT
+    assert seal.snapshot_open(k, snap)[1].read() == DB
+    bad = bytearray(snap)
+    bad[4] = 1
+    assert seal.snapshot_db_size(bytes(bad)) == 0
+    with pytest.raises(seal.PackageError):
+        seal.snapshot_open(k, bytes(bad))

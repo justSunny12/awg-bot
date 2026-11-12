@@ -53,8 +53,9 @@ reserve open` (root, без песочницы; на непустом храни
     "channel_port": 8787                     порт канала шлюзов (пересылка в зону)
 
 Шаги и строки хода (stdout и open.status): `m` → `k` → `parts` → `store`
-(env, conf, data — база и кэш списков РФ-доступа `routing-<вид>.lst` из части
-бота: источники списков гостю недоступны, — ключ, вебхук, пул) → `clone_up`
+(conf, data — база и кэш списков РФ-доступа `routing-<вид>.lst` из части
+`lists`: источники списков гостю недоступны, — ключ, вебхук, пул; после журнала —
+env: токен бота основы и номер её администратора по базе) → `clone_up`
 (--take: клон, veth, dnsmasq, юнит бота основы) → `record_try` → `record_set` → `record_fact` → `done`; отказ — `fail
 <причина>`, код 1. При готовом `k` вместо `m` → `k` — шаг `k_given`; по конверту — `eph` → `k_sealed`. Ждёт
 факта записи у авторитетного сервера до 30 минут; по факту кладёт отметку
@@ -90,11 +91,11 @@ false, нет `target_ip` или провайдера — переезд кно�
 скрипту в GUEST_EXTRA («имя=cidr …»); `clone_up` пишет их список в поле
 `ifaces`. В app.yaml гостя второй интерфейс — `awg.migration_interface` с
 `migration_subnet_prefix` из его адреса: гость ведёт
-устройства на обоих. reserve.yaml гостя — цифры кворума основы из
-`app_guest.reserve` пакета, разобранные заново (util/rsvpkg/bot.py
+устройства на обоих. reserve.yaml гостя — цифры кворума основы из части
+`app_guest` пакета, разобранные заново (agent/reserve/package/bot.py
 guest_reserve_norm: только числа известных ключей); раздела нет — умолчания.
 Снимок `rep.bin` новее пакета (перезагрузка резерва во время обслуживания)
-— база гостя из него, а не из пакета. Пакет-снимок журнала (`pkg3`, часть
+— база гостя из него, а не из пакета. Пакет-снимок журнала (часть
 `jrn`) — база гостя по журналу (util/rsvjrn/opener): снимок + события основы
 из `reserve/jrn/` (виден только на чтение) + журнал данных гостя + пачки
 счётчиков, строка эпохи (переезд кнопкой — гость следует за основой до
@@ -103,24 +104,29 @@ guest_reserve_norm: только числа известных ключей); р
 `jgap` и `jlost` в шагах `clone_up` и `done`: бот резерва говорит о нём
 админу резерва и основе, а не молчит; там же, когда не ноль, — записи гостя,
 отложенные хвостом (`jtail`), события основы — её хвост (`jbtail`), записи гостя
-за разрывом его журнала (`jggap`): их бот резерва пишет строкой журнала. Наборы настроек из части бота ложатся в
-хранилище только с именами из белого списка пакета (util/rsvpkg/bot.py
-CONF_FILES): имя из пакета второй стороны путём не становится. `M` и
+за разрывом его журнала (`jggap`): их бот резерва пишет строкой журнала. Части
+пакета — `pkg4` (common/pairid1 PKG_PARTS; прежняя версия записи — отказ до разбора);
+настройки частей `conf.agent`, `conf.bot`, `app_guest` раскладываются гостю
+таблицей пакета обратно (agent/reserve/package/conftable), наборы ложатся в
+хранилище только с именами из белого списка (CONF_FILES): имя из пакета второй
+стороны путём не становится. Номер администратора гостя — по базе после журнала
+(infra/rsvproc/guestadmin: основная привязка Telegram участника с ролью
+администратора); привязки нет — отказ до подъёма зоны. `M` и
 настройка провайдера DNS (с токеном) отбрасываются, как только сделали своё;
 TTL записи — в `pkg.json` хранилища (гость держит по нему паузу перед
 «переподключи VPN»): из конверта DNS, а на пути с `k` — из поля `dns.ttl`
 входа (бот резерва кладёт туда `ttl` из `go` основы).
 
-Токен бота основы из части бота — одна строка без пробелов, не длиннее 128
+Токен бота основы из части `conf.bot` — одна строка без пробелов, не длиннее 128
 знаков (он ложится строкой в env юнита гостя); иначе отказ «токен бота в
 пакете не того вида».
 
 Ничего открытого наружу не возвращает: ни ключей, ни частей; память с `M` и
 `K` затирается по выходу насколько это возможно в Python.
 
-Части без `M`, `K`, конверта и токена провайдера — ход и отказ, вход (файл
-или stdin), app.yaml гостя, сертификат вебхука (выпускает служба хоста), пул
-Telegram — в infra/rsvproc; здесь —
+Части без `M`, `K`, конверта и токена провайдера — ход и отказ, аргументы и вход
+(файл или stdin), настройки гостя, номер администратора по базе, сертификат
+вебхука (выпускает служба хоста), пул Telegram — в infra/rsvproc; здесь —
 снятие ключей, разбор частей пакета, запись секретов в хранилище и запись DNS.
 """
 from __future__ import annotations
@@ -133,8 +139,10 @@ import sys
 import time
 
 from awgbot.infra.rsvproc.status import OpenError, _RECORD, _fail, _fail_err, _step
-from awgbot.infra.rsvproc.intake import _read_input, _read_line_within, store_fresh_check
-from awgbot.infra.rsvproc.guestconf import DEFAULT_TG_POOL, _guest_app_yaml, _host_pool, _make_cert, _yaml_dump
+from awgbot.infra.rsvproc.intake import _args, _read_input, _read_line_within, store_fresh_check
+from awgbot.infra.rsvproc.guestconf import DEFAULT_TG_POOL, _guest_app_yaml, _host_pool, _make_cert  # noqa: F401
+from awgbot.infra.rsvproc.guestconf import write_conf, write_lists
+from awgbot.infra.rsvproc.guestadmin import NoAdmin, admin_tg
 from awgbot.infra.rsvproc.record import FACT_RETRY_S, auth_has, wait_unknown
 
 TARGET_WAIT_S = 30 * 60
@@ -142,7 +150,7 @@ FACT_POLL_S = (15, 40)
 K_WAIT_S = 120                  # конверт с K от основы после публикации разового ключа
 
 # имена процесса для вызывающих и подмен — и вынесенные в infra/rsvproc (берут их по-прежнему отсюда)
-__all__ = ["main", "run", "OpenError", "recover_keys", "await_sealed_k", "fill_store", "set_record", "wait_fact",
+__all__ = ["main", "run", "OpenError", "recover_keys", "await_sealed_k", "fill_store", "guest_env", "set_record", "wait_fact",
            "auth_has", "wait_unknown", "DEFAULT_TG_POOL", "TARGET_WAIT_S", "FACT_POLL_S", "FACT_RETRY_S", "K_WAIT_S"]
 
 
@@ -272,40 +280,24 @@ def _journal(k: bytes, jrn: dict, *, button: bool) -> dict:
     return {"jgap": int(res.gap_n or 0), "jlost": int(res.lost), **more}
 
 
-def fill_store(data: dict, k: bytes, parts: dict, db, iface: str, extra: list | None = None) -> None:
+def fill_store(data: dict, k: bytes, parts: dict, db, iface: str, extra: list | None = None) -> str:
     """Хранилище гостя из частей пакета; `db` — база (seal.Packed: распаковка потоком в
-    `data/bot.db`, или байты — ручной запуск и тесты)."""
+    `data/bot.db`, или байты — ручной запуск и тесты). Возвращает токен бота основы:
+    окружение гостя пишет `guest_env` — после журнала, с номером администратора по базе."""
+    from awgbot.agent.reserve.package import confparts, conftable
     from awgbot.infra import rsvzone
-    from awgbot.util.rsvpkg import bot as pkgbot
-    bot = parts.get("bot") or {}
-    env = bot.get("env") or {}
-    token, admin_id = str(env.get("BOT_TOKEN") or ""), int(env.get("ADMIN_ID") or 0)
-    if not token or not admin_id:
-        raise OpenError("в части бота нет токена или ADMIN_ID")
+    token = str((confparts.back(parts, conftable.BOT).get(conftable.ENV) or {}).get("BOT_TOKEN") or "")
+    if not token:
+        raise OpenError("в части бота нет токена")
     if any(ch.isspace() for ch in token) or len(token) > 128:
         raise OpenError("токен бота в пакете не того вида")     # файл env юнита — только одна строка токена
     run = rsvzone.RUN_DIR
-    rsvzone.write_private(run / "env", f"BOT_TOKEN={token}\nADMIN_ID={admin_id}\n")
-    conf = bot.get("conf") or {}
-    for name, vals in conf.items():
-        # только известные имена наборов (pkgbot.CONF_FILES): имя из пакета второй
-        # стороны — не путь, запись не выходит за хранилище
-        if name == "app" or not isinstance(vals, dict) or name not in pkgbot.CONF_FILES:
-            continue
-        rsvzone.write_private(run / "conf" / f"{name}.yaml", _yaml_dump(vals))
-    tz = str((parts.get("vpn") or {}).get("tz") or "")
-    rsvzone.write_private(run / "conf" / "app.yaml", _guest_app_yaml(conf, bot.get("app_guest") or {}, iface, tz, extra or []))
-    rsv = (bot.get("app_guest") or {}).get("reserve")
-    # цифры кворума основы — её линию гость ведёт ими; разбор заново (Timing): из пакета — только числа известных ключей
-    rsvzone.write_private(run / "conf" / "reserve.yaml",
-                          _yaml_dump(pkgbot.guest_reserve_norm(rsv if isinstance(rsv, dict) else {})))
+    write_conf(parts, iface, str((parts.get("vpn") or {}).get("tz") or ""), extra or [])
     if isinstance(db, (bytes, bytearray)):
         rsvzone.write_private(run / "data" / "bot.db", bytes(db))
     else:
         rsvzone.write_private_with(run / "data" / "bot.db", db.write_to)
-    for kind, lines in (bot.get("lists") or {}).items():          # кэш списков РФ-доступа — гостю
-        if isinstance(kind, str) and kind.replace("_", "").isalnum() and isinstance(lines, list):
-            rsvzone.write_private(run / "data" / f"routing-{kind}.lst", "\n".join(str(x) for x in lines) + "\n")
+    write_lists(parts.get("lists"))
     rsvzone.write_private(rsvzone.K_FILE, k.hex())
     from awgbot.util import timeutil
     rsvzone.write_private(run / "pkg.json", json.dumps({"pkg_gen": int(data.get("_pkg_gen") or 0),
@@ -324,6 +316,15 @@ def fill_store(data: dict, k: bytes, parts: dict, db, iface: str, extra: list | 
             mark.unlink()
         except OSError:
             pass
+    return token
+
+
+def guest_env(token: str) -> None:
+    """Окружение юнита гостя: токен бота основы и номер её администратора — по базе гостя
+    после журнала (guestadmin); привязки Telegram у администратора нет — NoAdmin."""
+    from awgbot.infra import rsvzone
+    admin_id = admin_tg(rsvzone.RUN_DIR / "data" / "bot.db")
+    rsvzone.write_private(rsvzone.RUN_DIR / "env", f"BOT_TOKEN={token}\nADMIN_ID={admin_id}\n")
 
 
 def set_record(dns: dict, target_ip: str) -> None:
@@ -346,7 +347,7 @@ def wait_fact(name: str, target_ip: str, budget_s: float = TARGET_WAIT_S) -> boo
 
 
 def run(data: dict) -> int:
-    from awgbot.common import config
+    from awgbot.common import config, pairid1
     from awgbot.infra import rsvzone
     from awgbot.util.rsvpkg import seal, vpn as pkgvpn
     _RECORD.clear()
@@ -372,8 +373,9 @@ def run(data: dict) -> int:
             _step("k", pkg_gen=head.pkg_gen)
         parts = seal.open_parts(blob, k)
         vpn = pkgvpn.check(parts.get("vpn"))
-        if not isinstance(parts.get("bot"), dict):
-            raise OpenError("в пакете нет части бота")
+        for name in pairid1.PKG_PARTS:                        # база — двоичной частью, журнал — по выбору основы
+            if name not in pairid1.PKG_PARTS_OPTIONAL and name != seal.DB_PART and not isinstance(parts.get(name), dict):
+                raise OpenError(f"в пакете нет части {name}")
         _step("parts", ifaces=",".join(i["name"] for i in vpn["ifaces"]))
         dns = dict(data.get("dns") or {})
         if m and not dns:
@@ -403,9 +405,10 @@ def run(data: dict) -> int:
     try:
         rsvzone.store(rsvzone.store_mb(db_len))              # хранилище — под эту базу, до записи в него
         data["_pkg_gen"] = head.pkg_gen
-        fill_store(data, k, parts, db, iface["name"], extra)
+        token = fill_store(data, k, parts, db, iface["name"], extra)
         del db                                                # сжатая база в памяти — до записи, не дольше
         jinfo = _journal(k, jrn, button=sealed_path) if jrn is not None else {}
+        guest_env(token)                                      # администратор — по базе после журнала
         _step("store", from_snapshot=int(from_snapshot))
         try:                                                  # база после журнала — её размер, не снимка
             db_size = (rsvzone.RUN_DIR / "data" / "bot.db").stat().st_size
@@ -418,6 +421,8 @@ def run(data: dict) -> int:
                      probe_addr=str(iface.get("probe_resp") or ""), probe_port=int(data.get("probe_port") or 0),
                      memory_mb=rsvzone.guest_memory_mb(db_size), store_size_mb=rsvzone.store_mb(db_size))
         _step("clone_up", iface=iface["name"], port=iface["port"], ifaces=",".join([iface["name"]] + [x["name"] for x in extra]), **jinfo)
+    except NoAdmin as e:                                      # до подъёма зоны: гость без администратора не стартует
+        return _fail(str(e))
     except (rsvzone.ZoneError, OpenError, OSError) as e:
         return _fail(f"зона: {e}")
     except seal.PackageError as e:
@@ -467,18 +472,6 @@ def run(data: dict) -> int:
     rsvzone.guest_put("tg_take", "1")
     _step("done", **jinfo)
     return 0
-
-
-def _args(argv: list[str]) -> tuple[str | None, str | None]:
-    """`--input <файл>` и `--line <файл>` — их называет служба хоста; иное — отказ."""
-    got: dict[str, str] = {}
-    rest = list(argv)
-    while rest:
-        flag = rest.pop(0)
-        if flag not in ("--input", "--line") or not rest or flag in got:
-            raise OpenError(f"аргументы не те: {flag}")
-        got[flag] = rest.pop(0)
-    return got.get("--input"), got.get("--line")
 
 
 def main(argv: list[str] | None = None) -> int:

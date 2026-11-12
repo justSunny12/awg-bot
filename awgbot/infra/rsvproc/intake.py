@@ -1,5 +1,5 @@
-"""intake.py — часть пакета rsvproc (см. __init__): вход процесса открытия и
-вторая строка (конверт с K от основы) не позже срока.
+"""intake.py — часть пакета rsvproc (см. __init__): аргументы, вход процесса
+открытия и вторая строка (конверт с K от основы) не позже срока.
 
 Процесс запускает служба хоста: вход — файлом в её каталоге в памяти, вторая
 строка — файлом рядом, который появляется, когда агент её передал; оба процесс
@@ -109,3 +109,15 @@ def _read_line_within(budget_s: float, path: str | None = None) -> str:
         ready, _w, _x = select.select([sys.stdin], [], [], min(left, 5.0))
         if ready:
             return sys.stdin.readline()
+
+
+def _args(argv: list[str]) -> tuple[str | None, str | None]:
+    """`--input <файл>` и `--line <файл>` — их называет служба хоста; иное — отказ."""
+    got: dict[str, str] = {}
+    rest = list(argv)
+    while rest:
+        flag = rest.pop(0)
+        if flag not in ("--input", "--line") or not rest or flag in got:
+            raise OpenError(f"аргументы не те: {flag}")
+        got[flag] = rest.pop(0)
+    return got.get("--input"), got.get("--line")

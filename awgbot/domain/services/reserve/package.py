@@ -38,7 +38,7 @@ _m.ReservePackageMixin = _wire.mixin('ReservePackageMixin', _m, '',
         '_pkg_store_base', '_pkg_prune_reps', '_pkg_prune_bases', 'reserve_pkg_ok',
         'reserve_pkg_bad', 'reserve_pkg_retry_clear', 'reserve_pkg_zone_freed',
         'reserve_pkg_resend_if_stale', 'reserve_pkg_in_present', 'reserve_pkg_in',
-        'reserve_pkg_in_drop',
+        'reserve_pkg_in_drop', 'reserve_pkg_in_prior_drop',
     ),
     statics=(
         '_pkg_timer_delay', '_pkg_dns_addrs', '_pkg_upstreams', 'pkg_too_big',

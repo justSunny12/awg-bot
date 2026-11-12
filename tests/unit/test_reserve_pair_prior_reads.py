@@ -77,14 +77,14 @@ def test_the_prior_release_accepts_the_current_st_and_sees_the_side_it_describes
     assert st_now["admin_id"] == ADMIN and "admin_id" in seen["kept"], seen
 
 
-def test_the_prior_release_lets_its_users_go_to_the_newer_server_and_refuses_the_reverse(prior, st_now):
-    """Матрица 4.2.0 на нынешнем `st`: «новый принимает старого» — пользователи тега к
-    нынешнему серверу готовы, обратно — нет по выпуску. Это и закрывает урезанная
-    форма: нынешний сервер после смены схемы базы прежний пакет уже не прочтёт."""
+def test_the_prior_release_shares_no_package_format_with_the_current_st(prior, st_now):
+    """Матрица 4.2.0 на нынешнем `st`: общего формата пакета нет (у нынешнего сервера —
+    один `pkg4`), и ни одно направление не готово — пользователи тега не уйдут к серверу,
+    который его пакет не прочтёт, даже если урезанная форма `st` до него не дошла."""
     seen = prior.st(st_now, sender=priorkit.INVITER)
-    assert seen["out"] == {"ready": True, "by": "", "why": ""}, seen["out"]
-    assert (seen["in"]["ready"], seen["in"]["by"]) == (False, "older"), seen["in"]
-    assert seen["pkg_common"] and seen["hosting_missing"] == [], seen
+    assert seen["pkg_common"] == "" and seen["hosting_missing"] == [], seen
+    assert (seen["out"]["ready"], seen["out"]["by"]) == (False, "other"), seen["out"]
+    assert (seen["in"]["ready"], seen["in"]["by"]) == (False, "other"), seen["in"]
 
 
 def test_the_prior_release_ignores_the_floor_field_of_the_current_st(prior, st_now):
@@ -134,7 +134,8 @@ def test_an_unknown_field_in_st_is_dropped_silently_by_the_prior_release(prior, 
 def test_unknown_capabilities_pass_the_prior_dictionary_and_are_only_names_to_it(prior, st_now):
     """Возможности `id1` и `pkg4` словарь 4.2.0 пропускает; матрица тега их не знает
     и по ним не судит — готовность решают его собственные имена."""
-    seen = prior.st({**st_now, "caps": list(st_now["caps"]) + [pairid1.CAP, pairid1.PKG]}, sender=priorkit.INVITER)
+    known = list(pairid1.CAPS_PRIOR) + list(pairid1.JOURNAL_CAPS_PRIOR)   # имена, по которым тег судит
+    seen = prior.st({**st_now, "caps": known + [pairid1.CAP, pairid1.PKG]}, sender=priorkit.INVITER)
     _accepted(seen, "st с незнакомыми возможностями")
     assert seen["peer"]["caps"][-2:] == [pairid1.CAP, pairid1.PKG], seen["peer"]["caps"]
     assert seen["out"]["ready"] is True, "незнакомые имена изменили суждение матрицы тега"

@@ -49,10 +49,11 @@ from awgbot.common import config
 from awgbot.infra.db import Database
 from awgbot.util import rsvkeys
 from awgbot.util.rsvpkg import bot as pkgbot, seal, vpn as pkgvpn
+from awgbot.agent.reserve.package import confparts
 tmp = tempfile.mkdtemp()
 db = Database(os.path.join(tmp, "src.db")); db.init_schema()
 cid = db.create_client("Аня", 3, "2026-01-01T00:00:00+03:00", "2099-01-01T00:00:00+03:00", "LAB-A")
-db.activate_client(cid, 880002); path = db.path; db.close()
+db.activate_client(cid, 880002); db.admin_sync(880001); path = db.path; db.close()   # администратор — участник реплики
 live = f"""[Interface]
 PrivateKey = {os.environ['LAB_PRIV']}
 Address = 10.8.1.1/24
@@ -74,9 +75,9 @@ AllowedIPs = 10.8.1.2/32
 """
 m = rsvkeys.new_master(); q = rsvkeys.QuorumGen.new(1, 2); k = seal.new_k()   # M и многочлен Mq кворума (порог 2)
 vpn = pkgvpn.build([("awg0", live)], admin=["10.8.1.2"], dns=["10.8.1.1"], upstreams=["198.51.100.53"], tz="UTC")
-botpart = {"conf": {}, "app_guest": {"network": {"server_host": "203.0.113.7", "server_port": 45877}},
-           "env": {"BOT_TOKEN": os.environ["LAB_TOKEN"], "ADMIN_ID": 880001}}
-blob = seal.seal({"vpn": vpn, "bot": botpart}, k=k, m=m, pkg_gen=1, m_gen=1, blobs={seal.DB_PART: pkgbot.replica(path)})
+conf = confparts.pack({"env": {"BOT_TOKEN": os.environ["LAB_TOKEN"]}},
+                      {"app.yaml": {"network": {"server_host": "203.0.113.7", "server_port": 45877}}})
+blob = seal.seal({"vpn": vpn, **conf, "lists": {}}, k=k, m=m, pkg_gen=1, m_gen=1, blobs={seal.DB_PART: pkgbot.replica(path)})
 os.makedirs(os.path.join(config.DATA_DIR, "reserve"), exist_ok=True)
 open(os.path.join(config.DATA_DIR, "reserve", "guest.pkg"), "wb").write(blob)
 x1, y1 = q.reserve_point(); x2, y2 = q.gateway_point(1)

@@ -37,8 +37,8 @@ log = logging.getLogger("awgbot.domain.services.reserve.compat")   # имя жу
 # pult1 — пульт у основы: поле `tg_pult` в `st` и слово `pult_back` (основа отдаёт Telegram гостю)
 # id1 — новая форма канала пары (common/pairid1): администратор назван описателем идентичности; второй
 # стороне без неё переезд, голосование и журнал не идут
-CAPS: tuple[str, ...] = ("pair1", "pkg2", "zone1", "guest1", "keys1", "peer1", "hook1", "seal1", "quo1", "ret1", "pult1",
-                         pairid1.CAP)
+# pkg4 — один формат пакета (версия записи 3): журнал — его частью `jrn`, есть она или нет
+CAPS: tuple[str, ...] = pairid1.CAPS
 
 
 def peer_can(peer: dict, cap: str) -> bool:
@@ -57,10 +57,10 @@ def peer_below_floor(peer: dict) -> bool:
     них нет. Ей не идут пакет, журнал, голосование и переезд кнопкой. Возможностей ещё не
     называла — не «ниже»: решать рано, поведение прежнее."""
     return peer_speaks_id1(peer) is False
-# журнал данных (util/rsvjrn): события вместо пакета на каждое изменение, снимок `pkg3`, возврат
+# журнал данных (util/rsvjrn): события вместо пакета на каждое изменение, снимок с частью `jrn`, возврат
 # без слияния — объявляется, только если у SQLite есть JSON-функции и захват событий встал
-JOURNAL_CAPS: tuple[str, ...] = ("pkg3", "jrn1")
-PKG_FORMATS: tuple[str, ...] = ("pkg2", "pkg3")    # по старшинству: последний — самый новый
+JOURNAL_CAPS: tuple[str, ...] = (pairid1.JOURNAL,)
+PKG_FORMATS: tuple[str, ...] = pairid1.PKG_FORMATS    # по старшинству: последний — самый новый
 
 
 _JSON_OK: dict = {}

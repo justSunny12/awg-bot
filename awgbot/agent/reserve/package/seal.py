@@ -3,20 +3,20 @@ seal.py — упаковка пакета переезда: заголовок, 
 конверт DNS под `M`, отпечаток, добивка до ступени; шифрованный снимок базы
 (`rep.bin`, финальная реплика) под `K`; обе стороны.
 
-Двоичная запись пакета (формат 2):
+Двоичная запись пакета (версия записи 3, `pkg4`):
 
-    4  метка «AWGK»          1  версия формата (2)
+    4  метка «AWGK»          1  версия записи (3)
     4  поколение пакета      4  поколение M
     2+ SecretBox_M(K): длина и шифротекст (16 + 24 + 32 байта)
     4+ конверт DNS: длина и SecretBox_M(zlib(JSON)); 0 — конверта нет
     4  число частей под K, затем на каждую — 1+ имя, 1 вид, 4+ длина и шифротекст:
-         вид J — SecretBox_K(zlib(JSON)): часть VPN, часть бота без базы, журнал;
+         вид J — SecretBox_K(zlib(JSON)): часть VPN, настройки, списки, журнал;
          вид B — SecretBox_K(8 размер + zlib(байты)): двоичная часть как есть —
          реплика базы `db`, без hex и без JSON
     …  добивка нулями до ступени STEP
    32  отпечаток BLAKE2b всего выше (открыт; по нему сверяют поколение и целостность)
 
-Снимок `rep.bin` (формат 2):
+Снимок `rep.bin` — своя версия записи, от пакета не зависит (SNAP_FORMAT, 2):
 
     4  метка «AWGS»   1  версия (2)   8  размер базы (открыт: по нему бот резерва
                                          ставит потолок памяти гостя, ключа у него нет)
@@ -26,8 +26,10 @@ seal.py — упаковка пакета переезда: заголовок, 
 `Packed`: расшифрована, но сжата, размер известен до распаковки, распаковка —
 потоком в файл (`Packed.write_to`) — процесс открытия на резерве не держит базу
 в памяти ни разу целиком; распаковка больше заявленного размера (или
-MAX_DB) — отказ. Прежнего формата (1: база hex внутри JSON части бота) нет —
-ни сборки, ни чтения: пары создаются только между серверами одного формата.
+MAX_DB) — отказ. Прежних версий записи (1: база hex внутри JSON части бота; 2:
+настройки одной частью бота с номером администратора) нет — ни сборки, ни
+чтения: пакет прежней версии отвергается своими словами до отпечатка
+(`PRIOR`) — на резерве он мог остаться с прошлого выпуска.
 
 Ключ SecretBox из `M` — `rsvkeys.box_key`; `K` — 32 случайных байта. Открыть
 заголовок (поколения, отпечаток, размер) может любой; `K` — тот, у кого `M`
@@ -56,10 +58,13 @@ from nacl.public import PrivateKey, PublicKey, SealedBox
 from nacl.secret import SecretBox
 
 from awgbot.agent.kernel import rsvkeys
+from awgbot.common import pairid1
 
 MAGIC = b"AWGK"
 SNAP_MAGIC = b"AWGS"
-FORMAT = 2
+FORMAT = pairid1.PKG_RECORD      # версия записи пакета
+SNAP_FORMAT = 2                  # версия записи снимка `rep.bin` — своя
+PRIOR = "пакет прежнего выпуска — нужен новый от основы"
 STEP = 64 * 1024
 MAX_SIZE = 16 * 1024 * 1024
 MAX_DB = 4096 * 1024 * 1024      # двоичная часть больше — заведомо мусор (тот же верх, что у хранилища гостя)
@@ -238,10 +243,18 @@ def seal(parts: dict[str, object], *, k: bytes, m: bytes, pkg_gen: int, m_gen: i
     return body + hashlib.blake2b(body, digest_size=_DIGEST, person=_PERSON).digest()
 
 
+def record_of(head: bytes) -> int:
+    """Версия записи по первым байтам пакета (метка и байт версии); 0 — это не пакет."""
+    return int(head[4]) if len(head) >= 5 and bytes(head[:4]) == MAGIC else 0
+
+
 def _check(blob: bytes) -> memoryview:
-    """Тело пакета (без отпечатка) — срезом памяти пакета, без копии."""
+    """Тело пакета (без отпечатка) — срезом памяти пакета, без копии. Пакет прежней
+    версии записи — отказ своими словами до отпечатка и разбора."""
     if len(blob) < 4 + 9 + 2 + 4 + 4 + _DIGEST or len(blob) > MAX_SIZE:
         raise PackageError("пакет не того размера")
+    if 0 < record_of(bytes(blob[:5])) < FORMAT:
+        raise PackageError(PRIOR)
     mv = memoryview(blob)
     body, got = mv[:-_DIGEST], bytes(mv[-_DIGEST:])
     if hashlib.blake2b(body, digest_size=_DIGEST, person=_PERSON).digest() != got:
@@ -335,12 +348,12 @@ def snapshot_seal(k: bytes, meta: dict, db: bytes) -> bytes:
         raise PackageError("метаданные снимка — объект")
     mz = _pack_json(meta)
     plain = struct.pack(">I", len(mz)) + mz + _pack_bytes(bytes(db))
-    return SNAP_MAGIC + struct.pack(">BQ", FORMAT, len(db)) + _box(k, plain)
+    return SNAP_MAGIC + struct.pack(">BQ", SNAP_FORMAT, len(db)) + _box(k, plain)
 
 
 def snapshot_db_size(blob: bytes) -> int:
     """Открытый размер базы снимка (без ключа); 0 — не снимок этого формата."""
-    if len(blob) < _SNAP_HEAD or bytes(blob[:4]) != SNAP_MAGIC or blob[4] != FORMAT:
+    if len(blob) < _SNAP_HEAD or bytes(blob[:4]) != SNAP_MAGIC or blob[4] != SNAP_FORMAT:
         return 0
     (n,) = struct.unpack(">Q", bytes(blob[5:_SNAP_HEAD]))
     return int(n) if n <= MAX_DB else 0
@@ -348,7 +361,7 @@ def snapshot_db_size(blob: bytes) -> int:
 
 def snapshot_open(k: bytes, blob: bytes) -> tuple[dict, Packed]:
     """(метаданные, база) снимка — ключом `K`; база — `Packed` (распаковка потоком)."""
-    if len(blob) < _SNAP_HEAD or bytes(blob[:4]) != SNAP_MAGIC or blob[4] != FORMAT:
+    if len(blob) < _SNAP_HEAD or bytes(blob[:4]) != SNAP_MAGIC or blob[4] != SNAP_FORMAT:
         raise PackageError("снимок: не снимок или другой формат")
     plain = _unbox(k, memoryview(blob)[_SNAP_HEAD:], "снимок")
     try:

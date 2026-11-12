@@ -11,7 +11,7 @@
 #      юнита со своим пространством монтирования, хосту был бы не виден);
 #   4. юнит гостя (awg-bot-guest) запущен скриптом зоны;
 #   5. --wipe снимает хранилище и env;
-#   6. пакет-снимок журнала (pkg3, часть jrn) и события основы после снимка в
+#   6. пакет-снимок журнала (часть jrn) и события основы после снимка в
 #      reserve/jrn/ (как их кладёт бот резерва из jev): процесс открытия в той же
 #      песочнице доходит до done шагом journal, событие после снимка — в базе гостя;
 #   7. в песочнице reserve/jrn/ читается, но не пишется; из каталога данных резерва
@@ -44,13 +44,14 @@ PRIV="$(awg genkey)"; PEERPUB="$(awg genkey | awg pubkey)"
 OUT="$(AWG_BOT_DATA_DIR="$DATA" LAB_PRIV="$PRIV" LAB_PEER="$PEERPUB" LAB_TOKEN="$TOKEN" "$PY" - <<'PYEOF'
 import json, os, tempfile
 from awgbot.common import config
+from awgbot.agent.reserve.package import confparts
 from awgbot.infra.db import Database
 from awgbot.util import rsvkeys
 from awgbot.util.rsvpkg import bot as pkgbot, seal, vpn as pkgvpn
 tmp = tempfile.mkdtemp()
 db = Database(os.path.join(tmp, "src.db")); db.init_schema()
 cid = db.create_client("Аня", 3, "2026-01-01T00:00:00+03:00", "2099-01-01T00:00:00+03:00", "LAB-A")
-db.activate_client(cid, 880002); path = db.path; db.close()
+db.activate_client(cid, 880002); db.admin_sync(880001); path = db.path; db.close()   # администратор — участник реплики
 live = f"""[Interface]
 PrivateKey = {os.environ['LAB_PRIV']}
 Address = 10.8.1.1/24
@@ -72,9 +73,9 @@ AllowedIPs = 10.8.1.2/32
 """
 m = rsvkeys.new_master(); q = rsvkeys.QuorumGen.new(1, 2); k = seal.new_k()   # M и многочлен Mq кворума (порог 2)
 vpn = pkgvpn.build([("awg0", live)], admin=["10.8.1.2"], dns=["10.8.1.1"], upstreams=["198.51.100.53"], tz="UTC")
-botpart = {"conf": {}, "app_guest": {"network": {"server_host": "203.0.113.7", "server_port": 45877}},
-           "env": {"BOT_TOKEN": os.environ["LAB_TOKEN"], "ADMIN_ID": 880001}}
-blob = seal.seal({"vpn": vpn, "bot": botpart}, k=k, m=m, pkg_gen=1, m_gen=1, blobs={seal.DB_PART: pkgbot.replica(path)})
+conf = confparts.pack({"env": {"BOT_TOKEN": os.environ["LAB_TOKEN"]}},
+                      {"app.yaml": {"network": {"server_host": "203.0.113.7", "server_port": 45877}}})
+blob = seal.seal({"vpn": vpn, **conf, "lists": {}}, k=k, m=m, pkg_gen=1, m_gen=1, blobs={seal.DB_PART: pkgbot.replica(path)})
 open(os.path.join(config.DATA_DIR, "reserve", "guest.pkg"), "wb").write(blob)
 x1, y1 = q.reserve_point(); x2, y2 = q.gateway_point(1)
 print(json.dumps({"qpoints": [[x1, y1.hex()], [x2, y2.hex()]], "qbox": q.qbox(m).hex()}))
@@ -137,11 +138,13 @@ from awgbot.util import rsvkeys
 from awgbot.util.rsvjrn import event
 from awgbot.util.rsvjrn.segments import Store
 from awgbot.util.rsvpkg import bot as pkgbot, seal, vpn as pkgvpn
+from awgbot.agent.reserve.package import confparts
 tmp = tempfile.mkdtemp()
 db = Database(os.path.join(tmp, "src.db")); db.init_schema()
 db.jrn_capture_set(True)
 cid = db.create_client("Аня", 3, "2026-01-01T00:00:00+03:00", "2099-01-01T00:00:00+03:00", "LAB-A")
 db.activate_client(cid, 880002)
+db.admin_sync(880001)                                  # администратор — участник реплики, номер гостю — из неё
 rep, marks = pkgbot.replica_marked(db.path)
 marks["cb"] = db.jrn_counts_bn()
 # правка после снимка — только событием в хранилище резерва
@@ -177,9 +180,9 @@ AllowedIPs = 10.8.1.2/32
 """
 m = rsvkeys.new_master(); q = rsvkeys.QuorumGen.new(1, 2)   # M и многочлен Mq кворума (порог 2)
 vpn = pkgvpn.build([("awg0", live)], admin=["10.8.1.2"], dns=["10.8.1.1"], upstreams=["198.51.100.53"], tz="UTC")
-botpart = {"conf": {}, "app_guest": {"network": {"server_host": "203.0.113.7", "server_port": 45877}},
-           "env": {"BOT_TOKEN": os.environ["LAB_TOKEN"], "ADMIN_ID": 880001}}
-blob = seal.seal({"vpn": vpn, "bot": botpart, "jrn": {"v": 1, **marks}}, k=k, m=m, pkg_gen=2, m_gen=1,
+conf = confparts.pack({"env": {"BOT_TOKEN": os.environ["LAB_TOKEN"]}},
+                      {"app.yaml": {"network": {"server_host": "203.0.113.7", "server_port": 45877}}})
+blob = seal.seal({"vpn": vpn, **conf, "lists": {}, "jrn": {"v": 1, **marks}}, k=k, m=m, pkg_gen=2, m_gen=1,
                  blobs={seal.DB_PART: rep})
 open(os.path.join(config.DATA_DIR, "reserve", "guest.pkg"), "wb").write(blob)
 x1, y1 = q.reserve_point(); x2, y2 = q.gateway_point(1)

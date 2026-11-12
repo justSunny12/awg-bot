@@ -135,7 +135,7 @@ def test_a_replica_that_does_not_pass_the_checks_is_not_adopted(store, what):
         import struct
         mz = seal._pack_json({"pkg_gen": 3, "at": "2026-10-21T11:00:00+00:00"})
         plain = struct.pack(">I", len(mz)) + mz + struct.pack(">Q", 100) + b"DUMMY-not-zlib"
-        rsvzone.write_private(rsvzone.REP_PATH, seal.SNAP_MAGIC + struct.pack(">BQ", seal.FORMAT, 100) + seal._box(K, plain))
+        rsvzone.write_private(rsvzone.REP_PATH, seal.SNAP_MAGIC + struct.pack(">BQ", seal.SNAP_FORMAT, 100) + seal._box(K, plain))
     assert store.svc.guest_adopt_snapshot() is False
     assert _marker(store.run / "data" / "bot.db") == "package", "негодная реплика затёрла базу"
     assert not (store.run / "data" / "bot.db.tmp").exists(), "оборванная распаковка оставила временный файл"
