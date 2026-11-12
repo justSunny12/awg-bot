@@ -136,8 +136,8 @@ def test_without_the_agent_the_command_refuses_and_puts_nothing(argv, world, cap
 
 
 def test_before_a_check_the_command_waits_for_the_agent_but_not_forever(world, capsys):
-    """Установщик зовёт мастер сразу после запуска службы, а сокет агента поднимается в конце
-    её старта: команда ждёт — одной строкой, не дольше срока, — и отказывает."""
+    """Установщик зовёт мастер сразу после запуска службы, а сокет агента служба поднимает не
+    сразу: команда ждёт — одной строкой, не дольше срока, — и отказывает."""
     w = world()
     w.wire.down = 10 ** 6
     rc, out = _run(w, ["setup", "--allow", "203.0.113.7", "--yes"], capsys)

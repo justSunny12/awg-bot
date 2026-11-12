@@ -22,16 +22,17 @@ import pwd
 import re
 import secrets
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Final, Mapping
 
 from awgbot.common import timeouts
-from awgbot.common.rsvsize import DB_SIZE_CEIL, guest_memory_cap_mb, meminfo_total_mb, store_mb
+from awgbot.common.rsvsize import DB_SIZE_CEIL, store_mb
 from awgbot.core.job.model import Started
 from awgbot.core.os.host import Host, errno_word, tail
 from awgbot.core.os.jobs import Jobs
 from awgbot.core.os.programs import AWG_BOT
-from awgbot.core.zone import net
+from awgbot.core.zone import memcap, net
 from awgbot.core.zone.model import (GUEST, GUEST_USER, USER, Clone, GuestFile, KvLine, OpenState, PeerState, Probe, QuoEnv,
                                     Script, Tool, WebhookCert, ZoneNets)
 from awgbot.core.zone.opener import OPEN_DIR, Opener
@@ -60,8 +61,12 @@ SHOW_S: Final = timeouts.LOCAL_READ - 1.0             # живость юнит�
 SCRIPT_S: Final = timeouts.LOCAL_SCRIPT - 10.0        # режимы класса «скрипт»: ответ успевает уйти
 STORE_S: Final = timeouts.LOCAL_APPLY - 10.0
 TAKE_S: Final = 240.0                                 # заданием: клон, veth, резолвер, юниты гостя
-TAKE_WAIT_S: Final = 60.0                             # снятие ждёт идущий подъём не дольше: см. `_after_take`
-MEMINFO: Final = "/proc/meminfo"                      # память хоста — для верха потолка памяти гостя
+# снятие и стирание зоны после ожидания подъёма: скрипту — не меньше. Снятие — остановка гостя (у его юнита
+# TimeoutStopSec=30), резолвера и наблюдения, затем интерфейсы, правила и файлы — секунды; 50 с — с запасом
+DROP_MIN_S: Final = 50.0
+# ожидание идущего подъёма и скрипт снятия вместе — не дольше срока скрипта: ответ успевает уйти
+TAKE_WAIT_S: Final = SCRIPT_S - DROP_MIN_S
+MEMINFO: Final = memcap.MEMINFO                       # память хоста — для верха потолков памяти зоны
 APT_UPDATE_S: Final = 300.0
 APT_S: Final = 900.0
 UNIT_S: Final = 60.0
@@ -163,17 +168,19 @@ def parse_kv(text: str) -> tuple[KvLine, ...]:
 class Zone:
     def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, state: Path, links_dir: str | None = None,
                  awg_bot: str = AWG_BOT, open_dir: str = OPEN_DIR,
-                 ids: Callable[[], tuple[int, int]] | None = None) -> None:
+                 ids: Callable[[], tuple[int, int]] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         """`scripts` — каталог скриптов зоны и зондов (с косой чертой); нет — операции
         отказывают `unavailable`. `state` — каталог core для временных файлов (конфиг
         зонда). `links_dir` — каталог сторон постоянных линков шлюзов (по умолчанию из
         окружения `RSV_LINKS_DIR` или умолчание). `awg_bot` — установщик поставки
         (команда процесса открытия), `open_dir` — каталог core в памяти для его входа.
-        `ids` — uid и gid пользователя гостевого экземпляра (владелец закладок)."""
+        `ids` — uid и gid пользователя гостевого экземпляра (владелец закладок). `clock` —
+        монотонные часы: сколько снятие ждало подъёма."""
         self._host: Final = host
         self._ids: Final = ids if ids is not None else (lambda: guest_ids())   # имя модуля — в момент вызова
         self._jobs: Final = jobs
         self._taking: Final = threading.Lock()        # подъём зоны идёт: от постановки задания до итога
+        self._clock: Final = clock
         self._scripts: Final = scripts
         self._tmp: Final = state / "zone"
         self._links: Final = _dir(links_dir or os.environ.get("RSV_LINKS_DIR") or LINKS_DIR_DEFAULT)
@@ -278,27 +285,30 @@ class Zone:
         return self._run(["--relay-flush"], self._env(nets), STORE_S)
 
     def teardown(self, nets: ZoneNets) -> Script:
-        self._after_take("--teardown")
-        return self._run(["--teardown"], self._env(nets), SCRIPT_S)
+        return self._run(["--teardown"], self._env(nets), self._after_take("--teardown"))
 
     def wipe(self, nets: ZoneNets) -> Script:
-        self._after_take("--wipe")
-        return self._run(["--wipe"], self._env(nets), SCRIPT_S)
+        return self._run(["--wipe"], self._env(nets), self._after_take("--wipe"))
 
-    def _after_take(self, mode: str) -> None:
-        """Снятие или стирание при идущем подъёме зоны — после его итога: задание core не
-        отменяет, а скрипт подъёма, закончив позже снятия, оставил бы поднятой снятую
-        зону. Ожидание коротко (`TAKE_WAIT_S`): вызывающий ждёт ответа не дольше срока
-        скрипта, и снятие, исполненное намного позже его отказа, попало бы уже в новую
-        попытку открытия (агент начинает её сам не раньше двух минут после срыва).
-        Подъём не закончился за это время — `busy{why: job}`, зона не тронута."""
+    def _after_take(self, mode: str) -> float:
+        """Срок скрипта снятия или стирания. При идущем подъёме зоны — после его итога: задание
+        core не отменяет, а скрипт подъёма, закончив позже снятия, оставил бы поднятой снятую зону.
+        Ожидание и скрипт вместе укладываются в срок скрипта (`SCRIPT_S`): вызывающий ждёт ответа
+        не дольше, и снятие, идущее после его отказа по сроку, шло бы вперемешку со следующим
+        вызовом (стирание вслед за снятием). Скрипту — остаток, не меньше `DROP_MIN_S`; подъём не
+        кончился раньше — `busy{why: job}`, зона не тронута, скрипт не запущен."""
         if self._taking.acquire(blocking=False):
             self._taking.release()
-            return
+            return SCRIPT_S
         log.info("зона %s: идёт подъём зоны — жду его итога", mode)
+        started = self._clock()
         if not self._taking.acquire(timeout=TAKE_WAIT_S):
             raise ApiError("busy", {"why": "job", "kind": "zone"})
         self._taking.release()
+        left = SCRIPT_S - (self._clock() - started)
+        if left < DROP_MIN_S:
+            raise ApiError("busy", {"why": "job", "kind": "zone"})
+        return left
 
     def guest_mem(self, nets: ZoneNets, memory_mb: int) -> Script:
         return self._run(["--guest-mem"], {**self._env(nets), "GUEST_MEMORY_MB": str(self._memory_cap(memory_mb))},
@@ -381,24 +391,15 @@ class Zone:
             raise ApiError("failed", {"cmd": SCRIPT, "why": "script", "tail": tail(done.out)})
 
     def _memory_cap(self, memory_mb: int) -> int:
-        """Потолок памяти гостя — не выше памяти хоста без запаса для его служб (не ниже пола скрипта):
-        размеры, из которых его считает агент, берутся и с диска гостя. Память хоста
-        не прочитана — потолок как назван."""
-        try:
-            total = meminfo_total_mb(self._host.read(MEMINFO, limit=64 * 1024).decode("ascii", "replace"))
-        except (OSError, ApiError):
-            total = 0
-        capped = guest_memory_cap_mb(int(memory_mb), total)
-        if capped != int(memory_mb):
-            log.warning("потолок памяти гостя %d МБ урезан до %d МБ — память хоста %d МБ без запаса для его служб",
-                        memory_mb, capped, total)
-        return capped
+        """Потолок памяти гостя — не выше памяти хоста без запаса для его служб (`memcap`)."""
+        return memcap.guest(self._host, memory_mb)
 
     # ── процесс открытия резерва ─────────────────────────────────────────────
     def open_start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int) -> None:
         # размер — тот же, каким агент монтировал хранилище перед запуском: по большей из баз, иначе по пакету
         self._opener.start(data, await_k, pkg_bytes, db_bytes, rep_bytes, guard=self._guest_idle,
-                           before=lambda: self._store_fresh(store_mb(db_bytes or pkg_bytes)))
+                           before=lambda: self._store_fresh(store_mb(db_bytes or pkg_bytes)),
+                           cap=lambda mb: memcap.opening(self._host, mb))
 
     def open_send(self, line: str) -> None:
         self._opener.send(line)

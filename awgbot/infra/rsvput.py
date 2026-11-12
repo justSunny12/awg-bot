@@ -58,14 +58,32 @@ def _open(path) -> tuple[int, int]:
     return fd, st.st_size
 
 
+CHUNK = 1024 * 1024               # чтение кусками: буфер под весь предел (гигабайты) система могла не дать
+_read = os.read                   # чтение куска — имя модуля: тест считает, сколько просили
+
+
 def read(path, limit: int) -> bytes:
-    """Файл каталога гостя целиком; больше `limit` — `OSError` (EFBIG)."""
+    """Файл каталога гостя целиком; больше `limit` — `OSError` (EFBIG). Читается кусками до
+    `min(размер, limit)` и байта за ним (буфер под весь предел не просится); файл вырос после
+    проверки размера — дальше, тоже кусками, но не дальше предела и байта за ним. Память всё же
+    кончилась — тот же отказ чтения (`OSError`, ENOMEM)."""
     fd, size = _open(path)
     try:
         if size > limit:
             raise OSError(errno.EFBIG, "больше предела", str(path))
-        with os.fdopen(os.dup(fd), "rb") as f:
-            data = f.read(limit + 1)
+        want = min(size, limit) + 1
+        parts: list[bytes] = []
+        got = 0
+        while got <= limit:
+            ahead = want - got if got < want else CHUNK
+            piece = _read(fd, min(CHUNK, ahead, limit + 1 - got))
+            if not piece:
+                break
+            parts.append(piece)
+            got += len(piece)
+        data = b"".join(parts)
+    except MemoryError:
+        raise OSError(errno.ENOMEM, "не хватило памяти на чтение", str(path)) from None
     finally:
         os.close(fd)
     if len(data) > limit:

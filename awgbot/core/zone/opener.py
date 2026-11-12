@@ -147,18 +147,20 @@ class Opener:
 
     # ── запуск ───────────────────────────────────────────────────────────────
     def start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int,
-              guard: Callable[[], None] = lambda: None, before: Callable[[], None] = lambda: None) -> None:
+              guard: Callable[[], None] = lambda: None, before: Callable[[], None] = lambda: None,
+              cap: Callable[[int], int] = lambda mb: mb) -> None:
         """Под замком: `guard` — первым (гость не работает), его отказ — отказ запуска,
         ничего не тронуто; затем прежний процесс открытия остановлен и его вход убран;
         только потом `before` (хранилище гостя заново пустым): прежний процесс в своём
         пространстве монтирования видит новое хранилище и дописал бы в него файлы
-        прежнего пакета. Отказ `before` — отказ запуска."""
+        прежнего пакета. Отказ `before` — отказ запуска. `cap` — верх потолка памяти
+        процесса по памяти хоста (размеры снимка берутся с диска гостя)."""
         if self._scripts is None:
             raise ApiError("unavailable", {"why": "scripts"})
         if not self._host.exists(self._bin):
             raise ApiError("failed", {"cmd": "awg-bot", "why": "absent"})
         base = posixpath.dirname(self._scripts.rstrip("/"))
-        memory = open_memory_mb(pkg_bytes, db_bytes, rep_bytes)
+        memory = cap(open_memory_mb(pkg_bytes, db_bytes, rep_bytes))
         with self._lock:
             guard()
             self._line = None

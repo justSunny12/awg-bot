@@ -408,14 +408,23 @@ def cmd_deny(args, link: Link | None = None) -> int:
 
 def cmd_off(_args, link: Link | None = None) -> int:
     """Снять фильтр. Агент не принимает команды — аварийный рычаг: фильтр снимает
-    сама команда (`firewall_lever`), запертый вход чинят именно так."""
+    сама команда (`firewall_lever`), запертый вход чинят именно так. Агент принял
+    запрос и не ответил в срок — одна попытка, без повторов: исход неизвестен, рычаг
+    при живом процессе не тянется, и человеку сразу говорится, что делать."""
+    link = link or Link()
     try:
-        off = (link or Link()).fw().disable(trial.who())
+        fw = link.fw()
+        with link.impatient():
+            off = fw.disable(trial.who())
     except agentcli.Absent as e:
         if e.sent:
             raise                                    # исход неизвестен: второй раз не снимаем
         from tools import firewall_lever
         return firewall_lever.off()
+    except RemoteError as e:
+        if e.name == "timeout":
+            raise Fail(trial.off_hung()) from None
+        raise
     if off.trial is not None:                        # шла проверка входа — она снята вместе с фильтром
         print("проверка входа снята")
     r = off.refused

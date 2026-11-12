@@ -55,15 +55,13 @@ ReserveReturnMixin: Any = None                      # прежний класс-
 
 FORCE_TAKE_RETRY_S = 60          # возврат без резерва: повтор deleteWebhook
 FORCE_TAKE_TELL_S = 5 * 60       # столько отказов — админу
-# рычаг: очередь вебхука не больше — Telegram доставляет боту на резерве; ошибка доставки свежее — не отвечает
-# (пороги модуля канала, одни на рычаг и пульт: ставит сборка)
-FORCE_HOOK_PENDING_MAX: Any = None                  # awgbot.agent.channels.telegram.right.HOOK_PENDING_MAX
-FORCE_HOOK_ERR_S: Any = None                        # awgbot.agent.channels.telegram.right.HOOK_ERR_S
+# рычаг: очередь вебхука и свежесть ошибки доставки — пороги модуля канала (`right.HOOK_PENDING_MAX`,
+# `right.HOOK_ERR_S`), одни на рычаг и пульт; своих имён у переезда нет — подмена порога идёт туда
 
 
 def webhook_answers(info, now: float) -> bool:
     """Вердикт по ответу Telegram (вебхук не снимается): вебхук стоит, очередь мала и ошибки
-    доставки за FORCE_HOOK_ERR_S нет — бот на резерве отвечает в Telegram (рвётся только линк
+    доставки за `right.HOOK_ERR_S` нет — бот на резерве отвечает в Telegram (рвётся только линк
     пары). Адреса нет, очередь растёт или ошибка свежая — не отвечает (резерв мёртв)."""
     return bool(right.answers(info, now))
 

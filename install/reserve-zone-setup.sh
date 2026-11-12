@@ -408,7 +408,10 @@ guest_hand() {   # хранилище и диск — гостю: после в�
     done
 }
 guest_busy() {   # гостевой экземпляр работает: хранилище не трогается, каталоги ему не раздаются
-    systemctl is-active --quiet awg-bot-guest.service
+    # простой — только inactive и failed, как у службы хоста: «запускается» (ждёт перезапуска),
+    # «останавливается» (процесс гостя ещё жив) и молчание systemd — не простой
+    local st; st="$(systemctl is-active awg-bot-guest.service 2>/dev/null)" || true
+    case "$st" in inactive|failed) return 1 ;; *) return 0 ;; esac
 }
 
 # Форма значений — до любых действий. Они приходят из окружения (бот: настройки

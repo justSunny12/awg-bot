@@ -52,7 +52,8 @@ class _Zone(_ReviewZone):
                  'exit 0\n')
         fake_cmd(self.bin / "systemctl",
                  f'echo "systemctl $*" >> {self.log}\n'
-                 'if [ "$1" = is-active ]; then [ "${GUEST_ACTIVE:-0}" = 1 ] && exit 0; exit 3; fi\n'
+                 'if [ "$1" = is-active ]; then if [ "${GUEST_ACTIVE:-0}" = 1 ]; then\n'
+                 '  [ "$2" = --quiet ] || echo active; exit 0; fi; [ "$2" = --quiet ] || echo inactive; exit 3; fi\n'
                  'exit 0\n')
 
     def order(self) -> list[str]:

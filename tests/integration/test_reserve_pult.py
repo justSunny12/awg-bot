@@ -186,8 +186,8 @@ def test_a_probe_without_the_failure_restarts_the_count(away, info):
 
 
 def outbound_err_s() -> int:
-    from awgbot.domain.services.reserve import outbound_return
-    return outbound_return.FORCE_HOOK_ERR_S
+    from awgbot.agent.channels.telegram import right
+    return right.HOOK_ERR_S
 
 
 def test_a_link_that_came_back_between_probes_takes_nothing(away):

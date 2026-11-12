@@ -16,12 +16,13 @@ tools/agentcli.py — общее у команд терминала, котор�
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import socket
 import sys
 import time
-from typing import Any, Callable, Final, Mapping, Sequence, TextIO, cast
+from typing import Any, Callable, Final, Iterator, Mapping, Sequence, TextIO, cast
 
 from awgbot.agent.gw import api as gw_api
 from awgbot.agent.identity import api as identity_api
@@ -84,10 +85,22 @@ class Keyed:
         self._sleep: Final = sleep
         self.key: Final = key or f"cli-{secrets.token_hex(8)}"
         self._n = 0
+        self._patient = True
 
     @property
     def via(self) -> str:
         return self._inner.via
+
+    @contextlib.contextmanager
+    def impatient(self) -> Iterator[None]:
+        """Вызовы внутри — без повтора после срока ответа: агент принял запрос и молчит, и
+        ждать его ещё несколько сроков бесполезно, когда человеку надо действовать самому
+        (аварийное выключение фильтра). Обрыв после отправки по-прежнему повторяется."""
+        before, self._patient = self._patient, False
+        try:
+            yield
+        finally:
+            self._patient = before
 
     def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
              idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
@@ -103,6 +116,8 @@ class Keyed:
                     raise Absent(self._path, missing=not os.path.exists(self._path), sent=tries > 0) from None
                 unknown = e.name == "timeout" or (e.name == "unavailable" and why == "io")
                 if not (unknown or (e.name == "busy" and e.data.get("retry"))) or tries >= RETRIES:
+                    raise
+                if e.name == "timeout" and not self._patient:
                     raise
                 tries += 1
                 if not unknown:

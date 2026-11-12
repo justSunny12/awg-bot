@@ -97,6 +97,17 @@ def guest_memory_cap_mb(memory_mb: int, host_mb: int) -> int:
     return min(int(memory_mb), max(GUEST_MEM_FLOOR_MB, int(host_mb) - GUEST_HOST_KEEP_MB))
 
 
+def open_memory_cap_mb(memory_mb: int, host_mb: int) -> int:
+    """Потолок памяти процесса открытия — тем же правилом, что потолок гостя: не выше памяти хоста
+    без запаса для служб резерва (`GUEST_HOST_KEEP_MB`), но не ниже пола процесса открытия
+    (`OPEN_MEM_FLOOR_MB`). Размеры, из которых его считают, берутся и с диска гостя (`rep.bin`):
+    без верха снимок прошлого гостя поднимал бы потолок за память хоста. Память хоста не
+    известна (0) — как есть."""
+    if host_mb <= 0 or memory_mb <= 0:
+        return int(memory_mb)
+    return min(int(memory_mb), max(OPEN_MEM_FLOOR_MB, int(host_mb) - GUEST_HOST_KEEP_MB))
+
+
 def guest_memory_mb(db_bytes: int) -> int:
     """Потолок памяти гостя (MemoryMax юнита, GUEST_MEMORY_MB скрипта): `guest_need_mb` с
     четвертью, не меньше GUEST_MEM_FLOOR_MB. MemoryHigh скрипт ставит в 4/5 потолка — не ниже

@@ -27,6 +27,7 @@ import types
 import pytest
 from aiogram.types import WebhookInfo
 
+from awgbot.agent.channels.telegram import right
 from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.texts.reserve import section as st_t
 from awgbot.domain.services.reserve import guest as guest_svc
@@ -194,10 +195,10 @@ async def test_an_impossible_lever_does_not_ask_telegram(ui):
 
 @pytest.mark.parametrize("info, answers", [
     ({"url": HOOK, "pending_update_count": 0}, True),
-    ({"url": HOOK, "pending_update_count": outbound_return.FORCE_HOOK_PENDING_MAX}, True),
-    ({"url": HOOK, "pending_update_count": outbound_return.FORCE_HOOK_PENDING_MAX + 1}, False),
+    ({"url": HOOK, "pending_update_count": right.HOOK_PENDING_MAX}, True),
+    ({"url": HOOK, "pending_update_count": right.HOOK_PENDING_MAX + 1}, False),
     ({"url": HOOK, "pending_update_count": 0, "last_error_date": 1_000_000 - 60}, False),
-    ({"url": HOOK, "pending_update_count": 0, "last_error_date": 1_000_000 - outbound_return.FORCE_HOOK_ERR_S - 1}, True),
+    ({"url": HOOK, "pending_update_count": 0, "last_error_date": 1_000_000 - right.HOOK_ERR_S - 1}, True),
     ({"url": "", "pending_update_count": 0}, False),
     ({"url": HOOK, "pending_update_count": "много"}, False),
 ])

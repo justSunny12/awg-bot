@@ -11,10 +11,11 @@ tools/firewall_trial.py — часть `awg-bot firewall`: связь с аге�
 """
 from __future__ import annotations
 
+import contextlib
 import getpass
 import os
 import time
-from typing import Any, Callable, Mapping, cast
+from typing import Any, Callable, Iterator, Mapping, cast
 
 from awgbot.agent.firewall import api as fw_api
 from awgbot.agent.firewall.model import ADMIN_SET, NOT_ACCEPTED, TRY_MAX, TRY_MIN, Trial
@@ -23,9 +24,14 @@ from awgbot.proto.errors import RemoteError
 from awgbot.proto.transport.base import Caller, Result
 from tools import agentcli
 
-# с — сколько ждать агента перед проверкой входа. Установщик зовёт мастер сразу после запуска службы, а
-# сокет агента поднимается в конце её старта — после шагов, которые ходят в Telegram (каждый — до 10 с)
-READY_WAIT = 60
+# с — сколько ждать агента перед проверкой входа: установщик зовёт мастер сразу после запуска службы.
+# Срок — не меньше наихудшего старта до сокета. Служба поднимает сокет, как только открыта база, собраны
+# сервисы и агент и у терминала есть роль, — до первого запроса к Bot API: запросов к Telegram до сокета
+# ноль, и от Telegram срок не зависит. Расчёт: открытие базы, шаги схемы, сборка и отпечаток поставки на
+# слабом хосте — до 60 с (прежний срок ожидания целиком); запас — два запроса к Bot API по наихудшему
+# сроку, если какой-то шаг старта окажется раньше сокета: две неудачные попытки соединения по 5 с с паузой
+# 0,5 с и сам запрос 10 с — 21 с на запрос. 60 + 2 × 21 = 102 — с запасом 120
+READY_WAIT = 120
 PAUSE = 1.0
 CONFIRM_COMMAND = "awg-bot firewall confirm"
 # имена для слов — те же, что у службы хоста и агента (сверяет тест): команде их не у кого спросить
@@ -71,15 +77,27 @@ class Link:
         self._connect = connect if connect is not None else agentcli.connect
         self._wait = READY_WAIT if wait is None else wait
         self._api: fw_api.Api | None = None
+        self._keyed: agentcli.Keyed | None = None
         self.op = "firewall"
 
     def fw(self) -> fw_api.Api:
         """Договор модуля файервола у агента. Агент не принимает команды — `Absent`."""
         if self._api is None:
             caller = self._caller if self._caller is not None else self._connect()
+            self._keyed = caller
             self._api = cast(fw_api.Api, remote(cast("type[Any]", fw_api.Api), "firewall", _Named(caller, self),
                                                 actor=lambda: agentcli.ACTOR))
         return self._api
+
+    @contextlib.contextmanager
+    def impatient(self) -> Iterator[None]:
+        """Вызовы внутри — без повтора после срока ответа (`Keyed.impatient`); связи ещё нет — как есть."""
+        keyed = self._keyed
+        if keyed is None:
+            yield
+            return
+        with keyed.impatient():
+            yield
 
     def ready(self) -> fw_api.Api:
         """То же, дождавшись агента (не дольше `READY_WAIT`): служба могла стартовать
@@ -103,6 +121,14 @@ class Link:
 
 def waiting() -> str:
     return f"жду запуска службы {agentcli.SERVICE}…"
+
+
+def off_hung() -> str:
+    """Аварийное выключение: служба приняла запрос и не ответила в срок — повторять его ей
+    бесполезно, а рычаг без службы при живом процессе не срабатывает: что делать человеку."""
+    return (f"служба {agentcli.SERVICE} приняла команду и не ответила в срок — снят ли фильтр, неизвестно. "
+            f"Останови службу (systemctl stop {agentcli.SERVICE}) и повтори awg-bot firewall off: "
+            "без службы фильтр снимет сама команда")
 
 
 # ── слова ───────────────────────────────────────────────────────────────────

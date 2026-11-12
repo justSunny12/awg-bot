@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import stat
 import tempfile
+import threading
 import time
 from typing import Optional, Sequence
 
@@ -116,7 +118,12 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
     проверка от root отказала, перезапуск не уложился в срок. Тогда файл
     переписывается заново (новый файл — новое событие для наблюдения) и запись ждёт
     отметку, как обычная; иначе после одного отказа резолвер оставался бы без
-    списков до их следующей смены, а сверки отвечали бы «без изменений».
+    списков до их следующей смены, а сверки отвечали бы «без изменений». Но не в
+    цикле: отметка может не совпадать и постоянно (её запись после перезапуска
+    отказывает, списки больше предела, который принимает проверка от root) — тогда
+    каждая сверка будила бы резолвер и ждала его срок. Тот же текст, не применённый
+    после записи, переписывается заново не чаще раза в `REWRITE_AGAIN_S`; между
+    попытками — отказ словами прежнего, без записи и без перезапуска резолвера.
 
     Именно restart, а не reload: SIGHUP перечитывает hosts и чистит кэш, но НЕ
     конфиг-файлы — новые директивы nftset= через reload не подхватываются.
@@ -128,14 +135,21 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
     bad = next((n for n, line in enumerate(text.split("\n"), 1) if not _LINE_OK.fullmatch(line)), 0)
     if bad:
         raise RoutingError(f"конфиг списков не записан: строка {bad} не по форме")
+    same = False
     try:
         with open(path, "r", encoding="utf-8") as f:
-            if f.read() == text and _mark_text() == text:
+            same = f.read() == text
+            if same and _mark_text() == text:
+                _again_forget(path)
                 return False
     except FileNotFoundError:
         pass
     except OSError as e:
         raise RoutingError(f"Не прочитать {path}: {e}")
+    if same:
+        held = _again_held(path, text)
+        if held:
+            raise RoutingError(held)                 # тот же текст не применён только что: резолвер не трогается
 
     # Синтаксис — до того, как файл встанет на место: systemd перезапускает резолвер
     # по самому появлению файла, и битая строка уронила бы DNS всем пользователям до
@@ -157,12 +171,52 @@ def write_dnsmasq_conf(text: str, path: str = None) -> bool:
         if tmp:
             _drop(tmp)
     if not _applied(text, before):
-        raise RoutingError(f"Не перезапустить dnsmasq: резолвер зоны не подтвердил перезапуск за {APPLY_WAIT_S} с")
+        said = f"Не перезапустить dnsmasq: резолвер зоны не подтвердил перезапуск за {APPLY_WAIT_S} с"
+        _again_failed(path, text, said)
+        raise RoutingError(said)
+    _again_forget(path)
     return True
 
 
 APPLY_WAIT_S = 30          # прежний срок перезапуска резолвера
 _APPLY_POLL_S = 0.1
+REWRITE_AGAIN_S = 10 * 60  # тот же текст, не применённый резолвером, переписывается заново не чаще
+_clock = time.monotonic    # часы повторной записи — имя модуля: тест двигает их сам
+# память процесса о последней записи, которую резолвер не применил: файл и отпечаток текста, сколько раз
+# подряд, когда, слова отказа; перезапуск процесса её забывает — первая сверка пишет заново
+_again: dict = {}
+_again_lock = threading.Lock()
+
+
+def _print(path: str, text: str) -> tuple[str, str]:
+    return os.path.abspath(path), hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _again_held(path: str, text: str) -> str:
+    """Слова прежнего отказа, если тот же текст не применён после записи меньше `REWRITE_AGAIN_S`
+    назад; иначе пусто — писать заново."""
+    with _again_lock:
+        if _again.get("print") == _print(path, text) and _clock() - float(_again.get("at") or 0) < REWRITE_AGAIN_S:
+            return str(_again.get("said") or "")
+        return ""
+
+
+def _again_failed(path: str, text: str, said: str) -> None:
+    """Запись текста не применена: запомнить, когда и сколько раз подряд."""
+    mark = _print(path, text)
+    with _again_lock:
+        n = int(_again.get("n") or 0) + 1 if _again.get("print") == mark else 1
+        _again.clear()
+        _again.update({"print": mark, "n": n, "at": _clock(), "said": said})
+    log.warning("routing: списки резолвера зоны не применены (%d раз подряд) — тот же текст перепишу не раньше "
+                "чем через %d мин", n, REWRITE_AGAIN_S // 60)
+
+
+def _again_forget(path: str) -> None:
+    """Списки этого файла применены: счёт подряд — заново."""
+    with _again_lock:
+        if (_again.get("print") or ("",))[0] == os.path.abspath(path):
+            _again.clear()
 
 
 def applied_path() -> str:

@@ -102,7 +102,8 @@ def test_the_pult_package_gives_the_same_objects_as_the_agent_module():
     assert pult.hook_failing is primary.hook_failing and pult.PULT_AFTER_S is primary.PULT_AFTER_S
     assert pult.ReservePultPrimaryMixin is primary.ReservePultPrimaryMixin
     assert pult.ReservePultPeerMixin is peer.ReservePultPeerMixin
-    assert primary.FORCE_HOOK_ERR_S == outbound_return.FORCE_HOOK_ERR_S
+    # порог свежести ошибки доставки — один, у модуля канала: своих имён у пульта и рычага нет
+    assert not hasattr(primary, "FORCE_HOOK_ERR_S") and not hasattr(outbound_return, "FORCE_HOOK_ERR_S")
 
 
 def test_the_tg_retry_time_patched_on_the_previous_path_is_the_one_the_body_reads(monkeypatch):

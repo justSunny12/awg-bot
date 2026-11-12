@@ -77,6 +77,15 @@ async def main() -> None:
     except Exception as e:                                    # noqa: BLE001
         log.warning("кворум: ограждение на старте: %s", e)
 
+    # Сокет агента — командам терминала — раньше первого запроса к Bot API: мастер установщика
+    # ждёт его сразу после запуска службы, а каждый запрос старта к Telegram при потере пакетов
+    # до него идёт до срока (несколько попыток соединения). Модулям на сокете нужны база,
+    # сервисы и роль терминала (`adminid.start` выше), бот — нет: сообщения о пробе входа
+    # исполнитель для терминала шлёт сам, а не ответил Telegram — проба идёт без сообщения.
+    # Не поднялся — строка в журнале, служба работает (те же модули, что у прежнего слоя).
+    from awgbot.runtime import agentsock
+    await agentsock.ensure(services)
+
     from awgbot.runtime import tgsession
     bot = pkg.Bot(
         config.BOT_TOKEN,
@@ -367,10 +376,6 @@ async def main() -> None:
             await linkserver.ensure(services)
         except Exception as e:                           # noqa: BLE001
             log.warning("канал линка: слушатель не поднят: %s", e)
-        # сокет агента — командам терминала: те же модули, что у прежнего слоя (не поднялся —
-        # строка в журнале, служба работает)
-        from awgbot.runtime import agentsock
-        await agentsock.ensure(services)
         try:
             # канал пары серверов (резерв): слушатель у пригласившего, клиент у принявшего;
             # крючок коммита базы — отметка пакета переезда; на старте пакет уходит заново

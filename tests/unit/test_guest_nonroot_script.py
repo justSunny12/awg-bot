@@ -78,7 +78,9 @@ class _Zone:
 
     def guest_state(self, *, active: bool) -> None:
         fake_cmd(self.bin / "systemctl", f'echo "systemctl $*" >> {self.log}\n'
-                                         f'case "$*" in "is-active --quiet awg-bot-guest.service") exit {0 if active else 3} ;; esac\n'
+                                         f'case "$*" in "is-active --quiet awg-bot-guest.service") exit {0 if active else 3} ;;\n'
+                                         f'  "is-active awg-bot-guest.service") echo {"active" if active else "inactive"}; '
+                                         f'exit {0 if active else 3} ;; esac\n'
                                          'exit 0\n')
 
     def mounted(self, yes: bool) -> None:
@@ -350,7 +352,7 @@ def test_take_refuses_while_the_guest_works_and_touches_nothing(zone):
     fresh = zone.run("cmd_store_fresh")
     assert r.returncode != 0 and fresh.returncode != 0
     assert r.stderr.strip() == fresh.stderr.strip() and r.stderr.strip(), (r.stderr, fresh.stderr)
-    assert all(c == "systemctl is-active --quiet awg-bot-guest.service" for c in zone.calls()), zone.calls()
+    assert all(c == "systemctl is-active awg-bot-guest.service" for c in zone.calls()), zone.calls()
     assert not zone.run_dir.exists() and not zone.var.exists()
 
 

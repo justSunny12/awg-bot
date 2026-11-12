@@ -18,8 +18,6 @@ _wire.inject(_m, {
     '_LOCK': ('awgbot.domain.services.reserve.state', '_LOCK'),
     'timeutil': ('awgbot.util', 'timeutil'),
     'right': ('awgbot.agent.channels.telegram', 'right'),
-    'FORCE_HOOK_PENDING_MAX': ('awgbot.agent.channels.telegram.right', 'HOOK_PENDING_MAX'),
-    'FORCE_HOOK_ERR_S': ('awgbot.agent.channels.telegram.right', 'HOOK_ERR_S'),
 })
 _wire.late(_m, {
     'compat': ('awgbot.domain.services.reserve', 'compat'),

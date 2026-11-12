@@ -16,9 +16,9 @@ from pathlib import Path
 from tests.conftest import fake_cmd
 
 GUEST_USER = "awg-guest"
-# начало подставного `systemctl`: гостя нет — `is-active` отвечает «не работает» (код 3) и в журнал не
-# пишется; `--take` и `--store-fresh` при работающем госте отказывают
-GUEST_INACTIVE = '[ "$1" = is-active ] && exit 3\n'
+# начало подставного `systemctl`: гостя нет — `is-active` отвечает «не работает» (код 3, без `--quiet` —
+# словом inactive, как systemd) и в журнал не пишется; `--take` и `--store-fresh` при работающем госте отказывают
+GUEST_INACTIVE = '[ "$1" = is-active ] && { [ "$2" = --quiet ] || echo inactive; exit 3; }\n'
 
 
 def fake_guest_user(bin_dir: Path, *, root_uid: str = "0", exists: bool = True, log: Path | None = None) -> None:

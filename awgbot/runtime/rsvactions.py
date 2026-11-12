@@ -18,19 +18,51 @@ epoch, last}`: передача права записи по номеру), `("g
 
 Передать, забрать и проверить канал Telegram — операции модуля канала
 (agent/channels/telegram): они синхронные и ждут исполнителя у бота (runtime/tgexec),
-поэтому идут через `asyncio.to_thread`, а не с цикла. Эпоху и порог «сказать человеку»
-каждой попытки называет домен (`reserve_tg_take_plan`), уведомление строит он же.
+поэтому идут в нити, а не с цикла, — и в своей (`_in_chan_pool`), а не в общем пуле
+`asyncio.to_thread`: корутине исполнителя общий пул нужен самой (распознаватель имён
+сессии Bot API), и нить, ждущая исполнителя, не должна занимать в нём место. Эпоху и
+порог «сказать человеку» каждой попытки называет домен (`reserve_tg_take_plan`),
+уведомление строит он же.
 
 Контекст (бот, сервисы, управление поллингом, исполнитель канала) ставит main на старте.
 """
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import contextvars
+import functools
 import logging
+import threading
 
 log = logging.getLogger(__name__)
 
 _ctx: dict = {}
+
+# Нити операций канала Telegram — свои, не общий пул цикла. Исполнитель канала (мост к боту) ждёт
+# корутину на цикле, а сессия Bot API разрешает имя api.telegram.org в общем пуле нитей цикла
+# (`getaddrinfo` распознавателя aiohttp). Нить общего пула, ждущая мост, занимала бы в нём место,
+# нужное этой корутине: при пуле в одну нить (одно ядро) или занятом пуле взятие канала ждало бы
+# срок моста впустую. Одновременно операций канала немного (такт переезда, проба пульта, рычаг
+# меню) — двух нитей хватает; третья ждёт очереди.
+CHAN_THREADS = 2
+_pool: concurrent.futures.ThreadPoolExecutor | None = None
+_pool_lock = threading.Lock()
+
+
+def _chan_pool() -> concurrent.futures.ThreadPoolExecutor:
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = concurrent.futures.ThreadPoolExecutor(max_workers=CHAN_THREADS, thread_name_prefix="tgchan")
+        return _pool
+
+
+async def _in_chan_pool(fn, *args):
+    """`fn(*args)` в нити операций канала — то же, что `asyncio.to_thread` (с контекстом вызывающего),
+    но мимо общего пула цикла."""
+    ctx = contextvars.copy_context()
+    return await asyncio.get_running_loop().run_in_executor(_chan_pool(), functools.partial(ctx.run, fn, *args))
 
 # Виды действий, которые понимает исполнитель (_one). Действия — строковые
 # кортежи из домена: опечатка в виде прежде тихо уходила в log.info, сторож
@@ -85,7 +117,7 @@ async def take(kind: str):
     chan, svc = _chan(), _ctx.get("services")
     if chan is None or svc is None:
         return None
-    return await asyncio.to_thread(_take_now, chan, svc, kind)
+    return await _in_chan_pool(_take_now, chan, svc, kind)
 
 
 async def check(why: str):
@@ -97,7 +129,7 @@ async def check(why: str):
         return None
     if isinstance(tg, tgexec.Bridge):
         tg = tg.named(why)
-    verdict = await asyncio.to_thread(tgexec.channel(tg, svc).check)
+    verdict = await _in_chan_pool(tgexec.channel(tg, svc).check)
     return None if verdict.owner == "unknown" else verdict
 
 
@@ -107,7 +139,7 @@ async def check_by(bot, why: str):
     if bot is None:
         return None
     bridge = tgexec.Bridge(bot, None, asyncio.get_running_loop(), why)
-    verdict = await asyncio.to_thread(tgexec.channel(bridge, _ctx.get("services")).check)
+    verdict = await _in_chan_pool(tgexec.channel(bridge, _ctx.get("services")).check)
     return None if verdict.owner == "unknown" else verdict
 
 
@@ -249,7 +281,7 @@ async def _release(svc) -> None:
     """Передача бота резерву: поллинг стоп, пачка подтверждена (операция модуля канала),
     опрос вне очереди (свежие рукопожатия адресатам Т-РК1), финальная реплика → released."""
     chan = _chan()
-    if chan is not None and (await asyncio.to_thread(_hand_now, chan, svc)).state != "handed":
+    if chan is not None and (await _in_chan_pool(_hand_now, chan, svc)).state != "handed":
         log.warning("резерв: пачка обновлений не подтверждена — передачу бота откладываю, поллинг обратно")
         await asyncio.to_thread(svc.rsv_update, "rsv_out", step="release")
         _wake()

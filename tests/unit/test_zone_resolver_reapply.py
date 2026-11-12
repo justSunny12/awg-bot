@@ -28,6 +28,13 @@ TEXT = "nftset=/example.org/4#inet#awg_bot_route#vpn_base\n"
 OTHER = "nftset=/example.net/4#inet#awg_bot_route#vpn_base\n"
 
 
+def _clock(monkeypatch) -> list[float]:
+    """Часы повторной записи: тест двигает их сам."""
+    now = [1000.0]
+    monkeypatch.setattr(feeds, "_clock", lambda: now[0])
+    return now
+
+
 def _mark(text: str) -> None:
     mark = Path(feeds.applied_path())
     mark.parent.mkdir(parents=True, exist_ok=True)
@@ -35,15 +42,17 @@ def _mark(text: str) -> None:
 
 
 def test_a_failed_wait_is_followed_by_a_new_write_and_a_new_wait(tmp_path, monkeypatch):
-    """Первый вызов — отказ ожидания; второй с тем же текстом — снова проверка, запись и
-    ожидание (и снова отказ), а не «без изменений»."""
+    """Первый вызов — отказ ожидания; второй с тем же текстом (по сроку повторной записи) —
+    снова проверка, запись и ожидание (и снова отказ), а не «без изменений»."""
     path = tmp_path / "dnsmasq-rf.conf"
     zone = ZoneRuns(monkeypatch)
     resolver_watch(monkeypatch, restarts=False)
     monkeypatch.setattr(feeds, "APPLY_WAIT_S", 0)
+    now = _clock(monkeypatch)
     with pytest.raises(RoutingError):
         feeds.write_dnsmasq_conf(TEXT, str(path))
     first = os.stat(path).st_ino
+    now[0] += feeds.REWRITE_AGAIN_S
     with pytest.raises(RoutingError):
         feeds.write_dnsmasq_conf(TEXT, str(path))
     assert [a[:2] for a in zone.argv()] == [("dnsmasq", "--test")] * 2, zone.argv()
@@ -56,9 +65,11 @@ def test_once_the_resolver_comes_up_the_second_write_succeeds_and_the_third_is_a
     zone = ZoneRuns(monkeypatch)
     monkeypatch.setattr(feeds, "APPLY_WAIT_S", 0)
     resolver_watch(monkeypatch, restarts=False)
+    now = _clock(monkeypatch)
     with pytest.raises(RoutingError):
         feeds.write_dnsmasq_conf(TEXT, str(path))
     restarts = resolver_watch(monkeypatch)              # наблюдение поднялось
+    now[0] += feeds.REWRITE_AGAIN_S                     # срок повторной записи того же текста вышел
     assert feeds.write_dnsmasq_conf(TEXT, str(path)) is True and restarts == [str(path)]
     assert feeds.write_dnsmasq_conf(TEXT, str(path)) is False, "применённые списки переписаны ещё раз"
     assert len(zone.argv()) == 2 and restarts == [str(path)]
