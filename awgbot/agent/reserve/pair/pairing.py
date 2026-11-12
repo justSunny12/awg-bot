@@ -6,9 +6,10 @@ pairing.py — часть пакета reserve (см. __init__): сопряже�
 - **принявший** («📥 Принять приглашение»): разбор строки `AWGP1.…` и
   проверки (Т-Р4), диалог, линк пары на ключах приглашения
   (`reserve-pair-setup.sh --join`), эфемерная пара X25519 в памяти, `hello`
-  по каналу пары; из ответа `pair_eph` — код для своего админа (Т-Р6); по
-  `pair_ok` (под ключом сопряжения) — PSK и новые ключи линка, `admin_id`
-  пригласившего; ответ `pair_admin` со своим `admin_id`; линк — на новые ключи
+  по каналу пары; из ответа `pair_eph` — код для своего админа (Т-Р6;
+  пригласивший без новой формы канала пары — отказ без кода); по
+  `pair_ok` (под ключом сопряжения) — PSK и новые ключи линка, администратор
+  пригласившего описателем; ответ `pair_admin` со своим описателем; линк — на новые ключи
   (`--set-peer`), пара записана;
 - **пригласивший**: `hello{pair, eph}` сессии сопряжения → `pair_eph`, тот же
   код; ввод кода в чате (Т-Р7): формат — переспрос, не совпал — попытка,
@@ -33,7 +34,7 @@ import secrets
 from awgbot.common import config, settings
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.kernel import joinsas
-from awgbot.common import pairtoken
+from awgbot.common import pairid1, pairtoken
 # набор имён обфускации нужен уже при импорте (_OBF_ENV): прежний util.wgkeys — реэкспорт этого модуля
 from awgbot.agent.kernel import keys as wgkeys
 
@@ -108,6 +109,15 @@ class PairSameLine(ServiceError):
     """Базы серверов — копии одной: линия базы второго сервера совпала с моей."""
 
 
+class PairPeerOld(ServiceError):
+    """Пригласивший не говорит новой формой канала пары (нет возможности `id1`): пары с ним
+    не будет, пока его не обновят. `reason` — слово отказа сопряжения на проводе (то же,
+    которым пригласивший отказывает стороне ниже минимума пары); текст — прежняя строка
+    отказа по выпуску второго сервера."""
+
+    reason = "old"
+
+
 def _my_hello_fields(self) -> dict:
     """Что о себе говорит сторона в `hello`/`pair_eph`/`st`."""
     return {"name": str(config.SERVER_NAME or ""), "version": str(config.INSTALLED_VERSION).lstrip("v"),
@@ -127,6 +137,11 @@ def _client_ports(self) -> list[int]:
     return [p for p in ports if p]
 
 # ── принявший: разбор и проверки ────────────────────────────────────────
+
+def _peer_too_old(version: str) -> str:
+    """Отказ принявшего по выпуску второго сервера — при разборе строки и при его `pair_eph`."""
+    return (f"Удалённый сервер работает на v{version}. Для резервирования оба сервера должны "
+            f"использовать версию не ниже v{compat.PAIR_FLOOR}")
 
 def reserve_accept_parse(self, text: str) -> dict:
     """Строка приглашения → {"token", "tok", "warn": [строки], "ask_version": bool}.
@@ -150,8 +165,7 @@ def reserve_accept_parse(self, text: str) -> dict:
         raise ServiceError("Это приглашение от этого же сервера")
     from awgbot.common.compat import version_key
     if version_key(tok.version) and compat.below_pair_floor(tok.version):
-        raise ServiceError(f"Удалённый сервер работает на v{tok.version}. Для резервирования оба сервера должны "
-                           f"использовать версию не ниже v{compat.PAIR_FLOOR}")
+        raise ServiceError(_peer_too_old(tok.version))
     if not settings.get_bool("reserve.ready", False):
         raise ServiceError("Сначала включи «Готов быть резервом»")
     my_gen = self._awg_generation()
@@ -220,6 +234,12 @@ def reserve_accept_eph_in(self, msg: dict) -> dict:
         i_eph = _unb64u(msg.get("eph"))
         if len(i_eph) != 32:
             raise ServiceError("Ответ второго сервера повреждён")
+        if compat.peer_speaks_id1({"caps": list(msg.get("caps") or [])}) is not True:
+            # пригласивший прежней формы: конверты сопряжения он назвал бы номером, а не описателем —
+            # кода не показываю, попытка закрывается сразу (а не переподключениями до «не отвечает»)
+            ver = str(msg.get("version") or "")[:24] or "?"
+            log.warning("резерв: сопряжение — пригласивший на v%s без новой формы канала пары: отказ", ver)
+            raise PairPeerOld(_peer_too_old(ver))
         k = joinsas.shared(live["priv"], i_eph)
         code = joinsas.code(st["id"], None, live["pub"], i_eph, k, tag=joinsas.PAIR_SAS_TAG)
         live.update(code=code, kp=joinsas.pair_key(st["id"], k, tag=joinsas.PAIR_KEY_TAG),
@@ -233,8 +253,9 @@ def reserve_accept_eph_in(self, msg: dict) -> dict:
         return {"code": code, "peer": live["peer"]}
 
 def reserve_accept_ok_in(self, msg: dict) -> dict:
-    """`pair_ok` (под ключом сопряжения): PSK, новые ключи линка, `admin_id`
-    пригласившего — проверить и отложить до `reserve_accept_commit`.
+    """`pair_ok` (под ключом сопряжения): PSK, новые ключи линка, администратор
+    пригласившего описателем — проверить (строго: `pairid1.check_pair_ok`) и отложить
+    до `reserve_accept_commit`.
     Возвращает тело `pair_admin` для ответа. Линия базы пригласившего совпала с моей —
     `PairSameLine`: пары не будет. Линк на новые ключи переводится
     только ПОСЛЕ отправки `pair_admin`: пригласивший до него живёт на ключах
@@ -244,10 +265,11 @@ def reserve_accept_ok_in(self, msg: dict) -> dict:
         st, live = self.reserve_invite(), _live()
         if st.get("role") != "acceptor" or not live.get("kp"):
             raise ServiceError("Сопряжения нет")
-        data = joinsas.unseal(live["kp"], str(msg.get("sealed") or ""))
-        need = ("psk", "priv", "peer_pub", "admin_id", "obf", "self_host")
-        if any(k not in data for k in need):
-            raise ServiceError("Секреты сопряжения не того вида")
+        try:
+            data = pairid1.check_pair_ok(joinsas.unseal(live["kp"], str(msg.get("sealed") or "")))
+        except pairid1.PairFormError as e:
+            log.warning("резерв: конверт pair_ok не принят (%s)", e)
+            raise ServiceError("Секреты сопряжения не того вида") from None
         line = str(data.get("line") or "")
         if line and line == self.db.jrn_line():
             # сервер поднят из снимка или резервной копии второго: журнал данных пары различает стороны
@@ -256,10 +278,10 @@ def reserve_accept_ok_in(self, msg: dict) -> dict:
                       line[:8])
             raise PairSameLine("Базы серверов — копии одной")
         env = {**self._pair_env(), **_pair_secrets_env(data)}
-        reply = {"sealed": joinsas.seal(live["kp"], {"admin_id": int(config.ADMIN_ID),
+        reply = {"sealed": joinsas.seal(live["kp"], {"admin": self.reserve_own_admin_descriptor() or [],
                                                      "self_host": self._own_host_or_empty()})}
         live["accept"] = {"env": env, "host": str(data.get("self_host") or st.get("host") or ""),
-                          "admin_id": int(data["admin_id"])}
+                          "admin": data["admin"]}
         _live_set(live)
         return reply
 
@@ -276,7 +298,7 @@ def reserve_accept_commit(self) -> None:
         if st.get("role") != "acceptor" or not acc:
             raise ServiceError("Сопряжения нет")
         self._pair_linked(st, peer_name=str(st.get("peer_name") or live.get("peer", {}).get("name") or ""),
-                          host=str(acc["host"]), peer_admin_id=int(acc["admin_id"]),
+                          host=str(acc["host"]), peer_admin=list(acc["admin"]),
                           bot_username=str(st.get("peer_bot") or ""), listener=False,
                           peer_port=int(st.get("peer_port") or 0), peer=live.get("peer") or {})
         self._run_pair_script("--set-peer", acc["env"])
@@ -310,10 +332,12 @@ def reserve_pair_hello(self, msg: dict) -> dict:
         if not bool(msg.get("gw")) and not self.reserve_has_gateway():
             # ни у кого нет шлюза — переезд невозможен ни в одну сторону (Т-Р4)
             return {"ok": False, "why": "nogw"}
-        if "quo1" not in (msg.get("caps") or []) or compat.below_pair_floor(str(msg.get("version") or "")):
+        if "quo1" not in (msg.get("caps") or []) or compat.below_pair_floor(str(msg.get("version") or "")) \
+                or compat.peer_speaks_id1({"caps": list(msg.get("caps") or [])}) is not True:
             # второй сервер ниже 4.2.0: переезд решает кворум, пакет — формата 2, прежних правил и
-            # формата нет — пара не создаётся; приглашение живо — код можно ввести после обновления;
-            # имя и версия — в живое сообщение приглашения (админ пригласившего видит, почему ждёт)
+            # формата нет — пара не создаётся; без новой формы канала пары (id1) — администратор в
+            # конвертах номером, а не описателем, — тоже; приглашение живо — код можно ввести после
+            # обновления; имя и версия — в живое сообщение приглашения (админ пригласившего видит, почему ждёт)
             st.update(old_peer_version=str(msg.get("version") or "")[:24], old_peer_name=str(msg.get("name") or "")[:64])
             self.rsv_put("rsv_invite", st)
             log.warning("резерв: сопряжение — второй сервер на v%s, нужен %s: приглашение ждёт",
@@ -407,17 +431,19 @@ def reserve_pair_ok_body(self) -> dict:
         obf = {k: kv[k] for k in ("JC", "JMIN", "JMAX", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4") if k in kv}
         return {"sealed": joinsas.seal(live["kp"], {
             "psk": kv.get("PAIR_PSK", ""), "priv": kv.get("PAIR_PEER_PRIV", ""), "peer_pub": kv.get("PAIR_VPS_PUB", ""),
-            "obf": obf, "admin_id": int(config.ADMIN_ID), "self_host": self._own_host_or_empty(),
+            "obf": obf, "admin": self.reserve_own_admin_descriptor() or [], "self_host": self._own_host_or_empty(),
             "line": self.db.jrn_line()})}                 # линия базы: принявший сверяет со своей
 
 def reserve_pair_admin_in(self, msg: dict) -> None:
-    """`pair_admin` принявшего: его `admin_id`; линк на новые ключи
+    """`pair_admin` принявшего: его администратор описателем; линк на новые ключи
     (`--rekey-commit`), пара записана, приглашение закрыто."""
     with _LOCK:
         st, live = self.reserve_invite(), _live()
         if st.get("state") != "accepted" or not live.get("kp"):
             raise ServiceError("Сопряжения нет")
-        data = joinsas.unseal(live["kp"], str(msg.get("sealed") or ""))
+        # конверт не по форме — как нерасшифрованный (ValueError): сессия сопряжения рвётся до смены
+        # ключей, приглашение живо (принявший без ответа снимет свою половину сроком подтверждения)
+        data = pairid1.check_pair_admin(joinsas.unseal(live["kp"], str(msg.get("sealed") or "")))
         self._run_pair_script("--rekey-commit", self._pair_env())
         try:
             self._run_pair_script("--rekey-drop", self._pair_env())
@@ -425,7 +451,7 @@ def reserve_pair_admin_in(self, msg: dict) -> None:
             log.warning("резерв: прежние ключи линка пары не убраны: %s", e)
         self._pair_linked(st, peer_name=str(st.get("peer_name") or ""),
                           host=str(data.get("self_host") or live.get("addr") or ""),
-                          peer_admin_id=int(data.get("admin_id") or 0), bot_username=str(st.get("peer_bot") or ""),
+                          peer_admin=list(data["admin"]), bot_username=str(st.get("peer_bot") or ""),
                           listener=True, peer_port=0, peer=live.get("peer") or {})
 
 # ── общее: пара записана ────────────────────────────────────────────────
@@ -433,16 +459,18 @@ def reserve_pair_admin_in(self, msg: dict) -> None:
 def _own_host_or_empty(self) -> str:
     return own_host()
 
-def _pair_linked(self, st: dict, *, peer_name: str, host: str, peer_admin_id: int, bot_username: str,
+def _pair_linked(self, st: dict, *, peer_name: str, host: str, peer_admin: list, bot_username: str,
                  listener: bool, peer_port: int, peer: dict) -> None:
-    self.db.reserve_peer_set(name=peer_name or "резерв", host=host, pair_if=st.get("pair_if") or "awgpair",
-                             pair_port=int(st.get("port") or 0), peer_port=int(peer_port or 0),
-                             pair_cidr=str(st.get("cidr") or ""), listener=listener,
-                             bot_username=bot_username, peer_admin_id=int(peer_admin_id))
+    # строка пары и роль администратора второго сервера (описатель из конверта) — одной транзакцией
+    with self.db.transaction(immediate=True):
+        self.db.reserve_peer_set(name=peer_name or "резерв", host=host, pair_if=st.get("pair_if") or "awgpair",
+                                 pair_port=int(st.get("port") or 0), peer_port=int(peer_port or 0),
+                                 pair_cidr=str(st.get("cidr") or ""), listener=listener,
+                                 bot_username=bot_username)
+        self._peer_admin_link(peer_admin, peer_name or "резерв")
     # пара подтверждается первой сессией на новых ключах (confirmed); не дождались —
     # такт снимает её (reserve_pair_confirm_tick)
     self.rsv_put("rsv_peer_state", {**peer, "at": timeutil.now_iso(), "linked_at": timeutil.now_iso(), "confirmed": False})
-    self.rsv_put("rsv_peer_admin", {"admin_id": int(peer_admin_id), "opened": False, "bound_at": timeutil.now_iso()})
     self.reserve_keys_init()
     self.reserve_set_out("home")
     self.reserve_set_in("idle")

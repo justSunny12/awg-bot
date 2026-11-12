@@ -34,7 +34,9 @@ def telegram_subject(actor: str | None) -> str:
 
 
 def claim(store: Store, clock: Clock, actor: Callable[[], str | None], completes: Mapping[str, Completes],
-          code: str) -> Claimed:
+          code: str, *, after_admin: Callable[[], object] | None = None) -> Claimed:
+    """`after_admin` — после кода администратора, снявшего его привязки («заменить»), в той же
+    транзакции: снятое могло быть аккаунтом, которым пара называет администратора второго сервера."""
     subject = telegram_subject(actor())
     purpose = purpose_of(code)
     if purpose is None:
@@ -48,6 +50,8 @@ def claim(store: Store, clock: Clock, actor: Callable[[], str | None], completes
         if expires is None or not clock.passed(str(expires)):
             done = _admin(store, clock, subject, row) if purpose == "admin" else \
                 _target(store, clock, completes, subject, row)
+            if done.dropped and after_admin is not None:
+                after_admin()
             store.claim_drop(sha)
             return done
         store.claim_drop(sha)                              # срок вышел: гашение коммитится вместе с выходом

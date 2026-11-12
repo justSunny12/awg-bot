@@ -24,6 +24,7 @@ from awgbot.agent.enums import ActivationStatus
 
 
 _PEER_ADMIN_SLOT = -1        # ключ кэша для ADMIN_ID второго сервера: не tg_id, отрицательный не встречается
+_PEER_ADMINS_SLOT = -4       # ключ кэша для всех аккаунтов администратора второго сервера
 
 
 class AccessMiddleware(BaseMiddleware):
@@ -99,8 +100,9 @@ class AccessMiddleware(BaseMiddleware):
             return False
 
     def _peer_admin_id(self) -> int:
-        """ADMIN_ID второго сервера пары (0 — пары нет); читается с коротким
-        кэшем, как остальные роли, чтобы не ходить в БД на каждый апдейт."""
+        """ADMIN_ID второго сервера пары (0 — пары нет) — основная его привязка; читается с
+        коротким кэшем, как остальные роли, чтобы не ходить в БД на каждый апдейт (тот же
+        слот читает фильтр экрана роли)."""
         hit = access_cache.get(_PEER_ADMIN_SLOT)
         if hit is not None:
             return int(hit[1] or 0)
@@ -110,6 +112,22 @@ class AccessMiddleware(BaseMiddleware):
             pid = 0
         access_cache.put(_PEER_ADMIN_SLOT, "peer_admin", pid)
         return pid
+
+    def _peer_admin_ids(self) -> frozenset[int]:
+        """Все аккаунты администратора второго сервера пары: роль узнаётся по любой его
+        привязке Telegram, не только по основной (пусто — пары нет); кэш — как у основной."""
+        hit = access_cache.get(_PEER_ADMINS_SLOT)
+        if hit is not None:
+            return hit[1] if isinstance(hit[1], frozenset) else frozenset()
+        if not self._peer_admin_id():
+            ids: frozenset[int] = frozenset()             # пары нет — второй запрос ни к чему
+        else:
+            try:
+                ids = frozenset(int(x) for x in self.db.reserve_peer_admin_ids())
+            except Exception:                             # noqa: BLE001 — таблицы нет (агент)
+                ids = frozenset()
+        access_cache.put(_PEER_ADMINS_SLOT, "peer_admin", ids)
+        return ids
 
     async def __call__(
         self,
@@ -142,7 +160,7 @@ class AccessMiddleware(BaseMiddleware):
         #     чтение сведений о паре и ввод аварийного кода. Проверка — до
         #     разбора пользователей: тот же аккаунт пользователем быть не может
         #     (ему отвечает роль); без пары шага нет
-        if self._peer_admin_id() == uid and not access_cache.peer_client_active(uid):
+        if uid in self._peer_admin_ids() and not access_cache.peer_client_active(uid):
             data["role"] = "peer_admin"
             data["client"] = None
             return await handler(event, data)

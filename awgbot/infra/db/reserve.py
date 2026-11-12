@@ -79,8 +79,23 @@ class ReserveMixin:
                 return named
         return subjects[0]
 
+    def reserve_peer_admin_ids(self) -> frozenset[int]:
+        """Все аккаунты Telegram участника с ролью администратора второго сервера пары: роль
+        узнаётся по любому из них, не только по основному (пусто — пары нет или он не назван)."""
+        con = self._connection()
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'participant_roles'").fetchone() is None:
+            one = self.reserve_peer_admin_id()            # база прежней схемы: одно число в строке пары
+            return frozenset({one}) if one else frozenset()
+        if con.execute("SELECT 1 FROM reserve_peer LIMIT 1").fetchone() is None:
+            return frozenset()
+        rows = con.execute(
+            "SELECT i.subject FROM participant_roles r JOIN identities i ON i.participant_id = r.participant_id "
+            "AND i.provider = 'telegram' WHERE r.role = 'peer_admin'").fetchall()
+        return frozenset(int(r[0]) for r in rows)
+
     def _peer_admin_named(self) -> int:
-        """Аккаунт, которым пара назвала администратора второго сервера (0 — не записан)."""
+        """Аккаунт, которым пара назвала администратора второго сервера (0 — не записан):
+        номер основной привязки — и у записи прежнего вида, и рядом с описателем новой формы."""
         import json
         raw = self.get_state("rsv_peer_admin") or ""
         try:

@@ -29,6 +29,25 @@ HOST_B = "vpn-b.example.net"          # второй сервер
 ADDR_B = "198.51.100.7"
 ADDR_X = "203.0.113.44"
 STAMP = "# awg-bot: пара "
+OTHER_LINE = "fedcba9876543210"       # линия базы второго сервера в его pair_ok — не наша
+
+
+def desc(*subjects: int | str, handle: str = "") -> list[dict]:
+    """Описатель администратора (до четырёх привязок Telegram) — как его шлёт сторона новой формы."""
+    return [{"p": "telegram", "s": str(s), **({"h": handle} if handle else {})} for s in subjects]
+
+
+PEER_DESC = desc(PEER_ADMIN)
+
+
+def own_admin(services, *subjects: int, handle: str = "") -> list[dict]:
+    """Администратор этого сервера в идентичности (по умолчанию — аккаунт установки);
+    описатель, которым сервер назовёт его второй стороне."""
+    from awgbot.agent.identity.model import BindingRef
+    named = subjects or (int(ADMIN),)
+    services.agent.identity.admin_put([BindingRef(provider="telegram", subject=str(s), label="", handle=handle)
+                                       for s in named])
+    return desc(*named, handle=handle)
 
 
 def key() -> str:
@@ -182,8 +201,8 @@ class Inviter:
         return body
 
     def ok_body(self, **over) -> dict:
-        data = {"psk": key(), "priv": key(), "peer_pub": key(), "admin_id": PEER_ADMIN,
-                "obf": dict(OBF), "self_host": ADDR_B}
+        data = {"psk": key(), "priv": key(), "peer_pub": key(), "admin": list(PEER_DESC),
+                "obf": dict(OBF), "self_host": ADDR_B, "line": OTHER_LINE}
         data.update(over)
         return {"sealed": joinsas.seal(self.kp, data), "_data": data}
 
@@ -234,7 +253,7 @@ def pair_as_inviter(services, rsv, **hello) -> Acceptor:
     assert services.reserve_pair_code(joinsas.show(acc.code))["result"] == "ok"
     ok = services.reserve_pair_ok_body()
     acc.secrets = joinsas.unseal(acc.kp, ok["sealed"])
-    services.reserve_pair_admin_in({"sealed": joinsas.seal(acc.kp, {"admin_id": PEER_ADMIN, "self_host": ADDR_B})})
+    services.reserve_pair_admin_in({"sealed": joinsas.seal(acc.kp, {"admin": list(PEER_DESC), "self_host": ADDR_B})})
     assert services.reserve_paired()
     return acc
 

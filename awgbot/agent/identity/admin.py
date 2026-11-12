@@ -20,6 +20,8 @@ log = logging.getLogger("awgbot.agent")
 
 # есть ли у участника профиль — знает модуль профилей; не названо — «может быть»
 Profiled = Callable[[int], bool]
+# какими привязками пара называет администратора второго сервера сейчас — знает модуль пары
+PeerNamed = Callable[[], list[BindingRef]]
 
 ROOT = ("cli", "root")
 
@@ -116,8 +118,16 @@ def put(store: Store, clock: Clock, bindings: list[BindingRef]) -> Participant:
     return rows.must(store, pid)
 
 
+def _keeper(store: Store, pid: int, profiled: Profiled | None) -> bool:
+    """Участник, чьи привязки слово пары не снимает: у него здесь свой профиль или роль
+    администратора этого сервера. Не знаем, есть ли профиль, — считаем, что есть: снятая
+    привязка унесла бы у человека вход в его профиль."""
+    return "admin" in store.roles(pid) or profiled is None or profiled(pid)
+
+
 def peer_put(store: Store, clock: Clock, bindings: list[BindingRef], profiled: Profiled | None) -> Participant | None:
-    """Администратор второго сервера по слову пары."""
+    """Администратор второго сервера по слову пары. Все проверки — до первой записи:
+    отказ не оставляет следа и внутри чужой транзакции."""
     refs = _refs(bindings)
     for i, ref in enumerate(refs):
         # Пара называет только аккаунты Telegram: терминал и ключи API — местные, и названный
@@ -138,11 +148,20 @@ def peer_put(store: Store, clock: Clock, bindings: list[BindingRef], profiled: P
         raise rows.bound_elsewhere(owners[1])            # один человек — один участник: двух не склеить
     pid = owners[0] if owners else None
     fresh = [r for r in refs if store.owner(r.provider, r.subject) is None]
-    if (store.telegram_count(pid) if pid is not None else 0) + _telegram(fresh) > TELEGRAM_MAX:
+    # Участник без своего профиля и без роли администратора здесь — только администратор второго
+    # сервера: его привязки Telegram — ровно названные (аккаунт, который вторая сторона больше не
+    # называет, роли не держит). Своё у человека с профилем или с ролью администратора не снимается.
+    exact = pid is not None and not _keeper(store, pid, profiled)
+    named = {(r.provider, r.subject) for r in refs}
+    stale = [b for b in rows.bindings(store, pid) if b.provider == "telegram" and (b.provider, b.subject) not in named] \
+        if exact and pid is not None else []
+    if (store.telegram_count(pid) if pid is not None else 0) - len(stale) + _telegram(fresh) > TELEGRAM_MAX:
         raise rows.failed(BINDINGS_FULL)
     at = clock.moment()
     if pid is None:
         pid = store.participant_new(at)
+    for b in stale:
+        store.unbind(b.provider, b.subject)
     for ref in fresh:
         store.bind(pid, ref.provider, ref.subject, at, label=ref.label, handle=ref.handle)
     store.grant(pid, "peer_admin")

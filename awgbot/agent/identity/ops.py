@@ -43,17 +43,22 @@ _NO_HASH: Final = "0" * 64
 
 class Identity:
     def __init__(self, kernel: Kernel, *, clock: Clock, actor: Callable[[], str | None] = call_actor,
-                 completes: Mapping[str, Completes], profiled: admins.Profiled | None = None) -> None:
+                 completes: Mapping[str, Completes], profiled: admins.Profiled | None = None,
+                 peer_named: admins.PeerNamed | None = None) -> None:
         """`actor` — кто действует в текущем вызове; `completes` — достройщики по
         назначению кода (`profile`, `holder`): назначения без достройщика код не
         открывает. `profiled` — есть ли у участника профиль (модуль профилей):
         без него участник, потерявший роль администратора второго сервера,
-        остаётся — у него может быть профиль."""
+        остаётся — у него может быть профиль. `peer_named` — какими привязками
+        пара называет администратора второго сервера сейчас (модуль пары): замена
+        аккаунтов администратора этого сервера не меняет того, кого сервер считает
+        администратором второго, — названное применяется заново в той же транзакции."""
         self._store: Final = Store(kernel)
         self._clock: Final = clock
         self._actor: Final = actor
         self._completes: Final = dict(completes)
         self._profiled: Final = profiled
+        self._peer_named: Final = peer_named
 
     # ── кто это ──────────────────────────────────────────────────────────────
     def of_binding(self, provider: Provider, subject: Subject) -> Participant | None:
@@ -77,7 +82,7 @@ class Identity:
 
     # ── коды ─────────────────────────────────────────────────────────────────
     def claim(self, code: Code) -> Claimed:
-        return claims.claim(self._store, self._clock, self._actor, self._completes, code)
+        return claims.claim(self._store, self._clock, self._actor, self._completes, code, after_admin=self._repin)
 
     def _new_code(self, purpose: Purpose) -> tuple[str, str]:
         """Код и его хэш; хэш живого кода не повторяется — совпал, выпускаем другой."""
@@ -129,7 +134,29 @@ class Identity:
     # ── привязки и роли ──────────────────────────────────────────────────────
     def admin_put(self, bindings: list[BindingRef]) -> Participant:
         with self._store.tx(immediate=True):
-            return admins.put(self._store, self._clock, bindings)
+            done = admins.put(self._store, self._clock, bindings)
+            if self._repin():
+                done = rows.must(self._store, done.id)
+            return done
+
+    def _repin(self) -> bool:
+        """Привязки администратора этого сервера заменены (код «заменить», назначение без
+        кода): аккаунт, которым пара называет администратора второго сервера, мог уйти
+        вместе с ними — названное пары применяется заново. Отказ (аккаунты у разных
+        участников) замену не отменяет: роль остаётся как есть, следующее слово пары
+        повторит. True — роль применена заново."""
+        if self._peer_named is None:
+            return False
+        refs = self._peer_named()
+        if not refs:
+            return False
+        try:
+            admins.peer_put(self._store, self._clock, refs, self._profiled)
+        except ApiError as e:
+            log.warning("администратор второго сервера после замены аккаунтов не применён заново: %s",
+                        e.data.get("why") or e.name)
+            return False
+        return True
 
     def peer_admin_put(self, bindings: list[BindingRef]) -> Participant | None:
         with self._store.tx(immediate=True):

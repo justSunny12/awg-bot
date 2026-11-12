@@ -22,7 +22,10 @@ from tests.archkit import PKG
 
 pytestmark = pytest.mark.unit
 
-CEILING = 117                                            # только вниз
+# только вниз. Одно место добавилось законно: администратор второго сервера назван аккаунтами
+# разных людей этого сервера — роль не меняется, администратору одно уведомление
+# (evt_reservePair_admin_clash; текста в модуле нет — он у render/reserve).
+CEILING = 118
 
 
 def calls(src: str) -> int:

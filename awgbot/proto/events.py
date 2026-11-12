@@ -163,6 +163,7 @@ evt_migration_ready: Final = "evt_migration_ready"
 
 # ── reservePair ───────────────────────────────────────────────────────────────
 evt_reservePair_admin_changed: Final = "evt_reservePair_admin_changed"
+evt_reservePair_admin_clash: Final = "evt_reservePair_admin_clash"
 evt_reservePair_direction_off: Final = "evt_reservePair_direction_off"
 evt_reservePair_direction_on: Final = "evt_reservePair_direction_on"
 evt_reservePair_gateway_link_down: Final = "evt_reservePair_gateway_link_down"
@@ -362,6 +363,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_migration_needed: ("interface_pending", "ready"),
     evt_migration_ready: (),
     evt_reservePair_admin_changed: (),
+    evt_reservePair_admin_clash: (),
     evt_reservePair_direction_off: (),
     evt_reservePair_direction_on: (),
     evt_reservePair_gateway_link_down: (),

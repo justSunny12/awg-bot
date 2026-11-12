@@ -134,7 +134,7 @@ async def test_any_ordinary_message_breaks_the_pairing_session(services, server,
 async def test_pair_admin_before_the_code_writes_nothing(services, server):
     res, key = await _invite(services, server)
     gw, acc, _ = await _pair_hello(server, res, key)
-    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin_id": 31337, "self_host": ADDR_B})})
+    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin": rc.desc(31337), "self_host": ADDR_B})})
     assert await _closed(gw)
     assert not services.reserve_paired(), "пара записана без кода"
 
@@ -212,6 +212,7 @@ async def test_wrong_codes_and_the_third_closes_the_session_and_drops_the_link(s
 
 
 async def test_the_right_code_finishes_the_pairing_over_the_channel(services, server, rsv):
+    mine = rc.own_admin(services)
     res, key = await _invite(services, server)
     gw, acc, _ = await _pair_hello(server, res, key)
     assert services.reserve_pair_code(acc.code)["result"] == "ok"
@@ -219,8 +220,8 @@ async def test_the_right_code_finishes_the_pairing_over_the_channel(services, se
     ok = await gw.recv()
     assert ok["t"] == "pair_ok" and set(ok) - {"t", "seq", "ts"} == {"sealed"}, ok
     secrets_ = joinsas.unseal(acc.kp, ok["sealed"])
-    assert secrets_["admin_id"] == ADMIN and secrets_["psk"] == rsv.out["--rekey-stage"]["PAIR_PSK"]
-    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin_id": PEER_ADMIN, "self_host": ADDR_B})})
+    assert secrets_["admin"] == mine and secrets_["psk"] == rsv.out["--rekey-stage"]["PAIR_PSK"]
+    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin": rc.desc(PEER_ADMIN), "self_host": ADDR_B})})
     assert await _until(lambda: services.reserve_paired()), "пара не записана по pair_admin"
     assert services.reserve_peer_admin_id() == PEER_ADMIN
     assert await _closed(gw), "сессия сопряжения не закрылась после pair_admin"
@@ -301,7 +302,7 @@ async def test_the_old_invitation_key_does_not_open_a_session_after_pairing(serv
     services.reserve_pair_code(acc.code)
     await server.pair_accepted()
     await gw.recv()
-    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin_id": PEER_ADMIN, "self_host": ADDR_B})})
+    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin": rc.desc(PEER_ADMIN), "self_host": ADDR_B})})
     assert await _until(lambda: services.reserve_paired())
     old = _Gw(*await asyncio.open_connection(*server._bound), key=key)
     await old.send("hello", {"name": "Beta", "version": "4.0.0", "caps": [], "gen": 0, "ports": [45871], "seen": "",
@@ -350,7 +351,7 @@ async def _linked_through_main_hooks(services, server, monkeypatch) -> tuple[Fak
     services.reserve_pair_code(acc.code)
     await server.pair_accepted()
     await gw.recv()
-    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin_id": PEER_ADMIN, "self_host": ADDR_B})})
+    await gw.send("pair_admin", {"sealed": joinsas.seal(acc.kp, {"admin": rc.desc(PEER_ADMIN), "self_host": ADDR_B})})
     assert await _until(lambda: services.reserve_paired())
     code = services.reserve_code()
     assert await _until(lambda: any(code in str(r) for r in bot.records))
@@ -500,12 +501,13 @@ async def test_a_nogw_refusal_is_shown_as_such(services, acceptor, monkeypatch):
 
 
 async def test_pair_ok_answers_with_pair_admin_and_writes_the_pair(services, acceptor, rsv):
+    mine = rc.own_admin(services)
     await acceptor.send("pair_eph", acceptor.inv.eph_reply(acceptor.hello))
     assert await _until(lambda: "code" in acceptor.hooks.names())
     ok = acceptor.inv.ok_body()
     await acceptor.send("pair_ok", {"sealed": ok["sealed"]})
     reply = await acceptor.recv()
-    assert reply["t"] == "pair_admin" and joinsas.unseal(acceptor.inv.kp, reply["sealed"])["admin_id"] == ADMIN
+    assert reply["t"] == "pair_admin" and joinsas.unseal(acceptor.inv.kp, reply["sealed"])["admin"] == mine
     assert await _until(lambda: services.reserve_paired())
     peer = services.reserve_peer()
     assert (peer["listener"], services.reserve_peer_admin_id()) == (0, PEER_ADMIN)

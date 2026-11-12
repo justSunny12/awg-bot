@@ -7,8 +7,9 @@ session.py — часть пакета reserve (см. __init__): что серв
 пригласившего. Секрет канала — PSK линка пары после сопряжения, закрытый ключ
 стороны принявшего до него. `st` — что сторона говорит о себе: готовность,
 имя, версия, возможности, поколение AWG, порты пользователей, собственный адрес,
-состояния направлений, что знаю о его пакете, `admin_id`, открыл ли его
-админ мой бот. Уходит в начале сессии и по смене любого поля.
+состояния направлений, что знаю о его пакете, `admin_id` (и описатель
+администратора `admin` — стороне новой формы), открыл ли его админ мой бот.
+Уходит в начале сессии и по смене любого поля.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from awgbot.agent.kernel.transit import Notification
 from awgbot.common import pairproto
 
 
+from awgbot.agent.reserve.pair.peeradmin import peer_admin_changed_note
 from awgbot.agent.reserve.pair.state import _LOCK, PAIR_SENT_MEM, PAIR_SENT_NOT_SESSION, PAIR_SENT_VIEW
 from awgbot.proto import events as ev
 import logging
@@ -122,6 +124,7 @@ def reserve_st_body(self) -> dict:
             "pkg": {"gen": int(pkg_in.get("gen") or 0), "fp": str(pkg_in.get("fp") or "")},
             "in_kind": str(self.rsv_get("rsv_in").get("kind") or ""),
             "admin_id": int(config.ADMIN_ID), "admin_opened": bool(peer_admin.get("opened")),
+            **self.reserve_admin_st_part(),                   # описатель администратора — стороне новой формы
             "mem_free": self.reserve_mem_free_mb(), "online": int(self.__dict__.get("_rsv_guest_online") or 0),
             "in_by": str(self.rsv_get("rsv_in").get("by") or ""), "zone": str(self._my_side().get("zone") or ""),
             **({"in_tg": tg} if (tg := self.reserve_in_tg()) else {}),   # бот основы у меня: forced | wait
@@ -237,7 +240,7 @@ def _can_return_safe(self) -> bool:
 
 def reserve_st_in(self, body: dict) -> list[Notification]:
     """`st` другой стороны: запомнить, пересчитать готовность, заметить смену
-    `admin_id` и адреса."""
+    администратора (описатель `admin` стороны новой формы, иначе `admin_id`) и адреса."""
     notes: list[Notification] = []
     if not self.reserve_paired():
         return notes                                      # позднее st между снятием пары и закрытием канала — не о ком
@@ -291,7 +294,8 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
             fields["name"] = peer["name"]
         if peer["self_host"] and peer["self_host"] != row.get("host"):
             fields["host"] = peer["self_host"]
-        new_admin = int(body.get("admin_id") or 0)
+        said = self._peer_admin_said(body, peer)          # описатель стороны новой формы; None — прежний путь
+        new_admin = int(body.get("admin_id") or 0) if said is None else 0   # при описателе число не читается
         old_admin = self.db.reserve_peer_admin_id()
         admin_changed = bool(new_admin) and new_admin != old_admin
         if admin_changed and self.reserve_following():
@@ -300,20 +304,23 @@ def reserve_st_in(self, body: dict) -> list[Notification]:
             # Запишу, когда эпоха вернётся: st несёт admin_id каждый раз, смена не теряется
             admin_changed = False
         if admin_changed:
-            self.rsv_update("rsv_peer_admin", admin_id=new_admin, opened=False, bound_at=timeutil.now_iso())
+            # прежний путь — номер вместо описателя: запомненный описатель больше не о роли
+            self.rsv_update("rsv_peer_admin", admin_id=new_admin, opened=False, bound_at=timeutil.now_iso(),
+                            admin=None, print="")
             try:
                 access_cache.invalidate_all()
             except Exception:                         # noqa: BLE001
                 pass
             if old_admin:
-                notes.append(Notification(tg_id=int(config.ADMIN_ID), text=rn.peer_admin_changed(peer["name"] or row.get("name") or "резерв"),
-                                          silent=True, kind=ev.evt_reservePair_admin_changed))
+                notes.append(peer_admin_changed_note(peer["name"] or row.get("name") or "резерв"))
         if fields or admin_changed:
             with self.db.transaction():                  # строка пары — одной записью, как прежде
                 if fields:
                     self.db.reserve_peer_update(**fields)
                 if admin_changed:
                     self.db.reserve_peer_admin_set(new_admin)
+        if said:
+            notes.extend(self._peer_admin_take(said, peer["name"] or row.get("name") or "резерв"))
         notes.extend(self._reserve_compat_notes(peer))
     # мой ключ мог стать известен второму серверу без моего K (точки, код) — поколение сменить
     notes.extend(self.reserve_exposed_in(body.get("exposed")))

@@ -40,7 +40,10 @@ priorkit.py — «что прочтёт прежний выпуск»: слов�
   стороны включена (следующий рубеж матрицы);
 - для `hello` с полями сопряжения и `pair_eph`: `peer` — сторона по полям
   слова, `pair_gate` — пустит ли тег сопряжение по выпуску и кворуму
-  (`ok` | `old`; для `pair_eph` тег рубежа не держит — всегда `ok`).
+  (`ok` | `old`; для `pair_eph` тег рубежа не держит — всегда `ok`);
+- для `pair_refused`: `refusal` — что принявший тега скажет своему
+  администратору: `known` — причину он знает (строка не общая «отказал»),
+  `text` — строка тега как есть, только для сообщения при падении.
 
 Своя сторона тега («мой сервер на 4.2.0») — `MINE`, правится полем `mine` в
 запросе. Сеть закрыта, ключей и хоста код не касается.
@@ -300,6 +303,12 @@ def _one(pp, compat, r: dict) -> dict:
         # рубеж сопряжения пригласившего тега (pairing.py: reserve_pair_hello); у pair_eph его нет
         old = kind == "hello" and ("quo1" not in peer["caps"] or compat.below_pair_floor(peer["version"]))
         out["pair_gate"] = "old" if old else "ok"
+    elif kind == "pair_refused":
+        # что принявший тега скажет своему администратору (client.py тега: событие refused → эта строка)
+        import importlib
+        notices = importlib.import_module("awgbot.bot.texts.reserve.notices")
+        text = notices.refused_by_inviter(str(kept.get("reason") or ""))
+        out["refusal"] = {"known": text != notices.refused_by_inviter(""), "text": text}
     return out
 
 

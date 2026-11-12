@@ -342,6 +342,8 @@ def build(services) -> Agent:
     return Agent(db._kernel, clock=clock,
                  profiles=_Profiles(db),
                  gate=_Gate(), pauses=_Pauses(services), standing=_Standing(db), who=_Who(services), actor=actor,
+                 # администратор второго сервера, как его называет пара, — у тел резерва прежнего слоя
+                 peer_named=lambda: services.reserve_peer_admin_refs(),
                  devices=agentports_devices.ports(services), site=lambda: configgen.site(), guest=bool(config.GUEST),
                  params=_Params(), admin_dns=_AdminDns(), lan=_Lan(services), admin_profile=_AdminProfile(db),
                  misses=_Misses(db), following=_Following(services), ifaces=_Ifaces(services), peers_gate=_PeersGate(),

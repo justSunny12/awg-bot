@@ -78,6 +78,8 @@ PAIR_KINDS: dict[str, tuple[str, dict[str, tuple[type, int | None]]]] = {
                                "floor": (_S, 24)}),
     "pair_wrong":   (INVITER, {"left": (_I, None)}),
     "pair_refused": (BOTH, {"reason": (_S, MAX_REASON)}),     # принявший — после кода: причина, по которой пары не будет
+    # тела конвертов под ключом сопряжения разбирает common/pairid1 (check_pair_ok, check_pair_admin):
+    # администратор — описателем идентичности
     "pair_ok":      (INVITER, {"sealed": (_S, 4096)}),
     "pair_admin":   (ACCEPTOR, {"sealed": (_S, 4096)}),
     # обычная сессия
@@ -91,6 +93,10 @@ PAIR_KINDS: dict[str, tuple[str, dict[str, tuple[type, int | None]]]] = {
                             "zone": (_S, 120), "jrn": (_D, None), "quo": (_D, None), "rfp": (_D, None),
                             "exposed": (_D, None),     # {share|code: m_gen} — ключ основы мне известен без её K
                             "tg_pult": (_S, 32),       # Telegram моего бота у меня, пользователи у тебя (пульт): с какого момента
+                            # id1: администратор описателем идентичности (common/idwire). Форму проверяет
+                            # приём (не по форме — как без поля, сессия цела), поэтому потолка длины здесь нет;
+                            # `admin_id` остаётся обязательным — без него сторона прежнего выпуска рвёт сессию
+                            "admin": (_L, None),
                             # линия совместимости стороны: матрица направлений сверяет её с настоящей линией
                             # второго сервера; прежняя сторона поля не шлёт и незнакомое поле пропускает
                             "floor": (_S, 24)}),
@@ -203,7 +209,7 @@ def kinds_for(proto: str) -> dict[str, tuple[str, dict[str, tuple[type, int | No
 # поля, которых может не быть (добавлены внутри линии; отсутствие — ложь/пусто)
 OPTIONAL: dict[str, frozenset[str]] = {"st": frozenset({"healthy", "can_return", "in_kind", "mem_free", "online", "in_by", "zone",
                                                      "jrn", "quo", "rfp", "exposed", "in_tg", "in_keep",
-                                                     "tg_pult", "floor"}),
+                                                     "tg_pult", "floor", "admin"}),
                                    "pair_eph": frozenset({"floor"}),
                                    "down": frozenset({"rec"}),
                                    "ask": frozenset({"kind"}), "up": frozenset({"oid"}), "taken": frozenset({"oid"}),

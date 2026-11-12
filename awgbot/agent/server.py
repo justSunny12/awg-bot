@@ -27,6 +27,7 @@ from awgbot.agent.devices.model import NO_DEVICE, Device, Removed
 from awgbot.agent.devices.ops import Devices
 from awgbot.agent.firewall import ops as firewall_ops
 from awgbot.agent.health import ops as health_ops
+from awgbot.agent.identity import admin as identity_admin
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Claimed
 from awgbot.agent.identity.ops import Identity
@@ -161,6 +162,7 @@ class Agent:
                  standing: blocks_ops.Standing, who: Callable[[], Who] | None = None,
                  actor: Callable[[], str | None] = call_actor,
                  completes: Mapping[str, identity_api.Completes] | None = None,
+                 peer_named: identity_admin.PeerNamed | None = None,
                  devices: devices_ops.Ports, site: Callable[[], configs_build.Site], guest: bool,
                  params: configs_ops.Params, admin_dns: configs_ops.AdminDns, lan: configs_ops.Lan,
                  admin_profile: configs_ops.AdminProfile, misses: peers_api.Misses,
@@ -191,7 +193,9 @@ class Agent:
         `access.whoami`). `actor` — актор текущего вызова у всех модулей.
         `completes` — достройщики кодов с целью сверх кодов профиля и передачи
         устройства (их достраивают модули профилей и устройств); без
-        достройщика код через `identity.claim` не открывается.
+        достройщика код через `identity.claim` не открывается. `peer_named` — чем пара
+        называет администратора второго сервера сейчас (модуль пары): идентичность
+        применяет это заново после замены аккаунтов администратора этого сервера.
 
         Конфигам и сверке пиров: `site` —
         настройки установки при каждой выдаче; `guest` — это гостевой экземпляр;
@@ -237,7 +241,8 @@ class Agent:
         done["profile"] = lambda claimed: self._complete_profile(claimed)
         done["holder"] = lambda claimed: self._complete_holder(claimed)
         self.identity: Final = Identity(kernel, clock=clock, actor=actor, completes=done,
-                                        profiled=lambda participant: self._profiled(participant))
+                                        profiled=lambda participant: self._profiled(participant),
+                                        peer_named=peer_named)
         late_devices: Callable[[], Devices] = lambda: self.devices
         self.users: Final = Users(kernel, clock=clock, identity=self.identity, devices=_UserDevices(late_devices),
                                   blocks=_Late(lambda: self.blocks), profiles=profiles, actor=actor)

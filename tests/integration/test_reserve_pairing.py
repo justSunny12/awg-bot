@@ -315,6 +315,7 @@ def test_a_code_after_the_hour_is_expired(services, rsv, monkeypatch):
 # ── после кода: секреты под ключом сопряжения ───────────────────────────────
 
 def test_pair_ok_carries_the_new_link_keys_and_the_admin_id_only_under_the_pairing_key(services, rsv):
+    mine = rc.own_admin(services)
     _res, acc, _ = rc.invite_and_hello(services, rsv)
     services.reserve_pair_code(acc.code)
     ok = services.reserve_pair_ok_body()
@@ -323,7 +324,7 @@ def test_pair_ok_carries_the_new_link_keys_and_the_admin_id_only_under_the_pairi
     stage = rsv.out["--rekey-stage"]
     assert (data["psk"], data["priv"], data["peer_pub"]) == (stage["PAIR_PSK"], stage["PAIR_PEER_PRIV"],
                                                              stage["PAIR_VPS_PUB"])
-    assert data["admin_id"] == ADMIN and data["obf"]["H4"] == stage["H4"]
+    assert data["admin"] == mine and "admin_id" not in data and data["obf"]["H4"] == stage["H4"]
     with pytest.raises(ValueError):
         joinsas.unseal(bytes(32), ok["sealed"])
     assert rsv.modes[-1] == "--rekey-stage" and rsv.p(".next").exists() and rsv.stamped(), \
@@ -360,7 +361,7 @@ def test_a_pair_admin_sealed_by_someone_else_writes_nothing(services, rsv):
     _res, acc, _ = rc.invite_and_hello(services, rsv)
     services.reserve_pair_code(acc.code)
     services.reserve_pair_ok_body()
-    forged = joinsas.seal(bytes(32), {"admin_id": 31337, "self_host": ADDR_X})
+    forged = joinsas.seal(bytes(32), {"admin": rc.desc(31337), "self_host": ADDR_X})
     with pytest.raises(ValueError):
         services.reserve_pair_admin_in({"sealed": forged})
     assert not services.reserve_paired() and "--rekey-commit" not in rsv.modes
@@ -473,6 +474,7 @@ def _acceptor_at_code(services, inv: Inviter) -> None:
 
 
 def test_pair_ok_puts_the_new_keys_writes_the_pair_and_answers_with_the_admin_id(services, rsv):
+    mine = rc.own_admin(services)
     inv = Inviter()
     _acceptor_at_code(services, inv)
     ok = inv.ok_body()
@@ -486,7 +488,8 @@ def test_pair_ok_puts_the_new_keys_writes_the_pair_and_answers_with_the_admin_id
     assert (env["PAIR_PRIV"], env["PAIR_PEER_PUB"], env["PAIR_PSK"]) == (data["priv"], data["peer_pub"], data["psk"])
     assert env["H4"] == rc.OBF["H4"] and env["JC"] == rc.OBF["JC"]
     back = joinsas.unseal(inv.kp, reply["sealed"])
-    assert back["admin_id"] == ADMIN and set(reply) == {"sealed"}, "pair_admin несёт что-то открытым текстом"
+    assert back == {"admin": mine, "self_host": back["self_host"]} and set(reply) == {"sealed"}, \
+        "pair_admin несёт что-то открытым текстом"
     peer = services.reserve_peer()
     assert (peer["listener"], services.reserve_peer_admin_id(), peer["host"]) == (0, PEER_ADMIN, ADDR_B)
     assert services.reserve_link_role() == "acceptor" and services.reserve_keys()["m_gen"] == 1
@@ -497,7 +500,7 @@ def test_pair_ok_without_a_field_or_under_another_key_writes_nothing(services, r
     inv = Inviter()
     _acceptor_at_code(services, inv)
     data = inv.ok_body()["_data"]
-    data.pop("admin_id")
+    data.pop("admin")
     with pytest.raises(ServiceError, match="не того вида"):
         services.reserve_accept_ok_in({"sealed": joinsas.seal(inv.kp, data)})
     with pytest.raises(ValueError):

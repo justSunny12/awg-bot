@@ -31,7 +31,8 @@ def sha(text: str) -> str:
 
 
 class Stand:
-    def __init__(self, path: Path, *, purposes: tuple[str, ...] = ("profile", "holder"), profiled: Any = None) -> None:
+    def __init__(self, path: Path, *, purposes: tuple[str, ...] = ("profile", "holder"), profiled: Any = None,
+                 peer_named: Any = None) -> None:
         self.kernel = Kernel(path, busy_timeout_ms=50)
         with self.kernel.tx(immediate=True):
             tables.ensure_identity(self.kernel.conn())
@@ -42,7 +43,7 @@ class Stand:
         self.refuse: dict[str, ApiError] = {}
         completes = {p: self._completer(p) for p in purposes}
         self.ident = Identity(self.kernel, clock=Clock(now=lambda: self.at), actor=lambda: self.actor,
-                              completes=completes, profiled=profiled)
+                              completes=completes, profiled=profiled, peer_named=peer_named)
 
     def _completer(self, purpose: str) -> Any:
         def done(claimed: Claimed) -> None:
