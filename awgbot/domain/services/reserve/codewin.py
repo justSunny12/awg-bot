@@ -51,10 +51,19 @@ class ReserveCodeWindowMixin:
             since = str(since or timeutil.now_iso())
             pid = self.reserve_peer_admin_id()
             if cw.get("episode") == since:
-                cw.update(open=True, by=by)
+                same = bool(pid) and int(pid) == int(config.ADMIN_ID)
+                # администратора основы при первом открытии не звали (он ещё не запускал бота), а теперь можно —
+                # зовём сейчас: иначе до смены эпизода запроса кода он не получит
+                late = bool(pid) and not cw.get("told") and bool(self.rsv_get("rsv_peer_admin").get("opened"))
+                cw.update(open=True, by=by, told=bool(cw.get("told") or late))
                 self.rsv_update("rsv_view", code=cw)
-                if cw.get("told") and pid:
+                if cw.get("told") and pid and same:
+                    # оба сервера ведёт один аккаунт: повтор — тем же текстом, что первое открытие
                     return [("notify", [Notification(tg_id=pid, silent=True, keyboard="peer_code",
+                                                     text=rn.quorum_code_needed_reserve(primary, since, n, v, t, True, off_mine, same_admin=True),
+                                                     kind=ev.evt_reserveQuorum_code_needed, variant="at_reserve")])]
+                if cw.get("told") and pid:
+                    return [("notify", [Notification(tg_id=pid, silent=not late, force_sound=late, keyboard="peer_code",
                                                      text=rn.quorum_code_needed_primary(primary, str(config.SERVER_NAME or ""), since, n, v, t, off_why),
                                                      kind=ev.evt_reserveQuorum_code_needed, variant="at_primary")])]
                 return []

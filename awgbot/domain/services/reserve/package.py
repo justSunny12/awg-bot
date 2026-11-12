@@ -216,7 +216,9 @@ class ReservePackageMixin:
             def _logical(db: bytes) -> str:
                 return hashlib.blake2b(db + json.dumps(
                     [vpn_part, bot_part["conf"], bot_part["app_guest"], bot_part["env"], bot_part["lists"],
-                     int(keys.get("m_gen") or 0), int(keys.get("k_gen") or 0), "pkg3" if journal else "pkg2"],
+                     int(keys.get("m_gen") or 0), int(keys.get("k_gen") or 0), "pkg3" if journal else "pkg2",
+                     # едет ли конверт DNS: смена правила или настройки записи — новый пакет и по таймеру
+                     bool(self._pkg_dns_envelope())],
                     sort_keys=True).encode(), digest_size=16).hexdigest()
             sent = self.rsv_get("rsv_pkg_sent")
             if journal:

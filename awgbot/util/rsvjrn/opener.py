@@ -115,7 +115,10 @@ def build(db_path: str | Path, k: bytes, marks: dict, keep_dir: str | Path, gues
         base_e = max([snap_e, known_e] + [ev.e for ev in base_ev])
         guest_e = max([ev.e for ev in guest_ev], default=0)
         if guest_e:
-            res.epoch, res.role, holder = guest_e, "holder", "self"
+            # журнал гостя на диске — он продолжает держателем. Эпоху линии после него могла взять основа
+            # (отметка резерва, её события): тогда гость открывается с эпохой больше известной, а не под
+            # своей прежней — иначе два держателя под номером меньше уже выданного
+            res.epoch, res.role, holder = (guest_e if guest_e >= base_e else base_e + 1), "holder", "self"
         elif button:
             res.epoch, res.role, holder = base_e, "follower", "peer"
         else:

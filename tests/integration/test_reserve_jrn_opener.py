@@ -365,6 +365,29 @@ def test_the_epoch_known_to_the_reserve_raises_the_epoch_of_the_open(w):
     assert res.epoch == marks["e"] + 5 and _meta(path)["epoch"] == marks["e"] + 5, res
 
 
+def test_a_guest_journal_under_an_epoch_the_line_has_passed_opens_above_the_known_one(w, monkeypatch):
+    """Журнал гостя прошлого обслуживания лежит на диске, а эпоху линии после него взяла основа (резерв
+    знает её отметкой): открытие продолжает держателем, но с эпохой больше известной — не под прежней
+    своей. Отметка, равная эпохе гостя, — та же эпоха дальше, как прежде."""
+    import json
+    w.edit("Иван")
+    rep, marks = w.snapshot()
+    first, _res = w.open(rep, marks, name="first.db")
+    g_epoch = _meta(first)["epoch"]
+    gevs = _guest_edits(first, monkeypatch, n=2)
+    w.mine.append_events([event.seal_event(w.k, w.line, ev) for ev in gevs])
+    w.keep.path.mkdir(parents=True, exist_ok=True)
+    (w.keep.path / "meta.json").write_text(json.dumps({"line": w.line, "e": g_epoch}), encoding="utf-8")
+    same, res = w.open(rep, marks, name="same.db")
+    assert (res.epoch, _meta(same)["holder"]) == (g_epoch, "self"), "эпоха гостя, известная резерву, сдвинута"
+    (w.keep.path / "meta.json").write_text(json.dumps({"line": w.line, "e": g_epoch + 1}), encoding="utf-8")
+    again, res = w.open(rep, marks, name="again.db")
+    m = _meta(again)
+    assert (m["epoch"], m["holder"], m["role"]) == (g_epoch + 2, "self", "holder"), \
+        f"гость открыт под эпохой {m['epoch']} при известной {g_epoch + 1}"
+    assert res.epoch == g_epoch + 2 and res.guest_events == len(gevs), "правки людей на резерве не взяты"
+
+
 def test_events_are_admitted_by_their_side_of_the_fork(w):
     """События основы (до точки расхождения) и журнал гостя (после) проходят
     приём каждое своей стороной: слот шлюза основы гостю доезжает (данные

@@ -97,6 +97,41 @@ def test_one_admin_of_both_servers_gets_one_request_with_the_code_button(c, monk
         assert n.text != rq.quorum_code_needed_reserve(name, since, 1, 3, 2, opened, ""), "текст — как двум администраторам"
 
 
+def _reopen(c, since: str) -> list:
+    """Окно того же эпизода закрылось и открылось снова."""
+    c.s.reserve_code_window_set(False, by="quorum", quiet=True)
+    return notes(c.s.reserve_code_window_set(True, since=since, n=1, v=3, t=2))
+
+
+def test_the_same_episode_again_tells_one_admin_of_both_servers_with_his_own_words(c, monkeypatch):
+    from awgbot.domain.notices import reserve_quorum as rq
+    monkeypatch.setattr(c.s, "reserve_peer_admin_id", lambda: int(config.ADMIN_ID))
+    c.own("uns")
+    c.tick()
+    since = str(_code(c).get("since") or "")
+    ns = _reopen(c, since)
+    assert len(ns) == 1 and ns[0].silent and ns[0].keyboard == "peer_code", ns
+    assert eventkit.names(ns) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_reserve")], "повтор — словами для чужого администратора"
+    assert ns[0].text == rq.quorum_code_needed_reserve(c.s.reserve_peer_name(), since, 1, 3, 2, True, "", same_admin=True)
+
+
+def test_an_admin_who_started_the_bot_after_the_first_opening_is_called_on_the_next_one(c):
+    """При первом открытии администратора основы звать было некуда (бота не запускал); к повторному открытию
+    того же эпизода запустил — запрос кода уходит ему сейчас, со звуком, и окно это помнит."""
+    c.b.peer_admin_opened(False)
+    c.own("uns")
+    first = notes(c.tick())
+    assert {int(n.tg_id) for n in first} == {int(config.ADMIN_ID)} and not _code(c).get("told")
+    since = str(_code(c).get("since") or "")
+    assert _reopen(c, since) == [], "администратор бота не запускал — писать некуда"
+    c.b.peer_admin_opened(True)
+    ns = _reopen(c, since)
+    assert [int(n.tg_id) for n in ns] == [rc.PEER_ADMIN] and ns[0].force_sound and not ns[0].silent, ns
+    assert eventkit.names(ns) == [ev.name(ev.evt_reserveQuorum_code_needed, "at_primary")] and _code(c).get("told")
+    again = _reopen(c, since)
+    assert len(again) == 1 and again[0].silent, "позванному повтор — без звука, как прежде"
+
+
 def test_without_the_peer_admin_only_my_admin_is_told_that_nobody_can_be_written_to(c):
     c.b.peer_admin_opened(False)
     c.own("uns")

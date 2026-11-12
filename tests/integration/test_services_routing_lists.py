@@ -121,15 +121,17 @@ def test_failure_does_not_burn_the_refresh_window(services, fake_routing, monkey
 
     # доборы исчерпаны — торопиться больше некуда, дальше обычным расписанием
     for _ in range(services._RT_SRC_TRIES):
+        before = int(_t.time())
         services.routing_update_lists(force=True)
     stamp = int(services.db.get_state(services._RT_LISTS_KEY))
-    assert every - (int(_t.time()) - stamp) == every
+    assert before <= stamp <= int(_t.time()), "доборы исчерпаны — обычное окно от этого похода"
 
     monkeypatch.setattr(infra_rt.feeds, "fetch",
                         lambda u, timeout=15: ("sberbank.ru\n", "", 200))
+    before = int(_t.time())
     services.routing_update_lists(force=True)
     stamp = int(services.db.get_state(services._RT_LISTS_KEY))
-    assert every - (int(_t.time()) - stamp) == every, "успех — обычное окно"
+    assert before <= stamp <= int(_t.time()), "успех — обычное окно"
 
 
 def _fail_all_tries(services, url, err="timed out", code=0):
