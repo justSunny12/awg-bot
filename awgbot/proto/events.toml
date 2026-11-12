@@ -1374,12 +1374,18 @@ since = "moment"
 no = "int"
 voters = "int"
 threshold = "int"
+reason = "reason_code"
 off = "reason_code?"
 [evt_reserveQuorum_code_needed.variant.at_reserve]
 audience = ["admin"]
+fields = { peer_told = "bool", same_admin = "bool" }
 [evt_reserveQuorum_code_needed.variant.at_primary]
 audience = ["peer_admin", "admin"]
 urgency = "critical"
+[evt_reserveQuorum_code_needed.sample]
+me = "Сервер 1"
+reason = "short"
+same_admin = false
 
 [evt_reserveQuorum_code_open_failed]
 audience = ["peer_admin", "admin"]
@@ -1397,7 +1403,9 @@ clears = true
 once = "state:rsv_view"
 [evt_reserveQuorum_code_window_closed.fields]
 peer = "server"
-me = "server"
+me = "server?"
+[evt_reserveQuorum_code_window_closed.sample]
+me = "Сервер 1"
 
 [evt_reserveQuorum_code_wrong]
 audience = ["peer_admin", "admin"]
@@ -1411,8 +1419,10 @@ urgency = "silent"
 ttl = "none"
 [evt_reserveQuorum_enabled.fields]
 peer = "server"
-me = "server"
+me = "server?"
 gateways = "list<slot>"
+[evt_reserveQuorum_enabled.sample]
+me = "Сервер 1"
 
 [evt_reserveQuorum_fenced]
 audience = ["admin"]
@@ -1440,6 +1450,8 @@ since = "moment"
 no = "int"
 voters = "int"
 linked = "bool"
+[evt_reserveQuorum_take_blocked.sample]
+me = "Сервер 1"
 
 [evt_reserveQuorum_tie]
 variants = ["candidate", "leader"]
@@ -1456,11 +1468,16 @@ since = "moment"
 see = "list<str>"
 no = "list<str>"
 online = "int?"
-flow = "int?"
+flow = "bool?"
 info_at = "moment?"
 info_by = "str?"
+[evt_reserveQuorum_tie.variant.candidate]
+fields = { peer_told = "bool" }
 [evt_reserveQuorum_tie.variant.leader]
 audience = ["admin"]
+fields = { me = "server" }
+[evt_reserveQuorum_tie.sample]
+me = "Сервер 1"
 
 [evt_reserveQuorum_tie_over]
 variants = ["moved", "stayed", "fenced"]
@@ -1471,7 +1488,7 @@ thread = "quorum_tie"
 clears = true
 once = "state:rsv_qlog"
 [evt_reserveQuorum_tie_over.fields]
-peer = "server"
+server = "server"
 yes = "int"
 voters = "int"
 
@@ -1506,8 +1523,10 @@ thread = "journal_follow"
 once = "state:rsv_follow"
 [evt_reserveJournal_follow_stalled.fields]
 peer = "server"
-at = "moment"
+at = "moment?"
 reason = "reason_code"
+[evt_reserveJournal_follow_stalled.sample]
+reason = "lag"
 
 [evt_reserveJournal_keep_write_failed]
 variants = ["no_space", "io"]
@@ -1536,6 +1555,8 @@ after_ack = "reserve.own_moved_done"
 [evt_reserveJournal_tail_moved.fields]
 peer = "server"
 moved = "int"
+[evt_reserveJournal_tail_moved.variant.c9]
+fields = { unmoved = "int?" }
 
 [evt_reserveJournal_tail_replaced]
 variants = ["crash", "c9", "self", "rearm", "open"]
@@ -1551,6 +1572,8 @@ moved = "int"
 replaced = "int"
 total = "int"
 rows = "list<str>"
+[evt_reserveJournal_tail_replaced.variant.c9]
+fields = { unmoved = "int?" }
 
 [evt_reserveJournal_tail_self_failed]
 audience = ["admin"]

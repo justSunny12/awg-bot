@@ -12,17 +12,11 @@ from typing import Any, Iterable
 from awgbot.render.units import plural_ru
 
 from .fmt import _e, _n, _when
+from .quorum_why import OFF_PLAIN, _off_paren, need_primary, need_reason, need_reserve  # noqa: F401  — прежние имена
 
 
 # ── нехватка голосов и аварийный код (этап 5) ───────────────────────────────
-
-OFF_PLAIN = "кворум отключён"          # причина без кода (codewin.rn_off_why): в скобках не повторяется
-
-
-def _off_paren(off_why: str) -> str:
-    why = off_why or "нет активных участников кворума"
-    return "" if why == OFF_PLAIN else f" ({_e(why)})"
-
+# слова запроса кода — по кодам причины (quorum_why): прежние подписи переводят входы в код
 
 def quorum_code_needed_reserve(primary: str, since: str, n: int, v: int, t: int, admin_opened: bool, off_why: str = "",
                                same_admin: bool = False, *, tz: tzinfo) -> str:
@@ -30,38 +24,14 @@ def quorum_code_needed_reserve(primary: str, since: str, n: int, v: int, t: int,
     открыт; Т-К21г — голосует только этот сервер (v = 1); Т-К21д — голосование о сервере не
     включено (причина), сигнал по линку пары. `same_admin` — оба сервера ведёт один аккаунт: код
     у читающего, кнопка ввода — под этим же сообщением."""
-    tail = ("нужен аварийный код администратора " + _n(primary)
-            + (" — уже отправил ему запрос" if admin_opened else ", но он ещё не запускал этого бота, написать ему не могу"))
-    if same_admin:
-        tail = "нужен аварийный код " + _n(primary) + " — введи его кнопкой ниже"
-    if off_why or not v:
-        return (f"⚠️ {_n(primary)} недоступен с {_when(since, tz=tz)}, а кворум отключён{_off_paren(off_why)} — принять "
-                f"пользователей автоматически не смогу: {tail}")
-    if int(v) < 2:
-        return (f"⚠️ {_n(primary)} не отвечает с {_when(since, tz=tz)}, а в кворуме участвует только этот сервер: шлюзов с "
-                f"агентом v4.2.0+ нет — автоматический переезд недоступен, {tail}")
-    return (f"⚠️ {_n(primary)} не отвечает с {_when(since, tz=tz)}, а голосов для переезда не хватает: сбой фиксируют {int(n)} из "
-            f"{int(v)} {plural_ru(int(v), 'узла', 'узлов', 'узлов')} (требуется {int(t)}) — принять пользователей "
-            f"автоматически не смогу: {tail}\n"
-            "Если большинство зафиксирует недоступность, переезд произойдёт автоматически")
+    return need_reserve(need_reason(off_why, v), primary, since, n, v, t, admin_opened, off_why, same_admin, tz=tz)
 
 
 def quorum_code_needed_primary(primary: str, reserve: str, since: str, n: int, v: int, t: int, off_why: str = "", *,
                                tz: tzinfo) -> str:
     """Т-К21 (Т-РУ7б под кворумом, админу основы в чат его роли в боте резерва); Т-К21г — v = 1;
     Т-К21д — без кворума."""
-    if off_why or not v:
-        return (f"🆘 {_n(reserve)} не видит {_n(primary)} с {_when(since, tz=tz)}, а автоматический кворум "
-                f"отключён{_off_paren(off_why)}\n"
-                "Если сервер действительно упал — пришли сюда аварийный код")
-    if int(v) < 2:
-        return (f"🆘 {_n(reserve)} не видит {_n(primary)} с {_when(since, tz=tz)}, а в кворуме остался только сервер резерва: "
-                "шлюзов с агентом v4.2.0+ нет — автоматический переезд недоступен\n"
-                "Если сервер действительно упал — пришли сюда аварийный код")
-    return (f"🆘 {_n(reserve)} не видит {_n(primary)} с {_when(since, tz=tz)}, а голосов для переезда не хватает: сбой фиксируют "
-            f"{int(n)} из {int(v)} {plural_ru(int(v), 'узла', 'узлов', 'узлов')} (требуется {int(t)})\n"
-            "Если сервер действительно упал — пришли сюда аварийный код; если большинство зафиксирует недоступность, "
-            "переезд произойдёт автоматически")
+    return need_primary(need_reason(off_why, v), primary, reserve, since, n, v, t, off_why, tz=tz)
 
 
 def quorum_manual_dns(primary: str, reserve: str, since: str, n: int, v: int, linked: bool = True, *,

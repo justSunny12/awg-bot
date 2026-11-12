@@ -231,7 +231,7 @@ def test_the_reserve_texts_keep_one_set_of_name_and_time_helpers():
     фасад пакета (встречный импорт пакета)."""
     pkg = ROOT / "render" / "reserve"
     files = sorted(pkg.glob("*.py"))
-    assert len(files) == 11, [p.name for p in files]
+    assert len(files) == 14, [p.name for p in files]
     for path in files:
         if path.name != "fmt.py":
             assert not _names_defined(path) & {"_e", "_n", "_when"}, f"своя копия помощника в {path.name}"

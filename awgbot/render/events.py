@@ -107,6 +107,7 @@ def load() -> None:
         return
     _loaded.append(True)
     from awgbot.render import backup  # noqa: F401 — модуль называет свои шаблоны при импорте
+    from awgbot.render.reserve import events_journal, events_quorum  # noqa: F401 — то же
 
 
 def find(kind: str, variant: str, role: str) -> Template | None:

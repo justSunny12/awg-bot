@@ -22,7 +22,8 @@ from awgbot.agent.kernel import rsvkeys
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.opening.opening import CODE_TRIES, CODE_WINDOW_S
 from awgbot.proto import events as ev
-from awgbot.render.reserve.quorum import OFF_PLAIN   # прежний путь из уведомлений — тот же объект
+from awgbot.render.reserve.quorum import OFF_PLAIN  # noqa: F401  — прежний путь из уведомлений — тот же объект
+from awgbot.render.reserve.quorum_why import off_code, off_words
 import logging
 from typing import Any
 
@@ -289,19 +290,4 @@ def rn_off_why(codes: list, primary: str = "") -> str:
     """Причина «голосование не включено» для уведомления — словами, по первому коду. primary —
     имя основы, когда адресат — админ резерва: свой зонд он видит так же, как в карточке
     («Зонд этого сервера к «Alpha» не работает»); пусто — админу основы."""
-    for c in codes or []:
-        if c == "no_gateways":
-            return "нет шлюзов с агентом v4.2.0 или новее"
-        if c == "not_acked":
-            return "состав кворума не подтверждён"
-        if c == "blind":
-            return f"локальный зонд проверки «{primary}» недоступен" if primary else "зонд резерва к серверу не работает"
-        if c == "keys":
-            return "ключи кворума ещё не синхронизированы"
-        if str(c).startswith("timing:"):
-            return "конфигурация параметров резервирования не синхронизирована"
-        if str(c).startswith("overlap:"):
-            return "подсеть адресов зондов конфликтует с локальной сетью"
-        if str(c).startswith("slot:"):
-            return "номер слота шлюза больше допустимого"
-    return OFF_PLAIN
+    return off_words(off_code(codes), primary)
