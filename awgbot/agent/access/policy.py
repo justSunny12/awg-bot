@@ -248,4 +248,21 @@ POLICY: Final[Mapping[str, Rule]] = {
     "gw.answer": Rule(roles=ADMINS, via=_ON_GATEWAY),
     "gw.repair": Rule(roles=ADMINS, via=_ON_GATEWAY),
     "gw.health": Rule(roles=ADMINS, via=_ON_GATEWAY),
+    # reserve: что о паре серверов нужно соседним модулям — только им, в своём процессе
+    "reserve.away_guard": _OWN,
+    "reserve.refusal": _OWN,
+    "reserve.hosting": _OWN,
+    "reserve.pair_alive": _OWN,
+    "reserve.after_version": _OWN,
+    "reserve.quorum_pause": _OWN,
+    "reserve.main_status": _OWN,
+    "reserve.gw_sections": _OWN,
+    "reserve.gw_snapshot_in": _OWN,
+    "reserve.after_gateway_change": _OWN,
+    "reserve.spare": _OWN,
+    # channels.telegram: передачу канала ведут переезд и возврат пользователей — модули своего процесса
+    "channels.telegram.prepare": _OWN,
+    "channels.telegram.hand": _OWN,
+    "channels.telegram.take": _OWN,
+    "channels.telegram.check": _OWN,
 }

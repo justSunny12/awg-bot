@@ -1,0 +1,86 @@
+"""Договоры модулей reserve и channels.telegram: каждая операция переносима проводом и
+закрыта с провода — их зовут только модули агента своего процесса.
+
+Цена ошибки: операция пары, открытая с провода, — пауза голосования или смена
+поколения ключа переезда по чужому слову; операция канала — передача бота сервера
+второй стороне или её отзыв без переезда; тип, который кодек не переносит, —
+договор, который нельзя будет вынести за процесс.
+"""
+from __future__ import annotations
+
+import importlib
+import typing
+
+import pytest
+
+from awgbot.agent.access.policy import POLICY
+from awgbot.agent.channels.telegram import model as tg
+from awgbot.agent.reserve import model as rm
+from awgbot.proto import codec
+from awgbot.proto.codec import MethodCodec
+from awgbot.proto.ops import kind_of, ops_of
+
+pytestmark = pytest.mark.unit
+
+MODULES = ("reserve", "channels.telegram")
+READS = {"reserve.away_guard", "reserve.refusal", "reserve.hosting", "reserve.pair_alive", "reserve.after_version",
+         "reserve.main_status", "reserve.gw_sections", "channels.telegram.check"}
+
+
+def _ops() -> dict[str, typing.Callable[..., object]]:
+    out: dict[str, typing.Callable[..., object]] = {}
+    for module in MODULES:
+        api = importlib.import_module(f"awgbot.agent.{module}.api").Api
+        out.update({f"{module}.{name}": fn for name, fn in ops_of(api, module).items()})
+    return out
+
+
+@pytest.mark.parametrize("name", sorted(_ops()))
+def test_every_operation_goes_over_the_wire(name):
+    MethodCodec(_ops()[name], owner=name.rpartition(".")[0])
+
+
+def test_every_operation_has_a_policy_record_and_no_record_is_left_without_an_operation():
+    named = {n for n in POLICY if n.rpartition(".")[0] in MODULES}
+    assert named == set(_ops()), sorted(named ^ set(_ops()))
+
+
+@pytest.mark.parametrize("name", sorted(_ops()))
+def test_every_operation_is_closed_on_the_wire(name):
+    rule = POLICY[name]
+    assert not rule.roles and not rule.anyone and not rule.unclaimed, name
+
+
+def test_the_reads_and_the_actions_are_told_apart():
+    assert {n for n, fn in _ops().items() if kind_of(fn) == "read"} == READS
+
+
+def test_the_answers_make_a_round_trip():
+    samples = [
+        rm.AwayVerdict(why="hosting", peer="DUMMY"),
+        rm.Refusal(why="away", peer="DUMMY"),
+        rm.AfterVersion(out=True, inn=False, line=True, back=False, peer="DUMMY", version="5.0.0", floor="5.0.0",
+                        peer_version="4.2.0", peer_floor="4.0.0"),
+        rm.MainStatus(peer="DUMMY", dot="wait", variant="not_ready", why="DUMMY"),
+        rm.GwSections(reserve="{}", quorum=None),
+        rm.GwView(view="see", since="", generation=1, epoch=2, polynomial=3),
+        rm.Spare(kind="peer", verdict="path", no_backup="wait"),
+        tg.Ready(state="ready", port=8443, sources=4),
+        tg.Handed(state="idle"),
+        tg.Taken(state="retry", tries=100, stuck=True),
+        tg.Verdict(owner="unknown"),
+        tg.HookInfo(url="", pending=0),
+    ]
+    for sample in samples:
+        assert codec.decode(type(sample), codec.encode(type(sample), sample)) == sample, sample
+
+
+@pytest.mark.parametrize("wire", [
+    {"owner": "server"},                                 # получателя с таким именем нет
+    {"owner": "mine", "pending": -1},
+    {"owner": "mine", "queue": 3},                       # лишнее поле
+])
+def test_a_verdict_out_of_form_is_refused(wire):
+    from awgbot.proto.errors import ApiError
+    with pytest.raises(ApiError):
+        codec.decode(tg.Verdict, wire)
