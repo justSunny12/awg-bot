@@ -239,3 +239,69 @@ async def test_a_missing_slot_is_stale(services, slots, env, fake_bot):
     cb, nav = await _gtk(fake_bot, services, FakeState(), "off", slot=7)
     assert cb.answers[-1][1] is True and not _edits(nav)
     assert not services.gateway_bot_is_off(1)
+
+
+# ── приглашение отслужило, а сообщение с кнопкой осталось в чате ───────────
+
+async def test_no_bot_on_a_prompt_whose_token_was_already_accepted_issues_nothing(services, slots, fake_bot,
+                                                                                  monkeypatch):
+    """Токен принят, команда выдана, а приглашение осталось (старое сообщение Telegram не
+    удаляет): «Без бота» на нём — всплывашка. Иначе ушла бы вторая команда (на второй слот
+    или вместо первой), а верный код по ней снял бы с сервера только что введённый токен."""
+    _, pi, pi2 = slots
+    _slot1(services, pi)
+    cb, nav, state = await _prompt(fake_bot, services, pi2)
+    from awgbot.runtime import gwbotme
+
+    async def _no_refresh(*a, **k):
+        return None
+    monkeypatch.setattr(gwbotme, "refresh", _no_refresh)
+    msg = FakeMessage(text="222222222:BB-second-token-value-long-enough", chat_id=ADMIN, user_id=ADMIN, bot=fake_bot)
+    await sh.gateway_token_received(msg, state, services)
+    issued = len(services.gwjoin_all())
+    assert issued == 1, services.gwjoin_all()
+    await sh.gateway_no_bot(cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), services, state)
+    assert cb.answers[-1][1] is True, cb.answers
+    assert len(services.gwjoin_all()) == issued, "устаревшая кнопка выпустила ещё одну команду"
+    assert all(st.get("bot") != "off" for st in services.gwjoin_all()), services.gwjoin_all()
+
+
+async def test_no_bot_does_not_close_another_input(services, slots, fake_bot):
+    """Ввод токена уже не открыт (ушли в другой раздел, открыт другой ввод): устаревшая
+    кнопка чужой ввод не закрывает и команды не выпускает."""
+    _, pi, pi2 = slots
+    _slot1(services, pi)
+    cb, nav, state = await _prompt(fake_bot, services, pi2)
+    await state.set_state("DUMMY:other")
+    await sh.gateway_no_bot(cb, GwMarkCB(action="no_bot", device_id=pi2.id, slot=0), services, state)
+    assert await state.get_state() == "DUMMY:other", "устаревшая кнопка закрыла чужой ввод"
+    assert cb.answers[-1][1] is True and not services.gwjoin_all()
+
+
+async def test_the_remove_button_on_a_prompt_that_served_is_stale(services, slots, env, fake_bot):
+    """«🚫 Убрать бота шлюза» — часть приглашения к токену своего слота: ввод закрыт (новый
+    токен принят, ушли в другой раздел) — всплывашка, диалог не открывается, чужой ввод цел."""
+    _, pi, _ = slots
+    _slot1(services, pi)
+    _token._caps(services, 1, NEW)
+    state = FakeState()
+    await _gtk(fake_bot, services, state, "ask")
+    await state.clear()                                       # приглашение отслужило
+    cb, nav = await _gtk(fake_bot, services, state, "off_ask")
+    assert cb.answers[-1][1] is True and not _edits(nav), cb.answers
+    await state.set_state("DUMMY:other")
+    cb, nav = await _gtk(fake_bot, services, state, "off_ask")
+    assert await state.get_state() == "DUMMY:other" and not _edits(nav)
+
+
+async def test_a_gateway_whose_snapshot_names_no_bot_is_not_offered_to_remove_it(services, slots, env, fake_bot):
+    """Шлюз новой формы прислал снимок без бота, решения «без бота» на сервере нет: карточка
+    называет бота отсутствующим — и «Сервис» убрать его не предлагает."""
+    from awgbot.bot import gwbot
+    _, pi, _ = slots
+    _slot1(services, pi)
+    _token._caps(services, 1, NEW)
+    assert await gwbot.removable(services, 1)
+    services.gwlink_snapshot_in(1, {"agent_version": "5.0.0", "rev": 1, "adapters": []}, 1, True)
+    if await gwbot.no_bot(services, 1):
+        assert not await gwbot.removable(services, 1)

@@ -55,9 +55,9 @@ def ack_in(m: Rekey, slot_id: int, body: Rec) -> tuple[str, list[Notification]]:
         h.rekey_run(gw, "--rekey-drop")
         m.save(slot_id, {"state": "declined", "at": m.clock.moment(), "error": error,
                          "auto": st.get("auto") or ""})
-        text = (f"🔑 {m.p.h.gw_link(gw)}: смену ключей линка отклонили в чате бота шлюза" if not error else
+        text = (f"🔑 {m.p.h.gw_link(gw)}: смену ключей линка отклонили на шлюзе" if not error else
                 f"⚠️ {m.p.h.gw_link(gw)}: шлюз не принял новые ключи линка: {_esc(error)}")
-        # отклонил человек в чате бота шлюза — решение; шлюз не принял ключи — сбой
+        # отклонил человек на шлюзе (в чате его бота или командой) — решение; шлюз не принял ключи — сбой
         kind, variant = (ev.evt_gateway_rekey_failed, "refused") if error else (ev.evt_gateway_rekey_declined, "")
         return "", _notes(st, [Notification(admin(), text, kind=kind, variant=variant)])
 

@@ -139,7 +139,8 @@ def outcome(got: Answer) -> tuple[int, str]:
     if not got.accepted:
         return agentcli.RC_OK, "Оставлено как есть"
     if got.why:
-        return agentcli.RC_OK, f"⚠️ Принято, но не работает: {got.why}"
+        what = "Почта с сервера AWG принята" if got.section == "mail" else "Принято"
+        return agentcli.RC_OK, f"⚠️ {what}, но не работает: {got.why}"
     return agentcli.RC_OK, f"Принято — {_ACCEPTED.get(got.section, 'настройки применены')}"
 
 

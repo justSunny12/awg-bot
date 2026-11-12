@@ -200,7 +200,8 @@ class SetCB(CallbackData, prefix="set"):
     """Экран настроек. sec — раздел: root/notify/srv/fw/rt (+ rt_gw/rt_lists/
     rt_users)/email/subs/svc/mon/backup/upd/mig/mig_prep/ncl/lk («🔑 Ключи линка»
     в «🔧 Сервис»: act=do, key pick|ask|yes, val — слот)/gtk («🤖 Токен бота»
-    в «🔧 Сервис»: act=do, key pick|ask, val — слот);
+    в «🔧 Сервис»: act=do, key pick|ask, val — слот; off_ask|off — «🚫 Убрать бота шлюза»
+    под приглашением к токену и её подтверждение);
     act — действие (open/toggle/edit/pick/do); key — dotted-ключ настройки или
     id действия; val — необязательное значение (для pick-выбора enum)."""
     sec: str
@@ -263,7 +264,8 @@ class GwJoinCB(CallbackData, prefix="gwj"):
 
 class GwMarkCB(CallbackData, prefix="gwm"):
     """Назначение машины в слот шлюза у основного бота: pick_list|pick|mark_yes
-    (из моих устройств), new_ask|new_yes (новая машина), remove_ask|remove_yes
+    (из моих устройств), new_ask|new_yes (новая машина), no_bot («Без бота» под
+    приглашением к токену бота слота), remove_ask|remove_yes
     («🛑 Не шлюз?» из карточки устройства). slot — номер слота; 0 — новый слот."""
     action: str
     device_id: int = 0

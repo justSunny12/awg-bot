@@ -93,7 +93,7 @@ def ack_take(c: "Chan", slot_id: int, body: Rec) -> tuple[Rec, list[Notification
         gw = c.p.slots.gateway(slot_id)
         if gw is not None:
             notes.append(Notification(c.p.site.admin_id(),
-                                      f"🔐 {c.p.slots.link(gw)}: новый конфиг аплинка отклонили в чате бота шлюза",
+                                      f"🔐 {c.p.slots.link(gw)}: новый конфиг аплинка отклонили на шлюзе",
                                       kind=ev.evt_gateway_uplink_declined))
     failed_token = (got.get("failed") or {}).get("token") or (got.get("failed") or {}).get("bot")
     tok_key = key(CFG_TOKEN_TOLD, slot_id)

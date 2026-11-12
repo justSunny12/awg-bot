@@ -67,7 +67,8 @@ RESTORE_BTN = "«🚑 Восстановить»"             # кнопка в�
 ON_GW_ASK = "на шлюзе: <code>sudo awg-bot ask</code>"
 NOT_APPLIED_TAIL_NO_BOT = " — оставил прежнюю; подробности в журнале шлюза: <code>sudo awg-bot logs</code>"
 RESTORE_NO_BOT = "<code>sudo awg-bot repair</code> на шлюзе"
-NO_BOT_LINE = "Бот шлюза: нет — вопросы и восстановление командой на шлюзе"
+NO_BOT_LINE = ("Бот шлюза: нет — на шлюзе: вопросы <code>sudo awg-bot ask</code>, восстановление "
+               "<code>sudo awg-bot repair</code>")
 
 
 def _snap_at(ch: dict) -> str:
@@ -296,7 +297,8 @@ def keep_line(keep: dict | None, agent_bot: dict | None = None, no_bot: bool = F
         return f"{what} ждут решения в чате {chat_ref(agent_bot)}"
     if keep.get("state") == "saved":
         when = timeutil.iso_dt(keep.get("at"))                 # год — только не текущий
-        return f"💾 Настройки бота шлюза в резервной копии: на {when}" if when else ""
+        what = "Настройки шлюза" if no_bot else "Настройки бота шлюза"
+        return f"💾 {what} в резервной копии: на {when}" if when else ""
     return ""
 
 

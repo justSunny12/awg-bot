@@ -149,7 +149,10 @@ async def gateway_same_yes(cb: CallbackQuery, callback_data: GwMarkCB, services)
         return
     await cb.answer()
     await _screen_done(cb, services)
-    await gwjoin_go(cb.message, services, slot=_slot_of(callback_data), same=True)
+    slot = _slot_of(callback_data)
+    # решение «без бота» у слота остаётся в силе и при новой команде тому же устройству: бота не обещаем
+    no_bot = bool(slot and await call(services.gateway_bot_is_off, slot))
+    await gwjoin_go(cb.message, services, slot=slot, same=True, no_bot=no_bot)
 
 
 @router.callback_query(GwMarkCB.filter(F.action == "no_bot"))
@@ -157,15 +160,28 @@ async def gateway_no_bot(cb: CallbackQuery, callback_data: GwMarkCB, services, s
     """«Без бота» под приглашением к токену: ввод токена закрыт, команда
     подключения — сразу, как после токена; решение «без бота» едет с заявкой
     и пишется слоту верным кодом. Устройство и слот — из кнопки (данные
-    диалога могли уйти с навигацией)."""
+    диалога могли уйти с навигацией). Кнопка действует, пока приглашение в
+    силе: ввод токена ещё открыт и токена у слота по-прежнему нет. Приглашение
+    могло остаться в чате после принятого токена (старое сообщение Telegram не
+    удаляет) — нажатие на нём выпустило бы вторую команду, а верный код по ней
+    снял бы с сервера только что введённый токен."""
+    slot = _slot_of(callback_data)
+    live = await state.get_state() == GatewayToken.value.state
+    if live:
+        try:
+            live = not await call(services.gw_bot_token, slot or await call(services.gwjoin_peek_slot))
+        except ServiceError:
+            live = False
+    if not live:
+        await cb.answer(ui.Toast.stale, show_alert=True)
+        return
     if not _first_press(cb):
         await cb.answer(ui.toast(JOIN_PREPARING), show_alert=True)   # двойное нажатие — одна команда
         return
     await state.clear()
     await cb.answer()
     await _screen_done(cb, services)
-    await gwjoin_go(cb.message, services, device_id=callback_data.device_id or None, slot=_slot_of(callback_data),
-                    no_bot=True)
+    await gwjoin_go(cb.message, services, device_id=callback_data.device_id or None, slot=slot, no_bot=True)
 
 
 @router.message(GatewayToken.value)

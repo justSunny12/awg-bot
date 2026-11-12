@@ -31,7 +31,8 @@ TG = {"p": idwire.PROVIDER, "handle": "DUMMY_gw_bot", "name": "DUMMY"}
 # ── кто без бота ─────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("off, caps, snap, want", [
-    (True, PRIOR, {}, True),                                   # решение администратора
+    (True, PRIOR, {}, False),                                  # решение записано, а шлюз на связи прежней формой: его бот жив
+    (True, (), {}, True),                                      # решение администратора, шлюз ещё не подключался
     (True, NEW, {"adapters": [TG]}, True),                     # решение — и при боте в прежнем снимке
     (False, NEW, {"adapters": []}, True),                      # новая форма, адаптеров нет
     (False, NEW, {"adapters": [TG]}, False),                   # новая форма, бот есть
@@ -129,10 +130,10 @@ def test_more_and_keep_lines():
 def test_smb_and_lists_failure_details_without_a_bot():
     svc = {"own": 0, "peer": 1, "state": "failed", "error": "DUMMY"}
     assert card.services_line(svc) == card.services_line(svc, no_bot=False)
-    assert "sudo awg-bot logs" in card.services_line(svc, no_bot=True)
+    assert "sudo awg-bot call gw.health" in card.services_line(svc, no_bot=True)
     own = {"vpn": 1, "state": "failed", "error": "DUMMY"}
     assert card.own_lists_line(own) == card.own_lists_line(own, no_bot=False)
-    assert "sudo awg-bot logs" in card.own_lists_line(own, no_bot=True)
+    assert "sudo awg-bot call gw.health" in card.own_lists_line(own, no_bot=True)
     assert slots._slot_note("old_agent", None, "", "x", "y", no_bot=True) == slots._slot_note("old_agent", None, "", "x", "y")
 
 

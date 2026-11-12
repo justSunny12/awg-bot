@@ -63,8 +63,9 @@ async def _ask(cb: CallbackQuery, services, state: FSMContext, slot: int, name: 
     removable = await gwbot.removable(services, slot)
     await cb.answer()
     await state.set_state(GatewayBotToken.value)
-    await state.update_data(gw_slot=slot, gw_name=name)
-    await ask_here(cb, services, state, texts.gateway_token_prompt(name), "set_svc", 0,
+    no_bot = await gwbot.no_bot(services, slot)
+    await state.update_data(gw_slot=slot, gw_name=name, gw_no_bot=no_bot)
+    await ask_here(cb, services, state, texts.gateway_token_prompt(name, no_bot), "set_svc", 0,
                    markup=kb.gateway_token_input(slot) if removable else None)
 
 
@@ -81,6 +82,13 @@ async def _off(cb: CallbackQuery, services, state: FSMContext, key: str, val: st
         await cb.answer(ui.Toast.stale, show_alert=True)
         return
     if key == "off_ask":
+        # кнопка — часть приглашения к токену этого слота: ввод закрыт (новый токен уже принят, ушли
+        # в другой раздел) — приглашение отслужило, а сообщение могло остаться в чате
+        asked = await state.get_state() == GatewayBotToken.value.state \
+            and int((await state.get_data()).get("gw_slot") or 0) == slot
+        if not asked:
+            await cb.answer(ui.Toast.stale, show_alert=True)
+            return
         await state.clear()
         await edit(cb, td.gateway_bot_off_ask(names[slot]), kb.gateway_bot_off_confirm(slot))
         # приглашение стало диалогом: из служебных долой, иначе уборка снесёт его вместе с меню
@@ -130,7 +138,8 @@ async def gwtoken_received(message: Message, state: FSMContext, services):
     online = bool(srv is not None and srv.online(slot))
     if srv is not None:
         srv.deliver_soon()                                # документ с новым токеном — без ожидания такта
-    note = texts.GATEWAY_TOKEN_SENT if online else texts.GATEWAY_TOKEN_QUEUED
+    sent = td.GATEWAY_TOKEN_SENT_NEW if data.get("gw_no_bot") else texts.GATEWAY_TOKEN_SENT
+    note = sent if online else texts.GATEWAY_TOKEN_QUEUED
     if check.get("new_bot"):
         note += "\n" + texts.gateway_token_new_bot(check.get("username") or "")
     await back_to_context(message, services, data, "admin", note=note)

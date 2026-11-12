@@ -24,9 +24,12 @@ def speaks_id1(caps: Iterable[str] | None) -> bool:
 
 
 def without_bot(off: bool, caps: Iterable[str] | None, snap: Any) -> bool:
-    """Решение администратора — или шлюз новой формы со снимком без бота."""
+    """Решение администратора — или шлюз новой формы со снимком без бота. Решение записано, а
+    шлюз на связи прежней формой (раздел «без бота» ему не дойдёт, его бот жив) — шлюз с ботом;
+    возможности ещё неизвестны (не подключался) — действует решение."""
+    caps = list(caps or [])
     if off:
-        return True
+        return not caps or speaks_id1(caps)
     if not speaks_id1(caps) or not isinstance(snap, dict) or not isinstance(snap.get("adapters"), list):
         return False
     return gwsnapshot.bot_of(snap) is None
@@ -46,8 +49,8 @@ def _no_bot(services: Any, slot: int) -> bool:
 
 
 def _removable(services: Any, slot: int) -> bool:
-    off, caps, _snap = _read(services, int(slot))
-    return speaks_id1(caps) and not off
+    off, caps, snap = _read(services, int(slot))
+    return speaks_id1(caps) and not without_bot(off, caps, snap)
 
 
 async def no_bot(services: Any, slot: int) -> bool:
@@ -56,7 +59,9 @@ async def no_bot(services: Any, slot: int) -> bool:
 
 
 async def removable(services: Any, slot: int) -> bool:
-    """«🚫 Убрать бота шлюза» слоту доступна: шлюз новой формы и бот ещё не убран."""
+    """«🚫 Убрать бота шлюза» слоту доступна: шлюз новой формы и бот у него есть —
+    не убран решением и не отсутствует по снимку (иначе «Сервис» предлагал бы убрать
+    бота, которого карточка того же шлюза называет отсутствующим)."""
     return await asyncio.to_thread(_removable, services, slot)
 
 

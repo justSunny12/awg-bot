@@ -64,7 +64,7 @@ CARDS = [
           "без бота: «подробнее» — своя почта решена на шлюзе", "adm.gw.card.nobot.more"),
     _card(1, _nb(_snap_no_adapters, off=False),
           "шлюз новой формы без адаптера в снимке: восстановление — командой на шлюзе", "adm.gw.card.nobot.snap"),
-    _card(2, _gw(2, _keep("device"), _bot_off(2)), "без бота: копия настроек ждёт решения командой на шлюзе",
+    _card(2, _gw(2, _keep("device"), _id1(2), _bot_off(2)), "без бота: копия настроек ждёт решения командой на шлюзе",
           "adm.gw.card.nobot.keep"),
     Shot("adm.gw.router.nobot", role="admin", press=[GwSlotCB(action="router", slot=1)],
          data=_gw(1, _bot_off(), lan=True), title="без бота: адрес шлюза для рецепта роутера — на самом шлюзе"),
@@ -75,6 +75,7 @@ CARDS = [
 
 def _old_uplink_off(services, mp):
     who = _old_uplink(False)(services, mp)
+    _id1()(services, mp)                                 # «без бота» бывает только у шлюза новой формы
     services.gateway_bot_off(1)
     return who
 

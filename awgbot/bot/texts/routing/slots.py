@@ -168,7 +168,7 @@ def _slot_note(state: str, agent_bot: dict | None, error: str, purpose: str, wha
     «Бот шлюза» внизу карточки. offline — канал конфигурации не на связи:
     ожидание — «когда он выйдет на связь», а не синхронизация сейчас.
     purpose — «Для доступа к SMB» / «Для синхронизации», what — «записи SMB» / «списки».
-    no_bot — у шлюза нет своего бота: подробности — в журнале на самом шлюзе."""
+    no_bot — у шлюза нет своего бота: подробности — командой здоровья на самом шлюзе."""
     if state == "old_agent":
         return f"⚠️ {purpose} обнови агента шлюза"
     if state == "failed":
@@ -176,7 +176,7 @@ def _slot_note(state: str, agent_bot: dict | None, error: str, purpose: str, wha
             detail = error[len(WRITE_ERROR):].lstrip(": ")
             return "⚠️ Ошибка записи файла на шлюзе" + (f": {_e(detail)}" if detail else "")
         return (f"⚠️ Шлюз не смог принять {what}" + (f": {_e(error)}" if error else "")
-                + (" — подробности в журнале шлюза: <code>sudo awg-bot logs</code>" if no_bot
+                + (" — подробности на шлюзе: <code>sudo awg-bot call gw.health</code>" if no_bot
                    else " — подробности в «🩺 Здоровье» бота шлюза"))
     if offline:
         return f"🟡 {what[0].upper() + what[1:]} уйдут на шлюз, когда он выйдет на связь"
