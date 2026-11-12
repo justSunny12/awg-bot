@@ -115,11 +115,12 @@ async def run_gateway() -> None:
 
     # очередь событий шлюза: почтальон — та же почта при живом прямом выходе, подписчик — этот интерфейс
     from awgbot.bot import bgtask as _bgtask
+    from awgbot.bot.events import href as _events_href
     from awgbot.bot.events.adapter import Adapter as _EventsAdapter
     from awgbot.runtime import eventmail as _eventmail
     services.agent.events.mail_by(_eventmail.mailer(services, lambda: config.TZ,
                                                     ready=lambda: services.egress_probe() is not None))
-    events_adapter = _EventsAdapter(bot, services, tz=lambda: config.TZ)
+    events_adapter = _EventsAdapter(bot, services, tz=lambda: config.TZ, href=_events_href.of(services))
     services.agent.events.on_emitted(events_adapter.wake)
     _bgtask.spawn(events_adapter.run(), name="events-telegram")
 

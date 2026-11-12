@@ -117,13 +117,14 @@ async def deliver(services: object, bot: object, *, tz=None) -> list:
     from datetime import timezone
 
     from awgbot.bot import notifier
+    from awgbot.bot.events import href
     from awgbot.bot.events.adapter import Adapter
 
     before = queued(services)
     pace = notifier._BATCH_PACING_SECONDS
     notifier._BATCH_PACING_SECONDS = 0
     try:
-        adapter = Adapter(bot, services, tz=lambda: tz or timezone.utc)
+        adapter = Adapter(bot, services, tz=lambda: tz or timezone.utc, href=href.of(services))
         await adapter.tick()
         for _ in range(500):
             if not adapter._inflight:

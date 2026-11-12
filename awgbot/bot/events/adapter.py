@@ -129,7 +129,7 @@ class Adapter:
             log.info("%s → %s: адреса в Telegram нет", ev.name, ev.role)
             await asyncio.to_thread(self._ack, ev.seq, FAILED_OTHER)
             return
-        text = self._text(ev)
+        text = await asyncio.to_thread(self._text, ev)   # адреса ссылок читают базу
         keys = markup.of(ev.actions, ev.fields)
         silent = self._silent(ev)
         tally = _Tally(len(addrs))
