@@ -108,7 +108,9 @@ def decide(label: Mapping[str, Any] | None, *, db_head: tuple[int, int] | None =
     ver = str(label.get("version") or "")
     schema = label.get("schema")
     if schema not in (SCHEMA_42, SCHEMA):
-        return Verdict(m.TOO_OLD, version=ver)
+        # метка прежних схем — копия старше нижней границы копий: отказ называет её, а не линию
+        # совместимости (копии между ними принимаются через шаг схемы)
+        return Verdict(m.TOO_OLD, version=ver, floor=compat.BACKUP_FLOOR)
     base = _base(label, db_head, ver)
     step1 = False
     if base is None:
@@ -129,8 +131,10 @@ def decide(label: Mapping[str, Any] | None, *, db_head: tuple[int, int] | None =
                 return Verdict(m.BUILD_COPY, version=ver)
             if compat.below_floor(ver):
                 # копия 4.x, чью базу шаг уже перевёл во временном каталоге: метка та же, база — кода
-                if schema != SCHEMA_42 or compat.below_floor(ver, compat.BACKUP_FLOOR):
+                if schema != SCHEMA_42:
                     return Verdict(m.TOO_OLD, version=ver)
+                if compat.below_floor(ver, compat.BACKUP_FLOOR):
+                    return Verdict(m.TOO_OLD, version=ver, floor=compat.BACKUP_FLOOR)
                 step1 = True
         elif step > code_step:
             return Verdict(m.SCHEMA_NEWER, version=ver)

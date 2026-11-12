@@ -7,6 +7,7 @@ import pytest
 from nacl import utils as nacl_utils
 
 import awgbot.common.config as cfg
+from awgbot.common import compat
 from awgbot.domain.backup.crypto import MIN_PASSPHRASE_LEN
 
 
@@ -115,9 +116,11 @@ def test_inspect_refuses_with_words(services, monkeypatch, tmp_path, v400):
     assert "не задана" in err(enc(_meta()))
     services.backup_set_passphrase(PHRASE)
     assert "ключевая фраза не подходит" in err(enc(_meta(), phrase="wrong-phrase!"))
+    # метки схемы нет — копия старше нижней границы копий: отказ называет её, а не линию совместимости
     assert err(enc({"role": "main", "created_at": "2026-09-09T10:00:00+03:00", "version": "3.4.0"})) == \
-        "резервная копия снята версией 3.4.0 — резервные копии версий до 4.0.0 не применяются"
-    assert err(enc(_meta(version="3.4.0"))) == "резервная копия снята версией 3.4.0 — резервные копии версий до 4.0.0 не применяются"
+        f"резервная копия снята версией 3.4.0 — резервные копии версий до {compat.BACKUP_FLOOR} не применяются"
+    assert err(enc(_meta(version="3.4.0"))) == \
+        f"резервная копия снята версией 3.4.0 — резервные копии версий до {compat.BACKUP_FLOOR} не применяются"
     # новее кода — не отказ, а переход вверх; без digest — сборка не из выпуска (отказ)
     assert err(enc(_meta(version="4.1.0"))) == \
         "резервная копия снята на сборке не из выпуска (v4.1.0) — восстановить её можно только на той же версии"
