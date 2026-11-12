@@ -123,7 +123,12 @@ async def test_one_batch_renders_the_preview_exactly_once(
             for n in range(3)]
     await asyncio.gather(*(admin_h.broadcast_receive(m, state, services)
                            for m in msgs))
-    await asyncio.sleep(0.5)          # дать пережившим таскам отработать
+    # дождаться живой таски рендера и всех переживших её (если единственность нарушена) — по самим
+    # задачам, а не по часам: пауза фиксированной длины под нагрузкой кончалась раньше рендера
+    await _settled(admin_h, cfg.ADMIN_ID)
+    rest = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    if rest:
+        await asyncio.wait(rest, timeout=5)
 
     assert len(renders) == 1, f"превью рендерилось {len(renders)} раз(а) на одну пачку"
     albums = [r for r in fake_bot.records if r[0] == "send_media_group"]
