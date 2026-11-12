@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 
-from awgbot.common import config
+from awgbot.common import config, pairid1
 from awgbot.common.compat import COMPAT_FLOOR, version_key
 from typing import Any
 
@@ -35,12 +35,21 @@ log = logging.getLogger("awgbot.domain.services.reserve.compat")   # имя жу
 # quo1 — кворум: состав линии, зонды, взгляды и решения по большинству (с 4.2.0)
 # ret1 — слово `resume` (возврат сорвался у основы — гость снова у резерва) и `oid` в `up`/`taken`
 # pult1 — пульт у основы: поле `tg_pult` в `st` и слово `pult_back` (основа отдаёт Telegram гостю)
-CAPS: tuple[str, ...] = ("pair1", "pkg2", "zone1", "guest1", "keys1", "peer1", "hook1", "seal1", "quo1", "ret1", "pult1")
+# id1 — новая форма канала пары (common/pairid1): администратор назван описателем идентичности; второй
+# стороне без неё переезд, голосование и журнал не идут
+CAPS: tuple[str, ...] = ("pair1", "pkg2", "zone1", "guest1", "keys1", "peer1", "hook1", "seal1", "quo1", "ret1", "pult1",
+                         pairid1.CAP)
 
 
 def peer_can(peer: dict, cap: str) -> bool:
     """Умеет ли вторая сторона возможность `cap` (по её последнему `st`/hello)."""
     return cap in (peer.get("caps") or [])
+
+
+def peer_speaks_id1(peer: dict) -> bool | None:
+    """Говорит ли вторая сторона новой формой канала пары (`pairid1.speaks` по её последнему
+    `st`/hello): None — возможностей она ещё не называла."""
+    return pairid1.speaks(peer.get("caps"))
 # журнал данных (util/rsvjrn): события вместо пакета на каждое изменение, снимок `pkg3`, возврат
 # без слияния — объявляется, только если у SQLite есть JSON-функции и захват событий встал
 JOURNAL_CAPS: tuple[str, ...] = ("pkg3", "jrn1")

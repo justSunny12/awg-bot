@@ -41,7 +41,7 @@ PKG_GEN = 3
 M_GEN = 1                                   # поколение ключа пакета (M, K)
 RSV_SHARE = "ab" * 16                       # доля резерва на прямой M в пакете (заглушка: процесс открытия подменён)
 PEER_VERSION = "4.2.0"
-PEER_CAPS = ["pair1", "pkg2", "zone1", "guest1", "keys1", "peer1", "hook1", "seal1", "quo1"]
+PEER_CAPS = ["pair1", "pkg2", "zone1", "guest1", "keys1", "peer1", "hook1", "seal1", "quo1", "id1"]
 GW_CAPS = ["rsv1", "quo1", "rsvtg1"]
 
 LINE = "b"

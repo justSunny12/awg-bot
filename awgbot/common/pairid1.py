@@ -42,9 +42,24 @@ CAPS_MAX: Final = 16                                     # потолок чис
 # Что остаётся от пары со второй стороной без `id1`: сопряжение и ключи, взгляд «вторая сторона жива»,
 # приём сообщений Telegram на её адресе, конверт ключа, возврат и пульт — то, что не везёт реплику.
 BELOW_FLOOR: Final[frozenset[str]] = frozenset({"pair1", "keys1", "peer1", "hook1", "seal1", "ret1", "pult1", TG_PATH})
-# Слова, которые такой стороне не уходят: пакет и реплика, события журнала, голосование, переезд кнопкой.
-BELOW_FLOOR_SILENT: Final[frozenset[str]] = frozenset({"pkg", "go_req", "go", "released"})
-BELOW_FLOOR_SILENT_PREFIXES: Final[tuple[str, ...]] = ("jev", "jcnt", "jtail", "jc9", "q")
+# Слова, которые такой стороне не уходят и от неё не принимаются: пакет и реплика, журнал целиком (события,
+# подтверждения, досылка, «эпоха ушла», пачки счётчиков, хвост), голосование и опрос взглядов, переезд кнопкой.
+# Перечень закрытый — поимённо: новый вид слова канала пары обязан попасть либо сюда, либо в
+# BELOW_FLOOR_SPOKEN (сторож — тест словаря).
+BELOW_FLOOR_SILENT: Final[frozenset[str]] = frozenset({
+    "pkg", "go_req", "go", "released", "ask", "ask_no",
+    "jev", "jack", "jneed", "jstale", "jcnt", "jcack", "jtail", "jtail_ok", "jc9none",
+    "qkeys", "qkeys_ok", "qmem", "qmem_ok", "qpause", "qprobe", "qstate", "qview",
+})
+# Слова, которые идут и ей: сессия и сопряжение, состояние, стороны зоны для линков её шлюзов, ответы на её
+# пакет, слова уже идущего эпизода переезда и возврата (его начала новая форма не допустит, а начатый до
+# обновления эпизод обязан закончиться), пульт.
+BELOW_FLOOR_SPOKEN: Final[frozenset[str]] = frozenset({
+    "hello", "ping", "pong", "st", "slots", "slots_ok", "relay",
+    "pair_eph", "pair_ok", "pair_admin", "pair_refused", "pair_wrong",
+    "pkg_ok", "pkg_bad",
+    "open_eph", "up", "taken", "down", "back_req", "back", "resume", "wiped", "gone", "evict", "blocks", "pult_back",
+})
 # Поля слова `st`, которые ей не кладутся.
 BELOW_FLOOR_ST_DROPPED: Final[frozenset[str]] = frozenset({"jrn", "quo", "rfp", "exposed", "tg_pult", "admin"})
 
@@ -78,8 +93,18 @@ def prior_caps(mine: Iterable[str]) -> list[str]:
 
 
 def silent_below_floor(kind: str) -> bool:
-    """Вид сообщения, который второй стороне без `id1` не уходит."""
-    return kind in BELOW_FLOOR_SILENT or any(kind.startswith(p) for p in BELOW_FLOOR_SILENT_PREFIXES)
+    """Вид сообщения, который второй стороне без `id1` не уходит (и от неё не принимается)."""
+    return kind in BELOW_FLOOR_SILENT
+
+
+def speaks(peer_caps: Iterable[str] | None) -> bool | None:
+    """Говорит ли вторая сторона новой формой, по её возможностям из последнего `hello`/`st`:
+    True — `id1` среди них; False — возможности названы, `id1` нет; None — она их ещё не называла
+    (до первого слова с возможностями решать рано: ни запрещать, ни говорить новой формой)."""
+    caps = tuple(peer_caps or ())
+    if not caps:
+        return None
+    return CAP in caps
 
 
 def _descriptor(raw: object) -> list[dict[str, str]]:

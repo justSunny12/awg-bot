@@ -66,6 +66,24 @@ def test_the_words_of_the_move_do_not_go_to_a_side_without_the_capability(kind, 
     assert p.silent_below_floor(kind) is silent
 
 
+def test_every_word_of_the_pair_channel_is_decided_for_a_side_without_the_capability():
+    """Каждый вид слова канала пары стоит ровно в одном перечне: молчим или говорим. Новый вид без решения
+    ушёл бы стороне прежнего выпуска — а она по слову новой схемы поднимет зонд или примет состав."""
+    from awgbot.common import pairproto
+    kinds = set(pairproto.PAIR_KINDS)
+    assert p.BELOW_FLOOR_SILENT | p.BELOW_FLOOR_SPOKEN == kinds, (
+        sorted(kinds - p.BELOW_FLOOR_SILENT - p.BELOW_FLOOR_SPOKEN), sorted((p.BELOW_FLOOR_SILENT | p.BELOW_FLOOR_SPOKEN) - kinds))
+    assert not p.BELOW_FLOOR_SILENT & p.BELOW_FLOOR_SPOKEN
+    # журнал, голосование и опрос взглядов — целиком в запрете
+    assert {k for k in kinds if k[0] in "jq"} | {"ask", "ask_no", "pkg", "go", "go_req", "released"} == set(p.BELOW_FLOOR_SILENT)
+
+
+@pytest.mark.parametrize("caps,want", [((), None), (None, None), (["pair1", "quo1"], False),
+                                      (["pair1", p.CAP], True), ([p.CAP], True)])
+def test_whether_the_peer_speaks_the_new_form_is_known_only_from_its_named_capabilities(caps, want):
+    assert p.speaks(caps) is want
+
+
 def test_the_package_parts_are_a_closed_list():
     assert p.PKG_RECORD == 3 and set(p.PKG_PARTS_OPTIONAL) <= set(p.PKG_PARTS)
     assert len(set(p.PKG_PARTS)) == len(p.PKG_PARTS) and "env" not in p.PKG_PARTS
