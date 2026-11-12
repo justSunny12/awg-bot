@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 from datetime import tzinfo
 from typing import Callable
@@ -41,6 +42,7 @@ BATCH = 50                       # событий за такт
 IDLE_S = 15.0                    # такт без повода: повтор не дошедшего и подтверждений
 
 Href = Callable[[str, int], "str | None"]
+_ACCOUNT = re.compile(r"[0-9]{1,19}")            # номер аккаунта Telegram в привязке
 
 
 class _Tally:
@@ -174,7 +176,7 @@ class Adapter:
             return [int(u) for u in targets()] if targets is not None else []
         else:
             return []
-        return [int(b.subject) for b in who.bindings if b.provider == "telegram" and str(b.subject).isdigit()]
+        return [int(b.subject) for b in who.bindings if b.provider == "telegram" and _ACCOUNT.fullmatch(str(b.subject))]
 
     def _text(self, ev: Event) -> str:
         tpl = None if ev.flaw else render.find(ev.kind, ev.variant, ev.role)

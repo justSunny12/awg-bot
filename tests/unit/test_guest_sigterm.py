@@ -43,12 +43,29 @@ class _Db:
         return 0
 
 
+class _Events:
+    """Очередь событий гостя: подписчик и почтальон подключаются, событий нет."""
+
+    def mail_by(self, mailer):
+        pass
+
+    def on_emitted(self, fn):
+        pass
+
+    def pull(self, channel, since=0, limit=0, **kw):
+        return types.SimpleNamespace(events=(), digests=())
+
+    def ack(self, channel, seq, outcome="delivered"):
+        return False
+
+
 class _Services:
     def __init__(self, db):
         self.db = db
         self.snapshots: list[bool] = []
         self.bot_username = ""
         self.bot_name = ""
+        self.agent = types.SimpleNamespace(events=_Events())
 
     def guest_adopt_snapshot(self):
         return False

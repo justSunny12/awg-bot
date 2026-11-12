@@ -12,7 +12,6 @@ from ..fmt import _e, profile_link
 # Уведомления (тексты) — имена профилей ссылками
 # ─────────────────────────────────────────────────────────────────────────────
 
-_slots_phrase = _device.slots_phrase
 reassign_donor_notice = _device.reassign_donor_notice
 reassign_recipient_notice = _device.reassign_recipient_notice
 reassign_recipient_notice_with_slot = _device.reassign_recipient_notice_with_slot
