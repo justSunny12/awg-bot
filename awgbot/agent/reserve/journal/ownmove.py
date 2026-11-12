@@ -35,6 +35,7 @@ from typing import Any
 
 from awgbot.agent.kernel import state as _state
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.reserve.journal.tail_notes import replaced
 from awgbot.common import config
 from awgbot.proto import events
 
@@ -89,7 +90,7 @@ def _own_moved_write(self, conn, variant: str, state: str, evs: list, rpt, befor
         moves = list((json.loads(raw) if raw else {}).get("moves") or [])
     except (ValueError, AttributeError):
         moves = []
-    lost = sum(str(d.get("won") or "holder") != "tail" for d in rpt.disputed)
+    lost = replaced(rpt.disputed)                         # то же число, что в заголовке сводки (tail_notes)
     moves.append({"id": secrets.token_hex(4), "variant": variant, "range": [before + 1, last] if last > before else [],
                   "moved": rpt.moved, "disputed": rpt.disputed, "total": len(rpt.disputed), "lost": lost,
                   "fx": False, "at": timeutil.now_iso()})

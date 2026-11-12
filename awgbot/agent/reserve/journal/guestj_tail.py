@@ -39,6 +39,7 @@ from typing import Any
 
 from awgbot.agent.reserve.journal.ship import RESEND_S
 
+from awgbot.agent.reserve.journal.tail_notes import replaced
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
@@ -74,10 +75,9 @@ def _gj_tail_move(self, variant: str) -> tuple[bool, int]:
         return True, sum(int(m.get("lost") or 0) for m in moves if m.get("variant") == variant)
     evs, rpt = got
     at = {ev.i: ev.at for ev in evs}
-    lost = 0
+    lost = replaced(rpt.disputed)                         # число всплывашки — то же, что в заголовке сводки
     for d in rpt.disputed:
         kept = str(d.get("won") or "holder") != "tail"
-        lost += kept
         log.warning("гость: спорная правка хвоста %s %s (%s, момент хвоста %s) — %s", d.get("table"),
                     json.dumps(d.get("key") or {}, ensure_ascii=False, sort_keys=True), d.get("col") or d.get("kind"),
                     at.get(int(d.get("i") or 0), "—"), "заменена решением основы" if kept else "легла поверх")

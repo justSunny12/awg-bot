@@ -117,8 +117,10 @@ def test_the_held_tail_returns_to_the_journal_as_events_of_the_new_epoch_under_t
 
 
 def test_a_dispute_that_cannot_land_is_superseded_and_nothing_waits_for_review(duo, monkeypatch):
-    """Спорное, которое правилом «позднее главнее» не ложится (занятое уникальное значение), —
-    заменено: хвост снят целиком, ответ называет число заменённых, ничего не ждёт разбора."""
+    """Спорное, которое не ложится не из-за более позднего решения (занятое уникальное значение, отказ
+    базы на записи), — не «заменено более поздним»: хвост снят целиком, ничего не ждёт разбора, а ответ
+    числа заменённых не несёт — оно то же, что в заголовке сводки, и считает только проигравшие более
+    позднему решению; такие записи сводка называет своими строками."""
     _wait_tail(duo)
     with duo.as_guest():
         rows = [ev.i for ev in duo.gdb.jrn_tail_rows()]
@@ -128,7 +130,7 @@ def test_a_dispute_that_cannot_land_is_superseded_and_nothing_waits_for_review(d
     monkeypatch.setattr(rebase_mod, "_event", clash)
     with duo.as_guest():
         out = duo.g.guest_jrn_in("takeover", dict(REARM))
-        assert out == [("jro", {**DONE, "superseded": len(rows)})], out
+        assert rows and out == [("jro", dict(DONE))], out
         assert _meta(duo)[:2] == ("self", "holder"), "право записи не взято из-за хвоста"
         assert duo.gdb.jrn_tail_rows(("wait", "hold")) == [] and duo.g.rsv_get("rsv_tail") == {}, \
             "хвост остался ждать разбора"
