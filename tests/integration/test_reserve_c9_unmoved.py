@@ -99,9 +99,10 @@ def test_dont_wait_tells_the_number_beside_its_own_notice(duo, monkeypatch):
     n, _body = _number_at_home(duo)
     monkeypatch.setattr(duo.a, "reserve_c9_drop_why", lambda: "")
     notes = duo.a.reserve_c9_drop()
-    assert eventkit.names(notes) == [ev.evt_reserveJournal_wait_dropped,
-                                     ev.name(ev.evt_reserveJournal_tail_replaced, "c9")], eventkit.names(notes)
-    assert notes[1].text == _line(duo, n)
+    assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_tail_replaced, "c9")], eventkit.names(notes)
+    assert notes[0].text == _line(duo, n)
+    assert [(e.kind, e.role, e.fields) for e in eventkit.queued(duo.a, ev.evt_reserveJournal_wait_dropped)] == [
+        (ev.evt_reserveJournal_wait_dropped, "admin", {"peer": duo.a.reserve_peer_name()})], eventkit.said(duo.a)
 
 
 def test_without_a_mark_of_that_epoch_the_number_is_told_at_once(duo):

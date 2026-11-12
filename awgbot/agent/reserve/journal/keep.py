@@ -24,10 +24,6 @@ from __future__ import annotations
 import os
 import time
 
-from awgbot.common import config
-
-from awgbot.agent.kernel.transit import Notification
-
 from awgbot.proto import events as ev
 import logging
 from typing import Any
@@ -253,10 +249,12 @@ def _keep_store_failed(self, e: OSError) -> list[tuple]:
         return []
     self.__dict__["_keep_oserr_told"] = True
     import errno
-    no_space = e.errno == errno.ENOSPC
-    text = rt.keep_write_failed(self.reserve_peer_name(), str(e), no_space=no_space)
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, kind=ev.evt_reserveJournal_keep_write_failed,
-                                     variant="no_space" if no_space else "io")])]
+    fields = {"peer": self.reserve_peer_name(), "reason": str(e)}
+    if e.errno == errno.ENOSPC:                           # совет по причине — у слов варианта
+        self.agent.events.emit(ev.evt_reserveJournal_keep_write_failed, "no_space", fields)
+    else:
+        self.agent.events.emit(ev.evt_reserveJournal_keep_write_failed, "io", fields)
+    return []
 
 def _keep_jcnt_in(self, body: dict) -> list[tuple]:
     cur = self._keep()

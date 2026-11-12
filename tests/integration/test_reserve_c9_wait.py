@@ -22,7 +22,9 @@ from awgbot.bot.texts.reserve import c9wait as ct, section as st_t
 from awgbot.domain.services import ServiceError
 from awgbot.domain.services.reserve.journal.c9wait import C9_WAIT_S
 from awgbot.infra import awg
+from awgbot.proto import events as ev
 from awgbot.util import timeutil
+from tests import eventkit
 
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
@@ -137,13 +139,14 @@ def test_an_old_mark_without_any_start_counts_from_the_first_home_tick(duo):
 # ── «🗑 Не ждать» ───────────────────────────────────────────────────────────
 
 def test_drop_removes_the_mark_logs_and_tells_the_admin(duo, caplog):
-    from awgbot.domain.notices import reserve_tail as rt
     _home_with_c9(duo)
     duo.a.rsv_update("rsv_c9", at_ts=_ago(C9_WAIT_S + 1))
     caplog.set_level("WARNING")
     notes = duo.a.reserve_c9_drop()
     assert duo.a.rsv_get("rsv_c9") == {}, "отметка осталась"
-    assert [n.text for n in notes] == [rt.c9_dropped("Beta")], notes
+    assert notes == [], notes                             # итог — событием, уведомлений не остаётся
+    assert [(e.kind, e.role, e.urgency, e.fields) for e in eventkit.queued(duo.a)] == [
+        (ev.evt_reserveJournal_wait_dropped, "admin", "normal", {"peer": "Beta"})], eventkit.said(duo.a)
     assert any("отметка С9 снята админом" in r.getMessage() for r in caplog.records), "нет строки в журнале"
     assert duo.a.reserve_c9_wait_view() == {}
     assert "жду журнал событий" not in _card(duo.a)
@@ -151,8 +154,9 @@ def test_drop_removes_the_mark_logs_and_tells_the_admin(duo, caplog):
 
 def test_a_second_drop_or_a_mark_settled_meanwhile_is_none(duo):
     _home_with_c9(duo)
-    assert duo.a.reserve_c9_drop()
+    assert duo.a.reserve_c9_drop() is not None
     assert duo.a.reserve_c9_drop() is None, "повторное нажатие — не None"
+    assert len(eventkit.queued(duo.a, ev.evt_reserveJournal_wait_dropped)) == 1, "итог снятия — дважды"
     duo.a.reserve_c9_start(5)
     duo.a.rsv_put("rsv_c9", None)                         # снята фактом между экраном и нажатием
     assert duo.a.reserve_c9_drop() is None
@@ -166,7 +170,7 @@ def test_the_guest_journal_on_the_reserve_disk_alone_no_longer_refuses_the_drop(
     keep = dict(duo.b.reserve_keep_view(), gj_e=c9["e"], gj_last=int(c9["upto"]) + 3)
     rm.st_in(duo.a, caps=JCAPS, jrn={"keep": keep}, **{"in": "idle"})
     assert duo.a.reserve_c9_wait_view()["drop_why"] == "", "журнал на диске без прогресса держит снятие"
-    assert duo.a.reserve_c9_drop(), "снятие отказало по журналу на диске резерва"
+    assert duo.a.reserve_c9_drop() is not None, "снятие отказало по журналу на диске резерва"
     assert duo.a.rsv_get("rsv_c9") == {}
 
 

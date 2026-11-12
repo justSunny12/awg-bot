@@ -175,13 +175,17 @@ def test_a_holder_fork_before_the_acked_stops_following_until_it_ends(duo):
     at_a = rounds(duo)
     assert not sends(at_a, "jack") and int(duo.a.db.jrn_meta()["applied"]) == acked, at_a
     assert "Гостевая" not in names(duo.a.db), "события держателя применены «как получится»"
-    told = rm.notices(duo.a.reserve_follow_lag_tick())
-    assert eventkit.names(told) == [ev.evt_reserveJournal_follow_stalled] and told[0].silent, eventkit.names(told)
-    assert rm.notices(duo.a.reserve_follow_lag_tick()) == [], "уведомление повторилось"
+    assert duo.a.reserve_follow_lag_tick() == []
+    told = eventkit.take(duo.a)
+    assert [(e.kind, e.urgency, e.fields["reason"]) for e in told] == [(ev.evt_reserveJournal_follow_stalled, "silent", "halt")], \
+        eventkit.said(duo.a)
+    duo.a.reserve_follow_lag_tick()
+    assert eventkit.take(duo.a) == [], "уведомление повторилось"
     duo.a.rsv_update("rsv_peer_state", jrn_keep={**(duo.a.reserve_peer_state().get("jrn_keep") or {}),
                                                  "guest_last": acked})
     duo.a.__dict__["_follow_seen_top"] = acked
-    assert rm.notices(duo.a.reserve_follow_lag_tick()) == [], "«снова следуют» при остановленном следовании"
+    duo.a.reserve_follow_lag_tick()
+    assert eventkit.take(duo.a) == [], "«снова следуют» при остановленном следовании"
     duo.a.reserve_stuck_home()
     duo.a.reserve_epoch_sync()
     assert duo.a.db.jrn_meta()["holder"] == "self" and not duo.a.rsv_get("rsv_follow").get("halt")
@@ -198,7 +202,7 @@ def test_a_fork_not_before_the_acked_follows_as_before(duo):
     gcreate(duo, "Гостевая")
     at_a = rounds(duo)
     assert sends(at_a, "jack") and "Гостевая" in names(duo.a.db)
-    assert rm.notices(duo.a.reserve_follow_lag_tick()) == []
+    assert duo.a.reserve_follow_lag_tick() == [] and not eventkit.queued(duo.a, ev.evt_reserveJournal_follow_stalled)
 
 
 def test_a_jstale_while_the_reserve_serves_with_a_fork_before_the_acked_stops_following(duo):

@@ -408,10 +408,21 @@ async def run(dp, session: StubSession, *, uid: int, name: str, steps, services=
                 upd = message_update(i, session, uid, name, None, mid, document=doc, caption=cap)
                 rec.action = f"> file {fname}" + (f" «{cap}»" if cap else "")
             await dp.feed_update(bot, upd)
+        await _deliver_events(services, bot)
         rec.calls = session.calls[before:]
     rec.everything = list(session.calls)
     return rec
 
+
+
+async def _deliver_events(services, bot) -> None:
+    """События, выпущенные шагом в очередь агента, — в чат тем же шагом: в работе интерфейс
+    Telegram забирает их сразу после коммита выпуска, и сообщение — часть ответа на шаг."""
+    events = getattr(getattr(services, "agent", None), "events", None)
+    if events is None or not events.pending():
+        return
+    from tests import eventkit
+    await eventkit.deliver(services, bot)
 
 
 # ── снимок целиком ───────────────────────────────────────────────────────────

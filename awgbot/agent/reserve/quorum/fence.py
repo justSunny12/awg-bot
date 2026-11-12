@@ -52,8 +52,7 @@ def _quorum_jrn_fenced(self) -> bool:
 
 # ── действия лидера ─────────────────────────────────────────────────────
 def reserve_quorum_fence_apply(self, act: str, ld) -> list[tuple]:
-    """`fence` / `unfence` / `start` правила лидера → журнал и уведомления."""
-    from awgbot.agent.kernel.transit import Notification
+    """`fence` / `unfence` / `start` правила лидера → журнал и события администратору."""
     now = time.monotonic()
     y, v = ld.yes_count(now), ld.v
     name = str(config.SERVER_NAME or "")
@@ -72,9 +71,8 @@ def reserve_quorum_fence_apply(self, act: str, ld) -> list[tuple]:
         if act == "fence" and not fenced.get("told"):
             fenced["told"] = True
             self.rsv_update("rsv_qlog", fenced=fenced)
-            return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                             text=rn.quorum_fenced(name, y, v, fenced["since"]),
-                                             kind=ev.evt_reserveQuorum_fenced)])]
+            self.agent.events.emit(ev.evt_reserveQuorum_fenced, "", {"server": name, "yes": int(y), "voters": int(v),
+                                                                     "since": str(fenced["since"])})
         return []
     if act == "unfence":
         if self.__dict__.get("_guest_hook_foreign"):
@@ -112,8 +110,7 @@ def reserve_quorum_fence_apply(self, act: str, ld) -> list[tuple]:
         if fenced:
             self.rsv_update("rsv_qlog", fenced={**fenced, "on": False, "until": timeutil.now_iso()})
         if meta is not None and told:
-            return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.quorum_unfenced(name, y, v),
-                                             kind=ev.evt_reserveQuorum_unfenced)])]
+            self.agent.events.emit(ev.evt_reserveQuorum_unfenced, "", {"server": name, "yes": int(y), "voters": int(v)})
         return []
     return []
 

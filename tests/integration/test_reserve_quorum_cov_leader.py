@@ -95,10 +95,11 @@ class _Q:
             self.s.__dict__.pop(k, None)
 
 
-def _notes(actions, kind: str = "") -> list:
-    """Уведомления из действий; с `kind` — только этого события."""
-    told = [n for a in actions or [] if a and a[0] == "notify" for n in a[1]]
-    return eventkit.of(told, kind) if kind else told
+def _notes(q, actions, kind: str = "") -> list:
+    """Сказанное с прошлого вызова: уведомления из действий и события очереди (забираются); с `kind` —
+    только этого события."""
+    told = [n for a in actions or [] if a and a[0] == "notify" for n in a[1]] + eventkit.take(q.s)
+    return [n for n in told if n.kind == kind] if kind else told
 
 
 @pytest.fixture()
@@ -132,14 +133,14 @@ def test_a_start_without_a_majority_among_voters_already_heard_tells_t_k7_after_
     acts = q.tick()
     for n in ("b", "a1", "a2"):
         q.probe(n, "uns")
-    assert _notes(acts) == []
+    assert _notes(q, acts) == []
     acts = q.run(T_DOWN + 5)
-    assert _notes(acts) == [], "Т-К7 через T_down после старта — ложная тревога на каждый перезапуск"
+    assert _notes(q, acts) == [], "Т-К7 через T_down после старта — ложная тревога на каждый перезапуск"
     acts = q.run(W - T_DOWN)
-    tk7 = _notes(acts, ev.evt_reserveQuorum_fenced)
-    assert len(tk7) == 1 and tk7[0].silent, f"старт без большинства дольше W — нет Т-К7: {acts}"
-    assert "видят 0 из 3" in tk7[0].text and not tk7[0].text.endswith("."), tk7[0].text
-    assert _notes(q.run(600), ev.evt_reserveQuorum_fenced) == [], "Т-К7 стартового эпизода повторяется"
+    tk7 = _notes(q, acts, ev.evt_reserveQuorum_fenced)
+    assert len(tk7) == 1 and tk7[0].urgency == "silent", f"старт без большинства дольше W — нет Т-К7: {acts}"
+    assert (tk7[0].fields["yes"], tk7[0].fields["voters"]) == (0, 3), tk7[0].fields
+    assert _notes(q, q.run(600), ev.evt_reserveQuorum_fenced) == [], "Т-К7 стартового эпизода повторяется"
     assert q.s.reserve_quorum_count()["fenced_since"], "карточка не знает, с какого момента без кворума"
 
 
@@ -148,11 +149,11 @@ def test_voters_not_heard_since_the_start_are_waited_for_in_silence(q):
     пробы. Это не потеря кворума — ждём их молча до срока тишины старта; пришли и дали
     большинство — ни Т-К7, ни Т-К8: администратору нечего сообщать."""
     acts = q.tick() + q.run(W + 60)
-    assert _notes(acts) == [], f"голосующие ещё не поднялись, а «без кворума» уже объявлено: {acts}"
+    assert _notes(q, acts) == [], f"голосующие ещё не поднялись, а «без кворума» уже объявлено: {acts}"
     assert q.meta()[:2] == ("self", "follower"), "до большинства права записи нет"
     acts = q.run(20, yes=("b", "a1"))
     assert q.meta()[:2] == ("self", "holder"), "первое большинство после старта не вернуло запись"
-    assert _notes(acts) == [], f"о тишине старта не объявляли — и о возврате кворума сообщать нечего: {acts}"
+    assert _notes(q, acts) == [], f"о тишине старта не объявляли — и о возврате кворума сообщать нечего: {acts}"
 
 
 def test_a_heard_yes_and_unheard_voters_still_wait(q):
@@ -160,7 +161,7 @@ def test_a_heard_yes_and_unheard_voters_still_wait(q):
     неслышанные могут дать большинство — молчим."""
     q.tick()
     acts = q.run(W + 60, yes=("b",))
-    assert _notes(acts) == [] and q.meta()[:2] == ("self", "follower")
+    assert _notes(q, acts) == [] and q.meta()[:2] == ("self", "follower")
 
 
 def test_unheard_voters_that_cannot_make_a_majority_are_not_waited_for(q):
@@ -170,25 +171,26 @@ def test_unheard_voters_that_cannot_make_a_majority_are_not_waited_for(q):
     q.probe("b", "uns")
     q.probe("a1", "uns")
     acts = q.run(W + 5)
-    assert len(_notes(acts, ev.evt_reserveQuorum_fenced)) == 1, acts
+    assert len(_notes(q, acts, ev.evt_reserveQuorum_fenced)) == 1, acts
 
 
 def test_voters_silent_longer_than_the_start_quiet_are_told_once(q):
     """Голосующие так и не появились: по сроку тишины старта — Т-К7 без звука, один раз."""
     acts = q.tick() + q.run(QUIET - 10)
-    assert _notes(acts) == []
-    tk7 = _notes(q.run(20), ev.evt_reserveQuorum_fenced)
-    assert len(tk7) == 1 and tk7[0].silent and "видят 0 из 3" in tk7[0].text, tk7
-    assert _notes(q.run(600), ev.evt_reserveQuorum_fenced) == [], "Т-К7 стартового эпизода повторяется"
+    assert _notes(q, acts) == []
+    tk7 = _notes(q, q.run(20), ev.evt_reserveQuorum_fenced)
+    assert len(tk7) == 1 and tk7[0].urgency == "silent" and (tk7[0].fields["yes"], tk7[0].fields["voters"]) == (0, 3), tk7
+    assert _notes(q, q.run(600), ev.evt_reserveQuorum_fenced) == [], "Т-К7 стартового эпизода повторяется"
 
 
 def test_after_a_restart_the_told_start_episode_is_not_told_again(q):
     q.tick()
     q.run(QUIET + 5)
     assert (q.s.rsv_get("rsv_qlog").get("fenced") or {}).get("told"), "подготовка: Т-К7 не отмечен на диске"
+    assert [e.kind for e in eventkit.take(q.s)] == [ev.evt_reserveQuorum_fenced], "подготовка: Т-К7 эпизода"
     q.restart()
     acts = q.tick() + q.run(QUIET + 30)
-    assert _notes(acts, ev.evt_reserveQuorum_fenced) == [], "после перезапуска тот же эпизод снова дал Т-К7"
+    assert _notes(q, acts, ev.evt_reserveQuorum_fenced) == [], "после перезапуска тот же эпизод снова дал Т-К7"
     assert q.meta()[:2] == ("self", "follower")
 
 
@@ -199,7 +201,7 @@ def test_the_first_majority_after_a_long_start_unfences_and_tells_t_k8(q):
     q.run(QUIET + 5)
     acts = q.run(10, yes=("b", "a1"))
     assert q.meta()[:2] == ("self", "holder"), "большинство после долгого старта не вернуло запись"
-    assert len(_notes(acts, ev.evt_reserveQuorum_unfenced)) == 1, acts
+    assert len(_notes(q, acts, ev.evt_reserveQuorum_unfenced)) == 1, acts
 
 
 # ── состав на лету ──────────────────────────────────────────────────────────
@@ -211,7 +213,7 @@ def test_a_composition_grown_while_leading_needs_the_new_majority(q):
     q.members(["a", "b", "a1", "a2", "a3", "a4"], g=2)
     acts = q.run(W + T_DOWN + 10, yes=("a1", "a2"))         # без «да» кандидата — короткий T_down
     assert q.meta()[:2] == ("self", "follower"), "два «да» из пяти держат лидера после смены состава"
-    assert len(_notes(acts, ev.evt_reserveQuorum_fenced)) == 1
+    assert len(_notes(q, acts, ev.evt_reserveQuorum_fenced)) == 1
     assert q.s.reserve_quorum_count()["v"] == 5
 
 
@@ -313,7 +315,7 @@ def test_a_follower_of_the_peer_is_not_told_it_lost_the_quorum(q):
     q.probe("a1", e=e + 1)
     assert q.meta()[0] == "peer"
     acts = q.run(W + T_DOWN + 30)
-    assert _notes(acts, ev.evt_reserveQuorum_fenced) == [], "следующий за второй стороной получил Т-К7"
+    assert _notes(q, acts, ev.evt_reserveQuorum_fenced) == [], "следующий за второй стороной получил Т-К7"
 
 
 # ── принятая эпоха → away ───────────────────────────────────────────────────

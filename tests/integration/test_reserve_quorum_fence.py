@@ -34,6 +34,8 @@ from awgbot.domain.services.reserve.quorum import leader as leader_mod
 from awgbot.util import probenet
 from awgbot.util.quorum.probe import Info, Probe, Reply
 
+from awgbot.proto import events as ev
+from tests import eventkit
 from tests.integration import _reserve_common as rc
 from tests.integration import _reserve_move as rm
 
@@ -85,12 +87,13 @@ class _Q:
         return dict(self.s.rsv_get("rsv_qlog").get("fenced") or {})
 
 
-def _notes(actions) -> list:
+def _notes(actions, q) -> list:
+    """Сказанное с прошлого вызова: уведомления из действий и события, выпущенные в очередь (забираются)."""
     out = []
     for a in actions or []:
         if a and a[0] == "notify":
             out += list(a[1])
-    return out
+    return out + eventkit.take(q.s)
 
 
 @pytest.fixture()
@@ -124,7 +127,7 @@ def test_a_starting_leader_writes_nothing_until_the_first_majority_of_yes(q):
     assert q.meta()[:2] == ("self", "follower"), "старт лидера оставил право записи до первых «да»"
     assert "старт" in q.s.db.jrn_meta()["why"], q.s.db.jrn_meta()["why"]
     assert q.s.reserve_quorum_fenced(), "загородка бота не знает, что лидер без права записи"
-    assert _notes(acts) == [], "старт лидера — не повод для Т-К7"
+    assert _notes(acts, q) == [], "старт лидера — не повод для Т-К7"
     assert q.fenced_mark().get("start") is True and q.fenced_mark().get("on") is True
 
 
@@ -135,7 +138,7 @@ def test_the_first_majority_after_start_unfences_without_the_u_window_and_says_n
     acts = q.tick()                                       # тот же момент: окна U нет
     assert q.meta()[:2] == ("self", "holder"), "первое большинство после старта ждёт окно U"
     assert not q.s.reserve_quorum_fenced()
-    assert _notes(acts) == [], "Т-К8 после старта: кворум не теряли — «вернулся» ложь"
+    assert _notes(acts, q) == [], "Т-К8 после старта: кворум не теряли — «вернулся» ложь"
     assert q.fenced_mark().get("on") is False
 
 
@@ -153,16 +156,16 @@ def test_losing_the_majority_longer_than_t_down_fences_and_tells_the_admin_silen
     acts = _fence(q)
     assert q.meta()[:2] == ("self", "follower"), "лидер без большинства дольше T_down пишет решения"
     assert q.meta()[2] == q.s.reserve_quorum_epoch() and q.s.reserve_quorum_fenced()
-    notes = _notes(acts)
-    assert len(notes) == 1 and notes[0].tg_id == config.ADMIN_ID, notes
-    assert notes[0].silent, "Т-К7 со звуком — решение 7: без звука"
-    assert "без кворума" in notes[0].text and "Alpha" in notes[0].text and "0 из 3" in notes[0].text, notes[0].text
+    notes = _notes(acts, q)
+    assert [(n.kind, n.role, n.pid) for n in notes] == [(ev.evt_reserveQuorum_fenced, "admin", 0)], notes
+    assert notes[0].urgency == "silent", "Т-К7 со звуком — решение 7: без звука"
     mark = q.fenced_mark()
     assert mark.get("on") and mark.get("since") and mark.get("told"), mark
+    assert notes[0].fields == {"server": str(config.SERVER_NAME), "yes": 0, "voters": 3, "since": mark["since"]}
     # повтор решения в том же эпизоде — без второго Т-К7
     again = q.s.reserve_quorum_fence_apply("fence", q.s._qleader)
-    assert _notes(again) == [], "Т-К7 второй раз в том же эпизоде"
-    assert _notes(q.tick()) == [], "такт после лишения повторил Т-К7"
+    assert _notes(again, q) == [], "Т-К7 второй раз в том же эпизоде"
+    assert _notes(q.tick(), q) == [], "такт после лишения повторил Т-К7"
 
 
 def test_a_single_yes_does_not_keep_the_leader(q):
@@ -179,9 +182,10 @@ def test_a_single_yes_does_not_keep_the_leader(q):
 def test_majority_back_longer_than_u_unfences_and_tells_t_k8(q):
     _lead(q)
     _fence(q)
+    eventkit.take(q.s)                                    # Т-К7 лишения — не предмет этого теста
     q.probe("b")
     q.probe("a1")
-    assert _notes(q.tick()) == []
+    assert _notes(q.tick(), q) == []
     q.advance(U - 5)
     q.probe("b")
     q.probe("a1")
@@ -193,8 +197,9 @@ def test_majority_back_longer_than_u_unfences_and_tells_t_k8(q):
     acts = q.tick()
     assert q.meta()[:2] == ("self", "holder"), "большинство «да» дольше U не вернуло право записи"
     assert not q.s.reserve_quorum_fenced()
-    notes = _notes(acts)
-    assert len(notes) == 1 and notes[0].silent and "Кворум вернулся" in notes[0].text and "2 из 3" in notes[0].text, notes
+    notes = _notes(acts, q)
+    assert [(n.kind, n.role, n.urgency) for n in notes] == [(ev.evt_reserveQuorum_unfenced, "admin", "silent")], notes
+    assert notes[0].fields == {"server": str(config.SERVER_NAME), "yes": 2, "voters": 3}
     assert q.fenced_mark().get("on") is False and q.fenced_mark().get("until")
 
 
@@ -211,8 +216,9 @@ def test_a_new_episode_after_the_return_tells_t_k7_again(q):
     q.tick()
     assert q.meta()[:2] == ("self", "holder")
     first_since = q.fenced_mark().get("since")
+    eventkit.take(q.s)                                    # Т-К7 и Т-К8 первого эпизода
     acts = _fence(q)
-    assert len(_notes(acts)) == 1, "Т-К7 второго эпизода не пришёл"
+    assert [n.kind for n in _notes(acts, q)] == [ev.evt_reserveQuorum_fenced], "Т-К7 второго эпизода не пришёл"
     assert q.fenced_mark().get("on") is True and q.fenced_mark().get("told") is True
     assert q.fenced_mark().get("since") >= first_since
 
@@ -240,7 +246,7 @@ def test_a_leftover_act_off_in_the_settings_still_fences(q):
     _lead(q)
     acts = _fence(q)
     assert q.meta()[:2] == ("self", "follower"), "прежний act=false оставил лидеру право записи без кворума"
-    assert len(_notes(acts)) == 1 and q.s.reserve_quorum_fenced()
+    assert len(_notes(acts, q)) == 1 and q.s.reserve_quorum_fenced()
 
 
 def _solo(q) -> None:
@@ -264,7 +270,7 @@ def test_with_v_1_the_leader_is_never_fenced_and_the_journal_stays(q):
         q.advance(W + T_DOWN)
         acts += q.tick()
     assert q.meta() == before, f"v = 1: «да» 0 из 1 лишило лидера записи: {q.meta()}"
-    assert not q.s.reserve_quorum_fenced() and _notes(acts) == [], "v = 1: ограждение или Т-К7"
+    assert not q.s.reserve_quorum_fenced() and _notes(acts, q) == [], "v = 1: ограждение или Т-К7"
     c = q.s.reserve_quorum_count()
     assert (c["y"], c["v"]) == (0, 1), f"карточке не «0 из 1»: {c}"
 
@@ -376,7 +382,7 @@ def test_the_guest_leader_fences_its_own_base_the_same_way(services, monkeypatch
     q.tick()
     q.advance(T_DOWN)
     acts = q.tick()
-    assert q.meta()[:2] == ("self", "follower") and len(_notes(acts)) == 1, "гость без большинства не лишён кворума"
+    assert q.meta()[:2] == ("self", "follower") and len(_notes(acts, q)) == 1, "гость без большинства не лишён кворума"
 
 
 # ── роль в `home` у линии с кворумом ────────────────────────────────────────
@@ -492,7 +498,7 @@ def test_a_guest_opened_by_a_decision_keeps_the_write_while_the_voters_are_silen
         acts += q.tick()
         q.advance(W)
     assert q.meta()[:2] == ("self", "holder"), "правило лидера оградило гостя до первого большинства"
-    assert _notes(acts) == [] and not q.fenced_mark(), "без голосов после открытия — Т-К7"
+    assert _notes(acts, q) == [] and not q.fenced_mark(), "без голосов после открытия — Т-К7"
     assert services.reserve_quorum_count()["role"] == "lead" and not _armed(q)
 
 
@@ -506,10 +512,10 @@ def test_the_first_majority_puts_the_rule_in_force_for_the_guest(services, monke
     assert not _armed(q), "одно «да» из трёх отмечено большинством"
     q.probe("a1")
     q.probe("a2")
-    assert _notes(q.tick()) == [], "первое большинство после открытия — не Т-К8: кворума не теряли"
+    assert _notes(q.tick(), q) == [], "первое большинство после открытия — не Т-К8: кворума не теряли"
     assert _armed(q).get("e") == q.meta()[2], "первое большинство под эпохой не отмечено"
     acts = _fence(q)
-    assert q.meta()[:2] == ("self", "follower") and len(_notes(acts)) == 1, "после первого большинства потеря голосов не ограждает"
+    assert q.meta()[:2] == ("self", "follower") and len(_notes(acts, q)) == 1, "после первого большинства потеря голосов не ограждает"
 
 
 def test_a_restart_before_the_first_majority_keeps_the_write_and_after_it_does_not(services, monkeypatch):

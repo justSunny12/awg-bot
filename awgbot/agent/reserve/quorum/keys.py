@@ -37,6 +37,7 @@ import time
 
 from awgbot.common import config
 from awgbot.agent.kernel import rsvkeys
+from awgbot.agent.kernel.events import To
 from awgbot.common import shamir
 from awgbot.common.quorum import members as qm
 
@@ -224,16 +225,27 @@ def _quorum_keys_sync_on(self, m: qm.Members | None, poly_on: bool, decisions_on
     return actions
 
 def _quorum_enabled_notes(self, m: qm.Members) -> list[tuple]:
-    from awgbot.agent.kernel.transit import Notification
-    names = [self._quorum_node_name(n, m.l) for n in m.gateways] if hasattr(self, "_quorum_node_name") else list(m.gateways)
-    notes = [Notification(tg_id=int(config.ADMIN_ID), text=rn.quorum_enabled(self.reserve_peer_name(), names, str(config.SERVER_NAME or "")), silent=True,
-                          kind=ev.evt_reserveQuorum_enabled)]
-    # администратору второго сервера — его открывшим бот аккаунтам; один человек на обоих серверах слово
-    # администратора этого уже получил
-    to = self.reserve_peer_admin_targets() if hasattr(self, "reserve_peer_admin_targets") else []
-    notes += [Notification(tg_id=uid, text=rn.quorum_enabled_peer(str(config.SERVER_NAME or "")), silent=True,
-                           kind=ev.evt_reserveQuorum_enabled) for uid in to]
-    return [("notify", notes)]
+    """Т-К12 администратору и администратору второго сервера — событием; действий не остаётся."""
+    gateways = [{"id": _node_slot(n), "name": self._quorum_node_name(n, m.l) if hasattr(self, "_quorum_node_name") else str(n)}
+                for n in m.gateways]
+    fields: dict[str, object] = {"peer": self.reserve_peer_name(), "gateways": gateways}
+    if config.SERVER_NAME:
+        fields["me"] = str(config.SERVER_NAME)          # без имени у слов есть запасное
+    # администратору второго сервера — если его аккаунты открывали бот; один человек на обоих серверах
+    # слово администратора этого уже получил
+    to = [To("admin")]
+    if hasattr(self, "reserve_peer_admin_targets") and self.reserve_peer_admin_targets():
+        to.append(To("peer_admin"))
+    self.agent.events.emit(ev.evt_reserveQuorum_enabled, "", fields, to=to)
+    return []
+
+
+def _node_slot(node: str) -> int:
+    """Номер слота шлюза-узла для ссылки в событии; не разобрать — 0 (у слов — только имя)."""
+    try:
+        return int(qm.parse_node(node)[1])
+    except ValueError:
+        return 0
 
 # ── точки и ящики ───────────────────────────────────────────────────────
 def reserve_quorum_gw_point(self, slot: int) -> dict:

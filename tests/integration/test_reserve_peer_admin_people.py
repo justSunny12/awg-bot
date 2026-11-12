@@ -206,16 +206,29 @@ def test_the_tie_alarm_of_one_person_is_one_message(shared):
     assert eventkit.to(shared.reserve_quorum_tie_over(_tie()), ev.evt_reserveQuorum_tie_over) == [ADMIN]
 
 
+def _enabled_to(services, line) -> tuple[list[str], list[int]]:
+    """Роли адресатов события «голосование включено» и аккаунты, куда его доставил интерфейс."""
+    import asyncio
+    from tests.conftest import FakeBot
+    assert services._quorum_enabled_notes(line) == [], "и событием, и уведомлением"
+    roles = [e.role for e in eventkit.queued(services, ev.evt_reserveQuorum_enabled)]
+    bot = FakeBot()
+    asyncio.run(eventkit.deliver(services, bot))
+    return roles, sorted(r[1] for r in bot.records if r[0] == "send_message")
+
+
 def test_quorum_enabled_goes_to_the_accounts_that_opened(two_accounts):
     line = qm.Members.make("a", 2, ["a", "b", "a1"])
-    assert eventkit.to(two_accounts._quorum_enabled_notes(line), ev.evt_reserveQuorum_enabled) == [ADMIN]
+    assert _enabled_to(two_accounts, line) == (["admin"], [ADMIN])
     two_accounts.reserve_peer_admin_opened(SECOND)
-    assert eventkit.to(two_accounts._quorum_enabled_notes(line), ev.evt_reserveQuorum_enabled) == [ADMIN, SECOND]
+    assert _enabled_to(two_accounts, line) == (["admin", "peer_admin"], sorted([ADMIN, SECOND]))
 
 
 def test_quorum_enabled_for_one_person_is_one_message(shared):
     line = qm.Members.make("a", 2, ["a", "b", "a1"])
-    assert eventkit.to(shared._quorum_enabled_notes(line), ev.evt_reserveQuorum_enabled) == [ADMIN]
+    # одно событие администратору этого сервера, ни одного — роли второго; интерфейс шлёт его на все
+    # аккаунты администратора (у общего администратора здесь их два)
+    assert _enabled_to(shared, line) == (["admin"], sorted([ADMIN, THERE]))
 
 
 # ── «сменился администратор» — когда сменился человек ────────────────────────

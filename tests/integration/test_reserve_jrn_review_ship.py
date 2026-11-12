@@ -169,11 +169,13 @@ def test_the_lag_is_measured_by_what_the_holder_sent_not_by_a_frozen_st(duo):
         duo.g.db.create_client("Пётр", 1, _START, _FUTURE, "INV-DUMMY-P")
         msgs = duo.g.guest_jrn_tick()
     assert sends(_to_main(duo, msgs), "jneed"), "условие: разрыв — не применено"
-    assert duo.a.reserve_follow_lag_tick() == [], "отставание сказано раньше минуты"
+    assert duo.a.reserve_follow_lag_tick() == [] and not eventkit.queued(duo.a, ev.evt_reserveJournal_follow_stalled), \
+        "отставание сказано раньше минуты"
     duo.a.__dict__["_follow_lag_since"] = time.monotonic() - 61
-    notes = rm.notices(duo.a.reserve_follow_lag_tick())
-    assert eventkit.names(notes) == [ev.evt_reserveJournal_follow_stalled] and "«Beta»" in notes[0].text, \
-        f"Т-Ж6 не пришло при застывшем st: {eventkit.names(notes)}"
+    assert duo.a.reserve_follow_lag_tick() == []
+    notes = eventkit.queued(duo.a, ev.evt_reserveJournal_follow_stalled)
+    assert len(notes) == 1 and (notes[0].role, notes[0].fields["peer"], notes[0].fields["reason"]) == ("admin", "Beta", "lag"), \
+        f"Т-Ж6 не пришло при застывшем st: {eventkit.said(duo.a)}"
 
 
 def test_the_lag_measure_is_cleared_with_the_follow_state(duo):
@@ -229,45 +231,42 @@ def test_no_space_at_the_reserve_gives_no_jack_keeps_the_session_and_tells_once(
         raise OSError(errno.ENOSPC, "No space left on device")
     monkeypatch.setattr(duo.b_keep, "append_events", full)
     duo.edit("Пётр")
-    told = []
     for _ in range(3):
         acts = duo.a_to_b(duo.a.reserve_jrn_tick())
         assert not sends(acts, "jack"), f"подтверждено то, что не записано: {acts}"
-        told += rm.notices(acts)
+        assert not rm.notices(acts), "и событием, и уведомлением"
         duo.clock.advance(ship.RESEND_S + 1)
-    assert eventkit.names(told) == [ev.name(ev.evt_reserveJournal_keep_write_failed, "no_space")] \
-        and "No space left on device" in told[0].text, eventkit.names(told)
-    assert not told[0].text.endswith("."), told[0].text
+    told = eventkit.take(duo.b)
+    assert [e.name for e in told] == [ev.name(ev.evt_reserveJournal_keep_write_failed, "no_space")] \
+        and "No space left on device" in told[0].fields["reason"], eventkit.said(duo.b)
+    assert (told[0].role, told[0].fields["peer"]) == ("admin", duo.b.reserve_peer_name()), told[0]
     monkeypatch.setattr(duo.b_keep, "append_events", real)
     ok = duo.a_to_b(duo.a.reserve_jrn_tick())
-    assert sends(ok, "jack") and not rm.notices(ok), ok
+    assert sends(ok, "jack") and not rm.notices(ok) and eventkit.take(duo.b) == [], ok
     monkeypatch.setattr(duo.b_keep, "append_events", full)
     duo.edit("Павел")
     duo.b_to_a(ok)
-    again = duo.a_to_b(duo.a.reserve_jrn_tick())
-    assert len(rm.notices(again)) == 1, "новый эпизод нехватки места не сказан"
+    duo.a_to_b(duo.a.reserve_jrn_tick())
+    assert len(eventkit.take(duo.b)) == 1, "новый эпизод нехватки места не сказан"
 
 
 
-@pytest.mark.parametrize("err, advice, not_advice", [
-    (errno.ENOSPC, "освободи место на диске", "проверь"),
-    (errno.EIO, "проверь диск", "место на диске"),
-], ids=["no-space", "io-error"])
-def test_the_disk_advice_follows_the_errno(duo, monkeypatch, err, advice, not_advice):
+@pytest.mark.parametrize("err", [errno.ENOSPC, errno.EIO], ids=["no-space", "io-error"])
+def test_the_disk_advice_follows_the_errno(duo, monkeypatch, err):
     """Совет в уведомлении — по причине: нет места — освободить; прочий сбой ввода-
     вывода — проверить диск (чистка места умирающему диску не поможет, а админ
-    потратит на неё время, пока журнал второй стороны стоит)."""
+    потратит на неё время, пока журнал второй стороны стоит). Причина — вариантом события,
+    совет по варианту — у его шаблона."""
     duo.journal_on()
 
     def broken(records):
         raise OSError(err, "disk says no")
     monkeypatch.setattr(duo.b_keep, "append_events", broken)
     duo.edit("Пётр")
-    notes = rm.notices(duo.a_to_b(duo.a.reserve_jrn_tick()))
-    told = [n.text for n in notes]
+    assert not rm.notices(duo.a_to_b(duo.a.reserve_jrn_tick()))
     variant = "no_space" if err == errno.ENOSPC else "io"
-    assert eventkit.names(notes) == [ev.name(ev.evt_reserveJournal_keep_write_failed, variant)], eventkit.names(notes)
-    assert advice in told[0] and not_advice not in told[0], told[0]
+    assert [e.name for e in eventkit.take(duo.b)] == [ev.name(ev.evt_reserveJournal_keep_write_failed, variant)], \
+        eventkit.said(duo.b)
 
 # ── копия базы только когда нужна ────────────────────────────────────────────
 

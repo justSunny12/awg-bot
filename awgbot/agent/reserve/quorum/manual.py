@@ -17,7 +17,6 @@ from awgbot.common import config
 from awgbot.proto import events as ev
 from awgbot.common.quorum import members as qm
 
-from awgbot.agent.kernel.transit import Notification
 import logging
 from typing import Any
 
@@ -40,10 +39,10 @@ def _quorum_take_blocked(self, c: Candidate, why: str) -> list[tuple]:
         return []
     since = self._quorum_no_since(c)
     self.rsv_update("rsv_view", quo_manual={"told": True, "since": since})
-    text = rq.quorum_manual_dns(self.reserve_peer_name(), str(config.SERVER_NAME or ""), since,
-                                len(c.no_nodes()), c.v, linked=bool(self.reserve_online()))
-    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), text=text, force_sound=True,
-                                     kind=ev.evt_reserveQuorum_take_blocked, variant="manual_dns")])]
+    self.agent.events.emit(ev.evt_reserveQuorum_take_blocked, "manual_dns", {
+        "peer": self.reserve_peer_name(), "me": str(config.SERVER_NAME or ""), "since": str(since),
+        "no": len(c.no_nodes()), "voters": int(c.v), "linked": bool(self.reserve_online())})
+    return []
 
 def _quorum_manual_settle(self, c: Candidate) -> None:
     """Отбой эпизода: сервер снова видят — отметка прочь, молча."""

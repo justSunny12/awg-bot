@@ -27,11 +27,13 @@ import html
 from awgbot.common import config
 from awgbot.proto import events      # не «ev»: здесь так зовут событие журнала
 
-from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.kernel.clock import Clock
+from awgbot.agent.kernel.transit import ServiceError
 import logging
 from typing import Any
 
 log = logging.getLogger("awgbot.services")
+_CLOCK = Clock()
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 AWAY_REFUSED: Any = None                            # awgbot.domain.services.reserve.away.AWAY_REFUSED
@@ -400,23 +402,28 @@ def reserve_follow_lag_tick(self) -> list[tuple]:
     halt = bool(self.rsv_get("rsv_follow").get("halt"))   # остановлено (сторож) — «снова следуют» само не наступит
     if (lag or halt) and not told:
         self.rsv_update("rsv_follow", lag_told=True)
-        if halt:
-            why = HALT_WHY
-        else:
+        fields: dict[str, object] = {"peer": self.reserve_peer_name(), "reason": "halt" if halt else "lag"}
+        if not halt:
             log.warning("резерв: журнал отстаёт от бота на «%s»: применено %s, у него %s", self.reserve_peer_name(),
                         applied, last)
-            view = self.reserve_follow_view()
-            at = timeutil.iso_clock(view.get("at") or "")
-            why = f"данные по {at}" if at else "отстают"
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                         text=rt.follow_stalled(self.reserve_peer_name(), why),
-                                         kind=events.evt_reserveJournal_follow_stalled)])]
+            at = _moment(self.reserve_follow_view().get("at"))
+            if at:
+                fields["at"] = at                         # по какой момент данные есть; не известен — «отстают»
+        self.agent.events.emit(events.evt_reserveJournal_follow_stalled, "", fields)
+        return []
     if told and not halt and not lag and last <= applied:
         self.rsv_update("rsv_follow", lag_told=False)
-        return [("notify", [Notification(tg_id=int(config.ADMIN_ID), silent=True,
-                                         text=rt.follow_ok(self.reserve_peer_name()),
-                                         kind=events.evt_reserveJournal_follow_ok)])]
+        self.agent.events.emit(events.evt_reserveJournal_follow_ok, "", {"peer": self.reserve_peer_name()})
     return []
+
+
+def _moment(value: object) -> str:
+    """Момент события журнала — строкой хранения с поясом (поле события); наивная строка — пояса
+    хранения, как её показывают; пусто или не разобрать — пусто."""
+    try:
+        return str(_CLOCK.moment(_CLOCK.parse(str(value)))) if value else ""
+    except (TypeError, ValueError):
+        return ""
 
 # ── отказ базы ──────────────────────────────────────────────────────────
 def reserve_refusal(self, exc: BaseException) -> ServiceError | None:

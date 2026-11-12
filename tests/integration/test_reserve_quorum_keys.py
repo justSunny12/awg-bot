@@ -124,19 +124,21 @@ def test_enabling_tells_the_admin_silently_once_without_a_word_about_the_code(li
     line.s.rsv_update("rsv_peer_admin", opened=opened)
     line.propose()
     line.ack_members()
-    told = notes(line.sync_keys())
-    mine = [n for n in told if n.tg_id == rc.ADMIN]
-    assert eventkit.names(mine) == [ev.evt_reserveQuorum_enabled] and mine[0].silent and not mine[0].force_sound, f"Т-К12 админу основы — один раз и без звука: {told}"
-    assert "«Beta»" in mine[0].text and "«Дача»" in mine[0].text, mine[0].text
-    assert "код" not in mine[0].text.lower(), f"Т-К12 говорит о коде, а код прежний: {mine[0].text}"
-    peer = [n for n in told if n.tg_id == PEER_ADMIN]
+    assert notes(line.sync_keys()) == [], "Т-К12 и событием, и уведомлением"
+    told = eventkit.take(line.s)
+    mine = [n for n in told if n.role == "admin"]
+    assert [(n.kind, n.pid, n.urgency) for n in mine] == [(ev.evt_reserveQuorum_enabled, 0, "silent")], \
+        f"Т-К12 админу основы — один раз и без звука: {told}"
+    # слова (и что о коде в них ничего) — у шаблона события; здесь — о ком и о каких шлюзах
+    assert mine[0].fields == {"peer": "Beta", "me": "Alpha", "gateways": [{"id": 1, "name": "Дача"}]}, mine[0].fields
+    peer = [n for n in told if n.role == "peer_admin"]
     if opened:
-        assert len(peer) == 1 and peer[0].silent and "«Alpha»" in peer[0].text, f"Т-К12б: {told}"
+        assert [(n.kind, n.pid, n.urgency) for n in peer] == [(ev.evt_reserveQuorum_enabled, 0, "silent")], f"Т-К12б: {told}"
     else:
         assert not peer, "Т-К12б админу второго сервера, который этот бот не открывал"
-    assert not [n for n in told if n.text.rstrip().endswith(".")], "уведомление с точкой в конце"
+    assert len(told) == len(mine) + len(peer), told
     m_gen = int(_keys(line.s)["m_gen"])
-    assert notes(line.sync_keys()) == [], "Т-К12 пришло второй раз"
+    assert notes(line.sync_keys()) == [] and eventkit.take(line.s) == [], "Т-К12 пришло второй раз"
     assert int(_keys(line.s)["m_gen"]) == m_gen, "повтор такта сменил поколение M ещё раз"
 
 
@@ -149,7 +151,8 @@ def test_voting_is_not_announced_before_the_second_server_confirmed_the_line(lin
     line.propose()
     acts = line.sync_keys()
     assert not line.s.reserve_quorum_poly_on(), "многочлен создан до подтверждения состава"
-    assert not notes(acts), f"Т-К12 до qmem_ok: {[n.text for n in notes(acts)]}"
+    assert not notes(acts) and not eventkit.queued(line.s, ev.evt_reserveQuorum_enabled), \
+        f"Т-К12 до qmem_ok: {eventkit.said(line.s)}"
 
 
 def test_the_code_from_pairing_and_the_quorum_points_both_open_the_package_after_enabling(line):
@@ -311,6 +314,7 @@ def test_switching_off_drops_the_polynomial_and_the_quorum_box_and_keeps_m_and_t
     код прежние, нового кода админу и уведомлений нет; `M` и `K` — прежние, пока держатели
     точек в составе, и новые, когда последний шлюз ушёл (его точка могла остаться у чужого)."""
     k0, q0, code0 = _keys(on.s), dict(on.s.reserve_qkeys()), on.s.reserve_code()
+    eventkit.take(on.s)                                       # Т-К12 включения — не предмет этого теста
     if why == "not_wanted":
         acts = on.s.reserve_quorum_keys_sync(on.s.reserve_quorum_proposed(), False)
     else:
@@ -328,7 +332,8 @@ def test_switching_off_drops_the_polynomial_and_the_quorum_box_and_keeps_m_and_t
         assert k1["m"] != k0["m"] and int(k1["m_gen"]) == int(k0["m_gen"]) + 1, f"{why}: держатель точки ушёл, а M прежний"
     assert (q1["c_gen"], q1["mc"], q1["ma"]) == (q0["c_gen"], q0["mc"], q0["ma"]) and on.s.reserve_code() == code0, \
         f"{why}: выключение сменило код"
-    assert on.s.reserve_code_notify_pending() == "" and not notes(acts), f"{why}: уведомление при выключении"
+    assert on.s.reserve_code_notify_pending() == "" and not notes(acts) and not eventkit.queued(on.s), \
+        f"{why}: уведомление при выключении"
     on.advance(61)
     body = on.s.reserve_qkeys_body()
     assert body is not None, f"{why}: второму серверу не ушло, что ящика кворума больше нет"

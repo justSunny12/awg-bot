@@ -616,24 +616,29 @@ def test_tj6_lag_over_a_minute_is_told_once_and_the_catch_up_once(duo):
     _following(duo)
     applied = duo.a.db.jrn_meta()["applied"]
     _lag(duo, applied + 5)
-    assert duo.a.reserve_follow_lag_tick() == [], "отставание сказано раньше минуты"
+    assert duo.a.reserve_follow_lag_tick() == [] and eventkit.take(duo.a) == [], "отставание сказано раньше минуты"
     duo.a.__dict__["_follow_lag_since"] = time.monotonic() - 61
-    first = rm.notices(duo.a.reserve_follow_lag_tick())
-    assert eventkit.names(first) == [ev.evt_reserveJournal_follow_stalled] and "«Beta»" in first[0].text \
-        and first[0].text.endswith(": отстают") and first[0].silent, [n.text for n in first]
-    assert rm.notices(duo.a.reserve_follow_lag_tick()) == [], "Т-Ж6 повторилось"
+    assert duo.a.reserve_follow_lag_tick() == []
+    first = eventkit.take(duo.a)
+    # момента «данные по» нет — слова «отстают» у шаблона
+    assert [(e.kind, e.role, e.urgency, e.fields) for e in first] == [
+        (ev.evt_reserveJournal_follow_stalled, "admin", "silent", {"peer": "Beta", "reason": "lag"})], eventkit.said(duo.a)
+    duo.a.reserve_follow_lag_tick()
+    assert eventkit.take(duo.a) == [], "Т-Ж6 повторилось"
     _lag(duo, applied)
-    ok = rm.notices(duo.a.reserve_follow_lag_tick())
-    assert eventkit.names(ok) == [ev.evt_reserveJournal_follow_ok], [n.text for n in ok]
-    assert [n.text for n in ok] == ["🟢 Данные здесь снова следуют за гостевым экземпляром на «Beta»"], [n.text for n in ok]
-    assert rm.notices(duo.a.reserve_follow_lag_tick()) == [], "🟢 повторилось"
+    assert duo.a.reserve_follow_lag_tick() == []
+    ok = eventkit.take(duo.a)
+    assert [(e.kind, e.role, e.urgency, e.fields) for e in ok] == [
+        (ev.evt_reserveJournal_follow_ok, "admin", "silent", {"peer": "Beta"})], ok
+    duo.a.reserve_follow_lag_tick()
+    assert eventkit.take(duo.a) == [], "🟢 повторилось"
 
 
 def test_tj6_is_silent_without_a_lag(duo):
     _following(duo)
     _lag(duo, duo.a.db.jrn_meta()["applied"])
     duo.a.__dict__["_follow_lag_since"] = time.monotonic() - 3600
-    assert duo.a.reserve_follow_lag_tick() == []
+    assert duo.a.reserve_follow_lag_tick() == [] and not eventkit.queued(duo.a, ev.evt_reserveJournal_follow_stalled)
 
 
 # ── Т-Ж4 на 9 спорных: снимок всего списка в базе основы ────────────────────

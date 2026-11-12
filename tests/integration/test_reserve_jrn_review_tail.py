@@ -155,9 +155,10 @@ def test_a_failing_own_tail_move_is_retried_each_minute_and_told_once_after_five
         assert len(calls) == n + 1, f"перенос повторён не раз в минуту: {len(calls)} попыток за {n + 1} мин"
         assert duo.a.db.jrn_tail_rows(), "хвост снят при сбое переноса"
         duo.clock.advance(61)
-    failed = [n.text for n in eventkit.of(told, ev.evt_reserveJournal_tail_self_failed)]
-    assert len(failed) == 1 and "database is locked" in failed[0], eventkit.names(told)
-    assert "journalctl -u awg-bot" in failed[0], failed[0]
+    assert not eventkit.of(told, ev.evt_reserveJournal_tail_self_failed), "и событием, и уведомлением"
+    failed = eventkit.queued(duo.a, ev.evt_reserveJournal_tail_self_failed)
+    assert len(failed) == 1 and "database is locked" in failed[0].fields["reason"], eventkit.said(duo.a)
+    assert (failed[0].role, failed[0].fields["peer"]) == ("admin", duo.a.reserve_peer_name()), failed[0]
     monkeypatch.setattr(duo.a.db, "jrn_rebase", real)
     ok = rm.notices(duo.a.reserve_out_tick())
     assert "Вера" in _names(duo.a.db) and eventkit.of(ok, ev.evt_reserveJournal_tail_moved, "self"), eventkit.names(ok)

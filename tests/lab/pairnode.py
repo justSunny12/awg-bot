@@ -802,6 +802,13 @@ async def run(a: argparse.Namespace) -> None:
     pairlink.set_on_notes(on_notes)
     pc = pollctl.PollControl(dp, bot, svc)
     rsvactions.setup(bot, svc, pc)
+    # очередь событий агента — тем же интерфейсом Telegram, что у основы (runtime/main/client.py): часть
+    # слов резерва администратору идёт событиями очереди, а не уведомлениями действий
+    from awgbot.bot import bgtask
+    from awgbot.bot.events.adapter import Adapter as EventsAdapter
+    events_adapter = EventsAdapter(bot, svc, tz=lambda: config.TZ)
+    svc.agent.events.on_emitted(events_adapter.wake)
+    bgtask.spawn(events_adapter.run(), name="events-telegram")
     svc.reserve_pkg_hook_install()
     if svc.reserve_paired():
         svc.reserve_pkg_mark()

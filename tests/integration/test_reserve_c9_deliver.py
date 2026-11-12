@@ -314,7 +314,7 @@ def test_after_the_term_without_progress_the_link_shows_even_with_a_journal_on_t
     v = duo.a.reserve_c9_wait_view()
     assert v["overdue"] and not v["drop_why"], v
     assert "не ждать?" in _card(duo.a), _card(duo.a)
-    assert duo.a.reserve_c9_drop(), "снятие отказало по журналу на диске резерва"
+    assert duo.a.reserve_c9_drop() is not None, "снятие отказало по журналу на диске резерва"
     assert duo.a.rsv_get("rsv_c9") == {}
 
 

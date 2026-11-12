@@ -37,7 +37,6 @@ from awgbot.agent.kernel import state as _state
 from awgbot.agent.kernel.transit import Notification
 from awgbot.agent.reserve.journal import tail
 from awgbot.agent.reserve.journal.tail_notes import replaced
-from awgbot.common import config
 from awgbot.proto import events
 
 log = logging.getLogger("awgbot.services")
@@ -231,8 +230,8 @@ def reserve_tail_self(self) -> list[Notification]:
         self.__dict__["_tail_self_fails"] = fails
         log.error("резерв: свои изменения не перенесены (%d): %s", fails, ex)
         if fails == TAIL_SELF_TELL:                        # один раз на эпизод: дальше — строки журнала
-            return [Notification(tg_id=int(config.ADMIN_ID), text=rt.tail_self_failed(self.reserve_peer_name(), str(ex)),
-                                 kind=events.evt_reserveJournal_tail_self_failed)]
+            self.agent.events.emit(events.evt_reserveJournal_tail_self_failed, "",
+                                   {"peer": self.reserve_peer_name(), "reason": str(ex)})
         return []
     self.__dict__.pop("_tail_self_fails", None)
     if got is not None:

@@ -39,8 +39,9 @@ def _majority_no(c: Cand) -> list[tuple]:
     return c.tick() + c.run(T_UP + 5)
 
 
-def _told(acts) -> list:
-    return eventkit.of(rm.notices(acts), ev.evt_reserveQuorum_take_blocked, "manual_dns")
+def _told(box) -> list:
+    """События «решение не исполнено — запись вручную», выпущенные с прошлого вызова (очередь — по шагам)."""
+    return [e for e in eventkit.take(box.s) if (e.kind, e.variant) == (ev.evt_reserveQuorum_take_blocked, "manual_dns")]
 
 
 def test_a_manual_record_blocks_the_take_and_tells_the_admin_once_per_episode(box):
@@ -49,41 +50,39 @@ def test_a_manual_record_blocks_the_take_and_tells_the_admin_once_per_episode(bo
     assert box.s.reserve_open_block() == box.s.reserve_dns_manual_why(), "условие: мешает только запись «вручную»"
     acts = _majority_no(c)
     assert not gw_sent(acts, "qtake") and box.s.reserve_in() == "idle", "открытие пошло при записи «вручную»"
-    told = _told(acts)
-    assert len(told) == 1, f"уведомления администратору нет (или не одно): {rm.notices(acts)}"
+    assert not eventkit.of(rm.notices(acts), ev.evt_reserveQuorum_take_blocked), "и событием, и уведомлением"
+    told = _told(box)
+    assert len(told) == 1, f"события администратору нет (или не одно): {eventkit.said(box.s)}"
     n = told[0]
-    assert int(n.tg_id) == int(config.ADMIN_ID) and n.force_sound, n
-    name = box.s.reserve_peer_name()
-    assert f"«{name}»" in n.text, n.text
-    assert "сбой фиксируют 3 из 3 узлов" in n.text, n.text
-    assert f"«🔀 Переезд на «{config.SERVER_NAME}»»" in n.text and "«🌐 DNS-запись»" in n.text, n.text
-    assert not n.text.endswith("."), "уведомление с точкой в конце"
-    again = c.run(3 * T_UP)
-    assert _told(again) == [], "уведомление на повторе того же решения"
+    assert (n.role, n.pid, n.urgency) == ("admin", 0, "critical"), n
+    since = str((box.s.rsv_get("rsv_view").get("quo_manual") or {}).get("since") or "")
+    assert n.fields == {"peer": box.s.reserve_peer_name(), "me": str(config.SERVER_NAME), "since": since,
+                        "no": 3, "voters": 3, "linked": True}, n.fields
+    c.run(3 * T_UP)
+    assert _told(box) == [], "событие на повторе того же решения"
     # сервер снова видят — эпизод закрыт молча
     c.own("see")
     c.view(1, "see")
     c.view(2, "see")
-    back = c.tick() + c.run(10)
-    assert _told(back) == [] and not (box.s.rsv_get("rsv_view").get("quo_manual") or {}).get("told")
-    # новый эпизод — снова уведомление
-    assert len(_told(_majority_no(c))) == 1, "новый эпизод без уведомления"
+    c.tick()
+    c.run(10)
+    assert _told(box) == [] and not (box.s.rsv_get("rsv_view").get("quo_manual") or {}).get("told")
+    # новый эпизод — снова событие
+    _majority_no(c)
+    assert len(_told(box)) == 1, "новый эпизод без события"
 
 
 def test_without_the_pair_link_the_notice_does_not_advise_the_button(box):
     """Кнопке переезда в боте основы нужен линк пары: без связи с основой совет «переведи кнопкой»
-    невыполним — карточка резерва в это же время говорит, что ручной переезд недоступен."""
-    from awgbot.domain.notices import reserve_quorum as rq
+    невыполним — карточка резерва в это же время говорит, что ручной переезд недоступен (слова по
+    признаку линка — у шаблона события)."""
     box.online = False
     c = Cand(box)
     _manual(box)
-    told = _told(_majority_no(c))
-    assert len(told) == 1, "уведомления без линка нет"
-    name, me = box.s.reserve_peer_name(), str(config.SERVER_NAME or "")
-    since = str((box.s.rsv_get("rsv_view").get("quo_manual") or {}).get("since") or "")
-    assert told[0].text == rq.quorum_manual_dns(name, me, since, 3, 3, linked=False)
-    assert told[0].text != rq.quorum_manual_dns(name, me, since, 3, 3, linked=True), "текст без линка — тот же"
-    assert not told[0].text.endswith(".")
+    _majority_no(c)
+    told = _told(box)
+    assert len(told) == 1, "события без линка нет"
+    assert told[0].fields["linked"] is False
 
 
 def test_other_blocks_do_not_speak_of_the_manual_record(box):
@@ -93,4 +92,4 @@ def test_other_blocks_do_not_speak_of_the_manual_record(box):
     c = Cand(box)
     settings.set_value("reserve.ready", False)
     acts = _majority_no(c)
-    assert _told(acts) == [] and not gw_sent(acts, "qtake")
+    assert _told(box) == [] and not gw_sent(acts, "qtake")
