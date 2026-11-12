@@ -7,7 +7,7 @@
 задаются полями: `refuse_add` — пир не встаёт (исключением «фасада», не модуля),
 `refuse_remove`, `refuse_dump`, `refuse_retire` — отказы, которые модуль ловит,
 `conflict` — база не принимает строку двойника, `refusal` — что ответит резерв на
-этот отказ.
+этот отказ, `away` — чьи пользователи у второго сервера пары (шаг резерва `away`).
 """
 from __future__ import annotations
 
@@ -70,6 +70,7 @@ class World:
     refuse_retire: bool = False
     conflict: bool = False
     refusal: BaseException | None = None
+    away: bool = False                           # мои пользователи у второго сервера пары
     target: int = 0
     applied: int = 0
     available: bool = True
@@ -265,6 +266,9 @@ class _Reserve:
 
     def refuse_if_away(self) -> None:
         self.w.calls.append(("away?",))
+
+    def away(self) -> bool:
+        return self.w.away
 
     def refusal(self, error: BaseException) -> BaseException | None:
         return self.w.refusal

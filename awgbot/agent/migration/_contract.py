@@ -6,9 +6,11 @@
 проверяются до тела в том же порядке и теми же шагами, что у тела (резерв,
 почему переезд не затеять, порт, подсеть, есть ли второй интерфейс); отказ
 службы хоста при подъёме интерфейса опознаётся по исключению порта, на котором
-тело построило свои слова. Отказ тела, кода для которого в договоре нет (замок
-рычага занят, резолвер не запустился, имя интерфейса не нашлось, ключи не
-записались, конфликт строки двойника), уходит как есть.
+тело построило свои слова. Отказ, который тело различает само (замок рычага
+занят, резолвер не запустился, имя интерфейса не нашлось, ключи не записались,
+конфликт строки двойника), несёт причину договора признаком своего исключения
+(`why`, слова — прежние); отказ резерва и пира при рождении двойника тело
+называет шагом. Отказ без причины уходит как есть.
 """
 from __future__ import annotations
 
@@ -16,16 +18,19 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from awgbot.agent.enums import FriendStatus
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.migration import _exits as part_exits
 from awgbot.agent.migration import _promote as part_promote
+from awgbot.agent.migration import _start as part_start
 from awgbot.agent.migration import _state as part_state
 from awgbot.agent.migration import _watch as part_watch
 from awgbot.agent.migration._common import IF_CANDIDATES, MigrationProgress, MigrationStart, ServiceErrorMigration
 from awgbot.agent.migration._ports import IfaceFailed, ScriptFailed
-from awgbot.agent.migration.model import (AWAY, BLOCKED, HOSTING, NOT_PREPARED, NOT_RUNNING, PORT, SCRIPT, SUBNET,
-                                          Blocked, Change, DeviceRow, Finished, FinishPreview, MigrationState, Moved,
-                                          Overview, Pending, Prepared, ProfileRow, Progress, Stage, Started,
-                                          StartPreview, WatchFacts)
-from awgbot.proto.errors import ApiError
+from awgbot.agent.migration.model import (AWAY, BLOCKED, DETAIL_MAX, HOSTING, NO_DEVICE, NOT_PREPARED, NOT_RUNNING,
+                                          PEER, PORT, SCRIPT, SUBNET, Blocked, Change, DeviceName, DeviceRow,
+                                          Finished, FinishPreview, MigrationState, Moved, Overview, Prepared,
+                                          ProfileProgress, ProfileRow, Progress, Stage, Started, StartPreview,
+                                          WatchFacts)
+from awgbot.proto.errors import ApiError, clip
 from awgbot.proto.types import IfName, Port
 
 if TYPE_CHECKING:
@@ -34,6 +39,21 @@ if TYPE_CHECKING:
 
 def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
+
+
+def coded(e: ServiceErrorMigration) -> Optional[ApiError]:
+    """Отказ тела с причиной договора — кодом (подробность обрезана пределом
+    договора); без причины — `None`: отказ уходит как есть."""
+    if not e.why:
+        return None
+    if "detail" in e.data:
+        return failed(e.why, detail=clip(e.data["detail"], DETAIL_MAX))
+    return failed(e.why)
+
+
+def _reserve(m: Migration) -> str:
+    """Чей отказ резерва: мои пользователи у второго сервера пары — или его здесь."""
+    return AWAY if m.p.reserve.away() else HOSTING
 
 
 # ── проверки до тела ─────────────────────────────────────────────────────────
@@ -45,7 +65,7 @@ def refuse_host(m: Migration) -> None:
     try:
         m.p.reserve.refuse_if_away()
     except ServiceError:
-        raise failed(AWAY if m.p.reserve.away() else HOSTING) from None
+        raise failed(_reserve(m)) from None
 
 
 def blocked(m: Migration) -> Optional[Blocked]:
@@ -82,8 +102,9 @@ def progress(p: MigrationProgress) -> Progress:
                     devices_total=p.devices_total, complete=p.complete)
 
 
-def pending(rows: list[tuple[str, str]]) -> list[Pending]:
-    return [Pending(profile=profile, device=device) for profile, device in rows]
+def names(rows: list[tuple[str, str]]) -> list[DeviceName]:
+    """Пары тела (профиль, устройство) — именами договора."""
+    return [DeviceName(profile=profile, device=device) for profile, device in rows]
 
 
 def _change(pair: tuple[Any, Any]) -> Optional[Change]:
@@ -104,13 +125,9 @@ def profile_devices(rows: list[tuple[Any, bool, int]]) -> list[DeviceRow]:
     return [DeviceRow(device=int(old.id), moved=bool(moved), seen=int(seen)) for old, moved, seen in rows]
 
 
-def profile_progress(t: tuple[int, int, int]) -> Progress:
-    """Один профиль: переехал ⇔ переехали все его живые устройства — то же правило,
-    что у счёта профилей в готовности переезда; профиля без устройств в составе
-    в счёте нет."""
-    done, live, _total = t
-    return Progress(profiles_done=int(live > 0 and done >= live), profiles_total=int(live > 0), devices_done=done,
-                    devices_total=live, complete=done >= live)
+def profile_progress(t: tuple[int, int, int]) -> ProfileProgress:
+    moved, live, visible = t
+    return ProfileProgress(moved=moved, live=live, visible=visible)
 
 
 def start_preview(t: tuple[int, int, int]) -> StartPreview:
@@ -118,21 +135,21 @@ def start_preview(t: tuple[int, int, int]) -> StartPreview:
     return StartPreview(profiles=profiles, devices=devices, create=create)
 
 
-def finish_preview(t: tuple[int, list[str], list[str]]) -> FinishPreview:
-    pairs, dropped, twinless = t
-    return FinishPreview(pairs=pairs, dropped=list(dropped), twinless=list(twinless))
+def finish_preview(m: Migration) -> FinishPreview:
+    pairs, dropped, twinless = part_exits.finish_preview_named(m)
+    return FinishPreview(pairs=pairs, dropped=names(dropped), twinless=names(twinless))
 
 
 def started(res: MigrationStart) -> Started:
     return Started(started=res.started, born=res.born, already=res.already, devices=res.cohort_devices,
-                   profiles=res.cohort_clients, failed=list(res.failed))
+                   profiles=res.cohort_clients, failed=names(res.failed_names))
 
 
-def finished(t: tuple[int, list[str], list[str]]) -> Finished:
+def finished(t: tuple[int, list[tuple[str, str]], list[tuple[str, str]]]) -> Finished:
     """Итог завершения тела — (снято пар, уронены, не закрыты): третье — те, чью пару
     или чьего двойника завершение не довело (повтор доберёт их)."""
     removed, dropped, left = t
-    return Finished(pairs=removed, dropped=list(dropped), twinless=list(left))
+    return Finished(pairs=removed, dropped=names(dropped), failed=names(left))
 
 
 def _holder(dev: Any) -> int:
@@ -173,6 +190,9 @@ def prepare(m: Migration, port: Optional[Port], subnet_prefix: str) -> Prepared:
     try:
         res = m._prepare(port, subnet_prefix)
     except ServiceErrorMigration as e:
+        err = coded(e)                                    # имени нет, ключи не записались
+        if err is not None:
+            raise err from None
         cause = e.__context__                             # отказ порта, на котором тело построило слова
         if isinstance(cause, ScriptFailed):
             raise failed(SCRIPT, detail="\n".join(str(cause).splitlines()[-5:])) from None
@@ -192,18 +212,58 @@ def start(m: Migration) -> Started:
     refuse_host(m)
     if not m.p.hooks.available():
         raise failed(NOT_PREPARED)
-    return started(m._start())
+    try:
+        return started(m._start())
+    except ServiceErrorMigration as e:                    # рычаг занят, резолвер не запустился
+        err = coded(e)
+        if err is not None:
+            raise err from None
+        raise
 
 
 def cancel(m: Migration) -> int:
     refuse_host(m)
     if part_state.generation_driven(m):
         raise failed(BLOCKED, blocked="generation")
-    return m._cancel()
+    try:
+        return m._cancel()
+    except ServiceErrorMigration as e:                    # рычаг занят
+        err = coded(e)
+        if err is not None:
+            raise err from None
+        raise
 
 
 def finish(m: Migration) -> Finished:
     refuse_host(m)
     if not m.p.hooks.running():
         raise failed(NOT_RUNNING)
-    return finished(m._finish())
+    try:
+        return finished(part_exits.finish_named(m))
+    except ServiceErrorMigration as e:                    # рычаг занят
+        err = coded(e)
+        if err is not None:
+            raise err from None
+        raise
+
+
+def birth_twin(m: Migration, device: int) -> int:
+    """Двойник по номеру устройства: отказ тела с причиной — кодом, отказ резерва и
+    пира — по шагу, который назвало тело (их исключения — соседей, как есть)."""
+    dev = m.p.devices.device(device)
+    if dev is None:
+        raise failed(NO_DEVICE)
+    at: list[str] = []
+    try:
+        return int(part_start.birth_twin(m, dev, refused_at=at))
+    except ServiceErrorMigration as e:                    # конфликт строки двойника
+        err = coded(e)
+        if err is not None:
+            raise err from None
+        raise
+    except Exception as e:                                # noqa: BLE001
+        if at == [part_start.REFUSED_RESERVE]:
+            raise failed(_reserve(m)) from None
+        if at == [part_start.REFUSED_PEER]:
+            raise failed(PEER, detail=clip(e, DETAIL_MAX)) from None
+        raise

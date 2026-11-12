@@ -17,6 +17,8 @@ from awgbot.proto.types import IfName, Max, Min, Port
 
 Name = Annotated[str, Max(64)]
 Count = Annotated[int, Min(0)]
+DETAIL_MAX: Final = 500
+Detail = Annotated[str, Max(DETAIL_MAX)]                 # причина отказа исполнителя как есть (`data.detail`)
 
 # off — второго интерфейса нет; prepared — он поднят, переезд не включён; running — переезд идёт
 Stage = Literal["off", "prepared", "running"]
@@ -49,10 +51,21 @@ class Progress:
 
 
 @dataclass(frozen=True)
-class Pending:
-    """Кто ещё не переехал."""
+class DeviceName:
+    """Устройство по именам — как его называют человеку: имя профиля-владельца
+    («?» — профиля нет) и имя устройства."""
     profile: Name
     device: Name
+
+
+@dataclass(frozen=True)
+class ProfileProgress:
+    """Готовность одного профиля: устройств переехало, живых устройств профиля в
+    составе и всего видимых устройств профиля (непарная строка, чей двойник не
+    родился, тоже видна и в счёт входит)."""
+    moved: Count
+    live: Count
+    visible: Count
 
 
 @dataclass(frozen=True)
@@ -102,8 +115,8 @@ class FinishPreview:
     """Что произойдёт при завершении: пар закроется, чьи устройства перестанут
     работать (не переехали), кому двойник родится только на завершении."""
     pairs: Count
-    dropped: list[Name]
-    twinless: list[Name]
+    dropped: list[DeviceName]
+    twinless: list[DeviceName]
 
 
 @dataclass(frozen=True)
@@ -124,14 +137,17 @@ class Started:
     already: Count
     devices: Count
     profiles: Count
-    failed: list[Name]
+    failed: list[DeviceName]                             # кому двойник не родился
 
 
 @dataclass(frozen=True)
 class Finished:
+    """Итог завершения: пар закрыто, чьи устройства перестали работать (не
+    переехали) и `failed` — не закрыты этим вызовом (пара не снялась или двойник
+    не родился) — повтор завершения доберёт."""
     pairs: Count
-    dropped: list[Name]
-    twinless: list[Name]
+    dropped: list[DeviceName]
+    failed: list[DeviceName]
 
 
 @dataclass(frozen=True)
@@ -159,3 +175,9 @@ PORT: Final = "port"                                     # порт занят �
 SUBNET: Final = "subnet"                                 # подсеть не по форме, занята или свободной нет
 SCRIPT: Final = "script"                                 # интерфейс не поднялся (`data.detail` — ответ службы хоста)
 NO_DEVICE: Final = "no_device"                           # такого устройства нет
+BUSY: Final = "busy"                                     # рычаг переезда занят: другой процесс переезда уже идёт
+RESOLVER: Final = "resolver"                             # резолвер на втором интерфейсе не запустился (`data.detail`)
+NO_NAME: Final = "no_name"                               # свободного имени второго интерфейса не нашлось
+SETTINGS: Final = "settings"                             # ключи не записались в настройки, интерфейс откатан (`data.detail`)
+CONFLICT: Final = "conflict"                             # база не приняла строку двойника
+PEER: Final = "peer"                                     # служба хоста не добавила пир двойника (`data.detail`)

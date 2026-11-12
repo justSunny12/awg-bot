@@ -10,6 +10,8 @@ from awgbot.agent.migration._ports import HostError
 if TYPE_CHECKING:
     from awgbot.agent.migration.ops import Migration
 
+Named = tuple[str, str]                                   # (имя профиля, имя устройства)
+
 
 def cancel(m: Migration) -> int:
     """Отменить переезд. Возвращает число уже переехавших устройств.
@@ -67,21 +69,32 @@ def finish_preview(m: Migration) -> tuple[int, list[str], list[str]]:
     называть уронённых ДО нажатия, а не после: между решением и нажатием
     легко забыть, о ком речь, а отказ необратим.
     """
+    pairs, dropped, twinless = finish_preview_named(m)
+    return pairs, joined(dropped), joined(twinless)
+
+
+def finish_preview_named(m: Migration) -> tuple[int, list[Named], list[Named]]:
+    """То же, что `finish_preview`, — имена парами (профиль, устройство)."""
     pairs, dropped, twinless = finish_plan(m)
-    return len(pairs), dropped, [owned_name(m, d) for d in twinless]
+    return len(pairs), dropped, [owned(m, d) for d in twinless]
 
 
-def owned_name(m: Migration, dev: Any, owners: Optional[dict[int, str]] = None) -> str:
-    """«профиль — устройство»; owners — кэш имён профилей на один проход."""
+def owned(m: Migration, dev: Any, owners: Optional[dict[int, str]] = None) -> Named:
+    """(профиль, устройство); owners — кэш имён профилей на один проход."""
     if owners is None:
         owners = {}
     if dev.client_id not in owners:
         owner = m.p.devices.client(dev.client_id)
         owners[dev.client_id] = owner.name if owner else "?"
-    return f"{owners[dev.client_id]} — {dev.name}"
+    return owners[dev.client_id], dev.name
 
 
-def finish_plan(m: Migration) -> tuple[list[tuple[Any, Any]], list[str], list[Any]]:
+def joined(names: list[Named]) -> list[str]:
+    """Имена так, как их показывает прежний слой: «профиль — устройство»."""
+    return [f"{profile} — {device}" for profile, device in names]
+
+
+def finish_plan(m: Migration) -> tuple[list[tuple[Any, Any]], list[Named], list[Any]]:
     """Пары к закрытию, имена тех, кто ещё не переехал, и исходные
     устройства БЕЗ двойника (рождение сорвалось при включении — адреса
     кончились, сервер моргнул). Общий расчёт для предпросмотра и самого
@@ -97,7 +110,7 @@ def finish_plan(m: Migration) -> tuple[list[tuple[Any, Any]], list[str], list[An
     twins = m.p.devices.twins_by_origin()
     by_id = {d.id: d for d in m.p.devices.all()}
     pairs: list[tuple[Any, Any]] = []
-    dropped: list[str] = []
+    dropped: list[Named] = []
     owners: dict[int, str] = {}
     for old_id, twin_id in twins.items():
         old, twin = by_id.get(old_id), by_id.get(twin_id)
@@ -105,7 +118,7 @@ def finish_plan(m: Migration) -> tuple[list[tuple[Any, Any]], list[str], list[An
             continue
         pairs.append((old, twin))
         if not twin.last_handshake:
-            dropped.append(owned_name(m, old, owners))
+            dropped.append(owned(m, old, owners))
     twinless = [d for d in m.migratable() if d.id not in twins]
     return pairs, dropped, twinless
 
@@ -124,9 +137,16 @@ def orphans(m: Migration) -> list[Any]:
 
 
 def finish(m: Migration) -> tuple[int, list[str], list[str]]:
+    """Завершить переезд — имена прежнему слою «профиль — устройство» (см. `finish_named`)."""
+    removed, dropped, failed = finish_named(m)
+    return removed, joined(dropped), joined(failed)
+
+
+def finish_named(m: Migration) -> tuple[int, list[Named], list[Named]]:
     """Завершить переезд: снять старые пиры, слить историю, погасить рычаг.
 
-    Возвращает (снято, уронены поимённо, НЕ закрыты из-за сервера).
+    Возвращает (снято, уронены поимённо, НЕ закрыты из-за сервера); имена —
+    парами (профиль, устройство).
 
     Непереехавшие теряют коннект — это цена завершения, и подтверждение
     обязано называть их поимённо ДО нажатия. Но потеря не навсегда: двойники
@@ -154,10 +174,10 @@ def finish(m: Migration) -> tuple[int, list[str], list[str]]:
         return _finish_locked(m)
 
 
-def _finish_locked(m: Migration) -> tuple[int, list[str], list[str]]:
+def _finish_locked(m: Migration) -> tuple[int, list[Named], list[Named]]:
     pairs, dropped, twinless = finish_plan(m)
     removed = 0
-    failed: list[str] = []
+    failed: list[Named] = []
     owners: dict[int, str] = {}                           # имя профиля — один запрос на профиль
 
     # Устройствам без двойника — родить его СЕЙЧАС, до снятия пар: иначе
@@ -170,7 +190,7 @@ def _finish_locked(m: Migration) -> tuple[int, list[str], list[str]]:
         except Exception as e:                            # noqa: BLE001
             log.warning("migration_finish: двойник для %s (id=%s) не создан, завершение "
                         "без промоушена: %s", dev.name, dev.id, e)
-            failed.append(owned_name(m, dev, owners))
+            failed.append(owned(m, dev, owners))
     if twinless:
         pairs, dropped, _ = finish_plan(m)                # рождённые — тоже пары к закрытию
 
@@ -180,7 +200,7 @@ def _finish_locked(m: Migration) -> tuple[int, list[str], list[str]]:
         except HostError as e:
             log.warning("migration_finish: пир %s не снят, пара оставлена: %s",
                         old.name, e)
-            failed.append(owned_name(m, old, owners))
+            failed.append(owned(m, old, owners))
             continue
         removed += 1
         if int(old.block_reason) != 0:

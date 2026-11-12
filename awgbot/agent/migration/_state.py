@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Optional
 
 from awgbot.agent.migration._common import IF_CANDIDATES, STATE_KEY, STATE_OFF, STATE_RUNNING, ServiceErrorMigration, log
 from awgbot.agent.migration._ports import IfaceFailed, ScriptFailed
+from awgbot.agent.migration.model import NO_NAME, SETTINGS
 
 if TYPE_CHECKING:
     from awgbot.agent.migration.ops import Migration
@@ -73,7 +74,7 @@ def prepare(m: Migration, port: Optional[int] = None, subnet_prefix: str = "") -
     busy_ifaces = ({m.p.setup.awg_interface()} | names) if names is not None else {m.p.setup.awg_interface()}
     new_if = next((n for n in IF_CANDIDATES if n not in busy_ifaces), "")
     if not new_if:
-        raise ServiceErrorMigration("свободного имени интерфейса не нашлось")
+        raise ServiceErrorMigration("свободного имени интерфейса не нашлось", why=NO_NAME)
     new_prefix = subnet_prefix or free_subnet_prefix(m)
     if not new_prefix:
         raise ServiceErrorMigration("свободной подсети не нашлось")
@@ -102,7 +103,8 @@ def prepare(m: Migration, port: Optional[int] = None, subnet_prefix: str = "") -
         # Откат шага: интерфейс поднят, а ключей нет — следующая попытка
         # сочла бы имя занятым и подняла бы awg2, оставив этот висеть.
         rollback_prepared(m, new_if, conf_dir)
-        raise ServiceErrorMigration(f"ключи переезда не записаны в app.yaml: {e}")
+        raise ServiceErrorMigration(f"ключи переезда не записаны в app.yaml: {e}", why=SETTINGS,
+                                    data={"detail": str(e)})
     log.info("переезд: поднят %s (%s.0/24, порт %s)", new_if, new_prefix, got_port)
     return {"iface": new_if, "subnet": f"{new_prefix}.0/24", "port": got_port}
 

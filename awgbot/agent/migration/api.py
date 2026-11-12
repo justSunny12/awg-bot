@@ -11,8 +11,9 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.agent.access.model import DeviceId, ProfileId
-from awgbot.agent.migration.model import (DeviceRow, Finished, FinishPreview, MigrationState, Moved, Overview,
-                                          Pending, Prepared, Progress, Started, StartPreview, WatchFacts)
+from awgbot.agent.migration.model import (DeviceName, DeviceRow, Finished, FinishPreview, MigrationState, Moved,
+                                          Overview, Prepared, ProfileProgress, Progress, Started, StartPreview,
+                                          WatchFacts)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Max, Port
 
@@ -29,7 +30,7 @@ class Api(Protocol):
         """Готовность по замороженному составу."""
 
     @read
-    def pending(self) -> list[Pending]:
+    def pending(self) -> list[DeviceName]:
         """Кто ещё не переехал — профиль и устройство."""
 
     @read
@@ -41,8 +42,8 @@ class Api(Protocol):
         """Устройства одного профиля в переезде."""
 
     @read
-    def profile_progress(self, profile: ProfileId) -> Progress:
-        """Готовность одного профиля (счёт профилей в ответе — 0 или 1)."""
+    def profile_progress(self, profile: ProfileId) -> ProfileProgress:
+        """Готовность одного профиля: переехало, живых в составе, всего видимых."""
 
     @read
     def start_preview(self) -> StartPreview:
@@ -67,25 +68,32 @@ class Api(Protocol):
         """Поднять второй интерфейс под переезд и записать его в настройки. Порт
         и подсеть не названы (`None`, пусто) — случайный высокий порт и первая
         свободная подсеть. Отказы: `failed{why: reserve_away | reserve_hosting}`,
-        `blocked` (`data.blocked`), `port`, `subnet`, `script` (`data.detail`)."""
+        `blocked` (`data.blocked`), `port`, `no_name` (свободного имени
+        интерфейса нет), `subnet`, `script` (`data.detail`), `settings` (ключи
+        не записались в настройки, интерфейс откатан; `data.detail`)."""
 
     @act(time="script")
     def start(self) -> Started:
         """Включить переезд: заморозить состав и родить двойников живым
-        устройствам. Повторное включение досоздаёт недостающих. Второго
-        интерфейса нет — `failed{why: not_prepared}`."""
+        устройствам. Повторное включение досоздаёт недостающих. Отказы:
+        `failed{why: reserve_away | reserve_hosting}`, `not_prepared` (второго
+        интерфейса нет), `busy` (другой процесс переезда уже идёт), `resolver`
+        (резолвер на втором интерфейсе не запустился; `data.detail`)."""
 
     @act(time="script")
     def cancel(self) -> int:
         """Отменить переезд: двойники снимаются, старый интерфейс остаётся
-        основным. Ответ — сколько двойников снято. Переезд, затеянный сменой
-        ядра, не отменяется — `failed{why: blocked}`."""
+        основным. Ответ — сколько двойников снято. Отказы: `failed{why:
+        reserve_away | reserve_hosting}`, `blocked` (переезд затеян сменой ядра —
+        не отменяется), `busy` (другой процесс переезда уже идёт)."""
 
     @act(time="script")
     def finish(self) -> Finished:
         """Завершить: пары закрываются, не переехавшие устройства перестают
         работать, второй интерфейс становится основным (службе нужен
-        перезапуск). Переезд не идёт — `failed{why: not_running}`."""
+        перезапуск). Не закрытое этим вызовом (`failed` ответа) доберёт повтор.
+        Отказы: `failed{why: reserve_away | reserve_hosting}`, `not_running`
+        (переезд не идёт), `busy` (другой процесс переезда уже идёт)."""
 
     @act
     def dedup_twins(self) -> int:
@@ -96,7 +104,9 @@ class Api(Protocol):
     @act
     def watch(self) -> WatchFacts:
         """Такт: кто переехал с прошлого такта и переехал ли состав целиком
-        (об этом — один раз за переезд)."""
+        (об этом — один раз за переезд). Это и есть такт переезда: отметку
+        «готовность доложена» он снимает ту же, что такт прежнего слоя, —
+        звать что-то одно, иначе готовность получит только первый."""
 
     @read
     def greeting(self, device: DeviceId) -> Moved | None:
@@ -105,8 +115,11 @@ class Api(Protocol):
 
     @act(time="script")
     def birth_twin(self, device: DeviceId) -> DeviceId:
-        """Двойник новому устройству, выданному в окне переезда. Устройства
-        нет — `failed{why: no_device}`."""
+        """Двойник новому устройству, выданному в окне переезда; двойник уже
+        есть — он же. Отказы: `failed{why: no_device}` (устройства нет),
+        `conflict` (база не приняла строку двойника), `reserve_away |
+        reserve_hosting` (запись решения отложена резервом), `peer` (служба
+        хоста не добавила пир; `data.detail`)."""
 
     @act
     def restart_done(self) -> None:

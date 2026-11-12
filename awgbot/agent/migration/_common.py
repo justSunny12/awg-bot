@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Final, Iterator
 
+from awgbot.agent.migration.model import BUSY
+
 log = logging.getLogger("awgbot.migration")
 
 # Состояние живёт в ключах состояния одним ключом. Значения намеренно строковые и
@@ -38,6 +40,8 @@ class MigrationStart:
     cohort_devices: int = 0
     cohort_clients: int = 0
     failed: list[str] = field(default_factory=list)
+    # те же, парами (профиль, устройство) — договору; прежнему слою не видны
+    failed_names: list[tuple[str, str]] = field(default_factory=list, repr=False, compare=False)
     # Рычаг реально включился? False — ни одного двойника не существует и ни
     # один не родился: типично «awg1 ещё не поднят». Включаться в этом состоянии
     # значило бы молча фоллбэчить всю выдачу на старые конфиги при включённом
@@ -71,7 +75,16 @@ class Greeting:
 class ServiceErrorMigration(Exception):
     """Отказ механики переезда. Отдельный тип, чтобы не утонуть в общих
     except ServiceError у вызывающих: здесь отказ означает «не начали», и
-    молча продолжать нельзя."""
+    молча продолжать нельзя.
+
+    `why` — причина договора модуля (`model.BUSY`, `RESOLVER`, …; пусто — у
+    причины кода нет), `data` — её подробности; текст и аргументы — прежние, их
+    показывает прежний слой."""
+
+    def __init__(self, *args: object, why: str = "", data: dict[str, str] | None = None) -> None:
+        super().__init__(*args)
+        self.why = why
+        self.data = dict(data or {})
 
 
 class _Lever:
@@ -88,7 +101,8 @@ class _Lever:
     @contextmanager
     def __call__(self, verb: str) -> Iterator[None]:
         if not self._lock.acquire(blocking=False):
-            raise ServiceErrorMigration(f"процесс переезда уже {self.busy or 'меняется'} — дождись окончания операции")
+            raise ServiceErrorMigration(f"процесс переезда уже {self.busy or 'меняется'} — дождись окончания операции",
+                                        why=BUSY)
         self.busy = verb
         try:
             yield

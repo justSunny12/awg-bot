@@ -26,8 +26,9 @@ from awgbot.agent.migration import _state as part_state
 from awgbot.agent.migration import _watch as part_watch
 from awgbot.agent.migration._common import Greeting, MigrationProgress, MigrationStart, ServiceErrorMigration
 from awgbot.agent.migration._ports import Conflict, HostError, Host, IfaceFailed, Ports, ScriptFailed
-from awgbot.agent.migration.model import (NO_DEVICE, DeviceRow, Finished, FinishPreview, MigrationState, Moved,
-                                          Overview, Pending, Prepared, Progress, Started, StartPreview, WatchFacts)
+from awgbot.agent.migration.model import (DeviceName, DeviceRow, Finished, FinishPreview, MigrationState, Moved,
+                                          Overview, Prepared, ProfileProgress, Progress, Started, StartPreview,
+                                          WatchFacts)
 from awgbot.agent.migration.store import Store
 from awgbot.proto.types import Max, Port
 
@@ -47,8 +48,8 @@ class Migration:
     def progress(self) -> Progress:
         return _contract.progress(part_report.progress(self))
 
-    def pending(self) -> list[Pending]:
-        return _contract.pending(part_report.pending(self))
+    def pending(self) -> list[DeviceName]:
+        return _contract.names(part_report.pending(self))
 
     def overview(self) -> Overview:
         return _contract.overview(part_report.overview(self))
@@ -56,14 +57,14 @@ class Migration:
     def profile_devices(self, profile: ProfileId) -> list[DeviceRow]:
         return _contract.profile_devices(part_report.profile_devices(self, profile))
 
-    def profile_progress(self, profile: ProfileId) -> Progress:
+    def profile_progress(self, profile: ProfileId) -> ProfileProgress:
         return _contract.profile_progress(part_report.profile_progress(self, profile))
 
     def start_preview(self) -> StartPreview:
         return _contract.start_preview(part_start.start_preview(self))
 
     def finish_preview(self) -> FinishPreview:
-        return _contract.finish_preview(part_exits.finish_preview(self))
+        return _contract.finish_preview(self)
 
     def moved_devices(self) -> list[DeviceId]:
         return [int(d.id) for d in part_exits.moved_devices(self)]
@@ -96,10 +97,7 @@ class Migration:
         return _contract.greeting(self, device)
 
     def birth_twin(self, device: DeviceId) -> DeviceId:
-        dev = self.p.devices.device(device)
-        if dev is None:
-            raise _contract.failed(NO_DEVICE)
-        return self._birth_twin(dev)
+        return _contract.birth_twin(self, device)
 
     def restart_done(self) -> None:
         """И договору, и прежнему слою."""

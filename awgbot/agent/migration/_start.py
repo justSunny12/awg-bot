@@ -1,15 +1,20 @@
 """_start.py — когорта, включение рычага, рождение двойников."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Optional
 
 from awgbot.agent.enums import FriendStatus
 from awgbot.agent.migration._common import (LEVER, LIVE_DAYS, READY_ANNOUNCED, STATE_KEY, STATE_RUNNING,
                                             MigrationStart, ServiceErrorMigration, log)
 from awgbot.agent.migration._ports import Conflict, HostError
+from awgbot.agent.migration.model import CONFLICT, PEER, RESOLVER
 
 if TYPE_CHECKING:
     from awgbot.agent.migration.ops import Migration
+
+# шаг рождения двойника, чей отказ уходит исключением соседа как есть (см. `birth_twin`)
+REFUSED_RESERVE: Final = "reserve"
+REFUSED_PEER: Final = PEER
 
 
 # ── когорта ──────────────────────────────────────────────────────────────────
@@ -89,7 +94,8 @@ def _start_locked(m: Migration) -> MigrationStart:
     try:
         m.p.resolver.on_start(m.p.setup.migration_subnet_prefix())
     except Exception as e:                                # noqa: BLE001
-        raise ServiceErrorMigration(f"резолвер пользователей на новом интерфейсе не запущен: {e}")
+        raise ServiceErrorMigration(f"резолвер пользователей на новом интерфейсе не запущен: {e}", why=RESOLVER,
+                                    data={"detail": str(e)})
 
     origins = migratable(m)
     existing = m.p.devices.twins_by_origin()
@@ -124,6 +130,7 @@ def _start_locked(m: Migration) -> MigrationStart:
                 owner = m.p.devices.client(dev.client_id)
                 owners[dev.client_id] = owner.name if owner else "?"
             res.failed.append(f"{owners[dev.client_id]} — {dev.name}")   # чьё — видно в итоге и снимке
+            res.failed_names.append((owners[dev.client_id], dev.name))
 
     if res.born == 0 and res.already == 0 and res.failed:
         # Не родился НИ ОДИН, и опереться не на что — рычаг не включаем.
@@ -141,12 +148,17 @@ def _start_locked(m: Migration) -> MigrationStart:
     return res
 
 
-def birth_twin(m: Migration, dev: Any) -> int:
+def birth_twin(m: Migration, dev: Any, *, refused_at: Optional[list[str]] = None) -> int:
     """Родить двойника одному устройству — копию по всему, кроме транспорта.
 
     Каждая неперенесённая строка это молчаливая регрессия, а не заметный
     отказ: человек подключается, всё «работает», и только потом выясняется,
     что режим выключился, лимит пропал или друг потерял доступ.
+
+    Отказ резерва и отказ пира уходят исключением соседа как есть — их ловят
+    вызывающие прежнего слоя; `refused_at` (если дан) получает шаг, чей это
+    отказ (`REFUSED_RESERVE`, `REFUSED_PEER`), — по нему договор даёт код, не
+    разбирая чужих исключений.
     """
     iface = m.p.setup.migration_interface()
     with m.p.peers.mutation_lock():
@@ -183,15 +195,21 @@ def birth_twin(m: Migration, dev: Any) -> int:
         except Conflict as e:
             refused = m.p.reserve.refusal(e.cause)
             if refused is not None:                        # следование: решения пишет бот на резерве
+                if refused_at is not None:
+                    refused_at.append(REFUSED_RESERVE)
                 raise refused from e.cause
-            raise ServiceErrorMigration(f"конфликт сетевых адресов: {e}")
+            raise ServiceErrorMigration(f"конфликт сетевых адресов: {e}", why=CONFLICT)
+        step = ""
         try:
             # флаг маршрутизации — внутри блока отката: отказ записи оставлял
             # строку двойника без пира, и повторное включение считало её «есть»
             m.p.devices.update(new_id, routing_on=int(dev.routing_on))
+            step = REFUSED_PEER
             m.p.peers.add(pub, psk, ip, iface)
         except Exception:                                 # noqa: BLE001
             m.p.devices.delete(new_id, None)              # откат, не архив
+            if step and refused_at is not None:           # после отката: его отказ — уже не отказ пира
+                refused_at.append(step)
             raise
         # Инвайт-код переносится ПОСЛЕ пира: раньше он стирался у оригинала
         # до add_peer, и откат оставлял ссылку друга мёртвой

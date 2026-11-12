@@ -93,8 +93,21 @@ def test_the_contract_runs_the_same_bodies_as_the_previous_layer(services, mig, 
     assert services.migration_greeting(services.db.get_device(twin.id)).tg_id == 7402
     assert m.watch().ready == mm.Progress(1, 1, 1, 1, complete=True)
     assert services.migration_ready_alerts() == [], "готовность доложена второй раз"
-    assert m.finish() == mm.Finished(pairs=1, dropped=[], twinless=[])
+    assert m.finish() == mm.Finished(pairs=1, dropped=[], failed=[])
     assert m.promoted_pop() == config.MIGRATION_INTERFACE and services.pop_promoted_iface() == ""
+
+
+def test_after_the_previous_readiness_report_the_contract_tick_does_not_report_it_again(services, mig,
+                                                                                        make_active_client):
+    """Такт договора и доклад прежнего слоя снимают одну отметку: кто первый, тот и доложил."""
+    m = services.agent.migration
+    c = make_active_client(name="c", tg_id=7403)
+    dev = services.add_device(c.id, "DUMMY")
+    _seen(services, dev.device_id, ago_days=1)
+    assert m.start().started
+    _seen(services, _twin(services, dev.device_id).id)
+    assert len(services.migration_ready_alerts()) == 1
+    assert m.watch().ready is None, "готовность доложена второй раз"
 
 
 def test_finish_while_not_running_is_refused_over_the_real_ports(services, mig):

@@ -17,6 +17,7 @@ import pytest
 
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.migration import _common
+from awgbot.agent.migration import _exits
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration import model as mm
 from awgbot.agent.migration.ops import IfaceFailed, Migration, ScriptFailed, ServiceErrorMigration
@@ -46,6 +47,11 @@ def _wire(op: str, value):
 def _same(op: str, value):
     assert _wire(op, value) == value, op
     return value
+
+
+def _joined(names: list[mm.DeviceName]) -> list[str]:
+    """Имена договора так, как их строит прежнему слою тело."""
+    return _exits.joined([(n.profile, n.device) for n in names])
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> str:
@@ -155,13 +161,13 @@ def test_profile_devices_tell_moved_and_last_seen(st):
         [(a.id, True, 1_800_000_000), (b.id, False, b.last_handshake)])
 
 
-@pytest.mark.parametrize("profile, want", [(1, (0, 1, 1, 2, False)), (2, (1, 1, 1, 1, True)), (9, (0, 0, 0, 0, True))])
+@pytest.mark.parametrize("profile, want", [(1, (1, 2, 4)), (2, (1, 1, 2)), (9, (0, 0, 0))])
 def test_profile_progress_counts_one_profile(st, profile, want):
+    """Переехало, живых в составе и всего видимых — те же три числа, что у прежнего слоя
+    (видимые здесь — обе строки пары: подставной слой фильтра видимости не знает)."""
     _running_cohort(st)
     got = _same("profile_progress", st.mig.profile_progress(profile))
-    assert (got.profiles_done, got.profiles_total, got.devices_done, got.devices_total, got.complete) == want
-    done, live, _total = st.mig._profile_progress(profile)
-    assert (got.devices_done, got.devices_total) == (done, live)
+    assert got == mm.ProfileProgress(*want) and (got.moved, got.live, got.visible) == st.mig._profile_progress(profile)
 
 
 def test_the_previews_are_those_of_the_previous_layer(st):
@@ -172,7 +178,8 @@ def test_the_previews_are_those_of_the_previous_layer(st):
     st.mig._start()
     got = _same("finish_preview", st.mig.finish_preview())
     pairs, dropped, twinless = st.mig._finish_preview()
-    assert (got.pairs, got.dropped, got.twinless) == (pairs, dropped, twinless) and pairs == 2 and len(dropped) == 2
+    assert got.dropped == [mm.DeviceName(profile="p1", device="a"), mm.DeviceName(profile="p2", device="b")]
+    assert (got.pairs, _joined(got.dropped), _joined(got.twinless)) == (pairs, dropped, twinless) and pairs == 2
 
 
 def test_moved_devices_and_orphans_are_device_ids(st):
@@ -206,7 +213,20 @@ def test_start_with_nothing_born_answers_not_started(st):
     st.device(1, "a")
     st.w.refuse_add = True
     got = _same("start", st.mig.start())
-    assert got.started is False and len(got.failed) == 1 and st.key(_common.STATE_KEY) is None
+    assert got.started is False and got.failed == [mm.DeviceName(profile="p1", device="a")]
+    assert st.key(_common.STATE_KEY) is None
+
+
+def test_who_got_no_twin_is_named_by_profile_and_device_as_the_previous_layer_shows_them(st):
+    """Пары договора — те же имена, что строки прежнего слоя; профиля нет — «?», как там."""
+    st.device(1, "a")
+    st.device(2, "b")
+    del st.w.clients[2]
+    st.w.refuse_add = True
+    got = st.mig.start()
+    previous = st.mig._start().failed
+    assert got.failed == [mm.DeviceName(profile="p1", device="a"), mm.DeviceName(profile="?", device="b")]
+    assert _joined(got.failed) == previous
 
 
 def test_cancel_answers_how_many_moved(st):
@@ -218,7 +238,7 @@ def test_finish_answers_pairs_and_who_was_not_closed(st):
     a = st.device(1, "a")
     st.mig._start()
     st.twin_of(a.id).last_handshake = 1
-    assert _same("finish", st.mig.finish()) == mm.Finished(pairs=1, dropped=[], twinless=[])
+    assert _same("finish", st.mig.finish()) == mm.Finished(pairs=1, dropped=[], failed=[])
     assert st.key(_common.PROMOTED_KEY) == NEW_IF
 
 
@@ -227,7 +247,19 @@ def test_finish_that_could_not_close_a_pair_names_it_and_keeps_the_lever(st):
     st.mig._start()
     st.w.refuse_remove = True
     got = _same("finish", st.mig.finish())
-    assert got.pairs == 0 and len(got.twinless) == 1 and st.key(_common.STATE_KEY) == _common.STATE_RUNNING
+    assert got.pairs == 0 and st.key(_common.STATE_KEY) == _common.STATE_RUNNING
+    assert got.failed == [mm.DeviceName(profile="p1", device="a")] and got.dropped == got.failed
+    assert (_joined(got.dropped), _joined(got.failed)) == st.mig._finish()[1:], "прежний слой — те же имена строками"
+
+
+def test_finish_names_whose_twin_was_not_born_as_not_closed(st):
+    """Двойник, не родившийся на завершении, — в «не закрыты»: повтор завершения его доберёт."""
+    st.device(1, "a")
+    st.plant(_common.STATE_KEY, _common.STATE_RUNNING)
+    st.w.refuse_add = True
+    got = _same("finish", st.mig.finish())
+    assert got == mm.Finished(pairs=0, dropped=[], failed=[mm.DeviceName(profile="p1", device="a")])
+    assert st.key(_common.STATE_KEY) == _common.STATE_RUNNING
 
 
 def test_dedup_twins_restart_done_and_promoted_pop_answer_both_layers(st):
@@ -323,12 +355,15 @@ def test_prepare_refuses_when_no_subnet_is_free(st, monkeypatch):
 
 
 def test_no_free_interface_name_is_not_reported_as_the_subnet(st, monkeypatch):
-    """Имя тело ищет раньше подсети, и кода у этого отказа нет — уходит отказ тела."""
+    """Имя тело ищет раньше подсети: нет ни имени, ни подсети — отказ об имени."""
     st.w.available = False
     monkeypatch.setattr(st.host, "conf_names", lambda conf_dir: {f"awg{i}" for i in range(10)})
     monkeypatch.setattr(st.host, "conf_texts", lambda conf_dir: "".join(f"10.{8 + i}.1." for i in range(11)))
-    with pytest.raises(ServiceErrorMigration):
+    with pytest.raises(ApiError) as e:
         st.mig.prepare(None, "")
+    assert _why(e) == mm.NO_NAME and e.value.data == {"why": mm.NO_NAME}
+    with pytest.raises(ServiceErrorMigration):
+        st.mig._prepare()                                # прежний слой — прежним отказом
 
 
 @pytest.mark.parametrize("refusal, detail", [
