@@ -1,0 +1,186 @@
+"""
+tools/agentcli.py — общее у команд терминала, которые зовут агента по его сокету
+(`awg-bot call`, `admin`, `apikey`).
+
+Команда не открывает базу сама: операцию исполняет процесс службы теми же
+объектами модулей, что и вызовы бота. Сокет пускает только root, актор у
+терминала один — `cli:root`; что ему можно, решает политика прав агента.
+
+Повтор после обрыва. Каждое действие команды идёт под своим ключом
+идемпотентности (ключ команды и номер действия в ней). Оборвалось соединение
+после отправки или вышел срок ответа — исход неизвестен, и действие
+повторяется под тем же ключом: исполненное агент второй раз не исполняет, а
+отдаёт прежний исход (его он помнит и после перезапуска). Не ушедший запрос и
+отказ соединения пережидает `Patient` — так же, как вызовы агента к службе
+хоста.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+import socket
+import sys
+import time
+from typing import Any, Callable, Final, Mapping, Sequence, TextIO, cast
+
+from awgbot.agent.identity import api as identity_api
+from awgbot.agent.serve import SOCK
+from awgbot.agent.users import api as users_api
+from awgbot.common import timeouts
+from awgbot.proto.client import remote
+from awgbot.proto.errors import RemoteError
+from awgbot.proto.transport.base import Caller, Result
+from awgbot.proto.transport.patient import Patient
+from awgbot.proto.transport.sync import SyncClient
+
+ACTOR: Final = "cli:root"
+PART: Final = "cli"
+VIA: Final = "agent"
+SERVICE: Final = "awg-bot"                     # юнит процесса, который держит сокет агента
+DL_MS: Final = int(timeouts.LOCAL_CALL_MAX * 1000)   # `call` не знает класса операции: ждёт самый длинный
+RETRIES: Final = 3                             # повторов действия с неизвестным исходом под тем же ключом
+BUSY_WAIT: Final = 1.0                         # с — пауза перед повтором, пока прежний запрос с ключом ещё исполняется
+
+RC_OK: Final = 0
+RC_REFUSED: Final = 1                          # агент отказал (права, аргументы, предметная причина)
+RC_USAGE: Final = 2
+RC_ABSENT: Final = 3                           # агент не принимает соединение
+
+_NOT_RUN: Final = frozenset({"connect", "unsent", "absent"})
+
+
+class Absent(Exception):
+    """Агент не принимает команды: сокета нет или соединение не принято. `sent` —
+    до этого запрос уже уходил и оборвался без ответа: исход его неизвестен."""
+
+    def __init__(self, path: str, missing: bool, sent: bool = False) -> None:
+        super().__init__(path)
+        self.path: Final = path
+        self.missing: Final = missing
+        self.sent: Final = sent
+
+
+def absent_text(e: Absent) -> str:
+    if e.sent:
+        return (f"связь со службой {SERVICE} оборвалась после отправки — исполнено действие или нет, "
+                f"неизвестно. Проверь результат, прежде чем повторять; служба: systemctl status {SERVICE}")
+    if e.missing:
+        return (f"служба {SERVICE} не принимает команды: сокета {e.path} нет — служба не запущена "
+                f"или ещё стартует. Проверь: systemctl status {SERVICE}")
+    return (f"служба {SERVICE} не отвечает на сокете {e.path} — проверь: systemctl status {SERVICE}, "
+            f"журнал: journalctl -u {SERVICE} -e")
+
+
+class Keyed:
+    """Вызывающая сторона одной команды: у каждого вызова свой ключ
+    идемпотентности (`<ключ команды>.<номер>`), повтор с неизвестным исходом —
+    под тем же ключом. Отказ соединения — `Absent`."""
+
+    def __init__(self, inner: Caller, path: str, *, key: str | None = None,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        self._inner: Final = inner
+        self._path: Final = path
+        self._sleep: Final = sleep
+        self.key: Final = key or f"cli-{secrets.token_hex(8)}"
+        self._n = 0
+
+    @property
+    def via(self) -> str:
+        return self._inner.via
+
+    def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
+             idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+        self._n += 1
+        key = idem or f"{self.key}.{self._n}"
+        tries = 0
+        while True:
+            try:
+                return self._inner.call(method, params, actor=actor or ACTOR, idem=key, dl=dl or DL_MS, fds=fds)
+            except RemoteError as e:
+                why = e.data.get("why")
+                if e.name == "unavailable" and why in _NOT_RUN:
+                    raise Absent(self._path, missing=not os.path.exists(self._path), sent=tries > 0) from None
+                unknown = e.name == "timeout" or (e.name == "unavailable" and why == "io")
+                if not (unknown or (e.name == "busy" and e.data.get("retry"))) or tries >= RETRIES:
+                    raise
+                tries += 1
+                if not unknown:
+                    self._sleep(BUSY_WAIT)
+
+
+def connect(path: str = SOCK, *, key: str | None = None, sleep: Callable[[float], None] = time.sleep,
+            clock: Callable[[], float] = time.monotonic) -> Keyed:
+    """Вызывающая сторона к агенту. Сокета нет — `Absent` сразу: ждать нечего,
+    служба его не поднимала (а пока она перезапускается, `Patient` переждёт
+    отказ соединения)."""
+    if not os.path.exists(path):
+        raise Absent(path, missing=True)
+    inner = Patient(SyncClient(path, part=PART, via=VIA), clock=clock, sleep=sleep)
+    return Keyed(inner, path, key=key, sleep=sleep)
+
+
+def _remote(api: object, module: str, caller: Caller) -> Any:
+    # договор — Protocol: mypy не пускает его туда, где ждут конкретный класс
+    return remote(cast("type[Any]", api), module, caller, actor=lambda: ACTOR)
+
+
+def identity(caller: Caller) -> identity_api.Api:
+    """Договор модуля identity у агента — от имени терминала."""
+    return cast(identity_api.Api, _remote(identity_api.Api, "identity", caller))
+
+
+def users(caller: Caller) -> users_api.Api:
+    """Договор модуля users у агента — от имени терминала."""
+    return cast(users_api.Api, _remote(users_api.Api, "users", caller))
+
+
+# ── отказы словами ───────────────────────────────────────────────────────────
+
+def refusal(op: str, e: RemoteError) -> str:
+    """Отказ агента одной строкой: код и причина — как пришли (их и ищут в журнале)."""
+    why = e.data.get("why")
+    if e.name == "denied":
+        return f"{op}: терминалу сервера нельзя ({why or 'denied'})"
+    if e.name == "unknown_op":
+        return f"{op}: такой операции у агента нет"
+    if e.name == "invalid":
+        return f"{op}: аргумент {e.data.get('path', '$')} не по форме ({why or 'invalid'})"
+    if e.name == "failed" and why == "interrupted":
+        return (f"{op}: служба перезапустилась посреди действия — исполнено оно или нет, неизвестно. "
+                "Проверь результат, прежде чем повторять")
+    if e.name == "timeout":
+        return f"{op}: ответа нет в срок — исход неизвестен, проверь результат"
+    if e.name == "busy" and e.data.get("retry"):
+        return f"{op}: прежний запрос этой команды ещё исполняется — исход неизвестен, проверь результат позже"
+    if e.name == "unavailable" and e.data.get("via") == "core":
+        return f"{op}: служба хоста не ответила ({e.data.get('code') or 'unavailable'})"
+    tail = f" ({why})" if why else ""
+    return f"{op}: отказ {e.name}{tail}"
+
+
+def say(text: str, out: TextIO | None = None) -> None:
+    print(text, file=out if out is not None else sys.stderr)
+
+
+# ── подтверждение в терминале ────────────────────────────────────────────────
+
+def hostname() -> str:
+    return socket.gethostname()
+
+
+def terminal(stdin: TextIO | None = None) -> bool:
+    src = stdin if stdin is not None else sys.stdin
+    try:
+        return bool(src.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def typed(prompt: str, stdin: TextIO | None = None) -> str:
+    """Набранное человеком в ответ на приглашение (без перевода строки); конец ввода — пусто.
+    Приглашение — в stderr, как у `read -p`: stdout команды остаётся её выводом."""
+    src = stdin if stdin is not None else sys.stdin
+    sys.stderr.write(prompt + " ")
+    sys.stderr.flush()
+    line = src.readline()
+    return line.rstrip("\r\n").strip()

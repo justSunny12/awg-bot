@@ -502,6 +502,25 @@
 #                          убран), 5 — взял, а итога нет за 60 с, или запрос
 #                          не записан.
 #                          uninstall снимает линк пары и зону без вопроса.
+#   call <модуль.операция> [ключ=значение …] [--json]
+#                          операция агента от root (tools/call.py): сокет агента
+#                          /run/awg-agent/agent.sock, актор cli:root, права — по
+#                          политике агента; ответ — JSON, отказ — код 1, агент не
+#                          принимает команды — код 3. Действие — под ключом
+#                          идемпотентности: обрыв после отправки повторяется тем
+#                          же ключом, агент второй раз не исполняет.
+#   admin code [--add | --replace]
+#                          код администратора на 10 минут (tools/admin.py, через
+#                          сокет агента); печатается один раз, в журналы не идёт.
+#                          Без флага — только пока администратор не назначен;
+#                          --add и --replace — с набранным именем хоста, без
+#                          терминала — отказ, обхода нет.
+#   apikey issue <профиль> | revoke <id> | list
+#                          ключи API (tools/apikey.py, через сокет агента); ключ
+#                          печатается один раз.
+#   actions [--actor …] [--op …] [--since …] [--limit N]
+#                          журнал действий (tools/actions.py): база читается
+#                          напрямую соединением с запретом записи, сокет не нужен.
 #   status                 состояние сервиса и пути; строкой — состояние core и
 #                          команда его журнала (journalctl -u awg-core).
 #   logs                   журнал сервиса (follow, время journald со смещением).
@@ -1822,6 +1841,20 @@ cmd_ssh() {  # шлюз: порт sshd, адреса снаружи, фильт�
         && exec ./venv/bin/python -m tools.gwssh "$@" )
 }
 
+# call | admin | apikey | actions — команды поверх агента (tools/<имя>.py): первые три
+# зовут его по сокету от root, actions читает журнал действий из базы сам (только чтение)
+agent_tool() {
+    require_root
+    local tool="$1"; shift
+    ( cd "$INSTALL_DIR" \
+        && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+        && exec ./venv/bin/python -m "tools.$tool" "$@" )
+}
+cmd_call()    { agent_tool call "$@"; }
+cmd_admin()   { agent_tool admin "$@"; }
+cmd_apikey()  { agent_tool apikey "$@"; }
+cmd_actions() { agent_tool actions "$@"; }
+
 cmd_first_device() {  # показать конфигурацию первого устройства админа в терминале
     require_installed
     ( cd "$INSTALL_DIR" \
@@ -2143,6 +2176,15 @@ awg-bot — управление установленным ботом.
                              (setup и deny — проверкой входа: confirm подтверждает,
                              rollback откатывает сейчас, по сроку — откат сам;
                              то же — кнопками под сообщением в чате бота)
+  awg-bot call <модуль.операция> [ключ=значение …] [--json]
+                             вызвать операцию агента от root на сервере; ответ — JSON (значение
+                             аргумента — JSON, иначе строка); повтор после обрыва второй раз не исполняется
+  awg-bot admin code [--add | --replace]
+                             код администратора на 10 минут — прислать боту в Telegram; --add — ещё один
+                             аккаунт, --replace — вместо всех прежних (оба — набрав имя сервера в терминале)
+  awg-bot apikey <cmd>       ключи API: issue <профиль> (ключ показан один раз) | revoke <id> | list
+  awg-bot actions [--actor …] [--op …] [--since ДД.ММ.ГГГГ[ ЧЧ:ММ]] [--limit N]
+                             журнал действий: кто, что и когда менял через агента (только чтение)
   awg-bot ssh <cmd>          шлюз: доступ по SSH (порт — факт от sshd, фильтр снаружи):
                              status | port <N> | allow <ip|cidr|имя…> | deny … | on | off
   awg-bot routing-doctor     где рвётся РФ-доступ (только чтение)
@@ -2200,6 +2242,10 @@ case "$VERB" in
     restart)     cmd_restart ;;
     logs)        cmd_logs ;;
     firewall)    cmd_firewall "$@" ;;
+    call)        cmd_call "$@" ;;
+    admin)       cmd_admin "$@" ;;
+    apikey)      cmd_apikey "$@" ;;
+    actions)     cmd_actions "$@" ;;
     ssh)         cmd_ssh "$@" ;;
     routing-doctor) cmd_routing_doctor ;;
     gw-kit)      cmd_gw_kit "$@" ;;
