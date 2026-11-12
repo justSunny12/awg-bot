@@ -83,7 +83,8 @@ async def rearm_go(cb: CallbackQuery, services, **_):
     `takeover{rearm}` — гостю по локальному каналу напрямую, а не через исполнителя действий: итог
     нужен здесь — слово не ушло или гость не ответил «пишу», и факт возвращается, а человек видит,
     что связи нет. Telegram (если основа его забирала) слушатель канала возвращает гостю по его
-    ответу — после права записи; часть правок хвоста гостя не перенеслась — всплывашка говорит это."""
+    ответу — после права записи; часть правок хвоста гостя заменена более поздними решениями второго
+    сервера — всплывашка называет их число."""
     from awgbot.runtime.pairlink import guestctl
     srv = guestctl.server()
     if srv is None or not srv.connected():
@@ -100,8 +101,9 @@ async def rearm_go(cb: CallbackQuery, services, **_):
         await cb.answer(st_t.REARM_NO_LINK, show_alert=True)
         return
     await _render(cb, "rsv", services)
-    if got.get("kept"):
-        await cb.answer(st_t.REARM_DONE_KEPT, show_alert=True)
+    if got.get("superseded"):
+        await cb.answer(st_t.rearm_done_superseded(int(got["superseded"]), await call(services.reserve_peer_name)),
+                        show_alert=True)
         return
     await cb.answer(st_t.REARM_DONE)
 

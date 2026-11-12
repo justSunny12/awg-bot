@@ -231,3 +231,41 @@ def test_epoch_starts_are_the_first_numbers_of_each_epoch_by_segment_names(tmp_p
     st.append_events([rec(i, 2) for i in range(1, 8)])
     st.append_events([rec(i, 3) for i in range(5, 7)])
     assert st.epoch_starts() == {2: 1, 3: 5}
+
+
+# ── обрезка после точки под новую эпоху (возврат права записи гостю) ─────────
+
+def test_cut_after_the_point_lets_the_new_epoch_reuse_the_numbers(tmp_path):
+    """Без обрезки чтение при повторе номера оставляет первую запись — после перезагрузки
+    открылся бы прежний хвост вместо событий новой эпохи; после обрезки те же номера —
+    новой эпохи, а записи до точки целы."""
+    st = Store(tmp_path)
+    st.append_events([rec(i, 3) for i in range(1, 7)])            # 1…3 — до точки, 4…6 — откаченный хвост
+    st.append_events([rec(i, 5) for i in range(4, 6)])
+    assert [event.head(r).e for r in st.events(after=3)] == [3, 3, 3], "условие: прежние заслоняют новые"
+    assert st.drop_events_after(3, 5) == 3
+    assert [(event.head(r).e, event.head(r).n) for r in st.events()] == [(3, 1), (3, 2), (3, 3), (5, 4), (5, 5)]
+    assert st.last() == (5, 5)
+
+
+def test_cut_keeps_the_records_of_the_kept_epoch_and_drops_whole_files(tmp_path):
+    """Записи новой эпохи после точки не трогаются (повтор после обрыва); сегмент прежней эпохи
+    целиком после точки — прочь файлом; повтор обрезки — ничего."""
+    st = Store(tmp_path)
+    st.append_events([rec(i, 3) for i in range(1, 4)])
+    st.append_events([rec(i, 4) for i in range(4, 7)])
+    st.append_events([rec(i, 6) for i in range(4, 6)])
+    assert st.drop_events_after(3, 6) == 3
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ev-3-1.seg", "ev-6-4.seg"]
+    assert st.drop_events_after(3, 6) == 0
+    assert [(event.head(r).e, event.head(r).n) for r in st.events(after=3)] == [(6, 4), (6, 5)]
+
+
+def test_cut_rewrites_the_cut_segment_whole_and_private(tmp_path):
+    st = Store(tmp_path)
+    st.append_events([rec(i, 3) for i in range(1, 6)])
+    st.drop_events_after(2, 9)
+    assert [event.head(r).n for r in st.events()] == [1, 2]
+    assert stat.S_IMODE(os.stat(tmp_path / "ev-3-1.seg").st_mode) == 0o600
+    st.append_events([rec(i, 9) for i in range(3, 5)])
+    assert [(event.head(r).e, event.head(r).n) for r in st.events()] == [(3, 1), (3, 2), (9, 3), (9, 4)]

@@ -12,13 +12,13 @@ guestctl.py — локальный канал между основным бот
 реплики. По сети гость с основой не говорит — всё через бот резерва.
 
 Гость → резерв: hello{online, hook_foreign?}, online{n}, tg_taken{}, back_req{}, replica{blob},
-blocks{addrs}, webhook{stalled, foreign, ours}, jro{e, at, rearm?, kept?}, bye{}
+blocks{addrs}, webhook{stalled, foreign, ours}, jro{e, at, rearm?, superseded?}, bye{}
 (blocks — адреса заблокированных устройств по решениям гостя: резерв шлёт их основе, та
 держит DROP своим оставшимся сессиям; hook_foreign — отметка «вебхук не здесь» в хранилище
 гостя с прошлого запуска; jro — эпоху `e` после гостя взяла основа, он только читает, `e` 0 —
 пишет: на каждый hello и по смене, повтор безвреден; `rearm: true` — это ответ на
 `takeover{rearm}` (право записи взято по слову администратора резерва — бот резерва вернёт и
-Telegram), `kept` — сколько правок его хвоста не перенесено и лежит в хвосте).
+Telegram), `superseded` — сколько правок его хвоста заменены более поздними решениями основы).
 Резерв → гость: state{name, since, reason, primary, return, self_host, tg_hold}, tg{go, foreign}
 (ставить ли вебхук: пользователи у резерва и основа Telegram не забирала — на hello и по
 смене; без `go` гость вебхук не ставит), take_tg{}, tg_retake{}, blocks{addrs}, stop{} (гость пишет
@@ -214,13 +214,13 @@ class GuestCtlServer:
         elif kind == "jro" and msg.get("rearm") is True and hasattr(self.services, "reserve_guest_rearm_done"):
             # ответ на `takeover{rearm}`: гость снова пишет — теперь Telegram (если основа его забирала):
             # сперва слово «ставь» (`tg{go, foreign}`), затем `tg_retake`; ждущей кнопке — итог
-            kept = msg["kept"] if type(msg.get("kept")) is int and msg["kept"] > 0 else 0
-            for act in await asyncio.to_thread(self.services.reserve_guest_rearm_done, {"kept": kept}):
+            sup = msg["superseded"] if type(msg.get("superseded")) is int and msg["superseded"] > 0 else 0
+            for act in await asyncio.to_thread(self.services.reserve_guest_rearm_done, {"superseded": sup}):
                 await self.push_tg()
                 await self.send(act[1], act[2] if len(act) > 2 else None)
             fut = self._rearm_wait
             if fut is not None and not fut.done():
-                fut.set_result({"kept": kept})
+                fut.set_result({"superseded": sup})
         elif kind == "jro":
             # гость только читает (эпоху после него взяла основа) или снова пишет — факт для карточки
             if hasattr(self.services, "reserve_guest_ro_in"):
@@ -236,8 +236,8 @@ class GuestCtlServer:
 
     async def rearm(self, body: dict, timeout: float = REARM_WAIT_S) -> dict | None:
         """`takeover{rearm}` гостю и его ответ «пишу» (`jro{e: 0, rearm}`, разобранный в `_handle`):
-        `{kept}` — сколько правок его хвоста не перенесено; не ушло или ответа нет за `timeout` — None
-        (ответ позже разберётся так же: право записи гость уже взял)."""
+        `{superseded}` — сколько правок его хвоста заменены решениями основы; не ушло или ответа нет за
+        `timeout` — None (ответ позже разберётся так же: право записи гость уже взял)."""
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._rearm_wait = fut
         try:

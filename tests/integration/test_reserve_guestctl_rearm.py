@@ -85,29 +85,29 @@ async def pair():
 
 async def test_the_button_gets_the_answer_and_telegram_goes_after_the_word_to_set_it(pair):
     got = await pair.server.rearm({"rearm": True})
-    assert got == {"kept": 0}, got
+    assert got == {"superseded": 0}, got
     assert [(k, b.get("rearm")) for k, b in pair.guest.words] == [("takeover", True)], pair.guest.words
     assert await _until(lambda: pair.client.retake.is_set()), "Telegram гостю не вернули"
     assert pair.guest.go_at_retake == [True], "tg_retake пришёл раньше слова «ставь»"
-    assert pair.res.done == [{"kept": 0}] and pair.res.ro == [], "ответ на rearm разобран как обычный jro"
+    assert pair.res.done == [{"superseded": 0}] and pair.res.ro == [], "ответ на rearm разобран как обычный jro"
 
 
-async def test_the_answer_carries_the_number_of_kept_tail_edits(pair):
-    pair.guest.reply = [("jro", {"e": 0, "rearm": True, "kept": 4})]
-    assert await pair.server.rearm({"rearm": True}) == {"kept": 4}
-    assert pair.res.done == [{"kept": 4}]
+async def test_the_answer_carries_the_number_of_superseded_tail_edits(pair):
+    pair.guest.reply = [("jro", {"e": 0, "rearm": True, "superseded": 4})]
+    assert await pair.server.rearm({"rearm": True}) == {"superseded": 4}
+    assert pair.res.done == [{"superseded": 4}]
 
 
-@pytest.mark.parametrize("kept", ["4", True, -1, 2.5])
-async def test_a_kept_count_of_the_wrong_kind_is_not_a_number(pair, kept):
-    pair.guest.reply = [("jro", {"e": 0, "rearm": True, "kept": kept})]
-    assert await pair.server.rearm({"rearm": True}) == {"kept": 0}
+@pytest.mark.parametrize("superseded", ["4", True, -1, 2.5])
+async def test_a_superseded_count_of_the_wrong_kind_is_not_a_number(pair, superseded):
+    pair.guest.reply = [("jro", {"e": 0, "rearm": True, "superseded": superseded})]
+    assert await pair.server.rearm({"rearm": True}) == {"superseded": 0}
     assert pair.server.connected(), "чужое значение порвало канал"
 
 
 async def test_without_telegram_to_return_no_retake_goes(pair):
     pair.res.tg_back = False
-    assert await pair.server.rearm({"rearm": True}) == {"kept": 0}
+    assert await pair.server.rearm({"rearm": True}) == {"superseded": 0}
     assert pair.res.done and not pair.client.retake.is_set()
 
 
@@ -130,7 +130,7 @@ async def test_a_late_answer_is_handled_the_same(pair):
     assert await pair.server.rearm({"rearm": True}, timeout=0.2) is None
     assert await pair.client.send("jro", {"e": 0, "rearm": True}) is True
     assert await _until(lambda: pair.client.retake.is_set()), "поздний ответ не вернул Telegram"
-    assert pair.res.done == [{"kept": 0}]
+    assert pair.res.done == [{"superseded": 0}]
 
 
 async def test_the_retake_is_repeated_on_hello_while_the_guest_has_not_confirmed():
@@ -156,7 +156,7 @@ async def test_the_retake_is_repeated_on_hello_while_the_guest_has_not_confirmed
 async def test_the_answer_to_rearm_is_not_repeated_by_the_channel_tick(pair):
     """Признаки ответа — не часть факта: такт канала не повторяет «пишу» ради них."""
     pair.guest.guest_jrn_ro = lambda: {"e": 0}
-    assert await pair.server.rearm({"rearm": True}) == {"kept": 0}
+    assert await pair.server.rearm({"rearm": True}) == {"superseded": 0}
     for _ in range(2):
         assert await pair.client.send_online() is True
     assert await pair.client.send("blocks", {"addrs": []}) is True     # метка: всё, что раньше, уже разобрано

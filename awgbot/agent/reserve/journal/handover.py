@@ -296,7 +296,7 @@ def reserve_guest_rearm_done(self, body: dict) -> list[tuple]:
     `tg_retake` на hello гостя, пока он не скажет, что вебхук снова его. Не забирала — ничего
     сверх снятия факта. Ответ после срока ожидания кнопки — то же: право записи гость уже взял,
     вебхук без него оградил бы гостя снова."""
-    kept = int((body or {}).get("kept") or 0)
+    superseded = int((body or {}).get("superseded") or 0)
     with _LOCK:
         inn = self._inn()
         state = str(inn.get("state") or "")
@@ -313,7 +313,7 @@ def reserve_guest_rearm_done(self, body: dict) -> list[tuple]:
             self.rsv_update("rsv_in", **fields)
     name = self.reserve_peer_name()
     log.warning("резерв: гостевой экземпляр «%s» снова пишет решения по слову администратора%s", name,
-                f" — правок хвоста не перенесено: {kept}" if kept else "")
+                f" — правок хвоста заменено более поздними решениями основы: {superseded}" if superseded else "")
     if not tg:
         return []
     log.warning("резерв: Telegram бота «%s» — снова гостю (основа его забирала)", name)

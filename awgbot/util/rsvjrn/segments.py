@@ -177,6 +177,32 @@ class Store:
         fsatomic.fsync_dir(self.path)
         return dropped
 
+    def drop_events_after(self, after: int, keep_epoch: int) -> int:
+        """Записи с номером больше after чужих эпох (не keep_epoch) — прочь; число снятых.
+        Номера после after переходят к эпохе keep_epoch (возврат права записи гостю: его
+        откаченный хвост ложится под новую эпоху теми же номерами), а чтение при повторе
+        номера оставляет первую запись — без обрезки после перезагрузки открылась бы
+        прежняя. Её собственные записи остаются: повтор после обрыва их не теряет."""
+        dropped = 0
+        for e, _first, path in self._segments():
+            if e == keep_epoch:
+                continue
+            recs = self._read(path)
+            keep = [r for r in recs if head(r).n <= after or head(r).e == keep_epoch]
+            if len(keep) == len(recs):
+                continue
+            dropped += len(recs) - len(keep)
+            if keep:
+                fsatomic.write_atomic(path, b"".join(keep), 0o600)   # начало сегмента то же — имя то же
+            else:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+        if dropped:
+            fsatomic.fsync_dir(self.path)
+        return dropped
+
     def events_size(self) -> int:
         size = 0
         for _e, _first, path in self._segments():

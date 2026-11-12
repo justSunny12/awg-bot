@@ -99,6 +99,39 @@ class JrnMixin:
             self._tx_note(self._TX_COUNTERS)
         return self.jrn_meta()
 
+    def jrn_rearm(self, *, why: str) -> dict:
+        """Гость, уступивший эпоху, снова держатель по слову администратора резерва: эпоха + 1,
+        точка — последнее применённое, и номера после неё — событиям новой эпохи (их основа
+        применяет строго подряд с точки + 1). Отложенный хвост (`hold`: точки не было, правки
+        в базе, чужого после него не применено) — обратно в jrn_events под новую эпоху теми же
+        номерами; иначе счётчик номеров опускается до точки (откаченный хвост `wait` и новые
+        решения — с точки + 1). Одной транзакцией под FULL. Сторож — в ней же: номера после
+        точки не ровно события новой эпохи подряд — ValueError, ничего не меняется."""
+        with self._full_sync() as c:
+            c.execute("UPDATE jrn_meta SET why = why WHERE id = 1")      # замок писателя — до проверки
+            row = c.execute("SELECT epoch, holder, applied, acked FROM jrn_meta WHERE id = 1").fetchone()
+            if row is None or row[1] == "self":
+                raise ValueError("держатель уже здесь")
+            epoch, fork, acked = int(row[0]) + 1, int(row[2]), int(row[3])
+            held = [int(r[0]) for r in c.execute("SELECT i FROM jrn_tail WHERE state = 'hold' ORDER BY i")]
+            if held and (fork != acked or held != list(range(fork + 1, fork + 1 + len(held)))):
+                raise ValueError(f"отложенный хвост {held[0]}…{held[-1]} не сразу после точки {fork}")
+            if c.execute("SELECT 1 FROM jrn_events WHERE i > ? LIMIT 1", (fork,)).fetchone():
+                raise ValueError(f"в журнале события после точки {fork}")
+            c.execute("INSERT INTO jrn_events (i, e, t, op, k, c, o, at) SELECT i, ?, t, op, k, c, o, at FROM jrn_tail "
+                      "WHERE state = 'hold'", (epoch,))
+            c.execute("DELETE FROM jrn_tail WHERE state = 'hold'")
+            c.execute("DELETE FROM sqlite_sequence WHERE name = 'jrn_events'")
+            c.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('jrn_events', ?)", (fork + len(held),))
+            c.execute("UPDATE jrn_meta SET epoch = ?, holder = 'self', role = 'holder', fork_i = ?, changed_at = ?, "
+                      "why = ? WHERE id = 1", (epoch, fork, _now_iso(), why))
+            top = c.execute("SELECT seq FROM sqlite_sequence WHERE name = 'jrn_events'").fetchone()[0]
+            mine = [int(r[0]) for r in c.execute("SELECT i FROM jrn_events WHERE i > ? ORDER BY i", (fork,))]
+            if int(top) != fork + len(held) or mine != held:
+                raise ValueError(f"номера после точки {fork}: счётчик {top}, событий {len(mine)}")
+            self._tx_note(self._TX_COUNTERS)
+        return self.jrn_meta()
+
     def jrn_adopt_epoch(self, epoch: int) -> None:
         """В следовании: номер эпохи — держателя (он открылся сам после аварии, или моя
         выросла сменой роли без событий), роль та же. Под FULL — как остальные переходы эпохи."""
@@ -252,7 +285,8 @@ class JrnMixin:
     # ── доставка: свои события и пачки ───────────────────────────────────────
 
     def jrn_last_i(self) -> int:
-        """Последний номер события, когда-либо выданный этой базой (не переиспользуется)."""
+        """Последний номер события, когда-либо выданный этой базой (не переиспользуется; исключение —
+        гость при возврате ему права записи, jrn_rearm: номера после точки — новой эпохе)."""
         row = self._connection().execute("SELECT seq FROM sqlite_sequence WHERE name = 'jrn_events'").fetchone()
         return int(row[0]) if row and row[0] is not None else 0
 

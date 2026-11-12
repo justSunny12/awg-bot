@@ -3,9 +3,10 @@ _gj_rearm, _gj_rearm_tail, _gj_rearm_resume; guest/guest.py — вебхук г�
 
 - хвост уступки по `jstale` с точкой расхождения (откачен, ждёт отправки) после `rearm` ложится поверх
   базы гостя событиями его новой эпохи, `jtail` основе больше не идёт; отложенный (уступка по пробе
-  без точки) снимается — правки остаются в базе;
-- перенос дал бы спорное или база отказала — откатывается целиком: право записи взято, хвост как был,
-  ответ боту резерва называет число неперенесённых правок;
+  без точки) возвращается в журнал событиями новой эпохи теми же номерами — правки уйдут основе;
+- спорное при переносе разрешается сразу: что не легло, — заменено, ответ боту резерва называет число
+  заменённых; база отказала — право записи взято, хвост как был и не уходит основе, такт повторяет
+  перенос по сроку до успеха;
 - обрыв на любом шаге: до эпохи — отметка возврата снимается на старте, эпохи нет; после — первый
   такт журнала доделывает хвост и отметки и говорит боту резерва «пишу»;
 - порядок слов: вебхук без права записи гость не ставит, право записи без вебхука его не ограждает,
@@ -17,7 +18,7 @@ _gj_rearm, _gj_rearm_tail, _gj_rearm_resume; guest/guest.py — вебхук г�
 Мир — основа «Alpha», резерв «Beta» и гость на трёх базах (tests/integration/_reserve_jrn_duo.py).
 
 Цена ошибки: правки гостя, сделанные до уступки, пропадают молча (хвост, который основа-следующий
-отвергает, или отложенный навсегда); два писателя после обрыва посреди возврата; гость с правом
+отвергает, отложенный навсегда или выброшенный из журнала); хвост, ждущий ручного разбора; два писателя после обрыва посреди возврата; гость с правом
 записи, но огороженный прежним вебхуком, — кнопка ничего не дала.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ import sqlite3
 
 import pytest
 
+from awgbot.agent.reserve.journal.ship import RESEND_S
 from awgbot.infra import awg
 from awgbot.util.rsvjrn import rebase as rebase_mod
 
@@ -96,19 +98,27 @@ def test_the_waiting_tail_lands_on_the_guest_base_and_no_jtail_goes_after(duo):
     assert _jtails(duo) == [], "jtail основе после переноса"
 
 
-def test_the_held_tail_is_dropped_and_its_edits_stay_in_the_base(duo):
+def test_the_held_tail_returns_to_the_journal_as_events_of_the_new_epoch_under_the_same_numbers(duo):
     _opened(duo)
     _guest_edit(duo, "Отложенная")
     with duo.as_guest():
         e = int(duo.gdb.jrn_meta()["epoch"])
         duo.g.reserve_quorum_adopt(e + 1, "DUMMY-voter")
         assert duo.gdb.jrn_tail_held(), "подготовка: хвост не отложен"
+        held = [ev.i for ev in duo.gdb.jrn_tail_rows(("hold",))]
+        m = duo.gdb.jrn_meta()
+        assert int(m["applied"]) == int(m["acked"]) == held[0] - 1, "подготовка: чужое применено после уступки"
         assert duo.g.guest_jrn_in("takeover", dict(REARM)) == [("jro", DONE)]
         assert duo.gdb.jrn_tail_rows(("wait", "hold")) == [], "отложенный хвост остался навсегда"
         assert "Отложенная" in _names(duo.gdb) and _meta(duo) == ("self", "holder", e + 2)
+        mine = duo.gdb.jrn_events_after(int(duo.gdb.jrn_meta()["fork_i"]), 100, epoch=e + 2)
+        assert [ev.i for ev in mine] == held, "правки отложенного хвоста не событиями новой эпохи — основе не уйдут"
+        assert duo.gdb.jrn_last_i() == held[-1]
 
 
-def test_a_disputed_move_is_rolled_back_whole_and_the_answer_names_the_kept(duo, monkeypatch):
+def test_a_dispute_that_cannot_land_is_superseded_and_nothing_waits_for_review(duo, monkeypatch):
+    """Спорное, которое правилом «позднее главнее» не ложится (занятое уникальное значение), —
+    заменено: хвост снят целиком, ответ называет число заменённых, ничего не ждёт разбора."""
     _wait_tail(duo)
     with duo.as_guest():
         rows = [ev.i for ev in duo.gdb.jrn_tail_rows()]
@@ -118,23 +128,47 @@ def test_a_disputed_move_is_rolled_back_whole_and_the_answer_names_the_kept(duo,
     monkeypatch.setattr(rebase_mod, "_event", clash)
     with duo.as_guest():
         out = duo.g.guest_jrn_in("takeover", dict(REARM))
-        assert out == [("jro", {**DONE, "kept": len(rows)})], out
+        assert out == [("jro", {**DONE, "superseded": len(rows)})], out
         assert _meta(duo)[:2] == ("self", "holder"), "право записи не взято из-за хвоста"
-        assert [ev.i for ev in duo.gdb.jrn_tail_rows()] == rows, "хвост потерян при спорном переносе"
-        assert "Гостевая" not in _names(duo.gdb), "часть переноса легла мимо отката"
+        assert duo.gdb.jrn_tail_rows(("wait", "hold")) == [] and duo.g.rsv_get("rsv_tail") == {}, \
+            "хвост остался ждать разбора"
         assert not duo.g.rsv_get("rsv_qlog").get("rearm") and duo.g.guest_jrn_take_tg()
+    assert _jtails(duo) == [], "заменённое ушло основе хвостом"
 
 
-def test_a_refusing_base_keeps_the_tail(duo, monkeypatch):
-    _wait_tail(duo)
+def test_a_refusing_base_keeps_the_tail_and_the_tick_moves_it_later(duo, monkeypatch):
+    """Отказ базы — не спор: право записи взято, ответ «пишу» без числа, хвост как был и основе не
+    уходит; такт по сроку повторяет перенос до успеха — хвост ложится событиями эпохи, отметка снята."""
+    taken = _wait_tail(duo)
+    real = duo.gdb.jrn_rebase
+    fails = {"n": 2}
 
-    def locked(*_a, **_k):
-        raise sqlite3.OperationalError("database is locked")
+    def locked(*a, **k):
+        if fails["n"]:
+            fails["n"] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return real(*a, **k)
     monkeypatch.setattr(duo.gdb, "jrn_rebase", locked)
     with duo.as_guest():
+        duo.g.guest_jrn_tick()                                # первый такт процесса — до слова
         n = len(duo.gdb.jrn_tail_rows())
-        assert duo.g.guest_jrn_in("takeover", dict(REARM)) == [("jro", {**DONE, "kept": n})]
-        assert len(duo.gdb.jrn_tail_rows()) == n and _meta(duo)[:2] == ("self", "holder")
+        assert duo.g.guest_jrn_in("takeover", dict(REARM)) == [("jro", DONE)]
+        assert len(duo.gdb.jrn_tail_rows()) == n and _meta(duo) == ("self", "holder", taken + 1)
+        assert duo.g.rsv_get("rsv_qlog").get("rearm"), "перенос не доделан, а отметка снята — повтора не будет"
+        assert duo.g.guest_jrn_take_tg()
+    assert _jtails(duo) == [], "хвост ушёл основе на разбор"
+    with duo.as_guest():
+        assert not [w for w in duo.g.guest_jrn_tick() if w[0] == "jro"], "повтор раньше срока"
+        duo.clock.advance(RESEND_S + 1)
+        assert not [w for w in duo.g.guest_jrn_tick() if w[0] == "jro"], "второй отказ сказал «пишу»"
+        assert duo.gdb.jrn_tail_rows() and duo.g.rsv_get("rsv_qlog").get("rearm")
+        duo.clock.advance(RESEND_S + 1)
+        out = duo.g.guest_jrn_tick()
+        assert ("jro", DONE) in out, out
+        assert duo.gdb.jrn_tail_rows(("wait", "hold")) == [] and "Гостевая" in _names(duo.gdb)
+        assert not duo.g.rsv_get("rsv_qlog").get("rearm") and not duo.g.guest_jrn_take_tg(), \
+            "повтор такта заказал вебхук снова"
+        assert [m for m in out if m[0] == "jev" and m[1]["e"] == taken + 1], "перенесённое основе не идёт"
 
 
 # ── обрыв ────────────────────────────────────────────────────────────────────
@@ -167,7 +201,7 @@ def test_a_break_before_the_epoch_drops_the_mark_and_changes_nothing_else(duo, m
     def died(*_a, **_k):
         raise RuntimeError("DUMMY: процесс гостя остановлен")
     with monkeypatch.context() as m:
-        m.setattr(duo.gdb, "jrn_pass", died)
+        m.setattr(duo.gdb, "jrn_rearm", died)
         with duo.as_guest(), pytest.raises(RuntimeError):
             duo.g.guest_jrn_in("takeover", dict(REARM))
     _restart_guest(duo)

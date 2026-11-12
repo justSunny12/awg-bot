@@ -22,10 +22,11 @@ def _read_only(services, mp):
 
 
 class _Srv:
-    """Слушатель локального канала: гость отвечает «пишу»; `kept` — сколько правок хвоста не перенесено."""
+    """Слушатель локального канала: гость отвечает «пишу»; `superseded` — сколько правок хвоста заменены
+    более поздними решениями второго сервера."""
 
-    def __init__(self, kept: int = 0):
-        self.kept = kept
+    def __init__(self, superseded: int = 0):
+        self.superseded = superseded
 
     def connected(self) -> bool:
         return True
@@ -34,7 +35,7 @@ class _Srv:
         return True
 
     async def rearm(self, body, timeout=None):
-        return {"kept": self.kept}
+        return {"superseded": self.superseded}
 
 
 def _channel(services, mp):
@@ -42,9 +43,9 @@ def _channel(services, mp):
     mp.setattr(guestctl, "_server", _Srv())
 
 
-def _channel_kept(services, mp):
+def _channel_superseded(services, mp):
     from awgbot.runtime.pairlink import guestctl
-    mp.setattr(guestctl, "_server", _Srv(kept=3))
+    mp.setattr(guestctl, "_server", _Srv(superseded=3))
 
 
 def _tg_taken(services, mp):
@@ -86,7 +87,8 @@ RESERVE_REARM = [
          title="«да» без локального канала к гостевому экземпляру: всплывашка, факт на месте"),
     Shot("adm.rsv.rearm.tg", role="admin", press=[RSV, REARM], data=_paired(_serving, _read_only, _peer_down, _tg_taken),
          title="«✍️ Вернуть запись гостю», когда «Beta» забирал и Telegram: в цене — бот «Beta»"),
-    Shot("adm.rsv.rearm.kept", role="admin", press=[RSV, REARM, YES],
-         data=_paired(_serving, _read_only, _peer_down, _channel_kept),
-         title="«да», а часть прежних правок гостевого экземпляра не перенеслась: всплывашка об этом"),
+    Shot("adm.rsv.rearm.superseded", role="admin", press=[RSV, REARM, YES],
+         data=_paired(_serving, _read_only, _peer_down, _channel_superseded),
+         title="«да», а прежние правки гостевого экземпляра заменены более поздними решениями «Beta»: "
+               "всплывашка с их числом"),
 ]

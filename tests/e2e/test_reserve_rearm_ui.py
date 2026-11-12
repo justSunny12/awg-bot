@@ -40,9 +40,9 @@ class _Srv:
     """Слушатель локального канала у бота резерва: слова гостю — в список; ответ гостя на
     `takeover{rearm}` — `reply` (None — не ушло или гость не ответил)."""
 
-    def __init__(self, ok: bool = True, answer: bool = True, kept: int = 0):
+    def __init__(self, ok: bool = True, answer: bool = True, superseded: int = 0):
         self.ok = ok
-        self.reply = {"kept": kept} if ok and answer else None
+        self.reply = {"superseded": superseded} if ok and answer else None
         self.sent: list[tuple] = []
 
     def connected(self) -> bool:
@@ -155,10 +155,11 @@ async def test_yes_without_an_answer_of_the_guest_puts_the_fact_back(ui, monkeyp
     assert REARM.pack() in await _card_datas(ui), "повтор кнопкой невозможен"
 
 
-async def test_yes_with_a_part_of_the_guest_tail_kept_says_so(ui, monkeypatch):
-    monkeypatch.setattr(guestctl, "_server", _Srv(kept=3))
+async def test_yes_with_superseded_guest_edits_names_their_number(ui, monkeypatch):
+    monkeypatch.setattr(guestctl, "_server", _Srv(superseded=3))
     t = _toast(await ui.run.press(YES))
-    assert t.show_alert is True and t.text == st_t.REARM_DONE_KEPT, "неперенесённые правки гостя — молча"
+    assert t.show_alert is True and t.text == st_t.rearm_done_superseded(3, "Beta"), "заменённые правки гостя — молча"
+    assert len(t.text) <= 200 and st_t.rearm_done_superseded(1, "B" * 60) != st_t.rearm_done_superseded(2, "B" * 60)
     assert _ro(ui) == {}
 
 

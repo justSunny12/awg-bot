@@ -27,8 +27,8 @@ JRN_AFTER_S (runtime/main/guest.py).
 """
 from __future__ import annotations
 
+import json
 import time
-
 
 from awgbot.agent.reserve.journal.handover import JRN_NEED_S
 from awgbot.agent.reserve.journal.ship import EV_BYTES, EV_LIMIT, RESEND_S, epoch_sane
@@ -43,6 +43,7 @@ timeutil: Any = None                                # awgbot.util.timeutil
 Store: Any = None                                   # awgbot.util.rsvjrn.segments.Store — в момент вызова
 event: Any = None                                   # awgbot.util.rsvjrn.event — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
+supersede: Any = None                               # awgbot.util.rsvjrn.supersede — в момент вызова
 ReserveGuestJournalMixin: Any = None                # прежний класс-примесь: собирает прежний путь
 
 
@@ -98,10 +99,12 @@ def guest_jrn_tick(self) -> list[tuple[str, dict]]:
     if not self.guest_jrn_on():
         return []
     out: list[tuple[str, dict]] = []
-    if not self.__dict__.get("_gj_rearm_seen"):
+    now = time.monotonic()
+    retry = self.__dict__.get("_gj_rearm_retry")
+    if not self.__dict__.get("_gj_rearm_seen") or (retry is not None and now >= retry):
         self.__dict__["_gj_rearm_seen"] = True
-        out += self._gj_rearm_resume()                    # возврат права записи, оборванный прошлым запуском
-    s, meta, now = self._gj(), self.db.jrn_meta(), time.monotonic()
+        out += self._gj_rearm_resume()                    # возврат права записи, оборванный или не доделанный
+    s, meta = self._gj(), self.db.jrn_meta()
     if meta["role"] == "holder":
         s["own_e"] = int(meta["epoch"])
     own = int(s.get("own_e") or 0)
@@ -114,7 +117,8 @@ def guest_jrn_tick(self) -> list[tuple[str, dict]]:
             out += self._gj_counts(now)
     if meta["role"] != "holder":
         out += self._gj_catch_up(s, meta, now)
-    out += [(a[1], a[2]) for a in self.reserve_tail_out() if a[0] == "guest_send"]
+    if self.__dict__.get("_gj_rearm_retry") is None:      # хвост, который переносит возврат права записи, — не основе
+        out += [(a[1], a[2]) for a in self.reserve_tail_out() if a[0] == "guest_send"]
     return out
 
 def _gj_events(self, s: dict, epoch: int, now: float) -> list[tuple[str, dict]]:
@@ -253,23 +257,23 @@ def _gj_takeover(self) -> list[tuple[str, dict]]:
 REARM_DONE = {"e": 0, "rearm": True}      # ответ боту резерва: пишу снова по его слову (он вернёт и Telegram)
 
 
-class _TailDisputed(Exception):
-    """Перенос своего хвоста после возврата права записи дал бы спорное: перенос откатывается
-    целиком — спорное здесь некому показать, а снятое с хвоста пропало бы молча."""
-
-
 def _gj_rearm(self) -> list[tuple[str, dict]]:
     """`takeover{rearm}`: администратор резерва вернул право записи — основа взяла эпоху после меня и
     снова пропала (её не видно дольше порога живости). Эпоха + 1 моя с последнего применённого, свой
-    хвост — поверх своей базы, отметки уступки — сняты, вебхук — сюда, как при «основа не передала
-    бота»; боту резерва — `jro{e: 0, rearm}` (и `kept` — сколько правок хвоста осталось неперенесёнными).
-    Держатель уже я — ничего (возврат, оборванный после эпохи, — доделать); отметки уступки нет —
-    обычные правила `takeover`, взял эпоху — тот же ответ.
+    хвост — событиями новой эпохи, отметки уступки — сняты, вебхук — сюда, как при «основа не передала
+    бота»; боту резерва — `jro{e: 0, rearm}` (и `superseded` — сколько правок хвоста заменены более
+    поздними решениями основы). Держатель уже я — ничего (возврат, оборванный после эпохи, — доделать);
+    отметки уступки нет — обычные правила `takeover`, взял эпоху — тот же ответ.
+
+    Номера: основа применяет строго подряд с моей точки + 1, поэтому эпоха берётся вместе с номерами
+    (`jrn_rearm`): отложенный хвост — её событиями теми же номерами, иначе счётчик — на точку. Номера
+    после точки не сходятся — право записи не беру (строка журнала; кнопка ответа не дождётся).
 
     Порядок — чтобы обрыв на любом шаге не терял правок и не давал второго писателя: отметка «возврат
-    идёт» (`rsv_qlog.rearm`) → эпоха → хвост → отметки уступки вместе с «возврат идёт» одной записью.
-    Оборвалось до эпохи — отметка снимается на старте (эпохи нет — решения человека тоже: он видел
-    «нет связи»); после — первый такт журнала доделывает хвост и отметки (`_gj_rearm_resume`)."""
+    идёт» (`rsv_qlog.rearm`) → эпоха с номерами → хвост → журнал на диске → отметки уступки вместе с
+    «возврат идёт» одной записью. Оборвалось до эпохи — отметка снимается на старте (эпохи нет —
+    решения человека тоже: он видел «нет связи»); после — первый такт журнала доделывает остальное
+    (`_gj_rearm_resume`)."""
     meta = self.db.jrn_meta()
     if meta["holder"] == "self":
         if self.rsv_get("rsv_qlog").get("rearm"):
@@ -283,74 +287,115 @@ def _gj_rearm(self) -> list[tuple[str, dict]]:
         log.warning("гость: эпоха %s при отметке уступки %s — вне разумного, право записи не беру", meta["epoch"], e)
         return []
     self.rsv_update("rsv_qlog", rearm={"e": int(e), "at": timeutil.now_iso()})
-    got = self.db.jrn_pass(holder="self", role="holder", why="администратор резерва вернул право записи",
-                           fork_i=int(meta["applied"]))
-    if got is None:
+    if self.db.jrn_tail_held() and int(meta["applied"]) != int(meta["acked"]):
+        # точка уступки дальше подтверждённого (основа несла мои по неё): отложенное после неё
+        # откатывается, как при названной точке, и переносится тем же путём, что откаченный хвост
+        self.reserve_tail_finalize(int(meta["applied"]))
+    try:
+        got = self.db.jrn_rearm(why="администратор резерва вернул право записи")
+    except ValueError as ex:
         self.rsv_update("rsv_qlog", rearm=None)
+        log.error("гость: право записи по слову администратора резерва не взято — номера событий не примет "
+                  "основа: %s", ex)
         return []
-    log.warning("гость: администратор резерва вернул право записи — эпоха %s здесь (после эпохи %s основы)",
-                got["epoch"], e)
+    log.warning("гость: администратор резерва вернул право записи — эпоха %s здесь (после эпохи %s основы), "
+                "номера — с %s", got["epoch"], e, int(got["fork_i"]) + 1)
     return self._gj_rearm_finish()
 
-def _gj_rearm_finish(self) -> list[tuple[str, dict]]:
-    """Эпоха моя по решению администратора резерва: хвост, затем отметки уступки и «возврат идёт» —
-    одной записью (эпоха — до них: не встала — отметки на месте, и повтор слова о том же не
-    перекроет её; хвост — до них: оборвалось на нём — первый такт доделает), вебхук — сюда."""
-    kept = self._gj_rearm_tail()
+def _gj_rearm_finish(self, tg: bool = True) -> list[tuple[str, dict]]:
+    """Эпоха моя по решению администратора резерва: хвост, журнал на диске, затем отметки уступки и
+    «возврат идёт» — одной записью (эпоха — до них: не встала — отметки на месте, и повтор слова о
+    том же не перекроет её; хвост и диск — до «возврат идёт»: оборвалось на них — доделает такт),
+    вебхук — сюда (`tg`: не на повторе такта). База отказала в переносе хвоста — хвост на месте,
+    «возврат идёт» тоже: такт повторяет перенос раз в RESEND_S (`_gj_rearm_resume`); право записи
+    уже здесь — ответ «пишу» без числа заменённых."""
+    ok, superseded = self._gj_rearm_tail()
+    meta = self.db.jrn_meta()
+    s = self._gj()
+    s.update(sent=int(meta["fork_i"]), top=int(meta["fork_i"]), sent_at=0.0, own_e=int(meta["epoch"]))
+    if ok:                                                # не перенесён — прежние записи на диске его единственная копия
+        self._gj_rearm_disk(s, int(meta["fork_i"]), int(meta["epoch"]))
     qlog = self.rsv_get("rsv_qlog")
-    marks = {k: None for k in ("yielded", "adopted", "rearm") if qlog.get(k)}
+    marks = {k: None for k in ("yielded", "adopted") + (("rearm",) if ok else ()) if qlog.get(k)}
     if marks:
         self.rsv_update("rsv_qlog", **marks)
+    if ok:
+        self.__dict__.pop("_gj_rearm_retry", None)
+    else:
+        self.__dict__["_gj_rearm_retry"] = time.monotonic() + RESEND_S
     self.__dict__.pop("_gj_yield_told", None)
-    self._gj()["released"] = None
-    self.__dict__["_gj_take_tg"] = True
-    return [("jro", {**REARM_DONE, **({"kept": kept} if kept else {})})]
+    s["released"] = None
+    if tg:
+        self.__dict__["_gj_take_tg"] = True
+    return [("jro", {**REARM_DONE, **({"superseded": superseded} if superseded else {})})] if ok or tg else []
 
-def _gj_rearm_tail(self) -> int:
-    """Свой хвост после возврата права записи. Отложенный (`hold`: точки расхождения не было — правки
-    так и лежат в базе) — прочь, как при возврате эпохи правилом лидера кворума (quorum/fence).
-    Откаченный и ждущий отправки (`wait`: основа назвала точку) — поверх своей базы тем же телом,
-    что «перенести здесь» (tail: `reserve_tail_self`), но без уведомлений: администратору основы
-    отсюда не сказать, а администратор резерва увидит итог всплывашкой; основе `jtail` больше не
-    идёт — хвоста нет. Спорное или отказ базы — перенос откатывается целиком, хвост остаётся как был
-    (строкой журнала); ответ — сколько правок в нём осталось (0 — перенесено или нечего)."""
-    if self.db.jrn_tail_held():
-        self.db.jrn_tail_drop_held()
-        log.info("гость: отложенный хвост снят — правки остаются в базе, держатель здесь")
+def _gj_rearm_disk(self, s: dict, fork: int, epoch: int) -> None:
+    """Журнал на диске — под номера новой эпохи: записи после точки прежних эпох (откаченный хвост,
+    отложенный под прежней эпохой) прочь — чтение при повторе номера оставило бы их, и после
+    перезагрузки резерва открылся бы прежний хвост вместо событий эпохи; события эпохи — на диск
+    сразу, до отметок (перезагрузка после них открывает базу с диска). Хвост к этому шагу уже лёг
+    в базу событиями эпохи: до обрезки на диске его прежняя копия, после — новая."""
+    st = self.guest_jrn_store()
+    gone = st.drop_events_after(fork, epoch)
+    n = fork
+    for r in st.events(after=fork, epoch=epoch):          # что из эпохи уже на диске подряд от точки
+        if event.head(r).n != n + 1:
+            break
+        n += 1
+    s["stored"] = n
+    k, line = self.reserve_k(), self.db.jrn_line()
+    while evs := self.db.jrn_events_after(int(s["stored"]), EV_LIMIT, epoch=epoch):
+        st.append_events([event.seal_event(k, line, ev) for ev in evs])
+        s["stored"] = evs[-1].i
+    if gone:
+        log.info("гость: журнал на диске — записей прежней эпохи после %s снято: %d", fork, gone)
+
+def _gj_rearm_tail(self) -> tuple[bool, int]:
+    """Свой хвост после возврата права записи (откаченный по названной точке и ждущий отправки) —
+    поверх своей базы тем же телом, что «перенести здесь» (tail: `reserve_tail_self`), но без
+    уведомлений и без разбора: спорное решает правило «позднее главнее» (rsvjrn.supersede) — правка
+    хвоста позже решения основы ложится поверх, иначе заменена (строкой журнала на каждую). Основе
+    `jtail` больше не идёт — хвоста нет, перенесённое уходит ей событиями эпохи. Отложенный хвост
+    сюда не доходит: его вернул в журнал `jrn_rearm`. Ответ — (перенесён ли, сколько заменено);
+    отказ базы — (False, 0), хвост как был."""
     if not self.reserve_tail_pending():
-        return 0
+        return True, 0
     evs = self.db.jrn_tail_rows()
+    fork = int(self.rsv_get("rsv_tail").get("F") or self.db.jrn_meta()["acked"])
     before = self.db.jrn_last_i()
+    gone: list[dict] = []
 
-    def whole(_conn, rpt) -> None:
-        if rpt.disputed:
-            raise _TailDisputed(len(rpt.disputed))
+    def settle(conn, rpt) -> None:
+        gone[:] = supersede.resolve(conn, rpt, evs, fork)
     try:
-        rpt = self.db.jrn_rebase(evs, before_commit=whole, sender=bool(getattr(self, "guest", False)))
-    except _TailDisputed as ex:
-        log.warning("гость: свой хвост (%d событий) не перенесён после возврата права записи — спорных %s, "
-                    "хвост остаётся", len(evs), ex)
-        return len(evs)
+        rpt = self.db.jrn_rebase(evs, before_commit=settle, sender=bool(getattr(self, "guest", False)))
     except Exception as ex:                                # noqa: BLE001 — замок и отказ базы: хвост на месте
-        log.error("гость: свой хвост (%d событий) не перенесён после возврата права записи: %s", len(evs), ex)
-        return len(evs)
+        log.error("гость: свой хвост (%d событий) не перенесён после возврата права записи: %s — повторю",
+                  len(evs), ex)
+        return False, 0
     self._tail_self_done(before)
-    log.info("гость: свой хвост перенесён после возврата права записи: %d событий, перенесено %d, пропущено %d",
-             len(evs), rpt.moved, rpt.skipped)
-    return 0
+    for d in gone:
+        log.warning("гость: правка хвоста %s %s (%s) заменена решением основы: хвост %s, основа %s", d["table"],
+                    json.dumps(d["key"], ensure_ascii=False, sort_keys=True), d["col"] or d["kind"], d["tail_at"],
+                    d["holder_at"] or "—")
+    log.info("гость: свой хвост перенесён после возврата права записи: %d событий, перенесено %d, заменено %d, "
+             "пропущено %d", len(evs), rpt.moved, len(gone), rpt.skipped)
+    return True, len(gone)
 
 def _gj_rearm_resume(self) -> list[tuple[str, dict]]:
-    """Первый такт журнала процесса: возврат права записи оборвался (отметка `rsv_qlog.rearm` на
-    месте). Эпоха не взята — отметка прочь (решения нет: бот резерва вернул свой факт, человек видел
-    «нет связи»); взята — доделать хвост и отметки, боту резерва — тот же ответ."""
+    """Такт журнала: возврат права записи не доделан (отметка `rsv_qlog.rearm` на месте) — на первом
+    такте процесса (оборвался) и по сроку повтора (база отказала в переносе хвоста). Эпоха не взята —
+    отметка прочь (решения нет: бот резерва вернул свой факт, человек видел «нет связи»); взята —
+    доделать хвост, диск и отметки, боту резерва — тот же ответ."""
+    retry = self.__dict__.pop("_gj_rearm_retry", None) is not None
     if not self.rsv_get("rsv_qlog").get("rearm"):
         return []
     if self.db.jrn_meta()["holder"] != "self":
         self.rsv_update("rsv_qlog", rearm=None)
         log.warning("гость: возврат права записи оборвался до взятия эпохи — отметка снята")
         return []
-    log.warning("гость: возврат права записи оборвался после взятия эпохи — доделываю")
-    return self._gj_rearm_finish()
+    log.warning("гость: возврат права записи %s — доделываю", "не доделан" if retry else "оборвался после взятия эпохи")
+    return self._gj_rearm_finish(tg=not retry)
 
 def guest_jrn_ro(self) -> dict:
     """Слово `jro` боту резерва: эпоху после меня взяла основа, и я не пишу — `{e, at}` (её эпоха и
