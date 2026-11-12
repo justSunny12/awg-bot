@@ -176,6 +176,23 @@ def test_in_the_window_the_device_is_born_in_pair_and_the_twin_is_the_answer(st)
     assert alone.twin_of is None and alone.iface == "awg0"
 
 
+def test_a_twin_refused_by_the_migration_leaves_the_device_and_names_the_code_in_the_journal(st, monkeypatch, caplog):
+    """Переезд отказал двойнику кодом: устройство выдано одно, а строка журнала называет
+    причину и подробность — по голому имени отказа не понять, резерв это или пир."""
+    vera = st.user(500)
+    st.migration.window = True
+
+    def refuse(device):
+        raise ApiError("failed", {"why": "peer", "detail": "DUMMY-detail"})
+
+    monkeypatch.setattr(st.migration, "twin", refuse)
+    with caplog.at_level("WARNING"):
+        alone = st.devices.add(vera, "Планшет")
+    assert alone.twin_of is None and alone.iface == "awg0"
+    said = [r.getMessage() for r in caplog.records if "Планшет" in r.getMessage()]
+    assert len(said) == 1 and "peer" in said[0] and "DUMMY-detail" in said[0], said
+
+
 # ── удаление и переименование ────────────────────────────────────────────────
 
 def test_remove_takes_both_peers_then_the_block_then_the_records(st):

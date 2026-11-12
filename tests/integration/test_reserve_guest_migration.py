@@ -158,6 +158,20 @@ def test_the_guest_sees_the_migration_running(world):
     assert [d.id for d in gsvc.db.pending_twins()] == [world.twin_id], "гость не ждёт двойника"
 
 
+def test_a_device_issued_by_the_guest_in_the_window_is_born_in_pair(world, monkeypatch):
+    """Устройство, выданное гостем в окне переезда, получает двойника на клоне второго
+    интерфейса, и человеку уходит новый конфиг: отказ гостю оставил бы его с конфигом,
+    которого после отмены переезда нет."""
+    gsvc = _guest(world)
+    monkeypatch.setattr(config, "GUEST", True)
+    anna = gsvc.db.get_client_by_tg(ANNA_TG)
+    got = gsvc.add_device(anna.id, "Планшет")
+    row = gsvc.db.get_device(got.device_id)
+    assert row.iface == "awg1" and row.twin_of is not None, f"гость выдал устройство без двойника: {row}"
+    assert gsvc.db.twins_by_origin()[row.twin_of] == row.id
+    assert row.public_key in world.wg.conf.get("awg1", {}), "двойник не заведён на клоне второго интерфейса"
+
+
 @pytest.mark.parametrize("first", ["watch", "poll"])
 def test_the_twin_connecting_on_the_clone_is_greeted_once(world, first):
     """Первое рукопожатие двойника на клоне — одно поздравление владельцу;

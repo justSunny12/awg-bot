@@ -132,7 +132,7 @@ class _Migration:
         return bool(f and f())
 
     def twin(self, device: int) -> int:
-        return int(self._s._birth_twin(self._s.db.get_device(device)))
+        return int(self._s.agent.migration.birth_twin(device))
 
 
 class _Routing:

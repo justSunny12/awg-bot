@@ -206,6 +206,9 @@ class Devices:
             # возвращает людей на старые пиры, и этому было бы не на что вернуться
             try:
                 twin = self._p.migration.twin(device)
+            except ApiError as e:                        # отказ переезда кодом — двойника доберёт он
+                log.warning("add_device: двойник для %s не создан: %s", name,
+                            " ".join(str(v) for v in (e.data.get("why") or e.name, e.data.get("detail")) if v))
             except Exception as e:                       # noqa: BLE001 — двойника доберёт переезд
                 log.warning("add_device: двойник для %s не создан: %s", name, e)
             else:

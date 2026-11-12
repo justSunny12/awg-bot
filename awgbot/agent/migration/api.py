@@ -120,10 +120,11 @@ class Api(Protocol):
     @act(time="script")
     def birth_twin(self, device: DeviceId) -> DeviceId:
         """Двойник новому устройству, выданному в окне переезда; двойник уже
-        есть — он же. Отказы: `failed{why: guest}` (гостевой экземпляр),
-        `no_device` (устройства нет), `conflict` (база не приняла строку
-        двойника), `reserve_away | reserve_hosting` (запись решения отложена
-        резервом), `peer` (служба хоста не добавила пир; `data.detail`)."""
+        есть — он же. Гостевому экземпляру не отказывает (двойник — в его зоне и
+        базе). Отказы `failed{why}`: `no_device` (устройства нет), `conflict` (база
+        не приняла строку двойника), `reserve_away | reserve_hosting` (запись
+        решения отложена резервом), `peer` (служба хоста не добавила пир;
+        `data.detail`)."""
 
     @act
     def restart_done(self) -> None:
