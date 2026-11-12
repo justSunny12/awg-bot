@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -26,6 +27,7 @@ from tests.lab import botapi
 
 pytestmark = pytest.mark.unit
 
+_REAL_REQUEST = AiohttpSession.make_request     # до подмены «сеть в тестах закрыта»: макет — на петле
 TOKEN = "123456789:AA-DUMMY"
 OTHER = "987654321:BB-DUMMY"
 
@@ -274,3 +276,82 @@ def test_the_command_line_takes_the_limit(monkeypatch, tmp_path):
     monkeypatch.setattr("sys.argv", ["botapi", "--journal", str(tmp_path / "j")])
     botapi.main()
     assert got["app"][botapi.API_KEY].poll_max is None, "без параметра предела нет"
+
+
+# ── файлы: человек присылает документ, бот его забирает ───────────────────────
+
+BLOB = bytes(range(256)) * 40
+
+
+async def _upload(api, name="DUMMY.bin", data=BLOB, token=TOKEN):
+    r = await api.post(f"/upload/{token}", params={"name": name}, data=data)
+    return (await r.json())["document"]
+
+
+async def test_an_uploaded_file_comes_to_the_bot_as_a_document_and_is_fetched_back(api):
+    doc = await _upload(api)
+    assert doc["file_name"] == "DUMMY.bin" and doc["file_size"] == len(BLOB)
+    await api.post(f"/inject/{TOKEN}", json={"message": {"message_id": 7, "document": doc}})
+    _, upd = await _call(api, "getUpdates", offset=0, timeout=0)
+    assert upd["result"][0]["message"]["document"]["file_id"] == doc["file_id"]
+    status, got = await _call(api, "getFile", file_id=doc["file_id"])
+    assert status == 200 and got["result"]["file_size"] == len(BLOB)
+    r = await api.get(f"/file/bot{TOKEN}/{got['result']['file_path']}")
+    assert r.status == 200 and await r.read() == BLOB
+
+
+async def test_an_unknown_file_is_refused_and_files_of_bots_do_not_mix(api):
+    doc = await _upload(api)
+    status, got = await _call(api, "getFile", file_id="DUMMY-none")
+    assert status == 400 and got["ok"] is False
+    status, got = await _call(api, "getFile", token=OTHER, file_id=doc["file_id"])
+    assert status == 400, "бот получил файл, присланный другому боту"
+    r = await api.get(f"/file/bot{OTHER}/documents/{doc['file_id']}")
+    assert r.status == 404
+
+
+async def test_two_uploads_of_the_same_bytes_are_two_files(api):
+    one, two = await _upload(api, "a.bin"), await _upload(api, "b.bin")
+    assert one["file_id"] != two["file_id"] and (one["file_name"], two["file_name"]) == ("a.bin", "b.bin")
+
+
+async def test_the_bot_client_downloads_the_document_the_way_the_handlers_do(api):
+    """Обработчики бота зовут `bot.download(document)` — тем же клиентом, тем же порядком
+    (`getFile`, затем скачивание по `file_path`), через адрес макета вместо Telegram."""
+    import io
+
+    from aiogram import Bot
+    from aiogram.client.telegram import TelegramAPIServer
+    from aiogram.types import Document
+
+    class _Open(AiohttpSession):
+        make_request = _REAL_REQUEST
+
+    doc = await _upload(api, "DUMMY.tgz")
+    base = str(api.server.make_url("")).rstrip("/")
+    bot = Bot(TOKEN, session=_Open(api=TelegramAPIServer.from_base(base)))
+    try:
+        buf = io.BytesIO()
+        await bot.download(Document(**doc), destination=buf)
+        assert buf.getvalue() == BLOB
+    finally:
+        await bot.session.close()
+
+
+async def test_a_document_sent_by_the_bot_stays_with_the_mock_and_can_be_sent_back(api):
+    from aiohttp import FormData
+
+    form = FormData()
+    form.add_field("chat_id", "5")
+    form.add_field("document", "attach://part1")
+    form.add_field("part1", BLOB, filename="DUMMY-backup.tgz", content_type="application/octet-stream")
+    r = await api.post(f"/bot{TOKEN}/sendDocument", data=form)
+    sent = (await r.json())["result"]
+    assert sent["document"]["file_name"] == "DUMMY-backup.tgz" and sent["document"]["file_size"] == len(BLOB)
+    _, got = await _call(api, "getFile", file_id=sent["document"]["file_id"])
+    r = await api.get(f"/file/bot{TOKEN}/{got['result']['file_path']}")
+    assert await r.read() == BLOB
+    j = await (await api.get(f"/journal/{TOKEN}")).json()
+    row = [x for x in j if x["method"] == "sendDocument"][-1]
+    assert row["params"]["document"]["file_id"] == sent["document"]["file_id"], "в журнале не видно, какой файл ушёл"
+
