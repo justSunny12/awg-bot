@@ -12,7 +12,7 @@
   привилегии — только чтение и запись чужих файлов, без своих пространств имён, без
   правки параметров и модулей ядра;
 - файл гостю (`zone.guest_put`) процессу открытия — только отметка `tg_take`;
-- потолок памяти гостя — не выше половины памяти хоста (и не ниже пола скрипта);
+- потолок памяти гостя — не выше памяти хоста без запаса для его служб (и не ниже пола скрипта);
 - снятие и стирание зоны при идущем подъёме ждут его итога;
 - после перезапуска службы хоста вторая строка процессу открытия не теряется молча:
   отказ с причиной; каталог данных у восстановления — по тому же правилу, что у
@@ -36,7 +36,7 @@ from pathlib import Path
 
 import pytest
 
-from awgbot.common.rsvsize import GUEST_MEM_FLOOR_MB, guest_memory_cap_mb, meminfo_total_mb
+from awgbot.common.rsvsize import GUEST_HOST_KEEP_MB, GUEST_MEM_FLOOR_MB, guest_memory_cap_mb, meminfo_total_mb
 from awgbot.core.iface.model import Opt
 from awgbot.core.os.host import Done, LinuxHost
 from awgbot.core.os.jobs import Jobs
@@ -229,9 +229,10 @@ def _meminfo(host, total_mb):
     host.files[Z.MEMINFO] = File(f"MemTotal:       {total_mb * 1024} kB\nMemFree:  1 kB\n".encode(), 0o444)
 
 
-@pytest.mark.parametrize("total_mb, want", [(8192, 3000), (4096, 2048), (512, GUEST_MEM_FLOOR_MB), (None, 3000)],
-                         ids=["roomy", "half", "floor", "unknown"])
-def test_the_guest_ceiling_is_held_under_half_of_the_host_memory(total_mb, want):
+@pytest.mark.parametrize("total_mb, want", [(8192, 3000), (3256, 3000), (2048, 2048 - GUEST_HOST_KEEP_MB),
+                                            (512, GUEST_MEM_FLOOR_MB), (None, 3000)],
+                         ids=["roomy", "fits", "host-less-keep", "floor", "unknown"])
+def test_the_guest_ceiling_is_held_under_the_host_memory_less_its_own_keep(total_mb, want):
     host, zone = _zone()
     if total_mb is not None:
         _meminfo(host, total_mb)
@@ -248,6 +249,8 @@ def test_the_cap_arithmetic():
     assert meminfo_total_mb("MemTotal:  2048000 kB\n") == 2000 and meminfo_total_mb("garbage") == 0
     assert guest_memory_cap_mb(0, 1024) == 0, "умолчание скрипта не подменяется числом"
     assert guest_memory_cap_mb(980, 0) == 980 and guest_memory_cap_mb(980, 4096) == 980
+    # честный потолок малого хоста не урезается: 980 МБ на хосте в 1,25 ГБ остаётся 980
+    assert guest_memory_cap_mb(980, 1280) == 980 and guest_memory_cap_mb(980, 1024) == 1024 - GUEST_HOST_KEEP_MB
 
 
 # ── снятие при идущем подъёме ───────────────────────────────────────────────
