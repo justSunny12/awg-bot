@@ -126,7 +126,8 @@ def reserve_c9_drop(self) -> list[Notification] | None:
     name = self.reserve_peer_name()
     log.warning("резерв: правки бота на «%s» эпохи %s после %s больше не жду — отметка С9 снята админом "
                 "(перенесено %s)", name, c9.get("e"), c9.get("upto"), int(c9.get("moved") or 0))
-    return [Notification(tg_id=int(config.ADMIN_ID), text=rt.c9_dropped(name), kind=ev.evt_reserveJournal_wait_dropped)]
+    notes = [Notification(tg_id=int(config.ADMIN_ID), text=rt.c9_dropped(name), kind=ev.evt_reserveJournal_wait_dropped)]
+    return notes + self._c9_unmoved_notes([], c9.get("unmoved"))   # непереданный хвост из открытия гостя
 
 
 __all__ = ["C9_PROGRESS_S", "C9_WAIT_S", "ReserveC9WaitMixin"]

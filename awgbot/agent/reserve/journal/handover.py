@@ -145,8 +145,7 @@ def reserve_released_jrn_in(self, epoch: int, last: int, unmoved: object = None)
     правках; не по форме — как без поля."""
     out = self._out()
     if out.get("state") != "returning" or out.get("step") != "back_req":
-        log.info("резерв: released вне возврата — пропущен")
-        return []
+        return self._released_unmoved_home(out, int(epoch), unmoved)
     n = unmoved_count(unmoved)
     if n or out.get("jrn_unmoved"):
         # в Т-РУ5б — строкой при взятии эпохи; число — последнего released (прежнее, оставшееся от
@@ -177,6 +176,32 @@ def reserve_released_jrn_in(self, epoch: int, last: int, unmoved: object = None)
                  self.reserve_peer_name(), last, applied)
         return [("send", "jneed", {"line": self.db.jrn_line(), "from": applied + 1})]
     return self._jrn_back_take(int(epoch), int(last))
+
+def _released_unmoved_home(self, out: dict, epoch: int, unmoved: object) -> list[tuple]:
+    """`released` вне возврата. Основа дома после срыва переезда, её `back` остановил живого гостя
+    (inbound_back `_back_after_released`), а тот не перенёс хвост из открытия: сколько в нём записей
+    (`unmoved`) — в отметку С9 той же эпохи (итог скажет её закрытие, journal/c9 `reserve_c9_notes`,
+    c9wait «не ждать»); отметки нет или она другой эпохи — ждать нечего, сразу отдельным
+    уведомлением. Без числа, вне дома и у гостя — пропущен, как прежде."""
+    n = unmoved_count(unmoved)
+    if not n or getattr(self, "guest", False) or str(out.get("state") or "home") != "home":
+        log.info("резерв: released вне возврата — пропущен")
+        return []
+    c9 = self.rsv_get("rsv_c9")
+    try:
+        same = bool(c9) and int(c9.get("e")) == int(epoch)
+    except (TypeError, ValueError):
+        same = False                                      # порченая отметка — не эта эпоха
+    name = self.reserve_peer_name()
+    if same:
+        self.rsv_update("rsv_c9", unmoved=n)
+        log.warning("резерв: гость на «%s» остановлен, хвост из открытия не перенесён (%d записей) — скажу при "
+                    "снятии отметки С9 эпохи %s", name, n, epoch)
+        return []
+    log.warning("резерв: гость на «%s» остановлен, хвост из открытия не перенесён (%d записей), отметки С9 "
+                "эпохи %s нет — говорю сразу", name, n, epoch)
+    notes = self._c9_unmoved_notes([], n)
+    return [("notify", notes)] if notes else []
 
 def _jrn_back_caught_up(self) -> list[tuple]:
     """После применения: возврат ждал догона и догнал — эпоха сюда."""

@@ -304,7 +304,8 @@ def reserve_tail_in(self, body: dict) -> list[tuple]:
     guest = bool(getattr(self, "guest", False))
     try:
         rpt = self.db.jrn_rebase(evs, before_commit=lambda conn, r: self._tail_done_write(
-            conn, e, fork, r, guest, before, max(ev.i for ev in evs)), sender=not guest)   # хвост второй стороны
+            conn, e, fork, r, guest, before, max(ev.i for ev in evs)), sender=not guest,
+            now=timeutil.now_iso())                        # хвост второй стороны; момент решения — не позже переноса
     except Exception as ex:                                # noqa: BLE001 — sqlite3.OperationalError и прочее
         log.error("резерв: хвост эпохи %s не перенесён: %s", e, ex)
         return []

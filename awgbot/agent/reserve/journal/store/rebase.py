@@ -46,7 +46,8 @@ rebase.py — часть пакета rsvjrn (см. __init__): перенос х
 
 Применённое пишется обычным соединением держателя — захват превращает его в
 события его эпохи, и они идут второй стороне обычным порядком; момент у них —
-события хвоста, которое их породило (moments.stamp), а не переноса. Отчёт — полный
+события хвоста, которое их породило (moments.stamp), а не переноса, но и не позже
+переноса. Отчёт — полный
 список спорного (`Report.disputed`), без обрезки: у каждой записи `won` — чьё
 значение осталось (`holder` или `tail`); строки и снимок списка делает основа.
 """
@@ -54,6 +55,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 from awgbot.agent.kernel import state as _state
@@ -213,12 +215,16 @@ def _mask(base: int, mine: int, cur: int) -> tuple[int, bool]:
 
 
 def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
-           sender: "_admit.Sender | None" = None) -> Report:
+           sender: "_admit.Sender | None" = None, now: Any = None) -> Report:
     """Перенести хвост поверх базы держателя одной транзакцией (каждое событие — своей
     точкой сохранения: спорное и не вставшее не отменяют остального). before_commit(conn,
     report) — в той же транзакции (отметка «хвост перенесён»). `sender` — чей хвост
-    (отправитель — гость): события проходят приём (`admit`), отвергнутые — в `skipped`."""
+    (отправитель — гость): события проходят приём (`admit`), отвергнутые — в `skipped`.
+    `now` — момент переноса (ISO с поясом, часы зовущего): момент перенесённого решения не
+    позже него (moments.stamp); не назван — момент часов этого хоста сейчас."""
     rpt = Report()
+    if now is None:
+        now = datetime.now(timezone.utc).isoformat()
     if sender is not None:
         schema, kept = _admit.Schema(conn), []
         for ev in events:
@@ -255,7 +261,7 @@ def rebase(conn: sqlite3.Connection, events: list[Event], *, before_commit=None,
             try:
                 n = _event(conn, ev, id_map, tables, rpt, born, mom)
                 if top is not None:
-                    _moments.stamp(conn, top, ev.at)           # момент решения — хвоста, а не переноса
+                    _moments.stamp(conn, top, ev.at, now)      # момент решения — хвоста, но не позже переноса
                 conn.execute("RELEASE jrn_rb")
             except sqlite3.IntegrityError as e:
                 conn.execute("ROLLBACK TO jrn_rb")

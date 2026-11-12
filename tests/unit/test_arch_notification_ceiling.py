@@ -24,8 +24,10 @@ pytestmark = pytest.mark.unit
 
 # только вниз. Одно место добавилось законно: администратор второго сервера назван аккаунтами
 # разных людей этого сервера — роль не меняется, администратору одно уведомление
-# (evt_reservePair_admin_clash; текста в модуле нет — он у render/reserve).
-CEILING = 118
+# (evt_reservePair_admin_clash; текста в модуле нет — он у render/reserve). Ещё одно: гость, остановленный
+# `back` основы дома, не перенёс хвост из открытия, а сводки отметки С9 нет — строка о неприменённых правках
+# отдельным уведомлением сводки С9 (evt_reserveJournal_tail_replaced, c9; текст — у render/reserve).
+CEILING = 119
 
 
 def calls(src: str) -> int:

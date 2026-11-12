@@ -144,15 +144,16 @@ class JrnTailMixin:
             n += int(c.execute(f"DELETE FROM jrn_tail WHERE state = ? AND {_ROW} = ?", (state, int(i))).rowcount)
         return n
 
-    def jrn_rebase(self, events: list, before_commit=None, *, sender=None):
+    def jrn_rebase(self, events: list, before_commit=None, *, sender=None, now=None):
         """Хвост второй стороны — поверх моей базы (держатель): rsvjrn.rebase обычным
-        соединением — перенесённое захватывается событиями моей эпохи."""
+        соединением — перенесённое захватывается событиями моей эпохи; `now` — момент переноса
+        по часам зовущего (момент перенесённого решения не позже него)."""
         from awgbot.agent import access_cache
         from . import rebase
         conn = self._connection()
         if conn.in_transaction:
             conn.commit()
-        res = rebase.rebase(conn, events, before_commit=before_commit, sender=sender)
+        res = rebase.rebase(conn, events, before_commit=before_commit, sender=sender, now=now)
         self._hot_state_drop()                          # коммит мимо _tx: перенесённое пишет и состояние переезда
         access_cache.invalidate_all()
         return res

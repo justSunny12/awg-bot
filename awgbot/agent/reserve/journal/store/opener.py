@@ -22,7 +22,11 @@ opener.py — часть пакета rsvjrn (см. __init__): база гост
 
 Эпохи двух хранилищ. На каждый номер после снимка главная та эпоха, которая
 началась не позже него, — наибольшая из начавшихся в обоих (то же правило, что
-у досылки резерва, route._keep_need_epoch). Записи меньшей эпохи после начала
+у досылки резерва, route._keep_need_epoch). Начала — по записям обоих хранилищ
+и, как у досылки, по сегментам журнала гостя: в том числе по сегменту-метке без
+записей, который возврат права записи гостю кладёт, когда событий новой эпохи
+ещё нет (journal/guestj) — номер с его начала держит эпоха метки, и записи
+меньших эпох на нём ни история, ни хвост. Записи меньшей эпохи после начала
 большей — хвост своей стороны, а не история:
 
 - хвост основы — её события эпохи ниже той, что держит их номер (основа писала, не
@@ -162,20 +166,26 @@ def epoch_at(n: int, starts: dict[int, int]) -> int | None:
     return max((e for e, first in starts.items() if first <= n), default=None)
 
 
-def _starts(*evs: list[_apply.Event]) -> dict[int, int]:
+def _starts(*evs: list[_apply.Event], segs: dict[int, int] | None = None) -> dict[int, int]:
+    """Эпоха → первый номер: по записям и по началам сегментов `segs` (журнал гостя, `epoch_starts` —
+    и сегмент-метка без записей), как у досылки резерва."""
     out: dict[int, int] = {}
     for got in evs:
         for ev in got:
             out[ev.e] = min(out.get(ev.e, ev.i), ev.i)
+    for e, first in (segs or {}).items():
+        out[e] = min(out.get(e, first), first)
     return out
 
 
-def _line(base_ev: list[_apply.Event], seen: list[_apply.Event], snap_i: int) -> list[_apply.Event]:
+def _line(base_ev: list[_apply.Event], seen: list[_apply.Event], snap_i: int,
+          segs: dict[int, int] | None = None) -> list[_apply.Event]:
     """История линии после снимка по правилу эпох поштучно: на каждый номер — запись той эпохи, что
     его держит, из хранилища основы или из журнала гостя (основа, взявшая эпоху после следования,
     писала поверх его записей), по последнюю запись основы, которая свой номер держит. Номер, который
-    держит запись, которой нет ни там, ни там, — конец истории: дальше её не собрать."""
-    starts = _starts(base_ev, seen)
+    держит запись, которой нет ни там, ни там, — конец истории: дальше её не собрать. `segs` — начала
+    сегментов журнала гостя (шапка)."""
+    starts = _starts(base_ev, seen, segs=segs)
     held = [ev for ev in base_ev if ev.e >= (epoch_at(ev.i, starts) or 0)]
     if not held:
         return []
@@ -195,11 +205,12 @@ def _split(mine: Store, k: bytes, line: str, snap_i: int, snap_e: int, base_ev: 
     """Правило эпох (шапка): история основы без её хвоста и хвост гостя."""
     seen = [ev for ev in _opened(mine, k, line, snap_i) if _kept(ev, moved)]
     guest_e = max((ev.e for ev in seen), default=0)
-    hist = _line(base_ev, seen, snap_i) if guest_e else base_ev
+    segs = mine.epoch_starts()                       # и сегмент-метка без записей (шапка)
+    hist = _line(base_ev, seen, snap_i, segs) if guest_e or segs else base_ev
     hist_e = max([snap_e] + [ev.e for ev in hist])
     start = next((ev.i for ev in hist if ev.e == hist_e), snap_i + 1)
     out = _Split(hist, hist_e, None, start - 1, 0, [], moved)
-    if any(e > hist_e for e in mine.epoch_starts()):
+    if any(e > hist_e for e in segs):
         return out                                   # прежние записи гостя уже перенесены — отрезаны правилом чтения
     # метка снимка: записи гостя её эпохи после отмеченного основа не переносила — его хвост, где бы
     # ни был номер снимка (в снимке их нет)

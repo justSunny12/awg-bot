@@ -20,7 +20,7 @@ _wire.late(_m, {
 })
 _m.ReserveTailNotesMixin = _wire.mixin('ReserveTailNotesMixin', _m, '',
     methods=(
-        '_tail_names', '_tail_notes', '_tail_line', 'reserve_tail_notes',
+        '_tail_names', '_tail_notes', '_c9_unmoved_notes', '_tail_line', 'reserve_tail_notes',
     ),
 )
 sys.modules[__name__] = _m

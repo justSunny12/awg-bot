@@ -18,7 +18,8 @@ releasing до реплики; повтор просьбы — та же реп�
 `back` ушёл в мёртвый канал, основа повторяет его с дома — outbound_return) —
 сначала гостю `stop`, как на `back_req` (`back_pending`): его правки за время
 разрыва основа ждёт хвостом (отметка С9), снятие зоны — по его `released`
-(`_back_after_released`; `released` основе не идёт — она дома).
+(`_back_after_released`; `released` основе не идёт — она дома, — кроме несущего число
+непереданного хвоста из открытия гостя: оно ей для итога отметки С9).
 Новое открытие при relay — пересылка уступает (`_relay_yield`); открытие
 сорвалось — возвращается (`_relay_restore`). `evict` — просьба вернуть
 пользователей по кнопке у резерва (в боте основы на нём).
@@ -135,12 +136,16 @@ def _back_after_released(self, acts: list[tuple]) -> list[tuple]:
     """Гость отдал последние записи (`released`) или срок вышел (реплика с диска, released
     без неё): `back` основы ждал этого (`back_pending`, `reserve_back_in` при живом госте с
     журналом) — доделать снятие зоны. `released` основе не нужен: она дома после срыва, не в
-    возврате («released вне возврата — пропущен»)."""
+    возврате («released вне возврата — пропущен»), — кроме того, что несёт число непереданного
+    хвоста из открытия гостя (`unmoved`, только стороне новой формы канала): его основа дома
+    кладёт в отметку С9 (journal/handover `_released_unmoved_home`), и оно уходит первым — до
+    `wiped`, после которого ждать правок гостя ей уже нечего."""
     if not self._inn().get("back_pending"):
         return acts
     self.rsv_update("rsv_in", back_pending=False)
     log.info("резерв: гость остановлен — доделываю back «%s»", self.reserve_peer_name())
-    return self.reserve_back_in()
+    unmoved = [a for a in acts if a[0] == "send_released" and a[1].get("unmoved")]
+    return unmoved + self.reserve_back_in()
 
 def _tick_released_wait(self, inn: dict) -> list[tuple]:
     """Реплика отдана, `back` нет. Живой `st` основы после released говорит `away` —

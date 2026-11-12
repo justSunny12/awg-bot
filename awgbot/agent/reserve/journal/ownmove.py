@@ -111,7 +111,8 @@ def _own_move(self, variant: str, state: str):
             return None
         before = self.db.jrn_last_i()
         rpt = self.db.jrn_rebase(evs, before_commit=lambda conn, r: self._own_moved_write(
-            conn, variant, state, evs, r, before), sender=bool(getattr(self, "guest", False)))
+            conn, variant, state, evs, r, before), sender=bool(getattr(self, "guest", False)),
+            now=timeutil.now_iso())                       # момент перенесённого решения — не позже переноса
         return evs, rpt
 
 

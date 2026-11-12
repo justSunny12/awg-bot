@@ -479,6 +479,12 @@ rsv_pkg_in = "out"
 rsv_guest_links = "out"
 rsv_jrn_out = "out"
 rsv_jrn_in = "out"
+# хвост журнала и его перенос описывают строки jrn_tail и события jrn_events, которых в копии нет: отметка
+# хвоста, отметка своего переноса (после восстановления дала бы устаревшую сводку) и закрытые ключи
+# устройств откаченных вставок хвоста (их строк в базе нет — вернулись бы событиями держателя)
+rsv_tail = "out"
+rsv_tail_moved = "out"
+rsv_tail_keys = "out"
 rsv_quorum = "out"
 rsv_probes = "out"
 rsv_qkeys = "out"

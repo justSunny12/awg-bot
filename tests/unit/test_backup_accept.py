@@ -33,6 +33,8 @@ NEW = "9.9.9"                                          # версия в лин�
 FORMER_KEYS = ("rsv_pkg_in", "rsv_guest_links", "rsv_jrn_in", "rsv_jrn_out", "rsv_quorum", "rsv_probes", "rsv_qkeys",
                "rsv_qlog", "rsv_rfpeer")
 FORMER_TABLES = ("jrn_meta", "jrn_events", "jrn_tail", "jrn_counts", "jrn_seen", "jrn_moments", "kernel_idem")
+# состояние хвоста журнала и его переноса — о строках jrn_tail и событиях jrn_events, которых в копии нет
+TAIL_KEYS = ("rsv_tail", "rsv_tail_moved", "rsv_tail_keys")
 
 
 class Calls:
@@ -397,11 +399,12 @@ def test_the_phrase_and_the_key_of_copies_are_not_in_the_label(chat, monkeypatch
 
 def test_the_snapshot_strips_exactly_what_the_registry_marks_out():
     """После переноса на реестр вырезается ровно прежнее: девять ключей пары, снимки списков,
-    журнал данных и исходы действий."""
+    журнал данных и исходы действий, — и состояние хвоста журнала и его переноса."""
     from awgbot.infra.db import listsnap
     reg = owners.load()
-    assert reg.state_forms(backup="out") == FORMER_KEYS[:2] + ("rsv_jrn_out", "rsv_jrn_in") + FORMER_KEYS[4:]
-    assert set(reg.state_forms(backup="out")) == set(FORMER_KEYS)
+    assert reg.state_forms(backup="out") == (FORMER_KEYS[:2] + ("rsv_jrn_out", "rsv_jrn_in") + TAIL_KEYS[:2]
+                                             + FORMER_KEYS[4:] + TAIL_KEYS[2:])
+    assert set(reg.state_forms(backup="out")) == set(FORMER_KEYS) | set(TAIL_KEYS)
     assert reg.state_prefixes(backup="out") == (listsnap.PREFIX,)
     assert reg.tables("backup", "out") == FORMER_TABLES
 
@@ -430,6 +433,27 @@ def test_the_strip_takes_the_lists_of_the_registry(tmp_path):
     assert all(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0 for t in FORMER_TABLES)
     assert con.execute("SELECT COUNT(*) FROM action_log").fetchone()[0] == 1, "журнал действий в копию идёт"
     con.close()
+
+
+def test_the_snapshot_for_a_copy_does_not_carry_the_tail_state(tmp_path):
+    """Отметка хвоста, отметка своего переноса и отложенные ключи хвоста — о строках журнала, которых в
+    копии нет: снимок базы для копии их не несёт; соседнее состояние пары — несёт."""
+    from awgbot.agent.backups import _archive
+    db = Database(str(tmp_path / "x.db"))
+    db.init_schema()
+    for key in (*TAIL_KEYS, "rsv_peer_state"):
+        db.set_state(key, '{"DUMMY": 1}')
+    path = db.path
+    db.close()
+    raw = _archive.db_snapshot_bytes(path)
+    assert raw
+    (tmp_path / "copy.db").write_bytes(raw)
+    con = sqlite3.connect(tmp_path / "copy.db")
+    try:
+        assert [k for k in TAIL_KEYS if state.has(con, k)] == []
+        assert state.get(con, "rsv_peer_state") == '{"DUMMY": 1}'
+    finally:
+        con.close()
 
 
 def test_a_base_without_state_tables_is_left_as_it_was():

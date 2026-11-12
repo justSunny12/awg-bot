@@ -19,9 +19,12 @@ notices/reserve_tail; вариант: `crash` — мой хвост после �
 """
 from __future__ import annotations
 
+import dataclasses
+
 from awgbot.common import config
 
 from awgbot.agent.kernel.transit import Notification
+from awgbot.agent.reserve.journal.handover import unmoved_count
 from awgbot.proto import events as ev
 from typing import Any
 
@@ -87,6 +90,21 @@ def _tail_notes(self, variant: str, moved: int, disputed: list[dict], total: int
                             replaced=replaced(disputed, total) if lost is None else int(lost))
     return [Notification(tg_id=int(config.ADMIN_ID), text=text, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
                          variant=variant)]
+
+def _c9_unmoved_notes(self, notes: list[Notification], unmoved: object) -> list[Notification]:
+    """Отметка С9 закрыта, а гость, остановленный `back` основы, не перенёс хвост из открытия
+    (`unmoved` отметки, handover `_released_unmoved_home`): строка о неприменённых правках — та же,
+    что в итоге возврата (`jrn_lost`). Сводка С9 есть — её строкой, как строки итога возврата; нет
+    (перенесено ноль) — отдельным уведомлением сводки С9."""
+    n = unmoved_count(unmoved)
+    if not n:
+        return notes
+    line = rt.jrn_lost(self.reserve_peer_name(), 1, n)
+    if notes:
+        return [dataclasses.replace(notes[0], text=f"{notes[0].text}\n\n{line}"), *notes[1:]]
+    # сводки нет — строке не к чему прилечь: своим уведомлением с событием сводки С9
+    return [Notification(tg_id=int(config.ADMIN_ID), text=line, silent=True, kind=ev.evt_reserveJournal_tail_replaced,
+                         variant="c9")]
 
 def _tail_line(self, d: dict, variant: str) -> str:
     import html

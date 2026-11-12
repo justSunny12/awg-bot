@@ -18,7 +18,9 @@ c9.py — часть пакета journal (см. __init__): «вернуть б�
 человеком нет; что заменено, копится в отметке (`rsv_c9.disputed`, записи с
 `won`). Итог — одно уведомление (Т-Ж5 или сводное с заменённым) после возврата
 или снятия отметки фактом (`reserve_c9_notes`); перенос, строки и уведомления —
-общие с хвостом (tail).
+общие с хвостом (tail). Гость, остановленный `back` основы дома, не перенёс хвост
+из открытия — число его записей в отметке (`unmoved`, handover
+`_released_unmoved_home`): строкой в итоге, а без итога — отдельным уведомлением.
 """
 from __future__ import annotations
 
@@ -203,7 +205,8 @@ def reserve_c9_tail_in(self, body: dict, c9: dict) -> list[tuple]:
         _state.put(conn, "rsv_c9", json.dumps(cur, ensure_ascii=False))
         gjdisk.moved_put(conn, e, int(cur["upto"]))       # метка снимка переживёт снятие отметки С9
     try:
-        rpt = self.db.jrn_rebase(evs, before_commit=mark, sender=not getattr(self, "guest", False))   # правки второй стороны
+        rpt = self.db.jrn_rebase(evs, before_commit=mark, sender=not getattr(self, "guest", False),
+                                 now=timeutil.now_iso())   # правки второй стороны; момент решения — не позже переноса
     except Exception as ex:                                # noqa: BLE001
         log.error("резерв: правки бота на «%s» не перенесены: %s", self.reserve_peer_name(), ex)
         return []
@@ -216,10 +219,12 @@ def reserve_c9_tail_in(self, body: dict, c9: dict) -> list[tuple]:
 
 def reserve_c9_notes(self) -> list[Notification]:
     """После возврата: одно уведомление по правкам бота на резерве, перенесённым сюда (Т-Ж5 или
-    сводное с заменённым более поздними решениями)."""
+    сводное с заменённым более поздними решениями); гость не перенёс хвост из открытия (`unmoved`
+    отметки) — строкой в нём или, если сказать больше нечего, отдельным уведомлением."""
     c9 = self.rsv_get("rsv_c9")
     if not c9:
         return []
     self.rsv_put("rsv_c9", None)
-    return self._tail_notes("c9", int(c9.get("moved") or 0), list(c9.get("disputed") or []),
-                            int(c9.get("total") or 0))
+    notes = self._tail_notes("c9", int(c9.get("moved") or 0), list(c9.get("disputed") or []),
+                             int(c9.get("total") or 0))
+    return self._c9_unmoved_notes(notes, c9.get("unmoved"))   # непереданный хвост из открытия гостя
