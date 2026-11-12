@@ -32,6 +32,13 @@ class TokenMixin:
         """Администратор решил: шлюз слота — без бота."""
         return self.agent.token.off(slot_id)
 
+    def gateway_no_bot(self, slot_id: int) -> bool:
+        """У шлюза слота своего бота нет (решение администратора или снимок новой формы без
+        бота): уведомления сервера о таком шлюзе ведут к командам на нём, а не в чат его бота."""
+        from awgbot.common.gwchan import gwsnapshot
+        return gwsnapshot.without_bot(self.gateway_bot_is_off(slot_id), self.gwlink_agent_caps(slot_id),
+                                      self.gwlink_snapshot(slot_id))
+
     def gateway_bot_off(self, slot_id: int) -> None:
         """Убрать бота шлюза: токен — прочь с сервера, решение — шлюзу разделом документа."""
         self.agent.token.turn_off(slot_id)

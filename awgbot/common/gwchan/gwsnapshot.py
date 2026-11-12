@@ -214,6 +214,21 @@ def bot_of(snap: dict | None) -> dict | None:
     return ab if isinstance(ab, dict) else None
 
 
+def without_bot(off: bool, caps, snap) -> bool:
+    """У шлюза своего бота нет: так решил администратор (`off`) — или шлюз новой формы канала
+    прислал снимок без бота. Решение записано, а шлюз на связи прежней формой (раздел «без
+    бота» ему не дойдёт, его бот жив) — шлюз с ботом; возможности ещё неизвестны (не
+    подключался) — действует решение. Шлюз новой формы, от которого снимка новой формы ещё не
+    было, — с ботом: «нет данных» не «бота нет»."""
+    from awgbot.common.gwchan import id1
+    new_form = id1.CAP in set(caps or ())
+    if off:
+        return not list(caps or ()) or new_form
+    if not new_form or not isinstance(snap, dict) or not isinstance(snap.get("adapters"), list):
+        return False
+    return bot_of(snap) is None
+
+
 def _print16(v) -> str:
     """Отпечаток (rsvkeys.q_print): 16 знаков hex — он, иначе пусто."""
     s = str(v or "").lower() if isinstance(v, str) else ""

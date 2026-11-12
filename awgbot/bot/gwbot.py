@@ -24,15 +24,9 @@ def speaks_id1(caps: Iterable[str] | None) -> bool:
 
 
 def without_bot(off: bool, caps: Iterable[str] | None, snap: Any) -> bool:
-    """Решение администратора — или шлюз новой формы со снимком без бота. Решение записано, а
-    шлюз на связи прежней формой (раздел «без бота» ему не дойдёт, его бот жив) — шлюз с ботом;
-    возможности ещё неизвестны (не подключался) — действует решение."""
-    caps = list(caps or [])
-    if off:
-        return not caps or speaks_id1(caps)
-    if not speaks_id1(caps) or not isinstance(snap, dict) or not isinstance(snap.get("adapters"), list):
-        return False
-    return gwsnapshot.bot_of(snap) is None
+    """Решение администратора — или шлюз новой формы со снимком без бота (правило — общее с
+    уведомлениями сервера: `gwsnapshot.without_bot`)."""
+    return gwsnapshot.without_bot(off, caps, snap)
 
 
 def _read(services: Any, slot: int) -> tuple[bool, list[str], dict]:

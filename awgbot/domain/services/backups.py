@@ -121,6 +121,13 @@ class BackupsMixin:
         except Exception:                                 # noqa: BLE001 — ссылка не обязательна
             return {}
 
+    def _wait_no_bot(self, slot: int) -> bool:
+        """У шлюза слота своего бота нет; слота нет или узнать нечем — как у шлюза с ботом."""
+        try:
+            return bool(self.db.gateway(slot) is not None and self.gateway_no_bot(slot))
+        except Exception:                                 # noqa: BLE001 — вариант строки не обязателен
+            return False
+
     def _wait_ref(self, slot: int, rec: dict) -> str:
         from awgbot.domain.notices import backup as nb
         gw = self.db.gateway(slot)
@@ -153,7 +160,8 @@ class BackupsMixin:
         return [Notification(config.ADMIN_ID,
                              nb.gateway_not_back(self._wait_ref(b.slot, b.rec), empty=late.empty,
                                                  link_if=str(b.rec.get("link_if") or ""),
-                                                 bot=self._wait_bot(b.slot)), silent=True,
+                                                 bot=self._wait_bot(b.slot), no_bot=self._wait_no_bot(b.slot)),
+                             silent=True,
                              kind=ev.evt_backup_gateway_not_back,
                              variant="empty_server" if late.empty else "same_link")
                 for b in late.slots]

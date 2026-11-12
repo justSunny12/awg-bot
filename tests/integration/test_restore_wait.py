@@ -146,3 +146,20 @@ def test_a_hello_during_the_tick_is_not_reported_as_both_back_and_not_back(servi
 def test_nothing_to_wait_for_when_no_slot_got_the_copy(services):
     services.restore_wait_start({"slots": [{"slot": 3, "case": "removed", "name": "Pi3"}]})
     assert not services.db.get_state("restore_wait") and services.restore_wait_tick() == []
+
+
+def test_a_gateway_without_a_bot_is_sent_to_the_command_on_it_not_to_a_chat(services, monkeypatch):
+    """У шлюза нет своего бота: «загляни в чат бота шлюза» вело бы в чат, которого нет, —
+    строка называет команду здоровья на самом шлюзе. Шлюз с ботом — прежняя строка."""
+    from awgbot.domain.notices import backup as nb
+    services.restore_wait_start(REPORT)
+    services.restore_wait_hello(1)
+    _late(services, 16)
+    assert services._wait_no_bot(99) is False, "слота нет — строка как у шлюза с ботом"
+    monkeypatch.setattr(services, "_wait_no_bot", lambda slot: slot == 2)
+    notes = services.restore_wait_tick()
+    with_bot = nb.gateway_not_back("DUMMY", empty=False, bot={})
+    without = nb.gateway_not_back("DUMMY", empty=False, bot={}, no_bot=True)
+    assert with_bot != without and "awg-bot call gw.health" in without and "t.me/" not in without
+    assert len(notes) == 1 and "awg-bot call gw.health" in notes[0].text, [n.text for n in notes]
+    assert nb.gateway_not_back("DUMMY", empty=True, bot={}, no_bot=True) == nb.gateway_not_back("DUMMY", empty=True)

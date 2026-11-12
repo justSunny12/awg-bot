@@ -334,11 +334,15 @@ def gateway_back(ref: str) -> str:
     return f"🟢 {ref} на связи после восстановления"
 
 
-def gateway_not_back(ref: str, *, empty: bool, link_if: str = "", bot: dict | None = None) -> str:
+def gateway_not_back(ref: str, *, empty: bool, link_if: str = "", bot: dict | None = None,
+                     no_bot: bool = False) -> str:
     if empty:
         # пустой сервер после восстановления: путь — «🔁 Настроить заново»
         return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления. Если на шлюзе "
                 "ключи линка новее резервной копии — подключи его заново: карточка шлюза → «✏️ Изменить» → "
                 "«🔁 Заменить» → «🔁 Настроить заново»")
+    if no_bot:                                           # у шлюза нет своего бота — здоровье командой на нём
+        return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
+                "менялась, загляни на шлюзе: <code>sudo awg-bot call gw.health</code>")
     return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
             f"менялась, загляни в «🩺 Здоровье» в чате {chat_ref(bot)}")
