@@ -157,7 +157,9 @@ class DevicesMixin:
             raise ServiceError(_NOT_FOUND)
         if dev.friend_status != FriendStatus.PENDING:
             raise ServiceError("Перевыдать код можно только для неактивированного приглашения")
-        return self._handover(device_id)
+        # перевыдача меняет только значение уже выданного кода: условия выдачи (не шлюз, есть ключ)
+        # проверялись, когда код выпускали, и здесь, как прежде, не повторяются
+        return self.agent.identity.code_issue("holder", device_id).code
 
     def _handover(self, device_id: int) -> str:
         try:

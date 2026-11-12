@@ -161,3 +161,16 @@ def test_held_devices_are_scoped_to_the_holder(services, make_active_client):
     assert [d.id for d in services.db.list_held_devices(other.id)] == []
     holder = services.db.get_client_by_tg(90813)
     assert [d.id for d in services.db.list_held_devices(holder.id)] == [dc.device_id]
+
+
+def test_a_pending_code_is_reissued_even_if_the_device_has_become_a_gateway_since(services, make_active_client, fake_awg,
+                                                                               monkeypatch):
+    """Перевыдача меняет только значение уже выданного кода: условия выдачи не повторяются —
+    устройство, ставшее с тех пор шлюзом, перевыдаче не помеха (как было до модуля устройств)."""
+    owner = make_active_client(name="Вера", tg_id=7801, device_limit=3)
+    dev = services.add_device(owner.id, "Ноутбук").device_id
+    first = services.make_device_friendly(dev)
+    monkeypatch.setattr(type(services.agent.devices), "_gateway", lambda self, row: True)
+    second = services.reissue_friend_code(dev)
+    assert second and second != first
+    assert services.db.get_device_by_friend_code(second).id == dev and services.db.get_device_by_friend_code(first) is None
