@@ -488,12 +488,13 @@
 #                          умеет хост (хранилище в памяти, порт вебхука, dnsmasq,
 #                          conntrack, python);
 #                          selftest — механика зоны на модуле ядра (root);
-#                          open — tools/rsvopen.py (root; вход — JSON ТОЛЬКО в
-#                          stdin: точки кворума с ящиком, код с точкой и ящиком
-#                          или ключ пакета, секреты не в argv;
+#                          open — tools/rsvopen.py (root; вход — JSON файлом
+#                          службы хоста (--input, вторая строка — --line) или
+#                          руками в stdin: точки кворума с ящиком, код с точкой и
+#                          ящиком или ключ пакета, секреты не в argv;
 #                          ход — /run/awg-bot/rsv/open.status; при любом
 #                          переезде — кнопкой, по точкам кворума, по аварийному
-#                          коду — его зовёт бот резерва временным юнитом
+#                          коду — его запускает служба хоста временным юнитом
 #                          awg-bot-rsvopen, руками — для проверки и разбора);
 #                          zone --<режим> — скрипт зоны напрямую (root);
 #                          teardown — аварийно зона прочь: --teardown, затем
@@ -1975,11 +1976,14 @@ cmd_reserve() {  # reserve status | plan | selftest | open | zone | teardown | t
         plan)     bash "$zone" --plan ;;
         selftest) require_root; bash "$zone" --selftest ;;
         open)
-            # процесс открытия: вход — ТОЛЬКО stdin (доли, код или K — секреты
-            # не в argv); зовёт бот резерва временным юнитом с песочницей
+            # процесс открытия: вход — файлом от службы хоста (--input, --line) или
+            # stdin руками (доли, код или K — секреты не в argv); временный юнит с
+            # песочницей ставит служба хоста и задаёт окружение — оно главнее
+            # умолчаний: env сервера процессу закрыт (AWG_BOT_ENV=/dev/null)
             require_root
             ( cd "$INSTALL_DIR" \
-                && export AWG_BOT_ENV="$ENV_FILE" AWG_BOT_CONF_DIR="$CONF_DIR" AWG_BOT_DATA_DIR="$DATA_DIR" \
+                && export AWG_BOT_ENV="${AWG_BOT_ENV:-$ENV_FILE}" AWG_BOT_CONF_DIR="${AWG_BOT_CONF_DIR:-$CONF_DIR}" \
+                          AWG_BOT_DATA_DIR="${AWG_BOT_DATA_DIR:-$DATA_DIR}" \
                 && exec ./venv/bin/python -m tools.rsvopen "$@" ) ;;
         zone)     require_root; bash "$zone" "$@" ;;
         teardown)
@@ -2305,7 +2309,7 @@ awg-bot — управление установленным ботом.
   awg-bot reserve <cmd>      взаимный резерв серверов: status — линк пары и гостевая зона;
                              plan — что умеет хост (хранилище в памяти, порт вебхука, очередь);
                              selftest — проверка механики зоны на модуле ядра;
-                             open — процесс открытия пакета (вход — JSON в stdin, зовёт бот);
+                             open — процесс открытия пакета (вход — JSON в stdin; при переезде его запускает служба хоста);
                              zone --<режим> — скрипт зоны напрямую;
                              teardown — аварийно снять зону (пользователи второго сервера обрываются);
                              tgpool show | refresh — пул адресов Telegram: показать / обновить анонсы;

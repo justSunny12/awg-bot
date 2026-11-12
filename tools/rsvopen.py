@@ -2,17 +2,18 @@
 """
 tools/rsvopen.py — процесс открытия: пакет переезда основы → гостевая зона
 резерва с её ботом и клоном VPN. Единственный код на резерве, который видит
-`M`, `K` и части пакета; бот резерва его только запускает (временным юнитом
-awg-bot-rsvopen с песочницей — свойства в одном месте,
-agent/reserve/move/openproc.py `rsvopen_sandbox_props`: MemoryMax от
-размера базы основы и пакета (rsvzone.open_memory_mb, не меньше 192M), без swap и дампов, PrivateTmp, ProtectHome, ProtectSystem=strict,
-NoNewPrivileges, запись — только хранилище гостя, /var/lib/awg-bot-guest,
-/run/awg-bot/rsv, /run/netns и /etc/systemd; каталог данных резерва подменён
-пустым (TemporaryFileSystem), виден только reserve/guest.pkg
+`M`, `K` и части пакета; бот резерва его только просит запустить: временный
+юнит awg-bot-rsvopen с песочницей ставит служба хоста (`zone.open_start`,
+свойства в одном месте — core/zone/opener.py `sandbox_props`: MemoryMax от
+размера базы основы и пакета (open_memory_mb, не меньше 192M), без swap и
+дампов, PrivateTmp, ProtectHome, ProtectSystem=strict, NoNewPrivileges, запись
+— только хранилище гостя, /var/lib/awg-bot-guest, /run/awg-bot/rsv и каталог
+входа службы хоста; каталог данных резерва подменён пустым
+(TemporaryFileSystem), виден только reserve/guest.pkg и журнал второй стороны
 (BindReadOnlyPaths); /etc/awg-bot/env недоступен, в окружении нет
 BOT_TOKEN/ADMIN_ID резерва, AWG_BOT_ENV=/dev/null). Хранилище гостя бот
 монтирует сам до запуска юнита (в пространстве хоста: смонтированное внутри
-песочницы хосту и юнитам гостя не видно) и создаёт каталоги записи; шаг
+песочницы хосту и юнитам гостя не видно), каталоги записи создаёт служба хоста; шаг
 `store` здесь монтирует его, только если этого ещё нет (ручной запуск), и
 растит под базу (rsvzone.store_mb — до записи и при --take по базе после
 журнала). База — двоичная часть пакета `db` (или база снимка `rep.bin`): её
@@ -24,7 +25,13 @@ BOT_TOKEN/ADMIN_ID резерва, AWG_BOT_ENV=/dev/null). Хранилище г
 бот срывает открытие сразу, хвостом stderr в причине. Руками — `awg-bot
 reserve open` (root, без этой песочницы).
 
-    echo '<JSON>' | python -m tools.rsvopen         вход — только stdin
+    awg-bot reserve open --input <файл> [--line <файл>]   так запускает служба хоста
+    echo '<JSON>' | awg-bot reserve open                 руками: вход — stdin
+
+Вход — файл, названный службой хоста (`--input`, в её каталоге в памяти):
+процесс читает его и удаляет; вторая строка — файл `--line`, он появляется,
+когда бот резерва передал конверт. Без `--input` (ручной запуск) — вход
+первой строкой stdin, вторая строка — следующей строкой stdin.
 
 Вход (один из ключей ключа плюс поля зоны):
     {"qpoints": [[x, "hex"], …], "qbox": "hex"}   t точек многочлена Mq и ящик кворума
@@ -33,7 +40,7 @@ reserve open` (root, без этой песочницы).
     {"await_k": true}                        переезд кнопкой: процесс выпускает разовую
                                              пару X25519, пишет её публичную часть и
                                              идентификатор открытия в open.status (шаг
-                                             `eph`) и ждёт второй строки stdin
+                                             `eph`) и ждёт второй строки
                                              {"sealed": "hex"} — конверт с K от основы
                                              (не дольше K_WAIT_S); закрытая часть живёт
                                              только в памяти процесса
@@ -109,8 +116,9 @@ TTL записи — в `pkg.json` хранилища (гость держит �
 Ничего открытого наружу не возвращает: ни ключей, ни частей; память с `M` и
 `K` затирается по выходу насколько это возможно в Python.
 
-Части без `M`, `K`, конверта и токена провайдера — ход и отказ, вход stdin,
-app.yaml гостя, сертификат вебхука, пул Telegram — в infra/rsvproc; здесь —
+Части без `M`, `K`, конверта и токена провайдера — ход и отказ, вход (файл
+или stdin), app.yaml гостя, сертификат вебхука (выпускает служба хоста), пул
+Telegram — в infra/rsvproc; здесь —
 снятие ключей, разбор частей пакета, запись секретов в хранилище и запись DNS.
 """
 from __future__ import annotations
@@ -136,17 +144,23 @@ __all__ = ["main", "run", "OpenError", "recover_keys", "await_sealed_k", "fill_s
            "auth_has", "wait_unknown", "DEFAULT_TG_POOL", "TARGET_WAIT_S", "FACT_POLL_S", "FACT_RETRY_S", "K_WAIT_S"]
 
 
+# файлы от службы хоста (аргументы `--input`, `--line`); нет — ручной запуск: вход и вторая строка — stdin
+_INPUT_FILE: str | None = None
+_LINE_FILE: str | None = None
+
+
 def await_sealed_k(pkg_gen: int, budget_s: float = K_WAIT_S) -> bytes:
     """Переезд кнопкой: разовая пара X25519 → публичная часть и идентификатор
     открытия в open.status (шаг `eph`; бот резерва отдаёт их основе) → вторая
-    строка stdin {"sealed": hex} → `K`. Закрытая часть — только здесь, в
-    памяти; конверт с чужим поколением или идентификатором не открывается."""
+    строка {"sealed": hex} (файлом от службы хоста, при ручном запуске — строкой
+    stdin) → `K`. Закрытая часть — только здесь, в памяти; конверт с чужим
+    поколением или идентификатором не открывается."""
     from awgbot.util.rsvpkg import seal
     priv, pub = seal.new_eph()
     oid = secrets.token_hex(seal.OID_LEN // 2)
     try:
         _step("eph", pkg_gen=pkg_gen, eph=pub.hex(), oid=oid)
-        line = _read_line_within(budget_s)
+        line = _read_line_within(budget_s, _LINE_FILE)
         if not line:
             raise OpenError("ключ пакета от основы не пришёл за 2 минуты")
         try:
@@ -453,9 +467,23 @@ def run(data: dict) -> int:
     return 0
 
 
+def _args(argv: list[str]) -> tuple[str | None, str | None]:
+    """`--input <файл>` и `--line <файл>` — их называет служба хоста; иное — отказ."""
+    got: dict[str, str] = {}
+    rest = list(argv)
+    while rest:
+        flag = rest.pop(0)
+        if flag not in ("--input", "--line") or not rest or flag in got:
+            raise OpenError(f"аргументы не те: {flag}")
+        got[flag] = rest.pop(0)
+    return got.get("--input"), got.get("--line")
+
+
 def main(argv: list[str] | None = None) -> int:
+    global _INPUT_FILE, _LINE_FILE
     try:
-        data = _read_input()
+        _INPUT_FILE, _LINE_FILE = _args(list(argv or []))
+        data = _read_input(_INPUT_FILE)
     except OpenError as e:
         return _fail(str(e), pre_m=True)
     try:
@@ -465,4 +493,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

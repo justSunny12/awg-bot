@@ -4,8 +4,9 @@
 `tg_taken`, возврат, пересылка хвоста, срок пересылки, возврат по кнопке у
 резерва, а также учёт трафика клона (traffic.py).
 
-Зона (`infra.rsvzone`), `systemctl`, `systemd-run` и пространство имён клона
-подставлены: тест решает, что отвечает процесс открытия и что осталось в зоне.
+Зона (`infra.rsvzone`) и юнит гостя подставлены; процесс открытия запускает,
+читает и останавливает подставная служба хоста (`OpenUnit`): тест решает, что
+отвечает процесс открытия и что осталось в зоне.
 
 Цена ошибки: `go_req` с чужим поколением пакета или при занятой зоне — клон
 поднят по устаревшим данным или поверх чужих пользователей; ключ пакета в argv
@@ -22,12 +23,12 @@ from __future__ import annotations
 
 import json
 import subprocess
-import types
 
 import pytest
 
 from awgbot.common import settings
 from awgbot.core.os.host import Done
+from tests.corekit import File, OpenUnit
 from awgbot.domain.services.reserve import compat, inbound, openproc
 from awgbot.infra import nftguard, rsvzone
 from awgbot.proto.errors import ApiError
@@ -95,57 +96,64 @@ class Zone:
 
 
 class Spawn:
-    """`subprocess` модуля inbound: systemd-run/Popen и systemctl."""
+    """Процесс открытия — за подставной службой хоста (`OpenUnit` над хостом
+    `core_inproc`: агент зовёт её операции `zone.open_*` как в жизни); юнит гостя —
+    журналом `runs` подмены фасада.
+
+    `popen` — запуски процесса открытия по порядку: `cmd` — команда `systemd-run`,
+    которую составила служба хоста, строки входа — `stdin_lines`; `rc` — код
+    завершения процесса (None — идёт); `stdin_error` — процесс умер до второй
+    строки; `popen_error` — юнит не поставлен (слова — в отказе службы хоста);
+    остановка юнита открытия — строкой `systemctl stop awg-bot-rsvopen.service` в `runs`."""
 
     SubprocessError = subprocess.SubprocessError
-    DEVNULL = subprocess.DEVNULL
-    PIPE = subprocess.PIPE
 
-    def __init__(self, events: list[str] | None = None):
-        self.popen: list[dict] = []
-        self.runs: list[list] = []
-        self.popen_error: OSError | None = None
-        self.run_error: Exception | None = None
-        self.rc: int | None = None                         # код завершения процесса открытия; None — идёт
-        self.stdin_error: OSError | None = None            # труба процесса открытия сломана (он умер)
+    def __init__(self, core, events: list[str] | None = None):
+        self.core = core
         self.events = events if events is not None else []
+        self.runs: list[list] = []
+        self.run_error: Exception | None = None
+        self.unit = OpenUnit(core.host, on_launch=lambda: self.events.append("popen"),
+                             on_stop=lambda: self.runs.append(["systemctl", "stop", f"{openproc.OPEN_UNIT}.service"]))
 
-    def Popen(self, cmd, **kw):                              # noqa: N802
-        if self.popen_error:
-            raise self.popen_error
-        rec = {"cmd": list(cmd), "stdin": b"", "kw": kw}
-        self.popen.append(rec)
-        self.events.append("popen")
-        outer = rec
-        spawn = self
+    @property
+    def popen(self) -> list[dict]:
+        return [{"cmd": list(x.argv), "launch": x, "unit": self.unit} for x in self.unit.launches]
 
-        class _In:
-            def write(self, data):
-                if outer.get("closed"):
-                    raise ValueError("I/O operation on closed file")
-                if spawn.stdin_error:
-                    raise spawn.stdin_error
-                outer["stdin"] += data
+    @property
+    def rc(self) -> int | None:
+        return self.unit.rc
 
-            def flush(self):
-                outer["flushed"] = True
+    @rc.setter
+    def rc(self, value: int | None) -> None:
+        self.unit.rc = value
 
-            def close(self):
-                outer["closed"] = True
-        return types.SimpleNamespace(stdin=_In(), poll=lambda: spawn.rc)
+    @property
+    def stdin_error(self) -> bool:
+        return self.unit.gone
 
-    def run(self, cmd, **kw):
-        if self.run_error:
-            raise self.run_error
-        self.runs.append(list(cmd))
-        if list(cmd[:2]) == ["systemctl", "start"]:
-            self.events.append("start")                    # порядок: потолок памяти гостя — до его старта
-        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+    @stdin_error.setter
+    def stdin_error(self, value) -> None:
+        self.unit.gone = value is not None
+
+    @property
+    def popen_error(self):
+        return self.unit.fail
+
+    @popen_error.setter
+    def popen_error(self, value) -> None:
+        self.unit.fail = None if value is None else Done(1, "", str(value))
+
+    def err(self, *lines: str) -> None:
+        """stderr процесса открытия — файл `rsvopen.err` у службы хоста."""
+        from awgbot.core.zone import opener, ops
+        self.core.host.files[f"{ops.STATE_DIR}/{opener.ERR_NAME}"] = File(
+            "".join(f"{ln}\n" for ln in lines).encode("utf-8"), 0o600)
 
 
 @pytest.fixture()
-def host(mv, tmp_path, monkeypatch):
-    """Резерв: пакет основы принят, зона и процессы подставные."""
+def host(mv, tmp_path, monkeypatch, core_inproc):
+    """Резерв: пакет основы принят, зона подставная, процесс открытия — у подставной службы хоста."""
     svc = mv.svc
     z = Zone(tmp_path)
     monkeypatch.setattr(rsvzone, "REP_PATH", z.rep)
@@ -164,7 +172,7 @@ def host(mv, tmp_path, monkeypatch):
     monkeypatch.setattr(rsvzone, "guest_fit", _REAL_GUEST_FIT)          # настоящий, поверх подставных store/run
     monkeypatch.setattr(nftguard, "tg_pool", lambda: ["149.154.160.0/20", "91.108.4.0/22"])
     monkeypatch.setattr(nftguard, "relay_packets", lambda: None)       # счётчик хвоста — не из таблицы хоста прогона
-    spawn = Spawn(z.events)
+    spawn = Spawn(core_inproc, z.events)
     # юнит гостя домен просит у core через фасад (`rsvzone.guest_start/stop`): подмена пишет в тот же
     # журнал `spawn.runs` прежние команды systemctl — проверки порядка и состава не меняются
     def guest_unit(verb):
@@ -179,8 +187,6 @@ def host(mv, tmp_path, monkeypatch):
     monkeypatch.setattr(rsvzone, "guest_start", guest_unit("start"))
     monkeypatch.setattr(rsvzone, "guest_stop", guest_unit("stop"))
     monkeypatch.setattr(rsvzone, "guest_mem", lambda mb: z.run("guest-mem", env={"GUEST_MEMORY_MB": str(mb)}))
-    monkeypatch.setattr(openproc, "subprocess", spawn)                 # systemd-run / Popen процесса открытия
-    monkeypatch.setattr(openproc.shutil, "which", lambda name: "/usr/bin/systemd-run" if name == "systemd-run" else None)
     z.webhook.parent.mkdir(parents=True, exist_ok=True)
     z.webhook.write_text(json.dumps({"port": 8443}))
     svc.rsv_put("rsv_pkg_in", {"gen": 7, "fp": "DUMMY-fp", "m_gen": 1})   # пакет — направление «ко мне» открыто
@@ -197,12 +203,19 @@ OID = "0123456789abcdef"
 
 
 def stdin_lines(run: dict) -> list[str]:
-    """Строки, которые бот записал в stdin процесса открытия."""
-    return run["stdin"].decode().splitlines()
+    """Строки, которые бот передал процессу открытия: вход и вторая строка — файлами
+    у службы хоста."""
+    second = run["unit"].line_of(run["launch"])
+    return [run["launch"].data.decode()] + ([second.decode()] if second is not None else [])
+
+
+def waits_for_line(run: dict) -> bool:
+    """Процесс запущен с ожиданием второй строки: служба хоста назвала ему её файл."""
+    return "--line" in run["cmd"]
 
 
 def payload_of(run: dict) -> dict:
-    """Вход процесса открытия — первая строка stdin."""
+    """Вход процесса открытия — файл у службы хоста."""
     return json.loads(stdin_lines(run)[0])
 
 
@@ -289,15 +302,15 @@ def test_go_req_launches_the_open_process_waiting_for_the_key_and_keeps_its_stdi
     assert svc.reserve_go_req_in(7, "button") == ""
     assert svc.reserve_in() == "taking"
     run = host.spawn.popen[0]
-    assert run["cmd"][0] == "systemd-run" and "--pipe" in run["cmd"] and f"--unit={openproc.OPEN_UNIT}" in run["cmd"]
-    assert "tools.rsvopen" in run["cmd"]
+    assert run["cmd"][0] == "systemd-run" and f"--unit={openproc.OPEN_UNIT}" in run["cmd"]
+    assert run["launch"].args()[:2] == ("reserve", "open")
     assert K_HEX not in " ".join(run["cmd"]), "ключ пакета в argv — виден любому через ps"
     assert stdin_lines(run) == [stdin_lines(run)[0]], "процессу ушло больше одной строки до конверта"
     payload = payload_of(run)
     assert payload["await_k"] is True and "k" not in payload, "ключ пакета во входе процесса — бот его не знает"
     assert payload["webhook_port"] == 8443 and payload["tg_pool"] == ["149.154.160.0/20", "91.108.4.0/22"]
     assert payload["set_record"] is False, "при переезде кнопкой запись меняет основа, а не резерв"
-    assert run.get("flushed") and not run.get("closed"), "труба закрыта до конверта — процесс получит EOF и откажет"
+    assert waits_for_line(run), "процесс не ждёт конверт — получит вход без ключа и откажет"
     assert host.zone.status["step"] == "launched"
     inn = svc.rsv_get("rsv_in")
     assert inn["kind"] == "button" and inn["gen"] == 7 and inn["sealed"] is True and inn["k_passed"] is False
@@ -331,12 +344,12 @@ def test_the_envelope_goes_to_the_process_as_the_second_line_and_the_key_stays_u
     _taking(host)
     run = host.spawn.popen[0]
     lines = stdin_lines(run)
-    assert len(lines) == 2 and run.get("closed"), "конверт не дошёл до процесса или труба не закрыта"
+    assert len(lines) == 2, "конверт не дошёл до процесса"
     second = json.loads(lines[1])
     assert set(second) == {"sealed"}
     assert seal.open_sealed_k(host.eph_priv, bytes.fromhex(second["sealed"]), 7, OID) == K, \
         "процесс не откроет конверт своей парой — ключ пакета до него не дошёл"
-    assert K_HEX not in run["stdin"].decode(), "ключ пакета открытым в stdin процесса"
+    assert K_HEX not in "\n".join(lines), "ключ пакета открытым во входе процесса"
     inn = json.dumps(svc.rsv_get("rsv_in"))
     assert K_HEX not in inn and second["sealed"] not in inn and host.eph_priv.hex() not in inn, \
         "ключ или конверт осели в состоянии бота резерва"
@@ -399,8 +412,6 @@ def test_a_refused_envelope_while_the_process_waits_fails_the_hosting_and_frees_
     паре уже не будет — ждать 2 минуты значит держать зону занятой. Срыв
     приёма целиком: юнит стоп, зона снята, `down` с причиной, зона свободна
     для нового `go_req` сразу."""
-    monkeypatch.setattr(openproc.shutil, "which",
-                        lambda name: f"/usr/bin/{name}" if name in ("systemd-run", "systemctl") else None)
     svc = host.svc
     assert svc.reserve_go_req_in(7, "button") == ""
     _priv, pub = eph_ready(host)
@@ -473,7 +484,7 @@ def test_an_old_primary_without_seal1_sends_the_key_open_and_the_process_starts_
     run = host.spawn.popen[0]
     payload = payload_of(run)
     assert payload["k"] == K_HEX and "await_k" not in payload
-    assert run.get("closed") and len(stdin_lines(run)) == 1
+    assert not waits_for_line(run) and len(stdin_lines(run)) == 1
     inn = svc.rsv_get("rsv_in")
     assert inn["sealed"] is False
     host.zone.status = {"step": "clone_up"}

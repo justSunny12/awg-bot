@@ -20,10 +20,8 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
 import sqlite3
 import stat
-import subprocess
 import sys
 import types
 from pathlib import Path
@@ -847,28 +845,45 @@ def test_a_snapshot_with_the_same_generation_as_the_package_wins(box):
     assert "Из-снимка-того-же-поколения" in _bot_db(box)
 
 
-# ── сертификат вебхука на настоящем openssl ──────────────────────────────────
+# ── сертификат вебхука — у службы хоста ──────────────────────────────────────
+# настоящий openssl — tests/unit/test_core_zone_open.py: его запускает служба хоста
 
-def _openssl_can_san() -> bool:
-    if not shutil.which("openssl"):
-        return False
-    r = subprocess.run(["openssl", "req", "-help"], capture_output=True, text=True)
-    return "-addext" in (r.stdout + r.stderr)
+def _as_open_process(monkeypatch, core_inproc, *, code=0, err=""):
+    """Процесс открытия у подставной службы хоста: его класс по юниту, `openssl` — ответ хоста."""
+    from awgbot.core import callers
+    from awgbot.core.os.host import Done
+    from tests.corekit import File
+    monkeypatch.setattr(callers, "unit_of", lambda pid, **kw: "awg-bot-rsvopen.service")
+    core_inproc.client = "open"
+    seen = []
+
+    def answer(argv, stdin):
+        seen.append(argv)
+        if code == 0:
+            core_inproc.host.files[argv[argv.index("-keyout") + 1]] = File(b"DUMMY-KEY", 0o600)
+            core_inproc.host.files[argv[argv.index("-out") + 1]] = File(b"DUMMY-CERT", 0o644)
+        return Done(code, "", err)
+    core_inproc.host.on(("openssl",), answer)
+    return seen
 
 
-@pytest.mark.skipif(not _openssl_can_san(), reason="openssl с -addext нужен для проверки SAN")
-@pytest.mark.parametrize("host, san", [("203.0.113.20", "IP Address:203.0.113.20"), ("reserve.example.net", "DNS:reserve.example.net")])
-def test_the_webhook_certificate_names_the_reserve_address_in_san_and_the_key_is_private(tmp_path, host, san):
+@pytest.mark.parametrize("host, san", [("203.0.113.20", "subjectAltName=IP:203.0.113.20"),
+                                       ("reserve.example.org", "subjectAltName=DNS:reserve.example.org"),
+                                       ("", "subjectAltName=DNS:awg-bot")])
+def test_the_webhook_certificate_is_made_by_the_host_service_for_the_reserve_address(monkeypatch, core_inproc, tmp_path,
+                                                                                    host, san):
+    seen = _as_open_process(monkeypatch, core_inproc)
     key, crt = rsvopen._make_cert(host, str(tmp_path))
-    text = subprocess.run(["openssl", "x509", "-in", crt, "-noout", "-text"], capture_output=True, text=True).stdout
-    assert san in text, text
-    assert stat.S_IMODE(os.stat(key).st_mode) == 0o600
+    assert core_inproc.calls == ["zone.webhook_cert"], "сертификат не у службы хоста"
+    assert seen and seen[0][0] == "openssl" and san in seen[0], seen
+    assert core_inproc.host.files[key].mode == 0o600 and key.endswith("/webhook.key") and crt.endswith("/webhook.crt")
 
 
-def test_a_certificate_that_does_not_build_is_a_clean_error(tmp_path, monkeypatch):
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, b"", "openssl: нет".encode()))
-    with pytest.raises(rsvopen.OpenError, match="сертификат"):
+def test_a_certificate_that_does_not_build_is_a_clean_error(monkeypatch, core_inproc, tmp_path):
+    _as_open_process(monkeypatch, core_inproc, code=1, err="openssl: нет")
+    with pytest.raises(rsvopen.OpenError, match="сертификат") as ei:
         rsvopen._make_cert("203.0.113.20", str(tmp_path))
+    assert "openssl: нет" in str(ei.value), "хвоста openssl нет в причине"
 
 
 # ── ожидание факта ───────────────────────────────────────────────────────────
@@ -1160,3 +1175,88 @@ def test_the_manual_run_still_reads_a_multi_line_json_input(box):
     rc = rsvopen.main()
     box.out = box.capsys.readouterr().out
     assert rc == 0 and box.steps[0] == "k_given", box.out
+
+
+# ── вход и конверт — файлами от службы хоста ────────────────────────────────
+
+def _no_stdin(box):
+    """stdin процесса под юнитом — /dev/null: прочитать его — значит не взять файл службы хоста."""
+    class _Closed(io.StringIO):
+        def readline(self, *a):
+            raise AssertionError("процесс читает stdin, хотя служба хоста назвала файл")
+        read = readline
+    box.mp.setattr(sys, "stdin", _Closed())
+
+
+def test_the_input_file_of_the_host_service_is_read_and_removed(box, tmp_path):
+    entry = tmp_path / "in-01.json"
+    entry.write_text(json.dumps({**box.points(1), "target_ip": "203.0.113.20", "webhook_port": 443,
+                                 "self_host": "203.0.113.20", "set_record": False}), encoding="utf-8")
+    _no_stdin(box)
+    box.capsys.readouterr()
+    rc = rsvopen.main(["--input", str(entry)])
+    box.out = box.capsys.readouterr().out
+    assert rc == 0 and box.steps[-1] == "done", box.out
+    assert not entry.exists(), "вход с секретами остался после чтения"
+
+
+def test_a_missing_or_broken_input_file_is_a_clean_failure(box, tmp_path):
+    _no_stdin(box)
+    for name, body in (("absent.json", None), ("broken.json", "{oops")):
+        path = tmp_path / name
+        if body is not None:
+            path.write_text(body, encoding="utf-8")
+        box.capsys.readouterr()
+        assert rsvopen.main(["--input", str(path)]) == 1
+        out = box.capsys.readouterr().out
+        assert out.startswith("fail ") and rsvzone.open_status()["step"] == "fail", out
+        assert not path.exists()
+
+
+@pytest.mark.parametrize("argv", [["--bogus", "x"], ["--input"], ["--input", "a", "--input", "b"]])
+def test_arguments_out_of_shape_are_a_clean_failure(box, argv):
+    _no_stdin(box)
+    box.capsys.readouterr()
+    assert rsvopen.main(argv) == 1 and box.capsys.readouterr().out.startswith("fail ")
+
+
+def test_the_envelope_comes_as_a_file_next_to_the_input(abox, tmp_path, monkeypatch):
+    """Переезд кнопкой под службой хоста: процесс выпускает разовый ключ и ждёт файла
+    второй строки; он появился — прочитан, удалён, пакет открыт по ключу из конверта."""
+    from awgbot.infra.rsvproc import intake
+    entry, line = tmp_path / "in-02.json", tmp_path / "in-02.line"
+    entry.write_text(json.dumps({"await_k": True, "target_ip": "203.0.113.20", "webhook_port": 443,
+                                 "self_host": "203.0.113.20", "set_record": False}), encoding="utf-8")
+    waited = []
+
+    def sleep(_s):                       # процесс ждёт файла: служба хоста кладёт его, как только агент передал
+        waited.append(_s)
+        st = rsvzone.open_status()
+        text, _close = _envelope(abox)(bytes.fromhex(st["eph"]), st["oid"])
+        line.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(intake, "time", types.SimpleNamespace(monotonic=lambda: 0.0, sleep=sleep))
+    _no_stdin(abox)
+    abox.capsys.readouterr()
+    rc = rsvopen.main(["--input", str(entry), "--line", str(line)])
+    abox.out = abox.capsys.readouterr().out
+    assert rc == 0 and abox.steps == ["eph", "k_sealed", "parts", "store", "clone_up", "done"], abox.out
+    assert waited and not line.exists() and not entry.exists()
+    assert rsvzone.K_FILE.read_text() == abox.k.hex()
+
+
+def test_no_envelope_file_within_the_wait_is_the_former_failure(abox, tmp_path, monkeypatch):
+    from awgbot.infra.rsvproc import intake
+    entry = tmp_path / "in-03.json"
+    entry.write_text(json.dumps({"await_k": True, "self_host": "203.0.113.20"}), encoding="utf-8")
+    clock = {"t": 0.0}
+
+    def sleep(s):
+        clock["t"] += s
+    monkeypatch.setattr(intake, "time", types.SimpleNamespace(monotonic=lambda: clock["t"], sleep=sleep))
+    _no_stdin(abox)
+    abox.capsys.readouterr()
+    rc = rsvopen.main(["--input", str(entry), "--line", str(tmp_path / "in-03.line")])
+    abox.out = abox.capsys.readouterr().out
+    assert rc == 1 and abox.steps == ["eph", "fail"], abox.out
+    assert clock["t"] >= rsvopen.K_WAIT_S, "ждал меньше прежнего срока"
+    assert abox.calls == []

@@ -1077,7 +1077,6 @@ def test_the_side_effect_probe_catches_each_action(side_tree, line, event):
 # Перечень закрыт и только сокращается: те же файлы названы в перечнях сторожей процессов и sqlite3,
 # новое средство в том же файле или новый файл — отказ.
 HOST_MEANS_MOVED: dict[str, tuple[str, str]] = {
-    "awgbot/agent/reserve/move/openproc.py": ("subprocess", "запуск и остановка процесса открытия резерва"),
     "awgbot/agent/reserve/pair/compat.py": ("sqlite3", "проба JSON-функций в базе в памяти — сверка пары"),
     "awgbot/agent/reserve/guest/guest.py": ("sqlite3", "снимок базы гостя для возврата основе"),
     "awgbot/agent/reserve/package/merge_ops.py": ("sqlite3", "слияние базы гостя с базой основы — над файлами"),

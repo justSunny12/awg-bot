@@ -1,7 +1,8 @@
 """ops.py — исполнение команд модуля unit.
 
-Юниты — только из реестра core (`UNITS`): состояние — любого из них,
-перезапуск — любого, кроме чужих служб (`STATE_ONLY`; службы агента — без
+Юниты — только из реестра core (`UNITS` и штатный подъём интерфейса AWG
+`awg-quick@<интерфейс>`): состояние — любого из них, перезапуск — любого, кроме
+чужих служб и подъёма интерфейса (`STATE_ONLY`; службы агента — без
 ожидания итога, `NO_WAIT`), правка строк окружения — только юнита обвязки шлюза: настройки,
 пришедшие каналом, лежат ПРЯМО В ЮНИТЕ, а не отдельным файлом рядом — юнит
 единственный источник, из которого скрипт обвязки стартует при загрузке, и
@@ -35,6 +36,9 @@ UNITS: Final = frozenset({GW_UNIT, "awg-bot-routing.service", "awgbot-admin-dns.
 # Чужие службы, о которых core только отвечает: второй владелец правил файервола. Перезапускать
 # его не нам — им управляет человек, а перезапуск поставил бы его правила поверх принятой таблицы.
 STATE_ONLY: Final = frozenset({"firewalld.service"})
+# Подъём интерфейса AWG штатным юнитом (`awg-quick@<интерфейс>`): агент на старте спрашивает,
+# включён ли он на автозагрузку, — только состояние, перезапуск интерфейса здесь не делается.
+_AWG_QUICK: Final = re.compile(r"awg-quick@[A-Za-z0-9_.-]{1,15}\.service")
 # Служба самого агента: перезапуска просит он же — приказ ставится в очередь systemd
 # (`--no-block`), и ответ уходит раньше, чем агента остановят; ждать итога некому. Встал ли
 # он, видно по состоянию юнита и по тому, что новый процесс вышел на связь.
@@ -52,9 +56,13 @@ READ_MAX: Final = 256 << 10
 
 
 def _unit(name: str) -> str:
-    if name not in UNITS:
+    if name not in UNITS and _AWG_QUICK.fullmatch(name) is None:
         raise invalid("name", "unknown")
     return name
+
+
+def _state_only(name: str) -> bool:
+    return name in STATE_ONLY or _AWG_QUICK.fullmatch(name) is not None
 
 
 def env_lines(text: str) -> list[UnitEnvLine]:
@@ -108,7 +116,7 @@ class Units:
         return UnitState(got.get("ActiveState", "")[:32], got.get("UnitFileState", "")[:32], got.get("Result", "")[:32])
 
     def restart(self, name: str) -> None:
-        if _unit(name) in STATE_ONLY:
+        if _state_only(_unit(name)):
             raise invalid("name", "readonly")          # юнит только для чтения состояния
         if name in NO_WAIT:
             done = self._host.run(["systemctl", "--no-block", "restart", name], timeout=QUEUE_S, ok=range(256))

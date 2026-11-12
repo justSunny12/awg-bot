@@ -116,9 +116,15 @@ def test_an_error_inside_make_comes_out_as_is(space):
         "после ошибки следующий вызов не вошёл в пространство"
 
 
+def run_in(path: str, argv: list[str], timeout: float = 10) -> subprocess.CompletedProcess:
+    """Команда внутри пространства по пути к его файлу (`nsenter`) — проверка стенда:
+    продукт программ в пространстве зоны сам не запускает."""
+    return subprocess.run(["nsenter", f"--net={path}", *argv], capture_output=True, timeout=timeout)
+
+
 @pytest.mark.skipif(not _LINUX_ROOT or shutil.which("nsenter") is None, reason="Linux, root и nsenter")
 def test_a_command_runs_inside_the_namespace(space):
-    r = netns.run_in(netns.path_of(space), ["ip", "-o", "link", "show"])
+    r = run_in(netns.path_of(space), ["ip", "-o", "link", "show"])
     assert r.returncode == 0
     names = {line.split(":")[1].strip() for line in r.stdout.decode().splitlines()}
     assert names == {"lo"}, f"команда увидела интерфейсы хоста: {names}"

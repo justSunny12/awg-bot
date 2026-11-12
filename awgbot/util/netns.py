@@ -10,15 +10,12 @@ netns.py — сетевые пространства Linux из процесса
   `bind()`), возвращается в своё пространство и отдаёт сокет. Сокет остаётся
   принадлежать пространству, где создан, — так же, как UDP-сокет интерфейса
   WireGuard остаётся у хоста после переноса интерфейса в зону.
-- `run_in(path, argv, …)` — команда внутри пространства (`ip netns exec`
-  без зависимости от имени: по пути к файлу пространства через `nsenter`).
 
 На не-Linux (тесты на macOS) `listen_in` недоступен: `NetnsError`.
 """
 from __future__ import annotations
 
 import os
-import subprocess
 import threading
 from typing import Callable, TypeVar
 
@@ -79,13 +76,6 @@ def listen_in(path: str, make: Callable[[], T]) -> T:
     if "error" in result:
         raise result["error"]
     return result["value"]
-
-
-def run_in(path: str, argv: list[str], timeout: float = 10, input_data: bytes | None = None,
-           check: bool = False) -> subprocess.CompletedProcess:
-    """Команда внутри пространства по пути к его файлу."""
-    return subprocess.run(["nsenter", f"--net={path}", *argv], capture_output=True, timeout=timeout,
-                          input=input_data, check=check)
 
 
 def exists(path: str) -> bool:

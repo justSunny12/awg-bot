@@ -208,20 +208,22 @@ def test_the_guest_unit_cannot_reach_the_core_socket_and_the_opening_process_rea
     (tests/unit/test_core_zone.py). Закрытие env процесса открытия остаётся.
     Путь — тот, где сокет кладёт юнит core."""
     from awgbot.core import server
-    from awgbot.domain.services.reserve import openproc
+    from awgbot.core.zone import opener as O
+    from awgbot.core.zone import ops as Z
     from tests.botscript import core_value
     sock_dir = f"/run/{core_value('CORE_SERVICE')}"
     text = _unit_text(tmp_path)
     hidden = [ln.split("=", 1)[1].split() for ln in text.splitlines() if ln.startswith("InaccessiblePaths=")]
     assert hidden and f"-{sock_dir}" in hidden[0], f"каталог сокета core открыт гостю: {hidden}"
     assert "-/etc/amnezia" in hidden[0], "закрытие каталога сокета вытеснило прежние закрытия"
-    props = openproc.rsvopen_sandbox_props(str(tmp_path))
+    props = O.sandbox_props(base=str(tmp_path), data_dir=O.APP_DATA_DIR, env_file=O.APP_ENV_FILE, run_dir=Z.RUN_DIR,
+                            var_dir=Z.VAR_DIR, state_dir=Z.STATE_DIR, open_dir=O.OPEN_DIR, memory_mb=192)
     values = [props[i + 1] for i, p in enumerate(props) if p == "-p" and props[i + 1].startswith("InaccessiblePaths=")]
     assert len(values) == 1, values
     paths = values[0].split("=", 1)[1].split()
     assert f"-{sock_dir}" not in paths, f"каталог сокета core закрыт процессу открытия — зону не поднять: {values}"
     assert any(p.endswith("env") for p in paths), "закрытие env процесса открытия пропало"
-    assert openproc.OPEN_UNIT.startswith(server.OPEN_UNITS) and not openproc.OPEN_UNIT.startswith(server.FOREIGN_UNITS), \
+    assert O.OPEN_UNIT.startswith(server.OPEN_UNITS) and not O.OPEN_UNIT.startswith(server.FOREIGN_UNITS), \
         "core не узнает процесс открытия по юниту: класс `open` не выдан"
 
 

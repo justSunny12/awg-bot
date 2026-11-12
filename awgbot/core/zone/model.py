@@ -19,6 +19,23 @@ RF_TABLE_MAX = 0xFFFF
 Tool = Literal["dnsmasq", "conntrack"]   # пакеты зоны, которые ставит core
 Relay = Annotated[str, Max(64)]          # «адрес:порт» основы для пересылки хвоста; форму проверяет core
 
+# процесс открытия резерва (`open_*`): вход — JSON одной строкой (доли кворума или код с ящиком,
+# ключ пакета, настройка провайдера DNS с токеном, пул Telegram): сегодня он укладывается в
+# несколько КБ, предел — с запасом на пул и провайдера
+OPEN_INPUT_MAX = 64 * 1024
+OPEN_LINE_MAX = 4096                     # вторая строка: конверт с ключом пакета от основы
+SIZE_MAX = 1 << 40                       # байт пакета, базы, снимка: больше — заведомо мусор
+OpenInput = Annotated[str, Min(1), Max(OPEN_INPUT_MAX)]
+OpenLine = Annotated[str, Min(1), Max(OPEN_LINE_MAX)]
+Size = Annotated[int, Min(0), Max(SIZE_MAX)]
+OpenRun = Literal["none", "running", "exited"]   # юнита нет / работает / завершился (итог systemd — в `result`)
+TAIL_MAX = 200                           # знаков хвоста stderr процесса открытия в ответе
+CertHost = Annotated[str, Min(1), Max(253)]   # адрес (IP) или имя DNS резерва для сертификата вебхука гостя
+# причины отказа `denied` досылки конверта
+NOT_WAITING = "not_waiting"              # процесс открытия запущен не с ожиданием конверта или уже получил его
+NOT_RUNNING = "not_running"              # процесс открытия не работает: не запускался или уже завершился
+DIR = "dir"                              # `failed{why: dir, path}`: каталог зоны не создан
+
 
 @dataclass(frozen=True)
 class ZoneNets:
@@ -80,5 +97,27 @@ class KvLine:
     value: Annotated[str, Max(KV_VALUE)]
 
 
+@dataclass(frozen=True)
+class OpenState:
+    """Юнит процесса открытия со слов systemd. `code` — код завершения так, как
+    его отдавал запускающему `systemd-run --pipe`: итог `success` — 0, выход с
+    кодом — этот код, сигнал — 255, прочее — 1; не завершился — `None`.
+    `tail` — последние строки его stderr (до трёх, через « · »)."""
+    run: OpenRun
+    code: Annotated[int, Min(0), Max(255)] | None
+    result: Annotated[str, Max(32)]
+    tail: Annotated[str, Max(TAIL_MAX)]
+
+
+@dataclass(frozen=True)
+class WebhookCert:
+    """Где лёг сертификат вебхука гостя: закрытый ключ (0600) и сертификат —
+    в хранилище гостя."""
+    key: Annotated[str, Max(256)]
+    cert: Annotated[str, Max(256)]
+
+
 __all__ = ["PEERS", "EXTRAS", "ADDRS", "KV", "STORE_MB_MAX", "MEM_MB_MAX", "Tool", "Relay", "ZoneNets", "ClonePeer",
-           "Clone", "QuoEnv", "QuoRole", "Probe", "KvLine", "Script", "Opt", "PeerState"]
+           "Clone", "QuoEnv", "QuoRole", "Probe", "KvLine", "Script", "Opt", "PeerState", "OPEN_INPUT_MAX",
+           "OPEN_LINE_MAX", "SIZE_MAX", "OpenInput", "OpenLine", "Size", "OpenRun", "OpenState", "TAIL_MAX",
+           "CertHost", "WebhookCert", "NOT_WAITING", "NOT_RUNNING", "DIR"]

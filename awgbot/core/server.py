@@ -52,6 +52,7 @@ from awgbot.core.host.ops import HostOps
 from awgbot.core.lan import api as lan_api
 from awgbot.core.lan.ops import Lan
 from awgbot.core.zone import api as zone_api
+from awgbot.core.zone.opener import OPEN_DIR
 from awgbot.core.zone.ops import Zone
 from awgbot.core.os.programs import AWG_BOT
 from awgbot.core.update import api as update_api
@@ -81,7 +82,7 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
           scripts: str | None = None, dnsmasq_conf: str = lists.CONF, dnsmasq_unit: str = lists.UNIT,
           fw_rules: str = fw_guard.RULES_FILE, fw_conf: str = fw_guard.MAIN_CONF,
           gw_lock: str = applylock.PATH, links_dir: str | None = None,
-          awg_bot: str = AWG_BOT, update_keys: Path | None = None) -> Core:
+          awg_bot: str = AWG_BOT, update_keys: Path | None = None, open_dir: str = OPEN_DIR) -> Core:
     """Core над хостом и хранилищем принятого состояния: все перенесённые модули.
     `awg_dir` — каталог конфигов интерфейсов AWG; `state` — каталог состояния
     core (по умолчанию — рядом с каталогом образов); `scripts` — каталог
@@ -92,7 +93,8 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
     подключается; `gw_lock` — файл замка обвязки шлюза (тот же flock, что берёт
     её скрипт); `links_dir` — каталог сторон постоянных линков шлюзов у зоны резерва;
     `awg_bot` — установщик поставки (помощник хоста), `update_keys` — каталог ключей
-    подписи выпусков (не назван — ключи установленной поставки)."""
+    подписи выпусков (не назван — ключи установленной поставки); `open_dir` — каталог
+    core в памяти для входа процесса открытия резерва (рядом с сокетом)."""
     out = Dispatcher(classes=CLASSES, primary=PRIMARY, greeter=Greeter("core", parts=PARTS), actor_rules=None)
     fw = Fw(host, desired, state, rules_file=fw_rules, main_conf=fw_conf)
     names = lists.Lists(host, desired, conf=dnsmasq_conf, unit=dnsmasq_unit)
@@ -115,11 +117,13 @@ def build(host: Host, desired: Desired, *, awg_dir: str = AWG_DIR, state: Path |
                                        Pair(host, scripts=scripts, conf_dir=awg_dir)))
     agent_open = frozenset({"agent", "open"})
     out.add("job", job_api.Api, JobReads(jobs), clients={"job.wait": agent_open})
-    # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону (гостя запускает сам `--take`)
-    zone = Zone(host, jobs, scripts=scripts, links_dir=links_dir,
+    # процесс открытия резерва (класс `open`): только то, что нужно, чтобы поднять зону (гостя запускает сам
+    # `--take`), и сертификат вебхука гостя; запускает, читает и останавливает сам процесс — только агент
+    zone = Zone(host, jobs, scripts=scripts, links_dir=links_dir, awg_bot=awg_bot, open_dir=open_dir,
                 state=state if state is not None else desired.root.parent)
     zone.sweep()
-    out.add("zone", zone_api.Api, zone, clients={"zone.store_mount": agent_open, "zone.take": agent_open})
+    out.add("zone", zone_api.Api, zone, clients={"zone.store_mount": agent_open, "zone.take": agent_open,
+                                                 "zone.webhook_cert": agent_open})
     out.add("lan", lan_api.Api, Lan(host, jobs))              # помощники локальной сети шлюза: списки, свои домены, записи соседей
     out.add("host", host_api.Api, HostOps(host, jobs, scripts=scripts))   # сам хост: порт sshd, факты, уборка сборок модуля ядра
     # установка выпуска и её служебные команды: только агенту хоста (гость и открытие резерва не обновляют)

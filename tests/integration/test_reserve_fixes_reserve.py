@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.common import config
+from awgbot.core.zone import opener as O
+from awgbot.core.zone import ops as Z
 from awgbot.domain.services.reserve import openproc
 from awgbot.infra import rsvzone
 from awgbot.runtime import pairlink
@@ -49,10 +50,8 @@ STOP = ["systemctl", "stop", f"{openproc.OPEN_UNIT}.service"]
 
 
 @pytest.fixture()
-def units(host, monkeypatch):
-    """systemctl на месте: остановку юнита открытия видно в журнале запусков."""
-    monkeypatch.setattr(openproc.shutil, "which",
-                        lambda name: f"/usr/bin/{name}" if name in ("systemd-run", "systemctl") else None)
+def units(host):
+    """Остановку юнита открытия у службы хоста видно в журнале запусков."""
     return host
 
 
@@ -62,12 +61,7 @@ def test_the_open_status_says_launching_before_the_process_starts(host):
     """Прежний open.status (fail или done от прошлого открытия) не должен
     сойти за ход этого: до запуска — launching, после — launched."""
     seen = []
-    real = host.spawn.Popen
-
-    def popen(cmd, **kw):
-        seen.append(dict(host.zone.status))
-        return real(cmd, **kw)
-    host.spawn.Popen = popen
+    host.spawn.unit.on_launch = lambda: seen.append(dict(host.zone.status))
     host.zone.status = {"step": "done"}                       # след прошлого открытия
     assert host.svc.reserve_go_req_in(7, "button") == ""
     assert seen and seen[0].get("step") == "launching", f"на момент запуска open.status: {seen}"
@@ -81,18 +75,18 @@ def test_the_open_process_runs_without_the_reserves_token_and_cannot_read_its_ba
     run = host.spawn.popen[0]
     cmd = " ".join(run["cmd"])
     assert "DUMMY-reserve-token" not in cmd and "BOT_TOKEN" not in cmd
-    env = run["kw"].get("env") or {}
-    assert "BOT_TOKEN" not in env and "ADMIN_ID" not in env, "токен резерва в окружении процесса открытия"
+    env = [c for c in run["cmd"] if c.startswith("--setenv=")]
+    assert not [c for c in env if "BOT_TOKEN" in c or "ADMIN_ID" in c], "токен резерва в окружении процесса открытия"
     assert "--setenv=AWG_BOT_ENV=/dev/null" in run["cmd"], "процесс читает env резерва"
     for prop in ("ProtectHome=yes", "ProtectSystem=strict", "NoNewPrivileges=yes"):
         assert prop in run["cmd"], f"нет {prop}"
     rw = [c for c in run["cmd"] if c.startswith("ReadWritePaths=")]
     paths = rw[0].split("=", 1)[1].split() if rw else []
-    assert f"-{rsvzone.RUN_DIR}" in paths, "процесс открытия не заполнит хранилище гостя"
+    assert f"-{Z.RUN_DIR}" in paths, "процесс открытия не заполнит хранилище гостя"
     assert "-/etc/systemd" not in paths and "-/run/netns" not in paths, "юниты и пространства пишет core, не процесс открытия"
     # каталог данных резерва закрыт временной ФС целиком (база, её WAL, стороны линков, копии);
     # видны только пакет и журнал второй стороны (на чтение)
-    data = str(config.DATA_DIR)
+    data = O.APP_DATA_DIR
     assert f"TemporaryFileSystem={data}:ro" in run["cmd"], f"каталог данных резерва открыт процессу: {run['cmd']}"
     binds = [c for c in run["cmd"] if c.startswith("BindReadOnlyPaths=")]
     assert binds == [f"BindReadOnlyPaths=-{data}/reserve/guest.pkg -{data}/reserve/jrn"], \

@@ -1,28 +1,24 @@
-"""infra/systemd: start / stop / reset_failed, restart / enable / disable /
-daemon_reload и живость гостя резерва через is_active.
+"""infra/systemd: перезапуск и автозагрузка юнитов гостевого экземпляра (он к службе
+хоста не ходит); живость гостя резерва — у службы хоста.
 
-restart, enable, disable и daemon-reload отдают итог целиком (код и вывод):
-вызывающие — перезапуск dnsmasq списков, включение nftables, перезапуск
-агента командой подключения — показывают человеку хвост stderr и держат свои
-прежние потолки (снятие интерфейса после переезда перешло к core:
+restart отдаёт итог целиком (код и вывод): вызывающий — перезапуск резолвера
+зоны гостем — показывает человеку хвост stderr и держит свой прежний потолок
+(снятие интерфейса после переезда перешло к core:
 tests/unit/test_core_iface_life.py; юнит обвязки
 шлюза — перечитывание и реассерт — перешёл к core: tests/unit/test_core_unit.py; наличие юнита dnsmasq при
 развёртывании РФ-доступа спрашивает тоже core: tests/unit/test_core_route_provision.py). Сторож: прямых `systemctl restart|enable|
 disable|daemon-reload` вне infra/systemd больше нет (кроме перечисленных ниже).
 
-Что стережём: каждый вызов systemctl — с потолком; start с ненулевым кодом —
-SubprocessError «код N» (как у копий в резерве, которые ловят именно его), stop
-и reset-failed — код возврата без исключения (юнита нет или он не в failed —
-не отказ); нет systemctl или завис — исключение ОС/таймаута как есть, решает
-вызывающий. Живость гостя (rsvzone.guest_unit_active) — у core: `is-active` с потолком
-15 с, молчащий systemctl — «не жив», а не исключение. Включение службы
-nftables при первой постановке таблицы файервола — у core, с коротким потолком.
+Что стережём: каждый вызов systemctl — с потолком; нет systemctl или завис —
+исключение ОС/таймаута как есть, решает вызывающий. Живость гостя
+(rsvzone.guest_unit_active) — у core: `is-active` с потолком, молчащий systemctl
+— «не жив», а не исключение. Включение службы nftables при первой постановке
+таблицы файервола — у core, с коротким потолком. Остановки, сброса, включения и
+перечитывания юнитов в модуле нет: хост ходит за ними к службе хоста.
 
-Цена ошибки: start, принявший ненулевой код за успех, — резерв считает гостя
-поднятым, а гость не отвечает; вызов без потолка — повисший на
-D-Bus systemctl держит такт резерва без предела; исключение из
-guest_unit_active — такт приёма падает вместо повторного пуска гостя;
-потерянный stderr перезапуска — «не перезапустить dnsmasq» без причины.
+Цена ошибки: вызов без потолка — повисший на D-Bus systemctl держит поток без
+предела; исключение из guest_unit_active — такт приёма падает вместо повторного
+пуска гостя; потерянный stderr перезапуска — «не перезапустить dnsmasq» без причины.
 """
 from __future__ import annotations
 
@@ -51,31 +47,26 @@ def _rec(monkeypatch, rc=0, exc=None):
     return seen
 
 
-def test_stop_and_reset_failed_call_systemctl_with_a_ceiling(monkeypatch):
-    seen = _rec(monkeypatch)
-    assert systemd.stop("awg-guest.service") == 0
-    assert systemd.reset_failed("awg-guest.service", timeout=5) == 0
-    assert seen == [(["systemctl", "stop", "awg-guest.service"], 60),
-                    (["systemctl", "reset-failed", "awg-guest.service"], 5)]
-
-
-def test_a_failed_stop_is_a_code(monkeypatch):
-    _rec(monkeypatch, rc=5)
-    assert systemd.stop("x.service") == 5 and systemd.reset_failed("x.service") == 5
-
-
 def test_there_is_no_start_helper():
     """Пуск юнитов машина резерва делает сама (тесты наблюдают его подменой в её модулях):
     помощник пуска без вызывающих — мёртвый код."""
     assert not hasattr(systemd, "start")
 
 
-@pytest.mark.parametrize("exc", [FileNotFoundError(2, "systemctl"), subprocess.TimeoutExpired(["systemctl"], 60)])
-def test_no_systemctl_or_a_hang_reaches_the_caller(monkeypatch, exc):
-    _rec(monkeypatch, exc=exc)
-    for call in (systemd.stop, systemd.reset_failed):
-        with pytest.raises((OSError, subprocess.SubprocessError)):
-            call("x.service")
+def test_only_the_guest_helpers_are_left():
+    """Остановка, сброс, включение, выключение и перечитывание юнитов вызывающих в
+    продукте не имели — сняты; осталось то, что зовёт гостевой экземпляр."""
+    assert systemd.__all__ == ["enabled_state", "restart"]
+    for name in ("is_active", "stop", "reset_failed", "enable", "disable", "daemon_reload"):
+        assert not hasattr(systemd, name), name
+
+
+def test_the_enabled_state_is_the_word_of_systemctl_with_a_ceiling(monkeypatch):
+    seen = _rec(monkeypatch)
+    assert systemd.enabled_state("awg-bot") == ""
+    assert seen == [(["systemctl", "is-enabled", "awg-bot"], 5)]
+    _rec(monkeypatch, exc=FileNotFoundError(2, "systemctl"))
+    assert systemd.enabled_state("awg-bot") == "", "нет systemctl — не узнать, а не исключение"
 
 
 @pytest.mark.parametrize("answer, want", [
@@ -94,7 +85,7 @@ def test_the_guest_unit_liveness(core_inproc, answer, want):
     assert runs == [(("systemctl", "is-active", "--quiet", rsvzone.GUEST_UNIT), 4.0)], runs
 
 
-# ── restart / enable / disable / daemon-reload ──────────────────────────────
+# ── restart ─────────────────────────────────────────────────────────────────
 
 def _host(monkeypatch, answers=None):
     """subprocess.run: запись (argv, timeout); answers — argv[:2] → (rc, stdout, stderr) или исключение."""
@@ -112,20 +103,15 @@ def _host(monkeypatch, answers=None):
     return seen
 
 
-def test_restart_enable_disable_and_reload_give_the_whole_outcome_with_a_ceiling(monkeypatch):
+def test_restart_gives_the_whole_outcome_with_a_ceiling(monkeypatch):
     seen = _host(monkeypatch, {("systemctl", "restart"): (1, b"", b"job failed")})
     proc = systemd.restart("dnsmasq", timeout=30)
     assert proc.returncode == 1 and proc.stderr == b"job failed", "отказ перезапуска — итог, не исключение"
-    assert systemd.enable("nftables").returncode == 0 and systemd.disable("awg-quick@awg1").returncode == 0
-    assert systemd.daemon_reload().returncode == 0
-    assert seen == [(["systemctl", "restart", "dnsmasq"], 30), (["systemctl", "enable", "nftables"], 30),
-                    (["systemctl", "disable", "awg-quick@awg1"], 30), (["systemctl", "daemon-reload"], 30)]
+    assert seen == [(["systemctl", "restart", "dnsmasq"], 30)]
     for exc in (FileNotFoundError(2, "systemctl"), subprocess.TimeoutExpired(["systemctl"], 30)):
-        _host(monkeypatch, {("systemctl", v): exc for v in ("restart", "enable", "disable", "daemon-reload")})
-        for call in (lambda: systemd.restart("x"), lambda: systemd.enable("x"), lambda: systemd.disable("x"),
-                     systemd.daemon_reload):
-            with pytest.raises((OSError, subprocess.SubprocessError)):
-                call()
+        _host(monkeypatch, {("systemctl", "restart"): exc})
+        with pytest.raises((OSError, subprocess.SubprocessError)):
+            systemd.restart("x")
 
 
 def test_the_lists_dnsmasq_restart_keeps_its_ceiling_and_its_reason(monkeypatch, tmp_path):

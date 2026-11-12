@@ -21,10 +21,14 @@ from pathlib import Path
 log = logging.getLogger("lab.core")
 
 
-def install(state: Path | None = None, *, tick: bool = False) -> None:
+def install(state: Path | None = None, *, tick: bool = False, awg_bot: str | None = None,
+            open_dir: str | None = None) -> None:
     """Поставить core этому процессу. `state` — каталог состояния core узла (по
     умолчанию — `core` рядом с данными узла); `tick` — вести такт сверки
-    (долгоживущему узлу — да, разовой команде — нет)."""
+    (долгоживущему узлу — да, разовой команде — нет); `awg_bot` — программа, которой
+    core ставит процесс открытия резерва (`<программа> reserve open …`; на хосте —
+    установщик поставки), `open_dir` — каталог core для входа процесса открытия и
+    временных файлов сертификата (у узлов стенда файловое пространство общее)."""
     from awgbot.common import config
     if config.GUEST:
         return
@@ -42,9 +46,12 @@ def install(state: Path | None = None, *, tick: bool = False) -> None:
     from awgbot.infra import nftguard
     nftguard.RULES_FILE = str(root / "guard.nft")
     scripts = str(Path(config.BASE_DIR) / "install") + "/"      # скрипт зоны резерва — из поставки узла
+    from awgbot.core.os.programs import AWG_BOT
+    from awgbot.core.zone.opener import OPEN_DIR
     core = server.build(_LabHost(scripts=(scripts,)), desired, awg_dir=config.AWG_DIR, state=root, scripts=scripts,
                         fw_rules=nftguard.RULES_FILE, fw_conf=str(root / "nftables.conf"),
-                        gw_lock=str(root / "awg-gw-apply.lock"))
+                        gw_lock=str(root / "awg-gw-apply.lock"), awg_bot=awg_bot or AWG_BOT,
+                        open_dir=open_dir or OPEN_DIR)
     try:
         core.restore()
     except Exception as e:                                   # noqa: BLE001 — как у процесса core: вернёт такт

@@ -22,8 +22,10 @@ from awgbot.common import timeouts
 from awgbot.core.job.model import Started
 from awgbot.core.os.host import Host, tail
 from awgbot.core.os.jobs import Jobs
+from awgbot.core.os.programs import AWG_BOT
 from awgbot.core.zone import net
-from awgbot.core.zone.model import Clone, KvLine, PeerState, Probe, QuoEnv, Script, Tool, ZoneNets
+from awgbot.core.zone.model import Clone, KvLine, OpenState, PeerState, Probe, QuoEnv, Script, Tool, WebhookCert, ZoneNets
+from awgbot.core.zone.opener import OPEN_DIR, Opener
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, IfAddr4, IfName, Port
 
@@ -123,11 +125,13 @@ def parse_kv(text: str) -> tuple[KvLine, ...]:
 
 
 class Zone:
-    def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, state: Path, links_dir: str | None = None) -> None:
+    def __init__(self, host: Host, jobs: Jobs, *, scripts: str | None, state: Path, links_dir: str | None = None,
+                 awg_bot: str = AWG_BOT, open_dir: str = OPEN_DIR) -> None:
         """`scripts` — каталог скриптов зоны и зондов (с косой чертой); нет — операции
         отказывают `unavailable`. `state` — каталог core для временных файлов (конфиг
         зонда). `links_dir` — каталог сторон постоянных линков шлюзов (по умолчанию из
-        окружения `RSV_LINKS_DIR` или умолчание)."""
+        окружения `RSV_LINKS_DIR` или умолчание). `awg_bot` — установщик поставки
+        (команда процесса открытия), `open_dir` — каталог core в памяти для его входа."""
         self._host: Final = host
         self._jobs: Final = jobs
         self._scripts: Final = scripts
@@ -138,6 +142,8 @@ class Zone:
         for name in (ZONE, QUO_NS):
             if _NAME.fullmatch(name) is None:
                 raise ValueError(f"имя пространства {name!r} не по форме")
+        self._opener: Final = Opener(host, scripts=scripts, awg_bot=awg_bot, open_dir=_dir(open_dir), run_dir=RUN_DIR,
+                                     var_dir=VAR_DIR, state_dir=STATE_DIR)
 
     # ── чтения ───────────────────────────────────────────────────────────────
     def plan(self, nets: ZoneNets) -> tuple[KvLine, ...]:
@@ -262,6 +268,22 @@ class Zone:
         done = self._host.run(["systemctl", "stop", GUEST_UNIT], timeout=UNIT_S, ok=range(256))
         if done.code != 0:
             raise ApiError("failed", {"cmd": "systemctl", "why": "stop", "code": done.code, "tail": tail(done.err or done.out)})
+
+    # ── процесс открытия резерва ─────────────────────────────────────────────
+    def open_start(self, data: str, await_k: bool, pkg_bytes: int, db_bytes: int, rep_bytes: int) -> None:
+        self._opener.start(data, await_k, pkg_bytes, db_bytes, rep_bytes)
+
+    def open_send(self, line: str) -> None:
+        self._opener.send(line)
+
+    def open_state(self) -> OpenState:
+        return self._opener.state()
+
+    def open_stop(self) -> None:
+        self._opener.stop()
+
+    def webhook_cert(self, host: str) -> WebhookCert:
+        return self._opener.webhook_cert(host)
 
     # ── зонды кворума ────────────────────────────────────────────────────────
     def quo_status(self, env: QuoEnv) -> tuple[KvLine, ...]:

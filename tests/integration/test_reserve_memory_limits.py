@@ -1,6 +1,6 @@
 """Потолки памяти зоны резерва от размера данных основы: процесс открытия
-(openproc `rsvopen_sandbox_props` — MemoryMax от размера guest.pkg,
-`rsvzone.open_memory_mb`), гость (юнит гостя — MemoryMax от
+(MemoryMax юнита от размера guest.pkg — его называет агент, юнит ставит служба
+хоста, `rsvzone.open_memory_mb`), гость (юнит гостя — MemoryMax от
 размера базы, `rsvzone.guest_memory_mb`, процесс открытия передаёт его скрипту
 зоны в GUEST_MEMORY_MB при --take; в нём — и хранилище гостя целиком, `rsvzone.store_mb`:
 страницы tmpfs, записанные гостем, числятся в memory cgroup его юнита), предупреждение
@@ -24,14 +24,17 @@ import pytest
 
 from awgbot.bot.texts.reserve.section import card_text
 from awgbot.common import config
-from awgbot.domain.services.reserve import openproc
 from awgbot.infra import rsvzone
 
 from tests.integration import _reserve_common as rc
+from tests.integration import _reserve_move as rm
+from tests.integration.test_reserve_hosting import host
 from tests.unit.test_reserve_zone_script import _unit_text
 
 pytestmark = pytest.mark.integration
 rsv = rc.rsv
+mv = rm.mv
+__all__ = ["host"]
 MB = 1024 * 1024
 
 
@@ -80,15 +83,14 @@ def test_take_passes_the_guest_ceiling_to_the_script(core_inproc):
     assert "GUEST_MEMORY_MB" not in second.env, "без значения — умолчание скрипта"
 
 
-def test_the_sandbox_ceiling_is_taken_from_the_package_size(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
-    (tmp_path / "reserve").mkdir()
-    props = openproc.rsvopen_sandbox_props(str(tmp_path))
-    assert "MemoryMax=192M" in props, "пакета нет — прежний потолок"
-    with open(tmp_path / "reserve" / "guest.pkg", "wb") as f:
+def test_the_sandbox_ceiling_is_taken_from_the_package_size(host):
+    (config.DATA_DIR / "reserve" / "guest.pkg").unlink()
+    host.svc._rsvopen_launch({})
+    assert host.spawn.unit.launches[-1].props()["MemoryMax"] == ["192M"], "пакета нет — прежний потолок"
+    with open(config.DATA_DIR / "reserve" / "guest.pkg", "wb") as f:
         f.truncate(100 * MB)
-    props = openproc.rsvopen_sandbox_props(str(tmp_path))
-    assert "MemoryMax=528M" in props, props
+    host.svc._rsvopen_launch({})
+    assert host.spawn.unit.launches[-1].props()["MemoryMax"] == ["528M"]
 
 
 def test_a_package_over_64_mb_is_a_warning_on_the_reserve_card(services, rsv):

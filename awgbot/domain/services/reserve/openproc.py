@@ -17,6 +17,7 @@ _wire.late(_m, {
     'own_host': ('awgbot.domain.services.selfhost', 'own_host'),
     'quoprobe': ('awgbot.infra', 'quoprobe'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),
+    'rsvopenctl': ('awgbot.infra', 'rsvopenctl'),
 })
 _m.ReserveOpenProcMixin = _wire.mixin('ReserveOpenProcMixin', _m, '',
     methods=(

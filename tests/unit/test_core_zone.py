@@ -172,7 +172,7 @@ def test_the_mode_times_fit_their_classes():
     assert time_ms(ops["take"]) == timeouts.CLASS_MS["script"] and Z.TAKE_S > timeouts.LOCAL_SCRIPT, \
         "take — заданием: его срок дольше класса, ответ — номер сразу"
     assert {n for n, f in ops.items() if kind_of(f) == "read"} == {"plan", "status", "guest_active", "quo_status",
-                                                                  "iface_show"}
+                                                                  "iface_show", "open_state"}
 
 
 @pytest.mark.parametrize("to", ["203.0.113.5", "203.0.113.5:0", "vps.example.org:443", "203.0.113.5:443; reboot",
@@ -469,7 +469,8 @@ def test_the_guest_unit_liveness_is_is_active_and_silence_is_not_alive(z, answer
 
 ZONE_OPS = {"plan", "status", "shell", "store_mount", "take", "serve", "relay", "relay_flush", "teardown", "wipe",
             "guest_mem", "install_tools", "guest_start", "guest_stop", "guest_active",
-            "quo_status", "quo_up", "quo_down", "quo_wipe", "iface_show", "link_del"}
+            "quo_status", "quo_up", "quo_down", "quo_wipe", "iface_show", "link_del",
+            "open_start", "open_send", "open_state", "open_stop", "webhook_cert"}
 
 
 def _link(tmp_path, host, client="agent"):
@@ -500,7 +501,7 @@ def test_each_class_sees_only_its_zone_operations(tmp_path, client):
             if e.name != "unknown_op":
                 seen.add(op)
     want = {"agent": {f"zone.{n}" for n in ZONE_OPS} | {"job.wait", "job.running"},
-            "open": {"zone.store_mount", "zone.take", "job.wait"},
+            "open": {"zone.store_mount", "zone.take", "zone.webhook_cert", "job.wait"},
             "cli": set(), "guest": set()}[client]
     assert seen == want, sorted(seen ^ want)
 

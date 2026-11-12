@@ -312,10 +312,24 @@ def collect_warnings(services, server_ok: bool | None = None) -> list[str]:
 
 
 def _unit_enabled(unit: str) -> str:
-    """Вывод `systemctl is-enabled` (enabled/disabled/not-found/…), пусто —
-    systemctl недоступен."""
-    from awgbot.infra import systemd
-    return systemd.enabled_state(unit)
+    """Автозагрузка юнита словом systemd (enabled/disabled/not-found/…); пусто — не
+    узнать. На хосте — `UnitFileState` из `unit.state` у службы хоста: юнит
+    ответил, а файла юнита нет (пустое состояние файла) — `not-found`, как
+    говорил `systemctl is-enabled`; служба хоста не ответила — пусто, замечание
+    без факта не пишем. Гостевой экземпляр службу хоста не спрашивает — прежний
+    `systemctl is-enabled` из зоны."""
+    if config.GUEST:
+        from awgbot.infra import systemd
+        return systemd.enabled_state(unit)
+    from awgbot.infra import coreclient
+    try:
+        got = coreclient.unit().state(unit if unit.endswith(".service") else f"{unit}.service")
+    except Exception as e:                       # noqa: BLE001 — проверка старт не роняет
+        log.warning("preflight: автозагрузка %s не прочитана: %s", unit, e)
+        return ""
+    if not got.active:
+        return ""                                # systemd не ответил службе хоста
+    return got.file_state or "not-found"
 
 
 def _conf_unreadable() -> str:

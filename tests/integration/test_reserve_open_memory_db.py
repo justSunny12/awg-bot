@@ -2,7 +2,8 @@
 пакета знает размер реплики (несжатой) и шлёт его необязательным полем `db_size` слова
 `pkg` (util/pairproto.py OPTIONAL, runtime/pairlink `send_package` / inbound `_in_pkg`);
 резерв хранит его в `rsv_pkg_in` (package.py `reserve_pkg_in`) и по нему ставит потолок
-памяти процесса открытия (`rsvzone.open_memory_mb`, openproc `rsvopen_sandbox_props`),
+памяти процесса открытия (`rsvzone.open_memory_mb`: размеры называет агент, потолок юнита
+ставит служба хоста),
 размер хранилища гостя при монтировании до запуска (`rsvzone.store_mb` в
 `_rsvopen_launch`) и строку памяти в карточке резерва (screen.py `_reserve_pkg_mem_view`).
 Без поля (пакет прежней основы) — всё, как раньше, от размера пакета.
@@ -34,7 +35,6 @@ import pytest
 
 from awgbot.bot.texts.reserve.section import card_text
 from awgbot.common import config
-from awgbot.domain.services.reserve import openproc
 from awgbot.infra import rsvzone
 from awgbot.util import pairproto
 from awgbot.util.rsvpkg import seal
@@ -205,13 +205,19 @@ def test_the_reserve_keeps_the_base_size_of_the_package_and_forgets_it_with_an_o
     assert services.rsv_get("rsv_pkg_in")["db_size"] == 0, "мусор записан как размер базы"
 
 
-def test_the_sandbox_ceiling_is_taken_from_the_base_size_and_from_the_package_without_it(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
-    (tmp_path / "reserve").mkdir()
-    with open(tmp_path / "reserve" / "guest.pkg", "wb") as f:
+def _ceiling(host) -> str:
+    """Потолок памяти последнего юнита процесса открытия — как его поставила служба хоста."""
+    return host.spawn.unit.launches[-1].props()["MemoryMax"][0]
+
+
+def test_the_sandbox_ceiling_is_taken_from_the_base_size_and_from_the_package_without_it(host):
+    with open(config.DATA_DIR / "reserve" / "guest.pkg", "wb") as f:
         f.truncate(1 * MB)
-    assert "MemoryMax=192M" in openproc.rsvopen_sandbox_props(str(tmp_path)), "без размера базы — по пакету"
-    assert f"MemoryMax={128 + 4 + 2 * 40}M" in openproc.rsvopen_sandbox_props(str(tmp_path), db_size=40 * MB)
+    host.svc._rsvopen_launch({})
+    assert _ceiling(host) == "192M", "без размера базы — по пакету"
+    host.svc.rsv_update("rsv_pkg_in", db_size=40 * MB)
+    host.svc._rsvopen_launch({})
+    assert _ceiling(host) == f"{128 + 4 + 2 * 40}M"
 
 
 def _rep_file(db_size: int) -> bytes:
@@ -222,17 +228,17 @@ def _rep_file(db_size: int) -> bytes:
     return blob
 
 
-def test_the_sandbox_ceiling_counts_a_snapshot_whose_base_grew_during_service(tmp_path, monkeypatch):
+def test_the_sandbox_ceiling_counts_a_snapshot_whose_base_grew_during_service(host):
     """Перезагрузка резерва посреди обслуживания: процесс открытия берёт базу из `rep.bin`, а она
     больше ушедшей в пакете — потолок по большей из баз и с файлом снимка, не по `db_size`."""
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
-    (tmp_path / "reserve").mkdir()
-    with open(tmp_path / "reserve" / "guest.pkg", "wb") as f:
+    with open(config.DATA_DIR / "reserve" / "guest.pkg", "wb") as f:
         f.truncate(1 * MB)
     rep = _rep_file(90 * MB)
     want = rsvzone.open_memory_mb(1 * MB, 90 * MB, len(rep))
     assert want == 128 + 4 * (1 + 1) + 2 * 90, want
-    assert f"MemoryMax={want}M" in openproc.rsvopen_sandbox_props(str(tmp_path), db_size=40 * MB)
+    host.svc.rsv_update("rsv_pkg_in", db_size=40 * MB)
+    host.svc._rsvopen_launch({})
+    assert _ceiling(host) == f"{want}M"
     assert rsvzone.rep_sizes() == (len(rep), 90 * MB)
     rsvzone.REP_PATH.write_bytes(b"\x00" * 100)
     assert rsvzone.rep_sizes() == (0, 0), "мусор вместо снимка — размер из чужих байт"

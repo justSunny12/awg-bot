@@ -321,8 +321,23 @@ def _rec_base(base: Path) -> Path:
     return rec
 
 
+def open_unit_kw() -> dict:
+    """Процесс открытия на стенде ставит core узла (`zone.open_start`) временным юнитом: программа —
+    пусковой файл стенда в base-rec (на хосте — установщик, `awg-bot reserve open`), он запускает
+    обёртку tests/lab/rsvopen_lab.py; каталог входа — в состоянии зоны узла: у узлов стенда файловое
+    пространство общее, а каталог данных процессу закрыт."""
+    from awgbot.infra import rsvzone
+    rec = _rec_base(Path(os.environ["AWG_BOT_CONF_DIR"]).parent / "base")
+    launcher = rec / "awg-bot"
+    launcher.write_text("#!/bin/sh\n"
+                        "# `awg-bot reserve open …` стенда: аргументы после команды — процессу открытия\n"
+                        "shift 2\n"
+                        "cd \"$(dirname \"$0\")\" && exec ./venv/bin/python -m tools.rsvopen \"$@\"\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    return {"awg_bot": str(launcher), "open_dir": str(Path(rsvzone.STATE_DIR) / "open-in")}
+
+
 def lab_world(svc, shared: Path) -> None:
-    from awgbot.domain.services.reserve import openproc
     from awgbot.util import dnsapi
     dns = LabDns(shared / "dns.json")
     for name in ("read_system", "read_authoritative", "read_authoritative_ttl", "provider_for"):
@@ -360,11 +375,14 @@ def lab_world(svc, shared: Path) -> None:
     # процесс открытия — всегда обёрткой стенда: ей нужен core в своём процессе (на хосте — сокет
     # core); мир DNS стенда обёртка берёт только при LAB_OPEN_RECORD=1 (LAB_SHARED в окружении)
     config.BASE_DIR = _rec_base(config.BASE_DIR)
-    real_props = openproc.rsvopen_sandbox_props
+    # песочницу юнита процесса открытия собирает core узла (`opener.sandbox_props`, зовётся в момент
+    # запуска): добавки стенда — к его перечню
+    from awgbot.core.zone import opener
+    real_props = opener.sandbox_props
     venv = os.environ.get("LAB_VENV", "")
     netns = os.environ.get("LAB_NETNS", "")
 
-    def props(base: str, **kw) -> list[str]:
+    def props(**kw) -> list[str]:
         extra = ["-p", "ProtectHome=tmpfs", "-p", f"BindReadOnlyPaths={venv}"] if venv else []
         # на стенде core живёт в процессе открытия и сам запускает скрипт зоны: ему нужны юниты и пространства
         extra += ["-p", "ReadWritePaths=-/etc/systemd -/run/netns"]
@@ -373,8 +391,8 @@ def lab_world(svc, shared: Path) -> None:
         if open_record:                                        # мир DNS стенда — файл общего каталога
             extra += ["-p", f"ReadWritePaths={shared}", "-p",
                       f"Environment=LAB_SHARED={shared} LAB_RECORD={os.environ.get('LAB_RECORD', '')}"]
-        return real_props(base, **kw) + extra
-    openproc.rsvopen_sandbox_props = props
+        return real_props(**kw) + extra
+    opener.sandbox_props = props
 
 
 # ── РФ-доступ узла (LAB_RT=1, s08_rf_transit) ────────────────────────────────
@@ -872,7 +890,7 @@ def main() -> None:
     if a.cmd in ("seed", "bloat", "rtseed", "run"):
         # команды прежнего слоя идут в core: узлу стенда он ставится в его же процессе
         from tests.lab import labcore
-        labcore.install(tick=a.cmd == "run")
+        labcore.install(tick=a.cmd == "run", **(open_unit_kw() if a.cmd == "run" else {}))
     if a.cmd == "setup":
         setup(a)
     elif a.cmd == "seed":

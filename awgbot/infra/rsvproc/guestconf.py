@@ -1,10 +1,7 @@
 """guestconf.py — часть пакета rsvproc (см. __init__): app.yaml гостя (разделы
 основы + ключи гостя + свои неизменяемые), самоподписанный сертификат вебхука
-на адрес резерва, пул адресов Telegram файервола хоста."""
+на адрес резерва (выпускает служба хоста), пул адресов Telegram файервола хоста."""
 from __future__ import annotations
-
-import os
-import subprocess
 
 from awgbot.infra.nftguard.common import DEFAULT_TG_POOL   # тот же список, что у файервола хоста
 from awgbot.infra.rsvproc.status import OpenError
@@ -57,22 +54,15 @@ def _guest_app_yaml(bot_conf: dict, app_guest: dict, iface: str, tz: str, extra:
 
 
 def _make_cert(self_host: str, out_dir) -> tuple[str, str]:
-    """Самоподписанный сертификат вебхука на адрес резерва (IP или имя в SAN)."""
-    import ipaddress
-    key_p, crt_p = os.path.join(out_dir, "webhook.key"), os.path.join(out_dir, "webhook.crt")
-    host = self_host or "awg-bot"
+    """Самоподписанный сертификат вебхука на адрес резерва (IP или имя в SAN) — у
+    службы хоста (`zone.webhook_cert`): `openssl` процесс открытия не запускает.
+    Ключ и сертификат ложатся в хранилище гостя (`out_dir` — оно же, путь знает
+    служба хоста); отказ — `OpenError` с её словами или хвостом `openssl`."""
+    from awgbot.infra import rsvopenctl, rsvzone
     try:
-        ipaddress.ip_address(host)
-        san = f"IP:{host}"
-    except ValueError:
-        san = f"DNS:{host}"
-    proc = subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
-                           "-nodes", "-keyout", key_p, "-out", crt_p, "-days", "3650", "-subj", f"/CN={host}",
-                           "-addext", f"subjectAltName={san}"], capture_output=True, timeout=60)
-    if proc.returncode != 0:
-        raise OpenError("сертификат вебхука не создался: " + proc.stderr.decode(errors="replace").strip()[-200:])
-    os.chmod(key_p, 0o600)
-    return key_p, crt_p
+        return rsvopenctl.webhook_cert(self_host or "awg-bot")
+    except rsvzone.ZoneError as e:
+        raise OpenError(str(e)) from None
 
 
 def _host_pool() -> list[str]:

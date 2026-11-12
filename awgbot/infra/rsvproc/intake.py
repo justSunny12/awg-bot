@@ -1,23 +1,52 @@
-"""intake.py — часть пакета rsvproc (см. __init__): вход процесса открытия из
-stdin — первая строка JSON (или весь stdin при ручном запуске), строка не
-позже срока (конверт с K от основы)."""
+"""intake.py — часть пакета rsvproc (см. __init__): вход процесса открытия и
+вторая строка (конверт с K от основы) не позже срока.
+
+Процесс запускает служба хоста: вход — файлом в её каталоге в памяти, вторая
+строка — файлом рядом, который появляется, когда агент её передал; оба процесс
+читает и удаляет. Без файла (ручной запуск `awg-bot reserve open`) — прежний
+путь: вход — первая строка stdin (или весь stdin), вторая строка — следующая
+строка stdin."""
 from __future__ import annotations
 
 import json
+import os
 import select
 import sys
 import time
 
 from awgbot.infra.rsvproc.status import OpenError
 
+LINE_POLL_S = 0.2                    # как часто процесс смотрит, не легла ли вторая строка
 
-def _read_input() -> dict:
-    """Первая строка stdin — вход. Не разобралась как строка (JSON в несколько
-    строк при ручном запуске) — дочитать до конца и разобрать целиком."""
-    raw = sys.stdin.readline()
+
+def _take(path: str) -> str:
+    """Файл от службы хоста — прочитать и удалить (секреты дольше нужного не лежат)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _read_input(path: str | None = None) -> dict:
+    """Вход: файл `path` от службы хоста; без него — первая строка stdin. Не
+    разобралась как строка (JSON в несколько строк при ручном запуске) — дочитать
+    до конца и разобрать целиком."""
+    if path:
+        try:
+            raw = _take(path)
+        except OSError as e:
+            raise OpenError(f"вход не прочитан: {e}") from e
+    else:
+        raw = sys.stdin.readline()
     try:
         data = json.loads(raw or "{}")
-    except ValueError:
+    except ValueError as e:
+        if path:
+            raise OpenError(f"вход не JSON: {e}") from e
         raw += sys.stdin.read()
         try:
             data = json.loads(raw or "{}")
@@ -28,14 +57,25 @@ def _read_input() -> dict:
     return data
 
 
-def _read_line_within(budget_s: float) -> str:
-    """Строка из stdin не позже срока; пусто — EOF (бот закрыл трубу) или срок."""
+def _read_line_within(budget_s: float, path: str | None = None) -> str:
+    """Вторая строка не позже срока: файл `path` от службы хоста (ждать его
+    появления), без него — строка stdin. Пусто — срок (или EOF stdin: бот
+    закрыл трубу при ручном запуске)."""
     deadline = time.monotonic() + budget_s
     while True:
         left = deadline - time.monotonic()
+        if path:
+            if os.path.exists(path):
+                try:
+                    return _take(path)
+                except OSError:
+                    return ""
+            if left <= 0:
+                return ""
+            time.sleep(min(left, LINE_POLL_S))
+            continue
         if left <= 0:
             return ""
         ready, _w, _x = select.select([sys.stdin], [], [], min(left, 5.0))
         if ready:
             return sys.stdin.readline()
-

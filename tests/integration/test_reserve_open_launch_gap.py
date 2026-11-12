@@ -1,7 +1,7 @@
 """Щель между переходом в taking и запуском процесса открытия (opening
 `reserve_open_by_points`, inbound `_go_launch`, openproc `_rsvopen_forget`,
 `_rsvopen_exit`): состояние taking пишется под `_LOCK`, а `_rsvopen_launch`
-(хранилище гостя, systemd-run) идёт уже после замка — такт `_tick_taking`
+(хранилище гостя, юнит у службы хоста) идёт уже после замка — такт `_tick_taking`
 из другого потока может прийти раньше, чем новый процесс ляжет в память.
 Процесс прошлого эпизода (кнопкой: дошёл до done и вышел, пока зона
 обслуживала, — его кода никто не спрашивал) к этому моменту уже забыт.
@@ -48,7 +48,7 @@ def _last_episode_by_the_button_exited(host) -> None:
     _serving(host)
     host.svc.reserve_in_tick()
     host.svc.reserve_set_in("idle", step="", reason="")
-    assert host.svc.__dict__.get("_rsvopen_proc") is not None, "процесс прошлого эпизода уже забыт — щели нет"
+    assert host.svc.__dict__.get("_rsvopen_watch") is True, "процесс прошлого эпизода уже забыт — щели нет"
 
 
 def _tick_in_the_gap(host, monkeypatch) -> list:

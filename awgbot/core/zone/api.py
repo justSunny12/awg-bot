@@ -13,8 +13,9 @@ from __future__ import annotations
 from typing import Annotated, Protocol
 
 from awgbot.core.job.model import Started
-from awgbot.core.zone.model import (ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, Clone, KvLine, PeerState, Probe, QuoEnv, Relay,
-                                    Script, Tool, ZoneNets)
+from awgbot.core.zone.model import (ADDRS, EXTRAS, KV, MEM_MB_MAX, STORE_MB_MAX, CertHost, Clone, KvLine, OpenInput,
+                                    OpenLine, OpenState, PeerState, Probe, QuoEnv, Relay, Script, Size, Tool,
+                                    WebhookCert, ZoneNets)
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfAddr4, IfName, Max, Min, Port
 
@@ -110,6 +111,47 @@ class Api(Protocol):
     @read
     def guest_active(self) -> bool:
         """Жив ли юнит гостя; systemd не ответил — ложь."""
+
+    # ── процесс открытия резерва ─────────────────────────────────────────────
+    @act
+    def open_start(self, data: OpenInput, await_k: bool, pkg_bytes: Size, db_bytes: Size, rep_bytes: Size) -> None:
+        """Запустить процесс открытия (`awg-bot reserve open`) временным юнитом
+        `awg-bot-rsvopen` с песочницей. Агент называет данные: `data` — вход процесса
+        (JSON одной строкой — секреты ложатся файлом 0600 в каталог core в памяти,
+        процесс читает его и удаляет; в аргументы и журнал вход не идёт),
+        `await_k` — процесс ждёт вторую строку (`open_send`), размеры пакета,
+        базы (большей из базы основы и снимка) и файла снимка — из них core
+        считает потолок памяти юнита. Программу, аргументы, свойства юнита и
+        окружение составляет core. Каталоги записи зоны создаются до запуска
+        (не создан — `failed{why: dir, path}`); прежний юнит процесса открытия
+        останавливается; stderr процесса — в `rsvopen.err` состояния зоны
+        (0600, с начала). Ответ — когда юнит поставлен; не поставлен,
+        `systemd-run` или установщика нет на хосте — `failed`."""
+
+    @act
+    def open_send(self, line: OpenLine) -> None:
+        """Вторая строка процессу открытия (конверт с ключом пакета) — файлом рядом
+        со входом. Процесс запущен не с ожиданием или строку уже получил —
+        `denied{why: not_waiting}`; юнит не работает — `denied{why: not_running}`;
+        systemd не ответил — `failed`."""
+
+    @read
+    def open_state(self) -> OpenState:
+        """Юнит процесса открытия: нет его, работает или завершился (с кодом и
+        итогом systemd) и хвост stderr. systemd не ответил — `failed`: «не
+        узнать» — не «не работает»."""
+
+    @act
+    def open_stop(self) -> None:
+        """Остановить юнит процесса открытия (срыв, возврат на шаге подъёма);
+        юнита нет — не отказ. Вход и конверт, не прочитанные процессом, — прочь."""
+
+    @act(time="script")
+    def webhook_cert(self, host: CertHost) -> WebhookCert:
+        """Самоподписанный сертификат вебхука гостя на адрес или имя резерва (в
+        SAN) — `openssl` у core; ключ (0600) и сертификат ложатся в хранилище
+        гостя. `host` не адрес IP и не имя DNS — `invalid`; `openssl` отказал —
+        `failed` с хвостом."""
 
     # ── зонды кворума (обе роли) ─────────────────────────────────────────────
     @read(time="apply")

@@ -1909,6 +1909,102 @@ class ZoneNet:
         return Done(0 if argv[6] in self.peers else 1, "", "")
 
 
+@dataclass(frozen=True)
+class OpenLaunch:
+    """Один запуск процесса открытия резерва: команда `systemd-run`, путь входа и
+    его байты (как их записал core), путь второй строки (`None` — её не ждут)."""
+    argv: tuple[str, ...]
+    input: str
+    data: bytes
+    line: str | None
+
+    def props(self) -> dict[str, list[str]]:
+        """Свойства `-p KEY=VALUE` команды: ключ → все значения по порядку."""
+        out: dict[str, list[str]] = {}
+        for i, a in enumerate(self.argv[:-1]):
+            if a == "-p":
+                k, _, v = self.argv[i + 1].partition("=")
+                out.setdefault(k, []).append(v)
+        return out
+
+    def args(self) -> tuple[str, ...]:
+        """Аргументы после пути установщика: `("reserve", "open", "--input", …)`."""
+        return self.argv[self.argv.index(AWG_BOT) + 1:]
+
+
+class OpenUnit:
+    """Юнит процесса открытия резерва (`awg-bot-rsvopen`) за подставным хостом.
+
+    - `systemd-run … --unit=awg-bot-rsvopen …` — запуск: в `launches` ложится
+      `OpenLaunch` со входом, который core записал файлом; `fail` — ответ
+      (`Done` или отказ хоста) вместо обычного;
+    - `systemctl show awg-bot-rsvopen.service` — свойства по `rc`: не запускался —
+      юнита нет; `None` — работает; 0 — завершился успешно (юнит «active/exited»,
+      как с `--remain-after-exit`); иначе — `failed` с этим кодом; `gone` — процесс
+      умер (итог `signal`), когда `rc` не задан;
+    - `systemctl stop awg-bot-rsvopen.service` — в `stops`.
+    `on_launch`, `on_stop` — что сделать тесту в момент запуска и остановки.
+    Вторая строка, которую core положил процессу, — `line_of(запуск)`."""
+
+    UNIT = "awg-bot-rsvopen"
+
+    def __init__(self, host, *, on_launch=None, on_stop=None):
+        self.host = host
+        self.launches: list[OpenLaunch] = []
+        self.rc: int | None = None
+        self.gone = False
+        self.fail = None
+        self.stops = 0
+        self.on_launch = on_launch
+        self.on_stop = on_stop
+        host.on(("systemd-run",), self._run)
+        host.on(("systemctl", "show", f"{self.UNIT}.service"), self._show)
+        host.on(("systemctl", "stop", f"{self.UNIT}.service"), self._stop)
+
+    def line_of(self, launch: OpenLaunch) -> bytes | None:
+        """Вторая строка, которую core положил процессу (`None` — ещё нет)."""
+        got = self.host.files.get(launch.line) if launch.line else None
+        return got.data if got is not None else None
+
+    def _run(self, argv, stdin):
+        if f"--unit={self.UNIT}" not in argv:
+            return Done(0, "", "")
+        if isinstance(self.fail, BaseException):
+            raise self.fail
+        if self.fail is not None:
+            return self.fail
+        entry = argv[argv.index("--input") + 1]
+        line = argv[argv.index("--line") + 1] if "--line" in argv else None
+        self.launches.append(OpenLaunch(tuple(argv), entry, self.host.files[entry].data, line))
+        if self.on_launch is not None:
+            self.on_launch()
+        return Done(0, "", "")
+
+    def _show(self, argv, stdin):
+        if not self.launches:
+            props = {"LoadState": "not-found", "ActiveState": "inactive", "SubState": "dead", "Result": "success",
+                     "ExecMainStatus": "0"}
+        elif self.rc is None and not self.gone:
+            props = {"LoadState": "loaded", "ActiveState": "active", "SubState": "running", "Result": "success",
+                     "ExecMainStatus": "0"}
+        elif self.rc is None:
+            props = {"LoadState": "loaded", "ActiveState": "failed", "SubState": "failed", "Result": "signal",
+                     "ExecMainStatus": "9"}
+        elif self.rc == 0:
+            props = {"LoadState": "loaded", "ActiveState": "active", "SubState": "exited", "Result": "success",
+                     "ExecMainStatus": "0"}
+        else:
+            props = {"LoadState": "loaded", "ActiveState": "failed", "SubState": "failed", "Result": "exit-code",
+                     "ExecMainStatus": str(self.rc)}
+        return Done(0, "".join(f"{k}={v}\n" for k, v in props.items()), "")
+
+    def _stop(self, argv, stdin):
+        self.stops += 1
+        if self.on_stop is not None:
+            self.on_stop()
+        return Done(0, "", "")
+
+
 def wgkey(tag: str) -> str:
     """Заглушка открытого ключа по форме WireGuard (43 знака base64 и «=») с
     узнаваемым началом `tag`: core не отдаёт пиров с ключом не по форме, а по

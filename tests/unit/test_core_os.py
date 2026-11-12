@@ -857,11 +857,12 @@ def test_programs_core_may_run_are_exactly_these():
     `omv-confdbadm` — порт sshd хоста: кто слушает, проверка конфига, база OMV;
     `smartctl`, `vcgencmd` и `modinfo` — факты о хосте: вердикт SMART, слово
     питания платы, версия модуля ядра AWG. `systemd-run` — только команды
-    установщика временным юнитом (они останавливают и сам core). Установщик —
+    установщика временным юнитом (они останавливают и сам core) и процесс
+    открытия резерва; `openssl` — только сертификат вебхука гостя. Установщик —
     помощником, полным путём."""
     from awgbot.core.os.programs import PROGRAMS
     assert PROGRAMS == frozenset({"apt-get", "awg", "awg-quick", "avahi-browse", "dig", "dnsmasq", "ip", "ipset", "iptables",
-                                  "modinfo", "nft", "omv-confdbadm", "ping", "smartctl", "ss", "sshd", "systemctl",
-                                  "systemd-run", "vcgencmd"}), sorted(PROGRAMS)
+                                  "modinfo", "nft", "omv-confdbadm", "openssl", "ping", "smartctl", "ss", "sshd",
+                                  "systemctl", "systemd-run", "vcgencmd"}), sorted(PROGRAMS)
     from awgbot.core.os import programs
     assert programs.AWG_BOT == "/usr/local/bin/awg-bot" and programs.AWG_BOT not in programs.LAN_HELPERS

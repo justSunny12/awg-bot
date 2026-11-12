@@ -167,6 +167,8 @@ def test_both_zone_units_cannot_reach_the_agent_socket(tmp_path):
 
 
 def test_the_opening_process_protects_control_groups(tmp_path):
-    from awgbot.domain.services.reserve import openproc
-    props = openproc.rsvopen_sandbox_props(str(tmp_path))
+    from awgbot.core.zone import opener as O
+    from awgbot.core.zone import ops as Z
+    props = O.sandbox_props(base=str(tmp_path), data_dir=O.APP_DATA_DIR, env_file=O.APP_ENV_FILE, run_dir=Z.RUN_DIR,
+                            var_dir=Z.VAR_DIR, state_dir=Z.STATE_DIR, open_dir=O.OPEN_DIR, memory_mb=192)
     assert "ProtectControlGroups=yes" in props, props

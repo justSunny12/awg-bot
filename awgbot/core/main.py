@@ -139,7 +139,8 @@ async def serve(conf: Settings, stop: asyncio.Event) -> None:
     desired.open()
     core = server.build(LinuxHost(scripts=(conf.scripts,), helpers=(*LAN_HELPERS, conf.awg_bot)), desired,
                         awg_dir=conf.awg_dir, state=conf.state, awg_bot=conf.awg_bot,
-                        scripts=conf.scripts, dnsmasq_conf=conf.dnsmasq_conf, dnsmasq_unit=conf.dnsmasq_unit)
+                        scripts=conf.scripts, dnsmasq_conf=conf.dnsmasq_conf, dnsmasq_unit=conf.dnsmasq_unit,
+                        open_dir=os.path.dirname(conf.sock) + "/rsvopen")   # каталог сокета — в памяти (RuntimeDirectory)
     try:
         await asyncio.to_thread(core.restore)                    # ограждающие ресурсы — до первой команды
     except ApiError as e:                                        # отказ хоста — строкой: трасса о нём ничего не скажет
