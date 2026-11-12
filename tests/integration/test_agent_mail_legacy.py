@@ -88,7 +88,9 @@ def test_the_gateway_builds_the_mail_module_alone_without_subscriptions(tmp_path
         gw = GatewayServices(db)
         m = agentports_mail.mail_of(gw)
         assert m is agentports_mail.mail_of(gw) and m._resumer is None
-        assert not hasattr(gw, "agent"), "у шлюза собрался агент целиком"
+        # своя сборка агента у шлюза есть (идентичность, права), но почте она не нужна — и не собирается ради неё
+        assert "agent" not in vars(gw), "почта шлюза собрала агента"
+        assert not hasattr(gw.agent, "subscription") and not hasattr(gw.agent, "mail"), "у шлюза — модули сервера"
         _save(gw)
         assert gw.email_account().password == BOX.password and gw.email_resume_enabled()
         imap.subjects = ["DUMMYCODE"]
