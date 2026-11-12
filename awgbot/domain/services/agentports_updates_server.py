@@ -43,10 +43,21 @@ def _coded(e: Exception) -> ApiError:
     if isinstance(e, install.Refusal):
         return self_ops.refusal(e.refused)
     if isinstance(e, UpdateError):
-        return ApiError("failed", {"why": FETCH_FAILED})
+        return ApiError("failed", {"why": FETCH_FAILED, **_said(e)})
     if isinstance(e, ServiceError) and config.GUEST:
         return ApiError("failed", {"why": GUEST})
-    return ApiError("internal", {})
+    return ApiError("internal", _said(e))
+
+
+SAID_MAX = 300                     # знаков слов отказа рядом с кодом — как хранил их ход
+
+
+def _said(e: Exception) -> dict:
+    """Слова отказа прежнего пути рядом с кодом (`said`): у отказа сети и у сбоя
+    вне договора код один на все случаи, а человеку нужна сама причина («GitHub
+    HTTP 500», «sha256 не совпал…») — её и показывает край; пусто — слова кода."""
+    text = " ".join(str(e).split())[:SAID_MAX]
+    return {"said": text} if text else {}
 
 
 class _Marks:

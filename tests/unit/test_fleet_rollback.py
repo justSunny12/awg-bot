@@ -210,9 +210,9 @@ def test_a_server_step_that_does_not_start_rolls_back_what_was_done(fleet):
     fleet.mp.setattr(fleet.s, "apply_update", boom)
     out = fleet.s.fleet_server_act(out)
     run = fleet.run()
-    # архив не скачался — код отказа применения; слова сети — в строке журнала шага
+    # архив не скачался — код отказа применения, слова сети — рядом с ним: их и видит человек
     assert run["state"] == "rolled_back" and run["steps"] == []
-    assert run["reason"] == {"why": "server_apply_failed", "detail": "fetch_failed"}
+    assert run["reason"] == {"why": "server_apply_failed", "detail": "fetch_failed", "data": {"said": "GitHub HTTP 500"}}
 
 
 def test_retry_starts_the_whole_fleet_again_from_what_stands(fleet):

@@ -42,7 +42,8 @@ _CODE = re.compile(r"[a-z][a-z0-9_]*")                  # код отказа; �
 def _apply_words(code: str, data: dict) -> str:
     """Ступень сервера не запустилась — словами по коду отказа применения и его
     данным: те же слова, что давал отказ прежнего пути (резерв, переезд, проверка
-    архива и отказ службы хоста); сеть и прочий сбой — общими словами кода."""
+    архива и отказ службы хоста); сеть и прочий сбой — словами самого отказа, когда
+    они сохранены рядом с кодом, иначе общими словами кода."""
     from awgbot.agent.reserve.journal.tail import C9_WAIT_REFUSED, OWN_TAIL_REFUSED
     from awgbot.agent.reserve.move.away import AWAY_REFUSED, HOSTING_REFUSED
     from awgbot.infra.updates import install
@@ -62,10 +63,12 @@ def _apply_words(code: str, data: dict) -> str:
         return blocked_words(Blocked(why="migration_generation", tag=str(data.get("tag") or ""),
                                      generation=int(data.get("generation") or 0),
                                      release_generation=int(data.get("release_generation") or 0)))
+    # сеть и сбой вне договора: код один на все случаи — показываются слова самого отказа,
+    # если шаг их сохранил рядом с кодом (`said`), иначе общие слова кода
     if code == FETCH_FAILED:
-        return notes_.SERVER_APPLY_FETCH_FAILED
+        return str(data.get("said") or "") or notes_.SERVER_APPLY_FETCH_FAILED
     if code == "internal":
-        return notes_.SERVER_APPLY_INTERNAL
+        return str(data.get("said") or "") or notes_.SERVER_APPLY_INTERNAL
     if code == "invalid":                                 # аргумент не по договору — его словами
         return install.arg_words(str(data.get("detail") or ""))
     if code in _ARCHIVE:                                   # архив не принят службой хоста — её код проверки

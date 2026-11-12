@@ -85,9 +85,10 @@ CASES = {
              lambda: install.words(body.Refused("remote", "apply", RemoteError("busy", {"why": "install"})))),
     "arg": (lambda: _refusal("arg", error=ValueError("DUMMY")), "invalid", {"detail": "DUMMY"},
             lambda: install.words(body.Refused("arg", "apply", ValueError("DUMMY")))),
-    "network": (lambda: updates.UpdateError("DUMMY-NET"), "fetch_failed", {},
-                lambda: notes_.SERVER_APPLY_FETCH_FAILED),
-    "other": (lambda: RuntimeError("DUMMY-NET"), "internal", {}, lambda: notes_.SERVER_APPLY_INTERNAL),
+    # сеть и сбой вне договора: код один, слова самого отказа — рядом с ним и на экране
+    "network": (lambda: updates.UpdateError("DUMMY-NET"), "fetch_failed", {"said": "DUMMY-NET"}, lambda: "DUMMY-NET"),
+    "other": (lambda: RuntimeError("DUMMY-NET"), "internal", {"said": "DUMMY-NET"}, lambda: "DUMMY-NET"),
+    "wordless": (lambda: RuntimeError(""), "internal", {}, lambda: notes_.SERVER_APPLY_INTERNAL),
 }
 
 
