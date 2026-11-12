@@ -147,6 +147,12 @@ def card_text(d: dict, bot_username: str = "") -> str:
         keep = d.get("in_keep") or {}                         # запись уже здесь, приём сорвался — доделываю
         if keep.get("k") in _KEEP_LINES:
             lines.append(f"└ ⚠️ {_KEEP_LINES[keep['k']][0]}: {_why(keep.get('why') or '')} — {_KEEP_LINES[keep['k']][1]}")
+        ro = d.get("in_ro") or {}
+        if ro.get("e"):                                       # эпоху после гостевого экземпляра взяла основа
+            since = _date(str(ro.get("at") or ""))
+            lines.append("└ ⚠️ гостевой экземпляр только читает" + (f" с {_e(since)}" if since else "")
+                         + f": эпоху взял {_n(name)} — решения его пользователей не сохраняются, пока {_n(name)} "
+                         "не вернётся на связь")
     elif inn == "relay":
         lines.append(f"📥 Пользователи {_n(name)}: возвращаются к нему — пересылка до {_e(_date(d.get('in_relay_until') or ''))}")
     else:

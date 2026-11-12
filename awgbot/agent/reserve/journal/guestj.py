@@ -7,8 +7,11 @@ guestj.py — часть пакета journal (см. __init__): гость
 основы) — гость следует за основой (её события приходят через бот резерва),
 пока основа не передаст бота (`released{epoch, last}`): догнал по `last` —
 эпоха его, отметка «ставь вебхук». Основа умерла, не передав бота
-(`takeover` от бота резерва), — эпоха + 1 его. Вебхук гость с журналом
-ставит только держателем.
+(`takeover` от бота резерва), — эпоха + 1 его. Эпоху после гостя взяла основа
+(`jstale`, проба кворума) — гость только читает и говорит об этом боту резерва
+(`jro{e, at}`); вернуть ему право записи может только администратор резерва
+(`takeover{rearm}`), повтор обычного `takeover` её не перекрывает. Вебхук гость
+с журналом ставит только держателем.
 
 Держатель пишет решения; события (захват с секретами и историей — гость) и
 пачки счётчиков клона (сторона b) ложатся его журналом данных на диск
@@ -204,6 +207,8 @@ def guest_jrn_in(self, kind: str, body: dict) -> list[tuple[str, dict]]:
             s["need_at"] = 0.0
             return self._gj_catch_up(s, self.db.jrn_meta(), time.monotonic())
         if kind == "takeover":
+            if body.get("rearm") is True:
+                return self._gj_rearm()                   # администратор резерва вернул право записи
             return self._gj_takeover()
         if kind == "jtail":                                # хвост основы после аварии — держатель здесь
             return [(a[1], a[2]) for a in self.reserve_tail_in(body) if a[0] == "guest_send"]
@@ -240,16 +245,58 @@ def _gj_takeover(self) -> list[tuple[str, dict]]:
         self.__dict__["_gj_take_tg"] = True
     return []
 
+def _gj_rearm(self) -> list[tuple[str, dict]]:
+    """`takeover{rearm}`: администратор резерва вернул право записи — основа взяла эпоху после меня и
+    снова пропала (её не видно дольше порога живости). Отметка уступки — снята, эпоха + 1 моя с
+    последнего применённого, вебхук — сюда, как при «основа не передала бота»; боту резерва —
+    `jro{e: 0}`. Держатель уже я — ничего; отметки уступки нет — обычные правила `takeover`."""
+    meta = self.db.jrn_meta()
+    if meta["holder"] == "self":
+        return []
+    e = self._gj_yielded()
+    if not e:
+        return self._gj_takeover()
+    if not epoch_sane(int(meta["epoch"]), e):
+        log.warning("гость: эпоха %s при отметке уступки %s — вне разумного, право записи не беру", meta["epoch"], e)
+        return []
+    got = self.db.jrn_pass(holder="self", role="holder", why="администратор резерва вернул право записи",
+                           fork_i=int(meta["applied"]))
+    if got is None:
+        return []
+    # эпоха — до снятия отметок: не встала — отметки на месте, и повтор слова о том же не перекроет её
+    self._gj_yielded_put(0)
+    if self.rsv_get("rsv_qlog").get("adopted"):
+        self.rsv_update("rsv_qlog", adopted=None)
+    self.__dict__.pop("_gj_yield_told", None)
+    log.warning("гость: администратор резерва вернул право записи — эпоха %s здесь (после эпохи %s основы)",
+                got["epoch"], e)
+    self._gj()["released"] = None
+    self.__dict__["_gj_take_tg"] = True
+    return [("jro", {"e": 0})]
+
+def guest_jrn_ro(self) -> dict:
+    """Слово `jro` боту резерва: эпоху после меня взяла основа, и я не пишу — `{e, at}` (её эпоха и
+    когда уступил); иначе `{e: 0}`. Держатель — я (и огороженный кворумом или отметкой «вебхук
+    не здесь») — не уступка: `{e: 0}`."""
+    if not self.guest_jrn_on() or self.db.jrn_meta()["holder"] == "self":
+        return {"e": 0}
+    mark = self._gj_yield_mark()
+    return {"e": int(mark.get("e") or 0), "at": str(mark.get("at") or "")} if mark else {"e": 0}
+
+def _gj_yield_mark(self) -> dict:
+    """Отметка уступки (`rsv_qlog.yielded` или `adopted`) с эпохой; нет — пусто."""
+    qlog = self.rsv_get("rsv_qlog")
+    for key in ("yielded", "adopted"):
+        mark = qlog.get(key) or {}
+        if int(mark.get("e") or 0):
+            return dict(mark)
+    return {}
+
 def _gj_yielded(self) -> int:
     """Эпоха, которую основа взяла после того, как её держал гость (0 — не брала). Отметка — в базе
     гостя (`rsv_qlog`: `yielded` — по `jstale`, `adopted` — по пробе кворума), переживает перезапуск
     юнита и уходит с хранилищем зоны."""
-    qlog = self.rsv_get("rsv_qlog")
-    for key in ("yielded", "adopted"):
-        e = int((qlog.get(key) or {}).get("e") or 0)
-        if e:
-            return e
-    return 0
+    return int(self._gj_yield_mark().get("e") or 0)
 
 def _gj_yielded_put(self, e: int) -> None:
     if e:

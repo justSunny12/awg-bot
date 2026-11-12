@@ -12,7 +12,11 @@ handover.py — часть пакета journal (см. __init__): передач
   последние записи (не дольше JRN_DRAIN_S гостя), уходит в следование и говорит
   `released{epoch, last}`; основа берёт эпоху, догнав по `last` (иначе — `jneed`
   раз в JRN_NEED_S, по сроку шага — без недостающего), — без слияния и
-  перезапуска, отчёт Т-РУ5б — сводка эпохи.
+  перезапуска, отчёт Т-РУ5б — сводка эпохи;
+- гость только читает (основа взяла эпоху после него и снова пропала): факт —
+  его словом `jro{e, at}` в `rsv_in.guest_ro` до конца приёма; право записи
+  ему возвращает только администратор резерва — `takeover{rearm}`, пока приём
+  идёт и второй сервер недоступен.
 """
 from __future__ import annotations
 
@@ -24,6 +28,8 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
+HOSTING: Any = None                                 # awgbot.domain.services.reserve.state.HOSTING
+_LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 RELEASED_WAIT_S: Any = None                         # awgbot.domain.services.reserve.outbound.RELEASED_WAIT_S
 timeutil: Any = None                                # awgbot.util.timeutil
 event: Any = None                                   # awgbot.util.rsvjrn.event — в момент вызова
@@ -191,3 +197,72 @@ def _jrn_back_take(self, epoch: int, last: int) -> list[tuple]:
     self.reserve_monthly_settle()
     self._out_step("take_tg", take_tg_tries=0, take_tg_told=False)   # эпоха — здесь (reserve_epoch_sync)
     return [("take_tg",), ("live",)]
+
+# ── гость только читает: факт и возврат права записи ────────────────────
+REARM_WORD = ("takeover", {"rearm": True})
+
+def reserve_guest_ro_in(self, body: dict) -> None:
+    """Слово гостя `jro{e, at}` (на каждый hello и по смене): эпоху `e` после него взяла основа, он
+    не пишет; `e` 0 — пишет снова или уступки не было. Факт — `rsv_in.guest_ro`, только пока приём
+    идёт; то же значение второй раз не пишется."""
+    try:
+        e = int((body or {}).get("e") or 0)
+    except (TypeError, ValueError):
+        e = 0
+    with _LOCK:
+        inn = self._inn()
+        cur = inn.get("guest_ro") or None
+        if str(inn.get("state") or "") not in HOSTING:
+            return
+        if e <= 0:
+            if cur:
+                self.rsv_update("rsv_in", guest_ro=None)
+                log.info("резерв: гостевой экземпляр «%s» снова пишет решения", self.reserve_peer_name())
+            return
+        new = {"e": e, "at": str((body or {}).get("at") or "")[:40]}
+        if cur == new:
+            return
+        self.rsv_update("rsv_in", guest_ro=new)
+    log.warning("резерв: гостевой экземпляр «%s» только читает — эпоху %s взяла основа", self.reserve_peer_name(), e)
+
+def reserve_guest_ro_view(self) -> dict:
+    """Факт «гостевой экземпляр только читает» для карточки: `{e, at}`, пока пользователи второй стороны
+    здесь и не возвращаются (serving: на возврате гость отдаёт эпоху сам — это не уступка); иначе пусто."""
+    inn = self._inn()
+    ro = inn.get("guest_ro") or {}
+    if str(inn.get("state") or "") != "serving" or not isinstance(ro, dict) or not int(ro.get("e") or 0):
+        return {}
+    return {"e": int(ro["e"]), "at": str(ro.get("at") or "")}
+
+def reserve_guest_rearm_check(self) -> str:
+    """Можно ли вернуть гостю право записи: пусто — можно; иначе код — приём не идёт (`not_serving`),
+    гость не сказал, что только читает (`not_ro`), второй сервер не недоступен (`peer_seen`)."""
+    if str(self._inn().get("state") or "") != "serving":
+        return "not_serving"
+    if not self.reserve_guest_ro_view():
+        return "not_ro"
+    if self.reserve_peer_seen() != "down":
+        return "peer_seen"
+    return ""
+
+def reserve_guest_rearm_take(self) -> dict | None:
+    """Нажатие «да»: проверка заново и снятие факта — под одним замком (второе нажатие видит факт
+    снятым и слова гостю не даёт). `{word, ro}` — слово гостю и снятый факт (для `undo`, если слово
+    не ушло); устарело — None, ничего не меняется."""
+    with _LOCK:
+        why = self.reserve_guest_rearm_check()
+        if why:
+            log.info("резерв: вернуть право записи гостевому экземпляру — устарело (%s)", why)
+            return None
+        ro = self.reserve_guest_ro_view()
+        self.rsv_update("rsv_in", guest_ro=None)
+    log.warning("резерв: администратор вернул право записи гостевому экземпляру «%s» (эпоха основы %s)",
+                self.reserve_peer_name(), ro.get("e"))
+    return {"word": (REARM_WORD[0], dict(REARM_WORD[1])), "ro": ro}
+
+def reserve_guest_rearm_undo(self, ro: dict) -> None:
+    """Слово гостю не ушло — факт обратно, если приём идёт и гость за это время не сказал своё."""
+    with _LOCK:
+        inn = self._inn()
+        if str(inn.get("state") or "") in HOSTING and not inn.get("guest_ro") and int((ro or {}).get("e") or 0):
+            self.rsv_update("rsv_in", guest_ro={"e": int(ro["e"]), "at": str(ro.get("at") or "")})

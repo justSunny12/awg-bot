@@ -13,6 +13,8 @@ from awgbot.agent.reserve.journal import handover as _m
 from awgbot.domain.services.reserve import _wire
 
 _wire.inject(_m, {
+    'HOSTING': ('awgbot.domain.services.reserve.state', 'HOSTING'),
+    '_LOCK': ('awgbot.domain.services.reserve.state', '_LOCK'),
     'RELEASED_WAIT_S': ('awgbot.domain.services.reserve.outbound', 'RELEASED_WAIT_S'),
     'timeutil': ('awgbot.util', 'timeutil'),
 })
@@ -24,7 +26,9 @@ _m.ReserveHandoverMixin = _wire.mixin('ReserveHandoverMixin', _m, '',
     methods=(
         '_release_jrn', 'reserve_released_jrn_store', 'reserve_guest_hello_jrn',
         'reserve_guest_journal_release', 'reserve_guest_released_jrn', 'reserve_released_jrn_in',
-        '_jrn_back_caught_up', 'reserve_jrn_back_tick', '_jrn_back_take',
+        '_jrn_back_caught_up', 'reserve_jrn_back_tick', '_jrn_back_take', 'reserve_guest_ro_in',
+        'reserve_guest_ro_view', 'reserve_guest_rearm_check', 'reserve_guest_rearm_take',
+        'reserve_guest_rearm_undo',
     ),
 )
 sys.modules[__name__] = _m

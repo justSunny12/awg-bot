@@ -25,8 +25,9 @@ RESERVE = ROOT / "awgbot" / "domain" / "services" / "reserve"
 MOVED = ROOT / "awgbot" / "agent" / "reserve"            # тела, переехавшие в модули агента
 # Кортежи того же вида, но не действия этого исполнителя: пробы кворума
 # (исполняет runtime/quorum до передачи остального сюда) и слова журнала гостя
-# (их отправляет вызывающий как ("send", вид, тело)).
-NOT_ACTIONS = {"probe", "jev", "jcnt", "jneed"}
+# (их отправляет вызывающий как ("send", вид, тело)); `jro` — ответ гостя боту резерва
+# на `takeover{rearm}`, его отправляет клиент локального канала тем же путём.
+NOT_ACTIONS = {"probe", "jev", "jcnt", "jneed", "jro"}
 
 
 def _kinds() -> dict[str, set[str]]:

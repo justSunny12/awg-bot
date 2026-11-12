@@ -91,6 +91,8 @@ def reserve_card_data(self) -> dict:
             "pkg_mem": self._reserve_pkg_mem_view(),
             "in_tg_wait": str(self.rsv_get("rsv_in").get("tg_wait") or "") if self.reserve_in_tg() == "wait" else "",
             "in_keep": self.reserve_in_keep(),
+            # гостевой экземпляр только читает (эпоху после него взяла основа) и можно ли вернуть ему запись
+            "in_ro": self.reserve_guest_ro_view(), "in_rearm": not self.reserve_guest_rearm_check(),
             "quorum": self._quorum_card_safe(),
             "pult": self.reserve_pult_view(),               # Telegram моего бота здесь, пользователи у резерва
             "peer_pult": bool(self.reserve_hosting() and self.reserve_pult_hold_why())}   # …и наоборот

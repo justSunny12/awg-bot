@@ -1,6 +1,7 @@
 """guest.py — раздел «🛟 Резерв» в госте:
 карточка со статусом (Т-РГ3) и «↩️ Вернуть пользователей», когда основа снова в
-строю и рычаг «по кнопке» (сам возврат — этап возврата, здесь — экран)."""
+строю и рычаг «по кнопке» (сам возврат — этап возврата, здесь — экран); у бота
+резерва — «✍️ Вернуть запись гостю» (слово гостю по локальному каналу)."""
 from __future__ import annotations
 
 from aiogram import F
@@ -9,7 +10,7 @@ from aiogram.types import CallbackQuery
 from awgbot.bot.callbacks import RsvCB
 from awgbot.bot.handlers.common import call, edit
 from awgbot.bot.keyboards import reserve as rkb
-from awgbot.bot.texts.reserve import guest as gt
+from awgbot.bot.texts.reserve import guest as gt, section as st_t
 from awgbot.common import config
 
 from .._router import router
@@ -56,6 +57,47 @@ async def back_go(cb: CallbackQuery, services, **_):
         return
     await _render(cb, "rsv", services)
     await cb.answer("Просьба о возврате отправлена")
+
+
+# ── бот резерва: вернуть запись гостевому экземпляру ────────────────────────
+
+@router.callback_query(RsvCB.filter(F.action == "rearm"))
+async def rearm_ask(cb: CallbackQuery, services, **_):
+    """«✍️ Вернуть запись гостю» в карточке бота резерва: гостевой экземпляр второй стороны только
+    читает, а она недоступна — диалог с ценой. Роутер раздела пускает только администратора этого
+    сервера (не роль администратора второго): решение о данных, которые лежат у него."""
+    if await call(services.reserve_guest_rearm_check):
+        await _render(cb, "rsv", services)
+        await cb.answer(st_t.REARM_STALE, show_alert=True)
+        return
+    ro = await call(services.reserve_guest_ro_view)
+    await edit(cb, st_t.rearm_dialog(await call(services.reserve_peer_name), str(ro.get("at") or "")),
+               rkb.confirm_rearm())
+    await cb.answer()
+
+
+@router.callback_query(RsvCB.filter(F.action == "rearm_yes"))
+async def rearm_go(cb: CallbackQuery, services, **_):
+    """«Да»: условия — заново и снятие факта одним шагом (второе нажатие слова гостю не даёт);
+    `takeover{rearm}` — гостю по локальному каналу напрямую, а не через исполнителя действий: итог
+    отправки нужен здесь — не ушло, и факт возвращается, а человек видит, что связи нет."""
+    from awgbot.runtime.pairlink import guestctl
+    srv = guestctl.server()
+    if srv is None or not srv.connected():
+        await cb.answer(st_t.REARM_NO_LINK, show_alert=True)
+        return
+    took = await call(services.reserve_guest_rearm_take)
+    if took is None:
+        await _render(cb, "rsv", services)
+        await cb.answer(st_t.REARM_STALE, show_alert=True)
+        return
+    kind, body = took["word"]
+    if not await srv.send(kind, body):
+        await call(services.reserve_guest_rearm_undo, took["ro"])
+        await cb.answer(st_t.REARM_NO_LINK, show_alert=True)
+        return
+    await _render(cb, "rsv", services)
+    await cb.answer(st_t.REARM_DONE)
 
 
 @router.callback_query(RsvCB.filter(F.action == "refresh"))

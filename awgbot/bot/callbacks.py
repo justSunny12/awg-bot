@@ -332,7 +332,8 @@ class RsvCB(CallbackData, prefix="rsv"):
     принятия), connect («🛟 Подключиться»), ready (тумблер готовности),
     rfmine (тумблер в карточке), ret (рычаг возврата), emerg («🆘 На крайний
     случай»), show_code, code_mail («✉️ Отправить на e-mail» под сообщением с
-    кодом), new_code, unpair, unpair_yes. pid — id приглашения:
+    кодом), new_code, unpair, unpair_yes, rearm и rearm_yes («✍️ Вернуть запись
+    гостю» и подтверждение). pid — id приглашения:
     кнопка относится только к своему приглашению."""
     action: str
     pid: str = ""

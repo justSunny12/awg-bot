@@ -64,13 +64,16 @@ def final() -> InlineKeyboardMarkup:
 
 def card(*, ready: bool, rf_on: bool, has_gateway: bool, ret_immediate: bool, name: str = "",
          can_move: bool = False, can_evict: bool = False, can_return: bool = False,
-         self_admin: bool = False, can_force: bool = False, pult: bool = False) -> InlineKeyboardMarkup:
+         self_admin: bool = False, can_force: bool = False, pult: bool = False,
+         can_rearm: bool = False) -> InlineKeyboardMarkup:
     """Кнопки переезда видны, только когда действие возможно; невозможное —
     строкой причины в карточке. Пульт у основы (`pult`: Telegram бота здесь,
     пользователи на резерве) — рычаг «вернуть без резерва» словами «↩️ Вернуть
     пользователей сюда» (те же проверки; нажатие при невозможном — всплывашка с
     причиной) и «📤 Вернуть бота на «Beta»»; резерв на связи и обычный возврат
-    возможен — вместо рычага обычный «↩️ Вернуть пользователей»."""
+    возможен — вместо рычага обычный «↩️ Вернуть пользователей». Гостевой экземпляр второй
+    стороны только читает, а она недоступна (`can_rearm`) — «✍️ Вернуть запись гостю» рядом
+    с прочими действиями приёма."""
     return ui.rows(
         (f"🔀 Переезд на «{name}»", RsvCB(action="move")) if can_move else None,
         ("↩️ Вернуть пользователей", RsvCB(action="back")) if can_return else None,
@@ -78,6 +81,7 @@ def card(*, ready: bool, rf_on: bool, has_gateway: bool, ret_immediate: bool, na
         (f"📤 Вернуть бота на «{name}»", RsvCB(action="pult_give")) if pult else None,
         (f"⚠️ Вернуть без «{name}»", RsvCB(action="force")) if can_force and not pult else None,
         (f"↩️ Вернуть всё на «{name}»", RsvCB(action="evict")) if can_evict else None,
+        ("✍️ Вернуть запись гостю", RsvCB(action="rearm")) if can_rearm else None,
         (f"{_chk(ready)} Готов быть резервом", RsvCB(action="ready")),
         (f"{_chk(rf_on)} Шлюзы для резерва", RsvCB(action="rfmine")) if has_gateway else None,
         ("⏱ Возврат: сразу" if ret_immediate else "⏱ Возврат: по кнопке", RsvCB(action="ret")),
@@ -109,6 +113,11 @@ def confirm_evict() -> InlineKeyboardMarkup:
 
 def confirm_force() -> InlineKeyboardMarkup:
     return kc.confirm(SetCB(sec="rsv"), "⚠️ Да, вернуть", RsvCB(action="force_yes"), danger=True)
+
+
+def confirm_rearm() -> InlineKeyboardMarkup:
+    """«⬅️ Отмена» первой: вернуть запись гостю при молчащей основе — риск двух писателей."""
+    return kc.confirm(SetCB(sec="rsv"), "✍️ Вернуть запись", RsvCB(action="rearm_yes"), danger=True)
 
 
 def confirm_return() -> InlineKeyboardMarkup:

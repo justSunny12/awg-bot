@@ -12,10 +12,11 @@ guestctl.py — локальный канал между основным бот
 реплики. По сети гость с основой не говорит — всё через бот резерва.
 
 Гость → резерв: hello{online, hook_foreign?}, online{n}, tg_taken{}, back_req{}, replica{blob},
-blocks{addrs}, webhook{stalled, foreign, ours}, bye{}
+blocks{addrs}, webhook{stalled, foreign, ours}, jro{e, at}, bye{}
 (blocks — адреса заблокированных устройств по решениям гостя: резерв шлёт их основе, та
 держит DROP своим оставшимся сессиям; hook_foreign — отметка «вебхук не здесь» в хранилище
-гостя с прошлого запуска).
+гостя с прошлого запуска; jro — эпоху `e` после гостя взяла основа, он только читает, `e` 0 —
+пишет: на каждый hello и по смене, повтор безвреден).
 Резерв → гость: state{name, since, reason, primary, return, self_host, tg_hold}, tg{go, foreign}
 (ставить ли вебхук: пользователи у резерва и основа Telegram не забирала — на hello и по
 смене; без `go` гость вебхук не ставит), take_tg{}, tg_retake{}, blocks{addrs}, stop{} (гость пишет
@@ -30,7 +31,9 @@ Telegram её бота у неё); tg_retake — основа отдала Teleg
 hello/online — `jrn` (эпоха и номера). Резерв → гость — записи основы
 (`jev`, `jcnt`), её ответы на записи гостя (`jack`, `jneed`, `jstale`,
 `jcack`, `jtail_ok`), её хвост после аварии `jtail`, передача бота
-`released{epoch, last}` и `takeover{}` (основа бота не передала — эпоха гостю).
+`released{epoch, last}` и `takeover{}` (основа бота не передала — эпоха гостю);
+`takeover{rearm: true}` — администратор резерва вернул право записи гостю, эпоху
+после которого взяла основа (обычный `takeover` её не перекрывает).
 """
 from __future__ import annotations
 
@@ -200,6 +203,10 @@ class GuestCtlServer:
             await rsvactions.run(await asyncio.to_thread(self.services.reserve_guest_jrn_word, kind, msg))
         elif kind == "released":
             self._words.append(("released_jrn", {k: msg.get(k) for k in ("line", "epoch", "last")}))
+        elif kind == "jro":
+            # гость только читает (эпоху после него взяла основа) или снова пишет — факт для карточки
+            if hasattr(self.services, "reserve_guest_ro_in"):
+                await asyncio.to_thread(self.services.reserve_guest_ro_in, {"e": msg.get("e"), "at": msg.get("at")})
         elif kind == "bye":
             pass
 
@@ -281,6 +288,7 @@ class GuestCtlClient:
         self.tg_acked = asyncio.Event()                      # резерв подтвердил tg_taken
         self.stop_req = asyncio.Event()
         self.blocks: list[str] | None = None    # последние блокировки от основы (через резерв)
+        self._ro_sent: dict | None = None        # последнее `jro` этой сессии (None — ещё не говорил)
         self._attempt = 0
 
     def start(self) -> None:
@@ -312,6 +320,7 @@ class GuestCtlClient:
                 continue
             self._attempt = 0
             self._writer = writer
+            self._ro_sent = None
             try:
                 # число устройств — awg show в потоке, журнал — база: не в цикле событий
                 hello = {"online": await asyncio.to_thread(self.services.guest_devices_online),
@@ -319,6 +328,7 @@ class GuestCtlClient:
                 if hasattr(self.services, "guest_hook_foreign") and self.services.guest_hook_foreign():
                     hello["hook_foreign"] = True              # отметка «вебхук не здесь» с прошлого запуска
                 await self.send("hello", hello)
+                await self._send_ro(force=True)               # «только читаю» — на каждый hello, и «пишу» тоже
                 while True:
                     line = await reader.readline()
                     if not line:
@@ -370,11 +380,33 @@ class GuestCtlClient:
         w = self._writer
         if w is None or w.is_closing():
             return False
-        return await _write_line(w, kind, body, "гость: локальный канал")
+        ok = await _write_line(w, kind, body, "гость: локальный канал")
+        if ok and kind == "jro":
+            self._ro_sent = dict(body or {})                 # ответ на rearm тоже: по смене не повторять
+        return ok
 
     async def send_online(self) -> bool:
-        return await self.send("online", {"n": await asyncio.to_thread(self.services.guest_devices_online),
-                                          "jrn": await asyncio.to_thread(self._jrn_status)})
+        ok = await self.send("online", {"n": await asyncio.to_thread(self.services.guest_devices_online),
+                                        "jrn": await asyncio.to_thread(self._jrn_status)})
+        if ok:
+            # уступка эпохи по пробе кворума ложится мимо локального канала — смена видна здесь, на такте
+            await self._send_ro()
+        return ok
+
+    async def _send_ro(self, force: bool = False) -> bool:
+        """`jro{e, at}` боту резерва: эпоху после меня взяла основа, и я не пишу (`e` 0 — пишу или
+        уступки нет). На hello — всегда (факт у бота резерва мог устареть, пока гостя не было), на
+        такте — по смене."""
+        if not hasattr(self.services, "guest_jrn_ro"):
+            return False
+        try:
+            ro = await asyncio.to_thread(self.services.guest_jrn_ro)
+        except Exception as e:                                # noqa: BLE001 — замок базы: hello и такт канала — дальше
+            log.info("гость: слово «только читаю» не собралось: %s", e)
+            return False
+        if not force and ro == self._ro_sent:
+            return True
+        return await self.send("jro", ro)
 
     def _jrn_status(self) -> dict:
         return self.services.guest_jrn_status()               # без журнала — пусто

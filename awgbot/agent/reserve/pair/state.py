@@ -164,6 +164,9 @@ def _out_cas(self, state: str, steps=(), *, to: str = "", **fields) -> bool:
 def reserve_set_in(self, state: str, **why) -> dict:
     if state not in IN_STATES:
         raise ValueError(f"не состояние направления: {state}")
+    if state in ("idle", "relay", "taking") and "guest_ro" not in why and self.rsv_get("rsv_in").get("guest_ro"):
+        # «гостевой экземпляр только читает» — факт этого приёма: с его концом (и с новым открытием) — прочь
+        why["guest_ro"] = None
     return self.rsv_update("rsv_in", state=state, since=timeutil.now_iso(), **why)
 
 def reserve_set_poll(self, state: str, **why) -> dict:
