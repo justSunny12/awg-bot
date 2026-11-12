@@ -11,6 +11,10 @@ active». Здесь: на старте и перед каждым возобн�
 timeout 0)`) перед финальной репликой; `take()` — `deleteWebhook` без
 сброса накопленного и поллинг снова. Без пары поведение прежнее: один
 `start_polling` до остановки.
+
+Модуль канала Telegram (agent/channels/telegram) зовёт это через исполнителя
+(runtime/tgexec): `unhook()` — только `deleteWebhook`, `resume()` — поллинг снова;
+слово «отвечаю я» между ними пишет он сам, в своей нити, а не корутина здесь.
 """
 from __future__ import annotations
 
@@ -33,12 +37,14 @@ WEBHOOK_INFO_S = 10               # getWebhookInfo рычага и пробы п
 
 async def webhook_info(bot, why: str) -> dict | None:
     """getWebhookInfo без снятия вебхука (рычаг «вернуть без резерва», проба пульта): адрес,
-    очередь, дата последней ошибки доставки в секундах эпохи; не ответил за WEBHOOK_INFO_S — None."""
+    очередь, дата последней ошибки доставки в секундах эпохи и её текст; не ответил за
+    WEBHOOK_INFO_S — None."""
     from awgbot.util import timeutil
     try:
         info = await asyncio.wait_for(bot.get_webhook_info(), WEBHOOK_INFO_S)
         return {"url": str(info.url or ""), "pending_update_count": int(info.pending_update_count or 0),
-                "last_error_date": timeutil.epoch_seconds(getattr(info, "last_error_date", None))}
+                "last_error_date": timeutil.epoch_seconds(getattr(info, "last_error_date", None)),
+                "last_error_message": str(getattr(info, "last_error_message", None) or "")}
     except Exception as e:                                   # noqa: BLE001
         log.warning("резерв: %s: getWebhookInfo не прошёл: %s", why, e)
         return None
@@ -240,12 +246,24 @@ class PollControl:
 
     async def take(self) -> bool:
         """`deleteWebhook` без сброса очереди и поллинг снова."""
+        if not await self.unhook():
+            return False
+        await asyncio.to_thread(self.services.reserve_set_poll, "mine")
+        self.resume()
+        return True
+
+    async def unhook(self) -> bool:
+        """Только `deleteWebhook` без сброса очереди: слово «отвечаю я» и поллинг — следом,
+        у того, кто забирает."""
         try:
             await self.bot.delete_webhook(drop_pending_updates=False)
         except Exception as e:                               # noqa: BLE001
             log.warning("deleteWebhook не прошёл: %s", e)
             return False
-        await asyncio.to_thread(self.services.reserve_set_poll, "mine")
+        return True
+
+    def resume(self) -> None:
+        """Вебхук снят: прежний отказ 409 больше не в силе — поллинг снова (после слова
+        «отвечаю я»)."""
         self._conflict = ""
         self.wake()
-        return True

@@ -29,6 +29,7 @@ import time
 from awgbot.common import config
 from awgbot.common import livestep
 
+from awgbot.agent.channels.telegram import right
 from awgbot.agent.kernel.transit import Notification, ServiceError
 from awgbot.proto import events as ev
 import logging
@@ -37,7 +38,6 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
-FORCE_HOOK_ERR_S: Any = None                        # awgbot.domain.services.reserve.outbound_return.FORCE_HOOK_ERR_S
 HOSTING: Any = None                                 # awgbot.domain.services.reserve.state.HOSTING
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 compat: Any = None                                  # awgbot.domain.services.reserve.compat
@@ -49,20 +49,15 @@ PULT_AFTER_S = 5 * 60            # столько подряд бот на ре�
 PULT_PROBE_S = 60                # getWebhookInfo в такте away — не чаще (с разбросом вверх до 40 %)
 PULT_GIVE_WAIT_S = 3 * 60        # «отдаю Telegram» в карточке, пока гость не поставил вебхук (409), — не дольше
 PULT_ON_STATES = ("away", "returning")
+FORCE_HOOK_ERR_S = right.HOOK_ERR_S               # свежесть ошибки доставки — тот же порог, что у рычага
 
 
-def hook_failing(info: dict, now: float) -> bool:
-    """Ответ getWebhookInfo «бот на резерве не принимает обновления»: вебхук стоит, очередь
+def hook_failing(info, now: float) -> bool:
+    """Ответ Telegram «бот на резерве не принимает обновления»: вебхук стоит, очередь
     непуста, ошибка доставки свежее FORCE_HOOK_ERR_S. Без вебхука — не этот случай (его ставит
-    только гость; снятый — уже не у резерва)."""
-    if not str(info.get("url") or ""):
-        return False
-    try:
-        pending = int(info.get("pending_update_count") or 0)
-        err = float(info.get("last_error_date") or 0)
-    except (TypeError, ValueError):
-        return False
-    return pending > 0 and err > 0 and now - err < FORCE_HOOK_ERR_S
+    только гость; снятый — уже не у резерва). Ответ — вердиктом модуля канала или словарём
+    getWebhookInfo прежнего вида."""
+    return bool(right.failing(info, now))
 
 
 def reserve_pult_on(self) -> bool:
@@ -99,8 +94,9 @@ def _tick_pult(self) -> list[tuple]:
     return [("pult_probe",)]
 
 def reserve_pult_probe_in(self, info: dict | None) -> list[tuple]:
-    """Ответ getWebhookInfo пробы пульта (None — Telegram не ответил). Счёт «подряд»; условие
-    выполнено — `("pult_take",)`."""
+    """Ответ Telegram пробы пульта — вердиктом модуля канала (или словарём getWebhookInfo
+    прежнего вида); None — Telegram не ответил. Счёт «подряд»; условие выполнено —
+    `("pult_take",)`."""
     name = self.reserve_peer_name()
     with _LOCK:
         out = self._out()
@@ -117,7 +113,7 @@ def reserve_pult_probe_in(self, info: dict | None) -> list[tuple]:
                 log.info("резерв: пульт — %s, счёт заново", "Telegram не ответил" if info is None
                          else f"вебхук «{name}» без свежих ошибок доставки")
             return []
-        pending = int(info.get("pending_update_count") or 0)
+        pending = right.queue(info)
         if not streak or pending < int(streak.get("last") or 0):
             # начало счёта; очередь убыла — Telegram доставляет: счёт заново с этой пробы
             self.rsv_update("rsv_out", pult_bad={"since": timeutil.now_iso(), "p0": pending, "last": pending})

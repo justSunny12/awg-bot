@@ -46,6 +46,7 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
+tg_prepare: Any = None                              # awgbot.runtime.tgexec.prepare — «принимать можно» операцией модуля канала
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 timeutil: Any = None                                # awgbot.util.timeutil
 dnsapi: Any = None                                  # awgbot.util.dnsapi — в момент вызова
@@ -236,7 +237,7 @@ def _tick_rec_wait(self, inn: dict) -> list[tuple]:
     else:
         log.warning("резерв: имя или адрес сменённой записи не известны — факт не проверить, отметка tg_take без него")
     try:
-        rsvzone.guest_put("tg_take", "1")
+        tg_prepare(self)
     except OSError as e:
         log.warning("резерв: отметка tg_take для бота основы не записана: %s", e)
         return []

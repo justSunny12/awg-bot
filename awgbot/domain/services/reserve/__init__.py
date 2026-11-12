@@ -28,6 +28,8 @@ reserve — взаимный резерв серверов AWG на сторон
   слова резерва на переезде, живое сообщение хода;
 - `outbound_health` — «мои пользователи»: away — здоровье основы и возврат сам;
 - `outbound_stuck` — «мои пользователи»: зависший вебхук резерва (away и home);
+- `outbound_take` — «мои пользователи»: чем забирать канал Telegram (эпоха, порог) и
+  уведомление, что забрать не выходит;
 - `outbound_forced` — «мои пользователи»: срок шага переезда, а бот уже у гостя
   принудительным захватом (`st.in_tg = forced`) — away, а не срыв;
 - `outbound_keep` — «мои пользователи»: приём у резерва сорвался после смены записи
@@ -104,6 +106,7 @@ from .outbound_health import ReserveOutHealthMixin
 from .outbound_move import ReserveMoveMixin
 from .outbound_return import ReserveReturnMixin
 from .outbound_stuck import ReserveStuckMixin
+from .outbound_take import ReserveTakeMixin
 from .outbound_forced import ReserveForcedTakeMixin
 from .outbound_keep import ReserveOutKeepMixin
 from .package import ReservePackageMixin
@@ -133,7 +136,7 @@ class ReserveMixin(ReserveStateMixin, ReserveKeysMixin, ReserveInviteMixin, Rese
                    ReserveOpeningMixin, ReserveRfZoneMixin, ReserveRfPeerMixin, ReserveTgPoolMixin, ReserveMergeOpsMixin,
                    ReserveCodeWindowMixin, ReserveReturnMixin, ReserveOpenProcMixin, ReserveJournalMixin,
                    ReserveInboundBackMixin, ReserveInboundTgWaitMixin, ReserveInboundKeepMixin, ReserveInboundRecWaitMixin,
-                   ReserveStuckMixin,
+                   ReserveStuckMixin, ReserveTakeMixin,
                    ReserveForcedTakeMixin, ReserveOutKeepMixin, ReserveQuorumMixin, ReservePultMixin,
                    ReserveMoveMixin, ReserveOutHealthMixin, ReserveInboundGoMixin, ReserveWordsMixin,
                    ReservePairFloorMixin):

@@ -75,6 +75,7 @@ seal: Any = None                                    # awgbot.util.rsvpkg.seal
 timeutil: Any = None                                # awgbot.util.timeutil
 own_host: Any = None                                # awgbot.domain.services.selfhost.own_host — в момент вызова
 rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
+right: Any = None                                   # awgbot.agent.channels.telegram.right — решения «чей канал»
 ReserveOutboundMixin: Any = None                    # прежний класс-примесь: собирает прежний путь
 
 PKG_WAIT_S = 120          # свежий пакет до `go_req`
@@ -128,6 +129,16 @@ def _expired(out: dict) -> bool:
 def reserve_move_gen(self) -> int:
     return int(self._out().get("gen") or 0)
 
+def _tg_away(self, out: dict | None = None) -> bool:
+    """Право отвечать в Telegram — у второй стороны по запомненному слову опроса
+    (`rsv_poll`); с `out` — только слово, сказанное строго после перехода автомата в его
+    состояние (по долям секунды, если они есть у обоих, иначе по моменту строкой)."""
+    after = None
+    if out is not None:
+        ts = out.get("at_ts")
+        after = right.After(since=str(out.get("since") or ""), at_ts=None if ts is None else float(ts))
+    return right.held(self.rsv_get("rsv_poll"), after).owner == "peer"
+
 # ── такт и шаги переезда ────────────────────────────────────────────────
 def reserve_out_tick(self) -> list[tuple]:
     """Такт автомата «мои пользователи»."""
@@ -159,7 +170,7 @@ def _tick_home(self, out: dict) -> list[tuple]:
     self.reserve_move_notified_settle(out)                # сброс «переподключи VPN», отложенный возвратом
     if out.get("await_merge"):
         return self._tick_await_merge(out)
-    if self.reserve_poll() == "away" and self._webhook_stuck(out, time.monotonic()):
+    if self._tg_away() and self._webhook_stuck(out, time.monotonic()):
         return [("take_home",)]                           # дома: вебхук не здесь, запись на мне, резерв молчит
     serving = self._peer_serving_after_home(out, peer)
     fact = serving or self._quorum_adopted_past_me(out)
@@ -257,13 +268,11 @@ def _tick_leaving(self, out: dict) -> list[tuple]:
         # Слово после разбуженного поллинга — решать первым же тактом, не ждать срока шага: ответ
         # приходит за секунды, а срок — ещё до 2 мин трижды, и всё это время бот молчит. До первого
         # срока (RELEASED_WAIT_S) слово не в счёт: резерв ещё ставит вебхук, «вебхука нет» — не ответ
-        poll = self.rsv_get("rsv_poll")
-        fresh = str(poll.get("since") or "") >= str(out.get("released_at") or "")
+        word = right.told(self.rsv_get("rsv_poll"), right.After(since=str(out.get("released_at") or ""), inclusive=True))
         woken = int(out.get("poll_woken") or 0)
-        if not self._expired(out) and not (woken and fresh):
+        if not self._expired(out) and not (woken and word.owner != "unknown"):
             return []
-        verdict = str(poll.get("why") or "") if fresh else ""
-        if verdict in ("webhook", "webhook_info"):          # Telegram: вебхук стоит — пользователи у резерва
+        if word.owner == "peer":                            # Telegram: вебхук стоит — пользователи у резерва
             # под замком и только с шага released: `taken` из потока канала мог уже увести в away —
             # второй переход был бы вторым уведомлением о переезде
             if not self._out_cas("leaving", ("released",), to="away", kind=str(out.get("kind") or "button"), step="",
@@ -275,7 +284,7 @@ def _tick_leaving(self, out: dict) -> list[tuple]:
                 self.reserve_peer_name(), how, timeutil.now_iso(),
                 dead_since=str(out.get("dead_since") or ""), reserve_ip=str(out.get("target_ip") or "")),
                 kind=ev.evt_reserveSwitch_moved, variant=how if how in ("button", "rf", "code") else "dead")])]
-        if fresh and poll.get("state") == "mine":           # Telegram: вебхука нет — переезд не состоялся
+        if word.owner == "mine":                            # Telegram: вебхука нет — переезд не состоялся
             return self._move_fail("резерв не взял право отвечать — вебхук не поставлен", released=True, steps=("released",))
         if not self._expired(out):
             return []                                       # слово есть, но не о вебхуке — ждать срока

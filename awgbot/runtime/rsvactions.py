@@ -16,7 +16,12 @@ epoch, last}`: передача права записи по номеру), `("g
 домену, `("pult_take",)` — `deleteWebhook` без сброса очереди, поллинг, отметка
 пульта (domain reserve/pult).
 
-Контекст (бот, сервисы, управление поллингом) ставит main на старте.
+Передать, забрать и проверить канал Telegram — операции модуля канала
+(agent/channels/telegram): они синхронные и ждут исполнителя у бота (runtime/tgexec),
+поэтому идут через `asyncio.to_thread`, а не с цикла. Эпоху и порог «сказать человеку»
+каждой попытки называет домен (`reserve_tg_take_plan`), уведомление строит он же.
+
+Контекст (бот, сервисы, управление поллингом, исполнитель канала) ставит main на старте.
 """
 from __future__ import annotations
 
@@ -36,12 +41,74 @@ ACTION_KINDS = frozenset({
 })
 
 
-def setup(bot, services, pollctl=None) -> None:
-    _ctx.update(bot=bot, services=services, pollctl=pollctl)
+def setup(bot, services, pollctl=None, tg=None) -> None:
+    """`tg` — исполнитель канала Telegram; не назван — мост над ботом и `pollctl`."""
+    _ctx.update(bot=bot, services=services, pollctl=pollctl, chan=None)
     try:
         _ctx["loop"] = asyncio.get_running_loop()
     except RuntimeError:
         _ctx["loop"] = None
+    if tg is None and bot is not None:
+        from awgbot.runtime import tgexec
+        tg = tgexec.Bridge(bot, pollctl, _ctx["loop"])
+    _ctx["tg"] = tg
+
+
+def _chan():
+    """Модуль канала над исполнителем контекста — один на процесс: в нём счёт попыток."""
+    chan, tg, svc = _ctx.get("chan"), _ctx.get("tg"), _ctx.get("services")
+    if chan is None and tg is not None and svc is not None:
+        from awgbot.runtime import tgexec
+        chan = _ctx["chan"] = tgexec.channel(tg, svc)
+    return chan
+
+
+def _wake() -> None:
+    """Поллинг — перепроверить право (getWebhookInfo), не дожидаясь своего срока."""
+    tg = _ctx.get("tg")
+    if tg is not None:
+        tg.wake()
+
+
+def _take_now(chan, svc, kind: str):
+    """В нити: план попытки у домена, затем операция модуля — одна нить на весь путь."""
+    plan = svc.reserve_tg_take_plan(kind)
+    epoch = int(plan.get("epoch") or 0)
+    taken = chan.take(epoch, bool(plan.get("forced")), step=str(plan.get("step") or kind),
+                      tell_at=int(plan.get("tell_at") or 0))
+    return taken, epoch
+
+
+async def take(kind: str):
+    """Забрать канал Telegram (`take_tg`, `take_home`, `pult_take`): (исход модуля, эпоха
+    попытки); исполнителя или сервисов нет — `None`."""
+    chan, svc = _chan(), _ctx.get("services")
+    if chan is None or svc is None:
+        return None
+    return await asyncio.to_thread(_take_now, chan, svc, kind)
+
+
+async def check(why: str):
+    """Чей канал по словам Telegram (вебхук не снимается); Telegram не ответил или
+    исполнителя нет — `None`. `why` — чей вопрос, для журнала."""
+    from awgbot.runtime import tgexec
+    tg, svc = _ctx.get("tg"), _ctx.get("services")
+    if tg is None or svc is None:
+        return None
+    if isinstance(tg, tgexec.Bridge):
+        tg = tg.named(why)
+    verdict = await asyncio.to_thread(tgexec.channel(tg, svc).check)
+    return None if verdict.owner == "unknown" else verdict
+
+
+async def check_by(bot, why: str):
+    """То же ботом обработчика (рычаг из меню): свой мост над ним, без поллинга."""
+    from awgbot.runtime import tgexec
+    if bot is None:
+        return None
+    bridge = tgexec.Bridge(bot, None, asyncio.get_running_loop(), why)
+    verdict = await asyncio.to_thread(tgexec.channel(bridge, _ctx.get("services")).check)
+    return None if verdict.owner == "unknown" else verdict
 
 
 def run_threadsafe(actions) -> None:
@@ -70,7 +137,7 @@ async def run(actions) -> None:
 async def _one(act: tuple) -> None:
     from awgbot.runtime import pairlink
     kind = act[0]
-    bot, svc, pc = _ctx.get("bot"), _ctx.get("services"), _ctx.get("pollctl")
+    bot, svc = _ctx.get("bot"), _ctx.get("services")
     if kind == "send":
         if not await pairlink.send(act[1], act[2] if len(act) > 2 else None):
             log.info("резерв: «%s» не ушло — канала нет", act[1])
@@ -121,31 +188,40 @@ async def _one(act: tuple) -> None:
         if bot is not None and svc is not None:
             await move_ui.refresh_live(bot, svc)
     elif kind == "release":
-        await _release(bot, svc, pc)
+        await _release(svc)
     elif kind == "restart":
         if svc is not None:
             await asyncio.to_thread(svc.restart_bot)
     elif kind == "take_tg":
-        if pc is not None and await pc.take():
-            await run(await asyncio.to_thread(svc.reserve_tg_taken_mark))
+        await _take(kind, svc)
     elif kind == "wake_poll":
-        if pc is not None:
-            pc.wake()
+        _wake()
     elif kind == "take_home":
-        if pc is not None and await pc.take():
-            await run(await asyncio.to_thread(svc.reserve_stuck_home))
+        await _take(kind, svc)
     elif kind == "pult_probe":
         if bot is not None and svc is not None:
-            from awgbot.runtime import pollctl
-            info = await pollctl.webhook_info(bot, "проба пульта")
-            await run(await asyncio.to_thread(svc.reserve_pult_probe_in, info))
+            await run(await asyncio.to_thread(svc.reserve_pult_probe_in, await check("проба пульта")))
     elif kind == "pult_take":
-        if pc is not None and await pc.take():
-            await run(await asyncio.to_thread(svc.reserve_pult_taken))
-        else:
-            log.warning("резерв: пульт — deleteWebhook не прошёл, повторю следующей пробой")
+        await _take(kind, svc)
     else:
         log.info("резерв: неизвестное действие %s", kind)
+
+
+_TAKEN = {"take_tg": "reserve_tg_taken_mark", "take_home": "reserve_stuck_home", "pult_take": "reserve_pult_taken"}
+
+
+async def _take(kind: str, svc) -> None:
+    """Забрать канал: снят — что домен делает дальше по виду; попытка, на которой пора
+    сказать человеку, — уведомление домена после хвоста удачи (как прежде: в такте оно
+    стояло за действием)."""
+    got = await take(kind)
+    taken, epoch = got if got is not None else (None, 0)
+    if taken is not None and taken.state == "taken":
+        await run(await asyncio.to_thread(getattr(svc, _TAKEN[kind])))
+    elif kind == "pult_take":
+        log.warning("резерв: пульт — deleteWebhook не прошёл, повторю следующей пробой")
+    if taken is not None and taken.stuck:
+        await run(await asyncio.to_thread(svc.reserve_tg_take_stuck, kind, epoch))
 
 
 JRN_HANDOVER_S = 15               # передача бота: подтверждения резерва на последние записи — до released
@@ -165,16 +241,21 @@ async def _jrn_drain(svc) -> bool:
     return False
 
 
-async def _release(bot, svc, pc) -> None:
-    """Передача бота резерву: поллинг стоп, пачка подтверждена, опрос вне
-    очереди (свежие рукопожатия адресатам Т-РК1), финальная реплика → released."""
-    if pc is not None and not await pc.release():
+def _hand_now(chan, svc):
+    return chan.hand(svc.reserve_tg_epoch())
+
+
+async def _release(svc) -> None:
+    """Передача бота резерву: поллинг стоп, пачка подтверждена (операция модуля канала),
+    опрос вне очереди (свежие рукопожатия адресатам Т-РК1), финальная реплика → released."""
+    chan = _chan()
+    if chan is not None and (await asyncio.to_thread(_hand_now, chan, svc)).state != "handed":
         log.warning("резерв: пачка обновлений не подтверждена — передачу бота откладываю, поллинг обратно")
         await asyncio.to_thread(svc.rsv_update, "rsv_out", step="release")
-        pc.wake()
+        _wake()
         return
     try:
-        await _release_after_stop(svc, pc)
+        await _release_after_stop(svc)
     except Exception as e:                                   # noqa: BLE001
         # поллинг уже остановлен: без возврата бот молчал бы до перепроверки права (минуты)
         log.warning("резерв: передача бота сорвалась (%s) — поллинг обратно", e)
@@ -182,11 +263,10 @@ async def _release(bot, svc, pc) -> None:
             await asyncio.to_thread(svc.rsv_update, "rsv_out", step="release")
             await asyncio.to_thread(svc.reserve_set_poll, "mine")
         finally:
-            if pc is not None:
-                pc.wake()
+            _wake()
 
 
-async def _release_after_stop(svc, pc) -> None:
+async def _release_after_stop(svc) -> None:
     from awgbot.runtime import pairlink
     try:
         await asyncio.to_thread(svc.poll_traffic)
@@ -198,12 +278,10 @@ async def _release_after_stop(svc, pc) -> None:
     built = await asyncio.to_thread(svc.reserve_release_build)
     if not built:
         log.warning("резерв: финальная реплика не собралась — поллинг обратно")
-        if pc is not None:
-            pc.wake()
+        _wake()
         return
     if not await pairlink.send_released(built):
         log.warning("резерв: реплика не ушла — поллинг обратно")
         await asyncio.to_thread(svc.rsv_update, "rsv_out", step="release")
         await asyncio.to_thread(svc.reserve_set_poll, "mine")
-        if pc is not None:
-            pc.wake()
+        _wake()

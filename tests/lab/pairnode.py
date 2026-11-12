@@ -662,9 +662,11 @@ async def _command(svc, w: Path, name: str, args: dict, bot=None) -> dict:
         why = await asyncio.to_thread(svc.reserve_force_check)
         if why:
             return {"refused": why, "stage": "check"}
-        info = None if args.get("tg_silent") else await _webhook_info(bot)
+        import dataclasses
+        verdict = None if args.get("tg_silent") else await _webhook_info(bot)
+        info = None if verdict is None else dataclasses.asdict(verdict)      # в итог команды — словарём
         try:
-            await asyncio.to_thread(svc.reserve_force_webhook_check, info)
+            await asyncio.to_thread(svc.reserve_force_webhook_check, verdict)
         except ServiceError as e:
             return {"refused": str(e), "stage": "webhook", "info": info}
         if args.get("dry"):

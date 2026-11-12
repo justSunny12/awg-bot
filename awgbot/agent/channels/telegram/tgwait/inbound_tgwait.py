@@ -42,6 +42,7 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
+tg_prepare: Any = None                              # awgbot.runtime.tgexec.prepare — «принимать можно» операцией модуля канала
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 timeutil: Any = None                                # awgbot.util.timeutil
 rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
@@ -82,7 +83,7 @@ def _tick_tg_wait(self, inn: dict) -> list[tuple]:
     self.rsv_update("rsv_in", tg_retry_mono=now)
     try:
         if not rsvzone.TG_TAKE_FILE.exists():
-            rsvzone.guest_put("tg_take", "1")
+            tg_prepare(self)
     except OSError as e:
         log.warning("резерв: отметка tg_take для бота основы не записана: %s", e)
     if rsvzone.guest_unit_active():

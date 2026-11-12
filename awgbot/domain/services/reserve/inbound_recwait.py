@@ -13,6 +13,7 @@ from awgbot.agent.reserve.move import inbound_recwait as _m
 from awgbot.domain.services.reserve import _wire
 
 _wire.late(_m, {
+    'tg_prepare': ('awgbot.runtime.tgexec', 'prepare'),
     'dnsapi': ('awgbot.util', 'dnsapi'),
     'rk': ('awgbot.domain.notices', 'reserve_keep'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),

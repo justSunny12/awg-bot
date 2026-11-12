@@ -12,7 +12,6 @@ from awgbot.agent.channels.telegram.pult import primary as _m
 from awgbot.domain.services.reserve import _wire
 
 _wire.inject(_m, {
-    'FORCE_HOOK_ERR_S': ('awgbot.domain.services.reserve.outbound_return', 'FORCE_HOOK_ERR_S'),
     'HOSTING': ('awgbot.domain.services.reserve.state', 'HOSTING'),
     '_LOCK': ('awgbot.domain.services.reserve.state', '_LOCK'),
     'compat': ('awgbot.domain.services.reserve', 'compat'),

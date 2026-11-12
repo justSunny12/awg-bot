@@ -48,6 +48,7 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
+tg_prepare: Any = None                              # awgbot.runtime.tgexec.prepare — «принимать можно» операцией модуля канала
 dnsapi: Any = None                                  # awgbot.util.dnsapi — в момент вызова
 rk: Any = None                                      # awgbot.domain.notices.reserve_keep — в момент вызова
 rsvzone: Any = None                                 # awgbot.infra.rsvzone — в момент вызова
@@ -156,7 +157,7 @@ def _rec_confirm(self) -> list[tuple]:
     любой срыв зону не снимает), отметка `tg_take` — гость ставит вебхук (не легла — её вернёт
     повтор захвата inbound_tgwait после срока TAKEN_WAIT_S), открытие кончено (`rec_done`)."""
     try:
-        rsvzone.guest_put("tg_take", "1")
+        tg_prepare(self)
     except OSError as e:
         log.warning("резерв: отметка tg_take для бота основы не записана: %s", e)
     inn = self.rsv_update("rsv_in", rec_moved=True, rec_fact=True, rec_try=False, rec_wait=False, rec_done=True)

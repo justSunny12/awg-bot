@@ -17,6 +17,7 @@ _wire.inject(_m, {
     'timeutil': ('awgbot.util', 'timeutil'),
 })
 _wire.late(_m, {
+    'tg_prepare': ('awgbot.runtime.tgexec', 'prepare'),
     'dnsapi': ('awgbot.util', 'dnsapi'),
     'rk': ('awgbot.domain.notices', 'reserve_keep'),
     'rsvzone': ('awgbot.infra', 'rsvzone'),

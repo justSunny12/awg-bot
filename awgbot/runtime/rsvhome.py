@@ -84,20 +84,23 @@ def _done_text(d: dict) -> str:
     return f"пользователи возвращаются сюда: {head}; изменения с «{name}» придут, когда он выйдет на связь"
 
 
-async def force_home(bot, svc, pc) -> tuple[int, str]:
-    """Рычаг «вернуть без резерва» с теми же проверками, что из меню; пульт не забран — сначала он."""
+async def force_home(svc) -> tuple[int, str]:
+    """Рычаг «вернуть без резерва» с теми же проверками, что из меню; пульт не забран — сначала он.
+    Вопрос Telegram и снятие вебхука — операциями модуля канала (исполнитель — из контекста
+    исполнителя действий)."""
     from awgbot.domain.services import ServiceError
-    from awgbot.runtime import pollctl, rsvactions
+    from awgbot.runtime import rsvactions
     why = await asyncio.to_thread(svc.reserve_force_check)
     if why:
         return RC_REFUSED, why
-    info = await pollctl.webhook_info(bot, "awg-bot reserve home") if bot is not None else None
+    info = await rsvactions.check("awg-bot reserve home")
     try:
         await asyncio.to_thread(svc.reserve_force_webhook_check, info)
     except ServiceError as e:
         return RC_REFUSED, str(e)
     if not await asyncio.to_thread(svc.reserve_pult_on):
-        if pc is None or not await pc.take():
+        got = await rsvactions.take("pult_take")
+        if got is None or got[0].state != "taken":
             return RC_REFUSED, "Telegram не принял deleteWebhook — бот на резерве по-прежнему держит Telegram; повтори позже"
         await rsvactions.run(await asyncio.to_thread(svc.reserve_pult_taken, "cli"))
     data = await asyncio.to_thread(svc.reserve_force_dialog_data)
@@ -116,11 +119,11 @@ async def tick() -> None:
     if req is None:
         return
     from awgbot.runtime import rsvactions
-    bot, svc, pc = rsvactions._ctx.get("bot"), rsvactions._ctx.get("services"), rsvactions._ctx.get("pollctl")
+    svc = rsvactions.services()
     if svc is None:
         return
     try:
-        rc, text = await force_home(bot, svc, pc)
+        rc, text = await force_home(svc)
     except Exception as e:                                   # noqa: BLE001
         log.warning("резерв: запрос awg-bot reserve home: %s", e)
         rc, text = RC_REFUSED, f"бот не выполнил запрос: {e}"

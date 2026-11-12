@@ -34,19 +34,26 @@ rsv = rc.rsv
 mv = rm.mv
 
 
-class _Pc:
-    """Управление поллингом: журнал вызовов в общем списке событий."""
+class _Tg:
+    """Исполнитель канала Telegram (порт модуля канала): журнал вызовов в общем списке
+    событий — теми же именами, что у управления поллингом, которое он исполняет."""
 
     def __init__(self, log, *, release_ok=True, take_ok=True):
         self.log, self.release_ok, self.take_ok = log, release_ok, take_ok
 
-    async def release(self):
+    def poll_stop(self):
         self.log.append("pc.release")
         return self.release_ok
 
-    async def take(self):
+    def delete_webhook(self):
         self.log.append("pc.take")
         return self.take_ok
+
+    def poll_start(self):
+        return True
+
+    def webhook_info(self):
+        return None
 
     def wake(self):
         self.log.append("pc.wake")
@@ -78,8 +85,8 @@ def act(mv, monkeypatch):
             raise RuntimeError("опрос упал")
     monkeypatch.setattr(svc, "poll_traffic", poll, raising=False)
     bot = FakeBot()
-    box.pc = _Pc(log)
-    rsvactions.setup(bot, svc, box.pc)
+    box.pc = _Tg(log)
+    rsvactions.setup(bot, svc, tg=box.pc)
     box.mv, box.svc, box.bot, box.real_poll = mv, svc, bot, real_poll
     yield box
     rsvactions._ctx.clear()

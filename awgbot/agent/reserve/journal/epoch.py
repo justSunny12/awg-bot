@@ -118,7 +118,7 @@ def _follow_wanted(self) -> tuple[bool, str]:
 
 def _webhook_says_away(self, out: dict) -> bool:
     """Слово Telegram «вебхук у резерва» сказано после перехода в это состояние направления."""
-    return self.reserve_poll() == "away" and not _earlier(self.rsv_get("rsv_poll"), out)
+    return self._tg_away(out)
 
 def _webhook_word_spent(self, out: dict) -> bool:
     """Одно слово — одно решение: это слово Telegram уже признано остатком (живой резерв сказал

@@ -20,6 +20,7 @@ _wire.inject(_m, {
     'pkgbot': ('awgbot.util.rsvpkg', 'bot'),
     'seal': ('awgbot.util.rsvpkg', 'seal'),
     'timeutil': ('awgbot.util', 'timeutil'),
+    'right': ('awgbot.agent.channels.telegram', 'right'),
 })
 _wire.late(_m, {
     'own_host': ('awgbot.domain.services.selfhost', 'own_host'),
@@ -27,7 +28,7 @@ _wire.late(_m, {
 })
 _m.ReserveOutboundMixin = _wire.mixin('ReserveOutboundMixin', _m, '',
     methods=(
-        '_out', '_out_step', '_out_step_cas', 'reserve_move_gen', 'reserve_out_tick', '_tick_home',
+        '_out', '_out_step', '_out_step_cas', 'reserve_move_gen', '_tg_away', 'reserve_out_tick', '_tick_home',
         '_quorum_adopted_past_me', '_webhook_away_past_me', '_tick_leaving', '_tick_record',
         '_record_no_target', '_own_unknown_note', 'reserve_up_in', 'reserve_release_build',
         '_tg_reachable',

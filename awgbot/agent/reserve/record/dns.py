@@ -252,7 +252,7 @@ def reserve_record_watch_tick(self) -> list[Notification]:
     if not livestep.mono_due(w.get("mono"), now, backoff.jitter(RECORD_WATCH_SECONDS)):
         return []
     self.rsv_update("rsv_record_watch", mono=now)
-    if self.reserve_away() or self.reserve_out() != "home" or self.reserve_poll() == "away":
+    if self.reserve_away() or self.reserve_out() != "home" or self._tg_away():
         return []                                         # право отвечать у вебхука резерва — переезд был
     if self.reserve_quorum_barred() or self.reserve_following():
         # без кворума или следуя запись чужая может быть по праву (переезд по кворуму): ни

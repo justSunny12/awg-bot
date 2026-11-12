@@ -110,10 +110,11 @@ async def force_ask(cb: CallbackQuery, services, **_):
     await cb.answer()
 
 
-async def _webhook_info(bot) -> dict | None:
-    """getWebhookInfo для рычага С9 (вебхук не снимается); не ответил за 10 с — None."""
-    from awgbot.runtime import pollctl
-    return await pollctl.webhook_info(bot, "рычаг «вернуть без резерва»")
+async def _webhook_info(bot):
+    """Чей канал Telegram для рычага С9 — операцией модуля канала над ботом обработчика
+    (getWebhookInfo, вебхук не снимается); не ответил за 10 с — None."""
+    from awgbot.runtime import rsvactions
+    return await rsvactions.check_by(bot, "рычаг «вернуть без резерва»")
 
 
 @router.callback_query(RsvCB.filter(F.action == "force_yes"))

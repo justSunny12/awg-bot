@@ -94,7 +94,6 @@ awgbot.bot.handlers.settings.reserve.guest -> awgbot.runtime.pairlink.guestctl
 awgbot.bot.handlers.settings.reserve.invite -> awgbot.domain.services
 awgbot.bot.handlers.settings.reserve.invite -> awgbot.runtime.pairlink
 awgbot.bot.handlers.settings.reserve.move -> awgbot.domain.services
-awgbot.bot.handlers.settings.reserve.move -> awgbot.runtime.pollctl
 awgbot.bot.handlers.settings.reserve.move -> awgbot.runtime.rsvactions
 awgbot.bot.handlers.settings.slots -> awgbot.domain.services
 awgbot.bot.handlers.settings.slots -> awgbot.infra.routing

@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 
 from awgbot.common import config
-from awgbot.runtime import pollctl, rsvactions, rsvhome
+from awgbot.runtime import pollctl, rsvactions, rsvhome, tgexec
 from awgbot.runtime.main import guest as guest_main
 from awgbot.runtime.pairlink import guestctl
 from awgbot.runtime.pairlink.inbound import InboundMixin
@@ -78,19 +78,26 @@ class _Bot(FakeBot):
 
 
 class _Poll:
-    """Управление поллингом: take() — deleteWebhook без сброса очереди."""
+    """Управление поллингом: unhook() — deleteWebhook без сброса очереди (слово «отвечаю я»
+    пишет модуль канала)."""
 
     def __init__(self, svc=None, ok: bool = True):
         self.svc, self.ok, self.takes = svc, ok, 0
 
-    async def take(self) -> bool:
+    async def unhook(self) -> bool:
         self.takes += 1
-        if self.ok and self.svc is not None:
-            await asyncio.to_thread(self.svc.reserve_set_poll, "mine")
         return self.ok
+
+    def resume(self) -> None:
+        pass
 
     def wake(self) -> None:
         pass
+
+
+def _tg(bot, pc):
+    """Исполнитель канала Telegram над ботом и поллингом теста — тот же мост, что у бота."""
+    return tgexec.Bridge(bot, pc, asyncio.get_running_loop())
 
 
 @pytest.fixture()
@@ -118,12 +125,14 @@ async def test_the_probe_asks_telegram_without_removing_the_webhook_and_answers_
     got = []
     svc = types.SimpleNamespace(reserve_pult_probe_in=lambda info: got.append(info) or [])
     bot = _Bot(pending=7, err_ago=30)
-    ctx.update(bot=bot, services=svc, pollctl=_Poll())
+    pc = _Poll()
+    ctx.update(bot=bot, services=svc, tg=_tg(bot, pc))
     await rsvactions.run([("pult_probe",)])
     assert bot.asked == 1 and len(got) == 1
-    assert got[0]["url"] == HOOK and got[0]["pending_update_count"] == 7
-    assert abs(got[0]["last_error_date"] - (time.time() - 30)) < 5, "дата ошибки — не секунды эпохи"
-    assert ctx["pollctl"].takes == 0, "проба сняла вебхук"
+    assert got[0].owner == "peer" and got[0].pending == 7
+    err_at = datetime.datetime.fromisoformat(got[0].error_at).timestamp()
+    assert abs(err_at - (time.time() - 30)) < 5, "момент ошибки — не тот"
+    assert pc.takes == 0, "проба сняла вебхук"
     bot.fail = True
     await rsvactions.run([("pult_probe",)])
     assert got[-1] is None, "Telegram не ответил — домену None, а не исключение"
@@ -132,10 +141,13 @@ async def test_the_probe_asks_telegram_without_removing_the_webhook_and_answers_
 @pytest.mark.parametrize("ok", [True, False])
 async def test_taking_the_pult_removes_the_webhook_first(ctx, ok):
     marks = []
-    svc = types.SimpleNamespace(reserve_pult_taken=lambda: marks.append(1) or [])
-    ctx.update(bot=_Bot(), services=svc, pollctl=_Poll(ok=ok))
+    svc = types.SimpleNamespace(reserve_pult_taken=lambda: marks.append(1) or [],
+                                reserve_tg_take_plan=lambda kind: {"epoch": 1, "forced": True, "step": kind},
+                                reserve_set_poll=lambda state: None)
+    bot, pc = _Bot(), _Poll(ok=ok)
+    ctx.update(bot=bot, services=svc, tg=_tg(bot, pc))
     await rsvactions.run([("pult_take",)])
-    assert ctx["pollctl"].takes == 1
+    assert pc.takes == 1
     assert marks == ([1] if ok else []), "отметка пульта без снятого вебхука"
 
 
@@ -244,7 +256,8 @@ def _result() -> dict:
 async def test_the_bot_takes_the_pult_first_then_runs_the_lever(gone, ctx):
     svc = gone.svc
     pc = _Poll(svc)
-    ctx.update(bot=_Bot(pending=12, err_ago=60), services=svc, pollctl=pc)
+    bot = _Bot(pending=12, err_ago=60)
+    ctx.update(bot=bot, services=svc, tg=_tg(bot, pc))
     rid = _request()
     await rsvhome.tick()
     assert not rsvhome.req_path().exists(), "запрос не убран — CLI решит, что бот его не взял"
@@ -263,7 +276,8 @@ async def test_with_the_pult_already_here_the_lever_goes_without_a_second_pult(g
     svc = gone.svc
     svc.reserve_pult_taken()
     pc = _Poll(svc)
-    ctx.update(bot=_Bot(url=""), services=svc, pollctl=pc)
+    bot = _Bot(url="")
+    ctx.update(bot=bot, services=svc, tg=_tg(bot, pc))
     _request()
     await rsvhome.tick()
     assert _result()["rc"] == 0 and pc.takes == 1
@@ -278,7 +292,7 @@ async def test_the_bot_refuses_with_the_lever_reasons(gone, ctx, prep, bot, word
     svc = gone.svc
     prep(svc)
     pc = _Poll(svc)
-    ctx.update(bot=bot, services=svc, pollctl=pc)
+    ctx.update(bot=bot, services=svc, tg=_tg(bot, pc))
     _request()
     await rsvhome.tick()
     res = _result()
@@ -288,7 +302,8 @@ async def test_the_bot_refuses_with_the_lever_reasons(gone, ctx, prep, bot, word
 
 async def test_a_failing_delete_webhook_refuses_and_moves_nothing(gone, ctx):
     svc = gone.svc
-    ctx.update(bot=_Bot(pending=12, err_ago=60), services=svc, pollctl=_Poll(svc, ok=False))
+    bot = _Bot(pending=12, err_ago=60)
+    ctx.update(bot=bot, services=svc, tg=_tg(bot, _Poll(svc, ok=False)))
     _request()
     await rsvhome.tick()
     res = _result()
@@ -298,7 +313,8 @@ async def test_a_failing_delete_webhook_refuses_and_moves_nothing(gone, ctx):
 
 async def test_an_expired_request_is_dropped_unexecuted(gone, ctx):
     svc = gone.svc
-    ctx.update(bot=_Bot(url=""), services=svc, pollctl=_Poll(svc))
+    bot = _Bot(url="")
+    ctx.update(bot=bot, services=svc, tg=_tg(bot, _Poll(svc)))
     _request(until_s=-1)
     await rsvhome.tick()
     assert not rsvhome.req_path().exists() and not rsvhome.res_path().exists()
@@ -306,7 +322,8 @@ async def test_an_expired_request_is_dropped_unexecuted(gone, ctx):
 
 
 async def test_a_garbage_request_is_dropped(gone, ctx):
-    ctx.update(bot=_Bot(url=""), services=gone.svc, pollctl=_Poll(gone.svc))
+    bot = _Bot(url="")
+    ctx.update(bot=bot, services=gone.svc, tg=_tg(bot, _Poll(gone.svc)))
     rsvhome.req_path().parent.mkdir(parents=True, exist_ok=True)
     rsvhome.req_path().write_text("{не json", encoding="utf-8")
     await rsvhome.tick()

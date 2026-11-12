@@ -103,14 +103,32 @@ def test_the_restart_is_asked_once_a_minute_not_on_every_tick(away):
     assert svc.reserve_out_tick() == [("restart",)]
 
 
-def test_a_stuck_delete_webhook_is_told_once_on_the_hundredth_try(away):
+async def test_a_stuck_delete_webhook_is_told_once_on_the_hundredth_try(away, monkeypatch):
+    """Счёт попыток — у модуля канала: действия такта исполняются, Telegram вебхук не снимает."""
+    from awgbot.runtime import rsvactions
+    from tests.conftest import FakeBot
     svc = away.svc
     _at_step(away, "take_tg")
     told = []
+
+    async def notify(bot, notes):
+        told.extend(notes)
+    import awgbot.bot.notifier as notifier
+    monkeypatch.setattr(notifier, "send_notifications", notify)
+
+    class _Tg:
+        def delete_webhook(self):
+            return False
+
+        def wake(self):
+            pass
+    monkeypatch.setattr(rsvactions, "_ctx", {})
+    rsvactions.setup(FakeBot(), svc, tg=_Tg())
     for _ in range(150):
         acts = svc.reserve_out_tick()
         assert ("take_tg",) in acts
         told += notices(acts)
+        await rsvactions.run(acts)
     assert len(told) == 1 and told[0].force_sound, f"застрявший deleteWebhook: {[n.text for n in told]}"
     assert "Beta" in told[0].text
 

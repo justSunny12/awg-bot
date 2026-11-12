@@ -81,6 +81,7 @@ from typing import Any
 log = logging.getLogger("awgbot.services")
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
+tg_prepare: Any = None                              # awgbot.runtime.tgexec.prepare — «принимать можно» операцией модуля канала
 _LOCK: Any = None                                   # awgbot.domain.services.reserve.state._LOCK
 timeutil: Any = None                                # awgbot.util.timeutil
 compat: Any = None                                  # awgbot.domain.services.reserve.compat — в момент вызова
@@ -273,7 +274,7 @@ def _tick_done_wait(self, inn: dict, now: float) -> list[tuple]:
         log.warning("резерв: основа не отдала released и не на связи — гость берёт Telegram сам")
         self.rsv_update("rsv_in", tg_take_forced=True)
         try:
-            rsvzone.guest_put("tg_take", "1")
+            tg_prepare(self)
         except OSError as e:
             return self._take_fail(f"отметка tg_take не записана: {e}")
         return [("guest", "takeover", {})]                # с журналом: эпоха — гостю (он следовал за основой)
@@ -353,7 +354,7 @@ def reserve_released_store(self, blob: bytes) -> list[tuple]:
         if not stopped:
             raise OSError(f"гость не остановлен: {why}")
         rsvzone.guest_put("rep.bin", blob)
-        rsvzone.guest_put("tg_take", "1")
+        tg_prepare(self)
         # гость подхватит реплику на старте, а она несёт базу основы на момент передачи — больше
         # ушедшей в пакете: хранилище и потолок памяти юнита — по ней, а не по устаревшему размеру
         rsvzone.guest_fit()

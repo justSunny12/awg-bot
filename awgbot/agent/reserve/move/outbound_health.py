@@ -128,7 +128,7 @@ def _tick_away(self, out: dict) -> list[tuple]:
         log.warning("резерв: «%s» на связи без моего гостя — вебхук у него остаток, я дома", self.reserve_peer_name())
         notes = self.reserve_compromised_settle()         # открывал без моего K (его st.exposed) — поколение сейчас
         return [("live",)] + ([("notify", notes)] if notes else [])
-    if self.reserve_poll() == "away" and self._webhook_stuck(out, now):
+    if self._tg_away() and self._webhook_stuck(out, now):
         return [("take_home",)]
     if self.reserve_healthy():
         since = float(out.get("healthy_mono") or 0)

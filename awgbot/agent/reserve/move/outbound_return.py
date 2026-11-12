@@ -50,28 +50,22 @@ timeutil: Any = None                                # awgbot.util.timeutil
 compat: Any = None                                  # awgbot.domain.services.reserve.compat — в момент вызова
 rn: Any = None                                      # awgbot.domain.notices.reserve — в момент вызова
 rt: Any = None                                      # awgbot.domain.notices.reserve_tail — в момент вызова
+right: Any = None                                   # awgbot.agent.channels.telegram.right — пороги по ответу Telegram
 ReserveReturnMixin: Any = None                      # прежний класс-примесь: собирает прежний путь
 
 FORCE_TAKE_RETRY_S = 60          # возврат без резерва: повтор deleteWebhook
 FORCE_TAKE_TELL_S = 5 * 60       # столько отказов — админу
-FORCE_HOOK_PENDING_MAX = 5       # рычаг: очередь вебхука не больше — Telegram доставляет боту на резерве
-FORCE_HOOK_ERR_S = 10 * 60       # рычаг: ошибка доставки свежее — бот на резерве не отвечает
+# рычаг: очередь вебхука не больше — Telegram доставляет боту на резерве; ошибка доставки свежее — не отвечает
+# (пороги модуля канала, одни на рычаг и пульт: ставит сборка)
+FORCE_HOOK_PENDING_MAX: Any = None                  # awgbot.agent.channels.telegram.right.HOOK_PENDING_MAX
+FORCE_HOOK_ERR_S: Any = None                        # awgbot.agent.channels.telegram.right.HOOK_ERR_S
 
 
-def webhook_answers(info: dict, now: float) -> bool:
-    """Вердикт по getWebhookInfo (вебхук не снимается): вебхук стоит, очередь мала и ошибки
+def webhook_answers(info, now: float) -> bool:
+    """Вердикт по ответу Telegram (вебхук не снимается): вебхук стоит, очередь мала и ошибки
     доставки за FORCE_HOOK_ERR_S нет — бот на резерве отвечает в Telegram (рвётся только линк
     пары). Адреса нет, очередь растёт или ошибка свежая — не отвечает (резерв мёртв)."""
-    if not str(info.get("url") or ""):
-        return False
-    try:
-        pending = int(info.get("pending_update_count") or 0)
-        err = float(info.get("last_error_date") or 0)
-    except (TypeError, ValueError):
-        return False
-    if err and now - err < FORCE_HOOK_ERR_S:
-        return False
-    return pending <= FORCE_HOOK_PENDING_MAX
+    return bool(right.answers(info, now))
 
 
 def reserve_can_return(self) -> bool:
@@ -111,16 +105,17 @@ def reserve_force_check(self) -> str:
         return "момент потери связи не известен"
     return ""
 
-def reserve_force_webhook_check(self, info: dict | None) -> None:
+def reserve_force_webhook_check(self, info) -> None:
     """Вторая проверка рычага — словом Telegram (без кворума — единственная): линк пары
     мёртв, а бот на резерве по getWebhookInfo отвечает — отказ, иначе два бота на один
     токен. Telegram не ответил (`None`) — не отказ: рычаг аварийный, а deleteWebhook
-    рычага тогда тоже повторяется. Кворумный возврат (`check=False`) идёт тактом без Bot API."""
+    рычага тогда тоже повторяется. Кворумный возврат (`check=False`) идёт тактом без Bot API.
+    Ответ — вердиктом модуля канала или словарём getWebhookInfo прежнего вида."""
     if info is None or not webhook_answers(info, timeutil.now().timestamp()):
         return
     name = self.reserve_peer_name()
     log.warning("резерв: рычаг «вернуть без «%s»» отклонён — Telegram доставляет боту на нём (очередь %s)",
-                name, info.get("pending_update_count"))
+                name, right.queue(info))
     raise ServiceError(f"гостевой экземпляр на «{name}» отвечает в Telegram — верни пользователей обычным путём")
 
 def reserve_force_dialog_data(self) -> dict:
@@ -313,13 +308,7 @@ def _tick_returning(self, out: dict) -> list[tuple]:
             return [("restart",)]
         return []
     if step == "take_tg":
-        tries = int(out.get("take_tg_tries") or 0) + 1
-        self.rsv_update("rsv_out", take_tg_tries=tries)
-        if tries == 100 and not out.get("take_tg_told"):        # ~5 минут отказов deleteWebhook — Telegram недоступен
-            self.rsv_update("rsv_out", take_tg_told=True)
-            text = rn.take_tg_stuck(self.reserve_peer_name())
-            return [("take_tg",), ("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=text, kind=ev.evt_channel_take_stuck)])]
-        return [("take_tg",)]
+        return [("take_tg",)]                             # счёт попыток и «сказать человеку» — outbound_take
     if step == "record_back":
         if self._expired(out):
             # запись не вернулась в срок (API или факт): пользователей держит пересылка —
@@ -439,7 +428,7 @@ def reserve_return_after_restart(self) -> bool:
     merge (рестарт посреди слияния) — реплику попросить снова."""
     out = self._out()
     if out.get("state") == "returning" and out.get("step") in ("restart", "take_tg"):
-        self._out_step("take_tg")
+        self._out_step("take_tg", take_tg_tries=None)    # первую попытку даст такт (outbound_take: порог)
         return True
     if out.get("state") == "returning" and out.get("step") == "merge":
         self._out_step("back_req", 1)                    # такт повторит back_req сразу
