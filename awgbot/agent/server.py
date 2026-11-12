@@ -15,6 +15,7 @@ from typing import Callable, Final, Mapping
 
 from awgbot.agent.access.model import DeviceId, ProfileId, Who
 from awgbot.agent.access.ops import Access
+from awgbot.agent.backups import ops as backups_ops
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks import ops as blocks_ops
 from awgbot.agent.blocks.model import Reason, Reasons
@@ -170,7 +171,8 @@ class Agent:
                  chan: chan_ops.Ports | None = None,
                  routing: routing_ops.Ports | None = None,
                  link: link_ops.Ports | None = None,
-                 migration: migration_ops.Ports | None = None) -> None:
+                 migration: migration_ops.Ports | None = None,
+                 backups: backups_ops.Ports | None = None) -> None:
         """`profiles` — порт модуля профилей; `gate`, `pauses`, `standing` —
         модуля блокировок; устройства им, модулю прав, конфигам и сверке пиров
         отдаёт модуль устройств (`devices` — его порты: служба хоста и соседи,
@@ -202,8 +204,10 @@ class Agent:
         общие порты слотов сервера: линк, пометка, смена ключей, адреса в туннеле,
         VPN-транзит, бот шлюза; `migration` — переезда профилей (устройства и когорта,
         пиры, резолвер, SSH-доступ, слоты, резерв, поколение ядра, служба хоста,
-        настройки — соседи в прежнем слое). Порты не названы — модуля в сборке нет:
-        гостевой экземпляр sshd хоста не трогает."""
+        настройки — соседи в прежнем слое); `backups` — резервных копий (слоты, резерв,
+        почта, метка копии, выпуск копии, шифрование, файлы и служба хоста, настройки —
+        соседи в прежнем слое). Порты не названы — модуля в сборке нет: гостевой
+        экземпляр sshd хоста не трогает."""
         self.kernel: Final = kernel
         self.clock: Final = clock
         done: dict[str, identity_api.Completes] = dict(completes or {})
@@ -248,6 +252,7 @@ class Agent:
         self.token: Final = None if link is None else Token(kernel, clock=clock, ports=link)
         self.migration: Final = None if migration is None else migration_ops.Migration(kernel, clock=clock,
                                                                                       ports=migration)
+        self.backups: Final = None if backups is None else backups_ops.Backups(kernel, clock=clock, ports=backups)
 
     def _complete_profile(self, claimed: Claimed) -> None:
         self.users.claimed(claimed)

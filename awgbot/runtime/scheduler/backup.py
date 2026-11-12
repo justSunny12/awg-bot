@@ -4,7 +4,10 @@
 
 Без ключевой фразы копий нет: месячная говорит об этом раз в месяц, по событию
 не делается вовсе. Идёт смена ключей линка — копия ждёт её конца (повтор через
-5 минут ±40 %): на диске .next/.prev, шлюз может быть уже на новых ключах."""
+5 минут ±40 %): на диске .next/.prev, шлюз может быть уже на новых ключах.
+
+Месяц, закрытый копией, и месяц сказанного «фразы нет» — факты модуля копий;
+доставку и уведомления ведёт планировщик прежними текстами."""
 
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from aiogram.types import FSInputFile
 
+from awgbot.agent.backups._events import NOKEY_KEY
 from awgbot.common import config
 from awgbot.common import settings
 from awgbot.util import backoff, timeutil
@@ -90,16 +94,16 @@ async def monthly_backup(services, bot, log_tag: str, *, catchup: bool = False,
     loop не ждёт ни БД, ни SMTP."""
     if not settings.get_bool("app.scheduler.backup_enabled", True):
         return
-    db = services.db
-    ym = timeutil.now().strftime("%Y-%m")
-    last = await asyncio.to_thread(db.get_state, "last_backup")
+    bk = services.agent.backups                  # месяц и его отметка — у модуля копий
+    month = await asyncio.to_thread(bk.month)
+    ym, last = month.ym, month.last
     if last and last >= ym:                      # сделано; новее «сейчас» — пояс сменился на западный
         return
     if catchup and not pkg.planned_moment_passed(settings.get_int("app.scheduler.backup_day", 1),
                                              settings.get_int("app.scheduler.backup_hour", 12)):
         return                                   # назначенный момент ещё впереди — крон своё сделает
     if last is None:
-        await asyncio.to_thread(db.set_state, "last_backup", ym)   # первый запуск — только фиксация
+        await asyncio.to_thread(bk.month_done, ym)   # первый запуск — только фиксация
         return
     busy = getattr(services, "backup_rekey_busy", None)
     if busy is not None and await asyncio.to_thread(busy) is not None:
@@ -115,21 +119,21 @@ async def monthly_backup(services, bot, log_tag: str, *, catchup: bool = False,
         except BackupKeyMissing:
             # без фразы копий нет: молчать нельзя — человек ждёт копию по
             # расписанию; уведомление один раз за месяц
-            await _backup_key_missing_notice(services, bot, db, ym, log_tag)
+            await _backup_key_missing_notice(services, bot, ym, log_tag)
             return
         caption = ""
         if hasattr(services, "backup_caption"):
             caption = await asyncio.to_thread(services.backup_caption)
         res, why = await deliver(services, bot, paths, log_tag, caption)
         if res == SENT:
-            await asyncio.to_thread(db.set_state, "last_backup", ym)
+            await asyncio.to_thread(bk.month_done, ym)
             if hasattr(services, "backup_event_covered"):
                 await asyncio.to_thread(services.backup_event_covered, made_at)
         elif res == REFUSED:
             # Telegram отверг сам файл: повтор каждый час упёрся бы в то же —
             # месяц закрыт, причина в журнале (выше)
             log.error("%s: копия %s не доставлена и повторяться не будет — причина выше", log_tag, ym)
-            await asyncio.to_thread(db.set_state, "last_backup", ym)
+            await asyncio.to_thread(bk.month_done, ym)
             await _refused_notice(bot, why)
         else:
             # архив собран, наружу не ушёл (Telegram через лежащий линк):
@@ -141,19 +145,20 @@ async def monthly_backup(services, bot, log_tag: str, *, catchup: bool = False,
         log.warning("%s: %s", log_tag, e)
 
 
-BACKUP_NO_KEY_NOTICED_KEY = "backup_nokey_noticed"      # «год-месяц» пропущенной копии, о которой сказали
+BACKUP_NO_KEY_NOTICED_KEY = NOKEY_KEY                  # «год-месяц» пропущенной копии, о которой сказали
 
 
-async def _backup_key_missing_notice(services, bot, db, ym: str, log_tag: str) -> None:
+async def _backup_key_missing_notice(services, bot, ym: str, log_tag: str) -> None:
     from awgbot.bot.notifier import send_notifications
     from awgbot.domain.services import Notification
     log.warning("%s: копия %s не сделана — ключевая фраза не задана", log_tag, ym)
-    if (await asyncio.to_thread(db.get_state, BACKUP_NO_KEY_NOTICED_KEY) or "") >= ym:
+    bk = services.agent.backups
+    if (await asyncio.to_thread(bk.nokey_noticed)) >= ym:
         return
     from awgbot.domain.notices import backup as nb
-    text = nb.missed_backup_notice(bool(await asyncio.to_thread(db.gateways)))
+    text = nb.missed_backup_notice(bool(await asyncio.to_thread(services.db.gateways)))
     await send_notifications(bot, [Notification(config.ADMIN_ID, text, kind=ev.evt_backup_missed)])
-    await asyncio.to_thread(db.set_state, BACKUP_NO_KEY_NOTICED_KEY, ym)
+    await asyncio.to_thread(bk.nokey_noted, ym)
 
 
 async def event_backup(services, bot) -> bool:

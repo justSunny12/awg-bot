@@ -16,6 +16,7 @@ backup API SQLite — согласованно и на работающем бо
 from __future__ import annotations
 
 import argparse
+import functools
 import os
 import sys
 
@@ -35,6 +36,12 @@ class _Snapshot(BackupCryptoMixin, BackupArchiveMixin):
 
     def __init__(self, db) -> None:
         self.db = db
+
+    @functools.cached_property
+    def agent(self):
+        """Модуль копий над этой базой — без остальных модулей агента."""
+        from awgbot.domain.services import agentports_backups
+        return agentports_backups.alone(self)
 
 
 def main(argv: list[str] | None = None) -> int:

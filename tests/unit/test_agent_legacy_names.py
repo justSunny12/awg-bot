@@ -1,9 +1,10 @@
-"""Прежние имена маршрутизации, слотов сервера (линк) и переезда профилей у `Services`
+"""Прежние имена маршрутизации, слотов сервера (линк), переезда профилей и копий у `Services`
 после переезда тел в модули агента: каждое имя прежних миксинов либо на месте, либо
 в закрытом перечне снятых; константы классов — прежних значений.
 
 Перечни ниже сняты с прежних миксинов (`domain/services/routing/*`,
-`domain/services/gateway_link/*`, `domain/migration/*`) до переезда разбором их
+`domain/services/gateway_link/*`, `domain/migration/*`, `domain/backup/*` и
+`domain/services/backups.py`) до переезда разбором их
 классов и закреплены здесь списком — тест к истории репозитория не обращается.
 
 Цена ошибки: прежнее имя пропало молча — экран, планировщик или съёмка стенда,
@@ -83,6 +84,19 @@ migration_progress migration_ready_alerts migration_restart_done migration_resta
 migration_start migration_start_preview migration_state migration_watch pop_promoted_iface
 """.split()
 
+# ── прежние имена: резервные копии (domain/backup/, domain/services/backups.py) ──
+BACKUP = """
+KEEP_BACKUPS META_NAME PARTIAL_MARK RESTORE_DONE RESTORE_FAILED RESTORE_PENDING RESTORE_PLAN RESTORE_PRUNE
+RESTORE_STASH_DIR RESTORE_STASH_TTL WAIT_KEY _BK_PASSPHRASE_KEY _build_backup_archive _keep_at _restore_plan
+_restore_stash_dir _rotate_backups _wait _wait_bot _wait_ref _wait_save backup_caption backup_channel
+backup_enc_kwargs backup_encryption_enabled backup_encryption_mode backup_event_covered backup_event_done
+backup_event_mark backup_event_paths backup_event_take backup_extra backup_rekey_busy backup_role
+backup_set_passphrase backup_slot_states build_backup_archive db_snapshot_bytes email_send_backup inspect_backup
+launch_restore make_backup pop_restore_done pop_restore_failed_info prepare_restore prepare_restore_release
+restore_done_pending restore_stash restore_stashed restore_unstash restore_wait_hello restore_wait_start
+restore_wait_tick write_backup_archive
+""".split()
+
 # ── снятые при переезде закрытые имена: их больше никто не зовёт ─────────────
 REMOVED_LINK = frozenset("""
 _gateway_switch _gw_cached _removed_journal_add _smb_tunnel_after_remove _lan_clash_reason _gw_token_id
@@ -94,6 +108,9 @@ REMOVED_MIGRATION = frozenset("""
 _MIG_IF_CANDIDATES _PROMOTED_KEY _READY_ANNOUNCED _RESTART_KEY _finish_plan _free_subnet_prefix _inherit_friend
 _is_live _migratable _migration_cancel_locked _migration_finish_locked _migration_start_locked _owned_name
 _rollback_prepared_interface
+""".split())
+REMOVED_BACKUP = frozenset("""
+_BK_PASSPHRASE_KEY _build_backup_archive _keep_at _restore_plan _wait_save
 """.split())
 REMOVED_ROUTING = frozenset("""
 _RT_PRESEED_ASK _RT_PRESEED_BUDGET _active_verdict _routing_drop_orphan_sets _routing_preseed _routing_src_said
@@ -122,18 +139,26 @@ CONSTANTS: dict[str, object] = {
     "_RT_STANDBY_TIMEOUT": 2.0, "_RT_STREAK_KEY": "routing_link_up_streak",
     "_RT_SWITCHED_KEY": "routing_switched_at", "_RT_UP_STREAK": 3, "_SYS_NET": "/sys/class/net",
     "_TOKEN_PUSH_KEY": "gw_token_push",
+    "KEEP_BACKUPS": 5, "META_NAME": "state/backup-meta.json", "PARTIAL_MARK": "-partial",
+    "RESTORE_DONE": "restore-done.json", "RESTORE_FAILED": "restore-failed.json",
+    "RESTORE_PENDING": "restore-pending.tgz.enc", "RESTORE_PLAN": "restore-pending.plan.json",
+    "RESTORE_PRUNE": ".restore-prune", "RESTORE_STASH_DIR": "restore", "RESTORE_STASH_TTL": 3600,
+    "WAIT_KEY": "restore_wait",
 }
 
 
 def test_the_lists_are_whole_and_do_not_overlap():
     """Перечни — разные миксины без общих имён; снятые взяты из прежних имён, а не придуманы."""
     assert len(ROUTING) == 101 and len(LINK) == 155 and len(MIGRATION) == 43, "перечень прежних имён обрезан"
+    assert len(BACKUP) == 54, "перечень прежних имён копий обрезан"
     assert not set(ROUTING) & set(LINK) and not set(MIGRATION) & (set(ROUTING) | set(LINK))
+    assert not set(BACKUP) & (set(ROUTING) | set(LINK) | set(MIGRATION))
     assert REMOVED_ROUTING <= set(ROUTING) and REMOVED_LINK <= set(LINK) and REMOVED_MIGRATION <= set(MIGRATION)
+    assert REMOVED_BACKUP <= set(BACKUP)
 
 
 @pytest.mark.parametrize("name", sorted(set(ROUTING) - REMOVED_ROUTING) + sorted(set(LINK) - REMOVED_LINK)
-                         + sorted(set(MIGRATION) - REMOVED_MIGRATION))
+                         + sorted(set(MIGRATION) - REMOVED_MIGRATION) + sorted(set(BACKUP) - REMOVED_BACKUP))
 def test_a_previous_name_is_still_on_services(name):
     """Экраны, планировщик, резерв и канал зовут эти имена у `Services` — пропажа одного
     роняет только свою ветку и только на живом сервере."""
@@ -142,7 +167,7 @@ def test_a_previous_name_is_still_on_services(name):
         assert callable(getattr(Services, name)), f"{name} был методом, а стал значением"
 
 
-@pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK | REMOVED_MIGRATION))
+@pytest.mark.parametrize("name", sorted(REMOVED_ROUTING | REMOVED_LINK | REMOVED_MIGRATION | REMOVED_BACKUP))
 def test_a_removed_closed_name_is_really_gone(name):
     """Снятое имя не должно жить параллельно телу модуля: оживший переходник с прежним
     телом разошёлся бы с модулем при первой правке."""
