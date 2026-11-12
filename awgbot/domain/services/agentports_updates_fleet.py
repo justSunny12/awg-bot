@@ -8,6 +8,8 @@ agentports_updates_fleet.py — порты части набора модуля 
 прежнем теле; где прежний код спрашивал `hasattr(self, …)` или `getattr(self, …)`
 о соседе, порт молчит, если соседа нет. Метка отката сервера сторожем — функциями
 меток прежнего пути в момент вызова (тот же модуль, что у своей установки агента).
+Отказ резерва переводится в код здесь же, в точке отказа: какой отказчик сработал —
+тот код, исключение несёт его и прежний отказ словами.
 
 Память процесса набора (замок такта, момент запуска, записанные причины ожидания)
 живёт модулем прежнего пути `domain/fleet/order.py` и читается при каждом
@@ -16,7 +18,8 @@ agentports_updates_fleet.py — порты части набора модуля 
 """
 from __future__ import annotations
 
-from awgbot.agent.updates.fleet.ops import Ports
+from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.updates.fleet.ops import Ports, ReserveRefused
 from awgbot.agent.updates.model import AWAY, HOSTING, WAITING
 from awgbot.common import config
 
@@ -96,29 +99,27 @@ class _Reserve:
         self._s = services
 
     def refuse_if_away(self) -> None:
-        if hasattr(self._s, "reserve_refuse_if_away"):
-            self._s.reserve_refuse_if_away()
+        """Отказчик «пользователи не дома»: мои у второго сервера — `reserve_away`,
+        его у меня — `reserve_hosting` (тем же признаком, что у отказчика)."""
+        s = self._s
+        if not hasattr(s, "reserve_refuse_if_away"):
+            return
+        try:
+            s.reserve_refuse_if_away()
+        except ServiceError as e:
+            raise ReserveRefused({"why": AWAY if s.reserve_away() else HOSTING, "peer": s.reserve_peer_name()},
+                                 e) from None
 
     def refuse_update_if_waiting(self) -> None:
-        if hasattr(self._s, "reserve_refuse_update_if_waiting"):
-            self._s.reserve_refuse_update_if_waiting()
-
-    def refusal(self):
-        """Те же условия и тот же порядок, что у отказов резерва прежними словами."""
+        """Отказчик ожидания: мой хвост ещё переносится — `tail`, иначе жду журнал — `journal`."""
         s = self._s
-        if not hasattr(s, "reserve_paired") or not s.reserve_paired():
-            return None
-        peer = s.reserve_peer_name()
-        if s.reserve_away():
-            return {"why": AWAY, "peer": peer}
-        if s.reserve_in() in ("taking", "serving", "releasing"):
-            return {"why": HOSTING, "peer": peer}
-        if s.reserve_tail_blocks():
-            return {"why": WAITING, "wait": "tail", "peer": peer}
-        from awgbot.agent.reserve.journal.tail import c9_wait_raw
-        if c9_wait_raw(s.db):
-            return {"why": WAITING, "wait": "journal", "peer": peer}
-        return None
+        if not hasattr(s, "reserve_refuse_update_if_waiting"):
+            return
+        try:
+            s.reserve_refuse_update_if_waiting()
+        except ServiceError as e:
+            wait = "tail" if s.reserve_tail_blocks() else "journal"
+            raise ReserveRefused({"why": WAITING, "wait": wait, "peer": s.reserve_peer_name()}, e) from None
 
     def after(self, tag, floor):
         if not hasattr(self._s, "reserve_after_version"):
@@ -128,13 +129,6 @@ class _Reserve:
     def barred(self):
         barred = getattr(self._s, "reserve_quorum_barred", None)
         return barred is not None and bool(barred())
-
-    def pair_after(self, tag, floor):
-        shift = self.after(tag, floor)
-        if not shift:
-            return ""
-        from awgbot.domain.services.reserve import compat_after
-        return compat_after.text(shift)
 
 
 class _Memory:

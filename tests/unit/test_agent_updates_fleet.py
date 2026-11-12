@@ -238,7 +238,8 @@ def test_a_silent_gateway_is_the_no_answer_code_and_its_words_are_stored(fleet, 
     monkeypatch.setattr(timeutil, "now", lambda: later)
     out = _part(fleet).fleet_tick()
     assert [(f.kind, f.reason) for f in out.facts] == [("gw_catchup_failed", Reason(why="gw_no_answer"))]
-    assert fleet.st(1)["error"] == notes_.GW_NO_ANSWER, "в состоянии шлюза — другие слова причины"
+    assert fleet.st(1)["error"] == {"why": "gw_no_answer"}, "в состоянии шлюза — другой код причины"
+    assert Words().stored(fleet.st(1)["error"]) == notes_.GW_NO_ANSWER, "на экране — другие слова причины"
 
 
 def test_the_prior_note_is_built_from_the_fact_with_the_same_text_and_marks(fleet):

@@ -18,17 +18,17 @@ from typing import Any, Final, Optional, get_args
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.updates.fleet._common import ReserveRefused
 from awgbot.agent.updates.github.release import Release, UpdateError
-from awgbot.agent.updates.model import (AWAY, FETCH_FAILED, GENERATION, GUEST, HOSTING, WAITING, Applied,
+from awgbot.agent.updates.model import (FETCH_FAILED, GENERATION, GUEST, Applied,
                                         ArchiveWhy, Blocked, CheckFacts, Checked, FleetOut, MessageRef, PrevSwept,
                                         ReleaseRef, RunId, Skipped, StartFacts, Tag, Target, UpdatesState)
 from awgbot.agent.updates.self import _apply, _cache, _target, install, store
-from awgbot.agent.updates.self._common import DEFAULT_NOTE, Confirmed, Live, UpdatePeer
+from awgbot.agent.updates.self._common import DEFAULT_NOTE, BlockedError, Confirmed, Live, UpdatePeer
 from awgbot.agent.updates.self._ports import Ports, SettingsWriteFailed
 from awgbot.proto.errors import ApiError, RemoteError
 
-__all__ = ["DEFAULT_NOTE", "Live", "Ports", "SelfUpdate", "SettingsWriteFailed"]
+__all__ = ["DEFAULT_NOTE", "BlockedError", "Live", "Ports", "SelfUpdate", "SettingsWriteFailed", "refusal"]
 
 # такт набора на старте, когда набора в сборке нет: делать нечего
 _IDLE: Final = FleetOut(send=[], server="", step=None, facts=[], live=False, final=False)
@@ -39,7 +39,7 @@ def failed(why: str, **data: object) -> ApiError:
     return ApiError("failed", {"why": why, **data})
 
 
-def _refusal(e: install.Refused) -> ApiError:
+def refusal(e: install.Refused) -> ApiError:
     """Отказ установки — кодом: гостевой экземпляр, код проверки архива службой
     хоста; прочий отказ службы хоста — её отказ своим."""
     err = e.error
@@ -212,7 +212,7 @@ class SelfUpdate:
         try:
             install.restart_service(self.p.core)
         except install.Refused as e:
-            raise _refusal(e) from None
+            raise refusal(e) from None
 
     def apply(self, target: ReleaseRef, hold: RunId = "") -> None:
         if self.p.conf.guest():
@@ -229,18 +229,13 @@ class SelfUpdate:
         except UpdateError:
             raise failed(FETCH_FAILED) from None
         except install.Refused as e:
-            raise _refusal(e) from None
+            raise refusal(e) from None
 
     def _refuse_host(self) -> None:
-        r = self.p.reserve
         try:
-            r.refuse_if_away()
-        except ServiceError:
-            raise failed(AWAY if r.away() else HOSTING, peer=r.peer()) from None
-        try:
-            r.refuse_if_waiting()
-        except ServiceError:
-            raise failed(WAITING, wait="tail" if r.tail_blocks() else "journal", peer=r.peer()) from None
+            _apply.refuse_host(self)
+        except ReserveRefused as e:
+            raise ApiError("failed", dict(e.data)) from None
 
     def tick_check(self) -> CheckFacts:
         self.check_note()

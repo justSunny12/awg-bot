@@ -6,9 +6,11 @@ agentports_updates_server.py — порты шага сервера над со�
 в момент вызова: тесты подменяют `apply_update` и методы резерва на экземпляре,
 `marks.revert_check` и `marks.install_busy` — на модуле меток, отметку процесса
 `PROC` — на прежнем модуле шага (`domain/fleet/server.py`), и подмена доходит до
-тела. Фиксация и откат у службы хоста — пакетом обновлений прежнего пути: отказ —
-его словами. Где прежний код спрашивал `hasattr(self, …)` о соседе, порт отвечает
-«нет», если соседа нет.
+тела. Ступень — прежним методом `apply_update` экземпляра (его подменяют тесты),
+её отказ переводится здесь в код договора применения — тем же правилом, что у
+договорного `apply` своей установки (`_coded`). Фиксация и откат у службы хоста —
+телом установки: отказ — кодом (`Refused`). Где прежний код спрашивал
+`hasattr(self, …)` о соседе, порт отвечает «нет», если соседа нет.
 
 Ход набора и его откат, замок такта шагу отдаёт сборка агента — модулем набора той
 же сборки. Шаг у экземпляра один — собранный в агенте (`services.agent.updates_server`):
@@ -16,8 +18,35 @@ agentports_updates_server.py — порты шага сервера над со�
 """
 from __future__ import annotations
 
+from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.updates.fleet.ops import ReserveRefused
+from awgbot.agent.updates.github.release import UpdateError
+from awgbot.agent.updates.model import FETCH_FAILED, GENERATION, GUEST
 from awgbot.agent.updates.self.server import StepPorts
 from awgbot.common import config
+from awgbot.proto.errors import ApiError
+
+
+def _coded(e: Exception) -> ApiError:
+    """Отказ прежнего пути ступени — кодом договора применения, как его дал бы
+    договорный `apply`: резерв и поколение — своим кодом с данными; отказ тела
+    установки — его переводом; архив не скачался или sha256 — `fetch_failed`;
+    гостевой экземпляр — `guest`; прочее — `internal`."""
+    from awgbot.agent.updates.self import ops as self_ops
+    from awgbot.infra.updates import install
+    if isinstance(e, ReserveRefused):
+        return ApiError("failed", dict(e.data))
+    if isinstance(e, self_ops.BlockedError):
+        b = e.blocked
+        return ApiError("failed", {"why": GENERATION, "tag": b.tag, "generation": b.generation,
+                                   "release_generation": b.release_generation})
+    if isinstance(e, install.Refusal):
+        return self_ops.refusal(e.refused)
+    if isinstance(e, UpdateError):
+        return ApiError("failed", {"why": FETCH_FAILED})
+    if isinstance(e, ServiceError) and config.GUEST:
+        return ApiError("failed", {"why": GUEST})
+    return ApiError("internal", {})
 
 
 class _Marks:
@@ -39,20 +68,27 @@ class _Host:
         return config.INSTALLED_VERSION
 
     def commit(self) -> None:
-        from awgbot.infra import updates
-        updates.commit()
+        from awgbot.agent.updates.self import install
+        from awgbot.infra.updates.install import CORE
+        install.commit(CORE)
 
     def revert(self) -> None:
-        from awgbot.infra import updates
-        updates.revert()
+        from awgbot.agent.updates.self import install
+        from awgbot.infra.updates.install import CORE
+        install.revert(CORE)
 
 
 class _Hooks:
     def __init__(self, services) -> None:
         self._s = services
 
-    def apply_update(self, step, hold: str) -> None:
-        self._s.apply_update(step, hold=hold)
+    def apply(self, step, hold: str) -> None:
+        try:
+            self._s.apply_update(step, hold=hold)
+        except ApiError:
+            raise
+        except Exception as e:                            # noqa: BLE001 — отказ ступени — кодом
+            raise _coded(e) from e
 
 
 class _Reserve:
@@ -83,6 +119,5 @@ class _Memory:
 
 
 def ports(services) -> StepPorts:
-    from awgbot.domain.fleet.words import Words
-    return StepPorts(marks=_Marks(), host=_Host(), hooks=_Hooks(services), reserve=_Reserve(services), words=Words(),
+    return StepPorts(marks=_Marks(), host=_Host(), hooks=_Hooks(services), reserve=_Reserve(services),
                      memory=_Memory())

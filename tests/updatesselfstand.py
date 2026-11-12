@@ -240,9 +240,6 @@ class Stand:
             def update_scan(self):
                 return mod[0].scan()
 
-            def update_block_reason(self, release):
-                return "" if mod[0].blocked(release) is None else "blocked"
-
             def updates_muted(self):
                 return st.muted_hook() if st.muted_hook is not None else mod[0].muted()
 

@@ -164,7 +164,7 @@ def test_a_server_busy_with_the_reserve_is_not_reverted_by_the_fleet(fleet, key,
     fleet.s.fleet_server_act(out)
     run = fleet.run()
     assert run["state"] == "rollback_failed" and run["revert_failed"] == ["main"]
-    assert word in run["reason_main"]
+    assert word in _fc.said(run["reason_main"])
     assert "__update_revert" not in [a[0] for a in fleet.spawned]
     text = ft.fleet_live(fleet.s.fleet_run_plan())
     assert f"сервер AWG остался на v3.5.0 — {word}" in text
@@ -210,7 +210,9 @@ def test_a_server_step_that_does_not_start_rolls_back_what_was_done(fleet):
     fleet.mp.setattr(fleet.s, "apply_update", boom)
     out = fleet.s.fleet_server_act(out)
     run = fleet.run()
-    assert run["state"] == "rolled_back" and run["steps"] == [] and "GitHub HTTP 500" in run["reason"]
+    # архив не скачался — код отказа применения; слова сети — в строке журнала шага
+    assert run["state"] == "rolled_back" and run["steps"] == []
+    assert run["reason"] == {"why": "server_apply_failed", "detail": "fetch_failed"}
 
 
 def test_retry_starts_the_whole_fleet_again_from_what_stands(fleet):

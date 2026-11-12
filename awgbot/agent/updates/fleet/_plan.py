@@ -201,14 +201,15 @@ def main_target(f: Fleet, tgt: Any) -> Any:
 
 def plan(f: Fleet, tgt: Any = None) -> Rec:
     """Что покажут раздел и диалог: выпуск набора, цель, строки хостов.
-    tgt — выпуск цели или None (раздел «актуально»)."""
+    tgt — выпуск цели или None (раздел «актуально»). Причины хода и шлюзов,
+    «что перестанет работать в паре» (`pair_after`) — данными, а не словами."""
     rel = release(f)
     gw_now = gw_target(f, rel)
     gw_want = gw_target(f, tgt.tag) if tgt is not None else None
     main_want = None
     needs_gw = False
     needs_ver = ""
-    pair_after = ""
+    pair_after: Rec = {}
     if tgt is not None:
         got = releases(f) or []
         mt = role_target(got, "main", tgt.version)
@@ -218,8 +219,9 @@ def plan(f: Fleet, tgt: Any = None) -> Rec:
             _step, needs_gw = server_step(f, tgt)
             need = mt.needs("main") if needs_gw else None
             needs_ver = "v" + ".".join(str(x) for x in need) if need else ""
-            # пара серверов после обновления останется, а направления могут выключиться
-            pair_after = f.p.reserve.pair_after(mt.tag, mt.compat_floor())
+            # пара серверов после обновления останется, а направления могут выключиться —
+            # данными (слова строит тот, кто показывает); пусто — ничего или пары нет
+            pair_after = f.p.reserve.after(mt.tag, mt.compat_floor()) or {}
     rows = []
     for g in sorted(gateways(f), key=lambda r: r["slot"]):      # на экране — по номеру слота
         st = f.slot(g["slot"])
@@ -239,7 +241,7 @@ def run_plan(f: Fleet) -> Rec:
     run = f.p.hooks.run()
     out = plan(f, release_of(f, str(run.get("tag") or "")))
     out["server_settled"] = f.p.hooks.server_settled()
-    out["wait"] = str(f.p.memory.wait_noted().get(str(run.get("id") or ""), "") or "")   # почему ход стоит
+    out["wait"] = f.p.memory.wait_noted().get(str(run.get("id") or "")) or {}   # почему ход стоит — кодом
     # после перезапуска сервера ход ждёт переподключения шлюзов — кого и до какого момента
     out["expect"] = _order.expect_view(f, run, gateways(f)) if run.get("state") == "running" else {}
     return out

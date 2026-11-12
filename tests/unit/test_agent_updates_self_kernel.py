@@ -27,6 +27,7 @@ import pytest
 from awgbot.agent.kernel import state
 from awgbot.agent.kernel.db import COUNTERS, DATA
 from awgbot.agent.updates.fleet import ops as fleet_ops
+from awgbot.agent.updates.model import Reason
 from awgbot.agent.updates.self import _common, store
 from awgbot.agent.updates.self import marks as body
 from awgbot.agent.updates.self.ops import SelfUpdate
@@ -219,15 +220,16 @@ def test_the_set_and_the_step_call_each_other_without_the_prior_methods(fleet, m
     assert run["server"]["kind"] == "apply" and run["server"]["proc"] == fleet_server.PROC
     assert part.p.hooks.server_settled() is True and part.p.hooks.server_wait({}, fleet_ops.Out()) is False
 
-    begun: list[str] = []
+    begun: list = []
     real = part.rollback_begin
     monkeypatch.setattr(part, "rollback_begin", lambda *a: (begun.append(a[3]), real(*a))[1])
     part.run_set({"state": "running", "steps": [["main", "v3.5.0"]], "tag": "v3.5.0", "id": "c0ffee11"})
     # ход шаг читает тем же шагом прежнего слоя, что и сам набор (на нём у гостевого экземпляра отказ)
     assert step.p.fleet.run()["id"] == "c0ffee11"
     assert step.settled() is True
-    step.failed("DUMMY-NET")
-    assert begun == ["DUMMY-NET"] and part.run()["state"] == "rolled_back"
+    why = Reason(why="server_apply_failed", detail="internal")
+    step.failed(why)
+    assert begun == [why] and part.run()["state"] == "rolled_back"
 
 
 def test_a_whole_step_of_the_set_goes_without_the_prior_step_methods(fleet, monkeypatch):

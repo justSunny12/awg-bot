@@ -40,7 +40,7 @@ def test_the_notice_names_the_window_from_the_mark(fleet):
     out = fleet.s.fleet_on_start()
     assert eventkit.names(out.notes) == [ev.evt_softwareUpdate_rolled_back] and "2 минуты" in out.notes[0].text, \
         [n.text for n in out.notes]
-    assert fleet.run()["reason"] == "обновлённый сервер AWG не вышел на связь за 2 минуты", fleet.run()
+    assert _fc.said(fleet.run()["reason"]) == "обновлённый сервер AWG не вышел на связь за 2 минуты", fleet.run()
 
 
 def test_a_repeat_after_an_undelivered_notice_keeps_the_window(fleet):

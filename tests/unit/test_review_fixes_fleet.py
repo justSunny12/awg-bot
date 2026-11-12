@@ -59,7 +59,7 @@ def test_a_gateway_online_that_never_answers_the_revert_fails_it_after_half_an_h
     fleet.now_shift(fleet_order.GW_STEP_MAX_S + 1)
     out = fleet.tick()
     assert fleet.st(2)["state"] == "revert_failed", "шлюз на связи без ответа держит откат без срока"
-    assert "не ответил на откат за 30 минут" in fleet.st(2)["error"]
+    assert "не ответил на откат за 30 минут" in _fc.said(fleet.st(2)["error"])
     assert out.server == "revert", "после неудачи шлюза откат не дошёл до сервера"
     fleet.s.fleet_server_act(out)
     fleet.server("3.4.0")

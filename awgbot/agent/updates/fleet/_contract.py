@@ -1,19 +1,19 @@
 """_contract.py — прежние словари и итог такта набора — типами договора.
 
-Ход и состояние шлюза хранят причины словами прежнего слоя: код причины
-восстанавливает порт слов. Почему ход стоит — тоже слова (их память процесса
-держит для журнала и живого сообщения); вид ожидания узнаётся сверкой с теми
-же словами каждой причины.
+Ход и состояние шлюза хранят причины кодом с данными, память процесса — почему
+ход стоит, тоже кодом: договор берёт их как есть. Строка в поле причины —
+значение прежнего вида (его писал выпуск до кодов, а ход переживает обновление
+самого сервера): её код восстанавливает порт слов прежним переводом.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from awgbot.agent.reserve.model import AfterVersion
-from awgbot.agent.updates.fleet._common import Out, Rec
+from awgbot.agent.updates.fleet._common import Out, Rec, rec_reason
 from awgbot.agent.updates.model import (CommandKind, CommandWhy, Expect, FleetCard, FleetGw, FleetOut, FleetPlan,
-                                        FleetRun, GwState, GwStep, MessageRef, ReleaseRef, RunProgress, RunState,
-                                        RunStep, Send, ServerAct, UpdBody, Wait)
+                                        FleetRun, GwState, GwStep, MessageRef, Reason, ReleaseRef, RunProgress,
+                                        RunState, RunStep, Send, ServerAct, UpdBody, Wait)
 from awgbot.proto.types import Moment
 
 if TYPE_CHECKING:
@@ -56,6 +56,14 @@ def out(o: Out) -> FleetOut:
                     facts=list(o.facts), live=bool(o.live), final=bool(o.final))
 
 
+def reason(f: Fleet, value: Any, main: bool) -> Reason | None:
+    """Хранимая причина: словарь кода — как есть; строка прежнего вида — переводом
+    порта слов (`main` — не удался сервер AWG); пусто — `None`."""
+    if isinstance(value, dict):
+        return rec_reason(value)
+    return f.p.words.legacy(str(value or ""), main)
+
+
 def step(f: Fleet, st: Rec) -> GwStep | None:
     if not st:
         return None
@@ -63,7 +71,7 @@ def step(f: Fleet, st: Rec) -> GwStep | None:
     why = str(st.get("why") or "")
     return GwStep(run=str(st.get("run") or ""), target=str(st.get("target") or ""), prev=str(st.get("prev") or ""),
                   state=cast(GwState, state) if state in _GW_STATES else "", step=str(st.get("step") or "")[:32],
-                  error=f.p.words.reason_of(str(st.get("error") or ""), False),
+                  error=reason(f, st.get("error"), False),
                   why=cast(CommandWhy, why) if why in _WHYS else None, hold=bool(st.get("hold")),
                   tries=int(st.get("tries") or 0), next_at=_moment(st.get("next_at")), final=bool(st.get("final")))
 
@@ -94,26 +102,23 @@ def run(f: Fleet, r: Rec) -> FleetRun | None:
         steps=[RunStep(slot=None if s[0] == "main" else int(s[1]), tag=str(s[-1])) for s in r.get("steps") or []],
         undo=int(r.get("undo") or 0), failed_main=failed_main,
         failed_slot=int(failed_on) if isinstance(failed_on, int) and not isinstance(failed_on, bool) else None,
-        reason=f.p.words.reason_of(str(r.get("reason") or ""), failed_main),
+        reason=reason(f, r.get("reason"), failed_main),
         revert_failed_main="main" in failed, revert_failed=[int(x) for x in failed if x != "main"],
-        reason_main=f.p.words.reason_of(str(r.get("reason_main") or ""), True),
+        reason_main=reason(f, r.get("reason_main"), True),
         main_undone=bool(r.get("main_undone")),
         server_step=cast(Literal["apply", "revert"], kind) if kind in ("apply", "revert") else None,
         message=MessageRef(chat=int(msg[0]), message=int(msg[1])) if len(msg) == 2 else None)
 
 
-def wait(f: Fleet, text: str, rows: list[Rec]) -> Wait | None:
-    if not text:
-        return None
-    words = f.p.words
-    if text == words.wait("releases"):
-        return Wait(why="releases")
-    if text == words.wait("reconnect"):
-        return Wait(why="reconnect")
-    for g in rows:
-        target = str((g.get("upd_state") or {}).get("target") or "")
-        if text == words.wait("outside", str(g["name"]), target):
-            return Wait(why="outside", slot=int(g["slot"]), target=target)
+def wait_of(rec: Rec) -> Wait | None:
+    """Почему ход стоит — из кода памяти процесса (`wait_rec`); пусто — не стоит."""
+    why = str((rec or {}).get("why") or "")
+    if why in ("releases", "reconnect"):
+        return Wait(why=cast(Literal["releases", "reconnect"], why))
+    if why == "outside":
+        slot = rec.get("slot")
+        return Wait(why="outside", slot=int(slot) if isinstance(slot, int) else None,
+                    target=str(rec.get("target") or ""))
     return None
 
 
@@ -127,7 +132,7 @@ def after_version(shift: Rec) -> AfterVersion | None:
                         peer_floor=str(shift.get("peer_floor") or ""))
 
 
-def plan(f: Fleet, d: Rec, *, settled: bool, wait_text: str, expect: Rec, shift: Rec) -> FleetPlan:
+def plan(f: Fleet, d: Rec, *, settled: bool, wait: Rec, expect: Rec, shift: Rec) -> FleetPlan:
     rows = list(d["gateways"])
     until = expect.get("until") if expect else None
     return FleetPlan(release=str(d["release"]), tag=str(d["tag"]), body=str(d["body"] or ""),
@@ -135,7 +140,7 @@ def plan(f: Fleet, d: Rec, *, settled: bool, wait_text: str, expect: Rec, shift:
                      gw_changes=bool(d["gw_changes"]), needs_gw=bool(d["needs_gw"]),
                      needs_gw_ver=str(d["needs_gw_ver"] or ""), gateways=[gateway(f, g) for g in rows],
                      run=run(f, d["run"]), pair_after=after_version(shift), settled=settled,
-                     wait=wait(f, wait_text, rows),
+                     wait=wait_of(wait),
                      expect=Expect(slots=[int(x) for x in expect["slots"]], until=Moment(str(until)))
                      if until else None)
 

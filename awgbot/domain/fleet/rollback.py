@@ -2,7 +2,8 @@
 «🔁 Повторить» — переходник над модулем набора агента
 (`awgbot/agent/updates/fleet/_rollback.py`, там же правила отката).
 
-Причину отката прежние вызывающие называют словами — их и пишет ход.
+Ход хранит причину кодом; прежние вызывающие, называющие её словами, — значение
+прежнего вида: код по тем же словам (words.py).
 """
 from __future__ import annotations
 
@@ -12,8 +13,9 @@ from .order import FleetOut
 class FleetRollbackMixin:
     """Откат набора и «🔁 Повторить»."""
 
-    def _fleet_rollback_begin(self, run: dict, out: FleetOut, failed_on, reason: str) -> FleetOut:
-        return self.agent.fleet.rollback_begin(run, out, failed_on, reason)
+    def _fleet_rollback_begin(self, run: dict, out: FleetOut, failed_on, reason) -> FleetOut:
+        from .server import _code
+        return self.agent.fleet.rollback_begin(run, out, failed_on, _code(reason, failed_on == "main"))
 
     def _fleet_backward(self, run: dict, out: FleetOut) -> FleetOut:
         return self.agent.fleet.backward(run, out)

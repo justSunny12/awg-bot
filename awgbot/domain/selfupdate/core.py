@@ -8,12 +8,12 @@
 from __future__ import annotations
 
 from awgbot.agent.updates.self._common import DEFAULT_NOTE, AVAILABLE_KEY, MUTE_KEY, NOTIFIED_KEY, REPORTS_KEY
-from awgbot.agent.updates.self._common import _DefaultNote, log
+from awgbot.agent.updates.self._common import BlockedError, _DefaultNote, log
 from awgbot.common import config
 from awgbot.infra import updates
 from awgbot.proto import events as ev
 
-__all__ = ["DEFAULT_NOTE", "SelfUpdateCoreMixin", "_DefaultNote", "_notification", "log", "updates"]
+__all__ = ["DEFAULT_NOTE", "SelfUpdateCoreMixin", "_DefaultNote", "_notification", "blocked_words", "log", "updates"]
 
 
 def _su(services):
@@ -22,7 +22,8 @@ def _su(services):
     return services.agent.updates_self
 
 
-def _blocked_words(b) -> str:
+def blocked_words(b) -> str:
+    """Почему обновиться нельзя (`Blocked`) — словами."""
     return ("идёт переезд профилей на поколение "
             f"{b.generation}, а {b.tag} несёт ядро поколения "
             f"{b.release_generation}. Заверши переезд — и обновление станет "
@@ -121,14 +122,18 @@ class SelfUpdateCoreMixin:
         ИДЁТ, а поставка привезла поколение AmneziaWG дальше его цели. Без
         аргумента — про экран «Обновления»."""
         got = _su(self).blocked(release)
-        return "" if got is None else _blocked_words(got)
+        return "" if got is None else blocked_words(got)
 
     def apply_update(self, release, *, hold="") -> None:
         """Скачать ассет следующей версии, сверить sha256 и запустить апдейтер
         (он остановит и заменит сервис). UpdateError пробрасывается — обработчик
         покажет пользователю причину, сервис остаётся жив. Перед запуском —
-        update_pending=tag; hold — шаг набора (id хода или команды)."""
-        _su(self).apply_update(release, hold=hold)
+        update_pending=tag; hold — шаг набора (id хода или команды). Поколение
+        модуль отказывает кодом — здесь его слова (код остаётся при отказе)."""
+        try:
+            _su(self).apply_update(release, hold=hold)
+        except BlockedError as e:
+            raise BlockedError(e.blocked, blocked_words(e.blocked)) from None
 
     def confirm_applied_update(self):
         """Стартовая сверка результата self-update: было обновление

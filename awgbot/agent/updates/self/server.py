@@ -28,6 +28,7 @@ from awgbot.agent.updates.fleet._ports import Ports as FleetPorts
 from awgbot.agent.updates.self import _step
 from awgbot.agent.updates.self._serverports import ServerPorts, StepPorts
 from awgbot.agent.updates.self._step import SPAWN_GRACE_S, STEP_MAX_S
+from awgbot.agent.updates.model import Reason
 
 if TYPE_CHECKING:
     from awgbot.agent.updates.fleet.ops import Fleet
@@ -52,13 +53,13 @@ class ServerStep:
     def act(self, out: Out) -> Out:
         return _step.act(self, out)
 
-    def reserve_held(self) -> str:
+    def reserve_held(self) -> Reason | None:
         return _step.reserve_held(self)
 
-    def failed(self, reason: str) -> Out:
-        return _step.failed(self, reason)
+    def failed(self, reason: Reason, data: Rec | None = None) -> Out:
+        return _step.failed(self, reason, data)
 
-    def revert_failed(self, reason: str) -> Out:
+    def revert_failed(self, reason: Reason) -> Out:
         return _step.revert_failed(self, reason)
 
 
@@ -80,8 +81,9 @@ class FleetOfStep:
     def lock(self) -> ContextManager[Any]:
         return self._fleet.p.memory.lock()
 
-    def rollback_begin(self, run: Rec, out: Out, failed_on: int | str, reason: str) -> Out:
-        return self._fleet.rollback_begin(run, out, failed_on, reason)
+    def rollback_begin(self, run: Rec, out: Out, failed_on: int | str, reason: Reason,
+                       data: Rec | None = None) -> Out:
+        return self._fleet.rollback_begin(run, out, failed_on, reason, data)
 
     def backward(self, run: Rec, out: Out) -> Out:
         return self._fleet.backward(run, out)

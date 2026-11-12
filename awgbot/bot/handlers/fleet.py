@@ -128,7 +128,11 @@ async def start(cb: CallbackQuery, services, tag: str) -> None:
 
 async def retry(cb: CallbackQuery, services) -> None:
     """«🔁 Повторить»: набор заново с того, что стоит; догоны — заново."""
-    why = await call(services.fleet_retry)
+    try:
+        why = await call(services.fleet_retry)
+    except ServiceError as e:                             # отказ резерва — словами, как у «⬆️ Обновить»
+        await cb.answer(ui.toast_cap(e), show_alert=True)
+        return
     if why:
         await cb.answer(_REFUSALS.get(why, texts.UPDATE_TARGET_CHANGED_TOAST), show_alert=True)
         return

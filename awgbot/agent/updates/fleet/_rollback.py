@@ -19,8 +19,9 @@
 разбирает по ней ход один раз (в метку дописываются `taken` и версия) и отдаёт
 факт; метка уходит, только когда о факте сказано, — не сказано (Telegram
 недоступен — частая причина самого отката) — факт повторяет следующий старт
-или такт набора, без второго разбора хода. Причины пишутся в ход словами порта
-слов — те же, что показывают живое сообщение и журнал.
+или такт набора, без второго разбора хода. Причины пишутся в ход кодом с данными
+(`why_rec`); строка журнала об откате — словами порта слов, теми же, что покажет
+живое сообщение.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from awgbot.agent.updates.fleet import _order, _plan
 from awgbot.agent.updates.fleet._common import (ACTIVE_RUN, GW_STEP_MAX_S, LOST_AFTER_S, ROLLBACK_FAILED, ROLLED_BACK,
-                                                ROLLING_BACK, RUNNING, Out, Rec, now_iso, since)
+                                                ROLLING_BACK, RUNNING, Out, Rec, now_iso, since, why_rec)
 from awgbot.agent.updates.model import FleetFact, Reason
 
 if TYPE_CHECKING:
@@ -43,13 +44,15 @@ REVERT_NO_ANSWER = Reason(why="gw_revert_no_answer")
 
 # ── откат хода ───────────────────────────────────────────────────────────────
 
-def begin(f: Fleet, run: Rec, out: Out, failed_on: int | str, reason: str) -> Out:
+def begin(f: Fleet, run: Rec, out: Out, failed_on: int | str, reason: Reason, data: Rec | None = None) -> Out:
+    """Откат хода: на ком не удался (`failed_on`) и почему — кодом (`data` — данные
+    отказа применения у ступени сервера)."""
     run["state"] = ROLLING_BACK
     run["failed_on"] = failed_on
-    run["reason"] = " ".join(str(reason or "").split())[:300]
+    run["reason"] = why_rec(reason, data)
     f.run_set(run)
     out.live = True
-    log.info("набор: ход до %s — откат (%s: %s)", run.get("tag"), failed_on, run["reason"])
+    log.info("набор: ход до %s — откат (%s: %s)", run.get("tag"), failed_on, f.p.words.stored(run["reason"]))
     return backward(f, run, out)
 
 
@@ -76,7 +79,7 @@ def backward(f: Fleet, run: Rec, out: Out) -> Out:
                 if g is not None and g["online"] and since(f, str(st.get("at") or "")) >= GW_STEP_MAX_S:
                     # на связи, а ответа на откат нет (команда не о его установке —
                     # устройство слота сменили посреди хода, агент её не знает)
-                    st["state"], st["error"] = "revert_failed", f.p.words.reason(REVERT_NO_ANSWER)
+                    st["state"], st["error"] = "revert_failed", why_rec(REVERT_NO_ANSWER)
                     f.slot_set(slot, st)
                     revert_answered(f, run, slot, "revert_failed")
                     continue
@@ -201,7 +204,7 @@ def rolled(f: Fleet) -> Out:
                 run.pop("server", None)
                 run["undo"] = len(steps)
                 silent = Reason(why="server_silent", minutes=minutes)
-                out.merge(begin(f, run, Out(), "main", f.p.words.reason(silent)))
+                out.merge(begin(f, run, Out(), "main", silent))
         at = str(mark.get("at") or "")
         out.facts.insert(0, FleetFact(kind="server_rolled_back", version=tag or ver, prev=prev, minutes=minutes,
                                       mark=at))

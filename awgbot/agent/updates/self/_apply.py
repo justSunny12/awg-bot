@@ -16,10 +16,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.updates.fleet._common import ReserveRefused
 from awgbot.agent.updates.github.release import UpdateError, parse_version
-from awgbot.agent.updates.model import PrevSwept
+from awgbot.agent.updates.model import AWAY, HOSTING, WAITING, PrevSwept
+from awgbot.agent.updates.self import _target
 from awgbot.agent.updates.self._common import (DEFAULT_NOTE, MUTE_KEY, PENDING_KEY, REPORTS_KEY, REPORTS_MAX,
-                                               RESTART_WAIT_KEY, SCHEDULE_KEY, Confirmed, log)
+                                               RESTART_WAIT_KEY, SCHEDULE_KEY, BlockedError, Confirmed, log)
 from awgbot.agent.updates.self._ports import GitHub, SettingsWriteFailed
 
 if TYPE_CHECKING:
@@ -68,19 +71,29 @@ def clear_pending(su: SelfUpdate) -> None:
 
 
 def refuse_host(su: SelfUpdate) -> None:
-    """Отказы действий над хостом со стороны пары серверов — `ServiceError` как есть."""
-    su.p.reserve.refuse_if_away()
-    su.p.reserve.refuse_if_waiting()           # ждём правки бота на резерве или свой хвост
+    """Отказы действий над хостом со стороны пары серверов — `ReserveRefused`: код
+    того отказчика, что сработал (данные договора), и его отказ словами — текстом
+    исключения, как прежде."""
+    r = su.p.reserve
+    try:
+        r.refuse_if_away()
+    except ServiceError as e:
+        raise ReserveRefused({"why": AWAY if r.away() else HOSTING, "peer": r.peer()}, e) from None
+    try:
+        r.refuse_if_waiting()                  # ждём правки бота на резерве или свой хвост
+    except ServiceError as e:
+        raise ReserveRefused({"why": WAITING, "wait": "tail" if r.tail_blocks() else "journal", "peer": r.peer()},
+                             e) from None
 
 
 def apply_update(su: SelfUpdate, release: Any, *, hold: object = "") -> None:
     """Скачать ассет, сверить sha256 и запустить апдейтер (он остановит и
     заменит сервис); `UpdateError` пробрасывается — сервис остаётся жив.
-    Поколение — словами прежнего слоя (`update_block_reason` экземпляра)."""
+    Поколение — кодом (`BlockedError` с `Blocked`), слова строит прежний слой."""
     refuse_host(su)
-    reason = su.p.hooks.update_block_reason(release)
-    if reason:
-        raise UpdateError(reason)
+    blocked = _target.blocked(su, release)
+    if blocked is not None:
+        raise BlockedError(blocked)
     install_step(su, release, hold=hold, install=su.p.github.apply)
 
 

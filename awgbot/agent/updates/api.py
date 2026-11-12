@@ -166,7 +166,7 @@ class Api(Protocol):
     def after_restore(self, version: Tag) -> None:
         """Сервер перешёл на выпуск резервной копии `version`: выпуск набора —
         версия сервера, законченный или чужой ход забывается, шлюзы пойдут
-        следом по одному."""
+        следом по одному. Отказ: `failed{why: guest}` — гостевой экземпляр."""
 
     @act(time="script")
     def release_plan(self, version: Tag, digest: Digest) -> ReleasePlan:

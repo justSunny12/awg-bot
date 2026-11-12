@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from awgbot.agent.updates.fleet import _outside, _plan, _rollback
 from awgbot.agent.updates.fleet._common import (ACTIVE_RUN, DONE, FAILURES, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S,
                                                 ROLLING_BACK, RUNNING, Out, Rec, new_id, now_iso, shift, since,
-                                                upd_body, v_)
+                                                upd_body, v_, wait_rec, why_rec)
 from awgbot.agent.updates.github.release import parse_version
 from awgbot.agent.updates.model import Reason
 
@@ -42,7 +42,8 @@ NEEDS_GW = Reason(why="needs_gw")
 
 def start(f: Fleet, tag: str) -> str:
     """«⬆️ Обновить»: начать ход к tag. Пусто — начат; иначе код: идёт ход,
-    цель сменилась, обновлять не на что, смена ключей или сопряжение."""
+    цель сменилась, обновлять не на что, смена ключей или сопряжение. Отказ
+    резерва — `ReserveRefused` порта (код и прежние слова)."""
     f.p.reserve.refuse_if_away()
     f.p.reserve.refuse_update_if_waiting()               # ждём правки бота на резерве или свой хвост
     with f.p.memory.lock():
@@ -103,7 +104,7 @@ def _forward(f: Fleet, run: Rec, out: Out) -> Out:
         return out                                        # сервер посреди своего шага — ждём факта
     tgt = _plan.release_of(f, str(run.get("tag") or ""))
     if tgt is None:
-        wait_note(f, run, f.p.words.wait("releases"))
+        wait_note(f, run, wait_rec("releases"))
         return out
     gws = _plan.gateways(f)
     # шаг шлюза в пути: ждём его ответа или признаём недоступным
@@ -114,7 +115,7 @@ def _forward(f: Fleet, run: Rec, out: Out) -> Out:
         if st.get("run") != run["id"]:
             # команда вне хода у шлюза на связи — ждём её итога (второй агент не примет)
             if g["online"] and since(f, str(st.get("at") or "")) < GW_STEP_MAX_S:
-                wait_note(f, run, f.p.words.wait("outside", g["name"], str(st.get("target") or "")))
+                wait_note(f, run, wait_rec("outside", int(g["slot"]), str(g["name"]), str(st.get("target") or "")))
                 return out
             continue
         if g["online"]:
@@ -122,9 +123,9 @@ def _forward(f: Fleet, run: Rec, out: Out) -> Out:
                 st["off_since"] = ""
                 f.slot_set(g["slot"], st)
             if since(f, str(st.get("at") or "")) >= GW_STEP_MAX_S:
-                st["state"], st["error"] = "failed", f.p.words.reason(NO_ANSWER)
+                st["state"], st["error"] = "failed", why_rec(NO_ANSWER)
                 f.slot_set(g["slot"], st)
-                return _rollback.begin(f, run, out, int(g["slot"]), f.p.words.reason(NO_ANSWER))
+                return _rollback.begin(f, run, out, int(g["slot"]), NO_ANSWER)
             return out
         if not st.get("off_since"):
             st["off_since"] = now_iso(f)
@@ -139,10 +140,10 @@ def _forward(f: Fleet, run: Rec, out: Out) -> Out:
     if expecting(f, run, gws):
         # новый процесс сервера: живое сообщение — по фактам (сервер обновлён, шлюз ждёт связи),
         # а не прежним «сервер обновляется» до конца ожидания
-        if wait_note(f, run, f.p.words.wait("reconnect")):
+        if wait_note(f, run, wait_rec("reconnect")):
             out.live = True
         return out
-    wait_note(f, run, "")
+    wait_note(f, run, {})
     step, needs_gw = _plan.server_step(f, tgt)
     if step is not None:
         run["steps"].append(["main", step.tag])
@@ -171,20 +172,22 @@ def _forward(f: Fleet, run: Rec, out: Out) -> Out:
         return out
     if needs_gw:
         # шлюзы на своей версии, а ступени сервера всё нет — выпуск ему недоступен
-        return _rollback.begin(f, run, out, "main", f.p.words.reason(NEEDS_GW))
+        return _rollback.begin(f, run, out, "main", NEEDS_GW)
     return commit(f, run, out)
 
 
-def wait_note(f: Fleet, run: Rec, why: str) -> bool:
+def wait_note(f: Fleet, run: Rec, why: Rec) -> bool:
     """Тихое ожидание хода — одной строкой в журнал при смене причины:
-    иначе зависший ход по журналу неотличим от ожидания. True — причина сменилась."""
+    иначе зависший ход по журналу неотличим от ожидания. Причина — кодом
+    (`wait_rec`, пусто — не стоит), слова строки журнала — порта слов.
+    True — причина сменилась."""
     noted = f.p.memory.wait_noted()
     key = str(run.get("id") or "")
     if noted.get(key) == why:
         return False
     noted[key] = why
     if why:
-        log.info("набор: ход до %s ждёт: %s", run.get("tag") or "?", why)
+        log.info("набор: ход до %s ждёт: %s", run.get("tag") or "?", f.p.words.wait(why))
     return True
 
 
@@ -279,7 +282,8 @@ def ack(f: Fleet, slot: int, msg: Rec) -> Out:
             return out
         st["state"] = state
         st["step"] = str(msg.get("step") or st.get("step") or "")[:32]
-        st["error"] = " ".join(str(msg.get("error") or "").split())[:300]
+        text = " ".join(str(msg.get("error") or "").split())[:300]
+        st["error"] = why_rec(Reason(why="gateway", detail=text)) if text else ""    # слова шлюза — данными
         st["at"] = now_iso(f)
         st["off_since"] = ""
         f.slot_set(slot, st)
@@ -292,8 +296,7 @@ def ack(f: Fleet, slot: int, msg: Rec) -> Out:
                 run["undo"] = len(run["steps"])
                 f.run_set(run)
             elif state in FAILURES:
-                return _rollback.begin(f, run, out, int(slot),
-                                       f.p.words.reason(Reason(why="gateway", detail=st["error"] or state)))
+                return _rollback.begin(f, run, out, int(slot), Reason(why="gateway", detail=text or state))
         elif mine and run.get("state") == ROLLING_BACK:
             if state in ("reverted", "revert_failed"):
                 _rollback.revert_answered(f, run, int(slot), state)

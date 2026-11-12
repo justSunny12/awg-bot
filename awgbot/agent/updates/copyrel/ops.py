@@ -5,7 +5,8 @@
 где договор их называет (`other_generation`: `generation`, `here`;
 `up_requires`: `requires`). Скачивание берёт выпуск из плана, а не спрашивает
 GitHub заново; подпись — текстом файла рядом с архивом, тем же переводом, что
-у установки ступени.
+у установки ступени. Набор после восстановления — дело основы на её хосте:
+гостевой экземпляр получает `failed{guest}` до тела.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from typing import Any, Final, Literal, cast
 from awgbot.agent.updates.copyrel._ports import Ports, Refused
 from awgbot.agent.updates.fleet._contract import release_ref
 from awgbot.agent.updates.github.release import Release, parse_version
-from awgbot.agent.updates.model import Digest, Fetched, ReleasePlan, Tag
+from awgbot.agent.updates.model import GUEST, Digest, Fetched, ReleasePlan, Tag
 from awgbot.agent.updates.self.install import sig_text
 from awgbot.proto.errors import ApiError
 
@@ -43,9 +44,12 @@ class CopyRelease:
                                                asset_url=ref.asset_url, sha256=ref.sha256, sig_url=ref.sig_url)
         try:
             path = self.p.restore.fetch(rel, plan.version)
+            sig = self.p.restore.sig(path)
         except Refused as e:
             raise ApiError("failed", {"why": e.why}) from None
-        return Fetched(path=path, sig=sig_text(self.p.restore.sig(path)))
+        return Fetched(path=path, sig=sig_text(sig))
 
     def after_restore(self, version: Tag) -> None:
+        if self.p.restore.guest():
+            raise ApiError("failed", {"why": GUEST})
         self.p.restore.after_restore(version)

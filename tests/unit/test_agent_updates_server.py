@@ -245,7 +245,8 @@ def test_a_step_that_did_not_start_rolls_back_with_its_words_and_cancels_the_pau
         raise RuntimeError("DUMMY-NET")
     monkeypatch.setattr(fleet.s, "apply_update", boom)
     fleet.s.fleet_server_act(fleet.tick())
-    assert order == ["apply", "pause"] and fleet.run()["reason"] == "DUMMY-NET"
+    # отказ не договора — код `internal`, как его отдал бы провод; слова исключения — в журнале шага
+    assert order == ["apply", "pause"] and fleet.run()["reason"] == {"why": "server_apply_failed", "detail": "internal"}
     assert fleet.run()["state"] == "rolled_back" and "server" not in fleet.run()
 
 
@@ -258,7 +259,8 @@ def test_a_revert_held_by_the_pair_keeps_the_server_with_the_reason(fleet, monke
     monkeypatch.setattr(fleet.s, "reserve_peer_name", lambda: "Beta", raising=False)
     fleet.s.fleet_server_act(fleet_ops.Out(server="revert"))
     got = fleet.run()
-    assert got["revert_failed"] == ["main"] and got["reason_main"] == Words().reason(Reason(why=why, peer="Beta"))
+    assert got["revert_failed"] == ["main"] and got["reason_main"] == {"why": why, "peer": "Beta"}
+    assert Words().stored(got["reason_main"]) == Words().reason(Reason(why=why, peer="Beta"))
     assert fleet.spawned == [], "откат ушёл службе хоста"
 
 
@@ -266,7 +268,7 @@ def test_no_previous_version_is_the_no_prev_words_and_no_revert(fleet):
     fleet.s.fleet_run_set({"state": "rolling_back", "steps": [], "undo": 0, "tag": "v3.5.0"})
     fleet.revert_rc = 2
     fleet.s.fleet_server_act(fleet_ops.Out(server="revert"))
-    assert fleet.run()["reason_main"] == Words().reason(Reason(why="server_no_prev")) and fleet.spawned == []
+    assert fleet.run()["reason_main"] == {"why": "server_no_prev"} and fleet.spawned == []
 
 
 def test_a_late_step_is_the_late_words(fleet):
@@ -276,7 +278,7 @@ def test_a_late_step_is_the_late_words(fleet):
     fleet.now_shift(_step.STEP_MAX_S + 1)
     fleet.server("3.4.0")
     fleet.tick()
-    assert fleet.run()["reason"] == Words().reason(Reason(why="server_step_late"))
+    assert fleet.run()["reason"] == {"why": "server_step_late"}
 
 
 def test_an_armed_guard_waits(fleet):

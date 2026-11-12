@@ -17,15 +17,22 @@ refused | lost | reverting | reverted | revert_failed. run — id хода (пу
 
 Выпуск набора поверх версии сервера (выпуск только для шлюзов) — отдельный
 ключ `fleet_release`: его пишет только фиксация хода.
+
+Причины (`reason`, `reason_main` хода, `error` шлюза) хранятся кодом с данными —
+словарём `{"why": код, …}` (`why_rec`); у отказа ступени сервера рядом лежат данные
+отказа применения (`data`). Слова строит тот, кто показывает. Строка в этих полях —
+значение прежнего вида (его писал выпуск, который обновлял себя этим же ходом):
+показывается как есть и читается договором прежним переводом слов в код.
 """
 from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, get_args
 
-from awgbot.agent.updates.model import FleetFact
+from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.updates.model import FleetFact, FleetWhy, Reason
 
 if TYPE_CHECKING:
     from awgbot.agent.updates.fleet.ops import Fleet
@@ -106,3 +113,64 @@ def upd_body(st: Rec) -> Rec:
     return {"id": st["id"], "target": st["target"], "digest": st.get("digest") or "",
             "why": st.get("why") or "fleet", "hold": bool(st.get("hold")),
             "tries": int(st.get("tries") or 0)}           # прошлых неудач: агент скажет, когда повтор
+
+
+# ── причины и ожидания — кодом с данными ─────────────────────────────────────
+
+_WHYS: Final = frozenset(get_args(FleetWhy))
+_DETAIL_MAX: Final = 300                       # предел поля договора (`Detail`)
+
+
+def why_rec(reason: Reason, data: Rec | None = None) -> Rec:
+    """Причина для хранения: код и его данные (пустые поля не пишутся); `data` —
+    данные отказа применения у `server_apply_failed`."""
+    rec: Rec = {"why": reason.why}
+    if reason.detail:
+        rec["detail"] = reason.detail[:_DETAIL_MAX]
+    if reason.minutes is not None:
+        rec["minutes"] = int(reason.minutes)
+    if reason.peer:
+        rec["peer"] = reason.peer
+    if data:
+        rec["data"] = data
+    return rec
+
+
+def rec_reason(value: Any) -> Reason | None:
+    """Причина из хранимого словаря; не словарь или код не из договора — `None`."""
+    if not isinstance(value, dict) or value.get("why") not in _WHYS:
+        return None
+    minutes = value.get("minutes")
+    ok = isinstance(minutes, int) and not isinstance(minutes, bool) and 2 <= minutes <= 60
+    return Reason(why=value["why"], detail=str(value.get("detail") or "")[:_DETAIL_MAX],
+                  minutes=minutes if ok else None, peer=str(value.get("peer") or ""))
+
+
+def gw_detail(st: Rec) -> str:
+    """Слова шлюза о неудаче, записанные в его состоянии (код `gateway`); строка
+    прежнего вида — она сама; нет — пусто."""
+    err = st.get("error")
+    if isinstance(err, dict):
+        return str(err.get("detail") or "") if err.get("why") == "gateway" else ""
+    return str(err or "")
+
+
+def wait_rec(why: str, slot: int | None = None, name: str = "", target: str = "") -> Rec:
+    """Почему ход стоит — для памяти процесса: код и данные (у `outside` — слот,
+    имя шлюза и цель его команды, как их назвал такт)."""
+    if why != "outside":
+        return {"why": why}
+    return {"why": why, "slot": slot, "name": name, "target": target}
+
+
+class ReserveRefused(ServiceError):
+    """Отказ действия над хостом со стороны пары серверов: код договора с данными
+    (`data`: `why`, `peer`, у ожидания — `wait`) и прежний отказ (`error`) — его
+    текст и признак разметки остаются текстом этого исключения: прежние
+    вызывающие видят тот же отказ."""
+
+    def __init__(self, data: Rec, error: BaseException) -> None:
+        super().__init__(str(error))
+        self.data: Final = data
+        self.error: Final = error
+        self.html = bool(getattr(error, "html", False))

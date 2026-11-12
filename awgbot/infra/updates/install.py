@@ -103,11 +103,31 @@ def words(e: Refused) -> str:
     return f"{what}: {e.error}"
 
 
+def remote_words(name: str, data: dict) -> str:
+    """Отказ службы хоста запуску обновления (имя отказа и его данные) — теми же
+    словами, что отказ тела при установке."""
+    return _words(_WHAT["apply"], RemoteError(name, dict(data)))
+
+
+def arg_words(detail: str) -> str:
+    """Аргумент запуска обновления не по договору — теми же словами, что отказ тела."""
+    return f"{_WHAT['apply']}: {detail}"
+
+
+class Refusal(UpdateError):
+    """Отказ тела словами для человека (текст исключения); `refused` — тот же
+    отказ кодом: кому нужен код (шаг сервера в наборе), берёт его отсюда."""
+
+    def __init__(self, text: str, refused: Refused) -> None:
+        super().__init__(text)
+        self.refused = refused
+
+
 def _said(call: Callable[[], T]) -> T:
     try:
         return call()
     except Refused as e:
-        raise UpdateError(words(e)) from None
+        raise Refusal(words(e), e) from None
 
 
 def apply(blob: bytes, *, hold: object = "", sha256: str = "", sig: bytes | str | None = None) -> None:
@@ -170,5 +190,6 @@ def restore(copy: str, release: str = "", version: str = "") -> None:
     _said(lambda: _body.restore(CORE, copy, release, version))
 
 
-__all__ = ["GUEST_REFUSED", "GUEST_RESTORE", "SERVICE_UNIT", "CORE", "Refused", "apply", "alive", "commit", "revert",
-           "revert_ready", "prev_sweep", "restart_service", "restore", "sig_text", "words", "_SHA", "_SIG_OVERSIZE"]
+__all__ = ["GUEST_REFUSED", "GUEST_RESTORE", "SERVICE_UNIT", "CORE", "Refusal", "Refused", "apply", "alive", "commit", "revert",
+           "revert_ready", "prev_sweep", "restart_service", "restore", "arg_words", "remote_words", "sig_text", "words", "_SHA",
+           "_SIG_OVERSIZE"]

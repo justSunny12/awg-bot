@@ -70,7 +70,7 @@ def test_an_updater_that_died_without_a_restart_rolls_the_run_back(fleet, tmp_pa
     fleet.tick()
     run = fleet.run()
     assert run["state"] in ("rolling_back", "rolled_back") and run["failed_on"] == "main"
-    assert run["steps"] == [] and "не применилось" in run["reason"]
+    assert run["steps"] == [] and "не применилось" in _fc.said(run["reason"])
     assert fleet.applied == [("v3.5.0", True)], "ступень повторена"
 
 
@@ -80,7 +80,7 @@ def test_twenty_minutes_without_an_end_is_a_failed_step(fleet, tmp_path):
     (tmp_path / "update-running").write_text(f"{os.getpid()}\n", encoding="utf-8")
     fleet.now_shift(fleet_server.STEP_MAX_S + 1)
     fleet.tick()
-    assert fleet.run()["failed_on"] == "main" and "20 минут" in fleet.run()["reason"]
+    assert fleet.run()["failed_on"] == "main" and "20 минут" in _fc.said(fleet.run()["reason"])
 
 
 def test_the_fact_is_a_new_process_with_the_expected_version(fleet):
@@ -134,7 +134,7 @@ def test_a_gateway_online_without_an_answer_for_half_an_hour_fails_the_step(flee
     fleet.tick()
     run = fleet.run()
     assert run["state"] in ("rolling_back", "rolled_back") and run["failed_on"] == 1
-    assert run["reason"] == "шлюз на связи, но не ответил за 30 минут"
+    assert _fc.said(run["reason"]) == "шлюз на связи, но не ответил за 30 минут"
 
 
 # ── откат ступеней сервера ───────────────────────────────────────────────────

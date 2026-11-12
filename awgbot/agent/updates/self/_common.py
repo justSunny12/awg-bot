@@ -8,7 +8,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import Final
 
-from awgbot.agent.updates.github.release import version_at_least
+from awgbot.agent.updates.github.release import UpdateError, version_at_least
+from awgbot.agent.updates.model import Blocked
 
 log = logging.getLogger("awgbot.selfupdate")
 
@@ -46,6 +47,16 @@ class _DefaultNote:
 
 
 DEFAULT_NOTE: Final = _DefaultNote()
+
+
+class BlockedError(UpdateError):
+    """Ступень отказана: идёт переезд профилей, а выпуск несёт ядро другого
+    поколения — код и данные (`blocked`). Текст исключения — слова, если их
+    дал прежний слой (`text`), иначе код."""
+
+    def __init__(self, blocked: Blocked, text: str = "") -> None:
+        super().__init__(text or blocked.why)
+        self.blocked: Final = blocked
 
 
 @dataclass(frozen=True)

@@ -27,6 +27,13 @@ from awgbot.runtime.linkserver import upd as ls_upd
 from awgbot.util import timeutil
 
 
+def said(value) -> str:
+    """Слова хранимой причины хода или шлюза — те, что покажет живое сообщение
+    (ход хранит причину кодом с данными)."""
+    from awgbot.domain.fleet.words import Words
+    return Words().stored(value)
+
+
 def rel(tag: str, *, main: dict | None = None, gw: dict | None = None, both: bool = False,
         gen: int = 1) -> updates.Release:
     """Выпуск с метаданными: main / gw — поля роли (requires, needs_gw,

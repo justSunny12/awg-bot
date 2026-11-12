@@ -4,7 +4,7 @@ agentports_updates_self.py — порты модуля своей установ
 
 Каждая операция зовёт прежний метод `services` или функцию фасада по имени в
 момент вызова: тесты подменяют методы на экземпляре и подклассом (`update_next`,
-`update_scan`, `update_block_reason`, `updates_muted`, `_generation_ceiling`,
+`update_scan`, `updates_muted`, `_generation_ceiling`,
 `migration_running`, `apply_update` соседей, `fleet_gateway_versions` на классе),
 имена пакета выпусков (`updates.next_release`, `updates.download_asset`,
 `updates.apply`, `updates.release_body`, `updates.list_releases` — через него),
@@ -141,9 +141,6 @@ class _Hooks:
 
     def update_scan(self):
         return self._s.update_scan()
-
-    def update_block_reason(self, release) -> str:
-        return self._s.update_block_reason(release)
 
     def updates_muted(self) -> bool:
         return self._s.updates_muted()

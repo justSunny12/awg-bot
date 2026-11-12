@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING
 
 from awgbot.agent.updates.fleet import _order, _plan
 from awgbot.agent.updates.fleet._common import (ACTIVE_RUN, DONE, FAILURES, GW_STEP_MAX_S, IN_FLIGHT, RELEASE_KEY,
-                                                ROLLBACK_FAILED, ROLLED_BACK, Out, Rec, after, now_iso, since,
-                                                upd_body)
+                                                ROLLBACK_FAILED, ROLLED_BACK, Out, Rec, after, gw_detail, now_iso,
+                                                since, upd_body, why_rec)
 from awgbot.agent.updates.github.release import parse_version
 from awgbot.agent.updates.model import FleetFact, Reason
 from awgbot.common.backoff import jitter
@@ -108,7 +108,7 @@ def outside(f: Fleet, run: Rec, out: Out) -> Out:
         if g["participant"] and g["online"] and st.get("state") in IN_FLIGHT:
             if since(f, str(st.get("at") or "")) >= GW_STEP_MAX_S:
                 # ответа нет полчаса — команда не дошла или агент её потерял
-                st["error"] = f.p.words.reason(_order.NO_ANSWER)
+                st["error"] = why_rec(_order.NO_ANSWER)
                 out.merge(outside_ack(f, g["slot"], st, "failed", _order.NO_ANSWER))
                 continue
             busy = True
@@ -198,7 +198,7 @@ def outside_ack(f: Fleet, slot: int, st: Rec, state: str, reason: Reason | None 
     elif state in FAILURES:
         tries = int(st.get("tries") or 0) + 1
         st["tries"], st["state"] = tries, state
-        why = reason or Reason(why="gateway", detail=st.get("error") or state)
+        why = reason or Reason(why="gateway", detail=gw_detail(st) or state)
         if tries > RETRY_MAX:
             st["final"], st["next_at"] = True, ""
             out.facts.append(FleetFact(kind="gw_catchup_given_up", slot=slot, version=st["target"], reason=why,

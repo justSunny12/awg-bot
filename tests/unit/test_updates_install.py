@@ -332,7 +332,9 @@ def test_a_server_step_refused_by_the_host_service_rolls_the_run_back_with_the_r
     assert out.server == "apply"
     fleet.s.fleet_server_act(out)
     run = fleet.run()
-    assert run.get("reason") == "обновление отклонено: у выпуска нет файла подписи", run
+    assert run.get("reason") == {"why": "server_apply_failed", "detail": "no_sig"}, run
+    from awgbot.domain.fleet.words import Words
+    assert Words().stored(run["reason"]) == "обновление отклонено: у выпуска нет файла подписи", run
     assert not fleet.s.db.get_state("update_pending")
     assert installer_units(core_inproc.host) == []
 

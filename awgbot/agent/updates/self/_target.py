@@ -139,7 +139,7 @@ def to_notify(su: SelfUpdate, scanned: Any = ...) -> Any:
         want = parse_version(str(nxt.tag))
         if done is not None and (want is None or want <= done):
             return None
-        if su.p.hooks.update_block_reason(nxt):
+        if blocked(su, nxt) is not None:
             # Поставка ждёт конца переезда. Молчим и НЕ помечаем уведомлённой:
             # иначе единственное уведомление о ней сгорело бы на кнопке, которая
             # сейчас ведёт в отказ, и после финала переезда о нём никто не
@@ -183,6 +183,8 @@ def blocked(su: SelfUpdate, release: Any = None) -> Optional[Blocked]:
         running = bool(su.p.hooks.migration_running())
     except Exception:                                 # noqa: BLE001
         running = False                               # роль без переезда
+    if not running:
+        return None                                   # переезда нет — ничто не блокирует (поколение не читаем)
     if not su.p.generation.blocks_update(release.awg_generation(), running):
         return None
     return Blocked(why=GENERATION, tag=release.tag, generation=su.p.generation.target_generation(),

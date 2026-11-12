@@ -18,17 +18,16 @@ from typing import Any, Final, NoReturn, Optional
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
-from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.model import SlotId
 from awgbot.agent.updates.fleet import _contract, _order, _outside, _plan, _rollback
-from awgbot.agent.updates.fleet._common import ACTIVE_RUN, RUN_KEY, Out, Rec
+from awgbot.agent.updates.fleet._common import ACTIVE_RUN, RUN_KEY, Out, Rec, ReserveRefused
 from awgbot.agent.updates.fleet._ports import Ports
 from awgbot.agent.updates.fleet.store import Store
-from awgbot.agent.updates.model import (GUEST, Ack, CommandKind, FleetCard, FleetOut, FleetPlan, RunProgress, Tag,
-                                        UpdBody)
+from awgbot.agent.updates.model import (GUEST, Ack, CommandKind, FleetCard, FleetOut, FleetPlan, Reason,
+                                        RunProgress, Tag, UpdBody)
 from awgbot.proto.errors import ApiError
 
-__all__ = ["Fleet", "Ports"]
+__all__ = ["Fleet", "Ports", "ReserveRefused"]
 
 
 def _failed(why: str) -> NoReturn:
@@ -130,8 +129,9 @@ class Fleet:
         return _order.ack(self, slot, msg)
 
     # ── откат хода, «🔁 Повторить», откат сервера сторожем ──────────────────
-    def rollback_begin(self, run: Rec, out: Out, failed_on: int | str, reason: str) -> Out:
-        return _rollback.begin(self, run, out, failed_on, reason)
+    def rollback_begin(self, run: Rec, out: Out, failed_on: int | str, reason: Reason,
+                       data: Rec | None = None) -> Out:
+        return _rollback.begin(self, run, out, failed_on, reason, data)
 
     def backward(self, run: Rec, out: Out) -> Out:
         return _rollback.backward(self, run, out)
@@ -179,13 +179,6 @@ class Fleet:
         if self.p.setup.guest():
             _failed(GUEST)
 
-    def _refused(self, e: ServiceError) -> NoReturn:
-        """Отказ резерва прежними словами — данными договора; не резерв — как есть."""
-        data = self.p.reserve.refusal()
-        if data is None:
-            raise e
-        raise ApiError("failed", data) from None
-
     def fleet_plan(self, target: Tag = "") -> FleetPlan:
         self._host()
         tgt = _plan.release_of(self, target) if target else None
@@ -194,7 +187,7 @@ class Fleet:
         mt = _plan.main_target(self, tgt)
         return _contract.plan(
             self, d, settled=self.p.hooks.server_settled(),
-            wait_text=str(self.p.memory.wait_noted().get(str(r.get("id") or ""), "") or ""),
+            wait=self.p.memory.wait_noted().get(str(r.get("id") or "")) or {},
             expect=_order.expect_view(self, r, _plan.gateways(self)) if r.get("state") == "running" else {},
             shift=self.p.reserve.after(mt.tag, mt.compat_floor()) if mt is not None else {})
 
@@ -220,8 +213,8 @@ class Fleet:
         self._host()
         try:
             why = _order.start(self, tag)
-        except ServiceError as e:
-            self._refused(e)
+        except ReserveRefused as e:                        # отказ резерва — его код в точке отказа
+            raise ApiError("failed", dict(e.data)) from None
         if why:
             _failed(why)
 
@@ -229,8 +222,8 @@ class Fleet:
         self._host()
         try:
             why = _rollback.retry(self)
-        except ServiceError as e:
-            self._refused(e)
+        except ReserveRefused as e:
+            raise ApiError("failed", dict(e.data)) from None
         if why:
             _failed(why)
 

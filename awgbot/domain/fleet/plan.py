@@ -3,14 +3,53 @@
 модулем набора агента (`awgbot/agent/updates/fleet/_plan.py`, там же правила).
 
 `role_target` — тот же объект, что у модуля. Прежние методы отвечают прежними
-словарями; строка «что перестанет работать в паре» плана — прежними словами
-(их строит порт резерва).
+словарями — тем, что показывает бот: модуль отдаёт причины хода и шлюзов, почему
+ход стоит и «что перестанет работать в паре» данными, слова к ним строятся здесь,
+в момент показа (words.py, прежние функции текста резерва).
 """
 from __future__ import annotations
 
 from typing import Optional
 
 from awgbot.agent.updates.fleet._plan import role_target  # noqa: F401
+
+from .words import Words
+
+
+def _run(words: Words, run: dict) -> dict:
+    run = dict(run or {})
+    for key in ("reason", "reason_main"):
+        if key in run:
+            run[key] = words.stored(run[key])
+    return run
+
+
+def _row(words: Words, row: dict) -> dict:
+    st = row.get("upd_state")
+    if not st or "error" not in st:
+        return row
+    return {**row, "upd_state": {**st, "error": words.stored(st["error"])}}
+
+
+def _worded(d: dict) -> dict:
+    """План модуля — словами для бота: причины хода и шлюзов, ожидание хода,
+    «что перестанет работать в паре»."""
+    words = Words()
+    out = dict(d)
+    if "run" in out:
+        out["run"] = _run(words, out["run"])
+    if "gateways" in out:
+        out["gateways"] = [_row(words, g) for g in out["gateways"]]
+    if "wait" in out:
+        out["wait"] = words.wait(out["wait"])
+    if "pair_after" in out:
+        shift = out["pair_after"]
+        if shift:
+            from awgbot.domain.services.reserve import compat_after
+            out["pair_after"] = compat_after.text(shift)
+        else:
+            out["pair_after"] = ""
+    return out
 
 
 class FleetPlanMixin:
@@ -64,11 +103,11 @@ class FleetPlanMixin:
     def fleet_plan(self, target=None) -> dict:
         """Что покажут раздел и диалог: выпуск набора, цель, строки хостов.
         target — Release цели или None (раздел «актуально»)."""
-        return self.agent.fleet.plan(target)
+        return _worded(self.agent.fleet.plan(target))
 
     def fleet_run_plan(self) -> dict:
         """План для живого сообщения хода: цель — тег хода."""
-        return self.agent.fleet.run_plan()
+        return _worded(self.agent.fleet.run_plan())
 
     def fleet_progress(self):
         """{"tag", "n", "total"} — строка главной, пока идёт ход; иначе None."""
@@ -76,4 +115,8 @@ class FleetPlanMixin:
 
     def fleet_card(self, slot_id: int) -> dict:
         """Шлюз в наборе для карточки слота: строка плана, выпуск набора, ход."""
-        return self.agent.fleet.card(slot_id)
+        d = self.agent.fleet.card(slot_id)
+        if not d:
+            return d
+        words = Words()
+        return {**d, "row": _row(words, d["row"]), "run": _run(words, d["run"])}
