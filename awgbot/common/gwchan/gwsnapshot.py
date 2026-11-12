@@ -46,6 +46,16 @@ _LAN_ADDR_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 _USERNAME_RE = re.compile(r"[A-Za-z0-9_]{1,32}")   # username Telegram — и только он идёт в ссылку
 _CFG_SECTIONS = ("env", "link", "uplink", "mail", "token", "server", "reserve", "quorum")   # = gwcfg.SECTIONS, сверяет тест
 
+# Новая форма канала (шлюз назвал возможность `id1`): вместо имени одного бота
+# `agent_bot` — перечень адаптеров `adapters` (пустой — бота нет), в отпечатках
+# `cfg` — `bot` вместо `token` и `admin`. Перечни выше — прежняя форма, они
+# заморожены: по ним сервер говорит со шлюзом прежнего выпуска.
+FACT_FIELDS_ID1 = tuple("adapters" if f == "agent_bot" else f for f in FACT_FIELDS)
+FIELDS_ID1 = tuple("adapters" if f == "agent_bot" else f for f in FIELDS)
+_CFG_SECTIONS_ID1 = ("bot", "admin")               # сверх прежних; приходят только в новой форме
+_ADAPTERS_MAX = 4
+_PROVIDER = "telegram"
+
 
 def delta(prev: dict | None, cur: dict) -> dict:
     """Что изменилось между снимками. Пусто — значит по каналу не уходит
@@ -105,6 +115,9 @@ def sanitize(raw: dict) -> dict:
         username = _clean_str(ab.get("username", ""))
         out["agent_bot"] = {"username": username if _USERNAME_RE.fullmatch(username) else "",
                             "name": _clean_str(ab.get("name", ""))[:64]}
+    ad = src.get("adapters")
+    if isinstance(ad, list):
+        out["adapters"] = _adapters(ad)
     if "egress_ok" in src:
         val = src["egress_ok"]
         out["egress_ok"] = bool(val) if isinstance(val, bool) else None
@@ -135,7 +148,8 @@ def sanitize(raw: dict) -> dict:
             gen = int(cfg.get("gen") or 0)
         except (TypeError, ValueError):
             gen = 0
-        out["cfg"] = {"gen": gen, **{s: _gwlink.clean_hex(cfg.get(s), 16) for s in _CFG_SECTIONS}}
+        out["cfg"] = {"gen": gen, **{s: _gwlink.clean_hex(cfg.get(s), 16) for s in _CFG_SECTIONS},
+                      **{s: _gwlink.clean_hex(cfg.get(s), 16) for s in _CFG_SECTIONS_ID1 if s in cfg}}
     elif "cfg" in src and src["cfg"] is None:
         out["cfg"] = None
     rsv = src.get("rsv")
@@ -171,6 +185,33 @@ def sanitize(raw: dict) -> dict:
     elif "quo" in src and src["quo"] is None:
         out["quo"] = None
     return out
+
+
+def _adapters(raw: list) -> list[dict]:
+    """Перечень адаптеров шлюза — до известных полей: поставщик из перечня,
+    короткое имя — только то, что Telegram и выдаёт (оно идёт в ссылку)."""
+    out: list[dict] = []
+    for item in raw[:_ADAPTERS_MAX]:
+        if not isinstance(item, dict) or item.get("p") != _PROVIDER:
+            continue
+        handle = _clean_str(item.get("handle", ""))
+        out.append({"p": _PROVIDER, "handle": handle if _USERNAME_RE.fullmatch(handle) else "",
+                    "name": _clean_str(item.get("name", ""))[:64]})
+    return out
+
+
+def bot_of(snap: dict | None) -> dict | None:
+    """Бот шлюза по снимку любой формы — `{"username", "name"}`. Новая форма
+    называет адаптеры: бота среди них нет — `None`; прежняя — имя одного бота."""
+    src = snap if isinstance(snap, dict) else {}
+    ad = src.get("adapters")
+    if isinstance(ad, list):
+        for item in ad:
+            if isinstance(item, dict) and item.get("p") == _PROVIDER:
+                return {"username": str(item.get("handle") or ""), "name": str(item.get("name") or "")}
+        return None
+    ab = src.get("agent_bot")
+    return ab if isinstance(ab, dict) else None
 
 
 def _print16(v) -> str:

@@ -200,5 +200,5 @@ REKEY_ACTIVE: Final = "rekey_active"                     # смена ключе
 OLD_AGENT: Final = "old_agent"                           # шлюз этого не умеет (нет возможности канала)
 LAN_NEEDED: Final = "lan_needed"                         # «за шлюзом — без VPN» требует локальной подсети
 JOINED: Final = "joined"                                 # код уже принят: сопряжение не отменить
-BOT: Final = "bot"                                       # токен не годится слоту (`data.why`: server, taken, refused)
-SMB: Final = "smb"                                       # «SMB в туннеле» не включить (`data.why`: resolver, admin_dns, filter)
+BOT: Final = "bot"                                       # токен не годится слоту (`data.bot`: server, taken, refused)
+SMB: Final = "smb"                                       # «SMB в туннеле» не включить (`data.smb`: resolver, admin_dns, filter)

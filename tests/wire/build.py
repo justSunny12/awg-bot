@@ -62,6 +62,7 @@ DUMMY_PAIR_SECRET = base64.b64encode(b"DUMMY-WIRE-PAIR-SECRET-KEY-32B!!").decode
 DUMMY_JOIN_EPH_PRIV = (b"DUMMY-WIRE-JOIN-EPH-PRIVATE-32B!").hex()
 DUMMY_BOT_TOKEN = "123456789:DUMMYdummyDUMMYdummyDUMMYdummyDUMM"
 VERSION = "4.2.0"                                     # версия на проводе — вход, а не форма (README)
+NEW_FORM_CAP = "id1"                                  # возможность новой формы канала ВПС ↔ шлюз: у выпуска 4.2.x её нет
 SLOT = 1
 LINK_CIDR = "10.99.1.0/30"
 
@@ -371,7 +372,11 @@ class Wire:
         копия настроек, фиды, сервисы соседей, свои списки — боевым разбором hello."""
         srv, sess, writer = self._server(self.server_services())
         sess.hello = False
-        hello = self.gateway_hello(bare=True)["raw"]
+        hello = dict(self.gateway_hello(bare=True)["raw"])
+        # эталон — слова сервера шлюзу прежнего выпуска: новую форму канала такой шлюз не называет
+        # (шлюзу, назвавшему её, сервер отвечает новой формой — её сверяют свои тесты)
+        if isinstance(hello.get("caps"), list):
+            hello["caps"] = [c for c in hello["caps"] if c != NEW_FORM_CAP]
         asyncio.run(srv._handle(self._gw(), sess, hello))
         return self._srv_lines(writer)
 
@@ -1167,7 +1172,9 @@ class Wire:
                                              | set(sent([root / "guestlink.py"], ("_send",)))),
                      "server_parses": parsed(server), "gateway_parses": parsed(client),
                      "gateway_quorum_words": list(dispatch.QUORUM_WORDS)},
-            "caps": {"gateway_hello": list(lcc.CAPS), "server_role": list(lsc.SERVER_CAPS)},
+            # возможности прежней формы; новую шлюз называет сверх них (сторож границы шлюза)
+            "caps": {"gateway_hello": [c for c in lcc.CAPS if c != NEW_FORM_CAP],
+                     "server_role": list(lsc.SERVER_CAPS)},
             "cfg": {"sections": list(gwcfg.SECTIONS), "env_keys": list(gwcfg.ENV_KEYS),
                     "mail_keys": list(gwcfg.MAIL_KEYS), "cap": gwcfg.CAP, "link_contract": gwcfg.LINK_CONTRACT},
             "snapshot": {"fact_fields": list(gwsnapshot.FACT_FIELDS), "fields": list(gwsnapshot.FIELDS),

@@ -141,8 +141,10 @@ def test_every_deviation_entry_is_complete_and_points_at_a_real_message():
 def test_the_v420_tag_builds_the_same_standards_except_the_listed_deviations(tagged):
     """Эталоны сняты с выпуска 4.2.0: код тега собирает те же байты везде, кроме
     сознательных отступлений из tests/wire/deviations.json. У отступления тело
-    (raw) обязано совпасть — различаться вправе только строка провода. Запись,
-    за которой нет различия, — провал: перечень не копит устаревшее."""
+    (raw) обязано совпасть — различаться вправе только строка провода; у
+    отступления с пометкой `body` различается само тело (новое поле или значение,
+    которое прежняя сторона читает, — это проверяет следующий тест). Запись, за
+    которой нет различия, — провал: перечень не копит устаревшее."""
     bad = []
     by_file: dict[str, list[dict]] = {}
     for d in _deviations():
@@ -160,7 +162,11 @@ def test_the_v420_tag_builds_the_same_standards_except_the_listed_deviations(tag
                     bad.append(f"{name}: код тега {TAG} не собирает {kind}[{i}] из перечня отступлений")
                     continue
                 new = ours[kind][i]
-                if old["raw"] != new["raw"]:
+                if d.get("body"):
+                    if old["raw"] == new["raw"]:
+                        bad.append(f"{name}: {kind}[{i}] помечено отступлением тела, но тело совпадает с {TAG} — "
+                                   "убери пометку или запись")
+                elif old["raw"] != new["raw"]:
                     bad.append(f"{name}: {kind}[{i}] — тело (raw) разошлось с {TAG}; перечень разрешает только "
                                f"строку провода, форма тела не отступление.\n  {TAG}: {old['raw']}\n"
                                f"  эталон: {new['raw']}")
@@ -199,7 +205,9 @@ def test_the_previous_release_reads_every_deviation_into_the_same_body(tag_tree)
     spec.loader.exec_module(build)                         # только константы: awgbot он импортирует в build()
     lines, raws = [], []
     for d in _deviations():
-        assert d["file"].startswith("link-"), f"нет правила разбора для {d['file']} — добавь его в этот тест"
+        # hello сопряжения идёт тем же каналом и тем же ключом, что hello слота
+        assert d["file"].startswith("link-") or (d["file"] == "join.json" and d["kind"] == "hello"), (
+            f"нет правила разбора для {d['file']} — добавь его в этот тест")
         msg = json.loads((WIRE / d["file"]).read_text(encoding="utf-8"))[d["kind"]][int(d["index"])]
         # подпись — нонсом получателя: шлюз → сервер — нонсом сервера, сервер → шлюз — нонсом шлюза; hello — без
         if d["kind"] == "hello":
@@ -260,7 +268,8 @@ def test_the_link_standards_name_every_prior_form_message():
     role = server["role"][0]["raw"]
     assert role["bot"] and "nonce" in role and role["caps"] == _load("kinds.json")["caps"]["server_role"], role
     hello = gateway["hello"][0]["raw"]
-    assert hello["caps"] == _load("kinds.json")["caps"]["gateway_hello"] and "rsvtg1" in hello["caps"], hello
+    # шлюз называет возможности прежней формы и сверх них — новую форму канала (отступление из перечня)
+    assert hello["caps"] == _load("kinds.json")["caps"]["gateway_hello"] + ["id1"] and "rsvtg1" in hello["caps"], hello
     assert {"keep_hash", "keep_new", "keep_fresh"} <= set(hello), "hello шлюза без полей копии настроек"
     whys = {m["raw"]["why"] for m in server["keep_back"]}
     assert whys == {"same", "device", "restore"}, whys

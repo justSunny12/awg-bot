@@ -10,6 +10,11 @@
 нового) — вся прежняя настройка шлюза остаётся; нельзя только бот сервера AWG и
 бот, уже занятый другим шлюзом.
 
+Шлюз может жить и без бота: «убрать бота» — тоже решение администратора на
+сервере. Токен уходит из файла окружения, а отметка решения остаётся — по ней
+шлюзу новой формы канала едет раздел `bot` «без бота». Новый токен отметку
+снимает.
+
 Сам токен лежит в файле окружения установки: читает и пишет его прежний пакет
 (порт `Hooks`), модуль в Telegram не ходит.
 """
@@ -25,6 +30,7 @@ from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.link._ports import Ports, Rec, refuse
 from awgbot.agent.slots.link.store import Store, slot_key
 from awgbot.agent.slots.model import BOT, NO_SLOT, BotToken, SlotId
+from awgbot.common.gwchan import gwsnapshot
 from awgbot.common.gwchan.gwcfg import token_print
 from awgbot.proto.errors import ApiError
 
@@ -32,6 +38,7 @@ __all__ = ["Token"]
 
 TOKEN_PUSH_KEY = "gw_token_push"     # отпечаток токена, введённого кнопкой: только такой едет шлюзу
 BOT_ME_KEY = "gw_bot_me"             # кто такой бот шлюза: username и имя из getMe по токену слота
+BOT_OFF_KEY = "gw_bot_off"           # решение администратора «шлюз без бота»: едет разделом bot новой формы
 
 
 class Token:
@@ -46,7 +53,26 @@ class Token:
         документа едет только с ним. Токен, лежащий в env с настройки, мог
         устареть (меняли на шлюзе руками) — слать его шлюзу незачем."""
         self.p.h.set_gw_bot_token(token, slot_id)
-        self.store.put(slot_key(TOKEN_PUSH_KEY, slot_id), token_print(token.strip()))
+        with self.store.tx():
+            self.store.put(slot_key(TOKEN_PUSH_KEY, slot_id), token_print(token.strip()))
+            if self.off(slot_id):
+                self.store.put(slot_key(BOT_OFF_KEY, slot_id), "")     # новый токен — решение «без бота» снято
+        self.p.h.backup_event(slot_id, "token")
+
+    def off(self, slot_id: int) -> bool:
+        """Администратор решил: шлюз слота — без бота."""
+        return (self.store.get(slot_key(BOT_OFF_KEY, slot_id)) or "") == "1"
+
+    def turn_off(self, slot_id: int) -> None:
+        """Убрать бота шлюза: токен слота — прочь из env сервера (с памятью о том,
+        кто этот бот), отметка «введён кнопкой» снята, решение «без бота» записано.
+        Шлюзу новой формы канала оно едет разделом документа; шлюз прежней формы
+        раздела не получает и своего бота не теряет."""
+        self.p.h.forget_gw_bot_token(slot_id)
+        with self.store.tx():
+            self.store.put(slot_key(TOKEN_PUSH_KEY, slot_id), "")
+            self.store.put(slot_key(BOT_ME_KEY, int(slot_id or 1)), "")
+            self.store.put(slot_key(BOT_OFF_KEY, slot_id), "1")
         self.p.h.backup_event(slot_id, "token")
 
     def pushed(self, slot_id: int, token: str) -> bool:
@@ -104,7 +130,7 @@ class Token:
         me = self.identity_cached(slot_id)
         if me.get("username"):
             return me
-        snap = self.p.nb.gwlink_snapshot(int(slot_id or 1)).get("agent_bot")
+        snap = gwsnapshot.bot_of(self.p.nb.gwlink_snapshot(int(slot_id or 1)))   # снимок любой формы канала
         if isinstance(snap, dict) and snap.get("username"):
             return {"username": str(snap["username"]), "name": str(snap.get("name") or "")}
         return {}
@@ -134,9 +160,17 @@ class Token:
         if self.p.rows.gateway(int(slot)) is None:
             raise ApiError("failed", {"why": NO_SLOT})
         text = str(token).strip()
+        head = text.split(":", 1)[0]
         try:
-            self.check(int(slot), text, int(text.split(":", 1)[0]) if text.split(":", 1)[0].isdigit() else 0, "")
+            if head.isdigit():                            # номера нет — токен не той формы: об этом скажет запись
+                self.check(int(slot), text, int(head), "")
             self.replace(int(slot), text)
         except ServiceError as e:
             data: dict[str, object] = {"bot": "refused", **dict(getattr(e, "data", None) or {})}
             raise ApiError("failed", {"why": BOT, **data, "detail": str(e)}) from None
+
+    def bot_off(self, slot: SlotId) -> None:
+        """Шлюз слота — без бота (см. `turn_off`)."""
+        if self.p.rows.gateway(int(slot)) is None:
+            raise ApiError("failed", {"why": NO_SLOT})
+        self.turn_off(int(slot))

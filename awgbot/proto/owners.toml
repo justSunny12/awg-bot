@@ -326,7 +326,7 @@ keys = [
     "gwlink_snap_ts_N", "gwlink_error_N", "gwlink_caps_N", "gwlink_lists_N", "gwlink_svc_N",
     "gwlink_peer_svc_N", "gwlink_own_upto_N", "gwlink_own_ack_N", "gwlink_own_rej_N", "gwlink_own_cap_N",
     "gwlink_rekey_N", "gwlink_rekey_cancel_N", "gwlink_i1_N",
-    "gw_drift_notified_N", "gw_bot_me_N", "gw_token_push_N", "gw_link_port_hand_N", "gw_join_N", "gwkeep_N",
+    "gw_drift_notified_N", "gw_bot_me_N", "gw_token_push_N", "gw_bot_off_N", "gw_link_port_hand_N", "gw_join_N", "gwkeep_N",
     # живость слота: начало имени — маршрутизации, но ключи снимаются со слотом
     "routing_gw_ping_N", "routing_gw_N_up_streak", "routing_gw_N_announced", "routing_gw_N_down_since",
     "gwlink_own_lists", "gwlink_lan_feeds_at", "gwlink_lan_feeds_checked", "gwlink_lan_feeds_miss",

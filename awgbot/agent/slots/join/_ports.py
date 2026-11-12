@@ -152,6 +152,10 @@ class Slots(Protocol):
     def token_mark(self, slot: int, token: str) -> None:
         """Отметка «этот токен бота едет шлюзу разделом документа»."""
 
+    def bot_choice(self, slot: int, off: bool) -> None:
+        """Решение администратора о боте шлюза слота: `off` — шлюз без бота (токен слота
+        уходит с сервера); иначе решение «без бота» снимается."""
+
 
 class Fleet(Protocol):
     """Набор обновлений сервера и шлюзов."""
@@ -190,6 +194,8 @@ class Conf:
     installed_version: str
     admin_id: int
     server_bot: str                                      # имя бота сервера AWG
+    admin: Sequence[Rec] = ()                            # описатель администратора: его привязки, основная первой
+    adapters: Sequence[Rec] = ()                         # адаптеры сервера `{"p", "handle", "name"}`; пусто — бота нет
 
 
 @dataclass(frozen=True)

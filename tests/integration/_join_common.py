@@ -15,6 +15,7 @@ import pytest
 from nacl.public import PrivateKey
 
 from awgbot.common import config
+from awgbot.common.gwchan import id1
 from awgbot.domain.services.gateway_link import rekey as rekeymod
 from awgbot.domain.services.gwjoin import issue as issuemod
 from awgbot.domain.services.gwjoin import state as statemod
@@ -186,7 +187,9 @@ class Gateway:
         self.kp = b""
 
     def hello(self, *, host: str = "raspberrypi") -> dict:
-        return {"join": self.token.join_id, "host": host,
+        # возможности — как в hello настоящего шлюза (их называет клиент канала): сервер
+        # сопрягает только шлюз, назвавший новую форму канала
+        return {"join": self.token.join_id, "host": host, "caps": list(id1.gateway_caps()),
                 "eph": base64.urlsafe_b64encode(self.pub).decode().rstrip("=")}
 
     def eph_in(self, body: dict) -> str:
@@ -203,6 +206,7 @@ def admin(services, fake_awg, fake_routing, make_active_client, monkeypatch):
     линка — 203.0.113.50."""
     from awgbot.infra import routing
     a = make_active_client(name="Админ", tg_id=ADMIN, device_limit=0)
+    services.ensure_admin_client()                   # роль администратора — как после старта сервера
     services.add_device(a.id, "NASPi")
     monkeypatch.setattr(config, "ROUTING_ENABLED", True)
     peer = {"addr": "203.0.113.50"}

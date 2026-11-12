@@ -41,7 +41,6 @@ ADAPTERS_MAX: Final = 4
 JOIN_REFUSED_VERSION: Final = "version"                  # отказ сопряжения шлюзу без `id1`
 _TOKEN: Final = re.compile(r"[0-9]{5,}:[A-Za-z0-9_-]{20,}\Z")
 _HANDLE: Final = re.compile(r"[A-Za-z0-9_]{1,32}\Z")
-_NAME: Final = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")     # имя сервера — как в разделе `server`
 _LABEL_MAX: Final = 64
 
 
@@ -140,8 +139,9 @@ def check_adapters(raw: object) -> list[dict[str, str]]:
 
 def check_join_box(raw: object) -> dict[str, object]:
     """Тело `join_ok` под ключом сопряжения: описатель администратора,
-    адаптеры сервера, номер слота, имя сервера. Описатель применяется сразу —
-    сопряжение и есть момент доверия."""
+    адаптеры сервера, номер слота и его имя, как слот назван на сервере (пусто —
+    шлюз оставляет имя из команды). Описатель применяется сразу — сопряжение и
+    есть момент доверия."""
     if not isinstance(raw, dict):
         raise CfgError("join: not_dict")
     if set(raw) != {"admin", "server_adapters", "slot", "name"}:
@@ -149,7 +149,7 @@ def check_join_box(raw: object) -> dict[str, object]:
     slot, name = raw.get("slot"), raw.get("name")
     if isinstance(slot, bool) or not isinstance(slot, int) or slot < 1:
         raise CfgError("join: slot")
-    if not isinstance(name, str) or _NAME.match(name) is None:
+    if not isinstance(name, str) or len(name) > _LABEL_MAX or (name and not name.isprintable()):
         raise CfgError("join: name")
     try:
         admin = idwire.check_descriptor(raw.get("admin"))

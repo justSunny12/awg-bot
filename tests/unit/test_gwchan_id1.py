@@ -179,11 +179,13 @@ def _box(**over) -> dict:
 def test_the_join_answer_carries_the_administrator_the_adapters_the_slot_and_the_name():
     assert id1.check_join_box(_box()) == _box()
     assert id1.check_join_box(_box(admin=[], server_adapters=[]))["admin"] == []
+    for name in ("", "Шлюз 1 (дача)", "a" * 64):
+        assert id1.check_join_box(_box(name=name))["name"] == name, "имя слота — как его назвал администратор"
 
 
 @pytest.mark.parametrize("box", [
     None, {}, {k: v for k, v in _box().items() if k != "admin"}, {**_box(), "admin_id": 500},
-    _box(slot=0), _box(slot=True), _box(slot="1"), _box(name=""), _box(name="альфа"), _box(name="a" * 65),
+    _box(slot=0), _box(slot=True), _box(slot="1"), _box(name=None), _box(name="a\nb"), _box(name="a" * 65),
     _box(admin=[{"p": "cli", "s": "root"}]), _box(admin=None), _box(server_adapters=None),
     _box(server_adapters=[{"p": "telegram", "handle": "x"}]),
 ])

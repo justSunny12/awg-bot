@@ -226,7 +226,7 @@ async def on_join_event(bot, services, event: str, st: dict, extra: dict) -> Non
     """Шлюз подключился, заново, с двух адресов; срок вышел; не доведено;
     готово; возврат после неудачного — по причине закрытия."""
     st = await _with_ref(services, st)
-    if event in ("connected", "reconnected", "two"):
+    if event in ("connected", "reconnected", "two", "version"):
         if st.get("state") == "accepted":
             # код уже верный (перезапуск сервера, сессия заново) — сообщение не
             # откатывается к команде

@@ -220,6 +220,9 @@ class Slots:
     def token_mark(self, slot: int, token: str) -> None:
         self.w.calls.append(("token_mark", slot, token))
 
+    def bot_choice(self, slot: int, off: bool) -> None:
+        self.w.calls.append(("bot_choice", slot, off))
+
 
 class Fleet:
     def __init__(self, w: World) -> None:
@@ -248,7 +251,8 @@ class GwSide:
         self.kp = b""
 
     def hello(self, host: str = "gw-host") -> dict[str, Any]:
-        return {"join": self.join_id, "host": host, "eph": base64.urlsafe_b64encode(self.pub).decode().rstrip("=")}
+        return {"join": self.join_id, "host": host, "caps": ["id1"],
+                "eph": base64.urlsafe_b64encode(self.pub).decode().rstrip("=")}
 
     def eph_in(self, body: dict[str, Any]) -> str:
         s_pub = base64.urlsafe_b64decode(str(body["eph"]) + "==")

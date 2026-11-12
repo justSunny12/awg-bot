@@ -7,6 +7,10 @@
 (ключ пришёл параметром) возвращается как «невидимое место» — их перечень с
 формами держит сам сторож.
 
+Те же ключи модули агента читают и пишут своим хранилищем — `<…>.store.get / put /
+json / get_json` с ключом первым аргументом: такие обращения разбор видит наравне с
+методами базы (приёмник — атрибут `store`).
+
 Кроме методов базы ключ называют обращения к шву состояния
 (`awgbot/agent/kernel/state.py`) — туда сведён весь SQL по состоянию:
 `sql_keys()` собирает ключи, которые разбор видит в них. Невидимые там ключи
@@ -20,10 +24,13 @@ from typing import Iterator, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 CALLS = frozenset({"get_state", "get_state_json", "set_state"})
+# хранилище модуля агента: приёмник — атрибут `store`, ключ — первым аргументом
+STORE_CALLS = frozenset({"get", "put", "json", "get_json"})
+STORE_WRITES = frozenset({"put"})
 # приёмники FSM aiogram: у них свои get_state/set_state, к базе не относятся
 FSM = frozenset({"state", "fsm"})
 # помощники слотового ключа: (имя, номер слота) → «имя_N» или шаблон с номером внутри
-SLOT_HELPERS = frozenset({"key", "_gwlink_key", "_gw_slot_key"})
+SLOT_HELPERS = frozenset({"key", "_gwlink_key", "_gw_slot_key", "slot_key"})
 SEAM = "awgbot.agent.kernel"
 # операции шва по одному ключу → место ключа среди аргументов
 SEAM_KEY_ARG = {"get": 1, "has": 1, "put": 1, "add": 1, "change": 1, "delete": 1, "value_sql": 0}
@@ -63,6 +70,19 @@ class Scan:
         self.root = root
         self.trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in product_files(root)}
         self.local = {p: _const_assigns(t) for p, t in self.trees.items()}
+        # имя, взятое импортом `from модуль import ИМЯ [as ДРУГОЕ]` → (файл модуля, имя в нём): одноимённые
+        # константы разных модулей не смешиваются
+        by_module = {".".join(p.relative_to(root).with_suffix("").parts): p for p in self.trees}
+        self.imported: dict[Path, dict[str, tuple[Path, str]]] = {}
+        for p, t in self.trees.items():
+            names: dict[str, tuple[Path, str]] = {}
+            for node in ast.walk(t):
+                if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    src = by_module.get(node.module) or by_module.get(node.module + ".__init__")
+                    if src is not None:
+                        for a in node.names:
+                            names[a.asname or a.name] = (src, a.name)
+            self.imported[p] = names
         self.everywhere: dict[str, set[str]] = {}
         for consts in self.local.values():
             for name, values in consts.items():
@@ -74,7 +94,12 @@ class Scan:
         объявлен в другом файле пакета); имён с разными значениями — все."""
         if not _is_const_name(name):
             return None
-        return self.local[path].get(name) or self.everywhere.get(name)
+        if name in self.local[path]:
+            return self.local[path][name]
+        src = self.imported.get(path, {}).get(name)
+        if src is not None and src[1] in self.local[src[0]]:
+            return self.local[src[0]][src[1]]
+        return self.everywhere.get(name)
 
     def resolve(self, path: Path, node: ast.expr, func: ast.AST | None, depth: int = 0) -> set[str] | None:
         """Ключи-образцы выражения; None — не видно."""
@@ -127,14 +152,19 @@ class Scan:
                 passed = [i for i, a in enumerate(node.args[:-1]) if isinstance(a, ast.Attribute) and a.attr in CALLS]
                 if passed:
                     target, arg = node.args[passed[0]], node.args[passed[0] + 1]
-                if not (isinstance(target, ast.Attribute) and target.attr in CALLS):
+                if not isinstance(target, ast.Attribute):
                     continue
-                if ast.unparse(target.value).split(".")[-1] in FSM:
+                receiver = ast.unparse(target.value).split(".")[-1]
+                via_store = target.attr in STORE_CALLS and receiver == "store"
+                if not (target.attr in CALLS or via_store):
+                    continue
+                if receiver in FSM:
                     continue
                 inside = [f for f in funcs if f.lineno <= node.lineno <= (f.end_lineno or f.lineno)]
                 func = max(inside, key=lambda f: f.lineno) if inside else None
                 keys = self.resolve(path, arg, func)
-                yield Use(f"{rel}::{func.name if func else '<module>'}", node.lineno, target.attr == "set_state",
+                write = target.attr == "set_state" or (via_store and target.attr in STORE_WRITES)
+                yield Use(f"{rel}::{func.name if func else '<module>'}", node.lineno, write,
                           tuple(sorted(keys or ())), ast.unparse(arg))
 
     def sql_keys(self) -> set[str]:

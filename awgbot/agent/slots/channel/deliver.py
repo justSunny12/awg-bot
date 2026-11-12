@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.slots.channel._ports import host
 from awgbot.agent.slots.channel.common import SERVER_CAPS, log
+from awgbot.common import idwire
+from awgbot.common.gwchan import id1
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.channel._server import Server
@@ -218,6 +220,13 @@ class DeliverMixin:
         log.info("канал линка: слоту %s уходит документ конфигурации №%s", slot_id, doc["gen"])
         return await self.send(slot_id, "cfg", doc, pad=gwlink.PAD_SNAP)
 
+    def _server_adapters(self: Server, handle: str) -> list[dict[str, str]]:
+        """Адаптеры сервера для новой формы канала: его бот — если он поднят."""
+        if not handle:
+            return []
+        name = str(getattr(self.services, "bot_name", "") or "")[:64]
+        return [{"p": idwire.PROVIDER, "handle": handle[:32], "name": name}]
+
     async def send_role(self: Server, slot_id: int) -> bool:
         """Сказать агенту, активный он или резерв, — только при смене. Сам он
         этого знать не может: решает автомат переключения здесь, на ВПС."""
@@ -235,6 +244,11 @@ class DeliverMixin:
                    "caps": list(SERVER_CAPS), "server": config.INSTALLED_VERSION,
                    # бот сервера — ссылкой в чате шлюза («вопрос о восстановлении — в чате …»)
                    "bot": str(getattr(self.services, "bot_username", "") or "")[:64]}
+        if id1.CAP in sess.caps:
+            # шлюз назвал новую форму канала: сервер называет её в ответ и вместо имени
+            # одного бота шлёт перечень своих адаптеров; шлюзу без неё — прежнее слово
+            payload["caps"] = list(id1.server_caps(sess.caps))
+            payload["adapters"] = self._server_adapters(payload.pop("bot"))
         if sess.role_sent == payload:
             return False
         sess.role_sent = payload

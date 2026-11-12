@@ -121,6 +121,12 @@ def _cfg_lines(cfg: dict, ch: dict) -> list[str]:
         warns.append("⚠️ Шлюз отклонил новый конфиг аплинка — аплинк прежний")
     if "mail" in (cfg.get("wait") or []):
         warns.append("⏳ Почта ждёт решения в чате бота шлюза: на шлюзе свой ящик")
+    # раздел есть только у шлюза новой формы канала: смену аккаунтов администратора принимает человек на шлюзе
+    if "admin" in (cfg.get("wait") or []):
+        warns.append("⏳ Новые аккаунты администратора ждут решения на шлюзе: в чате бота шлюза или командой "
+                     "<code>sudo awg-bot ask</code>")
+    elif "admin" in (cfg.get("declined") or []):
+        warns.append("⚠️ На шлюзе оставили прежние аккаунты администратора")
     return warns
 
 

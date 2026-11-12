@@ -20,6 +20,7 @@ from awgbot.agent.slots.join import _accept
 from awgbot.agent.slots.join.live import (JOIN_TTL, MAX_ATTEMPTS, MAX_SESSIONS, OPEN, OPEN_OR_CLOSING, PAIRING, _LOCK,
                                           live, live_set, log)
 from awgbot.common import gwlink, tokenwire
+from awgbot.common.gwchan import id1
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.join.ops import Join
@@ -71,7 +72,7 @@ def for_addr(j: "Join", local_ip: str, peer_ip: str) -> Rec:
 def hello(j: "Join", slot_id: int, msg: Rec) -> Rec:
     """hello сессии сопряжения. {"ok", "kind": тело ответа ("join_eph" |
     "join_ok" повторно после верного кода) , "body", "why": отказ (gone |
-    expired | sessions | bad), "sid", "event": для сообщения подключения
+    expired | sessions | bad | version), "sid", "event": для сообщения подключения
     (connected | reconnected | two), "st"}."""
     with _LOCK:
         st = j.get(slot_id)
@@ -83,6 +84,12 @@ def hello(j: "Join", slot_id: int, msg: Rec) -> Rec:
             st.update(state="closing", why="expired")
             j.save(slot_id, st)
             return {"ok": False, "why": "expired", "st": st}
+        caps = msg.get("caps")
+        if id1.CAP not in (caps if isinstance(caps, list) else ()):
+            # шлюз прежнего выпуска: ответ сопряжения называет администратора описателем,
+            # а он ждёт номер — отказ до обмена ключами; заявка остаётся (шлюз обновят —
+            # та же команда подключит его в свой срок)
+            return {"ok": False, "why": id1.JOIN_REFUSED_VERSION, "st": st}
         if int(st.get("sessions") or 0) >= MAX_SESSIONS:
             return {"ok": False, "why": "sessions"}
         try:

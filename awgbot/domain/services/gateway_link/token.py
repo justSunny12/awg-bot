@@ -27,3 +27,11 @@ class TokenMixin:
         """Новый токен годится этому слоту: бот не сервера AWG и не занят другим
         шлюзом. Нет — ServiceError с причиной словами. {"new_bot", "username"}."""
         return self.agent.token.check(slot_id, token, bot_id, username)
+
+    def gateway_bot_is_off(self, slot_id: int) -> bool:
+        """Администратор решил: шлюз слота — без бота."""
+        return self.agent.token.off(slot_id)
+
+    def gateway_bot_off(self, slot_id: int) -> None:
+        """Убрать бота шлюза: токен — прочь с сервера, решение — шлюзу разделом документа."""
+        self.agent.token.turn_off(slot_id)

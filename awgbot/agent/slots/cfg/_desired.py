@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from awgbot.agent.slots.chan._ports import Gw
 from awgbot.agent.slots.chan.live import CFG_ENV_ERR, CFG_LINK_ERR, CFG_UPLINK_ERR, key, log
-from awgbot.common import wgconf
-from awgbot.common.gwchan import gwcfg
+from awgbot.common import idwire, wgconf
+from awgbot.common.gwchan import gwcfg, id1
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.chan.ops import Chan
@@ -20,6 +20,13 @@ if TYPE_CHECKING:
 Rec = dict[str, Any]
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
+def names(c: "Chan", slot_id: int) -> tuple[str, ...]:
+    """Перечень разделов документа слота — по форме, которой говорит его шлюз:
+    назвал возможность новой формы — её перечень (`admin` и `bot` вместо
+    `token`), нет — прежний, и документ прежний байт в байт."""
+    return id1.SECTIONS if id1.CAP in c.p.hooks.agent_caps(slot_id) else gwcfg.SECTIONS
 
 
 def env(c: "Chan", gw: Gw) -> Rec:
@@ -150,6 +157,39 @@ def token(c: "Chan", gw: Gw) -> Rec | None:
         return None
 
 
+def bot(c: "Chan", gw: Gw) -> Rec | None:
+    """Раздел bot новой формы — только решение администратора: «без бота» или
+    токен, введённый кнопкой (то же правило, что у раздела token). Решения
+    нет — раздела нет: бот шлюза не трогается."""
+    if c.p.slots.bot_off(gw.id):
+        return {"p": ""}
+    got = token(c, gw)
+    if got is None:
+        return None
+    try:
+        return id1.check_bot({"p": idwire.PROVIDER, "token": got["value"]})
+    except gwcfg.CfgError as e:
+        log.warning("документ конфигурации: слот %s, бот не едет: %s", gw.id, e)
+        return None
+
+
+def admin(c: "Chan", gw: Gw) -> list[Rec] | None:
+    """Раздел admin новой формы — описатель администратора сервера: его привязки,
+    как их называет идентичность, основная первой, не больше предела описателя. Привязок нет —
+    пустой описатель (шлюз спросит человека); администратора ещё нет или сборка
+    без идентичности — раздела нет."""
+    if c.p.identity is None:
+        return None
+    got = c.p.identity.admin_descriptor()
+    if got is None:
+        return None
+    try:
+        return id1.check_admin(list(got)[:idwire.MAX])
+    except gwcfg.CfgError as e:
+        log.warning("документ конфигурации: слот %s, описатель администратора не едет: %s", gw.id, e)
+        return None
+
+
 def mail(c: "Chan") -> Rec | None:
     acc = c.p.mail.account()
     if acc is None:
@@ -176,16 +216,19 @@ def desired(c: "Chan", gw: Gw) -> Rec:
     """Разделы документа слота: None — у сервера раздела нет (своё на шлюзе
     не трогается). Раздел env не прошёл ту же проверку, что делает шлюз, — документа нет
     вовсе (без env агент отверг бы его целиком), причина — в карточке."""
+    form = names(c, gw.id)
     got_env = c.p.hooks.env(gw)
     try:
         gwcfg.check_env(got_env)
     except gwcfg.CfgError as e:
         error_set(c, CFG_ENV_ERR, gw.id, str(e))
-        return {name: None for name in gwcfg.SECTIONS}
+        return {name: None for name in form}
     error_set(c, CFG_ENV_ERR, gw.id, "")
     link = c.p.hooks.link_conf(gw, got_env)
+    # бот шлюза: прежней форме — раздел token, новой — admin и bot
+    own = {"admin": admin(c, gw), "bot": bot(c, gw)} if "bot" in form else {"token": token(c, gw)}
     return {"env": got_env, "link": {"conf": link} if link else None, "uplink": uplink(c, gw),
-            "mail": c.p.hooks.mail(), "token": token(c, gw),
+            "mail": c.p.hooks.mail(), **own,
             "server": c.cfg.server(), "reserve": reserve_safe(c, gw),
             "quorum": quorum_safe(c, gw)}
 
@@ -212,10 +255,11 @@ def reserve_safe(c: "Chan", gw: Gw) -> Rec | None:
         return None
 
 
-def prints(sections: Rec) -> Rec:
-    """Отпечатки разделов желаемого — пусто у отсутствующего раздела."""
+def prints(sections: Rec, form: tuple[str, ...] = gwcfg.SECTIONS) -> Rec:
+    """Отпечатки разделов желаемого — пусто у отсутствующего раздела. `form` —
+    перечень разделов формы канала."""
     out = {}
-    for name in gwcfg.SECTIONS:
+    for name in form:
         sec = sections.get(name)
         if sec is None:
             out[name] = ""
@@ -229,6 +273,10 @@ def prints(sections: Rec) -> Rec:
             out[name] = gwcfg.mail_print(sec)
         elif name == "token":
             out[name] = gwcfg.token_print(sec.get("value", ""))
+        elif name == "bot":
+            out[name] = id1.bot_print(sec)
+        elif name == "admin":
+            out[name] = id1.admin_print(sec)
         elif name == "server":
             out[name] = gwcfg.server_print(sec.get("name", ""))
         elif name == "reserve":

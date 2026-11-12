@@ -109,7 +109,7 @@ async def test_the_right_code_sends_the_secrets_and_the_new_keys(services, join,
     assert services.gwjoin_code(1, jid, joinsas.show(side.code))["result"] == "ok"
     await join.join_accepted(1)
     ok = await gw.recv()
-    assert ok["t"] == "join_ok" and joinsas.unseal(side.kp, ok["box"])["admin_id"] == jc.ADMIN
+    assert ok["t"] == "join_ok" and [e["s"] for e in joinsas.unseal(side.kp, ok["box"])["admin"]] == [str(jc.ADMIN)]
     nxt = await gw.recv()
     assert nxt["t"] == "link_next" and nxt.get("auto") == "join"
     # конфиг новых ключей — только под ключом сопряжения Kp, не ключом

@@ -56,6 +56,9 @@ class _Slots:
     def token_pushed(self, slot: int, token: str) -> bool:
         return self._s.gateway_token_pushed(slot, token)
 
+    def bot_off(self, slot: int) -> bool:
+        return self._s.gateway_bot_is_off(slot)
+
     def bot_identity(self, slot: int):
         return self._s.gw_bot_identity(slot)
 
@@ -309,9 +312,29 @@ class _Hooks:
         self._s.db.set_state(DNS_FAIL, value)
 
 
+class _Identity:
+    def __init__(self, services) -> None:
+        self._s = services
+
+    def admin_descriptor(self):
+        admin = self._s.agent.identity.admin()
+        if admin is None:
+            return None
+        out = []
+        for b in admin.bindings:
+            if b.provider != "telegram":
+                continue
+            entry = {"p": "telegram", "s": str(b.subject)}
+            if b.handle:
+                entry["h"] = str(b.handle)
+            out.append(entry)
+        return out
+
+
 def ports(services) -> Ports:
     return Ports(slots=_Slots(services), mail=_Mail(services), reserve=_Reserve(services),
-                 backups=_Backups(services), host=_Host(services), dns=_Dns(), site=_Site(), hooks=_Hooks(services))
+                 backups=_Backups(services), host=_Host(services), dns=_Dns(), site=_Site(), hooks=_Hooks(services),
+                 identity=_Identity(services))
 
 
 class _DbState:

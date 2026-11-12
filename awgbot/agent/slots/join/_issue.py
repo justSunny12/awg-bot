@@ -115,11 +115,13 @@ def check_fleet(j: "Join") -> None:
         raise refuse(JOIN_FLEET_BUSY, FLEET)
 
 
-def issue(j: "Join", *, device_id: int | None = None, slot_id: int | None = None, same: bool = False) -> dict[str, Any]:
+def issue(j: "Join", *, device_id: int | None = None, slot_id: int | None = None, same: bool = False,
+          no_bot: bool = False) -> dict[str, Any]:
     """«🛰 Подключить шлюз» (slot_id нет: новый слот; device_id — своё
     устройство, None — новое «Шлюз N») или замена в слоте slot_id
     (device_id — своё / None — новое; same — «🔁 Настроить заново»: то же
-    устройство). {"state", "token", "command", "stale": сообщение прежней
+    устройство). `no_bot` — администратор выбрал «без бота»: решение пишется
+    слоту с верным кодом. {"state", "token", "command", "stale": сообщение прежней
     команды слота или None}."""
     if j.p.identity.admin() is None:
         raise refuse("Профиль администратора ещё не создан", NO_ADMIN)
@@ -167,6 +169,8 @@ def issue(j: "Join", *, device_id: int | None = None, slot_id: int | None = None
             "kit": j.hook_kit(),
             "issued": j.clock.moment(now), "expires": j.clock.moment(_shift(now, JOIN_TTL)),
             "sessions": 0, "attempts": 0, "endpoints": [], "hosts": {}, "msg": [], "state": "waiting"}
+        if no_bot:
+            st["bot"] = "off"                         # шлюз без бота — решение администратора при подключении
         # выпуск в токене — тот же, что в записи (его покажет и сообщение подключения)
         try:
             token = j.p.host.token(slot, jid, version=st["version"], expires=st["expires"])

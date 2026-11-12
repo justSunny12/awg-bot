@@ -29,6 +29,7 @@ import types
 import pytest
 
 from awgbot.common import config
+from awgbot.runtime.linkclient.common import CAPS
 from awgbot.domain.gateway import GatewayServices
 from awgbot.domain.services.gwjoin import state as statemod
 from awgbot.infra.db import Database
@@ -137,7 +138,7 @@ def server(services, vps, tmp_path, monkeypatch):
 
 def _pair(srv, pi) -> str:
     """hello сопряжения → join_eph → код у агента."""
-    res = srv.gwjoin_hello(1, pi.s.join_hello())
+    res = srv.gwjoin_hello(1, {**pi.s.join_hello(), "caps": list(CAPS)})
     assert res["ok"], res
     return pi.s.join_eph_in(res["body"])
 
@@ -270,7 +271,7 @@ def test_a_server_restart_between_join_ok_and_link_go_still_gets_through(server,
         server.gateway_rekey_abort(server.db.gateway(1))  # переход снят (срок, старт посреди)
     again = pi.s.join_hello()
     assert again.get("join") and again["eph"], "после кода агент не приходит сессией сопряжения"
-    res = server.gwjoin_hello(1, again)
+    res = server.gwjoin_hello(1, {**again, "caps": list(CAPS)})
     assert res["ok"] and res.get("accepted"), res
     pi.s.join_eph_in(res["body"])
     _keys(server, pi)

@@ -35,6 +35,7 @@ class Services(Protocol):
     channel: Channel
     channel_touch: Callable[[], None] | None          # ставит слушатель: доставка сразу после правки из чата
     bot_username: str
+    bot_name: str
 
     def _link_privkey(self, gw: Row = None) -> str: ...
 

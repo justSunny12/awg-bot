@@ -31,12 +31,13 @@ from awgbot.agent.slots.chan.live import ERROR, key
 from awgbot.agent.slots.chan.store import State, Store
 from awgbot.agent.slots.feeds import _feeds
 from awgbot.agent.slots.keep import _keep
-from awgbot.agent.slots.model import SMB, Adapter, CfgAck, ChannelState, Failed, SlotId
+from awgbot.agent.slots.model import NO_SLOT, SMB, Adapter, CfgAck, ChannelState, Failed, SlotId
 from awgbot.agent.slots.own import _own
 from awgbot.agent.slots.session import _card, _session
 from awgbot.agent.slots.smb.ops import Smb
 from awgbot.agent.slots.snapshot import _drift, _snapshot
 from awgbot.agent.slots.svc import _svc
+from awgbot.common.gwchan import gwsnapshot
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
@@ -227,9 +228,11 @@ class Chan:
         карточка: сессия, возможности, возраст снимка, бот шлюза из снимка, ответ на
         документ, причина последнего обрыва с моментом. Значения длиннее полей
         договора обрезаются: записи пишет прежний слой, и он их не мерил."""
+        if self.p.slots.gateway(int(slot)) is None:
+            raise ApiError("failed", {"why": NO_SLOT})
         sess = self.p.hooks.session(slot)
         snap = self.p.hooks.snapshot(slot)
-        bot = snap.get("agent_bot") if isinstance(snap.get("agent_bot"), dict) else None
+        bot = gwsnapshot.bot_of(snap)                     # снимок любой формы канала
         adapters = ([Adapter(p="telegram", handle=str(bot.get("username") or "")[:64],
                              name=str(bot.get("name") or "")[:64])] if bot and bot.get("username") else [])
         got = self.cfg.ack(slot)

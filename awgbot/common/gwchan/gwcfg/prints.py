@@ -22,10 +22,11 @@ def section_print(section: str, text: str) -> str:
     return hashlib.sha256(f"{_DOMAIN}\n{section}\n{text}".encode()).hexdigest()[:PRINT_LEN]
 
 
-def doc_print(prints: dict) -> str:
-    """Отпечаток документа — от отпечатков разделов по порядку (пустой — как пусто)."""
+def doc_print(prints: dict, names: tuple[str, ...] | None = None) -> str:
+    """Отпечаток документа — от отпечатков разделов по порядку (пустой — как пусто).
+    `names` — перечень разделов формы канала; не назван — прежняя форма."""
     from .doc import SECTIONS
-    text = "\n".join(f"{s}={prints.get(s, '') or ''}" for s in SECTIONS)
+    text = "\n".join(f"{s}={prints.get(s, '') or ''}" for s in (SECTIONS if names is None else names))
     return hashlib.sha256(f"{_DOMAIN}\ndoc\n{text}".encode()).hexdigest()[:PRINT_LEN]
 
 

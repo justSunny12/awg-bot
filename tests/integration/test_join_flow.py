@@ -188,7 +188,7 @@ def test_the_right_code_makes_the_slot_and_rekeys_without_asking(services, vps):
     assert gw is not None and services.db.get_device(gw.device_id).name == "Шлюз"
     body = services.gwjoin_ok_body(1)
     secrets_ = joinsas.unseal(gwside.kp, body["box"])
-    assert secrets_["admin_id"] == ADMIN and secrets_["slot"] == 1
+    assert [e["s"] for e in secrets_["admin"]] == [str(ADMIN)] and secrets_["slot"] == 1
     rk = services.gateway_rekey(1)
     assert rk["auto"] == "join" and rk["state"] == "staged"
     nxt = services.gateway_rekey_next_body(1)
@@ -225,7 +225,7 @@ def test_the_join_ok_is_repeated_only_to_the_gateway_whose_code_was_entered(serv
     again.priv, again.pub = gwside.priv, gwside.pub              # тот же шлюз — та же пара
     out = connect(services, again, 1)
     assert out["accepted"] and out["body"]["accepted"] is True
-    assert joinsas.unseal(again.kp, services.gwjoin_ok_body(1)["box"])["admin_id"] == ADMIN
+    assert [e["s"] for e in joinsas.unseal(again.kp, services.gwjoin_ok_body(1)["box"])["admin"]] == [str(ADMIN)]
 
 
 # ── сроки, отмена, новая команда ─────────────────────────────────────────────

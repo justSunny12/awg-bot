@@ -318,7 +318,7 @@ async def test_an_expired_hello_says_the_honest_result_first(services, vps, serv
         sent.append(kind)
         return True
     monkeypatch.setattr(server, "_join_send", send)
-    await server._serve_join(None, 1, object(), {"join": st["id"], "eph": "x"}, 0)
+    await server._serve_join(None, 1, object(), {"join": st["id"], "eph": "x", "caps": ["id1"]}, 0)
     assert sent == ["join_refused"]
     assert [e for e, _s, _x in server.events] == ["revert_failed"]
     assert services.gwjoin(1)["state"] == "closing"

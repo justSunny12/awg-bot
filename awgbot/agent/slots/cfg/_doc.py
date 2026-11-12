@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel import keys
 from awgbot.agent.kernel.transit import Notification
-from awgbot.agent.slots.cfg._desired import prints
+from awgbot.agent.slots.cfg._desired import names, prints
 from awgbot.agent.slots.chan._ports import Gw
 from awgbot.agent.slots.chan.live import (CFG_ACK, CFG_BACKUP_NUDGED, CFG_ENV_ERR, CFG_GEN, CFG_HASH, CFG_TOKEN_TOLD,
                                           CFG_UPLINK_ERR, CFG_UPLINK_TOLD, key, log)
@@ -25,9 +25,10 @@ def doc(c: "Chan", gw: Gw) -> Rec:
     """Документ слота с поколением: {gen, hash, sections, prints}. Поколение
     растёт, когда отпечаток документа отличается от запомненного; само по
     себе оно ничего не решает — шлюз применяет по отпечаткам."""
+    form = names(c, gw.id)
     sections = c.cfg.desired(gw)
-    got = prints(sections)
-    digest = gwcfg.doc_print(got)
+    got = prints(sections, form)
+    digest = gwcfg.doc_print(got, form)
     gen_key = key(CFG_GEN, gw.id)
     hash_key = key(CFG_HASH, gw.id)
     gen = int(c.store.get(gen_key) or 0)
@@ -37,7 +38,7 @@ def doc(c: "Chan", gw: Gw) -> Rec:
             c.store.put(gen_key, str(gen))
             c.store.put(hash_key, digest)
         log.info("документ конфигурации: слот %s — поколение %s", gw.id, gen)
-    return {"gen": gen, "hash": digest, "sections": sections, "prints": got}
+    return {"gen": gen, "hash": digest, "sections": sections, "prints": got, "form": form}
 
 
 def ack(c: "Chan", slot_id: int) -> Rec:
@@ -55,13 +56,14 @@ def ack_in(c: "Chan", slot_id: int, body: Rec) -> Rec:
     """Ответ шлюза на документ — одним JSON в state: что применено, что ждёт
     человека (раздел → отпечаток серверного значения), что отклонено, что
     не применилось и почему, временный ли отказ."""
-    got = gwcfg.ack_parse(body)
+    form = names(c, slot_id)
+    got = gwcfg.ack_parse(body, form)
     old = ack(c, slot_id)
     if old and old.get("hash") == got["hash"] and not got["retry"]:
         # ответ человека по одному разделу (или повторный ответ на тот же документ)
         # дополняет сохранённый, а не стирает ответы по остальным разделам
         done = set(got["applied"]) | set(got["declined"]) | set(got["failed"])
-        got["applied"] = [s for s in gwcfg.SECTIONS if s in set(old.get("applied") or []) | set(got["applied"])
+        got["applied"] = [s for s in form if s in set(old.get("applied") or []) | set(got["applied"])
                           and s not in set(got["declined"]) | set(got["failed"])]
         got["wait"] = {s: p for s, p in {**(old.get("wait") or {}), **got["wait"]}.items() if s not in done}
         got["declined"] = {s: p for s, p in {**(old.get("declined") or {}), **got["declined"]}.items()
@@ -93,7 +95,7 @@ def ack_take(c: "Chan", slot_id: int, body: Rec) -> tuple[Rec, list[Notification
             notes.append(Notification(c.p.site.admin_id(),
                                       f"🔐 {c.p.slots.link(gw)}: новый конфиг аплинка отклонили в чате бота шлюза",
                                       kind=ev.evt_gateway_uplink_declined))
-    failed_token = (got.get("failed") or {}).get("token")
+    failed_token = (got.get("failed") or {}).get("token") or (got.get("failed") or {}).get("bot")
     tok_key = key(CFG_TOKEN_TOLD, slot_id)
     if failed_token and not got.get("retry") and (c.store.get(tok_key) or "") != got["hash"]:
         c.store.put(tok_key, got["hash"])
@@ -117,10 +119,10 @@ def due(c: "Chan", gw: Gw) -> Rec | None:
     if not diff(c, gw, got, snap["cfg"]):
         ack_follow(c, gw, got, snap["cfg"])
         if backup_question_nudge(c, gw, got):
-            built: Rec = gwcfg.build(got["gen"], got["hash"], got["sections"])
+            built: Rec = gwcfg.build(got["gen"], got["hash"], got["sections"], got["form"])
             return built
         return None
-    out: Rec = gwcfg.build(got["gen"], got["hash"], got["sections"])
+    out: Rec = gwcfg.build(got["gen"], got["hash"], got["sections"], got["form"])
     return out
 
 
@@ -169,7 +171,7 @@ def diff(c: "Chan", gw: Gw, got: Rec, have: Rec) -> list[str]:
     if "*" in failed:
         return []
     out = []
-    for name in gwcfg.SECTIONS:
+    for name in got.get("form") or gwcfg.SECTIONS:
         want = got["prints"].get(name, "")
         if not want:
             # у сервера раздела нет — своё на шлюзе не трогаем; исключение —

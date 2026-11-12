@@ -60,6 +60,8 @@ class JoinMixin:
         res = await asyncio.to_thread(self.services.gwjoin_hello, slot, msg)
         if not res.get("ok"):
             await self._join_send(sess, "join_refused", {"why": res.get("why") or "gone"})
+            if res.get("why") == "version" and res.get("st"):
+                await self._join_event("version", res["st"])     # заявка остаётся: шлюз обновят — команда та же
             if res.get("why") == "expired" and res.get("st"):
                 err = await self.join_close(slot, "expired")    # отказ ушёл — интерфейс под токен прочь
                 if not err:

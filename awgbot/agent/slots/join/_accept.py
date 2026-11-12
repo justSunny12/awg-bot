@@ -21,6 +21,9 @@ from awgbot.agent.kernel import joinsas
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.join._ports import PolicyError
 from awgbot.agent.slots.join.live import _LOCK, live, live_set, log, new_device_name, slot_of
+from awgbot.common import idwire
+from awgbot.common.gwchan import id1
+from awgbot.common.gwchan.gwcfg import CfgError
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.join.ops import Join
@@ -60,10 +63,17 @@ def accept(j: "Join", slot_id: int) -> None:
     if made:
         st["made"] = int(made)                           # заведено кодом — возврат его снимет
     token = j.p.slots.bot_token(int(slot_id))
-    if token:
+    if st.get("bot") == "off":
+        # «без бота» при подключении: токен слота (если стоял) — прочь с сервера,
+        # решение — шлюзу разделом документа
+        j.p.slots.bot_choice(int(slot_id), True)
+    elif token:
         # токен бота, введённый при подключении (или стоявший у слота), — шлюзу
         # разделом token документа: у новой установки другого пути к нему нет
         j.p.slots.token_mark(int(slot_id), token)
+        j.p.slots.bot_choice(int(slot_id), False)        # прежнее «без бота» слота этим токеном снято
+    elif kind == "new":
+        j.p.slots.bot_choice(int(slot_id), False)        # новый слот: решение о прежнем слоте с этим номером — не о нём
     j.save(slot_id, st)
     try:
         j.p.slots.rekey_stage(int(slot_id), auto="join")
@@ -103,15 +113,24 @@ def _seal_next(slot_id: int, nxt: Rec | None) -> Rec | None:
 
 
 def ok_body(j: "Join", slot_id: int) -> Rec:
-    """Тело join_ok живой сессии: секреты под ключом сопряжения."""
+    """Тело join_ok живой сессии под ключом сопряжения: администратор сервера —
+    описателем (его привязки; шлюз применяет их сразу — сопряжение и есть
+    момент доверия), адаптеры сервера, номер и имя слота. Описатель не по форме
+    (привязок больше предела — едут первые; запись, которую шлюз отвергнет) —
+    ответа нет: шлюз без администратора хуже несостоявшегося сопряжения."""
     cur = live(slot_id)
     st = j.get(slot_id)
     if not cur.get("kp") or not st:
         return {}
     c = j.p.conf()
-    secrets_ = {"admin_id": int(c.admin_id), "server_bot": c.server_bot or "",
-                "slot": int(slot_id), "name": st.get("name") or ""}
-    return {"box": joinsas.seal(cur["kp"], secrets_)}
+    box = {"admin": list(c.admin)[:idwire.MAX], "server_adapters": list(c.adapters),
+           "slot": int(slot_id), "name": str(st.get("name") or "")[:64]}
+    try:
+        id1.check_join_box(box)
+    except CfgError as e:
+        log.warning("сопряжение: слот %s — ответ не собран: %s", slot_id, e)
+        return {}
+    return {"box": joinsas.seal(cur["kp"], box)}
 
 
 def linked(j: "Join", slot_id: int) -> None:

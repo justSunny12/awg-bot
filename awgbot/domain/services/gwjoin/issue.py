@@ -34,13 +34,13 @@ class GwJoinIssueMixin:
         return self.agent.join.command(token)
 
     def gwjoin_issue(self, *, device_id: Optional[int] = None, slot_id: Optional[int] = None,
-                     same: bool = False) -> dict:
+                     same: bool = False, no_bot: bool = False) -> dict:
         """«🛰 Подключить шлюз» (slot_id нет: новый слот; device_id — своё
         устройство, None — новое «Шлюз N») или замена в слоте slot_id
         (device_id — своё / None — новое; same — «🔁 Настроить заново»: то же
         устройство). {"state", "token", "command", "stale": сообщение прежней
         команды слота или None}."""
-        return self.agent.join.issue(device_id=device_id, slot_id=slot_id, same=same)
+        return self.agent.join.issue(device_id=device_id, slot_id=slot_id, same=same, no_bot=no_bot)
 
     def gwjoin_peek_slot(self) -> int:
         """Номер слота, который получит следующая команда «🛰 Подключить шлюз»."""

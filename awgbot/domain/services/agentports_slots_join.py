@@ -154,6 +154,12 @@ class _Slots:
         from awgbot.domain import gwcfg
         self._s.db.set_state(self._s._gw_slot_key(self._s._TOKEN_PUSH_KEY, slot), gwcfg.token_print(token.strip()))
 
+    def bot_choice(self, slot: int, off: bool) -> None:
+        if off:
+            self._s.gateway_bot_off(slot)
+        elif self._s.gateway_bot_is_off(slot):
+            self._s.db.set_state(self._s._gw_slot_key("gw_bot_off", slot), "")
+
 
 class _Fleet:
     def __init__(self, services) -> None:
@@ -196,7 +202,29 @@ def conf(services) -> Conf:
                 link_cidrs=config.ROUTING_LINK_CIDRS, gw_interface=config.ROUTING_GW_INTERFACE,
                 lan_slots=lanspace.MAX_SLOTS, updates_repo=config.UPDATES_REPO,
                 installed_version=config.INSTALLED_VERSION, admin_id=config.ADMIN_ID,
-                server_bot=getattr(services, "bot_username", "") or "")
+                server_bot=getattr(services, "bot_username", "") or "",
+                admin=_admin_descriptor(services), adapters=_adapters(services))
+
+
+def _admin_descriptor(services) -> list[dict]:
+    """Привязки Telegram администратора сервера записями описателя; администратора нет — пусто."""
+    admin = services.agent.identity.admin()
+    out: list[dict] = []
+    for b in (admin.bindings if admin is not None else ()):
+        if b.provider != "telegram":
+            continue
+        entry = {"p": "telegram", "s": str(b.subject)}
+        if b.handle:
+            entry["h"] = str(b.handle)
+        out.append(entry)
+    return out
+
+
+def _adapters(services) -> list[dict]:
+    handle = str(getattr(services, "bot_username", "") or "")[:32]
+    if not handle:
+        return []
+    return [{"p": "telegram", "handle": handle, "name": str(getattr(services, "bot_name", "") or "")[:64]}]
 
 
 def ports(services) -> Ports:

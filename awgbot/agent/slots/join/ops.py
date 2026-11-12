@@ -83,8 +83,9 @@ class Join:
         return self.p.hooks.new_id() if self.p.hooks is not None else new_id()
 
     # ── команда ─────────────────────────────────────────────────────────────
-    def issue(self, *, device_id: int | None = None, slot_id: int | None = None, same: bool = False) -> Rec:
-        return _issue.issue(self, device_id=device_id, slot_id=slot_id, same=same)
+    def issue(self, *, device_id: int | None = None, slot_id: int | None = None, same: bool = False,
+              no_bot: bool = False) -> Rec:
+        return _issue.issue(self, device_id=device_id, slot_id=slot_id, same=same, no_bot=no_bot)
 
     def peek_slot(self) -> int:
         return _issue.peek_slot(self)
@@ -182,11 +183,13 @@ class Join:
     # ── договор ─────────────────────────────────────────────────────────────
     def join_issue(self, kind: JoinKind, slot: SlotId | None, device: DeviceId | None,
                    bot: BotChoice) -> JoinCommand:
-        # бот шлюза при подключении прежний слой ведёт своим путём (токен слота до кода)
+        # токен бота шлюза при подключении прежний слой ведёт своим путём (токен слота до
+        # кода); здесь — только выбор «без бота»
         if kind != "new" and slot is None:
             raise failed(NO_SLOT)
         try:
-            got = self.issue(device_id=device, slot_id=None if kind == "new" else slot, same=kind == "same")
+            got = self.issue(device_id=device, slot_id=None if kind == "new" else slot, same=kind == "same",
+                             no_bot=bot.token is None)
         except ServiceError as e:
             raise _refusal(e) from None
         st: dict[str, Any] = got["state"]

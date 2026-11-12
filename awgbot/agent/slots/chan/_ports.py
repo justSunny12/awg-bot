@@ -89,6 +89,9 @@ class Slots(Protocol):
     def token_pushed(self, slot: int, token: str) -> bool:
         """Токен бота шлюза введён аварийной кнопкой и едет разделом документа."""
 
+    def bot_off(self, slot: int) -> bool:
+        """Администратор решил: шлюз слота — без бота."""
+
     def bot_identity(self, slot: int) -> Any: ...
 
     def display(self, gw: Gw) -> str:
@@ -114,6 +117,14 @@ class Slots(Protocol):
 
 class Mail(Protocol):
     def account(self) -> Account | None: ...
+
+
+class Identity(Protocol):
+    """Кто администратор сервера — словами идентичности."""
+
+    def admin_descriptor(self) -> list[Rec] | None:
+        """Привязки администратора, которые называются между хостами, записями описателя `{"p", "s"[, "h"]}`,
+        основная первой; `None` — администратора ещё нет."""
 
 
 class Reserve(Protocol):
@@ -266,3 +277,4 @@ class Ports:
     dns: Dns
     site: Site
     hooks: Hooks
+    identity: Identity | None = None                     # сборка без агента (эталоны провода) его не называет

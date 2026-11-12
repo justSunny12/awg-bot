@@ -327,6 +327,9 @@ def _wire(st: Stand, chan: Chan):
 
 def test_the_channel_state_answers_over_the_wire(st):
     call = _wire(st, st.chan)
+    missing = call("channel", slot=1)
+    assert missing.error is not None and missing.error.data == {"why": m.NO_SLOT}, "слота нет — не пустой ответ"
+    st.slot(1)
     empty = call("channel", slot=1)
     assert empty.error is None and empty.result["since"] is None and empty.result["ack"] is None
     st.chan.session_opened(1, "v4.9.0", 2, ["cfg1", "keep1"])

@@ -142,6 +142,17 @@ UNSEEN = {
     "awgbot/domain/services/agentports_slots_chan.py::put": (),
     "awgbot/domain/services/agentports_slots_chan.py::json": (),
     "awgbot/domain/alerts.py::streak_alert": ("gwst_hi_*", "gwst_lo_*", "gwst_armed_*"),
+    # хранилище модулей слотов агента: ключ — параметром тела
+    "awgbot/agent/slots/cfg/_chport.py::forget": (),                     # ключи реестра слотов — сверены отдельно
+    "awgbot/agent/slots/snapshot/_snapshot.py::forget": (),
+    "awgbot/agent/slots/cfg/_desired.py::error_set": ("gwcfg_link_err_N", "gwcfg_env_err_N"),
+    "awgbot/agent/slots/chan/_acks.py::ack_get": ("gwlink_lists_N", "gwlink_peer_svc_N", "gwlink_own_ack_N"),
+    "awgbot/agent/slots/chan/_acks.py::ack_put": ("gwlink_lists_N", "gwlink_peer_svc_N", "gwlink_own_ack_N"),
+    "awgbot/agent/slots/chan/ops.py::mark": ("admin_dns_alert",),
+    "awgbot/agent/slots/join/ops.py::get": ("gw_join_N",),               # хранилище сопряжения: аргумент — номер слота
+    "awgbot/agent/slots/join/ops.py::save": ("gw_join_N",),
+    "awgbot/agent/slots/link/_ping.py::cached": ("routing_gw_ping_N",),
+    "awgbot/agent/slots/mark/_remove.py::slot_forget": ("routing_manual_hold",),
     "awgbot/domain/backup/meta.py::_state": ("gwlink_session_N", "gwlink_snap_N", "gwkeep_N", "gwlink_seen_N",
                                              "update_installed_digest", "db_line"),
     "awgbot/domain/gateway/cfg/decide.py::_cfg_json": ("gwcfg_keep", "gwcfg_wait", "gwcfg_pending"),

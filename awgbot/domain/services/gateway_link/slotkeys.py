@@ -77,6 +77,7 @@ KEYS: dict[str, SlotKey] = {
     "gw_drift_notified": SlotKey(SLOT, "slot"),
     "gw_bot_me": SlotKey(SLOT, "slot"),
     "gw_token_push": SlotKey(SLOT, "slot"),
+    "gw_bot_off": SlotKey(SLOT, "slot"),
     "gw_link_port_hand": SlotKey(SLOT, "slot"),
     "routing_gw_ping": SlotKey(SLOT, "slot"),
     "routing_gw_{}_up_streak": SlotKey(SLOT, "slot"),
