@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import html
 import re
+from awgbot.render.units import (_BYTES_PER_GB, _BYTES_PER_TB, _num, _updown, amount,  # noqa: F401  — прежние имена
+                                 plural_ru, unit_for, volume)
 from awgbot.util import timeutil
 
 
@@ -95,19 +97,6 @@ class Markup(str):
 # Единицы
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _num(value, unit_bytes: int) -> str:
-    """Число в единицах unit_bytes: арифметическое округление до сотых (единица
-    подбирается так, что сотые и есть две значащие цифры), хвостовые нули
-    долой, дробная часть — через запятую, как в русском: «8,99», «50», «0,5»,
-    «0»."""
-    from decimal import Decimal, ROUND_HALF_UP
-    d = (Decimal(int(value or 0)) / Decimal(unit_bytes)).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP)
-    s = f"{d:f}"
-    s = s.rstrip("0").rstrip(".") if "." in s else s
-    return s.replace(".", ",")
-
-
 def frac2(value: float) -> str:
     """Число с двумя ЗНАЧАЩИМИ цифрами после запятой (правило проекта): целое —
     без дробной части, иначе ведущие нули дроби не в счёт, хвостовые долой:
@@ -137,29 +126,7 @@ def gb(num_bytes: int) -> str:
     return _num(n, _BYTES_PER_GB)
 
 
-_BYTES_PER_TB = 1024 ** 4
-
-
-def unit_for(*values: int) -> tuple[str, int]:
-    """Единица по большему из значений: от терабайта — «ТБ», иначе «ГБ»; в
-    паре «использовано из лимита» единица одна на оба числа."""
-    if max((int(v or 0) for v in values), default=0) >= _BYTES_PER_TB:
-        return "ТБ", _BYTES_PER_TB
-    return "ГБ", _BYTES_PER_GB
-
-
-def amount(num_bytes: int, unit_bytes: int) -> str:
-    """Число в единице без подписи: ноль — «0», ненулевая мелочь — «0,01»."""
-    n = int(num_bytes or 0)
-    if 0 < n < unit_bytes // 100:
-        return "0,01"
-    return _num(n, unit_bytes)
-
-
-def volume(num_bytes: int) -> str:
-    """Объём с единицей: «0 ГБ», «0,01 ГБ», «8,99 ГБ», «1,5 ТБ»."""
-    unit, ub = unit_for(num_bytes)
-    return f"{amount(num_bytes, ub)} {unit}"
+# единица, объём и склонение — render/units (общие у агента и бота), здесь те же объекты
 
 
 def used_of_limit(used: int, limit_bytes: int, note: str = "") -> str:
@@ -170,10 +137,6 @@ def used_of_limit(used: int, limit_bytes: int, note: str = "") -> str:
         return volume(used)
     unit, ub = unit_for(used, limit_bytes)
     return f"{amount(used, ub)} из {amount(limit_bytes, ub)} {unit}" + (f" ({note})" if note else "")
-
-
-def _updown(rx: int, tx: int) -> str:
-    return f"(↑ {volume(rx)} | ↓ {volume(tx)})"
 
 
 def rf_value(rx: int, tx: int, *, arrows: bool = True) -> str:
@@ -191,11 +154,6 @@ def updown_brief(rx: int, tx: int) -> str:
 # Трафик. Расход и лимит — volume (единица по величине: ГБ, от терабайта — ТБ).
 # Пользователь/друг видят СУММУ (up+down) без разбивки; админ — тотал + разбивку ↑↓.
 # ─────────────────────────────────────────────────────────────────────────────
-
-# Дубль services.BYTES_PER_GB — НАМЕРЕННО: физическая константа (разойтись не
-# может), а импорт services сюда тащил бы весь сервис-слой в текст-слой.
-_BYTES_PER_GB = 1024 ** 3
-
 
 def _limit_devices_str(limit: int) -> str:
     return "∞" if not limit else str(limit)
@@ -320,12 +278,6 @@ def more(items, shown: int = 12, code: bool = True, link: tuple[str, str] | None
 def unlimited(used: int) -> str:
     """«3.2 ГБ (безлимит)» — и ноль тоже: «0 ГБ (безлимит)»."""
     return f"{volume(used)} (безлимит)"
-
-
-def plural_ru(n: int, one: str, few: str, many: str) -> str:
-    """Русское склонение по числу — переиспользует хелпер из timeutil
-    (единая логика на весь проект). 1 устройство, 2 устройства, 5 устройств."""
-    return timeutil._plural_ru(n, (one, few, many))
 
 
 def _days_word(n: int) -> str:

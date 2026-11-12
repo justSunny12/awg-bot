@@ -48,7 +48,7 @@ def _scan(root: pathlib.Path) -> tuple[list[tuple[str, int, str]], int]:
     bad, seen = [], 0
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        for line, text in _notice_tails(tree, returns=path.parent.name == "notices"):
+        for line, text in _notice_tails(tree, returns=path.parent.name == "notices" or path.parent.match("render/reserve")):
             seen += 1
             t = text.rstrip()
             if t.endswith(".") and not t.endswith(ABBREVIATIONS):

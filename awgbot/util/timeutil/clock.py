@@ -10,6 +10,7 @@ from typing import Optional
 
 from dateutil.relativedelta import relativedelta
 
+from awgbot.render import moment as _moment       # разбор — общий у агента и бота
 from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
 
 
@@ -37,10 +38,7 @@ def parse_iso(s: str) -> datetime:
     """ISO-строка из БД или линка (любое смещение) → aware-datetime в поясе
     показа. Наивные строки (без смещения, наследие) — как UTC+3: так они и
     писались."""
-    dt = datetime.fromisoformat(s)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=pkg.STORE_TZ)
-    return dt.astimezone(pkg.TZ)
+    return _moment.parse_iso(s, pkg.TZ, store=pkg.STORE_TZ)
 
 
 def parse_dt_sec(s: str) -> datetime:

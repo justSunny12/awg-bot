@@ -7,6 +7,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from awgbot.render import moment as _moment       # логика показа — общая у агента и бота
+from awgbot.render.units import plural_ru as _plural
 from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
 
 
@@ -28,8 +30,7 @@ def fmt_dt_ui(dt: datetime, ref: Optional[datetime] = None, *, seconds: bool = F
 def fmt_clock_ui(dt: datetime, *, seconds: bool = False, label: bool = True) -> str:
     """Время без даты: «08:08 (UTC+5)», с секундами — всегда «08:08:14 (UTC+5)»
     (строка «обновлено …»). Метка — этого момента."""
-    dt = dt.astimezone(pkg.TZ)
-    return dt.strftime("%H:%M:%S" if seconds else "%H:%M") + (pkg.tz_tail(dt) if label else "")
+    return _moment.fmt_clock_ui(dt, pkg.TZ, seconds=seconds, label=label)
 
 
 def fmt_hour_ui(hour: int, *, label: bool = True) -> str:
@@ -62,7 +63,7 @@ def fmt_date_yy(dt: datetime) -> str:
     """Дата с годом двумя цифрами всегда: «15.11.26» (сроки в строках журнала данных,
     подпись копии — она же тело письма: там, где год нужен независимо от текущего;
     на экранах — fmt_date_ui)."""
-    return dt.astimezone(pkg.TZ).strftime("%d.%m.%y")
+    return _moment.fmt_date_yy(dt, pkg.TZ)
 
 
 # ── то же из ISO-строки (БД, состояние, линк) ────────────────────────────────
@@ -71,10 +72,7 @@ def fmt_date_yy(dt: datetime) -> str:
 
 def iso_clock(iso, fallback: str = "", **kw) -> str:
     """fmt_clock_ui по ISO-строке: «08:08 (UTC+5)»; пусто или не разобрать — fallback."""
-    try:
-        return fmt_clock_ui(pkg.parse_iso(iso), **kw)
-    except (ValueError, TypeError):
-        return fallback
+    return _moment.iso_clock(iso, pkg.TZ, fallback, **kw)
 
 
 def iso_dt(iso, fallback: str = "", **kw) -> str:
@@ -98,17 +96,13 @@ def iso_dt_input(iso, fallback: str = "") -> str:
 def iso_date_yy(iso, fallback: str = "") -> str:
     """fmt_date_yy по ISO-строке: «15.11.26» в поясе показа; пусто или не
     разобрать — fallback."""
-    try:
-        return fmt_date_yy(pkg.parse_iso(iso))
-    except (ValueError, TypeError):
-        return fallback
+    return _moment.iso_date_yy(iso, pkg.TZ, fallback)
 
 
 def fmt_date_ui(dt: datetime, ref: Optional[datetime] = None) -> str:
     """Дата для экранов: «12.10», другой год — «12.10.27»."""
     dt = dt.astimezone(pkg.TZ)
-    ref = (ref or pkg.now()).astimezone(pkg.TZ)
-    return dt.strftime("%d.%m") + ("" if dt.year == ref.year else dt.strftime(".%y"))
+    return _moment.fmt_date_ui(dt, pkg.TZ, ref or pkg.now())
 
 
 def iso_date_ui(iso, fallback: str = "") -> str:
@@ -202,16 +196,7 @@ def fmt_ago(unix_ts: Optional[int], ref: Optional[datetime] = None) -> str:
 
 def _plural_ru(n: int, forms: tuple[str, str, str]) -> str:
     """Русские склонения: forms=(1, 2-4, 5+). Напр. ('день','дня','дней')."""
-    n_abs = abs(n)
-    n100 = n_abs % 100
-    n10 = n_abs % 10
-    if 10 < n100 < 20:
-        return forms[2]
-    if n10 == 1:
-        return forms[0]
-    if 1 < n10 < 5:
-        return forms[1]
-    return forms[2]
+    return _plural(n, forms[0], forms[1], forms[2])
 
 
 def fmt_remaining(end: datetime, ref: Optional[datetime] = None) -> str:

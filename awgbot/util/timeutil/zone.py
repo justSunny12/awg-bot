@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, tzinfo
 from typing import Optional
 
+from awgbot.render import moment as _moment       # логика метки — общая у агента и бота
 from awgbot.util import timeutil as pkg          # подменяемое тестами — через пакет
 
 
@@ -14,14 +15,7 @@ def tz_label(at: Optional[datetime] = None, *, tz: Optional[tzinfo] = None) -> s
     одного экрана метки бывают разными, и это верно. Часы без ведущего нуля,
     минуты — только не ноль, минус — ASCII (копируется и ищется), нулевое
     смещение — «UTC» без цифры; секунды смещения округляются до минуты."""
-    dt = (at if at is not None else pkg.now()).astimezone(tz or pkg.TZ)
-    off = dt.utcoffset()
-    minutes = round(off.total_seconds() / 60) if off is not None else 0
-    if not minutes:
-        return "UTC"
-    sign = "-" if minutes < 0 else "+"
-    h, m = divmod(abs(minutes), 60)
-    return f"UTC{sign}{h}" + (f":{m:02d}" if m else "")
+    return _moment.tz_label(at if at is not None else pkg.now(), tz or pkg.TZ)
 
 
 def tz_tail(at: Optional[datetime] = None) -> str:

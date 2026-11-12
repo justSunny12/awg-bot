@@ -9,9 +9,16 @@ reserve_move — переезд и возврат пользователей (а
 и аварийный код; reserve_tg — пул адресов Telegram и вебхук; reserve_rf —
 РФ-доступ через второй сервер; reserve_fmt — общие помощники. Журнал данных
 (хвост старой эпохи, Т-Ж4…Т-Ж6, строки Т-РУ5б о недошедших правках) —
-reserve_tail. Имена серверов — «имя», адреса и имена записей моноширинным, без
-точки в конце; «один раз на расхождение»."""
+reserve_tail.
+
+Тексты — у текстов резерва (`render/reserve/`); здесь и у соседей прежние имена:
+те же объекты, а тексты с моментом — прежней подписью, пояс показа берут сами."""
 from __future__ import annotations
+
+from awgbot.render.reserve import pair as _pair
+from awgbot.render.reserve.pair import (direction_off, direction_on, pair_unconfirmed, peer_admin_changed, peer_unpaired,
+                                        peer_up, zone_tools_failed)
+from awgbot.util import timeutil
 
 from .reserve_fmt import _e, _n, _when
 from .reserve_move import (hosting_started, hosting_ended, hosting_failed, hosting_refused, hosting_without_bot, return_resumed,
@@ -32,41 +39,7 @@ from .reserve_rf import rf_transit_on, rf_transit_back, rf_transit_lost, rf_peer
 
 def peer_down(peer: str, since: str = "") -> str:
     """Т-РУ8: линк пары молчит."""
-    at = _when(since)
-    return f"🔴 Нет связи с резервом {_n(peer)}" + (f" с {at}" if at else "") + " — пока её нет, пользователи к нему не переедут"
-
-
-def peer_up(peer: str) -> str:
-    return f"🟢 Связь с резервом {_n(peer)} восстановлена"
-
-
-def zone_tools_failed(reason: str) -> str:
-    """Пакеты гостевой зоны (dnsmasq, conntrack) не поставились сами."""
-    return (f"⚠️ Для гостевой зоны резерва не поставились пакеты: {_e(reason)} — поставь руками "
-            "<code>apt-get install dnsmasq conntrack</code>, иначе пользователей второго сервера не принять")
-
-
-def pair_unconfirmed(peer: str) -> str:
-    """Сопряжение разошлось: пара записана, а сессии на новых ключах не было."""
-    return (f"⚠️ Сопряжение с {_n(peer)} не подтвердилось: линк на новых ключах не заработал за 10 минут — "
-            "пара снята с этой стороны. Пригласи заново")
-
-
-def peer_unpaired(peer: str) -> str:
-    return f"ℹ️ {_n(peer)} удалил пару: резерва больше нет, его данные с этого сервера сняты"
-
-
-def direction_off(peer: str, why: str) -> str:
-    """Т-РУ9: направление выключилось (версия, возможности)."""
-    return f"⚠️ Резерв {_n(peer)}: {_e(why)}"
-
-
-def direction_on(peer: str) -> str:
-    return f"🟢 Резерв {_n(peer)} снова совместим"
-
-
-def peer_admin_changed(peer: str) -> str:
-    return f"ℹ️ У {_n(peer)} сменился администратор — его прежний аккаунт потерял доступ к экрану резерва в этом боте"
+    return _pair.peer_down(peer, since, tz=timeutil.TZ)
 
 
 __all__ = ["_e", "_n", "_when", "peer_down", "peer_up", "zone_tools_failed", "pair_unconfirmed", "peer_unpaired",

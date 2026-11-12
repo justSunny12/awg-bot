@@ -20,13 +20,14 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 ROOTS = (REPO / "awgbot", REPO / "tools")
-SKIP_DIRS = ("awgbot/util/timeutil/",)
+# форматтеры момента: timeutil и общая с агентом логика показа, которую timeutil зовёт (пояс — аргументом)
+SKIP_DIRS = ("awgbot/util/timeutil/", "awgbot/render/moment.py")
 # не время для человека: имена файлов, машинные поля, журнал
 WHITELIST = {
     "awgbot/domain/backup/archive.py",        # имя файла копии — идентификатор
     "awgbot/infra/awg/server.py",             # ISO UTC для машинного поля
 }
-TEXT_DIRS = ("awgbot/bot/texts/", "awgbot/domain/notices/", "awgbot/util/textfmt/")
+TEXT_DIRS = ("awgbot/bot/texts/", "awgbot/domain/notices/", "awgbot/util/textfmt/", "awgbot/render/reserve/")
 _DIRECTIVE = re.compile(r"%[-_0^#]?[HIRTXc]")
 _PCT_CLOCK = re.compile(r"%0?2d:(?:%0?2d|00)")
 

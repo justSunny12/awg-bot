@@ -25,9 +25,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[2] / "awgbot" / "bot"
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = [REPO / "awg-bot.sh"] + sorted((REPO / "install").glob("*.sh"))
 _SAY = re.compile(r"^\s*(?:say|log|warn|die|ok|step|echo|printf|info|err)\b")
-# тексты уведомлений домена и атомы текста — те же строки, что на экранах бота
+# тексты уведомлений домена, общие тексты render и атомы текста — те же строки, что на экранах бота
 SHARED = (sorted((ROOT.parent / "domain" / "notices").glob("*.py"))
-          + sorted((ROOT.parent / "util" / "textfmt").glob("*.py")))
+          + sorted((ROOT.parent / "util" / "textfmt").glob("*.py"))
+          + sorted((ROOT.parent / "render").rglob("*.py")))
 FILES = (sorted((ROOT / "texts").rglob("*.py")) + sorted((ROOT / "keyboards").glob("*.py"))
          + sorted((ROOT / "sections").glob("*.py")) + [ROOT / "guides.py", ROOT / "ui.py", ROOT / "roles.py"]
          + SHARED)
