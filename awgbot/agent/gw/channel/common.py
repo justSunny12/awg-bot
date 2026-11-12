@@ -22,6 +22,12 @@ log = logging.getLogger("awgbot.runtime.linkclient.common")
 CAPS: tuple[str, ...] = id1.gateway_caps()
 BOT_ONLY: tuple[str, ...] = ("rsvtg1",)
 
+# Слова шлюза, которые сервер разбирает в сессии сопряжения (ответы смены
+# ключей); любое другое слово там сервер считает нарушением и рвёт сессию —
+# вместе с ней пропадает код на экране шлюза. Пока сессия — сопряжения,
+# отправка пропускает только их (outbox._send).
+JOIN_WORDS: frozenset[str] = frozenset({"link_ack", "link_done"})
+
 DEFAULT_PORT = shared_rules.DEFAULT_PORT
 # 5 с → 15 → 45 → 135 → 300, каждый шаг × uniform(0.6, 1.4). Потолок пять минут:
 # линк лежит редко и надолго, а долбиться в него чаще незачем.

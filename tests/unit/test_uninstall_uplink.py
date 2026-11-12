@@ -134,3 +134,97 @@ def test_keeping_the_data_keeps_the_mark_rule(gw):
     r = _post(gw, "gateway", "*Снять*")
     assert r.returncode == 0, r.stderr
     assert _rule_calls(gw) == []
+
+
+# ── шлюз не отмечен: имени аплинка в статусе нет, его выдаёт оверрайд обвязки ──
+
+UNMARKED = "GW_STATUS=unmarked\nUPLINK=none\nUPLINK_IF=\nLINK=up\n"
+
+
+def _override(h: _Host, name: str) -> None:
+    h.put(f"/etc/systemd/system/awg-quick@{name}.service.d/awg-gw.conf", "[Unit]\nStartLimitIntervalSec=0\n")
+
+
+def _asked(r) -> list[str]:
+    return [ln for ln in r.stdout.splitlines() if ln.startswith("ASK ")]
+
+
+def _hint(r) -> list[str]:
+    """Предупреждение «аплинк не узнан»: команда снятия юнита аплинка руками — шаблоном."""
+    return [ln for ln in r.stdout.splitlines() if ln.startswith("WARN ") and "awg-quick@<" in ln]
+
+
+@pytest.fixture()
+def unmarked(gw):
+    gw.put("/etc/awg-gw/gateway.status", UNMARKED)
+    gw.put(CONF, "[Interface]\nPrivateKey = DUMMY\nTable = off\n" + RULE)
+    return gw
+
+
+@pytest.mark.parametrize("status", [UNMARKED, None])
+def test_one_override_of_the_harness_names_the_uplink_and_it_goes_last(unmarked, status):
+    """Статус без имени аплинка (или без файла статуса) и один оверрайд обвязки — аплинк назван в
+    вопросе о данных и снят последним, с правилом метки из его PostUp."""
+    if status is None:
+        (unmarked.root / "etc/awg-gw/gateway.status").unlink()
+    _override(unmarked, "awg0")
+    r = _post(unmarked, "gateway", "*аплинк*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert any("awg0" in q for q in _asked(r)), f"вопрос об удалении данных не называет аплинк: {_asked(r)}"
+    assert _hint(r) == []
+    calls = unmarked.calls()
+    off = next(i for i, c in enumerate(calls) if c.startswith("systemctl disable --now awg-quick@awg0"))
+    conf = next(i for i, c in enumerate(calls) if c.startswith("rm ") and CONF in c)
+    harness = max(i for i, c in enumerate(calls) if "routing-gw-setup.sh" in c or "/etc/awg-gw" in c)
+    assert harness < off < conf, f"аплинк снят не последним: {calls}"
+    rule = [i for i, c in enumerate(calls) if c == "ip rule del fwmark 0x1 lookup 100"]
+    assert rule and rule[0] > off, f"правило метки аплинка осталось: {calls}"
+    assert any("awg-quick@awg0.service.d" in c for c in calls), "оверрайд юнита аплинка остался"
+
+
+def test_one_override_and_kept_data_keep_the_uplink(unmarked):
+    _override(unmarked, "awg0")
+    r = _post(unmarked, "gateway", "*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert _uplink_calls(unmarked) == [] and _rule_calls(unmarked) == []
+
+
+def test_several_overrides_touch_nothing_and_say_what_to_remove(unmarked):
+    _override(unmarked, "awg0")
+    _override(unmarked, "awg1")
+    r = _post(unmarked, "gateway", "*НЕОБРАТИМО*|*аплинк*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert _uplink_calls(unmarked) == [] and _rule_calls(unmarked) == []
+    assert not any("awg-quick@awg1" in c for c in unmarked.calls()), unmarked.calls()
+    assert not any("awg0" in q or "awg1" in q for q in _asked(r)), _asked(r)
+    hint = _hint(r)
+    assert len(hint) == 1 and "awg0" in hint[0] and "awg1" in hint[0], r.stdout
+
+
+@pytest.mark.parametrize("name", ["awg0123456789abcd", "-awg0"])
+def test_a_name_out_of_form_in_the_override_touches_nothing(unmarked, name):
+    unmarked.put(f"/etc/amnezia/amneziawg/{name}.conf", "[Interface]\nPrivateKey = DUMMY\n" + RULE)
+    _override(unmarked, name)
+    r = _post(unmarked, "gateway", "*НЕОБРАТИМО*|*аплинк*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert not any(name in c for c in unmarked.calls()), unmarked.calls()
+    assert _rule_calls(unmarked) == [] and not any(name in q for q in _asked(r))
+    assert len(_hint(r)) == 1, r.stdout
+
+
+def test_no_override_and_no_name_ask_the_plain_question(unmarked):
+    r = _post(unmarked, "gateway", "*НЕОБРАТИМО*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert _uplink_calls(unmarked) == [] and _hint(r) == []
+    assert not any("awg0" in q for q in _asked(r))
+
+
+def test_the_name_in_the_status_wins_over_the_overrides(gw):
+    """Статус с именем — как прежде: оверрайды других интерфейсов не спрашиваются и не трогаются."""
+    _override(gw, "awg0")
+    _override(gw, "awg1")
+    r = _post(gw, "gateway", "*аплинк*|*Снять*")
+    assert r.returncode == 0, r.stderr
+    assert any("awg0" in q for q in _asked(r)) and _hint(r) == []
+    assert any(c.startswith("systemctl disable --now awg-quick@awg0") for c in gw.calls())
+    assert not any("awg-quick@awg1" in c for c in gw.calls()), gw.calls()

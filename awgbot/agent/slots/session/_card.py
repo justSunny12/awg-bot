@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots.chan._ports import Gw
 from awgbot.agent.slots.chan.live import ERROR, GWLINK_FRESH_HANDSHAKE_S, SEEN, SNAP_AT, SNAP_TS, key, log
+from awgbot.agent.slots.mark._claim import SlotHeldByAnother
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.chan.ops import Chan
@@ -77,6 +78,15 @@ def claim_in(c: "Chan", slot_id: int, token: str) -> None:
     включая список нонсов."""
     try:
         res = c.p.slots.claim(token)
+    except SlotHeldByAnother as e:
+        if e.slot_id == slot_id:
+            # свой же слот: подключён заново другим устройством, а аплинк шлюза ещё на прежнем —
+            # отказ ручной пересылки («уже назначен шлюз …») здесь назвал бы шлюз им самим
+            log.info("канал линка: слот %s не отмечен — аплинк шлюза на устройстве, которое слоту уже "
+                     "не назначено; отметка придёт, когда шлюз примет аплинк из документа", slot_id)
+        else:
+            log.info("канал линка: claim слота %s не принят: %s", slot_id, e)
+        return
     except (ValueError, ServiceError) as e:
         log.info("канал линка: claim слота %s не принят: %s", slot_id, e)
         return

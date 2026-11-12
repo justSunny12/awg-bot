@@ -1660,11 +1660,38 @@ cmd_post_uninstall() {
     elif [[ -f "$ETC_DIR/dnsmasq.installed" ]]; then
         dns_ours=1
     fi
-    # Аплинк шлюза — имя из статуса обвязки, пока она на месте; конфиг — там, где его читает awg-quick
-    local up_if="" up_conf="" drop_uplink=""
-    if [[ "${AWG_ROLE:-}" == "gateway" && -f /etc/awg-gw/gateway.status ]]; then
-        up_if="$(sed -n '/^UPLINK_IF=/{s///p;q;}' /etc/awg-gw/gateway.status 2>/dev/null | tr -cd 'A-Za-z0-9_.-')"
+    # Аплинк шлюза — имя из статуса обвязки, пока она на месте; конфиг — там, где его читает awg-quick.
+    # Имени в статусе нет (шлюз не отмечен: после повторного подключения аплинк ещё на прежнем
+    # устройстве), а аплинк поднят — его выдаёт след обвязки: оверрайд юнита, который она ставит
+    # аплинку (awg-quick@<имя>.service.d/awg-gw.conf). Ровно один и имя по форме — это он; несколько
+    # или имя не по форме — аплинк не трогается, человеку — что убрать руками
+    local up_if="" up_conf="" drop_uplink="" up_unknown=""
+    if [[ "${AWG_ROLE:-}" == "gateway" ]]; then
+        if [[ -f /etc/awg-gw/gateway.status ]]; then
+            up_if="$(sed -n '/^UPLINK_IF=/{s///p;q;}' /etc/awg-gw/gateway.status 2>/dev/null | tr -cd 'A-Za-z0-9_.-')"
+        fi
+        if [[ -z "$up_if" ]]; then
+            local up_ovr up_name="" up_names="" up_cnt=0
+            for up_ovr in /etc/systemd/system/awg-quick@*.service.d/awg-gw.conf; do
+                [[ -f "$up_ovr" ]] || continue
+                up_cnt=$((up_cnt + 1))
+                up_name="${up_ovr%.service.d/awg-gw.conf}"
+                up_name="${up_name##*/awg-quick@}"
+                up_names="$up_names $(printf '%s' "$up_name" | tr -cd 'A-Za-z0-9_.-')"
+            done
+            if [[ "$up_cnt" -gt 1 ]]; then
+                up_unknown="оверрайдов awg-quick от обвязки несколько (${up_names# })"
+            elif [[ "$up_cnt" -eq 1 ]]; then
+                case "$up_name" in
+                    *[!A-Za-z0-9_.-]*|[!A-Za-z0-9]*|????????????????*) up_unknown="имя интерфейса в оверрайде awg-quick от обвязки не по форме" ;;
+                    *) up_if="$up_name" ;;
+                esac
+            fi
+        fi
         [[ -n "$up_if" && -f "/etc/amnezia/amneziawg/$up_if.conf" ]] && up_conf="/etc/amnezia/amneziawg/$up_if.conf"
+    fi
+    if [[ -n "$up_unknown" ]]; then
+        warn "Аплинк шлюза не узнан: в статусе обвязки его имени нет, а $up_unknown. Аплинк не трогается — убери его руками: systemctl disable --now awg-quick@<имя>, удали /etc/amnezia/amneziawg/<имя>.conf (в нём ключ устройства), оверрайд /etc/systemd/system/awg-quick@<имя>.service.d и правило метки из PostUp конфига (ip rule del fwmark <метка> lookup <таблица>)"
     fi
     warn "ДАННЫЕ: в $DATA_DIR — БД с приватными ключами устройств; в $ETC_DIR — секреты."
     confirm "Удалить $ETC_DIR (секреты + конфиг)?" n && { rm -rf "$ETC_DIR"; ok "удалён $ETC_DIR"; }

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from awgbot.agent.gw.channel._ports import host
 from awgbot.agent.gw.channel._services import Rec
-from awgbot.agent.gw.channel.common import SEND_TIMEOUT, log
+from awgbot.agent.gw.channel.common import JOIN_WORDS, SEND_TIMEOUT, log
 from awgbot.common.gwchan import gwsnapshot
 
 if TYPE_CHECKING:
@@ -20,6 +20,12 @@ class OutboxMixin:
     async def _send(self: Client, kind: str, body: Rec | None = None, pad: int = 0) -> bool:
         writer = self._writer
         if writer is None:
+            return False
+        if self._pairing and kind not in JOIN_WORDS:
+            # сессия сопряжения: снимок такта, свои списки, слово кворума и прочее сервер здесь
+            # не разбирает — рвёт сессию, и код на экране шлюза пропадает. Не уходит сейчас —
+            # уйдёт в обычной сессии после сопряжения, как после любого переподключения
+            log.debug("канал линка: идёт сопряжение — «%s» не отправляю", kind)
             return False
         self._seq += 1
         line = host().gwlink.pack(self._channel_key(), kind, body, seq=self._seq, pad=pad, nonce=self._sn)

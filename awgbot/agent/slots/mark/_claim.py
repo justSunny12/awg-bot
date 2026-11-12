@@ -11,6 +11,17 @@ if TYPE_CHECKING:
 NONCES_KEY = "gw_claim_nonces"
 
 
+class SlotHeldByAnother(ServiceError):
+    """Слот, чьим ключом линка подписан claim, назначен другому устройству, чем аплинк
+    шлюза. Для канала это обычно сам слот после повторного подключения «новым
+    устройством»: аплинк шлюза ещё на прежнем, отметка придёт, когда шлюз примет
+    аплинк из документа. Текст — прежний отказ ручной пересылки."""
+
+    def __init__(self, text: str, slot_id: int) -> None:
+        super().__init__(text)
+        self.slot_id = slot_id
+
+
 def nonce_seen(m: Mark, nonce: str) -> bool:
     seen = (m.store.get(NONCES_KEY) or "").split()
     if nonce in seen:
@@ -53,8 +64,9 @@ def claim(m: Mark, token: str) -> dict[str, Any]:
     if mine is not None:
         return {"status": "already", "device": dev, "gateway": mine}
     if slot is not None and slot.device_id != dev.id:
-        raise ServiceError(f"на этом линке уже назначен шлюз {m.p.h.gw_display(slot)}. "
-                           "Заменить устройство можно в карточке шлюза: «✏️ Изменить» → «🔁 Заменить»")
+        raise SlotHeldByAnother(f"на этом линке уже назначен шлюз {m.p.h.gw_display(slot)}. "
+                                "Заменить устройство можно в карточке шлюза: «✏️ Изменить» → «🔁 Заменить»",
+                                int(slot.id))
     if slot is None:
         # слотов нет вовсе (линк поднят обвязкой, шлюз ещё не назначали):
         # заводим первый слот на этом устройстве, ключи линка уже общие

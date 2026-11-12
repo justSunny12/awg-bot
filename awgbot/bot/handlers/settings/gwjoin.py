@@ -115,6 +115,11 @@ async def gwjoin_code_received(message: Message, state: FSMContext, services):
         await linkserver.join_wrong(slot, int(res.get("left") or 0))
         await ask_next(message, services, state, jt.join_code_wrong(int(res.get("left") or 0)), _CANCEL())
         return
+    if result == "wait":
+        # сессии сопряжения сейчас нет (шлюз переподключается — на его экране будет новый код):
+        # ввод остаётся открытым, новый код принимается без нового нажатия «✏️ Ввести код»
+        await ask_next(message, services, state, jt.JOIN_CODE_WAIT, _CANCEL())
+        return
     await state.clear()
     await cleanup_content(message.bot, services, message.chat.id)   # приглашение и переспросы — прочь
     st = await _with_ref(services, res.get("st") or {})
@@ -130,9 +135,6 @@ async def gwjoin_code_received(message: Message, state: FSMContext, services):
             await _edit_msg(message.bot, st, jt.join_revert_failed(st, err), kb.gwjoin_final())
         else:
             await on_join_event(message.bot, services, "code" if result == "refused" else "expired", st, {})
-        return
-    if result == "wait":
-        await ask_tracked(message, services, jt.JOIN_CODE_WAIT)
         return
     await ask_tracked(message, services, jt.JOIN_GONE)
 

@@ -27,6 +27,7 @@ class Client(Protocol):
     _sent_bytes: int
     _parts: Rec
     _confirmed: bool
+    _pairing: bool
     _link_ok: bool | None
     _cn: bytes
     _sn: bytes

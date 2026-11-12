@@ -27,6 +27,7 @@ class SessionMixin:
         self._sent_bytes = 0                  # для тестов «в простое ноль пакетов»
         self._parts: Rec = {}                 # сборка фидов, пришедших частями
         self._confirmed = False               # сервер ответил в этой сессии хоть раз
+        self._pairing = False                 # сессия — сопряжения: наружу только JOIN_WORDS (outbox._send)
         self._link_ok: bool | None = None     # линк на прошлом тике — ловим восстановление
         self._cn = b""                        # наш нонс: им сервер подписывает нам
         self._sn = b""                        # нонс сервера: им подписываем мы
@@ -84,6 +85,7 @@ class SessionMixin:
             self._parts = {}                      # части фидов прошлой сессии — не наши
             self._unknown = set()                 # строка о незнакомом виде — раз на вид за сессию
             self._confirmed = False
+            self._pairing = False
             self._cn, self._sn = gwlink.new_nonce(), b""
             log.info("канал линка: подключился к %s:%s", host_, port)
             # hello — без нонса (сервер свой ещё не назвал), с нашим нонсом внутри.
@@ -140,10 +142,15 @@ class SessionMixin:
             # сервер ответил подписанным словом — агент на связи: отметка для
             # сторожа обновления (одна на процесс, только когда он взведён)
             h.marks.mark_alive("сервер AWG ответил в канале")
+            # Сессия сопряжения — признак ставится раньше писателя: такт монитора, пришедший
+            # в любой момент после, уже видит его, и снимок не уходит в сессию, которую сервер
+            # за чужое слово рвёт (код на экране шлюза при этом пропадает)
+            pairing_session = bool(joining) and str(msg.get("t") or "").startswith("join_")
+            self._pairing = pairing_session
             self._writer = writer
             self._set_online(True)
             await self._handle(msg)
-            if joining and str(msg.get("t") or "").startswith("join_"):
+            if pairing_session:
                 await self._join_loop(reader, last_seq)
                 return
             # hello с join, а сервер ответил обычной сессией: ВПС уже на
@@ -194,6 +201,7 @@ class SessionMixin:
                 cancelled = True
             finally:
                 self._writer = None
+                self._pairing = False
                 self._set_online(False)
                 self._rst_broken()              # передача бэкапа серверу посреди — оборвалась
             # Запас на своё скачивание фидов отсчитывается от конца сессии — но
