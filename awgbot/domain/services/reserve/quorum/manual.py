@@ -20,7 +20,7 @@ _wire.late(_m, {
 })
 _m.ReserveQuorumManualMixin = _wire.mixin('ReserveQuorumManualMixin', _m, '',
     methods=(
-        '_quorum_take_blocked', '_quorum_manual_settle',
+        '_quorum_take_blocked', '_quorum_manual_settle', '_quorum_episode_settle', '_quorum_auto_block_settle',
     ),
 )
 sys.modules[__name__] = _m

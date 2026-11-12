@@ -4,7 +4,8 @@ state.py — часть пакета reserve (см. __init__): пара в БД 
 
 Пара — строка `reserve_peer` (одна). Всё остальное о паре — ключи
 `server_state` с началом `rsv_` (перечень — KEYS): JSON-объекты, читаются и
-пишутся через `rsv_get`/`rsv_put`. В пакет переезда они не едут никогда
+пишутся через `rsv_get`/`rsv_put`. Удаление пары снимает их и прочее состояние
+резерва из реестра владения (`unpair_keys`). В пакет переезда они не едут никогда
 (сторож `util/rsvpkg/bot.FORBIDDEN_STATE`).
 
 Направления: `rsv_out` — мои пользователи (`home` / `leaving` / `away` /
@@ -14,11 +15,14 @@ state.py — часть пакета reserve (см. __init__): пара в БД 
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
 import time
 from typing import Any
+
+from awgbot.proto import owners
 
 # Соседи прежнего слоя: имена ставит сборка прежнего пути при импорте — модуль их не импортирует.
 timeutil: Any = None                                # awgbot.util.timeutil
@@ -39,6 +43,11 @@ KEYS: tuple[str, ...] = (
 # (`reserve_pair_unsent`), новая сессия начинает их заново (`reserve_pair_sent_reset`).
 # st — не сессионная: его тело уходит в начале каждой сессии само, отметка — отпечаток
 # содержимого (снимается только неудачей отправки). Сторож — tests/integration/test_reserve_sent_marks.
+# Удаление пары снимает всё состояние владельца `UNPAIR_OWNER` по реестру (`unpair_keys`); что обязано
+# его пережить — только здесь, ключ → почему. Сейчас такого нет: каждый ключ резерва — о паре или об
+# эпизоде в ней (сторож — tests/integration/test_reserve_episode_leftovers).
+UNPAIR_OWNER = "agent.reserve"
+UNPAIR_KEEPS: dict[str, str] = {}
 PAIR_SENT_MEM: dict[str, tuple[str, ...]] = {
     "qkeys": ("_qkeys_sent", "_qkeys_sent_at"), "qmem": ("_qmem_sent",), "blocks": ("_rsv_blocks_sent",),
     "jtail": ("_tail_sent_at",), "st": ("_rsv_st_sent",),
@@ -75,10 +84,31 @@ def rsv_update(self, key: str, **fields) -> dict:
         self.rsv_put(key, cur)
         return cur
 
+def unpair_keys() -> tuple[str, ...]:
+    """Что снимает удаление пары: всё состояние, которое реестр владения числит за резервом,
+    кроме `UNPAIR_KEEPS`. Не рукописный перечень: ключ резерва, заведённый в реестре, снимается
+    сам — иначе отметка прошлой пары (слитое поколение пакета, ключи хвоста) читалась бы новой
+    парой как своя."""
+    return tuple(k.form for k in owners.load().state
+                 if not k.retired and k.exact and k.form not in UNPAIR_KEEPS
+                 and (k.owner == UNPAIR_OWNER or k.owner.startswith(UNPAIR_OWNER + ".")))
+
 def rsv_clear_all(self) -> None:
-    """Удаление пары: все ключи резерва прочь (кроме месячного итога в таблице)."""
+    """Удаление пары: всё состояние резерва прочь (`unpair_keys`; месячный итог — в таблице,
+    не здесь). Записи `rsv_*` — как всегда, пустыми; прочие ключи — только непустые. Ключ-решение
+    журнала при следовании (пару сняла вторая сторона, пока мои у неё) — мимо запрета и мимо
+    журнала, как сама строка пары: слать событие больше некому."""
+    keys = unpair_keys()
     for k in KEYS:
         self.rsv_put(k, None)
+    rest = [k for k in keys if k not in KEYS and self.db.get_state(k)]
+    if not rest:
+        return
+    decisions = set(owners.load().state_forms(jrn="решение"))
+    aside = any(k in decisions for k in rest) and self.reserve_following()
+    with self.db.jrn_aside() if aside else contextlib.nullcontext():
+        for k in rest:
+            self.db.set_state(k, "")
 
 # ── пара ─────────────────────────────────────────────────────────────────
 

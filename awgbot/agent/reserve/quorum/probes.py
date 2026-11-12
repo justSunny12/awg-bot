@@ -290,9 +290,20 @@ def reserve_probes_apply(self, force: bool = False) -> dict:
     return want
 
 
+# Память процесса о паре, которую снимает удаление пары: машины лидера и кандидата, исполнение
+# решения кандидата и отданные им «забираю», ничья лидера, зонды и кэши. Отметки ничьей в записи
+# (`rsv_qlog`) снимает удаление пары вместе с прочими ключами; без памяти машина новой пары взяла бы
+# «ничья уже сказана» прежней — и через минуту дала бы отбой ничьей, которой в этой паре не было.
+QUORUM_PAIR_MEM: tuple[str, ...] = (
+    "_rsv_qleader", "_rsv_qvoters", "_rsv_qgwviews", "_quo_apply_digest", "_quo_guest_sent", "_quo_active_cache",
+    "_rsv_qcand", "_quo_exec", "_quo_took", "_quo_ltie",
+)
+
+
 def reserve_quorum_drop(self) -> None:
     """Удаление пары: пиры-зонды и второй адрес с интерфейса AWG, свои интерфейсы
-    зондов и пространство, ключи кворума — прочь (ключи `rsv_*` снимает rsv_clear_all)."""
+    зондов и пространство, ключи кворума, память процесса (`QUORUM_PAIR_MEM`) — прочь
+    (ключи `rsv_*` снимает rsv_clear_all)."""
     m = self.reserve_quorum_mine()
     try:
         self.reserve_probe_peers_sync(None)
@@ -304,7 +315,7 @@ def reserve_quorum_drop(self) -> None:
         quoprobe.wipe()
     except quoprobe.QuoError as e:
         log.warning("кворум: пространство зондов не снято: %s", e)
-    for k in ("_rsv_qleader", "_rsv_qvoters", "_rsv_qgwviews", "_quo_apply_digest", "_quo_guest_sent", "_quo_active_cache"):
+    for k in QUORUM_PAIR_MEM:
         self.__dict__.pop(k, None)
 
 

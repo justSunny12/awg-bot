@@ -53,5 +53,25 @@ def _quorum_manual_settle(self, c: Candidate) -> None:
         self.rsv_update("rsv_view", quo_manual=None)
         log.info("кворум: «%s» снова видят — эпизод «запись вручную» закрыт", self.reserve_peer_name())
 
+def _quorum_episode_settle(self) -> list[tuple]:
+    """Такт кандидата, до его машины: остатки эпизода решения, которые машина сама не снимет, —
+    причина запрета автоматического переезда и сказанная ничья, кончившаяся переездом
+    (`reserve_quorum_tie_moved`: машину кандидата этот же такт снимет)."""
+    self._quorum_auto_block_settle()
+    return self.reserve_quorum_tie_moved()
+
+def _quorum_auto_block_settle(self) -> None:
+    """Причина «автоматический переезд невозможен» (`rsv_view.auto_block`) — её пишет решение,
+    упёршееся в предусловие, и показывает карточка. Живёт, пока жива причина: такт сверяет её с
+    ответом той же проверки, что решает переезд (`reserve_auto_block`): ушла — прочь, сменилась —
+    нынешняя. Иначе причина эпизода, кончившегося раньше следующего «забираю» (пауза после
+    отказа, интервал между переездами), висела бы в карточке до следующей аварии."""
+    was = str(self.rsv_get("rsv_view").get("auto_block") or "")
+    if not was:
+        return
+    why = self.reserve_auto_block()
+    if why != was:
+        self.rsv_update("rsv_view", auto_block=why)
+
 
 __all__ = ["ReserveQuorumManualMixin"]

@@ -199,7 +199,7 @@ def _quorum_gw_channel_alive(self, slot: int) -> bool:
 # ── такт ────────────────────────────────────────────────────────────────
 def reserve_quorum_candidate_tick(self, now: float | None = None) -> list[tuple]:
     now = time.monotonic() if now is None else now
-    took = self._quorum_took_tick() + self._quorum_code_settle()
+    took = self._quorum_took_tick() + self._quorum_code_settle() + self._quorum_episode_settle()   # до снятия машины
     c = self._quorum_candidate_setup(now)
     if c is None:
         self.__dict__.pop("_quo_exec", None)

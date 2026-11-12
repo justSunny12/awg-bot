@@ -8,7 +8,10 @@ tie.py — часть пакета quorum (см. __init__): ничья — гр�
 пока свой взгляд «не вижу»); лидер, у которого «да» ровно половина и столько
 же «нет» по копиям `qview`, — Т-К5 своему админу поимённо. Одно сообщение на
 эпизод каждому; ничьей нет ≥ `tie_clear_s` — Т-К6 тем же адресатам. Отметка
-эпизода — `rsv_qlog.tie`.
+эпизода — `rsv_qlog.tie_cand` / `tie_lead`. Сказанная ничья, кончившаяся переездом
+(у кандидата — начало приёма пользователей спорного сервера, у лидера — уход
+своих к резерву), закрывается тогда же Т-К6 с исходом «переехали»: машины ничьей
+на время переезда сняты, и отметка иначе дожила бы до возврата.
 """
 from __future__ import annotations
 
@@ -49,23 +52,47 @@ def reserve_quorum_tie(self, c, now: float) -> list[tuple]:
     return actions
 
 def reserve_quorum_tie_over(self, c) -> list[tuple]:
-    from awgbot.agent.kernel.transit import Notification
     tie = dict(self.rsv_get("rsv_qlog").get("tie_cand") or {})
     if not tie.get("told"):
         return []
-    name = self.reserve_peer_name()
     outcome = "moved" if self.reserve_hosting() else "stayed"
-    y, v = len(c.see_nodes()), c.v
+    actions = self._quorum_tie_close(tie, len(c.see_nodes()), c.v, outcome)
+    if self.reserve_code_window()["open"] and not self.__dict__.get("_quo_exec"):
+        actions += self.reserve_code_window_quiet(False)
+    return actions
+
+def _quorum_tie_close(self, tie: dict, y: int, v: int, outcome: str) -> list[tuple]:
+    """Отбой сказанной ничьей кандидата (Т-К6) обоим администраторам — тем же, кому ушла тревога."""
+    from awgbot.agent.kernel.transit import Notification
+    name = self.reserve_peer_name()
     self.rsv_update("rsv_qlog", tie_cand={**tie, "told": False, "over": timeutil.now_iso()})
     notes = [Notification(tg_id=int(config.ADMIN_ID), force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
                           kind=ev.evt_reserveQuorum_tie_over, variant=outcome)]
     notes += [Notification(tg_id=uid, force_sound=True, text=rn.quorum_tie_over(name, y, v, outcome),
                            kind=ev.evt_reserveQuorum_tie_over, variant=outcome) for uid in self._quorum_peer_admin_to()]
-    actions: list[tuple] = [("notify", notes)]
-    if self.reserve_code_window()["open"] and not self.__dict__.get("_quo_exec"):
-        actions += self.reserve_code_window_quiet(False)
     log.info("кворум: ничьей о «%s» больше нет — %s", name, outcome)
-    return actions
+    return [("notify", notes)]
+
+def reserve_quorum_tie_moved(self) -> list[tuple]:
+    """Кандидат: начался приём пользователей спорного сервера — сказанная ничья кончилась
+    переездом. Отбой с исходом «переехали» — сейчас, один раз: машина кандидата снимается
+    этим же тактом (пока пользователи здесь, кандидата нет), и без этого отметка «сказано»
+    доживала бы до возврата — тогда отбой пришёл бы о давно кончившемся эпизоде и с исходом
+    «остались». Счёт — по машине до её снятия; её нет (перезапуск в самом начале приёма) —
+    отметка снимается без уведомления, строкой журнала. Окно кода закрывает своё правило
+    (`_quorum_code_settle`)."""
+    if not self.reserve_hosting():
+        return []
+    tie = dict(self.rsv_get("rsv_qlog").get("tie_cand") or {})
+    if not tie.get("told"):
+        return []
+    c = self.__dict__.get("_rsv_qcand")
+    if c is not None:
+        return self._quorum_tie_close(tie, len(c.see_nodes()), c.v, "moved")
+    self.rsv_update("rsv_qlog", tie_cand={**tie, "told": False, "over": timeutil.now_iso()})
+    log.info("кворум: ничья о «%s» кончилась переездом — счёта голосов нет (перезапуск), отбой без уведомления",
+             self.reserve_peer_name())
+    return []
 
 def _quorum_peer_admin_to(self) -> list[int]:
     """Аккаунты администратора спорного сервера для его копии тревоги и отбоя: открывшие этот бот
@@ -105,6 +132,7 @@ def reserve_quorum_leader_tie_tick(self, ld, now: float) -> list[tuple]:
         told0 = bool(tie0.get("told"))                    # после перезапуска эпизод не повторяется
         self.__dict__["_quo_ltie"] = {"since": None, "told": told0, "gone": None}
     st = self.__dict__["_quo_ltie"]
+    st["y"], st["v"] = len(yes), int(ld.v)                # счёт последнего такта дома — отбою при уходе к резерву
     t = self.reserve_quorum_timing()
     name = str(config.SERVER_NAME or "")
     if tie_now:
@@ -129,15 +157,42 @@ def reserve_quorum_leader_tie_tick(self, ld, now: float) -> list[tuple]:
             st["gone"] = now
         if now - st["gone"] >= t.tie_clear_s:
             st.update(since=None, told=False, gone=None)
-            tie = dict(self.rsv_get("rsv_qlog").get("tie_lead") or {})
-            if tie.get("told"):
-                self.rsv_update("rsv_qlog", tie_lead={**tie, "told": False, "over": timeutil.now_iso()})
-            outcome = "fenced" if ld.fenced else "stayed"
-            return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
-                                             text=rn.quorum_tie_over(name, len(yes), ld.v, outcome, mine=True),
-                                             kind=ev.evt_reserveQuorum_tie_over, variant=outcome)])]
+            return self._quorum_ltie_close(len(yes), ld.v, "fenced" if ld.fenced else "stayed")
     else:
         st["since"] = None
+    return []
+
+def _quorum_ltie_close(self, y: int, v: int, outcome: str) -> list[tuple]:
+    """Отбой ничьей лидера (Т-К6) своему администратору; отметка в записи — прочь."""
+    from awgbot.agent.kernel.transit import Notification
+    tie = dict(self.rsv_get("rsv_qlog").get("tie_lead") or {})
+    if tie.get("told"):
+        self.rsv_update("rsv_qlog", tie_lead={**tie, "told": False, "over": timeutil.now_iso()})
+    name = str(config.SERVER_NAME or "")
+    return [("notify", [Notification(tg_id=int(config.ADMIN_ID), force_sound=True,
+                                     text=rn.quorum_tie_over(name, y, v, outcome, mine=True),
+                                     kind=ev.evt_reserveQuorum_tie_over, variant=outcome)])]
+
+def reserve_quorum_leader_tie_moved(self) -> list[tuple]:
+    """Лидер: мои пользователи ушли к резерву (лидер моей линии — уже там, такт ничьей у меня
+    не идёт) — сказанная ничья о моём сервере кончилась переездом. Отбой с исходом «переехали» —
+    сейчас, один раз; без этого память ничьей доживала бы до возврата, и через минуту дома
+    пришёл бы отбой с исходом «остались». Несказанная — молча. Счёт — последнего такта ничьей
+    дома (машину лидера к этому моменту уже сменила машина отъезда: её заводит и ответчик на
+    первой пробе); его нет (перезапуск) — отметка снимается без уведомления."""
+    side = self.reserve_quorum_side() if not getattr(self, "guest", False) else ""
+    if not side or self.reserve_quorum_leader_host() == side:
+        return []
+    st = self.__dict__.pop("_quo_ltie", None) or {}
+    tie = dict(self.rsv_get("rsv_qlog").get("tie_lead") or {})
+    if not st.get("told") and not tie.get("told"):
+        return []
+    if st.get("v"):
+        return self._quorum_ltie_close(int(st.get("y") or 0), int(st["v"]), "moved")
+    if tie.get("told"):
+        self.rsv_update("rsv_qlog", tie_lead={**tie, "told": False, "over": timeutil.now_iso()})
+    log.info("кворум: ничья о «%s» кончилась переездом — счёта голосов нет (перезапуск), отбой без уведомления",
+             str(config.SERVER_NAME or ""))
     return []
 
 def reserve_quorum_tie_view(self, side: str = "lead") -> dict:

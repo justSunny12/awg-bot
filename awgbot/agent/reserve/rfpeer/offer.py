@@ -139,28 +139,33 @@ def _rf_firewall_refresh(self) -> None:
 
 def _rf_peer_use_sync(self) -> list[Notification]:
     """Вторая сторона ходит через мои шлюзы (`st.rfp.use`): начало — Т-РТ10 один раз на
-    эпизод, конец — Т-РТ11 с объёмом за эпизод."""
+    эпизод, конец — Т-РТ11 с объёмом за эпизод. Эпизод узнаётся по моменту начала: другой
+    `use` при живой записи (её эпизод кончился и начался снова, пока я не видел её `st` без
+    `use`) — конец прежнего и начало нового, а не один эпизод с суммой обоих."""
     peer = self.reserve_peer_state()
     rfp_peer = dict(peer.get("rfp") or {})
     use_since = str(rfp_peer.get("use") or "")
     cur = self.rsv_get("rsv_rfpeer")
     ep = dict(cur.get("peer_use") or {})
     name = self.reserve_peer_name()
+    notes: list[Notification] = []
+    if ep and (not use_since or use_since != str(ep.get("since") or "")):
+        up, dn = self._rf_peer_episode_bytes(ep)
+        self.rsv_update("rsv_rfpeer", peer_use=None)
+        log.info("транзит: «%s» снова ходит своими шлюзами (через мои прошло ↑%d ↓%d)", name, up, dn)
+        notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_done(name, up, dn),
+                                  kind=ev.evt_reserveSwitch_rf_peer_done))
+        ep = {}
     if use_since and not ep:
         base = self.reserve_rf_peer_counters()
         self.rsv_update("rsv_rfpeer", peer_use={"since": use_since, "told": True, "base": base})
         log.warning("транзит: «%s» ходит через мои шлюзы с %s", name, use_since)
-        return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_use(name, use_since),
-                             kind=ev.evt_reserveSwitch_rf_peer_in_use)]
+        notes.append(Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_use(name, use_since),
+                                  kind=ev.evt_reserveSwitch_rf_peer_in_use))
+        return notes
     if use_since and ep and int(self.__dict__.get("_rf_offer_tick", 0)) % 10 == 0:
         self._rf_peer_episode_advance(ep)                 # объём эпизода копится дельтами (перезагрузка не обнуляет)
-    if not use_since and ep:
-        up, dn = self._rf_peer_episode_bytes(ep)
-        self.rsv_update("rsv_rfpeer", peer_use=None)
-        log.info("транзит: «%s» снова ходит своими шлюзами (через мои прошло ↑%d ↓%d)", name, up, dn)
-        return [Notification(tg_id=int(config.ADMIN_ID), silent=True, text=rn.rf_peer_done(name, up, dn),
-                             kind=ev.evt_reserveSwitch_rf_peer_done)]
-    return []
+    return notes
 
 def reserve_rf_peer_counters(self) -> dict:
     """Показания счётчиков транзита (байт ↑ в линки слотов, ↓ обратно) и поколение таблицы

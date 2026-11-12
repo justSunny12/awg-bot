@@ -177,7 +177,10 @@ def reserve_gw_links_tick(self) -> list[Notification]:
     name = self.reserve_peer_name()
     marks = dict(self.rsv_get("rsv_view").get("gw_down") or {})
     notes: list[Notification] = []
-    views = [v for v in self.reserve_gateway_views() if v["rsv1"]]
+    every = self.reserve_gateway_views()
+    for key in set(marks) - {str(v["slot"]) for v in every}:
+        marks.pop(key)                                    # слота больше нет — его отметка уходит с ним, молча
+    views = [v for v in every if v["rsv1"]]
     now = timeutil.now()
     for v in views:
         key = str(v["slot"])

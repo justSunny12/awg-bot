@@ -87,8 +87,12 @@ def reserve_quorum_fence_apply(self, act: str, ld) -> list[tuple]:
             # пользователей не взяли (это обычное Q2): к записи — только по факту живой второй
             # стороны, сказавшей после принятия, что моих пользователей у неё нет
             if not self._quorum_adopted_idle_fact(adopted):
-                if not self.__dict__.get("_quo_adopt_wait_told"):
-                    self.__dict__["_quo_adopt_wait_told"] = True
+                # строка — одна на эпизод принятия (эпоха и момент записи `adopted`): эпизод снимают и пути
+                # мимо этого места (возврат эпохи журналом, срыв переезда), и отметка «сказано» на процесс
+                # съела бы строку следующего эпизода
+                episode = [int(adopted.get("e") or 0), str(adopted.get("at") or "")]
+                if self.__dict__.get("_quo_adopt_wait_told") != episode:
+                    self.__dict__["_quo_adopt_wait_told"] = episode
                     log.warning("кворум: большинство «да» снова здесь, но эпоху %s держит «%s» — жду её слова",
                                 meta_now["epoch"], self.reserve_peer_name())
                 ld.fence_now(now)                         # правило спросит снова через окно U

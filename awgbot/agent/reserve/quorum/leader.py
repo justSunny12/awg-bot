@@ -190,13 +190,18 @@ def _quorum_info(self) -> Info:
 # ── такт ────────────────────────────────────────────────────────────────
 def reserve_quorum_leader_tick(self, now: float | None = None) -> list[tuple]:
     """Такт лидера: счёт «да», лишение кворума и возврат (на этапе зондов — только
-    журнал и карточка). Действия — для исполнителя runtime."""
+    журнал и карточка). Действия — для исполнителя runtime. Ничья, кончившаяся уходом
+    пользователей к резерву, закрывается первым тактом отъезда (`reserve_quorum_leader_tie_moved`)."""
+    now = time.monotonic() if now is None else now
+    moved = self.reserve_quorum_leader_tie_moved() if hasattr(self, "reserve_quorum_leader_tie_moved") else []
+    return moved + self._quorum_leader_tick(now)
+
+def _quorum_leader_tick(self, now: float) -> list[tuple]:
     ld = self._quorum_leader_setup()
     if ld is None:
         if hasattr(self, "reserve_quorum_unfence_if_off"):
             self.reserve_quorum_unfence_if_off()
         return []
-    now = time.monotonic() if now is None else now
     if ld.q2:
         self.__dict__.pop("_quo_start_pending", None)     # отъезд: счёт для Q2, решений нет
         return []
