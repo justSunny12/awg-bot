@@ -117,8 +117,9 @@ async def main() -> None:
         log.warning("getMe на старте не прошёл (сеть ещё не готова?): %s — "
                     "продолжаю, polling дождётся сети", e)
     # порядок роутеров и AccessMiddleware (outer — до фильтров роутеров) —
-    # bot/routers.py, один источник для запуска и тестов
-    dp = pkg.make_dispatcher("client", services, db)
+    # bot/routers.py, один источник для запуска и тестов; роль — по возможностям сборки агента
+    agent = await asyncio.to_thread(pkg.bot_agent, services)
+    dp = pkg.make_dispatcher(agent.caps, agent, services)
     await pkg._menu_command(bot)
 
     loop = asyncio.get_running_loop()

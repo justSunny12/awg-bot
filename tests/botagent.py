@@ -1,0 +1,78 @@
+"""Бот над настоящим агентом в процессе — для тестов, которые собирают диспетчер роли.
+
+`dispatcher_of(role, services)` — диспетчер роли «client», «guest» или «gateway»
+(как у `routers_for`) над прежним слоем `services` и клиентом агента над его же
+агентом: тот же диспетчер агента в процессе, класс вызывающего `bot`, что в
+сборке процесса (`runtime/main/common.bot_agent`). Возможности сборки — по роли
+(`ROLE_CAPS`; что они равны возможностям настоящих сборок, проверяет
+tests/integration/test_bot_agent_roles.py), а сам диспетчер агента собирается при первом
+вызове клиента: экрану, который к агенту не ходит, сборка ничего не стоит.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any, Callable, Mapping, Sequence
+
+from awgbot.bot.agent import AgentClient
+from awgbot.bot.agent.client import ADAPTER
+from awgbot.proto.hello import Welcome
+from awgbot.proto.transport.base import BatchCall, Result
+
+SERVER_CAPS = ("migration", "backups", "reserve", "slots")
+ROLE_CAPS: dict[str, tuple[str, ...]] = {
+    "client": SERVER_CAPS,
+    "guest": SERVER_CAPS + ("guest",),
+    "gateway": ("gateway",),
+}
+
+
+class Lazy:
+    """Вызывающая сторона, которая собирает транспорт при первом вызове и сразу шлёт привет."""
+
+    def __init__(self, build: Callable[[], Any]) -> None:
+        self._build = build
+        self._inner: Any = None
+        self._lock = threading.Lock()                # вызовы клиента идут из нитей
+        self.welcome: Welcome | None = None
+
+    def _ready(self) -> Any:
+        with self._lock:
+            if self._inner is None:
+                inner = self._build()
+                self.welcome = inner.hello(adapter=ADAPTER)
+                self._inner = inner
+            return self._inner
+
+    @property
+    def via(self) -> str:
+        return "agent"
+
+    def call(self, method: str, params: Mapping[str, Any] | None = None, *, actor: str | None = None,
+             idem: str | None = None, dl: int | None = None, fds: Sequence[int] = ()) -> Result:
+        return self._ready().call(method, params, actor=actor, idem=idem, dl=dl, fds=fds)
+
+    def call_batch(self, calls: Sequence[BatchCall], *, actor: str | None = None, dl: int | None = None) -> list[Any]:
+        return self._ready().call_batch(calls, actor=actor, dl=dl)
+
+    def hello(self, *, role: str = "", adapter: str = "") -> Welcome:
+        self._ready()
+        assert self.welcome is not None
+        return self.welcome
+
+
+def client_of(services, *, guest: bool = False) -> AgentClient:
+    """Клиент агента над `services.agent`, как в сборке процесса (привет — сразу)."""
+    from awgbot.agent import serve
+    return AgentClient.connect(serve.inproc(services.agent, guest=guest))
+
+
+def lazy_client(services, role: str) -> AgentClient:
+    """Клиент агента роли `role` над `services.agent`: диспетчер агента — при первом вызове."""
+    from awgbot.agent import serve
+    return AgentClient(Lazy(lambda: serve.inproc(services.agent, guest=role == "guest")), ROLE_CAPS[role])
+
+
+def dispatcher_of(role: str, services, *, reattach: bool = True):
+    """Диспетчер бота роли `role` над `services` и клиентом агента над его агентом."""
+    from awgbot.bot.routers import make_dispatcher
+    return make_dispatcher(ROLE_CAPS[role], lazy_client(services, role), services, reattach=reattach)

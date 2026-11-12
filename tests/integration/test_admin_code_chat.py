@@ -268,12 +268,12 @@ async def test_the_other_accounts_are_told_even_when_the_answer_does_not_go(worl
 
 
 async def test_the_second_account_is_an_admin_for_the_guest_instance_too(world):
-    from awgbot.bot.routers import make_dispatcher
+    from tests.botagent import dispatcher_of
     services, _env = world
     _admin(services, FIRST)
     assert services.admin_code_claim(SECOND, _code(services, "add"))["ok"]
     for role, want in (("client", True), ("guest", True), ("gateway", False)):
-        dp = make_dispatcher(role, services, services.db, reattach=True)
+        dp = dispatcher_of(role, services)
         mw = dp.message.outer_middleware.middlewares[-1] if hasattr(dp.message.outer_middleware, "middlewares") \
             else list(dp.message.outer_middleware)[-1]
         assert (mw._admins is not None) is want, f"{role}: второй аккаунт администратора"

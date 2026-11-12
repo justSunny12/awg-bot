@@ -65,14 +65,35 @@ def routers_for(role: str) -> list[Router]:
                    settings.router, guide.router, friend.router, routing.router, client.router, stale.make_router(show_main_menu)]
 
 
-def make_dispatcher(role: str, services, db, *, reattach: bool = False) -> Dispatcher:
-    """Диспетчер роли: память FSM, сервисы в data, AccessMiddleware снаружи
-    (outer — до фильтров роутеров: RoleFilter читает data['role'], который
-    кладёт именно он) и роутеры роли по порядку. reattach — для тестов: модульный
-    роутер, уже включённый в другой диспетчер, отцепляется и включается сюда."""
+def role_of(caps) -> str:
+    """Роль диспетчера («client», «guest», «gateway» — как у `routers_for`) по возможностям
+    сборки агента."""
+    from awgbot.bot import roles
+    br = roles.of_caps(caps)
+    return "gateway" if br is roles.GATEWAY else ("guest" if br is roles.GUEST else "client")
+
+
+def make_dispatcher(caps, agent, services=None, *, reattach: bool = False) -> Dispatcher:
+    """Диспетчер роли сборки агента (`caps` — его возможности из привета): память FSM,
+    клиент агента и сервисы в data, область актора и ключа события и AccessMiddleware
+    снаружи (outer — до фильтров роутеров: RoleFilter читает data['role'], который
+    кладёт именно он) и роутеры роли по порядку. Обработчик берёт `agent` (клиент
+    агента: актор и ключ действия — из события) или, пока не переведён, прежние
+    `services`. reattach — для тестов: модульный роутер, уже включённый в другой
+    диспетчер, отцепляется и включается сюда."""
+    from awgbot.bot.agent import Scope
     from awgbot.bot.errors import on_error
+    if services is None:
+        # доступ (роль человека в чате) пока решает AccessMiddleware по базе прежнего слоя
+        raise TypeError("диспетчеру бота пока нужен прежний слой: доступ решается по его базе")
+    role = role_of(caps)
+    db = services.db
     dp = Dispatcher(storage=MemoryStorage())
+    dp["agent"] = agent
     dp["services"] = services
+    # область — первой: вызовы агента из фильтров и обработчиков события идут от его отправителя
+    dp.message.outer_middleware(Scope())
+    dp.callback_query.outer_middleware(Scope())
     access = AccessMiddleware(db, fenced=getattr(services, "reserve_quorum_fenced", None) if role in ("client", "guest") else None,
                               pult=getattr(services, "reserve_pult_on", None) if role == "client" else None,   # пульт — у основы
                               # второй аккаунт администратора — у бота сервера и у гостевого экземпляра (привязки

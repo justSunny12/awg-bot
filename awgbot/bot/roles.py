@@ -237,6 +237,16 @@ GUEST = dataclasses_replace(MAIN, name="guest",
                             root_text="awgbot.bot.handlers.settings.reserve.guest:settings_root_text")
 
 
+def of_caps(caps) -> BotRole:
+    """Словарь роли по возможностям сборки агента (ответ на привет): шлюз — по `gateway`
+    (шлюз гостевым экземпляром не бывает), гостевой экземпляр — по `guest`, иначе основной бот.
+    То же правило, что у `current`, — по сборке, а не по окружению процесса."""
+    have = frozenset(caps)
+    if "gateway" in have:
+        return GATEWAY
+    return GUEST if "guest" in have else MAIN
+
+
 def current() -> BotRole:
     """Словарь роли этой установки — по config.ROLE и признаку гостя."""
     from awgbot.common import config

@@ -83,7 +83,7 @@ def test_the_gateway_socket_serves_identity_access_and_the_gateway_contract(svc)
     served = {name.rpartition(".")[0] for name in d.ops}
     assert served == {name for name, _api, _impl in serve.modules(svc.agent)} == {"identity", "access", "gw",
                                                                                    "notify.eventq"}
-    assert d.classes == serve.CLASSES == frozenset({"cli"})
+    assert d.classes == serve.CLASSES == frozenset({"cli", "bot"})
 
 
 def test_only_the_gateway_acts_are_open_and_every_read_is(svc):

@@ -26,7 +26,8 @@ from aiogram.types import CallbackQuery, Chat, Document, Message, Update, User
 
 from awgbot.bot import roles
 from awgbot.bot.callbacks import GwJoinCB, GwMarkCB, GwSlotCB, NoteCB, RsvCB, SetCB, UpdateCB
-from awgbot.bot.routers import make_dispatcher, routers_for
+from awgbot.bot.routers import routers_for
+from tests.botagent import dispatcher_of
 from awgbot.common import config
 from awgbot.domain.services.reserve import guest as guest_svc
 from awgbot.domain.services.types import ServiceError
@@ -85,7 +86,7 @@ def test_guest_routers_keep_the_client_ones_drop_the_peer_admin_and_put_the_fenc
 
 class _Run:
     def __init__(self, services):
-        self.dp = make_dispatcher("guest", services, services.db, reattach=True)
+        self.dp = dispatcher_of("guest", services)
         self.session = _Session()
         self.bot = Bot("42:DUMMY", session=self.session)
         self.uid = config.ADMIN_ID

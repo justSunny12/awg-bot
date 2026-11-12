@@ -795,7 +795,10 @@ async def run(a: argparse.Namespace) -> None:
         svc.bot_username, svc.bot_name = me.username or "", me.first_name or ""
     except Exception as e:                                     # noqa: BLE001
         logging.warning("getMe: %s", e)
-    dp = make_dispatcher("client", svc, db)
+    from awgbot.agent import serve
+    from awgbot.bot.agent import AgentClient
+    agent = AgentClient.connect(serve.inproc(svc.agent))       # как сборка основы: клиент агента классом бота
+    dp = make_dispatcher(agent.caps, agent, svc)
 
     async def on_notes(notes) -> None:
         await send_notifications(bot, notes)

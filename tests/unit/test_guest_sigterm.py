@@ -168,6 +168,7 @@ def world(monkeypatch):
         return w.ctl
     monkeypatch.setattr(main_pkg, "Services", mk_services)
     monkeypatch.setattr(main_pkg, "Bot", _Bot)
+    monkeypatch.setattr(main_pkg, "bot_agent", lambda *a, **k: types.SimpleNamespace(caps=frozenset({"guest"})))
     monkeypatch.setattr(main_pkg, "make_dispatcher", lambda *a, **k: object())
 
     async def _noop(*a, **k):

@@ -1,0 +1,9 @@
+# Файлы бота, которые ходят только к агенту (tests/unit/test_arch_thin_bot.py): в них нет прежнего
+# слоя (`services`, `svc`, `srv`), нет базы (`db`, `sqlite3`, `awgbot.infra`), а из awgbot импортируются
+# только proto, common, render, bot и договоры агента (`awgbot.agent.<модуль>.api` / `.model`).
+# Перечень только растёт: файл, переведённый на клиента агента, добавляется строкой; снять строку
+# можно, только удалив сам файл. Весь пакет клиента агента (awgbot/bot/agent/) — в перечне.
+awgbot/bot/agent/__init__.py
+awgbot/bot/agent/batch.py
+awgbot/bot/agent/client.py
+awgbot/bot/agent/ids.py

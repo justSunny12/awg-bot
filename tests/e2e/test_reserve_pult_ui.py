@@ -25,7 +25,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot.callbacks import Menu, RsvCB, SetCB
-from awgbot.bot.routers import make_dispatcher
+from tests.botagent import dispatcher_of
 from awgbot.bot.texts.reserve import pult as pt
 from awgbot.agent import access_cache
 from awgbot.common import config
@@ -67,14 +67,14 @@ def world(services, make_active_client):
 
 
 async def _press(services, uid: int, cb, *, role: str = "client") -> list:
-    dp = make_dispatcher(role, services, services.db, reattach=True)
+    dp = dispatcher_of(role, services)
     session = harness.StubSession(uid, base.NOW, base.PEERS)
     rec = await harness.run(dp, session, uid=uid, name="U", steps=[("press", cb)], services=services)
     return rec.calls
 
 
 async def _say(services, uid: int, *texts: str) -> list:
-    dp = make_dispatcher("client", services, services.db, reattach=True)
+    dp = dispatcher_of("client", services)
     session = harness.StubSession(uid, base.NOW, base.PEERS)
     rec = await harness.run(dp, session, uid=uid, name="U", steps=[("text", t) for t in texts], services=services)
     return rec.everything

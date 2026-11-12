@@ -42,7 +42,7 @@ from awgbot.domain.services import Services
 from awgbot.runtime.watcher import AwgWatcher
 from awgbot.runtime.conf_watcher import ConfWatcher
 
-from .common import FRESH_INSTALL_MARKER, log, log_formatter, log_zone  # noqa: E402
+from .common import FRESH_INSTALL_MARKER, bot_agent, log, log_formatter, log_zone  # noqa: E402
 
 # Журнал: под journald время ставит journald, вне — ISO со смещением в поясе бота.
 _log_handler = logging.StreamHandler()
@@ -53,7 +53,7 @@ logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
 logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
 # части зовут через пакет всё, что подменяют тесты (Bot, Database, Services,
-# ConfWatcher, make_dispatcher, notify_one, функции старта)
+# ConfWatcher, bot_agent, make_dispatcher, notify_one, функции старта)
 from .join import join_pending, run_join  # noqa: E402
 from .gwnobot import run_gateway_nobot  # noqa: E402
 from .client import main  # noqa: E402
@@ -63,7 +63,7 @@ _STARTUP = ("_menu_command", "_notify_migration_needed", "_notify_private_dns_of
 
 __all__ = ["Bot", "TelegramUnauthorizedError", "DefaultBotProperties", "ParseMode", "config", "settings", "awg",
            "Database", "Services", "notify_one", "send_notifications", "make_dispatcher", "setup_scheduler",
-           "AwgWatcher", "ConfWatcher", "FRESH_INSTALL_MARKER", "log", "log_zone",
+           "AwgWatcher", "ConfWatcher", "FRESH_INSTALL_MARKER", "bot_agent", "log", "log_zone",
            "_menu_command", "_notify_migration_needed", "_notify_private_dns_offer", "do_reconcile",
            "report_update_result", "_sync_bot_identity", "_announce_reboot",
            "run_gateway", "run_gateway_nobot", "run_guest", "join_pending", "run_join", "main"]

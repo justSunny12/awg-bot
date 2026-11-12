@@ -1,7 +1,8 @@
 """Обвязка эталонов экранов: настоящий диспетчер роли на заглушке сессии Bot API.
 
 Снимок гонится так же, как живое действие: событие (колбэк, /start, текст,
-файл) уходит в `make_dispatcher(role, …)` — AccessMiddleware, фильтры
+файл) уходит в диспетчер роли (`make_dispatcher` через `tests/botagent.py`: клиент
+агента над настоящим агентом снимка) — AccessMiddleware, фильтры
 роутеров, разбор упакованного колбэка, — а всё, что бот после этого сказал
 Telegram, ловит заглушка сессии и пишет по порядку. Событие без действия
 человека (уведомление, итог после рестарта) — шаг `call`: функция получает
@@ -53,9 +54,9 @@ from aiogram.types import (CallbackQuery, Chat, InlineKeyboardMarkup, Message, R
 
 from awgbot.bot import paging
 from awgbot.bot.handlers import common
-from awgbot.bot.routers import make_dispatcher
 from awgbot.agent import access_cache
 from awgbot.common import config, settings
+from tests.botagent import dispatcher_of
 from tests.conftest import _REPO_CONF
 from tests.screens import base
 
@@ -533,7 +534,7 @@ async def take(shot: base.Shot, tmp: pathlib.Path, fakes=()) -> Record:
             uid, name = run_builder(shot, services, mp)
             access_cache.invalidate_all()
             # гость: снимок включает config.GUEST шагом данных — диспетчер роли guest
-            dp = make_dispatcher("guest" if config.GUEST else base.DISPATCHER[shot.role], services, db, reattach=True)
+            dp = dispatcher_of("guest" if config.GUEST else base.DISPATCHER[shot.role], services)
             session = StubSession(uid, base.NOW, base.PEERS, strict_deleted=shot.strict_deleted)
             rec = await run(dp, session, uid=uid, name=name, steps=shot.all_steps(),
                             services=services, photo=shot.photo)

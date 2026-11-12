@@ -91,13 +91,13 @@ def test_both_dispatchers_build_in_one_process(services, monkeypatch):
     """Эталоны экранов гонят события через настоящие диспетчеры обеих ролей в
     одном процессе: общие роутеры — фабрики, модульные — переподключаются
     (reattach) и получают фильтр роли через AccessMiddleware."""
-    from awgbot.bot.routers import make_dispatcher
-    main_dp = make_dispatcher("client", services, services.db, reattach=True)
-    gw_dp = make_dispatcher("gateway", services, services.db, reattach=True)
+    from tests.botagent import dispatcher_of
+    main_dp = dispatcher_of("client", services)
+    gw_dp = dispatcher_of("gateway", services)
     assert main_dp["services"] is services and gw_dp["services"] is services
     assert [r.name for r in main_dp.sub_routers][-1] == "stale"
     assert [r.name for r in gw_dp.sub_routers] == ["paging", "lists", "hide", "cancel", "sections", "gateway", "stale"]
     assert main_dp.message.outer_middleware and main_dp.callback_query.outer_middleware
     # повторная сборка той же роли в том же процессе — снова через reattach
-    again = make_dispatcher("gateway", services, services.db, reattach=True)
+    again = dispatcher_of("gateway", services)
     assert [r.name for r in again.sub_routers] == ["paging", "lists", "hide", "cancel", "sections", "gateway", "stale"]

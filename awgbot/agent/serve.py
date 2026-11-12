@@ -1,4 +1,4 @@
-"""serve.py — сокет агента: договоры модулей для команд терминала.
+"""serve.py — сокет агента: договоры модулей для команд терминала и для бота.
 
 Команда терминала (`awg-bot call`, `admin`, `apikey`, на шлюзе `ask` и
 `repair`) не открывает базу сама: второй писатель при живой службе обошёл бы её замки и
@@ -18,6 +18,12 @@
 читающей транзакцией.
 
 Гостевой экземпляр сокета не поднимает: его терминала нет.
+
+Бот — второй класс вызывающего, `bot`: актор у него только аккаунт чата
+(`ACTORS`), действия ему открываются своим перечнем, чтения — те же, что
+терминалу. Пока бот живёт в процессе агента, он зовёт тот же диспетчер в
+процессе (`inproc`): права актора, журнал действий, повтор под ключом и пачка
+чтений — те же хуки, что у сокета, меняется только транспорт.
 
 Модулю, вокруг действий которого прежний слой ещё делает своё, сборка сокета
 может дать исполнителя для терминала: тот же договор, ответы модуля и то, что
@@ -66,17 +72,19 @@ from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.hello import Greeter
 from awgbot.proto.ops import kind_of, ops_of
 from awgbot.proto.transport.fds import Cred
+from awgbot.proto.transport.inproc import InProc
 from awgbot.proto.transport.local import UnixServer
 
 log = logging.getLogger("awgbot.agent")
 
 SOCK: Final = "/run/awg-agent/agent.sock"
 PART: Final = "agent"
-CLASSES: Final = frozenset({"cli"})
-PRIMARY: Final = CLASSES
-PARTS: Final = {"cli": frozenset({"cli"})}
-ACTORS: Final = {"cli": ("cli:root",)}
-SHARES: Final = {"cli": 2}                       # потоков исполнителя: терминал — человек, а не поток запросов
+CLASSES: Final = frozenset({"cli", "bot"})
+PRIMARY: Final = CLASSES                         # чтения открыты обоим классам: права на них — политика модуля прав
+PARTS: Final = {"cli": frozenset({"cli"}), "bot": frozenset({"bot"})}
+ACTORS: Final = {"cli": ("cli:root",), "bot": ("telegram:",)}
+# потоков исполнителя: терминал — человек, а не поток запросов; бот — чаты всех пользователей разом
+SHARES: Final = {"cli": 2, "bot": 8}
 DIR_MODE: Final = 0o700
 SOCK_MODE: Final = 0o600
 
@@ -99,6 +107,10 @@ TERMINAL_ACTS: Final[Mapping[str, frozenset[str]]] = {
     "firewall": frozenset({"firewall.sync", "firewall.disable", "firewall.allow_add", "firewall.allow_remove",
                            "firewall.trial_start", "firewall.confirm", "firewall.rollback", "firewall.open_ports_put"}),
 }
+# Действия, открытые боту, — по тому же правилу, что терминалу: тело действия полно само. Ответ на
+# вопрос канала и восстановление обвязки шлюза зовут и чат бота шлюза, и терминал шлюза: ответ
+# серверу модуль шлёт сам. Модуля шлюза в сборке сервера нет — там они не появляются.
+BOT_ACTS: Final = frozenset({"gw.answer", "gw.repair"})
 
 
 def acts(agent: Agent | GwAgent, terminal: Iterable[str] = ()) -> frozenset[str]:
@@ -151,26 +163,51 @@ def _built(agent: Agent | GwAgent) -> list[tuple[str, type, object]]:
     return [(name, api, impl) for name, api, impl in table if impl is not None]
 
 
+def caps(agent: Agent | GwAgent, *, guest: bool = False) -> tuple[str, ...]:
+    """Возможности набора роли — в ответе на привет: по ним клиент ветвится, а не по
+    своим догадкам о роли. Агент шлюза — `gateway`; у сервера — модули, которые собраны
+    (переезд, резервные копии, пара серверов, слоты шлюзов), и `guest` у гостевого
+    экземпляра — его называет сборка процесса."""
+    if isinstance(agent, GwAgent):
+        return ("gateway",)
+    built = (("migration", agent.migration), ("backups", agent.backups), ("reserve", agent.reserve),
+             ("slots", agent.link))
+    return tuple(word for word, module in built if module is not None) + (("guest",) if guest else ())
+
+
 def dispatcher(agent: Agent | GwAgent, *, greeter: Greeter | None = None,
-               terminal: Mapping[str, object] | None = None) -> Dispatcher:
+               terminal: Mapping[str, object] | None = None, guest: bool = False) -> Dispatcher:
     """Исполнитель договоров модулей `agent` с хуками ядра. `greeter` — привет
-    сокета (не назван — собирается здесь; отпечаток поставки снимается при сборке).
-    `terminal` — исполнители для терминала вместо модулей (`modules`)."""
+    сокета (не назван — собирается здесь с возможностями сборки; отпечаток поставки
+    снимается при сборке). `terminal` — исполнители для терминала вместо модулей
+    (`modules`). `guest` — это гостевой экземпляр (возможность в привете)."""
     kernel = agent.kernel
     out = Dispatcher(classes=CLASSES, primary=PRIMARY,
-                     greeter=greeter if greeter is not None else Greeter(PART, parts=PARTS),
+                     greeter=greeter if greeter is not None else Greeter(PART, parts=PARTS,
+                                                                         caps=caps(agent, guest=guest)),
                      actor_rules=ACTORS,
                      authorize=agent.access.authorize, authorize_args=agent.access.authorize_args,
                      idem=DbIdem(kernel),
                      on_act=ActionLog(kernel, target_of=agent.access.target_of).on_act,
                      read_scope=kernel.snapshot)
     served = modules(agent, terminal)
-    open_acts = acts(agent, [name for name, _api, _impl in served if name in (terminal or {})])
+    opened = {"cli": acts(agent, [name for name, _api, _impl in served if name in (terminal or {})]),
+              "bot": BOT_ACTS}
     for name, api, impl in served:
-        closed = {f"{name}.{op}": NOBODY for op, fn in ops_of(api, name).items()
-                  if kind_of(fn) == "act" and f"{name}.{op}" not in open_acts}
-        out.add(name, api, impl, clients=closed)
+        # действие — только классам, которым оно открыто перечнем; чтения — основным классам
+        grants = {f"{name}.{op}": frozenset(c for c, open_acts in opened.items() if f"{name}.{op}" in open_acts)
+                  for op, fn in ops_of(api, name).items() if kind_of(fn) == "act"}
+        out.add(name, api, impl, clients=grants)
     return out
+
+
+def inproc(agent: Agent | GwAgent, *, guest: bool = False) -> InProc:
+    """Вызывающая сторона бота в процессе агента: тот же диспетчер с теми же хуками
+    (права актора, журнал действий, повтор под ключом, пачка чтений одной читающей
+    транзакцией), что у сокета; запрос и ответ проходят строку провода. Класс
+    вызывающего — `bot`: актор только аккаунт чата, открытые действия — `BOT_ACTS`.
+    Первым вызовом клиент шлёт привет (`InProc.hello`) — в ответе возможности сборки."""
+    return InProc(dispatcher(agent, guest=guest), client="bot", part="bot", via=PART)
 
 
 def unit_of(pid: int) -> str | None:

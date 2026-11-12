@@ -20,7 +20,7 @@ from aiogram import F
 from aiogram.filters import Command
 
 from awgbot.bot import errors, ui
-from awgbot.bot.routers import make_dispatcher
+from tests.botagent import dispatcher_of
 from awgbot.agent import access_cache
 from awgbot.common import config
 from awgbot.domain.services import ServiceError
@@ -64,7 +64,7 @@ def test_html_refusal_is_kept_in_a_line_and_stripped_in_a_toast():
 @pytest.fixture()
 def dp(services):
     access_cache.invalidate_all()
-    d = make_dispatcher("client", services, services.db, reattach=True)
+    d = dispatcher_of("client", services)
 
     async def boom_cb(cb):
         raise RuntimeError("database is locked")

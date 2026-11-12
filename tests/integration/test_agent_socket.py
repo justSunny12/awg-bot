@@ -61,7 +61,7 @@ def test_every_assembled_module_is_served_by_its_contract(services):
     served = {name.rpartition(".")[0] for name in d.ops}
     assert served == {name for name, _api, _impl in serve.modules(services.agent)}
     assert {"identity", "access", "users", "devices", "blocks", "firewall"} <= served
-    assert d.classes == serve.CLASSES == frozenset({"cli"})
+    assert d.classes == serve.CLASSES == frozenset({"cli", "bot"})
 
 
 def test_a_module_the_build_does_not_have_is_not_served(services, monkeypatch):

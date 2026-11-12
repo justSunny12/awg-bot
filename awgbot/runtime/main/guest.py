@@ -98,7 +98,9 @@ async def run_guest() -> None:
         raise preflight.PreflightError(f"Bot API отверг токен основы (getMe: {e})") from e
     except Exception as e:                               # noqa: BLE001
         log.warning("гость: getMe на старте не прошёл: %s — продолжаю", e)
-    dp = pkg.make_dispatcher("guest", services, db)
+    # клиент агента для бота — сборкой гостевого экземпляра; роль диспетчера — по её возможностям
+    agent = await asyncio.to_thread(pkg.bot_agent, services, guest=True)
+    dp = pkg.make_dispatcher(agent.caps, agent, services)
     # очередь событий гостевого экземпляра (в базе зоны): подписчик — этот интерфейс, почтальон — почта из
     # настроек, приехавших пакетом
     from awgbot.bot import bgtask as _bgtask

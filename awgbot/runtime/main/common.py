@@ -55,6 +55,15 @@ async def shutdown_steps(steps: Iterable[tuple[str, Callable[[], Awaitable]]], *
     return failed
 
 
+def bot_agent(services, *, guest: bool = False):
+    """Клиент агента для бота этого процесса: тот же диспетчер, что у сокета агента, в
+    процессе, классом вызывающего `bot` (agent/serve.py), привет — здесь. `guest` — сборка
+    гостевого экземпляра. Синхронно: сборка диспетчера и отпечаток поставки — в нити."""
+    from awgbot.agent import serve
+    from awgbot.bot.agent import AgentClient
+    return AgentClient.connect(serve.inproc(services.agent, guest=guest))
+
+
 class ZonedFormatter(RedactingFormatter):
     """Время записи — ISO-8601 в поясе бота со смещением:
     «2026-10-17T08:08:14.123+05:00 INFO awgbot.main: …» — тот же пояс, что в

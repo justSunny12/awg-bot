@@ -25,7 +25,7 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 from awgbot.bot.callbacks import NoteCB, RsvCB, SetCB
 from awgbot.bot.handlers.settings.reserve import move as move_h
-from awgbot.bot.routers import make_dispatcher
+from tests.botagent import dispatcher_of
 from awgbot.common import config
 from awgbot.domain.services.reserve import guest as guest_svc
 from awgbot.runtime import pairlink
@@ -56,7 +56,7 @@ class _Run:
     """Нажатия и сообщения админа через диспетчер роли."""
 
     def __init__(self, services, role="client"):
-        self.dp = make_dispatcher(role, services, services.db, reattach=True)
+        self.dp = dispatcher_of(role, services)
         self.session = _Bot()
         self.bot = Bot("42:DUMMY", session=self.session)
         self.n = 0

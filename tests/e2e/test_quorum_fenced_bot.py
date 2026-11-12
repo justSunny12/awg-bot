@@ -30,7 +30,7 @@ from awgbot.bot.callbacks import (AdminSelfCB, BlockCB, ClientCB, DelDeviceCB, G
                                   PauseCB, PresetCB, ReassignCB, RsvCB, SetCB, UpdateCB)
 from awgbot.bot.handlers import fenced
 from awgbot.bot.middleware import AccessMiddleware
-from awgbot.bot.routers import make_dispatcher
+from tests.botagent import dispatcher_of
 from awgbot.bot.texts.reserve import quorum as qt
 from awgbot.agent import access_cache
 from awgbot.common import config
@@ -55,14 +55,14 @@ def world(services, make_active_client):
 
 
 async def _press(services, uid: int, cb, *, role: str = "client") -> list:
-    dp = make_dispatcher(role, services, services.db, reattach=True)
+    dp = dispatcher_of(role, services)
     session = harness.StubSession(uid, base.NOW, base.PEERS)
     rec = await harness.run(dp, session, uid=uid, name="U", steps=[("press", cb)], services=services)
     return rec.calls
 
 
 async def _say(services, uid: int, *texts: str) -> list:
-    dp = make_dispatcher("client", services, services.db, reattach=True)
+    dp = dispatcher_of("client", services)
     session = harness.StubSession(uid, base.NOW, base.PEERS)
     rec = await harness.run(dp, session, uid=uid, name="U", steps=[("text", t) for t in texts], services=services)
     return rec.everything
@@ -248,7 +248,7 @@ async def test_without_the_fence_the_admin_router_is_transparent(world):
 
 async def test_a_document_from_the_fenced_admin_is_answered_with_t_k10(world):
     _fence(world)
-    dp = make_dispatcher("client", world, world.db, reattach=True)
+    dp = dispatcher_of("client", world)
     session = harness.StubSession(config.ADMIN_ID, base.NOW, base.PEERS)
     rec = await harness.run(dp, session, uid=config.ADMIN_ID, name="A", steps=[("file", "backup.tar", b"DUMMY")],
                             services=world)

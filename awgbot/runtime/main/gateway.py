@@ -90,8 +90,10 @@ async def run_gateway() -> None:
         log.warning("gateway: конец сопряжения не отмечен: %s", e)
 
     # пользователей в БД нет: AccessMiddleware пускает админа, остальных молча
-    # роняет — ровно то, что шлюзу и нужно; роутеры — bot/routers.py
-    dp = pkg.make_dispatcher("gateway", services, db)
+    # роняет — ровно то, что шлюзу и нужно; роутеры — bot/routers.py, роль — по
+    # возможностям сборки агента шлюза
+    agent = await asyncio.to_thread(pkg.bot_agent, services)
+    dp = pkg.make_dispatcher(agent.caps, agent, services)
     await pkg._menu_command(bot)
 
     conf_watcher = pkg.ConfWatcher(config.CONF_DIR)
