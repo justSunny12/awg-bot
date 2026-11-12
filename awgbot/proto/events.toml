@@ -1,0 +1,499 @@
+# events.toml — каталог событий: что случилось и что о событии решено заранее.
+# Формат записи и проверка — awgbot/proto/events_load.py.
+
+# ── subscription ────────────────────────────────────────────────────────────────
+
+[evt_subscription_expired]
+
+[evt_subscription_expires_soon]
+variants = ["plain", "grace_offer"]
+
+[evt_subscription_extended]
+variants = ["dated", "forever"]
+
+[evt_subscription_grace_taken]
+
+[evt_subscription_paused]
+
+[evt_subscription_resumed]
+variants = ["auto", "email_code", "by_admin"]
+
+# ── traffic ─────────────────────────────────────────────────────────────────────
+
+[evt_traffic_bonus_granted]
+
+[evt_traffic_month_reset]
+
+[evt_traffic_quota_exceeded]
+variants = ["admin_device", "device", "handed_device", "admin_profile", "profile", "profile_no_bonus"]
+
+[evt_traffic_quota_warning]
+variants = ["device", "profile"]
+
+# ── profile ─────────────────────────────────────────────────────────────────────
+
+[evt_profile_blocked]
+variants = ["device_by_admin", "device_by_owner", "device_by_holder", "profile_by_admin"]
+
+[evt_profile_guest_upgraded]
+
+[evt_profile_invite_activated]
+variants = ["guest_upgraded"]
+
+[evt_profile_terms_changed]
+variants = ["device_limit", "traffic_limit", "period"]
+
+[evt_profile_unblocked]
+variants = ["device_by_holder", "device", "profile"]
+
+# ── device ──────────────────────────────────────────────────────────────────────
+
+[evt_device_added]
+variants = ["by_admin"]
+
+[evt_device_admin_bootstrap]
+
+[evt_device_handed_over]
+
+[evt_device_reassigned]
+variants = ["to", "to_with_slot", "from", "holder"]
+
+[evt_device_removed]
+variants = ["by_holder", "by_admin", "profile_deleted", "by_owner"]
+
+# ── interface ───────────────────────────────────────────────────────────────────
+
+[evt_interface_config_changed_outside]
+variants = ["peer_gone"]
+
+[evt_interface_foreign_peer_found]
+
+[evt_interface_service_down]
+
+[evt_interface_service_stayed_down]
+
+[evt_interface_service_up]
+
+# ── firewall ────────────────────────────────────────────────────────────────────
+
+[evt_firewall_applied_unconfirmed]
+
+[evt_firewall_rolled_back]
+variants = ["expired", "cut", "cancelled"]
+
+[evt_firewall_ssh_open_to_all]
+
+[evt_firewall_ssh_port_followed]
+variants = ["reassert_failed"]
+
+[evt_firewall_ssh_port_locked]
+
+# ── gateway ─────────────────────────────────────────────────────────────────────
+
+[evt_gateway_bot_token_switched]
+side = "server"
+
+[evt_gateway_catchup_failed]
+side = "server"
+variants = ["retry", "final"]
+
+[evt_gateway_caught_up]
+side = "server"
+
+[evt_gateway_cfg_applied]
+side = "server"
+
+[evt_gateway_config_drift]
+side = "server"
+
+[evt_gateway_config_drift_cleared]
+side = "server"
+
+[evt_gateway_followed]
+side = "server"
+variants = ["up", "down"]
+
+[evt_gateway_installed]
+side = "server"
+
+[evt_gateway_join_failed]
+side = "server"
+variants = ["expired", "stuck", "stale", "revert_failed"]
+
+[evt_gateway_link_down]
+side = "gateway"
+
+[evt_gateway_link_i1_missing]
+side = "server"
+
+[evt_gateway_link_port_changed_outside]
+side = "server"
+
+[evt_gateway_link_up]
+side = "gateway"
+
+[evt_gateway_plumbing_broken]
+side = "gateway"
+
+[evt_gateway_plumbing_restored]
+side = "gateway"
+
+[evt_gateway_question_pending]
+side = "server"
+
+[evt_gateway_rekey_declined]
+side = "server"
+
+[evt_gateway_rekey_done]
+side = "server"
+
+[evt_gateway_rekey_expired]
+side = "server"
+
+[evt_gateway_rekey_failed]
+side = "server"
+variants = ["not_raised", "commit_failed", "timeout", "restart", "refused"]
+
+[evt_gateway_reserve_move_failed]
+side = "gateway"
+
+[evt_gateway_reverted]
+side = "server"
+
+[evt_gateway_tg_route_healed]
+side = "gateway"
+
+[evt_gateway_tg_via_reserve]
+side = "server"
+
+[evt_gateway_token_apply_failed]
+side = "server"
+
+[evt_gateway_transit_broken]
+side = "gateway"
+
+[evt_gateway_transit_restored]
+side = "gateway"
+
+[evt_gateway_transit_lists_failed]
+side = "gateway"
+
+[evt_gateway_update_failed]
+side = "server"
+variants = ["retry", "final", "refused"]
+
+[evt_gateway_updated]
+side = "gateway"
+
+[evt_gateway_uplink_apply_failed]
+side = "server"
+
+[evt_gateway_uplink_declined]
+side = "server"
+
+[evt_gateway_uplink_down]
+side = "gateway"
+
+[evt_gateway_uplink_up]
+side = "gateway"
+
+[evt_gateway_users_moved_to_reserve]
+side = "gateway"
+variants = ["dead", "seen"]
+
+# ── regionalRouting ─────────────────────────────────────────────────────────────
+
+[evt_regionalRouting_access_granted]
+
+[evt_regionalRouting_access_revoked]
+
+[evt_regionalRouting_apply_failed]
+
+[evt_regionalRouting_apply_restored]
+
+[evt_regionalRouting_gateway_switched]
+
+[evt_regionalRouting_lists_source_restored]
+
+[evt_regionalRouting_lists_update_failed]
+variants = ["down", "gone", "empty"]
+
+[evt_regionalRouting_restored]
+variants = ["gateway_up"]
+
+[evt_regionalRouting_standby_down]
+
+[evt_regionalRouting_standby_up]
+
+[evt_regionalRouting_unavailable]
+variants = ["switch_refused", "no_path", "gateway_down"]
+
+# ── dns ─────────────────────────────────────────────────────────────────────────
+
+[evt_dns_admin_resolver_down]
+
+[evt_dns_admin_resolver_restored]
+
+[evt_dns_private_offered]
+
+[evt_dns_resolver_down]
+variants = ["unit_inactive", "no_answer"]
+
+[evt_dns_resolver_restored]
+
+# ── softwareUpdate ──────────────────────────────────────────────────────────────
+
+[evt_softwareUpdate_applied]
+
+[evt_softwareUpdate_available]
+
+[evt_softwareUpdate_install_aborted]
+variants = ["partial", "reverted", "reverted_with_data"]
+
+[evt_softwareUpdate_not_applied]
+
+[evt_softwareUpdate_prev_data_dropped]
+
+[evt_softwareUpdate_rolled_back]
+
+# ── backup ──────────────────────────────────────────────────────────────────────
+
+[evt_backup_done]
+
+[evt_backup_gateway_back]
+
+[evt_backup_gateway_not_back]
+variants = ["empty_server", "same_link"]
+
+[evt_backup_gateway_settings_not_returned]
+
+[evt_backup_gateway_settings_returned]
+
+[evt_backup_missed]
+
+[evt_backup_partial]
+
+[evt_backup_refused]
+
+[evt_backup_restore_done]
+
+[evt_backup_restore_failed]
+variants = ["version_switch", "plain"]
+
+[evt_backup_restore_rows_lost]
+
+# ── migration ───────────────────────────────────────────────────────────────────
+
+[evt_migration_device_moved]
+
+[evt_migration_needed]
+variants = ["interface_pending", "ready"]
+
+[evt_migration_ready]
+
+# ── reservePair ─────────────────────────────────────────────────────────────────
+
+[evt_reservePair_admin_changed]
+
+[evt_reservePair_admin_clash]
+
+[evt_reservePair_direction_off]
+
+[evt_reservePair_direction_on]
+
+[evt_reservePair_gateway_link_down]
+
+[evt_reservePair_gateway_link_up]
+
+[evt_reservePair_gateways_all_down]
+
+[evt_reservePair_paired]
+
+[evt_reservePair_peer_down]
+
+[evt_reservePair_peer_up]
+
+[evt_reservePair_same_base]
+
+[evt_reservePair_unconfirmed]
+
+[evt_reservePair_unpaired]
+
+[evt_reservePair_zone_tools_failed]
+
+# ── reserveSwitch ───────────────────────────────────────────────────────────────
+
+[evt_reserveSwitch_dns_record_anomaly]
+variants = ["missing", "multiple", "foreign"]
+
+[evt_reserveSwitch_dns_record_back]
+
+[evt_reserveSwitch_dns_record_change_failed]
+variants = ["provider_refused", "own_address_unknown", "fact_timeout"]
+
+[evt_reserveSwitch_dns_record_confirmed]
+
+[evt_reserveSwitch_dns_record_manual_needed]
+variants = ["back", "move"]
+
+[evt_reserveSwitch_dns_record_unconfirmed]
+
+[evt_reserveSwitch_dns_token_rotation_needed]
+
+[evt_reserveSwitch_forced_home]
+variants = ["journal", "replica"]
+
+[evt_reserveSwitch_forced_without_merge]
+
+[evt_reserveSwitch_hosting_ended]
+
+[evt_reserveSwitch_hosting_failed]
+variants = ["zone_gone", "blocked", "launch_failed"]
+
+[evt_reserveSwitch_hosting_refused]
+
+[evt_reserveSwitch_hosting_started]
+variants = ["button", "rf", "code", "dead"]
+
+[evt_reserveSwitch_kept]
+variants = ["tg", "relaunch", "record", "serve"]
+
+[evt_reserveSwitch_move_failed]
+variants = ["released"]
+
+[evt_reserveSwitch_moved]
+variants = ["button", "rf", "code", "dead"]
+
+[evt_reserveSwitch_peer_kept]
+variants = ["relaunch", "record", "serve", "tg"]
+
+[evt_reserveSwitch_primary_back]
+variants = ["auto", "manual"]
+
+[evt_reserveSwitch_return_failed]
+variants = ["retry", "final"]
+
+[evt_reserveSwitch_return_resumed]
+variants = ["with_bot", "vpn_only"]
+
+[evt_reserveSwitch_returned]
+
+[evt_reserveSwitch_rf_peer_done]
+
+[evt_reserveSwitch_rf_peer_in_use]
+
+[evt_reserveSwitch_rf_transit_back]
+
+[evt_reserveSwitch_rf_transit_lost]
+
+[evt_reserveSwitch_rf_transit_on]
+
+[evt_reserveSwitch_user_moved]
+variants = ["rf", "plain"]
+
+[evt_reserveSwitch_user_returned]
+
+# ── reserveQuorum ───────────────────────────────────────────────────────────────
+
+[evt_reserveQuorum_code_issued]
+
+[evt_reserveQuorum_code_needed]
+variants = ["at_primary", "at_reserve"]
+
+[evt_reserveQuorum_code_open_failed]
+
+[evt_reserveQuorum_code_window_closed]
+variants = ["taken", "link", "seen", "quorum"]
+
+[evt_reserveQuorum_code_wrong]
+
+[evt_reserveQuorum_enabled]
+
+[evt_reserveQuorum_fenced]
+
+[evt_reserveQuorum_take_blocked]
+variants = ["manual_dns"]
+
+[evt_reserveQuorum_tie]
+variants = ["candidate", "leader"]
+
+[evt_reserveQuorum_tie_over]
+variants = ["moved", "stayed", "fenced"]
+
+[evt_reserveQuorum_unfenced]
+
+# ── reserveJournal ──────────────────────────────────────────────────────────────
+
+[evt_reserveJournal_follow_ok]
+
+[evt_reserveJournal_follow_stalled]
+
+[evt_reserveJournal_keep_write_failed]
+variants = ["no_space", "io"]
+
+[evt_reserveJournal_open_gap]
+
+[evt_reserveJournal_tail_moved]
+variants = ["crash", "c9", "self", "rearm", "open"]
+
+[evt_reserveJournal_tail_replaced]
+variants = ["crash", "c9", "self", "rearm", "open"]
+
+[evt_reserveJournal_tail_self_failed]
+
+[evt_reserveJournal_wait_dropped]
+
+# ── channel ─────────────────────────────────────────────────────────────────────
+
+[evt_channel_at_primary]
+
+[evt_channel_foreign_owner]
+
+[evt_channel_guest_not_answering]
+
+[evt_channel_handed]
+
+[evt_channel_pool_core_lost]
+
+[evt_channel_pool_ok]
+
+[evt_channel_pool_stale]
+
+[evt_channel_reserve_hold_removed]
+
+[evt_channel_take_stuck]
+
+[evt_channel_taken]
+
+[evt_channel_webhook_restored]
+
+[evt_channel_webhook_stalled]
+
+# ── health ──────────────────────────────────────────────────────────────────────
+
+[evt_health_host_rebooted]
+
+[evt_health_kernel_module_missing]
+
+[evt_health_kernel_module_restored]
+
+[evt_health_overheat]
+
+[evt_health_overheat_cleared]
+
+[evt_health_power_low]
+
+[evt_health_power_restored]
+
+[evt_health_resource_high]
+variants = ["cpu", "ram", "disk"]
+
+[evt_health_resource_recovered]
+variants = ["cpu", "ram", "disk"]
+
+[evt_health_startup_remarks]
+
+# ── service ─────────────────────────────────────────────────────────────────────
+
+[evt_service_admin_access_changed]
+variants = ["first", "added", "replaced", "dropped"]
