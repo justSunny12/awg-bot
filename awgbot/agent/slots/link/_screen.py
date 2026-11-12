@@ -14,7 +14,7 @@ def gateway_states(m: Link) -> list[dict[str, Any]]:
     down_ticks, display, join. Порядок — предпочтительный, затем номер.
     Сетевых вызовов нет, кроме возраста хендшейка (один exec на слот)."""
     nb = m.p.nb
-    active = m.active_gateway()
+    active = m.p.h.active_gateway()
     out = []
     for g in m.p.rows.gateways():
         dev = m.p.rows.get_device(g.device_id)
@@ -36,7 +36,7 @@ def gateway_states(m: Link) -> list[dict[str, Any]]:
             "down_since": int(m.store.get(f"routing_gw_{g.id}_down_since") or 0),
             "display": m.p.h.gw_display(g),
             "rekey": m.p.h.gateway_rekey(g.id),
-            "ping": m.ping_cached(g.id),
+            "ping": m.p.h.gateway_ping_cached(g.id),
             "join": nb.gwjoin_card(g.id) if nb.has("gwjoin_card") else {},
         })
     return out
@@ -47,7 +47,7 @@ def screen_state(m: Link, slot_id: int, *, lazy_ping: bool = True) -> dict[str, 
     кэш заполняется замером при первом открытии экрана), подпись активного
     и состояния всех слотов для соседних строк."""
     nb, h = m.p.nb, m.p.h
-    states = m.gateway_states()
+    states = h.gateway_states()
     st = next((x for x in states if x["gateway"].id == int(slot_id)), None)
     if st is None:
         raise ServiceError("Такого шлюза нет")
@@ -57,7 +57,7 @@ def screen_state(m: Link, slot_id: int, *, lazy_ping: bool = True) -> dict[str, 
     cached = st.get("ping")
     if cached is not None:
         st["ping_ms"] = cached[0]
-    elif lazy_ping and not m.ping_failed_recently(slot_id):
+    elif lazy_ping and not h.gateway_ping_failed_recently(slot_id):
         st["ping_ms"] = h.gateway_ping(slot_id)
     else:
         st["ping_ms"] = None
@@ -65,7 +65,7 @@ def screen_state(m: Link, slot_id: int, *, lazy_ping: bool = True) -> dict[str, 
     # связь подсетей (часть VPN-транзита) и адреса в туннеле сети слота
     st["peer_nets"] = h.gateway_peer_nets(int(slot_id))
     # с кем связана сеть — именами-ссылками на карточки соседей
-    st["peer_links"] = [nb.link(f"gw-{g.id}", m.gw_name(g)) for g in h.gateway_transit_slots()
+    st["peer_links"] = [nb.link(f"gw-{g.id}", h.gw_name(g)) for g in h.gateway_transit_slots()
                         if g.id != int(slot_id)] if st["peer_nets"] else []
     st["lan_space"] = h.lan_space_card(st["gateway"])
     st["lan_twins"] = h.lan_twins(st["gateway"])

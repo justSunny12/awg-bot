@@ -28,7 +28,7 @@ def gw_slot(m: Link, slot_id: Optional[int]) -> Any:
     """Слот по номеру (без номера — первый). Слотов нет вовсе — заглушка на
     линке обвязки: бандл без назначенного устройства собирался и до слотов
     (ключи линка есть, устройства ещё нет)."""
-    gw = m.p.rows.gateway(slot_id) if slot_id else m.first_slot()
+    gw = m.p.rows.gateway(slot_id) if slot_id else m.p.h.gateway_first_slot()
     if gw is None:
         if slot_id:
             raise ServiceError("Такого шлюза нет")
@@ -64,7 +64,7 @@ def display(m: Link, gw: Any) -> Any:
     """«Pi4 (ЕК-22П10)» — имя и подпись, сырое: экранирует слой текстов."""
     if virtual(gw) and gw.label:
         return gw.label                                  # «шлюзы «Beta»» — имени устройства нет
-    name = m.gw_name(gw)
+    name = m.p.h.gw_name(gw)
     return name + (f" ({gw.label})" if gw.label and gw.device_id else "")
 
 
@@ -92,8 +92,8 @@ def gw_link(m: Link, gw: Any) -> str:
     slot = int(getattr(gw, "id", 0) or 0)
     bot = m.p.nb.bot_username()
     if not slot or not bot or virtual(gw):
-        return m.gw_display_h(gw)
-    return f'<a href="https://t.me/{bot}?start=gw-{slot}">{m.gw_display_h(gw)}</a>'
+        return m.p.h.gw_display_h(gw)
+    return f'<a href="https://t.me/{bot}?start=gw-{slot}">{m.p.h.gw_display_h(gw)}</a>'
 
 
 def next_slot(m: Link) -> tuple[int, str, int, str]:

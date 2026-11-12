@@ -255,6 +255,9 @@ class _Setup:
     def admin_id(self):
         return config.ADMIN_ID
 
+    def guest(self):
+        return bool(config.GUEST)
+
     def gw_interface(self):
         return config.ROUTING_GW_INTERFACE
 

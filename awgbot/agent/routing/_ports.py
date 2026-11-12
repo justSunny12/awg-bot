@@ -278,6 +278,7 @@ class Conf:
     gw_interface: str
     set_src_prefix: str
     set_user_prefix: str
+    guest: bool                                          # это гостевой экземпляр второго сервера
 
 
 @dataclass(frozen=True)

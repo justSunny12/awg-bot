@@ -9,6 +9,7 @@ agentports_slots_chan.py — порты канала конфигурации с
 канала, которые читают файлы под его подменой `open` (`gwchannel/cfg.py`,
 `gwchannel/feeds.py`); отказ службы хоста резолверу администратора порт отдаёт
 модулю его исключением с теми же словами. Настройки читаются при каждом обращении.
+Состояние шлюза в наборе обновлений снимает модуль обновлений агента своим хранилищем.
 
 Гостевой экземпляр модуль собирает так же: прежние методы отвечали по его же базе.
 Объекту прежнего слоя без агента (сборщик эталонов провода собирает примесь
@@ -17,6 +18,7 @@ agentports_slots_chan.py — порты канала конфигурации с
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from typing import Any, Iterator, Sequence
 
 from awgbot.agent.kernel.clock import Clock
@@ -117,6 +119,29 @@ class _Backups:
             self._s.backup_event_mark(kind)
         else:
             self._s.backup_event_mark(kind, slot=slot)
+
+
+class _Updates:
+    """Состояние шлюза в наборе — модулю обновлений агента: он владеет ключом и снимает его сам."""
+
+    def __init__(self, services) -> None:
+        self._s = services
+
+    def forget(self, slot: int) -> None:
+        self._s.agent.updates.slot_drop(slot)
+
+
+class _DbUpdates:
+    """То же у объекта без агента (заглушка базы сборщика эталонов провода): модуля
+    обновлений у него нет — ключ набора снимается его базой, как прежде."""
+
+    def __init__(self, db) -> None:
+        self._db = db
+
+    def forget(self, slot: int) -> None:
+        from awgbot.domain.fleet import state as fleet_state
+        from awgbot.domain.services.gateway_link import slotkeys
+        self._db.set_state(slotkeys.key(fleet_state._FLEET_SLOT_KEY, slot), "")
 
 
 class _Host:
@@ -257,6 +282,11 @@ class _Site:
         from awgbot.domain.services.gwchannel import smbtunnel
         settings.set_value(smbtunnel.SETTING, bool(on))
 
+    @property
+    def settings_error(self) -> type[Exception]:
+        # отказ записи уходит прежнему слою как есть: экран ловит его своим типом
+        return settings.SettingsWriteError
+
     def server_host(self) -> str:
         return config.SERVER_HOST
 
@@ -270,6 +300,9 @@ class _Site:
         # пауза — атрибут прежнего модуля: тесты сжимают её там
         from awgbot.domain.services.gwchannel import smbtunnel
         return smbtunnel._FAIL_PAUSE_S
+
+    def guest(self) -> bool:
+        return bool(config.GUEST)
 
 
 class _Hooks:
@@ -334,7 +367,7 @@ class _Identity:
 def ports(services) -> Ports:
     return Ports(slots=_Slots(services), mail=_Mail(services), reserve=_Reserve(services),
                  backups=_Backups(services), host=_Host(services), dns=_Dns(), site=_Site(), hooks=_Hooks(services),
-                 identity=_Identity(services))
+                 updates=_Updates(services), identity=_Identity(services))
 
 
 class _DbState:
@@ -363,4 +396,5 @@ def standalone(obj) -> Chan:
     """Модуль канала над объектом прежнего слоя без агента: часы — те же, что у
     прежнего слоя, хранилище — над его базой."""
     from awgbot.util import timeutil
-    return Chan(None, clock=Clock(now=lambda: timeutil.now()), ports=ports(obj), store=_DbState(obj.db))
+    return Chan(None, clock=Clock(now=lambda: timeutil.now()), ports=dataclasses.replace(ports(obj), updates=_DbUpdates(obj.db)),
+                store=_DbState(obj.db))

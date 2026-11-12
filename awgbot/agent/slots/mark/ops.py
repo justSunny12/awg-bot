@@ -14,6 +14,7 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.link._ports import Ports
 from awgbot.agent.slots.link.store import Store
 from awgbot.agent.slots.mark import _claim, _lan, _remove
@@ -78,6 +79,7 @@ class Mark:
 
     # ── договор ─────────────────────────────────────────────────────────────
     def remove(self, slot: SlotId) -> DeviceId | None:
+        host_only(self.p.setup.guest())                  # скрипт линка, файервол и политика — хост основы
         if self.p.rows.gateway(int(slot)) is None:
             raise _no_slot()
         prev = self.remove_slot(int(slot))

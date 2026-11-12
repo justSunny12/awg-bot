@@ -246,7 +246,8 @@ class _ActiveHooks:
 def conf() -> Conf:
     return Conf(admin_id=config.ADMIN_ID, data_dir=config.DATA_DIR, lists_urls=tuple(config.ROUTING_LISTS_HOME_URLS),
                 enabled=bool(config.ROUTING_ENABLED), gw_interface=config.ROUTING_GW_INTERFACE,
-                set_src_prefix=config.ROUTING_SET_SRC_PREFIX, set_user_prefix=config.ROUTING_SET_USER_PREFIX)
+                set_src_prefix=config.ROUTING_SET_SRC_PREFIX, set_user_prefix=config.ROUTING_SET_USER_PREFIX,
+                guest=bool(config.GUEST))
 
 
 def live(services) -> Live:

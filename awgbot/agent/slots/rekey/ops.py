@@ -27,6 +27,7 @@ from typing import Any, Final, Optional
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import Notification, ServiceError
+from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.link._ports import Ports, Rec
 from awgbot.agent.slots.link.live import Live
 from awgbot.agent.slots.link.store import Store, slot_key
@@ -182,6 +183,7 @@ class Rekey:
         return RekeyState(stage=stage, since=Moment(str(since)) if stage and since else None)
 
     def rekey(self, slot: SlotId) -> RekeyState:
+        host_only(self.p.setup.guest())                  # новые ключи выпускает скрипт линка на хосте основы
         if self.p.rows.gateway(int(slot)) is None:
             raise ApiError("failed", {"why": NO_SLOT})
         try:

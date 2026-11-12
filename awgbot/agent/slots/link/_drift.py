@@ -54,11 +54,11 @@ def note(m: Link, g: Any) -> Optional[Notification]:
     key = m.slot_key(DRIFT_NOTIFIED_KEY, g.id)
     told = m.store.get(key) or ""
     # отказ бывает и без расхождения в bundle (конфиг линка)
-    left = m.drift_pending(g, items)
+    left = m.p.h.drift_pending(g, items)
     if not left:
         if not items and told:
             m.store.put(key, "")
-            return Notification(m.p.setup.admin_id(), f"✅ {m.gw_link(g)}: конфигурация актуализирована",
+            return Notification(m.p.setup.admin_id(), f"✅ {m.p.h.gw_link(g)}: конфигурация актуализирована",
                                 kind=ev.evt_gateway_config_drift_cleared)
         return None
     # подпись — по полным значениям обеих сторон и итогу отказа: строки
@@ -70,7 +70,7 @@ def note(m: Link, g: Any) -> Optional[Notification]:
     if told == sig:
         return None
     m.store.put(key, sig)
-    return Notification(m.p.setup.admin_id(), m.drift_text(g, left, full), kind=ev.evt_gateway_config_drift)
+    return Notification(m.p.setup.admin_id(), m.p.h.drift_text(g, left, full), kind=ev.evt_gateway_config_drift)
 
 
 def text(m: Link, g: Any, left: list[Any], full: list[Any]) -> str:
@@ -80,14 +80,14 @@ def text(m: Link, g: Any, left: list[Any], full: list[Any]) -> str:
     значение в строке — повод дать ссылку на экран."""
     nb = m.p.nb
     names = ", ".join(html.escape(human, quote=False) for _k, human, _m, _t in left)
-    lines = [f"🛰 {m.gw_link(g)}: конфигурация неактуальна — {names}"]
+    lines = [f"🛰 {m.p.h.gw_link(g)}: конфигурация неактуальна — {names}"]
     failed = nb.gwcfg_ack(g.id).get("failed") or {}
     why = "; ".join(failed.values())
     if why:
         lines.append(f"Шлюз не применил: {html.escape(why, quote=False)}")
     for key, human, mine, theirs in left:
         if key == "ADMIN_IPS":
-            lines += m.drift_admin_lines(g)
+            lines += m.p.h.drift_admin_lines(g)
         elif key == "link":
             continue                                  # конфиг линка назван в заголовке, значений у него нет
         else:
@@ -106,12 +106,12 @@ def view(m: Link, slot_id: int) -> dict[str, Any]:
     без обрезки, устройства админа группами без предела; {'name', 'lines', 'n'}
     (n — число расхождений). Слота нет — ServiceError."""
     nb = m.p.nb
-    g = m.gw_slot(int(slot_id))
+    g = m.p.h.gw_slot(int(slot_id))
     items = nb.gwlink_config_drift_items(g, cut=False)
     lines: list[str] = []
     for key, human, mine, theirs in items:
         if key == "ADMIN_IPS":
-            lines += m.drift_admin_lines(g, limit=0)
+            lines += m.p.h.drift_admin_lines(g, limit=0)
         else:
             lines.append(nb.drift_lines([(key, human, mine, theirs)], html=True)[0])
     return {"name": m.p.h.gw_display(g), "lines": lines, "n": len(items)}
@@ -173,7 +173,7 @@ def bundle_drift_notes(m: Link) -> list[Notification]:
         return []
     notes = []
     for g in m.p.rows.gateways():
-        n = m.drift_note(g)
+        n = m.p.h.drift_note(g)
         if n is not None:
             notes.append(n)
     return notes

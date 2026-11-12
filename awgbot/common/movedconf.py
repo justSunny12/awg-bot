@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 from typing import Any, Final
 
-import yaml
+import yaml  # type: ignore[import-untyped]  # заглушек типов PyYAML в окружении нет
 
 SECTION: Final = "reserve"
 MARK: Final = "moved"                    # метка переноса внутри копии раздела: «moved: reserve.yaml»

@@ -217,6 +217,9 @@ class Setup(Protocol):
 
     def routing_off(self) -> None: ...
 
+    def guest(self) -> bool:
+        """Это гостевой экземпляр второго сервера."""
+
 
 @dataclass(frozen=True)
 class Ports:

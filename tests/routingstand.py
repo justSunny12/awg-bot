@@ -77,6 +77,7 @@ class World:
     busy: bool = False                                   # замок переключения занят автоматом
     lists: list[Any] = field(default_factory=list)
     replacing: set[int] = field(default_factory=set)
+    guest: bool = False                                  # гостевой экземпляр второго сервера
 
     def calls_of(self, name: str) -> list[tuple[Any, ...]]:
         return [c for c in self.calls if c[0] == name]
@@ -378,7 +379,7 @@ class Stand:
                            reserve=Reserve(), devices=Devices(self.w), identity=Identity(self.w),
                            conf=lambda: Conf(admin_id=ADMIN_TG, data_dir=self.data, lists_urls=(), enabled=True,
                                              gw_interface="awglink", set_src_prefix="rt_src_u",
-                                             set_user_prefix="vpn_u"),
+                                             set_user_prefix="vpn_u", guest=self.w.guest),
                            denylist=lambda: ["example.org"])
         self.r = Routing(self.kernel, clock=self.clock, ports=self.ports)
 

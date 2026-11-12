@@ -21,6 +21,7 @@ from awgbot.agent.access.model import DeviceId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.join import _accept, _issue, _pairing, _quarantine
 from awgbot.agent.slots.join._ports import Conf, Devices, Fleet, Hooks, Host, Identity, PolicyError, Ports, Slots
 from awgbot.agent.slots.join.live import _LOCK, MAX_ATTEMPTS, new_id
@@ -185,6 +186,7 @@ class Join:
                    bot: BotChoice) -> JoinCommand:
         # токен бота шлюза при подключении прежний слой ведёт своим путём (токен слота до
         # кода); здесь — только выбор «без бота»
+        host_only(self.p.conf().guest)                   # карантин, линк и файервол — хост основы
         if kind != "new" and slot is None:
             raise failed(NO_SLOT)
         try:
@@ -197,6 +199,7 @@ class Join:
                            expires_at=Moment(str(st["expires"])), kit=bool(st.get("kit")))
 
     def join_code(self, slot: SlotId, join: JoinId, code: str) -> JoinVerdict:
+        host_only(self.p.conf().guest)                   # верный код меняет ключи линка на хосте основы
         try:
             got = self.code(slot, join, code)
         except ServiceError as e:
@@ -206,6 +209,7 @@ class Join:
         return JoinVerdict(result=got["result"], left=max(0, min(MAX_ATTEMPTS, int(left))))
 
     def join_cancel(self, slot: SlotId, join: JoinId) -> None:
+        host_only(self.p.conf().guest)                   # отмена возвращает линк слота на хосте основы
         with _LOCK:
             if self.cancel(slot, join):
                 return

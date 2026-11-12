@@ -87,6 +87,7 @@ class World:
     settings: dict[str, Any] = field(default_factory=dict)
     switch_lock: Any = field(default_factory=threading.Lock)
     switch_wait: float = 2.0
+    guest: bool = False                                  # гостевой экземпляр второго сервера
 
     def calls_of(self, name: str) -> list[tuple[Any, ...]]:
         return [c for c in self.calls if c[0] == name]
@@ -297,6 +298,9 @@ class Setup:
     def routing_off(self) -> None:
         self.w.settings["app.routing.enabled"] = False
 
+    def guest(self) -> bool:
+        return self.w.guest
+
 
 class Neighbors:
     """Соседние области: ответы из мира стенда, действия — в журнал вызовов."""
@@ -443,7 +447,12 @@ class Hooks:
             "gateway_first_slot": s.link.first_slot, "gateway_next_slot": s.link.next_slot,
             "gateway_switch": s.rt.gateway_switch, "gw_slot": s.link.gw_slot, "gw_name": s.link.gw_name,
             "gw_display": s.link.gw_display, "gw_link": s.link.gw_link, "gw_ping_forget": s.link.ping_forget,
+            "gw_display_h": s.link.gw_display_h,
             "gateway_ping": s.link.ping, "gateway_external_ip": s.link.external_ip,
+            "gateway_ping_cached": s.link.ping_cached, "gateway_ping_failed_recently": s.link.ping_failed_recently,
+            "gateway_states": s.link.gateway_states, "drift_pending": s.link.drift_pending,
+            "drift_note": s.link.drift_note, "drift_text": s.link.drift_text,
+            "drift_admin_lines": s.link.drift_admin_lines,
             "backup_event": s.rekey.backup_event, "gateway_rekey": s.rekey.state,
             "gateway_rekey_active": s.rekey.active, "gateway_rekey_abort": s.rekey.abort,
             "gateway_rekey_stage": lambda slot, *, auto: s.rekey.stage(slot, auto),

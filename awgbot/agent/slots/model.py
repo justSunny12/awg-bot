@@ -203,3 +203,5 @@ JOINED: Final = "joined"                                 # код уже при�
 JOINING: Final = "joining"                               # идёт подключение шлюза командой (до часа) — дождаться итога или отменить его
 BOT: Final = "bot"                                       # токен не годится слоту (`data.bot`: server, taken, refused)
 SMB: Final = "smb"                                       # «SMB в туннеле» не включить (`data.smb`: resolver, admin_dns, filter)
+                                                         # или тумблер не записан в настройки (без `data.smb`, слова — `data.detail`)
+GUEST: Final = "guest"                                   # гостевой экземпляр: слотами на хосте сервера не управляет

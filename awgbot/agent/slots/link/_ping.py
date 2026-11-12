@@ -35,7 +35,7 @@ def cached(m: Link, key: str, slot_id: int) -> Optional[tuple[str, str]]:
 def external_ip(m: Link, slot_id: int) -> Optional[str]:
     """Внешний адрес шлюза — эндпоинт пира линка, как его видит ВПС с
     последнего хендшейка. Один локальный exec, наружу ничего не уходит."""
-    gw = m.gw_slot(slot_id)
+    gw = m.p.h.gw_slot(slot_id)
     try:
         return m.p.host.peer_endpoint(gw.link_if)
     except HostError as e:
@@ -54,7 +54,7 @@ def ping(m: Link, slot_id: int) -> Optional[int]:
     Успех — в кэш; отказ — кэш снят, None, и отказ помнится
     (PING_FAIL_TTL): при лежащем шлюзе каждое открытие карточки иначе
     стоило ip addr и ping -c 3 -W 2 — секунды спиннера."""
-    gw = m.gw_slot(slot_id)
+    gw = m.p.h.gw_slot(slot_id)
     ms = m.p.host.ping_peer(gw.link_if)
     if ms is None:
         m.store.put(f"{PING_KEY}_{gw.id}", "")

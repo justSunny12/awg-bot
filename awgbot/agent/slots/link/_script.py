@@ -33,8 +33,8 @@ def units_migrate(m: Link) -> bool:
     незачем — зовём --reassert явно один раз. Возвращает, был ли переезд."""
     if not m.p.setup.gw_interface() or not m.p.h.link_units_stale():
         return False
-    first = m.first_slot()
-    env = m.slot_env(first) if first is not None else {"LINK_IF": m.p.setup.gw_interface()}
+    first = m.p.h.gateway_first_slot()
+    env = m.p.h.slot_env(first) if first is not None else {"LINK_IF": m.p.setup.gw_interface()}
     m.p.h.run_link_script("--reassert", env)
     return True
 
@@ -51,7 +51,7 @@ def links_adopt(m: Link) -> list[str]:
         if m.p.host.link_up(g.link_if):
             continue
         try:
-            m.p.h.run_link_script("--adopt", m.slot_env(g))
+            m.p.h.run_link_script("--adopt", m.p.h.slot_env(g))
             done.append(g.link_if)
         except ServiceError as e:
             log.warning("линк %s не принят: %s", g.link_if, e)
@@ -82,7 +82,7 @@ def sync_link_ports(m: Link) -> list[Notification]:
         log.info("gateway: порт линка слота %s изменён руками на %s (согласован %s)", g.id, port, g.link_port)
         notes.append(Notification(
             m.p.setup.admin_id(),
-            f"🛰 {m.gw_link(g)}: порт линка изменён руками на <code>{port}</code> "
+            f"🛰 {m.p.h.gw_link(g)}: порт линка изменён руками на <code>{port}</code> "
             f"(был <code>{g.link_port}</code>) — шлюз о нём не узнает, линк не поднимется. "
             "Конфиг линка ведёт бот, ручная правка не поддерживается: "
             f"верни <code>ListenPort = {g.link_port}</code> в <code>{g.link_if}.conf</code>",

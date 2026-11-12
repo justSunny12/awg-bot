@@ -324,4 +324,5 @@ class Routing:
         return self.routing_clear_domains(profile)
 
     def lists_refresh(self) -> None:
+        _api.host_only(self)
         self.routing_update_lists()

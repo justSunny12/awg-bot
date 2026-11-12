@@ -212,11 +212,38 @@ class Hooks:
     def gw_link(self, gw):
         return self._s._gw_link(gw)
 
+    def gw_display_h(self, gw):
+        return self._s._gw_display_h(gw)
+
     def gw_ping_forget(self, slot) -> None:
         self._s._gw_ping_forget(slot)
 
     def gateway_ping(self, slot):
         return self._s.gateway_ping(slot)
+
+    def gateway_ping_cached(self, slot):
+        return self._s.gateway_ping_cached(slot)
+
+    def gateway_ping_failed_recently(self, slot):
+        return self._s.gateway_ping_failed_recently(slot)
+
+    def gateway_states(self):
+        return self._s.gateway_states()
+
+    def drift_pending(self, g, items):
+        return self._s._gw_drift_pending(g, items)
+
+    def drift_note(self, g):
+        return self._s._gw_drift_note(g)
+
+    def drift_text(self, g, pending, full):
+        return self._s._gw_drift_text(g, pending, full)
+
+    def drift_admin_lines(self, g, limit=None):
+        # без предела — без аргумента: прежнее тело звало оба вида, подмены в тестах — по форме вызова
+        if limit is None:
+            return self._s._gw_admin_drift_lines(g)
+        return self._s._gw_admin_drift_lines(g, limit=limit)
 
     def gateway_external_ip(self, slot):
         return self._s.gateway_external_ip(slot)

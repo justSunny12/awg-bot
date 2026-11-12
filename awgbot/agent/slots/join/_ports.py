@@ -194,6 +194,7 @@ class Conf:
     installed_version: str
     admin_id: int
     server_bot: str                                      # имя бота сервера AWG
+    guest: bool                                          # это гостевой экземпляр второго сервера
     admin: Sequence[Rec] = ()                            # описатель администратора: его привязки, основная первой
     adapters: Sequence[Rec] = ()                         # адаптеры сервера `{"p", "handle", "name"}`; пусто — бота нет
 

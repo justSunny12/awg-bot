@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.transit import ServiceError
-from awgbot.agent.routing.model import (BUSY, GATEWAY, NO_SLOT, NOT_ALLOWED, SCRIPT, DeviceSwitch, DomainRefused,
-                                        DomainsAdded, DomainWhy, RoutingState, Standby, Standing, Tell)
+from awgbot.agent.routing.model import (BUSY, GATEWAY, GUEST, NO_SLOT, NOT_ALLOWED, SCRIPT, DeviceSwitch,
+                                        DomainRefused, DomainsAdded, DomainWhy, RoutingState, Standby, Standing, Tell)
 from awgbot.agent.slots.model import SlotId
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -41,7 +41,16 @@ def state(r: "Routing") -> RoutingState:
                         switched_at=Moment(switched) if switched else None, standby=standby)
 
 
+def host_only(r: "Routing") -> None:
+    """Обвязка хоста и источники списков — дело основы: прежний слой закрывал их гостевому
+    экземпляру подменой на экземпляре сервисов, операция договора идёт мимо неё —
+    отказ здесь, до тела (хост не тронут)."""
+    if r.p.conf().guest:
+        raise failed(GUEST)
+
+
 def provision(r: "Routing") -> str:
+    host_only(r)
     try:
         return r.routing_provision()
     except ServiceError as e:

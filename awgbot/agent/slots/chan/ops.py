@@ -23,10 +23,11 @@ from typing import Any, Callable, Final, Iterable
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.slots._host import host_only
 from awgbot.agent.slots.cfg.ops import Cfg
 from awgbot.agent.slots.chan import _acks
 from awgbot.agent.slots.chan._ports import (Account, Backups, Dev, Dns, DnsError, Gw, Host, Hooks, Mail, Ports,
-                                            Reserve, Site, Slots)
+                                            Reserve, Site, Slots, Updates)
 from awgbot.agent.slots.chan.live import ERROR, key
 from awgbot.agent.slots.chan.store import State, Store
 from awgbot.agent.slots.feeds import _feeds
@@ -42,7 +43,7 @@ from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 
 __all__ = ["Account", "Backups", "Chan", "Dev", "Dns", "DnsError", "Gw", "Hooks", "Host", "Mail", "Ports",
-           "Reserve", "Site", "Slots"]
+           "Reserve", "Site", "Slots", "Updates"]
 
 Rec = dict[str, Any]
 
@@ -252,11 +253,17 @@ class Chan:
                             adapters=adapters, ack=ack, error=error[:240] or None)
 
     def smb_tunnel_put(self, on: bool) -> bool:
+        """Резолвер администратора — служба хоста основы: гостю отказ до тела.
+        Отказ записи настроек — той же причиной, что отказ тела без своей
+        (`smb` со словами отказа): тумблер не переставлен, записи не тронуты."""
+        host_only(self.p.site.guest())
         try:
             return self.smb.put(on)
         except ServiceError as e:
             data: dict[str, object] = dict(getattr(e, "data", None) or {})
             raise ApiError("failed", {"why": str(getattr(e, "why", "") or SMB), "detail": str(e), **data}) from None
+        except self.p.site.settings_error as e:
+            raise ApiError("failed", {"why": SMB, "detail": str(e)}) from None
 
 
 def _int(raw: object) -> int:

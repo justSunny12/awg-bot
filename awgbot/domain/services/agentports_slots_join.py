@@ -202,7 +202,7 @@ def conf(services) -> Conf:
                 link_cidrs=config.ROUTING_LINK_CIDRS, gw_interface=config.ROUTING_GW_INTERFACE,
                 lan_slots=lanspace.MAX_SLOTS, updates_repo=config.UPDATES_REPO,
                 installed_version=config.INSTALLED_VERSION, admin_id=config.ADMIN_ID,
-                server_bot=getattr(services, "bot_username", "") or "",
+                server_bot=getattr(services, "bot_username", "") or "", guest=bool(config.GUEST),
                 admin=_admin_descriptor(services), adapters=_adapters(services))
 
 

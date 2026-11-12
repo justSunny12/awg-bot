@@ -20,6 +20,7 @@ from awgbot.agent.kernel import state, tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.slots.chan.ops import Chan, DnsError, Ports
+from awgbot.agent.updates.fleet.store import Store as FleetStore
 
 T0 = datetime(2026, 11, 12, 12, 0, 0, tzinfo=STORE_TZ)
 ADMIN_ID = 12345
@@ -61,6 +62,9 @@ class World:
     resolver: bool = True
     filter_on: bool = True
     channel_port: int = 8787
+    guest: bool = False                                  # гостевой экземпляр второго сервера
+    settings_refuse: str = ""                            # запись настроек отказывает этими словами
+    updates_forgot: list[int] = field(default_factory=list)
 
 
 class Slots:
@@ -237,7 +241,13 @@ class Dns:
         return ["10.8.1.0/24"]
 
 
+class SettingsRefused(RuntimeError):
+    """Запись настроек стенда не удалась (как отказ записи настроек установки)."""
+
+
 class Site:
+    settings_error = SettingsRefused
+
     def __init__(self, w: World) -> None:
         self.w = w
 
@@ -254,6 +264,8 @@ class Site:
         return self.w.smb
 
     def smb_set(self, on: bool) -> None:
+        if self.w.settings_refuse:
+            raise SettingsRefused(self.w.settings_refuse)
         self.w.smb = on
 
     def server_host(self) -> str:
@@ -267,6 +279,9 @@ class Site:
 
     def smb_fail_pause(self) -> float:
         return 600.0
+
+    def guest(self) -> bool:
+        return self.w.guest
 
 
 class Hooks:
@@ -315,6 +330,18 @@ class Hooks:
         self._c().store.put("admin_dns_failed_once", value)
 
 
+class Updates:
+    """Набор обновлений — его хранилищем над той же базой, как модуль обновлений."""
+
+    def __init__(self, w: World, kernel: Kernel) -> None:
+        self.w = w
+        self.store = FleetStore(kernel)
+
+    def forget(self, slot: int) -> None:
+        self.w.updates_forgot.append(int(slot))
+        self.store.put_dict(f"gwupd_{int(slot)}", {})
+
+
 class Stand:
     def __init__(self, path: Path) -> None:
         self.kernel = Kernel(path, busy_timeout_ms=50)
@@ -326,7 +353,8 @@ class Stand:
         self.w = World()
         self.hooks = Hooks(self.w)
         self.ports = Ports(slots=Slots(self.w), mail=Mail(), reserve=Reserve(self.w), backups=Backups(self.w),
-                           host=Host(self.w), dns=Dns(self.w), site=Site(self.w), hooks=self.hooks)
+                           host=Host(self.w), dns=Dns(self.w), site=Site(self.w), hooks=self.hooks,
+                           updates=Updates(self.w, self.kernel))
         self.chan = Chan(self.kernel, clock=self.clock, ports=self.ports)
         self.hooks.chan = self.chan
 

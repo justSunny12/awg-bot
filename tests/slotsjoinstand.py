@@ -274,7 +274,8 @@ class Stand:
         self.w = World()
         self.conf = Conf(gateways_max=3, link_ports=[p for _i, p, _c in LINKS.values()],
                          link_cidrs=[c for _i, _p, c in LINKS.values()], gw_interface="awglink", lan_slots=15,
-                         updates_repo="", installed_version="4.9.0", admin_id=12345, server_bot="DUMMY_bot")
+                         updates_repo="", installed_version="4.9.0", admin_id=12345, server_bot="DUMMY_bot",
+                         guest=False)
         self.ports = Ports(devices=Devices(self.w), identity=Identity(self.w), host=Host(self.w), slots=Slots(self.w),
                            fleet=Fleet(self.w), conf=lambda: self.conf)
         self.join = Join(self.kernel, clock=self.clock, ports=self.ports)

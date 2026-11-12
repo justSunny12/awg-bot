@@ -27,7 +27,8 @@ class Api(Protocol):
     @act(time="script")
     def provision(self) -> str:
         """Развернуть обвязку доступа через шлюзы на сервере и поднять линк.
-        Ответ — хвост вывода скрипта. Отказ — `failed{why: script}`."""
+        Ответ — хвост вывода скрипта. Отказ — `failed{why: script}`; гостевой
+        экземпляр — `failed{why: guest}`."""
 
     @act(time="script")
     def switch(self, slot: SlotId) -> None:
@@ -89,4 +90,5 @@ class Api(Protocol):
     @act(time="script")
     def lists_refresh(self) -> None:
         """Обновить общие списки адресов из источников — как это делает такт:
-        в свой срок; между сроками при непустом кэше ничего не скачивается."""
+        в свой срок; между сроками при непустом кэше ничего не скачивается.
+        Гостевой экземпляр — `failed{why: guest}`."""
