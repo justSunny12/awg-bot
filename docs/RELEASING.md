@@ -142,8 +142,15 @@ GitHub `vX.Y.Z.P — …`.
   `infra/admindns.py`, переезд, файервол ВПС — `infra/nftguard/`, пакеты
   сервисного слоя `domain/services/gateway_link/` (слоты, линк, смена ключей
   линка и токена бота шлюза) и `domain/services/traffic/` (опрос трафика,
-  лимиты, бонус), резервная копия — `domain/backup/` (состав, метка, план,
-  слияние, восстановление), `domain/services/backups.py`,
+  лимиты, бонус), резервная копия — модуль агента `agent/backups/` (секрет
+  шифрования, снимок базы и состав копии, запись и ротация, осмотр копии из
+  чата, план и запуск восстановления, копия на почту и по событию, кто держит
+  копию, ожидание шлюзов после восстановления; кроме `relay.py` — ниже, в
+  общем коде) и `domain/backup/` (метка `meta.py`, слияние `merge/`; файлы
+  `crypto.py`, `archive.py`, `inspect.py`, `plan.py`, `restore.py` только
+  собирают прежние имена из модуля агента — правка тела идёт в файл агента),
+  `domain/services/backups.py` (уведомления и тексты копий; сами действия —
+  в модуле агента через `domain/services/agentports_backups.py`),
   `runtime/scheduler/backup.py`, `handlers/restore.py`, `bot/sections/backup.py`,
   `domain/services/gwchannel/keep.py` (приём настроек шлюза) и `tools/snapshot.py`,
   `tools/check_backup.py`, `tools/restore_merge.py`, `tools/restore_release.py` (у шлюза бэкапов нет),
@@ -173,10 +180,15 @@ GitHub `vX.Y.Z.P — …`.
   полный прогон в конце сопряжения — в `script.py`), сопряжение на агенте — `domain/gateway/join.py`,
   `runtime/linkclient/join.py`, `runtime/main/join.py` (режим сопряжения без
   Telegram; сам пакет `runtime/main/` — общий) и `tools/join.py` (`awg-bot
-  join` на шлюзе), тексты и
+  join` на шлюзе), шлюз без бота — `runtime/gwmail.py` (уведомления письмом
+  и в журнал) и `tools/gwjoined.py` (признак «подключён» для `awg-bot
+  reconfigure`), тексты и
   клавиатуры агента, `runtime/scheduler/gateway.py` — планировщик роли gateway) — одна
   строка `gw`. Общий код (`domain/selfupdate/`, выпуски на GitHub `agent/updates/github/` с прежним
-  путём `infra/updates/`, `common.py`,
+  путём `infra/updates/`, договор модуля обновлений `agent/updates/api.py` и `model.py` (тел в нём
+  пока нет), правило «что едет письмом» `common/alertmail.py` (запасное письмо
+  бота и письмо шлюза без бота), передача копии сервера частями через канал шлюза `agent/backups/relay.py` с прежним
+  путём `domain/backup/relay.py` (нарезку на шлюзе и сборку на сервере правят вместе), `common.py`,
   `handlers/stale.py` — обработчик устаревших кнопок, его включают оба бота,
   `bot/routers.py` — роутеры и диспетчер обеих ролей, `bot/paging.py` —
   листание списков, `bot/sections/` — общие разделы настроек обеих ролей,
