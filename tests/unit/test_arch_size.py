@@ -33,6 +33,12 @@ START_PIN = ("78f0469aa56b7abbb281f613dc56ab7666dcc2dfb3feae81919ec0587b86d3e3",
 MOVED_AS_IS: dict[str, tuple[str, int]] = {
     "awgbot/agent/reserve/quorum/candidate.py": ("awgbot/domain/services/reserve/quorum/candidate.py", 542),
 }
+# Модуль, который целиком выведен из файла данных: порог к нему не относится — ответственность у него одна
+# по построению, а равенство файла выводу генератора сверяет свой сторож (он назван рядом с путём). Перечень
+# закрыт: написанный руками файл сюда не вписывается.
+GENERATED: dict[str, str] = {
+    "awgbot/proto/events.py": "tests/unit/test_events_catalog.py — вывод tests/eventsgen.py из events.toml",
+}
 # пути от корня репозитория: каталог — всё внутри, файл — он сам
 NEW = ("awgbot/proto/", "awgbot/render/", "awgbot/core/", "awgbot/agent/__init__.py",
        "awgbot/common/log.py", "awgbot/common/timeouts.py")
@@ -67,7 +73,7 @@ def overgrown(sizes: dict[str, int], legacy: dict[str, int]) -> list[str]:
     """Нарушения: длинный файл вне списка и файл, выросший сверх записанного."""
     out = []
     for path, n in sorted(sizes.items()):
-        if n <= LIMIT:
+        if n <= LIMIT or path in GENERATED:
             continue
         if path not in legacy:
             out.append(f"{path}: {n} строк > {LIMIT} — подели на модули пакета")
@@ -122,6 +128,17 @@ def test_only_files_that_existed_before_the_move_are_in_the_size_list():
     hidden = newcomers(list(_legacy()), start_modules())
     assert not hidden, ("в списке размера файл, которого не было на начало переезда, — подели его:\n"
                         + "\n".join(hidden))
+
+
+def test_a_generated_module_is_exempt_only_while_its_generator_guard_exists():
+    """Выведенный модуль порог не держит, пока его сверяет сторож генератора: без сторожа запись —
+    разрешение писать длинный файл руками."""
+    for path, guard in GENERATED.items():
+        assert (ROOT / path).is_file(), f"{path}: файла нет — убери строку"
+        test_file = ROOT / guard.split(" — ", 1)[0]
+        assert test_file.is_file() and "eventsgen" in test_file.read_text(encoding="utf-8"), (path, guard)
+    assert overgrown({"awgbot/proto/events.py": LIMIT + 300, "awgbot/proto/other.py": LIMIT + 1}, {}) == [
+        f"awgbot/proto/other.py: {LIMIT + 1} строк > {LIMIT} — подели на модули пакета"]
 
 
 def test_the_size_list_guards_catch_padding_and_newcomers():
