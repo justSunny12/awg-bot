@@ -140,9 +140,12 @@ async def run_guest() -> None:
                 and await asyncio.to_thread(services.guest_tg_may_take, ctl.tg_go, ctl.tg_foreign_ack or again) \
                 and not (not again and await _hook_taken_away(wh, bot, services, ctl)):
             # слово бота резерва (не при пульте у основы); с журналом — только держателем
+            first_take = not await asyncio.to_thread(services.guest_hook_was_set)   # первый вебхук этого переезда
             if await wh.set_webhook(bot, dp):
                 tg_set.set()
                 await asyncio.to_thread(services.guest_hook_set_mark)
+                if first_take:
+                    await _tell_admin_moved(bot, services)
                 watch_due = asyncio.get_running_loop().time() + await _watch_delay(services)
                 if again:
                     await _retake_done(ctl, services)
@@ -259,6 +262,21 @@ def _retake_begin(ctl, tg_set: asyncio.Event) -> bool:
         tg_set.clear()
         log.info("гость: основа отдала Telegram — ставлю вебхук снова")
     return True
+
+
+async def _tell_admin_moved(bot, services) -> None:
+    """Бот основы только что стал отвечать отсюда: её администратору — почему и с какого момента
+    пользователи и бот на резерве и как их вернуть. Один раз на переезд (первая постановка
+    вебхука: отметка о ней живёт в хранилище гостя и переживает его перезапуск); переезд кнопкой
+    молчит — администратор нажал её сам. Не ушло — строка в журнал: переезд от этого не зависит."""
+    try:
+        from awgbot.bot.notifier import notify_one
+        from awgbot.bot.texts.reserve import guest as gt
+        text = gt.moved_here(await asyncio.to_thread(services.guest_state))
+        if text:
+            await notify_one(bot, config.ADMIN_ID, text)
+    except Exception as e:                                # noqa: BLE001
+        log.warning("гость: администратору основы о переезде не сказано: %s", e)
 
 
 async def _watch_delay(services) -> float:
