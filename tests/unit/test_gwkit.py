@@ -186,7 +186,8 @@ def test_dist_archive_matches_release_layout():
     for must in ("./awgbot/__main__.py", "./awg-bot.sh", "./install/awg-bot-install.sh",
                  "./install/lib/update.sh", "./install/lib/rollback.sh", "./install/lib/restore.sh",
                  "./install/routing-gw-setup.sh", "./install/routing-link-setup.sh",
-                 "./install/awg.lock", "./requirements.txt", "./conf/app.yaml"):
+                 "./install/awg.lock", "./requirements.txt", "./conf/app.yaml",
+                 "./awgbot/proto/owners.toml", "./awgbot/proto/events.toml"):
         assert must in names, must
     assert not any("__pycache__" in n or n.endswith(".pyc") for n in names)
     assert not any(n.startswith("./venv") or n.startswith("./.venv") or n.startswith("./tests")

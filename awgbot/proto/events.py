@@ -7,6 +7,9 @@
 импорте, а не теряется в строке.
 
 Текста здесь нет: слова для человека рисует тот, кто событие показывает.
+
+Файл — вывод генератора из каталога `events.toml` (`python -m tests.eventsgen`):
+имя и варианты заводятся записью каталога, руками модуль не правят.
 """
 from __future__ import annotations
 
@@ -256,7 +259,8 @@ evt_health_resource_high: Final = "evt_health_resource_high"
 evt_health_resource_recovered: Final = "evt_health_resource_recovered"
 evt_health_startup_remarks: Final = "evt_health_startup_remarks"
 
-# ── service ─────────────────────────────────────────────────────────────────
+# ── service ───────────────────────────────────────────────────────────────────
+evt_service_action_log_trimmed: Final = "evt_service_action_log_trimmed"
 evt_service_admin_access_changed: Final = "evt_service_admin_access_changed"
 
 # имя → его варианты (пусто — вариантов нет)
@@ -445,6 +449,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_health_resource_high: ("cpu", "ram", "disk"),
     evt_health_resource_recovered: ("cpu", "ram", "disk"),
     evt_health_startup_remarks: (),
+    evt_service_action_log_trimmed: (),
     evt_service_admin_access_changed: ("first", "added", "replaced", "dropped"),
 }
 

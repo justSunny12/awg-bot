@@ -302,7 +302,7 @@ conf = "int"
 # ── gateway ─────────────────────────────────────────────────────────────────────
 
 [evt_gateway_bot_token_switched]
-side = "server"
+side = "gateway"
 
 [evt_gateway_catchup_failed]
 side = "server"
@@ -312,7 +312,7 @@ variants = ["retry", "final"]
 side = "server"
 
 [evt_gateway_cfg_applied]
-side = "server"
+side = "gateway"
 
 [evt_gateway_config_drift]
 side = "server"
@@ -350,7 +350,7 @@ side = "gateway"
 side = "gateway"
 
 [evt_gateway_question_pending]
-side = "server"
+side = "gateway"
 
 [evt_gateway_rekey_declined]
 side = "server"
@@ -369,13 +369,13 @@ variants = ["not_raised", "commit_failed", "timeout", "restart", "refused"]
 side = "gateway"
 
 [evt_gateway_reverted]
-side = "server"
+side = "gateway"
 
 [evt_gateway_tg_route_healed]
 side = "gateway"
 
 [evt_gateway_tg_via_reserve]
-side = "server"
+side = "gateway"
 
 [evt_gateway_token_apply_failed]
 side = "server"
@@ -390,14 +390,14 @@ side = "gateway"
 side = "gateway"
 
 [evt_gateway_update_failed]
-side = "server"
+side = "gateway"
 variants = ["retry", "final", "refused"]
 
 [evt_gateway_updated]
 side = "gateway"
 
 [evt_gateway_uplink_apply_failed]
-side = "server"
+side = "gateway"
 
 [evt_gateway_uplink_declined]
 side = "server"
@@ -1366,6 +1366,8 @@ ttl = "24h"
 remarks = "list<str>"
 
 # ── service ─────────────────────────────────────────────────────────────────────
+
+[evt_service_action_log_trimmed]
 
 [evt_service_admin_access_changed]
 variants = ["first", "added", "replaced", "dropped"]

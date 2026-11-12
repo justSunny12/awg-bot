@@ -50,3 +50,8 @@ def test_built_package_contains_every_install_script(tmp_path):
     expected |= {"awg.lock"}          # версия awg прибита к поставке (ROADMAP п.8)
     missing = expected - shipped
     assert not missing, f"не доехали до поставки: {sorted(missing)}"
+
+    # реестр владения и каталог событий — данные пакета, а не код: их читают загрузчики
+    # пакета; гостевой экземпляр запускается из того же каталога установки
+    data = {"./awgbot/proto/owners.toml", "./awgbot/proto/events.toml"}
+    assert data <= set(names), f"не доехали до поставки: {sorted(data - set(names))}"
