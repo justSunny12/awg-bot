@@ -271,7 +271,7 @@ def test_rekey_is_busy_while_the_slot_is_joining(st):
         st.w.joins[1] = {"state": state}
         with pytest.raises(ApiError) as e:
             st.rekey.rekey(1)
-        assert e.value.data["why"] == m.BUSY, state
+        assert e.value.data["why"] == m.JOINING, state
     st.w.joins[1] = {"state": "done"}
     assert st.rekey.rekey(1).stage == "staged"
 

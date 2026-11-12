@@ -5,7 +5,7 @@ import secrets
 from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.slots.link._ports import Rec, log, refuse
-from awgbot.agent.slots.model import BUSY, FLEET, LINK, OLD_AGENT, REKEY_ACTIVE
+from awgbot.agent.slots.model import FLEET, JOINING, LINK, OLD_AGENT, REKEY_ACTIVE
 from awgbot.agent.slots.rekey._state import REKEY_CANCEL_KEY
 from awgbot.agent.slots.rekey.live import _REKEY_LOCK
 
@@ -49,7 +49,7 @@ def stage_now(m: Rekey, slot_id: int, auto: str = "") -> Rec:
     if auto != "join" and joining and nb.gwjoin(gw.id).get("state") in ("waiting", "connected",
                                                                         "accepted", "closing"):
         # слот в сопряжении (замена, «Настроить заново»): ключи линка ведёт оно
-        raise refuse("Идёт подключение шлюза командой — дождись итога или отмени его", BUSY)
+        raise refuse("Идёт подключение шлюза командой — дождись итога или отмени его", JOINING)
     for other in m.p.rows.gateways():
         # сопряжение (join) — новый линк, трафика ещё не несёт: чужая смена ему не помеха
         if auto != "join" and other.id != gw.id and h.gateway_rekey_active(other.id):

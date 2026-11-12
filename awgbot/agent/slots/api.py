@@ -66,8 +66,11 @@ class Api(Protocol):
     def rekey(self, slot: SlotId) -> Rekey:
         """Выпустить новые ключи линка; живые не тронуты, пока шлюз не
         согласится. Шлюз не на связи — предложение уйдёт при подключении.
-        Смена уже идёт — `failed{why: rekey_active}`; шлюз смены каналом не
-        умеет — `failed{why: old_agent}`."""
+        Смена уже идёт — `failed{why: rekey_active}` (у другого слота — с его
+        номером в `data.slot`); шлюз смены каналом не умеет —
+        `failed{why: old_agent}`; идёт подключение шлюза командой —
+        `failed{why: joining}`; идёт набор обновлений — `failed{why: fleet}`;
+        ключи не выпущены — `failed{why: link}` с ответом скрипта в `data.detail`."""
 
     @act(time="script")
     def rekey_cancel(self, slot: SlotId) -> None:
