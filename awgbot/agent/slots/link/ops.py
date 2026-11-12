@@ -1,11 +1,13 @@
 """ops.py — слоты шлюзов на сервере: строки слотов, имена для текстов, линк и его
-скрипт, переключение трафика, пинг, состояние для экранов, расхождение
-конфигурации по снимку канала.
+скрипт, пинг, состояние для экранов, расхождение конфигурации по снимку канала.
 
-Тела — функциями по частям (`_rows`, `_switch`, `_ping`, `_screen`, `_script`,
-`_drift`); здесь — исполнитель с прежними именами для прежнего слоя (ответы —
-прежние объекты и словари, отказы — `ServiceError` прежними словами) и операции
-договора слотов `list`, `get` в его типах.
+Тела — функциями по частям (`_rows`, `_ping`, `_screen`, `_script`, `_drift`);
+здесь — исполнитель с прежними именами для прежнего слоя (ответы — прежние
+объекты и словари, отказы — `ServiceError` прежними словами) и операции договора
+слотов `list`, `get` в его типах.
+
+Состав слотов для автомата, активный слот и переключение — маршрутизации: слоты
+спрашивают её портом `Hooks` в прежней форме вызова.
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from typing import Any, Final, Optional
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import Notification
-from awgbot.agent.slots.link import _drift, _ping, _rows, _screen, _script, _switch
+from awgbot.agent.slots.link import _drift, _ping, _rows, _screen, _script
 from awgbot.agent.slots.link._ports import HostError, HostUnavailable, Ports, Rec, ScriptError
 from awgbot.agent.slots.link.live import Live
 from awgbot.agent.slots.link.store import Store, slot_key
@@ -46,13 +48,14 @@ class Link:
         """Секунд от момента хранения до «сейчас» по абсолютному времени; не разбирается — `ValueError`."""
         return self.clock.now().timestamp() - self.clock.parse(iso).timestamp()
 
+    # ── маршрутизация: активный слот и переключение ─────────────────────────
+    def active_gateway(self) -> Any:
+        return self.p.h.active_gateway()
+
+    def switch(self, slot_id: int, *, manual: bool, wait: bool = False) -> Any:
+        return self.p.h.gateway_switch(slot_id, manual=manual, wait=wait)
+
     # ── слоты ───────────────────────────────────────────────────────────────
-    def rt_slots(self) -> list[Any]:
-        return _rows.rt_slots(self)
-
-    def active_gateway(self, slots: list[Any] | None = None) -> Any:
-        return _rows.active_gateway(self, slots)
-
     def preferred_gateway(self) -> Any:
         return _rows.preferred_gateway(self)
 
@@ -99,13 +102,6 @@ class Link:
     def ssh_allow(self) -> list[str]:
         return _rows.ssh_allow(self)
 
-    # ── переключение ────────────────────────────────────────────────────────
-    def switch(self, slot_id: int, *, manual: bool, wait: bool = False) -> Any:
-        return _switch.gateway_switch(self, slot_id, manual=manual, wait=wait)
-
-    def switch_now(self, slot_id: int, *, manual: bool) -> Any:
-        return _switch.switch_now(self, slot_id, manual=manual)
-
     # ── пинг и внешний адрес ────────────────────────────────────────────────
     def ping_forget(self, slot_id: int) -> None:
         _ping.ping_forget(self, slot_id)
@@ -128,9 +124,6 @@ class Link:
     # ── экраны ──────────────────────────────────────────────────────────────
     def gateway_states(self) -> list[dict[str, Any]]:
         return _screen.gateway_states(self)
-
-    def routing_admin_status(self) -> Optional[dict[str, Any]]:
-        return _screen.routing_admin_status(self)
 
     def screen_state(self, slot_id: int, *, lazy_ping: bool = True) -> dict[str, Any]:
         return _screen.screen_state(self, slot_id, lazy_ping=lazy_ping)

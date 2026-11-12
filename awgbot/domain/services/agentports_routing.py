@@ -3,9 +3,11 @@ agentports_routing.py — порты модуля маршрутизации а�
 
 Каждая операция зовёт прежний метод `services` по имени в момент вызова: тесты
 и сборки подменяют методы на экземпляре (`_probe_slot`, `_rt_window_size`,
-`reconcile_routing`, `routing_engaged`, `db.gateways`, …), и подмена доходит до
+`reconcile_routing`, `routing_engaged`, `rt_slots`, `routing_link_ok`, `SWITCH_WAIT_S`,
+`guest_rf_spare`, `db.gateways`, …), и подмена доходит до
 модуля. Шаги, которые прежний слой подменяет у самой маршрутизации, модуль зовёт
-через порт `Hooks`. Хост — объекты прежних фасадов (`infra.routing`, `common.settings`):
+через порты `Hooks` и `ActiveHooks` (состав слотов, ожидание замка переключения,
+«линк в порядке»). Хост — объекты прежних фасадов (`infra.routing`, `common.settings`):
 функции фасада модуль берёт по имени в момент вызова. Где прежний код спрашивал
 `hasattr(self, …)` о соседе, порт отвечает `None`, если соседа нет.
 
@@ -59,18 +61,14 @@ class _Slots:
     def __init__(self, services) -> None:
         self._s = services
 
-    def rt_slots(self) -> list:
-        return self._s.rt_slots()
-
-    def active(self, slots: list | None = None):
-        # без аргумента, когда состав не назван: подмены в тестах — `lambda: …`
-        return self._s.active_gateway() if slots is None else self._s.active_gateway(slots)
-
     def preferred(self):
         return self._s.preferred_gateway()
 
     def gateways(self) -> list:
         return self._s.db.gateways()
+
+    def slot(self, slot):
+        return self._s._gw_slot(slot)
 
     def ensure_policy(self) -> None:
         self._s._ensure_gateway_policy()
@@ -97,9 +95,6 @@ class _Slots:
     def virtual(self, gw):
         return self._s._gw_virtual(gw) if hasattr(self._s, "_gw_virtual") else None
 
-    def switch(self, slot: int):
-        return self._s.gateway_switch(slot, manual=True)
-
     def minus(self, slot: int, rx: int, tx: int) -> tuple[int, int]:
         return self._s.channel.minus(slot, rx, tx)
 
@@ -114,6 +109,12 @@ class _Reserve:
 
     def is_spare(self, gw):
         return bool(self._s.rt_is_spare(gw)) if hasattr(self._s, "rt_is_spare") else None
+
+    def guest_spare(self):
+        return self._s.guest_rf_spare() if callable(getattr(self._s, "guest_rf_spare", None)) else None
+
+    def peer_slot(self):
+        return self._s.rt_peer_slot() if callable(getattr(self._s, "rt_peer_slot", None)) else None
 
     def spare_verdict(self, gw, active: bool) -> str:
         return self._s._spare_verdict(gw, active)
@@ -227,6 +228,21 @@ class _Hooks:
         return self._s.routing_probe()
 
 
+class _ActiveHooks:
+    def __init__(self, services) -> None:
+        self._s = services
+
+    def rt_slots(self) -> list:
+        return self._s.rt_slots()
+
+    def switch_wait(self) -> float:
+        # значение класса прежнего слоя: тесты подменяют его на экземпляре
+        return self._s.SWITCH_WAIT_S
+
+    def link_ok(self) -> bool:
+        return self._s.routing_link_ok()
+
+
 def conf() -> Conf:
     return Conf(admin_id=config.ADMIN_ID, data_dir=config.DATA_DIR, lists_urls=tuple(config.ROUTING_LISTS_HOME_URLS),
                 enabled=bool(config.ROUTING_ENABLED), gw_interface=config.ROUTING_GW_INTERFACE,
@@ -244,4 +260,5 @@ def ports(services) -> Ports:
     from awgbot.infra import routing
     return Ports(routing=routing, settings=settings, host=_Host(), slots=_Slots(services), reserve=_Reserve(services),
                  devices=_Devices(services), identity=_Identity(services), conf=conf,
-                 denylist=lambda: config.routing_denylist(), hooks=_Hooks(services), live=live(services))
+                 denylist=lambda: config.routing_denylist(), hooks=_Hooks(services), live=live(services),
+                 active_hooks=_ActiveHooks(services))

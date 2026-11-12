@@ -1,6 +1,6 @@
-"""_rows.py — слоты шлюзов: состав для маршрутизации, активный, предпочтительный и
-первый слот, имя и подпись для текстов, номер нового слота, строка нового слота и
-замена устройства в нём, конфиг аплинка, адреса администратора."""
+"""_rows.py — слоты шлюзов: предпочтительный и первый слот, имя и подпись для текстов,
+номер нового слота, строка нового слота и замена устройства в нём, конфиг аплинка,
+адреса администратора."""
 from __future__ import annotations
 
 import html
@@ -13,37 +13,6 @@ from awgbot.render.slots import gateways_full
 
 if TYPE_CHECKING:
     from awgbot.agent.slots.link.ops import Link
-
-RT_ACTIVE_KEY = "routing_active_gateway"
-
-
-def rt_slots(m: Link) -> list[Any]:
-    """Слоты для маршрутизации: из БД и последним виртуальный — у гостя на резерве
-    запасной «шлюзы резерва» (reserve/rfzone), у хоста «шлюзы второго сервера»
-    (reserve/rfpeer): последний кандидат, не липкий."""
-    slots = list(m.p.rows.gateways())
-    spare = m.p.nb.guest_rf_spare() if m.p.nb.has("guest_rf_spare") else None
-    if spare is None and m.p.nb.has("rt_peer_slot"):
-        spare = m.p.nb.rt_peer_slot()                    # у хоста — «шлюзы второго сервера» (reserve/rfpeer)
-    if spare is not None and slots:
-        slots.append(spare)
-    return slots
-
-
-def active_gateway(m: Link, slots: list[Any] | None = None) -> Any:
-    """Слот, который несёт трафик: из состояния; ключа нет или слот убран —
-    первый по порядку (предпочтительный, затем номер). slots — уже
-    прочитанный состав (такт живости: активный — из того же списка)."""
-    slots = m.p.h.rt_slots() if slots is None else slots
-    if not slots:
-        return None
-    raw = m.store.get(RT_ACTIVE_KEY)
-    if raw:
-        for g in slots:
-            if str(g.id) == raw:
-                return g
-    return slots[0]
-
 
 def preferred_gateway(m: Link) -> Any:
     return next((g for g in m.p.rows.gateways() if g.preferred), None)

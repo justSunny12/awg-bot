@@ -49,7 +49,7 @@ def routing_probe(self: "Routing") -> str:
     пользователи (метка фичи, таблица фичи). Отдельно от routing_link_ok, чтобы
     было видно, где реальные пинги, а где чтение кэша."""
     targets, port = _rt_probe_targets(self)
-    active = self.p.slots.active()
+    active = self.active_gateway()
     return self.p.routing.probe_gateway(list(targets), port,
                                         iface=active.link_if if active else "")
 

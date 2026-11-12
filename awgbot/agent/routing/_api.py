@@ -23,8 +23,8 @@ def failed(why: str, **data: object) -> ApiError:
 def state(r: "Routing") -> RoutingState:
     """Из настроек, кэша самопроверки обвязки, записанного активного и окна замеров."""
     working, why = r.routing_status()
-    slots = r.p.slots.rt_slots()
-    active = r.p.slots.active(slots)
+    slots = r.rt_slots()
+    active = r.active_gateway(slots)
     switched = r.store.get_state(r._RT_SWITCHED_KEY) or ""
     standby = []
     for g in slots:
@@ -49,12 +49,12 @@ def provision(r: "Routing") -> str:
 
 
 def switch(r: "Routing", slot: SlotId) -> None:
-    """Тело переключения — у модуля слотов; слота нет — `no_slot`, замок занят
+    """Тело переключения — своё, рукой; слота нет — `no_slot`, замок занят
     автоматом — `busy`, отказ обвязки — `script`."""
     if not any(int(g.id) == int(slot) for g in r.p.slots.gateways()):
         raise failed(NO_SLOT)
     try:
-        r.p.slots.switch(slot)
+        r.gateway_switch(slot, manual=True)
     except ServiceError as e:
         raise failed(BUSY, detail=str(e)) from None
     except r.p.routing.RoutingError as e:

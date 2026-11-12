@@ -1,8 +1,7 @@
-"""_screen.py — состояние слотов для экранов: строки списка, сводка шапки
-администратора, карточка слота."""
+"""_screen.py — состояние слотов для экранов: строки списка, карточка слота."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from awgbot.agent.kernel.transit import ServiceError
 
@@ -41,40 +40,6 @@ def gateway_states(m: Link) -> list[dict[str, Any]]:
             "join": nb.gwjoin_card(g.id) if nb.has("gwjoin_card") else {},
         })
     return out
-
-
-def routing_admin_status(m: Link) -> Optional[dict[str, Any]]:
-    """Сводка для строки РФ-доступа в шапке админа: работает ли, кто несёт
-    трафик, что с резервом. Без единого exec: шапка рисуется из кэша, а
-    возраст хендшейка ей не нужен — живость слотов уже посчитал тик.
-    None — слотов нет."""
-    nb = m.p.nb
-    slots = m.p.rows.gateways()
-    if not slots:
-        return None
-    active = m.active_gateway()
-
-    def _name(g: Any) -> str:
-        if m.virtual(g):
-            return g.label or f"шлюз {g.id}"             # «шлюзы «Beta»» — устройства нет
-        dev = m.p.rows.get_device(g.device_id)
-        name = dev.name if dev is not None else f"шлюз {g.id}"
-        return f"{name} ({g.label})" if g.label else name
-
-    standby = []
-    for g in slots:
-        if active is not None and g.id == active.id:
-            continue
-        unavailable = nb.rt_unavailable(g.id)
-        up = int(m.store.get(f"routing_gw_{g.id}_up_streak") or 0)
-        alive = up >= nb.rt_up_streak() and not unavailable
-        standby.append({"name": _name(g), "slot": g.id,
-                        "state": "alive" if alive else ("dead" if unavailable else "unknown")})
-    return {"ok": nb.routing_link_ok(),
-            "active": _name(active) if active is not None else "",
-            "active_slot": active.id if active is not None else 0,
-            "active_virtual": bool(active is not None and m.virtual(active)),
-            "standby": standby}
 
 
 def screen_state(m: Link, slot_id: int, *, lazy_ping: bool = True) -> dict[str, Any]:

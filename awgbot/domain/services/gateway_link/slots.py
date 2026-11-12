@@ -1,12 +1,15 @@
 """slots.py — слоты шлюзов, переключение трафика, пинг, состояние для экранов.
 
-Тело — у модуля слотов агента (`agent/slots/link/`); здесь прежние имена
-методов и имена ключей, которые читают маршрутизация, резерв и экраны.
+Тело — у модуля слотов агента (`agent/slots/link/`); состав слотов для автомата,
+активный слот, переключение и сводка шапки — у модуля маршрутизации
+(`agent/routing/_active.py`). Здесь прежние имена методов и имена ключей, которые
+читают маршрутизация, резерв и экраны (ключи — те же объекты, что у маршрутизации).
 """
 
 from __future__ import annotations
 
 from typing import Optional
+from awgbot.agent.routing import _active
 from awgbot.agent.slots.link.ops import Link
 from . import slotkeys
 
@@ -14,17 +17,17 @@ from . import slotkeys
 class SlotsMixin:
     """Слоты шлюзов, переключение трафика, пинг, состояние для экранов."""
     # ── слоты ────────────────────────────────────────────────────────────────
-    _RT_ACTIVE_KEY = "routing_active_gateway"
+    _RT_ACTIVE_KEY = _active.RT_ACTIVE_KEY
 
     def rt_slots(self) -> list:
         """Слоты для маршрутизации: из БД и последним виртуальный — у гостя на резерве
         запасной «шлюзы резерва», у хоста «шлюзы второго сервера»."""
-        return self.agent.link.rt_slots()
+        return self.agent.routing.own_rt_slots()
 
     def active_gateway(self, slots: list | None = None):
         """Слот, который несёт трафик: из состояния; ключа нет или слот убран —
         первый по порядку. slots — уже прочитанный состав."""
-        return self.agent.link.active_gateway(slots)
+        return self.agent.routing.active_gateway(slots)
 
     def preferred_gateway(self):
         return self.agent.link.preferred_gateway()
@@ -82,14 +85,14 @@ class SlotsMixin:
         self.agent.link.device_replace(slot_id, device_id)
 
     # ── переключение трафика ─────────────────────────────────────────────────
-    _RT_SWITCHED_KEY = "routing_switched_at"
+    _RT_SWITCHED_KEY = _active.RT_SWITCHED_KEY
 
-    SWITCH_WAIT_S = 2.0                # сколько кнопка ждёт замок переключения, занятый автоматом
+    SWITCH_WAIT_S = _active.SWITCH_WAIT_S   # сколько кнопка ждёт замок переключения, занятый автоматом
 
     def gateway_switch(self, slot_id: int, *, manual: bool, wait: bool = False):
         """Переложить трафик на слот под замком переключения; manual — рукой,
         wait — ждать замок сколько надо, иначе SWITCH_WAIT_S и отказ."""
-        return self.agent.link.switch(slot_id, manual=manual, wait=wait)
+        return self.agent.routing.gateway_switch(slot_id, manual=manual, wait=wait)
 
     # ── пинг до шлюза и его внешний IP: кэш на сутки, лениво ─────────────────
     _GW_PING_KEY = "routing_gw_ping"
@@ -120,7 +123,7 @@ class SlotsMixin:
 
     def routing_admin_status(self) -> Optional[dict]:
         """Сводка для строки РФ-доступа в шапке админа; None — слотов нет."""
-        return self.agent.link.routing_admin_status()
+        return self.agent.routing.routing_admin_status()
 
     def gateway_screen_state(self, slot_id: int, *, lazy_ping: bool = True) -> dict:
         """Состояние слота для карточек."""

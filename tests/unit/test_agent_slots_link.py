@@ -21,7 +21,7 @@ from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.kernel.transit import ServiceError
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots import model as m
-from awgbot.agent.slots.link._rows import RT_ACTIVE_KEY
+from awgbot.agent.routing._active import RT_ACTIVE_KEY
 from awgbot.agent.slots.link.store import slot_key
 from awgbot.agent.slots.mark._remove import REMOVED_KEY
 from awgbot.agent.slots.rekey._state import REKEY_KEY

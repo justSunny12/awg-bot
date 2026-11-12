@@ -1,16 +1,18 @@
 """ops.py — доступ через шлюзы на сервере: разрешения и устройства, личные списки,
-реконсиляция таблицы транзита, источники списков, живость слотов и переключение.
+реконсиляция таблицы транзита, источники списков, живость слотов, активный слот
+и переключение.
 
 Тела — функциями по частям (`_access`, `_domains`, `_tables`, `_sources`,
-`_probes`, `_window`, `_tick`, `_announce`, `_coldstart`, тексты — `_texts`);
+`_probes`, `_window`, `_tick`, `_announce`, `_coldstart`, `_active`, тексты — `_texts`);
 здесь — исполнитель с прежними именами для прежнего слоя (ответы — прежние,
 уведомления — `Notification` прежними словами) и операции договора (`api.py`)
 в его типах.
 
 Шаги, которые прежний слой даёт подменить на своём экземпляре (зонд слота, окно,
 сроки зондов, реконсиляция, кэш списков, признаки «доступна», «задействована»,
-замер активного), тело зовёт через порт `Hooks`: метод с прежним именем здесь
-идёт в порт, а тело шага — `own_…`, его и зовёт прежний метод.
+замер активного; состав слотов, ожидание замка переключения, «линк в порядке» —
+портом `ActiveHooks`), тело зовёт через порт: метод с прежним именем здесь идёт
+в порт, а тело шага — `own_…`, его и зовёт прежний метод.
 """
 from __future__ import annotations
 
@@ -20,17 +22,18 @@ from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import Notification
-from awgbot.agent.routing import _access, _api, _coldstart, _domains, _probes, _sources, _tables, _tick, _window
+from awgbot.agent.routing import (_access, _active, _api, _coldstart, _domains, _probes, _sources, _tables, _tick,
+                                  _window)
 from awgbot.agent.routing._domains import Added
-from awgbot.agent.routing._ports import (Conf, Devices, Facade, Host, Hooks, Identity, Ports, ProvisionFailed,
-                                         Reserve, Settings, Slots)
+from awgbot.agent.routing._ports import (ActiveHooks, Conf, Devices, Facade, Host, Hooks, Identity, Ports,
+                                         ProvisionFailed, Reserve, Settings, Slots)
 from awgbot.agent.routing.live import Live
 from awgbot.agent.routing.model import Counts, DeviceSwitch, Domain, Domains, DomainsAdded, RoutingState, Tell
 from awgbot.agent.routing.store import Store
 from awgbot.agent.slots.model import SlotId
 
-__all__ = ["Conf", "Devices", "Facade", "Host", "Hooks", "Identity", "Ports", "ProvisionFailed", "Reserve",
-           "Routing", "Settings", "Slots"]
+__all__ = ["ActiveHooks", "Conf", "Devices", "Facade", "Host", "Hooks", "Identity", "Ports", "ProvisionFailed",
+           "Reserve", "Routing", "Settings", "Slots"]
 
 T = TypeVar("T")
 
@@ -54,11 +57,11 @@ class Routing:
     _RT_ANNOUNCED_KEY = "routing_link_announced"
     _RT_LISTS_NEXT_KEY = "routing_lists_next"       # момент следующего похода за списками (с джиттером)
     _RT_LISTS_KEY = "routing_lists_updated_at"
-    _RT_HOLD_KEY = "routing_manual_hold"       # слот, на который переключили руками при отказе
+    _RT_HOLD_KEY = _active.RT_HOLD_KEY
     _RT_PEER_SLOT = 29                 # слот «шлюзы второго сервера» (reserve/rfpeer): объявления — свои
     _RT_BOOT_KEY = "routing_host_boot_id"      # boot_id хоста, виденный ботом
-    _RT_ACTIVE_KEY = "routing_active_gateway"
-    _RT_SWITCHED_KEY = "routing_switched_at"
+    _RT_ACTIVE_KEY = _active.RT_ACTIVE_KEY
+    _RT_SWITCHED_KEY = _active.RT_SWITCHED_KEY
     # Реконсиляция упала. Отдельный ключ, а не флаг рядом с источниками: там
     # «списки застыли», здесь «примениться не удалось», и чинятся они в разных
     # местах. Хранится текст ошибки — он же и есть половина диагноза.
@@ -112,6 +115,18 @@ class Routing:
     def routing_probe(self) -> str:
         return self._hook(lambda h: h.probe(), self.own_routing_probe)
 
+    def _active_hook(self, via: Callable[[ActiveHooks], T], own: Callable[[], T]) -> T:
+        return via(self.p.active_hooks) if self.p.active_hooks is not None else own()
+
+    def rt_slots(self) -> list[Any]:
+        return self._active_hook(lambda h: h.rt_slots(), self.own_rt_slots)
+
+    def switch_wait(self) -> float:
+        return self._active_hook(lambda h: h.switch_wait(), lambda: _active.SWITCH_WAIT_S)
+
+    def link_ok(self) -> bool:
+        return self._active_hook(lambda h: h.link_ok(), self.routing_link_ok)
+
     # тела этих шагов
     def own_probe_slot(self, gw: Any, *, active: bool) -> str:
         return _probes._probe_slot(self, gw, active=active)
@@ -139,6 +154,19 @@ class Routing:
 
     def own_routing_probe(self) -> str:
         return _probes.routing_probe(self)
+
+    def own_rt_slots(self) -> list[Any]:
+        return _active.rt_slots(self)
+
+    # ── активный слот и переключение ────────────────────────────────────────
+    def active_gateway(self, slots: list[Any] | None = None) -> Any:
+        return _active.active_gateway(self, slots)
+
+    def gateway_switch(self, slot_id: int, *, manual: bool, wait: bool = False) -> Any:
+        return _active.gateway_switch(self, slot_id, manual=manual, wait=wait)
+
+    def routing_admin_status(self) -> Optional[dict[str, Any]]:
+        return _active.routing_admin_status(self)
 
     # ── обвязка, разрешение, устройства ─────────────────────────────────────
     def routing_provisioned(self) -> bool:

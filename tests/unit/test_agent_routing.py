@@ -182,7 +182,7 @@ def test_device_switches_refuse_a_gateway_and_an_owner_without_access(st):
 
 # ── переключение и удержание ─────────────────────────────────────────────────
 
-def test_switch_by_hand_goes_to_the_slots_body_and_refuses_by_reason(st):
+def test_switch_by_hand_goes_to_its_own_body_and_refuses_by_reason(st):
     st.slot(1, preferred=1)
     st.slot(2)
     with pytest.raises(ApiError) as e:
@@ -194,7 +194,7 @@ def test_switch_by_hand_goes_to_the_slots_body_and_refuses_by_reason(st):
     assert _why(e) == m.BUSY
     st.w.busy = False
     st.r.switch(2)
-    assert st.w.calls_of("switch") == [("switch", 2)]
+    assert st.w.calls_of("switch_active") == [("switch_active", "awglink2")]
     assert st.r.state().active == 2
 
 

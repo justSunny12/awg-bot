@@ -90,17 +90,9 @@ class _Host:
         from awgbot.infra import awg
         return awg.read_server_params()
 
-    def switch_lock(self):
-        from awgbot.infra import routing
-        return routing.switch_lock
-
     def mutation_lock(self):
         from awgbot.infra import routing
         return routing.mutation_lock
-
-    def switch_active(self, link_if) -> None:
-        from awgbot.infra import routing
-        routing.switch_active(link_if)
 
     def peer_endpoint(self, link_if):
         from awgbot.infra import routing

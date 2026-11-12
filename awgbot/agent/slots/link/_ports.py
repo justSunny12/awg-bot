@@ -48,12 +48,6 @@ def refuse(text: str, why: str, **data: object) -> ServiceError:
     return e
 
 
-class Lock(Protocol):
-    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool: ...
-
-    def release(self) -> None: ...
-
-
 class Rows(Protocol):
     """Строки слотов (`gateways`) и устройств — прежние объекты строк."""
 
@@ -94,11 +88,7 @@ class Host(Protocol):
     def read_server_params(self) -> Rec:
         """Параметры интерфейса AWG сервера; не прочитан — любое исключение."""
 
-    def switch_lock(self) -> Lock: ...
-
     def mutation_lock(self) -> ContextManager[Any]: ...
-
-    def switch_active(self, link_if: str) -> None: ...
 
     def peer_endpoint(self, link_if: str) -> str | None:
         """Внешний адрес пира линка; отказ — `HostError`."""

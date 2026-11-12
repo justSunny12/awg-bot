@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from awgbot.agent.kernel import state, tables
+from awgbot.agent.kernel import tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
@@ -82,6 +82,26 @@ class World:
         return [c for c in self.calls if c[0] == name]
 
 
+class SwitchLock:
+    """Замок переключения: пока мир говорит «занят автоматом», рука его не получает."""
+
+    def __init__(self, w: World) -> None:
+        self.w = w
+        self._lock = threading.RLock()
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        return False if self.w.busy else self._lock.acquire(blocking, timeout)
+
+    def release(self) -> None:
+        self._lock.release()
+
+    def __enter__(self) -> Any:
+        return self._lock.__enter__()
+
+    def __exit__(self, *exc: Any) -> Any:
+        return self._lock.__exit__(*exc)
+
+
 class Facade:
     RoutingError = RoutingFailure
     PROBE_OK, PROBE_NO_PATH, PROBE_DOWN = "ok", "path", "down"
@@ -89,7 +109,7 @@ class Facade:
     def __init__(self, w: World) -> None:
         self.w = w
         self.mutation_lock = threading.RLock()
-        self.switch_lock = threading.RLock()
+        self.switch_lock = SwitchLock(w)
 
     def available(self) -> bool:
         return self.w.available
@@ -202,27 +222,23 @@ class Host:
 
 
 class Slots:
-    """Активный — по записанному ключу модуля, как у прежнего модуля слотов; рука пишет его же."""
+    """Строки слотов — словарь мира; слот по номеру, которого нет, — отказ словами слотов."""
 
-    def __init__(self, w: World, kernel: Kernel) -> None:
+    def __init__(self, w: World) -> None:
         self.w = w
-        self.kernel = kernel
-
-    def rt_slots(self) -> list[Gw]:
-        return list(self.w.slots.values())
-
-    def active(self, slots: list[Gw] | None = None) -> Gw | None:
-        slots = self.rt_slots() if slots is None else slots
-        if not slots:
-            return None
-        raw = state.get(self.kernel.conn(), "routing_active_gateway") or ""
-        return next((g for g in slots if str(g.id) == raw), slots[0])
 
     def preferred(self) -> Gw | None:
         return next((g for g in self.w.slots.values() if g.preferred), None)
 
     def gateways(self) -> list[Gw]:
         return list(self.w.slots.values())
+
+    def slot(self, slot: int | None) -> Gw:
+        if slot is None:
+            return next(iter(self.w.slots.values()))
+        if int(slot) not in self.w.slots:
+            raise ServiceError("no slot")
+        return self.w.slots[int(slot)]
 
     def ensure_policy(self) -> None:
         self.w.calls.append(("ensure_policy",))
@@ -245,14 +261,6 @@ class Slots:
     def virtual(self, gw: Gw) -> bool | None:
         return False
 
-    def switch(self, slot: int) -> Gw:
-        if self.w.busy:
-            raise ServiceError("busy")
-        with self.kernel.tx() as cur:
-            state.put(cur, "routing_active_gateway", str(slot))
-        self.w.calls.append(("switch", slot))
-        return self.w.slots[slot]
-
     def minus(self, slot: int, rx: int, tx: int) -> tuple[int, int]:
         return rx, tx
 
@@ -263,6 +271,12 @@ class Slots:
 class Reserve:
     def is_spare(self, gw: Any) -> bool | None:
         return False
+
+    def guest_spare(self) -> Any:
+        return None
+
+    def peer_slot(self) -> Any:
+        return None
 
     def spare_verdict(self, gw: Any, active: bool) -> str:
         raise AssertionError("запасных слотов на стенде нет")
@@ -360,7 +374,7 @@ class Stand:
         self.w = World()
         self.host = Host(self.w)
         self.data = path.parent
-        self.ports = Ports(routing=Facade(self.w), settings=Settings(self.w), host=self.host, slots=Slots(self.w, self.kernel),
+        self.ports = Ports(routing=Facade(self.w), settings=Settings(self.w), host=self.host, slots=Slots(self.w),
                            reserve=Reserve(), devices=Devices(self.w), identity=Identity(self.w),
                            conf=lambda: Conf(admin_id=ADMIN_TG, data_dir=self.data, lists_urls=(), enabled=True,
                                              gw_interface="awglink", set_src_prefix="rt_src_u",

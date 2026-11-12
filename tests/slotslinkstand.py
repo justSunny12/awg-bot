@@ -7,7 +7,9 @@ VPN-транзит, бот шлюза): пустая база ядра с таб
 модуль: строки — словари стенда, скрипт линка помнит режимы и отказывает по имени
 режима, подпись claim — словарь «токен → тело», тело link_next — из отпечатка
 стенда. Шаги, которые прежний слой даёт подменить (`Hooks`), стенд отдаёт самим
-модулям — как прежний слой, где переходник зовёт модуль.
+модулям — как прежний слой, где переходник зовёт модуль; состав слотов для
+автомата, активный слот и переключение — модулю маршрутизации, собранному над той
+же базой и миром стенда (живость слотов он берёт из мира, как отвечают соседи).
 """
 from __future__ import annotations
 
@@ -21,6 +23,8 @@ from awgbot.agent.kernel import state, tables
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.transit import ServiceError
+from awgbot.agent.routing.ops import Ports as RoutingPorts
+from awgbot.agent.routing.ops import Routing
 from awgbot.agent.slots.lanmap.ops import LanMap
 from awgbot.agent.slots.link.ops import Link, Ports, ScriptError
 from awgbot.agent.slots.mark.ops import Mark
@@ -356,6 +360,73 @@ class Neighbors:
         return {}
 
 
+class RtFacade:
+    """Фасад таблицы транзита — то, что читает переключение: замок мира, маршрут — в журнал."""
+
+    def __init__(self, w: World) -> None:
+        self.w = w
+
+    @property
+    def switch_lock(self) -> Any:
+        return self.w.switch_lock
+
+    def switch_active(self, link_if: str) -> None:
+        self.w.calls.append(("switch_active", link_if))
+
+
+class RtSlots:
+    """Слоты для маршрутизации — сами модули слотов стенда."""
+
+    def __init__(self, st: Stand) -> None:
+        self.st = st
+
+    def gateways(self) -> list[Gw]:
+        return self.st.ports.rows.gateways()  # type: ignore[return-value]
+
+    def slot(self, slot: int | None) -> Any:
+        return self.st.link.gw_slot(slot)
+
+    def virtual(self, gw: Any) -> bool:
+        return Link.virtual(gw)
+
+    def replacing(self, slot: int | None) -> bool:
+        return False
+
+
+class RtReserve:
+    def guest_spare(self) -> Any:
+        return None
+
+    def peer_slot(self) -> Any:
+        return None
+
+
+class RtHooks:
+    """Шаги маршрутизации, которые читает переключение: ожидание замка — у мира стенда."""
+
+    def __init__(self, st: Stand) -> None:
+        self.st = st
+
+    def switch_wait(self) -> float:
+        return self.st.w.switch_wait
+
+    def rt_slots(self) -> list[Any]:
+        return self.st.rt.own_rt_slots()
+
+    def link_ok(self) -> bool:
+        return self.st.rt.routing_link_ok()
+
+
+def routing_over(st: Stand) -> Routing:
+    """Модуль маршрутизации над базой и миром стенда; недоступен — слот из `World.dead`."""
+    ports = RoutingPorts(routing=RtFacade(st.w), settings=None, host=None, slots=RtSlots(st),  # type: ignore[arg-type]
+                         reserve=RtReserve(), devices=None, identity=None, conf=None,  # type: ignore[arg-type]
+                         denylist=None, active_hooks=RtHooks(st))  # type: ignore[arg-type]
+    rt = Routing(st.kernel, clock=st.clock, ports=ports)
+    rt._rt_unavailable = lambda slot: int(slot) in st.w.dead  # type: ignore[method-assign]
+    return rt
+
+
 class Hooks:
     """Шаги, подменяемые прежним слоем: здесь — сами модули (как переходник прежнего
     слоя), сверх того — файлы хоста стенда (ключ линка, тело link_next, токены)."""
@@ -368,9 +439,9 @@ class Hooks:
         table = {
             "run_link_script": s.link.run_link_script, "firewall_refresh": lambda: s.link.firewall_refresh(),
             "ensure_gateway_policy": s.mark.ensure_policy, "slot_env": s.link.slot_env, "lan_env": s.peers.lan_env,
-            "rt_slots": s.link.rt_slots, "active_gateway": lambda: s.link.active_gateway(),
+            "rt_slots": s.rt.rt_slots, "active_gateway": lambda: s.rt.active_gateway(),
             "gateway_first_slot": s.link.first_slot, "gateway_next_slot": s.link.next_slot,
-            "gateway_switch": s.link.switch, "gw_slot": s.link.gw_slot, "gw_name": s.link.gw_name,
+            "gateway_switch": s.rt.gateway_switch, "gw_slot": s.link.gw_slot, "gw_name": s.link.gw_name,
             "gw_display": s.link.gw_display, "gw_link": s.link.gw_link, "gw_ping_forget": s.link.ping_forget,
             "gateway_ping": s.link.ping, "gateway_external_ip": s.link.external_ip,
             "backup_event": s.rekey.backup_event, "gateway_rekey": s.rekey.state,
@@ -433,6 +504,7 @@ class Stand:
         self.lanmap = LanMap(self.kernel, **kw)
         self.peers = Peers(self.kernel, **kw)
         self.token = Token(self.kernel, **kw)
+        self.rt = routing_over(self)
 
     def tick(self, seconds: float) -> None:
         self.at += timedelta(seconds=seconds)

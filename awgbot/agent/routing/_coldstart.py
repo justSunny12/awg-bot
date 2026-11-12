@@ -22,7 +22,7 @@ def routing_cold_start(self: "Routing") -> Optional[Any]:
     slots = self.p.slots.gateways()
     if not slots:
         return None
-    saved: Any = self.p.slots.active()
+    saved: Any = self.active_gateway()
     if self.p.reserve.is_spare(saved):
         saved = next((g for g in slots if g.preferred), slots[0])   # виртуальный слот на холодном старте не выбирается
     preferred = self.p.slots.preferred()
@@ -52,7 +52,7 @@ def routing_cold_start(self: "Routing") -> Optional[Any]:
 
 def _rt_set_active(self: "Routing", gw: Any) -> None:
     routing = self.p.routing
-    cur = self.p.slots.active()
+    cur = self.active_gateway()
     if cur is not None and cur.id == gw.id:
         return
     self.store.set_state(self._RT_ACTIVE_KEY, str(gw.id))
@@ -94,7 +94,7 @@ def _routing_startup_lines(self: "Routing") -> list[str]:
         warn = texts.gateway_warning(self.routing_probe(), at_start=True,
                                      ok=routing.PROBE_OK, no_path=routing.PROBE_NO_PATH)
         return [warn] if warn else []
-    active = self.p.slots.active()
+    active = self.active_gateway()
     verdicts = {g.id: self._probe_slot(g, active=(active is not None and active.id == g.id))
                 for g in slots}
     dead = [g for g in slots if verdicts[g.id] != routing.PROBE_OK]

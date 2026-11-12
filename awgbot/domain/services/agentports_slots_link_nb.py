@@ -30,12 +30,6 @@ class Neighbors:
     def generate_config(self, device, *, for_bundle):
         return self._s.generate_config(device, for_bundle=for_bundle)
 
-    def guest_rf_spare(self):
-        return self._s.guest_rf_spare()
-
-    def rt_peer_slot(self):
-        return self._s.rt_peer_slot()
-
     def rt_unavailable(self, slot):
         return self._s._rt_unavailable(slot)
 

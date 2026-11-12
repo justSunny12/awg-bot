@@ -26,6 +26,18 @@ class ProvisionFailed(Exception):
     """Развёртывание обвязки не удалось; текст — слова службы хоста."""
 
 
+class SwitchLock(Protocol):
+    """Замок переключения: такт берёт его блоком `with`, рука — с ожиданием и отказом."""
+
+    def acquire(self, blocking: bool = ..., timeout: float = ...) -> bool: ...
+
+    def release(self) -> None: ...
+
+    def __enter__(self) -> Any: ...
+
+    def __exit__(self, *exc: Any) -> Any: ...
+
+
 class Facade(Protocol):
     """Таблица транзита, политика слотов, зонды и списки резолвера на хосте."""
     RoutingError: type[Exception]
@@ -37,7 +49,7 @@ class Facade(Protocol):
     def mutation_lock(self) -> ContextManager[Any]: ...
 
     @property
-    def switch_lock(self) -> ContextManager[Any]: ...
+    def switch_lock(self) -> SwitchLock: ...
 
     def available(self) -> bool: ...
 
@@ -115,16 +127,16 @@ class Host(Protocol):
 
 
 class Slots(Protocol):
-    """Модуль слотов, пока он в прежнем слое: состав, активный и предпочтительный,
-    политика слотов, адреса локальных сетей, имена слотов в текстах."""
-
-    def rt_slots(self) -> list[Gw]: ...
-
-    def active(self, slots: list[Gw] | None = None) -> Gw | None: ...
+    """Модуль слотов, пока он в прежнем слое: строки слотов, предпочтительный, политика
+    слотов, адреса локальных сетей, имена слотов в текстах."""
 
     def preferred(self) -> Gw | None: ...
 
     def gateways(self) -> list[Gw]: ...
+
+    def slot(self, slot: int | None) -> Gw:
+        """Слот по номеру (без номера — первый, слотов нет — заглушка на линке обвязки);
+        номера нет — `ServiceError` словами слотов."""
 
     def ensure_policy(self) -> None:
         """Политики маршрута слотов; отказ — исключение `routing.RoutingError` фасада."""
@@ -144,9 +156,6 @@ class Slots(Protocol):
     def virtual(self, gw: Gw) -> bool | None:
         """Виртуальный ли слот; `None` — прежний слой этого не знает."""
 
-    def switch(self, slot: int) -> Gw:
-        """Переложить трафик рукой (тело — у слотов); отказы — `ServiceError` их словами."""
-
     def minus(self, slot: int, rx: int, tx: int) -> tuple[int, int]:
         """Счётчики линка за вычетом канала конфигурации этого слота."""
 
@@ -159,6 +168,12 @@ class Reserve(Protocol):
     `None` — у прежнего слоя такой стороны нет (как прежнее `hasattr`)."""
 
     def is_spare(self, gw: Gw) -> bool | None: ...
+
+    def guest_spare(self) -> Gw | None:
+        """Запасной слот гостя на резерве («шлюзы резерва»); `None` — его нет или нет стороны."""
+
+    def peer_slot(self) -> Gw | None:
+        """Слот хоста «шлюзы второго сервера»; `None` — его нет или нет стороны."""
 
     def spare_verdict(self, gw: Gw, active: bool) -> str: ...
 
@@ -239,6 +254,20 @@ class Hooks(Protocol):
     def probe(self) -> str: ...
 
 
+class ActiveHooks(Protocol):
+    """Шаги активного слота, которые прежний слой даёт подменить на своём экземпляре
+    (состав слотов, ожидание замка переключения, «линк в порядке»): тело зовёт их через
+    этот порт, а прежний метод с тем же именем — тело модуля напрямую. Отдельно от
+    `Hooks`: сборка, назвавшая только шаги живости, своего состава слотов не теряет."""
+
+    def rt_slots(self) -> list[Gw]: ...
+
+    def switch_wait(self) -> float:
+        """Сколько кнопка ждёт замок переключения, занятый автоматом (с)."""
+
+    def link_ok(self) -> bool: ...
+
+
 @dataclass(frozen=True)
 class Conf:
     """Настройки установки — как записаны; читаются при каждом обращении."""
@@ -253,8 +282,8 @@ class Conf:
 
 @dataclass(frozen=True)
 class Ports:
-    """`hooks` не названы — тело зовёт свои шаги само; `live` не названа — память
-    процесса своя у модуля."""
+    """`hooks`, `active_hooks` не названы — тело зовёт свои шаги само; `live` не
+    названа — память процесса своя у модуля."""
     routing: Facade
     settings: Settings
     host: Host
@@ -266,3 +295,4 @@ class Ports:
     denylist: Callable[[], Sequence[str]]
     hooks: Hooks | None = None
     live: Live | None = None
+    active_hooks: ActiveHooks | None = None

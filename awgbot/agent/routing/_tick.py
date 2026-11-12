@@ -35,10 +35,10 @@ def routing_liveness_tick(self: "Routing") -> list[Notification]:
     # задействован РФ-доступ — политику слотов утверждает он сам (ниже, по
     # тому же ритму), второй раз за такт не надо
     self.p.slots.lan_map_tick(slot_policy=not engaged)
-    slots = self.p.slots.rt_slots()
+    slots = self.rt_slots()
     # активный — из того же прочитанного состава: второе чтение могло
     # увидеть первый шлюз или слот 29, которых нет в slots (ups[akey] ниже)
-    active = self.p.slots.active(slots)
+    active = self.active_gateway(slots)
     raw_active = str(self.store.get_state(self._RT_ACTIVE_KEY) or "")   # записанный активный — для слота 29 (пропал?)
     # Зонды СНАРУЖИ замка и до транзакции: они длятся секунды (сеть), и
     # держать на это время БД или реконсиляцию значило бы менять один отказ
@@ -91,7 +91,7 @@ def routing_liveness_tick(self: "Routing") -> list[Notification]:
             # тактом порог его окна дал бы «шлюз недоступен» об аварии, которую
             # админ только что обошёл, и погасил бы маркировку живого
             raw_active = raw_now
-            active = self.p.slots.active(slots)
+            active = self.active_gateway(slots)
             akey = prev_akey = active.id if active is not None else None
             verdict = results.get(akey, routing.PROBE_DOWN) if engaged else routing.PROBE_DOWN
         switched_to, refused, ok = _rt_decide(self, slots, engaged, results, akey, verdict, ups, was_on,
